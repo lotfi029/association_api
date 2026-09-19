@@ -295,6 +295,34 @@ the payload to a file first, never inline it in a shell command.
   operation is legitimately org-wide (not something H8's `ApplyScope` should narrow) rather than
   suppressing the analyzer.
 
+## H6 corrections to the plan, made while building it
+
+- **Seeding runs on every host boot here, unlike Association.** Association's seeding is a
+  separate, manually-invoked migrator executable (`Ams.DbMigrator`) - `IModule` in the source has
+  no seeding hook, and its idempotency (`INSERT ... WHERE NOT EXISTS` per row) was designed for "a
+  human re-runs the tool," not "runs unattended on every cold start." This repository's own
+  `IModule.SeedAsync` (B3) already committed to the latter; H6's five seeders are each
+  independently idempotent existence-check-then-insert units with no cross-seeder transaction or
+  "already seeded" flag - verified safe under a real repeated-boot test (PROGRESS.md's H6 entry).
+- **No committed fallback admin password.** Association's `AdminSeeder` falls back to a hardcoded
+  constant when `AMS_ADMIN_PASSWORD` is unset (a deliberate, documented trade-off for a
+  human-attended installer, explicitly not applicable to an unattended container). This port's
+  `AdminSeeder` throws instead, the same fail-fast shape as B3's `JwtSettings:Key` check, only
+  when an admin genuinely doesn't exist yet - `AMS_SEED_ADMIN_PASSWORD`, already reserved for this
+  since B3.
+- **`RoleClaimSeeder` re-asserts every default permission on every boot, including one an admin
+  has since deliberately revoked from a system role.** Confirmed by hand: revoking
+  `HR.LeaveTypes.Create` from the HR role, then restarting, restored it. The seeder's "add what's
+  missing" diff cannot distinguish "never granted" from "removed" - this matches Association's own
+  seeder's actual behavior, not a regression. A durable per-employee denial needs H5's override
+  mechanism, not a role-level edit of something this seeder still lists as a default.
+- **Seeded-data trims, all for the same reason (the underlying feature/module is out of scope):**
+  `LookupSeeder` drops Association's `WorkSchedules` block entirely; `RoleSeeder` drops the two
+  non-system Inventory roles; `RoleClaimSeeder`'s HR/Manager/Employee default lists drop every
+  Attendance/Dashboard/Reports/Notification permission Association's originals name (they don't
+  exist in this registry); `SettingsSeeder` seeds only the 8 keys this repository actually reads,
+  not Association's ~40.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

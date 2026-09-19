@@ -7,6 +7,7 @@ using Hr.Domain.Access;
 using Hr.Domain.Identity;
 using Hr.Infrastructure.Access;
 using Hr.Infrastructure.Authentication;
+using Hr.Infrastructure.Seeding;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
@@ -84,8 +85,24 @@ internal sealed class HrModule : IModule
     public IEndpointRouteBuilder MapEndpoints(IEndpointRouteBuilder app) =>
         app.MapModuleEndpoints(typeof(HrModule).Assembly);
 
-    public Task SeedAsync(IServiceProvider services, CancellationToken ct = default) =>
-        // H6 adds the real seeders (roles, role claims, lookups, settings, admin user). No-op
-        // until then - IModule.SeedAsync's own default is exactly this.
-        Task.CompletedTask;
+    /// <summary>
+    /// Order matters and mirrors Association's own `MigrationRunner` sequence: lookups before the
+    /// admin user (its Department/JobTitle/ContractType FKs are non-nullable), roles before role
+    /// claims (need the role rows to attach claims to) and before the admin user (needs the Admin
+    /// role to assign). Settings has no dependency on anything else here.
+    /// </summary>
+    public async Task SeedAsync(IServiceProvider services, CancellationToken ct = default)
+    {
+        HrDbContext db = services.GetRequiredService<HrDbContext>();
+        UserManager<Employee> userManager = services.GetRequiredService<UserManager<Employee>>();
+        RoleManager<AppRole> roleManager = services.GetRequiredService<RoleManager<AppRole>>();
+        IPermissionRegistry registry = services.GetRequiredService<IPermissionRegistry>();
+        IConfiguration cfg = services.GetRequiredService<IConfiguration>();
+
+        await LookupSeeder.SeedAsync(db, ct);
+        await RoleSeeder.SeedAsync(roleManager, ct);
+        await RoleClaimSeeder.SeedAsync(db, roleManager, registry, ct);
+        await AdminSeeder.SeedAsync(db, userManager, cfg, ct);
+        await SettingsSeeder.SeedAsync(db, ct);
+    }
 }

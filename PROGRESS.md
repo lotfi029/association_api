@@ -975,3 +975,114 @@ same session, no carry-over.
 
 **Out-of-scope work noted, not done:** H6 (seeders), H7 (Policy - 4 features, the last
 Identity-side session before Phase H moves to pure HR), H8-H17.
+
+---
+
+## H6 - Seeders
+
+**Scope:** `LookupSeeder`, `RoleSeeder`, `RoleClaimSeeder`, `SettingsSeeder`, `AdminSeeder`, wired
+into `HrModule.SeedAsync` (a no-op stub since B3). This is the session that retires the temporary,
+hand-rolled `TempVerifySeedEndpoint.cs` every prior session since H3 recreated and deleted -
+`docker compose up -d` plus one `dotnet user-secrets set "AMS_SEED_ADMIN_PASSWORD" ...` is now the
+whole bootstrap.
+
+**A structural correction to the plan, made here and recorded because it matters for every future
+session:** Association's seeding is a distinct, manually-invoked migrator executable
+(`Ams.DbMigrator`), never run from the WPF app's own startup - `IModule` in the source has no
+seeding hook at all, and its idempotency (`INSERT ... WHERE NOT EXISTS` per row, no
+orchestration-level transaction or "already seeded" flag) was designed for "safe when a human
+re-runs the tool," not "safe on every unattended process cold-start." This repository's own
+`IModule.SeedAsync` (added at B3/G1-07, its doc comment already anticipating this exact HR use
+case) calls every module's seeder unconditionally on every host boot instead - a deliberate
+adaptation this session had to make explicitly, not silently inherit: each seeder here is written
+as its own idempotent unit (existence-check-then-insert, the same shape Association's raw SQL
+expresses) with no cross-seeder transaction or flag, matching this repo's own already-established
+contract rather than chasing Association's separate-tool model. Verified by hand (below) that this
+actually holds under repeated boots against the same database.
+
+**Files created:**
+- `src/Modules/Hr/Hr.Infrastructure/Seeding/LookupSeeder.cs` - 3 Departments, 5 JobTitles, 4
+  ContractTypes, 5 LeaveTypes. Trimmed of Association's `WorkSchedules` block entirely (out of
+  scope since B1/H1 - `Employee` in this port has no `WorkScheduleId` to seed a default for) and
+  of every Inventory-only row.
+- `src/Modules/Hr/Hr.Infrastructure/Seeding/RoleSeeder.cs` - the 4 system roles only (Admin, HR,
+  Manager, Employee) - Association also seeds two non-system Inventory roles (Storekeeper,
+  InventoryManager), dropped; Inventory is out of scope for this repository entirely, not just
+  this module.
+- `src/Modules/Hr/Hr.Infrastructure/Seeding/RoleClaimSeeder.cs` - default permission claims per
+  role, trimmed to the 41 permissions this registry actually declares (Association's own
+  HR/Manager/Employee lists also name Attendance/Dashboard/Reports/Notification permissions that
+  don't exist here). Admin = `registry.All` (41, registry-driven - verified below, not a
+  hardcoded count). HR = every `Module == "HR"` permission (30). Manager = 4 named permissions +
+  every Employee permission (7 total). Employee = 3 named permissions.
+- `src/Modules/Hr/Hr.Infrastructure/Seeding/SettingsSeeder.cs` - only the 8 setting keys this
+  repository actually reads (the 7 `Security.Password*` keys plus
+  `Permissions.ExpiringSoonDays`) - Association's own seeder writes ~40 keys across
+  Attendance/Device/Session/Files/Audit/Notifications/Leave/Smtp/Inventory, none of which any
+  handler here reads (all those modules are out of scope). Seeding an unread key is dead weight a
+  later session would have to notice and explain away, not a harmless port.
+- `src/Modules/Hr/Hr.Infrastructure/Seeding/AdminSeeder.cs` - the first login. One deliberate,
+  security-motivated divergence from the source - see the finding below.
+- `src/Modules/Hr/Hr.Infrastructure/HrModule.cs` - `SeedAsync` now calls the five seeders in
+  dependency order (Lookups -> Roles -> RoleClaims -> Admin -> Settings; Lookups before Admin for
+  its non-nullable FKs, Roles before both RoleClaims and Admin's role assignment).
+
+**A security-motivated divergence from the source, made deliberately, not discovered as a gap:**
+Association's own `AdminSeeder.cs` falls back to a **hardcoded constant password**
+(`"Ams#2026x"`) when its env var is unset, logging a console warning and continuing - its own
+source comments document this as a deliberate, *reverted* trade-off (an earlier, stricter version
+locked an operator out of a live install with no recovery path) that assumes a human is at a
+physical console reading that warning at install time. Nothing plays that role for a container
+that boots unattended. This port's `AdminSeeder` throws instead - the same fail-fast shape B3's
+`JwtSettings:Key` check already uses for "no default is safe" - and only when it actually matters:
+the check runs strictly after confirming no admin exists yet, so a later boot that happens to be
+missing the variable is never penalized for a secret nothing needs anymore. Matches this session's
+own plan bullet ("`AMS_SEED_ADMIN_PASSWORD` unset fails loudly") and CLAUDE.md's existing
+"Intentional divergences" pattern - recorded there too.
+
+**Verification - run by hand, results as observed. This is the session where the temporary seed
+endpoint finally stops being necessary**, so every check below ran against seeding this session
+actually built, not a hand-rolled substitute.
+
+| # | Step | Observed |
+|---|---|---|
+| 1 | `dotnet build Ams.Modular.slnx -warnaserror` | Exit 0, zero warnings |
+| 2 | `dotnet format Ams.Modular.slnx --verify-no-changes` | Exit 0 |
+| 3 | Fresh database, `AMS_SEED_ADMIN_PASSWORD` unset, `dotnet run` | **Unhandled exception, process exits, never binds a port** - `health` check timed out with no response. Log confirms `InvalidOperationException: AMS_SEED_ADMIN_PASSWORD is not configured...` thrown from `AdminSeeder.SeedAsync`, and that `LookupSeeder`/`RoleSeeder`/`RoleClaimSeeder` had already run and committed before the throw (DB check after the crash: 4 roles, 81 role claims, 3 departments, 0 users, 0 settings - `SettingsSeeder` runs after `AdminSeeder` in the sequence and never got there) |
+| 4 | Set the secret, restart | `200` on `/health`. DB: 1 employee (`EMP-0001`/`admin`), assigned the Admin role, 5 job titles, 4 contract types, 5 leave types, 8 settings - all present |
+| 5 | Login as `admin` with the seeded password | `200`, JWT carries `"roles":["Admin"]` and a full `permissions` claim list |
+| 6 | **Role claims are registry-driven, not a hardcoded count** | `GET /api/permissions/catalog` (H5) returned 41 entries; a direct count of the Admin role's `AspNetRoleClaims` rows was also 41 - the same number because the seeder and the catalog endpoint read the identical `IPermissionRegistry.All`, not because either hardcodes "41" anywhere |
+| 7 | **Second boot against the now-seeded database changes nothing** | Row counts (`AspNetRoles`, `AspNetRoleClaims`, `AspNetUsers`, `departments`, `job_titles`, `contract_types`, `leave_types`, `settings`) captured before and after a full restart - byte-identical `diff` |
+| 8 | `MustChangePassword` on the seeded admin | `true` - `Employee.Create` (H1) already sets this for every new employee; unlike Association's own admin seed (explicitly `false`, by its own documented design choice), this port never had to special-case it to get a stricter default |
+
+**Findings:**
+
+1. **`RoleClaimSeeder` re-asserts every default on every boot, including a permission an admin has
+   since deliberately revoked from a system role - confirmed by hand, and the doc comment
+   originally written for this file was wrong about that until this test caught it.** Revoked
+   `HR.LeaveTypes.Create` from the HR role via `SetRolePermissionsCommand` (H4) - `AspNetRoleClaims`
+   count for HR dropped from 30 to 29, confirmed by direct query. Restarted the API - count was
+   back to 30, and `HR.LeaveTypes.Create` was present again. The seeder's "additive" diff (desired
+   minus existing) cannot distinguish "never granted" from "deliberately removed" - a removed
+   claim is, by construction, missing from the existing set, so it looks identical to one that was
+   simply never seeded yet. This matches Association's own seeder's actual behavior exactly (its
+   own "never re-added" language describes only that an EXISTING claim is left untouched, not that
+   a removed one stays removed) - not a regression introduced by this port, but the doc comment in
+   this repo's own `RoleClaimSeeder.cs` claimed the opposite before this test, and has been
+   corrected in place. **Practical consequence for anyone administering this system**: a system
+   role's default permissions are not durably revocable through `SetRolePermissionsCommand` alone
+   - they come back on the next restart. A permission that must be durably off a specific employee
+   despite their role needs a per-employee deny override (H5), not a role-level edit of something
+   this seeder still lists as a default; a permission that should no longer be a *default* for
+   everyone in that role needs this seeder's own table edited, the same way any other seeded
+   default changes.
+2. **The temporary bootstrap endpoint's replacement is complete as of this session** - every
+   verification step above (login, role assignment, permission catalog count, restart safety) ran
+   against real seeded data, with no `TempVerifySeedEndpoint.cs` created or needed this session at
+   all, for the first time since H3.
+
+**Contracts built this session:** none - H6 has no `Hr.Contracts` additions, only
+`Hr.Infrastructure` seeders and the `HrModule.SeedAsync` wiring.
+
+**Out-of-scope work noted, not done:** H7 (Policy - 4 features: password policy / access policy
+CRUD reading and writing the `Setting` rows this session seeded defaults for), H8-H17.
