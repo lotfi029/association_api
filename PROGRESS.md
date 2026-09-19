@@ -1598,3 +1598,146 @@ this same session, no carry-over.
 **Out-of-scope work noted, not done:** H13 (profile image/contract file uploads - the upload-
 hardening checklist: path traversal, chunked size enforcement, extension allow-list,
 `DisableAntiforgery`), H14 (LeaveTypes CRUD, 4 features), H15-17 (Leaves, 11 features).
+
+---
+
+## H13 - Employee file uploads (profile image, contract)
+
+**Scope:** UploadProfileImage, RemoveProfileImage, UploadContract, RemoveContract - the plan's own
+4-operation placeholder - plus `GetEmployeeFilesQuery`, added beyond it for the same reason H4 kept
+`GetEmployeeRolesAsync` beyond its own placeholder count: without a query, an upload has no
+contract-respecting way to be verified or displayed.
+
+**Research pass first, as every session in this stretch has done, because this plan's own text has
+fabricated entire mechanisms before H13 too** (a dedicated Explore pass into `IFileStorage.cs`,
+`FileStorage.cs`, `EmployeeFileService.cs`, `EmployeeFileCommands.cs`, `StoredFile.cs`, and the
+schema doc, before writing anything). Confirmed and corrected:
+
+- **The plan's own H13 text names an open, unresolved blocker** (`HR-IDENTITY-MODULE-PLAN.md:436-437`,
+  its open question #4: "Currently an SMB share... blocks H13"). **Stale - already resolved before
+  B1**, per CLAUDE.md's own "Answered questions" table (#4): server disk under a configured root,
+  FR §21 layout, metadata rows in the database, nothing ever deleted from disk. Confirmed consistent
+  with what the WBF source itself actually does (a plain configurable filesystem root, not object
+  storage or a Postgres large object) - not a fresh decision, a re-confirmation that the plan's own
+  blocking note never got updated after the question was answered.
+- **A real, load-bearing source check neither FR-EMP-002/003 nor FR §21 mention at all: a magic-byte
+  signature check per extension**, run after the extension/size checks and before ever writing to
+  disk (`FileStorage.cs`), rejecting content whose bytes don't match the claimed extension (an
+  `.exe` renamed `.png` fails on content, not the extension string). Ported anyway
+  (`FileValidation.MatchesSignature`) - skipping it because the FR docs are silent would have
+  silently dropped a real security check the source actually enforces.
+- **Profile-image extensions (.jpg/.jpeg/.png) are a hardcoded allow-list in the source code, NOT
+  Setting-table-driven - only the max size is.** Contract extensions AND max size both come from
+  `Setting` rows. This port matches that asymmetry exactly rather than making both purposes
+  uniform for tidiness.
+- **A previously-shipped IDOR in the source itself, found by the research pass, not assumed:**
+  `ListFilesAsync` (the source's file-listing read) originally took an employee id with no scope
+  check at all, letting a department-scoped manager enumerate any employee's file metadata by
+  passing a foreign id - fixed in the source at a later date. Every operation in this session
+  (`GetEmployeeFilesHandler` included, not just the writes) calls `ScopeGuard.EnsureInScopeAsync`
+  against `HR.Employees.View` before touching a row, matching the source's own fix, not its
+  original bug.
+- **No chunked, size-bounded stream reading exists anywhere in WBF** - it is a WPF desktop app that
+  reads an already-local file whole via `File.ReadAllBytesAsync` before any command ever runs, so
+  there is no HTTP multipart stream to defend against there. The plan's own upload-hardening
+  checklist item ("chunked size enforcement... not only from a pre-known Length") and
+  `.DisableAntiforgery()` are both **new hardening for this web port, not ports of source logic** -
+  recorded as new rather than presented as if WBF had an equivalent.
+
+**Design decisions made in the gap the research pass surfaced (file-storage root: deployment
+config, not Setting-table policy):** `FileStorageOptions.RootPath` is bound from
+`appsettings.json`'s already-scaffolded `FileStorage` section (B1 had already reserved it, unused
+until now) via the same `AddOptions<T>().Bind(...).ValidateDataAnnotations().ValidateOnStart()`
+shape as B3's `JwtOptions` - a filesystem root is which-disk/which-mount deployment configuration,
+not a business policy an HR admin tunes at runtime, the same distinction B3 already draws for
+`JwtSettings:Key`. The per-purpose size/extension limits stay Setting-table-driven
+(`Files.ProfileImageMaxMb`=2, `Files.MaxSizeMb`=10, `Files.AllowedExtensions`=
+`.pdf,.jpg,.jpeg,.png`, all seeded this session), matching the source, because those genuinely are
+policy an admin might reasonably change without a redeploy.
+
+**Two-layer size enforcement, deliberately not just one:** `FileStorageOptions.MaxUploadBytes`
+(appsettings, default 10 MB) is wired into `FormOptions.MultipartBodyLengthLimit` - the outer,
+transport-level hard cap Kestrel/the form reader enforces before any handler code runs at all.
+Beneath that, `BoundedStreamReader.ReadAsync` (`Hr.Infrastructure/Files/`) copies the
+`IFormFile`'s stream in 64 KiB chunks, aborting the moment the running total would exceed the cap
+passed to it - never trusting `IFormFile.Length` for that decision, satisfying the plan's own
+checklist item literally. The purpose-specific Setting-driven cap (2 MB / 10 MB) is then checked
+against the final buffered length inside `FileValidation`.
+
+**Path traversal is structurally prevented, not merely checked:** `EmployeeFile.OriginalName` (the
+client-supplied filename) is stored for display only and never touches path construction -
+`FileStorage.SaveAsync` builds `HR/Employee/{employeeId}/{Guid.NewGuid()}{extension}` from a
+server-generated GUID and the route's own `Guid employeeId`, neither of which a client can shape
+into `..`. A resolved-full-path-under-root check (`fullPath.StartsWith(root + separator)`) is
+kept anyway as defense-in-depth, matching the source's own 2026-09-10 review finding.
+
+**Files created:**
+- `src/Modules/Hr/Hr.Domain/Enums/FilePurpose.cs` (new) - `ProfileImage`/`Contract`, trimmed from
+  the source's own broader `Purpose` discriminator (e.g. `LeaveAttachment`, out of scope).
+- `src/Modules/Hr/Hr.Domain/Files/EmployeeFile.cs` (new) - scoped down to `EmployeeId` directly
+  rather than the source's generic `Module`/`EntityType`/`EntityId` shape: this port has exactly
+  one entity that ever attaches a file, so a generic discriminator would encode a generality
+  nothing uses. `IsActive`/`SetActive` (inherited from `Entity`) is the soft-delete flag
+  (`MarkRemoved`), matching `Department`'s own established BR-007 pattern.
+- `src/Modules/Hr/Hr.Domain/Identity/Employee.cs` (extended) - `ProfileImageFileId` (bare `Guid?`,
+  no navigation, matching `Department.ManagerId`'s own established choice) + `SetProfileImage`.
+- `src/Modules/Hr/Hr.Domain/Errors/EmployeeErrors.cs` (extended) - `ExtensionNotAllowed`,
+  `ProfileImageTooLarge`, `ContractTooLarge`, `ContentMismatch`, `EmptyFile`, `FileNotFound`.
+- `src/Modules/Hr/Hr.Domain/SettingKeys.cs` (extended) - the three `Files.*` keys.
+- `src/Modules/Hr/Hr.Contracts/Employees/EmployeeContracts.cs` (extended) -
+  `UploadProfileImageCommand`/`RemoveProfileImageCommand`/`UploadContractCommand`/
+  `RemoveContractCommand`/`EmployeeFileItem`/`GetEmployeeFilesQuery`.
+- `src/Modules/Hr/Hr.Infrastructure/Configurations/EmployeeFileConfiguration.cs` (new).
+- `src/Modules/Hr/Hr.Infrastructure/Files/FileStorageOptions.cs`, `FileStorage.cs`,
+  `BoundedStreamReader.cs` (new).
+- `src/Modules/Hr/Hr.Infrastructure/HrDbContext.cs`/`HrModule.cs` (extended) - `DbSet<EmployeeFile>`,
+  `FileStorageOptions`/`FileStorage` registration, `FormOptions.MultipartBodyLengthLimit` wiring.
+- `src/Modules/Hr/Hr.Infrastructure/Seeding/SettingsSeeder.cs` (extended) - the three `Files.*`
+  defaults.
+- `src/Modules/Hr/Hr.Application/Features/Employees/` - `FileValidation.cs` (extension/Setting-
+  driven size/signature checks, duplicating H7/H12's own already-established precedent of a small,
+  contained duplication over touching an unrelated feature), `UploadProfileImage.cs`,
+  `RemoveProfileImage.cs`, `UploadContract.cs`, `RemoveContract.cs`, `GetEmployeeFiles.cs`.
+- `src/Modules/Hr/Hr.Infrastructure/Endpoints/EmployeeFileEndpoints.cs` (new) - 5 routes, every
+  upload route carries `.DisableAntiforgery()` (confirmed no antiforgery middleware is registered
+  anywhere in this solution - it would otherwise throw on the first real multipart request).
+- `src/Modules/Hr/Hr.Infrastructure/Persistence/Migrations/20260919174801_H13EmployeeFiles.cs`.
+- `.gitignore` - `src/Api/uploads/` (the local dev file-storage root).
+
+**Verification - run by hand, results as observed.** Against the real H6-seeded admin and H8's own
+`SCOPE-MGR`/`SCOPE-A1`/`SCOPE-B1` test employees (`SCOPE-A1` shares `SCOPE-MGR`'s department,
+`SCOPE-B1` does not). A temporary `/api/_debug/reset-admin-password?employeeNumber=...` endpoint
+(H8's own established pattern) was added to `Hr.Infrastructure/Endpoints/` to recover login access
+for accounts whose passwords earlier sessions' hands-on testing had changed away from their
+originally-seeded values, and deleted before this commit.
+
+| # | Step | Observed |
+|---|---|---|
+| 1 | `dotnet build Ams.Modular.slnx -warnaserror` | Exit 0, zero warnings |
+| 2 | `dotnet format Ams.Modular.slnx --verify-no-changes` | Exit 0 |
+| 3 | `dotnet ef migrations add H13EmployeeFiles` / `dotnet ef database update` | Applied clean; `\d hr.employee_files` confirms every column |
+| 4 | Upload a valid profile image (real JPEG magic bytes) | `200` with a new file id; DB row confirmed (`Purpose=ProfileImage`, `Version=1`); `AspNetUsers.ProfileImageFileId` confirmed pointing at it; on-disk file at `src/Api/uploads/HR/Employee/{id}/{guid}.jpg` confirmed byte-for-byte identical to the upload (`diff`) |
+| 5 | Upload a contract (valid PDF), then upload again | Both `200`; DB confirms `Version=1` then `Version=2`, **both rows live** - never overwritten, matching FR-EMP-003 |
+| 6 | Remove the contract (the "current" = highest-live-version row) | `204`; DB confirms only `Version=2` soft-deleted (`IsActive=false`), `Version=1` untouched and still live - matches the source's own "only the current row is touched" behavior exactly |
+| 7 | Remove the profile image | `204`; DB confirms the row soft-deleted AND `AspNetUsers.ProfileImageFileId` cleared to `NULL` |
+| 8 | Upload a `.png`-named file whose content is plain text (signature mismatch) | `400 Employee.ContentMismatch` |
+| 9 | Upload a `.jpg`-named file with an `MZ` (Windows executable) header (signature mismatch) | `400 Employee.ContentMismatch` |
+| 10 | Upload a real PDF as a profile image (extension not on that purpose's allow-list) | `400 Employee.ExtensionNotAllowed` |
+| 11 | Upload a 3 MB JPEG as a profile image (under the 10 MB outer cap, over the 2 MB Setting-driven profile-image cap) | `400 Employee.ProfileImageTooLarge` - confirms the inner, Setting-driven per-purpose check is genuinely independent of the outer cap |
+| 12 | Upload a 15 MB file as a contract (over BOTH the outer `FormOptions.MultipartBodyLengthLimit` and the Setting-driven 10 MB contract cap) | Generic ASP.NET Core `400`, rejected by Kestrel/the form reader before reaching any handler - confirms the outer hard cap fires first, independent of and before the application-level check |
+| 13 | **IDOR/scope, write path**: `SCOPE-MGR` (temporarily granted `UploadProfileImage` via the already-built Roles endpoint, then reverted after this test) uploads to `SCOPE-B1` (a different department) | `404 Employee.NotFound` - never `403`, never `200`; confirms `ScopeGuard.EnsureInScopeAsync` is genuinely wired into the upload handler, not just present in the source code read |
+| 14 | Same manager uploads to `SCOPE-A1` (their own department) | `200` |
+| 15 | **IDOR/scope, `GetEmployeeFiles`** (manager's own default `HR.Employees.View`, no temporary grant needed): list files for `SCOPE-B1` | `404 Employee.NotFound` |
+| 16 | Same query against `SCOPE-A1` | `200`, returns the file just uploaded in step 14 |
+| 17 | Unauthenticated upload | `401` |
+| 18 | Remove when nothing exists (profile image and contract, separately) | Both `404 Employee.FileNotFound` |
+| 19 | Upload to a nonexistent employee id | `404 Employee.NotFound` (via the same `ScopeGuard` NotFound branch a genuinely out-of-scope id takes - confirms the source's own "indistinguishable from not existing" design survives the port) |
+
+**Contracts built this session:** all 6 records added to `EmployeeContracts.cs` have handlers in
+this same session, no carry-over.
+
+**Out-of-scope work noted, not done:** a "download file bytes" endpoint (e.g.
+`GET /api/employees/{id}/files/{fileId}/content`) was not built - the plan's own H13 scope names
+only upload/remove, and the research pass found no equivalent named operation in the source either
+(the WPF app reads bytes off disk directly for display, which has no web-API analogue in scope
+here). H14 (LeaveTypes CRUD, 4 features), H15-17 (Leaves, 11 features).

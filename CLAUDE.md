@@ -400,6 +400,39 @@ Manager filling in a new hire's job title shouldn't need Settings access) and ad
   `Identity.Roles.AssignPermissions` holder) can stop them, and does, verified by hand against the
   H6-seeded admin.
 
+## H13 corrections to the plan, made while building it
+
+- **The plan's own text names an unresolved blocker for H13** (`HR-IDENTITY-MODULE-PLAN.md`'s open
+  question #4: "file storage backend... blocks H13"). **Stale, not a real blocker** - already
+  answered before B1, in this file's own "Answered questions" table (#4): server disk under a
+  configured root, FR §21 layout, metadata rows in the database, nothing ever deleted from disk.
+  Confirmed by H13's research pass to match what the WBF source itself actually does. A later
+  session should trust this file's answered-questions table over the plan document's own
+  occasionally-stale blocking notes, not re-open a question this file already settled.
+- **The file-storage root (`FileStorageOptions.RootPath`) is bound from `appsettings.json`
+  configuration, not a live-editable `Setting` row the way the source's own `Files.RootPath` is.**
+  A filesystem root is deployment configuration (which disk, which mount) - the same category as
+  `JwtSettings:Key` - not a business policy an HR admin tunes at runtime. The per-purpose size and
+  extension limits (`Files.ProfileImageMaxMb`/`Files.MaxSizeMb`/`Files.AllowedExtensions`) DO stay
+  `Setting`-table-driven, matching the source, because those genuinely are policy.
+- **A magic-byte content-signature check, ported even though neither FR-EMP-002/003 nor FR §21
+  mention it anywhere.** Real, load-bearing source code (`FileStorage.cs`) rejects a file whose
+  bytes don't match its claimed extension (an `.exe` renamed `.png` fails on content, not the
+  extension string) for BOTH profile images and contracts. Confirmed by H13's research pass, not
+  assumed from the docs - the FR documents being silent about a check does not mean the check
+  should be dropped when the source code itself demonstrably enforces it.
+- **A previously-shipped IDOR in the source itself, closed here from the start rather than shipped
+  and fixed later.** The source's own file-listing read (`ListFilesAsync`) originally took an
+  employee id with no scope check at all - fixed in the source at a later date, found by H13's
+  research pass, not assumed. Every H13 operation, including the read-only
+  `GetEmployeeFilesQuery`, calls `ScopeGuard.EnsureInScopeAsync` before touching a row.
+- **Chunked, size-bounded stream reading (`Hr.Infrastructure/Files/BoundedStreamReader.cs`) and
+  `.DisableAntiforgery()` on every upload route are NEW hardening for this web port, not ports of
+  source logic.** WBF is a WPF desktop app that reads an already-local file whole via
+  `File.ReadAllBytesAsync` before any command runs - there is no HTTP multipart stream to defend
+  against there, and no antiforgery concept either. Recorded here so a later session doesn't go
+  looking for a WBF equivalent that was never going to exist.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

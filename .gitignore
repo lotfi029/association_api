@@ -309,6 +309,11 @@ paket-files/
 # FAKE - F# Make
 .fake/
 
+# H13: local dev file-storage root (FileStorage:RootPath in appsettings.json - relative to the
+# Api project's own content root, so this is src/Api/uploads/ in practice)
+/uploads/
+src/Api/uploads/
+
 # CodeRush personal settings
 .cr/personal
 

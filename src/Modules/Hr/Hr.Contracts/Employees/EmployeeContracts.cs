@@ -138,3 +138,31 @@ public sealed record ResetEmployeePasswordCommand(Guid EmployeeId, string NewPas
 /// <summary>FR-ACT-007: clears only Identity's own <c>LockoutEnd</c> - matches the source's
 /// literal single-property-assignment mechanism, not a token-based unlock flow.</summary>
 public sealed record UnlockEmployeeCommand(Guid EmployeeId) : ICommand;
+
+/// <summary>H13. <c>Content</c> is already fully read into memory by the endpoint's own bounded,
+/// chunked copy before this command is built - the command itself carries plain bytes, matching
+/// every other command in this module (no <c>IFormFile</c>/stream ever crosses into
+/// <c>Hr.Application</c>). Returns the new <c>EmployeeFile</c> id.</summary>
+public sealed record UploadProfileImageCommand(Guid EmployeeId, byte[] Content, string OriginalFileName) : ICommand<Guid>;
+
+public sealed record RemoveProfileImageCommand(Guid EmployeeId) : ICommand;
+
+/// <summary>FR-EMP-003: previous versions are retained, never overwritten - this always inserts a
+/// new row (matches the source's real <c>UploadContractAsync</c>, confirmed by H13's research
+/// pass). Returns the new <c>EmployeeFile</c> id.</summary>
+public sealed record UploadContractCommand(Guid EmployeeId, byte[] Content, string OriginalFileName) : ICommand<Guid>;
+
+/// <summary>Removes only the current contract - the highest-versioned live row for this employee
+/// (matches the source's own <c>RemoveContractAsync</c>: earlier, already-superseded versions are
+/// untouched, they were never "current" to begin with).</summary>
+public sealed record RemoveContractCommand(Guid EmployeeId) : ICommand;
+
+/// <summary>H13, not in the plan's own placeholder count - added for the same reason H4 kept
+/// <c>GetEmployeeRolesAsync</c> beyond its placeholder count: without a query, uploads have no
+/// contract-respecting way to be verified or displayed. Matches the source's real
+/// <c>GetEmployeeFilesQuery</c>, gated the same as the employee record itself
+/// (<c>HR.Employees.View</c>), not a separate atomic permission.</summary>
+public sealed record EmployeeFileItem(
+    Guid Id, string Purpose, string OriginalName, string ContentType, long SizeBytes, int Version, DateTime UploadedAtUtc, Guid UploadedBy);
+
+public sealed record GetEmployeeFilesQuery(Guid EmployeeId) : IQuery<IReadOnlyList<EmployeeFileItem>>;

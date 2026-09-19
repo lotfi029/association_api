@@ -7,6 +7,7 @@ using Hr.Domain.Access;
 using Hr.Domain.Identity;
 using Hr.Infrastructure.Access;
 using Hr.Infrastructure.Authentication;
+using Hr.Infrastructure.Files;
 using Hr.Infrastructure.Seeding;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
@@ -67,6 +68,19 @@ internal sealed class HrModule : IModule
             .Bind(cfg.GetSection(JwtOptions.SectionName))
             .ValidateDataAnnotations()
             .ValidateOnStart();
+
+        services
+            .AddOptions<FileStorageOptions>()
+            .Bind(cfg.GetSection(FileStorageOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+        services.AddScoped<FileStorage>();
+
+        // The outer, hard multipart cap (Kestrel/the form reader itself refuses an oversized body
+        // before any handler code runs) - the endpoint's own BoundedStreamReader chunked copy is
+        // the inner guard beneath this, never relying on this alone.
+        services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(
+            o => o.MultipartBodyLengthLimit = cfg.GetValue("FileStorage:MaxUploadBytes", 10L * 1024 * 1024));
 
         services.AddSingleton<IPermissionRegistry, PermissionRegistry>();
         services.AddScoped<IEffectivePermissionService, EffectivePermissionService>();

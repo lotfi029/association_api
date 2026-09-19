@@ -229,6 +229,12 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
     public string? Notes { get; private set; }
     public string? Address { get; private set; }
 
+    /// <summary>H13: points at the current live <c>EmployeeFile</c> row of
+    /// <c>FilePurpose.ProfileImage</c>, or <see langword="null"/> when none is set. Bare
+    /// <c>Guid?</c>, no navigation - matches <see cref="Department.ManagerId"/>'s own established
+    /// choice (H1) for a same-schema reference nothing needs to eagerly load.</summary>
+    public Guid? ProfileImageFileId { get; private set; }
+
     public Department Department { get; private set; } = null!;
     public JobTitle JobTitle { get; private set; } = null!;
     public ContractType ContractType { get; private set; } = null!;
@@ -345,4 +351,10 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
         MustChangePassword = false;
         PasswordChangedAt = now;
     }
+
+    /// <summary>H13: repoints the current profile image, or clears it with <see langword="null"/>.
+    /// Never removes the previous <c>EmployeeFile</c> row itself - the caller does that separately
+    /// (BR-007, matches the source's own <c>UploadProfileImageAsync</c>/<c>RemoveProfileImageAsync</c>,
+    /// neither of which soft-deletes a superseded row, only the one being explicitly removed).</summary>
+    public void SetProfileImage(Guid? fileId) => ProfileImageFileId = fileId;
 }

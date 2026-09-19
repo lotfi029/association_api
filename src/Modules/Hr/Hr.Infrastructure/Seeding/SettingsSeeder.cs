@@ -26,11 +26,26 @@ internal static class SettingsSeeder
             (SettingKeys.PermissionsExpiringSoonDays, "7"),
         ];
 
+        (string Key, string Value)[] fileDefaults =
+        [
+            (SettingKeys.FilesProfileImageMaxMb, "2"),
+            (SettingKeys.FilesMaxSizeMb, "10"),
+            (SettingKeys.FilesAllowedExtensions, ".pdf,.jpg,.jpeg,.png"),
+        ];
+
         foreach ((string key, string value) in defaults)
         {
             if (!await db.Settings.AnyAsync(s => s.Key == key, ct))
             {
                 db.Settings.Add(Setting.Seed(key, value, "Security"));
+            }
+        }
+
+        foreach ((string key, string value) in fileDefaults)
+        {
+            if (!await db.Settings.AnyAsync(s => s.Key == key, ct))
+            {
+                db.Settings.Add(Setting.Seed(key, value, "Files"));
             }
         }
 

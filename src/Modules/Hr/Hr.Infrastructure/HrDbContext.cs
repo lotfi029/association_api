@@ -1,6 +1,7 @@
 using BuildingBlocks.Auditing;
 using BuildingBlocks.Outbox;
 using Hr.Domain;
+using Hr.Domain.Files;
 using Hr.Domain.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -38,6 +39,7 @@ internal sealed class HrDbContext(DbContextOptions<HrDbContext> options)
     public DbSet<Leave> Leaves => Set<Leave>();
     public DbSet<LeaveDay> LeaveDays => Set<LeaveDay>();
     public DbSet<LeaveBalance> LeaveBalances => Set<LeaveBalance>();
+    public DbSet<EmployeeFile> EmployeeFiles => Set<EmployeeFile>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

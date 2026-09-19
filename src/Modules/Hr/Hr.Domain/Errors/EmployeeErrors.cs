@@ -38,4 +38,25 @@ internal static class EmployeeErrors
 
     public static Error PasswordSetFailed(string description) =>
         Error.FromException("Employee.PasswordSetFailed", description);
+
+    // H13 - file upload/remove.
+    public static readonly Error ExtensionNotAllowed = Error.BadRequest(
+        "Employee.ExtensionNotAllowed", "This file extension is not allowed for this upload.");
+
+    public static readonly Error ProfileImageTooLarge = Error.BadRequest(
+        "Employee.ProfileImageTooLarge", "The profile image exceeds the maximum allowed size.");
+
+    public static readonly Error ContractTooLarge = Error.BadRequest(
+        "Employee.ContractTooLarge", "The contract file exceeds the maximum allowed size.");
+
+    /// <summary>The file's bytes don't match its extension's signature - e.g. an executable
+    /// renamed <c>.png</c>. Ported from a real, load-bearing source check
+    /// (<c>FileStorage.cs</c>'s magic-byte validation) that neither FR-EMP-002/003 nor FR §21
+    /// mention, found by H13's own research pass rather than assumed from the docs.</summary>
+    public static readonly Error ContentMismatch = Error.BadRequest(
+        "Employee.ContentMismatch", "The file's content does not match its extension.");
+
+    public static readonly Error EmptyFile = Error.BadRequest("Employee.EmptyFile", "The uploaded file is empty.");
+
+    public static readonly Error FileNotFound = Error.NotFound("Employee.FileNotFound", "No such file exists for this employee.");
 }

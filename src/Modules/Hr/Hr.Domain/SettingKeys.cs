@@ -19,4 +19,17 @@ internal static class SettingKeys
     /// <summary>H5: how many days ahead <c>GetExpiringOverridesQuery</c> looks. Matches
     /// Association's own <c>Permissions.ExpiringSoonDays</c> key and default (7).</summary>
     public const string PermissionsExpiringSoonDays = "Permissions.ExpiringSoonDays";
+
+    /// <summary>H13: matches Association's own <c>Files.ProfileImageMaxMb</c> key/default (2) -
+    /// profile-image size only. Its extension allow-list (.jpg/.jpeg/.png) is NOT settings-driven
+    /// in the source, so there is no corresponding key for it (confirmed by H13's research pass).</summary>
+    public const string FilesProfileImageMaxMb = "Files.ProfileImageMaxMb";
+
+    /// <summary>H13: matches Association's own <c>Files.MaxSizeMb</c> key/default (10) - the
+    /// generic (contract) upload size cap.</summary>
+    public const string FilesMaxSizeMb = "Files.MaxSizeMb";
+
+    /// <summary>H13: matches Association's own <c>Files.AllowedExtensions</c> key/default
+    /// (<c>.pdf,.jpg,.jpeg,.png</c>) - comma-separated, applies to contracts only.</summary>
+    public const string FilesAllowedExtensions = "Files.AllowedExtensions";
 }
