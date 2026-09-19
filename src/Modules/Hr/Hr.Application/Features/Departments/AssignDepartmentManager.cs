@@ -1,0 +1,60 @@
+using BuildingBlocks.Messaging;
+using FluentValidation;
+using Hr.Contracts.Departments;
+using Hr.Domain;
+using Hr.Domain.Errors;
+using Hr.Domain.Identity;
+using Hr.Infrastructure;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Hr.Application.Features.Departments;
+
+internal sealed class AssignDepartmentManagerValidator : AbstractValidator<AssignDepartmentManagerCommand>
+{
+    public AssignDepartmentManagerValidator() => RuleFor(c => c.Id).NotEmpty();
+}
+
+/// <summary>
+/// HR.Departments.AssignManager. FR-SCP-001: bumps both the previous and the new manager's
+/// security stamp in the same call - <see cref="Hr.Contracts.IEmployeeContext.ManagedDepartmentIds"/>
+/// for either would otherwise be stale until their token naturally expires. Matches the source's
+/// own reasoning exactly.
+/// </summary>
+internal sealed class AssignDepartmentManagerHandler(HrDbContext db, UserManager<Employee> userManager)
+    : ICommandHandler<AssignDepartmentManagerCommand>
+{
+    public async Task<Result> HandleAsync(AssignDepartmentManagerCommand command, CancellationToken ct = default)
+    {
+        Department? department = await db.Departments.FirstOrDefaultAsync(d => d.Id == command.Id, ct);
+        if (department is null)
+        {
+            return Result.Failure(DepartmentErrors.NotFound);
+        }
+
+        Guid? previousManagerId = department.ManagerId;
+        department.AssignManager(command.ManagerId);
+        await db.SaveChangesAsync(ct);
+
+        if (previousManagerId is { } previous)
+        {
+            Employee? previousManager = await userManager.FindByIdAsync(previous.ToString());
+            if (previousManager is not null)
+            {
+                await userManager.UpdateSecurityStampAsync(previousManager);
+            }
+        }
+
+        if (command.ManagerId is { } newManagerId)
+        {
+            Employee? newManager = await userManager.FindByIdAsync(newManagerId.ToString());
+            if (newManager is not null)
+            {
+                await userManager.UpdateSecurityStampAsync(newManager);
+            }
+        }
+
+        return Result.Success();
+    }
+}

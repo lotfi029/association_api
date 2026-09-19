@@ -1312,3 +1312,85 @@ temporary seed endpoint needed.
 session, no carry-over.
 
 **Out-of-scope work noted, not done:** H10 (Departments, 9 features), H11-13 (Employees), H14-17.
+
+---
+
+## H10 - Departments
+
+**Scope:** Department CRUD, manager assignment, activation toggle, two pickers - 7 operations,
+not the plan's placeholder 9. `Department` (entity, `AssignManager`/`Activate`/`Deactivate`) was
+already fully built in H1; this session is Contracts + Application + endpoints only.
+
+**Two corrections to the plan's own text, both confirmed against Association's real
+`DepartmentCommands.cs`/`DepartmentService.cs` before writing anything, not assumed:**
+- **No self-referencing parent/tree anywhere in the source.** `Department` is flat - one level,
+  no `ParentDepartmentId`. H1's own entity (built before this session, matching the source) never
+  had one either; the plan's "self-referencing parent" and "tree renders" verification text
+  described something that was never real, the same class of fabrication H8's
+  "`EmployeeScopeDecorator`" turned out to be.
+- **No `MoveEmployee` operation anywhere in the source either.** Association's real
+  `IDepartmentService` has exactly 6 methods (`GetAllAsync`, `CreateAsync`, `UpdateAsync`,
+  `AssignManagerAsync`, `SetActiveAsync`, `GetManagerCandidatesAsync`), dispatched as 7 commands/
+  queries (`GetAllAsync` backs both `GetDepartmentsQuery` and a second, differently-gated
+  `GetDepartmentLookupQuery`). An employee's department is changed by editing the *employee*
+  (H11's `UpdateEmployeeCommand`, not built yet), never from the Departments screen. Built the
+  real 7.
+
+**A deliberate, consistent divergence, not a gap:** Association's `AssignManagerAsync`/
+`UpdateAsync`/`SetActiveAsync` all take a `RowVersion` (SQL Server `rowversion`) and return
+`Department.ConcurrencyConflict` on a stale write. This port's `Department` (H1) has no
+concurrency-token column - not unique to this entity, nothing else in this module has one either.
+Accepts last-write-wins instead, consistent with the rest of the codebase rather than introducing
+optimistic concurrency for exactly one entity.
+
+**Files created:**
+- `src/Modules/Hr/Hr.Contracts/Departments/DepartmentContracts.cs` - `DepartmentSummary`,
+  `EmployeeRef`, and the 7 commands/queries.
+- `src/Modules/Hr/Hr.Domain/Errors/DepartmentErrors.cs` - added `CodeTaken` (H1 already had
+  `NotFound`/`HasMembers` waiting - `HasMembers` has no consumer in this session, since there is
+  no delete operation to guard the way H4's `DeleteRoleHandler` guards one; left declared, unused,
+  harmless, in case a future session adds one).
+- `src/Modules/Hr/Hr.Application/Features/Departments/` - `GetDepartments.cs` (both
+  `GetDepartments`/`GetDepartmentLookup` - the source's own `GetAllAsync` reuse, mirrored),
+  `CreateDepartment.cs`, `UpdateDepartment.cs`, `AssignDepartmentManager.cs` (bumps both the
+  previous and new manager's security stamp via `UserManager.UpdateSecurityStampAsync`, matching
+  FR-SCP-001's source reasoning exactly), `SetDepartmentActive.cs`,
+  `GetDepartmentManagerCandidates.cs`.
+- `src/Modules/Hr/Hr.Infrastructure/Endpoints/DepartmentEndpoints.cs` - 7 routes under
+  `/api/departments`, gated `HR.Departments.*`/`HR.Employees.View` matching each handler's real
+  source gate.
+
+**Verification - run by hand, results as observed.** Against the real H6-seeded admin plus H8's
+still-present test manager/employees - no temporary seed endpoint needed.
+
+| # | Step | Observed |
+|---|---|---|
+| 1 | `dotnet build Ams.Modular.slnx -warnaserror` | Exit 0, zero warnings, first try |
+| 2 | `dotnet format Ams.Modular.slnx --verify-no-changes` | Exit 0 |
+| 3 | `GetDepartments` | Returned H6's 3 seeded departments, `ADM`'s `managerId`/`managerName` correctly populated from H8's test manager |
+| 4 | `CreateDepartment`/duplicate `Code` rejected | `201`; a second create with the same code -> `409 Department.CodeTaken` |
+| 5 | `UpdateDepartment` | `204`; a following `GetDepartments` reflected the new code/names |
+| 6 | `GetDepartmentManagerCandidates` | All 5 active seeded employees (admin + H8's 4 test employees), matching the source's own "active employees, no further restriction" rule |
+| 7 | `AssignDepartmentManager` | `204`; `SecurityStamp` column confirmed changed by direct `psql` query before/after - the bump is real, not a no-op call |
+| 8 | `SetDepartmentActive` (deactivate) | `204`; the default `GetDepartments` (active-only) no longer listed it, `?includeInactive=true` did |
+| 9 | `GetDepartmentLookup` | Active departments only, confirmed distinct from step 3's endpoint |
+| 10 | `NotFound` on a well-formed but nonexistent id | `404 Department.NotFound` |
+| 11 | `401` unauthenticated | `GET /api/departments` with no token - `401` |
+
+**Findings:**
+
+1. **A real bug caught by verification, fixed in this session, not carried forward.**
+   `GetDepartmentsQuery`'s `includeInactive` route parameter was bound as a plain
+   `bool includeInactive` with no default - ASP.NET Core minimal APIs treat a non-nullable,
+   default-less parameter as *required*, so `GET /api/departments` with no query string at all
+   returned a bare `400`, not the "false" a caller would reasonably expect. Caught immediately by
+   step 3's own verification (the very first real request), fixed by giving it
+   `bool includeInactive = false` - `GET /api/departments` now works with or without the query
+   string, confirmed both ways afterward.
+
+**Contracts built this session:** all 7 records in `DepartmentContracts.cs` have handlers in this
+same session, no carry-over.
+
+**Out-of-scope work noted, not done:** H11-13 (Employees - the first session where
+`ApplyScope`/`ScopeGuard` gate a real, permanent endpoint rather than a temporary verification
+scaffold), H14-17.
