@@ -1,0 +1,117 @@
+using BuildingBlocks.Messaging;
+
+namespace Hr.Contracts.Employees;
+
+public sealed record EmployeeListItem(
+    Guid Id,
+    string EmployeeNumber,
+    string FullNameAr,
+    string? FullNameEn,
+    string DepartmentNameAr,
+    string JobTitleNameAr,
+    string EmploymentStatus,
+    bool HasSystemAccess);
+
+public sealed record EmployeeListPage(IReadOnlyList<EmployeeListItem> Items, int TotalCount);
+
+public sealed record EmployeeDetail(
+    Guid Id,
+    string EmployeeNumber,
+    string FirstNameAr,
+    string LastNameAr,
+    string? FirstNameEn,
+    string? LastNameEn,
+    string NationalId,
+    string? Email,
+    string? PhoneNumber,
+    int JobTitleId,
+    string JobTitleNameAr,
+    Guid DepartmentId,
+    string DepartmentNameAr,
+    int ContractTypeId,
+    string ContractTypeNameAr,
+    DateOnly HireDate,
+    DateOnly? DateOfBirth,
+    DateOnly? TerminationDate,
+    string EmploymentStatus,
+    bool HasSystemAccess,
+    bool MustChangePassword,
+    string? Notes,
+    DateTimeOffset? LockoutEnd,
+    string? Address);
+
+/// <summary>The self-service shape <c>GetMyProfileQuery</c> returns - deliberately smaller and
+/// differently shaped than <see cref="EmployeeDetail"/> (no NationalId, no RowVersion-equivalent,
+/// no access/lockout fields), matching the source's own distinct <c>MyProfile</c> DTO rather than
+/// reusing the admin detail shape.</summary>
+public sealed record MyProfile(
+    string DisplayName,
+    string EmployeeNumber,
+    string? Email,
+    string? PhoneNumber,
+    string DepartmentName,
+    string JobTitleName,
+    string ContractTypeName,
+    DateOnly HireDate,
+    string EmploymentStatus,
+    DateOnly? DateOfBirth);
+
+/// <summary>FR-EMP-009's filters. <c>Page</c> is zero-based, matching the source.</summary>
+public sealed record GetEmployeesQuery(
+    string? SearchText,
+    Guid? DepartmentId,
+    int? JobTitleId,
+    string? Status,
+    bool? HasSystemAccess,
+    Guid? RoleId,
+    int Page,
+    int PageSize) : IQuery<EmployeeListPage>;
+
+public sealed record GetEmployeeQuery(Guid Id) : IQuery<EmployeeDetail>;
+
+public sealed record GetMyProfileQuery : IQuery<MyProfile>;
+
+/// <summary>No <c>EmployeeNumber</c> field - the source's own UI no longer offers a manual one
+/// (a 2026-09-08 owner request, per the handler's own doc comment); server-side generation
+/// (<c>EMP_####</c>) is the only path in this port, matching the source's actual current
+/// behavior rather than its still-nullable-but-dead command field. No WorkScheduleId/BiometricId/
+/// RequireAttendanceForLogin - out of scope (schedules/attendance, B1).</summary>
+public sealed record CreateEmployeeCommand(
+    string FirstNameAr,
+    string LastNameAr,
+    string? FirstNameEn,
+    string? LastNameEn,
+    string NationalId,
+    int JobTitleId,
+    Guid DepartmentId,
+    int ContractTypeId,
+    DateOnly HireDate,
+    string? Notes,
+    string? Email,
+    string? PhoneNumber,
+    DateOnly? DateOfBirth,
+    string? Address) : ICommand<Guid>;
+
+/// <summary>FR-EMP-005's general-fields half - everything except EmployeeNumber/NationalId, which
+/// go through <see cref="UpdateEmployeeIdentityCommand"/>. No RowVersion - this port has no
+/// optimistic-concurrency column anywhere (H10's own already-recorded decision).</summary>
+public sealed record UpdateEmployeeCommand(
+    Guid Id,
+    string FirstNameAr,
+    string LastNameAr,
+    string? FirstNameEn,
+    string? LastNameEn,
+    int JobTitleId,
+    Guid DepartmentId,
+    int ContractTypeId,
+    DateOnly HireDate,
+    string? Notes,
+    string? Email,
+    string? PhoneNumber,
+    DateOnly? DateOfBirth,
+    string? Address) : ICommand;
+
+/// <summary>FR-EMP-005: requires BOTH HR.Employees.Update and HR.Employees.UpdateIdentity -
+/// enforced by the endpoint stacking both gates, matching the source's own stacked
+/// <c>[RequiresPermission]</c> attributes.</summary>
+public sealed record UpdateEmployeeIdentityCommand(Guid Id, string EmployeeNumber, string NationalId) : ICommand;

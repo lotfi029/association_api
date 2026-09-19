@@ -16,4 +16,16 @@ internal static class EmployeeErrors
 
     public static readonly Error TerminationDateRequired = Error.BadRequest(
         "Employee.TerminationDateRequired", "A termination date is required when status becomes Terminated.");
+
+    public static readonly Error NationalIdInvalidFormat = Error.BadRequest(
+        "Employee.NationalIdInvalidFormat", "National ID is not a structurally valid 14-digit Egyptian national ID.");
+
+    public static readonly Error NationalIdTaken =
+        Error.Conflict("Employee.NationalIdTaken", "This national ID is already in use by another employee.");
+
+    public static readonly Error EmployeeNumberTaken =
+        Error.Conflict("Employee.EmployeeNumberTaken", "This employee number is already in use.");
+
+    public static readonly Error UserNameGenerationFailed = Error.Conflict(
+        "Employee.UserNameGenerationFailed", "Could not generate a unique username after several attempts.");
 }

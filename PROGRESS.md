@@ -1394,3 +1394,108 @@ same session, no carry-over.
 **Out-of-scope work noted, not done:** H11-13 (Employees - the first session where
 `ApplyScope`/`ScopeGuard` gate a real, permanent endpoint rather than a temporary verification
 scaffold), H14-17.
+
+---
+
+## H11 - Employees (create, update, directory, my-profile)
+
+**Scope:** Employee CRUD + directory + self-service profile, 6 operations, confirmed against
+Association's real `EmployeeCommands.cs`/`EmployeeQueries.cs`/`GetMyProfileQuery.cs` via a
+dedicated research pass before writing anything - this plan has fabricated entire mechanisms
+before (H8's decorator, H10's Department tree/`MoveEmployee`), so nothing here was taken on
+faith. `Employee` (entity, `Create`/`Update`/`UpdateIdentity`, the username-derivation/retry-suffix
+mechanism, `EgyptianNationalId`) was already fully built in H1, matching the research findings
+almost exactly - this session is Contracts + Application + endpoints only.
+
+**A scope decision, confirmed rather than assumed: `WorkScheduleId`/`BiometricId`/
+`RequireAttendanceForLogin` are absent from this port's `Employee`, `CreateEmployeeCommand`, and
+`UpdateEmployeeCommand` - deliberately, not an oversight.** The research surfaced that Association's
+real `Employee`/`CreateEmployeeCommand`/`UpdateEmployeeCommand` carry all three - they belong to
+Work Schedules/Attendance/Biometric devices, all explicitly out of scope for this entire port since
+the very first planning session (B1). H1 already excluded them from the entity for the same reason;
+this session confirms that exclusion was correct and carries it through to the command/query
+shapes rather than reintroducing them.
+
+**A second correction, in the same "server generation replaces a dead manual field" shape H9/H10
+already established:** `CreateEmployeeCommand` has no `EmployeeNumber` field at all. Association's
+own command still carries one (nullable), but per its own 2026-09-08 owner-request code comments
+the UI stopped sending it - server-side generation (`EMP_####`, highest existing numeric suffix +
+1) is the only path actually exercised. This port never had a manual field to deprecate, so it
+built the auto-generation-only behavior directly rather than porting a field nothing sends.
+
+**Files created:**
+- `src/Modules/Hr/Hr.Contracts/Employees/EmployeeContracts.cs` - `EmployeeListItem`,
+  `EmployeeListPage`, `EmployeeDetail`, `MyProfile` (a genuinely different, smaller shape than
+  `EmployeeDetail` - no `NationalId`, no access/lockout fields, matching the source's own separate
+  `MyProfile` DTO rather than reusing the admin detail shape), and the 6 commands/queries.
+- `src/Modules/Hr/Hr.Domain/Errors/EmployeeErrors.cs` - added `NationalIdInvalidFormat`,
+  `NationalIdTaken`, `EmployeeNumberTaken`, `UserNameGenerationFailed`.
+- `src/Modules/Hr/Hr.Application/Features/Employees/` - `CreateEmployee.cs` (server-side employee-
+  number generation, `EgyptianNationalId.TryParse` format check, retries up to 3 times on a unique-
+  constraint collision - username suffix bumped or number regenerated, matching the source's own
+  retry cap), `UpdateEmployee.cs` (scoped via `ScopeGuard.EnsureInScopeAsync` against
+  `HR.Employees.View`, not `.Update` - matches the source's own decoupled scope-vs-write-permission
+  asymmetry, already recorded in H8's `ScopeGuard` doc comment), `UpdateEmployeeIdentity.cs` (only 2
+  retry attempts, fewer than Create/Update's 3 - a deliberate identity edit an admin is watching,
+  per the source's own reasoning; the National-ID format check only runs when the ID actually
+  changed, so the seeded admin's legacy `00000000000000` placeholder stays correctable on
+  EmployeeNumber alone), `GetEmployees.cs` (FR-EMP-009's filters, `ApplyScope`-narrowed, projects
+  straight to the list DTO via `Select`), `GetEmployee.cs` (chains `ApplyScope(...).Where(id)`
+  directly - the source's own real by-id read shape, confirmed distinct from `ScopeGuard`'s write-
+  path shape), `GetMyProfile.cs` (a deliberate `#pragma warning disable AMS0002` - see below).
+- `src/Modules/Hr/Hr.Infrastructure/Endpoints/EmployeeEndpoints.cs` - 6 routes.
+  `PUT /api/employees/{id}/identity` stacks **two** `.RequirePermission(...)` calls
+  (`Employees.Update` **and** `.UpdateIdentity`) - FR-EMP-005's own requirement, and
+  `HasPermissionAttribute`'s own doc comment already confirms multiple instances combine with AND
+  semantics. `GET /api/employees/me` uses bare `.RequireAuthorization()` (H3's third AMS0001 gate).
+
+**A genuine, deliberate AMS0002 carve-out, not a suppression of convenience - two of them:**
+- **`GetMyProfileHandler`** never calls `ApplyScope` - `#pragma warning disable AMS0002` with the
+  reason recorded in the file itself (the project's own standing convention). `ApplyScope`'s
+  managed-department branch excludes the caller's own row by construction (H8); a manager viewing
+  their own profile through a scoped query would always resolve to "not found". This route's whole
+  reason to exist is being the one exception - confirmed by hand below, not assumed.
+- **`CreateEmployeeHandler`** never calls `ApplyScope`/`ScopeGuard` either, same pragma pattern -
+  there is no existing employee row yet for either to narrow against. Confirmed against the source:
+  Association's own `CreateAsync` is org-wide for anyone holding `HR.Employees.Create`, not
+  department-limited; the scope question only starts to apply once a row exists.
+
+**Verification - run by hand, results as observed.** Against the real H6-seeded admin and H8's
+still-present test manager/employees (Manager1 managing the ADM department, two reports in it, one
+employee in a different department) - no temporary seed endpoint needed, and for the first time
+`ApplyScope`/`ScopeGuard` were exercised through a real, permanent, committed endpoint rather than
+H8's own temporary scaffold.
+
+| # | Step | Observed |
+|---|---|---|
+| 1 | `dotnet build Ams.Modular.slnx -warnaserror` | Exit 0, zero warnings |
+| 2 | `dotnet format Ams.Modular.slnx --verify-no-changes` | Exit 0 |
+| 3 | `GetMyProfile` as admin | `200`, the H6-seeded admin's own profile, correct department/job title/contract type names joined in |
+| 4 | `GetEmployees` as admin (org-wide) | All 5 employees (admin + H8's 4 test employees) |
+| 5 | `CreateEmployee` | `201`; DB check confirmed `EmployeeNumber = "EMP_0001"` (server-generated, first ever), `UserName = "testnew"` (derived from the email's local part), `HasSystemAccess = false`, `MustChangePassword = true` - FR-ACT-001's "Create never grants login" confirmed at the row level, not just by reading the handler |
+| 6 | `GetEmployee` by id | Full detail DTO, all joined lookup names correct |
+| 7 | `UpdateEmployee` | `204` |
+| 8 | `UpdateEmployeeIdentity` | `204` (employee number unchanged, National ID changed to a new valid-format value) |
+| 9 | National ID format validation | A 5-digit and a governorate-code-`00` value both rejected `400 Employee.NationalIdInvalidFormat` on `Create` |
+| 10 | **The real end-to-end scope proof, through this session's own permanent endpoint, not H8's temporary one**: `GetEmployees` as the H8 test manager | Returned exactly the 4 employees in the manager's own department (admin, who happens to share it, plus the two seeded reports, plus this session's newly-created employee) - the manager's own row correctly absent |
+| 11 | `GetEmployee` by id, out of scope (the employee in the other department) | `404 Employee.NotFound`, as the manager |
+| 12 | `GetEmployee` by id, **the manager's own id** | Also `404` - confirms by hand (not assumed) that a manager cannot see their own row through the scoped by-id route |
+| 13 | `GetMyProfile` as the same manager | `200` - the one exception route, exactly as predicted |
+| 14 | `401` unauthenticated | Both `GET /api/employees` and `GET /api/employees/me` with no token - `401` |
+
+**Not empirically re-verified this session, code-reviewed only:** the `NationalIdTaken`
+duplicate-rejection path on `UpdateEmployeeIdentity` - constructing a second, well-formed but
+distinct Egyptian national ID that collides with an existing one proved fiddly by hand (the
+governorate-code allow-list rejected two attempted test values before time ran out on this
+specific sub-check). The error-mapping code itself (a caught `PostgresException` with
+`ConstraintName == "IX_AspNetUsers_NationalId"`) is structurally identical to the already-verified
+`CodeTaken`/`EmployeeNumberTaken` patterns from H9/H10, so the risk is judged low, but recorded
+honestly per this project's "as observed, not as expected" rule rather than silently claimed.
+
+**Contracts built this session:** all 6 records in `EmployeeContracts.cs` have handlers in this
+same session, no carry-over.
+
+**Out-of-scope work noted, not done:** H12 (ChangeStatus, GrantAccess/RevokeAccess, ResetPassword,
+Unlock - AssignRoles/AssignPermissions are already covered by H4/H5's existing
+`/api/employees/{employeeId}/roles`/`/permissions/*` endpoints, confirmed by the research pass,
+not re-built here), H13 (profile image/contract file uploads), H14-17.

@@ -1,0 +1,90 @@
+using BuildingBlocks;
+using BuildingBlocks.Messaging;
+using FluentValidation;
+using Hr.Contracts;
+using Hr.Contracts.Employees;
+using Hr.Domain.Errors;
+using Hr.Domain.Identity;
+using Hr.Infrastructure;
+using Hr.Infrastructure.Access;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using SharedKernel;
+
+namespace Hr.Application.Features.Employees;
+
+internal sealed class UpdateEmployeeIdentityValidator : AbstractValidator<UpdateEmployeeIdentityCommand>
+{
+    public UpdateEmployeeIdentityValidator()
+    {
+        RuleFor(c => c.Id).NotEmpty();
+        RuleFor(c => c.EmployeeNumber).NotEmpty().MaximumLength(50);
+        RuleFor(c => c.NationalId).NotEmpty().MaximumLength(14);
+    }
+}
+
+/// <summary>
+/// FR-EMP-005: the endpoint stacks both HR.Employees.Update and HR.Employees.UpdateIdentity -
+/// this handler enforces neither itself. Only 2 retry attempts on a username collision, fewer
+/// than Create/Update's 3 - matches the source's own reasoning: this is a deliberate identity
+/// edit an admin is watching, not a routine field change, so a second collision is reported
+/// rather than silently retried again.
+/// </summary>
+internal sealed class UpdateEmployeeIdentityHandler(
+    HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
+    : ICommandHandler<UpdateEmployeeIdentityCommand>
+{
+    private const int MaxAttempts = 2;
+
+    public async Task<Result> HandleAsync(UpdateEmployeeIdentityCommand command, CancellationToken ct = default)
+    {
+        Result scoped = await ScopeGuard.EnsureInScopeAsync(
+            db, currentUser, employeeContext, HrPermissions.Employees.View, command.Id, ct);
+        if (scoped.IsFailure)
+        {
+            return scoped;
+        }
+
+        Employee? employee = await db.Users.FirstOrDefaultAsync(e => e.Id == command.Id, ct);
+        if (employee is null)
+        {
+            return Result.Failure(EmployeeErrors.NotFound);
+        }
+
+        // The 14-digit structural check only runs when the National ID actually changed - lets
+        // the seeded admin's legacy placeholder stay correctable on EmployeeNumber alone,
+        // matching the source's own reasoning exactly.
+        var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+        if (command.NationalId != employee.NationalId
+            && !Domain.Identity.EgyptianNationalId.TryParse(command.NationalId, today, out _))
+        {
+            return Result.Failure(EmployeeErrors.NationalIdInvalidFormat);
+        }
+
+        int userNameRetrySuffix = 0;
+        for (int attempt = 1; attempt <= MaxAttempts; attempt++)
+        {
+            employee.UpdateIdentity(command.EmployeeNumber, command.NationalId, today, userNameRetrySuffix);
+
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                return Result.Success();
+            }
+            catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: "23505" } pg)
+            {
+                if (pg.ConstraintName == "UserNameIndex")
+                {
+                    userNameRetrySuffix++;
+                    continue;
+                }
+
+                return Result.Failure(pg.ConstraintName == "IX_AspNetUsers_NationalId"
+                    ? EmployeeErrors.NationalIdTaken
+                    : EmployeeErrors.EmployeeNumberTaken);
+            }
+        }
+
+        return Result.Failure(EmployeeErrors.UserNameGenerationFailed);
+    }
+}
