@@ -310,3 +310,131 @@ needs `Department`/manager-role data HR alone has.
 
 **Out-of-scope work noted, not done:** B4 (`IEmployeeContext` only now - see the session-split
 correction above), all of Phase H.
+
+---
+
+## H1 - Hr.Contracts and Hr.Domain
+
+**Scope:** The first two of the module's four projects. `Hr.Contracts`: `HrPermissions`,
+`IdentityPermissions`, `SettingsPermissions`, `SystemRoleNames`, `IEmployeeContext` (interface
+only - see the B4-retirement correction in `CLAUDE.md`). `Hr.Domain`: 13 entities, 3 enums, the
+four pure evaluators (`LeaveBalanceCalculator`, `PermissionEvaluator`, `PermissionSet`,
+`WorkingDayPolicy`), 7 `Errors/` classes, `IPermissionRegistry`/`PermissionDefinition`.
+
+**Read before writing anything:** `Employee.cs`, `AppRole.cs`, `Department.cs`, `JobTitle.cs`,
+`ContractType.cs`, `LeaveType.cs`, `Leave.cs`, `LeaveDay.cs`, `LeaveBalance.cs`,
+`PasswordHistoryEntry.cs`, `UserPermissionOverride.cs`, `PermissionSet.cs`,
+`PermissionEvaluator.cs`, `IPermissionRegistry.cs`/`PermissionDefinition.cs`,
+`EgyptianNationalId.cs`/`Gender.cs`, the three `Employee` domain events, and (to settle the H1
+gap) `JobTitleCommands.cs`/`HrPermissions.cs` - all from Association's real source, not
+reconstructed from the FR alone. `CurrentUser.cs` (`Hr.Infrastructure/Access/`) was also read in
+full, ahead of H8, specifically to pin down `IsScopeLimitedFor`'s real algorithm before declaring
+`IEmployeeContext`'s contract - see H8's implementation note below.
+
+**Corrections made while building this session, recorded in `CLAUDE.md` under "H1 corrections to
+the plan":** no `AppRoleClaim` (Association uses stock `IdentityRoleClaim<Guid>`, verified against
+its `HrDbContext`); no `PermissionCatalogEntry` (B1, unchanged); `LoginAccessEvaluator` dropped
+entirely (attendance-only) and replaced by a plain `Setting` entity; nothing in `Hr.Domain` is
+`public` (the plan's own H1 verification text was wrong about base types forcing accessibility);
+`Employee.ChangeStatus` and `UserPermissionOverride.Grant`/`Deny`/`ChangeGrant` return `Result`
+rather than throwing, for the same reason CLAUDE.md's rule exists; `Department`/`RefreshToken`
+stopped shadowing `Entity.IsActive`.
+
+**Files created:**
+- `src/Modules/Hr/Hr.Contracts/` - `Hr.Contracts.csproj` (references `SharedKernel` +
+  `BuildingBlocks`, per the reference matrix), `HrPermissions.cs` (15+4+8+3 = 30),
+  `IdentityPermissions.cs` (5+2+2 = 9), `SettingsPermissions.cs` (2, on loan),
+  `SystemRoleNames.cs`, `IEmployeeContext.cs`. **41 permission constants total**, matching the
+  corrected count.
+- `src/Modules/Hr/Hr.Domain/` - `Hr.Domain.csproj` (`SharedKernel` + one package,
+  `Microsoft.Extensions.Identity.Stores`, no EF Core). `Enums/` (`EmploymentStatus`,
+  `LeaveStatus`, `HalfDay`). `Identity/` (`Employee`, `AppRole`, `RefreshToken` - new, replaces
+  `dbo.UserSessions`, `PasswordHistoryEntry`, `UserPermissionOverride`, `Gender`,
+  `EgyptianNationalId`, `Events/` - `EmployeeAccessGranted`, `EmployeeAccessRevoked`,
+  `EmployeeStatusChanged`, `IStampInvalidatingEvent`). `Access/` (`PermissionSet`,
+  `PermissionEvaluator`, `IPermissionRegistry`, `PermissionDefinition`). `Scheduling/`
+  (`WorkingDayPolicy` - new, `WorkingDayResult`, `WorkingDayReason` - trimmed to two reachable
+  reasons, `Holiday`/`NoScheduleAssigned` kept declared as the seam). `Errors/` (`EmployeeErrors`,
+  `DepartmentErrors`, `LeaveErrors`, `LookupErrors`, `AuthErrors`, `RoleErrors`,
+  `PermissionErrors`). Top level: `Department`, `JobTitle`, `ContractType`, `LeaveType`, `Leave`,
+  `LeaveDay`, `LeaveBalance`, `Setting` (new, replaces the plan's guessed `LoginAccessPolicy`),
+  `LeaveBalanceCalculator`.
+- `Ams.Modular.slnx` - added both projects under a new `/src/Modules/Hr/` folder.
+
+**Adaptations applied throughout, beyond the corrections above:**
+- Every `IClock clock`/`DateTime` parameter became `DateTimeOffset now` - `Hr.Domain` has no
+  clock abstraction of its own (CLAUDE.md: `TimeProvider`, injected at the infrastructure layer;
+  the value flows into the domain as a plain parameter, the same shape `WorkingDayPolicy`/
+  `LeaveBalanceCalculator` already use).
+- Every `Guard.*` call became a BCL `ArgumentException.ThrowIfNullOrWhiteSpace`/manual check -
+  `SharedKernel` has no `Guard` class and is frozen at 9 files; adding one was never an option.
+- `Error.Validation(...)` (Association's factory, which our `SharedKernel.Error` does not have)
+  became `Error.BadRequest(...)` throughout - same 400 status, our closest equivalent.
+- Dropped from `Employee`: `WorkScheduleId`/`WorkSchedule` (schedules), `BiometricId` (biometric
+  devices), `RequireAttendanceForLogin`/`RequireAttendance` (attendance - its only purpose).
+  Dropped from `Department`: `RequireAttendanceForLoginDefault`, same reason.
+  `RegisterFailedLoginAttempt` dropped - ASP.NET Core Identity's own `UserManager.AccessFailedAsync`
+  covers FR-ACT-007 natively; no custom lockout method needed.
+- **Domain events on `Employee` cannot use `Entity.AddDomainEvent`** - `Employee : IdentityUser<Guid>`
+  cannot also derive `SharedKernel.Entity` (single inheritance), and
+  `DomainEventDispatcher<TContext>` only drains `ChangeTracker.Entries<Entity>()`. Every mutator
+  that would have raised an event (`ChangeStatus`, `GrantAccess`, `RevokeAccess`) instead
+  **returns** the event(s) it caused (or null/empty for a no-op); the calling handler (H12)
+  enqueues them via the scoped `IDomainEventQueue` - the mechanism
+  `DomainEventDispatcher<TContext>` already drains alongside the ChangeTracker, built for exactly
+  this "not a `SharedKernel.Entity`" case. Traced through `DomainEventDispatcher.DispatchAsync`'s
+  actual source (B2) before writing this, rather than assuming Association's `IHasDomainEvents`
+  pattern would port unchanged - it would have silently never dispatched.
+- `Leave` and `RefreshToken`/`UserPermissionOverride` derive `SharedKernel.Entity` (Guid id
+  assigned in the constructor, never DB-generated - matches `EntityModelConfigurationExtensions`'
+  own convention) where Association left the id to a database default; `JobTitle`/`ContractType`/
+  `LeaveType`/`LeaveBalance`/`LeaveDay`/`Setting` stay plain classes, matching the source schema's
+  own `int identity`/no-surrogate-key/string-key shapes.
+- No file-attachment upload feature exists in the 73/74-feature list for `Leave.AttachmentFileId`
+  - the property stays (matches FR-LVE-002/the schema), unused by any endpoint. Honestly reflects
+  the gap rather than hiding it; noted again here so it is not "discovered" later as a missed
+  feature.
+
+**H8 implementation note, established now so H8 does not have to re-derive it:**
+`IEmployeeContext.IsScopeLimitedFor` must, per Association's real `CurrentUser.ComputeScopeLimitedAsync`:
+join `UserRoles`/`Roles`/`RoleClaims` (filtered to the permission claim type), build a
+permission -> granting-role-names map via `PermissionEvaluator.BuildGrantingRolesMap` (which
+already walks the implication chain), exclude any permission the user holds via a direct
+`UserPermissionOverride` grant (a direct grant is never scope-limited), and mark a permission
+scope-limited only when its granting-role set has exactly one member and that member is
+`SystemRoleNames.Manager` by name. `ManagedDepartmentIds` is `db.Departments.Where(d => d.ManagerId
+== employeeId).Select(d => d.Id)`.
+
+**Verification - run by hand, results as observed:**
+
+| # | Step | Observed |
+|---|---|---|
+| 1 | `dotnet build Ams.Modular.slnx -warnaserror` | Exit 0, zero warnings, seven projects |
+| 2 | `dotnet format Ams.Modular.slnx --verify-no-changes` | Exit 0 (two format-apply passes needed - `var`-to-explicit-type after the mechanical port, then CRLF after the `sed` internal-ization pass) |
+| 3 | `Hr.Domain.csproj` package references | Exactly one (`Microsoft.Extensions.Identity.Stores`); `grep -i EntityFramework` on the csproj: no match |
+| 4 | Public top-level types in `Hr.Domain` | `grep -rn "^public " --include=*.cs .`: zero matches |
+| 5 | Entity count | 13, confirmed by listing every file declaring one of the 13 names |
+| 6 | `SharedKernel` file count (frozen, untouched this session) | Still exactly 9 `.cs` files |
+| 7 | Permission constant count | `HrPermissions` 30 + `IdentityPermissions` 9 + `SettingsPermissions` 2 = 41 |
+
+**Findings:**
+
+1. **The mechanical port needed two separate `dotnet format` apply passes**, not one. The first
+   (style: `var` -> explicit type, matching Association's own convention against this repo's
+   `.editorconfig`) surfaced the `Entity.IsActive` shadowing problem via the `new` keyword it
+   silently inserted on `Department`/`RefreshToken` - worth noticing precisely because the
+   formatter's own fix would have been technically correct C# while papering over a real design
+   smell (see the CLAUDE.md correction). The second (CRLF) was needed again after the
+   `sed`-driven internal-ization pass, which (like every earlier `cp`/generation step) wrote LF.
+2. **A local `sed 's/^public /internal /'` across every `.cs` file was the actual fix for the
+   public-type finding**, not a file-by-file edit - 35 files, one pattern, verified after the
+   fact with the same `grep` the verification table above reports. Recorded so a future session
+   doing a similar sweep knows this shape works and is safe (column-0 anchoring means it can
+   never touch a nested/indented member).
+
+**Contracts built this session:** `Hr.Contracts.IEmployeeContext` - no handler yet (H8 is its
+first and only consumer). Every command/query type Phase H will add to `Hr.Contracts` starts in
+H3, not here - H1 is deliberately Domain-first per `adding-a-module.md`'s own wiring checklist
+step 1.
+
+**Out-of-scope work noted, not done:** H2-H17 (all of them - this is the first Phase H session).

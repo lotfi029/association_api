@@ -127,6 +127,22 @@ An analyzer never seen to fire is not one anyone has shown to work.
 
 Everything else is verified by hand, every session, and reported as observed - not as expected.
 
+## Session-plan correction: B4 retired, folded into H1/H8
+
+The plan's B4 ("the request identity seam") specified `Hr.Contracts.IEmployeeContext`, implemented
+in `Hr.Infrastructure` by querying `Department.ManagerId`. That cannot execute as its own
+pre-Phase-H session: `Hr.Contracts` and `Hr.Domain.Department` do not exist until H1, and querying
+`Department` needs `HrDbContext` (H2). Found when H1 was about to start and B4 turned out to have
+no project to put anything in.
+
+**Fix:** `IEmployeeContext`'s interface is declared in `Hr.Contracts` as part of **H1** (it costs
+nothing extra there - one more interface alongside the entities). Its implementation
+(`EmployeeContext : IEmployeeContext` in `Hr.Infrastructure`) lands in **H8**, registered
+alongside `ApplyScope` and the scope decorator - H8 is the first and only real consumer, so this
+is where it was always going to be exercised for the first time regardless of which session
+"owned" writing it. No functionality is lost; only the session boundary moves. 20 sessions total
+now (B1-B3, H1-H17), not 21.
+
 ## Intentional divergences from dms-modular - do not "fix" them
 
 | Divergence | Why |
@@ -150,6 +166,33 @@ build this repository):
 | 4 | File storage for profile images and contracts | Server disk under a configured root, FR §21 layout (`<root>/<module>/<entity>/<entityId>/<guid>.<ext>`), metadata rows in the database, nothing ever deleted from disk (BR-007). |
 | H1 gap | Job title / contract type permissions | FR §4.1 declares none. The source code's own ruling: gate admin CRUD on `Settings.View`/`Settings.Update` (borrowed - see below), and the read-only picker on `HR.Employees.View`. No invented constants. |
 | Follow-on | `Settings.*` ownership | Declared by `Hr.Contracts` on loan (they belong to Notification/Settings in the source, which is out of scope here). When a Settings module is eventually built, `PermissionCatalog` de-duplicates by string rather than HR losing the constants outright. |
+
+## H1 corrections to the plan, made while building it
+
+- **13 entities, not 14/15.** No `AppRoleClaim` - Association's own `HrDbContext` uses stock
+  `IdentityRoleClaim<Guid>` directly (verified against its source; the original plan assumed a
+  custom type without checking). No `PermissionCatalogEntry` (B1's decision, unchanged). No
+  `LoginAccessPolicy` - `Hr.Domain.Access.LoginAccessEvaluator` turned out to be entirely
+  attendance-gated-login logic (holidays, work schedules, check-in state via
+  `WorkingDayEvaluator`/`AttendanceEvaluator`), which does not survive the attendance scope trim.
+  What survives is a plain key-value `Setting` entity (password policy, access policy - H7's
+  `Policy` feature), matching Association's own `shared.Settings` shape.
+- **Nothing in `Hr.Domain` is `public`.** The plan's H1 verification text said "the only public
+  types are those their Identity base types force public" - wrong: C# derived-type accessibility
+  is independent of the base type's, so deriving `IdentityUser<Guid>`/`IdentityRole<Guid>` forces
+  nothing. Every type in `Hr.Domain` is `internal`.
+- **`Employee.ChangeStatus` and `UserPermissionOverride.Grant`/`Deny`/`ChangeGrant` return
+  `Result`, not exceptions**, for FR-EMP-006's illegal-transition case and G7's already-lapsed
+  case - both are expected business failures a real caller can trigger (not input-shape problems
+  a validator should have already caught), so CLAUDE.md's own rule applies: `Result`, never
+  thrown. A blank-string/empty-Guid check stays a thrown `ArgumentException` throughout - that is
+  a contract violation by the caller (the command's own FluentValidation should never let a blank
+  name reach the domain), not a business-state fact.
+- **`Entity.IsActive`/`SetActive` is used, not shadowed.** `Department`'s own `IsActive` and a
+  first draft of `RefreshToken.IsActive` both hid the base member under a `new` the formatter
+  added silently - `Department` now calls the inherited `SetActive(bool)`; `RefreshToken` renamed
+  its check to `IsRevoked` (different meaning entirely - revoked vs soft-deleted - and hiding the
+  base member under the same name would have made that invisible in code).
 
 ## Commands
 

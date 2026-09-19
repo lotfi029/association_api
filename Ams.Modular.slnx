@@ -11,4 +11,8 @@
     <Project Path="src/BuildingBlocks.Web/BuildingBlocks.Web.csproj" />
     <Project Path="src/Ams.Analyzers/Ams.Analyzers.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/Hr/">
+    <Project Path="src/Modules/Hr/Hr.Contracts/Hr.Contracts.csproj" />
+    <Project Path="src/Modules/Hr/Hr.Domain/Hr.Domain.csproj" />
+  </Folder>
 </Solution>

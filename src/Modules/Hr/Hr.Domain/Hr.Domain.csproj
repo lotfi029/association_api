@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\SharedKernel\SharedKernel.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Holds IdentityUser<TKey>/IdentityRole<TKey>, letting Employee : IdentityUser<Guid> and
+         AppRole : IdentityRole<Guid> live here while EF Core stays in Hr.Infrastructure.
+         adding-a-module.md's arch-rule-2 standing exception: "a module whose Domain models an
+         IdentityUser-shaped concept" (there, Identity; here, HR owns Identity per Association's
+         D4). Still no EF Core reference. -->
+    <PackageReference Include="Microsoft.Extensions.Identity.Stores" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,139 @@
+namespace Hr.Domain.Access;
+
+/// <summary>
+/// Pure evaluation logic (ACCESS-MANAGEMENT §6). No <c>DbContext</c>, no clock, no I/O - the two
+/// queries live in <c>Hr.Infrastructure</c>; this class only combines what they returned. Ported
+/// unchanged from Association, including <see cref="ExpandDenials"/> - CLAUDE.md's own note: the
+/// evaluator code is the spec, ACCESS-MANAGEMENT.md §6.3/T10 describe the pre-<c>ExpandDenials</c>
+/// behaviour and are stale.
+/// </summary>
+internal static class PermissionEvaluator
+{
+    /// <summary>
+    /// <c>effective = ( roleGrants ∪ live grants ) − live denies</c>, implications expanded, deny
+    /// re-applied. <paramref name="liveOverrides"/> must already be filtered to "ExpiresAt is
+    /// null or still in the future" by the caller - this method does not filter by time itself.
+    /// </summary>
+    public static PermissionSet Evaluate(
+        Guid userId,
+        IReadOnlyCollection<string> roleGrants,
+        IReadOnlyCollection<(string Permission, bool IsGranted, DateTimeOffset? ExpiresAt)> liveOverrides,
+        IPermissionRegistry registry,
+        string stamp)
+    {
+        var denied = new HashSet<string>(
+            liveOverrides.Where(o => !o.IsGranted).Select(o => o.Permission), StringComparer.Ordinal);
+
+        // A deny has to travel UP the implication chain, not just survive its expansion
+        // downward. Denying HR.Employees.View while a role still grants HR.Employees.Update
+        // (which ImpliedBy's View) would otherwise leave Update in the set - the user could not
+        // open the employee list and could still save edits to it. Denying a permission
+        // therefore denies everything that would grant it by implication.
+        denied = ExpandDenials(denied, registry);
+
+        var granted = new HashSet<string>(roleGrants, StringComparer.Ordinal);
+        granted.UnionWith(liveOverrides.Where(o => o.IsGranted).Select(o => o.Permission));
+        granted.ExceptWith(denied);
+
+        granted = ExpandImplications(granted, registry);
+
+        // Deny always wins, including against an implication just restored by ExpandImplications
+        // (FR-ROL-006).
+        granted.ExceptWith(denied);
+
+        DateTimeOffset validUntil = liveOverrides
+            .Where(o => o.ExpiresAt.HasValue)
+            .Select(o => o.ExpiresAt!.Value)
+            .DefaultIfEmpty(DateTimeOffset.MaxValue)
+            .Min();
+
+        return new PermissionSet(userId, granted, stamp, validUntil);
+    }
+
+    /// <summary>Every permission whose own implication chain reaches a denied one, plus the
+    /// denials themselves. Transitive: if C implies B and B implies A, denying A denies B and C.</summary>
+    private static HashSet<string> ExpandDenials(HashSet<string> denied, IPermissionRegistry registry)
+    {
+        if (denied.Count == 0)
+        {
+            return denied;
+        }
+
+        var expanded = new HashSet<string>(denied, StringComparer.Ordinal);
+
+        // Fixed point rather than one pass: adding C above can make D (which implies C) deniable
+        // too, and the registry does not guarantee any ordering that would make one pass enough.
+        bool addedAny;
+        do
+        {
+            addedAny = false;
+            foreach (PermissionDefinition definition in registry.All)
+            {
+                if (expanded.Contains(definition.Permission))
+                {
+                    continue;
+                }
+
+                if (registry.ImplicationsOf(definition.Permission).Any(expanded.Contains))
+                {
+                    expanded.Add(definition.Permission);
+                    addedAny = true;
+                }
+            }
+        }
+        while (addedAny);
+
+        return expanded;
+    }
+
+    /// <summary>Adds every granted permission's full <c>ImpliedBy</c> chain, at evaluation time
+    /// only - stored claims are never rewritten.</summary>
+    private static HashSet<string> ExpandImplications(HashSet<string> granted, IPermissionRegistry registry)
+    {
+        var expanded = new HashSet<string>(granted, StringComparer.Ordinal);
+
+        foreach (string permission in granted)
+        {
+            foreach (string implied in registry.ImplicationsOf(permission))
+            {
+                expanded.Add(implied);
+            }
+        }
+
+        return expanded;
+    }
+
+    /// <summary>
+    /// permission -&gt; the distinct role names that grant it, whether by a direct claim or by
+    /// implication from one - what H8's <c>IsScopeLimitedFor</c> and a future provenance query
+    /// both need: a role granting only <c>.Update</c> (which implies <c>.View</c>) is a granting
+    /// role for <c>.View</c> too, even though no claim names <c>.View</c> directly.
+    /// </summary>
+    public static Dictionary<string, HashSet<string>> BuildGrantingRolesMap(
+        IReadOnlyCollection<(string RoleName, string Permission)> roleClaims, IPermissionRegistry registry)
+    {
+        var map = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+
+        foreach ((string? roleName, string? permission) in roleClaims)
+        {
+            AddGrantingRole(map, permission, roleName);
+            foreach (string implied in registry.ImplicationsOf(permission))
+            {
+                AddGrantingRole(map, implied, roleName);
+            }
+        }
+
+        return map;
+    }
+
+    private static void AddGrantingRole(Dictionary<string, HashSet<string>> map, string permission, string roleName)
+    {
+        if (!map.TryGetValue(permission, out HashSet<string>? roleNames))
+        {
+            roleNames = new HashSet<string>(StringComparer.Ordinal);
+            map[permission] = roleNames;
+        }
+
+        roleNames.Add(roleName);
+    }
+}
