@@ -81,14 +81,28 @@ even a temporary `[Fact]` to check your own work.
 
 `dms-modular`'s ten architecture rules are enforced there by `tests/Architecture.Tests`. Here they are
 conventions, not constraints - nothing stops a mistake from compiling. Two analyzers close part of
-that gap (ported from Association, itself under the same no-tests policy, ADR-012):
+that gap, in `src/Ams.Analyzers` (B2):
 
-- **AMS0001** - a command/query handler without `[RequiresPermission]` or `[AllowAnonymousOperation]`
-  fails the build.
-- **AMS0002** - a handler whose query roots on `DbSet<Employee>` or `DbSet<Leave>` without a reachable
+- **AMS0001** - a route mapped from an `IEndpoint` (`.MapGet`/`.MapPost`/`.MapPut`/`.MapDelete`/
+  `.MapPatch`) whose fluent chain carries neither `.RequirePermission(...)` nor ASP.NET Core's own
+  `.AllowAnonymous()` fails the build. **Corrected from B1's plan text**, which described this the
+  way Association enforces it there - a `[RequiresPermission]`/`[AllowAnonymousOperation]` attribute
+  on the HANDLER, checked by a `PermissionCheckDecorator` in the CQRS pipeline. This project has no
+  such attribute or decorator: the authorization boundary here is the ENDPOINT (the rule above,
+  "route claims (403)"; `adding-a-module.md`'s wiring checklist step 8, ".RequirePermission(...)" on
+  the route). AMS0001 checks the mechanism this project actually uses. Same diagnostic id as
+  Association's rule because it is the same rule - "every publicly reachable operation must declare
+  who may call it" - applied at the boundary that enforces it here.
+- **AMS0002** - a handler whose query reads `DbSet<Employee>` or `DbSet<Leave>` without a reachable
   `ApplyScope` call fails the build. New here; `ApplyScope` is call-by-convention in the source WPF
   app too, but a missed call there leaks to one desktop user, while behind an HTTP endpoint it leaks
-  the whole workforce.
+  the whole workforce. A deliberate carve-out (e.g. `Leave.Cancel`, H16) is suppressed with a
+  standard Roslyn `#pragma warning disable AMS0002`/`[SuppressMessage]`, reason recorded in
+  `PROGRESS.md`.
+
+Both are verified positive-control style (`adding-a-module.md`'s standard): inject the violation,
+confirm the build fails naming the exact diagnostic at the exact location, fix it, confirm green.
+An analyzer never seen to fire is not one anyone has shown to work.
 
 Everything else is verified by hand, every session, and reported as observed - not as expected.
 

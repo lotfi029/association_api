@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Roslyn analyzers load into the SDK's own compiler (csc), so this cannot follow the
+         net10.0 the rest of the solution uses - netstandard2.0 is what a Roslyn component
+         targets regardless of the host SDK version. -->
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <IsRoslynComponent>true</IsRoslynComponent>
+    <!-- Without this, a real analyzer project fails RS1036 ("no PublicAPI.*.txt") as an error
+         under TreatWarningsAsErrors the moment SupportedDiagnostics is non-empty. -->
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <!-- An analyzer ships as a Roslyn component, not an assembly other code links against -
+         nothing should ever put Ams.Analyzers.dll on a run-time load path. -->
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <EnableNETAnalyzers>false</EnableNETAnalyzers>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Required the moment SupportedDiagnostics is non-empty - EnforceExtendedAnalyzerRules turns
+         a missing release-tracking entry (RS2007/RS2008) into a build error under
+         TreatWarningsAsErrors, so these ship in the same edit as AMS0001/AMS0002 themselves. -->
+    <AdditionalFiles Include="AnalyzerReleases.Shipped.md" />
+    <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Pinned BELOW the installed SDK's own compiler - see Directory.Packages.props' own comment
+         on this pair for why. PrivateAssets="all": nothing at run time needs either package, and
+         neither should flow to a project that references this one as an Analyzer. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

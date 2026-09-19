@@ -32,4 +32,14 @@
     <PackageVersion Include="System.IdentityModel.Tokens.Jwt" Version="8.22.0" />
     <PackageVersion Include="Serilog.AspNetCore" Version="10.0.0" />
   </ItemGroup>
+  <ItemGroup Label="Analyzers">
+    <!-- Ams.Analyzers only (AMS0001/AMS0002, B2). Pinned below the SDK's own compiler - observed
+         Microsoft.CodeAnalysis.CSharp.dll assembly version 5.9.0.0 on the one SDK installed here,
+         10.0.400 - because an analyzer built against a Roslyn newer than the compiler loading it
+         fails to load, usually silently. Same versions and same reasoning as Association's own
+         Ams.Analyzers/Ams.Analyzers.csproj, which targets the identical SDK. If NuGet audit ever
+         flags 4.14.0/3.11.0 under TreatWarningsAsErrors, move to the exact-match pair 5.9.0. -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="3.11.0" />
+  </ItemGroup>
 </Project>
