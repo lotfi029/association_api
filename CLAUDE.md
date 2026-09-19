@@ -73,6 +73,27 @@ architecture:
 - Server time through an injected `TimeProvider`, never `DateTime.Now`.
 - No `async void`, no `.Result`, no `.Wait()`. `CancellationToken` passed through everywhere.
 
+### The localization mechanism (B3)
+
+`BuildingBlocks.Web.Localization.ErrorMessages` (a plain `System.Resources.ResourceManager`, not
+`IStringLocalizer` - `ResultHttpExtensions.ToProblem` is a static extension method with no DI to
+pull one from, and `Error.Code` is already exactly the lookup key a `ResourceManager` wants) reads
+`ErrorMessages.resx` (Arabic, the neutral culture - `[assembly: NeutralResourcesLanguage("ar")]`
+in that project) and `ErrorMessages.en.resx` (English). `Api/Program.cs` negotiates the request's
+culture from `Accept-Language` via `UseRequestLocalization`, defaulting to `ar`; that culture is
+what `CultureInfo.CurrentUICulture` carries into `ToProblem`'s lookup. A code with no resource
+entry falls back to `Error.Description` untranslated - not an error, and not a blocking
+prerequisite for shipping a handler. **Every `Error.Code` a Phase H session introduces should get
+an entry in both `.resx` files as that session lands** (a one-line addition each), per the
+convention comment in `ErrorMessages.resx` itself. Proved end-to-end in B3 with a temporary route
+(removed before commit): no `Accept-Language` header and `Accept-Language: ar` both resolved the
+Arabic string; `Accept-Language: en` resolved the English one.
+
+FluentValidation's own per-rule messages are NOT routed through this lookup - a validation
+error's `Error.Code` is the property name (`ValidationDecorator.CreateValidationError`), which is
+not a stable cross-command key the way a domain error code is, so validators write their Arabic
+`.WithMessage(...)` text directly at the rule site instead.
+
 ## No tests
 
 No `tests/` directory. No test project, no test package, no `xunit`, no `Microsoft.NET.Test.Sdk`, no

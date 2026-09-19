@@ -20,9 +20,6 @@
     <PackageVersion Include="Microsoft.Extensions.Identity.Stores" Version="10.0.11" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.11" />
     <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.11" />
-    <!-- Arabic-first divergence from dms-modular: Error.Code is a resource key resolved at the API
-         boundary against Accept-Language, defaulting to ar. dms-modular has no equivalent. -->
-    <PackageVersion Include="Microsoft.Extensions.Localization.Abstractions" Version="10.0.11" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.11" />
     <PackageVersion Include="Microsoft.OpenApi" Version="2.10.0" />
     <PackageVersion Include="Npgsql" Version="10.0.3" />

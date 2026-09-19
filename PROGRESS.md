@@ -216,3 +216,97 @@ new job, not a change to anything built so far.
 **Out-of-scope work noted, not done:** B3 (`BuildingBlocks.Web`, `Api` host, rate limiting,
 config/secrets), B4 (`IEmployeeContext`, `IAuditContextAccessor`), all of Phase H. `Jobs/` - see
 above, deliberate, not deferred-and-forgotten.
+
+---
+
+## B3 - BuildingBlocks.Web and the Api host
+
+**Scope:** Ported `BuildingBlocks.Web` (`IEndpoint`, `IModule`, `ModuleDiscovery`,
+`EndpointExtensions.MapModuleEndpoints`, the `Authorization/` folder, `ResultHttpExtensions`,
+trimmed `ModuleDependencyOrder`/`RateLimitPolicies`). Added the Arabic-first localization
+mechanism (new, not in dms-modular). Scaffolded `Api` as the composition root: Serilog, JWT
+bearer, CORS, rate limiting, request localization, the outbox processor, `HttpCurrentUser`,
+`HttpAuditContextAccessor`, config/secrets, Scalar in Development.
+
+**A correction to the plan's own session split, made here and recorded:** the plan put
+`HttpAuditContextAccessor` in B4 alongside the HR-specific `IEmployeeContext`, reasoning by
+analogy to where the FILE lives (`Api`, same as `HttpCurrentUser`). Reading dms-modular's actual
+`Api/DI.cs` before writing this session showed both `HttpCurrentUser` and `HttpAuditContextAccessor`
+are registered together, in the same host-composition method (`AddApi`), and neither needs
+anything HR-specific - `IAuditContextAccessor` is a generic "who is this request" concern, not an
+HR one. Moved `HttpAuditContextAccessor` into B3, registered in `Api/DI.cs`'s `AddApi` alongside
+`HttpCurrentUser`, matching dms-modular's actual practice rather than the plan's guess at it. B4
+is now solely `IEmployeeContext` (`ManagedDepartmentIds`, `IsScopeLimitedFor`), which genuinely
+needs `Department`/manager-role data HR alone has.
+
+**Files created:**
+- `src/BuildingBlocks.Web/` - `IEndpoint.cs`, `IModule.cs`, `ModuleDiscovery.cs`,
+  `EndpointExtensions.cs` copied verbatim. `Authorization/EndpointAuthorizationExtensions.cs`
+  (`.RequirePermission(...)`), `HasPermissionAttribute.cs`, `PermissionAuthorizationHandler.cs`
+  copied verbatim - this is the actual enforcement mechanism B2's AMS0001 checks for.
+  `ModuleDependencyOrder.cs` trimmed to `SchemaOrder = ["shared", "hr"]` with the append/insert
+  reasoning kept in the doc comment for when a second module arrives. `RateLimitPolicies.cs`
+  trimmed to one constant, `HrAuth` (H3's `/login`/`/refresh`/`/change-password`, one shared
+  fixed-window IP-keyed policy rather than three, since all three exist to blunt the same threat).
+  `Results/ResultHttpExtensions.cs` ported with the localization hook added (see below).
+  `BuildingBlocks.Web.csproj` - `FrameworkReference Microsoft.AspNetCore.App` + `ProjectReference`
+  to `BuildingBlocks`.
+- `src/BuildingBlocks.Web/Localization/` - **new, not in dms-modular** (it has no localization at
+  all). `ErrorMessages.resx` (Arabic, the neutral culture) + `ErrorMessages.en.resx` (English),
+  `ErrorMessages.cs` (a plain `System.Resources.ResourceManager` wrapper, not `IStringLocalizer` -
+  `ToProblem` is a static extension with no DI). `AssemblyInfo.cs` carries
+  `[assembly: NeutralResourcesLanguage("ar")]`. Full design reasoning and the incremental-entry
+  convention are in `CLAUDE.md`'s new "The localization mechanism" section.
+- `src/Api/` - `Api.csproj` (references `SharedKernel`, `BuildingBlocks`, `BuildingBlocks.Web`;
+  `Hr.Infrastructure`/`Hr.Application` references join in H1/H3), `Program.cs` (Serilog with
+  `writeToProviders: true`, empty `moduleAssemblies` array with a comment for where
+  `Hr.Infrastructure` joins in H3, the standard middleware pipeline including
+  `UseRequestLocalization`, `/health`, a protected `/api/me` smoke-test route), `DI.cs`
+  (`AddApi` - JWT bearer with the fail-fast key check, CORS, rate limiting, the outbox,
+  `RequestLocalizationOptions`), `CorsPolicies.cs`, `GlobalExceptionHandler.cs`,
+  `BearerSecuritySchemeTransformer.cs`, `HttpCurrentUser.cs`, `HttpAuditContextAccessor.cs`,
+  `appsettings.json` (no `JwtSettings:Key`, no seed password - both user-secrets only),
+  `appsettings.Development.json`, `Properties/launchSettings.json`.
+- `README.md` - the two `dotnet user-secrets set` commands, and how to run the host.
+- `CLAUDE.md` - "The localization mechanism" section; the B4 scope correction is implicit in what
+  B4 will say when it lands.
+
+**Verification - run by hand, results as observed:**
+
+| # | Step | Observed |
+|---|---|---|
+| 1 | `dotnet build Ams.Modular.slnx -warnaserror` | Exit 0, zero warnings, five projects |
+| 2 | `dotnet format Ams.Modular.slnx --verify-no-changes` | Exit 0 |
+| 3 | AMS0001 re-verified against the REAL `BuildingBlocks.Web.IEndpoint` and real ASP.NET Core `MapGet` (B2's finding 3, fulfilled) | Scratch project (deleted before commit) with a class implementing the real `IEndpoint`, mapping a real route with no gate: build failed, `error AMS0001` at the exact call site. Added `.RequirePermission(...)`: build succeeded |
+| 4 | Host fails to start with `JwtSettings:Key` unset | Cleared the user-secret, ran with `ASPNETCORE_ENVIRONMENT=Development`: `Unhandled exception. System.InvalidOperationException: JwtSettings:Key is not configured...` - thrown before Kestrel binds a port. Restored the secret afterward |
+| 5 | `GET /health` | `200`, body `Healthy` |
+| 6 | `GET /scalar` (Development) | `302` -> `200` on redirect, page titled "Scalar API Reference" |
+| 7 | `GET /api/me` with no token | `401` |
+| 8 | Localization: `Accept-Language` absent, `ar`, `en` against a real `Result.Failure(...).ToProblem()` route (temporary, removed before commit) | No header and `ar` both resolved `"حدث خطأ غير متوقع."`; `en` resolved `"An unexpected error occurred."` - the exact three-way proof CLAUDE.md's rule requires, not just documented |
+| 9 | `git status` after cleanup | Confirmed no leftover temporary route in `Program.cs`, no scratch projects, no stray `bin`/`obj` staged |
+
+**Findings:**
+
+1. **Port 5433 is not the only Windows Hyper-V exclusion this machine has.** `5180` (an earlier
+   choice for the dev `applicationUrl`) also fell inside a reserved range (`5167-5266`, confirmed
+   via `netsh interface ipv4 show excludedportrange protocol=tcp` - the ranges are not fixed and
+   can include more than what B1 found). Moved to `5280`, confirmed clear. A future session on a
+   different machine should run that command before picking any new local port, not just once
+   for the database.
+2. **`dotnet user-secrets` only loads in the Development environment.** The very first run
+   attempt (before `ASPNETCORE_ENVIRONMENT=Development` was set) threw the "not configured"
+   exception even with the secret already set, because user-secrets configuration is conditional
+   on the hosting environment. Not a defect - correct ASP.NET Core behavior, and arguably a
+   second point in favor of the fail-fast check's design (a secret silently not loading in a
+   misconfigured environment is exactly the case the throw exists to catch) - but worth recording
+   so a future "it throws even though I set the secret" report is resolved in one line rather than
+   re-investigated.
+3. **`Microsoft.Extensions.Localization.Abstractions`, added in B1 anticipating an
+   `IStringLocalizer`-based design, went unused** once the actual implementation used a plain
+   `ResourceManager` instead (no DI needed for a static extension method). Removed from
+   `Directory.Packages.props` in this session rather than left as dead weight.
+
+**Contracts not yet built:** none - no `Hr.Contracts` types exist yet.
+
+**Out-of-scope work noted, not done:** B4 (`IEmployeeContext` only now - see the session-split
+correction above), all of Phase H.

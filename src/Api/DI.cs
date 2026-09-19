@@ -1,0 +1,113 @@
+using System.Globalization;
+using System.Text;
+using System.Threading.RateLimiting;
+using BuildingBlocks;
+using BuildingBlocks.Auditing;
+using BuildingBlocks.Outbox;
+using BuildingBlocks.Web;
+using BuildingBlocks.Web.Authorization;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Localization;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
+
+namespace Api;
+
+public static class DI
+{
+    public static IServiceCollection AddApi(this IServiceCollection services, IConfiguration cfg)
+    {
+        services.AddHttpContextAccessor();
+        services.AddScoped<ICurrentUser, HttpCurrentUser>();
+
+        // Singleton to match AuditSaveChangesInterceptor, which consumes it - see
+        // ModuleDbContextRegistration.AddModuleDbContext for why that lifetime is load-bearing.
+        // Registration ORDER matters: Program.cs runs AddApi before the module loop, so this wins
+        // over the TryAdd'd NullAuditContextAccessor every module registers. Reverse the two and
+        // audit silently loses every actor.
+        services.AddSingleton<IAuditContextAccessor, HttpAuditContextAccessor>();
+
+        string? jwtKey = cfg["JwtSettings:Key"];
+        if (string.IsNullOrWhiteSpace(jwtKey))
+        {
+            throw new InvalidOperationException(
+                "JwtSettings:Key is not configured. Set it with "
+                + "`dotnet user-secrets set \"JwtSettings:Key\" \"<a long random value>\" --project src/Api` "
+                + "for local development, or via configured environment variables elsewhere. There is no "
+                + "default - a committed signing key is a credential in the repository.");
+        }
+
+        services
+            .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+            .AddJwtBearer(options => options.TokenValidationParameters = new TokenValidationParameters
+            {
+                ValidateIssuer = true,
+                ValidIssuer = cfg["JwtSettings:Issuer"],
+                ValidateAudience = true,
+                ValidAudience = cfg["JwtSettings:Audience"],
+                ValidateIssuerSigningKey = true,
+                IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
+                ValidateLifetime = true,
+                ClockSkew = TimeSpan.Zero,
+            });
+
+        services.AddAuthorization();
+        services.AddSingleton<IAuthorizationHandler, PermissionAuthorizationHandler>();
+
+        services.AddExceptionHandler<GlobalExceptionHandler>();
+        services.AddProblemDetails();
+
+        services.AddOpenApi(options =>
+            options.AddDocumentTransformer<BearerSecuritySchemeTransformer>());
+
+        services.AddCors(corsOptions =>
+        {
+            string[] allowedOrigins = cfg.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+            corsOptions.AddPolicy(CorsPolicies.Default, policy =>
+                policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod());
+        });
+
+        services.AddHealthChecks();
+
+        // Arabic first, English second (CLAUDE.md's Arabic-first rule; FR v2 §22). Negotiated from
+        // Accept-Language; "ar" when the header is absent or names neither supported culture. The
+        // culture this sets is what BuildingBlocks.Web.Localization.ErrorMessages reads via
+        // CultureInfo.CurrentUICulture in ResultHttpExtensions.ToProblem.
+        services.Configure<RequestLocalizationOptions>(options =>
+        {
+            CultureInfo[] supportedCultures = [new CultureInfo("ar"), new CultureInfo("en")];
+            options.DefaultRequestCulture = new RequestCulture("ar");
+            options.SupportedCultures = supportedCultures;
+            options.SupportedUICultures = supportedCultures;
+            options.ApplyCurrentCultureToResponseHeaders = true;
+        });
+
+        // H3: /login, /refresh and /change-password all share RateLimitPolicies.HrAuth - see that
+        // constant's own doc comment for why one policy rather than three. Fixed-window, IP-keyed
+        // (the caller is often anonymous, at /login). QueueLimit 0 - a caller over the limit is
+        // rejected immediately (429), never made to wait.
+        services.AddRateLimiter(options =>
+        {
+            options.AddPolicy(RateLimitPolicies.HrAuth, httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    factory: _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 10,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0,
+                    }));
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+        });
+
+        // Every module's outbox writes land in shared.outbox_messages (each module maps that table
+        // on its own DbContext via ConfigureOutbox(ownsMigration: false)) - this is what actually
+        // polls and publishes them.
+        services.AddDbContext<SharedDbContext>(options =>
+            options.UseNpgsql(cfg.GetConnectionString("DefaultConnection")));
+        services.AddOutbox();
+
+        return services;
+    }
+}
