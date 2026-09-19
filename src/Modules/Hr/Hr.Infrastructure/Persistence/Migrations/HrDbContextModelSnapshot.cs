@@ -740,6 +740,10 @@ namespace Hr.Infrastructure.Persistence.Migrations
                         .HasPrecision(5, 1)
                         .HasColumnType("numeric(5,1)");
 
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<decimal>("UsedDays")
                         .HasPrecision(5, 1)
                         .HasColumnType("numeric(5,1)");

@@ -2055,3 +2055,107 @@ no carry-over.
 **Out-of-scope work noted, not done:** H17 (`Leaves/` part 3 - GetBalances, OverrideBalance,
 RecalculateBalance). `LeaveBalanceRecalculated` (a fourth source event, not named in this
 project's plan) was deliberately not ported - see the finding above.
+
+---
+
+## H17 - Leaves part 3: GetBalances, OverrideBalance, RecalculateBalance
+
+**The final session of the 21-session plan (B1-B3, H1-H17).**
+
+**Scope:** the plan's own 3-operation placeholder for `Leaves/` part 3, built over `LeaveBalance`
+(H1) and `LeaveBalanceRefresh` (H16). Unlike every prior H-session's corrections, which fixed a
+plan miscount or omission against a real WBF operation, **two of these three names have no WBF
+referent at all** - not miscounted, genuinely absent, confirmed by a dedicated research pass
+(grepped the whole WBF tree for `SetEntitledDays`/`OverrideBalance`/`Recalculate`, read every file
+touching `LeaveBalance`). Per CLAUDE.md's own rule ("if the FR is silent... stop and ask"), and
+because this is the plan's last session, three genuinely open design questions were put to the
+user before writing any code, rather than resolved unilaterally the way H9/H14/H15/H16's smaller,
+better-precedented gaps were. All three questions and the user's answers:
+
+1. **GetBalances scope** - WBF has a single-employee variant (`Leaves.View`-gated, real and
+   portable) and a separate all-employees report gated on `Reports.View` (a permission that does
+   not exist in this port - the Reports module was cut at B1). **Answered: single-employee only.**
+   No invented multi-employee variant was built.
+2. **OverrideBalance's reason field** - no WBF equivalent exists for editing `EntitledDays` at all
+   (WBF's only "override" is H16's already-built approve-over-budget flag). **Answered: mandatory
+   reason, following this project's own H5 precedent** (`GrantOverrideCommand`/`DenyOverrideCommand`
+   both require one) rather than inventing a different shape.
+3. **RecalculateBalance's scope and gate** - no WBF equivalent exists either; the closest thing
+   (`CheckUsedDaysAsync`) is read-only and was only ever called from a developer CLI tool, never a
+   dispatched, permission-gated feature. **Answered: `UsedDays` only (never touches
+   `EntitledDays`), gated `HR.Leaves.OverrideBalance`** (the closest existing "dangerous" gate,
+   since no dedicated permission exists for this action).
+
+**A pre-existing design inconsistency found and fixed while extending `LeaveBalance.SetEntitledDays`
+for the new `Reason` parameter:** H1's original version threw `ArgumentOutOfRangeException` for a
+negative value, unlike `LeaveBalance.Create`'s own `Result`-based validation for the identical
+invariant. A caller-supplied negative entitlement is exactly the class of expected business
+failure CLAUDE.md's own rule says must be a `Result` error, never thrown - converted while the
+method's signature was already changing, not a separate cleanup pass.
+
+**Two real bugs found and fixed during this session's own hand verification, not shipped:**
+1. `GetEmployeeLeaveBalancesHandler`'s first version ordered the query by
+   `LeaveBalanceItem.LeaveTypeNameAr` - a property on the already-projected record - which EF Core
+   cannot translate to SQL (`InvalidOperationException` at runtime, a `500`, only found by actually
+   calling the endpoint, not by a clean build). Fixed by ordering the raw joined tuple by
+   `LeaveType.NameAr` first, then projecting into the record in a separate `Select`.
+2. Confirmed the DB-level `Reason` mismatch between `LeaveBalance.Create` (still requires a
+   strictly positive entitlement to bootstrap a row, H1's own unchanged invariant - zero would be
+   indistinguishable from "this type is unlimited, no row exists") and the new
+   `SetEntitledDays(entitledDays, reason)` (allows exactly zero, a deliberate, intentional "revoke
+   remaining balance" admin action on an already-existing row) - not a bug, a documented asymmetry,
+   verified by hand: overriding a brand-new row with `newEntitledDays: 0` is rejected
+   (`Leave.EntitledDaysInvalid`), while overriding an EXISTING row down to `0` succeeds.
+
+**Files created:**
+- `src/Modules/Hr/Hr.Domain/LeaveBalance.cs` (extended) - `Reason` property,
+  `SetEntitledDays(decimal, string)` (signature changed from H1's throw-based single-parameter
+  version to `Result`-based with the new mandatory reason).
+- `src/Modules/Hr/Hr.Domain/Errors/LeaveErrors.cs` (extended) - `OverrideReasonRequired`.
+- `src/Modules/Hr/Hr.Contracts/Leaves/LeaveContracts.cs` (extended) - `LeaveBalanceItem`,
+  `GetEmployeeLeaveBalancesQuery`, `OverrideLeaveBalanceCommand`, `RecalculateLeaveBalanceCommand`.
+- `src/Modules/Hr/Hr.Infrastructure/Configurations/LeaveBalanceConfiguration.cs` (extended) - the
+  new `Reason` column mapping.
+- `src/Modules/Hr/Hr.Application/Features/Leaves/` - `GetEmployeeLeaveBalances.cs`,
+  `OverrideLeaveBalance.cs`, `RecalculateLeaveBalance.cs`.
+- `src/Modules/Hr/Hr.Infrastructure/Endpoints/LeaveEndpoints.cs` (extended) - 3 routes.
+- `src/Modules/Hr/Hr.Infrastructure/Persistence/Migrations/20260919232843_H17LeaveBalanceReason.cs` -
+  the one schema change this whole session needed (`hr.leave_balances.Reason`, nullable
+  `varchar(500)`).
+
+**Verification - run by hand, results as observed.** Against the real H6-seeded admin, H8's
+`SCOPE-MGR`/`SCOPE-A1`/`SCOPE-B1`, and H16's own test data (admin and `SCOPE-A1` both already had
+real `LeaveBalance` rows from H16's approvals, including the deliberately over-budget one).
+
+| # | Step | Observed |
+|---|---|---|
+| 1 | `dotnet build Ams.Modular.slnx -warnaserror` | Exit 0, zero warnings |
+| 2 | `dotnet format Ams.Modular.slnx --verify-no-changes` | Exit 0 |
+| 3 | `dotnet ef migrations add H17LeaveBalanceReason` / `dotnet ef database update` | Applied clean; `\d hr.leave_balances` confirms the new nullable `Reason` column |
+| 4 | `GetEmployeeLeaveBalances` for admin | **First attempt: `500`** - the query-translation bug above, found immediately by actually calling the endpoint rather than trusting the clean build. Fixed; re-verified: `200`, `entitledDays: 15.0, usedDays: 3.0, remainingDays: 12.0` for Sick Leave, matching H16's own already-approved 3-day leave exactly |
+| 5 | `SCOPE-MGR` (out of scope) requests `SCOPE-B1`'s balances | `200`, `[]` - empty list, not an error, matching the source's own documented choice exactly |
+| 6 | `SCOPE-MGR` requests `SCOPE-A1`'s balances (in scope) | `200`, both of `SCOPE-A1`'s real balance rows, including the deliberately over-budget one from H16 (`entitledDays: 1.0, usedDays: 2.0, remainingDays: -1.0`) |
+| 7 | Override that over-budget row's entitlement to `5`, with a reason | `204`; DB confirms `EntitledDays = 5.0`, `UsedDays` untouched at `2.0`, `Reason` stored verbatim |
+| 8 | Override with an empty reason | `400`, FluentValidation, Arabic message |
+| 9 | Override with a negative entitlement | `400` |
+| 10 | Override a genuinely new employee/type/year combination with no existing row | `204`; DB confirms a fresh row created with the supplied entitlement, `UsedDays = 0.0`, and the reason stored |
+| 11 | Manually corrupt `UsedDays` to `99.0` via `psql`, confirm the drift via `GetEmployeeLeaveBalances`, then `RecalculateBalance` | `204`; re-query confirms `UsedDays` self-healed back to `3.0` - the real "fix drift" scenario this feature exists for, genuinely exercised, not just described |
+| 12 | A caller without `OverrideBalance` attempts Override and Recalculate | Both `403` |
+| 13 | Unauthenticated `GetBalances` | `401` |
+| 14 | A caller WITH `OverrideBalance` (temporarily granted, reverted after this test) attempts to Override an out-of-department employee's balance | `404 Employee.NotFound` - confirms `ScopeGuard` still applies even when the operation's own dangerous permission is held; holding `OverrideBalance` narrows nothing about scope |
+
+**Contracts built this session:** all 3 records in `LeaveContracts.cs` have handlers in this same
+session, no carry-over.
+
+**Out-of-scope work noted, not done:** none - this was the plan's final session. Genuinely
+out-of-scope for the whole 21-session plan (recorded here rather than silently dropped): file-
+attachment upload for a leave request (`Leave.AttachmentFileId` exists on the schema, unused by any
+endpoint, per H15's own already-recorded finding); the source's per-employee balance row lock
+(H16); `LeaveBalanceRecalculated` as a published event (H16); an all-employees balances report
+(this session, deferred per the user's own answer); attendance re-evaluation on leave approve/
+cancel (H16, no attendance module in this port); and everything already recorded as cut at B1
+(Attendance, Devices, Biometric, Holidays, Reports, Dashboard, Schedules).
+
+**The plan is now complete: B1-B3 and H1-H17, 21 sessions, 74 features (as corrected across the
+individual session entries above - several of the plan's own placeholder counts were wrong and
+each correction is recorded in its own session's entry and in CLAUDE.md).**

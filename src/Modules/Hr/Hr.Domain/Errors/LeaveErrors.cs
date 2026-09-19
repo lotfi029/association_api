@@ -60,4 +60,11 @@ internal static class LeaveErrors
     /// exactly.</summary>
     public static readonly Error CancelApprovedOnly = Error.Conflict(
         "Leave.CancelApprovedOnly", "Only an Approved leave may be cancelled on someone else's behalf.");
+
+    /// <summary>H17's OverrideBalance - no WBF equivalent exists for this action (confirmed absent
+    /// by a dedicated research pass), so this mandatory-reason rule follows this project's own H5
+    /// precedent for a permission-override-shaped action (`PermissionErrors.ReasonRequired`) rather
+    /// than a source citation.</summary>
+    public static readonly Error OverrideReasonRequired =
+        Error.BadRequest("Leave.OverrideReasonRequired", "A reason is required to override a leave balance's entitlement.");
 }

@@ -20,8 +20,13 @@ namespace Hr.Infrastructure.Endpoints;
 /// session's own documented design decision.
 /// <para>
 /// H16 - `Leaves/` part 2: Approve, Reject, Cancel, confirmed line-for-line against
-/// `LeaveApprovalService.cs` by a dedicated research pass. GetBalances/OverrideBalance/
-/// RecalculateBalance (H17) are out of scope here.
+/// `LeaveApprovalService.cs` by a dedicated research pass.
+/// </para>
+/// <para>
+/// H17 - `Leaves/` part 3: GetBalances, OverrideBalance, RecalculateBalance. A dedicated research
+/// pass confirmed the latter two have no WBF equivalent at all - genuinely new work, not a port,
+/// built after confirming the design with the user rather than guessing (see PROGRESS.md's H17
+/// entry). Final session of the 21-session plan.
 /// </para>
 /// </summary>
 internal sealed class LeaveEndpoints : IEndpoint
@@ -87,9 +92,35 @@ internal sealed class LeaveEndpoints : IEndpoint
             Result result = await handler.HandleAsync(new CancelLeaveCommand(id, request.Reason), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(HrPermissions.Leaves.Cancel);
+
+        leaves.MapGet("/balances/{employeeId:guid}", async (
+            Guid employeeId, short year, IQueryHandler<GetEmployeeLeaveBalancesQuery, IReadOnlyList<LeaveBalanceItem>> handler, CancellationToken ct) =>
+        {
+            Result<IReadOnlyList<LeaveBalanceItem>> result = await handler.HandleAsync(new GetEmployeeLeaveBalancesQuery(employeeId, year), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(HrPermissions.Leaves.View);
+
+        leaves.MapPost("/balances/{employeeId:guid}/override", async (
+            Guid employeeId, OverrideBalanceRequest request, ICommandHandler<OverrideLeaveBalanceCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(
+                new OverrideLeaveBalanceCommand(employeeId, request.LeaveTypeId, request.Year, request.NewEntitledDays, request.Reason), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(HrPermissions.Leaves.OverrideBalance);
+
+        leaves.MapPost("/balances/{employeeId:guid}/recalculate", async (
+            Guid employeeId, RecalculateBalanceRequest request, ICommandHandler<RecalculateLeaveBalanceCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new RecalculateLeaveBalanceCommand(employeeId, request.LeaveTypeId, request.Year), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(HrPermissions.Leaves.OverrideBalance);
     }
 
     private sealed record RejectLeaveRequest(string Reason);
 
     private sealed record CancelLeaveRequest(string? Reason);
+
+    private sealed record OverrideBalanceRequest(int LeaveTypeId, short Year, decimal NewEntitledDays, string Reason);
+
+    private sealed record RecalculateBalanceRequest(int LeaveTypeId, short Year);
 }

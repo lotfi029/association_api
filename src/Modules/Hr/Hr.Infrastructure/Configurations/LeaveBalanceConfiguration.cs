@@ -14,6 +14,7 @@ internal sealed class LeaveBalanceConfiguration : IEntityTypeConfiguration<Leave
 
         builder.Property(b => b.EntitledDays).HasPrecision(5, 1);
         builder.Property(b => b.UsedDays).HasPrecision(5, 1);
+        builder.Property(b => b.Reason).HasMaxLength(500);
 
         builder.HasOne<Employee>().WithMany().HasForeignKey(b => b.EmployeeId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<LeaveType>().WithMany().HasForeignKey(b => b.LeaveTypeId).OnDelete(DeleteBehavior.Restrict);

@@ -69,3 +69,31 @@ public sealed record RejectLeaveCommand(Guid LeaveId, string Reason) : ICommand;
 /// Approved AND not yet started (<c>StartDate &lt;= today</c> is already "started," per the
 /// source's own cutoff - blocked, not just today-exclusive).</summary>
 public sealed record CancelLeaveCommand(Guid LeaveId, string? Reason) : ICommand;
+
+/// <summary>HR.Leaves.View, scoped like H11's employee reads (<c>Employees.View</c>, not
+/// <c>Leaves.View</c> - matches the source's own real `GetEmployeeLeaveBalancesQuery` exactly:
+/// "which employees' balances can I see" is the same question every <c>Employees.View</c>-scoped
+/// read already answers; <c>LeaveBalance</c> has no <c>Employee</c> navigation to hang a
+/// dedicated <c>ApplyScope</c> overload on). An out-of-scope <c>EmployeeId</c> resolves to an
+/// empty list, not an error - matches the source's own documented choice exactly, confirmed by
+/// research rather than assumed.</summary>
+public sealed record LeaveBalanceItem(int LeaveTypeId, string LeaveTypeNameAr, short Year, decimal EntitledDays, decimal UsedDays, decimal RemainingDays);
+
+public sealed record GetEmployeeLeaveBalancesQuery(Guid EmployeeId, short Year) : IQuery<IReadOnlyList<LeaveBalanceItem>>;
+
+/// <summary>HR.Leaves.OverrideBalance. No WBF equivalent exists for this action at all (confirmed
+/// absent by a dedicated H17 research pass) - a genuine, standing entitlement correction, distinct
+/// from H16's per-leave <c>Leave.MarkBalanceOverridden</c> flag (set when an approver pushes a
+/// single request through over budget). <c>Reason</c> is mandatory, following this project's own
+/// H5 precedent for a permission-override-shaped action rather than a source citation. Creates the
+/// balance row if none exists yet for that employee/type/year, using <c>NewEntitledDays</c> as the
+/// initial entitlement.</summary>
+public sealed record OverrideLeaveBalanceCommand(Guid EmployeeId, int LeaveTypeId, short Year, decimal NewEntitledDays, string Reason) : ICommand;
+
+/// <summary>HR.Leaves.OverrideBalance. No WBF equivalent exists either (confirmed absent - the
+/// closest thing, `CheckUsedDaysAsync`, is read-only and was only ever called from a developer CLI
+/// tool, never a real feature). A manually-triggered call to the same self-healing recompute H16
+/// already wired into Approve/Cancel (<c>LeaveBalanceRefresh.RefreshUsedDaysAsync</c>) - an admin
+/// "fix drift" action, scoped to <c>UsedDays</c> only (not <c>EntitledDays</c> - it never touches
+/// the entitlement, only resyncs the debit against currently-Approved leaves).</summary>
+public sealed record RecalculateLeaveBalanceCommand(Guid EmployeeId, int LeaveTypeId, short Year) : ICommand;

@@ -507,6 +507,32 @@ Manager filling in a new hire's job title shouldn't need Settings access) and ad
   this project's already-established last-write-wins posture (H10's Department) rather than
   introducing pessimistic-locking infrastructure nothing else in this module uses.
 
+## H17 corrections to the plan, made while building it (final session)
+
+- **`OverrideBalance` (editing `LeaveBalance.EntitledDays`) and `RecalculateBalance` have no WBF
+  source at all** - not miscounted or misnamed the way earlier sessions' plan corrections were,
+  genuinely absent (confirmed by grepping the whole WBF tree). Only `GetBalances`
+  (single-employee flavor) is a real port; the other two are new work, built only after asking the
+  user to resolve three genuinely open design questions (GetBalances' scope given the Reports
+  module is cut; whether OverrideBalance needs a mandatory reason; what RecalculateBalance actually
+  does and what gates it) rather than inventing answers - see PROGRESS.md's H17 entry for the
+  questions and answers in full.
+- **`LeaveBalance.SetEntitledDays` changed shape**: now `Result SetEntitledDays(decimal, string
+  reason)` - mandatory reason (this project's own H5 precedent, not a WBF citation), and converted
+  from throwing `ArgumentOutOfRangeException` to returning `Result` for a negative value, matching
+  `LeaveBalance.Create`'s own existing `Result`-based validation for the identical invariant. A
+  brand-new row still requires a strictly positive entitlement (`LeaveBalance.Create`'s own
+  unchanged H1 invariant); an EXISTING row can be overridden down to exactly zero via
+  `SetEntitledDays` - a deliberate, documented asymmetry, not a bug.
+- **A real bug found only by calling the endpoint, not by a clean build**: `GetEmployeeLeaveBalances`'s
+  first version ordered a LINQ query by a property on an already-projected record
+  (`LeaveBalanceItem.LeaveTypeNameAr`), which EF Core cannot translate to SQL - a `500` at runtime.
+  Fixed by ordering the raw joined tuple before the final `Select`. A reminder that this project's
+  "no tests, verify by hand every session" posture exists specifically because a clean
+  `dotnet build` proves the code compiles, not that a query executes.
+
+**The plan is complete as of this session: B1-B3, H1-H17, 21 sessions total.**
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`
