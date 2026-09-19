@@ -1,0 +1,146 @@
+using BuildingBlocks.Messaging;
+using FluentValidation;
+using Hr.Contracts.Auth;
+using Hr.Domain;
+using Hr.Domain.Enums;
+using Hr.Domain.Errors;
+using Hr.Domain.Identity;
+using Hr.Infrastructure;
+using Hr.Infrastructure.Authentication;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using SharedKernel;
+
+namespace Hr.Application.Features.Auths;
+
+internal sealed class LoginValidator : AbstractValidator<LoginCommand>
+{
+    public LoginValidator()
+    {
+        RuleFor(c => c.UserNameOrEmail).NotEmpty();
+        RuleFor(c => c.Password).NotEmpty();
+    }
+}
+
+/// <summary>
+/// FR-LOG-001..008, trimmed of the attendance gate (FR-LOG-003..006, out of scope - see H1's
+/// LoginAccessEvaluator finding). What survives, in the order Association's own LoginService
+/// checks them (its comments are the source for this ordering, read in full before writing this):
+/// lookup, lockout, password, system access, employment status, password age. No
+/// <see cref="Hr.Contracts.IEmployeeContext"/>/scope decorator applies - pre-authentication,
+/// there is no caller identity yet.
+/// <para>
+/// <b>The failed-attempt counter is written through a fresh DI scope, not <c>userManager</c>.</b>
+/// Same reasoning as <c>RefreshTokenHandler</c>'s reuse-detection branch (read that one first):
+/// <see cref="BuildingBlocks.Behaviors.DomainEventDispatchDecorator{TContext}"/> rolls back the
+/// ambient transaction on this handler's own <c>Result.Failure</c>, and a rejected password is
+/// exactly that - so <c>AccessFailedAsync</c> on the ambient <c>userManager</c> would silently
+/// never persist, and FR-ACT-007's lockout would never trip no matter how many wrong passwords
+/// were tried. Confirmed by hand: <c>AccessFailedCount</c> stayed 0 in the database after a
+/// failed login, every time, until this was isolated.
+/// </para>
+/// </summary>
+internal sealed class LoginHandler(
+    HrDbContext db,
+    UserManager<Employee> userManager,
+    IJwtProvider jwtProvider,
+    IOptions<JwtOptions> jwtOptions,
+    TimeProvider timeProvider,
+    IServiceScopeFactory scopeFactory) : ICommandHandler<LoginCommand, AuthTokenResponse>
+{
+    /// <summary>A well-formed ASP.NET Identity v3 hash that no password matches. Exists only so
+    /// the unknown-user path costs the same PBKDF2 work as the known-user path - an unknown user
+    /// returning before any password work makes the login form an "is this person an employee
+    /// here?" timing oracle. Not a credential; verification against it always fails.</summary>
+    private const string DummyPasswordHash =
+        "AQAAAAIAAYagAAAAEL3FQnKQ4Zc7VYb1bqQ8nQZ5rJ3xK1sT0wR9vN2mP7dL4gH6uX8aC5eF0iB3oS1yQw==";
+
+    public async Task<Result<AuthTokenResponse>> HandleAsync(LoginCommand command, CancellationToken ct = default)
+    {
+        string input = command.UserNameOrEmail.Trim();
+
+        // 1. FR-LOG-001: lookup by UserName or Email.
+        Employee? employee = await userManager.FindByNameAsync(input) ?? await userManager.FindByEmailAsync(input);
+        if (employee is null)
+        {
+            _ = new PasswordHasher<object>().VerifyHashedPassword(new object(), DummyPasswordHash, command.Password);
+            return Result.Failure<AuthTokenResponse>(AuthErrors.InvalidCredentials);
+        }
+
+        // 2. Lockout BEFORE the password check - a locked account must not reveal whether the
+        // password was right.
+        if (await userManager.IsLockedOutAsync(employee))
+        {
+            return Result.Failure<AuthTokenResponse>(AuthErrors.AccountLocked);
+        }
+
+        // 3. Password - via UserManager/IPasswordHasher<Employee>, rehash-on-verify included.
+        bool passwordOk = await userManager.CheckPasswordAsync(employee, command.Password);
+        if (!passwordOk)
+        {
+            using IServiceScope scope = scopeFactory.CreateScope();
+            UserManager<Employee> isolatedUserManager = scope.ServiceProvider.GetRequiredService<UserManager<Employee>>();
+            Employee? isolatedEmployee = await isolatedUserManager.FindByIdAsync(employee.Id.ToString());
+            if (isolatedEmployee is not null)
+            {
+                await isolatedUserManager.AccessFailedAsync(isolatedEmployee);
+            }
+
+            return Result.Failure<AuthTokenResponse>(AuthErrors.InvalidCredentials);
+        }
+
+        await userManager.ResetAccessFailedCountAsync(employee);
+
+        // 4. FR-ACT-004: access.
+        if (!employee.HasSystemAccess)
+        {
+            return Result.Failure<AuthTokenResponse>(AuthErrors.AccessRevoked);
+        }
+
+        // 5. FR-ACT-004: employment status.
+        if (employee.EmploymentStatus != EmploymentStatus.Active)
+        {
+            return Result.Failure<AuthTokenResponse>(AuthErrors.EmployeeInactive);
+        }
+
+        // 6. FR-ACT-005: password age. A null PasswordChangedAt (never changed since creation)
+        // means nothing to expire against yet.
+        DateTimeOffset now = timeProvider.GetUtcNow();
+        int maxAgeDays = await ReadPasswordMaxAgeDaysAsync(ct);
+        if (maxAgeDays > 0 && employee.PasswordChangedAt is { } changedAt
+            && (now - changedAt).TotalDays >= maxAgeDays)
+        {
+            return Result.Failure<AuthTokenResponse>(AuthErrors.PasswordExpired);
+        }
+
+        // Attendance gate (FR-LOG-003..006) does not exist in this port - see H1's
+        // LoginAccessEvaluator finding, CLAUDE.md.
+
+        employee.RecordSuccessfulLogin(now);
+
+        IList<string> roles = await userManager.GetRolesAsync(employee);
+        (string accessToken, DateTimeOffset accessExpiresAt) = await jwtProvider.GenerateTokenAsync(employee, roles, ct);
+
+        (string rawRefreshToken, RefreshToken refreshToken) = RefreshTokenIssuer.Issue(
+            employee.Id, now, jwtOptions.Value.RefreshTokenExpiryDays);
+        db.RefreshTokens.Add(refreshToken);
+
+        await db.SaveChangesAsync(ct);
+
+        return Result.Success(new AuthTokenResponse(accessToken, accessExpiresAt, rawRefreshToken, refreshToken.ExpiresAt));
+    }
+
+    private async Task<int> ReadPasswordMaxAgeDaysAsync(CancellationToken ct)
+    {
+        string? raw = await db.Settings
+            .Where(s => s.Key == SettingKeys.SecurityPasswordMaxAgeDays)
+            .Select(s => s.Value)
+            .FirstOrDefaultAsync(ct);
+
+        // Not yet seeded (H6) or unparseable - fail open to "no max age" rather than crash the
+        // login path over a missing settings row; H6's seeder is what makes this a real limit.
+        return int.TryParse(raw, out int days) ? days : 0;
+    }
+}

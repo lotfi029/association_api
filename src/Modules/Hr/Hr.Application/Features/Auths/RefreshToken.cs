@@ -1,0 +1,126 @@
+using BuildingBlocks.Messaging;
+using FluentValidation;
+using Hr.Contracts.Auth;
+using Hr.Domain.Enums;
+using Hr.Domain.Errors;
+using Hr.Domain.Identity;
+using Hr.Infrastructure;
+using Hr.Infrastructure.Authentication;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using SharedKernel;
+
+namespace Hr.Application.Features.Auths;
+
+internal sealed class RefreshTokenValidator : AbstractValidator<RefreshTokenCommand>
+{
+    public RefreshTokenValidator() => RuleFor(c => c.RefreshToken).NotEmpty();
+}
+
+/// <summary>
+/// Rotates the presented refresh token. Re-checks lockout/access/employment status (not
+/// password - there is none on this path) against FRESH data, the same reasoning Association's
+/// own login re-check has: an admin who locks or revokes access between token issuances has
+/// performed exactly the intervention this check exists to catch.
+/// <para>
+/// <b>Reuse detection.</b> A refresh token that resolves to an ALREADY-REVOKED row (not merely
+/// expired) means either a client retried a stale token, or - the case that matters - a token was
+/// stolen and both the thief and the legitimate holder are racing to use it. Since a legitimate
+/// client always discards a token the instant it rotates it, presenting an already-revoked one is
+/// itself the signal: this revokes every other still-active token for the employee too, not just
+/// the presented one, forcing every session to re-authenticate.
+/// </para>
+/// <para>
+/// <b>Why the revoke-chain write goes through a fresh DI scope, not <c>db</c>.</b>
+/// <see cref="BuildingBlocks.Behaviors.DomainEventDispatchDecorator{TContext}"/> wraps this whole
+/// handler call in one transaction on <c>db</c> and rolls it back on any <c>Result.Failure</c> - the
+/// right behaviour for an ordinary business failure, but this branch's write is itself the
+/// intended effect of an <c>InvalidRefreshToken</c> failure, not a side effect that should be
+/// undone with it. A second, independently-scoped <see cref="HrDbContext"/> (its own connection, no
+/// ambient transaction) commits the moment its own <c>SaveChangesAsync</c> returns, so the revoke
+/// survives regardless of what the outer decorator does with <c>db</c>'s transaction. Found by hand
+/// verification during H3: the first cut wrote through <c>db</c> and the revoke was silently undone
+/// every time - the SQL log showed the UPDATE, the row count said one, and the database still had
+/// the row unrevoked one query later.
+/// </para>
+/// </summary>
+internal sealed class RefreshTokenHandler(
+    HrDbContext db,
+    UserManager<Employee> userManager,
+    IJwtProvider jwtProvider,
+    IOptions<JwtOptions> jwtOptions,
+    TimeProvider timeProvider,
+    IServiceScopeFactory scopeFactory) : ICommandHandler<RefreshTokenCommand, AuthTokenResponse>
+{
+    public async Task<Result<AuthTokenResponse>> HandleAsync(RefreshTokenCommand command, CancellationToken ct = default)
+    {
+        string hash = RefreshTokenIssuer.Hash(command.RefreshToken);
+        Domain.Identity.RefreshToken? token = await db.RefreshTokens.FirstOrDefaultAsync(t => t.TokenHash == hash, ct);
+
+        DateTimeOffset now = timeProvider.GetUtcNow();
+
+        if (token is null)
+        {
+            return Result.Failure<AuthTokenResponse>(AuthErrors.InvalidRefreshToken);
+        }
+
+        if (token.IsRevoked)
+        {
+            // Reuse of an already-rotated token - revoke every other active token for this
+            // employee, through an isolated scope so the write survives this handler's own
+            // Result.Failure (see this class's own remarks).
+            using IServiceScope scope = scopeFactory.CreateScope();
+            HrDbContext isolatedDb = scope.ServiceProvider.GetRequiredService<HrDbContext>();
+            List<Domain.Identity.RefreshToken> allActive = await isolatedDb.RefreshTokens
+                .Where(t => t.EmployeeId == token.EmployeeId && t.RevokedAt == null)
+                .ToListAsync(ct);
+            foreach (Domain.Identity.RefreshToken active in allActive)
+            {
+                active.Revoke(now);
+            }
+
+            await isolatedDb.SaveChangesAsync(ct);
+            return Result.Failure<AuthTokenResponse>(AuthErrors.InvalidRefreshToken);
+        }
+
+        if (token.ExpiresAt <= now)
+        {
+            return Result.Failure<AuthTokenResponse>(AuthErrors.InvalidRefreshToken);
+        }
+
+        Employee? employee = await userManager.FindByIdAsync(token.EmployeeId.ToString());
+        if (employee is null)
+        {
+            return Result.Failure<AuthTokenResponse>(AuthErrors.InvalidRefreshToken);
+        }
+
+        if (await userManager.IsLockedOutAsync(employee))
+        {
+            return Result.Failure<AuthTokenResponse>(AuthErrors.AccountLocked);
+        }
+
+        if (!employee.HasSystemAccess)
+        {
+            return Result.Failure<AuthTokenResponse>(AuthErrors.AccessRevoked);
+        }
+
+        if (employee.EmploymentStatus != EmploymentStatus.Active)
+        {
+            return Result.Failure<AuthTokenResponse>(AuthErrors.EmployeeInactive);
+        }
+
+        IList<string> roles = await userManager.GetRolesAsync(employee);
+        (string accessToken, DateTimeOffset accessExpiresAt) = await jwtProvider.GenerateTokenAsync(employee, roles, ct);
+
+        (string rawRefreshToken, Domain.Identity.RefreshToken newToken) = RefreshTokenIssuer.Issue(
+            employee.Id, now, jwtOptions.Value.RefreshTokenExpiryDays);
+        db.RefreshTokens.Add(newToken);
+        token.Revoke(now, newToken.Id);
+
+        await db.SaveChangesAsync(ct);
+
+        return Result.Success(new AuthTokenResponse(accessToken, accessExpiresAt, rawRefreshToken, newToken.ExpiresAt));
+    }
+}

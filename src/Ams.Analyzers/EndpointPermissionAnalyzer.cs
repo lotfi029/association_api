@@ -12,8 +12,10 @@ namespace Ams.Analyzers;
 /// AMS0001: errors on a route-mapping call (<c>MapGet</c>/<c>MapPost</c>/<c>MapPut</c>/
 /// <c>MapDelete</c>/<c>MapPatch</c>/<c>MapMethods</c>, resolved to a symbol in a
 /// <c>Microsoft.AspNetCore.*</c> namespace) inside a class implementing
-/// <c>BuildingBlocks.Web.IEndpoint</c> whose fluent chain carries neither
-/// <c>.RequirePermission(...)</c> nor ASP.NET Core's own <c>.AllowAnonymous()</c>.
+/// <c>BuildingBlocks.Web.IEndpoint</c> whose fluent chain carries none of
+/// <c>.RequirePermission(...)</c>, ASP.NET Core's own bare <c>.RequireAuthorization()</c> (added
+/// H3 - the self-service case: authenticated, no specific permission checked), or
+/// <c>.AllowAnonymous()</c>.
 /// <para>
 /// This project's authorization boundary is the ENDPOINT, not the handler (CLAUDE.md rule:
 /// "Authorization order: route claims (403) -&gt; scope decorator (404) -&gt; aggregate state
@@ -45,20 +47,29 @@ public sealed class EndpointPermissionAnalyzer : DiagnosticAnalyzer
     private static readonly ImmutableHashSet<string> MapMethodNames = ImmutableHashSet.Create(
         "MapGet", "MapPost", "MapPut", "MapDelete", "MapPatch", "MapMethods");
 
+    // RequireAuthorization (bare, no policy name) added in H3: a real third category exists
+    // beyond "gated by a specific permission" and "anonymous on purpose" -
+    // self-service endpoints that need an authenticated caller but check no permission at all
+    // (H3's ChangePassword, RevokeToken - FR-ACT-006 requires only that you are logged in as
+    // yourself). Discovered when H3's own endpoints had no honest way to satisfy this analyzer;
+    // not a loosening of the rule, a missing case in its original design.
     private static readonly ImmutableHashSet<string> GateMethodNames = ImmutableHashSet.Create(
-        "RequirePermission", "AllowAnonymous");
+        "RequirePermission", "AllowAnonymous", "RequireAuthorization");
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
-        title: "Endpoint must declare RequirePermission or AllowAnonymous",
-        messageFormat: "'{0}' maps a route but its chain carries neither .RequirePermission(...) " +
-                       "nor .AllowAnonymous()",
+        title: "Endpoint must declare RequirePermission, RequireAuthorization, or AllowAnonymous",
+        messageFormat: "'{0}' maps a route but its chain carries none of .RequirePermission(...), " +
+                       ".RequireAuthorization(), or .AllowAnonymous()",
         category: "Design",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "Every route mapped from an IEndpoint must explicitly declare who may call " +
                       "it - CLAUDE.md's authorization-order rule, adding-a-module.md's wiring " +
-                      "checklist step 8.");
+                      "checklist step 8. A bare .RequireAuthorization() is for the self-service " +
+                      "case - authenticated, no specific permission checked - never a substitute " +
+                      "for .RequirePermission(...) on an endpoint that acts on another employee's " +
+                      "data.");
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
         ImmutableArray.Create(Rule);

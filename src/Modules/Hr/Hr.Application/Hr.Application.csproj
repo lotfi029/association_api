@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="FluentValidation" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\SharedKernel\SharedKernel.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\BuildingBlocks.csproj" />
+    <ProjectReference Include="..\Hr.Contracts\Hr.Contracts.csproj" />
+    <ProjectReference Include="..\Hr.Domain\Hr.Domain.csproj" />
+    <!-- Own Infrastructure - handlers use HrDbContext directly, no repository pattern. -->
+    <ProjectReference Include="..\Hr.Infrastructure\Hr.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

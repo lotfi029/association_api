@@ -1,0 +1,52 @@
+using BuildingBlocks;
+using Hr.Domain.Access;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hr.Infrastructure.Access;
+
+internal interface IEffectivePermissionService
+{
+    Task<Hr.Domain.Access.PermissionSet> GetEffectivePermissionsAsync(Guid employeeId, CancellationToken ct);
+}
+
+/// <summary>
+/// The read path ACCESS-MANAGEMENT §6.2 describes, wired to this module's own
+/// <see cref="PermissionEvaluator"/> (ported unchanged in H1, including <c>ExpandDenials</c> -
+/// CLAUDE.md's note that the evaluator code, not §6.3, is the spec). Two queries and one pure
+/// call, matching the doc's own performance claim.
+/// <para>
+/// Built now (H3) because <see cref="Authentication.JwtProvider"/> needs it for the token's
+/// <c>permissions</c> claims - the full read/write <c>Permissions/</c> feature surface (9
+/// features: grant/deny overrides, role-claim management) is H5's job, built ON this same
+/// service rather than a second implementation.
+/// </para>
+/// </summary>
+internal sealed class EffectivePermissionService(HrDbContext db, IPermissionRegistry registry) : IEffectivePermissionService
+{
+    public async Task<Hr.Domain.Access.PermissionSet> GetEffectivePermissionsAsync(Guid employeeId, CancellationToken ct)
+    {
+        string stamp = await db.Users
+            .Where(u => u.Id == employeeId)
+            .Select(u => u.SecurityStamp)
+            .FirstAsync(ct) ?? string.Empty;
+
+        List<string> roleGrants = await (
+            from ur in db.UserRoles
+            join rc in db.RoleClaims on ur.RoleId equals rc.RoleId
+            where ur.UserId == employeeId && rc.ClaimType == PermissionClaim.Type
+            select rc.ClaimValue!)
+            .Distinct()
+            .ToListAsync(ct);
+
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var overrideRows = await db.UserPermissionOverrides
+            .Where(o => o.UserId == employeeId && (o.ExpiresAt == null || o.ExpiresAt > now))
+            .Select(o => new { o.Permission, o.IsGranted, o.ExpiresAt })
+            .ToListAsync(ct);
+        List<(string Permission, bool IsGranted, DateTimeOffset? ExpiresAt)> liveOverrides =
+            [.. overrideRows.Select(o => (o.Permission, o.IsGranted, o.ExpiresAt))];
+
+        return PermissionEvaluator.Evaluate(employeeId, roleGrants, liveOverrides, registry, stamp);
+    }
+}

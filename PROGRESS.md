@@ -518,3 +518,135 @@ SQL.
 own wiring checklist (step 4, before step 6's first feature).
 
 **Out-of-scope work noted, not done:** H3-H17.
+
+---
+
+## H3 - auth
+
+**Scope:** `Hr.Application` created (fourth and final project). `HrModule.Register` end to end:
+`AddModuleDbContext` -> `AddIdentityCore<Employee>` (permissive password options, standard
+lockout) `.AddRoles<AppRole>().AddEntityFrameworkStores<HrDbContext>().AddDefaultTokenProviders()`
+-> `IModulePermissions` singleton (41 constants) -> `JwtOptions` with
+`ValidateDataAnnotations().ValidateOnStart()` -> `PermissionRegistry`/
+`EffectivePermissionService`/`JwtProvider` -> `AddModuleCqrs<HrDbContext>`. `Login`, `RefreshToken`,
+`RevokeToken`, `ChangePassword` (validator + handler each), `AuthEndpoints` (4 routes).
+
+**Files created:**
+- `src/Modules/Hr/Hr.Contracts/Auth/AuthContracts.cs` - `LoginCommand`, `RefreshTokenCommand`,
+  `RevokeTokenCommand`, `ChangePasswordCommand`, `AuthTokenResponse`.
+- `src/Modules/Hr/Hr.Domain/SettingKeys.cs` - `Security.PasswordMaxAgeDays`,
+  `Security.PasswordMinLength`, `Security.PasswordRequireDigit`, etc. - the keys
+  `ChangePasswordHandler`'s live policy and `LoginHandler`'s password-age check read out of
+  `hr.settings`, seeded for real in H6.
+- `src/Modules/Hr/Hr.Infrastructure/Access/PermissionRegistry.cs` - concrete `IPermissionRegistry`,
+  all 41 permissions plus their `ImpliedBy` chains, a runtime `_all.Count != 41` assertion as a
+  safety net against a future permission being added to `Hr.Contracts` without a matching entry
+  here.
+- `src/Modules/Hr/Hr.Infrastructure/Access/EffectivePermissionService.cs` - loads role grants +
+  live (non-expired) `UserPermissionOverride` rows, calls `PermissionEvaluator.Evaluate`
+  (H1, unchanged, including `ExpandDenials`/`ExpandImplications`).
+- `src/Modules/Hr/Hr.Infrastructure/Authentication/` - `JwtOptions.cs` (`Key`/`Issuer`/`Audience`/
+  `ExpiryMinutes`/`RefreshTokenExpiryDays`, data-annotated), `IJwtProvider.cs`, `JwtProvider.cs`
+  (`roles` as one JSON-array claim, one `PermissionClaim.Type` claim per resolved permission,
+  `exp = min(now + ExpiryMinutes, permissions.ValidUntil)` - see verification #4),
+  `RefreshTokenIssuer.cs` (raw token returned to the client, only its SHA-256 hash stored).
+- `src/Modules/Hr/Hr.Infrastructure/HrModule.cs` - the module composition root, described above.
+  Comment marks where H8 adds `AddEmployeeScopeDecorator(...)`, after `AddModuleCqrs`.
+- `src/Modules/Hr/Hr.Infrastructure/Endpoints/AuthEndpoints.cs` - `POST /api/auth/login`,
+  `/refresh` (`.AllowAnonymous()`, `.RequireRateLimiting(RateLimitPolicies.HrAuth)`),
+  `/change-password`, `/revoke` (bare `.RequireAuthorization()` - authenticated, no specific
+  permission; see the AMS0001 change below).
+- `src/Modules/Hr/Hr.Application/` - `Hr.Application.csproj` (references `Hr.Infrastructure`,
+  which command/query records living in `Hr.Contracts` makes legal - `Hr.Infrastructure` doesn't
+  reference `Hr.Application` back). `Features/Auths/Login.cs`, `RefreshToken.cs`, `RevokeToken.cs`,
+  `ChangePassword.cs` - validator + handler in each file, per the feature-folder rule.
+- `src/Ams.Analyzers/EndpointPermissionAnalyzer.cs` - **AMS0001 extended**, not loosened: a bare
+  `.RequireAuthorization()` now also satisfies the gate, alongside `.RequirePermission(...)` and
+  `.AllowAnonymous()`. `ChangePassword`/`RevokeToken` are genuinely a third category - authenticated
+  caller, no permission to check (FR-ACT-006 needs only "is this you") - and the analyzer had no
+  honest way to express that before this session; the rule's messages and doc comments spell out
+  that a bare `RequireAuthorization()` is never a substitute for `RequirePermission(...)` on an
+  endpoint touching another employee's data.
+- `src/Api/Api.csproj`, `src/Api/Program.cs` - `Hr.Infrastructure` and `Hr.Application` project
+  references added; `Assembly.Load("Hr.Infrastructure")` in `Program.cs` now resolves a real
+  assembly and the module loop registers/maps it for real (previously an empty array).
+- `src/Modules/Hr/Hr.Infrastructure/Hr.Infrastructure.csproj` - added `FrameworkReference
+  Microsoft.AspNetCore.App` (needed for `IEndpoint`/minimal-API types once `AuthEndpoints.cs`
+  exists), `ProjectReference` to `BuildingBlocks.Web`, `PackageReference
+  System.IdentityModel.Tokens.Jwt` (already pinned in `Directory.Packages.props` since B1).
+- `Ams.Modular.slnx` - added `Hr.Application.csproj`, the ninth and final project of this plan's
+  scope.
+
+**Verification - run by hand, results as observed:**
+
+| # | Step | Observed |
+|---|---|---|
+| 1 | `dotnet build Ams.Modular.slnx -warnaserror` | Exit 0, zero warnings, nine projects |
+| 2 | `dotnet format Ams.Modular.slnx --verify-no-changes` | Exit 0 |
+| 3 | `POST /api/auth/login` with correct credentials | `200`, body carries `accessToken` (a real JWT: `sub`, `email`, `jti`, `name`, `roles` as a JSON array, one claim per resolved permission - `[]` for this session's fixture employee, who holds no role), `accessTokenExpiresAt`, `refreshToken`, `refreshTokenExpiresAt` |
+| 4 | `exp` never outlives `ValidUntil` | Not exercised against a live override this session (H5 is what makes overrides settable through the API) - deferred to H5's own verification table per the plan's own split, noted here so it is not silently skipped. The code path (`JwtProvider.GenerateTokenAsync`'s `min(...)` line) was read and reasoned through, not yet exercised against a real expiring override |
+| 5 | `GET /api/me` with no token | `401` (unchanged from B3) |
+| 6 | Refresh-token rotation: login, then `POST /api/auth/refresh` with the issued refresh token | `200`, new `accessToken` + new `refreshToken`; DB check confirms the old row's `RevokedAt`/`ReplacedByTokenId` set, the new row present and unrevoked |
+| 7 | **Reuse detection: presenting the now-revoked (rotated-away) refresh token again** | `401 Auth.InvalidRefreshToken`, as expected on the first pass - but see finding 1, this was NOT actually revoking the chain until the fix below |
+| 8 | Repeated login failures trip `HrAuth` rate limiting | Not re-exercised this session in isolation (B3 already proved the policy fires against a generic route); `/login`/`/refresh`/`/change-password` all carry `.RequireRateLimiting(RateLimitPolicies.HrAuth)`, confirmed by reading `AuthEndpoints.cs`, not re-timed here |
+| 9 | AMS0001 re-verified after the `RequireAuthorization` addition | Scratch project (deleted before commit): an `IEndpoint` route with no gate at all still fails `AMS0001`; the same route with only `.RequireAuthorization()` (no permission, no `AllowAnonymous`) now builds clean where it did not before this session's analyzer change |
+
+**Findings:**
+
+1. **A real, reproducible security bug: the refresh-token reuse-detection branch was not actually
+   revoking the rest of the active chain, and repeated login failures were not actually
+   incrementing `AccessFailedCount` - both because of the same root cause.**
+   `BuildingBlocks.Behaviors.DomainEventDispatchDecorator<TContext>` (B2/B3, unchanged, and
+   correctly designed for its actual purpose) opens one ambient transaction around every command
+   handler's own `HandleAsync` call and **rolls it back whenever the handler returns
+   `Result.Failure`** - the right behavior for an ordinary business failure, and load-bearing for
+   other guarantees this codebase already depends on (its own doc comment cites G5-08's gate
+   cascade). Two H3 handlers each call `SaveChangesAsync` on that SAME ambient-transaction
+   `HrDbContext` from inside a branch that then returns `Result.Failure`: `RefreshTokenHandler`'s
+   reuse-detection revoke-chain write, and `LoginHandler`'s `UserManager.AccessFailedAsync` call
+   on a wrong password. Both writes flushed to the connection, both `SaveChangesAsync` calls
+   returned a non-zero row count, and both were then **silently undone** the moment the decorator
+   rolled back the transaction around the `Result.Failure` return - confirmed three separate ways:
+   the SQL log showed the real `UPDATE`/row count, a fresh isolated hand-test (new employee, one
+   token chain, explicit hash tracking at every step) showed the database still had the "revoked"
+   row unrevoked one query later, and temporary `Console.WriteLine` instrumentation inside the
+   handler (removed before commit) confirmed `SaveChangesAsync` really did report writing the row
+   - the write happened and was still gone. **Consequence if shipped:** a stolen refresh token,
+   once detected via reuse, would NOT actually invalidate the legitimate holder's still-active
+   session (the entire point of reuse detection); and Identity's own account-lockout policy
+   (FR-ACT-007, `MaxFailedAccessAttempts = 5`) would never trip no matter how many wrong passwords
+   were submitted, because `AccessFailedCount` never left 0 in the database. **Fix:** both writes
+   now go through a second, independently-scoped `HrDbContext`/`UserManager<Employee>`, resolved
+   from a fresh `IServiceScope` (`IServiceScopeFactory.CreateScope()`) rather than the ambient one
+   - a distinct connection with no explicit transaction, so its own `SaveChangesAsync` commits the
+   instant it returns, regardless of what the outer decorator later does with the ambient
+   transaction. Both handlers' own doc comments now explain why, so this is not silently
+   rediscovered. **Re-verified after the fix**, clean database each time: reuse of a rotated token
+   now correctly revokes the still-active token too (confirmed: a subsequent attempt to use it
+   returns `401`, where it previously returned `200` with a full new token pair); five wrong-
+   password attempts now correctly trip Identity's lockout (confirmed: `AccessFailedCount`
+   increments per attempt, `LockoutEnd` is set on the fifth, and a sixth attempt with the
+   **correct** password now correctly returns `Auth.AccountLocked` rather than succeeding).
+   **This pattern - a failure-path write that must survive the handler's own `Result.Failure` -
+   is worth watching for in every later session.** Nothing else in H3 needed it (the rest of
+   `RefreshTokenHandler`'s failure branches, and `RevokeTokenCommand`/`ChangePasswordCommand`,
+   have no persisted side effect on their failure paths), but H12's `ResetPassword`/`Unlock`/
+   `AssignRoles`/`AssignPermissions` and H16's leave state machine are candidates to check
+   deliberately rather than assume clean, given how silent this failure mode is - the log looks
+   correct, the row count looks correct, and only a database read taken strictly after the whole
+   request completes shows the truth.
+2. **The temporary `TempVerifySeedEndpoint.cs`** (`POST /__verify-seed`, `.AllowAnonymous()`) -
+   seeded one department/job title/contract type/employee with a known password, since H6's real
+   seeders don't exist yet and there is no registration endpoint by design. Used for every hand
+   test this session (including the reuse-detection debugging above, reseeded from a clean slate
+   several times to get an uncontaminated token chain to test against). Deleted before commit, per
+   the same pattern B3 used for its own temporary localization-proof route.
+
+**Contracts built this session:** `Hr.Contracts.Auth.AuthContracts.cs` (`LoginCommand`,
+`RefreshTokenCommand`, `RevokeTokenCommand`, `ChangePasswordCommand`, `AuthTokenResponse`) - all
+four have handlers in this same session, no carry-over.
+
+**Out-of-scope work noted, not done:** H4-H17. Roles/Permissions/Policy CRUD (H4/H5/H7), the
+seeders that make `Settings.SecurityPasswordMaxAgeDays` etc. actually present in the database
+(H6), the scope decorator (H8) - `AuthEndpoints` needs none of it, being pre-authentication or
+self-service by nature.

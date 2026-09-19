@@ -194,6 +194,33 @@ build this repository):
   its check to `IsRevoked` (different meaning entirely - revoked vs soft-deleted - and hiding the
   base member under the same name would have made that invisible in code).
 
+## H3 corrections to the plan, made while building it
+
+- **AMS0001 gained a third gate.** `.RequireAuthorization()` (bare, no policy) now satisfies it
+  alongside `.RequirePermission(...)` and `.AllowAnonymous()`. `ChangePassword`/`RevokeToken` are
+  a genuine third category - authenticated caller, no permission to check - that the analyzer had
+  no honest way to express before H3. Not a loosening: a bare `RequireAuthorization()` is never a
+  substitute for `RequirePermission(...)` on an endpoint touching another employee's data, and the
+  analyzer's own message says so.
+- **A failure-path write that must survive `Result.Failure` needs an isolated `IServiceScope`, not
+  the ambient `HrDbContext`.** `BuildingBlocks.Behaviors.DomainEventDispatchDecorator<TContext>`
+  wraps every command handler in one transaction and rolls it back on `Result.Failure` - correct
+  for ordinary business failures, but silently fatal for a handler whose failure branch has an
+  intentional persisted side effect. Found in H3 two ways at once: `RefreshTokenHandler`'s reuse-
+  detection revoke-chain, and `LoginHandler`'s `AccessFailedAsync` lockout counter - both called
+  `SaveChangesAsync` inside a branch that returns `Result.Failure`, both writes were silently
+  undone by the outer rollback (confirmed: SQL log showed the real `UPDATE` and a non-zero row
+  count, then a query one line later showed the database unchanged). **Fix, and the pattern for
+  any future handler in the same shape:** resolve a second `HrDbContext` (or
+  `UserManager<Employee>`, etc.) from a fresh `IServiceScopeFactory.CreateScope()` and write
+  through that instead - a distinct connection with no ambient transaction, so its own
+  `SaveChangesAsync` commits immediately regardless of what the outer decorator later does. Full
+  writeup, including the re-verification, in `PROGRESS.md`'s H3 entry, finding 1. **Check this
+  deliberately in every later session with a failure-path write** - H12's `ResetPassword`/
+  `Unlock`/`AssignRoles`/`AssignPermissions`, H16's leave state machine - rather than assuming a
+  clean pattern, since the SQL log and the row count both look correct and only a read taken
+  strictly after the request completes shows the truth.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

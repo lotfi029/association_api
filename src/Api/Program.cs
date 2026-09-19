@@ -20,9 +20,9 @@ builder.Services.AddApi(builder.Configuration);
 
 // Loaded by assembly NAME, not by referencing any type from it - every IModule implementation is
 // internal (only *.Contracts is public), so Api can never name one directly even though it
-// references the project. Hr.Infrastructure joins this list in H3, once HrModule exists - see
-// adding-a-module.md's "Discovery, everywhere, is by assembly name" convention.
-Assembly[] moduleAssemblies = [];
+// references the project - adding-a-module.md's "Discovery, everywhere, is by assembly name"
+// convention.
+Assembly[] moduleAssemblies = [Assembly.Load("Hr.Infrastructure")];
 IReadOnlyList<IModule> modules = ModuleDiscovery.DiscoverModules(moduleAssemblies);
 
 foreach (IModule module in modules)

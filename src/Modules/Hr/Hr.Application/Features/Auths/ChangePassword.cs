@@ -1,0 +1,139 @@
+using BuildingBlocks.Messaging;
+using FluentValidation;
+using Hr.Contracts.Auth;
+using Hr.Domain;
+using Hr.Domain.Errors;
+using Hr.Domain.Identity;
+using Hr.Infrastructure;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Hr.Application.Features.Auths;
+
+internal sealed class ChangePasswordValidator : AbstractValidator<ChangePasswordCommand>
+{
+    public ChangePasswordValidator()
+    {
+        RuleFor(c => c.CurrentPassword).NotEmpty();
+        RuleFor(c => c.NewPassword).NotEmpty();
+    }
+}
+
+/// <summary>
+/// FR-ACT-005/006. <c>IdentityOptions.Password</c> is deliberately left permissive (see
+/// <c>HrModule.Register</c>'s own comment) - this handler validates the new password against
+/// <see cref="Setting"/> rows read live, so an admin's policy change (H7) takes effect on the
+/// very next password set with no restart, exactly what FR-ACT-005's "configurable by Admin"
+/// requires. Defaults (min length 8, no complexity requirements, history 5) match the FR's own
+/// stated defaults and apply automatically before H6 seeds real rows.
+/// </summary>
+internal sealed class ChangePasswordHandler(
+    HrDbContext db, UserManager<Employee> userManager, TimeProvider timeProvider) : ICommandHandler<ChangePasswordCommand>
+{
+    public async Task<Result> HandleAsync(ChangePasswordCommand command, CancellationToken ct = default)
+    {
+        Employee? employee = await userManager.FindByIdAsync(command.EmployeeId.ToString());
+        if (employee is null)
+        {
+            return Result.Failure(EmployeeErrors.NotFound);
+        }
+
+        if (!await userManager.CheckPasswordAsync(employee, command.CurrentPassword))
+        {
+            return Result.Failure(AuthErrors.CurrentPasswordIncorrect);
+        }
+
+        PasswordPolicy policy = await ReadPolicyAsync(ct);
+        Error? policyError = policy.Validate(command.NewPassword);
+        if (policyError is not null)
+        {
+            return Result.Failure(policyError);
+        }
+
+        List<PasswordHistoryEntry> history = await db.PasswordHistory
+            .Where(h => h.UserId == employee.Id)
+            .OrderByDescending(h => h.CreatedAt)
+            .Take(policy.HistoryCount)
+            .ToListAsync(ct);
+
+        var hasher = new PasswordHasher<Employee>();
+        if (history.Any(h => hasher.VerifyHashedPassword(employee, h.PasswordHash, command.NewPassword)
+                              != PasswordVerificationResult.Failed))
+        {
+            return Result.Failure(AuthErrors.PasswordReused);
+        }
+
+        IdentityResult changeResult = await userManager.ChangePasswordAsync(employee, command.CurrentPassword, command.NewPassword);
+        if (!changeResult.Succeeded)
+        {
+            string description = string.Join("; ", changeResult.Errors.Select(e => e.Description));
+            return Result.Failure(Error.BadRequest("Auth.PasswordRejected", description));
+        }
+
+        DateTimeOffset now = timeProvider.GetUtcNow();
+        employee.CompletePasswordChange(now);
+        db.PasswordHistory.Add(PasswordHistoryEntry.Record(employee.Id, employee.PasswordHash!, now));
+
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+
+    private async Task<PasswordPolicy> ReadPolicyAsync(CancellationToken ct)
+    {
+        Dictionary<string, string> settings = await db.Settings
+            .Where(s => s.Key.StartsWith("Security.Password"))
+            .ToDictionaryAsync(s => s.Key, s => s.Value, ct);
+
+        return new PasswordPolicy(
+            MinLength: ReadInt(settings, SettingKeys.SecurityPasswordMinLength, 8),
+            RequireUppercase: ReadBool(settings, SettingKeys.SecurityPasswordRequireUppercase, false),
+            RequireLowercase: ReadBool(settings, SettingKeys.SecurityPasswordRequireLowercase, false),
+            RequireDigit: ReadBool(settings, SettingKeys.SecurityPasswordRequireDigit, false),
+            RequireSymbol: ReadBool(settings, SettingKeys.SecurityPasswordRequireSymbol, false),
+            HistoryCount: ReadInt(settings, SettingKeys.SecurityPasswordHistoryCount, 5));
+    }
+
+    private static int ReadInt(Dictionary<string, string> settings, string key, int fallback) =>
+        settings.TryGetValue(key, out string? raw) && int.TryParse(raw, out int value) ? value : fallback;
+
+    private static bool ReadBool(Dictionary<string, string> settings, string key, bool fallback) =>
+        settings.TryGetValue(key, out string? raw) && bool.TryParse(raw, out bool value) ? value : fallback;
+}
+
+/// <summary>FR-ACT-005's five configurable rules, resolved once per change from live
+/// <see cref="Setting"/> rows (see <see cref="ChangePasswordHandler.ReadPolicyAsync"/>) - never
+/// captured at startup, so an admin's change (H7) takes effect on the very next password set.</summary>
+internal sealed record PasswordPolicy(
+    int MinLength, bool RequireUppercase, bool RequireLowercase, bool RequireDigit, bool RequireSymbol, int HistoryCount)
+{
+    public Error? Validate(string password)
+    {
+        if (password.Length < MinLength)
+        {
+            return Error.BadRequest("Auth.PasswordTooShort", $"Password must be at least {MinLength} characters.");
+        }
+
+        if (RequireUppercase && !password.Any(char.IsUpper))
+        {
+            return Error.BadRequest("Auth.PasswordRequiresUppercase", "Password must contain an uppercase letter.");
+        }
+
+        if (RequireLowercase && !password.Any(char.IsLower))
+        {
+            return Error.BadRequest("Auth.PasswordRequiresLowercase", "Password must contain a lowercase letter.");
+        }
+
+        if (RequireDigit && !password.Any(char.IsDigit))
+        {
+            return Error.BadRequest("Auth.PasswordRequiresDigit", "Password must contain a digit.");
+        }
+
+        if (RequireSymbol && password.All(char.IsLetterOrDigit))
+        {
+            return Error.BadRequest("Auth.PasswordRequiresSymbol", "Password must contain a symbol.");
+        }
+
+        return null;
+    }
+}

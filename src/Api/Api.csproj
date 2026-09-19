@@ -26,9 +26,11 @@
     <ProjectReference Include="..\SharedKernel\SharedKernel.csproj" />
     <ProjectReference Include="..\BuildingBlocks\BuildingBlocks.csproj" />
     <ProjectReference Include="..\BuildingBlocks.Web\BuildingBlocks.Web.csproj" />
-    <!-- Hr.Infrastructure/Hr.Application references join here once those projects exist (H1/H3) -
-         the composition root references every module, per adding-a-module.md's reference matrix
-         ("Api: everything"), even though it can never name any of their internal types directly. -->
+    <ProjectReference Include="..\Modules\Hr\Hr.Infrastructure\Hr.Infrastructure.csproj" />
+    <!-- Application is referenced purely so Assembly.Load("Hr.Application") inside
+         HrModule.Register resolves the DLL from Api's own output directory - never to name a
+         type from it (adding-a-module.md's "Discovery, everywhere, is by assembly name"). -->
+    <ProjectReference Include="..\Modules\Hr\Hr.Application\Hr.Application.csproj" />
   </ItemGroup>
 
 </Project>

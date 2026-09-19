@@ -15,5 +15,6 @@
     <Project Path="src/Modules/Hr/Hr.Contracts/Hr.Contracts.csproj" />
     <Project Path="src/Modules/Hr/Hr.Domain/Hr.Domain.csproj" />
     <Project Path="src/Modules/Hr/Hr.Infrastructure/Hr.Infrastructure.csproj" />
+    <Project Path="src/Modules/Hr/Hr.Application/Hr.Application.csproj" />
   </Folder>
 </Solution>
