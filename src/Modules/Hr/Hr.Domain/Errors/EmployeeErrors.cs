@@ -28,4 +28,14 @@ internal static class EmployeeErrors
 
     public static readonly Error UserNameGenerationFailed = Error.Conflict(
         "Employee.UserNameGenerationFailed", "Could not generate a unique username after several attempts.");
+
+    public static readonly Error LastAssignPermissionsHolder = Error.Forbidden(
+        "Employee.LastAssignPermissionsHolder",
+        "This would leave no enabled employee holding Identity.Roles.AssignPermissions.");
+
+    public static readonly Error EmailRequiredForAccess = Error.BadRequest(
+        "Employee.EmailRequiredForAccess", "An email address is required before granting system access.");
+
+    public static Error PasswordSetFailed(string description) =>
+        Error.FromException("Employee.PasswordSetFailed", description);
 }

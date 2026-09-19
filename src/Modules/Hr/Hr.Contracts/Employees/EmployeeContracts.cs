@@ -115,3 +115,26 @@ public sealed record UpdateEmployeeCommand(
 /// enforced by the endpoint stacking both gates, matching the source's own stacked
 /// <c>[RequiresPermission]</c> attributes.</summary>
 public sealed record UpdateEmployeeIdentityCommand(Guid Id, string EmployeeNumber, string NationalId) : ICommand;
+
+/// <summary>FR-EMP-006/007. No RowVersion - this port has no optimistic-concurrency column
+/// anywhere (H10's own decision).</summary>
+public sealed record ChangeEmployeeStatusCommand(Guid Id, string NewStatus, DateOnly? TerminationDate) : ICommand;
+
+/// <summary>FR-ACT-001. Never assigns a role - that is entirely the separate Roles feature's job
+/// (H4's <c>AssignRoleCommand</c>), matching the source's own split exactly (confirmed by its
+/// absence from the source's `GrantAccessCoreAsync`, not assumed).</summary>
+public sealed record GrantEmployeeAccessCommand(Guid EmployeeId, string InitialPassword) : ICommand;
+
+/// <summary>The generated-password variant - the one the source's own current UI actually uses.
+/// Returns the plaintext once, on success only; a failure anywhere discards it.</summary>
+public sealed record GrantEmployeeAccessWithGeneratedPasswordCommand(Guid EmployeeId) : ICommand<string>;
+
+public sealed record RevokeEmployeeAccessCommand(Guid EmployeeId) : ICommand;
+
+/// <summary>FR-ACT-006: the admin supplies the new password directly - no generated-password
+/// variant exists for reset in the source (only Grant has one).</summary>
+public sealed record ResetEmployeePasswordCommand(Guid EmployeeId, string NewPassword) : ICommand;
+
+/// <summary>FR-ACT-007: clears only Identity's own <c>LockoutEnd</c> - matches the source's
+/// literal single-property-assignment mechanism, not a token-based unlock flow.</summary>
+public sealed record UnlockEmployeeCommand(Guid EmployeeId) : ICommand;

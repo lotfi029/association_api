@@ -373,6 +373,33 @@ decide then whether `Settings.View` is actually wrong for that screen (most like
 Manager filling in a new hire's job title shouldn't need Settings access) and add the
 `HR.Employees.View`-gated read at that point - don't assume H9 already covered it.
 
+## H12 corrections to the plan, made while building it
+
+- **No `IDomainEventHandler` for `IStampInvalidatingEvent` existed anywhere in this codebase
+  before H12 - the security-stamp-bump mechanism FR-ROL-005 depends on had never actually run.**
+  `IStampInvalidatingEvent` (H1) and `DomainEventDispatcher<TContext>` (B2) both existed and both
+  worked correctly; what was missing was any concrete `IDomainEventHandler<EmployeeStatusChanged>`/
+  `IDomainEventHandler<EmployeeAccessRevoked>` registration to dispatch *to*. Invisible until now
+  because nothing before H12 actually raised those events for real (`Employee.ChangeStatus`/
+  `RevokeAccess` existed since H1, but no handler called them). Closed in
+  `Hr.Application/Features/Employees/SecurityStampInvalidationHandlers.cs` - two thin handlers
+  calling `UserManager.UpdateSecurityStampAsync`, running inside the same ambient transaction as
+  the command that raised the event. Verified by hand: `SecurityStamp` genuinely changed in the
+  database across a real `ChangeEmployeeStatus` call. Same class of finding, and same "verify by
+  hand, every session" discipline that caught it, as H3's transaction-rollback bug and H8's
+  analyzer-wiring gap - see PROGRESS.md's H12 entry for the full writeup. **Check for this same
+  shape of gap whenever a later session is the first to actually raise an event type that an
+  earlier session only declared** - a marker interface and a dispatcher both compiling and working
+  is not evidence that anything is listening.
+- **No `ScopeGuard`/`ApplyScope` call and no G5 self-modification check on Grant/Revoke/
+  ResetPassword/Unlock - confirmed absent from Association's source, not omitted by oversight.**
+  Only `ChangeEmployeeStatus` is scoped (via `ScopeGuard.EnsureInScopeAsync` against
+  `HR.Employees.View`), matching the source exactly. G5 (self-modification) is scoped exclusively
+  to Roles/Permissions in the source (H4/H5) and does not extend to Employee access management -
+  an admin can revoke/reset/unlock/suspend their own account; only G1 (last
+  `Identity.Roles.AssignPermissions` holder) can stop them, and does, verified by hand against the
+  H6-seeded admin.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

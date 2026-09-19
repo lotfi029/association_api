@@ -1,0 +1,118 @@
+using BuildingBlocks.Messaging;
+using FluentValidation;
+using Hr.Contracts.Employees;
+using Hr.Domain.Errors;
+using Hr.Domain.Identity;
+using Hr.Infrastructure;
+using Microsoft.AspNetCore.Identity;
+using SharedKernel;
+
+namespace Hr.Application.Features.Employees;
+
+internal sealed class GrantEmployeeAccessValidator : AbstractValidator<GrantEmployeeAccessCommand>
+{
+    public GrantEmployeeAccessValidator()
+    {
+        RuleFor(c => c.EmployeeId).NotEmpty();
+        RuleFor(c => c.InitialPassword).NotEmpty();
+    }
+}
+
+/// <summary>
+/// HR.Employees.GrantAccess. FR-ACT-001: sets the initial password, then
+/// <see cref="Employee.GrantAccess"/> (<c>HasSystemAccess = true</c>, <c>MustChangePassword =
+/// true</c>) - never assigns a role, that is entirely H4's <c>AssignRoleCommand</c>'s job (matches
+/// the source's own module-header comment: "IRoleService.AssignRoleAsync... reused as-is, not
+/// redeclared here"). No <c>ScopeGuard</c>/<c>ApplyScope</c> call - confirmed absent from the
+/// source (grepped the whole real `EmployeeAccessService.cs` before writing this; unlike
+/// Update/UpdateIdentity/ChangeStatus, Grant/Revoke/ResetPassword/Unlock are not scope-checked).
+/// No G5 self-check either - also confirmed absent from the source by reading every line, not
+/// assumed; G5 is scoped exclusively to Roles/Permissions (H4/H5).
+/// </summary>
+internal sealed class GrantEmployeeAccessHandler(HrDbContext db, UserManager<Employee> userManager, TimeProvider timeProvider)
+    : ICommandHandler<GrantEmployeeAccessCommand>
+{
+    public async Task<Result> HandleAsync(GrantEmployeeAccessCommand command, CancellationToken ct = default)
+    {
+        Employee? employee = await userManager.FindByIdAsync(command.EmployeeId.ToString());
+        if (employee is null)
+        {
+            return Result.Failure(EmployeeErrors.NotFound);
+        }
+
+        Result setPassword = await SetInitialPasswordAsync(db, userManager, employee, command.InitialPassword, ct);
+        if (setPassword.IsFailure)
+        {
+            return setPassword;
+        }
+
+        employee.GrantAccess(timeProvider.GetUtcNow());
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+
+    internal static async Task<Result> SetInitialPasswordAsync(
+        HrDbContext db, UserManager<Employee> userManager, Employee employee, string password, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(employee.Email))
+        {
+            return Result.Failure(EmployeeErrors.EmailRequiredForAccess);
+        }
+
+        Error? complexityError = await PasswordComplexity.ValidateAsync(db, password, ct);
+        if (complexityError is not null)
+        {
+            return Result.Failure(complexityError);
+        }
+
+        if (await userManager.HasPasswordAsync(employee))
+        {
+            await userManager.RemovePasswordAsync(employee);
+        }
+
+        IdentityResult addResult = await userManager.AddPasswordAsync(employee, password);
+        return addResult.Succeeded
+            ? Result.Success()
+            : Result.Failure(EmployeeErrors.PasswordSetFailed(string.Join("; ", addResult.Errors.Select(e => e.Description))));
+    }
+}
+
+/// <summary>The generated-password variant - the source's own current UI uses only this one
+/// (its doc comment: "Both remain callable; the UI (V6) uses only this one now"). The plaintext
+/// is returned on success only; a failure anywhere (email missing, complexity re-check, Identity
+/// rejection) discards it - there is never a state where a password was produced but access was
+/// not actually granted.</summary>
+internal sealed class GrantEmployeeAccessWithGeneratedPasswordValidator : AbstractValidator<GrantEmployeeAccessWithGeneratedPasswordCommand>
+{
+    public GrantEmployeeAccessWithGeneratedPasswordValidator() => RuleFor(c => c.EmployeeId).NotEmpty();
+}
+
+internal sealed class GrantEmployeeAccessWithGeneratedPasswordHandler(HrDbContext db, UserManager<Employee> userManager, TimeProvider timeProvider)
+    : ICommandHandler<GrantEmployeeAccessWithGeneratedPasswordCommand, string>
+{
+    public async Task<Result<string>> HandleAsync(GrantEmployeeAccessWithGeneratedPasswordCommand command, CancellationToken ct = default)
+    {
+        Employee? employee = await userManager.FindByIdAsync(command.EmployeeId.ToString());
+        if (employee is null)
+        {
+            return Result.Failure<string>(EmployeeErrors.NotFound);
+        }
+
+        if (string.IsNullOrWhiteSpace(employee.Email))
+        {
+            return Result.Failure<string>(EmployeeErrors.EmailRequiredForAccess);
+        }
+
+        string password = await PasswordComplexity.GenerateAsync(db, ct);
+
+        Result setPassword = await GrantEmployeeAccessHandler.SetInitialPasswordAsync(db, userManager, employee, password, ct);
+        if (setPassword.IsFailure)
+        {
+            return Result.Failure<string>(setPassword.Error);
+        }
+
+        employee.GrantAccess(timeProvider.GetUtcNow());
+        await db.SaveChangesAsync(ct);
+        return Result.Success(password);
+    }
+}

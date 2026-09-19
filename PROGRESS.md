@@ -1499,3 +1499,102 @@ same session, no carry-over.
 Unlock - AssignRoles/AssignPermissions are already covered by H4/H5's existing
 `/api/employees/{employeeId}/roles`/`/permissions/*` endpoints, confirmed by the research pass,
 not re-built here), H13 (profile image/contract file uploads), H14-17.
+
+---
+
+## H12 - Employee access management
+
+**Scope:** ChangeStatus, GrantAccess (both a caller-supplied-password and a generated-password
+variant), RevokeAccess, ResetPassword, Unlock - 6 operations, confirmed against Association's real
+`EmployeeAccessCommands.cs`/`EmployeeAccessService.cs`/`EmployeeCommands.cs`'s `ChangeStatusAsync`
+via a dedicated research pass. `Employee.ChangeStatus`/`GrantAccess`/`RevokeAccess`/
+`MarkPasswordReset` were already fully built in H1.
+
+**The most consequential finding of this session, found while building it rather than shipped
+silently: no handler for the security-stamp-bump mechanism existed anywhere in this codebase until
+now, even though the interface, the marker type, and the dispatcher have existed since H1/B2.**
+`IStampInvalidatingEvent` (H1) documents its own contract explicitly - "must bump
+`AspNetUsers.SecurityStamp`... when dispatched" - and `DomainEventDispatcher<TContext>` (B2)
+genuinely dispatches every domain event to any registered `IDomainEventHandler<T>` for its exact
+concrete type. But **zero such handlers existed in the whole `Hr` module** - confirmed by grep
+before writing anything, not assumed. `EmployeeStatusChanged`/`EmployeeAccessRevoked` (both marked
+`IStampInvalidatingEvent`, H1) were declared but never actually *raised* by any real handler until
+this session (`Employee.ChangeStatus`/`RevokeAccess` existed since H1, but nothing called them),
+so the gap was invisible until H12 became the first session to exercise that path for real. Closed
+here: `src/Modules/Hr/Hr.Application/Features/Employees/SecurityStampInvalidationHandlers.cs`,
+two thin `IDomainEventHandler<T>` implementations (`EmployeeStatusChangedStampHandler`,
+`EmployeeAccessRevokedStampHandler`) that both call `UserManager.UpdateSecurityStampAsync` on the
+event's `AffectedUserId`. Verified by hand, not just by reading the code: `SecurityStamp` in the
+database genuinely changed after a real `ChangeEmployeeStatus` call, in the same transaction as
+the status write. Same class of finding as H3's transaction-rollback bug and H8's analyzer-wiring
+gap - a documented, expected mechanism this project's "no tests, verify by hand" posture is
+specifically designed to catch before it ships quietly broken.
+
+**Files created:**
+- `src/Modules/Hr/Hr.Contracts/Employees/EmployeeContracts.cs` (extended) - `ChangeEmployeeStatusCommand`,
+  `GrantEmployeeAccessCommand`, `GrantEmployeeAccessWithGeneratedPasswordCommand` (returns the
+  plaintext once, on success only), `RevokeEmployeeAccessCommand`, `ResetEmployeePasswordCommand`,
+  `UnlockEmployeeCommand`. No `RowVersion` anywhere (H10's already-established decision).
+- `src/Modules/Hr/Hr.Domain/Errors/EmployeeErrors.cs` (extended) - `LastAssignPermissionsHolder`
+  (G1), `EmailRequiredForAccess`, `PasswordSetFailed`.
+- `src/Modules/Hr/Hr.Application/Features/Employees/` - `ChangeEmployeeStatus.cs` (scoped via
+  `ScopeGuard` against `HR.Employees.View`, matching the source's own decoupled scope-vs-write-
+  permission shape; G1-guarded for any non-`Active` transition, unconditionally, matching the
+  source exactly - the guard is safe to run even when the target doesn't hold the permission at
+  all, since removing a non-holder from the holder set changes nothing), `GrantEmployeeAccess.cs`
+  (both variants; email-required and live complexity checks before ever touching
+  `UserManager.AddPasswordAsync`; never assigns a role - confirmed absent from the source, entirely
+  H4's job), `RevokeEmployeeAccess.cs` (G1-guarded, unconditionally - not just for the non-`Active`
+  case, since revoking access itself is the risk here), `ResetEmployeePassword.cs` (admin-typed
+  only, no generated-password variant - matches the source, which has one only for Grant),
+  `UnlockEmployee.cs` (clears `LockoutEnd` directly, matching the source's literal single-property
+  mechanism - not `UserManager.SetLockoutEndDateAsync`, not a custom counter),
+  `PasswordComplexity.cs` (a third, deliberate duplication of the Settings-reading policy check -
+  see below), `SecurityStampInvalidationHandlers.cs` (the gap-closing piece, above).
+- `src/Modules/Hr/Hr.Infrastructure/Endpoints/EmployeeAccessEndpoints.cs` - 6 routes.
+
+**Confirmed absent from the source by reading every line, not assumed - two guard rails this
+session deliberately does NOT add:** no `ScopeGuard`/`ApplyScope` call on any of Grant/Revoke/
+ResetPassword/Unlock (unlike ChangeStatus, which the source does scope), and **no G5
+self-modification check anywhere in this feature area** - an admin genuinely can attempt to
+revoke/reset/unlock/suspend their own account in the source; the only thing that can stop them is
+G1 (if they are the sole `AssignPermissions` holder). Verified by hand: `admin` attempting to
+revoke their own access, while genuinely the sole holder, was rejected by G1 - not by a
+self-check, confirming the guard rail is doing the work the research said it does, not a
+different one.
+
+**A third, deliberate duplication of the password-complexity-check logic, not a fourth session of
+scope creep:** `PasswordComplexity.cs` is the third copy of "read `Security.Password*` settings,
+validate/generate against them" in this codebase (H3's private `ChangePasswordHandler.PasswordPolicy`,
+H7's `GetPasswordPolicyHandler` reader, now this). Matches H7's own already-recorded precedent -
+extracting one shared reader would mean touching H3's already-verified, committed handler for a
+session boundary that doesn't need to. The generated-password path
+(`GrantEmployeeAccessWithGeneratedPasswordCommand`) is genuinely new relative to the earlier two
+copies - a crypto-random generator guaranteeing one character per required policy category,
+excluding visually-ambiguous glyphs, matching the source's own generator shape.
+
+**Verification - run by hand, results as observed.** Against the real H6-seeded admin and H11's
+own test employee.
+
+| # | Step | Observed |
+|---|---|---|
+| 1 | `dotnet build Ams.Modular.slnx -warnaserror` | Exit 0, zero warnings |
+| 2 | `dotnet format Ams.Modular.slnx --verify-no-changes` | Exit 0 |
+| 3 | `GrantEmployeeAccessWithGeneratedPassword` | `200`, a 12-character generated password returned; DB confirmed `HasSystemAccess: true` |
+| 4 | The generated password actually works | Logged in with it directly - `200`, a real JWT issued |
+| 5 | **`ChangeEmployeeStatus` (Active → Suspended) and the security-stamp bump** | `204`; DB check before/after showed `SecurityStamp` genuinely changed, `HasSystemAccess` correctly flipped to `false` (FR-EMP-007's cascade), `EmploymentStatus = Suspended` - the previously-missing handler confirmed firing for real, not just compiling |
+| 6 | Login while suspended | `401 Auth.AccessRevoked` - H3's own already-built check, exercised for the first time by a real state this session produced |
+| 7 | **FR-EMP-007: returning to Active does NOT restore access** | `ChangeEmployeeStatus` back to `Active` - DB confirmed `HasSystemAccess` stayed `false` |
+| 8 | `ResetEmployeePassword` | `204` |
+| 9 | `RevokeEmployeeAccess` | `204`, DB confirmed `HasSystemAccess: false` |
+| 10 | `Unlock` (no-op case - the account was never locked) | `204`, no error |
+| 11 | **G1, `RevokeEmployeeAccess`** - the H6-seeded admin, confirmed the sole current `Identity.Roles.AssignPermissions` holder by direct query first | `403 Employee.LastAssignPermissionsHolder` |
+| 12 | **G1, `ChangeEmployeeStatus`** - same admin, attempted `Active → Suspended` | Also `403 Employee.LastAssignPermissionsHolder` - confirms the guard fires from both entry points, matching the source's identical rail in both methods |
+| 13 | `401` unauthenticated | `POST /api/employees/{id}/unlock` with no token - `401` |
+
+**Contracts built this session:** all 6 records added to `EmployeeContracts.cs` have handlers in
+this same session, no carry-over.
+
+**Out-of-scope work noted, not done:** H13 (profile image/contract file uploads - the upload-
+hardening checklist: path traversal, chunked size enforcement, extension allow-list,
+`DisableAntiforgery`), H14 (LeaveTypes CRUD, 4 features), H15-17 (Leaves, 11 features).
