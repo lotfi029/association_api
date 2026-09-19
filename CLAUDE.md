@@ -451,6 +451,30 @@ Manager filling in a new hire's job title shouldn't need Settings access) and ad
   committed H9 code, left alone (out of H14's scope to retouch it) rather than silently assumed to
   behave the same way LeaveType now does.
 
+## H15 corrections to the plan, made while building it
+
+- **"Request" and "Create" are genuinely two distinct source operations sharing one creation
+  path** - `HR.Leaves.Request` (self-only, the check lives entirely in the handler - nothing else
+  in the stack stops it from naming someone else) and `HR.Leaves.Create` (HR/Admin, no self/scope
+  check at all, same reasoning as H11's Employee Create). Not a plan-invented split.
+- **"Get"/"GetList" have no literal 1:1 WBF match - the one real gap in H15's own plan naming.**
+  WBF has no single-record "get one leave" query anywhere, and splits list access into a
+  Pending-only "approvals inbox" (`Leaves.Approve`-gated, H16 territory) and a non-Pending
+  "history" (`Leaves.View`-gated). **H15 instead builds one unified `Leaves.View`-gated,
+  optionally status-filtered list plus a GetById** (the latter on this project's own H9/H14
+  precedent, not a WBF citation) - a documented design decision, not a literal port. See
+  PROGRESS.md's H15 entry for the full reasoning. A future H16 session building the Pending-only
+  approvals inbox should treat that as its own new query, not assume H15 already built it.
+- **No balance check anywhere in Leave creation, confirmed absent from the source itself.**
+  FR-LVE-008's text reads as if insufficient-balance rejection happens at request time; the actual
+  source only checks balance sufficiency at Approve (H16). The source wins per this file's own
+  rule above - `LeaveErrors.BalanceExceeded` (declared since H1) stays unused until H16.
+- **FR-LVE-003's auto-approval (`RequiresApproval = false`) calls the SAME `Leave.Approve` method
+  H16's manual approve will use**, with the requester as decider - `Leave.Approve`'s own H1 doc
+  comment already named this as the one legitimate self-approval, confirmed exercised for real
+  here (not just read in source): the auto-approved leave's `LeaveDay` rows carry `Approved`, not
+  `Pending`, matching the source's own insert-after-decide ordering.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

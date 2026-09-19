@@ -1821,3 +1821,104 @@ same session, no carry-over.
 **Out-of-scope work noted, not done:** H15-17 (Leaves - Request/Create/Get/GetList/GetMyLeaves,
 Approve/Reject/Cancel with the documented `ApplyScope` carve-out for Cancel, GetBalances/
 OverrideBalance/RecalculateBalance - 11 features).
+
+---
+
+## H15 - Leaves part 1: Request, Create, Get, GetList, GetMyLeaves
+
+**Scope:** the plan's own 5-operation placeholder for `Leaves/` part 1, built over the `Leave`/
+`LeaveDay` entities already modeled since H1 and the `ApplyScope` `Leave` overload already built
+in H8. Approve/Reject/Cancel (H16) and GetBalances/OverrideBalance/RecalculateBalance (H17) are
+out of scope here.
+
+**Research pass first, as every session in this stretch has done.** Confirmed real and confirmed
+fabricated, respectively:
+
+- **`Request` and `Create` are genuinely two distinct source operations, not a plan-invented
+  split** - `RequestLeaveCommand`/`RequestLeaveHandler` (self-only, `HR.Leaves.Request`, the
+  self-check enforced inline - nothing else in the stack stops it from naming someone else) and
+  `CreateLeaveForEmployeeCommand`/`CreateLeaveForEmployeeHandler` (HR/Admin, `HR.Leaves.Create`, no
+  self/scope check at all - `Leaves.Create` is HR/Admin-only in the seeded role claims and neither
+  role is ever scope-limited, the same reasoning H11's `CreateEmployeeHandler` already follows).
+  Both share one creation path (`LeaveCreation.CreateAsync` here, matching the source's own single
+  `ILeaveService.CreateAsync` two entry points call into).
+- **"Get"/"GetList" have no literal 1:1 WBF match - a genuine gap in the plan's own naming, not a
+  fabrication on the scale of H8/H10's, but real enough to document rather than paper over.** WBF
+  has no single-record "get one leave" query anywhere, and splits list access into a Pending-only
+  "approvals inbox" (`Leaves.Approve`-gated - an H16 concern) and a non-Pending "history"
+  (`Leaves.View`-gated). **Decision made here, documented rather than silently assumed:** H15
+  builds one unified `Leaves.View`-gated, optionally status-filtered `GetLeavesQuery` (not
+  pre-building a Pending-only inbox screen ahead of H16's Approve feature that would actually
+  consume it) plus a `GetLeaveQuery(Guid Id)` for a single record, on this project's own H9/H14
+  precedent of adding a GetById beyond an entity's literal WBF shape. Flagged explicitly as a
+  design decision, not a source citation - see `GetLeavesQuery`'s own doc comment.
+- **FR-LVE-008's day count**: `WorkingDayPolicy.Default.ResolveRange(startDate, endDate)` then
+  `LeaveBalanceCalculator.CalculateTotalDays(...)`, both already built (H1), called directly in the
+  handler with no per-employee resolver call - confirmed this project's own `WorkingDayPolicy` is
+  deliberately pure/synchronous/no-I/O, unlike the source's own `IWorkingDayResolver.IsWorkingDayAsync`
+  (per-employee, async) - an already-known, already-documented divergence (CLAUDE.md's answered
+  questions #1), not rediscovered here, just wired up for the first time.
+- **FR-LVE-006's overlap check**: only `Pending`/`Approved` block a new request (`Rejected`/
+  `Cancelled` do not) - a pre-check (`AnyAsync`) backstopped by `leave_days`' own filtered unique
+  index (`IX_leave_days_EmployeeId_LeaveDate`, H2) for the real check-then-insert race, caught via
+  `PostgresException.SqlState == "23505"` on that exact constraint name (H11's own established
+  pattern, reused here).
+- **No balance check anywhere in Create, confirmed absent from the source itself, not just
+  undocumented** - FR-LVE-008's text reads as if insufficient-balance rejection happens at request
+  time, but the actual source (`LeaveService.CreateCoreAsync`) never touches `LeaveBalance` at all;
+  balance sufficiency is exclusively an Approve-time (H16) concern (`ILeaveApprovalService`'s own
+  doc comment: "Checks balance sufficiency... requires `HR.Leaves.OverrideBalance` to approve over
+  it"). This is exactly the FR-text-vs-source-code mismatch CLAUDE.md's own rule addresses - the
+  source wins. `LeaveErrors.BalanceExceeded` (H1) stays declared, unused until H16.
+- **FR-LVE-003's auto-approval, confirmed in this exact handler context**: a `RequiresApproval =
+  false` leave type auto-approves immediately via `Leave.Approve(requestedBy, ..., now)` - the
+  SAME method H16's manual approve will use, called with the requester as decider (`Leave.Approve`'s
+  own H1 doc comment already names this as the one legitimate self-approval). `LeaveDay` rows are
+  inserted with the leave's FINAL status (`Approved` when auto-approved), not always `Pending` -
+  matches the source's own insert-after-decide ordering exactly.
+
+**Files created:**
+- `src/Modules/Hr/Hr.Contracts/Leaves/LeaveContracts.cs` (new) - `LeaveSummary`, `LeaveListPage`,
+  `LeaveDetail`, `GetLeavesQuery`, `GetLeaveQuery`, `GetMyLeavesQuery`, `RequestLeaveCommand`,
+  `CreateLeaveForEmployeeCommand`.
+- `src/Modules/Hr/Hr.Domain/Errors/LeaveErrors.cs` (extended) - `RequestOwnOnly`.
+- `src/Modules/Hr/Hr.Application/Features/Leaves/` - `LeaveCreation.cs` (the shared creation core),
+  `RequestLeave.cs`, `CreateLeaveForEmployee.cs`, `GetLeaves.cs` (list + GetById, matching H9/H14's
+  one-file-per-noun shape), `GetMyLeaves.cs` (AMS0002-exempt for the same genuine reason H11's
+  `GetMyProfileHandler` already established - a query filtered to the caller's own id is not
+  something manager-scope narrowing could ever legitimately apply to).
+- `src/Modules/Hr/Hr.Infrastructure/Endpoints/LeaveEndpoints.cs` (new) - 5 routes.
+- No new migration - `hr.leaves`/`hr.leave_days` and their EF configuration/unique-index backstop
+  have existed since H2; H15 only adds handlers/endpoints over them.
+
+**Verification - run by hand, results as observed.** Against the real H6-seeded admin, H8's
+`SCOPE-MGR`/`SCOPE-A1`/`SCOPE-B1` test employees, and H14's seeded/test leave types (Day Off,
+id 4, `RequiresApproval=false`; Sick Leave, id 2; Annual Leave, id 8, `AllowsHalfDay=true`).
+
+| # | Step | Observed |
+|---|---|---|
+| 1 | `dotnet build Ams.Modular.slnx -warnaserror` | Exit 0, zero warnings |
+| 2 | `dotnet format Ams.Modular.slnx --verify-no-changes` | Exit 0 |
+| 3 | Request Day Off (`RequiresApproval=false`) for self, one working day | `201`; DB confirms `Status=Approved`, `TotalDays=1.0`, `DecidedBy` = the requester themself, `DecisionReason` the Arabic auto-approval text - the auto-approval path genuinely fires, not just compiles; the matching `leave_days` row carries `Status=Approved`, not `Pending` |
+| 4 | Request Sick Leave (`RequiresApproval=true`) for self, two working days | `201`; `Status=Pending` |
+| 5 | Request an overlapping Sick Leave for the same employee | `409 Leave.Overlap` |
+| 6 | Request a leave covering only weekend days (Fri-Sat) | `400 Leave.ZeroDays` |
+| 7 | Request a half-day for a leave type with `AllowsHalfDay=false` | `400 Leave.HalfDayNotAllowed` |
+| 8 | Request a valid half-day (Annual Leave, `AllowsHalfDay=true`) | `201`; DB confirms `TotalDays=0.5` |
+| 9 | `Request` naming a different employee than the caller | `403 Leave.RequestOwnOnly` |
+| 10 | `Create` (HR/Admin) a leave for a different employee | `201`, no self/scope check applied, matching the source |
+| 11 | `GetMyLeaves` | `200`, all 3 of the caller's own leaves, newest first |
+| 12 | `GetLeaves` (org-wide caller) | `200`, every leave across employees |
+| 13 | `GetLeaves?status=Pending` | `200`, only the Pending ones |
+| 14 | `GetLeave/{id}` | `200`, full detail |
+| 15 | `GetLeave/{nonexistent-id}` | `404 Leave.NotFound` |
+| 16 | **Manager scope, `GetLeaves`**: `SCOPE-MGR` (manages "الإدارة العامة", which the H6-seeded admin also belongs to) sees admin's own leaves in the department-scoped list | `200`, included - correct: admin is a managed subordinate in that department, not the manager themself, so the self-exclusion clause does not apply to them |
+| 17 | **Manager scope, cross-department exclusion**: a leave created for `SCOPE-B1` (a different department, "الموارد البشرية") | Absent from `SCOPE-MGR`'s `GetLeaves` (`totalCount` unchanged), and `GetLeave/{that-id}` returns `404`, never `403` |
+| 18 | **Manager scope, self-exclusion**: `SCOPE-MGR` requests a leave for themself, then re-checks their own department-scoped `GetLeaves` | Their own leave is absent from `GetLeaves` (`totalCount` unchanged) - matches `ApplyScope`'s own `l.EmployeeId != employeeContext.EmployeeId` clause exactly - but present in `GetLeaves/mine`, confirming `GetMyLeaves` is genuinely the only route to a scope-limited manager's own leave record, the same structural point H11's `GetMyProfile` already established for employees |
+
+**Contracts built this session:** all 6 records in `LeaveContracts.cs` have handlers in this same
+session, no carry-over.
+
+**Out-of-scope work noted, not done:** H16 (`Leaves/` part 2 - Approve, Reject, Cancel, the state
+machine, integration events), H17 (`Leaves/` part 3 - GetBalances, OverrideBalance,
+RecalculateBalance).

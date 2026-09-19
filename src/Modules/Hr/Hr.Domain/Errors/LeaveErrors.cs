@@ -43,4 +43,10 @@ internal static class LeaveErrors
 
     public static readonly Error AlreadyStarted = Error.Conflict(
         "Leave.AlreadyStarted", "An approved leave that has already started cannot be cancelled.");
+
+    /// <summary>H15: ported from the source's real `RequestLeaveHandler` - `HR.Leaves.Request` can
+    /// only name the caller themself; nothing else in the stack stops it, this check is the only
+    /// thing that does (matches the source's own explicit comment on this point).</summary>
+    public static readonly Error RequestOwnOnly =
+        Error.Forbidden("Leave.RequestOwnOnly", "You can only request leave for yourself.");
 }
