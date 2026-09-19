@@ -12,7 +12,8 @@ namespace Ams.Analyzers;
 /// <c>DbSet&lt;Leave&gt;</c> (i.e. <c>dbContext.Employees</c> / <c>dbContext.Leaves</c>) inside a
 /// method whose containing type implements a CQRS handler interface
 /// (<c>BuildingBlocks.Messaging.ICommandHandler</c>/<c>IQueryHandler</c>, either arity), when that
-/// method's body carries no invocation named <c>ApplyScope</c>.
+/// method's body carries no invocation named <c>ApplyScope</c> or <c>EnsureInScopeAsync</c> (H8's
+/// <c>ScopeGuard</c> helper for by-id write paths - see below).
 /// <para>
 /// <b>Why this exists, and why it is new here rather than ported.</b> Association's own
 /// <c>ScopeExtensions.ApplyScope</c> is call-by-convention there too - nothing in its own
@@ -44,7 +45,14 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
     private static readonly ImmutableHashSet<string> ScopedSetTypeNames = ImmutableHashSet.Create(
         "Employee", "Leave");
 
-    private const string ApplyScopeMethodName = "ApplyScope";
+    // EnsureInScopeAsync added at H8: a write-path handler that needs a second, separately-
+    // tracked fetch calls ScopeGuard.EnsureInScopeAsync (which itself calls ApplyScope, just in a
+    // different method) rather than chaining ApplyScope inline - without this, that handler's own
+    // unscoped second fetch would be a false positive, since scoping did happen, just one call
+    // frame away. Matches AMS0001's H3 precedent (RequireAuthorization added as a second, real
+    // gate the original design missed) rather than a loosening of the rule.
+    private static readonly ImmutableHashSet<string> ScopeGateMethodNames = ImmutableHashSet.Create(
+        "ApplyScope", "EnsureInScopeAsync");
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
@@ -114,8 +122,8 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
             .OfType<InvocationExpressionSyntax>()
             .Any(invocation => invocation.Expression switch
             {
-                MemberAccessExpressionSyntax memberAccess => memberAccess.Name.Identifier.Text == ApplyScopeMethodName,
-                IdentifierNameSyntax identifier => identifier.Identifier.Text == ApplyScopeMethodName,
+                MemberAccessExpressionSyntax memberAccess => ScopeGateMethodNames.Contains(memberAccess.Name.Identifier.Text),
+                IdentifierNameSyntax identifier => ScopeGateMethodNames.Contains(identifier.Identifier.Text),
                 _ => false,
             });
 

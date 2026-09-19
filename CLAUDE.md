@@ -64,10 +64,17 @@ architecture:
 
 - No hard deletes on business entities. Status flags and soft delete only (BR-007).
 - A manager must not read outside their departments, even with an explicit id. Enforced two ways -
-  see H8 in the plan: `ApplyScope` narrows every list-returning query (an `IQueryable` extension in
-  `Hr.Application`, three branches: org-wide / managed-departments-minus-self / self-only), and
-  `EmployeeScopeDecorator` collapses an out-of-scope by-id command/query to `NotFound` (404, never
-  403). A decorator alone is not enough - it cannot narrow a list, only reject one id.
+  see H8 in the plan and PROGRESS.md's H8 entry for the correction against real source:
+  `ApplyScope` narrows every list-returning query (an `IQueryable` extension in `Hr.Application`,
+  three branches: org-wide / managed-departments-minus-self / self-only), and a by-id lookup either
+  chains `ApplyScope(...).Where(id == ...)` directly (query handlers) or calls the static
+  `ScopeGuard.EnsureInScopeAsync(...)` helper before a second, unscoped fetch (write handlers that
+  need a tracked entity) - both return `NotFound` (404, never 403), and both are Association's own
+  actual mechanism, ported faithfully. **There is no generic pipeline decorator** - the plan's
+  original "`EmployeeScopeDecorator`"/"`IEmployeeScoped`" language described something that does
+  not exist in the source (confirmed by an H8 research pass that found no such type anywhere in
+  WBF); do not resurrect it. `ApplyScope` alone is not enough for a by-id call - it narrows a list,
+  a by-id caller needs the explicit membership check on top.
 - Arabic first. Neutral culture `ar`. No hardcoded user-facing strings - `Error.Code` is a resource
   key resolved at the API boundary against `Accept-Language`, defaulting to `ar`.
 - Server time through an injected `TimeProvider`, never `DateTime.Now`.
@@ -333,6 +340,28 @@ the payload to a file first, never inline it in a shell command.
   `UpdatePasswordPolicyCommand`). The two `AccessPolicy` permission constants stay declared but
   unused, matching Association's own actual (not aspirational) state - do not invent an
   "AccessPolicy" endpoint to use them up.
+
+## H8 corrections to the plan, made while building it
+
+- **No `EmployeeScopeDecorator`/`IEmployeeScoped` - confirmed absent from Association's source by
+  a dedicated grep pass, not assumed.** The real mechanism is `ScopeExtensions.ApplyScope` (a plain
+  `IQueryable` extension, ported as planned) plus `ScopeGuard.EnsureInScopeAsync` (a static helper
+  called inline from write-path handlers that need a second, tracked fetch) - never a CQRS pipeline
+  decorator. Read paths chain `ApplyScope(...).Where(id == ...)` directly instead of calling
+  `ScopeGuard` at all. See PROGRESS.md's H8 entry, finding 1.
+- **`Ams.Analyzers` was never referenced by any real project - AMS0001/AMS0002 provided zero
+  protection to the actual codebase from B2 through H7.** B2/B3's own positive-control proofs ran
+  against scratch projects that added the analyzer reference and were then deleted; the reference
+  never made it into `Hr.Infrastructure.csproj`/`Hr.Application.csproj`. Fixed at H8 - both now
+  carry `<ProjectReference ... OutputItemType="Analyzer" ReferenceOutputAssembly="false" />` to
+  `Ams.Analyzers.csproj`. If a future module or project is ever added, **check that it gets this
+  reference too** - nothing else will catch its absence, by construction.
+- **AMS0002 also accepts `EnsureInScopeAsync`** as a valid scope-call, alongside `ApplyScope` -
+  `ScopeGuard`'s own callers don't call `ApplyScope` directly (a different method does).
+- `IEmployeeContext` (H1's interface) is implemented as `EmployeeContext`, registered scoped in
+  `HrModule.Register`. Its `IsScopeLimitedFor`/`ManagedDepartmentIds` are synchronous by the
+  interface's own H1 contract but need DB reads - backed by genuinely synchronous EF Core calls
+  (not `.Result`/`.Wait()` on a `Task`), cached once per request.
 
 ## Commands
 

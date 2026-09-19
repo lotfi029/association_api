@@ -1150,3 +1150,118 @@ session, no carry-over.
 **Out-of-scope work noted, not done:** H8 (the scope decorator - the highest-risk remaining
 session: `IEmployeeContext`, `ApplyScope`, `EmployeeScopeDecorator`, AMS0002 enforced for real for
 the first time), H9-H17.
+
+---
+
+## H8 - the manager-scope seam
+
+**Scope:** `IEmployeeContext` (implementation - the interface has existed since H1), `ApplyScope`
+(the `IQueryable` extension for `Employee`/`Leave`), and the by-id equivalent for single-entity
+lookups. The plan's own designated highest-risk session - a mistake here leaks the whole workforce
+to a manager. Two findings this session, both discovered by the mandated research-before-code
+step and by hand verification, are more consequential than the code itself.
+
+**Finding 1 - the plan's "`EmployeeScopeDecorator`"/"`IEmployeeScoped`" design does not exist in
+Association's source at all, confirmed by a dedicated research pass before writing anything.**
+Grepped the whole WBF tree for those names and close variants: zero hits. What actually exists is
+structurally different and simpler: **`ScopeGuard.EnsureInScopeAsync`**, a plain static helper
+(`Hr.Infrastructure.Access.ScopeGuard` in the source, not a CQRS pipeline decorator, not
+registered in DI, no marker interface) called *inline* from inside specific write-path service
+methods that need a second, separately-tracked entity fetch. For read paths, and for `Leave`
+throughout, the source doesn't even use that helper - it chains `ApplyScope(...).Where(id ==
+...).FirstOrDefaultAsync(...)` directly in the same query that fetches the row. There is no single
+generic decorator anywhere; CLAUDE.md's and this plan's earlier language describing one was
+written before the source was read this closely and has been corrected in place (CLAUDE.md's
+"Business rules" section, this session). Ported the real mechanism: `ScopeExtensions.ApplyScope`
+(two overloads, `Employee`/`Leave`) plus `ScopeGuard.EnsureInScopeAsync` (a static helper for the
+write-path case), no decorator, no `IEmployeeScoped`. `HrModule.cs`'s stale "H8 adds:
+`AddEmployeeScopeDecorator(...)`" comment is removed; `IEmployeeContext` is registered scoped
+instead.
+
+**Finding 2 - `Ams.Analyzers` was never actually wired into any real project's build, since B2.**
+Discovered while trying to positive-control AMS0002 against a deliberately broken handler in the
+REAL `Hr.Application` project (not a scratch project) - the build succeeded with 0 errors, which
+should have been impossible. `grep`'d every `.csproj` in the solution for `Ams.Analyzers`: only
+`Ams.Analyzers.csproj` itself referenced it. B2's and B3's own AMS0001/AMS0002 proofs were run
+exclusively against **scratch projects that explicitly added the analyzer reference and were then
+deleted** - the reference was never carried into `Hr.Infrastructure.csproj` (AMS0001's actual
+target, where every real endpoint lives) or `Hr.Application.csproj` (AMS0002's actual target,
+where every real handler lives). **This means every endpoint and handler built across H3-H7 - five
+full sessions - compiled with zero real protection from either analyzer**, and it was only luck
+(consistent manual discipline) that none of them were actually missing a gate or a scope call.
+Fixed by adding `<ProjectReference ... OutputItemType="Analyzer" ReferenceOutputAssembly="false" />`
+to both `.csproj` files, then re-running full positive controls against the now-real, now-wired
+build (verification table below) - not just re-confirming the scratch-project proofs still pass,
+which would have proven nothing about this gap. This is the same class of finding as H3's
+transaction-rollback bug: a mechanism that looked verified and was not, caught only because this
+project's "no tests" policy makes every session re-verify by hand rather than trust a prior
+session's green checkmark.
+
+**Files created:**
+- `src/Modules/Hr/Hr.Infrastructure/Access/EmployeeContext.cs` - `IEmployeeContext`'s
+  implementation, the exact algorithm H1's own interface doc comment already specified (read from
+  Association's real `CurrentUser.ComputeScopeLimitedAsync` before H1 was written): `IsScopeLimitedFor`
+  is true only when a permission's sole granting role (walking the full implication chain via
+  `PermissionEvaluator.BuildGrantingRolesMap`) is exactly the `Manager` role by name, and the
+  employee holds no direct per-user override grant of it (H5's `UserPermissionOverride`, which is
+  never scope-limited). `ManagedDepartmentIds` is `Departments.Where(ManagerId == employeeId)`.
+  Synchronous EF calls (`.ToList()`, not `.Result`/`.Wait()` on a `Task`) back the interface's own
+  synchronous contract (H1's declaration, not something this session could change), cached once
+  per request - CLAUDE.md's "no `.Result`/`.Wait()`" rule targets blocking an already-started
+  async operation, not a genuinely synchronous EF query path, which EF Core supports natively.
+- `src/Modules/Hr/Hr.Infrastructure/Access/ScopeExtensions.cs` - `ApplyScope`, two overloads.
+  Placed in `Hr.Infrastructure`, not `Hr.Application` as the plan originally said - this
+  repository's project-reference direction is one-way (`Hr.Application` → `Hr.Infrastructure`
+  only, since H3), and every other `DbContext`-touching access helper (`EmployeeContext`,
+  `AccessRails`, `EffectivePermissionService`) already lives here for the identical reason.
+- `src/Modules/Hr/Hr.Infrastructure/Access/ScopeGuard.cs` - `EnsureInScopeAsync`, the by-id write-
+  path helper, ported from the source's real shape (deliberately reuses `ApplyScope` rather than
+  re-deriving the rule, returns `NotFound` never `Forbidden` - both matching the source's own
+  explicit reasoning). Records a real, unexplained asymmetry in the source worth knowing before
+  H12/H15 port it further: Association's own call sites hardcode `HrPermissions.Employees.View` as
+  the scope-check permission for every `Employee`-adjacent write, regardless of the operation's own
+  gating permission (an update gated on `.Update` still scope-checks against `.View`) - but its
+  `Leave` call sites vary the scope permission per operation (`.Approve`/`.Reject`/`.Cancel`/
+  `.View`). Kept both choices as the source has them rather than picking one uniform rule.
+
+**Files modified:**
+- `src/Ams.Analyzers/ScopeAnalyzer.cs` (AMS0002) - now also recognizes an invocation named
+  `EnsureInScopeAsync` as satisfying the "must call ApplyScope" check, alongside `ApplyScope`
+  itself - a write-path handler that delegates scoping to `ScopeGuard` doesn't call `ApplyScope`
+  in its own method body (a different method does, one call frame away), so without this a
+  correctly-scoped handler would be a false positive. Same shape as AMS0001's H3 precedent
+  (`RequireAuthorization` added as a genuine third gate the original design missed), not a
+  loosening.
+- `src/Modules/Hr/Hr.Infrastructure/Hr.Infrastructure.csproj`,
+  `src/Modules/Hr/Hr.Application/Hr.Application.csproj` - the missing analyzer `ProjectReference`
+  (finding 2, above).
+- `src/Modules/Hr/Hr.Infrastructure/HrModule.cs` - `IEmployeeContext` registered scoped; the stale
+  H8 decorator comment removed.
+- `CLAUDE.md`'s "Business rules" section - corrected to describe the real mechanism (finding 1).
+
+**Verification - run by hand, results as observed.** A temporary `TempVerifyScopeEndpoint.cs`
+(deleted before commit) exercised the mechanism against real seeded data - four employees across
+two departments (a manager of one department, two reports in it, one employee in a different,
+unmanaged department), on top of H6/H7's existing seeded admin.
+
+| # | Step | Observed |
+|---|---|---|
+| 1 | `dotnet build Ams.Modular.slnx -warnaserror` | Exit 0, zero warnings |
+| 2 | `dotnet format Ams.Modular.slnx --verify-no-changes` | Exit 0 |
+| 3 | **AMS0002 positive control, against the real, now-wired build** | A deliberately broken query handler in the real `Hr.Application` project, reading `db.Users` with no `ApplyScope`/`EnsureInScopeAsync` anywhere in its method - build failed, `error AMS0002` at the exact call site. Added `ApplyScope(...)` back - build succeeded. Deleted the scratch handler afterward |
+| 4 | **AMS0001 re-verified against the real, now-wired build** (not re-run since B3, and B3's own run predated this session's discovery that the reference was never carried into the real projects) | Temporarily removed `.AllowAnonymous()` from one route in the temp scope-verification endpoint - build failed, `error AMS0001` at the exact call site. Restored it - build succeeded |
+| 5 | **`ApplyScope` branch 1 (org-wide)**, as the H6-seeded Admin | Returned all 5 employees (admin + the 4 seeded for this test) |
+| 6 | **`ApplyScope` branch 2 (managed departments, minus self)**, as a Manager-role-only employee managing one department | Returned exactly the admin (who happens to share that department - correctly included, not a bug) and the two reports in it; the manager's OWN row was absent, and the employee in the other department was absent |
+| 7 | **`ApplyScope` branch 3 (self-only)**, as an employee with no role and no managed department | Returned exactly their own row, nothing else |
+| 8 | **`ScopeGuard.EnsureInScopeAsync`, in-scope** | Manager requesting a report in their own department by id - `200` |
+| 9 | **`ScopeGuard.EnsureInScopeAsync`, out-of-scope** | Manager requesting the employee in the other department by explicit id - `404`, not `403` |
+| 10 | **A genuinely subtle, correct-by-design result, confirmed empirically rather than assumed**: the manager requesting THEIR OWN id through this same by-id path also returned `404`, not `200` | Not a bug - branch 2's own `e.Id != employeeContext.EmployeeId` exclusion (step 6) means a manager's own row is invisible to their own department-scoped queries by construction, and `ScopeGuard` reuses that exact query. This is precisely why the plan's H11 section already flags `GetMyProfile` as "the only route to a manager's own record" - a separate, unscoped `WHERE Id = currentUser.EmployeeId` lookup H11 has yet to build. Recorded here as confirmation, not as something this session needed to fix |
+| 11 | **Removed-and-restored proof, `ScopeGuard`** (`adding-a-module.md`'s own standard: an assertion never seen to fire proves nothing) | Temporarily replaced the guard call with an unconditional success in the by-id test route - the out-of-scope request that returned `404` in step 9 now wrongly returned `200`. Restored the real call - `404` again |
+
+**Contracts built this session:** none - `IEmployeeContext` is an H1 contract; H8 only implements
+it and adds the (non-contract) query/guard helpers.
+
+**Out-of-scope work noted, not done:** H9 (Lookups - JobTitles/ContractTypes CRUD, 8 features),
+H10 (Departments, 9 features - the first real consumer of `ApplyScope`'s department-membership
+data from the write side, `MoveEmployee`), H11-13 (Employees - the first real consumer of
+`ApplyScope`/`ScopeGuard` for real, including `GetMyProfile`), H14-17.

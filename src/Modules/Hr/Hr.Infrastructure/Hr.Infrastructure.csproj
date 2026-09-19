@@ -10,6 +10,11 @@
     <ProjectReference Include="..\..\..\BuildingBlocks.Web\BuildingBlocks.Web.csproj" />
     <ProjectReference Include="..\Hr.Contracts\Hr.Contracts.csproj" />
     <ProjectReference Include="..\Hr.Domain\Hr.Domain.csproj" />
+    <!-- H8 finding: this was missing from every real project since B2 - AMS0001/AMS0002 were
+         verified only against scratch projects that added this reference temporarily and were
+         then deleted, so they never actually protected a single real build. Endpoints (AMS0001's
+         target) live in this project. -->
+    <ProjectReference Include="..\..\..\Ams.Analyzers\Ams.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>

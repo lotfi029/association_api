@@ -11,6 +11,9 @@
     <ProjectReference Include="..\Hr.Domain\Hr.Domain.csproj" />
     <!-- Own Infrastructure - handlers use HrDbContext directly, no repository pattern. -->
     <ProjectReference Include="..\Hr.Infrastructure\Hr.Infrastructure.csproj" />
+    <!-- H8 finding: missing from every real project since B2 - see Hr.Infrastructure.csproj's
+         identical note. Handlers (AMS0002's target) live in this project. -->
+    <ProjectReference Include="..\..\..\Ams.Analyzers\Ams.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
 </Project>

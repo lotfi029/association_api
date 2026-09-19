@@ -72,10 +72,13 @@ internal sealed class HrModule : IModule
         services.AddScoped<IEffectivePermissionService, EffectivePermissionService>();
         services.AddScoped<IJwtProvider, JwtProvider>();
 
-        services.AddModuleCqrs<HrDbContext>(Assembly.Load("Hr.Application"));
+        // H8: the manager-scope seam. No decorator - see PROGRESS.md's H8 entry and CLAUDE.md's
+        // "Business rules" for why the plan's original decorator design was corrected against
+        // real source. IEmployeeContext is scoped (per-request), matching ICurrentUser's own
+        // lifetime.
+        services.AddScoped<IEmployeeContext, EmployeeContext>();
 
-        // H8 adds: services.AddEmployeeScopeDecorator(typeof(HrPermissions).Assembly) here,
-        // AFTER AddModuleCqrs so it wraps outermost (adding-a-module.md's own ordering rule).
+        services.AddModuleCqrs<HrDbContext>(Assembly.Load("Hr.Application"));
 
         services.AddModuleIntegrationEvents<HrDbContext>(typeof(HrModule).Assembly);
 
