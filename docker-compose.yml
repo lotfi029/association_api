@@ -1,0 +1,24 @@
+services:
+  postgres:
+    image: postgres:17
+    container_name: ams-modular-postgres
+    environment:
+      POSTGRES_DB: ams_modular
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      # 5544 on the host: 5432/5433 collide with a locally installed Postgres or a Windows
+      # Hyper-V dynamic port exclusion range (5433-5532 on this environment - confirmed via
+      # "netsh interface ipv4 show excludedportrange protocol=tcp"; re-check if docker compose up
+      # fails with a port-bind error on a different machine).
+      - "5544:5432"
+    volumes:
+      - ams_modular_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ams_modular"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  ams_modular_pgdata:

@@ -1,0 +1,123 @@
+# Association HR + Identity API
+
+Modular monolith. .NET 10, PostgreSQL. Port of HR and Identity logic out of the Association WPF app
+into a `dms-modular`-shaped architecture. Plan: `HR-IDENTITY-MODULE-PLAN.md` (the scope, the 74
+features, the permission inventory, the session list). Progress: `PROGRESS.md`.
+
+One module in this repository: `Hr`, schema `hr`, owning both HR and Identity (Association's own
+decision D4). Postgres. API only. No front end. No tests of any kind.
+
+## Reference repositories — read-only, never modified
+
+- **`D:\Elzanfaly\Repositories\dms-modular`** — the architecture being copied. Read
+  `docs/adding-a-module.md` before touching any module-shaped code; its wiring checklist, arch rules,
+  and per-phase lessons are the contract. Its test guidance is ignored (`tests/Architecture.Tests`,
+  Testcontainers, xunit) — this project has no tests.
+- **`D:\Freelance\Association\repos\WBF`** — the source of the logic (the WPF app), read-only. Its
+  `CLAUDE.md`, `D:\Freelance\Association\docs\HR-Functional-Requirements-v2.md`,
+  `D:\Freelance\Association\docs\ACCESS-MANAGEMENT.md`, and
+  `D:\Freelance\Association\docs\schema.generated.sql` are the specification. Never re-derive a
+  requirement from its WPF views or guess one — if the FR is silent or two documents disagree, stop
+  and ask.
+
+Both of these paths were wrong in the original planning prompt (`Repository` instead of `WBF`, and
+`..\docs\` instead of the absolute path). Corrected here so no session re-discovers it.
+
+## Where the source code supersedes the source documents
+
+The WPF app's code and its own specification documents disagree in three known places. The code is
+newer in every case; follow it, and record the divergence again if a later session touches the area:
+
+- **ACCESS-MANAGEMENT.md §5.3 omits `ICurrentUser.IsScopeLimitedFor`.** The code
+  (`Ams.Shared/Contracts/ICurrentUser.cs`) has it, and `ApplyScope` depends on it. Read the code, not
+  §5.3.
+- **ACCESS-MANAGEMENT.md §6.3 and its verification matrix's T10 describe pre-`ExpandDenials`
+  behaviour.** A 2026-09-10 code review made permission denial transitive upward
+  (`PermissionEvaluator.ExpandDenials`); T10's documented expectation ("`Update` survives" a deny of
+  the `View` it implies) is stale. The evaluator code is the spec.
+- **ACCESS-MANAGEMENT.md §5.3's `PermissionExplanation` lists 5 members; the actual record has 6**
+  (`IsLapsed`, and a localization key rather than a localized string).
+
+## Rules
+
+Architectural, from `dms-modular`:
+
+- No repository pattern. Handlers use `HrDbContext` directly.
+- One `DbContext` per module, one schema per module, one database.
+- Cross-module reads: `Hr.Contracts` interfaces only. (No second module yet - the rule is for when
+  Inventory arrives.)
+- Cross-module writes: integration events on the outbox. Never a direct call.
+- Domain events are in-transaction and intra-module; integration events are post-commit.
+- Integration event payloads: IDs and primitives only.
+- Every contract that returns one thing also returns many. No exceptions.
+- Only `Hr.Contracts` types are public.
+- Four projects per module. Never three.
+- `SharedKernel` is frozen at ~9 files.
+- Authorization order: route claims (403) -> scope decorator (404) -> aggregate state (409).
+- Command and query records live in `Hr.Contracts`, not `Hr.Application` - endpoints must name them.
+- Feature folder = `Features/<Noun>/<Verb>/`, validator and handler in one file.
+- Handlers return `Result` / `Result<T>`. Expected business failures are `Result` errors, never
+  thrown.
+
+Business rules, carried over from Association because they are product rules rather than
+architecture:
+
+- No hard deletes on business entities. Status flags and soft delete only (BR-007).
+- A manager must not read outside their departments, even with an explicit id. Enforced two ways -
+  see H8 in the plan: `ApplyScope` narrows every list-returning query (an `IQueryable` extension in
+  `Hr.Application`, three branches: org-wide / managed-departments-minus-self / self-only), and
+  `EmployeeScopeDecorator` collapses an out-of-scope by-id command/query to `NotFound` (404, never
+  403). A decorator alone is not enough - it cannot narrow a list, only reject one id.
+- Arabic first. Neutral culture `ar`. No hardcoded user-facing strings - `Error.Code` is a resource
+  key resolved at the API boundary against `Accept-Language`, defaulting to `ar`.
+- Server time through an injected `TimeProvider`, never `DateTime.Now`.
+- No `async void`, no `.Result`, no `.Wait()`. `CancellationToken` passed through everywhere.
+
+## No tests
+
+No `tests/` directory. No test project, no test package, no `xunit`, no `Microsoft.NET.Test.Sdk`, no
+`NetArchTest.Rules`, no `Testcontainers`, no `NSubstitute`, no `Respawn`, no `coverlet.collector`. Not
+even a temporary `[Fact]` to check your own work.
+
+`dms-modular`'s ten architecture rules are enforced there by `tests/Architecture.Tests`. Here they are
+conventions, not constraints - nothing stops a mistake from compiling. Two analyzers close part of
+that gap (ported from Association, itself under the same no-tests policy, ADR-012):
+
+- **AMS0001** - a command/query handler without `[RequiresPermission]` or `[AllowAnonymousOperation]`
+  fails the build.
+- **AMS0002** - a handler whose query roots on `DbSet<Employee>` or `DbSet<Leave>` without a reachable
+  `ApplyScope` call fails the build. New here; `ApplyScope` is call-by-convention in the source WPF
+  app too, but a missed call there leaks to one desktop user, while behind an HTTP endpoint it leaks
+  the whole workforce.
+
+Everything else is verified by hand, every session, and reported as observed - not as expected.
+
+## Intentional divergences from dms-modular - do not "fix" them
+
+| Divergence | Why |
+|---|---|
+| One module owns HR **and** Identity | Association's D4. `Employee : IdentityUser<Guid>` stays one entity - both the HR record and the login. No `ApplicationUser`, no `AppUserId`, no cross-schema FK, no `IUserProvisioning`/`IUserAdministration`/`IUserDirectory`. |
+| Identity keys are `Guid`, not `string` | Association is `IdentityUser<Guid>` throughout; every FK is a uuid. A type parameter on `IdentityDbContext<...>`, breaks no rule. |
+| Permission strings keep their `HR.`/`Identity.` prefixes | Association's constants are already `Module.Entity.Action`, seeded, referenced by existing role claims. Renaming them buys nothing. |
+| Error descriptions are localized | Arabic-first rule above; dms-modular has no equivalent. |
+| No tests, no architecture tests | See above. |
+
+## Answered questions
+
+Four blocked the early sessions; answered before B1 (full reasoning in the plan document used to
+build this repository):
+
+| # | Question | Answer |
+|---|---|---|
+| 1 | Leave-day counting without holidays/schedules | `WorkingDayPolicy` value object in `Hr.Domain`, configurable weekend defaulting to Friday+Saturday, no holiday calendar. `LeaveBalanceCalculator` ports unchanged - it already takes a precomputed working-day map. |
+| 2 | One department per employee, or many | One. `Employee.DepartmentId` is a non-nullable `Guid` in the source; FR-EMP-001 requires it; no join table exists anywhere in the source. |
+| 3 | Arabic collation in Postgres | Deterministic ICU `ar-EG` on AR/EN name columns (`CREATE COLLATION ... provider = icu, locale = 'ar-EG', deterministic = true`). Deterministic, not non-deterministic - a non-deterministic collation would give literal case-insensitive comparison, but Postgres then refuses `LIKE`/pattern-op indexes on those columns, and FR-EMP-009 requires Arabic name search. Case-insensitivity is done explicitly with `ILIKE` or a `lower()` functional index. |
+| 4 | File storage for profile images and contracts | Server disk under a configured root, FR §21 layout (`<root>/<module>/<entity>/<entityId>/<guid>.<ext>`), metadata rows in the database, nothing ever deleted from disk (BR-007). |
+| H1 gap | Job title / contract type permissions | FR §4.1 declares none. The source code's own ruling: gate admin CRUD on `Settings.View`/`Settings.Update` (borrowed - see below), and the read-only picker on `HR.Employees.View`. No invented constants. |
+| Follow-on | `Settings.*` ownership | Declared by `Hr.Contracts` on loan (they belong to Notification/Settings in the source, which is out of scope here). When a Settings module is eventually built, `PermissionCatalog` de-duplicates by string rather than HR losing the constants outright. |
+
+## Commands
+
+- Build: `dotnet build Ams.Modular.slnx -warnaserror`
+- Format check: `dotnet format Ams.Modular.slnx --verify-no-changes`
+- Database: `docker compose up -d`
