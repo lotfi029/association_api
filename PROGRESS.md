@@ -1086,3 +1086,67 @@ actually built, not a hand-rolled substitute.
 
 **Out-of-scope work noted, not done:** H7 (Policy - 4 features: password policy / access policy
 CRUD reading and writing the `Setting` rows this session seeded defaults for), H8-H17.
+
+---
+
+## H7 - Policy
+
+**Scope:** Password policy read/write - the last Identity-side session before Phase H moves to
+pure HR (H8 onward). **2 operations, not the plan's placeholder 4** - see the correction below.
+The first session since H3 verified with zero temporary seed endpoint: H6's real seeder already
+provides a working admin login.
+
+**Correction to the plan's own feature count, made here and recorded rather than silently
+resolved - in the opposite direction from H4/H5's own corrections this time:** grepped
+`IdentityPermissions.AccessPolicy`-equivalent usage (`HR.AccessConfig.*` in the source, H1's
+rename target) across the entire WBF source tree before writing anything. It is **declared** in
+Association's permission registry (with Arabic/English labels, `ImpliedBy` chain, the works) but
+**gates zero real command or query handlers anywhere in the source** - the feature that would have
+used it was never built, or was cut alongside the attendance-gated-login logic H1 already found
+`LoginAccessEvaluator` to be. The only real Policy feature in the source is password policy
+(`GetPasswordPolicySettingsQuery`/`UpdatePasswordPolicySettingsCommand`, `Hr.Application/Identity/`
+in WBF) - built exactly that here, leaving `Identity.AccessPolicy.View`/`.Update` declared but
+still unused by any endpoint, matching the source's own actual state rather than inventing a
+feature to consume two permission constants that don't gate anything in Association either. Same
+class of correction as H4's 8-not-10 and H5's 8-not-9, but this time the plan over-counted rather
+than under-counted.
+
+**Files created:**
+- `src/Modules/Hr/Hr.Contracts/Policy/PolicyContracts.cs` - `PasswordPolicySettings` (7 fields,
+  matches Association's own record exactly: `MinLength`, `RequireUppercase`, `RequireLowercase`,
+  `RequireDigit`, `RequireSymbol`, `HistoryCount`, `MaxAgeDays`), `GetPasswordPolicyQuery`,
+  `UpdatePasswordPolicyCommand`.
+- `src/Modules/Hr/Hr.Application/Features/Policy/GetPasswordPolicy.cs`,
+  `UpdatePasswordPolicy.cs` - the update validator matches Association's own range checks exactly
+  (`MinLength` 1-128, `HistoryCount` 0-24, `MaxAgeDays` non-negative, 0 = never expires).
+- `src/Modules/Hr/Hr.Infrastructure/Endpoints/PolicyEndpoints.cs` - `GET`/`PUT
+  /api/policy/password`, gated `Identity.PasswordPolicy.View`/`.Update`.
+
+**A small, deliberate duplication, not shared code - noted rather than silently accepted:**
+`GetPasswordPolicyHandler`'s "read these 7 keys with fallback defaults" logic is close to, but not
+identical to, `ChangePasswordHandler`'s own private `ReadPolicyAsync` (H3) - the latter has 6
+fields (no `MaxAgeDays`, checked separately in `LoginHandler`) and is private to a different
+feature file. Extracting a shared reader would have meant touching H3's already-verified,
+committed `ChangePasswordHandler` for a two-handler session; left as a small, contained
+duplication instead of a cross-session refactor with no functional benefit.
+
+**Verification - run by hand, results as observed. No temporary seed endpoint was created or
+needed - the first Phase H session verified entirely against H6's real seeded admin.**
+
+| # | Step | Observed |
+|---|---|---|
+| 1 | `dotnet build Ams.Modular.slnx -warnaserror` | Exit 0, zero warnings, first try |
+| 2 | `dotnet format Ams.Modular.slnx --verify-no-changes` | Exit 0 |
+| 3 | Logged in as the H6-seeded `admin`, `GET /api/policy/password` | Returned H6's seeded defaults exactly (`minLength: 8`, `historyCount: 5`, `maxAgeDays: 90`, etc.) - confirms the read side and H6's seeded rows agree with no adjustment needed |
+| 4 | `PUT /api/policy/password` with a full valid settings object | `204`; a following `GET` reflected every changed field |
+| 5 | Validation: `minLength: 0` | `400`, `MinLength` range message (Arabic - localization still resolving correctly) |
+| 6 | Validation: `historyCount: 25` | `400`, `HistoryCount` range message |
+| 7 | **The policy change actually takes effect on the very next password set (FR-ACT-005, the plan's own stated verification for this session)** | After raising `minLength` to 10 via step 4, `POST /api/auth/change-password` with a 7-character new password -> `400 Auth.PasswordTooShort`; the identical call with a 14-character password meeting the new policy -> `204`. No restart, no redeploy - `ChangePasswordHandler`'s own live-read design (H3) picked up H7's write immediately |
+| 8 | `401` unauthenticated | `GET /api/policy/password` with no token - `401` |
+
+**Contracts built this session:** both records in `PolicyContracts.cs` have handlers in this same
+session, no carry-over.
+
+**Out-of-scope work noted, not done:** H8 (the scope decorator - the highest-risk remaining
+session: `IEmployeeContext`, `ApplyScope`, `EmployeeScopeDecorator`, AMS0002 enforced for real for
+the first time), H9-H17.

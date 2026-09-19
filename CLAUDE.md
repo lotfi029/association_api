@@ -323,6 +323,17 @@ the payload to a file first, never inline it in a shell command.
   exist in this registry); `SettingsSeeder` seeds only the 8 keys this repository actually reads,
   not Association's ~40.
 
+## H7 corrections to the plan, made while building it
+
+- **Policy is 2 operations, not the plan's placeholder 4 - the plan over-counted this time,
+  opposite direction from H4/H5.** `Identity.AccessPolicy.View`/`.Update` (`HR.AccessConfig.*` in
+  the source) is declared in Association's permission registry but gates zero real handlers
+  anywhere in the source - confirmed by grep across the whole WBF tree before writing anything.
+  The only real Policy feature is password policy (`GetPasswordPolicyQuery`/
+  `UpdatePasswordPolicyCommand`). The two `AccessPolicy` permission constants stay declared but
+  unused, matching Association's own actual (not aspirational) state - do not invent an
+  "AccessPolicy" endpoint to use them up.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`
