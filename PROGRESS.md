@@ -1922,3 +1922,136 @@ session, no carry-over.
 **Out-of-scope work noted, not done:** H16 (`Leaves/` part 2 - Approve, Reject, Cancel, the state
 machine, integration events), H17 (`Leaves/` part 3 - GetBalances, OverrideBalance,
 RecalculateBalance).
+
+---
+
+## H16 - Leaves part 2: Approve, Reject, Cancel, the state machine, integration events
+
+**Scope:** the plan's own 3-operation-plus-mechanics placeholder for `Leaves/` part 2, built over
+`Leave.Approve`/`Reject`/`Cancel` (already modeled since H1) and `ApplyScope`'s `Leave` overload
+(H8). GetBalances/OverrideBalance/RecalculateBalance (H17) are out of scope here.
+
+**Research pass first, verified line-for-line against the real source rather than summarized from
+memory** - `LeaveApprovalService.cs`'s `ApproveAsync`/`RejectAsync`/`CancelAsync` were read in full,
+not just described, because the ordering inside each method is load-bearing (see the finding
+below). Confirmed:
+
+- **Approve and Reject both scope-check via `ApplyScope` chained into the fetch** (`db.Leaves.ApplyScope(...,
+  Leaves.Approve/Reject).FirstOrDefaultAsync(...)`), exactly like every other scoped-fetch handler in
+  this module - a manager holding `Leaves.Approve` (the Manager role's own default claim) can only
+  approve/reject leaves within their managed departments, out-of-scope resolving to `Leave.NotFound`.
+  **This was not obvious from the H15-carried context alone and needed the direct source read** -
+  the research pass's own summary focused on Cancel's distinctive own/other branching and didn't
+  spell out that Approve/Reject need the identical scoped-fetch shape H11's `GetEmployeeHandler`
+  already established; confirmed by reading `LeaveApprovalService.cs` lines 20-27 and 131-136
+  directly before writing anything.
+- **FR-LVE-004's self-check is unconditional, independent of scope outcome** - an org-wide HR/Admin
+  approver is not excluded by `ApplyScope`'s self-exclusion clause the way a scope-limited manager
+  already is, so the check exists as a separate, always-run guard after the scoped fetch.
+- **Not-Pending is checked BEFORE balance sufficiency, a found-live ordering rule from the source's
+  own code review history** - checking the other way round makes a double-approve surface a
+  misleading `Leave.BalanceExceeded` instead of `Leave.NotPending`, because the balance query would
+  count the leave's own already-Approved days as "already used." Ported the ordering, not just the
+  individual checks.
+- **Balance sufficiency and the debit are two genuinely separate operations** -
+  `LeaveBalanceRefresh.GetOverageAsync` (pre-approval, reads current `UsedDays`) and
+  `RefreshUsedDaysAsync` (post-transition, recomputes `UsedDays` from scratch as the sum of every
+  currently-Approved leave for that employee/type/year - never a delta). An unlimited leave type
+  (`AnnualBalanceDays &lt;= 0`) never gets a balance row and never fails sufficiency. A missing
+  balance row falls back to `LeaveType.AnnualBalanceDays` as the entitlement, not zero.
+- **Cancel branches on ownership before anything else, confirmed as two genuinely different
+  authorization paths, not one scoped query with two status rules**: own leave needs no
+  `ApplyScope` call at all (it would wrongly exclude a legitimate self-cancel) and only works while
+  Pending; someone else's leave needs `ApplyScope` against `Leaves.Cancel` itself, only works while
+  Approved, and only when `StartDate &gt; today` - `StartDate &lt;= today` already counts as
+  started and is blocked, confirmed as the source's own literal cutoff, not just today-exclusive.
+- **Integration events, not domain events** - the source publishes `LeaveApproved`/`LeaveRejected`/
+  `LeaveCancelled` straight from the service after each transition, with zero domain-event
+  indirection anywhere (no `IDomainEventHandler` for any of them exists in the source either). This
+  port uses the architecturally-equivalent, already-built mechanism -
+  `db.Outbox().Enqueue(...)`, staged on the same `HrDbContext` so it commits with the status
+  change, dispatched post-commit by `OutboxProcessor`, which already treats zero registered
+  consumers as a successful no-op by design. **Not an H12-shaped gap** - H12's finding was a
+  registered dispatch mechanism with nothing listening; here the mechanism (outbox → post-commit
+  dispatch) has never needed a listener to be correct, by its own design.
+- **A fourth source event, `LeaveBalanceRecalculated`, was deliberately NOT ported** - fired from
+  the source's own `RefreshUsedDaysAsync` on every real balance write, but not named anywhere in
+  this project's own plan text for H16, and more naturally H17's territory (which is explicitly
+  about balance management). If H17 needs it, that session can add it against a real consumer's
+  need rather than this session speculatively building it now.
+- **No failure-path-write / isolated-scope concern, confirmed by deliberately checking, not
+  assumed absent** - unlike H3's `RefreshTokenHandler`/`LoginHandler`, nothing in Approve/Reject/
+  Cancel writes anything before a possible `Result.Failure` return; every check up to and including
+  the balance-sufficiency query is a pure read. A genuinely different architectural shape from H3's
+  gap-class, not an oversight - the research pass's own explicit conclusion, not silently assumed.
+- **The source's own per-employee row lock (H12-era, `UPDLOCK`/`HOLDLOCK`, serializing two
+  concurrent approvals racing the same balance) was NOT ported** - a deliberate, disclosed
+  simplification. This port accepts the same last-write-wins posture H10's Department already
+  established rather than introduce pessimistic-locking infrastructure nothing else in this module
+  uses.
+- **WBF uses two distinct self-check error codes** (`Leave.CannotApproveOwn`/`Leave.CannotRejectOwn`)
+  **where this port already had one shared code since H1** (`LeaveErrors.SelfApprovalNotAllowed`,
+  declared but unused before this session). A legitimate, pre-existing simplification - reused as-is
+  rather than split into two to match the source more literally, since H16 is the first session to
+  actually exercise it and nothing else in this project depends on the distinction.
+
+**A real bug found and fixed during this session's own hand verification, not shipped:** the first
+implementation called `LeaveBalanceRefresh.RefreshUsedDaysAsync` immediately after `leave.Approve(...)`
+but before `SaveChangesAsync` - since the refresh recomputes by querying `db.Leaves` back from the
+database (not the in-memory tracked instance), and EF Core does not auto-flush a pending change
+before running a new LINQ query, the just-approved leave was invisible to its own recompute,
+producing `UsedDays = 0` on every approval. Caught by direct `psql` inspection after the first
+`Approve` call, not assumed correct from a clean build. **Fixed by matching the source's own real
+two-phase-save shape exactly** (`SaveChangesAsync` after the status change and `LeaveDay` sync,
+then the recompute, then a second `SaveChangesAsync` for the balance write and the outbox row) -
+this was not a stylistic choice in the source to begin with, it is functionally required by the
+recompute's own query-based design, and both saves still join the same ambient transaction
+`DomainEventDispatchDecorator` already opened, so the whole handler remains one atomic unit that
+rolls back together on any later failure. Re-verified clean after the fix (see verification #6
+below).
+
+**Files created:**
+- `src/Modules/Hr/Hr.Contracts/Events/LeaveEvents.cs` (new) - `LeaveApproved`, `LeaveRejected`,
+  `LeaveCancelled`, all `IIntegrationEvent`, IDs/primitives-only payloads.
+- `src/Modules/Hr/Hr.Contracts/Leaves/LeaveContracts.cs` (extended) - `ApproveLeaveCommand`,
+  `RejectLeaveCommand`, `CancelLeaveCommand`.
+- `src/Modules/Hr/Hr.Domain/Errors/LeaveErrors.cs` (extended) - `CancelOwnPendingOnly`,
+  `CancelApprovedOnly`.
+- `src/Modules/Hr/Hr.Application/Features/Leaves/` - `LeaveBalanceRefresh.cs` (the shared
+  sufficiency-check/recompute core), `ApproveLeave.cs` (also exposes the shared
+  `SyncLeaveDaysAsync` helper `RejectLeave.cs`/`CancelLeave.cs` reuse), `RejectLeave.cs`,
+  `CancelLeave.cs`.
+- `src/Modules/Hr/Hr.Infrastructure/Endpoints/LeaveEndpoints.cs` (extended) - 3 routes.
+- No new migration - `hr.leave_balances` and its EF configuration have existed since H2;
+  `shared.outbox_messages` has existed since B2.
+
+**Verification - run by hand, results as observed.** Against the real H6-seeded admin, H8's
+`SCOPE-MGR`/`SCOPE-A1`/`SCOPE-B1`, and H15's own test leaves, plus a new tiny-entitlement leave
+type (`AnnualBalanceDays = 1`) created specifically to force an over-balance approval.
+
+| # | Step | Observed |
+|---|---|---|
+| 1 | `dotnet build Ams.Modular.slnx -warnaserror` | Exit 0, zero warnings |
+| 2 | `dotnet format Ams.Modular.slnx --verify-no-changes` | Exit 0 |
+| 3 | Admin (org-wide) attempts to approve their OWN Pending leave | `409 Leave.SelfApprovalNotAllowed` |
+| 4 | `SCOPE-MGR` (in scope, same department) approves admin's Sick Leave | `204` |
+| 5 | Approving the same leave again | `409 Leave.NotPending` - matches the plan's own acceptance criterion literally |
+| 6 | **The two-phase-save bug, re-verified after the fix**: admin requests a fresh 3-working-day Sick Leave, `SCOPE-MGR` approves it | `204`; DB confirms `hr.leave_balances.UsedDays = 3.0`, not `0` - the recompute genuinely sees its own just-committed status change now |
+| 7 | `SCOPE-MGR` cancels admin's already-Approved, still-future Sick Leave (other-branch: Approved + future) | `204`; DB confirms `LeaveDay` rows released (`Status = Cancelled`) and `UsedDays` recomputed back down |
+| 8 | Create a 2-day leave against a 1-day-entitlement type, `SCOPE-MGR` (holds `Approve`, not `OverrideBalance`) attempts to approve | `409 Leave.BalanceExceeded` |
+| 9 | Temporarily grant `Leaves.OverrideBalance` to the Manager role (reverted after this test), `SCOPE-MGR` approves the same leave | `204`; DB confirms `Leave.BalanceOverridden = true`, `hr.leave_balances.UsedDays = 2.0` against `EntitledDays = 1.0` (over-budget, recorded honestly, not clamped); the `LeaveApproved` outbox row's JSON payload carries `overageDays: 1.0` |
+| 10 | `SCOPE-MGR` rejects admin's Pending half-day leave, with a reason | `204` |
+| 11 | Reject with an empty reason | `400`, FluentValidation's mandatory-reason rule, Arabic message |
+| 12 | `SCOPE-MGR` attempts to approve `SCOPE-B1`'s Pending leave (different department) | `404 Leave.NotFound` - never `403`, matching this module's own established masking convention |
+| 13 | `SCOPE-MGR` attempts to self-cancel their OWN already-Approved leave (own branch requires Pending) | `409 Leave.CancelOwnPendingOnly` |
+| 14 | A past-dated leave (`StartDate` before today) approved, then `SCOPE-MGR` attempts to cancel it on the employee's behalf | `409 Leave.AlreadyStarted` - the `StartDate &lt;= today` cutoff genuinely blocks a same-day-or-earlier leave, not just strictly-past ones |
+| 15 | Admin self-cancels their OWN Pending leave | `204`; DB confirms `LeaveDay` rows released |
+| 16 | Unauthenticated `approve` | `401` |
+
+**Contracts built this session:** all 3 records added to `LeaveContracts.cs` have handlers in this
+same session; both new `LeaveEvents.cs` events are published from the sessions that raise them,
+no carry-over.
+
+**Out-of-scope work noted, not done:** H17 (`Leaves/` part 3 - GetBalances, OverrideBalance,
+RecalculateBalance). `LeaveBalanceRecalculated` (a fourth source event, not named in this
+project's plan) was deliberately not ported - see the finding above.

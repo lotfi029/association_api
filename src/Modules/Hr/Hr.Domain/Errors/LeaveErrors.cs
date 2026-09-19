@@ -49,4 +49,15 @@ internal static class LeaveErrors
     /// thing that does (matches the source's own explicit comment on this point).</summary>
     public static readonly Error RequestOwnOnly =
         Error.Forbidden("Leave.RequestOwnOnly", "You can only request leave for yourself.");
+
+    /// <summary>H16, FR-LVE-005's own-leave Cancel branch: on one's own leave, Cancel permits only
+    /// a Pending request - matches the source's real `Leave.CancelOwnPendingOnly` exactly.</summary>
+    public static readonly Error CancelOwnPendingOnly = Error.Conflict(
+        "Leave.CancelOwnPendingOnly", "Only a Pending leave of your own may be cancelled this way.");
+
+    /// <summary>H16, FR-LVE-005's other-employee Cancel branch: only an Approved leave may be
+    /// cancelled on someone else's behalf - matches the source's real `Leave.CancelApprovedOnly`
+    /// exactly.</summary>
+    public static readonly Error CancelApprovedOnly = Error.Conflict(
+        "Leave.CancelApprovedOnly", "Only an Approved leave may be cancelled on someone else's behalf.");
 }

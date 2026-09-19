@@ -475,6 +475,38 @@ Manager filling in a new hire's job title shouldn't need Settings access) and ad
   here (not just read in source): the auto-approved leave's `LeaveDay` rows carry `Approved`, not
   `Pending`, matching the source's own insert-after-decide ordering.
 
+## H16 corrections to the plan, made while building it
+
+- **A real bug, found by hand-verification and fixed before commit: the balance recompute
+  (`RefreshUsedDaysAsync`) must run AFTER `SaveChangesAsync` has persisted the leave's own status
+  change, not before.** It recomputes by querying `db.Leaves` back from the database, and EF Core
+  does not auto-flush a pending change before a new LINQ query - the first implementation called it
+  immediately after `leave.Approve(...)` with nothing saved yet, so every approval's own leave was
+  invisible to its own recompute and `UsedDays` stayed `0`. Fixed by matching the source's own real
+  two-phase-save shape (save the status change first, then recompute, then save the balance write
+  and the outbox row) - this was never a stylistic choice in the source, it is functionally
+  required by the recompute's query-based design. Both saves still join the same ambient
+  transaction, so the handler remains one atomic unit. **Any future handler that recomputes a
+  derived value by querying the same table it just wrote to must save first** - the same class of
+  ordering trap, worth checking deliberately the way H3's isolated-scope check already is.
+- **Approve and Reject scope-check via `ApplyScope` chained into the fetch, exactly like a manager
+  holding `HR.Leaves.Approve` (their own default role claim) is confined to their managed
+  departments** - this needed a direct read of `LeaveApprovalService.cs`'s `ApproveAsync`/
+  `RejectAsync` bodies to confirm; a first pass summarizing the research focused on Cancel's
+  distinctive own/other branching and did not make this explicit for Approve/Reject.
+- **Integration events (`LeaveApproved`/`LeaveRejected`/`LeaveCancelled`) are published via
+  `db.Outbox().Enqueue(...)`, not domain events off `Leave.AddDomainEvent`** - the source itself
+  has zero domain-event indirection here, publishing straight from its service after each
+  transition. Not an H12-shaped gap: `OutboxProcessor` already treats zero registered consumers as
+  a successful no-op by design, so publishing with nothing listening yet is correct, not dormant.
+- **A fourth source event, `LeaveBalanceRecalculated`, was deliberately not ported** - not named in
+  this project's own plan text, and more naturally H17's territory. If a future session needs it,
+  build it against a real consumer, not speculatively now.
+- **The source's own per-employee balance row lock (H12-era in WBF, `UPDLOCK`/`HOLDLOCK`
+  serializing two concurrent approvals) was not ported** - a disclosed simplification, matching
+  this project's already-established last-write-wins posture (H10's Department) rather than
+  introducing pessimistic-locking infrastructure nothing else in this module uses.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

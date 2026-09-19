@@ -17,8 +17,12 @@ namespace Hr.Infrastructure.Endpoints;
 /// before writing anything. Request and Create are genuinely two distinct source operations
 /// sharing one creation path, not a plan-invented split; Get/GetList have no literal 1:1 WBF
 /// match (see <see cref="Hr.Contracts.Leaves.GetLeavesQuery"/>'s own doc comment) and are this
-/// session's own documented design decision. Approve/Reject/Cancel (H16) and GetBalances/
-/// OverrideBalance/RecalculateBalance (H17) are out of scope here.
+/// session's own documented design decision.
+/// <para>
+/// H16 - `Leaves/` part 2: Approve, Reject, Cancel, confirmed line-for-line against
+/// `LeaveApprovalService.cs` by a dedicated research pass. GetBalances/OverrideBalance/
+/// RecalculateBalance (H17) are out of scope here.
+/// </para>
 /// </summary>
 internal sealed class LeaveEndpoints : IEndpoint
 {
@@ -62,5 +66,30 @@ internal sealed class LeaveEndpoints : IEndpoint
             Result<Guid> result = await handler.HandleAsync(command, ct);
             return result.Match(id => Results.Created($"/api/leaves/{id}", new { id }), r => r.ToProblem());
         }).RequirePermission(HrPermissions.Leaves.Create);
+
+        leaves.MapPost("/{id:guid}/approve", async (
+            Guid id, ICommandHandler<ApproveLeaveCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new ApproveLeaveCommand(id), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(HrPermissions.Leaves.Approve);
+
+        leaves.MapPost("/{id:guid}/reject", async (
+            Guid id, RejectLeaveRequest request, ICommandHandler<RejectLeaveCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new RejectLeaveCommand(id, request.Reason), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(HrPermissions.Leaves.Reject);
+
+        leaves.MapPost("/{id:guid}/cancel", async (
+            Guid id, CancelLeaveRequest request, ICommandHandler<CancelLeaveCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new CancelLeaveCommand(id, request.Reason), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(HrPermissions.Leaves.Cancel);
     }
+
+    private sealed record RejectLeaveRequest(string Reason);
+
+    private sealed record CancelLeaveRequest(string? Reason);
 }

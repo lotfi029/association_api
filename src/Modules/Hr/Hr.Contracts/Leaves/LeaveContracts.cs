@@ -50,3 +50,22 @@ public sealed record RequestLeaveCommand(
 /// is ever scope-limited (the same reasoning H11's `CreateEmployeeCommand` already follows).</summary>
 public sealed record CreateLeaveForEmployeeCommand(
     Guid EmployeeId, int LeaveTypeId, DateOnly StartDate, DateOnly EndDate, string HalfDay, string? Reason) : ICommand<Guid>;
+
+/// <summary>HR.Leaves.Approve. FR-LVE-004: an employee can never approve their own leave, checked
+/// unconditionally regardless of scope outcome (an org-wide HR/Admin approver is not excluded by
+/// <c>ApplyScope</c>'s self-exclusion clause the way a scope-limited manager already is - matches
+/// the source's own real reasoning for why this check exists independently).</summary>
+public sealed record ApproveLeaveCommand(Guid LeaveId) : ICommand;
+
+/// <summary>HR.Leaves.Reject. Same self-check as <see cref="ApproveLeaveCommand"/> - the source's
+/// own comment: "a self-decided rejection makes no more procedural sense than a self-decided
+/// approval." <c>Reason</c> is mandatory (<c>Leave.Reject</c>'s own H1 invariant).</summary>
+public sealed record RejectLeaveCommand(Guid LeaveId, string Reason) : ICommand;
+
+/// <summary>HR.Leaves.Cancel. FR-LVE-005: branches on ownership, not a single scoped query - an
+/// employee cancelling their OWN leave only ever works while it is Pending, with no
+/// <c>ApplyScope</c> call at all (it would wrongly exclude a legitimate self-cancel); cancelling
+/// SOMEONE ELSE's leave requires being in scope (org-wide or their manager) AND the leave being
+/// Approved AND not yet started (<c>StartDate &lt;= today</c> is already "started," per the
+/// source's own cutoff - blocked, not just today-exclusive).</summary>
+public sealed record CancelLeaveCommand(Guid LeaveId, string? Reason) : ICommand;
