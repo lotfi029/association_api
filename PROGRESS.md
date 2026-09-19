@@ -438,3 +438,83 @@ H3, not here - H1 is deliberately Domain-first per `adding-a-module.md`'s own wi
 step 1.
 
 **Out-of-scope work noted, not done:** H2-H17 (all of them - this is the first Phase H session).
+
+---
+
+## H2 - HrDbContext, configurations, initial migration
+
+**Scope:** `Hr.Infrastructure` created (third of the module's four projects). `HrDbContext`
+(`IdentityDbContext<Employee, AppRole, Guid, IdentityUserClaim<Guid>, IdentityUserRole<Guid>,
+IdentityUserLogin<Guid>, IdentityRoleClaim<Guid>, IdentityUserToken<Guid>>` - stock role-claim
+type, H1's correction), `HrDbContextFactory` (design-time only), 13
+`IEntityTypeConfiguration<T>` classes, the initial migration with the Arabic ICU collation as raw
+SQL.
+
+**Files created:**
+- `src/Modules/Hr/Hr.Infrastructure/Hr.Infrastructure.csproj` - references `SharedKernel`,
+  `BuildingBlocks`, `Hr.Contracts`, `Hr.Domain`; packages `Microsoft.AspNetCore.Identity.EntityFrameworkCore`,
+  `Microsoft.EntityFrameworkCore(.Design/.Relational/.Tools)`, `Npgsql.EntityFrameworkCore.PostgreSQL`
+  - all already pinned in `Directory.Packages.props` since B1/B2, no new package.
+- `HrDbContext.cs`, `HrDbContextFactory.cs` (connection string points at this repo's own
+  `Port=5544;Database=ams_modular`, not dms-modular's).
+- `Configurations/` - `EmployeeConfiguration`, `AppRoleConfiguration` (neither calls `.ToTable(...)`
+  - `IdentityDbContext`'s own `base.OnModelCreating` already maps stock `AspNetUsers`/`AspNetRoles`,
+  moved to schema `hr` by `HasDefaultSchema` alone), `RefreshTokenConfiguration`,
+  `PasswordHistoryEntryConfiguration`, `UserPermissionOverrideConfiguration`, `SettingConfiguration`,
+  `DepartmentConfiguration`, `JobTitleConfiguration`, `ContractTypeConfiguration`,
+  `LeaveTypeConfiguration`, `LeaveConfiguration` (four raw `CheckConstraint`s mirroring
+  `schema.generated.sql`'s `CK_Leaves_Decision`/`HalfDay`/`Range`/`Reject` - EF's fluent API has
+  no cross-column CHECK), `LeaveDayConfiguration` (the filtered unique index that is
+  FR-LVE-006's real backstop), `LeaveBalanceConfiguration`. 13 files, matching the corrected
+  entity count.
+- `Persistence/Migrations/20260919150320_InitialHr.cs` (+ `.Designer.cs`,
+  `HrDbContextModelSnapshot.cs`) - **generated via `dotnet ef`, then hand-edited** to add the
+  `CREATE COLLATION public.ar_eg_icu (provider = icu, locale = 'ar-EG', deterministic = true)`
+  raw SQL statement right after `EnsureSchema`, before any table using it, plus the matching
+  `DROP COLLATION` in `Down()`. Created in schema `public` (not `hr`) deliberately - `public` is
+  always on the default search_path regardless of which schema a connection defaults to, so
+  every column's unqualified `"ar_eg_icu"` reference resolves without depending on search_path
+  configuration nothing else in this project sets.
+- `src/Modules/Hr/Hr.Domain/AssemblyInfo.cs` - `[assembly: InternalsVisibleTo("Hr.Infrastructure")]`
+  and `("Hr.Application")` - needed the moment a second project (`Hr.Infrastructure`) had to
+  reference `Hr.Domain`'s now-`internal` types (H1's own correction meant this was never going to
+  compile without it; not discovered as a surprise, anticipated and confirmed here).
+- `Ams.Modular.slnx` - added `Hr.Infrastructure.csproj`.
+
+**Verification - run by hand, results as observed:**
+
+| # | Step | Observed |
+|---|---|---|
+| 1 | `dotnet build Ams.Modular.slnx -warnaserror` | Exit 0, zero warnings, eight projects |
+| 2 | `dotnet format Ams.Modular.slnx --verify-no-changes` | Exit 0 (one apply pass needed - the generated migration's style, same as B2/H1's finding) |
+| 3 | `dotnet ef database update --context HrDbContext` | Applied clean against the B1/B2 Postgres container |
+| 4 | `\dt hr.*` | 18 tables: the 7 stock `AspNet*` Identity tables + 11 new (`contract_types`, `departments`, `job_titles`, `leave_balances`, `leave_days`, `leave_types`, `leaves`, `password_history`, `refresh_tokens`, `settings`, `user_permission_overrides`) - matches the 13-entity count (Identity's 7 stock tables map to `Employee`+`AppRole`, the other 11 to the remaining 11 entities) |
+| 5 | `dotnet ef migrations add Probe` | Empty `Up()`/`Down()` - model and database agree. Deleted by hand afterward (`dotnet ef migrations remove` itself failed the style-check build on the newly generated Probe file - same class of finding as the InitialHr migration; deleting the two Probe files directly was safe since an empty migration changes nothing in the snapshot) |
+| 6 | Collation existence: `select collname, collprovider, collisdeterministic from pg_collation where collname='ar_eg_icu'` | `ar_eg_icu \| i \| t` - present, ICU provider, deterministic |
+| 7 | Collation applied to the right columns: `information_schema.columns` query | Exactly 6: `AspNetUsers.FirstNameAr`/`LastNameAr`, `contract_types.NameAr`, `departments.NameAr`, `job_titles.NameAr`, `leave_types.NameAr` |
+| 8 | **Collation actually sorts Arabic correctly** - inserted `محمد`, `أحمد`, `إبراهيم`, `يوسف`, `بسمة` into a temp column `COLLATE "ar_eg_icu"`, `ORDER BY` | `إبراهيم, أحمد, بسمة, محمد, يوسف` - correct Arabic alphabetical order (this is the check that matters; steps 6-7 only prove the object and the mapping exist, not that it behaves correctly) |
+| 9 | Schema diffed by hand against `schema.generated.sql` | `hr.leaves`: all 19 source columns present (plus `Entity`'s own `IsActive`/`CreatedAtUtc`/`UpdatedAtUtc` - a deliberate architectural addition, not a gap), all four `CK_Leaves_*` constraints present verbatim, all four FKs present. `hr.departments`, `hr.user_permission_overrides`, `hr."AspNetUsers"` spot-checked the same way - column sets, FKs and `ON DELETE` behaviors all match |
+
+**Findings:**
+
+1. **The empty-probe check is genuinely blind to the collation**, exactly as
+   `adding-a-module.md` warns - the probe diffs the EF model against the snapshot, and
+   `migrationBuilder.Sql(...)` is not part of either. Verification steps 6-8 are the real proof;
+   step 5 alone would have passed identically whether the `CREATE COLLATION` statement was
+   present, misspelled, or silently deleted by a future edit.
+2. **`dotnet ef migrations remove` cannot run once its own scaffolded file fails the format
+   check** - the EF CLI builds the project before reverting, and a freshly generated migration
+   file has the same block-namespace/lambda-body style violations B2 and H1's `InitialHr`
+   generation both hit. Worked around by deleting the two Probe-migration files directly (safe
+   here because Probe was empty - deleting a NON-empty scaffolded migration this way would leave
+   the model snapshot out of sync). Worth remembering for H3 onward: any `migrations remove` on a
+   freshly-added migration may need this same manual fallback.
+3. **`IdentityDbContext`'s base mapping is genuinely sufficient for stock table preservation** -
+   `EmployeeConfiguration`/`AppRoleConfiguration` needed no `.ToTable(...)` call at all, confirmed
+   by the applied schema showing `hr."AspNetUsers"` (capitalized, unrenamed) rather than a
+   lowercased `employees` table a less careful configuration might have produced.
+
+**Contracts built this session:** none - H2 is Infrastructure-only, per `adding-a-module.md`'s
+own wiring checklist (step 4, before step 6's first feature).
+
+**Out-of-scope work noted, not done:** H3-H17.
