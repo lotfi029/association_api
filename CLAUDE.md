@@ -221,6 +221,48 @@ build this repository):
   clean pattern, since the SQL log and the row count both look correct and only a read taken
   strictly after the request completes shows the truth.
 
+## H4 corrections to the plan, made while building it
+
+- **Roles is 10 operations, not the plan's placeholder 8.** Association's `IRoleService` exposes
+  `GetRoles`/`GetRole`/`GetRoleMembers`/`CreateRole`/`UpdateRole`/`DeleteRole`/`SetRolePermissions`
+  (gated `Identity.Roles.*`) plus `GetEmployeeRoles`/`AssignRole`/`RemoveRole` (gated
+  `HR.Employees.AssignRoles`). `ACCESS-MANAGEMENT.md` §5.1 itself omits `GetEmployeeRolesAsync` -
+  code wins per this file's own rule above. Built all 10; dropping either "get" query would have
+  left H11-13's employee-detail screen with no contract-respecting way to read an employee's
+  roles. Same class of correction as H1's 41-not-34 permission count.
+- **`Identity.Roles.AssignPermissions` gates nothing directly.** It is never a
+  `.RequirePermission(...)` argument anywhere - `SetRolePermissionsCommand` is gated on
+  `Identity.Roles.Update`. `AssignPermissions` is purely an internal capability check: what G1/G3/G8
+  protect the last holder of, and the escape hatch G5-extension/G6 test for (`currentUser.HasPermission(AssignPermissions)`
+  bypasses the "can't elevate a role you belong to" and "can't grant beyond your own permissions"
+  restrictions). Do not add a route gated on it - there isn't supposed to be one.
+- **`AppRole` now implements `IAuditable`; Association's six explicit role audit events
+  (`RoleCreated`/`RoleUpdated`/`RoleDeleted`/`RolePermissionsChanged`/`RoleAssigned`/`RoleRemoved`)
+  are not ported.** This codebase's audit trail is `ChangeTracker`-diff-based
+  (`AuditSaveChangesInterceptor` sweeping `IAuditable` entries, B2), not domain-event-based -
+  `IAuditable` alone gets role changes into `shared.audit_logs` with no new mechanism needed. A
+  deliberate divergence, not a gap: don't go looking for those six event types anywhere.
+- **`AspNetRoleClaims` needed its own `IEntityTypeConfiguration` in H4, not H2** - nothing wrote a
+  role claim before this session, so the gap against `schema.generated.sql`'s
+  `CK_RoleClaims_Type`/`UX_RoleClaims` went unnoticed until now. `ClaimType` is pinned to
+  `BuildingBlocks.PermissionClaim.Type` ("permissions") - this repo's own established constant,
+  already read by H3's `EffectivePermissionService` - not Association's "permission" (singular).
+  New migration `H4RoleClaimConstraints`.
+- **A guard-rail check that reads `DbSet<Employee>` to answer an org-wide security-invariant
+  question (`RoleAccessRails`, G1/G8) belongs in a plain internal helper, never inline in a CQRS
+  handler.** Not an AMS0002 suppression - the analyzer only inspects a handler's own `HandleAsync`
+  body, never call targets, so code factored this way is never in its scope to begin with. This is
+  also correct on the merits: "does anyone org-wide still hold this permission" must not be
+  narrowed by H8's future `ApplyScope` the way an `HR.Employees.*` list query will be.
+
+## Testing-methodology note (H4)
+
+Arabic text passed as an inline literal inside a `curl -d '...'` argument, through this session's
+Bash tool, arrives corrupted (`????`) at the database - confirmed not an application bug by
+writing the identical JSON to a real UTF-8 file and sending it via `--data-binary @file` instead,
+which round-trips correctly. Any future session that needs to POST Arabic content by hand: write
+the payload to a file first, never inline it in a shell command.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

@@ -1,8 +1,9 @@
 using Microsoft.AspNetCore.Identity;
+using SharedKernel;
 
 namespace Hr.Domain.Identity;
 
-internal sealed class AppRole : IdentityRole<Guid>
+internal sealed class AppRole : IdentityRole<Guid>, IAuditable
 {
     private AppRole()
     {

@@ -1,0 +1,109 @@
+using BuildingBlocks;
+using Hr.Domain.Enums;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hr.Infrastructure.Access;
+
+/// <summary>
+/// G1/G8's shared primitive - "does at least one enabled employee still hold a given permission
+/// after this change". Association's own <c>AccessRails.cs</c>, ported unchanged in shape: a
+/// separate internal helper, not inline in a handler, for two reasons at once - two call sites
+/// need the identical logic (<c>SetRolePermissionsHandler</c>, <c>RemoveRoleHandler</c>), and this
+/// is an org-wide security invariant check, not a manager-facing employee list. It must NOT be
+/// narrowed by <c>ApplyScope</c> (H8) the way <c>HR.Employees.*</c> list queries are - a manager
+/// losing a role must not be judged only against their own department's holders - so it
+/// deliberately lives outside any CQRS handler's own method body (AMS0002 only inspects a
+/// handler's <c>HandleAsync</c> itself, never call targets it invokes - this is not a suppression
+/// of the rule, it is code that was never in the rule's scope to begin with, exactly as
+/// Association's own separation into <c>AccessRails.cs</c> suggests).
+/// </summary>
+internal static class RoleAccessRails
+{
+    /// <summary>G1/G8, checked from <c>SetRolePermissionsHandler</c>: would <paramref
+    /// name="permission"/> still be held by at least one enabled employee if <paramref
+    /// name="roleId"/>'s permission set became <paramref name="proposedPermissions"/>?</summary>
+    public static async Task<bool> WouldRemainHeldAfterRoleChangeAsync(
+        HrDbContext db,
+        string permission,
+        Guid roleId,
+        IReadOnlyCollection<string> proposedPermissions,
+        CancellationToken ct)
+    {
+        HashSet<Guid> holders = await HoldersThroughOtherRolesAsync(db, permission, roleId, ct);
+
+        if (proposedPermissions.Contains(permission))
+        {
+            List<Guid> ownMembers = await (
+                from ur in db.UserRoles
+                join u in db.Users on ur.UserId equals u.Id
+                where ur.RoleId == roleId && u.HasSystemAccess && u.EmploymentStatus == EmploymentStatus.Active
+                select u.Id).ToListAsync(ct);
+            holders.UnionWith(ownMembers);
+        }
+
+        await AddPermanentOverrideHoldersAndRemoveDeniedAsync(db, permission, holders, ct);
+        return holders.Count > 0;
+    }
+
+    /// <summary>G1/G8, checked from <c>RemoveRoleHandler</c>: would <paramref name="permission"/>
+    /// still be held by at least one enabled employee if <paramref name="employeeId"/>'s
+    /// membership in <paramref name="roleId"/> were removed?</summary>
+    public static async Task<bool> WouldRemainHeldAfterMembershipRemovalAsync(
+        HrDbContext db, string permission, Guid employeeId, Guid roleId, CancellationToken ct)
+    {
+        HashSet<Guid> holders = await HoldersThroughOtherRolesAsync(db, permission, roleId, ct, excludeEmployeeId: employeeId);
+
+        List<Guid> ownMembers = await (
+            from ur in db.UserRoles
+            join u in db.Users on ur.UserId equals u.Id
+            where ur.RoleId == roleId && u.HasSystemAccess && u.EmploymentStatus == EmploymentStatus.Active
+                  && ur.UserId != employeeId
+            select u.Id).ToListAsync(ct);
+        holders.UnionWith(ownMembers);
+
+        await AddPermanentOverrideHoldersAndRemoveDeniedAsync(db, permission, holders, ct);
+        return holders.Count > 0;
+    }
+
+    private static async Task<HashSet<Guid>> HoldersThroughOtherRolesAsync(
+        HrDbContext db, string permission, Guid excludedRoleId, CancellationToken ct, Guid? excludeEmployeeId = null)
+    {
+        List<Guid> holderIds = await (
+            from ur in db.UserRoles
+            join rc in db.RoleClaims on ur.RoleId equals rc.RoleId
+            join u in db.Users on ur.UserId equals u.Id
+            where ur.RoleId != excludedRoleId && rc.ClaimType == PermissionClaim.Type && rc.ClaimValue == permission
+                  && u.HasSystemAccess && u.EmploymentStatus == EmploymentStatus.Active
+            select u.Id).ToListAsync(ct);
+
+        var holders = new HashSet<Guid>(holderIds);
+        if (excludeEmployeeId is { } exclude)
+        {
+            holders.Remove(exclude);
+        }
+
+        return holders;
+    }
+
+    /// <summary>Folds in permanent (non-expiring) override grants and subtracts live denies - a
+    /// deny always wins, a temporary grant never counts toward "still held" (G8).</summary>
+    private static async Task AddPermanentOverrideHoldersAndRemoveDeniedAsync(
+        HrDbContext db, string permission, HashSet<Guid> holders, CancellationToken ct)
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+
+        List<Guid> permanentOverrideHolderIds = await (
+            from o in db.UserPermissionOverrides
+            join u in db.Users on o.UserId equals u.Id
+            where o.Permission == permission && o.IsGranted && o.ExpiresAt == null
+                  && u.HasSystemAccess && u.EmploymentStatus == EmploymentStatus.Active
+            select u.Id).ToListAsync(ct);
+        holders.UnionWith(permanentOverrideHolderIds);
+
+        List<Guid> deniedIds = await db.UserPermissionOverrides
+            .Where(o => o.Permission == permission && !o.IsGranted && (o.ExpiresAt == null || o.ExpiresAt > now))
+            .Select(o => o.UserId)
+            .ToListAsync(ct);
+        holders.ExceptWith(deniedIds);
+    }
+}

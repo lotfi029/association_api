@@ -1,0 +1,128 @@
+using BuildingBlocks;
+using BuildingBlocks.Messaging;
+using FluentValidation;
+using Hr.Contracts;
+using Hr.Contracts.Roles;
+using Hr.Domain.Access;
+using Hr.Domain.Errors;
+using Hr.Domain.Identity;
+using Hr.Infrastructure;
+using Hr.Infrastructure.Access;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Hr.Application.Features.Roles;
+
+internal sealed class SetRolePermissionsValidator : AbstractValidator<SetRolePermissionsCommand>
+{
+    public SetRolePermissionsValidator()
+    {
+        RuleFor(c => c.RoleId).NotEmpty();
+        RuleFor(c => c.Permissions).NotNull();
+    }
+}
+
+/// <summary>
+/// Gated on <c>Identity.Roles.Update</c>, not <c>Identity.Roles.AssignPermissions</c> - that
+/// permission is never a route gate anywhere in this module; it is an internal capability check
+/// only (the G1/G3/G8 "does someone still hold it" existence test, and the G5/G6 escape hatch
+/// below). Replaces the role's whole permission set - the caller sends the complete list, not a
+/// delta.
+/// <para>
+/// Guard order matches the source exactly, because later checks assume earlier ones already
+/// narrowed the case: G5-extension (can't elevate a role you belong to without
+/// AssignPermissions) -> G3 (Admin can never lose AssignPermissions) -> G1/G8 (would this leave
+/// zero enabled holders) -> G6 (can't grant beyond your own permissions).
+/// </para>
+/// </summary>
+internal sealed class SetRolePermissionsHandler(
+    HrDbContext db,
+    RoleManager<AppRole> roleManager,
+    IPermissionRegistry registry,
+    ICurrentUser currentUser) : ICommandHandler<SetRolePermissionsCommand>
+{
+    public async Task<Result> HandleAsync(SetRolePermissionsCommand command, CancellationToken ct = default)
+    {
+        AppRole? role = await roleManager.FindByIdAsync(command.RoleId.ToString());
+        if (role is null)
+        {
+            return Result.Failure(RoleErrors.NotFound);
+        }
+
+        string[] proposed = [.. command.Permissions.Distinct()];
+        foreach (string permission in proposed)
+        {
+            if (!registry.Exists(permission))
+            {
+                return Result.Failure(RoleErrors.UnknownPermission(permission));
+            }
+        }
+
+        List<string> current = await db.RoleClaims
+            .Where(rc => rc.RoleId == command.RoleId && rc.ClaimType == PermissionClaim.Type)
+            .Select(rc => rc.ClaimValue!)
+            .ToListAsync(ct);
+
+        string[] added = [.. proposed.Except(current)];
+
+        var actorId = Guid.Parse(currentUser.UserId!);
+        bool actorCanAssignPermissions = currentUser.HasPermission(IdentityPermissions.Roles.AssignPermissions);
+
+        // G5-extension: without AssignPermissions, a caller who is a member of this role cannot
+        // add any new permission to it (removing one is fine - that can only narrow their own
+        // access, never elevate it).
+        if (!actorCanAssignPermissions && added.Length > 0)
+        {
+            bool actorIsMember = await db.UserRoles.AnyAsync(
+                ur => ur.RoleId == command.RoleId && ur.UserId == actorId, ct);
+            if (actorIsMember)
+            {
+                return Result.Failure(RoleErrors.CannotElevateOwnRole);
+            }
+        }
+
+        // G3: the Admin role can never lose Identity.Roles.AssignPermissions, unconditionally -
+        // checked before G1 because it does not depend on whether another holder exists.
+        if (role.IsSystemRole
+            && string.Equals(role.Name, SystemRoleNames.Admin, StringComparison.Ordinal)
+            && !proposed.Contains(IdentityPermissions.Roles.AssignPermissions))
+        {
+            return Result.Failure(RoleErrors.AdminMustKeepAssignPermissions);
+        }
+
+        // G1/G8: if this role currently grants AssignPermissions and the new set does not, at
+        // least one other enabled employee must still hold it.
+        bool currentlyGrantsIt = current.Contains(IdentityPermissions.Roles.AssignPermissions);
+        if (currentlyGrantsIt && !proposed.Contains(IdentityPermissions.Roles.AssignPermissions))
+        {
+            bool stillHeld = await RoleAccessRails.WouldRemainHeldAfterRoleChangeAsync(
+                db, IdentityPermissions.Roles.AssignPermissions, command.RoleId, proposed, ct);
+            if (!stillHeld)
+            {
+                return Result.Failure(RoleErrors.LastAssignPermissionsHolder);
+            }
+        }
+
+        // G6: without AssignPermissions, a caller cannot grant a role any permission they do not
+        // themselves hold.
+        if (!actorCanAssignPermissions && proposed.Any(p => !currentUser.HasPermission(p)))
+        {
+            return Result.Failure(RoleErrors.CannotGrantBeyondOwnPermissions);
+        }
+
+        List<IdentityRoleClaim<Guid>> existingClaims = await db.RoleClaims
+            .Where(rc => rc.RoleId == command.RoleId && rc.ClaimType == PermissionClaim.Type)
+            .ToListAsync(ct);
+        db.RoleClaims.RemoveRange(existingClaims);
+        db.RoleClaims.AddRange(proposed.Select(p => new IdentityRoleClaim<Guid>
+        {
+            RoleId = command.RoleId,
+            ClaimType = PermissionClaim.Type,
+            ClaimValue = p,
+        }));
+
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}

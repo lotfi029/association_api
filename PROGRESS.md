@@ -650,3 +650,167 @@ four have handlers in this same session, no carry-over.
 seeders that make `Settings.SecurityPasswordMaxAgeDays` etc. actually present in the database
 (H6), the scope decorator (H8) - `AuthEndpoints` needs none of it, being pre-authentication or
 self-service by nature.
+
+---
+
+## H4 - Roles
+
+**Scope:** `IRoleService`'s full operation surface, ported from Association's real source (read via
+a dedicated research pass before writing anything - `Hr.Application/Access/IRoleService.cs`,
+`RoleCommands.cs`, `Hr.Infrastructure/Access/RoleService.cs`, `AccessRails.cs`, all in the WBF
+repo). **10 operations, not the plan's placeholder count of 8** - see the correction below.
+`Features/Roles/` (10 handler files), `RoleEndpoints` (`/api/roles/*` +
+`/api/employees/{employeeId}/roles/*`), `RoleAccessRails` (G1/G8's shared query, ported from
+Association's own `AccessRails.cs`), plus the `IdentityRoleClaim<Guid>` EF configuration H2 never
+added (nothing wrote a role claim before this session).
+
+**Correction to the plan's own feature count, made here and recorded rather than silently
+resolved:** Association's `IRoleService` exposes 10 methods, not 8 - `GetRoles`, `GetRole`,
+`GetRoleMembers`, `CreateRole`, `UpdateRole`, `DeleteRole`, `SetRolePermissions` (all gated on
+`Identity.Roles.*`), plus `GetEmployeeRoles`, `AssignRole`, `RemoveRole` (gated on
+`HR.Employees.AssignRoles` - the employee-detail role-assignment surface, not the roles-admin
+screen). `ACCESS-MANAGEMENT.md` §5.1's own interface listing omits `GetEmployeeRolesAsync`
+entirely (a doc/code drift the research pass caught and CLAUDE.md's own rule resolves: code wins).
+Built all 10 - dropping either of the two "get" queries would have left `H12`'s employee-detail
+screen (H11-13) with no way to show "roles this employee holds" without either reaching directly
+into `Hr.Domain` from a future session (breaking the "only `Hr.Contracts` is public" rule) or
+re-deriving the same query a second time under a different name. Same class of correction as H1's
+41-not-34 permission count and H2's collation gap - the plan's number was a placeholder, the
+source is the count.
+
+**Files created:**
+- `src/Modules/Hr/Hr.Contracts/Roles/RoleContracts.cs` - `RoleSummary`, `RoleDetail`, `RoleMember`
+  (employment status spelled as a string, not the internal enum - a public contract cannot expose
+  an internal type), `GetRolesQuery`, `GetRoleQuery`, `GetRoleMembersQuery`,
+  `GetEmployeeRolesQuery`, `CreateRoleCommand`, `UpdateRoleCommand`, `DeleteRoleCommand`,
+  `SetRolePermissionsCommand`, `AssignRoleCommand`, `RemoveRoleCommand`.
+- `src/Modules/Hr/Hr.Infrastructure/Access/RoleAccessRails.cs` - `WouldRemainHeldAfterRoleChangeAsync`/
+  `WouldRemainHeldAfterMembershipRemovalAsync`, G1/G8's shared "does at least one enabled employee
+  still hold this permission" primitive, ported from Association's `AccessRails.cs` unchanged in
+  shape. Deliberately a plain internal helper, not a CQRS handler - see the AMS0002 note below.
+- `src/Modules/Hr/Hr.Infrastructure/Configurations/IdentityRoleClaimConfiguration.cs` - the
+  `AspNetRoleClaims` mapping H2 never added. `ClaimType` pinned via a CHECK constraint to
+  `BuildingBlocks.PermissionClaim.Type` ("permissions") - this repo's own already-established
+  constant (H3's `EffectivePermissionService` already reads role claims filtered on it), not
+  Association's "permission" (singular) - and a unique index on `(RoleId, ClaimType, ClaimValue)`,
+  both matching `schema.generated.sql`'s `CK_RoleClaims_Type`/`UX_RoleClaims` in effect, if not in
+  literal string value.
+- `src/Modules/Hr/Hr.Infrastructure/Persistence/Migrations/20260919155147_H4RoleClaimConstraints.cs`
+  - generated via `dotnet ef migrations add`, then `dotnet format`'d (same style-violation pattern
+  every generated migration has hit since B2). Applied clean against an empty
+  `AspNetRoleClaims` table, so the `NOT NULL`/max-length tightening was risk-free.
+- `src/Modules/Hr/Hr.Domain/Identity/AppRole.cs` - now implements `IAuditable` (H1 left it off;
+  H4 is the first session that actually writes a role). Matches `Department`/`Employee`/
+  `UserPermissionOverride`'s existing precedent - the generic `ChangeTracker`-based audit trail
+  (B2) picks it up automatically, no explicit domain event needed. Association's own
+  `RoleCreated`/`RoleUpdated`/`RoleDeleted`/`RolePermissionsChanged`/`RoleAssigned`/`RoleRemoved`
+  audit events are **not** ported - this codebase's audit trail is entity-state-diff-based
+  (`AuditSaveChangesInterceptor` sweeping `IAuditable` entries), not domain-event-based, and
+  `IAuditable` alone gets role create/update/delete audited with no new mechanism. Recorded as a
+  deliberate simplification, not a gap - a divergence worth remembering if a later session expects
+  those six event types to exist anywhere.
+- `src/Modules/Hr/Hr.Domain/Errors/RoleErrors.cs` - extended (H1 already had `NotFound`/
+  `SystemRoleCannotBeRenamed`/`SystemRoleCannotBeDeleted`/`HasMembers`/
+  `LastAssignPermissionsHolder` waiting for this session) with `AdminMustKeepAssignPermissions`
+  (G3), `CannotModifyOwnRoles` (G5), `CannotElevateOwnRole` (G5's role-specific extension),
+  `CannotGrantBeyondOwnPermissions` (G6), `UnknownPermission`, `DuplicateName`, `AlreadyMember`,
+  `NotMember`.
+- `src/Modules/Hr/Hr.Application/Features/Roles/` - `GetRoles.cs`, `GetRole.cs`,
+  `GetRoleMembers.cs`, `GetEmployeeRoles.cs`, `CreateRole.cs`, `UpdateRole.cs`, `DeleteRole.cs`,
+  `SetRolePermissions.cs`, `AssignRole.cs`, `RemoveRole.cs` - validator + handler per file where a
+  validator earns its place (the four queries have none - `BuildingBlocks`'s `ValidationDecorator`
+  only wraps commands, confirmed by reading `ModuleCqrsRegistration` before writing one that would
+  have been silently never invoked; a bad/empty query id resolves to `NotFound` naturally instead).
+- `src/Modules/Hr/Hr.Infrastructure/Endpoints/RoleEndpoints.cs` - 10 routes, two groups
+  (`/api/roles/*` on `Identity.Roles.*`, `/api/employees/{employeeId}/roles/*` on
+  `HR.Employees.AssignRoles`), matching Association's own split rather than one flat surface.
+
+**Design decisions made while building, not specified by the plan:**
+- **`CreateRoleCommand` takes no permissions** - a created role always starts empty; permissions
+  are attached afterward via `SetRolePermissionsCommand`. Matches the source exactly (its own
+  comment: *"CreateRoleAsync takes no permissions of its own"*), not the FR-ROL-002 text's looser
+  phrasing that reads like permissions might be attached at creation - code wins per CLAUDE.md.
+- **`UpdateRoleHandler` only attempts `AppRole.Rename` when the requested name differs from the
+  current one**, calling `UpdateDetails` (NameAr/description, not G2-gated) unconditionally either
+  way. `AppRole.Rename`'s own doc comment (written in H1, before this session existed) already
+  says a system role's Arabic label and description "can still be edited freely" - an
+  unconditional `Rename` call on every update, matching the source's literal code shape, would
+  make that sentence false: any update at all to a system role's description would throw, since
+  `Rename` rejects `IsSystemRole` regardless of whether the name actually changed. Treated H1's own
+  doc comment as the more authoritative statement of intent than a literal transcription of the
+  source's control flow.
+- **`RoleAccessRails` (G1/G8's query) lives outside any CQRS handler on purpose, and this is not an
+  AMS0002 suppression - the code was never in the analyzer's scope.** AMS0002 only inspects a
+  handler's own `HandleAsync` method body, never call targets it invokes (confirmed by reading
+  `ScopeAnalyzer.cs` before relying on this). `RoleAccessRails.WouldRemainHeldAfter*Async` reads
+  `db.Users` (`DbSet<Employee>`) to answer an org-wide security-invariant question - "does anyone
+  still hold this permission" - which must NOT be narrowed by a manager's own department the way
+  H8's `ApplyScope` will narrow `HR.Employees.*` list queries. Putting this logic inline in
+  `SetRolePermissionsHandler`/`RemoveRoleHandler` would have made it AMS0002-flagged and then
+  needed a suppression to explain away; factoring it into a separate helper (mirroring
+  Association's own `AccessRails.cs` split) means the analyzer correctly never has an opinion about
+  it, because it correctly isn't a manager-list query. Two other Roles reads
+  (`GetRoleMembersHandler`, `GetEmployeeRolesHandler`) avoid the question entirely by going through
+  `UserManager.GetUsersInRoleAsync`/`GetRolesAsync` instead of a raw `db.Users` query - neither
+  triggers AMS0002 either, for the same reason.
+- **Guard-check order inside `SetRolePermissionsHandler` matches the source's own order**, because
+  later checks assume earlier ones already narrowed the case: G5-extension (can't elevate a role
+  you belong to without `AssignPermissions`) -> G3 (Admin can never lose `AssignPermissions`) ->
+  G1/G8 (would this leave zero holders) -> G6 (can't grant beyond your own permissions).
+
+**Verification - run by hand, results as observed.** No seeders exist yet (H6), so a temporary
+`TempVerifySeedEndpoint.cs` (deleted before commit, same pattern as H3's own) seeded an "Admin"
+system role carrying every registered permission, one Admin-role employee ("ahmed"), and one
+plain employee ("sara") with none. Every check below was re-run after removing the endpoint and
+confirming the solution still builds clean, so nothing in the final commit depends on it having
+ever existed.
+
+| # | Step | Observed |
+|---|---|---|
+| 1 | `dotnet build Ams.Modular.slnx -warnaserror` | Exit 0, zero warnings, nine projects (no new project this session - fourth-project count unchanged since H3) |
+| 2 | `dotnet format Ams.Modular.slnx --verify-no-changes` | Exit 0 (one apply pass needed for the generated migration - same recurring finding as every prior EF-scaffolding session) |
+| 3 | Migration applied against the live database | `dotnet ef database update` - `UX_RoleClaims` unique index and `CK_RoleClaims_Type` check constraint both present in `\d hr."AspNetRoleClaims"`, table was empty so the tightened `NOT NULL`/max-length alteration was risk-free |
+| 4 | `CreateRole`/`GetRole`/`GetRoles` | Created "Auditor" (empty permission set on creation, confirmed); `GetRole` round-tripped it; `GetRoles` listed both it and the seeded Admin role |
+| 5 | Duplicate name rejected | `CreateRole("Auditor", ...)` a second time -> `409 Role.DuplicateName` |
+| 6 | `SetRolePermissions` | Granted Auditor `HR.Employees.View` - `204`, `GetRole` confirmed the single permission present |
+| 7 | **G2** - rename a system role | `PUT` renaming Admin to "SuperAdmin" -> `409 Role.SystemRoleCannotBeRenamed`. The SAME endpoint with `name` unchanged but a new `nameAr`/`description` -> `204` (confirms `AppRole.Rename`'s own doc comment - a system role's Arabic label/description edits freely, only the name is protected) |
+| 8 | **G2** - delete a system role | `DELETE` on the Admin role -> `409 Role.SystemRoleCannotBeDeleted` |
+| 9 | **G4** - delete a role with members | Assigned a custom "PermManager" role to "sara", then `DELETE` on it -> `409 Role.HasMembers` |
+| 10 | `GetRoleMembers`/`GetEmployeeRoles` | `GetRoleMembers(PermManager)` returned exactly `sara`; `GetEmployeeRoles(sara)` returned exactly `PermManager` - both via `UserManager`, confirmed no AMS0002 diagnostic fired on either handler |
+| 11 | **G1/G8** - last `AssignPermissions` holder, both directions | Set up `PermManager` granting only `Identity.Roles.AssignPermissions`, held solely by `sara` (removed `ahmed`'s Admin membership via direct SQL as test setup only, using `ahmed`'s still-valid, already-issued JWT to make the actual guarded call - the guard itself queries live DB state, not the token). Attempting to strip `AssignPermissions` from `PermManager` at that point -> `409 Role.LastAssignPermissionsHolder`. Restored `ahmed`'s Admin membership, repeated the identical call -> `204` (another holder now exists) |
+| 12 | **G3** - Admin can never lose `AssignPermissions` | `SetRolePermissions` on the Admin role omitting `AssignPermissions` (with `ahmed`'s membership restored, i.e. NOT the last-holder case G1 would also catch) -> `403 Role.AdminMustKeepAssignPermissions`, confirming G3 fires unconditionally rather than only when G1 would also fire |
+| 13 | **G5** - self-modification | `ahmed` assigning a role to himself -> `403 Role.CannotModifyOwnRoles`; `ahmed` removing his own Admin membership -> same error |
+| 14 | **G5-extension vs G6, isolated from each other** | Granted `PermManager` (held by `sara`, no `AssignPermissions`) `Identity.Roles.Update` + `HR.Employees.AssignRoles`. `sara` adding a permission she lacks to a role she belongs to (`PermManager`) -> `403 Role.CannotElevateOwnRole`. A SEPARATE role `sara` does NOT belong to ("Reporter"), same attempt -> `403 Role.CannotGrantBeyondOwnPermissions` - confirms the two are genuinely distinct checks, not one masking the other |
+| 15 | `AssignRole`/`RemoveRole` error paths | `AlreadyMember` (`ahmed` assigning `PermManager` to `sara`, who already holds it) -> `409`; `NotMember` (removing "Reporter" from `sara`, who never held it) -> `409` |
+| 16 | `UnknownPermission` | `SetRolePermissions` with a made-up permission string -> `400 Role.UnknownPermission` |
+| 17 | `NotFound` | `GetRole` on a random GUID -> `404 Role.NotFound` |
+| 18 | `401` unauthenticated | `GET /api/roles` with no token -> `401` |
+| 19 | AMS0001 | Every one of the 10 endpoints carries `.RequirePermission(...)` (none anonymous, none bare `RequireAuthorization` - Roles has no self-service case) - build stayed clean with no analyzer changes needed this session |
+
+**Not empirically re-verified this session, code-reviewed only:** G8's "a temporary (expiring)
+override grant does not count toward still-held" sub-case - `RoleAccessRails`'s
+`AddPermanentOverrideHoldersAndRemoveDeniedAsync` filters `ExpiresAt == null` for exactly this
+reason (ported unchanged from Association's identical filter), but exercising it needs a real
+`UserPermissionOverride` row, and no endpoint writes one yet (H5). Recorded honestly rather than
+claimed as observed - H5's own verification should re-confirm this same code path once overrides
+are reachable through the API, not just through a direct SQL insert.
+
+**Findings:**
+
+1. **Arabic text passed as an inline literal in a `curl -d '...'` argument through this session's
+   Bash tool got corrupted to `????` on the way to the database** - confirmed NOT an application
+   bug by writing the identical JSON to a real UTF-8 file and sending that via `--data-binary @file`
+   instead, which round-tripped correctly (`مدقق` stored and read back intact, confirmed via
+   direct `psql` query bypassing the terminal's own rendering). The corruption happens before curl
+   ever sends the request - some part of the Bash-tool/Git-Bash-on-Windows argument-passing chain
+   does not preserve UTF-8 for literal non-ASCII text embedded directly in a command string. Not a
+   defect in this repository; a testing-methodology note for any future session that needs to POST
+   Arabic content by hand - write the payload to a file first, never inline it in a shell command.
+
+**Contracts built this session:** all ten records in `RoleContracts.cs` have handlers in this same
+session, no carry-over.
+
+**Out-of-scope work noted, not done:** H5 (Permissions - grant/deny overrides, `UserPermissionOverride`
+CRUD; `EffectivePermissionService` already exists from H3, H5 builds the read/write surface on top
+of it), H6 (seeders - this is what makes `TempVerifySeedEndpoint`'s manual bootstrap unnecessary
+from here on), H7-H17.

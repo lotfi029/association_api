@@ -19,4 +19,31 @@ internal static class RoleErrors
     public static readonly Error LastAssignPermissionsHolder = Error.Conflict(
         "Role.LastAssignPermissionsHolder",
         "This would leave no enabled employee holding Identity.Roles.AssignPermissions.");
+
+    public static readonly Error AdminMustKeepAssignPermissions = Error.Forbidden(
+        "Role.AdminMustKeepAssignPermissions",
+        "The Admin role cannot lose Identity.Roles.AssignPermissions.");
+
+    public static readonly Error CannotModifyOwnRoles =
+        Error.Forbidden("Role.CannotModifyOwnRoles", "You cannot modify your own roles.");
+
+    public static readonly Error CannotElevateOwnRole = Error.Forbidden(
+        "Role.CannotElevateOwnRole",
+        "You cannot add a permission to a role you belong to without Identity.Roles.AssignPermissions.");
+
+    public static readonly Error CannotGrantBeyondOwnPermissions = Error.Forbidden(
+        "Role.CannotGrantBeyondOwnPermissions",
+        "You cannot grant a role a permission you do not hold yourself.");
+
+    public static Error UnknownPermission(string permission) => Error.BadRequest(
+        "Role.UnknownPermission", $"'{permission}' is not a registered permission.");
+
+    public static readonly Error DuplicateName =
+        Error.Conflict("Role.DuplicateName", "A role with this name already exists.");
+
+    public static readonly Error AlreadyMember =
+        Error.Conflict("Role.AlreadyMember", "This employee already holds this role.");
+
+    public static readonly Error NotMember =
+        Error.Conflict("Role.NotMember", "This employee does not hold this role.");
 }
