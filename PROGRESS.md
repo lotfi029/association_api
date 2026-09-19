@@ -1265,3 +1265,50 @@ it and adds the (non-contract) query/guard helpers.
 H10 (Departments, 9 features - the first real consumer of `ApplyScope`'s department-membership
 data from the write side, `MoveEmployee`), H11-13 (Employees - the first real consumer of
 `ApplyScope`/`ScopeGuard` for real, including `GetMyProfile`), H14-17.
+
+---
+
+## H9 - Lookups
+
+**Scope:** `JobTitle`/`ContractType` CRUD, 8 operations (Create/Update/Get/GetList × 2 entities).
+Both entities and their `Errors` were already fully built in H1 (`JobTitle.Create`/`Update`/
+`Activate`/`Deactivate`, same shape on `ContractType`) - this session is Contracts + Application +
+endpoints only, no domain changes.
+
+**A scoping decision, not a correction - recorded since the plan's own text left it open.** H1's
+doc comment on both entities says admin CRUD gates on the borrowed `Settings.*` constants and "the
+read-only picker" gates on `HR.Employees.View` - two different gates for what sounds like two
+different read paths. Built only the `Settings.View`-gated CRUD read this session: the "picker" is
+for the Employee create/edit screen, which does not exist until H11. Speculatively building a
+second, differently-gated endpoint now, with no real consumer to prove it against, would be
+exactly the kind of guess CLAUDE.md's own rule warns against - left for H11 to add on top of these
+if it turns out `Settings.View` is genuinely wrong for that screen rather than just reusing what's
+here. `Update` bundles the BR-007 `Activate`/`Deactivate` toggle as an `IsActive` field rather than
+a separate endpoint, matching `LeaveType.Update`'s (H1) own already-established shape.
+
+**Files created:**
+- `src/Modules/Hr/Hr.Contracts/Lookups/LookupContracts.cs` - `JobTitleSummary`,
+  `ContractTypeSummary`, and the 8 commands/queries.
+- `src/Modules/Hr/Hr.Application/Features/Lookups/` - `GetJobTitles.cs` (both `Get`/`GetList`),
+  `CreateJobTitle.cs`, `UpdateJobTitle.cs`, and the identical trio for `ContractType`.
+- `src/Modules/Hr/Hr.Infrastructure/Endpoints/LookupEndpoints.cs` - `/api/job-titles`,
+  `/api/contract-types`, all 8 routes gated `Settings.View`/`Settings.Update`.
+
+**Verification - run by hand, results as observed.** Against the real H6-seeded admin - no
+temporary seed endpoint needed.
+
+| # | Step | Observed |
+|---|---|---|
+| 1 | `dotnet build Ams.Modular.slnx -warnaserror` | Exit 0, zero warnings, first try - and for the first time genuinely checked by both analyzers against the real build (H8's finding 2 fix) |
+| 2 | `dotnet format Ams.Modular.slnx --verify-no-changes` | Exit 0 |
+| 3 | `GetJobTitles`/`GetContractTypes` | Returned H6's seeded 5/4 rows exactly |
+| 4 | `CreateJobTitle`/`CreateContractType` | `201`, `Location`-shaped body with the new integer id |
+| 5 | `UpdateJobTitle` - rename + `isActive: false` in one call | `204`; a following `GetJobTitle` confirmed both the new name and `isActive: false` |
+| 6 | `GetJobTitle` on a nonexistent id | `404 JobTitle.NotFound` |
+| 7 | Validation: empty `NameAr` on create | `400`, Arabic message |
+| 8 | `401` unauthenticated | `GET /api/job-titles` with no token - `401` |
+
+**Contracts built this session:** all 8 records in `LookupContracts.cs` have handlers in this same
+session, no carry-over.
+
+**Out-of-scope work noted, not done:** H10 (Departments, 9 features), H11-13 (Employees), H14-17.

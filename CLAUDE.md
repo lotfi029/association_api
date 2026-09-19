@@ -363,6 +363,16 @@ the payload to a file first, never inline it in a shell command.
   interface's own H1 contract but need DB reads - backed by genuinely synchronous EF Core calls
   (not `.Result`/`.Wait()` on a `Task`), cached once per request.
 
+## H9 note for H11
+
+`JobTitle`/`ContractType` reads (`GetJobTitlesQuery` etc.) are gated `Settings.View` only - H1's
+doc comment on both entities also mentions a lower-privilege "picker" gate
+(`HR.Employees.View`) for the Employee create/edit screen, but H9 didn't build a second endpoint
+for it since that screen doesn't exist yet. When H11 needs a job-title/contract-type picker,
+decide then whether `Settings.View` is actually wrong for that screen (most likely: yes, a
+Manager filling in a new hire's job title shouldn't need Settings access) and add the
+`HR.Employees.View`-gated read at that point - don't assume H9 already covered it.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`
