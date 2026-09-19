@@ -1,0 +1,90 @@
+using BuildingBlocks;
+using BuildingBlocks.Messaging;
+using FluentValidation;
+using Hr.Contracts.Permissions;
+using Hr.Domain.Access;
+using Hr.Domain.Errors;
+using Hr.Domain.Identity;
+using Hr.Infrastructure;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Hr.Application.Features.Permissions;
+
+internal sealed class GetPermissionMapValidator : AbstractValidator<GetPermissionMapQuery>
+{
+    public GetPermissionMapValidator() => RuleFor(q => q.EmployeeId).NotEmpty();
+}
+
+/// <summary>
+/// HR.Employees.AssignPermissions. AM.11's screen (S7): every registered permission, with where
+/// it comes from for this employee. Ported from Association's
+/// <c>UserPermissionService.GetPermissionMapAsync</c> - ordering and field derivation match the
+/// source exactly, with one deliberate resolution of a source inconsistency: the source computes
+/// "lapsed" two different ways in two places (this method's own inline <c>ExpiresAt &lt;= now</c>
+/// vs. <c>ExplainAsync</c>'s <c>UserPermissionOverride.IsExpired</c>, which is strict <c>&gt;</c>).
+/// This port uses <see cref="UserPermissionOverride.IsExpired"/> - already the canonical
+/// definition in this codebase since H1 (also what <c>ExplainPermissionHandler</c> uses) -
+/// consistently in both places, rather than reproducing the source's own boundary drift.
+/// </summary>
+internal sealed class GetPermissionMapHandler(HrDbContext db, UserManager<Employee> userManager, IPermissionRegistry registry, TimeProvider timeProvider)
+    : IQueryHandler<GetPermissionMapQuery, PermissionMap>
+{
+    public async Task<Result<PermissionMap>> HandleAsync(GetPermissionMapQuery query, CancellationToken ct = default)
+    {
+        Employee? employee = await userManager.FindByIdAsync(query.EmployeeId.ToString());
+        if (employee is null)
+        {
+            return Result.Failure<PermissionMap>(EmployeeErrors.NotFound);
+        }
+
+        DateTimeOffset now = timeProvider.GetUtcNow();
+
+        var roles = await (
+            from ur in db.UserRoles
+            join r in db.Roles on ur.RoleId equals r.Id
+            where ur.UserId == query.EmployeeId
+            select new { r.Id, r.Name }).ToListAsync(ct);
+        List<Guid> roleIds = [.. roles.Select(r => r.Id)];
+
+        var roleClaims = await (
+            from rc in db.RoleClaims
+            where rc.ClaimType == PermissionClaim.Type && roleIds.Contains(rc.RoleId)
+            select new { rc.RoleId, rc.ClaimValue }).ToListAsync(ct);
+        var roleNameById = roles.ToDictionary(r => r.Id, r => r.Name!);
+
+        Dictionary<string, HashSet<string>> grantingRolesByPermission = PermissionEvaluator.BuildGrantingRolesMap(
+            [.. roleClaims.Select(rc => (roleNameById[rc.RoleId], rc.ClaimValue!))], registry);
+
+        List<UserPermissionOverride> overrides = await db.UserPermissionOverrides
+            .Where(o => o.UserId == query.EmployeeId)
+            .ToListAsync(ct);
+        var overrideByPermission = overrides.ToDictionary(o => o.Permission, StringComparer.Ordinal);
+
+        List<PermissionSource> rows = [];
+        foreach (PermissionDefinition definition in registry.All)
+        {
+            List<string> grantingRoleNames = grantingRolesByPermission.TryGetValue(definition.Permission, out HashSet<string>? names)
+                ? [.. names]
+                : [];
+
+            overrideByPermission.TryGetValue(definition.Permission, out UserPermissionOverride? over);
+
+            bool isLapsed = over is not null && over.IsExpired(now);
+            bool overrideLive = over is not null && !isLapsed;
+
+            OverrideState state = over is null
+                ? OverrideState.Inherited
+                : over.IsGranted ? OverrideState.Granted : OverrideState.Denied;
+
+            // Deny always wins (ACCESS-MANAGEMENT §6.1); a lapsed override is invisible.
+            bool isGranted = overrideLive ? over!.IsGranted : grantingRoleNames.Count > 0;
+
+            rows.Add(new PermissionSource(
+                definition.Permission, isGranted, state.ToString(), grantingRoleNames, over?.ExpiresAt, isLapsed));
+        }
+
+        return Result.Success(new PermissionMap(query.EmployeeId, rows));
+    }
+}

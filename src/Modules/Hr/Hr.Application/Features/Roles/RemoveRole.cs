@@ -57,7 +57,7 @@ internal sealed class RemoveRoleHandler(UserManager<Employee> userManager, RoleM
                   && rc.ClaimValue == IdentityPermissions.Roles.AssignPermissions, ct);
         if (roleGrantsIt)
         {
-            bool stillHeld = await RoleAccessRails.WouldRemainHeldAfterMembershipRemovalAsync(
+            bool stillHeld = await AccessRails.WouldRemainHeldAfterMembershipRemovalAsync(
                 db, IdentityPermissions.Roles.AssignPermissions, command.EmployeeId, command.RoleId, ct);
             if (!stillHeld)
             {

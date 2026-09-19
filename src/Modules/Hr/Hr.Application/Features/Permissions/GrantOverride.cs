@@ -1,0 +1,87 @@
+using BuildingBlocks;
+using BuildingBlocks.Messaging;
+using FluentValidation;
+using Hr.Contracts;
+using Hr.Contracts.Permissions;
+using Hr.Domain.Access;
+using Hr.Domain.Errors;
+using Hr.Domain.Identity;
+using Hr.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Hr.Application.Features.Permissions;
+
+internal sealed class GrantOverrideValidator : AbstractValidator<GrantOverrideCommand>
+{
+    public GrantOverrideValidator()
+    {
+        RuleFor(c => c.EmployeeId).NotEmpty();
+        RuleFor(c => c.Permission).NotEmpty();
+        RuleFor(c => c.Reason).NotEmpty();
+    }
+}
+
+/// <summary>
+/// HR.Employees.AssignPermissions. G5: an actor cannot grant themselves an override, regardless
+/// of what permission they hold. G6: without <c>Identity.Roles.AssignPermissions</c>, an actor
+/// cannot grant a permission they do not themselves hold - denying is not gated the same way (the
+/// source's own reasoning: denying beyond your own permissions is not an escalation, and is G1's
+/// problem, not G6's, if it ever matters). G7 is enforced inside
+/// <see cref="UserPermissionOverride.Grant"/>/<see cref="UserPermissionOverride.ChangeGrant"/>
+/// (H1) - an override cannot be created already lapsed.
+/// </summary>
+internal sealed class GrantOverrideHandler(HrDbContext db, IPermissionRegistry registry, ICurrentUser currentUser, TimeProvider timeProvider)
+    : ICommandHandler<GrantOverrideCommand>
+{
+    public async Task<Result> HandleAsync(GrantOverrideCommand command, CancellationToken ct = default)
+    {
+        if (string.Equals(currentUser.UserId, command.EmployeeId.ToString(), StringComparison.Ordinal))
+        {
+            return Result.Failure(PermissionErrors.CannotModifyOwnOverrides);
+        }
+
+        if (!registry.Exists(command.Permission))
+        {
+            return Result.Failure(PermissionErrors.UnknownPermission);
+        }
+
+        if (!currentUser.HasPermission(IdentityPermissions.Roles.AssignPermissions)
+            && !currentUser.HasPermission(command.Permission))
+        {
+            return Result.Failure(PermissionErrors.CannotGrantPermissionYouLack);
+        }
+
+        DateTimeOffset now = timeProvider.GetUtcNow();
+        var actorId = Guid.Parse(currentUser.UserId!);
+
+        UserPermissionOverride? existing = await db.UserPermissionOverrides
+            .FirstOrDefaultAsync(o => o.UserId == command.EmployeeId && o.Permission == command.Permission, ct);
+
+        Result result;
+        if (existing is null)
+        {
+            Result<UserPermissionOverride> created = UserPermissionOverride.Grant(
+                command.EmployeeId, command.Permission, actorId, command.Reason, now, command.ExpiresAt);
+            if (created.IsFailure)
+            {
+                return Result.Failure(created.Error);
+            }
+
+            db.UserPermissionOverrides.Add(created.Value!);
+            result = Result.Success();
+        }
+        else
+        {
+            result = existing.ChangeGrant(true, command.Reason, actorId, command.ExpiresAt, now);
+        }
+
+        if (result.IsFailure)
+        {
+            return result;
+        }
+
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}

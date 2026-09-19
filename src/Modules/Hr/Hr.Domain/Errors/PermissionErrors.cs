@@ -24,4 +24,7 @@ internal static class PermissionErrors
 
     public static readonly Error ReasonRequired =
         Error.BadRequest("Permission.ReasonRequired", "A reason is required for this change.");
+
+    public static readonly Error NoOverride =
+        Error.NotFound("Permission.NoOverride", "This employee has no override for this permission to reset.");
 }

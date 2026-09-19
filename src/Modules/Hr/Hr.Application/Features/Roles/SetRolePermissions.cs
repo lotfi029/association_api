@@ -96,7 +96,7 @@ internal sealed class SetRolePermissionsHandler(
         bool currentlyGrantsIt = current.Contains(IdentityPermissions.Roles.AssignPermissions);
         if (currentlyGrantsIt && !proposed.Contains(IdentityPermissions.Roles.AssignPermissions))
         {
-            bool stillHeld = await RoleAccessRails.WouldRemainHeldAfterRoleChangeAsync(
+            bool stillHeld = await AccessRails.WouldRemainHeldAfterRoleChangeAsync(
                 db, IdentityPermissions.Roles.AssignPermissions, command.RoleId, proposed, ct);
             if (!stillHeld)
             {

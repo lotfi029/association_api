@@ -15,4 +15,8 @@ internal static class SettingKeys
     public const string SecurityPasswordRequireDigit = "Security.PasswordRequireDigit";
     public const string SecurityPasswordRequireSymbol = "Security.PasswordRequireSymbol";
     public const string SecurityPasswordHistoryCount = "Security.PasswordHistoryCount";
+
+    /// <summary>H5: how many days ahead <c>GetExpiringOverridesQuery</c> looks. Matches
+    /// Association's own <c>Permissions.ExpiringSoonDays</c> key and default (7).</summary>
+    public const string PermissionsExpiringSoonDays = "Permissions.ExpiringSoonDays";
 }

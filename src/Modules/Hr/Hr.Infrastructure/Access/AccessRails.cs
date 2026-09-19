@@ -6,18 +6,21 @@ namespace Hr.Infrastructure.Access;
 
 /// <summary>
 /// G1/G8's shared primitive - "does at least one enabled employee still hold a given permission
-/// after this change". Association's own <c>AccessRails.cs</c>, ported unchanged in shape: a
-/// separate internal helper, not inline in a handler, for two reasons at once - two call sites
-/// need the identical logic (<c>SetRolePermissionsHandler</c>, <c>RemoveRoleHandler</c>), and this
-/// is an org-wide security invariant check, not a manager-facing employee list. It must NOT be
-/// narrowed by <c>ApplyScope</c> (H8) the way <c>HR.Employees.*</c> list queries are - a manager
-/// losing a role must not be judged only against their own department's holders - so it
-/// deliberately lives outside any CQRS handler's own method body (AMS0002 only inspects a
-/// handler's <c>HandleAsync</c> itself, never call targets it invokes - this is not a suppression
-/// of the rule, it is code that was never in the rule's scope to begin with, exactly as
-/// Association's own separation into <c>AccessRails.cs</c> suggests).
+/// after this change". Association's own <c>AccessRails.cs</c> (the name kept, not
+/// <c>RoleAccessRails</c> as H4 first called it - H5 added a permission-override-side check to
+/// the same file, matching the source's own single shared helper rather than one per feature).
+/// Deliberately not inline in a handler, for two reasons at once: several call sites need the
+/// identical logic (<c>SetRolePermissionsHandler</c>/<c>RemoveRoleHandler</c> from H4,
+/// <c>DenyOverrideHandler</c>/<c>ApplyOverrideBatchHandler</c> from H5), and this is an org-wide
+/// security invariant check, not a manager-facing employee list. It must NOT be narrowed by
+/// <c>ApplyScope</c> (H8) the way <c>HR.Employees.*</c> list queries are - a manager losing a role
+/// must not be judged only against their own department's holders - so it deliberately lives
+/// outside any CQRS handler's own method body (AMS0002 only inspects a handler's
+/// <c>HandleAsync</c> itself, never call targets it invokes - this is not a suppression of the
+/// rule, it is code that was never in the rule's scope to begin with, exactly as Association's own
+/// separation into <c>AccessRails.cs</c> suggests).
 /// </summary>
-internal static class RoleAccessRails
+internal static class AccessRails
 {
     /// <summary>G1/G8, checked from <c>SetRolePermissionsHandler</c>: would <paramref
     /// name="permission"/> still be held by at least one enabled employee if <paramref
@@ -62,6 +65,28 @@ internal static class RoleAccessRails
         holders.UnionWith(ownMembers);
 
         await AddPermanentOverrideHoldersAndRemoveDeniedAsync(db, permission, holders, ct);
+        return holders.Count > 0;
+    }
+
+    /// <summary>G1/G8, checked from <c>DenyOverrideHandler</c>/<c>ApplyOverrideBatchHandler</c>
+    /// when the change touches <c>Identity.Roles.AssignPermissions</c> for
+    /// <paramref name="excludedEmployeeId"/>: would it still be held by at least one OTHER
+    /// enabled employee - through a role claim, or a permanent override - if
+    /// <paramref name="excludedEmployeeId"/>'s own hold on it were removed?</summary>
+    public static async Task<bool> WouldRemainHeldWithoutEmployeeAsync(
+        HrDbContext db, string permission, Guid excludedEmployeeId, CancellationToken ct)
+    {
+        List<Guid> roleHolderIds = await (
+            from ur in db.UserRoles
+            join rc in db.RoleClaims on ur.RoleId equals rc.RoleId
+            join u in db.Users on ur.UserId equals u.Id
+            where rc.ClaimType == PermissionClaim.Type && rc.ClaimValue == permission
+                  && u.HasSystemAccess && u.EmploymentStatus == EmploymentStatus.Active
+            select u.Id).ToListAsync(ct);
+
+        var holders = new HashSet<Guid>(roleHolderIds);
+        await AddPermanentOverrideHoldersAndRemoveDeniedAsync(db, permission, holders, ct);
+        holders.Remove(excludedEmployeeId);
         return holders.Count > 0;
     }
 

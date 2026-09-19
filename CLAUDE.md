@@ -263,6 +263,38 @@ writing the identical JSON to a real UTF-8 file and sending it via `--data-binar
 which round-trips correctly. Any future session that needs to POST Arabic content by hand: write
 the payload to a file first, never inline it in a shell command.
 
+## H5 corrections to the plan, made while building it
+
+- **`AccessRails.cs`, not `RoleAccessRails.cs`.** H4 named the G1/G8 shared helper after its first
+  consumer; H5 added a permission-override-side check to the same file and renamed it to match
+  Association's own single shared `AccessRails.cs` - several call sites across both Roles and
+  Permissions need the identical "does anyone else still hold this permission" logic.
+- **A second, explicit BR-007 exception: `ResetOverrideCommand` hard-deletes the override row.**
+  Association's own `CLAUDE.md` names this exception explicitly (an override is a recoverable
+  exception record, not the business fact BR-007 protects) - recorded here too, alongside H4's
+  role-claims replace-all.
+- **G1/G8 gap closed, not ported: `ResetOverrideCommand` is now guarded the same way
+  `DenyOverrideCommand` is.** The source only checks "would this leave zero holders of
+  `Identity.Roles.AssignPermissions`" on the deny path, not on reset (a hard delete of a permanent
+  grant has the identical effect). This port checks both. Verified by hand - see PROGRESS.md's H5
+  entry, verification #15.
+- **G6 only gates grants, never denies** - denying a permission beyond what the actor holds is not
+  a lateral-escalation risk (Association's own stated reasoning, carried over unchanged).
+- **Watch for a permission's own `ImpliedBy` chain when picking guard-rail test fixtures.**
+  `HR.Employees.AssignPermissions` is itself `ImpliedBy: "HR.Employees.View"` - an actor holding
+  `AssignPermissions` also effectively holds `View` through implication, which made an early G6
+  test fixture pass when it looked like it should have failed. Not a bug; check
+  `GetPermissionCatalogQuery`'s `impliedBy` field before choosing "a permission the actor doesn't
+  hold" for any future test in this area.
+- **`UserManager.Users`/`GetUsersInRoleAsync` (typed `IQueryable<Employee>`) vs.
+  `HrDbContext.Users` (typed `DbSet<Employee>`) is a real, general way to read across the whole
+  employee table from an admin operation without entering AMS0002's watched shape** - the
+  analyzer's check is a literal type-name match on `DbSet`, not a broader "touches Employee data"
+  check. Used for H4's `GetRoleMembersHandler` and H5's `GetEmployeePermissionPickerHandler`; keep
+  reaching for `UserManager`'s own query surface over a raw `HrDbContext.Users` access whenever an
+  operation is legitimately org-wide (not something H8's `ApplyScope` should narrow) rather than
+  suppressing the analyzer.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

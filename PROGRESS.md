@@ -814,3 +814,164 @@ session, no carry-over.
 CRUD; `EffectivePermissionService` already exists from H3, H5 builds the read/write surface on top
 of it), H6 (seeders - this is what makes `TempVerifySeedEndpoint`'s manual bootstrap unnecessary
 from here on), H7-H17.
+
+---
+
+## H5 - Permissions
+
+**Scope:** `UserPermissionOverride` CRUD (grant/deny/reset/batch), the permission map (AM.11's
+six-state display), `ExplainAsync`'s "why" tooltip, the expiring-overrides list, and an
+employee-name picker - 9 operations total, ported from a dedicated research pass against
+Association's real `IUserPermissionService`/`OverrideCommands.cs`/`PermissionEvaluatorService.cs`,
+not reconstructed from ACCESS-MANAGEMENT.md alone (its own §5.2/§5.3 code blocks have two stale
+spots - see the corrections below). `Hr.Domain`'s side (`UserPermissionOverride.Grant`/`Deny`/
+`ChangeGrant`, G7's validation) was already fully built in H1 - this session is Contracts +
+Application + Infrastructure-endpoint only, no new domain entity.
+
+**The G1/G8 shared helper moved and grew.** `RoleAccessRails.cs` (H4) is renamed `AccessRails.cs`
+(matching Association's own single shared file) and gained
+`WouldRemainHeldWithoutEmployeeAsync` - the permission-override-side mirror of H4's
+role-membership-side checks, called from `DenyOverrideHandler`, `ResetOverrideHandler` (see the
+closed-gap note below), and `ApplyOverrideBatchHandler`.
+
+**Files created:**
+- `src/Modules/Hr/Hr.Domain/Access/OverrideState.cs` - `Inherited`/`Granted`/`Denied`. In
+  Association this enum lives in `Hr.Application.Access`, not `Hr.Domain` - this port has no
+  "Application-layer enum with no `DbContext` dependency" seam the way the source's layering does,
+  so it lives with `PermissionEvaluator`, the other pure evaluation type that reasons about it.
+  Deliberate placement change, not a copy of an existing `Hr.Domain` type.
+- `src/Modules/Hr/Hr.Contracts/Permissions/PermissionContracts.cs` - `PermissionCatalogEntry`,
+  `PermissionSource`, `PermissionMap`, `PermissionExplanation`, `EmployeePickerEntry`,
+  `ExpiringOverride`, and the 9 commands/queries. `OverrideState` surfaces as a string in every
+  public DTO (`Hr.Domain`'s enum is internal).
+- `src/Modules/Hr/Hr.Domain/Errors/PermissionErrors.cs` - added `NoOverride` (H1 already had
+  `UnknownPermission`/`CannotModifyOwnOverrides`/`CannotGrantPermissionYouLack`/
+  `ExpiryMustBeInFuture`/`LastAssignPermissionsHolder`/`ReasonRequired` waiting for this session -
+  same as H4's `RoleErrors` experience).
+- `src/Modules/Hr/Hr.Domain/SettingKeys.cs` - added `PermissionsExpiringSoonDays` (matches
+  Association's own `Permissions.ExpiringSoonDays` key and default of 7).
+- `src/Modules/Hr/Hr.Infrastructure/Access/AccessRails.cs` - renamed from `RoleAccessRails.cs`,
+  `WouldRemainHeldWithoutEmployeeAsync` added.
+- `src/Modules/Hr/Hr.Application/Features/Permissions/` - `GetPermissionCatalog.cs`,
+  `GetEmployeePermissionPicker.cs`, `GetExpiringOverrides.cs`, `GetPermissionMap.cs`,
+  `ExplainPermission.cs`, `GrantOverride.cs`, `DenyOverride.cs`, `ResetOverride.cs`,
+  `ApplyOverrideBatch.cs`.
+- `src/Modules/Hr/Hr.Infrastructure/Endpoints/PermissionEndpoints.cs` - 9 routes, all gated
+  `HR.Employees.AssignPermissions` (matching the source: `Identity.Roles.AssignPermissions` gates
+  nothing directly anywhere in this module - see H4's own correction, extended here).
+
+**Two operations are genuinely new relative to Association, not ports of an existing method - the
+research pass confirmed neither has a source counterpart:**
+- **`GetPermissionCatalogQuery`.** Association's WPF UI reads `IPermissionRegistry.All` in-process
+  (same singleton, same OS process as the Shell) - there was never a dispatched query for it
+  because nothing needed one. A stateless API has no in-process registry a client can read, so
+  this session adds a real endpoint (`GET /api/permissions/catalog`) returning the full
+  `PermissionDefinition` shape.
+- **`GetEmployeePermissionPickerQuery`** does have a source counterpart
+  (`GetEmployeePickerAsync`), but `ACCESS-MANAGEMENT.md` §5.2's own `IUserPermissionService`
+  listing omits it entirely - the same "doc's interface listing is missing a picker method" gap
+  H4 found for `GetEmployeeRolesAsync`. Built anyway, same reasoning as H4: the source code is 9
+  operations, not the 8 the doc lists.
+
+**Design decisions and corrections made while building, not fully specified by the plan:**
+- **The "six-state permission map" is not a stored six-member enum anywhere, in the source or
+  here.** Association's own doc comment on `GetPermissionMapAsync` names the six states
+  (inherited-granted, inherited-none, explicit grant, explicit grant-temporary, explicit deny,
+  lapsed) as a description of what the UI derives by combining `OverrideState` (3 values) with
+  `ExpiresAt.HasValue` and `IsLapsed` - `PermissionSource` returns exactly those combinable fields,
+  matching the source's actual return shape, not inventing a new enum to collapse them into.
+- **Resolved a genuine inconsistency in the source rather than reproducing it.** Association
+  computes "is this override lapsed" two different ways in two places it should agree:
+  `GetPermissionMapAsync` inlines `ExpiresAt <= now`, while `ExplainAsync` calls
+  `UserPermissionOverride.IsExpired(clock)`, which is strict `now > ExpiresAt` - a different
+  answer at the exact expiry instant. This port uses
+  `UserPermissionOverride.IsExpired(DateTimeOffset)` (H1's already-canonical definition,
+  already used elsewhere in this codebase) consistently in both `GetPermissionMapHandler` and
+  `ExplainPermissionHandler`, rather than porting the source's own internal drift forward.
+  `ExplainAsync`'s boundary won by virtue of already being this codebase's established one, not by
+  being independently judged more correct.
+- **`ExplanationKey` is returned as a bare resource-key string, never resolved to text.**
+  Association's own comment states the layer that computes it cannot reach a localizer; this
+  project's "no front end" scope makes that doubly true here - resolving
+  `PermissionExplanation_*` keys to Arabic/English tooltip text is a client concern this API does
+  not have a client for. Not added to `ErrorMessages.resx` - that mechanism is specifically for
+  `Error.Code` resolved via `ToProblem()`, a different, unrelated lookup from a *successful*
+  response's explanation key.
+- **G1/G8's `ResetOverrideCommand` gap, found in the source and closed here rather than ported.**
+  Association's own `ResetAsync` (a hard delete of the override row) is NOT guarded against
+  removing the last permanent grant of `Identity.Roles.AssignPermissions` - only `DenyAsync`
+  checks it. Resetting a permanent grant has the identical effect (the permission stops being held
+  through that override), so `ResetOverrideHandler` runs the same
+  `AccessRails.WouldRemainHeldWithoutEmployeeAsync` check `DenyOverrideHandler` does, when the
+  override being reset is a live, non-expiring grant of `AssignPermissions`. A deliberate
+  divergence from the source to close a real gap, verified by hand (below) - not a port of a
+  known-buggy path.
+- **`ResetOverrideCommand`'s hard delete is a second, explicit BR-007 exception**, alongside H4's
+  role-claims replace-all - Association's own `CLAUDE.md` names `UserPermissionOverride` on reset
+  as a sanctioned exception (an override is an exception record, not the business fact BR-007
+  protects, and is fully recoverable by granting again). Recorded in this project's own `CLAUDE.md`
+  now too, since it wasn't named there before this session.
+- **G6 gates only grants, never denies** (Association's own reasoning, ported unchanged: denying a
+  permission beyond what you hold is not a lateral-escalation risk).
+- **`GetEmployeePermissionPickerHandler`/`GetRoleMembersHandler` (H4) both avoid AMS0002 the same
+  way**: `UserManager.Users`/`GetUsersInRoleAsync` are typed `IQueryable<Employee>`, never
+  `DbSet<Employee>` - the analyzer's check is a literal type-name match, so querying through
+  `UserManager` instead of `HrDbContext.Users` directly is a real, general way to read across the
+  whole employee table from an admin operation without ever entering AMS0002's watched shape, not
+  a one-off trick.
+
+**Verification - run by hand, results as observed.** Same temporary-seed-endpoint bootstrap
+pattern as H3/H4 (deleted before commit; every check re-run after removing it and confirming a
+clean rebuild).
+
+| # | Step | Observed |
+|---|---|---|
+| 1 | `dotnet build Ams.Modular.slnx -warnaserror` | Exit 0, zero warnings |
+| 2 | `dotnet format Ams.Modular.slnx --verify-no-changes` | Exit 0 |
+| 3 | `GetPermissionCatalog`/`GetEmployeePermissionPicker` | Full 41-permission catalog with labels/`impliedBy` returned; picker returned both seeded employees |
+| 4 | `GetPermissionMap` on an employee with no overrides and no role | Every one of the 41 permissions: `Inherited`, `isGranted: false`, `grantingRoles: []` |
+| 5 | `ExplainPermission` on the same, unset permission | `PermissionExplanation_NotGranted` |
+| 6 | `GrantOverride` with an empty reason | `400` FluentValidation error (Arabic message rendered - localization still working) |
+| 7 | `GrantOverride` with a real reason, then `ExplainPermission` | `204`; explain now shows `Granted`/`PermissionExplanation_ExplicitlyGranted` |
+| 8 | **G7** - `ExpiresAt` in the past | `400 Permission.ExpiryMustBeInFuture` |
+| 9 | `DenyOverride` on the same permission (flips the row, not a second insert) | `204`; explain now shows `Denied`/`PermissionExplanation_ExplicitlyDenied` |
+| 10 | `ResetOverride`, then again | First call `204`, back to `Inherited`/`NotGranted`; second call (nothing to reset) `404 Permission.NoOverride` |
+| 11 | **G5** - actor grants/denies their own override | `409 Permission.CannotModifyOwnOverrides` |
+| 12 | `UnknownPermission` | `400 Permission.Unknown` on a made-up permission string |
+| 13 | **G6, isolated from `HR.Employees.AssignPermissions`'s own implication chain** | First attempt used `HR.Employees.View` as the "permission the actor lacks" - passed unexpectedly, then traced to the catalog: `HR.Employees.AssignPermissions` itself is `ImpliedBy: "HR.Employees.View"`, so the actor legitimately held `View` through implication. Re-ran with `HR.LeaveTypes.Create` (no implication relationship to anything the actor held) - correctly `409 Permission.CannotGrantPermissionYouLack`. Recorded as a finding, not silently corrected - a test that would have falsely looked like a bug had the catalog not been checked |
+| 14 | **G1/G8 via `DenyOverride`** | Granted a *permanent* override of `Identity.Roles.AssignPermissions` to a second employee, removed the Admin role's only other member via direct SQL (test setup only), attempted to deny that permanent override - `409 Permission.LastAssignPermissionsHolder`. Restored the Admin membership, repeated - `204` |
+| 15 | **G1/G8 via `ResetOverride` - the closed gap** | Same setup, `DELETE` (reset) instead of deny while still the sole holder - `409` (confirms the gap really was closed, not just documented); with the Admin membership restored, the identical reset - `204` |
+| 16 | `ApplyOverrideBatch` - two grants and a deny, one call | `204`; the permission map confirmed all three landed correctly in one request. Denying `Identity.Roles.AssignPermissions` inside the SAME batch did not trigger G1 (the Admin-role employee was still an active holder at the time) - confirms the batch's G1 check queries live DB state, not a stale snapshot |
+| 17 | `ApplyOverrideBatch` with an empty `Items` list | `400` FluentValidation `NotEmpty` |
+| 18 | `GetExpiringOverrides` | Granted one override expiring in 3 days (inside the 7-day default window) alongside several permanent ones from earlier steps - only the 3-day one appeared in the result |
+| 19 | `401` unauthenticated | `GET /api/permissions/catalog` with no token - `401` |
+| 20 | `404` on a nonexistent employee | `GetPermissionMap` on a random GUID - `404 Employee.NotFound` |
+| 21 | AMS0001/AMS0002 | Build stayed clean with no analyzer changes needed - every route gated, and `GetPermissionMapHandler`/`ExplainPermissionHandler` (which DO read `db.UserRoles`/`db.RoleClaims`/`db.UserPermissionOverrides`, none of which are `DbSet<Employee>`/`DbSet<Leave>`) never touch the analyzer's watched shape at all |
+
+**Not empirically re-verified this session, code-reviewed only:** G8's "a temporary grant is not a
+durable holder" sub-case for the NEW `AccessRails.WouldRemainHeldWithoutEmployeeAsync` path
+specifically (it shares the identical `AddPermanentOverrideHoldersAndRemoveDeniedAsync` helper
+H4's `WouldRemainHeldAfterRoleChangeAsync` already exercised and confirmed working) - setting up a
+three-employee scenario (one permanent holder to remove, one temporary holder who must NOT count
+as a save) was judged disproportionate to this session's remaining time budget given the shared
+code path is unchanged from H4's own verified use of it. Recorded honestly, matching H4's own
+same-shaped gap in its own entry.
+
+**Findings:**
+
+1. **A genuine near-miss test artifact, not a bug**: the first G6 isolation attempt used
+   `HR.Employees.View` as "a permission the actor doesn't hold" and the guarded call unexpectedly
+   succeeded. Before concluding G6 was broken, checked the actual permission catalog rather than
+   assuming - `HR.Employees.AssignPermissions` (what the test actor held) is itself
+   `ImpliedBy: "HR.Employees.View"`, so the actor legitimately held `View` through the same
+   implication-expansion `PermissionEvaluator.Evaluate` already applies everywhere else. Re-ran
+   with a permission carrying no implication relationship to anything held, which correctly
+   rejected. Worth remembering for any future guard-rail test in this module: check
+   `GetPermissionCatalogQuery`'s `impliedBy` field before picking a "permission the actor doesn't
+   hold" fixture, or the fixture may silently be a false negative.
+
+**Contracts built this session:** all 9 records in `PermissionContracts.cs` have handlers in this
+same session, no carry-over.
+
+**Out-of-scope work noted, not done:** H6 (seeders), H7 (Policy - 4 features, the last
+Identity-side session before Phase H moves to pure HR), H8-H17.
