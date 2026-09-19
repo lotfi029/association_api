@@ -433,6 +433,24 @@ Manager filling in a new hire's job title shouldn't need Settings access) and ad
   against there, and no antiforgery concept either. Recorded here so a later session doesn't go
   looking for a WBF equivalent that was never going to exist.
 
+## H14 corrections to the plan, made while building it
+
+- **WBF's own LeaveTypes admin surface has 3 real operations (Create/Update/GetList), not the
+  plan's 4** - no `GetLeaveTypeQuery`/GetById and no Delete/Deactivate command exist anywhere in
+  the source (`IsActive` travels with `Update` - no separate soft-delete column, no second
+  permission). The 4th operation this session built (GetById) rests on a DIFFERENT, weaker
+  foundation than a WBF citation: this project's own H9 precedent (JobTitle/ContractType each got
+  a GetById beyond WBF's own shape there too). Not the same class of error as Roles (8→10) or
+  Policy (4→2) - those were outright miscounts with no supporting precedent anywhere in this
+  codebase; this one is a deliberate, precedent-based extension, recorded as such rather than
+  presented as a literal source citation.
+- **`LeaveType.NameAr` uniqueness is a real, caller-side check** (`LookupErrors.NameTaken`,
+  H14) - `Hr.Domain.LeaveType`'s own H1 doc comment already said "uniqueness is validated by the
+  caller, not here," three sessions before anything actually checked it. **H9's JobTitle/
+  ContractType handlers have no equivalent check at all** - a real, now-documented gap in already-
+  committed H9 code, left alone (out of H14's scope to retouch it) rather than silently assumed to
+  behave the same way LeaveType now does.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

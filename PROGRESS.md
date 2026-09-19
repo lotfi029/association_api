@@ -1741,3 +1741,83 @@ this same session, no carry-over.
 only upload/remove, and the research pass found no equivalent named operation in the source either
 (the WPF app reads bytes off disk directly for display, which has no web-API analogue in scope
 here). H14 (LeaveTypes CRUD, 4 features), H15-17 (Leaves, 11 features).
+
+---
+
+## H14 - LeaveTypes CRUD
+
+**Scope:** Create, Update, GetList, plus GetById - 4 operations, matching the plan's own count, but
+**not** a 1:1 port of WBF's own LeaveTypes admin surface, which has only 3 real operations
+(Create/Update/GetList - confirmed by a dedicated research pass: no `GetLeaveTypeQuery`/GetById
+exists anywhere in the source for LeaveTypes, and no Delete/Deactivate command exists either -
+`IsActive` travels with `Update`, the source's own explicit design, already baked into this
+project's H1-built `Hr.Domain.LeaveType.Update` before this session ever started). The 4th
+operation (GetById) is added on this project's own H9 precedent instead - JobTitle/ContractType
+each got a GetById beyond WBF's own shape there too - not a fabrication the way the plan's Roles
+(8, real is 10) and Policy (4, real is 2) placeholder counts were; explicitly flagged as an
+inference from in-project precedent rather than a literal WBF citation, per the research pass's own
+finding.
+
+**A real finding, not left ambiguous: `Hr.Domain.LeaveType`'s own H1 doc comment already says
+"NameAr uniqueness is validated by the caller, not here."`** The research pass confirmed the
+source's real mechanism this refers to - `LeaveTypeService.CheckNameTakenAsync`, a query-time
+check against `NameAr` only, no DB unique index either side - and it is ported here
+(`LookupErrors.NameTaken`, checked in both `CreateLeaveTypeHandler` and `UpdateLeaveTypeHandler`,
+the latter excluding the row's own id). **This diverges from H9's own JobTitle/ContractType
+handlers, which have no uniqueness check at all** - a real, now-documented gap in H9's own code,
+left as H9 built it (out of this session's scope to retouch already-verified, committed code) but
+recorded here so a future session doesn't assume JobTitle/ContractType and LeaveType behave
+identically: LeaveType has a caller-side uniqueness check that H1 always intended (the doc comment
+predates this session by three sessions) and H9's own lookups do not.
+
+**Files created:**
+- `src/Modules/Hr/Hr.Contracts/LeaveTypes/LeaveTypeContracts.cs` (new) - `LeaveTypeSummary`,
+  `GetLeaveTypesQuery`, `GetLeaveTypeQuery`, `CreateLeaveTypeCommand`, `UpdateLeaveTypeCommand`.
+- `src/Modules/Hr/Hr.Domain/Errors/LookupErrors.cs` (extended) - `NameTaken`.
+- `src/Modules/Hr/Hr.Application/Features/LeaveTypes/` - `GetLeaveTypes.cs` (both the list and
+  GetById handlers, matching H9's `GetJobTitles.cs` one-file-per-noun shape), `CreateLeaveType.cs`,
+  `UpdateLeaveType.cs`.
+- `src/Modules/Hr/Hr.Infrastructure/Endpoints/LeaveTypeEndpoints.cs` (new) - 4 routes, gated on the
+  dedicated `HR.LeaveTypes.View/Create/Update` constants (already declared since H1) rather than
+  H9's borrowed `Settings.*` - LeaveTypes has its own permission group, JobTitle/ContractType do
+  not (H1's ruling on that FR §4.1 gap, unchanged).
+- No new migration - `hr.leave_types` and its EF configuration have existed since H2; H14 only
+  adds handlers/endpoints over an already-modeled, already-seeded (H6) table.
+
+**Verification - run by hand, results as observed.** Against the real H6-seeded admin and the
+5 H6-seeded default leave types.
+
+| # | Step | Observed |
+|---|---|---|
+| 1 | `dotnet build Ams.Modular.slnx -warnaserror` | Exit 0, zero warnings |
+| 2 | `dotnet format Ams.Modular.slnx --verify-no-changes` | Exit 0 |
+| 3 | `GET /api/leave-types` | `200`, all 5 seeded rows, correctly Arabic-collation-sorted, "Day Off" correctly shows `requiresApproval: false` |
+| 4 | `GET /api/leave-types/1` | `200`, full detail |
+| 5 | `GET /api/leave-types/999` (nonexistent) | `404 LeaveType.NotFound` |
+| 6 | Create a new leave type | `201` with a new id |
+| 7 | Create with a duplicate `NameAr` | `409 LeaveType.NameTaken` |
+| 8 | Create with a negative `AnnualBalanceDays` | `400`, FluentValidation's own default message, automatically resolved to Arabic by `CurrentUICulture` with no custom `.WithMessage()` needed |
+| 9 | Update (change balance, set `IsActive: false`) | `204`; DB confirms the new balance and `IsActive=false` |
+| 10 | Update a nonexistent id | `404 LeaveType.NotFound` |
+| 11 | Update one row to the exact `NameAr` of a DIFFERENT existing row | `409 LeaveType.NameTaken` - cross-row collision correctly caught |
+| 12 | Update a row to its OWN unchanged `NameAr` | `204` - confirms the uniqueness check's self-exclusion (`l.Id != command.Id`) works, not a false positive against itself |
+| 13 | A Manager-role caller (holds no `LeaveTypes.*` permission at all, confirmed from the seeded default claims) attempts Create | `403` |
+| 14 | Same caller attempts the list `GET` | `403` |
+| 15 | Unauthenticated `GET` | `401` |
+
+**Testing-methodology note, re-confirmed, not a new finding:** two of the Arabic-name payloads in
+steps 6/9 above were sent inline via the Bash tool's `curl -d '...'` and, exactly as CLAUDE.md's
+H4 note predicts, landed corrupted (`?????`) in the database - confirmed via direct `psql` query,
+not assumed. Re-verified clean immediately after by writing the identical payload to a real UTF-8
+file and sending it with `--data-binary @file` instead (`إجازة وضع` / "Maternity Leave" round-tripped
+exactly). The two corrupted rows (ids 6 and 1's renamed `NameAr`) are harmless leftover local dev
+data, not a product defect - left in place rather than cleaned up, consistent with this project's
+own precedent of leaving hand-verification test data in the local dev database (H8's `SCOPE-*`
+employees, H11's test employees) rather than adding cleanup work with no functional benefit.
+
+**Contracts built this session:** all 4 records in `LeaveTypeContracts.cs` have handlers in this
+same session, no carry-over.
+
+**Out-of-scope work noted, not done:** H15-17 (Leaves - Request/Create/Get/GetList/GetMyLeaves,
+Approve/Reject/Cancel with the documented `ApplyScope` carve-out for Cancel, GetBalances/
+OverrideBalance/RecalculateBalance - 11 features).
