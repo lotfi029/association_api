@@ -16,8 +16,10 @@ namespace Hr.Infrastructure.Seeding;
 /// <para>
 /// <b>Additive, never removes existing claims outright - but re-asserts every default on every
 /// boot, including ones an admin has since revoked via <c>SetRolePermissionsCommand</c> (H4).</b>
-/// Confirmed by hand in H6 (see PROGRESS.md): revoking <c>HR.LeaveTypes.Create</c> from the HR
-/// role, restarting, and finding it restored. The seeder cannot tell "never granted" from
+/// Confirmed by hand in H6 (see PROGRESS.md): revoking a default HR-role permission (originally
+/// <c>HR.LeaveTypes.Create</c>, removed by LEAVE-2 - the mechanism, not the example, is what
+/// matters and is unchanged), restarting, and finding it restored. The seeder cannot tell "never
+/// granted" from
 /// "deliberately removed" - it only diffs the desired default set against what currently exists,
 /// exactly matching Association's own seeder (its "never re-added" is true only in the narrow
 /// sense that an EXISTING claim is never touched; a REMOVED one is indistinguishable from a

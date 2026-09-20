@@ -1,8 +1,10 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
-using FluentValidation;
 using Hr.Contracts;
 using Hr.Contracts.Leaves;
+using Hr.Domain.Enums;
+using Hr.Domain.Errors;
+using Hr.Domain.Identity;
 using Hr.Infrastructure;
 using Hr.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
@@ -10,47 +12,70 @@ using SharedKernel;
 
 namespace Hr.Application.Features.Leaves;
 
-internal sealed class GetEmployeeLeaveBalancesValidator : AbstractValidator<GetEmployeeLeaveBalancesQuery>
-{
-    public GetEmployeeLeaveBalancesValidator()
-    {
-        RuleFor(q => q.EmployeeId).NotEmpty();
-        RuleFor(q => q.Year).GreaterThan((short)2000);
-    }
-}
-
 /// <summary>
-/// HR.Leaves.View. Scoped via the <see cref="Domain.Identity.Employee"/> <c>ApplyScope</c>
-/// overload against <c>HR.Employees.View</c>, not a <c>Leave</c>-shaped scope - matches the
-/// source's own real `GetEmployeeBalancesAsync` exactly, confirmed by a dedicated research pass:
-/// `LeaveBalance` has no `Employee` navigation property to hang a dedicated `ApplyScope` overload
-/// on, and "which employees' balances can I see" is the same question every `Employees.View`-
-/// scoped read already answers. An out-of-scope employee resolves to an EMPTY LIST here, not
-/// `NotFound` - matches the source's own documented choice exactly (confirmed by research, not the
-/// usual by-id masking convention this module otherwise follows).
+/// LEAVE-2: rewritten in place (kept the file/class name rather than deleting it) - this used to
+/// be the deleted per-leave-type balance list; it is now <c>GET /api/leaves/summary/{employeeId}</c>,
+/// the drawer C7 asks for: the same totals as one <see cref="LeaveSummaryRow"/>, plus the
+/// employee's full request history. HR.Leaves.View, scoped like <see cref="GetLeaveSummaryHandler"/>
+/// against <see cref="Employee"/> (not <see cref="LeaveRequest"/> - "which employees can I see"
+/// is the same question <c>Employees.View</c>-scoped reads already answer, and there is no single
+/// leave request here to scope against). An out-of-scope <c>employeeId</c> resolves to
+/// <see cref="EmployeeErrors.NotFound"/>, matching every other scoped by-id read.
 /// </summary>
-internal sealed class GetEmployeeLeaveBalancesHandler(HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext)
-    : IQueryHandler<GetEmployeeLeaveBalancesQuery, IReadOnlyList<LeaveBalanceItem>>
+internal sealed class GetEmployeeLeaveBalancesHandler(
+    HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
+    : IQueryHandler<GetEmployeeLeaveSummaryQuery, EmployeeLeaveSummaryDetail>
 {
-    public async Task<Result<IReadOnlyList<LeaveBalanceItem>>> HandleAsync(
-        GetEmployeeLeaveBalancesQuery query, CancellationToken ct = default)
+    public async Task<Result<EmployeeLeaveSummaryDetail>> HandleAsync(GetEmployeeLeaveSummaryQuery query, CancellationToken ct = default)
     {
-        bool inScope = await db.Users
-            .ApplyScope(currentUser, employeeContext, HrPermissions.Employees.View)
-            .AnyAsync(e => e.Id == query.EmployeeId, ct);
-        if (!inScope)
+        Employee? employee = await db.Users
+            .ApplyScope(currentUser, employeeContext, HrPermissions.Leaves.View)
+            .FirstOrDefaultAsync(e => e.Id == query.EmployeeId, ct);
+        if (employee is null)
         {
-            return Result.Success<IReadOnlyList<LeaveBalanceItem>>([]);
+            return Result.Failure<EmployeeLeaveSummaryDetail>(EmployeeErrors.NotFound);
         }
 
-        List<LeaveBalanceItem> items = await db.LeaveBalances
-            .Where(b => b.EmployeeId == query.EmployeeId && b.Year == query.Year)
-            .Join(db.LeaveTypes, b => b.LeaveTypeId, t => t.Id, (b, t) => new { b, t })
-            .OrderBy(x => x.t.NameAr)
-            .Select(x => new LeaveBalanceItem(
-                x.b.LeaveTypeId, x.t.NameAr, x.b.Year, x.b.EntitledDays, x.b.UsedDays, x.b.EntitledDays - x.b.UsedDays))
+        var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+        short year = (short)today.Year;
+        DateOnly yearStart = new(year, 1, 1);
+        DateOnly yearEnd = new(year, 12, 31);
+        DateOnly monthStart = new(today.Year, today.Month, 1);
+        DateOnly monthEnd = monthStart.AddMonths(1).AddDays(-1);
+
+        decimal entitlement = await LeavePolicyValidation.ReadEntitlementAsync(db, query.EmployeeId, year, ct);
+        LeavePolicySettings policy = await LeavePolicyValidation.ReadPolicyAsync(db, ct);
+
+        decimal annualUsed = await db.LeaveRequests
+            .Where(r => r.EmployeeId == query.EmployeeId && r.Kind == LeaveKind.AnnualVacation && r.Status == LeaveRequestStatus.Approved
+                && r.StartDate >= yearStart && r.StartDate <= yearEnd)
+            .SumAsync(r => (decimal?)r.Days, ct) ?? 0m;
+
+        decimal unpaidDays = await db.LeaveRequests
+            .Where(r => r.EmployeeId == query.EmployeeId && r.Kind == LeaveKind.UnpaidVacation && r.Status == LeaveRequestStatus.Approved
+                && r.StartDate >= yearStart && r.StartDate <= yearEnd)
+            .SumAsync(r => (decimal?)r.Days, ct) ?? 0m;
+
+        decimal permissionHours = await db.LeaveRequests
+            .Where(r => r.EmployeeId == query.EmployeeId && r.Kind == LeaveKind.HourlyPermission && r.Status == LeaveRequestStatus.Approved
+                && r.StartDate >= monthStart && r.StartDate <= monthEnd)
+            .SumAsync(r => (decimal?)r.Hours, ct) ?? 0m;
+
+        int pendingCount = await db.LeaveRequests.CountAsync(r => r.EmployeeId == query.EmployeeId && r.Status == LeaveRequestStatus.Pending, ct);
+
+        List<LeaveRequestSummary> history = await db.LeaveRequests
+            .Where(r => r.EmployeeId == query.EmployeeId)
+            .OrderByDescending(r => r.RequestedAt)
+            .Select(r => new LeaveRequestSummary(
+                r.Id, r.EmployeeId, employee.FirstNameAr + " " + employee.LastNameAr, r.Kind.ToString(),
+                r.StartDate, r.EndDate, r.StartTime, r.EndTime, r.Days, r.Hours, r.Reason, r.Status.ToString(),
+                r.RequestedBy, r.RequestedAt, r.DecisionReason))
             .ToListAsync(ct);
 
-        return Result.Success<IReadOnlyList<LeaveBalanceItem>>(items);
+        return Result.Success(new EmployeeLeaveSummaryDetail(
+            employee.Id, employee.FirstNameAr + " " + employee.LastNameAr,
+            annualUsed, entitlement, entitlement - annualUsed,
+            unpaidDays, permissionHours, policy.MaxHoursPerMonth,
+            pendingCount, history));
     }
 }

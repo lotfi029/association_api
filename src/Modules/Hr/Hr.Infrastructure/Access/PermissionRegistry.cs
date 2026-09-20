@@ -4,7 +4,8 @@ using Hr.Domain.Access;
 namespace Hr.Infrastructure.Access;
 
 /// <summary>
-/// The concrete <see cref="IPermissionRegistry"/> for this module's 41 constants, built once and
+/// The concrete <see cref="IPermissionRegistry"/> for this module's 38 constants (LEAVE-2/C8:
+/// down from 41 - see <see cref="HrPermissions"/>'s own doc comment), built once and
 /// held as a singleton (see <c>HrModule.Register</c>). With one module in this solution there is
 /// no cross-module catalog to sync into - this class simply enumerates
 /// <see cref="HrPermissions"/>/<see cref="IdentityPermissions"/>/<see cref="SettingsPermissions"/>
@@ -60,11 +61,7 @@ internal sealed class PermissionRegistry : IPermissionRegistry
             Def(HrPermissions.Leaves.Approve, "HR", "Leaves", "Approve", "الموافقة على إجازة", isDangerous: true, impliedBy: HrPermissions.Leaves.View),
             Def(HrPermissions.Leaves.Reject, "HR", "Leaves", "Reject", "رفض إجازة", isDangerous: true, impliedBy: HrPermissions.Leaves.View),
             Def(HrPermissions.Leaves.Cancel, "HR", "Leaves", "Cancel", "إلغاء إجازة"),
-            Def(HrPermissions.Leaves.OverrideBalance, "HR", "Leaves", "OverrideBalance", "تجاوز رصيد الإجازات", isDangerous: true, impliedBy: HrPermissions.Leaves.View),
-
-            Def(HrPermissions.LeaveTypes.View, "HR", "LeaveTypes", "View", "عرض أنواع الإجازات"),
-            Def(HrPermissions.LeaveTypes.Create, "HR", "LeaveTypes", "Create", "إنشاء نوع إجازة"),
-            Def(HrPermissions.LeaveTypes.Update, "HR", "LeaveTypes", "Update", "تعديل نوع إجازة", impliedBy: HrPermissions.LeaveTypes.View),
+            Def(HrPermissions.Leaves.SetEntitlement, "HR", "Leaves", "SetEntitlement", "تحديد رصيد الإجازة", isDangerous: true, impliedBy: HrPermissions.Leaves.View),
 
             Def(IdentityPermissions.Roles.View, "Identity", "Roles", "View", "عرض الأدوار"),
             Def(IdentityPermissions.Roles.Create, "Identity", "Roles", "Create", "إنشاء دور"),
@@ -82,10 +79,10 @@ internal sealed class PermissionRegistry : IPermissionRegistry
             Def(SettingsPermissions.Update, "Settings", "Settings", "Update", "تعديل الإعدادات", isDangerous: true, impliedBy: SettingsPermissions.View),
         ];
 
-        if (_all.Count != 41)
+        if (_all.Count != 38)
         {
             throw new InvalidOperationException(
-                $"PermissionRegistry declared {_all.Count} permissions; CLAUDE.md's corrected count is 41. "
+                $"PermissionRegistry declared {_all.Count} permissions; LEAVE-2/C8's corrected count is 38. "
                 + "Fix the mismatch before this ships - a wrong count here means either a missing constant "
                 + "or a duplicate.");
         }

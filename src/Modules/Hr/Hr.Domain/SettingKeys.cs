@@ -32,4 +32,16 @@ internal static class SettingKeys
     /// <summary>H13: matches Association's own <c>Files.AllowedExtensions</c> key/default
     /// (<c>.pdf,.jpg,.jpeg,.png</c>) - comma-separated, applies to contracts only.</summary>
     public const string FilesAllowedExtensions = "Files.AllowedExtensions";
+
+    /// <summary>LEAVE-2/C1: the longest single hourly-permission request, in hours. No WBF
+    /// equivalent - a new policy for the rebuilt leave domain, per the owner's own spec.</summary>
+    public const string LeavePermissionMaxHoursPerRequest = "Leave.Permission.MaxHoursPerRequest";
+
+    /// <summary>LEAVE-2/C1: total hourly-permission hours an employee may use per calendar
+    /// month.</summary>
+    public const string LeavePermissionMaxHoursPerMonth = "Leave.Permission.MaxHoursPerMonth";
+
+    /// <summary>LEAVE-2/C1: the annual entitlement applied to every employee who has no
+    /// <see cref="EmployeeLeaveEntitlement"/> row of their own for the year in question.</summary>
+    public const string LeaveAnnualDefaultDays = "Leave.Annual.DefaultDays";
 }

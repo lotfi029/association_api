@@ -2435,3 +2435,184 @@ make even temporarily than the three write permissions already tested, and all t
 same `ScopeGuard.EnsureInScopeAsync` already proven directly (self-bypass, in-scope, out-of-scope)
 against the write handlers. Re-deriving the permission grant to test byte-identical wiring a second
 time was judged not worth the risk of touching `AssignPermissions` even temporarily.
+
+---
+
+## LEAVE-2 - rebuild leave domain as vacations, unpaid leave and hourly permissions
+
+**Scope:** Part C of `HR-MODULE-REMEDIATION-PROMPT.md`. Deletes the leave-type/per-day-row/
+cached-balance domain (`LeaveType`, `Leave`, `LeaveDay`, `LeaveBalance`,
+`LeaveBalanceCalculator`, `WorkingDayPolicy` and its two companions, `HalfDay`) and rebuilds leave
+entirely as two entities - `LeaveRequest` (one of three `LeaveKind`s: annual vacation, unpaid
+vacation, hourly permission) and `EmployeeLeaveEntitlement` (an optional per-employee/year
+override) - with every total derived live at read time. No cached column, no refresh service, no
+recalculate endpoint - the review's H-3 (auto-approved leave never debiting the balance) and M-1
+(lost update under concurrent approvals) both existed only because `UsedDays` was a cached column;
+deriving the totals removes the whole class of bug rather than fixing either instance.
+
+**Blocked on the owner's own answer before any code was written (W1):** a leave spanning a year
+boundary now charges its full `Days` against `StartDate`'s year, with no split the deleted
+`LeaveBalanceCalculator` used to do. Surfaced as a real behaviour change (a 28 Dec-6 Jan request
+now exhausts the OLD year's balance, leaving the new year's untouched) and confirmed by the owner
+before Part C began, not decided unilaterally.
+
+### C1/C8 - settings and permissions
+
+Three new `Setting` rows under a new `"Leave"` category (`Leave.Permission.MaxHoursPerRequest`=4,
+`Leave.Permission.MaxHoursPerMonth`=12, `Leave.Annual.DefaultDays`=21), read/written through
+`GET`/`PUT /api/leaves/policy`, gated `Settings.View`/`.Update`, matching the established Policy
+feature's own shape exactly. Permissions 41 -> 38: the three `HR.LeaveTypes.*` constants removed
+with the entity; `HR.Leaves.OverrideBalance` renamed to `HR.Leaves.SetEntitlement` since the
+rebuilt domain has no approve-over-budget escape hatch anymore (C5's approve-time re-check is
+unconditional) - the permission now gates exactly one thing, the entitlement override.
+`PermissionRegistry`'s own hard-assert count updated to 38; confirmed the app still boots (the
+guard throws otherwise) and the seeded role claims show exactly the 8 `HR.Leaves.*` permissions
+expected, no `HR.LeaveTypes.*`, no `OverrideBalance`.
+
+### C2/C6 - the entities and the overlap guarantee
+
+`LeaveRequest.Create` does structural validation only (same-day/both-times/end-after-start for an
+hourly permission, a non-inverted range with no times for a vacation) and computes `Days`/`Hours` -
+the POLICY checks (hourly caps, annual balance) need a Settings read and an aggregate query, which
+this pure type cannot do, so they live in `LeavePolicyValidation`, called by the handler both at
+request time and, unconditionally, again at approve time (C5) - there is no override-at-approve
+escape hatch in the rebuilt domain, a deliberate simplification from the deleted domain's
+`OverrideBalance`-gated approve path, not an oversight (no field for it either - `Leave
+.BalanceOverridden` has no successor on `LeaveRequest`).
+
+C6's two GiST `EXCLUDE` constraints (raw SQL in the C11 migration, `btree_gist`) replace the
+deleted `leave_days` filtered unique index as the real non-overlap backstop - a read-then-write
+pre-check alone is never trusted as sufficient (this project's own standing rule). **A real bug,
+found only by deliberately removing the pre-check and re-running, not by reading the code:** the
+first cut caught SQLSTATE `23505` (unique_violation, correct for the deleted domain's per-day
+index) on the exclusion-constraint violation, copied verbatim from the old catch clause. A GiST
+`EXCLUDE` constraint actually raises `23P01` (exclusion_violation) - a different SQLSTATE
+entirely. With the pre-check removed for verification, the mismatch let the exception escape
+uncaught as a bare `500` instead of `Leave.Overlap`. Fixed (`23P01`), then the whole cycle repeated
+to confirm the corrected catch alone (pre-check still off) returns `Leave.Overlap` cleanly, then
+the pre-check restored and confirmed green - see the verification table below, row 6, for the
+full observed sequence of both attempts.
+
+### C7 - endpoints, and the one to get right
+
+The 11 routes from the owner's own table, no more (no single-request `GetById` - unlike H9/H14/
+H15's own beyond-WBF precedent, this domain's endpoint list is the owner's own spec, not a port
+question, and a `GetById` is not one of the 11). `GET /api/leaves/summary` projects straight from
+a scoped `Employee` queryable to `LeaveSummaryRow` via five correlated subqueries in one `Select` -
+one SQL statement, confirmed by reading the actual generated SQL in the Serilog log (a single
+`Executed DbCommand` entry, not N+1). **Genuinely linear in employees, not constant - the honest
+claim, not "one statement" alone (W2):** `EXPLAIN (ANALYZE, BUFFERS)` against the live seeded data
+shows `loops=5` on every one of the five subplans (5 in-scope employees in the test fixture) -
+confirmed the row-count/loop-count directly rather than assuming from the statement count. At this
+project's own stated data volume ("a handful of requests per employee per year") the whole query
+executed in 0.856ms with single-digit buffer hits per subplan; two of the five subplans
+(`AnnualUsed`/`UnpaidDays`/`PermissionHours`) were served by the C6 exclusion constraints' own GiST
+indexes rather than the `(EmployeeId, Kind, Status, StartDate)` btree index added for them - the
+planner's own cost-based choice, not something forced. `GetEmployeeLeaveBalances.cs` and
+`OverrideLeaveBalance.cs` were rewritten in place (kept the file names, per the plan's own
+instruction) rather than deleted - the former is now the per-employee drawer
+(`GET /api/leaves/summary/{employeeId}`), the latter is now `SetEntitlementHandler`.
+
+### R2 - the entitlement endpoint does not reproduce review finding H-2
+
+H-2: the deleted `OverrideLeaveBalance` scoped against `Employees.View` while its endpoint gated
+on a *different* permission (`Leaves.OverrideBalance`), so an actor holding the gate but not
+`Employees.View`, with no managed departments, fell into `ApplyScope`'s self-only branch and could
+raise their own entitlement. The rebuilt `PUT /api/employees/{id}/leave-entitlement` has the
+identical shape (gated `HR.Leaves.SetEntitlement`, scoped `Employees.View`) - closed with an
+explicit self-check in `SetEntitlementHandler`, in the established G5 form, before the scope call
+even runs. SEC-2/R1 made this unconditional rather than optional: since `ScopeGuard` now always
+lets self through, the self-only branch that used to be H-2's precondition is no longer even
+needed to reach the bug - the explicit check is what actually closes it, not the scope call.
+
+### C9/C10 - carried across, and the Egypt-time fix
+
+FR-LVE-004's unconditional pre-status-check self-approval ban, the cancel carve-out (ownership
+before any `ApplyScope`), the state machine, and `ApplyScope` on every scoped query all carried
+across unchanged in shape. `ApproveLeave`'s null-forgiving `FindAsync` on `LeaveTypes` has no
+successor - there are no leave types to look up anymore. C10: `CancelLeaveHandler`'s
+"already started" check now converts through `TimeZoneInfo.FindSystemTimeZoneById("Africa/Cairo")`
+before taking `DateOnly`, closing the 2-3 hour UTC-vs-local window the review flagged, most visible
+for an hourly permission where the timing is the whole point.
+
+### C11 - migration regenerated from scratch
+
+Confirmed with the user before dropping anything: no real data, only seeded rows and H8/H13/H16/
+H17 hand-test fixtures (per this session's own earlier confirmation in SEC-1/SEC-2). All four
+migration pairs deleted, database dropped, a single fresh `InitialHr` generated and hand-edited to
+add, in order: the `ar_eg_icu` collation (before every `CreateTable` referencing it - EF does not
+generate this statement itself, confirmed by inspecting the freshly generated file, matching the
+original session's own finding), `CREATE EXTENSION IF NOT EXISTS btree_gist`, then the two
+exclusion constraints, with matching `DROP CONSTRAINT`/`DROP COLLATION` in `Down()`. SEC-1's
+`LockoutEnabled` data-fix SQL was NOT carried forward, per that session's own documented decision -
+the fresh schema has no rows to fix. `SharedDbContext`'s own migration (untouched, a separate
+context) had to be re-applied too, since dropping the database took the `shared` schema with it -
+not something C11 anticipated in writing, caught by checking `\dt shared.*` came back empty after
+the drop, before assuming the outbox tables would just reappear on their own.
+
+**Files deleted:** `Hr.Domain/{Leave,LeaveBalance,LeaveBalanceCalculator,LeaveDay,LeaveType}.cs`,
+`Hr.Domain/Enums/{HalfDay,LeaveStatus}.cs`, `Hr.Domain/Scheduling/` (all three files, folder
+removed), `Hr.Infrastructure/Configurations/Leave{,Balance,Day,Type}Configuration.cs`,
+`Hr.Infrastructure/Endpoints/LeaveTypeEndpoints.cs`, `Hr.Contracts/LeaveTypes/` (folder removed),
+`Hr.Application/Features/LeaveTypes/` (all three files, folder removed),
+`Hr.Application/Features/Leaves/{ApproveLeave,CancelLeave,RejectLeave,RequestLeave,
+CreateLeaveForEmployee,GetLeaves,GetMyLeaves,LeaveCreation,LeaveBalanceRefresh,
+RecalculateLeaveBalance}.cs` (all rebuilt fresh under the same names except the last two, which
+have no successor), all four pre-existing migration pairs.
+
+**Files created:** `Hr.Domain/{LeaveRequest,EmployeeLeaveEntitlement}.cs`,
+`Hr.Domain/Enums/{LeaveKind,LeaveRequestStatus}.cs`,
+`Hr.Infrastructure/Configurations/{LeaveRequest,EmployeeLeaveEntitlement}Configuration.cs`,
+`Hr.Application/Features/Leaves/{LeaveRequestCreation,LeavePolicyValidation,LeavePolicy,
+GetLeaveSummary}.cs`, a fresh `InitialHr` migration pair.
+
+**Verification - run by hand against the running API + Postgres, results as observed.** Four fresh
+employees created through the real API on the regenerated database (`leaveemp1`/`leavemgr1`
+managing `leaveemp1`+`leaveemp2`'s department/`leaveemp2`/`leaveemp3` in a different, unmanaged
+department), plus the seeded admin.
+
+| # | Step | Observed |
+|---|---|---|
+| 1 | 5-hour permission requested, cap is 4 | `409 MaxHoursPerRequestExceeded`. Cap raised to 6, same request retried | `201`, accepted |
+| 2 | Three approved hourly requests totalling exactly 12 hours this employee's month; a 13th hour requested | First three: each `201` then approved `204`. 13th: `409 MaxHoursPerMonthExceeded`, `"12.0 hours already used this month..."` |
+| 3 | 25-day annual vacation requested against the 21-day default entitlement | `409 AnnualBalanceExceeded`, `"...submit it as unpaid leave instead."` Same dates resubmitted as `UnpaidVacation` | `201`, accepted |
+| 4 | The accepted unpaid request approved, then the employee's own drawer summary read | `annualUsed: 0.0`, `annualRemaining: 21.0` - completely untouched. `unpaidDays: 25.0` - present. A second hourly request dated the actual current day, approved, confirmed `permissionHoursThisMonth` picks up same-month requests correctly (the October-dated ones from steps 1-2 correctly did NOT count, since "this month" is bucketed by request date, not by when the query runs) |
+| 5 | One employee's 2026 entitlement set to 30 via `PUT .../leave-entitlement` | That employee: `annualEntitlement: 30.0`. A second, untouched employee: still `21` - confirmed unaffected. Separately: admin attempts to set THEIR OWN entitlement -> `403 CannotSetOwnEntitlement` (R2) |
+| 6 | Overlapping annual vacation requested against an already-approved unpaid vacation covering the same dates | `409 Overlap`, pre-check active. **Pre-check temporarily disabled, rebuilt, app restarted, retried: `500`** (the `23505`/`23P01` bug, caught live). Catch clause fixed to `23P01`; same disabled-pre-check retry: `409 Overlap` - the constraint alone, confirmed. Pre-check restored, rebuilt, restarted, retried a third time: `409 Overlap` - normal operation confirmed green |
+| 7 | Two hourly permissions same date, 09:00-11:00 then 10:00-12:00 | Second: `409 Overlap`. A third, 13:00-15:00 (non-overlapping) | `201`, accepted |
+| 8 | A caller who holds `HR.Leaves.Approve` org-wide attempts to approve their own request | `409 SelfApprovalNotAllowed` - the actual self-check firing. (A scope-LIMITED manager attempting the same on their own request gets `404` first, from `ApplyScope`'s own self-exclusion, before the self-check is ever reached - confirmed as the documented, inherited behaviour, not a new gap, matching this handler's own doc comment) | A manager cancels their own still-Pending request | `204` |
+| 9 | `GET /api/leaves/summary` as the department manager, then as admin | Manager: 2 rows (both direct reports), manager's own row absent. Admin: all 5 employees, including the manager. `EXPLAIN (ANALYZE, BUFFERS)` on the generated SQL: one `Sort` over one `Hash Join`, five `SubPlan`s each `loops=5`, total execution `0.856 ms` |
+
+**`dotnet build Ams.Modular.slnx -warnaserror`**: exit 0, 0 warnings, 0 errors (checked repeatedly
+through the session, including after each temporary verification edit was restored).
+**`dotnet format Ams.Modular.slnx --verify-no-changes`**: exit 0.
+
+**AMS0002 positive control, repeated for the new `DbSet<LeaveRequest>` specifically (contradiction
+5 from the plan):** removed the `ApplyScope` call from `ApproveLeaveHandler` -> build failed naming
+`AMS0002` at that exact `db.LeaveRequests` access. Restored -> green. Confirms `ScopedSetTypeNames`
+retiring `"Leave"` in favour of `"LeaveRequest"`/`"EmployeeLeaveEntitlement"` (done in SEC-2, ahead
+of this session) actually took effect against the real rebuilt type, not just compiled.
+
+**Localization proved end-to-end for the new codes**, the same style B3 used: a real 404 against
+`Leave.NotFound` with no `Accept-Language` header, with `Accept-Language: ar`, and with
+`Accept-Language: en` - Arabic (default), Arabic (explicit), English, matching each request.
+Resource entries added for every fixed-text `LeaveErrors`/two new `EmployeeErrors` code in both
+`.resx` files - deliberately NOT for the four parameterized ones (`RangeInvalid`,
+`MaxHoursPerRequestExceeded`, `MaxHoursPerMonthExceeded`, `AnnualBalanceExceeded`), since
+`ErrorMessages.TryGet` is a plain code-to-string lookup with no format-argument support - a resx
+entry for one of those would show a fixed Arabic string that ignores the real numbers, worse than
+the English fallback that at least has them.
+
+**Not done, and why:** the three read-only handlers Part B scoped
+(`GetEmployeeRoles`/`GetPermissionMap`/`ExplainPermission`) were not re-verified here - out of
+this part's scope, already covered by SEC-2's own entry. The two temporary AMS0002 pragmas SEC-2
+carried on `RequestLeave`/`CreateLeaveForEmployee` did not survive this session's full rewrite of
+both files unchanged - `RequestLeaveHandler` now calls `ScopeGuard` (a zero-cost self-bypass per
+R1, no pragma needed); `CreateLeaveForEmployeeHandler` kept a pragma, but a PERMANENT one now
+(matching `CreateEmployeeHandler`'s own precedent exactly - HR/Admin-only, never scope-limited),
+not the temporary one SEC-2 flagged as disappearing at this session. **The AMS0002 permanent
+suppression count after this session: 6** (`CreateEmployee`, `GetMyProfile`, `GetMyLeaves`,
+`ChangePassword`, `RevokeToken`, `CreateLeaveForEmployee`) - `RequestLeaveHandler` avoided needing
+one entirely, by calling the zero-cost `ScopeGuard` self-bypass instead. Two under CLAUDE.md's own
+W4 tripwire of eight, worth watching on any future session that adds another employee-targeted
+handler.

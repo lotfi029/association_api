@@ -35,10 +35,8 @@ internal sealed class HrDbContext(DbContextOptions<HrDbContext> options)
     public DbSet<Department> Departments => Set<Department>();
     public DbSet<JobTitle> JobTitles => Set<JobTitle>();
     public DbSet<ContractType> ContractTypes => Set<ContractType>();
-    public DbSet<LeaveType> LeaveTypes => Set<LeaveType>();
-    public DbSet<Leave> Leaves => Set<Leave>();
-    public DbSet<LeaveDay> LeaveDays => Set<LeaveDay>();
-    public DbSet<LeaveBalance> LeaveBalances => Set<LeaveBalance>();
+    public DbSet<LeaveRequest> LeaveRequests => Set<LeaveRequest>();
+    public DbSet<EmployeeLeaveEntitlement> EmployeeLeaveEntitlements => Set<EmployeeLeaveEntitlement>();
     public DbSet<EmployeeFile> EmployeeFiles => Set<EmployeeFile>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

@@ -121,12 +121,17 @@ that gap, in `src/Ams.Analyzers` (B2):
   the route). AMS0001 checks the mechanism this project actually uses. Same diagnostic id as
   Association's rule because it is the same rule - "every publicly reachable operation must declare
   who may call it" - applied at the boundary that enforces it here.
-- **AMS0002** - a handler whose query reads `DbSet<Employee>` or `DbSet<Leave>` without a reachable
-  `ApplyScope` call fails the build. New here; `ApplyScope` is call-by-convention in the source WPF
-  app too, but a missed call there leaks to one desktop user, while behind an HTTP endpoint it leaks
-  the whole workforce. A deliberate carve-out (e.g. `Leave.Cancel`, H16) is suppressed with a
-  standard Roslyn `#pragma warning disable AMS0002`/`[SuppressMessage]`, reason recorded in
-  `PROGRESS.md`.
+- **AMS0002** - fires on either of two conditions (widened at SEC-2, after a review found the
+  original rule invisible to a handler that reaches Employee data through `UserManager` rather
+  than a `DbSet<T>` property): (a) a handler method reads `DbSet<Employee>`,
+  `DbSet<LeaveRequest>` or `DbSet<EmployeeLeaveEntitlement>` with no reachable `ApplyScope`/
+  `EnsureInScopeAsync` call in that method; (b) a handler's command/query type carries an
+  `EmployeeId` member and no method in the class calls either gate. `ApplyScope` is
+  call-by-convention in the source WPF app too, but a missed call there leaks to one desktop user,
+  while behind an HTTP endpoint it leaks the whole workforce. A deliberate carve-out (e.g.
+  `CancelLeave`'s own-request branch, which must not call `ApplyScope` - see H16/LEAVE-2) is
+  suppressed with a standard Roslyn `#pragma warning disable AMS0002`, reason recorded in
+  `PROGRESS.md`; see this file's own W4 tripwire if that count ever passes eight.
 
 Both are verified positive-control style (`adding-a-module.md`'s standard): inject the violation,
 confirm the build fails naming the exact diagnostic at the exact location, fix it, confirm green.
@@ -167,7 +172,7 @@ build this repository):
 
 | # | Question | Answer |
 |---|---|---|
-| 1 | Leave-day counting without holidays/schedules | `WorkingDayPolicy` value object in `Hr.Domain`, configurable weekend defaulting to Friday+Saturday, no holiday calendar. `LeaveBalanceCalculator` ports unchanged - it already takes a precomputed working-day map. |
+| 1 | Leave-day counting without holidays/schedules | **Superseded by LEAVE-2** (post-plan remediation): the whole leave domain this answer describes - `WorkingDayPolicy`, `LeaveBalanceCalculator`, per-day rows, working-day exclusion - was deleted and rebuilt from scratch as vacations/unpaid leave/hourly permissions with no working-day concept at all. Kept here as a historical record of the original H1-H17 plan's answer, not as current fact - see PROGRESS.md's LEAVE-2 entry for what replaced it. |
 | 2 | One department per employee, or many | One. `Employee.DepartmentId` is a non-nullable `Guid` in the source; FR-EMP-001 requires it; no join table exists anywhere in the source. |
 | 3 | Arabic collation in Postgres | Deterministic ICU `ar-EG` on AR/EN name columns (`CREATE COLLATION ... provider = icu, locale = 'ar-EG', deterministic = true`). Deterministic, not non-deterministic - a non-deterministic collation would give literal case-insensitive comparison, but Postgres then refuses `LIKE`/pattern-op indexes on those columns, and FR-EMP-009 requires Arabic name search. Case-insensitivity is done explicitly with `ILIKE` or a `lower()` functional index. |
 | 4 | File storage for profile images and contracts | Server disk under a configured root, FR §21 layout (`<root>/<module>/<entity>/<entityId>/<guid>.<ext>`), metadata rows in the database, nothing ever deleted from disk (BR-007). |
@@ -597,11 +602,50 @@ leave domain from scratch; do not add scope checks to `OverrideLeaveBalance`/
   the rule is matching the wrong thing and needs narrowing, not more `#pragma`s.** SEC-2 landed at
   5 permanent (`CreateEmployee`, `GetMyProfile`, `GetMyLeaves`, and two new - `ChangePassword`/
   `RevokeToken`, whose `EmployeeId` is never bound from the request, only from the caller's own
-  claims) plus 2 explicitly temporary ones in the leave folder that LEAVE-2 deletes outright
-  (`RequestLeave`, `CreateLeaveForEmployee` - redesigning their scope logic one commit before
-  deletion would be exactly the "fixed then deleted" waste these ground rules exist to prevent).
-  Do not count the temporary two toward the tripwire once they're gone; do watch the permanent
-  count on every future session that touches an employee-targeted command.
+  claims) plus 2 explicitly temporary ones in the leave folder that LEAVE-2 was expected to delete
+  outright (`RequestLeave`, `CreateLeaveForEmployee`). **Correction, LEAVE-2:** the temporary two
+  did not simply vanish when the files were rebuilt - `RequestLeaveHandler`'s rebuild avoided
+  needing one at all (it now calls `ScopeGuard.EnsureInScopeAsync` after its self-check, a
+  zero-cost call since R1's self-bypass short-circuits before any query), but
+  `CreateLeaveForEmployeeHandler` kept one, now PERMANENT rather than temporary - it is genuinely
+  org-wide by design (`HR.Leaves.Create` is HR/Admin-only, never scope-limited), the exact same
+  shape as `CreateEmployeeHandler`'s own permanent pragma. Count after LEAVE-2: 6 permanent, not
+  5 - still comfortably under eight, but the earlier "the temporary two disappear cleanly" framing
+  was itself imprecise, corrected here rather than left to mislead the next session that goes
+  looking for exactly two pragmas to vanish.
+
+## LEAVE-2 corrections to the plan, made while building it
+
+- **A GiST `EXCLUDE` constraint violation raises PostgreSQL SQLSTATE `23P01`
+  ("exclusion_violation"), not `23505` ("unique_violation").** The first cut of the overlap catch
+  clause in `LeaveRequestCreation.CreateAsync` copied `23505` verbatim from the deleted domain's
+  per-day unique-index catch, which was correct for THAT constraint type but not this one. Found
+  only by actually performing C6's own required verification step - temporarily disabling the
+  read-then-write pre-check and re-running - which turned what would have been a silent,
+  undetected gap (the pre-check alone was carrying the whole guarantee) into an immediate `500`.
+  Fixed to `23P01`, then the same disable/rebuild/restart/retry cycle repeated to confirm the
+  corrected catch alone returns `Leave.Overlap` cleanly, before restoring the pre-check. The
+  general lesson, not specific to this constraint: **a caught SQLSTATE code copied from a similar
+  but not identical constraint type is worth verifying against the actual exception, not assumed
+  transferable** - `23505` and `23P01` are both "something collided" from a caller's perspective,
+  but they are different codes, and only one of them was being caught.
+- **`ErrorMessages.resx`'s "every `Error.Code` gets an entry" convention does not extend to a
+  parameterized `Error` factory method.** `ErrorMessages.TryGet` is a plain code-to-string lookup
+  with no format-argument support, so a resx entry for e.g. `Leave.MaxHoursPerRequestExceeded`
+  (built from a `decimal hours, decimal max` pair) would show a fixed Arabic string that ignores
+  the real numbers - strictly worse than the English `Error.Description` fallback, which at least
+  has them. This session added entries for every fixed-text `LeaveErrors`/new `EmployeeErrors`
+  code and deliberately left the four parameterized ones (`RangeInvalid`,
+  `MaxHoursPerRequestExceeded`, `MaxHoursPerMonthExceeded`, `AnnualBalanceExceeded`) alone - a
+  future session adding a parameterized error should do the same, not add a resx entry that reads
+  as translated but silently drops the actual values.
+- **Dropping the database for a migration regeneration (C11) also drops `shared.*` -
+  `SharedDbContext`'s own tables are a separate migration set, on the same database, and do not
+  come back on their own.** After `dotnet ef database drop`, both `HrDbContext`'s regenerated
+  `InitialHr` AND `SharedDbContext`'s existing, untouched migration needed a fresh
+  `dotnet ef database update` - caught by checking `\dt shared.*` came back empty immediately
+  after the drop, not assumed. Any future full migration regeneration needs both `dotnet ef
+  database update` calls, not just the one for the context being changed.
 
 ## Commands
 

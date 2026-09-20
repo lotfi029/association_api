@@ -19,8 +19,8 @@ public partial class InitialHr : Migration
         // name sorting/search that still supports LIKE/pattern-op indexes (a non-deterministic
         // collation would not). Created in "public" - always on the default search_path
         // regardless of which schema a connection defaults to - so every column below that
-        // references the unqualified name "ar_eg_icu" resolves correctly. B1/B2 confirmed
-        // this exact statement works on the postgres:17 image this project targets.
+        // references the unqualified name "ar_eg_icu" resolves correctly. MUST precede every
+        // CreateTable below that uses collation: "ar_eg_icu".
         migrationBuilder.Sql(
             "CREATE COLLATION IF NOT EXISTS public.ar_eg_icu (provider = icu, locale = 'ar-EG', deterministic = true);");
 
@@ -69,6 +69,27 @@ public partial class InitialHr : Migration
             constraints: table => table.PrimaryKey("PK_departments", x => x.Id));
 
         migrationBuilder.CreateTable(
+            name: "employee_files",
+            schema: "hr",
+            columns: table => new
+            {
+                Id = table.Column<Guid>(type: "uuid", nullable: false),
+                EmployeeId = table.Column<Guid>(type: "uuid", nullable: false),
+                Purpose = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
+                OriginalName = table.Column<string>(type: "character varying(255)", maxLength: 255, nullable: false),
+                RelativePath = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: false),
+                ContentType = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: false),
+                SizeBytes = table.Column<long>(type: "bigint", nullable: false),
+                Sha256 = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                Version = table.Column<int>(type: "integer", nullable: false),
+                UploadedBy = table.Column<Guid>(type: "uuid", nullable: false),
+                IsActive = table.Column<bool>(type: "boolean", nullable: false),
+                CreatedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                UpdatedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true)
+            },
+            constraints: table => table.PrimaryKey("PK_employee_files", x => x.Id));
+
+        migrationBuilder.CreateTable(
             name: "job_titles",
             schema: "hr",
             columns: table => new
@@ -80,23 +101,6 @@ public partial class InitialHr : Migration
                 IsActive = table.Column<bool>(type: "boolean", nullable: false)
             },
             constraints: table => table.PrimaryKey("PK_job_titles", x => x.Id));
-
-        migrationBuilder.CreateTable(
-            name: "leave_types",
-            schema: "hr",
-            columns: table => new
-            {
-                Id = table.Column<int>(type: "integer", nullable: false)
-                    .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn),
-                NameAr = table.Column<string>(type: "character varying(150)", maxLength: 150, nullable: false, collation: "ar_eg_icu"),
-                NameEn = table.Column<string>(type: "character varying(150)", maxLength: 150, nullable: true),
-                IsPaid = table.Column<bool>(type: "boolean", nullable: false),
-                RequiresApproval = table.Column<bool>(type: "boolean", nullable: false),
-                AllowsHalfDay = table.Column<bool>(type: "boolean", nullable: false),
-                AnnualBalanceDays = table.Column<decimal>(type: "numeric(5,1)", precision: 5, scale: 1, nullable: false),
-                IsActive = table.Column<bool>(type: "boolean", nullable: false)
-            },
-            constraints: table => table.PrimaryKey("PK_leave_types", x => x.Id));
 
         migrationBuilder.CreateTable(
             name: "settings",
@@ -120,12 +124,13 @@ public partial class InitialHr : Migration
                 Id = table.Column<int>(type: "integer", nullable: false)
                     .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn),
                 RoleId = table.Column<Guid>(type: "uuid", nullable: false),
-                ClaimType = table.Column<string>(type: "text", nullable: true),
-                ClaimValue = table.Column<string>(type: "text", nullable: true)
+                ClaimType = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
+                ClaimValue = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false)
             },
             constraints: table =>
             {
                 table.PrimaryKey("PK_AspNetRoleClaims", x => x.Id);
+                table.CheckConstraint("CK_RoleClaims_Type", "\"ClaimType\" = 'permissions'");
                 table.ForeignKey(
                     name: "FK_AspNetRoleClaims_AspNetRoles_RoleId",
                     column: x => x.RoleId,
@@ -160,6 +165,7 @@ public partial class InitialHr : Migration
                 PasswordChangedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                 Notes = table.Column<string>(type: "character varying(1000)", maxLength: 1000, nullable: true),
                 Address = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
+                ProfileImageFileId = table.Column<Guid>(type: "uuid", nullable: true),
                 UserName = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: true),
                 NormalizedUserName = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: true),
                 Email = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: true),
@@ -296,93 +302,84 @@ public partial class InitialHr : Migration
             });
 
         migrationBuilder.CreateTable(
-            name: "leave_balances",
-            schema: "hr",
-            columns: table => new
-            {
-                EmployeeId = table.Column<Guid>(type: "uuid", nullable: false),
-                LeaveTypeId = table.Column<int>(type: "integer", nullable: false),
-                Year = table.Column<short>(type: "smallint", nullable: false),
-                EntitledDays = table.Column<decimal>(type: "numeric(5,1)", precision: 5, scale: 1, nullable: false),
-                UsedDays = table.Column<decimal>(type: "numeric(5,1)", precision: 5, scale: 1, nullable: false)
-            },
-            constraints: table =>
-            {
-                table.PrimaryKey("PK_leave_balances", x => new { x.EmployeeId, x.LeaveTypeId, x.Year });
-                table.ForeignKey(
-                    name: "FK_leave_balances_AspNetUsers_EmployeeId",
-                    column: x => x.EmployeeId,
-                    principalSchema: "hr",
-                    principalTable: "AspNetUsers",
-                    principalColumn: "Id",
-                    onDelete: ReferentialAction.Restrict);
-                table.ForeignKey(
-                    name: "FK_leave_balances_leave_types_LeaveTypeId",
-                    column: x => x.LeaveTypeId,
-                    principalSchema: "hr",
-                    principalTable: "leave_types",
-                    principalColumn: "Id",
-                    onDelete: ReferentialAction.Restrict);
-            });
-
-        migrationBuilder.CreateTable(
-            name: "leaves",
+            name: "employee_leave_entitlements",
             schema: "hr",
             columns: table => new
             {
                 Id = table.Column<Guid>(type: "uuid", nullable: false),
                 EmployeeId = table.Column<Guid>(type: "uuid", nullable: false),
-                LeaveTypeId = table.Column<int>(type: "integer", nullable: false),
-                StartDate = table.Column<DateOnly>(type: "date", nullable: false),
-                EndDate = table.Column<DateOnly>(type: "date", nullable: false),
-                HalfDay = table.Column<byte>(type: "smallint", nullable: false),
-                TotalDays = table.Column<decimal>(type: "numeric(5,1)", precision: 5, scale: 1, nullable: false),
-                Reason = table.Column<string>(type: "character varying(1000)", maxLength: 1000, nullable: true),
-                AttachmentFileId = table.Column<Guid>(type: "uuid", nullable: true),
-                Status = table.Column<byte>(type: "smallint", nullable: false),
-                RequestedBy = table.Column<Guid>(type: "uuid", nullable: false),
-                RequestedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
-                DecidedBy = table.Column<Guid>(type: "uuid", nullable: true),
-                DecidedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
-                DecisionReason = table.Column<string>(type: "character varying(1000)", maxLength: 1000, nullable: true),
-                BalanceOverridden = table.Column<bool>(type: "boolean", nullable: false),
+                Year = table.Column<short>(type: "smallint", nullable: false),
+                Days = table.Column<decimal>(type: "numeric(5,1)", precision: 5, scale: 1, nullable: false),
+                Reason = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: false),
+                SetBy = table.Column<Guid>(type: "uuid", nullable: false),
+                SetAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                 IsActive = table.Column<bool>(type: "boolean", nullable: false),
                 CreatedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                 UpdatedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true)
             },
             constraints: table =>
             {
-                table.PrimaryKey("PK_leaves", x => x.Id);
-                table.CheckConstraint("ck_leaves_decision", "\"Status\" NOT IN (2, 3) OR \"DecidedBy\" IS NOT NULL");
-                table.CheckConstraint("ck_leaves_half_day", "\"HalfDay\" = 0 OR \"StartDate\" = \"EndDate\"");
-                table.CheckConstraint("ck_leaves_range", "\"EndDate\" >= \"StartDate\"");
-                table.CheckConstraint("ck_leaves_reject", "\"Status\" <> 3 OR \"DecisionReason\" IS NOT NULL");
+                table.PrimaryKey("PK_employee_leave_entitlements", x => x.Id);
                 table.ForeignKey(
-                    name: "FK_leaves_AspNetUsers_DecidedBy",
+                    name: "FK_employee_leave_entitlements_AspNetUsers_EmployeeId",
+                    column: x => x.EmployeeId,
+                    principalSchema: "hr",
+                    principalTable: "AspNetUsers",
+                    principalColumn: "Id",
+                    onDelete: ReferentialAction.Restrict);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "leave_requests",
+            schema: "hr",
+            columns: table => new
+            {
+                Id = table.Column<Guid>(type: "uuid", nullable: false),
+                EmployeeId = table.Column<Guid>(type: "uuid", nullable: false),
+                Kind = table.Column<byte>(type: "smallint", nullable: false),
+                StartDate = table.Column<DateOnly>(type: "date", nullable: false),
+                EndDate = table.Column<DateOnly>(type: "date", nullable: false),
+                StartTime = table.Column<TimeOnly>(type: "time without time zone", nullable: true),
+                EndTime = table.Column<TimeOnly>(type: "time without time zone", nullable: true),
+                Days = table.Column<decimal>(type: "numeric(5,1)", precision: 5, scale: 1, nullable: false),
+                Hours = table.Column<decimal>(type: "numeric(4,1)", precision: 4, scale: 1, nullable: false),
+                Reason = table.Column<string>(type: "character varying(1000)", maxLength: 1000, nullable: true),
+                Status = table.Column<byte>(type: "smallint", nullable: false),
+                RequestedBy = table.Column<Guid>(type: "uuid", nullable: false),
+                RequestedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                DecidedBy = table.Column<Guid>(type: "uuid", nullable: true),
+                DecidedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                DecisionReason = table.Column<string>(type: "character varying(1000)", maxLength: 1000, nullable: true),
+                IsActive = table.Column<bool>(type: "boolean", nullable: false),
+                CreatedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                UpdatedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_leave_requests", x => x.Id);
+                table.CheckConstraint("ck_leave_requests_decision", "\"Status\" = 1 OR \"DecidedBy\" IS NOT NULL");
+                table.CheckConstraint("ck_leave_requests_hourly_shape", "(\"Kind\" = 3 AND \"StartDate\" = \"EndDate\" AND \"StartTime\" IS NOT NULL AND \"EndTime\" IS NOT NULL) OR (\"Kind\" <> 3 AND \"StartTime\" IS NULL AND \"EndTime\" IS NULL)");
+                table.CheckConstraint("ck_leave_requests_range", "\"EndDate\" >= \"StartDate\"");
+                table.CheckConstraint("ck_leave_requests_reject", "\"Status\" <> 3 OR \"DecisionReason\" IS NOT NULL");
+                table.ForeignKey(
+                    name: "FK_leave_requests_AspNetUsers_DecidedBy",
                     column: x => x.DecidedBy,
                     principalSchema: "hr",
                     principalTable: "AspNetUsers",
                     principalColumn: "Id",
                     onDelete: ReferentialAction.Restrict);
                 table.ForeignKey(
-                    name: "FK_leaves_AspNetUsers_EmployeeId",
+                    name: "FK_leave_requests_AspNetUsers_EmployeeId",
                     column: x => x.EmployeeId,
                     principalSchema: "hr",
                     principalTable: "AspNetUsers",
                     principalColumn: "Id",
                     onDelete: ReferentialAction.Restrict);
                 table.ForeignKey(
-                    name: "FK_leaves_AspNetUsers_RequestedBy",
+                    name: "FK_leave_requests_AspNetUsers_RequestedBy",
                     column: x => x.RequestedBy,
                     principalSchema: "hr",
                     principalTable: "AspNetUsers",
-                    principalColumn: "Id",
-                    onDelete: ReferentialAction.Restrict);
-                table.ForeignKey(
-                    name: "FK_leaves_leave_types_LeaveTypeId",
-                    column: x => x.LeaveTypeId,
-                    principalSchema: "hr",
-                    principalTable: "leave_types",
                     principalColumn: "Id",
                     onDelete: ReferentialAction.Restrict);
             });
@@ -418,6 +415,7 @@ public partial class InitialHr : Migration
                 Id = table.Column<Guid>(type: "uuid", nullable: false),
                 EmployeeId = table.Column<Guid>(type: "uuid", nullable: false),
                 TokenHash = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: false),
+                SecurityStampSnapshot = table.Column<string>(type: "character varying(256)", maxLength: 256, nullable: false),
                 ExpiresAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                 RevokedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                 ReplacedByTokenId = table.Column<Guid>(type: "uuid", nullable: true),
@@ -473,40 +471,12 @@ public partial class InitialHr : Migration
                     onDelete: ReferentialAction.Cascade);
             });
 
-        migrationBuilder.CreateTable(
-            name: "leave_days",
-            schema: "hr",
-            columns: table => new
-            {
-                LeaveId = table.Column<Guid>(type: "uuid", nullable: false),
-                LeaveDate = table.Column<DateOnly>(type: "date", nullable: false),
-                EmployeeId = table.Column<Guid>(type: "uuid", nullable: false),
-                Status = table.Column<byte>(type: "smallint", nullable: false)
-            },
-            constraints: table =>
-            {
-                table.PrimaryKey("PK_leave_days", x => new { x.LeaveId, x.LeaveDate });
-                table.ForeignKey(
-                    name: "FK_leave_days_AspNetUsers_EmployeeId",
-                    column: x => x.EmployeeId,
-                    principalSchema: "hr",
-                    principalTable: "AspNetUsers",
-                    principalColumn: "Id",
-                    onDelete: ReferentialAction.Restrict);
-                table.ForeignKey(
-                    name: "FK_leave_days_leaves_LeaveId",
-                    column: x => x.LeaveId,
-                    principalSchema: "hr",
-                    principalTable: "leaves",
-                    principalColumn: "Id",
-                    onDelete: ReferentialAction.Cascade);
-            });
-
         migrationBuilder.CreateIndex(
-            name: "IX_AspNetRoleClaims_RoleId",
+            name: "UX_RoleClaims",
             schema: "hr",
             table: "AspNetRoleClaims",
-            column: "RoleId");
+            columns: new[] { "RoleId", "ClaimType", "ClaimValue" },
+            unique: true);
 
         migrationBuilder.CreateIndex(
             name: "RoleNameIndex",
@@ -598,48 +568,41 @@ public partial class InitialHr : Migration
             column: "ManagerId");
 
         migrationBuilder.CreateIndex(
-            name: "IX_leave_balances_LeaveTypeId",
+            name: "IX_employee_files_EmployeeId_Purpose",
             schema: "hr",
-            table: "leave_balances",
-            column: "LeaveTypeId");
+            table: "employee_files",
+            columns: new[] { "EmployeeId", "Purpose" });
 
         migrationBuilder.CreateIndex(
-            name: "IX_leave_days_EmployeeId_LeaveDate",
+            name: "IX_employee_leave_entitlements_EmployeeId_Year",
             schema: "hr",
-            table: "leave_days",
-            columns: new[] { "EmployeeId", "LeaveDate" },
-            unique: true,
-            filter: "\"Status\" IN (1, 2)");
+            table: "employee_leave_entitlements",
+            columns: new[] { "EmployeeId", "Year" },
+            unique: true);
 
         migrationBuilder.CreateIndex(
-            name: "IX_leaves_DecidedBy",
+            name: "IX_leave_requests_DecidedBy",
             schema: "hr",
-            table: "leaves",
+            table: "leave_requests",
             column: "DecidedBy");
 
         migrationBuilder.CreateIndex(
-            name: "IX_leaves_EmployeeId",
+            name: "IX_leave_requests_EmployeeId_Kind_Status_StartDate",
             schema: "hr",
-            table: "leaves",
-            column: "EmployeeId");
+            table: "leave_requests",
+            columns: new[] { "EmployeeId", "Kind", "Status", "StartDate" });
 
         migrationBuilder.CreateIndex(
-            name: "IX_leaves_LeaveTypeId",
+            name: "IX_leave_requests_EmployeeId_Status",
             schema: "hr",
-            table: "leaves",
-            column: "LeaveTypeId");
+            table: "leave_requests",
+            columns: new[] { "EmployeeId", "Status" });
 
         migrationBuilder.CreateIndex(
-            name: "IX_leaves_RequestedBy",
+            name: "IX_leave_requests_RequestedBy",
             schema: "hr",
-            table: "leaves",
+            table: "leave_requests",
             column: "RequestedBy");
-
-        migrationBuilder.CreateIndex(
-            name: "IX_leaves_Status",
-            schema: "hr",
-            table: "leaves",
-            column: "Status");
 
         migrationBuilder.CreateIndex(
             name: "IX_password_history_UserId",
@@ -672,11 +635,42 @@ public partial class InitialHr : Migration
             table: "user_permission_overrides",
             columns: new[] { "UserId", "Permission" },
             unique: true);
+
+        // C6: the real non-overlap guarantee - a read-then-write pre-check alone is not
+        // sufficient (LeaveRequestCreation's own doc comment), so these two GiST exclusion
+        // constraints are the backstop, the same role the deleted domain's filtered unique
+        // index on leave_days played. Annual and unpaid vacation share one constraint on
+        // purpose - an employee has one vacation at a time, of either kind. An hourly
+        // permission on a vacation day is deliberately allowed (not excluded from the
+        // vacation constraint, and checked against other hourly permissions only).
+        migrationBuilder.Sql("CREATE EXTENSION IF NOT EXISTS btree_gist;");
+
+        migrationBuilder.Sql(
+            """
+            ALTER TABLE hr.leave_requests ADD CONSTRAINT ex_leave_requests_vacation_overlap
+              EXCLUDE USING gist (
+                "EmployeeId" WITH =,
+                daterange("StartDate", "EndDate", '[]') WITH &&
+              ) WHERE ("Status" IN (1, 2) AND "Kind" IN (1, 2));
+            """);
+
+        migrationBuilder.Sql(
+            """
+            ALTER TABLE hr.leave_requests ADD CONSTRAINT ex_leave_requests_hourly_overlap
+              EXCLUDE USING gist (
+                "EmployeeId" WITH =,
+                "StartDate" WITH =,
+                tsrange(("StartDate" + "StartTime")::timestamp, ("StartDate" + "EndTime")::timestamp) WITH &&
+              ) WHERE ("Status" IN (1, 2) AND "Kind" = 3);
+            """);
     }
 
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.Sql("ALTER TABLE hr.leave_requests DROP CONSTRAINT IF EXISTS ex_leave_requests_hourly_overlap;");
+        migrationBuilder.Sql("ALTER TABLE hr.leave_requests DROP CONSTRAINT IF EXISTS ex_leave_requests_vacation_overlap;");
+
         migrationBuilder.DropTable(
             name: "AspNetRoleClaims",
             schema: "hr");
@@ -698,11 +692,15 @@ public partial class InitialHr : Migration
             schema: "hr");
 
         migrationBuilder.DropTable(
-            name: "leave_balances",
+            name: "employee_files",
             schema: "hr");
 
         migrationBuilder.DropTable(
-            name: "leave_days",
+            name: "employee_leave_entitlements",
+            schema: "hr");
+
+        migrationBuilder.DropTable(
+            name: "leave_requests",
             schema: "hr");
 
         migrationBuilder.DropTable(
@@ -726,15 +724,7 @@ public partial class InitialHr : Migration
             schema: "hr");
 
         migrationBuilder.DropTable(
-            name: "leaves",
-            schema: "hr");
-
-        migrationBuilder.DropTable(
             name: "AspNetUsers",
-            schema: "hr");
-
-        migrationBuilder.DropTable(
-            name: "leave_types",
             schema: "hr");
 
         migrationBuilder.DropTable(

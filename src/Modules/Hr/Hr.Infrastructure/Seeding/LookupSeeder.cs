@@ -4,9 +4,12 @@ using Microsoft.EntityFrameworkCore;
 namespace Hr.Infrastructure.Seeding;
 
 /// <summary>
-/// Default Departments/JobTitles/ContractTypes/LeaveTypes - ported from Association's own
+/// Default Departments/JobTitles/ContractTypes - ported from Association's own
 /// `LookupSeeder.cs`, trimmed of `WorkSchedules` (out of scope - schedules/attendance were cut in
-/// B1/H1) and of every row only Inventory needs. Runs first in <see cref="Hr.Infrastructure.HrModule.SeedAsync"/>
+/// B1/H1) and of every row only Inventory needs. LEAVE-2 removed the `LeaveTypes` block this
+/// seeder used to carry - the rebuilt leave domain has no admin-configurable leave-type lookup;
+/// its three fixed policy values live in `Setting` rows instead (see `SettingsSeeder`'s own
+/// `Leave` category). Runs first in <see cref="Hr.Infrastructure.HrModule.SeedAsync"/>
 /// - <see cref="AdminSeeder"/> needs a real Department/JobTitle/ContractType row to exist first
 /// (Employee's FKs to all three are non-nullable), matching Association's own seeder ordering.
 /// <para>
@@ -24,7 +27,6 @@ internal static class LookupSeeder
         await SeedDepartmentsAsync(db, ct);
         await SeedJobTitlesAsync(db, ct);
         await SeedContractTypesAsync(db, ct);
-        await SeedLeaveTypesAsync(db, ct);
         await db.SaveChangesAsync(ct);
     }
 
@@ -81,31 +83,6 @@ internal static class LookupSeeder
             if (!await db.ContractTypes.AnyAsync(c => c.NameAr == nameAr, ct))
             {
                 db.ContractTypes.Add(ContractType.Create(nameAr, nameEn));
-            }
-        }
-    }
-
-    private static async Task SeedLeaveTypesAsync(HrDbContext db, CancellationToken ct)
-    {
-        (string NameAr, string NameEn, bool IsPaid, bool RequiresApproval, bool AllowsHalfDay, decimal AnnualBalanceDays)[] defaults =
-        [
-            ("إجازة سنوية", "Annual Leave", true, true, true, 21m),
-            ("إجازة مرضية", "Sick Leave", true, true, false, 15m),
-            ("إجازة بدون راتب", "Unpaid Leave", false, true, false, 0m),
-            ("يوم راحة", "Day Off", true, false, false, 0m),
-            ("أخرى", "Other", true, true, false, 0m),
-        ];
-
-        foreach ((string nameAr, string nameEn, bool isPaid, bool requiresApproval, bool allowsHalfDay, decimal annualBalanceDays) in defaults)
-        {
-            if (!await db.LeaveTypes.AnyAsync(l => l.NameAr == nameAr, ct))
-            {
-                // Create validates name/balance - both are fixed, known-good literals here, so a
-                // failure would mean this method itself was written wrong, not a runtime
-                // business-data problem. Safe to trust the Result rather than branch on it.
-                SharedKernel.Result<LeaveType> created =
-                    LeaveType.Create(nameAr, nameEn, isPaid, requiresApproval, allowsHalfDay, annualBalanceDays);
-                db.LeaveTypes.Add(created.Value!);
             }
         }
     }

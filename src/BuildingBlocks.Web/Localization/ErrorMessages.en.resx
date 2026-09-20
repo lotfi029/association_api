@@ -36,4 +36,61 @@
   <data name="Error.Unexpected" xml:space="preserve">
     <value>An unexpected error occurred.</value>
   </data>
+  <data name="Leave.NotFound" xml:space="preserve">
+    <value>Leave request was not found.</value>
+  </data>
+  <data name="Leave.NotPending" xml:space="preserve">
+    <value>Only a Pending leave can be approved or rejected.</value>
+  </data>
+  <data name="Leave.RejectReasonRequired" xml:space="preserve">
+    <value>A rejection reason is required.</value>
+  </data>
+  <data name="Leave.CannotCancel" xml:space="preserve">
+    <value>Only a Pending or Approved leave can be cancelled.</value>
+  </data>
+  <data name="Leave.Overlap" xml:space="preserve">
+    <value>This request overlaps another Pending or Approved request for this employee.</value>
+  </data>
+  <data name="Leave.SelfApprovalNotAllowed" xml:space="preserve">
+    <value>You cannot approve or reject your own leave request.</value>
+  </data>
+  <data name="Leave.AlreadyStarted" xml:space="preserve">
+    <value>An approved request that has already started cannot be cancelled.</value>
+  </data>
+  <data name="Leave.RequestOwnOnly" xml:space="preserve">
+    <value>You can only request leave for yourself.</value>
+  </data>
+  <data name="Leave.CancelOwnPendingOnly" xml:space="preserve">
+    <value>Only a Pending request of your own may be cancelled this way.</value>
+  </data>
+  <data name="Leave.CancelApprovedOnly" xml:space="preserve">
+    <value>Only an Approved request may be cancelled on someone else's behalf.</value>
+  </data>
+  <data name="Leave.HourlySameDayRequired" xml:space="preserve">
+    <value>An hourly permission must start and end on the same day.</value>
+  </data>
+  <data name="Leave.HourlyTimesRequired" xml:space="preserve">
+    <value>Start and end time are required for an hourly permission.</value>
+  </data>
+  <data name="Leave.HourlyTimesNotAllowed" xml:space="preserve">
+    <value>Start and end time only apply to an hourly permission.</value>
+  </data>
+  <data name="Leave.HourlyEndAfterStartRequired" xml:space="preserve">
+    <value>End time must be after start time.</value>
+  </data>
+  <data name="Leave.EntitlementReasonRequired" xml:space="preserve">
+    <value>A reason is required to set an employee's leave entitlement.</value>
+  </data>
+  <data name="Leave.EntitlementDaysInvalid" xml:space="preserve">
+    <value>Entitlement days cannot be negative.</value>
+  </data>
+  <data name="Leave.CannotSetOwnEntitlement" xml:space="preserve">
+    <value>You cannot set your own leave entitlement.</value>
+  </data>
+  <data name="Employee.CannotRevokeOwnAccess" xml:space="preserve">
+    <value>You cannot revoke your own system access.</value>
+  </data>
+  <data name="Employee.CannotChangeOwnStatus" xml:space="preserve">
+    <value>You cannot change your own employment status.</value>
+  </data>
 </root>

@@ -7,43 +7,54 @@ using Hr.Domain;
 using Hr.Domain.Errors;
 using Hr.Infrastructure;
 using Hr.Infrastructure.Access;
+using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
 namespace Hr.Application.Features.Leaves;
 
-internal sealed class OverrideLeaveBalanceValidator : AbstractValidator<OverrideLeaveBalanceCommand>
+internal sealed class SetLeaveEntitlementValidator : AbstractValidator<SetLeaveEntitlementCommand>
 {
-    public OverrideLeaveBalanceValidator()
+    public SetLeaveEntitlementValidator()
     {
         RuleFor(c => c.EmployeeId).NotEmpty();
-        RuleFor(c => c.LeaveTypeId).GreaterThan(0);
-        RuleFor(c => c.Year).GreaterThan((short)2000);
-        RuleFor(c => c.NewEntitledDays).GreaterThanOrEqualTo(0);
-        RuleFor(c => c.Reason).NotEmpty().MaximumLength(500);
+        RuleFor(c => c.Reason).NotEmpty();
+        RuleFor(c => c.Days).GreaterThanOrEqualTo(0);
     }
 }
 
 /// <summary>
-/// HR.Leaves.OverrideBalance. No WBF equivalent exists for this action at all - confirmed absent
-/// by a dedicated research pass, so nothing here is a port; a genuine, standing entitlement
-/// correction, distinct from H16's per-leave <see cref="Leave.MarkBalanceOverridden"/> flag.
-/// Scoped like <see cref="GetEmployeeLeaveBalancesHandler"/> (against <c>HR.Employees.View</c>,
-/// via <see cref="ScopeGuard"/> since this is a write that needs a tracked fetch) - a deliberate,
-/// documented extension of that same scoping choice to this new feature, not a source citation.
+/// LEAVE-2/C7/C8: rewritten in place (kept the file name rather than deleting it) - was
+/// <c>OverrideBalance</c>, which set a <c>LeaveBalance</c> row's <c>EntitledDays</c> for one
+/// leave-type/year combination; this is <c>HR.Leaves.SetEntitlement</c>, which sets one
+/// <see cref="EmployeeLeaveEntitlement"/> row's <see cref="EmployeeLeaveEntitlement.Days"/> for
+/// one employee/year - simpler by construction, since there is only one kind of entitlement now
+/// (annual vacation), not one per leave type. Upserts: creates the row if this is the employee's
+/// first override for <paramref name="EmployeeId"/>/<paramref name="Year"/>, otherwise updates the
+/// existing one.
 /// <para>
-/// Creates the row if none exists yet, using the command's <c>NewEntitledDays</c> as the initial
-/// entitlement - <see cref="LeaveBalance.Create"/>'s own existing invariant (entitlement must be
-/// positive) still applies to a brand-new row; an existing row can be overridden down to exactly
-/// zero via <see cref="LeaveBalance.SetEntitledDays"/> (a deliberate asymmetry: bootstrapping a
-/// row at zero would be indistinguishable from "this type has no row because it's unlimited," but
-/// explicitly zeroing an employee's already-tracked balance is a real, intentional admin action).
+/// <b>R2 (plan review): explicit self-check, closing the implementation review's H-2 finding
+/// before it could be reintroduced.</b> H-2 was: the deleted <c>OverrideLeaveBalance</c> scoped
+/// against <c>Employees.View</c> while its endpoint gated on a DIFFERENT permission
+/// (<c>Leaves.OverrideBalance</c>), so an actor holding the gate but not <c>Employees.View</c>,
+/// with no managed departments, fell into <c>ApplyScope</c>'s self-only branch and could raise
+/// their own entitlement. This handler has the identical shape (gated
+/// <c>HR.Leaves.SetEntitlement</c>, scoped against <c>Employees.View</c>) - and SEC-2/R1 makes it
+/// worse unless guarded explicitly, since self is now ALWAYS in scope through <c>ScopeGuard</c>,
+/// not just when the caller happens to have no managed departments. The check below is what
+/// actually closes it, not the scope call.
 /// </para>
 /// </summary>
-internal sealed class OverrideLeaveBalanceHandler(HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext)
-    : ICommandHandler<OverrideLeaveBalanceCommand>
+internal sealed class SetLeaveEntitlementHandler(
+    HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
+    : ICommandHandler<SetLeaveEntitlementCommand>
 {
-    public async Task<Result> HandleAsync(OverrideLeaveBalanceCommand command, CancellationToken ct = default)
+    public async Task<Result> HandleAsync(SetLeaveEntitlementCommand command, CancellationToken ct = default)
     {
+        if (string.Equals(currentUser.UserId, command.EmployeeId.ToString(), StringComparison.Ordinal))
+        {
+            return Result.Failure(LeaveErrors.CannotSetOwnEntitlement);
+        }
+
         Result scoped = await ScopeGuard.EnsureInScopeAsync(
             db, currentUser, employeeContext, HrPermissions.Employees.View, command.EmployeeId, ct);
         if (scoped.IsFailure)
@@ -51,25 +62,33 @@ internal sealed class OverrideLeaveBalanceHandler(HrDbContext db, ICurrentUser c
             return scoped;
         }
 
-        LeaveBalance? balance = await db.LeaveBalances.FindAsync([command.EmployeeId, command.LeaveTypeId, command.Year], ct);
+        DateTimeOffset now = timeProvider.GetUtcNow();
+        var actorId = Guid.Parse(currentUser.UserId!);
 
-        Result setResult;
-        if (balance is null)
+        EmployeeLeaveEntitlement? existing = await db.EmployeeLeaveEntitlements
+            .FirstOrDefaultAsync(e => e.EmployeeId == command.EmployeeId && e.Year == command.Year, ct);
+
+        Result result;
+        if (existing is null)
         {
-            Result<LeaveBalance> created = LeaveBalance.Create(command.EmployeeId, command.LeaveTypeId, command.Year, command.NewEntitledDays);
+            Result<EmployeeLeaveEntitlement> created = EmployeeLeaveEntitlement.Create(
+                command.EmployeeId, command.Year, command.Days, command.Reason, actorId, now);
             if (created.IsFailure)
             {
-                return created;
+                return created.Error;
             }
 
-            balance = created.Value!;
-            db.LeaveBalances.Add(balance);
+            db.EmployeeLeaveEntitlements.Add(created.Value!);
+            result = Result.Success();
+        }
+        else
+        {
+            result = existing.SetDays(command.Days, command.Reason, actorId, now);
         }
 
-        setResult = balance.SetEntitledDays(command.NewEntitledDays, command.Reason);
-        if (setResult.IsFailure)
+        if (result.IsFailure)
         {
-            return setResult;
+            return result;
         }
 
         await db.SaveChangesAsync(ct);

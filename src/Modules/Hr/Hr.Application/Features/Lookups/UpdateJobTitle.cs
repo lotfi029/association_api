@@ -20,7 +20,8 @@ internal sealed class UpdateJobTitleValidator : AbstractValidator<UpdateJobTitle
 
 /// <summary>Settings.Update. BR-007: deactivation is a status flag (<see cref="JobTitle.Deactivate"/>),
 /// never a row delete - bundled into this one command rather than a separate endpoint, matching
-/// <see cref="Hr.Domain.LeaveType"/>'s own Update shape (H1).</summary>
+/// the deleted <c>LeaveType</c>'s own Update shape (H1) - LEAVE-2 removed that entity, this
+/// comment kept the citation for the shape, not the type.</summary>
 internal sealed class UpdateJobTitleHandler(HrDbContext db) : ICommandHandler<UpdateJobTitleCommand>
 {
     public async Task<Result> HandleAsync(UpdateJobTitleCommand command, CancellationToken ct = default)

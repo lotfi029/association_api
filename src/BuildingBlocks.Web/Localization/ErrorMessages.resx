@@ -42,4 +42,66 @@
   <data name="Error.Unexpected" xml:space="preserve">
     <value>حدث خطأ غير متوقع.</value>
   </data>
+  <!-- LEAVE-2/SEC-2: fixed-text codes only - a parameterized Error (e.g. Leave.RangeInvalid,
+       Leave.MaxHoursPerRequestExceeded) has no place to put its runtime values in a resx entry
+       (ErrorMessages.TryGet is a plain code->string lookup, no format arguments), so a resx entry
+       for one would show a fixed string that ignores the real numbers - worse than the English
+       fallback, which at least has them. Those stay untranslated on purpose. -->
+  <data name="Leave.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على طلب الإجازة.</value>
+  </data>
+  <data name="Leave.NotPending" xml:space="preserve">
+    <value>يمكن الموافقة على الطلب أو رفضه فقط إذا كان معلّقًا.</value>
+  </data>
+  <data name="Leave.RejectReasonRequired" xml:space="preserve">
+    <value>سبب الرفض مطلوب.</value>
+  </data>
+  <data name="Leave.CannotCancel" xml:space="preserve">
+    <value>يمكن إلغاء الطلب فقط إذا كان معلّقًا أو موافقًا عليه.</value>
+  </data>
+  <data name="Leave.Overlap" xml:space="preserve">
+    <value>يتداخل هذا الطلب مع طلب آخر معلّق أو موافق عليه لنفس الموظف.</value>
+  </data>
+  <data name="Leave.SelfApprovalNotAllowed" xml:space="preserve">
+    <value>لا يمكنك الموافقة على طلب إجازتك الخاص أو رفضه.</value>
+  </data>
+  <data name="Leave.AlreadyStarted" xml:space="preserve">
+    <value>لا يمكن إلغاء إجازة موافق عليها بدأت بالفعل.</value>
+  </data>
+  <data name="Leave.RequestOwnOnly" xml:space="preserve">
+    <value>يمكنك طلب إجازة لنفسك فقط.</value>
+  </data>
+  <data name="Leave.CancelOwnPendingOnly" xml:space="preserve">
+    <value>يمكن إلغاء طلبك الخاص بهذه الطريقة فقط إذا كان معلّقًا.</value>
+  </data>
+  <data name="Leave.CancelApprovedOnly" xml:space="preserve">
+    <value>يمكن إلغاء طلب موظف آخر فقط إذا كان موافقًا عليه.</value>
+  </data>
+  <data name="Leave.HourlySameDayRequired" xml:space="preserve">
+    <value>يجب أن يبدأ الإذن بالساعات وينتهي في نفس اليوم.</value>
+  </data>
+  <data name="Leave.HourlyTimesRequired" xml:space="preserve">
+    <value>وقت البداية والنهاية مطلوبان للإذن بالساعات.</value>
+  </data>
+  <data name="Leave.HourlyTimesNotAllowed" xml:space="preserve">
+    <value>وقت البداية والنهاية يُستخدمان فقط مع الإذن بالساعات.</value>
+  </data>
+  <data name="Leave.HourlyEndAfterStartRequired" xml:space="preserve">
+    <value>يجب أن يكون وقت النهاية بعد وقت البداية.</value>
+  </data>
+  <data name="Leave.EntitlementReasonRequired" xml:space="preserve">
+    <value>سبب تعديل رصيد الإجازة مطلوب.</value>
+  </data>
+  <data name="Leave.EntitlementDaysInvalid" xml:space="preserve">
+    <value>لا يمكن أن يكون رصيد الإجازة سالبًا.</value>
+  </data>
+  <data name="Leave.CannotSetOwnEntitlement" xml:space="preserve">
+    <value>لا يمكنك تحديد رصيد إجازتك الخاص.</value>
+  </data>
+  <data name="Employee.CannotRevokeOwnAccess" xml:space="preserve">
+    <value>لا يمكنك إلغاء صلاحية دخولك الخاصة.</value>
+  </data>
+  <data name="Employee.CannotChangeOwnStatus" xml:space="preserve">
+    <value>لا يمكنك تغيير حالتك الوظيفية الخاصة.</value>
+  </data>
 </root>

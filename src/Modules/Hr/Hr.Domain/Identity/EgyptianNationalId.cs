@@ -11,8 +11,9 @@ namespace Hr.Domain.Identity;
 internal readonly record struct NationalIdInfo(DateOnly DateOfBirth, Gender Gender, int GovernorateCode);
 
 /// <summary>
-/// Structural validation only (FR-EMP-001) - <c>public static class</c>, no I/O, the same shape
-/// as <see cref="LeaveBalanceCalculator"/>.
+/// Structural validation only (FR-EMP-001) - <c>internal static class</c>, no I/O, the same shape
+/// the deleted <c>LeaveBalanceCalculator</c> (LEAVE-2 removed it) used to have -
+/// <see cref="Hr.Domain.LeaveRequest.Create"/> is its closest surviving equivalent.
 /// <para>
 /// <b>The 14th digit (check digit) is never computed or enforced.</b> Egypt has never officially
 /// published the checksum algorithm; the weighted mod-11 version circulating online is a

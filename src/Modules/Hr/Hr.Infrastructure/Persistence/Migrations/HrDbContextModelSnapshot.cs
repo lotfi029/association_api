@@ -250,6 +250,49 @@ namespace Hr.Infrastructure.Persistence.Migrations
                     b.ToTable("departments", "hr");
                 });
 
+            modelBuilder.Entity("Hr.Domain.EmployeeLeaveEntitlement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("Days")
+                        .HasPrecision(5, 1)
+                        .HasColumnType("numeric(5,1)");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset>("SetAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("SetBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<short>("Year")
+                        .HasColumnType("smallint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EmployeeId", "Year")
+                        .IsUnique();
+
+                    b.ToTable("employee_leave_entitlements", "hr");
+                });
+
             modelBuilder.Entity("Hr.Domain.Files.EmployeeFile", b =>
                 {
                     b.Property<Guid>("Id")
@@ -644,19 +687,17 @@ namespace Hr.Infrastructure.Persistence.Migrations
                     b.ToTable("job_titles", "hr");
                 });
 
-            modelBuilder.Entity("Hr.Domain.Leave", b =>
+            modelBuilder.Entity("Hr.Domain.LeaveRequest", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid?>("AttachmentFileId")
-                        .HasColumnType("uuid");
-
-                    b.Property<bool>("BalanceOverridden")
-                        .HasColumnType("boolean");
-
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("Days")
+                        .HasPrecision(5, 1)
+                        .HasColumnType("numeric(5,1)");
 
                     b.Property<DateTimeOffset?>("DecidedAt")
                         .HasColumnType("timestamp with time zone");
@@ -674,14 +715,18 @@ namespace Hr.Infrastructure.Persistence.Migrations
                     b.Property<DateOnly>("EndDate")
                         .HasColumnType("date");
 
-                    b.Property<byte>("HalfDay")
-                        .HasColumnType("smallint");
+                    b.Property<TimeOnly?>("EndTime")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<decimal>("Hours")
+                        .HasPrecision(4, 1)
+                        .HasColumnType("numeric(4,1)");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
-                    b.Property<int>("LeaveTypeId")
-                        .HasColumnType("integer");
+                    b.Property<byte>("Kind")
+                        .HasColumnType("smallint");
 
                     b.Property<string>("Reason")
                         .HasMaxLength(1000)
@@ -696,12 +741,11 @@ namespace Hr.Infrastructure.Persistence.Migrations
                     b.Property<DateOnly>("StartDate")
                         .HasColumnType("date");
 
+                    b.Property<TimeOnly?>("StartTime")
+                        .HasColumnType("time without time zone");
+
                     b.Property<byte>("Status")
                         .HasColumnType("smallint");
-
-                    b.Property<decimal>("TotalDays")
-                        .HasPrecision(5, 1)
-                        .HasColumnType("numeric(5,1)");
 
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -710,116 +754,22 @@ namespace Hr.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("DecidedBy");
 
-                    b.HasIndex("EmployeeId");
-
-                    b.HasIndex("LeaveTypeId");
-
                     b.HasIndex("RequestedBy");
 
-                    b.HasIndex("Status");
+                    b.HasIndex("EmployeeId", "Status");
 
-                    b.ToTable("leaves", "hr", t =>
+                    b.HasIndex("EmployeeId", "Kind", "Status", "StartDate");
+
+                    b.ToTable("leave_requests", "hr", t =>
                         {
-                            t.HasCheckConstraint("ck_leaves_decision", "\"Status\" NOT IN (2, 3) OR \"DecidedBy\" IS NOT NULL");
+                            t.HasCheckConstraint("ck_leave_requests_decision", "\"Status\" = 1 OR \"DecidedBy\" IS NOT NULL");
 
-                            t.HasCheckConstraint("ck_leaves_half_day", "\"HalfDay\" = 0 OR \"StartDate\" = \"EndDate\"");
+                            t.HasCheckConstraint("ck_leave_requests_hourly_shape", "(\"Kind\" = 3 AND \"StartDate\" = \"EndDate\" AND \"StartTime\" IS NOT NULL AND \"EndTime\" IS NOT NULL) OR (\"Kind\" <> 3 AND \"StartTime\" IS NULL AND \"EndTime\" IS NULL)");
 
-                            t.HasCheckConstraint("ck_leaves_range", "\"EndDate\" >= \"StartDate\"");
+                            t.HasCheckConstraint("ck_leave_requests_range", "\"EndDate\" >= \"StartDate\"");
 
-                            t.HasCheckConstraint("ck_leaves_reject", "\"Status\" <> 3 OR \"DecisionReason\" IS NOT NULL");
+                            t.HasCheckConstraint("ck_leave_requests_reject", "\"Status\" <> 3 OR \"DecisionReason\" IS NOT NULL");
                         });
-                });
-
-            modelBuilder.Entity("Hr.Domain.LeaveBalance", b =>
-                {
-                    b.Property<Guid>("EmployeeId")
-                        .HasColumnType("uuid");
-
-                    b.Property<int>("LeaveTypeId")
-                        .HasColumnType("integer");
-
-                    b.Property<short>("Year")
-                        .HasColumnType("smallint");
-
-                    b.Property<decimal>("EntitledDays")
-                        .HasPrecision(5, 1)
-                        .HasColumnType("numeric(5,1)");
-
-                    b.Property<string>("Reason")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
-                    b.Property<decimal>("UsedDays")
-                        .HasPrecision(5, 1)
-                        .HasColumnType("numeric(5,1)");
-
-                    b.HasKey("EmployeeId", "LeaveTypeId", "Year");
-
-                    b.HasIndex("LeaveTypeId");
-
-                    b.ToTable("leave_balances", "hr");
-                });
-
-            modelBuilder.Entity("Hr.Domain.LeaveDay", b =>
-                {
-                    b.Property<Guid>("LeaveId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateOnly>("LeaveDate")
-                        .HasColumnType("date");
-
-                    b.Property<Guid>("EmployeeId")
-                        .HasColumnType("uuid");
-
-                    b.Property<byte>("Status")
-                        .HasColumnType("smallint");
-
-                    b.HasKey("LeaveId", "LeaveDate");
-
-                    b.HasIndex("EmployeeId", "LeaveDate")
-                        .IsUnique()
-                        .HasFilter("\"Status\" IN (1, 2)");
-
-                    b.ToTable("leave_days", "hr");
-                });
-
-            modelBuilder.Entity("Hr.Domain.LeaveType", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("integer");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
-
-                    b.Property<bool>("AllowsHalfDay")
-                        .HasColumnType("boolean");
-
-                    b.Property<decimal>("AnnualBalanceDays")
-                        .HasPrecision(5, 1)
-                        .HasColumnType("numeric(5,1)");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("boolean");
-
-                    b.Property<bool>("IsPaid")
-                        .HasColumnType("boolean");
-
-                    b.Property<string>("NameAr")
-                        .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)")
-                        .UseCollation("ar_eg_icu");
-
-                    b.Property<string>("NameEn")
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
-
-                    b.Property<bool>("RequiresApproval")
-                        .HasColumnType("boolean");
-
-                    b.HasKey("Id");
-
-                    b.ToTable("leave_types", "hr");
                 });
 
             modelBuilder.Entity("Hr.Domain.Setting", b =>
@@ -965,6 +915,17 @@ namespace Hr.Infrastructure.Persistence.Migrations
                     b.ToTable("AspNetUserTokens", "hr");
                 });
 
+            modelBuilder.Entity("Hr.Domain.EmployeeLeaveEntitlement", b =>
+                {
+                    b.HasOne("Hr.Domain.Identity.Employee", "Employee")
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Employee");
+                });
+
             modelBuilder.Entity("Hr.Domain.Identity.Employee", b =>
                 {
                     b.HasOne("Hr.Domain.ContractType", "ContractType")
@@ -1031,7 +992,7 @@ namespace Hr.Infrastructure.Persistence.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("Hr.Domain.Leave", b =>
+            modelBuilder.Entity("Hr.Domain.LeaveRequest", b =>
                 {
                     b.HasOne("Hr.Domain.Identity.Employee", null)
                         .WithMany()
@@ -1044,12 +1005,6 @@ namespace Hr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("Hr.Domain.LeaveType", "LeaveType")
-                        .WithMany()
-                        .HasForeignKey("LeaveTypeId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
                     b.HasOne("Hr.Domain.Identity.Employee", null)
                         .WithMany()
                         .HasForeignKey("RequestedBy")
@@ -1057,38 +1012,6 @@ namespace Hr.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Employee");
-
-                    b.Navigation("LeaveType");
-                });
-
-            modelBuilder.Entity("Hr.Domain.LeaveBalance", b =>
-                {
-                    b.HasOne("Hr.Domain.Identity.Employee", null)
-                        .WithMany()
-                        .HasForeignKey("EmployeeId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("Hr.Domain.LeaveType", null)
-                        .WithMany()
-                        .HasForeignKey("LeaveTypeId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Hr.Domain.LeaveDay", b =>
-                {
-                    b.HasOne("Hr.Domain.Identity.Employee", null)
-                        .WithMany()
-                        .HasForeignKey("EmployeeId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("Hr.Domain.Leave", null)
-                        .WithMany()
-                        .HasForeignKey("LeaveId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>

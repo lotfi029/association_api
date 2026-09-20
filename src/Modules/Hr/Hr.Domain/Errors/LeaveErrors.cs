@@ -2,24 +2,19 @@ using SharedKernel;
 
 namespace Hr.Domain.Errors;
 
+/// <summary>LEAVE-2: rebuilt for the three-kind leave domain (annual/unpaid vacation, hourly
+/// permission). Carries over every code from the deleted leave-type/working-day domain that the
+/// new state machine still needs verbatim (<see cref="NotFound"/> through
+/// <see cref="CancelApprovedOnly"/>); the rest are new, for validation rules that did not exist
+/// before (C5's hourly caps, the annual-balance "submit as unpaid instead" message) or that moved
+/// here from <c>OverrideBalance</c>'s error set when that command was renamed to
+/// <c>SetEntitlement</c>.</summary>
 internal static class LeaveErrors
 {
     public static readonly Error NotFound = Error.NotFound("Leave.NotFound", "Leave request was not found.");
 
     public static Error RangeInvalid(DateOnly startDate, DateOnly endDate) => Error.BadRequest(
         "Leave.RangeInvalid", $"End date {endDate} must not be before start date {startDate}.");
-
-    public static readonly Error HalfDayInvalid =
-        Error.BadRequest("Leave.HalfDayInvalid", "Not a valid half-day value.");
-
-    public static readonly Error HalfDayRequiresSingleDay = Error.BadRequest(
-        "Leave.HalfDayRequiresSingleDay", "A half-day leave must have the same start and end date.");
-
-    public static readonly Error HalfDayNotAllowed =
-        Error.BadRequest("Leave.HalfDayNotAllowed", "This leave type does not allow half-day requests.");
-
-    public static readonly Error ZeroDays = Error.BadRequest(
-        "Leave.ZeroDays", "This leave covers no working days and cannot be requested.");
 
     public static readonly Error NotPending = Error.Conflict("Leave.NotPending", "Only a Pending leave can be approved or rejected.");
 
@@ -30,41 +25,69 @@ internal static class LeaveErrors
         Error.Conflict("Leave.CannotCancel", "Only a Pending or Approved leave can be cancelled.");
 
     public static readonly Error Overlap =
-        Error.Conflict("Leave.Overlap", "This leave overlaps another Pending or Approved leave for this employee.");
-
-    public static readonly Error BalanceExceeded = Error.Conflict(
-        "Leave.BalanceExceeded", "This request exceeds the employee's remaining balance for this leave type.");
-
-    public static readonly Error EntitledDaysInvalid = Error.BadRequest(
-        "Leave.EntitledDaysInvalid", "A leave balance row requires a positive entitlement.");
+        Error.Conflict("Leave.Overlap", "This request overlaps another Pending or Approved request for this employee.");
 
     public static readonly Error SelfApprovalNotAllowed =
         Error.Conflict("Leave.SelfApprovalNotAllowed", "You cannot approve or reject your own leave request.");
 
     public static readonly Error AlreadyStarted = Error.Conflict(
-        "Leave.AlreadyStarted", "An approved leave that has already started cannot be cancelled.");
+        "Leave.AlreadyStarted", "An approved request that has already started cannot be cancelled.");
 
-    /// <summary>H15: ported from the source's real `RequestLeaveHandler` - `HR.Leaves.Request` can
-    /// only name the caller themself; nothing else in the stack stops it, this check is the only
-    /// thing that does (matches the source's own explicit comment on this point).</summary>
+    /// <summary>Matches the source's real `RequestLeaveHandler`: `HR.Leaves.Request` can only
+    /// name the caller themself - nothing else in the stack stops it, this check is the only
+    /// thing that does.</summary>
     public static readonly Error RequestOwnOnly =
         Error.Forbidden("Leave.RequestOwnOnly", "You can only request leave for yourself.");
 
-    /// <summary>H16, FR-LVE-005's own-leave Cancel branch: on one's own leave, Cancel permits only
-    /// a Pending request - matches the source's real `Leave.CancelOwnPendingOnly` exactly.</summary>
     public static readonly Error CancelOwnPendingOnly = Error.Conflict(
-        "Leave.CancelOwnPendingOnly", "Only a Pending leave of your own may be cancelled this way.");
+        "Leave.CancelOwnPendingOnly", "Only a Pending request of your own may be cancelled this way.");
 
-    /// <summary>H16, FR-LVE-005's other-employee Cancel branch: only an Approved leave may be
-    /// cancelled on someone else's behalf - matches the source's real `Leave.CancelApprovedOnly`
-    /// exactly.</summary>
     public static readonly Error CancelApprovedOnly = Error.Conflict(
-        "Leave.CancelApprovedOnly", "Only an Approved leave may be cancelled on someone else's behalf.");
+        "Leave.CancelApprovedOnly", "Only an Approved request may be cancelled on someone else's behalf.");
 
-    /// <summary>H17's OverrideBalance - no WBF equivalent exists for this action (confirmed absent
-    /// by a dedicated research pass), so this mandatory-reason rule follows this project's own H5
-    /// precedent for a permission-override-shaped action (`PermissionErrors.ReasonRequired`) rather
-    /// than a source citation.</summary>
-    public static readonly Error OverrideReasonRequired =
-        Error.BadRequest("Leave.OverrideReasonRequired", "A reason is required to override a leave balance's entitlement.");
+    // C5 - hourly permission validation.
+
+    public static readonly Error HourlySameDayRequired = Error.BadRequest(
+        "Leave.HourlySameDayRequired", "An hourly permission must start and end on the same day.");
+
+    public static readonly Error HourlyTimesRequired =
+        Error.BadRequest("Leave.HourlyTimesRequired", "Start and end time are required for an hourly permission.");
+
+    public static readonly Error HourlyTimesNotAllowed =
+        Error.BadRequest("Leave.HourlyTimesNotAllowed", "Start and end time only apply to an hourly permission.");
+
+    public static readonly Error HourlyEndAfterStartRequired =
+        Error.BadRequest("Leave.HourlyEndAfterStartRequired", "End time must be after start time.");
+
+    public static Error MaxHoursPerRequestExceeded(decimal hours, decimal max) => Error.Conflict(
+        "Leave.MaxHoursPerRequestExceeded", $"This request is {hours} hours; the maximum per request is {max}.");
+
+    public static Error MaxHoursPerMonthExceeded(decimal usedThisMonth, decimal hours, decimal max) => Error.Conflict(
+        "Leave.MaxHoursPerMonthExceeded",
+        $"{usedThisMonth} hours already used this month; this {hours}-hour request would exceed the {max}-hour monthly cap.");
+
+    // C5 - annual vacation validation.
+
+    /// <summary>The one error the prototype's own validation panel names by its exact wording
+    /// ("...يمكنك تقديمه كإجازة بدون أجر") - a distinct code, not <c>Leave.RangeInvalid</c> or a
+    /// generic conflict, specifically so the client can show "submit as unpaid instead" rather
+    /// than a bare rejection.</summary>
+    public static Error AnnualBalanceExceeded(decimal days, decimal remaining) => Error.Conflict(
+        "Leave.AnnualBalanceExceeded",
+        $"This request is {days} days and only {remaining} days remain - submit it as unpaid leave instead.");
+
+    // C1/C7 - entitlement override (renamed from HR.Leaves.OverrideBalance to .SetEntitlement, C8).
+
+    public static readonly Error EntitlementReasonRequired =
+        Error.BadRequest("Leave.EntitlementReasonRequired", "A reason is required to set an employee's leave entitlement.");
+
+    public static readonly Error EntitlementDaysInvalid =
+        Error.BadRequest("Leave.EntitlementDaysInvalid", "Entitlement days cannot be negative.");
+
+    /// <summary>R2 (plan review): closes the review's H-2 finding before it could be reintroduced
+    /// - the rebuilt entitlement endpoint has the identical shape H-2 exploited (gated on one
+    /// permission, scope-checked against another), and R1 makes self always pass the scope check,
+    /// so nothing else would stop a caller raising their own entitlement without this.</summary>
+    public static readonly Error CannotSetOwnEntitlement =
+        Error.Forbidden("Leave.CannotSetOwnEntitlement", "You cannot set your own leave entitlement.");
 }

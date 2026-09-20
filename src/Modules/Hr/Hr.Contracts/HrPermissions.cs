@@ -6,8 +6,11 @@ namespace Hr.Contracts;
 /// out-of-scope cut (Schedules 4, Attendance 5, Devices 4, Biometric 3, Holidays 4, Reports 2,
 /// Dashboard 2 = 24 removed). <c>HR.AccessConfig.*</c> is renamed <see cref="IdentityPermissions.AccessPolicy"/> -
 /// login access policy is not an HR concept. Total across <see cref="HrPermissions"/>,
-/// <see cref="IdentityPermissions"/> and <see cref="SettingsPermissions"/>: 41 (CLAUDE.md/H1's
-/// corrected count - the plan's original "34" mis-added).
+/// <see cref="IdentityPermissions"/> and <see cref="SettingsPermissions"/>: 38 (LEAVE-2/C8 -
+/// down from 41: the 3 <c>HR.LeaveTypes.*</c> constants removed with the leave-type lookup table
+/// itself, <c>HR.Leaves.OverrideBalance</c> renamed to <see cref="Leaves.SetEntitlement"/> since
+/// it now gates only the per-employee entitlement override, not an approve-over-budget escape
+/// hatch).
 /// </summary>
 public static class HrPermissions
 {
@@ -47,13 +50,11 @@ public static class HrPermissions
         public const string Approve = "HR.Leaves.Approve";
         public const string Reject = "HR.Leaves.Reject";
         public const string Cancel = "HR.Leaves.Cancel";
-        public const string OverrideBalance = "HR.Leaves.OverrideBalance";
-    }
 
-    public static class LeaveTypes
-    {
-        public const string View = "HR.LeaveTypes.View";
-        public const string Create = "HR.LeaveTypes.Create";
-        public const string Update = "HR.LeaveTypes.Update";
+        /// <summary>LEAVE-2/C8: renamed from <c>OverrideBalance</c> - the rebuilt leave domain
+        /// has no approve-over-budget escape hatch (C5's approve-time re-check is unconditional),
+        /// so this permission now gates exactly one thing: <c>PUT
+        /// /api/employees/{id}/leave-entitlement</c>.</summary>
+        public const string SetEntitlement = "HR.Leaves.SetEntitlement";
     }
 }

@@ -6,7 +6,6 @@ using Hr.Contracts;
 using Hr.Contracts.Events;
 using Hr.Contracts.Leaves;
 using Hr.Domain;
-using Hr.Domain.Enums;
 using Hr.Domain.Errors;
 using Hr.Infrastructure;
 using Hr.Infrastructure.Access;
@@ -15,28 +14,27 @@ using SharedKernel;
 
 namespace Hr.Application.Features.Leaves;
 
-internal sealed class RejectLeaveValidator : AbstractValidator<RejectLeaveCommand>
+internal sealed class RejectLeaveValidator : AbstractValidator<RejectLeaveRequestCommand>
 {
     public RejectLeaveValidator()
     {
-        RuleFor(c => c.LeaveId).NotEmpty();
-        RuleFor(c => c.Reason).NotEmpty().MaximumLength(1000);
+        RuleFor(c => c.Id).NotEmpty();
+        RuleFor(c => c.Reason).NotEmpty();
     }
 }
 
-/// <summary>HR.Leaves.Reject. Same shape as <see cref="ApproveLeaveHandler"/> minus the balance
-/// integration - matches the source's own reasoning exactly: <c>Leave.Reject</c> only transitions
-/// FROM Pending, and a Pending leave never contributed to <c>LeaveBalance.UsedDays</c> in the first
-/// place, so no recompute is needed here.</summary>
+/// <summary>HR.Leaves.Reject. Same self-check as <see cref="ApproveLeaveHandler"/> - a
+/// self-decided rejection makes no more procedural sense than a self-decided approval.
+/// <c>Reason</c> is mandatory (<see cref="LeaveRequest.Reject"/>'s own invariant).</summary>
 internal sealed class RejectLeaveHandler(
     HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
-    : ICommandHandler<RejectLeaveCommand>
+    : ICommandHandler<RejectLeaveRequestCommand>
 {
-    public async Task<Result> HandleAsync(RejectLeaveCommand command, CancellationToken ct = default)
+    public async Task<Result> HandleAsync(RejectLeaveRequestCommand command, CancellationToken ct = default)
     {
-        Leave? leave = await db.Leaves
+        LeaveRequest? leave = await db.LeaveRequests
             .ApplyScope(currentUser, employeeContext, HrPermissions.Leaves.Reject)
-            .FirstOrDefaultAsync(l => l.Id == command.LeaveId, ct);
+            .FirstOrDefaultAsync(l => l.Id == command.Id, ct);
         if (leave is null)
         {
             return Result.Failure(LeaveErrors.NotFound);
@@ -54,8 +52,6 @@ internal sealed class RejectLeaveHandler(
         {
             return rejectResult;
         }
-
-        await ApproveLeaveHandler.SyncLeaveDaysAsync(db, leave.Id, LeaveStatus.Rejected, ct);
 
         db.Outbox().Enqueue(new LeaveRejected(Guid.NewGuid(), now, leave.Id, leave.EmployeeId));
 

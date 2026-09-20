@@ -12,22 +12,12 @@ using SharedKernel;
 namespace Hr.Infrastructure.Endpoints;
 
 /// <summary>
-/// H15 - `Leaves/` part 1: Request, Create, Get, GetList, GetMyLeaves. Confirmed against
-/// Association's real `LeaveCommands.cs`/`LeaveQueries.cs`/`LeaveService.cs`/`LeaveQueryService.cs`
-/// before writing anything. Request and Create are genuinely two distinct source operations
-/// sharing one creation path, not a plan-invented split; Get/GetList have no literal 1:1 WBF
-/// match (see <see cref="Hr.Contracts.Leaves.GetLeavesQuery"/>'s own doc comment) and are this
-/// session's own documented design decision.
-/// <para>
-/// H16 - `Leaves/` part 2: Approve, Reject, Cancel, confirmed line-for-line against
-/// `LeaveApprovalService.cs` by a dedicated research pass.
-/// </para>
-/// <para>
-/// H17 - `Leaves/` part 3: GetBalances, OverrideBalance, RecalculateBalance. A dedicated research
-/// pass confirmed the latter two have no WBF equivalent at all - genuinely new work, not a port,
-/// built after confirming the design with the user rather than guessing (see PROGRESS.md's H17
-/// entry). Final session of the 21-session plan.
-/// </para>
+/// LEAVE-2 - the rebuilt leave domain's 10 routes (the 11th, the entitlement override, lives in
+/// <c>EmployeeAccessEndpoints</c> under <c>/api/employees/{id}</c> since it names an employee, not
+/// a leave request). Replaces the deleted H15/H16/H17 endpoints entirely - vacations, unpaid
+/// leave and hourly permissions instead of leave types/balances/per-day rows. Every route matches
+/// the owner's own C7 table exactly; nothing added beyond it (no single-request GetById - see
+/// <see cref="GetLeaveRequestsQuery"/>'s own doc comment).
 /// </summary>
 internal sealed class LeaveEndpoints : IEndpoint
 {
@@ -35,92 +25,89 @@ internal sealed class LeaveEndpoints : IEndpoint
     {
         RouteGroupBuilder leaves = app.MapGroup("/api/leaves").WithTags("Leaves");
 
-        leaves.MapGet("/", async (
-            IQueryHandler<GetLeavesQuery, LeaveListPage> handler, CancellationToken ct,
-            Guid? employeeId = null, int? leaveTypeId = null, string? status = null,
-            DateOnly? from = null, DateOnly? to = null, int page = 0, int pageSize = 50) =>
-        {
-            Result<LeaveListPage> result = await handler.HandleAsync(
-                new GetLeavesQuery(employeeId, leaveTypeId, status, from, to, page, pageSize), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(HrPermissions.Leaves.View);
-
-        leaves.MapGet("/mine", async (IQueryHandler<GetMyLeavesQuery, IReadOnlyList<LeaveSummary>> handler, CancellationToken ct) =>
-        {
-            Result<IReadOnlyList<LeaveSummary>> result = await handler.HandleAsync(new GetMyLeavesQuery(), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(HrPermissions.Leaves.ViewOwn);
-
-        leaves.MapGet("/{id:guid}", async (
-            Guid id, IQueryHandler<GetLeaveQuery, LeaveDetail> handler, CancellationToken ct) =>
-        {
-            Result<LeaveDetail> result = await handler.HandleAsync(new GetLeaveQuery(id), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(HrPermissions.Leaves.View);
-
-        leaves.MapPost("/request", async (
+        leaves.MapPost("/requests", async (
             RequestLeaveCommand command, ICommandHandler<RequestLeaveCommand, Guid> handler, CancellationToken ct) =>
         {
             Result<Guid> result = await handler.HandleAsync(command, ct);
-            return result.Match(id => Results.Created($"/api/leaves/{id}", new { id }), r => r.ToProblem());
+            return result.Match(id => Results.Created($"/api/leaves/requests/{id}", new { id }), r => r.ToProblem());
         }).RequirePermission(HrPermissions.Leaves.Request);
 
-        leaves.MapPost("/", async (
+        leaves.MapPost("/requests/for-employee", async (
             CreateLeaveForEmployeeCommand command, ICommandHandler<CreateLeaveForEmployeeCommand, Guid> handler, CancellationToken ct) =>
         {
             Result<Guid> result = await handler.HandleAsync(command, ct);
-            return result.Match(id => Results.Created($"/api/leaves/{id}", new { id }), r => r.ToProblem());
+            return result.Match(id => Results.Created($"/api/leaves/requests/{id}", new { id }), r => r.ToProblem());
         }).RequirePermission(HrPermissions.Leaves.Create);
 
-        leaves.MapPost("/{id:guid}/approve", async (
-            Guid id, ICommandHandler<ApproveLeaveCommand> handler, CancellationToken ct) =>
+        leaves.MapGet("/requests", async (
+            IQueryHandler<GetLeaveRequestsQuery, LeaveRequestListPage> handler, CancellationToken ct,
+            Guid? employeeId = null, string? kind = null, string? status = null,
+            DateOnly? from = null, DateOnly? to = null, int page = 0, int pageSize = 50) =>
         {
-            Result result = await handler.HandleAsync(new ApproveLeaveCommand(id), ct);
-            return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(HrPermissions.Leaves.Approve);
-
-        leaves.MapPost("/{id:guid}/reject", async (
-            Guid id, RejectLeaveRequest request, ICommandHandler<RejectLeaveCommand> handler, CancellationToken ct) =>
-        {
-            Result result = await handler.HandleAsync(new RejectLeaveCommand(id, request.Reason), ct);
-            return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(HrPermissions.Leaves.Reject);
-
-        leaves.MapPost("/{id:guid}/cancel", async (
-            Guid id, CancelLeaveRequest request, ICommandHandler<CancelLeaveCommand> handler, CancellationToken ct) =>
-        {
-            Result result = await handler.HandleAsync(new CancelLeaveCommand(id, request.Reason), ct);
-            return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(HrPermissions.Leaves.Cancel);
-
-        leaves.MapGet("/balances/{employeeId:guid}", async (
-            Guid employeeId, short year, IQueryHandler<GetEmployeeLeaveBalancesQuery, IReadOnlyList<LeaveBalanceItem>> handler, CancellationToken ct) =>
-        {
-            Result<IReadOnlyList<LeaveBalanceItem>> result = await handler.HandleAsync(new GetEmployeeLeaveBalancesQuery(employeeId, year), ct);
+            Result<LeaveRequestListPage> result = await handler.HandleAsync(
+                new GetLeaveRequestsQuery(employeeId, kind, status, from, to, page, pageSize), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(HrPermissions.Leaves.View);
 
-        leaves.MapPost("/balances/{employeeId:guid}/override", async (
-            Guid employeeId, OverrideBalanceRequest request, ICommandHandler<OverrideLeaveBalanceCommand> handler, CancellationToken ct) =>
+        leaves.MapGet("/requests/mine", async (
+            IQueryHandler<GetMyLeaveRequestsQuery, IReadOnlyList<LeaveRequestSummary>> handler, CancellationToken ct) =>
         {
-            Result result = await handler.HandleAsync(
-                new OverrideLeaveBalanceCommand(employeeId, request.LeaveTypeId, request.Year, request.NewEntitledDays, request.Reason), ct);
-            return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(HrPermissions.Leaves.OverrideBalance);
+            Result<IReadOnlyList<LeaveRequestSummary>> result = await handler.HandleAsync(new GetMyLeaveRequestsQuery(), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(HrPermissions.Leaves.ViewOwn);
 
-        leaves.MapPost("/balances/{employeeId:guid}/recalculate", async (
-            Guid employeeId, RecalculateBalanceRequest request, ICommandHandler<RecalculateLeaveBalanceCommand> handler, CancellationToken ct) =>
+        leaves.MapPost("/requests/{id:guid}/approve", async (
+            Guid id, ICommandHandler<ApproveLeaveRequestCommand> handler, CancellationToken ct) =>
         {
-            Result result = await handler.HandleAsync(new RecalculateLeaveBalanceCommand(employeeId, request.LeaveTypeId, request.Year), ct);
+            Result result = await handler.HandleAsync(new ApproveLeaveRequestCommand(id), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(HrPermissions.Leaves.OverrideBalance);
+        }).RequirePermission(HrPermissions.Leaves.Approve);
+
+        leaves.MapPost("/requests/{id:guid}/reject", async (
+            Guid id, RejectRequest request, ICommandHandler<RejectLeaveRequestCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new RejectLeaveRequestCommand(id, request.Reason), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(HrPermissions.Leaves.Reject);
+
+        leaves.MapPost("/requests/{id:guid}/cancel", async (
+            Guid id, CancelRequest request, ICommandHandler<CancelLeaveRequestCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new CancelLeaveRequestCommand(id, request.Reason), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(HrPermissions.Leaves.Cancel);
+
+        leaves.MapGet("/summary", async (
+            IQueryHandler<GetLeaveSummaryQuery, IReadOnlyList<LeaveSummaryRow>> handler, CancellationToken ct) =>
+        {
+            Result<IReadOnlyList<LeaveSummaryRow>> result = await handler.HandleAsync(new GetLeaveSummaryQuery(), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(HrPermissions.Leaves.View);
+
+        leaves.MapGet("/summary/{employeeId:guid}", async (
+            Guid employeeId, IQueryHandler<GetEmployeeLeaveSummaryQuery, EmployeeLeaveSummaryDetail> handler, CancellationToken ct) =>
+        {
+            Result<EmployeeLeaveSummaryDetail> result = await handler.HandleAsync(new GetEmployeeLeaveSummaryQuery(employeeId), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(HrPermissions.Leaves.View);
+
+        RouteGroupBuilder policy = app.MapGroup("/api/leaves/policy").WithTags("Leaves");
+
+        policy.MapGet("/", async (IQueryHandler<GetLeavePolicyQuery, LeavePolicySettings> handler, CancellationToken ct) =>
+        {
+            Result<LeavePolicySettings> result = await handler.HandleAsync(new GetLeavePolicyQuery(), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(SettingsPermissions.View);
+
+        policy.MapPut("/", async (
+            LeavePolicySettings settings, ICommandHandler<UpdateLeavePolicyCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new UpdateLeavePolicyCommand(settings), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(SettingsPermissions.Update);
     }
 
-    private sealed record RejectLeaveRequest(string Reason);
+    private sealed record RejectRequest(string Reason);
 
-    private sealed record CancelLeaveRequest(string? Reason);
-
-    private sealed record OverrideBalanceRequest(int LeaveTypeId, short Year, decimal NewEntitledDays, string Reason);
-
-    private sealed record RecalculateBalanceRequest(int LeaveTypeId, short Year);
+    private sealed record CancelRequest(string? Reason);
 }
