@@ -38,11 +38,5 @@ internal sealed class PermissionSet
     /// </summary>
     public DateTimeOffset ValidUntil { get; }
 
-    /// <summary>True when this cached set may still be served without recomputing: the stamp
-    /// matches the database's current stamp AND <paramref name="now"/> has not reached
-    /// <see cref="ValidUntil"/>. Expired means invisible, evaluated on every read.</summary>
-    public bool IsUsableAt(DateTimeOffset now, string currentStamp) =>
-        string.Equals(Stamp, currentStamp, StringComparison.Ordinal) && now < ValidUntil;
-
     public bool Has(string permission) => Permissions.Contains(permission);
 }

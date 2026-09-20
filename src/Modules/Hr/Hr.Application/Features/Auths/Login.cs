@@ -106,13 +106,17 @@ internal sealed class LoginHandler(
         }
 
         // 6. FR-ACT-005: password age. A null PasswordChangedAt (never changed since creation)
-        // means nothing to expire against yet.
+        // means nothing to expire against yet. W3: a naturally expired password no longer refuses
+        // the sign-in outright - it marks MustChangePassword instead and lets it through, the
+        // same recoverable shape an admin-issued temporary password already has. Refusing it here
+        // left no way back: /change-password itself requires authentication, so a password that
+        // expired on its own could brick the account short of an admin reset.
         DateTimeOffset now = timeProvider.GetUtcNow();
         int maxAgeDays = await ReadPasswordMaxAgeDaysAsync(ct);
         if (maxAgeDays > 0 && employee.PasswordChangedAt is { } changedAt
             && (now - changedAt).TotalDays >= maxAgeDays)
         {
-            return Result.Failure<AuthTokenResponse>(AuthErrors.PasswordExpired);
+            employee.MarkPasswordReset(now);
         }
 
         // Attendance gate (FR-LOG-003..006) does not exist in this port - see H1's
@@ -124,7 +128,7 @@ internal sealed class LoginHandler(
         (string accessToken, DateTimeOffset accessExpiresAt) = await jwtProvider.GenerateTokenAsync(employee, roles, ct);
 
         (string rawRefreshToken, RefreshToken refreshToken) = RefreshTokenIssuer.Issue(
-            employee.Id, now, jwtOptions.Value.RefreshTokenExpiryDays);
+            employee.Id, now, jwtOptions.Value.RefreshTokenExpiryDays, employee.SecurityStamp ?? string.Empty);
         db.RefreshTokens.Add(refreshToken);
 
         await db.SaveChangesAsync(ct);

@@ -2159,3 +2159,134 @@ cancel (H16, no attendance module in this port); and everything already recorded
 **The plan is now complete: B1-B3 and H1-H17, 21 sessions, 74 features (as corrected across the
 individual session entries above - several of the plan's own placeholder counts were wrong and
 each correction is recorded in its own session's entry and in CLAUDE.md).**
+
+---
+
+## SEC-1 - authentication remediation (revocation, lockout, password recovery)
+
+**Scope:** Part A of `HR-MODULE-REMEDIATION-PROMPT.md`, driven by
+`HR-IDENTITY-IMPLEMENTATION-REVIEW.md`'s three critical findings (C1-C3) plus two adjacent password
+defects (A4). Fixes account lockout, adds per-request security-stamp revalidation, invalidates
+refresh tokens on password change, and stops an admin reset or a naturally expired password from
+being able to lock a user out permanently.
+
+**The plan review round (before any code) corrected three things - recorded here since two of them
+contradicted the remediation prompt's own text:**
+
+1. The prompt's characterisation of `GrantEmployeeAccess` as already scope-checked was wrong - both
+   grant handlers are unscoped, symmetrically with `RevokeEmployeeAccess`. Confirmed against
+   `GrantEmployeeAccess.cs`'s own doc comment before writing anything. Real for Part B, not this
+   session.
+2. R3 (added by the plan reviewer): a transient database error inside the new per-request
+   revalidation read must not fail every authenticated request with `401` - that would turn one
+   Postgres blip into a mass forced re-login (every client discarding its still-valid token and
+   racing to re-authenticate against a database that is already struggling). Split into a distinct
+   `503` path.
+3. W3 (added by the plan reviewer): a *naturally* expired password (not an admin reset) was still
+   being refused outright by `Login`, with no recovery path since `/change-password` itself requires
+   authentication. Folded into the same restricted-token mechanism A4 already builds.
+
+### A1 - lockout
+
+`Employee.Create` now sets `LockoutEnabled = true`. Migration `A1LockoutAndRefreshStamp` carries a
+one-time data fix for existing rows (`UPDATE hr."AspNetUsers" SET "LockoutEnabled" = true;`) -
+**deliberately not carried into C11's regenerated `InitialHr` later in this plan**; the fresh schema
+has no rows to fix, and `Employee.Create` covers every row created from here on. `UnlockEmployee`
+now also calls `userManager.ResetAccessFailedCountAsync` alongside the existing `LockoutEnd` clear -
+without it, an "unlocked" account was one more failed attempt from re-tripping lockout instead of
+the intended five.
+
+### A2 - per-request security-stamp revalidation
+
+New `Hr.Contracts.ITokenSessionValidator` (+ `TokenSessionState`, `TokenClaims`), implemented by
+`Hr.Infrastructure/Authentication/TokenSessionValidator.cs`, registered scoped. `JwtProvider` now
+embeds a `security_stamp` claim (always) and a `must_change_password` claim (only when true).
+`Api/DI.cs` wires `JwtBearerEvents.OnTokenValidated`/`OnChallenge` to
+`Api/Authentication/TokenSessionRevalidation.cs`, which re-reads the employee's live stamp and
+`MustChangePassword` flag on every authenticated request and fails the request on a mismatch or an
+outstanding forced change (A4).
+
+**One indexed primary-key read per authenticated request, accepted deliberately, not cached** - see
+`TokenSessionRevalidation`'s own doc comment for the full reasoning: caching would reintroduce a
+smaller version of the exact defect this closes, and every route already opens a scoped
+`HrDbContext` regardless.
+
+**`PermissionSet.IsUsableAt` deleted, not wired.** It was the validity predicate for a cache
+(`PermissionSet`) that is never itself cached - `EffectivePermissionService` recomputes on every
+call - so the method had no caller and never could have. Confirmed by grep: zero references remain
+anywhere in the repo.
+
+**A real bug, found only by calling the endpoint, not by a clean build.** The first cut read
+`context.Principal.FindFirstValue(JwtRegisteredClaimNames.Sub)` in `OnTokenValidated` and failed
+*every* authenticated request with `invalid_subject`, including a freshly issued, perfectly valid
+admin token. Cause: `AddJwtBearer`'s default `MapInboundClaims = true` has already renamed the
+token's `sub` claim to `ClaimTypes.NameIdentifier` by the time `OnTokenValidated` runs - the exact
+remapping `JwtProvider.ValidateToken`'s own doc comment and `HttpCurrentUser` already account for,
+which this new code didn't at first. Fixed by reading `ClaimTypes.NameIdentifier` instead. The same
+class of finding as H12's stamp-handler gap and H3's transaction-rollback bug: a clean build proved
+the code compiled, not that it authenticated a single real request.
+
+### A3 - refresh-token invalidation
+
+`RefreshToken` gained `SecurityStampSnapshot`, set at issue and compared against the employee's live
+stamp on every refresh (`RefreshTokenHandler`) - a mismatch (password change, admin reset) rejects
+the refresh outright rather than minting another 15-minute access token. `ChangePassword`,
+`ResetEmployeePassword` and `RevokeEmployeeAccess` also explicitly revoke every active refresh token
+for the employee - belt-and-suspenders with the stamp check (ASP.NET Core Identity's own
+`UpdatePasswordHash` already bumps the stamp on every password write, so the stamp check alone would
+eventually catch a stale token too; the explicit revoke makes it immediate and gives the row an
+honest `RevokedAt` rather than a token that merely fails its next use).
+
+### A4 - password defects
+
+`MustChangePassword` is now enforced (via A2's hook) rather than merely recorded. `ResetEmployeePassword`
+and both `GrantEmployeeAccess` handlers now stamp `PasswordChangedAt` and write a
+`PasswordHistoryEntry` - previously an admin reset escaped the reuse check entirely, and left the OLD
+timestamp in place, so the password-age check could return `Auth.PasswordExpired` for a password that
+had never been used, with no way back (`/change-password` itself requires authentication). W3: the
+same fix closes the *natural* expiry case too - `Login`'s password-age branch now calls
+`employee.MarkPasswordReset(now)` and issues a restricted token instead of refusing the sign-in
+outright. `AuthErrors.PasswordExpired` is now unreferenced (confirmed by grep) - left declared, not
+deleted, since a future session may still want it for a different path.
+
+**Files created:**
+- `src/Modules/Hr/Hr.Contracts/ITokenSessionValidator.cs`
+- `src/Modules/Hr/Hr.Infrastructure/Authentication/TokenSessionValidator.cs`
+- `src/Api/Authentication/TokenRevalidationExceptions.cs`
+- `src/Api/Authentication/TokenSessionRevalidation.cs`
+- `src/Modules/Hr/Hr.Infrastructure/Persistence/Migrations/20260920074648_A1LockoutAndRefreshStamp.cs`
+
+**Files changed:** `Employee.cs` (`LockoutEnabled`, `GrantAccess`, `MarkPasswordReset`),
+`PermissionSet.cs` (`IsUsableAt` removed), `RefreshToken.cs` domain (`SecurityStampSnapshot`),
+`RefreshTokenIssuer.cs`, `RefreshTokenConfiguration.cs`, `JwtProvider.cs`, `HrModule.cs`
+(`ITokenSessionValidator` registration), `Api/DI.cs` (`JwtBearerEvents`), `Login.cs`,
+`RefreshToken.cs` handler, `ChangePassword.cs`, `ResetEmployeePassword.cs`, `UnlockEmployee.cs`,
+`RevokeEmployeeAccess.cs`, `GrantEmployeeAccess.cs`.
+
+**Verification - run by hand against the running API + Postgres, results as observed.** Three fresh
+employees created through the real API for this (`sectest1`/`sectest2`/`sectest3`) rather than
+reusing prior sessions' fixtures, so each control was attempted against a known-clean state.
+
+| # | Step | Observed |
+|---|---|---|
+| 1 | Create + grant an employee, fail the password 6 times | Attempts 1-5: `401 Auth.InvalidCredentials`. **Attempt 6: `401 Auth.AccountLocked`** - a genuinely different refusal, not a counter increment. `psql`: `LockoutEnabled=t`, `LockoutEnd` ~30 min out, `AccessFailedCount` reset to 0 by Identity's own lockout trip. A subsequent attempt with the CORRECT password while locked: still `401 Auth.AccountLocked` |
+| 2 | `Unlock` the same employee | `204`; `psql` confirms both `LockoutEnd` cleared AND `AccessFailedCount` reset to 0 (the A1 fix - previously only the former) |
+| 3 | Sign in, revoke access from a second (admin) session, reuse the still-valid access token | Sign-in `200`. Revoke `204`. **The next call with the SAME token, made immediately after: `401`, reason `stamp_mismatch`** - not 15 minutes later |
+| 4 | Sign in, capture the refresh token, change the password, then refresh with the captured token | Change-password `204`. Refresh: `401 Auth.InvalidRefreshToken`. `psql` confirms both mechanisms independently: the row's `RevokedAt` is set (explicit revoke) AND its `SecurityStampSnapshot` no longer matches the employee's live `SecurityStamp` (stamp check) |
+| 5 | Admin-reset a password, sign in with it | Login `200` (a real token, not a failure). `/api/me` with it: `401 must_change_password`. `/api/auth/change-password` with it: `204` - usable. No `Auth.PasswordExpired` anywhere |
+| 6 (W3) | Set `Security.PasswordMaxAgeDays=1`, backdate `PasswordChangedAt` 5 days, sign in | Login `200`, token carries `must_change_password: true`. `psql` confirms `MustChangePassword` flipped to `true` and `PasswordChangedAt` refreshed to now - the natural-expiry recovery path, not a refusal |
+| 7 (R3) | Stop the Postgres container, call an authenticated route with a valid token | **`503 Service Unavailable`**, not `401` - `WWW-Authenticate: Bearer error="temporarily_unavailable"`. Log confirms the underlying exception was caught and logged (`[ERR] Token session revalidation failed for employee ...`), not swallowed. Restarted Postgres, retried the SAME token with no re-authentication: `200` |
+| 8 | Happy-path refresh (no password change in between) | `200`, new access+refresh token pair, rotation unaffected by any of the above |
+| 9 | `grep -rn IsUsableAt` across `src/` | Zero matches outside its own (now-deleted) declaration |
+
+**`dotnet build Ams.Modular.slnx -warnaserror`**: exit 0, 0 warnings, 0 errors.
+**`dotnet format Ams.Modular.slnx --verify-no-changes`**: exit 0.
+
+**Not done, and why - recorded rather than silently skipped:**
+- The employee-targeted handlers this session touched for A3/A4 (`ChangePassword`,
+  `ResetEmployeePassword`, `RevokeEmployeeAccess`, `GrantEmployeeAccess` x2) still carry no scope
+  check and no self-modification guard beyond what already existed - that is Part B's job (`SEC-2`),
+  not this session's. `RevokeEmployeeAccess` in particular can still be called by an admin against
+  themselves; R1's self-lockout guard lands with Part B.
+- Review finding H-4 (a manager cannot act on their own record through `ScopeGuard`) is untouched
+  here - it gets worse before Part B's R1 fixes it, by design (see the plan's own note).

@@ -14,11 +14,16 @@ internal static class RefreshTokenIssuer
 {
     private const int RawTokenBytes = 32;
 
-    public static (string RawToken, RefreshToken Entity) Issue(Guid employeeId, DateTimeOffset now, int expiryDays)
+    /// <summary>A3: <paramref name="securityStampSnapshot"/> is the employee's CURRENT
+    /// <c>SecurityStamp</c> at issue time - the caller must read it fresh (never reuse a value
+    /// captured earlier in the request), since it is what lets a future refresh detect a
+    /// password change or admin reset that happened in between.</summary>
+    public static (string RawToken, RefreshToken Entity) Issue(
+        Guid employeeId, DateTimeOffset now, int expiryDays, string securityStampSnapshot)
     {
         string rawToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(RawTokenBytes));
         string hash = Hash(rawToken);
-        var entity = RefreshToken.Issue(employeeId, hash, now.AddDays(expiryDays));
+        var entity = RefreshToken.Issue(employeeId, hash, now.AddDays(expiryDays), securityStampSnapshot);
         return (rawToken, entity);
     }
 

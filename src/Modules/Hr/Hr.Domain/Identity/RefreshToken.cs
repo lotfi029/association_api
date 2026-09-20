@@ -15,11 +15,12 @@ internal sealed class RefreshToken : Entity
     {
     }
 
-    private RefreshToken(Guid employeeId, string tokenHash, DateTimeOffset expiresAt)
+    private RefreshToken(Guid employeeId, string tokenHash, DateTimeOffset expiresAt, string securityStampSnapshot)
     {
         EmployeeId = employeeId;
         TokenHash = tokenHash;
         ExpiresAt = expiresAt;
+        SecurityStampSnapshot = securityStampSnapshot;
     }
 
     public Guid EmployeeId { get; private set; }
@@ -27,6 +28,16 @@ internal sealed class RefreshToken : Entity
     /// <summary>Never the raw token - a SHA-256 hash of it, so a leaked database row cannot be
     /// replayed as a bearer credential the way a leaked raw token could.</summary>
     public string TokenHash { get; private set; } = null!;
+
+    /// <summary>A3: the employee's <c>AspNetUsers.SecurityStamp</c> at the moment this token was
+    /// issued. <c>RefreshTokenHandler</c> (in <c>Hr.Application</c>) compares this against the
+    /// employee's CURRENT stamp on every refresh and rejects a mismatch - a password
+    /// change or an admin reset bumps the stamp (ASP.NET Core Identity's own
+    /// <c>UpdatePasswordHash</c> does this automatically), so a refresh token issued before that
+    /// change stops minting new access tokens immediately rather than for up to 14 more days.
+    /// The rotated replacement token snapshots the freshly-read stamp at rotation time, not the
+    /// presented token's own (stale) one.</summary>
+    public string SecurityStampSnapshot { get; private set; } = null!;
 
     public DateTimeOffset ExpiresAt { get; private set; }
     public DateTimeOffset? RevokedAt { get; private set; }
@@ -41,7 +52,7 @@ internal sealed class RefreshToken : Entity
     /// it with a different meaning under the same name.</summary>
     public bool IsRevoked => RevokedAt is not null;
 
-    public static RefreshToken Issue(Guid employeeId, string tokenHash, DateTimeOffset expiresAt)
+    public static RefreshToken Issue(Guid employeeId, string tokenHash, DateTimeOffset expiresAt, string securityStampSnapshot)
     {
         if (employeeId == Guid.Empty)
         {
@@ -49,7 +60,8 @@ internal sealed class RefreshToken : Entity
         }
 
         ArgumentException.ThrowIfNullOrWhiteSpace(tokenHash);
-        return new RefreshToken(employeeId, tokenHash, expiresAt);
+        ArgumentNullException.ThrowIfNull(securityStampSnapshot);
+        return new RefreshToken(employeeId, tokenHash, expiresAt, securityStampSnapshot);
     }
 
     public void Revoke(DateTimeOffset now, Guid? replacedByTokenId = null)

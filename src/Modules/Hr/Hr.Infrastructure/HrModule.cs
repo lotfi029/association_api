@@ -86,6 +86,10 @@ internal sealed class HrModule : IModule
         services.AddScoped<IEffectivePermissionService, EffectivePermissionService>();
         services.AddScoped<IJwtProvider, JwtProvider>();
 
+        // SEC-1/A2: resolved by Api/DI.cs's OnTokenValidated hook from
+        // context.HttpContext.RequestServices on every authenticated request.
+        services.AddScoped<ITokenSessionValidator, TokenSessionValidator>();
+
         // H8: the manager-scope seam. No decorator - see PROGRESS.md's H8 entry and CLAUDE.md's
         // "Business rules" for why the plan's original decorator design was corrected against
         // real source. IEmployeeContext is scoped (per-request), matching ICurrentUser's own

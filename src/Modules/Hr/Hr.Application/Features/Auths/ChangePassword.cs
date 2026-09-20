@@ -75,6 +75,19 @@ internal sealed class ChangePasswordHandler(
         employee.CompletePasswordChange(now);
         db.PasswordHistory.Add(PasswordHistoryEntry.Record(employee.Id, employee.PasswordHash!, now));
 
+        // A3: a stolen refresh token must not survive the very password change meant to evict an
+        // attacker. UserManager.ChangePasswordAsync above already bumps SecurityStamp, which the
+        // new stamp-snapshot check on refresh (RefreshTokenHandler) would eventually catch on its
+        // own - this is the explicit, immediate half: every other active token is revoked outright
+        // rather than left to fail lazily on its next use.
+        List<RefreshToken> activeTokens = await db.RefreshTokens
+            .Where(t => t.EmployeeId == employee.Id && t.RevokedAt == null)
+            .ToListAsync(ct);
+        foreach (RefreshToken activeToken in activeTokens)
+        {
+            activeToken.Revoke(now);
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

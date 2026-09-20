@@ -533,6 +533,42 @@ Manager filling in a new hire's job title shouldn't need Settings access) and ad
 
 **The plan is complete as of this session: B1-B3, H1-H17, 21 sessions total.**
 
+## Post-plan remediation
+
+A dedicated implementation review (`HR-IDENTITY-IMPLEMENTATION-REVIEW.md`, kept outside this
+repository at `D:\Freelance\Association\Claude outputs\`) found the authentication layer defective
+in ways that made revocation largely ineffective, plus a scope-coverage gap the AMS0002 analyzer
+cannot see structurally. Remediation runs in five parts (A/B/C/D/E), each its own commit, worked
+strictly in order so nothing fixed in an early part is deleted by a later one (Part C rebuilds the
+leave domain from scratch; do not add scope checks to `OverrideLeaveBalance`/
+`RecalculateLeaveBalance` in Parts A/B - they don't survive Part C).
+
+## SEC-1 corrections to the plan, made while building it
+
+- **The review's own H-1 finding mischaracterised `GrantEmployeeAccess` as already scope-checked.**
+  It is not - both `GrantEmployeeAccessHandler` and its generated-password twin are unscoped,
+  symmetrically with `RevokeEmployeeAccess`; the handler's own doc comment says so explicitly. The
+  review has been corrected. Scoping all of them is Part B's job (14 handlers, not the review's
+  original 9 - see PROGRESS.md's SEC-2 entry when it lands).
+- **`AddJwtBearer`'s default `MapInboundClaims = true` renames the token's `sub` claim to
+  `ClaimTypes.NameIdentifier` before any `OnTokenValidated` handler runs.** A new per-request
+  revalidation hook that reads `JwtRegisteredClaimNames.Sub` off `context.Principal` finds nothing
+  and fails every request - caught only by calling a real endpoint with a real token, not by a
+  clean build. `JwtProvider.ValidateToken`'s own doc comment and `HttpCurrentUser` already knew
+  this; the new code (SEC-1/A2) didn't at first. Read `ClaimTypes.NameIdentifier` instead, same as
+  every other place in this codebase that resolves the caller's id from claims.
+- **A transient database error inside a per-request revalidation check must fail closed with `503`,
+  never `401`.** `401` tells every well-behaved client its token is invalid and to re-authenticate -
+  during a real outage that turns one Postgres blip into a synchronized mass re-login storm against
+  a database that is already down. Kept as a distinct exception type
+  (`TokenSessionUnavailableException`, `Api/Authentication/`) mapped to `503` in `OnChallenge`,
+  never folded into the generic `401` path.
+- **`Employee.Create`'s `LockoutEnabled = true` fix and its companion one-time data migration
+  (`A1LockoutAndRefreshStamp`'s `UPDATE ... SET "LockoutEnabled" = true`) are two different things
+  with two different lifetimes.** The domain fix survives Part C11's migration regeneration; the
+  data-fix SQL does not need to and is not carried forward - the regenerated schema starts with no
+  rows to fix.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

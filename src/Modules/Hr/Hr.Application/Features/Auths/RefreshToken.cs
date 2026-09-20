@@ -25,6 +25,13 @@ internal sealed class RefreshTokenValidator : AbstractValidator<RefreshTokenComm
 /// own login re-check has: an admin who locks or revokes access between token issuances has
 /// performed exactly the intervention this check exists to catch.
 /// <para>
+/// <b>SEC-1/A3.</b> Also compares <see cref="Domain.Identity.RefreshToken.SecurityStampSnapshot"/>
+/// against the employee's CURRENT stamp and rejects a mismatch - without this, a stolen refresh
+/// token kept minting 15-minute access tokens for the full remaining
+/// <c>JwtOptions.RefreshTokenExpiryDays</c> after the victim changed their password or an admin
+/// reset it, because neither wrote to <c>RefreshTokens</c> and this handler compared no stamp.
+/// </para>
+/// <para>
 /// <b>Reuse detection.</b> A refresh token that resolves to an ALREADY-REVOKED row (not merely
 /// expired) means either a client retried a stale token, or - the case that matters - a token was
 /// stolen and both the thief and the legitimate holder are racing to use it. Since a legitimate
@@ -96,6 +103,15 @@ internal sealed class RefreshTokenHandler(
             return Result.Failure<AuthTokenResponse>(AuthErrors.InvalidRefreshToken);
         }
 
+        // A3: a stolen refresh token must not keep minting access tokens after the victim's
+        // password changes or an admin resets it - both bump SecurityStamp (ASP.NET Core
+        // Identity's own UpdatePasswordHash does this automatically), so a mismatch here means
+        // this token was issued under a since-superseded credential.
+        if (!string.Equals(token.SecurityStampSnapshot, employee.SecurityStamp, StringComparison.Ordinal))
+        {
+            return Result.Failure<AuthTokenResponse>(AuthErrors.InvalidRefreshToken);
+        }
+
         if (await userManager.IsLockedOutAsync(employee))
         {
             return Result.Failure<AuthTokenResponse>(AuthErrors.AccountLocked);
@@ -114,8 +130,11 @@ internal sealed class RefreshTokenHandler(
         IList<string> roles = await userManager.GetRolesAsync(employee);
         (string accessToken, DateTimeOffset accessExpiresAt) = await jwtProvider.GenerateTokenAsync(employee, roles, ct);
 
+        // The rotated token snapshots the freshly-read stamp above, not the presented token's own
+        // (necessarily identical, since the mismatch check already passed) - written explicitly
+        // rather than copied from `token` so a future reader never has to wonder which one it is.
         (string rawRefreshToken, Domain.Identity.RefreshToken newToken) = RefreshTokenIssuer.Issue(
-            employee.Id, now, jwtOptions.Value.RefreshTokenExpiryDays);
+            employee.Id, now, jwtOptions.Value.RefreshTokenExpiryDays, employee.SecurityStamp ?? string.Empty);
         db.RefreshTokens.Add(newToken);
         token.Revoke(now, newToken.Id);
 

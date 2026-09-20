@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Threading.RateLimiting;
+using Api.Authentication;
 using BuildingBlocks;
 using BuildingBlocks.Auditing;
 using BuildingBlocks.Outbox;
@@ -40,16 +41,32 @@ public static class DI
 
         services
             .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-            .AddJwtBearer(options => options.TokenValidationParameters = new TokenValidationParameters
+            .AddJwtBearer(options =>
             {
-                ValidateIssuer = true,
-                ValidIssuer = cfg["JwtSettings:Issuer"],
-                ValidateAudience = true,
-                ValidAudience = cfg["JwtSettings:Audience"],
-                ValidateIssuerSigningKey = true,
-                IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
-                ValidateLifetime = true,
-                ClockSkew = TimeSpan.Zero,
+                options.TokenValidationParameters = new TokenValidationParameters
+                {
+                    ValidateIssuer = true,
+                    ValidIssuer = cfg["JwtSettings:Issuer"],
+                    ValidateAudience = true,
+                    ValidAudience = cfg["JwtSettings:Audience"],
+                    ValidateIssuerSigningKey = true,
+                    IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
+                    ValidateLifetime = true,
+                    ClockSkew = TimeSpan.Zero,
+                };
+
+                // SEC-1/A2: per-request revalidation - see TokenSessionRevalidation below for the
+                // full reasoning (why one DB read per request is accepted, why 503 vs 401 is
+                // split the way it is). Without this, a signature-valid, unexpired token kept
+                // working for up to ExpiryMinutes after the employee it names was revoked,
+                // deactivated, stripped of roles, or had their password changed - the whole
+                // security-stamp-invalidation mechanism (H12) bumped a value nothing on the
+                // request path ever read.
+                options.Events = new JwtBearerEvents
+                {
+                    OnTokenValidated = TokenSessionRevalidation.OnTokenValidatedAsync,
+                    OnChallenge = TokenSessionRevalidation.OnChallengeAsync,
+                };
             });
 
         services.AddAuthorization();

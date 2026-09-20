@@ -86,6 +86,13 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
             EmploymentStatus = EmploymentStatus.Active,
             HasSystemAccess = false,
             MustChangePassword = true,
+            // A1: UserManager.CreateAsync (AdminSeeder's own path) sets this from
+            // Lockout.AllowedForNewUsers automatically; a row built directly via this factory and
+            // db.Users.Add(...) never went through that, so it defaulted to false and
+            // UserManager.IsLockedOutAsync returned false unconditionally however high
+            // AccessFailedCount climbed - lockout never actually happened for anyone created
+            // through CreateEmployeeHandler.
+            LockoutEnabled = true,
             Notes = notes,
             Email = email,
             NormalizedEmail = email?.ToUpperInvariant(),
@@ -307,7 +314,13 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
     }
 
     /// <summary>FR-ACT-001. Idempotent - granting to an employee who already has access returns
-    /// <see langword="null"/>.</summary>
+    /// <see langword="null"/>. A4: also stamps <see cref="PasswordChangedAt"/> at the moment the
+    /// initial password is set - the caller (<c>GrantEmployeeAccessHandler</c>) calls this only
+    /// after the password write has already succeeded, so "now" genuinely is when the password
+    /// changed, not an approximation. Without this, a brand-new login's password age is measured
+    /// from a null baseline forever (FR-LOG's max-age check treats null as "nothing to expire
+    /// against yet") - harmless on its own, but the same gap <see cref="MarkPasswordReset"/> had
+    /// for an admin reset.</summary>
     public EmployeeAccessGranted? GrantAccess(DateTimeOffset now)
     {
         if (HasSystemAccess)
@@ -317,6 +330,7 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
 
         HasSystemAccess = true;
         MustChangePassword = true;
+        PasswordChangedAt = now;
         return new EmployeeAccessGranted(Id, now);
     }
 
@@ -334,9 +348,22 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
     }
 
     /// <summary>FR-ACT-006: an admin reset forces the next sign-in to change the password. The
-    /// new hash itself is written by <c>UserManager&lt;Employee&gt;</c>, not here - this only
-    /// flips the HR-specific column Identity does not know about.</summary>
-    public void MarkPasswordReset() => MustChangePassword = true;
+    /// new hash itself is written by <c>UserManager&lt;Employee&gt;</c>, not here - this flips the
+    /// HR-specific column Identity does not know about. A4: also stamps
+    /// <see cref="PasswordChangedAt"/> - without it, the password-age check (FR-ACT-005) still
+    /// saw the OLD timestamp against the brand-new password and could return
+    /// <c>Auth.PasswordExpired</c> for a password that had never been used, with no way back
+    /// short of a second admin reset (<c>/change-password</c> itself requires authentication).
+    /// Same method now serves <c>Login</c>'s natural-expiry branch (W3): rather than refusing an
+    /// expired sign-in outright, it marks the password for a forced change and lets the sign-in
+    /// through with a token A2's per-request hook then restricts to
+    /// <c>/api/auth/change-password</c> - a naturally expired password is recoverable the same
+    /// way an admin-issued temporary one is, instead of bricking the account.</summary>
+    public void MarkPasswordReset(DateTimeOffset now)
+    {
+        MustChangePassword = true;
+        PasswordChangedAt = now;
+    }
 
     /// <summary>FR-LOG-001/008 success path: stamps the login time. Does not touch
     /// <see cref="PasswordChangedAt"/> or <see cref="MustChangePassword"/> - those change only

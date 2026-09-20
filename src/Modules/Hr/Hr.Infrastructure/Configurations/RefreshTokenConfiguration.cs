@@ -16,6 +16,9 @@ internal sealed class RefreshTokenConfiguration : IEntityTypeConfiguration<Refre
         // The lookup a refresh call makes - find the row by the hash of the presented token.
         builder.HasIndex(t => t.TokenHash).IsUnique();
 
+        // A3: matches AspNetUsers.SecurityStamp's own column length (Identity's default).
+        builder.Property(t => t.SecurityStampSnapshot).HasMaxLength(256).IsRequired();
+
         builder.HasIndex(t => t.EmployeeId);
 
         builder.HasOne<Employee>().WithMany().HasForeignKey(t => t.EmployeeId).OnDelete(DeleteBehavior.Cascade);

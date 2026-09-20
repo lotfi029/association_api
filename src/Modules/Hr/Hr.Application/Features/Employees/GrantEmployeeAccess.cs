@@ -21,13 +21,15 @@ internal sealed class GrantEmployeeAccessValidator : AbstractValidator<GrantEmpl
 /// <summary>
 /// HR.Employees.GrantAccess. FR-ACT-001: sets the initial password, then
 /// <see cref="Employee.GrantAccess"/> (<c>HasSystemAccess = true</c>, <c>MustChangePassword =
-/// true</c>) - never assigns a role, that is entirely H4's <c>AssignRoleCommand</c>'s job (matches
-/// the source's own module-header comment: "IRoleService.AssignRoleAsync... reused as-is, not
-/// redeclared here"). No <c>ScopeGuard</c>/<c>ApplyScope</c> call - confirmed absent from the
-/// source (grepped the whole real `EmployeeAccessService.cs` before writing this; unlike
-/// Update/UpdateIdentity/ChangeStatus, Grant/Revoke/ResetPassword/Unlock are not scope-checked).
-/// No G5 self-check either - also confirmed absent from the source by reading every line, not
-/// assumed; G5 is scoped exclusively to Roles/Permissions (H4/H5).
+/// true</c>, and - SEC-1/A4 - <c>PasswordChangedAt</c> stamped at the same instant) - never
+/// assigns a role, that is entirely H4's <c>AssignRoleCommand</c>'s job (matches the source's own
+/// module-header comment: "IRoleService.AssignRoleAsync... reused as-is, not redeclared here").
+/// Also writes a <see cref="PasswordHistoryEntry"/> for the initial password (A4), so the very
+/// first change already has something to check reuse against. No <c>ScopeGuard</c>/<c>ApplyScope</c>
+/// call - confirmed absent from the source (grepped the whole real `EmployeeAccessService.cs`
+/// before writing this; unlike Update/UpdateIdentity/ChangeStatus, Grant/Revoke/ResetPassword/
+/// Unlock are not scope-checked). No G5 self-check either - also confirmed absent from the source
+/// by reading every line, not assumed; G5 is scoped exclusively to Roles/Permissions (H4/H5).
 /// </summary>
 internal sealed class GrantEmployeeAccessHandler(HrDbContext db, UserManager<Employee> userManager, TimeProvider timeProvider)
     : ICommandHandler<GrantEmployeeAccessCommand>
@@ -46,7 +48,9 @@ internal sealed class GrantEmployeeAccessHandler(HrDbContext db, UserManager<Emp
             return setPassword;
         }
 
-        employee.GrantAccess(timeProvider.GetUtcNow());
+        DateTimeOffset now = timeProvider.GetUtcNow();
+        employee.GrantAccess(now);
+        db.PasswordHistory.Add(PasswordHistoryEntry.Record(employee.Id, employee.PasswordHash!, now));
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -111,7 +115,9 @@ internal sealed class GrantEmployeeAccessWithGeneratedPasswordHandler(HrDbContex
             return Result.Failure<string>(setPassword.Error);
         }
 
-        employee.GrantAccess(timeProvider.GetUtcNow());
+        DateTimeOffset now = timeProvider.GetUtcNow();
+        employee.GrantAccess(now);
+        db.PasswordHistory.Add(PasswordHistoryEntry.Record(employee.Id, employee.PasswordHash!, now));
         await db.SaveChangesAsync(ct);
         return Result.Success(password);
     }

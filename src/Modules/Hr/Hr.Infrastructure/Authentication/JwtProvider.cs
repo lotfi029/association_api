@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using BuildingBlocks;
+using Hr.Contracts;
 using Hr.Domain.Identity;
 using Hr.Infrastructure.Access;
 using Microsoft.Extensions.Options;
@@ -40,8 +41,20 @@ internal sealed class JwtProvider(IOptions<JwtOptions> options, IEffectivePermis
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
             new("name", user.DisplayName),
             new("roles", JsonSerializer.Serialize(roles), JsonClaimValueTypes.JsonArray),
+            // SEC-1/A2: compared against the live stamp on every request by Api's
+            // OnTokenValidated hook - the mechanism that makes revocation actually take effect
+            // instead of waiting out the token's own expiry.
+            new(TokenClaims.SecurityStamp, user.SecurityStamp ?? string.Empty),
             .. permissions.Permissions.Select(p => new Claim(PermissionClaim.Type, p)),
         ];
+
+        // SEC-1/A4: present only when a forced change is outstanding, so the common case token
+        // carries no extra claim - OnTokenValidated treats its ABSENCE as "no restriction", not
+        // "false".
+        if (user.MustChangePassword)
+        {
+            claims.Add(new Claim(TokenClaims.MustChangePassword, "true"));
+        }
 
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_options.Key));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
