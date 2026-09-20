@@ -21,13 +21,22 @@ namespace Hr.Infrastructure.Access;
 /// never starts one.
 /// </para>
 /// </summary>
-internal sealed class EmployeeContext(HrDbContext db, ICurrentUser currentUser, IPermissionRegistry registry) : IEmployeeContext
+internal sealed class EmployeeContext(HrDbContext db, ICurrentUser currentUser, IPermissionRegistry registry, TimeProvider timeProvider)
+    : IEmployeeContext
 {
     private List<Guid>? _managedDepartmentIds;
     private Dictionary<string, HashSet<string>>? _grantingRolesByPermission;
     private HashSet<string>? _directOverrideGrants;
 
-    public Guid EmployeeId => Guid.Parse(currentUser.UserId!);
+    // FIX-2 (Part E): was Guid.Parse(currentUser.UserId!) - a malformed or missing claim threw an
+    // unhandled FormatException/ArgumentNullException that GlobalExceptionHandler could only map
+    // to a generic 500. Every real route requires authentication before this is ever touched, so
+    // this should never actually fire in practice - but "should never happen" is exactly the case
+    // that deserves a clean, recognisable failure instead of an opaque one, per CLAUDE.md's own
+    // Result-over-throw preference for anything a caller could plausibly trigger.
+    public Guid EmployeeId => Guid.TryParse(currentUser.UserId, out Guid id)
+        ? id
+        : throw new InvalidPrincipalException("The authenticated principal's user id claim is missing or malformed.");
 
     public IReadOnlyCollection<Guid> ManagedDepartmentIds =>
         _managedDepartmentIds ??= db.Departments.Where(d => d.ManagerId == EmployeeId).Select(d => d.Id).ToList();
@@ -68,7 +77,7 @@ internal sealed class EmployeeContext(HrDbContext db, ICurrentUser currentUser, 
         _grantingRolesByPermission = PermissionEvaluator.BuildGrantingRolesMap(
             [.. roleClaims.Select(x => (x.RoleName, x.Permission))], registry);
 
-        DateTimeOffset now = DateTimeOffset.UtcNow;
+        DateTimeOffset now = timeProvider.GetUtcNow();
         _directOverrideGrants = db.UserPermissionOverrides
             .Where(o => o.UserId == employeeId && o.IsGranted && (o.ExpiresAt == null || o.ExpiresAt > now))
             .Select(o => o.Permission)

@@ -693,6 +693,38 @@ leave domain from scratch; do not add scope checks to `OverrideLeaveBalance`/
   the API surface for no corresponding benefit. See PROGRESS.md's FIX-1 entry for the full
   reasoning.
 
+## FIX-2 corrections to the plan, made while building it (final session)
+
+- **`RefreshToken`'s `xmin` concurrency token is "no migration needed under Npgsql" only in the
+  sense that no DDL runs - a real migration file is still required, and the plan's own text is
+  wrong about there being nothing to generate.** `dotnet ef migrations add` scaffolds a literal
+  `AddColumn<uint>("xmin", ...)` for a new shadow property marked `IsRowVersion()`, and running that
+  against the real database fails outright (`ERROR: column name "xmin" conflicts with a system
+  column name` - Postgres reserves the name on every table already, confirmed by running the exact
+  `ALTER TABLE` by hand before writing anything). The migration (`FIX2RefreshTokenXmin`) is kept,
+  with both `Up()`/`Down()` hand-edited to empty bodies - it exists only so the EF model snapshot
+  records the shadow property, not because any SQL needs to run. Any future session adding another
+  Postgres system-column-backed shadow property (`xmin`, `ctid`, `cmin`/`cmax`, `tableoid`) should
+  expect the identical scaffolding mismatch and the identical fix.
+- **`Login`'s locked-account branch used to skip the dummy-hash PBKDF2 work entirely and return a
+  status-distinguishable `Auth.AccountLocked`** - both a user-enumeration leak (a locked account
+  was distinguishable from "no such user" without knowing the password) and a timing side-channel
+  (an instant response versus one that costs real PBKDF2 time on every other path). Both branches
+  now return `Auth.InvalidCredentials` and both do the dummy-hash work.
+  `RefreshTokenHandler`'s own `AccountLocked` stays distinct deliberately - a caller presenting a
+  valid refresh token has already proven possession of a secret stronger than a guessed password.
+- **`ConnectionStrings:DefaultConnection` (with its committed `Password=postgres`) is no longer in
+  `appsettings.json`** - removed to user-secrets, matching `JwtSettings:Key`'s existing shape.
+  Both places that read it now fail fast with a message naming the exact `dotnet user-secrets set`
+  command; a fresh clone needs all three secrets from `README.md` before `dotnet run` will start.
+- **`FileStorage:RootPath`'s committed default moved from `"uploads"` to `"../ams-modular-uploads"`**
+  - outside the Api project's own content root, so a deploy that replaces the content root wholesale
+  does not destroy uploaded files. Resolved against `IHostEnvironment.ContentRootPath` explicitly
+  now, not the ambient working directory.
+
+**The plan is complete as of this session: B1-B3, H1-H17, SEC-1, SEC-2, LEAVE-2, FIX-1, FIX-2 -
+26 sessions total.**
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

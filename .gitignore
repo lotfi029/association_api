@@ -309,10 +309,13 @@ paket-files/
 # FAKE - F# Make
 .fake/
 
-# H13: local dev file-storage root (FileStorage:RootPath in appsettings.json - relative to the
-# Api project's own content root, so this is src/Api/uploads/ in practice)
+# H13/FIX-1 (Part E): local dev file-storage root (FileStorage:RootPath in appsettings.json,
+# resolved against the Api project's own content root - moved outside it at FIX-2 so a deploy that
+# replaces the content root wholesale does not destroy uploaded files, so this is now
+# src/ams-modular-uploads/ in practice, a sibling of src/Api/, not inside it)
 /uploads/
 src/Api/uploads/
+src/ams-modular-uploads/
 
 # CodeRush personal settings
 .cr/personal

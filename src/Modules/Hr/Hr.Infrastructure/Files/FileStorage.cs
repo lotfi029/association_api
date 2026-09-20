@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
 namespace Hr.Infrastructure.Files;
@@ -33,7 +34,7 @@ namespace Hr.Infrastructure.Files;
 /// deleted from disk.
 /// </para>
 /// </summary>
-internal sealed class FileStorage(IOptions<FileStorageOptions> options)
+internal sealed class FileStorage(IOptions<FileStorageOptions> options, IHostEnvironment env)
 {
     public readonly record struct PendingFileWrite(string RelativePath, string Sha256, string TempFullPath, string FinalFullPath);
 
@@ -78,10 +79,23 @@ internal sealed class FileStorage(IOptions<FileStorageOptions> options)
 
     /// <summary>Resolves a stored <c>EmployeeFile.RelativePath</c> (or a freshly generated one) to
     /// an absolute path, enforcing the same escape check on every call site - D2's download
-    /// endpoint reads through this too, not just writes.</summary>
+    /// endpoint reads through this too, not just writes.
+    /// <para>
+    /// FIX-2 (Part E): a relative <c>RootPath</c> resolves against
+    /// <see cref="IHostEnvironment.ContentRootPath"/> explicitly, not the ambient working
+    /// directory - <c>Path.GetFullPath(string)</c>'s own default base is
+    /// <see cref="Environment.CurrentDirectory"/>, which usually matches the content root when
+    /// running via <c>dotnet run</c>/a typical deployment but is not guaranteed to. The committed
+    /// default (<c>appsettings.json</c>'s <c>FileStorage:RootPath</c>) was also moved from
+    /// <c>"uploads"</c> (inside the content root) to <c>"../ams-modular-uploads"</c> (a sibling of
+    /// it) - a deploy process that replaces the app's own content root wholesale (delete-then-
+    /// unzip-new-bits, a common pattern) would otherwise destroy every uploaded file along with the
+    /// old binaries.
+    /// </para>
+    /// </summary>
     public string ResolveFullPath(string relativePath)
     {
-        string root = Path.GetFullPath(options.Value.RootPath);
+        string root = Path.GetFullPath(options.Value.RootPath, env.ContentRootPath);
         string fullPath = Path.GetFullPath(Path.Combine(root, relativePath));
 
         // Defense-in-depth (ported from the source's own 2026-09-10 review finding, FileStorage.cs)

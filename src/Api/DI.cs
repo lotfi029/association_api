@@ -121,8 +121,16 @@ public static class DI
         // Every module's outbox writes land in shared.outbox_messages (each module maps that table
         // on its own DbContext via ConfigureOutbox(ownsMigration: false)) - this is what actually
         // polls and publishes them.
-        services.AddDbContext<SharedDbContext>(options =>
-            options.UseNpgsql(cfg.GetConnectionString("DefaultConnection")));
+        // FIX-2 (Part E): same fail-fast shape as JwtSettings:Key below and
+        // ModuleDbContextRegistration's identical guard - ConnectionStrings:DefaultConnection is no
+        // longer committed in appsettings.json.
+        string sharedConnectionString = cfg.GetConnectionString("DefaultConnection")
+            ?? throw new InvalidOperationException(
+                "ConnectionStrings:DefaultConnection is not configured. Set it with "
+                + "`dotnet user-secrets set \"ConnectionStrings:DefaultConnection\" "
+                + "\"Host=localhost;Port=5544;Database=ams_modular;Username=postgres;Password=<your local password>\" "
+                + "--project src/Api`.");
+        services.AddDbContext<SharedDbContext>(options => options.UseNpgsql(sharedConnectionString));
         services.AddOutbox();
 
         return services;

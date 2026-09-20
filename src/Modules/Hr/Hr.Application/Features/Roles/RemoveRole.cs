@@ -28,7 +28,7 @@ internal sealed class RemoveRoleValidator : AbstractValidator<RemoveRoleCommand>
 /// <c>ScopeGuard</c> - the G5 check above makes the self-in-scope case (R1) moot here.</summary>
 internal sealed class RemoveRoleHandler(
     UserManager<Employee> userManager, RoleManager<AppRole> roleManager, HrDbContext db,
-    ICurrentUser currentUser, IEmployeeContext employeeContext)
+    ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
     : ICommandHandler<RemoveRoleCommand>
 {
     public async Task<Result> HandleAsync(RemoveRoleCommand command, CancellationToken ct = default)
@@ -68,7 +68,7 @@ internal sealed class RemoveRoleHandler(
         if (roleGrantsIt)
         {
             bool stillHeld = await AccessRails.WouldRemainHeldAfterMembershipRemovalAsync(
-                db, IdentityPermissions.Roles.AssignPermissions, command.EmployeeId, command.RoleId, ct);
+                db, IdentityPermissions.Roles.AssignPermissions, command.EmployeeId, command.RoleId, timeProvider, ct);
             if (!stillHeld)
             {
                 return Result.Failure(RoleErrors.LastAssignPermissionsHolder);

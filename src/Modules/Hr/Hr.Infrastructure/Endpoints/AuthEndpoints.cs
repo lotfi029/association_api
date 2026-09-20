@@ -54,7 +54,7 @@ internal sealed class AuthEndpoints : IEndpoint
             Guid employeeId = ResolveEmployeeId(user);
             Result result = await handler.HandleAsync(new RevokeTokenCommand(employeeId, request.RefreshToken), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequireAuthorization();
+        }).RequireAuthorization().RequireRateLimiting(RateLimitPolicies.HrAuth);
     }
 
     private static Guid ResolveEmployeeId(ClaimsPrincipal user) =>

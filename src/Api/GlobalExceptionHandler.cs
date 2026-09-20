@@ -1,3 +1,4 @@
+using Hr.Contracts;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 
@@ -18,10 +19,16 @@ internal sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> log
         // request-delegate form binder is reading the body - before any handler runs, so there is
         // no Result to fail with. That exception type carries the framework's own correct
         // StatusCode (413 for a too-large body); forcing 500 for every exception would override a
-        // status the framework had already determined correctly. Everything else maps to 500.
-        int statusCode = exception is Microsoft.AspNetCore.Http.BadHttpRequestException badHttpRequest
-            ? badHttpRequest.StatusCode
-            : StatusCodes.Status500InternalServerError;
+        // status the framework had already determined correctly.
+        // FIX-2 (Part E): InvalidPrincipalException (IEmployeeContext.EmployeeId on a malformed
+        // authenticated principal) maps to 401 for the same reason - a real auth problem, not a
+        // server fault. Everything else maps to 500.
+        int statusCode = exception switch
+        {
+            Microsoft.AspNetCore.Http.BadHttpRequestException badHttpRequest => badHttpRequest.StatusCode,
+            InvalidPrincipalException => StatusCodes.Status401Unauthorized,
+            _ => StatusCodes.Status500InternalServerError,
+        };
 
         httpContext.Response.StatusCode = statusCode;
 
@@ -29,7 +36,12 @@ internal sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> log
             new ProblemDetails
             {
                 Status = statusCode,
-                Title = statusCode == StatusCodes.Status500InternalServerError ? "Server Error" : "Bad Request",
+                Title = statusCode switch
+                {
+                    StatusCodes.Status500InternalServerError => "Server Error",
+                    StatusCodes.Status401Unauthorized => "Unauthorized",
+                    _ => "Bad Request",
+                },
                 Type = "https://tools.ietf.org/html/rfc7231#section-6.6.1",
             },
             cancellationToken);

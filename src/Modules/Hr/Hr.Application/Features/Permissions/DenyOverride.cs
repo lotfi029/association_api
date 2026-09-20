@@ -56,7 +56,7 @@ internal sealed class DenyOverrideHandler(
         if (string.Equals(command.Permission, IdentityPermissions.Roles.AssignPermissions, StringComparison.Ordinal))
         {
             bool stillHeld = await AccessRails.WouldRemainHeldWithoutEmployeeAsync(
-                db, IdentityPermissions.Roles.AssignPermissions, command.EmployeeId, ct);
+                db, IdentityPermissions.Roles.AssignPermissions, command.EmployeeId, timeProvider, ct);
             if (!stillHeld)
             {
                 return Result.Failure(PermissionErrors.LastAssignPermissionsHolder);

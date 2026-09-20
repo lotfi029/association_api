@@ -22,7 +22,8 @@ internal interface IEffectivePermissionService
 /// service rather than a second implementation.
 /// </para>
 /// </summary>
-internal sealed class EffectivePermissionService(HrDbContext db, IPermissionRegistry registry) : IEffectivePermissionService
+internal sealed class EffectivePermissionService(HrDbContext db, IPermissionRegistry registry, TimeProvider timeProvider)
+    : IEffectivePermissionService
 {
     public async Task<Hr.Domain.Access.PermissionSet> GetEffectivePermissionsAsync(Guid employeeId, CancellationToken ct)
     {
@@ -39,7 +40,7 @@ internal sealed class EffectivePermissionService(HrDbContext db, IPermissionRegi
             .Distinct()
             .ToListAsync(ct);
 
-        DateTimeOffset now = DateTimeOffset.UtcNow;
+        DateTimeOffset now = timeProvider.GetUtcNow();
         var overrideRows = await db.UserPermissionOverrides
             .Where(o => o.UserId == employeeId && (o.ExpiresAt == null || o.ExpiresAt > now))
             .Select(o => new { o.Permission, o.IsGranted, o.ExpiresAt })

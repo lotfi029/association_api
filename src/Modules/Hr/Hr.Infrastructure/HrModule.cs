@@ -100,6 +100,10 @@ internal sealed class HrModule : IModule
 
         services.AddModuleIntegrationEvents<HrDbContext>(typeof(HrModule).Assembly);
 
+        // FIX-2 (Part E): refresh_tokens grew one row per login/refresh with nothing ever deleted -
+        // see the service's own doc comment for why only past-ExpiresAt rows are pruned.
+        services.AddHostedService<RefreshTokenPruningService>();
+
         return services;
     }
 

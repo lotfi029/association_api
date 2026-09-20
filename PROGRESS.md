@@ -2714,3 +2714,140 @@ including after every temporary verification edit was reverted). **`dotnet forma
 **Not done, and why:** `UpdateEmployeeIdentity.cs`'s retry loop was, per this session's own finding,
 never actually "catches once and returns" as the plan described - fixed anyway, since it shares the
 identical root cause, rather than left broken because the plan did not ask for it by name.
+
+## FIX-2 - configuration, token hygiene, and comment accuracy sweep
+
+**Scope:** Part E of the remediation prompt, the final part. Nine independent items: connection
+string / seed-password secrets, the file storage root's location, a concurrency token and pruning
+loop for `refresh_tokens`, collapsing `Login`'s pre-password error codes, `TimeProvider` in three
+named files, a clean failure for a malformed principal, rate-limiter middleware ordering plus
+`/api/auth/revoke`'s missing policy, and a doc-comment sweep.
+
+**Connection string:** `ConnectionStrings:DefaultConnection` (with its embedded `Password=postgres`)
+removed from the committed `appsettings.json` entirely - the same shape `JwtSettings:Key` already
+used. Both places that read it (`ModuleDbContextRegistration.AddModuleDbContext`, `Api/DI.cs`'s
+`SharedDbContext` registration) now fail fast with a message naming the exact `dotnet user-secrets
+set` command, instead of `UseNpgsql(null)` throwing a generic `ArgumentNullException` deep inside
+Npgsql. Set via `dotnet user-secrets set` for this machine's own local dev database so
+`dotnet run`/`docker compose up -d` keep working unchanged. `README.md` rewritten to list all three
+now-required secrets (`JwtSettings:Key`, `ConnectionStrings:DefaultConnection`,
+`AMS_SEED_ADMIN_PASSWORD`) as present-tense instructions - it previously described
+`AMS_SEED_ADMIN_PASSWORD` as something that would be set "once that session lands", H6 having long
+since landed.
+
+**File storage root:** `FileStorage.ResolveFullPath` now resolves a relative `RootPath` against
+`IHostEnvironment.ContentRootPath` explicitly (`Path.GetFullPath(path, basePath)`), not the ambient
+working directory `Path.GetFullPath(string)` defaults to - usually the same in practice, not
+guaranteed. `appsettings.json`'s committed default moved from `"uploads"` (inside the content root)
+to `"../ams-modular-uploads"` (a sibling of it) - a deploy that replaces the app's content root
+wholesale (delete-then-unzip-new-bits) would otherwise destroy every uploaded file along with the
+old binaries. `.gitignore` updated to match.
+
+**`refresh_tokens` concurrency token - a real bug found and fixed before it could ship.** The
+prompt's own text ("`xmin`, no migration needed under Npgsql") does not hold: `xmin` is a Postgres
+system column reserved on every table already, and `dotnet ef migrations add`'s own scaffolding for
+a new shadow `uint` property marked `IsRowVersion()` generates a literal
+`AddColumn<uint>("xmin", ...)` - which fails outright. **Verified by hand, not assumed**: ran the
+identical `ALTER TABLE hr.refresh_tokens ADD COLUMN xmin xid ...` directly against the real
+database and got `ERROR: column name "xmin" conflicts with a system column name`. Fixed by keeping
+the generated migration (so the model snapshot records the shadow property for future `migrations
+add` diffs) but hand-editing both `Up()`/`Down()` bodies to empty - there is nothing to add or drop,
+the column already exists. Migration applied cleanly. **The concurrency check itself was then
+verified working, not just assumed from the config**: a temporary debug endpoint loaded the same
+`RefreshToken` row into two independent `HrDbContext` instances, revoked it via the first
+(committing a fresh `xmin`), then attempted to revoke it via the second, still holding the stale
+`xmin` - `DbUpdateConcurrencyException` thrown exactly as expected. Endpoint removed before commit.
+
+**`RefreshTokenPruningService`** (new, `Hr.Infrastructure/Authentication/`) - a `BackgroundService`
+mirroring `OutboxProcessor`'s own shape (gated by `BackgroundLoops.Enabled`, one DB scope per
+sweep), registered via `HrModule.Register`. Deletes rows where `ExpiresAt <= now` only - a revoked-
+but-not-yet-expired row is deliberately kept, since `RefreshTokenHandler`'s reuse-detection (A3)
+depends on a revoked row still existing to recognize a replay as compromise; pruning it the moment
+it is revoked would silently disable that detection for any replay attempted before the token's
+original expiry.
+
+**`Login`'s pre-password states collapsed.** The unknown-user branch and the locked-account branch
+now both return the same `Auth.InvalidCredentials`, and both do the dummy-hash PBKDF2 work before
+returning - previously the locked-account branch returned a distinct `Auth.AccountLocked`
+immediately, with no password work at all, which was both a user-enumeration leak (a caller could
+tell "no such account" apart from "this account exists and is locked" without knowing the password)
+and a timing side-channel (an instant response vs. one that costs real PBKDF2 time everywhere else).
+`RefreshTokenHandler`'s own use of `AccountLocked` (post-authentication - the caller already holds a
+valid, unexpired refresh token, a stronger proof than a guessed password) is deliberately left
+distinct, matching the plan's own reasoning.
+
+**`TimeProvider` threaded through** `EffectivePermissionService`, `EmployeeContext`, and
+`AccessRails` (all three of the plan's named files), replacing `DateTimeOffset.UtcNow`.
+`AccessRails` is a static class with six call sites across six different handlers
+(`SetRolePermissions`/`RemoveRole`/`ChangeEmployeeStatus`/`ApplyOverrideBatch`/`DenyOverride`/
+`ResetOverride`/`RevokeEmployeeAccess` - `SetRolePermissionsHandler`, `RemoveRoleHandler`, and
+`ResetOverrideHandler` did not have `TimeProvider` injected yet and needed it added). **Not
+touched, and correctly so:** `AdminSeeder.cs` (a one-time seed operation, not a per-request path)
+and `JwtProvider.cs` (token issuance timestamps) also call `DateTimeOffset.UtcNow` directly - both
+observed, neither named by the plan's three files, left alone rather than silently expanding scope.
+
+**`EmployeeContext.EmployeeId` fails cleanly.** Was `Guid.Parse(currentUser.UserId!)` - a malformed
+or missing claim threw an unhandled `FormatException`/`ArgumentNullException` that
+`GlobalExceptionHandler` could only map to a generic 500. New public `Hr.Contracts.
+InvalidPrincipalException` (public, unlike `EmployeeContext` itself, so `GlobalExceptionHandler` in
+`Api` can name it without touching any `Hr.Infrastructure`-internal type) thrown on a
+`Guid.TryParse` failure, mapped to 401 in `GlobalExceptionHandler` alongside the existing
+`BadHttpRequestException` special case. Every real route already requires authentication before an
+`IEmployeeContext` is ever touched, so this should not fire in practice - the fix is for the "should
+never happen" case to fail recognisably instead of opaquely.
+
+**Middleware order / rate limiting:** `app.UseRateLimiter()` moved before
+`UseAuthentication()`/`UseAuthorization()` in `Program.cs` - previously an over-the-limit or
+unauthenticated request paid for the full auth pipeline before the limiter ever got a chance to
+reject it. `/api/auth/revoke` gained `.RequireRateLimiting(RateLimitPolicies.HrAuth)` - the only one
+of the four auth routes missing it before this session.
+
+**Doc-comment sweep:** `IStampInvalidatingEvent`'s doc comment used to credit "H3" for per-request
+security-stamp revalidation - wrong; H3 only issues/validates the access token, the actual
+per-request DB-backed revalidation is SEC-1/A2's own later contribution and did not exist when this
+interface was first declared. Corrected to name A2 and the real file
+(`TokenSessionRevalidation.OnTokenValidatedAsync`). `WorkingDayPolicy`'s "configurable weekend"
+claim - grepped across the whole live codebase, not assumed clean: the only remaining reference is a
+historical one in `LeaveRequest.cs`'s own doc comment, explicitly framed as "the deleted `Leave`'s
+own doc comment" - nothing stale in live code; CLAUDE.md's "Answered questions" table already
+carries the "Superseded by LEAVE-2" annotation from a prior session. `ApproveLeave.cs`'s
+null-forgiving `FindAsync` pattern - grepped, confirmed absent (no `FindAsync` call in the file at
+all), matching LEAVE-2's own C9 note that it does not come back.
+
+**Files changed:** `src/Api/{DI.cs,GlobalExceptionHandler.cs,Program.cs,appsettings.json}`,
+`README.md`, `.gitignore`, `BuildingBlocks/ModuleDbContextRegistration.cs`,
+`Hr.Application/Features/Auths/Login.cs`, `Hr.Application/Features/Employees/
+{ChangeEmployeeStatus,RevokeEmployeeAccess}.cs`, `Hr.Application/Features/Permissions/
+{ApplyOverrideBatch,DenyOverride,ResetOverride}.cs`, `Hr.Application/Features/Roles/
+{RemoveRole,SetRolePermissions}.cs`, `Hr.Domain/Identity/Events/IStampInvalidatingEvent.cs`,
+`Hr.Infrastructure/Access/{AccessRails,EffectivePermissionService,EmployeeContext}.cs`,
+`Hr.Infrastructure/Configurations/RefreshTokenConfiguration.cs`,
+`Hr.Infrastructure/Endpoints/AuthEndpoints.cs`, `Hr.Infrastructure/Files/FileStorage.cs`,
+`Hr.Infrastructure/HrModule.cs`, the model snapshot. **New files:**
+`Hr.Contracts/InvalidPrincipalException.cs`,
+`Hr.Infrastructure/Authentication/RefreshTokenPruningService.cs`, migration pair
+`FIX2RefreshTokenXmin` (hand-edited to a no-op, see above).
+
+**Verification - run by hand against the running API + Postgres, results as observed.**
+
+| # | Step | Observed |
+|---|---|---|
+| 1 | Fresh `docker compose up -d` + `dotnet run`, no `ConnectionStrings:DefaultConnection` user-secret set | Startup throws `InvalidOperationException` naming the exact `dotnet user-secrets set` command, not a generic Npgsql null-argument error |
+| 2 | `ALTER TABLE hr.refresh_tokens ADD COLUMN xmin xid ...` run directly against the real database | `ERROR: column name "xmin" conflicts with a system column name` - confirms the hand-edited no-op migration was the only correct choice, not an unverified assumption |
+| 3 | `dotnet ef database update` with the hand-edited `FIX2RefreshTokenXmin` migration | Applies cleanly, no DDL executed |
+| 4 | Two `HrDbContext` instances load the same `RefreshToken` row; first revokes and saves; second (stale `xmin`) revokes and saves | `DbUpdateConcurrencyException` thrown on the second save, exactly as expected |
+| 5 | 6 failed logins against a real employee, then a 7th login attempt (any password) against the now-locked account | All 7 responses: `401 Auth.InvalidCredentials` - the locked-account branch no longer returns the distinguishable `Auth.AccountLocked`. DB confirmed `LockoutEnd` was genuinely set after attempt 6 |
+| 6 | Full app boot with every Part E change live (new DI fail-fast checks, `RefreshTokenPruningService` registered, `TimeProvider` injected in three more places, `xmin` shadow property in the model) | Clean startup, `Now listening on: http://localhost:5280`, no exceptions in the log |
+| 7 | `grep` sweep for `WorkingDayPolicy`/`configurable weekend` and `FindAsync` across the live `src/` tree | Confirms both doc-comment claims are already accurate - no stale code found, nothing to fix beyond CLAUDE.md's existing annotation |
+
+**`dotnet build Ams.Modular.slnx -warnaserror`**: exit 0, 0 warnings, 0 errors. **`dotnet format
+Ams.Modular.slnx --verify-no-changes`**: exit 0.
+
+**Not done, and why:** `AdminSeeder.cs`/`JwtProvider.cs`'s own direct `DateTimeOffset.UtcNow` calls
+were noticed but left alone - not among the plan's three named files, and a one-time seed operation
+/ token-issuance timestamp is a materially different risk than a per-request authorization decision.
+`AuthEndpoints.cs`'s own `ResolveEmployeeId` helper has the identical "throws on a malformed claim"
+shape `EmployeeContext.EmployeeId` used to have - also not named by the plan, left alone for the
+same reason.
+
+**The plan is complete as of this session: SEC-1, SEC-2, LEAVE-2, FIX-1, FIX-2, five parts total.**

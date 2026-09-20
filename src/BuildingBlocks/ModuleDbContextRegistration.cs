@@ -41,8 +41,19 @@ public static class ModuleDbContextRegistration
         services.TryAddSingleton<IAuditContextAccessor, NullAuditContextAccessor>();
         services.TryAddSingleton<AuditSaveChangesInterceptor>();
 
+        // FIX-2 (Part E): ConnectionStrings:DefaultConnection carries a real database password and
+        // is no longer committed in appsettings.json (same reasoning, same fail-fast shape, as
+        // JwtSettings:Key in Api/DI.cs) - a missing value used to reach UseNpgsql(null) and throw a
+        // generic ArgumentNullException deep inside Npgsql instead of a message naming the fix.
+        string connectionString = cfg.GetConnectionString("DefaultConnection")
+            ?? throw new InvalidOperationException(
+                "ConnectionStrings:DefaultConnection is not configured. Set it with "
+                + "`dotnet user-secrets set \"ConnectionStrings:DefaultConnection\" "
+                + "\"Host=localhost;Port=5544;Database=ams_modular;Username=postgres;Password=<your local password>\" "
+                + "--project src/Api`.");
+
         services.AddDbContext<TContext>((sp, options) => options
-            .UseNpgsql(cfg.GetConnectionString("DefaultConnection"))
+            .UseNpgsql(connectionString)
             .AddInterceptors(sp.GetRequiredService<AuditSaveChangesInterceptor>()));
 
         return services;

@@ -19,16 +19,19 @@ docker compose up -d
 dotnet build Ams.Modular.slnx -warnaserror
 ```
 
-Two configuration values have no default and are deliberately not committed - a committed signing
-key or seed password is a credential in the repository. The host throws at startup with a clear
-message if either is missing.
+Three configuration values have no default and are deliberately not committed - a committed
+signing key, database password, or seed password is a credential in the repository. The host
+throws at startup with a clear message naming whichever one is missing.
 
 ```bash
 dotnet user-secrets set "JwtSettings:Key" "<a long random value>" --project src/Api
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5544;Database=ams_modular;Username=postgres;Password=<your local password>" --project src/Api
+dotnet user-secrets set "AMS_SEED_ADMIN_PASSWORD" "<a strong password>" --project src/Api
 ```
 
-`AMS_SEED_ADMIN_PASSWORD` (consumed by the admin-user seeder, added in session H6) is set the same
-way once that session lands.
+`AMS_SEED_ADMIN_PASSWORD` is consumed by the admin-user seeder (H6) the first time it runs against
+a database with no admin row yet - once an admin exists, a later boot with this unset does not
+fail (see `AdminSeeder`'s own doc comment).
 
 ## Running the API
 

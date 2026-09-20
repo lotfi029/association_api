@@ -77,7 +77,7 @@ internal sealed class ChangeEmployeeStatusHandler(
         if (newStatus != EmploymentStatus.Active)
         {
             bool stillHeld = await AccessRails.WouldRemainHeldWithoutEmployeeAsync(
-                db, IdentityPermissions.Roles.AssignPermissions, command.Id, ct);
+                db, IdentityPermissions.Roles.AssignPermissions, command.Id, timeProvider, ct);
             if (!stillHeld)
             {
                 return Result.Failure(EmployeeErrors.LastAssignPermissionsHolder);

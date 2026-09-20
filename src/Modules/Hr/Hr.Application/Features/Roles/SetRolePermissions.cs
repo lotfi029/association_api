@@ -40,7 +40,8 @@ internal sealed class SetRolePermissionsHandler(
     HrDbContext db,
     RoleManager<AppRole> roleManager,
     IPermissionRegistry registry,
-    ICurrentUser currentUser) : ICommandHandler<SetRolePermissionsCommand>
+    ICurrentUser currentUser,
+    TimeProvider timeProvider) : ICommandHandler<SetRolePermissionsCommand>
 {
     public async Task<Result> HandleAsync(SetRolePermissionsCommand command, CancellationToken ct = default)
     {
@@ -97,7 +98,7 @@ internal sealed class SetRolePermissionsHandler(
         if (currentlyGrantsIt && !proposed.Contains(IdentityPermissions.Roles.AssignPermissions))
         {
             bool stillHeld = await AccessRails.WouldRemainHeldAfterRoleChangeAsync(
-                db, IdentityPermissions.Roles.AssignPermissions, command.RoleId, proposed, ct);
+                db, IdentityPermissions.Roles.AssignPermissions, command.RoleId, proposed, timeProvider, ct);
             if (!stillHeld)
             {
                 return Result.Failure(RoleErrors.LastAssignPermissionsHolder);

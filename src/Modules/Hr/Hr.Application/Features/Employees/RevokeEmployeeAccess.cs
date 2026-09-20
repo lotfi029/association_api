@@ -59,7 +59,7 @@ internal sealed class RevokeEmployeeAccessHandler(
         }
 
         bool stillHeld = await AccessRails.WouldRemainHeldWithoutEmployeeAsync(
-            db, IdentityPermissions.Roles.AssignPermissions, command.EmployeeId, ct);
+            db, IdentityPermissions.Roles.AssignPermissions, command.EmployeeId, timeProvider, ct);
         if (!stillHeld)
         {
             return Result.Failure(EmployeeErrors.LastAssignPermissionsHolder);

@@ -30,6 +30,7 @@ internal static class AccessRails
         string permission,
         Guid roleId,
         IReadOnlyCollection<string> proposedPermissions,
+        TimeProvider timeProvider,
         CancellationToken ct)
     {
         HashSet<Guid> holders = await HoldersThroughOtherRolesAsync(db, permission, roleId, ct);
@@ -44,7 +45,7 @@ internal static class AccessRails
             holders.UnionWith(ownMembers);
         }
 
-        await AddPermanentOverrideHoldersAndRemoveDeniedAsync(db, permission, holders, ct);
+        await AddPermanentOverrideHoldersAndRemoveDeniedAsync(db, permission, holders, timeProvider, ct);
         return holders.Count > 0;
     }
 
@@ -52,7 +53,7 @@ internal static class AccessRails
     /// still be held by at least one enabled employee if <paramref name="employeeId"/>'s
     /// membership in <paramref name="roleId"/> were removed?</summary>
     public static async Task<bool> WouldRemainHeldAfterMembershipRemovalAsync(
-        HrDbContext db, string permission, Guid employeeId, Guid roleId, CancellationToken ct)
+        HrDbContext db, string permission, Guid employeeId, Guid roleId, TimeProvider timeProvider, CancellationToken ct)
     {
         HashSet<Guid> holders = await HoldersThroughOtherRolesAsync(db, permission, roleId, ct, excludeEmployeeId: employeeId);
 
@@ -64,7 +65,7 @@ internal static class AccessRails
             select u.Id).ToListAsync(ct);
         holders.UnionWith(ownMembers);
 
-        await AddPermanentOverrideHoldersAndRemoveDeniedAsync(db, permission, holders, ct);
+        await AddPermanentOverrideHoldersAndRemoveDeniedAsync(db, permission, holders, timeProvider, ct);
         return holders.Count > 0;
     }
 
@@ -74,7 +75,7 @@ internal static class AccessRails
     /// enabled employee - through a role claim, or a permanent override - if
     /// <paramref name="excludedEmployeeId"/>'s own hold on it were removed?</summary>
     public static async Task<bool> WouldRemainHeldWithoutEmployeeAsync(
-        HrDbContext db, string permission, Guid excludedEmployeeId, CancellationToken ct)
+        HrDbContext db, string permission, Guid excludedEmployeeId, TimeProvider timeProvider, CancellationToken ct)
     {
         List<Guid> roleHolderIds = await (
             from ur in db.UserRoles
@@ -85,7 +86,7 @@ internal static class AccessRails
             select u.Id).ToListAsync(ct);
 
         var holders = new HashSet<Guid>(roleHolderIds);
-        await AddPermanentOverrideHoldersAndRemoveDeniedAsync(db, permission, holders, ct);
+        await AddPermanentOverrideHoldersAndRemoveDeniedAsync(db, permission, holders, timeProvider, ct);
         holders.Remove(excludedEmployeeId);
         return holders.Count > 0;
     }
@@ -113,9 +114,9 @@ internal static class AccessRails
     /// <summary>Folds in permanent (non-expiring) override grants and subtracts live denies - a
     /// deny always wins, a temporary grant never counts toward "still held" (G8).</summary>
     private static async Task AddPermanentOverrideHoldersAndRemoveDeniedAsync(
-        HrDbContext db, string permission, HashSet<Guid> holders, CancellationToken ct)
+        HrDbContext db, string permission, HashSet<Guid> holders, TimeProvider timeProvider, CancellationToken ct)
     {
-        DateTimeOffset now = DateTimeOffset.UtcNow;
+        DateTimeOffset now = timeProvider.GetUtcNow();
 
         List<Guid> permanentOverrideHolderIds = await (
             from o in db.UserPermissionOverrides

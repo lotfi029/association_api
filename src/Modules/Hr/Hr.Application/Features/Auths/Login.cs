@@ -70,10 +70,19 @@ internal sealed class LoginHandler(
         }
 
         // 2. Lockout BEFORE the password check - a locked account must not reveal whether the
-        // password was right.
+        // password was right. FIX-2 (Part E): returns the same generic InvalidCredentials as the
+        // unknown-user branch above, not the distinct AccountLocked this used to return - a caller
+        // who does not already know the password should not be able to tell "no such user" apart
+        // from "this account exists and is locked" (both a user-enumeration leak and, since this
+        // branch used to return before doing any PBKDF2 work, a timing side-channel against the
+        // unknown-user branch above). The dummy-hash work runs here too, for the same timing
+        // reason. AccountLocked stays distinct post-authentication (RefreshTokenHandler) - a caller
+        // presenting a valid refresh token has already proven possession of a secret stronger than
+        // a guessed password, so there is nothing left to enumerate.
         if (await userManager.IsLockedOutAsync(employee))
         {
-            return Result.Failure<AuthTokenResponse>(AuthErrors.AccountLocked);
+            _ = new PasswordHasher<object>().VerifyHashedPassword(new object(), DummyPasswordHash, command.Password);
+            return Result.Failure<AuthTokenResponse>(AuthErrors.InvalidCredentials);
         }
 
         // 3. Password - via UserManager/IPasswordHasher<Employee>, rehash-on-verify included.

@@ -37,7 +37,8 @@ internal sealed class ResetOverrideValidator : AbstractValidator<ResetOverrideCo
 /// <para>SEC-2/B1: now scope-checked via <c>ScopeGuard</c> - the G5 check above makes the
 /// self-in-scope case (R1) moot here.</para>
 /// </summary>
-internal sealed class ResetOverrideHandler(HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext)
+internal sealed class ResetOverrideHandler(
+    HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
     : ICommandHandler<ResetOverrideCommand>
 {
     public async Task<Result> HandleAsync(ResetOverrideCommand command, CancellationToken ct = default)
@@ -66,7 +67,7 @@ internal sealed class ResetOverrideHandler(HrDbContext db, ICurrentUser currentU
             && existing.ExpiresAt is null)
         {
             bool stillHeld = await AccessRails.WouldRemainHeldWithoutEmployeeAsync(
-                db, IdentityPermissions.Roles.AssignPermissions, command.EmployeeId, ct);
+                db, IdentityPermissions.Roles.AssignPermissions, command.EmployeeId, timeProvider, ct);
             if (!stillHeld)
             {
                 return Result.Failure(PermissionErrors.LastAssignPermissionsHolder);

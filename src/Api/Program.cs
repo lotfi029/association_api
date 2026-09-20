@@ -46,9 +46,15 @@ RequestLocalizationOptions localizationOptions = app.Services
     .GetRequiredService<Microsoft.Extensions.Options.IOptions<RequestLocalizationOptions>>().Value;
 app.UseRequestLocalization(localizationOptions);
 
+// FIX-2 (Part E): UseRateLimiter now runs BEFORE UseAuthentication/UseAuthorization - previously
+// an unauthenticated or over-the-limit request still paid for the authentication/authorization
+// pipeline before the rate limiter ever got a chance to reject it, defeating the point of rate
+// limiting a login-brute-force-prone route in the first place (the limiter's own partition keys
+// are IP-based, not identity-based, so it needs no information the auth pipeline would have
+// supplied anyway).
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
-app.UseRateLimiter();
 app.UseSerilogRequestLogging();
 
 app.MapHealthChecks("/health");
