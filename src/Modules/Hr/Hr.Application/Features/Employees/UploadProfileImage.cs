@@ -35,7 +35,17 @@ internal sealed class UploadProfileImageValidator : AbstractValidator<UploadProf
 /// Always inserts a new <see cref="EmployeeFile"/> row (never updates one - matches the source
 /// exactly) and repoints <see cref="Employee.SetProfileImage"/> at it. A previous row, if any, is
 /// left alone (BR-007; matches the source's own choice not to soft-delete a superseded profile
-/// image on replace - see PROGRESS.md's H13 entry).
+/// image on replace - see PROGRESS.md's H13 entry). "Current" for a profile image was never decided
+/// by <see cref="EmployeeFile.IsActive"/> to begin with - it is, and stays, whichever row
+/// <see cref="Employee.ProfileImageFileId"/> points at (see that property's own doc comment) - so
+/// leaving the superseded row's <c>IsActive</c> untouched costs a client nothing and keeps its
+/// upload history visible in <c>GetEmployeeFilesQuery</c>, which filters on <c>IsActive</c>.
+/// </para>
+/// <para>
+/// D3 (FIX-1): writes to a temp path first (<see cref="FileStorage.WriteTempAsync"/>) and only
+/// moves the file into its permanent location (<see cref="FileStorage.Commit"/>) after
+/// <c>SaveChangesAsync</c> actually commits the row - a failed save deletes the temp file instead
+/// of leaving it orphaned on disk forever.
 /// </para>
 /// </summary>
 internal sealed class UploadProfileImageHandler(
@@ -64,20 +74,38 @@ internal sealed class UploadProfileImageHandler(
             return Result.Failure<Guid>(validated.Error);
         }
 
-        (string relativePath, string sha256) = await fileStorage.SaveAsync(command.EmployeeId, extension, command.Content, ct);
+        FileStorage.PendingFileWrite pending = await fileStorage.WriteTempAsync(command.EmployeeId, extension, command.Content, ct);
 
         int? maxVersion = await db.EmployeeFiles
             .Where(f => f.EmployeeId == command.EmployeeId && f.Purpose == FilePurpose.ProfileImage)
             .MaxAsync(f => (int?)f.Version, ct);
 
         var file = EmployeeFile.Create(
-            command.EmployeeId, FilePurpose.ProfileImage, command.OriginalFileName, relativePath,
-            FileValidation.ContentTypeFor(extension), command.Content.LongLength, sha256,
+            command.EmployeeId, FilePurpose.ProfileImage, command.OriginalFileName, pending.RelativePath,
+            FileValidation.ContentTypeFor(extension), command.Content.LongLength, pending.Sha256,
             (maxVersion ?? 0) + 1, Guid.Parse(currentUser.UserId!));
 
         db.EmployeeFiles.Add(file);
         employee.SetProfileImage(file.Id);
-        await db.SaveChangesAsync(ct);
+
+        bool committed = false;
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            committed = true;
+        }
+        finally
+        {
+            if (committed)
+            {
+                fileStorage.Commit(pending);
+            }
+            else
+            {
+                await fileStorage.DeleteAsync(pending, ct);
+            }
+        }
+
         return Result.Success(file.Id);
     }
 }

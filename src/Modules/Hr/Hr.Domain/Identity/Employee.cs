@@ -103,7 +103,21 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
 
     /// <summary>FR-EMP-005's general-fields half - everything except <see cref="EmployeeNumber"/>
     /// and <see cref="NationalId"/>, which need <c>HR.Employees.UpdateIdentity</c> and go through
-    /// <see cref="UpdateIdentity"/> instead.</summary>
+    /// <see cref="UpdateIdentity"/> instead.
+    /// <para>
+    /// D1 (FIX-1): <paramref name="regenerateUserName"/> replaces an internal
+    /// <c>UserName == EmployeeNumber</c> re-check that used to run fresh on every call. That was a
+    /// real, hand-verified bug across a retry loop that calls <see cref="Update"/> more than once
+    /// on the SAME tracked entity (<c>UpdateEmployeeHandler</c>'s username-collision retry): attempt
+    /// 1's (uncommitted, but still in-memory) mutation already overwrote <see cref="UserName"/>
+    /// with the colliding candidate, so attempt 2's re-check saw <c>UserName != EmployeeNumber</c>
+    /// and silently skipped regeneration - resubmitting the IDENTICAL candidate on every remaining
+    /// attempt instead of a new suffixed one, until the loop exhausted its attempts and returned a
+    /// false <c>Employee.UserNameGenerationFailed</c> even though a free candidate existed. The
+    /// caller now decides once, from the entity's state before the retry loop's first mutation, and
+    /// that decision is threaded through unchanged on every attempt.
+    /// </para>
+    /// </summary>
     public void Update(
         string firstNameAr,
         string lastNameAr,
@@ -118,6 +132,7 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
         string? phoneNumber,
         DateOnly? dateOfBirth,
         string? address,
+        bool regenerateUserName,
         int userNameRetrySuffix = 0)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(firstNameAr);
@@ -140,10 +155,12 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
         NormalizedEmail = email?.ToUpperInvariant();
         PhoneNumber = phoneNumber;
 
-        // Only re-derive UserName while it is still the employee-number fallback (never a chosen
-        // login name) or unset - recomputing unconditionally would let an edit to an unrelated
-        // field silently rename someone else's login on a suffix collision.
-        if (string.IsNullOrEmpty(UserName) || UserName == EmployeeNumber)
+        // Only re-derive UserName when the caller determined it was still the employee-number
+        // fallback (never a chosen login name) before this retry loop's first attempt -
+        // recomputing unconditionally would let an edit to an unrelated field silently rename
+        // someone else's login on a suffix collision (see class doc for why this can no longer be
+        // re-derived from current, possibly-already-mutated state).
+        if (regenerateUserName)
         {
             string resolvedUserName = ResolveUserName(email, EmployeeNumber, userNameRetrySuffix);
             UserName = resolvedUserName;
@@ -158,17 +175,26 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
     /// <c>HR.Employees.Update</c> <b>and</b> <c>HR.Employees.UpdateIdentity</c> - enforced by the
     /// handler requiring both, not here. Also recomputes <see cref="DateOfBirth"/> from the new
     /// <paramref name="nationalId"/>, but only when the current value was itself derived from the
-    /// OLD id (or is absent) - a hand-typed value survives an unrelated identity edit.</summary>
-    public void UpdateIdentity(string employeeNumber, string nationalId, DateOnly today, int userNameRetrySuffix = 0)
+    /// OLD id (or is absent) - a hand-typed value survives an unrelated identity edit.
+    /// <para>
+    /// D1 (FIX-1): <paramref name="regenerateUserName"/> replaces an internal
+    /// <c>UserName == EmployeeNumber</c> re-check for the identical reason <see cref="Update"/>'s
+    /// own class doc records - <c>UpdateEmployeeIdentityHandler</c>'s own username-collision retry
+    /// loop calls this method more than once on the same tracked entity, and this method ALSO
+    /// reassigns <see cref="EmployeeNumber"/> itself on every call (the very field the old internal
+    /// check compared <see cref="UserName"/> against), so a fresh per-call re-check was doubly
+    /// wrong here: both sides of the comparison could already be attempt 1's mutated values by
+    /// attempt 2.</para>
+    /// </summary>
+    public void UpdateIdentity(string employeeNumber, string nationalId, DateOnly today, bool regenerateUserName, int userNameRetrySuffix = 0)
     {
         bool wasDerived = DateOfBirth is null
             || EgyptianNationalId.TryParse(NationalId, today, out NationalIdInfo old) && DateOfBirth == old.DateOfBirth;
-        bool userNameWasFallback = string.IsNullOrEmpty(UserName) || UserName == EmployeeNumber;
 
         ArgumentException.ThrowIfNullOrWhiteSpace(employeeNumber);
         EmployeeNumber = employeeNumber;
 
-        if (userNameWasFallback)
+        if (regenerateUserName)
         {
             string resolvedUserName = ResolveUserName(Email, employeeNumber, userNameRetrySuffix);
             UserName = resolvedUserName;

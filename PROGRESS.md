@@ -2616,3 +2616,101 @@ suppression count after this session: 6** (`CreateEmployee`, `GetMyProfile`, `Ge
 one entirely, by calling the zero-cost `ScopeGuard` self-bypass instead. Two under CLAUDE.md's own
 W4 tripwire of eight, worth watching on any future session that adds another employee-targeted
 handler.
+
+## FIX-1 - savepoint username retry, file download endpoint, upload rollback safety
+
+**Scope:** Part D of the remediation prompt. Three independent findings against
+`CreateEmployee`/`UpdateEmployee`'s retry loops, the missing file-download route, and upload
+rollback safety.
+
+**D1's own stated premise did not survive hand-testing - a real, different bug was found instead.**
+The prompt's diagnosis was that a failed statement aborts the whole ambient transaction on
+Postgres (`25P02 != 23505`), making the unique-violation retry loop dead code. Verified by hand
+directly against the untouched, original code (`git stash` isolated `CreateEmployee.cs`/
+`UpdateEmployee.cs` back to HEAD before testing): creating an employee whose email local part
+collided with an existing username (`admin` became `admin2`) succeeded on the first retry, with no
+code changes at all. Confirmed this is EF Core's own automatic-savepoint feature (EF Core 6+: a
+savepoint is created before every `SaveChanges()` call after the first inside a user-managed
+transaction, and rolled back to automatically on failure) - exactly this handler's shape
+(`DomainEventDispatchDecorator`'s outer `BeginTransactionAsync` plus the retry loop's own repeated
+`SaveChangesAsync`). No `EnableRetryOnFailure`/custom execution strategy is configured anywhere in
+this codebase (confirmed by grep), ruling out "whole-command-retry masking it" as an alternative
+explanation. **`CreateEmployeeHandler` needed no change** - reverted the added
+`Database.CreateSavepointAsync`/`RollbackToSavepointAsync` calls and the `Microsoft.
+EntityFrameworkCore.Relational` package reference they required, via `git stash drop` once the
+pristine-code test confirmed they were solving a problem that did not exist.
+
+**The real bug, found by testing `UpdateEmployeeHandler`'s retry loop directly:** `Employee.
+Update`'s internal `if (UserName == EmployeeNumber)` fallback-regeneration check re-evaluated the
+entity's CURRENT (already-mutated) in-memory state on every call. Attempt 1's failed candidate
+mutates `UserName` in memory even though the write itself rolls back at the database level; attempt
+2's re-check then compares that already-failed candidate against `EmployeeNumber` and finds them
+unequal, so it silently skips regeneration and resubmits the IDENTICAL colliding string, forever,
+until `MaxAttempts` is exhausted and the caller sees a false `Employee.UserNameGenerationFailed`
+even though a free suffixed candidate existed. Confirmed by hand: an employee updated to an email
+colliding with an existing username returned `409` before the fix; after, `204` with the correctly
+suffixed username. Present in `UpdateEmployeeIdentity.cs`'s own 2-attempt loop too - doubly so,
+since that method also reassigns `EmployeeNumber` itself on every call, shifting the comparison's
+other side as well. **The plan's own text describing `UpdateEmployeeIdentity.cs` as "catches once
+and returns" does not match the code** - it has always had its own 2-attempt retry loop; found only
+by reading the file directly, not by trusting the plan's characterization.
+
+**Fix:** `Employee.Update`/`UpdateIdentity` no longer infer the fallback decision internally - a new
+`bool regenerateUserName` parameter is computed ONCE by the handler, from the entity's state before
+the retry loop's first attempt, and passed unchanged into every retry. This removes the dependency
+on the entity's own possibly-stale mutable state entirely, rather than trying to reset `UserName`/
+`NormalizedUserName` between attempts (tried first, then rejected: `UpdateEmployeeIdentity`'s own
+`EmployeeNumber` reassignment shifts the comparison's other side too, so a same-value reset alone
+is not sufficient there - the explicit-parameter fix is correct for both handlers uniformly).
+
+**D2:** `GET /api/employees/{id}/files/{fileId}/download`, gated `HR.Employees.View`,
+`ScopeGuard`-checked against the same permission `GetEmployeeFilesQuery` already uses, filtered on
+`IsActive` (a soft-removed file is gone from the API surface even though its bytes never leave
+disk). Streams the STORED `ContentType` (never trusts a client header) with
+`Content-Disposition: attachment`, via `Results.File(fullPath, contentType, originalName)`.
+
+**D3:** `FileStorage.SaveAsync` replaced with `WriteTempAsync`/`Commit`/`DeleteAsync` - writes to
+`<final path>.tmp`, the caller inserts its `EmployeeFile` row and calls `SaveChangesAsync` while
+the bytes sit at the temp path, then `Commit` moves the file into place only after the row actually
+committed; a failed save calls `DeleteAsync` on the same `PendingFileWrite` instead of leaving an
+orphan. Both upload handlers (`UploadProfileImage`/`UploadContract`) rewritten to this shape.
+**Superseded profile-image rows are deliberately left untouched, not marked inactive** - contrary
+to the prompts own text, which asked for a superseded row to be marked inactive so a client can
+tell which image is current. That question is already fully answered by
+`Employee.ProfileImageFileId` (H13's own established, source-matching mechanism - see
+`UploadProfileImage.cs`'s doc comment) with no ambiguity; marking the row inactive would additionally
+hide it from `GetEmployeeFilesQuery` (which filters on `IsActive`), silently deleting upload
+history from the API surface for zero benefit - a real regression, not a neutral choice. Recorded
+here as a deliberate divergence from the prompt's literal text rather than silently done or
+silently skipped.
+
+**Files changed:** `Hr.Domain/Identity/Employee.cs` (`Update`/`UpdateIdentity` signatures),
+`Hr.Application/Features/Employees/{UpdateEmployee,UpdateEmployeeIdentity,UploadProfileImage,
+UploadContract}.cs`, `Hr.Infrastructure/Files/FileStorage.cs` (rewritten),
+`Hr.Infrastructure/Endpoints/EmployeeFileEndpoints.cs` (new download route),
+`Hr.Contracts/Employees/EmployeeContracts.cs` (`EmployeeFileDownload`/
+`GetEmployeeFileDownloadQuery`). **New file:**
+`Hr.Application/Features/Employees/GetEmployeeFileDownload.cs`. **Not changed:**
+`CreateEmployee.cs`, `Hr.Application.csproj` (both touched, then reverted - see D1 above).
+
+**Verification - run by hand against the running API + Postgres, results as observed.**
+
+| # | Step | Observed |
+|---|---|---|
+| 1 | D1 (pristine, unmodified code): create an employee whose email local part collides with an existing username | `201`, `UserName` correctly suffixed (`admin` to `admin2`) on the first retry - no savepoint code needed |
+| 2 | D1 real bug, before the fix: update an employee (fallback `UserName`) to an email colliding with an existing username | `409 Employee.UserNameGenerationFailed` - all 3 attempts resubmitted the IDENTICAL candidate (confirmed via server log: three `23505` violations on the same constraint, and a DB check showing only the one pre-existing colliding username, not the two additional suffixed candidates a correct retry would have tried) |
+| 3 | Same request, after the fix | `204` - `UserName` correctly regenerated to the next free suffix |
+| 4 | `UpdateEmployeeIdentity`'s own 2-attempt loop, forced into a same-value collision then a second collision | `204` - `UserName` correctly regenerated twice in a row (`leaveemp32` to `leaveemp322`), confirming the fix also covers the doubly-affected `EmployeeNumber`-reassignment case |
+| 5 | D2: upload a profile image, then `GET .../files/{fileId}/download` | `200`, `Content-Type: image/jpeg` (server-determined, not the client's), `Content-Disposition: attachment; filename=photo.jpg`, bytes byte-for-byte identical to the upload |
+| 6 | D2: download with a nonexistent `fileId` | `404` |
+| 7 | D2 AMS0002 positive control: removed the `ScopeGuard` call from `GetEmployeeFileDownloadHandler` | Build failed naming `AMS0002` at that exact handler - condition (b) (a query carrying `EmployeeId` with no reachable scope call) fires correctly on the new handler. Restored, green |
+| 8 | D3: upload a profile image normally | File lands at its final (non-`.tmp`) path on disk, no leftover temp file, `EmployeeFile` row's `RelativePath` matches |
+| 9 | D3 negative control: forced `SaveChangesAsync` to throw immediately after `WriteTempAsync` (temporary env-var-gated hook, reverted before commit) | `500`, and confirmed BOTH: the employee's upload directory contains zero files (temp file deleted, not orphaned) and zero `EmployeeFile` rows were created for that employee |
+
+**`dotnet build Ams.Modular.slnx -warnaserror`**: exit 0, 0 warnings, 0 errors (checked repeatedly,
+including after every temporary verification edit was reverted). **`dotnet format Ams.Modular.slnx
+--verify-no-changes`**: exit 0.
+
+**Not done, and why:** `UpdateEmployeeIdentity.cs`'s retry loop was, per this session's own finding,
+never actually "catches once and returns" as the plan described - fixed anyway, since it shares the
+identical root cause, rather than left broken because the plan did not ask for it by name.

@@ -39,6 +39,13 @@ internal sealed class UpdateEmployeeValidator : AbstractValidator<UpdateEmployee
 /// <c>.Update</c> - matches the source exactly (the scope question is "can this caller see this
 /// employee at all", decoupled from the write permission gating the endpoint itself; H8's own
 /// doc comment on <c>ScopeGuard</c> already records this asymmetry).
+/// <para>
+/// D1 (FIX-1): <c>regenerateUserName</c> is decided ONCE, from the entity's state before this
+/// loop's first attempt, and passed unchanged into <see cref="Employee.Update"/> on every retry -
+/// see that method's own class doc for the real, hand-verified bug this replaces (a stale-in-
+/// memory-state retry that silently resubmitted the identical colliding username on every attempt
+/// instead of a newly suffixed one, wrongly exhausting the retry budget).
+/// </para>
 /// </summary>
 internal sealed class UpdateEmployeeHandler(HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext)
     : ICommandHandler<UpdateEmployeeCommand>
@@ -60,13 +67,16 @@ internal sealed class UpdateEmployeeHandler(HrDbContext db, ICurrentUser current
             return Result.Failure(EmployeeErrors.NotFound);
         }
 
+        bool regenerateUserName = string.IsNullOrEmpty(employee.UserName) || employee.UserName == employee.EmployeeNumber;
+
         int userNameRetrySuffix = 0;
         for (int attempt = 1; attempt <= MaxAttempts; attempt++)
         {
             employee.Update(
                 command.FirstNameAr, command.LastNameAr, command.FirstNameEn, command.LastNameEn,
                 command.JobTitleId, command.DepartmentId, command.ContractTypeId, command.HireDate,
-                command.Notes, command.Email, command.PhoneNumber, command.DateOfBirth, command.Address, userNameRetrySuffix);
+                command.Notes, command.Email, command.PhoneNumber, command.DateOfBirth, command.Address,
+                regenerateUserName, userNameRetrySuffix);
 
             try
             {

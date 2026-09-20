@@ -31,6 +31,12 @@ internal sealed class UploadContractValidator : AbstractValidator<UploadContract
 /// the profile image - "current" is computed at read time as the highest live
 /// <see cref="EmployeeFile.Version"/> (see <see cref="RemoveContractHandler"/>/
 /// <see cref="GetEmployeeFilesHandler"/>), matching the source exactly.
+/// <para>
+/// D3 (FIX-1): writes to a temp path first (<see cref="FileStorage.WriteTempAsync"/>) and only
+/// moves the file into its permanent location (<see cref="FileStorage.Commit"/>) after
+/// <c>SaveChangesAsync</c> actually commits the row - a failed save deletes the temp file instead
+/// of leaving it orphaned on disk forever.
+/// </para>
 /// </summary>
 internal sealed class UploadContractHandler(
     HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext, FileStorage fileStorage)
@@ -58,19 +64,37 @@ internal sealed class UploadContractHandler(
             return Result.Failure<Guid>(validated.Error);
         }
 
-        (string relativePath, string sha256) = await fileStorage.SaveAsync(command.EmployeeId, extension, command.Content, ct);
+        FileStorage.PendingFileWrite pending = await fileStorage.WriteTempAsync(command.EmployeeId, extension, command.Content, ct);
 
         int? maxVersion = await db.EmployeeFiles
             .Where(f => f.EmployeeId == command.EmployeeId && f.Purpose == FilePurpose.Contract)
             .MaxAsync(f => (int?)f.Version, ct);
 
         var file = EmployeeFile.Create(
-            command.EmployeeId, FilePurpose.Contract, command.OriginalFileName, relativePath,
-            FileValidation.ContentTypeFor(extension), command.Content.LongLength, sha256,
+            command.EmployeeId, FilePurpose.Contract, command.OriginalFileName, pending.RelativePath,
+            FileValidation.ContentTypeFor(extension), command.Content.LongLength, pending.Sha256,
             (maxVersion ?? 0) + 1, Guid.Parse(currentUser.UserId!));
 
         db.EmployeeFiles.Add(file);
-        await db.SaveChangesAsync(ct);
+
+        bool committed = false;
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            committed = true;
+        }
+        finally
+        {
+            if (committed)
+            {
+                fileStorage.Commit(pending);
+            }
+            else
+            {
+                await fileStorage.DeleteAsync(pending, ct);
+            }
+        }
+
         return Result.Success(file.Id);
     }
 }

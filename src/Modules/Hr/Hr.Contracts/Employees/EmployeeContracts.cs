@@ -166,3 +166,14 @@ public sealed record EmployeeFileItem(
     Guid Id, string Purpose, string OriginalName, string ContentType, long SizeBytes, int Version, DateTime UploadedAtUtc, Guid UploadedBy);
 
 public sealed record GetEmployeeFilesQuery(Guid EmployeeId) : IQuery<IReadOnlyList<EmployeeFileItem>>;
+
+/// <summary>D2 (FIX-1). <c>RelativePath</c> is resolved against the configured storage root by the
+/// endpoint's own <c>FileStorage</c> instance - <c>Hr.Infrastructure</c>-internal, never exposed to
+/// the client directly; the response is the streamed file itself, not this record.</summary>
+public sealed record EmployeeFileDownload(string RelativePath, string ContentType, string OriginalName);
+
+/// <summary>Scoped identically to <see cref="GetEmployeeFilesQuery"/> (<c>HR.Employees.View</c>) -
+/// a direct-by-id download is exactly the same previously-shipped-IDOR class H13 already closed for
+/// the list read (H13's research pass: the source's own <c>ListFilesAsync</c> originally took an
+/// employee id with no scope check at all).</summary>
+public sealed record GetEmployeeFileDownloadQuery(Guid EmployeeId, Guid FileId) : IQuery<EmployeeFileDownload>;

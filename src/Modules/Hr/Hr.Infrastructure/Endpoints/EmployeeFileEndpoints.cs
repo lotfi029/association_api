@@ -80,5 +80,31 @@ internal sealed class EmployeeFileEndpoints : IEndpoint
             Result<IReadOnlyList<EmployeeFileItem>> result = await handler.HandleAsync(new GetEmployeeFilesQuery(id), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(HrPermissions.Employees.View);
+
+        // D2 (FIX-1): the download route the H13 upload/remove/list surface never got. Streams the
+        // STORED ContentType (server-determined from the validated extension at upload time - see
+        // FileValidation.ContentTypeFor), never a client-supplied header, and always with
+        // Content-Disposition: attachment (Results.File sets this whenever fileDownloadName is
+        // given) - the magic-byte checks at upload time are prefix-only, so a polyglot with a valid
+        // image header could otherwise render inline in a browser tab.
+        employees.MapGet("/{id:guid}/files/{fileId:guid}/download", async (
+            Guid id, Guid fileId, FileStorage fileStorage,
+            IQueryHandler<GetEmployeeFileDownloadQuery, EmployeeFileDownload> handler, CancellationToken ct) =>
+        {
+            Result<EmployeeFileDownload> result = await handler.HandleAsync(new GetEmployeeFileDownloadQuery(id, fileId), ct);
+            if (result.IsFailure)
+            {
+                return result.ToProblem();
+            }
+
+            EmployeeFileDownload download = result.Value!;
+            string fullPath = fileStorage.ResolveFullPath(download.RelativePath);
+            if (!File.Exists(fullPath))
+            {
+                return Result.Failure<EmployeeFileDownload>(EmployeeErrors.FileNotFound).ToProblem();
+            }
+
+            return Results.File(fullPath, download.ContentType, download.OriginalName);
+        }).RequirePermission(HrPermissions.Employees.View);
     }
 }

@@ -29,6 +29,14 @@ internal sealed class UpdateEmployeeIdentityValidator : AbstractValidator<Update
 /// than Create/Update's 3 - matches the source's own reasoning: this is a deliberate identity
 /// edit an admin is watching, not a routine field change, so a second collision is reported
 /// rather than silently retried again.
+/// <para>
+/// D1 (FIX-1) - this DOES retry (the plan's own text describing it as "catches once and returns"
+/// did not match the code, found only by testing it directly): <c>regenerateUserName</c> is
+/// decided ONCE, before the loop's first attempt, exactly like <see cref="UpdateEmployeeHandler"/> -
+/// see <see cref="Employee.UpdateIdentity"/>'s own class doc for the real bug this replaces, which
+/// is doubly present here since this method also reassigns <c>EmployeeNumber</c> itself on every
+/// call.
+/// </para>
 /// </summary>
 internal sealed class UpdateEmployeeIdentityHandler(
     HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
@@ -61,10 +69,12 @@ internal sealed class UpdateEmployeeIdentityHandler(
             return Result.Failure(EmployeeErrors.NationalIdInvalidFormat);
         }
 
+        bool regenerateUserName = string.IsNullOrEmpty(employee.UserName) || employee.UserName == employee.EmployeeNumber;
+
         int userNameRetrySuffix = 0;
         for (int attempt = 1; attempt <= MaxAttempts; attempt++)
         {
-            employee.UpdateIdentity(command.EmployeeNumber, command.NationalId, today, userNameRetrySuffix);
+            employee.UpdateIdentity(command.EmployeeNumber, command.NationalId, today, regenerateUserName, userNameRetrySuffix);
 
             try
             {

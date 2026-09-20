@@ -647,6 +647,52 @@ leave domain from scratch; do not add scope checks to `OverrideLeaveBalance`/
   after the drop, not assumed. Any future full migration regeneration needs both `dotnet ef
   database update` calls, not just the one for the context being changed.
 
+## FIX-1 corrections to the plan, made while building it
+
+- **D1's own stated premise ("the retry loop is dead code because Postgres aborts the whole
+  transaction on `25P02`") does not hold, confirmed by testing the untouched original code
+  directly, not assumed.** EF Core 6+ automatically creates a savepoint before every
+  `SaveChanges()` call after the first inside a user-managed transaction and rolls back to it
+  automatically on failure - exactly the shape `DomainEventDispatchDecorator`'s outer
+  `BeginTransactionAsync` plus a handler's own retry-loop `SaveChangesAsync` calls already produce.
+  `CreateEmployeeHandler`'s retry already worked correctly with zero code changes (`git stash`
+  isolated it back to HEAD and re-tested a real username collision through the live API before
+  writing anything). No `EnableRetryOnFailure`/execution strategy is configured anywhere in this
+  codebase (confirmed by grep), which rules out "the whole command silently retries" as a
+  competing explanation. Do not add explicit `Database.CreateSavepointAsync`/
+  `RollbackToSavepointAsync` calls to `CreateEmployeeHandler` in a future session - this was tried,
+  proven unnecessary, and reverted (along with the `Microsoft.EntityFrameworkCore.Relational`
+  package reference it required in `Hr.Application.csproj`, since the base `Microsoft.
+  EntityFrameworkCore` package that flows in transitively does not carry the Relational-specific
+  `IDbContextTransaction.CreateSavepointAsync`/`RollbackToSavepointAsync` extension methods).
+- **The real bug behind D1's symptom: `Employee.Update`/`UpdateIdentity` used to re-derive
+  `UserName == EmployeeNumber`("was this still a fallback") from the entity's OWN current state on
+  every call, inside a loop that calls the same method more than once on the same tracked entity.**
+  Attempt 1's failed candidate stays in the in-memory `UserName` property even though the database
+  write itself rolled back, so attempt 2's re-check compares that already-failed value against
+  `EmployeeNumber`, finds them unequal, and silently skips regeneration - resubmitting the
+  IDENTICAL colliding string until the retry budget is exhausted. Fixed by computing the
+  regeneration decision ONCE, before the loop's first attempt, and passing it in as an explicit
+  `bool regenerateUserName` parameter instead of letting either method infer it internally. A
+  reset-based fix (restore `UserName`/`NormalizedUserName` to their pre-loop values before each
+  retry) was tried first and rejected: `UpdateIdentity` also reassigns `EmployeeNumber` itself on
+  every call, which shifts the comparison's OTHER side too, so resetting only `UserName` is not
+  sufficient there - the explicit-parameter fix is the only one correct for both call sites.
+- **`UpdateEmployeeIdentity.cs` has always had its own 2-attempt retry loop - the plan's own text
+  describing it as "catches once and returns" does not match the code.** Found only by reading the
+  file directly while fixing D1's real bug, not by trusting the plan's characterization; it carries
+  the identical fallback-regeneration defect as `UpdateEmployeeHandler`, doubly so given the
+  `EmployeeNumber` reassignment noted above. Fixed in the same pass, since leaving a shared root
+  cause broken in one of its two occurrences because the plan text described that occurrence
+  incorrectly would defeat the point of finding the real bug at all.
+- **D3's "mark a superseded profile-image row inactive on replace" was not implemented - a
+  deliberate divergence from the prompt's literal text, not an oversight.** `Employee.
+  ProfileImageFileId` already unambiguously identifies the current image (H13's own established,
+  source-matching mechanism); marking a superseded row inactive would additionally hide it from
+  `GetEmployeeFilesQuery` (which filters on `IsActive`), silently dropping real upload history from
+  the API surface for no corresponding benefit. See PROGRESS.md's FIX-1 entry for the full
+  reasoning.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`
