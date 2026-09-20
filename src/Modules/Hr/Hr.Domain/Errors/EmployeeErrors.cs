@@ -17,6 +17,20 @@ internal static class EmployeeErrors
     public static readonly Error TerminationDateRequired = Error.BadRequest(
         "Employee.TerminationDateRequired", "A termination date is required when status becomes Terminated.");
 
+    /// <summary>SEC-2/R1: not a G5 (self-modification) check - self-revoke is not an escalation,
+    /// it is a self-lockout. Nothing else stops an admin revoking their own access once
+    /// <c>ScopeGuard</c> stops excluding self by construction (R1); G1 alone (last enabled holder
+    /// of <c>Identity.Roles.AssignPermissions</c>) does not catch every case, since an admin with
+    /// a co-holder could still lock themselves out of everything else.</summary>
+    public static readonly Error CannotRevokeOwnAccess =
+        Error.Forbidden("Employee.CannotRevokeOwnAccess", "You cannot revoke your own system access.");
+
+    /// <summary>SEC-2/R1: the identical self-lockout risk as <see cref="CannotRevokeOwnAccess"/>,
+    /// by a second route - a transition away from Active also clears <c>HasSystemAccess</c>
+    /// (<c>Employee.ChangeStatus</c>), so this needs the same guard for the same reason.</summary>
+    public static readonly Error CannotChangeOwnStatus =
+        Error.Forbidden("Employee.CannotChangeOwnStatus", "You cannot change your own employment status.");
+
     public static readonly Error NationalIdInvalidFormat = Error.BadRequest(
         "Employee.NationalIdInvalidFormat", "National ID is not a structurally valid 14-digit Egyptian national ID.");
 

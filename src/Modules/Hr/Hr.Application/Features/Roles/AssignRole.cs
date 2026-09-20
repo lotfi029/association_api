@@ -1,9 +1,12 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
+using Hr.Contracts;
 using Hr.Contracts.Roles;
 using Hr.Domain.Errors;
 using Hr.Domain.Identity;
+using Hr.Infrastructure;
+using Hr.Infrastructure.Access;
 using Microsoft.AspNetCore.Identity;
 using SharedKernel;
 
@@ -20,8 +23,12 @@ internal sealed class AssignRoleValidator : AbstractValidator<AssignRoleCommand>
 
 /// <summary>HR.Employees.AssignRoles. G5: an actor cannot modify their own roles, even holding
 /// this permission - self-service role changes are never allowed, symmetrically with
-/// <see cref="RemoveRoleHandler"/>.</summary>
-internal sealed class AssignRoleHandler(UserManager<Employee> userManager, RoleManager<AppRole> roleManager, ICurrentUser currentUser)
+/// <see cref="RemoveRoleHandler"/>. SEC-2/B1: now scope-checked via <c>ScopeGuard</c> - the G5
+/// check above makes the self-in-scope case (R1) moot here, since self is already rejected before
+/// the scope check runs.</summary>
+internal sealed class AssignRoleHandler(
+    HrDbContext db, UserManager<Employee> userManager, RoleManager<AppRole> roleManager,
+    ICurrentUser currentUser, IEmployeeContext employeeContext)
     : ICommandHandler<AssignRoleCommand>
 {
     public async Task<Result> HandleAsync(AssignRoleCommand command, CancellationToken ct = default)
@@ -29,6 +36,13 @@ internal sealed class AssignRoleHandler(UserManager<Employee> userManager, RoleM
         if (string.Equals(currentUser.UserId, command.EmployeeId.ToString(), StringComparison.Ordinal))
         {
             return Result.Failure(RoleErrors.CannotModifyOwnRoles);
+        }
+
+        Result scoped = await ScopeGuard.EnsureInScopeAsync(
+            db, currentUser, employeeContext, HrPermissions.Employees.View, command.EmployeeId, ct);
+        if (scoped.IsFailure)
+        {
+            return scoped;
         }
 
         Employee? employee = await userManager.FindByIdAsync(command.EmployeeId.ToString());

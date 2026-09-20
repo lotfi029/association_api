@@ -27,7 +27,15 @@ internal sealed class ChangePasswordValidator : AbstractValidator<ChangePassword
 /// very next password set with no restart, exactly what FR-ACT-005's "configurable by Admin"
 /// requires. Defaults (min length 8, no complexity requirements, history 5) match the FR's own
 /// stated defaults and apply automatically before H6 seeds real rows.
+/// <para>
+/// AMS0002-exempt (SEC-2/B3): <see cref="ChangePasswordCommand.EmployeeId"/> is never bound from
+/// the request - <c>AuthEndpoints.cs</c> resolves it from the CALLER's own authenticated claims
+/// before constructing the command, so it can only ever name the caller. A scope check against a
+/// value that is by construction always the caller's own id would always pass trivially; it is
+/// not a gap the way the other 14 handlers this session scoped were.
+/// </para>
 /// </summary>
+#pragma warning disable AMS0002
 internal sealed class ChangePasswordHandler(
     HrDbContext db, UserManager<Employee> userManager, TimeProvider timeProvider) : ICommandHandler<ChangePasswordCommand>
 {
@@ -113,6 +121,7 @@ internal sealed class ChangePasswordHandler(
     private static bool ReadBool(Dictionary<string, string> settings, string key, bool fallback) =>
         settings.TryGetValue(key, out string? raw) && bool.TryParse(raw, out bool value) ? value : fallback;
 }
+#pragma warning restore AMS0002
 
 /// <summary>FR-ACT-005's five configurable rules, resolved once per change from live
 /// <see cref="Setting"/> rows (see <see cref="ChangePasswordHandler.ReadPolicyAsync"/>) - never

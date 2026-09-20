@@ -31,6 +31,15 @@ internal sealed class ChangeEmployeeStatusValidator : AbstractValidator<ChangeEm
 /// would lock the organization out of ever granting it again, the same rail H4/H5's role/
 /// permission removal paths already enforce.
 /// <para>
+/// <b>SEC-2/R1: also blocks acting on one's own id, unconditionally.</b> Not a source-ported
+/// check - a plain self-lockout guard, the same shape and the same reason as
+/// <see cref="RevokeEmployeeAccessHandler"/>'s: a transition away from Active clears
+/// <see cref="Employee.HasSystemAccess"/> exactly the way an explicit revoke does
+/// (<see cref="Employee.ChangeStatus"/>), and R1's fix to <c>ScopeGuard</c> makes a caller's own
+/// id always pass the scope check, so nothing else would stop it. There is no legitimate reason
+/// for this admin/HR-gated command to act on the caller's own record in the first place.
+/// </para>
+/// <para>
 /// <see cref="Employee.ChangeStatus"/> returns the event(s) it caused for THIS handler to enqueue
 /// via <see cref="IDomainEventQueue"/> (H1's own design note - <c>Employee</c> cannot use
 /// <c>Entity.AddDomainEvent</c>, single inheritance already claims that slot for
@@ -45,6 +54,11 @@ internal sealed class ChangeEmployeeStatusHandler(
 {
     public async Task<Result> HandleAsync(ChangeEmployeeStatusCommand command, CancellationToken ct = default)
     {
+        if (string.Equals(currentUser.UserId, command.Id.ToString(), StringComparison.Ordinal))
+        {
+            return Result.Failure(EmployeeErrors.CannotChangeOwnStatus);
+        }
+
         Result scoped = await ScopeGuard.EnsureInScopeAsync(
             db, currentUser, employeeContext, HrPermissions.Employees.View, command.Id, ct);
         if (scoped.IsFailure)

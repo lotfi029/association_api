@@ -16,7 +16,14 @@ internal sealed class RevokeTokenValidator : AbstractValidator<RevokeTokenComman
 /// <summary>Logout. Only revokes a token that belongs to <see cref="RevokeTokenCommand.EmployeeId"/>
 /// - the endpoint resolves that id from the caller's own authenticated claims (never the request
 /// body), so this can only ever revoke the caller's own session, and a token hash that resolves
-/// to someone else's row is treated as not found rather than revoked.</summary>
+/// to someone else's row is treated as not found rather than revoked.
+/// <para>
+/// AMS0002-exempt (SEC-2/B3): same reasoning as <c>ChangePasswordHandler</c> - <c>EmployeeId</c>
+/// is never bound from the request, only from the caller's own claims, so a scope check against
+/// it would always trivially pass.
+/// </para>
+/// </summary>
+#pragma warning disable AMS0002
 internal sealed class RevokeTokenHandler(HrDbContext db, TimeProvider timeProvider) : ICommandHandler<RevokeTokenCommand>
 {
     public async Task<Result> HandleAsync(RevokeTokenCommand command, CancellationToken ct = default)
@@ -38,3 +45,4 @@ internal sealed class RevokeTokenHandler(HrDbContext db, TimeProvider timeProvid
         return Result.Success();
     }
 }
+#pragma warning restore AMS0002

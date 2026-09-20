@@ -1,9 +1,12 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
+using Hr.Contracts;
 using Hr.Contracts.Employees;
 using Hr.Domain.Errors;
 using Hr.Domain.Identity;
 using Hr.Infrastructure;
+using Hr.Infrastructure.Access;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -32,14 +35,24 @@ internal sealed class ResetEmployeePasswordValidator : AbstractValidator<ResetEm
 /// <c>ChangePasswordHandler</c>. No email is sent and nothing is returned - the
 /// admin-typed plaintext exists only in this request; force-change-on-next-login is the only
 /// communication path, matching the source exactly (no generated-password variant exists for
-/// reset, only for Grant). No <c>ScopeGuard</c> call, no G5 self-check - both confirmed absent
-/// from the source.
+/// reset, only for Grant). SEC-2/B1: now scope-checked via <c>ScopeGuard</c> - the source has no
+/// such check, but the source is a WPF desktop app with no HTTP surface to leak the whole
+/// workforce through. No G5 self-check - resetting a password one already authenticates with is
+/// not an escalation.
 /// </summary>
-internal sealed class ResetEmployeePasswordHandler(HrDbContext db, UserManager<Employee> userManager, TimeProvider timeProvider)
+internal sealed class ResetEmployeePasswordHandler(
+    HrDbContext db, UserManager<Employee> userManager, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
     : ICommandHandler<ResetEmployeePasswordCommand>
 {
     public async Task<Result> HandleAsync(ResetEmployeePasswordCommand command, CancellationToken ct = default)
     {
+        Result scoped = await ScopeGuard.EnsureInScopeAsync(
+            db, currentUser, employeeContext, HrPermissions.Employees.View, command.EmployeeId, ct);
+        if (scoped.IsFailure)
+        {
+            return scoped;
+        }
+
         Employee? employee = await userManager.FindByIdAsync(command.EmployeeId.ToString());
         if (employee is null)
         {

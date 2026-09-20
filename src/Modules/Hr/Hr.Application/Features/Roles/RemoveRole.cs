@@ -24,8 +24,11 @@ internal sealed class RemoveRoleValidator : AbstractValidator<RemoveRoleCommand>
 
 /// <summary>HR.Employees.AssignRoles. G5: an actor cannot modify their own roles. G1/G8: if this
 /// role is what grants <c>Identity.Roles.AssignPermissions</c> to this employee, removing the
-/// membership must not leave zero enabled holders.</summary>
-internal sealed class RemoveRoleHandler(UserManager<Employee> userManager, RoleManager<AppRole> roleManager, HrDbContext db, ICurrentUser currentUser)
+/// membership must not leave zero enabled holders. SEC-2/B1: now scope-checked via
+/// <c>ScopeGuard</c> - the G5 check above makes the self-in-scope case (R1) moot here.</summary>
+internal sealed class RemoveRoleHandler(
+    UserManager<Employee> userManager, RoleManager<AppRole> roleManager, HrDbContext db,
+    ICurrentUser currentUser, IEmployeeContext employeeContext)
     : ICommandHandler<RemoveRoleCommand>
 {
     public async Task<Result> HandleAsync(RemoveRoleCommand command, CancellationToken ct = default)
@@ -33,6 +36,13 @@ internal sealed class RemoveRoleHandler(UserManager<Employee> userManager, RoleM
         if (string.Equals(currentUser.UserId, command.EmployeeId.ToString(), StringComparison.Ordinal))
         {
             return Result.Failure(RoleErrors.CannotModifyOwnRoles);
+        }
+
+        Result scoped = await ScopeGuard.EnsureInScopeAsync(
+            db, currentUser, employeeContext, HrPermissions.Employees.View, command.EmployeeId, ct);
+        if (scoped.IsFailure)
+        {
+            return scoped;
         }
 
         Employee? employee = await userManager.FindByIdAsync(command.EmployeeId.ToString());

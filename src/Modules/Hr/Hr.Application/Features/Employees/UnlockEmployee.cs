@@ -1,9 +1,12 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
+using Hr.Contracts;
 using Hr.Contracts.Employees;
 using Hr.Domain.Errors;
 using Hr.Domain.Identity;
 using Hr.Infrastructure;
+using Hr.Infrastructure.Access;
 using Microsoft.AspNetCore.Identity;
 using SharedKernel;
 
@@ -23,13 +26,22 @@ internal sealed class UnlockEmployeeValidator : AbstractValidator<UnlockEmployee
 /// (<c>LockoutEnabled</c> was never set), so clearing only <c>LockoutEnd</c> was enough to make
 /// the next sign-in succeed regardless. Now that lockout is real, leaving the counter at 5+ would
 /// re-trip <c>IsLockedOutAsync</c>... on the FIRST subsequent failed attempt, one strike instead
-/// of five - an unlock that does not actually restore five attempts. No <c>ScopeGuard</c> call, no
-/// G5 self-check.
+/// of five - an unlock that does not actually restore five attempts. SEC-2/B1: now scope-checked
+/// via <c>ScopeGuard</c>. No G5 self-check - unlocking oneself is not an escalation.
 /// </summary>
-internal sealed class UnlockEmployeeHandler(HrDbContext db, UserManager<Employee> userManager) : ICommandHandler<UnlockEmployeeCommand>
+internal sealed class UnlockEmployeeHandler(
+    HrDbContext db, UserManager<Employee> userManager, ICurrentUser currentUser, IEmployeeContext employeeContext)
+    : ICommandHandler<UnlockEmployeeCommand>
 {
     public async Task<Result> HandleAsync(UnlockEmployeeCommand command, CancellationToken ct = default)
     {
+        Result scoped = await ScopeGuard.EnsureInScopeAsync(
+            db, currentUser, employeeContext, HrPermissions.Employees.View, command.EmployeeId, ct);
+        if (scoped.IsFailure)
+        {
+            return scoped;
+        }
+
         Employee? employee = await userManager.FindByIdAsync(command.EmployeeId.ToString());
         if (employee is null)
         {

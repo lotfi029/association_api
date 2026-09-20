@@ -569,6 +569,40 @@ leave domain from scratch; do not add scope checks to `OverrideLeaveBalance`/
   data-fix SQL does not need to and is not carried forward - the regenerated schema starts with no
   rows to fix.
 
+## SEC-2 corrections to the plan, made while building it
+
+- **The prompt's Part B list of 9 employee-targeted commands was incomplete - it is 14.** Also
+  unscoped, confirmed by grep before writing anything: `GrantEmployeeAccess` and its
+  generated-password twin, `GetEmployeeRoles`, `GetPermissionMap`, `ExplainPermission`. All 14 now
+  scope-checked; see PROGRESS.md's SEC-2 entry.
+- **`ApplyScope`'s department branch excludes the caller from their own managed-department query by
+  construction - fixed once, in `ScopeGuard.EnsureInScopeAsync` itself (R1), not at each of the 21
+  handlers that now call it.** `employeeId == employeeContext.EmployeeId` short-circuits to success
+  before `ApplyScope` ever narrows anything. Without this, adding a scope check to a handler a
+  manager legitimately needs to call on their own record (reset their own password, read their own
+  roles) turns "scope-check this" into "break this for the person scope-checking themselves." Two
+  handlers needed an explicit self-LOCKOUT guard on top, not a G5 - `RevokeEmployeeAccess`
+  (`EmployeeErrors.CannotRevokeOwnAccess`) and `ChangeEmployeeStatus`
+  (`EmployeeErrors.CannotChangeOwnStatus`, a second route to the identical
+  `HasSystemAccess`-clearing risk) - because R1 makes self always pass the scope check and nothing
+  else stops these two specifically.
+- **AMS0002's `ScopedSetTypeNames` set is matched by simple type name, not a real type reference -
+  `"Leave"` was retired to `"LeaveRequest"`/`"EmployeeLeaveEntitlement"` in SEC-2, ahead of LEAVE-2
+  actually renaming the aggregate.** Left as `"Leave"`, the analyzer would have gone silently blind
+  across the entire rebuilt leave domain the moment the type was renamed - the same "quiet analyzer"
+  failure CLAUDE.md's own `## No tests` section warns about, occurring inside the very session meant
+  to fix it. Caught by the plan-review round before any code was written; check this same class of
+  gap in any future analyzer-adjacent rename.
+- **AMS0002's suppression count is a tripwire, not just a running total: if it ever passes eight,
+  the rule is matching the wrong thing and needs narrowing, not more `#pragma`s.** SEC-2 landed at
+  5 permanent (`CreateEmployee`, `GetMyProfile`, `GetMyLeaves`, and two new - `ChangePassword`/
+  `RevokeToken`, whose `EmployeeId` is never bound from the request, only from the caller's own
+  claims) plus 2 explicitly temporary ones in the leave folder that LEAVE-2 deletes outright
+  (`RequestLeave`, `CreateLeaveForEmployee` - redesigning their scope logic one commit before
+  deletion would be exactly the "fixed then deleted" waste these ground rules exist to prevent).
+  Do not count the temporary two toward the tripwire once they're gone; do watch the permanent
+  count on every future session that touches an employee-targeted command.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

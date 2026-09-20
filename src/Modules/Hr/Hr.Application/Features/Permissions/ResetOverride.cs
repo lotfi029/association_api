@@ -34,14 +34,24 @@ internal sealed class ResetOverrideValidator : AbstractValidator<ResetOverrideCo
 /// override), so this port checks it here too, deliberately diverging from the source to close a
 /// real gap rather than port it - see PROGRESS.md's H5 entry.
 /// </para>
+/// <para>SEC-2/B1: now scope-checked via <c>ScopeGuard</c> - the G5 check above makes the
+/// self-in-scope case (R1) moot here.</para>
 /// </summary>
-internal sealed class ResetOverrideHandler(HrDbContext db, ICurrentUser currentUser) : ICommandHandler<ResetOverrideCommand>
+internal sealed class ResetOverrideHandler(HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext)
+    : ICommandHandler<ResetOverrideCommand>
 {
     public async Task<Result> HandleAsync(ResetOverrideCommand command, CancellationToken ct = default)
     {
         if (string.Equals(currentUser.UserId, command.EmployeeId.ToString(), StringComparison.Ordinal))
         {
             return Result.Failure(PermissionErrors.CannotModifyOwnOverrides);
+        }
+
+        Result scoped = await ScopeGuard.EnsureInScopeAsync(
+            db, currentUser, employeeContext, HrPermissions.Employees.View, command.EmployeeId, ct);
+        if (scoped.IsFailure)
+        {
+            return scoped;
         }
 
         UserPermissionOverride? existing = await db.UserPermissionOverrides

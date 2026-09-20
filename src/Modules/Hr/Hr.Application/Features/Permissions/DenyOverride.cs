@@ -27,9 +27,11 @@ internal sealed class DenyOverrideValidator : AbstractValidator<DenyOverrideComm
 /// HR.Employees.AssignPermissions. G5: an actor cannot deny their own override. Not G6 - denying
 /// beyond your own permissions is not an escalation. G1/G8: denying
 /// <c>Identity.Roles.AssignPermissions</c> for this employee must not leave zero other enabled
-/// employees holding it (through a role, or a permanent override).
+/// employees holding it (through a role, or a permanent override). SEC-2/B1: now scope-checked
+/// via <c>ScopeGuard</c> - the G5 check above makes the self-in-scope case (R1) moot here.
 /// </summary>
-internal sealed class DenyOverrideHandler(HrDbContext db, IPermissionRegistry registry, ICurrentUser currentUser, TimeProvider timeProvider)
+internal sealed class DenyOverrideHandler(
+    HrDbContext db, IPermissionRegistry registry, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
     : ICommandHandler<DenyOverrideCommand>
 {
     public async Task<Result> HandleAsync(DenyOverrideCommand command, CancellationToken ct = default)
@@ -37,6 +39,13 @@ internal sealed class DenyOverrideHandler(HrDbContext db, IPermissionRegistry re
         if (string.Equals(currentUser.UserId, command.EmployeeId.ToString(), StringComparison.Ordinal))
         {
             return Result.Failure(PermissionErrors.CannotModifyOwnOverrides);
+        }
+
+        Result scoped = await ScopeGuard.EnsureInScopeAsync(
+            db, currentUser, employeeContext, HrPermissions.Employees.View, command.EmployeeId, ct);
+        if (scoped.IsFailure)
+        {
+            return scoped;
         }
 
         if (!registry.Exists(command.Permission))

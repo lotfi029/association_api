@@ -7,6 +7,7 @@ using Hr.Domain.Access;
 using Hr.Domain.Errors;
 using Hr.Domain.Identity;
 using Hr.Infrastructure;
+using Hr.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -29,9 +30,11 @@ internal sealed class GrantOverrideValidator : AbstractValidator<GrantOverrideCo
 /// source's own reasoning: denying beyond your own permissions is not an escalation, and is G1's
 /// problem, not G6's, if it ever matters). G7 is enforced inside
 /// <see cref="UserPermissionOverride.Grant"/>/<see cref="UserPermissionOverride.ChangeGrant"/>
-/// (H1) - an override cannot be created already lapsed.
+/// (H1) - an override cannot be created already lapsed. SEC-2/B1: now scope-checked via
+/// <c>ScopeGuard</c> - the G5 check above makes the self-in-scope case (R1) moot here.
 /// </summary>
-internal sealed class GrantOverrideHandler(HrDbContext db, IPermissionRegistry registry, ICurrentUser currentUser, TimeProvider timeProvider)
+internal sealed class GrantOverrideHandler(
+    HrDbContext db, IPermissionRegistry registry, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
     : ICommandHandler<GrantOverrideCommand>
 {
     public async Task<Result> HandleAsync(GrantOverrideCommand command, CancellationToken ct = default)
@@ -39,6 +42,13 @@ internal sealed class GrantOverrideHandler(HrDbContext db, IPermissionRegistry r
         if (string.Equals(currentUser.UserId, command.EmployeeId.ToString(), StringComparison.Ordinal))
         {
             return Result.Failure(PermissionErrors.CannotModifyOwnOverrides);
+        }
+
+        Result scoped = await ScopeGuard.EnsureInScopeAsync(
+            db, currentUser, employeeContext, HrPermissions.Employees.View, command.EmployeeId, ct);
+        if (scoped.IsFailure)
+        {
+            return scoped;
         }
 
         if (!registry.Exists(command.Permission))

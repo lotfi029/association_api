@@ -1,11 +1,13 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
+using Hr.Contracts;
 using Hr.Contracts.Permissions;
 using Hr.Domain.Access;
 using Hr.Domain.Errors;
 using Hr.Domain.Identity;
 using Hr.Infrastructure;
+using Hr.Infrastructure.Access;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -27,13 +29,26 @@ internal sealed class ExplainPermissionValidator : AbstractValidator<ExplainPerm
 /// reading live rather than from any cached set (this port has no per-process cache to begin
 /// with - see PROGRESS.md's H5 entry on why the source's <c>_cache</c>/security-stamp heartbeat
 /// has no equivalent here). <c>ExplanationKey</c> is one of five resource keys the API boundary's
-/// localization mechanism (B3) resolves, never text produced here.
+/// localization mechanism (B3) resolves, never text produced here. SEC-2/B1: now scope-checked
+/// via <c>ScopeGuard</c> - previously invisible to AMS0002 since it never touches
+/// <c>DbSet&lt;Employee&gt;</c> at all (queries <c>UserRoles</c>/<c>RoleClaims</c>/
+/// <c>UserPermissionOverrides</c> directly by id); closed by SEC-2/B2's rule (b). As a side
+/// effect, this now correctly 404s for a nonexistent employee id, which it previously did not
+/// check at all.
 /// </summary>
-internal sealed class ExplainPermissionHandler(HrDbContext db, IPermissionRegistry registry, TimeProvider timeProvider)
+internal sealed class ExplainPermissionHandler(
+    HrDbContext db, IPermissionRegistry registry, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
     : IQueryHandler<ExplainPermissionQuery, PermissionExplanation>
 {
     public async Task<Result<PermissionExplanation>> HandleAsync(ExplainPermissionQuery query, CancellationToken ct = default)
     {
+        Result scoped = await ScopeGuard.EnsureInScopeAsync(
+            db, currentUser, employeeContext, HrPermissions.Employees.View, query.EmployeeId, ct);
+        if (scoped.IsFailure)
+        {
+            return Result.Failure<PermissionExplanation>(scoped.Error);
+        }
+
         if (!registry.Exists(query.Permission))
         {
             return Result.Failure<PermissionExplanation>(PermissionErrors.UnknownPermission);

@@ -1,11 +1,13 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
+using Hr.Contracts;
 using Hr.Contracts.Permissions;
 using Hr.Domain.Access;
 using Hr.Domain.Errors;
 using Hr.Domain.Identity;
 using Hr.Infrastructure;
+using Hr.Infrastructure.Access;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -27,12 +29,23 @@ internal sealed class GetPermissionMapValidator : AbstractValidator<GetPermissio
 /// This port uses <see cref="UserPermissionOverride.IsExpired"/> - already the canonical
 /// definition in this codebase since H1 (also what <c>ExplainPermissionHandler</c> uses) -
 /// consistently in both places, rather than reproducing the source's own boundary drift.
+/// SEC-2/B1: now scope-checked via <c>ScopeGuard</c>; R1 lets a caller read their own permission
+/// map this way without needing a separate carve-out.
 /// </summary>
-internal sealed class GetPermissionMapHandler(HrDbContext db, UserManager<Employee> userManager, IPermissionRegistry registry, TimeProvider timeProvider)
+internal sealed class GetPermissionMapHandler(
+    HrDbContext db, UserManager<Employee> userManager, IPermissionRegistry registry, ICurrentUser currentUser,
+    IEmployeeContext employeeContext, TimeProvider timeProvider)
     : IQueryHandler<GetPermissionMapQuery, PermissionMap>
 {
     public async Task<Result<PermissionMap>> HandleAsync(GetPermissionMapQuery query, CancellationToken ct = default)
     {
+        Result scoped = await ScopeGuard.EnsureInScopeAsync(
+            db, currentUser, employeeContext, HrPermissions.Employees.View, query.EmployeeId, ct);
+        if (scoped.IsFailure)
+        {
+            return Result.Failure<PermissionMap>(scoped.Error);
+        }
+
         Employee? employee = await userManager.FindByIdAsync(query.EmployeeId.ToString());
         if (employee is null)
         {

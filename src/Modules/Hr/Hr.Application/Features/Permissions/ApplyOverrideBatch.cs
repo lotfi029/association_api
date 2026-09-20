@@ -37,9 +37,11 @@ internal sealed class ApplyOverrideBatchValidator : AbstractValidator<ApplyOverr
 /// runs once, only if the batch actually removes this employee's hold on
 /// <c>Identity.Roles.AssignPermissions</c> (a "Denied" item, or a "Reset" of an existing permanent
 /// grant - the same two cases <see cref="DenyOverrideHandler"/>/<see cref="ResetOverrideHandler"/>
-/// check individually).
+/// check individually). SEC-2/B1: now scope-checked via <c>ScopeGuard</c> - the G5 check above
+/// makes the self-in-scope case (R1) moot here.
 /// </summary>
-internal sealed class ApplyOverrideBatchHandler(HrDbContext db, IPermissionRegistry registry, ICurrentUser currentUser, TimeProvider timeProvider)
+internal sealed class ApplyOverrideBatchHandler(
+    HrDbContext db, IPermissionRegistry registry, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
     : ICommandHandler<ApplyOverrideBatchCommand>
 {
     public async Task<Result> HandleAsync(ApplyOverrideBatchCommand command, CancellationToken ct = default)
@@ -47,6 +49,13 @@ internal sealed class ApplyOverrideBatchHandler(HrDbContext db, IPermissionRegis
         if (string.Equals(currentUser.UserId, command.EmployeeId.ToString(), StringComparison.Ordinal))
         {
             return Result.Failure(PermissionErrors.CannotModifyOwnOverrides);
+        }
+
+        Result scoped = await ScopeGuard.EnsureInScopeAsync(
+            db, currentUser, employeeContext, HrPermissions.Employees.View, command.EmployeeId, ct);
+        if (scoped.IsFailure)
+        {
+            return scoped;
         }
 
         foreach (OverrideBatchItem item in command.Items)

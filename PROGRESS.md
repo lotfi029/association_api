@@ -2290,3 +2290,148 @@ reusing prior sessions' fixtures, so each control was attempted against a known-
   themselves; R1's self-lockout guard lands with Part B.
 - Review finding H-4 (a manager cannot act on their own record through `ScopeGuard`) is untouched
   here - it gets worse before Part B's R1 fixes it, by design (see the plan's own note).
+
+---
+
+## SEC-2 - scope-check employee-targeted commands and widen AMS0002
+
+**Scope:** Part B of `HR-MODULE-REMEDIATION-PROMPT.md`, driven by the implementation review's H-1
+finding plus the plan-review round's R1 correction. Adds a scope check to every employee-targeted
+command/query that was missing one, fixes the self-service regression that adding those checks
+would otherwise cause, and widens AMS0002 so the analyzer can see the exact class of handler that
+let this gap exist in the first place - one reaching Employee data through `UserManager` rather
+than a watched `DbSet<T>`.
+
+### The corrected count: 14, not 9
+
+The prompt named 9 handlers. Grepped before writing anything and confirmed 5 more carry an
+`EmployeeId` with no gate: `GrantEmployeeAccess`, `GrantEmployeeAccessWithGeneratedPassword`,
+`GetEmployeeRoles`, `GetPermissionMap`, `ExplainPermission`. All 14 scope-checked now:
+`RevokeEmployeeAccess`, `ResetEmployeePassword`, `UnlockEmployee`, `GrantEmployeeAccess` x2,
+`AssignRole`, `RemoveRole`, `GrantOverride`, `DenyOverride`, `ResetOverride`, `ApplyOverrideBatch`,
+`GetEmployeeRoles`, `GetPermissionMap`, `ExplainPermission`.
+
+### R1 - self is always in scope, fixed once in `ScopeGuard`
+
+`ApplyScope`'s department branch excludes the caller from their own managed-department query by
+construction (`e.Id != employeeContext.EmployeeId`, H8) - correct for "list the people I manage,"
+wrong for a by-id self-service call. Adding `EnsureInScopeAsync` to 14 more handlers without fixing
+this would have shipped 14 new 404s on self-service, on top of the seven handlers review finding
+H-4 already named (`UpdateEmployee`, `UpdateEmployeeIdentity`, `ChangeEmployeeStatus`,
+`UploadProfileImage`, `UploadContract`, `RemoveProfileImage`, `RemoveContract`) - a scope-limited
+manager could not act on their own record through any of them before this fix.
+
+Fixed once, in `ScopeGuard.EnsureInScopeAsync` itself, not at each of the 21 call sites:
+`employeeId == employeeContext.EmployeeId` short-circuits to success before `ApplyScope` ever
+narrows anything. Safe because every genuinely dangerous self-operation this newly guards already
+carries its own G5 self-check upstream (`AssignRole`/`RemoveRole`/all four override commands via
+`RoleErrors.CannotModifyOwnRoles`/`PermissionErrors.CannotModifyOwnOverrides`), and the four with no
+G5 (`GrantEmployeeAccess` x2/`ResetEmployeePassword`/`UnlockEmployee`) are not escalations - nothing
+is gained by resetting a password one already authenticates with.
+
+**Two new self-lockout guards, not G5s** - added because R1 makes self always pass the scope check,
+and nothing else stops these two specifically:
+- `RevokeEmployeeAccessHandler` - `EmployeeErrors.CannotRevokeOwnAccess`. An admin could otherwise
+  revoke their own system access.
+- `ChangeEmployeeStatusHandler` - `EmployeeErrors.CannotChangeOwnStatus`. A transition away from
+  Active clears `HasSystemAccess` exactly the way an explicit revoke does
+  (`Employee.ChangeStatus`), the identical risk by a second route. Flagged to the user in the plan
+  before building it ("I will block self there too unless you say otherwise") and built after no
+  objection came back.
+
+### B2 - the broadened AMS0002
+
+One `DiagnosticDescriptor`, id unchanged. Two independent conditions:
+- **(a), unchanged mechanism, per-method** - the original `DbSet<Employee>`/`DbSet<Leave>` member
+  access check. `ScopedSetTypeNames` updated to `"Employee", "LeaveRequest",
+  "EmployeeLeaveEntitlement"` - `"Leave"` retired in anticipation of LEAVE-2's rebuilt aggregate,
+  since leaving the old name in place would have silently emptied the watch set for the whole
+  rebuilt leave domain the moment the type is renamed - the exact "quiet analyzer" failure this
+  session is otherwise devoted to fixing, occurring inside the fix for it. Caught by the plan
+  review before any code was written, not found by testing.
+- **(b), new, per-class** - fires when a handler class implementing `ICommandHandler`/
+  `IQueryHandler` has a command/query type carrying a member named `EmployeeId`, and no method
+  anywhere in the class calls `ApplyScope`/`EnsureInScopeAsync`. This is what actually closes the
+  review's H-1 finding: a prior session's own refactor moved `RevokeEmployeeAccess`/`UnlockEmployee`
+  onto `UserManager.FindByIdAsync` "to avoid an unnecessary AMS0002 suppression" - which silenced
+  the analyzer by removing the handlers from its field of view while leaving them genuinely
+  unscoped. (b) keys off the COMMAND's shape instead of the query expression's type, so which
+  mechanism a handler happens to use to reach the row can no longer matter.
+
+**Turning the widened rule on immediately surfaced 18 real violations on the first build** - not 14:
+the 14 B1 targets, plus `ChangePasswordHandler`/`RevokeTokenHandler` (permanent pragmas, B3), plus
+`RequestLeaveHandler`/`CreateLeaveForEmployeeHandler` (temporary pragmas, below). Exactly the set
+predicted before writing a single scope call - the analyzer's own build failure was itself a
+positive-control proof before the deliberate before/after test below.
+
+**Proof, both ways - the standing positive-control rule.**
+- (a): removed `.ApplyScope(...)` from `GetEmployees.cs:36` → build failed naming AMS0002 at that
+  exact `db.Users` member access, method `HandleAsync`. Restored → green.
+- (b): removed the `EnsureInScopeAsync` block from `RevokeEmployeeAccessHandler` - chosen
+  specifically because it reaches employees only through `UserManager` and is therefore invisible
+  to (a) - → build failed naming AMS0002 at `RevokeEmployeeAccessHandler`'s class identifier.
+  Restored → green.
+
+Both quoted verbatim:
+```
+GetEmployees.cs(36,55): error AMS0002: Method 'HandleAsync' reads DbSet<Employee>, but no
+reachable call to ApplyScope or EnsureInScopeAsync exists - ...
+
+RevokeEmployeeAccess.cs(36,23): error AMS0002: Handler 'RevokeEmployeeAccessHandler' handles a
+command/query carrying RevokeEmployeeAccessCommand.EmployeeId, but no reachable call to ApplyScope
+or EnsureInScopeAsync exists - ...
+```
+
+### B3 - the five permanent documented suppressions
+
+`CreateEmployee` (unchanged, pre-existing - no row to scope against yet), `GetMyProfile` and
+`GetMyLeaves` (unchanged, pre-existing - `ApplyScope`'s self-exclusion would always 404 a genuine
+self-read), plus two new: `ChangePassword` and `RevokeToken` - both take an `EmployeeId`, but it is
+never bound from the request; `AuthEndpoints.cs` resolves it from the caller's own authenticated
+claims before the command is even constructed, so a scope check against it would always trivially
+pass. **CLAUDE.md's own tripwire (W4): if this count ever passes eight, the rule is matching the
+wrong thing and needs narrowing, not more suppressions.** At 5 permanent + 2 temporary (below), this
+session is not close to it.
+
+**Two more, temporary, not counted toward the tripwire:** `RequestLeaveHandler` and
+`CreateLeaveForEmployeeHandler` both carry an `EmployeeId` and call no gate (self-only check, and
+no-check-at-all-by-design, respectively - both matching the source exactly). Both files are deleted
+and rebuilt by LEAVE-2 with a real `ApplyScope`-scoped design (C9); redesigning their scope logic
+now, one commit before deletion, would be exactly the "fixed then deleted" waste this session's own
+ground rules warn against. Each pragma says so explicitly and says not to count it.
+
+**Files changed:** `Ams.Analyzers/ScopeAnalyzer.cs` (rewritten), `AnalyzerReleases.Unshipped.md`,
+`Hr.Infrastructure/Access/ScopeGuard.cs` (R1), `Hr.Domain/Errors/EmployeeErrors.cs` (two new
+codes), and the 14 B1 handlers plus `ChangeEmployeeStatus.cs`, `ChangePassword.cs`,
+`RevokeToken.cs`, `RequestLeave.cs`, `CreateLeaveForEmployee.cs`.
+
+**Verification - run by hand against the running API + Postgres, results as observed.** The
+seeded `SCOPE-MGR`/`SCOPE-A1`/`SCOPE-B1` fixtures from H8 (a manager of "الإدارة العامة", which
+contains `SCOPE-A1`; `SCOPE-B1` is in a different, unmanaged department) - the Manager role was
+temporarily granted `HR.Employees.ResetPassword`/`.Unlock`/`.RevokeAccess` for this test only, then
+restored to its exact original 7 permissions afterward (confirmed by `psql` before and after).
+
+| # | Step | Observed |
+|---|---|---|
+| 1 (R1) | `SCOPE-MGR` unlocks their OWN account | `204` - self-service now works through `ScopeGuard`, where before R1 it would 404 |
+| 2 (B1, positive) | `SCOPE-MGR` resets `SCOPE-A1`'s password (same managed department, not self) | `204` |
+| 3 (B1, negative) | `SCOPE-MGR` resets `SCOPE-B1`'s password (different, unmanaged department) | `404 Employee.NotFound` - never `403`, matching the existing masking convention |
+| 4 | `SCOPE-MGR` revokes their OWN access | `403 Employee.CannotRevokeOwnAccess`. `psql` confirms `HasSystemAccess` genuinely untouched afterward |
+| 5 | Admin changes their OWN employment status to Inactive | `403 Employee.CannotChangeOwnStatus` |
+| 6 | Analyzer positive control (a) and (b) | Both removed, both failed the build naming the exact diagnostic and location, both restored to green - see quoted output above |
+
+**`dotnet build Ams.Modular.slnx -warnaserror`**: exit 0, 0 warnings, 0 errors.
+**`dotnet format Ams.Modular.slnx --verify-no-changes`**: exit 0.
+
+**Side effects of verification, recorded for the next session:** `SCOPE-MGR`'s password was
+admin-reset and then changed again during testing (final value not recorded - test data only, no
+real data exists per this session's own confirmed starting state). The Manager role's permissions
+were restored to their exact original 7 and reconfirmed via `psql`.
+
+**Not done, and why:** the three read-only handlers this session scoped
+(`GetEmployeeRoles`/`GetPermissionMap`/`ExplainPermission`) were not independently hand-verified
+end-to-end - reaching them requires `HR.Employees.AssignPermissions`, a materially riskier grant to
+make even temporarily than the three write permissions already tested, and all three call the exact
+same `ScopeGuard.EnsureInScopeAsync` already proven directly (self-bypass, in-scope, out-of-scope)
+against the write handlers. Re-deriving the permission grant to test byte-identical wiring a second
+time was judged not worth the risk of touching `AssignPermissions` even temporarily.

@@ -39,12 +39,35 @@ namespace Hr.Infrastructure.Access;
 /// vary per operation (Approve/Reject/Cancel/View) - recorded here so a future session porting
 /// H12/H15 does not have to rediscover which one applies where.
 /// </para>
+/// <para>
+/// <b>SEC-2/R1: a caller acting on their own id is always in scope.</b> <c>ApplyScope</c>'s
+/// department branch excludes the caller from their own managed-department query by construction
+/// (<c>e.Id != employeeContext.EmployeeId</c>, H8) - correct for "list the people I manage," wrong
+/// for a by-id self-service call routed through THIS helper, which would otherwise always resolve
+/// to <see cref="EmployeeErrors.NotFound"/> for a manager acting on themselves. Confirmed as a real
+/// bug (implementation review's H-4), not a hypothetical: seven handlers already calling this
+/// helper before SEC-2 - <c>UpdateEmployee</c>/<c>UpdateEmployeeIdentity</c>/
+/// <c>ChangeEmployeeStatus</c>/<c>UploadProfileImage</c>/<c>UploadContract</c>/
+/// <c>RemoveProfileImage</c>/<c>RemoveContract</c> - could not be called by a scope-limited manager
+/// against their own record, a regression against the source, which has no such restriction. Fixed
+/// here, once, rather than at each of SEC-2's 14 newly-scoped call sites. Safe by construction:
+/// every genuinely dangerous self-operation this helper newly guards
+/// (<c>AssignRole</c>/<c>RemoveRole</c>/all four override commands) already carries its own G5
+/// self-check UPSTREAM of this call and never reaches here for its own id;
+/// <c>RevokeEmployeeAccess</c> adds an explicit self-lockout check for the same reason, since
+/// nothing else would stop an admin revoking their own access.
+/// </para>
 /// </summary>
 internal static class ScopeGuard
 {
     public static async Task<Result> EnsureInScopeAsync(
         HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext, string viewAllPermission, Guid employeeId, CancellationToken ct)
     {
+        if (employeeId == employeeContext.EmployeeId)
+        {
+            return Result.Success();
+        }
+
         bool inScope = await db.Users
             .ApplyScope(currentUser, employeeContext, viewAllPermission)
             .AnyAsync(e => e.Id == employeeId, ct);

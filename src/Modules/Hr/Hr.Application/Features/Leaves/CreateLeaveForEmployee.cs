@@ -24,7 +24,14 @@ internal sealed class CreateLeaveForEmployeeValidator : AbstractValidator<Create
 /// `CreateLeaveForEmployeeHandler` exactly: `HR.Leaves.Create` is HR/Admin-only per the seeded
 /// role claims, and neither role is ever scope-limited, the same reasoning H11's
 /// `CreateEmployeeHandler` already follows for its own Create. Delegates to the same
-/// <see cref="LeaveCreation.CreateAsync"/> <see cref="RequestLeaveHandler"/> uses.</summary>
+/// <see cref="LeaveCreation.CreateAsync"/> <see cref="RequestLeaveHandler"/> uses.
+/// <para>
+/// AMS0002-exempt (SEC-2/B2, temporary) - same reasoning as <c>RequestLeaveHandler</c>'s own
+/// pragma: this file is deleted and rebuilt by LEAVE-2, not redesigned here. Not one of the
+/// session's permanent suppressions.
+/// </para>
+/// </summary>
+#pragma warning disable AMS0002
 internal sealed class CreateLeaveForEmployeeHandler(HrDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
     : ICommandHandler<CreateLeaveForEmployeeCommand, Guid>
 {
@@ -37,3 +44,4 @@ internal sealed class CreateLeaveForEmployeeHandler(HrDbContext db, ICurrentUser
             halfDay, command.Reason, actorId, ct);
     }
 }
+#pragma warning restore AMS0002
