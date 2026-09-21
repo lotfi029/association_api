@@ -51,6 +51,13 @@ public sealed record EmployeeDetail(
 /// differently shaped than <see cref="EmployeeDetail"/> (no NationalId, no RowVersion-equivalent,
 /// no access/lockout fields), matching the source's own distinct <c>MyProfile</c> DTO rather than
 /// reusing the admin detail shape.</summary>
+/// <param name="ProfileImageFileId">FIX-4 (post-FIX-3 review G1). Same pointer F2 added to
+/// <see cref="EmployeeDetail"/>, and for the same reason - <c>GetEmployeeFilesQuery</c> can return
+/// several active <c>ProfileImage</c> rows with no discriminator of its own. F2's fix did not
+/// reach a scope-limited manager (or a plain Employee, who holds no <c>HR.Employees.View</c> by
+/// default - see <c>RoleClaimSeeder</c>) viewing their own record: <c>GetEmployeeHandler</c>
+/// chains <c>ApplyScope</c> directly, whose department branch excludes the caller's own row by
+/// construction, and <c>GetMyProfile</c> is that caller's only route to see this at all.</param>
 public sealed record MyProfile(
     string DisplayName,
     string EmployeeNumber,
@@ -61,7 +68,8 @@ public sealed record MyProfile(
     string ContractTypeName,
     DateOnly HireDate,
     string EmploymentStatus,
-    DateOnly? DateOfBirth);
+    DateOnly? DateOfBirth,
+    Guid? ProfileImageFileId);
 
 /// <summary>FR-EMP-009's filters. <c>Page</c> is zero-based, matching the source.</summary>
 public sealed record GetEmployeesQuery(

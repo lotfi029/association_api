@@ -2938,3 +2938,63 @@ above; deliberately deferred until something else in the codebase needs the same
 
 **The plan is complete as of this session: SEC-1, SEC-2, LEAVE-2, FIX-1, FIX-2, FIX-3, six parts
 total.**
+
+## FIX-4 - two follow-up findings from the FIX-3 review
+
+**Scope:** a review of FIX-3 (`c757c25`) passed with a merge verdict and two further narrow,
+non-blocking findings, re-verified against the code in this session before writing anything.
+
+**G1 - F2's fix did not reach a manager (or a plain Employee) viewing their own record.**
+`EmployeeDetail` gained `ProfileImageFileId` in FIX-3, but `GetEmployeeHandler` chains
+`ApplyScope` directly into its query with no `ScopeGuard` call - and `ApplyScope`'s
+managed-department branch excludes the caller's own row by construction
+(`e.Id != employeeContext.EmployeeId`, H8), with no self-bypass anywhere in `ApplyScope` itself
+(only `ScopeGuard.EnsureInScopeAsync` has one, R1). This is pre-existing, documented, inherited
+behavior, not a FIX-3 regression - `GetMyProfileHandler`'s own doc comment already states plainly
+that it is "the ONE route to a manager's own record" for exactly this reason, and fixing
+`GetEmployeeHandler`'s by-id self-view gap itself is out of scope here. But `GetMyProfile` - that
+caller's only route to their own record - carried no `ProfileImageFileId` of its own, and for a
+plain Employee (who holds no `HR.Employees.View` by default - confirmed against
+`RoleClaimSeeder`'s default role grants) it is the *only* way to see this at all, not merely a
+redundant one. **Fixed by appending `ProfileImageFileId` to `MyProfile`** and its one construction
+site (`GetMyProfileHandler`'s projection, `db.Users` already the source, no extra join, no
+`ScopeGuard`/`ApplyScope` change - `GetMyProfile` doesn't call either, by its own documented
+AMS0002 carve-out).
+
+**G2 - FIX-3's own F1 correction overclaimed which failure mode remains.** The residual-window
+comment named "a commit-path failure after a successful save - e.g. domain-event dispatch or the
+commit itself throwing" as the risk FIX-1/D3 leaves open. Checked by reading both upload handlers
+in full and grepping `AddDomainEvent` across the whole module: neither `UploadProfileImageHandler`
+nor `UploadContractHandler` raises a domain event on this path (`EmployeeFile.Create` and
+`Employee.SetProfileImage` are both plain field assignment) - `DomainEventDispatchDecorator`'s
+`DispatchAsync` is a no-op for both upload commands, so citing it as an example failure mode
+overstated the residual risk this comment exists to state precisely. **Fixed by naming
+`CommitAsync` alone as the residual failure mode** in `UploadProfileImage.cs`'s doc comment (the
+one `UploadContract.cs` and `FileStorage.cs` both cross-reference rather than repeat, so
+correcting the one source fixes both readers) and stating plainly why no domain event is in play
+on this path.
+
+**Files changed:** `Hr.Contracts/Employees/EmployeeContracts.cs` (`MyProfile`),
+`Hr.Application/Features/Employees/{GetMyProfile,UploadProfileImage}.cs`. No new files, no
+migration.
+
+**`dotnet build Ams.Modular.slnx -warnaserror`**: exit 0, 0 warnings, 0 errors. **`dotnet format
+Ams.Modular.slnx --verify-no-changes`**: exit 0.
+
+**Runtime verification not run this session - same reason as FIX-3.** No Docker daemon reachable
+in this sandbox (`docker compose ps` fails; the configured Postgres port, 5544, is not listening).
+Reported honestly rather than assumed, per CLAUDE.md's own rule. Steps for the next session or the
+user to run against a live API:
+
+| # | Step | Expected |
+|---|---|---|
+| 1 | Log in as an employee holding no Manager/HR/Admin role, upload a profile image twice | Two active `ProfileImage` rows persist (unchanged behavior) |
+| 2 | Call the self-service profile route (`GetMyProfileQuery`) | Response body now carries `profileImageFileId` matching the second upload's id |
+| 3 | Remove the profile image, call the same route again | `profileImageFileId: null` |
+
+**Not done, and why:** `GetEmployeeHandler`'s inherited by-id self-view gap for a scope-limited
+manager (G1's own context) - out of scope for this fix, and already the documented reason
+`GetMyProfile` exists as a separate route in the first place.
+
+**The plan is complete as of this session: SEC-1, SEC-2, LEAVE-2, FIX-1, FIX-2, FIX-3, FIX-4,
+seven parts total.**

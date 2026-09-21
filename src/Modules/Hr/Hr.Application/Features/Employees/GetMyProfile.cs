@@ -33,7 +33,7 @@ internal sealed class GetMyProfileHandler(HrDbContext db, ICurrentUser currentUs
             .Select(e => new MyProfile(
                 e.FirstNameAr + " " + e.LastNameAr, e.EmployeeNumber, e.Email, e.PhoneNumber,
                 e.Department.NameAr, e.JobTitle.NameAr, e.ContractType.NameAr, e.HireDate,
-                e.EmploymentStatus.ToString(), e.DateOfBirth))
+                e.EmploymentStatus.ToString(), e.DateOfBirth, e.ProfileImageFileId))
             .FirstOrDefaultAsync(ct);
 
         return profile is null

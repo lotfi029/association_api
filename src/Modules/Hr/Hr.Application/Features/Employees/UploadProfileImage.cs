@@ -48,12 +48,16 @@ internal sealed class UploadProfileImageValidator : AbstractValidator<UploadProf
 /// same moment as "the row has committed" - <see cref="BuildingBlocks.Behaviors.
 /// DomainEventDispatchDecorator{TContext}"/> owns the ambient transaction and calls
 /// <c>CommitAsync</c> only after this handler returns, so <c>Commit</c> still runs on a row that is
-/// technically uncommitted. The window this narrows is real (from "any save failure" down to "a
-/// commit-path failure after a successful save" - e.g. domain-event dispatch or the commit itself
-/// throwing), just not closed to zero; what survives it is one unreferenced file on a storage root
-/// this module never deletes from anyway (BR-007, CLAUDE.md's answered-questions #4). Closing it
-/// fully would need a post-commit action queue the decorator drains after <c>CommitAsync</c> -
-/// nothing else in this codebase needs one yet, so it was not built for this alone.
+/// technically uncommitted. <b>FIX-4 correction:</b> the residual window is <c>CommitAsync</c>
+/// alone, not "domain-event dispatch or the commit itself" as FIX-3's own text first put it - this
+/// handler raises no domain event (<see cref="Domain.Files.EmployeeFile.Create"/> and
+/// <see cref="Employee.SetProfileImage"/> are both plain field assignment), so
+/// <c>DispatchAsync</c> is a no-op here and cannot itself fail. What the window narrows to is real
+/// (from "any save failure" down to "<c>CommitAsync</c> failing after a successful save"), just
+/// not closed to zero; what survives it is one unreferenced file on a storage root this module
+/// never deletes from anyway (BR-007, CLAUDE.md's answered-questions #4). Closing it fully would
+/// need a post-commit action queue the decorator drains after <c>CommitAsync</c> - nothing else in
+/// this codebase needs one yet, so it was not built for this alone.
 /// </para>
 /// </summary>
 internal sealed class UploadProfileImageHandler(

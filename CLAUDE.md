@@ -755,6 +755,21 @@ PROGRESS.md's FIX-3 entry.
   treating that route's 401 as an expired-token signal without a spurious full re-login being
   forced on it.
 
+## FIX-4 corrections to the plan, made while building it
+
+A review of FIX-3 (`c757c25`) passed with a merge verdict and two further narrow findings, one of
+which is worth recording here. Full writeup in PROGRESS.md's FIX-4 entry.
+
+- **F2's `ProfileImageFileId` fix (FIX-3) did not reach a manager or plain Employee viewing their
+  own record - only `MyProfile` does, and it did not carry the field.** `GetEmployeeHandler`
+  chains `ApplyScope` directly, whose managed-department branch excludes the caller's own row by
+  construction (H8) with no self-bypass of its own (only `ScopeGuard.EnsureInScopeAsync`, R1, has
+  one) - pre-existing, documented behavior, not a regression, and `GetMyProfile` is already the
+  established route around it. A plain Employee holds no `HR.Employees.View` by default
+  (`RoleClaimSeeder`), so for them `GetMyProfile` is not merely the *preferred* route to this data,
+  it is the *only* one. Fixed by adding `ProfileImageFileId` to `MyProfile` too, alongside
+  `EmployeeDetail`'s own copy from FIX-3.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`
