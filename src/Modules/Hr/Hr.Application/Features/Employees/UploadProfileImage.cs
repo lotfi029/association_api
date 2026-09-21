@@ -43,9 +43,17 @@ internal sealed class UploadProfileImageValidator : AbstractValidator<UploadProf
 /// </para>
 /// <para>
 /// D3 (FIX-1): writes to a temp path first (<see cref="FileStorage.WriteTempAsync"/>) and only
-/// moves the file into its permanent location (<see cref="FileStorage.Commit"/>) after
-/// <c>SaveChangesAsync</c> actually commits the row - a failed save deletes the temp file instead
-/// of leaving it orphaned on disk forever.
+/// moves the file into its permanent location (<see cref="FileStorage.Commit"/>) once
+/// <c>SaveChangesAsync</c> has returned without throwing. <b>FIX-3 correction:</b> that is not the
+/// same moment as "the row has committed" - <see cref="BuildingBlocks.Behaviors.
+/// DomainEventDispatchDecorator{TContext}"/> owns the ambient transaction and calls
+/// <c>CommitAsync</c> only after this handler returns, so <c>Commit</c> still runs on a row that is
+/// technically uncommitted. The window this narrows is real (from "any save failure" down to "a
+/// commit-path failure after a successful save" - e.g. domain-event dispatch or the commit itself
+/// throwing), just not closed to zero; what survives it is one unreferenced file on a storage root
+/// this module never deletes from anyway (BR-007, CLAUDE.md's answered-questions #4). Closing it
+/// fully would need a post-commit action queue the decorator drains after <c>CommitAsync</c> -
+/// nothing else in this codebase needs one yet, so it was not built for this alone.
 /// </para>
 /// </summary>
 internal sealed class UploadProfileImageHandler(

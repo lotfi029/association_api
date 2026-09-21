@@ -33,9 +33,11 @@ internal sealed class UploadContractValidator : AbstractValidator<UploadContract
 /// <see cref="GetEmployeeFilesHandler"/>), matching the source exactly.
 /// <para>
 /// D3 (FIX-1): writes to a temp path first (<see cref="FileStorage.WriteTempAsync"/>) and only
-/// moves the file into its permanent location (<see cref="FileStorage.Commit"/>) after
-/// <c>SaveChangesAsync</c> actually commits the row - a failed save deletes the temp file instead
-/// of leaving it orphaned on disk forever.
+/// moves the file into its permanent location (<see cref="FileStorage.Commit"/>) once
+/// <c>SaveChangesAsync</c> has returned without throwing - a failed save deletes the temp file
+/// instead of leaving it orphaned on disk forever. <b>FIX-3 correction:</b> that moment is not the
+/// same as "the row has committed" - see <see cref="UploadProfileImageHandler"/>'s own doc comment
+/// for why, and for the size and acceptance of the residual window.
 /// </para>
 /// </summary>
 internal sealed class UploadContractHandler(

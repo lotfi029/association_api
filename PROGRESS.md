@@ -2851,3 +2851,90 @@ shape `EmployeeContext.EmployeeId` used to have - also not named by the plan, le
 same reason.
 
 **The plan is complete as of this session: SEC-1, SEC-2, LEAVE-2, FIX-1, FIX-2, five parts total.**
+
+## FIX-3 - post-review cleanup (F1, F2, F3)
+
+**Scope:** three narrow, non-blocking findings from a dedicated implementation review of
+SEC-1 through FIX-2 (`818ba4b`), re-verified against the code in this session rather than taken
+from the review's text. All three held. All three land in one commit.
+
+**F1 - doc-comment overclaim, `UploadProfileImage`/`UploadContract`/`FileStorage`.** All three
+stated the uploaded file is moved into its permanent location "after `SaveChangesAsync` actually
+commits the row." It is not: `DomainEventDispatchDecorator` owns the ambient transaction and calls
+`CommitAsync` only after the handler returns, so `FileStorage.Commit` runs on a row that is still
+technically uncommitted at that point. FIX-1/D3 genuinely narrowed the orphan window (from any save
+failure down to a commit-path failure - domain-event dispatch or the commit itself throwing - after
+a successful save), but the comments described the goal rather than the result - the exact
+overclaim pattern FIX-2's own sweep was meant to end, resurfacing inside the very remediation that
+introduced the mechanism. **Fixed by correcting the three doc comments to state the real window and
+why the remainder is accepted** (one unreferenced file on a storage root this module never deletes
+from anyway, BR-007) **rather than building a post-commit action queue** to close it to zero -
+`DomainEventQueue` is the structural template for one, but it would mean new drains in both
+branches of both `DomainEventDispatchDecorator` overloads, the identical treatment in
+`InboxDedupeDecorator` (the same `CommitAsync` -> `Nudge()` shape), and a new catch for the
+exception path the decorator does not currently handle - new cross-cutting machinery for one
+feature, against a residual consequence of one stray file. No code behavior changed.
+
+**F2 - `ProfileImageFileId` was unreachable from the API.** FIX-1/D3's own choice to leave a
+superseded profile-image row's `IsActive` untouched (so upload history stays visible in
+`GetEmployeeFilesQuery`) rests on `Employee.ProfileImageFileId` being the one true "which row is
+current" answer - true of the database, not of the API: the field appeared nowhere in
+`Hr.Contracts` (confirmed by grep across the whole `src` tree before writing anything), so a client
+listing an employee's files saw N active `ProfileImage` rows with no way to tell which was live.
+**Fixed by appending `ProfileImageFileId` to `EmployeeDetail`** and its one construction site
+(`GetEmployeeHandler`'s projection, `db.Users` already the source, no extra join). Not chosen: an
+`IsCurrent` flag on `EmployeeFileItem` instead - that DTO also covers contracts, so the flag would
+need a second definition there (highest live `Version`) and the query would need to join
+`db.Users`/pre-fetch the employee for no added value over exposing the pointer directly.
+
+**F3 - a naive client can loop 401 -> refresh -> 401 while a forced password change is pending.**
+`TokenSessionRevalidation` 401s every route but `/api/auth/change-password` while
+`MustChangePassword` is set; `RefreshTokenHandler` never read the flag, so a client that treats 401
+as "token expired" refreshes, gets another equally restricted token, and 401s again. **Not fixed
+the way the review's own text suggested** (add a `MustChangePassword` guard to
+`RefreshTokenHandler` alongside its lockout/`HasSystemAccess`/`EmploymentStatus` checks) - the
+admin-reset case is already covered twice over (`ResetPassword` bumps `SecurityStamp`, so the
+existing stamp-mismatch check rejects the token, and SEC-1/A3 revokes it outright), and the only
+case left where refresh sees the flag set is a session already mid a forced change (a new account,
+`GrantAccess`, or W3's natural password-expiry) whose access token is already restricted to one
+route - rejecting the refresh there buys no security and only strands a user whose token expires on
+the change-password screen. **Fixed by returning `MustChangePassword` in `AuthTokenResponse`**
+(both construction sites, `Login.cs` and `RefreshTokenHandler`, already have the employee in hand)
+so a client branches on the response body it already parses instead of a `WWW-Authenticate`
+string, with `RefreshTokenHandler`'s own doc comment recording the report-don't-enforce decision so
+a future session does not "fix" the apparent omission. No new `Error.Code`, so no
+`ErrorMessages.resx`/`ErrorMessages.en.resx` entries - the rejected reject-the-refresh option would
+have needed one.
+
+**Files changed:** `Hr.Contracts/Auth/AuthContracts.cs` (`AuthTokenResponse`),
+`Hr.Contracts/Employees/EmployeeContracts.cs` (`EmployeeDetail`),
+`Hr.Application/Features/Auths/{Login,RefreshToken}.cs`,
+`Hr.Application/Features/Employees/{GetEmployee,UploadProfileImage,UploadContract}.cs`,
+`Hr.Infrastructure/Files/FileStorage.cs`. No new files, no migration (no schema change - both new
+fields are computed/read from existing columns).
+
+**`dotnet build Ams.Modular.slnx -warnaserror`**: exit 0, 0 warnings, 0 errors. **`dotnet format
+Ams.Modular.slnx --verify-no-changes`**: exit 0.
+
+**Runtime verification not run this session - reported honestly rather than assumed.** This
+session's sandbox has no Docker daemon reachable (`docker compose ps` fails to reach
+`dockerDesktopLinuxEngine`; the configured `ConnectionStrings:DefaultConnection` port, 5544, is not
+listening). CLAUDE.md's own rule is to verify by hand and report only what was observed - so
+nothing below is claimed as tested. The next session (or the user, locally) should run, in order:
+
+| # | Step | Expected |
+|---|---|---|
+| 1 | `docker compose up -d`, `dotnet run` | Clean startup |
+| 2 | `POST /api/auth/login` as the seeded admin | `mustChangePassword: false` in the response body |
+| 3 | `POST /api/auth/login` as an employee just created or just granted access | `mustChangePassword: true` |
+| 4 | With a `mustChangePassword: true` access token, call any route other than `/api/auth/change-password` | `401`, `WWW-Authenticate` carrying `error_description="must_change_password"` |
+| 5 | `POST /api/auth/refresh` with that employee's refresh token | `200`, and the new response body still carries `mustChangePassword: true` - confirms F3's fix: refresh still succeeds by design, the flag is what now tells a client not to loop |
+| 6 | `POST /api/auth/change-password` with the restricted access token, then log in again | Success, then `mustChangePassword: false` |
+| 7 | Upload a profile image twice for one employee | `GET /api/employees/{id}/files` still returns two active `ProfileImage` rows (history preserved, unchanged behavior); `GET /api/employees/{id}` returns `profileImageFileId` matching the second upload's id |
+| 8 | Remove the profile image, `GET /api/employees/{id}` again | `profileImageFileId: null` |
+
+**Not done, and why:** the post-commit action queue that would close F1's window to zero - see F1
+above; deliberately deferred until something else in the codebase needs the same mechanism.
+
+**The plan is complete as of this session: SEC-1, SEC-2, LEAVE-2, FIX-1, FIX-2, FIX-3, six parts
+total.**

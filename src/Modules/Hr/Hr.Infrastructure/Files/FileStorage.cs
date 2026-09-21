@@ -19,9 +19,16 @@ namespace Hr.Infrastructure.Files;
 /// (nothing in this module ever scans the storage root for orphans). <see cref="WriteTempAsync"/>
 /// writes to <c>&lt;final path&gt;.tmp</c> instead; the caller inserts its <c>EmployeeFile</c> row
 /// and calls <c>SaveChangesAsync</c> while the bytes are still parked at the temp path, then calls
-/// <see cref="Commit"/> to move the temp file into its permanent location only once the row has
-/// actually committed. A caller whose save fails calls <see cref="DeleteAsync"/> on the same
+/// <see cref="Commit"/> to move the temp file into its permanent location once that call has
+/// returned without throwing. A caller whose save fails calls <see cref="DeleteAsync"/> on the same
 /// <see cref="PendingFileWrite"/> instead.
+/// <b>FIX-3 correction:</b> "the save returned without throwing" is not the same moment as "the
+/// row has committed" - the calling handler's <c>SaveChangesAsync</c> runs inside an ambient
+/// transaction that <c>DomainEventDispatchDecorator</c> commits only after the handler itself
+/// returns, so <see cref="Commit"/> can still run against a row a later step in that same request
+/// rolls back. This narrows the orphan window (from any save failure down to a commit-path failure
+/// after a successful save) rather than closing it - see <c>UploadProfileImageHandler</c>'s own
+/// doc comment for the full reasoning and why the remainder is accepted rather than closed.
 /// </para>
 /// <para>
 /// <b><see cref="DeleteAsync"/> is not a BR-007 violation.</b> BR-007 (no hard deletes) protects a
@@ -55,8 +62,10 @@ internal sealed class FileStorage(IOptions<FileStorageOptions> options, IHostEnv
     }
 
     /// <summary>Moves a pending write's temp file into its permanent location. Call only after the
-    /// <c>EmployeeFile</c> row referencing <see cref="PendingFileWrite.RelativePath"/> has actually
-    /// committed - see the class doc for why the ordering is the entire point.</summary>
+    /// <c>SaveChangesAsync</c> that persists the <c>EmployeeFile</c> row referencing
+    /// <see cref="PendingFileWrite.RelativePath"/> has returned without throwing - see the class
+    /// doc for why the ordering is the entire point, and for FIX-3's correction that this is not
+    /// quite the same as "after the row has committed".</summary>
     public void Commit(PendingFileWrite pending) => File.Move(pending.TempFullPath, pending.FinalFullPath, overwrite: false);
 
     /// <summary>Deletes an uncommitted temp write after the row that would have referenced it failed

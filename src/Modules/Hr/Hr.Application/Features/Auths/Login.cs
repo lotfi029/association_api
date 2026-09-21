@@ -142,7 +142,8 @@ internal sealed class LoginHandler(
 
         await db.SaveChangesAsync(ct);
 
-        return Result.Success(new AuthTokenResponse(accessToken, accessExpiresAt, rawRefreshToken, refreshToken.ExpiresAt));
+        return Result.Success(new AuthTokenResponse(
+            accessToken, accessExpiresAt, rawRefreshToken, refreshToken.ExpiresAt, employee.MustChangePassword));
     }
 
     private async Task<int> ReadPasswordMaxAgeDaysAsync(CancellationToken ct)

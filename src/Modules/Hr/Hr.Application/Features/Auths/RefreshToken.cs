@@ -52,6 +52,18 @@ internal sealed class RefreshTokenValidator : AbstractValidator<RefreshTokenComm
 /// every time - the SQL log showed the UPDATE, the row count said one, and the database still had
 /// the row unrevoked one query later.
 /// </para>
+/// <para>
+/// <b>FIX-3 (post-review F3): <c>MustChangePassword</c> is reported, deliberately not enforced,
+/// here.</b> The admin-reset case is already covered twice over - <c>ResetPassword</c> bumps
+/// <c>SecurityStamp</c>, so the stamp-mismatch check above rejects the token, and SEC-1/A3 revokes
+/// it outright. The only case left where refresh sees the flag set is a session already mid a
+/// forced change (a new account, <c>GrantAccess</c>, or W3's natural password-expiry) - whose
+/// access token is already restricted by <see cref="Api.Authentication.TokenSessionRevalidation"/>
+/// to exactly one route. Rejecting the refresh there buys no security and only strands a user
+/// whose access token expires while they are on the change-password screen. Reported on
+/// <see cref="AuthTokenResponse.MustChangePassword"/> instead, so a client stops treating the
+/// resulting 401 as an expired-token signal.
+/// </para>
 /// </summary>
 internal sealed class RefreshTokenHandler(
     HrDbContext db,
@@ -140,6 +152,7 @@ internal sealed class RefreshTokenHandler(
 
         await db.SaveChangesAsync(ct);
 
-        return Result.Success(new AuthTokenResponse(accessToken, accessExpiresAt, rawRefreshToken, newToken.ExpiresAt));
+        return Result.Success(new AuthTokenResponse(
+            accessToken, accessExpiresAt, rawRefreshToken, newToken.ExpiresAt, employee.MustChangePassword));
     }
 }

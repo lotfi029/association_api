@@ -691,7 +691,10 @@ leave domain from scratch; do not add scope checks to `OverrideLeaveBalance`/
   source-matching mechanism); marking a superseded row inactive would additionally hide it from
   `GetEmployeeFilesQuery` (which filters on `IsActive`), silently dropping real upload history from
   the API surface for no corresponding benefit. See PROGRESS.md's FIX-1 entry for the full
-  reasoning.
+  reasoning. **Correction, FIX-3:** this reasoning was sound about the database but rested on a
+  pointer no contract exposed - `ProfileImageFileId` appeared nowhere in `Hr.Contracts`, so a
+  client had no way to actually read "which row is current." FIX-3 added it to `EmployeeDetail`,
+  closing that gap without touching the divergence itself.
 
 ## FIX-2 corrections to the plan, made while building it (final session)
 
@@ -724,6 +727,33 @@ leave domain from scratch; do not add scope checks to `OverrideLeaveBalance`/
 
 **The plan is complete as of this session: B1-B3, H1-H17, SEC-1, SEC-2, LEAVE-2, FIX-1, FIX-2 -
 26 sessions total.**
+
+## FIX-3 corrections to the plan, made while building it
+
+A dedicated implementation review of SEC-1 through FIX-2 (`818ba4b`) passed with a ship verdict and
+three narrow findings, re-verified against the code before writing anything. Full writeup in
+PROGRESS.md's FIX-3 entry.
+
+- **The upload doc comments' "after `SaveChangesAsync` actually commits the row" claim was false -
+  the exact overclaim pattern this codebase's own doc-comment sweeps exist to catch, found inside
+  the remediation that introduced the mechanism.** `DomainEventDispatchDecorator` commits its
+  ambient transaction only after the handler returns, so `FileStorage.Commit` (called once
+  `SaveChangesAsync` merely *returns*, not once the transaction *commits*) can still run against a
+  row a later step rolls back. FIX-1/D3's narrowing of the orphan window (any save failure down to
+  a commit-path failure after a successful save) was real; only the comment overclaimed it.
+  Corrected in `UploadProfileImage.cs`/`UploadContract.cs`/`FileStorage.cs` rather than building a
+  post-commit action queue to close the window to zero - deferred until something else needs the
+  same mechanism, not before.
+- **`RefreshTokenHandler` does not, and should not, reject a refresh because
+  `MustChangePassword` is set** - the one place this session's own review disagreed with the
+  review's suggested fix, and correctly. The admin-reset case is already covered twice over
+  (`ResetPassword` bumps `SecurityStamp`, rejected by the existing stamp-mismatch check; SEC-1/A3
+  revokes the token outright); the only case left where refresh would see the flag set is a session
+  already mid a forced change, whose access token is already restricted to one route by
+  `TokenSessionRevalidation` - rejecting the refresh there strands the user instead of protecting
+  anything. `AuthTokenResponse.MustChangePassword` reports the flag instead, so a client stops
+  treating that route's 401 as an expired-token signal without a spurious full re-login being
+  forced on it.
 
 ## Commands
 

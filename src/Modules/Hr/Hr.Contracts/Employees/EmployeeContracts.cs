@@ -14,6 +14,12 @@ public sealed record EmployeeListItem(
 
 public sealed record EmployeeListPage(IReadOnlyList<EmployeeListItem> Items, int TotalCount);
 
+/// <param name="ProfileImageFileId">FIX-3 (post-review F2). <c>GetEmployeeFilesQuery</c> can
+/// return several active <c>ProfileImage</c> rows - <c>UploadProfileImage</c>'s own doc comment
+/// deliberately leaves a superseded row's <c>IsActive</c> untouched so upload history stays
+/// visible - so nothing in that list tells a client which one is live. This is that pointer: the
+/// same <c>Employee.ProfileImageFileId</c> the domain already uses as its own source of truth,
+/// made reachable here instead of only in the database.</param>
 public sealed record EmployeeDetail(
     Guid Id,
     string EmployeeNumber,
@@ -38,7 +44,8 @@ public sealed record EmployeeDetail(
     bool MustChangePassword,
     string? Notes,
     DateTimeOffset? LockoutEnd,
-    string? Address);
+    string? Address,
+    Guid? ProfileImageFileId);
 
 /// <summary>The self-service shape <c>GetMyProfileQuery</c> returns - deliberately smaller and
 /// differently shaped than <see cref="EmployeeDetail"/> (no NationalId, no RowVersion-equivalent,

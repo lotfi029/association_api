@@ -22,8 +22,16 @@ public sealed record RevokeTokenCommand(Guid EmployeeId, string RefreshToken) : 
 /// admin path that can target another employee - gated by HR.Employees.ResetPassword.)</summary>
 public sealed record ChangePasswordCommand(Guid EmployeeId, string CurrentPassword, string NewPassword) : ICommand;
 
+/// <param name="MustChangePassword">FIX-3 (post-review F3). While this is <see langword="true"/>,
+/// every route except <c>POST /api/auth/change-password</c> answers 401 with
+/// <c>error_description="must_change_password"</c> (see <c>TokenSessionRevalidation</c>) - and
+/// that 401 is not itself a signal to refresh: a refresh call will succeed and return an equally
+/// restricted token (see <c>RefreshTokenHandler</c>'s own remarks for why refresh deliberately
+/// reports this rather than rejecting on it). A client should read this field instead of treating
+/// the 401 as an expired-token signal.</param>
 public sealed record AuthTokenResponse(
     string AccessToken,
     DateTimeOffset AccessTokenExpiresAt,
     string RefreshToken,
-    DateTimeOffset RefreshTokenExpiresAt);
+    DateTimeOffset RefreshTokenExpiresAt,
+    bool MustChangePassword);
