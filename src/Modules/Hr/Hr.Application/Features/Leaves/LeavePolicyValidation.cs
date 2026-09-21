@@ -21,9 +21,20 @@ namespace Hr.Application.Features.Leaves;
 /// checks before calling <c>Approve</c>), and both sums here filter to
 /// <see cref="LeaveRequestStatus.Approved"/> only.
 /// </para>
+/// <para>
+/// <b>AMS0002-exempt (FIX-5), on the three methods below that read <c>db.LeaveRequests</c>/
+/// <c>db.EmployeeLeaveEntitlements</c>:</b> every caller has already authorised
+/// <paramref name="employeeId"/> before delegating here - <c>RequestLeaveHandler</c>/
+/// <c>CreateLeaveForEmployeeHandler</c> both scope-check (self-check or <c>ScopeGuard</c>) before
+/// calling <see cref="LeaveRequestCreation.CreateAsync"/>, which calls this; <c>ApproveLeaveHandler</c>
+/// scope-checks the fetched <see cref="LeaveRequest"/> before calling this against its own
+/// <c>EmployeeId</c>. This module has no independent authority to re-derive - it is a pure policy
+/// calculation over an id the caller already cleared.
+/// </para>
 /// </summary>
 internal static class LeavePolicyValidation
 {
+#pragma warning disable AMS0002
     public static async Task<Result> ValidateHourlyAsync(
         HrDbContext db, Guid employeeId, DateOnly date, decimal hours, CancellationToken ct)
     {
@@ -92,6 +103,7 @@ internal static class LeavePolicyValidation
 
         return await ReadDefaultAnnualDaysAsync(db, ct);
     }
+#pragma warning restore AMS0002
 
     public static async Task<decimal> ReadDefaultAnnualDaysAsync(HrDbContext db, CancellationToken ct)
     {

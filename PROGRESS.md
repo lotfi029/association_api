@@ -2998,3 +2998,111 @@ manager (G1's own context) - out of scope for this fix, and already the document
 
 **The plan is complete as of this session: SEC-1, SEC-2, LEAVE-2, FIX-1, FIX-2, FIX-3, FIX-4,
 seven parts total.**
+
+## FIX-5 - widen AMS0002 past the handler-class boundary
+
+A dedicated source-level review of the codebase post-FIX-4 found six items across FIX-5 through
+FIX-9, worked in one session, one commit per group, ordered so FIX-5 runs first because it changes
+what the build tells every later group. This entry covers FIX-5 only.
+
+**The claim, proved before writing any fix.** `ScopeAnalyzer.cs`'s condition (a) - the member-access
+check for a watched `DbSet<T>` read - additionally required the containing class to implement a
+CQRS handler interface (`IsHandlerType`), a gate condition (b) does not share the same way (it is
+keyed on the handler's own message type and correctly stays handler-only). Any non-handler class
+was therefore invisible to (a) regardless of what it read. This module puts real database work in
+several non-handler static helpers: `LeaveRequestCreation`, `LeavePolicyValidation`,
+`FileValidation`, `PasswordComplexity`, `AccessRails`, plus `EffectivePermissionService` and
+`TokenSessionValidator` in `Hr.Infrastructure.Access`/`.Authentication`.
+
+**Positive control, run before touching the analyzer:**
+
+1. `dotnet build Ams.Modular.slnx -warnaserror` at HEAD (`ce38bf4`): exit 0, 0 warnings, 0 errors.
+2. Moved `GetLeavesHandler`'s `db.LeaveRequests.CountAsync(ct)` call
+   (`Features/Leaves/GetLeaves.cs`) into a new non-handler static helper
+   (`TotalCountControlHelper.CountAsync`), leaving the `ApplyScope` call behind in the handler.
+   Rebuilt: **AMS0002 did not fire.** (The build did fail on an unrelated `IDE0060` unused-parameter
+   style rule from a first draft of the helper; removing the unused parameter left the build clean
+   except for that absence of AMS0002 - i.e. genuinely clean, not masked by a different failure.)
+   Blind spot demonstrated, not assumed.
+3. Widened condition (a) in `ScopeAnalyzer.cs`: deleted its `IsHandlerType(...)` early return, so
+   any method with a body, in any class, is checked. Condition (b) untouched - deliberately, since
+   it is keyed on the handler's message type and has no meaning outside a handler.
+4. Rebuilt with the same control still in place: **AMS0002 now fires**, naming the diagnostic at
+   `GetLeaves.cs(20,9)`, the helper call site. Control reverted immediately after (`GetLeaves.cs`
+   restored to its pre-control byte-for-byte content, diffed against a backup to confirm).
+
+**Deliberately not narrowed to "a type declared in `Hr.Application`/`Hr.Infrastructure`".** Those
+two projects are the only ones carrying this analyzer as a `ProjectReference`
+(`OutputItemType="Analyzer"`, confirmed by grep) - such a check would be a no-op that reads as
+protection it does not add.
+
+**The widened build failed at seven new sites, all in the expected set, nothing else:**
+
+| Site | Method(s) | Decision |
+|---|---|---|
+| `Hr.Infrastructure/Access/AccessRails.cs` | 5 methods (`WouldRemainHeldAfterRoleChangeAsync`, `WouldRemainHeldAfterMembershipRemovalAsync`, `HoldersThroughOtherRolesAsync`, `AddPermanentOverrideHoldersAndRemoveDeniedAsync`, and the `db.Users` join inside each) | Suppressed, class-wide `#pragma`. Org-wide "does anyone still hold this permission" invariant - must never be narrowed by `ApplyScope`. |
+| `Hr.Infrastructure/Access/EffectivePermissionService.cs:30` | `GetEffectivePermissionsAsync` | Suppressed. Verified by grep: its only two callers (`Login.cs`, `RefreshToken.cs`) both pass the authenticating principal's own id, never an arbitrary target. |
+| `Hr.Infrastructure/Authentication/TokenSessionValidator.cs:20` | `GetAsync` | Suppressed. Verified: its only caller is `TokenSessionRevalidation.cs`, the per-request auth middleware, always for the caller's own token. |
+| `Hr.Application/Features/Leaves/LeavePolicyValidation.cs` | `ValidateHourlyAsync`, `ValidateAnnualAsync`, `ReadEntitlementAsync` | Suppressed with one shared `#pragma` around all three. Every caller (`RequestLeaveHandler`, `CreateLeaveForEmployeeHandler` via `LeaveRequestCreation.CreateAsync`, `ApproveLeaveHandler`) has already authorised the employee before delegating here. |
+| `Hr.Application/Features/Leaves/LeaveRequestCreation.cs` | `CreateAsync`, 3 sites | **Left unsuppressed, still firing.** Its caller, `CreateLeaveForEmployeeHandler`, is the actual gap - suppressing the helper here would cover a real hole rather than fix it. Closed in FIX-6. |
+
+`FileValidation` and `PasswordComplexity` (also non-handler static helpers) do **not** touch a
+watched `DbSet<T>` - only `db.Settings` - so neither produced a diagnostic; confirmed by reading
+both files, not assumed from the table above.
+
+**Why the inventory is complete.** Swept every access to a watched set
+(`\w+\.(Users|LeaveRequests|EmployeeLeaveEntitlements)\b`, excluding `UserManager`/`userManager`
+receivers) across `Hr.Application` and `Hr.Infrastructure` and classified every file that matched.
+`ScopeGuard.EnsureInScopeAsync` itself reads `db.Users` but is the scope gate, not a violation.
+`AdminSeeder.cs:37` (`userManager.Users.AnyAsync(...)`) stays invisible to (a) even after widening,
+and this is a documented fragility rather than an oversight: (a) tests
+`property.Type is INamedTypeSymbol { Name: "DbSet" }`, and `UserManager<Employee>.Users` is
+`IQueryable<Employee>`, not a literal `DbSet<Employee>` property. One keystroke (switching that
+read to `db.Users`) would turn it into a diagnostic whose correct answer is a suppression - seeding
+is org-wide by definition - not a scope call. Recorded in `CLAUDE.md` next to the analyzer's other
+"matched by simple type name" fragility note.
+
+**Residual blind spot, unchanged by this widening and worth stating plainly:** condition (a) only
+ever looks at a `MethodDeclarationSyntax` ancestor, so a watched read inside a property getter, a
+constructor body, or a field/property initializer stays invisible. None exist in this codebase
+today - confirmed by the same sweep above - but a future one would not be caught.
+
+**W4 tripwire split, not just raised.** The original ceiling ("if the suppression count ever
+passes eight") was written when every suppression sat on a CQRS handler; a suppression on a
+non-handler helper class was not possible before this session. Two separate tripwires now:
+
+- **Handler-class suppressions** keep the original ceiling and the original rule verbatim. Count
+  after FIX-5: still 6 (unchanged this session - `CreateLeaveForEmployeeHandler`'s pragma is
+  removed in FIX-6, not here).
+- **Non-handler helper suppressions** are a closed, enumerated list rather than a running count:
+  `AccessRails`, `EffectivePermissionService`, `TokenSessionValidator`, `LeavePolicyValidation` - 4
+  classes as of FIX-5. Adding to it means naming the class and its reason in `CLAUDE.md`, not
+  incrementing a number.
+
+**Three `CLAUDE.md` sites corrected, not one.** `AccessRails.cs`'s own pre-FIX-5 doc comment (and
+CLAUDE.md's H4 section quoting it) claimed the class was "not an AMS0002 suppression - the analyzer
+only inspects a handler's own `HandleAsync` itself, never call targets it invokes." **This was
+already wrong before FIX-5, not only after it** - condition (a) always walked to the nearest
+enclosing method on the containing class, whatever it was named, not only `HandleAsync`; the file's
+real invisibility came from being a plain static class, never a CQRS handler, which FIX-5 removes
+as an escape. Corrected both in `AccessRails.cs` (now a real, documented `#pragma`) and in
+`CLAUDE.md`'s H4 section (the underlying "must not be narrowed by `ApplyScope`" reasoning stays,
+only the "not a suppression" framing was wrong). The `## No tests` section's own AMS0002 description
+and its W4 tripwire paragraph are the other two corrected sites.
+
+**Files changed:** `Ams.Analyzers/ScopeAnalyzer.cs` (condition (a) widened, doc comments rewritten),
+`Hr.Infrastructure/Access/AccessRails.cs`, `Hr.Infrastructure/Access/EffectivePermissionService.cs`,
+`Hr.Infrastructure/Authentication/TokenSessionValidator.cs`,
+`Hr.Application/Features/Leaves/LeavePolicyValidation.cs` (suppressions added, each with its own
+reasoning), `CLAUDE.md` (three sites corrected). No new files, no migration.
+
+**`dotnet build Ams.Modular.slnx -warnaserror`**: 3 errors, all `AMS0002` on
+`LeaveRequestCreation.cs` - expected and left in place by design; closed in FIX-6, not this commit.
+Every other project in the solution builds clean. **`dotnet format Ams.Modular.slnx
+--verify-no-changes`**: exit 0, after normalizing two files' line endings to CRLF (the repo's
+established convention - a first pass with a plain-text write tool produced LF, caught immediately
+by the format check, not shipped).
+
+**Not done, and why:** suppressing `LeaveRequestCreation.CreateAsync` - deliberately deferred to
+FIX-6, where the scope check on its actual caller makes the suppression correct rather than
+convenient.

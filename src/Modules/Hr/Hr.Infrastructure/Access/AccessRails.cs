@@ -14,12 +14,22 @@ namespace Hr.Infrastructure.Access;
 /// <c>DenyOverrideHandler</c>/<c>ApplyOverrideBatchHandler</c> from H5), and this is an org-wide
 /// security invariant check, not a manager-facing employee list. It must NOT be narrowed by
 /// <c>ApplyScope</c> (H8) the way <c>HR.Employees.*</c> list queries are - a manager losing a role
-/// must not be judged only against their own department's holders - so it deliberately lives
-/// outside any CQRS handler's own method body (AMS0002 only inspects a handler's
-/// <c>HandleAsync</c> itself, never call targets it invokes - this is not a suppression of the
-/// rule, it is code that was never in the rule's scope to begin with, exactly as Association's own
-/// separation into <c>AccessRails.cs</c> suggests).
+/// must not be judged only against their own department's holders.
+/// <para>
+/// <b>FIX-5 correction: this IS an AMS0002 suppression, and the claim above that it wasn't was
+/// already wrong before FIX-5, not only after it.</b> The pre-FIX-5 reasoning ("AMS0002 only
+/// inspects a handler's `HandleAsync` itself, never call targets it invokes") mischaracterised
+/// the analyzer even at the time: condition (a) walks to the nearest enclosing
+/// <c>MethodDeclarationSyntax</c> - ANY method on the containing class, not only
+/// <c>HandleAsync</c> - and it was gated on the containing class being a CQRS handler, not on
+/// being inside `HandleAsync` specifically. <c>AccessRails</c> was invisible only because it is a
+/// plain static class, never a handler - a fact FIX-5 removes as an escape. What stays correct on
+/// the merits, and is the actual reason this suppression is right: an org-wide "does anyone still
+/// hold this permission" query must never be narrowed by <c>ApplyScope</c>. Suppressed here,
+/// class-wide, for that reason - see CLAUDE.md's non-handler-helper suppression list (FIX-5).
+/// </para>
 /// </summary>
+#pragma warning disable AMS0002
 internal static class AccessRails
 {
     /// <summary>G1/G8, checked from <c>SetRolePermissionsHandler</c>: would <paramref
@@ -133,3 +143,4 @@ internal static class AccessRails
         holders.ExceptWith(deniedIds);
     }
 }
+#pragma warning restore AMS0002

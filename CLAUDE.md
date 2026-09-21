@@ -123,15 +123,55 @@ that gap, in `src/Ams.Analyzers` (B2):
   who may call it" - applied at the boundary that enforces it here.
 - **AMS0002** - fires on either of two conditions (widened at SEC-2, after a review found the
   original rule invisible to a handler that reaches Employee data through `UserManager` rather
-  than a `DbSet<T>` property): (a) a handler method reads `DbSet<Employee>`,
-  `DbSet<LeaveRequest>` or `DbSet<EmployeeLeaveEntitlement>` with no reachable `ApplyScope`/
-  `EnsureInScopeAsync` call in that method; (b) a handler's command/query type carries an
-  `EmployeeId` member and no method in the class calls either gate. `ApplyScope` is
-  call-by-convention in the source WPF app too, but a missed call there leaks to one desktop user,
-  while behind an HTTP endpoint it leaks the whole workforce. A deliberate carve-out (e.g.
-  `CancelLeave`'s own-request branch, which must not call `ApplyScope` - see H16/LEAVE-2) is
-  suppressed with a standard Roslyn `#pragma warning disable AMS0002`, reason recorded in
-  `PROGRESS.md`; see this file's own W4 tripwire if that count ever passes eight.
+  than a `DbSet<T>` property, and again at FIX-5, after a review found it invisible to any
+  non-handler class regardless of what it read): (a) any method with a body - **not only a handler's, since FIX-5**
+  (see below) - reads `DbSet<Employee>`, `DbSet<LeaveRequest>` or `DbSet<EmployeeLeaveEntitlement>`
+  with no reachable `ApplyScope`/`EnsureInScopeAsync` call in that same method; (b) a handler's
+  command/query type carries an `EmployeeId` member and no method in the class calls either gate.
+  `ApplyScope` is call-by-convention in the source WPF app too, but a missed call there leaks to
+  one desktop user, while behind an HTTP endpoint it leaks the whole workforce. A deliberate
+  carve-out (e.g. `CancelLeave`'s own-request branch, which must not call `ApplyScope` - see
+  H16/LEAVE-2) is suppressed with a standard Roslyn `#pragma warning disable AMS0002`, reason
+  recorded in `PROGRESS.md`; see this file's own W4 tripwire (now split - handler suppressions vs.
+  non-handler helper suppressions, FIX-5) if either count ever passes its own ceiling.
+- **FIX-5 widened (a) past the handler-class boundary.** Before FIX-5, (a) additionally required
+  the containing class to implement a CQRS handler interface, which made every non-handler class
+  in the module - a plain static helper like `LeavePolicyValidation` or `AccessRails` - invisible
+  to the rule regardless of what it read. Proved with a positive control before widening: moving a
+  handler's own `DbSet<LeaveRequest>` read into a new non-handler static helper, leaving
+  `ApplyScope` behind in the handler, built clean at HEAD; the same control fired the diagnostic
+  once (a) no longer required a handler class. Five non-handler suppressions followed from the
+  widening: `AccessRails` (org-wide "does anyone still hold this permission" query, must not be
+  narrowed by `ApplyScope`), `EffectivePermissionService`/`TokenSessionValidator` (authentication
+  infrastructure - the id is always the already-authenticated caller's own, never an arbitrary
+  target), and `LeavePolicyValidation`'s three methods (every caller has already authorised the
+  employee before delegating there). **`LeaveRequestCreation.CreateAsync` was deliberately left
+  unsuppressed and firing through the rest of FIX-5** - its caller (`CreateLeaveForEmployeeHandler`)
+  was the actual gap; suppressing the helper first would have covered a real hole rather than
+  fixing it. Closed in FIX-6, once the caller was scope-checked. **A residual blind spot remains
+  even after widening**: (a) only ever looks at a `MethodDeclarationSyntax` ancestor, so a watched
+  read inside a property getter, a constructor body, or a field/property initializer stays
+  invisible - none exist in this codebase today. **Deliberately not narrowed to "a type declared
+  in `Hr.Application`/`Hr.Infrastructure`"** - those two projects are the only ones carrying this
+  analyzer as a `ProjectReference` (`OutputItemType="Analyzer"`), so such a check would be a no-op
+  that reads as protection it does not add.
+- **`AccessRails.cs`'s own pre-FIX-5 doc comment claimed it was "not an AMS0002 suppression - the
+  analyzer only inspects a handler's own `HandleAsync` itself, never call targets it invokes" -
+  already wrong before FIX-5, not only after it.** Condition (a) walked to the nearest enclosing
+  `MethodDeclarationSyntax` (any method on the containing class, not only `HandleAsync`), and
+  condition (b) ran `CallsScopeGate` over the whole class declaration; the file's actual invisibility
+  came from being a plain static class, never a handler, not from any per-method scoping the old
+  comment implied. Corrected in FIX-5 to a real, documented `#pragma` suppression. Its underlying
+  reasoning stays true and load-bearing: an org-wide "does anyone still hold this permission" query
+  must never be narrowed by `ApplyScope` the way an `HR.Employees.*` list query is.
+- **`AdminSeeder`'s `userManager.Users.AnyAsync(...)` stays invisible to (a) even after the FIX-5
+  widening, and this is fragile, not robust.** (a) tests `property.Type is INamedTypeSymbol { Name:
+  "DbSet" }`; `UserManager<Employee>.Users` is `IQueryable<Employee>`, not a literal
+  `DbSet<Employee>` property, so it never matches. One keystroke - switching that read to
+  `db.Users` - would turn it into a diagnostic whose correct answer is a suppression (seeding is
+  org-wide by definition), not a scope call. The same class of fragility as the `Leave` →
+  `LeaveRequest` rename noted below (`ScopedSetTypeNames` matched by simple type name, not a real
+  type reference) - recorded here so it is not rediscovered as a surprise by a future session.
 
 Both are verified positive-control style (`adding-a-module.md`'s standard): inject the violation,
 confirm the build fails naming the exact diagnostic at the exact location, fix it, confirm green.
@@ -262,10 +302,15 @@ build this repository):
   New migration `H4RoleClaimConstraints`.
 - **A guard-rail check that reads `DbSet<Employee>` to answer an org-wide security-invariant
   question (`RoleAccessRails`, G1/G8) belongs in a plain internal helper, never inline in a CQRS
-  handler.** Not an AMS0002 suppression - the analyzer only inspects a handler's own `HandleAsync`
-  body, never call targets, so code factored this way is never in its scope to begin with. This is
-  also correct on the merits: "does anyone org-wide still hold this permission" must not be
-  narrowed by H8's future `ApplyScope` the way an `HR.Employees.*` list query will be.
+  handler.** This is correct on the merits: "does anyone org-wide still hold this permission" must
+  not be narrowed by H8's future `ApplyScope` the way an `HR.Employees.*` list query will be.
+  **Correction, FIX-5: the claim that this made the check "not an AMS0002 suppression" was wrong
+  even at the time it was written, not only after FIX-5 widened the analyzer.** The analyzer never
+  inspected only a handler's `HandleAsync` body specifically - condition (a) always walked to the
+  nearest enclosing method on the containing class, whatever it was named, and condition (b) always
+  ran over the whole class. `AccessRails` was invisible only because it was a plain static class,
+  never a CQRS handler - a fact FIX-5 removes as an escape. It is now a real, documented
+  `#pragma warning disable AMS0002` on the class, for the reasoning in this bullet's first sentence.
 
 ## Testing-methodology note (H4)
 
@@ -613,6 +658,23 @@ leave domain from scratch; do not add scope checks to `OverrideLeaveBalance`/
   5 - still comfortably under eight, but the earlier "the temporary two disappear cleanly" framing
   was itself imprecise, corrected here rather than left to mislead the next session that goes
   looking for exactly two pragmas to vanish.
+- **Correction, FIX-5: the ceiling is now two separate tripwires, not one running total.** FIX-5
+  widened AMS0002's condition (a) past the handler-class boundary (see above, and `ScopeAnalyzer.cs`'s
+  own doc comment), which made a `#pragma` on a non-handler helper class possible for the first
+  time. Splitting rather than inflating one number:
+  - **Suppressions on a CQRS handler** keep the original ceiling and the original rule verbatim: if
+    that count ever passes eight, AMS0002 is matching the wrong thing and needs narrowing, never
+    more `#pragma`s. Still 6 as of FIX-5 (unchanged by this session; FIX-6 brings it to 5 by
+    removing `CreateLeaveForEmployeeHandler`'s pragma - see that session's own entry).
+  - **Suppressions on a non-handler helper class** are a new, closed, enumerated list rather than a
+    count: `AccessRails`, `EffectivePermissionService`, `TokenSessionValidator`, and
+    `LeavePolicyValidation`'s three scope-reading methods (`ValidateHourlyAsync`,
+    `ValidateAnnualAsync`, `ReadEntitlementAsync`, one shared `#pragma` around all three) - 4
+    classes as of FIX-5. Adding to this list means naming the class and its reason here, in
+    `CLAUDE.md`, not just incrementing a count. `LeaveRequestCreation.CreateAsync` was deliberately
+    left OFF this list by FIX-5, still firing at three sites - its caller
+    (`CreateLeaveForEmployeeHandler`) was the actual gap FIX-6 closes; suppressing the helper
+    first would have papered over a real hole instead of fixing it.
 
 ## LEAVE-2 corrections to the plan, made while building it
 

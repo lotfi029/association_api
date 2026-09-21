@@ -8,28 +8,49 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace Ams.Analyzers;
 
 /// <summary>
-/// AMS0002. Two independent conditions, either of which reports when the containing handler's
+/// AMS0002. Two independent conditions, either of which reports when the containing code's
 /// reachable code calls neither <c>ApplyScope</c> nor <c>EnsureInScopeAsync</c> (H8's
 /// <c>ScopeGuard</c> helper for by-id write paths - see below):
 /// <list type="bullet">
-/// <item>(a) - the original rule: a member access resolving to <c>DbSet&lt;Employee&gt;</c>,
+/// <item>(a) - a member access resolving to <c>DbSet&lt;Employee&gt;</c>,
 /// <c>DbSet&lt;LeaveRequest&gt;</c> or <c>DbSet&lt;EmployeeLeaveEntitlement&gt;</c> (i.e.
-/// <c>dbContext.Employees</c> / <c>dbContext.LeaveRequests</c> / <c>...</c>) inside a method whose
-/// containing type implements a CQRS handler interface - checked PER METHOD, unchanged from the
-/// original design.</item>
-/// <item>(b) - SEC-2/B2, new: a class implementing a CQRS handler interface whose command/query
+/// <c>dbContext.Employees</c> / <c>dbContext.LeaveRequests</c> / <c>...</c>) inside ANY method
+/// with a body, in ANY class - checked PER METHOD. <b>FIX-5: widened past the handler-class
+/// boundary.</b> The original design gated this on the containing class implementing a CQRS
+/// handler interface, which made every non-handler class in the module - a plain static helper
+/// like <c>LeavePolicyValidation</c> or <c>AccessRails</c> - invisible to the rule regardless of
+/// what it read. Proved before widening: a positive control that moved a handler's own
+/// <c>DbSet&lt;LeaveRequest&gt;</c> read into a new non-handler static helper, leaving
+/// <c>ApplyScope</c> behind in the handler, built clean at HEAD. Deliberately NOT narrowed to "a
+/// type declared in <c>Hr.Application</c> or <c>Hr.Infrastructure</c>" - those two projects are
+/// the only ones carrying this analyzer as a <c>ProjectReference</c>
+/// (<c>OutputItemType="Analyzer"</c>), so an assembly check here would be a no-op that reads as
+/// protection it does not add. A residual blind spot remains, unchanged by this widening: the
+/// rule only ever looks at a <c>MethodDeclarationSyntax</c> ancestor, so a watched read inside a
+/// property getter, a constructor body, or a field/property initializer stays invisible - none
+/// exist in this codebase today, but a future one would not be caught.</item>
+/// <item>(b) - SEC-2/B2: a class implementing a CQRS handler interface whose command/query
 /// type (the interface's own type argument) declares a member named <c>EmployeeId</c> - checked
-/// PER CLASS, deliberately broader than (a)'s per-method scope. <b>Why this half exists</b>: (a)
-/// only ever sees a handler that reaches Employee data through a literal <c>DbSet&lt;Employee&gt;</c>
-/// property access. A handler reaching the same data through <c>UserManager&lt;Employee&gt;
-/// .FindByIdAsync(...)</c>, or through <c>db.UserRoles</c>/<c>db.UserPermissionOverrides</c>, never
-/// touches that property and so was invisible to (a) - the exact blind spot the implementation
-/// review found: a prior session's own refactor moved two handlers onto
-/// <c>UserManager.FindByIdAsync</c> "to avoid an unnecessary AMS0002 suppression", which silenced
-/// the analyzer by removing the handlers from its field of view while leaving them genuinely
-/// unscoped. (b) closes that gap by keying off the COMMAND's shape instead of the query
-/// expression's type, so the mechanism a handler happens to use to reach the row can no longer
-/// matter.</item>
+/// PER CLASS, deliberately broader than (a)'s per-method scope, and left gated on
+/// <c>IsHandlerType</c> by FIX-5: it is keyed on the HANDLER's message type, which has no meaning
+/// for a class that isn't one. <b>Why this half exists</b>: (a) only ever sees code that reaches
+/// Employee data through a literal <c>DbSet&lt;Employee&gt;</c> property access. A handler
+/// reaching the same data through <c>UserManager&lt;Employee&gt;.FindByIdAsync(...)</c>, or
+/// through <c>db.UserRoles</c>/<c>db.UserPermissionOverrides</c>, never touches that property and
+/// so was invisible to (a) - the exact blind spot the implementation review found: a prior
+/// session's own refactor moved two handlers onto <c>UserManager.FindByIdAsync</c> "to avoid an
+/// unnecessary AMS0002 suppression", which silenced the analyzer by removing the handlers from
+/// its field of view while leaving them genuinely unscoped. (b) closes that gap by keying off the
+/// COMMAND's shape instead of the query expression's type, so the mechanism a handler happens to
+/// use to reach the row can no longer matter. <b>FIX-5 note:</b> (a)'s own property-type check
+/// (<c>property.Type is INamedTypeSymbol { Name: "DbSet" }</c>) is why <c>AdminSeeder</c>'s
+/// <c>userManager.Users.AnyAsync(...)</c> stays invisible to (a) even after widening -
+/// <c>UserManager&lt;Employee&gt;.Users</c> is <c>IQueryable&lt;Employee&gt;</c>, not a literal
+/// <c>DbSet&lt;Employee&gt;</c> property. One keystroke (switching that read to <c>db.Users</c>)
+/// would turn it into a diagnostic whose correct answer is a suppression - seeding is org-wide by
+/// definition - not a scope call. Matches by simple type name (see below), so this is the same
+/// class of fragility as the <c>Leave</c> to <c>LeaveRequest</c> rename noted there; recorded
+/// here so it is not rediscovered as a surprise.</item>
 /// </list>
 /// <para>
 /// <b>Why this exists, and why it is new here rather than ported.</b> Association's own
@@ -52,10 +73,13 @@ namespace Ams.Analyzers;
 /// <b>A deliberate carve-out (e.g. <c>Leave.Cancel</c>, which must not call <c>ApplyScope</c> on
 /// its own-leave branch - see H16) is suppressed with a standard Roslyn
 /// <c>#pragma warning disable AMS0002</c> or <c>[SuppressMessage]</c>, with the reason recorded in
-/// <c>PROGRESS.md</c></b> so a bare suppression does not read as an unexplained escape hatch. If
-/// the number of suppressions in this repository ever passes eight, that is a signal the rule
-/// itself is matching the wrong thing and needs narrowing, not a cue to keep suppressing
-/// (CLAUDE.md's own tripwire, added at SEC-2/W4).
+/// <c>PROGRESS.md</c></b> so a bare suppression does not read as an unexplained escape hatch.
+/// <b>FIX-5: the tripwire is now split, not one running total.</b> A suppression on a CQRS
+/// HANDLER keeps the original ceiling - if that count ever passes eight, the rule is matching the
+/// wrong thing and needs narrowing, not more suppressions (CLAUDE.md's own tripwire, added at
+/// SEC-2/W4). A suppression on a non-handler HELPER class (only possible after this widening) is
+/// instead a closed, enumerated list in CLAUDE.md - adding to it means naming the class and its
+/// reason there, not just incrementing a count.
 /// </para>
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -77,18 +101,20 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
-        title: "Employee/Leave-scoped handler must call ApplyScope or EnsureInScopeAsync",
+        title: "Employee/Leave-scoped code must call ApplyScope or EnsureInScopeAsync",
         messageFormat: "{0} {1}, but no reachable call to ApplyScope or EnsureInScopeAsync exists - " +
                        "a Manager must not read or act outside their departments, even with an explicit id",
         category: "Design",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "Every handler that queries Employee/LeaveRequest rows, or whose command/query " +
-                      "carries an EmployeeId, must narrow the result or check membership with " +
-                      "ApplyScope/EnsureInScopeAsync, or an out-of-scope caller sees or acts on the " +
+        description: "Every method that queries Employee/LeaveRequest rows, and every handler whose " +
+                      "command/query carries an EmployeeId, must narrow the result or check membership " +
+                      "with ApplyScope/EnsureInScopeAsync, or an out-of-scope caller sees or acts on the " +
                       "whole workforce - CLAUDE.md's manager-scope rule, H8 in HR-IDENTITY-MODULE-PLAN.md, " +
-                      "widened at SEC-2/B2 after a review found the original rule invisible to a " +
-                      "handler reaching Employee data through UserManager rather than DbSet<Employee>.");
+                      "widened at SEC-2/B2 (per-class, command-shape) and FIX-5 (per-method, past the " +
+                      "handler-class boundary) after reviews found the original rule invisible first to a " +
+                      "handler reaching Employee data through UserManager rather than DbSet<Employee>, and " +
+                      "then to any non-handler helper class regardless of what it read.");
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
         ImmutableArray.Create(Rule);
@@ -101,7 +127,10 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
         context.RegisterSyntaxNodeAction(AnalyzeClassDeclaration, SyntaxKind.ClassDeclaration);
     }
 
-    /// <summary>Condition (a) - unchanged in mechanism from the original design, per-method.</summary>
+    /// <summary>Condition (a) - FIX-5: widened past the handler-class boundary. No longer checks
+    /// whether the containing class is a CQRS handler; any method with a body, in any class,
+    /// reading a watched <c>DbSet&lt;T&gt;</c> with no reachable scope-gate call in that SAME
+    /// method is reported. Still per-method, unchanged in that respect.</summary>
     private static void AnalyzeMemberAccess(SyntaxNodeAnalysisContext context)
     {
         var memberAccess = (MemberAccessExpressionSyntax)context.Node;
@@ -128,11 +157,6 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        if (!IsHandlerType(containingMethod.Ancestors().OfType<ClassDeclarationSyntax>().FirstOrDefault(), context.SemanticModel, context.CancellationToken, out _))
-        {
-            return;
-        }
-
         SyntaxNode methodContent = (SyntaxNode?)containingMethod.Body ?? containingMethod.ExpressionBody!;
         if (CallsScopeGate(methodContent))
         {
@@ -146,10 +170,13 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
             $"reads DbSet<{elementTypeName}>"));
     }
 
-    /// <summary>Condition (b) - SEC-2/B2, new, per-class: fires when the handler's command/query
+    /// <summary>Condition (b) - SEC-2/B2, per-class: fires when the handler's command/query
     /// type carries an <c>EmployeeId</c> member and NO method anywhere in the class body calls a
     /// scope gate - deliberately broader than (a)'s per-method check, since the point is to catch
-    /// a handler that never reaches a watched <c>DbSet&lt;T&gt;</c> at all.</summary>
+    /// a handler that never reaches a watched <c>DbSet&lt;T&gt;</c> at all. Left gated on
+    /// <c>IsHandlerType</c> by FIX-5 - unlike (a), this condition is keyed on the HANDLER's
+    /// message type (the CQRS command/query the interface names), which has no meaning for a
+    /// class that isn't a handler in the first place.</summary>
     private static void AnalyzeClassDeclaration(SyntaxNodeAnalysisContext context)
     {
         var classDeclaration = (ClassDeclarationSyntax)context.Node;
@@ -192,7 +219,8 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
     /// <paramref name="messageType"/> is that interface's first type argument (the command/query
     /// type), or <see langword="null"/> if the interface has none (a handler with no result type
     /// still has a message type as its first argument in both arities, so this is only null when
-    /// <paramref name="classDeclaration"/> itself is null/not a handler).</summary>
+    /// <paramref name="classDeclaration"/> itself is null/not a handler). Only used by condition
+    /// (b) since FIX-5 - condition (a) no longer calls this.</summary>
     private static bool IsHandlerType(
         ClassDeclarationSyntax? classDeclaration, SemanticModel semanticModel, System.Threading.CancellationToken cancellationToken,
         out INamedTypeSymbol? messageType)
