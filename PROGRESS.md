@@ -3159,13 +3159,96 @@ pragma removed, doc comment rewritten), `Hr.Application/Features/Leaves/LeaveReq
 errors FIX-5 deliberately left open are gone. **`dotnet format Ams.Modular.slnx
 --verify-no-changes`**: exit 0.
 
-**Runtime verification not run this session yet** - deferred to run alongside the other groups'
-runtime checks once the API is started (Docker is confirmed up: `ams-modular-postgres` healthy on
-5544). Steps for that pass, per the plan:
+**Runtime verification run against the live API** (Docker up, `ams-modular-postgres` healthy on
+5544; API started with `dotnet run --project src/Api/Api.csproj`), after FIX-7 also landed - both
+groups' runtime checks were done in one pass once the API was up. Setup: reset the IT department's
+manager employee's password (`POST /api/employees/{id}/password-reset`, an already-existing test
+employee, `سيك مجر1`/`EMP_0002`, department IT, `hasSystemAccess: true`), granted them
+`HR.Leaves.Create` via a temporary permission override (`POST /api/employees/{id}/permissions/grant`),
+logged in as them (cleared the resulting `mustChangePassword` flag via `POST /api/auth/change-password`
+first - the reset password forces it, and `TokenSessionRevalidation` restricts a
+must-change-password token to that one route), ran all four cases, then reverted the override
+(`DELETE /api/employees/{id}/permissions/HR.Leaves.Create`) to leave the database as found:
 
-| # | Step | Expected |
+| # | Step | Predicted | Actual |
+|---|---|---|---|
+| 1 | Manager, `POST /api/leaves/requests/for-employee` naming an employee OUTSIDE IT (Administration dept) | 404 | **404**, `Employee.NotFound` |
+| 2 | Same manager, naming an employee INSIDE IT | 201 | First attempt hit a genuine **409** `Leave.Overlap` (an existing request already covered that date for that employee) - itself confirming the scope check passed, since a scope failure would be 404, not a business-rule conflict. Retried with a clear date: **201** |
+| 3 | Same manager, naming themself | 201 (not refused) | **201** - confirms the self-check decision: an HR/Admin-permission holder creating their own leave through this path is not blocked |
+| 4 | The seeded org-wide Admin, naming an employee outside their own department (Administration→IT boundary is irrelevant to an org-wide holder) | 201 | **201**, unchanged from before this fix |
+
+All four match prediction exactly.
+
+## FIX-7 - validate the leave list query (a pipeline gap, not one missing validator)
+
+**The claim, and what proving it found.** `GetLeaveRequestsQuery` was the only paginated query in
+the module with no `AbstractValidator`, so unvalidated `Page`/`PageSize`/`Status` reached
+`GetLeavesHandler`'s `Skip`/`Take`/`Enum.TryParse`-and-ignore directly. Proved with the live API
+(admin token) before writing any code:
+
+| Request | Predicted | Actual |
 |---|---|---|
-| 1 | Grant `HR.Leaves.Create` to a department-manager role (or a single employee override), authenticate as that manager, `POST /api/leaves/requests/for-employee` naming an employee OUTSIDE their managed department(s) | 404 (`EmployeeErrors.NotFound`), not 201 |
-| 2 | Same manager, same route, naming an employee INSIDE their managed department(s) | 201 |
-| 3 | Same manager, naming themself | 201 (self-create is not refused, per the decision above) |
-| 4 | An org-wide Admin/HR holder, same route, naming any employee | 201 (unchanged from before this fix) |
+| `GET /api/leaves/requests?page=-1` | 500 | **500** |
+| `GET /api/leaves/requests?pageSize=1000000` | 200, unbounded | **200**, all 9 rows returned unbounded |
+| `GET /api/leaves/requests?status=Approve` (invalid) | 200, filter silently dropped | **200**, response mixed `Pending`/`Cancelled`/other statuses - filter dropped, confirmed |
+
+**The real problem, found while about to add `GetLeavesValidator`: it would have been dead code.**
+Traced `ModuleCqrsRegistration.DecorateQueryHandler` directly - it applies
+`LoggingDecorator.QueryHandler<,>` only. `ValidationDecorator` (`BuildingBlocks/Behaviors/`)
+declares `CommandHandler<TCommand>`/`CommandHandler<TCommand,TResponse>` and nothing else - no
+query variant existed anywhere in the solution. Every `AbstractValidator<...Query>` in the module
+- **eight**, not the seven a first pass counted (`ExplainPermissionValidator`,
+`Features/Permissions/ExplainPermission.cs`, was missed by a grep anchored on `AbstractValidator<Get`)
+- was registered in DI by Scrutor's `AddClasses(... IValidator<> ...)` scan and never once invoked.
+Not a bug that fails loudly: no error, no diagnostic, a green build - just eight rules that read as
+enforced and were not.
+
+**Fix: the pipeline, not the one query.**
+
+1. `ValidationDecorator.QueryHandler<TQuery, TResponse>` added, mirroring
+   `CommandHandler<TCommand,TResponse>` exactly (same `ValidateAsync`/`CreateValidationError`
+   reused).
+2. `ModuleCqrsRegistration.DecorateQueryHandler` now decorates Validation before Logging (same
+   ordering as the command path - Validation innermost, so a failing rule short-circuits before the
+   handler or its logging wrapper ever run).
+3. `GetLeavesValidator` added to `GetLeaves.cs`, copying `GetEmployeesValidator`'s shape exactly:
+   `Page` `GreaterThanOrEqualTo(0)`, `PageSize` `InclusiveBetween(1, 200)` (same ceiling, not a new
+   one), `Kind`/`Status` each `Enum.TryParse`-checked when not null.
+
+**Blast radius - all nine validators exercised against the live API, not just the new one.** The
+other seven were already asserted correct-looking rules that had never executed; activating them
+is a real behaviour change and needed to be checked, not assumed benign:
+
+| Validator | Route tried | Result |
+|---|---|---|
+| `GetEmployeesValidator` | `GET /api/employees?page=0&pageSize=5` | 200 |
+| `GetEmployeeValidator` | `GET /api/employees/{id}` | 200 |
+| `GetEmployeeFilesValidator` | `GET /api/employees/{id}/files` | 200 |
+| `GetEmployeeFileDownloadValidator` | `GET /api/employees/{id}/files/{random-guid}/download` | 404 `Employee.FileNotFound` (well-formed GUID passes validation, handler correctly reports no such file) |
+| `GetJobTitleValidator` | `GET /api/job-titles/{id}` | 200 |
+| `GetContractTypeValidator` | `GET /api/contract-types/{id}` | 200 |
+| `GetPermissionMapValidator` | `GET /api/employees/{id}/permissions/map` | 200 |
+| `ExplainPermissionValidator` | `GET /api/employees/{id}/permissions/{permission}/explain` | 200 |
+
+No regressions - every previously-working valid request still returns its prior status.
+
+**The three original leave-list requests, re-run after the fix:**
+
+| Request | Before | After |
+|---|---|---|
+| `?page=-1` | 500 | **400**, `Page` must be ≥ 0 |
+| `?pageSize=1000000` | 200, unbounded | **400**, `PageSize` must be between 1 and 200 |
+| `?status=Approve` | 200, filter dropped | **400**, `Status must be a valid leave request status.` |
+| `?page=0&pageSize=5` (sanity, valid) | 200 | **200**, unchanged |
+
+**Files changed:** `BuildingBlocks/Behaviors/ValidationDecorator.cs` (`QueryHandler<,>` added),
+`BuildingBlocks/ModuleCqrsRegistration.cs` (`DecorateQueryHandler` wired, class doc comment
+updated), `Hr.Application/Features/Leaves/GetLeaves.cs` (`GetLeavesValidator` added). No new
+files, no migration, no new `Error.Code` (FluentValidation errors use the property name as their
+code, per `ValidationDecorator.CreateValidationError` - CLAUDE.md's B3 section already excludes
+these from the `ErrorMessages.resx` convention).
+
+**`dotnet build Ams.Modular.slnx -warnaserror`**: exit 0, 0 warnings, 0 errors (stopped the
+already-running `dotnet run` process first - it holds a file lock on the module DLLs, confirmed by
+the exact `MSB3026`/copy-lock error it produces when still running). **`dotnet format
+Ams.Modular.slnx --verify-no-changes`**: exit 0.
