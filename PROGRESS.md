@@ -3106,3 +3106,66 @@ by the format check, not shipped).
 **Not done, and why:** suppressing `LeaveRequestCreation.CreateAsync` - deliberately deferred to
 FIX-6, where the scope check on its actual caller makes the suppression correct rather than
 convenient.
+
+## FIX-6 - scope-check CreateLeaveForEmployee
+
+**The claim.** `CreateLeaveForEmployeeHandler`'s pragma reasoning ("`HR.Leaves.Create` is
+HR/Admin-only per the seeded role claims, and neither role is ever scope-limited") is a fact about
+the seed, not an invariant. `PUT /api/roles/{roleId}/permissions` and the per-employee override
+endpoints exist so an administrator can move that permission onto a department-manager role, or
+grant it to one person, at any time after deployment - after which the holder could create leave
+for any employee in the association with nothing stopping them, while every other leave handler in
+this module scopes and `OverrideLeaveBalance` carries its own explicit self-check.
+
+**Fix.** Added `IEmployeeContext employeeContext` to the handler's primary constructor;
+`ScopeGuard.EnsureInScopeAsync(db, currentUser, employeeContext, HrPermissions.Employees.View,
+command.EmployeeId, ct)` is now the first statement, returning its failure directly. Removed the
+`#pragma warning disable/restore AMS0002` pair - both AMS0002 conditions now pass cleanly: (a) the
+handler itself touches no watched `DbSet` directly, (b) `CreateLeaveForEmployeeCommand.EmployeeId`
+is gated by the new call. Rewrote the doc comment to drop the seeded-roles argument and state the
+check holds regardless of who ends up holding `HR.Leaves.Create`.
+
+**Then, and only then, suppressed `LeaveRequestCreation.CreateAsync`** (FIX-5 deliberately left it
+unsuppressed and firing) - both its callers now scope-check before delegating:
+`RequestLeaveHandler` via its self-equality check plus a (zero-cost, per R1's self-bypass)
+`ScopeGuard.EnsureInScopeAsync` call, verified by reading the file directly rather than assumed;
+`CreateLeaveForEmployeeHandler` via the `ScopeGuard.EnsureInScopeAsync` call added in this session.
+
+**Self-check decision, verified before writing the reasoning down, not assumed.** Read
+`Hr.Domain/LeaveRequest.cs` directly: the constructor sets `Status = LeaveRequestStatus.Pending`
+unconditionally (line 49), and its own doc comment states "there is no auto-approval concept in
+the rebuilt domain" - confirming LEAVE-2 deleted the FR-LVE-003 auto-approval path this handler's
+ancestor once had (H15's `RequiresApproval == false` branch does not survive). Read
+`ApproveLeave.cs` directly: `ApproveLeaveHandler` unconditionally refuses self-approval
+(`LeaveErrors.SelfApprovalNotAllowed`, checked immediately after the scoped fetch, regardless of
+scope outcome - an org-wide approver is not excluded by `ApplyScope`'s self-exclusion the way a
+scope-limited manager already is). Given both facts: **an HR/Admin user creating their own leave
+through this path is not refused.** It is not an escalation - the row still needs someone else to
+approve it - and refusing would break the legitimate single-HR-administrator case (no second HR
+user to create the request on their behalf) for no corresponding security gain. Written into the
+handler's own doc comment, not left as a bare decision.
+
+**`CLAUDE.md` updated:** the SEC-2-era "6 permanent, not 5" pragma count is now stale and marked
+so - handler-class suppression count is **5** (`CreateEmployee`, `GetMyProfile`, `GetMyLeaves`,
+`ChangePassword`, `RevokeToken`); `LeaveRequestCreation` joins the non-handler helper list
+established in FIX-5 (5 classes: `AccessRails`, `EffectivePermissionService`,
+`TokenSessionValidator`, `LeavePolicyValidation`, `LeaveRequestCreation`).
+
+**Files changed:** `Hr.Application/Features/Leaves/CreateLeaveForEmployee.cs` (scope check added,
+pragma removed, doc comment rewritten), `Hr.Application/Features/Leaves/LeaveRequestCreation.cs`
+(pragma added), `CLAUDE.md`. No new files, no migration.
+
+**`dotnet build Ams.Modular.slnx -warnaserror`**: exit 0, 0 warnings, 0 errors - the 3 AMS0002
+errors FIX-5 deliberately left open are gone. **`dotnet format Ams.Modular.slnx
+--verify-no-changes`**: exit 0.
+
+**Runtime verification not run this session yet** - deferred to run alongside the other groups'
+runtime checks once the API is started (Docker is confirmed up: `ams-modular-postgres` healthy on
+5544). Steps for that pass, per the plan:
+
+| # | Step | Expected |
+|---|---|---|
+| 1 | Grant `HR.Leaves.Create` to a department-manager role (or a single employee override), authenticate as that manager, `POST /api/leaves/requests/for-employee` naming an employee OUTSIDE their managed department(s) | 404 (`EmployeeErrors.NotFound`), not 201 |
+| 2 | Same manager, same route, naming an employee INSIDE their managed department(s) | 201 |
+| 3 | Same manager, naming themself | 201 (self-create is not refused, per the decision above) |
+| 4 | An org-wide Admin/HR holder, same route, naming any employee | 201 (unchanged from before this fix) |

@@ -1,9 +1,11 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
+using Hr.Contracts;
 using Hr.Contracts.Leaves;
 using Hr.Domain.Enums;
 using Hr.Infrastructure;
+using Hr.Infrastructure.Access;
 using SharedKernel;
 
 namespace Hr.Application.Features.Leaves;
@@ -19,25 +21,48 @@ internal sealed class CreateLeaveForEmployeeValidator : AbstractValidator<Create
 }
 
 /// <summary>
-/// HR.Leaves.Create. No self/scope check - matches the deleted domain's own
-/// <c>CreateLeaveForEmployeeHandler</c> exactly: <c>HR.Leaves.Create</c> is HR/Admin-only per the
-/// seeded role claims, and neither role is ever scope-limited, the same reasoning H11's
-/// <c>CreateEmployeeHandler</c> already follows for its own Create (that handler's exact
-/// AMS0002-exempt shape: no existing scope question until a row exists to narrow against, and
-/// here, no role that can call this is ever scope-limited to begin with). Delegates to the same
-/// <see cref="LeaveRequestCreation.CreateAsync"/> <see cref="RequestLeaveHandler"/> uses.
+/// HR.Leaves.Create. <b>FIX-6: now scope-checked via <c>ScopeGuard.EnsureInScopeAsync</c>,
+/// reversing the earlier "no self/scope check - HR.Leaves.Create is HR/Admin-only, neither role is
+/// ever scope-limited" reasoning.</b> That reasoning was a fact about the SEED, not an invariant:
+/// <c>PUT /api/roles/{roleId}/permissions</c> and the per-employee permission-override endpoints
+/// exist precisely so an administrator can move this permission onto a department-manager role, or
+/// grant it to one person, at any time after deployment. Once that happens, the holder could
+/// create a leave request for any employee in the association with no scope check stopping them -
+/// while every other leave handler in this module scopes, and <c>OverrideLeaveBalance</c> carries
+/// its own explicit self-check. The check here holds regardless of who ends up holding
+/// <c>HR.Leaves.Create</c>, not because of who holds it today.
+/// <para>
+/// <b>Self-check decision: an HR/Admin user creating their own leave through this path is NOT
+/// refused.</b> This is not an escalation - <see cref="Domain.LeaveRequest"/> is always created
+/// <c>Pending</c> (confirmed: its constructor sets <c>Status = LeaveRequestStatus.Pending</c>
+/// unconditionally, and its own doc comment states "there is no auto-approval concept in the
+/// rebuilt domain" - LEAVE-2 deleted the FR-LVE-003 auto-approval path this handler's ancestor
+/// once had), and <see cref="ApproveLeaveHandler"/> unconditionally refuses self-approval
+/// (<c>LeaveErrors.SelfApprovalNotAllowed</c>, checked before the Pending/policy checks, regardless
+/// of scope outcome) - so an HR user who creates their own request still needs someone else to
+/// approve it. Refusing self-creation here would break the legitimate single-HR-administrator case
+/// (no second HR user to create the request on their behalf) for no corresponding security gain.
+/// </para>
+/// Delegates to the same <see cref="LeaveRequestCreation.CreateAsync"/> <see cref="RequestLeaveHandler"/>
+/// uses.
 /// </summary>
-#pragma warning disable AMS0002
-internal sealed class CreateLeaveForEmployeeHandler(HrDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
+internal sealed class CreateLeaveForEmployeeHandler(
+    HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
     : ICommandHandler<CreateLeaveForEmployeeCommand, Guid>
 {
-    public Task<Result<Guid>> HandleAsync(CreateLeaveForEmployeeCommand command, CancellationToken ct = default)
+    public async Task<Result<Guid>> HandleAsync(CreateLeaveForEmployeeCommand command, CancellationToken ct = default)
     {
+        Result scoped = await ScopeGuard.EnsureInScopeAsync(
+            db, currentUser, employeeContext, HrPermissions.Employees.View, command.EmployeeId, ct);
+        if (scoped.IsFailure)
+        {
+            return Result.Failure<Guid>(scoped.Error);
+        }
+
         var actorId = Guid.Parse(currentUser.UserId!);
         LeaveKind kind = Enum.Parse<LeaveKind>(command.Kind);
-        return LeaveRequestCreation.CreateAsync(
+        return await LeaveRequestCreation.CreateAsync(
             db, timeProvider, command.EmployeeId, kind, command.StartDate, command.EndDate,
             command.StartTime, command.EndTime, command.Reason, actorId, ct);
     }
 }
-#pragma warning restore AMS0002

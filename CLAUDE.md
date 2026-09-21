@@ -675,6 +675,15 @@ leave domain from scratch; do not add scope checks to `OverrideLeaveBalance`/
     left OFF this list by FIX-5, still firing at three sites - its caller
     (`CreateLeaveForEmployeeHandler`) was the actual gap FIX-6 closes; suppressing the helper
     first would have papered over a real hole instead of fixing it.
+- **FIX-6 closed the gap: `CreateLeaveForEmployeeHandler` now calls
+  `ScopeGuard.EnsureInScopeAsync`, its own `#pragma` is removed, and
+  `LeaveRequestCreation.CreateAsync` is added to the non-handler helper list above (5 classes) -
+  both callers scope-check before delegating to it.** Handler-class suppression count: **5, not
+  6** (`CreateEmployee`, `GetMyProfile`, `GetMyLeaves`, `ChangePassword`, `RevokeToken`). The prior
+  "6 permanent, not 5" framing above was correct as of LEAVE-2 but is now stale - `CreateLeaveForEmployee`
+  was never an invariant fact, only a fact about who the seed happened to grant `HR.Leaves.Create`
+  to: `PUT /api/roles/{roleId}/permissions` and the per-employee override endpoints let an
+  administrator move that permission onto a scope-limited role at any time.
 
 ## LEAVE-2 corrections to the plan, made while building it
 
