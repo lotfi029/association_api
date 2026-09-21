@@ -3330,3 +3330,112 @@ reverted before commit.
 **`dotnet build Ams.Modular.slnx -warnaserror`**: exit 0, 0 warnings, 0 errors (API process stopped
 first each time before rebuilding - same file-lock issue as FIX-7). **`dotnet format
 Ams.Modular.slnx --verify-no-changes`**: exit 0.
+
+## FIX-9 - consistent not-found and principal handling
+
+**B5 - nonexistent employee on `for-employee`, verified against the live API, not assumed closed
+by FIX-6.** `POST /api/leaves/requests/for-employee` with a random GUID that names no employee:
+predicted 500 before FIX-6 (`EmployeeId` is a `Restrict` FK, `LeaveRequestCreation.CreateAsync`
+catches only `23P01`, so a `23503` FK violation would escape uncaught). Tested against the current
+(post-FIX-6) code: **404**, `Employee.NotFound`. FIX-6's `ScopeGuard.EnsureInScopeAsync` call
+closes this for every caller, including an org-wide admin - `ApplyScope`'s org-wide branch returns
+the unnarrowed `Employee` set, and `AnyAsync(e => e.Id == employeeId)` is still false for an id
+that names nobody, so the scope check itself returns `NotFound` before `LeaveRequestCreation` is
+ever reached. **Nothing added** - FIX-6 already closed this, confirmed rather than assumed.
+
+**B6 - `AuthEndpoints.ResolveEmployeeId` used `Guid.Parse` on a claim, the one site FIX-2/Part E
+missed.** Every other place in this codebase that resolves the caller's id from claims
+(`EmployeeContext.EmployeeId`, `TokenSessionRevalidation`) uses `Guid.TryParse` and fails cleanly -
+this one `Guid.Parse` call would have thrown `ArgumentNullException`/`FormatException` on a
+malformed or missing `NameIdentifier` claim, reaching `GlobalExceptionHandler`'s generic 500
+fallback instead of the 401 every other malformed-principal path gives. Fixed to `Guid.TryParse`,
+throwing `InvalidPrincipalException` with the exact message `EmployeeContext.cs` uses (so the two
+messages a client could see for "malformed principal" are now literally identical, not just
+similarly worded). **Unreachable with a token this system itself issues** - every token this
+system's own `JwtProvider` mints carries a well-formed `NameIdentifier` claim - so this is a
+consistency fix, not a closed vulnerability. Sanity-checked both affected routes against the live
+API afterward: `POST /api/auth/change-password` (wrong current password) still returns 400
+`Auth.CurrentPasswordIncorrect`, not 500; `POST /api/auth/revoke` (valid refresh token) still
+returns 204 - no regression from the `Guid.Parse` → `Guid.TryParse` change.
+
+**Culture parsing (confirmed decision, raised as open question #4 below and then approved for this
+session).** Added `CultureInfo.InvariantCulture` to every settings-value numeric parser found by
+grep across the module: `LeavePolicyValidation.ReadDefaultAnnualDaysAsync`'s `decimal.TryParse` and
+`LeavePolicyValidation.ReadInt`'s `int.TryParse` (the two the review named), plus the identical
+pattern in `FileValidation.ReadIntSettingAsync` and `PasswordComplexity.ReadInt` (found while
+checking "consistently," per the session prompt, not named in the review itself).
+`PasswordComplexity.ReadBool`'s `bool.TryParse` needed no change - `bool.TryParse` has no
+culture-sensitive overload; boolean text parsing is culture-invariant by construction. Sanity-
+checked against the live API after the change: `GET /api/leaves/policy` still returns
+`{"maxHoursPerRequest":4,"maxHoursPerMonth":12,"defaultAnnualDays":21}` and `GET /api/leaves/summary`
+still shows `annualEntitlement: 21` for an employee with no override row - both still resolve their
+existing invariant-formatted seed values correctly. **`Leave.Annual.DefaultDays`'s decimal/int
+split (a stored `"21.5"` reads as `21.5` from one method, `21` from the other) was deliberately NOT
+touched** - a real behaviour change to a policy value, out of scope for a "consistency fix" commit;
+raised as open question #4 below instead.
+
+**Files changed:** `Hr.Infrastructure/Endpoints/AuthEndpoints.cs` (B6),
+`Hr.Application/Features/Leaves/LeavePolicyValidation.cs`,
+`Hr.Application/Features/Employees/FileValidation.cs`,
+`Hr.Application/Features/Employees/PasswordComplexity.cs` (culture hardening). No new files, no
+migration.
+
+**`dotnet build Ams.Modular.slnx -warnaserror`**: exit 0, 0 warnings, 0 errors. **`dotnet format
+Ams.Modular.slnx --verify-no-changes`**: exit 0.
+
+---
+
+## Open questions raised for the owner (no behaviour changed for any of these)
+
+Per the session prompt's own instruction: raised here, not implemented. Each premise was verified
+against the code before being written down, not assumed from the prompt's description.
+
+**1. Permission changes do not invalidate live tokens.** Verified: the only two call sites of
+`UserManager.UpdateSecurityStampAsync` in the whole repository are
+`AssignDepartmentManager.cs:45,54` and `SecurityStampInvalidationHandlers.cs:45`. Checked each of
+the six named handlers directly (`AssignRoleHandler`, `RemoveRoleHandler`,
+`SetRolePermissionsHandler`, `GrantOverrideHandler`, `DenyOverrideHandler`, `ResetOverrideHandler`,
+plus `ApplyOverrideBatch` for completeness) - none bumps the stamp by any route.
+`SetRolePermissionsHandler` doesn't even inject `UserManager<Employee>`, only `RoleManager<AppRole>`.
+Consequence, confirmed against `TokenSessionRevalidation.cs`/`JwtProvider.cs`: a permission removed
+from a signed-in user's role, or a per-user override denied, stays effective in that user's bearer
+token for up to `JwtSettings:ExpiryMinutes` (15 by default) - normal for a stateless JWT system on
+its own, but this module already pays a database read on every authenticated request specifically
+to make *revocation* (status change, access revoke) immediate, so the two paths are inconsistent:
+one kind of access change is immediate, the other waits out the token. Bumping the stamp on these
+six paths too would cost nothing new (the per-request read already exists) and would make both
+paths behave the same way.
+
+**2. Backdated leave.** Read `Hr.Domain/LeaveRequest.cs`'s `Create` method directly, line by line:
+it validates `endDate < startDate` (a `RangeInvalid` structural check) and the hourly-specific
+same-day/time-ordering rules, but never compares either date against `now`/today anywhere. An
+employee can self-submit a vacation request for last month through `RequestLeaveHandler` - nothing
+in the domain, the handler, or `LeaveRequestCreation.CreateAsync` stops it. Plausibly correct for
+an HR-created record (`CreateLeaveForEmployeeHandler`, entering a leave after the fact is a
+legitimate HR workflow) but not obviously right for self-service.
+
+**3. `DummyPasswordHash` in `Login.cs`.** Independently decoded the base64 constant byte-for-byte
+(not re-quoting the review's own numbers without checking): marker byte `0x01` (Identity's V3
+format), `prf` field `0x00000002` (`HMACSHA512`), iteration count `0x000186a0` = **100,000**, salt
+length `0x00000010` = **16 bytes**, and the remaining bytes after the 13-byte header and 16-byte
+salt are exactly **32 bytes** - `13 + 16 + 32 = 61`, matching the decoded constant's actual total
+length of 61 bytes exactly. This confirms two things at once: it matches ASP.NET Core Identity's
+current defaults (so the timing-equalization the comment claims holds today), and the header's
+declared salt/subkey lengths agree with the literal byte count (so `PasswordHasher.VerifyHashedPassword`
+genuinely performs the full PBKDF2 work rather than returning early on a length mismatch - a second,
+independent way this constant could have silently stopped doing its job). It is still a hardcoded
+constant that would silently diverge if `PasswordHasherOptions` (iteration count, PRF, salt/subkey
+sizes) is ever reconfigured away from the current defaults - deriving it at startup from the
+registered `IPasswordHasher<Employee>` would remove that coupling.
+
+**4. Settings parsed under the request culture - the decimal/int split, specifically.** This
+session's own FIX-9 hardened every settings-value parser to `CultureInfo.InvariantCulture` (see
+above), closing the culture-formatting half of this question. What remains, deliberately untouched:
+`LeavePolicyValidation.ReadDefaultAnnualDaysAsync` reads `Leave.Annual.DefaultDays` as a `decimal`
+(fallback `21m`), while `ReadPolicyAsync`'s `ReadInt` reads the SAME key as an `int` (fallback `21`,
+via `int.TryParse` which fails outright on a fractional string). A stored `"21.5"` would yield
+`21.5` from the first read and silently fall back to `21` from the second - two different values
+for what should be one setting, depending on which of the two call paths reads it. Fixing this
+means picking one type for the setting and updating both readers, a real behaviour change to a
+policy value that the session prompt's own "small consistency fixes" framing does not cover -
+raised here for the owner to decide, not changed.

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Hr.Contracts.Leaves;
 using Hr.Domain;
 using Hr.Domain.Enums;
@@ -105,13 +106,19 @@ internal static class LeavePolicyValidation
     }
 #pragma warning restore AMS0002
 
+    /// <summary>FIX-9: <c>CultureInfo.InvariantCulture</c> - every setting value is written by
+    /// <c>int.ToString()</c>/<c>decimal.ToString()</c> (invariant, ASCII digits), but the request
+    /// culture at read time is negotiated from <c>Accept-Language</c> and defaults to <c>ar</c>
+    /// (B3), which makes an unqualified <c>decimal.TryParse</c> read under Arabic number
+    /// formatting - latent today only because nothing has yet written a non-integer value, but a
+    /// one-line hardening worth doing regardless of whether it has bitten anyone yet.</summary>
     public static async Task<decimal> ReadDefaultAnnualDaysAsync(HrDbContext db, CancellationToken ct)
     {
         string? raw = await db.Settings
             .Where(s => s.Key == SettingKeys.LeaveAnnualDefaultDays)
             .Select(s => s.Value)
             .FirstOrDefaultAsync(ct);
-        return decimal.TryParse(raw, out decimal defaultDays) ? defaultDays : 21m;
+        return decimal.TryParse(raw, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal defaultDays) ? defaultDays : 21m;
     }
 
     public static async Task<LeavePolicySettings> ReadPolicyAsync(HrDbContext db, CancellationToken ct)
@@ -127,5 +134,8 @@ internal static class LeavePolicyValidation
     }
 
     private static int ReadInt(Dictionary<string, string> settings, string key, int fallback) =>
-        settings.TryGetValue(key, out string? raw) && int.TryParse(raw, out int value) ? value : fallback;
+        settings.TryGetValue(key, out string? raw)
+            && int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)
+                ? value
+                : fallback;
 }
