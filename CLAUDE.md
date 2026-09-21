@@ -667,7 +667,8 @@ leave domain from scratch; do not add scope checks to `OverrideLeaveBalance`/
     more `#pragma`s. Still 6 as of FIX-5 (unchanged by this session; FIX-6 brings it to 5 by
     removing `CreateLeaveForEmployeeHandler`'s pragma - see that session's own entry).
   - **Suppressions on a non-handler helper class** are a new, closed, enumerated list rather than a
-    count: `AccessRails`, `EffectivePermissionService`, `TokenSessionValidator`, and
+    count: `AccessRails` (five individual per-method pragmas, one per method - see the post-review
+    correction below), `EffectivePermissionService`, `TokenSessionValidator`, and
     `LeavePolicyValidation`'s three scope-reading methods (`ValidateHourlyAsync`,
     `ValidateAnnualAsync`, `ReadEntitlementAsync`, one shared `#pragma` around all three) - 4
     classes as of FIX-5. Adding to this list means naming the class and its reason here, in
@@ -675,6 +676,11 @@ leave domain from scratch; do not add scope checks to `OverrideLeaveBalance`/
     left OFF this list by FIX-5, still firing at three sites - its caller
     (`CreateLeaveForEmployeeHandler`) was the actual gap FIX-6 closes; suppressing the helper
     first would have papered over a real hole instead of fixing it.
+  - **Correction, post-FIX-9 review: `AccessRails`' pragma was originally class-wide** (wrapping
+    the class declaration itself), which silently exempted every future method added to the type
+    too - the exact "quiet zone" shape FIX-5 exists to close, recreated one level down. Narrowed to
+    five separate per-method pragma pairs, matching every other suppression on this list; a sixth
+    method added to `AccessRails` later starts unsuppressed like anywhere else in the module.
 - **FIX-6 closed the gap: `CreateLeaveForEmployeeHandler` now calls
   `ScopeGuard.EnsureInScopeAsync`, its own `#pragma` is removed, and
   `LeaveRequestCreation.CreateAsync` is added to the non-handler helper list above (5 classes) -

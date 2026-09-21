@@ -47,6 +47,12 @@ internal sealed class GetLeavesHandler(HrDbContext db, ICurrentUser currentUser,
             scoped = scoped.Where(l => l.EmployeeId == employeeId);
         }
 
+        // The `Enum.TryParse` here can no longer fail on a non-null Kind/Status - GetLeavesValidator
+        // (FIX-7) already rejects an unparseable one with 400 before this method ever runs. The
+        // TryParse form is kept anyway rather than switched to Enum.Parse: it reads identically for
+        // the guaranteed-valid case, and it stops a future edit that removes the validator (or adds
+        // a new caller that bypasses it) from turning an invalid filter into an unhandled exception
+        // instead of silently-then-loudly wrong - the original defect this validator exists to fix.
         if (query.Kind is not null && Enum.TryParse(query.Kind, out LeaveKind kind))
         {
             scoped = scoped.Where(l => l.Kind == kind);

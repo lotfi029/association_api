@@ -3428,9 +3428,17 @@ constant that would silently diverge if `PasswordHasherOptions` (iteration count
 sizes) is ever reconfigured away from the current defaults - deriving it at startup from the
 registered `IPasswordHasher<Employee>` would remove that coupling.
 
-**4. Settings parsed under the request culture - the decimal/int split, specifically.** This
-session's own FIX-9 hardened every settings-value parser to `CultureInfo.InvariantCulture` (see
-above), closing the culture-formatting half of this question. What remains, deliberately untouched:
+**4. Settings parsed under the request culture - the decimal/int split, specifically.** FIX-9
+hardened `LeavePolicyValidation`, `FileValidation` and `PasswordComplexity` to
+`CultureInfo.InvariantCulture`, but a post-FIX-9 review found four settings-value parsers it
+missed: `GetPasswordPolicyHandler.ReadInt`, `ChangePasswordHandler.ReadInt` (literal siblings of
+`PasswordComplexity.ReadInt`, reading the same `Security.Password*` keys), `Login.ReadPasswordMaxAgeDaysAsync`,
+and `GetExpiringOverridesHandler`'s inline parse - all now hardened the same way, closing the
+culture-formatting half of this question completely (verified: every `int.TryParse`/`decimal.TryParse`
+reading a `Setting.Value` in the module now passes `NumberStyles`/`CultureInfo.InvariantCulture`
+explicitly; `CreateEmployee.cs`'s employee-number parse and `RefreshTokenPruningService.cs`/
+`OutboxProcessor.cs`'s `IConfiguration` reads are a different input with a different write path
+and were correctly left alone). What remains, deliberately untouched:
 `LeavePolicyValidation.ReadDefaultAnnualDaysAsync` reads `Leave.Annual.DefaultDays` as a `decimal`
 (fallback `21m`), while `ReadPolicyAsync`'s `ReadInt` reads the SAME key as an `int` (fallback `21`,
 via `int.TryParse` which fails outright on a fractional string). A stored `"21.5"` would yield
@@ -3439,3 +3447,23 @@ for what should be one setting, depending on which of the two call paths reads i
 means picking one type for the setting and updating both readers, a real behaviour change to a
 policy value that the session prompt's own "small consistency fixes" framing does not cover -
 raised here for the owner to decide, not changed.
+
+**5. `JwtProvider` computes token expiry from `DateTimeOffset.UtcNow` directly, not the injected
+`TimeProvider` - the only clock-consuming component in the module that doesn't.** Found while
+building FIX-8's demonstration (a fixed `TimeProvider` registration had no effect on login's token
+expiry) and reasoned through there, but the consequence reaches further than that demo and belongs
+here as its own question. `JwtProvider.cs:33-35` computes
+`exp = min(DateTimeOffset.UtcNow.AddMinutes(ExpiryMinutes), permissions.ValidUntil)`, where
+`permissions.ValidUntil` comes from `EffectivePermissionService`, which DOES take `TimeProvider`
+and uses it (`AccessRails`/its own override-expiry check) to decide what's still live. Under a
+fixed `TimeProvider` the two sides of that `min` sit on different timelines - `ValidUntil` moves
+with the fake clock, `exp`'s own `now` does not - so the clamp cannot be exercised in a controlled
+test without also changing `JwtProvider`. This is a standing testability gap on a real security
+control: `PROGRESS.md`'s own H3/H5 verification table already flags step 4, "`exp` never outlives
+`ValidUntil`," as "not exercised against a live override" - unexercised specifically because
+nothing lets it be exercised under a controlled clock while `JwtProvider` reads real time. Not a
+behaviour bug today (the clamp still runs, just against wall-clock time on both sides in
+production, where wall-clock time is exactly what should be used) - raised so the owner can decide
+whether closing the testability gap (injecting `TimeProvider` into `JwtProvider` too) is worth
+doing before that verification-table row is ever actually exercised, rather than left open
+indefinitely.

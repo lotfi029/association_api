@@ -25,16 +25,24 @@ namespace Hr.Infrastructure.Access;
 /// being inside `HandleAsync` specifically. <c>AccessRails</c> was invisible only because it is a
 /// plain static class, never a handler - a fact FIX-5 removes as an escape. What stays correct on
 /// the merits, and is the actual reason this suppression is right: an org-wide "does anyone still
-/// hold this permission" query must never be narrowed by <c>ApplyScope</c>. Suppressed here,
-/// class-wide, for that reason - see CLAUDE.md's non-handler-helper suppression list (FIX-5).
+/// hold this permission" query must never be narrowed by <c>ApplyScope</c>. Suppressed here - see
+/// CLAUDE.md's non-handler-helper suppression list (FIX-5).
+/// </para>
+/// <para>
+/// <b>Correction, post-FIX-9 review:</b> the suppression is per-method, not class-wide. FIX-5's
+/// first cut wrapped the whole class declaration, which silently exempted every future method
+/// added to this type too, including one that might not deserve the exemption - the exact "quiet
+/// zone" shape FIX-5 itself exists to close, recreated one level down. Each of the five methods
+/// below carries its own pragma pair instead, so a sixth method added later starts unsuppressed
+/// and has to earn its own exemption, the same as everywhere else in the module.
 /// </para>
 /// </summary>
-#pragma warning disable AMS0002
 internal static class AccessRails
 {
     /// <summary>G1/G8, checked from <c>SetRolePermissionsHandler</c>: would <paramref
     /// name="permission"/> still be held by at least one enabled employee if <paramref
     /// name="roleId"/>'s permission set became <paramref name="proposedPermissions"/>?</summary>
+#pragma warning disable AMS0002
     public static async Task<bool> WouldRemainHeldAfterRoleChangeAsync(
         HrDbContext db,
         string permission,
@@ -58,10 +66,12 @@ internal static class AccessRails
         await AddPermanentOverrideHoldersAndRemoveDeniedAsync(db, permission, holders, timeProvider, ct);
         return holders.Count > 0;
     }
+#pragma warning restore AMS0002
 
     /// <summary>G1/G8, checked from <c>RemoveRoleHandler</c>: would <paramref name="permission"/>
     /// still be held by at least one enabled employee if <paramref name="employeeId"/>'s
     /// membership in <paramref name="roleId"/> were removed?</summary>
+#pragma warning disable AMS0002
     public static async Task<bool> WouldRemainHeldAfterMembershipRemovalAsync(
         HrDbContext db, string permission, Guid employeeId, Guid roleId, TimeProvider timeProvider, CancellationToken ct)
     {
@@ -78,12 +88,14 @@ internal static class AccessRails
         await AddPermanentOverrideHoldersAndRemoveDeniedAsync(db, permission, holders, timeProvider, ct);
         return holders.Count > 0;
     }
+#pragma warning restore AMS0002
 
     /// <summary>G1/G8, checked from <c>DenyOverrideHandler</c>/<c>ApplyOverrideBatchHandler</c>
     /// when the change touches <c>Identity.Roles.AssignPermissions</c> for
     /// <paramref name="excludedEmployeeId"/>: would it still be held by at least one OTHER
     /// enabled employee - through a role claim, or a permanent override - if
     /// <paramref name="excludedEmployeeId"/>'s own hold on it were removed?</summary>
+#pragma warning disable AMS0002
     public static async Task<bool> WouldRemainHeldWithoutEmployeeAsync(
         HrDbContext db, string permission, Guid excludedEmployeeId, TimeProvider timeProvider, CancellationToken ct)
     {
@@ -100,7 +112,9 @@ internal static class AccessRails
         holders.Remove(excludedEmployeeId);
         return holders.Count > 0;
     }
+#pragma warning restore AMS0002
 
+#pragma warning disable AMS0002
     private static async Task<HashSet<Guid>> HoldersThroughOtherRolesAsync(
         HrDbContext db, string permission, Guid excludedRoleId, CancellationToken ct, Guid? excludeEmployeeId = null)
     {
@@ -120,9 +134,11 @@ internal static class AccessRails
 
         return holders;
     }
+#pragma warning restore AMS0002
 
     /// <summary>Folds in permanent (non-expiring) override grants and subtracts live denies - a
     /// deny always wins, a temporary grant never counts toward "still held" (G8).</summary>
+#pragma warning disable AMS0002
     private static async Task AddPermanentOverrideHoldersAndRemoveDeniedAsync(
         HrDbContext db, string permission, HashSet<Guid> holders, TimeProvider timeProvider, CancellationToken ct)
     {
@@ -142,5 +158,5 @@ internal static class AccessRails
             .ToListAsync(ct);
         holders.ExceptWith(deniedIds);
     }
-}
 #pragma warning restore AMS0002
+}
