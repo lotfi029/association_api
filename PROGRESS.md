@@ -3252,3 +3252,81 @@ these from the `ErrorMessages.resx` convention).
 already-running `dotnet run` process first - it holds a file lock on the module DLLs, confirmed by
 the exact `MSB3026`/copy-lock error it produces when still running). **`dotnet format
 Ams.Modular.slnx --verify-no-changes`**: exit 0.
+
+## FIX-8 - evaluate leave periods in one calendar
+
+**The claim.** `CancelLeaveHandler` evaluates "already started" in Egypt local time (C10, H16) and
+says why in its own doc comment. `GetLeaveSummary.cs:45` and `GetEmployeeLeaveBalances.cs:39` both
+instead did `DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime)` - raw UTC - to derive
+`today`/`year`/`monthStart`. Egypt is UTC+2 (winter)/UTC+3 (summer), always ahead of UTC, so the
+divergence window is the tail of the UTC day: in the last 2-3 hours before UTC midnight, Cairo has
+already rolled over to the next local calendar date while a UTC-derived `today` has not.
+
+**The prompt's own demonstration fixture was wrong, caught before writing any code.**
+`2026-01-01T00:30:00Z` is 02:30 in Cairo - both UTC and Cairo are already in 2026 at that instant,
+so nothing would have diverged; the fixture contradicted its own stated scenario ("between
+midnight and 02:00/03:00 Cairo time on the 1st"). Used `2025-12-31T22:30:00Z` instead (= 2026-01-01
+00:30 in Cairo, Egypt on winter time UTC+2 on 31 December) - UTC still reports 2025 at that instant,
+Cairo already reports 2026.
+
+**Fix.** New `Hr.Application/Features/Leaves/LeaveCalendar.cs`, `internal static class LeaveCalendar`
+owning the `Africa/Cairo` `TimeZoneInfo` (moved off `CancelLeaveHandler`'s own private field) with
+two members: `Today(TimeProvider)` and `ToLocalDate(DateTimeOffset)` - the latter so
+`CancelLeaveHandler` can keep its single `GetUtcNow()` call (it reuses the same `now` for
+`leave.Cancel(...)` right after). `CancelLeaveHandler` now calls `LeaveCalendar.ToLocalDate(now)`
+instead of its own inline `TimeZoneInfo.ConvertTime` - behaviourally identical, just shared.
+`GetLeaveSummaryHandler`/`GetEmployeeLeaveBalancesHandler` now call `LeaveCalendar.Today(timeProvider)`
+in place of the raw UTC line; `year`/`yearStart`/`yearEnd`/`monthStart`/`monthEnd` derive from it
+unchanged. **`LeavePolicyValidation` untouched** - `ValidateHourlyAsync`/`ValidateAnnualAsync`
+already anchor their window to the request's own `StartDate`, a local calendar date with no clock
+involved at all, so there was nothing to fix there.
+
+**Demonstrated against the live API, not just reasoned about - the bug reproduced, then the fix
+proven, at the identical instant.** `TimeProvider` is `TryAddSingleton(TimeProvider.System)`
+(`ModuleDbContextRegistration.cs:40`), so a fixed provider registered earlier in `Program.cs` wins
+- added a temporary `builder.Services.AddSingleton<TimeProvider>(new FixedTimeProviderForFix8Demo())`
+right after `AddApi(...)`, returning the fixed instant `2025-12-31T22:30:00Z`. Seeded one row
+directly in the database (not through the API - `LeaveRequestCreation.CreateAsync`'s own policy
+check would have fought the fixture on a fresh entitlement): an `Approved` `AnnualVacation` request
+for the seeded admin, `StartDate`/`EndDate` = `2026-01-15`, `DecidedBy` set (the
+`ck_leave_requests_decision` check constraint requires it for any non-`Pending` row).
+
+Two things the plan's own review flagged and both turned out to matter less than expected, worth
+recording precisely:
+- **Minting a token "under the fake clock" turned out to be unnecessary** - `JwtProvider.GenerateAccessToken`
+  uses `DateTimeOffset.UtcNow` directly (`JwtProvider.cs:28`), not the injected `TimeProvider`, so
+  token issuance and the JWT bearer middleware's own lifetime validation both run on the real
+  system clock regardless of what `TimeProvider` the DI container hands out elsewhere. A login
+  under the fake-clock registration produced a token with a normal real-time expiry and validated
+  fine - the fake clock only reaches the handlers that actually take `TimeProvider` as a
+  constructor parameter (`CancelLeaveHandler`, `GetLeaveSummaryHandler`,
+  `GetEmployeeLeaveBalancesHandler`), which is exactly and only what this fixture needed to control.
+- **Seeding the row in SQL rather than through the API, and requiring an `Approved`/`DecidedBy`
+  row, were both load-bearing** - confirmed by hitting the constraint/policy-check shape directly
+  while setting it up, not assumed from reading the schema alone.
+
+Called `GET /api/leaves/summary` at the identical fixed instant, before and after, isolated with a
+`git stash` of just the two query-handler fixes (keeping the demo `TimeProvider` registration in
+place) so the "before" run used the actual pre-fix UTC-based code, not a hand-simulated version of
+it:
+
+| | `annualUsed` | `annualRemaining` |
+|---|---|---|
+| **Before** (raw UTC, stashed back to pre-fix) | **0.0** | **21.0** - the seeded 2026-01-15 row invisible, `year` stuck on 2025 |
+| **After** (`git stash pop`, `LeaveCalendar`) | **1.0** | **20.0** - correctly resolves to 2026, the row counted |
+
+Demo `TimeProvider` registration removed from `Program.cs` after both runs (`git checkout --` back
+to the committed version, diffed clean); demo seed row deleted from the database
+(`DELETE FROM hr.leave_requests WHERE "Reason" = 'FIX-8 demo seed row'`, confirmed 0 rows remain
+matching that reason afterward).
+
+**Files changed:** `Hr.Application/Features/Leaves/LeaveCalendar.cs` (new),
+`Hr.Application/Features/Leaves/CancelLeave.cs` (uses the shared helper, field removed),
+`Hr.Application/Features/Leaves/GetLeaveSummary.cs`,
+`Hr.Application/Features/Leaves/GetEmployeeLeaveBalances.cs` (both switched to
+`LeaveCalendar.Today`). No migration. `Program.cs` touched only temporarily for the demonstration,
+reverted before commit.
+
+**`dotnet build Ams.Modular.slnx -warnaserror`**: exit 0, 0 warnings, 0 errors (API process stopped
+first each time before rebuilding - same file-lock issue as FIX-7). **`dotnet format
+Ams.Modular.slnx --verify-no-changes`**: exit 0.

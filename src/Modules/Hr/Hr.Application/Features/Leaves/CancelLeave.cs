@@ -34,19 +34,20 @@ internal sealed class CancelLeaveValidator : AbstractValidator<CancelLeaveReques
 /// scoped read. Only <c>Status == Approved</c> is allowed, and only when it has not yet started.</item>
 /// </list>
 /// <para>
-/// C10: "already started" is evaluated in Egypt local time, not UTC - a plain
-/// <c>DateOnly.FromDateTime(GetUtcNow().UtcDateTime)</c> comparison against a local calendar
-/// <c>StartDate</c> has a 2-3 hour window each night where a request that has already started
-/// locally could still be cancelled. Matters most for an hourly permission, where the timing is
-/// the whole point.
+/// C10, FIX-8: "already started" is evaluated in Egypt local time, not UTC, via the shared
+/// <see cref="LeaveCalendar"/> - a plain <c>DateOnly.FromDateTime(GetUtcNow().UtcDateTime)</c>
+/// comparison against a local calendar <c>StartDate</c> has a 2-3 hour window each night where a
+/// request that has already started locally could still be cancelled. Matters most for an hourly
+/// permission, where the timing is the whole point. FIX-8 pulled the Egypt-local conversion out of
+/// this handler into <see cref="LeaveCalendar"/> so <see cref="GetLeaveSummaryHandler"/>/
+/// <see cref="GetEmployeeLeaveBalancesHandler"/>, which used to derive their own <c>today</c> from
+/// plain UTC, now agree with this handler on what day it is.
 /// </para>
 /// </summary>
 internal sealed class CancelLeaveHandler(
     HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
     : ICommandHandler<CancelLeaveRequestCommand>
 {
-    private static readonly TimeZoneInfo EgyptTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Africa/Cairo");
-
     public async Task<Result> HandleAsync(CancelLeaveRequestCommand command, CancellationToken ct = default)
     {
         LeaveRequest? leave = await db.LeaveRequests.FirstOrDefaultAsync(l => l.Id == command.Id, ct);
@@ -57,7 +58,7 @@ internal sealed class CancelLeaveHandler(
 
         var actorId = Guid.Parse(currentUser.UserId!);
         DateTimeOffset now = timeProvider.GetUtcNow();
-        var todayLocal = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, EgyptTimeZone).DateTime);
+        DateOnly todayLocal = LeaveCalendar.ToLocalDate(now);
 
         if (leave.EmployeeId == actorId)
         {

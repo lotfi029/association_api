@@ -21,6 +21,12 @@ namespace Hr.Application.Features.Leaves;
 /// is the same question <c>Employees.View</c>-scoped reads already answer, and there is no single
 /// leave request here to scope against). An out-of-scope <c>employeeId</c> resolves to
 /// <see cref="EmployeeErrors.NotFound"/>, matching every other scoped by-id read.
+/// <para>
+/// <b>FIX-8:</b> <c>today</c>/<c>year</c>/<c>monthStart</c> are derived from
+/// <see cref="LeaveCalendar.Today"/> (Egypt local time), not raw UTC - see
+/// <see cref="LeaveCalendar"/>'s own doc comment and <see cref="GetLeaveSummaryHandler"/>'s
+/// identical correction for the full reasoning.
+/// </para>
 /// </summary>
 internal sealed class GetEmployeeLeaveBalancesHandler(
     HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
@@ -36,7 +42,7 @@ internal sealed class GetEmployeeLeaveBalancesHandler(
             return Result.Failure<EmployeeLeaveSummaryDetail>(EmployeeErrors.NotFound);
         }
 
-        var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+        DateOnly today = LeaveCalendar.Today(timeProvider);
         short year = (short)today.Year;
         DateOnly yearStart = new(year, 1, 1);
         DateOnly yearEnd = new(year, 12, 31);
