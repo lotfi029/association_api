@@ -17,4 +17,10 @@
     <Project Path="src/Modules/Hr/Hr.Infrastructure/Hr.Infrastructure.csproj" />
     <Project Path="src/Modules/Hr/Hr.Application/Hr.Application.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/Inventory/">
+    <Project Path="src/Modules/Inventory/Inventory.Contracts/Inventory.Contracts.csproj" />
+    <Project Path="src/Modules/Inventory/Inventory.Domain/Inventory.Domain.csproj" />
+    <Project Path="src/Modules/Inventory/Inventory.Infrastructure/Inventory.Infrastructure.csproj" />
+    <Project Path="src/Modules/Inventory/Inventory.Application/Inventory.Application.csproj" />
+  </Folder>
 </Solution>

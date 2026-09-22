@@ -2998,3 +2998,100 @@ manager (G1's own context) - out of scope for this fix, and already the document
 
 **The plan is complete as of this session: SEC-1, SEC-2, LEAVE-2, FIX-1, FIX-2, FIX-3, FIX-4,
 seven parts total.**
+
+---
+
+# Inventory module
+
+A new, separate plan (`INVENTORY-MODULE-PLAN.md`, `D:\Freelance\Association\docs\`) begins here -
+the Hr/Identity module above is done; this module is the first proof the modular monolith is
+actually modular.
+
+## N0 - shared-code promotion and four-project scaffold
+
+**Scope:** the session that "blocks everything else" (plan §2.1) - without it an `Inventory.*`
+permission would gate its endpoint at runtime but never appear in the catalog, never be grantable
+through the roles screen, and never land on Admin after a seed. Four commits, Hr-touching ones
+first, each proved not to change Hr's behavior before the next began. No Inventory schema, no
+business logic - that starts at N1.
+
+A first draft of this session's plan was independently reviewed against the actual source
+(`INVENTORY-N0-PLAN.md`, same external docs folder) before any code was written, and found five
+real defects - reflected in what actually shipped, not left as notes:
+
+1. `IPermissionSource` is pull-based (`Declare(): IReadOnlyList<PermissionDefinition>`), not
+   WBF's push-based `Declare(IPermissionRegistry registry)` / `registry.Register(...)` - this
+   repo's `IPermissionRegistry` has no mutator and gained none; WBF's shape depends on its own
+   reflection-based `AssemblyScanner.FindImplementations<IPermissionSource>()` discovery, which
+   this repo doesn't use.
+2. `EgyptianNationalId`'s move to `SharedKernel` is 3 files, not 2 - `Gender` had to move with it
+   (`NationalIdInfo.Gender` is typed `Gender`; leaving it in `Hr.Domain` would be an illegal
+   backward reference from `SharedKernel`).
+3. `FileStorage.WriteTempAsync` was generalized (module/entity/id parameters replacing hardcoded
+   `"HR"`/`"Employee"` literals) *before* `IFileStorage` was extracted, not after.
+4. `InventoryDbContext : DbContext`, plain, not `IdentityDbContext` - confirmed by reading
+   `HrDbContext.cs` directly that its Identity base is Hr's own special case (owning Identity,
+   Association's D4), not a pattern to copy.
+5. `IModulePermissions`/`ModulePermissionsSet` deletion was confirmed safe by
+   `grep -rn "IModulePermissions\|ModulePermissionsSet" src/` (zero hits outside the type's own
+   definition and the single `HrModule.cs` registration block) before removing them, not assumed.
+
+**Commit 1 (N0.1) - permission registry promotion.** `PermissionDefinition`/`IPermissionRegistry`
+moved from `Hr.Domain/Access` to `BuildingBlocks/Access`, public, member surface unchanged. New
+`IPermissionSource` (pull-based, see correction 1). `PermissionRegistry` rewritten to aggregate
+every DI-registered `IPermissionSource` with a per-source `ExpectedCount` assertion, replacing the
+single hardcoded `!= 38` literal. Hr's 38 definitions moved unchanged into a new
+`HrPermissionSource`. `IModulePermissions`/`ModulePermissionsSet` deleted (correction 5).
+Registered in `Api/DI.cs` (`AddApi`, the composition root) rather than per-module, since it must
+see every module's own source regardless of load order - DI resolves the constructor's
+`IEnumerable<IPermissionSource>` lazily, so registering it before the module loop in `Program.cs`
+runs is safe.
+
+**Commit 2 (N0.2) - `EgyptianNationalId`/`NationalIdInfo`/`Gender` to `SharedKernel`** (correction
+2). Documented as the deliberate exception to `CLAUDE.md`'s "frozen at ~9 files" rule.
+
+**Commit 3 (N0.3) - `IFileStorage` extraction.** `FileStorage.WriteTempAsync` generalized first
+(correction 3), Hr's own call sites (`UploadProfileImage`, `UploadContract`) updated to pass
+`"HR"`/`"Employee"` explicitly, then `IFileStorage` (plus `PendingFileWrite`, `FileStorageOptions`)
+extracted to `BuildingBlocks.Web/Files`. `FileStorage` itself moved there too, implementing the
+interface. `EmployeeFile` (Hr's file-metadata entity) stays in `Hr.Domain` - one storage service,
+two owners of metadata (plan §2.3).
+
+**Commit 4 (N0.4) - four Inventory projects, module wiring, all 65 permissions.**
+`Inventory.Contracts`/`Domain`/`Infrastructure`/`Application`, mirroring Hr's exact csproj
+reference shape (`Inventory.Domain` carries no `Microsoft.Extensions.Identity.Stores` package -
+that's Hr's own standing exception for owning Identity, not the default). Both
+`Inventory.Infrastructure.csproj` and `Inventory.Application.csproj` carry the `Ams.Analyzers`
+`OutputItemType="Analyzer" ReferenceOutputAssembly="false"` reference from their first commit -
+the H8 finding (missing from every real Hr project for several sessions) does not repeat here.
+`InventoryDbContext : DbContext` (correction 4), `HasDefaultSchema("inv")`,
+`ConfigureOutbox`/`ConfigureAudit(ownsMigration: false)`, zero entities/configurations - N0 ships
+scaffold only. `InventoryPermissions.cs` (65 constants, 18 groups) and `InventoryPermissionSource`
+ported from WBF's `Inventory.Contracts/InventoryPermissionSource.cs`, body and literals only, not
+its reflection-discovery doc comment (correction 1's consequence). `ModuleDependencyOrder.SchemaOrder`
+gained `"inventory"`, appended after `"hr"` - no FK from `inv` to `hr` exists (CLAUDE.md's own
+rule, FR-INT-INV-001), so append is correct, not insert.
+
+**Verified against a live boot, all four commits:**
+
+| Check | Result |
+|---|---|
+| `dotnet build Ams.Modular.slnx -warnaserror` | 0 warnings, 0 errors, all 13 projects (confirms zero AMS0001/AMS0002 findings on anything touched) |
+| `dotnet format Ams.Modular.slnx --verify-no-changes` | clean |
+| App boots with both modules loaded | yes, `PermissionRegistry` aggregates both sources with no count-mismatch exception |
+| `GET /api/permissions/catalog` as Admin | 103 total - 27 HR + 9 Identity + 2 Settings + 65 Inventory, grouped correctly |
+| Admin role `role_claims` after a fresh seed | 103 |
+| HR role `role_claims` | 27 (unchanged) |
+| `GET /api/employees/{employeeId:guid}/permissions/{permission}/explain` for an HR permission | unchanged (this is the real route - confirmed this session; `/api/permissions/.../explain` and `/api/roles/.../explain`, seen guessed in earlier docs, are both wrong) |
+| `\dt inv.*` | zero tables - N0 is scaffold-only, confirmed not assumed |
+| Real profile-image upload + download through `IFileStorage` | succeeds, same `<root>/HR/Employee/<id>/<guid>.<ext>` path as before Commit 3 |
+| `grep -rn "IModulePermissions\|ModulePermissionsSet" src/` (post-delete) | zero hits anywhere |
+| `CreateEmployee` with a structurally valid vs. malformed (bad month) national id | accepted / rejected with `Employee.NationalIdInvalidFormat`, matching pre-move behavior |
+
+**Not done, and why:** no Inventory schema, no warehouse scope, no business logic of any kind -
+deliberately out of scope for N0 per the plan; that is N1 onward. `Api/DI.cs`/`AddApi`'s exact
+registration point for `PermissionRegistry` was read fresh this session rather than assumed
+(no prior multi-module registration site existed to copy from).
+
+N1 (the whole `inv` schema, 26 tables including `contribution_kinds`, before any behaviour) is
+next.

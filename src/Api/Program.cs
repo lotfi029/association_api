@@ -22,7 +22,7 @@ builder.Services.AddApi(builder.Configuration);
 // internal (only *.Contracts is public), so Api can never name one directly even though it
 // references the project - adding-a-module.md's "Discovery, everywhere, is by assembly name"
 // convention.
-Assembly[] moduleAssemblies = [Assembly.Load("Hr.Infrastructure")];
+Assembly[] moduleAssemblies = [Assembly.Load("Hr.Infrastructure"), Assembly.Load("Inventory.Infrastructure")];
 IReadOnlyList<IModule> modules = ModuleDiscovery.DiscoverModules(moduleAssemblies);
 
 foreach (IModule module in modules)

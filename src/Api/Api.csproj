@@ -31,6 +31,8 @@
          HrModule.Register resolves the DLL from Api's own output directory - never to name a
          type from it (adding-a-module.md's "Discovery, everywhere, is by assembly name"). -->
     <ProjectReference Include="..\Modules\Hr\Hr.Application\Hr.Application.csproj" />
+    <ProjectReference Include="..\Modules\Inventory\Inventory.Infrastructure\Inventory.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Inventory\Inventory.Application\Inventory.Application.csproj" />
   </ItemGroup>
 
 </Project>

@@ -44,8 +44,10 @@ Architectural, from `dms-modular`:
 
 - No repository pattern. Handlers use `HrDbContext` directly.
 - One `DbContext` per module, one schema per module, one database.
-- Cross-module reads: `Hr.Contracts` interfaces only. (No second module yet - the rule is for when
-  Inventory arrives.)
+- Cross-module reads: `Hr.Contracts`/`Inventory.Contracts` interfaces only. (Inventory arrived at
+  N0 as a scaffold - no business logic, no schema, and no cross-module reads exist yet to enforce
+  this against. Employee references from Inventory are bare `Guid` columns with no navigation
+  property, FR-INT-INV-001 - the rule this bullet describes applies starting N1.)
 - Cross-module writes: integration events on the outbox. Never a direct call.
 - Domain events are in-transaction and intra-module; integration events are post-commit.
 - Integration event payloads: IDs and primitives only.
@@ -773,6 +775,47 @@ which is worth recording here. Full writeup in PROGRESS.md's FIX-4 entry.
   (`RoleClaimSeeder`), so for them `GetMyProfile` is not merely the *preferred* route to this data,
   it is the *only* one. Fixed by adding `ProfileImageFileId` to `MyProfile` too, alongside
   `EmployeeDetail`'s own copy from FIX-3.
+
+## N0 corrections to the plan, made while building it
+
+The Inventory module's session plan (`INVENTORY-MODULE-PLAN.md`,
+`D:\Freelance\Association\docs\`) exists outside this repository. N0 (shared-code promotion +
+four-project scaffold, zero Inventory schema or business logic) landed as four commits. A
+pre-implementation review of the original N0 draft, checked line-by-line against this repo's and
+WBF's actual source, found five real defects before any code was written
+(`INVENTORY-N0-PLAN.md`, same external docs folder) - all five are reflected in what actually
+shipped, not just noted:
+
+- **`IPermissionSource` is pull-based (`IReadOnlyList<PermissionDefinition> Declare()`), not
+  WBF's push-based `Declare(IPermissionRegistry registry)` calling `registry.Register(...)`.**
+  This repo's `IPermissionRegistry` has no mutator and gained none - WBF's shape depends on its
+  own reflection-based `AssemblyScanner.FindImplementations<IPermissionSource>()` discovery
+  model, which this repo does not use (DI already knows every registered source by the time the
+  aggregating `PermissionRegistry` is constructed).
+- **`EgyptianNationalId`'s promotion to `SharedKernel` is a 3-file move, not 2** - `Gender` had to
+  move with it (`NationalIdInfo.Gender` is typed `Gender`; leaving it behind would have been an
+  illegal backward reference from `SharedKernel` to `Hr.Domain`).
+- **`FileStorage.WriteTempAsync` was generalized (module/entity/id parameters replacing hardcoded
+  `"HR"`/`"Employee"` literals) before `IFileStorage` was extracted**, not after - extracting the
+  interface around the HR-only method first would have shipped every future module HR's own
+  paths.
+- **`InventoryDbContext : DbContext`, plain, not `IdentityDbContext`** - `HrDbContext`'s Identity
+  base type is Hr's own special case for owning Identity (Association's D4), confirmed by direct
+  reading of `HrDbContext.cs`, not a pattern for a second module to copy.
+- **`IModulePermissions`/`ModulePermissionsSet` were confirmed unreferenced (`grep -rn
+  "IModulePermissions\|ModulePermissionsSet" src/`) before deletion**, not assumed - the only
+  hits were the type's own definition and the single `HrModule.cs` registration block being
+  removed in the same commit.
+
+**Verified, not reasoned, end to end**: after all four commits, `GET /api/permissions/catalog` as
+Admin returns 103 permissions (27 HR + 9 Identity + 2 Settings + 65 Inventory); a fresh seed gives
+Admin 103 `role_claims` and HR exactly 27 (unchanged); the permission-override explain route
+(`GET /api/employees/{employeeId:guid}/permissions/{permission}/explain` - confirmed this session
+as the real route, not `/api/permissions/.../explain` or `/api/roles/.../explain`, both wrong
+guesses in earlier docs) still resolves correctly for an HR permission; `\dt inv.*` shows zero
+tables, confirming N0 shipped scaffold only; a real profile-image upload/download round-trip
+through `IFileStorage` still lands at the same `<root>/HR/Employee/<id>/<guid>.<ext>` path. N1
+(the whole `inv` schema) is next.
 
 ## Commands
 

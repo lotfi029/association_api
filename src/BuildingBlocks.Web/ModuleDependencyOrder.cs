@@ -10,12 +10,14 @@ namespace BuildingBlocks.Web;
 /// <c>ConfigureAudit(ownsMigration: false)</c> map those tables on every module's own context.
 /// </para>
 /// <para>
-/// <c>hr</c> has no cross-schema foreign key to anything - it is the only module in this
-/// solution, and Identity lives inside it (Association's D4; see CLAUDE.md's divergence table).
-/// When a second module is added, extend this list - never reorder past an existing dependency -
-/// following the append-vs-insert rule in dms-modular's <c>adding-a-module.md</c>: append if
-/// nothing already migrated points outward at the new schema, insert only where the FK graph
-/// requires it.
+/// <c>hr</c> has no cross-schema foreign key to anything - Identity lives inside it (Association's
+/// D4; see CLAUDE.md's divergence table). <c>inventory</c> (N0.4) is appended, not inserted -
+/// CLAUDE.md's own rule for this module: no FK from <c>inv</c> to <c>hr</c>, Employee references
+/// are bare <c>Guid</c> columns with no navigation property (FR-INT-INV-001), so nothing already
+/// migrated points outward at the new schema. Extend this list the same way for any future
+/// module - never reorder past an existing dependency - following the append-vs-insert rule in
+/// dms-modular's <c>adding-a-module.md</c>: append if nothing already migrated points outward at
+/// the new schema, insert only where the FK graph requires it.
 /// </para>
 /// </summary>
 public static class ModuleDependencyOrder
@@ -24,5 +26,6 @@ public static class ModuleDependencyOrder
     [
         "shared",
         "hr",
+        "inventory",
     ];
 }
