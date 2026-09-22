@@ -1,9 +1,9 @@
 using System.Reflection;
 using BuildingBlocks;
+using BuildingBlocks.Access;
 using BuildingBlocks.Outbox;
 using BuildingBlocks.Web;
 using Hr.Contracts;
-using Hr.Domain.Access;
 using Hr.Domain.Identity;
 using Hr.Infrastructure.Access;
 using Hr.Infrastructure.Authentication;
@@ -52,17 +52,6 @@ internal sealed class HrModule : IModule
             .AddEntityFrameworkStores<HrDbContext>()
             .AddDefaultTokenProviders();
 
-        services.AddSingleton<IModulePermissions>(new ModulePermissionsSet(
-            "Hr",
-            [
-                .. typeof(HrPermissions).GetNestedTypes()
-                    .Concat(typeof(IdentityPermissions).GetNestedTypes())
-                    .Append(typeof(SettingsPermissions))
-                    .SelectMany(t => t.GetFields())
-                    .Where(f => f.IsLiteral && f.FieldType == typeof(string))
-                    .Select(f => (string)f.GetRawConstantValue()!),
-            ]));
-
         services
             .AddOptions<JwtOptions>()
             .Bind(cfg.GetSection(JwtOptions.SectionName))
@@ -82,7 +71,7 @@ internal sealed class HrModule : IModule
         services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(
             o => o.MultipartBodyLengthLimit = cfg.GetValue("FileStorage:MaxUploadBytes", 10L * 1024 * 1024));
 
-        services.AddSingleton<IPermissionRegistry, PermissionRegistry>();
+        services.AddSingleton<IPermissionSource, HrPermissionSource>();
         services.AddScoped<IEffectivePermissionService, EffectivePermissionService>();
         services.AddScoped<IJwtProvider, JwtProvider>();
 

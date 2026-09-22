@@ -1,3 +1,5 @@
+using BuildingBlocks.Access;
+
 namespace Hr.Domain.Access;
 
 /// <summary>

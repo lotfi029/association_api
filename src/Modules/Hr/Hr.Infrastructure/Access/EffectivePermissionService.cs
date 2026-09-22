@@ -1,4 +1,5 @@
 using BuildingBlocks;
+using BuildingBlocks.Access;
 using Hr.Domain.Access;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;

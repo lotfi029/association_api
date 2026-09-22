@@ -3,6 +3,7 @@ using System.Text;
 using System.Threading.RateLimiting;
 using Api.Authentication;
 using BuildingBlocks;
+using BuildingBlocks.Access;
 using BuildingBlocks.Auditing;
 using BuildingBlocks.Outbox;
 using BuildingBlocks.Web;
@@ -21,6 +22,12 @@ public static class DI
     {
         services.AddHttpContextAccessor();
         services.AddScoped<ICurrentUser, HttpCurrentUser>();
+
+        // The composition root, not a module - it must see every module's own IPermissionSource
+        // registration regardless of load order, and DI resolves the IEnumerable<IPermissionSource>
+        // constructor parameter lazily on first use, so registering it here (before the module
+        // loop in Program.cs runs) is safe.
+        services.AddSingleton<IPermissionRegistry, PermissionRegistry>();
 
         // Singleton to match AuditSaveChangesInterceptor, which consumes it - see
         // ModuleDbContextRegistration.AddModuleDbContext for why that lifetime is load-bearing.

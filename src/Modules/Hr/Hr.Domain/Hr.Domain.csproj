@@ -2,6 +2,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\..\SharedKernel\SharedKernel.csproj" />
+    <!-- N0.1: PermissionEvaluator (pure domain logic, no DbContext/clock/I-O) reads
+         IPermissionRegistry/PermissionDefinition, promoted out of this project into
+         BuildingBlocks.Access so a second module can declare its own permissions into the same
+         aggregated registry. -->
+    <ProjectReference Include="..\..\..\BuildingBlocks\BuildingBlocks.csproj" />
   </ItemGroup>
 
   <ItemGroup>

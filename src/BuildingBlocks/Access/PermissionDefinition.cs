@@ -1,14 +1,15 @@
-namespace Hr.Domain.Access;
+namespace BuildingBlocks.Access;
 
 /// <summary>
-/// One permission, as declared by <c>HrPermissions</c>/<c>IdentityPermissions</c> (Hr.Contracts).
-/// With one module in this solution, there is no cross-module catalog to sync into - this record
-/// (and <see cref="IPermissionRegistry"/>) lives entirely inside <c>Hr.Domain</c>, built once at
-/// startup (H3) from the permission constants.
+/// One permission, as declared by a module's own <see cref="IPermissionSource"/>. Promoted out of
+/// Hr.Domain (N0.1) so a second module can declare its own permissions into the same aggregated
+/// <see cref="IPermissionRegistry"/> - with one module in the solution there was no cross-module
+/// catalog to sync into; with two, this is that catalog's row shape.
 /// </summary>
 /// <param name="Permission">Full identifier, e.g. "HR.Employees.Create". Storage format - never
 /// changes once shipped.</param>
-/// <param name="Module">The permission string's first segment: "HR", "Identity", "Settings".</param>
+/// <param name="Module">The permission string's first segment: "HR", "Identity", "Settings",
+/// "Inventory".</param>
 /// <param name="Entity">Second segment; the middle level of an admin tree, e.g. "Employees".</param>
 /// <param name="Action">Single verb: "View", "Create", "Approve", ...</param>
 /// <param name="LabelAr">Arabic label. Required - the UI is Arabic-first.</param>
@@ -18,7 +19,7 @@ namespace Hr.Domain.Access;
 /// <param name="ImpliedBy">A prerequisite this permission adds at evaluation time, e.g.
 /// <c>HR.Employees.Update</c> implies <c>HR.Employees.View</c>. Applied on read; stored claims
 /// are never rewritten. An explicit deny of the implied permission still wins.</param>
-internal sealed record PermissionDefinition(
+public sealed record PermissionDefinition(
     string Permission,
     string Module,
     string Entity,

@@ -1,6 +1,6 @@
 using BuildingBlocks;
+using BuildingBlocks.Access;
 using Hr.Contracts;
-using Hr.Domain.Access;
 using Hr.Domain.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;

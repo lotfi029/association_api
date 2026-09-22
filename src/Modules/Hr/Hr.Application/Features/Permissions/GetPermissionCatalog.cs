@@ -1,6 +1,6 @@
+using BuildingBlocks.Access;
 using BuildingBlocks.Messaging;
 using Hr.Contracts.Permissions;
-using Hr.Domain.Access;
 using SharedKernel;
 
 namespace Hr.Application.Features.Permissions;

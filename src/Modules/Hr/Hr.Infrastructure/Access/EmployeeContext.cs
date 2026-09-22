@@ -1,4 +1,5 @@
 using BuildingBlocks;
+using BuildingBlocks.Access;
 using Hr.Contracts;
 using Hr.Domain.Access;
 using Microsoft.EntityFrameworkCore;
