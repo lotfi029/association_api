@@ -58,4 +58,51 @@ internal sealed class Distribution : Entity, IAuditable
 
         return new Distribution(distributionNumber, beneficiaryId, warehouseId, distributionDate, issuedByEmployeeId, notes);
     }
+
+    /// <summary>FR-DST-004: a Draft header is freely editable - the handler checks
+    /// <see cref="Status"/> before calling this.</summary>
+    public void UpdateHeader(Guid beneficiaryId, Guid warehouseId, DateOnly distributionDate, string? notes)
+    {
+        if (beneficiaryId == Guid.Empty)
+        {
+            throw new ArgumentException("Beneficiary id is required.", nameof(beneficiaryId));
+        }
+
+        if (warehouseId == Guid.Empty)
+        {
+            throw new ArgumentException("Warehouse id is required.", nameof(warehouseId));
+        }
+
+        BeneficiaryId = beneficiaryId;
+        WarehouseId = warehouseId;
+        DistributionDate = distributionDate;
+        Notes = notes;
+    }
+
+    /// <summary>FR-DST-009. <paramref name="entitlementOverrideReason"/> is non-null only when
+    /// FR-DST-007's guard was bypassed via <c>Inventory.Distributions.OverrideEntitlement</c> -
+    /// <see langword="null"/> is the ordinary, non-overridden path.</summary>
+    public void Confirm(string? entitlementOverrideReason)
+    {
+        Status = DistributionStatus.Confirmed;
+        EntitlementOverrideReason = entitlementOverrideReason;
+    }
+
+    /// <summary>FR-DST-010: mandatory reason, terminal. No separate "cancelled by" column - N1's
+    /// own schema (unlike <c>StockReceipt</c>) left this to the audit trail, matching H4's
+    /// ChangeTracker-diff precedent; not added here to stay faithful to that schema rather than
+    /// silently "fixing" an asymmetry that was never a gap.</summary>
+    public void Cancel(string reason)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+
+        Status = DistributionStatus.Cancelled;
+        CancelReason = reason;
+    }
+
+    /// <summary>FR-DST-005. The metadata row's own lifetime is independent (BR-007) - this only
+    /// repoints/clears which row is "current."</summary>
+    public void AttachProof(Guid proofFileId) => ProofFileId = proofFileId;
+
+    public void RemoveProof() => ProofFileId = null;
 }

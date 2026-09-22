@@ -53,6 +53,7 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
 
     public DbSet<Inventory.Domain.Distribution.Distribution> Distributions => Set<Inventory.Domain.Distribution.Distribution>();
     public DbSet<DistributionItem> DistributionItems => Set<DistributionItem>();
+    public DbSet<DistributionProofFile> DistributionProofFiles => Set<DistributionProofFile>();
 
     public DbSet<StockTransfer> StockTransfers => Set<StockTransfer>();
     public DbSet<StockTransferItem> StockTransferItems => Set<StockTransferItem>();

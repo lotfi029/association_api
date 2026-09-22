@@ -6,7 +6,6 @@ using BuildingBlocks.Web.Results;
 using Hr.Contracts;
 using Hr.Contracts.Employees;
 using Hr.Domain.Errors;
-using Hr.Infrastructure.Files;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;

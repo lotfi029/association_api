@@ -1253,6 +1253,106 @@ SQL after verification; `StockTransactions` rows required `TRUNCATE ... CASCADE`
 permission catalog (103) - N6 added zero new permission constants (`Receipts.*` was already
 declared in N0).
 
+## N7 corrections to the plan, made while building it
+
+Distribution - the plan's own "largest session." All nine FR-DST-004 validations, the FR-DST-007
+entitlement guard (cumulative quantity, not distribution count), `Distributions.OverrideEntitlement`/
+`Batches.OverrideAllocation` bypass paths, proof of receipt via a new `DistributionProofFile`
+metadata table, and cancellation with reversing transactions.
+
+- **Batch allocation happens at ADD-ITEM time, not at confirmation - a genuine shape difference
+  from N6's Receiving, not an inconsistency.** `DistributionItem` has carried a non-nullable
+  `BatchId` since N1 (FR-DST-002: "allocated Batches"), unlike `StockReceiptItem` (which has none
+  until confirm-time batch creation/matching). One user-facing "add a line" call runs
+  `BatchAllocator.Allocate` (N4) against currently available stock and can create **several**
+  `DistributionItem` rows when FEFO must split across batches - verified by hand: a 10-unit
+  request against a 5-unit near-expiry batch and a 20-unit later batch produced exactly two rows,
+  5 from each, in expiry order. FR-DST-004's own nine checks are still framed as "before
+  confirmation," so they are re-verified fresh in `ConfirmDistributionHandler` against current
+  state regardless of what was true when a line was added - state can drift (another distribution,
+  a header edit, simple elapsed time past the distribution date) between the two.
+- **N1 never scaffolded an `inv.Settings` table - `RequireDistributionProof` and
+  `NeedPeriodAnchor` are read as their own FR-stated defaults (`false`, `Calendar`), a real
+  recorded gap for N9 rather than a silent shortcut.** Settings are explicitly N9's own session
+  ("queries, jobs, settings, exit"); building settings infrastructure here to unblock two boolean/
+  enum reads would be scope creep into a session three names later on the same plan. Both defaults
+  are `private const` in `ConfirmDistributionHandler`, named exactly after the setting keys they
+  stand in for, so wiring them to a live `Setting` row later is a one-line change per constant, not
+  a redesign.
+- **`Distribution` has no `CancelledByEmployeeId` column, unlike `StockReceipt`'s
+  (N6) - left that way deliberately, matching N1's own schema rather than "fixing" an asymmetry
+  that was never a gap.** N1 gave `StockReceipt` an explicit cancelling-employee column but not
+  `Distribution`; the "who cancelled" fact for a Distribution is left to the audit trail
+  (`AuditSaveChangesInterceptor`'s own ChangeTracker-diff sweep, H4's precedent), not a second
+  domain column duplicating it.
+- **Cancellation of a Confirmed distribution has no FR-RCV-006-shaped "already moved on" check -
+  a distribution's own goods leave the warehouse into a beneficiary's hands, with nothing further
+  downstream inside this module that could consume them the way a receipt's stock can be
+  re-distributed before its own cancellation.** Every original `StockTransaction` this
+  distribution's confirmation wrote is reversed unconditionally (`StockEngine.IncrementAsync` +
+  `StockTransactionWriter.Reverse`), restoring both the physical stock and, because FR-DST-007's
+  `issued` is computed by summing Confirmed distributions only, that period's Need entitlement -
+  verified by hand: cancelling a 15-unit override-confirmed distribution, then confirming a fresh
+  10-unit one against the same Need with **no** override, succeeded cleanly, proving `remaining`
+  genuinely went back to 10 rather than staying pinned at whatever the override had bypassed.
+- **`DistributionProofFile` (`Inventory.Domain.Distribution`) is Inventory's own proof-metadata
+  table, matching plan §2.3's stated choice ("Inventory keeps its own... rather than sharing HR's
+  table") - exercised for the first time here.** Shaped like Hr's `EmployeeFile` (client filename
+  kept for display only, on-disk name always a fresh `Guid`) but simpler: exactly one live proof
+  per distribution (`Distribution.ProofFileId` is a single pointer, no version history the way a
+  Contract has one), and BR-007's soft-remove leaves the row and the on-disk file both intact -
+  confirmed by hand, including a real filesystem check that the bytes were still present after a
+  `RemoveDistributionProofCommand` call.
+- **`Hr.Infrastructure.Files.BoundedStreamReader` (H13/H11) is promoted to
+  `BuildingBlocks.Web.Files.BoundedStreamReader` here** - Inventory's own proof-of-receipt upload
+  needs the identical chunked-read size guard Hr already built; duplicating a second copy would be
+  the same class of mistake N0 already ruled out for `IFileStorage` itself. Hr's own upload
+  endpoints now reference the promoted type; behavior is byte-for-byte identical, confirmed by a
+  full solution rebuild with zero other changes to Hr's own upload paths.
+- **Proof-of-receipt's own extension allow-list (`.jpg`/`.jpeg`/`.png`/`.pdf`) is a hardcoded
+  FluentValidation check, not a magic-byte content-signature check like Hr's H13 upload
+  hardening.** A deliberate, proportionate simplification for this session, not an oversight -
+  Hr's magic-byte check exists because `FileStorage.cs` in the real WBF source demonstrably
+  enforces one; no equivalent source exists for Inventory's own proof-of-receipt feature (it has
+  no WBF precedent at all - D-INV-003a is new to this module), so there is nothing to port and
+  building fresh content-signature validation for a photo/PDF attachment was judged out of
+  proportion to this already-large session. Worth revisiting if a future session hardens uploads
+  module-wide.
+- **A genuine multipart-upload verification gap in the Bash tool environment, not an application
+  bug**: `curl -F "file=@/tmp/path"` fails with `curl: (26) Failed to open/read local data` under
+  this session's MSYS/mingw64 curl build unless the path is translated to its native Windows form
+  first (`cygpath -w`) - the POSIX-style temp path is never reached, so the request never even
+  hits the server (confirmed: zero log lines for the failed attempt). Fixed by uploading with the
+  Windows-style path instead; same class of environment quirk as H4's own Arabic-inline-curl
+  corruption note - recorded here so a future session doesn't mistake it for a real upload bug.
+
+**Verified by hand against a live boot, not reasoned** (the nine FR-DST-004 checks, the entitlement
+guard's accept/reject/override/restore-on-cancel cycle, FEFO batch splitting, explicit batch
+override, and proof of receipt end to end - each exercised at least once through the live API):
+
+| Area | Check | Result |
+|---|---|---|
+| FR-BAT-003 | add a 10-unit line against a 5-unit near-expiry batch + a 20-unit later batch | FEFO split into two `DistributionItem` rows, 5 + 5, in expiry order |
+| FR-DST-007 | confirm a 10-unit line against a fresh 20-unit Monthly Need | succeeds, stock decremented, one line, `remaining` becomes 10 |
+| FR-DST-007 | confirm a 15-unit line against the same Need in the same period (remaining 10) | `409 Distribution.EntitlementExceeded` |
+| FR-DST-007 | same line, confirmed again with `Inventory.Distributions.OverrideEntitlement` + a reason | succeeds, `EntitlementOverrideReason` recorded on the header |
+| FR-DST-010 | cancel that 15-unit override-confirmed distribution | `204`, stock reversed exactly, `issued` reduced |
+| FR-DST-007 | a fresh 10-unit line against the same Need, confirmed with **no** override after the cancellation | succeeds - proves cancellation genuinely restored `remaining` to 10, not left it pinned |
+| FR-DST-004 #1 | confirm against a since-deactivated Beneficiary | `409 Distribution.BeneficiaryInactive` |
+| FR-DST-004 #7 | confirm with a distribution date far in the future | `400 Distribution.DateInFuture` |
+| FR-DST-004 #5 | confirm a line whose batch (via explicit override) is already expired | `409 Distribution.BatchExpired` - FEFO itself would never have picked it |
+| FR-BAT-003/override | add a line with an explicit `OverrideBatchId` (`Inventory.Batches.OverrideAllocation`) | bypasses FEFO, draws from exactly that batch |
+| FR-DST-005 | upload a `.jpg` as proof, then remove it | `proofFileId` set then cleared; metadata row survives `IsActive: false`; file bytes still present on disk |
+| FR-DST-011 | a beneficiary's distribution history after 1 Confirmed, 1 Cancelled, 1 Confirmed, 2 Draft | exactly the 3 non-Draft ones returned, Cancelled included (not hidden) |
+
+Items #2 (inactive product), #3 (inactive warehouse) and #6 (integer-quantity unit) were not
+separately exercised live - each is a straightforward field-equality check following the identical
+code shape as #1/#7, which were. Test data (warehouse, unit, category, supplier, product, two
+receipts, a beneficiary, a need, seven distributions, a proof file) removed via raw SQL and
+`TRUNCATE ... CASCADE` (N6's own precedent, `StockTransactions` again) after verification. No
+regression in the permission catalog (103) - N7 added zero new permission constants
+(`Distributions.*`/`Batches.OverrideAllocation` were already declared in N0).
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

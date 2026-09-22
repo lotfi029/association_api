@@ -3389,3 +3389,53 @@ re-confirming N1's own claim). No regression in the permission catalog (103) - N
 permission constants.
 
 N7 (distribution, the plan's own "largest session") is next.
+
+## N7 - distribution
+
+**Scope:** All nine FR-DST-004 validations, the FR-DST-007 entitlement guard, override paths for
+both entitlement and batch allocation, proof of receipt via a new `DistributionProofFile` table,
+and cancellation with reversing transactions. Full reasoning in `CLAUDE.md`'s own N7 section.
+
+Batch allocation happens at ADD-ITEM time here, not at confirmation like N6's Receiving - a real
+shape difference, not an inconsistency: `DistributionItem` has carried a non-nullable `BatchId`
+since N1 (FR-DST-002), so one user-facing line can become several rows when FEFO must split across
+batches. Verified by hand: a 10-unit request against a 5-unit near-expiry batch and a 20-unit
+later one produced exactly two rows, 5 from each, in expiry order. FR-DST-004's nine checks are
+still re-verified fresh at confirmation regardless, since state can drift after a line is added.
+
+N1 never scaffolded an `inv.Settings` table (settings are N9's own session) - `RequireDistributionProof`
+and `NeedPeriodAnchor` are read as their FR-stated defaults, a recorded gap for N9 rather than a
+shortcut. `Distribution` has no `CancelledByEmployeeId`, unlike `StockReceipt` - N1's own schema
+asymmetry, left alone rather than "fixed," with "who cancelled" left to the audit trail. Cancellation
+has no "already moved on" check the way N6's receipt cancellation does, since a distribution's own
+goods leave the warehouse with nothing downstream in this module able to consume them first -
+every original transaction reverses unconditionally.
+
+`DistributionProofFile` is Inventory's own proof-metadata table (plan §2.3's stated choice),
+shaped like Hr's `EmployeeFile` but simpler (one live proof per distribution, no version history).
+`Hr.Infrastructure.Files.BoundedStreamReader` was promoted to `BuildingBlocks.Web.Files` for this -
+Inventory's own upload needed the identical chunked-read guard, and duplicating it would repeat
+the exact mistake N0 already ruled out for `IFileStorage`. Proof's own extension allow-list is a
+plain FluentValidation check, not Hr's magic-byte content-signature check - a deliberate,
+proportionate simplification, since D-INV-003a has no WBF source to port a signature check from.
+
+**Verified by hand, the full entitlement guard cycle plus the other eight FR-DST-004 checks**
+(full table in `CLAUDE.md`'s N7 section): FEFO split across two batches; a 10-unit confirmation
+against a fresh 20-unit Need entitlement succeeding; a 15-unit line in the same period rejected;
+the same line confirmed with `OverrideEntitlement` and a reason succeeding, recorded on the
+header; cancelling that override-confirmed distribution reversing stock; a **fresh, non-overridden**
+10-unit confirmation succeeding afterward - proving cancellation genuinely restored `remaining`
+rather than leaving it pinned; an inactive-beneficiary rejection; a future-date rejection; an
+explicitly-overridden expired-batch rejection at confirmation (FEFO itself would never have picked
+it); explicit batch override bypassing FEFO; proof upload/removal with the metadata row surviving
+and the file bytes still present on disk afterward; and a beneficiary's distribution history
+correctly including a Cancelled entry (not hiding it) while excluding Drafts.
+
+A genuine Bash-tool-environment quirk, not an application bug, found and worked around: `curl -F
+"file=@<posix-path>"` fails silently under this session's MSYS/mingw64 curl build unless the path
+is translated to native Windows form first (`cygpath -w`) - the request never reaches the server.
+Recorded alongside H4's own Arabic-inline-curl corruption note as the same class of environment
+gotcha. Test data removed via raw SQL and `TRUNCATE ... CASCADE` (N6's own precedent). No
+regression in the permission catalog (103) - N7 added zero new permission constants.
+
+N8 (transfers, returns, adjustments) is next.

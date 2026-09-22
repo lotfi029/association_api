@@ -9,7 +9,8 @@ namespace Hr.Application.Features.Employees;
 /// <summary>
 /// H13's purpose-specific checks, run on already-fully-read bytes (the endpoint's own bounded,
 /// chunked copy has already enforced the outer hard cap by the time a handler sees them - see
-/// <c>Hr.Infrastructure.Files.BoundedStreamReader</c>). Confirmed against Association's real
+/// <c>BuildingBlocks.Web.Files.BoundedStreamReader</c>, promoted there at N7 for Inventory's own
+/// proof-of-receipt upload to share). Confirmed against Association's real
 /// <c>EmployeeFileService.cs</c>/<c>FileStorage.cs</c> by a dedicated H13 research pass, not
 /// assumed from the FR docs:
 /// <list type="bullet">

@@ -1,0 +1,116 @@
+using BuildingBlocks.Messaging;
+using BuildingBlocks.Web;
+using BuildingBlocks.Web.Authorization;
+using BuildingBlocks.Web.Files;
+using BuildingBlocks.Web.Results;
+using Inventory.Contracts;
+using Inventory.Contracts.Distribution;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Options;
+using SharedKernel;
+
+namespace Inventory.Infrastructure.Endpoints;
+
+internal sealed class DistributionEndpoints : IEndpoint
+{
+    public void MapEndpoint(IEndpointRouteBuilder app)
+    {
+        RouteGroupBuilder distributions = app.MapGroup("/api/inventory/distributions").WithTags("Inventory.Distributions");
+
+        distributions.MapGet("/", async (
+            IQueryHandler<GetDistributionsQuery, IReadOnlyList<DistributionSummary>> handler, CancellationToken ct,
+            Guid? warehouseId = null, Guid? beneficiaryId = null, string? status = null) =>
+        {
+            Result<IReadOnlyList<DistributionSummary>> result = await handler.HandleAsync(new GetDistributionsQuery(warehouseId, beneficiaryId, status), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Distributions.View);
+
+        distributions.MapGet("/{id:guid}", async (
+            Guid id, IQueryHandler<GetDistributionQuery, DistributionDetail> handler, CancellationToken ct) =>
+        {
+            Result<DistributionDetail> result = await handler.HandleAsync(new GetDistributionQuery(id), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Distributions.View);
+
+        distributions.MapGet("/by-beneficiary/{beneficiaryId:guid}", async (
+            Guid beneficiaryId, IQueryHandler<GetBeneficiaryDistributionHistoryQuery, IReadOnlyList<DistributionSummary>> handler, CancellationToken ct) =>
+        {
+            Result<IReadOnlyList<DistributionSummary>> result = await handler.HandleAsync(new GetBeneficiaryDistributionHistoryQuery(beneficiaryId), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Distributions.View);
+
+        distributions.MapPost("/", async (
+            CreateDistributionCommand command, ICommandHandler<CreateDistributionCommand, Guid> handler, CancellationToken ct) =>
+        {
+            Result<Guid> result = await handler.HandleAsync(command, ct);
+            return result.Match(id => Results.Created($"/api/inventory/distributions/{id}", new { id }), r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Distributions.Create);
+
+        distributions.MapPut("/{id:guid}", async (
+            Guid id, UpdateDistributionHeaderRequest request, ICommandHandler<UpdateDistributionHeaderCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new UpdateDistributionHeaderCommand(id, request.BeneficiaryId, request.WarehouseId, request.DistributionDate, request.Notes), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Distributions.Update);
+
+        distributions.MapPost("/{id:guid}/items", async (
+            Guid id, AddDistributionItemRequest request, ICommandHandler<AddDistributionItemCommand, IReadOnlyList<Guid>> handler, CancellationToken ct) =>
+        {
+            Result<IReadOnlyList<Guid>> result = await handler.HandleAsync(new AddDistributionItemCommand(
+                id, request.ProductId, request.Quantity, request.NeedId, request.OverrideBatchId), ct);
+            return result.Match(ids => Results.Ok(new { itemIds = ids }), r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Distributions.Update);
+
+        distributions.MapDelete("/items/{itemId:guid}", async (
+            Guid itemId, ICommandHandler<RemoveDistributionItemCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new RemoveDistributionItemCommand(itemId), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Distributions.Update);
+
+        distributions.MapPut("/{id:guid}/confirm", async (
+            Guid id, ConfirmDistributionRequest? request, ICommandHandler<ConfirmDistributionCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new ConfirmDistributionCommand(id, request?.EntitlementOverrideReason), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Distributions.Confirm);
+
+        distributions.MapPut("/{id:guid}/cancel", async (
+            Guid id, CancelDistributionRequest request, ICommandHandler<CancelDistributionCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new CancelDistributionCommand(id, request.Reason), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Distributions.Cancel);
+
+        distributions.MapPost("/{id:guid}/proof", async (
+            Guid id, IFormFile file, IOptions<FileStorageOptions> fileOptions,
+            ICommandHandler<UploadDistributionProofCommand, Guid> handler, CancellationToken ct) =>
+        {
+            byte[]? content = await BoundedStreamReader.ReadAsync(file.OpenReadStream(), fileOptions.Value.MaxUploadBytes, ct);
+            if (content is null)
+            {
+                return Results.Problem(statusCode: 413, title: "File too large");
+            }
+
+            Result<Guid> result = await handler.HandleAsync(new UploadDistributionProofCommand(id, content, file.FileName), ct);
+            return result.Match(fileId => Results.Ok(new { id = fileId }), r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Distributions.AttachProof).DisableAntiforgery();
+
+        distributions.MapDelete("/{id:guid}/proof", async (
+            Guid id, ICommandHandler<RemoveDistributionProofCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new RemoveDistributionProofCommand(id), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Distributions.AttachProof);
+    }
+
+    private sealed record UpdateDistributionHeaderRequest(Guid BeneficiaryId, Guid WarehouseId, DateOnly DistributionDate, string? Notes);
+
+    private sealed record AddDistributionItemRequest(Guid ProductId, decimal Quantity, Guid? NeedId, Guid? OverrideBatchId);
+
+    private sealed record ConfirmDistributionRequest(string? EntitlementOverrideReason);
+
+    private sealed record CancelDistributionRequest(string Reason);
+}

@@ -1,0 +1,65 @@
+using BuildingBlocks.Messaging;
+using FluentValidation;
+using Inventory.Contracts;
+using Inventory.Contracts.Distribution;
+using Inventory.Domain.Enums;
+using Inventory.Domain.Errors;
+using Inventory.Infrastructure;
+using Inventory.Infrastructure.Access;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Inventory.Application.Features.Distribution;
+
+internal sealed class UpdateDistributionHeaderValidator : AbstractValidator<UpdateDistributionHeaderCommand>
+{
+    public UpdateDistributionHeaderValidator()
+    {
+        RuleFor(c => c.Id).NotEmpty();
+        RuleFor(c => c.BeneficiaryId).NotEmpty();
+        RuleFor(c => c.WarehouseId).NotEmpty();
+        RuleFor(c => c.Notes).MaximumLength(500);
+    }
+}
+
+internal sealed class UpdateDistributionHeaderHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
+    : ICommandHandler<UpdateDistributionHeaderCommand>
+{
+    public async Task<Result> HandleAsync(UpdateDistributionHeaderCommand command, CancellationToken ct = default)
+    {
+        Domain.Distribution.Distribution? distribution = await db.Distributions.FirstOrDefaultAsync(d => d.Id == command.Id, ct);
+        if (distribution is null)
+        {
+            return Result.Failure(DistributionErrors.NotFound);
+        }
+
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, distribution.WarehouseId, ct);
+        if (scope.IsFailure)
+        {
+            return Result.Failure(scope.Error);
+        }
+
+        if (distribution.Status != DistributionStatus.Draft)
+        {
+            return Result.Failure(DistributionErrors.NotDraft);
+        }
+
+        if (command.WarehouseId != distribution.WarehouseId)
+        {
+            Result newScope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, command.WarehouseId, ct);
+            if (newScope.IsFailure)
+            {
+                return Result.Failure(newScope.Error);
+            }
+        }
+
+        if (!await db.Beneficiaries.AnyAsync(b => b.Id == command.BeneficiaryId, ct))
+        {
+            return Result.Failure(DistributionErrors.BeneficiaryNotFound);
+        }
+
+        distribution.UpdateHeader(command.BeneficiaryId, command.WarehouseId, command.DistributionDate, command.Notes);
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}
