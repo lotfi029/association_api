@@ -1,17 +1,15 @@
 using System.ComponentModel.DataAnnotations;
 
-namespace Hr.Infrastructure.Files;
+namespace BuildingBlocks.Web.Files;
 
 /// <summary>
 /// H13. CLAUDE.md's answered questions #4: server disk under a configured root, resolved once at
-/// startup - not the source's own live-editable <c>Files.RootPath</c> Setting row. A filesystem
-/// root is deployment configuration (which disk, which mount), not a business policy an HR admin
-/// tunes at runtime - the same distinction B3 already draws for <c>JwtSettings:Key</c>. The
-/// per-purpose size/extension limits below it in <see cref="Files"/> (Hr.Application) stay
-/// Setting-table-driven, matching the source, because those genuinely are policy an admin might
-/// reasonably change without a redeploy.
+/// startup - not a live-editable Setting row. A filesystem root is deployment configuration (which
+/// disk, which mount), not a business policy an admin tunes at runtime - the same distinction B3
+/// already draws for <c>JwtSettings:Key</c>. Promoted to BuildingBlocks.Web (N0.3) - every module
+/// sharing <see cref="IFileStorage"/> shares this one configured root too.
 /// </summary>
-internal sealed class FileStorageOptions
+public sealed class FileStorageOptions
 {
     public const string SectionName = "FileStorage";
 

@@ -3,11 +3,11 @@ using BuildingBlocks;
 using BuildingBlocks.Access;
 using BuildingBlocks.Outbox;
 using BuildingBlocks.Web;
+using BuildingBlocks.Web.Files;
 using Hr.Contracts;
 using Hr.Domain.Identity;
 using Hr.Infrastructure.Access;
 using Hr.Infrastructure.Authentication;
-using Hr.Infrastructure.Files;
 using Hr.Infrastructure.Seeding;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
@@ -63,7 +63,7 @@ internal sealed class HrModule : IModule
             .Bind(cfg.GetSection(FileStorageOptions.SectionName))
             .ValidateDataAnnotations()
             .ValidateOnStart();
-        services.AddScoped<FileStorage>();
+        services.AddScoped<IFileStorage, FileStorage>();
 
         // The outer, hard multipart cap (Kestrel/the form reader itself refuses an oversized body
         // before any handler code runs) - the endpoint's own BoundedStreamReader chunked copy is

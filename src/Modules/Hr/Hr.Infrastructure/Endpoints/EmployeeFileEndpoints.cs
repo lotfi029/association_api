@@ -1,6 +1,7 @@
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
+using BuildingBlocks.Web.Files;
 using BuildingBlocks.Web.Results;
 using Hr.Contracts;
 using Hr.Contracts.Employees;
@@ -88,7 +89,7 @@ internal sealed class EmployeeFileEndpoints : IEndpoint
         // given) - the magic-byte checks at upload time are prefix-only, so a polyglot with a valid
         // image header could otherwise render inline in a browser tab.
         employees.MapGet("/{id:guid}/files/{fileId:guid}/download", async (
-            Guid id, Guid fileId, FileStorage fileStorage,
+            Guid id, Guid fileId, IFileStorage fileStorage,
             IQueryHandler<GetEmployeeFileDownloadQuery, EmployeeFileDownload> handler, CancellationToken ct) =>
         {
             Result<EmployeeFileDownload> result = await handler.HandleAsync(new GetEmployeeFileDownloadQuery(id, fileId), ct);
