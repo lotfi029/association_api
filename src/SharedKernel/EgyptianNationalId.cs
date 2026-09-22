@@ -1,6 +1,6 @@
 using System.Collections.Frozen;
 
-namespace Hr.Domain.Identity;
+namespace SharedKernel;
 
 /// <summary>
 /// What <see cref="EgyptianNationalId.TryParse"/> recovers from a well-formed 14-digit id:
@@ -8,12 +8,14 @@ namespace Hr.Domain.Identity;
 /// is never persisted; <see cref="GovernorateCode"/> is kept for completeness even though nothing
 /// consumes it yet.
 /// </summary>
-internal readonly record struct NationalIdInfo(DateOnly DateOfBirth, Gender Gender, int GovernorateCode);
+public readonly record struct NationalIdInfo(DateOnly DateOfBirth, Gender Gender, int GovernorateCode);
 
 /// <summary>
-/// Structural validation only (FR-EMP-001) - <c>internal static class</c>, no I/O, the same shape
-/// the deleted <c>LeaveBalanceCalculator</c> (LEAVE-2 removed it) used to have -
-/// <see cref="Hr.Domain.LeaveRequest.Create"/> is its closest surviving equivalent.
+/// Structural validation only (FR-EMP-001) - <c>static class</c>, no I/O. Promoted from
+/// Hr.Domain to SharedKernel (N0.2) - FR-BEN-005 (Inventory's beneficiary date-of-birth
+/// derivation) needs the identical parser Hr already uses, not a second implementation. The
+/// deliberate exception to CLAUDE.md's "SharedKernel frozen at ~9 files" rule: one parser, not
+/// two copies of the same century/checksum arithmetic drifting apart.
 /// <para>
 /// <b>The 14th digit (check digit) is never computed or enforced.</b> Egypt has never officially
 /// published the checksum algorithm; the weighted mod-11 version circulating online is a
@@ -21,7 +23,7 @@ internal readonly record struct NationalIdInfo(DateOnly DateOfBirth, Gender Gend
 /// would reject real, valid ids a clerk is certain are right.
 /// </para>
 /// </summary>
-internal static class EgyptianNationalId
+public static class EgyptianNationalId
 {
     private const int Length = 14;
 

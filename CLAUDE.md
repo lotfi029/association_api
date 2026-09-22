@@ -52,7 +52,11 @@ Architectural, from `dms-modular`:
 - Every contract that returns one thing also returns many. No exceptions.
 - Only `Hr.Contracts` types are public.
 - Four projects per module. Never three.
-- `SharedKernel` is frozen at ~9 files.
+- `SharedKernel` is frozen at ~9 files. **Exception (N0.2):** `EgyptianNationalId`/
+  `NationalIdInfo`/`Gender` (3 files) moved here from `Hr.Domain` - Inventory's beneficiary
+  date-of-birth derivation (FR-BEN-005) needs the identical parser Hr already uses, not a second
+  implementation. One parser, not two copies of the same century/checksum arithmetic drifting
+  apart.
 - Authorization order: route claims (403) -> scope decorator (404) -> aggregate state (409).
 - Command and query records live in `Hr.Contracts`, not `Hr.Application` - endpoints must name them.
 - Feature folder = `Features/<Noun>/<Verb>/`, validator and handler in one file.
