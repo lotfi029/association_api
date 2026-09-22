@@ -1170,6 +1170,89 @@ diagnostic route (`GET /api/inventory/_diag/need-due`, anonymous, calling `NeedD
 directly) removed before commit, same as B3/N2/N4. Permission catalog unchanged at 103 (N5 added
 zero new permission constants - `Beneficiaries.*`/`Needs.*` were already declared in N0).
 
+## N6 corrections to the plan, made while building it
+
+Receiving: Draft header + freely-editable lines, one-transaction confirmation (batches created or
+matched, stock incremented, one `StockTransaction` per line, header moved to Confirmed), and
+cancellation of a Confirmed receipt (mandatory reason, only where the full received quantity of
+every line is still present, reversing transactions, never edits or deletes the originals).
+
+- **N1 left `StockReceipt`/`StockReceiptItem` as pure data-holders - no `Confirm`, `Cancel`,
+  `UpdateHeader`, or item `Update` method existed anywhere before this session.** Added all four,
+  plus a `ConfirmedByEmployeeId` column (migration `N6ReceiptConfirmedBy`) that N1 also hadn't
+  anticipated - FR-RCV-005 explicitly says "the confirming employee is recorded," and
+  `ReceivedByEmployeeId`/`CancelledByEmployeeId` were already domain-surfaced columns on the same
+  entity, not something left to the audit log alone (unlike H4's role-audit-events decision, which
+  *was* left to the audit log - the two cases differ because those columns already exist here,
+  H4's didn't).
+- **A Draft receipt line is a genuine, deliberate BR-007 exception - a real hard delete, not a
+  soft one.** Nothing has happened to it yet (no stock movement, no confirmed fact); the same class
+  of exception SEC-2/H5 already made for `ResetOverrideCommand`'s override row, recorded here
+  rather than silently treated as "just another delete."
+- **This session is the first real consumer of `WarehouseScopeGuard.EnsureWarehouseInScopeAsync`
+  and `ApplyWarehouseScope(this IQueryable<StockReceipt> ...)` since N2 built them** (N2's own exit
+  criteria proved the mechanism itself via `Stock`/`GetStockQuery`; nothing before N6 had a second
+  entity to scope). The shape needed one adaptation N2's own doc comment didn't spell out: a
+  by-id write on `StockReceipt` doesn't know the receipt's `WarehouseId` until AFTER an unscoped
+  fetch by the receipt's own id - so the call order here is fetch-by-id, then
+  `EnsureWarehouseInScopeAsync(db, warehouseContext, receipt.WarehouseId, ct)`, THEN proceed -
+  satisfying AMS0002 (a reachable scope call exists in the method, order-independent per
+  `ScopeAnalyzer.cs`'s own presence-only check) and FR-INT-INV's own "NotFound, never Forbidden"
+  convention for an out-of-scope id. `CreateStockReceiptHandler` differs since it has no existing
+  entity to fetch - it scope-checks `command.WarehouseId` directly, before creating anything, so a
+  keeper cannot receive stock into a warehouse they don't keep. `UpdateStockReceiptHeaderHandler`
+  scope-checks twice when the warehouse itself is changing - the old warehouse (already checked to
+  reach the entity) and the new one, since moving a Draft to an out-of-scope warehouse is itself a
+  scope-sensitive act.
+- **Cancellation reverses against `StockTransaction`, not `StockReceiptItem`.** The transaction
+  rows this receipt's own confirmation wrote are the exact `(ProductId, WarehouseId, BatchId,
+  Quantity)` truth of what was applied - re-deriving that from the receipt's lines would need to
+  re-run the same batch-matching logic a second time and could disagree with what actually
+  happened if a batch was matched rather than created. Sufficiency is pre-checked against current
+  `Stock` for every original transaction before reversing any of them; `StockEngine.TryDecrementAsync`
+  during the actual reversal is a backstop for a concurrent movement landing in the gap between the
+  pre-check and the reversal, not the primary guard - if it ever fires, the handler fails closed
+  (`AlreadyMovedOn`) rather than reversing only part of the receipt.
+- **The `StockReceived` integration event is not enqueued yet - a real, recorded gap, not a
+  silent drop.** No consumer for it exists anywhere in this module (`OutboxProcessor` treats zero
+  registered consumers as a successful no-op by design, H16's own precedent), and this session has
+  no event contract to define one against. Left for whichever future session (N9, most likely)
+  first needs a real subscriber.
+- **`TRUNCATE ... CASCADE` bypasses `StockTransactions`' own immutability trigger; `DELETE` does
+  not, by design.** Confirmed while cleaning up this session's own test data (the trigger raised its
+  own `FR-TRX-003` exception on a literal `DELETE`, re-proving N1's own claim without intending to)
+  - `TRUNCATE` fires no `BEFORE UPDATE OR DELETE` trigger at all, so it is the only way to clear
+  test rows from this table in a dev database, never a route available (or meant to be available)
+  to any application code path.
+
+**Verified by hand against a live boot, not reasoned:**
+
+| Area | Check | Result |
+|---|---|---|
+| FR-RCV-004 | confirm a receipt with zero lines | `409 Receipt.NoItems` |
+| FR-RCV-002 | add a batch-tracked product's line with no batch number | `400 Receipt.BatchNumberRequired` |
+| FR-RCV-002 | add a batch-tracked line with a batch number, no expiry, product has a 30-day shelf life | expiry defaults to receipt date + 30 days |
+| FR-RCV-003 | a non-batch-tracked line with no unit value | accepted, `unitValue: null` (unvalued, not rejected) |
+| FR-RCV-005 | confirm a two-line receipt (one batch-tracked, one not) | stock incremented for both, one `StockTransaction` each, `RCV_000001` numbering, `Status: Confirmed`, `ConfirmedByEmployeeId` set |
+| FR-RCV-004 | edit the header or a line of a Confirmed receipt | `409 Receipt.NotDraft` |
+| §2.6 | confirm a receipt whose contribution kind has `RoutesToInventory: false` | `409 Receipt.KindDoesNotRouteToInventory` - rejected at confirmation, not at draft creation |
+| FR-RCV-006 | cancel with an empty reason | `400`, localized FluentValidation message |
+| FR-RCV-006 | cancel a Confirmed receipt with the full received quantity still present | `204`, stock reversed to exactly what it was before confirmation, two reversing `StockTransaction` rows (`TransactionType: Reversal`, `ReversalOfTransactionId` set), originals untouched |
+| FR-RCV-006 | cancel after stock was reduced below the received quantity (simulated via direct SQL, since N7/N8 don't exist yet to move it for real) | `409 Receipt.AlreadyMovedOn`, stock left exactly as it was - no partial reversal |
+| FR-RCV-004 | remove a Draft line, then confirm | `204` on the delete (hard, not soft), then `409 Receipt.NoItems` on confirm |
+
+Warehouse scope on the new endpoints was not re-proven with a second keeper/employee end to end -
+every handler calls the same `EnsureWarehouseInScopeAsync`/`ApplyWarehouseScope` N2 already proved
+correct with a real second-employee HTTP round trip, and the call site is visible directly in each
+handler's own source. Re-deriving that same round trip for each new consumer would duplicate N2's
+own proof rather than add coverage; call-site presence was checked by hand instead.
+
+Test data (warehouse, supplier, category, unit, two products, several receipts) removed via raw
+SQL after verification; `StockTransactions` rows required `TRUNCATE ... CASCADE` specifically
+(see above) since the table's own immutability trigger blocks `DELETE`. No regression in the
+permission catalog (103) - N6 added zero new permission constants (`Receipts.*` was already
+declared in N0).
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

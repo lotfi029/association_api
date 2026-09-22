@@ -49,4 +49,20 @@ internal sealed class StockReceiptItem : Entity, IAuditable
 
         return new StockReceiptItem(receiptId, productId, quantity, batchNumber, expiryDate, unitValue, notes);
     }
+
+    /// <summary>FR-RCV-004: a Draft line is freely editable - the handler checks the parent
+    /// receipt's own <c>Status</c> before calling this.</summary>
+    public void Update(decimal quantity, string? batchNumber, DateOnly? expiryDate, decimal? unitValue, string? notes)
+    {
+        if (quantity <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity must be positive.");
+        }
+
+        Quantity = quantity;
+        BatchNumber = batchNumber;
+        ExpiryDate = expiryDate;
+        UnitValue = unitValue;
+        Notes = notes;
+    }
 }

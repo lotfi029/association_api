@@ -893,6 +893,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("CancelledByEmployeeId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("ConfirmedByEmployeeId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("ContributionKindId")
                         .HasColumnType("uuid");
 

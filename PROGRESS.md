@@ -3335,3 +3335,57 @@ soft-delete endpoint. No regression in the permission catalog (103) - N5 added z
 constants, since `Beneficiaries.*`/`Needs.*` were already declared in N0.
 
 N6 (receiving) is next.
+
+## N6 - receiving
+
+**Scope:** Draft header + freely-editable lines (`RCV_000001` numbering), one-transaction
+confirmation (batches created or matched, stock incremented, one `StockTransaction` per line),
+cancellation of a Confirmed receipt (mandatory reason, only where the full received quantity is
+still present, reversing transactions). Full reasoning in `CLAUDE.md`'s own N6 section.
+
+N1 had scaffolded `StockReceipt`/`StockReceiptItem` as pure data-holders with no state-transition
+or update methods at all - this session added `Confirm`/`Cancel`/`UpdateHeader` and the item's own
+`Update`, plus a `ConfirmedByEmployeeId` column (migration `N6ReceiptConfirmedBy`) FR-RCV-005
+requires but N1 hadn't added. A Draft line's removal is a deliberate, real hard delete - the same
+class of BR-007 exception SEC-2/H5 already made for a permission override's reset, since nothing
+has happened to an unconfirmed line yet.
+
+This is the first session to actually call `WarehouseScopeGuard.EnsureWarehouseInScopeAsync`/
+`ApplyWarehouseScope(StockReceipt)` for real - N2 built both and proved the underlying mechanism
+with `Stock`/`GetStockQuery`, but nothing needed a second scoped entity until now. The one real
+adaptation: a by-id write on `StockReceipt` doesn't know the receipt's own warehouse until after an
+unscoped fetch by id, so the call order is fetch-then-scope-check rather than scope-check-then-fetch
+- still satisfies AMS0002 (a presence check, not an ordering check) and the module's own
+"NotFound, never Forbidden" convention for out-of-scope ids.
+
+Cancellation reverses against the receipt's own `StockTransaction` rows (the exact quantities
+confirmation actually applied), not against `StockReceiptItem` (which would need re-running batch
+matching a second time and could disagree with what really happened). Sufficiency is pre-checked
+against current `Stock` for every original transaction before reversing any of them;
+`StockEngine.TryDecrementAsync` during the actual reversal is a concurrency backstop, not the
+primary guard - a failure there fails the whole cancellation closed rather than reversing part of
+a receipt.
+
+**Verified by hand, all cases from the plan's own exit criteria plus the validation paths FR-RCV-002/
+003 name** (full table in `CLAUDE.md`'s N6 section): zero-line confirmation rejected; a batch-tracked
+line without a batch number rejected; shelf-life-derived expiry default; an unvalued
+non-batch-tracked line accepted (not rejected); a two-line confirmation incrementing stock and
+writing one transaction per line; editing a Confirmed receipt rejected; a Money-kind receipt
+rejected at confirmation (not at draft creation); cancellation with an empty reason rejected;
+a full cancellation reversing stock exactly and leaving the original transactions untouched; a
+cancellation attempt after stock was already reduced below the received quantity (simulated via
+direct SQL, since N7/N8 don't exist yet to move it for real) rejected with no partial effect; a
+removed Draft line making the receipt correctly un-confirmable again.
+
+Warehouse scope on the new endpoints was checked by code review (the call site is visible in every
+handler) rather than re-proven with a second keeper end to end - that would duplicate N2's own
+already-proven mechanism rather than add coverage.
+
+A real, useful discovery made while cleaning up test data: `StockTransactions`' own immutability
+trigger (N1) blocks `DELETE` but not `TRUNCATE` - `TRUNCATE ... CASCADE` was the only way to clear
+test rows from that table, never a route available to application code (the trigger genuinely
+re-fired its own `FR-TRX-003` exception on a literal `DELETE` attempt during cleanup, incidentally
+re-confirming N1's own claim). No regression in the permission catalog (103) - N6 added zero new
+permission constants.
+
+N7 (distribution, the plan's own "largest session") is next.

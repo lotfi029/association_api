@@ -37,6 +37,7 @@ internal sealed class StockReceipt : Entity, IAuditable
     public string? ReferenceNumber { get; private set; }
     public ReceiptStatus Status { get; private set; }
     public Guid ReceivedByEmployeeId { get; private set; }
+    public Guid? ConfirmedByEmployeeId { get; private set; }
     public Guid? CancelledByEmployeeId { get; private set; }
     public string? CancelReason { get; private set; }
     public string? Notes { get; private set; }
@@ -68,5 +69,63 @@ internal sealed class StockReceipt : Entity, IAuditable
         }
 
         return new StockReceipt(receiptNumber, supplierId, warehouseId, contributionKindId, receiptDate, referenceNumber, receivedByEmployeeId, notes);
+    }
+
+    /// <summary>FR-RCV-004: a Draft header is freely editable. The caller (handler) checks
+    /// <see cref="Status"/> before calling this - not re-checked here, matching this module's own
+    /// established shape (<c>Beneficiary.Update</c>, <c>Supplier.Update</c>) of leaving state-guard
+    /// checks to the handler, which already has the richer context (permission, scope) to produce
+    /// the right error.</summary>
+    public void UpdateHeader(Guid supplierId, Guid warehouseId, Guid contributionKindId, DateOnly receiptDate, string? referenceNumber, string? notes)
+    {
+        if (supplierId == Guid.Empty)
+        {
+            throw new ArgumentException("Supplier id is required.", nameof(supplierId));
+        }
+
+        if (warehouseId == Guid.Empty)
+        {
+            throw new ArgumentException("Warehouse id is required.", nameof(warehouseId));
+        }
+
+        if (contributionKindId == Guid.Empty)
+        {
+            throw new ArgumentException("Contribution kind id is required.", nameof(contributionKindId));
+        }
+
+        SupplierId = supplierId;
+        WarehouseId = warehouseId;
+        ContributionKindId = contributionKindId;
+        ReceiptDate = receiptDate;
+        ReferenceNumber = referenceNumber;
+        Notes = notes;
+    }
+
+    /// <summary>FR-RCV-005. The handler owns the one-transaction batch/stock/ledger work; this
+    /// method only records the header's own side of confirmation.</summary>
+    public void Confirm(Guid confirmedByEmployeeId)
+    {
+        if (confirmedByEmployeeId == Guid.Empty)
+        {
+            throw new ArgumentException("Confirming employee id is required.", nameof(confirmedByEmployeeId));
+        }
+
+        Status = ReceiptStatus.Confirmed;
+        ConfirmedByEmployeeId = confirmedByEmployeeId;
+    }
+
+    /// <summary>FR-RCV-006: mandatory reason, terminal.</summary>
+    public void Cancel(Guid cancelledByEmployeeId, string reason)
+    {
+        if (cancelledByEmployeeId == Guid.Empty)
+        {
+            throw new ArgumentException("Cancelling employee id is required.", nameof(cancelledByEmployeeId));
+        }
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+
+        Status = ReceiptStatus.Cancelled;
+        CancelledByEmployeeId = cancelledByEmployeeId;
+        CancelReason = reason;
     }
 }

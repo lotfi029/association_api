@@ -1,0 +1,91 @@
+using BuildingBlocks;
+using BuildingBlocks.Messaging;
+using FluentValidation;
+using Inventory.Contracts;
+using Inventory.Contracts.Receiving;
+using Inventory.Domain.Enums;
+using Inventory.Domain.Errors;
+using Inventory.Domain.Receiving;
+using Inventory.Domain.Stock;
+using Inventory.Infrastructure;
+using Inventory.Infrastructure.Access;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Inventory.Application.Features.Receiving;
+
+internal sealed class CancelStockReceiptValidator : AbstractValidator<CancelStockReceiptCommand>
+{
+    public CancelStockReceiptValidator()
+    {
+        RuleFor(c => c.Id).NotEmpty();
+        RuleFor(c => c.Reason).NotEmpty().MaximumLength(500);
+    }
+}
+
+/// <summary>Inventory.Receipts.Cancel. FR-RCV-006: only where the full received quantity of
+/// every line this receipt created is still present in the warehouse - checked against
+/// <see cref="StockTransaction"/>, not <see cref="StockReceiptItem"/>, since the transaction rows
+/// are the exact <c>(ProductId, WarehouseId, BatchId, Quantity)</c> truth of what confirmation
+/// actually applied. Writes reversing transactions (<see cref="StockTransactionWriter.Reverse"/>);
+/// never edits or deletes the originals (BR-INV-017/FR-TRX-003).</summary>
+internal sealed class CancelStockReceiptHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider)
+    : ICommandHandler<CancelStockReceiptCommand>
+{
+    public async Task<Result> HandleAsync(CancelStockReceiptCommand command, CancellationToken ct = default)
+    {
+        StockReceipt? receipt = await db.StockReceipts.FirstOrDefaultAsync(r => r.Id == command.Id, ct);
+        if (receipt is null)
+        {
+            return Result.Failure(ReceivingErrors.NotFound);
+        }
+
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, receipt.WarehouseId, ct);
+        if (scope.IsFailure)
+        {
+            return Result.Failure(scope.Error);
+        }
+
+        if (receipt.Status != ReceiptStatus.Confirmed)
+        {
+            return Result.Failure(ReceivingErrors.NotConfirmed);
+        }
+
+        List<StockTransaction> original = await db.StockTransactions
+            .Where(t => t.SourceDocumentType == nameof(StockReceipt) && t.SourceDocumentId == receipt.Id && t.TransactionType == StockTransactionType.Receipt)
+            .ToListAsync(ct);
+
+        foreach (StockTransaction transaction in original)
+        {
+            decimal available = await db.Stock
+                .Where(s => s.ProductId == transaction.ProductId && s.WarehouseId == transaction.WarehouseId && s.BatchId == transaction.BatchId)
+                .Select(s => s.Quantity)
+                .FirstOrDefaultAsync(ct);
+
+            if (available < transaction.Quantity)
+            {
+                return Result.Failure(ReceivingErrors.AlreadyMovedOn);
+            }
+        }
+
+        var employeeId = Guid.Parse(currentUser.UserId!);
+        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
+
+        foreach (StockTransaction transaction in original)
+        {
+            bool decremented = await StockEngine.TryDecrementAsync(db, transaction.ProductId, transaction.WarehouseId, transaction.BatchId, transaction.Quantity, ct);
+            if (!decremented)
+            {
+                // Backstop: the pre-check above passed but a concurrent movement landed between it
+                // and this decrement - fail closed rather than reverse only part of the receipt.
+                return Result.Failure(ReceivingErrors.AlreadyMovedOn);
+            }
+
+            StockTransactionWriter.Reverse(db, transaction, now, employeeId);
+        }
+
+        receipt.Cancel(employeeId, command.Reason);
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}
