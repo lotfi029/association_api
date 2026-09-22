@@ -19,9 +19,9 @@ internal sealed class ReceivingEndpoints : IEndpoint
 
         receipts.MapGet("/", async (
             IQueryHandler<GetStockReceiptsQuery, IReadOnlyList<StockReceiptSummary>> handler, CancellationToken ct,
-            Guid? warehouseId = null, string? status = null) =>
+            Guid? warehouseId = null, Guid? supplierId = null, string? status = null) =>
         {
-            Result<IReadOnlyList<StockReceiptSummary>> result = await handler.HandleAsync(new GetStockReceiptsQuery(warehouseId, status), ct);
+            Result<IReadOnlyList<StockReceiptSummary>> result = await handler.HandleAsync(new GetStockReceiptsQuery(warehouseId, supplierId, status), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Receipts.View);
 

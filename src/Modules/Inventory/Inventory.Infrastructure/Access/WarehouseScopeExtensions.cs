@@ -5,6 +5,7 @@ using Inventory.Domain.Receiving;
 using Inventory.Domain.Returns;
 using Inventory.Domain.Stock;
 using Inventory.Domain.Transfers;
+using Microsoft.EntityFrameworkCore;
 
 namespace Inventory.Infrastructure.Access;
 
@@ -57,4 +58,68 @@ internal static class WarehouseScopeExtensions
         warehouseContext.HasAllWarehouses
             ? query
             : query.Where(r => warehouseContext.KeptWarehouseIds.Contains(r.WarehouseId));
+
+    // Plan §2.7 (owner change, 2026-09-22): every list/report endpoint takes an optional
+    // warehouseId/supplierId pair, composing WITH ApplyWarehouseScope above (scope narrows first,
+    // an explicit id narrows further within it, never around it) - never a substitute for it.
+    // Written once here, applied at every endpoint, rather than re-implemented per handler.
+
+    public static IQueryable<Stock> ApplyWarehouseFilter(this IQueryable<Stock> query, Guid? warehouseId) =>
+        warehouseId is null ? query : query.Where(s => s.WarehouseId == warehouseId);
+
+    public static IQueryable<StockTransaction> ApplyWarehouseFilter(this IQueryable<StockTransaction> query, Guid? warehouseId) =>
+        warehouseId is null ? query : query.Where(t => t.WarehouseId == warehouseId);
+
+    public static IQueryable<StockReceipt> ApplyWarehouseFilter(this IQueryable<StockReceipt> query, Guid? warehouseId) =>
+        warehouseId is null ? query : query.Where(r => r.WarehouseId == warehouseId);
+
+    public static IQueryable<Distribution> ApplyWarehouseFilter(this IQueryable<Distribution> query, Guid? warehouseId) =>
+        warehouseId is null ? query : query.Where(d => d.WarehouseId == warehouseId);
+
+    /// <summary>Matches EITHER side, same reasoning as <see cref="ApplyWarehouseScope(IQueryable{StockTransfer}, IWarehouseContext)"/>.</summary>
+    public static IQueryable<StockTransfer> ApplyWarehouseFilter(this IQueryable<StockTransfer> query, Guid? warehouseId) =>
+        warehouseId is null
+            ? query
+            : query.Where(t => t.SourceWarehouseId == warehouseId || t.DestinationWarehouseId == warehouseId);
+
+    public static IQueryable<StockAdjustment> ApplyWarehouseFilter(this IQueryable<StockAdjustment> query, Guid? warehouseId) =>
+        warehouseId is null ? query : query.Where(a => a.WarehouseId == warehouseId);
+
+    public static IQueryable<StockReturn> ApplyWarehouseFilter(this IQueryable<StockReturn> query, Guid? warehouseId) =>
+        warehouseId is null ? query : query.Where(r => r.WarehouseId == warehouseId);
+
+    // supplierId (the donor/vendor): filters through the row's own SupplierId where it carries
+    // one directly (StockReceipt, StockReturn), or through the batch's originating supplier
+    // (ProductBatch.SupplierId) where the row only carries a BatchId - Stock and StockTransaction
+    // directly, everything else via its own item table. A batch-join filter needs the DbContext
+    // itself (no second IQueryable is otherwise reachable from an extension method), so those
+    // overloads take one explicitly, matching this module's own established inline-join shape
+    // (e.g. StockReports.cs's own `db.Products.Any(...)` category filters).
+
+    public static IQueryable<Stock> ApplySupplierFilter(this IQueryable<Stock> query, InventoryDbContext db, Guid? supplierId) =>
+        supplierId is null ? query : query.Where(s => db.ProductBatches.Any(b => b.Id == s.BatchId && b.SupplierId == supplierId));
+
+    public static IQueryable<StockTransaction> ApplySupplierFilter(this IQueryable<StockTransaction> query, InventoryDbContext db, Guid? supplierId) =>
+        supplierId is null ? query : query.Where(t => db.ProductBatches.Any(b => b.Id == t.BatchId && b.SupplierId == supplierId));
+
+    public static IQueryable<StockReceipt> ApplySupplierFilter(this IQueryable<StockReceipt> query, Guid? supplierId) =>
+        supplierId is null ? query : query.Where(r => r.SupplierId == supplierId);
+
+    public static IQueryable<Distribution> ApplySupplierFilter(this IQueryable<Distribution> query, InventoryDbContext db, Guid? supplierId) =>
+        supplierId is null
+            ? query
+            : query.Where(d => db.DistributionItems.Any(i => i.DistributionId == d.Id && db.ProductBatches.Any(b => b.Id == i.BatchId && b.SupplierId == supplierId)));
+
+    public static IQueryable<StockTransfer> ApplySupplierFilter(this IQueryable<StockTransfer> query, InventoryDbContext db, Guid? supplierId) =>
+        supplierId is null
+            ? query
+            : query.Where(t => db.StockTransferItems.Any(i => i.TransferId == t.Id && db.ProductBatches.Any(b => b.Id == i.BatchId && b.SupplierId == supplierId)));
+
+    public static IQueryable<StockAdjustment> ApplySupplierFilter(this IQueryable<StockAdjustment> query, InventoryDbContext db, Guid? supplierId) =>
+        supplierId is null
+            ? query
+            : query.Where(a => db.StockAdjustmentItems.Any(i => i.AdjustmentId == a.Id && db.ProductBatches.Any(b => b.Id == i.BatchId && b.SupplierId == supplierId)));
+
+    public static IQueryable<StockReturn> ApplySupplierFilter(this IQueryable<StockReturn> query, Guid? supplierId) =>
+        supplierId is null ? query : query.Where(r => r.SupplierId == supplierId);
 }

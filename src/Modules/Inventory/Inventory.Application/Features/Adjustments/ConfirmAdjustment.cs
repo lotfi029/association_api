@@ -3,11 +3,13 @@ using BuildingBlocks.Messaging;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Adjustments;
+using Inventory.Domain;
 using Inventory.Domain.Adjustments;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
+using Inventory.Infrastructure.Settings;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -19,16 +21,13 @@ internal sealed class ConfirmAdjustmentValidator : AbstractValidator<ConfirmAdju
 }
 
 /// <summary>Inventory.Adjustments.Confirm. FR-ADJ-003: where the adjustment's own total absolute
-/// difference exceeds <c>Inventory.AdjustmentApprovalThreshold</c>, the creating user cannot
-/// confirm it themselves. The threshold is hardcoded to its own FR-stated default (0, "off") -
-/// the same recorded N9 gap as N7's <c>RequireDistributionProof</c>/<c>NeedPeriodAnchor</c>, since
-/// N1 never scaffolded an <c>inv.Settings</c> table and settings are explicitly N9's own
-/// session.</summary>
+/// difference exceeds the real <c>Inventory.AdjustmentApprovalThreshold</c> setting, the creating
+/// user cannot confirm it themselves. N9 update: reads the live setting via
+/// <see cref="InventorySettingsReader"/> - N8's own session hardcoded this to its FR-stated
+/// default (0, "off") since no <c>inv.Settings</c> table existed yet.</summary>
 internal sealed class ConfirmAdjustmentHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider)
     : ICommandHandler<ConfirmAdjustmentCommand>
 {
-    private const decimal AdjustmentApprovalThresholdDefault = 0m;
-
     public async Task<Result> HandleAsync(ConfirmAdjustmentCommand command, CancellationToken ct = default)
     {
         StockAdjustment? adjustment = await db.StockAdjustments.FirstOrDefaultAsync(a => a.Id == command.Id, ct);
@@ -55,8 +54,9 @@ internal sealed class ConfirmAdjustmentHandler(InventoryDbContext db, IWarehouse
         }
 
         var confirmingEmployeeId = Guid.Parse(currentUser.UserId!);
+        decimal threshold = await InventorySettingsReader.GetDecimalAsync(db, SettingKeys.AdjustmentApprovalThreshold, 0m, ct);
         decimal totalAbsoluteDifference = items.Sum(i => Math.Abs(i.CountedQuantity - i.SystemQuantity));
-        bool needsSecondConfirmer = totalAbsoluteDifference > AdjustmentApprovalThresholdDefault;
+        bool needsSecondConfirmer = totalAbsoluteDifference > threshold;
         if (needsSecondConfirmer && adjustment.CreatedByEmployeeId == confirmingEmployeeId)
         {
             return Result.Failure(AdjustmentErrors.CannotConfirmOwnAdjustment);

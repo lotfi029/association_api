@@ -17,12 +17,9 @@ internal sealed class GetStockHandler(InventoryDbContext db, IWarehouseContext w
 {
     public async Task<Result<IReadOnlyList<StockLevelItem>>> HandleAsync(GetStockQuery query, CancellationToken ct = default)
     {
-        IQueryable<Domain.Stock.Stock> stock = db.Stock.ApplyWarehouseScope(warehouseContext);
-
-        if (query.WarehouseId is { } warehouseId)
-        {
-            stock = stock.Where(s => s.WarehouseId == warehouseId);
-        }
+        IQueryable<Domain.Stock.Stock> stock = db.Stock.ApplyWarehouseScope(warehouseContext)
+            .ApplyWarehouseFilter(query.WarehouseId)
+            .ApplySupplierFilter(db, query.SupplierId);
 
         List<StockLevelItem> items = await stock
             .OrderBy(s => s.ProductId)

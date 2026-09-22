@@ -16,12 +16,9 @@ internal sealed class GetStockReceiptsHandler(InventoryDbContext db, IWarehouseC
 {
     public async Task<Result<IReadOnlyList<StockReceiptSummary>>> HandleAsync(GetStockReceiptsQuery query, CancellationToken ct = default)
     {
-        IQueryable<StockReceipt> receipts = db.StockReceipts.ApplyWarehouseScope(warehouseContext);
-
-        if (query.WarehouseId is { } warehouseId)
-        {
-            receipts = receipts.Where(r => r.WarehouseId == warehouseId);
-        }
+        IQueryable<StockReceipt> receipts = db.StockReceipts.ApplyWarehouseScope(warehouseContext)
+            .ApplyWarehouseFilter(query.WarehouseId)
+            .ApplySupplierFilter(query.SupplierId);
 
         if (query.Status is not null && Enum.TryParse(query.Status, out ReceiptStatus status))
         {

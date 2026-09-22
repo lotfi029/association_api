@@ -1,0 +1,163 @@
+using BuildingBlocks.Messaging;
+using Inventory.Contracts;
+using Inventory.Contracts.Reports;
+using Inventory.Domain.Stock;
+using Inventory.Infrastructure;
+using Inventory.Infrastructure.Access;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Inventory.Application.Features.Reports;
+
+/// <summary>FR-RPT-001. <c>ApplyWarehouseScope</c> narrows first, an explicit filter narrows
+/// further within it (plan §2.7's convention, N2's own established shape).</summary>
+internal sealed class GetCurrentStockReportHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
+    : IQueryHandler<GetCurrentStockReportQuery, CurrentStockListPage>
+{
+    public async Task<Result<CurrentStockListPage>> HandleAsync(GetCurrentStockReportQuery query, CancellationToken ct = default)
+    {
+        IQueryable<Domain.Stock.Stock> stock = db.Stock.ApplyWarehouseScope(warehouseContext).AsNoTracking()
+            .ApplyWarehouseFilter(query.WarehouseId);
+
+        if (query.ProductId is { } productId)
+        {
+            stock = stock.Where(s => s.ProductId == productId);
+        }
+
+        if (!query.IncludeZero)
+        {
+            stock = stock.Where(s => s.Quantity > 0);
+        }
+
+        // H17's own lesson (CLAUDE.md): order the raw joined tuple BEFORE the final Select, never
+        // a property read back off an already-projected record - EF Core cannot translate the
+        // latter and this was found only by calling the endpoint, not by a clean build. The batch
+        // is already joined here, so supplierId filters directly against x.b.SupplierId rather
+        // than through the ApplySupplierFilter extension (which exists for callers with no batch
+        // already in scope).
+        int totalCount = await stock
+            .Join(db.ProductBatches.AsNoTracking(), s => s.BatchId, b => b.Id, (s, b) => new { s, b })
+            .Where(x => query.CategoryId == null || db.Products.Any(p => p.Id == x.s.ProductId && p.CategoryId == query.CategoryId))
+            .Where(x => query.SupplierId == null || x.b.SupplierId == query.SupplierId)
+            .CountAsync(ct);
+
+        List<CurrentStockRow> items = await stock
+            .Join(db.ProductBatches.AsNoTracking(), s => s.BatchId, b => b.Id, (s, b) => new { s, b })
+            .Where(x => query.CategoryId == null || db.Products.Any(p => p.Id == x.s.ProductId && p.CategoryId == query.CategoryId))
+            .Where(x => query.SupplierId == null || x.b.SupplierId == query.SupplierId)
+            .OrderBy(x => x.s.ProductId).ThenBy(x => x.s.WarehouseId)
+            .Skip(query.Page * query.PageSize).Take(query.PageSize)
+            .Select(x => new CurrentStockRow(x.s.ProductId, x.s.WarehouseId, x.s.BatchId, x.b.BatchNumber, x.b.ExpiryDate, x.s.Quantity))
+            .ToListAsync(ct);
+
+        return Result.Success(new CurrentStockListPage(items, totalCount));
+    }
+}
+
+/// <summary>FR-RPT-003. Only rows currently below their own minimum - the same comparison
+/// <c>LowStockJob</c> makes, read-only here.</summary>
+internal sealed class GetLowStockReportHandler(InventoryDbContext db, IWarehouseContext warehouseContext) : IQueryHandler<GetLowStockReportQuery, LowStockListPage>
+{
+    public async Task<Result<LowStockListPage>> HandleAsync(GetLowStockReportQuery query, CancellationToken ct = default)
+    {
+        // ProductStockLevel has no ApplyWarehouseScope overload (it isn't one of the seven
+        // warehouse-scoped entities, N2's own list) - scoped here the same way that extension
+        // scopes Stock itself, and db.Stock is read through the real ApplyWarehouseScope call
+        // below so the two stay in lockstep rather than drifting into two different scope checks.
+        IQueryable<Domain.Products.ProductStockLevel> levels = db.ProductStockLevels.AsNoTracking();
+        if (!warehouseContext.HasAllWarehouses)
+        {
+            levels = levels.Where(l => warehouseContext.KeptWarehouseIds.Contains(l.WarehouseId));
+        }
+
+        if (query.WarehouseId is { } warehouseId)
+        {
+            levels = levels.Where(l => l.WarehouseId == warehouseId);
+        }
+
+        // No SupplierId filter - see GetLowStockReportQuery's own doc comment (no batch, no
+        // supplier reference).
+        if (query.CategoryId is { } categoryId)
+        {
+            levels = levels.Where(l => db.Products.Any(p => p.Id == l.ProductId && p.CategoryId == categoryId));
+        }
+
+        // Materialized here, then filtered/ordered/paged in memory - the result set (products
+        // currently below their own minimum) is inherently small, and H17's own lesson (CLAUDE.md)
+        // is that EF Core cannot reliably translate a Where/OrderBy applied to a queryable already
+        // projected into a user-defined record; found only by calling the endpoint, not a clean
+        // build, the exact same way H17's own bug was.
+        IQueryable<Domain.Stock.Stock> scopedStock = db.Stock.ApplyWarehouseScope(warehouseContext);
+        List<LowStockRow> all = await levels
+            .Select(l => new LowStockRow(
+                l.ProductId, l.WarehouseId,
+                scopedStock.Where(s => s.ProductId == l.ProductId && s.WarehouseId == l.WarehouseId).Sum(s => (decimal?)s.Quantity) ?? 0,
+                l.MinimumQuantity))
+            .ToListAsync(ct);
+
+        List<LowStockRow> below = [.. all.Where(r => r.CurrentQuantity < r.MinimumQuantity).OrderBy(r => r.ProductId)];
+        List<LowStockRow> items = [.. below.Skip(query.Page * query.PageSize).Take(query.PageSize)];
+
+        return Result.Success(new LowStockListPage(items, below.Count));
+    }
+}
+
+/// <summary>FR-RPT-004. Only batches that still carry real stock somewhere - the same shape
+/// <c>ExpiryAlertJob</c> uses.</summary>
+internal sealed class GetExpiringStockReportHandler(InventoryDbContext db, IWarehouseContext warehouseContext, TimeProvider timeProvider)
+    : IQueryHandler<GetExpiringStockReportQuery, ExpiringStockListPage>
+{
+    public async Task<Result<ExpiringStockListPage>> HandleAsync(GetExpiringStockReportQuery query, CancellationToken ct = default)
+    {
+        var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+        DateOnly horizon = today.AddDays(query.DaysAhead ?? 30);
+
+        IQueryable<Domain.Stock.Stock> stock = db.Stock.ApplyWarehouseScope(warehouseContext).AsNoTracking().Where(s => s.Quantity > 0)
+            .ApplyWarehouseFilter(query.WarehouseId);
+
+        var joined = stock
+            .Join(db.ProductBatches.AsNoTracking().Where(b => b.ExpiryDate != null && b.ExpiryDate <= horizon), s => s.BatchId, b => b.Id, (s, b) => new { s, b })
+            .Where(x => query.SupplierId == null || x.b.SupplierId == query.SupplierId);
+
+        int totalCount = await joined.CountAsync(ct);
+        List<ExpiringStockRow> items = await joined
+            .OrderBy(x => x.b.ExpiryDate)
+            .Skip(query.Page * query.PageSize).Take(query.PageSize)
+            .Select(x => new ExpiringStockRow(x.b.Id, x.s.ProductId, x.s.WarehouseId, x.b.BatchNumber, x.b.ExpiryDate!.Value, x.s.Quantity))
+            .ToListAsync(ct);
+
+        return Result.Success(new ExpiringStockListPage(items, totalCount));
+    }
+}
+
+/// <summary>FR-RPT-012. A batch's complete transaction history, unscoped by warehouse
+/// deliberately - traceability spans every warehouse a batch ever moved through (the same
+/// reasoning as N7's beneficiary history).</summary>
+#pragma warning disable AMS0002 // Org-wide by design (see the class doc comment) - a batch trace
+// is read by batch id, never narrowed by the caller's own kept warehouses; the same shape as
+// GetBeneficiaryDistributionHistoryHandler (N7).
+internal sealed class GetBatchTraceabilityReportHandler(InventoryDbContext db) : IQueryHandler<GetBatchTraceabilityReportQuery, BatchTraceReport>
+{
+    public async Task<Result<BatchTraceReport>> HandleAsync(GetBatchTraceabilityReportQuery query, CancellationToken ct = default)
+    {
+        Domain.Batches.ProductBatch? batch = query.BatchId is { } batchId
+            ? await db.ProductBatches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == batchId, ct)
+            : query.ProductId is { } productId && query.BatchNumber is not null
+                ? await db.ProductBatches.AsNoTracking().FirstOrDefaultAsync(b => b.ProductId == productId && b.BatchNumber == query.BatchNumber, ct)
+                : null;
+
+        if (batch is null)
+        {
+            return Result.Failure<BatchTraceReport>(Domain.Errors.BatchErrors.NotFound);
+        }
+
+        List<BatchTraceRow> transactions = await db.StockTransactions.AsNoTracking()
+            .Where(t => t.BatchId == batch.Id)
+            .OrderBy(t => t.TransactionDate)
+            .Select(t => new BatchTraceRow(t.TransactionDate, t.TransactionType.ToString(), t.WarehouseId, t.Quantity, t.SourceDocumentType, t.SourceDocumentId, t.EmployeeId))
+            .ToListAsync(ct);
+
+        return Result.Success(new BatchTraceReport(batch.Id, batch.ProductId, batch.BatchNumber, batch.ExpiryDate, transactions));
+    }
+}
+#pragma warning restore AMS0002

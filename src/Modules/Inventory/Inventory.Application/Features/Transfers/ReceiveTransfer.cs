@@ -68,7 +68,11 @@ internal sealed class ReceiveTransferHandler(InventoryDbContext db, IWarehouseCo
         }
 
         List<StockTransferItem> items = await db.StockTransferItems.Where(i => i.TransferId == transfer.Id).ToListAsync(ct);
-        var requestedReceipts = command.Items.ToDictionary(i => i.TransferItemId, i => i.ReceivedQuantity);
+
+        // command.Items is null when the caller omits it entirely - the documented default path
+        // (every line received at its full dispatched quantity, resolved below) - not a validation
+        // failure, so it must not throw on the ToDictionary call itself.
+        var requestedReceipts = (command.Items ?? []).ToDictionary(i => i.TransferItemId, i => i.ReceivedQuantity);
 
         List<(StockTransferItem Item, decimal ReceivedQuantity)> resolved = [];
         bool anyShortfall = false;

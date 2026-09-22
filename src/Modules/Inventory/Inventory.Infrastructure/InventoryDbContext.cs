@@ -64,6 +64,8 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
     public DbSet<StockReturn> StockReturns => Set<StockReturn>();
     public DbSet<StockReturnItem> StockReturnItems => Set<StockReturnItem>();
 
+    public DbSet<Inventory.Domain.Settings.Setting> Settings => Set<Inventory.Domain.Settings.Setting>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

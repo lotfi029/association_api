@@ -9,4 +9,4 @@ public sealed record StockLevelItem(Guid ProductId, Guid WarehouseId, Guid Batch
 /// full stock query surface (filters, paging, the warehouseId/supplierId convention of plan §2.7)
 /// is N9's job; this one query exists now because the scope mechanism has nothing else to prove
 /// itself against yet - N1 shipped an empty table.</summary>
-public sealed record GetStockQuery(Guid? WarehouseId) : IQuery<IReadOnlyList<StockLevelItem>>;
+public sealed record GetStockQuery(Guid? WarehouseId, Guid? SupplierId) : IQuery<IReadOnlyList<StockLevelItem>>;

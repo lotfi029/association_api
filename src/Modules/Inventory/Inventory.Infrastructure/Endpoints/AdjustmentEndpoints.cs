@@ -21,9 +21,9 @@ internal sealed class AdjustmentEndpoints : IEndpoint
 
         adjustments.MapGet("/", async (
             IQueryHandler<GetAdjustmentsQuery, IReadOnlyList<AdjustmentSummary>> handler, CancellationToken ct,
-            Guid? warehouseId = null, string? status = null) =>
+            Guid? warehouseId = null, Guid? supplierId = null, string? status = null) =>
         {
-            Result<IReadOnlyList<AdjustmentSummary>> result = await handler.HandleAsync(new GetAdjustmentsQuery(warehouseId, status), ct);
+            Result<IReadOnlyList<AdjustmentSummary>> result = await handler.HandleAsync(new GetAdjustmentsQuery(warehouseId, supplierId, status), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Adjustments.View);
 

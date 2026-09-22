@@ -15,12 +15,9 @@ internal sealed class GetDistributionsHandler(InventoryDbContext db, IWarehouseC
 {
     public async Task<Result<IReadOnlyList<DistributionSummary>>> HandleAsync(GetDistributionsQuery query, CancellationToken ct = default)
     {
-        IQueryable<Domain.Distribution.Distribution> distributions = db.Distributions.ApplyWarehouseScope(warehouseContext);
-
-        if (query.WarehouseId is { } warehouseId)
-        {
-            distributions = distributions.Where(d => d.WarehouseId == warehouseId);
-        }
+        IQueryable<Domain.Distribution.Distribution> distributions = db.Distributions.ApplyWarehouseScope(warehouseContext)
+            .ApplyWarehouseFilter(query.WarehouseId)
+            .ApplySupplierFilter(db, query.SupplierId);
 
         if (query.BeneficiaryId is { } beneficiaryId)
         {

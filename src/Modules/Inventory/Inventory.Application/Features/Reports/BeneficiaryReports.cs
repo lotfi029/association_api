@@ -1,0 +1,198 @@
+using BuildingBlocks.Messaging;
+using Inventory.Contracts;
+using Inventory.Contracts.Reports;
+using Inventory.Domain.Beneficiaries;
+using Inventory.Domain.Distribution;
+using Inventory.Domain.Enums;
+using Inventory.Infrastructure;
+using Inventory.Infrastructure.Access;
+using Inventory.Infrastructure.Settings;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Inventory.Application.Features.Reports;
+
+/// <summary>FR-RPT-006. Confirmed distributions only, one row per line.</summary>
+internal sealed class GetDistributionReportHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
+    : IQueryHandler<GetDistributionReportQuery, DistributionReportListPage>
+{
+    public async Task<Result<DistributionReportListPage>> HandleAsync(GetDistributionReportQuery query, CancellationToken ct = default)
+    {
+        IQueryable<Domain.Distribution.Distribution> distributions = db.Distributions.ApplyWarehouseScope(warehouseContext).AsNoTracking()
+            .ApplyWarehouseFilter(query.WarehouseId)
+            .ApplySupplierFilter(db, query.SupplierId)
+            .Where(d => d.Status == DistributionStatus.Confirmed);
+
+        if (query.FromDate is { } fromDate)
+        {
+            distributions = distributions.Where(d => d.DistributionDate >= fromDate);
+        }
+
+        if (query.ToDate is { } toDate)
+        {
+            distributions = distributions.Where(d => d.DistributionDate <= toDate);
+        }
+
+        if (query.BeneficiaryId is { } beneficiaryId)
+        {
+            distributions = distributions.Where(d => d.BeneficiaryId == beneficiaryId);
+        }
+
+        // Order on the raw joined tuple before the final Select - EF Core cannot translate an
+        // OrderBy applied to a queryable already projected into a record (H17's own lesson,
+        // CLAUDE.md).
+        var joined = distributions
+            .Join(db.DistributionItems.AsNoTracking(), d => d.Id, i => i.DistributionId, (d, i) => new { d, i })
+            .Where(x => query.ProductId == null || x.i.ProductId == query.ProductId);
+
+        int totalCount = await joined.CountAsync(ct);
+        List<DistributionReportRow> items = await joined
+            .OrderByDescending(x => x.d.DistributionNumber)
+            .Skip(query.Page * query.PageSize).Take(query.PageSize)
+            .Select(x => new DistributionReportRow(x.d.Id, x.d.DistributionNumber, x.d.WarehouseId, x.d.BeneficiaryId, x.d.DistributionDate, x.i.ProductId, x.i.Quantity))
+            .ToListAsync(ct);
+
+        return Result.Success(new DistributionReportListPage(items, totalCount));
+    }
+}
+
+/// <summary>FR-RPT-007. Runs the same <see cref="NeedDueEvaluator"/> N7's own confirmation gate
+/// uses, read-only, over every Active Need matching the filters - the report's own "gap" column is
+/// <c>Entitlement - Issued</c>, the same shortfall FR-NED-005 records but never carries forward.
+/// "Period" is <paramref name="GetNeedsFulfilmentReportQuery.EvaluatedAt"/> - the instant to
+/// evaluate each Need's own current period at, defaulting to today.</summary>
+#pragma warning disable AMS0002 // Org-wide by design - a Need has no WarehouseId of its own
+// (BeneficiaryNeed carries no warehouse column), so its confirmed-distribution history
+// necessarily spans every warehouse that ever served the beneficiary; never narrowed by the
+// caller's own kept warehouses, the same reasoning as GetBeneficiaryDistributionHistoryHandler.
+internal sealed class GetNeedsFulfilmentReportHandler(InventoryDbContext db, TimeProvider timeProvider) : IQueryHandler<GetNeedsFulfilmentReportQuery, NeedsFulfilmentListPage>
+{
+    public async Task<Result<NeedsFulfilmentListPage>> HandleAsync(GetNeedsFulfilmentReportQuery query, CancellationToken ct = default)
+    {
+        DateOnly evaluatedAt = query.EvaluatedAt ?? DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+        NeedPeriodAnchor anchor = await InventorySettingsReader.GetEnumAsync(db, Domain.SettingKeys.NeedPeriodAnchor, NeedPeriodAnchor.Calendar, ct);
+
+        IQueryable<BeneficiaryNeed> needs = db.BeneficiaryNeeds.AsNoTracking().Where(n => n.Status == NeedStatus.Active);
+        if (query.ProductId is { } productId)
+        {
+            needs = needs.Where(n => n.ProductId == productId);
+        }
+
+        if (query.CaseTypeId is { } caseTypeId)
+        {
+            needs = needs.Where(n => db.Beneficiaries.Any(b => b.Id == n.BeneficiaryId && b.CaseTypeId == caseTypeId));
+        }
+
+        List<BeneficiaryNeed> candidates = await needs.ToListAsync(ct);
+        List<NeedsFulfilmentRow> rows = [];
+
+        foreach (BeneficiaryNeed need in candidates)
+        {
+            List<ConfirmedDistributionRecord> history = await db.DistributionItems.AsNoTracking()
+                .Where(i => i.NeedId == need.Id)
+                .Join(db.Distributions.AsNoTracking().Where(d => d.Status == DistributionStatus.Confirmed), i => i.DistributionId, d => d.Id, (i, d) => new { d.DistributionDate, i.Quantity })
+                .Select(x => new ConfirmedDistributionRecord(x.DistributionDate, x.Quantity))
+                .ToListAsync(ct);
+
+            NeedDueResult? due = NeedDueEvaluator.Evaluate(need.Frequency, need.StartDate, need.EndDate, need.RequiredQuantity, need.Status, anchor, evaluatedAt, history);
+            if (due is not null && due.Remaining > 0)
+            {
+                rows.Add(new NeedsFulfilmentRow(need.Id, need.BeneficiaryId, need.ProductId, due.PeriodStart, due.PeriodEnd, due.Entitlement, due.Issued, due.Remaining));
+            }
+        }
+
+        int totalCount = rows.Count;
+        List<NeedsFulfilmentRow> page = [.. rows.OrderByDescending(r => r.Shortfall).Skip(query.Page * query.PageSize).Take(query.PageSize)];
+
+        return Result.Success(new NeedsFulfilmentListPage(page, totalCount));
+    }
+}
+#pragma warning restore AMS0002
+
+/// <summary>FR-RPT-008. A single beneficiary's own history, date-bounded - the report-shaped
+/// sibling of N7's <c>GetBeneficiaryDistributionHistoryQuery</c> (unbounded, no paging).</summary>
+#pragma warning disable AMS0002 // Org-wide by design - a beneficiary's own history is read by
+// beneficiary id, never narrowed by the caller's own kept warehouses, the same shape as N7's
+// GetBeneficiaryDistributionHistoryHandler.
+internal sealed class GetBeneficiaryAssistanceReportHandler(InventoryDbContext db) : IQueryHandler<GetBeneficiaryAssistanceReportQuery, BeneficiaryAssistanceListPage>
+{
+    public async Task<Result<BeneficiaryAssistanceListPage>> HandleAsync(GetBeneficiaryAssistanceReportQuery query, CancellationToken ct = default)
+    {
+        IQueryable<Domain.Distribution.Distribution> distributions = db.Distributions.AsNoTracking()
+            .Where(d => d.BeneficiaryId == query.BeneficiaryId && d.Status == DistributionStatus.Confirmed)
+            .ApplyWarehouseFilter(query.WarehouseId)
+            .ApplySupplierFilter(db, query.SupplierId);
+
+        if (query.FromDate is { } fromDate)
+        {
+            distributions = distributions.Where(d => d.DistributionDate >= fromDate);
+        }
+
+        if (query.ToDate is { } toDate)
+        {
+            distributions = distributions.Where(d => d.DistributionDate <= toDate);
+        }
+
+        // Order on the raw joined tuple before the final Select - same reason as
+        // GetDistributionReportHandler above.
+        var joined = distributions
+            .Join(db.DistributionItems.AsNoTracking(), d => d.Id, i => i.DistributionId, (d, i) => new { d, i });
+
+        int totalCount = await joined.CountAsync(ct);
+        List<BeneficiaryAssistanceRow> items = await joined
+            .OrderByDescending(x => x.d.DistributionDate)
+            .Skip(query.Page * query.PageSize).Take(query.PageSize)
+            .Select(x => new BeneficiaryAssistanceRow(x.d.Id, x.d.DistributionNumber, x.d.DistributionDate, x.d.WarehouseId, x.i.ProductId, x.i.Quantity))
+            .ToListAsync(ct);
+
+        return Result.Success(new BeneficiaryAssistanceListPage(items, totalCount));
+    }
+}
+#pragma warning restore AMS0002
+
+/// <summary>FR-RPT-009. Valued and unvalued quantities reported separately per category
+/// (FR-RCV-003) - a line whose batch carries no unit value contributes to
+/// <see cref="AidValueRow.UnvaluedQuantity"/> only, never silently to zero value.</summary>
+internal sealed class GetAidValueReportHandler(InventoryDbContext db, IWarehouseContext warehouseContext) : IQueryHandler<GetAidValueReportQuery, AidValueListPage>
+{
+    public async Task<Result<AidValueListPage>> HandleAsync(GetAidValueReportQuery query, CancellationToken ct = default)
+    {
+        IQueryable<Domain.Distribution.Distribution> distributions = db.Distributions.ApplyWarehouseScope(warehouseContext).AsNoTracking()
+            .ApplyWarehouseFilter(query.WarehouseId)
+            .Where(d => d.Status == DistributionStatus.Confirmed);
+
+        if (query.FromDate is { } fromDate)
+        {
+            distributions = distributions.Where(d => d.DistributionDate >= fromDate);
+        }
+
+        if (query.ToDate is { } toDate)
+        {
+            distributions = distributions.Where(d => d.DistributionDate <= toDate);
+        }
+
+        // Order the grouped queryable by g.Key before the final Select - same reason as
+        // GetDistributionReportHandler above. The batch is already joined here, so supplierId
+        // filters directly against x.b.SupplierId, same as GetCurrentStockReportHandler.
+        var grouped = distributions
+            .Join(db.DistributionItems.AsNoTracking(), d => d.Id, i => i.DistributionId, (d, i) => i)
+            .Join(db.ProductBatches.AsNoTracking(), i => i.BatchId, b => b.Id, (i, b) => new { i, b })
+            .Join(db.Products.AsNoTracking(), x => x.i.ProductId, p => p.Id, (x, p) => new { x.i, x.b, p.CategoryId })
+            .Where(x => query.CategoryId == null || x.CategoryId == query.CategoryId)
+            .Where(x => query.SupplierId == null || x.b.SupplierId == query.SupplierId)
+            .GroupBy(x => x.CategoryId);
+
+        int totalCount = await grouped.CountAsync(ct);
+        List<AidValueRow> items = await grouped
+            .OrderBy(g => g.Key)
+            .Skip(query.Page * query.PageSize).Take(query.PageSize)
+            .Select(g => new AidValueRow(
+                g.Key,
+                g.Where(x => x.b.UnitValue != null).Sum(x => x.i.Quantity),
+                g.Where(x => x.b.UnitValue != null).Sum(x => x.i.Quantity * x.b.UnitValue!.Value),
+                g.Where(x => x.b.UnitValue == null).Sum(x => x.i.Quantity)))
+            .ToListAsync(ct);
+
+        return Result.Success(new AidValueListPage(items, totalCount));
+    }
+}

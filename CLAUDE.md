@@ -1442,6 +1442,150 @@ adjustment, two returns, a beneficiary, a distribution) removed via raw SQL and
 catalog (103) - N8 added zero new permission constants (`Returns.*`/`Transfers.*`/`Adjustments.*`
 were already declared in N0).
 
+## N9 corrections to the plan, made while building it (final session)
+
+Thirteen report query endpoints (FR-RPT-001..013), the dashboard aggregate (FR-DSH-001), the
+`Storekeeper`/`InventoryManager` roles, the seven `inv.Settings` keys (FR §20) and the two
+`LowStockJob`/`ExpiryAlertJob` background services, resx entries for every N5-N9 error code, and
+the plan's own README/CLAUDE.md/PROGRESS.md exit-criteria documentation.
+
+- **A real EF Core query-translation bug, the exact class H17's own CLAUDE.md entry already
+  documents, rediscovered live rather than assumed avoided**: `GET /api/inventory/reports/current-stock`
+  and `/low-stock` both returned `500` on first boot - `OrderBy`/`Where` applied to an
+  `IQueryable<TCustomRecord>` that already came from a `.Select(x => new TCustomRecord(...))`
+  projection fails to translate. Found and fixed in five report handlers
+  (`GetCurrentStockReportHandler`, `GetLowStockReportHandler`, `GetExpiringStockReportHandler`,
+  `GetSupplierHistoryReportHandler`, all four in `StockReports.cs`/`PartyReports.cs`, plus three
+  more in `BeneficiaryReports.cs` - `GetDistributionReportHandler`, `GetBeneficiaryAssistanceReportHandler`,
+  `GetAidValueReportHandler`) by restructuring to filter/order on the RAW joined tuple before the
+  final `Select`, or - for `GetLowStockReportHandler`'s own correlated-subquery case, where that
+  isn't possible - materializing to memory right after the `Select` and paging in C#.
+  `GetBatchTraceabilityReportHandler`, `GetStockMovementReportHandler`, `GetAdjustmentReportHandler`,
+  `GetTransferReportHandler`, `GetNeedsFulfilmentReportHandler` (a pure in-memory evaluator loop,
+  never EF-translated), `GetSupplierCatalogueReportHandler` and `GetInventoryDashboardHandler`
+  were checked by hand and confirmed already safe - none needed a fix. **Check this deliberately in
+  any future report/list handler that orders after a `Select` into a bespoke record** - a clean
+  `dotnet build` proves nothing about whether the query actually executes, the same lesson H17
+  already learned once.
+- **A second real bug, found only by exercising the live endpoint with the default request shape,
+  not by reading the code**: `ReceiveTransferHandler.HandleAsync` (`ReceiveTransfer.cs:71`) called
+  `command.Items.ToDictionary(...)` directly - `command.Items` is `null`, not an empty list, when a
+  caller omits the `items` array entirely, which is the DOCUMENTED default path (every line
+  received at its full dispatched quantity, resolved at line 77's own fallback) - so the single
+  most common way to call this endpoint threw `ArgumentNullException` before ever reaching that
+  fallback. Fixed with `(command.Items ?? []).ToDictionary(...)`. A reminder that "the happy path
+  with no optional fields filled in" is worth calling for real, not inferred safe from the presence
+  of a fallback branch three lines later that the crash never let execute.
+- **§2.7's `warehouseId`/`supplierId` filter pair (added to the plan document by the owner,
+  2026-09-22, mid-session) is a real, substantial addition this session absorbed rather than
+  deferred** - every list/report endpoint the decision names (`stock`, `stock transactions`
+  [FR-RPT-002], `batches` [FR-RPT-001/004], `receipts`, `distributions`, `transfers`, `returns`,
+  `adjustments`, and all 13 §4 N9 reports) now takes both as optional query parameters, composing
+  WITH `ApplyWarehouseScope`/the caller's own kept warehouses (scope narrows first, an explicit id
+  narrows further within it, never around it) rather than replacing it. Two new `IQueryable`
+  extension overload families, `ApplyWarehouseFilter`/`ApplySupplierFilter`, added beside
+  `ApplyWarehouseScope` in `WarehouseScopeExtensions.cs` (matching that file's own seven-overloads-
+  not-a-generic-method shape, since each entity reaches its warehouse/supplier reference
+  differently) - `ApplySupplierFilter` takes `InventoryDbContext` explicitly for the four entities
+  that only carry a supplier reference through a batch join (`Stock`, `StockTransaction`, and via
+  each own item table for `Distribution`/`StockTransfer`/`StockAdjustment`), matching this module's
+  own established inline-join style; `StockReceipt`/`StockReturn` filter directly against their own
+  `SupplierId` column. **Four documented, deliberate exemptions from the pair, not gaps**:
+  `GetLowStockReportQuery` has no `SupplierId` (`ProductStockLevel` carries no batch, hence no
+  supplier reference at all); `GetNeedsFulfilmentReportQuery` has neither (`BeneficiaryNeed` has no
+  `WarehouseId` column, N1's own shape); `GetBatchTraceabilityReportQuery` has neither (deliberately
+  org-wide by design, already documented at N7; the batch itself already pins the supplier in the
+  response, so a second filter on the same axis would be redundant); `GetSupplierCatalogueReportQuery`
+  has no `WarehouseId` (master-data catalogue links have no warehouse of their own, N3's own
+  precedent). `GetTransferReportQuery` keeps its existing, more precise `SourceWarehouseId`/
+  `DestinationWarehouseId` pair alongside the new unified `WarehouseId` (matches either side, same
+  rule as `ApplyWarehouseScope(StockTransfer)`) rather than replacing it - a caller distinguishing
+  source from destination is a real use case the plan text never asked to remove. Verified by hand,
+  not reasoned: two receipts confirmed against the same product from two different suppliers into
+  one warehouse produced `totalCount: 2` unfiltered on `current-stock`/`stock-movement`/
+  `supplier-history`/`GET /api/inventory/stock`/`GET /api/inventory/receipts`, and exactly `1` when
+  filtered to either supplier alone - proving the filter genuinely narrows rather than being a
+  silently-ignored parameter.
+- **`Storekeeper`/`InventoryManager` are seeded from `Hr.Infrastructure`, not `Inventory.*`** -
+  Identity/Roles are Hr-owned (Association's D4), so `Hr.Infrastructure/Seeding/RoleSeeder.cs`/
+  `RoleClaimSeeder.cs` are the only correct place, even though every permission string they grant
+  is Inventory's own. `Hr.Contracts/InventoryRoleNames.cs` (two constants) is the only new public
+  surface; `RoleClaimSeeder`'s own `StorekeeperPermissions()` is 31 bare-string permission
+  literals - a documented, deliberate exception to "never a bare string," forced by `Hr` having no
+  project reference to `Inventory.Contracts` (the reverse direction has no precedent before N9;
+  confirmed no rule anywhere forbids it, since cross-module reads were always specified as
+  `Hr.Contracts`/`Inventory.Contracts` interfaces, not a one-way street, but a literal
+  `ProjectReference` from `Hr` to `Inventory.Contracts` would still be a real new coupling this
+  session chose not to introduce for two constants). `InventoryManager` is seeded via
+  `registry.All.Where(p => p.Module == "Inventory" && p.Permission != "Inventory.Warehouses.AssignKeeper")` -
+  every Inventory permission except the one that grants warehouse visibility itself. Verified by
+  hand: `Admin` = 65, `Storekeeper` = 31, `InventoryManager` = 64 Inventory permission claims after
+  a fresh seed.
+- **`Setting`/`SettingKeys`/`InventorySettingsReader` mirror `Hr.Domain.Setting`'s own shape
+  exactly**, including the sentinel-value lesson: `Setting.Seed`/`Create` throw
+  `ArgumentException.ThrowIfNullOrWhiteSpace` on the value, so `DefaultWarehouseId`'s "no default"
+  state is seeded as the literal string `"(none)"`, never an empty string - `UpdateInventorySettingHandler`'s
+  own validation switch accepts `"(none)"` or a valid `Guid` for that one key.
+- **The three settings gaps N7/N8 themselves recorded as deliberate, deferred-to-N9 hardcoded
+  constants are now wired to real reads** - `ConfirmDistribution.cs`'s `RequireDistributionProof`/
+  `NeedPeriodAnchor` and `ConfirmAdjustment.cs`'s `AdjustmentApprovalThreshold` all now call
+  `InventorySettingsReader.GetBoolAsync`/`GetEnumAsync`/`GetDecimalAsync` against the live
+  `Setting` table instead of a `private const`. N8's own prediction proved correct: replacing the
+  hardcoded `AdjustmentApprovalThreshold` default (also `0`, seeded identically) changed nothing
+  observable, since the literal value carried forward unchanged - the wiring is what changed, not
+  the number.
+- **`LowStockJob`/`ExpiryAlertJob` use a short, fixed 1-minute kernel `PeriodicTimer` tick that
+  self-throttles against a LIVE setting value re-read every tick**, not a single long interval
+  captured once at construction - a `BackgroundService` constructor cannot do an async DB read, and
+  the interval itself (`LowStockCheckIntervalMinutes`) is meant to be admin-editable at runtime
+  without a restart. Dedup against re-alerting on every tick uses the same
+  notified-timestamp-cleared-on-recovery shape `ProductStockLevel.LowStockNotifiedAt` already
+  established; `ProductBatch` gained the identical `ExpiryNotifiedAt`/`MarkExpiryNotified`/
+  `ClearExpiryNotification` shape (migration `N9SettingsAndExpiryAlert`, same migration as the new
+  `Settings` table).
+- **Resx entries added for every fixed-text `Error.Code` introduced N5 through N9** (82 codes,
+  both `ErrorMessages.resx` and `.en.resx` - `BeneficiaryErrors`, `NeedErrors`, `LookupErrors`,
+  `ReceivingErrors`, `DistributionErrors`, `TransferErrors`, `ReturnErrors`, `AdjustmentErrors`,
+  `SettingErrors`, `BatchErrors`), following LEAVE-2's own convention exactly - no parameterized
+  `Error` factory exists among any of these ten files, so none needed skipping. Verified end to
+  end, B3's own proof shape: `Batch.NotFound` and `Distribution.NotFound` both resolved to their
+  Arabic string with no `Accept-Language` header, and to the correct English string with
+  `Accept-Language: en`. **A pre-existing gap this session did NOT close, flagged rather than
+  silently expanded into**: N1-N4's own error files (`WarehouseErrors`, `ProductErrors`,
+  `SupplierErrors`, `ProductCategoryErrors`, `UnitOfMeasureErrors`, `SupplierProductErrors`,
+  `ContributionKindErrors`) have zero resx entries of their own - out of this session's named
+  scope (N5-N9's own codes only), a real gap for whichever future session next touches that area.
+- **AMS0002 handler-class suppression count is unchanged by N9's own new code - 6 total across the
+  module**, all pre-existing from N2/N7 (`AssignWarehouseKeeperHandler`, `RemoveWarehouseKeeperHandler`,
+  `GetBeneficiaryDistributionHistoryHandler`, `GetNeedsFulfilmentReportHandler`,
+  `GetBeneficiaryAssistanceReportHandler`, `GetBatchTraceabilityReportHandler`) - comfortably under
+  the eight-suppression tripwire Hr's own `CLAUDE.md` section established. Zero non-handler-helper
+  suppressions exist in Inventory (that FIX-5-shaped widening was never backported to this branch,
+  N4's own documented note).
+
+**Verified by hand against a live boot, not reasoned** (full end-to-end pass, real HTTP round trips
+throughout, admin token):
+
+| Area | Check | Result |
+|---|---|---|
+| all 13 reports + dashboard | called against an empty database first | every one returned `200`/`{"items":[],"totalCount":0}` (batch-traceability with no id params returned `404 Batch.NotFound`, correctly) |
+| current-stock, expiring-stock, low-stock | called against real seeded data (warehouse, product, confirmed receipt with a batch) | correct real rows, correct `totalCount`, correct dashboard aggregate (`210.00` stock value = `20 × 10.50`) |
+| distributions, aid-value, beneficiary-assistance, needs-fulfilment | called against a real confirmed distribution and a real Need | correct rows; aid-value `52.50 = 5 × 10.50`; dashboard `distributionsThisMonth`/`beneficiariesServedThisMonth` both `1`; needs-fulfilment shortfall `10` (the 5-unit distribution wasn't linked to the Need, correctly not counted as issued) |
+| transfers, adjustments | a real dispatched+received transfer, a real Draft adjustment | transfers report shows both `Received` and `Dispatched` status rows correctly; adjustment self-confirm correctly rejected (`403`) under the live `0` threshold |
+| §2.7 filter pair | two receipts confirmed from two different suppliers into one warehouse | `supplierId` genuinely narrows `totalCount` from 2 to 1 on every endpoint tested (see above); `warehouseId` still composes with scope, a wrong id returns `0`, not an error |
+| Storekeeper/InventoryManager seeding | fresh seed, `role_claims` count per role | `Admin` 65, `Storekeeper` 31, `InventoryManager` 64 |
+| resx localization | `Batch.NotFound`/`Distribution.NotFound` under no header, `Accept-Language: ar`, `Accept-Language: en` | Arabic string, Arabic string, English string - all three correct |
+
+All test data (two warehouses, category, unit, product, two suppliers, two confirmed receipts,
+plus an earlier round's beneficiary/need/distribution/transfer/adjustment) removed via raw SQL and
+`TRUNCATE ... CASCADE` (N6-N8's own precedent for `StockTransactions`) after verification; `\dt`
+confirmed every business table empty, `Settings` (7) and `ContributionKinds` (3) confirmed intact.
+API server process stopped. No regression in the permission catalog (103, unchanged - N9 added
+zero new `InventoryPermissions` constants; `Storekeeper`/`InventoryManager` are role seeds, not
+new permission strings).
+
+**The Inventory module plan is complete as of this session: N0-N9, 10 sessions total.**
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

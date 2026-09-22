@@ -5,6 +5,7 @@ using BuildingBlocks.Outbox;
 using BuildingBlocks.Web;
 using Inventory.Contracts;
 using Inventory.Infrastructure.Access;
+using Inventory.Infrastructure.Jobs;
 using Inventory.Infrastructure.Seeding;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
@@ -33,6 +34,11 @@ internal sealed class InventoryModule : IModule
 
         services.AddModuleIntegrationEvents<InventoryDbContext>(typeof(InventoryModule).Assembly);
 
+        // N9: FR §18's own two jobs, gated by BackgroundLoops.Enabled like HR's
+        // RefreshTokenPruningService.
+        services.AddHostedService<LowStockJob>();
+        services.AddHostedService<ExpiryAlertJob>();
+
         return services;
     }
 
@@ -43,5 +49,6 @@ internal sealed class InventoryModule : IModule
     {
         InventoryDbContext db = services.GetRequiredService<InventoryDbContext>();
         await InventoryLookupSeeder.SeedAsync(db, ct);
+        await InventorySettingsSeeder.SeedAsync(db, ct);
     }
 }

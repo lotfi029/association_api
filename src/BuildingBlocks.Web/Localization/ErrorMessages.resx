@@ -104,4 +104,254 @@
   <data name="Employee.CannotChangeOwnStatus" xml:space="preserve">
     <value>لا يمكنك تغيير حالتك الوظيفية الخاصة.</value>
   </data>
+  <!-- Inventory, N5-N9: fixed-text codes only, same convention as the Leave block above. -->
+  <data name="Beneficiary.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على المستفيد.</value>
+  </data>
+  <data name="Beneficiary.NationalIdTaken" xml:space="preserve">
+    <value>الرقم القومي مستخدم بالفعل من قبل مستفيد نشط آخر.</value>
+  </data>
+  <data name="Beneficiary.SocialStatusNotFound" xml:space="preserve">
+    <value>لم يتم العثور على الحالة الاجتماعية.</value>
+  </data>
+  <data name="Beneficiary.CaseTypeNotFound" xml:space="preserve">
+    <value>لم يتم العثور على نوع الحالة.</value>
+  </data>
+  <data name="Beneficiary.Inactive" xml:space="preserve">
+    <value>هذا المستفيد غير نشط؛ لا يُسمح بصرف جديد له.</value>
+  </data>
+  <data name="Need.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على الاحتياج.</value>
+  </data>
+  <data name="Need.BeneficiaryNotFound" xml:space="preserve">
+    <value>لم يتم العثور على المستفيد.</value>
+  </data>
+  <data name="Need.ProductNotFound" xml:space="preserve">
+    <value>لم يتم العثور على المنتج.</value>
+  </data>
+  <data name="Need.InvalidDateRange" xml:space="preserve">
+    <value>يجب أن يكون تاريخ الانتهاء بعد تاريخ البداية أو مساويًا له.</value>
+  </data>
+  <data name="Need.Overlap" xml:space="preserve">
+    <value>يوجد بالفعل احتياج نشط لهذا المستفيد وهذا المنتج بفترة زمنية متداخلة.</value>
+  </data>
+  <data name="Need.NotActive" xml:space="preserve">
+    <value>هذا الاحتياج غير نشط.</value>
+  </data>
+  <data name="Need.NotPaused" xml:space="preserve">
+    <value>هذا الاحتياج غير متوقف مؤقتًا.</value>
+  </data>
+  <data name="Need.AlreadyTerminal" xml:space="preserve">
+    <value>هذا الاحتياج مكتمل أو ملغى بالفعل.</value>
+  </data>
+  <data name="SocialStatus.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على الحالة الاجتماعية.</value>
+  </data>
+  <data name="CaseType.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على نوع الحالة.</value>
+  </data>
+  <data name="Receipt.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على إذن الاستلام.</value>
+  </data>
+  <data name="Receipt.ItemNotFound" xml:space="preserve">
+    <value>لم يتم العثور على بند إذن الاستلام.</value>
+  </data>
+  <data name="Receipt.NotDraft" xml:space="preserve">
+    <value>إذن الاستلام هذا ليس مسودة؛ لا يمكن تعديله بعد الآن.</value>
+  </data>
+  <data name="Receipt.NotConfirmed" xml:space="preserve">
+    <value>إذن الاستلام هذا غير مؤكد.</value>
+  </data>
+  <data name="Receipt.NoItems" xml:space="preserve">
+    <value>يجب أن يحتوي إذن الاستلام على بند واحد على الأقل قبل تأكيده.</value>
+  </data>
+  <data name="Receipt.KindDoesNotRouteToInventory" xml:space="preserve">
+    <value>نوع المساهمة المختار لا يُضاف إلى مخزون المخازن.</value>
+  </data>
+  <data name="Receipt.BatchNumberRequired" xml:space="preserve">
+    <value>رقم الدفعة وتاريخ الصلاحية مطلوبان للمنتج الذي يُتابع بالدفعات.</value>
+  </data>
+  <data name="Receipt.AlreadyMovedOn" xml:space="preserve">
+    <value>جزء من مخزون هذا الإذن قد تم صرفه بالفعل؛ لا يمكن الإلغاء. استخدم تسوية المخزون بدلاً من ذلك.</value>
+  </data>
+  <data name="Receipt.SupplierNotFound" xml:space="preserve">
+    <value>لم يتم العثور على المورد.</value>
+  </data>
+  <data name="Receipt.ContributionKindNotFound" xml:space="preserve">
+    <value>لم يتم العثور على نوع المساهمة.</value>
+  </data>
+  <data name="Receipt.ProductNotFound" xml:space="preserve">
+    <value>لم يتم العثور على المنتج.</value>
+  </data>
+  <data name="Distribution.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على إذن الصرف.</value>
+  </data>
+  <data name="Distribution.ItemNotFound" xml:space="preserve">
+    <value>لم يتم العثور على بند إذن الصرف.</value>
+  </data>
+  <data name="Distribution.NotDraft" xml:space="preserve">
+    <value>إذن الصرف هذا ليس مسودة؛ لا يمكن تعديله بعد الآن.</value>
+  </data>
+  <data name="Distribution.NotConfirmed" xml:space="preserve">
+    <value>إذن الصرف هذا غير مؤكد.</value>
+  </data>
+  <data name="Distribution.NoItems" xml:space="preserve">
+    <value>يجب أن يحتوي إذن الصرف على بند واحد على الأقل قبل تأكيده.</value>
+  </data>
+  <data name="Distribution.BeneficiaryNotFound" xml:space="preserve">
+    <value>لم يتم العثور على المستفيد.</value>
+  </data>
+  <data name="Distribution.BeneficiaryInactive" xml:space="preserve">
+    <value>هذا المستفيد غير نشط؛ لا يُسمح بصرف جديد له.</value>
+  </data>
+  <data name="Distribution.ProductNotFound" xml:space="preserve">
+    <value>لم يتم العثور على المنتج.</value>
+  </data>
+  <data name="Distribution.ProductInactive" xml:space="preserve">
+    <value>منتج واحد أو أكثر في إذن الصرف هذا غير نشط.</value>
+  </data>
+  <data name="Distribution.WarehouseInactive" xml:space="preserve">
+    <value>هذا المخزن غير نشط.</value>
+  </data>
+  <data name="Distribution.NeedNotFound" xml:space="preserve">
+    <value>لم يتم العثور على الاحتياج.</value>
+  </data>
+  <data name="Distribution.NeedBeneficiaryMismatch" xml:space="preserve">
+    <value>هذا الاحتياج لا يخص مستفيد إذن الصرف.</value>
+  </data>
+  <data name="Distribution.NeedProductMismatch" xml:space="preserve">
+    <value>هذا الاحتياج خاص بمنتج مختلف.</value>
+  </data>
+  <data name="Distribution.InsufficientStock" xml:space="preserve">
+    <value>المخزون المتاح في هذا المخزن غير كافٍ.</value>
+  </data>
+  <data name="Distribution.BatchExpired" xml:space="preserve">
+    <value>إحدى الدفعات المخصصة منتهية الصلاحية بتاريخ الصرف.</value>
+  </data>
+  <data name="Distribution.QuantityMustBeInteger" xml:space="preserve">
+    <value>وحدة قياس هذا المنتج لا تسمح بكميات كسرية.</value>
+  </data>
+  <data name="Distribution.DateInFuture" xml:space="preserve">
+    <value>لا يمكن أن يكون تاريخ الصرف في المستقبل.</value>
+  </data>
+  <data name="Distribution.ProofRequired" xml:space="preserve">
+    <value>إثبات الاستلام مطلوب قبل تأكيد إذن الصرف هذا.</value>
+  </data>
+  <data name="Distribution.EntitlementExceeded" xml:space="preserve">
+    <value>هذا البند يتجاوز الاستحقاق المتبقي للاحتياج في الفترة الحالية.</value>
+  </data>
+  <data name="Distribution.OverrideEntitlementNotPermitted" xml:space="preserve">
+    <value>لا تملك صلاحية تجاوز ضابط الاستحقاق.</value>
+  </data>
+  <data name="Distribution.OverrideAllocationNotPermitted" xml:space="preserve">
+    <value>لا تملك صلاحية تجاوز تخصيص الدفعات.</value>
+  </data>
+  <data name="Distribution.BatchNotFound" xml:space="preserve">
+    <value>لم يتم العثور على دفعة لهذا المنتج.</value>
+  </data>
+  <data name="Distribution.AlreadyMovedOn" xml:space="preserve">
+    <value>جزء من مخزون إذن الصرف هذا قد تم التصرف فيه بالفعل؛ لا يمكن الإلغاء.</value>
+  </data>
+  <data name="Distribution.NoProof" xml:space="preserve">
+    <value>لا يوجد إثبات استلام مرفق بإذن الصرف هذا.</value>
+  </data>
+  <data name="Transfer.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على إذن التحويل.</value>
+  </data>
+  <data name="Transfer.ItemNotFound" xml:space="preserve">
+    <value>لم يتم العثور على بند إذن التحويل.</value>
+  </data>
+  <data name="Transfer.NotDraft" xml:space="preserve">
+    <value>إذن التحويل هذا ليس مسودة؛ لا يمكن تعديله بعد الآن.</value>
+  </data>
+  <data name="Transfer.NotDispatched" xml:space="preserve">
+    <value>إذن التحويل هذا لم يتم شحنه بعد.</value>
+  </data>
+  <data name="Transfer.NoItems" xml:space="preserve">
+    <value>يجب أن يحتوي إذن التحويل على بند واحد على الأقل قبل شحنه.</value>
+  </data>
+  <data name="Transfer.AlreadyReceivedOrCancelled" xml:space="preserve">
+    <value>إذن التحويل هذا تم استلامه أو إلغاؤه بالفعل.</value>
+  </data>
+  <data name="Transfer.ProductNotFound" xml:space="preserve">
+    <value>لم يتم العثور على المنتج.</value>
+  </data>
+  <data name="Transfer.InsufficientStock" xml:space="preserve">
+    <value>المخزون المتاح في مخزن المصدر غير كافٍ.</value>
+  </data>
+  <data name="Transfer.DiscrepancyReasonRequired" xml:space="preserve">
+    <value>السبب مطلوب عندما تختلف الكمية المستلمة عن الكمية المشحونة.</value>
+  </data>
+  <data name="Transfer.ReceivedQuantityExceedsDispatched" xml:space="preserve">
+    <value>لا يمكن أن تتجاوز الكمية المستلمة الكمية المشحونة.</value>
+  </data>
+  <data name="Return.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على إذن الإرجاع.</value>
+  </data>
+  <data name="Return.ItemNotFound" xml:space="preserve">
+    <value>لم يتم العثور على بند إذن الإرجاع.</value>
+  </data>
+  <data name="Return.NotDraft" xml:space="preserve">
+    <value>إذن الإرجاع هذا ليس مسودة؛ لا يمكن تعديله بعد الآن.</value>
+  </data>
+  <data name="Return.NotConfirmed" xml:space="preserve">
+    <value>إذن الإرجاع هذا غير مؤكد.</value>
+  </data>
+  <data name="Return.NoItems" xml:space="preserve">
+    <value>يجب أن يحتوي إذن الإرجاع على بند واحد على الأقل قبل تأكيده.</value>
+  </data>
+  <data name="Return.BeneficiaryNotFound" xml:space="preserve">
+    <value>لم يتم العثور على المستفيد.</value>
+  </data>
+  <data name="Return.SupplierNotFound" xml:space="preserve">
+    <value>لم يتم العثور على المورد.</value>
+  </data>
+  <data name="Return.ProductNotFound" xml:space="preserve">
+    <value>لم يتم العثور على المنتج.</value>
+  </data>
+  <data name="Return.BatchNotFound" xml:space="preserve">
+    <value>لم يتم العثور على دفعة لهذا المنتج.</value>
+  </data>
+  <data name="Return.ExceedsDistributedQuantity" xml:space="preserve">
+    <value>هذا الإرجاع يتجاوز ما تم صرفه للمستفيد من هذا المنتج.</value>
+  </data>
+  <data name="Return.InsufficientStock" xml:space="preserve">
+    <value>المخزون المتاح غير كافٍ للإرجاع إلى المورد.</value>
+  </data>
+  <data name="Adjustment.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على تسوية المخزون.</value>
+  </data>
+  <data name="Adjustment.ItemNotFound" xml:space="preserve">
+    <value>لم يتم العثور على بند تسوية المخزون.</value>
+  </data>
+  <data name="Adjustment.NotDraft" xml:space="preserve">
+    <value>تسوية المخزون هذه ليست مسودة؛ لا يمكن تعديلها بعد الآن.</value>
+  </data>
+  <data name="Adjustment.NoItems" xml:space="preserve">
+    <value>يجب أن تحتوي تسوية المخزون على بند واحد على الأقل قبل تأكيدها.</value>
+  </data>
+  <data name="Adjustment.ReasonTextRequired" xml:space="preserve">
+    <value>نص السبب مطلوب عندما يكون السبب "أخرى".</value>
+  </data>
+  <data name="Adjustment.ProductNotFound" xml:space="preserve">
+    <value>لم يتم العثور على المنتج.</value>
+  </data>
+  <data name="Adjustment.BatchNotFound" xml:space="preserve">
+    <value>لم يتم العثور على دفعة لهذا المنتج.</value>
+  </data>
+  <data name="Adjustment.CannotConfirmOwnAdjustment" xml:space="preserve">
+    <value>تسوية المخزون هذه تتجاوز حد الاعتماد وتتطلب تأكيدًا من مستخدم آخر.</value>
+  </data>
+  <data name="Adjustment.StockChangedConcurrently" xml:space="preserve">
+    <value>تغيّر المخزون منذ تسجيل الكمية المجرودة لهذا البند.</value>
+  </data>
+  <data name="Setting.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على الإعداد.</value>
+  </data>
+  <data name="Setting.InvalidValue" xml:space="preserve">
+    <value>هذه القيمة غير صالحة لهذا الإعداد.</value>
+  </data>
+  <data name="Batch.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على الدفعة.</value>
+  </data>
 </root>

@@ -13,7 +13,7 @@ public sealed record AdjustmentDetail(
     string Reason, string? ReasonText, Guid CreatedByEmployeeId, Guid? ConfirmedByEmployeeId,
     IReadOnlyList<AdjustmentItemDetail> Items);
 
-public sealed record GetAdjustmentsQuery(Guid? WarehouseId, string? Status) : IQuery<IReadOnlyList<AdjustmentSummary>>;
+public sealed record GetAdjustmentsQuery(Guid? WarehouseId, Guid? SupplierId, string? Status) : IQuery<IReadOnlyList<AdjustmentSummary>>;
 
 public sealed record GetAdjustmentQuery(Guid Id) : IQuery<AdjustmentDetail>;
 

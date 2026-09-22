@@ -33,6 +33,11 @@ internal sealed class ProductBatch : Entity, IAuditable
     public Guid? SourceReceiptId { get; private set; }
     public decimal? UnitValue { get; private set; }
 
+    /// <summary>N9. Lets <c>ExpiryAlertJob</c> raise <c>StockExpiringSoon</c> once per batch
+    /// rather than once per run, matching <c>Inventory.Domain.Products.ProductStockLevel.LowStockNotifiedAt</c>'s
+    /// own dedup shape exactly.</summary>
+    public DateTime? ExpiryNotifiedAt { get; private set; }
+
     /// <summary>The one implicit, never-expiring batch for a non-batch-tracked product
     /// (ADR-INV-003).</summary>
     public const string UntrackedBatchNumber = "(none)";
@@ -51,4 +56,8 @@ internal sealed class ProductBatch : Entity, IAuditable
     public void Deactivate() => SetActive(false);
 
     public void Activate() => SetActive(true);
+
+    public void MarkExpiryNotified(DateTime atUtc) => ExpiryNotifiedAt = atUtc;
+
+    public void ClearExpiryNotification() => ExpiryNotifiedAt = null;
 }

@@ -16,12 +16,9 @@ internal sealed class GetAdjustmentsHandler(InventoryDbContext db, IWarehouseCon
 {
     public async Task<Result<IReadOnlyList<AdjustmentSummary>>> HandleAsync(GetAdjustmentsQuery query, CancellationToken ct = default)
     {
-        IQueryable<StockAdjustment> adjustments = db.StockAdjustments.ApplyWarehouseScope(warehouseContext);
-
-        if (query.WarehouseId is { } warehouseId)
-        {
-            adjustments = adjustments.Where(a => a.WarehouseId == warehouseId);
-        }
+        IQueryable<StockAdjustment> adjustments = db.StockAdjustments.ApplyWarehouseScope(warehouseContext)
+            .ApplyWarehouseFilter(query.WarehouseId)
+            .ApplySupplierFilter(db, query.SupplierId);
 
         if (query.Status is not null && Enum.TryParse(query.Status, out AdjustmentStatus status))
         {

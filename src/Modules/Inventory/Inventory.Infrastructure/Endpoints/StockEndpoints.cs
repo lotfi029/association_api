@@ -16,9 +16,9 @@ namespace Inventory.Infrastructure.Endpoints;
 internal sealed class StockEndpoints : IEndpoint
 {
     public void MapEndpoint(IEndpointRouteBuilder app) => app.MapGet("/api/inventory/stock", async (
-                                                                   IQueryHandler<GetStockQuery, IReadOnlyList<StockLevelItem>> handler, CancellationToken ct, Guid? warehouseId = null) =>
+                                                                   IQueryHandler<GetStockQuery, IReadOnlyList<StockLevelItem>> handler, CancellationToken ct, Guid? warehouseId = null, Guid? supplierId = null) =>
                                                                {
-                                                                   Result<IReadOnlyList<StockLevelItem>> result = await handler.HandleAsync(new GetStockQuery(warehouseId), ct);
+                                                                   Result<IReadOnlyList<StockLevelItem>> result = await handler.HandleAsync(new GetStockQuery(warehouseId, supplierId), ct);
                                                                    return result.Match(Results.Ok, r => r.ToProblem());
                                                                }).WithTags("Inventory.Stock").RequirePermission(InventoryPermissions.Stock.View);
 }

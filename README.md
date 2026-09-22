@@ -1,11 +1,60 @@
-# Association HR + Identity API
+# Association HR + Identity + Inventory API
 
 .NET 10 modular monolith, PostgreSQL. Backend only. Ported from the Association WPF app
 (`D:\Freelance\Association\repos\WBF`) using the architecture of
 `D:\Elzanfaly\Repositories\dms-modular`.
 
-See `CLAUDE.md` for the rules and `HR-IDENTITY-MODULE-PLAN.md` for the scope and session plan.
-Progress is tracked in `PROGRESS.md`.
+See `CLAUDE.md` for the rules, `HR-IDENTITY-MODULE-PLAN.md` for Hr's own scope and session plan,
+and `D:\Freelance\Association\docs\INVENTORY-MODULE-PLAN.md` for Inventory's (N0-N9). Progress is
+tracked in `PROGRESS.md`.
+
+## Modules
+
+Two modules, one database, one schema each:
+
+```
+src/
+  BuildingBlocks/            shared CQRS/Result/permission-registry plumbing
+  BuildingBlocks.Web/        shared web plumbing - localization, files, auth infrastructure
+  SharedKernel/              Entity/Error/Result base types, EgyptianNationalId/Gender (§N0.2)
+  Ams.Analyzers/             AMS0001/AMS0002 Roslyn analyzers
+  Modules/
+    Hr/                      schema `hr` - HR + Identity (Association's own D4)
+      Hr.Contracts/
+      Hr.Domain/
+      Hr.Infrastructure/
+      Hr.Application/
+    Inventory/                schema `inv` - warehouses, receiving, distribution, transfers,
+                               returns, adjustments, beneficiaries/needs, reports (N0-N9)
+      Inventory.Contracts/
+      Inventory.Domain/
+      Inventory.Infrastructure/
+      Inventory.Application/
+  Api/                       composition root, both modules wired in Program.cs
+```
+
+Four projects per module (`Contracts`/`Domain`/`Infrastructure`/`Application`), never three - the
+same shape both modules follow.
+
+**Three promotions from `Hr` to shared code, made at Inventory's own N0** (so a second module
+never needed a second implementation of something already correct in the first):
+`IPermissionSource`/`IPermissionRegistry`/`PermissionDefinition` (`BuildingBlocks/Access/`, now
+pull-based DI aggregation, not WBF's own push-based reflection scan);
+`EgyptianNationalId`/`NationalIdInfo`/`Gender` (`SharedKernel/` - Inventory's own beneficiary
+date-of-birth derivation, FR-BEN-005, needs the identical parser Hr already had); `IFileStorage`
+(`BuildingBlocks.Web/Files/`, generalized to take `module`/`entity`/`id` segments instead of
+Hr's own hardcoded `"HR"`/`"Employee"` literals, before the interface was ever extracted around
+it - Inventory's own distribution proof-of-receipt, N7, is its second real consumer).
+
+**The one intentional cross-module FK divergence**: Inventory references Hr's `Employee` (every
+`EmployeeId` column on a Warehouse keeper, a receipt's receiving employee, a distribution's
+issuing employee, and so on) as a bare, unconstrained `Guid` - no foreign key, no navigation
+property, no `Hr.Domain` reference of any kind (FR-INT-INV-001, confirmed at N1). This is not an
+oversight: `CLAUDE.md`'s own cross-module-reads rule is `Hr.Contracts`/`Inventory.Contracts`
+interfaces only, and Inventory has no read-side need to join back to `Employee` for anything a
+plain id can't already answer (every response that needs a name resolves it client-side, from a
+separate Hr API call). A real FK would also create an ordering dependency between two migration
+sets that this modular-monolith's own "one schema per module" rule is designed to avoid.
 
 ## Prerequisites
 

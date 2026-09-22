@@ -21,9 +21,9 @@ internal sealed class TransferEndpoints : IEndpoint
 
         transfers.MapGet("/", async (
             IQueryHandler<GetTransfersQuery, IReadOnlyList<TransferSummary>> handler, CancellationToken ct,
-            Guid? warehouseId = null, string? status = null) =>
+            Guid? warehouseId = null, Guid? supplierId = null, string? status = null) =>
         {
-            Result<IReadOnlyList<TransferSummary>> result = await handler.HandleAsync(new GetTransfersQuery(warehouseId, status), ct);
+            Result<IReadOnlyList<TransferSummary>> result = await handler.HandleAsync(new GetTransfersQuery(warehouseId, supplierId, status), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Transfers.View);
 

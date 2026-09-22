@@ -13,7 +13,7 @@ public sealed record TransferDetail(
     DateOnly? DispatchDate, Guid? DispatchedByEmployeeId, DateOnly? ReceiptDate, Guid? ReceivedByEmployeeId,
     string? DiscrepancyReason, string? Notes, IReadOnlyList<TransferItemDetail> Items);
 
-public sealed record GetTransfersQuery(Guid? WarehouseId, string? Status) : IQuery<IReadOnlyList<TransferSummary>>;
+public sealed record GetTransfersQuery(Guid? WarehouseId, Guid? SupplierId, string? Status) : IQuery<IReadOnlyList<TransferSummary>>;
 
 public sealed record GetTransferQuery(Guid Id) : IQuery<TransferDetail>;
 

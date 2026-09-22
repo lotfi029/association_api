@@ -16,12 +16,9 @@ internal sealed class GetTransfersHandler(InventoryDbContext db, IWarehouseConte
 {
     public async Task<Result<IReadOnlyList<TransferSummary>>> HandleAsync(GetTransfersQuery query, CancellationToken ct = default)
     {
-        IQueryable<StockTransfer> transfers = db.StockTransfers.ApplyWarehouseScope(warehouseContext);
-
-        if (query.WarehouseId is { } warehouseId)
-        {
-            transfers = transfers.Where(t => t.SourceWarehouseId == warehouseId || t.DestinationWarehouseId == warehouseId);
-        }
+        IQueryable<StockTransfer> transfers = db.StockTransfers.ApplyWarehouseScope(warehouseContext)
+            .ApplyWarehouseFilter(query.WarehouseId)
+            .ApplySupplierFilter(db, query.SupplierId);
 
         if (query.Status is not null && Enum.TryParse(query.Status, out TransferStatus status))
         {

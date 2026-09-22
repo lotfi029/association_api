@@ -3,6 +3,7 @@ using BuildingBlocks.Messaging;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Distribution;
+using Inventory.Domain;
 using Inventory.Domain.Batches;
 using Inventory.Domain.Beneficiaries;
 using Inventory.Domain.Enums;
@@ -10,6 +11,7 @@ using Inventory.Domain.Errors;
 using Inventory.Domain.Warehouses;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
+using Inventory.Infrastructure.Settings;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -26,21 +28,16 @@ internal sealed class ConfirmDistributionValidator : AbstractValidator<ConfirmDi
 /// stock decremented, one <see cref="Domain.Stock.StockTransaction"/> per line, header moved to
 /// Confirmed.
 /// <para>
-/// <b>Item 8 (proof required) and the entitlement guard's anchor mode are both hardcoded, not
-/// Setting-driven.</b> N1 never scaffolded an <c>inv.Settings</c> table - settings are explicitly
-/// N9's own session ("queries, jobs, settings, exit"). Rather than build settings infrastructure
-/// prematurely inside the distribution session, <c>Inventory.RequireDistributionProof</c> and
-/// <c>Inventory.NeedPeriodAnchor</c> are read as their own FR-stated defaults (<see langword="false"/>
-/// and <see cref="NeedPeriodAnchor.Calendar"/>) - a real, recorded gap for N9 to wire to a live
-/// setting, not a silent shortcut.
+/// <b>N9 update:</b> item 8 (proof required) and the entitlement guard's anchor mode now read the
+/// real <c>Inventory.RequireDistributionProof</c>/<c>Inventory.NeedPeriodAnchor</c> settings
+/// (<see cref="InventorySettingsReader"/>) - N7's own session had no <c>inv.Settings</c> table yet
+/// (settings were explicitly N9's own session) and used hardcoded FR-stated defaults instead; this
+/// is the session that closes that recorded gap.
 /// </para>
 /// </summary>
 internal sealed class ConfirmDistributionHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider)
     : ICommandHandler<ConfirmDistributionCommand>
 {
-    private const bool RequireDistributionProofDefault = false;
-    private const NeedPeriodAnchor NeedPeriodAnchorDefault = NeedPeriodAnchor.Calendar;
-
     public async Task<Result> HandleAsync(ConfirmDistributionCommand command, CancellationToken ct = default)
     {
         Domain.Distribution.Distribution? distribution = await db.Distributions.FirstOrDefaultAsync(d => d.Id == command.Id, ct);
@@ -100,8 +97,9 @@ internal sealed class ConfirmDistributionHandler(InventoryDbContext db, IWarehou
             return Result.Failure(DistributionErrors.DateInFuture);
         }
 
-        // #8 Proof of receipt, where required (see class doc comment on the hardcoded default).
-        if (RequireDistributionProofDefault && distribution.ProofFileId is null)
+        // #8 Proof of receipt, where required.
+        bool requireProof = await InventorySettingsReader.GetBoolAsync(db, SettingKeys.RequireDistributionProof, false, ct);
+        if (requireProof && distribution.ProofFileId is null)
         {
             return Result.Failure(DistributionErrors.ProofRequired);
         }
@@ -132,6 +130,7 @@ internal sealed class ConfirmDistributionHandler(InventoryDbContext db, IWarehou
         }
 
         // #9 Entitlement guard, aggregated per Need across this distribution's own lines.
+        NeedPeriodAnchor anchorMode = await InventorySettingsReader.GetEnumAsync(db, SettingKeys.NeedPeriodAnchor, NeedPeriodAnchor.Calendar, ct);
         bool overrideExercised = false;
         foreach (IGrouping<Guid, Domain.Distribution.DistributionItem> group in items.Where(i => i.NeedId is not null).GroupBy(i => i.NeedId!.Value))
         {
@@ -149,7 +148,7 @@ internal sealed class ConfirmDistributionHandler(InventoryDbContext db, IWarehou
 
             NeedDueResult? due = NeedDueEvaluator.Evaluate(
                 need.Frequency, need.StartDate, need.EndDate, need.RequiredQuantity, need.Status,
-                NeedPeriodAnchorDefault, distribution.DistributionDate, history);
+                anchorMode, distribution.DistributionDate, history);
 
             decimal remaining = due?.Remaining ?? 0;
             decimal requested = group.Sum(i => i.Quantity);

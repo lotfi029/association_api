@@ -3495,4 +3495,87 @@ both the rejecting and the accepting case.
 Test data removed via raw SQL and `TRUNCATE ... CASCADE` (N6/N7's own precedent). No regression in
 the permission catalog (103) - N8 added zero new permission constants.
 
-N9 (queries, jobs, settings, exit - the plan's own final session) is next.
+## N9 - queries, jobs, settings, exit (final session)
+
+**Scope:** All 13 FR-RPT reports plus the FR-DSH-001 dashboard, `Storekeeper`/`InventoryManager`
+role seeding, the seven `inv.Settings` keys, `LowStockJob`/`ExpiryAlertJob`, resx entries for
+every N5-N9 error code, and the plan's own exit-criteria documentation (README/CLAUDE.md/
+PROGRESS.md). Full reasoning in `CLAUDE.md`'s own N9 section - this entry is the verification
+record and the decision ledger.
+
+Two real bugs found only by calling the live endpoints, not by a clean build - the same "no tests,
+verify by hand" discipline this project's own `CLAUDE.md` names as the reason that posture exists:
+
+1. **EF Core's OrderBy-after-Select translation limit (H17's own documented class of bug)** hit
+   five report handlers on first boot (`current-stock`, `low-stock` both `500`'d immediately;
+   `expiring-stock`, `supplier-history`, and three of `BeneficiaryReports.cs`'s own handlers were
+   caught by inspection before they were ever called). Fixed by ordering the raw joined tuple
+   before the final `Select`, or materializing to memory first where a correlated subquery makes
+   that impossible (`GetLowStockReportHandler`). Six other handlers were checked and confirmed
+   already safe.
+2. **`ReceiveTransferHandler.HandleAsync` threw `ArgumentNullException` on the single most common
+   way to call it** - omitting the `items` array to accept every line at its full dispatched
+   quantity (the handler's own documented default, resolved three lines later at a fallback the
+   crash never let execute). `command.Items.ToDictionary(...)` needed a null guard;
+   `(command.Items ?? []).ToDictionary(...)` fixed it. Caught while exercising the transfer
+   receive path for the `§2.7` filter-pair verification below, not while building the feature that
+   introduced the bug (N8) - a reminder that a feature's own session verifying its own happy path
+   is not the same as a later session's independent exercise of that same path with a different
+   request shape.
+
+**§2.7 (owner change, 2026-09-22) - the `warehouseId`/`supplierId` filter pair** landed mid-session
+as a genuine, substantial addition to the plan document itself, not a discretionary nice-to-have:
+"every list/report query endpoint in this module... takes the same two optional query parameters."
+Implemented as two new `IQueryable` extension overload families (`ApplyWarehouseFilter`/
+`ApplySupplierFilter`) beside the existing `ApplyWarehouseScope` in `WarehouseScopeExtensions.cs`,
+applied across all six primary list endpoints (stock, receipts, distributions, transfers, returns,
+adjustments) and 9 of the 13 reports (four - `GetLowStockReportQuery`, `GetNeedsFulfilmentReportQuery`,
+`GetBatchTraceabilityReportQuery`, `GetSupplierCatalogueReportQuery` - are documented, deliberate
+exemptions, their subjects genuinely carrying no warehouse and/or supplier reference to filter on).
+Verified with two receipts confirmed from two different suppliers into one warehouse: every
+endpoint's `totalCount` dropped from 2 (unfiltered) to exactly 1 under either supplier's id alone.
+
+Storekeeper (31 Inventory permission claims)/InventoryManager (64) seeded from `Hr.Infrastructure`
+(Identity is Hr-owned, Association's D4) via 31 bare-string permission literals in
+`RoleClaimSeeder.StorekeeperPermissions()` - a documented exception to "never a bare string,"
+since `Hr` has no project reference to `Inventory.Contracts`. `Setting`/`SettingKeys`/
+`InventorySettingsReader` mirror `Hr.Domain.Setting` exactly, including the "no blank value"
+sentinel lesson (`DefaultWarehouseId` seeds as `"(none)"`, not `""`). The three settings gaps N7/N8
+themselves flagged as deferred-to-N9 hardcoded constants are now wired to real `Setting` reads.
+
+**Verified by hand, full end-to-end pass** (table in `CLAUDE.md`'s own N9 section): all 13
+reports + dashboard against an empty database (every one `200`, correctly empty or `404` where a
+required id was omitted); the same reports against real seeded data (a confirmed receipt, a
+confirmed distribution, a Need, a dispatched-and-received transfer, a Draft adjustment) all
+returning correct rows and correct aggregates; the §2.7 filter pair narrowing correctly on every
+endpoint tested; Storekeeper/InventoryManager seed counts; resx localization for two new error
+codes under no header, `ar`, and `en`. Test data removed via raw SQL/`TRUNCATE ... CASCADE`; `\dt`
+confirmed every business table empty, `Settings` (7)/`ContributionKinds` (3) intact. No regression
+in the permission catalog (103) - N9 added zero new `InventoryPermissions` constants.
+
+## Decision ledger
+
+- **D-INV-001 - Inventory's Identity/Role seeds live in `Hr.Infrastructure`, not `Inventory.*`.**
+  Identity and Roles are Hr-owned end to end (Association's own D4); Inventory never gets its own
+  role-seeding mechanism just because it needs two new roles. The permission strings those roles
+  grant are bare literals in Hr's own seeder rather than a new cross-module `ProjectReference` -
+  chosen because two constants didn't justify a new coupling, not because the alternative was
+  impossible.
+- **D-INV-002 - `warehouseId`/`supplierId` compose WITH scope, never around it, and this is
+  enforced by the extension's own `Where` narrowing an already-scoped `IQueryable`, not by a
+  second, independent check.** A caller cannot use an explicit `warehouseId` to see a warehouse
+  their own kept-warehouse scope would otherwise exclude - `ApplyWarehouseScope` runs first in
+  every call site, `ApplyWarehouseFilter` only narrows what's already left.
+- **D-INV-003 - a batch-joined supplier filter takes `InventoryDbContext` as an explicit parameter
+  on the extension method itself, rather than being written as a correlated subquery baked into
+  each handler by hand.** Four entities (`Stock`, `StockTransaction`, and via each own item table
+  for `Distribution`/`StockTransfer`/`StockAdjustment`) need this; writing the join once as a
+  reusable extension, even at the cost of an unusual `IQueryable<T>.ApplySupplierFilter(db, id)`
+  signature, was judged better than five near-identical hand-written joins drifting apart over
+  time.
+- **D-INV-004 - the four report queries with no warehouseId/supplierId are exemptions recorded at
+  the contract level (a doc comment on the record itself), not silently absent.** A future session
+  extending one of these four reports should read that comment before assuming the omission was
+  an oversight to "fix."
+
+**The Inventory module plan is complete: N0-N9, 10 sessions total.**

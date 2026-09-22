@@ -13,7 +13,7 @@ public sealed record DistributionDetail(
     string Status, Guid IssuedByEmployeeId, Guid? ProofFileId, string? EntitlementOverrideReason, string? CancelReason,
     string? Notes, IReadOnlyList<DistributionItemDetail> Items);
 
-public sealed record GetDistributionsQuery(Guid? WarehouseId, Guid? BeneficiaryId, string? Status) : IQuery<IReadOnlyList<DistributionSummary>>;
+public sealed record GetDistributionsQuery(Guid? WarehouseId, Guid? SupplierId, Guid? BeneficiaryId, string? Status) : IQuery<IReadOnlyList<DistributionSummary>>;
 
 public sealed record GetDistributionQuery(Guid Id) : IQuery<DistributionDetail>;
 

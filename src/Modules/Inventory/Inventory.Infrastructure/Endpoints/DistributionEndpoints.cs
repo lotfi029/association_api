@@ -21,9 +21,9 @@ internal sealed class DistributionEndpoints : IEndpoint
 
         distributions.MapGet("/", async (
             IQueryHandler<GetDistributionsQuery, IReadOnlyList<DistributionSummary>> handler, CancellationToken ct,
-            Guid? warehouseId = null, Guid? beneficiaryId = null, string? status = null) =>
+            Guid? warehouseId = null, Guid? supplierId = null, Guid? beneficiaryId = null, string? status = null) =>
         {
-            Result<IReadOnlyList<DistributionSummary>> result = await handler.HandleAsync(new GetDistributionsQuery(warehouseId, beneficiaryId, status), ct);
+            Result<IReadOnlyList<DistributionSummary>> result = await handler.HandleAsync(new GetDistributionsQuery(warehouseId, supplierId, beneficiaryId, status), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Distributions.View);
 
