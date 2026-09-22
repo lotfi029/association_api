@@ -950,6 +950,67 @@ exactly, restored the call, confirmed the build was green again. All test data (
 employee, product/batch/stock rows) reverted or deactivated afterward - `\dt`/API state confirmed
 clean before commit. No regression in N0/N1's own catalog count (103) after N2.
 
+## N3 corrections to the plan, made while building it
+
+Master data: categories (one level of nesting), units of measure, products (SKU generation),
+`ProductStockLevel` (minimum-stock upsert), suppliers, the supplier-product catalogue (both
+directions, preferred-supplier enforcement), and `ContributionKinds` CRUD.
+
+- **`BorrowedSettingsPermissions` (`Inventory.Contracts`), not a reference to
+  `Hr.Contracts.SettingsPermissions`.** `ContributionKindEndpoints` needs to gate on
+  `Settings.View`/`Settings.Update` per plan §2.6, but CLAUDE.md's own rule ("no module
+  references another module at any layer") makes importing `Hr.Contracts` from `Inventory`
+  impossible even for a single borrowed constant - there is no project reference, and adding one
+  would be a real architecture violation, not a shortcut. A local, **public** class in
+  `Inventory.Contracts` (public, not internal - `Inventory.Infrastructure` needs it, and only
+  `Inventory.Contracts` types may be public) holds the identical string values, with a doc
+  comment naming the reason - "referenced by symbol, never a bare string" stays true on
+  Inventory's own side of the boundary, while the two modules share only the permission STRING
+  itself, already seeded via Hr's own registry. Caught before writing the endpoint file, not
+  after a build failure.
+- **`DocumentNumbering.NextAsync`** (`Inventory.Infrastructure`) reads a document-number sequence
+  via raw ADO.NET against `db.Database.GetDbConnection()`, explicitly reusing whatever ambient
+  transaction the caller's own `SaveChangesAsync` will commit under - not EF Core's
+  `SqlQueryRaw<T>`, whose scalar-result column-naming convention isn't guaranteed stable across
+  versions. First real use: `Product.Sku`, generated as `SKU_00001` when the caller passes no SKU
+  (FR §4's "server-generated, or entered by hand where the donor's code is meaningful" - both
+  paths built, both verified against the live API). The same helper is what N5/N6/N7/N8's own
+  `BEN_`/`RCV_`/`DST_`/`RET_`/`TRF_`/`ADJ_` numbers will call.
+- **The preferred-supplier switch (`SetPreferredSupplierHandler`) does not open its own
+  transaction** - every command handler already runs inside one owned by
+  `DomainEventDispatchDecorator` (H3's own finding, still true here), so a second
+  `BeginTransactionAsync` would throw. Ordering alone gives the same guarantee plan §3 asks for
+  ("clear the first in the same transaction"): `ExecuteUpdateAsync` clearing the old preferred row
+  executes immediately, strictly before the later `SaveChangesAsync` that sets the new one, so the
+  partial unique index on `SupplierProducts.ProductId` is never violated at any single-statement
+  check. Verified against real data, not reasoned: set supplier 1 preferred, confirmed only it was
+  preferred; set supplier 2 preferred on the same product, confirmed supplier 1 was cleared and
+  supplier 2 was the only one preferred afterward - no constraint error at any point.
+- **`ContributionKind.RoutesToInventory` has no setter, and `UpdateContributionKindCommand`
+  cannot change it** - only `NameAr`/`NameEn`/`IsActive` are editable after creation. Changing the
+  Money/Goods routing flag for a kind that existing receipts may already reference under its
+  original semantics would retroactively reinterpret history; a genuinely new routing behavior is
+  a new seeded row (proved live: created a third kind, "Voucher", `routesToInventory: false`,
+  confirmed all three rows correct in `inv.ContributionKinds` afterward - the data-driven
+  extension point plan §2.6 promises).
+- **`Product.IsBatchTracked`/`UnitOfMeasureId` immutability-once-a-stock-transaction-exists is
+  not enforced in N3** - the check needs a real `StockTransactions` read, and N4 is where the
+  stock engine (and the first real writes to that table) actually exists. Recorded here rather
+  than guessed at with no data to check against; `UpdateProductHandler`'s own doc comment names
+  this explicitly so N4 doesn't have to rediscover the gap.
+
+**Verified against a live boot, real HTTP round trips throughout:** created a unit of measure, a
+top-level category, and a sub-category; a third-level category was rejected with
+`Category.ParentMustBeTopLevel`. Created one product with an auto-generated SKU (`SKU_00001`,
+matching the sequence created in N1) and one with a manual SKU (`DONOR-CODE-1`), both accepted.
+Created two suppliers, linked both to the same product, and proved the preferred-supplier
+auto-clear end to end (above). Confirmed `ContributionKinds` still lists N1's seeded `Goods`/
+`Money` rows and accepted a real third row. Set and read back a real minimum stock level. No
+AMS0002 findings anywhere in N3 - none of its master-data entities are in `ScopedSetTypeNames`,
+by design (master-data catalogues are unscoped, matching N2's own Warehouse-catalogue precedent).
+All test data unlinked/deactivated via the real endpoints just built (no raw SQL cleanup needed
+this time, unlike N1/N2). No regression in the permission catalog (103) after N3.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

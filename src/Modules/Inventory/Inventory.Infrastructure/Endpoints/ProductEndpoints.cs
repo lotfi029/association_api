@@ -1,0 +1,70 @@
+using BuildingBlocks.Messaging;
+using BuildingBlocks.Web;
+using BuildingBlocks.Web.Authorization;
+using BuildingBlocks.Web.Results;
+using Inventory.Contracts;
+using Inventory.Contracts.Products;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using SharedKernel;
+
+namespace Inventory.Infrastructure.Endpoints;
+
+internal sealed class ProductEndpoints : IEndpoint
+{
+    public void MapEndpoint(IEndpointRouteBuilder app)
+    {
+        RouteGroupBuilder products = app.MapGroup("/api/inventory/products").WithTags("Inventory.Products");
+
+        products.MapGet("/", async (
+            IQueryHandler<GetProductsQuery, IReadOnlyList<ProductSummary>> handler, CancellationToken ct,
+            bool includeInactive = false, Guid? categoryId = null) =>
+        {
+            Result<IReadOnlyList<ProductSummary>> result = await handler.HandleAsync(new GetProductsQuery(includeInactive, categoryId), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Products.View);
+
+        products.MapPost("/", async (
+            CreateProductCommand command, ICommandHandler<CreateProductCommand, Guid> handler, CancellationToken ct) =>
+        {
+            Result<Guid> result = await handler.HandleAsync(command, ct);
+            return result.Match(id => Results.Created($"/api/inventory/products/{id}", new { id }), r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Products.Create);
+
+        products.MapPut("/{id:guid}", async (
+            Guid id, UpdateProductRequest request, ICommandHandler<UpdateProductCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(
+                new UpdateProductCommand(id, request.NameAr, request.NameEn, request.CategoryId, request.UnitOfMeasureId, request.ShelfLifeDays, request.Description), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Products.Update);
+
+        products.MapPut("/{id:guid}/active", async (
+            Guid id, SetActiveRequest request, ICommandHandler<SetProductActiveCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new SetProductActiveCommand(id, request.IsActive), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Products.ChangeStatus);
+
+        products.MapGet("/{id:guid}/minimum-stock-levels", async (
+            Guid id, IQueryHandler<GetMinimumStockLevelsQuery, IReadOnlyList<MinimumStockLevelItem>> handler, CancellationToken ct) =>
+        {
+            Result<IReadOnlyList<MinimumStockLevelItem>> result = await handler.HandleAsync(new GetMinimumStockLevelsQuery(id), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Products.View);
+
+        products.MapPut("/{id:guid}/minimum-stock-levels/{warehouseId:guid}", async (
+            Guid id, Guid warehouseId, SetMinimumStockLevelRequest request, ICommandHandler<SetMinimumStockLevelCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new SetMinimumStockLevelCommand(id, warehouseId, request.MinimumQuantity), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Products.SetStockLevel);
+    }
+
+    private sealed record UpdateProductRequest(string NameAr, string? NameEn, Guid CategoryId, Guid UnitOfMeasureId, int? ShelfLifeDays, string? Description);
+
+    private sealed record SetActiveRequest(bool IsActive);
+
+    private sealed record SetMinimumStockLevelRequest(decimal MinimumQuantity);
+}

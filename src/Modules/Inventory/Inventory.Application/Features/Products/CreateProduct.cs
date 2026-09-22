@@ -1,0 +1,57 @@
+using BuildingBlocks.Messaging;
+using FluentValidation;
+using Inventory.Contracts.Products;
+using Inventory.Domain.Errors;
+using Inventory.Domain.Products;
+using Inventory.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Inventory.Application.Features.Products;
+
+internal sealed class CreateProductValidator : AbstractValidator<CreateProductCommand>
+{
+    public CreateProductValidator()
+    {
+        RuleFor(c => c.Sku).MaximumLength(50);
+        RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
+        RuleFor(c => c.NameEn).MaximumLength(150);
+        RuleFor(c => c.CategoryId).NotEmpty();
+        RuleFor(c => c.UnitOfMeasureId).NotEmpty();
+        RuleFor(c => c.Description).MaximumLength(500);
+    }
+}
+
+/// <summary>Inventory.Products.Create.</summary>
+internal sealed class CreateProductHandler(InventoryDbContext db) : ICommandHandler<CreateProductCommand, Guid>
+{
+    public async Task<Result<Guid>> HandleAsync(CreateProductCommand command, CancellationToken ct = default)
+    {
+        if (!await db.ProductCategories.AnyAsync(c => c.Id == command.CategoryId, ct))
+        {
+            return Result.Failure<Guid>(ProductErrors.CategoryNotFound);
+        }
+
+        if (!await db.UnitsOfMeasure.AnyAsync(u => u.Id == command.UnitOfMeasureId, ct))
+        {
+            return Result.Failure<Guid>(ProductErrors.UnitOfMeasureNotFound);
+        }
+
+        string sku = string.IsNullOrWhiteSpace(command.Sku)
+            ? await DocumentNumbering.NextAsync(db, "sku_number_seq", "SKU", 5, ct)
+            : command.Sku;
+
+        if (await db.Products.AnyAsync(p => p.Sku == sku, ct))
+        {
+            return Result.Failure<Guid>(ProductErrors.SkuTaken);
+        }
+
+        var product = Product.Create(
+            sku, command.NameAr, command.NameEn, command.CategoryId, command.UnitOfMeasureId,
+            command.IsBatchTracked, command.ShelfLifeDays, command.Description);
+
+        db.Products.Add(product);
+        await db.SaveChangesAsync(ct);
+        return Result.Success(product.Id);
+    }
+}

@@ -1,0 +1,33 @@
+using BuildingBlocks.Messaging;
+using Inventory.Contracts.Products;
+using Inventory.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Inventory.Application.Features.Products;
+
+internal sealed class GetProductsHandler(InventoryDbContext db) : IQueryHandler<GetProductsQuery, IReadOnlyList<ProductSummary>>
+{
+    public async Task<Result<IReadOnlyList<ProductSummary>>> HandleAsync(GetProductsQuery query, CancellationToken ct = default)
+    {
+        IQueryable<Domain.Products.Product> products = db.Products;
+        if (!query.IncludeInactive)
+        {
+            products = products.Where(p => p.IsActive);
+        }
+
+        if (query.CategoryId is { } categoryId)
+        {
+            products = products.Where(p => p.CategoryId == categoryId);
+        }
+
+        List<ProductSummary> summaries = await products
+            .OrderBy(p => p.Sku)
+            .Select(p => new ProductSummary(
+                p.Id, p.Sku, p.NameAr, p.NameEn, p.CategoryId, p.UnitOfMeasureId,
+                p.IsBatchTracked, p.ShelfLifeDays, p.Description, p.IsActive))
+            .ToListAsync(ct);
+
+        return Result.Success<IReadOnlyList<ProductSummary>>(summaries);
+    }
+}

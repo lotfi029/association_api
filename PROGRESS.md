@@ -3205,3 +3205,47 @@ handlers.
 
 N3 (master data: categories, units, products, suppliers, the supplier-product catalogue) is
 next.
+
+## N3 - master data
+
+**Scope:** categories (one level of nesting), units of measure, products (SKU generation via a
+new `DocumentNumbering.NextAsync` helper reading the `sku_number_seq` sequence N1 created),
+`ProductStockLevel` (minimum-stock upsert), suppliers, the supplier-product catalogue (both
+directions, preferred-supplier enforcement), and `ContributionKinds` CRUD gated on borrowed
+Settings permissions. Full reasoning for each divergence is in `CLAUDE.md`'s own N3 section, not
+duplicated here.
+
+**A real architecture violation caught before it was written, not after a build failure:**
+`ContributionKindEndpoints` needs to gate on `Settings.View`/`Settings.Update` per plan §2.6, but
+those constants live in `Hr.Contracts.SettingsPermissions` - importing them would be `Inventory`
+referencing `Hr` at the C# level, which CLAUDE.md's own rule forbids outright regardless of the
+permission STRING being legitimately shared (already seeded, already granted, "on loan" per H9's
+own precedent). Fixed with a new `BorrowedSettingsPermissions` class in `Inventory.Contracts`
+holding the identical string values as local, public constants - the two modules share the
+string, never the symbol.
+
+**Verified against a live boot, real HTTP round trips for every write:**
+
+| Check | Result |
+|---|---|
+| Sub-category under a top-level category | accepted |
+| A third-level category (sub-category's own child) | rejected, `Category.ParentMustBeTopLevel` |
+| Product created with `sku: null` | `SKU_00001` - the real sequence, not a placeholder |
+| Product created with a manual `sku` | `DONOR-CODE-1`, accepted as-is |
+| Two suppliers linked to the same product, first set preferred, then second set preferred | first's `isPreferred` auto-cleared, second became the only preferred link - no constraint violation at any point |
+| `GET /api/inventory/contribution-kinds` | still lists N1's seeded `Goods`/`Money`; a real third row ("Voucher") accepted, confirmed in `inv.ContributionKinds` directly |
+| Minimum stock level set then read back | round-tripped correctly |
+| AMS0002 | zero findings - none of N3's entities are warehouse-scoped, matching N2's own unscoped-master-data precedent |
+| Regression | permission catalog still 103 after N3 |
+
+All test data (2 suppliers, 2 products, 2 categories, 1 unit, 1 contribution kind, 2
+supplier-product links) unlinked or deactivated through the real endpoints just built - the first
+N-session where cleanup didn't need raw SQL, since N3 is the first session to ship CRUD for what
+it creates.
+
+**Not done, and why:** `Product.UnitOfMeasureId`'s "immutable once any stock transaction exists"
+rule (plan's own N3 text) needs a real `StockTransactions` read to check against - N4 is where
+that table gets its first real writes, so the check landing there rather than being guessed at
+now against an empty table.
+
+N4 (batches and the stock engine) is next.
