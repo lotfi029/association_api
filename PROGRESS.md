@@ -3249,3 +3249,35 @@ that table gets its first real writes, so the check landing there rather than be
 now against an empty table.
 
 N4 (batches and the stock engine) is next.
+
+## N4 - batches and the stock engine
+
+**Scope:** `BatchAllocator` (pure FEFO allocator, `Inventory.Domain`), `StockEngine` (the
+conditional decrement and the `ON CONFLICT` upsert increment), `StockTransactionWriter` (the
+reversal shape), `BatchResolver.GetOrCreateImplicitBatchAsync` (ADR-INV-003). No endpoints of its
+own - this session builds the primitives N6/N7/N8 call. Full reasoning in `CLAUDE.md`'s own N4
+section.
+
+**A real, present analyzer limitation, found and deliberately not fixed here:**
+`StockEngine`/`StockTransactionWriter` read `DbSet<Stock>`/`DbSet<StockTransaction>` unscoped -
+exactly what plan §3.1 expected to need an enumerated AMS0002 suppression for - but on this
+branch (`inventory-n0`, built from `master`), AMS0002's condition (a) only fires inside a
+handler class, and both are plain static helpers, invisible to it entirely. Confirmed by reading
+`ScopeAnalyzer.cs` directly, not assumed. This is the same shape Hr's own `AccessRails.cs` had
+before that repository's separate, unmerged `FIX-5` session widened the rule past the
+handler-class boundary. Recorded rather than silently backported - the Inventory plan didn't ask
+for it, and doing so here would be scope creep.
+
+**Verified by hand, all seven cases from the plan's own exit criteria** (table in `CLAUDE.md`'s
+N4 section - FEFO order, tie-break, expired-skip, multi-batch split, exact fit, insufficiency
+with a named shortfall, and "explicit override" recorded as not applicable to the allocator
+itself), via a temporary endpoint calling `BatchAllocator.Allocate` directly, matching B3/N2's
+own precedent (removed before commit).
+
+**Concurrency, the plan's second exit criterion:** two real, parallel decrements of the last unit
+in a `Stock` row seeded to exactly 1 - one succeeded, one correctly reported insufficient stock,
+final quantity exactly 0, never negative. The upsert's insert-on-missing and add-on-conflict
+paths were both verified directly against Postgres with the exact SQL the engine runs. No
+regression in the permission catalog (103) after N4.
+
+N5 (beneficiaries and needs) is next.

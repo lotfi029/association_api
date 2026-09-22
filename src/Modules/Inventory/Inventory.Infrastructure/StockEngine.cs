@@ -1,0 +1,69 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace Inventory.Infrastructure;
+
+/// <summary>
+/// Design doc §7, plan §2.4. The only writer of <c>inv.Stock</c> - every handler that moves stock
+/// (N6 receiving, N7 distribution, N8 transfers/adjustments/returns) goes through this, never
+/// touching the table directly. Deliberately a plain static class, not a CQRS handler - reads
+/// <c>DbSet&lt;Stock&gt;</c> unscoped by design (see this class's own second paragraph) and is
+/// therefore invisible to AMS0002 condition (a) on this branch (a non-handler class; matches
+/// <c>AccessRails.cs</c>'s own pre-widening shape in Hr) - not a suppression, since the analyzer
+/// never inspects it at all.
+/// <para>
+/// <b>Unscoped is correct here, not a gap.</b> By the time a caller reaches this engine it has
+/// already resolved a specific <c>(productId, warehouseId, batchId)</c> triple through its own
+/// warehouse-scoped read/write path (<c>ApplyWarehouseScope</c>/<c>EnsureWarehouseInScopeAsync</c>
+/// upstream, in the handler) - the engine's job is applying a decrement/increment to a triple the
+/// caller has already proven it may act on, exactly the same relationship HR's <c>ScopeGuard</c>
+/// has to a handler's own second, unscoped tracked fetch.
+/// </para>
+/// </summary>
+internal static class StockEngine
+{
+    /// <summary>Design doc §7's own statement, ported verbatim in shape: a single conditional
+    /// <c>UPDATE</c> inside the caller's own transaction. Zero rows affected means insufficient
+    /// stock - the caller's own transaction rolls back (or the caller returns
+    /// <c>Result.Failure</c> before writing anything else) rather than this method throwing.
+    /// Backstop 2 of 3 (backstop 1 is the caller's own validating read before calling this;
+    /// backstop 3 is <c>CHECK (quantity &gt;= 0)</c> on the table itself, N1's own
+    /// migration).</summary>
+    public static async Task<bool> TryDecrementAsync(
+        InventoryDbContext db, Guid productId, Guid warehouseId, Guid batchId, decimal quantity, CancellationToken ct)
+    {
+        if (quantity <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(quantity), "Decrement quantity must be positive.");
+        }
+
+        int rows = await db.Stock
+            .Where(s => s.ProductId == productId && s.WarehouseId == warehouseId && s.BatchId == batchId && s.Quantity >= quantity)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.Quantity, x => x.Quantity - quantity), ct);
+
+        return rows > 0;
+    }
+
+    /// <summary>Plan §2.4: <c>INSERT ... ON CONFLICT (...) DO UPDATE</c> - strictly safer than
+    /// SQL Server's <c>MERGE</c> (the source's own mechanism), atomic against a concurrent
+    /// increment of the same key with no read-then-write race. Raw SQL - EF Core has no
+    /// first-class upsert API, and the column names are PascalCase, matching this module's own
+    /// established convention (N1: Hr's real columns are PascalCase too, not the plan's
+    /// illustrative snake_case).</summary>
+    public static async Task IncrementAsync(
+        InventoryDbContext db, Guid productId, Guid warehouseId, Guid batchId, decimal quantity, CancellationToken ct)
+    {
+        if (quantity <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(quantity), "Increment quantity must be positive.");
+        }
+
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO inv."Stock" ("ProductId", "WarehouseId", "BatchId", "Quantity")
+            VALUES ({productId}, {warehouseId}, {batchId}, {quantity})
+            ON CONFLICT ("ProductId", "WarehouseId", "BatchId")
+            DO UPDATE SET "Quantity" = inv."Stock"."Quantity" + EXCLUDED."Quantity"
+            """,
+            ct);
+    }
+}

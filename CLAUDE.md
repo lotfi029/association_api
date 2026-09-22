@@ -1011,6 +1011,64 @@ by design (master-data catalogues are unscoped, matching N2's own Warehouse-cata
 All test data unlinked/deactivated via the real endpoints just built (no raw SQL cleanup needed
 this time, unlike N1/N2). No regression in the permission catalog (103) after N3.
 
+## N4 corrections to the plan, made while building it
+
+`BatchAllocator` (pure, `Inventory.Domain`), `StockEngine` (the conditional decrement and the
+upsert increment, `Inventory.Infrastructure`), `StockTransactionWriter` (the reversal shape), and
+`BatchResolver.GetOrCreateImplicitBatchAsync` (ADR-INV-003's one implicit batch per untracked
+product). No business-feature endpoints - N4 builds the primitives N6/N7/N8 call, and has nothing
+of its own to expose; verification used temporary routes (B3/N2's precedent), removed before
+commit.
+
+- **`StockEngine`/`StockTransactionWriter` need no AMS0002 suppression, and this is not an
+  oversight.** Both read `DbSet<Stock>`/`DbSet<StockTransaction>` unscoped, which is exactly the
+  shape plan §3.1 expected to need "an enumerated `#pragma warning disable AMS0002`" - but on
+  this branch, condition (a) only ever fires inside a class implementing
+  `ICommandHandler`/`IQueryHandler` (confirmed by reading `ScopeAnalyzer.cs` directly before
+  writing either class), and both are plain static classes, never handlers. The same shape
+  `AccessRails.cs` had in Hr before that repository's own later `FIX-5` session widened the
+  analyzer past the handler-class boundary - a change this repository's `inventory-n0` branch
+  (built from `master`, not from the unmerged `fix-5-through-9-post-fix4-review` branch) does not
+  carry. Recorded as a real, present limitation - not backported here, since the Inventory plan
+  never asked for it and doing so silently would be scope creep on a session about the stock
+  engine, not the analyzer. Worth revisiting if/when `fix-5-through-9` (or its equivalent) merges
+  into this line of work.
+- **`StockTransactionWriter` does not call `SaveChangesAsync`** - it only stages an `Add` on the
+  change tracker. `StockEngine`'s own decrement/increment calls execute immediately (a real
+  conditional check, or a real upsert, both needed *now*), but a transaction-ledger insert has no
+  such urgency; batching it into the caller's own final `SaveChangesAsync` (alongside the parent
+  document's own state change) means one commit instead of several, still inside the same ambient
+  transaction `DomainEventDispatchDecorator` already owns.
+- **The seven-case allocator table's "explicit override" case is not something `BatchAllocator`
+  itself exercises** - `Inventory.Batches.OverrideAllocation` (N7) is a caller-level bypass: a
+  handler that skips calling `Allocate` entirely and applies a caller-chosen batch directly. There
+  is no "ignore FEFO" parameter to test, by design (this class's own doc comment says so) - noted
+  here so a future session doesn't go looking for a seventh allocator-level test case that was
+  never going to exist.
+
+**Verified by hand, not reasoned - all seven cases from the plan's own exit criteria, via a
+temporary endpoint calling `BatchAllocator.Allocate` directly:**
+
+| Case | Setup | Result |
+|---|---|---|
+| FEFO order | 3 batches, distinct expiries, request less than the earliest holds | drawn entirely from the earliest-expiry batch |
+| Tie-break | 2 batches, identical expiry, distinct receipt dates | drawn from the earlier-received batch |
+| Expired skip | 1 expired batch (before `asOfDate`), 1 valid | expired batch never appears in the result at all |
+| Multi-batch split | batch 1 holds less than requested | batch 1 drained, remainder drawn from batch 2 |
+| Exact fit | request equals the sum of both batches | both batches drained, zero shortfall |
+| Insufficiency | request exceeds total available | `IsSufficient: false`, `ShortfallQuantity` names exactly what's missing, partial lines still returned |
+| Explicit override | N/A to the allocator itself - see above | not applicable, recorded as such |
+
+**Concurrency, via a temporary endpoint calling `StockEngine.TryDecrementAsync` directly against a
+real `Stock` row seeded to exactly 1 unit:** two decrements of 1 unit each, fired in parallel
+(backgrounded shell processes, not sequential requests). One returned `succeeded: true`, the other
+`succeeded: false` - the single conditional `UPDATE ... WHERE "Quantity" >= @quantity` serialized
+them correctly with no race. Final quantity: exactly `0`, never negative. The upsert's own two
+paths (genuine insert for a never-before-seen triple; add-on-conflict for an existing one) were
+verified directly against Postgres with the exact SQL `StockEngine.IncrementAsync` runs. All test
+data removed after (raw SQL, since N4 exists one layer below any CRUD endpoint). No regression in
+the permission catalog (103) after N4.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`
