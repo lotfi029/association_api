@@ -1069,6 +1069,107 @@ verified directly against Postgres with the exact SQL `StockEngine.IncrementAsyn
 data removed after (raw SQL, since N4 exists one layer below any CRUD endpoint). No regression in
 the permission catalog (103) after N4.
 
+## N5 corrections to the plan, made while building it
+
+Beneficiary CRUD (`BEN_0001` numbering), Social Status / Case Type lookups (gated
+`Settings.View`/`Settings.Update`, matching `ContributionKind`'s own precedent), Need CRUD (four
+frequencies, four statuses, FR-NED-006 overlap rejection against other Active needs for the same
+beneficiary+product), and `NeedDueEvaluator` - pure, no `DbContext`, no clock.
+
+- **A real bug in `Beneficiary.Update`, found only by exercising it through the live API, not by
+  reading the code.** The first cut computed `wasDerivedOrAbsent` from the OLD `NationalId` on
+  every call regardless of whether `nationalId` was actually changing, then applied that same
+  check to decide whether to honor the caller's `dateOfBirth` at all - meaning a caller trying to
+  hand-type a new Date of Birth while leaving National ID untouched had that value silently
+  discarded and re-derived instead, with no way to ever set a hand-typed value that disagreed with
+  the current (unchanged) national id's own derivation. `Hr.Domain.Identity.Employee` never hits
+  this because it splits the concern into two methods - a plain `Update` that takes
+  `dateOfBirth` and assigns it unconditionally, and a separate `UpdateIdentity` (gated on its own
+  `HR.Employees.UpdateIdentity` permission) that re-derives and has no `dateOfBirth` parameter at
+  all. `Beneficiary` has no such split and no reason to invent one (it is not `IdentityUser<Guid>`,
+  there is no second permission to gate a second method behind), so the fix instead keys the
+  re-derivation check on whether `nationalId` **itself** is changing this call: unchanged -
+  `DateOfBirth` is set directly from the caller's value (this is also how a hand-typed override
+  gets set in the first place); changing - re-derive only when the OLD value was itself derived or
+  absent, exactly as before. Verified by hand through six sequential `PUT` calls against one
+  beneficiary and a second against another (case table below) - the first three cases passed even
+  under the buggy version by coincidence (they never exercised "hand-type a DOB that disagrees
+  with the unchanged current id's derivation"), so this was not caught by the first three checks
+  alone.
+- **Social Status and Case Type needed their own CRUD, not just seed rows** - both entities'
+  own N1-era doc comments already said "gated behind `Settings.View`/`Settings.Update` like HR's
+  job titles and contract types," which is a real admin-CRUD screen, not FR-BEN-001's fixed
+  illustrative list (Widowed/Divorced/.../Food Aid/Medical/...) hardcoded as an enum. Built as two
+  small lookups matching `ContributionKind`'s own endpoint shape from N3.
+- **`ContributionKindEndpoints`' own `UpdateContributionKindHandler` (N3) has a pre-existing gap,
+  left alone rather than silently copied**: it validates `NameAr`/`NameEn` on the command but never
+  calls any entity method to persist them - `ContributionKind` has no `Update(nameAr, nameEn)`
+  method at all, only `Activate`/`Deactivate`, so an update through that endpoint silently drops
+  the name change. Found while writing `SocialStatus`/`CaseType`'s own update handlers (which do
+  have, and do call, a real `Update` method) side by side with N3's code. Out of N5's own scope to
+  fix retroactively; flagged rather than replicated.
+- **`NeedDueEvaluator`'s signature is not literally the plan's own `(need,
+  confirmedDistributionsInPeriod, anchorMode, evaluatedAt)`.** "Already filtered to the period" is
+  circular for `NeedPeriodAnchor.Rolling` - the period boundary can itself depend on which
+  distribution most recently closed a period, so a caller cannot filter "in period" before asking
+  the evaluator what the period is. Built instead as `(frequency, needStartDate, needEndDate,
+  requiredQuantity, status, anchor, evaluatedAt, confirmedDistributions)` taking every confirmed
+  distribution of the need's product to its beneficiary, unfiltered - still pure, still no I/O,
+  just not pre-filtered by the caller. Recorded as a signature correction, not a scope change.
+- **Rolling-mode periods are fixed-length windows anchored on the Need's own start date, not
+  calendar-snapped, and only re-anchor to "the day after the last confirmed distribution" at the
+  moment a window is actually exceeded by elapsed time** - not on every distribution (that would
+  break FR-DST-007's "several distributions per period," since every one would instantly roll the
+  window). This is what makes the exit table's own worked example literal: evaluating a Monthly
+  Rolling need (start not on the 1st) on the 31st and again on the 1st of the next month lands in
+  the *same* window both times (nothing has exceeded the window yet), while the equivalent Calendar
+  evaluation crosses a real calendar-month boundary between those two dates and gives two different
+  periods. Confirmed by hand (case table below), not assumed from the doc comment alone - an
+  earlier reading (period re-anchors on *every* distribution, not just a window-exceeding one) was
+  tried first, produced two periods instead of one for the 31st/1st example, and was discarded
+  before writing the shipped version.
+- **Weekly Calendar periods use the ISO week (Monday-Sunday)** - no FR text or existing precedent
+  in this codebase picks a week-start day (the Hr leave domain was rebuilt with no working-day/
+  calendar concept at all, LEAVE-2), and ISO 8601 is the least arbitrary default available without
+  inventing an Arabic-calendar-specific convention nothing else in this module needs yet.
+- **`BeneficiaryNeed.Cancel()` needed a `reason` parameter and a new `CancellationReason` column** -
+  FR-NED-003 ("Cancelled - terminal; requires a reason") was already named in the N1-era entity's
+  own doc comment but the N1 `Cancel()` method took none. Added as its own migration
+  (`N5NeedCancellationReason`), gated on `Inventory.Needs.Cancel` (already a distinct permission
+  from `Inventory.Needs.ChangeStatus`, which covers Pause/Resume/Complete only).
+
+**Verified by hand against a live boot, not reasoned:**
+
+| Area | Check | Result |
+|---|---|---|
+| FR-BEN-002 | structurally invalid national id | `201 Created`, not rejected (warning, not rejection) |
+| FR-BEN-002 | duplicate national id, both active | `409 Beneficiary.NationalIdTaken` |
+| FR-BEN-005 | unrelated edit, national id unchanged | derived DOB survives unchanged |
+| FR-BEN-005 | hand-type a different DOB, national id unchanged | DOB takes the new hand-typed value |
+| FR-BEN-005 | further unrelated edit after hand-typing | hand-typed DOB survives |
+| FR-BEN-005 | national id changes, DOB was hand-typed (disagreed with old id) | DOB NOT overwritten |
+| FR-BEN-005 | national id changes to a new valid one, DOB was derived-or-absent | DOB re-derives to the new id's value |
+| FR-BEN-005 | national id changes to an unparseable one, DOB was derived-or-absent | parse failure - DOB unchanged |
+| FR-NED-006 | second Active need, same beneficiary+product, overlapping dates | `409 Need.Overlap` |
+| FR-NED-006 | same overlap, but the existing need is Paused, not Active | succeeds - only Active needs block |
+| FR-NED-003 | Cancel with an empty reason | `400`, localized FluentValidation message (Arabic, no `Accept-Language` sent) |
+| FR-NED-004 | Monthly/Calendar, need starts 2026-03-14, evaluate 2026-03-14 and 2026-03-31 | same period `[2026-03-14, 2026-03-31]` (clamped to need start) |
+| FR-NED-004 | Monthly/Calendar, evaluate 2026-04-15 | new period `[2026-04-01, 2026-04-30]` |
+| FR-NED-004 | Monthly/Rolling, same need, evaluate 2026-03-31 then 2026-04-01, no distributions | **same** period `[2026-03-14, 2026-04-13]` - the exit table's own named case |
+| FR-NED-004 | Monthly/Rolling, evaluate 2026-04-14 (window exceeded) | new period `[2026-04-14, 2026-05-13]` |
+| FR-NED-004 | Monthly/Rolling, a confirmed distribution on day 20 inside an exceeded window | next period anchors to day 21 (the day after) |
+| FR-NED-004 | Weekly/Calendar, need starts Tue 2026-03-10, evaluate same ISO week vs. next | `[2026-03-10, 2026-03-15]` then `[2026-03-16, 2026-03-22]` |
+| FR-NED-004 | Quarterly/Calendar, need starts 2026-02-01, evaluate Feb vs. April | `[2026-02-01, 2026-03-31]` then `[2026-04-01, 2026-06-30]` |
+| FR-NED-004 | OneTime, two distributions across an arbitrarily long span | one ever-open period, `issued` sums both regardless of date |
+| FR-NED-003/FR-NED-004 | Paused, Cancelled, `evaluatedAt` before start, `evaluatedAt` after end | all four return "not due" (`null`), distinguished from "due, zero remaining" |
+
+Test data (beneficiaries, needs, the two lookup rows) removed via raw SQL after verification - no
+CRUD-level delete exists for any of them by design (BR-007), matching N4's own precedent for
+data created one layer below where a soft-delete/deactivate endpoint would apply. Temporary
+diagnostic route (`GET /api/inventory/_diag/need-due`, anonymous, calling `NeedDueEvaluator`
+directly) removed before commit, same as B3/N2/N4. Permission catalog unchanged at 103 (N5 added
+zero new permission constants - `Beneficiaries.*`/`Needs.*` were already declared in N0).
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

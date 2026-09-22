@@ -33,6 +33,7 @@ internal sealed class BeneficiaryNeed : Entity, IAuditable
     public DateOnly? EndDate { get; private set; }
     public NeedStatus Status { get; private set; }
     public string? Notes { get; private set; }
+    public string? CancellationReason { get; private set; }
 
     public static BeneficiaryNeed Create(
         Guid beneficiaryId, Guid productId, decimal requiredQuantity, NeedFrequency frequency,
@@ -74,5 +75,12 @@ internal sealed class BeneficiaryNeed : Entity, IAuditable
 
     public void Complete() => Status = NeedStatus.Completed;
 
-    public void Cancel() => Status = NeedStatus.Cancelled;
+    /// <summary>FR-NED-003: terminal, requires a reason.</summary>
+    public void Cancel(string reason)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+
+        Status = NeedStatus.Cancelled;
+        CancellationReason = reason;
+    }
 }

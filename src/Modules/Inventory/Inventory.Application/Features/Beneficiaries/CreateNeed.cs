@@ -1,0 +1,79 @@
+using BuildingBlocks.Messaging;
+using FluentValidation;
+using Inventory.Contracts.Beneficiaries;
+using Inventory.Domain.Beneficiaries;
+using Inventory.Domain.Enums;
+using Inventory.Domain.Errors;
+using Inventory.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Inventory.Application.Features.Beneficiaries;
+
+internal sealed class CreateNeedValidator : AbstractValidator<CreateNeedCommand>
+{
+    public CreateNeedValidator()
+    {
+        RuleFor(c => c.BeneficiaryId).NotEmpty();
+        RuleFor(c => c.ProductId).NotEmpty();
+        RuleFor(c => c.RequiredQuantity).GreaterThan(0);
+        RuleFor(c => c.Frequency).Must(f => Enum.TryParse<NeedFrequency>(f, out _))
+            .WithMessage("Frequency must be a valid need frequency.");
+        RuleFor(c => c.EndDate).GreaterThanOrEqualTo(c => c.StartDate).When(c => c.EndDate is not null);
+        RuleFor(c => c.Notes).MaximumLength(500);
+    }
+}
+
+/// <summary>Inventory.Needs.Create. FR-NED-006: an Active need for the same beneficiary+product
+/// must not overlap another Active one's date range.</summary>
+internal sealed class CreateNeedHandler(InventoryDbContext db) : ICommandHandler<CreateNeedCommand, Guid>
+{
+    public async Task<Result<Guid>> HandleAsync(CreateNeedCommand command, CancellationToken ct = default)
+    {
+        if (!await db.Beneficiaries.AnyAsync(b => b.Id == command.BeneficiaryId, ct))
+        {
+            return Result.Failure<Guid>(NeedErrors.BeneficiaryNotFound);
+        }
+
+        if (!await db.Products.AnyAsync(p => p.Id == command.ProductId, ct))
+        {
+            return Result.Failure<Guid>(NeedErrors.ProductNotFound);
+        }
+
+        if (command.EndDate is not null && command.EndDate.Value < command.StartDate)
+        {
+            return Result.Failure<Guid>(NeedErrors.InvalidDateRange);
+        }
+
+        bool overlaps = await HasOverlapAsync(db, command.BeneficiaryId, command.ProductId, command.StartDate, command.EndDate, excludeId: null, ct);
+        if (overlaps)
+        {
+            return Result.Failure<Guid>(NeedErrors.Overlap);
+        }
+
+        NeedFrequency frequency = Enum.Parse<NeedFrequency>(command.Frequency);
+        var need = BeneficiaryNeed.Create(
+            command.BeneficiaryId, command.ProductId, command.RequiredQuantity, frequency,
+            command.StartDate, command.EndDate, command.Notes);
+
+        db.BeneficiaryNeeds.Add(need);
+        await db.SaveChangesAsync(ct);
+        return Result.Success(need.Id);
+    }
+
+    /// <summary>FR-NED-006's overlap check, shared with <c>UpdateNeedHandler</c> - two open date
+    /// ranges (a null <c>EndDate</c> meaning "no end") overlap unless one starts strictly after the
+    /// other ends.</summary>
+    internal static async Task<bool> HasOverlapAsync(
+        InventoryDbContext db, Guid beneficiaryId, Guid productId, DateOnly startDate, DateOnly? endDate, Guid? excludeId, CancellationToken ct)
+    {
+        List<(DateOnly StartDate, DateOnly? EndDate)> activeRanges = await db.BeneficiaryNeeds
+            .Where(n => n.BeneficiaryId == beneficiaryId && n.ProductId == productId && n.Status == NeedStatus.Active)
+            .Where(n => excludeId == null || n.Id != excludeId)
+            .Select(n => new ValueTuple<DateOnly, DateOnly?>(n.StartDate, n.EndDate))
+            .ToListAsync(ct);
+
+        return activeRanges.Exists(r =>
+            startDate <= (r.EndDate ?? DateOnly.MaxValue) && r.StartDate <= (endDate ?? DateOnly.MaxValue));
+    }
+}

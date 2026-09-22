@@ -17,6 +17,7 @@ internal sealed class BeneficiaryNeedConfiguration : IEntityTypeConfiguration<Be
         builder.Property(n => n.Frequency).HasConversion<byte>();
         builder.Property(n => n.Status).HasConversion<byte>();
         builder.Property(n => n.Notes).HasMaxLength(500);
+        builder.Property(n => n.CancellationReason).HasMaxLength(500);
 
         builder.HasOne<Beneficiary>().WithMany().HasForeignKey(n => n.BeneficiaryId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Product>().WithMany().HasForeignKey(n => n.ProductId).OnDelete(DeleteBehavior.Restrict);

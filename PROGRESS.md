@@ -3281,3 +3281,57 @@ paths were both verified directly against Postgres with the exact SQL the engine
 regression in the permission catalog (103) after N4.
 
 N5 (beneficiaries and needs) is next.
+
+## N5 - beneficiaries and needs
+
+**Scope:** Beneficiary CRUD (`BEN_0001` server-generated numbering, filtered-unique national id,
+FR-BEN-005's derived-date-of-birth rule), Social Status / Case Type lookup CRUD (`Settings.View`/
+`Settings.Update`), Need CRUD (four frequencies, four statuses, FR-NED-006 overlap rejection), and
+`NeedDueEvaluator` (pure). Full reasoning for every item below is in `CLAUDE.md`'s own N5 section.
+
+**A real bug, found only by exercising the live API, not by reading the code.** The first cut of
+`Beneficiary.Update` re-derived Date of Birth from the OLD national id on every call regardless of
+whether the national id was actually changing this call, and let that same check silently discard
+the caller's own `dateOfBirth` whenever the current value looked derived - meaning a user could
+never hand-type a Date of Birth that disagreed with what the unchanged current national id already
+derives. `Hr.Domain.Identity.Employee` avoids this by splitting the concern across two methods
+(plain `Update`, unconditional; separate `UpdateIdentity`, conditional, no `dateOfBirth` parameter
+at all) - `Beneficiary` has no second permission to hang a second method off, so the fix keys the
+same conditional logic on whether `nationalId` itself is changing this call instead. Six sequential
+`PUT` calls against two beneficiaries confirmed the fix (case table in `CLAUDE.md`); the first
+three of those cases happened to pass even under the buggy version, which is why this needed the
+full case table rather than a quick smoke check to catch.
+
+**Two small lookups needed real CRUD, not just seed rows.** `SocialStatus`/`CaseType`'s own N1-era
+doc comments already said "gated like HR's job titles and contract types" - a real admin screen,
+not FR-BEN-001's illustrative list hardcoded as an enum. Built matching `ContributionKind`'s own
+N3 endpoint shape. Found in passing: `ContributionKindEndpoints`' own `UpdateContributionKindHandler`
+validates `NameAr`/`NameEn` but never persists them (`ContributionKind` has no `Update` method) -
+a pre-existing N3 gap, left alone rather than silently copied into the two new lookups.
+
+**`NeedDueEvaluator`'s signature diverges from the plan's own text** - `confirmedDistributionsInPeriod`
+(pre-filtered) is circular for `NeedPeriodAnchor.Rolling`, since the period boundary can itself
+depend on distribution history. Built instead taking every confirmed distribution unfiltered and
+doing its own period-relative filtering internally - still pure, no I/O, just not pre-filtered by
+the caller.
+
+**Verified by hand, all cases from the plan's own ten-case table plus the extras needed to pin down
+Rolling's exact semantics** (full table in `CLAUDE.md`'s N5 section): four frequencies × Calendar
+and Rolling, start/end/mid-period boundaries, Paused, Cancelled, before-start, after-end, and the
+exit criteria's own named case - a distribution on the 31st and one on the 1st (more precisely: an
+evaluation on the 31st and one on the 1st with the period not yet exceeded) land in **two** Monthly
+periods under Calendar and **one** under Rolling. Via a temporary diagnostic route calling
+`NeedDueEvaluator.Evaluate` directly (B3/N2/N4's own precedent), removed before commit. Weekly
+Calendar periods use the ISO week (Monday-Sunday) - no existing precedent in this codebase picks a
+week-start day, and ISO 8601 is the least arbitrary default without inventing a new convention.
+
+`BeneficiaryNeed.Cancel()` gained a mandatory `reason` parameter and a new `CancellationReason`
+column (migration `N5NeedCancellationReason`) - FR-NED-003 named this requirement in the entity's
+own N1-era doc comment, but N1's `Cancel()` took no parameter at all.
+
+Test beneficiaries/needs/lookup rows removed via raw SQL after verification (no CRUD-level delete
+exists for any of them, BR-007) - same precedent as N4's own cleanup one layer below any
+soft-delete endpoint. No regression in the permission catalog (103) - N5 added zero new permission
+constants, since `Beneficiaries.*`/`Needs.*` were already declared in N0.
+
+N6 (receiving) is next.

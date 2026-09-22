@@ -1,0 +1,88 @@
+using BuildingBlocks.Messaging;
+using FluentValidation;
+using Inventory.Contracts.Lookups;
+using Inventory.Domain.Errors;
+using Inventory.Domain.Lookups;
+using Inventory.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Inventory.Application.Features.Lookups;
+
+internal sealed class CreateCaseTypeValidator : AbstractValidator<CreateCaseTypeCommand>
+{
+    public CreateCaseTypeValidator()
+    {
+        RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
+        RuleFor(c => c.NameEn).MaximumLength(150);
+    }
+}
+
+/// <summary>Settings.Update. FR-BEN-001's own fixed initial set (Food Aid, Medical, Housing,
+/// Education, Emergency, Other) is seeded data, not a hardcoded enum - a further case type is one
+/// row through this endpoint.</summary>
+internal sealed class CreateCaseTypeHandler(InventoryDbContext db) : ICommandHandler<CreateCaseTypeCommand, Guid>
+{
+    public async Task<Result<Guid>> HandleAsync(CreateCaseTypeCommand command, CancellationToken ct = default)
+    {
+        var caseType = CaseType.Create(command.NameAr, command.NameEn);
+        db.CaseTypes.Add(caseType);
+        await db.SaveChangesAsync(ct);
+        return Result.Success(caseType.Id);
+    }
+}
+
+internal sealed class UpdateCaseTypeValidator : AbstractValidator<UpdateCaseTypeCommand>
+{
+    public UpdateCaseTypeValidator()
+    {
+        RuleFor(c => c.Id).NotEmpty();
+        RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
+        RuleFor(c => c.NameEn).MaximumLength(150);
+    }
+}
+
+internal sealed class UpdateCaseTypeHandler(InventoryDbContext db) : ICommandHandler<UpdateCaseTypeCommand>
+{
+    public async Task<Result> HandleAsync(UpdateCaseTypeCommand command, CancellationToken ct = default)
+    {
+        CaseType? caseType = await db.CaseTypes.FirstOrDefaultAsync(c => c.Id == command.Id, ct);
+        if (caseType is null)
+        {
+            return Result.Failure(LookupErrors.CaseTypeNotFound);
+        }
+
+        caseType.Update(command.NameAr, command.NameEn);
+
+        if (command.IsActive)
+        {
+            caseType.Activate();
+        }
+        else
+        {
+            caseType.Deactivate();
+        }
+
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}
+
+internal sealed class GetCaseTypesHandler(InventoryDbContext db) : IQueryHandler<GetCaseTypesQuery, IReadOnlyList<CaseTypeSummary>>
+{
+    public async Task<Result<IReadOnlyList<CaseTypeSummary>>> HandleAsync(GetCaseTypesQuery query, CancellationToken ct = default)
+    {
+        IQueryable<CaseType> caseTypes = db.CaseTypes;
+        if (!query.IncludeInactive)
+        {
+            caseTypes = caseTypes.Where(c => c.IsActive);
+        }
+
+        List<CaseTypeSummary> summaries = await caseTypes
+            .OrderBy(c => c.NameAr)
+            .Select(c => new CaseTypeSummary(c.Id, c.NameAr, c.NameEn, c.IsActive))
+            .ToListAsync(ct);
+
+        return Result.Success<IReadOnlyList<CaseTypeSummary>>(summaries);
+    }
+}
