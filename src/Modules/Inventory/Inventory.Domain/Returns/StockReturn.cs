@@ -42,6 +42,9 @@ internal sealed class StockReturn : Entity, IAuditable
     public Guid PerformedByEmployeeId { get; private set; }
     public Guid? SourceDistributionId { get; private set; }
     public string? Notes { get; private set; }
+    public Guid? ConfirmedByEmployeeId { get; private set; }
+    public Guid? CancelledByEmployeeId { get; private set; }
+    public string? CancelReason { get; private set; }
 
     public static StockReturn Create(
         string returnNumber, ReturnDirection direction, Guid? beneficiaryId, Guid? supplierId, Guid warehouseId,
@@ -73,5 +76,37 @@ internal sealed class StockReturn : Entity, IAuditable
         }
 
         return new StockReturn(returnNumber, direction, beneficiaryId, supplierId, warehouseId, returnDate, reason, performedByEmployeeId, sourceDistributionId, notes);
+    }
+
+    /// <summary>FR-RET-003: confirmation is otherwise identical in shape to a receipt or
+    /// distribution confirmation.</summary>
+    public void Confirm(Guid confirmedByEmployeeId)
+    {
+        if (confirmedByEmployeeId == Guid.Empty)
+        {
+            throw new ArgumentException("Confirming employee id is required.", nameof(confirmedByEmployeeId));
+        }
+
+        Status = ReturnStatus.Confirmed;
+        ConfirmedByEmployeeId = confirmedByEmployeeId;
+    }
+
+    /// <summary>Mandatory reason, matching Receipt's own cancel shape (N6) - Returns' own FR text
+    /// names no cancellation detail of its own beyond the <c>Inventory.Returns.Cancel</c>
+    /// permission and the <c>StockReturnCancelled</c> audit event, so this follows the module's
+    /// established every-other-confirmable-document convention rather than inventing a
+    /// reason-less shape.</summary>
+    public void Cancel(Guid cancelledByEmployeeId, string reason)
+    {
+        if (cancelledByEmployeeId == Guid.Empty)
+        {
+            throw new ArgumentException("Cancelling employee id is required.", nameof(cancelledByEmployeeId));
+        }
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+
+        Status = ReturnStatus.Cancelled;
+        CancelledByEmployeeId = cancelledByEmployeeId;
+        CancelReason = reason;
     }
 }

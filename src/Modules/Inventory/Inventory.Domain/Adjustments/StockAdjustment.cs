@@ -55,4 +55,18 @@ internal sealed class StockAdjustment : Entity, IAuditable
 
         return new StockAdjustment(adjustmentNumber, warehouseId, adjustmentDate, reason, reasonText, createdByEmployeeId);
     }
+
+    /// <summary>FR-ADJ-003. The threshold/self-confirm check is the handler's own job (it needs a
+    /// second, tracked read of the adjustment's own lines) - this method only records the
+    /// header's side of confirmation.</summary>
+    public void Confirm(Guid confirmedByEmployeeId)
+    {
+        if (confirmedByEmployeeId == Guid.Empty)
+        {
+            throw new ArgumentException("Confirming employee id is required.", nameof(confirmedByEmployeeId));
+        }
+
+        Status = AdjustmentStatus.Confirmed;
+        ConfirmedByEmployeeId = confirmedByEmployeeId;
+    }
 }

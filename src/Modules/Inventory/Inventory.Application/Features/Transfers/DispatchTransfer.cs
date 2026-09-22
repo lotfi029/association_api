@@ -1,0 +1,74 @@
+using BuildingBlocks;
+using BuildingBlocks.Messaging;
+using FluentValidation;
+using Inventory.Contracts;
+using Inventory.Contracts.Transfers;
+using Inventory.Domain.Enums;
+using Inventory.Domain.Errors;
+using Inventory.Domain.Transfers;
+using Inventory.Infrastructure;
+using Inventory.Infrastructure.Access;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Inventory.Application.Features.Transfers;
+
+internal sealed class DispatchTransferValidator : AbstractValidator<DispatchTransferCommand>
+{
+    public DispatchTransferValidator() => RuleFor(c => c.Id).NotEmpty();
+}
+
+/// <summary>Inventory.Transfers.Dispatch. FR-TRF-001/003: the goods leave the source now - stock
+/// decremented, one <see cref="Domain.Stock.StockTransaction"/> per line at the source warehouse.
+/// The quantity is in transit from here until <see cref="ReceiveTransferHandler"/> (ADR-INV-004) -
+/// no increment anywhere yet.</summary>
+internal sealed class DispatchTransferHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider)
+    : ICommandHandler<DispatchTransferCommand>
+{
+    public async Task<Result> HandleAsync(DispatchTransferCommand command, CancellationToken ct = default)
+    {
+        StockTransfer? transfer = await db.StockTransfers.FirstOrDefaultAsync(t => t.Id == command.Id, ct);
+        if (transfer is null)
+        {
+            return Result.Failure(TransferErrors.NotFound);
+        }
+
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, transfer.SourceWarehouseId, ct);
+        if (scope.IsFailure)
+        {
+            return Result.Failure(scope.Error);
+        }
+
+        if (transfer.Status != TransferStatus.Draft)
+        {
+            return Result.Failure(TransferErrors.NotDraft);
+        }
+
+        List<StockTransferItem> items = await db.StockTransferItems.Where(i => i.TransferId == transfer.Id).ToListAsync(ct);
+        if (items.Count == 0)
+        {
+            return Result.Failure(TransferErrors.NoItems);
+        }
+
+        var employeeId = Guid.Parse(currentUser.UserId!);
+        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
+        var today = DateOnly.FromDateTime(now);
+
+        foreach (StockTransferItem item in items)
+        {
+            bool decremented = await StockEngine.TryDecrementAsync(db, item.ProductId, transfer.SourceWarehouseId, item.BatchId, item.DispatchedQuantity, ct);
+            if (!decremented)
+            {
+                return Result.Failure(TransferErrors.InsufficientStock);
+            }
+
+            StockTransactionWriter.Record(
+                db, item.ProductId, transfer.SourceWarehouseId, item.BatchId, -item.DispatchedQuantity, StockTransactionType.Transfer,
+                now, nameof(StockTransfer), transfer.Id, employeeId);
+        }
+
+        transfer.Dispatch(today, employeeId);
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}

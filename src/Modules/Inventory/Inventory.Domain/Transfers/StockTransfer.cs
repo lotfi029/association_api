@@ -53,4 +53,42 @@ internal sealed class StockTransfer : Entity, IAuditable
 
         return new StockTransfer(transferNumber, sourceWarehouseId, destinationWarehouseId, notes);
     }
+
+    /// <summary>FR-TRF-001/003: the goods leave the source now - the handler decrements source
+    /// stock in the same call. Between this and <see cref="Receive"/> the quantity is in transit,
+    /// belonging to neither warehouse's available stock (ADR-INV-004).</summary>
+    public void Dispatch(DateOnly dispatchDate, Guid dispatchedByEmployeeId)
+    {
+        if (dispatchedByEmployeeId == Guid.Empty)
+        {
+            throw new ArgumentException("Dispatching employee id is required.", nameof(dispatchedByEmployeeId));
+        }
+
+        Status = TransferStatus.Dispatched;
+        DispatchDate = dispatchDate;
+        DispatchedByEmployeeId = dispatchedByEmployeeId;
+    }
+
+    /// <summary>FR-TRF-004. <paramref name="discrepancyReason"/> is required only when the
+    /// handler finds a received-vs-dispatched shortfall on at least one line - validated by the
+    /// handler, which is the one comparing quantities.</summary>
+    public void Receive(DateOnly receiptDate, Guid receivedByEmployeeId, string? discrepancyReason)
+    {
+        if (receivedByEmployeeId == Guid.Empty)
+        {
+            throw new ArgumentException("Receiving employee id is required.", nameof(receivedByEmployeeId));
+        }
+
+        Status = TransferStatus.Received;
+        ReceiptDate = receiptDate;
+        ReceivedByEmployeeId = receivedByEmployeeId;
+        DiscrepancyReason = discrepancyReason;
+    }
+
+    /// <summary>FR-TRF-003: a Dispatched transfer cancels by returning the goods to the source
+    /// (the handler writes the reversing transaction); a Draft transfer has never moved anything,
+    /// so cancelling it is a plain status change. No mandatory-reason parameter here - unlike
+    /// Receipt/Distribution/Need, FR-TRF-003/005 name no reason requirement for a transfer
+    /// cancellation, and this is not assumed from their own precedent.</summary>
+    public void Cancel() => Status = TransferStatus.Cancelled;
 }

@@ -1074,6 +1074,16 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("BeneficiaryId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid?>("CancelledByEmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ConfirmedByEmployeeId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 

@@ -3439,3 +3439,60 @@ gotcha. Test data removed via raw SQL and `TRUNCATE ... CASCADE` (N6's own prece
 regression in the permission catalog (103) - N7 added zero new permission constants.
 
 N8 (transfers, returns, adjustments) is next.
+
+## N8 - transfers, returns, adjustments
+
+**Scope:** Two-step Transfers (dispatch/receive, in transit belonging to neither warehouse),
+Returns both directions (bounded by what was distributed / by available stock), Adjustments
+(mandatory reason, approval-threshold second-confirmer rule). Full reasoning in `CLAUDE.md`'s own
+N8 section.
+
+N1 had scaffolded all six entities with no state-transition methods beyond `Create` - this session
+added `Dispatch`/`Receive`/`Cancel` on `StockTransfer`, `Confirm`/`Cancel` on `StockReturn` (plus
+new `ConfirmedByEmployeeId`/`CancelledByEmployeeId`/`CancelReason` columns, migration
+`N8ReturnConfirmCancel`), and `Confirm` on `StockAdjustment`. Confirmed by reading FR-PER-INV-001's
+own permission list directly: none of these three entity types has a `.Update` permission, unlike
+Receipts/Distributions - Draft authoring for all three (header, line add/remove) is gated on
+`.Create` throughout, a genuine asymmetry in the declared permission set, not an oversight.
+
+Batch allocation for Transfer and ToSupplier-Return lines is FEFO at add-item time, the identical
+shape N7 established for Distribution - neither has an `OverrideAllocation`-equivalent permission,
+so unlike Distribution there's no explicit-batch bypass for a Transfer line specifically. A
+FromBeneficiary return line's batch defaults to whatever the source distribution's own line
+actually issued (FR-RET-002), verified by hand to resolve to the exact real batch with no batch
+parameter in the request.
+
+The Transit Loss adjustment FR-TRF-004 names moves no further stock at the source - a deliberate
+decision, not an oversight: the source already lost the full dispatched quantity at dispatch time,
+so a second decrement at receive would double-count the loss. The auto-created, auto-confirmed
+adjustment carries equal system/counted quantities (zero physical effect) purely for
+attributability, with the actual lost quantity named in its own `ReasonText` instead of as a stock
+delta. `Inventory.AdjustmentApprovalThreshold` is hardcoded to its own FR-stated default (`0`,
+"off") since N1 never scaffolded `inv.Settings` (N9's own session) - but unlike N7's two hardcoded
+defaults, a literal `0` here does NOT disable the gate (compared with strict `>`), so every
+nonzero adjustment in this session's own behavior requires a different confirming user - flagged
+explicitly for N9, since wiring a real Setting will visibly loosen this, not just remove a gap.
+
+A real AMS0002 finding, fixed by inlining rather than suppressing: a private static helper reading
+`DbSet<StockAdjustment>`, called once from an already-scope-checked handler method, still tripped
+the analyzer because condition (a) walks to the nearest enclosing method and every method on an
+`ICommandHandler`-implementing class is subject to the check on this branch, private static
+helpers included. Fixed by inlining the four-line block rather than adding a `#pragma` - cleaner,
+and keeps the handler-class suppression count where it already was for a false positive that a
+trivial restructure removes outright.
+
+**Verified by hand, all cases from the plan's own exit criteria plus FR-TRF-004's discrepancy
+path and FR-RET-003's bounds** (full table in `CLAUDE.md`'s N8 section): dispatch leaving stock in
+true transit (no destination row exists until receipt); batch identity preserved exactly across
+dispatch → receive; a short receipt without a reason rejected, with one accepted and auto-creating
+a Confirmed Transit Loss adjustment naming the exact shortfall; cancelling a Dispatched (not yet
+Received) transfer reversing source stock exactly; a double-cancel rejected; a self-confirmed
+adjustment with a real difference rejected under the literal `0` threshold with zero stock
+movement; a ToSupplier return's full FEFO-confirm-cancel-reverse cycle; a FromBeneficiary return
+resolving to the real issued batch and correctly bounded against what was actually distributed,
+both the rejecting and the accepting case.
+
+Test data removed via raw SQL and `TRUNCATE ... CASCADE` (N6/N7's own precedent). No regression in
+the permission catalog (103) - N8 added zero new permission constants.
+
+N9 (queries, jobs, settings, exit - the plan's own final session) is next.

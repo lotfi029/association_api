@@ -29,6 +29,7 @@ internal sealed class StockReturnConfiguration : IEntityTypeConfiguration<StockR
         builder.Property(r => r.Reason).HasMaxLength(500).IsRequired();
         builder.Property(r => r.Status).HasConversion<byte>();
         builder.Property(r => r.Notes).HasMaxLength(500);
+        builder.Property(r => r.CancelReason).HasMaxLength(500);
 
         builder.HasOne<Beneficiary>().WithMany().HasForeignKey(r => r.BeneficiaryId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Supplier>().WithMany().HasForeignKey(r => r.SupplierId).OnDelete(DeleteBehavior.Restrict);
