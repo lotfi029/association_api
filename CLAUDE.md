@@ -890,6 +890,66 @@ returns exactly `Goods`/`true` and `Money`/`false`, confirmed idempotent across 
 all seven document-number sequences exist; no regression in N0's own catalog (103) or role-claim
 counts (Admin 103, HR 27) after N1's migration.
 
+## N2 corrections to the plan, made while building it
+
+Warehouses, keepers, `IWarehouseContext`/`WarehouseContext`, `ApplyWarehouseScope` (7 overloads),
+`WarehouseScopeGuard.EnsureWarehouseInScopeAsync`, the AMS0002 extension, and real Warehouse
+CRUD + keeper assign/remove endpoints. One additional minimal read (`GetStockQuery`/
+`GET /api/inventory/stock`) was built specifically because N2's own exit criteria ("a keeper of
+warehouse A lists stock and sees only A") names a list-stock behavior N1 shipped no query for -
+this is the smallest possible slice that proves the scope mechanism against a real HTTP round
+trip; the full stock query surface (filters, paging) is still N9's job.
+
+- **`IWarehouseContext.HasAllWarehouses` does not have an `IsScopeLimitedFor` half**, unlike
+  `IEmployeeContext`'s literal formula in the plan (`HasPermission(...) && !IsScopeLimitedFor(...)`).
+  Hr's `IsScopeLimitedFor` exists to catch "this grant comes only from the built-in Manager role,
+  which must stay department-limited even when it holds the org-wide permission" - there is no
+  seeded role yet that could create the equivalent ambiguity for
+  `Inventory.Stock.ViewAllWarehouses` (Storekeeper doesn't exist until N9, and by design should
+  never hold this permission - it is specifically the keeper's opt-out). Implementing a
+  scope-limiting check with no role to check against would be speculative machinery for a case
+  that cannot occur yet. Revisit if N9's Storekeeper role is ever seeded with
+  `ViewAllWarehouses` - that would itself be a modeling mistake worth catching, not a case this
+  simplification should silently paper over.
+- **`ApplyWarehouseScope` has no self-fallback, confirmed by the plan and matching design doc §6**
+  - a keeper-of-nothing with no all-scope permission sees zero rows, verified against a real
+    second state of the same test account (keeper removed, re-queried, empty result), not
+    reasoned about.
+- **Warehouse CRUD and keeper assign/remove are deliberately never warehouse-scoped** - both are
+  org-wide administration (`Inventory.Warehouses.AssignKeeper` is `IsDangerous: true` for exactly
+  this reason: it grants warehouse visibility). `AssignWarehouseKeeperCommand`/
+  `RemoveWarehouseKeeperCommand` both carry an `EmployeeId` property, which trips AMS0002's
+  existing, Hr-specific condition (b) exactly as plan §3.1 predicted ("`AssignWarehouseKeeperCommand`
+  does not [dodge it by accident]") - each gets an enumerated `#pragma warning disable AMS0002`
+  with the reasoning above, following `AccessRails.cs`'s precedent. Non-handler-class suppression
+  count is unaffected (these are handler-class suppressions, a new, separate list from Hr's own
+  five); handler-class suppression count is now 2 for Inventory, both recorded here.
+- **A temporary route (`GET /api/inventory/_test-warehouse-scope/{id}`), matching B3's own
+  precedent**, was added to exercise `WarehouseScopeGuard.EnsureWarehouseInScopeAsync` directly
+  against real data and removed before commit - N2's own real endpoint surface has no by-id write
+  path that needs it yet (that lands with N4 onward's actual stock/receipt/distribution
+  handlers), so there was nothing else to call it from.
+- **The AMS0002 diagnostic message and description were generalized**, since the rule now serves
+  two modules with different gate-method names and different scope concepts (department vs.
+  warehouse) - the title/message no longer say "Employee/Leave" or "Manager"/"departments"
+  specifically; the description gained a note pointing at N2's own extension for the historical
+  record, alongside the existing SEC-2/B2 note.
+
+**Verified against a live boot with real HTTP round trips, not reasoning:** created two real
+warehouses via the live API; inserted real `Stock` rows into each (N1 shipped no write path, so
+this was direct SQL, cleaned up after); created a real employee, granted them
+`Inventory.Stock.View` via the existing permission-override endpoint, and assigned them as keeper
+of warehouse A only. As that employee: `GET /api/inventory/stock` returned only warehouse A's
+row; passing warehouse B's id explicitly returned empty, never B's row (scope narrows, never
+widens); the temporary scope-guard route returned success for A and `Warehouse.NotFound` (404,
+not 403) for B. Removed the keeper assignment and re-queried the same account: empty, not an
+error. Granted `Inventory.Stock.ViewAllWarehouses` and re-queried: both warehouses' rows
+returned. **AMS0002's own positive control**: deleted the `ApplyWarehouseScope` call from
+`GetStockHandler`, rebuilt, confirmed `error AMS0002` naming `GetStock.cs` and `HandleAsync`
+exactly, restored the call, confirmed the build was green again. All test data (warehouses,
+employee, product/batch/stock rows) reverted or deactivated afterward - `\dt`/API state confirmed
+clean before commit. No regression in N0/N1's own catalog count (103) after N2.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

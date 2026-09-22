@@ -3,6 +3,7 @@ using BuildingBlocks;
 using BuildingBlocks.Access;
 using BuildingBlocks.Outbox;
 using BuildingBlocks.Web;
+using Inventory.Contracts;
 using Inventory.Infrastructure.Access;
 using Inventory.Infrastructure.Seeding;
 using Microsoft.AspNetCore.Routing;
@@ -12,10 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Inventory.Infrastructure;
 
 /// <summary>
-/// The module's composition root (N0.4), mirroring <c>HrModule</c>'s exact shape. Ships with no
-/// business registrations yet - warehouse scope (N2), the stock engine (N4) and everything after
-/// land in their own sessions; N0 only proves the module boots, seeds its 65 permissions, and
-/// contributes zero schema.
+/// The module's composition root (N0.4), mirroring <c>HrModule</c>'s exact shape.
 /// </summary>
 internal sealed class InventoryModule : IModule
 {
@@ -26,6 +24,10 @@ internal sealed class InventoryModule : IModule
         services.AddModuleDbContext<InventoryDbContext>(cfg);
 
         services.AddSingleton<IPermissionSource, InventoryPermissionSource>();
+
+        // N2: the warehouse-scope seam, scoped (per-request) matching IEmployeeContext's own
+        // lifetime.
+        services.AddScoped<IWarehouseContext, WarehouseContext>();
 
         services.AddModuleCqrs<InventoryDbContext>(Assembly.Load("Inventory.Application"));
 

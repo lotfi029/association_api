@@ -3160,3 +3160,48 @@ returns), are later sessions' work against the schema this session shipped.
 
 N2 (warehouses, keepers, `IWarehouseContext`, `ApplyWarehouseScope`, the AMS0002 extension) is
 next.
+
+## N2 - warehouses, keepers, and warehouse scope ("the security session")
+
+**Scope:** `IWarehouseContext`/`WarehouseContext` (per-request, mirroring `IEmployeeContext`'s
+own shape and lifetime), `WarehouseScopeExtensions.ApplyWarehouseScope` (7 overloads: `Stock`,
+`StockTransaction`, `StockReceipt`, `Distribution`, `StockTransfer` source-or-destination,
+`StockAdjustment`, `StockReturn`), `WarehouseScopeGuard.EnsureWarehouseInScopeAsync` for by-id
+write paths, the AMS0002 analyzer extension (`ScopedSetTypeNames` gained the same seven entity
+names, `ScopeGateMethodNames` gained `ApplyWarehouseScope`/`EnsureWarehouseInScopeAsync`), and
+real endpoints: Warehouse CRUD, keeper assign/remove, and one minimal `GET /api/inventory/stock`
+read built specifically to give the scope mechanism something real to prove itself against (N1
+shipped an empty `Stock` table with no query at all).
+
+**Divergences (full reasoning in `CLAUDE.md`'s own N2 section, not duplicated here):**
+`IWarehouseContext.HasAllWarehouses` has no `IsScopeLimitedFor` half - no seeded role yet creates
+the ambiguity Hr's version exists to catch, and Storekeeper (N9) is designed to never hold
+`ViewAllWarehouses` in the first place. Warehouse CRUD and keeper assign/remove are deliberately
+org-wide, never warehouse-scoped - `AssignWarehouseKeeperCommand`/`RemoveWarehouseKeeperCommand`
+both trip AMS0002's existing Hr-specific condition (b) exactly as the plan's own §3.1 predicted
+(both carry an `EmployeeId` property), each closed with an enumerated `#pragma warning disable
+AMS0002` following `AccessRails.cs`'s precedent - 2 handler-class suppressions for Inventory,
+separate from Hr's own 5.
+
+**Verified against a live boot, all real HTTP round trips:**
+
+| Check | Result |
+|---|---|
+| Two real warehouses created via the live API, real `Stock` rows inserted (SQL - N1 has no write path yet) | done, cleaned up after |
+| A real employee, granted `Inventory.Stock.View` via the existing override endpoint, assigned keeper of warehouse A only | `GET /api/inventory/stock` returns only A's row |
+| Same employee, `?warehouseId=B` (out of scope) explicit | empty - scope narrows, never widens |
+| A temporary route (B3's own precedent, removed before commit) calling `EnsureWarehouseInScopeAsync` directly | success (204) for A, `Warehouse.NotFound` (404, not 403) for B |
+| Keeper assignment removed, same account re-queried | empty, not an error - "keeping nothing" is a valid, silent state |
+| `Inventory.Stock.ViewAllWarehouses` granted, re-queried | both warehouses' rows returned |
+| AMS0002 positive control: deleted the `ApplyWarehouseScope` call in `GetStockHandler`, rebuilt | `error AMS0002` naming `GetStock.cs`/`HandleAsync` exactly; restored, build green again |
+| Post-verification cleanup | test warehouses deactivated (not hard-deleted, BR-007), test employee access revoked and status set to Terminated, raw-SQL Stock/Product/Batch/Category/Unit rows deleted directly, temporary diagnostic route removed from source before commit |
+| Regression | `GET /api/permissions/catalog` still 103 after N2 |
+
+**Not done, and why:** no master data endpoints (categories, units, products, suppliers) - N3.
+No stock engine, no batch allocator wiring - N4. `WarehouseScopeGuard.EnsureWarehouseInScopeAsync`
+has no real caller yet beyond the temporary verification route - the first genuine by-id write
+path that needs it arrives with N4 onward's receiving/distribution/transfer/adjustment/return
+handlers.
+
+N3 (master data: categories, units, products, suppliers, the supplier-product catalogue) is
+next.

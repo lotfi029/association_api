@@ -63,8 +63,14 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
 {
     public const string DiagnosticId = "AMS0002";
 
+    // N2: Inventory's own seven warehouse-scoped entities, added alongside Hr's three - this set
+    // is matched by simple type name (see this class's own doc comment on why), so "Stock" here
+    // means Inventory.Domain.Stock.Stock specifically; a future unrelated type also named "Stock"
+    // in any project this analyzer is wired into would collide, same class of risk as the
+    // existing three names.
     private static readonly ImmutableHashSet<string> ScopedSetTypeNames = ImmutableHashSet.Create(
-        "Employee", "LeaveRequest", "EmployeeLeaveEntitlement");
+        "Employee", "LeaveRequest", "EmployeeLeaveEntitlement",
+        "Stock", "StockTransaction", "StockReceipt", "Distribution", "StockTransfer", "StockAdjustment", "StockReturn");
 
     // EnsureInScopeAsync added at H8: a write-path handler that needs a second, separately-
     // tracked fetch calls ScopeGuard.EnsureInScopeAsync (which itself calls ApplyScope, just in a
@@ -72,14 +78,22 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
     // unscoped second fetch would be a false positive, since scoping did happen, just one call
     // frame away. Matches AMS0001's H3 precedent (RequireAuthorization added as a second, real
     // gate the original design missed) rather than a loosening of the rule.
+    // N2: ApplyWarehouseScope/EnsureWarehouseInScopeAsync added alongside Hr's own two - matched
+    // by name only (this analyzer cannot reference Inventory.Infrastructure any more than it can
+    // reference Hr.Domain), so a method of either name anywhere in the solution satisfies the
+    // gate check, regardless of which module it actually belongs to. Acceptable for the same
+    // reason the existing two names are: this is a single-solution codebase where the names are
+    // unique in practice.
     private static readonly ImmutableHashSet<string> ScopeGateMethodNames = ImmutableHashSet.Create(
-        "ApplyScope", "EnsureInScopeAsync");
+        "ApplyScope", "EnsureInScopeAsync", "ApplyWarehouseScope", "EnsureWarehouseInScopeAsync");
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
-        title: "Employee/Leave-scoped handler must call ApplyScope or EnsureInScopeAsync",
-        messageFormat: "{0} {1}, but no reachable call to ApplyScope or EnsureInScopeAsync exists - " +
-                       "a Manager must not read or act outside their departments, even with an explicit id",
+        title: "Scoped handler must call its module's scope gate",
+        messageFormat: "{0} {1}, but no reachable call to a scope gate " +
+                       "(ApplyScope/EnsureInScopeAsync for Hr, ApplyWarehouseScope/EnsureWarehouseInScopeAsync " +
+                       "for Inventory) exists - a caller must not read or act outside their scope, even with " +
+                       "an explicit id",
         category: "Design",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
@@ -88,7 +102,11 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
                       "ApplyScope/EnsureInScopeAsync, or an out-of-scope caller sees or acts on the " +
                       "whole workforce - CLAUDE.md's manager-scope rule, H8 in HR-IDENTITY-MODULE-PLAN.md, " +
                       "widened at SEC-2/B2 after a review found the original rule invisible to a " +
-                      "handler reaching Employee data through UserManager rather than DbSet<Employee>.");
+                      "handler reaching Employee data through UserManager rather than DbSet<Employee>. " +
+                      "N2 (INVENTORY-MODULE-PLAN.md §3.1) extended condition (a) only - not the " +
+                      "EmployeeId-carrying-command condition (b), which stays Hr-specific - to the same " +
+                      "shape for Inventory's seven warehouse-scoped entities and ApplyWarehouseScope/ " +
+                      "EnsureWarehouseInScopeAsync.");
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
         ImmutableArray.Create(Rule);
