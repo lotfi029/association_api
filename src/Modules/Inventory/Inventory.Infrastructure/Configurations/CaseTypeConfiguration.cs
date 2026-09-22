@@ -1,0 +1,20 @@
+using BuildingBlocks;
+using Inventory.Domain.Lookups;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace Inventory.Infrastructure.Configurations;
+
+internal sealed class CaseTypeConfiguration : IEntityTypeConfiguration<CaseType>
+{
+    public void Configure(EntityTypeBuilder<CaseType> builder)
+    {
+        builder.ToTable("CaseTypes");
+        builder.ConfigureEntityConventions();
+
+        builder.Property(c => c.NameAr).HasMaxLength(150).IsRequired();
+        builder.Property(c => c.NameEn).HasMaxLength(150);
+
+        builder.Property<uint>("xmin").IsRowVersion();
+    }
+}

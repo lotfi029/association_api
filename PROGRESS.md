@@ -3095,3 +3095,68 @@ registration point for `PermissionRegistry` was read fresh this session rather t
 
 N1 (the whole `inv` schema, 26 tables including `contribution_kinds`, before any behaviour) is
 next.
+
+## N1 - the whole `inv` schema, before any behaviour
+
+**Scope:** all 26 tables (21 core + 5 lookups), one migration (`InitialInv`), zero business logic
+- properties-only aggregates with `Create` factories, no workflow methods. Column-level shape
+sourced from `INVENTORY-MODULE-DESIGN.md` §3 plus a dedicated research pass reading every one of
+WBF's real `Inventory.Infrastructure/Configurations/*.cs` files directly (not re-derived from the
+design doc's prose alone), since the design doc predates several details (exact max-lengths,
+which indexes are filtered, the two-index-on-one-property gotcha WBF's own migration history
+already hit once).
+
+Full list of divergences from WBF's literal schema, and why, is recorded in `CLAUDE.md`'s own
+"N1 corrections" section rather than duplicated here - single `IsActive` flag (not WBF's
+`IsActive`+`IsDeleted` pair), no per-row `CreatedBy`/`ModifiedBy` (audit trail is the existing
+`IAuditable`+interceptor mechanism), PascalCase columns (matching Hr's actual convention, not the
+plan document's illustrative snake_case example), `StockAdjustments.AdjustmentNumber`'s
+undocumented-in-the-FR number format (a gap this session found, not one the plan named), and
+`Distribution.ProofFileId` staying a bare `Guid?` until N7 actually builds proof attachment.
+
+**A real gap found and fixed before commit, not after:** the plan's own N1 section lists "the six
+document-number sequences" as something to verify in `psql`. The first pass through this session
+built all 26 tables and the immutability trigger but never actually created the sequences -
+caught only by re-reading the plan's own exit-criteria list against what had actually been built,
+not by any tooling. Fixed by reverting the migration (`dotnet ef database update 0`) and
+reapplying it with `CREATE SEQUENCE` statements added to `Up()` (and matching `DROP SEQUENCE` in
+`Down()`) for `ben_/sku_/rcv_/dst_/ret_/trf_number_seq`, plus a seventh, `adj_number_seq`, for the
+`AdjustmentNumber` gap named above. Confirmed cheap to fix because nothing depended on the schema
+yet - an empty `inv` schema minus two seeded lookup rows, both idempotently reseeded on the next
+boot.
+
+**The `REVOKE`/trigger split (FR-TRX-003) needed the same "verify by attempting the forbidden
+thing" discipline this repository has used since H3.** The local dev connection authenticates as
+the Postgres superuser (`postgres`), who owns every table created here and bypasses grant checks
+entirely - `REVOKE UPDATE, DELETE ... FROM PUBLIC` is therefore inert under this connection, not
+a working control, confirmed by testing rather than assumed from reading the SQL. The `BEFORE
+UPDATE OR DELETE` trigger (`trg_stock_transactions_immutable`, raising on both) is what is
+actually enforced - fires for every role, no owner bypass. Proved by inserting a real
+`StockTransactions` row inside a transaction, running `UPDATE ... SET "Quantity" = 0` against it
+(raised), then `DELETE` against the same row (raised identically), then rolling the whole
+transaction back so nothing persisted. The `CHECK (Quantity >= 0)` constraint on `inv.Stock` was
+verified the same way: an insert with `Quantity = -5` was rejected, same rollback discipline.
+
+**Verified against the live database, all of it by hand:**
+
+| Check | Result |
+|---|---|
+| `dotnet ef database update --context InventoryDbContext` from empty | clean (twice - reverted and reapplied once to add the missing sequences) |
+| `\dt inv.*` | exactly 26 tables |
+| Four partial unique indexes (`pg_indexes`, not the model snapshot) | all present with exact predicates: `UX_Beneficiaries_NationalId` (`"NationalId" IS NOT NULL AND "IsActive"`), `IX_ProductBatches_ProductId_BatchNumber` (`"IsActive"`), `IX_SupplierProducts_SupplierId_ProductId` (`"IsActive"`), `IX_SupplierProducts_ProductId` (`"IsPreferred" AND "IsActive"`) |
+| Four check constraints (`pg_constraint`) | `CK_Stock_Quantity`, `CK_Transfers_DifferentWarehouses`, `CK_Returns_DirectionParty`, `CK_Adjustments_OtherRequiresText` all present with correct definitions |
+| `UPDATE`/`DELETE` against a real `StockTransactions` row | both raise via the trigger, confirmed by attempting them, not by reading the migration |
+| Negative-quantity insert into `inv.Stock` | rejected by `CK_Stock_Quantity` |
+| Seven document-number sequences | all exist (`ben_/sku_/rcv_/dst_/ret_/trf_/adj_number_seq`) |
+| `SELECT "NameEn", "RoutesToInventory" FROM inv."ContributionKinds"` | exactly `Goods`/`true`, `Money`/`false` |
+| Same query after an app restart | still exactly 2 rows - the seeder is idempotent |
+| `GET /api/permissions/catalog` and role-claim counts | unchanged from N0 (103 total, Admin 103, HR 27) - no regression from adding the schema |
+
+**Not done, and why:** no warehouse scope, no `ApplyWarehouseScope`, no AMS0002 extension - all
+N2. No endpoints, no handlers, no CQRS registrations beyond the empty scan `AddModuleCqrs`
+already does against a still-empty `Inventory.Application`. `IWarehouseContext`'s own
+implementation, and every business workflow (receiving, distribution, transfers, adjustments,
+returns), are later sessions' work against the schema this session shipped.
+
+N2 (warehouses, keepers, `IWarehouseContext`, `ApplyWarehouseScope`, the AMS0002 extension) is
+next.

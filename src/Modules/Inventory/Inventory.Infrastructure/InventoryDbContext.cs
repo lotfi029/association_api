@@ -1,5 +1,17 @@
 using BuildingBlocks.Auditing;
 using BuildingBlocks.Outbox;
+using Inventory.Domain.Adjustments;
+using Inventory.Domain.Batches;
+using Inventory.Domain.Beneficiaries;
+using Inventory.Domain.Distribution;
+using Inventory.Domain.Lookups;
+using Inventory.Domain.Products;
+using Inventory.Domain.Receiving;
+using Inventory.Domain.Returns;
+using Inventory.Domain.Stock;
+using Inventory.Domain.Suppliers;
+using Inventory.Domain.Transfers;
+using Inventory.Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
 
 namespace Inventory.Infrastructure;
@@ -7,11 +19,50 @@ namespace Inventory.Infrastructure;
 /// <summary>
 /// Owns schema <c>inv</c>. Plain <see cref="DbContext"/>, not <c>IdentityDbContext</c> -
 /// <c>HrDbContext</c>'s own base type is Hr's special case for owning Identity (Association's D4),
-/// not a pattern for a second module to copy. Ships with zero entities/configurations in N0 -
-/// scaffold only, the whole <c>inv</c> schema lands in N1.
+/// not a pattern for a second module to copy. N1: the whole schema, 26 tables, before any
+/// behaviour - every handler in every later session reaches these through this context directly
+/// (no repository pattern, CLAUDE.md's own rule).
 /// </summary>
 internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> options) : DbContext(options)
 {
+    public DbSet<SocialStatus> SocialStatuses => Set<SocialStatus>();
+    public DbSet<CaseType> CaseTypes => Set<CaseType>();
+    public DbSet<UnitOfMeasure> UnitsOfMeasure => Set<UnitOfMeasure>();
+    public DbSet<ProductCategory> ProductCategories => Set<ProductCategory>();
+    public DbSet<ContributionKind> ContributionKinds => Set<ContributionKind>();
+
+    public DbSet<Warehouse> Warehouses => Set<Warehouse>();
+    public DbSet<WarehouseKeeper> WarehouseKeepers => Set<WarehouseKeeper>();
+
+    public DbSet<Supplier> Suppliers => Set<Supplier>();
+    public DbSet<SupplierProduct> SupplierProducts => Set<SupplierProduct>();
+
+    public DbSet<Product> Products => Set<Product>();
+    public DbSet<ProductStockLevel> ProductStockLevels => Set<ProductStockLevel>();
+
+    public DbSet<Beneficiary> Beneficiaries => Set<Beneficiary>();
+    public DbSet<BeneficiaryNeed> BeneficiaryNeeds => Set<BeneficiaryNeed>();
+
+    public DbSet<ProductBatch> ProductBatches => Set<ProductBatch>();
+
+    public DbSet<Inventory.Domain.Stock.Stock> Stock => Set<Inventory.Domain.Stock.Stock>();
+    public DbSet<StockTransaction> StockTransactions => Set<StockTransaction>();
+
+    public DbSet<StockReceipt> StockReceipts => Set<StockReceipt>();
+    public DbSet<StockReceiptItem> StockReceiptItems => Set<StockReceiptItem>();
+
+    public DbSet<Inventory.Domain.Distribution.Distribution> Distributions => Set<Inventory.Domain.Distribution.Distribution>();
+    public DbSet<DistributionItem> DistributionItems => Set<DistributionItem>();
+
+    public DbSet<StockTransfer> StockTransfers => Set<StockTransfer>();
+    public DbSet<StockTransferItem> StockTransferItems => Set<StockTransferItem>();
+
+    public DbSet<StockAdjustment> StockAdjustments => Set<StockAdjustment>();
+    public DbSet<StockAdjustmentItem> StockAdjustmentItems => Set<StockAdjustmentItem>();
+
+    public DbSet<StockReturn> StockReturns => Set<StockReturn>();
+    public DbSet<StockReturnItem> StockReturnItems => Set<StockReturnItem>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

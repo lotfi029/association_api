@@ -4,6 +4,7 @@ using BuildingBlocks.Access;
 using BuildingBlocks.Outbox;
 using BuildingBlocks.Web;
 using Inventory.Infrastructure.Access;
+using Inventory.Infrastructure.Seeding;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -35,4 +36,10 @@ internal sealed class InventoryModule : IModule
 
     public IEndpointRouteBuilder MapEndpoints(IEndpointRouteBuilder app) =>
         app.MapModuleEndpoints(typeof(InventoryModule).Assembly);
+
+    public async Task SeedAsync(IServiceProvider services, CancellationToken ct = default)
+    {
+        InventoryDbContext db = services.GetRequiredService<InventoryDbContext>();
+        await InventoryLookupSeeder.SeedAsync(db, ct);
+    }
 }

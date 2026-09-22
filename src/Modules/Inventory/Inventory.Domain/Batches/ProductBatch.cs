@@ -1,0 +1,54 @@
+using SharedKernel;
+
+namespace Inventory.Domain.Batches;
+
+/// <summary>FR §7 (D-INV-002). ADR-INV-003: non-batch-tracked products still key stock by batch -
+/// one implicit batch per product, created on first receipt, <c>BatchNumber = "(none)"</c>, null
+/// expiry, so no query in the module branches on <c>IsBatchTracked</c>. <see cref="SupplierId"/>
+/// is the receipt history ("what a supplier did supply"), distinct from
+/// <c>Inventory.Domain.Suppliers.SupplierProduct</c>, the catalogue ("what a supplier can
+/// supply") - design doc §3.</summary>
+internal sealed class ProductBatch : Entity, IAuditable
+{
+    private ProductBatch()
+    {
+    }
+
+    private ProductBatch(Guid productId, string batchNumber, DateOnly? expiryDate, DateOnly? productionDate, Guid? supplierId, Guid? sourceReceiptId, decimal? unitValue)
+    {
+        ProductId = productId;
+        BatchNumber = batchNumber;
+        ExpiryDate = expiryDate;
+        ProductionDate = productionDate;
+        SupplierId = supplierId;
+        SourceReceiptId = sourceReceiptId;
+        UnitValue = unitValue;
+    }
+
+    public Guid ProductId { get; private set; }
+    public string BatchNumber { get; private set; } = null!;
+    public DateOnly? ExpiryDate { get; private set; }
+    public DateOnly? ProductionDate { get; private set; }
+    public Guid? SupplierId { get; private set; }
+    public Guid? SourceReceiptId { get; private set; }
+    public decimal? UnitValue { get; private set; }
+
+    /// <summary>The one implicit, never-expiring batch for a non-batch-tracked product
+    /// (ADR-INV-003).</summary>
+    public const string UntrackedBatchNumber = "(none)";
+
+    public static ProductBatch Create(Guid productId, string batchNumber, DateOnly? expiryDate, DateOnly? productionDate, Guid? supplierId, Guid? sourceReceiptId, decimal? unitValue)
+    {
+        if (productId == Guid.Empty)
+        {
+            throw new ArgumentException("Product id is required.", nameof(productId));
+        }
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(batchNumber);
+        return new ProductBatch(productId, batchNumber, expiryDate, productionDate, supplierId, sourceReceiptId, unitValue);
+    }
+
+    public void Deactivate() => SetActive(false);
+
+    public void Activate() => SetActive(true);
+}

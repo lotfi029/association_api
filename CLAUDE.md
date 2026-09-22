@@ -817,6 +817,79 @@ tables, confirming N0 shipped scaffold only; a real profile-image upload/downloa
 through `IFileStorage` still lands at the same `<root>/HR/Employee/<id>/<guid>.<ext>` path. N1
 (the whole `inv` schema) is next.
 
+## N1 corrections to the plan, made while building it
+
+All 26 `inv` tables (21 core + 5 lookups, `contribution_kinds` included), one migration
+(`InitialInv`), zero business logic - properties-only aggregates, `Create` factories, no
+workflow methods (those land per-feature in N3 onward).
+
+- **A single `IsActive` flag, not WBF's separate `IsActive` + `IsDeleted` pair.** WBF's own
+  schema carries both on several tables (`Beneficiaries`, `SupplierProducts`) - a real business
+  status alongside a distinct soft-delete marker. This repo's `SharedKernel.Entity` gives exactly
+  one flag, matching every Hr entity's own BR-007 shape (CLAUDE.md's "status flags and soft
+  delete only", already a single-flag design throughout Hr). Every Inventory entity that only had
+  `IsDeleted` in WBF (most document tables: receipts, distributions, transfers, adjustments,
+  returns) maps it straight to `IsActive`; every partial-unique-index filter that WBF wrote as
+  `WHERE IsDeleted = 0` is `WHERE "IsActive"` here instead. Deliberate, not an oversight - the
+  alternative was inventing a second flag nothing else in this codebase has.
+- **No per-row `CreatedBy`/`ModifiedBy` columns.** WBF's own audit shape carries both on every
+  table; this repo's audit trail is the established `IAuditable`-marker +
+  `AuditSaveChangesInterceptor` mechanism (H4's own precedent, `shared.audit_logs`), not a column
+  on the row itself. Every Inventory entity that derives `SharedKernel.Entity` picked up
+  `IAuditable` instead.
+- **Columns are PascalCase, not snake_case**, matching the actual convention already in
+  `Hr.Infrastructure`'s own configurations (confirmed by reading `RefreshTokenConfiguration.cs`'s
+  real migration output: `TokenHash`, not `token_hash`) - not the illustrative snake_case example
+  in this module's own plan document (`"national_id" IS NOT NULL AND NOT "is_deleted"`), which
+  reads as generic dms-modular convention text rather than this specific repo's real practice.
+  Partial-index predicate text follows suit: e.g. `UX_Beneficiaries_NationalId`'s filter is
+  `"NationalId" IS NOT NULL AND "IsActive"`.
+- **`StockTransaction` inherits `IsActive`/`CreatedAtUtc`/`UpdatedAtUtc` from `Entity` despite
+  WBF's own equivalent table carrying none of these** (WBF: `Entity`/audit columns entirely
+  absent, truly bare). This repo has no lighter-weight base below `Entity` that still gives the
+  `Guid.CreateVersion7()` id; introducing one for a single insert-only-ledger entity was judged
+  not worth it. The three columns are harmless dead weight - nothing ever calls `SetActive` on a
+  transaction row, and nothing reads `IsActive` off one either.
+- **Two `HasIndex` calls on the identical single property collapse into one index unless each is
+  given a name in the `HasIndex` call itself** - `Beneficiaries.NationalId` needs both a filtered
+  unique constraint and a plain search index; WBF's own migration history hit exactly this bug on
+  its first attempt and needed a follow-up migration to split them. Avoided here from the start
+  by passing the index name directly into `HasIndex(expr, name)`, not only via a trailing
+  `.HasDatabaseName(...)`.
+- **`StockAdjustments.AdjustmentNumber` has no FR-specified format** - confirmed by grepping the
+  whole FR document: `BEN_/SKU_/RCV_/DST_/RET_/TRF_` each have one, `ADJ_` has none, a real gap
+  the plan's own §2.5 (which names exactly six sequences) didn't catch. Given the same treatment
+  as the documented six for consistency - `inv.adj_number_seq`, formatted `ADJ_000001` - since an
+  adjustment still needs a number regardless of whether the FR happened to specify one.
+- **`Distribution.ProofFileId` stays a bare, unconstrained `Guid?`** - the plan's own §2.3
+  ("Inventory keeps its own proof-file metadata row in `inv` rather than sharing HR's table") is
+  N7's decision to implement once proof-of-receipt attachment is actually built. Adding a 27th
+  table now, for a feature with no handler yet, would contradict N1's own "properties-only,
+  before any behaviour" scope.
+- **The `REVOKE UPDATE, DELETE ON inv.StockTransactions FROM PUBLIC` statement is symbolic under
+  the current local dev connection, not the control that actually works.** The connection string
+  in this environment authenticates as `postgres` - a superuser who owns every table created and
+  therefore bypasses grant checks entirely, confirmed by testing: the same `REVOKE` in WBF's own
+  SQL Server least-privilege script targets a distinct, non-owner application role that does not
+  exist yet in this repo's Postgres setup. **The `BEFORE UPDATE OR DELETE` trigger is what is
+  actually load-bearing** - triggers fire for every role including the table owner, with no
+  bypass. Verified by attempting the thing it forbids, not by reading the migration: inserted a
+  real `StockTransactions` row inside a transaction, ran `UPDATE ... SET "Quantity" = 0` against
+  it (raised `inv.StockTransactions is insert-only...`), then `DELETE` against the same row
+  (raised identically), then rolled the whole transaction back. A negative-quantity insert into
+  `inv.Stock` was tested the same way and rejected by `CK_Stock_Quantity`. No test data survives
+  in the database - every verification ran inside a transaction that was rolled back at the end.
+
+**Verified, not reasoned:** `dotnet ef database update --context InventoryDbContext` clean from
+empty (twice - the migration was reverted and reapplied once to add the sequences found missing
+on first review, see above); `\dt inv.*` shows exactly 26 tables; all four partial unique indexes
+present with their exact predicates (`pg_indexes` query, not the model snapshot); all four check
+constraints present (`pg_constraint` query); the trigger and its function both exist and both
+fire correctly against a real row; `SELECT "NameEn", "RoutesToInventory" FROM inv."ContributionKinds"`
+returns exactly `Goods`/`true` and `Money`/`false`, confirmed idempotent across an app restart;
+all seven document-number sequences exist; no regression in N0's own catalog (103) or role-claim
+counts (Admin 103, HR 27) after N1's migration.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`
