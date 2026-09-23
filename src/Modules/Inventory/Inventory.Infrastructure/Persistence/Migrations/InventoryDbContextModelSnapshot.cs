@@ -250,7 +250,7 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("AdjustmentId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("BatchId")
+                    b.Property<Guid?>("BatchId")
                         .HasColumnType("uuid");
 
                     b.Property<decimal>("CountedQuantity")
@@ -343,9 +343,15 @@ namespace Inventory.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("SupplierId");
 
-                    b.HasIndex("ProductId", "BatchNumber")
+                    b.HasIndex(new[] { "ProductId", "SupplierId", "UnitValue" }, "UX_ProductBatches_Implicit")
                         .IsUnique()
-                        .HasFilter("\"IsActive\"");
+                        .HasFilter("\"IsActive\" AND \"BatchNumber\" = '(none)'");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex(new[] { "ProductId", "SupplierId", "UnitValue" }, "UX_ProductBatches_Implicit"), false);
+
+                    b.HasIndex(new[] { "ProductId", "BatchNumber" }, "UX_ProductBatches_Tracked")
+                        .IsUnique()
+                        .HasFilter("\"IsActive\" AND \"BatchNumber\" <> '(none)'");
 
                     b.ToTable("ProductBatches", "inv");
                 });
@@ -1658,8 +1664,7 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.HasOne("Inventory.Domain.Batches.ProductBatch", null)
                         .WithMany()
                         .HasForeignKey("BatchId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Inventory.Domain.Products.Product", null)
                         .WithMany()

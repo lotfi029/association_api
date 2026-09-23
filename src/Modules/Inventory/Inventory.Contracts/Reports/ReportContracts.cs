@@ -9,7 +9,9 @@ namespace Inventory.Contracts.Reports;
 // Inventory.Reports.Export is a frontend-only gate (the plan's own "the export button is absent,
 // not disabled" framing; export itself is client-side, not backend work here).
 
-public sealed record CurrentStockRow(Guid ProductId, Guid WarehouseId, Guid BatchId, string BatchNumber, DateOnly? ExpiryDate, decimal Quantity);
+/// <summary><paramref name="SupplierId"/>/<paramref name="UnitValue"/> (INV-FIX-2/C5(c)) - see
+/// <c>StockLevelItem</c>'s own identical note.</summary>
+public sealed record CurrentStockRow(Guid ProductId, Guid WarehouseId, Guid BatchId, string BatchNumber, DateOnly? ExpiryDate, decimal Quantity, Guid? SupplierId, decimal? UnitValue);
 public sealed record CurrentStockListPage(IReadOnlyList<CurrentStockRow> Items, int TotalCount);
 public sealed record GetCurrentStockReportQuery(Guid? WarehouseId, Guid? SupplierId, Guid? CategoryId, Guid? ProductId, bool IncludeZero, int Page, int PageSize) : IQuery<CurrentStockListPage>;
 

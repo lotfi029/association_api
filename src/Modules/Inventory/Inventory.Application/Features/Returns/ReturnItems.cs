@@ -57,7 +57,14 @@ internal sealed class AddReturnItemHandler(InventoryDbContext db, IWarehouseCont
 
         if (command.BatchId is { } explicitBatchId)
         {
-            if (!await db.ProductBatches.AnyAsync(b => b.Id == explicitBatchId && b.ProductId == command.ProductId, ct))
+            // INV-FIX-2/C5(a): a ToSupplier return can only give back what THAT supplier gave -
+            // an explicit batch must belong to the same supplier as the return, not just the
+            // same product. FromBeneficiary has no supplier of its own to check against here.
+            bool batchBelongs = stockReturn.Direction == ReturnDirection.ToSupplier
+                ? await db.ProductBatches.AnyAsync(b => b.Id == explicitBatchId && b.ProductId == command.ProductId && b.SupplierId == stockReturn.SupplierId, ct)
+                : await db.ProductBatches.AnyAsync(b => b.Id == explicitBatchId && b.ProductId == command.ProductId, ct);
+
+            if (!batchBelongs)
             {
                 return Result.Failure<IReadOnlyList<Guid>>(ReturnErrors.BatchNotFound);
             }
@@ -92,10 +99,15 @@ internal sealed class AddReturnItemHandler(InventoryDbContext db, IWarehouseCont
             return Result.Success<IReadOnlyList<Guid>>([line.Id]);
         }
 
+        // INV-FIX-2/C5(a): a ToSupplier return only allocates from batches THAT supplier
+        // supplied - returning donor 1's stock against donor 2's ledger would misattribute both
+        // donors' own history/valuation.
         var asOf = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
         List<BatchAllocationCandidate> candidates = await db.Stock
             .Where(s => s.ProductId == command.ProductId && s.WarehouseId == stockReturn.WarehouseId && s.Quantity > 0)
-            .Join(db.ProductBatches, s => s.BatchId, b => b.Id, (s, b) => new BatchAllocationCandidate(b.Id, b.ExpiryDate, DateOnly.FromDateTime(b.CreatedAtUtc), s.Quantity))
+            .Join(db.ProductBatches, s => s.BatchId, b => b.Id, (s, b) => new { s, b })
+            .Where(x => x.b.SupplierId == stockReturn.SupplierId)
+            .Select(x => new BatchAllocationCandidate(x.b.Id, x.b.ExpiryDate, DateOnly.FromDateTime(x.b.CreatedAtUtc), x.s.Quantity))
             .ToListAsync(ct);
 
         AllocationResult allocation = BatchAllocator.Allocate(candidates, command.Quantity, asOf);

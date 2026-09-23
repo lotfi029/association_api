@@ -47,7 +47,7 @@ internal sealed class GetCurrentStockReportHandler(InventoryDbContext db, IWareh
             .Where(x => query.SupplierId == null || x.b.SupplierId == query.SupplierId)
             .OrderBy(x => x.s.ProductId).ThenBy(x => x.s.WarehouseId)
             .Skip(query.Page * query.PageSize).Take(query.PageSize)
-            .Select(x => new CurrentStockRow(x.s.ProductId, x.s.WarehouseId, x.s.BatchId, x.b.BatchNumber, x.b.ExpiryDate, x.s.Quantity))
+            .Select(x => new CurrentStockRow(x.s.ProductId, x.s.WarehouseId, x.s.BatchId, x.b.BatchNumber, x.b.ExpiryDate, x.s.Quantity, x.b.SupplierId, x.b.UnitValue))
             .ToListAsync(ct);
 
         return Result.Success(new CurrentStockListPage(items, totalCount));

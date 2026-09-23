@@ -19,7 +19,10 @@ internal sealed class StockAdjustmentItemConfiguration : IEntityTypeConfiguratio
 
         builder.HasOne<StockAdjustment>().WithMany().HasForeignKey(i => i.AdjustmentId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Product>().WithMany().HasForeignKey(i => i.ProductId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<ProductBatch>().WithMany().HasForeignKey(i => i.BatchId).OnDelete(DeleteBehavior.Restrict);
+
+        // INV-FIX-2/C5(b): nullable - an untracked product's line names no single batch; confirm
+        // resolves which of the product's own implicit batches actually move.
+        builder.HasOne<ProductBatch>().WithMany().HasForeignKey(i => i.BatchId).OnDelete(DeleteBehavior.Restrict).IsRequired(false);
 
         builder.Property<uint>("xmin").IsRowVersion();
     }

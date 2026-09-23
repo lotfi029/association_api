@@ -1785,6 +1785,71 @@ in `PROGRESS.md`'s own INV-FIX-1 entry - this section is the plan corrections on
   went from 64 to 65 Inventory claims across the `Seed.InventoryRolesV2` migration step, live-
   verified, not assumed.
 
+## INV-FIX-2 corrections to the plan, made while building it
+
+B3/D1 and M1 - implicit batches now key on `(ProductId, SupplierId, UnitValue)`, not product alone,
+so an untracked donation is attributable back to who gave it and at what value. Full verification
+detail is in `PROGRESS.md`'s own INV-FIX-2 entry.
+
+- **Two partial unique indexes, not the plan's original single widened one** - `C5`'s own answered
+  question. `UX_ProductBatches_Tracked` (ProductId, BatchNumber, filtered on a real batch number)
+  keeps a tracked product's existing uniqueness untouched; `UX_ProductBatches_Implicit`
+  (ProductId, SupplierId, UnitValue, `.AreNullsDistinct(false)`, filtered on the sentinel
+  `"(none)"` batch number) is the new one - `AreNullsDistinct(false)` is load-bearing, since the
+  "unattributed" implicit batch (both `SupplierId` and `UnitValue` null) must still collide with
+  itself rather than silently duplicating on every adjustment overage.
+- **`BatchResolver.GetOrCreateImplicitBatchAsync` gained a third and fourth parameter
+  (`supplierId`, `unitValue`) and a real 23505-retry**: a race between two concurrent receipts for
+  the same never-before-seen `(product, supplier, unitValue)` triple is caught via an EF
+  savepoint (`CreateSavepointAsync`/`RollbackToSavepointAsync`), then re-looked-up once rather
+  than surfaced as a 500.
+- **C5(e): a tracked-batch match now checks attribute agreement instead of blindly trusting the
+  existing row.** A caller's own `ExpiryDate`/`UnitValue` on a matched batch number is compared
+  against the existing batch's; a null on either side inherits the existing value (a caller who
+  didn't retype it isn't asserting a different one), but a genuinely different non-null value on
+  either field is rejected with the new `Batch.AttributesConflict` rather than the previous,
+  undocumented "silently keep whatever was there first" behavior.
+- **C5(b): an untracked product's adjustment line counts the PRODUCT, not one batch.**
+  `StockAdjustmentItem.BatchId` is now nullable (migration
+  `INVFIX2ImplicitBatchKeyAndAdjustmentBatch`, alongside the two-index change above);
+  `AddAdjustmentItemHandler` branches on `Product.IsBatchTracked` - an untracked line's own
+  `SystemQuantity` sums every implicit batch the product currently has in this warehouse, and a
+  caller-supplied `BatchId` on an untracked product's line is rejected with the new
+  `Adjustment.BatchNotAllowedForUntrackedProduct`. `ConfirmAdjustmentHandler`'s own untracked-line
+  branch (`ApplyUntrackedProductCountAsync`) locks every one of those Stock rows `FOR UPDATE`,
+  re-sums, and on a genuine count increase (more found than the system expected) routes the
+  difference into the ONE unattributed implicit batch (`SupplierId`/`UnitValue` both null,
+  obtained through the same `BatchResolver` the receiving path uses) - a physical overage has no
+  donor or value to attribute it to. A decrease is taken oldest-batch-first, matching
+  `BatchAllocator`'s own FEFO tie-break for a batch type with no expiry to sort by.
+- **A real EF Core query-translation bug, the exact class this repository's own CLAUDE.md
+  (H17/N9) already warns about, found only by calling the endpoint**: the untracked-count
+  compare-and-set first tried `.Select(s => (s.BatchId, s.Quantity, b.CreatedAtUtc))` directly
+  inside the EF query - Npgsql cannot deserialize the resulting Postgres composite ROW type back
+  into a .NET tuple without `EnableRecordsAsTuples`. Fixed by materializing the joined,
+  anonymous-typed shape first (`.ToListAsync`), then projecting to a tuple in memory afterward.
+- **M1: the beneficiary distribution and beneficiary-assistance reports now filter by supplier at
+  the LINE level** (joined through the line's own `ProductBatch.SupplierId`), not by whole
+  document - a document mixing two donors' batches on different lines would otherwise show or hide
+  the whole document based on one line's supplier.
+- **`AddAdjustmentItemHandler`'s own pre-existing duplicate-line check (B5, INV-FIX-1) needed a
+  nullable-`BatchId`-aware key** - `(ProductId, BatchId)` with `BatchId` possibly null now
+  correctly treats "the same untracked product added twice" as a duplicate, not as two distinct
+  null-keyed rows.
+
+**Verified live, not reasoned** (a full account, including the exact request/response bodies, is
+in `PROGRESS.md`): two donors each supplying the same untracked product at different unit values
+produced two distinct implicit batches, correctly split on `current-stock`'s new `supplierId`
+filter and on the beneficiary/aid-value reports' own per-line filter; a tracked-batch receipt with
+a conflicting expiry on a second line under the same batch number was rejected with
+`Batch.AttributesConflict`, and the identical call with a matching expiry (or none at all)
+succeeded; an untracked-product adjustment counting 180 against a system total of 200 (100 + 100
+from two donor batches) correctly decremented the older batch first; the 23505 retry path was
+forced by temporarily disabling the resolver's own pre-check and confirmed the exception is
+`23505` (unique_violation on the new partial index), not `23P01` (LEAVE-2's own reminder that the
+two codes are not interchangeable, re-checked rather than assumed here since this is the same
+class of "which SQLSTATE does this constraint actually raise" question).
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

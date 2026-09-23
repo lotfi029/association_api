@@ -237,9 +237,6 @@
   <data name="Distribution.ProofRequired" xml:space="preserve">
     <value>إثبات الاستلام مطلوب قبل تأكيد إذن الصرف هذا.</value>
   </data>
-  <data name="Distribution.EntitlementExceeded" xml:space="preserve">
-    <value>هذا البند يتجاوز الاستحقاق المتبقي للاحتياج في الفترة الحالية.</value>
-  </data>
   <data name="Distribution.OverrideEntitlementNotPermitted" xml:space="preserve">
     <value>لا تملك صلاحية تجاوز ضابط الاستحقاق.</value>
   </data>
@@ -318,6 +315,12 @@
   <data name="Return.InsufficientStock" xml:space="preserve">
     <value>المخزون المتاح غير كافٍ للإرجاع إلى المورد.</value>
   </data>
+  <data name="Return.PartyMismatch" xml:space="preserve">
+    <value>بيانات الطرف لا تتوافق مع اتجاه إذن الإرجاع.</value>
+  </data>
+  <data name="Return.SourceDistributionInvalid" xml:space="preserve">
+    <value>إذن الصرف المصدر غير صالح لهذا الإرجاع.</value>
+  </data>
   <data name="Adjustment.NotFound" xml:space="preserve">
     <value>لم يتم العثور على تسوية المخزون.</value>
   </data>
@@ -342,6 +345,9 @@
   <data name="Adjustment.CannotConfirmOwnAdjustment" xml:space="preserve">
     <value>تسوية المخزون هذه تتجاوز حد الاعتماد وتتطلب تأكيدًا من مستخدم آخر.</value>
   </data>
+  <data name="Adjustment.BatchNotAllowedForUntrackedProduct" xml:space="preserve">
+    <value>لا يمكن تحديد دفعة لمنتج لا يخضع لتتبع الدفعات.</value>
+  </data>
   <data name="Setting.NotFound" xml:space="preserve">
     <value>لم يتم العثور على الإعداد.</value>
   </data>
@@ -350,5 +356,8 @@
   </data>
   <data name="Batch.NotFound" xml:space="preserve">
     <value>لم يتم العثور على الدفعة.</value>
+  </data>
+  <data name="Batch.AttributesConflict" xml:space="preserve">
+    <value>بيانات الدفعة (تاريخ الصلاحية أو القيمة) تتعارض مع دفعة موجودة بنفس الرقم.</value>
   </data>
 </root>

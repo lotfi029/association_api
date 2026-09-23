@@ -21,9 +21,12 @@ internal sealed class GetStockHandler(InventoryDbContext db, IWarehouseContext w
             .ApplyWarehouseFilter(query.WarehouseId)
             .ApplySupplierFilter(db, query.SupplierId);
 
+        // INV-FIX-2/C5(c): SupplierId/UnitValue come from the row's own batch - the join costs
+        // nothing extra here since ApplySupplierFilter, above, already joins ProductBatches.
         List<StockLevelItem> items = await stock
-            .OrderBy(s => s.ProductId)
-            .Select(s => new StockLevelItem(s.ProductId, s.WarehouseId, s.BatchId, s.Quantity))
+            .Join(db.ProductBatches, s => s.BatchId, b => b.Id, (s, b) => new { s, b })
+            .OrderBy(x => x.s.ProductId)
+            .Select(x => new StockLevelItem(x.s.ProductId, x.s.WarehouseId, x.s.BatchId, x.s.Quantity, x.b.SupplierId, x.b.UnitValue))
             .ToListAsync(ct);
 
         return Result.Success<IReadOnlyList<StockLevelItem>>(items);

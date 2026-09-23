@@ -18,9 +18,12 @@ internal sealed class GetDistributionReportHandler(InventoryDbContext db, IWareh
 {
     public async Task<Result<DistributionReportListPage>> HandleAsync(GetDistributionReportQuery query, CancellationToken ct = default)
     {
+        // INV-FIX-2/M1: SupplierId is NOT applied at the document level here (unlike the list
+        // endpoints, where "does any line match" is the right question) - this report returns
+        // one row per LINE, so the supplier filter has to narrow which lines come back, not just
+        // which documents are eligible. Applied below, per line, via each line's own batch.
         IQueryable<Domain.Distribution.Distribution> distributions = db.Distributions.ApplyWarehouseScope(warehouseContext).AsNoTracking()
             .ApplyWarehouseFilter(query.WarehouseId)
-            .ApplySupplierFilter(db, query.SupplierId)
             .Where(d => d.Status == DistributionStatus.Confirmed);
 
         if (query.FromDate is { } fromDate)
@@ -43,7 +46,9 @@ internal sealed class GetDistributionReportHandler(InventoryDbContext db, IWareh
         // CLAUDE.md).
         var joined = distributions
             .Join(db.DistributionItems.AsNoTracking(), d => d.Id, i => i.DistributionId, (d, i) => new { d, i })
-            .Where(x => query.ProductId == null || x.i.ProductId == query.ProductId);
+            .Where(x => query.ProductId == null || x.i.ProductId == query.ProductId)
+            .Join(db.ProductBatches.AsNoTracking(), x => x.i.BatchId, b => b.Id, (x, b) => new { x.d, x.i, b })
+            .Where(x => query.SupplierId == null || x.b.SupplierId == query.SupplierId);
 
         int totalCount = await joined.CountAsync(ct);
         List<DistributionReportRow> items = await joined
@@ -118,10 +123,11 @@ internal sealed class GetBeneficiaryAssistanceReportHandler(InventoryDbContext d
 {
     public async Task<Result<BeneficiaryAssistanceListPage>> HandleAsync(GetBeneficiaryAssistanceReportQuery query, CancellationToken ct = default)
     {
+        // INV-FIX-2/M1: SupplierId filters per LINE below, not the whole document - same
+        // reasoning as GetDistributionReportHandler's own correction above.
         IQueryable<Domain.Distribution.Distribution> distributions = db.Distributions.AsNoTracking()
             .Where(d => d.BeneficiaryId == query.BeneficiaryId && d.Status == DistributionStatus.Confirmed)
-            .ApplyWarehouseFilter(query.WarehouseId)
-            .ApplySupplierFilter(db, query.SupplierId);
+            .ApplyWarehouseFilter(query.WarehouseId);
 
         if (query.FromDate is { } fromDate)
         {
@@ -136,7 +142,9 @@ internal sealed class GetBeneficiaryAssistanceReportHandler(InventoryDbContext d
         // Order on the raw joined tuple before the final Select - same reason as
         // GetDistributionReportHandler above.
         var joined = distributions
-            .Join(db.DistributionItems.AsNoTracking(), d => d.Id, i => i.DistributionId, (d, i) => new { d, i });
+            .Join(db.DistributionItems.AsNoTracking(), d => d.Id, i => i.DistributionId, (d, i) => new { d, i })
+            .Join(db.ProductBatches.AsNoTracking(), x => x.i.BatchId, b => b.Id, (x, b) => new { x.d, x.i, b })
+            .Where(x => query.SupplierId == null || x.b.SupplierId == query.SupplierId);
 
         int totalCount = await joined.CountAsync(ct);
         List<BeneficiaryAssistanceRow> items = await joined

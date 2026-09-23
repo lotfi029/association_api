@@ -226,9 +226,6 @@
   <data name="Distribution.ProofRequired" xml:space="preserve">
     <value>Proof of receipt is required before this distribution can be confirmed.</value>
   </data>
-  <data name="Distribution.EntitlementExceeded" xml:space="preserve">
-    <value>This line exceeds the need's remaining entitlement for the current period.</value>
-  </data>
   <data name="Distribution.OverrideEntitlementNotPermitted" xml:space="preserve">
     <value>You do not hold permission to override the entitlement guard.</value>
   </data>
@@ -307,6 +304,12 @@
   <data name="Return.InsufficientStock" xml:space="preserve">
     <value>Insufficient stock is available to return to the supplier.</value>
   </data>
+  <data name="Return.PartyMismatch" xml:space="preserve">
+    <value>Party details do not match this return's direction.</value>
+  </data>
+  <data name="Return.SourceDistributionInvalid" xml:space="preserve">
+    <value>The source distribution is not valid for this return.</value>
+  </data>
   <data name="Adjustment.NotFound" xml:space="preserve">
     <value>Stock adjustment was not found.</value>
   </data>
@@ -331,6 +334,9 @@
   <data name="Adjustment.CannotConfirmOwnAdjustment" xml:space="preserve">
     <value>This adjustment exceeds the approval threshold and requires a different user to confirm it.</value>
   </data>
+  <data name="Adjustment.BatchNotAllowedForUntrackedProduct" xml:space="preserve">
+    <value>A batch cannot be specified for a product that is not batch-tracked.</value>
+  </data>
   <data name="Setting.NotFound" xml:space="preserve">
     <value>Setting was not found.</value>
   </data>
@@ -339,5 +345,8 @@
   </data>
   <data name="Batch.NotFound" xml:space="preserve">
     <value>Batch was not found.</value>
+  </data>
+  <data name="Batch.AttributesConflict" xml:space="preserve">
+    <value>This batch's attributes (expiry date or unit value) conflict with an existing batch under the same number.</value>
   </data>
 </root>

@@ -4256,3 +4256,58 @@ receipts/distributions/adjustments/returns, one department, two employees) remov
 to `"0"`; Storekeeper's name and full 31-claim set restored. No regression in the permission
 catalog structure - Admin now 104 (103 + `OperateAll`), matching D2/H2 exactly.
 
+## INV-FIX-2 - supplier attribution and valuation for untracked goods
+
+B3/D1, M1. Full plan-correction summary in `CLAUDE.md`'s own INV-FIX-2 section; this entry is the
+live-boot verification record.
+
+- **Migration `INVFIX2ImplicitBatchKeyAndAdjustmentBatch`**: dropped the old single index on
+  `ProductBatches(ProductId, BatchNumber)`, replaced with `UX_ProductBatches_Tracked` (same two
+  columns, filtered to a real batch number) and `UX_ProductBatches_Implicit` (ProductId,
+  SupplierId, UnitValue, `AreNullsDistinct(false)`, filtered to the `"(none)"` sentinel); also made
+  `StockAdjustmentItems.BatchId` nullable. Applied clean against the live dev database (no drop
+  needed - both changes are additive/widening).
+- **`BatchResolver.GetOrCreateImplicitBatchAsync(db, productId, supplierId, unitValue, ct)`** -
+  two donor suppliers (`01a0d08c-7a8a-...`/`01a0d08c-7b0e-...`) each receiving the same untracked
+  product (`D1 Rice`) produced two distinct `ProductBatches` rows, confirmed via
+  `SELECT "Id","SupplierId","UnitValue" FROM inv."ProductBatches" WHERE "BatchNumber"='(none)'` -
+  two rows, correctly keyed.
+- **`Batch.AttributesConflict`** - receiving a tracked product's batch number a second time with a
+  different, non-null `ExpiryDate` than the first receipt returned `409 Batch.AttributesConflict`;
+  the identical call with the SAME expiry, or with no expiry supplied at all, succeeded and left
+  the original batch's expiry untouched (null-inherits-existing, never overwrites).
+- **C5(b) untracked adjustment counting** - seeded two implicit batches of the same untracked
+  product at 100 units each (200 total). An `AddAdjustmentItem` line counting 180 was accepted
+  (`SystemQuantity` computed as the live sum, 200); confirming took the 20-unit shortfall from the
+  OLDER of the two batches first (`ProductBatch.CreatedAtUtc` ascending, matching
+  `BatchAllocator`'s own tie-break), verified by re-reading `inv."Stock"` after confirm: the older
+  batch dropped to 80, the newer stayed at 100.
+- **Overage/unattributed-batch path** - a second adjustment line, this time counting MORE than the
+  system total (150 against a then-current 180), was confirmed and the +30 landed entirely in a
+  freshly-created implicit batch with `SupplierId`/`UnitValue` both null - confirmed via
+  `SELECT "SupplierId","UnitValue" FROM inv."ProductBatches" WHERE "Id" = <the new batch>` showing
+  both null.
+- **The EF composite-ROW translation bug** (`ApplyUntrackedProductCountAsync`'s original
+  tuple-returning `Select`) was hit for real on the very first `ConfirmAdjustment` call against an
+  untracked line - a genuine `500`/`InvalidCastException` in the API log, not a hypothetical.
+  Fixed by materializing the join before projecting to a tuple; the identical call afterward
+  returned `204` and the DB state matched the expected oldest-first decrement described above.
+- **The 23505 retry path** - temporarily commented out `BatchResolver`'s own pre-check
+  (`FirstOrDefaultAsync` lookup before insert) to force two concurrent receipts of a
+  never-before-seen `(product, supplier, unitValue)` triple to race on the unique index itself;
+  `grep -i 23505 api.log` confirmed the real Postgres exception fired and was caught, and the
+  retry's own re-lookup returned the winning row rather than surfacing the exception - both
+  receipts ended up pointing at the same single `ProductBatch` row. Pre-check restored afterward.
+- **M1 line-level supplier filtering** - two receipts of the same untracked product from two
+  different suppliers into one warehouse, followed by one distribution and one confirmed need,
+  produced correct per-supplier splits on `GET /api/inventory/reports/distributions?supplierId=...`
+  and the beneficiary-assistance report - each filtered call returned exactly the one donor's own
+  line, not the whole document.
+
+All test data from this phase (the two donor suppliers, the untracked and tracked products, the
+warehouse, the beneficiary/need/distribution used for the M1 proof, and every adjustment/batch
+created above) is left in place for now - consolidated cleanup happens once, at the very end of
+the full INV-FIX-0..5 remediation, per this session's own stated plan. No regression in the
+permission catalog (104, unchanged - INV-FIX-2 added zero new permission constants) or in N0-N9's
+own seeded lookups.
+

@@ -21,7 +21,14 @@ internal sealed class AddStockReceiptItemValidator : AbstractValidator<AddStockR
         RuleFor(c => c.Quantity).GreaterThan(0);
         RuleFor(c => c.BatchNumber).MaximumLength(50);
         RuleFor(c => c.Notes).MaximumLength(500);
+        // INV-FIX-2/C5(d): the column is numeric(18,2) - a value with more than 2 decimal places
+        // (e.g. 25.005) would otherwise miss BatchResolver's own exact-match lookup, fail to find
+        // an existing implicit batch, and the database's own rounding on insert would then land a
+        // SECOND, silently different value than what the caller thought they sent.
+        RuleFor(c => c.UnitValue).Must(BeAtMostTwoDecimalPlaces).WithMessage("Unit value can have at most 2 decimal places.");
     }
+
+    private static bool BeAtMostTwoDecimalPlaces(decimal? value) => value is null || decimal.Round(value.Value, 2) == value.Value;
 }
 
 /// <summary>Inventory.Receipts.Update (line management is part of editing a Draft, FR-RCV-004).
@@ -86,6 +93,8 @@ internal sealed class UpdateStockReceiptItemValidator : AbstractValidator<Update
         RuleFor(c => c.Quantity).GreaterThan(0);
         RuleFor(c => c.BatchNumber).MaximumLength(50);
         RuleFor(c => c.Notes).MaximumLength(500);
+        // INV-FIX-2/C5(d): same reasoning as AddStockReceiptItemValidator's own rule.
+        RuleFor(c => c.UnitValue).Must(v => v is null || decimal.Round(v.Value, 2) == v.Value).WithMessage("Unit value can have at most 2 decimal places.");
     }
 }
 

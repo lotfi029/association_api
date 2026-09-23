@@ -63,5 +63,6 @@ internal sealed class AdjustmentEndpoints : IEndpoint
         }).RequirePermission(InventoryPermissions.Adjustments.Confirm);
     }
 
-    private sealed record AddAdjustmentItemRequest(Guid ProductId, Guid BatchId, decimal CountedQuantity);
+    /// <summary><see cref="BatchId"/> is null for an untracked product's line (INV-FIX-2/C5(b)).</summary>
+    private sealed record AddAdjustmentItemRequest(Guid ProductId, Guid? BatchId, decimal CountedQuantity);
 }

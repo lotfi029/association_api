@@ -22,11 +22,11 @@ internal sealed class ConfirmStockReceiptValidator : AbstractValidator<ConfirmSt
 
 /// <summary>Inventory.Receipts.Confirm. FR-RCV-005: one transaction - batches created or matched,
 /// stock incremented, one <see cref="Domain.Stock.StockTransaction"/> per line, header moved to
-/// Confirmed. The outbox row for <c>StockReceived</c> is left for N9 (no integration-event
-/// consumer exists yet; <c>OutboxProcessor</c> treats zero consumers as a successful no-op by
-/// design, matching H16's own precedent, but nothing here enqueues one yet since this session has
-/// no event contract to enqueue - recorded as a gap for whichever session first needs it, not
-/// silently dropped).</summary>
+/// Confirmed. The outbox row for <c>StockReceived</c> is left for a later session (no
+/// integration-event consumer exists yet; <c>OutboxProcessor</c> treats zero consumers as a
+/// successful no-op by design, matching H16's own precedent, but nothing here enqueues one yet
+/// since this session has no event contract to enqueue - recorded as a gap for whichever session
+/// first needs it, not silently dropped).</summary>
 internal sealed class ConfirmStockReceiptHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider)
     : ICommandHandler<ConfirmStockReceiptCommand>
 {
@@ -77,9 +77,21 @@ internal sealed class ConfirmStockReceiptHandler(InventoryDbContext db, IWarehou
                 return Result.Failure(ReceivingErrors.ProductNotFound);
             }
 
-            ProductBatch batch = product.IsBatchTracked
-                ? await GetOrCreateReceivedBatchAsync(db, item, receipt, ct)
-                : await BatchResolver.GetOrCreateImplicitBatchAsync(db, item.ProductId, ct);
+            ProductBatch batch;
+            if (product.IsBatchTracked)
+            {
+                Result<ProductBatch> matched = await GetOrCreateReceivedBatchAsync(db, item, receipt, ct);
+                if (matched.IsFailure)
+                {
+                    return Result.Failure(matched.Error);
+                }
+
+                batch = matched.Value!;
+            }
+            else
+            {
+                batch = await BatchResolver.GetOrCreateImplicitBatchAsync(db, item.ProductId, receipt.SupplierId, item.UnitValue, ct);
+            }
 
             await StockEngine.IncrementAsync(db, item.ProductId, receipt.WarehouseId, batch.Id, item.Quantity, ct);
 
@@ -95,9 +107,14 @@ internal sealed class ConfirmStockReceiptHandler(InventoryDbContext db, IWarehou
 
     /// <summary>FR-RCV-005: "created or matched" - matched by <c>(ProductId, BatchNumber)</c>
     /// among active batches (the table's own unique index), never by also comparing
-    /// <c>ExpiryDate</c>; a matched batch's own fields are left exactly as they were, the same
-    /// match-only shape as <see cref="BatchResolver.GetOrCreateImplicitBatchAsync"/>.</summary>
-    private static async Task<ProductBatch> GetOrCreateReceivedBatchAsync(
+    /// <c>ExpiryDate</c>. <b>INV-FIX-2/C5(e):</b> a match is only ever accepted silently when this
+    /// line's own <see cref="StockReceiptItem.ExpiryDate"/>/<see cref="StockReceiptItem.UnitValue"/>
+    /// agree with the existing batch's, where both sides actually have a value - a null on
+    /// either side inherits the batch's, never overwrites it (a caller who didn't bother typing
+    /// the expiry/value again isn't asserting a different one). A genuinely DIFFERENT non-null
+    /// value on either field is rejected with <see cref="Batch.AttributesConflict"/> rather than
+    /// silently dropped, the previous (undocumented) behavior.</summary>
+    private static async Task<Result<ProductBatch>> GetOrCreateReceivedBatchAsync(
         InventoryDbContext db, StockReceiptItem item, StockReceipt receipt, CancellationToken ct)
     {
         ProductBatch? existing = await db.ProductBatches
@@ -105,7 +122,14 @@ internal sealed class ConfirmStockReceiptHandler(InventoryDbContext db, IWarehou
 
         if (existing is not null)
         {
-            return existing;
+            bool expiryConflicts = item.ExpiryDate is { } expiry && existing.ExpiryDate is { } existingExpiry && expiry != existingExpiry;
+            bool unitValueConflicts = item.UnitValue is { } unitValue && existing.UnitValue is { } existingUnitValue && unitValue != existingUnitValue;
+            if (expiryConflicts || unitValueConflicts)
+            {
+                return Result.Failure<ProductBatch>(BatchErrors.AttributesConflict);
+            }
+
+            return Result.Success(existing);
         }
 
         var batch = ProductBatch.Create(
@@ -113,6 +137,6 @@ internal sealed class ConfirmStockReceiptHandler(InventoryDbContext db, IWarehou
 
         db.ProductBatches.Add(batch);
         await db.SaveChangesAsync(ct);
-        return batch;
+        return Result.Success(batch);
     }
 }

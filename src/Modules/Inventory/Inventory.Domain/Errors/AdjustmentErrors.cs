@@ -19,8 +19,17 @@ internal static class AdjustmentErrors
     /// apply the same delta twice at confirm - rejected at both add time and confirm time.
     /// Parameterized, no resx entry, per LEAVE-2's own convention for a factory-built
     /// message.</summary>
-    public static Error DuplicateLine(Guid productId, Guid batchId) => Error.Conflict(
-        "Adjustment.DuplicateLine", $"This adjustment already has a line for product {productId}, batch {batchId}.");
+    public static Error DuplicateLine(Guid productId, Guid? batchId) => Error.Conflict(
+        "Adjustment.DuplicateLine",
+        batchId is { } b
+            ? $"This adjustment already has a line for product {productId}, batch {b}."
+            : $"This adjustment already has a line for product {productId}.");
+
+    /// <summary>INV-FIX-2/C5(b). An untracked product's line counts the whole product, not one
+    /// batch - a caller-supplied <c>BatchId</c> would be silently meaningless, so it is
+    /// rejected instead.</summary>
+    public static readonly Error BatchNotAllowedForUntrackedProduct = Error.BadRequest(
+        "Adjustment.BatchNotAllowedForUntrackedProduct", "This product is not batch-tracked; do not name a batch for its adjustment line.");
 
     /// <summary>INV-FIX-1/B5. The line's own <c>SystemQuantity</c> snapshot no longer matches
     /// current stock - a receipt, distribution, or another confirmed adjustment moved it since

@@ -5,6 +5,7 @@ using Inventory.Contracts.Adjustments;
 using Inventory.Domain.Adjustments;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
+using Inventory.Domain.Products;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
@@ -18,7 +19,8 @@ internal sealed class AddAdjustmentItemValidator : AbstractValidator<AddAdjustme
     {
         RuleFor(c => c.AdjustmentId).NotEmpty();
         RuleFor(c => c.ProductId).NotEmpty();
-        RuleFor(c => c.BatchId).NotEmpty();
+        // BatchId's own requiredness depends on whether the product is batch-tracked - checked
+        // in the handler, where that fact is actually known (INV-FIX-2/C5(b)).
         RuleFor(c => c.CountedQuantity).GreaterThanOrEqualTo(0);
     }
 }
@@ -26,7 +28,15 @@ internal sealed class AddAdjustmentItemValidator : AbstractValidator<AddAdjustme
 /// <summary>Inventory.Adjustments.Create (line management is part of authoring a Draft - no
 /// separate <c>.Update</c> permission is declared for Adjustments, FR-PER-INV-001). The system
 /// quantity is captured automatically from current <c>Stock</c> at the moment the line is added,
-/// never supplied by the caller.</summary>
+/// never supplied by the caller.
+/// <para>
+/// <b>INV-FIX-2/C5(b):</b> a batch-tracked product's line names one real batch, exactly as
+/// before. An UNTRACKED product's line is per PRODUCT, not per batch - <paramref
+/// name="AddAdjustmentItemCommand.BatchId"/> must be null, and <c>SystemQuantity</c> is the SUM of
+/// <c>Stock.Quantity</c> across every one of that product's own implicit batches in this
+/// warehouse (D1's own per-supplier/unit-value split can give an untracked product several).
+/// </para>
+/// </summary>
 internal sealed class AddAdjustmentItemHandler(InventoryDbContext db, IWarehouseContext warehouseContext) : ICommandHandler<AddAdjustmentItemCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(AddAdjustmentItemCommand command, CancellationToken ct = default)
@@ -48,31 +58,61 @@ internal sealed class AddAdjustmentItemHandler(InventoryDbContext db, IWarehouse
             return Result.Failure<Guid>(AdjustmentErrors.NotDraft);
         }
 
-        if (!await db.Products.AnyAsync(p => p.Id == command.ProductId, ct))
+        Product? product = await db.Products.FirstOrDefaultAsync(p => p.Id == command.ProductId, ct);
+        if (product is null)
         {
             return Result.Failure<Guid>(AdjustmentErrors.ProductNotFound);
         }
 
-        if (!await db.ProductBatches.AnyAsync(b => b.Id == command.BatchId && b.ProductId == command.ProductId, ct))
+        decimal systemQuantity;
+        Guid? batchId;
+
+        if (product.IsBatchTracked)
         {
-            return Result.Failure<Guid>(AdjustmentErrors.BatchNotFound);
+            if (command.BatchId is not { } trackedBatchId)
+            {
+                return Result.Failure<Guid>(AdjustmentErrors.BatchNotFound);
+            }
+
+            if (!await db.ProductBatches.AnyAsync(b => b.Id == trackedBatchId && b.ProductId == command.ProductId, ct))
+            {
+                return Result.Failure<Guid>(AdjustmentErrors.BatchNotFound);
+            }
+
+            batchId = trackedBatchId;
+            systemQuantity = await db.Stock
+                .Where(s => s.ProductId == command.ProductId && s.WarehouseId == adjustment.WarehouseId && s.BatchId == trackedBatchId)
+                .Select(s => s.Quantity)
+                .FirstOrDefaultAsync(ct);
+        }
+        else
+        {
+            if (command.BatchId is not null)
+            {
+                return Result.Failure<Guid>(AdjustmentErrors.BatchNotAllowedForUntrackedProduct);
+            }
+
+            batchId = null;
+            systemQuantity = await db.Stock
+                .Where(s => s.ProductId == command.ProductId && s.WarehouseId == adjustment.WarehouseId)
+                .Join(db.ProductBatches, s => s.BatchId, b => b.Id, (s, b) => new { s, b })
+                .Where(x => x.b.BatchNumber == Inventory.Domain.Batches.ProductBatch.UntrackedBatchNumber)
+                .SumAsync(x => (decimal?)x.s.Quantity, ct) ?? 0;
         }
 
-        // INV-FIX-1/B5: a second line for the same (product, batch) on this adjustment would
-        // apply the same delta twice at confirm.
-        bool duplicate = await db.StockAdjustmentItems.AnyAsync(
-            i => i.AdjustmentId == adjustment.Id && i.ProductId == command.ProductId && i.BatchId == command.BatchId, ct);
+        // INV-FIX-1/B5, INV-FIX-2/C5(b): a second line for the same product (and, for a tracked
+        // product, the same batch) on this adjustment would apply the same delta twice at
+        // confirm - for an untracked line there is only ever one line PER PRODUCT (BatchId is
+        // always null), so the duplicate check is on ProductId alone in that case.
+        bool duplicate = batchId is { } b2
+            ? await db.StockAdjustmentItems.AnyAsync(i => i.AdjustmentId == adjustment.Id && i.ProductId == command.ProductId && i.BatchId == b2, ct)
+            : await db.StockAdjustmentItems.AnyAsync(i => i.AdjustmentId == adjustment.Id && i.ProductId == command.ProductId && i.BatchId == null, ct);
         if (duplicate)
         {
-            return Result.Failure<Guid>(AdjustmentErrors.DuplicateLine(command.ProductId, command.BatchId));
+            return Result.Failure<Guid>(AdjustmentErrors.DuplicateLine(command.ProductId, batchId));
         }
 
-        decimal systemQuantity = await db.Stock
-            .Where(s => s.ProductId == command.ProductId && s.WarehouseId == adjustment.WarehouseId && s.BatchId == command.BatchId)
-            .Select(s => s.Quantity)
-            .FirstOrDefaultAsync(ct);
-
-        var item = StockAdjustmentItem.Create(adjustment.Id, command.ProductId, command.BatchId, systemQuantity, command.CountedQuantity);
+        var item = StockAdjustmentItem.Create(adjustment.Id, command.ProductId, batchId, systemQuantity, command.CountedQuantity);
         db.StockAdjustmentItems.Add(item);
         // INV-FIX-1/H9: bump the header's own xmin so a Confirm racing this line edit sees a concurrency conflict.
         adjustment.MarkLinesChanged();
