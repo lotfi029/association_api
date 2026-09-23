@@ -1,8 +1,10 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Outbox;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Distribution;
+using Inventory.Contracts.Events;
 using Inventory.Domain;
 using Inventory.Domain.Batches;
 using Inventory.Domain.Beneficiaries;
@@ -19,7 +21,12 @@ namespace Inventory.Application.Features.Distribution;
 
 internal sealed class ConfirmDistributionValidator : AbstractValidator<ConfirmDistributionCommand>
 {
-    public ConfirmDistributionValidator() => RuleFor(c => c.Id).NotEmpty();
+    public ConfirmDistributionValidator()
+    {
+        RuleFor(c => c.Id).NotEmpty();
+        // INV-FIX-3/M14: matches Distribution.EntitlementOverrideReason's own column length.
+        RuleFor(c => c.EntitlementOverrideReason).MaximumLength(500);
+    }
 }
 
 /// <summary>Inventory.Distributions.Confirm. FR-DST-004's nine gates, all re-verified fresh here
@@ -193,6 +200,12 @@ internal sealed class ConfirmDistributionHandler(InventoryDbContext db, IWarehou
         NeedPeriodAnchor anchorMode = await InventorySettingsReader.GetEnumAsync(db, SettingKeys.NeedPeriodAnchor, NeedPeriodAnchor.Calendar, ct);
         bool overrideExercised = false;
 
+        // INV-FIX-3/B6/D3: one DistributionEntitlementOverridden event per (Product, Need) group
+        // whose guard was actually bypassed - a multi-need distribution can override some groups
+        // and not others, so this is populated inside the loop below, never assumed from
+        // overrideExercised alone.
+        List<DistributionEntitlementOverridden> overriddenEvents = [];
+
         // B4/C3: lock the distinct need rows, in id order, BEFORE reading either the need itself
         // or its confirmed history. Without this, two concurrent confirms against the same need
         // both read under READ COMMITTED with nothing written to the need row - both see the same
@@ -232,12 +245,31 @@ internal sealed class ConfirmDistributionHandler(InventoryDbContext db, IWarehou
 
             if (requested > remaining)
             {
-                if (!currentUser.HasPermission(InventoryPermissions.Distributions.OverrideEntitlement) || string.IsNullOrWhiteSpace(command.EntitlementOverrideReason))
+                // INV-FIX-3/M14: three distinct failure shapes, not one collapsed
+                // EntitlementExceeded - a caller who supplied a reason clearly tried to override
+                // and is told SPECIFICALLY that they lack the permission, never just "exceeded";
+                // a caller who holds the permission but forgot the reason is told to supply one;
+                // only a caller with neither a reason nor an override intention sees the plain
+                // "exceeded, N remaining" rejection.
+                bool reasonGiven = !string.IsNullOrWhiteSpace(command.EntitlementOverrideReason);
+                bool hasOverridePermission = currentUser.HasPermission(InventoryPermissions.Distributions.OverrideEntitlement);
+
+                if (!hasOverridePermission)
                 {
-                    return Result.Failure(DistributionErrors.EntitlementExceeded);
+                    return Result.Failure(reasonGiven
+                        ? DistributionErrors.OverrideEntitlementNotPermitted
+                        : DistributionErrors.EntitlementExceeded(remaining));
+                }
+
+                if (!reasonGiven)
+                {
+                    return Result.Failure(DistributionErrors.OverrideReasonRequired);
                 }
 
                 overrideExercised = true;
+                overriddenEvents.Add(new DistributionEntitlementOverridden(
+                    Guid.CreateVersion7(), timeProvider.GetUtcNow(), distribution.Id, distribution.BeneficiaryId, need.Id,
+                    requested, remaining, Guid.Parse(currentUser.UserId!)));
             }
         }
 
@@ -258,6 +290,13 @@ internal sealed class ConfirmDistributionHandler(InventoryDbContext db, IWarehou
         }
 
         distribution.Confirm(overrideExercised ? command.EntitlementOverrideReason : null);
+
+        // INV-FIX-3/B6/D3: same transaction as the confirm itself.
+        foreach (DistributionEntitlementOverridden overridden in overriddenEvents)
+        {
+            db.Outbox().Enqueue(overridden);
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

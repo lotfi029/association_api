@@ -1850,6 +1850,44 @@ forced by temporarily disabling the resolver's own pre-check and confirmed the e
 two codes are not interchangeable, re-checked rather than assumed here since this is the same
 class of "which SQLSTATE does this constraint actually raise" question).
 
+## INV-FIX-3 corrections to the plan, made while building it
+
+B6/D3, H3, M14. Full live-boot verification record is in `PROGRESS.md`'s own INV-FIX-3 entry.
+
+- **Only the two events D3 named are implemented, exactly as decided** - `StockReceived`
+  (`ConfirmStockReceiptHandler`, once per confirmed receipt, not once per line - N6's own recorded
+  gap) and `DistributionEntitlementOverridden` (`ConfirmDistributionHandler`, once per (Product,
+  Need) group whose guard was actually bypassed at this confirmation, never once per distribution -
+  a multi-need distribution can override some groups and not others). Both go through
+  `db.Outbox().Enqueue` inside the same transaction that confirms the document; neither has a
+  consumer yet (`OutboxProcessor` treats zero consumers as a no-op by design, H16's own
+  precedent) - the row in `shared.outbox_messages` is real either way.
+- **M14's three-way split needed a permission check ordered BEFORE the reason check, not after** -
+  a caller who supplied a reason but lacks `Inventory.Distributions.OverrideEntitlement` must see
+  `OverrideEntitlementNotPermitted`, not `OverrideReasonRequired` (telling an unauthorized caller
+  "just add a reason" would be actively misleading). The three outcomes: no reason and no override
+  attempted → parameterized `EntitlementExceeded(remaining)` (no resx entry, per LEAVE-2's own
+  convention for a factory message with real numbers in it); a reason given without the permission
+  → `OverrideEntitlementNotPermitted` (already declared since H1-era work but never actually wired
+  to fire until this session); the permission held but no reason given → the new
+  `OverrideReasonRequired`.
+- **H3: the Transit Loss adjustment line's shape changed from equal system/counted quantities (a
+  deliberately zero-difference record) to `SystemQuantity = shortfall, CountedQuantity = 0`** - the
+  adjustment report reads `Counted - System` as the loss, so the old shape always showed zero no
+  matter how much was actually lost in transit. The new shape names the loss directly. Still moves
+  no stock (nothing calls `StockEngine` for this line, and the `transitLoss.Confirm(...)` call
+  right after is a plain domain state change, not `ConfirmAdjustmentHandler`'s own stock-applying
+  code path) - the source warehouse already lost the full dispatched quantity at dispatch time, and
+  applying a second decrement here would double-count it.
+- **A real, pre-existing gap surfaced while proving H3, not fixed in this session:**
+  `AdjustmentReportRow` (`GetAdjustmentReportQuery`'s own contract) carries no quantity/difference
+  field at all - header-only (number, warehouse, date, reason, status), for every adjustment reason,
+  not just Transit Loss. "The adjustment report shows the loss quantity" from the plan's own H3
+  proof step could not be verified through that report as written; the loss quantity was instead
+  verified directly against `inv."StockAdjustmentItems"` (`CountedQuantity - SystemQuantity` equals
+  the exact shortfall). Flagged here rather than silently expanding INV-FIX-3's own scope to add a
+  field to a contract Phase 5's own H6/H7 work is closer to already touching.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

@@ -37,12 +37,15 @@ internal sealed class ReceiveTransferValidator : AbstractValidator<ReceiveTransf
 /// <b>The Transit Loss adjustment moves no further stock at the source</b> - the source warehouse
 /// already lost the full dispatched quantity at <see cref="DispatchTransferHandler"/>'s own
 /// decrement; the goods that never arrived are already reflected as gone from both warehouses'
-/// available stock. The synthetic adjustment's own line is created with equal system/counted
-/// quantities (a genuine, zero-physical-effect record) purely so the loss is attributable
-/// (FR-TRF-004's own word) through the normal adjustment history - the actual lost quantity is
-/// named in the adjustment's own <c>ReasonText</c> instead of as a stock delta, since there is no
-/// further stock delta to apply. Auto-confirmed immediately (a system-generated record, not a
-/// human-authored Draft awaiting a second confirmer).
+/// available stock. <b>INV-FIX-3/H3:</b> each synthetic line is created with
+/// <c>SystemQuantity = shortfall, CountedQuantity = 0</c> - not the equal-quantities,
+/// zero-physical-effect shape this handler used before - so the adjustment's own difference
+/// (<c>Counted - System</c>) names the exact lost quantity directly, and shows up as such on the
+/// adjustment report (FR-TRF-004's own word "attributable"). This still moves no stock: nothing
+/// calls <see cref="StockEngine"/> for this line, and <c>transitLoss.Confirm(...)</c> below is a
+/// plain domain state change, not <c>ConfirmAdjustmentHandler</c>'s own stock-applying code path -
+/// these are snapshot/loss values, not a real physical count. Auto-confirmed immediately (a
+/// system-generated record, not a human-authored Draft awaiting a second confirmer).
 /// </para>
 /// </summary>
 internal sealed class ReceiveTransferHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider)
@@ -101,7 +104,6 @@ internal sealed class ReceiveTransferHandler(InventoryDbContext db, IWarehouseCo
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
         var today = DateOnly.FromDateTime(now);
 
-        StockAdjustment? transitLoss = null;
         foreach ((StockTransferItem item, decimal receivedQuantity) in resolved)
         {
             item.RecordReceivedQuantity(receivedQuantity);
@@ -113,24 +115,28 @@ internal sealed class ReceiveTransferHandler(InventoryDbContext db, IWarehouseCo
                     db, item.ProductId, transfer.DestinationWarehouseId, item.BatchId, receivedQuantity, StockTransactionType.Transfer,
                     now, nameof(StockTransfer), transfer.Id, employeeId);
             }
+        }
 
-            decimal shortfall = item.DispatchedQuantity - receivedQuantity;
-            if (shortfall > 0)
+        // INV-FIX-3/H3: SystemQuantity = shortfall, CountedQuantity = 0 - the difference the
+        // adjustment report reads (Counted - System) is then exactly -shortfall, naming the lost
+        // quantity directly, rather than the previous equal-quantities shape whose difference was
+        // always zero. No StockEngine call anywhere in this method for these lines - see this
+        // handler's own doc comment.
+        List<(StockTransferItem Item, decimal Shortfall)> shortfalls = [.. resolved
+            .Select(r => (r.Item, Shortfall: r.Item.DispatchedQuantity - r.ReceivedQuantity))
+            .Where(x => x.Shortfall > 0)];
+
+        StockAdjustment? transitLoss = null;
+        if (shortfalls.Count > 0)
+        {
+            string adjustmentNumber = await DocumentNumbering.NextAsync(db, "adj_number_seq", "ADJ", 6, ct);
+            string reasonText = BuildTransitLossReasonText(transfer.TransferNumber, command.DiscrepancyReason!, shortfalls);
+            transitLoss = StockAdjustment.Create(adjustmentNumber, transfer.SourceWarehouseId, today, AdjustmentReason.TransitLoss, reasonText, employeeId);
+            db.StockAdjustments.Add(transitLoss);
+
+            foreach ((StockTransferItem item, decimal shortfall) in shortfalls)
             {
-                if (transitLoss is null)
-                {
-                    string adjustmentNumber = await DocumentNumbering.NextAsync(db, "adj_number_seq", "ADJ", 6, ct);
-                    string reasonText = $"Transit loss on {transfer.TransferNumber}: {command.DiscrepancyReason}";
-                    transitLoss = StockAdjustment.Create(adjustmentNumber, transfer.SourceWarehouseId, today, AdjustmentReason.TransitLoss, reasonText, employeeId);
-                    db.StockAdjustments.Add(transitLoss);
-                }
-
-                decimal sourceQuantity = await db.Stock
-                    .Where(s => s.ProductId == item.ProductId && s.WarehouseId == transfer.SourceWarehouseId && s.BatchId == item.BatchId)
-                    .Select(s => s.Quantity)
-                    .FirstOrDefaultAsync(ct);
-
-                var lossItem = StockAdjustmentItem.Create(transitLoss.Id, item.ProductId, item.BatchId, sourceQuantity, sourceQuantity);
+                var lossItem = StockAdjustmentItem.Create(transitLoss.Id, item.ProductId, item.BatchId, shortfall, 0m);
                 db.StockAdjustmentItems.Add(lossItem);
             }
         }
@@ -140,5 +146,16 @@ internal sealed class ReceiveTransferHandler(InventoryDbContext db, IWarehouseCo
 
         await db.SaveChangesAsync(ct);
         return Result.Success();
+    }
+
+    /// <summary>INV-FIX-3/H3. Names every product's own shortfall, not just the transfer number -
+    /// truncated so it never exceeds 500 characters (the resx-and-validator 450 cap on the
+    /// caller-supplied <see cref="ReceiveTransferCommand.DiscrepancyReason"/> itself lands in
+    /// Phase 4; this is a defensive bound on the composed text, not that cap).</summary>
+    private static string BuildTransitLossReasonText(string transferNumber, string discrepancyReason, List<(StockTransferItem Item, decimal Shortfall)> shortfalls)
+    {
+        string shortfallSummary = string.Join("; ", shortfalls.Select(s => $"{s.Item.ProductId}: -{s.Shortfall}"));
+        string text = $"Transit loss on {transferNumber}: {discrepancyReason} ({shortfallSummary})";
+        return text.Length <= 500 ? text : text[..500];
     }
 }

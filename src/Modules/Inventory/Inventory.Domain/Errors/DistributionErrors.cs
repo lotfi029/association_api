@@ -26,11 +26,26 @@ internal static class DistributionErrors
     public static readonly Error DateInFuture = Error.BadRequest("Distribution.DateInFuture", "The distribution date cannot be in the future.");
     public static readonly Error ProofRequired = Error.Conflict("Distribution.ProofRequired", "Proof of receipt is required before this distribution can be confirmed.");
 
-    public static readonly Error EntitlementExceeded = Error.Conflict(
-        "Distribution.EntitlementExceeded", "This line exceeds the need's remaining entitlement for the current period.");
+    /// <summary>INV-FIX-3/M14. Parameterized - names the remaining quantity - so a rejected
+    /// caller knows exactly how far over they are, not just that they are. No resx entry, per
+    /// LEAVE-2's own convention for a factory-built message (a fixed Arabic string would ignore
+    /// the real number, worse than the English <c>Description</c> fallback which at least has
+    /// it). Used only when no override was even attempted (see <see cref="OverrideEntitlementNotPermitted"/>/
+    /// <see cref="OverrideReasonRequired"/> for the two override-attempted shapes).</summary>
+    public static Error EntitlementExceeded(decimal remaining) => Error.Conflict(
+        "Distribution.EntitlementExceeded", $"This line exceeds the need's remaining entitlement for the current period ({remaining} remaining).");
 
+    /// <summary>Fires when the caller supplied an <c>EntitlementOverrideReason</c> - a clear
+    /// override attempt - but does not hold <c>Inventory.Distributions.OverrideEntitlement</c>.</summary>
     public static readonly Error OverrideEntitlementNotPermitted = Error.Forbidden(
         "Distribution.OverrideEntitlementNotPermitted", "You do not hold permission to override the entitlement guard.");
+
+    /// <summary>INV-FIX-3/M14. The caller holds the override permission but supplied no reason -
+    /// its own code, distinct from <see cref="EntitlementExceeded"/> (no override attempted at
+    /// all) and <see cref="OverrideEntitlementNotPermitted"/> (attempted without the
+    /// permission).</summary>
+    public static readonly Error OverrideReasonRequired = Error.BadRequest(
+        "Distribution.OverrideReasonRequired", "A reason is required to override the entitlement guard.");
 
     public static readonly Error OverrideAllocationNotPermitted = Error.Forbidden(
         "Distribution.OverrideAllocationNotPermitted", "You do not hold permission to override batch allocation.");

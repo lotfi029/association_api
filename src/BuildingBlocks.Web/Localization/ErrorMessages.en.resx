@@ -229,6 +229,9 @@
   <data name="Distribution.OverrideEntitlementNotPermitted" xml:space="preserve">
     <value>You do not hold permission to override the entitlement guard.</value>
   </data>
+  <data name="Distribution.OverrideReasonRequired" xml:space="preserve">
+    <value>A reason is required to override the entitlement guard.</value>
+  </data>
   <data name="Distribution.OverrideAllocationNotPermitted" xml:space="preserve">
     <value>You do not hold permission to override batch allocation.</value>
   </data>

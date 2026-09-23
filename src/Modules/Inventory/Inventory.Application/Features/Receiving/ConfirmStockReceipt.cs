@@ -1,7 +1,9 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Outbox;
 using FluentValidation;
 using Inventory.Contracts;
+using Inventory.Contracts.Events;
 using Inventory.Contracts.Receiving;
 using Inventory.Domain.Batches;
 using Inventory.Domain.Enums;
@@ -22,11 +24,15 @@ internal sealed class ConfirmStockReceiptValidator : AbstractValidator<ConfirmSt
 
 /// <summary>Inventory.Receipts.Confirm. FR-RCV-005: one transaction - batches created or matched,
 /// stock incremented, one <see cref="Domain.Stock.StockTransaction"/> per line, header moved to
-/// Confirmed. The outbox row for <c>StockReceived</c> is left for a later session (no
-/// integration-event consumer exists yet; <c>OutboxProcessor</c> treats zero consumers as a
-/// successful no-op by design, matching H16's own precedent, but nothing here enqueues one yet
-/// since this session has no event contract to enqueue - recorded as a gap for whichever session
-/// first needs it, not silently dropped).</summary>
+/// Confirmed.
+/// <para>
+/// <b>INV-FIX-3/B6/D3:</b> <see cref="StockReceived"/> is now enqueued once per confirmed receipt
+/// (not once per line - N6's own recorded gap, closed here), via <c>db.Outbox().Enqueue</c> in
+/// this same transaction. Still no consumer exists for it (<c>OutboxProcessor</c> treats zero
+/// registered consumers as a successful no-op by design, H16's own precedent) - this is a real,
+/// visible row in <c>shared.outbox_messages</c> either way, not a dormant call.
+/// </para>
+/// </summary>
 internal sealed class ConfirmStockReceiptHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider)
     : ICommandHandler<ConfirmStockReceiptCommand>
 {
@@ -101,6 +107,12 @@ internal sealed class ConfirmStockReceiptHandler(InventoryDbContext db, IWarehou
         }
 
         receipt.Confirm(employeeId);
+
+        // INV-FIX-3/B6/D3: one event per confirmed receipt, in the same transaction that confirms
+        // it - post-commit delivery is the outbox's own job (DomainEventDispatchDecorator), not
+        // this handler's.
+        db.Outbox().Enqueue(new StockReceived(Guid.CreateVersion7(), timeProvider.GetUtcNow(), receipt.Id, receipt.WarehouseId, receipt.SupplierId, receipt.ContributionKindId));
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

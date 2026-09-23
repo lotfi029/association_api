@@ -4311,3 +4311,48 @@ the full INV-FIX-0..5 remediation, per this session's own stated plan. No regres
 permission catalog (104, unchanged - INV-FIX-2 added zero new permission constants) or in N0-N9's
 own seeded lookups.
 
+## INV-FIX-3 - StockReceived, EntitlementOverridden, transit-loss quantities
+
+B6/D3, H3, M14. Full plan-correction summary in `CLAUDE.md`'s own INV-FIX-3 section; this entry is
+the live-boot verification record.
+
+- **`StockReceived` outbox row** - confirmed a real Draft receipt (untracked product, warehouse
+  WHD1, supplier 1). `SELECT id,type,content FROM shared.outbox_messages WHERE type LIKE
+  '%StockReceived%' ORDER BY occurred_utc DESC LIMIT 1` returned exactly one row, `content`
+  carrying the real `receiptId`/`warehouseId`/`supplierId`/`contributionKindId` - ids and
+  primitives only, per FR-INT-INV-002.
+- **M14's three-way entitlement split**, all three outcomes forced against the same Draft
+  distribution (a 6-unit line against a Need with a 5-unit remaining entitlement): a dedicated test
+  employee holding `Inventory.Distributions.Confirm`/`Inventory.Warehouses.OperateAll` but NOT
+  `Inventory.Distributions.OverrideEntitlement` confirming with no reason → `409
+  Distribution.EntitlementExceeded` ("...0 remaining." in the message - the need's own remaining
+  computation, not something this session's changes touch); the same employee confirming WITH an
+  `entitlementOverrideReason` → `403 Distribution.OverrideEntitlementNotPermitted` (permission
+  checked before the reason check, so an unauthorized override attempt never gets told "add a
+  reason" as if that would fix it); the admin account (which DOES hold the override permission)
+  confirming with NO reason → `400 Distribution.OverrideReasonRequired`; the same admin call WITH a
+  reason → `204`, and the resulting `DistributionEntitlementOverridden` outbox row confirmed via
+  the identical `shared.outbox_messages` query above, carrying the real `distributionId`/
+  `beneficiaryId`/`needId`/`requestedQuantity`/`remainingQuantity`/`overriddenByEmployeeId`.
+- **H3 transit-loss quantities** - a two-warehouse transfer (20 units of an untracked product,
+  dispatched then received at 15 with a discrepancy reason) produced adjustment `ADJ_000009`
+  (`Reason = TransitLoss`, `Status = Confirmed`) with exactly one line:
+  `SystemQuantity = 5.000, CountedQuantity = 0.000` (`Counted - System = -5`, the exact shortfall),
+  and `ReasonText` naming both the transfer number and the per-product shortfall
+  (`"...: 01a0d08c-...: -5٫000)"`). Confirmed via a direct `StockAdjustmentItems` join, not
+  inferred from the HTTP response.
+- **A real, pre-existing gap, not fixed here**: `GET /api/inventory/reports/adjustments` returned
+  the new `ADJ_000009` row correctly (number, warehouse, date, reason, status) but the contract
+  (`AdjustmentReportRow`) carries no quantity field at all for any adjustment - "the report shows
+  the loss quantity" could not be demonstrated through the report itself; the quantity was instead
+  verified directly against the database, as above. Left alone rather than silently expanding this
+  phase's scope; recorded in `CLAUDE.md` for whichever future session (most likely Phase 5's own
+  H6/H7 report work) is positioned to add it.
+
+All test data from this phase (the two-item receipt into WHD1, the second warehouse WHD2 created
+for the transfer proof, the transfer itself, the dedicated `fix3.tester@example.com` employee and
+its permission overrides, the beneficiary/need/distribution used for the M14 proof) is left in
+place - consolidated cleanup happens once, at the very end of the full INV-FIX-0..5 remediation.
+No regression in the permission catalog (104, unchanged - INV-FIX-3 added zero new permission
+constants).
+
