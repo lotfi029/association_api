@@ -91,4 +91,10 @@ internal sealed class StockTransfer : Entity, IAuditable
     /// Receipt/Distribution/Need, FR-TRF-003/005 name no reason requirement for a transfer
     /// cancellation, and this is not assumed from their own precedent.</summary>
     public void Cancel() => Status = TransferStatus.Cancelled;
+    /// <summary>INV-FIX-1/H9. Called by every add/update/remove of a Draft line - bumps this
+    /// header's own xmin (via SharedKernel.Entity.Touch) with no other state change, so a
+    /// document-level action (Confirm, Cancel, Dispatch, Receive) that races a line edit sees a
+    /// concurrency conflict instead of silently acting on a document whose lines just
+    /// changed.</summary>
+    public void MarkLinesChanged() => Touch();
 }

@@ -36,7 +36,7 @@ internal sealed class ConfirmAdjustmentHandler(InventoryDbContext db, IWarehouse
             return Result.Failure(AdjustmentErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, adjustment.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, adjustment.WarehouseId, ct);
         if (scope.IsFailure)
         {
             return Result.Failure(scope.Error);
@@ -53,6 +53,17 @@ internal sealed class ConfirmAdjustmentHandler(InventoryDbContext db, IWarehouse
             return Result.Failure(AdjustmentErrors.NoItems);
         }
 
+        // INV-FIX-1/B5: a defensive re-check, not the primary guard (AddAdjustmentItemHandler's
+        // own check is that) - two concurrent AddAdjustmentItem calls for the same (product,
+        // batch) could otherwise both pass that check before either commits.
+        IGrouping<(Guid ProductId, Guid BatchId), StockAdjustmentItem>? duplicateGroup = items
+            .GroupBy(i => (i.ProductId, i.BatchId))
+            .FirstOrDefault(g => g.Count() > 1);
+        if (duplicateGroup is not null)
+        {
+            return Result.Failure(AdjustmentErrors.DuplicateLine(duplicateGroup.Key.ProductId, duplicateGroup.Key.BatchId));
+        }
+
         var confirmingEmployeeId = Guid.Parse(currentUser.UserId!);
         decimal threshold = await InventorySettingsReader.GetDecimalAsync(db, SettingKeys.AdjustmentApprovalThreshold, 0m, ct);
         decimal totalAbsoluteDifference = items.Sum(i => Math.Abs(i.CountedQuantity - i.SystemQuantity));
@@ -63,25 +74,28 @@ internal sealed class ConfirmAdjustmentHandler(InventoryDbContext db, IWarehouse
         }
 
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
+
+        // INV-FIX-1/B5: TryApplyCountAsync is a single atomic compare-and-set - it applies
+        // CountedQuantity ONLY if the row's current quantity still equals the line's own
+        // SystemQuantity snapshot. Previously this loop moved stock by a raw
+        // (Counted - System) delta with no check that stock still equalled System, so a stale
+        // snapshot (another confirmed document moved the same batch after this line was added)
+        // applied its stale delta on top of the NEW quantity rather than being rejected. Checked
+        // for every line, including a zero-difference one - a snapshot that no longer matches
+        // reality is stale regardless of what the count itself says.
         foreach (StockAdjustmentItem item in items)
         {
+            bool applied = await StockEngine.TryApplyCountAsync(
+                db, item.ProductId, adjustment.WarehouseId, item.BatchId, item.SystemQuantity, item.CountedQuantity, ct);
+            if (!applied)
+            {
+                return Result.Failure(AdjustmentErrors.StockChangedSinceCount(item.ProductId));
+            }
+
             decimal difference = item.CountedQuantity - item.SystemQuantity;
             if (difference == 0)
             {
                 continue;
-            }
-
-            if (difference > 0)
-            {
-                await StockEngine.IncrementAsync(db, item.ProductId, adjustment.WarehouseId, item.BatchId, difference, ct);
-            }
-            else
-            {
-                bool decremented = await StockEngine.TryDecrementAsync(db, item.ProductId, adjustment.WarehouseId, item.BatchId, -difference, ct);
-                if (!decremented)
-                {
-                    return Result.Failure(AdjustmentErrors.StockChangedConcurrently);
-                }
             }
 
             StockTransactionWriter.Record(

@@ -46,7 +46,7 @@ internal sealed class ConfirmDistributionHandler(InventoryDbContext db, IWarehou
             return Result.Failure(DistributionErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, distribution.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, distribution.WarehouseId, ct);
         if (scope.IsFailure)
         {
             return Result.Failure(scope.Error);
@@ -104,7 +104,67 @@ internal sealed class ConfirmDistributionHandler(InventoryDbContext db, IWarehou
             return Result.Failure(DistributionErrors.ProofRequired);
         }
 
-        // #4/#5: sufficient stock and no expired batch, re-verified fresh per line.
+        // INV-FIX-1/H9/C11: re-check need ownership BEFORE re-allocating or re-verifying stock -
+        // UpdateDistributionHeader can change BeneficiaryId after lines (and their NeedId) were
+        // added, which previously went completely unchecked at confirm. Every item carrying a
+        // NeedId, overridden or not, is covered (the override permission bypasses FEFO, never
+        // need ownership).
+        foreach (IGrouping<Guid, Domain.Distribution.DistributionItem> needGroup in items.Where(i => i.NeedId is not null).GroupBy(i => i.NeedId!.Value))
+        {
+            BeneficiaryNeed? need = await db.BeneficiaryNeeds.FirstOrDefaultAsync(n => n.Id == needGroup.Key, ct);
+            if (need is null)
+            {
+                return Result.Failure(DistributionErrors.NeedNotFound);
+            }
+
+            if (need.BeneficiaryId != distribution.BeneficiaryId)
+            {
+                return Result.Failure(DistributionErrors.NeedBeneficiaryMismatch);
+            }
+
+            if (needGroup.Any(i => i.ProductId != need.ProductId))
+            {
+                return Result.Failure(DistributionErrors.NeedProductMismatch);
+            }
+        }
+
+        // INV-FIX-1/H9/C11: re-run FEFO against CURRENT stock for every non-overridden line,
+        // grouped by (Product, Need) - the draft's own batch choices are advisory only; state can
+        // drift (another distribution, a header edit, elapsed time) between adding a line and
+        // confirming. An overridden line (Inventory.Batches.OverrideAllocation) is left exactly
+        // as the caller chose it - re-running FEFO on it would silently discard that choice. The
+        // total requested per group must still equal the draft's; a shortfall fails closed rather
+        // than confirming a smaller quantity than the caller asked for.
+        foreach (IGrouping<(Guid ProductId, Guid? NeedId), Domain.Distribution.DistributionItem> group in
+            items.Where(i => !i.IsBatchOverridden).GroupBy(i => (i.ProductId, i.NeedId)).ToList())
+        {
+            decimal requestedTotal = group.Sum(i => i.Quantity);
+
+            List<BatchAllocationCandidate> candidates = await db.Stock
+                .Where(s => s.ProductId == group.Key.ProductId && s.WarehouseId == distribution.WarehouseId && s.Quantity > 0)
+                .Join(db.ProductBatches, s => s.BatchId, b => b.Id, (s, b) => new BatchAllocationCandidate(b.Id, b.ExpiryDate, DateOnly.FromDateTime(b.CreatedAtUtc), s.Quantity))
+                .ToListAsync(ct);
+
+            AllocationResult allocation = BatchAllocator.Allocate(candidates, requestedTotal, distribution.DistributionDate);
+            if (!allocation.IsSufficient)
+            {
+                return Result.Failure(DistributionErrors.InsufficientStockForReallocation(group.Key.ProductId, allocation.ShortfallQuantity));
+            }
+
+            db.DistributionItems.RemoveRange(group);
+            List<Domain.Distribution.DistributionItem> reallocated =
+                [.. allocation.Lines.Select(line => Domain.Distribution.DistributionItem.Create(distribution.Id, group.Key.ProductId, line.BatchId, line.Quantity, group.Key.NeedId))];
+            db.DistributionItems.AddRange(reallocated);
+
+            items.RemoveAll(i => group.Contains(i));
+            items.AddRange(reallocated);
+        }
+
+        // #4/#5: sufficient stock and no expired batch, re-verified fresh per line. Every
+        // non-overridden line was just re-derived from currently valid, unexpired, in-stock
+        // batches above, so this loop is now a real check only for an overridden line - kept
+        // unconditional rather than branching on IsBatchOverridden, since re-checking an
+        // already-valid line is harmless.
         foreach (Domain.Distribution.DistributionItem item in items)
         {
             ProductBatch? batch = await db.ProductBatches.FirstOrDefaultAsync(b => b.Id == item.BatchId, ct);
@@ -132,6 +192,23 @@ internal sealed class ConfirmDistributionHandler(InventoryDbContext db, IWarehou
         // #9 Entitlement guard, aggregated per Need across this distribution's own lines.
         NeedPeriodAnchor anchorMode = await InventorySettingsReader.GetEnumAsync(db, SettingKeys.NeedPeriodAnchor, NeedPeriodAnchor.Calendar, ct);
         bool overrideExercised = false;
+
+        // B4/C3: lock the distinct need rows, in id order, BEFORE reading either the need itself
+        // or its confirmed history. Without this, two concurrent confirms against the same need
+        // both read under READ COMMITTED with nothing written to the need row - both see the same
+        // "remaining" and both succeed, oversubscribing the entitlement. FOR UPDATE inside this
+        // command's own ambient transaction (DomainEventDispatchDecorator) blocks a second
+        // confirm until the first commits or rolls back; id order (not distribution-line order)
+        // avoids a deadlock between two confirms that each touch an overlapping, differently-
+        // ordered set of needs.
+        Guid[] needIds = [.. items.Where(i => i.NeedId is not null).Select(i => i.NeedId!.Value).Distinct().OrderBy(id => id)];
+        if (needIds.Length > 0)
+        {
+            await db.Database
+                .SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM inv.\"BeneficiaryNeeds\" WHERE \"Id\" = ANY({needIds}) ORDER BY \"Id\" FOR UPDATE")
+                .ToListAsync(ct);
+        }
+
         foreach (IGrouping<Guid, Domain.Distribution.DistributionItem> group in items.Where(i => i.NeedId is not null).GroupBy(i => i.NeedId!.Value))
         {
             BeneficiaryNeed? need = await db.BeneficiaryNeeds.FirstOrDefaultAsync(n => n.Id == group.Key, ct);

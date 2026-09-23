@@ -35,7 +35,7 @@ internal sealed class UpdateStockReceiptHeaderHandler(InventoryDbContext db, IWa
             return Result.Failure(ReceivingErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, receipt.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, receipt.WarehouseId, ct);
         if (scope.IsFailure)
         {
             return Result.Failure(scope.Error);
@@ -50,7 +50,7 @@ internal sealed class UpdateStockReceiptHeaderHandler(InventoryDbContext db, IWa
         // NEW warehouse must also be in the caller's own scope, not just the old one.
         if (command.WarehouseId != receipt.WarehouseId)
         {
-            Result newScope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, command.WarehouseId, ct);
+            Result newScope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, command.WarehouseId, ct);
             if (newScope.IsFailure)
             {
                 return Result.Failure(newScope.Error);

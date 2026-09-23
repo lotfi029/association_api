@@ -38,7 +38,7 @@ internal sealed class CancelReturnHandler(InventoryDbContext db, IWarehouseConte
             return Result.Failure(ReturnErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, stockReturn.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, stockReturn.WarehouseId, ct);
         if (scope.IsFailure)
         {
             return Result.Failure(scope.Error);

@@ -104,6 +104,12 @@ internal sealed class HrModule : IModule
     /// admin user (its Department/JobTitle/ContractType FKs are non-nullable), roles before role
     /// claims (need the role rows to attach claims to) and before the admin user (needs the Admin
     /// role to assign). Settings has no dependency on anything else here.
+    /// <para>
+    /// <b>INV-FIX-1/B2/D4:</b> <see cref="Seeding.InventoryRoleSeeder"/> runs right after
+    /// <see cref="RoleClaimSeeder"/> - it needs <see cref="HrDbContext.Settings"/> to exist (it
+    /// does, from H6) and reads/writes the SAME marker table <see cref="SettingsSeeder"/> seeds
+    /// into below, with no ordering dependency between the two beyond both needing the schema.
+    /// </para>
     /// </summary>
     public async Task SeedAsync(IServiceProvider services, CancellationToken ct = default)
     {
@@ -112,10 +118,12 @@ internal sealed class HrModule : IModule
         RoleManager<AppRole> roleManager = services.GetRequiredService<RoleManager<AppRole>>();
         IPermissionRegistry registry = services.GetRequiredService<IPermissionRegistry>();
         IConfiguration cfg = services.GetRequiredService<IConfiguration>();
+        TimeProvider timeProvider = services.GetRequiredService<TimeProvider>();
 
         await LookupSeeder.SeedAsync(db, ct);
         await RoleSeeder.SeedAsync(roleManager, ct);
         await RoleClaimSeeder.SeedAsync(db, roleManager, registry, ct);
+        await InventoryRoleSeeder.SeedAsync(db, roleManager, registry, timeProvider, ct);
         await AdminSeeder.SeedAsync(db, userManager, cfg, ct);
         await SettingsSeeder.SeedAsync(db, ct);
     }

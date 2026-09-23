@@ -46,7 +46,7 @@ internal sealed class AddDistributionItemHandler(InventoryDbContext db, IWarehou
             return Result.Failure<IReadOnlyList<Guid>>(DistributionErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, distribution.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, distribution.WarehouseId, ct);
         if (scope.IsFailure)
         {
             return Result.Failure<IReadOnlyList<Guid>>(scope.Error);
@@ -108,7 +108,7 @@ internal sealed class AddDistributionItemHandler(InventoryDbContext db, IWarehou
                 return Result.Failure<IReadOnlyList<Guid>>(DistributionErrors.BatchNotFound);
             }
 
-            var line = DistributionItem.Create(distribution.Id, command.ProductId, overrideBatchId, command.Quantity, command.NeedId);
+            var line = DistributionItem.Create(distribution.Id, command.ProductId, overrideBatchId, command.Quantity, command.NeedId, isBatchOverridden: true);
             db.DistributionItems.Add(line);
             created = [line];
         }
@@ -129,6 +129,8 @@ internal sealed class AddDistributionItemHandler(InventoryDbContext db, IWarehou
             db.DistributionItems.AddRange(created);
         }
 
+        // INV-FIX-1/H9: bump the header's own xmin so a Confirm racing this line add sees a concurrency conflict.
+        distribution.MarkLinesChanged();
         await db.SaveChangesAsync(ct);
         return Result.Success<IReadOnlyList<Guid>>([.. created.Select(i => i.Id)]);
     }

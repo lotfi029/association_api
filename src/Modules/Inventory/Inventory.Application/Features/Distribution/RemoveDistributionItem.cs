@@ -34,7 +34,7 @@ internal sealed class RemoveDistributionItemHandler(InventoryDbContext db, IWare
             return Result.Failure(DistributionErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, distribution.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, distribution.WarehouseId, ct);
         if (scope.IsFailure)
         {
             return Result.Failure(scope.Error);
@@ -46,6 +46,8 @@ internal sealed class RemoveDistributionItemHandler(InventoryDbContext db, IWare
         }
 
         db.DistributionItems.Remove(item);
+        // INV-FIX-1/H9: bump the header's own xmin so a Confirm racing this line removal sees a concurrency conflict.
+        distribution.MarkLinesChanged();
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

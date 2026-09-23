@@ -1,0 +1,175 @@
+using BuildingBlocks;
+using BuildingBlocks.Access;
+using Hr.Contracts;
+using Hr.Domain;
+using Hr.Domain.Identity;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hr.Infrastructure.Seeding;
+
+/// <summary>
+/// INV-FIX-1/B2/D4. Seeds Storekeeper/InventoryManager (FR-PER-INV-003) and their default claims
+/// exactly once, ever - unlike every other role this codebase seeds, which re-assert their default
+/// claims on every boot (<see cref="RoleClaimSeeder"/>'s own documented behaviour, unchanged here).
+/// <para>
+/// <b>Why these two need different treatment.</b> The review that found B2 (originally
+/// <c>RoleAccessRails</c>-adjacent doc text claiming "never re-creates one it finds missing," which
+/// was false) confirmed the effect by hand: revoking <c>Inventory.Receipts.Cancel</c> from
+/// Storekeeper and restarting silently restored it. FR-PER-INV-003 itself calls these two "a
+/// starting point" - editable, not a fixed default an admin fights on every restart. The 4 SYSTEM
+/// roles (<see cref="RoleSeeder"/>) keep the opposite, re-assert-every-boot behaviour deliberately
+/// - that IS their documented contract (RoleClaimSeeder's own doc comment), not a bug shared with
+/// these two.
+/// </para>
+/// <para>
+/// <b>The marker is a persistent <see cref="Setting"/> row, not an existence check.</b> A plain
+/// "does the role exist" check (what the old code effectively had) cannot distinguish "never
+/// created" from "an admin deliberately deleted it" - both look identical on the next boot. Key
+/// <c>Seed.InventoryRolesV1</c>, category <c>Seed</c>: once present, this seeder never looks at
+/// the roles or their claims again, so a revoked claim stays revoked, a deleted role stays deleted,
+/// and a renamed role is never duplicated under its old name.
+/// </para>
+/// <para>
+/// <b>A second, distinct marker (<c>Seed.InventoryRolesV2</c>) closes a narrower gap:</b> a
+/// database that ran the OLD per-boot-reassert seeder before this session (this repository's own
+/// dev database is exactly this case, from N9's own live verification) already has both roles with
+/// their pre-<c>Warehouses.OperateAll</c> claim sets - V1 alone would freeze InventoryManager
+/// WITHOUT the new permission, since V1's own "role already exists -&gt; leave claims untouched"
+/// branch never runs for an already-seeded role. V2 grants exactly one thing, exactly once: if
+/// InventoryManager exists and still holds <c>Stock.ViewAllWarehouses</c> (i.e. it was seeded
+/// before this session), it also gets <c>Warehouses.OperateAll</c> - otherwise D2's own read/write
+/// split would silently strip InventoryManager's cross-warehouse writes on any database seeded
+/// before this session, the exact regression D2 was meant to avoid introducing.
+/// </para>
+/// </summary>
+internal static class InventoryRoleSeeder
+{
+    private const string SeedMarkerV1 = "Seed.InventoryRolesV1";
+    private const string SeedMarkerV2 = "Seed.InventoryRolesV2";
+    private const string MarkerCategory = "Seed";
+
+    public static async Task SeedAsync(
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, CancellationToken ct)
+    {
+        if (!await db.Settings.AnyAsync(s => s.Key == SeedMarkerV1, ct))
+        {
+            await SeedRolesOnceAsync(db, roleManager, registry, ct);
+            db.Settings.Add(Setting.Seed(
+                SeedMarkerV1,
+                timeProvider.GetUtcNow().ToString("O"),
+                MarkerCategory,
+                "INV-FIX-1/B2/D4: present means Storekeeper/InventoryManager and their default " +
+                "claims were seeded once. Never re-read after this - a revoked claim, a deleted " +
+                "role, or a renamed role all stay that way across every future restart."));
+            await db.SaveChangesAsync(ct);
+        }
+
+        if (!await db.Settings.AnyAsync(s => s.Key == SeedMarkerV2, ct))
+        {
+            await GrantOperateAllToExistingInventoryManagerAsync(db, roleManager, registry, ct);
+            db.Settings.Add(Setting.Seed(
+                SeedMarkerV2,
+                timeProvider.GetUtcNow().ToString("O"),
+                MarkerCategory,
+                "INV-FIX-1/C4: present means an InventoryManager role seeded before " +
+                "Warehouses.OperateAll existed (still holding Stock.ViewAllWarehouses) was granted " +
+                "OperateAll once, so D2's read/write split does not silently strip its " +
+                "cross-warehouse writes on an already-seeded database."));
+            await db.SaveChangesAsync(ct);
+        }
+    }
+
+    private static async Task SeedRolesOnceAsync(HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, CancellationToken ct)
+    {
+        if (!await roleManager.RoleExistsAsync(InventoryRoleNames.Storekeeper))
+        {
+            await roleManager.CreateAsync(AppRole.CreateCustom(
+                InventoryRoleNames.Storekeeper, "استلام وتوزيع ونقل وإرجاع المخزون - بدون تسويات أو بيانات أساسية", "أمين المخزن"));
+            await RoleClaimSeeder.SeedRoleAsync(db, roleManager, StorekeeperPermissions(), InventoryRoleNames.Storekeeper, registry, ct);
+        }
+
+        if (!await roleManager.RoleExistsAsync(InventoryRoleNames.InventoryManager))
+        {
+            await roleManager.CreateAsync(AppRole.CreateCustom(
+                InventoryRoleNames.InventoryManager, "كل صلاحيات المخزون فيما عدا تعيين أمناء المخازن", "مدير المخزون"));
+            await RoleClaimSeeder.SeedRoleAsync(db, roleManager, InventoryManagerPermissions(registry), InventoryRoleNames.InventoryManager, registry, ct);
+        }
+    }
+
+    private static async Task GrantOperateAllToExistingInventoryManagerAsync(
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, CancellationToken ct)
+    {
+        AppRole? role = await roleManager.FindByNameAsync(InventoryRoleNames.InventoryManager);
+        if (role is null)
+        {
+            // Either V1 just created it above (already with OperateAll, since it's included in
+            // InventoryManagerPermissions()), or the role never existed at all - nothing to fix.
+            return;
+        }
+
+        bool heldViewAllWarehouses = await db.RoleClaims.AnyAsync(
+            rc => rc.RoleId == role.Id && rc.ClaimType == PermissionClaim.Type && rc.ClaimValue == "Inventory.Stock.ViewAllWarehouses", ct);
+        if (!heldViewAllWarehouses)
+        {
+            return;
+        }
+
+        await RoleClaimSeeder.SeedRoleAsync(db, roleManager, ["Inventory.Warehouses.OperateAll"], InventoryRoleNames.InventoryManager, registry, ct);
+    }
+
+    /// <summary>FR-PER-INV-003: "receive, distribute, transfer, return, view; no adjustments, no
+    /// master data." Bare permission strings, not symbols - the one deliberate exception to this
+    /// codebase's own "never a bare string" convention: <c>Hr.Infrastructure</c> cannot reference
+    /// <c>Inventory.Contracts</c> (FR-INT-INV-001's boundary runs both ways in practice, even
+    /// though only Inventory's own side is named there), so <c>InventoryPermissions</c>' symbols
+    /// are not reachable from here. <see cref="RoleClaimSeeder.SeedRoleAsync"/>'s own
+    /// <c>registry.Exists</c> check is what catches a typo here, since nothing else can. No
+    /// <c>Adjustments.*</c> and no create/update on any master-data entity (Products, Categories,
+    /// Units, Warehouses, Suppliers, SupplierProducts) - view-only there, matching "no master
+    /// data" - and no <c>OverrideEntitlement</c>/<c>OverrideAllocation</c>/<c>ViewAllWarehouses</c>/
+    /// <c>OperateAll</c>, each its own manager-level escalation.</summary>
+    private static IEnumerable<string> StorekeeperPermissions() =>
+    [
+        "Inventory.Beneficiaries.View",
+        "Inventory.Needs.View",
+        "Inventory.Products.View",
+        "Inventory.Categories.View",
+        "Inventory.Units.View",
+        "Inventory.Warehouses.View",
+        "Inventory.Suppliers.View",
+        "Inventory.SupplierProducts.View",
+        "Inventory.Receipts.View",
+        "Inventory.Receipts.Create",
+        "Inventory.Receipts.Update",
+        "Inventory.Receipts.Confirm",
+        "Inventory.Receipts.Cancel",
+        "Inventory.Distributions.View",
+        "Inventory.Distributions.Create",
+        "Inventory.Distributions.Update",
+        "Inventory.Distributions.Confirm",
+        "Inventory.Distributions.Cancel",
+        "Inventory.Distributions.AttachProof",
+        "Inventory.Transfers.View",
+        "Inventory.Transfers.Create",
+        "Inventory.Transfers.Dispatch",
+        "Inventory.Transfers.Receive",
+        "Inventory.Transfers.Cancel",
+        "Inventory.Returns.View",
+        "Inventory.Returns.Create",
+        "Inventory.Returns.Confirm",
+        "Inventory.Returns.Cancel",
+        "Inventory.Stock.View",
+        "Inventory.Batches.View",
+        "Inventory.Transactions.View",
+    ];
+
+    /// <summary>Every Inventory permission except <c>Warehouses.AssignKeeper</c> (the grant that
+    /// itself controls warehouse visibility) - includes <c>Warehouses.OperateAll</c> now that it
+    /// exists (INV-FIX-1/H2/D2), since InventoryManager is exactly the org-wide role D2's
+    /// cross-warehouse write grant is for.</summary>
+    private static IEnumerable<string> InventoryManagerPermissions(IPermissionRegistry registry) =>
+        registry.All
+            .Where(p => p.Module == "Inventory" && p.Permission != "Inventory.Warehouses.AssignKeeper")
+            .Select(p => p.Permission);
+}

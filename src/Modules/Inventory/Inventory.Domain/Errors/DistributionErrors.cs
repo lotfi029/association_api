@@ -40,4 +40,13 @@ internal static class DistributionErrors
         "Distribution.AlreadyMovedOn", "Some of this distribution's stock has already moved on; cancellation is not possible.");
 
     public static readonly Error NoProof = Error.Conflict("Distribution.NoProof", "This distribution has no proof of receipt attached.");
+
+    /// <summary>INV-FIX-1/H9/C11. Confirm's own FEFO re-run (against current stock, for every
+    /// non-overridden line) came up short - the total requested for this (product, need) group
+    /// must equal the draft's own, never silently shrink. Parameterized, no resx entry, per
+    /// LEAVE-2's own convention; distinct from the fixed-text <see cref="InsufficientStock"/>
+    /// used by the per-line checks.</summary>
+    public static Error InsufficientStockForReallocation(Guid productId, decimal shortfall) => Error.Conflict(
+        "Distribution.InsufficientStockForReallocation",
+        $"Re-allocating product {productId} at confirmation came up {shortfall} short of what this distribution's lines request.");
 }

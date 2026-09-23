@@ -28,7 +28,7 @@ internal sealed class CreateDistributionHandler(InventoryDbContext db, IWarehous
 {
     public async Task<Result<Guid>> HandleAsync(CreateDistributionCommand command, CancellationToken ct = default)
     {
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, command.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, command.WarehouseId, ct);
         if (scope.IsFailure)
         {
             return Result.Failure<Guid>(scope.Error);

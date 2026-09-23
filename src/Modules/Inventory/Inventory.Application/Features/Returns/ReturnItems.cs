@@ -39,7 +39,7 @@ internal sealed class AddReturnItemHandler(InventoryDbContext db, IWarehouseCont
             return Result.Failure<IReadOnlyList<Guid>>(ReturnErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, stockReturn.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, stockReturn.WarehouseId, ct);
         if (scope.IsFailure)
         {
             return Result.Failure<IReadOnlyList<Guid>>(scope.Error);
@@ -64,6 +64,8 @@ internal sealed class AddReturnItemHandler(InventoryDbContext db, IWarehouseCont
 
             var explicitLine = StockReturnItem.Create(stockReturn.Id, command.ProductId, explicitBatchId, command.Quantity);
             db.StockReturnItems.Add(explicitLine);
+            // INV-FIX-1/H9: bump the header's own xmin so a Confirm racing this line edit sees a concurrency conflict.
+            stockReturn.MarkLinesChanged();
             await db.SaveChangesAsync(ct);
             return Result.Success<IReadOnlyList<Guid>>([explicitLine.Id]);
         }
@@ -84,6 +86,8 @@ internal sealed class AddReturnItemHandler(InventoryDbContext db, IWarehouseCont
 
             var line = StockReturnItem.Create(stockReturn.Id, command.ProductId, batchId, command.Quantity);
             db.StockReturnItems.Add(line);
+            // INV-FIX-1/H9: bump the header's own xmin so a Confirm racing this line edit sees a concurrency conflict.
+            stockReturn.MarkLinesChanged();
             await db.SaveChangesAsync(ct);
             return Result.Success<IReadOnlyList<Guid>>([line.Id]);
         }
@@ -102,6 +106,8 @@ internal sealed class AddReturnItemHandler(InventoryDbContext db, IWarehouseCont
 
         List<StockReturnItem> created = [.. allocation.Lines.Select(line => StockReturnItem.Create(stockReturn.Id, command.ProductId, line.BatchId, line.Quantity))];
         db.StockReturnItems.AddRange(created);
+        // INV-FIX-1/H9: bump the header's own xmin so a Confirm racing this line edit sees a concurrency conflict.
+        stockReturn.MarkLinesChanged();
         await db.SaveChangesAsync(ct);
         return Result.Success<IReadOnlyList<Guid>>([.. created.Select(i => i.Id)]);
     }
@@ -130,7 +136,7 @@ internal sealed class RemoveReturnItemHandler(InventoryDbContext db, IWarehouseC
             return Result.Failure(ReturnErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, stockReturn.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, stockReturn.WarehouseId, ct);
         if (scope.IsFailure)
         {
             return Result.Failure(scope.Error);
@@ -142,6 +148,8 @@ internal sealed class RemoveReturnItemHandler(InventoryDbContext db, IWarehouseC
         }
 
         db.StockReturnItems.Remove(item);
+        // INV-FIX-1/H9: bump the header's own xmin so a Confirm racing this line edit sees a concurrency conflict.
+        stockReturn.MarkLinesChanged();
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

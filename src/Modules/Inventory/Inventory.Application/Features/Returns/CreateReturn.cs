@@ -17,7 +17,13 @@ internal sealed class CreateReturnValidator : AbstractValidator<CreateReturnComm
 {
     public CreateReturnValidator()
     {
-        RuleFor(c => c.Direction).Must(d => Enum.TryParse<ReturnDirection>(d, out _)).WithMessage("Direction must be a valid return direction.");
+        // INV-FIX-1/H5: Enum.TryParse alone accepts any numeric string for a byte-backed enum
+        // (e.g. "99"), producing an undefined ReturnDirection that the entity's own switch
+        // expression then rejects by throwing - Enum.IsDefined closes that here, at the
+        // validator, with a clean 400 instead.
+        RuleFor(c => c.Direction)
+            .Must(d => Enum.TryParse(d, ignoreCase: true, out ReturnDirection direction) && Enum.IsDefined(direction))
+            .WithMessage("Direction must be a valid return direction.");
         RuleFor(c => c.WarehouseId).NotEmpty();
         RuleFor(c => c.Reason).NotEmpty().MaximumLength(500);
         RuleFor(c => c.Notes).MaximumLength(500);
@@ -25,21 +31,39 @@ internal sealed class CreateReturnValidator : AbstractValidator<CreateReturnComm
 }
 
 /// <summary>Inventory.Returns.Create. FR-RET-001: exactly one of Beneficiary/Supplier, matching
-/// Direction.</summary>
+/// Direction.
+/// <para>
+/// <b>INV-FIX-1/H5:</b> the party/direction mismatch that <see cref="StockReturn.Create"/> itself
+/// still guards with a thrown <see cref="ArgumentException"/> (a genuine contract violation by a
+/// caller who bypasses this handler) is now also checked HERE, first, with a clean
+/// <see cref="Result"/> failure - the entity's own throw was previously the only thing standing
+/// between a caller and a 500 for something a real client could trigger by hand (an extra
+/// <c>supplierId</c> alongside a <c>FromBeneficiary</c> direction). <c>SourceDistributionId</c> is
+/// no longer trusted blindly either: it must reference an existing, Confirmed distribution, in the
+/// caller's own warehouse scope, for the SAME beneficiary and warehouse as this return - a
+/// warehouse-B distribution's batches must never flow into a warehouse-A return, and a return
+/// "from" a beneficiary who never received the goods must not be creatable at all.
+/// </para>
+/// </summary>
 internal sealed class CreateReturnHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser) : ICommandHandler<CreateReturnCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateReturnCommand command, CancellationToken ct = default)
     {
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, command.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, command.WarehouseId, ct);
         if (scope.IsFailure)
         {
             return Result.Failure<Guid>(scope.Error);
         }
 
-        ReturnDirection direction = Enum.Parse<ReturnDirection>(command.Direction);
+        ReturnDirection direction = Enum.Parse<ReturnDirection>(command.Direction, ignoreCase: true);
 
         if (direction == ReturnDirection.FromBeneficiary)
         {
+            if (command.SupplierId is not null)
+            {
+                return Result.Failure<Guid>(ReturnErrors.PartyMismatch);
+            }
+
             if (command.BeneficiaryId is not { } beneficiaryId || !await db.Beneficiaries.AnyAsync(b => b.Id == beneficiaryId, ct))
             {
                 return Result.Failure<Guid>(ReturnErrors.BeneficiaryNotFound);
@@ -47,9 +71,23 @@ internal sealed class CreateReturnHandler(InventoryDbContext db, IWarehouseConte
         }
         else
         {
+            if (command.BeneficiaryId is not null || command.SourceDistributionId is not null)
+            {
+                return Result.Failure<Guid>(ReturnErrors.PartyMismatch);
+            }
+
             if (command.SupplierId is not { } supplierId || !await db.Suppliers.AnyAsync(s => s.Id == supplierId, ct))
             {
                 return Result.Failure<Guid>(ReturnErrors.SupplierNotFound);
+            }
+        }
+
+        if (direction == ReturnDirection.FromBeneficiary && command.SourceDistributionId is { } sourceDistributionId)
+        {
+            Result sourceValidated = await ValidateSourceDistributionAsync(sourceDistributionId, command.BeneficiaryId!.Value, command.WarehouseId, ct);
+            if (sourceValidated.IsFailure)
+            {
+                return Result.Failure<Guid>(sourceValidated.Error);
             }
         }
 
@@ -63,5 +101,29 @@ internal sealed class CreateReturnHandler(InventoryDbContext db, IWarehouseConte
         db.StockReturns.Add(stockReturn);
         await db.SaveChangesAsync(ct);
         return Result.Success(stockReturn.Id);
+    }
+
+    /// <summary>H5: existence, Confirmed status, this caller's own warehouse scope, and identity
+    /// with the return's own beneficiary and warehouse - all four, since any one alone leaves a
+    /// real gap (an id from a warehouse or beneficiary this return doesn't belong to).</summary>
+    private async Task<Result> ValidateSourceDistributionAsync(Guid sourceDistributionId, Guid returnBeneficiaryId, Guid returnWarehouseId, CancellationToken ct)
+    {
+        Domain.Distribution.Distribution? distribution = await db.Distributions.FirstOrDefaultAsync(d => d.Id == sourceDistributionId, ct);
+        if (distribution is null)
+        {
+            return Result.Failure(ReturnErrors.SourceDistributionInvalid);
+        }
+
+        Result distributionScope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, distribution.WarehouseId, ct);
+        if (distributionScope.IsFailure)
+        {
+            return Result.Failure(ReturnErrors.SourceDistributionInvalid);
+        }
+
+        bool matches = distribution.Status == Domain.Enums.DistributionStatus.Confirmed
+            && distribution.BeneficiaryId == returnBeneficiaryId
+            && distribution.WarehouseId == returnWarehouseId;
+
+        return matches ? Result.Success() : Result.Failure(ReturnErrors.SourceDistributionInvalid);
     }
 }

@@ -38,7 +38,7 @@ internal sealed class AddTransferItemHandler(InventoryDbContext db, IWarehouseCo
             return Result.Failure<IReadOnlyList<Guid>>(TransferErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, transfer.SourceWarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, transfer.SourceWarehouseId, ct);
         if (scope.IsFailure)
         {
             return Result.Failure<IReadOnlyList<Guid>>(scope.Error);
@@ -68,6 +68,8 @@ internal sealed class AddTransferItemHandler(InventoryDbContext db, IWarehouseCo
 
         List<StockTransferItem> created = [.. allocation.Lines.Select(line => StockTransferItem.Create(transfer.Id, command.ProductId, line.BatchId, line.Quantity))];
         db.StockTransferItems.AddRange(created);
+        // INV-FIX-1/H9: bump the header's own xmin so a Dispatch/Cancel racing this line edit sees a concurrency conflict.
+        transfer.MarkLinesChanged();
         await db.SaveChangesAsync(ct);
         return Result.Success<IReadOnlyList<Guid>>([.. created.Select(i => i.Id)]);
     }
@@ -96,7 +98,7 @@ internal sealed class RemoveTransferItemHandler(InventoryDbContext db, IWarehous
             return Result.Failure(TransferErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, transfer.SourceWarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, transfer.SourceWarehouseId, ct);
         if (scope.IsFailure)
         {
             return Result.Failure(scope.Error);
@@ -108,6 +110,8 @@ internal sealed class RemoveTransferItemHandler(InventoryDbContext db, IWarehous
         }
 
         db.StockTransferItems.Remove(item);
+        // INV-FIX-1/H9: bump the header's own xmin so a Dispatch/Cancel racing this line edit sees a concurrency conflict.
+        transfer.MarkLinesChanged();
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

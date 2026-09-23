@@ -331,9 +331,6 @@
   <data name="Adjustment.CannotConfirmOwnAdjustment" xml:space="preserve">
     <value>This adjustment exceeds the approval threshold and requires a different user to confirm it.</value>
   </data>
-  <data name="Adjustment.StockChangedConcurrently" xml:space="preserve">
-    <value>Stock has changed since this line's counted quantity was recorded.</value>
-  </data>
   <data name="Setting.NotFound" xml:space="preserve">
     <value>Setting was not found.</value>
   </data>

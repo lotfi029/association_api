@@ -44,10 +44,30 @@ internal sealed class UploadDistributionProofHandler(InventoryDbContext db, IWar
             return Result.Failure<Guid>(DistributionErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, distribution.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, distribution.WarehouseId, ct);
         if (scope.IsFailure)
         {
             return Result.Failure<Guid>(scope.Error);
+        }
+
+        // INV-FIX-1/H8: previously unchecked, so a proof could be attached to (or, below,
+        // removed from) an already-Confirmed distribution - after which RequireDistributionProof
+        // has already been checked once and can never be re-checked, so attaching/detaching here
+        // has no further effect on confirmation but silently misrepresents what was actually on
+        // file at the moment of confirmation.
+        if (distribution.Status != Domain.Enums.DistributionStatus.Draft)
+        {
+            return Result.Failure<Guid>(DistributionErrors.NotDraft);
+        }
+
+        // INV-FIX-1/H8: a replaced proof's old metadata row is now marked removed, not left
+        // active - previously it stayed IsActive:true after the pointer moved to the new file,
+        // so both the old and new row looked like live proofs even though only one is ever
+        // actually attached.
+        if (distribution.ProofFileId is { } previousProofFileId)
+        {
+            DistributionProofFile? previousFile = await db.DistributionProofFiles.FirstOrDefaultAsync(f => f.Id == previousProofFileId, ct);
+            previousFile?.MarkRemoved();
         }
 
         string extension = Path.GetExtension(command.OriginalFileName).ToLowerInvariant();
@@ -106,10 +126,18 @@ internal sealed class RemoveDistributionProofHandler(InventoryDbContext db, IWar
             return Result.Failure(DistributionErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, distribution.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, distribution.WarehouseId, ct);
         if (scope.IsFailure)
         {
             return Result.Failure(scope.Error);
+        }
+
+        // INV-FIX-1/H8: matches the upload handler's own Draft check above - a
+        // RequireDistributionProof=true confirmation must not be bypassable after the fact by
+        // removing the proof from an already-Confirmed distribution.
+        if (distribution.Status != Domain.Enums.DistributionStatus.Draft)
+        {
+            return Result.Failure(DistributionErrors.NotDraft);
         }
 
         if (distribution.ProofFileId is not { } proofFileId)

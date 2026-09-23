@@ -577,6 +577,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsBatchOverridden")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid?>("NeedId")
                         .HasColumnType("uuid");
 

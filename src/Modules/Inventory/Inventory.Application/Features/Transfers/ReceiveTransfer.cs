@@ -56,7 +56,7 @@ internal sealed class ReceiveTransferHandler(InventoryDbContext db, IWarehouseCo
             return Result.Failure(TransferErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, transfer.DestinationWarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, transfer.DestinationWarehouseId, ct);
         if (scope.IsFailure)
         {
             return Result.Failure(scope.Error);

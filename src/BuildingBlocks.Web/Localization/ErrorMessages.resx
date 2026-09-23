@@ -342,9 +342,6 @@
   <data name="Adjustment.CannotConfirmOwnAdjustment" xml:space="preserve">
     <value>تسوية المخزون هذه تتجاوز حد الاعتماد وتتطلب تأكيدًا من مستخدم آخر.</value>
   </data>
-  <data name="Adjustment.StockChangedConcurrently" xml:space="preserve">
-    <value>تغيّر المخزون منذ تسجيل الكمية المجرودة لهذا البند.</value>
-  </data>
   <data name="Setting.NotFound" xml:space="preserve">
     <value>لم يتم العثور على الإعداد.</value>
   </data>

@@ -33,7 +33,7 @@ internal sealed class CancelTransferHandler(InventoryDbContext db, IWarehouseCon
             return Result.Failure(TransferErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, transfer.SourceWarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, transfer.SourceWarehouseId, ct);
         if (scope.IsFailure)
         {
             return Result.Failure(scope.Error);

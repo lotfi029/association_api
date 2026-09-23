@@ -114,7 +114,11 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
     // reason the existing two names are: this is a single-solution codebase where the names are
     // unique in practice.
     private static readonly ImmutableHashSet<string> ScopeGateMethodNames = ImmutableHashSet.Create(
-        "ApplyScope", "EnsureInScopeAsync", "ApplyWarehouseScope", "EnsureWarehouseInScopeAsync");
+        "ApplyScope", "EnsureInScopeAsync", "ApplyWarehouseScope", "EnsureWarehouseInScopeAsync",
+        // INV-FIX-1/H2/D2: the write-side gate, added alongside the read-side one above - a
+        // write handler that calls this instead of EnsureWarehouseInScopeAsync is still calling a
+        // real scope gate, not bypassing one.
+        "EnsureWarehouseWritableAsync");
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,

@@ -29,4 +29,21 @@ internal static class WarehouseScopeGuard
 
         return inScope ? Result.Success() : Result.Failure(WarehouseErrors.NotFound);
     }
+
+    /// <summary>INV-FIX-1/H2/D2. The WRITE-side gate - every command handler that confirms,
+    /// dispatches, receives, adjusts, or otherwise changes a warehouse's stock or documents calls
+    /// this instead of <see cref="EnsureWarehouseInScopeAsync"/>. A keeper of the warehouse can
+    /// always write to it regardless of <see cref="IWarehouseContext.HasAllWarehouses"/>; a
+    /// non-keeper needs <see cref="IWarehouseContext.CanOperateAllWarehouses"/>, never
+    /// <c>HasAllWarehouses</c> alone - that permission is read-only (see its own doc comment).
+    /// <c>NotFound</c>, never <c>Forbidden</c>, matching <see cref="EnsureWarehouseInScopeAsync"/>'s
+    /// own reasoning.</summary>
+    public static async Task<Result> EnsureWarehouseWritableAsync(
+        InventoryDbContext db, IWarehouseContext warehouseContext, Guid warehouseId, CancellationToken ct)
+    {
+        bool canWriteThere = warehouseContext.KeptWarehouseIds.Contains(warehouseId) || warehouseContext.CanOperateAllWarehouses;
+        bool writable = canWriteThere && await db.Warehouses.AnyAsync(w => w.Id == warehouseId, ct);
+
+        return writable ? Result.Success() : Result.Failure(WarehouseErrors.NotFound);
+    }
 }

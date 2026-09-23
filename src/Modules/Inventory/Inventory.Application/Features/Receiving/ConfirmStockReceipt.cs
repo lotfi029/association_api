@@ -38,7 +38,7 @@ internal sealed class ConfirmStockReceiptHandler(InventoryDbContext db, IWarehou
             return Result.Failure(ReceivingErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, receipt.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, receipt.WarehouseId, ct);
         if (scope.IsFailure)
         {
             return Result.Failure(scope.Error);

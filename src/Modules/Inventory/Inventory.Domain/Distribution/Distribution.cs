@@ -105,4 +105,10 @@ internal sealed class Distribution : Entity, IAuditable
     public void AttachProof(Guid proofFileId) => ProofFileId = proofFileId;
 
     public void RemoveProof() => ProofFileId = null;
+    /// <summary>INV-FIX-1/H9. Called by every add/update/remove of a Draft line - bumps this
+    /// header's own xmin (via SharedKernel.Entity.Touch) with no other state change, so a
+    /// document-level action (Confirm, Cancel, Dispatch, Receive) that races a line edit sees a
+    /// concurrency conflict instead of silently acting on a document whose lines just
+    /// changed.</summary>
+    public void MarkLinesChanged() => Touch();
 }

@@ -36,6 +36,16 @@ public abstract class Entity
         UpdatedAtUtc = DateTime.UtcNow;
     }
 
+    /// <summary>INV-FIX-1/H9. Marks the entity Modified with no other state change, so its own
+    /// <c>xmin</c> concurrency token advances on the next <c>SaveChangesAsync</c> - for a header
+    /// entity whose own columns a line-table edit doesn't otherwise touch (adding, updating, or
+    /// removing a Draft line changes only the line table), so a confirm racing a line edit would
+    /// otherwise never see a concurrency conflict: the header's own xmin never moved, even though
+    /// what it was confirming did. A derived entity exposes this through its own
+    /// domain-meaningful method (e.g. <c>MarkLinesChanged</c>), never called bare from outside
+    /// <c>SharedKernel</c>.</summary>
+    protected void Touch() => UpdatedAtUtc = DateTime.UtcNow;
+
     public void AddDomainEvent(IDomainEvent domainEvent) =>
         _domainEvents.Add(domainEvent);
 

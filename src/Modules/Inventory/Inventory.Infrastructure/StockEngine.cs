@@ -76,4 +76,56 @@ internal static class StockEngine
             """,
             ct);
     }
+
+    /// <summary>INV-FIX-1/B5. An atomic compare-and-set for confirming a physical count: applies
+    /// <paramref name="countedQuantity"/> only if the row's current quantity still equals
+    /// <paramref name="expectedQuantity"/> (the snapshot the count was taken against) - the same
+    /// single-conditional-statement shape as <see cref="TryDecrementAsync"/>, generalized from "at
+    /// least X" to "exactly X," so a caller never re-bases a stale count onto whatever the row
+    /// happens to hold now. A row is never deleted anywhere in this module (only ever created once
+    /// and its quantity changed thereafter), so "no row yet" is indistinguishable from
+    /// "<paramref name="expectedQuantity"/> was captured as the implicit zero of a
+    /// never-before-seen triple" - handled by the raw upsert below, itself guarded by the SAME
+    /// no-conflict condition, so a row that WAS created by someone else since the count was taken
+    /// correctly falls through to "false," not a silent insert.</summary>
+#pragma warning disable AMS0002 // engine primitive - the caller already scope-checked this warehouse; see class doc comment
+    public static async Task<bool> TryApplyCountAsync(
+        InventoryDbContext db, Guid productId, Guid warehouseId, Guid batchId, decimal expectedQuantity, decimal countedQuantity, CancellationToken ct)
+    {
+        if (countedQuantity < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(countedQuantity), "Counted quantity cannot be negative.");
+        }
+
+        int rows = await db.Stock
+            .Where(s => s.ProductId == productId && s.WarehouseId == warehouseId && s.BatchId == batchId && s.Quantity == expectedQuantity)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.Quantity, countedQuantity), ct);
+
+        if (rows > 0)
+        {
+            return true;
+        }
+
+        if (expectedQuantity != 0)
+        {
+            // A real row exists (or existed) with a different quantity than expected - stale,
+            // never a "no row" case. Fail, do not fall through to the insert below.
+            return false;
+        }
+
+        // expectedQuantity was 0: either the row genuinely does not exist yet (a real "no row"
+        // case - insert it), or it now exists with a non-zero quantity that moved away from the
+        // captured zero (stale, same as above) - ON CONFLICT DO NOTHING makes the insert a no-op
+        // in that second case, so 0 rows affected there means the same "stock changed" outcome.
+        int insertedRows = await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO inv."Stock" ("ProductId", "WarehouseId", "BatchId", "Quantity")
+            VALUES ({productId}, {warehouseId}, {batchId}, {countedQuantity})
+            ON CONFLICT ("ProductId", "WarehouseId", "BatchId") DO NOTHING
+            """,
+            ct);
+
+        return insertedRows > 0;
+    }
+#pragma warning restore AMS0002
 }

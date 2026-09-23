@@ -18,4 +18,21 @@ internal static class ReturnErrors
         "Return.ExceedsDistributedQuantity", "This return exceeds what the beneficiary was distributed of this product.");
 
     public static readonly Error InsufficientStock = Error.Conflict("Return.InsufficientStock", "Insufficient stock is available to return to the supplier.");
+
+    /// <summary>INV-FIX-1/H5. Previously this shape reached <see
+    /// cref="Returns.StockReturn.Create"/> unchecked and threw <see cref="ArgumentException"/> -
+    /// a caller-triggerable 500 for a shape a real client can send by hand (e.g. a
+    /// <c>supplierId</c> alongside a <c>FromBeneficiary</c> direction, or a
+    /// <c>sourceDistributionId</c> on a <c>ToSupplier</c> return).</summary>
+    public static readonly Error PartyMismatch = Error.BadRequest(
+        "Return.PartyMismatch", "Exactly one of beneficiary or supplier may be set, matching the direction; sourceDistributionId only applies to a FromBeneficiary return.");
+
+    /// <summary>INV-FIX-1/H5. <c>sourceDistributionId</c> must reference an existing, Confirmed
+    /// distribution, in the caller's own warehouse scope, for the SAME beneficiary and warehouse
+    /// as this return - deliberately one shared code covering "does not exist," "out of scope,"
+    /// and "belongs to a different beneficiary/warehouse," matching this module's own
+    /// NotFound-never-Forbidden convention: an out-of-scope distribution id must be
+    /// indistinguishable from one that doesn't exist.</summary>
+    public static readonly Error SourceDistributionInvalid = Error.Conflict(
+        "Return.SourceDistributionInvalid", "sourceDistributionId does not reference a Confirmed distribution to the same beneficiary and warehouse.");
 }

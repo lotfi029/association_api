@@ -18,6 +18,8 @@ internal sealed class WarehouseContext(InventoryDbContext db, ICurrentUser curre
 
     public bool HasAllWarehouses => currentUser.HasPermission(InventoryPermissions.Stock.ViewAllWarehouses);
 
+    public bool CanOperateAllWarehouses => currentUser.HasPermission(InventoryPermissions.Warehouses.OperateAll);
+
     private List<Guid> LoadKeptWarehouseIds()
     {
         if (!Guid.TryParse(currentUser.UserId, out Guid employeeId))

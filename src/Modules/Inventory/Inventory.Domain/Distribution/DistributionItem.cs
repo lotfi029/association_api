@@ -10,13 +10,14 @@ internal sealed class DistributionItem : Entity, IAuditable
     {
     }
 
-    private DistributionItem(Guid distributionId, Guid productId, Guid batchId, decimal quantity, Guid? needId)
+    private DistributionItem(Guid distributionId, Guid productId, Guid batchId, decimal quantity, Guid? needId, bool isBatchOverridden)
     {
         DistributionId = distributionId;
         ProductId = productId;
         BatchId = batchId;
         Quantity = quantity;
         NeedId = needId;
+        IsBatchOverridden = isBatchOverridden;
     }
 
     public Guid DistributionId { get; private set; }
@@ -25,7 +26,15 @@ internal sealed class DistributionItem : Entity, IAuditable
     public decimal Quantity { get; private set; }
     public Guid? NeedId { get; private set; }
 
-    public static DistributionItem Create(Guid distributionId, Guid productId, Guid batchId, decimal quantity, Guid? needId)
+    /// <summary>INV-FIX-1/C11. True when this line's <see cref="BatchId"/> was set by an explicit
+    /// <c>Inventory.Batches.OverrideAllocation</c> caller (<c>AddDistributionItemHandler</c>'s own
+    /// override path), never by FEFO. <c>ConfirmDistributionHandler</c> re-runs FEFO against
+    /// current stock for every NON-overridden line before confirming (H9) - re-running it against
+    /// an overridden line would silently discard the caller's own explicit choice, which is
+    /// exactly what the override permission exists to make.</summary>
+    public bool IsBatchOverridden { get; private set; }
+
+    public static DistributionItem Create(Guid distributionId, Guid productId, Guid batchId, decimal quantity, Guid? needId, bool isBatchOverridden = false)
     {
         if (distributionId == Guid.Empty)
         {
@@ -47,6 +56,6 @@ internal sealed class DistributionItem : Entity, IAuditable
             throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity must be positive.");
         }
 
-        return new DistributionItem(distributionId, productId, batchId, quantity, needId);
+        return new DistributionItem(distributionId, productId, batchId, quantity, needId, isBatchOverridden);
     }
 }

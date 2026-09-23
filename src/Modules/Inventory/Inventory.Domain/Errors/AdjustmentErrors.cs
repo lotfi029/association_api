@@ -15,6 +15,21 @@ internal static class AdjustmentErrors
     public static readonly Error CannotConfirmOwnAdjustment = Error.Forbidden(
         "Adjustment.CannotConfirmOwnAdjustment", "This adjustment exceeds the approval threshold and requires a different user to confirm it.");
 
-    public static readonly Error StockChangedConcurrently = Error.Conflict(
-        "Adjustment.StockChangedConcurrently", "Stock has changed since this line's counted quantity was recorded.");
+    /// <summary>INV-FIX-1/B5. Two lines for the same (product, batch) on one adjustment would
+    /// apply the same delta twice at confirm - rejected at both add time and confirm time.
+    /// Parameterized, no resx entry, per LEAVE-2's own convention for a factory-built
+    /// message.</summary>
+    public static Error DuplicateLine(Guid productId, Guid batchId) => Error.Conflict(
+        "Adjustment.DuplicateLine", $"This adjustment already has a line for product {productId}, batch {batchId}.");
+
+    /// <summary>INV-FIX-1/B5. The line's own <c>SystemQuantity</c> snapshot no longer matches
+    /// current stock - a receipt, distribution, or another confirmed adjustment moved it since
+    /// this count was taken. The count is never silently re-based against the new value; the
+    /// caller must re-count and re-submit. Parameterized, no resx entry, per LEAVE-2's own
+    /// convention. Supersedes the removed <c>Adjustment.StockChangedConcurrently</c>, which fired
+    /// only on the decrement side of the old raw-delta apply - this one covers every staleness
+    /// case, both directions, and is the only one <c>ConfirmAdjustmentHandler</c> still
+    /// returns.</summary>
+    public static Error StockChangedSinceCount(Guid productId) => Error.Conflict(
+        "Adjustment.StockChangedSinceCount", $"Stock for product {productId} has changed since this line's count was taken - re-count and resubmit.");
 }

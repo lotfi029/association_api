@@ -39,7 +39,7 @@ internal sealed class AddStockReceiptItemHandler(InventoryDbContext db, IWarehou
             return Result.Failure<Guid>(ReceivingErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, receipt.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, receipt.WarehouseId, ct);
         if (scope.IsFailure)
         {
             return Result.Failure<Guid>(scope.Error);
@@ -71,6 +71,8 @@ internal sealed class AddStockReceiptItemHandler(InventoryDbContext db, IWarehou
             receipt.Id, command.ProductId, command.Quantity, command.BatchNumber, expiryDate, command.UnitValue, command.Notes);
 
         db.StockReceiptItems.Add(item);
+        // INV-FIX-1/H9: bump the header's own xmin so a Confirm/Cancel racing this line edit sees a concurrency conflict.
+        receipt.MarkLinesChanged();
         await db.SaveChangesAsync(ct);
         return Result.Success(item.Id);
     }
@@ -104,7 +106,7 @@ internal sealed class UpdateStockReceiptItemHandler(InventoryDbContext db, IWare
             return Result.Failure(ReceivingErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, receipt.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, receipt.WarehouseId, ct);
         if (scope.IsFailure)
         {
             return Result.Failure(scope.Error);
@@ -128,6 +130,8 @@ internal sealed class UpdateStockReceiptItemHandler(InventoryDbContext db, IWare
         }
 
         item.Update(command.Quantity, command.BatchNumber, expiryDate, command.UnitValue, command.Notes);
+        // INV-FIX-1/H9: bump the header's own xmin so a Confirm/Cancel racing this line edit sees a concurrency conflict.
+        receipt.MarkLinesChanged();
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -158,7 +162,7 @@ internal sealed class RemoveStockReceiptItemHandler(InventoryDbContext db, IWare
             return Result.Failure(ReceivingErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, receipt.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, receipt.WarehouseId, ct);
         if (scope.IsFailure)
         {
             return Result.Failure(scope.Error);
@@ -170,6 +174,8 @@ internal sealed class RemoveStockReceiptItemHandler(InventoryDbContext db, IWare
         }
 
         db.StockReceiptItems.Remove(item);
+        // INV-FIX-1/H9: bump the header's own xmin so a Confirm/Cancel racing this line edit sees a concurrency conflict.
+        receipt.MarkLinesChanged();
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

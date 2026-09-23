@@ -28,7 +28,7 @@ internal sealed class CreateTransferHandler(InventoryDbContext db, IWarehouseCon
 {
     public async Task<Result<Guid>> HandleAsync(CreateTransferCommand command, CancellationToken ct = default)
     {
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, command.SourceWarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, command.SourceWarehouseId, ct);
         if (scope.IsFailure)
         {
             return Result.Failure<Guid>(scope.Error);

@@ -37,7 +37,7 @@ internal sealed class AddAdjustmentItemHandler(InventoryDbContext db, IWarehouse
             return Result.Failure<Guid>(AdjustmentErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, adjustment.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, adjustment.WarehouseId, ct);
         if (scope.IsFailure)
         {
             return Result.Failure<Guid>(scope.Error);
@@ -58,6 +58,15 @@ internal sealed class AddAdjustmentItemHandler(InventoryDbContext db, IWarehouse
             return Result.Failure<Guid>(AdjustmentErrors.BatchNotFound);
         }
 
+        // INV-FIX-1/B5: a second line for the same (product, batch) on this adjustment would
+        // apply the same delta twice at confirm.
+        bool duplicate = await db.StockAdjustmentItems.AnyAsync(
+            i => i.AdjustmentId == adjustment.Id && i.ProductId == command.ProductId && i.BatchId == command.BatchId, ct);
+        if (duplicate)
+        {
+            return Result.Failure<Guid>(AdjustmentErrors.DuplicateLine(command.ProductId, command.BatchId));
+        }
+
         decimal systemQuantity = await db.Stock
             .Where(s => s.ProductId == command.ProductId && s.WarehouseId == adjustment.WarehouseId && s.BatchId == command.BatchId)
             .Select(s => s.Quantity)
@@ -65,6 +74,8 @@ internal sealed class AddAdjustmentItemHandler(InventoryDbContext db, IWarehouse
 
         var item = StockAdjustmentItem.Create(adjustment.Id, command.ProductId, command.BatchId, systemQuantity, command.CountedQuantity);
         db.StockAdjustmentItems.Add(item);
+        // INV-FIX-1/H9: bump the header's own xmin so a Confirm racing this line edit sees a concurrency conflict.
+        adjustment.MarkLinesChanged();
         await db.SaveChangesAsync(ct);
         return Result.Success(item.Id);
     }
@@ -93,7 +104,7 @@ internal sealed class RemoveAdjustmentItemHandler(InventoryDbContext db, IWareho
             return Result.Failure(AdjustmentErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, adjustment.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, adjustment.WarehouseId, ct);
         if (scope.IsFailure)
         {
             return Result.Failure(scope.Error);
@@ -105,6 +116,8 @@ internal sealed class RemoveAdjustmentItemHandler(InventoryDbContext db, IWareho
         }
 
         db.StockAdjustmentItems.Remove(item);
+        // INV-FIX-1/H9: bump the header's own xmin so a Confirm racing this line edit sees a concurrency conflict.
+        adjustment.MarkLinesChanged();
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

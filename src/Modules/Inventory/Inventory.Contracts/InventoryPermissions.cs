@@ -5,8 +5,10 @@ namespace Inventory.Contracts;
 /// (matching `HrPermissions`' own convention). The permission string begins "Inventory." (the
 /// module's identifier). Declared into the aggregated registry by
 /// <see cref="Inventory.Infrastructure.Access.InventoryPermissionSource"/> (N0.4);
-/// `INVENTORY-Functional-Requirements-v1.md` §15 (FR-PER-INV-001) is the source of the 65
-/// constants across 18 entity groups. Atomic - one action, one permission, no <c>Manage</c>
+/// `INVENTORY-Functional-Requirements-v1.md` §15 (FR-PER-INV-001) is the source of the
+/// original 65 constants across 18 entity groups; INV-FIX-1/H2/D2 added a 66th,
+/// <see cref="Warehouses.OperateAll"/>, with no FR precedent - a post-review owner decision, not
+/// a functional requirement. Atomic - one action, one permission, no <c>Manage</c>
 /// bundles - and every non-View action is <c>ImpliedBy</c> its entity's <c>View</c> (FR-PER-INV-001)
 /// so a role granted an action is never blind to the screen it acts on.
 /// </summary>
@@ -59,6 +61,16 @@ public static class InventoryPermissions
         public const string Update = "Inventory.Warehouses.Update";
         public const string ChangeStatus = "Inventory.Warehouses.ChangeStatus";
         public const string AssignKeeper = "Inventory.Warehouses.AssignKeeper";
+
+        /// <summary>INV-FIX-1/H2/D2. <see cref="Stock.ViewAllWarehouses"/> is read-only by
+        /// design - a keeper of warehouse A who is separately granted it to look at other
+        /// warehouses' stock must not thereby be able to confirm, dispatch, or otherwise write in
+        /// a warehouse they don't keep. This is the distinct cross-warehouse WRITE grant,
+        /// <c>ImpliedBy</c> <see cref="Stock.ViewAllWarehouses"/> (so a holder is never blind to
+        /// the stock they can act on) and consumed by
+        /// <c>WarehouseScopeGuard.EnsureWarehouseWritableAsync</c>, never by the read-only
+        /// <c>EnsureWarehouseInScopeAsync</c>/<c>ApplyWarehouseScope</c> gates.</summary>
+        public const string OperateAll = "Inventory.Warehouses.OperateAll";
     }
 
     public static class Suppliers

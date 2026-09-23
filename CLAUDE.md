@@ -1727,6 +1727,64 @@ to `master` later, in that order).
   `LowStockJob`, `ExpiryAlertJob`.** Adding to this list means naming the class and its reason
   here, the same rule as Hr's own list.
 
+## INV-FIX-1 corrections to the plan, made while building it
+
+B2/D4, B4, B5, H2/D2, H5, H8, H9, and C7's HR-side check for M6 (moved forward from its own later
+phase, since B4/H9's own concurrency proofs need a real `409`, not the `500` every uncaught
+exception got before this session). Full verification detail, including every live-boot proof, is
+in `PROGRESS.md`'s own INV-FIX-1 entry - this section is the plan corrections only.
+
+- **A real, pre-existing bug in `Hr.Domain.Access.PermissionEvaluator.ExpandImplications`, found
+  by D2's own new permission, not looked for.** `Warehouses.OperateAll` (new, 66th permission,
+  `ImpliedBy` `Stock.ViewAllWarehouses`, itself `ImpliedBy` `Stock.View`) is this registry's first
+  chain deeper than one level - every existing chain (an action `ImpliedBy` its own entity's
+  `View`) is exactly one level, so `ExpandImplications`'s single pass over the ORIGINAL granted set
+  (not a fixed point, unlike its own sibling `ExpandDenials`, which already walks to a fixed point)
+  happened to be enough every time until now. A user granted only `OperateAll` would have gained
+  `ViewAllWarehouses` on that one pass but never `Stock.View` - fixed to the same fixed-point shape
+  as `ExpandDenials`. This is a shared, cross-module fix (the evaluator has no module of its own;
+  it computes the JWT's `permissions` claim for every employee, HR or Inventory permissions alike),
+  not something scoped to Inventory - recorded here because D2's own new permission is what
+  surfaced it, not because the bug was Inventory's to begin with.
+- **A second, unrelated bug found while proving the fix above, deliberately NOT fixed in this
+  session:** `GET /api/employees/{id}/permissions/{permission}/explain` never expanded
+  implications at all, before or after the `ExpandImplications` fix - it computes its own
+  `isGranted` from a raw role-claim/override query keyed on the exact permission string, a
+  completely separate code path from `PermissionEvaluator.Evaluate`. A permission held only by
+  implication (exactly the `OperateAll` case above) shows `PermissionExplanation_NotGranted` even
+  though the JWT correctly grants it. Flagged as a follow-up task, not fixed here - conflating an
+  HR-side, pre-existing display bug with an Inventory security-remediation session would make the
+  actual fix (the evaluator itself) harder to review on its own.
+- **C3's own SQL correction, applied as specified:** the B4 lock query aliases its own column
+  `AS "Value"` (`SqlQuery<Guid>`'s own scalar-mapping convention for a non-composed query) and is
+  materialized with `.ToListAsync(ct)` before any per-need read, not composed into a later query.
+- **C11's re-run replaces whole (Product, Need) groups, not individual lines one-for-one.**
+  FEFO re-run at confirm can change how many `DistributionItem` rows a group needs (a single
+  10-unit line at add time might need to split across two batches by the time confirm re-derives
+  it, or vice versa) - `ConfirmDistributionHandler` removes every non-overridden line in a group
+  and inserts a fresh set from the new `BatchAllocator.Allocate` result, rather than trying to
+  map old lines to new ones 1:1. `DistributionItem.IsBatchOverridden` (new column, migration
+  `INVFIX1DistributionItemOverride`) is what keeps an explicitly-overridden line out of this
+  re-run entirely.
+- **H9's header-touch mechanism covers all five confirmable document types, not just
+  Distribution** (Receipts, Distributions, Transfers, Adjustments, Returns) - 13 line-management
+  handlers across 5 files, all calling a new `MarkLinesChanged()` on their own header entity
+  (`SharedKernel.Entity.Touch()`, protected, bumps `UpdatedAtUtc` with no other state change,
+  itself enough to advance Postgres's own `xmin` on save).
+- **The live concurrent-race proof for H9 landed on the re-allocation path, not the
+  `DbUpdateConcurrencyException` path** - both are real guarantees this session provides, but the
+  specific interleaving that would force the `xmin` conflict (a line committed strictly between
+  Confirm's own read and its own final save) is narrower than what a client-side `curl … &` race
+  reliably hits. The run that DID happen (the concurrent line committed before Confirm's own
+  read) is still a genuine, useful proof: it confirms Confirm's own FEFO re-run picks up
+  whatever lines exist at read time with no double-count and no orphaned line, which is the
+  actual property H9 exists to guarantee, whichever of the two mechanisms ends up catching a
+  given race in production.
+- **The 66th permission moves the counts:** `InventoryPermissionSource.ExpectedCount` is 66; Admin
+  is 104 (103 + `OperateAll`); a legacy `InventoryManager` role (this repo's own dev database)
+  went from 64 to 65 Inventory claims across the `Seed.InventoryRolesV2` migration step, live-
+  verified, not assumed.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

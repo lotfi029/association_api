@@ -33,7 +33,7 @@ internal sealed class UpdateDistributionHeaderHandler(InventoryDbContext db, IWa
             return Result.Failure(DistributionErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, distribution.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, distribution.WarehouseId, ct);
         if (scope.IsFailure)
         {
             return Result.Failure(scope.Error);
@@ -46,7 +46,7 @@ internal sealed class UpdateDistributionHeaderHandler(InventoryDbContext db, IWa
 
         if (command.WarehouseId != distribution.WarehouseId)
         {
-            Result newScope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, command.WarehouseId, ct);
+            Result newScope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, command.WarehouseId, ct);
             if (newScope.IsFailure)
             {
                 return Result.Failure(newScope.Error);

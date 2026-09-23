@@ -4078,3 +4078,181 @@ was already in the working tree by the time Docker became available) - `git show
 ce922ea:src/Modules/Inventory/Inventory.Infrastructure/Settings/InventorySettingsReader.cs` is the
 exact pre-fix code, for a future session that wants to re-run that specific negative proof.
 
+## INV-FIX-1 - role seeding, entitlement lock, adjustment snapshots, write scope, returns, proof, header touch
+
+B2/D4, B4, B5, H2/D2, H5, H8, H9, plus C7's HR-side check for M6 (moved forward from its own phase
+since B4/H9's own race proofs needed a real 409, not a 500). One commit, everything proved against
+a live boot with real HTTP round trips - the same admin token, one test employee, two warehouses,
+a beneficiary, a need, a product, and a handful of receipts/distributions/adjustments/returns, all
+removed by raw SQL (plus `TRUNCATE ... CASCADE` for `StockTransactions`, N6's own precedent) after
+verification.
+
+- **B2/D4 - roles seeded once, not every boot.** `InventoryRoleSeeder` (new,
+  `Hr.Infrastructure/Seeding/`) replaces the Storekeeper/InventoryManager logic `RoleSeeder`/
+  `RoleClaimSeeder` used to carry. Two persistent markers in `hr.settings` (category `Seed`):
+  `Seed.InventoryRolesV1` (once present, the two roles and their default claims are never touched
+  again - no existence check, no re-assert) and `Seed.InventoryRolesV2` (a narrower, one-time fix:
+  grants `Warehouses.OperateAll` to an `InventoryManager` role that already existed before this
+  session, which V1 alone would freeze without the new permission). `RoleClaimSeeder.SeedRoleAsync`
+  is now `internal` (was `private`) and gained a `registry.Exists` check on every desired
+  permission string before seeding - covers Admin/HR/Manager/Employee's own calls too, not just
+  Storekeeper's bare-string list.
+  - **Verified live, both paths from the plan's own table:** this repository's own dev database
+    was itself the "legacy DB, roles already exist" case (from N9's live testing) - the seed ran
+    with `InventoryManager` already at 64 claims (the pre-`OperateAll` count) and Storekeeper
+    already at 31; after seeding, `InventoryManager` was 65 (64 + the one `OperateAll` V2 added)
+    and Storekeeper stayed exactly 31 - V1's own "role already exists, leave claims alone" branch,
+    confirmed by the count arithmetic, not reasoned about.
+  - **Verified live, the revoke/rename cycle:** removed `Inventory.Receipts.Cancel` from
+    Storekeeper via `PUT /api/roles/{id}/permissions` (31 → 30 claims), renamed the role to
+    `StorekeeperRenamed` via `PUT /api/roles/{id}`, killed and restarted the `dotnet run` process,
+    and confirmed after restart: exactly 6 roles (no resurrected second `Storekeeper`), the renamed
+    role still at 30 claims with `Receipts.Cancel` absent. Restored to `Storekeeper`/31 claims
+    afterward.
+- **B4 - the entitlement guard's need-row lock.** `ConfirmDistributionHandler` now runs
+  `SELECT "Id" AS "Value" FROM inv."BeneficiaryNeeds" WHERE "Id" = ANY(@ids) ORDER BY "Id" FOR
+  UPDATE` (via `db.Database.SqlQuery<Guid>`, materialized, not composed) over the distinct
+  `NeedId`s, in id order, before the per-need history read or the `FirstOrDefaultAsync` that
+  fetches each need - not only before the history query, per the owner's own C3 correction.
+  - **Verified live:** a need with `RequiredQuantity=10`, no history; two Draft distributions each
+    with a 10-unit line against it; fired concurrently (`curl … & curl … & wait`). One returned
+    `204`; the other returned `409 Distribution.EntitlementExceeded` (Arabic message, no
+    `Accept-Language` header sent). Stock dropped by exactly 10 (30 → 20), not 20 - confirmed by a
+    direct `Stock` read, not inferred from the HTTP responses alone.
+- **B5 - adjustment confirm is now an atomic compare-and-set, and duplicate lines are rejected.**
+  New `StockEngine.TryApplyCountAsync` (a conditional `ExecuteUpdate … WHERE Quantity =
+  @expected`, with a guarded raw upsert for the "never-before-seen triple, expected zero" case)
+  replaces the old raw-delta apply that trusted a possibly-stale `SystemQuantity` snapshot.
+  `AdjustmentErrors.StockChangedConcurrently` (fixed-text, unparameterized) is removed - its resx
+  entries removed from both files - and replaced by `StockChangedSinceCount(productId)`
+  (parameterized, no resx entry, LEAVE-2's convention), which now covers every staleness direction,
+  not just the decrement one the old code happened to catch. `AdjustmentErrors.DuplicateLine
+  (productId, batchId)` is checked at add time (`AddAdjustmentItemHandler`) and again, defensively,
+  at confirm (`ConfirmAdjustmentHandler`, grouping the loaded items) for the case where two
+  concurrent adds both passed the add-time check before either committed.
+  - **Verified live:** two lines for the same (product, batch) on one Draft adjustment - the
+    second `AddAdjustmentItem` call returned `409 Adjustment.DuplicateLine` naming both ids. A
+    second, separate adjustment counted 8 against a system snapshot of 20; before confirming it, a
+    real receipt raised stock to 25; confirming (as a different employee, to bypass the unrelated
+    self-confirm gate) returned `409 Adjustment.StockChangedSinceCount` naming the product, and
+    stock was unchanged at 25 afterward - not partially applied.
+- **H2/D2 - `Inventory.Warehouses.OperateAll` (66th permission), read/write split.**
+  `Stock.ViewAllWarehouses` is read-only now; every write handler (23 files, 32 call sites) that
+  used to call `WarehouseScopeGuard.EnsureWarehouseInScopeAsync` now calls the new
+  `EnsureWarehouseWritableAsync` (keeper of the warehouse, OR `OperateAll` - never
+  `ViewAllWarehouses` alone). Read paths (`Get*.cs`) keep the original read-side gate unchanged.
+  `OperateAll` is `ImpliedBy` `ViewAllWarehouses`, itself `ImpliedBy` `Stock.View` - this
+  registry's first two-level implication chain, which surfaced a real, pre-existing bug in
+  **`PermissionEvaluator.ExpandImplications`** (`Hr.Domain/Access/`): it walked the ORIGINAL
+  granted set once, not to a fixed point the way its own sibling `ExpandDenials` already did, so a
+  chain deeper than one level (every chain in this registry until now) silently stopped one level
+  short. Fixed to the same fixed-point shape as `ExpandDenials`. A real, load-bearing fix, not a
+  defensive one - see the JWT proof below.
+  - **Verified live:** granted a test employee only `Warehouses.OperateAll` (no direct
+    `ViewAllWarehouses`, no direct `Stock.View`) via a permission override; their next login's JWT
+    `permissions` claim contained all three - `OperateAll`, `ViewAllWarehouses`, and `Stock.View` -
+    confirming the two-level chain resolves end to end through the actual authorization path
+    (`ICurrentUser.HasPermission`), not just in isolation.
+  - **Verified live, the write-scope split itself:** the same employee, made a keeper of warehouse
+    A only and granted `ViewAllWarehouses` (not `OperateAll`) plus `Receipts.Create`, got `404
+    Warehouse.NotFound` creating a receipt in warehouse B and `201` creating one in warehouse A;
+    after additionally granting `OperateAll`, the identical call against warehouse B returned
+    `201`.
+  - **A real, separate bug found while proving this, out of this session's own scope, flagged
+    rather than fixed inline:** `GET /api/employees/{id}/permissions/{permission}/explain` computes
+    its own `isGranted` from a raw role-claim/override query with no implication expansion at all
+    - for the same employee/permission above it answered `false`/`PermissionExplanation_NotGranted`
+    even though the JWT (the actual authorization decision) correctly granted it. Pre-existing,
+    unrelated to this session's `ExpandImplications` fix (this handler never called
+    `PermissionEvaluator.Evaluate` either before or after it). Flagged as a follow-up task rather
+    than fixed here, to avoid conflating an HR-side pre-existing gap with the Inventory
+    remediation. The real authorization proof above (the JWT contents, and the cross-warehouse
+    write test) does not depend on `/explain` being correct.
+- **H5 - `CreateReturnHandler` no longer trusts `StockReturn.Create`'s own thrown
+  `ArgumentException` as its only guard against a caller-triggerable bad shape.** Checked in the
+  handler first, with clean `Result` failures: `Return.PartyMismatch` (400) for a `supplierId` on
+  a `FromBeneficiary` return, a `beneficiaryId` or `sourceDistributionId` on a `ToSupplier` return;
+  an `Enum.IsDefined` check on `Direction` (the same undefined-numeric-string gap M4 names,
+  closed here for Returns specifically); and a new `ValidateSourceDistributionAsync` that requires
+  `sourceDistributionId` to reference an existing, Confirmed distribution, in the caller's own
+  warehouse scope, for the SAME beneficiary and warehouse as the return being created - one shared
+  `Return.SourceDistributionInvalid` (409) for all four failure shapes, matching this module's own
+  NotFound-never-Forbidden convention (an out-of-scope distribution must look identical to a
+  nonexistent one).
+  - **Verified live, all six shapes:** an undefined numeric `Direction` ("99") → `400`
+    (FluentValidation); a `supplierId` on `FromBeneficiary` → `400 Return.PartyMismatch`; a
+    `sourceDistributionId` on `ToSupplier` → the same `400 Return.PartyMismatch`; a made-up
+    `sourceDistributionId` → `409 Return.SourceDistributionInvalid`; a real Confirmed distribution
+    belonging to warehouse A cited by a return created in warehouse B → the same `409`; the same
+    distribution (belonging to beneficiary X) cited by a return for a different beneficiary Y →
+    the same `409`.
+- **H8 - distribution proof is Draft-only, and a replaced proof marks the old row removed.** Both
+  `UploadDistributionProofHandler` and `RemoveDistributionProofHandler` now check
+  `distribution.Status == Draft` first (`Distribution.NotDraft` otherwise); upload additionally
+  calls `MarkRemoved()` on any existing `DistributionProofFile` before creating the new one.
+  - **Verified live:** uploaded a `.jpg`, then a second `.jpg` to the same Draft distribution - the
+    first row's `IsActive` became `false`, the second stayed `true` (a direct `DistributionProofFiles`
+    read, not inferred). Confirmed the distribution, then both upload and remove against it
+    returned `409 Distribution.NotDraft` (Arabic message, no header sent); removal on a still-Draft
+    distribution with a live proof returned `204` as before.
+- **H9 - a header-touch mechanism closes the line-edit-races-a-document-action gap, for all five
+  document types.** `SharedKernel.Entity` gained a `protected Touch()` (bumps `UpdatedAtUtc` with
+  no other state change, which is enough on its own to advance Postgres's own `xmin` on the next
+  `SaveChangesAsync`); each of `StockReceipt`/`Distribution`/`StockTransfer`/`StockAdjustment`/
+  `StockReturn` exposes its own `MarkLinesChanged() => Touch()`, called from every add/update/
+  remove-line handler for that document type (receipts: 3 handlers; distributions: 2; transfers:
+  2; adjustments: 2, alongside B5's own changes to the same file; returns: 2, across 4 call sites
+  in `AddReturnItemHandler`'s three branches plus remove) - 13 handlers total. Separately,
+  `ConfirmDistributionHandler` now re-checks need ownership (beneficiary AND product match, for
+  every `NeedId`-carrying line, overridden or not) and re-runs FEFO against CURRENT stock for every
+  NON-overridden line, grouped by `(ProductId, NeedId)`, replacing stale lines outright rather than
+  trusting what was chosen at add time - `DistributionItem.IsBatchOverridden` (new column,
+  migration `INVFIX1DistributionItemOverride`) is what tells confirm which lines to leave alone. A
+  shortfall in the re-run fails closed with the new, parameterized
+  `DistributionErrors.InsufficientStockForReallocation(productId, shortfall)`, never a silently
+  smaller line.
+  - **Verified live:** a Draft distribution with one 1-unit line, no `NeedId`; fired a second
+    `AddDistributionItem` (1 more unit) concurrently with `ConfirmDistribution`. Both completed
+    without error; the resulting state showed exactly ONE `DistributionItem` row of quantity 2 (the
+    re-allocation logic grouped both lines - the original plus the one added mid-race - under the
+    same `(Product, NeedId=null)` key and re-derived a single fresh allocation from current stock)
+    and exactly ONE `StockTransaction` row of `-2`; stock dropped by exactly 2, matching the total
+    requested with no double-count and no orphaned "counted but never moved" line. This particular
+    interleaving was absorbed correctly by the re-allocation logic itself rather than by the
+    `xmin` conflict path (the concurrently-added line committed, in this run, before Confirm's own
+    `DistributionItems` read rather than between it and Confirm's own final save) - the safety
+    property H9 exists for held regardless of which of the two mechanisms actually caught it, but
+    the `DbUpdateConcurrencyException` → 409 path specifically was not independently forced to fire
+    by this run; a future session wanting to force that exact interleaving would need a
+    server-side delay hook, not a client-side `curl … &` race, to land reliably in the narrower
+    window.
+- **C7/M6 (moved forward) - `GlobalExceptionHandler` now maps `DbUpdateConcurrencyException` and an
+  uncaught Postgres 23505 to 409, not 500.** Checked, not assumed, that every HR path with an
+  existing local 23505 catch (`CreateEmployee`/`UpdateEmployee`/`UpdateEmployeeIdentity`) is
+  unaffected - all three catch inside their own retry loop and never let the exception reach this
+  handler either way. Grepped HR's own unique indexes against their owning handlers and found five
+  paths with NO local catch, previously an uncaught 500 on a real race and now a 409:
+  `CreateDepartment`/`UpdateDepartment` (`Department.Code`), `GrantOverride`/`ApplyOverrideBatch`
+  (`UserPermissionOverride`'s `(UserId, Permission)` index), `SetRolePermissions` (`RoleClaims`'
+  own unique index), `CreateRole` (`AspNetRoles.NormalizedName`), `OverrideLeaveBalance`
+  (`EmployeeLeaveEntitlement`'s `(EmployeeId, Year)` index) - a real, disclosed behavior change,
+  not silently absorbed.
+  - **Verified live, both directions:** two concurrent `CreateDepartment` calls with the identical
+    `Code` - one `201`, one `409` (previously would have been `500`, confirmed by reading
+    `CreateDepartmentHandler`'s own code: it pre-checks, so only a genuine race past the pre-check
+    reaches the database's own unique index). Two concurrent `CreateEmployee` calls with the
+    identical `NationalId` - one `201`, one `409 Employee.NationalIdTaken` - HR's own specific code,
+    confirming the local catch still wins and the global 409 mapping never overrides it.
+
+**C2 - the four query validators FIX-7's decorator now actually runs.** All four called live
+against real ids with today's default call shape: `GET /api/inventory/products/{id}/minimum-stock-
+levels`, `GET /api/inventory/suppliers/{id}/products`, `GET /api/inventory/supplier-products/by-
+product/{productId}`, `GET /api/inventory/warehouses/{id}/keepers` - all four `200`, none of them
+broken by the newly-live `IValidator<TQuery>` decoration.
+
+All test data (two warehouses, a supplier, a category/unit/product, a beneficiary/need, several
+receipts/distributions/adjustments/returns, one department, two employees) removed via raw SQL and
+`TRUNCATE inv."StockTransactions" CASCADE` after verification; `AdjustmentApprovalThreshold` reset
+to `"0"`; Storekeeper's name and full 31-claim set restored. No regression in the permission
+catalog structure - Admin now 104 (103 + `OperateAll`), matching D2/H2 exactly.
+

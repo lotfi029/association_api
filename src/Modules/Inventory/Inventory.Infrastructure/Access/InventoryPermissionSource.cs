@@ -20,7 +20,7 @@ namespace Inventory.Infrastructure.Access;
 /// </summary>
 internal sealed class InventoryPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 65;
+    public int ExpectedCount => 66;
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -91,6 +91,7 @@ internal sealed class InventoryPermissionSource : IPermissionSource
         Def(InventoryPermissions.Warehouses.Update, "Warehouses", "Update", "تعديل بيانات المخزن", "Edit warehouse data", impliedBy: InventoryPermissions.Warehouses.View),
         Def(InventoryPermissions.Warehouses.ChangeStatus, "Warehouses", "ChangeStatus", "تغيير حالة المخزن", "Change warehouse status", impliedBy: InventoryPermissions.Warehouses.View),
         Def(InventoryPermissions.Warehouses.AssignKeeper, "Warehouses", "AssignKeeper", "تعيين أمين المخزن", "Assign warehouse keeper", isDangerous: true, impliedBy: InventoryPermissions.Warehouses.View),
+        Def(InventoryPermissions.Warehouses.OperateAll, "Warehouses", "OperateAll", "العمل في جميع المخازن", "Act (write) in every warehouse", isDangerous: true, impliedBy: InventoryPermissions.Stock.ViewAllWarehouses),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareSuppliers() =>
