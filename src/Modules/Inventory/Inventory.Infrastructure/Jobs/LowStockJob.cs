@@ -26,6 +26,13 @@ namespace Inventory.Infrastructure.Jobs;
 /// product that recovers above its minimum has its own notification cleared so a future crossing
 /// fires again.
 /// </para>
+/// <para>
+/// <b>AMS0002-exempt (FIX-5/INV-FIX-0):</b> FIX-5 widened condition (a) past the handler-class
+/// boundary, so <see cref="CheckAsync"/>'s own <c>DbSet&lt;Stock&gt;</c> read is now visible.
+/// Suppressed per-method: this is system-wide background work with no caller to scope by - the
+/// job sums every warehouse's stock for a product against its org-wide minimum, which is the
+/// point of the check, not a gap to close.
+/// </para>
 /// </summary>
 internal sealed class LowStockJob(
     IServiceScopeFactory scopeFactory, TimeProvider timeProvider, IConfiguration configuration, ILogger<LowStockJob> logger) : BackgroundService
@@ -60,6 +67,7 @@ internal sealed class LowStockJob(
 
     /// <summary>Not private, so a manual "check now" trigger could drive it directly, matching
     /// <c>RefreshTokenPruningService.PruneAsync</c>'s own precedent.</summary>
+#pragma warning disable AMS0002 // system-wide background work, no caller to scope by; see class doc comment
     public async Task CheckAsync(CancellationToken ct)
     {
         await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
@@ -104,4 +112,5 @@ internal sealed class LowStockJob(
 
         await db.SaveChangesAsync(ct);
     }
+#pragma warning restore AMS0002
 }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Hr.Domain;
 using Hr.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -128,8 +129,14 @@ internal static class PasswordComplexity
 
     private static char RandomChar(string alphabet) => alphabet[System.Security.Cryptography.RandomNumberGenerator.GetInt32(alphabet.Length)];
 
+    /// <summary>FIX-9: <c>CultureInfo.InvariantCulture</c> - see <c>LeavePolicyValidation</c>'s
+    /// identical fix for the full reasoning (settings are written invariant, read under a request
+    /// culture that defaults to <c>ar</c>).</summary>
     private static int ReadInt(Dictionary<string, string> settings, string key, int fallback) =>
-        settings.TryGetValue(key, out string? raw) && int.TryParse(raw, out int value) ? value : fallback;
+        settings.TryGetValue(key, out string? raw)
+            && int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)
+                ? value
+                : fallback;
 
     private static bool ReadBool(Dictionary<string, string> settings, string key, bool fallback) =>
         settings.TryGetValue(key, out string? raw) && bool.TryParse(raw, out bool value) ? value : fallback;

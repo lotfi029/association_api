@@ -35,12 +35,22 @@ namespace Hr.Application.Features.Leaves;
 /// <see cref="LeaveErrors.Overlap"/> - proof the pre-check alone had been carrying this, exactly
 /// the failure mode this verification step exists to catch.
 /// </para>
+/// <para>
+/// <b>AMS0002-exempt (FIX-5/FIX-6):</b> both callers scope-check <paramref name="employeeId"/>
+/// before delegating here - <see cref="RequestLeaveHandler"/> via its self-equality check plus
+/// <c>ScopeGuard.EnsureInScopeAsync</c>, <see cref="CreateLeaveForEmployeeHandler"/> via
+/// <c>ScopeGuard.EnsureInScopeAsync</c> alone (added in FIX-6, closing the gap that previously made
+/// this suppression premature - see that session's own doc comment on the caller). Left
+/// unsuppressed and firing through FIX-5 deliberately, so this suppression is justified by a scope
+/// check that exists, not one that was merely planned.
+/// </para>
 /// </summary>
 internal static class LeaveRequestCreation
 {
     private const string VacationOverlapConstraintName = "ex_leave_requests_vacation_overlap";
     private const string HourlyOverlapConstraintName = "ex_leave_requests_hourly_overlap";
 
+#pragma warning disable AMS0002
     public static async Task<Result<Guid>> CreateAsync(
         HrDbContext db, TimeProvider timeProvider, Guid employeeId, LeaveKind kind, DateOnly startDate, DateOnly endDate,
         TimeOnly? startTime, TimeOnly? endTime, string? reason, Guid requestedBy, CancellationToken ct)
@@ -95,4 +105,5 @@ internal static class LeaveRequestCreation
 
         return Result.Success(leaveRequest.Id);
     }
+#pragma warning restore AMS0002
 }

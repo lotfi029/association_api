@@ -1,3 +1,4 @@
+using System.Globalization;
 using BuildingBlocks.Messaging;
 using Hr.Contracts.Policy;
 using Hr.Domain;
@@ -29,8 +30,17 @@ internal sealed class GetPasswordPolicyHandler(HrDbContext db) : IQueryHandler<G
             MaxAgeDays: ReadInt(settings, SettingKeys.SecurityPasswordMaxAgeDays, 0)));
     }
 
+    /// <summary>FIX-9 review response: <c>CultureInfo.InvariantCulture</c> - settings are written
+    /// invariant, read under a request culture that defaults to <c>ar</c> (B3). Finishes what
+    /// FIX-9 started on <c>PasswordComplexity.ReadInt</c>, its literal sibling on the same
+    /// <c>Security.Password*</c> settings - left unhardened by FIX-9 would have meant this route
+    /// and <c>ChangePasswordHandler</c>/<c>Login.ReadPasswordMaxAgeDaysAsync</c> could read the
+    /// SAME setting under two different parse rules.</summary>
     private static int ReadInt(Dictionary<string, string> settings, string key, int fallback) =>
-        settings.TryGetValue(key, out string? raw) && int.TryParse(raw, out int value) ? value : fallback;
+        settings.TryGetValue(key, out string? raw)
+            && int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)
+                ? value
+                : fallback;
 
     private static bool ReadBool(Dictionary<string, string> settings, string key, bool fallback) =>
         settings.TryGetValue(key, out string? raw) && bool.TryParse(raw, out bool value) ? value : fallback;

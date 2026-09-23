@@ -3,6 +3,7 @@ using BuildingBlocks.Messaging;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
+using Hr.Contracts;
 using Hr.Contracts.Auth;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -57,8 +58,17 @@ internal sealed class AuthEndpoints : IEndpoint
         }).RequireAuthorization().RequireRateLimiting(RateLimitPolicies.HrAuth);
     }
 
+    /// <summary>FIX-9/B6: <c>Guid.TryParse</c>, not <c>Guid.Parse</c> - a malformed or missing
+    /// user-id claim throws <see cref="InvalidPrincipalException"/>, matching every other place in
+    /// this codebase that resolves the caller's id from claims (<c>EmployeeContext.EmployeeId</c>,
+    /// which uses the identical message), rather than letting a <c>NullReferenceException</c>/
+    /// <c>FormatException</c> reach <c>GlobalExceptionHandler</c>'s generic 500 fallback.
+    /// Unreachable with a token this system itself issues (every token carries a well-formed
+    /// <c>NameIdentifier</c> claim) - a consistency fix, not a closed vulnerability.</summary>
     private static Guid ResolveEmployeeId(ClaimsPrincipal user) =>
-        Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out Guid id)
+            ? id
+            : throw new InvalidPrincipalException("The authenticated principal's user id claim is missing or malformed.");
 
     private sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 

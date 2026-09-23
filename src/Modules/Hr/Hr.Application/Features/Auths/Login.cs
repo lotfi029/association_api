@@ -1,3 +1,4 @@
+using System.Globalization;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Hr.Contracts.Auth;
@@ -155,6 +156,9 @@ internal sealed class LoginHandler(
 
         // Not yet seeded (H6) or unparseable - fail open to "no max age" rather than crash the
         // login path over a missing settings row; H6's seeder is what makes this a real limit.
-        return int.TryParse(raw, out int days) ? days : 0;
+        // FIX-9 review response: CultureInfo.InvariantCulture - settings are written invariant,
+        // read under a request culture that defaults to ar (B3); see GetPasswordPolicyHandler's
+        // identical fix.
+        return int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int days) ? days : 0;
     }
 }

@@ -16,7 +16,16 @@ namespace BuildingBlocks;
 /// wrapped in Validation → Logging → DomainEventDispatch, in that order (innermost to outermost) —
 /// so a failing validator short-circuits before the handler runs, and domain events dispatch only
 /// after the whole chain, including logging, has reported success.
-///
+/// <para>
+/// <b>FIX-7: a query handler is now wrapped in Validation → Logging too</b> (queries have no
+/// domain events, so there is no third stage). Before this session, <see cref="DecorateQueryHandler"/>
+/// applied only <c>LoggingDecorator.QueryHandler</c> - every <c>AbstractValidator&lt;TQuery&gt;</c>
+/// in the solution was registered in DI by the <c>Scan</c> call below but never actually invoked by
+/// anything, silently dead since whichever session first wrote one. Found only by tracing the
+/// registration code directly, not by a query behaving unexpectedly - the missing decorator produced
+/// no error, no diagnostic, and no failing build, only queries that quietly ignored their own
+/// validators.
+/// </para>
 /// <para>
 /// This deliberately does NOT use Scrutor's open-generic <c>Decorate(typeof(ICommandHandler&lt;,&gt;), ...)</c>
 /// the way the ported single-assembly backend did. Scrutor's open-generic decoration rewraps every
@@ -123,6 +132,10 @@ public static class ModuleCqrsRegistration
     {
         Type serviceType = typeof(IQueryHandler<,>).MakeGenericType(tQuery, tResponse);
 
+        // FIX-7: Validation innermost, Logging outermost - the same ordering as the command path,
+        // so a failing validator short-circuits before the query handler (and its logging wrapper)
+        // ever run.
+        services.Decorate(serviceType, typeof(ValidationDecorator.QueryHandler<,>).MakeGenericType(tQuery, tResponse));
         services.Decorate(serviceType, typeof(LoggingDecorator.QueryHandler<,>).MakeGenericType(tQuery, tResponse));
     }
 }

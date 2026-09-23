@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using FluentValidation;
 using Hr.Contracts;
 using Hr.Contracts.Leaves;
 using Hr.Domain;
@@ -10,6 +11,26 @@ using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
 namespace Hr.Application.Features.Leaves;
+
+/// <summary>FIX-7. This query had no validator at all - unlike every other paginated query in the
+/// module - so unvalidated <c>Page</c>/<c>PageSize</c> reached <c>GetLeavesHandler</c>'s own
+/// <c>Skip</c>/<c>Take</c> directly. Copies <c>GetEmployeesValidator</c>'s shape (same
+/// <c>PageSize</c> ceiling - not a new one). <c>Kind</c>/<c>Status</c>, when supplied, must parse
+/// to their enums - matching the rule the leave commands already enforce - closing the silent
+/// "invalid status filter is dropped, not rejected" gap <c>GetLeavesHandler</c>'s own
+/// <c>Enum.TryParse</c>-and-ignore-on-failure pattern left open.</summary>
+internal sealed class GetLeavesValidator : AbstractValidator<GetLeaveRequestsQuery>
+{
+    public GetLeavesValidator()
+    {
+        RuleFor(q => q.Page).GreaterThanOrEqualTo(0);
+        RuleFor(q => q.PageSize).InclusiveBetween(1, 200);
+        RuleFor(q => q.Kind).Must(k => k is null || Enum.TryParse<LeaveKind>(k, out _))
+            .WithMessage("Kind must be a valid leave kind.");
+        RuleFor(q => q.Status).Must(s => s is null || Enum.TryParse<LeaveRequestStatus>(s, out _))
+            .WithMessage("Status must be a valid leave request status.");
+    }
+}
 
 /// <summary>HR.Leaves.View, scoped via <c>ApplyScope</c>. <c>employeeId</c>/<c>kind</c>/<c>status</c>/
 /// date-range are filters layered on top of the scope, matching the deleted domain's own
@@ -26,6 +47,12 @@ internal sealed class GetLeavesHandler(HrDbContext db, ICurrentUser currentUser,
             scoped = scoped.Where(l => l.EmployeeId == employeeId);
         }
 
+        // The `Enum.TryParse` here can no longer fail on a non-null Kind/Status - GetLeavesValidator
+        // (FIX-7) already rejects an unparseable one with 400 before this method ever runs. The
+        // TryParse form is kept anyway rather than switched to Enum.Parse: it reads identically for
+        // the guaranteed-valid case, and it stops a future edit that removes the validator (or adds
+        // a new caller that bypasses it) from turning an invalid filter into an unhandled exception
+        // instead of silently-then-loudly wrong - the original defect this validator exists to fix.
         if (query.Kind is not null && Enum.TryParse(query.Kind, out LeaveKind kind))
         {
             scoped = scoped.Where(l => l.Kind == kind);

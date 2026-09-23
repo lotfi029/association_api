@@ -1,3 +1,4 @@
+using System.Globalization;
 using Hr.Domain;
 using Hr.Domain.Errors;
 using Hr.Infrastructure;
@@ -93,10 +94,16 @@ internal static class FileValidation
         _ => false,
     };
 
+    /// <summary>FIX-9: <c>CultureInfo.InvariantCulture</c> - settings are written by
+    /// <c>int.ToString()</c> (invariant), but the request culture defaults to <c>ar</c> (B3), so
+    /// an unqualified <c>TryParse</c> reads under Arabic number formatting. See
+    /// <c>LeavePolicyValidation</c>'s own identical fix for the full reasoning.</summary>
     private static async Task<int> ReadIntSettingAsync(HrDbContext db, string key, int fallback, CancellationToken ct)
     {
         Setting? setting = await db.Settings.FirstOrDefaultAsync(s => s.Key == key, ct);
-        return setting is not null && int.TryParse(setting.Value, out int value) ? value : fallback;
+        return setting is not null && int.TryParse(setting.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)
+            ? value
+            : fallback;
     }
 
     private static async Task<string> ReadStringSettingAsync(HrDbContext db, string key, string fallback, CancellationToken ct)

@@ -35,6 +35,14 @@ namespace Hr.Application.Features.Leaves;
 /// on the already-materialized rows, because the default is configuration, not a column any SQL
 /// join could see.
 /// </para>
+/// <para>
+/// <b>FIX-8:</b> <c>today</c>/<c>year</c>/<c>monthStart</c> are now derived from
+/// <see cref="LeaveCalendar.Today"/> (Egypt local time), not raw UTC - this used to disagree with
+/// <see cref="CancelLeaveHandler"/>'s own local-time "already started" check, which could put this
+/// report's monthly/annual totals a day (or a month, or a year, at a month/year boundary) behind
+/// what was actually true locally. See <see cref="LeaveCalendar"/>'s own doc comment for the full
+/// reasoning.
+/// </para>
 /// </summary>
 internal sealed class GetLeaveSummaryHandler(
     HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
@@ -42,7 +50,7 @@ internal sealed class GetLeaveSummaryHandler(
 {
     public async Task<Result<IReadOnlyList<LeaveSummaryRow>>> HandleAsync(GetLeaveSummaryQuery query, CancellationToken ct = default)
     {
-        var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+        DateOnly today = LeaveCalendar.Today(timeProvider);
         short year = (short)today.Year;
         DateOnly yearStart = new(year, 1, 1);
         DateOnly yearEnd = new(year, 12, 31);

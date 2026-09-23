@@ -22,10 +22,19 @@ internal interface IEffectivePermissionService
 /// features: grant/deny overrides, role-claim management) is H5's job, built ON this same
 /// service rather than a second implementation.
 /// </para>
+/// <para>
+/// <b>AMS0002-exempt (FIX-5):</b> every call site resolves <c>employeeId</c> from the
+/// already-authenticated principal issuing or refreshing their own token - never an arbitrary id
+/// a caller supplies about someone else (see <see cref="Authentication.JwtProvider"/>'s own call).
+/// A scope check against a value that can only ever be the caller's own id would always trivially
+/// pass, the same reasoning as <c>ChangePasswordHandler</c>/<c>RevokeTokenHandler</c>'s existing
+/// suppressions. Authentication infrastructure, not a manager-facing read.
+/// </para>
 /// </summary>
 internal sealed class EffectivePermissionService(HrDbContext db, IPermissionRegistry registry, TimeProvider timeProvider)
     : IEffectivePermissionService
 {
+#pragma warning disable AMS0002
     public async Task<Hr.Domain.Access.PermissionSet> GetEffectivePermissionsAsync(Guid employeeId, CancellationToken ct)
     {
         string stamp = await db.Users
@@ -51,4 +60,5 @@ internal sealed class EffectivePermissionService(HrDbContext db, IPermissionRegi
 
         return PermissionEvaluator.Evaluate(employeeId, roleGrants, liveOverrides, registry, stamp);
     }
+#pragma warning restore AMS0002
 }

@@ -13,12 +13,21 @@ namespace Hr.Infrastructure.Authentication;
 /// queries through it; one more indexed lookup on an already-open pooled connection is not the
 /// bottleneck. <c>EffectivePermissionService</c> has no cache either (recomputes on every call) -
 /// this follows the same, already-established shape.
+/// <para>
+/// <b>AMS0002-exempt (FIX-5):</b> <paramref name="employeeId"/> is always the id already baked
+/// into the token under validation by the per-request revalidation hook - the caller revalidating
+/// their own live session, never an id supplied about someone else. Same reasoning as
+/// <c>EffectivePermissionService</c>'s own exemption: a scope check against a value that can only
+/// ever be the caller's own id would always trivially pass.
+/// </para>
 /// </summary>
 internal sealed class TokenSessionValidator(HrDbContext db) : ITokenSessionValidator
 {
+#pragma warning disable AMS0002
     public async Task<TokenSessionState?> GetAsync(Guid employeeId, CancellationToken ct) =>
         await db.Users
             .Where(u => u.Id == employeeId)
             .Select(u => new TokenSessionState(u.SecurityStamp ?? string.Empty, u.MustChangePassword))
             .FirstOrDefaultAsync(ct);
+#pragma warning restore AMS0002
 }

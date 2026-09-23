@@ -18,6 +18,14 @@ namespace Inventory.Infrastructure;
 /// caller has already proven it may act on, exactly the same relationship HR's <c>ScopeGuard</c>
 /// has to a handler's own second, unscoped tracked fetch.
 /// </para>
+/// <para>
+/// <b>AMS0002-exempt (FIX-5/INV-FIX-0):</b> FIX-5 widened condition (a) past the handler-class
+/// boundary, so <see cref="TryDecrementAsync"/>'s own <c>DbSet&lt;Stock&gt;</c> read is now
+/// visible to the analyzer. Suppressed per-method, with this reasoning recorded in
+/// <c>CLAUDE.md</c>'s closed non-handler-helper list (same shape as <c>AccessRails.cs</c>'s own
+/// per-method pragmas in Hr): the warehouse the triple belongs to was already scope-checked by
+/// the caller, one call frame up, exactly as this class's own second paragraph above says.
+/// </para>
 /// </summary>
 internal static class StockEngine
 {
@@ -28,6 +36,7 @@ internal static class StockEngine
     /// Backstop 2 of 3 (backstop 1 is the caller's own validating read before calling this;
     /// backstop 3 is <c>CHECK (quantity &gt;= 0)</c> on the table itself, N1's own
     /// migration).</summary>
+#pragma warning disable AMS0002 // engine primitive - the caller already scope-checked this warehouse; see class doc comment
     public static async Task<bool> TryDecrementAsync(
         InventoryDbContext db, Guid productId, Guid warehouseId, Guid batchId, decimal quantity, CancellationToken ct)
     {
@@ -42,6 +51,7 @@ internal static class StockEngine
 
         return rows > 0;
     }
+#pragma warning restore AMS0002
 
     /// <summary>Plan §2.4: <c>INSERT ... ON CONFLICT (...) DO UPDATE</c> - strictly safer than
     /// SQL Server's <c>MERGE</c> (the source's own mechanism), atomic against a concurrent

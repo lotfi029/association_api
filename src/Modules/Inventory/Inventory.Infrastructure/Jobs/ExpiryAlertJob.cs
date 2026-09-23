@@ -22,6 +22,12 @@ namespace Inventory.Infrastructure.Jobs;
 /// dedup, cleared if the batch's own expiry date is ever pushed back out past the warning
 /// window.
 /// </summary>
+/// <remarks>
+/// <b>AMS0002-exempt (FIX-5/INV-FIX-0):</b> FIX-5 widened condition (a) past the handler-class
+/// boundary, so <see cref="CheckAsync"/>'s own <c>DbSet&lt;Stock&gt;</c> read is now visible.
+/// Suppressed per-method for the identical reason as <see cref="LowStockJob"/>: system-wide
+/// background work with no caller to scope by.
+/// </remarks>
 internal sealed class ExpiryAlertJob(
     IServiceScopeFactory scopeFactory, TimeProvider timeProvider, IConfiguration configuration, ILogger<ExpiryAlertJob> logger) : BackgroundService
 {
@@ -54,6 +60,7 @@ internal sealed class ExpiryAlertJob(
     }
 
     /// <summary>Not private, so a manual "check now" trigger could drive it directly.</summary>
+#pragma warning disable AMS0002 // system-wide background work, no caller to scope by; see class doc comment
     public async Task CheckAsync(CancellationToken ct)
     {
         await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
@@ -111,4 +118,5 @@ internal sealed class ExpiryAlertJob(
 
         await db.SaveChangesAsync(ct);
     }
+#pragma warning restore AMS0002
 }

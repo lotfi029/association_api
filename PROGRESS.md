@@ -2999,6 +2999,474 @@ manager (G1's own context) - out of scope for this fix, and already the document
 **The plan is complete as of this session: SEC-1, SEC-2, LEAVE-2, FIX-1, FIX-2, FIX-3, FIX-4,
 seven parts total.**
 
+## FIX-5 - widen AMS0002 past the handler-class boundary
+
+A dedicated source-level review of the codebase post-FIX-4 found six items across FIX-5 through
+FIX-9, worked in one session, one commit per group, ordered so FIX-5 runs first because it changes
+what the build tells every later group. This entry covers FIX-5 only.
+
+**The claim, proved before writing any fix.** `ScopeAnalyzer.cs`'s condition (a) - the member-access
+check for a watched `DbSet<T>` read - additionally required the containing class to implement a
+CQRS handler interface (`IsHandlerType`), a gate condition (b) does not share the same way (it is
+keyed on the handler's own message type and correctly stays handler-only). Any non-handler class
+was therefore invisible to (a) regardless of what it read. This module puts real database work in
+several non-handler static helpers: `LeaveRequestCreation`, `LeavePolicyValidation`,
+`FileValidation`, `PasswordComplexity`, `AccessRails`, plus `EffectivePermissionService` and
+`TokenSessionValidator` in `Hr.Infrastructure.Access`/`.Authentication`.
+
+**Positive control, run before touching the analyzer:**
+
+1. `dotnet build Ams.Modular.slnx -warnaserror` at HEAD (`ce38bf4`): exit 0, 0 warnings, 0 errors.
+2. Moved `GetLeavesHandler`'s `db.LeaveRequests.CountAsync(ct)` call
+   (`Features/Leaves/GetLeaves.cs`) into a new non-handler static helper
+   (`TotalCountControlHelper.CountAsync`), leaving the `ApplyScope` call behind in the handler.
+   Rebuilt: **AMS0002 did not fire.** (The build did fail on an unrelated `IDE0060` unused-parameter
+   style rule from a first draft of the helper; removing the unused parameter left the build clean
+   except for that absence of AMS0002 - i.e. genuinely clean, not masked by a different failure.)
+   Blind spot demonstrated, not assumed.
+3. Widened condition (a) in `ScopeAnalyzer.cs`: deleted its `IsHandlerType(...)` early return, so
+   any method with a body, in any class, is checked. Condition (b) untouched - deliberately, since
+   it is keyed on the handler's message type and has no meaning outside a handler.
+4. Rebuilt with the same control still in place: **AMS0002 now fires**, naming the diagnostic at
+   `GetLeaves.cs(20,9)`, the helper call site. Control reverted immediately after (`GetLeaves.cs`
+   restored to its pre-control byte-for-byte content, diffed against a backup to confirm).
+
+**Deliberately not narrowed to "a type declared in `Hr.Application`/`Hr.Infrastructure`".** Those
+two projects are the only ones carrying this analyzer as a `ProjectReference`
+(`OutputItemType="Analyzer"`, confirmed by grep) - such a check would be a no-op that reads as
+protection it does not add.
+
+**The widened build failed at seven new sites, all in the expected set, nothing else:**
+
+| Site | Method(s) | Decision |
+|---|---|---|
+| `Hr.Infrastructure/Access/AccessRails.cs` | 5 methods (`WouldRemainHeldAfterRoleChangeAsync`, `WouldRemainHeldAfterMembershipRemovalAsync`, `HoldersThroughOtherRolesAsync`, `AddPermanentOverrideHoldersAndRemoveDeniedAsync`, and the `db.Users` join inside each) | Suppressed, class-wide `#pragma`. Org-wide "does anyone still hold this permission" invariant - must never be narrowed by `ApplyScope`. |
+| `Hr.Infrastructure/Access/EffectivePermissionService.cs:30` | `GetEffectivePermissionsAsync` | Suppressed. Verified by grep: its only two callers (`Login.cs`, `RefreshToken.cs`) both pass the authenticating principal's own id, never an arbitrary target. |
+| `Hr.Infrastructure/Authentication/TokenSessionValidator.cs:20` | `GetAsync` | Suppressed. Verified: its only caller is `TokenSessionRevalidation.cs`, the per-request auth middleware, always for the caller's own token. |
+| `Hr.Application/Features/Leaves/LeavePolicyValidation.cs` | `ValidateHourlyAsync`, `ValidateAnnualAsync`, `ReadEntitlementAsync` | Suppressed with one shared `#pragma` around all three. Every caller (`RequestLeaveHandler`, `CreateLeaveForEmployeeHandler` via `LeaveRequestCreation.CreateAsync`, `ApproveLeaveHandler`) has already authorised the employee before delegating here. |
+| `Hr.Application/Features/Leaves/LeaveRequestCreation.cs` | `CreateAsync`, 3 sites | **Left unsuppressed, still firing.** Its caller, `CreateLeaveForEmployeeHandler`, is the actual gap - suppressing the helper here would cover a real hole rather than fix it. Closed in FIX-6. |
+
+`FileValidation` and `PasswordComplexity` (also non-handler static helpers) do **not** touch a
+watched `DbSet<T>` - only `db.Settings` - so neither produced a diagnostic; confirmed by reading
+both files, not assumed from the table above.
+
+**Why the inventory is complete.** Swept every access to a watched set
+(`\w+\.(Users|LeaveRequests|EmployeeLeaveEntitlements)\b`, excluding `UserManager`/`userManager`
+receivers) across `Hr.Application` and `Hr.Infrastructure` and classified every file that matched.
+`ScopeGuard.EnsureInScopeAsync` itself reads `db.Users` but is the scope gate, not a violation.
+`AdminSeeder.cs:37` (`userManager.Users.AnyAsync(...)`) stays invisible to (a) even after widening,
+and this is a documented fragility rather than an oversight: (a) tests
+`property.Type is INamedTypeSymbol { Name: "DbSet" }`, and `UserManager<Employee>.Users` is
+`IQueryable<Employee>`, not a literal `DbSet<Employee>` property. One keystroke (switching that
+read to `db.Users`) would turn it into a diagnostic whose correct answer is a suppression - seeding
+is org-wide by definition - not a scope call. Recorded in `CLAUDE.md` next to the analyzer's other
+"matched by simple type name" fragility note.
+
+**Residual blind spot, unchanged by this widening and worth stating plainly:** condition (a) only
+ever looks at a `MethodDeclarationSyntax` ancestor, so a watched read inside a property getter, a
+constructor body, or a field/property initializer stays invisible. None exist in this codebase
+today - confirmed by the same sweep above - but a future one would not be caught.
+
+**W4 tripwire split, not just raised.** The original ceiling ("if the suppression count ever
+passes eight") was written when every suppression sat on a CQRS handler; a suppression on a
+non-handler helper class was not possible before this session. Two separate tripwires now:
+
+- **Handler-class suppressions** keep the original ceiling and the original rule verbatim. Count
+  after FIX-5: still 6 (unchanged this session - `CreateLeaveForEmployeeHandler`'s pragma is
+  removed in FIX-6, not here).
+- **Non-handler helper suppressions** are a closed, enumerated list rather than a running count:
+  `AccessRails`, `EffectivePermissionService`, `TokenSessionValidator`, `LeavePolicyValidation` - 4
+  classes as of FIX-5. Adding to it means naming the class and its reason in `CLAUDE.md`, not
+  incrementing a number.
+
+**Three `CLAUDE.md` sites corrected, not one.** `AccessRails.cs`'s own pre-FIX-5 doc comment (and
+CLAUDE.md's H4 section quoting it) claimed the class was "not an AMS0002 suppression - the analyzer
+only inspects a handler's own `HandleAsync` itself, never call targets it invokes." **This was
+already wrong before FIX-5, not only after it** - condition (a) always walked to the nearest
+enclosing method on the containing class, whatever it was named, not only `HandleAsync`; the file's
+real invisibility came from being a plain static class, never a CQRS handler, which FIX-5 removes
+as an escape. Corrected both in `AccessRails.cs` (now a real, documented `#pragma`) and in
+`CLAUDE.md`'s H4 section (the underlying "must not be narrowed by `ApplyScope`" reasoning stays,
+only the "not a suppression" framing was wrong). The `## No tests` section's own AMS0002 description
+and its W4 tripwire paragraph are the other two corrected sites.
+
+**Files changed:** `Ams.Analyzers/ScopeAnalyzer.cs` (condition (a) widened, doc comments rewritten),
+`Hr.Infrastructure/Access/AccessRails.cs`, `Hr.Infrastructure/Access/EffectivePermissionService.cs`,
+`Hr.Infrastructure/Authentication/TokenSessionValidator.cs`,
+`Hr.Application/Features/Leaves/LeavePolicyValidation.cs` (suppressions added, each with its own
+reasoning), `CLAUDE.md` (three sites corrected). No new files, no migration.
+
+**`dotnet build Ams.Modular.slnx -warnaserror`**: 3 errors, all `AMS0002` on
+`LeaveRequestCreation.cs` - expected and left in place by design; closed in FIX-6, not this commit.
+Every other project in the solution builds clean. **`dotnet format Ams.Modular.slnx
+--verify-no-changes`**: exit 0, after normalizing two files' line endings to CRLF (the repo's
+established convention - a first pass with a plain-text write tool produced LF, caught immediately
+by the format check, not shipped).
+
+**Not done, and why:** suppressing `LeaveRequestCreation.CreateAsync` - deliberately deferred to
+FIX-6, where the scope check on its actual caller makes the suppression correct rather than
+convenient.
+
+## FIX-6 - scope-check CreateLeaveForEmployee
+
+**The claim.** `CreateLeaveForEmployeeHandler`'s pragma reasoning ("`HR.Leaves.Create` is
+HR/Admin-only per the seeded role claims, and neither role is ever scope-limited") is a fact about
+the seed, not an invariant. `PUT /api/roles/{roleId}/permissions` and the per-employee override
+endpoints exist so an administrator can move that permission onto a department-manager role, or
+grant it to one person, at any time after deployment - after which the holder could create leave
+for any employee in the association with nothing stopping them, while every other leave handler in
+this module scopes and `OverrideLeaveBalance` carries its own explicit self-check.
+
+**Fix.** Added `IEmployeeContext employeeContext` to the handler's primary constructor;
+`ScopeGuard.EnsureInScopeAsync(db, currentUser, employeeContext, HrPermissions.Employees.View,
+command.EmployeeId, ct)` is now the first statement, returning its failure directly. Removed the
+`#pragma warning disable/restore AMS0002` pair - both AMS0002 conditions now pass cleanly: (a) the
+handler itself touches no watched `DbSet` directly, (b) `CreateLeaveForEmployeeCommand.EmployeeId`
+is gated by the new call. Rewrote the doc comment to drop the seeded-roles argument and state the
+check holds regardless of who ends up holding `HR.Leaves.Create`.
+
+**Then, and only then, suppressed `LeaveRequestCreation.CreateAsync`** (FIX-5 deliberately left it
+unsuppressed and firing) - both its callers now scope-check before delegating:
+`RequestLeaveHandler` via its self-equality check plus a (zero-cost, per R1's self-bypass)
+`ScopeGuard.EnsureInScopeAsync` call, verified by reading the file directly rather than assumed;
+`CreateLeaveForEmployeeHandler` via the `ScopeGuard.EnsureInScopeAsync` call added in this session.
+
+**Self-check decision, verified before writing the reasoning down, not assumed.** Read
+`Hr.Domain/LeaveRequest.cs` directly: the constructor sets `Status = LeaveRequestStatus.Pending`
+unconditionally (line 49), and its own doc comment states "there is no auto-approval concept in
+the rebuilt domain" - confirming LEAVE-2 deleted the FR-LVE-003 auto-approval path this handler's
+ancestor once had (H15's `RequiresApproval == false` branch does not survive). Read
+`ApproveLeave.cs` directly: `ApproveLeaveHandler` unconditionally refuses self-approval
+(`LeaveErrors.SelfApprovalNotAllowed`, checked immediately after the scoped fetch, regardless of
+scope outcome - an org-wide approver is not excluded by `ApplyScope`'s self-exclusion the way a
+scope-limited manager already is). Given both facts: **an HR/Admin user creating their own leave
+through this path is not refused.** It is not an escalation - the row still needs someone else to
+approve it - and refusing would break the legitimate single-HR-administrator case (no second HR
+user to create the request on their behalf) for no corresponding security gain. Written into the
+handler's own doc comment, not left as a bare decision.
+
+**`CLAUDE.md` updated:** the SEC-2-era "6 permanent, not 5" pragma count is now stale and marked
+so - handler-class suppression count is **5** (`CreateEmployee`, `GetMyProfile`, `GetMyLeaves`,
+`ChangePassword`, `RevokeToken`); `LeaveRequestCreation` joins the non-handler helper list
+established in FIX-5 (5 classes: `AccessRails`, `EffectivePermissionService`,
+`TokenSessionValidator`, `LeavePolicyValidation`, `LeaveRequestCreation`).
+
+**Files changed:** `Hr.Application/Features/Leaves/CreateLeaveForEmployee.cs` (scope check added,
+pragma removed, doc comment rewritten), `Hr.Application/Features/Leaves/LeaveRequestCreation.cs`
+(pragma added), `CLAUDE.md`. No new files, no migration.
+
+**`dotnet build Ams.Modular.slnx -warnaserror`**: exit 0, 0 warnings, 0 errors - the 3 AMS0002
+errors FIX-5 deliberately left open are gone. **`dotnet format Ams.Modular.slnx
+--verify-no-changes`**: exit 0.
+
+**Runtime verification run against the live API** (Docker up, `ams-modular-postgres` healthy on
+5544; API started with `dotnet run --project src/Api/Api.csproj`), after FIX-7 also landed - both
+groups' runtime checks were done in one pass once the API was up. Setup: reset the IT department's
+manager employee's password (`POST /api/employees/{id}/password-reset`, an already-existing test
+employee, `سيك مجر1`/`EMP_0002`, department IT, `hasSystemAccess: true`), granted them
+`HR.Leaves.Create` via a temporary permission override (`POST /api/employees/{id}/permissions/grant`),
+logged in as them (cleared the resulting `mustChangePassword` flag via `POST /api/auth/change-password`
+first - the reset password forces it, and `TokenSessionRevalidation` restricts a
+must-change-password token to that one route), ran all four cases, then reverted the override
+(`DELETE /api/employees/{id}/permissions/HR.Leaves.Create`) to leave the database as found:
+
+| # | Step | Predicted | Actual |
+|---|---|---|---|
+| 1 | Manager, `POST /api/leaves/requests/for-employee` naming an employee OUTSIDE IT (Administration dept) | 404 | **404**, `Employee.NotFound` |
+| 2 | Same manager, naming an employee INSIDE IT | 201 | First attempt hit a genuine **409** `Leave.Overlap` (an existing request already covered that date for that employee) - itself confirming the scope check passed, since a scope failure would be 404, not a business-rule conflict. Retried with a clear date: **201** |
+| 3 | Same manager, naming themself | 201 (not refused) | **201** - confirms the self-check decision: an HR/Admin-permission holder creating their own leave through this path is not blocked |
+| 4 | The seeded org-wide Admin, naming an employee outside their own department (Administration→IT boundary is irrelevant to an org-wide holder) | 201 | **201**, unchanged from before this fix |
+
+All four match prediction exactly.
+
+## FIX-7 - validate the leave list query (a pipeline gap, not one missing validator)
+
+**The claim, and what proving it found.** `GetLeaveRequestsQuery` was the only paginated query in
+the module with no `AbstractValidator`, so unvalidated `Page`/`PageSize`/`Status` reached
+`GetLeavesHandler`'s `Skip`/`Take`/`Enum.TryParse`-and-ignore directly. Proved with the live API
+(admin token) before writing any code:
+
+| Request | Predicted | Actual |
+|---|---|---|
+| `GET /api/leaves/requests?page=-1` | 500 | **500** |
+| `GET /api/leaves/requests?pageSize=1000000` | 200, unbounded | **200**, all 9 rows returned unbounded |
+| `GET /api/leaves/requests?status=Approve` (invalid) | 200, filter silently dropped | **200**, response mixed `Pending`/`Cancelled`/other statuses - filter dropped, confirmed |
+
+**The real problem, found while about to add `GetLeavesValidator`: it would have been dead code.**
+Traced `ModuleCqrsRegistration.DecorateQueryHandler` directly - it applies
+`LoggingDecorator.QueryHandler<,>` only. `ValidationDecorator` (`BuildingBlocks/Behaviors/`)
+declares `CommandHandler<TCommand>`/`CommandHandler<TCommand,TResponse>` and nothing else - no
+query variant existed anywhere in the solution. Every `AbstractValidator<...Query>` in the module
+- **eight**, not the seven a first pass counted (`ExplainPermissionValidator`,
+`Features/Permissions/ExplainPermission.cs`, was missed by a grep anchored on `AbstractValidator<Get`)
+- was registered in DI by Scrutor's `AddClasses(... IValidator<> ...)` scan and never once invoked.
+Not a bug that fails loudly: no error, no diagnostic, a green build - just eight rules that read as
+enforced and were not.
+
+**Fix: the pipeline, not the one query.**
+
+1. `ValidationDecorator.QueryHandler<TQuery, TResponse>` added, mirroring
+   `CommandHandler<TCommand,TResponse>` exactly (same `ValidateAsync`/`CreateValidationError`
+   reused).
+2. `ModuleCqrsRegistration.DecorateQueryHandler` now decorates Validation before Logging (same
+   ordering as the command path - Validation innermost, so a failing rule short-circuits before the
+   handler or its logging wrapper ever run).
+3. `GetLeavesValidator` added to `GetLeaves.cs`, copying `GetEmployeesValidator`'s shape exactly:
+   `Page` `GreaterThanOrEqualTo(0)`, `PageSize` `InclusiveBetween(1, 200)` (same ceiling, not a new
+   one), `Kind`/`Status` each `Enum.TryParse`-checked when not null.
+
+**Blast radius - all nine validators exercised against the live API, not just the new one.** The
+other seven were already asserted correct-looking rules that had never executed; activating them
+is a real behaviour change and needed to be checked, not assumed benign:
+
+| Validator | Route tried | Result |
+|---|---|---|
+| `GetEmployeesValidator` | `GET /api/employees?page=0&pageSize=5` | 200 |
+| `GetEmployeeValidator` | `GET /api/employees/{id}` | 200 |
+| `GetEmployeeFilesValidator` | `GET /api/employees/{id}/files` | 200 |
+| `GetEmployeeFileDownloadValidator` | `GET /api/employees/{id}/files/{random-guid}/download` | 404 `Employee.FileNotFound` (well-formed GUID passes validation, handler correctly reports no such file) |
+| `GetJobTitleValidator` | `GET /api/job-titles/{id}` | 200 |
+| `GetContractTypeValidator` | `GET /api/contract-types/{id}` | 200 |
+| `GetPermissionMapValidator` | `GET /api/employees/{id}/permissions/map` | 200 |
+| `ExplainPermissionValidator` | `GET /api/employees/{id}/permissions/{permission}/explain` | 200 |
+
+No regressions - every previously-working valid request still returns its prior status.
+
+**The three original leave-list requests, re-run after the fix:**
+
+| Request | Before | After |
+|---|---|---|
+| `?page=-1` | 500 | **400**, `Page` must be ≥ 0 |
+| `?pageSize=1000000` | 200, unbounded | **400**, `PageSize` must be between 1 and 200 |
+| `?status=Approve` | 200, filter dropped | **400**, `Status must be a valid leave request status.` |
+| `?page=0&pageSize=5` (sanity, valid) | 200 | **200**, unchanged |
+
+**Files changed:** `BuildingBlocks/Behaviors/ValidationDecorator.cs` (`QueryHandler<,>` added),
+`BuildingBlocks/ModuleCqrsRegistration.cs` (`DecorateQueryHandler` wired, class doc comment
+updated), `Hr.Application/Features/Leaves/GetLeaves.cs` (`GetLeavesValidator` added). No new
+files, no migration, no new `Error.Code` (FluentValidation errors use the property name as their
+code, per `ValidationDecorator.CreateValidationError` - CLAUDE.md's B3 section already excludes
+these from the `ErrorMessages.resx` convention).
+
+**`dotnet build Ams.Modular.slnx -warnaserror`**: exit 0, 0 warnings, 0 errors (stopped the
+already-running `dotnet run` process first - it holds a file lock on the module DLLs, confirmed by
+the exact `MSB3026`/copy-lock error it produces when still running). **`dotnet format
+Ams.Modular.slnx --verify-no-changes`**: exit 0.
+
+## FIX-8 - evaluate leave periods in one calendar
+
+**The claim.** `CancelLeaveHandler` evaluates "already started" in Egypt local time (C10, H16) and
+says why in its own doc comment. `GetLeaveSummary.cs:45` and `GetEmployeeLeaveBalances.cs:39` both
+instead did `DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime)` - raw UTC - to derive
+`today`/`year`/`monthStart`. Egypt is UTC+2 (winter)/UTC+3 (summer), always ahead of UTC, so the
+divergence window is the tail of the UTC day: in the last 2-3 hours before UTC midnight, Cairo has
+already rolled over to the next local calendar date while a UTC-derived `today` has not.
+
+**The prompt's own demonstration fixture was wrong, caught before writing any code.**
+`2026-01-01T00:30:00Z` is 02:30 in Cairo - both UTC and Cairo are already in 2026 at that instant,
+so nothing would have diverged; the fixture contradicted its own stated scenario ("between
+midnight and 02:00/03:00 Cairo time on the 1st"). Used `2025-12-31T22:30:00Z` instead (= 2026-01-01
+00:30 in Cairo, Egypt on winter time UTC+2 on 31 December) - UTC still reports 2025 at that instant,
+Cairo already reports 2026.
+
+**Fix.** New `Hr.Application/Features/Leaves/LeaveCalendar.cs`, `internal static class LeaveCalendar`
+owning the `Africa/Cairo` `TimeZoneInfo` (moved off `CancelLeaveHandler`'s own private field) with
+two members: `Today(TimeProvider)` and `ToLocalDate(DateTimeOffset)` - the latter so
+`CancelLeaveHandler` can keep its single `GetUtcNow()` call (it reuses the same `now` for
+`leave.Cancel(...)` right after). `CancelLeaveHandler` now calls `LeaveCalendar.ToLocalDate(now)`
+instead of its own inline `TimeZoneInfo.ConvertTime` - behaviourally identical, just shared.
+`GetLeaveSummaryHandler`/`GetEmployeeLeaveBalancesHandler` now call `LeaveCalendar.Today(timeProvider)`
+in place of the raw UTC line; `year`/`yearStart`/`yearEnd`/`monthStart`/`monthEnd` derive from it
+unchanged. **`LeavePolicyValidation` untouched** - `ValidateHourlyAsync`/`ValidateAnnualAsync`
+already anchor their window to the request's own `StartDate`, a local calendar date with no clock
+involved at all, so there was nothing to fix there.
+
+**Demonstrated against the live API, not just reasoned about - the bug reproduced, then the fix
+proven, at the identical instant.** `TimeProvider` is `TryAddSingleton(TimeProvider.System)`
+(`ModuleDbContextRegistration.cs:40`), so a fixed provider registered earlier in `Program.cs` wins
+- added a temporary `builder.Services.AddSingleton<TimeProvider>(new FixedTimeProviderForFix8Demo())`
+right after `AddApi(...)`, returning the fixed instant `2025-12-31T22:30:00Z`. Seeded one row
+directly in the database (not through the API - `LeaveRequestCreation.CreateAsync`'s own policy
+check would have fought the fixture on a fresh entitlement): an `Approved` `AnnualVacation` request
+for the seeded admin, `StartDate`/`EndDate` = `2026-01-15`, `DecidedBy` set (the
+`ck_leave_requests_decision` check constraint requires it for any non-`Pending` row).
+
+Two things the plan's own review flagged and both turned out to matter less than expected, worth
+recording precisely:
+- **Minting a token "under the fake clock" turned out to be unnecessary** - `JwtProvider.GenerateAccessToken`
+  uses `DateTimeOffset.UtcNow` directly (`JwtProvider.cs:28`), not the injected `TimeProvider`, so
+  token issuance and the JWT bearer middleware's own lifetime validation both run on the real
+  system clock regardless of what `TimeProvider` the DI container hands out elsewhere. A login
+  under the fake-clock registration produced a token with a normal real-time expiry and validated
+  fine - the fake clock only reaches the handlers that actually take `TimeProvider` as a
+  constructor parameter (`CancelLeaveHandler`, `GetLeaveSummaryHandler`,
+  `GetEmployeeLeaveBalancesHandler`), which is exactly and only what this fixture needed to control.
+- **Seeding the row in SQL rather than through the API, and requiring an `Approved`/`DecidedBy`
+  row, were both load-bearing** - confirmed by hitting the constraint/policy-check shape directly
+  while setting it up, not assumed from reading the schema alone.
+
+Called `GET /api/leaves/summary` at the identical fixed instant, before and after, isolated with a
+`git stash` of just the two query-handler fixes (keeping the demo `TimeProvider` registration in
+place) so the "before" run used the actual pre-fix UTC-based code, not a hand-simulated version of
+it:
+
+| | `annualUsed` | `annualRemaining` |
+|---|---|---|
+| **Before** (raw UTC, stashed back to pre-fix) | **0.0** | **21.0** - the seeded 2026-01-15 row invisible, `year` stuck on 2025 |
+| **After** (`git stash pop`, `LeaveCalendar`) | **1.0** | **20.0** - correctly resolves to 2026, the row counted |
+
+Demo `TimeProvider` registration removed from `Program.cs` after both runs (`git checkout --` back
+to the committed version, diffed clean); demo seed row deleted from the database
+(`DELETE FROM hr.leave_requests WHERE "Reason" = 'FIX-8 demo seed row'`, confirmed 0 rows remain
+matching that reason afterward).
+
+**Files changed:** `Hr.Application/Features/Leaves/LeaveCalendar.cs` (new),
+`Hr.Application/Features/Leaves/CancelLeave.cs` (uses the shared helper, field removed),
+`Hr.Application/Features/Leaves/GetLeaveSummary.cs`,
+`Hr.Application/Features/Leaves/GetEmployeeLeaveBalances.cs` (both switched to
+`LeaveCalendar.Today`). No migration. `Program.cs` touched only temporarily for the demonstration,
+reverted before commit.
+
+**`dotnet build Ams.Modular.slnx -warnaserror`**: exit 0, 0 warnings, 0 errors (API process stopped
+first each time before rebuilding - same file-lock issue as FIX-7). **`dotnet format
+Ams.Modular.slnx --verify-no-changes`**: exit 0.
+
+## FIX-9 - consistent not-found and principal handling
+
+**B5 - nonexistent employee on `for-employee`, verified against the live API, not assumed closed
+by FIX-6.** `POST /api/leaves/requests/for-employee` with a random GUID that names no employee:
+predicted 500 before FIX-6 (`EmployeeId` is a `Restrict` FK, `LeaveRequestCreation.CreateAsync`
+catches only `23P01`, so a `23503` FK violation would escape uncaught). Tested against the current
+(post-FIX-6) code: **404**, `Employee.NotFound`. FIX-6's `ScopeGuard.EnsureInScopeAsync` call
+closes this for every caller, including an org-wide admin - `ApplyScope`'s org-wide branch returns
+the unnarrowed `Employee` set, and `AnyAsync(e => e.Id == employeeId)` is still false for an id
+that names nobody, so the scope check itself returns `NotFound` before `LeaveRequestCreation` is
+ever reached. **Nothing added** - FIX-6 already closed this, confirmed rather than assumed.
+
+**B6 - `AuthEndpoints.ResolveEmployeeId` used `Guid.Parse` on a claim, the one site FIX-2/Part E
+missed.** Every other place in this codebase that resolves the caller's id from claims
+(`EmployeeContext.EmployeeId`, `TokenSessionRevalidation`) uses `Guid.TryParse` and fails cleanly -
+this one `Guid.Parse` call would have thrown `ArgumentNullException`/`FormatException` on a
+malformed or missing `NameIdentifier` claim, reaching `GlobalExceptionHandler`'s generic 500
+fallback instead of the 401 every other malformed-principal path gives. Fixed to `Guid.TryParse`,
+throwing `InvalidPrincipalException` with the exact message `EmployeeContext.cs` uses (so the two
+messages a client could see for "malformed principal" are now literally identical, not just
+similarly worded). **Unreachable with a token this system itself issues** - every token this
+system's own `JwtProvider` mints carries a well-formed `NameIdentifier` claim - so this is a
+consistency fix, not a closed vulnerability. Sanity-checked both affected routes against the live
+API afterward: `POST /api/auth/change-password` (wrong current password) still returns 400
+`Auth.CurrentPasswordIncorrect`, not 500; `POST /api/auth/revoke` (valid refresh token) still
+returns 204 - no regression from the `Guid.Parse` → `Guid.TryParse` change.
+
+**Culture parsing (confirmed decision, raised as open question #4 below and then approved for this
+session).** Added `CultureInfo.InvariantCulture` to every settings-value numeric parser found by
+grep across the module: `LeavePolicyValidation.ReadDefaultAnnualDaysAsync`'s `decimal.TryParse` and
+`LeavePolicyValidation.ReadInt`'s `int.TryParse` (the two the review named), plus the identical
+pattern in `FileValidation.ReadIntSettingAsync` and `PasswordComplexity.ReadInt` (found while
+checking "consistently," per the session prompt, not named in the review itself).
+`PasswordComplexity.ReadBool`'s `bool.TryParse` needed no change - `bool.TryParse` has no
+culture-sensitive overload; boolean text parsing is culture-invariant by construction. Sanity-
+checked against the live API after the change: `GET /api/leaves/policy` still returns
+`{"maxHoursPerRequest":4,"maxHoursPerMonth":12,"defaultAnnualDays":21}` and `GET /api/leaves/summary`
+still shows `annualEntitlement: 21` for an employee with no override row - both still resolve their
+existing invariant-formatted seed values correctly. **`Leave.Annual.DefaultDays`'s decimal/int
+split (a stored `"21.5"` reads as `21.5` from one method, `21` from the other) was deliberately NOT
+touched** - a real behaviour change to a policy value, out of scope for a "consistency fix" commit;
+raised as open question #4 below instead.
+
+**Files changed:** `Hr.Infrastructure/Endpoints/AuthEndpoints.cs` (B6),
+`Hr.Application/Features/Leaves/LeavePolicyValidation.cs`,
+`Hr.Application/Features/Employees/FileValidation.cs`,
+`Hr.Application/Features/Employees/PasswordComplexity.cs` (culture hardening). No new files, no
+migration.
+
+**`dotnet build Ams.Modular.slnx -warnaserror`**: exit 0, 0 warnings, 0 errors. **`dotnet format
+Ams.Modular.slnx --verify-no-changes`**: exit 0.
+
+---
+
+## Open questions raised for the owner (no behaviour changed for any of these)
+
+Per the session prompt's own instruction: raised here, not implemented. Each premise was verified
+against the code before being written down, not assumed from the prompt's description.
+
+**1. Permission changes do not invalidate live tokens.** Verified: the only two call sites of
+`UserManager.UpdateSecurityStampAsync` in the whole repository are
+`AssignDepartmentManager.cs:45,54` and `SecurityStampInvalidationHandlers.cs:45`. Checked each of
+the six named handlers directly (`AssignRoleHandler`, `RemoveRoleHandler`,
+`SetRolePermissionsHandler`, `GrantOverrideHandler`, `DenyOverrideHandler`, `ResetOverrideHandler`,
+plus `ApplyOverrideBatch` for completeness) - none bumps the stamp by any route.
+`SetRolePermissionsHandler` doesn't even inject `UserManager<Employee>`, only `RoleManager<AppRole>`.
+Consequence, confirmed against `TokenSessionRevalidation.cs`/`JwtProvider.cs`: a permission removed
+from a signed-in user's role, or a per-user override denied, stays effective in that user's bearer
+token for up to `JwtSettings:ExpiryMinutes` (15 by default) - normal for a stateless JWT system on
+its own, but this module already pays a database read on every authenticated request specifically
+to make *revocation* (status change, access revoke) immediate, so the two paths are inconsistent:
+one kind of access change is immediate, the other waits out the token. Bumping the stamp on these
+six paths too would cost nothing new (the per-request read already exists) and would make both
+paths behave the same way.
+
+**2. Backdated leave.** Read `Hr.Domain/LeaveRequest.cs`'s `Create` method directly, line by line:
+it validates `endDate < startDate` (a `RangeInvalid` structural check) and the hourly-specific
+same-day/time-ordering rules, but never compares either date against `now`/today anywhere. An
+employee can self-submit a vacation request for last month through `RequestLeaveHandler` - nothing
+in the domain, the handler, or `LeaveRequestCreation.CreateAsync` stops it. Plausibly correct for
+an HR-created record (`CreateLeaveForEmployeeHandler`, entering a leave after the fact is a
+legitimate HR workflow) but not obviously right for self-service.
+
+**3. `DummyPasswordHash` in `Login.cs`.** Independently decoded the base64 constant byte-for-byte
+(not re-quoting the review's own numbers without checking): marker byte `0x01` (Identity's V3
+format), `prf` field `0x00000002` (`HMACSHA512`), iteration count `0x000186a0` = **100,000**, salt
+length `0x00000010` = **16 bytes**, and the remaining bytes after the 13-byte header and 16-byte
+salt are exactly **32 bytes** - `13 + 16 + 32 = 61`, matching the decoded constant's actual total
+length of 61 bytes exactly. This confirms two things at once: it matches ASP.NET Core Identity's
+current defaults (so the timing-equalization the comment claims holds today), and the header's
+declared salt/subkey lengths agree with the literal byte count (so `PasswordHasher.VerifyHashedPassword`
+genuinely performs the full PBKDF2 work rather than returning early on a length mismatch - a second,
+independent way this constant could have silently stopped doing its job). It is still a hardcoded
+constant that would silently diverge if `PasswordHasherOptions` (iteration count, PRF, salt/subkey
+sizes) is ever reconfigured away from the current defaults - deriving it at startup from the
+registered `IPasswordHasher<Employee>` would remove that coupling.
+
+**4. Settings parsed under the request culture - the decimal/int split, specifically.** FIX-9
+hardened `LeavePolicyValidation`, `FileValidation` and `PasswordComplexity` to
+`CultureInfo.InvariantCulture`, but a post-FIX-9 review found four settings-value parsers it
+missed: `GetPasswordPolicyHandler.ReadInt`, `ChangePasswordHandler.ReadInt` (literal siblings of
+`PasswordComplexity.ReadInt`, reading the same `Security.Password*` keys), `Login.ReadPasswordMaxAgeDaysAsync`,
+and `GetExpiringOverridesHandler`'s inline parse - all now hardened the same way, closing the
+culture-formatting half of this question completely (verified: every `int.TryParse`/`decimal.TryParse`
+reading a `Setting.Value` in the module now passes `NumberStyles`/`CultureInfo.InvariantCulture`
+explicitly; `CreateEmployee.cs`'s employee-number parse and `RefreshTokenPruningService.cs`/
+`OutboxProcessor.cs`'s `IConfiguration` reads are a different input with a different write path
+and were correctly left alone). What remains, deliberately untouched:
+`LeavePolicyValidation.ReadDefaultAnnualDaysAsync` reads `Leave.Annual.DefaultDays` as a `decimal`
+(fallback `21m`), while `ReadPolicyAsync`'s `ReadInt` reads the SAME key as an `int` (fallback `21`,
+via `int.TryParse` which fails outright on a fractional string). A stored `"21.5"` would yield
+`21.5` from the first read and silently fall back to `21` from the second - two different values
+for what should be one setting, depending on which of the two call paths reads it. Fixing this
+means picking one type for the setting and updating both readers, a real behaviour change to a
+policy value that the session prompt's own "small consistency fixes" framing does not cover -
+raised here for the owner to decide, not changed.
+
+**5. `JwtProvider` computes token expiry from `DateTimeOffset.UtcNow` directly, not the injected
+`TimeProvider` - the only clock-consuming component in the module that doesn't.** Found while
+building FIX-8's demonstration (a fixed `TimeProvider` registration had no effect on login's token
+expiry) and reasoned through there, but the consequence reaches further than that demo and belongs
+here as its own question. `JwtProvider.cs:33-35` computes
+`exp = min(DateTimeOffset.UtcNow.AddMinutes(ExpiryMinutes), permissions.ValidUntil)`, where
+`permissions.ValidUntil` comes from `EffectivePermissionService`, which DOES take `TimeProvider`
+and uses it (`AccessRails`/its own override-expiry check) to decide what's still live. Under a
+fixed `TimeProvider` the two sides of that `min` sit on different timelines - `ValidUntil` moves
+with the fake clock, `exp`'s own `now` does not - so the clamp cannot be exercised in a controlled
+test without also changing `JwtProvider`. This is a standing testability gap on a real security
+control: `PROGRESS.md`'s own H3/H5 verification table already flags step 4, "`exp` never outlives
+`ValidUntil`," as "not exercised against a live override" - unexercised specifically because
+nothing lets it be exercised under a controlled clock while `JwtProvider` reads real time. Not a
+behaviour bug today (the clamp still runs, just against wall-clock time on both sides in
+production, where wall-clock time is exactly what should be used) - raised so the owner can decide
+whether closing the testability gap (injecting `TimeProvider` into `JwtProvider` too) is worth
+doing before that verification-table row is ever actually exercised, rather than left open
+indefinitely.
 ---
 
 # Inventory module
