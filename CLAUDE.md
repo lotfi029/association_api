@@ -672,6 +672,10 @@ leave domain from scratch; do not add scope checks to `OverrideLeaveBalance`/
     that count ever passes eight, AMS0002 is matching the wrong thing and needs narrowing, never
     more `#pragma`s. Still 6 as of FIX-5 (unchanged by this session; FIX-6 brings it to 5 by
     removing `CreateLeaveForEmployeeHandler`'s pragma - see that session's own entry).
+    **Correction, INV-FIX-0: this ceiling is per module, not solution-wide** - Hr's own count
+    (this bullet) and Inventory's (`## INV-FIX-0` below) are each checked against their own
+    ceiling of eight, an owner decision made when merging FIX-5 into Inventory's branch would
+    otherwise have put a single combined count (11) over it.
   - **Suppressions on a non-handler helper class** are a new, closed, enumerated list rather than a
     count: `AccessRails` (five individual per-method pragmas, one per method - see the post-review
     correction below), `EffectivePermissionService`, `TokenSessionValidator`, and
@@ -1632,13 +1636,23 @@ the plan's own README/CLAUDE.md/PROGRESS.md exit-criteria documentation.
   `SupplierErrors`, `ProductCategoryErrors`, `UnitOfMeasureErrors`, `SupplierProductErrors`,
   `ContributionKindErrors`) have zero resx entries of their own - out of this session's named
   scope (N5-N9's own codes only), a real gap for whichever future session next touches that area.
-- **AMS0002 handler-class suppression count is unchanged by N9's own new code - 6 total across the
-  module**, all pre-existing from N2/N7 (`AssignWarehouseKeeperHandler`, `RemoveWarehouseKeeperHandler`,
+- **Correction, INV-FIX-0: the claim below was wrong - N9 added 3 handler-class suppressions, not
+  0.** `AssignWarehouseKeeperHandler`/`RemoveWarehouseKeeperHandler` (N2) and
+  `GetNeedsFulfilmentReportHandler` (N7, `BeneficiaryReports.cs`) predate N9; N9 itself added
+  `GetDistributions.cs` (the beneficiary-distribution-history query, moved into this file at N9),
+  `GetBeneficiaryAssistanceReportHandler` and `GetBatchTraceabilityReportHandler` -
+  `BeneficiaryReports.cs`/`StockReports.cs` did not exist before N9. Left here, struck through in
+  spirit rather than deleted, so a future session sees the correction rather than a silently fixed
+  number:
+- ~~AMS0002 handler-class suppression count is unchanged by N9's own new code - 6 total across the~~
+  ~~module~~, all pre-existing from N2/N7 (`AssignWarehouseKeeperHandler`, `RemoveWarehouseKeeperHandler`,
   `GetBeneficiaryDistributionHistoryHandler`, `GetNeedsFulfilmentReportHandler`,
   `GetBeneficiaryAssistanceReportHandler`, `GetBatchTraceabilityReportHandler`) - comfortably under
   the eight-suppression tripwire Hr's own `CLAUDE.md` section established. Zero non-handler-helper
   suppressions exist in Inventory (that FIX-5-shaped widening was never backported to this branch,
-  N4's own documented note).
+  N4's own documented note). **The count itself (6 total) was right; only "unchanged by N9" was
+  wrong.** See INV-FIX-0's own CLAUDE.md entry for the current, correct picture (per-module
+  ceiling, and Inventory's first 4 non-handler-helper suppressions, added by the FIX-5 merge).
 
 **Verified by hand against a live boot, not reasoned** (full end-to-end pass, real HTTP round trips
 throughout, admin token):
@@ -1662,6 +1676,56 @@ zero new `InventoryPermissions` constants; `Storekeeper`/`InventoryManager` are 
 new permission strings).
 
 **The Inventory module plan is complete as of this session: N0-N9, 10 sessions total.**
+
+**Correction, INV-FIX-0: not true as it stood.** A dedicated implementation review
+(`INVENTORY-IMPLEMENTATION-REVIEW.md`, kept outside this repository) found 7 blockers, 9 high-
+severity findings and 14 medium ones against N0-N9, plus the missing FIX-5 through FIX-9 merge
+below. Remediation runs as INV-FIX-0 through INV-FIX-5, worked in order; see PROGRESS.md's own
+INV-FIX entries for what has actually been proved, phase by phase. Do not read "the plan is
+complete" above as still true until those phases land.
+
+## INV-FIX-0 - merge FIX-5 through FIX-9, and the AMS0002 ceiling
+
+`inventory-n0` branched from `master` before `fix-5-through-9-post-fix4-review` was merged there,
+so N0-N9 never built against FIX-5's widened AMS0002 or FIX-9's culture-invariant parsing.
+INV-FIX-0 merges that branch into `inventory-n0` (not into `master` - the owner merges both lines
+to `master` later, in that order).
+
+- **The merge itself must build - no commit on this branch may fail to build.** `git merge-tree`
+  predicted conflicts in `ScopeAnalyzer.cs` and `PROGRESS.md` only; both were resolved by hand
+  before the merge commit (FIX-5's widened `AnalyzeMemberAccess`, Inventory's own
+  `ScopedSetTypeNames`/`ScopeGateMethodNames`, both kept; PROGRESS.md's two sections kept in full,
+  FIX-5 through FIX-9 ordered before the Inventory module section since it continues directly from
+  FIX-4).
+- **FIX-5's widening surfaced exactly 4 real AMS0002 errors in Inventory, not the wider list the
+  external review guessed at** (`BatchResolver`, `WarehouseScopeGuard` and `InventorySettingsReader`
+  read no watched `DbSet<T>` and stayed clean): `StockEngine.TryDecrementAsync`,
+  `StockTransactionWriter.Record`/`Reverse`, `LowStockJob.CheckAsync`, `ExpiryAlertJob.CheckAsync`.
+  `StockEngine.IncrementAsync` also stayed clean - it writes through raw
+  `ExecuteSqlInterpolatedAsync`, never a `DbSet<Stock>` property access, so condition (a) never
+  sees it.
+- **All 4 are legitimately unscoped, not real gaps - each got a per-method pragma, matching
+  `AccessRails.cs`'s own per-method shape, not a class-wide one.** `StockEngine` and
+  `StockTransactionWriter` are engine primitives: by the time either runs, the caller has already
+  scope-checked the warehouse the `(productId, warehouseId, batchId)` triple belongs to, one call
+  frame up - the identical relationship HR's `ScopeGuard` has to a handler's own second, unscoped
+  tracked fetch. `LowStockJob`/`ExpiryAlertJob` are system-wide background work with no caller to
+  scope by at all - a low-stock or expiry check is inherently org-wide (it sums a product's stock
+  across every warehouse against its own minimum), the same shape jobs/seeders already had in Hr.
+- **Positive control, both directions, per this repository's own standard:** deleting
+  `ApplyWarehouseScope` from `GetCurrentStockReportHandler` (`StockReports.cs`) failed the build
+  naming `AMS0002` at that exact line; restored, green again. Deleting the pragma from
+  `StockEngine.TryDecrementAsync` failed the build naming `AMS0002` at that exact line; restored,
+  green again.
+- **Owner decision, 2026-09-23: the eight-suppression ceiling is per module, not solution-wide.**
+  Before this decision, a single repository-wide count would have put Hr's 5 handler pragmas plus
+  Inventory's 6 at 11, over the ceiling FIX-5 wrote assuming one module. Each module now keeps its
+  own count against its own ceiling of eight: **Hr 5, Inventory 6**, as of this session - see
+  `ScopeAnalyzer.cs`'s own doc comment, updated to match.
+- **Inventory's own closed, enumerated non-handler-helper list (FIX-5's pattern, kept separate
+  from Hr's four-class list above) starts at 4 classes: `StockEngine`, `StockTransactionWriter`,
+  `LowStockJob`, `ExpiryAlertJob`.** Adding to this list means naming the class and its reason
+  here, the same rule as Hr's own list.
 
 ## Commands
 

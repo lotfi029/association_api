@@ -4047,3 +4047,34 @@ in the permission catalog (103) - N9 added zero new `InventoryPermissions` const
   an oversight to "fix."
 
 **The Inventory module plan is complete: N0-N9, 10 sessions total.**
+
+**Correction, INV-FIX-0: not true as it stood.** A dedicated implementation review
+(`INVENTORY-IMPLEMENTATION-REVIEW.md`) found 7 blockers, 9 high-severity findings and 14 medium
+ones against N0-N9, plus the missing FIX-5 through FIX-9 merge. See `CLAUDE.md`'s own `## INV-FIX-0`
+entry for the merge itself (conflict resolution, the 4 real AMS0002 fallouts, the positive control,
+the per-module ceiling decision). This entry covers only what CLAUDE.md's doesn't: the I2
+culture-invariant fix and its live proof.
+
+## INV-FIX-0 (continued) - I2 culture-invariant settings parsing
+
+`InventorySettingsReader`'s decimal/int reads and `UpdateInventorySettingHandler`'s writes used
+`CultureInfo.CurrentCulture` (implicitly, via the culture-unaware `TryParse` overloads) even though
+every value is written in invariant form and read back by a background job with no request culture
+at all. Fixed to `NumberStyles.*` + `CultureInfo.InvariantCulture` throughout, matching FIX-9/I2's
+identical fix to Hr's own settings readers. `UpdateInventorySettingHandler` also now persists the
+invariant-formatted re-serialization of what it parsed, not the caller's raw string, and its enum
+path uses `Enum.TryParse(ignoreCase: true) && Enum.IsDefined(...)` rather than a bare `TryParse`
+(closing the same "undefined numeric value" gap M4 names, for this one enum, incidentally, while
+already in the file for the culture fix).
+
+**Verified live, not reasoned:** `PUT /api/inventory/settings/Inventory.AdjustmentApprovalThreshold`
+with `{"value":"2.5"}` under `Accept-Language: ar` stored the literal string `"2.5"` (not a
+culture-mangled `"2,5"` or similar) in `inv.Settings`. Functional proof: with the threshold at 2.5,
+a self-confirmed adjustment with a real counted-vs-system difference of exactly 2 succeeded (`204`)
+under `Accept-Language: ar` - the correct outcome only if `2.5` was actually read back as the
+decimal `2.5m`, not misparsed into something that would have forced the difference above the
+threshold. The pre-fix bug itself was not independently reproduced live in this session (the fix
+was already in the working tree by the time Docker became available) - `git show
+ce922ea:src/Modules/Inventory/Inventory.Infrastructure/Settings/InventorySettingsReader.cs` is the
+exact pre-fix code, for a future session that wants to re-run that specific negative proof.
+

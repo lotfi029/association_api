@@ -1,3 +1,4 @@
+using System.Globalization;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
@@ -24,7 +25,17 @@ internal sealed class UpdateInventorySettingValidator : AbstractValidator<Update
 /// <summary>Settings.Update. FR §20: every change audited (the module's own ChangeTracker-diff
 /// interceptor already covers this, H4's precedent - no extra event needed). Each key validates
 /// against its own expected shape before the write, since <see cref="Setting.Value"/> is a plain
-/// string with no type system of its own.</summary>
+/// string with no type system of its own.
+/// <para>
+/// <b>INV-FIX-0/I2: every numeric/enum parse here is culture-invariant</b>
+/// (<see cref="CultureInfo.InvariantCulture"/>), and the value actually persisted is the
+/// invariant-formatted re-serialization of what was parsed, never the caller's raw string - a
+/// request under <c>Accept-Language: ar</c> could otherwise write a value in a form
+/// <see cref="Inventory.Infrastructure.Settings.InventorySettingsReader"/>'s own invariant reads,
+/// or a background job with no request culture at all, would then fail to parse back. Matches
+/// FIX-9/I2's fix to Hr's own settings write paths.
+/// </para>
+/// </summary>
 internal sealed class UpdateInventorySettingHandler(InventoryDbContext db, ICurrentUser currentUser, TimeProvider timeProvider) : ICommandHandler<UpdateInventorySettingCommand>
 {
     public async Task<Result> HandleAsync(UpdateInventorySettingCommand command, CancellationToken ct = default)
@@ -35,23 +46,35 @@ internal sealed class UpdateInventorySettingHandler(InventoryDbContext db, ICurr
             return Result.Failure(SettingErrors.NotFound);
         }
 
-        Result validated = command.Key switch
+        (Result Result, string? Normalized) validated = command.Key switch
         {
-            SettingKeys.NeedPeriodAnchor => Enum.TryParse<NeedPeriodAnchor>(command.Value, out _) ? Result.Success() : Result.Failure(SettingErrors.InvalidValue),
-            SettingKeys.RequireDistributionProof => bool.TryParse(command.Value, out _) ? Result.Success() : Result.Failure(SettingErrors.InvalidValue),
-            SettingKeys.AdjustmentApprovalThreshold => decimal.TryParse(command.Value, out decimal threshold) && threshold >= 0 ? Result.Success() : Result.Failure(SettingErrors.InvalidValue),
+            SettingKeys.NeedPeriodAnchor => Enum.TryParse(command.Value, ignoreCase: true, out NeedPeriodAnchor anchor) && Enum.IsDefined(anchor)
+                ? (Result.Success(), anchor.ToString())
+                : (Result.Failure(SettingErrors.InvalidValue), null),
+            SettingKeys.RequireDistributionProof => bool.TryParse(command.Value, out bool flag)
+                ? (Result.Success(), flag.ToString(CultureInfo.InvariantCulture))
+                : (Result.Failure(SettingErrors.InvalidValue), null),
+            SettingKeys.AdjustmentApprovalThreshold => decimal.TryParse(command.Value, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal threshold) && threshold >= 0
+                ? (Result.Success(), threshold.ToString(CultureInfo.InvariantCulture))
+                : (Result.Failure(SettingErrors.InvalidValue), null),
             SettingKeys.ExpiryWarningDays or SettingKeys.LowStockCheckIntervalMinutes or SettingKeys.TransactionRetentionYears =>
-                int.TryParse(command.Value, out int number) && number >= 0 ? Result.Success() : Result.Failure(SettingErrors.InvalidValue),
-            SettingKeys.DefaultWarehouseId => command.Value == "(none)" || Guid.TryParse(command.Value, out _) ? Result.Success() : Result.Failure(SettingErrors.InvalidValue),
-            _ => Result.Failure(SettingErrors.InvalidValue),
+                int.TryParse(command.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number) && number >= 0
+                    ? (Result.Success(), number.ToString(CultureInfo.InvariantCulture))
+                    : (Result.Failure(SettingErrors.InvalidValue), null),
+            SettingKeys.DefaultWarehouseId => command.Value == "(none)"
+                ? (Result.Success(), "(none)")
+                : Guid.TryParse(command.Value, out Guid warehouseId)
+                    ? (Result.Success(), warehouseId.ToString())
+                    : (Result.Failure(SettingErrors.InvalidValue), null),
+            _ => (Result.Failure(SettingErrors.InvalidValue), null),
         };
 
-        if (validated.IsFailure)
+        if (validated.Result.IsFailure)
         {
-            return validated;
+            return validated.Result;
         }
 
-        setting.SetValue(command.Value, Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow());
+        setting.SetValue(validated.Normalized!, Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow());
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
