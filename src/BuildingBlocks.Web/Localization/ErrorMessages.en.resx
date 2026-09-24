@@ -458,7 +458,7 @@
     <value>A material request must have at least one line before it can be submitted.</value>
   </data>
   <data name="Request.NotSubmitted" xml:space="preserve">
-    <value>This action is only allowed while the request is Submitted.</value>
+    <value>Only a Draft or Submitted request can be cancelled</value>
   </data>
   <data name="Request.NotPartiallyIssued" xml:space="preserve">
     <value>A request can only be closed while it is PartiallyIssued.</value>
@@ -637,6 +637,9 @@
   <data name="MealWaste.InsufficientStock" xml:space="preserve">
     <value>The write-off quantity exceeds what is currently remaining in this meal batch.</value>
   </data>
+  <data name="MealWaste.QuantityMustBeWhole" xml:space="preserve">
+    <value>Meal quantities are whole servings.</value>
+  </data>
   <data name="Plan.NotFound" xml:space="preserve">
     <value>Production plan was not found.</value>
   </data>
@@ -657,5 +660,8 @@
   </data>
   <data name="Plan.NothingToGenerate" xml:space="preserve">
     <value>Every line in this plan already has a live production order; there is nothing to generate.</value>
+  </data>
+  <data name="Plan.ShortageRequestExists" xml:space="preserve">
+    <value>This plan already has an open shortage request; cancel it before generating another.</value>
   </data>
 </root>

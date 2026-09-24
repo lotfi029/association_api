@@ -47,6 +47,14 @@ internal sealed class CreateMealWasteHandler(KitchenDbContext db, IKitchenContex
             return Result.Failure<Guid>(scope.Error);
         }
 
+        // KFIX-1/F5: meals are whole servings - a fractional RemainingQty from here would
+        // otherwise reach ConfirmMealDistribution's own allocator, which floors its working
+        // remaining dictionary as a defence but should never need to.
+        if (command.Quantity != Math.Floor(command.Quantity))
+        {
+            return Result.Failure<Guid>(MealWasteErrors.QuantityMustBeWhole);
+        }
+
         EnumInput.TryParseDefined(command.Reason, out MealWasteReason reason);
         var employeeId = Guid.Parse(currentUser.UserId!);
 

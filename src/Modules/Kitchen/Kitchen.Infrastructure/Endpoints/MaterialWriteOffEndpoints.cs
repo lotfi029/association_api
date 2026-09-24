@@ -11,9 +11,9 @@ using SharedKernel;
 
 namespace Kitchen.Infrastructure.Endpoints;
 
-/// <summary>K6. Material write-offs - Draft then Confirm, no Cancel (matches
-/// <c>Inventory.Domain.Adjustments.StockAdjustment</c>'s own shape). No separate <c>.Update</c>
-/// permission (N8's own asymmetry) - line management is gated on <c>.Create</c>.</summary>
+/// <summary>K6. Material write-offs - Draft then Confirm. No separate <c>.Update</c>
+/// permission (N8's own asymmetry) - line management is gated on <c>.Create</c>. KFIX-1/F12 added
+/// a Draft-only Cancel, gated on the same <c>.Create</c> permission for the identical reason.</summary>
 internal sealed class MaterialWriteOffEndpoints : IEndpoint
 {
     public void MapEndpoint(IEndpointRouteBuilder app)
@@ -63,6 +63,13 @@ internal sealed class MaterialWriteOffEndpoints : IEndpoint
             Result result = await handler.HandleAsync(new ConfirmMaterialWriteOffCommand(id), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.MaterialWriteOffs.Confirm);
+
+        writeOffs.MapPut("/{id:guid}/cancel", async (
+            Guid id, ICommandHandler<CancelMaterialWriteOffCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new CancelMaterialWriteOffCommand(id), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.MaterialWriteOffs.Create);
     }
 
     private sealed record AddMaterialWriteOffLineRequest(Guid ProductId, Guid SourceBatchId, Guid WarehouseId, decimal Quantity);

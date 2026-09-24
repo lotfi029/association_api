@@ -81,14 +81,16 @@ internal sealed class GetConsumptionReportHandler(KitchenDbContext db, IKitchenC
             transactions = transactions.Where(t => t.ProductId == productId);
         }
 
+        // KFIX-1/F3: Cairo local midnight, not naive UTC midnight (INV-FIX-4/B7's own bug class,
+        // reintroduced here and now fixed the same way).
         if (query.FromDate is { } fromDate)
         {
-            transactions = transactions.Where(t => t.TransactionDate >= fromDate.ToDateTime(TimeOnly.MinValue));
+            transactions = transactions.Where(t => t.TransactionDate >= OrganizationCalendar.LocalDayStartUtc(fromDate));
         }
 
         if (query.ToDate is { } toDate)
         {
-            transactions = transactions.Where(t => t.TransactionDate < toDate.AddDays(1).ToDateTime(TimeOnly.MinValue));
+            transactions = transactions.Where(t => t.TransactionDate < OrganizationCalendar.LocalDayStartUtc(toDate.AddDays(1)));
         }
 
         // H17/N9/INV-FIX-4's own caution, applied preemptively (found live regardless - see

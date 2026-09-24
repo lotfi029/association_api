@@ -68,8 +68,14 @@ internal sealed class GetProductionOrderHandler(KitchenDbContext db, IKitchenCon
             .Select(l => new ProductionOrderLineDetail(l.Id, l.ProductId, l.PlannedQty, l.ActualQty))
             .ToListAsync(ct);
 
+        // KFIX-1/F2: at most one row - MealBatches.ProductionOrderId is unique (K1).
+        Guid? mealBatchId = await db.MealBatches
+            .Where(b => b.ProductionOrderId == order.Id)
+            .Select(b => (Guid?)b.Id)
+            .FirstOrDefaultAsync(ct);
+
         return Result.Success(new ProductionOrderDetail(
             order.Id, order.Number, order.KitchenId, order.MealId, order.PlanLineId, order.Servings, order.ProductionDate,
-            order.Status.ToString(), order.TotalCost, order.ValuedQty, order.UnvaluedQty, lines));
+            order.Status.ToString(), order.TotalCost, order.ValuedQty, order.UnvaluedQty, lines, mealBatchId));
     }
 }

@@ -4,6 +4,7 @@ using Kitchen.Contracts;
 using Kitchen.Contracts.Planning;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
+using Kitchen.Domain.Meals;
 using Kitchen.Domain.Planning;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
@@ -44,10 +45,18 @@ internal sealed class AddProductionPlanLineHandler(KitchenDbContext db, IKitchen
             return Result.Failure<Guid>(PlanErrors.NotDraft);
         }
 
-        bool mealExists = await db.Meals.AnyAsync(m => m.Id == command.MealId, ct);
-        if (!mealExists)
+        Meal? meal = await db.Meals.FirstOrDefaultAsync(m => m.Id == command.MealId, ct);
+        if (meal is null)
         {
             return Result.Failure<Guid>(PlanErrors.MealNotFound);
+        }
+
+        // KFIX-1/F7: planning a FUTURE cook against a deactivated recipe is rejected; an
+        // already-produced MealBatch stays distributable regardless (AddMealDistributionLine
+        // deliberately gets no equivalent check - see that handler's own doc comment).
+        if (!meal.IsActive)
+        {
+            return Result.Failure<Guid>(ProductionErrors.MealInactive);
         }
 
         var line = ProductionPlanLine.Create(plan.Id, command.MealId, command.PlannedServings);

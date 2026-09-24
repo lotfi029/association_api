@@ -1,9 +1,11 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Validation;
 using FluentValidation;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Reports;
 using Kitchen.Domain.Enums;
+using Kitchen.Domain.Returns;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
@@ -34,14 +36,18 @@ internal sealed class GetMaterialReturnReportHandler(KitchenDbContext db, IKitch
             returns = returns.Where(r => r.KitchenId == kitchenId);
         }
 
-        if (query.FromDate is { } fromDate)
+        // KFIX-1/F3+F8: filter on the CONFIRMATION ledger row's own TransactionDate (Cairo local
+        // midnight, via OrganizationCalendar), not the header's CreatedAtUtc (when the Draft was
+        // authored) - a per-document EXISTS against KitchenStockTransactions, never a join, since
+        // a join would multiply report rows (one ledger row per LINE, not per document).
+        if (query.FromDate is { } fromDate || query.ToDate is { } toDate)
         {
-            returns = returns.Where(r => r.CreatedAtUtc >= fromDate.ToDateTime(TimeOnly.MinValue));
-        }
-
-        if (query.ToDate is { } toDate)
-        {
-            returns = returns.Where(r => r.CreatedAtUtc < toDate.AddDays(1).ToDateTime(TimeOnly.MinValue));
+            DateTime? fromUtc = query.FromDate is { } fd ? OrganizationCalendar.LocalDayStartUtc(fd) : null;
+            DateTime? toUtc = query.ToDate is { } td ? OrganizationCalendar.LocalDayStartUtc(td.AddDays(1)) : null;
+            returns = returns.Where(r => db.KitchenStockTransactions.Any(t =>
+                t.SourceDocumentType == nameof(KitchenMaterialReturn) && t.SourceDocumentId == r.Id
+                && (fromUtc == null || t.TransactionDate >= fromUtc)
+                && (toUtc == null || t.TransactionDate < toUtc)));
         }
 
         // H17/N9/INV-FIX-4's own caution: materialize the raw joined rows first, then order/page

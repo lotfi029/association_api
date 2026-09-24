@@ -26,7 +26,17 @@ internal sealed class AddMealDistributionLineValidator : AbstractValidator<AddMe
 /// asymmetry). A line's own <see cref="AddMealDistributionLineCommand.BeneficiaryId"/> is checked
 /// against the header's own Mode HERE, at the API boundary, so a mismatch returns a clean 400 -
 /// never left to surface as an uncaught domain exception (the domain factory itself still asserts
-/// the same invariant, as a backstop, not the primary check).</summary>
+/// the same invariant, as a backstop, not the primary check).
+/// <para>
+/// <b>KFIX-1/F7 - deliberately existence-only, no <c>IsActive</c> check.</b> A meal already
+/// cooked into a real <c>MealBatch</c> must stay distributable even after its recipe is
+/// deactivated - rejecting the distribution would strand real, physical food until it expires
+/// into waste, which is worse than the review's own original "inactive meals accepted here" gap.
+/// The inactive-meal rejection belongs upstream, at the point a FUTURE cook is planned
+/// (<c>AddProductionPlanLine</c>, <c>GenerateProductionOrders</c>, <c>CreateProductionOrder</c>),
+/// never at the point an already-produced batch is handed out.
+/// </para>
+/// </summary>
 internal sealed class AddMealDistributionLineHandler(KitchenDbContext db, IKitchenContext kitchenContext)
     : ICommandHandler<AddMealDistributionLineCommand, Guid>
 {

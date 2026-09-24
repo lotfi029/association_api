@@ -1,9 +1,11 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Validation;
 using FluentValidation;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Reports;
 using Kitchen.Domain.Enums;
+using Kitchen.Domain.WriteOffs;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
@@ -34,14 +36,17 @@ internal sealed class GetMaterialWasteReportHandler(KitchenDbContext db, IKitche
             writeOffs = writeOffs.Where(w => w.KitchenId == kitchenId);
         }
 
-        if (query.FromDate is { } fromDate)
+        // KFIX-1/F3+F8: filter on the CONFIRMATION ledger row's own TransactionDate (Cairo local
+        // midnight), not the header's CreatedAtUtc - a per-document EXISTS, never a join (a join
+        // would multiply rows: one ledger row per LINE, not per document).
+        if (query.FromDate is { } fromDate || query.ToDate is { } toDate)
         {
-            writeOffs = writeOffs.Where(w => w.CreatedAtUtc >= fromDate.ToDateTime(TimeOnly.MinValue));
-        }
-
-        if (query.ToDate is { } toDate)
-        {
-            writeOffs = writeOffs.Where(w => w.CreatedAtUtc < toDate.AddDays(1).ToDateTime(TimeOnly.MinValue));
+            DateTime? fromUtc = query.FromDate is { } fd ? OrganizationCalendar.LocalDayStartUtc(fd) : null;
+            DateTime? toUtc = query.ToDate is { } td ? OrganizationCalendar.LocalDayStartUtc(td.AddDays(1)) : null;
+            writeOffs = writeOffs.Where(w => db.KitchenStockTransactions.Any(t =>
+                t.SourceDocumentType == nameof(MaterialWriteOff) && t.SourceDocumentId == w.Id
+                && (fromUtc == null || t.TransactionDate >= fromUtc)
+                && (toUtc == null || t.TransactionDate < toUtc)));
         }
 
         // H17/N9/INV-FIX-4's own caution: ordering an IQueryable<TCustomRecord> projected via
@@ -84,14 +89,16 @@ internal sealed class GetMealWasteReportHandler(KitchenDbContext db, IKitchenCon
             waste = waste.Where(w => w.KitchenId == kitchenId);
         }
 
+        // KFIX-1/F3: Cairo local midnight, not naive UTC midnight. Stays on CreatedAtUtc (not F8) -
+        // meal waste is confirmed the instant it's created, so CreatedAtUtc is already the right column.
         if (query.FromDate is { } fromDate)
         {
-            waste = waste.Where(w => w.CreatedAtUtc >= fromDate.ToDateTime(TimeOnly.MinValue));
+            waste = waste.Where(w => w.CreatedAtUtc >= OrganizationCalendar.LocalDayStartUtc(fromDate));
         }
 
         if (query.ToDate is { } toDate)
         {
-            waste = waste.Where(w => w.CreatedAtUtc < toDate.AddDays(1).ToDateTime(TimeOnly.MinValue));
+            waste = waste.Where(w => w.CreatedAtUtc < OrganizationCalendar.LocalDayStartUtc(toDate.AddDays(1)));
         }
 
         int totalCount = await waste.CountAsync(ct);

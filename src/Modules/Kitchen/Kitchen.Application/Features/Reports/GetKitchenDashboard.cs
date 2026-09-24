@@ -56,6 +56,14 @@ internal sealed class GetKitchenDashboardHandler(KitchenDbContext db, IKitchenCo
 
         int expiredRawMaterialLots = await stock.CountAsync(ct);
 
-        return Result.Success(new KitchenDashboard(pendingDeliveries, mealsExpiringSoon, expiredMealsNotWrittenOff, openRequests, expiredRawMaterialLots));
+        // KFIX-1/F9: quantities per product, alongside the existing lot count - the same
+        // predicate, grouped instead of counted.
+        List<ExpiredMaterialQty> expiredRawMaterials = await stock
+            .GroupBy(s => s.ProductId)
+            .Select(g => new ExpiredMaterialQty(g.Key, g.Sum(s => s.Quantity)))
+            .ToListAsync(ct);
+
+        return Result.Success(new KitchenDashboard(
+            pendingDeliveries, mealsExpiringSoon, expiredMealsNotWrittenOff, openRequests, expiredRawMaterialLots, expiredRawMaterials));
     }
 }

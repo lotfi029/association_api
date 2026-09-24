@@ -23,3 +23,8 @@ public sealed record AddMaterialWriteOffLineCommand(Guid WriteOffId, Guid Produc
 public sealed record RemoveMaterialWriteOffLineCommand(Guid Id) : ICommand;
 
 public sealed record ConfirmMaterialWriteOffCommand(Guid Id) : ICommand;
+
+/// <summary>KFIX-1/F12. Draft-only - discarding a draft counts as editing it, so this is gated on
+/// <c>Kitchen.MaterialWriteOffs.Create</c>, not a new permission (N8's own asymmetry - no
+/// dedicated <c>.Update</c>/<c>.Cancel</c> permission exists for write-offs).</summary>
+public sealed record CancelMaterialWriteOffCommand(Guid Id) : ICommand;

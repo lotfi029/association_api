@@ -72,6 +72,14 @@ public sealed record GetMaterialReturnReportQuery(Guid? KitchenId, DateOnly? Fro
 /// <summary>K10/R7. Every count kitchen-scoped except none - this module has no org-wide-by-design
 /// exemption the way Inventory's own dashboard needs one for `NeedsDueThisPeriod` (a Need carries
 /// no kitchen of its own; nothing here has that shape).</summary>
-public sealed record KitchenDashboard(int PendingDeliveries, int MealsExpiringSoon, int ExpiredMealsNotWrittenOff, int OpenRequests, int ExpiredRawMaterialLots);
+public sealed record KitchenDashboard(
+    int PendingDeliveries, int MealsExpiringSoon, int ExpiredMealsNotWrittenOff, int OpenRequests, int ExpiredRawMaterialLots,
+    IReadOnlyList<ExpiredMaterialQty> ExpiredRawMaterials);
+
+/// <summary>KFIX-1/F9 - the review's own gap: the dashboard named a LOT count
+/// (<see cref="KitchenDashboard.ExpiredRawMaterialLots"/>) where R7 asked for quantities per
+/// product. Additive, appended last on <see cref="KitchenDashboard"/> - the lot count's own
+/// meaning is unchanged.</summary>
+public sealed record ExpiredMaterialQty(Guid ProductId, decimal Quantity);
 
 public sealed record GetKitchenDashboardQuery(Guid? KitchenId) : IQuery<KitchenDashboard>;

@@ -2744,9 +2744,138 @@ so the debt does not spread to the new module.
     (R11's own convention, which Kitchen's own code follows throughout). The owner chose to branch
     `kitchen` without landing these follow-ups; they remain open for whichever future session picks
     them up.
+  - **KFIX-1/F10: reports that group or join load all matching rows and page in memory** (the K10
+    EF-translation fix, materialize-then-order) - correct, but O(n) per page. Acceptable at the
+    association's scale; recorded as known debt, not fixed.
+  - **KFIX-1/F11: a confirmed meal distribution cannot be reversed** - `CancelMealDistribution` is
+    Draft-only, matching every other confirmable document's own "nothing to reverse once confirmed"
+    shape in this module. No plan decision exists either way; recorded as a real, disclosed gap.
 
 **The Kitchen module plan is complete as of this session: K0-K10 (12 sessions counting K6b), every
 exit criterion verified live and quoted in `PROGRESS.md`.**
+
+## KFIX-1 corrections to the plan, made while building it
+
+A dedicated implementation review of K0-K10 (`KITCHEN-IMPLEMENTATION-REVIEW.md`, kept in
+`docs/`) found 13 real defects - the most serious a real allocation bug in
+`ConfirmMealDistribution` producing false `409 InsufficientStock` whenever several lines of a
+distribution share a meal (the normal case for Beneficiaries mode, not an edge case), and a
+missing read endpoint that blocked manual meal waste outright. All 13 are fixed in this one
+corrections session (`KITCHEN-FIX-PLAN.md`, same folder), against the same catalog (153) and the
+same role counts - no new permissions.
+
+- **F1/F13 - `ConfirmMealDistribution.cs`'s allocation snapshot never decremented between
+  lines.** `batchRows` (the one-time query) was re-filtered per line with no in-memory update, so
+  two lines sharing a meal could both be allocated against the same units - the real conditional
+  decrement then caught the resulting over-commitment as a false `InsufficientStock`, even when
+  total stock across the meal's batches was enough. Fixed with a mutable `remaining` dictionary
+  (floored, F5's own defence), decremented after each line allocates and before the next line
+  runs; `MealBatchAllocator` itself stays untouched and pure. The class-level and inline
+  "concurrency backstop" comments were also wrong about WHEN the `FOR UPDATE` lock releases
+  (`DomainEventDispatchDecorator` holds it for the whole transaction, never mid-handler) -
+  corrected, and reworded to stop short of implying over-commitment could go "uncaught": the
+  conditional decrement always catches it and fails the whole command closed; it is a backstop
+  for a genuine remaining edge case, not a description of a real hole.
+- **F2 - `MealBatch` had no read endpoint at all before this session**, which meant manual meal
+  waste (`POST /api/meal-waste`, needs a `MealBatchId` nothing returned) was unusable, and the
+  kitchen had no way to see "meals on hand". `GET /api/meal-batches`/`GET /api/meal-batches/{id}`
+  added, gated on the existing `Kitchen.Stock.View` (no new permission), scoped through the
+  `ApplyKitchenScope`/`EnsureKitchenInScopeAsync` overloads that already existed for `MealBatch` -
+  zero new AMS0002 pragmas. `ProductionOrderDetail` gained an additive `MealBatchId` (null until
+  Produced; `MealBatches.ProductionOrderId` is unique, K1).
+- **F3 - five report date filters used naive UTC midnight instead of Cairo local midnight**,
+  reintroducing the INV-FIX-4/B7 bug class: `GetConsumptionReportHandler`, `RequestReports.cs`,
+  `ReturnReports.cs`, and both handlers in `WasteReports.cs`. All five now route through
+  `OrganizationCalendar.LocalDayStartUtc`. **Every Kitchen report date-range filter on a UTC
+  column goes through `OrganizationCalendar.LocalDayStartUtc` - no exceptions.**
+- **F8 - material write-off/return reports filtered on the header's `CreatedAtUtc` (when the
+  Draft was authored) instead of the confirmation instant.** Corrected to a per-document `EXISTS`
+  against `KitchenStockTransactions` (`SourceDocumentType`/`SourceDocumentId` matching, `TransactionDate`
+  bounded) - **deliberately an `EXISTS`, never a join**, since a document's own confirmation
+  writes one ledger row per LINE, not one per document; a join would have multiplied report rows
+  (verified live: a confirmed 2-line write-off produced exactly 2 report rows, both with and
+  without a date filter applied). `GetMealWasteReportHandler` is NOT touched by F8 - meal waste
+  confirms the instant it's created, so `CreatedAtUtc` was already the right column there; it
+  only got F3's `LocalDayStartUtc` swap.
+- **F4 - "generate shortage request" had no idempotency guard**, so a retried or double-clicked
+  call created a duplicate Draft `MaterialRequest` for the same plan. Fixed three ways: an
+  application-level check (`409 Plan.ShortageRequestExists` when a Draft/Submitted/PartiallyIssued
+  request already points at the plan); a shortfall adjustment subtracting quantities already in
+  transit (Pending `KitchenDelivery` lines for the kitchen, the same "in transit" definition
+  `GetKitchenDashboard.cs` already uses); and **the actual guarantee, a partial unique index
+  declared in the EF model** (`MaterialRequestConfiguration.cs`'s `IX_MaterialRequests_SourcePlanId_Live`,
+  `HasFilter` on `"SourcePlanId" IS NOT NULL AND "Status" IN (1,2,3)`), alongside the table's own
+  existing plain, unnamed `SourcePlanId` index - each index kept its own explicit name, the N1
+  `Beneficiaries.NationalId` lesson for not letting EF collapse two indexes on the same column
+  into one. Migration `KitFix1ShortageRequestIndex`, scaffolded FROM the model change (`dotnet ef
+  migrations has-pending-model-changes` confirmed clean afterward, not just "the SQL ran"). A
+  23505 on that index is caught explicitly and mapped to the same `Plan.ShortageRequestExists` -
+  Postgres aborts the whole transaction on the violation, the handler returns the failure
+  `Result` with no second `SaveChangesAsync`, and `DomainEventDispatchDecorator` rolls the ambient
+  transaction back on that `Result.Failure` - no partial write survives either path. Verified
+  live: two genuinely concurrent `generate-request` calls against the same shortfall produced one
+  `200` and one `409`, exactly one live request in psql afterward.
+- **F6 - a Draft material request could not be cancelled or removed**, only Submitted - K9's own
+  auto-generated shortage requests could pile up with no way to discard an abandoned one.
+  `CancelMaterialRequestHandler`'s guard widened to accept Draft or Submitted; PartiallyIssued
+  still only goes through `Close`. **Kept the `Request.NotSubmitted` code** rather than adding a
+  new one (the underlying fact - an early-stage request can be discarded - is the same, just
+  widened), with an updated message in both resx files.
+- **F12 - `MaterialWriteOff` had no Cancel at all**, only Draft-then-Confirm. Added
+  `PUT /api/material-write-offs/{id}/cancel`, Draft-only, gated on the existing
+  `Kitchen.MaterialWriteOffs.Create` (discarding a draft counts as editing it - N8's own
+  no-dedicated-`.Update`-permission asymmetry, same reasoning as every other document type in this
+  module). `DocumentStatus.Cancelled` (byte 3) was already a legal, unconstrained value for this
+  table before this session - confirmed by reading the migration and configuration directly, not
+  assumed; no CHECK constraint needed changing.
+- **F5 - meal-waste quantity was unbounded `decimal`, matching meal distribution's own `int`
+  allocation rows.** A fractional waste (e.g. `2.5`) could leave a batch's `RemainingQty`
+  fractional, which the `(int)` cast in `ConfirmMealDistribution` would then silently truncate or
+  throw on. **Implemented as a handler-level `Result` check
+  (`MealWasteErrors.QuantityMustBeWhole`), deliberately not a literal `FluentValidation` rule the
+  way the fix plan's own prose first suggested** - `ValidationDecorator.CreateValidationError`
+  always uses the failing property's name as `Error.Code`, never a custom code, so a resx entry
+  keyed to a custom validator code would be silently unreachable. Every other "quantity must be
+  whole/integer" check in this module (`MealErrors.QuantityMustBeInteger`,
+  `RequestErrors.QuantityMustBeInteger`) is already a handler-level check for exactly this reason;
+  this fix matches that established, working pattern instead of introducing a second, broken one.
+- **F7 - inactive meals were accepted in every line-adding/order-generating path, with one
+  correction to the fix plan's own original scope.** `ProductionErrors.MealInactive` (already
+  declared, already in both resx files - no new error) is now checked in `AddProductionPlanLine`
+  and, per-line, in `GenerateProductionOrders` (`CreateProductionOrder` already had this check,
+  confirmed by reading the file - no change needed there). **`AddMealDistributionLine`
+  deliberately gets NO equivalent check, correcting the fix plan's own literal wording**: a meal
+  already cooked into a real `MealBatch` must stay distributable even after its recipe is
+  deactivated, or real physical food is stranded until it expires into waste - worse than the gap
+  F7 originally flagged. The inactive-meal rejection belongs upstream, at the point a FUTURE cook
+  is planned, never at the point an already-produced batch is handed out. Verified live: produced
+  a batch, deactivated its meal, distributed from that batch anyway - `204`.
+- **F9 - the dashboard's `ExpiredRawMaterialLots` was a lot count where R7 originally asked for
+  quantities per product.** Added `IReadOnlyList<ExpiredMaterialQty> ExpiredRawMaterials`
+  (additive, appended last on `KitchenDashboard`) - the same expired-stock predicate, grouped by
+  product and summed instead of counted. `ExpiredRawMaterialLots`'s own meaning is unchanged.
+
+**Verified by hand against a live boot, not reasoned** - every finding above was proved live
+(request/response/psql quoted in `PROGRESS.md`'s own KFIX-1 entry), including a from-scratch
+re-proof of F1/C4 on a fresh `ams_modular_fresh` bring-up. Catalog stayed at 153, every role's
+claim count unchanged, `\dt kit.*` stayed at 25 tables, and the migration count for this session
+is exactly one (`KitFix1ShortageRequestIndex`).
+
+**A real gotcha found while re-proving K8's own "expired batch can't be distributed" claim,
+worth recording generally:** `MealExpiryWriteOffJob._lastRunAt` starts at `DateTimeOffset.MinValue`,
+so the job's FIRST tick after boot always runs regardless of the configured
+`Kitchen:MealExpiryJobIntervalMinutes` value - only a SECOND run within the interval is actually
+throttled. Overriding the interval to a large value (this file's own K8-era proof note suggested
+this as one of two options) does NOT prevent the job's first sweep from zeroing a freshly-expired
+test batch moments after boot, re-creating exactly the ambiguity K8's own proof already flagged
+("the job had already zeroed that batch"). The reliable way to get a job-independent proof is the
+OTHER option, `BackgroundLoops:Enabled=false` (`BuildingBlocks.BackgroundLoops`), which stops the
+loop from ever ticking at all - used for this session's own clean re-proof. Note this also stops
+`OutboxProcessor` in the same boot, so a proof needing both a job-independent window AND real
+outbox delivery in the same session needs two separate boots, not one.
+
+**The Kitchen module plan, including this corrections session, is complete: K0-K10 + K6b + KFIX-1,
+13 sessions total.**
 
 ## Commands
 

@@ -17,4 +17,10 @@ internal static class PlanErrors
     /// again would do nothing.</summary>
     public static readonly Error NothingToGenerate = Error.Conflict(
         "Plan.NothingToGenerate", "Every line in this plan already has a live production order; there is nothing to generate.");
+
+    /// <summary>KFIX-1/F4: this plan already has a live (Draft/Submitted/PartiallyIssued)
+    /// generated request - the partial unique index
+    /// <c>IX_MaterialRequests_SourcePlanId_Live</c> is what "live" means at the database layer.</summary>
+    public static readonly Error ShortageRequestExists = Error.Conflict(
+        "Plan.ShortageRequestExists", "This plan already has an open shortage request; cancel it before generating another.");
 }

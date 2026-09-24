@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Validation;
 using FluentValidation;
@@ -34,14 +35,15 @@ internal sealed class GetRequestFulfilmentReportHandler(KitchenDbContext db, IKi
             requests = requests.Where(r => r.KitchenId == kitchenId);
         }
 
+        // KFIX-1/F3: Cairo local midnight, not naive UTC midnight.
         if (query.FromDate is { } fromDate)
         {
-            requests = requests.Where(r => r.CreatedAtUtc >= fromDate.ToDateTime(TimeOnly.MinValue));
+            requests = requests.Where(r => r.CreatedAtUtc >= OrganizationCalendar.LocalDayStartUtc(fromDate));
         }
 
         if (query.ToDate is { } toDate)
         {
-            requests = requests.Where(r => r.CreatedAtUtc < toDate.AddDays(1).ToDateTime(TimeOnly.MinValue));
+            requests = requests.Where(r => r.CreatedAtUtc < OrganizationCalendar.LocalDayStartUtc(toDate.AddDays(1)));
         }
 
         // H17/N9/INV-FIX-4's own caution: materialize the raw joined rows first, then order/page

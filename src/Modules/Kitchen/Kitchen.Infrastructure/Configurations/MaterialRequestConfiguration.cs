@@ -26,6 +26,16 @@ internal sealed class MaterialRequestConfiguration : IEntityTypeConfiguration<Ma
         // a plan is never hard-deleted (BR-007).
         builder.HasIndex(r => r.SourcePlanId);
 
+        // KFIX-1/F4: a second, named, partial unique index on the SAME column - giving it its own
+        // explicit name is what keeps EF from collapsing the two into one (N1's own
+        // Beneficiaries.NationalId lesson for this exact shape). "Live" means Draft(1)/
+        // Submitted(2)/PartiallyIssued(3) - at most one such request may ever point at the same
+        // plan; GenerateShortageRequestHandler checks this in application code first and catches
+        // the 23505 as a race backstop for the concurrent-click case.
+        builder.HasIndex(r => r.SourcePlanId, "IX_MaterialRequests_SourcePlanId_Live")
+            .IsUnique()
+            .HasFilter("\"SourcePlanId\" IS NOT NULL AND \"Status\" IN (1,2,3)");
+
         builder.Property<uint>("xmin").IsRowVersion();
     }
 }

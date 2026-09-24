@@ -73,6 +73,14 @@ internal sealed class GenerateProductionOrdersHandler(KitchenDbContext db, IKitc
                 return Result.Failure<IReadOnlyList<Guid>>(PlanErrors.MealNotFound);
             }
 
+            // KFIX-1/F7: all-or-nothing across the batch, matching this handler's existing
+            // all-or-nothing shape for a missing meal - generating orders for a FUTURE cook
+            // against a deactivated recipe is rejected, the same reasoning as AddProductionPlanLine.
+            if (!meal.IsActive)
+            {
+                return Result.Failure<IReadOnlyList<Guid>>(ProductionErrors.MealInactive);
+            }
+
             string number = await DocumentNumbering.NextAsync(db, "kpo_number_seq", "KPO", 6, ct);
             var order = ProductionOrder.Create(number, plan.KitchenId, line.MealId, line.Id, line.PlannedServings);
             db.ProductionOrders.Add(order);

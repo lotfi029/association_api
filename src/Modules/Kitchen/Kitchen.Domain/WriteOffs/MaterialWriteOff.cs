@@ -3,9 +3,9 @@ using SharedKernel;
 
 namespace Kitchen.Domain.WriteOffs;
 
-/// <summary>Plan §1. Draft then Confirm (K6) - no Cancel, matching
-/// <c>Inventory.Domain.Adjustments.StockAdjustment</c>'s own shape (there is nothing to reverse
-/// once waste is confirmed).</summary>
+/// <summary>Plan §1. Draft then Confirm (K6) - nothing to reverse once waste is Confirmed
+/// (matches <c>Inventory.Domain.Adjustments.StockAdjustment</c>'s own shape). KFIX-1/F12 added a
+/// Draft-only <see cref="Cancel"/> for discarding a draft that was never confirmed.</summary>
 internal sealed class MaterialWriteOff : Entity, IAuditable
 {
     private MaterialWriteOff()
@@ -48,6 +48,10 @@ internal sealed class MaterialWriteOff : Entity, IAuditable
         Status = DocumentStatus.Confirmed;
         ConfirmedByEmployeeId = confirmedByEmployeeId;
     }
+
+    /// <summary>KFIX-1/F12. The handler enforces the Draft-only guard externally, matching
+    /// <see cref="Confirm"/>'s own guard style - this setter carries no invariant of its own.</summary>
+    public void Cancel() => Status = DocumentStatus.Cancelled;
 
     public void MarkLinesChanged() => Touch();
 }

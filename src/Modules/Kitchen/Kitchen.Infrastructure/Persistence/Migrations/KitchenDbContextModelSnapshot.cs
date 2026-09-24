@@ -1048,6 +1048,10 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("SourcePlanId");
 
+                    b.HasIndex(new[] { "SourcePlanId" }, "IX_MaterialRequests_SourcePlanId_Live")
+                        .IsUnique()
+                        .HasFilter("\"SourcePlanId\" IS NOT NULL AND \"Status\" IN (1,2,3)");
+
                     b.ToTable("MaterialRequests", "kit");
                 });
 

@@ -17,10 +17,12 @@ internal sealed class CancelMaterialRequestValidator : AbstractValidator<CancelM
     public CancelMaterialRequestValidator() => RuleFor(c => c.Id).NotEmpty();
 }
 
-/// <summary>Kitchen.MaterialRequests.Cancel. Only a Submitted request can be cancelled (the
-/// plan's own rule) - by definition nothing has been issued against it yet, since the first
-/// issuance against a Submitted request moves it straight to PartiallyIssued, never leaves it
-/// Submitted.</summary>
+/// <summary>Kitchen.MaterialRequests.Cancel. KFIX-1/F6: a Draft or a Submitted request can be
+/// cancelled - a Draft has no line-management path of its own to discard it otherwise (K9's own
+/// auto-generated shortage requests could pile up with no way to remove one), and Submitted still
+/// carries the original rule, since by definition nothing has been issued against it yet (the
+/// first issuance against a Submitted request moves it straight to PartiallyIssued, never leaves
+/// it Submitted). PartiallyIssued still goes through <c>Close</c>, never this.</summary>
 internal sealed class CancelMaterialRequestHandler(KitchenDbContext db, IKitchenContext kitchenContext)
     : ICommandHandler<CancelMaterialRequestCommand>
 {
@@ -38,7 +40,7 @@ internal sealed class CancelMaterialRequestHandler(KitchenDbContext db, IKitchen
             return Result.Failure(scopeResult.Error);
         }
 
-        if (request.Status != MaterialRequestStatus.Submitted)
+        if (request.Status != MaterialRequestStatus.Draft && request.Status != MaterialRequestStatus.Submitted)
         {
             return Result.Failure(RequestErrors.NotSubmitted);
         }

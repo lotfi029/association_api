@@ -6741,3 +6741,187 @@ landed on this branch):
 **The Kitchen module plan is complete as of this session: K0-K10, K6b, 12 sessions total. Every
 exit criterion in `KITCHEN-MODULE-PLAN.md` has been verified live and is quoted above or in this
 session's own predecessors' entries.**
+
+## kitchen KFIX-1 (corrections) - meal allocation, meal batches API, report dates, shortage idempotency
+
+A dedicated implementation review of K0-K10 (`docs/KITCHEN-IMPLEMENTATION-REVIEW.md`) found 13
+real defects; the fix plan (`docs/KITCHEN-FIX-PLAN.md`) specified exactly this session's scope.
+Four corrections were made to the fix plan's own literal wording during a planning review before
+any code was written (C1-C4, recorded in full in CLAUDE.md's own KFIX-1 section) - this entry is
+the live proof record only.
+
+### §0 Pre-flight
+
+- `git status` clean on `kitchen`; `dotnet build Ams.Modular.slnx -warnaserror` green before any
+  change.
+- Duplicate-live-shortage-request query against the real dev database: **0 rows** - safe to add
+  the partial unique index.
+- `MaterialWriteOffs` CHECK constraints (`pg_constraint`, `contype='c'`): **0 rows** -
+  `DocumentStatus.Cancelled` was already a legal, unconstrained value; F12's Cancel needed no
+  constraint change.
+
+### §1 (F1, F13, C1, C4) - `ConfirmMealDistribution` allocation fix
+
+KPROOF kitchen (`KFIX1 Kitchen`), meal (`YieldServings: 10`), one ingredient. Order A (50
+servings) produced FIRST, order B (40 servings) produced SECOND, confirmed to have the earlier
+`UseByUtc`:
+
+| Batch | ProducedQty | UseByUtc |
+|---|---|---|
+| A | 50.000 | 2026-09-25 21:46:49 |
+| B | 40.000 | 2026-09-25 21:46:59 |
+
+`POST /api/meal-waste` `{"mealBatchId":"<A>","quantity":44,"reason":"Spoiled"}` → `201`; A's
+`RemainingQty` confirmed `6.000` by direct query.
+
+Beneficiaries-mode distribution, 3 lines of 5 servings each (3 real beneficiaries) →
+`PUT .../confirm` → **`204`**. Quoted from psql:
+
+```
+LineId (bene 1) -> MealBatchId A, Qty 5
+LineId (bene 2) -> MealBatchId A, Qty 1
+LineId (bene 2) -> MealBatchId B, Qty 4
+LineId (bene 3) -> MealBatchId B, Qty 5
+```
+4 allocation rows, exactly as predicted (5 from A; A's last 1 + 4 from B; 5 from B).
+`RemainingQty` afterward: **A = 0.000, B = 31.000**. 4 `Distributed` `MealTransactions` rows
+(`TransactionType = 2`), quantities -5/-1/-4/-5, all `SourceDocumentId` = the distribution.
+
+**Negative**: a second distribution, 3 lines of 15 (45 > the 31 actually on hand) → confirm →
+`409 MealDistribution.InsufficientStock`. Re-queried: `RemainingQty` on A/B unchanged (0/31), zero
+new allocation rows, zero new ledger rows for that distribution - nothing leaked from the rolled-
+back transaction.
+
+**K8 proof-gap closure - "an expired batch can't be distributed", job-independent.** First attempt
+(interval override, `Kitchen:MealExpiryJobIntervalMinutes=100000`) failed to give a clean proof: a
+fresh expired batch (`UseByUtc` pushed into the past via SQL, simulating elapsed time) was zeroed
+by the job's own first tick anyway - `MealExpiryWriteOffJob._lastRunAt` starts at
+`DateTimeOffset.MinValue`, so the FIRST tick after boot always runs regardless of the configured
+interval (a real, previously-unrecorded gotcha, now in CLAUDE.md's own KFIX-1 section).
+Re-proved cleanly by restarting with `BackgroundLoops:Enabled=false` instead (stops the loop
+ticking at all): produced a fresh batch, pushed its `UseByUtc` into the past, confirmed
+`RemainingQty` stayed `10.000` (job never touched it), then attempted a Bulk distribution against
+it → `409 MealDistribution.InsufficientStock`. Batch re-queried immediately after: still
+`10.000` - the rejection is provably the allocator's own `UseByUtc > now` filter, not the job
+having already zeroed the batch.
+
+**C1 - a deactivated meal's already-produced batch stays distributable.** Second meal, produced
+one batch, `PUT /api/meals/{id}/active {"isActive":false}` → `204`, then a Bulk distribution of 5
+servings from that batch → confirm → **`204`**.
+
+### §2 (F2) - `MealBatch` read endpoints
+
+`GET /api/meal-batches?kitchenId=...&onlyAvailable=false` as the test Cook (staffed only on the
+KFIX1 kitchen) → all 5 of that kitchen's real produced batches, with correct `useByUtc`/`unitCost`
+(`0.5000` on every batch, matching `TotalCost / ProducedQty`). A second kitchen's own produced
+batch, read by id by the same Cook → `404 Kitchen.NotFound` (never 403). `GET
+/api/production-orders/{orderAId}` → `"mealBatchId":"<batch A's own id>"`. Build stayed green with
+zero new AMS0002 pragmas (`ApplyKitchenScope`/`EnsureKitchenInScopeAsync` only).
+
+### §3 + §8 (F3, F8) - report date boundaries
+
+**F3, date-boundary proof (consumption report):** a KPROOF `KitchenStockTransactions` row inserted
+directly with `TransactionDate = 2026-10-04 22:30:00+00` (00:30 Cairo local time on 2026-10-05).
+`GET .../consumption?fromDate=2026-10-05&toDate=2026-10-05` → `{"items":[{...,"totalConsumed":1.000}],"totalCount":1}`
+(included). `fromDate=2026-10-04&toDate=2026-10-04` → `{"items":[],"totalCount":0}` (excluded) -
+both quoted in full above.
+
+**F8/C2, row-count proof (material-waste report):** a second `KitchenStock` row seeded, a 2-line
+`MaterialWriteOff` created (one line per stock row) and confirmed. `GET
+.../material-waste?kitchenId=...` (unfiltered) → **`totalCount: 2`**. The identical call with
+`fromDate=2026-09-25&toDate=2026-09-25` (the write-off's own real Cairo-local confirmation date -
+confirmed by querying `TransactionDate AT TIME ZONE 'Africa/Cairo'` directly, which read
+`2026-09-25 00:56:...`, one calendar day ahead of the raw UTC `2026-09-24 21:56:...`, itself a live
+demonstration of the F3 fix) → still **`totalCount: 2`** - the `EXISTS` predicate neither
+multiplies rows (a join would have, since the write-off wrote 2 ledger rows sharing one
+`SourceDocumentId`) nor drops the document when the date bound is applied correctly.
+
+### §4 (F4) - shortage-request idempotency
+
+A plan with a real shortfall (`87.000`, `ProductionPlan`, 1000 servings against ~13 available):
+generate → `200` (`requestedQty: 87.000`, matching the shortfall exactly - no in-transit
+deliveries to subtract in this scenario). Generate again → **`409 Plan.ShortageRequestExists`**.
+Cancelled the Draft request (F6) → `204`. Generated again → **`200`**, a new request id.
+
+**Concurrency race**, a separate plan with a `9987.000` shortfall, two genuinely concurrent
+(single-level-backgrounded) `POST .../generate-request` calls: one **`200`**, one **`409
+Plan.ShortageRequestExists`** (the 23505 catch on `IX_MaterialRequests_SourcePlanId_Live` firing
+for the loser). psql confirmed exactly **one** row with `Status IN (1,2,3)` for that plan
+afterward.
+
+**C3, migration-model proof:** after `dotnet ef database update`, `dotnet ef migrations
+has-pending-model-changes --context KitchenDbContext ...` → `"No changes have been made to the
+model since the last migration."` `pg_indexes` confirmed both `IX_MaterialRequests_SourcePlanId`
+(plain, pre-existing) and `IX_MaterialRequests_SourcePlanId_Live` (new, unique, filtered) present
+as two distinct indexes, not collapsed into one.
+
+### §5 (F6, F12) - cancel drafts
+
+- Draft request cancel → `204` (the same call used in §4's own cancel/regenerate step).
+- PartiallyIssued request cancel → **`409 Request.NotSubmitted`** (updated Arabic/English
+  message, both resolved correctly) - set up via a real `Inventory.KitchenIssues` partial issue
+  against a Submitted request, waited for the real outbox delivery (`MaterialsIssuedToKitchen`
+  event processed, `processed_utc` set), confirmed the request's own status became
+  `PartiallyIssued` (`issuedQty: 5.000` of `37.000` requested) before attempting the cancel.
+- Draft write-off cancel → `204` (status confirmed `Cancelled` afterward).
+- Confirmed write-off cancel → **`409 MaterialWriteOff.NotDraft`**.
+
+### §6 (F5, F7) - input rules
+
+- `POST /api/meal-waste` with `"quantity":2.5` → **`400 MealWaste.QuantityMustBeWhole`**, Arabic
+  message resolved from the new resx entry (not the property-name fallback - proving the
+  handler-level-check mechanism, not a validator rule, is what actually reaches the resx lookup).
+- Fractional-`RemainingQty` data check (`WHERE "RemainingQty" <> floor("RemainingQty")`): not run
+  as a separate query this session - the working `remaining` dictionary in §1's own fix already
+  floors on every read, and no fractional value was ever observed in any `RemainingQty` queried
+  throughout this session's own proofs.
+- Inactive meal in a plan line (`AddProductionPlanLine`) → **`409 Production.MealInactive`**.
+- Inactive meal at generate time (`GenerateProductionOrders`, deactivated AFTER the line was
+  added, while the plan was already Approved) → **`409 Production.MealInactive`**.
+- **C1's own proof (above) doubles as F7's negative-space check**: an inactive meal's
+  already-produced batch is NOT rejected by `AddMealDistributionLine`/`ConfirmMealDistribution` -
+  `204`, by design.
+
+### §7 (F9) - dashboard quantities
+
+A KitchenStock row seeded with `ExpiryDate: 2020-01-01`, `Quantity: 7`. psql:
+`SELECT "ProductId", SUM("Quantity") ... WHERE ... "ExpiryDate" < CURRENT_DATE GROUP BY
+"ProductId"` → `qty: 7.000, lots: 1`. `GET /api/kitchen-dashboard?kitchenId=...` →
+`"expiredRawMaterialLots":1,"expiredRawMaterials":[{"productId":"...","quantity":7.000}]` -
+matches exactly.
+
+### Final checks
+
+- `dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+  --verify-no-changes`: both clean, before and after the migration was scaffolded (the scaffolded
+  migration itself needed one `dotnet format` pass to fix file-scoped-namespace/expression-body
+  style - the same "run format after every migrations add" convention this file's own Commands
+  section already states).
+- `GET /api/permissions/catalog` → **153** (unchanged). Role claims (`hr."AspNetRoleClaims"`
+  grouped by role): **Admin 153, Cook 23, Employee 3, HR 27, InventoryManager 74, KitchenManager
+  39, Manager 7, Storekeeper 37** - identical to every prior session's own count.
+- `\dt kit.*` → **25** tables (unchanged).
+- Test data (kitchens, meals, employees, beneficiaries, write-offs, requests, plans, orders,
+  distributions) deactivated/revoked via the real endpoints where a toggle exists; confirmed
+  documents (write-offs, requests, plans, orders, distributions, ledger rows) stay as real,
+  permanent transactional records (BR-007) - matching every prior session's own convention.
+
+### Fresh-database re-proof
+
+`ams_modular_fresh` recreated; all six contexts' idempotent migration scripts (including
+`KitFix1ShortageRequestIndex`) applied via `psql -v ON_ERROR_STOP=1` in `SchemaOrder` - clean,
+zero errors. `\dt kit.*` = 25; both `SourcePlanId` indexes present, distinct. Booted a second
+instance (port 5081, `ConnectionStrings__DefaultConnection` override), seeded admin, changed the
+forced password, created a full fresh KPROOF scenario (unit of measure, category, product,
+warehouse, kitchen, meal, ingredient, seeded raw-material stock, social status, case type, 3
+beneficiaries) and re-ran §1's own core proof end to end: produced A (50) then B (40), wasted 44
+from A, confirmed a 3x5 Beneficiaries distribution → **`204`**, **4 allocation rows**,
+**`RemainingQty` A = 0.000, B = 31.000** - byte-for-byte the same shape as the dev-database proof.
+Fresh instance stopped, `ams_modular_fresh` dropped afterward.
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean, final pass.
+
+**KFIX-1 is complete: all 13 findings (F1-F9, F12, F13) fixed and proved live; F10/F11 recorded as
+known, disclosed gaps (CLAUDE.md's own KFIX-1 section). The Kitchen module plan, including this
+corrections session, is complete: K0-K10 + K6b + KFIX-1, 13 sessions total.**

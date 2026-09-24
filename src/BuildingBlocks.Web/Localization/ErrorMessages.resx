@@ -469,7 +469,7 @@
     <value>يجب أن يحتوي طلب المواد على بند واحد على الأقل قبل تقديمه.</value>
   </data>
   <data name="Request.NotSubmitted" xml:space="preserve">
-    <value>هذا الإجراء متاح فقط أثناء كون الطلب مُقدَّمًا.</value>
+    <value>يمكن إلغاء الطلب في حالة المسودة أو المُرسل فقط.</value>
   </data>
   <data name="Request.NotPartiallyIssued" xml:space="preserve">
     <value>لا يمكن إغلاق الطلب إلا أثناء كونه مصروفًا جزئيًا.</value>
@@ -648,6 +648,9 @@
   <data name="MealWaste.InsufficientStock" xml:space="preserve">
     <value>كمية الإهلاك تتجاوز الكمية المتبقية الحالية في هذه الدفعة.</value>
   </data>
+  <data name="MealWaste.QuantityMustBeWhole" xml:space="preserve">
+    <value>كميات الوجبات هي حصص كاملة.</value>
+  </data>
   <data name="Plan.NotFound" xml:space="preserve">
     <value>لم يتم العثور على خطة الإنتاج.</value>
   </data>
@@ -668,5 +671,8 @@
   </data>
   <data name="Plan.NothingToGenerate" xml:space="preserve">
     <value>كل بند في هذه الخطة لديه بالفعل أمر إنتاج قائم؛ لا يوجد ما يستدعي التوليد.</value>
+  </data>
+  <data name="Plan.ShortageRequestExists" xml:space="preserve">
+    <value>يوجد بالفعل طلب نقص مفتوح لهذه الخطة؛ يجب إلغاؤه قبل توليد طلب آخر.</value>
   </data>
 </root>

@@ -6,9 +6,12 @@ public sealed record ProductionOrderLineDetail(Guid Id, Guid ProductId, decimal 
 
 public sealed record ProductionOrderSummary(Guid Id, string Number, Guid KitchenId, Guid MealId, int Servings, DateOnly? ProductionDate, string Status);
 
+/// <summary><see cref="MealBatchId"/> is KFIX-1/F2 - additive, appended last. Null for an order
+/// that hasn't been Produced yet; at most one batch per order (K1's own unique
+/// <c>MealBatches.ProductionOrderId</c>).</summary>
 public sealed record ProductionOrderDetail(
     Guid Id, string Number, Guid KitchenId, Guid MealId, Guid? PlanLineId, int Servings, DateOnly? ProductionDate, string Status,
-    decimal TotalCost, decimal ValuedQty, decimal UnvaluedQty, IReadOnlyList<ProductionOrderLineDetail> Lines);
+    decimal TotalCost, decimal ValuedQty, decimal UnvaluedQty, IReadOnlyList<ProductionOrderLineDetail> Lines, Guid? MealBatchId);
 
 public sealed record GetProductionOrdersQuery(Guid? KitchenId, string? Status) : IQuery<IReadOnlyList<ProductionOrderSummary>>;
 
