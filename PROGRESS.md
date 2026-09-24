@@ -5635,3 +5635,75 @@ both clean.
 control on a new-module endpoint, and the CLAUDE.md/PROGRESS.md closing documentation), per the
 plan's own phase ordering. The plan is complete once Phase 5 lands.
 
+## split-sup-ben Phase 5 (final) - fresh database bring-up, frontend grep, AMS0001 proof, closing docs
+
+- **C1, fresh database bring-up**: created `ams_modular_fresh` and applied all five contexts in
+  `SchemaOrder` (`Shared`, `Hr`, `Inventory`, `Suppliers`, `Beneficiaries`). Design-time factories
+  don't honor a `ConnectionStrings__DefaultConnection` environment override (INV-FIX-7a/R5's own
+  finding, re-confirmed rather than assumed still true) - worked around by generating an idempotent
+  `dotnet ef migrations script 0 --context <X> -o <X>.full.sql` per context (needs no live
+  connection to run) and applying each via `docker exec -i ... psql < <X>.full.sql`, in order. All
+  five applied clean (`\dn`: `shared`/`hr`/`inv`/`sup`/`ben`; table counts 3/17/22/2/4, matching
+  every prior phase's own live count). Booted a second `dotnet run` instance
+  (`ASPNETCORE_ENVIRONMENT=Development`, `ASPNETCORE_URLS=http://localhost:5081`,
+  `ConnectionStrings__DefaultConnection` pointed at `ams_modular_fresh`) - the RUNNING APP'S OWN
+  configuration honors the same environment variable normally (a genuinely different mechanism
+  from the design-time tooling, confirmed rather than assumed identical); it booted, seeded (real
+  `INSERT INTO shared.audit_logs` statements logged during startup), and served requests.
+  - Catalog: **104** permissions. Role claims: **Admin 104, Storekeeper 31, InventoryManager 65**
+    (`HR 27`, `Employee 3`, `Manager 7` also present, unchanged) - all matching every prior phase's
+    own counts, now proven from a truly empty database rather than an incrementally-migrated one.
+  - Empty-state probes: `/api/suppliers` → `[]`; `/api/beneficiaries` → `[]`; `/api/social-statuses`
+    → `[]`; `/api/case-types` → `[]`; `/api/inventory/reports/supplier-catalogue`,
+    `/needs-fulfilment`, `/aid-value` → `{"items":[],"totalCount":0}`; `/api/inventory/dashboard`
+    → all-zero. `/api/needs` (no id, no beneficiary) → `405` - correct, not a bug: this route was
+    never mapped as a flat list (only `GET /api/needs/{id}` and
+    `GET /api/beneficiaries/{beneficiaryId}/needs` exist, matching the ORIGINAL Inventory-owned
+    shape from before the split, re-confirmed by reading `BeneficiaryEndpoints.cs` directly rather
+    than assumed missing).
+  - Old routes from a truly fresh boot: `/api/inventory/suppliers`, `/api/inventory/supplier-products/by-product/...`,
+    `/api/inventory/beneficiaries`, `/api/inventory/needs`, `/api/inventory/social-statuses`,
+    `/api/inventory/case-types` all `404` - the new routing shape holds from a cold start, not only
+    as a migration artifact carried over from the old one.
+  - Fresh instance stopped and `ams_modular_fresh` dropped after verification (scratch-database
+    convention, matching Phase 3/4's own scratch databases); the original dev server (`ams_modular`,
+    port 5080) restarted afterward for continuity.
+- **Frontend grep**: `D:\Freelance\Association\repos\association_web\src` has **zero** matches for
+  `/api/inventory/`, **zero** case-insensitive matches for the literal word `inventory` anywhere in
+  the tree, and **zero** matches for any of the 17 moved permission strings (`Inventory.Suppliers.*`
+  ×4, `Inventory.SupplierProducts.*` ×4, `Inventory.Beneficiaries.*` ×4, `Inventory.Needs.*` ×5).
+  Confirms this repo's own earlier N9/split-plan research finding: the Angular app has no Inventory
+  screens at all yet - this split has zero frontend impact, not a frontend impact this session
+  happened not to find.
+- **AMS0001 positive control**: removed `.RequirePermission(SuppliersPermissions.Suppliers.View)`
+  from `SupplierEndpoints.cs`'s `GET /api/suppliers` route (a new-module endpoint, not one carried
+  over from Inventory) - `dotnet build Ams.Modular.slnx -warnaserror` failed naming
+  `error AMS0001` at that exact file and line (`SupplierEndpoints.cs(22,9)`). Restored the call,
+  rebuilt: green again, confirmed by `git diff --stat` on the file showing no residual change.
+  Proves the analyzer protects a new-module endpoint exactly as it protects Inventory's own, not
+  just Inventory-registered projects (both `Suppliers.Application`/`Suppliers.Infrastructure` and
+  `Beneficiaries.Application`/`Beneficiaries.Infrastructure` carry the `Ams.Analyzers`
+  `OutputItemType="Analyzer"` reference, confirmed by reading all four `.csproj` files directly).
+- **CLAUDE.md closing section added** (`## split-sup-ben - Suppliers and Beneficiaries extracted
+  from Inventory`): the five-module list, `SchemaOrder`'s append-only shape, the Contracts-to-
+  Contracts cross-module-read pattern now exercised in both directions, the zero-cross-schema-FK
+  invariant (D-SPL-6/C8), the time-of-check gap inherent to a Contracts snapshot read (not new, now
+  crossing a module boundary), `AuditSaveChangesInterceptor`'s `EntityName` (`ClrType.Name`, simple
+  not qualified - unaffected by the namespace/assembly move) versus `Module` (the entity's own EF
+  schema, which DID change - a disclosed, real audit-continuity break in that one column only),
+  why `Module "Inventory"` and the `Inventory.` permission-string prefix both stay on the moved
+  declarations, the advisory lock's "reader after lock" rule now spanning two modules, the C3
+  migration layout, why the C2 schema diff is a separate proof from an HTTP-level probe, and the
+  design-time-factory connection-string limitation (re-confirmed this phase, not just cited from
+  INV-FIX-7a).
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx --verify-no-changes`
+both clean, checked again after restoring the AMS0001 probe file.
+
+**The split-sup-ben plan is complete as of this session: Phases 0-5, six phases total.** Suppliers
+and Beneficiaries are now real, independent modules (schemas `sup`/`ben`) with their own routes,
+contracts and migrations; Inventory reads both exclusively through Contracts interfaces; zero
+foreign keys cross the `inv`/`sup`/`ben` boundary; the advisory lock protecting `BeneficiaryNeeds`
+survived its move to its own schema, proven by repeating every Phase 1 concurrency proof against
+the new location. No push, no merge to `master` - that remains the owner's own call.
+

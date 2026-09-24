@@ -2183,6 +2183,113 @@ decisions.
   a future repo-wide change"), not a defect this phase should silently absorb into a broader
   parameterized-error-localization redesign.
 
+## split-sup-ben - Suppliers and Beneficiaries extracted from Inventory
+
+`SUPPLIERS-BENEFICIARIES-SPLIT-PLAN.md` (`D:\Freelance\Association\docs\`, decisions D-SPL-1..11)
+extracted two new modules from Inventory across six phases (0-5), branch `split-sup-ben`, one
+commit per phase. Pure extraction: error codes, response bodies, permission strings and business
+rules stayed byte-identical; only routes and schema location changed. Full phase-by-phase proof is
+in `PROGRESS.md`'s own Phase 0-5 entries; this section is what a later session needs without
+re-reading all of them.
+
+- **Five modules now, not four**: `Hr` (schema `hr`), `Inventory` (schema `inv`), `Suppliers`
+  (schema `sup`: `Suppliers`, `SupplierProducts`), `Beneficiaries` (schema `ben`: `Beneficiaries`,
+  `BeneficiaryNeeds`, `SocialStatuses`, `CaseTypes`, sequence `ben_number_seq`). Each of the two new
+  modules is four projects, same shape as every other module - `Suppliers.Domain`/`.Contracts`/
+  `.Application`/`.Infrastructure`, `Beneficiaries.*` the same.
+- **`ModuleDependencyOrder.SchemaOrder`** (`BuildingBlocks.Web`) is
+  `[shared, hr, inventory, suppliers, beneficiaries]` - `suppliers`/`beneficiaries` are APPENDED,
+  not inserted, because both are extracted FROM `inventory` (their own migrations move tables OUT
+  of `inv`), so `inventory` must always migrate first. This list is documentation only - nothing
+  reads it programmatically to sequence anything (confirmed by grep, Phase 0) - but it is still the
+  one order that will not fail loudly, since a `SET SCHEMA` targeting a not-yet-existing
+  schema/table fails outright.
+- **Cross-module reads for these two modules are Contracts-to-Contracts interfaces, implemented
+  `internal` in the owning module's own `.Infrastructure` and registered `Scoped`** -
+  `ISupplierDirectory`/`ISupplierCatalogue` (Suppliers.Contracts), `IProductDirectory`
+  (Inventory.Contracts), `IBeneficiaryDirectory`/`IBeneficiaryNeedReader` (Beneficiaries.Contracts).
+  A consumer references only the OWNING module's `.Contracts` project - never its
+  `.Infrastructure`/`.Application` - the same shape this file's own "Cross-module reads" rule
+  already required; this split is simply the first place two modules besides Hr/Inventory exercise
+  it in both directions (`Suppliers.Application` → `Inventory.Contracts` and
+  `Inventory.Application` → `Suppliers.Contracts`/`Beneficiaries.Contracts`, all Contracts-only).
+- **No foreign key crosses `inv`/`sup`/`ben` schema boundaries, by design (D-SPL-6)** - every
+  dropped cross-schema FK is replaced by an existence check through the contract interface above
+  (`GetAsync(ids)` returning what actually exists), never a database-enforced constraint. Verified
+  after every phase with a `pg_constraint`/`pg_namespace`/`pg_class` query (C8) confirming 0 rows
+  where the two sides' schemas differ and both are in `(inv, sup, ben)`.
+- **A Contracts existence/active check is a snapshot read through a DIFFERENT module's own
+  `DbContext` (a separate connection), not a query joined into the caller's own transaction** - the
+  same time-of-check gap any check-then-act pattern has, just now crossing a module boundary
+  instead of staying inside one `DbContext`. Nothing in this split makes it worse (the original,
+  single-module code had an equivalent gap between its own existence check and the eventual write),
+  but a future reviewer should not assume a Contracts read is transactionally consistent with the
+  writer's own in-flight transaction - it never is. Matches Phase 0's own established finding for
+  what these checks actually enforce: existence only, never `IsActive` (a receipt against an
+  inactive supplier, or a need against an inactive product, both still succeed - the corresponding
+  `IsActive` rejection, where one exists at all, fires at CONFIRM time, not at create).
+- **`AuditSaveChangesInterceptor`'s `EntityName` is `entry.Metadata.ClrType.Name` - the simple CLR
+  type name, never the namespace-qualified one** - moving `Supplier`/`Beneficiary`/etc. into a new
+  namespace and assembly changed neither the class name nor its audit trail's `EntityName`; old and
+  new audit rows for the same entity type read identically on that column. `Module` (the entity's
+  EF schema) DID change for these entities' own rows going forward - a pre-split `Supplier` audit
+  row reads `Module: "inv"`, a post-split one reads `Module: "sup"` - a real, disclosed continuity
+  break in that one column, not a bug; nothing queries `AuditLog.Module` expecting it to be stable
+  across a schema move.
+- **`Module "Inventory"` stays on every moved permission declaration** (`SuppliersPermissions.cs`,
+  `BeneficiariesPermissions.cs`) - the permission catalog groups by this field, and Association's
+  own seeded role claims/existing tooling reference these strings already; changing the module tag
+  would be a breaking rename for zero benefit. The permission STRING itself keeps its `Inventory.`
+  prefix for the identical reason (this file's own "intentional divergences" table already
+  established this for the original Hr/Identity split).
+- **The advisory lock (`AdvisoryLock.AcquireXactAsync`, `BuildingBlocks.Persistence`) and
+  `BeneficiaryNeedLock.KeyFor` are genuinely cross-module now** - `Inventory.Application`'s
+  `ConfirmDistributionHandler` and `Beneficiaries.Application`'s `UpdateNeed`/`Pause`/`Resume`/
+  `Complete`/`Cancel` handlers all take the same `pg_advisory_xact_lock` key, computed identically
+  in both modules (the key is a pure function of the need's own Guid bytes - schema-agnostic,
+  re-verified by hand after the table moved to `ben`). **The "reader after lock" rule**: whatever
+  reads the locked row must run AFTER `AcquireXactAsync` returns, never before - proved for
+  `ConfirmDistributionHandler` specifically (C5, Phase 1 and re-proved in Phase 4 against `ben`) by
+  holding the lock in a raw session, mutating the row while it's held, and confirming a concurrent
+  caller blocks and then reads the POST-mutation value, not a value cached from before the lock was
+  taken. Reading through a Contracts interface that is `AsNoTracking` (as `IBeneficiaryNeedReader`
+  is) does not weaken this - `AsNoTracking` only means no second call reuses a stale identity-map
+  entry, it does not change when the one read after the lock happens.
+- **The C3 migration layout, used for both `SPLITSUP`/`InitialSup` and `SPLITBEN`/`InitialBen`**:
+  the OLD module's migration (`SPLITSUP`/`SPLITBEN`) contains ONLY `DropForeignKey` calls for
+  cross-boundary constraints on tables that stay behind - never a `DropTable`, since the tables
+  physically still exist in the old schema at the moment that migration runs. The NEW module's
+  migration (`InitialSup`/`InitialBen`) replaces its own scaffolded `CreateTable`/`CreateIndex`
+  calls wholesale with `EnsureSchema(...)` + `ALTER TABLE ... SET SCHEMA ...` per table (plus an
+  explicit `ALTER SEQUENCE ... SET SCHEMA` for a sequence that isn't column-owned, C7) + one final
+  `DROP CONSTRAINT` for the FK that pointed at a table outside the new schema (`Products`) - moving
+  data, never copying or dropping it. `Down()` always re-adds that one FK BEFORE moving tables back
+  - proved by deliberately downing in the wrong order once (Phase 3) and watching it fail exactly
+  where expected.
+- **Why the HTTP-level probe (`capture.sh`) alone is not enough, and C2 exists as a separate
+  proof**: a byte-identical JSON response only proves the API's OBSERVABLE BEHAVIOR is unchanged -
+  it says nothing about whether the hand-edited `SET SCHEMA`-based migration produced a schema
+  shape byte-for-byte identical to what an ordinary from-scratch `CreateTable` migration would have
+  produced (column order, index names, constraint definitions). C2 closes that gap directly: script
+  the ORIGINAL scaffolded migration, apply it to a scratch database seeded from a real schema-only
+  dump, apply the REAL hand-edited migration to the actual dev database, `pg_dump -s` both and
+  `diff` them. Every difference found this way (Phase 4: a column-order difference from a later
+  `ALTER TABLE ADD COLUMN` migration; a sequence present only where it was actually moved) was
+  read against the actual migration history and explained, never assumed harmless.
+- **Design-time factories don't honor a `ConnectionStrings__DefaultConnection` environment
+  override** (INV-FIX-7a/R5's own finding, re-confirmed in Phase 5) - every
+  `IDesignTimeDbContextFactory` in this repo hard-codes the real dev connection string by design
+  (their own doc comments: design-time only, never used at runtime). A scratch-database migration
+  needs either a schema-only `pg_dump -s` + hand-applied SQL (Phase 3/4's own C2 method) or an
+  idempotent `dotnet ef migrations script 0 --context <X> -o out.sql` per context, applied via
+  `psql` directly - never `dotnet ef database update` pointed at a scratch database through an
+  environment override, which silently targets the real dev database instead. The running Api's
+  OWN runtime configuration (not the design-time tooling) DOES honor the same environment variable
+  normally - Phase 5's fresh-database bring-up (`ams_modular_fresh`) booted a second `dotnet run`
+  instance with `ConnectionStrings__DefaultConnection` and `ASPNETCORE_ENVIRONMENT=Development` set
+  in the environment and it connected correctly; the two mechanisms (design-time tooling vs. the
+  running app) are genuinely different and were not assumed to behave the same way twice.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`
