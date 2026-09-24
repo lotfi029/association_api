@@ -19,10 +19,17 @@ public static class PagingRules
     /// authorized for it.</summary>
     public const int MaxExportPageSize = 5000;
 
+    /// <summary>INV-FIX-7/R14. The largest `Page` value that can never make `page * pageSize`
+    /// overflow `int` for ANY valid page size up to <see cref="MaxExportPageSize"/> (the largest
+    /// any caller can ever pass) - every list/report handler composes `Skip(page * pageSize)`
+    /// directly, and an overflowed negative offset reaches Postgres as a real, predicted 500
+    /// rather than a validation 400.</summary>
+    public const int MaxPage = int.MaxValue / MaxExportPageSize;
+
     public static void ApplyPagingRules<T>(
         this AbstractValidator<T> validator, Expression<Func<T, int>> pageSelector, Expression<Func<T, int>> pageSizeSelector)
     {
-        validator.RuleFor(pageSelector).GreaterThanOrEqualTo(0);
+        validator.RuleFor(pageSelector).InclusiveBetween(0, MaxPage);
         validator.RuleFor(pageSizeSelector).InclusiveBetween(1, MaxPageSize);
     }
 
@@ -32,8 +39,8 @@ public static class PagingRules
     public static void ApplyExportAwarePagingRules<T>(
         this AbstractValidator<T> validator, Func<T, int> pageSelector, Func<T, int> pageSizeSelector, Func<T, bool> exportSelector)
     {
-        validator.RuleFor(x => x).Must(x => pageSelector(x) >= 0)
-            .WithName("Page").WithMessage("'Page' must be greater than or equal to '0'.");
+        validator.RuleFor(x => x).Must(x => pageSelector(x) is >= 0 and <= MaxPage)
+            .WithName("Page").WithMessage($"'Page' must be between '0' and '{MaxPage}'.");
 
         validator.RuleFor(x => x).Must(x =>
         {

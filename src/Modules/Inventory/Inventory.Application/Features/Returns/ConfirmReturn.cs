@@ -52,6 +52,20 @@ internal sealed class ConfirmReturnHandler(InventoryDbContext db, IWarehouseCont
 
         if (stockReturn.Direction == ReturnDirection.FromBeneficiary)
         {
+            // INV-FIX-7/R13: lock the source distribution row BEFORE reading the returned-so-far
+            // history below - B4's own shape (lock first, read after) applied here. Without this,
+            // two concurrent return confirms against the SAME source distribution both read the
+            // pre-either-commit "already returned" sum under READ COMMITTED and both pass the cap
+            // check, together returning more than was ever distributed. `SourceDistributionId` is
+            // always set by the time a FromBeneficiary return has items (R7's own fix rejects
+            // adding a line without one), but the null check stays defensive rather than assumed.
+            if (stockReturn.SourceDistributionId is { } sourceDistributionId)
+            {
+                await db.Database
+                    .SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM inv.\"Distributions\" WHERE \"Id\" = {sourceDistributionId} FOR UPDATE")
+                    .ToListAsync(ct);
+            }
+
             foreach (IGrouping<Guid, StockReturnItem> group in items.GroupBy(i => i.ProductId))
             {
                 decimal totalDistributed = await db.DistributionItems

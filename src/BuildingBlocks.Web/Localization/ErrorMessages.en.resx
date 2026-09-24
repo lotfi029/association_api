@@ -160,6 +160,9 @@
   <data name="Receipt.BatchNumberRequired" xml:space="preserve">
     <value>Batch number and expiry date are required for a batch-tracked product.</value>
   </data>
+  <data name="Receipt.ReservedBatchNumber" xml:space="preserve">
+    <value>This batch number is reserved for non-batch-tracked products and cannot be used here.</value>
+  </data>
   <data name="Receipt.AlreadyMovedOn" xml:space="preserve">
     <value>Some of this receipt's stock has already moved on; cancellation is not possible. Use a stock adjustment instead.</value>
   </data>

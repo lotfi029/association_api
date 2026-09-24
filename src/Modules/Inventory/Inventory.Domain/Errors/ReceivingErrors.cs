@@ -27,6 +27,13 @@ internal static class ReceivingErrors
     public static readonly Error BatchNumberRequired = Error.BadRequest(
         "Receipt.BatchNumberRequired", "Batch number and expiry date are required for a batch-tracked product.");
 
+    /// <summary>INV-FIX-7/R12. <c>ProductBatch.UntrackedBatchNumber</c> ("(none)") is ADR-INV-003's
+    /// own reserved literal for the one implicit batch a non-batch-tracked product keys stock by -
+    /// a batch-tracked product's line must never use it, or its real batch would collide with (or
+    /// hide behind) that convention.</summary>
+    public static readonly Error ReservedBatchNumber = Error.BadRequest(
+        "Receipt.ReservedBatchNumber", "This batch number is reserved for non-batch-tracked products and cannot be used here.");
+
     public static readonly Error AlreadyMovedOn = Error.Conflict(
         "Receipt.AlreadyMovedOn", "Some of this receipt's stock has already moved on; cancellation is not possible. Use a stock adjustment instead.");
 

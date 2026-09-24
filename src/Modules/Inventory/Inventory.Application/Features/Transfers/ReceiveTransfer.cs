@@ -1,3 +1,4 @@
+using System.Globalization;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
@@ -19,7 +20,16 @@ internal sealed class ReceiveTransferValidator : AbstractValidator<ReceiveTransf
     public ReceiveTransferValidator()
     {
         RuleFor(c => c.Id).NotEmpty();
-        RuleForEach(c => c.Items).ChildRules(item =>
+
+        // INV-FIX-7/low: a JSON array can carry a literal null element ("items": [null]) even
+        // when the array itself is present - every rule below assumes a non-null item, so this
+        // guard runs first and rejects that shape with a clean 400 rather than letting a later
+        // property-selector or Select dereference a null and throw a NullReferenceException.
+        RuleFor(c => c.Items)
+            .Must(items => items is null || items.All(i => i is not null))
+            .WithMessage("Items must not contain a null entry.");
+
+        RuleForEach(c => c.Items).Where(i => i is not null).ChildRules(item =>
         {
             item.RuleFor(i => i.TransferItemId).NotEmpty();
             item.RuleFor(i => i.ReceivedQuantity).GreaterThanOrEqualTo(0);
@@ -29,7 +39,7 @@ internal sealed class ReceiveTransferValidator : AbstractValidator<ReceiveTransf
         // silently overwrite the first's in the handler's own ToDictionary call - rejected here
         // instead of surfacing as a confusing "one of your two lines was ignored".
         RuleFor(c => c.Items)
-            .Must(items => items is null || items.Select(i => i.TransferItemId).Distinct().Count() == items.Count)
+            .Must(items => items is null || items.Where(i => i is not null).Select(i => i!.TransferItemId).Distinct().Count() == items.Count(i => i is not null))
             .WithMessage("Items must not repeat the same TransferItemId.");
 
         RuleFor(c => c.DiscrepancyReason).MaximumLength(450);
@@ -172,8 +182,26 @@ internal sealed class ReceiveTransferHandler(InventoryDbContext db, IWarehouseCo
     /// Phase 4; this is a defensive bound on the composed text, not that cap).</summary>
     private static string BuildTransitLossReasonText(string transferNumber, string discrepancyReason, List<(StockTransferItem Item, decimal Shortfall)> shortfalls)
     {
-        string shortfallSummary = string.Join("; ", shortfalls.Select(s => $"{s.Item.ProductId}: -{s.Shortfall}"));
+        // INV-FIX-7/low: the invariant culture, not the request culture - this text is STORED
+        // (Adjustment.ReasonText), and an Arabic request culture's own decimal formatting (a
+        // different separator, or digit shapes) has no business leaking into a persisted value.
+        string shortfallSummary = string.Join("; ", shortfalls.Select(s => $"{s.Item.ProductId}: -{s.Shortfall.ToString(CultureInfo.InvariantCulture)}"));
         string text = $"Transit loss on {transferNumber}: {discrepancyReason} ({shortfallSummary})";
-        return text.Length <= 500 ? text : text[..500];
+        if (text.Length <= 500)
+        {
+            return text;
+        }
+
+        // INV-FIX-7/low: a plain text[..500] can land exactly between a surrogate pair (an emoji,
+        // or certain Arabic presentation forms) and produce an unpaired surrogate - invalid UTF-16
+        // that later throws or mangles on re-encoding. Back off one character when the cut point
+        // would split a pair.
+        int cut = 500;
+        if (char.IsHighSurrogate(text[cut - 1]) && char.IsLowSurrogate(text[cut]))
+        {
+            cut--;
+        }
+
+        return text[..cut];
     }
 }

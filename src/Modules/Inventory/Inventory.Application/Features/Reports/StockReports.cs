@@ -148,8 +148,12 @@ internal sealed class GetExpiringStockReportHandler(InventoryDbContext db, IWare
             .Where(x => query.SupplierId == null || x.b.SupplierId == query.SupplierId);
 
         int totalCount = await joined.CountAsync(ct);
+        // INV-FIX-7/R14: (ExpiryDate, BatchId) is not a unique ordering key on its own - the same
+        // batch can sit in more than one warehouse (two Stock rows joined to the identical
+        // ProductBatch row), which gave two joined rows an identical sort key and made paging
+        // over them non-deterministic (a row could be skipped or repeated across pages).
         List<ExpiringStockRow> items = await joined
-            .OrderBy(x => x.b.ExpiryDate).ThenBy(x => x.b.Id)
+            .OrderBy(x => x.b.ExpiryDate).ThenBy(x => x.b.Id).ThenBy(x => x.s.WarehouseId)
             .Skip(query.Page * query.PageSize).Take(query.PageSize)
             .Select(x => new ExpiringStockRow(x.b.Id, x.s.ProductId, x.s.WarehouseId, x.b.BatchNumber, x.b.ExpiryDate!.Value, x.s.Quantity))
             .ToListAsync(ct);

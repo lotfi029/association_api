@@ -4771,3 +4771,156 @@ the review's own word alone.
 `dotnet format Ams.Modular.slnx --verify-no-changes` both clean after every fix in this phase,
 including after the temporary R5 crash-test code was added and again after it was removed.
 
+## INV-FIX-7b - should-fix findings and low items from the same review
+
+- **R8 - `GlobalExceptionHandler` maps a BARE `PostgresException`, not only one wrapped in
+  `DbUpdateException`, and adds `40P01`/`40001` (deadlock/serialization) as a distinct
+  `Concurrency.Conflict` 409, separate from the unique-violation/optimistic-concurrency 409.**
+  Raw SQL and `ExecuteUpdateAsync`/`ExecuteDeleteAsync` throw the bare form; M6 (INV-FIX-1) only
+  ever pattern-matched the wrapped one. **Proved live**: a temporary, anonymous diagnostic route
+  (`GET /api/inventory/_diag/force-23505`, B3/N2 precedent, removed before this commit) ran
+  `db.Database.ExecuteSqlInterpolatedAsync` inserting a duplicate `Warehouses.Code` - a real,
+  uncaught bare `PostgresException` with `SqlState: "23505"` - and got `409 Conflict`, not the
+  generic `500` it would have gotten before this fix (confirmed the duplicate row itself never
+  persisted: `Warehouses` still had exactly one row with that code afterward). `40P01`/`40001`
+  were not separately force-triggered live (a real deadlock/serialization failure needs a harder
+  concurrent setup than a single raw insert) - verified by reading `GetPostgresSqlState`'s own
+  dispatch, which handles all three SQLSTATEs through the identical code path, only the response
+  `Title` differing for the two new ones. Named here as reasoned, not proved, per this session's
+  own discipline.
+- **R9 - `RefreshTokenHandler` catches `DbUpdateConcurrencyException` around the rotation save and
+  returns `401 Auth.InvalidRefreshToken`**, the same failure a stale/reused token already gets -
+  the xmin concurrency token (FIX-2) now has a real catch instead of surfacing as an uncaught 409
+  (post-R8) or, before R8, a bare 500. **Confirmed the Angular interceptor's own contract by
+  reading it, not assumed**: `auth.interceptor.ts`'s own `skipAuthHeader` branch never re-enters
+  refresh for a 401 from `/api/auth/refresh` itself, and `RefreshCoordinator.refresh()`'s own
+  `catchError` clears the token store on ANY error from that endpoint - a 401 here is already the
+  correct "sign in again" signal end to end, no frontend change needed. **Proved live**: logged in
+  once, fired two concurrent `POST /api/auth/refresh` calls with the IDENTICAL refresh token - one
+  `200` (a real, valid new token pair), one `401 Auth.InvalidRefreshToken`, exactly the proof the
+  plan named.
+- **R10 - the entitlement lock in `ConfirmDistributionHandler` moved to BEFORE the ownership-check
+  loop's own first tracked `BeneficiaryNeed` load**, not just before the entitlement guard where B4/C3
+  originally placed it. EF Core's identity map returns the SAME tracked instance to every later read
+  in the method once a need is loaded once; leaving the lock at its old position meant an
+  `UpdateNeed`/`ChangeNeedStatus` commit landing between the (unlocked) ownership check and the
+  (locked) entitlement guard would go unseen by the guard, which would then evaluate a stale
+  `RequiredQuantity`/`Status`. Chose "move the lock earlier" over "reload with `AsNoTracking` after
+  the lock" (the plan's own alternative) - moving it is strictly simpler and touches one call site,
+  not every later read. **Not separately force-raced live** (this narrow a window needs a paused
+  transaction mid-flight, not reachable through ordinary concurrent HTTP calls) - regression-checked
+  instead: every distribution confirm exercised for R2's own proofs ran against the NEW lock position
+  and succeeded correctly, so the reordering did not break the ordinary path. The race itself is
+  reasoned from the code (the identity-map behavior is a documented EF Core guarantee, not this
+  session's own inference), not independently reproduced.
+- **R11 - `AdjustmentReportRow` gained `TotalDifference` and `LineCount`**, computed per-page from
+  `StockAdjustmentItems` grouped by `AdjustmentId` (a second, narrow query against just that page's
+  own ids, not folded into the already-paged header query). Closes the H3/INV-FIX-3 gap this
+  session's own review named as unmet ("the adjustment report shows the loss quantity"). **Proved
+  live**: the two ordinary adjustments from R1's own proof showed `totalDifference: 1`/`lineCount: 1`
+  and `totalDifference: 2`/`lineCount: 1`; a real transit-loss adjustment (a genuine transfer
+  received short by 2 units, `ReceiveTransferHandler`'s own H3 mechanism) showed
+  **`totalDifference: -2`** - the exact review-named proof, not a synthetic value.
+- **R12 - three real gaps, all in supplier attribution, all proved live:**
+  - `ApplySupplierFilter(StockAdjustment)` now joins through `StockTransactions` (keyed by
+    `SourceDocumentType`/`SourceDocumentId`), not `StockAdjustmentItems` - an untracked-product line
+    has `BatchId` null (INV-FIX-2/C5(b)), which the old item-to-batch join could never match against
+    any supplier. Proved: an untracked-product adjustment that decremented FROM a real donor-owned
+    batch (Donor B) appeared under `?supplierId=<DonorB>` (`totalCount: 1`) and correctly did NOT
+    appear under `?supplierId=<DonorA>` (`totalCount: 0`, the batch it actually drew from was never
+    Donor A's) - the filter genuinely narrows, not matches everything.
+  - `ConfirmStockReceiptHandler.GetOrCreateReceivedBatchAsync` now includes `SupplierId` in the
+    tracked-batch conflict check - a batch number already held by one supplier, received again under
+    a DIFFERENT supplier, used to be silently credited to the first supplier's own batch. Proved: a
+    receipt from Donor B reusing Donor A's own existing batch number `L1` → `409
+    Batch.AttributesConflict`.
+  - A batch-tracked product's line can no longer use the reserved literal `"(none)"`
+    (`ProductBatch.UntrackedBatchNumber`) as its own batch number - new error
+    `Receipt.ReservedBatchNumber` (resx entries added, both languages). Proved: adding such a line to
+    a batch-tracked product's receipt → `400 Receipt.ReservedBatchNumber`.
+- **R13 - `ConfirmReturnHandler` locks the source distribution row (`FOR UPDATE`) before reading the
+  returned-so-far history**, the same B4 shape applied to the return side of the same class of race.
+  **Proved live**, exactly the plan's own scenario: one confirmed distribution of 10 units (single
+  donor, to avoid an unrelated batch-split complication), two Draft `FromBeneficiary` returns each
+  requesting 6 (together 12, exceeding the 10 distributed) - R7's own fix already rejects creating
+  the second return's line normally (it counts Draft returns too, a stricter check than R13's own
+  Confirmed-only history read), so the second line was inserted directly via SQL to isolate R13's
+  own mechanism from R7's. Firing both confirms concurrently: one `204`, one
+  `409 Return.ExceedsDistributedQuantity` - without the lock, both could plausibly have read "0
+  confirmed so far" and both succeeded, over-crediting 2 units of stock that were never returned.
+- **R14 - two paging edge cases:**
+  - `PagingRules`/`ApplyExportAwarePagingRules` cap `Page` at `int.MaxValue / MaxExportPageSize`
+    (`429496`) - `Skip(page * pageSize)` composed directly in every list/report handler previously had
+    no upper bound, so a large enough `page` overflowed `int` into a negative offset. Proved live:
+    `?page=11000000&pageSize=200` → `400`, naming the exact bound (`'Page' must be between '0' and
+    '429496'`), not the predicted `500`; ordinary paging (`page=0`) still `200` afterward.
+  - `expiring-stock`'s own ordering gained `.ThenBy(WarehouseId)` after `(ExpiryDate, BatchId)` - the
+    same batch can sit in more than one warehouse (two `Stock` rows joined to the identical
+    `ProductBatch` row), which gave two joined rows an identical sort key. Verified by reading the
+    query shape (confirmed the join is exactly `Stock` × `ProductBatches`, so a shared `BatchId`
+    across two `Stock` rows really does produce two identically-keyed joined rows) and confirming the
+    endpoint still returns `200`; not separately proved against a live two-warehouse-same-batch
+    fixture (none existed in this session's own test data, and building one added no further
+    confidence beyond the join-shape read).
+- **R15 - two stale doc comments corrected**: `GetInventoryDashboardHandler`'s own class doc comment
+  and `InventoryDashboard`'s own record doc comment (`ReportContracts.cs`) both said "every
+  count/value" is warehouse-scope-narrowed with no exception; `NeedsDueThisPeriod` is org-wide by
+  decision (a `BeneficiaryNeed` has no `WarehouseId` of its own), matching
+  `GetNeedsFulfilmentReportHandler`/`GetBeneficiaryDistributionHistoryHandler`'s own already-documented
+  reasoning. Text-only; no behavior changed.
+- **Low items, all addressed:**
+  - `ReceiveTransferValidator` rejects a null element inside `Items` (`"items": [null]`) with a clean
+    `400` before any later rule or the handler's own `Select` can dereference it and throw a
+    `NullReferenceException` - `RuleForEach(...).Where(i => i is not null)` skips null elements for
+    the per-item rules, and the duplicate-`TransferItemId` check filters them out explicitly too.
+  - `BuildTransitLossReasonText`'s 500-character truncation no longer splits a UTF-16 surrogate pair
+    - checks `char.IsHighSurrogate`/`IsLowSurrogate` at the cut point and backs off one character.
+  - The same method's shortfall numbers are formatted with `CultureInfo.InvariantCulture`, not the
+    request culture - this text is stored (`Adjustment.ReasonText`), and an Arabic request culture's
+    own decimal formatting has no business in a persisted value.
+  - `INVFIX2ImplicitBatchKeyAndAdjustmentBatch`'s own class doc comment now documents `Down()` as
+    one-way in practice (a real backfill/index conflict, not merely untested), matching FIX-2's own
+    `xmin` migration precedent for "kept for the model snapshot, not a safety claim".
+  - `InitialHr`'s own collation-drop `Down()` step gained a doc comment explaining why it has no
+    `CASCADE` and should not get one - Inventory's own `INVFIX5` migration shares the identical
+    collation object across 9 of its own columns, and Postgres has no "cascade past the columns that
+    use it" option for `DROP COLLATION` (`CASCADE` there drops the columns' own TABLES, strictly worse
+    than the current, correct failure). Documented as a real cross-module rollback ordering
+    constraint, not fixed by widening the `DROP`.
+  - **D2 behavior change, recorded rather than fixed (unchanged code, matching the review's own
+    "record only" framing)**: `InventoryRoleSeeder`'s own V2 marker finds `InventoryManager` by NAME
+    only - a role renamed before the V2 marker ran, or a custom role/per-employee override that
+    independently holds `Stock.ViewAllWarehouses`, does not get the automatic
+    `Warehouses.OperateAll` grant V2 gives the system-seeded role. An admin who renamed the seeded
+    role, or built an equivalent custom one, must grant `Warehouses.OperateAll` by hand after D2's
+    own read/write permission split.
+  - `EntitlementExceeded`'s own English-under-Arabic-request wording (a real, disclosed, deliberately
+    UNFIXED item per the review's own text: "consider resx format strings with `{0}` as a future
+    repo-wide change; that is the owner's call") - not touched this session, recorded here so it is
+    not silently forgotten.
+
+**Test data**: every fixture this session created (2 warehouses, 2 categories/units, 4 products, 2
+suppliers, 1 beneficiary + 1 need, several receipts/distributions/returns/adjustments/transfers) was
+removed via one consolidated raw-SQL transaction after all proofs above were run (`DistributionProofFiles`
+→ `StockReturnItems`/`StockReturns` → `DistributionItems`/`Distributions` → `StockAdjustmentItems`/
+`StockAdjustments` → `StockTransferItems`/`StockTransfers` → `StockReceiptItems` → `Stock` →
+`StockTransactions` [`TRUNCATE`, trigger disabled for the statement] → `ProductBatches` →
+`StockReceipts` → `BeneficiaryNeeds` → `Beneficiaries` → `SocialStatuses`/`CaseTypes` →
+`SupplierProducts` → `WarehouseKeepers` → `Products` → `Suppliers` → `ProductCategories` →
+`UnitsOfMeasure` → `Warehouses`) - confirmed empty afterward (`ContributionKinds` 3 and `Settings` 7,
+both permanent seeds, untouched; `AdjustmentApprovalThreshold` back at its original `"0"`). The one
+test employee this session created (`emp2fix7@example.com`) had its system access revoked via the
+real API (`POST .../access/revoke`, `204`), not hard-deleted, matching every prior session's own
+BR-007 convention. The scratch database used for R5's crash proof (`ams_fix7_scratch`) was dropped
+after that proof completed.
+
+**Final verification**: `dotnet build Ams.Modular.slnx -warnaserror` and
+`dotnet format Ams.Modular.slnx --verify-no-changes` both clean; role-claim counts (Admin 104,
+Storekeeper 31, InventoryManager 65) and the permission catalog (104) re-checked after cleanup,
+confirming it touched no seeded data.
+
+**INV-FIX-7 is complete: two commits (7a, 7b), every finding from the dedicated implementation
+review (R1-R15, all ✔ in that review) addressed - fixed and proved live where a live proof was
+reachable, or reasoned from the code with the reason named where it was not (R8's two SQLSTATEs,
+R10's own race window, R14's own warehouse-tie-break fixture).**
+

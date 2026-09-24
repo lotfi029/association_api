@@ -12,8 +12,15 @@ using SharedKernel;
 namespace Inventory.Application.Features.Reports;
 
 /// <summary>FR-DSH-001. Every count/value scope-narrowed to the caller's own kept warehouses,
-/// matching every list endpoint elsewhere in the module. First endpoint of its kind in this
-/// codebase - no aggregate-dashboard precedent existed in Hr to mirror.</summary>
+/// matching every list endpoint elsewhere in the module - EXCEPT <see cref="InventoryDashboard.NeedsDueThisPeriod"/>,
+/// which is org-wide by decision (INV-FIX-7/R15 corrects this doc comment, which previously said
+/// "every" without exception): a <c>BeneficiaryNeed</c> carries no <c>WarehouseId</c> of its own
+/// (N1's own shape), so its confirmed-distribution history necessarily spans every warehouse that
+/// ever served the beneficiary - the same reasoning <c>GetNeedsFulfilmentReportHandler</c>
+/// (<c>BeneficiaryReports.cs</c>) and <c>GetBeneficiaryDistributionHistoryHandler</c>
+/// (<c>Features/Distribution/GetDistributions.cs</c>) already document for themselves. First
+/// endpoint of its kind in this codebase - no aggregate-dashboard precedent existed in Hr to
+/// mirror.</summary>
 internal sealed class GetInventoryDashboardHandler(InventoryDbContext db, IWarehouseContext warehouseContext, TimeProvider timeProvider)
     : IQueryHandler<GetInventoryDashboardQuery, InventoryDashboard>
 {

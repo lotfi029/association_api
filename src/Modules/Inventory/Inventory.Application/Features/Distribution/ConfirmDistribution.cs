@@ -111,6 +111,26 @@ internal sealed class ConfirmDistributionHandler(InventoryDbContext db, IWarehou
             return Result.Failure(DistributionErrors.ProofRequired);
         }
 
+        // INV-FIX-7/R10: lock the distinct need rows, in id order, BEFORE the first tracked load of
+        // ANY need - moved up from just before the entitlement guard (B4/C3's original placement).
+        // The ownership-check loop right below this ALSO tracked-loads each need via
+        // FirstOrDefaultAsync; EF Core's identity map then returns that SAME tracked instance,
+        // unrefreshed, to every later read in this method (the reallocation loop's own need lookups
+        // included) - so locking any later than here left a window where an UpdateNeed/ChangeNeedStatus
+        // commit landing between the ownership check and the OLD lock position would have its
+        // change invisible to the entitlement guard, which evaluated stale RequiredQuantity/Status.
+        // FOR UPDATE inside this command's own ambient transaction (DomainEventDispatchDecorator)
+        // blocks a second confirm until the first commits or rolls back; id order (not
+        // distribution-line order) avoids a deadlock between two confirms that each touch an
+        // overlapping, differently-ordered set of needs.
+        Guid[] needIds = [.. items.Where(i => i.NeedId is not null).Select(i => i.NeedId!.Value).Distinct().OrderBy(id => id)];
+        if (needIds.Length > 0)
+        {
+            await db.Database
+                .SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM inv.\"BeneficiaryNeeds\" WHERE \"Id\" = ANY({needIds}) ORDER BY \"Id\" FOR UPDATE")
+                .ToListAsync(ct);
+        }
+
         // INV-FIX-1/H9/C11: re-check need ownership BEFORE re-allocating or re-verifying stock -
         // UpdateDistributionHeader can change BeneficiaryId after lines (and their NeedId) were
         // added, which previously went completely unchecked at confirm. Every item carrying a
@@ -254,22 +274,8 @@ internal sealed class ConfirmDistributionHandler(InventoryDbContext db, IWarehou
         // overrideExercised alone.
         List<DistributionEntitlementOverridden> overriddenEvents = [];
 
-        // B4/C3: lock the distinct need rows, in id order, BEFORE reading either the need itself
-        // or its confirmed history. Without this, two concurrent confirms against the same need
-        // both read under READ COMMITTED with nothing written to the need row - both see the same
-        // "remaining" and both succeed, oversubscribing the entitlement. FOR UPDATE inside this
-        // command's own ambient transaction (DomainEventDispatchDecorator) blocks a second
-        // confirm until the first commits or rolls back; id order (not distribution-line order)
-        // avoids a deadlock between two confirms that each touch an overlapping, differently-
-        // ordered set of needs.
-        Guid[] needIds = [.. items.Where(i => i.NeedId is not null).Select(i => i.NeedId!.Value).Distinct().OrderBy(id => id)];
-        if (needIds.Length > 0)
-        {
-            await db.Database
-                .SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM inv.\"BeneficiaryNeeds\" WHERE \"Id\" = ANY({needIds}) ORDER BY \"Id\" FOR UPDATE")
-                .ToListAsync(ct);
-        }
-
+        // INV-FIX-7/R10: the lock itself now runs much earlier - see the comment at this method's
+        // own first need read, right after the proof-of-receipt check.
         foreach (IGrouping<Guid, Domain.Distribution.DistributionItem> group in items.Where(i => i.NeedId is not null).GroupBy(i => i.NeedId!.Value))
         {
             BeneficiaryNeed? need = await db.BeneficiaryNeeds.FirstOrDefaultAsync(n => n.Id == group.Key, ct);

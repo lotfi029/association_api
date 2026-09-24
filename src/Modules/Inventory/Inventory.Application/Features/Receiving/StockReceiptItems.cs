@@ -2,6 +2,7 @@ using BuildingBlocks.Messaging;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Receiving;
+using Inventory.Domain.Batches;
 using Inventory.Domain.Errors;
 using Inventory.Domain.Products;
 using Inventory.Domain.Receiving;
@@ -88,6 +89,13 @@ internal sealed class AddStockReceiptItemHandler(InventoryDbContext db, IWarehou
             {
                 return Result.Failure<Guid>(ReceivingErrors.BatchNumberRequired);
             }
+
+            // INV-FIX-7/R12: "(none)" is ADR-INV-003's own reserved literal for the untracked
+            // implicit batch - a batch-tracked product must never be given it as a real batch number.
+            if (command.BatchNumber == ProductBatch.UntrackedBatchNumber)
+            {
+                return Result.Failure<Guid>(ReceivingErrors.ReservedBatchNumber);
+            }
         }
 
         var item = StockReceiptItem.Create(
@@ -165,6 +173,12 @@ internal sealed class UpdateStockReceiptItemHandler(InventoryDbContext db, IWare
             if (string.IsNullOrWhiteSpace(command.BatchNumber) || !hasExpiryPath)
             {
                 return Result.Failure(ReceivingErrors.BatchNumberRequired);
+            }
+
+            // INV-FIX-7/R12: same reserved-literal check as AddStockReceiptItemHandler.
+            if (command.BatchNumber == ProductBatch.UntrackedBatchNumber)
+            {
+                return Result.Failure(ReceivingErrors.ReservedBatchNumber);
             }
         }
 

@@ -2135,6 +2135,54 @@ gaps in earlier fixes (R6/R7), plus a role-seeding atomicity gap (R5). Full proo
   `ShelfLifeDays` and materialized before the arithmetic (never composed into the translated EF
   query itself - the same H17/N9 query-translation caution this file already names elsewhere).
 
+## INV-FIX-7b - should-fix findings and low items from the same review
+
+Full proofs are in `PROGRESS.md`'s own INV-FIX-7b entry; this section is the corrections and
+decisions.
+
+- **A second addition to Inventory's own non-handler-helper AMS0002 suppression list (R12)**:
+  `WarehouseScopeExtensions.ApplySupplierFilter(StockAdjustment, ...)` now joins `StockTransactions`
+  (a scoped type) to close the untracked-line gap that overload had - the join is a per-row
+  correlated check against an `AdjustmentId` the CALLER's own outer query already narrowed with
+  `ApplyWarehouseScope`, the same "caller already scope-checked this" shape as every other entry on
+  this list. Inventory's own non-handler-helper list is now 6 classes: `StockEngine`,
+  `StockTransactionWriter`, `LowStockJob`, `ExpiryAlertJob`, `ReturnableBatchResolver` (R7),
+  `WarehouseScopeExtensions` (this method only - every other method in that file reads no scoped
+  type and needs no suppression). Handler-class suppression count is unaffected (still whatever it
+  was before this phase).
+- **R9's fix was verified against the ACTUAL Angular frontend code, not assumed** -
+  `association_web/src/app/core/http/auth.interceptor.ts`'s own `skipAuthHeader` branch and
+  `association_web/src/app/core/auth/refresh-coordinator.ts`'s own `catchError` were both read
+  directly before writing the fix: a `401` from `/api/auth/refresh` itself is already the frontend's
+  own "sign in again" signal, end to end - no frontend change was needed alongside this backend fix.
+- **R10 chose "move the lock earlier" over the plan's own alternative ("reload with
+  `AsNoTracking` after the lock")** - simpler, one call site moved rather than every later read in
+  the method rewritten to re-fetch. Not independently force-raced live (the window is narrower than
+  what a client-side concurrent-request race reliably hits); the underlying mechanism (EF Core's
+  identity map returning the same tracked instance to every later read once a need is loaded once)
+  is a documented EF Core guarantee, not this session's own inference - see PROGRESS.md's own R10
+  entry for what WAS proved (every distribution confirm exercised elsewhere in this session's own
+  testing ran against the new lock position and succeeded correctly).
+- **R11's `AdjustmentReportRow` gained two new fields (`TotalDifference`, `LineCount`)** - a
+  breaking change to that contract's own shape for any consumer already reading it positionally
+  (none exist yet; the Angular app has no Inventory screens per this repo's own N9/split-plan
+  research). Computed per-page from a second, narrow query against just that page's own adjustment
+  ids - not folded into the already-paged header query itself.
+- **R12's three fixes are independent of each other and were each proved live separately** - the
+  supplier-filter fix, the tracked-batch supplier-conflict check, and the reserved-batch-number
+  rejection touch three different call sites (a report filter, a confirm-time batch match, an
+  add-item validation) with no shared code path between them.
+- **The D2 behavior change R14's own review named (renamed/custom roles don't get the automatic
+  `Warehouses.OperateAll` grant) is recorded, not fixed** - matching the review's own "record only"
+  framing for that specific item. An admin who renames the seeded `InventoryManager` role, or builds
+  a custom role/override that independently holds `Stock.ViewAllWarehouses`, must grant
+  `Warehouses.OperateAll` by hand; `InventoryRoleSeeder`'s own V2 marker only ever looks up
+  `InventoryManager` by name, once, and never again.
+- **`EntitlementExceeded`'s own English-under-Arabic-request wording stays unfixed, deliberately** -
+  the review's own text names this as the owner's call ("consider resx format strings with `{0}` as
+  a future repo-wide change"), not a defect this phase should silently absorb into a broader
+  parameterized-error-localization redesign.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

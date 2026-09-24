@@ -115,10 +115,26 @@ internal static class WarehouseScopeExtensions
             ? query
             : query.Where(t => db.StockTransferItems.Any(i => i.TransferId == t.Id && db.ProductBatches.Any(b => b.Id == i.BatchId && b.SupplierId == supplierId)));
 
+    // INV-FIX-7/R12: filters through the STOCK LEDGER (StockTransactions whose source document is
+    // this adjustment), not StockAdjustmentItems - an untracked product's own line has BatchId
+    // null (INV-FIX-2/C5(b)'s product-level counting), so joining item-to-batch directly silently
+    // dropped every untracked-product line from a supplier filter. Every line, tracked or not, does
+    // write at least one real StockTransaction with a real (never null) BatchId once confirmed
+    // (ApplyUntrackedProductCountAsync writes one per implicit batch actually touched), so the
+    // ledger sees what the line-to-batch join could not.
+    // AMS0002-exempt: this correlated subquery is keyed to `a.Id`, an individual StockAdjustment
+    // the CALLER's own outer query has already narrowed with ApplyWarehouseScope (every caller of
+    // this overload chains it first, matching this file's own established shape) - it can never
+    // surface a StockTransaction belonging to an adjustment outside the caller's scope, only ever
+    // confirm/deny a supplier match against one already in view.
+#pragma warning disable AMS0002 // a per-row correlated check against an already scope-narrowed adjustment id, not an independent scan - see comment above
     public static IQueryable<StockAdjustment> ApplySupplierFilter(this IQueryable<StockAdjustment> query, InventoryDbContext db, Guid? supplierId) =>
         supplierId is null
             ? query
-            : query.Where(a => db.StockAdjustmentItems.Any(i => i.AdjustmentId == a.Id && db.ProductBatches.Any(b => b.Id == i.BatchId && b.SupplierId == supplierId)));
+            : query.Where(a => db.StockTransactions.Any(t =>
+                t.SourceDocumentType == nameof(StockAdjustment) && t.SourceDocumentId == a.Id
+                && db.ProductBatches.Any(b => b.Id == t.BatchId && b.SupplierId == supplierId)));
+#pragma warning restore AMS0002
 
     public static IQueryable<StockReturn> ApplySupplierFilter(this IQueryable<StockReturn> query, Guid? supplierId) =>
         supplierId is null ? query : query.Where(r => r.SupplierId == supplierId);

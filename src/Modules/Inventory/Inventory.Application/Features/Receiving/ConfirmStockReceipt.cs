@@ -147,7 +147,17 @@ internal sealed class ConfirmStockReceiptHandler(InventoryDbContext db, IWarehou
         {
             bool expiryConflicts = item.ExpiryDate is { } expiry && existing.ExpiryDate is { } existingExpiry && expiry != existingExpiry;
             bool unitValueConflicts = item.UnitValue is { } unitValue && existing.UnitValue is { } existingUnitValue && unitValue != existingUnitValue;
-            if (expiryConflicts || unitValueConflicts)
+
+            // INV-FIX-7/R12: a tracked batch's own SupplierId is set once, from the FIRST receipt
+            // that created it, and never inherited-if-null the way Expiry/UnitValue are (a real
+            // receipt always names a real supplier - StockReceipt.SupplierId is a required Guid,
+            // never null on this path) - so a genuinely different supplier receiving the identical
+            // batch number is always a real conflict, never a caller who "didn't bother retyping
+            // it". Before this check, supplier B receiving a batch number supplier A already held
+            // was silently credited to supplier A's own existing batch.
+            bool supplierConflicts = existing.SupplierId != receipt.SupplierId;
+
+            if (expiryConflicts || unitValueConflicts || supplierConflicts)
             {
                 return Result.Failure<ProductBatch>(BatchErrors.AttributesConflict);
             }

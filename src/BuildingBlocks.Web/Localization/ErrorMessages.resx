@@ -171,6 +171,9 @@
   <data name="Receipt.BatchNumberRequired" xml:space="preserve">
     <value>رقم الدفعة وتاريخ الصلاحية مطلوبان للمنتج الذي يُتابع بالدفعات.</value>
   </data>
+  <data name="Receipt.ReservedBatchNumber" xml:space="preserve">
+    <value>رقم الدفعة هذا محجوز للمنتجات التي لا تُتابع بالدفعات ولا يمكن استخدامه هنا.</value>
+  </data>
   <data name="Receipt.AlreadyMovedOn" xml:space="preserve">
     <value>جزء من مخزون هذا الإذن قد تم صرفه بالفعل؛ لا يمكن الإلغاء. استخدم تسوية المخزون بدلاً من ذلك.</value>
   </data>

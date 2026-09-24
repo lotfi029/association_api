@@ -123,11 +123,29 @@ internal sealed class GetAdjustmentReportHandler(InventoryDbContext db, IWarehou
         }
 
         int totalCount = await adjustments.CountAsync(ct);
-        List<AdjustmentReportRow> items = await adjustments
+        var headers = await adjustments
             .OrderByDescending(a => a.AdjustmentNumber).ThenBy(a => a.Id)
             .Skip(query.Page * query.PageSize).Take(query.PageSize)
-            .Select(a => new AdjustmentReportRow(a.Id, a.AdjustmentNumber, a.WarehouseId, a.AdjustmentDate, a.Reason.ToString(), a.Status.ToString()))
+            .Select(a => new { a.Id, a.AdjustmentNumber, a.WarehouseId, a.AdjustmentDate, Reason = a.Reason.ToString(), Status = a.Status.ToString() })
             .ToListAsync(ct);
+
+        // INV-FIX-7/R11: TotalDifference/LineCount per adjustment, queried only for THIS page's
+        // own ids rather than joined into the header query itself - the header query is already
+        // paged and scoped/filtered; a second, narrow aggregate query is simpler than folding a
+        // GroupBy into the same paged query.
+        Guid[] pageIds = [.. headers.Select(h => h.Id)];
+        var totals = (await db.StockAdjustmentItems.AsNoTracking()
+            .Where(i => pageIds.Contains(i.AdjustmentId))
+            .GroupBy(i => i.AdjustmentId)
+            .Select(g => new { AdjustmentId = g.Key, TotalDifference = g.Sum(i => i.CountedQuantity - i.SystemQuantity), LineCount = g.Count() })
+            .ToListAsync(ct))
+            .ToDictionary(x => x.AdjustmentId, x => (x.TotalDifference, x.LineCount));
+
+        List<AdjustmentReportRow> items = [.. headers.Select(h =>
+        {
+            (decimal TotalDifference, int LineCount) total = totals.GetValueOrDefault(h.Id);
+            return new AdjustmentReportRow(h.Id, h.AdjustmentNumber, h.WarehouseId, h.AdjustmentDate, h.Reason, h.Status, total.TotalDifference, total.LineCount);
+        })];
 
         return Result.Success(new AdjustmentReportListPage(items, totalCount));
     }

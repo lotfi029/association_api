@@ -57,7 +57,14 @@ public sealed record AidValueRow(Guid CategoryId, decimal ValuedQuantity, decima
 public sealed record AidValueListPage(IReadOnlyList<AidValueRow> Items, int TotalCount);
 public sealed record GetAidValueReportQuery(DateOnly? FromDate, DateOnly? ToDate, Guid? CategoryId, Guid? WarehouseId, Guid? SupplierId, int Page, int PageSize, bool Export = false) : IQuery<AidValueListPage>;
 
-public sealed record AdjustmentReportRow(Guid AdjustmentId, string AdjustmentNumber, Guid WarehouseId, DateOnly AdjustmentDate, string Reason, string Status);
+/// <summary>INV-FIX-7/R11: <paramref name="TotalDifference"/> (sum of every line's own
+/// <c>Counted - System</c>) and <paramref name="LineCount"/> close the gap INV-FIX-3 disclosed and
+/// left open - the report previously carried no quantity at all, so H3's own transit-loss fix (a
+/// negative <c>TotalDifference</c>) was invisible here, verifiable only by querying
+/// <c>StockAdjustmentItems</c> directly.</summary>
+public sealed record AdjustmentReportRow(
+    Guid AdjustmentId, string AdjustmentNumber, Guid WarehouseId, DateOnly AdjustmentDate, string Reason, string Status,
+    decimal TotalDifference, int LineCount);
 public sealed record AdjustmentReportListPage(IReadOnlyList<AdjustmentReportRow> Items, int TotalCount);
 public sealed record GetAdjustmentReportQuery(DateOnly? FromDate, DateOnly? ToDate, Guid? WarehouseId, Guid? SupplierId, string? Reason, int Page, int PageSize, bool Export = false) : IQuery<AdjustmentReportListPage>;
 
@@ -84,7 +91,11 @@ public sealed record SupplierCatalogueListPage(IReadOnlyList<SupplierCatalogueRo
 public sealed record GetSupplierCatalogueReportQuery(Guid? SupplierId, string? SupplierType, Guid? CategoryId, Guid? ProductId, int Page, int PageSize, bool Export = false) : IQuery<SupplierCatalogueListPage>;
 
 /// <summary>FR-DSH-001. Scope-respecting: every count/value is narrowed to the caller's own
-/// warehouse scope, matching every list endpoint elsewhere.</summary>
+/// warehouse scope, matching every list endpoint elsewhere - EXCEPT <c>NeedsDueThisPeriod</c>,
+/// which is org-wide by decision (INV-FIX-7/R15: this doc comment previously said "every" with no
+/// exception). A <c>BeneficiaryNeed</c> has no <c>WarehouseId</c> of its own, so its history spans
+/// every warehouse that ever served the beneficiary - see
+/// <c>GetInventoryDashboardHandler</c>'s own doc comment.</summary>
 public sealed record InventoryDashboard(
     decimal TotalStockValue, int ProductsBelowMinimum, int BatchesExpiringSoon, int DistributionsThisMonth,
     int BeneficiariesServedThisMonth, int NeedsDueThisPeriod);

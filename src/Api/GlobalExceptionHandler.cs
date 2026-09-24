@@ -21,13 +21,31 @@ namespace Api;
 /// writes included. The exact constraint name is logged (see below), never returned to the
 /// client.
 /// </para>
+/// <para>
+/// <b>INV-FIX-7/R8:</b> M6 only ever mapped a 23505 WRAPPED in <see cref="DbUpdateException"/> - the
+/// shape EF Core's own <c>SaveChangesAsync</c> throws. Raw SQL (<c>db.Database.ExecuteSqlInterpolatedAsync</c>,
+/// <c>SqlQuery</c>) and <c>ExecuteUpdateAsync</c>/<c>ExecuteDeleteAsync</c> throw a BARE
+/// <see cref="PostgresException"/> instead - invisible to the old pattern, and confirmed reachable
+/// now that confirms take <c>FOR UPDATE</c>/advisory locks in varying line order (deadlock, 40P01)
+/// and READ COMMITTED-adjacent code paths can hit a serialization failure (40001). All three SQLSTATEs,
+/// bare OR wrapped, now map to 409 - deadlock/serialization under a distinct code
+/// (<c>Concurrency.Conflict</c>) from the unique-violation/optimistic-concurrency case, since the
+/// right client response to "retry, something else is contending for the same row" differs from
+/// "the exact row/version you tried to write no longer matches".
+/// </para>
 /// </summary>
 internal sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger) : IExceptionHandler
 {
+    private static readonly HashSet<string> ConcurrencySqlStates = ["40P01", "40001"];
+
     public async ValueTask<bool> TryHandleAsync(
         HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {
-        if (exception is DbUpdateConcurrencyException or DbUpdateException { InnerException: PostgresException { SqlState: "23505" } })
+        string? sqlState = GetPostgresSqlState(exception);
+        bool isDeadlockOrSerialization = sqlState is not null && ConcurrencySqlStates.Contains(sqlState);
+        bool isConcurrencyConflict = exception is DbUpdateConcurrencyException || sqlState is "23505" || isDeadlockOrSerialization;
+
+        if (isConcurrencyConflict)
         {
             // Logged with the real exception (constraint name and all) for operators; the
             // client-facing body below carries neither.
@@ -51,18 +69,23 @@ internal sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> log
         {
             Microsoft.AspNetCore.Http.BadHttpRequestException badHttpRequest => badHttpRequest.StatusCode,
             InvalidPrincipalException => StatusCodes.Status401Unauthorized,
-            DbUpdateConcurrencyException => StatusCodes.Status409Conflict,
-            DbUpdateException { InnerException: PostgresException { SqlState: "23505" } } => StatusCodes.Status409Conflict,
+            _ when isConcurrencyConflict => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status500InternalServerError,
         };
 
         httpContext.Response.StatusCode = statusCode;
 
+        // INV-FIX-7/R8: a deadlock or serialization failure gets its own code - the client's
+        // correct action ("retry the whole operation, something else is contending for the same
+        // rows") differs from a unique-violation/optimistic-concurrency 409 ("the thing you tried
+        // to write already changed"), even though both are 409s.
+        string? errorCode = isDeadlockOrSerialization ? "Concurrency.Conflict" : null;
+
         await httpContext.Response.WriteAsJsonAsync(
             new ProblemDetails
             {
                 Status = statusCode,
-                Title = statusCode switch
+                Title = errorCode ?? statusCode switch
                 {
                     StatusCodes.Status500InternalServerError => "Server Error",
                     StatusCodes.Status401Unauthorized => "Unauthorized",
@@ -75,4 +98,15 @@ internal sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> log
 
         return true;
     }
+
+    /// <summary>The Postgres SQLSTATE, whether the exception is a bare <see cref="PostgresException"/>
+    /// (raw SQL, <c>ExecuteUpdateAsync</c>/<c>ExecuteDeleteAsync</c>) or one wrapped in
+    /// <see cref="DbUpdateException"/> (a tracked <c>SaveChangesAsync</c>) - <c>null</c> for anything
+    /// else.</summary>
+    private static string? GetPostgresSqlState(Exception exception) => exception switch
+    {
+        PostgresException postgres => postgres.SqlState,
+        DbUpdateException { InnerException: PostgresException postgres } => postgres.SqlState,
+        _ => null,
+    };
 }
