@@ -1888,6 +1888,74 @@ B6/D3, H3, M14. Full live-boot verification record is in `PROGRESS.md`'s own INV
   the exact shortfall). Flagged here rather than silently expanding INV-FIX-3's own scope to add a
   field to a contract Phase 5's own H6/H7 work is closer to already touching.
 
+## INV-FIX-4 corrections to the plan, made while building it
+
+B7, H1, H4, M3, M4, M5, M6 (remaining), M9. Full live-boot verification record is in
+`PROGRESS.md`'s own INV-FIX-4 entry.
+
+- **B7: `OrganizationCalendar` (`BuildingBlocks`) is FIX-8's `Hr.Application.Features.Leaves.LeaveCalendar`
+  promoted, not a second implementation.** HR's own `LeaveCalendar` is now a thin delegating alias
+  (`Today`/`ToLocalDate` both forward), so every existing HR call site is unchanged. A third method,
+  `LocalDayStartUtc(DateOnly)`, is new - needed because `MovementReports.cs`'s own date-bound
+  builder was comparing a UTC-stamped `TransactionDate` column against a NAIVE
+  `fromDate.ToDateTime(TimeOnly.MinValue)` (midnight **UTC** on that calendar date), not midnight
+  in Egypt local time - the same 2-3-hour nightly gap FIX-8 already fixed for HR, just never
+  ported to Inventory's own report queries. All 13 Inventory "today" call sites (confirmed by
+  grep, not assumed - 17 raw `DateOnly.FromDateTime` hits total, 4 of which are a different
+  pattern entirely: converting a batch's own `CreatedAtUtc` to a `DateOnly` for FEFO tie-break
+  sorting inside an EF LINQ query, which cannot call a C# static method and stays untouched)
+  now route through `OrganizationCalendar.Today`/`ToLocalDate`.
+- **H1: a shared `PagingRules`/`DateRangeRules` pair (`BuildingBlocks.Validation`)**, applied to
+  every Inventory report query - NONE of them had a validator before this session (`GetAdjustments`/
+  `GetReturns`/etc.'s own siblings existed, but not one report handler across `StockReports.cs`,
+  `MovementReports.cs`, `PartyReports.cs`, `BeneficiaryReports.cs`). `DateRangeRules` rejects
+  `toDate < fromDate` and any date past year 2100, cross-checked via a `RuleFor(x => x)` pattern
+  since FluentValidation has no built-in two-property comparison for optional fields.
+  `GET /api/inventory/stock` (N2's own minimal, unpaged slice) gained real paging
+  (`GetStockQuery.Page`/`PageSize`, a new `StockListPage` contract) rather than waiting for a
+  session that was never going to come back to it - an unpaged, warehouse-wide stock listing has
+  no natural upper bound the way a date-ranged report does.
+- **H4: `ReceiveTransferHandler` used to silently accept a duplicate or unknown `TransferItemId`** -
+  a duplicate would let the second entry's `ReceivedQuantity` silently overwrite the first's in the
+  handler's own `ToDictionary` call (rejected at the validator); an id naming a line that doesn't
+  belong to this transfer was silently ignored by the same dictionary lookup (rejected in the
+  handler with the new `Transfer.UnknownItem`, since the check needs the transfer's own real item
+  ids, not just the request shape). `DiscrepancyReason` capped at 450.
+- **M3: `ExpiryWarningDays` (the setting) and `daysAhead` (the expiring-stock report's own filter)
+  share the same 3650-day (10-year) cap** - unbounded, either one could turn "batches expiring
+  soon" into "every batch in the system".
+- **M4: one shared `EnumInput.TryParseDefined<T>` (`BuildingBlocks`)**, replacing every bare
+  `Enum.TryParse` in Inventory (21 call sites found by grep, not assumed) - a query filter's own
+  undefined enum string used to be silently treated as "no filter" (the handler's own `if
+  (Enum.TryParse(...))` guard just skipped applying the `Where`), returning every row instead of a
+  400; a command validator's own bare `Enum.TryParse<T>(s, out _)` accepted an in-range-but-undefined
+  NUMERIC string (e.g. `"99"` for a byte-backed enum) since `TryParse` alone never checks
+  `IsDefined`. `InventorySettingsReader.GetEnumAsync<TEnum>`'s own inline copy of the identical
+  parse-plus-`IsDefined` logic was refactored onto the same helper, so there is exactly one
+  implementation, not two that could drift. `CreateAdjustmentValidator` additionally rejects
+  `AdjustmentReason.TransitLoss` outright - a system-generated reason (H3's own
+  `ReceiveTransferHandler` shortfall record) that must never be hand-selectable, or a caller could
+  create a zero-authorization-trail "loss" adjustment indistinguishable from a real one.
+- **M5: every report/list `OrderBy` that lacked a genuinely unique sort key gained a
+  `.ThenBy(x => x.Id)` (or the nearest equivalent - a line item's own id, a keeper's `EmployeeId`,
+  a batch id inside a trace)** - found by grep across the whole module (16 call sites), not
+  guessed at. A handful were already unique by construction (a document number sequence, a
+  `Setting.Key` primary key, an `AidValue` report's own `GroupBy` key) and were left alone rather
+  than padded with a redundant tie-breaker.
+- **M6 (remaining): a duplicate TRACKED batch number racing two concurrent receipts is not
+  independently re-proven in this session** - it is the identical mechanism Phase 1's
+  `GlobalExceptionHandler` (23505 → 409) and Phase 2's own implicit-batch race proof already
+  verified end to end (a real 23505 caught and mapped, confirmed via the API log), just against
+  `UX_ProductBatches_Implicit` rather than `UX_ProductBatches_Tracked` - both are ordinary Postgres
+  unique-index violations the same handler catches identically, and forcing this exact second race
+  would only re-demonstrate a mechanism already shown to work, not reveal anything new.
+- **M9: `SetBeneficiaryActiveHandler`'s reactivation path re-enters
+  `UX_Beneficiaries_NationalId`'s own filtered scope (`WHERE "IsActive"`)** - a national id free
+  while a beneficiary was inactive can by now belong to a different active beneficiary. Checked up
+  front (`BeneficiaryErrors.NationalIdTaken`, a real 409 business failure, not a database
+  anomaly), with a caught 23505 as a race backstop for two concurrent reactivations landing on the
+  same collision.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

@@ -79,7 +79,7 @@ internal sealed class GetSocialStatusesHandler(InventoryDbContext db) : IQueryHa
         }
 
         List<SocialStatusSummary> summaries = await statuses
-            .OrderBy(s => s.NameAr)
+            .OrderBy(s => s.NameAr).ThenBy(s => s.Id)
             .Select(s => new SocialStatusSummary(s.Id, s.NameAr, s.NameEn, s.IsActive))
             .ToListAsync(ct);
 

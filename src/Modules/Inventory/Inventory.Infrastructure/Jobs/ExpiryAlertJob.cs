@@ -76,7 +76,7 @@ internal sealed class ExpiryAlertJob(
         _lastRunAt = now;
 
         int warningDays = await InventorySettingsReader.GetIntAsync(db, SettingKeys.ExpiryWarningDays, 30, ct);
-        var today = DateOnly.FromDateTime(now.UtcDateTime);
+        DateOnly today = OrganizationCalendar.ToLocalDate(now);
         DateOnly warningHorizon = today.AddDays(warningDays);
 
         List<ProductBatch> candidates = await db.ProductBatches

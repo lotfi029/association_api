@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Inventory.Contracts.Beneficiaries;
@@ -55,7 +56,7 @@ internal sealed class UpdateBeneficiaryHandler(InventoryDbContext db, TimeProvid
             }
         }
 
-        var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+        DateOnly today = OrganizationCalendar.Today(timeProvider);
         beneficiary.Update(
             command.FullNameAr, command.FullNameEn, command.NationalId, command.DateOfBirth, command.Phone,
             command.SocialStatusId, command.CaseTypeId, command.HouseholdSize, command.Address, command.Notes, today);

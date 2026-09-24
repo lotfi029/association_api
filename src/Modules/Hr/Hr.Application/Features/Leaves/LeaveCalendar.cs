@@ -1,3 +1,5 @@
+using BuildingBlocks;
+
 namespace Hr.Application.Features.Leaves;
 
 /// <summary>
@@ -26,18 +28,22 @@ namespace Hr.Application.Features.Leaves;
 /// same-instant request against the NEW month/year. A monthly-hours report and the cap rejecting
 /// the very next request could disagree about which month it even was.
 /// </para>
+/// <para>
+/// <b>INV-FIX-4/B7:</b> the Egypt-local-time logic itself moved to
+/// <see cref="BuildingBlocks.OrganizationCalendar"/> - Inventory's own reports and "as of today"
+/// call sites need the identical calculation, and duplicating it a second time would be the same
+/// class of mistake N0 already ruled out for <c>EgyptianNationalId</c>. This type is kept as a
+/// thin delegating alias so every existing call site in the leave feature is unchanged.
+/// </para>
 /// </summary>
 internal static class LeaveCalendar
 {
-    private static readonly TimeZoneInfo EgyptTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Africa/Cairo");
-
     /// <summary>Today's date in Egypt local time, derived from <paramref name="timeProvider"/> -
     /// the single call site every leave-period computation in this feature should route through.</summary>
-    public static DateOnly Today(TimeProvider timeProvider) => ToLocalDate(timeProvider.GetUtcNow());
+    public static DateOnly Today(TimeProvider timeProvider) => OrganizationCalendar.Today(timeProvider);
 
     /// <summary>Converts an already-obtained UTC instant to its Egypt local calendar date - for a
     /// caller (like <see cref="CancelLeaveHandler"/>) that also needs the same <c>DateTimeOffset</c>
     /// for something else (e.g. passing <c>now</c> to a domain method), so it is not fetched twice.</summary>
-    public static DateOnly ToLocalDate(DateTimeOffset utcNow) =>
-        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(utcNow, EgyptTimeZone).DateTime);
+    public static DateOnly ToLocalDate(DateTimeOffset utcNow) => OrganizationCalendar.ToLocalDate(utcNow);
 }

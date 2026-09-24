@@ -14,4 +14,10 @@ internal static class TransferErrors
     public static readonly Error InsufficientStock = Error.Conflict("Transfer.InsufficientStock", "Insufficient stock is available in the source warehouse.");
     public static readonly Error DiscrepancyReasonRequired = Error.BadRequest("Transfer.DiscrepancyReasonRequired", "A reason is required when the received quantity differs from the dispatched quantity.");
     public static readonly Error ReceivedQuantityExceedsDispatched = Error.BadRequest("Transfer.ReceivedQuantityExceedsDispatched", "The received quantity cannot exceed the dispatched quantity.");
+
+    /// <summary>INV-FIX-4/H4. A caller-supplied <c>TransferItemId</c> that does not belong to this
+    /// transfer used to be silently ignored (the handler's own dictionary lookup only ever reads
+    /// keys that exist among the transfer's real items) - rejected instead, since silently
+    /// ignoring part of a caller's request is worse than telling them about it.</summary>
+    public static readonly Error UnknownItem = Error.BadRequest("Transfer.UnknownItem", "One or more items do not belong to this transfer.");
 }

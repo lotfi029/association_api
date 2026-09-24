@@ -1,4 +1,6 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Transfers;
 using Inventory.Domain.Enums;
@@ -11,6 +13,14 @@ using SharedKernel;
 
 namespace Inventory.Application.Features.Transfers;
 
+/// <summary>INV-FIX-4/M4.</summary>
+internal sealed class GetTransfersValidator : AbstractValidator<GetTransfersQuery>
+{
+    public GetTransfersValidator() =>
+        RuleFor(q => q.Status).Must(s => EnumInput.TryParseDefined<TransferStatus>(s, out _)).When(q => q.Status is not null)
+            .WithMessage("'Status' must be a valid transfer status.");
+}
+
 internal sealed class GetTransfersHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
     : IQueryHandler<GetTransfersQuery, IReadOnlyList<TransferSummary>>
 {
@@ -20,13 +30,13 @@ internal sealed class GetTransfersHandler(InventoryDbContext db, IWarehouseConte
             .ApplyWarehouseFilter(query.WarehouseId)
             .ApplySupplierFilter(db, query.SupplierId);
 
-        if (query.Status is not null && Enum.TryParse(query.Status, out TransferStatus status))
+        if (query.Status is not null && EnumInput.TryParseDefined(query.Status, out TransferStatus status))
         {
             transfers = transfers.Where(t => t.Status == status);
         }
 
         List<TransferSummary> summaries = await transfers
-            .OrderByDescending(t => t.TransferNumber)
+            .OrderByDescending(t => t.TransferNumber).ThenBy(t => t.Id)
             .Select(t => new TransferSummary(
                 t.Id, t.TransferNumber, t.SourceWarehouseId, t.DestinationWarehouseId, t.Status.ToString(),
                 t.DispatchDate, t.ReceiptDate, t.Notes))

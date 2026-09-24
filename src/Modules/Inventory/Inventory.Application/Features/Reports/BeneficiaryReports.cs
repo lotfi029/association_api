@@ -1,4 +1,7 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Validation;
+using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Reports;
 using Inventory.Domain.Beneficiaries;
@@ -11,6 +14,46 @@ using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
 namespace Inventory.Application.Features.Reports;
+
+/// <summary>INV-FIX-4/H1: paging and a sane date range - none of this file's four report queries
+/// had a validator before this session.</summary>
+internal sealed class GetDistributionReportValidator : AbstractValidator<GetDistributionReportQuery>
+{
+    public GetDistributionReportValidator()
+    {
+        this.ApplyPagingRules(q => q.Page, q => q.PageSize);
+        this.ApplyDateRangeRules(q => q.FromDate, q => q.ToDate);
+    }
+}
+
+internal sealed class GetNeedsFulfilmentReportValidator : AbstractValidator<GetNeedsFulfilmentReportQuery>
+{
+    public GetNeedsFulfilmentReportValidator()
+    {
+        this.ApplyPagingRules(q => q.Page, q => q.PageSize);
+        RuleFor(q => q.EvaluatedAt).Must(d => d is not { Year: > BuildingBlocks.Validation.DateRangeRules.MaxYear }).When(q => q.EvaluatedAt is not null)
+            .WithMessage($"'Evaluated At' must not be after year {BuildingBlocks.Validation.DateRangeRules.MaxYear}.");
+    }
+}
+
+internal sealed class GetBeneficiaryAssistanceReportValidator : AbstractValidator<GetBeneficiaryAssistanceReportQuery>
+{
+    public GetBeneficiaryAssistanceReportValidator()
+    {
+        RuleFor(q => q.BeneficiaryId).NotEmpty();
+        this.ApplyPagingRules(q => q.Page, q => q.PageSize);
+        this.ApplyDateRangeRules(q => q.FromDate, q => q.ToDate);
+    }
+}
+
+internal sealed class GetAidValueReportValidator : AbstractValidator<GetAidValueReportQuery>
+{
+    public GetAidValueReportValidator()
+    {
+        this.ApplyPagingRules(q => q.Page, q => q.PageSize);
+        this.ApplyDateRangeRules(q => q.FromDate, q => q.ToDate);
+    }
+}
 
 /// <summary>FR-RPT-006. Confirmed distributions only, one row per line.</summary>
 internal sealed class GetDistributionReportHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
@@ -52,7 +95,7 @@ internal sealed class GetDistributionReportHandler(InventoryDbContext db, IWareh
 
         int totalCount = await joined.CountAsync(ct);
         List<DistributionReportRow> items = await joined
-            .OrderByDescending(x => x.d.DistributionNumber)
+            .OrderByDescending(x => x.d.DistributionNumber).ThenBy(x => x.i.Id)
             .Skip(query.Page * query.PageSize).Take(query.PageSize)
             .Select(x => new DistributionReportRow(x.d.Id, x.d.DistributionNumber, x.d.WarehouseId, x.d.BeneficiaryId, x.d.DistributionDate, x.i.ProductId, x.i.Quantity))
             .ToListAsync(ct);
@@ -74,7 +117,7 @@ internal sealed class GetNeedsFulfilmentReportHandler(InventoryDbContext db, Tim
 {
     public async Task<Result<NeedsFulfilmentListPage>> HandleAsync(GetNeedsFulfilmentReportQuery query, CancellationToken ct = default)
     {
-        DateOnly evaluatedAt = query.EvaluatedAt ?? DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+        DateOnly evaluatedAt = query.EvaluatedAt ?? OrganizationCalendar.Today(timeProvider);
         NeedPeriodAnchor anchor = await InventorySettingsReader.GetEnumAsync(db, Domain.SettingKeys.NeedPeriodAnchor, NeedPeriodAnchor.Calendar, ct);
 
         IQueryable<BeneficiaryNeed> needs = db.BeneficiaryNeeds.AsNoTracking().Where(n => n.Status == NeedStatus.Active);
@@ -107,7 +150,7 @@ internal sealed class GetNeedsFulfilmentReportHandler(InventoryDbContext db, Tim
         }
 
         int totalCount = rows.Count;
-        List<NeedsFulfilmentRow> page = [.. rows.OrderByDescending(r => r.Shortfall).Skip(query.Page * query.PageSize).Take(query.PageSize)];
+        List<NeedsFulfilmentRow> page = [.. rows.OrderByDescending(r => r.Shortfall).ThenBy(r => r.NeedId).Skip(query.Page * query.PageSize).Take(query.PageSize)];
 
         return Result.Success(new NeedsFulfilmentListPage(page, totalCount));
     }
@@ -148,7 +191,7 @@ internal sealed class GetBeneficiaryAssistanceReportHandler(InventoryDbContext d
 
         int totalCount = await joined.CountAsync(ct);
         List<BeneficiaryAssistanceRow> items = await joined
-            .OrderByDescending(x => x.d.DistributionDate)
+            .OrderByDescending(x => x.d.DistributionDate).ThenBy(x => x.i.Id)
             .Skip(query.Page * query.PageSize).Take(query.PageSize)
             .Select(x => new BeneficiaryAssistanceRow(x.d.Id, x.d.DistributionNumber, x.d.DistributionDate, x.d.WarehouseId, x.i.ProductId, x.i.Quantity))
             .ToListAsync(ct);

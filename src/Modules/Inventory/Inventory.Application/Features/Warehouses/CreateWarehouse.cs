@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Inventory.Contracts.Warehouses;
@@ -17,7 +18,7 @@ internal sealed class CreateWarehouseValidator : AbstractValidator<CreateWarehou
         RuleFor(c => c.Code).NotEmpty().MaximumLength(50);
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
         RuleFor(c => c.NameEn).MaximumLength(150);
-        RuleFor(c => c.WarehouseType).Must(s => Enum.TryParse<WarehouseType>(s, out _))
+        RuleFor(c => c.WarehouseType).Must(s => EnumInput.TryParseDefined<WarehouseType>(s, out _))
             .WithMessage("WarehouseType must be a valid warehouse type.");
         RuleFor(c => c.Address).MaximumLength(300);
         RuleFor(c => c.Notes).MaximumLength(500);

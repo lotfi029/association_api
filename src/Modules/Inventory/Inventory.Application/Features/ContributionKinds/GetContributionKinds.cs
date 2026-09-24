@@ -18,7 +18,7 @@ internal sealed class GetContributionKindsHandler(InventoryDbContext db)
         }
 
         List<ContributionKindSummary> summaries = await kinds
-            .OrderBy(k => k.NameAr)
+            .OrderBy(k => k.NameAr).ThenBy(k => k.Id)
             .Select(k => new ContributionKindSummary(k.Id, k.NameAr, k.NameEn, k.RoutesToInventory, k.IsActive))
             .ToListAsync(ct);
 

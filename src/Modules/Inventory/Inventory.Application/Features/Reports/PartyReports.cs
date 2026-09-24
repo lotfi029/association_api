@@ -1,4 +1,7 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Validation;
+using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Reports;
 using Inventory.Domain.Enums;
@@ -9,6 +12,30 @@ using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
 namespace Inventory.Application.Features.Reports;
+
+/// <summary>INV-FIX-4/H1/M4: paging, a sane date range, and a <c>SupplierType</c> that must
+/// actually name a defined member when supplied - none of this file's two report queries had a
+/// validator before this session.</summary>
+internal sealed class GetSupplierHistoryReportValidator : AbstractValidator<GetSupplierHistoryReportQuery>
+{
+    public GetSupplierHistoryReportValidator()
+    {
+        this.ApplyPagingRules(q => q.Page, q => q.PageSize);
+        this.ApplyDateRangeRules(q => q.FromDate, q => q.ToDate);
+        RuleFor(q => q.SupplierType).Must(s => EnumInput.TryParseDefined<SupplierType>(s, out _)).When(q => q.SupplierType is not null)
+            .WithMessage("'Supplier Type' must be a valid supplier type.");
+    }
+}
+
+internal sealed class GetSupplierCatalogueReportValidator : AbstractValidator<GetSupplierCatalogueReportQuery>
+{
+    public GetSupplierCatalogueReportValidator()
+    {
+        this.ApplyPagingRules(q => q.Page, q => q.PageSize);
+        RuleFor(q => q.SupplierType).Must(s => EnumInput.TryParseDefined<SupplierType>(s, out _)).When(q => q.SupplierType is not null)
+            .WithMessage("'Supplier Type' must be a valid supplier type.");
+    }
+}
 
 /// <summary>FR-RPT-005. "What was actually delivered" - Confirmed receipts only, one row per
 /// line.</summary>
@@ -22,7 +49,7 @@ internal sealed class GetSupplierHistoryReportHandler(InventoryDbContext db, IWa
             .ApplySupplierFilter(query.SupplierId)
             .Where(r => r.Status == ReceiptStatus.Confirmed);
 
-        if (query.SupplierType is not null && Enum.TryParse(query.SupplierType, out SupplierType supplierType))
+        if (query.SupplierType is not null && EnumInput.TryParseDefined(query.SupplierType, out SupplierType supplierType))
         {
             receipts = receipts.Where(r => db.Suppliers.Any(s => s.Id == r.SupplierId && s.SupplierType == supplierType));
         }
@@ -41,7 +68,7 @@ internal sealed class GetSupplierHistoryReportHandler(InventoryDbContext db, IWa
 
         int totalCount = await joined.CountAsync(ct);
         List<SupplierHistoryRow> items = await joined
-            .OrderByDescending(x => x.r.ReceiptNumber)
+            .OrderByDescending(x => x.r.ReceiptNumber).ThenBy(x => x.i.Id)
             .Skip(query.Page * query.PageSize).Take(query.PageSize)
             .Select(x => new SupplierHistoryRow(x.r.Id, x.r.ReceiptNumber, x.r.SupplierId, x.r.WarehouseId, x.r.ReceiptDate, x.i.ProductId, x.i.Quantity, x.i.UnitValue))
             .ToListAsync(ct);
@@ -69,7 +96,7 @@ internal sealed class GetSupplierCatalogueReportHandler(InventoryDbContext db) :
             catalogue = catalogue.Where(c => c.ProductId == productId);
         }
 
-        if (query.SupplierType is not null && Enum.TryParse(query.SupplierType, out SupplierType supplierType))
+        if (query.SupplierType is not null && EnumInput.TryParseDefined(query.SupplierType, out SupplierType supplierType))
         {
             catalogue = catalogue.Where(c => db.Suppliers.Any(s => s.Id == c.SupplierId && s.SupplierType == supplierType));
         }
@@ -81,7 +108,7 @@ internal sealed class GetSupplierCatalogueReportHandler(InventoryDbContext db) :
 
         int totalCount = await catalogue.CountAsync(ct);
         List<SupplierCatalogueRow> items = await catalogue
-            .OrderBy(c => c.SupplierId)
+            .OrderBy(c => c.SupplierId).ThenBy(c => c.Id)
             .Skip(query.Page * query.PageSize).Take(query.PageSize)
             .Select(c => new SupplierCatalogueRow(c.SupplierId, c.ProductId, c.SupplierSku, c.IsPreferred, c.LastKnownUnitValue))
             .ToListAsync(ct);

@@ -1,4 +1,6 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Receiving;
 using Inventory.Domain.Enums;
@@ -11,6 +13,14 @@ using SharedKernel;
 
 namespace Inventory.Application.Features.Receiving;
 
+/// <summary>INV-FIX-4/M4.</summary>
+internal sealed class GetStockReceiptsValidator : AbstractValidator<GetStockReceiptsQuery>
+{
+    public GetStockReceiptsValidator() =>
+        RuleFor(q => q.Status).Must(s => EnumInput.TryParseDefined<ReceiptStatus>(s, out _)).When(q => q.Status is not null)
+            .WithMessage("'Status' must be a valid receipt status.");
+}
+
 internal sealed class GetStockReceiptsHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
     : IQueryHandler<GetStockReceiptsQuery, IReadOnlyList<StockReceiptSummary>>
 {
@@ -20,13 +30,13 @@ internal sealed class GetStockReceiptsHandler(InventoryDbContext db, IWarehouseC
             .ApplyWarehouseFilter(query.WarehouseId)
             .ApplySupplierFilter(query.SupplierId);
 
-        if (query.Status is not null && Enum.TryParse(query.Status, out ReceiptStatus status))
+        if (query.Status is not null && EnumInput.TryParseDefined(query.Status, out ReceiptStatus status))
         {
             receipts = receipts.Where(r => r.Status == status);
         }
 
         List<StockReceiptSummary> summaries = await receipts
-            .OrderByDescending(r => r.ReceiptNumber)
+            .OrderByDescending(r => r.ReceiptNumber).ThenBy(r => r.Id)
             .Select(r => new StockReceiptSummary(
                 r.Id, r.ReceiptNumber, r.SupplierId, r.WarehouseId, r.ContributionKindId, r.ReceiptDate,
                 r.ReferenceNumber, r.Status.ToString(), r.ReceivedByEmployeeId, r.Notes))

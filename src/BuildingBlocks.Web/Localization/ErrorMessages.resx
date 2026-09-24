@@ -285,6 +285,9 @@
   <data name="Transfer.ReceivedQuantityExceedsDispatched" xml:space="preserve">
     <value>لا يمكن أن تتجاوز الكمية المستلمة الكمية المشحونة.</value>
   </data>
+  <data name="Transfer.UnknownItem" xml:space="preserve">
+    <value>بند واحد أو أكثر لا ينتمي إلى إذن التحويل هذا.</value>
+  </data>
   <data name="Return.NotFound" xml:space="preserve">
     <value>لم يتم العثور على إذن الإرجاع.</value>
   </data>

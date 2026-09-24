@@ -1,4 +1,5 @@
 using System.Globalization;
+using BuildingBlocks;
 using Inventory.Domain;
 using Microsoft.EntityFrameworkCore;
 
@@ -52,8 +53,6 @@ internal static class InventorySettingsReader
     public static async Task<TEnum> GetEnumAsync<TEnum>(InventoryDbContext db, string key, TEnum fallback, CancellationToken ct) where TEnum : struct, Enum
     {
         string? raw = await db.Settings.Where(s => s.Key == key).Select(s => s.Value).FirstOrDefaultAsync(ct);
-        return raw is not null && Enum.TryParse(raw, ignoreCase: true, out TEnum value) && Enum.IsDefined(value)
-            ? value
-            : fallback;
+        return EnumInput.TryParseDefined(raw, out TEnum value) ? value : fallback;
     }
 }

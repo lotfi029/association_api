@@ -274,6 +274,9 @@
   <data name="Transfer.ReceivedQuantityExceedsDispatched" xml:space="preserve">
     <value>The received quantity cannot exceed the dispatched quantity.</value>
   </data>
+  <data name="Transfer.UnknownItem" xml:space="preserve">
+    <value>One or more items do not belong to this transfer.</value>
+  </data>
   <data name="Return.NotFound" xml:space="preserve">
     <value>Stock return was not found.</value>
   </data>

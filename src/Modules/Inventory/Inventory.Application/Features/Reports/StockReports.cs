@@ -1,4 +1,7 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Validation;
+using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Reports;
 using Inventory.Domain.Stock;
@@ -8,6 +11,31 @@ using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
 namespace Inventory.Application.Features.Reports;
+
+/// <summary>INV-FIX-4/H1. None of this file's four report queries had a validator before this
+/// session - a negative <c>Page</c> or an unbounded <c>PageSize</c> reached <c>Skip</c>/<c>Take</c>
+/// directly.</summary>
+internal sealed class GetCurrentStockReportValidator : AbstractValidator<GetCurrentStockReportQuery>
+{
+    public GetCurrentStockReportValidator() => this.ApplyPagingRules(q => q.Page, q => q.PageSize);
+}
+
+internal sealed class GetLowStockReportValidator : AbstractValidator<GetLowStockReportQuery>
+{
+    public GetLowStockReportValidator() => this.ApplyPagingRules(q => q.Page, q => q.PageSize);
+}
+
+/// <summary>INV-FIX-4/M3: <c>DaysAhead</c>, like the <c>ExpiryWarningDays</c> setting it mirrors,
+/// is capped at 3650 (10 years) - unbounded, a caller could ask for a horizon so far out that the
+/// query effectively returns every batch in the system, defeating the report's own purpose.</summary>
+internal sealed class GetExpiringStockReportValidator : AbstractValidator<GetExpiringStockReportQuery>
+{
+    public GetExpiringStockReportValidator()
+    {
+        this.ApplyPagingRules(q => q.Page, q => q.PageSize);
+        RuleFor(q => q.DaysAhead).InclusiveBetween(0, 3650).When(q => q.DaysAhead is not null);
+    }
+}
 
 /// <summary>FR-RPT-001. <c>ApplyWarehouseScope</c> narrows first, an explicit filter narrows
 /// further within it (plan §2.7's convention, N2's own established shape).</summary>
@@ -45,7 +73,7 @@ internal sealed class GetCurrentStockReportHandler(InventoryDbContext db, IWareh
             .Join(db.ProductBatches.AsNoTracking(), s => s.BatchId, b => b.Id, (s, b) => new { s, b })
             .Where(x => query.CategoryId == null || db.Products.Any(p => p.Id == x.s.ProductId && p.CategoryId == query.CategoryId))
             .Where(x => query.SupplierId == null || x.b.SupplierId == query.SupplierId)
-            .OrderBy(x => x.s.ProductId).ThenBy(x => x.s.WarehouseId)
+            .OrderBy(x => x.s.ProductId).ThenBy(x => x.s.WarehouseId).ThenBy(x => x.s.BatchId)
             .Skip(query.Page * query.PageSize).Take(query.PageSize)
             .Select(x => new CurrentStockRow(x.s.ProductId, x.s.WarehouseId, x.s.BatchId, x.b.BatchNumber, x.b.ExpiryDate, x.s.Quantity, x.b.SupplierId, x.b.UnitValue))
             .ToListAsync(ct);
@@ -95,7 +123,7 @@ internal sealed class GetLowStockReportHandler(InventoryDbContext db, IWarehouse
                 l.MinimumQuantity))
             .ToListAsync(ct);
 
-        List<LowStockRow> below = [.. all.Where(r => r.CurrentQuantity < r.MinimumQuantity).OrderBy(r => r.ProductId)];
+        List<LowStockRow> below = [.. all.Where(r => r.CurrentQuantity < r.MinimumQuantity).OrderBy(r => r.ProductId).ThenBy(r => r.WarehouseId)];
         List<LowStockRow> items = [.. below.Skip(query.Page * query.PageSize).Take(query.PageSize)];
 
         return Result.Success(new LowStockListPage(items, below.Count));
@@ -109,7 +137,7 @@ internal sealed class GetExpiringStockReportHandler(InventoryDbContext db, IWare
 {
     public async Task<Result<ExpiringStockListPage>> HandleAsync(GetExpiringStockReportQuery query, CancellationToken ct = default)
     {
-        var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+        DateOnly today = OrganizationCalendar.Today(timeProvider);
         DateOnly horizon = today.AddDays(query.DaysAhead ?? 30);
 
         IQueryable<Domain.Stock.Stock> stock = db.Stock.ApplyWarehouseScope(warehouseContext).AsNoTracking().Where(s => s.Quantity > 0)
@@ -121,7 +149,7 @@ internal sealed class GetExpiringStockReportHandler(InventoryDbContext db, IWare
 
         int totalCount = await joined.CountAsync(ct);
         List<ExpiringStockRow> items = await joined
-            .OrderBy(x => x.b.ExpiryDate)
+            .OrderBy(x => x.b.ExpiryDate).ThenBy(x => x.b.Id)
             .Skip(query.Page * query.PageSize).Take(query.PageSize)
             .Select(x => new ExpiringStockRow(x.b.Id, x.s.ProductId, x.s.WarehouseId, x.b.BatchNumber, x.b.ExpiryDate!.Value, x.s.Quantity))
             .ToListAsync(ct);
@@ -153,7 +181,7 @@ internal sealed class GetBatchTraceabilityReportHandler(InventoryDbContext db) :
 
         List<BatchTraceRow> transactions = await db.StockTransactions.AsNoTracking()
             .Where(t => t.BatchId == batch.Id)
-            .OrderBy(t => t.TransactionDate)
+            .OrderBy(t => t.TransactionDate).ThenBy(t => t.Id)
             .Select(t => new BatchTraceRow(t.TransactionDate, t.TransactionType.ToString(), t.WarehouseId, t.Quantity, t.SourceDocumentType, t.SourceDocumentId, t.EmployeeId))
             .ToListAsync(ct);
 

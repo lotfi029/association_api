@@ -51,8 +51,9 @@ internal sealed class DispatchTransferHandler(InventoryDbContext db, IWarehouseC
         }
 
         var employeeId = Guid.Parse(currentUser.UserId!);
-        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
-        var today = DateOnly.FromDateTime(now);
+        DateTimeOffset utcNow = timeProvider.GetUtcNow();
+        DateTime now = utcNow.UtcDateTime;
+        DateOnly today = OrganizationCalendar.ToLocalDate(utcNow);
 
         foreach (StockTransferItem item in items)
         {

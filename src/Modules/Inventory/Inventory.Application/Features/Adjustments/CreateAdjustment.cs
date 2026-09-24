@@ -16,7 +16,15 @@ internal sealed class CreateAdjustmentValidator : AbstractValidator<CreateAdjust
     public CreateAdjustmentValidator()
     {
         RuleFor(c => c.WarehouseId).NotEmpty();
-        RuleFor(c => c.Reason).Must(r => Enum.TryParse<AdjustmentReason>(r, out _)).WithMessage("Reason must be a valid adjustment reason.");
+        RuleFor(c => c.Reason).Must(r => EnumInput.TryParseDefined<AdjustmentReason>(r, out _)).WithMessage("Reason must be a valid adjustment reason.");
+
+        // INV-FIX-4/M4: TransitLoss is a system-generated reason (ReceiveTransferHandler's own
+        // shortfall record, H3) - it must never be selectable by hand, or a caller could create a
+        // zero-authorization-trail "loss" adjustment that reads identically to a real one.
+        RuleFor(c => c.Reason)
+            .Must(r => !EnumInput.TryParseDefined(r, out AdjustmentReason reason) || reason != AdjustmentReason.TransitLoss)
+            .WithMessage("Reason 'TransitLoss' is system-generated and cannot be selected manually.");
+
         RuleFor(c => c.ReasonText).MaximumLength(500);
     }
 }

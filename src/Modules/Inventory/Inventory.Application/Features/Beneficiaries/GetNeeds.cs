@@ -14,7 +14,7 @@ internal sealed class GetNeedsByBeneficiaryHandler(InventoryDbContext db)
     {
         List<NeedSummary> summaries = await db.BeneficiaryNeeds
             .Where(n => n.BeneficiaryId == query.BeneficiaryId)
-            .OrderBy(n => n.StartDate)
+            .OrderBy(n => n.StartDate).ThenBy(n => n.Id)
             .Select(n => new NeedSummary(
                 n.Id, n.BeneficiaryId, n.ProductId, n.RequiredQuantity, n.Frequency.ToString(),
                 n.StartDate, n.EndDate, n.Status.ToString(), n.Notes))

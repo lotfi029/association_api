@@ -98,7 +98,7 @@ internal sealed class ConfirmDistributionHandler(InventoryDbContext db, IWarehou
         }
 
         // #7 Distribution date not in the future.
-        var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+        DateOnly today = OrganizationCalendar.Today(timeProvider);
         if (distribution.DistributionDate > today)
         {
             return Result.Failure(DistributionErrors.DateInFuture);

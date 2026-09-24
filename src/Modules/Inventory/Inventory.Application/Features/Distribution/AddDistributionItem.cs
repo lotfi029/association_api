@@ -92,7 +92,7 @@ internal sealed class AddDistributionItemHandler(InventoryDbContext db, IWarehou
             }
         }
 
-        var asOf = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+        DateOnly asOf = OrganizationCalendar.Today(timeProvider);
         List<DistributionItem> created;
 
         if (command.OverrideBatchId is { } overrideBatchId)

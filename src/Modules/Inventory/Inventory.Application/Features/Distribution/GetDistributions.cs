@@ -1,4 +1,6 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Distribution;
 using Inventory.Domain.Enums;
@@ -9,6 +11,14 @@ using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
 namespace Inventory.Application.Features.Distribution;
+
+/// <summary>INV-FIX-4/M4.</summary>
+internal sealed class GetDistributionsValidator : AbstractValidator<GetDistributionsQuery>
+{
+    public GetDistributionsValidator() =>
+        RuleFor(q => q.Status).Must(s => EnumInput.TryParseDefined<DistributionStatus>(s, out _)).When(q => q.Status is not null)
+            .WithMessage("'Status' must be a valid distribution status.");
+}
 
 internal sealed class GetDistributionsHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
     : IQueryHandler<GetDistributionsQuery, IReadOnlyList<DistributionSummary>>
@@ -24,13 +34,13 @@ internal sealed class GetDistributionsHandler(InventoryDbContext db, IWarehouseC
             distributions = distributions.Where(d => d.BeneficiaryId == beneficiaryId);
         }
 
-        if (query.Status is not null && Enum.TryParse(query.Status, out DistributionStatus status))
+        if (query.Status is not null && EnumInput.TryParseDefined(query.Status, out DistributionStatus status))
         {
             distributions = distributions.Where(d => d.Status == status);
         }
 
         List<DistributionSummary> summaries = await distributions
-            .OrderByDescending(d => d.DistributionNumber)
+            .OrderByDescending(d => d.DistributionNumber).ThenBy(d => d.Id)
             .Select(d => new DistributionSummary(
                 d.Id, d.DistributionNumber, d.BeneficiaryId, d.WarehouseId, d.DistributionDate,
                 d.Status.ToString(), d.IssuedByEmployeeId, d.ProofFileId != null, d.Notes))
@@ -82,7 +92,7 @@ internal sealed class GetBeneficiaryDistributionHistoryHandler(InventoryDbContex
     {
         List<DistributionSummary> summaries = await db.Distributions
             .Where(d => d.BeneficiaryId == query.BeneficiaryId && d.Status != DistributionStatus.Draft)
-            .OrderByDescending(d => d.DistributionNumber)
+            .OrderByDescending(d => d.DistributionNumber).ThenBy(d => d.Id)
             .Select(d => new DistributionSummary(
                 d.Id, d.DistributionNumber, d.BeneficiaryId, d.WarehouseId, d.DistributionDate,
                 d.Status.ToString(), d.IssuedByEmployeeId, d.ProofFileId != null, d.Notes))

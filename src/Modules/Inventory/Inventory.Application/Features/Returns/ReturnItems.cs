@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Inventory.Contracts;
@@ -102,7 +103,7 @@ internal sealed class AddReturnItemHandler(InventoryDbContext db, IWarehouseCont
         // INV-FIX-2/C5(a): a ToSupplier return only allocates from batches THAT supplier
         // supplied - returning donor 1's stock against donor 2's ledger would misattribute both
         // donors' own history/valuation.
-        var asOf = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+        DateOnly asOf = OrganizationCalendar.Today(timeProvider);
         List<BatchAllocationCandidate> candidates = await db.Stock
             .Where(s => s.ProductId == command.ProductId && s.WarehouseId == stockReturn.WarehouseId && s.Quantity > 0)
             .Join(db.ProductBatches, s => s.BatchId, b => b.Id, (s, b) => new { s, b })

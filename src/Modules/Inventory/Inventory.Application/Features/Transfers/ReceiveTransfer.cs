@@ -24,6 +24,15 @@ internal sealed class ReceiveTransferValidator : AbstractValidator<ReceiveTransf
             item.RuleFor(i => i.TransferItemId).NotEmpty();
             item.RuleFor(i => i.ReceivedQuantity).GreaterThanOrEqualTo(0);
         });
+
+        // INV-FIX-4/H4: a duplicate TransferItemId would let a second entry's ReceivedQuantity
+        // silently overwrite the first's in the handler's own ToDictionary call - rejected here
+        // instead of surfacing as a confusing "one of your two lines was ignored".
+        RuleFor(c => c.Items)
+            .Must(items => items is null || items.Select(i => i.TransferItemId).Distinct().Count() == items.Count)
+            .WithMessage("Items must not repeat the same TransferItemId.");
+
+        RuleFor(c => c.DiscrepancyReason).MaximumLength(450);
     }
 }
 
@@ -77,6 +86,14 @@ internal sealed class ReceiveTransferHandler(InventoryDbContext db, IWarehouseCo
         // failure, so it must not throw on the ToDictionary call itself.
         var requestedReceipts = (command.Items ?? []).ToDictionary(i => i.TransferItemId, i => i.ReceivedQuantity);
 
+        // INV-FIX-4/H4: a TransferItemId naming a line that doesn't belong to this transfer used
+        // to be silently ignored by the dictionary lookup below - rejected up front instead.
+        HashSet<Guid> realItemIds = [.. items.Select(i => i.Id)];
+        if (requestedReceipts.Keys.Any(id => !realItemIds.Contains(id)))
+        {
+            return Result.Failure(TransferErrors.UnknownItem);
+        }
+
         List<(StockTransferItem Item, decimal ReceivedQuantity)> resolved = [];
         bool anyShortfall = false;
         foreach (StockTransferItem item in items)
@@ -101,8 +118,9 @@ internal sealed class ReceiveTransferHandler(InventoryDbContext db, IWarehouseCo
         }
 
         var employeeId = Guid.Parse(currentUser.UserId!);
-        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
-        var today = DateOnly.FromDateTime(now);
+        DateTimeOffset utcNow = timeProvider.GetUtcNow();
+        DateTime now = utcNow.UtcDateTime;
+        DateOnly today = OrganizationCalendar.ToLocalDate(utcNow);
 
         foreach ((StockTransferItem item, decimal receivedQuantity) in resolved)
         {

@@ -21,7 +21,7 @@ internal sealed class GetWarehousesHandler(InventoryDbContext db) : IQueryHandle
         }
 
         List<WarehouseSummary> summaries = await warehouses
-            .OrderBy(w => w.Code)
+            .OrderBy(w => w.Code).ThenBy(w => w.Id)
             .Select(w => new WarehouseSummary(
                 w.Id, w.Code, w.NameAr, w.NameEn, w.WarehouseType.ToString(), w.Address, w.Notes, w.IsActive))
             .ToListAsync(ct);

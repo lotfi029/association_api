@@ -4356,3 +4356,62 @@ place - consolidated cleanup happens once, at the very end of the full INV-FIX-0
 No regression in the permission catalog (104, unchanged - INV-FIX-3 added zero new permission
 constants).
 
+## INV-FIX-4 - input validation and 500s
+
+B7, H1, H4, M3, M4, M5, M6 (remaining), M9. Full plan-correction summary in `CLAUDE.md`'s own
+INV-FIX-4 section; this entry is the live-boot verification record, every check run against the
+live API with real HTTP round trips.
+
+- **B7 timezone fix, proven decisively, not just plausibly:** confirmed a real UTC transaction
+  timestamp of `2026-09-23T23:14:37Z` (an ordinary receipt confirm from earlier phases).
+  `GET /api/inventory/reports/stock-movement?fromDate=2026-09-24` returned all 14 transactions
+  timestamped between `23:14:37Z` and `23:43:24Z` on 2026-09-23 - every one of them BEFORE naive
+  UTC midnight for "2026-09-24". A direct Postgres check confirms the old, buggy boundary would
+  have returned exactly **zero**: `SELECT count(*) FROM inv."StockTransactions" WHERE
+  "TransactionDate" >= '2026-09-24T00:00:00Z'` → `0`. The fixed `OrganizationCalendar.LocalDayStartUtc`
+  boundary is provably earlier (Cairo local midnight, 2-3 hours before UTC midnight), which is
+  exactly why these 14 rows now correctly count as "from 2026-09-24" while the naive comparison
+  would have missed all of them.
+- **H1 paging, live on both an existing report and the newly-paged `/stock`:**
+  `GET /api/inventory/stock?page=-1` → `400` (`'Page' يجب أن يكون أكبر من أو يساوي '0'`);
+  `?pageSize=999` → `400` (`'Page Size' يجب أن يكون بين 1 و 200`); `?page=0&pageSize=2` → `200`,
+  two items, `totalCount: 7`. `GET /api/inventory/reports/stock-movement?fromDate=2026-09-24&toDate=2026-09-01`
+  → `400 ToDate must not be before FromDate`; `?fromDate=2200-01-01` → `400 FromDate must not be
+  after year 2100`.
+- **H4, all three checks against a real Draft-then-dispatched transfer:** two `items` entries
+  citing the SAME real `TransferItemId` → `400 Items must not repeat the same TransferItemId`
+  (the validator, before the handler ever runs); one entry citing a made-up
+  `TransferItemId` → `400 Transfer.UnknownItem` (Arabic message from the resx, confirmed - "بند
+  واحد أو أكثر لا ينتمي إلى إذن التحويل هذا"); a 500-character `discrepancyReason` → `400`, the
+  localized 450-character-cap message. The same transfer then received cleanly with a valid,
+  empty-items call (every line at its full dispatched quantity, the documented default path).
+- **M3, both halves:** `GET /api/inventory/reports/expiring-stock?daysAhead=5000` → `400`
+  (`'Days Ahead' يجب أن يكون بين 0 و 3650`); `PUT .../settings/Inventory.ExpiryWarningDays` with
+  `"9999"` → `400 Setting.InvalidValue` (confirmed it was really the cap and not a wrong key: the
+  code is `InvalidValue`, not `NotFound`); the identical call with `"45"` → `204`. Restored to the
+  FR-stated default `"30"` after verification.
+- **M4, both directions:** `GET /api/inventory/returns?status=Bogus` → `400` (previously silently
+  returned every return, unfiltered); the identical shape confirmed for `adjustments?status=99`
+  (a numeric string, the exact case bare `Enum.TryParse` used to accept) and
+  `suppliers?supplierType=Bogus`; a real, valid filter (`returns?status=Draft`) still returns the
+  correct narrowed result, confirming the fix didn't make anything stricter than it should be.
+  `POST /api/inventory/adjustments` with `"reason":"TransitLoss"` → `400 Reason 'TransitLoss' is
+  system-generated and cannot be selected manually`.
+- **M9, both directions, with two real beneficiaries sharing one national id:** created
+  beneficiary A (active) with a national id, deactivated it, created beneficiary B with the SAME
+  national id (succeeds - A is inactive, the partial unique index doesn't see it), then tried to
+  reactivate A → `409 Beneficiary.NationalIdTaken` (not a raw exception). Deactivated B, then
+  reactivated A again → `204`, succeeds once the collision is actually gone.
+- **M5, M6 (remaining):** not independently live-proven beyond what earlier phases and the checks
+  above already exercise - M5 is a sort-determinism property with no observable difference in a
+  single-request curl proof (the fix matters under concurrent writes racing a paged read, not
+  reproducible cheaply here), and M6's remaining half re-exercises a mechanism (23505 → 409) two
+  earlier proofs (Phase 1's global mapping, Phase 2's implicit-batch race) already demonstrated
+  end to end. Recorded as reasoned-through rather than independently reproduced, per this
+  project's own "never claim confirmed for what wasn't actually run" rule.
+
+All test data from this phase (the second Draft/dispatched/received transfer against WHD1↔WHD2,
+the two collision-testing beneficiaries) is left in place - consolidated cleanup happens once, at
+the very end of the full INV-FIX-0..5 remediation. No regression in the permission catalog (104,
+unchanged - INV-FIX-4 added zero new permission constants).
+

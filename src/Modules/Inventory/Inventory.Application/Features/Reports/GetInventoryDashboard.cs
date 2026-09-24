@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using Inventory.Contracts;
 using Inventory.Contracts.Reports;
@@ -18,7 +19,7 @@ internal sealed class GetInventoryDashboardHandler(InventoryDbContext db, IWareh
 {
     public async Task<Result<InventoryDashboard>> HandleAsync(GetInventoryDashboardQuery query, CancellationToken ct = default)
     {
-        var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+        DateOnly today = OrganizationCalendar.Today(timeProvider);
         DateOnly monthStart = new(today.Year, today.Month, 1);
 
         IQueryable<Domain.Stock.Stock> stock = db.Stock.ApplyWarehouseScope(warehouseContext);

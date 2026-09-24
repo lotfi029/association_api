@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Inventory.Contracts.Warehouses;
@@ -50,7 +51,7 @@ internal sealed class AssignWarehouseKeeperHandler(InventoryDbContext db, TimePr
             return Result.Failure(WarehouseErrors.KeeperAlreadyAssigned);
         }
 
-        var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+        DateOnly today = OrganizationCalendar.Today(timeProvider);
         var keeper = WarehouseKeeper.Create(command.WarehouseId, command.EmployeeId, today);
         db.WarehouseKeepers.Add(keeper);
 

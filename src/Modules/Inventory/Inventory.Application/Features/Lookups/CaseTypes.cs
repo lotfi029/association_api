@@ -79,7 +79,7 @@ internal sealed class GetCaseTypesHandler(InventoryDbContext db) : IQueryHandler
         }
 
         List<CaseTypeSummary> summaries = await caseTypes
-            .OrderBy(c => c.NameAr)
+            .OrderBy(c => c.NameAr).ThenBy(c => c.Id)
             .Select(c => new CaseTypeSummary(c.Id, c.NameAr, c.NameEn, c.IsActive))
             .ToListAsync(ct);
 

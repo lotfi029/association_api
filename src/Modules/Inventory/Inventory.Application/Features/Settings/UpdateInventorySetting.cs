@@ -48,7 +48,7 @@ internal sealed class UpdateInventorySettingHandler(InventoryDbContext db, ICurr
 
         (Result Result, string? Normalized) validated = command.Key switch
         {
-            SettingKeys.NeedPeriodAnchor => Enum.TryParse(command.Value, ignoreCase: true, out NeedPeriodAnchor anchor) && Enum.IsDefined(anchor)
+            SettingKeys.NeedPeriodAnchor => EnumInput.TryParseDefined(command.Value, out NeedPeriodAnchor anchor)
                 ? (Result.Success(), anchor.ToString())
                 : (Result.Failure(SettingErrors.InvalidValue), null),
             SettingKeys.RequireDistributionProof => bool.TryParse(command.Value, out bool flag)
@@ -57,7 +57,14 @@ internal sealed class UpdateInventorySettingHandler(InventoryDbContext db, ICurr
             SettingKeys.AdjustmentApprovalThreshold => decimal.TryParse(command.Value, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal threshold) && threshold >= 0
                 ? (Result.Success(), threshold.ToString(CultureInfo.InvariantCulture))
                 : (Result.Failure(SettingErrors.InvalidValue), null),
-            SettingKeys.ExpiryWarningDays or SettingKeys.LowStockCheckIntervalMinutes or SettingKeys.TransactionRetentionYears =>
+            // INV-FIX-4/M3: ExpiryWarningDays is additionally capped at 3650 (10 years), pairing
+            // the report-side `daysAhead` cap (GetExpiringStockReportValidator) - unbounded, either
+            // one could turn "batches expiring soon" into "every batch in the system".
+            SettingKeys.ExpiryWarningDays =>
+                int.TryParse(command.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int expiryDays) && expiryDays is >= 0 and <= 3650
+                    ? (Result.Success(), expiryDays.ToString(CultureInfo.InvariantCulture))
+                    : (Result.Failure(SettingErrors.InvalidValue), null),
+            SettingKeys.LowStockCheckIntervalMinutes or SettingKeys.TransactionRetentionYears =>
                 int.TryParse(command.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number) && number >= 0
                     ? (Result.Success(), number.ToString(CultureInfo.InvariantCulture))
                     : (Result.Failure(SettingErrors.InvalidValue), null),

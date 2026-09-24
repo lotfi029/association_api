@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Inventory.Contracts;
@@ -54,7 +55,7 @@ internal sealed class AddTransferItemHandler(InventoryDbContext db, IWarehouseCo
             return Result.Failure<IReadOnlyList<Guid>>(TransferErrors.ProductNotFound);
         }
 
-        var asOf = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+        DateOnly asOf = OrganizationCalendar.Today(timeProvider);
         List<BatchAllocationCandidate> candidates = await db.Stock
             .Where(s => s.ProductId == command.ProductId && s.WarehouseId == transfer.SourceWarehouseId && s.Quantity > 0)
             .Join(db.ProductBatches, s => s.BatchId, b => b.Id, (s, b) => new BatchAllocationCandidate(b.Id, b.ExpiryDate, DateOnly.FromDateTime(b.CreatedAtUtc), s.Quantity))

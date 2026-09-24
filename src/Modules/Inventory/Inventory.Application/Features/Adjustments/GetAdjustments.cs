@@ -1,4 +1,6 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Adjustments;
 using Inventory.Domain.Adjustments;
@@ -11,6 +13,14 @@ using SharedKernel;
 
 namespace Inventory.Application.Features.Adjustments;
 
+/// <summary>INV-FIX-4/M4.</summary>
+internal sealed class GetAdjustmentsValidator : AbstractValidator<GetAdjustmentsQuery>
+{
+    public GetAdjustmentsValidator() =>
+        RuleFor(q => q.Status).Must(s => EnumInput.TryParseDefined<AdjustmentStatus>(s, out _)).When(q => q.Status is not null)
+            .WithMessage("'Status' must be a valid adjustment status.");
+}
+
 internal sealed class GetAdjustmentsHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
     : IQueryHandler<GetAdjustmentsQuery, IReadOnlyList<AdjustmentSummary>>
 {
@@ -20,13 +30,13 @@ internal sealed class GetAdjustmentsHandler(InventoryDbContext db, IWarehouseCon
             .ApplyWarehouseFilter(query.WarehouseId)
             .ApplySupplierFilter(db, query.SupplierId);
 
-        if (query.Status is not null && Enum.TryParse(query.Status, out AdjustmentStatus status))
+        if (query.Status is not null && EnumInput.TryParseDefined(query.Status, out AdjustmentStatus status))
         {
             adjustments = adjustments.Where(a => a.Status == status);
         }
 
         List<AdjustmentSummary> summaries = await adjustments
-            .OrderByDescending(a => a.AdjustmentNumber)
+            .OrderByDescending(a => a.AdjustmentNumber).ThenBy(a => a.Id)
             .Select(a => new AdjustmentSummary(
                 a.Id, a.AdjustmentNumber, a.WarehouseId, a.AdjustmentDate, a.Status.ToString(),
                 a.Reason.ToString(), a.ReasonText, a.CreatedByEmployeeId, a.ConfirmedByEmployeeId))

@@ -17,12 +17,13 @@ internal sealed class CreateReturnValidator : AbstractValidator<CreateReturnComm
 {
     public CreateReturnValidator()
     {
-        // INV-FIX-1/H5: Enum.TryParse alone accepts any numeric string for a byte-backed enum
-        // (e.g. "99"), producing an undefined ReturnDirection that the entity's own switch
-        // expression then rejects by throwing - Enum.IsDefined closes that here, at the
-        // validator, with a clean 400 instead.
+        // INV-FIX-1/H5, refactored INV-FIX-4/M4 onto the shared EnumInput helper: Enum.TryParse
+        // alone accepts any numeric string for a byte-backed enum (e.g. "99"), producing an
+        // undefined ReturnDirection that the entity's own switch expression then rejects by
+        // throwing - EnumInput.TryParseDefined closes that here, at the validator, with a clean
+        // 400 instead.
         RuleFor(c => c.Direction)
-            .Must(d => Enum.TryParse(d, ignoreCase: true, out ReturnDirection direction) && Enum.IsDefined(direction))
+            .Must(d => EnumInput.TryParseDefined<ReturnDirection>(d, out _))
             .WithMessage("Direction must be a valid return direction.");
         RuleFor(c => c.WarehouseId).NotEmpty();
         RuleFor(c => c.Reason).NotEmpty().MaximumLength(500);

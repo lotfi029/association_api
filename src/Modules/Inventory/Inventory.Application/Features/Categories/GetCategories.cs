@@ -17,7 +17,7 @@ internal sealed class GetCategoriesHandler(InventoryDbContext db) : IQueryHandle
         }
 
         List<CategorySummary> summaries = await categories
-            .OrderBy(c => c.NameAr)
+            .OrderBy(c => c.NameAr).ThenBy(c => c.Id)
             .Select(c => new CategorySummary(c.Id, c.NameAr, c.NameEn, c.ParentCategoryId, c.IsActive))
             .ToListAsync(ct);
 

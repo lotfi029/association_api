@@ -22,7 +22,7 @@ internal sealed class GetWarehouseKeepersHandler(InventoryDbContext db)
     {
         List<WarehouseKeeperItem> keepers = await db.WarehouseKeepers
             .Where(k => k.WarehouseId == query.WarehouseId)
-            .OrderBy(k => k.AssignedOn)
+            .OrderBy(k => k.AssignedOn).ThenBy(k => k.EmployeeId)
             .Select(k => new WarehouseKeeperItem(k.EmployeeId, k.AssignedOn))
             .ToListAsync(ct);
 

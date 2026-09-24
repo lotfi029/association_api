@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Inventory.Contracts.Beneficiaries;
@@ -17,7 +18,7 @@ internal sealed class CreateNeedValidator : AbstractValidator<CreateNeedCommand>
         RuleFor(c => c.BeneficiaryId).NotEmpty();
         RuleFor(c => c.ProductId).NotEmpty();
         RuleFor(c => c.RequiredQuantity).GreaterThan(0);
-        RuleFor(c => c.Frequency).Must(f => Enum.TryParse<NeedFrequency>(f, out _))
+        RuleFor(c => c.Frequency).Must(f => EnumInput.TryParseDefined<NeedFrequency>(f, out _))
             .WithMessage("Frequency must be a valid need frequency.");
         RuleFor(c => c.EndDate).GreaterThanOrEqualTo(c => c.StartDate).When(c => c.EndDate is not null);
         RuleFor(c => c.Notes).MaximumLength(500);

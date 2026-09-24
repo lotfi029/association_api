@@ -1,4 +1,6 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Returns;
 using Inventory.Domain.Enums;
@@ -11,6 +13,16 @@ using SharedKernel;
 
 namespace Inventory.Application.Features.Returns;
 
+/// <summary>INV-FIX-4/M4: an undefined <c>Status</c> string used to be silently treated as "no
+/// filter" (the handler's own <c>Enum.TryParse</c> guard just skipped applying the Where) rather
+/// than rejected - a typo'd status returned every return instead of a 400.</summary>
+internal sealed class GetReturnsValidator : AbstractValidator<GetReturnsQuery>
+{
+    public GetReturnsValidator() =>
+        RuleFor(q => q.Status).Must(s => EnumInput.TryParseDefined<ReturnStatus>(s, out _)).When(q => q.Status is not null)
+            .WithMessage("'Status' must be a valid return status.");
+}
+
 internal sealed class GetReturnsHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
     : IQueryHandler<GetReturnsQuery, IReadOnlyList<ReturnSummary>>
 {
@@ -20,13 +32,13 @@ internal sealed class GetReturnsHandler(InventoryDbContext db, IWarehouseContext
             .ApplyWarehouseFilter(query.WarehouseId)
             .ApplySupplierFilter(query.SupplierId);
 
-        if (query.Status is not null && Enum.TryParse(query.Status, out ReturnStatus status))
+        if (query.Status is not null && EnumInput.TryParseDefined(query.Status, out ReturnStatus status))
         {
             returns = returns.Where(r => r.Status == status);
         }
 
         List<ReturnSummary> summaries = await returns
-            .OrderByDescending(r => r.ReturnNumber)
+            .OrderByDescending(r => r.ReturnNumber).ThenBy(r => r.Id)
             .Select(r => new ReturnSummary(
                 r.Id, r.ReturnNumber, r.Direction.ToString(), r.BeneficiaryId, r.SupplierId, r.WarehouseId,
                 r.ReturnDate, r.Status.ToString(), r.Reason, r.Notes))

@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Inventory.Contracts.Beneficiaries;
@@ -41,7 +42,7 @@ internal sealed class CreateBeneficiaryHandler(InventoryDbContext db, TimeProvid
             return Result.Failure<Guid>(BeneficiaryErrors.CaseTypeNotFound);
         }
 
-        var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+        DateOnly today = OrganizationCalendar.Today(timeProvider);
 
         if (!string.IsNullOrWhiteSpace(command.NationalId))
         {

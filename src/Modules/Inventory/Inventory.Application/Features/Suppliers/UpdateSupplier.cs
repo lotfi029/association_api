@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Inventory.Contracts.Suppliers;
@@ -17,7 +18,7 @@ internal sealed class UpdateSupplierValidator : AbstractValidator<UpdateSupplier
         RuleFor(c => c.Id).NotEmpty();
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
         RuleFor(c => c.NameEn).MaximumLength(150);
-        RuleFor(c => c.SupplierType).Must(s => Enum.TryParse<SupplierType>(s, out _))
+        RuleFor(c => c.SupplierType).Must(s => EnumInput.TryParseDefined<SupplierType>(s, out _))
             .WithMessage("SupplierType must be a valid supplier type.");
         RuleFor(c => c.Phone).MaximumLength(30);
         RuleFor(c => c.Email).MaximumLength(200);
