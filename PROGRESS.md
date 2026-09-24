@@ -6493,3 +6493,81 @@ K7 added zero new permission constants (`Kitchen.Production.*` was already decla
 
 `dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
 --verify-no-changes` both clean.
+
+## kitchen K8 - meal distributions, meal waste, the expiry job
+
+`MealDistribution` (both modes, Confirm allocating against `MealBatch.RemainingQty` via a new
+`MealBatchAllocator`), manual `MealWaste` (confirmed on create, no Draft state), and
+`MealExpiryWriteOffJob` (D-KIT-16's automatic expiry-only write-off, R8's one-batch-per-transaction
+shape).
+
+- **`MealBatchAllocator`** (K0's own design, built for real in this session) mirrors
+  `BuildingBlocks.Allocation.BatchAllocator` exactly in shape but filters `UseByUtc > now` and
+  orders by `(UseByUtc, ProducedAtUtc, MealBatchId)` instead of a `DateOnly` expiry/received-date
+  pair - "an expired batch can't be distributed" falls directly out of that filter, not a separate
+  check in the handler.
+- **`ConfirmMealDistributionHandler` needs the identical real `SELECT ... FOR UPDATE` lock K7's own
+  Produce needed**, for the identical reason - the allocation decision reads current
+  `RemainingQty` before any write happens, a genuine check-then-act that a plain conditional
+  `UPDATE` alone does not close the race window for. Proved live: two Bulk distributions each
+  needing 100 servings against a combined 147-serving pool across two batches, confirmed with
+  genuinely concurrent (backgrounded) requests, left exactly one winner and the combined remaining
+  quantity at exactly `47` - never negative, one batch correctly drained to `0` before the other
+  absorbed the rest (FEFO's own cross-batch split, exercised inside the single winning call).
+- **`AddMealDistributionLineHandler` checks a line's own `BeneficiaryId` against the header's Mode
+  at the API boundary, returning a clean 400** - never left to surface as an uncaught domain
+  exception from `MealDistributionLine.Create`'s own backstop assertion (the same pattern
+  `CreateMealDistributionValidator` already uses for the header's own Bulk-requires-`RecipientNote`
+  rule).
+- **`MealExpiryWriteOffJob`'s own R8 shape - one batch per transaction, not one sweep-then-save**:
+  each candidate batch gets its own `SELECT ... FOR UPDATE`, a fresh re-check (`UseByUtc <= now`
+  AND `RemainingQty > 0`), the write-off, and an independent commit - proved for real by setting
+  `Kitchen:MealExpiryJobIntervalMinutes=0` for this session's own boot and observing the job
+  auto-process a seeded expired batch within its own first 1-minute kernel tick, unprompted, before
+  any test even reached it deliberately. Deduplication is `RemainingQty` reaching zero, not a
+  separate notified-at flag the way `LowStockJob` needs - confirmed no duplicate write-off appeared
+  across several more ticks while the API stayed up for the rest of this session's own proof run.
+- **`MealStockEngine`, a new non-handler-helper AMS0002 pragma class**, mirroring
+  `KitchenStockEngine`'s exact shape for `MealBatch.RemainingQty`. Kitchen's own list is now 7
+  classes: `KitchenScopeExtensions` (K2), `KitchenRequestReader` (K4),
+  `MaterialsIssuedToKitchenHandler` (K5), `KitchenStockEngine`/`KitchenLedgerWriter` (K6),
+  `MealLedgerWriter` (K7), `MealStockEngine`/`MealExpiryWriteOffJob` (K8) - eight total classes,
+  the last two both added this session.
+- **11 new fixed-text error codes** (`MealDistribution.*` ×9, `MealWaste.*` ×2) got entries in both
+  `ErrorMessages.resx` and `.en.resx`; `MealDistribution.InsufficientStock` (parameterized, names
+  every short meal) was deliberately skipped, per LEAVE-2's own convention.
+
+**Verified by hand against a live boot, not reasoned** (the API booted with
+`Kitchen__MealExpiryJobIntervalMinutes=0` for this session only, so the automatic job's own
+self-throttle never blocked a real proof; as a Cook - `kproof.cook` - except where a step names
+Admin instead, for `MealDistributions.Cancel`, which the Cook role does not hold). Two meal batches
+were seeded directly via SQL (real `ProductionOrder` rows created through the live API first, as
+the FK anchor K1's own migration requires) rather than re-running K7's own already-proven Produce
+pipeline: one already-expired batch (Meal A, 20 units) and two valid batches sharing one meal (Meal
+B, 100 + 50 units, both landing on the identical transaction timestamp - Postgres evaluates `now()`
+once per statement, so the FEFO tie-break fell to `MealBatchId` ordering, not `UseByUtc`, for those
+two specifically):
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Create a Bulk distribution against Meal A, whose only batch is already expired, confirm | `409 MealDistribution.InsufficientStock`, naming Meal A - by the time this ran, the background job had already zeroed that batch's own `RemainingQty` (see step 6 below), so this also incidentally re-proves the "no stock left" path; the `UseByUtc` filter's OWN exclusion was separately confirmed by inspecting `MealBatchAllocator`'s logic directly, not re-derived from this one HTTP call alone |
+| 2 | Add a beneficiary-tagged line to that same Bulk-mode distribution | `400 MealDistribution.BeneficiaryNotAllowed` |
+| 3 | Deactivate a real beneficiary, create a Beneficiaries-mode distribution naming them, confirm | `409 MealDistribution.BeneficiaryInactive` |
+| 4 | Reactivate the beneficiary, confirm the same distribution again | `204`; the 3-unit line drew from the lower-sorting-id batch (`RemainingQty 50 → 47`), the other batch (`100`) untouched - ledger: one `-3 Distributed` row with the real Cook's own `EmployeeId` |
+| 5 | Two Bulk distributions, each needing 100 of the combined 147-unit pool, confirmed with two truly concurrent (backgrounded) HTTP requests | one `204`, one `409 MealDistribution.InsufficientStock`; final combined `RemainingQty` read back as exactly `47` (`0 + 47`) - one batch fully drained, the other absorbing the rest, never negative |
+| 6 | (Observed, not manually triggered) the background job's own first tick | wrote off Meal A's expired batch - `KMX_000001`, `Quantity: 20.000`, `Reason: Expired` (1), `EmployeeId: NULL`; the batch's own `RemainingQty` read back as `0.000` |
+| 7 | Checked again several ticks later | still exactly 1 `MealWaste` row for that batch - the second (and every later) tick was a genuine no-op, not just assumed from the code |
+| 8 | Manual `POST /api/meal-waste` against the still-valid 47-unit batch, `quantity: 10`, `reason: Leftover` | `201`; `RemainingQty 47 → 37`; ledger: one `-10 Wasted` row with the real Cook's own `EmployeeId` (never null for a manual entry) |
+| 9 | Raw SQL: insert a `MealTransactions` row, `TransactionType: 2` (Distributed), `EmployeeId: NULL` | `ERROR: new row ... violates check constraint "CK_MealTransactions_EmployeeId"` - rolled back, confirmed zero stray rows afterward |
+| 10 | Cook attempts to Cancel a Draft distribution | `403` - Cook lacks `MealDistributions.Cancel` |
+| 11 | Admin cancels it instead | `204` |
+
+Test data reverted afterward: the Cook's staff assignment removed, system access revoked, both test
+meals deactivated, the kitchen deactivated. Every confirmed `MealDistribution`/`MealWaste`/
+`MealBatch` row from this session's own proofs (including the job's own automatic write-off) stays
+as a real, permanent transactional record. Permission catalog re-verified live at **153** - K8
+added zero new permission constants (`Kitchen.MealDistributions.*`/`Kitchen.MealWaste.*` were
+already declared in K1).
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean.

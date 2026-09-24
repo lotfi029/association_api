@@ -615,4 +615,37 @@
   <data name="Production.MealInactive" xml:space="preserve">
     <value>هذه الوجبة غير نشطة.</value>
   </data>
+  <data name="MealDistribution.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على توزيع الوجبات.</value>
+  </data>
+  <data name="MealDistribution.LineNotFound" xml:space="preserve">
+    <value>لم يتم العثور على بند توزيع الوجبات.</value>
+  </data>
+  <data name="MealDistribution.NotDraft" xml:space="preserve">
+    <value>توزيع الوجبات هذا ليس مسودة؛ لا يمكن تعديله بعد الآن.</value>
+  </data>
+  <data name="MealDistribution.NoItems" xml:space="preserve">
+    <value>يجب أن يحتوي التوزيع على بند واحد على الأقل قبل تأكيده.</value>
+  </data>
+  <data name="MealDistribution.MealNotFound" xml:space="preserve">
+    <value>لم يتم العثور على الوجبة.</value>
+  </data>
+  <data name="MealDistribution.BeneficiaryRequired" xml:space="preserve">
+    <value>معرّف المستفيد مطلوب لبند في توزيع بنظام المستفيدين.</value>
+  </data>
+  <data name="MealDistribution.BeneficiaryNotAllowed" xml:space="preserve">
+    <value>معرّف المستفيد غير مسموح لبند في توزيع جماعي.</value>
+  </data>
+  <data name="MealDistribution.BeneficiaryNotFound" xml:space="preserve">
+    <value>لم يتم العثور على المستفيد.</value>
+  </data>
+  <data name="MealDistribution.BeneficiaryInactive" xml:space="preserve">
+    <value>هذا المستفيد غير نشط.</value>
+  </data>
+  <data name="MealWaste.BatchNotFound" xml:space="preserve">
+    <value>لم يتم العثور على دفعة الوجبات.</value>
+  </data>
+  <data name="MealWaste.InsufficientStock" xml:space="preserve">
+    <value>كمية الإهلاك تتجاوز الكمية المتبقية الحالية في هذه الدفعة.</value>
+  </data>
 </root>

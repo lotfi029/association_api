@@ -1,0 +1,75 @@
+using BuildingBlocks.Messaging;
+using FluentValidation;
+using Kitchen.Contracts;
+using Kitchen.Contracts.Distributions;
+using Kitchen.Domain.Distributions;
+using Kitchen.Domain.Enums;
+using Kitchen.Domain.Errors;
+using Kitchen.Infrastructure;
+using Kitchen.Infrastructure.Access;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Kitchen.Application.Features.Distributions;
+
+internal sealed class AddMealDistributionLineValidator : AbstractValidator<AddMealDistributionLineCommand>
+{
+    public AddMealDistributionLineValidator()
+    {
+        RuleFor(c => c.DistributionId).NotEmpty();
+        RuleFor(c => c.MealId).NotEmpty();
+        RuleFor(c => c.Qty).GreaterThan(0);
+    }
+}
+
+/// <summary>Kitchen.MealDistributions.Create (line management is part of editing a Draft, N8's own
+/// asymmetry). A line's own <see cref="AddMealDistributionLineCommand.BeneficiaryId"/> is checked
+/// against the header's own Mode HERE, at the API boundary, so a mismatch returns a clean 400 -
+/// never left to surface as an uncaught domain exception (the domain factory itself still asserts
+/// the same invariant, as a backstop, not the primary check).</summary>
+internal sealed class AddMealDistributionLineHandler(KitchenDbContext db, IKitchenContext kitchenContext)
+    : ICommandHandler<AddMealDistributionLineCommand, Guid>
+{
+    public async Task<Result<Guid>> HandleAsync(AddMealDistributionLineCommand command, CancellationToken ct = default)
+    {
+        MealDistribution? distribution = await db.MealDistributions.FirstOrDefaultAsync(d => d.Id == command.DistributionId, ct);
+        if (distribution is null)
+        {
+            return Result.Failure<Guid>(MealDistributionErrors.NotFound);
+        }
+
+        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, distribution.KitchenId, ct);
+        if (scope.IsFailure)
+        {
+            return Result.Failure<Guid>(scope.Error);
+        }
+
+        if (distribution.Status != DocumentStatus.Draft)
+        {
+            return Result.Failure<Guid>(MealDistributionErrors.NotDraft);
+        }
+
+        if (distribution.Mode == MealDistributionMode.Beneficiaries && command.BeneficiaryId is null)
+        {
+            return Result.Failure<Guid>(MealDistributionErrors.BeneficiaryRequired);
+        }
+
+        if (distribution.Mode == MealDistributionMode.Bulk && command.BeneficiaryId is not null)
+        {
+            return Result.Failure<Guid>(MealDistributionErrors.BeneficiaryNotAllowed);
+        }
+
+        bool mealExists = await db.Meals.AnyAsync(m => m.Id == command.MealId, ct);
+        if (!mealExists)
+        {
+            return Result.Failure<Guid>(MealDistributionErrors.MealNotFound);
+        }
+
+        var line = MealDistributionLine.Create(distribution.Id, distribution.Mode, command.MealId, command.Qty, command.BeneficiaryId);
+        db.MealDistributionLines.Add(line);
+
+        distribution.MarkLinesChanged();
+        await db.SaveChangesAsync(ct);
+        return Result.Success(line.Id);
+    }
+}

@@ -5,6 +5,7 @@ using BuildingBlocks.Outbox;
 using BuildingBlocks.Web;
 using Kitchen.Contracts;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Jobs;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -34,6 +35,8 @@ internal sealed class KitchenModule : IModule
         services.AddModuleCqrs<KitchenDbContext>(Assembly.Load("Kitchen.Application"));
 
         services.AddModuleIntegrationEvents<KitchenDbContext>(typeof(KitchenModule).Assembly);
+
+        services.AddHostedService<MealExpiryWriteOffJob>();
 
         return services;
     }

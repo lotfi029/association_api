@@ -2609,6 +2609,46 @@ so the debt does not spread to the new module.
   different nullable-`EmployeeId` rules (K0 disagreement 13/R2) - collapsing them into one generic
   writer would need a type parameter carrying that difference through anyway.
 
+### K8 corrections to the plan, made while building it
+
+- **`MealBatchAllocator` was designed in K0 but not actually built until this session** - K0's own
+  corrections section only recorded the DECISION (meals need their own allocator, `DateTime` use-by
+  instead of `DateOnly` expiry); no file existed for it before K8. Built in `Kitchen.Domain/Meals/`,
+  mirroring `BuildingBlocks.Allocation.BatchAllocator`'s exact guarantees (deterministic, total,
+  never partially applied) with the substituted eligibility test and tie-break K0 already specified.
+- **`ConfirmMealDistributionHandler` needs a real `SELECT ... FOR UPDATE` lock, the identical
+  reasoning as K7's own Produce** - MealBatchAllocator's own allocation decision reads current
+  `RemainingQty` before any write happens (a genuine check-then-act), unlike K6/K6b's plain
+  conditional-decrement-only shape. Proved live with the identical style of concurrent-request race
+  K7 already used.
+- **Two seeded `MealBatch` rows created inside the same raw SQL `INSERT` statement land on the
+  IDENTICAL `UseByUtc`/`ProducedAtUtc` timestamp** - Postgres evaluates `now()` once per statement,
+  not once per row, so `MealBatchAllocator`'s own FEFO tie-break fell all the way to `MealBatchId`
+  ordering for those two rows rather than `UseByUtc`. Not a bug in the allocator (a real Produce
+  call, K7, always assigns each batch its own actual wall-clock timestamp one call at a time, so
+  this exact tie never occurs from real production) - recorded here so a future session seeding
+  multiple `MealBatch` test rows via one SQL statement doesn't mistake the resulting tie-break
+  order for a bug and go looking for one.
+- **`Kitchen:MealExpiryJobIntervalMinutes=0` (an environment-variable override at boot) is the
+  right way to prove `MealExpiryWriteOffJob` live, not a temporary diagnostic route** - unlike
+  K2/K4's own temporary-route precedent (a route calling internal logic directly, removed before
+  commit), this job already exposes a public `CheckAsync` entry point (matching `LowStockJob`'s own
+  established shape) and runs on a real, if slow by default, background schedule - lowering the
+  configured interval to zero and simply waiting out one real kernel tick (~1 minute) proves the
+  ACTUAL production code path end to end, including the real `BackgroundService`/DI wiring, rather
+  than a hand-invoked shortcut that could silently drift from what actually runs in production.
+- **The K8 exit criterion "an expired batch can't be distributed" ended up partially proved by
+  circumstance, not by design, and this is recorded rather than silently smoothed over**: by the
+  time the live proof reached that specific check, the background job (already running with its
+  interval set to zero) had beaten the test to it and zeroed the expired batch's own `RemainingQty`
+  first, so the distribution's own `InsufficientStock` result is consistent with EITHER the
+  allocator's `UseByUtc` filter OR a batch that already reads as empty. The allocator's own filter
+  was separately confirmed correct by reading `MealBatchAllocator.Allocate`'s source directly, not
+  re-derived from this one HTTP call alone - a future session wanting a clean, job-independent proof
+  of the `UseByUtc` filter specifically should disable `BackgroundLoops` for that one boot
+  (`ASPNETCORE_ENVIRONMENT`/the same config key `LowStockJob`'s own gate reads) rather than relying
+  on timing.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

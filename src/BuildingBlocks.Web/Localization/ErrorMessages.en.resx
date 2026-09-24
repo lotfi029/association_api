@@ -604,4 +604,37 @@
   <data name="Production.MealInactive" xml:space="preserve">
     <value>This meal is inactive.</value>
   </data>
+  <data name="MealDistribution.NotFound" xml:space="preserve">
+    <value>Meal distribution was not found.</value>
+  </data>
+  <data name="MealDistribution.LineNotFound" xml:space="preserve">
+    <value>Meal distribution line was not found.</value>
+  </data>
+  <data name="MealDistribution.NotDraft" xml:space="preserve">
+    <value>This distribution is not a draft; it can no longer be edited.</value>
+  </data>
+  <data name="MealDistribution.NoItems" xml:space="preserve">
+    <value>A distribution needs at least one line before it can be confirmed.</value>
+  </data>
+  <data name="MealDistribution.MealNotFound" xml:space="preserve">
+    <value>Meal was not found.</value>
+  </data>
+  <data name="MealDistribution.BeneficiaryRequired" xml:space="preserve">
+    <value>A beneficiary id is required for a line on a Beneficiaries-mode distribution.</value>
+  </data>
+  <data name="MealDistribution.BeneficiaryNotAllowed" xml:space="preserve">
+    <value>A beneficiary id is not allowed for a line on a Bulk-mode distribution.</value>
+  </data>
+  <data name="MealDistribution.BeneficiaryNotFound" xml:space="preserve">
+    <value>Beneficiary was not found.</value>
+  </data>
+  <data name="MealDistribution.BeneficiaryInactive" xml:space="preserve">
+    <value>This beneficiary is inactive.</value>
+  </data>
+  <data name="MealWaste.BatchNotFound" xml:space="preserve">
+    <value>Meal batch was not found.</value>
+  </data>
+  <data name="MealWaste.InsufficientStock" xml:space="preserve">
+    <value>The write-off quantity exceeds what is currently remaining in this meal batch.</value>
+  </data>
 </root>
