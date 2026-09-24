@@ -1,0 +1,39 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace BuildingBlocks.Persistence;
+
+/// <summary>
+/// split-sup-ben/D-SPL-11 &amp; Phase 1. A transaction-scoped Postgres advisory lock
+/// (<c>pg_advisory_xact_lock</c>), released automatically when the ambient transaction commits or
+/// rolls back - the replacement for a same-schema <c>SELECT ... FOR UPDATE</c> once the locked row
+/// moves to another module's own schema and <see cref="DbContext"/>. The lock namespace is
+/// Postgres-wide, not per-database-connection or per-module, so two different modules'
+/// <see cref="DbContext"/>s calling <see cref="AcquireXactAsync"/> with the same key genuinely
+/// serialise against each other - this is the whole point (Inventory's <c>ConfirmDistribution</c>
+/// and Beneficiaries' own need-mutation handlers must block on the identical key).
+/// </summary>
+public static class AdvisoryLock
+{
+    /// <summary>
+    /// Acquires one <c>pg_advisory_xact_lock</c> per distinct key, in ascending order (never the
+    /// caller's own encounter order) - two callers that each lock an overlapping, differently
+    /// ordered set of keys could otherwise deadlock each other; a fixed global order makes that
+    /// impossible. Requires an ambient transaction on <paramref name="db"/> - every command handler
+    /// in this solution already runs inside one (<c>DomainEventDispatchDecorator</c>), and a lock
+    /// with no surrounding transaction would never release deterministically.
+    /// </summary>
+    public static async Task AcquireXactAsync(DbContext db, IEnumerable<long> keys, CancellationToken ct = default)
+    {
+        if (db.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException(
+                "AdvisoryLock.AcquireXactAsync requires an ambient transaction - pg_advisory_xact_lock releases " +
+                "on commit/rollback, and with no transaction it would never release.");
+        }
+
+        foreach (long key in keys.Distinct().Order())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({key})", ct);
+        }
+    }
+}

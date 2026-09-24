@@ -5229,3 +5229,89 @@ correct.
 **Next**: Phase 1 (the advisory lock, replacing the `FOR UPDATE` block at `ConfirmDistribution.cs:126-132`
 while the tables are still in `inv`), per the plan's own phase ordering.
 
+## split-sup-ben Phase 1 - the advisory lock, while the tables are still in `inv`
+
+D-SPL-11, plan §3. Replaces `ConfirmDistribution`'s `SELECT ... FOR UPDATE` against
+`inv."BeneficiaryNeeds"` with a Postgres advisory lock, and adds the identical lock to every
+need-mutation handler that previously had none - the row it protects moves to another module's own
+schema/`DbContext` from Phase 4 onward, and a same-schema `FOR UPDATE` cannot survive that. Landed
+while the tables are still in `inv` specifically so the new mechanism is proven correct on its own,
+independent of the move itself.
+
+- **`BuildingBlocks.Persistence.AdvisoryLock.AcquireXactAsync(DbContext db, IEnumerable<long> keys,
+  CancellationToken ct)`** (new file) - throws `InvalidOperationException` when
+  `db.Database.CurrentTransaction` is `null` (a lock with no ambient transaction would never
+  release deterministically - every command handler in this solution already runs inside one via
+  `DomainEventDispatchDecorator`), then runs one `SELECT pg_advisory_xact_lock({key})` per DISTINCT
+  key in ascending order (never the caller's own encounter order - a fixed global order rules out a
+  deadlock between two callers that each lock an overlapping, differently-ordered key set).
+- **`Inventory.Contracts.Beneficiaries.BeneficiaryNeedLock.KeyFor(Guid needId)`** (new file, per the
+  plan's own text - `Inventory.Contracts`, not `Inventory.Domain` as the original, pre-correction
+  plan document said) - a 16-bit namespace tag (`0x4245`, ASCII "BE") in the high bits, plus the low
+  48 bits from bytes 10-15 of the need id's own byte layout (a `Guid.CreateVersion7` id's `rand_b`
+  field - pure randomness, confirmed by an INDEPENDENT SQL computation, not just the C# code: a
+  `decode`/`get_byte`-based query against the fixture's own `NEED_ID` reproduced the API's own
+  `_diag-lock-key` route's output bit-for-bit (`4775226612023694146`), before that temporary route
+  was removed. **This key derivation must never change once anything ships against it** - a
+  different formula would silently stop serialising against locks already held under the old one.
+- **`ConfirmDistribution.cs`**: the `FOR UPDATE` `SqlQuery<Guid>` block (post-INV-FIX-7/R10, lines
+  126-132 - see Phase 0's own re-derivation above) is now
+  `await AdvisoryLock.AcquireXactAsync(db, needLockKeys, ct)` where `needLockKeys` is every distinct
+  need id among the distribution's own items, mapped through `BeneficiaryNeedLock.KeyFor` - same
+  position in the method (right after the proof-of-receipt check, before the ownership-check loop's
+  first tracked need load), same reasoning R10 already documented for why that position matters.
+- **`UpdateNeed.cs`, `ChangeNeedStatus.cs`'s four handlers (Pause/Resume/Complete/Cancel)**: each now
+  calls `AdvisoryLock.AcquireXactAsync(db, [BeneficiaryNeedLock.KeyFor(command.Id)], ct)` as its
+  very first line, before the tracked `FirstOrDefaultAsync` load - matching plan §3's own
+  instruction ("lock first, then load the tracked need"). None of these five handlers held ANY lock
+  before this phase (INV-FIX-1/B4 only ever touched `ConfirmDistribution`) - a real, new guarantee,
+  not merely a mechanism swap for these five.
+
+**Verified live, not reasoned - all three proofs plan §3 names, plus one from the plan's own
+`SUPPLIERS-BENEFICIARIES-SPLIT-PLAN.md` (C5, "read after lock"), re-run against the NEW mechanism
+specifically rather than assumed carried over from INV-FIX-1's old `FOR UPDATE`-based proof:**
+
+1. **Race** (INV-FIX-1/B4's own proof, re-run here): two Storekeeper-actor confirms
+   (`Inventory.Distributions.OverrideEntitlement` deliberately NOT held - the plan's own "Already
+   established" note: an Admin actor would get `OverrideReasonRequired` instead of a clean
+   `EntitlementExceeded`, since Admin holds the override permission) fired truly concurrently
+   (backgrounded curl processes, not sequential requests) against a need with `remaining: 5`, each
+   requesting `3`. One returned `204`; the other returned
+   `409 Distribution.EntitlementExceeded` naming `"2.000 remaining"` - proving the loser's own
+   entitlement re-check read the WINNER's already-committed `3`-unit issuance, not a stale value
+   computed before the lock existed.
+2. **Blocking, `ConfirmDistribution`**: held `pg_advisory_lock(4775226612023694146)` in a raw psql
+   session for 8 seconds, then fired a real confirm needing the same key. `pg_stat_activity` showed
+   the confirm's own backend as `wait_event_type: Lock, wait_event: advisory,
+   query: SELECT pg_advisory_xact_lock($1)` while blocked; the HTTP call itself took ~7 seconds
+   (matching the hold) and returned `204` only after the psql session released the lock.
+3. **Blocking, `UpdateNeed`**: identical setup, `PUT /api/inventory/needs/{id}` in place of confirm
+   - same `wait_event: advisory` observed mid-block, same ~7-second wait, same successful `204`
+   after release.
+4. **C5, read after lock** (the split plan's own extra proof, re-verified under the new mechanism
+   rather than assumed to still hold): inside a single psql transaction, acquired the SAME advisory
+   lock, then (still inside that transaction, lock still held) executed
+   `UPDATE inv."BeneficiaryNeeds" SET "RequiredQuantity" = 19 ...` (dropping `remaining` from `1` to
+   `0`), held for 8 seconds, then `COMMIT`. A concurrently-fired confirm for a 1-unit line - which
+   would have succeeded against the PRE-lock `remaining: 1` - instead blocked
+   (`wait_event: advisory`, ~7 seconds) and, once the psql transaction committed, returned
+   `409 Distribution.EntitlementExceeded` naming `"0 remaining"` - the entitlement guard's own
+   fresh read, after the lock released, saw the just-committed `RequiredQuantity`, not whatever was
+   true before the lock was taken. `RequiredQuantity` restored to `20` immediately after.
+
+A temporary, anonymous diagnostic route (`GET /api/inventory/needs/{id}/_diag-lock-key`, matching
+B3/N2/N4/N5's own established precedent) exposed `BeneficiaryNeedLock.KeyFor` for the psql-side
+proofs above; removed before this commit, confirmed by a clean rebuild afterward.
+
+**Fixture growth, left in place (not cleaned up) for later phases**: six more distributions against
+the Phase 0 fixture's own Active need (`DIST_B`/`DIST_C`/`DIST_E` Confirmed for 10/3/1 units;
+`DIST_A`/`DIST_D` left Draft after their own entitlement-guard rejection; `DIST_F` left Draft after
+the C5 proof's own deliberate rejection) - the need's own `issued` total is now `19` of `20`
+(`remaining: 1`), confirmed via `GET /api/inventory/reports/needs-fulfilment` before and after each
+proof rather than assumed. `dotnet build Ams.Modular.slnx -warnaserror` and
+`dotnet format Ams.Modular.slnx --verify-no-changes` both clean; a final restart against the real
+dev database booted with zero unhandled exceptions and a successful admin login.
+
+**Next**: Phase 2 (scaffold both modules, move the permission declarations), per the plan's own
+phase ordering.
+

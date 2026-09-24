@@ -1,4 +1,5 @@
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Inventory.Contracts.Beneficiaries;
 using Inventory.Domain.Beneficiaries;
@@ -15,11 +16,16 @@ internal sealed class PauseNeedValidator : AbstractValidator<PauseNeedCommand>
     public PauseNeedValidator() => RuleFor(c => c.Id).NotEmpty();
 }
 
-/// <summary>Inventory.Needs.ChangeStatus.</summary>
+/// <summary>Inventory.Needs.ChangeStatus. split-sup-ben/D-SPL-11 &amp; Phase 1: takes the same
+/// advisory lock <c>ConfirmDistribution</c> takes, before the tracked load - the two must
+/// serialise against each other regardless of which side of the eventual module boundary either
+/// one runs on.</summary>
 internal sealed class PauseNeedHandler(InventoryDbContext db) : ICommandHandler<PauseNeedCommand>
 {
     public async Task<Result> HandleAsync(PauseNeedCommand command, CancellationToken ct = default)
     {
+        await AdvisoryLock.AcquireXactAsync(db, [BeneficiaryNeedLock.KeyFor(command.Id)], ct);
+
         BeneficiaryNeed? need = await db.BeneficiaryNeeds.FirstOrDefaultAsync(n => n.Id == command.Id, ct);
         if (need is null)
         {
@@ -42,11 +48,14 @@ internal sealed class ResumeNeedValidator : AbstractValidator<ResumeNeedCommand>
     public ResumeNeedValidator() => RuleFor(c => c.Id).NotEmpty();
 }
 
-/// <summary>Inventory.Needs.ChangeStatus.</summary>
+/// <summary>Inventory.Needs.ChangeStatus. split-sup-ben/D-SPL-11 &amp; Phase 1: lock before load,
+/// same reasoning as <see cref="PauseNeedHandler"/>.</summary>
 internal sealed class ResumeNeedHandler(InventoryDbContext db) : ICommandHandler<ResumeNeedCommand>
 {
     public async Task<Result> HandleAsync(ResumeNeedCommand command, CancellationToken ct = default)
     {
+        await AdvisoryLock.AcquireXactAsync(db, [BeneficiaryNeedLock.KeyFor(command.Id)], ct);
+
         BeneficiaryNeed? need = await db.BeneficiaryNeeds.FirstOrDefaultAsync(n => n.Id == command.Id, ct);
         if (need is null)
         {
@@ -77,11 +86,14 @@ internal sealed class CompleteNeedValidator : AbstractValidator<CompleteNeedComm
 }
 
 /// <summary>Inventory.Needs.ChangeStatus. FR-NED-003: Completed is reachable by hand for any need,
-/// not only automatically for a fully-distributed One Time one.</summary>
+/// not only automatically for a fully-distributed One Time one. split-sup-ben/D-SPL-11 &amp;
+/// Phase 1: lock before load, same reasoning as <see cref="PauseNeedHandler"/>.</summary>
 internal sealed class CompleteNeedHandler(InventoryDbContext db) : ICommandHandler<CompleteNeedCommand>
 {
     public async Task<Result> HandleAsync(CompleteNeedCommand command, CancellationToken ct = default)
     {
+        await AdvisoryLock.AcquireXactAsync(db, [BeneficiaryNeedLock.KeyFor(command.Id)], ct);
+
         BeneficiaryNeed? need = await db.BeneficiaryNeeds.FirstOrDefaultAsync(n => n.Id == command.Id, ct);
         if (need is null)
         {
@@ -109,11 +121,15 @@ internal sealed class CancelNeedValidator : AbstractValidator<CancelNeedCommand>
 }
 
 /// <summary>Inventory.Needs.Cancel - its own permission, distinct from ChangeStatus (Pause/Resume/
-/// Complete), matching the split <c>InventoryPermissions.Needs</c> already declares.</summary>
+/// Complete), matching the split <c>InventoryPermissions.Needs</c> already declares.
+/// split-sup-ben/D-SPL-11 &amp; Phase 1: lock before load, same reasoning as
+/// <see cref="PauseNeedHandler"/>.</summary>
 internal sealed class CancelNeedHandler(InventoryDbContext db) : ICommandHandler<CancelNeedCommand>
 {
     public async Task<Result> HandleAsync(CancelNeedCommand command, CancellationToken ct = default)
     {
+        await AdvisoryLock.AcquireXactAsync(db, [BeneficiaryNeedLock.KeyFor(command.Id)], ct);
+
         BeneficiaryNeed? need = await db.BeneficiaryNeeds.FirstOrDefaultAsync(n => n.Id == command.Id, ct);
         if (need is null)
         {

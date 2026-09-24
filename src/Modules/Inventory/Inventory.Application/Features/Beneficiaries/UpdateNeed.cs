@@ -1,4 +1,5 @@
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Inventory.Contracts.Beneficiaries;
 using Inventory.Domain.Beneficiaries;
@@ -20,10 +21,16 @@ internal sealed class UpdateNeedValidator : AbstractValidator<UpdateNeedCommand>
     }
 }
 
+/// <summary>split-sup-ben/D-SPL-11 &amp; Phase 1: lock before load, same reasoning as
+/// <see cref="PauseNeedHandler"/> - a concurrent <c>ConfirmDistribution</c> must not evaluate this
+/// need's entitlement against a stale <see cref="BeneficiaryNeed.RequiredQuantity"/>/<c>EndDate</c>
+/// while this update is in flight.</summary>
 internal sealed class UpdateNeedHandler(InventoryDbContext db) : ICommandHandler<UpdateNeedCommand>
 {
     public async Task<Result> HandleAsync(UpdateNeedCommand command, CancellationToken ct = default)
     {
+        await AdvisoryLock.AcquireXactAsync(db, [BeneficiaryNeedLock.KeyFor(command.Id)], ct);
+
         BeneficiaryNeed? need = await db.BeneficiaryNeeds.FirstOrDefaultAsync(n => n.Id == command.Id, ct);
         if (need is null)
         {

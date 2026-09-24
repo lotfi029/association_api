@@ -1,8 +1,10 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Outbox;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Inventory.Contracts;
+using Inventory.Contracts.Beneficiaries;
 using Inventory.Contracts.Distribution;
 using Inventory.Contracts.Events;
 using Inventory.Domain;
@@ -111,24 +113,27 @@ internal sealed class ConfirmDistributionHandler(InventoryDbContext db, IWarehou
             return Result.Failure(DistributionErrors.ProofRequired);
         }
 
-        // INV-FIX-7/R10: lock the distinct need rows, in id order, BEFORE the first tracked load of
-        // ANY need - moved up from just before the entitlement guard (B4/C3's original placement).
-        // The ownership-check loop right below this ALSO tracked-loads each need via
-        // FirstOrDefaultAsync; EF Core's identity map then returns that SAME tracked instance,
-        // unrefreshed, to every later read in this method (the reallocation loop's own need lookups
-        // included) - so locking any later than here left a window where an UpdateNeed/ChangeNeedStatus
-        // commit landing between the ownership check and the OLD lock position would have its
-        // change invisible to the entitlement guard, which evaluated stale RequiredQuantity/Status.
-        // FOR UPDATE inside this command's own ambient transaction (DomainEventDispatchDecorator)
-        // blocks a second confirm until the first commits or rolls back; id order (not
-        // distribution-line order) avoids a deadlock between two confirms that each touch an
-        // overlapping, differently-ordered set of needs.
-        Guid[] needIds = [.. items.Where(i => i.NeedId is not null).Select(i => i.NeedId!.Value).Distinct().OrderBy(id => id)];
-        if (needIds.Length > 0)
+        // INV-FIX-7/R10, split-sup-ben Phase 1/D-SPL-11: lock the distinct needs BEFORE the first
+        // tracked load of ANY need - moved up from just before the entitlement guard (B4/C3's
+        // original placement). The ownership-check loop right below this ALSO tracked-loads each
+        // need via FirstOrDefaultAsync; EF Core's identity map then returns that SAME tracked
+        // instance, unrefreshed, to every later read in this method (the reallocation loop's own
+        // need lookups included) - so locking any later than here left a window where an
+        // UpdateNeed/ChangeNeedStatus commit landing between the ownership check and the OLD lock
+        // position would have its change invisible to the entitlement guard, which evaluated stale
+        // RequiredQuantity/Status. A Postgres advisory lock, not `SELECT ... FOR UPDATE` against
+        // `inv."BeneficiaryNeeds"` directly (INV-FIX-1/B4/C3's original mechanism) - the need row
+        // moves to another module's own schema and DbContext from Phase 4 onward, and Inventory
+        // must not query another module's tables; `AdvisoryLock.AcquireXactAsync` serialises on the
+        // SAME Postgres-wide lock namespace regardless of which DbContext calls it, which is exactly
+        // what lets Beneficiaries' own need-mutation handlers (UpdateNeed, Pause, Resume, Complete,
+        // Cancel) take the identical lock from their own module and still block a concurrent
+        // confirm. Phase 1 lands this swap while the tables are still in `inv`, so the new lock is
+        // proven on its own before anything moves.
+        long[] needLockKeys = [.. items.Where(i => i.NeedId is not null).Select(i => i.NeedId!.Value).Distinct().Select(BeneficiaryNeedLock.KeyFor)];
+        if (needLockKeys.Length > 0)
         {
-            await db.Database
-                .SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM inv.\"BeneficiaryNeeds\" WHERE \"Id\" = ANY({needIds}) ORDER BY \"Id\" FOR UPDATE")
-                .ToListAsync(ct);
+            await AdvisoryLock.AcquireXactAsync(db, needLockKeys, ct);
         }
 
         // INV-FIX-1/H9/C11: re-check need ownership BEFORE re-allocating or re-verifying stock -
