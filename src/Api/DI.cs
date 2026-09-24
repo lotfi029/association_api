@@ -3,10 +3,12 @@ using System.Text;
 using System.Threading.RateLimiting;
 using Api.Authentication;
 using BuildingBlocks;
+using BuildingBlocks.Access;
 using BuildingBlocks.Auditing;
 using BuildingBlocks.Outbox;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
+using BuildingBlocks.Web.Files;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Localization;
@@ -21,6 +23,12 @@ public static class DI
     {
         services.AddHttpContextAccessor();
         services.AddScoped<ICurrentUser, HttpCurrentUser>();
+
+        // The composition root, not a module - it must see every module's own IPermissionSource
+        // registration regardless of load order, and DI resolves the IEnumerable<IPermissionSource>
+        // constructor parameter lazily on first use, so registering it here (before the module
+        // loop in Program.cs runs) is safe.
+        services.AddSingleton<IPermissionRegistry, PermissionRegistry>();
 
         // Singleton to match AuditSaveChangesInterceptor, which consumes it - see
         // ModuleDbContextRegistration.AddModuleDbContext for why that lifetime is load-bearing.
@@ -74,6 +82,11 @@ public static class DI
 
         services.AddExceptionHandler<GlobalExceptionHandler>();
         services.AddProblemDetails();
+
+        // INV-FIX-5/M12: a shared, cross-cutting service (both Hr's contract/employee files and
+        // Inventory's own distribution proofs write through it), registered here rather than as a
+        // side effect of one specific module's own composition root.
+        services.AddFileStorage(cfg);
 
         services.AddOpenApi(options =>
             options.AddDocumentTransformer<BearerSecuritySchemeTransformer>());

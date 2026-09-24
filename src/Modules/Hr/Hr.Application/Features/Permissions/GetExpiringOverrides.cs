@@ -1,3 +1,4 @@
+using System.Globalization;
 using BuildingBlocks.Messaging;
 using Hr.Contracts.Permissions;
 using Hr.Domain;
@@ -21,7 +22,12 @@ internal sealed class GetExpiringOverridesHandler(HrDbContext db, TimeProvider t
             .Where(s => s.Key == SettingKeys.PermissionsExpiringSoonDays)
             .Select(s => s.Value)
             .FirstOrDefaultAsync(ct);
-        int days = int.TryParse(raw, out int parsed) ? parsed : DefaultExpiringSoonDays;
+        // FIX-9 review response: CultureInfo.InvariantCulture - settings are written invariant,
+        // read under a request culture that defaults to ar (B3); see GetPasswordPolicyHandler's
+        // identical fix.
+        int days = int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
+            ? parsed
+            : DefaultExpiringSoonDays;
 
         DateTimeOffset now = timeProvider.GetUtcNow();
         DateTimeOffset horizon = now.AddDays(days);

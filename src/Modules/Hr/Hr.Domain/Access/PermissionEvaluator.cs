@@ -1,3 +1,5 @@
+using BuildingBlocks.Access;
+
 namespace Hr.Domain.Access;
 
 /// <summary>
@@ -87,18 +89,40 @@ internal static class PermissionEvaluator
     }
 
     /// <summary>Adds every granted permission's full <c>ImpliedBy</c> chain, at evaluation time
-    /// only - stored claims are never rewritten.</summary>
+    /// only - stored claims are never rewritten.
+    /// <para>
+    /// <b>INV-FIX-1/C4 fix: fixed point, not one pass.</b> Every chain in this registry until
+    /// N2/H2/D2 was exactly one level deep (an action ImpliedBy its own entity's View), so a
+    /// single `foreach (permission in granted)` pass happened to reach the whole chain. D2's
+    /// <c>Warehouses.OperateAll</c> - ImpliedBy <c>Stock.ViewAllWarehouses</c>, itself ImpliedBy
+    /// <c>Stock.View</c> - is this registry's first two-level chain: a user granted only
+    /// <c>OperateAll</c> would gain <c>ViewAllWarehouses</c> on the first pass but never
+    /// <c>Stock.View</c>, since the original loop iterated the un-expanded <paramref
+    /// name="granted"/> set rather than the growing result. Matches <see cref="ExpandDenials"/>'s
+    /// own already-correct fixed-point shape, ported to this direction instead of relying on
+    /// every future chain staying one level deep.
+    /// </para>
+    /// </summary>
     private static HashSet<string> ExpandImplications(HashSet<string> granted, IPermissionRegistry registry)
     {
         var expanded = new HashSet<string>(granted, StringComparer.Ordinal);
 
-        foreach (string permission in granted)
+        bool addedAny;
+        do
         {
-            foreach (string implied in registry.ImplicationsOf(permission))
+            addedAny = false;
+            foreach (string permission in expanded.ToArray())
             {
-                expanded.Add(implied);
+                foreach (string implied in registry.ImplicationsOf(permission))
+                {
+                    if (expanded.Add(implied))
+                    {
+                        addedAny = true;
+                    }
+                }
             }
         }
+        while (addedAny);
 
         return expanded;
     }

@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="FluentValidation" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\SharedKernel\SharedKernel.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\BuildingBlocks.csproj" />
+    <ProjectReference Include="..\Inventory.Contracts\Inventory.Contracts.csproj" />
+    <ProjectReference Include="..\Inventory.Domain\Inventory.Domain.csproj" />
+    <!-- Own Infrastructure - handlers use InventoryDbContext directly, no repository pattern. -->
+    <ProjectReference Include="..\Inventory.Infrastructure\Inventory.Infrastructure.csproj" />
+    <!-- split-sup-ben Phase 3, plan §2: Receiving/Returns/PartyReports need ISupplierDirectory/
+         ISupplierCatalogue to check a supplier's existence/type - Supplier now lives in Suppliers'
+         own schema. Contracts-only, matching the identical reasoning in Suppliers.Application's
+         own csproj for the reverse direction (IProductDirectory). -->
+    <ProjectReference Include="..\..\Suppliers\Suppliers.Contracts\Suppliers.Contracts.csproj" />
+    <!-- split-sup-ben Phase 4, plan §2: Distribution/Returns/Reports need IBeneficiaryDirectory/
+         IBeneficiaryNeedReader to check a beneficiary/need's existence, or read a need snapshot -
+         Beneficiary/BeneficiaryNeed now live in Beneficiaries' own schema. Contracts-only, same
+         reasoning as the Suppliers.Contracts reference above. -->
+    <ProjectReference Include="..\..\Beneficiaries\Beneficiaries.Contracts\Beneficiaries.Contracts.csproj" />
+    <!-- Kitchen K4/K5: KitchenIssue's own create handler needs IKitchenDirectory (does the
+         target kitchen exist and is it active) and IKitchenRequestReader (does the request belong
+         to this kitchen and is it Submitted/PartiallyIssued); the open-requests list needs the
+         same reader. Contracts-only, same reasoning as the Suppliers/Beneficiaries references
+         above. -->
+    <ProjectReference Include="..\..\Kitchen\Kitchen.Contracts\Kitchen.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\Ams.Analyzers\Ams.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+</Project>

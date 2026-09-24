@@ -1,3 +1,4 @@
+using System.Globalization;
 using Hr.Contracts.Leaves;
 using Hr.Domain;
 using Hr.Domain.Enums;
@@ -21,9 +22,20 @@ namespace Hr.Application.Features.Leaves;
 /// checks before calling <c>Approve</c>), and both sums here filter to
 /// <see cref="LeaveRequestStatus.Approved"/> only.
 /// </para>
+/// <para>
+/// <b>AMS0002-exempt (FIX-5), on the three methods below that read <c>db.LeaveRequests</c>/
+/// <c>db.EmployeeLeaveEntitlements</c>:</b> every caller has already authorised
+/// <paramref name="employeeId"/> before delegating here - <c>RequestLeaveHandler</c>/
+/// <c>CreateLeaveForEmployeeHandler</c> both scope-check (self-check or <c>ScopeGuard</c>) before
+/// calling <see cref="LeaveRequestCreation.CreateAsync"/>, which calls this; <c>ApproveLeaveHandler</c>
+/// scope-checks the fetched <see cref="LeaveRequest"/> before calling this against its own
+/// <c>EmployeeId</c>. This module has no independent authority to re-derive - it is a pure policy
+/// calculation over an id the caller already cleared.
+/// </para>
 /// </summary>
 internal static class LeavePolicyValidation
 {
+#pragma warning disable AMS0002
     public static async Task<Result> ValidateHourlyAsync(
         HrDbContext db, Guid employeeId, DateOnly date, decimal hours, CancellationToken ct)
     {
@@ -92,14 +104,21 @@ internal static class LeavePolicyValidation
 
         return await ReadDefaultAnnualDaysAsync(db, ct);
     }
+#pragma warning restore AMS0002
 
+    /// <summary>FIX-9: <c>CultureInfo.InvariantCulture</c> - every setting value is written by
+    /// <c>int.ToString()</c>/<c>decimal.ToString()</c> (invariant, ASCII digits), but the request
+    /// culture at read time is negotiated from <c>Accept-Language</c> and defaults to <c>ar</c>
+    /// (B3), which makes an unqualified <c>decimal.TryParse</c> read under Arabic number
+    /// formatting - latent today only because nothing has yet written a non-integer value, but a
+    /// one-line hardening worth doing regardless of whether it has bitten anyone yet.</summary>
     public static async Task<decimal> ReadDefaultAnnualDaysAsync(HrDbContext db, CancellationToken ct)
     {
         string? raw = await db.Settings
             .Where(s => s.Key == SettingKeys.LeaveAnnualDefaultDays)
             .Select(s => s.Value)
             .FirstOrDefaultAsync(ct);
-        return decimal.TryParse(raw, out decimal defaultDays) ? defaultDays : 21m;
+        return decimal.TryParse(raw, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal defaultDays) ? defaultDays : 21m;
     }
 
     public static async Task<LeavePolicySettings> ReadPolicyAsync(HrDbContext db, CancellationToken ct)
@@ -115,5 +134,8 @@ internal static class LeavePolicyValidation
     }
 
     private static int ReadInt(Dictionary<string, string> settings, string key, int fallback) =>
-        settings.TryGetValue(key, out string? raw) && int.TryParse(raw, out int value) ? value : fallback;
+        settings.TryGetValue(key, out string? raw)
+            && int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)
+                ? value
+                : fallback;
 }

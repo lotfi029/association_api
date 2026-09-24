@@ -739,6 +739,17 @@ public partial class InitialHr : Migration
             name: "job_titles",
             schema: "hr");
 
+        // INV-FIX-7/low: no CASCADE - Inventory's own INVFIX5SettingsAuditCollationTruncateGuard
+        // migration applies this SAME collation to 9 of its own Arabic name columns (see that
+        // migration; both modules deliberately share the one collation object rather than each
+        // creating their own). Rolling back JUST this HR migration while any Inventory migration
+        // that came after it is still applied fails this DROP outright (a real column still uses
+        // it) - the correct, safe behavior for a partial rollback. Postgres has no "cascade past
+        // the columns that use it, leaving them without a collation" option for DROP COLLATION;
+        // CASCADE here would instead drop those columns' own tables, which is far MORE destructive
+        // than the current failure, not a fix for it. Documented as a real cross-module rollback
+        // ordering constraint (roll back every Inventory migration that depends on this collation
+        // before rolling back this one), not fixed by widening the DROP itself.
         migrationBuilder.Sql("DROP COLLATION IF EXISTS public.ar_eg_icu;");
     }
 }

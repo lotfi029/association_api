@@ -64,7 +64,7 @@ internal sealed class UpdateEmployeeIdentityHandler(
         // matching the source's own reasoning exactly.
         var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
         if (command.NationalId != employee.NationalId
-            && !Domain.Identity.EgyptianNationalId.TryParse(command.NationalId, today, out _))
+            && !EgyptianNationalId.TryParse(command.NationalId, today, out _))
         {
             return Result.Failure(EmployeeErrors.NationalIdInvalidFormat);
         }

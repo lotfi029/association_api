@@ -1,0 +1,96 @@
+using BuildingBlocks.Messaging;
+using BuildingBlocks.Web;
+using BuildingBlocks.Web.Authorization;
+using BuildingBlocks.Web.Results;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using SharedKernel;
+using Suppliers.Contracts;
+
+namespace Suppliers.Infrastructure.Endpoints;
+
+/// <summary>split-sup-ben Phase 3/D-SPL-3, plan §6: new top-level routes replacing the old
+/// <c>/api/inventory/suppliers</c>/<c>/api/inventory/supplier-products</c> - methods, request/
+/// response bodies and permission gates are byte-identical to Inventory's own original.</summary>
+internal sealed class SupplierEndpoints : IEndpoint
+{
+    public void MapEndpoint(IEndpointRouteBuilder app)
+    {
+        RouteGroupBuilder suppliers = app.MapGroup("/api/suppliers").WithTags("Suppliers");
+
+        suppliers.MapGet("/", async (
+            IQueryHandler<GetSuppliersQuery, IReadOnlyList<SupplierSummary>> handler, CancellationToken ct,
+            bool includeInactive = false, string? supplierType = null) =>
+        {
+            Result<IReadOnlyList<SupplierSummary>> result = await handler.HandleAsync(new GetSuppliersQuery(includeInactive, supplierType), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(SuppliersPermissions.Suppliers.View);
+
+        suppliers.MapPost("/", async (
+            CreateSupplierCommand command, ICommandHandler<CreateSupplierCommand, Guid> handler, CancellationToken ct) =>
+        {
+            Result<Guid> result = await handler.HandleAsync(command, ct);
+            return result.Match(id => Results.Created($"/api/suppliers/{id}", new { id }), r => r.ToProblem());
+        }).RequirePermission(SuppliersPermissions.Suppliers.Create);
+
+        suppliers.MapPut("/{id:guid}", async (
+            Guid id, UpdateSupplierRequest request, ICommandHandler<UpdateSupplierCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new UpdateSupplierCommand(
+                id, request.NameAr, request.NameEn, request.SupplierType, request.Phone, request.Email,
+                request.Address, request.ContactPerson, request.TaxNumber, request.Notes), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(SuppliersPermissions.Suppliers.Update);
+
+        suppliers.MapPut("/{id:guid}/active", async (
+            Guid id, SetActiveRequest request, ICommandHandler<SetSupplierActiveCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new SetSupplierActiveCommand(id, request.IsActive), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(SuppliersPermissions.Suppliers.ChangeStatus);
+
+        suppliers.MapGet("/{id:guid}/products", async (
+            Guid id, IQueryHandler<GetSupplierProductsBySupplierQuery, IReadOnlyList<SupplierProductItem>> handler, CancellationToken ct) =>
+        {
+            Result<IReadOnlyList<SupplierProductItem>> result = await handler.HandleAsync(new GetSupplierProductsBySupplierQuery(id), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(SuppliersPermissions.SupplierProducts.View);
+
+        RouteGroupBuilder supplierProducts = app.MapGroup("/api/supplier-products").WithTags("Suppliers");
+
+        supplierProducts.MapGet("/by-product/{productId:guid}", async (
+            Guid productId, IQueryHandler<GetSupplierProductsByProductQuery, IReadOnlyList<SupplierProductItem>> handler, CancellationToken ct) =>
+        {
+            Result<IReadOnlyList<SupplierProductItem>> result = await handler.HandleAsync(new GetSupplierProductsByProductQuery(productId), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(SuppliersPermissions.SupplierProducts.View);
+
+        supplierProducts.MapPost("/", async (
+            LinkSupplierProductCommand command, ICommandHandler<LinkSupplierProductCommand, Guid> handler, CancellationToken ct) =>
+        {
+            Result<Guid> result = await handler.HandleAsync(command, ct);
+            return result.Match(id => Results.Created($"/api/supplier-products/{id}", new { id }), r => r.ToProblem());
+        }).RequirePermission(SuppliersPermissions.SupplierProducts.Link);
+
+        supplierProducts.MapDelete("/{id:guid}", async (
+            Guid id, ICommandHandler<UnlinkSupplierProductCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new UnlinkSupplierProductCommand(id), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(SuppliersPermissions.SupplierProducts.Unlink);
+
+        supplierProducts.MapPut("/{id:guid}/preferred", async (
+            Guid id, ICommandHandler<SetPreferredSupplierCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new SetPreferredSupplierCommand(id), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(SuppliersPermissions.SupplierProducts.SetPreferred);
+    }
+
+    private sealed record UpdateSupplierRequest(
+        string NameAr, string? NameEn, string SupplierType, string? Phone, string? Email,
+        string? Address, string? ContactPerson, string? TaxNumber, string? Notes);
+
+    private sealed record SetActiveRequest(bool IsActive);
+}

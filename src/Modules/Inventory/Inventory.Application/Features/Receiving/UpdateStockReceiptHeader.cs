@@ -1,0 +1,91 @@
+using BuildingBlocks.Messaging;
+using FluentValidation;
+using Inventory.Contracts;
+using Inventory.Contracts.Receiving;
+using Inventory.Domain.Errors;
+using Inventory.Domain.Receiving;
+using Inventory.Infrastructure;
+using Inventory.Infrastructure.Access;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+using Suppliers.Contracts;
+
+namespace Inventory.Application.Features.Receiving;
+
+internal sealed class UpdateStockReceiptHeaderValidator : AbstractValidator<UpdateStockReceiptHeaderCommand>
+{
+    public UpdateStockReceiptHeaderValidator()
+    {
+        RuleFor(c => c.Id).NotEmpty();
+        RuleFor(c => c.SupplierId).NotEmpty();
+        RuleFor(c => c.WarehouseId).NotEmpty();
+        RuleFor(c => c.ContributionKindId).NotEmpty();
+        RuleFor(c => c.ReferenceNumber).MaximumLength(100);
+        RuleFor(c => c.Notes).MaximumLength(500);
+    }
+}
+
+internal sealed class UpdateStockReceiptHeaderHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory supplierDirectory)
+    : ICommandHandler<UpdateStockReceiptHeaderCommand>
+{
+    public async Task<Result> HandleAsync(UpdateStockReceiptHeaderCommand command, CancellationToken ct = default)
+    {
+        StockReceipt? receipt = await db.StockReceipts.FirstOrDefaultAsync(r => r.Id == command.Id, ct);
+        if (receipt is null)
+        {
+            return Result.Failure(ReceivingErrors.NotFound);
+        }
+
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, receipt.WarehouseId, ct);
+        if (scope.IsFailure)
+        {
+            return Result.Failure(scope.Error);
+        }
+
+        if (receipt.Status != Domain.Enums.ReceiptStatus.Draft)
+        {
+            return Result.Failure(ReceivingErrors.NotDraft);
+        }
+
+        // Moving a Draft to a different warehouse is itself a scope-sensitive change - the
+        // NEW warehouse must also be in the caller's own scope, not just the old one.
+        if (command.WarehouseId != receipt.WarehouseId)
+        {
+            Result newScope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, command.WarehouseId, ct);
+            if (newScope.IsFailure)
+            {
+                return Result.Failure(newScope.Error);
+            }
+        }
+
+        // split-sup-ben Phase 3: Supplier now lives in its own module/schema - existence is
+        // checked through ISupplierDirectory rather than a direct db.Suppliers query.
+        if ((await supplierDirectory.GetAsync([command.SupplierId], ct)).Count == 0)
+        {
+            return Result.Failure(ReceivingErrors.SupplierNotFound);
+        }
+
+        Domain.Lookups.ContributionKind? kind = await db.ContributionKinds.FirstOrDefaultAsync(k => k.Id == command.ContributionKindId, ct);
+        if (kind is null)
+        {
+            return Result.Failure(ReceivingErrors.ContributionKindNotFound);
+        }
+
+        // INV-FIX-5/M8: same checks as CreateStockReceiptHandler - a header edit can move a Draft
+        // onto an inactive or non-routing kind just as easily as creating it there in the first
+        // place.
+        if (!kind.IsActive)
+        {
+            return Result.Failure(ReceivingErrors.ContributionKindInactive);
+        }
+
+        if (!kind.RoutesToInventory)
+        {
+            return Result.Failure(ReceivingErrors.KindDoesNotRouteToInventory);
+        }
+
+        receipt.UpdateHeader(command.SupplierId, command.WarehouseId, command.ContributionKindId, command.ReceiptDate, command.ReferenceNumber, command.Notes);
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}

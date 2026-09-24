@@ -369,3 +369,12 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# split-sup-ben (Phase 0, C1): pg_dump snapshots taken before each schema-moving phase - large,
+# environment-specific, never meant to be committed. capture.sh's own JSON/txt captures under
+# docs/split-baseline/ ARE committed (they are the diff evidence PROGRESS.md's proofs cite).
+docs/split-baseline/*.dump
+
+# kitchen (K0 onward): pg_dump snapshots of the dev database, taken before every migrating
+# session per KITCHEN-MODULE-PLAN.md's hygiene rule. Same reasoning as docs/split-baseline/ above.
+docs/kitchen-baseline/*.dump

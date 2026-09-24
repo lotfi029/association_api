@@ -1,0 +1,45 @@
+using BuildingBlocks.Events;
+
+namespace Kitchen.Contracts.Events;
+
+/// <summary>K5. Raised by Inventory's own <c>ConfirmKitchenIssueHandler</c>, consumed by this
+/// module's <c>MaterialsIssuedToKitchenHandler</c> - the first real cross-module integration event
+/// in this codebase (K0's own research pass found zero existing <c>IIntegrationEventHandler</c>
+/// implementations anywhere before this). Declared here, in the CONSUMING module's own Contracts
+/// project, rather than <c>Inventory.Contracts</c> - <c>Inventory.Application</c> already carries a
+/// <c>ProjectReference</c> to <c>Kitchen.Contracts</c> (K4, for <c>IKitchenDirectory</c>/
+/// <c>IKitchenRequestReader</c>), so no new coupling is introduced by publishing through it too, and
+/// this module owns the shape of what flows into its own domain. IDs and primitives only in the
+/// payload (the architectural rule) - <see cref="MaterialsIssuedToKitchenLine.BatchNumber"/>/
+/// <see cref="MaterialsIssuedToKitchenLine.ExpiryDate"/>/<see cref="MaterialsIssuedToKitchenLine.UnitValue"/>
+/// are primitives copied from Inventory's own <c>ProductBatch</c> at confirm time - Kitchen has no
+/// access to that table across the module boundary, so the event carries what the delivery line
+/// needs to display, not a batch reference it could dereference later.
+/// <para>
+/// <b>Once shipped, never rename this type, move its namespace/assembly, or remove a property</b> -
+/// <c>OutboxProcessor</c> stores the event's own <c>Type.AssemblyQualifiedName</c> and resolves it
+/// with <c>Type.GetType(...)</c> outside any per-message try/catch (head-of-line blocking - K0's
+/// own research finding, CLAUDE.md). Only adding a nullable property is safe.
+/// </para>
+/// </summary>
+public sealed record MaterialsIssuedToKitchen(
+    Guid EventId, DateTimeOffset OccurredAtUtc,
+    Guid IssueId, string IssueNumber, Guid KitchenId, Guid WarehouseId, Guid? RequestId,
+    IReadOnlyList<MaterialsIssuedToKitchenLine> Lines) : IIntegrationEvent;
+
+public sealed record MaterialsIssuedToKitchenLine(
+    Guid ProductId, Guid BatchId, string? BatchNumber, DateOnly? ExpiryDate, decimal? UnitValue, decimal Quantity);
+
+/// <summary>K6b. Raised by Kitchen's own <c>ConfirmKitchenMaterialReturnHandler</c>, consumed by
+/// Inventory's <c>MaterialsReturnedFromKitchenHandler</c> - the second cross-module integration
+/// event, symmetric with <see cref="MaterialsIssuedToKitchen"/> but flowing the other direction.
+/// Declared in Kitchen's own Contracts here too, matching that event's own reasoning even though
+/// this one is CONSUMED by Inventory - `Inventory.Application` already references
+/// `Kitchen.Contracts`, so there is nowhere better to put a type both sides must agree on that
+/// avoids a NEW reference in either direction. IDs and primitives only; never rename, move, or
+/// remove a property once shipped (R10).</summary>
+public sealed record MaterialsReturnedFromKitchen(
+    Guid EventId, DateTimeOffset OccurredAtUtc, Guid ReturnId, string ReturnNumber, Guid KitchenId,
+    IReadOnlyList<MaterialsReturnedFromKitchenLine> Lines) : IIntegrationEvent;
+
+public sealed record MaterialsReturnedFromKitchenLine(Guid WarehouseId, Guid ProductId, Guid BatchId, decimal Quantity);

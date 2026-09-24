@@ -1,0 +1,2 @@
+{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.5","title":"Supplier.NotFound","status":404,"detail":"لم يتم العثور على المورد.","errors":{"Supplier.NotFound":["لم يتم العثور على المورد."]},"traceId":"00-db044430f85777aba6d37ea1b17ca9a3-b252ba82424762e7-00"}
+HTTP:404

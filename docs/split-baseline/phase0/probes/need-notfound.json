@@ -1,0 +1,2 @@
+{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.5","title":"Need.NotFound","status":404,"detail":"لم يتم العثور على الاحتياج.","errors":{"Need.NotFound":["لم يتم العثور على الاحتياج."]},"traceId":"00-3eebc3b78fc95741d4b281d190d32c0c-24dd0773233bfc18-00"}
+HTTP:404

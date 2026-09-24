@@ -1,0 +1,48 @@
+using Kitchen.Domain.Enums;
+using SharedKernel;
+
+namespace Kitchen.Domain.Planning;
+
+/// <summary>Plan §1 + D-KIT-21 (owner amendment): requirements can be viewed in any status;
+/// shortages-to-request and generate-orders both need <see cref="ProductionPlanStatus.Approved"/>;
+/// <see cref="Close"/> is manual, gated on <c>Kitchen.Plans.Approve</c>. Only a Draft plan can be
+/// edited.</summary>
+internal sealed class ProductionPlan : Entity, IAuditable
+{
+    private ProductionPlan()
+    {
+    }
+
+    private ProductionPlan(string number, Guid kitchenId, DateOnly planDate)
+    {
+        Number = number;
+        KitchenId = kitchenId;
+        PlanDate = planDate;
+        Status = ProductionPlanStatus.Draft;
+    }
+
+    public string Number { get; private set; } = null!;
+    public Guid KitchenId { get; private set; }
+    public DateOnly PlanDate { get; private set; }
+    public ProductionPlanStatus Status { get; private set; }
+
+    public static ProductionPlan Create(string number, Guid kitchenId, DateOnly planDate)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+
+        if (kitchenId == Guid.Empty)
+        {
+            throw new ArgumentException("Kitchen id is required.", nameof(kitchenId));
+        }
+
+        return new ProductionPlan(number, kitchenId, planDate);
+    }
+
+    public void UpdateHeader(DateOnly planDate) => PlanDate = planDate;
+
+    public void Approve() => Status = ProductionPlanStatus.Approved;
+
+    public void Close() => Status = ProductionPlanStatus.Closed;
+
+    public void MarkLinesChanged() => Touch();
+}

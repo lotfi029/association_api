@@ -1,0 +1,67 @@
+using Kitchen.Domain.Enums;
+using SharedKernel;
+
+namespace Kitchen.Domain.Requests;
+
+/// <summary>Plan §1. Status is computed from lines by the K4 handler, not stored logic here -
+/// <see cref="SetStatus"/> is the entity's own narrow setter, called by the handler after it
+/// recomputes. D-KIT-20 (owner amendment): <see cref="MaterialRequestStatus.Closed"/> is reachable
+/// only from <see cref="MaterialRequestStatus.PartiallyIssued"/>, via <see cref="Close"/>.</summary>
+internal sealed class MaterialRequest : Entity, IAuditable
+{
+    private MaterialRequest()
+    {
+    }
+
+    private MaterialRequest(string number, Guid kitchenId, DateOnly neededBy, Guid? sourcePlanId)
+    {
+        Number = number;
+        KitchenId = kitchenId;
+        NeededBy = neededBy;
+        Status = MaterialRequestStatus.Draft;
+        SourcePlanId = sourcePlanId;
+    }
+
+    public string Number { get; private set; } = null!;
+    public Guid KitchenId { get; private set; }
+    public DateOnly NeededBy { get; private set; }
+    public MaterialRequestStatus Status { get; private set; }
+    public string? RejectReason { get; private set; }
+    public Guid? SourcePlanId { get; private set; }
+
+    public static MaterialRequest Create(string number, Guid kitchenId, DateOnly neededBy, Guid? sourcePlanId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+
+        if (kitchenId == Guid.Empty)
+        {
+            throw new ArgumentException("Kitchen id is required.", nameof(kitchenId));
+        }
+
+        return new MaterialRequest(number, kitchenId, neededBy, sourcePlanId);
+    }
+
+    public void UpdateHeader(DateOnly neededBy) => NeededBy = neededBy;
+
+    public void Submit() => Status = MaterialRequestStatus.Submitted;
+
+    /// <summary>Called by the K4 handler after it recomputes <see cref="MaterialRequestLine.IssuedQty"/>
+    /// totals - a business-state fact derived from the lines, never asserted directly by a
+    /// caller.</summary>
+    public void SetStatus(MaterialRequestStatus status) => Status = status;
+
+    public void Reject(string reason)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        Status = MaterialRequestStatus.Rejected;
+        RejectReason = reason;
+    }
+
+    public void Cancel() => Status = MaterialRequestStatus.Cancelled;
+
+    /// <summary>D-KIT-20: only from <see cref="MaterialRequestStatus.PartiallyIssued"/> - the
+    /// handler checks the current status before calling this.</summary>
+    public void Close() => Status = MaterialRequestStatus.Closed;
+
+    public void MarkLinesChanged() => Touch();
+}

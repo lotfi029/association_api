@@ -52,7 +52,7 @@ internal sealed class CreateEmployeeHandler(HrDbContext db, TimeProvider timePro
     public async Task<Result<Guid>> HandleAsync(CreateEmployeeCommand command, CancellationToken ct = default)
     {
         var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
-        if (!Domain.Identity.EgyptianNationalId.TryParse(command.NationalId, today, out _))
+        if (!EgyptianNationalId.TryParse(command.NationalId, today, out _))
         {
             return Result.Failure<Guid>(EmployeeErrors.NationalIdInvalidFormat);
         }

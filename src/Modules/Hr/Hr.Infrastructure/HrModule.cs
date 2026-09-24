@@ -1,13 +1,12 @@
 using System.Reflection;
 using BuildingBlocks;
+using BuildingBlocks.Access;
 using BuildingBlocks.Outbox;
 using BuildingBlocks.Web;
 using Hr.Contracts;
-using Hr.Domain.Access;
 using Hr.Domain.Identity;
 using Hr.Infrastructure.Access;
 using Hr.Infrastructure.Authentication;
-using Hr.Infrastructure.Files;
 using Hr.Infrastructure.Seeding;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
@@ -52,37 +51,18 @@ internal sealed class HrModule : IModule
             .AddEntityFrameworkStores<HrDbContext>()
             .AddDefaultTokenProviders();
 
-        services.AddSingleton<IModulePermissions>(new ModulePermissionsSet(
-            "Hr",
-            [
-                .. typeof(HrPermissions).GetNestedTypes()
-                    .Concat(typeof(IdentityPermissions).GetNestedTypes())
-                    .Append(typeof(SettingsPermissions))
-                    .SelectMany(t => t.GetFields())
-                    .Where(f => f.IsLiteral && f.FieldType == typeof(string))
-                    .Select(f => (string)f.GetRawConstantValue()!),
-            ]));
-
         services
             .AddOptions<JwtOptions>()
             .Bind(cfg.GetSection(JwtOptions.SectionName))
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
-        services
-            .AddOptions<FileStorageOptions>()
-            .Bind(cfg.GetSection(FileStorageOptions.SectionName))
-            .ValidateDataAnnotations()
-            .ValidateOnStart();
-        services.AddScoped<FileStorage>();
+        // INV-FIX-5/M12: IFileStorage/FileStorageOptions registration moved to
+        // BuildingBlocks.Web.Files.FileStorageServiceCollectionExtensions.AddFileStorage, called
+        // once from Api/DI.cs - a shared, cross-cutting service has no business being registered
+        // as a side effect of this one module's own composition root.
 
-        // The outer, hard multipart cap (Kestrel/the form reader itself refuses an oversized body
-        // before any handler code runs) - the endpoint's own BoundedStreamReader chunked copy is
-        // the inner guard beneath this, never relying on this alone.
-        services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(
-            o => o.MultipartBodyLengthLimit = cfg.GetValue("FileStorage:MaxUploadBytes", 10L * 1024 * 1024));
-
-        services.AddSingleton<IPermissionRegistry, PermissionRegistry>();
+        services.AddSingleton<IPermissionSource, HrPermissionSource>();
         services.AddScoped<IEffectivePermissionService, EffectivePermissionService>();
         services.AddScoped<IJwtProvider, JwtProvider>();
 
@@ -115,6 +95,12 @@ internal sealed class HrModule : IModule
     /// admin user (its Department/JobTitle/ContractType FKs are non-nullable), roles before role
     /// claims (need the role rows to attach claims to) and before the admin user (needs the Admin
     /// role to assign). Settings has no dependency on anything else here.
+    /// <para>
+    /// <b>INV-FIX-1/B2/D4:</b> <see cref="Seeding.InventoryRoleSeeder"/> runs right after
+    /// <see cref="RoleClaimSeeder"/> - it needs <see cref="HrDbContext.Settings"/> to exist (it
+    /// does, from H6) and reads/writes the SAME marker table <see cref="SettingsSeeder"/> seeds
+    /// into below, with no ordering dependency between the two beyond both needing the schema.
+    /// </para>
     /// </summary>
     public async Task SeedAsync(IServiceProvider services, CancellationToken ct = default)
     {
@@ -123,10 +109,13 @@ internal sealed class HrModule : IModule
         RoleManager<AppRole> roleManager = services.GetRequiredService<RoleManager<AppRole>>();
         IPermissionRegistry registry = services.GetRequiredService<IPermissionRegistry>();
         IConfiguration cfg = services.GetRequiredService<IConfiguration>();
+        TimeProvider timeProvider = services.GetRequiredService<TimeProvider>();
 
         await LookupSeeder.SeedAsync(db, ct);
         await RoleSeeder.SeedAsync(roleManager, ct);
         await RoleClaimSeeder.SeedAsync(db, roleManager, registry, ct);
+        await InventoryRoleSeeder.SeedAsync(db, roleManager, registry, timeProvider, ct);
+        await KitchenRoleSeeder.SeedAsync(db, roleManager, registry, timeProvider, ct);
         await AdminSeeder.SeedAsync(db, userManager, cfg, ct);
         await SettingsSeeder.SeedAsync(db, ct);
     }

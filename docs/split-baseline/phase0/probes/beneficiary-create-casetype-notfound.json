@@ -1,0 +1,2 @@
+{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.1","title":"Beneficiary.CaseTypeNotFound","status":400,"detail":"لم يتم العثور على نوع الحالة.","errors":{"Beneficiary.CaseTypeNotFound":["لم يتم العثور على نوع الحالة."]},"traceId":"00-55572a40f1da0ae610475f6183707ca3-006ed9e2b996691d-00"}
+HTTP:400

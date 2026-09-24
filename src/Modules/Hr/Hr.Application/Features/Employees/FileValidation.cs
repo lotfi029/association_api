@@ -1,3 +1,4 @@
+using System.Globalization;
 using Hr.Domain;
 using Hr.Domain.Errors;
 using Hr.Infrastructure;
@@ -9,7 +10,8 @@ namespace Hr.Application.Features.Employees;
 /// <summary>
 /// H13's purpose-specific checks, run on already-fully-read bytes (the endpoint's own bounded,
 /// chunked copy has already enforced the outer hard cap by the time a handler sees them - see
-/// <c>Hr.Infrastructure.Files.BoundedStreamReader</c>). Confirmed against Association's real
+/// <c>BuildingBlocks.Web.Files.BoundedStreamReader</c>, promoted there at N7 for Inventory's own
+/// proof-of-receipt upload to share). Confirmed against Association's real
 /// <c>EmployeeFileService.cs</c>/<c>FileStorage.cs</c> by a dedicated H13 research pass, not
 /// assumed from the FR docs:
 /// <list type="bullet">
@@ -92,10 +94,16 @@ internal static class FileValidation
         _ => false,
     };
 
+    /// <summary>FIX-9: <c>CultureInfo.InvariantCulture</c> - settings are written by
+    /// <c>int.ToString()</c> (invariant), but the request culture defaults to <c>ar</c> (B3), so
+    /// an unqualified <c>TryParse</c> reads under Arabic number formatting. See
+    /// <c>LeavePolicyValidation</c>'s own identical fix for the full reasoning.</summary>
     private static async Task<int> ReadIntSettingAsync(HrDbContext db, string key, int fallback, CancellationToken ct)
     {
         Setting? setting = await db.Settings.FirstOrDefaultAsync(s => s.Key == key, ct);
-        return setting is not null && int.TryParse(setting.Value, out int value) ? value : fallback;
+        return setting is not null && int.TryParse(setting.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)
+            ? value
+            : fallback;
     }
 
     private static async Task<string> ReadStringSettingAsync(HrDbContext db, string key, string fallback, CancellationToken ct)

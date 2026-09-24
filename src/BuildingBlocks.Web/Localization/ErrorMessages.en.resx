@@ -93,4 +93,575 @@
   <data name="Employee.CannotChangeOwnStatus" xml:space="preserve">
     <value>You cannot change your own employment status.</value>
   </data>
+  <!-- Inventory, N5-N9: fixed-text codes only, same convention as the Leave block above. -->
+  <data name="Beneficiary.NotFound" xml:space="preserve">
+    <value>Beneficiary was not found.</value>
+  </data>
+  <data name="Beneficiary.NationalIdTaken" xml:space="preserve">
+    <value>This national ID is already in use by another active beneficiary.</value>
+  </data>
+  <data name="Beneficiary.SocialStatusNotFound" xml:space="preserve">
+    <value>Social status was not found.</value>
+  </data>
+  <data name="Beneficiary.CaseTypeNotFound" xml:space="preserve">
+    <value>Case type was not found.</value>
+  </data>
+  <data name="Beneficiary.Inactive" xml:space="preserve">
+    <value>This beneficiary is inactive; new distributions are not permitted.</value>
+  </data>
+  <data name="Need.NotFound" xml:space="preserve">
+    <value>Need was not found.</value>
+  </data>
+  <data name="Need.BeneficiaryNotFound" xml:space="preserve">
+    <value>Beneficiary was not found.</value>
+  </data>
+  <data name="Need.ProductNotFound" xml:space="preserve">
+    <value>Product was not found.</value>
+  </data>
+  <data name="Need.InvalidDateRange" xml:space="preserve">
+    <value>End date must be on or after start date.</value>
+  </data>
+  <data name="Need.Overlap" xml:space="preserve">
+    <value>An active need already exists for this beneficiary and product with an overlapping date range.</value>
+  </data>
+  <data name="Need.NotActive" xml:space="preserve">
+    <value>This need is not active.</value>
+  </data>
+  <data name="Need.NotPaused" xml:space="preserve">
+    <value>This need is not paused.</value>
+  </data>
+  <data name="Need.AlreadyTerminal" xml:space="preserve">
+    <value>This need is already Completed or Cancelled.</value>
+  </data>
+  <data name="SocialStatus.NotFound" xml:space="preserve">
+    <value>Social status was not found.</value>
+  </data>
+  <data name="CaseType.NotFound" xml:space="preserve">
+    <value>Case type was not found.</value>
+  </data>
+  <data name="Receipt.NotFound" xml:space="preserve">
+    <value>Stock receipt was not found.</value>
+  </data>
+  <data name="Receipt.ItemNotFound" xml:space="preserve">
+    <value>Receipt line was not found.</value>
+  </data>
+  <data name="Receipt.NotDraft" xml:space="preserve">
+    <value>This receipt is not a draft; it can no longer be edited.</value>
+  </data>
+  <data name="Receipt.NotConfirmed" xml:space="preserve">
+    <value>This receipt is not confirmed.</value>
+  </data>
+  <data name="Receipt.NoItems" xml:space="preserve">
+    <value>A receipt needs at least one line before it can be confirmed.</value>
+  </data>
+  <data name="Receipt.KindDoesNotRouteToInventory" xml:space="preserve">
+    <value>The chosen contribution kind does not route to inventory stock.</value>
+  </data>
+  <data name="Receipt.BatchNumberRequired" xml:space="preserve">
+    <value>Batch number and expiry date are required for a batch-tracked product.</value>
+  </data>
+  <data name="Receipt.ReservedBatchNumber" xml:space="preserve">
+    <value>This batch number is reserved for non-batch-tracked products and cannot be used here.</value>
+  </data>
+  <data name="Receipt.AlreadyMovedOn" xml:space="preserve">
+    <value>Some of this receipt's stock has already moved on; cancellation is not possible. Use a stock adjustment instead.</value>
+  </data>
+  <data name="Receipt.SupplierNotFound" xml:space="preserve">
+    <value>Supplier was not found.</value>
+  </data>
+  <data name="Receipt.ContributionKindNotFound" xml:space="preserve">
+    <value>Contribution kind was not found.</value>
+  </data>
+  <data name="Receipt.ProductNotFound" xml:space="preserve">
+    <value>Product was not found.</value>
+  </data>
+  <data name="Distribution.NotFound" xml:space="preserve">
+    <value>Distribution was not found.</value>
+  </data>
+  <data name="Distribution.ItemNotFound" xml:space="preserve">
+    <value>Distribution line was not found.</value>
+  </data>
+  <data name="Distribution.NotDraft" xml:space="preserve">
+    <value>This distribution is not a draft; it can no longer be edited.</value>
+  </data>
+  <data name="Distribution.NotConfirmed" xml:space="preserve">
+    <value>This distribution is not confirmed.</value>
+  </data>
+  <data name="Distribution.NoItems" xml:space="preserve">
+    <value>A distribution needs at least one line before it can be confirmed.</value>
+  </data>
+  <data name="Distribution.BeneficiaryNotFound" xml:space="preserve">
+    <value>Beneficiary was not found.</value>
+  </data>
+  <data name="Distribution.BeneficiaryInactive" xml:space="preserve">
+    <value>This beneficiary is inactive; new distributions are not permitted.</value>
+  </data>
+  <data name="Distribution.ProductNotFound" xml:space="preserve">
+    <value>Product was not found.</value>
+  </data>
+  <data name="Distribution.ProductInactive" xml:space="preserve">
+    <value>One or more products on this distribution are inactive.</value>
+  </data>
+  <data name="Distribution.WarehouseInactive" xml:space="preserve">
+    <value>This warehouse is inactive.</value>
+  </data>
+  <data name="Distribution.NeedNotFound" xml:space="preserve">
+    <value>Need was not found.</value>
+  </data>
+  <data name="Distribution.NeedBeneficiaryMismatch" xml:space="preserve">
+    <value>This need does not belong to the distribution's beneficiary.</value>
+  </data>
+  <data name="Distribution.NeedProductMismatch" xml:space="preserve">
+    <value>This need is for a different product.</value>
+  </data>
+  <data name="Distribution.InsufficientStock" xml:space="preserve">
+    <value>Insufficient stock is available in this warehouse.</value>
+  </data>
+  <data name="Distribution.BatchExpired" xml:space="preserve">
+    <value>An allocated batch is expired as of the distribution date.</value>
+  </data>
+  <data name="Distribution.QuantityMustBeInteger" xml:space="preserve">
+    <value>This product's unit does not allow fractional quantities.</value>
+  </data>
+  <data name="Distribution.DateInFuture" xml:space="preserve">
+    <value>The distribution date cannot be in the future.</value>
+  </data>
+  <data name="Distribution.ProofRequired" xml:space="preserve">
+    <value>Proof of receipt is required before this distribution can be confirmed.</value>
+  </data>
+  <data name="Distribution.OverrideEntitlementNotPermitted" xml:space="preserve">
+    <value>You do not hold permission to override the entitlement guard.</value>
+  </data>
+  <data name="Distribution.OverrideReasonRequired" xml:space="preserve">
+    <value>A reason is required to override the entitlement guard.</value>
+  </data>
+  <data name="Distribution.OverrideAllocationNotPermitted" xml:space="preserve">
+    <value>You do not hold permission to override batch allocation.</value>
+  </data>
+  <data name="Distribution.BatchNotFound" xml:space="preserve">
+    <value>Batch was not found for this product.</value>
+  </data>
+  <data name="Distribution.AlreadyMovedOn" xml:space="preserve">
+    <value>Some of this distribution's stock has already moved on; cancellation is not possible.</value>
+  </data>
+  <data name="Distribution.NoProof" xml:space="preserve">
+    <value>This distribution has no proof of receipt attached.</value>
+  </data>
+  <data name="Transfer.NotFound" xml:space="preserve">
+    <value>Stock transfer was not found.</value>
+  </data>
+  <data name="Transfer.ItemNotFound" xml:space="preserve">
+    <value>Transfer line was not found.</value>
+  </data>
+  <data name="Transfer.NotDraft" xml:space="preserve">
+    <value>This transfer is not a draft; it can no longer be edited.</value>
+  </data>
+  <data name="Transfer.NotDispatched" xml:space="preserve">
+    <value>This transfer has not been dispatched.</value>
+  </data>
+  <data name="Transfer.NoItems" xml:space="preserve">
+    <value>A transfer needs at least one line before it can be dispatched.</value>
+  </data>
+  <data name="Transfer.AlreadyReceivedOrCancelled" xml:space="preserve">
+    <value>This transfer has already been received or cancelled.</value>
+  </data>
+  <data name="Transfer.ProductNotFound" xml:space="preserve">
+    <value>Product was not found.</value>
+  </data>
+  <data name="Transfer.InsufficientStock" xml:space="preserve">
+    <value>Insufficient stock is available in the source warehouse.</value>
+  </data>
+  <data name="Transfer.DiscrepancyReasonRequired" xml:space="preserve">
+    <value>A reason is required when the received quantity differs from the dispatched quantity.</value>
+  </data>
+  <data name="Transfer.ReceivedQuantityExceedsDispatched" xml:space="preserve">
+    <value>The received quantity cannot exceed the dispatched quantity.</value>
+  </data>
+  <data name="Transfer.UnknownItem" xml:space="preserve">
+    <value>One or more items do not belong to this transfer.</value>
+  </data>
+  <data name="Return.NotFound" xml:space="preserve">
+    <value>Stock return was not found.</value>
+  </data>
+  <data name="Return.ItemNotFound" xml:space="preserve">
+    <value>Return line was not found.</value>
+  </data>
+  <data name="Return.NotDraft" xml:space="preserve">
+    <value>This return is not a draft; it can no longer be edited.</value>
+  </data>
+  <data name="Return.NotConfirmed" xml:space="preserve">
+    <value>This return is not confirmed.</value>
+  </data>
+  <data name="Return.NoItems" xml:space="preserve">
+    <value>A return needs at least one line before it can be confirmed.</value>
+  </data>
+  <data name="Return.BeneficiaryNotFound" xml:space="preserve">
+    <value>Beneficiary was not found.</value>
+  </data>
+  <data name="Return.SupplierNotFound" xml:space="preserve">
+    <value>Supplier was not found.</value>
+  </data>
+  <data name="Return.ProductNotFound" xml:space="preserve">
+    <value>Product was not found.</value>
+  </data>
+  <data name="Return.BatchNotFound" xml:space="preserve">
+    <value>Batch was not found for this product.</value>
+  </data>
+  <data name="Return.ExceedsDistributedQuantity" xml:space="preserve">
+    <value>This return exceeds what the beneficiary was distributed of this product.</value>
+  </data>
+  <data name="Return.InsufficientStock" xml:space="preserve">
+    <value>Insufficient stock is available to return to the supplier.</value>
+  </data>
+  <data name="Return.PartyMismatch" xml:space="preserve">
+    <value>Party details do not match this return's direction.</value>
+  </data>
+  <data name="Return.SourceDistributionInvalid" xml:space="preserve">
+    <value>The source distribution is not valid for this return.</value>
+  </data>
+  <data name="Adjustment.NotFound" xml:space="preserve">
+    <value>Stock adjustment was not found.</value>
+  </data>
+  <data name="Adjustment.ItemNotFound" xml:space="preserve">
+    <value>Adjustment line was not found.</value>
+  </data>
+  <data name="Adjustment.NotDraft" xml:space="preserve">
+    <value>This adjustment is not a draft; it can no longer be edited.</value>
+  </data>
+  <data name="Adjustment.NoItems" xml:space="preserve">
+    <value>An adjustment needs at least one line before it can be confirmed.</value>
+  </data>
+  <data name="Adjustment.ReasonTextRequired" xml:space="preserve">
+    <value>Reason text is required when the reason is Other.</value>
+  </data>
+  <data name="Adjustment.ProductNotFound" xml:space="preserve">
+    <value>Product was not found.</value>
+  </data>
+  <data name="Adjustment.BatchNotFound" xml:space="preserve">
+    <value>Batch was not found for this product.</value>
+  </data>
+  <data name="Adjustment.CannotConfirmOwnAdjustment" xml:space="preserve">
+    <value>This adjustment exceeds the approval threshold and requires a different user to confirm it.</value>
+  </data>
+  <data name="Adjustment.BatchNotAllowedForUntrackedProduct" xml:space="preserve">
+    <value>A batch cannot be specified for a product that is not batch-tracked.</value>
+  </data>
+  <data name="Setting.NotFound" xml:space="preserve">
+    <value>Setting was not found.</value>
+  </data>
+  <data name="Setting.InvalidValue" xml:space="preserve">
+    <value>This value is not valid for the given setting.</value>
+  </data>
+  <data name="Batch.NotFound" xml:space="preserve">
+    <value>Batch was not found.</value>
+  </data>
+  <data name="Batch.AttributesConflict" xml:space="preserve">
+    <value>This batch's attributes (expiry date or unit value) conflict with an existing batch under the same number.</value>
+  </data>
+  <data name="Category.NotFound" xml:space="preserve">
+    <value>Category was not found.</value>
+  </data>
+  <data name="Category.ParentNotFound" xml:space="preserve">
+    <value>Parent category was not found.</value>
+  </data>
+  <data name="Category.ParentMustBeTopLevel" xml:space="preserve">
+    <value>A category's parent must itself be a top-level category.</value>
+  </data>
+  <data name="Category.CannotBeOwnParent" xml:space="preserve">
+    <value>A category cannot be its own parent.</value>
+  </data>
+  <data name="ContributionKind.NotFound" xml:space="preserve">
+    <value>Contribution kind was not found.</value>
+  </data>
+  <data name="Product.NotFound" xml:space="preserve">
+    <value>Product was not found.</value>
+  </data>
+  <data name="Product.SkuTaken" xml:space="preserve">
+    <value>This SKU is already in use.</value>
+  </data>
+  <data name="Product.CategoryNotFound" xml:space="preserve">
+    <value>Category was not found.</value>
+  </data>
+  <data name="Product.UnitOfMeasureNotFound" xml:space="preserve">
+    <value>Unit of measure was not found.</value>
+  </data>
+  <data name="Supplier.NotFound" xml:space="preserve">
+    <value>Supplier was not found.</value>
+  </data>
+  <data name="SupplierProduct.NotFound" xml:space="preserve">
+    <value>This supplier-product link was not found.</value>
+  </data>
+  <data name="SupplierProduct.AlreadyLinked" xml:space="preserve">
+    <value>This product is already linked to this supplier.</value>
+  </data>
+  <data name="UnitOfMeasure.NotFound" xml:space="preserve">
+    <value>Unit of measure was not found.</value>
+  </data>
+  <data name="Warehouse.NotFound" xml:space="preserve">
+    <value>Warehouse was not found.</value>
+  </data>
+  <data name="Warehouse.CodeTaken" xml:space="preserve">
+    <value>This warehouse code is already in use.</value>
+  </data>
+  <data name="Warehouse.KeeperAlreadyAssigned" xml:space="preserve">
+    <value>This employee already keeps this warehouse.</value>
+  </data>
+  <data name="Warehouse.KeeperNotAssigned" xml:space="preserve">
+    <value>This employee does not keep this warehouse.</value>
+  </data>
+  <data name="Receipt.ContributionKindInactive" xml:space="preserve">
+    <value>The chosen contribution kind is inactive.</value>
+  </data>
+  <data name="Receipt.QuantityMustBeInteger" xml:space="preserve">
+    <value>This product's unit does not allow fractional quantities.</value>
+  </data>
+  <data name="Report.ExportNotPermitted" xml:space="preserve">
+    <value>You do not hold permission to export this report.</value>
+  </data>
+  <data name="Kitchen.NotFound" xml:space="preserve">
+    <value>Kitchen was not found.</value>
+  </data>
+  <data name="Kitchen.StaffAlreadyAssigned" xml:space="preserve">
+    <value>This employee is already staff of this kitchen.</value>
+  </data>
+  <data name="Kitchen.StaffNotAssigned" xml:space="preserve">
+    <value>This employee is not staff of this kitchen.</value>
+  </data>
+  <data name="Meal.NotFound" xml:space="preserve">
+    <value>Meal was not found.</value>
+  </data>
+  <data name="Meal.ProductNotFound" xml:space="preserve">
+    <value>Product was not found.</value>
+  </data>
+  <data name="Meal.ProductInactive" xml:space="preserve">
+    <value>This product is inactive and cannot be used as an ingredient.</value>
+  </data>
+  <data name="Meal.QuantityMustBeInteger" xml:space="preserve">
+    <value>This product's unit does not allow fractional quantities.</value>
+  </data>
+  <data name="Meal.DuplicateIngredient" xml:space="preserve">
+    <value>This product is already an ingredient of this meal.</value>
+  </data>
+  <data name="Meal.IngredientNotFound" xml:space="preserve">
+    <value>Recipe ingredient was not found.</value>
+  </data>
+  <data name="Request.NotFound" xml:space="preserve">
+    <value>Material request was not found.</value>
+  </data>
+  <data name="Request.LineNotFound" xml:space="preserve">
+    <value>Material request line was not found.</value>
+  </data>
+  <data name="Request.NotDraft" xml:space="preserve">
+    <value>This action is only allowed while the request is Draft.</value>
+  </data>
+  <data name="Request.NoItems" xml:space="preserve">
+    <value>A material request must have at least one line before it can be submitted.</value>
+  </data>
+  <data name="Request.NotSubmitted" xml:space="preserve">
+    <value>Only a Draft or Submitted request can be cancelled</value>
+  </data>
+  <data name="Request.NotPartiallyIssued" xml:space="preserve">
+    <value>A request can only be closed while it is PartiallyIssued.</value>
+  </data>
+  <data name="Request.ProductNotFound" xml:space="preserve">
+    <value>Product was not found.</value>
+  </data>
+  <data name="Request.QuantityMustBeInteger" xml:space="preserve">
+    <value>This product's unit does not allow fractional quantities.</value>
+  </data>
+  <data name="KitchenIssue.NotFound" xml:space="preserve">
+    <value>Kitchen issue was not found.</value>
+  </data>
+  <data name="KitchenIssue.ItemNotFound" xml:space="preserve">
+    <value>Kitchen issue line was not found.</value>
+  </data>
+  <data name="KitchenIssue.NotDraft" xml:space="preserve">
+    <value>This kitchen issue is not a draft; it can no longer be edited.</value>
+  </data>
+  <data name="KitchenIssue.NoItems" xml:space="preserve">
+    <value>A kitchen issue needs at least one line before it can be confirmed.</value>
+  </data>
+  <data name="KitchenIssue.KitchenNotFound" xml:space="preserve">
+    <value>Kitchen was not found.</value>
+  </data>
+  <data name="KitchenIssue.KitchenInactive" xml:space="preserve">
+    <value>This kitchen is inactive.</value>
+  </data>
+  <data name="KitchenIssue.WarehouseInactive" xml:space="preserve">
+    <value>This warehouse is inactive.</value>
+  </data>
+  <data name="KitchenIssue.RequestNotFound" xml:space="preserve">
+    <value>Material request was not found.</value>
+  </data>
+  <data name="KitchenIssue.RequestKitchenMismatch" xml:space="preserve">
+    <value>This request does not belong to the issue's kitchen.</value>
+  </data>
+  <data name="KitchenIssue.RequestNotOpen" xml:space="preserve">
+    <value>This request is no longer open for issuing (it is not Submitted or PartiallyIssued).</value>
+  </data>
+  <data name="KitchenIssue.ProductNotFound" xml:space="preserve">
+    <value>Product was not found.</value>
+  </data>
+  <data name="KitchenIssue.ProductInactive" xml:space="preserve">
+    <value>One or more products on this issue are inactive.</value>
+  </data>
+  <data name="KitchenIssue.QuantityMustBeInteger" xml:space="preserve">
+    <value>This product's unit does not allow fractional quantities.</value>
+  </data>
+  <data name="KitchenIssue.InsufficientStock" xml:space="preserve">
+    <value>Insufficient stock is available in this warehouse.</value>
+  </data>
+  <data name="KitchenIssue.BatchExpired" xml:space="preserve">
+    <value>An allocated batch is expired.</value>
+  </data>
+  <data name="KitchenIssue.BatchNotFound" xml:space="preserve">
+    <value>Batch was not found for this product.</value>
+  </data>
+  <data name="KitchenIssue.OverrideAllocationNotPermitted" xml:space="preserve">
+    <value>You do not hold permission to override batch allocation.</value>
+  </data>
+  <data name="Delivery.NotFound" xml:space="preserve">
+    <value>Kitchen delivery was not found.</value>
+  </data>
+  <data name="Delivery.AlreadyReceived" xml:space="preserve">
+    <value>This delivery has already been received.</value>
+  </data>
+  <data name="Delivery.LineNotFound" xml:space="preserve">
+    <value>Kitchen delivery line was not found.</value>
+  </data>
+  <data name="Delivery.ReceivedExceedsIssued" xml:space="preserve">
+    <value>The received quantity cannot exceed the issued quantity.</value>
+  </data>
+  <data name="Delivery.ShortfallReasonRequired" xml:space="preserve">
+    <value>A reason is required when the received quantity is less than the issued quantity.</value>
+  </data>
+  <data name="MaterialWriteOff.NotFound" xml:space="preserve">
+    <value>Material write-off was not found.</value>
+  </data>
+  <data name="MaterialWriteOff.LineNotFound" xml:space="preserve">
+    <value>Material write-off line was not found.</value>
+  </data>
+  <data name="MaterialWriteOff.NotDraft" xml:space="preserve">
+    <value>This write-off is not a draft; it can no longer be edited.</value>
+  </data>
+  <data name="MaterialWriteOff.NoItems" xml:space="preserve">
+    <value>A write-off needs at least one line before it can be confirmed.</value>
+  </data>
+  <data name="MaterialWriteOff.StockRowNotFound" xml:space="preserve">
+    <value>No stock was found for this product/batch/warehouse combination.</value>
+  </data>
+  <data name="MaterialWriteOff.InsufficientStock" xml:space="preserve">
+    <value>The write-off quantity exceeds what is currently on hand for this line.</value>
+  </data>
+  <data name="MaterialReturn.NotFound" xml:space="preserve">
+    <value>Material return was not found.</value>
+  </data>
+  <data name="MaterialReturn.LineNotFound" xml:space="preserve">
+    <value>Material return line was not found.</value>
+  </data>
+  <data name="MaterialReturn.NotDraft" xml:space="preserve">
+    <value>This return is not a draft; it can no longer be edited.</value>
+  </data>
+  <data name="MaterialReturn.NoItems" xml:space="preserve">
+    <value>A return needs at least one line before it can be confirmed.</value>
+  </data>
+  <data name="MaterialReturn.StockRowNotFound" xml:space="preserve">
+    <value>No stock was found for this product/batch/warehouse combination.</value>
+  </data>
+  <data name="MaterialReturn.ExceedsAvailable" xml:space="preserve">
+    <value>The return quantity exceeds what this stock row currently holds.</value>
+  </data>
+  <data name="KitchenReturnReceipt.NotFound" xml:space="preserve">
+    <value>Kitchen return receipt was not found.</value>
+  </data>
+  <data name="KitchenReturnReceipt.AlreadyReceived" xml:space="preserve">
+    <value>This receipt has already been received.</value>
+  </data>
+  <data name="KitchenReturnReceipt.LineNotFound" xml:space="preserve">
+    <value>Kitchen return receipt line was not found.</value>
+  </data>
+  <data name="KitchenReturnReceipt.ReceivedExceedsReturned" xml:space="preserve">
+    <value>The received quantity cannot exceed the returned quantity.</value>
+  </data>
+  <data name="KitchenReturnReceipt.ShortfallReasonRequired" xml:space="preserve">
+    <value>A reason is required when the received quantity is less than the returned quantity.</value>
+  </data>
+  <data name="Production.NotFound" xml:space="preserve">
+    <value>Production order was not found.</value>
+  </data>
+  <data name="Production.LineNotFound" xml:space="preserve">
+    <value>Production order line was not found.</value>
+  </data>
+  <data name="Production.NotDraft" xml:space="preserve">
+    <value>This production order is not a draft; it can no longer be edited.</value>
+  </data>
+  <data name="Production.NoItems" xml:space="preserve">
+    <value>A production order needs at least one line before it can be produced.</value>
+  </data>
+  <data name="Production.MealNotFound" xml:space="preserve">
+    <value>Meal was not found.</value>
+  </data>
+  <data name="Production.MealInactive" xml:space="preserve">
+    <value>This meal is inactive.</value>
+  </data>
+  <data name="MealDistribution.NotFound" xml:space="preserve">
+    <value>Meal distribution was not found.</value>
+  </data>
+  <data name="MealDistribution.LineNotFound" xml:space="preserve">
+    <value>Meal distribution line was not found.</value>
+  </data>
+  <data name="MealDistribution.NotDraft" xml:space="preserve">
+    <value>This distribution is not a draft; it can no longer be edited.</value>
+  </data>
+  <data name="MealDistribution.NoItems" xml:space="preserve">
+    <value>A distribution needs at least one line before it can be confirmed.</value>
+  </data>
+  <data name="MealDistribution.MealNotFound" xml:space="preserve">
+    <value>Meal was not found.</value>
+  </data>
+  <data name="MealDistribution.BeneficiaryRequired" xml:space="preserve">
+    <value>A beneficiary id is required for a line on a Beneficiaries-mode distribution.</value>
+  </data>
+  <data name="MealDistribution.BeneficiaryNotAllowed" xml:space="preserve">
+    <value>A beneficiary id is not allowed for a line on a Bulk-mode distribution.</value>
+  </data>
+  <data name="MealDistribution.BeneficiaryNotFound" xml:space="preserve">
+    <value>Beneficiary was not found.</value>
+  </data>
+  <data name="MealDistribution.BeneficiaryInactive" xml:space="preserve">
+    <value>This beneficiary is inactive.</value>
+  </data>
+  <data name="MealWaste.BatchNotFound" xml:space="preserve">
+    <value>Meal batch was not found.</value>
+  </data>
+  <data name="MealWaste.InsufficientStock" xml:space="preserve">
+    <value>The write-off quantity exceeds what is currently remaining in this meal batch.</value>
+  </data>
+  <data name="MealWaste.QuantityMustBeWhole" xml:space="preserve">
+    <value>Meal quantities are whole servings.</value>
+  </data>
+  <data name="Plan.NotFound" xml:space="preserve">
+    <value>Production plan was not found.</value>
+  </data>
+  <data name="Plan.LineNotFound" xml:space="preserve">
+    <value>Production plan line was not found.</value>
+  </data>
+  <data name="Plan.NotDraft" xml:space="preserve">
+    <value>This plan is not a draft; it can no longer be edited.</value>
+  </data>
+  <data name="Plan.NotApproved" xml:space="preserve">
+    <value>This action requires the plan to be approved first.</value>
+  </data>
+  <data name="Plan.MealNotFound" xml:space="preserve">
+    <value>Meal was not found.</value>
+  </data>
+  <data name="Plan.NoShortages" xml:space="preserve">
+    <value>This plan has no shortages against current kitchen stock; there is nothing to request.</value>
+  </data>
+  <data name="Plan.NothingToGenerate" xml:space="preserve">
+    <value>Every line in this plan already has a live production order; there is nothing to generate.</value>
+  </data>
+  <data name="Plan.ShortageRequestExists" xml:space="preserve">
+    <value>This plan already has an open shortage request; cancel it before generating another.</value>
+  </data>
 </root>

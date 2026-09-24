@@ -1,0 +1,32 @@
+using Beneficiaries.Domain;
+using BuildingBlocks.Auditing;
+using BuildingBlocks.Outbox;
+using Microsoft.EntityFrameworkCore;
+
+namespace Beneficiaries.Infrastructure;
+
+/// <summary>
+/// Owns schema <c>ben</c>. Plain <see cref="DbContext"/>, matching <c>InventoryDbContext</c>'s own
+/// N0-era shape. split-sup-ben Phase 4: <c>Beneficiary</c>/<c>BeneficiaryNeed</c>/<c>SocialStatus</c>/
+/// <c>CaseType</c> moved in from Inventory, data intact (<c>ALTER TABLE ... SET SCHEMA</c>, never
+/// copied), along with the <c>ben_number_seq</c> sequence (Phase 0's own C7 finding: not
+/// column-owned, so no <c>HasSequence</c> declaration is needed here even after the move - it is
+/// read purely through raw ADO.NET, never through this model).
+/// </summary>
+internal sealed class BeneficiariesDbContext(DbContextOptions<BeneficiariesDbContext> options) : DbContext(options)
+{
+    public DbSet<Beneficiary> Beneficiaries => Set<Beneficiary>();
+    public DbSet<BeneficiaryNeed> BeneficiaryNeeds => Set<BeneficiaryNeed>();
+    public DbSet<SocialStatus> SocialStatuses => Set<SocialStatus>();
+    public DbSet<CaseType> CaseTypes => Set<CaseType>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        modelBuilder.HasDefaultSchema("ben");
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(BeneficiariesDbContext).Assembly);
+        modelBuilder.ConfigureOutbox(ownsMigration: false);
+        modelBuilder.ConfigureAudit(ownsMigration: false);
+    }
+}

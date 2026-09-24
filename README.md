@@ -1,11 +1,83 @@
-# Association HR + Identity API
+# Association HR + Identity + Inventory + Kitchen API
 
 .NET 10 modular monolith, PostgreSQL. Backend only. Ported from the Association WPF app
 (`D:\Freelance\Association\repos\WBF`) using the architecture of
-`D:\Elzanfaly\Repositories\dms-modular`.
+`D:\Elzanfaly\Repositories\dms-modular`. Kitchen (`kit` schema) has no WPF source - it is
+specified fresh in `D:\Freelance\Association\docs\KITCHEN-MODULE-PLAN.md`.
 
-See `CLAUDE.md` for the rules and `HR-IDENTITY-MODULE-PLAN.md` for the scope and session plan.
-Progress is tracked in `PROGRESS.md`.
+See `CLAUDE.md` for the rules, `HR-IDENTITY-MODULE-PLAN.md` for Hr's own scope and session plan,
+`D:\Freelance\Association\docs\INVENTORY-MODULE-PLAN.md` for Inventory's (N0-N9),
+`D:\Freelance\Association\docs\SUPPLIERS-BENEFICIARIES-SPLIT-PLAN.md` for the Suppliers/
+Beneficiaries extraction, and `D:\Freelance\Association\docs\KITCHEN-MODULE-PLAN.md` for Kitchen's
+(K0-K10). Progress is tracked in `PROGRESS.md`.
+
+## Modules
+
+Five modules, one database, one schema each:
+
+```
+src/
+  BuildingBlocks/            shared CQRS/Result/permission-registry plumbing
+  BuildingBlocks.Web/        shared web plumbing - localization, files, auth infrastructure
+  SharedKernel/              Entity/Error/Result base types, EgyptianNationalId/Gender (§N0.2)
+  Ams.Analyzers/             AMS0001/AMS0002 Roslyn analyzers
+  Modules/
+    Hr/                      schema `hr` - HR + Identity (Association's own D4)
+      Hr.Contracts/
+      Hr.Domain/
+      Hr.Infrastructure/
+      Hr.Application/
+    Inventory/                schema `inv` - warehouses, receiving, distribution, transfers,
+                               returns, adjustments, kitchen issues/returns, reports (N0-N9,
+                               INV-FIX-0..5, INV-FIX-7a/7b)
+      Inventory.Contracts/
+      Inventory.Domain/
+      Inventory.Infrastructure/
+      Inventory.Application/
+    Suppliers/                schema `sup` - suppliers and the supplier/product catalogue,
+                               extracted from Inventory (split-sup-ben)
+      Suppliers.Contracts/
+      Suppliers.Domain/
+      Suppliers.Infrastructure/
+      Suppliers.Application/
+    Beneficiaries/             schema `ben` - beneficiaries and their needs, extracted from
+                               Inventory (split-sup-ben)
+      Beneficiaries.Contracts/
+      Beneficiaries.Domain/
+      Beneficiaries.Infrastructure/
+      Beneficiaries.Application/
+    Kitchen/                   schema `kit` - kitchens, material requests/issues/returns,
+                               recipes, production planning and orders, meal distributions,
+                               waste, reports (K0-K10, no WPF source)
+      Kitchen.Contracts/
+      Kitchen.Domain/
+      Kitchen.Infrastructure/
+      Kitchen.Application/
+  Api/                       composition root, every module wired in Program.cs
+```
+
+Four projects per module (`Contracts`/`Domain`/`Infrastructure`/`Application`), never three - the
+same shape every module follows.
+
+**Three promotions from `Hr` to shared code, made at Inventory's own N0** (so a second module
+never needed a second implementation of something already correct in the first):
+`IPermissionSource`/`IPermissionRegistry`/`PermissionDefinition` (`BuildingBlocks/Access/`, now
+pull-based DI aggregation, not WBF's own push-based reflection scan);
+`EgyptianNationalId`/`NationalIdInfo`/`Gender` (`SharedKernel/` - Inventory's own beneficiary
+date-of-birth derivation, FR-BEN-005, needs the identical parser Hr already had); `IFileStorage`
+(`BuildingBlocks.Web/Files/`, generalized to take `module`/`entity`/`id` segments instead of
+Hr's own hardcoded `"HR"`/`"Employee"` literals, before the interface was ever extracted around
+it - Inventory's own distribution proof-of-receipt, N7, is its second real consumer).
+
+**The one intentional cross-module FK divergence**: Inventory references Hr's `Employee` (every
+`EmployeeId` column on a Warehouse keeper, a receipt's receiving employee, a distribution's
+issuing employee, and so on) as a bare, unconstrained `Guid` - no foreign key, no navigation
+property, no `Hr.Domain` reference of any kind (FR-INT-INV-001, confirmed at N1). This is not an
+oversight: `CLAUDE.md`'s own cross-module-reads rule is `Hr.Contracts`/`Inventory.Contracts`
+interfaces only, and Inventory has no read-side need to join back to `Employee` for anything a
+plain id can't already answer (every response that needs a name resolves it client-side, from a
+separate Hr API call). A real FK would also create an ordering dependency between two migration
+sets that this modular-monolith's own "one schema per module" rule is designed to avoid.
 
 ## Prerequisites
 

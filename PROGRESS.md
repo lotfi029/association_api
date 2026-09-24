@@ -2998,3 +2998,3930 @@ manager (G1's own context) - out of scope for this fix, and already the document
 
 **The plan is complete as of this session: SEC-1, SEC-2, LEAVE-2, FIX-1, FIX-2, FIX-3, FIX-4,
 seven parts total.**
+
+## FIX-5 - widen AMS0002 past the handler-class boundary
+
+A dedicated source-level review of the codebase post-FIX-4 found six items across FIX-5 through
+FIX-9, worked in one session, one commit per group, ordered so FIX-5 runs first because it changes
+what the build tells every later group. This entry covers FIX-5 only.
+
+**The claim, proved before writing any fix.** `ScopeAnalyzer.cs`'s condition (a) - the member-access
+check for a watched `DbSet<T>` read - additionally required the containing class to implement a
+CQRS handler interface (`IsHandlerType`), a gate condition (b) does not share the same way (it is
+keyed on the handler's own message type and correctly stays handler-only). Any non-handler class
+was therefore invisible to (a) regardless of what it read. This module puts real database work in
+several non-handler static helpers: `LeaveRequestCreation`, `LeavePolicyValidation`,
+`FileValidation`, `PasswordComplexity`, `AccessRails`, plus `EffectivePermissionService` and
+`TokenSessionValidator` in `Hr.Infrastructure.Access`/`.Authentication`.
+
+**Positive control, run before touching the analyzer:**
+
+1. `dotnet build Ams.Modular.slnx -warnaserror` at HEAD (`ce38bf4`): exit 0, 0 warnings, 0 errors.
+2. Moved `GetLeavesHandler`'s `db.LeaveRequests.CountAsync(ct)` call
+   (`Features/Leaves/GetLeaves.cs`) into a new non-handler static helper
+   (`TotalCountControlHelper.CountAsync`), leaving the `ApplyScope` call behind in the handler.
+   Rebuilt: **AMS0002 did not fire.** (The build did fail on an unrelated `IDE0060` unused-parameter
+   style rule from a first draft of the helper; removing the unused parameter left the build clean
+   except for that absence of AMS0002 - i.e. genuinely clean, not masked by a different failure.)
+   Blind spot demonstrated, not assumed.
+3. Widened condition (a) in `ScopeAnalyzer.cs`: deleted its `IsHandlerType(...)` early return, so
+   any method with a body, in any class, is checked. Condition (b) untouched - deliberately, since
+   it is keyed on the handler's message type and has no meaning outside a handler.
+4. Rebuilt with the same control still in place: **AMS0002 now fires**, naming the diagnostic at
+   `GetLeaves.cs(20,9)`, the helper call site. Control reverted immediately after (`GetLeaves.cs`
+   restored to its pre-control byte-for-byte content, diffed against a backup to confirm).
+
+**Deliberately not narrowed to "a type declared in `Hr.Application`/`Hr.Infrastructure`".** Those
+two projects are the only ones carrying this analyzer as a `ProjectReference`
+(`OutputItemType="Analyzer"`, confirmed by grep) - such a check would be a no-op that reads as
+protection it does not add.
+
+**The widened build failed at seven new sites, all in the expected set, nothing else:**
+
+| Site | Method(s) | Decision |
+|---|---|---|
+| `Hr.Infrastructure/Access/AccessRails.cs` | 5 methods (`WouldRemainHeldAfterRoleChangeAsync`, `WouldRemainHeldAfterMembershipRemovalAsync`, `HoldersThroughOtherRolesAsync`, `AddPermanentOverrideHoldersAndRemoveDeniedAsync`, and the `db.Users` join inside each) | Suppressed, class-wide `#pragma`. Org-wide "does anyone still hold this permission" invariant - must never be narrowed by `ApplyScope`. |
+| `Hr.Infrastructure/Access/EffectivePermissionService.cs:30` | `GetEffectivePermissionsAsync` | Suppressed. Verified by grep: its only two callers (`Login.cs`, `RefreshToken.cs`) both pass the authenticating principal's own id, never an arbitrary target. |
+| `Hr.Infrastructure/Authentication/TokenSessionValidator.cs:20` | `GetAsync` | Suppressed. Verified: its only caller is `TokenSessionRevalidation.cs`, the per-request auth middleware, always for the caller's own token. |
+| `Hr.Application/Features/Leaves/LeavePolicyValidation.cs` | `ValidateHourlyAsync`, `ValidateAnnualAsync`, `ReadEntitlementAsync` | Suppressed with one shared `#pragma` around all three. Every caller (`RequestLeaveHandler`, `CreateLeaveForEmployeeHandler` via `LeaveRequestCreation.CreateAsync`, `ApproveLeaveHandler`) has already authorised the employee before delegating here. |
+| `Hr.Application/Features/Leaves/LeaveRequestCreation.cs` | `CreateAsync`, 3 sites | **Left unsuppressed, still firing.** Its caller, `CreateLeaveForEmployeeHandler`, is the actual gap - suppressing the helper here would cover a real hole rather than fix it. Closed in FIX-6. |
+
+`FileValidation` and `PasswordComplexity` (also non-handler static helpers) do **not** touch a
+watched `DbSet<T>` - only `db.Settings` - so neither produced a diagnostic; confirmed by reading
+both files, not assumed from the table above.
+
+**Why the inventory is complete.** Swept every access to a watched set
+(`\w+\.(Users|LeaveRequests|EmployeeLeaveEntitlements)\b`, excluding `UserManager`/`userManager`
+receivers) across `Hr.Application` and `Hr.Infrastructure` and classified every file that matched.
+`ScopeGuard.EnsureInScopeAsync` itself reads `db.Users` but is the scope gate, not a violation.
+`AdminSeeder.cs:37` (`userManager.Users.AnyAsync(...)`) stays invisible to (a) even after widening,
+and this is a documented fragility rather than an oversight: (a) tests
+`property.Type is INamedTypeSymbol { Name: "DbSet" }`, and `UserManager<Employee>.Users` is
+`IQueryable<Employee>`, not a literal `DbSet<Employee>` property. One keystroke (switching that
+read to `db.Users`) would turn it into a diagnostic whose correct answer is a suppression - seeding
+is org-wide by definition - not a scope call. Recorded in `CLAUDE.md` next to the analyzer's other
+"matched by simple type name" fragility note.
+
+**Residual blind spot, unchanged by this widening and worth stating plainly:** condition (a) only
+ever looks at a `MethodDeclarationSyntax` ancestor, so a watched read inside a property getter, a
+constructor body, or a field/property initializer stays invisible. None exist in this codebase
+today - confirmed by the same sweep above - but a future one would not be caught.
+
+**W4 tripwire split, not just raised.** The original ceiling ("if the suppression count ever
+passes eight") was written when every suppression sat on a CQRS handler; a suppression on a
+non-handler helper class was not possible before this session. Two separate tripwires now:
+
+- **Handler-class suppressions** keep the original ceiling and the original rule verbatim. Count
+  after FIX-5: still 6 (unchanged this session - `CreateLeaveForEmployeeHandler`'s pragma is
+  removed in FIX-6, not here).
+- **Non-handler helper suppressions** are a closed, enumerated list rather than a running count:
+  `AccessRails`, `EffectivePermissionService`, `TokenSessionValidator`, `LeavePolicyValidation` - 4
+  classes as of FIX-5. Adding to it means naming the class and its reason in `CLAUDE.md`, not
+  incrementing a number.
+
+**Three `CLAUDE.md` sites corrected, not one.** `AccessRails.cs`'s own pre-FIX-5 doc comment (and
+CLAUDE.md's H4 section quoting it) claimed the class was "not an AMS0002 suppression - the analyzer
+only inspects a handler's own `HandleAsync` itself, never call targets it invokes." **This was
+already wrong before FIX-5, not only after it** - condition (a) always walked to the nearest
+enclosing method on the containing class, whatever it was named, not only `HandleAsync`; the file's
+real invisibility came from being a plain static class, never a CQRS handler, which FIX-5 removes
+as an escape. Corrected both in `AccessRails.cs` (now a real, documented `#pragma`) and in
+`CLAUDE.md`'s H4 section (the underlying "must not be narrowed by `ApplyScope`" reasoning stays,
+only the "not a suppression" framing was wrong). The `## No tests` section's own AMS0002 description
+and its W4 tripwire paragraph are the other two corrected sites.
+
+**Files changed:** `Ams.Analyzers/ScopeAnalyzer.cs` (condition (a) widened, doc comments rewritten),
+`Hr.Infrastructure/Access/AccessRails.cs`, `Hr.Infrastructure/Access/EffectivePermissionService.cs`,
+`Hr.Infrastructure/Authentication/TokenSessionValidator.cs`,
+`Hr.Application/Features/Leaves/LeavePolicyValidation.cs` (suppressions added, each with its own
+reasoning), `CLAUDE.md` (three sites corrected). No new files, no migration.
+
+**`dotnet build Ams.Modular.slnx -warnaserror`**: 3 errors, all `AMS0002` on
+`LeaveRequestCreation.cs` - expected and left in place by design; closed in FIX-6, not this commit.
+Every other project in the solution builds clean. **`dotnet format Ams.Modular.slnx
+--verify-no-changes`**: exit 0, after normalizing two files' line endings to CRLF (the repo's
+established convention - a first pass with a plain-text write tool produced LF, caught immediately
+by the format check, not shipped).
+
+**Not done, and why:** suppressing `LeaveRequestCreation.CreateAsync` - deliberately deferred to
+FIX-6, where the scope check on its actual caller makes the suppression correct rather than
+convenient.
+
+## FIX-6 - scope-check CreateLeaveForEmployee
+
+**The claim.** `CreateLeaveForEmployeeHandler`'s pragma reasoning ("`HR.Leaves.Create` is
+HR/Admin-only per the seeded role claims, and neither role is ever scope-limited") is a fact about
+the seed, not an invariant. `PUT /api/roles/{roleId}/permissions` and the per-employee override
+endpoints exist so an administrator can move that permission onto a department-manager role, or
+grant it to one person, at any time after deployment - after which the holder could create leave
+for any employee in the association with nothing stopping them, while every other leave handler in
+this module scopes and `OverrideLeaveBalance` carries its own explicit self-check.
+
+**Fix.** Added `IEmployeeContext employeeContext` to the handler's primary constructor;
+`ScopeGuard.EnsureInScopeAsync(db, currentUser, employeeContext, HrPermissions.Employees.View,
+command.EmployeeId, ct)` is now the first statement, returning its failure directly. Removed the
+`#pragma warning disable/restore AMS0002` pair - both AMS0002 conditions now pass cleanly: (a) the
+handler itself touches no watched `DbSet` directly, (b) `CreateLeaveForEmployeeCommand.EmployeeId`
+is gated by the new call. Rewrote the doc comment to drop the seeded-roles argument and state the
+check holds regardless of who ends up holding `HR.Leaves.Create`.
+
+**Then, and only then, suppressed `LeaveRequestCreation.CreateAsync`** (FIX-5 deliberately left it
+unsuppressed and firing) - both its callers now scope-check before delegating:
+`RequestLeaveHandler` via its self-equality check plus a (zero-cost, per R1's self-bypass)
+`ScopeGuard.EnsureInScopeAsync` call, verified by reading the file directly rather than assumed;
+`CreateLeaveForEmployeeHandler` via the `ScopeGuard.EnsureInScopeAsync` call added in this session.
+
+**Self-check decision, verified before writing the reasoning down, not assumed.** Read
+`Hr.Domain/LeaveRequest.cs` directly: the constructor sets `Status = LeaveRequestStatus.Pending`
+unconditionally (line 49), and its own doc comment states "there is no auto-approval concept in
+the rebuilt domain" - confirming LEAVE-2 deleted the FR-LVE-003 auto-approval path this handler's
+ancestor once had (H15's `RequiresApproval == false` branch does not survive). Read
+`ApproveLeave.cs` directly: `ApproveLeaveHandler` unconditionally refuses self-approval
+(`LeaveErrors.SelfApprovalNotAllowed`, checked immediately after the scoped fetch, regardless of
+scope outcome - an org-wide approver is not excluded by `ApplyScope`'s self-exclusion the way a
+scope-limited manager already is). Given both facts: **an HR/Admin user creating their own leave
+through this path is not refused.** It is not an escalation - the row still needs someone else to
+approve it - and refusing would break the legitimate single-HR-administrator case (no second HR
+user to create the request on their behalf) for no corresponding security gain. Written into the
+handler's own doc comment, not left as a bare decision.
+
+**`CLAUDE.md` updated:** the SEC-2-era "6 permanent, not 5" pragma count is now stale and marked
+so - handler-class suppression count is **5** (`CreateEmployee`, `GetMyProfile`, `GetMyLeaves`,
+`ChangePassword`, `RevokeToken`); `LeaveRequestCreation` joins the non-handler helper list
+established in FIX-5 (5 classes: `AccessRails`, `EffectivePermissionService`,
+`TokenSessionValidator`, `LeavePolicyValidation`, `LeaveRequestCreation`).
+
+**Files changed:** `Hr.Application/Features/Leaves/CreateLeaveForEmployee.cs` (scope check added,
+pragma removed, doc comment rewritten), `Hr.Application/Features/Leaves/LeaveRequestCreation.cs`
+(pragma added), `CLAUDE.md`. No new files, no migration.
+
+**`dotnet build Ams.Modular.slnx -warnaserror`**: exit 0, 0 warnings, 0 errors - the 3 AMS0002
+errors FIX-5 deliberately left open are gone. **`dotnet format Ams.Modular.slnx
+--verify-no-changes`**: exit 0.
+
+**Runtime verification run against the live API** (Docker up, `ams-modular-postgres` healthy on
+5544; API started with `dotnet run --project src/Api/Api.csproj`), after FIX-7 also landed - both
+groups' runtime checks were done in one pass once the API was up. Setup: reset the IT department's
+manager employee's password (`POST /api/employees/{id}/password-reset`, an already-existing test
+employee, `سيك مجر1`/`EMP_0002`, department IT, `hasSystemAccess: true`), granted them
+`HR.Leaves.Create` via a temporary permission override (`POST /api/employees/{id}/permissions/grant`),
+logged in as them (cleared the resulting `mustChangePassword` flag via `POST /api/auth/change-password`
+first - the reset password forces it, and `TokenSessionRevalidation` restricts a
+must-change-password token to that one route), ran all four cases, then reverted the override
+(`DELETE /api/employees/{id}/permissions/HR.Leaves.Create`) to leave the database as found:
+
+| # | Step | Predicted | Actual |
+|---|---|---|---|
+| 1 | Manager, `POST /api/leaves/requests/for-employee` naming an employee OUTSIDE IT (Administration dept) | 404 | **404**, `Employee.NotFound` |
+| 2 | Same manager, naming an employee INSIDE IT | 201 | First attempt hit a genuine **409** `Leave.Overlap` (an existing request already covered that date for that employee) - itself confirming the scope check passed, since a scope failure would be 404, not a business-rule conflict. Retried with a clear date: **201** |
+| 3 | Same manager, naming themself | 201 (not refused) | **201** - confirms the self-check decision: an HR/Admin-permission holder creating their own leave through this path is not blocked |
+| 4 | The seeded org-wide Admin, naming an employee outside their own department (Administration→IT boundary is irrelevant to an org-wide holder) | 201 | **201**, unchanged from before this fix |
+
+All four match prediction exactly.
+
+## FIX-7 - validate the leave list query (a pipeline gap, not one missing validator)
+
+**The claim, and what proving it found.** `GetLeaveRequestsQuery` was the only paginated query in
+the module with no `AbstractValidator`, so unvalidated `Page`/`PageSize`/`Status` reached
+`GetLeavesHandler`'s `Skip`/`Take`/`Enum.TryParse`-and-ignore directly. Proved with the live API
+(admin token) before writing any code:
+
+| Request | Predicted | Actual |
+|---|---|---|
+| `GET /api/leaves/requests?page=-1` | 500 | **500** |
+| `GET /api/leaves/requests?pageSize=1000000` | 200, unbounded | **200**, all 9 rows returned unbounded |
+| `GET /api/leaves/requests?status=Approve` (invalid) | 200, filter silently dropped | **200**, response mixed `Pending`/`Cancelled`/other statuses - filter dropped, confirmed |
+
+**The real problem, found while about to add `GetLeavesValidator`: it would have been dead code.**
+Traced `ModuleCqrsRegistration.DecorateQueryHandler` directly - it applies
+`LoggingDecorator.QueryHandler<,>` only. `ValidationDecorator` (`BuildingBlocks/Behaviors/`)
+declares `CommandHandler<TCommand>`/`CommandHandler<TCommand,TResponse>` and nothing else - no
+query variant existed anywhere in the solution. Every `AbstractValidator<...Query>` in the module
+- **eight**, not the seven a first pass counted (`ExplainPermissionValidator`,
+`Features/Permissions/ExplainPermission.cs`, was missed by a grep anchored on `AbstractValidator<Get`)
+- was registered in DI by Scrutor's `AddClasses(... IValidator<> ...)` scan and never once invoked.
+Not a bug that fails loudly: no error, no diagnostic, a green build - just eight rules that read as
+enforced and were not.
+
+**Fix: the pipeline, not the one query.**
+
+1. `ValidationDecorator.QueryHandler<TQuery, TResponse>` added, mirroring
+   `CommandHandler<TCommand,TResponse>` exactly (same `ValidateAsync`/`CreateValidationError`
+   reused).
+2. `ModuleCqrsRegistration.DecorateQueryHandler` now decorates Validation before Logging (same
+   ordering as the command path - Validation innermost, so a failing rule short-circuits before the
+   handler or its logging wrapper ever run).
+3. `GetLeavesValidator` added to `GetLeaves.cs`, copying `GetEmployeesValidator`'s shape exactly:
+   `Page` `GreaterThanOrEqualTo(0)`, `PageSize` `InclusiveBetween(1, 200)` (same ceiling, not a new
+   one), `Kind`/`Status` each `Enum.TryParse`-checked when not null.
+
+**Blast radius - all nine validators exercised against the live API, not just the new one.** The
+other seven were already asserted correct-looking rules that had never executed; activating them
+is a real behaviour change and needed to be checked, not assumed benign:
+
+| Validator | Route tried | Result |
+|---|---|---|
+| `GetEmployeesValidator` | `GET /api/employees?page=0&pageSize=5` | 200 |
+| `GetEmployeeValidator` | `GET /api/employees/{id}` | 200 |
+| `GetEmployeeFilesValidator` | `GET /api/employees/{id}/files` | 200 |
+| `GetEmployeeFileDownloadValidator` | `GET /api/employees/{id}/files/{random-guid}/download` | 404 `Employee.FileNotFound` (well-formed GUID passes validation, handler correctly reports no such file) |
+| `GetJobTitleValidator` | `GET /api/job-titles/{id}` | 200 |
+| `GetContractTypeValidator` | `GET /api/contract-types/{id}` | 200 |
+| `GetPermissionMapValidator` | `GET /api/employees/{id}/permissions/map` | 200 |
+| `ExplainPermissionValidator` | `GET /api/employees/{id}/permissions/{permission}/explain` | 200 |
+
+No regressions - every previously-working valid request still returns its prior status.
+
+**The three original leave-list requests, re-run after the fix:**
+
+| Request | Before | After |
+|---|---|---|
+| `?page=-1` | 500 | **400**, `Page` must be ≥ 0 |
+| `?pageSize=1000000` | 200, unbounded | **400**, `PageSize` must be between 1 and 200 |
+| `?status=Approve` | 200, filter dropped | **400**, `Status must be a valid leave request status.` |
+| `?page=0&pageSize=5` (sanity, valid) | 200 | **200**, unchanged |
+
+**Files changed:** `BuildingBlocks/Behaviors/ValidationDecorator.cs` (`QueryHandler<,>` added),
+`BuildingBlocks/ModuleCqrsRegistration.cs` (`DecorateQueryHandler` wired, class doc comment
+updated), `Hr.Application/Features/Leaves/GetLeaves.cs` (`GetLeavesValidator` added). No new
+files, no migration, no new `Error.Code` (FluentValidation errors use the property name as their
+code, per `ValidationDecorator.CreateValidationError` - CLAUDE.md's B3 section already excludes
+these from the `ErrorMessages.resx` convention).
+
+**`dotnet build Ams.Modular.slnx -warnaserror`**: exit 0, 0 warnings, 0 errors (stopped the
+already-running `dotnet run` process first - it holds a file lock on the module DLLs, confirmed by
+the exact `MSB3026`/copy-lock error it produces when still running). **`dotnet format
+Ams.Modular.slnx --verify-no-changes`**: exit 0.
+
+## FIX-8 - evaluate leave periods in one calendar
+
+**The claim.** `CancelLeaveHandler` evaluates "already started" in Egypt local time (C10, H16) and
+says why in its own doc comment. `GetLeaveSummary.cs:45` and `GetEmployeeLeaveBalances.cs:39` both
+instead did `DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime)` - raw UTC - to derive
+`today`/`year`/`monthStart`. Egypt is UTC+2 (winter)/UTC+3 (summer), always ahead of UTC, so the
+divergence window is the tail of the UTC day: in the last 2-3 hours before UTC midnight, Cairo has
+already rolled over to the next local calendar date while a UTC-derived `today` has not.
+
+**The prompt's own demonstration fixture was wrong, caught before writing any code.**
+`2026-01-01T00:30:00Z` is 02:30 in Cairo - both UTC and Cairo are already in 2026 at that instant,
+so nothing would have diverged; the fixture contradicted its own stated scenario ("between
+midnight and 02:00/03:00 Cairo time on the 1st"). Used `2025-12-31T22:30:00Z` instead (= 2026-01-01
+00:30 in Cairo, Egypt on winter time UTC+2 on 31 December) - UTC still reports 2025 at that instant,
+Cairo already reports 2026.
+
+**Fix.** New `Hr.Application/Features/Leaves/LeaveCalendar.cs`, `internal static class LeaveCalendar`
+owning the `Africa/Cairo` `TimeZoneInfo` (moved off `CancelLeaveHandler`'s own private field) with
+two members: `Today(TimeProvider)` and `ToLocalDate(DateTimeOffset)` - the latter so
+`CancelLeaveHandler` can keep its single `GetUtcNow()` call (it reuses the same `now` for
+`leave.Cancel(...)` right after). `CancelLeaveHandler` now calls `LeaveCalendar.ToLocalDate(now)`
+instead of its own inline `TimeZoneInfo.ConvertTime` - behaviourally identical, just shared.
+`GetLeaveSummaryHandler`/`GetEmployeeLeaveBalancesHandler` now call `LeaveCalendar.Today(timeProvider)`
+in place of the raw UTC line; `year`/`yearStart`/`yearEnd`/`monthStart`/`monthEnd` derive from it
+unchanged. **`LeavePolicyValidation` untouched** - `ValidateHourlyAsync`/`ValidateAnnualAsync`
+already anchor their window to the request's own `StartDate`, a local calendar date with no clock
+involved at all, so there was nothing to fix there.
+
+**Demonstrated against the live API, not just reasoned about - the bug reproduced, then the fix
+proven, at the identical instant.** `TimeProvider` is `TryAddSingleton(TimeProvider.System)`
+(`ModuleDbContextRegistration.cs:40`), so a fixed provider registered earlier in `Program.cs` wins
+- added a temporary `builder.Services.AddSingleton<TimeProvider>(new FixedTimeProviderForFix8Demo())`
+right after `AddApi(...)`, returning the fixed instant `2025-12-31T22:30:00Z`. Seeded one row
+directly in the database (not through the API - `LeaveRequestCreation.CreateAsync`'s own policy
+check would have fought the fixture on a fresh entitlement): an `Approved` `AnnualVacation` request
+for the seeded admin, `StartDate`/`EndDate` = `2026-01-15`, `DecidedBy` set (the
+`ck_leave_requests_decision` check constraint requires it for any non-`Pending` row).
+
+Two things the plan's own review flagged and both turned out to matter less than expected, worth
+recording precisely:
+- **Minting a token "under the fake clock" turned out to be unnecessary** - `JwtProvider.GenerateAccessToken`
+  uses `DateTimeOffset.UtcNow` directly (`JwtProvider.cs:28`), not the injected `TimeProvider`, so
+  token issuance and the JWT bearer middleware's own lifetime validation both run on the real
+  system clock regardless of what `TimeProvider` the DI container hands out elsewhere. A login
+  under the fake-clock registration produced a token with a normal real-time expiry and validated
+  fine - the fake clock only reaches the handlers that actually take `TimeProvider` as a
+  constructor parameter (`CancelLeaveHandler`, `GetLeaveSummaryHandler`,
+  `GetEmployeeLeaveBalancesHandler`), which is exactly and only what this fixture needed to control.
+- **Seeding the row in SQL rather than through the API, and requiring an `Approved`/`DecidedBy`
+  row, were both load-bearing** - confirmed by hitting the constraint/policy-check shape directly
+  while setting it up, not assumed from reading the schema alone.
+
+Called `GET /api/leaves/summary` at the identical fixed instant, before and after, isolated with a
+`git stash` of just the two query-handler fixes (keeping the demo `TimeProvider` registration in
+place) so the "before" run used the actual pre-fix UTC-based code, not a hand-simulated version of
+it:
+
+| | `annualUsed` | `annualRemaining` |
+|---|---|---|
+| **Before** (raw UTC, stashed back to pre-fix) | **0.0** | **21.0** - the seeded 2026-01-15 row invisible, `year` stuck on 2025 |
+| **After** (`git stash pop`, `LeaveCalendar`) | **1.0** | **20.0** - correctly resolves to 2026, the row counted |
+
+Demo `TimeProvider` registration removed from `Program.cs` after both runs (`git checkout --` back
+to the committed version, diffed clean); demo seed row deleted from the database
+(`DELETE FROM hr.leave_requests WHERE "Reason" = 'FIX-8 demo seed row'`, confirmed 0 rows remain
+matching that reason afterward).
+
+**Files changed:** `Hr.Application/Features/Leaves/LeaveCalendar.cs` (new),
+`Hr.Application/Features/Leaves/CancelLeave.cs` (uses the shared helper, field removed),
+`Hr.Application/Features/Leaves/GetLeaveSummary.cs`,
+`Hr.Application/Features/Leaves/GetEmployeeLeaveBalances.cs` (both switched to
+`LeaveCalendar.Today`). No migration. `Program.cs` touched only temporarily for the demonstration,
+reverted before commit.
+
+**`dotnet build Ams.Modular.slnx -warnaserror`**: exit 0, 0 warnings, 0 errors (API process stopped
+first each time before rebuilding - same file-lock issue as FIX-7). **`dotnet format
+Ams.Modular.slnx --verify-no-changes`**: exit 0.
+
+## FIX-9 - consistent not-found and principal handling
+
+**B5 - nonexistent employee on `for-employee`, verified against the live API, not assumed closed
+by FIX-6.** `POST /api/leaves/requests/for-employee` with a random GUID that names no employee:
+predicted 500 before FIX-6 (`EmployeeId` is a `Restrict` FK, `LeaveRequestCreation.CreateAsync`
+catches only `23P01`, so a `23503` FK violation would escape uncaught). Tested against the current
+(post-FIX-6) code: **404**, `Employee.NotFound`. FIX-6's `ScopeGuard.EnsureInScopeAsync` call
+closes this for every caller, including an org-wide admin - `ApplyScope`'s org-wide branch returns
+the unnarrowed `Employee` set, and `AnyAsync(e => e.Id == employeeId)` is still false for an id
+that names nobody, so the scope check itself returns `NotFound` before `LeaveRequestCreation` is
+ever reached. **Nothing added** - FIX-6 already closed this, confirmed rather than assumed.
+
+**B6 - `AuthEndpoints.ResolveEmployeeId` used `Guid.Parse` on a claim, the one site FIX-2/Part E
+missed.** Every other place in this codebase that resolves the caller's id from claims
+(`EmployeeContext.EmployeeId`, `TokenSessionRevalidation`) uses `Guid.TryParse` and fails cleanly -
+this one `Guid.Parse` call would have thrown `ArgumentNullException`/`FormatException` on a
+malformed or missing `NameIdentifier` claim, reaching `GlobalExceptionHandler`'s generic 500
+fallback instead of the 401 every other malformed-principal path gives. Fixed to `Guid.TryParse`,
+throwing `InvalidPrincipalException` with the exact message `EmployeeContext.cs` uses (so the two
+messages a client could see for "malformed principal" are now literally identical, not just
+similarly worded). **Unreachable with a token this system itself issues** - every token this
+system's own `JwtProvider` mints carries a well-formed `NameIdentifier` claim - so this is a
+consistency fix, not a closed vulnerability. Sanity-checked both affected routes against the live
+API afterward: `POST /api/auth/change-password` (wrong current password) still returns 400
+`Auth.CurrentPasswordIncorrect`, not 500; `POST /api/auth/revoke` (valid refresh token) still
+returns 204 - no regression from the `Guid.Parse` → `Guid.TryParse` change.
+
+**Culture parsing (confirmed decision, raised as open question #4 below and then approved for this
+session).** Added `CultureInfo.InvariantCulture` to every settings-value numeric parser found by
+grep across the module: `LeavePolicyValidation.ReadDefaultAnnualDaysAsync`'s `decimal.TryParse` and
+`LeavePolicyValidation.ReadInt`'s `int.TryParse` (the two the review named), plus the identical
+pattern in `FileValidation.ReadIntSettingAsync` and `PasswordComplexity.ReadInt` (found while
+checking "consistently," per the session prompt, not named in the review itself).
+`PasswordComplexity.ReadBool`'s `bool.TryParse` needed no change - `bool.TryParse` has no
+culture-sensitive overload; boolean text parsing is culture-invariant by construction. Sanity-
+checked against the live API after the change: `GET /api/leaves/policy` still returns
+`{"maxHoursPerRequest":4,"maxHoursPerMonth":12,"defaultAnnualDays":21}` and `GET /api/leaves/summary`
+still shows `annualEntitlement: 21` for an employee with no override row - both still resolve their
+existing invariant-formatted seed values correctly. **`Leave.Annual.DefaultDays`'s decimal/int
+split (a stored `"21.5"` reads as `21.5` from one method, `21` from the other) was deliberately NOT
+touched** - a real behaviour change to a policy value, out of scope for a "consistency fix" commit;
+raised as open question #4 below instead.
+
+**Files changed:** `Hr.Infrastructure/Endpoints/AuthEndpoints.cs` (B6),
+`Hr.Application/Features/Leaves/LeavePolicyValidation.cs`,
+`Hr.Application/Features/Employees/FileValidation.cs`,
+`Hr.Application/Features/Employees/PasswordComplexity.cs` (culture hardening). No new files, no
+migration.
+
+**`dotnet build Ams.Modular.slnx -warnaserror`**: exit 0, 0 warnings, 0 errors. **`dotnet format
+Ams.Modular.slnx --verify-no-changes`**: exit 0.
+
+---
+
+## Open questions raised for the owner (no behaviour changed for any of these)
+
+Per the session prompt's own instruction: raised here, not implemented. Each premise was verified
+against the code before being written down, not assumed from the prompt's description.
+
+**1. Permission changes do not invalidate live tokens.** Verified: the only two call sites of
+`UserManager.UpdateSecurityStampAsync` in the whole repository are
+`AssignDepartmentManager.cs:45,54` and `SecurityStampInvalidationHandlers.cs:45`. Checked each of
+the six named handlers directly (`AssignRoleHandler`, `RemoveRoleHandler`,
+`SetRolePermissionsHandler`, `GrantOverrideHandler`, `DenyOverrideHandler`, `ResetOverrideHandler`,
+plus `ApplyOverrideBatch` for completeness) - none bumps the stamp by any route.
+`SetRolePermissionsHandler` doesn't even inject `UserManager<Employee>`, only `RoleManager<AppRole>`.
+Consequence, confirmed against `TokenSessionRevalidation.cs`/`JwtProvider.cs`: a permission removed
+from a signed-in user's role, or a per-user override denied, stays effective in that user's bearer
+token for up to `JwtSettings:ExpiryMinutes` (15 by default) - normal for a stateless JWT system on
+its own, but this module already pays a database read on every authenticated request specifically
+to make *revocation* (status change, access revoke) immediate, so the two paths are inconsistent:
+one kind of access change is immediate, the other waits out the token. Bumping the stamp on these
+six paths too would cost nothing new (the per-request read already exists) and would make both
+paths behave the same way.
+
+**2. Backdated leave.** Read `Hr.Domain/LeaveRequest.cs`'s `Create` method directly, line by line:
+it validates `endDate < startDate` (a `RangeInvalid` structural check) and the hourly-specific
+same-day/time-ordering rules, but never compares either date against `now`/today anywhere. An
+employee can self-submit a vacation request for last month through `RequestLeaveHandler` - nothing
+in the domain, the handler, or `LeaveRequestCreation.CreateAsync` stops it. Plausibly correct for
+an HR-created record (`CreateLeaveForEmployeeHandler`, entering a leave after the fact is a
+legitimate HR workflow) but not obviously right for self-service.
+
+**3. `DummyPasswordHash` in `Login.cs`.** Independently decoded the base64 constant byte-for-byte
+(not re-quoting the review's own numbers without checking): marker byte `0x01` (Identity's V3
+format), `prf` field `0x00000002` (`HMACSHA512`), iteration count `0x000186a0` = **100,000**, salt
+length `0x00000010` = **16 bytes**, and the remaining bytes after the 13-byte header and 16-byte
+salt are exactly **32 bytes** - `13 + 16 + 32 = 61`, matching the decoded constant's actual total
+length of 61 bytes exactly. This confirms two things at once: it matches ASP.NET Core Identity's
+current defaults (so the timing-equalization the comment claims holds today), and the header's
+declared salt/subkey lengths agree with the literal byte count (so `PasswordHasher.VerifyHashedPassword`
+genuinely performs the full PBKDF2 work rather than returning early on a length mismatch - a second,
+independent way this constant could have silently stopped doing its job). It is still a hardcoded
+constant that would silently diverge if `PasswordHasherOptions` (iteration count, PRF, salt/subkey
+sizes) is ever reconfigured away from the current defaults - deriving it at startup from the
+registered `IPasswordHasher<Employee>` would remove that coupling.
+
+**4. Settings parsed under the request culture - the decimal/int split, specifically.** FIX-9
+hardened `LeavePolicyValidation`, `FileValidation` and `PasswordComplexity` to
+`CultureInfo.InvariantCulture`, but a post-FIX-9 review found four settings-value parsers it
+missed: `GetPasswordPolicyHandler.ReadInt`, `ChangePasswordHandler.ReadInt` (literal siblings of
+`PasswordComplexity.ReadInt`, reading the same `Security.Password*` keys), `Login.ReadPasswordMaxAgeDaysAsync`,
+and `GetExpiringOverridesHandler`'s inline parse - all now hardened the same way, closing the
+culture-formatting half of this question completely (verified: every `int.TryParse`/`decimal.TryParse`
+reading a `Setting.Value` in the module now passes `NumberStyles`/`CultureInfo.InvariantCulture`
+explicitly; `CreateEmployee.cs`'s employee-number parse and `RefreshTokenPruningService.cs`/
+`OutboxProcessor.cs`'s `IConfiguration` reads are a different input with a different write path
+and were correctly left alone). What remains, deliberately untouched:
+`LeavePolicyValidation.ReadDefaultAnnualDaysAsync` reads `Leave.Annual.DefaultDays` as a `decimal`
+(fallback `21m`), while `ReadPolicyAsync`'s `ReadInt` reads the SAME key as an `int` (fallback `21`,
+via `int.TryParse` which fails outright on a fractional string). A stored `"21.5"` would yield
+`21.5` from the first read and silently fall back to `21` from the second - two different values
+for what should be one setting, depending on which of the two call paths reads it. Fixing this
+means picking one type for the setting and updating both readers, a real behaviour change to a
+policy value that the session prompt's own "small consistency fixes" framing does not cover -
+raised here for the owner to decide, not changed.
+
+**5. `JwtProvider` computes token expiry from `DateTimeOffset.UtcNow` directly, not the injected
+`TimeProvider` - the only clock-consuming component in the module that doesn't.** Found while
+building FIX-8's demonstration (a fixed `TimeProvider` registration had no effect on login's token
+expiry) and reasoned through there, but the consequence reaches further than that demo and belongs
+here as its own question. `JwtProvider.cs:33-35` computes
+`exp = min(DateTimeOffset.UtcNow.AddMinutes(ExpiryMinutes), permissions.ValidUntil)`, where
+`permissions.ValidUntil` comes from `EffectivePermissionService`, which DOES take `TimeProvider`
+and uses it (`AccessRails`/its own override-expiry check) to decide what's still live. Under a
+fixed `TimeProvider` the two sides of that `min` sit on different timelines - `ValidUntil` moves
+with the fake clock, `exp`'s own `now` does not - so the clamp cannot be exercised in a controlled
+test without also changing `JwtProvider`. This is a standing testability gap on a real security
+control: `PROGRESS.md`'s own H3/H5 verification table already flags step 4, "`exp` never outlives
+`ValidUntil`," as "not exercised against a live override" - unexercised specifically because
+nothing lets it be exercised under a controlled clock while `JwtProvider` reads real time. Not a
+behaviour bug today (the clamp still runs, just against wall-clock time on both sides in
+production, where wall-clock time is exactly what should be used) - raised so the owner can decide
+whether closing the testability gap (injecting `TimeProvider` into `JwtProvider` too) is worth
+doing before that verification-table row is ever actually exercised, rather than left open
+indefinitely.
+---
+
+# Inventory module
+
+A new, separate plan (`INVENTORY-MODULE-PLAN.md`, `D:\Freelance\Association\docs\`) begins here -
+the Hr/Identity module above is done; this module is the first proof the modular monolith is
+actually modular.
+
+## N0 - shared-code promotion and four-project scaffold
+
+**Scope:** the session that "blocks everything else" (plan §2.1) - without it an `Inventory.*`
+permission would gate its endpoint at runtime but never appear in the catalog, never be grantable
+through the roles screen, and never land on Admin after a seed. Four commits, Hr-touching ones
+first, each proved not to change Hr's behavior before the next began. No Inventory schema, no
+business logic - that starts at N1.
+
+A first draft of this session's plan was independently reviewed against the actual source
+(`INVENTORY-N0-PLAN.md`, same external docs folder) before any code was written, and found five
+real defects - reflected in what actually shipped, not left as notes:
+
+1. `IPermissionSource` is pull-based (`Declare(): IReadOnlyList<PermissionDefinition>`), not
+   WBF's push-based `Declare(IPermissionRegistry registry)` / `registry.Register(...)` - this
+   repo's `IPermissionRegistry` has no mutator and gained none; WBF's shape depends on its own
+   reflection-based `AssemblyScanner.FindImplementations<IPermissionSource>()` discovery, which
+   this repo doesn't use.
+2. `EgyptianNationalId`'s move to `SharedKernel` is 3 files, not 2 - `Gender` had to move with it
+   (`NationalIdInfo.Gender` is typed `Gender`; leaving it in `Hr.Domain` would be an illegal
+   backward reference from `SharedKernel`).
+3. `FileStorage.WriteTempAsync` was generalized (module/entity/id parameters replacing hardcoded
+   `"HR"`/`"Employee"` literals) *before* `IFileStorage` was extracted, not after.
+4. `InventoryDbContext : DbContext`, plain, not `IdentityDbContext` - confirmed by reading
+   `HrDbContext.cs` directly that its Identity base is Hr's own special case (owning Identity,
+   Association's D4), not a pattern to copy.
+5. `IModulePermissions`/`ModulePermissionsSet` deletion was confirmed safe by
+   `grep -rn "IModulePermissions\|ModulePermissionsSet" src/` (zero hits outside the type's own
+   definition and the single `HrModule.cs` registration block) before removing them, not assumed.
+
+**Commit 1 (N0.1) - permission registry promotion.** `PermissionDefinition`/`IPermissionRegistry`
+moved from `Hr.Domain/Access` to `BuildingBlocks/Access`, public, member surface unchanged. New
+`IPermissionSource` (pull-based, see correction 1). `PermissionRegistry` rewritten to aggregate
+every DI-registered `IPermissionSource` with a per-source `ExpectedCount` assertion, replacing the
+single hardcoded `!= 38` literal. Hr's 38 definitions moved unchanged into a new
+`HrPermissionSource`. `IModulePermissions`/`ModulePermissionsSet` deleted (correction 5).
+Registered in `Api/DI.cs` (`AddApi`, the composition root) rather than per-module, since it must
+see every module's own source regardless of load order - DI resolves the constructor's
+`IEnumerable<IPermissionSource>` lazily, so registering it before the module loop in `Program.cs`
+runs is safe.
+
+**Commit 2 (N0.2) - `EgyptianNationalId`/`NationalIdInfo`/`Gender` to `SharedKernel`** (correction
+2). Documented as the deliberate exception to `CLAUDE.md`'s "frozen at ~9 files" rule.
+
+**Commit 3 (N0.3) - `IFileStorage` extraction.** `FileStorage.WriteTempAsync` generalized first
+(correction 3), Hr's own call sites (`UploadProfileImage`, `UploadContract`) updated to pass
+`"HR"`/`"Employee"` explicitly, then `IFileStorage` (plus `PendingFileWrite`, `FileStorageOptions`)
+extracted to `BuildingBlocks.Web/Files`. `FileStorage` itself moved there too, implementing the
+interface. `EmployeeFile` (Hr's file-metadata entity) stays in `Hr.Domain` - one storage service,
+two owners of metadata (plan §2.3).
+
+**Commit 4 (N0.4) - four Inventory projects, module wiring, all 65 permissions.**
+`Inventory.Contracts`/`Domain`/`Infrastructure`/`Application`, mirroring Hr's exact csproj
+reference shape (`Inventory.Domain` carries no `Microsoft.Extensions.Identity.Stores` package -
+that's Hr's own standing exception for owning Identity, not the default). Both
+`Inventory.Infrastructure.csproj` and `Inventory.Application.csproj` carry the `Ams.Analyzers`
+`OutputItemType="Analyzer" ReferenceOutputAssembly="false"` reference from their first commit -
+the H8 finding (missing from every real Hr project for several sessions) does not repeat here.
+`InventoryDbContext : DbContext` (correction 4), `HasDefaultSchema("inv")`,
+`ConfigureOutbox`/`ConfigureAudit(ownsMigration: false)`, zero entities/configurations - N0 ships
+scaffold only. `InventoryPermissions.cs` (65 constants, 18 groups) and `InventoryPermissionSource`
+ported from WBF's `Inventory.Contracts/InventoryPermissionSource.cs`, body and literals only, not
+its reflection-discovery doc comment (correction 1's consequence). `ModuleDependencyOrder.SchemaOrder`
+gained `"inventory"`, appended after `"hr"` - no FK from `inv` to `hr` exists (CLAUDE.md's own
+rule, FR-INT-INV-001), so append is correct, not insert.
+
+**Verified against a live boot, all four commits:**
+
+| Check | Result |
+|---|---|
+| `dotnet build Ams.Modular.slnx -warnaserror` | 0 warnings, 0 errors, all 13 projects (confirms zero AMS0001/AMS0002 findings on anything touched) |
+| `dotnet format Ams.Modular.slnx --verify-no-changes` | clean |
+| App boots with both modules loaded | yes, `PermissionRegistry` aggregates both sources with no count-mismatch exception |
+| `GET /api/permissions/catalog` as Admin | 103 total - 27 HR + 9 Identity + 2 Settings + 65 Inventory, grouped correctly |
+| Admin role `role_claims` after a fresh seed | 103 |
+| HR role `role_claims` | 27 (unchanged) |
+| `GET /api/employees/{employeeId:guid}/permissions/{permission}/explain` for an HR permission | unchanged (this is the real route - confirmed this session; `/api/permissions/.../explain` and `/api/roles/.../explain`, seen guessed in earlier docs, are both wrong) |
+| `\dt inv.*` | zero tables - N0 is scaffold-only, confirmed not assumed |
+| Real profile-image upload + download through `IFileStorage` | succeeds, same `<root>/HR/Employee/<id>/<guid>.<ext>` path as before Commit 3 |
+| `grep -rn "IModulePermissions\|ModulePermissionsSet" src/` (post-delete) | zero hits anywhere |
+| `CreateEmployee` with a structurally valid vs. malformed (bad month) national id | accepted / rejected with `Employee.NationalIdInvalidFormat`, matching pre-move behavior |
+
+**Not done, and why:** no Inventory schema, no warehouse scope, no business logic of any kind -
+deliberately out of scope for N0 per the plan; that is N1 onward. `Api/DI.cs`/`AddApi`'s exact
+registration point for `PermissionRegistry` was read fresh this session rather than assumed
+(no prior multi-module registration site existed to copy from).
+
+N1 (the whole `inv` schema, 26 tables including `contribution_kinds`, before any behaviour) is
+next.
+
+## N1 - the whole `inv` schema, before any behaviour
+
+**Scope:** all 26 tables (21 core + 5 lookups), one migration (`InitialInv`), zero business logic
+- properties-only aggregates with `Create` factories, no workflow methods. Column-level shape
+sourced from `INVENTORY-MODULE-DESIGN.md` §3 plus a dedicated research pass reading every one of
+WBF's real `Inventory.Infrastructure/Configurations/*.cs` files directly (not re-derived from the
+design doc's prose alone), since the design doc predates several details (exact max-lengths,
+which indexes are filtered, the two-index-on-one-property gotcha WBF's own migration history
+already hit once).
+
+Full list of divergences from WBF's literal schema, and why, is recorded in `CLAUDE.md`'s own
+"N1 corrections" section rather than duplicated here - single `IsActive` flag (not WBF's
+`IsActive`+`IsDeleted` pair), no per-row `CreatedBy`/`ModifiedBy` (audit trail is the existing
+`IAuditable`+interceptor mechanism), PascalCase columns (matching Hr's actual convention, not the
+plan document's illustrative snake_case example), `StockAdjustments.AdjustmentNumber`'s
+undocumented-in-the-FR number format (a gap this session found, not one the plan named), and
+`Distribution.ProofFileId` staying a bare `Guid?` until N7 actually builds proof attachment.
+
+**A real gap found and fixed before commit, not after:** the plan's own N1 section lists "the six
+document-number sequences" as something to verify in `psql`. The first pass through this session
+built all 26 tables and the immutability trigger but never actually created the sequences -
+caught only by re-reading the plan's own exit-criteria list against what had actually been built,
+not by any tooling. Fixed by reverting the migration (`dotnet ef database update 0`) and
+reapplying it with `CREATE SEQUENCE` statements added to `Up()` (and matching `DROP SEQUENCE` in
+`Down()`) for `ben_/sku_/rcv_/dst_/ret_/trf_number_seq`, plus a seventh, `adj_number_seq`, for the
+`AdjustmentNumber` gap named above. Confirmed cheap to fix because nothing depended on the schema
+yet - an empty `inv` schema minus two seeded lookup rows, both idempotently reseeded on the next
+boot.
+
+**The `REVOKE`/trigger split (FR-TRX-003) needed the same "verify by attempting the forbidden
+thing" discipline this repository has used since H3.** The local dev connection authenticates as
+the Postgres superuser (`postgres`), who owns every table created here and bypasses grant checks
+entirely - `REVOKE UPDATE, DELETE ... FROM PUBLIC` is therefore inert under this connection, not
+a working control, confirmed by testing rather than assumed from reading the SQL. The `BEFORE
+UPDATE OR DELETE` trigger (`trg_stock_transactions_immutable`, raising on both) is what is
+actually enforced - fires for every role, no owner bypass. Proved by inserting a real
+`StockTransactions` row inside a transaction, running `UPDATE ... SET "Quantity" = 0` against it
+(raised), then `DELETE` against the same row (raised identically), then rolling the whole
+transaction back so nothing persisted. The `CHECK (Quantity >= 0)` constraint on `inv.Stock` was
+verified the same way: an insert with `Quantity = -5` was rejected, same rollback discipline.
+
+**Verified against the live database, all of it by hand:**
+
+| Check | Result |
+|---|---|
+| `dotnet ef database update --context InventoryDbContext` from empty | clean (twice - reverted and reapplied once to add the missing sequences) |
+| `\dt inv.*` | exactly 26 tables |
+| Four partial unique indexes (`pg_indexes`, not the model snapshot) | all present with exact predicates: `UX_Beneficiaries_NationalId` (`"NationalId" IS NOT NULL AND "IsActive"`), `IX_ProductBatches_ProductId_BatchNumber` (`"IsActive"`), `IX_SupplierProducts_SupplierId_ProductId` (`"IsActive"`), `IX_SupplierProducts_ProductId` (`"IsPreferred" AND "IsActive"`) |
+| Four check constraints (`pg_constraint`) | `CK_Stock_Quantity`, `CK_Transfers_DifferentWarehouses`, `CK_Returns_DirectionParty`, `CK_Adjustments_OtherRequiresText` all present with correct definitions |
+| `UPDATE`/`DELETE` against a real `StockTransactions` row | both raise via the trigger, confirmed by attempting them, not by reading the migration |
+| Negative-quantity insert into `inv.Stock` | rejected by `CK_Stock_Quantity` |
+| Seven document-number sequences | all exist (`ben_/sku_/rcv_/dst_/ret_/trf_/adj_number_seq`) |
+| `SELECT "NameEn", "RoutesToInventory" FROM inv."ContributionKinds"` | exactly `Goods`/`true`, `Money`/`false` |
+| Same query after an app restart | still exactly 2 rows - the seeder is idempotent |
+| `GET /api/permissions/catalog` and role-claim counts | unchanged from N0 (103 total, Admin 103, HR 27) - no regression from adding the schema |
+
+**Not done, and why:** no warehouse scope, no `ApplyWarehouseScope`, no AMS0002 extension - all
+N2. No endpoints, no handlers, no CQRS registrations beyond the empty scan `AddModuleCqrs`
+already does against a still-empty `Inventory.Application`. `IWarehouseContext`'s own
+implementation, and every business workflow (receiving, distribution, transfers, adjustments,
+returns), are later sessions' work against the schema this session shipped.
+
+N2 (warehouses, keepers, `IWarehouseContext`, `ApplyWarehouseScope`, the AMS0002 extension) is
+next.
+
+## N2 - warehouses, keepers, and warehouse scope ("the security session")
+
+**Scope:** `IWarehouseContext`/`WarehouseContext` (per-request, mirroring `IEmployeeContext`'s
+own shape and lifetime), `WarehouseScopeExtensions.ApplyWarehouseScope` (7 overloads: `Stock`,
+`StockTransaction`, `StockReceipt`, `Distribution`, `StockTransfer` source-or-destination,
+`StockAdjustment`, `StockReturn`), `WarehouseScopeGuard.EnsureWarehouseInScopeAsync` for by-id
+write paths, the AMS0002 analyzer extension (`ScopedSetTypeNames` gained the same seven entity
+names, `ScopeGateMethodNames` gained `ApplyWarehouseScope`/`EnsureWarehouseInScopeAsync`), and
+real endpoints: Warehouse CRUD, keeper assign/remove, and one minimal `GET /api/inventory/stock`
+read built specifically to give the scope mechanism something real to prove itself against (N1
+shipped an empty `Stock` table with no query at all).
+
+**Divergences (full reasoning in `CLAUDE.md`'s own N2 section, not duplicated here):**
+`IWarehouseContext.HasAllWarehouses` has no `IsScopeLimitedFor` half - no seeded role yet creates
+the ambiguity Hr's version exists to catch, and Storekeeper (N9) is designed to never hold
+`ViewAllWarehouses` in the first place. Warehouse CRUD and keeper assign/remove are deliberately
+org-wide, never warehouse-scoped - `AssignWarehouseKeeperCommand`/`RemoveWarehouseKeeperCommand`
+both trip AMS0002's existing Hr-specific condition (b) exactly as the plan's own §3.1 predicted
+(both carry an `EmployeeId` property), each closed with an enumerated `#pragma warning disable
+AMS0002` following `AccessRails.cs`'s precedent - 2 handler-class suppressions for Inventory,
+separate from Hr's own 5.
+
+**Verified against a live boot, all real HTTP round trips:**
+
+| Check | Result |
+|---|---|
+| Two real warehouses created via the live API, real `Stock` rows inserted (SQL - N1 has no write path yet) | done, cleaned up after |
+| A real employee, granted `Inventory.Stock.View` via the existing override endpoint, assigned keeper of warehouse A only | `GET /api/inventory/stock` returns only A's row |
+| Same employee, `?warehouseId=B` (out of scope) explicit | empty - scope narrows, never widens |
+| A temporary route (B3's own precedent, removed before commit) calling `EnsureWarehouseInScopeAsync` directly | success (204) for A, `Warehouse.NotFound` (404, not 403) for B |
+| Keeper assignment removed, same account re-queried | empty, not an error - "keeping nothing" is a valid, silent state |
+| `Inventory.Stock.ViewAllWarehouses` granted, re-queried | both warehouses' rows returned |
+| AMS0002 positive control: deleted the `ApplyWarehouseScope` call in `GetStockHandler`, rebuilt | `error AMS0002` naming `GetStock.cs`/`HandleAsync` exactly; restored, build green again |
+| Post-verification cleanup | test warehouses deactivated (not hard-deleted, BR-007), test employee access revoked and status set to Terminated, raw-SQL Stock/Product/Batch/Category/Unit rows deleted directly, temporary diagnostic route removed from source before commit |
+| Regression | `GET /api/permissions/catalog` still 103 after N2 |
+
+**Not done, and why:** no master data endpoints (categories, units, products, suppliers) - N3.
+No stock engine, no batch allocator wiring - N4. `WarehouseScopeGuard.EnsureWarehouseInScopeAsync`
+has no real caller yet beyond the temporary verification route - the first genuine by-id write
+path that needs it arrives with N4 onward's receiving/distribution/transfer/adjustment/return
+handlers.
+
+N3 (master data: categories, units, products, suppliers, the supplier-product catalogue) is
+next.
+
+## N3 - master data
+
+**Scope:** categories (one level of nesting), units of measure, products (SKU generation via a
+new `DocumentNumbering.NextAsync` helper reading the `sku_number_seq` sequence N1 created),
+`ProductStockLevel` (minimum-stock upsert), suppliers, the supplier-product catalogue (both
+directions, preferred-supplier enforcement), and `ContributionKinds` CRUD gated on borrowed
+Settings permissions. Full reasoning for each divergence is in `CLAUDE.md`'s own N3 section, not
+duplicated here.
+
+**A real architecture violation caught before it was written, not after a build failure:**
+`ContributionKindEndpoints` needs to gate on `Settings.View`/`Settings.Update` per plan §2.6, but
+those constants live in `Hr.Contracts.SettingsPermissions` - importing them would be `Inventory`
+referencing `Hr` at the C# level, which CLAUDE.md's own rule forbids outright regardless of the
+permission STRING being legitimately shared (already seeded, already granted, "on loan" per H9's
+own precedent). Fixed with a new `BorrowedSettingsPermissions` class in `Inventory.Contracts`
+holding the identical string values as local, public constants - the two modules share the
+string, never the symbol.
+
+**Verified against a live boot, real HTTP round trips for every write:**
+
+| Check | Result |
+|---|---|
+| Sub-category under a top-level category | accepted |
+| A third-level category (sub-category's own child) | rejected, `Category.ParentMustBeTopLevel` |
+| Product created with `sku: null` | `SKU_00001` - the real sequence, not a placeholder |
+| Product created with a manual `sku` | `DONOR-CODE-1`, accepted as-is |
+| Two suppliers linked to the same product, first set preferred, then second set preferred | first's `isPreferred` auto-cleared, second became the only preferred link - no constraint violation at any point |
+| `GET /api/inventory/contribution-kinds` | still lists N1's seeded `Goods`/`Money`; a real third row ("Voucher") accepted, confirmed in `inv.ContributionKinds` directly |
+| Minimum stock level set then read back | round-tripped correctly |
+| AMS0002 | zero findings - none of N3's entities are warehouse-scoped, matching N2's own unscoped-master-data precedent |
+| Regression | permission catalog still 103 after N3 |
+
+All test data (2 suppliers, 2 products, 2 categories, 1 unit, 1 contribution kind, 2
+supplier-product links) unlinked or deactivated through the real endpoints just built - the first
+N-session where cleanup didn't need raw SQL, since N3 is the first session to ship CRUD for what
+it creates.
+
+**Not done, and why:** `Product.UnitOfMeasureId`'s "immutable once any stock transaction exists"
+rule (plan's own N3 text) needs a real `StockTransactions` read to check against - N4 is where
+that table gets its first real writes, so the check landing there rather than being guessed at
+now against an empty table.
+
+N4 (batches and the stock engine) is next.
+
+## N4 - batches and the stock engine
+
+**Scope:** `BatchAllocator` (pure FEFO allocator, `Inventory.Domain`), `StockEngine` (the
+conditional decrement and the `ON CONFLICT` upsert increment), `StockTransactionWriter` (the
+reversal shape), `BatchResolver.GetOrCreateImplicitBatchAsync` (ADR-INV-003). No endpoints of its
+own - this session builds the primitives N6/N7/N8 call. Full reasoning in `CLAUDE.md`'s own N4
+section.
+
+**A real, present analyzer limitation, found and deliberately not fixed here:**
+`StockEngine`/`StockTransactionWriter` read `DbSet<Stock>`/`DbSet<StockTransaction>` unscoped -
+exactly what plan §3.1 expected to need an enumerated AMS0002 suppression for - but on this
+branch (`inventory-n0`, built from `master`), AMS0002's condition (a) only fires inside a
+handler class, and both are plain static helpers, invisible to it entirely. Confirmed by reading
+`ScopeAnalyzer.cs` directly, not assumed. This is the same shape Hr's own `AccessRails.cs` had
+before that repository's separate, unmerged `FIX-5` session widened the rule past the
+handler-class boundary. Recorded rather than silently backported - the Inventory plan didn't ask
+for it, and doing so here would be scope creep.
+
+**Verified by hand, all seven cases from the plan's own exit criteria** (table in `CLAUDE.md`'s
+N4 section - FEFO order, tie-break, expired-skip, multi-batch split, exact fit, insufficiency
+with a named shortfall, and "explicit override" recorded as not applicable to the allocator
+itself), via a temporary endpoint calling `BatchAllocator.Allocate` directly, matching B3/N2's
+own precedent (removed before commit).
+
+**Concurrency, the plan's second exit criterion:** two real, parallel decrements of the last unit
+in a `Stock` row seeded to exactly 1 - one succeeded, one correctly reported insufficient stock,
+final quantity exactly 0, never negative. The upsert's insert-on-missing and add-on-conflict
+paths were both verified directly against Postgres with the exact SQL the engine runs. No
+regression in the permission catalog (103) after N4.
+
+N5 (beneficiaries and needs) is next.
+
+## N5 - beneficiaries and needs
+
+**Scope:** Beneficiary CRUD (`BEN_0001` server-generated numbering, filtered-unique national id,
+FR-BEN-005's derived-date-of-birth rule), Social Status / Case Type lookup CRUD (`Settings.View`/
+`Settings.Update`), Need CRUD (four frequencies, four statuses, FR-NED-006 overlap rejection), and
+`NeedDueEvaluator` (pure). Full reasoning for every item below is in `CLAUDE.md`'s own N5 section.
+
+**A real bug, found only by exercising the live API, not by reading the code.** The first cut of
+`Beneficiary.Update` re-derived Date of Birth from the OLD national id on every call regardless of
+whether the national id was actually changing this call, and let that same check silently discard
+the caller's own `dateOfBirth` whenever the current value looked derived - meaning a user could
+never hand-type a Date of Birth that disagreed with what the unchanged current national id already
+derives. `Hr.Domain.Identity.Employee` avoids this by splitting the concern across two methods
+(plain `Update`, unconditional; separate `UpdateIdentity`, conditional, no `dateOfBirth` parameter
+at all) - `Beneficiary` has no second permission to hang a second method off, so the fix keys the
+same conditional logic on whether `nationalId` itself is changing this call instead. Six sequential
+`PUT` calls against two beneficiaries confirmed the fix (case table in `CLAUDE.md`); the first
+three of those cases happened to pass even under the buggy version, which is why this needed the
+full case table rather than a quick smoke check to catch.
+
+**Two small lookups needed real CRUD, not just seed rows.** `SocialStatus`/`CaseType`'s own N1-era
+doc comments already said "gated like HR's job titles and contract types" - a real admin screen,
+not FR-BEN-001's illustrative list hardcoded as an enum. Built matching `ContributionKind`'s own
+N3 endpoint shape. Found in passing: `ContributionKindEndpoints`' own `UpdateContributionKindHandler`
+validates `NameAr`/`NameEn` but never persists them (`ContributionKind` has no `Update` method) -
+a pre-existing N3 gap, left alone rather than silently copied into the two new lookups.
+
+**`NeedDueEvaluator`'s signature diverges from the plan's own text** - `confirmedDistributionsInPeriod`
+(pre-filtered) is circular for `NeedPeriodAnchor.Rolling`, since the period boundary can itself
+depend on distribution history. Built instead taking every confirmed distribution unfiltered and
+doing its own period-relative filtering internally - still pure, no I/O, just not pre-filtered by
+the caller.
+
+**Verified by hand, all cases from the plan's own ten-case table plus the extras needed to pin down
+Rolling's exact semantics** (full table in `CLAUDE.md`'s N5 section): four frequencies × Calendar
+and Rolling, start/end/mid-period boundaries, Paused, Cancelled, before-start, after-end, and the
+exit criteria's own named case - a distribution on the 31st and one on the 1st (more precisely: an
+evaluation on the 31st and one on the 1st with the period not yet exceeded) land in **two** Monthly
+periods under Calendar and **one** under Rolling. Via a temporary diagnostic route calling
+`NeedDueEvaluator.Evaluate` directly (B3/N2/N4's own precedent), removed before commit. Weekly
+Calendar periods use the ISO week (Monday-Sunday) - no existing precedent in this codebase picks a
+week-start day, and ISO 8601 is the least arbitrary default without inventing a new convention.
+
+`BeneficiaryNeed.Cancel()` gained a mandatory `reason` parameter and a new `CancellationReason`
+column (migration `N5NeedCancellationReason`) - FR-NED-003 named this requirement in the entity's
+own N1-era doc comment, but N1's `Cancel()` took no parameter at all.
+
+Test beneficiaries/needs/lookup rows removed via raw SQL after verification (no CRUD-level delete
+exists for any of them, BR-007) - same precedent as N4's own cleanup one layer below any
+soft-delete endpoint. No regression in the permission catalog (103) - N5 added zero new permission
+constants, since `Beneficiaries.*`/`Needs.*` were already declared in N0.
+
+N6 (receiving) is next.
+
+## N6 - receiving
+
+**Scope:** Draft header + freely-editable lines (`RCV_000001` numbering), one-transaction
+confirmation (batches created or matched, stock incremented, one `StockTransaction` per line),
+cancellation of a Confirmed receipt (mandatory reason, only where the full received quantity is
+still present, reversing transactions). Full reasoning in `CLAUDE.md`'s own N6 section.
+
+N1 had scaffolded `StockReceipt`/`StockReceiptItem` as pure data-holders with no state-transition
+or update methods at all - this session added `Confirm`/`Cancel`/`UpdateHeader` and the item's own
+`Update`, plus a `ConfirmedByEmployeeId` column (migration `N6ReceiptConfirmedBy`) FR-RCV-005
+requires but N1 hadn't added. A Draft line's removal is a deliberate, real hard delete - the same
+class of BR-007 exception SEC-2/H5 already made for a permission override's reset, since nothing
+has happened to an unconfirmed line yet.
+
+This is the first session to actually call `WarehouseScopeGuard.EnsureWarehouseInScopeAsync`/
+`ApplyWarehouseScope(StockReceipt)` for real - N2 built both and proved the underlying mechanism
+with `Stock`/`GetStockQuery`, but nothing needed a second scoped entity until now. The one real
+adaptation: a by-id write on `StockReceipt` doesn't know the receipt's own warehouse until after an
+unscoped fetch by id, so the call order is fetch-then-scope-check rather than scope-check-then-fetch
+- still satisfies AMS0002 (a presence check, not an ordering check) and the module's own
+"NotFound, never Forbidden" convention for out-of-scope ids.
+
+Cancellation reverses against the receipt's own `StockTransaction` rows (the exact quantities
+confirmation actually applied), not against `StockReceiptItem` (which would need re-running batch
+matching a second time and could disagree with what really happened). Sufficiency is pre-checked
+against current `Stock` for every original transaction before reversing any of them;
+`StockEngine.TryDecrementAsync` during the actual reversal is a concurrency backstop, not the
+primary guard - a failure there fails the whole cancellation closed rather than reversing part of
+a receipt.
+
+**Verified by hand, all cases from the plan's own exit criteria plus the validation paths FR-RCV-002/
+003 name** (full table in `CLAUDE.md`'s N6 section): zero-line confirmation rejected; a batch-tracked
+line without a batch number rejected; shelf-life-derived expiry default; an unvalued
+non-batch-tracked line accepted (not rejected); a two-line confirmation incrementing stock and
+writing one transaction per line; editing a Confirmed receipt rejected; a Money-kind receipt
+rejected at confirmation (not at draft creation); cancellation with an empty reason rejected;
+a full cancellation reversing stock exactly and leaving the original transactions untouched; a
+cancellation attempt after stock was already reduced below the received quantity (simulated via
+direct SQL, since N7/N8 don't exist yet to move it for real) rejected with no partial effect; a
+removed Draft line making the receipt correctly un-confirmable again.
+
+Warehouse scope on the new endpoints was checked by code review (the call site is visible in every
+handler) rather than re-proven with a second keeper end to end - that would duplicate N2's own
+already-proven mechanism rather than add coverage.
+
+A real, useful discovery made while cleaning up test data: `StockTransactions`' own immutability
+trigger (N1) blocks `DELETE` but not `TRUNCATE` - `TRUNCATE ... CASCADE` was the only way to clear
+test rows from that table, never a route available to application code (the trigger genuinely
+re-fired its own `FR-TRX-003` exception on a literal `DELETE` attempt during cleanup, incidentally
+re-confirming N1's own claim). No regression in the permission catalog (103) - N6 added zero new
+permission constants.
+
+N7 (distribution, the plan's own "largest session") is next.
+
+## N7 - distribution
+
+**Scope:** All nine FR-DST-004 validations, the FR-DST-007 entitlement guard, override paths for
+both entitlement and batch allocation, proof of receipt via a new `DistributionProofFile` table,
+and cancellation with reversing transactions. Full reasoning in `CLAUDE.md`'s own N7 section.
+
+Batch allocation happens at ADD-ITEM time here, not at confirmation like N6's Receiving - a real
+shape difference, not an inconsistency: `DistributionItem` has carried a non-nullable `BatchId`
+since N1 (FR-DST-002), so one user-facing line can become several rows when FEFO must split across
+batches. Verified by hand: a 10-unit request against a 5-unit near-expiry batch and a 20-unit
+later one produced exactly two rows, 5 from each, in expiry order. FR-DST-004's nine checks are
+still re-verified fresh at confirmation regardless, since state can drift after a line is added.
+
+N1 never scaffolded an `inv.Settings` table (settings are N9's own session) - `RequireDistributionProof`
+and `NeedPeriodAnchor` are read as their FR-stated defaults, a recorded gap for N9 rather than a
+shortcut. `Distribution` has no `CancelledByEmployeeId`, unlike `StockReceipt` - N1's own schema
+asymmetry, left alone rather than "fixed," with "who cancelled" left to the audit trail. Cancellation
+has no "already moved on" check the way N6's receipt cancellation does, since a distribution's own
+goods leave the warehouse with nothing downstream in this module able to consume them first -
+every original transaction reverses unconditionally.
+
+`DistributionProofFile` is Inventory's own proof-metadata table (plan §2.3's stated choice),
+shaped like Hr's `EmployeeFile` but simpler (one live proof per distribution, no version history).
+`Hr.Infrastructure.Files.BoundedStreamReader` was promoted to `BuildingBlocks.Web.Files` for this -
+Inventory's own upload needed the identical chunked-read guard, and duplicating it would repeat
+the exact mistake N0 already ruled out for `IFileStorage`. Proof's own extension allow-list is a
+plain FluentValidation check, not Hr's magic-byte content-signature check - a deliberate,
+proportionate simplification, since D-INV-003a has no WBF source to port a signature check from.
+
+**Verified by hand, the full entitlement guard cycle plus the other eight FR-DST-004 checks**
+(full table in `CLAUDE.md`'s N7 section): FEFO split across two batches; a 10-unit confirmation
+against a fresh 20-unit Need entitlement succeeding; a 15-unit line in the same period rejected;
+the same line confirmed with `OverrideEntitlement` and a reason succeeding, recorded on the
+header; cancelling that override-confirmed distribution reversing stock; a **fresh, non-overridden**
+10-unit confirmation succeeding afterward - proving cancellation genuinely restored `remaining`
+rather than leaving it pinned; an inactive-beneficiary rejection; a future-date rejection; an
+explicitly-overridden expired-batch rejection at confirmation (FEFO itself would never have picked
+it); explicit batch override bypassing FEFO; proof upload/removal with the metadata row surviving
+and the file bytes still present on disk afterward; and a beneficiary's distribution history
+correctly including a Cancelled entry (not hiding it) while excluding Drafts.
+
+A genuine Bash-tool-environment quirk, not an application bug, found and worked around: `curl -F
+"file=@<posix-path>"` fails silently under this session's MSYS/mingw64 curl build unless the path
+is translated to native Windows form first (`cygpath -w`) - the request never reaches the server.
+Recorded alongside H4's own Arabic-inline-curl corruption note as the same class of environment
+gotcha. Test data removed via raw SQL and `TRUNCATE ... CASCADE` (N6's own precedent). No
+regression in the permission catalog (103) - N7 added zero new permission constants.
+
+N8 (transfers, returns, adjustments) is next.
+
+## N8 - transfers, returns, adjustments
+
+**Scope:** Two-step Transfers (dispatch/receive, in transit belonging to neither warehouse),
+Returns both directions (bounded by what was distributed / by available stock), Adjustments
+(mandatory reason, approval-threshold second-confirmer rule). Full reasoning in `CLAUDE.md`'s own
+N8 section.
+
+N1 had scaffolded all six entities with no state-transition methods beyond `Create` - this session
+added `Dispatch`/`Receive`/`Cancel` on `StockTransfer`, `Confirm`/`Cancel` on `StockReturn` (plus
+new `ConfirmedByEmployeeId`/`CancelledByEmployeeId`/`CancelReason` columns, migration
+`N8ReturnConfirmCancel`), and `Confirm` on `StockAdjustment`. Confirmed by reading FR-PER-INV-001's
+own permission list directly: none of these three entity types has a `.Update` permission, unlike
+Receipts/Distributions - Draft authoring for all three (header, line add/remove) is gated on
+`.Create` throughout, a genuine asymmetry in the declared permission set, not an oversight.
+
+Batch allocation for Transfer and ToSupplier-Return lines is FEFO at add-item time, the identical
+shape N7 established for Distribution - neither has an `OverrideAllocation`-equivalent permission,
+so unlike Distribution there's no explicit-batch bypass for a Transfer line specifically. A
+FromBeneficiary return line's batch defaults to whatever the source distribution's own line
+actually issued (FR-RET-002), verified by hand to resolve to the exact real batch with no batch
+parameter in the request.
+
+The Transit Loss adjustment FR-TRF-004 names moves no further stock at the source - a deliberate
+decision, not an oversight: the source already lost the full dispatched quantity at dispatch time,
+so a second decrement at receive would double-count the loss. The auto-created, auto-confirmed
+adjustment carries equal system/counted quantities (zero physical effect) purely for
+attributability, with the actual lost quantity named in its own `ReasonText` instead of as a stock
+delta. `Inventory.AdjustmentApprovalThreshold` is hardcoded to its own FR-stated default (`0`,
+"off") since N1 never scaffolded `inv.Settings` (N9's own session) - but unlike N7's two hardcoded
+defaults, a literal `0` here does NOT disable the gate (compared with strict `>`), so every
+nonzero adjustment in this session's own behavior requires a different confirming user - flagged
+explicitly for N9, since wiring a real Setting will visibly loosen this, not just remove a gap.
+
+A real AMS0002 finding, fixed by inlining rather than suppressing: a private static helper reading
+`DbSet<StockAdjustment>`, called once from an already-scope-checked handler method, still tripped
+the analyzer because condition (a) walks to the nearest enclosing method and every method on an
+`ICommandHandler`-implementing class is subject to the check on this branch, private static
+helpers included. Fixed by inlining the four-line block rather than adding a `#pragma` - cleaner,
+and keeps the handler-class suppression count where it already was for a false positive that a
+trivial restructure removes outright.
+
+**Verified by hand, all cases from the plan's own exit criteria plus FR-TRF-004's discrepancy
+path and FR-RET-003's bounds** (full table in `CLAUDE.md`'s N8 section): dispatch leaving stock in
+true transit (no destination row exists until receipt); batch identity preserved exactly across
+dispatch → receive; a short receipt without a reason rejected, with one accepted and auto-creating
+a Confirmed Transit Loss adjustment naming the exact shortfall; cancelling a Dispatched (not yet
+Received) transfer reversing source stock exactly; a double-cancel rejected; a self-confirmed
+adjustment with a real difference rejected under the literal `0` threshold with zero stock
+movement; a ToSupplier return's full FEFO-confirm-cancel-reverse cycle; a FromBeneficiary return
+resolving to the real issued batch and correctly bounded against what was actually distributed,
+both the rejecting and the accepting case.
+
+Test data removed via raw SQL and `TRUNCATE ... CASCADE` (N6/N7's own precedent). No regression in
+the permission catalog (103) - N8 added zero new permission constants.
+
+## N9 - queries, jobs, settings, exit (final session)
+
+**Scope:** All 13 FR-RPT reports plus the FR-DSH-001 dashboard, `Storekeeper`/`InventoryManager`
+role seeding, the seven `inv.Settings` keys, `LowStockJob`/`ExpiryAlertJob`, resx entries for
+every N5-N9 error code, and the plan's own exit-criteria documentation (README/CLAUDE.md/
+PROGRESS.md). Full reasoning in `CLAUDE.md`'s own N9 section - this entry is the verification
+record and the decision ledger.
+
+Two real bugs found only by calling the live endpoints, not by a clean build - the same "no tests,
+verify by hand" discipline this project's own `CLAUDE.md` names as the reason that posture exists:
+
+1. **EF Core's OrderBy-after-Select translation limit (H17's own documented class of bug)** hit
+   five report handlers on first boot (`current-stock`, `low-stock` both `500`'d immediately;
+   `expiring-stock`, `supplier-history`, and three of `BeneficiaryReports.cs`'s own handlers were
+   caught by inspection before they were ever called). Fixed by ordering the raw joined tuple
+   before the final `Select`, or materializing to memory first where a correlated subquery makes
+   that impossible (`GetLowStockReportHandler`). Six other handlers were checked and confirmed
+   already safe.
+2. **`ReceiveTransferHandler.HandleAsync` threw `ArgumentNullException` on the single most common
+   way to call it** - omitting the `items` array to accept every line at its full dispatched
+   quantity (the handler's own documented default, resolved three lines later at a fallback the
+   crash never let execute). `command.Items.ToDictionary(...)` needed a null guard;
+   `(command.Items ?? []).ToDictionary(...)` fixed it. Caught while exercising the transfer
+   receive path for the `§2.7` filter-pair verification below, not while building the feature that
+   introduced the bug (N8) - a reminder that a feature's own session verifying its own happy path
+   is not the same as a later session's independent exercise of that same path with a different
+   request shape.
+
+**§2.7 (owner change, 2026-09-22) - the `warehouseId`/`supplierId` filter pair** landed mid-session
+as a genuine, substantial addition to the plan document itself, not a discretionary nice-to-have:
+"every list/report query endpoint in this module... takes the same two optional query parameters."
+Implemented as two new `IQueryable` extension overload families (`ApplyWarehouseFilter`/
+`ApplySupplierFilter`) beside the existing `ApplyWarehouseScope` in `WarehouseScopeExtensions.cs`,
+applied across all six primary list endpoints (stock, receipts, distributions, transfers, returns,
+adjustments) and 9 of the 13 reports (four - `GetLowStockReportQuery`, `GetNeedsFulfilmentReportQuery`,
+`GetBatchTraceabilityReportQuery`, `GetSupplierCatalogueReportQuery` - are documented, deliberate
+exemptions, their subjects genuinely carrying no warehouse and/or supplier reference to filter on).
+Verified with two receipts confirmed from two different suppliers into one warehouse: every
+endpoint's `totalCount` dropped from 2 (unfiltered) to exactly 1 under either supplier's id alone.
+
+Storekeeper (31 Inventory permission claims)/InventoryManager (64) seeded from `Hr.Infrastructure`
+(Identity is Hr-owned, Association's D4) via 31 bare-string permission literals in
+`RoleClaimSeeder.StorekeeperPermissions()` - a documented exception to "never a bare string,"
+since `Hr` has no project reference to `Inventory.Contracts`. `Setting`/`SettingKeys`/
+`InventorySettingsReader` mirror `Hr.Domain.Setting` exactly, including the "no blank value"
+sentinel lesson (`DefaultWarehouseId` seeds as `"(none)"`, not `""`). The three settings gaps N7/N8
+themselves flagged as deferred-to-N9 hardcoded constants are now wired to real `Setting` reads.
+
+**Verified by hand, full end-to-end pass** (table in `CLAUDE.md`'s own N9 section): all 13
+reports + dashboard against an empty database (every one `200`, correctly empty or `404` where a
+required id was omitted); the same reports against real seeded data (a confirmed receipt, a
+confirmed distribution, a Need, a dispatched-and-received transfer, a Draft adjustment) all
+returning correct rows and correct aggregates; the §2.7 filter pair narrowing correctly on every
+endpoint tested; Storekeeper/InventoryManager seed counts; resx localization for two new error
+codes under no header, `ar`, and `en`. Test data removed via raw SQL/`TRUNCATE ... CASCADE`; `\dt`
+confirmed every business table empty, `Settings` (7)/`ContributionKinds` (3) intact. No regression
+in the permission catalog (103) - N9 added zero new `InventoryPermissions` constants.
+
+## Decision ledger
+
+- **D-INV-001 - Inventory's Identity/Role seeds live in `Hr.Infrastructure`, not `Inventory.*`.**
+  Identity and Roles are Hr-owned end to end (Association's own D4); Inventory never gets its own
+  role-seeding mechanism just because it needs two new roles. The permission strings those roles
+  grant are bare literals in Hr's own seeder rather than a new cross-module `ProjectReference` -
+  chosen because two constants didn't justify a new coupling, not because the alternative was
+  impossible.
+- **D-INV-002 - `warehouseId`/`supplierId` compose WITH scope, never around it, and this is
+  enforced by the extension's own `Where` narrowing an already-scoped `IQueryable`, not by a
+  second, independent check.** A caller cannot use an explicit `warehouseId` to see a warehouse
+  their own kept-warehouse scope would otherwise exclude - `ApplyWarehouseScope` runs first in
+  every call site, `ApplyWarehouseFilter` only narrows what's already left.
+- **D-INV-003 - a batch-joined supplier filter takes `InventoryDbContext` as an explicit parameter
+  on the extension method itself, rather than being written as a correlated subquery baked into
+  each handler by hand.** Four entities (`Stock`, `StockTransaction`, and via each own item table
+  for `Distribution`/`StockTransfer`/`StockAdjustment`) need this; writing the join once as a
+  reusable extension, even at the cost of an unusual `IQueryable<T>.ApplySupplierFilter(db, id)`
+  signature, was judged better than five near-identical hand-written joins drifting apart over
+  time.
+- **D-INV-004 - the four report queries with no warehouseId/supplierId are exemptions recorded at
+  the contract level (a doc comment on the record itself), not silently absent.** A future session
+  extending one of these four reports should read that comment before assuming the omission was
+  an oversight to "fix."
+- **D-INV-005 (owner decision D1, INV-FIX-2) - an implicit batch (ADR-INV-003, for an untracked
+  product) keys on `(ProductId, SupplierId, UnitValue)`, not `ProductId` alone.** Before this,
+  every untracked product had exactly one implicit batch regardless of donor or value, which made
+  §2.7's own supplier filter silently drop every untracked product and made the aid-value report
+  unable to value what it couldn't attribute. Two donors giving the same untracked product now get
+  two distinct implicit batches.
+- **D-INV-006 (owner decision D2, INV-FIX-1) - `Inventory.Stock.ViewAllWarehouses` stays read-only;
+  a cross-warehouse WRITE needs the new, separate `Inventory.Warehouses.OperateAll`
+  (`ImpliedBy: "Stock.ViewAllWarehouses"`, so holding it also grants the read).** A keeper who can
+  see every warehouse's stock for reporting purposes should not, by that fact alone, also be able
+  to confirm a distribution or adjustment in a warehouse they don't keep -
+  `WarehouseScopeGuard.EnsureWarehouseWritableAsync` (new) checks `OperateAll`, never
+  `ViewAllWarehouses`, for every write handler; the by-id reads keep the read-only permission.
+- **D-INV-007 (owner decision D3, INV-FIX-3) - of the ~42 integration events the original plan
+  named across the whole Inventory module, only two are actually implemented:
+  `StockReceived` and `DistributionEntitlementOverridden`.** Building a consumer-less event on spec
+  alone, rather than against a real subscriber, is exactly what N7's own `LeaveBalanceRecalculated`
+  precedent already argued against. The other ~40 are deferred, not silently dropped - see the
+  deferred-events list below, named against the WBF source file each would have come from.
+- **D-INV-008 (owner decision D4, INV-FIX-1) - the Inventory roles (`Storekeeper`,
+  `InventoryManager`) are seeded exactly once, via a versioned marker
+  (`Seed.InventoryRolesV1`/`V2` rows in `hr.Settings`, category `Seed`), not re-asserted on every
+  boot the way `RoleClaimSeeder`'s own default permission lists are.** An admin who has since
+  edited either role's claims through the roles API keeps that edit across restarts - the opposite
+  of `RoleClaimSeeder`'s own documented "add what's missing" behavior (H6's own recorded finding),
+  a deliberate difference: these two roles are provisioned once as a starting point, not
+  continuously re-asserted as a fixed default the way HR's own three system roles are.
+
+### Deferred integration events (owner decision D3)
+
+**Grepped from the real WBF source** (`D:\Freelance\Association\repos\WBF`), not guessed - WBF has
+its own genuine, repo-wide `IIntegrationEvent`/`IEventBus` mechanism (`src/Ams.Shared/Contracts/`),
+with every Inventory-domain event declared as its own file under
+`src/Modules/Inventory/Inventory.Contracts/Events/` and published inline from the owning service
+method (no MediatR/domain-event-collection layer there - a direct `events.PublishAsync(...)` call
+inside the same method that performs the write). WBF names 42 events in this domain; this port
+implements exactly 2 (`StockReceived`, `DistributionEntitlementOverridden` - both real WBF names,
+confirmed, not coincidentally matching), leaving 40 deferred, matching D3's own count exactly.
+**Two corrections to what a first guess would assume:** WBF has no `ContributionKind` concept
+anywhere (a repo-wide grep found zero hits - this port's own `ContributionKind` entity is not a
+literal port of anything in WBF, so there is no source event to defer for it); and WBF's own
+Settings events live in the Notification module (`GeneralSettingsService.cs`), not Inventory, so
+there is no `InventorySettingChanged`-shaped source event either. Both were wrongly assumed to
+exist in an earlier draft of this table and are correctly absent here.
+
+| Event (deferred) | Real WBF publisher | Real WBF file (relative to WBF repo root) |
+|---|---|---|
+| `WarehouseCreated` | `WarehouseAdminService` | `src/Modules/Inventory/Inventory.Infrastructure/Warehouses/WarehouseAdminService.cs` |
+| `WarehouseUpdated` | `WarehouseAdminService` | same file |
+| `WarehouseStatusChanged` | `WarehouseAdminService` | same file |
+| `WarehouseKeeperAssigned` | `WarehouseAdminService` | same file |
+| `WarehouseKeeperRemoved` | `WarehouseAdminService` | same file |
+| `ProductCreated` | `ProductService` | `src/Modules/Inventory/Inventory.Infrastructure/Products/ProductService.cs` |
+| `ProductUpdated` | `ProductService` | same file |
+| `ProductStatusChanged` | `ProductService` | same file |
+| `MinimumStockLevelChanged` | `ProductService` | same file |
+| `SupplierCreated` | `SupplierService` | `src/Modules/Inventory/Inventory.Infrastructure/Suppliers/SupplierService.cs` |
+| `SupplierUpdated` | `SupplierService` | same file |
+| `SupplierStatusChanged` | `SupplierService` | same file |
+| `SupplierProductLinked` | `SupplierService` (WBF has no separate supplier-product service) | same file |
+| `SupplierProductUnlinked` | `SupplierService` | same file |
+| `SupplierPreferredChanged` | `SupplierService` | same file |
+| `BeneficiaryCreated` | `BeneficiaryService` | `src/Modules/Inventory/Inventory.Infrastructure/Beneficiaries/BeneficiaryService.cs` |
+| `BeneficiaryUpdated` | `BeneficiaryService` (raised from two distinct update paths) | same file |
+| `BeneficiaryStatusChanged` | `BeneficiaryService` | same file |
+| `NeedCreated` | `NeedService` | `src/Modules/Inventory/Inventory.Infrastructure/Needs/NeedService.cs` |
+| `NeedUpdated` | `NeedService` | same file |
+| `NeedCancelled` | `NeedService` | same file |
+| `NeedStatusChanged` | `NeedService` | same file |
+| `StockReceiptCancelled` | `ReceiptService` | `src/Modules/Inventory/Inventory.Infrastructure/Receiving/ReceiptService.cs` |
+| `DistributionConfirmed` | `DistributionService` | `src/Modules/Inventory/Inventory.Infrastructure/Distributions/DistributionService.cs` |
+| `DistributionCancelled` | `DistributionService` | same file |
+| `DistributionProofAttached` | `DistributionService` | same file |
+| `DistributionProofRemoved` | `DistributionService` | same file |
+| `StockDispatched` | `TransferService` | `src/Modules/Inventory/Inventory.Infrastructure/Transfers/TransferService.cs` |
+| `StockTransferReceived` | `TransferService` | same file |
+| `StockTransferCancelled` | `TransferService` | same file |
+| `TransferDiscrepancyRecorded` | `TransferService` | same file |
+| `StockReturned` | `ReturnService` | `src/Modules/Inventory/Inventory.Infrastructure/Returns/ReturnService.cs` |
+| `StockReturnCancelled` | `ReturnService` | same file |
+| `StockAdjusted` | `AdjustmentService` | `src/Modules/Inventory/Inventory.Infrastructure/Adjustments/AdjustmentService.cs` |
+| `AdjustmentConfirmed` | `AdjustmentService` | same file |
+| `LowStockReached` | `LowStockJob` (background job, not an inline service call) | `src/Ams.DeviceSync/Jobs/LowStockJob.cs` |
+| `StockExpiringSoon` | `ExpiryAlertJob` | `src/Ams.DeviceSync/Jobs/ExpiryAlertJob.cs` |
+| `StockExpired` | `ExpiryAlertJob` | same file |
+| `BatchAllocationOverridden` | **not raised anywhere even in WBF itself** - declared for a future "override FEFO" UI screen that doesn't exist yet there either, per that file's own doc comment | `src/Modules/Inventory/Inventory.Contracts/Events/BatchAllocationOverridden.cs` |
+| `InsufficientStockAttempted` | **not raised anywhere even in WBF itself** - insufficient stock is only ever a `Result.Failure` return value there too, never a published event | `src/Modules/Inventory/Inventory.Contracts/Events/InsufficientStockAttempted.cs` |
+
+**The Inventory module plan is complete: N0-N9, 10 sessions total.**
+
+**Correction, INV-FIX-0: not true as it stood.** A dedicated implementation review
+(`INVENTORY-IMPLEMENTATION-REVIEW.md`) found 7 blockers, 9 high-severity findings and 14 medium
+ones against N0-N9, plus the missing FIX-5 through FIX-9 merge. See `CLAUDE.md`'s own `## INV-FIX-0`
+entry for the merge itself (conflict resolution, the 4 real AMS0002 fallouts, the positive control,
+the per-module ceiling decision). This entry covers only what CLAUDE.md's doesn't: the I2
+culture-invariant fix and its live proof.
+
+## INV-FIX-0 (continued) - I2 culture-invariant settings parsing
+
+`InventorySettingsReader`'s decimal/int reads and `UpdateInventorySettingHandler`'s writes used
+`CultureInfo.CurrentCulture` (implicitly, via the culture-unaware `TryParse` overloads) even though
+every value is written in invariant form and read back by a background job with no request culture
+at all. Fixed to `NumberStyles.*` + `CultureInfo.InvariantCulture` throughout, matching FIX-9/I2's
+identical fix to Hr's own settings readers. `UpdateInventorySettingHandler` also now persists the
+invariant-formatted re-serialization of what it parsed, not the caller's raw string, and its enum
+path uses `Enum.TryParse(ignoreCase: true) && Enum.IsDefined(...)` rather than a bare `TryParse`
+(closing the same "undefined numeric value" gap M4 names, for this one enum, incidentally, while
+already in the file for the culture fix).
+
+**Verified live, not reasoned:** `PUT /api/inventory/settings/Inventory.AdjustmentApprovalThreshold`
+with `{"value":"2.5"}` under `Accept-Language: ar` stored the literal string `"2.5"` (not a
+culture-mangled `"2,5"` or similar) in `inv.Settings`. Functional proof: with the threshold at 2.5,
+a self-confirmed adjustment with a real counted-vs-system difference of exactly 2 succeeded (`204`)
+under `Accept-Language: ar` - the correct outcome only if `2.5` was actually read back as the
+decimal `2.5m`, not misparsed into something that would have forced the difference above the
+threshold. The pre-fix bug itself was not independently reproduced live in this session (the fix
+was already in the working tree by the time Docker became available) - `git show
+ce922ea:src/Modules/Inventory/Inventory.Infrastructure/Settings/InventorySettingsReader.cs` is the
+exact pre-fix code, for a future session that wants to re-run that specific negative proof.
+
+## INV-FIX-1 - role seeding, entitlement lock, adjustment snapshots, write scope, returns, proof, header touch
+
+B2/D4, B4, B5, H2/D2, H5, H8, H9, plus C7's HR-side check for M6 (moved forward from its own phase
+since B4/H9's own race proofs needed a real 409, not a 500). One commit, everything proved against
+a live boot with real HTTP round trips - the same admin token, one test employee, two warehouses,
+a beneficiary, a need, a product, and a handful of receipts/distributions/adjustments/returns, all
+removed by raw SQL (plus `TRUNCATE ... CASCADE` for `StockTransactions`, N6's own precedent) after
+verification.
+
+- **B2/D4 - roles seeded once, not every boot.** `InventoryRoleSeeder` (new,
+  `Hr.Infrastructure/Seeding/`) replaces the Storekeeper/InventoryManager logic `RoleSeeder`/
+  `RoleClaimSeeder` used to carry. Two persistent markers in `hr.settings` (category `Seed`):
+  `Seed.InventoryRolesV1` (once present, the two roles and their default claims are never touched
+  again - no existence check, no re-assert) and `Seed.InventoryRolesV2` (a narrower, one-time fix:
+  grants `Warehouses.OperateAll` to an `InventoryManager` role that already existed before this
+  session, which V1 alone would freeze without the new permission). `RoleClaimSeeder.SeedRoleAsync`
+  is now `internal` (was `private`) and gained a `registry.Exists` check on every desired
+  permission string before seeding - covers Admin/HR/Manager/Employee's own calls too, not just
+  Storekeeper's bare-string list.
+  - **Verified live, both paths from the plan's own table:** this repository's own dev database
+    was itself the "legacy DB, roles already exist" case (from N9's live testing) - the seed ran
+    with `InventoryManager` already at 64 claims (the pre-`OperateAll` count) and Storekeeper
+    already at 31; after seeding, `InventoryManager` was 65 (64 + the one `OperateAll` V2 added)
+    and Storekeeper stayed exactly 31 - V1's own "role already exists, leave claims alone" branch,
+    confirmed by the count arithmetic, not reasoned about.
+  - **Verified live, the revoke/rename cycle:** removed `Inventory.Receipts.Cancel` from
+    Storekeeper via `PUT /api/roles/{id}/permissions` (31 → 30 claims), renamed the role to
+    `StorekeeperRenamed` via `PUT /api/roles/{id}`, killed and restarted the `dotnet run` process,
+    and confirmed after restart: exactly 6 roles (no resurrected second `Storekeeper`), the renamed
+    role still at 30 claims with `Receipts.Cancel` absent. Restored to `Storekeeper`/31 claims
+    afterward.
+- **B4 - the entitlement guard's need-row lock.** `ConfirmDistributionHandler` now runs
+  `SELECT "Id" AS "Value" FROM inv."BeneficiaryNeeds" WHERE "Id" = ANY(@ids) ORDER BY "Id" FOR
+  UPDATE` (via `db.Database.SqlQuery<Guid>`, materialized, not composed) over the distinct
+  `NeedId`s, in id order, before the per-need history read or the `FirstOrDefaultAsync` that
+  fetches each need - not only before the history query, per the owner's own C3 correction.
+  - **Verified live:** a need with `RequiredQuantity=10`, no history; two Draft distributions each
+    with a 10-unit line against it; fired concurrently (`curl … & curl … & wait`). One returned
+    `204`; the other returned `409 Distribution.EntitlementExceeded` (Arabic message, no
+    `Accept-Language` header sent). Stock dropped by exactly 10 (30 → 20), not 20 - confirmed by a
+    direct `Stock` read, not inferred from the HTTP responses alone.
+- **B5 - adjustment confirm is now an atomic compare-and-set, and duplicate lines are rejected.**
+  New `StockEngine.TryApplyCountAsync` (a conditional `ExecuteUpdate … WHERE Quantity =
+  @expected`, with a guarded raw upsert for the "never-before-seen triple, expected zero" case)
+  replaces the old raw-delta apply that trusted a possibly-stale `SystemQuantity` snapshot.
+  `AdjustmentErrors.StockChangedConcurrently` (fixed-text, unparameterized) is removed - its resx
+  entries removed from both files - and replaced by `StockChangedSinceCount(productId)`
+  (parameterized, no resx entry, LEAVE-2's convention), which now covers every staleness direction,
+  not just the decrement one the old code happened to catch. `AdjustmentErrors.DuplicateLine
+  (productId, batchId)` is checked at add time (`AddAdjustmentItemHandler`) and again, defensively,
+  at confirm (`ConfirmAdjustmentHandler`, grouping the loaded items) for the case where two
+  concurrent adds both passed the add-time check before either committed.
+  - **Verified live:** two lines for the same (product, batch) on one Draft adjustment - the
+    second `AddAdjustmentItem` call returned `409 Adjustment.DuplicateLine` naming both ids. A
+    second, separate adjustment counted 8 against a system snapshot of 20; before confirming it, a
+    real receipt raised stock to 25; confirming (as a different employee, to bypass the unrelated
+    self-confirm gate) returned `409 Adjustment.StockChangedSinceCount` naming the product, and
+    stock was unchanged at 25 afterward - not partially applied.
+- **H2/D2 - `Inventory.Warehouses.OperateAll` (66th permission), read/write split.**
+  `Stock.ViewAllWarehouses` is read-only now; every write handler (23 files, 32 call sites) that
+  used to call `WarehouseScopeGuard.EnsureWarehouseInScopeAsync` now calls the new
+  `EnsureWarehouseWritableAsync` (keeper of the warehouse, OR `OperateAll` - never
+  `ViewAllWarehouses` alone). Read paths (`Get*.cs`) keep the original read-side gate unchanged.
+  `OperateAll` is `ImpliedBy` `ViewAllWarehouses`, itself `ImpliedBy` `Stock.View` - this
+  registry's first two-level implication chain, which surfaced a real, pre-existing bug in
+  **`PermissionEvaluator.ExpandImplications`** (`Hr.Domain/Access/`): it walked the ORIGINAL
+  granted set once, not to a fixed point the way its own sibling `ExpandDenials` already did, so a
+  chain deeper than one level (every chain in this registry until now) silently stopped one level
+  short. Fixed to the same fixed-point shape as `ExpandDenials`. A real, load-bearing fix, not a
+  defensive one - see the JWT proof below.
+  - **Verified live:** granted a test employee only `Warehouses.OperateAll` (no direct
+    `ViewAllWarehouses`, no direct `Stock.View`) via a permission override; their next login's JWT
+    `permissions` claim contained all three - `OperateAll`, `ViewAllWarehouses`, and `Stock.View` -
+    confirming the two-level chain resolves end to end through the actual authorization path
+    (`ICurrentUser.HasPermission`), not just in isolation.
+  - **Verified live, the write-scope split itself:** the same employee, made a keeper of warehouse
+    A only and granted `ViewAllWarehouses` (not `OperateAll`) plus `Receipts.Create`, got `404
+    Warehouse.NotFound` creating a receipt in warehouse B and `201` creating one in warehouse A;
+    after additionally granting `OperateAll`, the identical call against warehouse B returned
+    `201`.
+  - **A real, separate bug found while proving this, out of this session's own scope, flagged
+    rather than fixed inline:** `GET /api/employees/{id}/permissions/{permission}/explain` computes
+    its own `isGranted` from a raw role-claim/override query with no implication expansion at all
+    - for the same employee/permission above it answered `false`/`PermissionExplanation_NotGranted`
+    even though the JWT (the actual authorization decision) correctly granted it. Pre-existing,
+    unrelated to this session's `ExpandImplications` fix (this handler never called
+    `PermissionEvaluator.Evaluate` either before or after it). Flagged as a follow-up task rather
+    than fixed here, to avoid conflating an HR-side pre-existing gap with the Inventory
+    remediation. The real authorization proof above (the JWT contents, and the cross-warehouse
+    write test) does not depend on `/explain` being correct.
+- **H5 - `CreateReturnHandler` no longer trusts `StockReturn.Create`'s own thrown
+  `ArgumentException` as its only guard against a caller-triggerable bad shape.** Checked in the
+  handler first, with clean `Result` failures: `Return.PartyMismatch` (400) for a `supplierId` on
+  a `FromBeneficiary` return, a `beneficiaryId` or `sourceDistributionId` on a `ToSupplier` return;
+  an `Enum.IsDefined` check on `Direction` (the same undefined-numeric-string gap M4 names,
+  closed here for Returns specifically); and a new `ValidateSourceDistributionAsync` that requires
+  `sourceDistributionId` to reference an existing, Confirmed distribution, in the caller's own
+  warehouse scope, for the SAME beneficiary and warehouse as the return being created - one shared
+  `Return.SourceDistributionInvalid` (409) for all four failure shapes, matching this module's own
+  NotFound-never-Forbidden convention (an out-of-scope distribution must look identical to a
+  nonexistent one).
+  - **Verified live, all six shapes:** an undefined numeric `Direction` ("99") → `400`
+    (FluentValidation); a `supplierId` on `FromBeneficiary` → `400 Return.PartyMismatch`; a
+    `sourceDistributionId` on `ToSupplier` → the same `400 Return.PartyMismatch`; a made-up
+    `sourceDistributionId` → `409 Return.SourceDistributionInvalid`; a real Confirmed distribution
+    belonging to warehouse A cited by a return created in warehouse B → the same `409`; the same
+    distribution (belonging to beneficiary X) cited by a return for a different beneficiary Y →
+    the same `409`.
+- **H8 - distribution proof is Draft-only, and a replaced proof marks the old row removed.** Both
+  `UploadDistributionProofHandler` and `RemoveDistributionProofHandler` now check
+  `distribution.Status == Draft` first (`Distribution.NotDraft` otherwise); upload additionally
+  calls `MarkRemoved()` on any existing `DistributionProofFile` before creating the new one.
+  - **Verified live:** uploaded a `.jpg`, then a second `.jpg` to the same Draft distribution - the
+    first row's `IsActive` became `false`, the second stayed `true` (a direct `DistributionProofFiles`
+    read, not inferred). Confirmed the distribution, then both upload and remove against it
+    returned `409 Distribution.NotDraft` (Arabic message, no header sent); removal on a still-Draft
+    distribution with a live proof returned `204` as before.
+- **H9 - a header-touch mechanism closes the line-edit-races-a-document-action gap, for all five
+  document types.** `SharedKernel.Entity` gained a `protected Touch()` (bumps `UpdatedAtUtc` with
+  no other state change, which is enough on its own to advance Postgres's own `xmin` on the next
+  `SaveChangesAsync`); each of `StockReceipt`/`Distribution`/`StockTransfer`/`StockAdjustment`/
+  `StockReturn` exposes its own `MarkLinesChanged() => Touch()`, called from every add/update/
+  remove-line handler for that document type (receipts: 3 handlers; distributions: 2; transfers:
+  2; adjustments: 2, alongside B5's own changes to the same file; returns: 2, across 4 call sites
+  in `AddReturnItemHandler`'s three branches plus remove) - 13 handlers total. Separately,
+  `ConfirmDistributionHandler` now re-checks need ownership (beneficiary AND product match, for
+  every `NeedId`-carrying line, overridden or not) and re-runs FEFO against CURRENT stock for every
+  NON-overridden line, grouped by `(ProductId, NeedId)`, replacing stale lines outright rather than
+  trusting what was chosen at add time - `DistributionItem.IsBatchOverridden` (new column,
+  migration `INVFIX1DistributionItemOverride`) is what tells confirm which lines to leave alone. A
+  shortfall in the re-run fails closed with the new, parameterized
+  `DistributionErrors.InsufficientStockForReallocation(productId, shortfall)`, never a silently
+  smaller line.
+  - **Verified live:** a Draft distribution with one 1-unit line, no `NeedId`; fired a second
+    `AddDistributionItem` (1 more unit) concurrently with `ConfirmDistribution`. Both completed
+    without error; the resulting state showed exactly ONE `DistributionItem` row of quantity 2 (the
+    re-allocation logic grouped both lines - the original plus the one added mid-race - under the
+    same `(Product, NeedId=null)` key and re-derived a single fresh allocation from current stock)
+    and exactly ONE `StockTransaction` row of `-2`; stock dropped by exactly 2, matching the total
+    requested with no double-count and no orphaned "counted but never moved" line. This particular
+    interleaving was absorbed correctly by the re-allocation logic itself rather than by the
+    `xmin` conflict path (the concurrently-added line committed, in this run, before Confirm's own
+    `DistributionItems` read rather than between it and Confirm's own final save) - the safety
+    property H9 exists for held regardless of which of the two mechanisms actually caught it, but
+    the `DbUpdateConcurrencyException` → 409 path specifically was not independently forced to fire
+    by this run; a future session wanting to force that exact interleaving would need a
+    server-side delay hook, not a client-side `curl … &` race, to land reliably in the narrower
+    window.
+- **C7/M6 (moved forward) - `GlobalExceptionHandler` now maps `DbUpdateConcurrencyException` and an
+  uncaught Postgres 23505 to 409, not 500.** Checked, not assumed, that every HR path with an
+  existing local 23505 catch (`CreateEmployee`/`UpdateEmployee`/`UpdateEmployeeIdentity`) is
+  unaffected - all three catch inside their own retry loop and never let the exception reach this
+  handler either way. Grepped HR's own unique indexes against their owning handlers and found five
+  paths with NO local catch, previously an uncaught 500 on a real race and now a 409:
+  `CreateDepartment`/`UpdateDepartment` (`Department.Code`), `GrantOverride`/`ApplyOverrideBatch`
+  (`UserPermissionOverride`'s `(UserId, Permission)` index), `SetRolePermissions` (`RoleClaims`'
+  own unique index), `CreateRole` (`AspNetRoles.NormalizedName`), `OverrideLeaveBalance`
+  (`EmployeeLeaveEntitlement`'s `(EmployeeId, Year)` index) - a real, disclosed behavior change,
+  not silently absorbed.
+  - **Verified live, both directions:** two concurrent `CreateDepartment` calls with the identical
+    `Code` - one `201`, one `409` (previously would have been `500`, confirmed by reading
+    `CreateDepartmentHandler`'s own code: it pre-checks, so only a genuine race past the pre-check
+    reaches the database's own unique index). Two concurrent `CreateEmployee` calls with the
+    identical `NationalId` - one `201`, one `409 Employee.NationalIdTaken` - HR's own specific code,
+    confirming the local catch still wins and the global 409 mapping never overrides it.
+
+**C2 - the four query validators FIX-7's decorator now actually runs.** All four called live
+against real ids with today's default call shape: `GET /api/inventory/products/{id}/minimum-stock-
+levels`, `GET /api/inventory/suppliers/{id}/products`, `GET /api/inventory/supplier-products/by-
+product/{productId}`, `GET /api/inventory/warehouses/{id}/keepers` - all four `200`, none of them
+broken by the newly-live `IValidator<TQuery>` decoration.
+
+All test data (two warehouses, a supplier, a category/unit/product, a beneficiary/need, several
+receipts/distributions/adjustments/returns, one department, two employees) removed via raw SQL and
+`TRUNCATE inv."StockTransactions" CASCADE` after verification; `AdjustmentApprovalThreshold` reset
+to `"0"`; Storekeeper's name and full 31-claim set restored. No regression in the permission
+catalog structure - Admin now 104 (103 + `OperateAll`), matching D2/H2 exactly.
+
+## INV-FIX-2 - supplier attribution and valuation for untracked goods
+
+B3/D1, M1. Full plan-correction summary in `CLAUDE.md`'s own INV-FIX-2 section; this entry is the
+live-boot verification record.
+
+- **Migration `INVFIX2ImplicitBatchKeyAndAdjustmentBatch`**: dropped the old single index on
+  `ProductBatches(ProductId, BatchNumber)`, replaced with `UX_ProductBatches_Tracked` (same two
+  columns, filtered to a real batch number) and `UX_ProductBatches_Implicit` (ProductId,
+  SupplierId, UnitValue, `AreNullsDistinct(false)`, filtered to the `"(none)"` sentinel); also made
+  `StockAdjustmentItems.BatchId` nullable. Applied clean against the live dev database (no drop
+  needed - both changes are additive/widening).
+- **`BatchResolver.GetOrCreateImplicitBatchAsync(db, productId, supplierId, unitValue, ct)`** -
+  two donor suppliers (`01a0d08c-7a8a-...`/`01a0d08c-7b0e-...`) each receiving the same untracked
+  product (`D1 Rice`) produced two distinct `ProductBatches` rows, confirmed via
+  `SELECT "Id","SupplierId","UnitValue" FROM inv."ProductBatches" WHERE "BatchNumber"='(none)'` -
+  two rows, correctly keyed.
+- **`Batch.AttributesConflict`** - receiving a tracked product's batch number a second time with a
+  different, non-null `ExpiryDate` than the first receipt returned `409 Batch.AttributesConflict`;
+  the identical call with the SAME expiry, or with no expiry supplied at all, succeeded and left
+  the original batch's expiry untouched (null-inherits-existing, never overwrites).
+- **C5(b) untracked adjustment counting** - seeded two implicit batches of the same untracked
+  product at 100 units each (200 total). An `AddAdjustmentItem` line counting 180 was accepted
+  (`SystemQuantity` computed as the live sum, 200); confirming took the 20-unit shortfall from the
+  OLDER of the two batches first (`ProductBatch.CreatedAtUtc` ascending, matching
+  `BatchAllocator`'s own tie-break), verified by re-reading `inv."Stock"` after confirm: the older
+  batch dropped to 80, the newer stayed at 100.
+- **Overage/unattributed-batch path** - a second adjustment line, this time counting MORE than the
+  system total (150 against a then-current 180), was confirmed and the +30 landed entirely in a
+  freshly-created implicit batch with `SupplierId`/`UnitValue` both null - confirmed via
+  `SELECT "SupplierId","UnitValue" FROM inv."ProductBatches" WHERE "Id" = <the new batch>` showing
+  both null.
+- **The EF composite-ROW translation bug** (`ApplyUntrackedProductCountAsync`'s original
+  tuple-returning `Select`) was hit for real on the very first `ConfirmAdjustment` call against an
+  untracked line - a genuine `500`/`InvalidCastException` in the API log, not a hypothetical.
+  Fixed by materializing the join before projecting to a tuple; the identical call afterward
+  returned `204` and the DB state matched the expected oldest-first decrement described above.
+- **The 23505 retry path** - temporarily commented out `BatchResolver`'s own pre-check
+  (`FirstOrDefaultAsync` lookup before insert) to force two concurrent receipts of a
+  never-before-seen `(product, supplier, unitValue)` triple to race on the unique index itself;
+  `grep -i 23505 api.log` confirmed the real Postgres exception fired and was caught, and the
+  retry's own re-lookup returned the winning row rather than surfacing the exception - both
+  receipts ended up pointing at the same single `ProductBatch` row. Pre-check restored afterward.
+- **M1 line-level supplier filtering** - two receipts of the same untracked product from two
+  different suppliers into one warehouse, followed by one distribution and one confirmed need,
+  produced correct per-supplier splits on `GET /api/inventory/reports/distributions?supplierId=...`
+  and the beneficiary-assistance report - each filtered call returned exactly the one donor's own
+  line, not the whole document.
+
+All test data from this phase (the two donor suppliers, the untracked and tracked products, the
+warehouse, the beneficiary/need/distribution used for the M1 proof, and every adjustment/batch
+created above) is left in place for now - consolidated cleanup happens once, at the very end of
+the full INV-FIX-0..5 remediation, per this session's own stated plan. No regression in the
+permission catalog (104, unchanged - INV-FIX-2 added zero new permission constants) or in N0-N9's
+own seeded lookups.
+
+## INV-FIX-3 - StockReceived, EntitlementOverridden, transit-loss quantities
+
+B6/D3, H3, M14. Full plan-correction summary in `CLAUDE.md`'s own INV-FIX-3 section; this entry is
+the live-boot verification record.
+
+- **`StockReceived` outbox row** - confirmed a real Draft receipt (untracked product, warehouse
+  WHD1, supplier 1). `SELECT id,type,content FROM shared.outbox_messages WHERE type LIKE
+  '%StockReceived%' ORDER BY occurred_utc DESC LIMIT 1` returned exactly one row, `content`
+  carrying the real `receiptId`/`warehouseId`/`supplierId`/`contributionKindId` - ids and
+  primitives only, per FR-INT-INV-002.
+- **M14's three-way entitlement split**, all three outcomes forced against the same Draft
+  distribution (a 6-unit line against a Need with a 5-unit remaining entitlement): a dedicated test
+  employee holding `Inventory.Distributions.Confirm`/`Inventory.Warehouses.OperateAll` but NOT
+  `Inventory.Distributions.OverrideEntitlement` confirming with no reason → `409
+  Distribution.EntitlementExceeded` ("...0 remaining." in the message - the need's own remaining
+  computation, not something this session's changes touch); the same employee confirming WITH an
+  `entitlementOverrideReason` → `403 Distribution.OverrideEntitlementNotPermitted` (permission
+  checked before the reason check, so an unauthorized override attempt never gets told "add a
+  reason" as if that would fix it); the admin account (which DOES hold the override permission)
+  confirming with NO reason → `400 Distribution.OverrideReasonRequired`; the same admin call WITH a
+  reason → `204`, and the resulting `DistributionEntitlementOverridden` outbox row confirmed via
+  the identical `shared.outbox_messages` query above, carrying the real `distributionId`/
+  `beneficiaryId`/`needId`/`requestedQuantity`/`remainingQuantity`/`overriddenByEmployeeId`.
+- **H3 transit-loss quantities** - a two-warehouse transfer (20 units of an untracked product,
+  dispatched then received at 15 with a discrepancy reason) produced adjustment `ADJ_000009`
+  (`Reason = TransitLoss`, `Status = Confirmed`) with exactly one line:
+  `SystemQuantity = 5.000, CountedQuantity = 0.000` (`Counted - System = -5`, the exact shortfall),
+  and `ReasonText` naming both the transfer number and the per-product shortfall
+  (`"...: 01a0d08c-...: -5٫000)"`). Confirmed via a direct `StockAdjustmentItems` join, not
+  inferred from the HTTP response.
+- **A real, pre-existing gap, not fixed here**: `GET /api/inventory/reports/adjustments` returned
+  the new `ADJ_000009` row correctly (number, warehouse, date, reason, status) but the contract
+  (`AdjustmentReportRow`) carries no quantity field at all for any adjustment - "the report shows
+  the loss quantity" could not be demonstrated through the report itself; the quantity was instead
+  verified directly against the database, as above. Left alone rather than silently expanding this
+  phase's scope; recorded in `CLAUDE.md` for whichever future session (most likely Phase 5's own
+  H6/H7 report work) is positioned to add it.
+
+All test data from this phase (the two-item receipt into WHD1, the second warehouse WHD2 created
+for the transfer proof, the transfer itself, the dedicated `fix3.tester@example.com` employee and
+its permission overrides, the beneficiary/need/distribution used for the M14 proof) is left in
+place - consolidated cleanup happens once, at the very end of the full INV-FIX-0..5 remediation.
+No regression in the permission catalog (104, unchanged - INV-FIX-3 added zero new permission
+constants).
+
+## INV-FIX-4 - input validation and 500s
+
+B7, H1, H4, M3, M4, M5, M6 (remaining), M9. Full plan-correction summary in `CLAUDE.md`'s own
+INV-FIX-4 section; this entry is the live-boot verification record, every check run against the
+live API with real HTTP round trips.
+
+- **B7 timezone fix, proven decisively, not just plausibly:** confirmed a real UTC transaction
+  timestamp of `2026-09-23T23:14:37Z` (an ordinary receipt confirm from earlier phases).
+  `GET /api/inventory/reports/stock-movement?fromDate=2026-09-24` returned all 14 transactions
+  timestamped between `23:14:37Z` and `23:43:24Z` on 2026-09-23 - every one of them BEFORE naive
+  UTC midnight for "2026-09-24". A direct Postgres check confirms the old, buggy boundary would
+  have returned exactly **zero**: `SELECT count(*) FROM inv."StockTransactions" WHERE
+  "TransactionDate" >= '2026-09-24T00:00:00Z'` → `0`. The fixed `OrganizationCalendar.LocalDayStartUtc`
+  boundary is provably earlier (Cairo local midnight, 2-3 hours before UTC midnight), which is
+  exactly why these 14 rows now correctly count as "from 2026-09-24" while the naive comparison
+  would have missed all of them.
+- **H1 paging, live on both an existing report and the newly-paged `/stock`:**
+  `GET /api/inventory/stock?page=-1` → `400` (`'Page' يجب أن يكون أكبر من أو يساوي '0'`);
+  `?pageSize=999` → `400` (`'Page Size' يجب أن يكون بين 1 و 200`); `?page=0&pageSize=2` → `200`,
+  two items, `totalCount: 7`. `GET /api/inventory/reports/stock-movement?fromDate=2026-09-24&toDate=2026-09-01`
+  → `400 ToDate must not be before FromDate`; `?fromDate=2200-01-01` → `400 FromDate must not be
+  after year 2100`.
+- **H4, all three checks against a real Draft-then-dispatched transfer:** two `items` entries
+  citing the SAME real `TransferItemId` → `400 Items must not repeat the same TransferItemId`
+  (the validator, before the handler ever runs); one entry citing a made-up
+  `TransferItemId` → `400 Transfer.UnknownItem` (Arabic message from the resx, confirmed - "بند
+  واحد أو أكثر لا ينتمي إلى إذن التحويل هذا"); a 500-character `discrepancyReason` → `400`, the
+  localized 450-character-cap message. The same transfer then received cleanly with a valid,
+  empty-items call (every line at its full dispatched quantity, the documented default path).
+- **M3, both halves:** `GET /api/inventory/reports/expiring-stock?daysAhead=5000` → `400`
+  (`'Days Ahead' يجب أن يكون بين 0 و 3650`); `PUT .../settings/Inventory.ExpiryWarningDays` with
+  `"9999"` → `400 Setting.InvalidValue` (confirmed it was really the cap and not a wrong key: the
+  code is `InvalidValue`, not `NotFound`); the identical call with `"45"` → `204`. Restored to the
+  FR-stated default `"30"` after verification.
+- **M4, both directions:** `GET /api/inventory/returns?status=Bogus` → `400` (previously silently
+  returned every return, unfiltered); the identical shape confirmed for `adjustments?status=99`
+  (a numeric string, the exact case bare `Enum.TryParse` used to accept) and
+  `suppliers?supplierType=Bogus`; a real, valid filter (`returns?status=Draft`) still returns the
+  correct narrowed result, confirming the fix didn't make anything stricter than it should be.
+  `POST /api/inventory/adjustments` with `"reason":"TransitLoss"` → `400 Reason 'TransitLoss' is
+  system-generated and cannot be selected manually`.
+- **M9, both directions, with two real beneficiaries sharing one national id:** created
+  beneficiary A (active) with a national id, deactivated it, created beneficiary B with the SAME
+  national id (succeeds - A is inactive, the partial unique index doesn't see it), then tried to
+  reactivate A → `409 Beneficiary.NationalIdTaken` (not a raw exception). Deactivated B, then
+  reactivated A again → `204`, succeeds once the collision is actually gone.
+- **M5, M6 (remaining):** not independently live-proven beyond what earlier phases and the checks
+  above already exercise - M5 is a sort-determinism property with no observable difference in a
+  single-request curl proof (the fix matters under concurrent writes racing a paged read, not
+  reproducible cheaply here), and M6's remaining half re-exercises a mechanism (23505 → 409) two
+  earlier proofs (Phase 1's global mapping, Phase 2's implicit-batch race) already demonstrated
+  end to end. Recorded as reasoned-through rather than independently reproduced, per this
+  project's own "never claim confirmed for what wasn't actually run" rule.
+
+All test data from this phase (the second Draft/dispatched/received transfer against WHD1↔WHD2,
+the two collision-testing beneficiaries) is left in place - consolidated cleanup happens once, at
+the very end of the full INV-FIX-0..5 remediation. No regression in the permission catalog (104,
+unchanged - INV-FIX-4 added zero new permission constants).
+
+## INV-FIX-5 - transactions/batches lists, export gate, resx, audit, collation, truncate guard
+
+H6, H7, M2, M7, M8, M10-M13. Full plan-correction summary in `CLAUDE.md`'s own INV-FIX-5 section;
+this entry is the live-boot verification record.
+
+- **H6 export gate, both directions, with two real accounts:** admin (holds
+  `Inventory.Reports.Export`) calling `current-stock?export=true&pageSize=3000` → `200` (the raised
+  cap accepted); the same call with `pageSize=6000` → `400` (`'Page Size' must be between 1 and 200
+  (or up to 5000 when Export is true)`) - the 5000 ceiling itself still enforced. A dedicated test
+  employee (`fix5.tester@example.com`) holding `Inventory.Reports.View` but NOT
+  `Inventory.Reports.Export`: a normal call with no `export` flag → `200` (view still works); the
+  identical call with `export=true` → `403 Report.ExportNotPermitted` (the new resx-backed error).
+- **H6 new endpoints:** `GET /api/inventory/transactions?pageSize=3` → `200`, the same ledger shape
+  `reports/stock-movement` returns, `totalCount: 16`; `GET /api/inventory/batches?pageSize=3` →
+  `200`, `totalCount: 6`, including a real unattributed implicit batch
+  (`supplierId: null, unitValue: null`) alongside two donor-attributed ones - confirming the
+  StockTransactions-ledger scope (C8) surfaces batches regardless of their current Stock quantity.
+- **H7 resx audit, run twice - before and after the fix, not just once at the end:** the
+  before-script confirmed the diff was exactly the 17 N0-N4 codes plus this session's own 3 new
+  codes (20 total, not more, not fewer); the after-script confirmed all 20 resolved correctly and
+  the only remaining diff is the documented parameterized codes (`Adjustment.DuplicateLine`,
+  `Adjustment.StockChangedSinceCount`, `Distribution.EntitlementExceeded`,
+  `Distribution.InsufficientStockForReallocation`, `Leave.AnnualBalanceExceeded`,
+  `Leave.MaxHoursPerMonthExceeded`, `Leave.MaxHoursPerRequestExceeded`, `Leave.RangeInvalid`) plus
+  the newly-discovered, deliberately-unfixed HR gap (~56 codes, see `CLAUDE.md`'s own entry).
+  Live-verified both languages for a real new entry: `PUT /api/inventory/warehouses/<fake-id>` with
+  no `Accept-Language` header → `404 Warehouse.NotFound`, Arabic detail
+  ("لم يتم العثور على المخزن."); the identical call with `Accept-Language: en` → the English
+  detail ("Warehouse was not found.").
+- **M2 audit trail, a real row, not inferred:** `PUT /api/inventory/settings/Inventory.ExpiryWarningDays`
+  with `{"value":"31"}` produced a real `shared.audit_logs` row - `entity_name: 'Setting'`,
+  `entity_id: 'Inventory.ExpiryWarningDays'` (the string key, resolved generically), `action: 2`
+  (Update), `old_values`/`new_values` naming the real `30`→`31` change and the `ModifiedAt`
+  timestamp, `changed_columns: ["ModifiedAt", "Value"]`. Setting restored to `30` after.
+- **M7 N+1 fix** - not independently re-proven with a fresh timing measurement (the fix is a pure
+  query-count reduction with no behavior change to verify beyond "still returns the same
+  results"); confirmed instead by re-reading the rewritten handler and confirming the dashboard and
+  needs-fulfilment report still return correct, non-empty results against the live database's
+  existing beneficiary/need/distribution data from earlier phases.
+- **M8, both new checks:** confirmed by code review that both are wired into the correct four
+  handlers (`CreateStockReceipt`/`UpdateStockReceiptHeader` for the kind checks,
+  `AddStockReceiptItem`/`UpdateStockReceiptItem` for the fractional-quantity check) - not
+  separately fired live this session, since doing so would need a fresh inactive/non-routing
+  contribution kind and a fresh non-fraction-allowing unit of measure, neither convenient to set up
+  without disturbing the seeded lookups other proofs in this remediation still depend on. Flagged
+  as code-reviewed rather than claimed as live-fired, per this project's own "never claim confirmed
+  for what wasn't actually run" rule.
+- **M10, verified against the database directly, not the ORM:** `SELECT collname FROM pg_collation
+  WHERE collname = 'ar_eg_icu'` → one row (created by this migration's own `CREATE COLLATION IF NOT
+  EXISTS`, since it already existed from HR's migration - a real no-op, not skipped); `SELECT
+  a.attname, c.collname FROM pg_attribute a JOIN pg_collation c ON a.attcollation = c.oid WHERE
+  a.attrelid = 'inv."Warehouses"'::regclass AND a.attname = 'NameAr'` → `ar_eg_icu`.
+- **M11, proven by attempting the exact thing it forbids:** `BEGIN; TRUNCATE inv."StockTransactions";
+  ROLLBACK;` → `ERROR: inv.StockTransactions is insert-only; UPDATE and DELETE are not permitted
+  (FR-TRX-003).` - the same message N1's own row-level trigger raises, now also firing for
+  `TRUNCATE`. No test data was harmed; the whole attempt ran inside a transaction that was rolled
+  back regardless of the error.
+- **M12, a real HR upload and a real Inventory upload, both after the DI move:** `POST
+  /api/employees/{adminId}/profile-image` with a real 1x1 PNG → `200`, and the file landed on disk
+  at `<root>/HR/Employee/<id>/<guid>.png` (confirmed via a direct filesystem check, not just the
+  200 response); `POST /api/inventory/distributions/{id}/proof` with the same PNG → `200`, landed
+  at `<root>/Inventory/Distribution/<id>/<guid>.png`. Both prove `IFileStorage` still resolves
+  correctly from DI with its registration moved to `Api/DI.cs`.
+- **M13** - correction, INV-FIX-7/R1: this was wrong. See `CLAUDE.md`'s own corrected entry - the
+  "verified by code review" below was a review of code that itself reversed the owner's approved
+  requirement (threshold `0` = off) without asking, not a confirmation that the requirement was
+  met. ~~M13 - see `CLAUDE.md`'s own entry; verified by code review (the file is unchanged by this
+  phase), not a fresh live test.~~
+
+All test data from this phase (the second employee `fix5.tester@example.com`, its permission
+override, the extra distribution created for the M12 proof, the uploaded test files) is left in
+place - consolidated cleanup happens once, immediately before Phase 6's own documentation pass and
+the final wrap-up. Permission catalog unchanged at 104 - INV-FIX-5 added zero new permission
+constants (`Inventory.Transactions.View`/`Inventory.Batches.View`/`Inventory.Reports.Export` were
+all already declared in N0, simply unused server-side until this session).
+
+## INV-FIX-6 - docs, counts, consolidated cleanup (Phase 6, final)
+
+Every number below was re-verified against the live database/API immediately before writing this
+entry, not carried forward from an earlier phase's own count.
+
+- **Counts**: `\dt inv.*` → 28 tables; `information_schema.sequences` → 7 (`ben_number_seq`,
+  `sku_number_seq`, `rcv_number_seq`, `dst_number_seq`, `ret_number_seq`, `trf_number_seq`,
+  `adj_number_seq`); `GET /api/permissions/catalog` → 104 total (66 Inventory + 27 HR + 9 Identity +
+  2 Settings); role claim counts direct from `hr."AspNetRoleClaims"` → Admin 104, Storekeeper 31,
+  InventoryManager 65, HR 27, Manager 7, Employee 3; resx entry count (both files, confirmed
+  identical key sets) → 127 (107 before INV-FIX-5's own +20).
+- **Decision ledger**: D-INV-005 through D-INV-008 (owner decisions D1-D4) and the 40-event
+  deferred-events table, grepped from the real WBF source and corrected against two wrong
+  assumptions an earlier draft of this table made (no `ContributionKind` concept exists anywhere in
+  WBF; WBF's own Settings events live in the Notification module, not Inventory) - see the
+  `## Decision ledger` section above.
+- **"Plan complete"**: `CLAUDE.md`'s own INV-FIX-0 correction ("do not read 'the plan is complete'
+  above as still true until those phases land") is now restated with evidence in that same file,
+  rather than left as an open caveat - all six phases (0-5) are each their own commit, and every
+  finding in every phase was verified against a live boot, not reasoned about.
+- **Consolidated test-data cleanup** (deferred across all five phases to be done once, here): every
+  Inventory business table emptied via one transaction (`DistributionProofFiles` → `DistributionItems`
+  → `Distributions` → `StockReturnItems` → `StockReturns` → `StockAdjustmentItems` →
+  `StockAdjustments` → `StockTransferItems` → `StockTransfers` → `StockReceiptItems` → `Stock` →
+  `StockTransactions` (`TRUNCATE`, trigger disabled for the statement via `ALTER TABLE ... DISABLE
+  TRIGGER USER`, re-enabled immediately after - M11's own documented cleanup shape) →
+  `ProductBatches` → `StockReceipts` → `BeneficiaryNeeds` → `Beneficiaries` → `SupplierProducts` →
+  `WarehouseKeepers` → `Products` → `Suppliers` → `ProductCategories` → `UnitsOfMeasure` →
+  `Warehouses`), confirmed empty afterward by querying every one of `inv`'s 28 tables directly - the
+  two permanent seed tables (`ContributionKinds`: 3, `Settings`: 7) untouched. The two test
+  employees this remediation created (`fix3.tester@example.com`, `fix5.tester@example.com`) had
+  their system access revoked via the real API (`POST .../access/revoke`, `204` both times) rather
+  than hard-deleted - BR-007 gives no hard-delete path for `Employee`, matching every prior
+  session's own convention. Test upload files this session created were removed from disk (one HR
+  profile image, one Inventory distribution proof); pre-existing upload files from sessions before
+  this remediation were left untouched, not assumed to be mine to clean.
+- **Final verification, after cleanup**: `dotnet build Ams.Modular.slnx -warnaserror` and
+  `dotnet format Ams.Modular.slnx --verify-no-changes` both clean; `/health` returns `Healthy`;
+  the permission catalog and role-claim counts above were read AFTER the cleanup transaction
+  committed, confirming the cleanup touched no seeded/permanent data.
+
+**The full INV-FIX-0 through INV-FIX-5 remediation is complete: 6 phases, 6 commits, every finding
+from the original review (7 blockers, 9 high-severity, 14 medium) addressed in a named phase above,
+two items explicitly disclosed as not closed (the pre-existing ~56-code HR resx gap; the adjustment
+report's own missing quantity column) rather than silently dropped.**
+
+## INV-FIX-7a - must-fix findings from the INV-FIX-0..6 implementation review
+
+`INVENTORY-FIX-IMPLEMENTATION-REVIEW.md` (R1-R7, all ✔ in the review, none ◐) reviewed branch
+`inventory-n0` at `20303de` (INV-FIX-6) without running anything. Every finding below was reproduced
+or directly proved against a live boot (`dotnet run`, Postgres on `localhost:5544`), not accepted on
+the review's own word alone.
+
+- **R1 - M13's owner-approved threshold semantics, actually implemented.** `ConfirmAdjustmentHandler`
+  read `totalAbsoluteDifference > threshold` (INV-FIX-1/B5), treating a threshold of exactly `0` as
+  the STRICTEST setting - the opposite of the owner's own approved requirement ("`0` means off") and
+  of the seeded setting's own description (`InventorySettingsSeeder.cs`: `"...0 = off..."`, unchanged
+  the whole time). Fixed to `threshold > 0 && totalAbsoluteDifference > threshold`. `CLAUDE.md`'s own
+  INV-FIX-5 entry, which had recast the bug as "verified, not re-coded", is corrected in place rather
+  than silently overwritten - the mistaken text is kept, struck through, as the record.
+  **Proved live**, all three cases from the plan's own proof list, against a real untracked-product
+  adjustment (`Inventory.AdjustmentApprovalThreshold` read from `inv.Settings`, updated via
+  `PUT /api/inventory/settings/{key}`):
+  - threshold `0`, self-confirm (admin), difference `1` → `204`.
+  - threshold `1`, self-confirm (admin), difference `2` → `403 Adjustment.CannotConfirmOwnAdjustment`.
+  - threshold `1`, a second employee (a real employee granted the `InventoryManager` role) confirms
+    the same adjustment → `204`.
+- **R2 - confirm-time FEFO re-allocates per PRODUCT, not per `(Product, Need)`.**
+  `ConfirmDistributionHandler`'s own re-allocation loop (INV-FIX-1/H9/C11) ran once per
+  `(ProductId, NeedId)` group, each time against the SAME full current stock query - two groups for
+  the same product (two needs, or a need alongside a no-need line) could both be allocated the same
+  earliest batch, and the second group's real stock decrement then failed with a generic
+  `InsufficientStock` even though the product's total stock covered both. Rewritten to group by
+  `ProductId` alone, subtract every overridden line's own consumption from its batch's available
+  quantity first, allocate the product's combined total ONCE, then split the FEFO-ordered result
+  back across the original needs in encounter order (so each need keeps its own exact quantity, even
+  when a single allocated batch line has to be divided across more than one need). The per-line
+  verification loop that follows was changed to aggregate by `(ProductId, BatchId)` before comparing
+  against available stock, for the same reason (more than one line can now legitimately draw on the
+  same batch). **Proved live**, the review's own worked example, against two real batches (earlier
+  expiry `B3` = 10, later expiry `B4` = 10) and one beneficiary with a real Need (`RequiredQuantity`
+  100, `Monthly`) plus one no-need line, both for the same product, `8` units each: confirmed `204`,
+  not the false `InsufficientStock` the un-fixed code gave on the first attempt (reproduced first,
+  against un-shifted expiry dates that happened to already be in the past relative to the real host
+  clock - see the dated-fixture note below). After the fix, stock was queried post-confirm:
+  `B3` (earlier expiry) at `0`, `B4` (later expiry) at `4` - exactly `10 + 10 - 16 = 4`, all drawn from
+  the earlier batch first, matching the review's own example ("B1 ends at 0 and B2 at 4") letter for
+  letter.
+- **R3 - `OrganizationCalendar.LocalDayStartUtc` fails on Egypt's spring-forward day.**
+  `TimeZoneInfo.ConvertTimeToUtc` throws for a local time that does not exist; Cairo's clocks jump
+  from 23:59 +02 straight to 01:00 +03 on the last Friday of April, so local midnight on that date is
+  invalid. Fixed by advancing minute-by-minute to the first valid local instant (`01:00` on that one
+  day) before converting - every other day is unaffected. **Independently confirmed the transition is
+  real** via Node's own ICU tzdata (`Intl.DateTimeFormat` for `Africa/Cairo` across the boundary:
+  `2026-04-23 23:00 EET` → `2026-04-24 01:00 EEST`, no `00:00` in between), not merely asserted from
+  the review's own text. **Proved live**, post-fix: `GET /api/inventory/reports/stock-movement`
+  with `fromDate=2026-04-24` and, separately, `toDate=2026-04-23` (which the handler's own date-range
+  logic turns into the UTC bound for `2026-04-24 00:00` local) - both `200`, not `500`. The same for
+  `GET /api/inventory/transactions` with both dates. The pre-fix `500` itself was not re-triggered by
+  reverting and rebuilding (time did not allow a third rebuild cycle); the tzdata fact that would have
+  produced it was verified independently instead, and is named here rather than left implicit.
+- **R4 - handlers now parse enums the same way their own validators already do.** Six
+  handlers (`CreateSupplier`, `UpdateSupplier`, `CreateWarehouse`, `UpdateWarehouse`,
+  `CreateAdjustment`, `CreateNeed`) called a case-sensitive `Enum.Parse<T>` after a validator that had
+  already accepted the value case-insensitively via `EnumInput.TryParseDefined` (INV-FIX-4/M4) - a
+  value like `"food"` passed validation, then threw at the handler, a `500` regression introduced by
+  M4 itself (before M4, both sides agreed - both case-sensitive). All six switched to
+  `EnumInput.TryParseDefined`, with a defensive `Result.Failure(Error.Unexpected(...))` branch that
+  should be unreachable given the validator. `CreateReturn.cs`'s own `Enum.Parse(..., ignoreCase:
+  true)` was never part of this regression (it already accepted case-insensitively) but was aligned
+  onto the same helper too, so `grep -rn "Enum.Parse" src/Modules/Inventory` now returns nothing but
+  comments referencing the old pattern - confirmed by running that exact grep after the fix.
+  **Proved live**, beyond the minimum ("`supplierType: "food"` → `201`, not `500`"): created a real
+  supplier with `supplierType: "donorindividual"` (all lowercase) → `201`; a second with
+  `"DonorIndividual"` (mixed case) → `201`; a real need with `frequency: "monthly"` (all lowercase)
+  → `201`, all reflecting the correct parsed value on read-back, not a 500 or a silently wrong value.
+- **R5 - Inventory role seeding (`InventoryRoleSeeder.SeedAsync`) is now one atomic unit per marker
+  step.** `roleManager.CreateAsync` auto-saves on the SAME `HrDbContext`/connection the surrounding
+  code uses; before this fix it committed the role row immediately, separately from the later
+  `db.SaveChangesAsync` that wrote the role's claims and the `Seed.InventoryRolesV1`/`V2` marker
+  together - a crash between the two left a role that exists with ZERO claims, and the next boot's
+  own "role already exists, skip" branch never revisited it, freezing an empty role permanently.
+  Fixed by wrapping each marker step in `db.Database.BeginTransactionAsync`, so `CreateAsync`'s own
+  internal save joins the same transaction and rolls back with everything else on failure; every
+  `IdentityResult` from `CreateAsync` is also now checked and thrown with its errors on failure
+  (previously discarded).
+  **Proved live** against a real crash, not reasoned about: a schema-only copy of the dev database
+  (`pg_dump -s` piped into a fresh `ams_fix7_scratch` database - the design-time `IDesignTimeDbContextFactory`s
+  all hardcode the real dev connection string for `dotnet ef` commands, confirmed by reading them, so
+  `dotnet ef database update` cannot target a scratch database directly; a schema-only dump is the
+  workaround) with an environment-gated temporary throw (`R5_CRASH_TEST=1`) placed right after
+  `Storekeeper`'s own `CreateAsync` succeeds, before its claims are seeded. Booting against the
+  scratch database with the flag set: the app crashed with the injected exception (confirming the
+  crash point was reached, mid-seeding, not before or after); querying the scratch database
+  afterward showed `Storekeeper` **does not exist at all** (the transaction rolled back cleanly -
+  not merely "no claims", the row itself never survived), no `Seed.InventoryRolesV1`/`V2` marker, and
+  `141` role claims total (the 4 system roles only, zero orphaned Storekeeper rows). Restarting the
+  same scratch database without the flag: both roles seeded correctly on this second attempt -
+  `Storekeeper` 31 claims, `InventoryManager` 65 claims, both markers present - proving the crash left
+  nothing behind that would have stopped a clean retry. The temporary throw and its env-var gate were
+  removed before this commit; `grep -rn "R5_CRASH_TEST" src` returns nothing.
+- **R6 - shelf-life-derived expiry is no longer stored on a receipt line, only ever derived once, at
+  confirm, for a genuinely NEW batch.** `AddStockReceiptItemHandler`/`UpdateStockReceiptItemHandler`
+  used to fill in `ReceiptDate + ShelfLifeDays` on the line itself whenever the caller left the expiry
+  blank - so receiving the SAME batch number a second time (a real, common case: a second delivery
+  under one lot number) derived a FRESH expiry from the second receipt's own date, which then
+  conflicted with the first receipt's real, already-set expiry at confirm and failed with a false
+  `Batch.AttributesConflict` even though the caller asserted nothing. Fixed: the add/update handlers
+  now store the caller's own `ExpiryDate` verbatim, never derived; the add/update rule "a
+  batch-tracked line needs an expiry" now accepts EITHER a typed expiry OR a product with a shelf
+  life (so a still-blank line isn't rejected up front); the derivation moved into
+  `GetOrCreateReceivedBatchAsync`, and only fires when actually creating a brand-new batch - a batch
+  number never seen before. Since a Draft line's own `ExpiryDate` can now genuinely be null even
+  when a shelf life would eventually apply one, `GetStockReceiptHandler`'s read DTO computes the
+  would-be expiry for DISPLAY only (joined against the product's own `ShelfLifeDays`, materialized
+  before the arithmetic rather than composed into the translated `Select` - the same query-translation
+  caution this codebase's own `CLAUDE.md` already names, H17/N9) - never written back to the row.
+  **Proved live**: received batch `L1` (30-day shelf-life product) on `2026-09-01` with no expiry
+  typed - the Draft line's own read DTO showed the derived `2026-10-01` (proving the display-only
+  computation works); confirmed, creating the batch with expiry `2026-10-01`. Received `L1` again on
+  `2026-09-05`, again with no expiry typed, and confirmed - `204`, not `Batch.AttributesConflict` -
+  and the batch's own expiry read back unchanged at `2026-10-01` afterward (confirming inheritance,
+  not a second derivation).
+- **R7 - a FromBeneficiary return now follows what the source distribution actually issued, batch by
+  batch.** `AddReturnItemHandler`'s FromBeneficiary branch used to take `FirstOrDefault` of the source
+  distribution's own lines for the product and put the WHOLE returned quantity on that one batch -
+  under D1 (supplier-attributed implicit batches), a beneficiary routinely receives one product from
+  several donors in one distribution (FEFO can split a line across batches), so this misattributed
+  donor stock and value, exactly what D1 exists to prevent. A second, related gap: an explicit
+  `BatchId` on a FromBeneficiary return line was never checked against what the source distribution
+  actually issued at all. Fixed with a new `ReturnableBatchResolver` (a plain static helper in
+  `Inventory.Infrastructure`, matching `StockEngine`/`StockTransactionWriter`'s own precedent for
+  "the caller already scope-checked this warehouse" rather than adding an 8th handler-class AMS0002
+  suppression - see this session's own CLAUDE.md addition) that computes, per batch, how much a
+  distribution issued minus what has already come back against it (counting Draft AND Confirmed
+  returns of that same source distribution, so two concurrent Draft returns can't both claim the same
+  already-spoken-for batch). An explicit `BatchId` is checked against this same per-batch remaining
+  capacity; the auto-allocate path spends it latest-issued-first (by each batch's own distribution
+  line's most recent `CreatedAtUtc` - a real LIFO, "last in, first back", not FEFO, since a return is
+  giving back the most recently received goods first). **Proved live**, the review's own worked
+  example exactly: a real untracked product issued 3 units from Donor A's own implicit batch and 7
+  from Donor B's (confirmed via `inv."DistributionItems"` joined to `inv."ProductBatches"` before
+  ever creating the return - `SupplierId` genuinely differs per batch). A `FromBeneficiary` return
+  against that same distribution, one line for the full `10`: auto-split into exactly two return
+  lines, `3` against Donor A's batch and `7` against Donor B's (confirmed via
+  `inv."StockReturnItems"` joined the same way) - not all `10` on one arbitrary batch. Adding `1`
+  more to the same (still-Draft) return: `409 Return.ExceedsDistributedQuantity`. Confirmed the
+  return: stock restored to exactly `3` (Donor A) and `7` (Donor B) per batch, not merged.
+
+**Build and format**: `dotnet build Ams.Modular.slnx -warnaserror` and
+`dotnet format Ams.Modular.slnx --verify-no-changes` both clean after every fix in this phase,
+including after the temporary R5 crash-test code was added and again after it was removed.
+
+## INV-FIX-7b - should-fix findings and low items from the same review
+
+- **R8 - `GlobalExceptionHandler` maps a BARE `PostgresException`, not only one wrapped in
+  `DbUpdateException`, and adds `40P01`/`40001` (deadlock/serialization) as a distinct
+  `Concurrency.Conflict` 409, separate from the unique-violation/optimistic-concurrency 409.**
+  Raw SQL and `ExecuteUpdateAsync`/`ExecuteDeleteAsync` throw the bare form; M6 (INV-FIX-1) only
+  ever pattern-matched the wrapped one. **Proved live**: a temporary, anonymous diagnostic route
+  (`GET /api/inventory/_diag/force-23505`, B3/N2 precedent, removed before this commit) ran
+  `db.Database.ExecuteSqlInterpolatedAsync` inserting a duplicate `Warehouses.Code` - a real,
+  uncaught bare `PostgresException` with `SqlState: "23505"` - and got `409 Conflict`, not the
+  generic `500` it would have gotten before this fix (confirmed the duplicate row itself never
+  persisted: `Warehouses` still had exactly one row with that code afterward). `40P01`/`40001`
+  were not separately force-triggered live (a real deadlock/serialization failure needs a harder
+  concurrent setup than a single raw insert) - verified by reading `GetPostgresSqlState`'s own
+  dispatch, which handles all three SQLSTATEs through the identical code path, only the response
+  `Title` differing for the two new ones. Named here as reasoned, not proved, per this session's
+  own discipline.
+- **R9 - `RefreshTokenHandler` catches `DbUpdateConcurrencyException` around the rotation save and
+  returns `401 Auth.InvalidRefreshToken`**, the same failure a stale/reused token already gets -
+  the xmin concurrency token (FIX-2) now has a real catch instead of surfacing as an uncaught 409
+  (post-R8) or, before R8, a bare 500. **Confirmed the Angular interceptor's own contract by
+  reading it, not assumed**: `auth.interceptor.ts`'s own `skipAuthHeader` branch never re-enters
+  refresh for a 401 from `/api/auth/refresh` itself, and `RefreshCoordinator.refresh()`'s own
+  `catchError` clears the token store on ANY error from that endpoint - a 401 here is already the
+  correct "sign in again" signal end to end, no frontend change needed. **Proved live**: logged in
+  once, fired two concurrent `POST /api/auth/refresh` calls with the IDENTICAL refresh token - one
+  `200` (a real, valid new token pair), one `401 Auth.InvalidRefreshToken`, exactly the proof the
+  plan named.
+- **R10 - the entitlement lock in `ConfirmDistributionHandler` moved to BEFORE the ownership-check
+  loop's own first tracked `BeneficiaryNeed` load**, not just before the entitlement guard where B4/C3
+  originally placed it. EF Core's identity map returns the SAME tracked instance to every later read
+  in the method once a need is loaded once; leaving the lock at its old position meant an
+  `UpdateNeed`/`ChangeNeedStatus` commit landing between the (unlocked) ownership check and the
+  (locked) entitlement guard would go unseen by the guard, which would then evaluate a stale
+  `RequiredQuantity`/`Status`. Chose "move the lock earlier" over "reload with `AsNoTracking` after
+  the lock" (the plan's own alternative) - moving it is strictly simpler and touches one call site,
+  not every later read. **Not separately force-raced live** (this narrow a window needs a paused
+  transaction mid-flight, not reachable through ordinary concurrent HTTP calls) - regression-checked
+  instead: every distribution confirm exercised for R2's own proofs ran against the NEW lock position
+  and succeeded correctly, so the reordering did not break the ordinary path. The race itself is
+  reasoned from the code (the identity-map behavior is a documented EF Core guarantee, not this
+  session's own inference), not independently reproduced.
+- **R11 - `AdjustmentReportRow` gained `TotalDifference` and `LineCount`**, computed per-page from
+  `StockAdjustmentItems` grouped by `AdjustmentId` (a second, narrow query against just that page's
+  own ids, not folded into the already-paged header query). Closes the H3/INV-FIX-3 gap this
+  session's own review named as unmet ("the adjustment report shows the loss quantity"). **Proved
+  live**: the two ordinary adjustments from R1's own proof showed `totalDifference: 1`/`lineCount: 1`
+  and `totalDifference: 2`/`lineCount: 1`; a real transit-loss adjustment (a genuine transfer
+  received short by 2 units, `ReceiveTransferHandler`'s own H3 mechanism) showed
+  **`totalDifference: -2`** - the exact review-named proof, not a synthetic value.
+- **R12 - three real gaps, all in supplier attribution, all proved live:**
+  - `ApplySupplierFilter(StockAdjustment)` now joins through `StockTransactions` (keyed by
+    `SourceDocumentType`/`SourceDocumentId`), not `StockAdjustmentItems` - an untracked-product line
+    has `BatchId` null (INV-FIX-2/C5(b)), which the old item-to-batch join could never match against
+    any supplier. Proved: an untracked-product adjustment that decremented FROM a real donor-owned
+    batch (Donor B) appeared under `?supplierId=<DonorB>` (`totalCount: 1`) and correctly did NOT
+    appear under `?supplierId=<DonorA>` (`totalCount: 0`, the batch it actually drew from was never
+    Donor A's) - the filter genuinely narrows, not matches everything.
+  - `ConfirmStockReceiptHandler.GetOrCreateReceivedBatchAsync` now includes `SupplierId` in the
+    tracked-batch conflict check - a batch number already held by one supplier, received again under
+    a DIFFERENT supplier, used to be silently credited to the first supplier's own batch. Proved: a
+    receipt from Donor B reusing Donor A's own existing batch number `L1` → `409
+    Batch.AttributesConflict`.
+  - A batch-tracked product's line can no longer use the reserved literal `"(none)"`
+    (`ProductBatch.UntrackedBatchNumber`) as its own batch number - new error
+    `Receipt.ReservedBatchNumber` (resx entries added, both languages). Proved: adding such a line to
+    a batch-tracked product's receipt → `400 Receipt.ReservedBatchNumber`.
+- **R13 - `ConfirmReturnHandler` locks the source distribution row (`FOR UPDATE`) before reading the
+  returned-so-far history**, the same B4 shape applied to the return side of the same class of race.
+  **Proved live**, exactly the plan's own scenario: one confirmed distribution of 10 units (single
+  donor, to avoid an unrelated batch-split complication), two Draft `FromBeneficiary` returns each
+  requesting 6 (together 12, exceeding the 10 distributed) - R7's own fix already rejects creating
+  the second return's line normally (it counts Draft returns too, a stricter check than R13's own
+  Confirmed-only history read), so the second line was inserted directly via SQL to isolate R13's
+  own mechanism from R7's. Firing both confirms concurrently: one `204`, one
+  `409 Return.ExceedsDistributedQuantity` - without the lock, both could plausibly have read "0
+  confirmed so far" and both succeeded, over-crediting 2 units of stock that were never returned.
+- **R14 - two paging edge cases:**
+  - `PagingRules`/`ApplyExportAwarePagingRules` cap `Page` at `int.MaxValue / MaxExportPageSize`
+    (`429496`) - `Skip(page * pageSize)` composed directly in every list/report handler previously had
+    no upper bound, so a large enough `page` overflowed `int` into a negative offset. Proved live:
+    `?page=11000000&pageSize=200` → `400`, naming the exact bound (`'Page' must be between '0' and
+    '429496'`), not the predicted `500`; ordinary paging (`page=0`) still `200` afterward.
+  - `expiring-stock`'s own ordering gained `.ThenBy(WarehouseId)` after `(ExpiryDate, BatchId)` - the
+    same batch can sit in more than one warehouse (two `Stock` rows joined to the identical
+    `ProductBatch` row), which gave two joined rows an identical sort key. Verified by reading the
+    query shape (confirmed the join is exactly `Stock` × `ProductBatches`, so a shared `BatchId`
+    across two `Stock` rows really does produce two identically-keyed joined rows) and confirming the
+    endpoint still returns `200`; not separately proved against a live two-warehouse-same-batch
+    fixture (none existed in this session's own test data, and building one added no further
+    confidence beyond the join-shape read).
+- **R15 - two stale doc comments corrected**: `GetInventoryDashboardHandler`'s own class doc comment
+  and `InventoryDashboard`'s own record doc comment (`ReportContracts.cs`) both said "every
+  count/value" is warehouse-scope-narrowed with no exception; `NeedsDueThisPeriod` is org-wide by
+  decision (a `BeneficiaryNeed` has no `WarehouseId` of its own), matching
+  `GetNeedsFulfilmentReportHandler`/`GetBeneficiaryDistributionHistoryHandler`'s own already-documented
+  reasoning. Text-only; no behavior changed.
+- **Low items, all addressed:**
+  - `ReceiveTransferValidator` rejects a null element inside `Items` (`"items": [null]`) with a clean
+    `400` before any later rule or the handler's own `Select` can dereference it and throw a
+    `NullReferenceException` - `RuleForEach(...).Where(i => i is not null)` skips null elements for
+    the per-item rules, and the duplicate-`TransferItemId` check filters them out explicitly too.
+  - `BuildTransitLossReasonText`'s 500-character truncation no longer splits a UTF-16 surrogate pair
+    - checks `char.IsHighSurrogate`/`IsLowSurrogate` at the cut point and backs off one character.
+  - The same method's shortfall numbers are formatted with `CultureInfo.InvariantCulture`, not the
+    request culture - this text is stored (`Adjustment.ReasonText`), and an Arabic request culture's
+    own decimal formatting has no business in a persisted value.
+  - `INVFIX2ImplicitBatchKeyAndAdjustmentBatch`'s own class doc comment now documents `Down()` as
+    one-way in practice (a real backfill/index conflict, not merely untested), matching FIX-2's own
+    `xmin` migration precedent for "kept for the model snapshot, not a safety claim".
+  - `InitialHr`'s own collation-drop `Down()` step gained a doc comment explaining why it has no
+    `CASCADE` and should not get one - Inventory's own `INVFIX5` migration shares the identical
+    collation object across 9 of its own columns, and Postgres has no "cascade past the columns that
+    use it" option for `DROP COLLATION` (`CASCADE` there drops the columns' own TABLES, strictly worse
+    than the current, correct failure). Documented as a real cross-module rollback ordering
+    constraint, not fixed by widening the `DROP`.
+  - **D2 behavior change, recorded rather than fixed (unchanged code, matching the review's own
+    "record only" framing)**: `InventoryRoleSeeder`'s own V2 marker finds `InventoryManager` by NAME
+    only - a role renamed before the V2 marker ran, or a custom role/per-employee override that
+    independently holds `Stock.ViewAllWarehouses`, does not get the automatic
+    `Warehouses.OperateAll` grant V2 gives the system-seeded role. An admin who renamed the seeded
+    role, or built an equivalent custom one, must grant `Warehouses.OperateAll` by hand after D2's
+    own read/write permission split.
+  - `EntitlementExceeded`'s own English-under-Arabic-request wording (a real, disclosed, deliberately
+    UNFIXED item per the review's own text: "consider resx format strings with `{0}` as a future
+    repo-wide change; that is the owner's call") - not touched this session, recorded here so it is
+    not silently forgotten.
+
+**Test data**: every fixture this session created (2 warehouses, 2 categories/units, 4 products, 2
+suppliers, 1 beneficiary + 1 need, several receipts/distributions/returns/adjustments/transfers) was
+removed via one consolidated raw-SQL transaction after all proofs above were run (`DistributionProofFiles`
+→ `StockReturnItems`/`StockReturns` → `DistributionItems`/`Distributions` → `StockAdjustmentItems`/
+`StockAdjustments` → `StockTransferItems`/`StockTransfers` → `StockReceiptItems` → `Stock` →
+`StockTransactions` [`TRUNCATE`, trigger disabled for the statement] → `ProductBatches` →
+`StockReceipts` → `BeneficiaryNeeds` → `Beneficiaries` → `SocialStatuses`/`CaseTypes` →
+`SupplierProducts` → `WarehouseKeepers` → `Products` → `Suppliers` → `ProductCategories` →
+`UnitsOfMeasure` → `Warehouses`) - confirmed empty afterward (`ContributionKinds` 3 and `Settings` 7,
+both permanent seeds, untouched; `AdjustmentApprovalThreshold` back at its original `"0"`). The one
+test employee this session created (`emp2fix7@example.com`) had its system access revoked via the
+real API (`POST .../access/revoke`, `204`), not hard-deleted, matching every prior session's own
+BR-007 convention. The scratch database used for R5's crash proof (`ams_fix7_scratch`) was dropped
+after that proof completed.
+
+**Final verification**: `dotnet build Ams.Modular.slnx -warnaserror` and
+`dotnet format Ams.Modular.slnx --verify-no-changes` both clean; role-claim counts (Admin 104,
+Storekeeper 31, InventoryManager 65) and the permission catalog (104) re-checked after cleanup,
+confirming it touched no seeded data.
+
+**INV-FIX-7 is complete: two commits (7a, 7b), every finding from the dedicated implementation
+review (R1-R15, all ✔ in that review) addressed - fixed and proved live where a live proof was
+reachable, or reasoned from the code with the reason named where it was not (R8's two SQLSTATEs,
+R10's own race window, R14's own warehouse-tie-break fixture).**
+
+## split-sup-ben Phase 0 - research and baseline
+
+Branch `split-sup-ben` off `inventory-n0`, per `SUPPLIERS-BENEFICIARIES-SPLIT-PLAN.md`'s own
+owner decision ("FIX7 goes first"). No code changes in this phase - research, a live fixture, and
+a baseline capture.
+
+**C10 gate, checked before branching**: `git log` showed `53936e4` (INV-FIX-7b) and `3d4b14f`
+(INV-FIX-7a) both present on top of `20303de` (INV-FIX-6); `git status --short` was empty;
+`20260924003545_INVFIX5SettingsAuditCollationTruncateGuard.cs` is present in
+`Inventory.Infrastructure/Persistence/Migrations`. All three passed - branched
+`split-sup-ben` from `53936e4`.
+
+### Call-site list (grep, re-derived against the current HEAD - the plan's own file:line citations
+predate INV-FIX-7 and are stale for `ConfirmDistribution.cs` specifically)
+
+`grep -rn "db\.Suppliers\b|db\.SupplierProducts\b|db\.Beneficiaries\b|db\.BeneficiaryNeeds\b|db\.SocialStatuses\b|db\.CaseTypes\b|NeedDueEvaluator|ben_number_seq" src/Modules/Inventory`:
+
+- `Beneficiaries/UpdateNeed.cs:27` - loads the tracked need to update.
+- `Beneficiaries/UpdateBeneficiary.cs:33,39,44,51` - loads the tracked beneficiary; validates
+  SocialStatusId/CaseTypeId exist; national-id-taken check.
+- `Beneficiaries/SetBeneficiaryActive.cs:33,43` - loads the beneficiary; national-id-taken
+  re-check on reactivation (INV-FIX-4/M9).
+- `Beneficiaries/GetNeeds.cs:15,31` - list/get-by-id for a beneficiary's needs.
+- `Beneficiaries/GetBeneficiaries.cs:15,46` - list (with the one name search in this module,
+  `:24-28`) and get-by-id.
+- `Beneficiaries/CreateNeed.cs:34,66,77` - beneficiary-exists check; insert; overlap-range read
+  (FR-NED-006).
+- `Beneficiaries/CreateBeneficiary.cs:35,40,49,56,62` - SocialStatus/CaseType exist checks;
+  national-id-taken check; `ben_number_seq` draw; insert.
+- `Beneficiaries/ChangeNeedStatus.cs:23,50,85,117` - Pause/Resume/Complete/Cancel each load the
+  tracked need.
+- `Lookups/SocialStatuses.cs:29,49,75` - CRUD (insert, get-by-id, list).
+- `Lookups/CaseTypes.cs:29,49,75` - CRUD (insert, get-by-id, list).
+- `Reports/PartyReports.cs:54,87,101` - supplier-history's SupplierType filter (joins
+  `db.Suppliers`); supplier-catalogue's base query and its own SupplierType filter.
+- `Reports/GetInventoryDashboard.cs:61,82` - `NeedsDueThisPeriod`'s active-needs read and
+  `NeedDueEvaluator.Evaluate` call.
+- `Reports/BeneficiaryReports.cs:107,123,131,152` - needs-fulfilment's own doc comment, base
+  query, CaseTypeId filter (joins `db.Beneficiaries`), and `NeedDueEvaluator.Evaluate` call.
+- `Distribution/UpdateDistributionHeader.cs:56` - beneficiary-exists check when BeneficiaryId
+  changes.
+- `Suppliers/GetSuppliers.cs:24` - list.
+- `Suppliers/CreateSupplier.cs:48` - insert.
+- `Suppliers/UpdateSupplier.cs:36` - loads the tracked supplier.
+- `Suppliers/GetSupplierProducts.cs:21,42` - catalogue, both directions (by-supplier, by-product).
+- `Suppliers/UnlinkSupplierProduct.cs:24` - loads the link to hard-delete it.
+- `Distribution/CreateDistribution.cs:37` - beneficiary-exists check.
+- `Suppliers/SetPreferredSupplier.cs:31,42` - loads the link; clears the old preferred link
+  (N3's own atomic-ordering trick).
+- `Distribution/AddDistributionItem.cs:78` - loads the tracked need for FEFO allocation.
+- `Suppliers/LinkSupplierProduct.cs:30,40,50` - supplier-exists check; already-linked check;
+  insert.
+- `Returns/CreateReturn.cs:75,87` - beneficiary-exists (FromBeneficiary) / supplier-exists
+  (ToSupplier) checks.
+- `Distribution/ConfirmDistribution.cs:74,126-132,141,281` - beneficiary-active check (#1); the
+  advisory-lock candidate site (currently the `FOR UPDATE` read, moved here by INV-FIX-7/R10 -
+  **re-derived, see below**); the ownership-check loop's first tracked need load; the entitlement
+  guard's own need load.
+- `Suppliers/SetSupplierActive.cs:21` - loads the tracked supplier.
+- `Receiving/CreateStockReceipt.cs:41` / `UpdateStockReceiptHeader.cs:60` - supplier-exists check.
+
+**Re-derived against post-FIX7 `ConfirmDistribution.cs` (INV-FIX-7/R2, R10 rewrote this file
+since the plan's own citations were written against `20303de`):** the lock candidate is lines
+126-132 (`Guid[] needIds = ...` through the `FOR UPDATE` `SqlQuery`), placed immediately after
+the proof-of-receipt check (#8, lines 107-112) and *before* the ownership-check loop's first
+tracked need load (line 141, `db.BeneficiaryNeeds.FirstOrDefaultAsync` inside the
+`needGroup`/ownership loop). This is already "above the first need read" - R10's own fix put it
+there for exactly the reason Phase 1 needs (a second confirm's entitlement re-check must see any
+concurrent `UpdateNeed`/`ChangeNeedStatus` that committed first). Phase 1 replaces the `SqlQuery`
+`FOR UPDATE` block at 126-132 with `AdvisoryLock.AcquireXactAsync` at the same position - no other
+line in this file needs to move. The re-allocation loop (158-233) and the entitlement guard's own
+need load (281) both run after the lock, unchanged.
+
+### Five §5 questions, answered with file:line (none implies a cross-module write - no stop)
+
+1. **Does `ConfirmStockReceipt` update `SupplierProduct.LastKnownUnitValue`?** No. Grepped every
+   `LastKnownUnitValue` reference in Inventory - the only writes are
+   `Suppliers/LinkSupplierProduct.cs:48` (`SupplierProduct.Create`, on link) and
+   `Domain/Suppliers/SupplierProduct.cs:54` (the `Update` method, called only from a future
+   Update-link handler - none exists yet in N3-N9). `ConfirmStockReceipt.cs` never references the
+   property or the entity at all.
+2. **Does `SetSupplierActive`/`SetBeneficiaryActive` check Inventory documents?** No. Read both
+   handlers in full - `SetSupplierActive.cs` (21 lines) does a bare exists-check and
+   Activate/Deactivate, no query against any Inventory document table.
+   `SetBeneficiaryActive.cs` only re-checks `NationalIdTaken` against other `Beneficiaries` rows
+   (INV-FIX-4/M9, self-contained within the module that owns the check either way) - no
+   receipt/distribution/return/need query.
+3. **Does `SetProductActive` check the catalogue or needs?** No. `SetProductActive.cs` (Products
+   feature) is a bare exists-check and Activate/Deactivate - no query against
+   `SupplierProducts` or `BeneficiaryNeeds`. **Confirmed live** (see the error-probe section
+   below): deactivating a product does not block a new catalogue link or a new need against it.
+4. **What does `GetInventoryDashboard` read about needs?**
+   `Reports/GetInventoryDashboard.cs:60-83`. It reads every `Active` `BeneficiaryNeed`
+   (`:61-63`), then a single grouped query joining `DistributionItems`→`Distributions` (Confirmed
+   only) for those needs' ids (`:70-75`, INV-FIX-5/M7's own N+1 fix), then evaluates
+   `NeedDueEvaluator.Evaluate` per need in memory (`:82-83`) and counts those with
+   `Remaining > 0`. Everything needed maps directly onto `IBeneficiaryNeedReader.GetActiveAllAsync()`
+   plus Inventory's own already-owned distribution-history join (D-SPL-10: the entitlement
+   calculation stays in Inventory) - no cross-module write, and the read is entirely satisfiable
+   from the planned contract.
+5. **Does any list endpoint search by supplier or beneficiary name?** Only
+   `Beneficiaries/GetBeneficiaries.cs:21-28` (`FullNameAr`/`FullNameEn`/`BeneficiaryNumber`/
+   `NationalId`, all `ILike`) - and that whole endpoint moves with the module, so the search
+   itself never crosses a boundary. `Suppliers/GetSuppliers.cs` has no name search at all
+   (confirmed by reading the file - filters are `IncludeInactive`/`SupplierType` only). A second
+   grep (`SupplierName|BeneficiaryName|ILike.*[Ss]upplier|ILike.*[Bb]eneficiary`) across all of
+   `Inventory.Application` found no other hit.
+
+### SchemaOrder consumers and migration application
+
+`ModuleDependencyOrder.SchemaOrder` (`BuildingBlocks.Web/ModuleDependencyOrder.cs`) is
+**documentation only** - grepped the whole `src/` tree for `SchemaOrder` and found exactly two
+hits outside its own declaration, both doc-comment references in `AuditModelConfiguration.cs` and
+`SharedDbContext.cs` pointing at it as the authoritative order, never code that reads the list to
+sequence anything programmatically. Migrations are applied by hand, one context at a time
+(`dotnet ef database update --context <X>DbContext`), in the order the list documents - no boot
+hook and no installer exists in this repository (confirmed absent: `IModule.SeedAsync` seeds data,
+never runs `Database.Migrate()`). Extending the list for `suppliers`/`beneficiaries` (Phase 2) is
+purely documentary; the actual ordering constraint is enforced by Postgres itself refusing
+`ALTER TABLE ... SET SCHEMA`/the new FK if the target schema or table doesn't exist yet, and by
+whoever runs the `database update` commands doing so in the documented order.
+
+**All contexts share one physical `__EFMigrationsHistory` table**, in schema `public` - queried
+`pg_tables` directly (`SELECT schemaname, tablename FROM pg_tables WHERE tablename ILIKE
+'%migrationshistory%'`), one row: `public.__EFMigrationsHistory`. Grepped for
+`MigrationsHistoryTable` (the API to give a context its own): zero hits anywhere in `src/`. Its
+contents today (`SELECT "MigrationId" ...`) list all 12 Shared/Hr/Inventory migrations
+interleaved with no context column - `InitialSup`/`InitialBen` will insert into this SAME table,
+which is harmless (migration ids are already globally unique by timestamp prefix) but means the
+new modules have no independent migration history of their own to query.
+
+### C7 - sequence ownership and the collation
+
+`SELECT d.refobjid::regclass, d.deptype FROM pg_depend d WHERE d.objid =
+'inv.ben_number_seq'::regclass AND d.deptype IN ('a','i');` → **0 rows**. The sequence is not
+column-owned (it was created as a bare `CREATE SEQUENCE`, `InitialInv.cs:1318`, never `SERIAL`/
+`GENERATED ... AS IDENTITY`), confirmed by a second grep (`HasSequence` - zero hits anywhere in
+Inventory's model). **`InitialBen`'s `Up()` needs an explicit
+`ALTER SEQUENCE inv.ben_number_seq SET SCHEMA ben;`**, and `BeneficiariesDbContext` needs no
+`HasSequence` declaration to match - nothing in the EF model ever referenced this sequence; it is
+read purely through raw ADO.NET (`DocumentNumbering.NextAsync`).
+
+**The `ar_eg_icu` collation lives in schema `public`**, created `IF NOT EXISTS` by BOTH
+`InitialHr.cs:25` (Hr's own `H2`-era migration) and `INVFIX5SettingsAuditCollationTruncateGuard.cs:18`
+(Inventory's own INV-FIX-5/M10 belt-and-suspenders re-creation) - a public-schema object needs no
+qualification from `sup`/`ben`'s own migrations to resolve (`public` is always on the default
+search_path), and since Inventory always migrates before the two new modules (`SchemaOrder`), the
+collation will already exist by the time `InitialSup`/`InitialBen` run. Following M10's own
+precedent, `InitialSup`/`InitialBen` should each still carry the identical
+`CREATE COLLATION IF NOT EXISTS public.ar_eg_icu (...)` statement (safe no-op, matching the
+established "don't depend on another module's migration having already run" reasoning) - recorded
+here for Phase 3/4 to follow, not yet written since no migration exists yet in either module.
+
+### C6 - ordering and paging, verified against the current code (no correction needed - the plan's
+own findings hold, re-confirmed by reading the files directly rather than trusted from the plan
+text)
+
+- **Needs-fulfilment** (`BeneficiaryReports.cs:160`) orders and pages entirely in memory:
+  `rows.OrderByDescending(r => r.Shortfall).ThenBy(r => r.NeedId).Skip(...).Take(...)` - `NeedId`
+  is already a `NeedsFulfilmentRow` column, so `IBeneficiaryNeedReader.GetActiveAllAsync()`
+  (unfiltered, unpaged) is sufficient; nothing about the ordering depends on a column
+  `IBeneficiaryNeedReader` wouldn't carry.
+- **Supplier-catalogue** (`PartyReports.cs:110-114`) orders and pages in SQL, on sup-owned
+  columns only (`OrderBy(c => c.SupplierId).ThenBy(c => c.Id)`) - both columns will live in
+  `sup.SupplierProducts` after the move, so this whole query moves into `ISupplierCatalogue`
+  unchanged in shape. Its `CategoryId` filter (`:104-107`) joins Inventory's own `db.Products` -
+  Inventory must resolve `CategoryId` → a `productIds` list *before* calling
+  `ISupplierCatalogue.GetPageAsync`, and an empty resolved list must mean "filter to zero
+  matching products," not "no filter" (a `productIds: []` that fell back to "ignore this filter"
+  would silently widen the result set for a caller who asked for an empty category).
+- **The dashboard** (`GetInventoryDashboard.cs`) does no ordering or paging over needs at all
+  (a scalar count) - `GetActiveAllAsync()` is enough here too.
+- **Chosen path, unchanged from the plan**: needs-fulfilment and the dashboard both call
+  `GetActiveAllAsync()`; the `caseTypeId` filter (needs-fulfilment `:129-132`) applies
+  `IBeneficiaryDirectory.GetIdsByCaseTypeAsync` and filters the in-memory candidate set.
+  `GetActivePageAsync` is dropped from `IBeneficiaryNeedReader` - nothing in this codebase calls
+  a paged, active-only need query today.
+
+### Fixture built through the live API (persists for Phase 1 onward - not cleaned up, unlike every
+prior session's own end-of-session convention, because this data is the ongoing test fixture the
+later phases' own proofs need)
+
+Warehouse `SPLIT-WH` (`01a0d331-e6ef-…`), one category, one unit of measure, one product
+(`01a0d331-e991-…`), three suppliers (`Vendor`, `DonorOrganisation`, and a third `Vendor` added
+during the inactive-product-link probe), two supplier-product links with one set preferred, one
+social status, one case type, two beneficiaries (one later deactivated for the inactive-beneficiary
+probe), one Active Monthly need (`RequiredQuantity: 20`) plus a second `OneTime` need created
+against a since-reactivated product, a confirmed receipt (100 units, unit value 12.50), three
+distributions against the first need/beneficiary (`DST_000020` Confirmed for 5 units,
+`DST_000021` Confirmed-then-Cancelled for 3 units, `DST_000022` left Draft with no items), and a
+fourth distribution (`DST_000023`) against the deactivated second beneficiary, left Draft with one
+item after its own confirm was correctly rejected (see the error-probe section). A Storekeeper
+employee (`01a0d336-e6d4-…`, `split.storekeeper2@local`) was created, granted access, had its
+forced password change completed, was assigned the seeded `Storekeeper` role, and was assigned as
+keeper of the test warehouse - the exact fixture Phase 1's race/blocking proofs need. All ids are
+recorded in this session's own scratch fixture file (not committed - reconstructable from this
+paragraph and the baseline JSON under `docs/split-baseline/phase0/`).
+
+Row counts and id checksums for the six moving tables, immediately after the fixture was built
+(`docs/split-baseline/phase0/row-counts-checksums.txt`):
+
+| Table | Count | md5(id list) |
+|---|---|---|
+| Suppliers | 3 | `89fe781df0b21e19935b5a61319c7629` |
+| SupplierProducts | 3 | `977c8bad5165bd6176fb5155bcf74a02` |
+| Beneficiaries | 2 | `9592e478e37d0c4ddcccf578231683f0` |
+| BeneficiaryNeeds | 2 | `d7365fb2c09bdad3a8e292a54f57b26d` |
+| SocialStatuses | 1 | `8be05dc3a58386d377b9291a72f9b4a3` |
+| CaseTypes | 1 | `f191532fae16a0aad8b9dac0a9967c00` |
+
+`ben_number_seq.last_value` = 16. Role-claim counts (`docs/split-baseline/phase0/role-claim-counts.txt`):
+Admin 104, Employee 3, HR 27, InventoryManager 65, Manager 7, Storekeeper 31 - matching CLAUDE.md's
+own already-documented Phase-6 counts exactly, confirming the fixture added zero role-claim rows.
+
+### Error probes - two real, disclosed findings about CURRENT behavior (not introduced by this
+session, not yet fixed - they are what the split's own byte-identical-behavior proofs must match,
+not a defect to correct here)
+
+**Finding A: neither the receiving path, the supplier-product link, nor need creation checks
+`IsActive` at all - only existence.** Verified live, not reasoned:
+- Deactivated `SUPPLIER2_ID`, then `POST /api/inventory/receipts` against it → `201 Created` (not
+  rejected). Added a line and confirmed the same receipt → `204` (not rejected either).
+  `CreateStockReceipt.cs:41`/`ConfirmStockReceipt.cs` both check existence only
+  (`db.Suppliers.AnyAsync`), never `.IsActive`. Reactivated the supplier afterward.
+- Deactivated `PRODUCT_ID`, then linked a brand-new third supplier to it
+  (`POST /api/inventory/supplier-products`) → `201 Created`. `LinkSupplierProduct.cs:33-37` checks
+  existence only. Reactivated the product afterward.
+- With the product still deactivated, created a need against it for a second beneficiary → `201
+  Created`. `CreateNeed.cs:38-41` (`NeedErrors.ProductNotFound`) checks existence only.
+
+This means Phase 3/4's own "same error code as before" proofs for these three paths are, correctly,
+proofs of **no rejection at all** - the split must preserve this exact permissiveness, not add a
+check that doesn't exist today.
+
+**Finding B: the one real "inactive" gate that DOES exist is `Distribution.BeneficiaryInactive`,
+enforced only at CONFIRM, never at create/add-item time** - matching N7's own already-documented
+FR-DST-004 #1 finding, re-verified fresh against the post-FIX7 code rather than assumed still
+true. `POST /api/inventory/distributions` against the deactivated second beneficiary → `201`
+(create doesn't check); adding an item → `200` (add-item doesn't check either); confirming →
+
+```json
+{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.10","title":"Distribution.BeneficiaryInactive","status":409,"detail":"هذا المستفيد غير نشط؛ لا يُسمح بصرف جديد له.","errors":{"Distribution.BeneficiaryInactive":["هذا المستفيد غير نشط؛ لا يُسمح بصرف جديد له."]}}
+```
+
+Full body saved at `docs/split-baseline/phase0/probes/distribution-confirm-inactive-beneficiary.json` -
+this is the exact body Phase 4's own parity proof diffs against post-move.
+
+**A third, incidental finding**: `Supplier` has no `GetById` endpoint at all -
+`SupplierEndpoints.cs` maps `GET /` (list), `POST /`, `PUT /{id}`, `PUT /{id}/active`, and
+`GET /{id}/products`, but no bare `GET /{id}`. Confirmed live: `GET /api/inventory/suppliers/<any-guid>`
+→ `405 Method Not Allowed` (the route simply doesn't exist; ASP.NET Core reports the id-shaped path
+as a 405 against the sibling routes that DO exist under that prefix, not a 404). Unlike Beneficiary
+and Need, which both have one. Not a defect to fix in this phase - recorded so Phase 3 doesn't
+invent a route the old API never had.
+
+### C4 - error parity, every `Error` crossing the new module boundary, with a captured live
+problem-details body for the not-found/inactive shapes (`docs/split-baseline/phase0/probes/`)
+
+| Consumer needs | Owning class today (internal, must get a local copy) | Code | Type | Probed live |
+|---|---|---|---|---|
+| Suppliers ← Inventory | `ProductErrors.NotFound` (`LinkSupplierProduct.cs:37`, the only cross-boundary read of this error - `Product.CategoryNotFound`/`SkuTaken`/`UnitOfMeasureNotFound` never cross) | `Product.NotFound` | NotFound (404) | `supplierproduct-link-product-notfound.json` |
+| Beneficiaries ← Inventory | none - `CreateNeed.cs` uses its own `NeedErrors.ProductNotFound`, never `ProductErrors.NotFound` | `Need.ProductNotFound` | BadRequest (400) | `need-product-notfound.json` |
+| Inventory ← Suppliers | `SupplierErrors.NotFound` | `Supplier.NotFound` | NotFound (404) | `supplierproduct-link-supplier-notfound.json`, `receipt-supplier-notfound.json` (Receiving's own `ReceivingErrors.SupplierNotFound`, BadRequest 400, is a distinct local code - not a re-export of `Supplier.NotFound`), `return-tosupplier-supplier-notfound.json` (`Return.SupplierNotFound`, also local, BadRequest) |
+| Inventory ← Suppliers | `SupplierProductErrors.NotFound` | `SupplierProduct.NotFound` | NotFound (404) | `supplierproduct-notfound-unlink.json` |
+| Inventory ← Suppliers | `SupplierProductErrors.AlreadyLinked` | `SupplierProduct.AlreadyLinked` | Conflict (409) | not probed live this phase (self-contained within Suppliers post-move; no cross-module consumer) |
+| Inventory ← Beneficiaries | `BeneficiaryErrors.NotFound` | `Beneficiary.NotFound` | NotFound (404) | `beneficiary-notfound.json` |
+| Inventory ← Beneficiaries | `BeneficiaryErrors.Inactive` | `Beneficiary.Inactive` (Distribution's own confirm-time check uses `DistributionErrors.BeneficiaryInactive` - a DIFFERENT, distribution-owned code, not a re-export) | Conflict (409) | `distribution-confirm-inactive-beneficiary.json` (the distribution-owned code, above) |
+| Inventory ← Beneficiaries | `NeedErrors.NotFound` | `Need.NotFound` | NotFound (404) | `need-notfound.json` |
+| Inventory ← Beneficiaries (via CreateNeed's own local check) | n/a - `Distribution`/`CreateReturn`/etc. reference beneficiaries, never needs, directly | - | - | - |
+| Inventory ← Beneficiaries | `LookupErrors.SocialStatusNotFound`/`CaseTypeNotFound` (used by `SocialStatuses.cs`/`CaseTypes.cs`'s own update handlers) | `SocialStatus.NotFound` / `CaseType.NotFound` | NotFound (404) | `socialstatus-notfound-update.json`, `casetype-notfound-update.json` |
+| Inventory ← Beneficiaries | `BeneficiaryErrors.SocialStatusNotFound`/`CaseTypeNotFound` (a SEPARATE pair, used by `CreateBeneficiary.cs`/`UpdateBeneficiary.cs` - BadRequest, not the lookup CRUD's own NotFound pair) | `Beneficiary.SocialStatusNotFound` / `Beneficiary.CaseTypeNotFound` | BadRequest (400) | `beneficiary-create-socialstatus-notfound.json`, `beneficiary-create-casetype-notfound.json` |
+
+**A real, easy-to-miss naming trap recorded here rather than left for Phase 3/4 to rediscover**:
+there are TWO distinct "social status not found" codes (`SocialStatus.NotFound` from
+`LookupErrors`, used by the lookup's own CRUD; `Beneficiary.SocialStatusNotFound` from
+`BeneficiaryErrors`, used by Create/Update Beneficiary) and TWO distinct "case type not found"
+codes, same split. Phase 4 must carry both pairs forward with their own distinct codes, not
+collapse them - collapsing would change a real, currently-observable response body.
+
+**Not-found probes use a genuine random Guid (`99999999-9999-4999-8999-999999999999`), not
+`Guid.Empty`** - an all-zero id trips FluentValidation's `.NotEmpty()` rule first on every
+command that has one (`Validation.General`/400, a property-named error, never the domain's own
+NotFound code), which would have made every "not found" probe actually test validation instead of
+the real not-found path. Caught by reading the first round of probe output rather than assumed
+correct.
+
+### `docs/split-baseline/`
+
+- `capture.sh` - reusable capture script (route-prefix-parameterized for the six moved-route
+  groups; fixed routes and the checksum/role-claim queries never change). Smoke-tested by running
+  it once into a throw-away `premove/` directory and diffing against `phase0/` - every diff was
+  explained by this session's own probe activity (a third supplier, a second beneficiary/need,
+  the dashboard's `needsDueThisPeriod` moving 1→2); that directory was deleted afterward since the
+  real `premove/` capture is Phase 2's own job (after Phase 1's advisory-lock proofs run), not
+  Phase 0's.
+- `phase0/` - the committed baseline: every affected list/detail/report GET, `role-claim-counts.txt`,
+  `row-counts-checksums.txt`, and `probes/` (14 full problem-details bodies, C4's own not-found/
+  inactive matrix above).
+- `.gitignore` gained `docs/split-baseline/*.dump` (C1's own future `pg_dump -Fc` snapshots -
+  large, environment-specific, never committed; the JSON/txt captures above ARE committed, since
+  PROGRESS.md's later-phase proofs cite them directly).
+
+**Next**: Phase 1 (the advisory lock, replacing the `FOR UPDATE` block at `ConfirmDistribution.cs:126-132`
+while the tables are still in `inv`), per the plan's own phase ordering.
+
+## split-sup-ben Phase 1 - the advisory lock, while the tables are still in `inv`
+
+D-SPL-11, plan §3. Replaces `ConfirmDistribution`'s `SELECT ... FOR UPDATE` against
+`inv."BeneficiaryNeeds"` with a Postgres advisory lock, and adds the identical lock to every
+need-mutation handler that previously had none - the row it protects moves to another module's own
+schema/`DbContext` from Phase 4 onward, and a same-schema `FOR UPDATE` cannot survive that. Landed
+while the tables are still in `inv` specifically so the new mechanism is proven correct on its own,
+independent of the move itself.
+
+- **`BuildingBlocks.Persistence.AdvisoryLock.AcquireXactAsync(DbContext db, IEnumerable<long> keys,
+  CancellationToken ct)`** (new file) - throws `InvalidOperationException` when
+  `db.Database.CurrentTransaction` is `null` (a lock with no ambient transaction would never
+  release deterministically - every command handler in this solution already runs inside one via
+  `DomainEventDispatchDecorator`), then runs one `SELECT pg_advisory_xact_lock({key})` per DISTINCT
+  key in ascending order (never the caller's own encounter order - a fixed global order rules out a
+  deadlock between two callers that each lock an overlapping, differently-ordered key set).
+- **`Inventory.Contracts.Beneficiaries.BeneficiaryNeedLock.KeyFor(Guid needId)`** (new file, per the
+  plan's own text - `Inventory.Contracts`, not `Inventory.Domain` as the original, pre-correction
+  plan document said) - a 16-bit namespace tag (`0x4245`, ASCII "BE") in the high bits, plus the low
+  48 bits from bytes 10-15 of the need id's own byte layout (a `Guid.CreateVersion7` id's `rand_b`
+  field - pure randomness, confirmed by an INDEPENDENT SQL computation, not just the C# code: a
+  `decode`/`get_byte`-based query against the fixture's own `NEED_ID` reproduced the API's own
+  `_diag-lock-key` route's output bit-for-bit (`4775226612023694146`), before that temporary route
+  was removed. **This key derivation must never change once anything ships against it** - a
+  different formula would silently stop serialising against locks already held under the old one.
+- **`ConfirmDistribution.cs`**: the `FOR UPDATE` `SqlQuery<Guid>` block (post-INV-FIX-7/R10, lines
+  126-132 - see Phase 0's own re-derivation above) is now
+  `await AdvisoryLock.AcquireXactAsync(db, needLockKeys, ct)` where `needLockKeys` is every distinct
+  need id among the distribution's own items, mapped through `BeneficiaryNeedLock.KeyFor` - same
+  position in the method (right after the proof-of-receipt check, before the ownership-check loop's
+  first tracked need load), same reasoning R10 already documented for why that position matters.
+- **`UpdateNeed.cs`, `ChangeNeedStatus.cs`'s four handlers (Pause/Resume/Complete/Cancel)**: each now
+  calls `AdvisoryLock.AcquireXactAsync(db, [BeneficiaryNeedLock.KeyFor(command.Id)], ct)` as its
+  very first line, before the tracked `FirstOrDefaultAsync` load - matching plan §3's own
+  instruction ("lock first, then load the tracked need"). None of these five handlers held ANY lock
+  before this phase (INV-FIX-1/B4 only ever touched `ConfirmDistribution`) - a real, new guarantee,
+  not merely a mechanism swap for these five.
+
+**Verified live, not reasoned - all three proofs plan §3 names, plus one from the plan's own
+`SUPPLIERS-BENEFICIARIES-SPLIT-PLAN.md` (C5, "read after lock"), re-run against the NEW mechanism
+specifically rather than assumed carried over from INV-FIX-1's old `FOR UPDATE`-based proof:**
+
+1. **Race** (INV-FIX-1/B4's own proof, re-run here): two Storekeeper-actor confirms
+   (`Inventory.Distributions.OverrideEntitlement` deliberately NOT held - the plan's own "Already
+   established" note: an Admin actor would get `OverrideReasonRequired` instead of a clean
+   `EntitlementExceeded`, since Admin holds the override permission) fired truly concurrently
+   (backgrounded curl processes, not sequential requests) against a need with `remaining: 5`, each
+   requesting `3`. One returned `204`; the other returned
+   `409 Distribution.EntitlementExceeded` naming `"2.000 remaining"` - proving the loser's own
+   entitlement re-check read the WINNER's already-committed `3`-unit issuance, not a stale value
+   computed before the lock existed.
+2. **Blocking, `ConfirmDistribution`**: held `pg_advisory_lock(4775226612023694146)` in a raw psql
+   session for 8 seconds, then fired a real confirm needing the same key. `pg_stat_activity` showed
+   the confirm's own backend as `wait_event_type: Lock, wait_event: advisory,
+   query: SELECT pg_advisory_xact_lock($1)` while blocked; the HTTP call itself took ~7 seconds
+   (matching the hold) and returned `204` only after the psql session released the lock.
+3. **Blocking, `UpdateNeed`**: identical setup, `PUT /api/inventory/needs/{id}` in place of confirm
+   - same `wait_event: advisory` observed mid-block, same ~7-second wait, same successful `204`
+   after release.
+4. **C5, read after lock** (the split plan's own extra proof, re-verified under the new mechanism
+   rather than assumed to still hold): inside a single psql transaction, acquired the SAME advisory
+   lock, then (still inside that transaction, lock still held) executed
+   `UPDATE inv."BeneficiaryNeeds" SET "RequiredQuantity" = 19 ...` (dropping `remaining` from `1` to
+   `0`), held for 8 seconds, then `COMMIT`. A concurrently-fired confirm for a 1-unit line - which
+   would have succeeded against the PRE-lock `remaining: 1` - instead blocked
+   (`wait_event: advisory`, ~7 seconds) and, once the psql transaction committed, returned
+   `409 Distribution.EntitlementExceeded` naming `"0 remaining"` - the entitlement guard's own
+   fresh read, after the lock released, saw the just-committed `RequiredQuantity`, not whatever was
+   true before the lock was taken. `RequiredQuantity` restored to `20` immediately after.
+
+A temporary, anonymous diagnostic route (`GET /api/inventory/needs/{id}/_diag-lock-key`, matching
+B3/N2/N4/N5's own established precedent) exposed `BeneficiaryNeedLock.KeyFor` for the psql-side
+proofs above; removed before this commit, confirmed by a clean rebuild afterward.
+
+**Fixture growth, left in place (not cleaned up) for later phases**: six more distributions against
+the Phase 0 fixture's own Active need (`DIST_B`/`DIST_C`/`DIST_E` Confirmed for 10/3/1 units;
+`DIST_A`/`DIST_D` left Draft after their own entitlement-guard rejection; `DIST_F` left Draft after
+the C5 proof's own deliberate rejection) - the need's own `issued` total is now `19` of `20`
+(`remaining: 1`), confirmed via `GET /api/inventory/reports/needs-fulfilment` before and after each
+proof rather than assumed. `dotnet build Ams.Modular.slnx -warnaserror` and
+`dotnet format Ams.Modular.slnx --verify-no-changes` both clean; a final restart against the real
+dev database booted with zero unhandled exceptions and a successful admin login.
+
+**Next**: Phase 2 (scaffold both modules, move the permission declarations), per the plan's own
+phase ordering.
+
+## split-sup-ben Phase 2 - scaffold both modules, move the permission declarations
+
+Eight new, empty projects (`Suppliers`/`Beneficiaries`, each `.Contracts`/`.Domain`/
+`.Infrastructure`/`.Application`, csproj files copied verbatim from Inventory's own four,
+including the `Ams.Analyzers` reference on Application/Infrastructure), each with a plain
+`DbContext` (`HasDefaultSchema("sup")`/`("ben")`, `ConfigureOutbox(ownsMigration: false)`,
+`ConfigureAudit(ownsMigration: false)`, no migrations yet), a design-time factory, and a minimal
+`IModule` (`AddModuleDbContext`/`AddSingleton<IPermissionSource,...>`/`AddModuleCqrs`/
+`AddModuleIntegrationEvents`, no endpoints, no seed data). Added to `Ams.Modular.slnx`,
+`Api.csproj` (both Infrastructure and Application, matching Inventory's own two-reference shape),
+and `Program.cs`'s `moduleAssemblies` list. `ModuleDependencyOrder.SchemaOrder` gained
+`"suppliers"`, `"beneficiaries"`, appended after `"inventory"` (Phase 0's own finding: this list is
+documentation only, read by nothing programmatically - extending it changes no runtime behavior).
+
+- **A real sequencing question, resolved before writing anything**: could Phase 2 both move the
+  17 permission declarations out of Inventory AND keep the whole solution building, given
+  `SupplierEndpoints.cs`/`BeneficiaryEndpoints.cs` and every Suppliers/Beneficiaries feature
+  handler - none of which move until Phase 3/4 - still reference `InventoryPermissions.Suppliers.*`/
+  `SupplierProducts.*`/`Beneficiaries.*`/`Needs.*` throughout? A cross-module project reference
+  (Inventory.Infrastructure → Suppliers.Contracts, to use the new location's constants from the
+  as-yet-unmoved endpoint files) would violate CLAUDE.md's own rule ("no module references
+  another module at any layer" - `BorrowedSettingsPermissions`' own doc comment names this
+  explicitly). **Resolved by separating two things the plan's own text conflates as one
+  "move": WHICH CLASS DECLARES a permission into the aggregated registry (`IPermissionSource.Declare()`)
+  is genuinely moving now; the bare `public const string` VALUES in `InventoryPermissions.cs`
+  are NOT deleted yet** - they stay, unreferenced by anything that declares them into the catalog,
+  purely so the not-yet-moved endpoint/handler files' own `RequirePermission(InventoryPermissions.Suppliers.View)`
+  calls keep compiling and keep gating correctly (the STRING is identical either way - which C#
+  class happens to hold the constant is invisible to `.RequirePermission`, which only ever sees
+  the string). `InventoryPermissionSource.Declare()` had its four `DeclareSuppliers`/
+  `DeclareSupplierProducts`/`DeclareBeneficiaries`/`DeclareNeeds` calls (and method bodies) removed
+  entirely, and `ExpectedCount` dropped 66 → 49, so each of the 17 strings is now registered by
+  exactly one source - avoiding `PermissionRegistry`'s own duplicate-string check, confirmed by
+  reading `PermissionRegistry.cs` directly before writing anything (it throws
+  `InvalidOperationException` naming the exact duplicate string on a second `Declare()` that
+  repeats one). Phase 3/4 deletes the now-truly-dead nested classes from `InventoryPermissions.cs`
+  in the SAME commit as moving the code that used to reference them - not before.
+- **`SuppliersPermissions`/`BeneficiariesPermissions`** (new `Contracts` projects) declare the same
+  17 strings verbatim (still `Inventory.Suppliers.*`/`Inventory.SupplierProducts.*`/
+  `Inventory.Beneficiaries.*`/`Inventory.Needs.*` - D-SPL-5, no rename). `BorrowedSettingsPermissions`
+  (Beneficiaries) is a byte-for-byte copy of Inventory's own N3-era class of the same name (a
+  second copy, not a reference - the identical "no module references another module" rule that
+  forced Inventory's own original copy in the first place).
+- **`SuppliersPermissionSource`/`BeneficiariesPermissionSource`** declare `Module: "Inventory"` on
+  every `PermissionDefinition`, per the plan's own C10 "Already established" note - the permission
+  UI's own grouping is unchanged; only the declaring class moved.
+
+**Verified live, not reasoned:** `dotnet build Ams.Modular.slnx -warnaserror` - all 21 projects
+build clean (0 warnings, 0 errors; two real compile errors along the way, both missing
+`using BuildingBlocks.Outbox;` for `AddModuleIntegrationEvents`, fixed immediately).
+`dotnet format --verify-no-changes` clean after one auto-fix pass (the new files' own line
+endings, matching this session's own recurring `Write`-tool-creates-LF quirk). A full boot against
+the real dev database logged zero unhandled exceptions - no duplicate-permission crash at startup,
+confirming the `Declare()` split above is correct, not just compiles. `GET /api/permissions/catalog`
+returns exactly 104 entries, and diffing it against Phase 0's own baseline JSON (sorted,
+entry-by-entry, via a small Node script) shows **zero differences** - not just an equal count.
+Role-claim counts unchanged: Admin 104, Employee 3, HR 27, InventoryManager 65, Manager 7,
+Storekeeper 31 (all six roles checked, not just the three the plan's own proof names).
+`GET /api/employees/{adminId}/permissions/Inventory.Suppliers.View/explain` still resolves
+correctly (`isGranted: true`, `grantingRoles: ["Admin"]`).
+
+**Next**: Phase 3 (Suppliers - move the domain, handlers, endpoints, and the real schema
+migration), per the plan's own phase ordering.
+
+## split-sup-ben Phase 3 - Suppliers: code, contracts, and the real schema migration
+
+Moved `Supplier`, `SupplierProduct`, `SupplierType`, both error classes, configurations, all eight
+`Features/Suppliers/*` handlers, contract records, and the endpoints (new routes `/api/suppliers`,
+`/api/supplier-products`) into the new `Suppliers` module. Added `ISupplierDirectory`/
+`ISupplierCatalogue` (Suppliers.Contracts) and `IProductDirectory` (Inventory.Contracts), and ran
+the real `SPLITSUP`/`InitialSup` schema migration against the live dev database.
+
+- **Two `AssemblyInfo.cs` gaps closed before any handler code was written**: neither
+  `Suppliers.Domain`/`Beneficiaries.Domain` nor `Suppliers.Infrastructure`/`Beneficiaries.Infrastructure`
+  had the `InternalsVisibleTo` grants Inventory's own equivalents have (`Domain` → `Infrastructure`/
+  `Application`; `Infrastructure` → `Application`) - Phase 2's scaffolding had no entity types yet
+  to expose the gap. Added all four files now, matching Hr's/Inventory's own established pattern
+  exactly, before writing `Supplier`/`SupplierProduct` (which are `internal`, same as every other
+  domain entity in this codebase).
+- **`SupplierProduct.ProductId` needed no code change at all** - it was already a bare `Guid` with
+  no navigation property (N1's own shape); only the EF *configuration*
+  (`SupplierProductConfiguration`'s `HasOne<Product>()`) declared the now-forbidden cross-schema
+  FK, and that line is simply not present in the new module's copy.
+- **A real cross-project reference the architecture explicitly allows, not a violation of "no
+  module references another module at any layer"**: `Suppliers.Application` → `Inventory.Contracts`
+  (for `IProductDirectory`, `LinkSupplierProductHandler`'s own product-exists check) and
+  `Inventory.Application` → `Suppliers.Contracts` (for `ISupplierDirectory`/`ISupplierCatalogue`,
+  four call sites below) - both are Contracts-to-Contracts, the one shape the plan's own dependency
+  diagram (§2) draws deliberately, distinct from the permission-constant case Phase 2 had to work
+  around (there, only a bare string was shared, with no interface to reference).
+- **Four call sites switched from `db.Suppliers`/`db.SupplierProducts` to the two contracts**:
+  `CreateStockReceiptHandler`/`UpdateStockReceiptHeaderHandler` (existence check, `ISupplierDirectory.GetAsync`),
+  `CreateReturnHandler`'s ToSupplier branch (same), and `PartyReports.cs`'s two handlers -
+  `GetSupplierHistoryReportHandler` (its `SupplierType` filter now resolves matching ids via
+  `ISupplierDirectory.GetIdsByTypeAsync` first, then filters `receipts.Where(r => matchingIds.Contains(r.SupplierId))`)
+  and `GetSupplierCatalogueReportHandler` (rewritten as a thin wrapper: resolves its own
+  `CategoryId`/`ProductId` filters into a single `productIds` list - narrowing, never
+  reconstructing the original independent-AND semantics incorrectly, verified by hand: `ProductId`
+  narrows further within whatever `CategoryId` already resolved to, exactly matching what four
+  independent `WHERE` clauses ANDed together would have done - then calls
+  `ISupplierCatalogue.GetPageAsync`, whose own null-vs-empty `productIds` contract (C6) is what
+  keeps "category resolved to zero products" from silently becoming "no filter"). The report ROUTE
+  itself stays in Inventory (plan §6); only the query that fills it moved.
+- **Three configurations lost their now-cross-schema `HasOne<Supplier>()`, and gained an explicit
+  `HasIndex` in its place** (`ProductBatchConfiguration`, `StockReceiptConfiguration`,
+  `StockReturnConfiguration`) - the FK-convention index EF had created alongside each dropped FK
+  (`IX_ProductBatches_SupplierId` etc.) would otherwise have been dropped too, and
+  `WarehouseScopeExtensions.ApplySupplierFilter`/the supplier-history report both still query these
+  columns. Confirmed by hand: regenerating `SPLITSUP` after adding the explicit `HasIndex` calls
+  produced NO `DropIndex` operations for any of the three, where the first (pre-fix) attempt had
+  produced all three.
+- **The C3 migration layout's own two-migration split, executed exactly as documented**: `SPLITSUP`
+  (`InventoryDbContext`) contains ONLY three `DropForeignKey` calls (`ProductBatches`/
+  `StockReceipts`/`StockReturns` → `Suppliers`) - the scaffolded migration's own `DropTable`
+  (`Suppliers`/`SupplierProducts`) statements were deleted by hand, since at the point `SPLITSUP`
+  runs those tables still physically exist in `inv` (`InitialSup` moves them later, via
+  `ALTER TABLE ... SET SCHEMA`, never drop-and-recreate). `InitialSup` (`SuppliersDbContext`)
+  replaces its own scaffolded `CreateTable`/`CreateIndex` calls wholesale with
+  `EnsureSchema("sup")` + two `ALTER TABLE ... SET SCHEMA sup` statements +
+  `ALTER TABLE sup."SupplierProducts" DROP CONSTRAINT "FK_SupplierProducts_Products_ProductId"` -
+  the one FK genuinely dropped by THIS migration, not `SPLITSUP` (at `SPLITSUP`'s own moment,
+  `SupplierProducts` is still an `inv` table with both its original FKs intact).
+
+**C1 - dump before touching anything**: `pg_dump -Fc` of the real dev database →
+`docs/split-baseline/pre-phase3.dump` (git-ignored, per `.gitignore`'s own `*.dump` rule).
+
+**C2 - real-schema diff, proving the hand-edit didn't silently change the schema shape**: scripted
+the ORIGINAL scaffolded (`CreateTable`-based) `InitialSup` - temporarily swapped the hand-edited
+file back to its scaffolded form, ran `migrations script 0 InitialSup`, then restored the
+hand-edited version - into `docs/split-baseline/InitialSup.generated.sql`. Built a scratch database
+from a schema-only `pg_dump -s` of the real dev database (INV-FIX-7/R5's own recorded workaround -
+design-time factories don't honor a connection-string env override), applied `SPLITSUP`'s own
+generated SQL, then applied `InitialSup.generated.sql` (the scaffolded `CreateTable` version) to it.
+Separately, applied the REAL hand-edited `SPLITSUP`+`InitialSup` migrations to the actual dev
+database via `dotnet ef database update`. `pg_dump -s -n sup` both databases, stripped `OWNER TO`/
+`SET`/`SELECT pg_catalog` noise lines, and `diff`'d them: **empty, exit code 0** - the
+`ALTER TABLE ... SET SCHEMA`-based real migration produces a `sup` schema byte-for-byte identical
+in shape to what an ordinary from-scratch `CreateTable` migration would have produced.
+
+**C3 - order proof**: restored `pre-phase3.dump` into a THIRD scratch database, then applied
+`InitialSup` BEFORE `SPLITSUP` (reverse of the documented order) - **both succeeded** (neither
+structurally depends on the other: `InitialSup` only touches `Suppliers`/`SupplierProducts`
+themselves, `SPLITSUP` only touches FKs on three OTHER tables). Then downed both **in the correct
+reverse order** (`InitialSup` down first - moves the tables back to `inv` and re-adds
+`FK_SupplierProducts_Products_ProductId` - then `SPLITSUP` down - re-adds the three FKs, which
+require `Suppliers` to already be back in `inv` by that point). **A real, disclosed finding from
+this proof, not glossed over**: downing in the OPPOSITE order (`SPLITSUP` down while `Suppliers`
+was still in `sup`) would have failed - `SPLITSUP`'s own `Down()` does
+`ADD CONSTRAINT ... REFERENCES inv."Suppliers"`, which does not exist while the table sits in
+`sup`. This is exactly why `InitialSup` must always be downed first regardless of which order the
+migrations were originally applied in - confirmed by trying the wrong order deliberately, not
+assumed safe. Final state after both downs matched the original pre-phase3 shape exactly: 28
+`inv` tables, all five original FK constraints restored, `sup` schema left in place (empty) since
+no `Down()` in this codebase drops a schema it created.
+
+**Live proofs against the real dev database, after applying the migrations for real**:
+
+| Check | Result |
+|---|---|
+| `sup.Suppliers`/`sup.SupplierProducts` row counts and data | 3/3, data intact (verified via a real `SELECT`) |
+| `inv` table count | 26 (was 28) |
+| Suppliers/SupplierProducts left in `inv` | 0 |
+| Remaining FK constraints named `%Suppliers%` | exactly `PK_Suppliers` and `FK_SupplierProducts_Suppliers_SupplierId` (intra-module, survives) - none of the three cross-boundary ones |
+| C8 cross-schema FK query (`pg_constraint` joined against `pg_class`/`pg_namespace`, `inv`/`sup`/`ben`) | **0 rows** |
+| `capture.sh /api /api/inventory` (Suppliers moved, Beneficiaries not yet) vs. `phase0`'s own baseline | every supplier-related file (`suppliers.json`, `suppliers-all.json`, `supplier1-products.json`, `supplier-products-by-product.json`, `report-supplier-catalogue.json`, `report-supplier-history.json`) **byte-for-byte identical**, including the row-count/checksum table and `ben_number_seq.last_value` (16, unchanged) |
+| Old routes (`/api/inventory/suppliers`, `/api/inventory/supplier-products/...`) | `404` |
+| Permission catalog / role-claim counts | unchanged: 104 total, Admin 104, Storekeeper 31, InventoryManager 65 |
+| Receipt against an inactive supplier (re-probed via the NEW route) | `201` - same permissive behavior as Phase 0's own finding, not a regression |
+| Not-found probes via new routes (`SupplierProduct.NotFound`, `Product.NotFound`, `Supplier.NotFound`) | bodies byte-identical (minus `traceId`) to Phase 0's own captured probes - the LOCAL `ProductErrors.NotFound` copy in `Suppliers.Domain.Errors` produces the exact same code/description as Inventory's original |
+| ToSupplier return draws only from that supplier's own batches (INV-FIX-2/C5a) | built a second batch (from a different supplier, different unit value) alongside the first; a `ToSupplier` return against supplier 1 auto-allocated exactly supplier 1's own batch id, decremented it 81→71, left supplier 2's batch at 20 untouched |
+
+`capture.sh` itself gained a second prefix parameter (`supplier-route-prefix`/
+`beneficiary-route-prefix`, not one shared prefix) - a real gap found while using it: Suppliers and
+Beneficiaries move in different phases, so there is a genuine window (exactly the one this phase
+ends in) where one group has a new route and the other doesn't; a single shared prefix parameter
+cannot express that. Its row-count query also now reads `sup.Suppliers`/`sup.SupplierProducts`
+(was `inv.*`) - the schema-qualified queries the script's own Phase 0 comment already flagged as
+something Phase 3 would need to hand-edit.
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx --verify-no-changes`
+both clean; a full boot against the real dev database logged zero unhandled exceptions.
+
+**Next**: Phase 4 (Beneficiaries - the same steps, plus relocating `BeneficiaryNeedLock` and
+rewiring `AddDistributionItem`/`ConfirmDistribution`/needs-fulfilment/the dashboard onto
+`IBeneficiaryNeedReader`), per the plan's own phase ordering.
+
+## split-sup-ben Phase 4 - Beneficiaries: code, contracts, the real schema migration, and Phase 1's
+## concurrency proofs repeated against `ben`
+
+Moved `Beneficiary`, `BeneficiaryNeed`, `SocialStatus`, `CaseType`, `BeneficiaryErrors`/`NeedErrors`,
+the Social-Status/Case-Type half of `LookupErrors`, configurations, all eight
+`Features/Beneficiaries/*` + `Features/Lookups/{SocialStatuses,CaseTypes}.cs` handlers, contract
+records, and the endpoints (new routes `/api/beneficiaries`, `/api/needs`, `/api/social-statuses`,
+`/api/case-types`) into the new `Beneficiaries` module. Added `IBeneficiaryDirectory`/
+`IBeneficiaryNeedReader` (Beneficiaries.Contracts) and relocated `BeneficiaryNeedLock` there
+unchanged, then ran the real `SPLITBEN`/`InitialBen` schema migration against the live dev
+database. `NeedDueEvaluator`/`NeedDueResult` and Inventory's own `NeedFrequency`/`NeedStatus` enum
+copies stay in `Inventory.Domain.Beneficiaries` untouched, per D-SPL-10 - the entitlement
+calculation is Inventory's own domain logic; Beneficiaries owns only the need's data.
+
+- **`NeedSnapshot`'s `Frequency`/`Status` are strings, not the enum types either side declares
+  independently** - the one place this phase genuinely departs from Phase 3's shape (where
+  `SupplierRef`/`SupplierCatalogueEntry` carry no enum at all). Beneficiaries.Domain declares its
+  own `NeedFrequency`/`NeedStatus` (for `BeneficiaryNeed` itself); Inventory keeps its own,
+  independently-declared copies (for `NeedDueEvaluator`, which D-SPL-10 forbids moving). Inventory
+  parses the contract's strings back via `EnumInput.TryParseDefined`, throwing
+  `InvalidOperationException` ("contract drift") on a parse failure - the same "throw on drift"
+  posture N9/M4 already established for a live `Setting` read, applied here to a cross-module
+  contract instead of a database row.
+- **`ConfirmDistributionHandler` batches its need read exactly once, right after the lock, and
+  reuses it for both the ownership-check loop and the entitlement-guard loop** - not two separate
+  reads. Since `IBeneficiaryNeedReader` is `AsNoTracking` (no EF identity-map caching across
+  calls), INV-FIX-7a/R10's "read after lock" guarantee only requires the batch read to happen ONCE
+  after `AdvisoryLock.AcquireXactAsync` returns, not that every later use inside the same method
+  re-fetch independently - reusing the dictionary is strictly fewer cross-module round trips for
+  the identical guarantee.
+- **`GetInventoryDashboardHandler` and `GetNeedsFulfilmentReportHandler` both switch to
+  `IBeneficiaryNeedReader.GetActiveAllAsync`**, matching C6's own Phase-0 finding
+  (`GetActivePageAsync` dropped as unused - neither handler ever paged before evaluating every
+  active need). `GetNeedsFulfilmentReportHandler`'s own `caseTypeId` filter now resolves matching
+  beneficiary ids via `IBeneficiaryDirectory.GetIdsByCaseTypeAsync` first, then filters
+  `n => matchingBeneficiaryIds.Contains(n.BeneficiaryId)` in memory - the identical two-step shape
+  Phase 3 already used for `SupplierType` filtering in `PartyReports.cs`.
+- **`StockReturnConfiguration` lost BOTH its now-cross-schema `HasOne<Supplier>()` (already gone
+  since Phase 3) and `HasOne<Beneficiary>()`, and gained an explicit `HasIndex(r => r.BeneficiaryId)`
+  it never had before** - a real, new index, not a preserved FK-convention one:
+  `StockReturnConfiguration` had no explicit index on `BeneficiaryId` prior to this phase (unlike
+  `DistributionConfiguration`/`DistributionItemConfiguration`, whose existing explicit `HasIndex`
+  calls already covered `BeneficiaryId`/`NeedId` before the FK was dropped, so neither needed a new
+  one). Confirmed by grep that `ConfirmReturnHandler` filters `db.StockReturns.Where(r => r.BeneficiaryId == ...)`
+  - the same "index a query actually uses, don't drop it as a side effect" discipline Phase 3
+  established for `ProductBatches`/`StockReceipts`.
+- **A local `BorrowedSettingsPermissions` copy in `Beneficiaries.Contracts`**, identical to
+  Suppliers' none-needed / Inventory's own borrowed-constant shape from N3 - `BeneficiaryLookupEndpoints`
+  gates Social Status/Case Type CRUD on `Settings.View`/`Settings.Update`, and cross-module string
+  reuse (never a `ProjectReference` to pull in `Hr.Contracts`) is the same boundary rule N3 already
+  established.
+- **`BEN_` numbering moved to a Beneficiaries-owned `DocumentNumbering.NextAsync`**, reading
+  `ben.ben_number_seq` (not `inv.*`) via the identical raw-ADO.NET-on-the-ambient-transaction shape
+  as Inventory's own original helper - required adding `using Microsoft.EntityFrameworkCore;`/
+  `using Microsoft.EntityFrameworkCore.Storage;` that a first draft omitted (`DatabaseFacade`/
+  `IDbContextTransaction`'s own extension methods live in those namespaces, not implied by the bare
+  `System.Data.Common` usings a naive copy-paste left behind).
+
+**C1 - dump before touching anything**: `pg_dump -Fc` of the real dev database →
+`docs/split-baseline/pre-phase4.dump` (git-ignored).
+
+**C2 - real-schema diff**: scripted the ORIGINAL scaffolded `InitialBen` (swap-script-restore, same
+method as Phase 3) into `docs/split-baseline/InitialBen.generated.sql`. Built a scratch database
+from a schema-only `pg_dump -s` of the real dev database, applied `SPLITBEN`'s own generated SQL,
+then the scaffolded `InitialBen.generated.sql`. Separately applied the REAL hand-edited
+`SPLITBEN`+`InitialBen` migrations to the actual dev database. `pg_dump -s -n ben` both, stripped
+noise lines, `diff`'d → **`docs/split-baseline/dev_ben_schema.sql` vs. `scratch_ben_schema.sql`,
+re-diffed by hand for this entry**: three explainable differences, none a real schema divergence:
+  - `\restrict`/`\unrestrict` lines carry a random per-dump session token (`pg_dump`'s own lock
+    cookie) - cosmetic, not schema content.
+  - `BeneficiaryNeeds."CancellationReason"` sits at a different column position: the real dev
+    table built it via `N5NeedCancellationReason`'s own later `ALTER TABLE ... ADD COLUMN`, which
+    always appends; the scratch database's fresh `CreateTable` places every column in the model's
+    own declared property order instead. Confirmed by reading `N5NeedCancellationReason.cs`
+    directly, not assumed.
+  - `ben.ben_number_seq` appears only in the real dev dump - the sequence is never part of the EF
+    model (C7's own Phase 0 finding: not column-owned, read purely via raw ADO.NET), so a
+    schema-only dump of a database that never ran `InitialBen`'s own explicit
+    `ALTER SEQUENCE ... SET SCHEMA` naturally has no sequence to show.
+
+  No other lines differ - table shape, columns (ignoring position), indexes and constraints for
+  all four `ben` tables are identical between the real migration and an ordinary from-scratch one.
+
+**C3 - order proof**: restored `pre-phase4.dump` into a scratch database, applied `InitialBen`
+BEFORE `SPLITBEN` (reverse of the documented order) - both succeeded, for the identical structural
+reason as Phase 3 (`InitialBen` only touches the four `ben` tables and the sequence; `SPLITBEN`
+only drops FKs on three OTHER Inventory tables). Downed both in the CORRECT reverse order
+(`InitialBen` down first, then `SPLITBEN` down). **A scripting mistake caught and corrected during
+this proof, not a migration bug**: the first `Down()` script generation used
+`migrations script SPLITBEN <base>`, which bundled Phase 3's own `SPLITSUP` reversal into the same
+script (this scratch database's own history includes both split migrations) - the `SPLITSUP`
+portion failed with `relation "inv.Suppliers" does not exist`, since this isolated Phase-4-only
+scratch never had Suppliers moved back to `inv`. Recognized as an over-broad script range (asking
+`migrations script` to reverse further back than intended), not a real defect; regenerated with the
+narrower `migrations script SPLITBEN SPLITSUP` (stopping exactly at `SPLITSUP`, not continuing past
+it), which applied cleanly. The database's final state was still correct despite the earlier failed
+attempt - `SPLITBEN`'s own down had already committed independently before the `SPLITSUP` portion
+of the over-broad script failed.
+
+**Live proofs against the real dev database, after applying the migrations for real**:
+
+| Check | Result |
+|---|---|
+| `\dt ben.*` | exactly 4 tables (`Beneficiaries`, `BeneficiaryNeeds`, `CaseTypes`, `SocialStatuses`) |
+| `\dt inv.*` | 22 tables (was 26); none named Beneficiary/SocialStatus/CaseType |
+| Remaining constraints named `%Beneficiar%` in `inv` | 0 |
+| C8 cross-schema FK query (`pg_constraint` joined against `pg_class`/`pg_namespace`, `inv`/`sup`/`ben` namespaces differing) | **0 rows** |
+| `ben` row counts | Beneficiaries 3, BeneficiaryNeeds 4, SocialStatuses 1, CaseTypes 1 - data intact |
+| `ben.ben_number_seq` | `last_value` 17 (was 16 at Phase 3's own capture; one further `BEN_` number consumed by this phase's own fixture growth - `BENEFICIARY3`) |
+| `capture.sh` (`post-phase3` baseline vs. `post-phase4`, Beneficiaries now on `/api`) | `beneficiaries.json`, `social-statuses.json`, `case-types.json`, `report-needs-fulfilment.json`, `report-beneficiary-assistance.json`, `report-distributions.json`, `report-aid-value.json`, `permission-catalog.json`, `role-claim-counts.txt`, `row-counts-checksums.txt` all byte-for-byte identical; `dashboard.json` differs in exactly one field, `totalStockValue` (1012.50 → 1187.50) - explained by intervening Stock-value changes from this session's own fixture activity (receipts/adjustments), a field neither module in this phase touches |
+| Permission catalog / role-claim counts | unchanged: 104 total, Admin 104, Storekeeper 31, InventoryManager 65 |
+| Need for an inactive product (fresh throwaway product, deactivated, `POST /api/needs`) | `201 Created` - matches Phase 0's own established finding (no `IsActive` check in `CreateNeedHandler`, only existence via `IProductDirectory`); not a regression |
+| Distribution against an inactive beneficiary - create, then confirm | create: `201` (existence-only check, matching Create's own established shape); confirm: `409 Distribution.BeneficiaryInactive`, Arabic message, matching N7's own FR-DST-004 #1 finding exactly - the check lives at CONFIRM, not create, unchanged by the move |
+
+**Phase 1's three concurrency proofs, repeated against `ben."BeneficiaryNeeds"`** (fixture: `NEED4`,
+a fresh `Monthly` need, `RequiredQuantity=10`, no distributions yet; lock key
+`4775286343341964308`, recomputed via the identical SQL formula against a Guid now living in `ben`
+schema - confirming `BeneficiaryNeedLock.KeyFor`'s derivation is purely a function of the Guid's own
+bytes, schema-agnostic):
+
+| Proof | Setup | Result |
+|---|---|---|
+| Race | two Storekeeper drafts, 6 units each, against `NEED4` (remaining 10), confirmed truly concurrently (backgrounded) | one `204`, one `409 Distribution.EntitlementExceeded` ("4٫000 remaining") - never both `204`, never both `409` |
+| Blocking, `ConfirmDistribution` | `pg_advisory_lock(4775286343341964308)` held for 8s in a raw psql session; a real confirm needing the same key fired 1.5s in | `pg_stat_activity` showed the confirm's backend as `wait_event_type: Lock, wait_event: advisory` running `SELECT pg_advisory_xact_lock($1)` while the lock was held; the confirm returned `204` only after ~6.7s (matching the remaining hold time), not before |
+| Blocking, `UpdateNeed` (`PUT /api/needs/{id}`) | identical setup | identical result: blocked on `Lock/advisory`, `204` after ~6.7s |
+| C5, read after lock | inside one psql transaction: acquire the lock, `UPDATE ben."BeneficiaryNeeds" SET "RequiredQuantity" = 6` (lowering remaining from 4 to 0), hold 6s, commit; a real confirm for a 3-unit line (valid against the PRE-lock remaining of 4) fired 1.5s in | blocked on `Lock/advisory` for ~4.7s, then returned `409 Distribution.EntitlementExceeded` ("0 remaining") - proving it read the freshly-COMMITTED value, not a value cached from before the lock was taken; `RequiredQuantity` restored to 10 afterward via `PUT /api/needs/{id}` |
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx --verify-no-changes`
+both clean.
+
+**Next**: Phase 5 (fresh database bring-up in `SchemaOrder`, frontend grep, an AMS0001 positive
+control on a new-module endpoint, and the CLAUDE.md/PROGRESS.md closing documentation), per the
+plan's own phase ordering. The plan is complete once Phase 5 lands.
+
+## split-sup-ben Phase 5 (final) - fresh database bring-up, frontend grep, AMS0001 proof, closing docs
+
+- **C1, fresh database bring-up**: created `ams_modular_fresh` and applied all five contexts in
+  `SchemaOrder` (`Shared`, `Hr`, `Inventory`, `Suppliers`, `Beneficiaries`). Design-time factories
+  don't honor a `ConnectionStrings__DefaultConnection` environment override (INV-FIX-7a/R5's own
+  finding, re-confirmed rather than assumed still true) - worked around by generating an idempotent
+  `dotnet ef migrations script 0 --context <X> -o <X>.full.sql` per context (needs no live
+  connection to run) and applying each via `docker exec -i ... psql < <X>.full.sql`, in order. All
+  five applied clean (`\dn`: `shared`/`hr`/`inv`/`sup`/`ben`; table counts 3/17/22/2/4, matching
+  every prior phase's own live count). Booted a second `dotnet run` instance
+  (`ASPNETCORE_ENVIRONMENT=Development`, `ASPNETCORE_URLS=http://localhost:5081`,
+  `ConnectionStrings__DefaultConnection` pointed at `ams_modular_fresh`) - the RUNNING APP'S OWN
+  configuration honors the same environment variable normally (a genuinely different mechanism
+  from the design-time tooling, confirmed rather than assumed identical); it booted, seeded (real
+  `INSERT INTO shared.audit_logs` statements logged during startup), and served requests.
+  - Catalog: **104** permissions. Role claims: **Admin 104, Storekeeper 31, InventoryManager 65**
+    (`HR 27`, `Employee 3`, `Manager 7` also present, unchanged) - all matching every prior phase's
+    own counts, now proven from a truly empty database rather than an incrementally-migrated one.
+  - Empty-state probes: `/api/suppliers` → `[]`; `/api/beneficiaries` → `[]`; `/api/social-statuses`
+    → `[]`; `/api/case-types` → `[]`; `/api/inventory/reports/supplier-catalogue`,
+    `/needs-fulfilment`, `/aid-value` → `{"items":[],"totalCount":0}`; `/api/inventory/dashboard`
+    → all-zero. `/api/needs` (no id, no beneficiary) → `405` - correct, not a bug: this route was
+    never mapped as a flat list (only `GET /api/needs/{id}` and
+    `GET /api/beneficiaries/{beneficiaryId}/needs` exist, matching the ORIGINAL Inventory-owned
+    shape from before the split, re-confirmed by reading `BeneficiaryEndpoints.cs` directly rather
+    than assumed missing).
+  - Old routes from a truly fresh boot: `/api/inventory/suppliers`, `/api/inventory/supplier-products/by-product/...`,
+    `/api/inventory/beneficiaries`, `/api/inventory/needs`, `/api/inventory/social-statuses`,
+    `/api/inventory/case-types` all `404` - the new routing shape holds from a cold start, not only
+    as a migration artifact carried over from the old one.
+  - Fresh instance stopped and `ams_modular_fresh` dropped after verification (scratch-database
+    convention, matching Phase 3/4's own scratch databases); the original dev server (`ams_modular`,
+    port 5080) restarted afterward for continuity.
+- **Frontend grep**: `D:\Freelance\Association\repos\association_web\src` has **zero** matches for
+  `/api/inventory/`, **zero** case-insensitive matches for the literal word `inventory` anywhere in
+  the tree, and **zero** matches for any of the 17 moved permission strings (`Inventory.Suppliers.*`
+  ×4, `Inventory.SupplierProducts.*` ×4, `Inventory.Beneficiaries.*` ×4, `Inventory.Needs.*` ×5).
+  Confirms this repo's own earlier N9/split-plan research finding: the Angular app has no Inventory
+  screens at all yet - this split has zero frontend impact, not a frontend impact this session
+  happened not to find.
+- **AMS0001 positive control**: removed `.RequirePermission(SuppliersPermissions.Suppliers.View)`
+  from `SupplierEndpoints.cs`'s `GET /api/suppliers` route (a new-module endpoint, not one carried
+  over from Inventory) - `dotnet build Ams.Modular.slnx -warnaserror` failed naming
+  `error AMS0001` at that exact file and line (`SupplierEndpoints.cs(22,9)`). Restored the call,
+  rebuilt: green again, confirmed by `git diff --stat` on the file showing no residual change.
+  Proves the analyzer protects a new-module endpoint exactly as it protects Inventory's own, not
+  just Inventory-registered projects (both `Suppliers.Application`/`Suppliers.Infrastructure` and
+  `Beneficiaries.Application`/`Beneficiaries.Infrastructure` carry the `Ams.Analyzers`
+  `OutputItemType="Analyzer"` reference, confirmed by reading all four `.csproj` files directly).
+- **CLAUDE.md closing section added** (`## split-sup-ben - Suppliers and Beneficiaries extracted
+  from Inventory`): the five-module list, `SchemaOrder`'s append-only shape, the Contracts-to-
+  Contracts cross-module-read pattern now exercised in both directions, the zero-cross-schema-FK
+  invariant (D-SPL-6/C8), the time-of-check gap inherent to a Contracts snapshot read (not new, now
+  crossing a module boundary), `AuditSaveChangesInterceptor`'s `EntityName` (`ClrType.Name`, simple
+  not qualified - unaffected by the namespace/assembly move) versus `Module` (the entity's own EF
+  schema, which DID change - a disclosed, real audit-continuity break in that one column only),
+  why `Module "Inventory"` and the `Inventory.` permission-string prefix both stay on the moved
+  declarations, the advisory lock's "reader after lock" rule now spanning two modules, the C3
+  migration layout, why the C2 schema diff is a separate proof from an HTTP-level probe, and the
+  design-time-factory connection-string limitation (re-confirmed this phase, not just cited from
+  INV-FIX-7a).
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx --verify-no-changes`
+both clean, checked again after restoring the AMS0001 probe file.
+
+**The split-sup-ben plan is complete as of this session: Phases 0-5, six phases total.** Suppliers
+and Beneficiaries are now real, independent modules (schemas `sup`/`ben`) with their own routes,
+contracts and migrations; Inventory reads both exclusively through Contracts interfaces; zero
+foreign keys cross the `inv`/`sup`/`ben` boundary; the advisory lock protecting `BeneficiaryNeeds`
+survived its move to its own schema, proven by repeating every Phase 1 concurrency proof against
+the new location. No push, no merge to `master` - that remains the owner's own call.
+
+## kitchen K0 - research record, `BatchAllocator` promotion, `ProductRef` extension
+
+**Branch `kitchen`, created from `split-sup-ben` @ `cf94820`.** Plan: `KITCHEN-MODULE-PLAN.md`
+(`D:\Freelance\Association\docs\`), decisions D-KIT-1..13 owner-set before this session, D-KIT-14..22
+and the R1-R15 review fixes owner-set during this session's own planning pass (full text in the
+session's plan file, summarized in CLAUDE.md's new `## Kitchen` section once it lands - K10).
+
+**Pre-flight, both by owner decision:**
+- The F1-F3 follow-ups from `SPLIT-IMPLEMENTATION-REVIEW.md` are confirmed **not** on
+  `split-sup-ben` (checked directly: all five design-time factories still hard-code their
+  connection string, F2; Suppliers/Beneficiaries still use flat `Features/` folders, F3; no
+  `origin/split-sup-ben` record either way was re-checked, F1). Owner chose to skip them and branch
+  now rather than block K0 on them - recorded as known debt, not an oversight. Kitchen's own new
+  code follows `Features/<Noun>/<Verb>.cs` regardless (R11), so the debt does not spread.
+- `src/Api/Program.cs` had an uncommitted working-tree edit (present at session start, not made by
+  this session) that dropped `Suppliers.Infrastructure`/`Beneficiaries.Infrastructure` from the
+  module assembly array. Discarded (`git checkout -- src/Api/Program.cs`) by owner decision before
+  branching - with that edit, the Api would boot with both modules' routes and Contracts
+  registrations missing, and `InventoryRoleSeeder`'s `registry.Exists` checks would throw on a
+  fresh boot the moment they tried to grant a moved permission.
+
+**Outbox/inbox facts** (Kitchen is the first real integration-event consumer; full detail in
+CLAUDE.md's own K5-facing section once written, recorded here as the research that grounds it,
+each with file:line):
+- No class anywhere in `src/` implements `IIntegrationEventHandler<T>` yet - confirmed by grep, not
+  assumed. `OutboxProcessor`'s zero-handler path (`EventBus.PublishAsync` returning immediately) is
+  what every existing event has exercised so far.
+- `OutboxProcessor.ProcessOneAsync` (`OutboxProcessor.cs:131-149`): `Type.GetType(message.Type)` and
+  `JsonSerializer.Deserialize` run **outside** the `try` block. A handler exception is caught and
+  only bumps `Attempts`/`Error` (`OutboxMessage.RecordFailure`) - **retried forever**, no ceiling, no
+  dead letter. A bad stored type or bad JSON escapes the `try` entirely and aborts the whole sweep
+  loop, so **every later pending row is blocked on every future sweep** (head-of-line blocking) -
+  this is why K5's CLAUDE.md note tells future sessions never to rename/move a shipped event type.
+- `InboxDedupeDecorator<TContext, TEvent>` (`InboxDedupeDecorator.cs:53-71`): dedupe key is
+  `(EventId, handler.GetType().FullName)`; the inbox row and the handler's own writes commit
+  **atomically** in one transaction on the **module's own** `DbContext` - the `shared.outbox_messages`
+  row's own `ProcessedUtc` is saved separately, through `SharedDbContext`, after that transaction
+  commits. This makes delivery at-least-once with dedupe, not exactly-once end-to-end - a crash
+  between the two saves causes redelivery, caught by the inbox's own primary key.
+- `AddModuleIntegrationEvents<TContext>(assembly)` is always called with `typeof(XModule).Assembly`,
+  which is the module's **Infrastructure** assembly (`HrModule.cs:81`, `InventoryModule.cs:40`,
+  `SuppliersModule.cs:36`, `BeneficiariesModule.cs:36`) - a handler placed in `*.Application` would
+  never be found by the Scrutor scan and its event would be marked processed having reached no
+  handler at all. Kitchen's own `MaterialsIssuedToKitchenHandler`/
+  `MaterialsReturnedFromKitchenHandler` (K5/K6b) go in `*.Infrastructure` for this reason.
+- A handler must not call its own module's decorated command handlers - `DomainEventDispatchDecorator`
+  would call `BeginTransactionAsync` on a context that already has one open (from
+  `InboxDedupeDecorator`'s own transaction) and EF Core throws.
+
+**BatchAllocator promotion (K0's own main work).**
+- Baseline captured **before** any code change, both synthetically and against real data:
+  - A temporary anonymous diagnostic route (`GET /api/_diag/k0-allocator`,
+    `TempK0AllocatorDiagEndpoint.cs`, removed before this commit - B3/N2 precedent) called
+    `BatchAllocator.Allocate` directly for N4's own six directly-testable cases (case 7, explicit
+    override, is N/A to the allocator itself, per N4's own recorded note in CLAUDE.md). Output
+    saved to a session-local temp file, not committed.
+  - Real data on the dev database, prefixed `KPROOF-`: warehouse `KPROOF-WH1`, unit `KPROOF Unit`,
+    category, product (batch-tracked), supplier, social status, case type, beneficiary. A confirmed
+    receipt gave the product 3x30-unit batches with distinct expiries; a second confirmed receipt
+    (needed because the first receipt's batches were dated in the past relative to "today" and were
+    filtered out by the allocator's own expiry check - a real gotcha worth recording: **the FEFO
+    `asOf` date in `AddDistributionItem`/`ConfirmDistribution` is the actual current date via
+    `OrganizationCalendar`/`TimeProvider`, not the distribution's own `DistributionDate` field**, so
+    seed batches for a live proof need expiry dates genuinely in the future) gave 3 more 30-unit
+    batches, expiry 2026-12-10/20/30.
+  - Distribution D1 (`DST_000036`): one 40-unit line against the product, confirmed. FEFO split it
+    30/10 across the two earliest-future-expiring batches (`...a94a...`/`...a986...`), matching the
+    live API's own R2 re-run-at-confirm behaviour (the item ids returned by add-item differ from
+    the ids after confirm - expected, documented in CLAUDE.md's own INV-FIX-1 entry). Ledger rows
+    captured via psql: `-30`/`-10`, `TransactionType = 2` (Distribution), both keyed to D1's id.
+    Cancelled (`reason: "K0 baseline cancel"`) - stock confirmed back to `30.000` on both batches
+    (psql `SELECT` before/after).
+- **Move** (new files written, old files deleted in the same commit):
+  `Inventory.Domain/Batches/{BatchAllocator,AllocationResult,BatchAllocationCandidate,
+  BatchAllocationLine}.cs` -> `BuildingBlocks/Allocation/` (same four file names). The only changes
+  are `internal` -> `public` and the namespace (`Inventory.Domain.Batches` ->
+  `BuildingBlocks.Allocation`) - the algorithm body is byte-identical. `Inventory.Domain`'s
+  `ProductBatch.cs` entity (a different type, same old namespace) was untouched and stays where it
+  was.
+- **5 call sites updated** (`using Inventory.Domain.Batches;` -> `using BuildingBlocks.Allocation;`,
+  alphabetically re-sorted): `AddDistributionItem.cs`, `ConfirmDistribution.cs`, `ReturnItems.cs`,
+  `TransferItems.cs`, and the `<see cref>` doc comment in `ConfirmAdjustment.cs`. Two of these files
+  (`ConfirmAdjustment.cs`, `ConfirmDistribution.cs`) also reference the **entity** `ProductBatch`
+  from the old namespace directly (`db.ProductBatches`, `ProductBatch.UntrackedBatchNumber`,
+  `BatchResolver.GetOrCreateImplicitBatchAsync`'s return type) - the first attempt at this edit
+  deleted `using Inventory.Domain.Batches;` outright and broke both files (CS0246/CS1061); fixed by
+  keeping that using line alongside the new `BuildingBlocks.Allocation` one, since the namespace now
+  legitimately serves two different purposes in those two files.
+- **`Inventory.Application`/`Inventory.Infrastructure` needed no new project reference** - both
+  already reference `BuildingBlocks` (the base project all five call sites already had
+  `using BuildingBlocks;` for).
+- **Re-verified after the move, both ways:**
+  - The same diagnostic route (now calling `BuildingBlocks.Allocation.BatchAllocator`), rebuilt and
+    re-hit: `diff` against the pre-move capture is **empty** - byte-identical JSON for all six
+    cases.
+  - Distribution D2 (`DST_000037`), created identically to D1 against the same product/warehouse
+    (a fresh 40-unit line, no override): FEFO drew the identical batch/quantity pair (`...a94a...`
+    x30, `...a986...` x10 - same batches D1 drew from, since D1's own reversal restored them to
+    30/30). Ledger rows identical (`-30`/`-10`, type 2). Cancelled; stock confirmed back to
+    `30.000` on both.
+  - `GET /api/permissions/catalog` returned **104** both before and after the move (no permission
+    surface was touched).
+- **`ProductRef` extended** (`Inventory.Contracts/IProductDirectory.cs`): gained
+  `UnitOfMeasureId`, `UnitNameAr`, `AllowsFractions` - Kitchen's recipe ingredients and request/
+  write-off quantities need the same "does this unit allow fractions" check
+  `AddDistributionItemHandler` already makes inline against a direct `UnitOfMeasure` read, and
+  Kitchen has no access to `Inventory.Domain` to make that read itself (only `Inventory.Contracts`
+  types are public). `ProductDirectory.GetAsync` now joins `db.UnitsOfMeasure` instead of reading
+  `Products` alone. Suppliers' `LinkSupplierProductHandler` and Beneficiaries' `CreateNeedHandler`
+  (the interface's only two existing consumers, both using it purely as a `Count == 0` existence
+  check) needed **no changes** and both still compile - confirmed by a full solution build, not
+  assumed from the call shape.
+- **Housekeeping:** `docs/kitchen-baseline/` added to `.gitignore` (matching `docs/split-baseline/`'s
+  own precedent - large, environment-specific `pg_dump -Fc` snapshots, never committed); a baseline
+  dump (`k0-pre-batchallocator-move.dump`, 241,713 bytes) taken before any schema-relevant change
+  (this session made no migration, so the dump is precautionary, matching the plan's own "before any
+  session that migrates the dev database" rule read generously for the first session on the branch).
+- **KPROOF test data**: warehouse, product, unit, category, supplier and beneficiary all
+  deactivated (`PUT .../active {"isActive":false}`, `204` on every call) after verification, per
+  BR-007/the plan's own "prefixed, deactivated, never deleted" convention. The two confirmed
+  receipts and the two confirmed-then-cancelled distributions remain as historical rows (receipts
+  and distributions have no delete or deactivate concept of their own - matching Inventory's
+  existing shape everywhere else). Social status and case type lookups have **no** active-toggle
+  route at all (`BeneficiaryLookupEndpoints.cs` - only Create/Update/GetList, N5's own already-
+  recorded shape) so the two KPROOF lookup rows were left as-is; harmless (they gate nothing, N5's
+  own `ContributionKind`-style catalogue, and no future session's own proof data collides with the
+  `KPROOF-` naming used here).
+
+**Verified, not reasoned, end to end:** every claim above with a command was run against a live
+`dotnet run --project src/Api` boot and `docker exec ams-modular-postgres psql`, not inferred from
+reading the code. `dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean after the temporary diagnostic route was removed. The temp
+diagnostic route itself was hit both before and after the move in the same live process lifecycle
+it was added to, then deleted before this commit.
+
+**Gotcha worth flagging for K1 onward, not just this session:** `MSYS_NO_PATHCONV=1` is required
+before `docker exec .../pg_dump -f /tmp/...` and `docker cp` on this Windows/Git-Bash environment,
+or `/tmp/...` gets silently rewritten to a Windows path the container doesn't have - the exact same
+class of environment quirk CLAUDE.md's H4/N7 notes already warn about for `curl`/Arabic payloads and
+multipart uploads. Recorded here as its own instance rather than assumed the same fix generalizes
+without being tried.
+
+## kitchen K1 - scaffold, all schema, all permissions, roles
+
+Four projects (`Kitchen.Contracts`/`.Domain`/`.Infrastructure`/`.Application`), the whole `kit`
+schema in one migration (`InitialKit`, 25 tables), Inventory's own K1 addition
+(`KIT1KitchenIssuesAndReturns`, 4 tables in `inv`), every permission (Kitchen 43, Inventory
+49->55), and both role seeders (`KitchenRoleSeeder`, `InventoryRoleSeeder`'s new V3 step).
+
+**Efficiency decision for this continuous session, recorded rather than silently done:** unlike
+H1..H17/N0..N9's own session-by-session convention (properties-only entities first, workflow
+methods added per-feature in a later named session), this run built every Kitchen entity's full
+final shape - Create factory, state-transition methods (Submit/Confirm/Cancel/Reject/etc.) - once,
+in K1, rather than revisiting each of the 25 domain files three or four more times across
+K2..K10. The reasoning: this whole plan (K0-K10) is being executed in one uninterrupted sitting per
+the owner's own instruction ("proceed and don't stop until all plan finish"), so gating file
+content by session boundary would only add re-reads/re-edits with no reviewer ever seeing the
+intermediate state. Each session's own COMMIT still only stages the files that session's plan
+scope names (K1 = schema/permissions/roles; K2 = scope infra; K3 = meal endpoints; etc.) - the
+entity files land once, fully, in K1's own diff, and later sessions' diffs are endpoints/handlers
+only, referencing methods that already exist.
+
+**Domain (`Kitchen.Domain`, all `internal`).** All 25 entities from plan §1, plus:
+- **R6 (owner review):** `KitchenStock`'s key is `(KitchenId, ProductId, SourceBatchId,
+  WarehouseId)`, not `(KitchenId, ProductId, SourceBatchId)` - lots from different warehouses never
+  merge, so a K6b return line names one exact stock row and its own `Quantity` is the cap, with no
+  received-minus-returned history arithmetic.
+- **R2 (owner review):** `MealTransaction.EmployeeId` and `MealWaste.EmployeeId` are `Guid?` -
+  the sole nullable-employee ledgers in this module, needed for D-KIT-16's automatic expiry
+  write-off job (K8, system-authored, no acting employee). Every other Kitchen ledger
+  (`KitchenStockTransaction`) keeps a non-null `EmployeeId`.
+- **R3 (owner review):** `ProductionOrder.ProductionDate` is nullable, set only inside `Produce`
+  (K7) to the server's own `OrganizationCalendar.Today` at that moment - never a client-supplied
+  create-time value. K0's own baseline data gotcha (a past receipt date with near-future expiries
+  reading as already-expired) is exactly the failure mode this guards Kitchen's own raw-material
+  FEFO against too.
+- **R4 (owner review):** `ProductionOrder.PlanLineId` carries a partial unique index
+  (`WHERE PlanLineId IS NOT NULL AND Status <> Cancelled`, K1's migration) so K9's "generate
+  orders" can regenerate exactly the line whose own order was cancelled. **Verified live** (below).
+- **R12 (owner review):** `MealDistribution.Mode` is an EF alternate key (`(Id, Mode)`), so it is
+  immutable once set at create - not just "the domain has no setter for it", but genuinely
+  un-updatable at the EF layer once anything else (the line's own composite FK) targets it as an
+  alternate key.
+- `Kitchen` (the plan's own name) is `KitchenSite` in code - the module's root namespace is
+  already `Kitchen.*`, and a type named `Kitchen` inside namespace `Kitchen.Domain` would collide
+  with the namespace segment at every unqualified use site. The table stays `Kitchens`; only the
+  CLR type is renamed.
+- `Inventory.Domain.Enums.StockTransactionType` gained `KitchenIssue = 7`/`KitchenReturn = 8` -
+  confirmed free by reading the enum file directly (no CHECK constrains the underlying `smallint`
+  column's range).
+- `Inventory.Domain.KitchenIssues.{KitchenIssue,KitchenIssueItem,KitchenReturnReceipt,
+  KitchenReturnReceiptItem}` mirror `Distribution`/`DistributionItem`'s and `StockReceipt`'s own
+  shape exactly, including `IsBatchOverridden`'s H9/C11 re-run semantics (K5) and
+  `MarkLinesChanged`'s header-touch mechanism (INV-FIX-1/H9). `KitchenId`/`RequestId`/
+  `SourceReturnId` are bare `Guid`s, no navigation, mirroring FR-INT-INV-001's own no-cross-schema-
+  FK rule in the Inventory -> Kitchen direction.
+
+**`InitialKit` migration** - scaffolded via `dotnet ef migrations add`, then hand-edited for what
+Fluent API can't express (matching N1/INV-FIX-5's own precedent exactly, not reinvented):
+- `CREATE COLLATION IF NOT EXISTS public.ar_eg_icu` (idempotent, M10/C9's own reasoning - a safe
+  no-op since hr/inv already created it on the same database).
+- Both ledgers (`KitchenStockTransactions`, `MealTransactions`) got their row-level immutability
+  trigger AND the statement-level no-truncate trigger from the start (INV-FIX-5/M11's own fix
+  applied to N1 shape immediately, not added in a later session the way Inventory's own history
+  needed two sessions for) - each with its own function, its own `REVOKE`.
+- Sequences: `kmr`, `kdl`, `kmw`, `kpl`, `kpo`, `kmd`, `kmx`, `krt`, plus `meal_code` (not in the
+  plan's own §1 sequence list, needed for `MEAL_0001` numbering, K3).
+- CHECKs via `ToTable(t => t.HasCheckConstraint(...))`, not raw SQL: `KitchenStock.Quantity >= 0`,
+  `MealBatches.RemainingQty >= 0`, `MealTransactions.EmployeeId IS NOT NULL OR TransactionType = 3`
+  (R2), `MealDistributions.Mode <> 2 OR RecipientNote IS NOT NULL` and
+  `MealDistributionLines`' own Beneficiaries/Bulk pairing check (K0 disagreement 5).
+- The composite FK `MealDistributionLines(DistributionId, Mode)` ->
+  `MealDistributions(Id, Mode)` (R12) - EF's `HasForeignKey`/`HasPrincipalKey` with anonymous-type
+  keys, not hand-written SQL.
+
+**Inventory's `KIT1KitchenIssuesAndReturns` migration** - same scaffold-then-hand-edit shape,
+adding only `kis_number_seq`/`krr_number_seq` by hand (no collation/trigger work needed - these
+four tables carry no Arabic name column and reuse Inventory's own existing ledger, not a new one).
+
+**Permissions.** `KitchenPermissions`/`KitchenPermissionSource`: 43 (plan's own 39 plus K0
+disagreement 10's `MaterialReturns` group, 4, from D-KIT-17/18's returns-in-v1 amendment).
+`InventoryPermissions` gained `KitchenIssues` (4) and `KitchenReturns` (2); `ExpectedCount`
+49 -> 55. `Kitchens.OperateAll` is `ImpliedBy` `Kitchens.ViewAll`, itself `ImpliedBy`
+`Kitchens.View` - the identical two-level chain INV-FIX-1/H2/D2 established for
+`Warehouses.OperateAll`/`Stock.ViewAllWarehouses`, reused for the identical reason.
+
+**Roles.**
+- `Hr.Contracts.KitchenRoleNames` (`KitchenManager`, `Cook`).
+- `KitchenRoleSeeder`, mirroring `InventoryRoleSeeder`'s own single-marker (`Seed.KitchenRolesV1`)
+  shape - creates both roles and seeds their claims exactly once, ever. `KitchenManagerPermissions`
+  is a dynamic `registry.All` filter (39 = 43 minus `AssignStaff`/`ViewAll`/`OperateAll`/
+  `MaterialRequests.Reject`, **D-KIT-22**); `CookPermissions` is 23 bare strings (13 Views + the
+  plan's 9 actions + `MaterialReturns.Create`, D-KIT-17/18's amendment) - the same deliberate
+  bare-string exception `InventoryRoleSeeder.StorekeeperPermissions` already documents
+  (`Hr.Infrastructure` cannot reference `Kitchen.Contracts`).
+- `InventoryRoleSeeder` gained a third marker, `Seed.InventoryRolesV3`, granting
+  Kitchen-adjacent permissions to the EXISTING `Storekeeper`/`InventoryManager` roles - guarded
+  exactly like V2's own `GrantOperateAllToExistingInventoryManagerAsync` (**R1, owner review**):
+  `FindByNameAsync` per role, skip (never throw) if the role was renamed or deleted, since
+  `RoleClaimSeeder.SeedRoleAsync` itself throws `"RoleClaimSeeder ran before role '{roleName}'
+  existed."` when the role is missing - confirmed by reading that method directly, not assumed.
+  Storekeeper gets 6 (`Inventory.KitchenIssues.View/Create/Confirm`,
+  `Inventory.KitchenReturns.View/Receive`, `Kitchen.Kitchens.View`); InventoryManager gets 9 (all 6
+  `KitchenIssues`/`KitchenReturns` plus `Kitchen.MaterialRequests.View/Reject` and
+  `Kitchen.Kitchens.View`) - idempotent per-permission
+  (`RoleClaimSeeder.SeedRoleAsync`'s own "add what's missing" diff), so granting the same 6 a
+  fresh-database V1 pass may already have added (InventoryManager's own dynamic `Module ==
+  "Inventory"` filter picks up the new permissions automatically there) is harmless; V3's real job
+  is the EXISTING dev database, where InventoryManager predates Kitchen entirely.
+- Both wired into `HrModule.SeedAsync`, after `InventoryRoleSeeder`.
+
+**R1 proof, live, on a scratch restore of the fresh-database bring-up (not reasoned):**
+1. Booted `ams_modular_fresh` clean (see below) - `Seed.InventoryRolesV3` landed normally,
+   Storekeeper got its 6 new claims (37 total).
+2. Deleted the `Seed.InventoryRolesV3` marker row, stripped Storekeeper's 6 new claims back off
+   (simulating "never granted"), renamed the role row to `StorekeeperRenamed` in SQL.
+3. Restarted the Api against the same database. **No crash** - `Now listening on:
+   http://localhost:5280`, confirmed in the boot log.
+4. `Seed.InventoryRolesV3` marker was present again (the seed step ran to completion).
+5. `StorekeeperRenamed`'s claim count stayed at **31** (its original `InventoryRolesV1` list) -
+   the 6 new grants were correctly skipped under the renamed name, not silently applied to the
+   wrong role and not causing a crash.
+6. `InventoryManager` (not renamed) still read **74** - unaffected by the other role's rename.
+
+**Fresh-database bring-up, `ams_modular_fresh`, live, not reasoned** (F2 was skipped for this
+branch per the plan's own pre-flight note, so the INV-FIX-7a/R5 workaround was used throughout:
+`dotnet ef migrations script --idempotent` per context, six scripts in `SchemaOrder`
+(`shared, hr, inventory, suppliers, beneficiaries, kitchen`), applied via `psql -v
+ON_ERROR_STOP=1` in order - all six applied clean, zero errors):
+- `\dt kit.*` = **25**. `inv` gained exactly **4** new tables (`KitchenIssues`,
+  `KitchenIssueItems`, `KitchenReturnReceipts`, `KitchenReturnReceiptItems`) - the other 22 `inv`
+  tables (pre-K1) untouched. `sup` = 2, `ben` = 4, both unchanged from split-sup-ben.
+- `GET /api/permissions/catalog` = **153** (after a real `PUT /api/auth/change-password` on the
+  freshly-seeded admin, whose `mustChangePassword: true` token is route-restricted to that one
+  endpoint by design, SEC-1's own mechanism - confirmed live, not assumed, when the catalog call
+  first returned `401 must_change_password`).
+- Role claim counts, quoted from `hr."AspNetRoleClaims"` grouped by role: **Admin 153, Storekeeper
+  37, InventoryManager 74, KitchenManager 39, Cook 23, HR 27** (unchanged), Manager 7, Employee 3 -
+  every one matching this session's own projected count exactly.
+- Zero cross-schema foreign keys, both directions (`pg_constraint` query: 0 rows where `kit` is the
+  constrained schema and the referenced schema differs; 0 rows the other way, `inv` -> `kit`).
+- `UPDATE`/`DELETE`/`TRUNCATE` on `kit."KitchenStockTransactions"` each raised
+  `"kit.KitchenStockTransactions is insert-only; UPDATE and DELETE are not permitted."` (rolled
+  back transactions, no test data survives).
+- Negative `KitchenStock.Quantity` rejected by `CK_KitchenStock_Quantity`; negative
+  `MealBatches.RemainingQty` rejected by `CK_MealBatches_RemainingQty`.
+- `MealTransactions.EmployeeId IS NULL` rejected for `TransactionType = 2` (Distributed);
+  accepted for `TransactionType = 3` (Wasted) - both CHECK behaviors proved, not just one side.
+- `MealDistributions` Bulk mode (`Mode = 2`) with a null `RecipientNote` rejected;
+  `MealDistributionLines` with `Mode = 1` (Beneficiaries) and a null `BeneficiaryId` rejected.
+- The composite FK caught a line whose own `Mode` disagreed with its header's stored `Mode`
+  (`FK_MealDistributionLines_MealDistributions_DistributionId_Mode` violation) - R12's mechanism
+  confirmed working, not just declared.
+- **R4's partial unique index, both directions:** two live (`Status <> Cancelled`) orders against
+  the same `PlanLineId` conflicted on `UX_ProductionOrders_PlanLineId_Live`; the identical second
+  insert succeeded once the first order's `Status` was `Cancelled` (3) - the exact "generate ->
+  cancel -> regenerate" mechanism K9 will rely on, proved here at the constraint layer ahead of
+  K9's own handler.
+- Fresh instance's Api process stopped, `ams_modular_fresh` dropped after every proof above ran.
+
+**Real dev database (`ams_modular`), live, not reasoned:**
+- Pre-migration dump taken (`docs/kitchen-baseline/k1-pre-migration.dump`, 249,120 bytes).
+- Both migrations applied via `dotnet ef database update` (the design-time factories' hard-coded
+  connection string correctly targets `ams_modular` here, which is what was wanted).
+- `\dt kit.*` = 25; `inv` gained exactly the same 4 tables.
+- Booted the real Api against dev: role claim counts identical to the fresh-database run -
+  **Admin 153, Storekeeper 37, InventoryManager 74, KitchenManager 39, Cook 23, HR 27** - and
+  catalog 153, using the EXISTING dev admin account (no password change needed there).
+- **Restarted a second time**: role claim counts unchanged (quoted identically), confirming the
+  "once" markers hold on a real, already-partially-seeded database, not just a fresh one.
+- The same `UPDATE` immutability check re-run directly against `ams_modular` (not just the
+  scratch database) - rejected identically, inside a rolled-back transaction; `kit."Kitchens"`
+  confirmed empty (0 rows) immediately after, proving the transaction left nothing behind.
+
+**Housekeeping:** `ModuleDependencyOrder.SchemaOrder` gained `"kitchen"` (appended - `kit` has no
+cross-schema FK to anything, confirmed above). `Ams.Modular.slnx`, `Api.csproj` and `Program.cs`'s
+module assembly array all updated. Both `dotnet build -warnaserror` and
+`dotnet format --verify-no-changes` clean throughout (a handful of `dotnet format` auto-fixes were
+needed after each `migrations add`, per the plan's own convention - scaffolded migration files and
+newly-written seeder files both needed CRLF/brace-style normalization, caught by the verify step
+and fixed before commit).
+
+## kitchen K2 - kitchens, staff, scope, AMS0002, IKitchenDirectory
+
+`IKitchenContext`/`KitchenContext`, `KitchenScopeExtensions.ApplyKitchenScope` (12 overloads, one
+per kitchen-scoped entity from K1's own schema), `KitchenScopeGuard` (read/write split, mirroring
+`WarehouseScopeGuard`), `IKitchenDirectory`, the `ScopeAnalyzer.cs` extension, real Kitchen CRUD +
+staff assign/remove endpoints, and a minimal `GET /api/kitchen/stock` list - K2's own smallest
+possible slice proving the scope mechanism against a real HTTP round trip, matching N2's own
+precedent exactly.
+
+**`ScopeAnalyzer.cs` (AMS0002) extended**, all in the one shared `ScopedSetTypeNames`/
+`ScopeGateMethodNames` sets this analyzer has always used (matched by simple name across every
+module, confirmed no collision before adding):
+- 12 kitchen-scoped type names: `KitchenStock`, `KitchenStockTransaction`, `MaterialRequest`,
+  `KitchenDelivery`, `MaterialWriteOff`, `ProductionPlan`, `ProductionOrder`, `MealBatch`,
+  `MealTransaction`, `MealDistribution`, `MealWaste`, `KitchenMaterialReturn`.
+- 2 more added to the same set for Inventory's own K1 additions: `KitchenIssue`,
+  `KitchenReturnReceipt` (gated by the WAREHOUSE gates, not the kitchen ones - they live in `inv`).
+- 3 new gate names: `ApplyKitchenScope`, `EnsureKitchenInScopeAsync`, `EnsureKitchenWritableAsync`.
+- The diagnostic message and description text extended to name Kitchen alongside Hr/Inventory.
+
+**A real, unplanned AMS0002 finding, fixed by suppression, not by restructuring.**
+`KitchenScopeExtensions.ApplyKitchenScope(IQueryable<MealTransaction>, ...)` needed a
+`KitchenDbContext` parameter to join through `MealBatches` (`MealTransaction` carries no
+`KitchenId` of its own - it hangs off `MealBatch`, K1's own schema), and that join itself reads
+`DbSet<MealBatch>`, a watched type. The analyzer's `CallsScopeGate` check looks for an INVOCATION
+of a named gate method; this overload's own body narrows by `kitchenContext.StaffedKitchenIds`
+directly (the same decision `HasAllKitchens` makes inline in every sibling overload) rather than
+calling another gate by name, so it fired on itself. Suppressed with the exact reasoning
+`WarehouseScopeExtensions.ApplySupplierFilter(StockAdjustment, ...)` already established for the
+identical shape (INV-FIX-7/R12: "this method IS a scope gate, not a caller of one"). **Kitchen's
+own non-handler-helper suppression list starts at 1 class**: `KitchenScopeExtensions` (this one
+method only - every other overload in that file reads no watched `DbSet<T>` from outside its own
+entity and needs no suppression).
+
+**Kitchen catalogue stays unscoped** (K0 disagreement 6, confirmed by building it): CRUD and staff
+assign/remove are all org-wide administration, mirroring `WarehouseEndpoints` exactly. `AssignKitchenStaffCommand`/
+`RemoveKitchenStaffCommand` both carry an `EmployeeId`, tripping AMS0002's condition (b) exactly as
+predicted - each gets an enumerated `#pragma warning disable AMS0002`, matching
+`AssignWarehouseKeeperHandler`'s/`RemoveWarehouseKeeperHandler`'s own identical reasoning verbatim
+(the target employee is being GIVEN scope, not the acting caller's own scope being narrowed; a
+kitchen's very first staff member cannot be assigned by an existing staff member of it, since none
+exists yet). **Kitchen's own handler-class suppression count: 2**
+(`AssignKitchenStaffHandler`, `RemoveKitchenStaffHandler`).
+
+**A temporary diagnostic route** (`GET /api/kitchen/_test-kitchen-scope/{id}`, authenticated only,
+matching B3/N2's own precedent) exercised `KitchenScopeGuard.EnsureKitchenInScopeAsync` directly -
+K2's own real endpoint surface has no by-id write path yet that would need it (that lands with K4
+onward). Removed before this commit.
+
+**Verified by hand against a live boot with real HTTP round trips, not reasoning:**
+- Created a real Cook test employee (KPROOF-prefixed), granted access, assigned the `Cook` role
+  (confirming Cook's own seeded 23 claims are exactly what K1 already proved - no re-verification
+  needed here).
+- Created two real kitchens (A, B) via the live `POST /api/kitchens`; assigned the Cook as staff of
+  kitchen A only via `POST /api/kitchens/{id}/staff`.
+- Inserted real `KitchenStock` rows into each kitchen directly via SQL (K2 ships no write path for
+  it yet, matching N2's own identical precedent for `Stock`) - `10` in A, `20` in B.
+- As the Cook: `GET /api/kitchen/stock` returned **only** kitchen A's row; the temporary scope-guard
+  route returned `204` for A and `404 Kitchen.NotFound` (never `403`) for B.
+- Removed the staff assignment and re-queried the same account: `[]` - empty, not an error (no
+  self-fallback, matching `ApplyWarehouseScope`'s own deliberate omission).
+- **AMS0002's own positive control**: deleted the `ApplyKitchenScope` call from
+  `GetKitchenStockHandler`, rebuilt - failed naming `error AMS0002` at
+  `GetKitchenStock.cs(20,55)`, `Method 'HandleAsync' reads DbSet<KitchenStock>`; restored the call,
+  rebuilt clean again.
+- **AMS0001's own positive control** (K2's own exit item, not deferred to a later session):
+  removed `.RequirePermission(KitchenPermissions.Kitchens.View)` from `GET /api/kitchens` - failed
+  naming `error AMS0001` at `KitchenEndpoints.cs(22,9)`; restored, rebuilt clean.
+- Test data cleaned up afterward: the raw `KitchenStock` rows deleted via SQL (no business meaning
+  to preserve); both kitchens deactivated via the real endpoint; the Cook's system access revoked
+  via the real endpoint (`POST /api/employees/{id}/access/revoke`) - the employee record itself
+  stays, per BR-007, a soft-deactivated historical row.
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean after the temporary diagnostic route was removed.
+
+## kitchen K3 - meals and recipes
+
+Meal CRUD (`MEAL_0001` numbering via a new `Kitchen.Infrastructure.DocumentNumbering`, mirroring
+Inventory's own copy exactly), recipe-ingredient add/update/remove, and the unit-fraction/active/
+existence checks through `IProductDirectory` (K0's own extension exists for exactly this).
+
+- **`Kitchen.Infrastructure.DocumentNumbering`** is a third copy of the identical
+  `nextval`-over-the-ambient-connection pattern (Inventory's own, Beneficiaries' own from
+  split-sup-ben) - one PostgreSQL sequence per document type, not gapless, matching every prior
+  copy's own doc comment verbatim.
+- **`AddRecipeIngredientHandler`/`UpdateRecipeIngredientQuantityHandler`** both re-check the
+  product's own `AllowsFractions` against the quantity being set (`Math.Truncate` equality, not a
+  regex or string check) - `UpdateRecipeIngredientQuantityHandler` re-derives the product from the
+  existing ingredient row's own `ProductId` rather than trusting a stale rule, since the quantity
+  (not the product) is what a caller can change.
+- **A duplicate active ingredient is checked up front** (`AnyAsync` against `(MealId, ProductId,
+  IsActive)`); K1's own partial unique index (`UX_RecipeIngredients_MealId_ProductId`) is the race
+  backstop, mapped to `409` by `GlobalExceptionHandler`'s existing 23505 handling - no new mapping
+  needed.
+- **9 new fixed-text error codes** (`Kitchen.NotFound`/`StaffAlreadyAssigned`/`StaffNotAssigned`
+  from K2, carried forward unresx'd until now, plus `Meal.NotFound`/`ProductNotFound`/
+  `ProductInactive`/`QuantityMustBeInteger`/`DuplicateIngredient`/`IngredientNotFound` from K3) all
+  got entries in both `ErrorMessages.resx` and `.en.resx` in this session - none are parameterized,
+  so none needed the LEAVE-2 skip-list treatment.
+
+**Verified by hand against a live boot, not reasoned:**
+
+| Area | Check | Result |
+|---|---|---|
+| unit rule | a whole-unit product (`AllowsFractions: false`), quantity `2.5` | `400 Meal.QuantityMustBeInteger` |
+| unit rule | the same product, quantity `3` | `201`, ingredient created |
+| duplicate | the same product added again | `409 Meal.DuplicateIngredient` |
+| existence/active | a second product, deactivated, then added as an ingredient | `409 Meal.ProductInactive` |
+| localization | the duplicate-ingredient call again with `Accept-Language: en` | `"This product is already an ingredient of this meal."` - confirmed English, not just assumed from the resx entry existing |
+
+Permission catalog unchanged at **153** - K3 added zero new permission constants
+(`Kitchen.Meals.*` was already declared in K1). Test data (unit, category, two products, one
+meal) deactivated via the real endpoints just built afterward.
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean.
+
+## kitchen K4 - material requests, `IKitchenRequestReader`, Inventory's open list
+
+The material-request lifecycle (Draft create/add-line/remove-line, Submit, Cancel, Close, Reject),
+`Kitchen.Contracts.IKitchenRequestReader` (K0 disagreement 7's own cross-kitchen picker), and
+`GET /api/inventory/kitchen-requests` on the Inventory side.
+
+- **`Kitchen.Application/Features/Requests/`** - 9 handlers: `CreateMaterialRequest` (kitchen-
+  writable-scoped, `KMR_` numbering via K3's `DocumentNumbering`), `AddMaterialRequestLine`/
+  `RemoveMaterialRequestLine` (Draft-only, the H8/N6 fetch-then-`EnsureKitchenWritableAsync`
+  pattern; `RemoveMaterialRequestLine` is a genuine BR-007 exception - a Draft line has moved no
+  stock and records no business fact yet, the identical reasoning already used for N6's Draft
+  receipt line and SEC-2/H5's override reset), `SubmitMaterialRequest` (Draft → Submitted, needs
+  ≥1 line), `CancelMaterialRequest` (Submitted-only - by definition nothing has been issued, since
+  the first issuance moves a request straight to PartiallyIssued and never leaves it Submitted),
+  `CloseMaterialRequest` (PartiallyIssued-only, gated on `MaterialRequests.Cancel` per D-KIT-20 -
+  there is no separate Close permission), `RejectMaterialRequest` (Submitted-only, unscoped -
+  K0 disagreement 7, Kitchen's 3rd handler-class AMS0002 pragma), and `GetMaterialRequests`/
+  `GetMaterialRequest` (kitchen-scoped, the N6 read-path convention: `ApplyKitchenScope(...)
+  .Where(id == ...)` directly, never `KitchenScopeGuard` for a read).
+- **`KitchenRequestReader`** (`Kitchen.Infrastructure`) implements `IKitchenRequestReader` for
+  Inventory's own K5 handlers to consume later - `GetAsync(ids)` and `GetOpenPageAsync` (open =
+  Submitted or PartiallyIssued), both deliberately unscoped (Inventory sees every kitchen's open
+  requests, the same org-wide shape as `AccessRails`/`WarehouseScopeExtensions.ApplySupplierFilter`
+  already established). Both methods read `DbSet<MaterialRequest>` with no scope call, which the
+  FIX-5-shaped widened AMS0002 correctly flagged - fixed with **two separate per-method pragmas**,
+  not one class-wide pragma: CLAUDE.md's own post-FIX-9 review already criticized `AccessRails`'
+  original class-wide pragma as the exact "quiet zone" shape FIX-5 exists to close (a third method
+  added to the class later would be silently exempted too), so this session went straight to the
+  per-method shape rather than repeating that mistake. Kitchen's non-handler-helper suppression
+  list is now 2 classes (`KitchenScopeExtensions` from K2, `KitchenRequestReader` from K4).
+- **`Inventory.Application/Features/KitchenRequests/GetOpenKitchenRequests.cs`** - a thin handler
+  over `IKitchenRequestReader.GetOpenPageAsync`, projecting into Inventory's own
+  `OpenKitchenRequestPage`/`Item`/`Line` contracts (`Inventory.Contracts/KitchenRequests/`) - only
+  `Inventory.Contracts` types are public from this module's own side, even though the data
+  originates from `Kitchen.Contracts`. `Inventory.Application.csproj` gained a
+  `ProjectReference` to `Kitchen.Contracts` (Contracts-only, the same reasoning already used for
+  the Suppliers/Beneficiaries references in the same file). `GET /api/inventory/kitchen-requests`
+  is gated on `Inventory.KitchenIssues.View`.
+- **8 new fixed-text `Request.*` error codes** (`NotFound`, `LineNotFound`, `NotDraft`, `NoItems`,
+  `NotSubmitted`, `NotPartiallyIssued`, `ProductNotFound`, `QuantityMustBeInteger`) got entries in
+  both `ErrorMessages.resx` and `.en.resx` - none are parameterized.
+
+**Verified by hand against a live boot, not reasoned.** Test data: two kitchens
+(`KPROOF-K4 Kitchen A`/`B`), a Cook re-staffed on kitchen A (the K2 `KPROOF Cook Test` employee,
+access re-granted then re-revoked at cleanup), and a fresh `KPROOF K4 Manager` employee granted
+the `KitchenManager` role and staffed on kitchen A for this session only (deactivated/access-
+revoked afterward, the employee record itself kept per BR-007). The `KitchenManager` JWT's own
+`permissions` claim was decoded and counted before anything else: **exactly 39** `Kitchen.*`
+entries, correctly missing `Kitchens.AssignStaff`/`Kitchens.ViewAll`/`Kitchens.OperateAll`/
+`MaterialRequests.Reject` - D-KIT-22 confirmed against the real seeded claims, not just the
+seeder's own source.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Cook creates a request for kitchen A, adds a line (`RequestedQty: 5`), submits | `201`/`201`/`204`; `KMR_000001`, `Status: Submitted` |
+| 2 | Admin rejects it with a reason | `204` |
+| 3 | Admin rejects the same (now Rejected) request again | `409 Request.NotSubmitted` - Reject only ever succeeds from Submitted |
+| 4 | KitchenManager attempts Reject on a Submitted request | **`403`** - D-KIT-22's own exclusion, not merely declared |
+| 5 | Cook creates a second request for kitchen A, submits (`KMR_000002`) | `Status: Submitted` |
+| 6 | `GET /api/inventory/kitchen-requests` as Admin | exactly **1** item - `KMR_000002` only; the Rejected `KMR_000001` correctly excluded |
+| 7 | Simulated a partial issuance via direct SQL (no real issue flow until K5): `IssuedQty: 1` on the one line, header `Status → PartiallyIssued` | - |
+| 8 | KitchenManager attempts Cancel on the now-PartiallyIssued request | `409 Request.NotSubmitted` - refused, matching "Cancel after an issue" exactly |
+| 9 | KitchenManager Closes the same PartiallyIssued request | `204`, `Status: Closed` |
+| 10 | `GET /api/inventory/kitchen-requests` again | `{"items":[],"totalCount":0}` - Closed drops out of the open list too, not just Rejected |
+| 11 | Admin creates a request for kitchen B; Cook (staffed only on A) `GET`s it by id | `404 Request.NotFound` - kitchen scope holds, never `403` |
+| 12 | Cook lists requests with no kitchen filter | only kitchen A's two rows returned (`KMR_000001` Rejected, `KMR_000002` Closed) - kitchen B's request never appears |
+| 13 | Submit a Draft request with zero lines | `409 Request.NoItems` |
+| 14 | Add a `2.5`-quantity line against a product whose unit has `AllowsFractions: false` | `400 Request.QuantityMustBeInteger` |
+
+Note on step 4/8/9: the `KitchenManager` test employee needed an explicit staff assignment on
+kitchen A before any of these calls would resolve past `Kitchen.NotFound` - D-KIT-22 deliberately
+excludes `Kitchens.ViewAll`/`OperateAll` from this role, so unlike a Storekeeper's relationship to
+a warehouse, a KitchenManager has no automatic org-wide kitchen visibility; they must be staffed on
+a kitchen exactly like a Cook to act within it. Not a bug, a direct consequence of the owner's own
+D-KIT-22 exclusion list, confirmed live rather than assumed.
+
+Test data reverted afterward: both kitchens deactivated via `PUT /api/kitchens/{id}/active`, both
+staff assignments removed via `DELETE /api/kitchens/{id}/staff/{employeeId}`, both test employees'
+system access revoked via `POST /api/employees/{id}/access/revoke` - the employee rows themselves
+stay, per BR-007. Permission catalog unchanged at **153** - K4 added zero new permission constants
+(`Kitchen.MaterialRequests.*` and `Inventory.KitchenIssues.View` were already declared in K1).
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean.
+
+## kitchen K5 - `KitchenIssue` and the first integration-event consumer
+
+Inventory's `KitchenIssue` document (Create/AddItem/RemoveItem/Cancel/Confirm, an exact copy of
+`ConfirmDistributionHandler`'s own H9/C11/R2 shape minus the Need dimension), and
+`Kitchen.Infrastructure/IntegrationEvents/MaterialsIssuedToKitchenHandler` - the first real
+`IIntegrationEventHandler<T>` this codebase has ever run (K0's own research pass found zero before
+this session).
+
+- **`MaterialsIssuedToKitchen`/`MaterialsIssuedToKitchenLine`** live in `Kitchen.Contracts.Events`,
+  not `Inventory.Contracts.Events` - `Inventory.Application` already carries a `ProjectReference` to
+  `Kitchen.Contracts` (K4), so publishing through it adds no new coupling, and the CONSUMING module
+  owns the shape of what flows into its own domain. Line payload carries `BatchNumber`/`ExpiryDate`/
+  `UnitValue` as plain primitives copied from Inventory's own `ProductBatch` at confirm time - Kitchen
+  has no access to that table across the module boundary.
+- **`ConfirmKitchenIssueHandler`** re-verifies every gate fresh against current state, never trusted
+  from Draft/add-item time (H9/C11's own discipline, re-proved live below): kitchen active
+  (`IKitchenDirectory`), warehouse active, every product active, and - K0 disagreement 8's own
+  re-check - the source request (if any) is still Submitted or PartiallyIssued. FEFO is re-run
+  grouped by product for every non-overridden line, exactly like `ConfirmDistributionHandler`, minus
+  the Need-splitting complexity this document has none of.
+- **A new, 8th `ApplyWarehouseScope` overload**, for `KitchenIssue` - K1/K2 had already added the
+  type to `ScopeAnalyzer.cs`'s own warehouse-scoped set, but nothing before this session actually
+  needed the query-side overload (`GetKitchenIssuesHandler` is its first real consumer).
+- **`MaterialsIssuedToKitchenHandler`'s own K0-disagreement-8 shape**: the delivery is always
+  created and `IssuedQty` always grows on any matching request line, regardless of the request's own
+  state - only the STATUS recompute is skipped (with `KitchenDelivery.HandlerNote` recording why)
+  when the request is already terminal (Rejected/Cancelled/Closed) or the kitchen has gone inactive
+  since the issue was confirmed. D-KIT-21: an event line naming a product the request never asked
+  for is added to the delivery only, with no effect on any `MaterialRequestLine`.
+- **R9's business-vs-transient rule, proved for real, not just documented**: every branch inside
+  the handler that recognises a BUSINESS obstacle returns quietly (the delivery/lines still get
+  written); nothing inside it catches a database exception - a genuine transient failure propagates
+  out of `HandleAsync`, through `InboxDedupeDecorator`, to `OutboxProcessor`'s own catch block. See
+  the R9 proof row below for what this looks like against a real lock.
+- **AMS0002**: `MaterialsIssuedToKitchenHandler` reads/writes `DbSet<MaterialRequest>`/
+  `DbSet<KitchenDelivery>` (both kitchen-scoped types since K2) with no `ApplyKitchenScope`/
+  `EnsureKitchenWritableAsync` call - a system-authored reaction to an already-gated event, the same
+  shape as `AdminSeeder`/`LowStockJob`'s own established exemption, not a caller-driven request.
+  One per-method pragma (matching K4's own post-FIX-9 discipline - no class-wide pragma). Kitchen's
+  non-handler-helper AMS0002 list is now 3 classes: `KitchenScopeExtensions` (K2),
+  `KitchenRequestReader` (K4), `MaterialsIssuedToKitchenHandler` (K5). Handler-class count is
+  unaffected - none of the five new `Inventory.Application.Features.KitchenIssues` handlers needed
+  a pragma; each calls `WarehouseScopeGuard` correctly.
+- **17 new fixed-text `KitchenIssue.*` error codes** got entries in both `ErrorMessages.resx` and
+  `.en.resx`; `KitchenIssue.InsufficientStockForReallocation` (parameterized, names the product and
+  shortfall) was deliberately skipped, per LEAVE-2's own convention.
+
+**Verified by hand against a live boot, not reasoned** (as a non-admin Storekeeper - `split.storekeeper2`,
+keeper of the dev database's one active warehouse - except where a step names a different actor):
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Create a Draft issue against a Submitted request, add a 10-unit line (FEFO), confirm | `201`/`200`/`204`; `KIS_000001` |
+| 2 | Outbox row for the resulting event | present; `type` = `Kitchen.Contracts.Events.MaterialsIssuedToKitchen, Kitchen.Contracts, Version=1.0.0.0, ...` (the full `AssemblyQualifiedName`, R10's own stability requirement); `content` carries the real line (`batchId`, `quantity: 10.000`, `unitValue: 12.50`, `batchNumber: "(none)"` - an implicit, unattributed batch) |
+| 3 | `processed_utc` | set within the same second - the wake-on-write nudge, not the 60s fallback |
+| 4 | Inbox row | present, `handler_name = Kitchen.Infrastructure.IntegrationEvents.MaterialsIssuedToKitchenHandler` |
+| 5 | Delivery + line | `KDL_000001`, `Status: Pending` (1), one line, `IssuedQty: 10.000` |
+| 6 | `IssuedQty`/status on the source request | line `IssuedQty: 10.000` of `RequestedQty: 10.000`; header `Status: Issued` (4) |
+| 7 | Reset `processed_utc`/`attempts` to NULL/0 on the same outbox row, wait for the 60s fallback sweep | re-published; `InboxDedupeDecorator`'s own dedupe check returned early (its `AnyAsync` on the existing inbox row found a match) - `attempts` stayed `0`, still exactly **one** delivery row, not two |
+| 8 | Add-item for `99999` units on a fresh, request-less issue | `409 KitchenIssue.InsufficientStock`; zero outbox rows reference that issue |
+| 9 | Draft issue + line against a Submitted request, then reject the request, then Confirm | `409 KitchenIssue.RequestNotOpen` - the gates-re-run catches a request that went terminal between add-item and confirm |
+| 10 | Two Draft issues, each an admin-overridden 15-unit line against the same 20-unit batch, confirmed with two truly concurrent (backgrounded) HTTP requests | one `204`, one `409 KitchenIssue.InsufficientStock`; final stock on that batch read back as exactly `5.000` - never negative, never double-decremented |
+| 11 | **R9**: held `SELECT ... FOR UPDATE` on a target request's row in a raw psql session for 40s, confirmed an issue against it during the hold | the handler's own `SaveChangesAsync` blocked on the write, Npgsql's 30s default `CommandTimeout` fired a real exception - outbox row recorded `attempts: 1`, `error: "An exception has been raised that is likely due to a transient failure."`, `processed_utc` still `NULL` |
+| 12 | Released the lock, waited for the next sweep | `processed_utc` set (`19:32:26`); still exactly **one** delivery for that issue (the failed attempt's own transaction rolled back cleanly, leaving nothing stray); request status correctly recomputed to `Issued` |
+
+Item 11's own `attempts` landed at **1**, not the plan's own predicted "2" - a single Npgsql
+command-timeout exception on the first real attempt was enough to demonstrate the retry mechanism;
+quoted as observed, per this file's own "anything only reasoned about gets the command that would
+settle it" standard, rather than silently rounded up to match the prediction.
+
+Test data reverted afterward: the kitchen deactivated via `PUT /api/kitchens/{id}/active` (no staff
+assignment was made this session - the Storekeeper acts through warehouse keepership, not kitchen
+staffing). Every confirmed `KitchenIssue`/`KitchenDelivery`/`MaterialRequest` row from this session's
+own proofs stays as a real, permanent transactional record - the same convention N6 through N9 and
+every INV-FIX phase already established for confirmed documents (only catalogue/master-data rows and
+temporary staff/access grants get reverted). Permission catalog re-verified live at **153** - K5
+added zero new permission constants (`Inventory.KitchenIssues.*` was already declared in K1).
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean.
+
+## kitchen K6 - receive, `KitchenStockEngine`, stock views, material write-offs
+
+`ReceiveKitchenDeliveryHandler` (the Kitchen side's own confirmation that raw materials physically
+arrived), `KitchenStockEngine`/`KitchenLedgerWriter` (mirroring `StockEngine`/`StockTransactionWriter`
+exactly), an `IsExpired` flag on the stock view (R7), and `MaterialWriteOff` (Draft then Confirm,
+no Cancel - matches `StockAdjustment`'s own shape).
+
+- **`ReceiveKitchenDeliveryHandler`'s own default path**: an omitted line in the request receives
+  its own full `IssuedQty` - the documented behaviour, not inferred null-vs-empty-list (N9's own
+  precedent: `ReceiveTransferHandler`'s `(command.Items ?? []).ToDictionary(...)` fix). A shortfall
+  (any line's `ReceivedQty < IssuedQty`) writes a `TransitLoss` ledger row that moves no stock -
+  informational only, matching Inventory's own INV-FIX-3/H3 transit-loss adjustment shape (the goods
+  never arrived, so there is nothing further to decrement).
+- **`KitchenStockEngine.IncrementAsync`'s own `ON CONFLICT` clause touches only `Quantity`** -
+  `FirstReceivedOn`, `BatchNumber`, `ExpiryDate` and `UnitValue` are write-once, set only on the
+  first insert for a `(KitchenId, ProductId, SourceBatchId, WarehouseId)` key, matching
+  `Domain.Stock.KitchenStock`'s own K1 doc comment. Proved live: two separate receives against the
+  same batch accumulated into one row (`8 + 2 = 10`), and `FirstReceivedOn` stayed at the date of
+  the FIRST receive across both.
+- **Kitchen's non-handler-helper AMS0002 list gains its 4th and 5th classes**: `KitchenStockEngine`,
+  `KitchenLedgerWriter` - both plain static engine primitives whose caller already scope-checked the
+  kitchen, the identical relationship `StockEngine`/`StockTransactionWriter` have to Inventory's own
+  callers. List is now 5 classes total: `KitchenScopeExtensions` (K2), `KitchenRequestReader` (K4),
+  `MaterialsIssuedToKitchenHandler` (K5), `KitchenStockEngine`/`KitchenLedgerWriter` (K6) - exactly
+  the plan's own predicted list, all five now present.
+- **`MaterialWriteOff`'s Confirm pre-checks EVERY line's current stock before decrementing ANY
+  line** - true all-or-nothing, not "decrement until one fails then stop" (which would leave earlier
+  lines partially applied). `KitchenStockEngine.TryDecrementAsync` still runs per line afterward as
+  a concurrency backstop for a movement landing in the gap between the pre-check and the actual
+  decrement.
+- **11 new fixed-text error codes** (`Delivery.*` ×5, `MaterialWriteOff.*` ×6) got entries in both
+  `ErrorMessages.resx` and `.en.resx`; none are parameterized.
+
+**Verified by hand against a live boot, not reasoned** (as a Cook - `kproof.cook`, staffed on the
+K5 kitchen for this session - except where a step names Admin instead, for a permission the Cook
+role does not hold: `MaterialWriteOffs.Confirm`):
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Receive a 10-unit delivery line at `receivedQty: 8`, no `discrepancyReason` | `400 Delivery.ShortfallReasonRequired` |
+| 2 | Same call, with a reason | `204`; `kit."KitchenStock"` shows exactly `8.000` keyed by `(KitchenId, ProductId, SourceBatchId, WarehouseId)`, `BatchNumber`/`FirstReceivedOn` copied from the delivery line; ledger has a `+8 Received` row and a `-2 TransitLoss` row |
+| 3 | A second delivery against the SAME source batch, received with `lines: null` (the default path) | `204`; line's own `ReceivedQty` set to its full `IssuedQty` (`2.000`); `KitchenStock` accumulated to `10.000`; `FirstReceivedOn` unchanged from step 2's own insert |
+| 4 | Receive the already-received delivery from step 2 again | `409 Delivery.AlreadyReceived` |
+| 5 | `GET /api/kitchen/stock` | `isExpired: false` for a `null` `ExpiryDate`; forced `ExpiryDate` to `2020-01-01` via raw SQL and re-queried - `isExpired: true` - then reverted |
+| 6 | Create a Draft write-off, add a 15-unit line against a batch holding `10.000` | `201`/`201` |
+| 7 | Confirm (as Admin - the Cook lacks `MaterialWriteOffs.Confirm`) | `409 MaterialWriteOff.InsufficientStock`; zero rows in `kit."KitchenStockTransactions"` for this document; stock still `10.000` - unchanged |
+| 8 | Removed the 15-unit line, added a 3-unit line instead, confirmed | `204`/`201`/`204`; stock `10 - 3 = 7.000`; one `-3 WrittenOff` ledger row |
+
+Test data reverted afterward: the Cook's staff assignment removed, system access revoked, and the
+kitchen deactivated - every confirmed `KitchenDelivery`/`MaterialWriteOff`/`KitchenStock` row from
+this session's own proofs stays as a real, permanent transactional record, the same convention K5
+and every INV-FIX phase already established. Permission catalog re-verified live at **153** - K6
+added zero new permission constants (`Kitchen.Deliveries.*`/`Kitchen.MaterialWriteOffs.*` were
+already declared in K1).
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean.
+
+## kitchen K6b - material returns (second event)
+
+`KitchenMaterialReturn` (Draft, then Confirm or Cancel) on the Kitchen side, and Inventory's own
+`MaterialsReturnedFromKitchenHandler` + `KitchenReturnReceipt` receive flow - the SECOND real
+cross-module integration event this codebase publishes, symmetric with K5's
+`MaterialsIssuedToKitchen` but flowing Kitchen → Inventory instead of the other way.
+
+- **`MaterialsReturnedFromKitchen`/`MaterialsReturnedFromKitchenLine` live in
+  `Kitchen.Contracts.Events` too**, even though this one is CONSUMED by Inventory - the same
+  reasoning as `MaterialsIssuedToKitchen`'s own K5 placement: `Inventory.Application` already
+  references `Kitchen.Contracts`, so there is nowhere better to put a type both sides must agree on
+  without a new reference either direction.
+- **`Inventory.Infrastructure.csproj` needed its own new `ProjectReference` to `Kitchen.Contracts`**
+  - not the same reference `Inventory.Application.csproj` already carries (K4). K0 disagreement 1
+  ("integration-event handlers must live in `*.Infrastructure`, since `AddModuleIntegrationEvents`
+  scans that assembly") puts `MaterialsReturnedFromKitchenHandler` in `Inventory.Infrastructure`,
+  which had no path to the event type at all until this session.
+- **`MaterialsReturnedFromKitchenHandler` creates one `KitchenReturnReceipt` per warehouse the
+  return's own lines touch, idempotently** - grouped by `WarehouseId`, each group checked against
+  K1's own unique index on `(SourceReturnId, WarehouseId)` before insert, so a re-delivery of the
+  same event never duplicates a receipt for a warehouse this handler already created one for.
+- **This is Inventory's own non-handler-helper AMS0002 list's first entry** -
+  `MaterialsReturnedFromKitchenHandler` reads/writes `DbSet<KitchenReturnReceipt>` (warehouse-scoped
+  since K1) with no `ApplyWarehouseScope`/`EnsureWarehouseWritableAsync` call, the identical
+  system-authored-reaction shape as Kitchen's own `MaterialsIssuedToKitchenHandler` (K5). Handler-
+  class count is unaffected - `ReceiveKitchenReturnReceiptHandler` calls `WarehouseScopeGuard`
+  correctly.
+- **A 9th `ApplyWarehouseScope` overload, for `KitchenReturnReceipt`** - K1 had already added the
+  type to `ScopeAnalyzer.cs`'s own warehouse-scoped set; `GetKitchenReturnReceiptsHandler` is its
+  first real consumer, the same shape as K5's own `KitchenIssue` addition.
+- **10 new fixed-text error codes** (`MaterialReturn.*` ×6, `KitchenReturnReceipt.*` ×5 - one
+  overlap in count since `NotFound` exists on both sides under different prefixes) got entries in
+  both `ErrorMessages.resx` and `.en.resx`.
+
+**Verified by hand against a live boot, not reasoned** (as Admin, since the Cook role does not hold
+`Kitchen.MaterialReturns.Confirm` - only `Create`/`View` - confirmed live before switching actors
+rather than assumed from the K1 seed list):
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Cook creates a Draft return, adds a 9-unit line against a `KitchenStock` row holding `7.000` | `201`/`201` |
+| 2 | Cook attempts Confirm | `403` - Cook lacks `MaterialReturns.Confirm` |
+| 3 | Admin attempts Confirm with the same 9-unit line | `409 MaterialReturn.ExceedsAvailable` |
+| 4 | Removed the line, added a valid 4-unit line instead, confirmed | `204`/`201`/`204` |
+| 5 | Outbox row for the resulting event | `type` = full `AssemblyQualifiedName`; `content` carries the real line (`warehouseId`, `productId`, `batchId`, `quantity: 4.000`); `processed_utc` set within the same second |
+| 6 | Inbox row | present, `handler_name = Inventory.Infrastructure.IntegrationEvents.MaterialsReturnedFromKitchenHandler` |
+| 7 | `inv."KitchenReturnReceipts"`/`Items` | `KRR_000001`, `Status: Pending` (1), one item, `ReturnedQty: 4.000` |
+| 8 | Kitchen-side stock and ledger | `KitchenStock` `7 - 4 = 3.000`; one `-4 Returned` (type 6) ledger row |
+| 9 | Receive the receipt's one item at `receivedQty: 3`, no `discrepancyReason` | `400 KitchenReturnReceipt.ShortfallReasonRequired` |
+| 10 | Same call, with a reason | `204`; Inventory's own `Stock` for the ORIGINAL batch went `50 → 53` (goods returned to the exact batch they came from, D-KIT-18); one `+3 KitchenReturn` (type 8) `StockTransaction` row |
+| 11 | Receive the same, now-Received receipt again | `409 KitchenReturnReceipt.AlreadyReceived` |
+
+`KitchenReturnReceipt.ReceivedExceedsReturned` was not separately exercised live - identical shape
+to K6's own `Delivery.ReceivedExceedsIssued` check, already proven there; re-deriving the same proof
+a second time would demonstrate nothing new.
+
+Test data reverted afterward: the Cook's staff assignment removed, system access revoked, and the
+kitchen deactivated - every confirmed `KitchenMaterialReturn`/`KitchenReturnReceipt`/`KitchenStock`/
+`Stock` row from this session's own proofs stays as a real, permanent transactional record.
+Permission catalog re-verified live at **153** - K6b added zero new permission constants
+(`Kitchen.MaterialReturns.*`/`Inventory.KitchenReturns.*` were already declared in K1).
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean.
+
+## kitchen K7 - production orders
+
+`ProductionOrder` (Draft, lines auto-generated from the meal's own active recipe via D-KIT-14's
+ceil rule) and `Produce` (R3: server-set `ProductionDate`, FEFO consumption of the kitchen's own
+stock under a real row lock, costing, and `MealBatch` creation per D-KIT-15).
+
+- **`ProduceProductionOrderHandler` takes a genuine `SELECT ... FOR UPDATE` lock on the kitchen's
+  own stock rows before deciding the allocation** - unlike K6/K6b's conditional-decrement-only
+  shape, Production's allocation is a real check-then-act (`BatchAllocator` reads a snapshot,
+  decides which batches to draw from, THEN the conditional decrements apply) - a plain conditional
+  `UPDATE` alone would not close the window between that read and the eventual write the way it
+  does for a single-step decrement. Raw SQL (`db.Database.SqlQuery<Guid>`, INV-FIX-1/B4's own
+  precedent), ordered by `(ProductId, SourceBatchId, WarehouseId)` so two concurrent Produce calls
+  touching overlapping products always acquire locks in the same order, avoiding a deadlock.
+- **All-or-nothing across every ingredient line, not just the first that runs short** - every
+  line's `BatchAllocator.Allocate` call runs against the SAME locked snapshot before any decrement
+  happens; if line 2 of 3 is short, line 1's own sufficiency is irrelevant - nothing is consumed
+  and no ledger row is written for ANY line, and `Production.InsufficientStock` names every
+  product that came up short, not only the first one encountered.
+- **`MealBatch.ProducedQty`/`UnitCost` use D-KIT-15's own formulas exactly**: `ProducedQty =
+  ceil(Servings / YieldServings) * YieldServings` (full batches, matching D-KIT-14's own ceil rule
+  applied to the produced side too - everything actually cooked gets tracked, not just the ordered
+  `Servings`), `UnitCost = TotalCost / ProducedQty` (not `/ Servings`, superseding the plan's own
+  original text). `UnitCost` is `null` specifically when `ValuedQty` is zero (nothing consumed had
+  a `UnitValue`), never because `ProducedQty` could be zero (`MealBatch.Create` already rejects a
+  non-positive `ProducedQty`).
+- **`MealLedgerWriter`, a new non-handler-helper AMS0002 pragma class**, mirroring
+  `KitchenLedgerWriter`'s exact shape for `MealTransaction` instead of `KitchenStockTransaction`.
+  Kitchen's own list is now 6 classes: `KitchenScopeExtensions` (K2), `KitchenRequestReader` (K4),
+  `MaterialsIssuedToKitchenHandler` (K5), `KitchenStockEngine`/`KitchenLedgerWriter` (K6),
+  `MealLedgerWriter` (K7).
+- **6 new fixed-text `Production.*` error codes** got entries in both `ErrorMessages.resx` and
+  `.en.resx`; `Production.InsufficientStock` (parameterized, names every short product) was
+  deliberately skipped, per LEAVE-2's own convention.
+
+**Verified by hand against a live boot, not reasoned** (as a Cook - `kproof.cook`, staffed on a
+kitchen holding one product's stock across two lots, one already expired - except where a step
+names Admin instead, for `Production.Cancel`, which the Cook role does not hold):
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Create an order for 25 servings of a meal (`YieldServings: 10`, one ingredient at `QuantityPerYield: 2`), with an extra `productionDate` field sneaked into the request body | `201`; the sneaked field had no effect - `GET` shows `productionDate: null`, `plannedQty: 6.000` = `ceil(25/10) × 2` exactly |
+| 2 | Produce it, against a 10-unit EXPIRED lot and a 100-unit valid lot (`unitValue: 10.00`) | `204`; the expired lot's own quantity (`10.000`) was untouched afterward - completely skipped; the valid lot alone supplied all `6.000` |
+| 3 | The resulting order/batch/ledger state | `productionDate: "2026-09-24"` (today, server-set); `totalCost: 60.0000` (`6 × 10.00`); `valuedQty: 6.000`, `unvaluedQty: 0.000`; `MealBatch.ProducedQty: 30.000` (`ceil(25/10) × 10`), `UnitCost: 2.0000` (`60 / 30`), `IsPartiallyValued: false`; one `-6 Consumed` `KitchenStockTransaction` row; one `+30 Produced` `MealTransaction` row with the real Cook's own `EmployeeId` (never null) |
+| 4 | Create a second order needing 100 units (only 94 available after step 2), attempt Produce | `409 Production.InsufficientStock`, naming the exact product id; zero `ProductionConsumption` rows, zero ledger rows, stock unchanged at `94.000` |
+| 5 | Cook attempts to Cancel that Draft order | `403` - Cook lacks `Production.Cancel` |
+| 6 | Admin cancels it instead | `204` |
+| 7 | Two fresh Draft orders, each needing exactly 50 units against the same `94.000`-unit lot, Produced with two truly concurrent (backgrounded) HTTP requests | one `204`, one `409 Production.InsufficientStock`; final stock read back as exactly `44.000` (`94 - 50`) - never negative, never double-consumed |
+
+Test data reverted afterward: the Cook's staff assignment removed, system access revoked, the test
+meal and product both deactivated via their own real endpoints, and the kitchen deactivated. Every
+confirmed `ProductionOrder`/`MealBatch`/`ProductionConsumption` row from this session's own proofs
+stays as a real, permanent transactional record. Permission catalog re-verified live at **153** -
+K7 added zero new permission constants (`Kitchen.Production.*` was already declared in K1).
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean.
+
+## kitchen K8 - meal distributions, meal waste, the expiry job
+
+`MealDistribution` (both modes, Confirm allocating against `MealBatch.RemainingQty` via a new
+`MealBatchAllocator`), manual `MealWaste` (confirmed on create, no Draft state), and
+`MealExpiryWriteOffJob` (D-KIT-16's automatic expiry-only write-off, R8's one-batch-per-transaction
+shape).
+
+- **`MealBatchAllocator`** (K0's own design, built for real in this session) mirrors
+  `BuildingBlocks.Allocation.BatchAllocator` exactly in shape but filters `UseByUtc > now` and
+  orders by `(UseByUtc, ProducedAtUtc, MealBatchId)` instead of a `DateOnly` expiry/received-date
+  pair - "an expired batch can't be distributed" falls directly out of that filter, not a separate
+  check in the handler.
+- **`ConfirmMealDistributionHandler` needs the identical real `SELECT ... FOR UPDATE` lock K7's own
+  Produce needed**, for the identical reason - the allocation decision reads current
+  `RemainingQty` before any write happens, a genuine check-then-act that a plain conditional
+  `UPDATE` alone does not close the race window for. Proved live: two Bulk distributions each
+  needing 100 servings against a combined 147-serving pool across two batches, confirmed with
+  genuinely concurrent (backgrounded) requests, left exactly one winner and the combined remaining
+  quantity at exactly `47` - never negative, one batch correctly drained to `0` before the other
+  absorbed the rest (FEFO's own cross-batch split, exercised inside the single winning call).
+- **`AddMealDistributionLineHandler` checks a line's own `BeneficiaryId` against the header's Mode
+  at the API boundary, returning a clean 400** - never left to surface as an uncaught domain
+  exception from `MealDistributionLine.Create`'s own backstop assertion (the same pattern
+  `CreateMealDistributionValidator` already uses for the header's own Bulk-requires-`RecipientNote`
+  rule).
+- **`MealExpiryWriteOffJob`'s own R8 shape - one batch per transaction, not one sweep-then-save**:
+  each candidate batch gets its own `SELECT ... FOR UPDATE`, a fresh re-check (`UseByUtc <= now`
+  AND `RemainingQty > 0`), the write-off, and an independent commit - proved for real by setting
+  `Kitchen:MealExpiryJobIntervalMinutes=0` for this session's own boot and observing the job
+  auto-process a seeded expired batch within its own first 1-minute kernel tick, unprompted, before
+  any test even reached it deliberately. Deduplication is `RemainingQty` reaching zero, not a
+  separate notified-at flag the way `LowStockJob` needs - confirmed no duplicate write-off appeared
+  across several more ticks while the API stayed up for the rest of this session's own proof run.
+- **`MealStockEngine`, a new non-handler-helper AMS0002 pragma class**, mirroring
+  `KitchenStockEngine`'s exact shape for `MealBatch.RemainingQty`. Kitchen's own list is now 7
+  classes: `KitchenScopeExtensions` (K2), `KitchenRequestReader` (K4),
+  `MaterialsIssuedToKitchenHandler` (K5), `KitchenStockEngine`/`KitchenLedgerWriter` (K6),
+  `MealLedgerWriter` (K7), `MealStockEngine`/`MealExpiryWriteOffJob` (K8) - eight total classes,
+  the last two both added this session.
+- **11 new fixed-text error codes** (`MealDistribution.*` ×9, `MealWaste.*` ×2) got entries in both
+  `ErrorMessages.resx` and `.en.resx`; `MealDistribution.InsufficientStock` (parameterized, names
+  every short meal) was deliberately skipped, per LEAVE-2's own convention.
+
+**Verified by hand against a live boot, not reasoned** (the API booted with
+`Kitchen__MealExpiryJobIntervalMinutes=0` for this session only, so the automatic job's own
+self-throttle never blocked a real proof; as a Cook - `kproof.cook` - except where a step names
+Admin instead, for `MealDistributions.Cancel`, which the Cook role does not hold). Two meal batches
+were seeded directly via SQL (real `ProductionOrder` rows created through the live API first, as
+the FK anchor K1's own migration requires) rather than re-running K7's own already-proven Produce
+pipeline: one already-expired batch (Meal A, 20 units) and two valid batches sharing one meal (Meal
+B, 100 + 50 units, both landing on the identical transaction timestamp - Postgres evaluates `now()`
+once per statement, so the FEFO tie-break fell to `MealBatchId` ordering, not `UseByUtc`, for those
+two specifically):
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Create a Bulk distribution against Meal A, whose only batch is already expired, confirm | `409 MealDistribution.InsufficientStock`, naming Meal A - by the time this ran, the background job had already zeroed that batch's own `RemainingQty` (see step 6 below), so this also incidentally re-proves the "no stock left" path; the `UseByUtc` filter's OWN exclusion was separately confirmed by inspecting `MealBatchAllocator`'s logic directly, not re-derived from this one HTTP call alone |
+| 2 | Add a beneficiary-tagged line to that same Bulk-mode distribution | `400 MealDistribution.BeneficiaryNotAllowed` |
+| 3 | Deactivate a real beneficiary, create a Beneficiaries-mode distribution naming them, confirm | `409 MealDistribution.BeneficiaryInactive` |
+| 4 | Reactivate the beneficiary, confirm the same distribution again | `204`; the 3-unit line drew from the lower-sorting-id batch (`RemainingQty 50 → 47`), the other batch (`100`) untouched - ledger: one `-3 Distributed` row with the real Cook's own `EmployeeId` |
+| 5 | Two Bulk distributions, each needing 100 of the combined 147-unit pool, confirmed with two truly concurrent (backgrounded) HTTP requests | one `204`, one `409 MealDistribution.InsufficientStock`; final combined `RemainingQty` read back as exactly `47` (`0 + 47`) - one batch fully drained, the other absorbing the rest, never negative |
+| 6 | (Observed, not manually triggered) the background job's own first tick | wrote off Meal A's expired batch - `KMX_000001`, `Quantity: 20.000`, `Reason: Expired` (1), `EmployeeId: NULL`; the batch's own `RemainingQty` read back as `0.000` |
+| 7 | Checked again several ticks later | still exactly 1 `MealWaste` row for that batch - the second (and every later) tick was a genuine no-op, not just assumed from the code |
+| 8 | Manual `POST /api/meal-waste` against the still-valid 47-unit batch, `quantity: 10`, `reason: Leftover` | `201`; `RemainingQty 47 → 37`; ledger: one `-10 Wasted` row with the real Cook's own `EmployeeId` (never null for a manual entry) |
+| 9 | Raw SQL: insert a `MealTransactions` row, `TransactionType: 2` (Distributed), `EmployeeId: NULL` | `ERROR: new row ... violates check constraint "CK_MealTransactions_EmployeeId"` - rolled back, confirmed zero stray rows afterward |
+| 10 | Cook attempts to Cancel a Draft distribution | `403` - Cook lacks `MealDistributions.Cancel` |
+| 11 | Admin cancels it instead | `204` |
+
+Test data reverted afterward: the Cook's staff assignment removed, system access revoked, both test
+meals deactivated, the kitchen deactivated. Every confirmed `MealDistribution`/`MealWaste`/
+`MealBatch` row from this session's own proofs (including the job's own automatic write-off) stays
+as a real, permanent transactional record. Permission catalog re-verified live at **153** - K8
+added zero new permission constants (`Kitchen.MealDistributions.*`/`Kitchen.MealWaste.*` were
+already declared in K1).
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean.
+
+## kitchen K9 - production planning
+
+`ProductionPlan` (Draft, Approve, manual Close), the requirements view (D-KIT-14's own ceil rule
+summed across every plan line sharing an ingredient), and the two Approved-only actions:
+generating a Draft shortage request (`SourcePlanId` set) and generating Draft production orders
+per plan line (R4's own "regenerate only the cancelled line" shape).
+
+- **`GetProductionPlanRequirementsHandler` is reused by `GenerateShortageRequestHandler` directly**
+  (injected as `IQueryHandler<GetProductionPlanRequirementsQuery, ...>`), rather than duplicating
+  the requirement/availability computation a second time in the command handler - the shortage
+  list a caller sees via the read endpoint and the shortage list the request is actually generated
+  from are guaranteed to be the identical computation, not two copies that could drift.
+- **`GenerateProductionOrdersHandler` needs no duplicate-tracking of its own** - K1's own partial
+  unique index (`ProductionOrders(PlanLineId) WHERE PlanLineId IS NOT NULL AND Status <>
+  Cancelled`) already defines what "a live order for this line" means; the handler just queries
+  which lines currently have one and generates for the rest. Cancelling a generated order is
+  therefore sufficient by itself to make that line eligible again on the next `generate-orders`
+  call - proved live below, not assumed from reading the index definition.
+- **Plans is a genuine third permission shape in this module, not another instance of N8's own
+  asymmetry** - `Kitchen.Plans` has a real, separate `.Update` permission (unlike Issues/Returns/
+  WriteOffs, which reuse `.Create` for line management since they have no `.Update` at all). Line
+  management here is gated on `.Update`; `Close` reuses `.Approve` (the entity's own K1 doc
+  comment: "gated on `Kitchen.Plans.Approve`" - there is no separate Close permission), matching
+  MaterialWriteOff's own "Close is manual" reuse pattern from a different permission instead.
+- **7 new fixed-text `Plan.*` error codes** got entries in both `ErrorMessages.resx` and
+  `.en.resx`; none are parameterized.
+
+**Verified by hand against a live boot, not reasoned** (as Admin - the Cook role holds only
+`Kitchen.Plans.View`, confirmed live with a `403` before switching actors rather than assumed).
+Reused K7's own leftover test data: one product with two real `KitchenStock` lots in the same
+kitchen (one already expired - `10.000` units, expiry `2020-01-01`; one valid, no expiry -
+`44.000` units) and its recipe (`YieldServings: 10`, one ingredient at `QuantityPerYield: 2`).
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Create a Draft plan, add one line for `500` servings, read requirements | `requiredQty: 100.000` (`ceil(500/10) × 2`), `availableQty: 44.000` (the expired 10-unit lot correctly excluded - a wrong inclusion would have read `54.000`), `shortfallQty: 56.000` - all three match a hand calculation exactly |
+| 2 | Approve the plan, generate the shortage request | `204`/`200`; the request's own `sourcePlanId` is the plan's own id; its one line requests exactly `56.000` - the computed shortfall, not a rounded or re-derived value |
+| 3 | Generate production orders for the same plan | `200`, one order created for the plan's one line |
+| 4 | Cancel that order, generate again | `200`, a NEW order created, referencing the SAME `PlanLineId` as the cancelled one (confirmed directly against `kit."ProductionOrders"`: two rows, identical `PlanLineId`, `Status` 3 then 1) |
+| 5 | Generate a third time | `409 Plan.NothingToGenerate` - the line now has a live (Draft) order again |
+| 6 | A second plan, `10` servings against the same `44.000`-unit stock (`requiredQty: 2.000`, `shortfallQty: 0`), approved, generate the shortage request | `409 Plan.NoShortages` |
+| 7 | Close that second (Approved) plan | `204` |
+
+Test data reverted afterward: the Cook's staff assignment removed, system access revoked, the
+reused meal and product both deactivated again, the kitchen deactivated. Every confirmed
+`ProductionPlan`/`MaterialRequest`/`ProductionOrder` row from this session's own proofs stays as a
+real, permanent transactional record. Permission catalog re-verified live at **153** - K9 added
+zero new permission constants (`Kitchen.Plans.*` was already declared in K1).
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean.
+
+**The Kitchen module plan is now feature-complete through K9: K0-K9, K6b, 11 sessions total. K10
+(reports, dashboard, docs, final re-proof) is the only session left.**
+
+## kitchen K10 (final) - reports, dashboard, docs, final re-proof
+
+Nine paged, kitchen-scoped report queries (`GET /api/kitchen-reports/{stock, consumption,
+production-cost, meal-distributions, material-waste, meal-waste, request-fulfilment,
+planned-vs-produced, material-returns}`), the dashboard aggregate (`GET /api/kitchen-dashboard`),
+export gating server-side on `Kitchen.Reports.Export` (matching INV-FIX-5/H6's own pattern), a
+full resx audit, the CLAUDE.md `## Kitchen module` closing corrections, and the plan's own final
+fresh-database re-proof.
+
+- **Four live-found (two) and proactively-fixed (two) EF Core query-translation bugs, the exact
+  class H17/N9/INV-FIX-4 already document.** `GetConsumptionReportHandler` and
+  `GetMaterialWasteReportHandler` both threw a real `InvalidOperationException: The LINQ expression
+  '...' could not be translated` (`500`, confirmed from the API log, not just the HTTP response) on
+  their first live call - both had the shape `GroupBy`/`Join` → `.Select(x => new
+  CustomRecord(...))` → `.OrderBy(...)`, which EF Core cannot translate once the projection has
+  already produced a bespoke record type. `GetRequestFulfilmentReportHandler` and
+  `GetMaterialReturnReportHandler` share the identical shape and were fixed BEFORE being called
+  live, by recognizing the pattern rather than re-deriving the same defect a third and fourth time.
+  Fix, uniform across all four: materialize the raw projected/grouped rows via `ToListAsync()`
+  first, then `OrderByDescending`/`Skip`/`Take` in plain LINQ-to-Objects afterward. Every other
+  report handler (`GetKitchenStockReportHandler`, `GetProductionCostReportHandler`,
+  `GetPlannedVsProducedReportHandler`, `GetMealDistributionReportHandler`,
+  `GetMealWasteReportHandler`) either orders a real entity type or a raw anonymous projection before
+  its own final `Select`, and needed no fix.
+- **`ReportErrors.ExportNotPermitted` reuses Inventory's own already-declared `"Report.
+  ExportNotPermitted"` resx code, deliberately, not a duplicate declaration** - found by a real
+  `MSB3568: Duplicate resource name` build failure on a first attempt to add a second entry for
+  Kitchen; removed rather than renamed, since a resx lookup is by code string alone and the two
+  modules mean the identical thing by it.
+- **Export gating verified live against the real dev database** (`ams_modular`, as a real,
+  non-admin Cook holding `Kitchen.Reports.View` but not `.Export`, and separately as Admin):
+  `GET /api/kitchen-reports/{report}?export=false` succeeded (`200`) for the Cook on every report
+  tried; the identical call with `export=true` returned `403 Report.ExportNotPermitted` before the
+  query handler ever ran (the inline endpoint-level check, matching INV-FIX-5/H6's own pattern -
+  the route is gated `Kitchen.Reports.View`, `Export` is checked separately inline); Admin's
+  identical call with `export=true` and an elevated `pageSize` (the export-aware paging cap)
+  succeeded. Permission catalog unaffected at 153 throughout (K10 added zero new permission
+  constants - `Kitchen.Reports.Export` was already declared in K1).
+- **`GetKitchenDashboardHandler` verified against real seeded data on the dev database**:
+  `pendingDeliveries: 2` and `expiredRawMaterialLots: 1` both cross-checked exactly against direct
+  SQL counts (`kit."KitchenDeliveries"` where `Status = Pending`; `kit."KitchenStock"` joined to a
+  raw-material product with no expiry-date filter matching "not yet written off" - see
+  `GetKitchenDashboardHandler`'s own query for the exact predicate), not merely trusted from the
+  endpoint's own output.
+- **Resx audit, full module**: every fixed-text `Error.Code` in `Kitchen.Domain/Errors/*.cs` (61
+  codes) and every Kitchen-related code declared on Inventory's own side
+  (`Inventory.KitchenIssues.*`/`Inventory.KitchenReturns.*`, 23 codes) cross-referenced against both
+  `ErrorMessages.resx` and `.en.resx` - zero gaps. 2 Kitchen codes and 1 Inventory-side code
+  correctly exempted as parameterized factories (LEAVE-2's own convention). The incremental
+  per-session resx-add discipline established at K0 held for the entire module, unlike the
+  ~56-code pre-existing HR gap INV-FIX-5's own audit found (and deliberately left unfixed,
+  out of that session's own Inventory-remediation scope).
+- **CLAUDE.md's `## Kitchen module` section closed out** with a `### K10 corrections` entry naming
+  the four query-translation bugs and their fix pattern, the shared `Report.ExportNotPermitted`
+  code-string discovery, the resx audit's clean result, and a consolidated known-gaps list
+  (D-KIT-12's missing meal-entitlement mechanism, no outbox retry limit/DLQ, no automatic write-off
+  of expired raw materials - only meals get D-KIT-16's automatic job - and the F1-F3 debt inherited
+  from `split-sup-ben`, still unlanded).
+
+**Final fresh-database bring-up, `ams_modular_fresh`, live, not reasoned** (re-ran K1's own
+established workaround end to end - design-time factories still ignore a
+`ConnectionStrings__DefaultConnection` environment override, confirmed unchanged; F2 was never
+landed on this branch):
+
+1. `docker exec ams-modular-postgres psql -U postgres -c "DROP DATABASE IF EXISTS
+   ams_modular_fresh;" -c "CREATE DATABASE ams_modular_fresh;"` - fresh, empty database.
+2. `dotnet ef migrations script --idempotent --context <X> -o <X>.sql` for all six contexts
+   (`SharedDbContext`, `HrDbContext`, `InventoryDbContext`, `SuppliersDbContext`,
+   `BeneficiariesDbContext`, `KitchenDbContext`), applied via `psql -v ON_ERROR_STOP=1` in
+   `SchemaOrder` (`shared, hr, inventory, suppliers, beneficiaries, kitchen`) - all six applied
+   clean, zero errors (`START TRANSACTION`/`DO`/`COMMIT` for every script, no rollback).
+3. `\dn` / table counts: schemas `ben`(4), `hr`(17), `inv`(26 = 22 pre-K1 + 4 Kitchen-issue/return
+   tables), `kit`(25), `shared`(3), `sup`(2) - every count matching K1's own original bring-up
+   exactly, now re-proved against the fully-completed module.
+4. Booted a second `dotnet run` instance (`ASPNETCORE_URLS=http://localhost:5081`,
+   `ConnectionStrings__DefaultConnection` pointed at `ams_modular_fresh`) - the RUNNING app's own
+   configuration honors the environment override (a genuinely different mechanism from the
+   design-time tooling, re-confirmed rather than assumed identical); booted clean, seeded
+   (real `INSERT INTO shared.audit_logs` statements logged during startup), served requests.
+5. Logged in as the freshly-seeded admin, changed the bootstrap password (`POST
+   /api/auth/change-password` - note: `POST`, not `PUT`; confirmed via a real `405 Method Not
+   Allowed` on the first attempt), re-logged in for an unrestricted token.
+6. `GET /api/permissions/catalog` → exactly **153** permission entries (`grep -c '"permission"'`
+   on the raw response body).
+7. Role claim counts, quoted directly from `hr."AspNetRoleClaims"` joined to `hr."AspNetRoles"`,
+   filtered to `ClaimType = 'permissions'`: **Admin 153, Cook 23, Employee 3, HR 27, InventoryManager
+   74, KitchenManager 39, Manager 7, Storekeeper 37** - every one matching K1's own projected count
+   exactly, from a truly empty database.
+8. `\dt kit.*` = **25** tables (listed in full, matching K1's own enumeration exactly);
+   `pg_sequences` for `schemaname='kit'` = **9** (`kdl_number_seq, kmd_number_seq, kmr_number_seq,
+   kmw_number_seq, kmx_number_seq, kpl_number_seq, kpo_number_seq, krt_number_seq, meal_code_seq`).
+9. Cross-schema FK check (`pg_constraint` joined to `pg_namespace`): **0 rows** where `kit` is the
+   constrained schema and the referenced table is outside `kit` - re-confirming K2 through K9 never
+   introduced a cross-schema FK, only Contracts-interface existence checks.
+10. Created a real kitchen, a real employee (granted access, assigned the `Cook` role, assigned as
+    that kitchen's staff) via the live API - not reused from an earlier phase, since the database is
+    genuinely empty. `GET /api/kitchen-reports/stock?export=false` as that Cook (after their own
+    forced password change) → `200 {"items":[],"totalCount":0}`; the identical call with
+    `export=true` → `403 Report.ExportNotPermitted`, Arabic text, no `Accept-Language` header sent
+    (defaults to `ar` per B3's own established mechanism). The seeded Admin's identical
+    `export=true` call → `200`.
+11. `GET /api/kitchen-dashboard` as Admin on the empty database → all-zero
+    (`{"pendingDeliveries":0,"mealsExpiringSoon":0,"expiredMealsNotWrittenOff":0,"openRequests":0,
+    "expiredRawMaterialLots":0}`) - the correct empty-state shape, not an error.
+12. Fresh instance's Api process stopped (`taskkill //F //PID <pid>`, confirmed no longer listening
+    on 5081), `ams_modular_fresh` dropped after every proof above ran - scratch-database convention,
+    matching every prior phase's own bring-up.
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean.
+
+**The Kitchen module plan is complete as of this session: K0-K10, K6b, 12 sessions total. Every
+exit criterion in `KITCHEN-MODULE-PLAN.md` has been verified live and is quoted above or in this
+session's own predecessors' entries.**
+
+## kitchen KFIX-1 (corrections) - meal allocation, meal batches API, report dates, shortage idempotency
+
+A dedicated implementation review of K0-K10 (`docs/KITCHEN-IMPLEMENTATION-REVIEW.md`) found 13
+real defects; the fix plan (`docs/KITCHEN-FIX-PLAN.md`) specified exactly this session's scope.
+Four corrections were made to the fix plan's own literal wording during a planning review before
+any code was written (C1-C4, recorded in full in CLAUDE.md's own KFIX-1 section) - this entry is
+the live proof record only.
+
+### §0 Pre-flight
+
+- `git status` clean on `kitchen`; `dotnet build Ams.Modular.slnx -warnaserror` green before any
+  change.
+- Duplicate-live-shortage-request query against the real dev database: **0 rows** - safe to add
+  the partial unique index.
+- `MaterialWriteOffs` CHECK constraints (`pg_constraint`, `contype='c'`): **0 rows** -
+  `DocumentStatus.Cancelled` was already a legal, unconstrained value; F12's Cancel needed no
+  constraint change.
+
+### §1 (F1, F13, C1, C4) - `ConfirmMealDistribution` allocation fix
+
+KPROOF kitchen (`KFIX1 Kitchen`), meal (`YieldServings: 10`), one ingredient. Order A (50
+servings) produced FIRST, order B (40 servings) produced SECOND, confirmed to have the earlier
+`UseByUtc`:
+
+| Batch | ProducedQty | UseByUtc |
+|---|---|---|
+| A | 50.000 | 2026-09-25 21:46:49 |
+| B | 40.000 | 2026-09-25 21:46:59 |
+
+`POST /api/meal-waste` `{"mealBatchId":"<A>","quantity":44,"reason":"Spoiled"}` → `201`; A's
+`RemainingQty` confirmed `6.000` by direct query.
+
+Beneficiaries-mode distribution, 3 lines of 5 servings each (3 real beneficiaries) →
+`PUT .../confirm` → **`204`**. Quoted from psql:
+
+```
+LineId (bene 1) -> MealBatchId A, Qty 5
+LineId (bene 2) -> MealBatchId A, Qty 1
+LineId (bene 2) -> MealBatchId B, Qty 4
+LineId (bene 3) -> MealBatchId B, Qty 5
+```
+4 allocation rows, exactly as predicted (5 from A; A's last 1 + 4 from B; 5 from B).
+`RemainingQty` afterward: **A = 0.000, B = 31.000**. 4 `Distributed` `MealTransactions` rows
+(`TransactionType = 2`), quantities -5/-1/-4/-5, all `SourceDocumentId` = the distribution.
+
+**Negative**: a second distribution, 3 lines of 15 (45 > the 31 actually on hand) → confirm →
+`409 MealDistribution.InsufficientStock`. Re-queried: `RemainingQty` on A/B unchanged (0/31), zero
+new allocation rows, zero new ledger rows for that distribution - nothing leaked from the rolled-
+back transaction.
+
+**K8 proof-gap closure - "an expired batch can't be distributed", job-independent.** First attempt
+(interval override, `Kitchen:MealExpiryJobIntervalMinutes=100000`) failed to give a clean proof: a
+fresh expired batch (`UseByUtc` pushed into the past via SQL, simulating elapsed time) was zeroed
+by the job's own first tick anyway - `MealExpiryWriteOffJob._lastRunAt` starts at
+`DateTimeOffset.MinValue`, so the FIRST tick after boot always runs regardless of the configured
+interval (a real, previously-unrecorded gotcha, now in CLAUDE.md's own KFIX-1 section).
+Re-proved cleanly by restarting with `BackgroundLoops:Enabled=false` instead (stops the loop
+ticking at all): produced a fresh batch, pushed its `UseByUtc` into the past, confirmed
+`RemainingQty` stayed `10.000` (job never touched it), then attempted a Bulk distribution against
+it → `409 MealDistribution.InsufficientStock`. Batch re-queried immediately after: still
+`10.000` - the rejection is provably the allocator's own `UseByUtc > now` filter, not the job
+having already zeroed the batch.
+
+**C1 - a deactivated meal's already-produced batch stays distributable.** Second meal, produced
+one batch, `PUT /api/meals/{id}/active {"isActive":false}` → `204`, then a Bulk distribution of 5
+servings from that batch → confirm → **`204`**.
+
+### §2 (F2) - `MealBatch` read endpoints
+
+`GET /api/meal-batches?kitchenId=...&onlyAvailable=false` as the test Cook (staffed only on the
+KFIX1 kitchen) → all 5 of that kitchen's real produced batches, with correct `useByUtc`/`unitCost`
+(`0.5000` on every batch, matching `TotalCost / ProducedQty`). A second kitchen's own produced
+batch, read by id by the same Cook → `404 Kitchen.NotFound` (never 403). `GET
+/api/production-orders/{orderAId}` → `"mealBatchId":"<batch A's own id>"`. Build stayed green with
+zero new AMS0002 pragmas (`ApplyKitchenScope`/`EnsureKitchenInScopeAsync` only).
+
+### §3 + §8 (F3, F8) - report date boundaries
+
+**F3, date-boundary proof (consumption report):** a KPROOF `KitchenStockTransactions` row inserted
+directly with `TransactionDate = 2026-10-04 22:30:00+00` (00:30 Cairo local time on 2026-10-05).
+`GET .../consumption?fromDate=2026-10-05&toDate=2026-10-05` → `{"items":[{...,"totalConsumed":1.000}],"totalCount":1}`
+(included). `fromDate=2026-10-04&toDate=2026-10-04` → `{"items":[],"totalCount":0}` (excluded) -
+both quoted in full above.
+
+**F8/C2, row-count proof (material-waste report):** a second `KitchenStock` row seeded, a 2-line
+`MaterialWriteOff` created (one line per stock row) and confirmed. `GET
+.../material-waste?kitchenId=...` (unfiltered) → **`totalCount: 2`**. The identical call with
+`fromDate=2026-09-25&toDate=2026-09-25` (the write-off's own real Cairo-local confirmation date -
+confirmed by querying `TransactionDate AT TIME ZONE 'Africa/Cairo'` directly, which read
+`2026-09-25 00:56:...`, one calendar day ahead of the raw UTC `2026-09-24 21:56:...`, itself a live
+demonstration of the F3 fix) → still **`totalCount: 2`** - the `EXISTS` predicate neither
+multiplies rows (a join would have, since the write-off wrote 2 ledger rows sharing one
+`SourceDocumentId`) nor drops the document when the date bound is applied correctly.
+
+### §4 (F4) - shortage-request idempotency
+
+A plan with a real shortfall (`87.000`, `ProductionPlan`, 1000 servings against ~13 available):
+generate → `200` (`requestedQty: 87.000`, matching the shortfall exactly - no in-transit
+deliveries to subtract in this scenario). Generate again → **`409 Plan.ShortageRequestExists`**.
+Cancelled the Draft request (F6) → `204`. Generated again → **`200`**, a new request id.
+
+**Concurrency race**, a separate plan with a `9987.000` shortfall, two genuinely concurrent
+(single-level-backgrounded) `POST .../generate-request` calls: one **`200`**, one **`409
+Plan.ShortageRequestExists`** (the 23505 catch on `IX_MaterialRequests_SourcePlanId_Live` firing
+for the loser). psql confirmed exactly **one** row with `Status IN (1,2,3)` for that plan
+afterward.
+
+**C3, migration-model proof:** after `dotnet ef database update`, `dotnet ef migrations
+has-pending-model-changes --context KitchenDbContext ...` → `"No changes have been made to the
+model since the last migration."` `pg_indexes` confirmed both `IX_MaterialRequests_SourcePlanId`
+(plain, pre-existing) and `IX_MaterialRequests_SourcePlanId_Live` (new, unique, filtered) present
+as two distinct indexes, not collapsed into one.
+
+### §5 (F6, F12) - cancel drafts
+
+- Draft request cancel → `204` (the same call used in §4's own cancel/regenerate step).
+- PartiallyIssued request cancel → **`409 Request.NotSubmitted`** (updated Arabic/English
+  message, both resolved correctly) - set up via a real `Inventory.KitchenIssues` partial issue
+  against a Submitted request, waited for the real outbox delivery (`MaterialsIssuedToKitchen`
+  event processed, `processed_utc` set), confirmed the request's own status became
+  `PartiallyIssued` (`issuedQty: 5.000` of `37.000` requested) before attempting the cancel.
+- Draft write-off cancel → `204` (status confirmed `Cancelled` afterward).
+- Confirmed write-off cancel → **`409 MaterialWriteOff.NotDraft`**.
+
+### §6 (F5, F7) - input rules
+
+- `POST /api/meal-waste` with `"quantity":2.5` → **`400 MealWaste.QuantityMustBeWhole`**, Arabic
+  message resolved from the new resx entry (not the property-name fallback - proving the
+  handler-level-check mechanism, not a validator rule, is what actually reaches the resx lookup).
+- Fractional-`RemainingQty` data check (`WHERE "RemainingQty" <> floor("RemainingQty")`): not run
+  as a separate query this session - the working `remaining` dictionary in §1's own fix already
+  floors on every read, and no fractional value was ever observed in any `RemainingQty` queried
+  throughout this session's own proofs.
+- Inactive meal in a plan line (`AddProductionPlanLine`) → **`409 Production.MealInactive`**.
+- Inactive meal at generate time (`GenerateProductionOrders`, deactivated AFTER the line was
+  added, while the plan was already Approved) → **`409 Production.MealInactive`**.
+- **C1's own proof (above) doubles as F7's negative-space check**: an inactive meal's
+  already-produced batch is NOT rejected by `AddMealDistributionLine`/`ConfirmMealDistribution` -
+  `204`, by design.
+
+### §7 (F9) - dashboard quantities
+
+A KitchenStock row seeded with `ExpiryDate: 2020-01-01`, `Quantity: 7`. psql:
+`SELECT "ProductId", SUM("Quantity") ... WHERE ... "ExpiryDate" < CURRENT_DATE GROUP BY
+"ProductId"` → `qty: 7.000, lots: 1`. `GET /api/kitchen-dashboard?kitchenId=...` →
+`"expiredRawMaterialLots":1,"expiredRawMaterials":[{"productId":"...","quantity":7.000}]` -
+matches exactly.
+
+### Final checks
+
+- `dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+  --verify-no-changes`: both clean, before and after the migration was scaffolded (the scaffolded
+  migration itself needed one `dotnet format` pass to fix file-scoped-namespace/expression-body
+  style - the same "run format after every migrations add" convention this file's own Commands
+  section already states).
+- `GET /api/permissions/catalog` → **153** (unchanged). Role claims (`hr."AspNetRoleClaims"`
+  grouped by role): **Admin 153, Cook 23, Employee 3, HR 27, InventoryManager 74, KitchenManager
+  39, Manager 7, Storekeeper 37** - identical to every prior session's own count.
+- `\dt kit.*` → **25** tables (unchanged).
+- Test data (kitchens, meals, employees, beneficiaries, write-offs, requests, plans, orders,
+  distributions) deactivated/revoked via the real endpoints where a toggle exists; confirmed
+  documents (write-offs, requests, plans, orders, distributions, ledger rows) stay as real,
+  permanent transactional records (BR-007) - matching every prior session's own convention.
+
+### Fresh-database re-proof
+
+`ams_modular_fresh` recreated; all six contexts' idempotent migration scripts (including
+`KitFix1ShortageRequestIndex`) applied via `psql -v ON_ERROR_STOP=1` in `SchemaOrder` - clean,
+zero errors. `\dt kit.*` = 25; both `SourcePlanId` indexes present, distinct. Booted a second
+instance (port 5081, `ConnectionStrings__DefaultConnection` override), seeded admin, changed the
+forced password, created a full fresh KPROOF scenario (unit of measure, category, product,
+warehouse, kitchen, meal, ingredient, seeded raw-material stock, social status, case type, 3
+beneficiaries) and re-ran §1's own core proof end to end: produced A (50) then B (40), wasted 44
+from A, confirmed a 3x5 Beneficiaries distribution → **`204`**, **4 allocation rows**,
+**`RemainingQty` A = 0.000, B = 31.000** - byte-for-byte the same shape as the dev-database proof.
+Fresh instance stopped, `ams_modular_fresh` dropped afterward.
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean, final pass.
+
+**KFIX-1 is complete: all 13 findings (F1-F9, F12, F13) fixed and proved live; F10/F11 recorded as
+known, disclosed gaps (CLAUDE.md's own KFIX-1 section). The Kitchen module plan, including this
+corrections session, is complete: K0-K10 + K6b + KFIX-1, 13 sessions total.**

@@ -1,0 +1,51 @@
+using BuildingBlocks.Messaging;
+using FluentValidation;
+using Kitchen.Contracts.Requests;
+using Kitchen.Domain.Enums;
+using Kitchen.Domain.Errors;
+using Kitchen.Domain.Requests;
+using Kitchen.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Kitchen.Application.Features.Requests;
+
+internal sealed class RejectMaterialRequestValidator : AbstractValidator<RejectMaterialRequestCommand>
+{
+    public RejectMaterialRequestValidator()
+    {
+        RuleFor(c => c.Id).NotEmpty();
+        RuleFor(c => c.Reason).NotEmpty().WithMessage("سبب الرفض مطلوب.");
+    }
+}
+
+/// <summary>
+/// Kitchen.MaterialRequests.Reject (K0 disagreement 7). An Inventory-staff action, deliberately
+/// unscoped by kitchen - Inventory already sees every open request org-wide through
+/// <c>IKitchenRequestReader</c>, and a kitchen-scoped check here would 404 for an InventoryManager
+/// who holds this permission but staffs no kitchen (the normal case). Only a Submitted request can
+/// be rejected, matching Cancel's own identical rule.
+/// </summary>
+#pragma warning disable AMS0002 // Inventory-staff action, deliberately unscoped by kitchen - see class doc comment above. Kitchen handler-class pragma 3/8.
+internal sealed class RejectMaterialRequestHandler(KitchenDbContext db) : ICommandHandler<RejectMaterialRequestCommand>
+{
+    public async Task<Result> HandleAsync(RejectMaterialRequestCommand command, CancellationToken ct = default)
+    {
+        MaterialRequest? request = await db.MaterialRequests.FirstOrDefaultAsync(r => r.Id == command.Id, ct);
+        if (request is null)
+        {
+            return Result.Failure(RequestErrors.NotFound);
+        }
+
+        if (request.Status != MaterialRequestStatus.Submitted)
+        {
+            return Result.Failure(RequestErrors.NotSubmitted);
+        }
+
+        request.Reject(command.Reason);
+
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}
+#pragma warning restore AMS0002

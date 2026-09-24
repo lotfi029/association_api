@@ -1,0 +1,29 @@
+using BuildingBlocks;
+using Microsoft.EntityFrameworkCore;
+using Suppliers.Contracts;
+using Suppliers.Domain;
+using Suppliers.Domain.Enums;
+
+namespace Suppliers.Infrastructure;
+
+internal sealed class SupplierDirectory(SuppliersDbContext db) : ISupplierDirectory
+{
+    public async Task<IReadOnlyList<SupplierRef>> GetAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default) =>
+        await db.Suppliers.AsNoTracking()
+            .Where(s => ids.Contains(s.Id))
+            .Select(s => new SupplierRef(s.Id, s.NameAr, s.NameEn, s.SupplierType.ToString(), s.IsActive))
+            .ToListAsync(ct);
+
+    public async Task<IReadOnlyList<Guid>> GetIdsByTypeAsync(string supplierType, CancellationToken ct = default)
+    {
+        if (!EnumInput.TryParseDefined(supplierType, out SupplierType type))
+        {
+            return [];
+        }
+
+        return await db.Suppliers.AsNoTracking()
+            .Where(s => s.SupplierType == type)
+            .Select(s => s.Id)
+            .ToListAsync(ct);
+    }
+}

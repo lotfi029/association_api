@@ -1,0 +1,7 @@
+ Admin            |   104
+ Employee         |     3
+ HR               |    27
+ InventoryManager |    65
+ Manager          |     7
+ Storekeeper      |    31
+

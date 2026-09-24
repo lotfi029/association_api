@@ -1,6 +1,6 @@
 using BuildingBlocks;
+using BuildingBlocks.Access;
 using Hr.Contracts;
-using Hr.Domain.Access;
 using Hr.Domain.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -33,10 +33,16 @@ internal static class RoleClaimSeeder
 {
     public static async Task SeedAsync(HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, CancellationToken ct)
     {
-        await SeedRoleAsync(db, roleManager, registry.All.Select(p => p.Permission), SystemRoleNames.Admin, ct);
-        await SeedRoleAsync(db, roleManager, registry.All.Where(p => p.Module == "HR").Select(p => p.Permission), SystemRoleNames.HR, ct);
-        await SeedRoleAsync(db, roleManager, ManagerPermissions(), SystemRoleNames.Manager, ct);
-        await SeedRoleAsync(db, roleManager, EmployeePermissions(), SystemRoleNames.Employee, ct);
+        await SeedRoleAsync(db, roleManager, registry.All.Select(p => p.Permission), SystemRoleNames.Admin, registry, ct);
+        await SeedRoleAsync(db, roleManager, registry.All.Where(p => p.Module == "HR").Select(p => p.Permission), SystemRoleNames.HR, registry, ct);
+        await SeedRoleAsync(db, roleManager, ManagerPermissions(), SystemRoleNames.Manager, registry, ct);
+        await SeedRoleAsync(db, roleManager, EmployeePermissions(), SystemRoleNames.Employee, registry, ct);
+
+        // Correction, INV-FIX-1/B2/D4: Storekeeper/InventoryManager's own claim seeding moved to
+        // InventoryRoleSeeder, which seeds once (a persistent marker) rather than re-asserting
+        // every default on every boot the way this method's four system-role calls above still
+        // deliberately do - see InventoryRoleSeeder's own doc comment for why the two need
+        // different treatment.
 
         await db.SaveChangesAsync(ct);
     }
@@ -61,21 +67,39 @@ internal static class RoleClaimSeeder
         HrPermissions.Leaves.Cancel,
     ];
 
-    private static async Task SeedRoleAsync(
-        HrDbContext db, RoleManager<AppRole> roleManager, IEnumerable<string> desired, string roleName, CancellationToken ct)
+    /// <summary>Internal, not private, since INV-FIX-1's <c>InventoryRoleSeeder</c> reuses this
+    /// exact logic (including the <paramref name="registry"/> existence check below) for
+    /// Storekeeper/InventoryManager - one seeding mechanism, not two copies of the same
+    /// diff-and-add loop.</summary>
+    internal static async Task SeedRoleAsync(
+        HrDbContext db, RoleManager<AppRole> roleManager, IEnumerable<string> desired, string roleName, IPermissionRegistry registry, CancellationToken ct)
     {
-        // RoleSeeder runs first in HrModule.SeedAsync's own sequence - a missing role here means
-        // that ordering was broken, not a normal runtime state.
+        // RoleSeeder/InventoryRoleSeeder runs first in HrModule.SeedAsync's own sequence - a
+        // missing role here means that ordering was broken, not a normal runtime state.
         AppRole role = await roleManager.FindByNameAsync(roleName)
             ?? throw new InvalidOperationException($"RoleClaimSeeder ran before role '{roleName}' existed.");
+
+        List<string> desiredList = [.. desired.Distinct(StringComparer.Ordinal)];
+
+        // INV-FIX-1/B2: every seeded permission string must be a real, currently-declared one.
+        // Storekeeper's own list (InventoryRoleSeeder) is bare strings, not symbols - the one
+        // place in this codebase where a seeder cannot reference the constants it's seeding
+        // (Hr.Infrastructure cannot reference Inventory.Contracts) - so nothing else catches a
+        // typo there before it is silently seeded into a live role.
+        string? unknown = desiredList.Find(p => !registry.Exists(p));
+        if (unknown is not null)
+        {
+            throw new InvalidOperationException(
+                $"Seeder for role '{roleName}' names '{unknown}', which no IPermissionSource declares. " +
+                "Fix the typo (or the missing permission definition) before this seeds.");
+        }
 
         HashSet<string> existing = await db.RoleClaims
             .Where(rc => rc.RoleId == role.Id && rc.ClaimType == PermissionClaim.Type)
             .Select(rc => rc.ClaimValue!)
             .ToHashSetAsync(ct);
 
-        IEnumerable<IdentityRoleClaim<Guid>> toAdd = desired
-            .Distinct(StringComparer.Ordinal)
+        IEnumerable<IdentityRoleClaim<Guid>> toAdd = desiredList
             .Where(p => !existing.Contains(p))
             .Select(p => new IdentityRoleClaim<Guid> { RoleId = role.Id, ClaimType = PermissionClaim.Type, ClaimValue = p });
 

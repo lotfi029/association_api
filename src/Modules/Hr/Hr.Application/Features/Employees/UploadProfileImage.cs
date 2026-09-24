@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Web.Files;
 using FluentValidation;
 using Hr.Contracts;
 using Hr.Contracts.Employees;
@@ -9,7 +10,6 @@ using Hr.Domain.Files;
 using Hr.Domain.Identity;
 using Hr.Infrastructure;
 using Hr.Infrastructure.Access;
-using Hr.Infrastructure.Files;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -42,8 +42,8 @@ internal sealed class UploadProfileImageValidator : AbstractValidator<UploadProf
 /// upload history visible in <c>GetEmployeeFilesQuery</c>, which filters on <c>IsActive</c>.
 /// </para>
 /// <para>
-/// D3 (FIX-1): writes to a temp path first (<see cref="FileStorage.WriteTempAsync"/>) and only
-/// moves the file into its permanent location (<see cref="FileStorage.Commit"/>) once
+/// D3 (FIX-1): writes to a temp path first (<see cref="IFileStorage.WriteTempAsync"/>) and only
+/// moves the file into its permanent location (<see cref="IFileStorage.Commit"/>) once
 /// <c>SaveChangesAsync</c> has returned without throwing. <b>FIX-3 correction:</b> that is not the
 /// same moment as "the row has committed" - <see cref="BuildingBlocks.Behaviors.
 /// DomainEventDispatchDecorator{TContext}"/> owns the ambient transaction and calls
@@ -61,7 +61,7 @@ internal sealed class UploadProfileImageValidator : AbstractValidator<UploadProf
 /// </para>
 /// </summary>
 internal sealed class UploadProfileImageHandler(
-    HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext, FileStorage fileStorage)
+    HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext, IFileStorage fileStorage)
     : ICommandHandler<UploadProfileImageCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(UploadProfileImageCommand command, CancellationToken ct = default)
@@ -86,7 +86,7 @@ internal sealed class UploadProfileImageHandler(
             return Result.Failure<Guid>(validated.Error);
         }
 
-        FileStorage.PendingFileWrite pending = await fileStorage.WriteTempAsync(command.EmployeeId, extension, command.Content, ct);
+        PendingFileWrite pending = await fileStorage.WriteTempAsync("HR", "Employee", command.EmployeeId, extension, command.Content, ct);
 
         int? maxVersion = await db.EmployeeFiles
             .Where(f => f.EmployeeId == command.EmployeeId && f.Purpose == FilePurpose.ProfileImage)

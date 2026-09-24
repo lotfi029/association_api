@@ -150,7 +150,20 @@ internal sealed class RefreshTokenHandler(
         db.RefreshTokens.Add(newToken);
         token.Revoke(now, newToken.Id);
 
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // INV-FIX-7/R9: two concurrent refreshes presenting the SAME still-valid token both
+            // read it un-revoked, and both try to revoke it and mint their own rotated token - the
+            // xmin concurrency token (FIX-2) catches the loser here. The loser must not surface as
+            // a bare 409/500: the client's own refresh interceptor treats 401 as "sign in again",
+            // the correct action for a token that just lost a race to rotate (its own presented
+            // token is now revoked by the winner, so it genuinely is invalid from here on).
+            return Result.Failure<AuthTokenResponse>(AuthErrors.InvalidRefreshToken);
+        }
 
         return Result.Success(new AuthTokenResponse(
             accessToken, accessExpiresAt, rawRefreshToken, newToken.ExpiresAt, employee.MustChangePassword));

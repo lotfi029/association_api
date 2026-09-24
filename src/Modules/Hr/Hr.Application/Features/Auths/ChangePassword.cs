@@ -1,3 +1,4 @@
+using System.Globalization;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Hr.Contracts.Auth;
@@ -115,8 +116,14 @@ internal sealed class ChangePasswordHandler(
             HistoryCount: ReadInt(settings, SettingKeys.SecurityPasswordHistoryCount, 5));
     }
 
+    /// <summary>FIX-9 review response: <c>CultureInfo.InvariantCulture</c> - see
+    /// <c>GetPasswordPolicyHandler.ReadInt</c>'s identical fix; both read the same
+    /// <c>Security.Password*</c> settings and must parse them the same way.</summary>
     private static int ReadInt(Dictionary<string, string> settings, string key, int fallback) =>
-        settings.TryGetValue(key, out string? raw) && int.TryParse(raw, out int value) ? value : fallback;
+        settings.TryGetValue(key, out string? raw)
+            && int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)
+                ? value
+                : fallback;
 
     private static bool ReadBool(Dictionary<string, string> settings, string key, bool fallback) =>
         settings.TryGetValue(key, out string? raw) && bool.TryParse(raw, out bool value) ? value : fallback;

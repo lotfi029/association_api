@@ -1,0 +1,2 @@
+{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.5","title":"SocialStatus.NotFound","status":404,"detail":"لم يتم العثور على الحالة الاجتماعية.","errors":{"SocialStatus.NotFound":["لم يتم العثور على الحالة الاجتماعية."]},"traceId":"00-d2718d459b4b7fc1daf656c9dda4fa3c-c94cf70962528cb6-00"}
+HTTP:404

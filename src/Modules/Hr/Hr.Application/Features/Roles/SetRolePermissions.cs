@@ -1,9 +1,9 @@
 using BuildingBlocks;
+using BuildingBlocks.Access;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Hr.Contracts;
 using Hr.Contracts.Roles;
-using Hr.Domain.Access;
 using Hr.Domain.Errors;
 using Hr.Domain.Identity;
 using Hr.Infrastructure;

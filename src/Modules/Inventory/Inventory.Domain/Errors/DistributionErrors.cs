@@ -1,0 +1,67 @@
+using SharedKernel;
+
+namespace Inventory.Domain.Errors;
+
+internal static class DistributionErrors
+{
+    public static readonly Error NotFound = Error.NotFound("Distribution.NotFound", "Distribution was not found.");
+    public static readonly Error ItemNotFound = Error.NotFound("Distribution.ItemNotFound", "Distribution line was not found.");
+    public static readonly Error NotDraft = Error.Conflict("Distribution.NotDraft", "This distribution is not a draft; it can no longer be edited.");
+    public static readonly Error NotConfirmed = Error.Conflict("Distribution.NotConfirmed", "This distribution is not confirmed.");
+    public static readonly Error NoItems = Error.Conflict("Distribution.NoItems", "A distribution needs at least one line before it can be confirmed.");
+
+    public static readonly Error BeneficiaryNotFound = Error.BadRequest("Distribution.BeneficiaryNotFound", "Beneficiary was not found.");
+    public static readonly Error BeneficiaryInactive = Error.Conflict("Distribution.BeneficiaryInactive", "This beneficiary is inactive; new distributions are not permitted.");
+    public static readonly Error ProductNotFound = Error.BadRequest("Distribution.ProductNotFound", "Product was not found.");
+    public static readonly Error ProductInactive = Error.Conflict("Distribution.ProductInactive", "One or more products on this distribution are inactive.");
+    public static readonly Error WarehouseInactive = Error.Conflict("Distribution.WarehouseInactive", "This warehouse is inactive.");
+
+    public static readonly Error NeedNotFound = Error.BadRequest("Distribution.NeedNotFound", "Need was not found.");
+    public static readonly Error NeedBeneficiaryMismatch = Error.BadRequest("Distribution.NeedBeneficiaryMismatch", "This need does not belong to the distribution's beneficiary.");
+    public static readonly Error NeedProductMismatch = Error.BadRequest("Distribution.NeedProductMismatch", "This need is for a different product.");
+
+    public static readonly Error InsufficientStock = Error.Conflict("Distribution.InsufficientStock", "Insufficient stock is available in this warehouse.");
+    public static readonly Error BatchExpired = Error.Conflict("Distribution.BatchExpired", "An allocated batch is expired as of the distribution date.");
+    public static readonly Error QuantityMustBeInteger = Error.BadRequest("Distribution.QuantityMustBeInteger", "This product's unit does not allow fractional quantities.");
+    public static readonly Error DateInFuture = Error.BadRequest("Distribution.DateInFuture", "The distribution date cannot be in the future.");
+    public static readonly Error ProofRequired = Error.Conflict("Distribution.ProofRequired", "Proof of receipt is required before this distribution can be confirmed.");
+
+    /// <summary>INV-FIX-3/M14. Parameterized - names the remaining quantity - so a rejected
+    /// caller knows exactly how far over they are, not just that they are. No resx entry, per
+    /// LEAVE-2's own convention for a factory-built message (a fixed Arabic string would ignore
+    /// the real number, worse than the English <c>Description</c> fallback which at least has
+    /// it). Used only when no override was even attempted (see <see cref="OverrideEntitlementNotPermitted"/>/
+    /// <see cref="OverrideReasonRequired"/> for the two override-attempted shapes).</summary>
+    public static Error EntitlementExceeded(decimal remaining) => Error.Conflict(
+        "Distribution.EntitlementExceeded", $"This line exceeds the need's remaining entitlement for the current period ({remaining} remaining).");
+
+    /// <summary>Fires when the caller supplied an <c>EntitlementOverrideReason</c> - a clear
+    /// override attempt - but does not hold <c>Inventory.Distributions.OverrideEntitlement</c>.</summary>
+    public static readonly Error OverrideEntitlementNotPermitted = Error.Forbidden(
+        "Distribution.OverrideEntitlementNotPermitted", "You do not hold permission to override the entitlement guard.");
+
+    /// <summary>INV-FIX-3/M14. The caller holds the override permission but supplied no reason -
+    /// its own code, distinct from <see cref="EntitlementExceeded"/> (no override attempted at
+    /// all) and <see cref="OverrideEntitlementNotPermitted"/> (attempted without the
+    /// permission).</summary>
+    public static readonly Error OverrideReasonRequired = Error.BadRequest(
+        "Distribution.OverrideReasonRequired", "A reason is required to override the entitlement guard.");
+
+    public static readonly Error OverrideAllocationNotPermitted = Error.Forbidden(
+        "Distribution.OverrideAllocationNotPermitted", "You do not hold permission to override batch allocation.");
+
+    public static readonly Error BatchNotFound = Error.BadRequest("Distribution.BatchNotFound", "Batch was not found for this product.");
+    public static readonly Error AlreadyMovedOn = Error.Conflict(
+        "Distribution.AlreadyMovedOn", "Some of this distribution's stock has already moved on; cancellation is not possible.");
+
+    public static readonly Error NoProof = Error.Conflict("Distribution.NoProof", "This distribution has no proof of receipt attached.");
+
+    /// <summary>INV-FIX-1/H9/C11. Confirm's own FEFO re-run (against current stock, for every
+    /// non-overridden line) came up short - the total requested for this (product, need) group
+    /// must equal the draft's own, never silently shrink. Parameterized, no resx entry, per
+    /// LEAVE-2's own convention; distinct from the fixed-text <see cref="InsufficientStock"/>
+    /// used by the per-line checks.</summary>
+    public static Error InsufficientStockForReallocation(Guid productId, decimal shortfall) => Error.Conflict(
+        "Distribution.InsufficientStockForReallocation",
+        $"Re-allocating product {productId} at confirmation came up {shortfall} short of what this distribution's lines request.");
+}

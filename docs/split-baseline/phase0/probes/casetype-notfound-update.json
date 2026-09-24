@@ -1,0 +1,2 @@
+{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.5","title":"CaseType.NotFound","status":404,"detail":"لم يتم العثور على نوع الحالة.","errors":{"CaseType.NotFound":["لم يتم العثور على نوع الحالة."]},"traceId":"00-f5f92786f642ebac3aa55219a01402ad-8cb09f123e356560-00"}
+HTTP:404

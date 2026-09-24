@@ -17,4 +17,28 @@
     <Project Path="src/Modules/Hr/Hr.Infrastructure/Hr.Infrastructure.csproj" />
     <Project Path="src/Modules/Hr/Hr.Application/Hr.Application.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/Inventory/">
+    <Project Path="src/Modules/Inventory/Inventory.Contracts/Inventory.Contracts.csproj" />
+    <Project Path="src/Modules/Inventory/Inventory.Domain/Inventory.Domain.csproj" />
+    <Project Path="src/Modules/Inventory/Inventory.Infrastructure/Inventory.Infrastructure.csproj" />
+    <Project Path="src/Modules/Inventory/Inventory.Application/Inventory.Application.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Suppliers/">
+    <Project Path="src/Modules/Suppliers/Suppliers.Contracts/Suppliers.Contracts.csproj" />
+    <Project Path="src/Modules/Suppliers/Suppliers.Domain/Suppliers.Domain.csproj" />
+    <Project Path="src/Modules/Suppliers/Suppliers.Infrastructure/Suppliers.Infrastructure.csproj" />
+    <Project Path="src/Modules/Suppliers/Suppliers.Application/Suppliers.Application.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Beneficiaries/">
+    <Project Path="src/Modules/Beneficiaries/Beneficiaries.Contracts/Beneficiaries.Contracts.csproj" />
+    <Project Path="src/Modules/Beneficiaries/Beneficiaries.Domain/Beneficiaries.Domain.csproj" />
+    <Project Path="src/Modules/Beneficiaries/Beneficiaries.Infrastructure/Beneficiaries.Infrastructure.csproj" />
+    <Project Path="src/Modules/Beneficiaries/Beneficiaries.Application/Beneficiaries.Application.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Kitchen/">
+    <Project Path="src/Modules/Kitchen/Kitchen.Contracts/Kitchen.Contracts.csproj" />
+    <Project Path="src/Modules/Kitchen/Kitchen.Domain/Kitchen.Domain.csproj" />
+    <Project Path="src/Modules/Kitchen/Kitchen.Infrastructure/Kitchen.Infrastructure.csproj" />
+    <Project Path="src/Modules/Kitchen/Kitchen.Application/Kitchen.Application.csproj" />
+  </Folder>
 </Solution>

@@ -1,0 +1,41 @@
+using BuildingBlocks.Messaging;
+using FluentValidation;
+using Inventory.Contracts.Warehouses;
+using Inventory.Domain.Errors;
+using Inventory.Domain.Warehouses;
+using Inventory.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Inventory.Application.Features.Warehouses;
+
+internal sealed class SetWarehouseActiveValidator : AbstractValidator<SetWarehouseActiveCommand>
+{
+    public SetWarehouseActiveValidator() => RuleFor(c => c.Id).NotEmpty();
+}
+
+/// <summary>Inventory.Warehouses.ChangeStatus. Org-wide administration - not warehouse-scoped,
+/// same reasoning as <see cref="CreateWarehouseHandler"/>.</summary>
+internal sealed class SetWarehouseActiveHandler(InventoryDbContext db) : ICommandHandler<SetWarehouseActiveCommand>
+{
+    public async Task<Result> HandleAsync(SetWarehouseActiveCommand command, CancellationToken ct = default)
+    {
+        Warehouse? warehouse = await db.Warehouses.FirstOrDefaultAsync(w => w.Id == command.Id, ct);
+        if (warehouse is null)
+        {
+            return Result.Failure(WarehouseErrors.NotFound);
+        }
+
+        if (command.IsActive)
+        {
+            warehouse.Activate();
+        }
+        else
+        {
+            warehouse.Deactivate();
+        }
+
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}

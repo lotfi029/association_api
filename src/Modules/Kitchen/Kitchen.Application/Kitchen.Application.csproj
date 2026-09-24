@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="FluentValidation" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\SharedKernel\SharedKernel.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\BuildingBlocks.csproj" />
+    <ProjectReference Include="..\Kitchen.Contracts\Kitchen.Contracts.csproj" />
+    <ProjectReference Include="..\Kitchen.Domain\Kitchen.Domain.csproj" />
+    <!-- Own Infrastructure - handlers use KitchenDbContext directly, no repository pattern. -->
+    <ProjectReference Include="..\Kitchen.Infrastructure\Kitchen.Infrastructure.csproj" />
+    <!-- Recipe/request/write-off unit-fraction checks (IProductDirectory), KitchenIssue-adjacent
+         reads - Contracts-only cross-module reads, same reasoning as Beneficiaries.Application's
+         own identical reference. -->
+    <ProjectReference Include="..\..\Inventory\Inventory.Contracts\Inventory.Contracts.csproj" />
+    <!-- K8: MealDistribution confirm checks a beneficiary through IBeneficiaryDirectory. -->
+    <ProjectReference Include="..\..\Beneficiaries\Beneficiaries.Contracts\Beneficiaries.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\Ams.Analyzers\Ams.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+</Project>

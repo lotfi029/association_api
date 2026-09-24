@@ -1,4 +1,5 @@
 using BuildingBlocks;
+using BuildingBlocks.Access;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Hr.Contracts;

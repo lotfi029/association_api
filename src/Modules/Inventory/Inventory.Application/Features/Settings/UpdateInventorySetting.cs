@@ -1,0 +1,88 @@
+using System.Globalization;
+using BuildingBlocks;
+using BuildingBlocks.Messaging;
+using FluentValidation;
+using Inventory.Contracts.Settings;
+using Inventory.Domain;
+using Inventory.Domain.Enums;
+using Inventory.Domain.Errors;
+using Inventory.Domain.Settings;
+using Inventory.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Inventory.Application.Features.Settings;
+
+internal sealed class UpdateInventorySettingValidator : AbstractValidator<UpdateInventorySettingCommand>
+{
+    public UpdateInventorySettingValidator()
+    {
+        RuleFor(c => c.Key).NotEmpty();
+        RuleFor(c => c.Value).MaximumLength(500);
+    }
+}
+
+/// <summary>Settings.Update. FR §20: every change audited (the module's own ChangeTracker-diff
+/// interceptor already covers this, H4's precedent - no extra event needed). Each key validates
+/// against its own expected shape before the write, since <see cref="Setting.Value"/> is a plain
+/// string with no type system of its own.
+/// <para>
+/// <b>INV-FIX-0/I2: every numeric/enum parse here is culture-invariant</b>
+/// (<see cref="CultureInfo.InvariantCulture"/>), and the value actually persisted is the
+/// invariant-formatted re-serialization of what was parsed, never the caller's raw string - a
+/// request under <c>Accept-Language: ar</c> could otherwise write a value in a form
+/// <see cref="Inventory.Infrastructure.Settings.InventorySettingsReader"/>'s own invariant reads,
+/// or a background job with no request culture at all, would then fail to parse back. Matches
+/// FIX-9/I2's fix to Hr's own settings write paths.
+/// </para>
+/// </summary>
+internal sealed class UpdateInventorySettingHandler(InventoryDbContext db, ICurrentUser currentUser, TimeProvider timeProvider) : ICommandHandler<UpdateInventorySettingCommand>
+{
+    public async Task<Result> HandleAsync(UpdateInventorySettingCommand command, CancellationToken ct = default)
+    {
+        Setting? setting = await db.Settings.FirstOrDefaultAsync(s => s.Key == command.Key, ct);
+        if (setting is null)
+        {
+            return Result.Failure(SettingErrors.NotFound);
+        }
+
+        (Result Result, string? Normalized) validated = command.Key switch
+        {
+            SettingKeys.NeedPeriodAnchor => EnumInput.TryParseDefined(command.Value, out NeedPeriodAnchor anchor)
+                ? (Result.Success(), anchor.ToString())
+                : (Result.Failure(SettingErrors.InvalidValue), null),
+            SettingKeys.RequireDistributionProof => bool.TryParse(command.Value, out bool flag)
+                ? (Result.Success(), flag.ToString(CultureInfo.InvariantCulture))
+                : (Result.Failure(SettingErrors.InvalidValue), null),
+            SettingKeys.AdjustmentApprovalThreshold => decimal.TryParse(command.Value, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal threshold) && threshold >= 0
+                ? (Result.Success(), threshold.ToString(CultureInfo.InvariantCulture))
+                : (Result.Failure(SettingErrors.InvalidValue), null),
+            // INV-FIX-4/M3: ExpiryWarningDays is additionally capped at 3650 (10 years), pairing
+            // the report-side `daysAhead` cap (GetExpiringStockReportValidator) - unbounded, either
+            // one could turn "batches expiring soon" into "every batch in the system".
+            SettingKeys.ExpiryWarningDays =>
+                int.TryParse(command.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int expiryDays) && expiryDays is >= 0 and <= 3650
+                    ? (Result.Success(), expiryDays.ToString(CultureInfo.InvariantCulture))
+                    : (Result.Failure(SettingErrors.InvalidValue), null),
+            SettingKeys.LowStockCheckIntervalMinutes or SettingKeys.TransactionRetentionYears =>
+                int.TryParse(command.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number) && number >= 0
+                    ? (Result.Success(), number.ToString(CultureInfo.InvariantCulture))
+                    : (Result.Failure(SettingErrors.InvalidValue), null),
+            SettingKeys.DefaultWarehouseId => command.Value == "(none)"
+                ? (Result.Success(), "(none)")
+                : Guid.TryParse(command.Value, out Guid warehouseId)
+                    ? (Result.Success(), warehouseId.ToString())
+                    : (Result.Failure(SettingErrors.InvalidValue), null),
+            _ => (Result.Failure(SettingErrors.InvalidValue), null),
+        };
+
+        if (validated.Result.IsFailure)
+        {
+            return validated.Result;
+        }
+
+        setting.SetValue(validated.Normalized!, Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow());
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}

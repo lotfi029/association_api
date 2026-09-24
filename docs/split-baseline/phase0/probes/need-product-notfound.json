@@ -1,0 +1,2 @@
+{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.1","title":"Need.ProductNotFound","status":400,"detail":"لم يتم العثور على المنتج.","errors":{"Need.ProductNotFound":["لم يتم العثور على المنتج."]},"traceId":"00-1aee214ab6de4d6d1393f561b67dd96b-5a4234781a0c9a1f-00"}
+HTTP:400

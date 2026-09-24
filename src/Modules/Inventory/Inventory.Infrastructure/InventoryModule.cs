@@ -1,0 +1,59 @@
+using System.Reflection;
+using BuildingBlocks;
+using BuildingBlocks.Access;
+using BuildingBlocks.Outbox;
+using BuildingBlocks.Web;
+using Inventory.Contracts;
+using Inventory.Infrastructure.Access;
+using Inventory.Infrastructure.Jobs;
+using Inventory.Infrastructure.Seeding;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Inventory.Infrastructure;
+
+/// <summary>
+/// The module's composition root (N0.4), mirroring <c>HrModule</c>'s exact shape.
+/// </summary>
+internal sealed class InventoryModule : IModule
+{
+    public string Name => "Inventory";
+
+    public IServiceCollection Register(IServiceCollection services, IConfiguration cfg)
+    {
+        services.AddModuleDbContext<InventoryDbContext>(cfg);
+
+        services.AddSingleton<IPermissionSource, InventoryPermissionSource>();
+
+        // N2: the warehouse-scope seam, scoped (per-request) matching IEmployeeContext's own
+        // lifetime.
+        services.AddScoped<IWarehouseContext, WarehouseContext>();
+
+        // split-sup-ben Phase 3, plan §2: a read-only view of Products for another module's own
+        // write-time existence checks (Suppliers' LinkSupplierProductHandler; Beneficiaries'
+        // CreateNeedHandler from Phase 4).
+        services.AddScoped<IProductDirectory, ProductDirectory>();
+
+        services.AddModuleCqrs<InventoryDbContext>(Assembly.Load("Inventory.Application"));
+
+        services.AddModuleIntegrationEvents<InventoryDbContext>(typeof(InventoryModule).Assembly);
+
+        // N9: FR §18's own two jobs, gated by BackgroundLoops.Enabled like HR's
+        // RefreshTokenPruningService.
+        services.AddHostedService<LowStockJob>();
+        services.AddHostedService<ExpiryAlertJob>();
+
+        return services;
+    }
+
+    public IEndpointRouteBuilder MapEndpoints(IEndpointRouteBuilder app) =>
+        app.MapModuleEndpoints(typeof(InventoryModule).Assembly);
+
+    public async Task SeedAsync(IServiceProvider services, CancellationToken ct = default)
+    {
+        InventoryDbContext db = services.GetRequiredService<InventoryDbContext>();
+        await InventoryLookupSeeder.SeedAsync(db, ct);
+        await InventorySettingsSeeder.SeedAsync(db, ct);
+    }
+}
