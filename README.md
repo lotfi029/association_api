@@ -1,16 +1,19 @@
-# Association HR + Identity + Inventory API
+# Association HR + Identity + Inventory + Kitchen API
 
 .NET 10 modular monolith, PostgreSQL. Backend only. Ported from the Association WPF app
 (`D:\Freelance\Association\repos\WBF`) using the architecture of
-`D:\Elzanfaly\Repositories\dms-modular`.
+`D:\Elzanfaly\Repositories\dms-modular`. Kitchen (`kit` schema) has no WPF source - it is
+specified fresh in `D:\Freelance\Association\docs\KITCHEN-MODULE-PLAN.md`.
 
 See `CLAUDE.md` for the rules, `HR-IDENTITY-MODULE-PLAN.md` for Hr's own scope and session plan,
-and `D:\Freelance\Association\docs\INVENTORY-MODULE-PLAN.md` for Inventory's (N0-N9). Progress is
-tracked in `PROGRESS.md`.
+`D:\Freelance\Association\docs\INVENTORY-MODULE-PLAN.md` for Inventory's (N0-N9),
+`D:\Freelance\Association\docs\SUPPLIERS-BENEFICIARIES-SPLIT-PLAN.md` for the Suppliers/
+Beneficiaries extraction, and `D:\Freelance\Association\docs\KITCHEN-MODULE-PLAN.md` for Kitchen's
+(K0-K10). Progress is tracked in `PROGRESS.md`.
 
 ## Modules
 
-Two modules, one database, one schema each:
+Five modules, one database, one schema each:
 
 ```
 src/
@@ -25,16 +28,36 @@ src/
       Hr.Infrastructure/
       Hr.Application/
     Inventory/                schema `inv` - warehouses, receiving, distribution, transfers,
-                               returns, adjustments, beneficiaries/needs, reports (N0-N9)
+                               returns, adjustments, kitchen issues/returns, reports (N0-N9,
+                               INV-FIX-0..5, INV-FIX-7a/7b)
       Inventory.Contracts/
       Inventory.Domain/
       Inventory.Infrastructure/
       Inventory.Application/
-  Api/                       composition root, both modules wired in Program.cs
+    Suppliers/                schema `sup` - suppliers and the supplier/product catalogue,
+                               extracted from Inventory (split-sup-ben)
+      Suppliers.Contracts/
+      Suppliers.Domain/
+      Suppliers.Infrastructure/
+      Suppliers.Application/
+    Beneficiaries/             schema `ben` - beneficiaries and their needs, extracted from
+                               Inventory (split-sup-ben)
+      Beneficiaries.Contracts/
+      Beneficiaries.Domain/
+      Beneficiaries.Infrastructure/
+      Beneficiaries.Application/
+    Kitchen/                   schema `kit` - kitchens, material requests/issues/returns,
+                               recipes, production planning and orders, meal distributions,
+                               waste, reports (K0-K10, no WPF source)
+      Kitchen.Contracts/
+      Kitchen.Domain/
+      Kitchen.Infrastructure/
+      Kitchen.Application/
+  Api/                       composition root, every module wired in Program.cs
 ```
 
 Four projects per module (`Contracts`/`Domain`/`Infrastructure`/`Application`), never three - the
-same shape both modules follow.
+same shape every module follows.
 
 **Three promotions from `Hr` to shared code, made at Inventory's own N0** (so a second module
 never needed a second implementation of something already correct in the first):

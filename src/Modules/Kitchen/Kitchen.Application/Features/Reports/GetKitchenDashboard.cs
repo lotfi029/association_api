@@ -1,0 +1,61 @@
+using BuildingBlocks;
+using BuildingBlocks.Messaging;
+using Kitchen.Contracts;
+using Kitchen.Contracts.Reports;
+using Kitchen.Domain.Enums;
+using Kitchen.Infrastructure;
+using Kitchen.Infrastructure.Access;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Kitchen.Application.Features.Reports;
+
+/// <summary>Kitchen.Dashboard.View. Every count kitchen-scoped, and optionally narrowed further
+/// to one kitchen - this module has no org-wide-by-design exemption the way Inventory's own
+/// dashboard needs one for its own needs-fulfilment count (nothing here lacks a kitchen).
+/// <see cref="KitchenDashboard.ExpiredRawMaterialLots"/> is R7's own flag, counted directly rather
+/// than requiring a second call to the stock report. <see cref="KitchenDashboard.ExpiredMealsNotWrittenOff"/>
+/// is deliberately the SAME candidate query <c>MealExpiryWriteOffJob</c> itself runs - "how many
+/// are waiting for the next tick," not a separate definition of "expired."</summary>
+internal sealed class GetKitchenDashboardHandler(KitchenDbContext db, IKitchenContext kitchenContext, TimeProvider timeProvider)
+    : IQueryHandler<GetKitchenDashboardQuery, KitchenDashboard>
+{
+    public async Task<Result<KitchenDashboard>> HandleAsync(GetKitchenDashboardQuery query, CancellationToken ct = default)
+    {
+        DateTime nowUtc = timeProvider.GetUtcNow().UtcDateTime;
+        DateOnly today = OrganizationCalendar.Today(timeProvider);
+
+        IQueryable<Domain.Deliveries.KitchenDelivery> deliveries = db.KitchenDeliveries.ApplyKitchenScope(kitchenContext)
+            .Where(d => d.Status == KitchenDeliveryStatus.Pending);
+
+        IQueryable<Domain.Meals.MealBatch> batches = db.MealBatches.ApplyKitchenScope(kitchenContext);
+
+        IQueryable<Domain.Requests.MaterialRequest> requests = db.MaterialRequests.ApplyKitchenScope(kitchenContext)
+            .Where(r => r.Status == MaterialRequestStatus.Submitted || r.Status == MaterialRequestStatus.PartiallyIssued);
+
+        IQueryable<Domain.Stock.KitchenStock> stock = db.KitchenStock.ApplyKitchenScope(kitchenContext)
+            .Where(s => s.Quantity > 0 && s.ExpiryDate != null && s.ExpiryDate < today);
+
+        if (query.KitchenId is { } kitchenId)
+        {
+            deliveries = deliveries.Where(d => d.KitchenId == kitchenId);
+            batches = batches.Where(b => b.KitchenId == kitchenId);
+            requests = requests.Where(r => r.KitchenId == kitchenId);
+            stock = stock.Where(s => s.KitchenId == kitchenId);
+        }
+
+        int pendingDeliveries = await deliveries.CountAsync(ct);
+
+        int mealsExpiringSoon = await batches
+            .CountAsync(b => b.RemainingQty > 0 && b.UseByUtc > nowUtc && b.UseByUtc <= nowUtc.AddHours(2), ct);
+
+        int expiredMealsNotWrittenOff = await batches
+            .CountAsync(b => b.RemainingQty > 0 && b.UseByUtc <= nowUtc, ct);
+
+        int openRequests = await requests.CountAsync(ct);
+
+        int expiredRawMaterialLots = await stock.CountAsync(ct);
+
+        return Result.Success(new KitchenDashboard(pendingDeliveries, mealsExpiringSoon, expiredMealsNotWrittenOff, openRequests, expiredRawMaterialLots));
+    }
+}

@@ -6626,3 +6626,118 @@ zero new permission constants (`Kitchen.Plans.*` was already declared in K1).
 
 **The Kitchen module plan is now feature-complete through K9: K0-K9, K6b, 11 sessions total. K10
 (reports, dashboard, docs, final re-proof) is the only session left.**
+
+## kitchen K10 (final) - reports, dashboard, docs, final re-proof
+
+Nine paged, kitchen-scoped report queries (`GET /api/kitchen-reports/{stock, consumption,
+production-cost, meal-distributions, material-waste, meal-waste, request-fulfilment,
+planned-vs-produced, material-returns}`), the dashboard aggregate (`GET /api/kitchen-dashboard`),
+export gating server-side on `Kitchen.Reports.Export` (matching INV-FIX-5/H6's own pattern), a
+full resx audit, the CLAUDE.md `## Kitchen module` closing corrections, and the plan's own final
+fresh-database re-proof.
+
+- **Four live-found (two) and proactively-fixed (two) EF Core query-translation bugs, the exact
+  class H17/N9/INV-FIX-4 already document.** `GetConsumptionReportHandler` and
+  `GetMaterialWasteReportHandler` both threw a real `InvalidOperationException: The LINQ expression
+  '...' could not be translated` (`500`, confirmed from the API log, not just the HTTP response) on
+  their first live call - both had the shape `GroupBy`/`Join` → `.Select(x => new
+  CustomRecord(...))` → `.OrderBy(...)`, which EF Core cannot translate once the projection has
+  already produced a bespoke record type. `GetRequestFulfilmentReportHandler` and
+  `GetMaterialReturnReportHandler` share the identical shape and were fixed BEFORE being called
+  live, by recognizing the pattern rather than re-deriving the same defect a third and fourth time.
+  Fix, uniform across all four: materialize the raw projected/grouped rows via `ToListAsync()`
+  first, then `OrderByDescending`/`Skip`/`Take` in plain LINQ-to-Objects afterward. Every other
+  report handler (`GetKitchenStockReportHandler`, `GetProductionCostReportHandler`,
+  `GetPlannedVsProducedReportHandler`, `GetMealDistributionReportHandler`,
+  `GetMealWasteReportHandler`) either orders a real entity type or a raw anonymous projection before
+  its own final `Select`, and needed no fix.
+- **`ReportErrors.ExportNotPermitted` reuses Inventory's own already-declared `"Report.
+  ExportNotPermitted"` resx code, deliberately, not a duplicate declaration** - found by a real
+  `MSB3568: Duplicate resource name` build failure on a first attempt to add a second entry for
+  Kitchen; removed rather than renamed, since a resx lookup is by code string alone and the two
+  modules mean the identical thing by it.
+- **Export gating verified live against the real dev database** (`ams_modular`, as a real,
+  non-admin Cook holding `Kitchen.Reports.View` but not `.Export`, and separately as Admin):
+  `GET /api/kitchen-reports/{report}?export=false` succeeded (`200`) for the Cook on every report
+  tried; the identical call with `export=true` returned `403 Report.ExportNotPermitted` before the
+  query handler ever ran (the inline endpoint-level check, matching INV-FIX-5/H6's own pattern -
+  the route is gated `Kitchen.Reports.View`, `Export` is checked separately inline); Admin's
+  identical call with `export=true` and an elevated `pageSize` (the export-aware paging cap)
+  succeeded. Permission catalog unaffected at 153 throughout (K10 added zero new permission
+  constants - `Kitchen.Reports.Export` was already declared in K1).
+- **`GetKitchenDashboardHandler` verified against real seeded data on the dev database**:
+  `pendingDeliveries: 2` and `expiredRawMaterialLots: 1` both cross-checked exactly against direct
+  SQL counts (`kit."KitchenDeliveries"` where `Status = Pending`; `kit."KitchenStock"` joined to a
+  raw-material product with no expiry-date filter matching "not yet written off" - see
+  `GetKitchenDashboardHandler`'s own query for the exact predicate), not merely trusted from the
+  endpoint's own output.
+- **Resx audit, full module**: every fixed-text `Error.Code` in `Kitchen.Domain/Errors/*.cs` (61
+  codes) and every Kitchen-related code declared on Inventory's own side
+  (`Inventory.KitchenIssues.*`/`Inventory.KitchenReturns.*`, 23 codes) cross-referenced against both
+  `ErrorMessages.resx` and `.en.resx` - zero gaps. 2 Kitchen codes and 1 Inventory-side code
+  correctly exempted as parameterized factories (LEAVE-2's own convention). The incremental
+  per-session resx-add discipline established at K0 held for the entire module, unlike the
+  ~56-code pre-existing HR gap INV-FIX-5's own audit found (and deliberately left unfixed,
+  out of that session's own Inventory-remediation scope).
+- **CLAUDE.md's `## Kitchen module` section closed out** with a `### K10 corrections` entry naming
+  the four query-translation bugs and their fix pattern, the shared `Report.ExportNotPermitted`
+  code-string discovery, the resx audit's clean result, and a consolidated known-gaps list
+  (D-KIT-12's missing meal-entitlement mechanism, no outbox retry limit/DLQ, no automatic write-off
+  of expired raw materials - only meals get D-KIT-16's automatic job - and the F1-F3 debt inherited
+  from `split-sup-ben`, still unlanded).
+
+**Final fresh-database bring-up, `ams_modular_fresh`, live, not reasoned** (re-ran K1's own
+established workaround end to end - design-time factories still ignore a
+`ConnectionStrings__DefaultConnection` environment override, confirmed unchanged; F2 was never
+landed on this branch):
+
+1. `docker exec ams-modular-postgres psql -U postgres -c "DROP DATABASE IF EXISTS
+   ams_modular_fresh;" -c "CREATE DATABASE ams_modular_fresh;"` - fresh, empty database.
+2. `dotnet ef migrations script --idempotent --context <X> -o <X>.sql` for all six contexts
+   (`SharedDbContext`, `HrDbContext`, `InventoryDbContext`, `SuppliersDbContext`,
+   `BeneficiariesDbContext`, `KitchenDbContext`), applied via `psql -v ON_ERROR_STOP=1` in
+   `SchemaOrder` (`shared, hr, inventory, suppliers, beneficiaries, kitchen`) - all six applied
+   clean, zero errors (`START TRANSACTION`/`DO`/`COMMIT` for every script, no rollback).
+3. `\dn` / table counts: schemas `ben`(4), `hr`(17), `inv`(26 = 22 pre-K1 + 4 Kitchen-issue/return
+   tables), `kit`(25), `shared`(3), `sup`(2) - every count matching K1's own original bring-up
+   exactly, now re-proved against the fully-completed module.
+4. Booted a second `dotnet run` instance (`ASPNETCORE_URLS=http://localhost:5081`,
+   `ConnectionStrings__DefaultConnection` pointed at `ams_modular_fresh`) - the RUNNING app's own
+   configuration honors the environment override (a genuinely different mechanism from the
+   design-time tooling, re-confirmed rather than assumed identical); booted clean, seeded
+   (real `INSERT INTO shared.audit_logs` statements logged during startup), served requests.
+5. Logged in as the freshly-seeded admin, changed the bootstrap password (`POST
+   /api/auth/change-password` - note: `POST`, not `PUT`; confirmed via a real `405 Method Not
+   Allowed` on the first attempt), re-logged in for an unrestricted token.
+6. `GET /api/permissions/catalog` → exactly **153** permission entries (`grep -c '"permission"'`
+   on the raw response body).
+7. Role claim counts, quoted directly from `hr."AspNetRoleClaims"` joined to `hr."AspNetRoles"`,
+   filtered to `ClaimType = 'permissions'`: **Admin 153, Cook 23, Employee 3, HR 27, InventoryManager
+   74, KitchenManager 39, Manager 7, Storekeeper 37** - every one matching K1's own projected count
+   exactly, from a truly empty database.
+8. `\dt kit.*` = **25** tables (listed in full, matching K1's own enumeration exactly);
+   `pg_sequences` for `schemaname='kit'` = **9** (`kdl_number_seq, kmd_number_seq, kmr_number_seq,
+   kmw_number_seq, kmx_number_seq, kpl_number_seq, kpo_number_seq, krt_number_seq, meal_code_seq`).
+9. Cross-schema FK check (`pg_constraint` joined to `pg_namespace`): **0 rows** where `kit` is the
+   constrained schema and the referenced table is outside `kit` - re-confirming K2 through K9 never
+   introduced a cross-schema FK, only Contracts-interface existence checks.
+10. Created a real kitchen, a real employee (granted access, assigned the `Cook` role, assigned as
+    that kitchen's staff) via the live API - not reused from an earlier phase, since the database is
+    genuinely empty. `GET /api/kitchen-reports/stock?export=false` as that Cook (after their own
+    forced password change) → `200 {"items":[],"totalCount":0}`; the identical call with
+    `export=true` → `403 Report.ExportNotPermitted`, Arabic text, no `Accept-Language` header sent
+    (defaults to `ar` per B3's own established mechanism). The seeded Admin's identical
+    `export=true` call → `200`.
+11. `GET /api/kitchen-dashboard` as Admin on the empty database → all-zero
+    (`{"pendingDeliveries":0,"mealsExpiringSoon":0,"expiredMealsNotWrittenOff":0,"openRequests":0,
+    "expiredRawMaterialLots":0}`) - the correct empty-state shape, not an error.
+12. Fresh instance's Api process stopped (`taskkill //F //PID <pid>`, confirmed no longer listening
+    on 5081), `ams_modular_fresh` dropped after every proof above ran - scratch-database convention,
+    matching every prior phase's own bring-up.
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean.
+
+**The Kitchen module plan is complete as of this session: K0-K10, K6b, 12 sessions total. Every
+exit criterion in `KITCHEN-MODULE-PLAN.md` has been verified live and is quoted above or in this
+session's own predecessors' entries.**

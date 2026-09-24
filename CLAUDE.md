@@ -2672,6 +2672,82 @@ so the debt does not spread to the new module.
   Cancelling a generated order was proved live to be sufficient, on its own, to make that line
   eligible for regeneration on the very next call - no extra state to reset anywhere.
 
+### K10 corrections to the plan, made while building it (final session)
+
+- **A fifth and sixth live re-discovery of the H17/N9/INV-FIX-4 EF Core query-translation class of
+  bug, in the same session that fixed the first two** - `GetConsumptionReportHandler` and
+  `GetMaterialWasteReportHandler` both returned a real `500` (`InvalidOperationException: The LINQ
+  expression '...' could not be translated`, the exact stack trace captured from the API log) on
+  first call, from the identical `GroupBy`/`Join` → `.Select(x => new CustomRecord(...))` →
+  `.OrderBy(...)` shape this repository's own CLAUDE.md already names as a recurring trap.
+  `GetRequestFulfilmentReportHandler` and `GetMaterialReturnReportHandler` share the exact same
+  shape and were fixed proactively, by pattern recognition, before being called live at all - not
+  because the bug was assumed absent, but because re-deriving an already-identified defect a third
+  and fourth time would prove nothing new. Fix, uniform across all four: materialize the raw
+  projected/grouped rows via `ToListAsync()` first, then `OrderBy`/`Skip`/`Take` in plain
+  LINQ-to-Objects afterward. **Check this deliberately in any future report/list handler that
+  orders after a `Select`/`GroupBy` into a bespoke record** - a clean `dotnet build` proves nothing
+  about whether the query actually executes, the same lesson H17/N9/INV-FIX-4 already state and
+  this session re-learned live rather than assumed avoided.
+- **`Kitchen.Domain.Errors.ReportErrors.ExportNotPermitted` deliberately reuses the identical code
+  string `"Report.ExportNotPermitted"` Inventory's own `INV-FIX-5/H6` already declared, rather than
+  a second, module-prefixed code.** A resx lookup is by code string alone, not module-scoped
+  (`ErrorMessages.resx`'s own `ResourceManager` has no concept of a module), so the two modules
+  share one resx entry for the identical user-facing meaning ("you don't hold permission to export
+  this report") rather than each declaring its own. Discovered by a real `MSB3568: Duplicate
+  resource name "Report.ExportNotPermitted" is not allowed` build failure on a first attempt to add
+  a second entry - the duplicate was removed, not renamed, since duplicating a resx key with
+  identical text would have been pure churn.
+- **The resx audit run at the end of this session covered every fixed-text code from K0 through
+  K10** (`Kitchen.Domain/Errors/*.cs`, cross-referenced against both resx files): 61 Kitchen codes,
+  2 correctly exempted as parameterized (matching the LEAVE-2 convention - no resx entry for an
+  `Error` factory with real values in it), plus 23 Kitchen-related codes already declared on
+  Inventory's own side (`Inventory.KitchenIssues.*`/`Inventory.KitchenReturns.*`), 1 correctly
+  exempted. Zero gaps found - the incremental per-session resx-add discipline established at K0
+  held for the whole module, unlike the ~56-code pre-existing HR gap INV-FIX-5's own audit found
+  and deliberately left unfixed.
+- **The final fresh-database bring-up (`ams_modular_fresh`) re-ran K1's own established workaround
+  end to end, not a new mechanism** - `dotnet ef migrations script --idempotent` per context, six
+  scripts in `SchemaOrder` (`shared, hr, inventory, suppliers, beneficiaries, kitchen`), applied via
+  `psql -v ON_ERROR_STOP=1`, all six clean. Re-verified everything K1's own bring-up first proved,
+  now against the fully-completed module (K1 through K10, no schema change since K1 - K2 through
+  K10 added no migrations): `\dt kit.*` = 25 tables, 9 Kitchen sequences, zero cross-schema FKs in
+  either direction, catalog = **153**, role claims **Admin 153, Storekeeper 37, InventoryManager
+  74, KitchenManager 39, Cook 23, HR 27** (Manager 7, Employee 3 unchanged) - all matching K1's own
+  projected counts exactly, now proven a second time from a truly empty database after the whole
+  plan's worth of application code (not just K1's own migrations) had landed. Export gating
+  re-confirmed live on the fresh instance specifically (not carried over from the dev-database
+  proof earlier in this session): a fresh Cook, freshly assigned to a fresh kitchen, got `200` on
+  `GET /api/kitchen-reports/stock?export=false` and `403 Report.ExportNotPermitted` (localized
+  Arabic, no `Accept-Language` header) on the identical call with `export=true`; the seeded Admin
+  got `200` on the same call with `export=true`. Fresh instance stopped and `ams_modular_fresh`
+  dropped after verification, matching every prior phase's own scratch-database convention.
+- **Known gaps, consolidated for the whole module** (each already recorded where it was decided;
+  gathered here per this session's own plan text):
+  - **D-KIT-12: no meal entitlement mechanism** - a beneficiary can receive any number of meal
+    distributions with no per-period cap, unlike Inventory's own Need/entitlement system for raw
+    materials. Deliberately out of scope for this plan; would need its own design session.
+  - **No retry limit or dead-letter queue on the outbox** - a handler exception (for a genuinely
+    transient failure, by the business-vs-transient rule this file's own K5 section already states)
+    is retried forever by `OutboxProcessor`, with no ceiling and no DLQ. Shared infrastructure, not
+    changed for Kitchen specifically - see K5's own section for the full reasoning against changing
+    `BuildingBlocks` for one module's convenience.
+  - **No automatic write-off of expired raw materials** - `MealExpiryWriteOffJob` (K8, D-KIT-16)
+    only ever writes off expired MEAL batches. An expired raw-material lot sitting in
+    `KitchenStock` is surfaced by the dashboard's own `expiredRawMaterialLots` count and by the
+    kitchen-stock report's `isExpired` flag, but nothing removes it automatically - a manual
+    `MaterialWriteOff` (K6) is the only path, matching the plan's own scope (D-KIT-16 names meals
+    specifically, not raw materials).
+  - **The F1-F3 debt inherited from `split-sup-ben`** - all five design-time `IDesignTimeDbContextFactory`
+    implementations still hard-code their connection string (confirmed unchanged at K0), and
+    Suppliers/Beneficiaries still use a flat `Features/` layout rather than `Features/<Noun>/<Verb>/`
+    (R11's own convention, which Kitchen's own code follows throughout). The owner chose to branch
+    `kitchen` without landing these follow-ups; they remain open for whichever future session picks
+    them up.
+
+**The Kitchen module plan is complete as of this session: K0-K10 (12 sessions counting K6b), every
+exit criterion verified live and quoted in `PROGRESS.md`.**
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`
