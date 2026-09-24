@@ -55,14 +55,22 @@ internal sealed class GetInventoryDashboardHandler(InventoryDbContext db, IWareh
             .Where(n => n.Status == NeedStatus.Active)
             .ToListAsync(ct);
 
+        // INV-FIX-5/M7: one grouped query for every active need's own confirmed-distribution
+        // history, replacing the previous per-need query inside this loop (N+1 - a real query per
+        // active need, not just in theory). Stays org-wide, matching N7's own needs-fulfilment
+        // exemption (a Need carries no WarehouseId of its own).
+        Guid[] activeNeedIds = [.. activeNeeds.Select(n => n.Id)];
+        ILookup<Guid, Domain.Beneficiaries.ConfirmedDistributionRecord> historyByNeed = (await db.DistributionItems.AsNoTracking()
+            .Where(i => i.NeedId != null && activeNeedIds.Contains(i.NeedId.Value))
+            .Join(db.Distributions.AsNoTracking().Where(d => d.Status == DistributionStatus.Confirmed), i => i.DistributionId, d => d.Id,
+                (i, d) => new { NeedId = i.NeedId!.Value, d.DistributionDate, i.Quantity })
+            .ToListAsync(ct))
+            .ToLookup(x => x.NeedId, x => new Domain.Beneficiaries.ConfirmedDistributionRecord(x.DistributionDate, x.Quantity));
+
         int needsDueThisPeriod = 0;
         foreach (Domain.Beneficiaries.BeneficiaryNeed need in activeNeeds)
         {
-            List<Domain.Beneficiaries.ConfirmedDistributionRecord> history = await db.DistributionItems.AsNoTracking()
-                .Where(i => i.NeedId == need.Id)
-                .Join(db.Distributions.AsNoTracking().Where(d => d.Status == DistributionStatus.Confirmed), i => i.DistributionId, d => d.Id, (i, d) => new { d.DistributionDate, i.Quantity })
-                .Select(x => new Domain.Beneficiaries.ConfirmedDistributionRecord(x.DistributionDate, x.Quantity))
-                .ToListAsync(ct);
+            List<Domain.Beneficiaries.ConfirmedDistributionRecord> history = [.. historyByNeed[need.Id]];
 
             Domain.Beneficiaries.NeedDueResult? due = Domain.Beneficiaries.NeedDueEvaluator.Evaluate(
                 need.Frequency, need.StartDate, need.EndDate, need.RequiredQuantity, need.Status, anchor, today, history);

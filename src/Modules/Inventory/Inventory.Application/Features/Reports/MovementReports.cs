@@ -21,7 +21,7 @@ internal sealed class GetStockMovementReportValidator : AbstractValidator<GetSto
 {
     public GetStockMovementReportValidator()
     {
-        this.ApplyPagingRules(q => q.Page, q => q.PageSize);
+        this.ApplyExportAwarePagingRules(q => q.Page, q => q.PageSize, q => q.Export);
         this.ApplyDateRangeRules(q => q.FromDate, q => q.ToDate);
         RuleFor(q => q.TransactionType).Must(s => EnumInput.TryParseDefined<StockTransactionType>(s, out _)).When(q => q.TransactionType is not null)
             .WithMessage("'Transaction Type' must be a valid transaction type.");
@@ -32,7 +32,7 @@ internal sealed class GetAdjustmentReportValidator : AbstractValidator<GetAdjust
 {
     public GetAdjustmentReportValidator()
     {
-        this.ApplyPagingRules(q => q.Page, q => q.PageSize);
+        this.ApplyExportAwarePagingRules(q => q.Page, q => q.PageSize, q => q.Export);
         this.ApplyDateRangeRules(q => q.FromDate, q => q.ToDate);
         RuleFor(q => q.Reason).Must(s => EnumInput.TryParseDefined<AdjustmentReason>(s, out _)).When(q => q.Reason is not null)
             .WithMessage("'Reason' must be a valid adjustment reason.");
@@ -43,7 +43,7 @@ internal sealed class GetTransferReportValidator : AbstractValidator<GetTransfer
 {
     public GetTransferReportValidator()
     {
-        this.ApplyPagingRules(q => q.Page, q => q.PageSize);
+        this.ApplyExportAwarePagingRules(q => q.Page, q => q.PageSize, q => q.Export);
         this.ApplyDateRangeRules(q => q.FromDate, q => q.ToDate);
         RuleFor(q => q.Status).Must(s => EnumInput.TryParseDefined<TransferStatus>(s, out _)).When(q => q.Status is not null)
             .WithMessage("'Status' must be a valid transfer status.");

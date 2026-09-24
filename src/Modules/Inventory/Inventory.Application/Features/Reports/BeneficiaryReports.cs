@@ -21,7 +21,7 @@ internal sealed class GetDistributionReportValidator : AbstractValidator<GetDist
 {
     public GetDistributionReportValidator()
     {
-        this.ApplyPagingRules(q => q.Page, q => q.PageSize);
+        this.ApplyExportAwarePagingRules(q => q.Page, q => q.PageSize, q => q.Export);
         this.ApplyDateRangeRules(q => q.FromDate, q => q.ToDate);
     }
 }
@@ -30,7 +30,7 @@ internal sealed class GetNeedsFulfilmentReportValidator : AbstractValidator<GetN
 {
     public GetNeedsFulfilmentReportValidator()
     {
-        this.ApplyPagingRules(q => q.Page, q => q.PageSize);
+        this.ApplyExportAwarePagingRules(q => q.Page, q => q.PageSize, q => q.Export);
         RuleFor(q => q.EvaluatedAt).Must(d => d is not { Year: > BuildingBlocks.Validation.DateRangeRules.MaxYear }).When(q => q.EvaluatedAt is not null)
             .WithMessage($"'Evaluated At' must not be after year {BuildingBlocks.Validation.DateRangeRules.MaxYear}.");
     }
@@ -41,7 +41,7 @@ internal sealed class GetBeneficiaryAssistanceReportValidator : AbstractValidato
     public GetBeneficiaryAssistanceReportValidator()
     {
         RuleFor(q => q.BeneficiaryId).NotEmpty();
-        this.ApplyPagingRules(q => q.Page, q => q.PageSize);
+        this.ApplyExportAwarePagingRules(q => q.Page, q => q.PageSize, q => q.Export);
         this.ApplyDateRangeRules(q => q.FromDate, q => q.ToDate);
     }
 }
@@ -50,7 +50,7 @@ internal sealed class GetAidValueReportValidator : AbstractValidator<GetAidValue
 {
     public GetAidValueReportValidator()
     {
-        this.ApplyPagingRules(q => q.Page, q => q.PageSize);
+        this.ApplyExportAwarePagingRules(q => q.Page, q => q.PageSize, q => q.Export);
         this.ApplyDateRangeRules(q => q.FromDate, q => q.ToDate);
     }
 }
@@ -132,15 +132,22 @@ internal sealed class GetNeedsFulfilmentReportHandler(InventoryDbContext db, Tim
         }
 
         List<BeneficiaryNeed> candidates = await needs.ToListAsync(ct);
-        List<NeedsFulfilmentRow> rows = [];
 
+        // INV-FIX-5/M7: one grouped query for every candidate need's own confirmed-distribution
+        // history, replacing the previous per-need query inside this loop (N+1). Stays org-wide -
+        // a Need carries no WarehouseId of its own (N1's own shape).
+        Guid[] candidateNeedIds = [.. candidates.Select(n => n.Id)];
+        ILookup<Guid, ConfirmedDistributionRecord> historyByNeed = (await db.DistributionItems.AsNoTracking()
+            .Where(i => i.NeedId != null && candidateNeedIds.Contains(i.NeedId.Value))
+            .Join(db.Distributions.AsNoTracking().Where(d => d.Status == DistributionStatus.Confirmed), i => i.DistributionId, d => d.Id,
+                (i, d) => new { NeedId = i.NeedId!.Value, d.DistributionDate, i.Quantity })
+            .ToListAsync(ct))
+            .ToLookup(x => x.NeedId, x => new ConfirmedDistributionRecord(x.DistributionDate, x.Quantity));
+
+        List<NeedsFulfilmentRow> rows = [];
         foreach (BeneficiaryNeed need in candidates)
         {
-            List<ConfirmedDistributionRecord> history = await db.DistributionItems.AsNoTracking()
-                .Where(i => i.NeedId == need.Id)
-                .Join(db.Distributions.AsNoTracking().Where(d => d.Status == DistributionStatus.Confirmed), i => i.DistributionId, d => d.Id, (i, d) => new { d.DistributionDate, i.Quantity })
-                .Select(x => new ConfirmedDistributionRecord(x.DistributionDate, x.Quantity))
-                .ToListAsync(ct);
+            List<ConfirmedDistributionRecord> history = [.. historyByNeed[need.Id]];
 
             NeedDueResult? due = NeedDueEvaluator.Evaluate(need.Frequency, need.StartDate, need.EndDate, need.RequiredQuantity, need.Status, anchor, evaluatedAt, history);
             if (due is not null && due.Remaining > 0)

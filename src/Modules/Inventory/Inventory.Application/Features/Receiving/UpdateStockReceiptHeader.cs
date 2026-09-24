@@ -62,9 +62,23 @@ internal sealed class UpdateStockReceiptHeaderHandler(InventoryDbContext db, IWa
             return Result.Failure(ReceivingErrors.SupplierNotFound);
         }
 
-        if (!await db.ContributionKinds.AnyAsync(k => k.Id == command.ContributionKindId, ct))
+        Domain.Lookups.ContributionKind? kind = await db.ContributionKinds.FirstOrDefaultAsync(k => k.Id == command.ContributionKindId, ct);
+        if (kind is null)
         {
             return Result.Failure(ReceivingErrors.ContributionKindNotFound);
+        }
+
+        // INV-FIX-5/M8: same checks as CreateStockReceiptHandler - a header edit can move a Draft
+        // onto an inactive or non-routing kind just as easily as creating it there in the first
+        // place.
+        if (!kind.IsActive)
+        {
+            return Result.Failure(ReceivingErrors.ContributionKindInactive);
+        }
+
+        if (!kind.RoutesToInventory)
+        {
+            return Result.Failure(ReceivingErrors.KindDoesNotRouteToInventory);
         }
 
         receipt.UpdateHeader(command.SupplierId, command.WarehouseId, command.ContributionKindId, command.ReceiptDate, command.ReferenceNumber, command.Notes);

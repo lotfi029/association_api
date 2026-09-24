@@ -17,12 +17,12 @@ namespace Inventory.Application.Features.Reports;
 /// directly.</summary>
 internal sealed class GetCurrentStockReportValidator : AbstractValidator<GetCurrentStockReportQuery>
 {
-    public GetCurrentStockReportValidator() => this.ApplyPagingRules(q => q.Page, q => q.PageSize);
+    public GetCurrentStockReportValidator() => this.ApplyExportAwarePagingRules(q => q.Page, q => q.PageSize, q => q.Export);
 }
 
 internal sealed class GetLowStockReportValidator : AbstractValidator<GetLowStockReportQuery>
 {
-    public GetLowStockReportValidator() => this.ApplyPagingRules(q => q.Page, q => q.PageSize);
+    public GetLowStockReportValidator() => this.ApplyExportAwarePagingRules(q => q.Page, q => q.PageSize, q => q.Export);
 }
 
 /// <summary>INV-FIX-4/M3: <c>DaysAhead</c>, like the <c>ExpiryWarningDays</c> setting it mirrors,
@@ -32,7 +32,7 @@ internal sealed class GetExpiringStockReportValidator : AbstractValidator<GetExp
 {
     public GetExpiringStockReportValidator()
     {
-        this.ApplyPagingRules(q => q.Page, q => q.PageSize);
+        this.ApplyExportAwarePagingRules(q => q.Page, q => q.PageSize, q => q.Export);
         RuleFor(q => q.DaysAhead).InclusiveBetween(0, 3650).When(q => q.DaysAhead is not null);
     }
 }

@@ -8,6 +8,7 @@ using BuildingBlocks.Auditing;
 using BuildingBlocks.Outbox;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
+using BuildingBlocks.Web.Files;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Localization;
@@ -81,6 +82,11 @@ public static class DI
 
         services.AddExceptionHandler<GlobalExceptionHandler>();
         services.AddProblemDetails();
+
+        // INV-FIX-5/M12: a shared, cross-cutting service (both Hr's contract/employee files and
+        // Inventory's own distribution proofs write through it), registered here rather than as a
+        // side effect of one specific module's own composition root.
+        services.AddFileStorage(cfg);
 
         services.AddOpenApi(options =>
             options.AddDocumentTransformer<BearerSecuritySchemeTransformer>());

@@ -43,9 +43,22 @@ internal sealed class CreateStockReceiptHandler(InventoryDbContext db, IWarehous
             return Result.Failure<Guid>(ReceivingErrors.SupplierNotFound);
         }
 
-        if (!await db.ContributionKinds.AnyAsync(k => k.Id == command.ContributionKindId, ct))
+        Domain.Lookups.ContributionKind? kind = await db.ContributionKinds.FirstOrDefaultAsync(k => k.Id == command.ContributionKindId, ct);
+        if (kind is null)
         {
             return Result.Failure<Guid>(ReceivingErrors.ContributionKindNotFound);
+        }
+
+        // INV-FIX-5/M8: checked here too, not only at confirm - a Draft built against an
+        // inactive or non-routing kind would otherwise only fail after lines were already added.
+        if (!kind.IsActive)
+        {
+            return Result.Failure<Guid>(ReceivingErrors.ContributionKindInactive);
+        }
+
+        if (!kind.RoutesToInventory)
+        {
+            return Result.Failure<Guid>(ReceivingErrors.KindDoesNotRouteToInventory);
         }
 
         string number = await DocumentNumbering.NextAsync(db, "rcv_number_seq", "RCV", 6, ct);

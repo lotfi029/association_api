@@ -15,3 +15,18 @@ public sealed record StockLevelItem(Guid ProductId, Guid WarehouseId, Guid Batch
 public sealed record GetStockQuery(Guid? WarehouseId, Guid? SupplierId, int Page, int PageSize) : IQuery<StockListPage>;
 
 public sealed record StockListPage(IReadOnlyList<StockLevelItem> Items, int TotalCount);
+
+/// <summary>INV-FIX-5/H6. Batches scoped through the <c>StockTransactions</c> LEDGER
+/// (<c>Inventory.Transactions.View</c>'s own sibling read), not current <c>Stock</c> rows (C8) -
+/// a batch that once moved through a warehouse but has since been fully depleted there still
+/// belongs to that warehouse's own traceability surface; a Stock-row-based scope would silently
+/// drop it the moment its quantity hits zero.</summary>
+public sealed record BatchListRow(Guid BatchId, Guid ProductId, string BatchNumber, DateOnly? ExpiryDate, Guid? SupplierId, decimal? UnitValue);
+public sealed record BatchListPage(IReadOnlyList<BatchListRow> Items, int TotalCount);
+public sealed record GetBatchesQuery(Guid? WarehouseId, Guid? SupplierId, int Page, int PageSize) : IQuery<BatchListPage>;
+
+/// <summary>INV-FIX-5/H6. <c>Inventory.Transactions.View</c>'s own read - the identical ledger
+/// <c>GetStockMovementReportQuery</c> already exposes under <c>Inventory.Reports.View</c>, reused
+/// here rather than duplicated, gated by a different permission for a caller (e.g. a plain
+/// keeper) who should see their own warehouse's transaction history without needing the broader
+/// Reports permission.</summary>

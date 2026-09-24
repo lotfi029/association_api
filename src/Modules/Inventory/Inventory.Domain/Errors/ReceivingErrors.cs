@@ -13,6 +13,17 @@ internal static class ReceivingErrors
     public static readonly Error KindDoesNotRouteToInventory = Error.Conflict(
         "Receipt.KindDoesNotRouteToInventory", "The chosen contribution kind does not route to inventory stock.");
 
+    /// <summary>INV-FIX-5/M8. Previously only checked at confirm time - a Draft could be created
+    /// and lines added against an inactive or non-routing kind, only to fail at confirm after all
+    /// that work. Checked at create and header-update time too, so the caller finds out
+    /// immediately.</summary>
+    public static readonly Error ContributionKindInactive = Error.BadRequest(
+        "Receipt.ContributionKindInactive", "The chosen contribution kind is inactive.");
+
+    /// <summary>INV-FIX-5/M8, matching Distribution.QuantityMustBeInteger's own shape.</summary>
+    public static readonly Error QuantityMustBeInteger = Error.BadRequest(
+        "Receipt.QuantityMustBeInteger", "This product's unit does not allow fractional quantities.");
+
     public static readonly Error BatchNumberRequired = Error.BadRequest(
         "Receipt.BatchNumberRequired", "Batch number and expiry date are required for a batch-tracked product.");
 

@@ -382,7 +382,8 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<string>("FullNameAr")
                         .IsRequired()
                         .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
+                        .HasColumnType("character varying(150)")
+                        .UseCollation("ar_eg_icu");
 
                     b.Property<string>("FullNameEn")
                         .HasMaxLength(150)
@@ -688,7 +689,8 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<string>("NameAr")
                         .IsRequired()
                         .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
+                        .HasColumnType("character varying(150)")
+                        .UseCollation("ar_eg_icu");
 
                     b.Property<string>("NameEn")
                         .HasMaxLength(150)
@@ -722,7 +724,8 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<string>("NameAr")
                         .IsRequired()
                         .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
+                        .HasColumnType("character varying(150)")
+                        .UseCollation("ar_eg_icu");
 
                     b.Property<string>("NameEn")
                         .HasMaxLength(150)
@@ -759,7 +762,8 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<string>("NameAr")
                         .IsRequired()
                         .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
+                        .HasColumnType("character varying(150)")
+                        .UseCollation("ar_eg_icu");
 
                     b.Property<string>("NameEn")
                         .HasMaxLength(150)
@@ -798,7 +802,8 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<string>("NameAr")
                         .IsRequired()
                         .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
+                        .HasColumnType("character varying(150)")
+                        .UseCollation("ar_eg_icu");
 
                     b.Property<string>("NameEn")
                         .HasMaxLength(150)
@@ -835,7 +840,8 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<string>("NameAr")
                         .IsRequired()
                         .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
+                        .HasColumnType("character varying(150)")
+                        .UseCollation("ar_eg_icu");
 
                     b.Property<string>("NameEn")
                         .HasMaxLength(150)
@@ -883,7 +889,8 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<string>("NameAr")
                         .IsRequired()
                         .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
+                        .HasColumnType("character varying(150)")
+                        .UseCollation("ar_eg_icu");
 
                     b.Property<string>("NameEn")
                         .HasMaxLength(150)
@@ -1235,6 +1242,12 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Key");
 
                     b.ToTable("Settings", "inv");
@@ -1361,7 +1374,8 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<string>("NameAr")
                         .IsRequired()
                         .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
+                        .HasColumnType("character varying(150)")
+                        .UseCollation("ar_eg_icu");
 
                     b.Property<string>("NameEn")
                         .HasMaxLength(150)
@@ -1590,7 +1604,8 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<string>("NameAr")
                         .IsRequired()
                         .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
+                        .HasColumnType("character varying(150)")
+                        .UseCollation("ar_eg_icu");
 
                     b.Property<string>("NameEn")
                         .HasMaxLength(150)

@@ -16,7 +16,7 @@ internal sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.Property(p => p.Sku).HasMaxLength(50).IsRequired();
         builder.HasIndex(p => p.Sku).IsUnique();
 
-        builder.Property(p => p.NameAr).HasMaxLength(150).IsRequired();
+        builder.Property(p => p.NameAr).HasMaxLength(150).IsRequired().UseCollation("ar_eg_icu");
         builder.Property(p => p.NameEn).HasMaxLength(150);
         builder.Property(p => p.Description).HasMaxLength(500);
 

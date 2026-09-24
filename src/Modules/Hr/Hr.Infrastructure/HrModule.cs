@@ -3,7 +3,6 @@ using BuildingBlocks;
 using BuildingBlocks.Access;
 using BuildingBlocks.Outbox;
 using BuildingBlocks.Web;
-using BuildingBlocks.Web.Files;
 using Hr.Contracts;
 using Hr.Domain.Identity;
 using Hr.Infrastructure.Access;
@@ -58,18 +57,10 @@ internal sealed class HrModule : IModule
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
-        services
-            .AddOptions<FileStorageOptions>()
-            .Bind(cfg.GetSection(FileStorageOptions.SectionName))
-            .ValidateDataAnnotations()
-            .ValidateOnStart();
-        services.AddScoped<IFileStorage, FileStorage>();
-
-        // The outer, hard multipart cap (Kestrel/the form reader itself refuses an oversized body
-        // before any handler code runs) - the endpoint's own BoundedStreamReader chunked copy is
-        // the inner guard beneath this, never relying on this alone.
-        services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(
-            o => o.MultipartBodyLengthLimit = cfg.GetValue("FileStorage:MaxUploadBytes", 10L * 1024 * 1024));
+        // INV-FIX-5/M12: IFileStorage/FileStorageOptions registration moved to
+        // BuildingBlocks.Web.Files.FileStorageServiceCollectionExtensions.AddFileStorage, called
+        // once from Api/DI.cs - a shared, cross-cutting service has no business being registered
+        // as a side effect of this one module's own composition root.
 
         services.AddSingleton<IPermissionSource, HrPermissionSource>();
         services.AddScoped<IEffectivePermissionService, EffectivePermissionService>();

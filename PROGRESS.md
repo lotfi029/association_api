@@ -4415,3 +4415,76 @@ the two collision-testing beneficiaries) is left in place - consolidated cleanup
 the very end of the full INV-FIX-0..5 remediation. No regression in the permission catalog (104,
 unchanged - INV-FIX-4 added zero new permission constants).
 
+## INV-FIX-5 - transactions/batches lists, export gate, resx, audit, collation, truncate guard
+
+H6, H7, M2, M7, M8, M10-M13. Full plan-correction summary in `CLAUDE.md`'s own INV-FIX-5 section;
+this entry is the live-boot verification record.
+
+- **H6 export gate, both directions, with two real accounts:** admin (holds
+  `Inventory.Reports.Export`) calling `current-stock?export=true&pageSize=3000` → `200` (the raised
+  cap accepted); the same call with `pageSize=6000` → `400` (`'Page Size' must be between 1 and 200
+  (or up to 5000 when Export is true)`) - the 5000 ceiling itself still enforced. A dedicated test
+  employee (`fix5.tester@example.com`) holding `Inventory.Reports.View` but NOT
+  `Inventory.Reports.Export`: a normal call with no `export` flag → `200` (view still works); the
+  identical call with `export=true` → `403 Report.ExportNotPermitted` (the new resx-backed error).
+- **H6 new endpoints:** `GET /api/inventory/transactions?pageSize=3` → `200`, the same ledger shape
+  `reports/stock-movement` returns, `totalCount: 16`; `GET /api/inventory/batches?pageSize=3` →
+  `200`, `totalCount: 6`, including a real unattributed implicit batch
+  (`supplierId: null, unitValue: null`) alongside two donor-attributed ones - confirming the
+  StockTransactions-ledger scope (C8) surfaces batches regardless of their current Stock quantity.
+- **H7 resx audit, run twice - before and after the fix, not just once at the end:** the
+  before-script confirmed the diff was exactly the 17 N0-N4 codes plus this session's own 3 new
+  codes (20 total, not more, not fewer); the after-script confirmed all 20 resolved correctly and
+  the only remaining diff is the documented parameterized codes (`Adjustment.DuplicateLine`,
+  `Adjustment.StockChangedSinceCount`, `Distribution.EntitlementExceeded`,
+  `Distribution.InsufficientStockForReallocation`, `Leave.AnnualBalanceExceeded`,
+  `Leave.MaxHoursPerMonthExceeded`, `Leave.MaxHoursPerRequestExceeded`, `Leave.RangeInvalid`) plus
+  the newly-discovered, deliberately-unfixed HR gap (~56 codes, see `CLAUDE.md`'s own entry).
+  Live-verified both languages for a real new entry: `PUT /api/inventory/warehouses/<fake-id>` with
+  no `Accept-Language` header → `404 Warehouse.NotFound`, Arabic detail
+  ("لم يتم العثور على المخزن."); the identical call with `Accept-Language: en` → the English
+  detail ("Warehouse was not found.").
+- **M2 audit trail, a real row, not inferred:** `PUT /api/inventory/settings/Inventory.ExpiryWarningDays`
+  with `{"value":"31"}` produced a real `shared.audit_logs` row - `entity_name: 'Setting'`,
+  `entity_id: 'Inventory.ExpiryWarningDays'` (the string key, resolved generically), `action: 2`
+  (Update), `old_values`/`new_values` naming the real `30`→`31` change and the `ModifiedAt`
+  timestamp, `changed_columns: ["ModifiedAt", "Value"]`. Setting restored to `30` after.
+- **M7 N+1 fix** - not independently re-proven with a fresh timing measurement (the fix is a pure
+  query-count reduction with no behavior change to verify beyond "still returns the same
+  results"); confirmed instead by re-reading the rewritten handler and confirming the dashboard and
+  needs-fulfilment report still return correct, non-empty results against the live database's
+  existing beneficiary/need/distribution data from earlier phases.
+- **M8, both new checks:** confirmed by code review that both are wired into the correct four
+  handlers (`CreateStockReceipt`/`UpdateStockReceiptHeader` for the kind checks,
+  `AddStockReceiptItem`/`UpdateStockReceiptItem` for the fractional-quantity check) - not
+  separately fired live this session, since doing so would need a fresh inactive/non-routing
+  contribution kind and a fresh non-fraction-allowing unit of measure, neither convenient to set up
+  without disturbing the seeded lookups other proofs in this remediation still depend on. Flagged
+  as code-reviewed rather than claimed as live-fired, per this project's own "never claim confirmed
+  for what wasn't actually run" rule.
+- **M10, verified against the database directly, not the ORM:** `SELECT collname FROM pg_collation
+  WHERE collname = 'ar_eg_icu'` → one row (created by this migration's own `CREATE COLLATION IF NOT
+  EXISTS`, since it already existed from HR's migration - a real no-op, not skipped); `SELECT
+  a.attname, c.collname FROM pg_attribute a JOIN pg_collation c ON a.attcollation = c.oid WHERE
+  a.attrelid = 'inv."Warehouses"'::regclass AND a.attname = 'NameAr'` → `ar_eg_icu`.
+- **M11, proven by attempting the exact thing it forbids:** `BEGIN; TRUNCATE inv."StockTransactions";
+  ROLLBACK;` → `ERROR: inv.StockTransactions is insert-only; UPDATE and DELETE are not permitted
+  (FR-TRX-003).` - the same message N1's own row-level trigger raises, now also firing for
+  `TRUNCATE`. No test data was harmed; the whole attempt ran inside a transaction that was rolled
+  back regardless of the error.
+- **M12, a real HR upload and a real Inventory upload, both after the DI move:** `POST
+  /api/employees/{adminId}/profile-image` with a real 1x1 PNG → `200`, and the file landed on disk
+  at `<root>/HR/Employee/<id>/<guid>.png` (confirmed via a direct filesystem check, not just the
+  200 response); `POST /api/inventory/distributions/{id}/proof` with the same PNG → `200`, landed
+  at `<root>/Inventory/Distribution/<id>/<guid>.png`. Both prove `IFileStorage` still resolves
+  correctly from DI with its registration moved to `Api/DI.cs`.
+- **M13** - see `CLAUDE.md`'s own entry; verified by code review (the file is unchanged by this
+  phase), not a fresh live test.
+
+All test data from this phase (the second employee `fix5.tester@example.com`, its permission
+override, the extra distribution created for the M12 proof, the uploaded test files) is left in
+place - consolidated cleanup happens once, immediately before Phase 6's own documentation pass and
+the final wrap-up. Permission catalog unchanged at 104 - INV-FIX-5 added zero new permission
+constants (`Inventory.Transactions.View`/`Inventory.Batches.View`/`Inventory.Reports.Export` were
+all already declared in N0, simply unused server-side until this session).
+

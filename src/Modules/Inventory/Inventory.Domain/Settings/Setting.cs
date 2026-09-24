@@ -1,3 +1,5 @@
+using SharedKernel;
+
 namespace Inventory.Domain.Settings;
 
 /// <summary>FR §20. A generic key-value configuration row, matching Hr's own <c>Setting</c> shape
@@ -10,8 +12,17 @@ namespace Inventory.Domain.Settings;
 /// No <c>Entity</c> base - the string <see cref="Key"/> IS the primary key, matching Hr's own
 /// <c>Setting</c>.
 /// </para>
+/// <para>
+/// <b>INV-FIX-5/M2:</b> implements <see cref="IAuditable"/>, unlike Hr's own <c>Setting</c> (a
+/// pre-existing asymmetry the review flagged for Inventory specifically, not something this
+/// session ports back onto Hr) - <c>AuditSaveChangesInterceptor</c> reads a row's primary key
+/// generically via <c>EntityEntry.Metadata.FindPrimaryKey()</c>, so a string key needs no special
+/// handling to land in <c>shared.audit_logs</c>. Also gained a Postgres <c>xmin</c> concurrency
+/// token (<c>SettingConfiguration</c>), matching FIX-2/RefreshToken's own precedent - two
+/// concurrent writes to the same setting key should conflict, not silently last-write-win.
+/// </para>
 /// </summary>
-internal sealed class Setting
+internal sealed class Setting : IAuditable
 {
     private Setting()
     {

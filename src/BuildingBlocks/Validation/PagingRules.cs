@@ -13,10 +13,33 @@ public static class PagingRules
 {
     public const int MaxPageSize = 200;
 
+    /// <summary>INV-FIX-5/H6. The relaxed cap for a caller who both asked to export AND holds
+    /// <c>Inventory.Reports.Export</c> - checked by the endpoint before the query even reaches
+    /// this validator, so a caller reaching this rule with <c>Export</c> true has already been
+    /// authorized for it.</summary>
+    public const int MaxExportPageSize = 5000;
+
     public static void ApplyPagingRules<T>(
         this AbstractValidator<T> validator, Expression<Func<T, int>> pageSelector, Expression<Func<T, int>> pageSizeSelector)
     {
         validator.RuleFor(pageSelector).GreaterThanOrEqualTo(0);
         validator.RuleFor(pageSizeSelector).InclusiveBetween(1, MaxPageSize);
+    }
+
+    /// <summary>INV-FIX-5/H6: the same rule pair as <see cref="ApplyPagingRules{T}(AbstractValidator{T}, Expression{Func{T, int}}, Expression{Func{T, int}})"/>,
+    /// except <paramref name="pageSizeSelector"/>'s upper bound rises to <see cref="MaxExportPageSize"/>
+    /// when <paramref name="exportSelector"/> is true for that instance.</summary>
+    public static void ApplyExportAwarePagingRules<T>(
+        this AbstractValidator<T> validator, Func<T, int> pageSelector, Func<T, int> pageSizeSelector, Func<T, bool> exportSelector)
+    {
+        validator.RuleFor(x => x).Must(x => pageSelector(x) >= 0)
+            .WithName("Page").WithMessage("'Page' must be greater than or equal to '0'.");
+
+        validator.RuleFor(x => x).Must(x =>
+        {
+            int max = exportSelector(x) ? MaxExportPageSize : MaxPageSize;
+            int size = pageSizeSelector(x);
+            return size >= 1 && size <= max;
+        }).WithName("PageSize").WithMessage($"'Page Size' must be between 1 and {MaxPageSize} (or up to {MaxExportPageSize} when Export is true).");
     }
 }

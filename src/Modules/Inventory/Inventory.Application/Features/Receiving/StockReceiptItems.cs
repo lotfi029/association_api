@@ -63,6 +63,17 @@ internal sealed class AddStockReceiptItemHandler(InventoryDbContext db, IWarehou
             return Result.Failure<Guid>(ReceivingErrors.ProductNotFound);
         }
 
+        // INV-FIX-5/M8, matching AddDistributionItemHandler's own check.
+        bool allowsFractions = await db.UnitsOfMeasure
+            .Where(u => u.Id == product.UnitOfMeasureId)
+            .Select(u => u.AllowsFractions)
+            .FirstOrDefaultAsync(ct);
+
+        if (!allowsFractions && command.Quantity != Math.Truncate(command.Quantity))
+        {
+            return Result.Failure<Guid>(ReceivingErrors.QuantityMustBeInteger);
+        }
+
         DateOnly? expiryDate = command.ExpiryDate;
         if (product.IsBatchTracked)
         {
@@ -127,6 +138,20 @@ internal sealed class UpdateStockReceiptItemHandler(InventoryDbContext db, IWare
         }
 
         Product? product = await db.Products.FirstOrDefaultAsync(p => p.Id == item.ProductId, ct);
+        if (product is not null)
+        {
+            // INV-FIX-5/M8, matching AddStockReceiptItemHandler's own check.
+            bool allowsFractions = await db.UnitsOfMeasure
+                .Where(u => u.Id == product.UnitOfMeasureId)
+                .Select(u => u.AllowsFractions)
+                .FirstOrDefaultAsync(ct);
+
+            if (!allowsFractions && command.Quantity != Math.Truncate(command.Quantity))
+            {
+                return Result.Failure(ReceivingErrors.QuantityMustBeInteger);
+            }
+        }
+
         DateOnly? expiryDate = command.ExpiryDate;
         if (product is not null && product.IsBatchTracked)
         {

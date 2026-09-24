@@ -1956,6 +1956,92 @@ B7, H1, H4, M3, M4, M5, M6 (remaining), M9. Full live-boot verification record i
   anomaly), with a caught 23505 as a race backstop for two concurrent reactivations landing on the
   same collision.
 
+## INV-FIX-5 corrections to the plan, made while building it
+
+H6, H7, M2, M7, M8, M10-M13. Full live-boot verification record is in `PROGRESS.md`'s own
+INV-FIX-5 entry.
+
+- **H6 reverses N9's own "`Inventory.Reports.Export` is a frontend-only gate... never referenced
+  server-side" decision.** Every paged report query gained an `Export` flag (default `false`,
+  appended last so no existing positional call site broke); the endpoint checks
+  `Inventory.Reports.Export` before the query even reaches its handler when `export=true` is
+  passed, and `BuildingBlocks.Validation.PagingRules.ApplyExportAwarePagingRules` raises the
+  `PageSize` cap from 200 to 5000 only for that same flag. `GET /api/inventory/transactions`
+  (`Inventory.Transactions.View`) reuses `GetStockMovementReportQuery`/`Handler` under a narrower
+  permission rather than duplicating the ledger read; `GET /api/inventory/batches`
+  (`Inventory.Batches.View`) is new, scoped through `db.StockTransactions.ApplyWarehouseScope(...)`
+  (C8) rather than current `Stock` rows - a batch fully depleted in a warehouse still belongs to
+  that warehouse's own traceability surface, which a Stock-row-based scope would silently drop.
+- **H7's audit found the real gap was 17 codes, not fewer or more** - a script diffing every
+  `Error.*("Code"` string under `src/Modules/**/Errors` against both resx files' keys, confirmed
+  by hand to be exactly `CategoryErrors`/`ContributionKindErrors`/`ProductErrors`/`SupplierErrors`/
+  `SupplierProductErrors`/`UnitOfMeasureErrors`/`WarehouseErrors` (N9's own flagged gap) plus this
+  session's own 3 new fixed-text codes (`Receipt.ContributionKindInactive`,
+  `Receipt.QuantityMustBeInteger`, `Report.ExportNotPermitted`) - all 20 now have entries in both
+  files. **A second, much larger, previously-unknown gap surfaced by the same script, deliberately
+  NOT fixed in this session**: roughly 56 fixed-text HR codes across `AuthErrors`/`EmployeeErrors`/
+  `DepartmentErrors`/`RoleErrors`/`PermissionErrors`/`JobTitleErrors`/`ContractTypeErrors` have
+  never had a resx entry, predating B3's own convention entirely - confirmed real (each one a
+  plain `Error.X("Code", "fixed text")`, not a parameterized factory the LEAVE-2 convention would
+  exempt). Out of this session's own Inventory-remediation scope; flagged here rather than
+  silently expanded into or silently ignored. A future HR-focused session should treat this as its
+  own real, disclosed finding, not rediscover it as a surprise.
+- **M2: `Setting` implements `IAuditable` - a deliberate asymmetry with HR's own `Setting`, which
+  does not, and stays that way.** `AuditSaveChangesInterceptor` resolves a row's primary key
+  generically (`EntityEntry.Metadata.FindPrimaryKey()`), so a string key needs no special handling.
+  The paired `xmin` concurrency token surfaced a real, verified correction to FIX-2's own
+  documented finding: FIX-2 (HR's `RefreshToken`) found the scaffolded
+  `AddColumn<uint>("xmin", ...)` fails outright against a real database (`ERROR: column name
+  "xmin" conflicts with a system column name`) and hand-emptied both migration bodies. Re-checked
+  here on the current tool/provider versions before writing anything: `dotnet ef migrations
+  script` for the identical scaffolded call emits NO `ALTER TABLE` for `"xmin"` at all - the
+  provider now recognizes and skips a rowversion-mapped `"xmin"` shadow property. A real behavior
+  difference, not assumed unchanged; the `AddColumn`/`DropColumn` calls were removed anyway,
+  matching FIX-2's own defensive shape rather than depending on an undocumented, version-specific
+  provider special case.
+- **M7: `GetInventoryDashboardHandler`'s `needsDueThisPeriod` and `GetNeedsFulfilmentReportHandler`
+  both had a real N+1** - one confirmed-distribution-history query PER active/candidate need
+  inside the loop, not just in theory. Both replaced with one grouped query
+  (`DistributionItems` joined to confirmed `Distributions`, materialized once, turned into an
+  `ILookup<Guid, ConfirmedDistributionRecord>` keyed by `NeedId`) evaluated in memory afterward.
+  Stays org-wide in both places, matching N7/N9's own needs-fulfilment exemption (a Need carries no
+  `WarehouseId` of its own).
+- **M8: `CreateStockReceiptHandler`/`UpdateStockReceiptHeaderHandler` only ever checked a
+  contribution kind EXISTED, never that it was active or routed to inventory** - both checks
+  already existed at CONFIRM time (`ConfirmStockReceiptHandler`, H13-era), so a Draft could be
+  built and fully lined out against an inactive or non-routing kind before failing, only at the
+  very end. Checked at create and header-update time too now (`Receipt.ContributionKindInactive`,
+  new). `AddStockReceiptItemHandler`/`UpdateStockReceiptItemHandler` gained the same
+  `UnitOfMeasure.AllowsFractions` check `AddDistributionItemHandler` already had
+  (`Receipt.QuantityMustBeInteger`, new, matching `Distribution.QuantityMustBeInteger`'s own
+  shape).
+- **M10/C9: the collation migration creates `ar_eg_icu` itself** (`CREATE COLLATION IF NOT EXISTS
+  public.ar_eg_icu (...)`, identical DDL to HR's own `InitialHr` migration) rather than depending
+  on HR's migration having already run - a safe no-op in the normal case (both modules sharing one
+  database), load-bearing only for a hypothetical deploy of the Inventory migrations alone. All 9
+  Inventory Arabic name columns (`Warehouses`/`UnitsOfMeasure`/`Suppliers`/`SocialStatuses`/
+  `Products`/`ProductCategories`/`ContributionKinds`/`CaseTypes`/`Beneficiaries.FullNameAr`) now
+  carry it, matching HR's own `EmployeeConfiguration`/`DepartmentConfiguration` precedent exactly.
+- **M11: a second, statement-level trigger closes the one gap N1's own row-level immutability
+  trigger has** - `BEFORE UPDATE OR DELETE ... FOR EACH ROW` never fires for `TRUNCATE` (a
+  statement-level operation with no per-row semantics at all). The new
+  `trg_stock_transactions_no_truncate` trigger reuses N1's own `inv.stock_transactions_immutable()`
+  function unchanged (it references neither `NEW` nor `OLD`, so the identical function is valid at
+  both row and statement level) - not a second copy of the same unconditional `RAISE EXCEPTION`.
+- **M12: `IFileStorage`/`FileStorageOptions` registration moved out of `HrModule.Register` into a
+  new `BuildingBlocks.Web.Files.FileStorageServiceCollectionExtensions.AddFileStorage`, called
+  once from `Api/DI.cs`'s own `AddApi`** - a shared, cross-cutting service (both HR's own
+  contract/profile-image uploads and Inventory's own distribution-proof uploads write through it)
+  has no business being registered as a side effect of one specific module's own composition root;
+  a future deploy that reorders or drops modules must not silently lose it.
+- **M13: verified, not re-coded** - `ConfirmAdjustmentHandler`'s own `needsSecondConfirmer =
+  totalAbsoluteDifference > threshold` (INV-FIX-1/B5, unchanged by this phase) already treats a
+  threshold of exactly `0` as the STRICTEST setting (any nonzero difference needs a second
+  confirmer), not as "off" - matching N9/INV-FIX-1's own already-documented finding. This phase
+  made no code change here; confirmed correct by reading the unmodified file, not by a fresh live
+  test (the identical behavior was already live-proven in INV-FIX-1 and again in Phase 4's own M9
+  proof pass).
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

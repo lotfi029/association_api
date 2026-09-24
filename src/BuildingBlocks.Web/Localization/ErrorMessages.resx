@@ -366,4 +366,64 @@
   <data name="Batch.AttributesConflict" xml:space="preserve">
     <value>بيانات الدفعة (تاريخ الصلاحية أو القيمة) تتعارض مع دفعة موجودة بنفس الرقم.</value>
   </data>
+  <data name="Category.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على الفئة.</value>
+  </data>
+  <data name="Category.ParentNotFound" xml:space="preserve">
+    <value>لم يتم العثور على الفئة الأصل.</value>
+  </data>
+  <data name="Category.ParentMustBeTopLevel" xml:space="preserve">
+    <value>يجب أن تكون الفئة الأصل فئة من المستوى الأعلى.</value>
+  </data>
+  <data name="Category.CannotBeOwnParent" xml:space="preserve">
+    <value>لا يمكن أن تكون الفئة أصلاً لنفسها.</value>
+  </data>
+  <data name="ContributionKind.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على نوع المساهمة.</value>
+  </data>
+  <data name="Product.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على المنتج.</value>
+  </data>
+  <data name="Product.SkuTaken" xml:space="preserve">
+    <value>رمز الصنف (SKU) مستخدم بالفعل.</value>
+  </data>
+  <data name="Product.CategoryNotFound" xml:space="preserve">
+    <value>لم يتم العثور على الفئة.</value>
+  </data>
+  <data name="Product.UnitOfMeasureNotFound" xml:space="preserve">
+    <value>لم يتم العثور على وحدة القياس.</value>
+  </data>
+  <data name="Supplier.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على المورد.</value>
+  </data>
+  <data name="SupplierProduct.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على ارتباط المورد بالمنتج.</value>
+  </data>
+  <data name="SupplierProduct.AlreadyLinked" xml:space="preserve">
+    <value>هذا المنتج مرتبط بالفعل بهذا المورد.</value>
+  </data>
+  <data name="UnitOfMeasure.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على وحدة القياس.</value>
+  </data>
+  <data name="Warehouse.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على المخزن.</value>
+  </data>
+  <data name="Warehouse.CodeTaken" xml:space="preserve">
+    <value>رمز المخزن مستخدم بالفعل.</value>
+  </data>
+  <data name="Warehouse.KeeperAlreadyAssigned" xml:space="preserve">
+    <value>هذا الموظف يتولى بالفعل أمانة هذا المخزن.</value>
+  </data>
+  <data name="Warehouse.KeeperNotAssigned" xml:space="preserve">
+    <value>هذا الموظف لا يتولى أمانة هذا المخزن.</value>
+  </data>
+  <data name="Receipt.ContributionKindInactive" xml:space="preserve">
+    <value>نوع المساهمة المختار غير نشط.</value>
+  </data>
+  <data name="Receipt.QuantityMustBeInteger" xml:space="preserve">
+    <value>وحدة هذا المنتج لا تسمح بكميات كسرية.</value>
+  </data>
+  <data name="Report.ExportNotPermitted" xml:space="preserve">
+    <value>لا تملك صلاحية تصدير هذا التقرير.</value>
+  </data>
 </root>

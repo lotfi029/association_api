@@ -20,7 +20,7 @@ internal sealed class GetSupplierHistoryReportValidator : AbstractValidator<GetS
 {
     public GetSupplierHistoryReportValidator()
     {
-        this.ApplyPagingRules(q => q.Page, q => q.PageSize);
+        this.ApplyExportAwarePagingRules(q => q.Page, q => q.PageSize, q => q.Export);
         this.ApplyDateRangeRules(q => q.FromDate, q => q.ToDate);
         RuleFor(q => q.SupplierType).Must(s => EnumInput.TryParseDefined<SupplierType>(s, out _)).When(q => q.SupplierType is not null)
             .WithMessage("'Supplier Type' must be a valid supplier type.");
@@ -31,7 +31,7 @@ internal sealed class GetSupplierCatalogueReportValidator : AbstractValidator<Ge
 {
     public GetSupplierCatalogueReportValidator()
     {
-        this.ApplyPagingRules(q => q.Page, q => q.PageSize);
+        this.ApplyExportAwarePagingRules(q => q.Page, q => q.PageSize, q => q.Export);
         RuleFor(q => q.SupplierType).Must(s => EnumInput.TryParseDefined<SupplierType>(s, out _)).When(q => q.SupplierType is not null)
             .WithMessage("'Supplier Type' must be a valid supplier type.");
     }
