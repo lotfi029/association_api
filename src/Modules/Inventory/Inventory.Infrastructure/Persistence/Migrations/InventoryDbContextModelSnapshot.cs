@@ -1348,122 +1348,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.ToTable("StockTransactions", "inv");
                 });
 
-            modelBuilder.Entity("Inventory.Domain.Suppliers.Supplier", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Address")
-                        .HasMaxLength(300)
-                        .HasColumnType("character varying(300)");
-
-                    b.Property<string>("ContactPerson")
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Email")
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("boolean");
-
-                    b.Property<string>("NameAr")
-                        .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)")
-                        .UseCollation("ar_eg_icu");
-
-                    b.Property<string>("NameEn")
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
-
-                    b.Property<string>("Notes")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
-                    b.Property<string>("Phone")
-                        .HasMaxLength(30)
-                        .HasColumnType("character varying(30)");
-
-                    b.Property<byte>("SupplierType")
-                        .HasColumnType("smallint");
-
-                    b.Property<string>("TaxNumber")
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)");
-
-                    b.Property<DateTime?>("UpdatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<uint>("xmin")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("xid")
-                        .HasColumnName("xmin");
-
-                    b.HasKey("Id");
-
-                    b.ToTable("Suppliers", "inv");
-                });
-
-            modelBuilder.Entity("Inventory.Domain.Suppliers.SupplierProduct", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("boolean");
-
-                    b.Property<bool>("IsPreferred")
-                        .HasColumnType("boolean");
-
-                    b.Property<decimal?>("LastKnownUnitValue")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)");
-
-                    b.Property<string>("Notes")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
-                    b.Property<Guid>("ProductId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("SupplierId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("SupplierSku")
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)");
-
-                    b.Property<DateTime?>("UpdatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<uint>("xmin")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("xid")
-                        .HasColumnName("xmin");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ProductId")
-                        .IsUnique()
-                        .HasFilter("\"IsPreferred\" AND \"IsActive\"");
-
-                    b.HasIndex("SupplierId", "ProductId")
-                        .IsUnique()
-                        .HasFilter("\"IsActive\"");
-
-                    b.ToTable("SupplierProducts", "inv");
-                });
-
             modelBuilder.Entity("Inventory.Domain.Transfers.StockTransfer", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1700,11 +1584,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("SourceReceiptId")
                         .OnDelete(DeleteBehavior.Restrict);
-
-                    b.HasOne("Inventory.Domain.Suppliers.Supplier", null)
-                        .WithMany()
-                        .HasForeignKey("SupplierId")
-                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Inventory.Domain.Beneficiaries.Beneficiary", b =>
@@ -1833,12 +1712,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("Inventory.Domain.Suppliers.Supplier", null)
-                        .WithMany()
-                        .HasForeignKey("SupplierId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
                     b.HasOne("Inventory.Domain.Warehouses.Warehouse", null)
                         .WithMany()
                         .HasForeignKey("WarehouseId")
@@ -1871,11 +1744,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.HasOne("Inventory.Domain.Distribution.Distribution", null)
                         .WithMany()
                         .HasForeignKey("SourceDistributionId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
-                    b.HasOne("Inventory.Domain.Suppliers.Supplier", null)
-                        .WithMany()
-                        .HasForeignKey("SupplierId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Inventory.Domain.Warehouses.Warehouse", null)
@@ -1949,21 +1817,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.HasOne("Inventory.Domain.Warehouses.Warehouse", null)
                         .WithMany()
                         .HasForeignKey("WarehouseId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Inventory.Domain.Suppliers.SupplierProduct", b =>
-                {
-                    b.HasOne("Inventory.Domain.Products.Product", null)
-                        .WithMany()
-                        .HasForeignKey("ProductId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("Inventory.Domain.Suppliers.Supplier", null)
-                        .WithMany()
-                        .HasForeignKey("SupplierId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

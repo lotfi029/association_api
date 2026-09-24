@@ -11,6 +11,11 @@
     <ProjectReference Include="..\Inventory.Domain\Inventory.Domain.csproj" />
     <!-- Own Infrastructure - handlers use InventoryDbContext directly, no repository pattern. -->
     <ProjectReference Include="..\Inventory.Infrastructure\Inventory.Infrastructure.csproj" />
+    <!-- split-sup-ben Phase 3, plan §2: Receiving/Returns/PartyReports need ISupplierDirectory/
+         ISupplierCatalogue to check a supplier's existence/type - Supplier now lives in Suppliers'
+         own schema. Contracts-only, matching the identical reasoning in Suppliers.Application's
+         own csproj for the reverse direction (IProductDirectory). -->
+    <ProjectReference Include="..\..\Suppliers\Suppliers.Contracts\Suppliers.Contracts.csproj" />
     <ProjectReference Include="..\..\..\Ams.Analyzers\Ams.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 

@@ -9,6 +9,7 @@ using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
+using Suppliers.Contracts;
 
 namespace Inventory.Application.Features.Receiving;
 
@@ -27,7 +28,8 @@ internal sealed class CreateStockReceiptValidator : AbstractValidator<CreateStoc
 /// <summary>Inventory.Receipts.Create. FR-RCV-001: header only, Draft - lines are added
 /// separately (freely editable while Draft, FR-RCV-004). <c>ReceivedByEmployeeId</c> is the
 /// caller, never a request field.</summary>
-internal sealed class CreateStockReceiptHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser)
+internal sealed class CreateStockReceiptHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, ISupplierDirectory supplierDirectory)
     : ICommandHandler<CreateStockReceiptCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateStockReceiptCommand command, CancellationToken ct = default)
@@ -38,7 +40,9 @@ internal sealed class CreateStockReceiptHandler(InventoryDbContext db, IWarehous
             return Result.Failure<Guid>(scope.Error);
         }
 
-        if (!await db.Suppliers.AnyAsync(s => s.Id == command.SupplierId, ct))
+        // split-sup-ben Phase 3: Supplier now lives in its own module/schema - existence is
+        // checked through ISupplierDirectory rather than a direct db.Suppliers query.
+        if ((await supplierDirectory.GetAsync([command.SupplierId], ct)).Count == 0)
         {
             return Result.Failure<Guid>(ReceivingErrors.SupplierNotFound);
         }

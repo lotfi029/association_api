@@ -10,6 +10,7 @@ using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
+using Suppliers.Contracts;
 
 namespace Inventory.Application.Features.Returns;
 
@@ -46,7 +47,9 @@ internal sealed class CreateReturnValidator : AbstractValidator<CreateReturnComm
 /// "from" a beneficiary who never received the goods must not be creatable at all.
 /// </para>
 /// </summary>
-internal sealed class CreateReturnHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser) : ICommandHandler<CreateReturnCommand, Guid>
+internal sealed class CreateReturnHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, ISupplierDirectory supplierDirectory)
+    : ICommandHandler<CreateReturnCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateReturnCommand command, CancellationToken ct = default)
     {
@@ -84,7 +87,9 @@ internal sealed class CreateReturnHandler(InventoryDbContext db, IWarehouseConte
                 return Result.Failure<Guid>(ReturnErrors.PartyMismatch);
             }
 
-            if (command.SupplierId is not { } supplierId || !await db.Suppliers.AnyAsync(s => s.Id == supplierId, ct))
+            // split-sup-ben Phase 3: Supplier now lives in its own module/schema - existence is
+            // checked through ISupplierDirectory rather than a direct db.Suppliers query.
+            if (command.SupplierId is not { } supplierId || (await supplierDirectory.GetAsync([supplierId], ct)).Count == 0)
             {
                 return Result.Failure<Guid>(ReturnErrors.SupplierNotFound);
             }

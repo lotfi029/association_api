@@ -1,7 +1,6 @@
 using BuildingBlocks;
 using Inventory.Domain.Lookups;
 using Inventory.Domain.Receiving;
-using Inventory.Domain.Suppliers;
 using Inventory.Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -23,11 +22,17 @@ internal sealed class StockReceiptConfiguration : IEntityTypeConfiguration<Stock
         builder.Property(r => r.CancelReason).HasMaxLength(500);
         builder.Property(r => r.Notes).HasMaxLength(500);
 
-        builder.HasOne<Supplier>().WithMany().HasForeignKey(r => r.SupplierId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Warehouse>().WithMany().HasForeignKey(r => r.WarehouseId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<ContributionKind>().WithMany().HasForeignKey(r => r.ContributionKindId).OnDelete(DeleteBehavior.Restrict);
 
         // ReceivedByEmployeeId/CancelledByEmployeeId are bare Guids, no FK to Hr - FR-INT-INV-001.
+        // split-sup-ben Phase 3/D-SPL-6: SupplierId is now the same shape - a bare Guid, no FK -
+        // Supplier lives in its own `sup` schema; existence is checked via ISupplierDirectory.
+        // The SPLITSUP migration drops the FK this configuration used to declare
+        // (`FK_StockReceipts_Suppliers_SupplierId`). The FK-convention index
+        // (`IX_StockReceipts_SupplierId`) is kept explicitly - ApplySupplierFilter/the
+        // supplier-history report still query this column.
+        builder.HasIndex(r => r.SupplierId);
 
         builder.Property<uint>("xmin").IsRowVersion();
     }

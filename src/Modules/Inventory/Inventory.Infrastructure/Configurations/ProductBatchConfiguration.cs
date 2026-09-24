@@ -2,7 +2,6 @@ using BuildingBlocks;
 using Inventory.Domain.Batches;
 using Inventory.Domain.Products;
 using Inventory.Domain.Receiving;
-using Inventory.Domain.Suppliers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -19,8 +18,16 @@ internal sealed class ProductBatchConfiguration : IEntityTypeConfiguration<Produ
         builder.Property(b => b.UnitValue).HasPrecision(18, 2);
 
         builder.HasOne<Product>().WithMany().HasForeignKey(b => b.ProductId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<Supplier>().WithMany().HasForeignKey(b => b.SupplierId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<StockReceipt>().WithMany().HasForeignKey(b => b.SourceReceiptId).OnDelete(DeleteBehavior.Restrict);
+
+        // split-sup-ben Phase 3/D-SPL-6: NO HasOne<Supplier>() here anymore - Supplier now lives
+        // in its own `sup` schema, and D-SPL-6 forbids a foreign key between schemas. SupplierId
+        // stays a bare, nullable Guid (ADR-INV-003's own implicit-batch shape, unchanged) - the
+        // SPLITSUP migration drops the FK this configuration used to declare
+        // (`FK_ProductBatches_Suppliers_SupplierId`). The FK-convention index EF created for that
+        // FK (`IX_ProductBatches_SupplierId`) is kept explicitly - WarehouseScopeExtensions'
+        // ApplySupplierFilter still queries this column - so SPLITSUP does not drop it too.
+        builder.HasIndex(b => b.SupplierId);
 
         // INV-FIX-2/D1: split into two partial indexes, one per batch kind, rather than one
         // index widened to cover both - a single (ProductId, BatchNumber, SupplierId, UnitValue)

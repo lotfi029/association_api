@@ -5379,3 +5379,125 @@ correctly (`isGranted: true`, `grantingRoles: ["Admin"]`).
 **Next**: Phase 3 (Suppliers - move the domain, handlers, endpoints, and the real schema
 migration), per the plan's own phase ordering.
 
+## split-sup-ben Phase 3 - Suppliers: code, contracts, and the real schema migration
+
+Moved `Supplier`, `SupplierProduct`, `SupplierType`, both error classes, configurations, all eight
+`Features/Suppliers/*` handlers, contract records, and the endpoints (new routes `/api/suppliers`,
+`/api/supplier-products`) into the new `Suppliers` module. Added `ISupplierDirectory`/
+`ISupplierCatalogue` (Suppliers.Contracts) and `IProductDirectory` (Inventory.Contracts), and ran
+the real `SPLITSUP`/`InitialSup` schema migration against the live dev database.
+
+- **Two `AssemblyInfo.cs` gaps closed before any handler code was written**: neither
+  `Suppliers.Domain`/`Beneficiaries.Domain` nor `Suppliers.Infrastructure`/`Beneficiaries.Infrastructure`
+  had the `InternalsVisibleTo` grants Inventory's own equivalents have (`Domain` → `Infrastructure`/
+  `Application`; `Infrastructure` → `Application`) - Phase 2's scaffolding had no entity types yet
+  to expose the gap. Added all four files now, matching Hr's/Inventory's own established pattern
+  exactly, before writing `Supplier`/`SupplierProduct` (which are `internal`, same as every other
+  domain entity in this codebase).
+- **`SupplierProduct.ProductId` needed no code change at all** - it was already a bare `Guid` with
+  no navigation property (N1's own shape); only the EF *configuration*
+  (`SupplierProductConfiguration`'s `HasOne<Product>()`) declared the now-forbidden cross-schema
+  FK, and that line is simply not present in the new module's copy.
+- **A real cross-project reference the architecture explicitly allows, not a violation of "no
+  module references another module at any layer"**: `Suppliers.Application` → `Inventory.Contracts`
+  (for `IProductDirectory`, `LinkSupplierProductHandler`'s own product-exists check) and
+  `Inventory.Application` → `Suppliers.Contracts` (for `ISupplierDirectory`/`ISupplierCatalogue`,
+  four call sites below) - both are Contracts-to-Contracts, the one shape the plan's own dependency
+  diagram (§2) draws deliberately, distinct from the permission-constant case Phase 2 had to work
+  around (there, only a bare string was shared, with no interface to reference).
+- **Four call sites switched from `db.Suppliers`/`db.SupplierProducts` to the two contracts**:
+  `CreateStockReceiptHandler`/`UpdateStockReceiptHeaderHandler` (existence check, `ISupplierDirectory.GetAsync`),
+  `CreateReturnHandler`'s ToSupplier branch (same), and `PartyReports.cs`'s two handlers -
+  `GetSupplierHistoryReportHandler` (its `SupplierType` filter now resolves matching ids via
+  `ISupplierDirectory.GetIdsByTypeAsync` first, then filters `receipts.Where(r => matchingIds.Contains(r.SupplierId))`)
+  and `GetSupplierCatalogueReportHandler` (rewritten as a thin wrapper: resolves its own
+  `CategoryId`/`ProductId` filters into a single `productIds` list - narrowing, never
+  reconstructing the original independent-AND semantics incorrectly, verified by hand: `ProductId`
+  narrows further within whatever `CategoryId` already resolved to, exactly matching what four
+  independent `WHERE` clauses ANDed together would have done - then calls
+  `ISupplierCatalogue.GetPageAsync`, whose own null-vs-empty `productIds` contract (C6) is what
+  keeps "category resolved to zero products" from silently becoming "no filter"). The report ROUTE
+  itself stays in Inventory (plan §6); only the query that fills it moved.
+- **Three configurations lost their now-cross-schema `HasOne<Supplier>()`, and gained an explicit
+  `HasIndex` in its place** (`ProductBatchConfiguration`, `StockReceiptConfiguration`,
+  `StockReturnConfiguration`) - the FK-convention index EF had created alongside each dropped FK
+  (`IX_ProductBatches_SupplierId` etc.) would otherwise have been dropped too, and
+  `WarehouseScopeExtensions.ApplySupplierFilter`/the supplier-history report both still query these
+  columns. Confirmed by hand: regenerating `SPLITSUP` after adding the explicit `HasIndex` calls
+  produced NO `DropIndex` operations for any of the three, where the first (pre-fix) attempt had
+  produced all three.
+- **The C3 migration layout's own two-migration split, executed exactly as documented**: `SPLITSUP`
+  (`InventoryDbContext`) contains ONLY three `DropForeignKey` calls (`ProductBatches`/
+  `StockReceipts`/`StockReturns` → `Suppliers`) - the scaffolded migration's own `DropTable`
+  (`Suppliers`/`SupplierProducts`) statements were deleted by hand, since at the point `SPLITSUP`
+  runs those tables still physically exist in `inv` (`InitialSup` moves them later, via
+  `ALTER TABLE ... SET SCHEMA`, never drop-and-recreate). `InitialSup` (`SuppliersDbContext`)
+  replaces its own scaffolded `CreateTable`/`CreateIndex` calls wholesale with
+  `EnsureSchema("sup")` + two `ALTER TABLE ... SET SCHEMA sup` statements +
+  `ALTER TABLE sup."SupplierProducts" DROP CONSTRAINT "FK_SupplierProducts_Products_ProductId"` -
+  the one FK genuinely dropped by THIS migration, not `SPLITSUP` (at `SPLITSUP`'s own moment,
+  `SupplierProducts` is still an `inv` table with both its original FKs intact).
+
+**C1 - dump before touching anything**: `pg_dump -Fc` of the real dev database →
+`docs/split-baseline/pre-phase3.dump` (git-ignored, per `.gitignore`'s own `*.dump` rule).
+
+**C2 - real-schema diff, proving the hand-edit didn't silently change the schema shape**: scripted
+the ORIGINAL scaffolded (`CreateTable`-based) `InitialSup` - temporarily swapped the hand-edited
+file back to its scaffolded form, ran `migrations script 0 InitialSup`, then restored the
+hand-edited version - into `docs/split-baseline/InitialSup.generated.sql`. Built a scratch database
+from a schema-only `pg_dump -s` of the real dev database (INV-FIX-7/R5's own recorded workaround -
+design-time factories don't honor a connection-string env override), applied `SPLITSUP`'s own
+generated SQL, then applied `InitialSup.generated.sql` (the scaffolded `CreateTable` version) to it.
+Separately, applied the REAL hand-edited `SPLITSUP`+`InitialSup` migrations to the actual dev
+database via `dotnet ef database update`. `pg_dump -s -n sup` both databases, stripped `OWNER TO`/
+`SET`/`SELECT pg_catalog` noise lines, and `diff`'d them: **empty, exit code 0** - the
+`ALTER TABLE ... SET SCHEMA`-based real migration produces a `sup` schema byte-for-byte identical
+in shape to what an ordinary from-scratch `CreateTable` migration would have produced.
+
+**C3 - order proof**: restored `pre-phase3.dump` into a THIRD scratch database, then applied
+`InitialSup` BEFORE `SPLITSUP` (reverse of the documented order) - **both succeeded** (neither
+structurally depends on the other: `InitialSup` only touches `Suppliers`/`SupplierProducts`
+themselves, `SPLITSUP` only touches FKs on three OTHER tables). Then downed both **in the correct
+reverse order** (`InitialSup` down first - moves the tables back to `inv` and re-adds
+`FK_SupplierProducts_Products_ProductId` - then `SPLITSUP` down - re-adds the three FKs, which
+require `Suppliers` to already be back in `inv` by that point). **A real, disclosed finding from
+this proof, not glossed over**: downing in the OPPOSITE order (`SPLITSUP` down while `Suppliers`
+was still in `sup`) would have failed - `SPLITSUP`'s own `Down()` does
+`ADD CONSTRAINT ... REFERENCES inv."Suppliers"`, which does not exist while the table sits in
+`sup`. This is exactly why `InitialSup` must always be downed first regardless of which order the
+migrations were originally applied in - confirmed by trying the wrong order deliberately, not
+assumed safe. Final state after both downs matched the original pre-phase3 shape exactly: 28
+`inv` tables, all five original FK constraints restored, `sup` schema left in place (empty) since
+no `Down()` in this codebase drops a schema it created.
+
+**Live proofs against the real dev database, after applying the migrations for real**:
+
+| Check | Result |
+|---|---|
+| `sup.Suppliers`/`sup.SupplierProducts` row counts and data | 3/3, data intact (verified via a real `SELECT`) |
+| `inv` table count | 26 (was 28) |
+| Suppliers/SupplierProducts left in `inv` | 0 |
+| Remaining FK constraints named `%Suppliers%` | exactly `PK_Suppliers` and `FK_SupplierProducts_Suppliers_SupplierId` (intra-module, survives) - none of the three cross-boundary ones |
+| C8 cross-schema FK query (`pg_constraint` joined against `pg_class`/`pg_namespace`, `inv`/`sup`/`ben`) | **0 rows** |
+| `capture.sh /api /api/inventory` (Suppliers moved, Beneficiaries not yet) vs. `phase0`'s own baseline | every supplier-related file (`suppliers.json`, `suppliers-all.json`, `supplier1-products.json`, `supplier-products-by-product.json`, `report-supplier-catalogue.json`, `report-supplier-history.json`) **byte-for-byte identical**, including the row-count/checksum table and `ben_number_seq.last_value` (16, unchanged) |
+| Old routes (`/api/inventory/suppliers`, `/api/inventory/supplier-products/...`) | `404` |
+| Permission catalog / role-claim counts | unchanged: 104 total, Admin 104, Storekeeper 31, InventoryManager 65 |
+| Receipt against an inactive supplier (re-probed via the NEW route) | `201` - same permissive behavior as Phase 0's own finding, not a regression |
+| Not-found probes via new routes (`SupplierProduct.NotFound`, `Product.NotFound`, `Supplier.NotFound`) | bodies byte-identical (minus `traceId`) to Phase 0's own captured probes - the LOCAL `ProductErrors.NotFound` copy in `Suppliers.Domain.Errors` produces the exact same code/description as Inventory's original |
+| ToSupplier return draws only from that supplier's own batches (INV-FIX-2/C5a) | built a second batch (from a different supplier, different unit value) alongside the first; a `ToSupplier` return against supplier 1 auto-allocated exactly supplier 1's own batch id, decremented it 81→71, left supplier 2's batch at 20 untouched |
+
+`capture.sh` itself gained a second prefix parameter (`supplier-route-prefix`/
+`beneficiary-route-prefix`, not one shared prefix) - a real gap found while using it: Suppliers and
+Beneficiaries move in different phases, so there is a genuine window (exactly the one this phase
+ends in) where one group has a new route and the other doesn't; a single shared prefix parameter
+cannot express that. Its row-count query also now reads `sup.Suppliers`/`sup.SupplierProducts`
+(was `inv.*`) - the schema-qualified queries the script's own Phase 0 comment already flagged as
+something Phase 3 would need to hand-edit.
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx --verify-no-changes`
+both clean; a full boot against the real dev database logged zero unhandled exceptions.
+
+**Next**: Phase 4 (Beneficiaries - the same steps, plus relocating `BeneficiaryNeedLock` and
+rewiring `AddDistributionItem`/`ConfirmDistribution`/needs-fulfilment/the dashboard onto
+`IBeneficiaryNeedReader`), per the plan's own phase ordering.
+

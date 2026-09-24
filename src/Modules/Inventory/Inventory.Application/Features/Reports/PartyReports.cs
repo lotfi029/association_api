@@ -10,6 +10,7 @@ using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
+using Suppliers.Contracts;
 
 namespace Inventory.Application.Features.Reports;
 
@@ -38,8 +39,15 @@ internal sealed class GetSupplierCatalogueReportValidator : AbstractValidator<Ge
 }
 
 /// <summary>FR-RPT-005. "What was actually delivered" - Confirmed receipts only, one row per
-/// line.</summary>
-internal sealed class GetSupplierHistoryReportHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
+/// line.
+/// <para>
+/// <b>split-sup-ben Phase 3:</b> the <c>SupplierType</c> filter used to join Inventory's own
+/// <c>db.Suppliers</c> directly; Supplier now lives in its own module/schema, so this resolves the
+/// matching ids through <see cref="ISupplierDirectory.GetIdsByTypeAsync"/> first and filters on
+/// the resolved id list instead.
+/// </para>
+/// </summary>
+internal sealed class GetSupplierHistoryReportHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory supplierDirectory)
     : IQueryHandler<GetSupplierHistoryReportQuery, SupplierHistoryListPage>
 {
     public async Task<Result<SupplierHistoryListPage>> HandleAsync(GetSupplierHistoryReportQuery query, CancellationToken ct = default)
@@ -49,9 +57,10 @@ internal sealed class GetSupplierHistoryReportHandler(InventoryDbContext db, IWa
             .ApplySupplierFilter(query.SupplierId)
             .Where(r => r.Status == ReceiptStatus.Confirmed);
 
-        if (query.SupplierType is not null && EnumInput.TryParseDefined(query.SupplierType, out SupplierType supplierType))
+        if (query.SupplierType is not null)
         {
-            receipts = receipts.Where(r => db.Suppliers.Any(s => s.Id == r.SupplierId && s.SupplierType == supplierType));
+            IReadOnlyList<Guid> matchingSupplierIds = await supplierDirectory.GetIdsByTypeAsync(query.SupplierType, ct);
+            receipts = receipts.Where(r => matchingSupplierIds.Contains(r.SupplierId));
         }
 
         if (query.FromDate is { } fromDate)
@@ -78,40 +87,37 @@ internal sealed class GetSupplierHistoryReportHandler(InventoryDbContext db, IWa
 }
 
 /// <summary>FR-RPT-013. Master data, unscoped by warehouse (a catalogue link has no warehouse of
-/// its own) - the same shape N3's own <c>GetSupplierProductsByProductQuery</c> already
-/// uses.</summary>
-internal sealed class GetSupplierCatalogueReportHandler(InventoryDbContext db) : IQueryHandler<GetSupplierCatalogueReportQuery, SupplierCatalogueListPage>
+/// its own).
+/// <para>
+/// <b>split-sup-ben Phase 3:</b> the underlying query moved whole to
+/// <c>Suppliers.Infrastructure.SupplierCatalogue</c> (<see cref="ISupplierCatalogue"/>) - this
+/// handler is now a thin wrapper that resolves its own <c>CategoryId</c> filter (a join against
+/// Inventory's own <c>Products</c>, which Suppliers cannot query) into a product-id list BEFORE
+/// calling the contract. The report route itself does not move (plan §6).
+/// </para>
+/// </summary>
+internal sealed class GetSupplierCatalogueReportHandler(InventoryDbContext db, ISupplierCatalogue supplierCatalogue)
+    : IQueryHandler<GetSupplierCatalogueReportQuery, SupplierCatalogueListPage>
 {
     public async Task<Result<SupplierCatalogueListPage>> HandleAsync(GetSupplierCatalogueReportQuery query, CancellationToken ct = default)
     {
-        IQueryable<Domain.Suppliers.SupplierProduct> catalogue = db.SupplierProducts.AsNoTracking();
-
-        if (query.SupplierId is { } supplierId)
-        {
-            catalogue = catalogue.Where(c => c.SupplierId == supplierId);
-        }
-
-        if (query.ProductId is { } productId)
-        {
-            catalogue = catalogue.Where(c => c.ProductId == productId);
-        }
-
-        if (query.SupplierType is not null && EnumInput.TryParseDefined(query.SupplierType, out SupplierType supplierType))
-        {
-            catalogue = catalogue.Where(c => db.Suppliers.Any(s => s.Id == c.SupplierId && s.SupplierType == supplierType));
-        }
-
+        IReadOnlyCollection<Guid>? productIds = null;
         if (query.CategoryId is { } categoryId)
         {
-            catalogue = catalogue.Where(c => db.Products.Any(p => p.Id == c.ProductId && p.CategoryId == categoryId));
+            productIds = await db.Products.AsNoTracking().Where(p => p.CategoryId == categoryId).Select(p => p.Id).ToListAsync(ct);
         }
 
-        int totalCount = await catalogue.CountAsync(ct);
-        List<SupplierCatalogueRow> items = await catalogue
-            .OrderBy(c => c.SupplierId).ThenBy(c => c.Id)
-            .Skip(query.Page * query.PageSize).Take(query.PageSize)
-            .Select(c => new SupplierCatalogueRow(c.SupplierId, c.ProductId, c.SupplierSku, c.IsPreferred, c.LastKnownUnitValue))
-            .ToListAsync(ct);
+        // A ProductId filter narrows further within whatever CategoryId already resolved to -
+        // never widens it back out.
+        if (query.ProductId is { } productId)
+        {
+            productIds = productIds is null ? [productId] : [.. productIds.Where(id => id == productId)];
+        }
+
+        (IReadOnlyList<SupplierCatalogueEntry> rows, int totalCount) = await supplierCatalogue.GetPageAsync(
+            query.SupplierId, query.SupplierType, productIds, query.Page, query.PageSize, ct);
+
+        List<SupplierCatalogueRow> items = [.. rows.Select(r => new SupplierCatalogueRow(r.SupplierId, r.ProductId, r.SupplierSku, r.IsPreferred, r.LastKnownUnitValue))];
 
         return Result.Success(new SupplierCatalogueListPage(items, totalCount));
     }

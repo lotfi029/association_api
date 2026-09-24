@@ -9,7 +9,6 @@ using Inventory.Domain.Products;
 using Inventory.Domain.Receiving;
 using Inventory.Domain.Returns;
 using Inventory.Domain.Stock;
-using Inventory.Domain.Suppliers;
 using Inventory.Domain.Transfers;
 using Inventory.Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
@@ -22,6 +21,13 @@ namespace Inventory.Infrastructure;
 /// not a pattern for a second module to copy. N1: the whole schema, 26 tables, before any
 /// behaviour - every handler in every later session reaches these through this context directly
 /// (no repository pattern, CLAUDE.md's own rule).
+/// <para>
+/// <b>split-sup-ben Phase 3:</b> <c>Suppliers</c>/<c>SupplierProducts</c> moved out to their own
+/// module and schema (<c>sup</c>) - the <c>SPLITSUP</c> migration moves the tables, drops the
+/// cross-schema foreign keys that used to point at them, and this context's own <c>DbSet</c>s for
+/// both were removed. Cross-module reads go through <c>Suppliers.Contracts.ISupplierDirectory</c>/
+/// <c>ISupplierCatalogue</c> now.
+/// </para>
 /// </summary>
 internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> options) : DbContext(options)
 {
@@ -33,9 +39,6 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
 
     public DbSet<Warehouse> Warehouses => Set<Warehouse>();
     public DbSet<WarehouseKeeper> WarehouseKeepers => Set<WarehouseKeeper>();
-
-    public DbSet<Supplier> Suppliers => Set<Supplier>();
-    public DbSet<SupplierProduct> SupplierProducts => Set<SupplierProduct>();
 
     public DbSet<Product> Products => Set<Product>();
     public DbSet<ProductStockLevel> ProductStockLevels => Set<ProductStockLevel>();

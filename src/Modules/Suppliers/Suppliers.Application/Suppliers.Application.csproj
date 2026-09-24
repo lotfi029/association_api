@@ -11,6 +11,12 @@
     <ProjectReference Include="..\Suppliers.Domain\Suppliers.Domain.csproj" />
     <!-- Own Infrastructure - handlers use SuppliersDbContext directly, no repository pattern. -->
     <ProjectReference Include="..\Suppliers.Infrastructure\Suppliers.Infrastructure.csproj" />
+    <!-- split-sup-ben Phase 3, plan §2: LinkSupplierProductHandler needs IProductDirectory to
+         check a product's existence - Product now lives in Inventory's own schema, so this is a
+         Contracts-only cross-module read, not a violation of "no module references another
+         module at any layer" (that rule is about referencing another module's INTERNAL types or
+         its Infrastructure/Application projects, never its public Contracts surface). -->
+    <ProjectReference Include="..\..\Inventory\Inventory.Contracts\Inventory.Contracts.csproj" />
     <ProjectReference Include="..\..\..\Ams.Analyzers\Ams.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 

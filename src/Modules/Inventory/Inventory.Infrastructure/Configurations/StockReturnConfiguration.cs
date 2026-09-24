@@ -2,7 +2,6 @@ using BuildingBlocks;
 using Inventory.Domain.Beneficiaries;
 using Inventory.Domain.Distribution;
 using Inventory.Domain.Returns;
-using Inventory.Domain.Suppliers;
 using Inventory.Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -31,12 +30,19 @@ internal sealed class StockReturnConfiguration : IEntityTypeConfiguration<StockR
         builder.Property(r => r.Notes).HasMaxLength(500);
         builder.Property(r => r.CancelReason).HasMaxLength(500);
 
+        // split-sup-ben Phase 3/D-SPL-6: HasOne<Beneficiary>() stays (Phase 4's own job - both
+        // ends are still in `inv` until then). NO HasOne<Supplier>() anymore - Supplier now lives
+        // in its own `sup` schema; SupplierId is a bare Guid, existence checked via
+        // ISupplierDirectory. The SPLITSUP migration drops the FK this configuration used to
+        // declare (`FK_StockReturns_Suppliers_SupplierId`).
         builder.HasOne<Beneficiary>().WithMany().HasForeignKey(r => r.BeneficiaryId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<Supplier>().WithMany().HasForeignKey(r => r.SupplierId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Warehouse>().WithMany().HasForeignKey(r => r.WarehouseId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Distribution>().WithMany().HasForeignKey(r => r.SourceDistributionId).OnDelete(DeleteBehavior.Restrict);
 
         // PerformedByEmployeeId is a bare Guid, no FK to Hr - FR-INT-INV-001.
+        // split-sup-ben Phase 3: the FK-convention index for SupplierId (`IX_StockReturns_SupplierId`)
+        // is kept explicitly, same reasoning as StockReceiptConfiguration's own identical case.
+        builder.HasIndex(r => r.SupplierId);
 
         builder.Property<uint>("xmin").IsRowVersion();
     }

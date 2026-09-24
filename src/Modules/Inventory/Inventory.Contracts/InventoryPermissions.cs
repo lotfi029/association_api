@@ -10,14 +10,15 @@ namespace Inventory.Contracts;
 /// bundles - and every non-View action is <c>ImpliedBy</c> its entity's <c>View</c> (FR-PER-INV-001)
 /// so a role granted an action is never blind to the screen it acts on.
 /// <para>
-/// <b>split-sup-ben Phase 2: the <see cref="Suppliers"/>/<see cref="SupplierProducts"/>/
-/// <see cref="Beneficiaries"/>/<see cref="Needs"/> nested classes below are no longer declared
-/// into the registry from this module</b> (see
+/// <b>split-sup-ben Phase 2: none of the nested classes below are declared into the registry
+/// from this module anymore</b> (see
 /// <see cref="Inventory.Infrastructure.Access.InventoryPermissionSource"/>'s own correction) -
 /// <c>Suppliers.Contracts.SuppliersPermissions</c>/<c>Beneficiaries.Contracts.BeneficiariesPermissions</c>
-/// now own that. Left here, unchanged, purely because the endpoint/handler files that still
-/// reference these constants have not moved yet (Phase 3/4's own job) - deleted once nothing in
-/// this module references them anymore.
+/// now own that. <b>Phase 3</b> deleted the <c>Suppliers</c>/<c>SupplierProducts</c> nested
+/// classes outright, once the endpoint/handler files that referenced them moved to the Suppliers
+/// module. <b><see cref="Beneficiaries"/>/<see cref="Needs"/> are still here, unchanged</b>,
+/// purely because the endpoint/handler files that still reference them have not moved yet
+/// (Phase 4's own job) - deleted once nothing in this module references them anymore.
 /// </para>
 /// </summary>
 public static class InventoryPermissions
@@ -79,22 +80,6 @@ public static class InventoryPermissions
         /// <c>WarehouseScopeGuard.EnsureWarehouseWritableAsync</c>, never by the read-only
         /// <c>EnsureWarehouseInScopeAsync</c>/<c>ApplyWarehouseScope</c> gates.</summary>
         public const string OperateAll = "Inventory.Warehouses.OperateAll";
-    }
-
-    public static class Suppliers
-    {
-        public const string View = "Inventory.Suppliers.View";
-        public const string Create = "Inventory.Suppliers.Create";
-        public const string Update = "Inventory.Suppliers.Update";
-        public const string ChangeStatus = "Inventory.Suppliers.ChangeStatus";
-    }
-
-    public static class SupplierProducts
-    {
-        public const string View = "Inventory.SupplierProducts.View";
-        public const string Link = "Inventory.SupplierProducts.Link";
-        public const string Unlink = "Inventory.SupplierProducts.Unlink";
-        public const string SetPreferred = "Inventory.SupplierProducts.SetPreferred";
     }
 
     public static class Receipts

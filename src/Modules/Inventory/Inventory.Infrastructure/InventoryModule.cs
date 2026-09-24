@@ -30,6 +30,11 @@ internal sealed class InventoryModule : IModule
         // lifetime.
         services.AddScoped<IWarehouseContext, WarehouseContext>();
 
+        // split-sup-ben Phase 3, plan §2: a read-only view of Products for another module's own
+        // write-time existence checks (Suppliers' LinkSupplierProductHandler; Beneficiaries'
+        // CreateNeedHandler from Phase 4).
+        services.AddScoped<IProductDirectory, ProductDirectory>();
+
         services.AddModuleCqrs<InventoryDbContext>(Assembly.Load("Inventory.Application"));
 
         services.AddModuleIntegrationEvents<InventoryDbContext>(typeof(InventoryModule).Assembly);

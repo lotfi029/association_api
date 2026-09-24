@@ -8,6 +8,7 @@ using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
+using Suppliers.Contracts;
 
 namespace Inventory.Application.Features.Receiving;
 
@@ -24,7 +25,7 @@ internal sealed class UpdateStockReceiptHeaderValidator : AbstractValidator<Upda
     }
 }
 
-internal sealed class UpdateStockReceiptHeaderHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
+internal sealed class UpdateStockReceiptHeaderHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory supplierDirectory)
     : ICommandHandler<UpdateStockReceiptHeaderCommand>
 {
     public async Task<Result> HandleAsync(UpdateStockReceiptHeaderCommand command, CancellationToken ct = default)
@@ -57,7 +58,9 @@ internal sealed class UpdateStockReceiptHeaderHandler(InventoryDbContext db, IWa
             }
         }
 
-        if (!await db.Suppliers.AnyAsync(s => s.Id == command.SupplierId, ct))
+        // split-sup-ben Phase 3: Supplier now lives in its own module/schema - existence is
+        // checked through ISupplierDirectory rather than a direct db.Suppliers query.
+        if ((await supplierDirectory.GetAsync([command.SupplierId], ct)).Count == 0)
         {
             return Result.Failure(ReceivingErrors.SupplierNotFound);
         }
