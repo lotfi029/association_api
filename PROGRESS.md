@@ -6231,3 +6231,84 @@ stay, per BR-007. Permission catalog unchanged at **153** - K4 added zero new pe
 
 `dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
 --verify-no-changes` both clean.
+
+## kitchen K5 - `KitchenIssue` and the first integration-event consumer
+
+Inventory's `KitchenIssue` document (Create/AddItem/RemoveItem/Cancel/Confirm, an exact copy of
+`ConfirmDistributionHandler`'s own H9/C11/R2 shape minus the Need dimension), and
+`Kitchen.Infrastructure/IntegrationEvents/MaterialsIssuedToKitchenHandler` - the first real
+`IIntegrationEventHandler<T>` this codebase has ever run (K0's own research pass found zero before
+this session).
+
+- **`MaterialsIssuedToKitchen`/`MaterialsIssuedToKitchenLine`** live in `Kitchen.Contracts.Events`,
+  not `Inventory.Contracts.Events` - `Inventory.Application` already carries a `ProjectReference` to
+  `Kitchen.Contracts` (K4), so publishing through it adds no new coupling, and the CONSUMING module
+  owns the shape of what flows into its own domain. Line payload carries `BatchNumber`/`ExpiryDate`/
+  `UnitValue` as plain primitives copied from Inventory's own `ProductBatch` at confirm time - Kitchen
+  has no access to that table across the module boundary.
+- **`ConfirmKitchenIssueHandler`** re-verifies every gate fresh against current state, never trusted
+  from Draft/add-item time (H9/C11's own discipline, re-proved live below): kitchen active
+  (`IKitchenDirectory`), warehouse active, every product active, and - K0 disagreement 8's own
+  re-check - the source request (if any) is still Submitted or PartiallyIssued. FEFO is re-run
+  grouped by product for every non-overridden line, exactly like `ConfirmDistributionHandler`, minus
+  the Need-splitting complexity this document has none of.
+- **A new, 8th `ApplyWarehouseScope` overload**, for `KitchenIssue` - K1/K2 had already added the
+  type to `ScopeAnalyzer.cs`'s own warehouse-scoped set, but nothing before this session actually
+  needed the query-side overload (`GetKitchenIssuesHandler` is its first real consumer).
+- **`MaterialsIssuedToKitchenHandler`'s own K0-disagreement-8 shape**: the delivery is always
+  created and `IssuedQty` always grows on any matching request line, regardless of the request's own
+  state - only the STATUS recompute is skipped (with `KitchenDelivery.HandlerNote` recording why)
+  when the request is already terminal (Rejected/Cancelled/Closed) or the kitchen has gone inactive
+  since the issue was confirmed. D-KIT-21: an event line naming a product the request never asked
+  for is added to the delivery only, with no effect on any `MaterialRequestLine`.
+- **R9's business-vs-transient rule, proved for real, not just documented**: every branch inside
+  the handler that recognises a BUSINESS obstacle returns quietly (the delivery/lines still get
+  written); nothing inside it catches a database exception - a genuine transient failure propagates
+  out of `HandleAsync`, through `InboxDedupeDecorator`, to `OutboxProcessor`'s own catch block. See
+  the R9 proof row below for what this looks like against a real lock.
+- **AMS0002**: `MaterialsIssuedToKitchenHandler` reads/writes `DbSet<MaterialRequest>`/
+  `DbSet<KitchenDelivery>` (both kitchen-scoped types since K2) with no `ApplyKitchenScope`/
+  `EnsureKitchenWritableAsync` call - a system-authored reaction to an already-gated event, the same
+  shape as `AdminSeeder`/`LowStockJob`'s own established exemption, not a caller-driven request.
+  One per-method pragma (matching K4's own post-FIX-9 discipline - no class-wide pragma). Kitchen's
+  non-handler-helper AMS0002 list is now 3 classes: `KitchenScopeExtensions` (K2),
+  `KitchenRequestReader` (K4), `MaterialsIssuedToKitchenHandler` (K5). Handler-class count is
+  unaffected - none of the five new `Inventory.Application.Features.KitchenIssues` handlers needed
+  a pragma; each calls `WarehouseScopeGuard` correctly.
+- **17 new fixed-text `KitchenIssue.*` error codes** got entries in both `ErrorMessages.resx` and
+  `.en.resx`; `KitchenIssue.InsufficientStockForReallocation` (parameterized, names the product and
+  shortfall) was deliberately skipped, per LEAVE-2's own convention.
+
+**Verified by hand against a live boot, not reasoned** (as a non-admin Storekeeper - `split.storekeeper2`,
+keeper of the dev database's one active warehouse - except where a step names a different actor):
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Create a Draft issue against a Submitted request, add a 10-unit line (FEFO), confirm | `201`/`200`/`204`; `KIS_000001` |
+| 2 | Outbox row for the resulting event | present; `type` = `Kitchen.Contracts.Events.MaterialsIssuedToKitchen, Kitchen.Contracts, Version=1.0.0.0, ...` (the full `AssemblyQualifiedName`, R10's own stability requirement); `content` carries the real line (`batchId`, `quantity: 10.000`, `unitValue: 12.50`, `batchNumber: "(none)"` - an implicit, unattributed batch) |
+| 3 | `processed_utc` | set within the same second - the wake-on-write nudge, not the 60s fallback |
+| 4 | Inbox row | present, `handler_name = Kitchen.Infrastructure.IntegrationEvents.MaterialsIssuedToKitchenHandler` |
+| 5 | Delivery + line | `KDL_000001`, `Status: Pending` (1), one line, `IssuedQty: 10.000` |
+| 6 | `IssuedQty`/status on the source request | line `IssuedQty: 10.000` of `RequestedQty: 10.000`; header `Status: Issued` (4) |
+| 7 | Reset `processed_utc`/`attempts` to NULL/0 on the same outbox row, wait for the 60s fallback sweep | re-published; `InboxDedupeDecorator`'s own dedupe check returned early (its `AnyAsync` on the existing inbox row found a match) - `attempts` stayed `0`, still exactly **one** delivery row, not two |
+| 8 | Add-item for `99999` units on a fresh, request-less issue | `409 KitchenIssue.InsufficientStock`; zero outbox rows reference that issue |
+| 9 | Draft issue + line against a Submitted request, then reject the request, then Confirm | `409 KitchenIssue.RequestNotOpen` - the gates-re-run catches a request that went terminal between add-item and confirm |
+| 10 | Two Draft issues, each an admin-overridden 15-unit line against the same 20-unit batch, confirmed with two truly concurrent (backgrounded) HTTP requests | one `204`, one `409 KitchenIssue.InsufficientStock`; final stock on that batch read back as exactly `5.000` - never negative, never double-decremented |
+| 11 | **R9**: held `SELECT ... FOR UPDATE` on a target request's row in a raw psql session for 40s, confirmed an issue against it during the hold | the handler's own `SaveChangesAsync` blocked on the write, Npgsql's 30s default `CommandTimeout` fired a real exception - outbox row recorded `attempts: 1`, `error: "An exception has been raised that is likely due to a transient failure."`, `processed_utc` still `NULL` |
+| 12 | Released the lock, waited for the next sweep | `processed_utc` set (`19:32:26`); still exactly **one** delivery for that issue (the failed attempt's own transaction rolled back cleanly, leaving nothing stray); request status correctly recomputed to `Issued` |
+
+Item 11's own `attempts` landed at **1**, not the plan's own predicted "2" - a single Npgsql
+command-timeout exception on the first real attempt was enough to demonstrate the retry mechanism;
+quoted as observed, per this file's own "anything only reasoned about gets the command that would
+settle it" standard, rather than silently rounded up to match the prediction.
+
+Test data reverted afterward: the kitchen deactivated via `PUT /api/kitchens/{id}/active` (no staff
+assignment was made this session - the Storekeeper acts through warehouse keepership, not kitchen
+staffing). Every confirmed `KitchenIssue`/`KitchenDelivery`/`MaterialRequest` row from this session's
+own proofs stays as a real, permanent transactional record - the same convention N6 through N9 and
+every INV-FIX phase already established for confirmed documents (only catalogue/master-data rows and
+temporary staff/access grants get reverted). Permission catalog re-verified live at **153** - K5
+added zero new permission constants (`Inventory.KitchenIssues.*` was already declared in K1).
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean.

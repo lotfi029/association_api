@@ -2491,6 +2491,47 @@ so the debt does not spread to the new module.
   there is no separate `MaterialRequests.Close` constant anywhere in the K1 catalog, confirmed
   before writing the handler rather than assumed from the plan's own phrasing.
 
+### K5 corrections to the plan, made while building it
+
+- **`MaterialsIssuedToKitchen`/`MaterialsIssuedToKitchenLine` live in `Kitchen.Contracts.Events`,
+  not `Inventory.Contracts.Events`.** The plan's own text does not say which module's Contracts
+  project should host the first real cross-module event; `Inventory.Application` already carries a
+  `ProjectReference` to `Kitchen.Contracts` (K4, for `IKitchenDirectory`/`IKitchenRequestReader`),
+  so publishing through it is zero new coupling, and the CONSUMING module owning the shape of what
+  flows into its own domain is the more coherent choice - the same relationship
+  `IKitchenRequestReader` already has in the other direction. `OutboxProcessor`'s own
+  `Type.GetType(...)` resolution (K0's own research finding) works identically regardless of which
+  assembly a type lives in, since `Api` references every module - this was a pure ownership
+  decision, not a technical constraint.
+- **A new, 8th `WarehouseScopeExtensions.ApplyWarehouseScope` overload, for `KitchenIssue`.** K1/K2
+  had already added the type to `ScopeAnalyzer.cs`'s own warehouse-scoped set (K1's own corrections
+  section), but no overload existed until this session's `GetKitchenIssuesHandler` became its first
+  real consumer - the by-id write handlers (Create/AddItem/RemoveItem/Cancel/Confirm) all use
+  `WarehouseScopeGuard.EnsureWarehouseWritableAsync`/`EnsureWarehouseInScopeAsync` instead, matching
+  every other document type's own by-id vs. list split.
+- **K0 disagreement 8's "kitchen is inactive" branch is a real, separate condition from "request is
+  terminal", not a restatement of it** - `MaterialsIssuedToKitchenHandler` checks
+  `kit."Kitchens".IsActive` independently of the request's own status, because a kitchen can be
+  deactivated (K2's own `Kitchens.ChangeStatus`) without any of its open requests changing state at
+  all. Both conditions block only the request's own STATUS recompute; `IssuedQty` still grows and
+  the delivery is still created either way, exactly as the plan's own text specifies.
+- **The R9 proof needed a genuine single-level background job, not a `&`-suffixed command inside an
+  already-backgrounded shell call - the first attempt at this proof silently did nothing** (the
+  outer shell returned before the 35-second `pg_sleep` even started blocking, the local `psql`
+  client's connection dropped when its parent process exited, and Postgres rolled back the still-open
+  transaction immediately, releasing the lock before the handler ever tried to write). Fixed by
+  passing the raw `docker exec ... psql ...` command directly as one backgrounded tool call, with no
+  extra `&`. Worth a general note for any future session forcing a similar lock-based race: verify
+  the lock is still actually held (query `pg_locks`, or just check that the dependent operation is
+  genuinely still blocked) before trusting that a "background job" is doing what it looks like it's
+  doing.
+- **No `Outbox:LockTimeoutSeconds`/Npgsql `CommandTimeout` is configured anywhere in this codebase
+  (confirmed by grep before relying on it)** - the R9 proof depends on Npgsql's own unconfigured
+  30-second default, which is what actually fired the transient exception. A future session that
+  needs a faster or more deterministic transient-failure proof should consider setting Postgres's
+  own `lock_timeout` for the test connection specifically, rather than depending on this default
+  staying 30 seconds.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

@@ -480,4 +480,55 @@
   <data name="Request.QuantityMustBeInteger" xml:space="preserve">
     <value>وحدة هذا الصنف لا تسمح بكميات كسرية.</value>
   </data>
+  <data name="KitchenIssue.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على إذن صرف المطبخ.</value>
+  </data>
+  <data name="KitchenIssue.ItemNotFound" xml:space="preserve">
+    <value>لم يتم العثور على بند إذن صرف المطبخ.</value>
+  </data>
+  <data name="KitchenIssue.NotDraft" xml:space="preserve">
+    <value>إذن الصرف هذا ليس مسودة؛ لا يمكن تعديله بعد الآن.</value>
+  </data>
+  <data name="KitchenIssue.NoItems" xml:space="preserve">
+    <value>يجب أن يحتوي إذن الصرف على بند واحد على الأقل قبل تأكيده.</value>
+  </data>
+  <data name="KitchenIssue.KitchenNotFound" xml:space="preserve">
+    <value>لم يتم العثور على المطبخ.</value>
+  </data>
+  <data name="KitchenIssue.KitchenInactive" xml:space="preserve">
+    <value>هذا المطبخ غير نشط.</value>
+  </data>
+  <data name="KitchenIssue.WarehouseInactive" xml:space="preserve">
+    <value>هذا المخزن غير نشط.</value>
+  </data>
+  <data name="KitchenIssue.RequestNotFound" xml:space="preserve">
+    <value>لم يتم العثور على طلب المواد.</value>
+  </data>
+  <data name="KitchenIssue.RequestKitchenMismatch" xml:space="preserve">
+    <value>هذا الطلب لا يخص مطبخ إذن الصرف.</value>
+  </data>
+  <data name="KitchenIssue.RequestNotOpen" xml:space="preserve">
+    <value>هذا الطلب لم يعد مفتوحًا للصرف (ليس مُقدَّمًا أو مصروفًا جزئيًا).</value>
+  </data>
+  <data name="KitchenIssue.ProductNotFound" xml:space="preserve">
+    <value>لم يتم العثور على الصنف.</value>
+  </data>
+  <data name="KitchenIssue.ProductInactive" xml:space="preserve">
+    <value>صنف واحد أو أكثر في هذا الإذن غير نشط.</value>
+  </data>
+  <data name="KitchenIssue.QuantityMustBeInteger" xml:space="preserve">
+    <value>وحدة هذا الصنف لا تسمح بكميات كسرية.</value>
+  </data>
+  <data name="KitchenIssue.InsufficientStock" xml:space="preserve">
+    <value>لا يوجد رصيد كافٍ في هذا المخزن.</value>
+  </data>
+  <data name="KitchenIssue.BatchExpired" xml:space="preserve">
+    <value>الدفعة المخصصة منتهية الصلاحية.</value>
+  </data>
+  <data name="KitchenIssue.BatchNotFound" xml:space="preserve">
+    <value>لم يتم العثور على الدفعة لهذا الصنف.</value>
+  </data>
+  <data name="KitchenIssue.OverrideAllocationNotPermitted" xml:space="preserve">
+    <value>لا تملك صلاحية تجاوز آلية تخصيص الدفعات.</value>
+  </data>
 </root>
