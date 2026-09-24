@@ -1,5 +1,4 @@
 using BuildingBlocks;
-using Inventory.Domain.Beneficiaries;
 using Inventory.Domain.Distribution;
 using Inventory.Domain.Returns;
 using Inventory.Domain.Warehouses;
@@ -30,19 +29,20 @@ internal sealed class StockReturnConfiguration : IEntityTypeConfiguration<StockR
         builder.Property(r => r.Notes).HasMaxLength(500);
         builder.Property(r => r.CancelReason).HasMaxLength(500);
 
-        // split-sup-ben Phase 3/D-SPL-6: HasOne<Beneficiary>() stays (Phase 4's own job - both
-        // ends are still in `inv` until then). NO HasOne<Supplier>() anymore - Supplier now lives
-        // in its own `sup` schema; SupplierId is a bare Guid, existence checked via
-        // ISupplierDirectory. The SPLITSUP migration drops the FK this configuration used to
-        // declare (`FK_StockReturns_Suppliers_SupplierId`).
-        builder.HasOne<Beneficiary>().WithMany().HasForeignKey(r => r.BeneficiaryId).OnDelete(DeleteBehavior.Restrict);
+        // split-sup-ben Phase 3/4, D-SPL-6: NO HasOne<Supplier>()/HasOne<Beneficiary>() anymore -
+        // both now live in their own schemas (`sup`/`ben`); SupplierId/BeneficiaryId are bare
+        // Guids, existence checked via ISupplierDirectory/IBeneficiaryDirectory. SPLITSUP/SPLITBEN
+        // drop the FKs this configuration used to declare (`FK_StockReturns_Suppliers_SupplierId`,
+        // `FK_StockReturns_Beneficiaries_BeneficiaryId`).
         builder.HasOne<Warehouse>().WithMany().HasForeignKey(r => r.WarehouseId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Distribution>().WithMany().HasForeignKey(r => r.SourceDistributionId).OnDelete(DeleteBehavior.Restrict);
 
         // PerformedByEmployeeId is a bare Guid, no FK to Hr - FR-INT-INV-001.
-        // split-sup-ben Phase 3: the FK-convention index for SupplierId (`IX_StockReturns_SupplierId`)
-        // is kept explicitly, same reasoning as StockReceiptConfiguration's own identical case.
+        // The FK-convention indexes for SupplierId/BeneficiaryId are kept explicitly -
+        // ApplySupplierFilter/the supplier-history report and ConfirmReturn's own
+        // returned-so-far history check still query these columns.
         builder.HasIndex(r => r.SupplierId);
+        builder.HasIndex(r => r.BeneficiaryId);
 
         builder.Property<uint>("xmin").IsRowVersion();
     }

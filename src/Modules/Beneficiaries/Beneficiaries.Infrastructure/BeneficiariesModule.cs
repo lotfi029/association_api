@@ -1,4 +1,5 @@
 using System.Reflection;
+using Beneficiaries.Contracts;
 using Beneficiaries.Infrastructure.Access;
 using BuildingBlocks;
 using BuildingBlocks.Access;
@@ -11,9 +12,9 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Beneficiaries.Infrastructure;
 
 /// <summary>
-/// split-sup-ben Phase 2. The module's composition root, mirroring <c>InventoryModule</c>'s exact
-/// shape. Empty for now - no endpoints, no seed data; Phase 4 adds the real
-/// <c>Beneficiary</c>/<c>BeneficiaryNeed</c>/lookup features and the advisory-lock-taking handlers.
+/// The module's composition root, mirroring <c>InventoryModule</c>'s exact shape. split-sup-ben
+/// Phase 4 added the real <c>Beneficiary</c>/<c>BeneficiaryNeed</c>/lookup features, the
+/// advisory-lock-taking handlers, and the two cross-module read contracts.
 /// </summary>
 internal sealed class BeneficiariesModule : IModule
 {
@@ -24,6 +25,11 @@ internal sealed class BeneficiariesModule : IModule
         services.AddModuleDbContext<BeneficiariesDbContext>(cfg);
 
         services.AddSingleton<IPermissionSource, BeneficiariesPermissionSource>();
+
+        // Scoped, matching BeneficiariesDbContext's own lifetime - both are AsNoTracking
+        // read-only views for another module's own write-time checks (plan §2).
+        services.AddScoped<IBeneficiaryDirectory, BeneficiaryDirectory>();
+        services.AddScoped<IBeneficiaryNeedReader, BeneficiaryNeedReader>();
 
         services.AddModuleCqrs<BeneficiariesDbContext>(Assembly.Load("Beneficiaries.Application"));
 

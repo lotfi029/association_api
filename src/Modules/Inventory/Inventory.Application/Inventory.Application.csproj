@@ -16,6 +16,11 @@
          own schema. Contracts-only, matching the identical reasoning in Suppliers.Application's
          own csproj for the reverse direction (IProductDirectory). -->
     <ProjectReference Include="..\..\Suppliers\Suppliers.Contracts\Suppliers.Contracts.csproj" />
+    <!-- split-sup-ben Phase 4, plan §2: Distribution/Returns/Reports need IBeneficiaryDirectory/
+         IBeneficiaryNeedReader to check a beneficiary/need's existence, or read a need snapshot -
+         Beneficiary/BeneficiaryNeed now live in Beneficiaries' own schema. Contracts-only, same
+         reasoning as the Suppliers.Contracts reference above. -->
+    <ProjectReference Include="..\..\Beneficiaries\Beneficiaries.Contracts\Beneficiaries.Contracts.csproj" />
     <ProjectReference Include="..\..\..\Ams.Analyzers\Ams.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 

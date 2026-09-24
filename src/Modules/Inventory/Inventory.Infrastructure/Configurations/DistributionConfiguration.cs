@@ -1,5 +1,4 @@
 using BuildingBlocks;
-using Inventory.Domain.Beneficiaries;
 using Inventory.Domain.Distribution;
 using Inventory.Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
@@ -22,7 +21,11 @@ internal sealed class DistributionConfiguration : IEntityTypeConfiguration<Distr
         builder.Property(d => d.CancelReason).HasMaxLength(500);
         builder.Property(d => d.Notes).HasMaxLength(500);
 
-        builder.HasOne<Beneficiary>().WithMany().HasForeignKey(d => d.BeneficiaryId).OnDelete(DeleteBehavior.Restrict);
+        // split-sup-ben Phase 4/D-SPL-6: NO HasOne<Beneficiary>() here anymore - Beneficiary now
+        // lives in its own `ben` schema; BeneficiaryId is a bare Guid, existence checked via
+        // IBeneficiaryDirectory. The SPLITBEN migration drops the FK this configuration used to
+        // declare (`FK_Distributions_Beneficiaries_BeneficiaryId`). This index was already
+        // explicit (not FK-convention-only), so it survives the FK's removal unchanged.
         builder.HasOne<Warehouse>().WithMany().HasForeignKey(d => d.WarehouseId).OnDelete(DeleteBehavior.Restrict);
 
         builder.HasIndex(d => d.BeneficiaryId);

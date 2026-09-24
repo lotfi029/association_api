@@ -1,3 +1,4 @@
+using Beneficiaries.Contracts;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Validation;
@@ -113,14 +114,20 @@ internal sealed class GetDistributionReportHandler(InventoryDbContext db, IWareh
 // (BeneficiaryNeed carries no warehouse column), so its confirmed-distribution history
 // necessarily spans every warehouse that ever served the beneficiary; never narrowed by the
 // caller's own kept warehouses, the same reasoning as GetBeneficiaryDistributionHistoryHandler.
-internal sealed class GetNeedsFulfilmentReportHandler(InventoryDbContext db, TimeProvider timeProvider) : IQueryHandler<GetNeedsFulfilmentReportQuery, NeedsFulfilmentListPage>
+internal sealed class GetNeedsFulfilmentReportHandler(InventoryDbContext db, TimeProvider timeProvider, IBeneficiaryNeedReader needReader, IBeneficiaryDirectory beneficiaryDirectory)
+    : IQueryHandler<GetNeedsFulfilmentReportQuery, NeedsFulfilmentListPage>
 {
     public async Task<Result<NeedsFulfilmentListPage>> HandleAsync(GetNeedsFulfilmentReportQuery query, CancellationToken ct = default)
     {
         DateOnly evaluatedAt = query.EvaluatedAt ?? OrganizationCalendar.Today(timeProvider);
         NeedPeriodAnchor anchor = await InventorySettingsReader.GetEnumAsync(db, Domain.SettingKeys.NeedPeriodAnchor, NeedPeriodAnchor.Calendar, ct);
 
-        IQueryable<BeneficiaryNeed> needs = db.BeneficiaryNeeds.AsNoTracking().Where(n => n.Status == NeedStatus.Active);
+        // split-sup-ben Phase 4: BeneficiaryNeed/Beneficiary now live in their own module/schema.
+        // GetActiveAllAsync() already filters to Active, matching this handler's own former
+        // `Where(n => n.Status == NeedStatus.Active)`; the ProductId filter stays a plain
+        // in-memory filter (already a bare Guid); the CaseTypeId filter resolves matching
+        // beneficiary ids through IBeneficiaryDirectory first, then filters in memory too.
+        IEnumerable<NeedSnapshot> needs = await needReader.GetActiveAllAsync(ct);
         if (query.ProductId is { } productId)
         {
             needs = needs.Where(n => n.ProductId == productId);
@@ -128,10 +135,11 @@ internal sealed class GetNeedsFulfilmentReportHandler(InventoryDbContext db, Tim
 
         if (query.CaseTypeId is { } caseTypeId)
         {
-            needs = needs.Where(n => db.Beneficiaries.Any(b => b.Id == n.BeneficiaryId && b.CaseTypeId == caseTypeId));
+            IReadOnlyList<Guid> matchingBeneficiaryIds = await beneficiaryDirectory.GetIdsByCaseTypeAsync(caseTypeId, ct);
+            needs = needs.Where(n => matchingBeneficiaryIds.Contains(n.BeneficiaryId));
         }
 
-        List<BeneficiaryNeed> candidates = await needs.ToListAsync(ct);
+        List<NeedSnapshot> candidates = [.. needs];
 
         // INV-FIX-5/M7: one grouped query for every candidate need's own confirmed-distribution
         // history, replacing the previous per-need query inside this loop (N+1). Stays org-wide -
@@ -145,11 +153,23 @@ internal sealed class GetNeedsFulfilmentReportHandler(InventoryDbContext db, Tim
             .ToLookup(x => x.NeedId, x => new ConfirmedDistributionRecord(x.DistributionDate, x.Quantity));
 
         List<NeedsFulfilmentRow> rows = [];
-        foreach (BeneficiaryNeed need in candidates)
+        foreach (NeedSnapshot need in candidates)
         {
             List<ConfirmedDistributionRecord> history = [.. historyByNeed[need.Id]];
 
-            NeedDueResult? due = NeedDueEvaluator.Evaluate(need.Frequency, need.StartDate, need.EndDate, need.RequiredQuantity, need.Status, anchor, evaluatedAt, history);
+            // NeedSnapshot carries Frequency/Status as strings - parsed back into Inventory's own
+            // internal enum copies (see ConfirmDistributionHandler's own identical comment).
+            if (!EnumInput.TryParseDefined(need.Frequency, out NeedFrequency frequency))
+            {
+                throw new InvalidOperationException($"NeedSnapshot.Frequency '{need.Frequency}' is not a valid NeedFrequency - contract drift.");
+            }
+
+            if (!EnumInput.TryParseDefined(need.Status, out NeedStatus status))
+            {
+                throw new InvalidOperationException($"NeedSnapshot.Status '{need.Status}' is not a valid NeedStatus - contract drift.");
+            }
+
+            NeedDueResult? due = NeedDueEvaluator.Evaluate(frequency, need.StartDate, need.EndDate, need.RequiredQuantity, status, anchor, evaluatedAt, history);
             if (due is not null && due.Remaining > 0)
             {
                 rows.Add(new NeedsFulfilmentRow(need.Id, need.BeneficiaryId, need.ProductId, due.PeriodStart, due.PeriodEnd, due.Entitlement, due.Issued, due.Remaining));

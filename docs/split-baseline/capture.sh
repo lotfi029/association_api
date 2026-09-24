@@ -74,16 +74,16 @@ WHERE rc.\"ClaimType\" = 'permissions' GROUP BY r.\"Name\" ORDER BY r.\"Name\";
 docker exec ams-modular-postgres psql -U postgres -d ams_modular -t -c "
 SELECT 'Suppliers', count(*), md5(coalesce(string_agg(\"Id\"::text, ',' ORDER BY \"Id\"),'')) FROM sup.\"Suppliers\"
 UNION ALL SELECT 'SupplierProducts', count(*), md5(coalesce(string_agg(\"Id\"::text, ',' ORDER BY \"Id\"),'')) FROM sup.\"SupplierProducts\"
-UNION ALL SELECT 'Beneficiaries', count(*), md5(coalesce(string_agg(\"Id\"::text, ',' ORDER BY \"Id\"),'')) FROM inv.\"Beneficiaries\"
-UNION ALL SELECT 'BeneficiaryNeeds', count(*), md5(coalesce(string_agg(\"Id\"::text, ',' ORDER BY \"Id\"),'')) FROM inv.\"BeneficiaryNeeds\"
-UNION ALL SELECT 'SocialStatuses', count(*), md5(coalesce(string_agg(\"Id\"::text, ',' ORDER BY \"Id\"),'')) FROM inv.\"SocialStatuses\"
-UNION ALL SELECT 'CaseTypes', count(*), md5(coalesce(string_agg(\"Id\"::text, ',' ORDER BY \"Id\"),'')) FROM inv.\"CaseTypes\";
+UNION ALL SELECT 'Beneficiaries', count(*), md5(coalesce(string_agg(\"Id\"::text, ',' ORDER BY \"Id\"),'')) FROM ben.\"Beneficiaries\"
+UNION ALL SELECT 'BeneficiaryNeeds', count(*), md5(coalesce(string_agg(\"Id\"::text, ',' ORDER BY \"Id\"),'')) FROM ben.\"BeneficiaryNeeds\"
+UNION ALL SELECT 'SocialStatuses', count(*), md5(coalesce(string_agg(\"Id\"::text, ',' ORDER BY \"Id\"),'')) FROM ben.\"SocialStatuses\"
+UNION ALL SELECT 'CaseTypes', count(*), md5(coalesce(string_agg(\"Id\"::text, ',' ORDER BY \"Id\"),'')) FROM ben.\"CaseTypes\";
 " > "$OUT/row-counts-checksums.txt"
-# split-sup-ben Phase 3: Suppliers/SupplierProducts now queried from sup.* (moved). Phase 4 will
-# need the same edit for Beneficiaries/BeneficiaryNeeds/SocialStatuses/CaseTypes (ben.*) and the
-# sequence query just below (ben.ben_number_seq).
+# split-sup-ben Phase 3/4: both moved table groups now queried from their own new schema
+# (sup.*/ben.*) - the sequence query just below moved from inv.ben_number_seq to ben.ben_number_seq
+# too (Phase 4's own InitialBen migration).
 
-docker exec ams-modular-postgres psql -U postgres -d ams_modular -t -c "SELECT last_value FROM inv.ben_number_seq;" >> "$OUT/row-counts-checksums.txt"
+docker exec ams-modular-postgres psql -U postgres -d ams_modular -t -c "SELECT last_value FROM ben.ben_number_seq;" >> "$OUT/row-counts-checksums.txt"
 
 echo "== wrote $OUT =="
 ls "$OUT"

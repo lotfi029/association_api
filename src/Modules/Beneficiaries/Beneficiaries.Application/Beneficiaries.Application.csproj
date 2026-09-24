@@ -11,6 +11,11 @@
     <ProjectReference Include="..\Beneficiaries.Domain\Beneficiaries.Domain.csproj" />
     <!-- Own Infrastructure - handlers use BeneficiariesDbContext directly, no repository pattern. -->
     <ProjectReference Include="..\Beneficiaries.Infrastructure\Beneficiaries.Infrastructure.csproj" />
+    <!-- split-sup-ben Phase 4, plan §2: CreateNeedHandler needs IProductDirectory to check a
+         product's existence - Product now lives in Inventory's own schema, so this is a
+         Contracts-only cross-module read, same reasoning as Suppliers.Application's own
+         identical reference. -->
+    <ProjectReference Include="..\..\Inventory\Inventory.Contracts\Inventory.Contracts.csproj" />
     <ProjectReference Include="..\..\..\Ams.Analyzers\Ams.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 

@@ -1,3 +1,4 @@
+using Beneficiaries.Contracts;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Inventory.Contracts;
@@ -22,7 +23,7 @@ internal sealed class UpdateDistributionHeaderValidator : AbstractValidator<Upda
     }
 }
 
-internal sealed class UpdateDistributionHeaderHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
+internal sealed class UpdateDistributionHeaderHandler(InventoryDbContext db, IWarehouseContext warehouseContext, IBeneficiaryDirectory beneficiaryDirectory)
     : ICommandHandler<UpdateDistributionHeaderCommand>
 {
     public async Task<Result> HandleAsync(UpdateDistributionHeaderCommand command, CancellationToken ct = default)
@@ -53,7 +54,9 @@ internal sealed class UpdateDistributionHeaderHandler(InventoryDbContext db, IWa
             }
         }
 
-        if (!await db.Beneficiaries.AnyAsync(b => b.Id == command.BeneficiaryId, ct))
+        // split-sup-ben Phase 4: Beneficiary now lives in its own module/schema - existence is
+        // checked through IBeneficiaryDirectory rather than a direct db.Beneficiaries query.
+        if ((await beneficiaryDirectory.GetAsync([command.BeneficiaryId], ct)).Count == 0)
         {
             return Result.Failure(DistributionErrors.BeneficiaryNotFound);
         }

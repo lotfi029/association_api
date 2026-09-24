@@ -16,30 +16,12 @@ namespace Inventory.Contracts;
 /// <c>Suppliers.Contracts.SuppliersPermissions</c>/<c>Beneficiaries.Contracts.BeneficiariesPermissions</c>
 /// now own that. <b>Phase 3</b> deleted the <c>Suppliers</c>/<c>SupplierProducts</c> nested
 /// classes outright, once the endpoint/handler files that referenced them moved to the Suppliers
-/// module. <b><see cref="Beneficiaries"/>/<see cref="Needs"/> are still here, unchanged</b>,
-/// purely because the endpoint/handler files that still reference them have not moved yet
-/// (Phase 4's own job) - deleted once nothing in this module references them anymore.
+/// module; <b>Phase 4</b> did the same for <c>Beneficiaries</c>/<c>Needs</c>, once their own
+/// endpoint/handler files moved to the Beneficiaries module.
 /// </para>
 /// </summary>
 public static class InventoryPermissions
 {
-    public static class Beneficiaries
-    {
-        public const string View = "Inventory.Beneficiaries.View";
-        public const string Create = "Inventory.Beneficiaries.Create";
-        public const string Update = "Inventory.Beneficiaries.Update";
-        public const string ChangeStatus = "Inventory.Beneficiaries.ChangeStatus";
-    }
-
-    public static class Needs
-    {
-        public const string View = "Inventory.Needs.View";
-        public const string Create = "Inventory.Needs.Create";
-        public const string Update = "Inventory.Needs.Update";
-        public const string ChangeStatus = "Inventory.Needs.ChangeStatus";
-        public const string Cancel = "Inventory.Needs.Cancel";
-    }
-
     public static class Products
     {
         public const string View = "Inventory.Products.View";

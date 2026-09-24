@@ -5501,3 +5501,137 @@ both clean; a full boot against the real dev database logged zero unhandled exce
 rewiring `AddDistributionItem`/`ConfirmDistribution`/needs-fulfilment/the dashboard onto
 `IBeneficiaryNeedReader`), per the plan's own phase ordering.
 
+## split-sup-ben Phase 4 - Beneficiaries: code, contracts, the real schema migration, and Phase 1's
+## concurrency proofs repeated against `ben`
+
+Moved `Beneficiary`, `BeneficiaryNeed`, `SocialStatus`, `CaseType`, `BeneficiaryErrors`/`NeedErrors`,
+the Social-Status/Case-Type half of `LookupErrors`, configurations, all eight
+`Features/Beneficiaries/*` + `Features/Lookups/{SocialStatuses,CaseTypes}.cs` handlers, contract
+records, and the endpoints (new routes `/api/beneficiaries`, `/api/needs`, `/api/social-statuses`,
+`/api/case-types`) into the new `Beneficiaries` module. Added `IBeneficiaryDirectory`/
+`IBeneficiaryNeedReader` (Beneficiaries.Contracts) and relocated `BeneficiaryNeedLock` there
+unchanged, then ran the real `SPLITBEN`/`InitialBen` schema migration against the live dev
+database. `NeedDueEvaluator`/`NeedDueResult` and Inventory's own `NeedFrequency`/`NeedStatus` enum
+copies stay in `Inventory.Domain.Beneficiaries` untouched, per D-SPL-10 - the entitlement
+calculation is Inventory's own domain logic; Beneficiaries owns only the need's data.
+
+- **`NeedSnapshot`'s `Frequency`/`Status` are strings, not the enum types either side declares
+  independently** - the one place this phase genuinely departs from Phase 3's shape (where
+  `SupplierRef`/`SupplierCatalogueEntry` carry no enum at all). Beneficiaries.Domain declares its
+  own `NeedFrequency`/`NeedStatus` (for `BeneficiaryNeed` itself); Inventory keeps its own,
+  independently-declared copies (for `NeedDueEvaluator`, which D-SPL-10 forbids moving). Inventory
+  parses the contract's strings back via `EnumInput.TryParseDefined`, throwing
+  `InvalidOperationException` ("contract drift") on a parse failure - the same "throw on drift"
+  posture N9/M4 already established for a live `Setting` read, applied here to a cross-module
+  contract instead of a database row.
+- **`ConfirmDistributionHandler` batches its need read exactly once, right after the lock, and
+  reuses it for both the ownership-check loop and the entitlement-guard loop** - not two separate
+  reads. Since `IBeneficiaryNeedReader` is `AsNoTracking` (no EF identity-map caching across
+  calls), INV-FIX-7a/R10's "read after lock" guarantee only requires the batch read to happen ONCE
+  after `AdvisoryLock.AcquireXactAsync` returns, not that every later use inside the same method
+  re-fetch independently - reusing the dictionary is strictly fewer cross-module round trips for
+  the identical guarantee.
+- **`GetInventoryDashboardHandler` and `GetNeedsFulfilmentReportHandler` both switch to
+  `IBeneficiaryNeedReader.GetActiveAllAsync`**, matching C6's own Phase-0 finding
+  (`GetActivePageAsync` dropped as unused - neither handler ever paged before evaluating every
+  active need). `GetNeedsFulfilmentReportHandler`'s own `caseTypeId` filter now resolves matching
+  beneficiary ids via `IBeneficiaryDirectory.GetIdsByCaseTypeAsync` first, then filters
+  `n => matchingBeneficiaryIds.Contains(n.BeneficiaryId)` in memory - the identical two-step shape
+  Phase 3 already used for `SupplierType` filtering in `PartyReports.cs`.
+- **`StockReturnConfiguration` lost BOTH its now-cross-schema `HasOne<Supplier>()` (already gone
+  since Phase 3) and `HasOne<Beneficiary>()`, and gained an explicit `HasIndex(r => r.BeneficiaryId)`
+  it never had before** - a real, new index, not a preserved FK-convention one:
+  `StockReturnConfiguration` had no explicit index on `BeneficiaryId` prior to this phase (unlike
+  `DistributionConfiguration`/`DistributionItemConfiguration`, whose existing explicit `HasIndex`
+  calls already covered `BeneficiaryId`/`NeedId` before the FK was dropped, so neither needed a new
+  one). Confirmed by grep that `ConfirmReturnHandler` filters `db.StockReturns.Where(r => r.BeneficiaryId == ...)`
+  - the same "index a query actually uses, don't drop it as a side effect" discipline Phase 3
+  established for `ProductBatches`/`StockReceipts`.
+- **A local `BorrowedSettingsPermissions` copy in `Beneficiaries.Contracts`**, identical to
+  Suppliers' none-needed / Inventory's own borrowed-constant shape from N3 - `BeneficiaryLookupEndpoints`
+  gates Social Status/Case Type CRUD on `Settings.View`/`Settings.Update`, and cross-module string
+  reuse (never a `ProjectReference` to pull in `Hr.Contracts`) is the same boundary rule N3 already
+  established.
+- **`BEN_` numbering moved to a Beneficiaries-owned `DocumentNumbering.NextAsync`**, reading
+  `ben.ben_number_seq` (not `inv.*`) via the identical raw-ADO.NET-on-the-ambient-transaction shape
+  as Inventory's own original helper - required adding `using Microsoft.EntityFrameworkCore;`/
+  `using Microsoft.EntityFrameworkCore.Storage;` that a first draft omitted (`DatabaseFacade`/
+  `IDbContextTransaction`'s own extension methods live in those namespaces, not implied by the bare
+  `System.Data.Common` usings a naive copy-paste left behind).
+
+**C1 - dump before touching anything**: `pg_dump -Fc` of the real dev database →
+`docs/split-baseline/pre-phase4.dump` (git-ignored).
+
+**C2 - real-schema diff**: scripted the ORIGINAL scaffolded `InitialBen` (swap-script-restore, same
+method as Phase 3) into `docs/split-baseline/InitialBen.generated.sql`. Built a scratch database
+from a schema-only `pg_dump -s` of the real dev database, applied `SPLITBEN`'s own generated SQL,
+then the scaffolded `InitialBen.generated.sql`. Separately applied the REAL hand-edited
+`SPLITBEN`+`InitialBen` migrations to the actual dev database. `pg_dump -s -n ben` both, stripped
+noise lines, `diff`'d → **`docs/split-baseline/dev_ben_schema.sql` vs. `scratch_ben_schema.sql`,
+re-diffed by hand for this entry**: three explainable differences, none a real schema divergence:
+  - `\restrict`/`\unrestrict` lines carry a random per-dump session token (`pg_dump`'s own lock
+    cookie) - cosmetic, not schema content.
+  - `BeneficiaryNeeds."CancellationReason"` sits at a different column position: the real dev
+    table built it via `N5NeedCancellationReason`'s own later `ALTER TABLE ... ADD COLUMN`, which
+    always appends; the scratch database's fresh `CreateTable` places every column in the model's
+    own declared property order instead. Confirmed by reading `N5NeedCancellationReason.cs`
+    directly, not assumed.
+  - `ben.ben_number_seq` appears only in the real dev dump - the sequence is never part of the EF
+    model (C7's own Phase 0 finding: not column-owned, read purely via raw ADO.NET), so a
+    schema-only dump of a database that never ran `InitialBen`'s own explicit
+    `ALTER SEQUENCE ... SET SCHEMA` naturally has no sequence to show.
+
+  No other lines differ - table shape, columns (ignoring position), indexes and constraints for
+  all four `ben` tables are identical between the real migration and an ordinary from-scratch one.
+
+**C3 - order proof**: restored `pre-phase4.dump` into a scratch database, applied `InitialBen`
+BEFORE `SPLITBEN` (reverse of the documented order) - both succeeded, for the identical structural
+reason as Phase 3 (`InitialBen` only touches the four `ben` tables and the sequence; `SPLITBEN`
+only drops FKs on three OTHER Inventory tables). Downed both in the CORRECT reverse order
+(`InitialBen` down first, then `SPLITBEN` down). **A scripting mistake caught and corrected during
+this proof, not a migration bug**: the first `Down()` script generation used
+`migrations script SPLITBEN <base>`, which bundled Phase 3's own `SPLITSUP` reversal into the same
+script (this scratch database's own history includes both split migrations) - the `SPLITSUP`
+portion failed with `relation "inv.Suppliers" does not exist`, since this isolated Phase-4-only
+scratch never had Suppliers moved back to `inv`. Recognized as an over-broad script range (asking
+`migrations script` to reverse further back than intended), not a real defect; regenerated with the
+narrower `migrations script SPLITBEN SPLITSUP` (stopping exactly at `SPLITSUP`, not continuing past
+it), which applied cleanly. The database's final state was still correct despite the earlier failed
+attempt - `SPLITBEN`'s own down had already committed independently before the `SPLITSUP` portion
+of the over-broad script failed.
+
+**Live proofs against the real dev database, after applying the migrations for real**:
+
+| Check | Result |
+|---|---|
+| `\dt ben.*` | exactly 4 tables (`Beneficiaries`, `BeneficiaryNeeds`, `CaseTypes`, `SocialStatuses`) |
+| `\dt inv.*` | 22 tables (was 26); none named Beneficiary/SocialStatus/CaseType |
+| Remaining constraints named `%Beneficiar%` in `inv` | 0 |
+| C8 cross-schema FK query (`pg_constraint` joined against `pg_class`/`pg_namespace`, `inv`/`sup`/`ben` namespaces differing) | **0 rows** |
+| `ben` row counts | Beneficiaries 3, BeneficiaryNeeds 4, SocialStatuses 1, CaseTypes 1 - data intact |
+| `ben.ben_number_seq` | `last_value` 17 (was 16 at Phase 3's own capture; one further `BEN_` number consumed by this phase's own fixture growth - `BENEFICIARY3`) |
+| `capture.sh` (`post-phase3` baseline vs. `post-phase4`, Beneficiaries now on `/api`) | `beneficiaries.json`, `social-statuses.json`, `case-types.json`, `report-needs-fulfilment.json`, `report-beneficiary-assistance.json`, `report-distributions.json`, `report-aid-value.json`, `permission-catalog.json`, `role-claim-counts.txt`, `row-counts-checksums.txt` all byte-for-byte identical; `dashboard.json` differs in exactly one field, `totalStockValue` (1012.50 → 1187.50) - explained by intervening Stock-value changes from this session's own fixture activity (receipts/adjustments), a field neither module in this phase touches |
+| Permission catalog / role-claim counts | unchanged: 104 total, Admin 104, Storekeeper 31, InventoryManager 65 |
+| Need for an inactive product (fresh throwaway product, deactivated, `POST /api/needs`) | `201 Created` - matches Phase 0's own established finding (no `IsActive` check in `CreateNeedHandler`, only existence via `IProductDirectory`); not a regression |
+| Distribution against an inactive beneficiary - create, then confirm | create: `201` (existence-only check, matching Create's own established shape); confirm: `409 Distribution.BeneficiaryInactive`, Arabic message, matching N7's own FR-DST-004 #1 finding exactly - the check lives at CONFIRM, not create, unchanged by the move |
+
+**Phase 1's three concurrency proofs, repeated against `ben."BeneficiaryNeeds"`** (fixture: `NEED4`,
+a fresh `Monthly` need, `RequiredQuantity=10`, no distributions yet; lock key
+`4775286343341964308`, recomputed via the identical SQL formula against a Guid now living in `ben`
+schema - confirming `BeneficiaryNeedLock.KeyFor`'s derivation is purely a function of the Guid's own
+bytes, schema-agnostic):
+
+| Proof | Setup | Result |
+|---|---|---|
+| Race | two Storekeeper drafts, 6 units each, against `NEED4` (remaining 10), confirmed truly concurrently (backgrounded) | one `204`, one `409 Distribution.EntitlementExceeded` ("4٫000 remaining") - never both `204`, never both `409` |
+| Blocking, `ConfirmDistribution` | `pg_advisory_lock(4775286343341964308)` held for 8s in a raw psql session; a real confirm needing the same key fired 1.5s in | `pg_stat_activity` showed the confirm's backend as `wait_event_type: Lock, wait_event: advisory` running `SELECT pg_advisory_xact_lock($1)` while the lock was held; the confirm returned `204` only after ~6.7s (matching the remaining hold time), not before |
+| Blocking, `UpdateNeed` (`PUT /api/needs/{id}`) | identical setup | identical result: blocked on `Lock/advisory`, `204` after ~6.7s |
+| C5, read after lock | inside one psql transaction: acquire the lock, `UPDATE ben."BeneficiaryNeeds" SET "RequiredQuantity" = 6` (lowering remaining from 4 to 0), hold 6s, commit; a real confirm for a 3-unit line (valid against the PRE-lock remaining of 4) fired 1.5s in | blocked on `Lock/advisory` for ~4.7s, then returned `409 Distribution.EntitlementExceeded` ("0 remaining") - proving it read the freshly-COMMITTED value, not a value cached from before the lock was taken; `RequiredQuantity` restored to 10 afterward via `PUT /api/needs/{id}` |
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx --verify-no-changes`
+both clean.
+
+**Next**: Phase 5 (fresh database bring-up in `SchemaOrder`, frontend grep, an AMS0001 positive
+control on a new-module endpoint, and the CLAUDE.md/PROGRESS.md closing documentation), per the
+plan's own phase ordering. The plan is complete once Phase 5 lands.
+

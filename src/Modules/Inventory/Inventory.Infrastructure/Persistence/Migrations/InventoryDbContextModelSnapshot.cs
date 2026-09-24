@@ -356,150 +356,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.ToTable("ProductBatches", "inv");
                 });
 
-            modelBuilder.Entity("Inventory.Domain.Beneficiaries.Beneficiary", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Address")
-                        .HasMaxLength(300)
-                        .HasColumnType("character varying(300)");
-
-                    b.Property<string>("BeneficiaryNumber")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
-
-                    b.Property<Guid>("CaseTypeId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateOnly?>("DateOfBirth")
-                        .HasColumnType("date");
-
-                    b.Property<string>("FullNameAr")
-                        .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)")
-                        .UseCollation("ar_eg_icu");
-
-                    b.Property<string>("FullNameEn")
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
-
-                    b.Property<int?>("HouseholdSize")
-                        .HasColumnType("integer");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("boolean");
-
-                    b.Property<string>("NationalId")
-                        .HasMaxLength(30)
-                        .HasColumnType("character varying(30)");
-
-                    b.Property<string>("Notes")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
-                    b.Property<string>("Phone")
-                        .HasMaxLength(30)
-                        .HasColumnType("character varying(30)");
-
-                    b.Property<DateOnly>("RegisteredOn")
-                        .HasColumnType("date");
-
-                    b.Property<Guid>("SocialStatusId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime?>("UpdatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<uint>("xmin")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("xid")
-                        .HasColumnName("xmin");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("BeneficiaryNumber")
-                        .IsUnique()
-                        .HasDatabaseName("UX_Beneficiaries_Number");
-
-                    b.HasIndex("CaseTypeId");
-
-                    b.HasIndex("SocialStatusId");
-
-                    b.HasIndex(new[] { "NationalId" }, "IX_Beneficiaries_NationalId_Search");
-
-                    b.HasIndex(new[] { "NationalId" }, "UX_Beneficiaries_NationalId")
-                        .IsUnique()
-                        .HasFilter("\"NationalId\" IS NOT NULL AND \"IsActive\"");
-
-                    b.ToTable("Beneficiaries", "inv");
-                });
-
-            modelBuilder.Entity("Inventory.Domain.Beneficiaries.BeneficiaryNeed", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("BeneficiaryId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("CancellationReason")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateOnly?>("EndDate")
-                        .HasColumnType("date");
-
-                    b.Property<byte>("Frequency")
-                        .HasColumnType("smallint");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("boolean");
-
-                    b.Property<string>("Notes")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
-                    b.Property<Guid>("ProductId")
-                        .HasColumnType("uuid");
-
-                    b.Property<decimal>("RequiredQuantity")
-                        .HasPrecision(18, 3)
-                        .HasColumnType("numeric(18,3)");
-
-                    b.Property<DateOnly>("StartDate")
-                        .HasColumnType("date");
-
-                    b.Property<byte>("Status")
-                        .HasColumnType("smallint");
-
-                    b.Property<DateTime?>("UpdatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<uint>("xmin")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("xid")
-                        .HasColumnName("xmin");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ProductId");
-
-                    b.HasIndex("BeneficiaryId", "ProductId");
-
-                    b.ToTable("BeneficiaryNeeds", "inv");
-                });
-
             modelBuilder.Entity("Inventory.Domain.Distribution.Distribution", b =>
                 {
                     b.Property<Guid>("Id")
@@ -675,41 +531,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.ToTable("DistributionProofFiles", "inv");
                 });
 
-            modelBuilder.Entity("Inventory.Domain.Lookups.CaseType", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("boolean");
-
-                    b.Property<string>("NameAr")
-                        .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)")
-                        .UseCollation("ar_eg_icu");
-
-                    b.Property<string>("NameEn")
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
-
-                    b.Property<DateTime?>("UpdatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<uint>("xmin")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("xid")
-                        .HasColumnName("xmin");
-
-                    b.HasKey("Id");
-
-                    b.ToTable("CaseTypes", "inv");
-                });
-
             modelBuilder.Entity("Inventory.Domain.Lookups.ContributionKind", b =>
                 {
                     b.Property<Guid>("Id")
@@ -786,41 +607,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.HasIndex("ParentCategoryId");
 
                     b.ToTable("ProductCategories", "inv");
-                });
-
-            modelBuilder.Entity("Inventory.Domain.Lookups.SocialStatus", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("boolean");
-
-                    b.Property<string>("NameAr")
-                        .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)")
-                        .UseCollation("ar_eg_icu");
-
-                    b.Property<string>("NameEn")
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
-
-                    b.Property<DateTime?>("UpdatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<uint>("xmin")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("xid")
-                        .HasColumnName("xmin");
-
-                    b.HasKey("Id");
-
-                    b.ToTable("SocialStatuses", "inv");
                 });
 
             modelBuilder.Entity("Inventory.Domain.Lookups.UnitOfMeasure", b =>
@@ -1586,44 +1372,8 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
-            modelBuilder.Entity("Inventory.Domain.Beneficiaries.Beneficiary", b =>
-                {
-                    b.HasOne("Inventory.Domain.Lookups.CaseType", null)
-                        .WithMany()
-                        .HasForeignKey("CaseTypeId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("Inventory.Domain.Lookups.SocialStatus", null)
-                        .WithMany()
-                        .HasForeignKey("SocialStatusId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Inventory.Domain.Beneficiaries.BeneficiaryNeed", b =>
-                {
-                    b.HasOne("Inventory.Domain.Beneficiaries.Beneficiary", null)
-                        .WithMany()
-                        .HasForeignKey("BeneficiaryId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("Inventory.Domain.Products.Product", null)
-                        .WithMany()
-                        .HasForeignKey("ProductId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("Inventory.Domain.Distribution.Distribution", b =>
                 {
-                    b.HasOne("Inventory.Domain.Beneficiaries.Beneficiary", null)
-                        .WithMany()
-                        .HasForeignKey("BeneficiaryId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
                     b.HasOne("Inventory.Domain.Warehouses.Warehouse", null)
                         .WithMany()
                         .HasForeignKey("WarehouseId")
@@ -1644,11 +1394,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasForeignKey("DistributionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
-
-                    b.HasOne("Inventory.Domain.Beneficiaries.BeneficiaryNeed", null)
-                        .WithMany()
-                        .HasForeignKey("NeedId")
-                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Inventory.Domain.Products.Product", null)
                         .WithMany()
@@ -1736,11 +1481,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Inventory.Domain.Returns.StockReturn", b =>
                 {
-                    b.HasOne("Inventory.Domain.Beneficiaries.Beneficiary", null)
-                        .WithMany()
-                        .HasForeignKey("BeneficiaryId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
                     b.HasOne("Inventory.Domain.Distribution.Distribution", null)
                         .WithMany()
                         .HasForeignKey("SourceDistributionId")

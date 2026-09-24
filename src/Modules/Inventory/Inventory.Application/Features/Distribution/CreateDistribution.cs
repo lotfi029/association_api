@@ -1,3 +1,4 @@
+using Beneficiaries.Contracts;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
@@ -6,7 +7,6 @@ using Inventory.Contracts.Distribution;
 using Inventory.Domain.Errors;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
-using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
 namespace Inventory.Application.Features.Distribution;
@@ -23,7 +23,8 @@ internal sealed class CreateDistributionValidator : AbstractValidator<CreateDist
 
 /// <summary>Inventory.Distributions.Create. FR-DST-001: header only, Draft - lines are added
 /// separately. <c>IssuedByEmployeeId</c> is the caller, never a request field.</summary>
-internal sealed class CreateDistributionHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser)
+internal sealed class CreateDistributionHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, IBeneficiaryDirectory beneficiaryDirectory)
     : ICommandHandler<CreateDistributionCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateDistributionCommand command, CancellationToken ct = default)
@@ -34,7 +35,9 @@ internal sealed class CreateDistributionHandler(InventoryDbContext db, IWarehous
             return Result.Failure<Guid>(scope.Error);
         }
 
-        if (!await db.Beneficiaries.AnyAsync(b => b.Id == command.BeneficiaryId, ct))
+        // split-sup-ben Phase 4: Beneficiary now lives in its own module/schema - existence is
+        // checked through IBeneficiaryDirectory rather than a direct db.Beneficiaries query.
+        if ((await beneficiaryDirectory.GetAsync([command.BeneficiaryId], ct)).Count == 0)
         {
             return Result.Failure<Guid>(DistributionErrors.BeneficiaryNotFound);
         }

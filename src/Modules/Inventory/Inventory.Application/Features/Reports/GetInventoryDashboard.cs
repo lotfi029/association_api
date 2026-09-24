@@ -1,3 +1,4 @@
+using Beneficiaries.Contracts;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using Inventory.Contracts;
@@ -21,7 +22,8 @@ namespace Inventory.Application.Features.Reports;
 /// (<c>Features/Distribution/GetDistributions.cs</c>) already document for themselves. First
 /// endpoint of its kind in this codebase - no aggregate-dashboard precedent existed in Hr to
 /// mirror.</summary>
-internal sealed class GetInventoryDashboardHandler(InventoryDbContext db, IWarehouseContext warehouseContext, TimeProvider timeProvider)
+internal sealed class GetInventoryDashboardHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, TimeProvider timeProvider, IBeneficiaryNeedReader needReader)
     : IQueryHandler<GetInventoryDashboardQuery, InventoryDashboard>
 {
     public async Task<Result<InventoryDashboard>> HandleAsync(GetInventoryDashboardQuery query, CancellationToken ct = default)
@@ -58,9 +60,11 @@ internal sealed class GetInventoryDashboardHandler(InventoryDbContext db, IWareh
             .CountAsync(ct);
 
         NeedPeriodAnchor anchor = await InventorySettingsReader.GetEnumAsync(db, Domain.SettingKeys.NeedPeriodAnchor, NeedPeriodAnchor.Calendar, ct);
-        List<Domain.Beneficiaries.BeneficiaryNeed> activeNeeds = await db.BeneficiaryNeeds.AsNoTracking()
-            .Where(n => n.Status == NeedStatus.Active)
-            .ToListAsync(ct);
+
+        // split-sup-ben Phase 4: BeneficiaryNeed now lives in its own module/schema -
+        // IBeneficiaryNeedReader.GetActiveAllAsync() already filters to Active, matching this
+        // handler's own former `Where(n => n.Status == NeedStatus.Active)` exactly.
+        IReadOnlyList<NeedSnapshot> activeNeeds = await needReader.GetActiveAllAsync(ct);
 
         // INV-FIX-5/M7: one grouped query for every active need's own confirmed-distribution
         // history, replacing the previous per-need query inside this loop (N+1 - a real query per
@@ -75,12 +79,24 @@ internal sealed class GetInventoryDashboardHandler(InventoryDbContext db, IWareh
             .ToLookup(x => x.NeedId, x => new Domain.Beneficiaries.ConfirmedDistributionRecord(x.DistributionDate, x.Quantity));
 
         int needsDueThisPeriod = 0;
-        foreach (Domain.Beneficiaries.BeneficiaryNeed need in activeNeeds)
+        foreach (NeedSnapshot need in activeNeeds)
         {
             List<Domain.Beneficiaries.ConfirmedDistributionRecord> history = [.. historyByNeed[need.Id]];
 
+            // NeedSnapshot carries Frequency/Status as strings - parsed back into Inventory's own
+            // internal enum copies (see ConfirmDistributionHandler's own identical comment).
+            if (!EnumInput.TryParseDefined(need.Frequency, out NeedFrequency frequency))
+            {
+                throw new InvalidOperationException($"NeedSnapshot.Frequency '{need.Frequency}' is not a valid NeedFrequency - contract drift.");
+            }
+
+            if (!EnumInput.TryParseDefined(need.Status, out NeedStatus status))
+            {
+                throw new InvalidOperationException($"NeedSnapshot.Status '{need.Status}' is not a valid NeedStatus - contract drift.");
+            }
+
             Domain.Beneficiaries.NeedDueResult? due = Domain.Beneficiaries.NeedDueEvaluator.Evaluate(
-                need.Frequency, need.StartDate, need.EndDate, need.RequiredQuantity, need.Status, anchor, today, history);
+                frequency, need.StartDate, need.EndDate, need.RequiredQuantity, status, anchor, today, history);
 
             if (due is not null && due.Remaining > 0)
             {

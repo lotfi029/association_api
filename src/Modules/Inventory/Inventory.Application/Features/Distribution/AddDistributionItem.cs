@@ -1,10 +1,10 @@
+using Beneficiaries.Contracts;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Distribution;
 using Inventory.Domain.Batches;
-using Inventory.Domain.Beneficiaries;
 using Inventory.Domain.Distribution;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
@@ -35,7 +35,9 @@ internal sealed class AddDistributionItemValidator : AbstractValidator<AddDistri
 /// (active beneficiary/product/warehouse, no future date, proof, entitlement) are confirmation-time
 /// gates (the FR's own framing) and are re-verified fresh in <c>ConfirmDistributionHandler</c>,
 /// not here - state can drift between adding a draft line and confirming.</summary>
-internal sealed class AddDistributionItemHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider)
+internal sealed class AddDistributionItemHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider,
+    IBeneficiaryNeedReader needReader)
     : ICommandHandler<AddDistributionItemCommand, IReadOnlyList<Guid>>
 {
     public async Task<Result<IReadOnlyList<Guid>>> HandleAsync(AddDistributionItemCommand command, CancellationToken ct = default)
@@ -75,7 +77,10 @@ internal sealed class AddDistributionItemHandler(InventoryDbContext db, IWarehou
 
         if (command.NeedId is { } needId)
         {
-            BeneficiaryNeed? need = await db.BeneficiaryNeeds.FirstOrDefaultAsync(n => n.Id == needId, ct);
+            // split-sup-ben Phase 4: BeneficiaryNeed now lives in its own module/schema - read
+            // through IBeneficiaryNeedReader rather than a direct db.BeneficiaryNeeds query.
+            IReadOnlyList<NeedSnapshot> needs = await needReader.GetAsync([needId], ct);
+            NeedSnapshot? need = needs.Count > 0 ? needs[0] : null;
             if (need is null)
             {
                 return Result.Failure<IReadOnlyList<Guid>>(DistributionErrors.NeedNotFound);

@@ -1,10 +1,10 @@
+using Beneficiaries.Contracts;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Outbox;
 using BuildingBlocks.Persistence;
 using FluentValidation;
 using Inventory.Contracts;
-using Inventory.Contracts.Beneficiaries;
 using Inventory.Contracts.Distribution;
 using Inventory.Contracts.Events;
 using Inventory.Domain;
@@ -44,7 +44,9 @@ internal sealed class ConfirmDistributionValidator : AbstractValidator<ConfirmDi
 /// is the session that closes that recorded gap.
 /// </para>
 /// </summary>
-internal sealed class ConfirmDistributionHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider)
+internal sealed class ConfirmDistributionHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider,
+    IBeneficiaryDirectory beneficiaryDirectory, IBeneficiaryNeedReader needReader)
     : ICommandHandler<ConfirmDistributionCommand>
 {
     public async Task<Result> HandleAsync(ConfirmDistributionCommand command, CancellationToken ct = default)
@@ -72,8 +74,11 @@ internal sealed class ConfirmDistributionHandler(InventoryDbContext db, IWarehou
             return Result.Failure(DistributionErrors.NoItems);
         }
 
-        // #1 Beneficiary Active.
-        Beneficiary? beneficiary = await db.Beneficiaries.FirstOrDefaultAsync(b => b.Id == distribution.BeneficiaryId, ct);
+        // #1 Beneficiary Active. split-sup-ben Phase 4: Beneficiary now lives in its own
+        // module/schema - read through IBeneficiaryDirectory rather than a direct
+        // db.Beneficiaries query.
+        IReadOnlyList<BeneficiaryRef> beneficiaries = await beneficiaryDirectory.GetAsync([distribution.BeneficiaryId], ct);
+        BeneficiaryRef? beneficiary = beneficiaries.Count > 0 ? beneficiaries[0] : null;
         if (beneficiary is null)
         {
             return Result.Failure(DistributionErrors.BeneficiaryNotFound);
@@ -130,11 +135,22 @@ internal sealed class ConfirmDistributionHandler(InventoryDbContext db, IWarehou
         // Cancel) take the identical lock from their own module and still block a concurrent
         // confirm. Phase 1 lands this swap while the tables are still in `inv`, so the new lock is
         // proven on its own before anything moves.
-        long[] needLockKeys = [.. items.Where(i => i.NeedId is not null).Select(i => i.NeedId!.Value).Distinct().Select(BeneficiaryNeedLock.KeyFor)];
+        Guid[] distinctNeedIds = [.. items.Where(i => i.NeedId is not null).Select(i => i.NeedId!.Value).Distinct()];
+        long[] needLockKeys = [.. distinctNeedIds.Select(BeneficiaryNeedLock.KeyFor)];
         if (needLockKeys.Length > 0)
         {
             await AdvisoryLock.AcquireXactAsync(db, needLockKeys, ct);
         }
+
+        // split-sup-ben Phase 4: BeneficiaryNeed now lives in its own module/schema. One batch
+        // read through IBeneficiaryNeedReader, right after the lock (not before - C5's own "read
+        // after lock" requirement) and reused below by both the ownership-check loop and the
+        // entitlement guard - IBeneficiaryNeedReader is AsNoTracking, so unlike the old
+        // db.BeneficiaryNeeds identity-map reasoning (R10's own comment above), there is no
+        // caching to reason about: nothing can change any of these needs while this transaction
+        // holds their locks, so one fresh read serves both loops identically to two independent
+        // ones would.
+        var needsById = (await needReader.GetAsync(distinctNeedIds, ct)).ToDictionary(n => n.Id);
 
         // INV-FIX-1/H9/C11: re-check need ownership BEFORE re-allocating or re-verifying stock -
         // UpdateDistributionHeader can change BeneficiaryId after lines (and their NeedId) were
@@ -143,8 +159,7 @@ internal sealed class ConfirmDistributionHandler(InventoryDbContext db, IWarehou
         // need ownership).
         foreach (IGrouping<Guid, Domain.Distribution.DistributionItem> needGroup in items.Where(i => i.NeedId is not null).GroupBy(i => i.NeedId!.Value))
         {
-            BeneficiaryNeed? need = await db.BeneficiaryNeeds.FirstOrDefaultAsync(n => n.Id == needGroup.Key, ct);
-            if (need is null)
+            if (!needsById.TryGetValue(needGroup.Key, out NeedSnapshot? need))
             {
                 return Result.Failure(DistributionErrors.NeedNotFound);
             }
@@ -280,13 +295,29 @@ internal sealed class ConfirmDistributionHandler(InventoryDbContext db, IWarehou
         List<DistributionEntitlementOverridden> overriddenEvents = [];
 
         // INV-FIX-7/R10: the lock itself now runs much earlier - see the comment at this method's
-        // own first need read, right after the proof-of-receipt check.
+        // own first need read, right after the proof-of-receipt check. split-sup-ben Phase 4:
+        // reuses the SAME needsById batch the ownership-check loop above already read (see that
+        // loop's own comment for why a second, independent read is not needed for freshness).
         foreach (IGrouping<Guid, Domain.Distribution.DistributionItem> group in items.Where(i => i.NeedId is not null).GroupBy(i => i.NeedId!.Value))
         {
-            BeneficiaryNeed? need = await db.BeneficiaryNeeds.FirstOrDefaultAsync(n => n.Id == group.Key, ct);
-            if (need is null)
+            if (!needsById.TryGetValue(group.Key, out NeedSnapshot? need))
             {
                 return Result.Failure(DistributionErrors.NeedNotFound);
+            }
+
+            // NeedSnapshot carries Frequency/Status as strings (the contract's own shape - see
+            // IBeneficiaryNeedReader's doc comment) - parsed back into Inventory's own internal
+            // NeedFrequency/NeedStatus enum copies (unchanged, still used solely by
+            // NeedDueEvaluator's own signature, D-SPL-10). A parse failure means the contract has
+            // drifted from what Beneficiaries actually stores - not a user error.
+            if (!EnumInput.TryParseDefined(need.Frequency, out NeedFrequency frequency))
+            {
+                throw new InvalidOperationException($"NeedSnapshot.Frequency '{need.Frequency}' is not a valid NeedFrequency - contract drift.");
+            }
+
+            if (!EnumInput.TryParseDefined(need.Status, out NeedStatus status))
+            {
+                throw new InvalidOperationException($"NeedSnapshot.Status '{need.Status}' is not a valid NeedStatus - contract drift.");
             }
 
             List<ConfirmedDistributionRecord> history = await db.DistributionItems
@@ -296,7 +327,7 @@ internal sealed class ConfirmDistributionHandler(InventoryDbContext db, IWarehou
                 .ToListAsync(ct);
 
             NeedDueResult? due = NeedDueEvaluator.Evaluate(
-                need.Frequency, need.StartDate, need.EndDate, need.RequiredQuantity, need.Status,
+                frequency, need.StartDate, need.EndDate, need.RequiredQuantity, status,
                 anchorMode, distribution.DistributionDate, history);
 
             decimal remaining = due?.Remaining ?? 0;

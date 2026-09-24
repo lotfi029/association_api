@@ -1,6 +1,5 @@
 using BuildingBlocks;
 using Inventory.Domain.Batches;
-using Inventory.Domain.Beneficiaries;
 using Inventory.Domain.Distribution;
 using Inventory.Domain.Products;
 using Microsoft.EntityFrameworkCore;
@@ -20,8 +19,12 @@ internal sealed class DistributionItemConfiguration : IEntityTypeConfiguration<D
         builder.HasOne<Distribution>().WithMany().HasForeignKey(i => i.DistributionId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Product>().WithMany().HasForeignKey(i => i.ProductId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<ProductBatch>().WithMany().HasForeignKey(i => i.BatchId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<BeneficiaryNeed>().WithMany().HasForeignKey(i => i.NeedId).OnDelete(DeleteBehavior.Restrict);
 
+        // split-sup-ben Phase 4/D-SPL-6: NO HasOne<BeneficiaryNeed>() here anymore - BeneficiaryNeed
+        // now lives in its own `ben` schema; NeedId is a bare Guid?, checked via
+        // IBeneficiaryNeedReader where it matters. The SPLITBEN migration drops the FK this
+        // configuration used to declare (`FK_DistributionItems_BeneficiaryNeeds_NeedId`). This
+        // index was already explicit, so it survives the FK's removal unchanged.
         builder.HasIndex(i => i.NeedId);
 
         builder.Property<uint>("xmin").IsRowVersion();

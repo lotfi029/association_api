@@ -2,7 +2,6 @@ using BuildingBlocks.Auditing;
 using BuildingBlocks.Outbox;
 using Inventory.Domain.Adjustments;
 using Inventory.Domain.Batches;
-using Inventory.Domain.Beneficiaries;
 using Inventory.Domain.Distribution;
 using Inventory.Domain.Lookups;
 using Inventory.Domain.Products;
@@ -28,11 +27,18 @@ namespace Inventory.Infrastructure;
 /// both were removed. Cross-module reads go through <c>Suppliers.Contracts.ISupplierDirectory</c>/
 /// <c>ISupplierCatalogue</c> now.
 /// </para>
+/// <para>
+/// <b>split-sup-ben Phase 4:</b> <c>Beneficiaries</c>/<c>BeneficiaryNeeds</c>/<c>SocialStatuses</c>/
+/// <c>CaseTypes</c> moved out the same way, to schema <c>ben</c> (<c>SPLITBEN</c>). Cross-module
+/// reads go through <c>Beneficiaries.Contracts.IBeneficiaryDirectory</c>/
+/// <c>IBeneficiaryNeedReader</c> now. <c>NeedDueEvaluator</c>/<c>NeedDueResult</c>/
+/// <c>ConfirmedDistributionRecord</c>, and Inventory's own internal <c>NeedFrequency</c>/
+/// <c>NeedStatus</c> enum copies, all stay in Inventory unchanged (D-SPL-10 - the entitlement
+/// calculation is Inventory's own domain logic).
+/// </para>
 /// </summary>
 internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> options) : DbContext(options)
 {
-    public DbSet<SocialStatus> SocialStatuses => Set<SocialStatus>();
-    public DbSet<CaseType> CaseTypes => Set<CaseType>();
     public DbSet<UnitOfMeasure> UnitsOfMeasure => Set<UnitOfMeasure>();
     public DbSet<ProductCategory> ProductCategories => Set<ProductCategory>();
     public DbSet<ContributionKind> ContributionKinds => Set<ContributionKind>();
@@ -42,9 +48,6 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
 
     public DbSet<Product> Products => Set<Product>();
     public DbSet<ProductStockLevel> ProductStockLevels => Set<ProductStockLevel>();
-
-    public DbSet<Beneficiary> Beneficiaries => Set<Beneficiary>();
-    public DbSet<BeneficiaryNeed> BeneficiaryNeeds => Set<BeneficiaryNeed>();
 
     public DbSet<ProductBatch> ProductBatches => Set<ProductBatch>();
 

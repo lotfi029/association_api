@@ -1,3 +1,4 @@
+using Beneficiaries.Contracts;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
@@ -48,7 +49,8 @@ internal sealed class CreateReturnValidator : AbstractValidator<CreateReturnComm
 /// </para>
 /// </summary>
 internal sealed class CreateReturnHandler(
-    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, ISupplierDirectory supplierDirectory)
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, ISupplierDirectory supplierDirectory,
+    IBeneficiaryDirectory beneficiaryDirectory)
     : ICommandHandler<CreateReturnCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateReturnCommand command, CancellationToken ct = default)
@@ -75,7 +77,9 @@ internal sealed class CreateReturnHandler(
                 return Result.Failure<Guid>(ReturnErrors.PartyMismatch);
             }
 
-            if (command.BeneficiaryId is not { } beneficiaryId || !await db.Beneficiaries.AnyAsync(b => b.Id == beneficiaryId, ct))
+            // split-sup-ben Phase 4: Beneficiary now lives in its own module/schema - existence is
+            // checked through IBeneficiaryDirectory rather than a direct db.Beneficiaries query.
+            if (command.BeneficiaryId is not { } beneficiaryId || (await beneficiaryDirectory.GetAsync([beneficiaryId], ct)).Count == 0)
             {
                 return Result.Failure<Guid>(ReturnErrors.BeneficiaryNotFound);
             }
