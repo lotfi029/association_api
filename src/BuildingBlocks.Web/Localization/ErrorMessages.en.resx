@@ -637,4 +637,25 @@
   <data name="MealWaste.InsufficientStock" xml:space="preserve">
     <value>The write-off quantity exceeds what is currently remaining in this meal batch.</value>
   </data>
+  <data name="Plan.NotFound" xml:space="preserve">
+    <value>Production plan was not found.</value>
+  </data>
+  <data name="Plan.LineNotFound" xml:space="preserve">
+    <value>Production plan line was not found.</value>
+  </data>
+  <data name="Plan.NotDraft" xml:space="preserve">
+    <value>This plan is not a draft; it can no longer be edited.</value>
+  </data>
+  <data name="Plan.NotApproved" xml:space="preserve">
+    <value>This action requires the plan to be approved first.</value>
+  </data>
+  <data name="Plan.MealNotFound" xml:space="preserve">
+    <value>Meal was not found.</value>
+  </data>
+  <data name="Plan.NoShortages" xml:space="preserve">
+    <value>This plan has no shortages against current kitchen stock; there is nothing to request.</value>
+  </data>
+  <data name="Plan.NothingToGenerate" xml:space="preserve">
+    <value>Every line in this plan already has a live production order; there is nothing to generate.</value>
+  </data>
 </root>

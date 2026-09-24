@@ -6571,3 +6571,58 @@ already declared in K1).
 
 `dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
 --verify-no-changes` both clean.
+
+## kitchen K9 - production planning
+
+`ProductionPlan` (Draft, Approve, manual Close), the requirements view (D-KIT-14's own ceil rule
+summed across every plan line sharing an ingredient), and the two Approved-only actions:
+generating a Draft shortage request (`SourcePlanId` set) and generating Draft production orders
+per plan line (R4's own "regenerate only the cancelled line" shape).
+
+- **`GetProductionPlanRequirementsHandler` is reused by `GenerateShortageRequestHandler` directly**
+  (injected as `IQueryHandler<GetProductionPlanRequirementsQuery, ...>`), rather than duplicating
+  the requirement/availability computation a second time in the command handler - the shortage
+  list a caller sees via the read endpoint and the shortage list the request is actually generated
+  from are guaranteed to be the identical computation, not two copies that could drift.
+- **`GenerateProductionOrdersHandler` needs no duplicate-tracking of its own** - K1's own partial
+  unique index (`ProductionOrders(PlanLineId) WHERE PlanLineId IS NOT NULL AND Status <>
+  Cancelled`) already defines what "a live order for this line" means; the handler just queries
+  which lines currently have one and generates for the rest. Cancelling a generated order is
+  therefore sufficient by itself to make that line eligible again on the next `generate-orders`
+  call - proved live below, not assumed from reading the index definition.
+- **Plans is a genuine third permission shape in this module, not another instance of N8's own
+  asymmetry** - `Kitchen.Plans` has a real, separate `.Update` permission (unlike Issues/Returns/
+  WriteOffs, which reuse `.Create` for line management since they have no `.Update` at all). Line
+  management here is gated on `.Update`; `Close` reuses `.Approve` (the entity's own K1 doc
+  comment: "gated on `Kitchen.Plans.Approve`" - there is no separate Close permission), matching
+  MaterialWriteOff's own "Close is manual" reuse pattern from a different permission instead.
+- **7 new fixed-text `Plan.*` error codes** got entries in both `ErrorMessages.resx` and
+  `.en.resx`; none are parameterized.
+
+**Verified by hand against a live boot, not reasoned** (as Admin - the Cook role holds only
+`Kitchen.Plans.View`, confirmed live with a `403` before switching actors rather than assumed).
+Reused K7's own leftover test data: one product with two real `KitchenStock` lots in the same
+kitchen (one already expired - `10.000` units, expiry `2020-01-01`; one valid, no expiry -
+`44.000` units) and its recipe (`YieldServings: 10`, one ingredient at `QuantityPerYield: 2`).
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Create a Draft plan, add one line for `500` servings, read requirements | `requiredQty: 100.000` (`ceil(500/10) × 2`), `availableQty: 44.000` (the expired 10-unit lot correctly excluded - a wrong inclusion would have read `54.000`), `shortfallQty: 56.000` - all three match a hand calculation exactly |
+| 2 | Approve the plan, generate the shortage request | `204`/`200`; the request's own `sourcePlanId` is the plan's own id; its one line requests exactly `56.000` - the computed shortfall, not a rounded or re-derived value |
+| 3 | Generate production orders for the same plan | `200`, one order created for the plan's one line |
+| 4 | Cancel that order, generate again | `200`, a NEW order created, referencing the SAME `PlanLineId` as the cancelled one (confirmed directly against `kit."ProductionOrders"`: two rows, identical `PlanLineId`, `Status` 3 then 1) |
+| 5 | Generate a third time | `409 Plan.NothingToGenerate` - the line now has a live (Draft) order again |
+| 6 | A second plan, `10` servings against the same `44.000`-unit stock (`requiredQty: 2.000`, `shortfallQty: 0`), approved, generate the shortage request | `409 Plan.NoShortages` |
+| 7 | Close that second (Approved) plan | `204` |
+
+Test data reverted afterward: the Cook's staff assignment removed, system access revoked, the
+reused meal and product both deactivated again, the kitchen deactivated. Every confirmed
+`ProductionPlan`/`MaterialRequest`/`ProductionOrder` row from this session's own proofs stays as a
+real, permanent transactional record. Permission catalog re-verified live at **153** - K9 added
+zero new permission constants (`Kitchen.Plans.*` was already declared in K1).
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean.
+
+**The Kitchen module plan is now feature-complete through K9: K0-K9, K6b, 11 sessions total. K10
+(reports, dashboard, docs, final re-proof) is the only session left.**

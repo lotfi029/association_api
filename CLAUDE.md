@@ -2649,6 +2649,29 @@ so the debt does not spread to the new module.
   (`ASPNETCORE_ENVIRONMENT`/the same config key `LowStockJob`'s own gate reads) rather than relying
   on timing.
 
+### K9 corrections to the plan, made while building it
+
+- **`Kitchen.Plans` is a genuine third permission shape, not another instance of the N8 asymmetry
+  every other document type in this module follows** - Issues/Returns/WriteOffs have no `.Update`
+  permission at all and gate their own line management on `.Create` instead; Plans has a real,
+  separate `.Update`, so this session gates `AddProductionPlanLineHandler`/
+  `RemoveProductionPlanLineHandler`/`UpdateProductionPlanHeaderHandler` on `.Update` specifically,
+  not `.Create`. `CloseProductionPlanHandler` reuses `.Approve` instead (the entity's own K1 doc
+  comment names this explicitly), matching `MaterialWriteOff`'s own "Close reuses a sibling
+  permission" shape from K6, just a different sibling.
+- **`GetProductionPlanRequirementsHandler` is injected directly into
+  `GenerateShortageRequestHandler`, not re-implemented** - the same computation (D-KIT-14's ceil
+  rule summed across every plan line sharing an ingredient, minus stock already expired as of the
+  plan's own `PlanDate`) backs both the read-only requirements view AND the actual shortage
+  request's own line quantities, so there is exactly one implementation a future session could get
+  wrong, not two that could silently drift apart.
+- **`GenerateProductionOrdersHandler` needed no purpose-built "already generated" tracking of its
+  own** - K1's own partial unique index on `ProductionOrders(PlanLineId) WHERE PlanLineId IS NOT
+  NULL AND Status <> Cancelled` (R4, named in the plan from the start) already IS that tracking; the
+  handler only needs to query which lines currently have a live order and generate for the rest.
+  Cancelling a generated order was proved live to be sufficient, on its own, to make that line
+  eligible for regeneration on the very next call - no extra state to reset anywhere.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

@@ -648,4 +648,25 @@
   <data name="MealWaste.InsufficientStock" xml:space="preserve">
     <value>كمية الإهلاك تتجاوز الكمية المتبقية الحالية في هذه الدفعة.</value>
   </data>
+  <data name="Plan.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على خطة الإنتاج.</value>
+  </data>
+  <data name="Plan.LineNotFound" xml:space="preserve">
+    <value>لم يتم العثور على بند خطة الإنتاج.</value>
+  </data>
+  <data name="Plan.NotDraft" xml:space="preserve">
+    <value>هذه الخطة ليست مسودة؛ لا يمكن تعديلها بعد الآن.</value>
+  </data>
+  <data name="Plan.NotApproved" xml:space="preserve">
+    <value>يتطلب هذا الإجراء اعتماد الخطة أولاً.</value>
+  </data>
+  <data name="Plan.MealNotFound" xml:space="preserve">
+    <value>لم يتم العثور على الوجبة.</value>
+  </data>
+  <data name="Plan.NoShortages" xml:space="preserve">
+    <value>لا يوجد نقص في هذه الخطة مقارنة برصيد المطبخ الحالي؛ لا يوجد ما يستدعي الطلب.</value>
+  </data>
+  <data name="Plan.NothingToGenerate" xml:space="preserve">
+    <value>كل بند في هذه الخطة لديه بالفعل أمر إنتاج قائم؛ لا يوجد ما يستدعي التوليد.</value>
+  </data>
 </root>
