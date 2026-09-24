@@ -4045,6 +4045,93 @@ in the permission catalog (103) - N9 added zero new `InventoryPermissions` const
   the contract level (a doc comment on the record itself), not silently absent.** A future session
   extending one of these four reports should read that comment before assuming the omission was
   an oversight to "fix."
+- **D-INV-005 (owner decision D1, INV-FIX-2) - an implicit batch (ADR-INV-003, for an untracked
+  product) keys on `(ProductId, SupplierId, UnitValue)`, not `ProductId` alone.** Before this,
+  every untracked product had exactly one implicit batch regardless of donor or value, which made
+  §2.7's own supplier filter silently drop every untracked product and made the aid-value report
+  unable to value what it couldn't attribute. Two donors giving the same untracked product now get
+  two distinct implicit batches.
+- **D-INV-006 (owner decision D2, INV-FIX-1) - `Inventory.Stock.ViewAllWarehouses` stays read-only;
+  a cross-warehouse WRITE needs the new, separate `Inventory.Warehouses.OperateAll`
+  (`ImpliedBy: "Stock.ViewAllWarehouses"`, so holding it also grants the read).** A keeper who can
+  see every warehouse's stock for reporting purposes should not, by that fact alone, also be able
+  to confirm a distribution or adjustment in a warehouse they don't keep -
+  `WarehouseScopeGuard.EnsureWarehouseWritableAsync` (new) checks `OperateAll`, never
+  `ViewAllWarehouses`, for every write handler; the by-id reads keep the read-only permission.
+- **D-INV-007 (owner decision D3, INV-FIX-3) - of the ~42 integration events the original plan
+  named across the whole Inventory module, only two are actually implemented:
+  `StockReceived` and `DistributionEntitlementOverridden`.** Building a consumer-less event on spec
+  alone, rather than against a real subscriber, is exactly what N7's own `LeaveBalanceRecalculated`
+  precedent already argued against. The other ~40 are deferred, not silently dropped - see the
+  deferred-events list below, named against the WBF source file each would have come from.
+- **D-INV-008 (owner decision D4, INV-FIX-1) - the Inventory roles (`Storekeeper`,
+  `InventoryManager`) are seeded exactly once, via a versioned marker
+  (`Seed.InventoryRolesV1`/`V2` rows in `hr.Settings`, category `Seed`), not re-asserted on every
+  boot the way `RoleClaimSeeder`'s own default permission lists are.** An admin who has since
+  edited either role's claims through the roles API keeps that edit across restarts - the opposite
+  of `RoleClaimSeeder`'s own documented "add what's missing" behavior (H6's own recorded finding),
+  a deliberate difference: these two roles are provisioned once as a starting point, not
+  continuously re-asserted as a fixed default the way HR's own three system roles are.
+
+### Deferred integration events (owner decision D3)
+
+**Grepped from the real WBF source** (`D:\Freelance\Association\repos\WBF`), not guessed - WBF has
+its own genuine, repo-wide `IIntegrationEvent`/`IEventBus` mechanism (`src/Ams.Shared/Contracts/`),
+with every Inventory-domain event declared as its own file under
+`src/Modules/Inventory/Inventory.Contracts/Events/` and published inline from the owning service
+method (no MediatR/domain-event-collection layer there - a direct `events.PublishAsync(...)` call
+inside the same method that performs the write). WBF names 42 events in this domain; this port
+implements exactly 2 (`StockReceived`, `DistributionEntitlementOverridden` - both real WBF names,
+confirmed, not coincidentally matching), leaving 40 deferred, matching D3's own count exactly.
+**Two corrections to what a first guess would assume:** WBF has no `ContributionKind` concept
+anywhere (a repo-wide grep found zero hits - this port's own `ContributionKind` entity is not a
+literal port of anything in WBF, so there is no source event to defer for it); and WBF's own
+Settings events live in the Notification module (`GeneralSettingsService.cs`), not Inventory, so
+there is no `InventorySettingChanged`-shaped source event either. Both were wrongly assumed to
+exist in an earlier draft of this table and are correctly absent here.
+
+| Event (deferred) | Real WBF publisher | Real WBF file (relative to WBF repo root) |
+|---|---|---|
+| `WarehouseCreated` | `WarehouseAdminService` | `src/Modules/Inventory/Inventory.Infrastructure/Warehouses/WarehouseAdminService.cs` |
+| `WarehouseUpdated` | `WarehouseAdminService` | same file |
+| `WarehouseStatusChanged` | `WarehouseAdminService` | same file |
+| `WarehouseKeeperAssigned` | `WarehouseAdminService` | same file |
+| `WarehouseKeeperRemoved` | `WarehouseAdminService` | same file |
+| `ProductCreated` | `ProductService` | `src/Modules/Inventory/Inventory.Infrastructure/Products/ProductService.cs` |
+| `ProductUpdated` | `ProductService` | same file |
+| `ProductStatusChanged` | `ProductService` | same file |
+| `MinimumStockLevelChanged` | `ProductService` | same file |
+| `SupplierCreated` | `SupplierService` | `src/Modules/Inventory/Inventory.Infrastructure/Suppliers/SupplierService.cs` |
+| `SupplierUpdated` | `SupplierService` | same file |
+| `SupplierStatusChanged` | `SupplierService` | same file |
+| `SupplierProductLinked` | `SupplierService` (WBF has no separate supplier-product service) | same file |
+| `SupplierProductUnlinked` | `SupplierService` | same file |
+| `SupplierPreferredChanged` | `SupplierService` | same file |
+| `BeneficiaryCreated` | `BeneficiaryService` | `src/Modules/Inventory/Inventory.Infrastructure/Beneficiaries/BeneficiaryService.cs` |
+| `BeneficiaryUpdated` | `BeneficiaryService` (raised from two distinct update paths) | same file |
+| `BeneficiaryStatusChanged` | `BeneficiaryService` | same file |
+| `NeedCreated` | `NeedService` | `src/Modules/Inventory/Inventory.Infrastructure/Needs/NeedService.cs` |
+| `NeedUpdated` | `NeedService` | same file |
+| `NeedCancelled` | `NeedService` | same file |
+| `NeedStatusChanged` | `NeedService` | same file |
+| `StockReceiptCancelled` | `ReceiptService` | `src/Modules/Inventory/Inventory.Infrastructure/Receiving/ReceiptService.cs` |
+| `DistributionConfirmed` | `DistributionService` | `src/Modules/Inventory/Inventory.Infrastructure/Distributions/DistributionService.cs` |
+| `DistributionCancelled` | `DistributionService` | same file |
+| `DistributionProofAttached` | `DistributionService` | same file |
+| `DistributionProofRemoved` | `DistributionService` | same file |
+| `StockDispatched` | `TransferService` | `src/Modules/Inventory/Inventory.Infrastructure/Transfers/TransferService.cs` |
+| `StockTransferReceived` | `TransferService` | same file |
+| `StockTransferCancelled` | `TransferService` | same file |
+| `TransferDiscrepancyRecorded` | `TransferService` | same file |
+| `StockReturned` | `ReturnService` | `src/Modules/Inventory/Inventory.Infrastructure/Returns/ReturnService.cs` |
+| `StockReturnCancelled` | `ReturnService` | same file |
+| `StockAdjusted` | `AdjustmentService` | `src/Modules/Inventory/Inventory.Infrastructure/Adjustments/AdjustmentService.cs` |
+| `AdjustmentConfirmed` | `AdjustmentService` | same file |
+| `LowStockReached` | `LowStockJob` (background job, not an inline service call) | `src/Ams.DeviceSync/Jobs/LowStockJob.cs` |
+| `StockExpiringSoon` | `ExpiryAlertJob` | `src/Ams.DeviceSync/Jobs/ExpiryAlertJob.cs` |
+| `StockExpired` | `ExpiryAlertJob` | same file |
+| `BatchAllocationOverridden` | **not raised anywhere even in WBF itself** - declared for a future "override FEFO" UI screen that doesn't exist yet there either, per that file's own doc comment | `src/Modules/Inventory/Inventory.Contracts/Events/BatchAllocationOverridden.cs` |
+| `InsufficientStockAttempted` | **not raised anywhere even in WBF itself** - insufficient stock is only ever a `Result.Failure` return value there too, never a published event | `src/Modules/Inventory/Inventory.Contracts/Events/InsufficientStockAttempted.cs` |
 
 **The Inventory module plan is complete: N0-N9, 10 sessions total.**
 
@@ -4487,4 +4574,50 @@ place - consolidated cleanup happens once, immediately before Phase 6's own docu
 the final wrap-up. Permission catalog unchanged at 104 - INV-FIX-5 added zero new permission
 constants (`Inventory.Transactions.View`/`Inventory.Batches.View`/`Inventory.Reports.Export` were
 all already declared in N0, simply unused server-side until this session).
+
+## INV-FIX-6 - docs, counts, consolidated cleanup (Phase 6, final)
+
+Every number below was re-verified against the live database/API immediately before writing this
+entry, not carried forward from an earlier phase's own count.
+
+- **Counts**: `\dt inv.*` → 28 tables; `information_schema.sequences` → 7 (`ben_number_seq`,
+  `sku_number_seq`, `rcv_number_seq`, `dst_number_seq`, `ret_number_seq`, `trf_number_seq`,
+  `adj_number_seq`); `GET /api/permissions/catalog` → 104 total (66 Inventory + 27 HR + 9 Identity +
+  2 Settings); role claim counts direct from `hr."AspNetRoleClaims"` → Admin 104, Storekeeper 31,
+  InventoryManager 65, HR 27, Manager 7, Employee 3; resx entry count (both files, confirmed
+  identical key sets) → 127 (107 before INV-FIX-5's own +20).
+- **Decision ledger**: D-INV-005 through D-INV-008 (owner decisions D1-D4) and the 40-event
+  deferred-events table, grepped from the real WBF source and corrected against two wrong
+  assumptions an earlier draft of this table made (no `ContributionKind` concept exists anywhere in
+  WBF; WBF's own Settings events live in the Notification module, not Inventory) - see the
+  `## Decision ledger` section above.
+- **"Plan complete"**: `CLAUDE.md`'s own INV-FIX-0 correction ("do not read 'the plan is complete'
+  above as still true until those phases land") is now restated with evidence in that same file,
+  rather than left as an open caveat - all six phases (0-5) are each their own commit, and every
+  finding in every phase was verified against a live boot, not reasoned about.
+- **Consolidated test-data cleanup** (deferred across all five phases to be done once, here): every
+  Inventory business table emptied via one transaction (`DistributionProofFiles` → `DistributionItems`
+  → `Distributions` → `StockReturnItems` → `StockReturns` → `StockAdjustmentItems` →
+  `StockAdjustments` → `StockTransferItems` → `StockTransfers` → `StockReceiptItems` → `Stock` →
+  `StockTransactions` (`TRUNCATE`, trigger disabled for the statement via `ALTER TABLE ... DISABLE
+  TRIGGER USER`, re-enabled immediately after - M11's own documented cleanup shape) →
+  `ProductBatches` → `StockReceipts` → `BeneficiaryNeeds` → `Beneficiaries` → `SupplierProducts` →
+  `WarehouseKeepers` → `Products` → `Suppliers` → `ProductCategories` → `UnitsOfMeasure` →
+  `Warehouses`), confirmed empty afterward by querying every one of `inv`'s 28 tables directly - the
+  two permanent seed tables (`ContributionKinds`: 3, `Settings`: 7) untouched. The two test
+  employees this remediation created (`fix3.tester@example.com`, `fix5.tester@example.com`) had
+  their system access revoked via the real API (`POST .../access/revoke`, `204` both times) rather
+  than hard-deleted - BR-007 gives no hard-delete path for `Employee`, matching every prior
+  session's own convention. Test upload files this session created were removed from disk (one HR
+  profile image, one Inventory distribution proof); pre-existing upload files from sessions before
+  this remediation were left untouched, not assumed to be mine to clean.
+- **Final verification, after cleanup**: `dotnet build Ams.Modular.slnx -warnaserror` and
+  `dotnet format Ams.Modular.slnx --verify-no-changes` both clean; `/health` returns `Healthy`;
+  the permission catalog and role-claim counts above were read AFTER the cleanup transaction
+  committed, confirming the cleanup touched no seeded/permanent data.
+
+**The full INV-FIX-0 through INV-FIX-5 remediation is complete: 6 phases, 6 commits, every finding
+from the original review (7 blockers, 9 high-severity, 14 medium) addressed in a named phase above,
+two items explicitly disclosed as not closed (the pre-existing ~56-code HR resx gap; the adjustment
+report's own missing quantity column) rather than silently dropped.**
 

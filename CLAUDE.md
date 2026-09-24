@@ -1684,6 +1684,23 @@ below. Remediation runs as INV-FIX-0 through INV-FIX-5, worked in order; see PRO
 INV-FIX entries for what has actually been proved, phase by phase. Do not read "the plan is
 complete" above as still true until those phases land.
 
+**Correction, Phase 6 (final): all six phases have now landed, with evidence, not asserted.**
+INV-FIX-0 through INV-FIX-5 are each committed separately (one commit per phase, per the
+remediation's own ground rules), and every finding in every phase was verified against a live
+boot - `\dt inv.*` (28 tables), the sequence catalog (7), and `GET /api/permissions/catalog` (66
+Inventory + 27 HR + 9 Identity + 2 Settings = 104 total; Admin 104 role claims, Storekeeper 31,
+InventoryManager 65) all confirmed directly against the running database and API immediately
+before this correction was written, not carried forward from an earlier session's own count. The
+review's own 7 blockers, 9 high-severity findings and 14 medium ones are each addressed in a named
+phase above (B1-B7 in Phase 1, H1-H9 across Phases 1-5, M1-M14 across Phases 2-5) - see this
+file's own INV-FIX-1 through INV-FIX-5 sections for which phase closed which finding, and
+PROGRESS.md's matching entries for the live proof of each. Two items were explicitly NOT closed,
+disclosed rather than silently dropped: the pre-existing ~56-code HR resx gap INV-FIX-5's own audit
+surfaced (out of this remediation's own Inventory scope) and the adjustment report's own missing
+quantity column (INV-FIX-3's own finding, still true - "the adjustment report shows the loss
+quantity" is verifiable only against the database directly, not through that report's own JSON
+shape).
+
 ## INV-FIX-0 - merge FIX-5 through FIX-9, and the AMS0002 ceiling
 
 `inventory-n0` branched from `master` before `fix-5-through-9-post-fix4-review` was merged there,
@@ -2041,6 +2058,25 @@ INV-FIX-5 entry.
   made no code change here; confirmed correct by reading the unmodified file, not by a fresh live
   test (the identical behavior was already live-proven in INV-FIX-1 and again in Phase 4's own M9
   proof pass).
+
+## Known decisions from the INV-FIX-0..5 remediation - do not "fix" them
+
+A consolidated pointer list (Phase 6) - each was already recorded in full where it was decided;
+this only gathers the pointers so a future session doesn't rediscover any of them as a surprise.
+
+| Decision | Where it was actually decided |
+|---|---|
+| `inv` schema tables are PascalCase, not snake_case (unlike the plan document's own illustrative snake_case example) | N1's own corrections section, this file |
+| The AMS0002 handler-class suppression ceiling (8) is enforced PER MODULE, not solution-wide - Hr 5, Inventory 6 as of INV-FIX-0 | INV-FIX-0/C10, this file |
+| Non-handler-helper AMS0002 suppressions are a closed, named list per module (Hr: 4 classes; Inventory: 4 classes), not a count | FIX-5's own section (Hr) and INV-FIX-0 (Inventory), this file |
+| `Inventory.Stock.ViewAllWarehouses` (read) and `Inventory.Warehouses.OperateAll` (write) are deliberately two separate permissions, not one | D-INV-006, `PROGRESS.md` |
+| An implicit batch keys on `(ProductId, SupplierId, UnitValue)`, not `ProductId` alone | D-INV-005, `PROGRESS.md` |
+| Only 2 of WBF's 42 real Inventory integration events are implemented; the other 40 are deferred, not forgotten | D-INV-007, `PROGRESS.md`'s own deferred-events table |
+| The Inventory roles are seeded once (a versioned marker), never re-asserted like HR's system roles | D-INV-008, `PROGRESS.md` |
+| `Setting` is `IAuditable` in Inventory but NOT in Hr - a deliberate asymmetry, not an inconsistency to reconcile | INV-FIX-5/M2, this file |
+| `Inventory.Reports.Export` is enforced server-side (INV-FIX-5/H6) - the opposite of N9's own original "frontend-only gate" framing, which is now stale and should not be treated as still true | INV-FIX-5, this file |
+| A ~56-code HR resx gap (`Auth`/`Employee`/`Department`/`Role`/`Permission`/`JobTitle`/`ContractType`) is a real, disclosed, DELIBERATELY UNFIXED finding from INV-FIX-5's own resx audit - not missed, not silently ignored | INV-FIX-5, this file |
+| The adjustment report (`GetAdjustmentReportQuery`) still has no quantity/difference column - a real, disclosed gap from INV-FIX-3, not closed by any later phase | INV-FIX-3, this file |
 
 ## Commands
 
