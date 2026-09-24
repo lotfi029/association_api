@@ -445,4 +445,28 @@
   <data name="Meal.IngredientNotFound" xml:space="preserve">
     <value>Recipe ingredient was not found.</value>
   </data>
+  <data name="Request.NotFound" xml:space="preserve">
+    <value>Material request was not found.</value>
+  </data>
+  <data name="Request.LineNotFound" xml:space="preserve">
+    <value>Material request line was not found.</value>
+  </data>
+  <data name="Request.NotDraft" xml:space="preserve">
+    <value>This action is only allowed while the request is Draft.</value>
+  </data>
+  <data name="Request.NoItems" xml:space="preserve">
+    <value>A material request must have at least one line before it can be submitted.</value>
+  </data>
+  <data name="Request.NotSubmitted" xml:space="preserve">
+    <value>This action is only allowed while the request is Submitted.</value>
+  </data>
+  <data name="Request.NotPartiallyIssued" xml:space="preserve">
+    <value>A request can only be closed while it is PartiallyIssued.</value>
+  </data>
+  <data name="Request.ProductNotFound" xml:space="preserve">
+    <value>Product was not found.</value>
+  </data>
+  <data name="Request.QuantityMustBeInteger" xml:space="preserve">
+    <value>This product's unit does not allow fractional quantities.</value>
+  </data>
 </root>

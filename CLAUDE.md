@@ -2462,6 +2462,35 @@ so the debt does not spread to the new module.
   entries until this session** - K2 introduced them but K3 is where the module's first resx sweep
   happened; recorded here rather than silently treated as if K2 had already done it.
 
+### K4 corrections to the plan, made while building it
+
+- **`KitchenRequestReader`'s two AMS0002 suppressions are per-method, not class-wide, and this was
+  a deliberate choice, not the default shape.** A first draft wrote one pragma wrapping the whole
+  class; self-corrected before commit, because this file's own post-FIX-9 review already named a
+  class-wide pragma as "the exact 'quiet zone' shape FIX-5 exists to close" (a future third method
+  on the class would be silently exempted too) when it found `AccessRails`' original pragma written
+  that way. `KitchenRequestReader` goes straight to two separate `#pragma warning disable/restore
+  AMS0002` blocks, one per method, matching every suppression added since FIX-5. Kitchen's
+  non-handler-helper list is now 2 classes: `KitchenScopeExtensions` (K2, the `MealTransaction`
+  overload only) and `KitchenRequestReader` (K4, both methods).
+- **A KitchenManager has no automatic org-wide kitchen visibility, confirmed live rather than
+  assumed from D-KIT-22's own text.** D-KIT-22 deliberately excludes `Kitchens.ViewAll`/
+  `Kitchens.OperateAll` from the role (39 claims, not 41) - the direct consequence, proved in this
+  session, is that `KitchenScopeGuard.EnsureKitchenWritableAsync` returns `Kitchen.NotFound` for a
+  KitchenManager who is not individually staffed on the target kitchen, exactly as it would for a
+  Cook. Unlike a Storekeeper (who can hold `Inventory.Stock.ViewAllWarehouses` and see every
+  warehouse without a keeper assignment), there is no equivalent all-kitchens grant on this role by
+  design - a KitchenManager must be staffed on a kitchen like anyone else to act inside it. Not a
+  bug found and left alone; a design property this session verified rather than took on faith.
+- **`RemoveMaterialRequestLine` hard-deletes the line row - a genuine BR-007 exception, the same
+  class as N6's Draft receipt line and SEC-2/H5's override reset.** A Draft request line has moved
+  no stock and records no business fact yet; nothing is lost by removing it outright rather than
+  soft-deleting a row a caller would never want to see again.
+- **`CloseMaterialRequest` reuses `Kitchen.MaterialRequests.Cancel` rather than declaring a new
+  permission** - D-KIT-20's own text ("gated on `MaterialRequests.Cancel`") is followed literally;
+  there is no separate `MaterialRequests.Close` constant anywhere in the K1 catalog, confirmed
+  before writing the handler rather than assumed from the plan's own phrasing.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

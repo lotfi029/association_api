@@ -29,6 +29,7 @@ internal sealed class KitchenModule : IModule
         // another module's own write-time checks (mirrors Inventory's ProductDirectory).
         services.AddScoped<IKitchenContext, KitchenContext>();
         services.AddScoped<IKitchenDirectory, KitchenDirectory>();
+        services.AddScoped<IKitchenRequestReader, KitchenRequestReader>();
 
         services.AddModuleCqrs<KitchenDbContext>(Assembly.Load("Kitchen.Application"));
 

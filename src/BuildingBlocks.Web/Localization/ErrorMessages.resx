@@ -456,4 +456,28 @@
   <data name="Meal.IngredientNotFound" xml:space="preserve">
     <value>لم يتم العثور على مكوّن الوصفة.</value>
   </data>
+  <data name="Request.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على طلب المواد.</value>
+  </data>
+  <data name="Request.LineNotFound" xml:space="preserve">
+    <value>لم يتم العثور على بند طلب المواد.</value>
+  </data>
+  <data name="Request.NotDraft" xml:space="preserve">
+    <value>هذا الإجراء متاح فقط أثناء كون الطلب مسودة.</value>
+  </data>
+  <data name="Request.NoItems" xml:space="preserve">
+    <value>يجب أن يحتوي طلب المواد على بند واحد على الأقل قبل تقديمه.</value>
+  </data>
+  <data name="Request.NotSubmitted" xml:space="preserve">
+    <value>هذا الإجراء متاح فقط أثناء كون الطلب مُقدَّمًا.</value>
+  </data>
+  <data name="Request.NotPartiallyIssued" xml:space="preserve">
+    <value>لا يمكن إغلاق الطلب إلا أثناء كونه مصروفًا جزئيًا.</value>
+  </data>
+  <data name="Request.ProductNotFound" xml:space="preserve">
+    <value>لم يتم العثور على الصنف.</value>
+  </data>
+  <data name="Request.QuantityMustBeInteger" xml:space="preserve">
+    <value>وحدة هذا الصنف لا تسمح بكميات كسرية.</value>
+  </data>
 </root>

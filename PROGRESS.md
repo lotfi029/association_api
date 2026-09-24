@@ -6146,3 +6146,88 @@ meal) deactivated via the real endpoints just built afterward.
 
 `dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
 --verify-no-changes` both clean.
+
+## kitchen K4 - material requests, `IKitchenRequestReader`, Inventory's open list
+
+The material-request lifecycle (Draft create/add-line/remove-line, Submit, Cancel, Close, Reject),
+`Kitchen.Contracts.IKitchenRequestReader` (K0 disagreement 7's own cross-kitchen picker), and
+`GET /api/inventory/kitchen-requests` on the Inventory side.
+
+- **`Kitchen.Application/Features/Requests/`** - 9 handlers: `CreateMaterialRequest` (kitchen-
+  writable-scoped, `KMR_` numbering via K3's `DocumentNumbering`), `AddMaterialRequestLine`/
+  `RemoveMaterialRequestLine` (Draft-only, the H8/N6 fetch-then-`EnsureKitchenWritableAsync`
+  pattern; `RemoveMaterialRequestLine` is a genuine BR-007 exception - a Draft line has moved no
+  stock and records no business fact yet, the identical reasoning already used for N6's Draft
+  receipt line and SEC-2/H5's override reset), `SubmitMaterialRequest` (Draft → Submitted, needs
+  ≥1 line), `CancelMaterialRequest` (Submitted-only - by definition nothing has been issued, since
+  the first issuance moves a request straight to PartiallyIssued and never leaves it Submitted),
+  `CloseMaterialRequest` (PartiallyIssued-only, gated on `MaterialRequests.Cancel` per D-KIT-20 -
+  there is no separate Close permission), `RejectMaterialRequest` (Submitted-only, unscoped -
+  K0 disagreement 7, Kitchen's 3rd handler-class AMS0002 pragma), and `GetMaterialRequests`/
+  `GetMaterialRequest` (kitchen-scoped, the N6 read-path convention: `ApplyKitchenScope(...)
+  .Where(id == ...)` directly, never `KitchenScopeGuard` for a read).
+- **`KitchenRequestReader`** (`Kitchen.Infrastructure`) implements `IKitchenRequestReader` for
+  Inventory's own K5 handlers to consume later - `GetAsync(ids)` and `GetOpenPageAsync` (open =
+  Submitted or PartiallyIssued), both deliberately unscoped (Inventory sees every kitchen's open
+  requests, the same org-wide shape as `AccessRails`/`WarehouseScopeExtensions.ApplySupplierFilter`
+  already established). Both methods read `DbSet<MaterialRequest>` with no scope call, which the
+  FIX-5-shaped widened AMS0002 correctly flagged - fixed with **two separate per-method pragmas**,
+  not one class-wide pragma: CLAUDE.md's own post-FIX-9 review already criticized `AccessRails`'
+  original class-wide pragma as the exact "quiet zone" shape FIX-5 exists to close (a third method
+  added to the class later would be silently exempted too), so this session went straight to the
+  per-method shape rather than repeating that mistake. Kitchen's non-handler-helper suppression
+  list is now 2 classes (`KitchenScopeExtensions` from K2, `KitchenRequestReader` from K4).
+- **`Inventory.Application/Features/KitchenRequests/GetOpenKitchenRequests.cs`** - a thin handler
+  over `IKitchenRequestReader.GetOpenPageAsync`, projecting into Inventory's own
+  `OpenKitchenRequestPage`/`Item`/`Line` contracts (`Inventory.Contracts/KitchenRequests/`) - only
+  `Inventory.Contracts` types are public from this module's own side, even though the data
+  originates from `Kitchen.Contracts`. `Inventory.Application.csproj` gained a
+  `ProjectReference` to `Kitchen.Contracts` (Contracts-only, the same reasoning already used for
+  the Suppliers/Beneficiaries references in the same file). `GET /api/inventory/kitchen-requests`
+  is gated on `Inventory.KitchenIssues.View`.
+- **8 new fixed-text `Request.*` error codes** (`NotFound`, `LineNotFound`, `NotDraft`, `NoItems`,
+  `NotSubmitted`, `NotPartiallyIssued`, `ProductNotFound`, `QuantityMustBeInteger`) got entries in
+  both `ErrorMessages.resx` and `.en.resx` - none are parameterized.
+
+**Verified by hand against a live boot, not reasoned.** Test data: two kitchens
+(`KPROOF-K4 Kitchen A`/`B`), a Cook re-staffed on kitchen A (the K2 `KPROOF Cook Test` employee,
+access re-granted then re-revoked at cleanup), and a fresh `KPROOF K4 Manager` employee granted
+the `KitchenManager` role and staffed on kitchen A for this session only (deactivated/access-
+revoked afterward, the employee record itself kept per BR-007). The `KitchenManager` JWT's own
+`permissions` claim was decoded and counted before anything else: **exactly 39** `Kitchen.*`
+entries, correctly missing `Kitchens.AssignStaff`/`Kitchens.ViewAll`/`Kitchens.OperateAll`/
+`MaterialRequests.Reject` - D-KIT-22 confirmed against the real seeded claims, not just the
+seeder's own source.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Cook creates a request for kitchen A, adds a line (`RequestedQty: 5`), submits | `201`/`201`/`204`; `KMR_000001`, `Status: Submitted` |
+| 2 | Admin rejects it with a reason | `204` |
+| 3 | Admin rejects the same (now Rejected) request again | `409 Request.NotSubmitted` - Reject only ever succeeds from Submitted |
+| 4 | KitchenManager attempts Reject on a Submitted request | **`403`** - D-KIT-22's own exclusion, not merely declared |
+| 5 | Cook creates a second request for kitchen A, submits (`KMR_000002`) | `Status: Submitted` |
+| 6 | `GET /api/inventory/kitchen-requests` as Admin | exactly **1** item - `KMR_000002` only; the Rejected `KMR_000001` correctly excluded |
+| 7 | Simulated a partial issuance via direct SQL (no real issue flow until K5): `IssuedQty: 1` on the one line, header `Status → PartiallyIssued` | - |
+| 8 | KitchenManager attempts Cancel on the now-PartiallyIssued request | `409 Request.NotSubmitted` - refused, matching "Cancel after an issue" exactly |
+| 9 | KitchenManager Closes the same PartiallyIssued request | `204`, `Status: Closed` |
+| 10 | `GET /api/inventory/kitchen-requests` again | `{"items":[],"totalCount":0}` - Closed drops out of the open list too, not just Rejected |
+| 11 | Admin creates a request for kitchen B; Cook (staffed only on A) `GET`s it by id | `404 Request.NotFound` - kitchen scope holds, never `403` |
+| 12 | Cook lists requests with no kitchen filter | only kitchen A's two rows returned (`KMR_000001` Rejected, `KMR_000002` Closed) - kitchen B's request never appears |
+| 13 | Submit a Draft request with zero lines | `409 Request.NoItems` |
+| 14 | Add a `2.5`-quantity line against a product whose unit has `AllowsFractions: false` | `400 Request.QuantityMustBeInteger` |
+
+Note on step 4/8/9: the `KitchenManager` test employee needed an explicit staff assignment on
+kitchen A before any of these calls would resolve past `Kitchen.NotFound` - D-KIT-22 deliberately
+excludes `Kitchens.ViewAll`/`OperateAll` from this role, so unlike a Storekeeper's relationship to
+a warehouse, a KitchenManager has no automatic org-wide kitchen visibility; they must be staffed on
+a kitchen exactly like a Cook to act within it. Not a bug, a direct consequence of the owner's own
+D-KIT-22 exclusion list, confirmed live rather than assumed.
+
+Test data reverted afterward: both kitchens deactivated via `PUT /api/kitchens/{id}/active`, both
+staff assignments removed via `DELETE /api/kitchens/{id}/staff/{employeeId}`, both test employees'
+system access revoked via `POST /api/employees/{id}/access/revoke` - the employee rows themselves
+stay, per BR-007. Permission catalog unchanged at **153** - K4 added zero new permission constants
+(`Kitchen.MaterialRequests.*` and `Inventory.KitchenIssues.View` were already declared in K1).
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean.

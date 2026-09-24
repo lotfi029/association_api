@@ -21,6 +21,12 @@
          Beneficiary/BeneficiaryNeed now live in Beneficiaries' own schema. Contracts-only, same
          reasoning as the Suppliers.Contracts reference above. -->
     <ProjectReference Include="..\..\Beneficiaries\Beneficiaries.Contracts\Beneficiaries.Contracts.csproj" />
+    <!-- Kitchen K4/K5: KitchenIssue's own create handler needs IKitchenDirectory (does the
+         target kitchen exist and is it active) and IKitchenRequestReader (does the request belong
+         to this kitchen and is it Submitted/PartiallyIssued); the open-requests list needs the
+         same reader. Contracts-only, same reasoning as the Suppliers/Beneficiaries references
+         above. -->
+    <ProjectReference Include="..\..\Kitchen\Kitchen.Contracts\Kitchen.Contracts.csproj" />
     <ProjectReference Include="..\..\..\Ams.Analyzers\Ams.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
