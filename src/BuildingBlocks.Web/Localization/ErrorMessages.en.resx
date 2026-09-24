@@ -418,4 +418,31 @@
   <data name="Report.ExportNotPermitted" xml:space="preserve">
     <value>You do not hold permission to export this report.</value>
   </data>
+  <data name="Kitchen.NotFound" xml:space="preserve">
+    <value>Kitchen was not found.</value>
+  </data>
+  <data name="Kitchen.StaffAlreadyAssigned" xml:space="preserve">
+    <value>This employee is already staff of this kitchen.</value>
+  </data>
+  <data name="Kitchen.StaffNotAssigned" xml:space="preserve">
+    <value>This employee is not staff of this kitchen.</value>
+  </data>
+  <data name="Meal.NotFound" xml:space="preserve">
+    <value>Meal was not found.</value>
+  </data>
+  <data name="Meal.ProductNotFound" xml:space="preserve">
+    <value>Product was not found.</value>
+  </data>
+  <data name="Meal.ProductInactive" xml:space="preserve">
+    <value>This product is inactive and cannot be used as an ingredient.</value>
+  </data>
+  <data name="Meal.QuantityMustBeInteger" xml:space="preserve">
+    <value>This product's unit does not allow fractional quantities.</value>
+  </data>
+  <data name="Meal.DuplicateIngredient" xml:space="preserve">
+    <value>This product is already an ingredient of this meal.</value>
+  </data>
+  <data name="Meal.IngredientNotFound" xml:space="preserve">
+    <value>Recipe ingredient was not found.</value>
+  </data>
 </root>

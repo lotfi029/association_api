@@ -429,4 +429,31 @@
   <data name="Report.ExportNotPermitted" xml:space="preserve">
     <value>لا تملك صلاحية تصدير هذا التقرير.</value>
   </data>
+  <data name="Kitchen.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على المطبخ.</value>
+  </data>
+  <data name="Kitchen.StaffAlreadyAssigned" xml:space="preserve">
+    <value>هذا الموظف من طاقم هذا المطبخ بالفعل.</value>
+  </data>
+  <data name="Kitchen.StaffNotAssigned" xml:space="preserve">
+    <value>هذا الموظف ليس من طاقم هذا المطبخ.</value>
+  </data>
+  <data name="Meal.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على الوجبة.</value>
+  </data>
+  <data name="Meal.ProductNotFound" xml:space="preserve">
+    <value>لم يتم العثور على الصنف.</value>
+  </data>
+  <data name="Meal.ProductInactive" xml:space="preserve">
+    <value>هذا الصنف غير نشط ولا يمكن استخدامه كمكون.</value>
+  </data>
+  <data name="Meal.QuantityMustBeInteger" xml:space="preserve">
+    <value>وحدة هذا الصنف لا تسمح بكميات كسرية.</value>
+  </data>
+  <data name="Meal.DuplicateIngredient" xml:space="preserve">
+    <value>هذا الصنف مكوّن بالفعل في هذه الوجبة.</value>
+  </data>
+  <data name="Meal.IngredientNotFound" xml:space="preserve">
+    <value>لم يتم العثور على مكوّن الوصفة.</value>
+  </data>
 </root>

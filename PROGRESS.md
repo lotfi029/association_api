@@ -6104,3 +6104,45 @@ onward). Removed before this commit.
 
 `dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
 --verify-no-changes` both clean after the temporary diagnostic route was removed.
+
+## kitchen K3 - meals and recipes
+
+Meal CRUD (`MEAL_0001` numbering via a new `Kitchen.Infrastructure.DocumentNumbering`, mirroring
+Inventory's own copy exactly), recipe-ingredient add/update/remove, and the unit-fraction/active/
+existence checks through `IProductDirectory` (K0's own extension exists for exactly this).
+
+- **`Kitchen.Infrastructure.DocumentNumbering`** is a third copy of the identical
+  `nextval`-over-the-ambient-connection pattern (Inventory's own, Beneficiaries' own from
+  split-sup-ben) - one PostgreSQL sequence per document type, not gapless, matching every prior
+  copy's own doc comment verbatim.
+- **`AddRecipeIngredientHandler`/`UpdateRecipeIngredientQuantityHandler`** both re-check the
+  product's own `AllowsFractions` against the quantity being set (`Math.Truncate` equality, not a
+  regex or string check) - `UpdateRecipeIngredientQuantityHandler` re-derives the product from the
+  existing ingredient row's own `ProductId` rather than trusting a stale rule, since the quantity
+  (not the product) is what a caller can change.
+- **A duplicate active ingredient is checked up front** (`AnyAsync` against `(MealId, ProductId,
+  IsActive)`); K1's own partial unique index (`UX_RecipeIngredients_MealId_ProductId`) is the race
+  backstop, mapped to `409` by `GlobalExceptionHandler`'s existing 23505 handling - no new mapping
+  needed.
+- **9 new fixed-text error codes** (`Kitchen.NotFound`/`StaffAlreadyAssigned`/`StaffNotAssigned`
+  from K2, carried forward unresx'd until now, plus `Meal.NotFound`/`ProductNotFound`/
+  `ProductInactive`/`QuantityMustBeInteger`/`DuplicateIngredient`/`IngredientNotFound` from K3) all
+  got entries in both `ErrorMessages.resx` and `.en.resx` in this session - none are parameterized,
+  so none needed the LEAVE-2 skip-list treatment.
+
+**Verified by hand against a live boot, not reasoned:**
+
+| Area | Check | Result |
+|---|---|---|
+| unit rule | a whole-unit product (`AllowsFractions: false`), quantity `2.5` | `400 Meal.QuantityMustBeInteger` |
+| unit rule | the same product, quantity `3` | `201`, ingredient created |
+| duplicate | the same product added again | `409 Meal.DuplicateIngredient` |
+| existence/active | a second product, deactivated, then added as an ingredient | `409 Meal.ProductInactive` |
+| localization | the duplicate-ingredient call again with `Accept-Language: en` | `"This product is already an ingredient of this meal."` - confirmed English, not just assumed from the resx entry existing |
+
+Permission catalog unchanged at **153** - K3 added zero new permission constants
+(`Kitchen.Meals.*` was already declared in K1). Test data (unit, category, two products, one
+meal) deactivated via the real endpoints just built afterward.
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean.

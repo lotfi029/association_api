@@ -2450,6 +2450,18 @@ so the debt does not spread to the new module.
   restored to a clean build - the same standard every prior module-scope session (N2, split-sup-ben)
   already held itself to.
 
+### K3 corrections to the plan, made while building it
+
+- **`Kitchen.Infrastructure.DocumentNumbering` is a third copy of the same `nextval`-over-the-
+  ambient-connection pattern** (Inventory's own, Beneficiaries' own) - deliberately not promoted to
+  a shared helper, matching this codebase's own established tolerance for a few identical small
+  copies over a premature cross-module abstraction (the same reasoning `IProductDirectory`/
+  `IBeneficiaryDirectory` exist as interfaces for real cross-module DATA reads, not for a
+  same-shape-different-schema utility like this one).
+- **The K2 catch-up: `Kitchen.NotFound`/`StaffAlreadyAssigned`/`StaffNotAssigned` had no resx
+  entries until this session** - K2 introduced them but K3 is where the module's first resx sweep
+  happened; recorded here rather than silently treated as if K2 had already done it.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`
