@@ -28,6 +28,13 @@ namespace BuildingBlocks.Web;
 /// still documents the one order that will not fail loudly (a `SET SCHEMA` targeting a schema/
 /// table that does not exist yet fails outright).
 /// </para>
+/// <para>
+/// Kitchen K1: <c>kitchen</c> appended - its own <c>kit</c> schema has no cross-schema foreign key
+/// to anything (every Product/Warehouse/Employee/Beneficiary reference is a bare <c>Guid</c>,
+/// FR-INT-INV-001's own rule mirrored here), and Inventory's own K1 addition
+/// (<c>KitchenIssues</c>/<c>KitchenReturnReceipts</c>, in <c>inv</c>) is a same-schema addition to
+/// an already-migrated module, not a new entry in this list.
+/// </para>
 /// </summary>
 public static class ModuleDependencyOrder
 {
@@ -38,5 +45,6 @@ public static class ModuleDependencyOrder
         "inventory",
         "suppliers",
         "beneficiaries",
+        "kitchen",
     ];
 }

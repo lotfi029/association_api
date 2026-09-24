@@ -27,7 +27,9 @@ namespace Inventory.Infrastructure.Access;
 /// </summary>
 internal sealed class InventoryPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 49;
+    /// <summary>Kitchen K1: 49 (split-sup-ben's own count) + 4 (<see cref="InventoryPermissions.KitchenIssues"/>)
+    /// + 2 (<see cref="InventoryPermissions.KitchenReturns"/>) = 55.</summary>
+    public int ExpectedCount => 55;
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -43,6 +45,8 @@ internal sealed class InventoryPermissionSource : IPermissionSource
         .. DeclareStock(),
         .. DeclareBatches(),
         .. DeclareTransactions(),
+        .. DeclareKitchenIssues(),
+        .. DeclareKitchenReturns(),
         .. DeclareReports(),
         .. DeclareDashboard(),
     ];
@@ -139,6 +143,20 @@ internal sealed class InventoryPermissionSource : IPermissionSource
     private static IReadOnlyList<PermissionDefinition> DeclareTransactions() =>
     [
         Def(InventoryPermissions.Transactions.View, "Transactions", "View", "عرض حركات المخزون", "View stock transactions"),
+    ];
+
+    private static IReadOnlyList<PermissionDefinition> DeclareKitchenIssues() =>
+    [
+        Def(InventoryPermissions.KitchenIssues.View, "KitchenIssues", "View", "عرض توريدات المطابخ", "View kitchen issues"),
+        Def(InventoryPermissions.KitchenIssues.Create, "KitchenIssues", "Create", "إنشاء توريد لمطبخ", "Create kitchen issue", impliedBy: InventoryPermissions.KitchenIssues.View),
+        Def(InventoryPermissions.KitchenIssues.Confirm, "KitchenIssues", "Confirm", "اعتماد توريد المطبخ", "Confirm kitchen issue", impliedBy: InventoryPermissions.KitchenIssues.View),
+        Def(InventoryPermissions.KitchenIssues.Cancel, "KitchenIssues", "Cancel", "إلغاء توريد المطبخ", "Cancel kitchen issue", isDangerous: true, impliedBy: InventoryPermissions.KitchenIssues.View),
+    ];
+
+    private static IReadOnlyList<PermissionDefinition> DeclareKitchenReturns() =>
+    [
+        Def(InventoryPermissions.KitchenReturns.View, "KitchenReturns", "View", "عرض مرتجعات المطابخ", "View kitchen returns"),
+        Def(InventoryPermissions.KitchenReturns.Receive, "KitchenReturns", "Receive", "استلام مرتجع المطبخ", "Receive kitchen return", impliedBy: InventoryPermissions.KitchenReturns.View),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareReports() =>

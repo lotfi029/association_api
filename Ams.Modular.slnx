@@ -35,4 +35,10 @@
     <Project Path="src/Modules/Beneficiaries/Beneficiaries.Infrastructure/Beneficiaries.Infrastructure.csproj" />
     <Project Path="src/Modules/Beneficiaries/Beneficiaries.Application/Beneficiaries.Application.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/Kitchen/">
+    <Project Path="src/Modules/Kitchen/Kitchen.Contracts/Kitchen.Contracts.csproj" />
+    <Project Path="src/Modules/Kitchen/Kitchen.Domain/Kitchen.Domain.csproj" />
+    <Project Path="src/Modules/Kitchen/Kitchen.Infrastructure/Kitchen.Infrastructure.csproj" />
+    <Project Path="src/Modules/Kitchen/Kitchen.Application/Kitchen.Application.csproj" />
+  </Folder>
 </Solution>

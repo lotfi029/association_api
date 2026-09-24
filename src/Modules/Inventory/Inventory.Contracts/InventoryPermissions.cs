@@ -128,6 +128,24 @@ public static class InventoryPermissions
         public const string View = "Inventory.Transactions.View";
     }
 
+    /// <summary>Kitchen K1 (D-KIT-10) - issuing raw materials to a kitchen. Not a warehouse
+    /// transfer (the destination isn't a warehouse), so it is its own document type rather than
+    /// reusing <see cref="Transfers"/>.</summary>
+    public static class KitchenIssues
+    {
+        public const string View = "Inventory.KitchenIssues.View";
+        public const string Create = "Inventory.KitchenIssues.Create";
+        public const string Confirm = "Inventory.KitchenIssues.Confirm";
+        public const string Cancel = "Inventory.KitchenIssues.Cancel";
+    }
+
+    /// <summary>K6b (D-KIT-17/18) - receiving raw materials a kitchen returned.</summary>
+    public static class KitchenReturns
+    {
+        public const string View = "Inventory.KitchenReturns.View";
+        public const string Receive = "Inventory.KitchenReturns.Receive";
+    }
+
     public static class Reports
     {
         public const string View = "Inventory.Reports.View";

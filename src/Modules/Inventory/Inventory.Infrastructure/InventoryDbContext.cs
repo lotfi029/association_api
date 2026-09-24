@@ -3,6 +3,7 @@ using BuildingBlocks.Outbox;
 using Inventory.Domain.Adjustments;
 using Inventory.Domain.Batches;
 using Inventory.Domain.Distribution;
+using Inventory.Domain.KitchenIssues;
 using Inventory.Domain.Lookups;
 using Inventory.Domain.Products;
 using Inventory.Domain.Receiving;
@@ -69,6 +70,13 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
 
     public DbSet<StockReturn> StockReturns => Set<StockReturn>();
     public DbSet<StockReturnItem> StockReturnItems => Set<StockReturnItem>();
+
+    // Kitchen K1 (D-KIT-10, D-KIT-17/18): KitchenId/RequestId/SourceReturnId are bare Guids into
+    // Kitchen's own kit schema - no navigation, mirroring FR-INT-INV-001's own cross-module rule.
+    public DbSet<KitchenIssue> KitchenIssues => Set<KitchenIssue>();
+    public DbSet<KitchenIssueItem> KitchenIssueItems => Set<KitchenIssueItem>();
+    public DbSet<KitchenReturnReceipt> KitchenReturnReceipts => Set<KitchenReturnReceipt>();
+    public DbSet<KitchenReturnReceiptItem> KitchenReturnReceiptItems => Set<KitchenReturnReceiptItem>();
 
     public DbSet<Inventory.Domain.Settings.Setting> Settings => Set<Inventory.Domain.Settings.Setting>();
 

@@ -115,6 +115,7 @@ internal sealed class HrModule : IModule
         await RoleSeeder.SeedAsync(roleManager, ct);
         await RoleClaimSeeder.SeedAsync(db, roleManager, registry, ct);
         await InventoryRoleSeeder.SeedAsync(db, roleManager, registry, timeProvider, ct);
+        await KitchenRoleSeeder.SeedAsync(db, roleManager, registry, timeProvider, ct);
         await AdminSeeder.SeedAsync(db, userManager, cfg, ct);
         await SettingsSeeder.SeedAsync(db, ct);
     }

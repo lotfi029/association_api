@@ -48,6 +48,7 @@ internal static class InventoryRoleSeeder
 {
     private const string SeedMarkerV1 = "Seed.InventoryRolesV1";
     private const string SeedMarkerV2 = "Seed.InventoryRolesV2";
+    private const string SeedMarkerV3 = "Seed.InventoryRolesV3";
     private const string MarkerCategory = "Seed";
 
     public static async Task SeedAsync(
@@ -89,6 +90,24 @@ internal static class InventoryRoleSeeder
                 "Warehouses.OperateAll existed (still holding Stock.ViewAllWarehouses) was granted " +
                 "OperateAll once, so D2's read/write split does not silently strip its " +
                 "cross-warehouse writes on an already-seeded database."));
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+
+        if (!await db.Settings.AnyAsync(s => s.Key == SeedMarkerV3, ct))
+        {
+            await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+
+            await GrantKitchenPermissionsToExistingRolesAsync(db, roleManager, registry, ct);
+            db.Settings.Add(Setting.Seed(
+                SeedMarkerV3,
+                timeProvider.GetUtcNow().ToString("O"),
+                MarkerCategory,
+                "Kitchen K1/D-KIT-13: present means Storekeeper/InventoryManager were granted the " +
+                "new Kitchen-adjacent permissions once (Inventory.KitchenIssues.*/" +
+                "Inventory.KitchenReturns.*/Kitchen.Kitchens.View for Storekeeper; the same plus " +
+                "Kitchen.MaterialRequests.View/Reject for InventoryManager), so a database seeded " +
+                "before the Kitchen module existed does not silently miss them."));
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
         }
@@ -148,6 +167,62 @@ internal static class InventoryRoleSeeder
 
         await RoleClaimSeeder.SeedRoleAsync(db, roleManager, ["Inventory.Warehouses.OperateAll"], InventoryRoleNames.InventoryManager, registry, ct);
     }
+
+    /// <summary>K0/R1 (owner review): guarded exactly like <see cref="GrantOperateAllToExistingInventoryManagerAsync"/>
+    /// - <c>FindByNameAsync</c> per role, skip (never throw) if a role was renamed or deleted,
+    /// rather than calling <see cref="RoleClaimSeeder.SeedRoleAsync"/> blindly (which throws when
+    /// the role doesn't exist). Idempotent per-permission (<see cref="RoleClaimSeeder.SeedRoleAsync"/>'s
+    /// own "add what's missing" diff), so granting a permission V1 may have already added on a
+    /// fresh database (InventoryManager's own dynamic <c>Module == "Inventory"</c> filter already
+    /// picks up the new <c>Inventory.KitchenIssues.*</c>/<c>Inventory.KitchenReturns.*</c>
+    /// permissions there) is harmless - this method's real job is the EXISTING dev database, where
+    /// InventoryManager was created long before Kitchen existed and V1's own "role already exists"
+    /// branch never re-ran.</summary>
+    private static async Task GrantKitchenPermissionsToExistingRolesAsync(
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, CancellationToken ct)
+    {
+        if (await roleManager.FindByNameAsync(InventoryRoleNames.Storekeeper) is not null)
+        {
+            await RoleClaimSeeder.SeedRoleAsync(db, roleManager, StorekeeperKitchenPermissions(), InventoryRoleNames.Storekeeper, registry, ct);
+        }
+
+        if (await roleManager.FindByNameAsync(InventoryRoleNames.InventoryManager) is not null)
+        {
+            await RoleClaimSeeder.SeedRoleAsync(db, roleManager, InventoryManagerKitchenPermissions(), InventoryRoleNames.InventoryManager, registry, ct);
+        }
+    }
+
+    /// <summary>D-KIT-13: Storekeeper gets the read/create/confirm slice of issuing (never
+    /// Cancel - the same asymmetry Storekeeper's own base list already has for several document
+    /// types), the receive slice of returns, and the ability to pick a kitchen when issuing.
+    /// 6 bare strings - the same deliberate exception <see cref="StorekeeperPermissions"/> already
+    /// documents.</summary>
+    private static IEnumerable<string> StorekeeperKitchenPermissions() =>
+    [
+        "Inventory.KitchenIssues.View",
+        "Inventory.KitchenIssues.Create",
+        "Inventory.KitchenIssues.Confirm",
+        "Inventory.KitchenReturns.View",
+        "Inventory.KitchenReturns.Receive",
+        "Kitchen.Kitchens.View",
+    ];
+
+    /// <summary>D-KIT-13: every <c>KitchenIssues</c>/<c>KitchenReturns</c> permission (org-wide,
+    /// matching InventoryManager's own "everything except AssignKeeper" shape), plus the two
+    /// Kitchen-module permissions D-KIT-13 names for this role - reading and rejecting a material
+    /// request stays an Inventory-staff action (K0 disagreement 7), never kitchen-scoped.</summary>
+    private static IEnumerable<string> InventoryManagerKitchenPermissions() =>
+    [
+        "Inventory.KitchenIssues.View",
+        "Inventory.KitchenIssues.Create",
+        "Inventory.KitchenIssues.Confirm",
+        "Inventory.KitchenIssues.Cancel",
+        "Inventory.KitchenReturns.View",
+        "Inventory.KitchenReturns.Receive",
+        "Kitchen.MaterialRequests.View",
+        "Kitchen.MaterialRequests.Reject",
+        "Kitchen.Kitchens.View",
+    ];
 
     /// <summary>FR-PER-INV-003: "receive, distribute, transfer, return, view; no adjustments, no
     /// master data." Bare permission strings, not symbols - the one deliberate exception to this

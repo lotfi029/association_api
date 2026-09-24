@@ -5848,3 +5848,183 @@ or `/tmp/...` gets silently rewritten to a Windows path the container doesn't ha
 class of environment quirk CLAUDE.md's H4/N7 notes already warn about for `curl`/Arabic payloads and
 multipart uploads. Recorded here as its own instance rather than assumed the same fix generalizes
 without being tried.
+
+## kitchen K1 - scaffold, all schema, all permissions, roles
+
+Four projects (`Kitchen.Contracts`/`.Domain`/`.Infrastructure`/`.Application`), the whole `kit`
+schema in one migration (`InitialKit`, 25 tables), Inventory's own K1 addition
+(`KIT1KitchenIssuesAndReturns`, 4 tables in `inv`), every permission (Kitchen 43, Inventory
+49->55), and both role seeders (`KitchenRoleSeeder`, `InventoryRoleSeeder`'s new V3 step).
+
+**Efficiency decision for this continuous session, recorded rather than silently done:** unlike
+H1..H17/N0..N9's own session-by-session convention (properties-only entities first, workflow
+methods added per-feature in a later named session), this run built every Kitchen entity's full
+final shape - Create factory, state-transition methods (Submit/Confirm/Cancel/Reject/etc.) - once,
+in K1, rather than revisiting each of the 25 domain files three or four more times across
+K2..K10. The reasoning: this whole plan (K0-K10) is being executed in one uninterrupted sitting per
+the owner's own instruction ("proceed and don't stop until all plan finish"), so gating file
+content by session boundary would only add re-reads/re-edits with no reviewer ever seeing the
+intermediate state. Each session's own COMMIT still only stages the files that session's plan
+scope names (K1 = schema/permissions/roles; K2 = scope infra; K3 = meal endpoints; etc.) - the
+entity files land once, fully, in K1's own diff, and later sessions' diffs are endpoints/handlers
+only, referencing methods that already exist.
+
+**Domain (`Kitchen.Domain`, all `internal`).** All 25 entities from plan §1, plus:
+- **R6 (owner review):** `KitchenStock`'s key is `(KitchenId, ProductId, SourceBatchId,
+  WarehouseId)`, not `(KitchenId, ProductId, SourceBatchId)` - lots from different warehouses never
+  merge, so a K6b return line names one exact stock row and its own `Quantity` is the cap, with no
+  received-minus-returned history arithmetic.
+- **R2 (owner review):** `MealTransaction.EmployeeId` and `MealWaste.EmployeeId` are `Guid?` -
+  the sole nullable-employee ledgers in this module, needed for D-KIT-16's automatic expiry
+  write-off job (K8, system-authored, no acting employee). Every other Kitchen ledger
+  (`KitchenStockTransaction`) keeps a non-null `EmployeeId`.
+- **R3 (owner review):** `ProductionOrder.ProductionDate` is nullable, set only inside `Produce`
+  (K7) to the server's own `OrganizationCalendar.Today` at that moment - never a client-supplied
+  create-time value. K0's own baseline data gotcha (a past receipt date with near-future expiries
+  reading as already-expired) is exactly the failure mode this guards Kitchen's own raw-material
+  FEFO against too.
+- **R4 (owner review):** `ProductionOrder.PlanLineId` carries a partial unique index
+  (`WHERE PlanLineId IS NOT NULL AND Status <> Cancelled`, K1's migration) so K9's "generate
+  orders" can regenerate exactly the line whose own order was cancelled. **Verified live** (below).
+- **R12 (owner review):** `MealDistribution.Mode` is an EF alternate key (`(Id, Mode)`), so it is
+  immutable once set at create - not just "the domain has no setter for it", but genuinely
+  un-updatable at the EF layer once anything else (the line's own composite FK) targets it as an
+  alternate key.
+- `Kitchen` (the plan's own name) is `KitchenSite` in code - the module's root namespace is
+  already `Kitchen.*`, and a type named `Kitchen` inside namespace `Kitchen.Domain` would collide
+  with the namespace segment at every unqualified use site. The table stays `Kitchens`; only the
+  CLR type is renamed.
+- `Inventory.Domain.Enums.StockTransactionType` gained `KitchenIssue = 7`/`KitchenReturn = 8` -
+  confirmed free by reading the enum file directly (no CHECK constrains the underlying `smallint`
+  column's range).
+- `Inventory.Domain.KitchenIssues.{KitchenIssue,KitchenIssueItem,KitchenReturnReceipt,
+  KitchenReturnReceiptItem}` mirror `Distribution`/`DistributionItem`'s and `StockReceipt`'s own
+  shape exactly, including `IsBatchOverridden`'s H9/C11 re-run semantics (K5) and
+  `MarkLinesChanged`'s header-touch mechanism (INV-FIX-1/H9). `KitchenId`/`RequestId`/
+  `SourceReturnId` are bare `Guid`s, no navigation, mirroring FR-INT-INV-001's own no-cross-schema-
+  FK rule in the Inventory -> Kitchen direction.
+
+**`InitialKit` migration** - scaffolded via `dotnet ef migrations add`, then hand-edited for what
+Fluent API can't express (matching N1/INV-FIX-5's own precedent exactly, not reinvented):
+- `CREATE COLLATION IF NOT EXISTS public.ar_eg_icu` (idempotent, M10/C9's own reasoning - a safe
+  no-op since hr/inv already created it on the same database).
+- Both ledgers (`KitchenStockTransactions`, `MealTransactions`) got their row-level immutability
+  trigger AND the statement-level no-truncate trigger from the start (INV-FIX-5/M11's own fix
+  applied to N1 shape immediately, not added in a later session the way Inventory's own history
+  needed two sessions for) - each with its own function, its own `REVOKE`.
+- Sequences: `kmr`, `kdl`, `kmw`, `kpl`, `kpo`, `kmd`, `kmx`, `krt`, plus `meal_code` (not in the
+  plan's own §1 sequence list, needed for `MEAL_0001` numbering, K3).
+- CHECKs via `ToTable(t => t.HasCheckConstraint(...))`, not raw SQL: `KitchenStock.Quantity >= 0`,
+  `MealBatches.RemainingQty >= 0`, `MealTransactions.EmployeeId IS NOT NULL OR TransactionType = 3`
+  (R2), `MealDistributions.Mode <> 2 OR RecipientNote IS NOT NULL` and
+  `MealDistributionLines`' own Beneficiaries/Bulk pairing check (K0 disagreement 5).
+- The composite FK `MealDistributionLines(DistributionId, Mode)` ->
+  `MealDistributions(Id, Mode)` (R12) - EF's `HasForeignKey`/`HasPrincipalKey` with anonymous-type
+  keys, not hand-written SQL.
+
+**Inventory's `KIT1KitchenIssuesAndReturns` migration** - same scaffold-then-hand-edit shape,
+adding only `kis_number_seq`/`krr_number_seq` by hand (no collation/trigger work needed - these
+four tables carry no Arabic name column and reuse Inventory's own existing ledger, not a new one).
+
+**Permissions.** `KitchenPermissions`/`KitchenPermissionSource`: 43 (plan's own 39 plus K0
+disagreement 10's `MaterialReturns` group, 4, from D-KIT-17/18's returns-in-v1 amendment).
+`InventoryPermissions` gained `KitchenIssues` (4) and `KitchenReturns` (2); `ExpectedCount`
+49 -> 55. `Kitchens.OperateAll` is `ImpliedBy` `Kitchens.ViewAll`, itself `ImpliedBy`
+`Kitchens.View` - the identical two-level chain INV-FIX-1/H2/D2 established for
+`Warehouses.OperateAll`/`Stock.ViewAllWarehouses`, reused for the identical reason.
+
+**Roles.**
+- `Hr.Contracts.KitchenRoleNames` (`KitchenManager`, `Cook`).
+- `KitchenRoleSeeder`, mirroring `InventoryRoleSeeder`'s own single-marker (`Seed.KitchenRolesV1`)
+  shape - creates both roles and seeds their claims exactly once, ever. `KitchenManagerPermissions`
+  is a dynamic `registry.All` filter (39 = 43 minus `AssignStaff`/`ViewAll`/`OperateAll`/
+  `MaterialRequests.Reject`, **D-KIT-22**); `CookPermissions` is 23 bare strings (13 Views + the
+  plan's 9 actions + `MaterialReturns.Create`, D-KIT-17/18's amendment) - the same deliberate
+  bare-string exception `InventoryRoleSeeder.StorekeeperPermissions` already documents
+  (`Hr.Infrastructure` cannot reference `Kitchen.Contracts`).
+- `InventoryRoleSeeder` gained a third marker, `Seed.InventoryRolesV3`, granting
+  Kitchen-adjacent permissions to the EXISTING `Storekeeper`/`InventoryManager` roles - guarded
+  exactly like V2's own `GrantOperateAllToExistingInventoryManagerAsync` (**R1, owner review**):
+  `FindByNameAsync` per role, skip (never throw) if the role was renamed or deleted, since
+  `RoleClaimSeeder.SeedRoleAsync` itself throws `"RoleClaimSeeder ran before role '{roleName}'
+  existed."` when the role is missing - confirmed by reading that method directly, not assumed.
+  Storekeeper gets 6 (`Inventory.KitchenIssues.View/Create/Confirm`,
+  `Inventory.KitchenReturns.View/Receive`, `Kitchen.Kitchens.View`); InventoryManager gets 9 (all 6
+  `KitchenIssues`/`KitchenReturns` plus `Kitchen.MaterialRequests.View/Reject` and
+  `Kitchen.Kitchens.View`) - idempotent per-permission
+  (`RoleClaimSeeder.SeedRoleAsync`'s own "add what's missing" diff), so granting the same 6 a
+  fresh-database V1 pass may already have added (InventoryManager's own dynamic `Module ==
+  "Inventory"` filter picks up the new permissions automatically there) is harmless; V3's real job
+  is the EXISTING dev database, where InventoryManager predates Kitchen entirely.
+- Both wired into `HrModule.SeedAsync`, after `InventoryRoleSeeder`.
+
+**R1 proof, live, on a scratch restore of the fresh-database bring-up (not reasoned):**
+1. Booted `ams_modular_fresh` clean (see below) - `Seed.InventoryRolesV3` landed normally,
+   Storekeeper got its 6 new claims (37 total).
+2. Deleted the `Seed.InventoryRolesV3` marker row, stripped Storekeeper's 6 new claims back off
+   (simulating "never granted"), renamed the role row to `StorekeeperRenamed` in SQL.
+3. Restarted the Api against the same database. **No crash** - `Now listening on:
+   http://localhost:5280`, confirmed in the boot log.
+4. `Seed.InventoryRolesV3` marker was present again (the seed step ran to completion).
+5. `StorekeeperRenamed`'s claim count stayed at **31** (its original `InventoryRolesV1` list) -
+   the 6 new grants were correctly skipped under the renamed name, not silently applied to the
+   wrong role and not causing a crash.
+6. `InventoryManager` (not renamed) still read **74** - unaffected by the other role's rename.
+
+**Fresh-database bring-up, `ams_modular_fresh`, live, not reasoned** (F2 was skipped for this
+branch per the plan's own pre-flight note, so the INV-FIX-7a/R5 workaround was used throughout:
+`dotnet ef migrations script --idempotent` per context, six scripts in `SchemaOrder`
+(`shared, hr, inventory, suppliers, beneficiaries, kitchen`), applied via `psql -v
+ON_ERROR_STOP=1` in order - all six applied clean, zero errors):
+- `\dt kit.*` = **25**. `inv` gained exactly **4** new tables (`KitchenIssues`,
+  `KitchenIssueItems`, `KitchenReturnReceipts`, `KitchenReturnReceiptItems`) - the other 22 `inv`
+  tables (pre-K1) untouched. `sup` = 2, `ben` = 4, both unchanged from split-sup-ben.
+- `GET /api/permissions/catalog` = **153** (after a real `PUT /api/auth/change-password` on the
+  freshly-seeded admin, whose `mustChangePassword: true` token is route-restricted to that one
+  endpoint by design, SEC-1's own mechanism - confirmed live, not assumed, when the catalog call
+  first returned `401 must_change_password`).
+- Role claim counts, quoted from `hr."AspNetRoleClaims"` grouped by role: **Admin 153, Storekeeper
+  37, InventoryManager 74, KitchenManager 39, Cook 23, HR 27** (unchanged), Manager 7, Employee 3 -
+  every one matching this session's own projected count exactly.
+- Zero cross-schema foreign keys, both directions (`pg_constraint` query: 0 rows where `kit` is the
+  constrained schema and the referenced schema differs; 0 rows the other way, `inv` -> `kit`).
+- `UPDATE`/`DELETE`/`TRUNCATE` on `kit."KitchenStockTransactions"` each raised
+  `"kit.KitchenStockTransactions is insert-only; UPDATE and DELETE are not permitted."` (rolled
+  back transactions, no test data survives).
+- Negative `KitchenStock.Quantity` rejected by `CK_KitchenStock_Quantity`; negative
+  `MealBatches.RemainingQty` rejected by `CK_MealBatches_RemainingQty`.
+- `MealTransactions.EmployeeId IS NULL` rejected for `TransactionType = 2` (Distributed);
+  accepted for `TransactionType = 3` (Wasted) - both CHECK behaviors proved, not just one side.
+- `MealDistributions` Bulk mode (`Mode = 2`) with a null `RecipientNote` rejected;
+  `MealDistributionLines` with `Mode = 1` (Beneficiaries) and a null `BeneficiaryId` rejected.
+- The composite FK caught a line whose own `Mode` disagreed with its header's stored `Mode`
+  (`FK_MealDistributionLines_MealDistributions_DistributionId_Mode` violation) - R12's mechanism
+  confirmed working, not just declared.
+- **R4's partial unique index, both directions:** two live (`Status <> Cancelled`) orders against
+  the same `PlanLineId` conflicted on `UX_ProductionOrders_PlanLineId_Live`; the identical second
+  insert succeeded once the first order's `Status` was `Cancelled` (3) - the exact "generate ->
+  cancel -> regenerate" mechanism K9 will rely on, proved here at the constraint layer ahead of
+  K9's own handler.
+- Fresh instance's Api process stopped, `ams_modular_fresh` dropped after every proof above ran.
+
+**Real dev database (`ams_modular`), live, not reasoned:**
+- Pre-migration dump taken (`docs/kitchen-baseline/k1-pre-migration.dump`, 249,120 bytes).
+- Both migrations applied via `dotnet ef database update` (the design-time factories' hard-coded
+  connection string correctly targets `ams_modular` here, which is what was wanted).
+- `\dt kit.*` = 25; `inv` gained exactly the same 4 tables.
+- Booted the real Api against dev: role claim counts identical to the fresh-database run -
+  **Admin 153, Storekeeper 37, InventoryManager 74, KitchenManager 39, Cook 23, HR 27** - and
+  catalog 153, using the EXISTING dev admin account (no password change needed there).
+- **Restarted a second time**: role claim counts unchanged (quoted identically), confirming the
+  "once" markers hold on a real, already-partially-seeded database, not just a fresh one.
+- The same `UPDATE` immutability check re-run directly against `ams_modular` (not just the
+  scratch database) - rejected identically, inside a rolled-back transaction; `kit."Kitchens"`
+  confirmed empty (0 rows) immediately after, proving the transaction left nothing behind.
+
+**Housekeeping:** `ModuleDependencyOrder.SchemaOrder` gained `"kitchen"` (appended - `kit` has no
+cross-schema FK to anything, confirmed above). `Ams.Modular.slnx`, `Api.csproj` and `Program.cs`'s
+module assembly array all updated. Both `dotnet build -warnaserror` and
+`dotnet format --verify-no-changes` clean throughout (a handful of `dotnet format` auto-fixes were
+needed after each `migrations add`, per the plan's own convention - scaffolded migration files and
+newly-written seeder files both needed CRLF/brace-style normalization, caught by the verify step
+and fixed before commit).

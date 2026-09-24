@@ -2366,6 +2366,66 @@ so the debt does not spread to the new module.
   implementation now joins `UnitsOfMeasure`; Suppliers' and Beneficiaries' own existing
   existence-check consumers needed no change and still compile.
 
+### K1 corrections to the plan, made while building it
+
+- **`Kitchen` (the plan's own type name) is `KitchenSite` in code.** The module's root namespace is
+  already `Kitchen.*`; a type literally named `Kitchen` inside namespace `Kitchen.Domain.Kitchens`
+  collides with the namespace segment at every unqualified use site. The table stays `Kitchens` -
+  only the CLR type changed.
+- **This session built every Kitchen domain entity's full final shape in one pass (Create factory
+  plus every state-transition method), diverging from H1..H17/N0..N9's own "properties-only first,
+  workflow methods land per-feature later" convention.** Deliberate, not an oversight: this whole
+  K0-K10 plan is being executed in one continuous sitting, so gating file content by session
+  boundary would only add re-reads/re-edits with no reviewer ever seeing an intermediate state.
+  Each session's own commit still stages only the files that session's own plan scope names.
+- **R1 (owner review): `RoleClaimSeeder.SeedRoleAsync` throws when its target role doesn't exist -
+  a step that GRANTS to an ALREADY-EXISTING role needs its own guard, a step that CREATES a role
+  does not.** `InventoryRoleSeeder`'s new V3 step (granting Kitchen-adjacent permissions to the
+  existing Storekeeper/InventoryManager roles) is guarded exactly like V2's own
+  `GrantOperateAllToExistingInventoryManagerAsync` - `FindByNameAsync` per role, skip silently if
+  renamed or deleted, never call `SeedRoleAsync` blindly. `KitchenRoleSeeder`'s own V1 step needs
+  no such guard, since it only ever CREATES KitchenManager/Cook (impossible to already-exist-under-
+  a-different-name on a database where Kitchen never existed before). Verified live: renamed
+  Storekeeper mid-database, stripped its own new claims, deleted the V3 marker, rebooted - no
+  crash, the renamed role's claim count stayed at its pre-K1 value (the grant was correctly
+  skipped), InventoryManager was unaffected. Full command/response record in PROGRESS.md's K1
+  entry.
+- **R2 (owner review): `MealTransaction`/`MealWaste` are the only Kitchen ledgers with a nullable
+  `EmployeeId`.** D-KIT-16's automatic expiry write-off job (K8) is system-authored with no acting
+  employee; every other Kitchen ledger (`KitchenStockTransaction`) keeps its `EmployeeId` non-null,
+  matching Inventory's own `StockTransaction` shape. A database CHECK
+  (`EmployeeId IS NOT NULL OR TransactionType = 3`) backs the C# guard in `MealTransaction.Record`.
+- **R3 (owner review): `ProductionOrder.ProductionDate` is nullable, set only inside `Produce`
+  (K7), never accepted from the create command.** The server stamps
+  `OrganizationCalendar.Today` at the moment production actually runs - a client-supplied
+  create-time date could let a backdated order consume lots that read as already-expired "today"
+  while still stamping a fresh use-by on the resulting meal batch. This is the same class of
+  gotcha K0's own baseline-data attempt hit for real (a past receipt date with near-future
+  expiries reading as already-expired against the FEFO allocator's own `asOf` check).
+- **R4 (owner review): `ProductionOrder.PlanLineId` carries a partial unique index
+  (`WHERE PlanLineId IS NOT NULL AND Status <> Cancelled`) so K9's "generate orders" can regenerate
+  exactly the line whose own order was cancelled, rather than treating "a live order already
+  exists for this line" and "a cancelled one used to" as the same fact.** Verified live at the
+  constraint layer, ahead of K9's own handler: two live orders against the same `PlanLineId`
+  conflict; the identical second insert succeeds once the first is `Cancelled`.
+- **R12 (owner review): `MealDistribution.Mode` is an EF alternate key, not merely "no setter in
+  the domain".** `MealDistributionLine` carries a composite FK to `MealDistributions(Id, Mode)`,
+  which is what actually enforces "every line's Mode matches its header's" at the database layer -
+  verified live: a line whose own `Mode` disagreed with its header's stored `Mode` was rejected by
+  the FK itself, not merely by a CHECK. EF Core does not allow updating a property that
+  participates in an alternate key at all, which is a stronger guarantee than "the domain happens
+  not to expose a setter."
+- **Fresh-database bring-up used the INV-FIX-7a/R5 workaround throughout, not
+  `dotnet ef database update` against a scratch database** - F2 (the design-time-factory
+  environment-variable fix) was skipped for this branch by owner decision at K0's own pre-flight.
+  `dotnet ef migrations script --idempotent` per context, six scripts in `SchemaOrder`'s own order,
+  applied via `psql -v ON_ERROR_STOP=1`. All six applied clean on the first attempt.
+- **Counts, confirmed live on both a fresh database and the real dev database, not just reasoned
+  from the permission source files:** catalog 153; Admin 153, Storekeeper 37, InventoryManager 74,
+  KitchenManager 39, Cook 23, HR 27 (unchanged); `\dt kit.*` = 25; `inv` gained exactly 4 tables.
+  A second restart against the real dev database left every count unchanged, confirming the
+  `Seed.*` markers hold on an already-partially-seeded database, not only a fresh one.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`
