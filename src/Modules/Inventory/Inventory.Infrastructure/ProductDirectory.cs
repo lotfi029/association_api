@@ -9,6 +9,7 @@ internal sealed class ProductDirectory(InventoryDbContext db) : IProductDirector
     public async Task<IReadOnlyList<ProductRef>> GetAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default) =>
         await db.Products.AsNoTracking()
             .Where(p => ids.Contains(p.Id))
-            .Select(p => new ProductRef(p.Id, p.Sku, p.NameAr, p.NameEn, p.IsActive))
+            .Join(db.UnitsOfMeasure, p => p.UnitOfMeasureId, u => u.Id, (p, u) => new ProductRef(
+                p.Id, p.Sku, p.NameAr, p.NameEn, p.IsActive, u.Id, u.NameAr, u.AllowsFractions))
             .ToListAsync(ct);
 }

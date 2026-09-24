@@ -1,5 +1,6 @@
 using Beneficiaries.Contracts;
 using BuildingBlocks;
+using BuildingBlocks.Allocation;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Outbox;
 using BuildingBlocks.Persistence;

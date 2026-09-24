@@ -1,4 +1,5 @@
 using BuildingBlocks;
+using BuildingBlocks.Allocation;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Inventory.Contracts;
@@ -144,7 +145,7 @@ internal sealed class ConfirmAdjustmentHandler(InventoryDbContext db, IWarehouse
     /// line's own <c>SystemQuantity</c> snapshot - staleness is checked at the SAME granularity
     /// the count was taken at.</item>
     /// <item>A decrease is taken from the implicit batches oldest-first (by
-    /// <c>ProductBatch.CreatedAtUtc</c>, the same tie-break <see cref="Inventory.Domain.Batches.BatchAllocator"/>
+    /// <c>ProductBatch.CreatedAtUtc</c>, the same tie-break <see cref="BuildingBlocks.Allocation.BatchAllocator"/>
     /// uses) until covered - it can span more than one batch.</item>
     /// <item>An increase goes entirely into the ONE unattributed implicit batch (<c>SupplierId</c>
     /// and <c>UnitValue</c> both null) - a physical count finding MORE than the system expected

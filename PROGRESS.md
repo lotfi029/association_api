@@ -5707,3 +5707,144 @@ foreign keys cross the `inv`/`sup`/`ben` boundary; the advisory lock protecting 
 survived its move to its own schema, proven by repeating every Phase 1 concurrency proof against
 the new location. No push, no merge to `master` - that remains the owner's own call.
 
+## kitchen K0 - research record, `BatchAllocator` promotion, `ProductRef` extension
+
+**Branch `kitchen`, created from `split-sup-ben` @ `cf94820`.** Plan: `KITCHEN-MODULE-PLAN.md`
+(`D:\Freelance\Association\docs\`), decisions D-KIT-1..13 owner-set before this session, D-KIT-14..22
+and the R1-R15 review fixes owner-set during this session's own planning pass (full text in the
+session's plan file, summarized in CLAUDE.md's new `## Kitchen` section once it lands - K10).
+
+**Pre-flight, both by owner decision:**
+- The F1-F3 follow-ups from `SPLIT-IMPLEMENTATION-REVIEW.md` are confirmed **not** on
+  `split-sup-ben` (checked directly: all five design-time factories still hard-code their
+  connection string, F2; Suppliers/Beneficiaries still use flat `Features/` folders, F3; no
+  `origin/split-sup-ben` record either way was re-checked, F1). Owner chose to skip them and branch
+  now rather than block K0 on them - recorded as known debt, not an oversight. Kitchen's own new
+  code follows `Features/<Noun>/<Verb>.cs` regardless (R11), so the debt does not spread.
+- `src/Api/Program.cs` had an uncommitted working-tree edit (present at session start, not made by
+  this session) that dropped `Suppliers.Infrastructure`/`Beneficiaries.Infrastructure` from the
+  module assembly array. Discarded (`git checkout -- src/Api/Program.cs`) by owner decision before
+  branching - with that edit, the Api would boot with both modules' routes and Contracts
+  registrations missing, and `InventoryRoleSeeder`'s `registry.Exists` checks would throw on a
+  fresh boot the moment they tried to grant a moved permission.
+
+**Outbox/inbox facts** (Kitchen is the first real integration-event consumer; full detail in
+CLAUDE.md's own K5-facing section once written, recorded here as the research that grounds it,
+each with file:line):
+- No class anywhere in `src/` implements `IIntegrationEventHandler<T>` yet - confirmed by grep, not
+  assumed. `OutboxProcessor`'s zero-handler path (`EventBus.PublishAsync` returning immediately) is
+  what every existing event has exercised so far.
+- `OutboxProcessor.ProcessOneAsync` (`OutboxProcessor.cs:131-149`): `Type.GetType(message.Type)` and
+  `JsonSerializer.Deserialize` run **outside** the `try` block. A handler exception is caught and
+  only bumps `Attempts`/`Error` (`OutboxMessage.RecordFailure`) - **retried forever**, no ceiling, no
+  dead letter. A bad stored type or bad JSON escapes the `try` entirely and aborts the whole sweep
+  loop, so **every later pending row is blocked on every future sweep** (head-of-line blocking) -
+  this is why K5's CLAUDE.md note tells future sessions never to rename/move a shipped event type.
+- `InboxDedupeDecorator<TContext, TEvent>` (`InboxDedupeDecorator.cs:53-71`): dedupe key is
+  `(EventId, handler.GetType().FullName)`; the inbox row and the handler's own writes commit
+  **atomically** in one transaction on the **module's own** `DbContext` - the `shared.outbox_messages`
+  row's own `ProcessedUtc` is saved separately, through `SharedDbContext`, after that transaction
+  commits. This makes delivery at-least-once with dedupe, not exactly-once end-to-end - a crash
+  between the two saves causes redelivery, caught by the inbox's own primary key.
+- `AddModuleIntegrationEvents<TContext>(assembly)` is always called with `typeof(XModule).Assembly`,
+  which is the module's **Infrastructure** assembly (`HrModule.cs:81`, `InventoryModule.cs:40`,
+  `SuppliersModule.cs:36`, `BeneficiariesModule.cs:36`) - a handler placed in `*.Application` would
+  never be found by the Scrutor scan and its event would be marked processed having reached no
+  handler at all. Kitchen's own `MaterialsIssuedToKitchenHandler`/
+  `MaterialsReturnedFromKitchenHandler` (K5/K6b) go in `*.Infrastructure` for this reason.
+- A handler must not call its own module's decorated command handlers - `DomainEventDispatchDecorator`
+  would call `BeginTransactionAsync` on a context that already has one open (from
+  `InboxDedupeDecorator`'s own transaction) and EF Core throws.
+
+**BatchAllocator promotion (K0's own main work).**
+- Baseline captured **before** any code change, both synthetically and against real data:
+  - A temporary anonymous diagnostic route (`GET /api/_diag/k0-allocator`,
+    `TempK0AllocatorDiagEndpoint.cs`, removed before this commit - B3/N2 precedent) called
+    `BatchAllocator.Allocate` directly for N4's own six directly-testable cases (case 7, explicit
+    override, is N/A to the allocator itself, per N4's own recorded note in CLAUDE.md). Output
+    saved to a session-local temp file, not committed.
+  - Real data on the dev database, prefixed `KPROOF-`: warehouse `KPROOF-WH1`, unit `KPROOF Unit`,
+    category, product (batch-tracked), supplier, social status, case type, beneficiary. A confirmed
+    receipt gave the product 3x30-unit batches with distinct expiries; a second confirmed receipt
+    (needed because the first receipt's batches were dated in the past relative to "today" and were
+    filtered out by the allocator's own expiry check - a real gotcha worth recording: **the FEFO
+    `asOf` date in `AddDistributionItem`/`ConfirmDistribution` is the actual current date via
+    `OrganizationCalendar`/`TimeProvider`, not the distribution's own `DistributionDate` field**, so
+    seed batches for a live proof need expiry dates genuinely in the future) gave 3 more 30-unit
+    batches, expiry 2026-12-10/20/30.
+  - Distribution D1 (`DST_000036`): one 40-unit line against the product, confirmed. FEFO split it
+    30/10 across the two earliest-future-expiring batches (`...a94a...`/`...a986...`), matching the
+    live API's own R2 re-run-at-confirm behaviour (the item ids returned by add-item differ from
+    the ids after confirm - expected, documented in CLAUDE.md's own INV-FIX-1 entry). Ledger rows
+    captured via psql: `-30`/`-10`, `TransactionType = 2` (Distribution), both keyed to D1's id.
+    Cancelled (`reason: "K0 baseline cancel"`) - stock confirmed back to `30.000` on both batches
+    (psql `SELECT` before/after).
+- **Move** (new files written, old files deleted in the same commit):
+  `Inventory.Domain/Batches/{BatchAllocator,AllocationResult,BatchAllocationCandidate,
+  BatchAllocationLine}.cs` -> `BuildingBlocks/Allocation/` (same four file names). The only changes
+  are `internal` -> `public` and the namespace (`Inventory.Domain.Batches` ->
+  `BuildingBlocks.Allocation`) - the algorithm body is byte-identical. `Inventory.Domain`'s
+  `ProductBatch.cs` entity (a different type, same old namespace) was untouched and stays where it
+  was.
+- **5 call sites updated** (`using Inventory.Domain.Batches;` -> `using BuildingBlocks.Allocation;`,
+  alphabetically re-sorted): `AddDistributionItem.cs`, `ConfirmDistribution.cs`, `ReturnItems.cs`,
+  `TransferItems.cs`, and the `<see cref>` doc comment in `ConfirmAdjustment.cs`. Two of these files
+  (`ConfirmAdjustment.cs`, `ConfirmDistribution.cs`) also reference the **entity** `ProductBatch`
+  from the old namespace directly (`db.ProductBatches`, `ProductBatch.UntrackedBatchNumber`,
+  `BatchResolver.GetOrCreateImplicitBatchAsync`'s return type) - the first attempt at this edit
+  deleted `using Inventory.Domain.Batches;` outright and broke both files (CS0246/CS1061); fixed by
+  keeping that using line alongside the new `BuildingBlocks.Allocation` one, since the namespace now
+  legitimately serves two different purposes in those two files.
+- **`Inventory.Application`/`Inventory.Infrastructure` needed no new project reference** - both
+  already reference `BuildingBlocks` (the base project all five call sites already had
+  `using BuildingBlocks;` for).
+- **Re-verified after the move, both ways:**
+  - The same diagnostic route (now calling `BuildingBlocks.Allocation.BatchAllocator`), rebuilt and
+    re-hit: `diff` against the pre-move capture is **empty** - byte-identical JSON for all six
+    cases.
+  - Distribution D2 (`DST_000037`), created identically to D1 against the same product/warehouse
+    (a fresh 40-unit line, no override): FEFO drew the identical batch/quantity pair (`...a94a...`
+    x30, `...a986...` x10 - same batches D1 drew from, since D1's own reversal restored them to
+    30/30). Ledger rows identical (`-30`/`-10`, type 2). Cancelled; stock confirmed back to
+    `30.000` on both.
+  - `GET /api/permissions/catalog` returned **104** both before and after the move (no permission
+    surface was touched).
+- **`ProductRef` extended** (`Inventory.Contracts/IProductDirectory.cs`): gained
+  `UnitOfMeasureId`, `UnitNameAr`, `AllowsFractions` - Kitchen's recipe ingredients and request/
+  write-off quantities need the same "does this unit allow fractions" check
+  `AddDistributionItemHandler` already makes inline against a direct `UnitOfMeasure` read, and
+  Kitchen has no access to `Inventory.Domain` to make that read itself (only `Inventory.Contracts`
+  types are public). `ProductDirectory.GetAsync` now joins `db.UnitsOfMeasure` instead of reading
+  `Products` alone. Suppliers' `LinkSupplierProductHandler` and Beneficiaries' `CreateNeedHandler`
+  (the interface's only two existing consumers, both using it purely as a `Count == 0` existence
+  check) needed **no changes** and both still compile - confirmed by a full solution build, not
+  assumed from the call shape.
+- **Housekeeping:** `docs/kitchen-baseline/` added to `.gitignore` (matching `docs/split-baseline/`'s
+  own precedent - large, environment-specific `pg_dump -Fc` snapshots, never committed); a baseline
+  dump (`k0-pre-batchallocator-move.dump`, 241,713 bytes) taken before any schema-relevant change
+  (this session made no migration, so the dump is precautionary, matching the plan's own "before any
+  session that migrates the dev database" rule read generously for the first session on the branch).
+- **KPROOF test data**: warehouse, product, unit, category, supplier and beneficiary all
+  deactivated (`PUT .../active {"isActive":false}`, `204` on every call) after verification, per
+  BR-007/the plan's own "prefixed, deactivated, never deleted" convention. The two confirmed
+  receipts and the two confirmed-then-cancelled distributions remain as historical rows (receipts
+  and distributions have no delete or deactivate concept of their own - matching Inventory's
+  existing shape everywhere else). Social status and case type lookups have **no** active-toggle
+  route at all (`BeneficiaryLookupEndpoints.cs` - only Create/Update/GetList, N5's own already-
+  recorded shape) so the two KPROOF lookup rows were left as-is; harmless (they gate nothing, N5's
+  own `ContributionKind`-style catalogue, and no future session's own proof data collides with the
+  `KPROOF-` naming used here).
+
+**Verified, not reasoned, end to end:** every claim above with a command was run against a live
+`dotnet run --project src/Api` boot and `docker exec ams-modular-postgres psql`, not inferred from
+reading the code. `dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean after the temporary diagnostic route was removed. The temp
+diagnostic route itself was hit both before and after the move in the same live process lifecycle
+it was added to, then deleted before this commit.
+
+**Gotcha worth flagging for K1 onward, not just this session:** `MSYS_NO_PATHCONV=1` is required
+before `docker exec .../pg_dump -f /tmp/...` and `docker cp` on this Windows/Git-Bash environment,
+or `/tmp/...` gets silently rewritten to a Windows path the container doesn't have - the exact same
+class of environment quirk CLAUDE.md's H4/N7 notes already warn about for `curl`/Arabic payloads and
+multipart uploads. Recorded here as its own instance rather than assumed the same fix generalizes
+without being tried.

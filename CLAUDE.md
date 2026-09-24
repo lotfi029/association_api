@@ -2290,6 +2290,82 @@ re-reading all of them.
   in the environment and it connected correctly; the two mechanisms (design-time tooling vs. the
   running app) are genuinely different and were not assumed to behave the same way twice.
 
+## Kitchen module (`kit` schema) - new module, no WPF source
+
+`KITCHEN-MODULE-PLAN.md` (`D:\Freelance\Association\docs\`) is the specification - there is no WBF
+source for this module, so where the plan is silent the answer is asked of the owner, never
+guessed. Branch `kitchen`, from `split-sup-ben` @ `cf94820`. Decisions D-KIT-1..13 are the plan's
+own; D-KIT-14..22 and review fixes R1-R15 were set in the planning session that preceded K0 (full
+text in that session's plan file; summarized here as each affected session lands). One correction
+section per session below, the same convention as H1..H17/N0..N9/INV-FIX-0..5.
+
+**Known debt, carried in from `split-sup-ben`, not fixed here:** the F1-F3 follow-ups
+(`SPLIT-IMPLEMENTATION-REVIEW.md`) were never landed on `split-sup-ben` - confirmed directly at K0
+(all five design-time factories still hard-code their connection string; Suppliers/Beneficiaries
+still use flat `Features/` folders). Owner chose to branch `kitchen` without them rather than block
+on them. Kitchen's own code still follows `Features/<Noun>/<Verb>.cs` (this file's own convention),
+so the debt does not spread to the new module.
+
+### K0 corrections to the plan, made while building it
+
+- **The outbox has no attempt ceiling and no dead-letter path - a handler exception is retried
+  forever.** `OutboxProcessor.ProcessOneAsync` catches a handler exception and only bumps
+  `OutboxMessage.Attempts`/`Error` (`RecordFailure`) before the next sweep tries again, with no
+  maximum. This is deliberate for Kitchen's own event handlers (plan's own risk table): a handler
+  must never throw for a *business* reason (an inactive kitchen, a cancelled request) - it records
+  what it can and returns normally. A *transient* failure (a lock timeout, an xmin conflict) should
+  still throw, so the retry-forever loop is the thing that actually retries it. Do not add a retry
+  limit or dead-letter queue to `BuildingBlocks` to "fix" this - it is out of scope for the module
+  session and changes shared infrastructure every other module's events would also start depending
+  on.
+- **Type resolution and deserialization run outside the outbox's own `try` block** -
+  `Type.GetType(message.Type)` and `JsonSerializer.Deserialize` can throw before the per-message
+  catch is even reached, which aborts the whole sweep and leaves every later pending message
+  unreached on every future sweep too (head-of-line blocking, `OutboxProcessor.cs`). The type is
+  stored as its **AssemblyQualifiedName**. Once `MaterialsIssuedToKitchen`/
+  `MaterialsReturnedFromKitchen` (K5/K6b) have shipped, **never rename them, move them to a
+  different namespace or assembly, or remove a property** - only adding a nullable property is
+  safe. This is the same class of "quiet failure" this file's own `## No tests` section already
+  warns about for the analyzer suppressions, just for a runtime path instead of a build-time one.
+- **A module's own integration-event handler must live in its `*.Infrastructure` project, never
+  `*.Application`.** `AddModuleIntegrationEvents<TContext>` is always called with
+  `typeof(XModule).Assembly`, which resolves to Infrastructure in every existing module
+  (`HrModule.cs`, `InventoryModule.cs`, `SuppliersModule.cs`, `BeneficiariesModule.cs`) - a handler
+  placed in Application would never be found by the Scrutor scan, and its event would be marked
+  processed having reached no handler at all, with nothing in the logs to say why.
+- **`BatchAllocator` (and its three records) promoted from `internal Inventory.Domain.Batches` to
+  `public BuildingBlocks.Allocation`, unchanged in every line of logic** - only the accessibility
+  modifier and the namespace changed, matching the precedent this file's own SharedKernel section
+  already set for `EgyptianNationalId`. Verified, not assumed: N4's own six directly-testable
+  allocator-table cases (case 7, explicit override, is N/A to the allocator itself) gave
+  byte-identical JSON before and after the move, via a temporary diagnostic route removed before
+  commit; a real distribution confirm against the dev database drew the identical batch/quantity
+  split before and after (same two batches, same 30/10 quantities, same ledger rows). The permission
+  catalog was unaffected (104 before and after - this move touches no permission).
+- **`BatchAllocator`'s own `asOf` parameter is the real current date (`OrganizationCalendar`/
+  `TimeProvider`), never the caller's own document date** - `AddDistributionItem`/
+  `ConfirmDistribution` both pass today's date, not `DistributionDate`, when filtering out expired
+  batches. Seed/proof data for FEFO needs an expiry genuinely in the future relative to whenever
+  the session actually runs, not relative to the document's own business date - a receipt dated in
+  the past with batches expiring shortly after that past date will read as **already expired** and
+  give `InsufficientStock`, which is exactly what happened on this session's first attempt at K0's
+  own baseline data (fixed by re-seeding with expiry dates months ahead). The same caution applies
+  to Kitchen's own `MealBatchAllocator` (meal use-by, a `DateTime` compared against real "now") and
+  to raw-material FEFO inside Kitchen's own Produce step (K7).
+- **Meals cannot reuse `BuildingBlocks.Allocation.BatchAllocator` directly** - its candidate shape
+  is `DateOnly` expiry compared against a `DateOnly asOfDate`, while a meal batch's `UseByUtc` is a
+  `DateTime` compared against the current instant. Kitchen gets its own small, pure
+  `MealBatchAllocator` in `Kitchen.Domain` (filter `UseByUtc > now`, then order by `UseByUtc`,
+  `ProducedAtUtc`, `Id`) rather than forcing one allocator to serve two different time
+  representations.
+- **`ProductRef` (`Inventory.Contracts/IProductDirectory.cs`) gained `UnitOfMeasureId`,
+  `UnitNameAr` and `AllowsFractions`** - Kitchen's recipe ingredients and request/write-off
+  quantities need the same unit-fraction check `AddDistributionItemHandler` already makes inline
+  against a direct `Inventory.Domain.Lookups.UnitOfMeasure` read, a read Kitchen cannot make itself
+  (only `Inventory.Contracts` types are public across a module boundary). `ProductDirectory`'s
+  implementation now joins `UnitsOfMeasure`; Suppliers' and Beneficiaries' own existing
+  existence-check consumers needed no change and still compile.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

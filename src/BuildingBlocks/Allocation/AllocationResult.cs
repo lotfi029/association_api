@@ -1,4 +1,4 @@
-namespace Inventory.Domain.Batches;
+namespace BuildingBlocks.Allocation;
 
 /// <summary>
 /// <see cref="BatchAllocator"/>'s own result - either every unit of the request was allocated
@@ -8,7 +8,7 @@ namespace Inventory.Domain.Batches;
 /// applied by the allocator itself - it decides, the caller applies, and an insufficient result
 /// is the caller's signal to apply nothing and fail the whole operation.
 /// </summary>
-internal sealed record AllocationResult(bool IsSufficient, IReadOnlyList<BatchAllocationLine> Lines, decimal ShortfallQuantity)
+public sealed record AllocationResult(bool IsSufficient, IReadOnlyList<BatchAllocationLine> Lines, decimal ShortfallQuantity)
 {
     public static AllocationResult Sufficient(IReadOnlyList<BatchAllocationLine> lines) => new(true, lines, 0);
 

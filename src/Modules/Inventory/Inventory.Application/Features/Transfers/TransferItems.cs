@@ -1,9 +1,9 @@
 using BuildingBlocks;
+using BuildingBlocks.Allocation;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Transfers;
-using Inventory.Domain.Batches;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
 using Inventory.Domain.Transfers;
