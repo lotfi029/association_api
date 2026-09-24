@@ -2051,13 +2051,23 @@ INV-FIX-5 entry.
   contract/profile-image uploads and Inventory's own distribution-proof uploads write through it)
   has no business being registered as a side effect of one specific module's own composition root;
   a future deploy that reorders or drops modules must not silently lose it.
-- **M13: verified, not re-coded** - `ConfirmAdjustmentHandler`'s own `needsSecondConfirmer =
+- **M13 - correction, INV-FIX-7/R1: the bullet below was wrong, and the reversal it describes was
+  never approved.** The owner's own M13 requirement was "threshold `0` means the gate is off"
+  (`needsSecondConfirmer = threshold > 0 && totalAbsoluteDifference > threshold`). INV-FIX-1/B5
+  shipped the bare comparison instead (`totalAbsoluteDifference > threshold`, treating `0` as the
+  STRICTEST setting), and every session from INV-FIX-1 through INV-FIX-5 re-confirmed that
+  reversed behavior as correct without re-reading the owner's own requirement against it - this
+  is a real defect, not a decision. `InventorySettingsSeeder.cs`'s own seeded description already
+  said "0 = off" the whole time, contradicting the code. Fixed in INV-FIX-7/R1: see that entry.
+  The bullet immediately below is preserved, struck through in spirit, as the record of the
+  mistake rather than deleted:
+  ~~**M13: verified, not re-coded** - `ConfirmAdjustmentHandler`'s own `needsSecondConfirmer =
   totalAbsoluteDifference > threshold` (INV-FIX-1/B5, unchanged by this phase) already treats a
   threshold of exactly `0` as the STRICTEST setting (any nonzero difference needs a second
   confirmer), not as "off" - matching N9/INV-FIX-1's own already-documented finding. This phase
   made no code change here; confirmed correct by reading the unmodified file, not by a fresh live
   test (the identical behavior was already live-proven in INV-FIX-1 and again in Phase 4's own M9
-  proof pass).
+  proof pass).~~
 
 ## Known decisions from the INV-FIX-0..5 remediation - do not "fix" them
 
@@ -2077,6 +2087,53 @@ this only gathers the pointers so a future session doesn't rediscover any of the
 | `Inventory.Reports.Export` is enforced server-side (INV-FIX-5/H6) - the opposite of N9's own original "frontend-only gate" framing, which is now stale and should not be treated as still true | INV-FIX-5, this file |
 | A ~56-code HR resx gap (`Auth`/`Employee`/`Department`/`Role`/`Permission`/`JobTitle`/`ContractType`) is a real, disclosed, DELIBERATELY UNFIXED finding from INV-FIX-5's own resx audit - not missed, not silently ignored | INV-FIX-5, this file |
 | The adjustment report (`GetAdjustmentReportQuery`) still has no quantity/difference column - a real, disclosed gap from INV-FIX-3, not closed by any later phase | INV-FIX-3, this file |
+
+## INV-FIX-7a - must-fix findings from a dedicated implementation review of INV-FIX-0..6
+
+A review of `inventory-n0` at `20303de` (read, not run) found one owner-approved requirement
+reversed without asking (R1), three regressions the fixes themselves introduced (R2/R3/R4), and two
+gaps in earlier fixes (R6/R7), plus a role-seeding atomicity gap (R5). Full proofs are in
+`PROGRESS.md`'s own INV-FIX-7a entry; this section is the corrections and decisions.
+
+- **R1 corrects, not merely updates, this file's own prior text.** The INV-FIX-5 bullet above titled
+  "M13: verified, not re-coded" was itself the mistake - it re-confirmed a reversed requirement
+  (`totalAbsoluteDifference > threshold`, no `threshold > 0` guard) as correct without re-checking it
+  against the owner's own approved M13 text. Kept in place, struck through, as the record rather than
+  deleted - a future session should not "helpfully" restore the old reading from that history.
+- **R2's fix changes WHERE the FEFO re-run groups, not what it re-derives.** Grouping by
+  `(ProductId, NeedId)` (INV-FIX-1/H9/C11's own original shape) let two groups for the same product
+  draw against the identical, not-yet-decremented stock query and both be handed the same batch -
+  the SECOND group's real decrement then failed, not the allocation step itself (which has no
+  cross-group awareness of what another group already "took" on paper). Grouping by product alone and
+  splitting the result back across needs is the only shape where two needs sharing a product don't
+  silently compete for the same batch twice.
+- **R5's scratch-database attempt re-confirmed a fact worth recording generally, not just for this
+  fix**: none of this repo's `IDesignTimeDbContextFactory` implementations
+  (`SharedDbContextFactory`/`HrDbContextFactory`/`InventoryDbContextFactory`) read
+  `ConnectionStrings__DefaultConnection` from the environment - each hard-codes the real dev
+  connection string, by design (their own doc comments: "design-time only ... never used at
+  runtime"). `dotnet ef database update`/`migrations add` therefore ALWAYS target the real dev
+  database regardless of environment overrides, and cannot be pointed at a scratch database this
+  way. A schema-only `pg_dump -s` piped into a fresh database is the workaround this session used.
+  **This directly affects the still-pending Suppliers/Beneficiaries split plan's own Phase 2/C2
+  migration-diff proofs**, which assumed an environment override would work - re-check this before
+  that work resumes, and use the dump-based workaround (or add throwaway design-time factories) there
+  instead of assuming the override functions.
+- **R7's new helper (`ReturnableBatchResolver`, `Inventory.Infrastructure`) is added to Inventory's
+  own non-handler-helper AMS0002 suppression list** (a closed, enumerated list per module, not a
+  count - see FIX-5's and INV-FIX-0's own sections above). Inventory's list is now 5 classes:
+  `StockEngine`, `StockTransactionWriter`, `LowStockJob`, `ExpiryAlertJob`, `ReturnableBatchResolver`.
+  Reasoning: its only caller (`AddReturnItemHandler`) already scope-checks the return's own warehouse
+  via `WarehouseScopeGuard` before ever calling it, the same relationship `StockEngine`'s own
+  primitives have to their callers - not a suppression added to dodge a real gap. Handler-class
+  suppression count is unaffected by this fix (still whatever it was before - this session added no
+  new pragma to a CQRS handler).
+- **R6's fix means a Draft receipt line's own `ExpiryDate` can legitimately be `null` even for a
+  batch-tracked product with a shelf life** (the derivation no longer happens at add/update time,
+  only at confirm, and only for a brand-new batch). `GetStockReceiptQuery`'s own read DTO now computes
+  a display-only "would-be expiry" for exactly this case, joined against the product's own
+  `ShelfLifeDays` and materialized before the arithmetic (never composed into the translated EF
+  query itself - the same H17/N9 query-translation caution this file already names elsewhere).
 
 ## Commands
 

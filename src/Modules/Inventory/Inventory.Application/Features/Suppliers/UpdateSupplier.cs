@@ -39,7 +39,14 @@ internal sealed class UpdateSupplierHandler(InventoryDbContext db) : ICommandHan
             return Result.Failure(SupplierErrors.NotFound);
         }
 
-        SupplierType supplierType = Enum.Parse<SupplierType>(command.SupplierType);
+        // INV-FIX-7/R4: parsed the same way the validator checked it (case-insensitive,
+        // EnumInput.TryParseDefined), not a case-sensitive Enum.Parse - see CreateSupplierHandler's
+        // own doc comment for the regression this closes.
+        if (!EnumInput.TryParseDefined(command.SupplierType, out SupplierType supplierType))
+        {
+            return Result.Failure(Error.Unexpected($"'{command.SupplierType}' is not a valid SupplierType despite validation."));
+        }
+
         supplier.Update(
             command.NameAr, command.NameEn, supplierType, command.Phone, command.Email,
             command.Address, command.ContactPerson, command.TaxNumber, command.Notes);

@@ -41,7 +41,13 @@ internal sealed class CreateAdjustmentHandler(InventoryDbContext db, IWarehouseC
             return Result.Failure<Guid>(scope.Error);
         }
 
-        AdjustmentReason reason = Enum.Parse<AdjustmentReason>(command.Reason);
+        // INV-FIX-7/R4: parsed the same way the validator checked it (case-insensitive,
+        // EnumInput.TryParseDefined), not a case-sensitive Enum.Parse.
+        if (!EnumInput.TryParseDefined(command.Reason, out AdjustmentReason reason))
+        {
+            return Result.Failure<Guid>(Error.Unexpected($"'{command.Reason}' is not a valid AdjustmentReason despite validation."));
+        }
+
         if (reason == AdjustmentReason.Other && string.IsNullOrWhiteSpace(command.ReasonText))
         {
             return Result.Failure<Guid>(AdjustmentErrors.ReasonTextRequired);

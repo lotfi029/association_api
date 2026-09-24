@@ -43,7 +43,13 @@ internal sealed class UpdateWarehouseHandler(InventoryDbContext db) : ICommandHa
             return Result.Failure(WarehouseErrors.CodeTaken);
         }
 
-        WarehouseType warehouseType = Enum.Parse<WarehouseType>(command.WarehouseType);
+        // INV-FIX-7/R4: parsed the same way the validator checked it (case-insensitive,
+        // EnumInput.TryParseDefined), not a case-sensitive Enum.Parse.
+        if (!EnumInput.TryParseDefined(command.WarehouseType, out WarehouseType warehouseType))
+        {
+            return Result.Failure(Error.Unexpected($"'{command.WarehouseType}' is not a valid WarehouseType despite validation."));
+        }
+
         warehouse.Update(command.Code, command.NameAr, command.NameEn, warehouseType, command.Address, command.Notes);
 
         await db.SaveChangesAsync(ct);

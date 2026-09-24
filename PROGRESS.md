@@ -4565,8 +4565,11 @@ this entry is the live-boot verification record.
   200 response); `POST /api/inventory/distributions/{id}/proof` with the same PNG → `200`, landed
   at `<root>/Inventory/Distribution/<id>/<guid>.png`. Both prove `IFileStorage` still resolves
   correctly from DI with its registration moved to `Api/DI.cs`.
-- **M13** - see `CLAUDE.md`'s own entry; verified by code review (the file is unchanged by this
-  phase), not a fresh live test.
+- **M13** - correction, INV-FIX-7/R1: this was wrong. See `CLAUDE.md`'s own corrected entry - the
+  "verified by code review" below was a review of code that itself reversed the owner's approved
+  requirement (threshold `0` = off) without asking, not a confirmation that the requirement was
+  met. ~~M13 - see `CLAUDE.md`'s own entry; verified by code review (the file is unchanged by this
+  phase), not a fresh live test.~~
 
 All test data from this phase (the second employee `fix5.tester@example.com`, its permission
 override, the extra distribution created for the M12 proof, the uploaded test files) is left in
@@ -4620,4 +4623,151 @@ entry, not carried forward from an earlier phase's own count.
 from the original review (7 blockers, 9 high-severity, 14 medium) addressed in a named phase above,
 two items explicitly disclosed as not closed (the pre-existing ~56-code HR resx gap; the adjustment
 report's own missing quantity column) rather than silently dropped.**
+
+## INV-FIX-7a - must-fix findings from the INV-FIX-0..6 implementation review
+
+`INVENTORY-FIX-IMPLEMENTATION-REVIEW.md` (R1-R7, all ✔ in the review, none ◐) reviewed branch
+`inventory-n0` at `20303de` (INV-FIX-6) without running anything. Every finding below was reproduced
+or directly proved against a live boot (`dotnet run`, Postgres on `localhost:5544`), not accepted on
+the review's own word alone.
+
+- **R1 - M13's owner-approved threshold semantics, actually implemented.** `ConfirmAdjustmentHandler`
+  read `totalAbsoluteDifference > threshold` (INV-FIX-1/B5), treating a threshold of exactly `0` as
+  the STRICTEST setting - the opposite of the owner's own approved requirement ("`0` means off") and
+  of the seeded setting's own description (`InventorySettingsSeeder.cs`: `"...0 = off..."`, unchanged
+  the whole time). Fixed to `threshold > 0 && totalAbsoluteDifference > threshold`. `CLAUDE.md`'s own
+  INV-FIX-5 entry, which had recast the bug as "verified, not re-coded", is corrected in place rather
+  than silently overwritten - the mistaken text is kept, struck through, as the record.
+  **Proved live**, all three cases from the plan's own proof list, against a real untracked-product
+  adjustment (`Inventory.AdjustmentApprovalThreshold` read from `inv.Settings`, updated via
+  `PUT /api/inventory/settings/{key}`):
+  - threshold `0`, self-confirm (admin), difference `1` → `204`.
+  - threshold `1`, self-confirm (admin), difference `2` → `403 Adjustment.CannotConfirmOwnAdjustment`.
+  - threshold `1`, a second employee (a real employee granted the `InventoryManager` role) confirms
+    the same adjustment → `204`.
+- **R2 - confirm-time FEFO re-allocates per PRODUCT, not per `(Product, Need)`.**
+  `ConfirmDistributionHandler`'s own re-allocation loop (INV-FIX-1/H9/C11) ran once per
+  `(ProductId, NeedId)` group, each time against the SAME full current stock query - two groups for
+  the same product (two needs, or a need alongside a no-need line) could both be allocated the same
+  earliest batch, and the second group's real stock decrement then failed with a generic
+  `InsufficientStock` even though the product's total stock covered both. Rewritten to group by
+  `ProductId` alone, subtract every overridden line's own consumption from its batch's available
+  quantity first, allocate the product's combined total ONCE, then split the FEFO-ordered result
+  back across the original needs in encounter order (so each need keeps its own exact quantity, even
+  when a single allocated batch line has to be divided across more than one need). The per-line
+  verification loop that follows was changed to aggregate by `(ProductId, BatchId)` before comparing
+  against available stock, for the same reason (more than one line can now legitimately draw on the
+  same batch). **Proved live**, the review's own worked example, against two real batches (earlier
+  expiry `B3` = 10, later expiry `B4` = 10) and one beneficiary with a real Need (`RequiredQuantity`
+  100, `Monthly`) plus one no-need line, both for the same product, `8` units each: confirmed `204`,
+  not the false `InsufficientStock` the un-fixed code gave on the first attempt (reproduced first,
+  against un-shifted expiry dates that happened to already be in the past relative to the real host
+  clock - see the dated-fixture note below). After the fix, stock was queried post-confirm:
+  `B3` (earlier expiry) at `0`, `B4` (later expiry) at `4` - exactly `10 + 10 - 16 = 4`, all drawn from
+  the earlier batch first, matching the review's own example ("B1 ends at 0 and B2 at 4") letter for
+  letter.
+- **R3 - `OrganizationCalendar.LocalDayStartUtc` fails on Egypt's spring-forward day.**
+  `TimeZoneInfo.ConvertTimeToUtc` throws for a local time that does not exist; Cairo's clocks jump
+  from 23:59 +02 straight to 01:00 +03 on the last Friday of April, so local midnight on that date is
+  invalid. Fixed by advancing minute-by-minute to the first valid local instant (`01:00` on that one
+  day) before converting - every other day is unaffected. **Independently confirmed the transition is
+  real** via Node's own ICU tzdata (`Intl.DateTimeFormat` for `Africa/Cairo` across the boundary:
+  `2026-04-23 23:00 EET` → `2026-04-24 01:00 EEST`, no `00:00` in between), not merely asserted from
+  the review's own text. **Proved live**, post-fix: `GET /api/inventory/reports/stock-movement`
+  with `fromDate=2026-04-24` and, separately, `toDate=2026-04-23` (which the handler's own date-range
+  logic turns into the UTC bound for `2026-04-24 00:00` local) - both `200`, not `500`. The same for
+  `GET /api/inventory/transactions` with both dates. The pre-fix `500` itself was not re-triggered by
+  reverting and rebuilding (time did not allow a third rebuild cycle); the tzdata fact that would have
+  produced it was verified independently instead, and is named here rather than left implicit.
+- **R4 - handlers now parse enums the same way their own validators already do.** Six
+  handlers (`CreateSupplier`, `UpdateSupplier`, `CreateWarehouse`, `UpdateWarehouse`,
+  `CreateAdjustment`, `CreateNeed`) called a case-sensitive `Enum.Parse<T>` after a validator that had
+  already accepted the value case-insensitively via `EnumInput.TryParseDefined` (INV-FIX-4/M4) - a
+  value like `"food"` passed validation, then threw at the handler, a `500` regression introduced by
+  M4 itself (before M4, both sides agreed - both case-sensitive). All six switched to
+  `EnumInput.TryParseDefined`, with a defensive `Result.Failure(Error.Unexpected(...))` branch that
+  should be unreachable given the validator. `CreateReturn.cs`'s own `Enum.Parse(..., ignoreCase:
+  true)` was never part of this regression (it already accepted case-insensitively) but was aligned
+  onto the same helper too, so `grep -rn "Enum.Parse" src/Modules/Inventory` now returns nothing but
+  comments referencing the old pattern - confirmed by running that exact grep after the fix.
+  **Proved live**, beyond the minimum ("`supplierType: "food"` → `201`, not `500`"): created a real
+  supplier with `supplierType: "donorindividual"` (all lowercase) → `201`; a second with
+  `"DonorIndividual"` (mixed case) → `201`; a real need with `frequency: "monthly"` (all lowercase)
+  → `201`, all reflecting the correct parsed value on read-back, not a 500 or a silently wrong value.
+- **R5 - Inventory role seeding (`InventoryRoleSeeder.SeedAsync`) is now one atomic unit per marker
+  step.** `roleManager.CreateAsync` auto-saves on the SAME `HrDbContext`/connection the surrounding
+  code uses; before this fix it committed the role row immediately, separately from the later
+  `db.SaveChangesAsync` that wrote the role's claims and the `Seed.InventoryRolesV1`/`V2` marker
+  together - a crash between the two left a role that exists with ZERO claims, and the next boot's
+  own "role already exists, skip" branch never revisited it, freezing an empty role permanently.
+  Fixed by wrapping each marker step in `db.Database.BeginTransactionAsync`, so `CreateAsync`'s own
+  internal save joins the same transaction and rolls back with everything else on failure; every
+  `IdentityResult` from `CreateAsync` is also now checked and thrown with its errors on failure
+  (previously discarded).
+  **Proved live** against a real crash, not reasoned about: a schema-only copy of the dev database
+  (`pg_dump -s` piped into a fresh `ams_fix7_scratch` database - the design-time `IDesignTimeDbContextFactory`s
+  all hardcode the real dev connection string for `dotnet ef` commands, confirmed by reading them, so
+  `dotnet ef database update` cannot target a scratch database directly; a schema-only dump is the
+  workaround) with an environment-gated temporary throw (`R5_CRASH_TEST=1`) placed right after
+  `Storekeeper`'s own `CreateAsync` succeeds, before its claims are seeded. Booting against the
+  scratch database with the flag set: the app crashed with the injected exception (confirming the
+  crash point was reached, mid-seeding, not before or after); querying the scratch database
+  afterward showed `Storekeeper` **does not exist at all** (the transaction rolled back cleanly -
+  not merely "no claims", the row itself never survived), no `Seed.InventoryRolesV1`/`V2` marker, and
+  `141` role claims total (the 4 system roles only, zero orphaned Storekeeper rows). Restarting the
+  same scratch database without the flag: both roles seeded correctly on this second attempt -
+  `Storekeeper` 31 claims, `InventoryManager` 65 claims, both markers present - proving the crash left
+  nothing behind that would have stopped a clean retry. The temporary throw and its env-var gate were
+  removed before this commit; `grep -rn "R5_CRASH_TEST" src` returns nothing.
+- **R6 - shelf-life-derived expiry is no longer stored on a receipt line, only ever derived once, at
+  confirm, for a genuinely NEW batch.** `AddStockReceiptItemHandler`/`UpdateStockReceiptItemHandler`
+  used to fill in `ReceiptDate + ShelfLifeDays` on the line itself whenever the caller left the expiry
+  blank - so receiving the SAME batch number a second time (a real, common case: a second delivery
+  under one lot number) derived a FRESH expiry from the second receipt's own date, which then
+  conflicted with the first receipt's real, already-set expiry at confirm and failed with a false
+  `Batch.AttributesConflict` even though the caller asserted nothing. Fixed: the add/update handlers
+  now store the caller's own `ExpiryDate` verbatim, never derived; the add/update rule "a
+  batch-tracked line needs an expiry" now accepts EITHER a typed expiry OR a product with a shelf
+  life (so a still-blank line isn't rejected up front); the derivation moved into
+  `GetOrCreateReceivedBatchAsync`, and only fires when actually creating a brand-new batch - a batch
+  number never seen before. Since a Draft line's own `ExpiryDate` can now genuinely be null even
+  when a shelf life would eventually apply one, `GetStockReceiptHandler`'s read DTO computes the
+  would-be expiry for DISPLAY only (joined against the product's own `ShelfLifeDays`, materialized
+  before the arithmetic rather than composed into the translated `Select` - the same query-translation
+  caution this codebase's own `CLAUDE.md` already names, H17/N9) - never written back to the row.
+  **Proved live**: received batch `L1` (30-day shelf-life product) on `2026-09-01` with no expiry
+  typed - the Draft line's own read DTO showed the derived `2026-10-01` (proving the display-only
+  computation works); confirmed, creating the batch with expiry `2026-10-01`. Received `L1` again on
+  `2026-09-05`, again with no expiry typed, and confirmed - `204`, not `Batch.AttributesConflict` -
+  and the batch's own expiry read back unchanged at `2026-10-01` afterward (confirming inheritance,
+  not a second derivation).
+- **R7 - a FromBeneficiary return now follows what the source distribution actually issued, batch by
+  batch.** `AddReturnItemHandler`'s FromBeneficiary branch used to take `FirstOrDefault` of the source
+  distribution's own lines for the product and put the WHOLE returned quantity on that one batch -
+  under D1 (supplier-attributed implicit batches), a beneficiary routinely receives one product from
+  several donors in one distribution (FEFO can split a line across batches), so this misattributed
+  donor stock and value, exactly what D1 exists to prevent. A second, related gap: an explicit
+  `BatchId` on a FromBeneficiary return line was never checked against what the source distribution
+  actually issued at all. Fixed with a new `ReturnableBatchResolver` (a plain static helper in
+  `Inventory.Infrastructure`, matching `StockEngine`/`StockTransactionWriter`'s own precedent for
+  "the caller already scope-checked this warehouse" rather than adding an 8th handler-class AMS0002
+  suppression - see this session's own CLAUDE.md addition) that computes, per batch, how much a
+  distribution issued minus what has already come back against it (counting Draft AND Confirmed
+  returns of that same source distribution, so two concurrent Draft returns can't both claim the same
+  already-spoken-for batch). An explicit `BatchId` is checked against this same per-batch remaining
+  capacity; the auto-allocate path spends it latest-issued-first (by each batch's own distribution
+  line's most recent `CreatedAtUtc` - a real LIFO, "last in, first back", not FEFO, since a return is
+  giving back the most recently received goods first). **Proved live**, the review's own worked
+  example exactly: a real untracked product issued 3 units from Donor A's own implicit batch and 7
+  from Donor B's (confirmed via `inv."DistributionItems"` joined to `inv."ProductBatches"` before
+  ever creating the return - `SupplierId` genuinely differs per batch). A `FromBeneficiary` return
+  against that same distribution, one line for the full `10`: auto-split into exactly two return
+  lines, `3` against Donor A's batch and `7` against Donor B's (confirmed via
+  `inv."StockReturnItems"` joined the same way) - not all `10` on one arbitrary batch. Adding `1`
+  more to the same (still-Draft) return: `409 Return.ExceedsDistributedQuantity`. Confirmed the
+  return: stock restored to exactly `3` (Donor A) and `7` (Donor B) per batch, not merged.
+
+**Build and format**: `dotnet build Ams.Modular.slnx -warnaserror` and
+`dotnet format Ams.Modular.slnx --verify-no-changes` both clean after every fix in this phase,
+including after the temporary R5 crash-test code was added and again after it was removed.
 

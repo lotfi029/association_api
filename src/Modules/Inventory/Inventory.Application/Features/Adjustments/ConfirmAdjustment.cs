@@ -25,7 +25,16 @@ internal sealed class ConfirmAdjustmentValidator : AbstractValidator<ConfirmAdju
 /// difference exceeds the real <c>Inventory.AdjustmentApprovalThreshold</c> setting, the creating
 /// user cannot confirm it themselves. N9 update: reads the live setting via
 /// <see cref="InventorySettingsReader"/> - N8's own session hardcoded this to its FR-stated
-/// default (0, "off") since no <c>inv.Settings</c> table existed yet.</summary>
+/// default (0, "off") since no <c>inv.Settings</c> table existed yet.
+/// <para>
+/// <b>INV-FIX-7/R1:</b> a threshold of exactly <c>0</c> means the gate is OFF, matching the
+/// seeded setting's own description ("0 = off", <see cref="Inventory.Infrastructure.Seeding.InventorySettingsSeeder"/>)
+/// and the owner's approved M13 requirement - <c>needsSecondConfirmer</c> requires BOTH a nonzero
+/// threshold AND exceeding it. INV-FIX-1/INV-FIX-5 previously read the bare comparison as "any
+/// nonzero difference needs a second confirmer even at threshold 0", which reversed the approved
+/// requirement without asking; that reading is retired as of this fix.
+/// </para>
+/// </summary>
 internal sealed class ConfirmAdjustmentHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider)
     : ICommandHandler<ConfirmAdjustmentCommand>
 {
@@ -68,7 +77,7 @@ internal sealed class ConfirmAdjustmentHandler(InventoryDbContext db, IWarehouse
         var confirmingEmployeeId = Guid.Parse(currentUser.UserId!);
         decimal threshold = await InventorySettingsReader.GetDecimalAsync(db, SettingKeys.AdjustmentApprovalThreshold, 0m, ct);
         decimal totalAbsoluteDifference = items.Sum(i => Math.Abs(i.CountedQuantity - i.SystemQuantity));
-        bool needsSecondConfirmer = totalAbsoluteDifference > threshold;
+        bool needsSecondConfirmer = threshold > 0 && totalAbsoluteDifference > threshold;
         if (needsSecondConfirmer && adjustment.CreatedByEmployeeId == confirmingEmployeeId)
         {
             return Result.Failure(AdjustmentErrors.CannotConfirmOwnAdjustment);

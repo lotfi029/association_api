@@ -5,6 +5,7 @@ using Hr.Domain;
 using Hr.Domain.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Hr.Infrastructure.Seeding;
 
@@ -52,8 +53,17 @@ internal static class InventoryRoleSeeder
     public static async Task SeedAsync(
         HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, CancellationToken ct)
     {
+        // INV-FIX-7/R5: each marker step is one atomic unit - role creation (via roleManager,
+        // which auto-saves on the SAME HrDbContext/connection), its claims, and the marker itself
+        // all commit together or not at all. Before this fix, roleManager.CreateAsync committed
+        // the role immediately on its own, separate from the later db.SaveChangesAsync that wrote
+        // the claims and the marker together - a crash or exception in between left the role
+        // created with NO claims and no marker, and the next boot's "role already exists" branch
+        // then never re-added the missing claims, silently freezing an empty role forever.
         if (!await db.Settings.AnyAsync(s => s.Key == SeedMarkerV1, ct))
         {
+            await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+
             await SeedRolesOnceAsync(db, roleManager, registry, ct);
             db.Settings.Add(Setting.Seed(
                 SeedMarkerV1,
@@ -63,10 +73,13 @@ internal static class InventoryRoleSeeder
                 "claims were seeded once. Never re-read after this - a revoked claim, a deleted " +
                 "role, or a renamed role all stay that way across every future restart."));
             await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
         }
 
         if (!await db.Settings.AnyAsync(s => s.Key == SeedMarkerV2, ct))
         {
+            await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+
             await GrantOperateAllToExistingInventoryManagerAsync(db, roleManager, registry, ct);
             db.Settings.Add(Setting.Seed(
                 SeedMarkerV2,
@@ -77,6 +90,7 @@ internal static class InventoryRoleSeeder
                 "OperateAll once, so D2's read/write split does not silently strip its " +
                 "cross-warehouse writes on an already-seeded database."));
             await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
         }
     }
 
@@ -84,16 +98,33 @@ internal static class InventoryRoleSeeder
     {
         if (!await roleManager.RoleExistsAsync(InventoryRoleNames.Storekeeper))
         {
-            await roleManager.CreateAsync(AppRole.CreateCustom(
+            IdentityResult created = await roleManager.CreateAsync(AppRole.CreateCustom(
                 InventoryRoleNames.Storekeeper, "استلام وتوزيع ونقل وإرجاع المخزون - بدون تسويات أو بيانات أساسية", "أمين المخزن"));
+            ThrowIfFailed(created, InventoryRoleNames.Storekeeper);
+
             await RoleClaimSeeder.SeedRoleAsync(db, roleManager, StorekeeperPermissions(), InventoryRoleNames.Storekeeper, registry, ct);
         }
 
         if (!await roleManager.RoleExistsAsync(InventoryRoleNames.InventoryManager))
         {
-            await roleManager.CreateAsync(AppRole.CreateCustom(
+            IdentityResult created = await roleManager.CreateAsync(AppRole.CreateCustom(
                 InventoryRoleNames.InventoryManager, "كل صلاحيات المخزون فيما عدا تعيين أمناء المخازن", "مدير المخزون"));
+            ThrowIfFailed(created, InventoryRoleNames.InventoryManager);
+
             await RoleClaimSeeder.SeedRoleAsync(db, roleManager, InventoryManagerPermissions(registry), InventoryRoleNames.InventoryManager, registry, ct);
+        }
+    }
+
+    /// <summary>INV-FIX-7/R5: <c>roleManager.CreateAsync</c>'s <see cref="IdentityResult"/> was
+    /// previously discarded - a failed create (e.g. a name collision) silently fell through to
+    /// <see cref="RoleClaimSeeder.SeedRoleAsync"/> seeding claims for a role that doesn't
+    /// exist.</summary>
+    private static void ThrowIfFailed(IdentityResult result, string roleName)
+    {
+        if (!result.Succeeded)
+        {
+            throw new InvalidOperationException(
+                $"Failed to create role '{roleName}': {string.Join("; ", result.Errors.Select(e => e.Description))}");
         }
     }
 

@@ -56,48 +56,89 @@ internal sealed class AddReturnItemHandler(InventoryDbContext db, IWarehouseCont
             return Result.Failure<IReadOnlyList<Guid>>(ReturnErrors.ProductNotFound);
         }
 
-        if (command.BatchId is { } explicitBatchId)
+        // INV-FIX-7/R7: a FromBeneficiary return must follow what the source distribution
+        // actually issued, batch by batch - under D1, an untracked product is routinely issued
+        // from several implicit batches (e.g. 3 from donor A, 7 from donor B), and crediting the
+        // whole returned quantity to whichever batch happened to come back FirstOrDefault
+        // misattributes donor stock and value, which is exactly what D1 exists to prevent.
+        if (stockReturn.Direction == ReturnDirection.FromBeneficiary)
+        {
+            if (stockReturn.SourceDistributionId is not { } sourceDistributionId)
+            {
+                return Result.Failure<IReadOnlyList<Guid>>(ReturnErrors.BatchNotFound);
+            }
+
+            List<ReturnableBatch> returnable = await ReturnableBatchResolver.GetReturnableBatchesAsync(db, sourceDistributionId, command.ProductId, ct);
+
+            if (command.BatchId is { } explicitBatchId)
+            {
+                ReturnableBatch? match = returnable.Find(b => b.BatchId == explicitBatchId);
+                if (match is null || match.Remaining < command.Quantity)
+                {
+                    return Result.Failure<IReadOnlyList<Guid>>(ReturnErrors.ExceedsDistributedQuantity);
+                }
+
+                var explicitLine = StockReturnItem.Create(stockReturn.Id, command.ProductId, explicitBatchId, command.Quantity);
+                db.StockReturnItems.Add(explicitLine);
+                // INV-FIX-1/H9: bump the header's own xmin so a Confirm racing this line edit sees a concurrency conflict.
+                stockReturn.MarkLinesChanged();
+                await db.SaveChangesAsync(ct);
+                return Result.Success<IReadOnlyList<Guid>>([explicitLine.Id]);
+            }
+
+            // Latest-issued first (last in, first back) - ordered by when each batch's own
+            // distribution line was most recently created, a single distribution's own
+            // insertion order since FEFO (H9/R2) can split one product across several batches.
+            decimal remainingToReturn = command.Quantity;
+            List<StockReturnItem> autoLines = [];
+            foreach (ReturnableBatch batch in returnable.OrderByDescending(b => b.LastIssuedAtUtc))
+            {
+                if (remainingToReturn <= 0)
+                {
+                    break;
+                }
+
+                if (batch.Remaining <= 0)
+                {
+                    continue;
+                }
+
+                decimal take = Math.Min(batch.Remaining, remainingToReturn);
+                autoLines.Add(StockReturnItem.Create(stockReturn.Id, command.ProductId, batch.BatchId, take));
+                remainingToReturn -= take;
+            }
+
+            if (remainingToReturn > 0)
+            {
+                return Result.Failure<IReadOnlyList<Guid>>(ReturnErrors.ExceedsDistributedQuantity);
+            }
+
+            db.StockReturnItems.AddRange(autoLines);
+            // INV-FIX-1/H9: bump the header's own xmin so a Confirm racing this line edit sees a concurrency conflict.
+            stockReturn.MarkLinesChanged();
+            await db.SaveChangesAsync(ct);
+            return Result.Success<IReadOnlyList<Guid>>([.. autoLines.Select(i => i.Id)]);
+        }
+
+        if (command.BatchId is { } explicitToSupplierBatchId)
         {
             // INV-FIX-2/C5(a): a ToSupplier return can only give back what THAT supplier gave -
             // an explicit batch must belong to the same supplier as the return, not just the
-            // same product. FromBeneficiary has no supplier of its own to check against here.
-            bool batchBelongs = stockReturn.Direction == ReturnDirection.ToSupplier
-                ? await db.ProductBatches.AnyAsync(b => b.Id == explicitBatchId && b.ProductId == command.ProductId && b.SupplierId == stockReturn.SupplierId, ct)
-                : await db.ProductBatches.AnyAsync(b => b.Id == explicitBatchId && b.ProductId == command.ProductId, ct);
+            // same product.
+            bool batchBelongs = await db.ProductBatches.AnyAsync(
+                b => b.Id == explicitToSupplierBatchId && b.ProductId == command.ProductId && b.SupplierId == stockReturn.SupplierId, ct);
 
             if (!batchBelongs)
             {
                 return Result.Failure<IReadOnlyList<Guid>>(ReturnErrors.BatchNotFound);
             }
 
-            var explicitLine = StockReturnItem.Create(stockReturn.Id, command.ProductId, explicitBatchId, command.Quantity);
+            var explicitLine = StockReturnItem.Create(stockReturn.Id, command.ProductId, explicitToSupplierBatchId, command.Quantity);
             db.StockReturnItems.Add(explicitLine);
             // INV-FIX-1/H9: bump the header's own xmin so a Confirm racing this line edit sees a concurrency conflict.
             stockReturn.MarkLinesChanged();
             await db.SaveChangesAsync(ct);
             return Result.Success<IReadOnlyList<Guid>>([explicitLine.Id]);
-        }
-
-        if (stockReturn.Direction == ReturnDirection.FromBeneficiary)
-        {
-            Guid? issuedBatchId = stockReturn.SourceDistributionId is { } distributionId
-                ? await db.DistributionItems
-                    .Where(i => i.DistributionId == distributionId && i.ProductId == command.ProductId)
-                    .Select(i => (Guid?)i.BatchId)
-                    .FirstOrDefaultAsync(ct)
-                : null;
-
-            if (issuedBatchId is not { } batchId)
-            {
-                return Result.Failure<IReadOnlyList<Guid>>(ReturnErrors.BatchNotFound);
-            }
-
-            var line = StockReturnItem.Create(stockReturn.Id, command.ProductId, batchId, command.Quantity);
-            db.StockReturnItems.Add(line);
-            // INV-FIX-1/H9: bump the header's own xmin so a Confirm racing this line edit sees a concurrency conflict.
-            stockReturn.MarkLinesChanged();
-            await db.SaveChangesAsync(ct);
-            return Result.Success<IReadOnlyList<Guid>>([line.Id]);
         }
 
         // INV-FIX-2/C5(a): a ToSupplier return only allocates from batches THAT supplier

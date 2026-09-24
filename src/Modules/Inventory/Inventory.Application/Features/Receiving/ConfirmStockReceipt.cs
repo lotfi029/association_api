@@ -86,7 +86,7 @@ internal sealed class ConfirmStockReceiptHandler(InventoryDbContext db, IWarehou
             ProductBatch batch;
             if (product.IsBatchTracked)
             {
-                Result<ProductBatch> matched = await GetOrCreateReceivedBatchAsync(db, item, receipt, ct);
+                Result<ProductBatch> matched = await GetOrCreateReceivedBatchAsync(db, item, receipt, product, ct);
                 if (matched.IsFailure)
                 {
                     return Result.Failure(matched.Error);
@@ -125,9 +125,20 @@ internal sealed class ConfirmStockReceiptHandler(InventoryDbContext db, IWarehou
     /// either side inherits the batch's, never overwrites it (a caller who didn't bother typing
     /// the expiry/value again isn't asserting a different one). A genuinely DIFFERENT non-null
     /// value on either field is rejected with <see cref="Batch.AttributesConflict"/> rather than
-    /// silently dropped, the previous (undocumented) behavior.</summary>
+    /// silently dropped, the previous (undocumented) behavior.
+    /// <para>
+    /// <b>INV-FIX-7/R6:</b> a shelf-life-derived expiry (<c>ReceiptDate + ShelfLifeDays</c>) is
+    /// computed HERE, and only when creating a brand NEW batch - never stored on the line itself
+    /// (see <see cref="StockReceiptItems.AddStockReceiptItemHandler"/>'s own doc comment). Before
+    /// this fix, the derivation ran on every line add/update, so receiving the SAME batch number a
+    /// second time (a real, common case - a second delivery under one lot number) produced a
+    /// freshly re-derived expiry from the SECOND receipt's own date, which then conflicted with the
+    /// first receipt's real expiry above and failed with a false <see cref="Batch.AttributesConflict"/>
+    /// even though the caller asserted nothing.
+    /// </para>
+    /// </summary>
     private static async Task<Result<ProductBatch>> GetOrCreateReceivedBatchAsync(
-        InventoryDbContext db, StockReceiptItem item, StockReceipt receipt, CancellationToken ct)
+        InventoryDbContext db, StockReceiptItem item, StockReceipt receipt, Product product, CancellationToken ct)
     {
         ProductBatch? existing = await db.ProductBatches
             .FirstOrDefaultAsync(b => b.ProductId == item.ProductId && b.BatchNumber == item.BatchNumber && b.IsActive, ct);
@@ -144,8 +155,9 @@ internal sealed class ConfirmStockReceiptHandler(InventoryDbContext db, IWarehou
             return Result.Success(existing);
         }
 
+        DateOnly? expiryDate = item.ExpiryDate ?? (product.ShelfLifeDays is { } days ? receipt.ReceiptDate.AddDays(days) : null);
         var batch = ProductBatch.Create(
-            item.ProductId, item.BatchNumber!, item.ExpiryDate, productionDate: null, receipt.SupplierId, receipt.Id, item.UnitValue);
+            item.ProductId, item.BatchNumber!, expiryDate, productionDate: null, receipt.SupplierId, receipt.Id, item.UnitValue);
 
         db.ProductBatches.Add(batch);
         await db.SaveChangesAsync(ct);

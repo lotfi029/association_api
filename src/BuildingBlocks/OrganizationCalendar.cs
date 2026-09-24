@@ -26,7 +26,26 @@ public static class OrganizationCalendar
 
     /// <summary>The UTC instant at which <paramref name="localDate"/> begins in Egypt local time -
     /// for a report bound that needs to compare a local calendar date against UTC-stamped rows
-    /// (e.g. <c>CreatedAtUtc</c>) without truncating to the wrong day.</summary>
-    public static DateTime LocalDayStartUtc(DateOnly localDate) =>
-        TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(localDate.ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified), EgyptTimeZone);
+    /// (e.g. <c>CreatedAtUtc</c>) without truncating to the wrong day.
+    /// <para>
+    /// <b>INV-FIX-7/R3:</b> Cairo's spring-forward transition (the last Friday of April - clocks
+    /// jump from 23:59 +02 straight to 01:00 +03) means local midnight does not exist on that one
+    /// date a year; <see cref="TimeZoneInfo.ConvertTimeToUtc(DateTime, TimeZoneInfo)"/> throws
+    /// <see cref="ArgumentException"/> for an invalid local time rather than silently picking a
+    /// side. On a spring-forward day this returns the UTC instant for **01:00 local** (the first
+    /// valid local time that day), not midnight - every other day is unaffected.
+    /// </para>
+    /// </summary>
+    public static DateTime LocalDayStartUtc(DateOnly localDate)
+    {
+        var localMidnight = DateTime.SpecifyKind(localDate.ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified);
+
+        DateTime firstValidLocal = localMidnight;
+        while (EgyptTimeZone.IsInvalidTime(firstValidLocal))
+        {
+            firstValidLocal = firstValidLocal.AddMinutes(1);
+        }
+
+        return TimeZoneInfo.ConvertTimeToUtc(firstValidLocal, EgyptTimeZone);
+    }
 }

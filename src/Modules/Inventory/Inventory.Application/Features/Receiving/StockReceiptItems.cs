@@ -74,19 +74,24 @@ internal sealed class AddStockReceiptItemHandler(InventoryDbContext db, IWarehou
             return Result.Failure<Guid>(ReceivingErrors.QuantityMustBeInteger);
         }
 
-        DateOnly? expiryDate = command.ExpiryDate;
+        // INV-FIX-7/R6: the expiry is NEVER derived and stored on the line - only the caller's own
+        // typed value goes here. A batch-tracked line still needs SOME path to an expiry (the
+        // caller's own value, or a shelf life the confirm-time batch creation can derive from), but
+        // deriving and storing it here made every re-receipt of the same batch number carry its OWN
+        // freshly re-derived expiry, which then conflicted with the batch's real (first-received)
+        // expiry at confirm - see ConfirmStockReceiptHandler.GetOrCreateReceivedBatchAsync, which is
+        // the only place a shelf-life-derived expiry is now computed, and only for a brand NEW batch.
         if (product.IsBatchTracked)
         {
-            expiryDate ??= product.ShelfLifeDays is { } days ? receipt.ReceiptDate.AddDays(days) : null;
-
-            if (string.IsNullOrWhiteSpace(command.BatchNumber) || expiryDate is null)
+            bool hasExpiryPath = command.ExpiryDate is not null || product.ShelfLifeDays is not null;
+            if (string.IsNullOrWhiteSpace(command.BatchNumber) || !hasExpiryPath)
             {
                 return Result.Failure<Guid>(ReceivingErrors.BatchNumberRequired);
             }
         }
 
         var item = StockReceiptItem.Create(
-            receipt.Id, command.ProductId, command.Quantity, command.BatchNumber, expiryDate, command.UnitValue, command.Notes);
+            receipt.Id, command.ProductId, command.Quantity, command.BatchNumber, command.ExpiryDate, command.UnitValue, command.Notes);
 
         db.StockReceiptItems.Add(item);
         // INV-FIX-1/H9: bump the header's own xmin so a Confirm/Cancel racing this line edit sees a concurrency conflict.
@@ -152,18 +157,18 @@ internal sealed class UpdateStockReceiptItemHandler(InventoryDbContext db, IWare
             }
         }
 
-        DateOnly? expiryDate = command.ExpiryDate;
+        // INV-FIX-7/R6: same reasoning as AddStockReceiptItemHandler's own doc comment - never
+        // derive-and-store the expiry here.
         if (product is not null && product.IsBatchTracked)
         {
-            expiryDate ??= product.ShelfLifeDays is { } days ? receipt.ReceiptDate.AddDays(days) : null;
-
-            if (string.IsNullOrWhiteSpace(command.BatchNumber) || expiryDate is null)
+            bool hasExpiryPath = command.ExpiryDate is not null || product.ShelfLifeDays is not null;
+            if (string.IsNullOrWhiteSpace(command.BatchNumber) || !hasExpiryPath)
             {
                 return Result.Failure(ReceivingErrors.BatchNumberRequired);
             }
         }
 
-        item.Update(command.Quantity, command.BatchNumber, expiryDate, command.UnitValue, command.Notes);
+        item.Update(command.Quantity, command.BatchNumber, command.ExpiryDate, command.UnitValue, command.Notes);
         // INV-FIX-1/H9: bump the header's own xmin so a Confirm/Cancel racing this line edit sees a concurrency conflict.
         receipt.MarkLinesChanged();
         await db.SaveChangesAsync(ct);

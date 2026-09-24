@@ -56,7 +56,14 @@ internal sealed class CreateReturnHandler(InventoryDbContext db, IWarehouseConte
             return Result.Failure<Guid>(scope.Error);
         }
 
-        ReturnDirection direction = Enum.Parse<ReturnDirection>(command.Direction, ignoreCase: true);
+        // INV-FIX-7/R4: aligned with the other five Inventory create/update handlers onto
+        // EnumInput.TryParseDefined - this call site already used ignoreCase: true and so never
+        // hit R4's regression, but leaving a bare Enum.Parse here would still show up in a repo-wide
+        // grep for it, misreporting the fix as incomplete.
+        if (!EnumInput.TryParseDefined(command.Direction, out ReturnDirection direction))
+        {
+            return Result.Failure<Guid>(Error.Unexpected($"'{command.Direction}' is not a valid ReturnDirection despite validation."));
+        }
 
         if (direction == ReturnDirection.FromBeneficiary)
         {

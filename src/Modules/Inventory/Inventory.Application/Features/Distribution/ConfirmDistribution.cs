@@ -135,46 +135,93 @@ internal sealed class ConfirmDistributionHandler(InventoryDbContext db, IWarehou
             }
         }
 
-        // INV-FIX-1/H9/C11: re-run FEFO against CURRENT stock for every non-overridden line,
-        // grouped by (Product, Need) - the draft's own batch choices are advisory only; state can
-        // drift (another distribution, a header edit, elapsed time) between adding a line and
-        // confirming. An overridden line (Inventory.Batches.OverrideAllocation) is left exactly
-        // as the caller chose it - re-running FEFO on it would silently discard that choice. The
-        // total requested per group must still equal the draft's; a shortfall fails closed rather
-        // than confirming a smaller quantity than the caller asked for.
-        foreach (IGrouping<(Guid ProductId, Guid? NeedId), Domain.Distribution.DistributionItem> group in
-            items.Where(i => !i.IsBatchOverridden).GroupBy(i => (i.ProductId, i.NeedId)).ToList())
+        // INV-FIX-7/R2: re-run FEFO against CURRENT stock for every non-overridden line, grouped
+        // by PRODUCT (not (Product, Need)) - the draft's own batch choices are advisory only;
+        // state can drift (another distribution, a header edit, elapsed time) between adding a
+        // line and confirming. Grouping by (Product, Need) as INV-FIX-1/H9/C11 originally did
+        // allocated each need's own request against the SAME full stock independently, so two
+        // needs for the same product could both be handed the same earliest batch and the second
+        // decrement would then fail with a false InsufficientStock even though the product's total
+        // stock was enough. Allocating once per product and splitting the result back across the
+        // original needs (in encounter order, so each need keeps its own exact quantity) is the
+        // only way two needs sharing a product don't compete for the same batch twice. An
+        // overridden line (Inventory.Batches.OverrideAllocation) is left exactly as the caller
+        // chose it - re-running FEFO on it would silently discard that choice - but its own
+        // consumption is subtracted from its batch's available quantity before FEFO runs, so the
+        // non-overridden lines are never handed stock the override already claimed.
+        foreach (IGrouping<Guid, Domain.Distribution.DistributionItem> productGroup in
+            items.Where(i => !i.IsBatchOverridden).GroupBy(i => i.ProductId).ToList())
         {
-            decimal requestedTotal = group.Sum(i => i.Quantity);
+            Guid productId = productGroup.Key;
+
+            // Encounter order preserves which need gets filled first when the FEFO split has to
+            // divide a single batch across more than one need.
+            List<(Guid? NeedId, decimal Quantity)> needTotals =
+                [.. productGroup.GroupBy(i => i.NeedId).Select(g => (NeedId: g.Key, Quantity: g.Sum(i => i.Quantity)))];
+            decimal requestedTotal = needTotals.Sum(n => n.Quantity);
 
             List<BatchAllocationCandidate> candidates = await db.Stock
-                .Where(s => s.ProductId == group.Key.ProductId && s.WarehouseId == distribution.WarehouseId && s.Quantity > 0)
+                .Where(s => s.ProductId == productId && s.WarehouseId == distribution.WarehouseId && s.Quantity > 0)
                 .Join(db.ProductBatches, s => s.BatchId, b => b.Id, (s, b) => new BatchAllocationCandidate(b.Id, b.ExpiryDate, DateOnly.FromDateTime(b.CreatedAtUtc), s.Quantity))
                 .ToListAsync(ct);
 
-            AllocationResult allocation = BatchAllocator.Allocate(candidates, requestedTotal, distribution.DistributionDate);
+            var overriddenConsumption = items
+                .Where(i => i.IsBatchOverridden && i.ProductId == productId)
+                .GroupBy(i => i.BatchId)
+                .ToDictionary(g => g.Key, g => g.Sum(i => i.Quantity));
+
+            List<BatchAllocationCandidate> adjustedCandidates =
+                [.. candidates.Select(c => overriddenConsumption.TryGetValue(c.BatchId, out decimal consumed)
+                    ? c with { AvailableQuantity = c.AvailableQuantity - consumed }
+                    : c)];
+
+            AllocationResult allocation = BatchAllocator.Allocate(adjustedCandidates, requestedTotal, distribution.DistributionDate);
             if (!allocation.IsSufficient)
             {
-                return Result.Failure(DistributionErrors.InsufficientStockForReallocation(group.Key.ProductId, allocation.ShortfallQuantity));
+                return Result.Failure(DistributionErrors.InsufficientStockForReallocation(productId, allocation.ShortfallQuantity));
             }
 
-            db.DistributionItems.RemoveRange(group);
-            List<Domain.Distribution.DistributionItem> reallocated =
-                [.. allocation.Lines.Select(line => Domain.Distribution.DistributionItem.Create(distribution.Id, group.Key.ProductId, line.BatchId, line.Quantity, group.Key.NeedId))];
+            // Split the allocation's own FEFO-ordered lines back across the original needs,
+            // filling each need's total in encounter order - a single allocated batch line can
+            // still be divided across more than one need's rows here.
+            List<(Guid BatchId, decimal Remaining)> pool = [.. allocation.Lines.Select(l => (l.BatchId, l.Quantity))];
+            int poolIndex = 0;
+            List<Domain.Distribution.DistributionItem> reallocated = [];
+            foreach ((Guid? needId, decimal neededQuantity) in needTotals)
+            {
+                decimal remaining = neededQuantity;
+                while (remaining > 0)
+                {
+                    while (poolIndex < pool.Count && pool[poolIndex].Remaining <= 0)
+                    {
+                        poolIndex++;
+                    }
+
+                    (Guid batchId, decimal available) = pool[poolIndex];
+                    decimal take = Math.Min(available, remaining);
+                    reallocated.Add(Domain.Distribution.DistributionItem.Create(distribution.Id, productId, batchId, take, needId));
+                    pool[poolIndex] = (batchId, available - take);
+                    remaining -= take;
+                }
+            }
+
+            db.DistributionItems.RemoveRange(productGroup);
             db.DistributionItems.AddRange(reallocated);
 
-            items.RemoveAll(i => group.Contains(i));
+            items.RemoveAll(i => productGroup.Contains(i));
             items.AddRange(reallocated);
         }
 
-        // #4/#5: sufficient stock and no expired batch, re-verified fresh per line. Every
-        // non-overridden line was just re-derived from currently valid, unexpired, in-stock
-        // batches above, so this loop is now a real check only for an overridden line - kept
-        // unconditional rather than branching on IsBatchOverridden, since re-checking an
-        // already-valid line is harmless.
-        foreach (Domain.Distribution.DistributionItem item in items)
+        // #4/#5: sufficient stock and no expired batch, re-verified fresh, aggregated per
+        // (ProductId, BatchId) rather than per line (INV-FIX-7/R2) - more than one line can now
+        // draw from the same batch (an overridden line alongside a reallocated one, or two needs
+        // whose FEFO split shared a batch), and checking each line against available stock in
+        // isolation could let two lines that individually fit but together exceed it pass
+        // silently.
+        foreach (IGrouping<(Guid ProductId, Guid BatchId), Domain.Distribution.DistributionItem> batchGroup in
+            items.GroupBy(i => (i.ProductId, i.BatchId)))
         {
-            ProductBatch? batch = await db.ProductBatches.FirstOrDefaultAsync(b => b.Id == item.BatchId, ct);
+            ProductBatch? batch = await db.ProductBatches.FirstOrDefaultAsync(b => b.Id == batchGroup.Key.BatchId, ct);
             if (batch is null)
             {
                 return Result.Failure(DistributionErrors.BatchNotFound);
@@ -186,11 +233,12 @@ internal sealed class ConfirmDistributionHandler(InventoryDbContext db, IWarehou
             }
 
             decimal available = await db.Stock
-                .Where(s => s.ProductId == item.ProductId && s.WarehouseId == distribution.WarehouseId && s.BatchId == item.BatchId)
+                .Where(s => s.ProductId == batchGroup.Key.ProductId && s.WarehouseId == distribution.WarehouseId && s.BatchId == batchGroup.Key.BatchId)
                 .Select(s => s.Quantity)
                 .FirstOrDefaultAsync(ct);
 
-            if (available < item.Quantity)
+            decimal requested = batchGroup.Sum(i => i.Quantity);
+            if (available < requested)
             {
                 return Result.Failure(DistributionErrors.InsufficientStock);
             }

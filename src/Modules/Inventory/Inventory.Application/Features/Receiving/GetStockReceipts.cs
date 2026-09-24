@@ -63,10 +63,32 @@ internal sealed class GetStockReceiptHandler(InventoryDbContext db, IWarehouseCo
             return Result.Failure<StockReceiptDetail>(scope.Error);
         }
 
-        List<StockReceiptItemDetail> items = await db.StockReceiptItems
+        // INV-FIX-7/R6: the line's own ExpiryDate is never derive-and-stored any more (see
+        // StockReceiptItems.AddStockReceiptItemHandler's own doc comment) - a Draft line relying
+        // on the product's shelf life instead of a typed expiry would otherwise show null here.
+        // The would-be expiry is computed for display only, from the raw joined shape (not inside
+        // the EF query itself - DateOnly arithmetic composed into a translated Select is exactly
+        // the class of query-translation risk this codebase's own CLAUDE.md already warns about,
+        // H17/N9), and is never written back to the row.
+        var rawItems = await db.StockReceiptItems
             .Where(i => i.ReceiptId == receipt.Id)
-            .Select(i => new StockReceiptItemDetail(i.Id, i.ProductId, i.Quantity, i.BatchNumber, i.ExpiryDate, i.UnitValue, i.Notes))
+            .Join(db.Products, i => i.ProductId, p => p.Id, (i, p) => new
+            {
+                i.Id,
+                i.ProductId,
+                i.Quantity,
+                i.BatchNumber,
+                i.ExpiryDate,
+                i.UnitValue,
+                i.Notes,
+                p.ShelfLifeDays,
+            })
             .ToListAsync(ct);
+
+        List<StockReceiptItemDetail> items = [.. rawItems.Select(x => new StockReceiptItemDetail(
+            x.Id, x.ProductId, x.Quantity, x.BatchNumber,
+            x.ExpiryDate ?? (x.BatchNumber is not null && x.ShelfLifeDays is { } days ? receipt.ReceiptDate.AddDays(days) : (DateOnly?)null),
+            x.UnitValue, x.Notes))];
 
         return Result.Success(new StockReceiptDetail(
             receipt.Id, receipt.ReceiptNumber, receipt.SupplierId, receipt.WarehouseId, receipt.ContributionKindId, receipt.ReceiptDate,

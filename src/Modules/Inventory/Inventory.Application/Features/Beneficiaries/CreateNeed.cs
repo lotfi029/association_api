@@ -52,7 +52,13 @@ internal sealed class CreateNeedHandler(InventoryDbContext db) : ICommandHandler
             return Result.Failure<Guid>(NeedErrors.Overlap);
         }
 
-        NeedFrequency frequency = Enum.Parse<NeedFrequency>(command.Frequency);
+        // INV-FIX-7/R4: parsed the same way the validator checked it (case-insensitive,
+        // EnumInput.TryParseDefined), not a case-sensitive Enum.Parse.
+        if (!EnumInput.TryParseDefined(command.Frequency, out NeedFrequency frequency))
+        {
+            return Result.Failure<Guid>(Error.Unexpected($"'{command.Frequency}' is not a valid NeedFrequency despite validation."));
+        }
+
         var need = BeneficiaryNeed.Create(
             command.BeneficiaryId, command.ProductId, command.RequiredQuantity, frequency,
             command.StartDate, command.EndDate, command.Notes);

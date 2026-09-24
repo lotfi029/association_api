@@ -32,7 +32,15 @@ internal sealed class CreateSupplierHandler(InventoryDbContext db) : ICommandHan
 {
     public async Task<Result<Guid>> HandleAsync(CreateSupplierCommand command, CancellationToken ct = default)
     {
-        SupplierType supplierType = Enum.Parse<SupplierType>(command.SupplierType);
+        // INV-FIX-7/R4: the validator already accepts case-insensitively via EnumInput.TryParseDefined;
+        // a case-sensitive Enum.Parse here rejected a value the validator had just approved
+        // ("food" passed validation, then Enum.Parse("food") threw -> 500). Parsed the same way
+        // the validator checked it, with a defensive failure branch that should be unreachable.
+        if (!EnumInput.TryParseDefined(command.SupplierType, out SupplierType supplierType))
+        {
+            return Result.Failure<Guid>(Error.Unexpected($"'{command.SupplierType}' is not a valid SupplierType despite validation."));
+        }
+
         var supplier = Supplier.Create(
             command.NameAr, command.NameEn, supplierType, command.Phone, command.Email,
             command.Address, command.ContactPerson, command.TaxNumber, command.Notes);
