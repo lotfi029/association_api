@@ -5315,3 +5315,67 @@ dev database booted with zero unhandled exceptions and a successful admin login.
 **Next**: Phase 2 (scaffold both modules, move the permission declarations), per the plan's own
 phase ordering.
 
+## split-sup-ben Phase 2 - scaffold both modules, move the permission declarations
+
+Eight new, empty projects (`Suppliers`/`Beneficiaries`, each `.Contracts`/`.Domain`/
+`.Infrastructure`/`.Application`, csproj files copied verbatim from Inventory's own four,
+including the `Ams.Analyzers` reference on Application/Infrastructure), each with a plain
+`DbContext` (`HasDefaultSchema("sup")`/`("ben")`, `ConfigureOutbox(ownsMigration: false)`,
+`ConfigureAudit(ownsMigration: false)`, no migrations yet), a design-time factory, and a minimal
+`IModule` (`AddModuleDbContext`/`AddSingleton<IPermissionSource,...>`/`AddModuleCqrs`/
+`AddModuleIntegrationEvents`, no endpoints, no seed data). Added to `Ams.Modular.slnx`,
+`Api.csproj` (both Infrastructure and Application, matching Inventory's own two-reference shape),
+and `Program.cs`'s `moduleAssemblies` list. `ModuleDependencyOrder.SchemaOrder` gained
+`"suppliers"`, `"beneficiaries"`, appended after `"inventory"` (Phase 0's own finding: this list is
+documentation only, read by nothing programmatically - extending it changes no runtime behavior).
+
+- **A real sequencing question, resolved before writing anything**: could Phase 2 both move the
+  17 permission declarations out of Inventory AND keep the whole solution building, given
+  `SupplierEndpoints.cs`/`BeneficiaryEndpoints.cs` and every Suppliers/Beneficiaries feature
+  handler - none of which move until Phase 3/4 - still reference `InventoryPermissions.Suppliers.*`/
+  `SupplierProducts.*`/`Beneficiaries.*`/`Needs.*` throughout? A cross-module project reference
+  (Inventory.Infrastructure → Suppliers.Contracts, to use the new location's constants from the
+  as-yet-unmoved endpoint files) would violate CLAUDE.md's own rule ("no module references
+  another module at any layer" - `BorrowedSettingsPermissions`' own doc comment names this
+  explicitly). **Resolved by separating two things the plan's own text conflates as one
+  "move": WHICH CLASS DECLARES a permission into the aggregated registry (`IPermissionSource.Declare()`)
+  is genuinely moving now; the bare `public const string` VALUES in `InventoryPermissions.cs`
+  are NOT deleted yet** - they stay, unreferenced by anything that declares them into the catalog,
+  purely so the not-yet-moved endpoint/handler files' own `RequirePermission(InventoryPermissions.Suppliers.View)`
+  calls keep compiling and keep gating correctly (the STRING is identical either way - which C#
+  class happens to hold the constant is invisible to `.RequirePermission`, which only ever sees
+  the string). `InventoryPermissionSource.Declare()` had its four `DeclareSuppliers`/
+  `DeclareSupplierProducts`/`DeclareBeneficiaries`/`DeclareNeeds` calls (and method bodies) removed
+  entirely, and `ExpectedCount` dropped 66 → 49, so each of the 17 strings is now registered by
+  exactly one source - avoiding `PermissionRegistry`'s own duplicate-string check, confirmed by
+  reading `PermissionRegistry.cs` directly before writing anything (it throws
+  `InvalidOperationException` naming the exact duplicate string on a second `Declare()` that
+  repeats one). Phase 3/4 deletes the now-truly-dead nested classes from `InventoryPermissions.cs`
+  in the SAME commit as moving the code that used to reference them - not before.
+- **`SuppliersPermissions`/`BeneficiariesPermissions`** (new `Contracts` projects) declare the same
+  17 strings verbatim (still `Inventory.Suppliers.*`/`Inventory.SupplierProducts.*`/
+  `Inventory.Beneficiaries.*`/`Inventory.Needs.*` - D-SPL-5, no rename). `BorrowedSettingsPermissions`
+  (Beneficiaries) is a byte-for-byte copy of Inventory's own N3-era class of the same name (a
+  second copy, not a reference - the identical "no module references another module" rule that
+  forced Inventory's own original copy in the first place).
+- **`SuppliersPermissionSource`/`BeneficiariesPermissionSource`** declare `Module: "Inventory"` on
+  every `PermissionDefinition`, per the plan's own C10 "Already established" note - the permission
+  UI's own grouping is unchanged; only the declaring class moved.
+
+**Verified live, not reasoned:** `dotnet build Ams.Modular.slnx -warnaserror` - all 21 projects
+build clean (0 warnings, 0 errors; two real compile errors along the way, both missing
+`using BuildingBlocks.Outbox;` for `AddModuleIntegrationEvents`, fixed immediately).
+`dotnet format --verify-no-changes` clean after one auto-fix pass (the new files' own line
+endings, matching this session's own recurring `Write`-tool-creates-LF quirk). A full boot against
+the real dev database logged zero unhandled exceptions - no duplicate-permission crash at startup,
+confirming the `Declare()` split above is correct, not just compiles. `GET /api/permissions/catalog`
+returns exactly 104 entries, and diffing it against Phase 0's own baseline JSON (sorted,
+entry-by-entry, via a small Node script) shows **zero differences** - not just an equal count.
+Role-claim counts unchanged: Admin 104, Employee 3, HR 27, InventoryManager 65, Manager 7,
+Storekeeper 31 (all six roles checked, not just the three the plan's own proof names).
+`GET /api/employees/{adminId}/permissions/Inventory.Suppliers.View/explain` still resolves
+correctly (`isGranted: true`, `grantingRoles: ["Admin"]`).
+
+**Next**: Phase 3 (Suppliers - move the domain, handlers, endpoints, and the real schema
+migration), per the plan's own phase ordering.
+

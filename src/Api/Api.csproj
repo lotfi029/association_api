@@ -33,6 +33,10 @@
     <ProjectReference Include="..\Modules\Hr\Hr.Application\Hr.Application.csproj" />
     <ProjectReference Include="..\Modules\Inventory\Inventory.Infrastructure\Inventory.Infrastructure.csproj" />
     <ProjectReference Include="..\Modules\Inventory\Inventory.Application\Inventory.Application.csproj" />
+    <ProjectReference Include="..\Modules\Suppliers\Suppliers.Infrastructure\Suppliers.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Suppliers\Suppliers.Application\Suppliers.Application.csproj" />
+    <ProjectReference Include="..\Modules\Beneficiaries\Beneficiaries.Infrastructure\Beneficiaries.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Beneficiaries\Beneficiaries.Application\Beneficiaries.Application.csproj" />
   </ItemGroup>
 
 </Project>

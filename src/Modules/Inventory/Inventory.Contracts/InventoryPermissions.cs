@@ -3,14 +3,22 @@ namespace Inventory.Contracts;
 /// <summary>
 /// Permission constants the Inventory module owns, referenced by symbol - never as a bare string
 /// (matching `HrPermissions`' own convention). The permission string begins "Inventory." (the
-/// module's identifier). Declared into the aggregated registry by
-/// <see cref="Inventory.Infrastructure.Access.InventoryPermissionSource"/> (N0.4);
-/// `INVENTORY-Functional-Requirements-v1.md` §15 (FR-PER-INV-001) is the source of the
-/// original 65 constants across 18 entity groups; INV-FIX-1/H2/D2 added a 66th,
+/// module's identifier). `INVENTORY-Functional-Requirements-v1.md` §15 (FR-PER-INV-001) is the
+/// source of the original 65 constants across 18 entity groups; INV-FIX-1/H2/D2 added a 66th,
 /// <see cref="Warehouses.OperateAll"/>, with no FR precedent - a post-review owner decision, not
 /// a functional requirement. Atomic - one action, one permission, no <c>Manage</c>
 /// bundles - and every non-View action is <c>ImpliedBy</c> its entity's <c>View</c> (FR-PER-INV-001)
 /// so a role granted an action is never blind to the screen it acts on.
+/// <para>
+/// <b>split-sup-ben Phase 2: the <see cref="Suppliers"/>/<see cref="SupplierProducts"/>/
+/// <see cref="Beneficiaries"/>/<see cref="Needs"/> nested classes below are no longer declared
+/// into the registry from this module</b> (see
+/// <see cref="Inventory.Infrastructure.Access.InventoryPermissionSource"/>'s own correction) -
+/// <c>Suppliers.Contracts.SuppliersPermissions</c>/<c>Beneficiaries.Contracts.BeneficiariesPermissions</c>
+/// now own that. Left here, unchanged, purely because the endpoint/handler files that still
+/// reference these constants have not moved yet (Phase 3/4's own job) - deleted once nothing in
+/// this module references them anymore.
+/// </para>
 /// </summary>
 public static class InventoryPermissions
 {

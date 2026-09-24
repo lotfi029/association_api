@@ -4,13 +4,20 @@ using Inventory.Contracts;
 namespace Inventory.Infrastructure.Access;
 
 /// <summary>
-/// Declares every permission the Inventory module owns (N0.4, FR-PER-INV-001) - the 65
-/// <c>Inventory.*</c> constants across 18 entity groups in <see cref="InventoryPermissions"/>,
-/// ported from WBF's own <c>InventoryPermissionSource.cs</c>. <c>IsDangerous</c> exactly per FR
-/// §15's markers (8 of them); every non-View action carries <c>ImpliedBy</c> pointing at its own
-/// entity's <c>View</c>, per FR-PER-INV-001's own rule, with no exceptions. Ships all 65 now
-/// rather than growing screen by screen - a shipped permission string can be obsoleted but never
-/// renamed.
+/// Declares every permission the Inventory module owns (N0.4, FR-PER-INV-001; 66 as of
+/// INV-FIX-1/D2) - ported from WBF's own <c>InventoryPermissionSource.cs</c>. <c>IsDangerous</c>
+/// exactly per FR §15's markers; every non-View action carries <c>ImpliedBy</c> pointing at its
+/// own entity's <c>View</c>, per FR-PER-INV-001's own rule, with no exceptions. A shipped
+/// permission string can be obsoleted but never renamed.
+/// <para>
+/// <b>Correction, split-sup-ben Phase 2:</b> now declares 49, not 66 - the 17 <c>Suppliers</c>
+/// (4), <c>SupplierProducts</c> (4), <c>Beneficiaries</c> (4) and <c>Needs</c> (5) permissions
+/// moved out to <c>Suppliers.Infrastructure.Access.SuppliersPermissionSource</c> and
+/// <c>Beneficiaries.Infrastructure.Access.BeneficiariesPermissionSource</c> - same strings, same
+/// <c>Module: "Inventory"</c>, only the declaring class changed (D-SPL-5). The corresponding
+/// nested classes in <see cref="InventoryPermissions"/> are left in place, unused by this file,
+/// until Phase 3/4 physically moves the code that still references them.
+/// </para>
 /// <para>
 /// Registered as <c>IPermissionSource</c> in <c>InventoryModule.Register</c> - this repo's
 /// aggregating <see cref="PermissionRegistry"/> collects every DI-registered source, unlike WBF's
@@ -20,18 +27,14 @@ namespace Inventory.Infrastructure.Access;
 /// </summary>
 internal sealed class InventoryPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 66;
+    public int ExpectedCount => 49;
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
-        .. DeclareBeneficiaries(),
-        .. DeclareNeeds(),
         .. DeclareProducts(),
         .. DeclareCategories(),
         .. DeclareUnits(),
         .. DeclareWarehouses(),
-        .. DeclareSuppliers(),
-        .. DeclareSupplierProducts(),
         .. DeclareReceipts(),
         .. DeclareDistributions(),
         .. DeclareReturns(),
@@ -42,23 +45,6 @@ internal sealed class InventoryPermissionSource : IPermissionSource
         .. DeclareTransactions(),
         .. DeclareReports(),
         .. DeclareDashboard(),
-    ];
-
-    private static IReadOnlyList<PermissionDefinition> DeclareBeneficiaries() =>
-    [
-        Def(InventoryPermissions.Beneficiaries.View, "Beneficiaries", "View", "عرض المستفيدين", "View beneficiaries"),
-        Def(InventoryPermissions.Beneficiaries.Create, "Beneficiaries", "Create", "إضافة مستفيد", "Add beneficiary", impliedBy: InventoryPermissions.Beneficiaries.View),
-        Def(InventoryPermissions.Beneficiaries.Update, "Beneficiaries", "Update", "تعديل بيانات المستفيد", "Edit beneficiary data", impliedBy: InventoryPermissions.Beneficiaries.View),
-        Def(InventoryPermissions.Beneficiaries.ChangeStatus, "Beneficiaries", "ChangeStatus", "تغيير حالة المستفيد", "Change beneficiary status", impliedBy: InventoryPermissions.Beneficiaries.View),
-    ];
-
-    private static IReadOnlyList<PermissionDefinition> DeclareNeeds() =>
-    [
-        Def(InventoryPermissions.Needs.View, "Needs", "View", "عرض الاحتياجات", "View needs"),
-        Def(InventoryPermissions.Needs.Create, "Needs", "Create", "إضافة احتياج", "Add need", impliedBy: InventoryPermissions.Needs.View),
-        Def(InventoryPermissions.Needs.Update, "Needs", "Update", "تعديل الاحتياج", "Edit need", impliedBy: InventoryPermissions.Needs.View),
-        Def(InventoryPermissions.Needs.ChangeStatus, "Needs", "ChangeStatus", "تغيير حالة الاحتياج", "Change need status", impliedBy: InventoryPermissions.Needs.View),
-        Def(InventoryPermissions.Needs.Cancel, "Needs", "Cancel", "إلغاء الاحتياج", "Cancel need", impliedBy: InventoryPermissions.Needs.View),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareProducts() =>
@@ -92,22 +78,6 @@ internal sealed class InventoryPermissionSource : IPermissionSource
         Def(InventoryPermissions.Warehouses.ChangeStatus, "Warehouses", "ChangeStatus", "تغيير حالة المخزن", "Change warehouse status", impliedBy: InventoryPermissions.Warehouses.View),
         Def(InventoryPermissions.Warehouses.AssignKeeper, "Warehouses", "AssignKeeper", "تعيين أمين المخزن", "Assign warehouse keeper", isDangerous: true, impliedBy: InventoryPermissions.Warehouses.View),
         Def(InventoryPermissions.Warehouses.OperateAll, "Warehouses", "OperateAll", "العمل في جميع المخازن", "Act (write) in every warehouse", isDangerous: true, impliedBy: InventoryPermissions.Stock.ViewAllWarehouses),
-    ];
-
-    private static IReadOnlyList<PermissionDefinition> DeclareSuppliers() =>
-    [
-        Def(InventoryPermissions.Suppliers.View, "Suppliers", "View", "عرض الموردين والمتبرعين", "View suppliers and donors"),
-        Def(InventoryPermissions.Suppliers.Create, "Suppliers", "Create", "إضافة مورد أو متبرع", "Add supplier or donor", impliedBy: InventoryPermissions.Suppliers.View),
-        Def(InventoryPermissions.Suppliers.Update, "Suppliers", "Update", "تعديل بيانات المورد", "Edit supplier data", impliedBy: InventoryPermissions.Suppliers.View),
-        Def(InventoryPermissions.Suppliers.ChangeStatus, "Suppliers", "ChangeStatus", "تغيير حالة المورد", "Change supplier status", impliedBy: InventoryPermissions.Suppliers.View),
-    ];
-
-    private static IReadOnlyList<PermissionDefinition> DeclareSupplierProducts() =>
-    [
-        Def(InventoryPermissions.SupplierProducts.View, "SupplierProducts", "View", "عرض أصناف الموردين", "View supplier product catalogue"),
-        Def(InventoryPermissions.SupplierProducts.Link, "SupplierProducts", "Link", "ربط صنف بمورد", "Link product to supplier", impliedBy: InventoryPermissions.SupplierProducts.View),
-        Def(InventoryPermissions.SupplierProducts.Unlink, "SupplierProducts", "Unlink", "إلغاء ربط صنف بمورد", "Unlink product from supplier", impliedBy: InventoryPermissions.SupplierProducts.View),
-        Def(InventoryPermissions.SupplierProducts.SetPreferred, "SupplierProducts", "SetPreferred", "تحديد المورد المفضل", "Set preferred supplier", impliedBy: InventoryPermissions.SupplierProducts.View),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareReceipts() =>

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="FluentValidation" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\SharedKernel\SharedKernel.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\BuildingBlocks.csproj" />
+    <ProjectReference Include="..\Suppliers.Contracts\Suppliers.Contracts.csproj" />
+    <ProjectReference Include="..\Suppliers.Domain\Suppliers.Domain.csproj" />
+    <!-- Own Infrastructure - handlers use SuppliersDbContext directly, no repository pattern. -->
+    <ProjectReference Include="..\Suppliers.Infrastructure\Suppliers.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\Ams.Analyzers\Ams.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+</Project>

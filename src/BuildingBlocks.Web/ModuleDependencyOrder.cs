@@ -19,6 +19,15 @@ namespace BuildingBlocks.Web;
 /// dms-modular's <c>adding-a-module.md</c>: append if nothing already migrated points outward at
 /// the new schema, insert only where the FK graph requires it.
 /// </para>
+/// <para>
+/// split-sup-ben Phase 2: <c>suppliers</c>/<c>beneficiaries</c> appended, not inserted - both are
+/// extracted FROM <c>inventory</c> (their own <c>SET SCHEMA</c> migrations move tables OUT of
+/// <c>inv</c>), so <c>inventory</c> must still migrate first every time. This list is
+/// documentation only (Phase 0's own finding - grepped the whole <c>src/</c> tree; nothing reads
+/// it programmatically to sequence anything), so extending it changes no runtime behavior; it
+/// still documents the one order that will not fail loudly (a `SET SCHEMA` targeting a schema/
+/// table that does not exist yet fails outright).
+/// </para>
 /// </summary>
 public static class ModuleDependencyOrder
 {
@@ -27,5 +36,7 @@ public static class ModuleDependencyOrder
         "shared",
         "hr",
         "inventory",
+        "suppliers",
+        "beneficiaries",
     ];
 }
