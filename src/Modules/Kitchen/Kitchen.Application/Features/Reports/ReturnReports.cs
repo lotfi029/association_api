@@ -40,7 +40,7 @@ internal sealed class GetMaterialReturnReportHandler(KitchenDbContext db, IKitch
         // midnight, via OrganizationCalendar), not the header's CreatedAtUtc (when the Draft was
         // authored) - a per-document EXISTS against KitchenStockTransactions, never a join, since
         // a join would multiply report rows (one ledger row per LINE, not per document).
-        if (query.FromDate is { } fromDate || query.ToDate is { } toDate)
+        if (query.FromDate is not null || query.ToDate is not null)
         {
             DateTime? fromUtc = query.FromDate is { } fd ? OrganizationCalendar.LocalDayStartUtc(fd) : null;
             DateTime? toUtc = query.ToDate is { } td ? OrganizationCalendar.LocalDayStartUtc(td.AddDays(1)) : null;

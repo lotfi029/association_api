@@ -2750,6 +2750,11 @@ so the debt does not spread to the new module.
   - **KFIX-1/F11: a confirmed meal distribution cannot be reversed** - `CancelMealDistribution` is
     Draft-only, matching every other confirmable document's own "nothing to reverse once confirmed"
     shape in this module. No plan decision exists either way; recorded as a real, disclosed gap.
+  - **KFIX-1b: the dev database's own ledger no longer reconciles with stock for KPROOF rows.**
+    KFIX-1's own F1/C4 proof wrote `MealBatch`/stock rows directly by SQL for repeatable test data;
+    those rows have no matching `KitchenStockTransaction`/`MealTransaction` ledger entries, so a
+    report or reconciliation query against the dev database will not tie out for them. Never
+    promote the dev database - build UAT and production from migrations only.
 
 **The Kitchen module plan is complete as of this session: K0-K10 (12 sessions counting K6b), every
 exit criterion verified live and quoted in `PROGRESS.md`.**

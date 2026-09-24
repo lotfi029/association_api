@@ -21,10 +21,10 @@ internal sealed class MealBatchEndpoints : IEndpoint
         RouteGroupBuilder batches = app.MapGroup("/api/meal-batches").WithTags("Kitchen.MealBatches");
 
         batches.MapGet("/", async (
-            IQueryHandler<GetMealBatchesQuery, IReadOnlyList<MealBatchSummary>> handler, CancellationToken ct,
-            Guid? kitchenId = null, Guid? mealId = null, bool onlyAvailable = true) =>
+            IQueryHandler<GetMealBatchesQuery, MealBatchPage> handler, CancellationToken ct,
+            Guid? kitchenId = null, Guid? mealId = null, bool onlyAvailable = true, int page = 0, int pageSize = 50) =>
         {
-            Result<IReadOnlyList<MealBatchSummary>> result = await handler.HandleAsync(new GetMealBatchesQuery(kitchenId, mealId, onlyAvailable), ct);
+            Result<MealBatchPage> result = await handler.HandleAsync(new GetMealBatchesQuery(kitchenId, mealId, onlyAvailable, page, pageSize), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Stock.View);
 

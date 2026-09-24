@@ -10,6 +10,10 @@ public sealed record MealBatchSummary(
 
 /// <summary><paramref name="OnlyAvailable"/> defaults to <see langword="true"/> at the call site
 /// (the route's own query-parameter default) - <c>RemainingQty &gt; 0 AND UseByUtc &gt; now</c>.</summary>
-public sealed record GetMealBatchesQuery(Guid? KitchenId, Guid? MealId, bool OnlyAvailable) : IQuery<IReadOnlyList<MealBatchSummary>>;
+public sealed record GetMealBatchesQuery(Guid? KitchenId, Guid? MealId, bool OnlyAvailable, int Page, int PageSize) : IQuery<MealBatchPage>;
+
+/// <summary>KFIX-1b. Paging added after F2's first cut shipped unpaged - every other Kitchen list
+/// query already takes <c>Page</c>/<c>PageSize</c> (<see cref="BuildingBlocks.Validation.PagingRules"/>).</summary>
+public sealed record MealBatchPage(IReadOnlyList<MealBatchSummary> Items, int TotalCount);
 
 public sealed record GetMealBatchQuery(Guid Id) : IQuery<MealBatchSummary>;

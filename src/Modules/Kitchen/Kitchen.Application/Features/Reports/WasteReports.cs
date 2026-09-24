@@ -39,7 +39,7 @@ internal sealed class GetMaterialWasteReportHandler(KitchenDbContext db, IKitche
         // KFIX-1/F3+F8: filter on the CONFIRMATION ledger row's own TransactionDate (Cairo local
         // midnight), not the header's CreatedAtUtc - a per-document EXISTS, never a join (a join
         // would multiply rows: one ledger row per LINE, not per document).
-        if (query.FromDate is { } fromDate || query.ToDate is { } toDate)
+        if (query.FromDate is not null || query.ToDate is not null)
         {
             DateTime? fromUtc = query.FromDate is { } fd ? OrganizationCalendar.LocalDayStartUtc(fd) : null;
             DateTime? toUtc = query.ToDate is { } td ? OrganizationCalendar.LocalDayStartUtc(td.AddDays(1)) : null;
