@@ -2532,6 +2532,32 @@ so the debt does not spread to the new module.
   own `lock_timeout` for the test connection specifically, rather than depending on this default
   staying 30 seconds.
 
+### K6 corrections to the plan, made while building it
+
+- **A `TransitLoss` ledger row writes no stock movement at all - the same shape as
+  INV-FIX-3/H3's own Inventory-side transit-loss adjustment, ported deliberately, not
+  independently invented.** The plan's own text ("a shortfall needs a reason and writes a
+  `TransitLoss` ledger row") does not say whether the row itself should carry a real stock effect;
+  since `KitchenStock` is only ever incremented by the actual `ReceivedQty` (never by `IssuedQty`),
+  a shortfall has already been excluded from stock by construction - a second decrement for the
+  missing quantity would double-count a loss that was never added in the first place. The
+  `TransitLoss` row exists purely so the loss is attributable through the ledger, matching
+  Inventory's own established reasoning for the identical shape.
+- **`MaterialWriteOffLine` add-time checks that the named `KitchenStock` row EXISTS, but not that
+  it holds enough quantity** - sufficiency is deliberately Confirm's own job (a fresh, all-lines-
+  before-any-decrement pre-check), since state can drift between adding a line and confirming the
+  same way it can for every other Draft-then-Confirm document in this codebase.
+- **Kitchen's non-handler-helper AMS0002 list reaches 5 classes with this session**
+  (`KitchenScopeExtensions`, `KitchenRequestReader`, `MaterialsIssuedToKitchenHandler`,
+  `KitchenStockEngine`, `KitchenLedgerWriter`) - exactly the plan's own predicted list from K0/K5's
+  corrections, with no surprises. Handler-class count is unaffected - none of this session's new
+  `Kitchen.Application` handlers needed a pragma; each calls `KitchenScopeGuard` correctly.
+- **`GetKitchenStockHandler`'s own `IsExpired` computation materializes the raw stock rows first,
+  then projects to the final DTO in memory** - the same H17/N9/INV-FIX query-translation caution
+  this file already names elsewhere, applied preemptively here rather than found as a bug: the
+  `ExpiryDate is { } expiry && expiry < asOf` pattern-match expression is exactly the shape that has
+  failed to translate before when composed directly into an EF LINQ `Select`.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

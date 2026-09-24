@@ -6312,3 +6312,61 @@ added zero new permission constants (`Inventory.KitchenIssues.*` was already dec
 
 `dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
 --verify-no-changes` both clean.
+
+## kitchen K6 - receive, `KitchenStockEngine`, stock views, material write-offs
+
+`ReceiveKitchenDeliveryHandler` (the Kitchen side's own confirmation that raw materials physically
+arrived), `KitchenStockEngine`/`KitchenLedgerWriter` (mirroring `StockEngine`/`StockTransactionWriter`
+exactly), an `IsExpired` flag on the stock view (R7), and `MaterialWriteOff` (Draft then Confirm,
+no Cancel - matches `StockAdjustment`'s own shape).
+
+- **`ReceiveKitchenDeliveryHandler`'s own default path**: an omitted line in the request receives
+  its own full `IssuedQty` - the documented behaviour, not inferred null-vs-empty-list (N9's own
+  precedent: `ReceiveTransferHandler`'s `(command.Items ?? []).ToDictionary(...)` fix). A shortfall
+  (any line's `ReceivedQty < IssuedQty`) writes a `TransitLoss` ledger row that moves no stock -
+  informational only, matching Inventory's own INV-FIX-3/H3 transit-loss adjustment shape (the goods
+  never arrived, so there is nothing further to decrement).
+- **`KitchenStockEngine.IncrementAsync`'s own `ON CONFLICT` clause touches only `Quantity`** -
+  `FirstReceivedOn`, `BatchNumber`, `ExpiryDate` and `UnitValue` are write-once, set only on the
+  first insert for a `(KitchenId, ProductId, SourceBatchId, WarehouseId)` key, matching
+  `Domain.Stock.KitchenStock`'s own K1 doc comment. Proved live: two separate receives against the
+  same batch accumulated into one row (`8 + 2 = 10`), and `FirstReceivedOn` stayed at the date of
+  the FIRST receive across both.
+- **Kitchen's non-handler-helper AMS0002 list gains its 4th and 5th classes**: `KitchenStockEngine`,
+  `KitchenLedgerWriter` - both plain static engine primitives whose caller already scope-checked the
+  kitchen, the identical relationship `StockEngine`/`StockTransactionWriter` have to Inventory's own
+  callers. List is now 5 classes total: `KitchenScopeExtensions` (K2), `KitchenRequestReader` (K4),
+  `MaterialsIssuedToKitchenHandler` (K5), `KitchenStockEngine`/`KitchenLedgerWriter` (K6) - exactly
+  the plan's own predicted list, all five now present.
+- **`MaterialWriteOff`'s Confirm pre-checks EVERY line's current stock before decrementing ANY
+  line** - true all-or-nothing, not "decrement until one fails then stop" (which would leave earlier
+  lines partially applied). `KitchenStockEngine.TryDecrementAsync` still runs per line afterward as
+  a concurrency backstop for a movement landing in the gap between the pre-check and the actual
+  decrement.
+- **11 new fixed-text error codes** (`Delivery.*` ×5, `MaterialWriteOff.*` ×6) got entries in both
+  `ErrorMessages.resx` and `.en.resx`; none are parameterized.
+
+**Verified by hand against a live boot, not reasoned** (as a Cook - `kproof.cook`, staffed on the
+K5 kitchen for this session - except where a step names Admin instead, for a permission the Cook
+role does not hold: `MaterialWriteOffs.Confirm`):
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Receive a 10-unit delivery line at `receivedQty: 8`, no `discrepancyReason` | `400 Delivery.ShortfallReasonRequired` |
+| 2 | Same call, with a reason | `204`; `kit."KitchenStock"` shows exactly `8.000` keyed by `(KitchenId, ProductId, SourceBatchId, WarehouseId)`, `BatchNumber`/`FirstReceivedOn` copied from the delivery line; ledger has a `+8 Received` row and a `-2 TransitLoss` row |
+| 3 | A second delivery against the SAME source batch, received with `lines: null` (the default path) | `204`; line's own `ReceivedQty` set to its full `IssuedQty` (`2.000`); `KitchenStock` accumulated to `10.000`; `FirstReceivedOn` unchanged from step 2's own insert |
+| 4 | Receive the already-received delivery from step 2 again | `409 Delivery.AlreadyReceived` |
+| 5 | `GET /api/kitchen/stock` | `isExpired: false` for a `null` `ExpiryDate`; forced `ExpiryDate` to `2020-01-01` via raw SQL and re-queried - `isExpired: true` - then reverted |
+| 6 | Create a Draft write-off, add a 15-unit line against a batch holding `10.000` | `201`/`201` |
+| 7 | Confirm (as Admin - the Cook lacks `MaterialWriteOffs.Confirm`) | `409 MaterialWriteOff.InsufficientStock`; zero rows in `kit."KitchenStockTransactions"` for this document; stock still `10.000` - unchanged |
+| 8 | Removed the 15-unit line, added a 3-unit line instead, confirmed | `204`/`201`/`204`; stock `10 - 3 = 7.000`; one `-3 WrittenOff` ledger row |
+
+Test data reverted afterward: the Cook's staff assignment removed, system access revoked, and the
+kitchen deactivated - every confirmed `KitchenDelivery`/`MaterialWriteOff`/`KitchenStock` row from
+this session's own proofs stays as a real, permanent transactional record, the same convention K5
+and every INV-FIX phase already established. Permission catalog re-verified live at **153** - K6
+added zero new permission constants (`Kitchen.Deliveries.*`/`Kitchen.MaterialWriteOffs.*` were
+already declared in K1).
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean.

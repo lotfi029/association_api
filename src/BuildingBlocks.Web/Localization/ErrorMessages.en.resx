@@ -520,4 +520,37 @@
   <data name="KitchenIssue.OverrideAllocationNotPermitted" xml:space="preserve">
     <value>You do not hold permission to override batch allocation.</value>
   </data>
+  <data name="Delivery.NotFound" xml:space="preserve">
+    <value>Kitchen delivery was not found.</value>
+  </data>
+  <data name="Delivery.AlreadyReceived" xml:space="preserve">
+    <value>This delivery has already been received.</value>
+  </data>
+  <data name="Delivery.LineNotFound" xml:space="preserve">
+    <value>Kitchen delivery line was not found.</value>
+  </data>
+  <data name="Delivery.ReceivedExceedsIssued" xml:space="preserve">
+    <value>The received quantity cannot exceed the issued quantity.</value>
+  </data>
+  <data name="Delivery.ShortfallReasonRequired" xml:space="preserve">
+    <value>A reason is required when the received quantity is less than the issued quantity.</value>
+  </data>
+  <data name="MaterialWriteOff.NotFound" xml:space="preserve">
+    <value>Material write-off was not found.</value>
+  </data>
+  <data name="MaterialWriteOff.LineNotFound" xml:space="preserve">
+    <value>Material write-off line was not found.</value>
+  </data>
+  <data name="MaterialWriteOff.NotDraft" xml:space="preserve">
+    <value>This write-off is not a draft; it can no longer be edited.</value>
+  </data>
+  <data name="MaterialWriteOff.NoItems" xml:space="preserve">
+    <value>A write-off needs at least one line before it can be confirmed.</value>
+  </data>
+  <data name="MaterialWriteOff.StockRowNotFound" xml:space="preserve">
+    <value>No stock was found for this product/batch/warehouse combination.</value>
+  </data>
+  <data name="MaterialWriteOff.InsufficientStock" xml:space="preserve">
+    <value>The write-off quantity exceeds what is currently on hand for this line.</value>
+  </data>
 </root>

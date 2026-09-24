@@ -531,4 +531,37 @@
   <data name="KitchenIssue.OverrideAllocationNotPermitted" xml:space="preserve">
     <value>لا تملك صلاحية تجاوز آلية تخصيص الدفعات.</value>
   </data>
+  <data name="Delivery.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على شحنة المطبخ.</value>
+  </data>
+  <data name="Delivery.AlreadyReceived" xml:space="preserve">
+    <value>تم استلام هذه الشحنة بالفعل.</value>
+  </data>
+  <data name="Delivery.LineNotFound" xml:space="preserve">
+    <value>لم يتم العثور على بند شحنة المطبخ.</value>
+  </data>
+  <data name="Delivery.ReceivedExceedsIssued" xml:space="preserve">
+    <value>لا يمكن أن تتجاوز الكمية المستلمة الكمية المصروفة.</value>
+  </data>
+  <data name="Delivery.ShortfallReasonRequired" xml:space="preserve">
+    <value>يجب إدخال سبب عند نقص الكمية المستلمة عن الكمية المصروفة.</value>
+  </data>
+  <data name="MaterialWriteOff.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على إذن إهلاك المواد.</value>
+  </data>
+  <data name="MaterialWriteOff.LineNotFound" xml:space="preserve">
+    <value>لم يتم العثور على بند إذن إهلاك المواد.</value>
+  </data>
+  <data name="MaterialWriteOff.NotDraft" xml:space="preserve">
+    <value>إذن الإهلاك هذا ليس مسودة؛ لا يمكن تعديله بعد الآن.</value>
+  </data>
+  <data name="MaterialWriteOff.NoItems" xml:space="preserve">
+    <value>يجب أن يحتوي إذن الإهلاك على بند واحد على الأقل قبل تأكيده.</value>
+  </data>
+  <data name="MaterialWriteOff.StockRowNotFound" xml:space="preserve">
+    <value>لم يتم العثور على رصيد لهذا التوافق بين الصنف والدفعة والمخزن.</value>
+  </data>
+  <data name="MaterialWriteOff.InsufficientStock" xml:space="preserve">
+    <value>كمية الإهلاك تتجاوز الرصيد الحالي لهذا البند.</value>
+  </data>
 </root>
