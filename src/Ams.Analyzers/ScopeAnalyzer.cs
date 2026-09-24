@@ -97,9 +97,19 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
     // means Inventory.Domain.Stock.Stock specifically; a future unrelated type also named "Stock"
     // in any project this analyzer is wired into would collide, same class of risk as the
     // existing three names.
+    // Kitchen K2: kitchen-scoped types (department/warehouse-shaped, mirroring N2's own
+    // precedent) plus KitchenIssue/KitchenReturnReceipt added to the WAREHOUSE-scoped set below,
+    // since both live in Inventory and are gated by ApplyWarehouseScope/EnsureWarehouseInScopeAsync,
+    // not the kitchen gates. Checked against every existing name here for a collision before
+    // adding (K0/K2's own precedent, SEC-2's own "ScopedSetTypeNames matched by simple name"
+    // warning) - none found.
     private static readonly ImmutableHashSet<string> ScopedSetTypeNames = ImmutableHashSet.Create(
         "Employee", "LeaveRequest", "EmployeeLeaveEntitlement",
-        "Stock", "StockTransaction", "StockReceipt", "Distribution", "StockTransfer", "StockAdjustment", "StockReturn");
+        "Stock", "StockTransaction", "StockReceipt", "Distribution", "StockTransfer", "StockAdjustment", "StockReturn",
+        "KitchenIssue", "KitchenReturnReceipt",
+        "KitchenStock", "KitchenStockTransaction", "MaterialRequest", "KitchenDelivery", "MaterialWriteOff",
+        "ProductionPlan", "ProductionOrder", "MealBatch", "MealTransaction", "MealDistribution", "MealWaste",
+        "KitchenMaterialReturn");
 
     // EnsureInScopeAsync added at H8: a write-path handler that needs a second, separately-
     // tracked fetch calls ScopeGuard.EnsureInScopeAsync (which itself calls ApplyScope, just in a
@@ -118,34 +128,42 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
         // INV-FIX-1/H2/D2: the write-side gate, added alongside the read-side one above - a
         // write handler that calls this instead of EnsureWarehouseInScopeAsync is still calling a
         // real scope gate, not bypassing one.
-        "EnsureWarehouseWritableAsync");
+        "EnsureWarehouseWritableAsync",
+        // Kitchen K2: the kitchen-scope gate trio, matching N2's own read/write split
+        // (ApplyKitchenScope/EnsureKitchenInScopeAsync are read-side; EnsureKitchenWritableAsync
+        // is the write-side gate, mirroring EnsureWarehouseWritableAsync).
+        "ApplyKitchenScope", "EnsureKitchenInScopeAsync", "EnsureKitchenWritableAsync");
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
         title: "Scoped code must call its module's scope gate",
         messageFormat: "{0} {1}, but no reachable call to a scope gate " +
                        "(ApplyScope/EnsureInScopeAsync for Hr, ApplyWarehouseScope/EnsureWarehouseInScopeAsync " +
-                       "for Inventory) exists - a caller must not read or act outside their scope, even with " +
+                       "for Inventory, ApplyKitchenScope/EnsureKitchenInScopeAsync/EnsureKitchenWritableAsync " +
+                       "for Kitchen) exists - a caller must not read or act outside their scope, even with " +
                        "an explicit id",
         category: "Design",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "Every method that queries a watched entity (Employee/LeaveRequest/ " +
-                      "EmployeeLeaveEntitlement for Hr, or one of Inventory's seven warehouse-scoped " +
-                      "entities), in ANY class - not only a CQRS handler, since FIX-5 - and every Hr " +
-                      "handler whose command/query carries an EmployeeId, must narrow the result or check " +
-                      "membership with its module's scope gate (ApplyScope/EnsureInScopeAsync for Hr, " +
-                      "ApplyWarehouseScope/EnsureWarehouseInScopeAsync for Inventory), or an out-of-scope " +
-                      "caller sees or acts on the whole workforce or every warehouse - CLAUDE.md's " +
-                      "manager-scope rule, H8 in HR-IDENTITY-MODULE-PLAN.md, widened at SEC-2/B2 " +
-                      "(per-class, command-shape, Hr-specific condition (b)) after a review found the " +
-                      "original rule invisible to a handler reaching Employee data through UserManager " +
-                      "rather than DbSet<Employee>; at N2 (INVENTORY-MODULE-PLAN.md §3.1), which extended " +
-                      "condition (a) only to the same shape for Inventory's seven warehouse-scoped " +
-                      "entities and ApplyWarehouseScope/EnsureWarehouseInScopeAsync; and at FIX-5 " +
-                      "(per-method, past the handler-class boundary on condition (a) in both modules) " +
-                      "after a further review found the original rule invisible to any non-handler " +
-                      "helper class regardless of what it read.");
+                      "EmployeeLeaveEntitlement for Hr, one of Inventory's warehouse-scoped entities, or " +
+                      "one of Kitchen's kitchen-scoped entities), in ANY class - not only a CQRS handler, " +
+                      "since FIX-5 - and every Hr handler whose command/query carries an EmployeeId, must " +
+                      "narrow the result or check membership with its module's scope gate " +
+                      "(ApplyScope/EnsureInScopeAsync for Hr, ApplyWarehouseScope/EnsureWarehouseInScopeAsync " +
+                      "for Inventory, ApplyKitchenScope/EnsureKitchenInScopeAsync/EnsureKitchenWritableAsync " +
+                      "for Kitchen), or an out-of-scope caller sees or acts on the whole workforce, every " +
+                      "warehouse, or every kitchen - CLAUDE.md's manager-scope rule, H8 in " +
+                      "HR-IDENTITY-MODULE-PLAN.md, widened at SEC-2/B2 (per-class, command-shape, " +
+                      "Hr-specific condition (b)) after a review found the original rule invisible to a " +
+                      "handler reaching Employee data through UserManager rather than DbSet<Employee>; at " +
+                      "N2 (INVENTORY-MODULE-PLAN.md §3.1), which extended condition (a) to Inventory's " +
+                      "warehouse-scoped entities and ApplyWarehouseScope/EnsureWarehouseInScopeAsync; at " +
+                      "FIX-5 (per-method, past the handler-class boundary on condition (a) in every " +
+                      "module) after a further review found the original rule invisible to any " +
+                      "non-handler helper class regardless of what it read; and at Kitchen K2, which " +
+                      "extended condition (a) to Kitchen's own kitchen-scoped entities and " +
+                      "ApplyKitchenScope/EnsureKitchenInScopeAsync/EnsureKitchenWritableAsync.");
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
         ImmutableArray.Create(Rule);

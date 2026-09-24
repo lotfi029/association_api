@@ -2426,6 +2426,30 @@ so the debt does not spread to the new module.
   A second restart against the real dev database left every count unchanged, confirming the
   `Seed.*` markers hold on an already-partially-seeded database, not only a fresh one.
 
+### K2 corrections to the plan, made while building it
+
+- **A real, unplanned AMS0002 finding: `KitchenScopeExtensions.ApplyKitchenScope(IQueryable<MealTransaction>, ...)`
+  fires on itself.** `MealTransaction` carries no `KitchenId` of its own - it hangs off
+  `MealBatch` (K1's own schema) - so this one overload takes a `KitchenDbContext` and joins through
+  `MealBatches` to reach it, and that join itself reads a watched `DbSet<MealBatch>`. The
+  analyzer's `CallsScopeGate` check looks for an INVOCATION of a named gate method; this overload's
+  own body narrows by `kitchenContext.StaffedKitchenIds` directly - the same decision
+  `HasAllKitchens` makes inline in every sibling overload - rather than calling another gate by
+  name. Suppressed with the exact reasoning INV-FIX-7/R12 already established for the identical
+  shape in `WarehouseScopeExtensions.ApplySupplierFilter(StockAdjustment, ...)`: the method IS a
+  scope gate, not a caller of one. **Kitchen's own non-handler-helper suppression list: 1 class**
+  (`KitchenScopeExtensions`, this one method only).
+- **Kitchen's own handler-class suppression count: 2** (`AssignKitchenStaffHandler`,
+  `RemoveKitchenStaffHandler`) - both org-wide by design, mirroring
+  `AssignWarehouseKeeperHandler`/`RemoveWarehouseKeeperHandler`'s own identical reasoning: the
+  target employee is being GIVEN kitchen scope, not the acting caller's own scope being narrowed,
+  and a kitchen's very first staff member cannot be assigned by an existing staff member of it.
+- **Both AMS0001 and AMS0002 positive controls run in K2 itself**, not deferred - `GetKitchenStock.cs`'s
+  own `ApplyKitchenScope` call and `KitchenEndpoints.cs`'s own `.RequirePermission(...)` were each
+  removed in turn, the build failed naming the exact diagnostic at the exact line, and each was
+  restored to a clean build - the same standard every prior module-scope session (N2, split-sup-ben)
+  already held itself to.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

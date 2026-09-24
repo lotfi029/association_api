@@ -6028,3 +6028,79 @@ module assembly array all updated. Both `dotnet build -warnaserror` and
 needed after each `migrations add`, per the plan's own convention - scaffolded migration files and
 newly-written seeder files both needed CRLF/brace-style normalization, caught by the verify step
 and fixed before commit).
+
+## kitchen K2 - kitchens, staff, scope, AMS0002, IKitchenDirectory
+
+`IKitchenContext`/`KitchenContext`, `KitchenScopeExtensions.ApplyKitchenScope` (12 overloads, one
+per kitchen-scoped entity from K1's own schema), `KitchenScopeGuard` (read/write split, mirroring
+`WarehouseScopeGuard`), `IKitchenDirectory`, the `ScopeAnalyzer.cs` extension, real Kitchen CRUD +
+staff assign/remove endpoints, and a minimal `GET /api/kitchen/stock` list - K2's own smallest
+possible slice proving the scope mechanism against a real HTTP round trip, matching N2's own
+precedent exactly.
+
+**`ScopeAnalyzer.cs` (AMS0002) extended**, all in the one shared `ScopedSetTypeNames`/
+`ScopeGateMethodNames` sets this analyzer has always used (matched by simple name across every
+module, confirmed no collision before adding):
+- 12 kitchen-scoped type names: `KitchenStock`, `KitchenStockTransaction`, `MaterialRequest`,
+  `KitchenDelivery`, `MaterialWriteOff`, `ProductionPlan`, `ProductionOrder`, `MealBatch`,
+  `MealTransaction`, `MealDistribution`, `MealWaste`, `KitchenMaterialReturn`.
+- 2 more added to the same set for Inventory's own K1 additions: `KitchenIssue`,
+  `KitchenReturnReceipt` (gated by the WAREHOUSE gates, not the kitchen ones - they live in `inv`).
+- 3 new gate names: `ApplyKitchenScope`, `EnsureKitchenInScopeAsync`, `EnsureKitchenWritableAsync`.
+- The diagnostic message and description text extended to name Kitchen alongside Hr/Inventory.
+
+**A real, unplanned AMS0002 finding, fixed by suppression, not by restructuring.**
+`KitchenScopeExtensions.ApplyKitchenScope(IQueryable<MealTransaction>, ...)` needed a
+`KitchenDbContext` parameter to join through `MealBatches` (`MealTransaction` carries no
+`KitchenId` of its own - it hangs off `MealBatch`, K1's own schema), and that join itself reads
+`DbSet<MealBatch>`, a watched type. The analyzer's `CallsScopeGate` check looks for an INVOCATION
+of a named gate method; this overload's own body narrows by `kitchenContext.StaffedKitchenIds`
+directly (the same decision `HasAllKitchens` makes inline in every sibling overload) rather than
+calling another gate by name, so it fired on itself. Suppressed with the exact reasoning
+`WarehouseScopeExtensions.ApplySupplierFilter(StockAdjustment, ...)` already established for the
+identical shape (INV-FIX-7/R12: "this method IS a scope gate, not a caller of one"). **Kitchen's
+own non-handler-helper suppression list starts at 1 class**: `KitchenScopeExtensions` (this one
+method only - every other overload in that file reads no watched `DbSet<T>` from outside its own
+entity and needs no suppression).
+
+**Kitchen catalogue stays unscoped** (K0 disagreement 6, confirmed by building it): CRUD and staff
+assign/remove are all org-wide administration, mirroring `WarehouseEndpoints` exactly. `AssignKitchenStaffCommand`/
+`RemoveKitchenStaffCommand` both carry an `EmployeeId`, tripping AMS0002's condition (b) exactly as
+predicted - each gets an enumerated `#pragma warning disable AMS0002`, matching
+`AssignWarehouseKeeperHandler`'s/`RemoveWarehouseKeeperHandler`'s own identical reasoning verbatim
+(the target employee is being GIVEN scope, not the acting caller's own scope being narrowed; a
+kitchen's very first staff member cannot be assigned by an existing staff member of it, since none
+exists yet). **Kitchen's own handler-class suppression count: 2**
+(`AssignKitchenStaffHandler`, `RemoveKitchenStaffHandler`).
+
+**A temporary diagnostic route** (`GET /api/kitchen/_test-kitchen-scope/{id}`, authenticated only,
+matching B3/N2's own precedent) exercised `KitchenScopeGuard.EnsureKitchenInScopeAsync` directly -
+K2's own real endpoint surface has no by-id write path yet that would need it (that lands with K4
+onward). Removed before this commit.
+
+**Verified by hand against a live boot with real HTTP round trips, not reasoning:**
+- Created a real Cook test employee (KPROOF-prefixed), granted access, assigned the `Cook` role
+  (confirming Cook's own seeded 23 claims are exactly what K1 already proved - no re-verification
+  needed here).
+- Created two real kitchens (A, B) via the live `POST /api/kitchens`; assigned the Cook as staff of
+  kitchen A only via `POST /api/kitchens/{id}/staff`.
+- Inserted real `KitchenStock` rows into each kitchen directly via SQL (K2 ships no write path for
+  it yet, matching N2's own identical precedent for `Stock`) - `10` in A, `20` in B.
+- As the Cook: `GET /api/kitchen/stock` returned **only** kitchen A's row; the temporary scope-guard
+  route returned `204` for A and `404 Kitchen.NotFound` (never `403`) for B.
+- Removed the staff assignment and re-queried the same account: `[]` - empty, not an error (no
+  self-fallback, matching `ApplyWarehouseScope`'s own deliberate omission).
+- **AMS0002's own positive control**: deleted the `ApplyKitchenScope` call from
+  `GetKitchenStockHandler`, rebuilt - failed naming `error AMS0002` at
+  `GetKitchenStock.cs(20,55)`, `Method 'HandleAsync' reads DbSet<KitchenStock>`; restored the call,
+  rebuilt clean again.
+- **AMS0001's own positive control** (K2's own exit item, not deferred to a later session):
+  removed `.RequirePermission(KitchenPermissions.Kitchens.View)` from `GET /api/kitchens` - failed
+  naming `error AMS0001` at `KitchenEndpoints.cs(22,9)`; restored, rebuilt clean.
+- Test data cleaned up afterward: the raw `KitchenStock` rows deleted via SQL (no business meaning
+  to preserve); both kitchens deactivated via the real endpoint; the Cook's system access revoked
+  via the real endpoint (`POST /api/employees/{id}/access/revoke`) - the employee record itself
+  stays, per BR-007, a soft-deactivated historical row.
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean after the temporary diagnostic route was removed.

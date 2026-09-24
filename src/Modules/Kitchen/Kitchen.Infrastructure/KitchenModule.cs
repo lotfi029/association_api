@@ -3,6 +3,7 @@ using BuildingBlocks;
 using BuildingBlocks.Access;
 using BuildingBlocks.Outbox;
 using BuildingBlocks.Web;
+using Kitchen.Contracts;
 using Kitchen.Infrastructure.Access;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
@@ -11,7 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Kitchen.Infrastructure;
 
 /// <summary>The module's composition root, mirroring <c>BeneficiariesModule</c>'s exact shape.
-/// K1 registers the DbContext, the permission source, and CQRS/integration-event scanning; K2
+/// K1 registered the DbContext, the permission source, and CQRS/integration-event scanning; K2
 /// adds <c>IKitchenDirectory</c>/<c>IKitchenContext</c>; K4 adds <c>IKitchenRequestReader</c>.</summary>
 internal sealed class KitchenModule : IModule
 {
@@ -22,6 +23,12 @@ internal sealed class KitchenModule : IModule
         services.AddModuleDbContext<KitchenDbContext>(cfg);
 
         services.AddSingleton<IPermissionSource, KitchenPermissionSource>();
+
+        // Scoped, matching KitchenDbContext's own lifetime - IKitchenContext is a per-request
+        // read (mirrors WarehouseContext); IKitchenDirectory is an AsNoTracking read-only view for
+        // another module's own write-time checks (mirrors Inventory's ProductDirectory).
+        services.AddScoped<IKitchenContext, KitchenContext>();
+        services.AddScoped<IKitchenDirectory, KitchenDirectory>();
 
         services.AddModuleCqrs<KitchenDbContext>(Assembly.Load("Kitchen.Application"));
 
