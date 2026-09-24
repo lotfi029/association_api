@@ -1,0 +1,157 @@
+using BuildingBlocks;
+using BuildingBlocks.Allocation;
+using BuildingBlocks.Messaging;
+using FluentValidation;
+using Kitchen.Contracts;
+using Kitchen.Contracts.Production;
+using Kitchen.Domain.Enums;
+using Kitchen.Domain.Errors;
+using Kitchen.Domain.Meals;
+using Kitchen.Domain.Production;
+using Kitchen.Infrastructure;
+using Kitchen.Infrastructure.Access;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Kitchen.Application.Features.Production;
+
+internal sealed class ProduceProductionOrderValidator : AbstractValidator<ProduceProductionOrderCommand>
+{
+    public ProduceProductionOrderValidator() => RuleFor(c => c.Id).NotEmpty();
+}
+
+/// <summary>Kitchen.Production.Produce. R3: sets <c>ProductionDate</c> here, at the moment of
+/// production - never a client-supplied create-time value. Locks the kitchen's own stock rows for
+/// every ingredient product (raw SQL <c>FOR UPDATE</c>, in key order, avoiding a deadlock between
+/// two concurrent Produce calls that touch overlapping products in different orders), then FEFO-
+/// allocates each line against that locked snapshot. All-or-nothing: if even one line comes up
+/// short, nothing is consumed and no ledger row is written for ANY line - the shortfall names every
+/// product that was short, not just the first.</summary>
+internal sealed class ProduceProductionOrderHandler(KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, TimeProvider timeProvider)
+    : ICommandHandler<ProduceProductionOrderCommand>
+{
+    public async Task<Result> HandleAsync(ProduceProductionOrderCommand command, CancellationToken ct = default)
+    {
+        ProductionOrder? order = await db.ProductionOrders.FirstOrDefaultAsync(o => o.Id == command.Id, ct);
+        if (order is null)
+        {
+            return Result.Failure(ProductionErrors.NotFound);
+        }
+
+        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, order.KitchenId, ct);
+        if (scope.IsFailure)
+        {
+            return Result.Failure(scope.Error);
+        }
+
+        if (order.Status != ProductionOrderStatus.Draft)
+        {
+            return Result.Failure(ProductionErrors.NotDraft);
+        }
+
+        List<ProductionOrderLine> lines = await db.ProductionOrderLines.Where(l => l.OrderId == order.Id).ToListAsync(ct);
+        if (lines.Count == 0)
+        {
+            return Result.Failure(ProductionErrors.NoItems);
+        }
+
+        Meal? meal = await db.Meals.FirstOrDefaultAsync(m => m.Id == order.MealId, ct);
+        if (meal is null)
+        {
+            return Result.Failure(ProductionErrors.MealNotFound);
+        }
+
+        DateOnly productionDate = OrganizationCalendar.Today(timeProvider);
+        Guid[] productIds = [.. lines.Select(l => l.ProductId).Distinct()];
+
+        // Step 2: lock the kitchen's own stock rows for every ingredient product, in key order -
+        // a real SELECT ... FOR UPDATE, not just the conditional-decrement's own implicit row
+        // lock, since the allocation DECISION below reads a snapshot before any write happens.
+        await db.Database
+            .SqlQuery<Guid>(
+                $"""
+                SELECT "SourceBatchId" AS "Value" FROM kit."KitchenStock"
+                WHERE "KitchenId" = {order.KitchenId} AND "ProductId" = ANY({productIds})
+                ORDER BY "ProductId", "SourceBatchId", "WarehouseId"
+                FOR UPDATE
+                """)
+            .ToListAsync(ct);
+
+        var stockRows = await db.KitchenStock
+            .Where(s => s.KitchenId == order.KitchenId && productIds.Contains(s.ProductId) && s.Quantity > 0)
+            .Select(s => new { s.ProductId, s.SourceBatchId, s.WarehouseId, s.Quantity, s.ExpiryDate, s.FirstReceivedOn, s.UnitValue })
+            .ToListAsync(ct);
+
+        List<ProductionConsumption> consumptions = [];
+        List<Guid> shortProducts = [];
+
+        foreach (ProductionOrderLine line in lines)
+        {
+            List<BatchAllocationCandidate> candidates =
+            [
+                .. stockRows.Where(s => s.ProductId == line.ProductId)
+                    .Select(s => new BatchAllocationCandidate(s.SourceBatchId, s.ExpiryDate, s.FirstReceivedOn, s.Quantity)),
+            ];
+
+            AllocationResult allocation = BatchAllocator.Allocate(candidates, line.ActualQty, productionDate);
+            if (!allocation.IsSufficient)
+            {
+                shortProducts.Add(line.ProductId);
+                continue;
+            }
+
+            foreach (BatchAllocationLine allocatedLine in allocation.Lines)
+            {
+                var row = stockRows.First(s => s.ProductId == line.ProductId && s.SourceBatchId == allocatedLine.BatchId);
+                consumptions.Add(ProductionConsumption.Create(order.Id, line.ProductId, allocatedLine.BatchId, row.WarehouseId, allocatedLine.Quantity, row.UnitValue));
+            }
+        }
+
+        if (shortProducts.Count > 0)
+        {
+            return Result.Failure(ProductionErrors.InsufficientStock(shortProducts));
+        }
+
+        var employeeId = Guid.Parse(currentUser.UserId!);
+        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
+
+        foreach (ProductionConsumption consumption in consumptions)
+        {
+            bool decremented = await KitchenStockEngine.TryDecrementAsync(
+                db, order.KitchenId, consumption.ProductId, consumption.SourceBatchId, consumption.WarehouseId, consumption.Quantity, ct);
+            if (!decremented)
+            {
+                // Concurrency backstop: a movement landed in the gap between the FOR UPDATE lock
+                // being released (end of the locking query, above) and this decrement. Fails
+                // closed rather than applying a partial production.
+                return Result.Failure(ProductionErrors.InsufficientStock([consumption.ProductId]));
+            }
+
+            db.ProductionConsumption.Add(consumption);
+            KitchenLedgerWriter.Record(
+                db, order.KitchenId, consumption.ProductId, consumption.SourceBatchId, consumption.WarehouseId, -consumption.Quantity,
+                KitchenStockTransactionType.Consumed, now, nameof(ProductionOrder), order.Id, employeeId);
+        }
+
+        decimal totalCost = consumptions.Where(c => c.UnitValue is not null).Sum(c => c.Quantity * c.UnitValue!.Value);
+        decimal valuedQty = consumptions.Where(c => c.UnitValue is not null).Sum(c => c.Quantity);
+        decimal unvaluedQty = consumptions.Where(c => c.UnitValue is null).Sum(c => c.Quantity);
+
+        order.Produce(productionDate, totalCost, valuedQty, unvaluedQty);
+
+        // D-KIT-15: full batches, not the raw ordered Servings.
+        decimal scale = Math.Ceiling((decimal)order.Servings / meal.YieldServings);
+        decimal producedQty = scale * meal.YieldServings;
+        DateTime useByUtc = now.AddHours(meal.ShelfLifeHours);
+        decimal? unitCost = valuedQty > 0 ? totalCost / producedQty : null;
+        bool isPartiallyValued = unvaluedQty > 0;
+
+        var mealBatch = MealBatch.Create(order.KitchenId, order.MealId, order.Id, now, useByUtc, producedQty, unitCost, isPartiallyValued);
+        db.MealBatches.Add(mealBatch);
+
+        MealLedgerWriter.Record(db, mealBatch.Id, producedQty, MealTransactionType.Produced, now, nameof(ProductionOrder), order.Id, employeeId);
+
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}

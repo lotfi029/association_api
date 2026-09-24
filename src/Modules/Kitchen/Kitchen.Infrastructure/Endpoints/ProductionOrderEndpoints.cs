@@ -1,0 +1,68 @@
+using BuildingBlocks.Messaging;
+using BuildingBlocks.Web;
+using BuildingBlocks.Web.Authorization;
+using BuildingBlocks.Web.Results;
+using Kitchen.Contracts;
+using Kitchen.Contracts.Production;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using SharedKernel;
+
+namespace Kitchen.Infrastructure.Endpoints;
+
+/// <summary>K7. Production orders - Draft (lines auto-generated from the meal's own recipe), then
+/// Produce or Cancel. No separate <c>.Update</c> permission (N8's own asymmetry) - line management
+/// is gated on <c>.Create</c>.</summary>
+internal sealed class ProductionOrderEndpoints : IEndpoint
+{
+    public void MapEndpoint(IEndpointRouteBuilder app)
+    {
+        RouteGroupBuilder orders = app.MapGroup("/api/production-orders").WithTags("Kitchen.Production");
+
+        orders.MapGet("/", async (
+            IQueryHandler<GetProductionOrdersQuery, IReadOnlyList<ProductionOrderSummary>> handler, CancellationToken ct,
+            Guid? kitchenId = null, string? status = null) =>
+        {
+            Result<IReadOnlyList<ProductionOrderSummary>> result = await handler.HandleAsync(new GetProductionOrdersQuery(kitchenId, status), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Production.View);
+
+        orders.MapGet("/{id:guid}", async (
+            Guid id, IQueryHandler<GetProductionOrderQuery, ProductionOrderDetail> handler, CancellationToken ct) =>
+        {
+            Result<ProductionOrderDetail> result = await handler.HandleAsync(new GetProductionOrderQuery(id), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Production.View);
+
+        orders.MapPost("/", async (
+            CreateProductionOrderCommand command, ICommandHandler<CreateProductionOrderCommand, Guid> handler, CancellationToken ct) =>
+        {
+            Result<Guid> result = await handler.HandleAsync(command, ct);
+            return result.Match(id => Results.Created($"/api/production-orders/{id}", new { id }), r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Production.Create);
+
+        orders.MapPut("/lines/{lineId:guid}", async (
+            Guid lineId, UpdateProductionOrderLineQuantityRequest request, ICommandHandler<UpdateProductionOrderLineQuantityCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new UpdateProductionOrderLineQuantityCommand(lineId, request.ActualQty), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Production.Create);
+
+        orders.MapPut("/{id:guid}/produce", async (
+            Guid id, ICommandHandler<ProduceProductionOrderCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new ProduceProductionOrderCommand(id), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Production.Produce);
+
+        orders.MapPut("/{id:guid}/cancel", async (
+            Guid id, ICommandHandler<CancelProductionOrderCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new CancelProductionOrderCommand(id), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Production.Cancel);
+    }
+
+    private sealed record UpdateProductionOrderLineQuantityRequest(decimal ActualQty);
+}

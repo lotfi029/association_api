@@ -597,4 +597,22 @@
   <data name="KitchenReturnReceipt.ShortfallReasonRequired" xml:space="preserve">
     <value>يجب إدخال سبب عند نقص الكمية المستلمة عن الكمية المرتجعة.</value>
   </data>
+  <data name="Production.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على أمر الإنتاج.</value>
+  </data>
+  <data name="Production.LineNotFound" xml:space="preserve">
+    <value>لم يتم العثور على بند أمر الإنتاج.</value>
+  </data>
+  <data name="Production.NotDraft" xml:space="preserve">
+    <value>أمر الإنتاج هذا ليس مسودة؛ لا يمكن تعديله بعد الآن.</value>
+  </data>
+  <data name="Production.NoItems" xml:space="preserve">
+    <value>يجب أن يحتوي أمر الإنتاج على بند واحد على الأقل قبل التنفيذ.</value>
+  </data>
+  <data name="Production.MealNotFound" xml:space="preserve">
+    <value>لم يتم العثور على الوجبة.</value>
+  </data>
+  <data name="Production.MealInactive" xml:space="preserve">
+    <value>هذه الوجبة غير نشطة.</value>
+  </data>
 </root>

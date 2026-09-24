@@ -6435,3 +6435,61 @@ Permission catalog re-verified live at **153** - K6b added zero new permission c
 
 `dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
 --verify-no-changes` both clean.
+
+## kitchen K7 - production orders
+
+`ProductionOrder` (Draft, lines auto-generated from the meal's own active recipe via D-KIT-14's
+ceil rule) and `Produce` (R3: server-set `ProductionDate`, FEFO consumption of the kitchen's own
+stock under a real row lock, costing, and `MealBatch` creation per D-KIT-15).
+
+- **`ProduceProductionOrderHandler` takes a genuine `SELECT ... FOR UPDATE` lock on the kitchen's
+  own stock rows before deciding the allocation** - unlike K6/K6b's conditional-decrement-only
+  shape, Production's allocation is a real check-then-act (`BatchAllocator` reads a snapshot,
+  decides which batches to draw from, THEN the conditional decrements apply) - a plain conditional
+  `UPDATE` alone would not close the window between that read and the eventual write the way it
+  does for a single-step decrement. Raw SQL (`db.Database.SqlQuery<Guid>`, INV-FIX-1/B4's own
+  precedent), ordered by `(ProductId, SourceBatchId, WarehouseId)` so two concurrent Produce calls
+  touching overlapping products always acquire locks in the same order, avoiding a deadlock.
+- **All-or-nothing across every ingredient line, not just the first that runs short** - every
+  line's `BatchAllocator.Allocate` call runs against the SAME locked snapshot before any decrement
+  happens; if line 2 of 3 is short, line 1's own sufficiency is irrelevant - nothing is consumed
+  and no ledger row is written for ANY line, and `Production.InsufficientStock` names every
+  product that came up short, not only the first one encountered.
+- **`MealBatch.ProducedQty`/`UnitCost` use D-KIT-15's own formulas exactly**: `ProducedQty =
+  ceil(Servings / YieldServings) * YieldServings` (full batches, matching D-KIT-14's own ceil rule
+  applied to the produced side too - everything actually cooked gets tracked, not just the ordered
+  `Servings`), `UnitCost = TotalCost / ProducedQty` (not `/ Servings`, superseding the plan's own
+  original text). `UnitCost` is `null` specifically when `ValuedQty` is zero (nothing consumed had
+  a `UnitValue`), never because `ProducedQty` could be zero (`MealBatch.Create` already rejects a
+  non-positive `ProducedQty`).
+- **`MealLedgerWriter`, a new non-handler-helper AMS0002 pragma class**, mirroring
+  `KitchenLedgerWriter`'s exact shape for `MealTransaction` instead of `KitchenStockTransaction`.
+  Kitchen's own list is now 6 classes: `KitchenScopeExtensions` (K2), `KitchenRequestReader` (K4),
+  `MaterialsIssuedToKitchenHandler` (K5), `KitchenStockEngine`/`KitchenLedgerWriter` (K6),
+  `MealLedgerWriter` (K7).
+- **6 new fixed-text `Production.*` error codes** got entries in both `ErrorMessages.resx` and
+  `.en.resx`; `Production.InsufficientStock` (parameterized, names every short product) was
+  deliberately skipped, per LEAVE-2's own convention.
+
+**Verified by hand against a live boot, not reasoned** (as a Cook - `kproof.cook`, staffed on a
+kitchen holding one product's stock across two lots, one already expired - except where a step
+names Admin instead, for `Production.Cancel`, which the Cook role does not hold):
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Create an order for 25 servings of a meal (`YieldServings: 10`, one ingredient at `QuantityPerYield: 2`), with an extra `productionDate` field sneaked into the request body | `201`; the sneaked field had no effect - `GET` shows `productionDate: null`, `plannedQty: 6.000` = `ceil(25/10) × 2` exactly |
+| 2 | Produce it, against a 10-unit EXPIRED lot and a 100-unit valid lot (`unitValue: 10.00`) | `204`; the expired lot's own quantity (`10.000`) was untouched afterward - completely skipped; the valid lot alone supplied all `6.000` |
+| 3 | The resulting order/batch/ledger state | `productionDate: "2026-09-24"` (today, server-set); `totalCost: 60.0000` (`6 × 10.00`); `valuedQty: 6.000`, `unvaluedQty: 0.000`; `MealBatch.ProducedQty: 30.000` (`ceil(25/10) × 10`), `UnitCost: 2.0000` (`60 / 30`), `IsPartiallyValued: false`; one `-6 Consumed` `KitchenStockTransaction` row; one `+30 Produced` `MealTransaction` row with the real Cook's own `EmployeeId` (never null) |
+| 4 | Create a second order needing 100 units (only 94 available after step 2), attempt Produce | `409 Production.InsufficientStock`, naming the exact product id; zero `ProductionConsumption` rows, zero ledger rows, stock unchanged at `94.000` |
+| 5 | Cook attempts to Cancel that Draft order | `403` - Cook lacks `Production.Cancel` |
+| 6 | Admin cancels it instead | `204` |
+| 7 | Two fresh Draft orders, each needing exactly 50 units against the same `94.000`-unit lot, Produced with two truly concurrent (backgrounded) HTTP requests | one `204`, one `409 Production.InsufficientStock`; final stock read back as exactly `44.000` (`94 - 50`) - never negative, never double-consumed |
+
+Test data reverted afterward: the Cook's staff assignment removed, system access revoked, the test
+meal and product both deactivated via their own real endpoints, and the kitchen deactivated. Every
+confirmed `ProductionOrder`/`MealBatch`/`ProductionConsumption` row from this session's own proofs
+stays as a real, permanent transactional record. Permission catalog re-verified live at **153** -
+K7 added zero new permission constants (`Kitchen.Production.*` was already declared in K1).
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean.

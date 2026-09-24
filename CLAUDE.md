@@ -2582,6 +2582,33 @@ so the debt does not spread to the new module.
   Hr's and Kitchen's own equivalent lists are named here - recorded explicitly now, as the pattern
   those two prior pragmas already followed.
 
+### K7 corrections to the plan, made while building it
+
+- **Production's own allocation needs a real `SELECT ... FOR UPDATE` lock, not just the
+  conditional-decrement-only shape every other document type in this module uses** - K6/K6b's
+  `KitchenStockEngine.TryDecrementAsync` is a single atomic conditional `UPDATE`, safe with no
+  separate lock because the decrement decision (how much to take) is already fixed by the caller
+  before it runs. Production's own decision (WHICH batches FEFO draws from, and how much from
+  each) is only made by reading current stock first - a genuine check-then-act, so a plain
+  conditional `UPDATE` at the end does not by itself close the race window between that read and
+  the eventual write the way it does for a single-step decrement elsewhere in this module. Proved
+  live: two orders each needing 50 of a 94-unit lot, Produced with genuinely concurrent
+  (backgrounded) HTTP requests, left exactly one winner and stock at exactly `44` - never negative,
+  never double-consumed.
+- **`MealBatch.UnitCost` is `null` specifically when `ValuedQty` is zero, never because
+  `ProducedQty` happened to be zero** - `MealBatch.Create` already rejects a non-positive
+  `ProducedQty` (K1's own domain invariant), so the only way `UnitCost` can legitimately be unset
+  is "nothing consumed had a `UnitValue` to cost against," matching D-KIT-15's own "null if nothing
+  is valued" text literally rather than guessing at a division-by-zero interpretation that cannot
+  actually occur.
+- **`MealLedgerWriter` is a near-exact copy of `KitchenLedgerWriter`, not a generalized shared
+  helper** - deliberately, matching this module's own established tolerance for a few identical
+  small copies over a premature abstraction (the same reasoning `Kitchen.Infrastructure.DocumentNumbering`'s
+  own K3 doc comment already gave for not sharing a helper with Inventory's copy). `MealTransaction`
+  and `KitchenStockTransaction` are shaped alike but are genuinely different aggregates with
+  different nullable-`EmployeeId` rules (K0 disagreement 13/R2) - collapsing them into one generic
+  writer would need a type parameter carrying that difference through anyway.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

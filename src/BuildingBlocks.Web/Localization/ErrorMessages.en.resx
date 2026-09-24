@@ -586,4 +586,22 @@
   <data name="KitchenReturnReceipt.ShortfallReasonRequired" xml:space="preserve">
     <value>A reason is required when the received quantity is less than the returned quantity.</value>
   </data>
+  <data name="Production.NotFound" xml:space="preserve">
+    <value>Production order was not found.</value>
+  </data>
+  <data name="Production.LineNotFound" xml:space="preserve">
+    <value>Production order line was not found.</value>
+  </data>
+  <data name="Production.NotDraft" xml:space="preserve">
+    <value>This production order is not a draft; it can no longer be edited.</value>
+  </data>
+  <data name="Production.NoItems" xml:space="preserve">
+    <value>A production order needs at least one line before it can be produced.</value>
+  </data>
+  <data name="Production.MealNotFound" xml:space="preserve">
+    <value>Meal was not found.</value>
+  </data>
+  <data name="Production.MealInactive" xml:space="preserve">
+    <value>This meal is inactive.</value>
+  </data>
 </root>
