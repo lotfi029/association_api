@@ -29,3 +29,17 @@ public sealed record MaterialsIssuedToKitchen(
 
 public sealed record MaterialsIssuedToKitchenLine(
     Guid ProductId, Guid BatchId, string? BatchNumber, DateOnly? ExpiryDate, decimal? UnitValue, decimal Quantity);
+
+/// <summary>K6b. Raised by Kitchen's own <c>ConfirmKitchenMaterialReturnHandler</c>, consumed by
+/// Inventory's <c>MaterialsReturnedFromKitchenHandler</c> - the second cross-module integration
+/// event, symmetric with <see cref="MaterialsIssuedToKitchen"/> but flowing the other direction.
+/// Declared in Kitchen's own Contracts here too, matching that event's own reasoning even though
+/// this one is CONSUMED by Inventory - `Inventory.Application` already references
+/// `Kitchen.Contracts`, so there is nowhere better to put a type both sides must agree on that
+/// avoids a NEW reference in either direction. IDs and primitives only; never rename, move, or
+/// remove a property once shipped (R10).</summary>
+public sealed record MaterialsReturnedFromKitchen(
+    Guid EventId, DateTimeOffset OccurredAtUtc, Guid ReturnId, string ReturnNumber, Guid KitchenId,
+    IReadOnlyList<MaterialsReturnedFromKitchenLine> Lines) : IIntegrationEvent;
+
+public sealed record MaterialsReturnedFromKitchenLine(Guid WarehouseId, Guid ProductId, Guid BatchId, decimal Quantity);

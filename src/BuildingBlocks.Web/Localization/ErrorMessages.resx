@@ -564,4 +564,37 @@
   <data name="MaterialWriteOff.InsufficientStock" xml:space="preserve">
     <value>كمية الإهلاك تتجاوز الرصيد الحالي لهذا البند.</value>
   </data>
+  <data name="MaterialReturn.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على إذن إرجاع المواد.</value>
+  </data>
+  <data name="MaterialReturn.LineNotFound" xml:space="preserve">
+    <value>لم يتم العثور على بند إذن إرجاع المواد.</value>
+  </data>
+  <data name="MaterialReturn.NotDraft" xml:space="preserve">
+    <value>إذن الإرجاع هذا ليس مسودة؛ لا يمكن تعديله بعد الآن.</value>
+  </data>
+  <data name="MaterialReturn.NoItems" xml:space="preserve">
+    <value>يجب أن يحتوي إذن الإرجاع على بند واحد على الأقل قبل تأكيده.</value>
+  </data>
+  <data name="MaterialReturn.StockRowNotFound" xml:space="preserve">
+    <value>لم يتم العثور على رصيد لهذا التوافق بين الصنف والدفعة والمخزن.</value>
+  </data>
+  <data name="MaterialReturn.ExceedsAvailable" xml:space="preserve">
+    <value>كمية الإرجاع تتجاوز الرصيد الحالي لهذا البند.</value>
+  </data>
+  <data name="KitchenReturnReceipt.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على إذن استلام إرجاع المطبخ.</value>
+  </data>
+  <data name="KitchenReturnReceipt.AlreadyReceived" xml:space="preserve">
+    <value>تم استلام هذا الإذن بالفعل.</value>
+  </data>
+  <data name="KitchenReturnReceipt.LineNotFound" xml:space="preserve">
+    <value>لم يتم العثور على بند إذن استلام إرجاع المطبخ.</value>
+  </data>
+  <data name="KitchenReturnReceipt.ReceivedExceedsReturned" xml:space="preserve">
+    <value>لا يمكن أن تتجاوز الكمية المستلمة الكمية المرتجعة.</value>
+  </data>
+  <data name="KitchenReturnReceipt.ShortfallReasonRequired" xml:space="preserve">
+    <value>يجب إدخال سبب عند نقص الكمية المستلمة عن الكمية المرتجعة.</value>
+  </data>
 </root>

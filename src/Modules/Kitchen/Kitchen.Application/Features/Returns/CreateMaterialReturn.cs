@@ -1,0 +1,36 @@
+using BuildingBlocks.Messaging;
+using FluentValidation;
+using Kitchen.Contracts;
+using Kitchen.Contracts.Returns;
+using Kitchen.Domain.Returns;
+using Kitchen.Infrastructure;
+using Kitchen.Infrastructure.Access;
+using SharedKernel;
+
+namespace Kitchen.Application.Features.Returns;
+
+internal sealed class CreateMaterialReturnValidator : AbstractValidator<CreateMaterialReturnCommand>
+{
+    public CreateMaterialReturnValidator() => RuleFor(c => c.KitchenId).NotEmpty();
+}
+
+/// <summary>Kitchen.MaterialReturns.Create. Header only, Draft - lines are added separately.</summary>
+internal sealed class CreateMaterialReturnHandler(KitchenDbContext db, IKitchenContext kitchenContext)
+    : ICommandHandler<CreateMaterialReturnCommand, Guid>
+{
+    public async Task<Result<Guid>> HandleAsync(CreateMaterialReturnCommand command, CancellationToken ct = default)
+    {
+        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, command.KitchenId, ct);
+        if (scope.IsFailure)
+        {
+            return Result.Failure<Guid>(scope.Error);
+        }
+
+        string number = await DocumentNumbering.NextAsync(db, "krt_number_seq", "KRT", 6, ct);
+        var materialReturn = KitchenMaterialReturn.Create(number, command.KitchenId);
+
+        db.KitchenMaterialReturns.Add(materialReturn);
+        await db.SaveChangesAsync(ct);
+        return Result.Success(materialReturn.Id);
+    }
+}

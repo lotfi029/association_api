@@ -2558,6 +2558,30 @@ so the debt does not spread to the new module.
   `ExpiryDate is { } expiry && expiry < asOf` pattern-match expression is exactly the shape that has
   failed to translate before when composed directly into an EF LINQ `Select`.
 
+### K6b corrections to the plan, made while building it
+
+- **`Inventory.Infrastructure.csproj` needed a NEW `ProjectReference` to `Kitchen.Contracts` -
+  `Inventory.Application.csproj`'s own K4 reference does not cover it.** K0 disagreement 1
+  ("integration-event handlers must live in `*.Infrastructure`, since `AddModuleIntegrationEvents`
+  scans that assembly") puts `MaterialsReturnedFromKitchenHandler` in `Inventory.Infrastructure`,
+  a project that had never needed to know about `Kitchen.Contracts` before this session - K5's own
+  reference addition only ever touched the Application project, since K5's own event was published
+  FROM Application (`ConfirmKitchenIssueHandler`), never consumed there.
+- **`MaterialsReturnedFromKitchen`/`MaterialsReturnedFromKitchenLine` also live in
+  `Kitchen.Contracts.Events`, matching K5's own placement rationale even though the flow direction
+  is reversed** - Inventory is the CONSUMER this time, but `Inventory.Application` (and now
+  `Inventory.Infrastructure`) already references `Kitchen.Contracts`, so putting the type there
+  still adds zero new coupling versus the alternative (a new reference from `Kitchen.Infrastructure`
+  to `Inventory.Contracts`, which does not otherwise exist and would be a real new coupling in the
+  opposite direction).
+- **This is the first Inventory-side class to receive a pragma explicitly recorded on THIS list** -
+  `MaterialsReturnedFromKitchenHandler`, for the identical "system-authored reaction to an
+  already-gated event" reasoning as Kitchen's own `MaterialsIssuedToKitchenHandler` (K5). Inventory
+  already had `StockEngine`/`StockTransactionWriter` pragma'd since INV-FIX-0 (see that section
+  above), but this codebase never named a standing "Inventory non-handler-helper list" the way
+  Hr's and Kitchen's own equivalent lists are named here - recorded explicitly now, as the pattern
+  those two prior pragmas already followed.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

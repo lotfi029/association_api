@@ -67,6 +67,13 @@ internal static class WarehouseScopeExtensions
             ? query
             : query.Where(i => warehouseContext.KeptWarehouseIds.Contains(i.WarehouseId));
 
+    /// <summary>K6b, a 9th overload - Kitchen K1 already added <see cref="KitchenReturnReceipt"/>
+    /// to <c>ScopeAnalyzer.cs</c>'s own warehouse-scoped set; this is the first real consumer.</summary>
+    public static IQueryable<KitchenReturnReceipt> ApplyWarehouseScope(this IQueryable<KitchenReturnReceipt> query, IWarehouseContext warehouseContext) =>
+        warehouseContext.HasAllWarehouses
+            ? query
+            : query.Where(r => warehouseContext.KeptWarehouseIds.Contains(r.WarehouseId));
+
     // Plan §2.7 (owner change, 2026-09-22): every list/report endpoint takes an optional
     // warehouseId/supplierId pair, composing WITH ApplyWarehouseScope above (scope narrows first,
     // an explicit id narrows further within it, never around it) - never a substitute for it.

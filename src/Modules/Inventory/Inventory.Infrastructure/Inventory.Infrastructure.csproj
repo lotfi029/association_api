@@ -10,6 +10,11 @@
     <ProjectReference Include="..\..\..\BuildingBlocks.Web\BuildingBlocks.Web.csproj" />
     <ProjectReference Include="..\Inventory.Contracts\Inventory.Contracts.csproj" />
     <ProjectReference Include="..\Inventory.Domain\Inventory.Domain.csproj" />
+    <!-- Kitchen K6b: MaterialsReturnedFromKitchenHandler (an integration-event handler, which K0
+         disagreement 1 requires to live in *.Infrastructure, not *.Application) needs the event
+         type itself, declared in Kitchen.Contracts.Events - Contracts-only, the same reasoning as
+         Inventory.Application's own Kitchen.Contracts reference (K4). -->
+    <ProjectReference Include="..\..\Kitchen\Kitchen.Contracts\Kitchen.Contracts.csproj" />
     <!-- N0.4: copied from Hr.Infrastructure.csproj's own identical note - H8 finding: this was
          missing from every real Hr project for several sessions, and AMS0001/AMS0002 protected
          nothing until it was added. Endpoints (AMS0001's target) live in this project. -->

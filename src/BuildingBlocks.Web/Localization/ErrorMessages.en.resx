@@ -553,4 +553,37 @@
   <data name="MaterialWriteOff.InsufficientStock" xml:space="preserve">
     <value>The write-off quantity exceeds what is currently on hand for this line.</value>
   </data>
+  <data name="MaterialReturn.NotFound" xml:space="preserve">
+    <value>Material return was not found.</value>
+  </data>
+  <data name="MaterialReturn.LineNotFound" xml:space="preserve">
+    <value>Material return line was not found.</value>
+  </data>
+  <data name="MaterialReturn.NotDraft" xml:space="preserve">
+    <value>This return is not a draft; it can no longer be edited.</value>
+  </data>
+  <data name="MaterialReturn.NoItems" xml:space="preserve">
+    <value>A return needs at least one line before it can be confirmed.</value>
+  </data>
+  <data name="MaterialReturn.StockRowNotFound" xml:space="preserve">
+    <value>No stock was found for this product/batch/warehouse combination.</value>
+  </data>
+  <data name="MaterialReturn.ExceedsAvailable" xml:space="preserve">
+    <value>The return quantity exceeds what this stock row currently holds.</value>
+  </data>
+  <data name="KitchenReturnReceipt.NotFound" xml:space="preserve">
+    <value>Kitchen return receipt was not found.</value>
+  </data>
+  <data name="KitchenReturnReceipt.AlreadyReceived" xml:space="preserve">
+    <value>This receipt has already been received.</value>
+  </data>
+  <data name="KitchenReturnReceipt.LineNotFound" xml:space="preserve">
+    <value>Kitchen return receipt line was not found.</value>
+  </data>
+  <data name="KitchenReturnReceipt.ReceivedExceedsReturned" xml:space="preserve">
+    <value>The received quantity cannot exceed the returned quantity.</value>
+  </data>
+  <data name="KitchenReturnReceipt.ShortfallReasonRequired" xml:space="preserve">
+    <value>A reason is required when the received quantity is less than the returned quantity.</value>
+  </data>
 </root>

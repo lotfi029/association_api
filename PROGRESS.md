@@ -6370,3 +6370,68 @@ already declared in K1).
 
 `dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
 --verify-no-changes` both clean.
+
+## kitchen K6b - material returns (second event)
+
+`KitchenMaterialReturn` (Draft, then Confirm or Cancel) on the Kitchen side, and Inventory's own
+`MaterialsReturnedFromKitchenHandler` + `KitchenReturnReceipt` receive flow - the SECOND real
+cross-module integration event this codebase publishes, symmetric with K5's
+`MaterialsIssuedToKitchen` but flowing Kitchen → Inventory instead of the other way.
+
+- **`MaterialsReturnedFromKitchen`/`MaterialsReturnedFromKitchenLine` live in
+  `Kitchen.Contracts.Events` too**, even though this one is CONSUMED by Inventory - the same
+  reasoning as `MaterialsIssuedToKitchen`'s own K5 placement: `Inventory.Application` already
+  references `Kitchen.Contracts`, so there is nowhere better to put a type both sides must agree on
+  without a new reference either direction.
+- **`Inventory.Infrastructure.csproj` needed its own new `ProjectReference` to `Kitchen.Contracts`**
+  - not the same reference `Inventory.Application.csproj` already carries (K4). K0 disagreement 1
+  ("integration-event handlers must live in `*.Infrastructure`, since `AddModuleIntegrationEvents`
+  scans that assembly") puts `MaterialsReturnedFromKitchenHandler` in `Inventory.Infrastructure`,
+  which had no path to the event type at all until this session.
+- **`MaterialsReturnedFromKitchenHandler` creates one `KitchenReturnReceipt` per warehouse the
+  return's own lines touch, idempotently** - grouped by `WarehouseId`, each group checked against
+  K1's own unique index on `(SourceReturnId, WarehouseId)` before insert, so a re-delivery of the
+  same event never duplicates a receipt for a warehouse this handler already created one for.
+- **This is Inventory's own non-handler-helper AMS0002 list's first entry** -
+  `MaterialsReturnedFromKitchenHandler` reads/writes `DbSet<KitchenReturnReceipt>` (warehouse-scoped
+  since K1) with no `ApplyWarehouseScope`/`EnsureWarehouseWritableAsync` call, the identical
+  system-authored-reaction shape as Kitchen's own `MaterialsIssuedToKitchenHandler` (K5). Handler-
+  class count is unaffected - `ReceiveKitchenReturnReceiptHandler` calls `WarehouseScopeGuard`
+  correctly.
+- **A 9th `ApplyWarehouseScope` overload, for `KitchenReturnReceipt`** - K1 had already added the
+  type to `ScopeAnalyzer.cs`'s own warehouse-scoped set; `GetKitchenReturnReceiptsHandler` is its
+  first real consumer, the same shape as K5's own `KitchenIssue` addition.
+- **10 new fixed-text error codes** (`MaterialReturn.*` ×6, `KitchenReturnReceipt.*` ×5 - one
+  overlap in count since `NotFound` exists on both sides under different prefixes) got entries in
+  both `ErrorMessages.resx` and `.en.resx`.
+
+**Verified by hand against a live boot, not reasoned** (as Admin, since the Cook role does not hold
+`Kitchen.MaterialReturns.Confirm` - only `Create`/`View` - confirmed live before switching actors
+rather than assumed from the K1 seed list):
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Cook creates a Draft return, adds a 9-unit line against a `KitchenStock` row holding `7.000` | `201`/`201` |
+| 2 | Cook attempts Confirm | `403` - Cook lacks `MaterialReturns.Confirm` |
+| 3 | Admin attempts Confirm with the same 9-unit line | `409 MaterialReturn.ExceedsAvailable` |
+| 4 | Removed the line, added a valid 4-unit line instead, confirmed | `204`/`201`/`204` |
+| 5 | Outbox row for the resulting event | `type` = full `AssemblyQualifiedName`; `content` carries the real line (`warehouseId`, `productId`, `batchId`, `quantity: 4.000`); `processed_utc` set within the same second |
+| 6 | Inbox row | present, `handler_name = Inventory.Infrastructure.IntegrationEvents.MaterialsReturnedFromKitchenHandler` |
+| 7 | `inv."KitchenReturnReceipts"`/`Items` | `KRR_000001`, `Status: Pending` (1), one item, `ReturnedQty: 4.000` |
+| 8 | Kitchen-side stock and ledger | `KitchenStock` `7 - 4 = 3.000`; one `-4 Returned` (type 6) ledger row |
+| 9 | Receive the receipt's one item at `receivedQty: 3`, no `discrepancyReason` | `400 KitchenReturnReceipt.ShortfallReasonRequired` |
+| 10 | Same call, with a reason | `204`; Inventory's own `Stock` for the ORIGINAL batch went `50 → 53` (goods returned to the exact batch they came from, D-KIT-18); one `+3 KitchenReturn` (type 8) `StockTransaction` row |
+| 11 | Receive the same, now-Received receipt again | `409 KitchenReturnReceipt.AlreadyReceived` |
+
+`KitchenReturnReceipt.ReceivedExceedsReturned` was not separately exercised live - identical shape
+to K6's own `Delivery.ReceivedExceedsIssued` check, already proven there; re-deriving the same proof
+a second time would demonstrate nothing new.
+
+Test data reverted afterward: the Cook's staff assignment removed, system access revoked, and the
+kitchen deactivated - every confirmed `KitchenMaterialReturn`/`KitchenReturnReceipt`/`KitchenStock`/
+`Stock` row from this session's own proofs stays as a real, permanent transactional record.
+Permission catalog re-verified live at **153** - K6b added zero new permission constants
+(`Kitchen.MaterialReturns.*`/`Inventory.KitchenReturns.*` were already declared in K1).
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean.
