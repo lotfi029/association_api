@@ -4924,3 +4924,308 @@ review (R1-R15, all ✔ in that review) addressed - fixed and proved live where 
 reachable, or reasoned from the code with the reason named where it was not (R8's two SQLSTATEs,
 R10's own race window, R14's own warehouse-tie-break fixture).**
 
+## split-sup-ben Phase 0 - research and baseline
+
+Branch `split-sup-ben` off `inventory-n0`, per `SUPPLIERS-BENEFICIARIES-SPLIT-PLAN.md`'s own
+owner decision ("FIX7 goes first"). No code changes in this phase - research, a live fixture, and
+a baseline capture.
+
+**C10 gate, checked before branching**: `git log` showed `53936e4` (INV-FIX-7b) and `3d4b14f`
+(INV-FIX-7a) both present on top of `20303de` (INV-FIX-6); `git status --short` was empty;
+`20260924003545_INVFIX5SettingsAuditCollationTruncateGuard.cs` is present in
+`Inventory.Infrastructure/Persistence/Migrations`. All three passed - branched
+`split-sup-ben` from `53936e4`.
+
+### Call-site list (grep, re-derived against the current HEAD - the plan's own file:line citations
+predate INV-FIX-7 and are stale for `ConfirmDistribution.cs` specifically)
+
+`grep -rn "db\.Suppliers\b|db\.SupplierProducts\b|db\.Beneficiaries\b|db\.BeneficiaryNeeds\b|db\.SocialStatuses\b|db\.CaseTypes\b|NeedDueEvaluator|ben_number_seq" src/Modules/Inventory`:
+
+- `Beneficiaries/UpdateNeed.cs:27` - loads the tracked need to update.
+- `Beneficiaries/UpdateBeneficiary.cs:33,39,44,51` - loads the tracked beneficiary; validates
+  SocialStatusId/CaseTypeId exist; national-id-taken check.
+- `Beneficiaries/SetBeneficiaryActive.cs:33,43` - loads the beneficiary; national-id-taken
+  re-check on reactivation (INV-FIX-4/M9).
+- `Beneficiaries/GetNeeds.cs:15,31` - list/get-by-id for a beneficiary's needs.
+- `Beneficiaries/GetBeneficiaries.cs:15,46` - list (with the one name search in this module,
+  `:24-28`) and get-by-id.
+- `Beneficiaries/CreateNeed.cs:34,66,77` - beneficiary-exists check; insert; overlap-range read
+  (FR-NED-006).
+- `Beneficiaries/CreateBeneficiary.cs:35,40,49,56,62` - SocialStatus/CaseType exist checks;
+  national-id-taken check; `ben_number_seq` draw; insert.
+- `Beneficiaries/ChangeNeedStatus.cs:23,50,85,117` - Pause/Resume/Complete/Cancel each load the
+  tracked need.
+- `Lookups/SocialStatuses.cs:29,49,75` - CRUD (insert, get-by-id, list).
+- `Lookups/CaseTypes.cs:29,49,75` - CRUD (insert, get-by-id, list).
+- `Reports/PartyReports.cs:54,87,101` - supplier-history's SupplierType filter (joins
+  `db.Suppliers`); supplier-catalogue's base query and its own SupplierType filter.
+- `Reports/GetInventoryDashboard.cs:61,82` - `NeedsDueThisPeriod`'s active-needs read and
+  `NeedDueEvaluator.Evaluate` call.
+- `Reports/BeneficiaryReports.cs:107,123,131,152` - needs-fulfilment's own doc comment, base
+  query, CaseTypeId filter (joins `db.Beneficiaries`), and `NeedDueEvaluator.Evaluate` call.
+- `Distribution/UpdateDistributionHeader.cs:56` - beneficiary-exists check when BeneficiaryId
+  changes.
+- `Suppliers/GetSuppliers.cs:24` - list.
+- `Suppliers/CreateSupplier.cs:48` - insert.
+- `Suppliers/UpdateSupplier.cs:36` - loads the tracked supplier.
+- `Suppliers/GetSupplierProducts.cs:21,42` - catalogue, both directions (by-supplier, by-product).
+- `Suppliers/UnlinkSupplierProduct.cs:24` - loads the link to hard-delete it.
+- `Distribution/CreateDistribution.cs:37` - beneficiary-exists check.
+- `Suppliers/SetPreferredSupplier.cs:31,42` - loads the link; clears the old preferred link
+  (N3's own atomic-ordering trick).
+- `Distribution/AddDistributionItem.cs:78` - loads the tracked need for FEFO allocation.
+- `Suppliers/LinkSupplierProduct.cs:30,40,50` - supplier-exists check; already-linked check;
+  insert.
+- `Returns/CreateReturn.cs:75,87` - beneficiary-exists (FromBeneficiary) / supplier-exists
+  (ToSupplier) checks.
+- `Distribution/ConfirmDistribution.cs:74,126-132,141,281` - beneficiary-active check (#1); the
+  advisory-lock candidate site (currently the `FOR UPDATE` read, moved here by INV-FIX-7/R10 -
+  **re-derived, see below**); the ownership-check loop's first tracked need load; the entitlement
+  guard's own need load.
+- `Suppliers/SetSupplierActive.cs:21` - loads the tracked supplier.
+- `Receiving/CreateStockReceipt.cs:41` / `UpdateStockReceiptHeader.cs:60` - supplier-exists check.
+
+**Re-derived against post-FIX7 `ConfirmDistribution.cs` (INV-FIX-7/R2, R10 rewrote this file
+since the plan's own citations were written against `20303de`):** the lock candidate is lines
+126-132 (`Guid[] needIds = ...` through the `FOR UPDATE` `SqlQuery`), placed immediately after
+the proof-of-receipt check (#8, lines 107-112) and *before* the ownership-check loop's first
+tracked need load (line 141, `db.BeneficiaryNeeds.FirstOrDefaultAsync` inside the
+`needGroup`/ownership loop). This is already "above the first need read" - R10's own fix put it
+there for exactly the reason Phase 1 needs (a second confirm's entitlement re-check must see any
+concurrent `UpdateNeed`/`ChangeNeedStatus` that committed first). Phase 1 replaces the `SqlQuery`
+`FOR UPDATE` block at 126-132 with `AdvisoryLock.AcquireXactAsync` at the same position - no other
+line in this file needs to move. The re-allocation loop (158-233) and the entitlement guard's own
+need load (281) both run after the lock, unchanged.
+
+### Five §5 questions, answered with file:line (none implies a cross-module write - no stop)
+
+1. **Does `ConfirmStockReceipt` update `SupplierProduct.LastKnownUnitValue`?** No. Grepped every
+   `LastKnownUnitValue` reference in Inventory - the only writes are
+   `Suppliers/LinkSupplierProduct.cs:48` (`SupplierProduct.Create`, on link) and
+   `Domain/Suppliers/SupplierProduct.cs:54` (the `Update` method, called only from a future
+   Update-link handler - none exists yet in N3-N9). `ConfirmStockReceipt.cs` never references the
+   property or the entity at all.
+2. **Does `SetSupplierActive`/`SetBeneficiaryActive` check Inventory documents?** No. Read both
+   handlers in full - `SetSupplierActive.cs` (21 lines) does a bare exists-check and
+   Activate/Deactivate, no query against any Inventory document table.
+   `SetBeneficiaryActive.cs` only re-checks `NationalIdTaken` against other `Beneficiaries` rows
+   (INV-FIX-4/M9, self-contained within the module that owns the check either way) - no
+   receipt/distribution/return/need query.
+3. **Does `SetProductActive` check the catalogue or needs?** No. `SetProductActive.cs` (Products
+   feature) is a bare exists-check and Activate/Deactivate - no query against
+   `SupplierProducts` or `BeneficiaryNeeds`. **Confirmed live** (see the error-probe section
+   below): deactivating a product does not block a new catalogue link or a new need against it.
+4. **What does `GetInventoryDashboard` read about needs?**
+   `Reports/GetInventoryDashboard.cs:60-83`. It reads every `Active` `BeneficiaryNeed`
+   (`:61-63`), then a single grouped query joining `DistributionItems`→`Distributions` (Confirmed
+   only) for those needs' ids (`:70-75`, INV-FIX-5/M7's own N+1 fix), then evaluates
+   `NeedDueEvaluator.Evaluate` per need in memory (`:82-83`) and counts those with
+   `Remaining > 0`. Everything needed maps directly onto `IBeneficiaryNeedReader.GetActiveAllAsync()`
+   plus Inventory's own already-owned distribution-history join (D-SPL-10: the entitlement
+   calculation stays in Inventory) - no cross-module write, and the read is entirely satisfiable
+   from the planned contract.
+5. **Does any list endpoint search by supplier or beneficiary name?** Only
+   `Beneficiaries/GetBeneficiaries.cs:21-28` (`FullNameAr`/`FullNameEn`/`BeneficiaryNumber`/
+   `NationalId`, all `ILike`) - and that whole endpoint moves with the module, so the search
+   itself never crosses a boundary. `Suppliers/GetSuppliers.cs` has no name search at all
+   (confirmed by reading the file - filters are `IncludeInactive`/`SupplierType` only). A second
+   grep (`SupplierName|BeneficiaryName|ILike.*[Ss]upplier|ILike.*[Bb]eneficiary`) across all of
+   `Inventory.Application` found no other hit.
+
+### SchemaOrder consumers and migration application
+
+`ModuleDependencyOrder.SchemaOrder` (`BuildingBlocks.Web/ModuleDependencyOrder.cs`) is
+**documentation only** - grepped the whole `src/` tree for `SchemaOrder` and found exactly two
+hits outside its own declaration, both doc-comment references in `AuditModelConfiguration.cs` and
+`SharedDbContext.cs` pointing at it as the authoritative order, never code that reads the list to
+sequence anything programmatically. Migrations are applied by hand, one context at a time
+(`dotnet ef database update --context <X>DbContext`), in the order the list documents - no boot
+hook and no installer exists in this repository (confirmed absent: `IModule.SeedAsync` seeds data,
+never runs `Database.Migrate()`). Extending the list for `suppliers`/`beneficiaries` (Phase 2) is
+purely documentary; the actual ordering constraint is enforced by Postgres itself refusing
+`ALTER TABLE ... SET SCHEMA`/the new FK if the target schema or table doesn't exist yet, and by
+whoever runs the `database update` commands doing so in the documented order.
+
+**All contexts share one physical `__EFMigrationsHistory` table**, in schema `public` - queried
+`pg_tables` directly (`SELECT schemaname, tablename FROM pg_tables WHERE tablename ILIKE
+'%migrationshistory%'`), one row: `public.__EFMigrationsHistory`. Grepped for
+`MigrationsHistoryTable` (the API to give a context its own): zero hits anywhere in `src/`. Its
+contents today (`SELECT "MigrationId" ...`) list all 12 Shared/Hr/Inventory migrations
+interleaved with no context column - `InitialSup`/`InitialBen` will insert into this SAME table,
+which is harmless (migration ids are already globally unique by timestamp prefix) but means the
+new modules have no independent migration history of their own to query.
+
+### C7 - sequence ownership and the collation
+
+`SELECT d.refobjid::regclass, d.deptype FROM pg_depend d WHERE d.objid =
+'inv.ben_number_seq'::regclass AND d.deptype IN ('a','i');` → **0 rows**. The sequence is not
+column-owned (it was created as a bare `CREATE SEQUENCE`, `InitialInv.cs:1318`, never `SERIAL`/
+`GENERATED ... AS IDENTITY`), confirmed by a second grep (`HasSequence` - zero hits anywhere in
+Inventory's model). **`InitialBen`'s `Up()` needs an explicit
+`ALTER SEQUENCE inv.ben_number_seq SET SCHEMA ben;`**, and `BeneficiariesDbContext` needs no
+`HasSequence` declaration to match - nothing in the EF model ever referenced this sequence; it is
+read purely through raw ADO.NET (`DocumentNumbering.NextAsync`).
+
+**The `ar_eg_icu` collation lives in schema `public`**, created `IF NOT EXISTS` by BOTH
+`InitialHr.cs:25` (Hr's own `H2`-era migration) and `INVFIX5SettingsAuditCollationTruncateGuard.cs:18`
+(Inventory's own INV-FIX-5/M10 belt-and-suspenders re-creation) - a public-schema object needs no
+qualification from `sup`/`ben`'s own migrations to resolve (`public` is always on the default
+search_path), and since Inventory always migrates before the two new modules (`SchemaOrder`), the
+collation will already exist by the time `InitialSup`/`InitialBen` run. Following M10's own
+precedent, `InitialSup`/`InitialBen` should each still carry the identical
+`CREATE COLLATION IF NOT EXISTS public.ar_eg_icu (...)` statement (safe no-op, matching the
+established "don't depend on another module's migration having already run" reasoning) - recorded
+here for Phase 3/4 to follow, not yet written since no migration exists yet in either module.
+
+### C6 - ordering and paging, verified against the current code (no correction needed - the plan's
+own findings hold, re-confirmed by reading the files directly rather than trusted from the plan
+text)
+
+- **Needs-fulfilment** (`BeneficiaryReports.cs:160`) orders and pages entirely in memory:
+  `rows.OrderByDescending(r => r.Shortfall).ThenBy(r => r.NeedId).Skip(...).Take(...)` - `NeedId`
+  is already a `NeedsFulfilmentRow` column, so `IBeneficiaryNeedReader.GetActiveAllAsync()`
+  (unfiltered, unpaged) is sufficient; nothing about the ordering depends on a column
+  `IBeneficiaryNeedReader` wouldn't carry.
+- **Supplier-catalogue** (`PartyReports.cs:110-114`) orders and pages in SQL, on sup-owned
+  columns only (`OrderBy(c => c.SupplierId).ThenBy(c => c.Id)`) - both columns will live in
+  `sup.SupplierProducts` after the move, so this whole query moves into `ISupplierCatalogue`
+  unchanged in shape. Its `CategoryId` filter (`:104-107`) joins Inventory's own `db.Products` -
+  Inventory must resolve `CategoryId` → a `productIds` list *before* calling
+  `ISupplierCatalogue.GetPageAsync`, and an empty resolved list must mean "filter to zero
+  matching products," not "no filter" (a `productIds: []` that fell back to "ignore this filter"
+  would silently widen the result set for a caller who asked for an empty category).
+- **The dashboard** (`GetInventoryDashboard.cs`) does no ordering or paging over needs at all
+  (a scalar count) - `GetActiveAllAsync()` is enough here too.
+- **Chosen path, unchanged from the plan**: needs-fulfilment and the dashboard both call
+  `GetActiveAllAsync()`; the `caseTypeId` filter (needs-fulfilment `:129-132`) applies
+  `IBeneficiaryDirectory.GetIdsByCaseTypeAsync` and filters the in-memory candidate set.
+  `GetActivePageAsync` is dropped from `IBeneficiaryNeedReader` - nothing in this codebase calls
+  a paged, active-only need query today.
+
+### Fixture built through the live API (persists for Phase 1 onward - not cleaned up, unlike every
+prior session's own end-of-session convention, because this data is the ongoing test fixture the
+later phases' own proofs need)
+
+Warehouse `SPLIT-WH` (`01a0d331-e6ef-…`), one category, one unit of measure, one product
+(`01a0d331-e991-…`), three suppliers (`Vendor`, `DonorOrganisation`, and a third `Vendor` added
+during the inactive-product-link probe), two supplier-product links with one set preferred, one
+social status, one case type, two beneficiaries (one later deactivated for the inactive-beneficiary
+probe), one Active Monthly need (`RequiredQuantity: 20`) plus a second `OneTime` need created
+against a since-reactivated product, a confirmed receipt (100 units, unit value 12.50), three
+distributions against the first need/beneficiary (`DST_000020` Confirmed for 5 units,
+`DST_000021` Confirmed-then-Cancelled for 3 units, `DST_000022` left Draft with no items), and a
+fourth distribution (`DST_000023`) against the deactivated second beneficiary, left Draft with one
+item after its own confirm was correctly rejected (see the error-probe section). A Storekeeper
+employee (`01a0d336-e6d4-…`, `split.storekeeper2@local`) was created, granted access, had its
+forced password change completed, was assigned the seeded `Storekeeper` role, and was assigned as
+keeper of the test warehouse - the exact fixture Phase 1's race/blocking proofs need. All ids are
+recorded in this session's own scratch fixture file (not committed - reconstructable from this
+paragraph and the baseline JSON under `docs/split-baseline/phase0/`).
+
+Row counts and id checksums for the six moving tables, immediately after the fixture was built
+(`docs/split-baseline/phase0/row-counts-checksums.txt`):
+
+| Table | Count | md5(id list) |
+|---|---|---|
+| Suppliers | 3 | `89fe781df0b21e19935b5a61319c7629` |
+| SupplierProducts | 3 | `977c8bad5165bd6176fb5155bcf74a02` |
+| Beneficiaries | 2 | `9592e478e37d0c4ddcccf578231683f0` |
+| BeneficiaryNeeds | 2 | `d7365fb2c09bdad3a8e292a54f57b26d` |
+| SocialStatuses | 1 | `8be05dc3a58386d377b9291a72f9b4a3` |
+| CaseTypes | 1 | `f191532fae16a0aad8b9dac0a9967c00` |
+
+`ben_number_seq.last_value` = 16. Role-claim counts (`docs/split-baseline/phase0/role-claim-counts.txt`):
+Admin 104, Employee 3, HR 27, InventoryManager 65, Manager 7, Storekeeper 31 - matching CLAUDE.md's
+own already-documented Phase-6 counts exactly, confirming the fixture added zero role-claim rows.
+
+### Error probes - two real, disclosed findings about CURRENT behavior (not introduced by this
+session, not yet fixed - they are what the split's own byte-identical-behavior proofs must match,
+not a defect to correct here)
+
+**Finding A: neither the receiving path, the supplier-product link, nor need creation checks
+`IsActive` at all - only existence.** Verified live, not reasoned:
+- Deactivated `SUPPLIER2_ID`, then `POST /api/inventory/receipts` against it → `201 Created` (not
+  rejected). Added a line and confirmed the same receipt → `204` (not rejected either).
+  `CreateStockReceipt.cs:41`/`ConfirmStockReceipt.cs` both check existence only
+  (`db.Suppliers.AnyAsync`), never `.IsActive`. Reactivated the supplier afterward.
+- Deactivated `PRODUCT_ID`, then linked a brand-new third supplier to it
+  (`POST /api/inventory/supplier-products`) → `201 Created`. `LinkSupplierProduct.cs:33-37` checks
+  existence only. Reactivated the product afterward.
+- With the product still deactivated, created a need against it for a second beneficiary → `201
+  Created`. `CreateNeed.cs:38-41` (`NeedErrors.ProductNotFound`) checks existence only.
+
+This means Phase 3/4's own "same error code as before" proofs for these three paths are, correctly,
+proofs of **no rejection at all** - the split must preserve this exact permissiveness, not add a
+check that doesn't exist today.
+
+**Finding B: the one real "inactive" gate that DOES exist is `Distribution.BeneficiaryInactive`,
+enforced only at CONFIRM, never at create/add-item time** - matching N7's own already-documented
+FR-DST-004 #1 finding, re-verified fresh against the post-FIX7 code rather than assumed still
+true. `POST /api/inventory/distributions` against the deactivated second beneficiary → `201`
+(create doesn't check); adding an item → `200` (add-item doesn't check either); confirming →
+
+```json
+{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.10","title":"Distribution.BeneficiaryInactive","status":409,"detail":"هذا المستفيد غير نشط؛ لا يُسمح بصرف جديد له.","errors":{"Distribution.BeneficiaryInactive":["هذا المستفيد غير نشط؛ لا يُسمح بصرف جديد له."]}}
+```
+
+Full body saved at `docs/split-baseline/phase0/probes/distribution-confirm-inactive-beneficiary.json` -
+this is the exact body Phase 4's own parity proof diffs against post-move.
+
+**A third, incidental finding**: `Supplier` has no `GetById` endpoint at all -
+`SupplierEndpoints.cs` maps `GET /` (list), `POST /`, `PUT /{id}`, `PUT /{id}/active`, and
+`GET /{id}/products`, but no bare `GET /{id}`. Confirmed live: `GET /api/inventory/suppliers/<any-guid>`
+→ `405 Method Not Allowed` (the route simply doesn't exist; ASP.NET Core reports the id-shaped path
+as a 405 against the sibling routes that DO exist under that prefix, not a 404). Unlike Beneficiary
+and Need, which both have one. Not a defect to fix in this phase - recorded so Phase 3 doesn't
+invent a route the old API never had.
+
+### C4 - error parity, every `Error` crossing the new module boundary, with a captured live
+problem-details body for the not-found/inactive shapes (`docs/split-baseline/phase0/probes/`)
+
+| Consumer needs | Owning class today (internal, must get a local copy) | Code | Type | Probed live |
+|---|---|---|---|---|
+| Suppliers ← Inventory | `ProductErrors.NotFound` (`LinkSupplierProduct.cs:37`, the only cross-boundary read of this error - `Product.CategoryNotFound`/`SkuTaken`/`UnitOfMeasureNotFound` never cross) | `Product.NotFound` | NotFound (404) | `supplierproduct-link-product-notfound.json` |
+| Beneficiaries ← Inventory | none - `CreateNeed.cs` uses its own `NeedErrors.ProductNotFound`, never `ProductErrors.NotFound` | `Need.ProductNotFound` | BadRequest (400) | `need-product-notfound.json` |
+| Inventory ← Suppliers | `SupplierErrors.NotFound` | `Supplier.NotFound` | NotFound (404) | `supplierproduct-link-supplier-notfound.json`, `receipt-supplier-notfound.json` (Receiving's own `ReceivingErrors.SupplierNotFound`, BadRequest 400, is a distinct local code - not a re-export of `Supplier.NotFound`), `return-tosupplier-supplier-notfound.json` (`Return.SupplierNotFound`, also local, BadRequest) |
+| Inventory ← Suppliers | `SupplierProductErrors.NotFound` | `SupplierProduct.NotFound` | NotFound (404) | `supplierproduct-notfound-unlink.json` |
+| Inventory ← Suppliers | `SupplierProductErrors.AlreadyLinked` | `SupplierProduct.AlreadyLinked` | Conflict (409) | not probed live this phase (self-contained within Suppliers post-move; no cross-module consumer) |
+| Inventory ← Beneficiaries | `BeneficiaryErrors.NotFound` | `Beneficiary.NotFound` | NotFound (404) | `beneficiary-notfound.json` |
+| Inventory ← Beneficiaries | `BeneficiaryErrors.Inactive` | `Beneficiary.Inactive` (Distribution's own confirm-time check uses `DistributionErrors.BeneficiaryInactive` - a DIFFERENT, distribution-owned code, not a re-export) | Conflict (409) | `distribution-confirm-inactive-beneficiary.json` (the distribution-owned code, above) |
+| Inventory ← Beneficiaries | `NeedErrors.NotFound` | `Need.NotFound` | NotFound (404) | `need-notfound.json` |
+| Inventory ← Beneficiaries (via CreateNeed's own local check) | n/a - `Distribution`/`CreateReturn`/etc. reference beneficiaries, never needs, directly | - | - | - |
+| Inventory ← Beneficiaries | `LookupErrors.SocialStatusNotFound`/`CaseTypeNotFound` (used by `SocialStatuses.cs`/`CaseTypes.cs`'s own update handlers) | `SocialStatus.NotFound` / `CaseType.NotFound` | NotFound (404) | `socialstatus-notfound-update.json`, `casetype-notfound-update.json` |
+| Inventory ← Beneficiaries | `BeneficiaryErrors.SocialStatusNotFound`/`CaseTypeNotFound` (a SEPARATE pair, used by `CreateBeneficiary.cs`/`UpdateBeneficiary.cs` - BadRequest, not the lookup CRUD's own NotFound pair) | `Beneficiary.SocialStatusNotFound` / `Beneficiary.CaseTypeNotFound` | BadRequest (400) | `beneficiary-create-socialstatus-notfound.json`, `beneficiary-create-casetype-notfound.json` |
+
+**A real, easy-to-miss naming trap recorded here rather than left for Phase 3/4 to rediscover**:
+there are TWO distinct "social status not found" codes (`SocialStatus.NotFound` from
+`LookupErrors`, used by the lookup's own CRUD; `Beneficiary.SocialStatusNotFound` from
+`BeneficiaryErrors`, used by Create/Update Beneficiary) and TWO distinct "case type not found"
+codes, same split. Phase 4 must carry both pairs forward with their own distinct codes, not
+collapse them - collapsing would change a real, currently-observable response body.
+
+**Not-found probes use a genuine random Guid (`99999999-9999-4999-8999-999999999999`), not
+`Guid.Empty`** - an all-zero id trips FluentValidation's `.NotEmpty()` rule first on every
+command that has one (`Validation.General`/400, a property-named error, never the domain's own
+NotFound code), which would have made every "not found" probe actually test validation instead of
+the real not-found path. Caught by reading the first round of probe output rather than assumed
+correct.
+
+### `docs/split-baseline/`
+
+- `capture.sh` - reusable capture script (route-prefix-parameterized for the six moved-route
+  groups; fixed routes and the checksum/role-claim queries never change). Smoke-tested by running
+  it once into a throw-away `premove/` directory and diffing against `phase0/` - every diff was
+  explained by this session's own probe activity (a third supplier, a second beneficiary/need,
+  the dashboard's `needsDueThisPeriod` moving 1→2); that directory was deleted afterward since the
+  real `premove/` capture is Phase 2's own job (after Phase 1's advisory-lock proofs run), not
+  Phase 0's.
+- `phase0/` - the committed baseline: every affected list/detail/report GET, `role-claim-counts.txt`,
+  `row-counts-checksums.txt`, and `probes/` (14 full problem-details bodies, C4's own not-found/
+  inactive matrix above).
+- `.gitignore` gained `docs/split-baseline/*.dump` (C1's own future `pg_dump -Fc` snapshots -
+  large, environment-specific, never committed; the JSON/txt captures above ARE committed, since
+  PROGRESS.md's later-phase proofs cite them directly).
+
+**Next**: Phase 1 (the advisory lock, replacing the `FOR UPDATE` block at `ConfirmDistribution.cs:126-132`
+while the tables are still in `inv`), per the plan's own phase ordering.
+

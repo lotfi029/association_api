@@ -1,0 +1,2 @@
+{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.1","title":"Need.BeneficiaryNotFound","status":400,"detail":"لم يتم العثور على المستفيد.","errors":{"Need.BeneficiaryNotFound":["لم يتم العثور على المستفيد."]},"traceId":"00-09b5e469a045624e8d265f52fd3a4dbf-da06f2f8e77815dc-00"}
+HTTP:400

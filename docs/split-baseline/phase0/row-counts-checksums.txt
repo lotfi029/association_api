@@ -1,0 +1,9 @@
+ Suppliers        |     3 | 89fe781df0b21e19935b5a61319c7629
+ SupplierProducts |     3 | 977c8bad5165bd6176fb5155bcf74a02
+ Beneficiaries    |     2 | 9592e478e37d0c4ddcccf578231683f0
+ BeneficiaryNeeds |     2 | d7365fb2c09bdad3a8e292a54f57b26d
+ SocialStatuses   |     1 | 8be05dc3a58386d377b9291a72f9b4a3
+ CaseTypes        |     1 | f191532fae16a0aad8b9dac0a9967c00
+
+         16
+

@@ -1,0 +1,2 @@
+{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.10","title":"Distribution.BeneficiaryInactive","status":409,"detail":"هذا المستفيد غير نشط؛ لا يُسمح بصرف جديد له.","errors":{"Distribution.BeneficiaryInactive":["هذا المستفيد غير نشط؛ لا يُسمح بصرف جديد له."]}}
+HTTP:409

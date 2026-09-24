@@ -1,0 +1,2 @@
+{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.1","title":"Beneficiary.SocialStatusNotFound","status":400,"detail":"لم يتم العثور على الحالة الاجتماعية.","errors":{"Beneficiary.SocialStatusNotFound":["لم يتم العثور على الحالة الاجتماعية."]},"traceId":"00-1568df3590e6d8697d8d55c32b97bf30-c48c7406c13f3316-00"}
+HTTP:400

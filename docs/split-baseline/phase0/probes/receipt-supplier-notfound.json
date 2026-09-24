@@ -1,0 +1,2 @@
+{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.1","title":"Receipt.SupplierNotFound","status":400,"detail":"لم يتم العثور على المورد.","errors":{"Receipt.SupplierNotFound":["لم يتم العثور على المورد."]},"traceId":"00-6a3e0ba95fc20d5edb7daab2d9c4e736-54466e528a984645-00"}
+HTTP:400
