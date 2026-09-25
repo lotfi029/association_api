@@ -3,6 +3,7 @@ using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
 using Inventory.Contracts;
+using Inventory.Contracts.Lookups;
 using Inventory.Contracts.Warehouses;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -26,6 +27,28 @@ internal sealed class WarehouseEndpoints : IEndpoint
             Result<IReadOnlyList<WarehouseSummary>> result = await handler.HandleAsync(new GetWarehousesQuery(includeInactive), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Warehouses.View);
+
+        // B1 (G3): "which warehouse is mine" - bare .RequireAuthorization(), no specific
+        // permission, matching Hr's own GetMyProfile precedent for a self-service read. Mapped
+        // before "/{id:guid}" in this file only for readability; the :guid route constraint means
+        // "mine" can never be captured by that route regardless of declaration order.
+        warehouses.MapGet("/mine", async (
+            IQueryHandler<GetMyWarehouseScopeQuery, MyWarehouseScope> handler, CancellationToken ct) =>
+        {
+            Result<MyWarehouseScope> result = await handler.HandleAsync(new GetMyWarehouseScopeQuery(), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequireAuthorization();
+
+        // B1: the assign-keeper screen's own candidate picker (search, not the keepers-of-one-
+        // warehouse read below). Gated identically to the write side, matching this file's own
+        // existing picker-gating precedent.
+        warehouses.MapGet("/keeper-candidates", async (
+            IQueryHandler<GetWarehouseKeeperCandidatesQuery, IReadOnlyList<EmployeeLookupItem>> handler, CancellationToken ct,
+            string? search = null, int take = 20) =>
+        {
+            Result<IReadOnlyList<EmployeeLookupItem>> result = await handler.HandleAsync(new GetWarehouseKeeperCandidatesQuery(search, take), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Warehouses.AssignKeeper);
 
         warehouses.MapPost("/", async (
             CreateWarehouseCommand command, ICommandHandler<CreateWarehouseCommand, Guid> handler, CancellationToken ct) =>

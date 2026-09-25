@@ -76,6 +76,11 @@ internal sealed class HrModule : IModule
         // lifetime.
         services.AddScoped<IEmployeeContext, EmployeeContext>();
 
+        // B1: a read-only, cross-module employee directory - Inventory and Kitchen reference
+        // this interface from their own *.Application projects (never from their own *.Contracts,
+        // preserving the no-Contracts-references-Contracts invariant).
+        services.AddScoped<IEmployeeDirectory, EmployeeDirectory>();
+
         services.AddModuleCqrs<HrDbContext>(Assembly.Load("Hr.Application"));
 
         services.AddModuleIntegrationEvents<HrDbContext>(typeof(HrModule).Assembly);

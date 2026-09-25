@@ -1,0 +1,48 @@
+namespace Hr.Contracts;
+
+/// <summary>
+/// B1. A read-only, cross-module directory of employees - the same "one thing / many things" batch
+/// shape every other module's own directory interface already uses
+/// (<c>Inventory.Contracts.IProductDirectory</c>, <c>Beneficiaries.Contracts.IBeneficiaryDirectory</c>),
+/// added to Hr here because no module outside Hr could resolve an employee's name at all:
+/// <c>WarehouseKeeperItem</c>/<c>KitchenStaffItem</c> carried only a bare <c>EmployeeId</c>, and a
+/// document's own actor fields (<c>ReceivedByEmployeeId</c>, <c>IssuedByEmployeeId</c>, ...) are ids
+/// too.
+/// <para>
+/// Named <see cref="IEmployeeDirectory"/>/<see cref="EmployeeDirectoryRef"/>, deliberately NOT
+/// <c>EmployeeRef</c> - <c>Hr.Contracts.Departments.EmployeeRef(Guid Id, string Name, string
+/// EmployeeNumber)</c> already exists with a different shape (no <see cref="EmployeeDirectoryRef.IsActive"/>,
+/// and <c>Name</c> is a single already-joined string) for the department-manager picker. Reusing
+/// that name for a differently-shaped type would recreate the exact same-name/different-shape
+/// confusion this codebase avoids everywhere else.
+/// </para>
+/// <para>
+/// Implemented as <c>EmployeeDirectory</c> in <c>Hr.Infrastructure</c>. Consumers (Inventory,
+/// Kitchen) reference this interface only from their own <c>*.Application</c> project - never from
+/// their own <c>*.Contracts</c> project, matching this codebase's standing invariant that no
+/// <c>*.Contracts</c> project references another module's <c>*.Contracts</c> project - and map
+/// <see cref="EmployeeDirectoryRef"/> into their own locally-declared <c>EmployeeLookupItem</c> (one
+/// per consumer, deliberately duplicated rather than shared, matching
+/// <c>WarehouseKeeperItem</c>/<c>KitchenStaffItem</c>'s own never-shared-DTO precedent).
+/// </para>
+/// </summary>
+public interface IEmployeeDirectory
+{
+    /// <summary>Batch-resolves ids to names, with NO <see cref="EmployeeDirectoryRef.IsActive"/>
+    /// filter - this also resolves the actor of an old document (a receipt's
+    /// <c>ReceivedByEmployeeId</c>, ...) whose employee may since have left, and a name that
+    /// silently disappears from a historical record is worse than one that still shows for a
+    /// former employee.</summary>
+    Task<IReadOnlyList<EmployeeDirectoryRef>> GetAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
+
+    /// <summary>
+    /// Free-text search (matches <see cref="EmployeeDirectoryRef.FullNameAr"/> or
+    /// <see cref="EmployeeDirectoryRef.EmployeeNumber"/>) for a candidate picker - a warehouse
+    /// keeper or kitchen staff assignment screen. <paramref name="activeOnly"/> is the only place
+    /// this method filters on <see cref="EmployeeDirectoryRef.IsActive"/> - a picker should never
+    /// offer a former employee as a new assignment candidate.
+    /// </summary>
+    Task<IReadOnlyList<EmployeeDirectoryRef>> SearchAsync(string? search, int take, bool activeOnly, CancellationToken ct = default);
+}
+
+public sealed record EmployeeDirectoryRef(Guid Id, string EmployeeNumber, string FullNameAr, bool IsActive);

@@ -17,6 +17,10 @@
     <ProjectReference Include="..\..\Inventory\Inventory.Contracts\Inventory.Contracts.csproj" />
     <!-- K8: MealDistribution confirm checks a beneficiary through IBeneficiaryDirectory. -->
     <ProjectReference Include="..\..\Beneficiaries\Beneficiaries.Contracts\Beneficiaries.Contracts.csproj" />
+    <!-- B1: IEmployeeDirectory (employee-name resolution for KitchenStaffItem, actor lookups,
+         staff candidates) - Application-only, never referenced from Kitchen.Contracts, matching
+         the same reasoning as the Inventory/Beneficiaries.Contracts references above. -->
+    <ProjectReference Include="..\..\Hr\Hr.Contracts\Hr.Contracts.csproj" />
     <ProjectReference Include="..\..\..\Ams.Analyzers\Ams.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 

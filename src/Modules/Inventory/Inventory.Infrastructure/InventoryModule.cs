@@ -35,6 +35,11 @@ internal sealed class InventoryModule : IModule
         // CreateNeedHandler from Phase 4).
         services.AddScoped<IProductDirectory, ProductDirectory>();
 
+        // B1 (G1): a read-only, whole-catalogue view of warehouses for Kitchen's own reference
+        // lookup - registered right after IProductDirectory, matching that registration's own
+        // reasoning.
+        services.AddScoped<IWarehouseDirectory, WarehouseDirectory>();
+
         services.AddModuleCqrs<InventoryDbContext>(Assembly.Load("Inventory.Application"));
 
         services.AddModuleIntegrationEvents<InventoryDbContext>(typeof(InventoryModule).Assembly);
