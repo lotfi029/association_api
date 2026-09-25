@@ -19,7 +19,11 @@ public sealed record GetWarehousesQuery(bool IncludeInactive) : IQuery<IReadOnly
 /// own <c>ScopeItem</c> - this codebase's own no-Contracts-references-Contracts rule leaves no
 /// other option, matching <c>WarehouseKeeperItem</c>/<c>KitchenStaffItem</c>'s own precedent of
 /// never sharing a DTO type across modules.</summary>
-public sealed record ScopeItem(Guid Id, string? Code, string NameAr, bool IsActive);
+/// <summary>B1.1-2: <see cref="CanOperate"/> is true when the caller holds
+/// <c>Warehouses.OperateAll</c>, or keeps this specific warehouse - the per-item counterpart to
+/// <see cref="MyWarehouseScope.CanOperateAll"/> for a caller who can VIEW every warehouse
+/// (<c>Stock.ViewAllWarehouses</c>) without being able to WRITE to all of them.</summary>
+public sealed record ScopeItem(Guid Id, string? Code, string NameAr, bool IsActive, bool CanOperate);
 
 /// <summary><see cref="CanOperateAll"/> is distinct from <see cref="HasAll"/> (an InventoryManager
 /// can view every warehouse via <c>Inventory.Stock.ViewAllWarehouses</c> without necessarily holding

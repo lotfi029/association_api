@@ -93,6 +93,12 @@
   <data name="Employee.CannotChangeOwnStatus" xml:space="preserve">
     <value>You cannot change your own employment status.</value>
   </data>
+  <data name="Employee.AccessNotGranted" xml:space="preserve">
+    <value>This employee must be granted system access before a role can be assigned.</value>
+  </data>
+  <data name="Employee.NationalIdTaken" xml:space="preserve">
+    <value>This national ID is already in use by another employee.</value>
+  </data>
   <!-- Inventory, N5-N9: fixed-text codes only, same convention as the Leave block above. -->
   <data name="Beneficiary.NotFound" xml:space="preserve">
     <value>Beneficiary was not found.</value>

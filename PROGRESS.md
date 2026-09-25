@@ -7136,4 +7136,146 @@ acceptance checklist assumed a KitchenManager could read this endpoint; re-verif
 `KitchenManager`'s claim count, which this session's own acceptance bar forbids) - flagged as a
 pre-existing K2 gap for a future session, not a B1 defect.
 
-One commit, branch `web-support-b1`, not pushed, not merged into `master`.
+## B1.1 - assign-role 409, per-item operate scope, ar resx audit, UTF-8 data repair
+
+Per `docs/COMPLETION-PLAN.md` §1 (B1.1-1..5), corrected against `docs/B1.1-B1.2-PLAN-REVIEW.md`'s
+C1/C2/C3/C4 (that review targeted the session's own written plan, but its C1/C2/C3/C4 apply
+identically here since B1.1 and B1.2 landed together in the same session).
+
+### B1.1-1: `AssignRole` 409 `Employee.AccessNotGranted`
+
+`Hr.Domain.Errors.EmployeeErrors.AccessNotGranted` (`Error.Conflict`, 409) + ar/en resx entries.
+`AssignRoleHandler` (`Hr.Application/Features/Roles/AssignRole.cs`) returns it when
+`employee.SecurityStamp is null` - confirmed by reading `Employee.Create`/`GrantEmployeeAccessHandler`/
+`EmployeeAccessRevokedStampHandler` that the stamp is genuinely null until access is first granted
+(`AddPasswordAsync` sets it) and only ever bumped, never nulled, on revoke.
+
+```
+# Never-granted-access employee (EMP_0008) - before grant
+POST /api/employees/{id}/roles/{Employee roleId} → 409 Employee.AccessNotGranted
+detail (no Accept-Language header, default ar): "يجب منح الموظف صلاحية الدخول أولًا."
+
+# Grant access, then retry
+POST /api/employees/{id}/access/grant {"initialPassword":"..."} → 204
+POST /api/employees/{id}/roles/{roleId} → 204
+
+# A DIFFERENT, already-granted employee (EMP_0012) - revoke, then assign a role
+POST /api/employees/{id}/access/revoke → 204
+POST /api/employees/{id}/roles/{Employee roleId} → 204   (revoked ≠ never-granted, as designed)
+```
+
+### B1.1-2: operate scope per item, `ScopeItem.CanOperate`
+
+`ScopeItem` (both `Inventory.Contracts.Warehouses` and `Kitchen.Contracts.Kitchens`) gained
+`bool CanOperate` as the last positional param. `GetMyWarehouseScopeHandler`/`GetMyKitchenScopeHandler`
+compute it inline in the existing `.Select()` (`CanOperateAllWarehouses || KeptWarehouseIds.Contains(w.Id)`,
+mirrored for kitchens) - safe to compose directly since the same handler's own `Where` clause already
+composes an identical `Contains` against the same captured collection. No AMS0002 pragma
+(`Warehouse`/`KitchenSite` are not watched types).
+
+```
+# Admin - every item operable
+GET /api/inventory/warehouses/mine → hasAll:true, canOperateAll:true, every item canOperate:true
+GET /api/kitchens/mine → hasAll:true, canOperateAll:true, every item canOperate:true
+
+# Single-warehouse keeper (Storekeeper, split.storekeeper2@local), no ViewAllWarehouses
+GET /api/inventory/warehouses/mine → hasAll:false, canOperateAll:false, ONLY the kept warehouse
+listed, canOperate:true
+```
+
+**C2 - the case the field actually exists for.** Created a temporary role
+(`TestViewAllWH`) holding ONLY `Inventory.Stock.ViewAllWarehouses` (no `Warehouses.OperateAll`),
+assigned it to the same Storekeeper (keeper of exactly one warehouse, `SPLIT-WH`):
+
+```
+GET /api/inventory/warehouses/mine (now hasAll via ViewAllWarehouses, no OperateAll)
+→ {"hasAll":true,"canOperateAll":false,
+   "warehouses":[
+     {"code":"KPROOF-M1-WH", ..., "canOperate":false},
+     {"code":"SPLIT-WH",     ..., "canOperate":true}]}
+```
+Both active warehouses listed; only the kept one (`SPLIT-WH`) is `canOperate:true`. Repeated
+identically for kitchens: a temporary `TestViewAllKitchen` role (`Kitchen.Kitchens.ViewAll` only)
+assigned to the Cook (`EMP_0017`, staff of exactly one kitchen, `مطبخ KPROOF-K4-A`). Since that
+kitchen started inactive (excluded from the `HasAll` active-only branch), it was temporarily
+activated via `PUT /api/kitchens/{id}/active` so both active kitchens would appear in the same
+list, then deactivated again afterward:
+```
+GET /api/kitchens/mine
+→ {"hasAll":true,"canOperateAll":false,
+   "kitchens":[
+     {"nameAr":"مطبخ KFIX1",      "canOperate":false},
+     {"nameAr":"مطبخ KPROOF-K4-A","canOperate":true}]}
+```
+Cleanup: both test roles' assignments removed, both roles deleted (roles are not business data);
+the temporarily-activated kitchen restored to inactive. No employee/warehouse/kitchen row deleted.
+
+### B1.1-3: localisation audit
+
+One fixed-text 4xx sampled per module, `Accept-Language: ar` default (no header sent):
+
+| Module | Code | Before | After |
+|---|---|---|---|
+| Hr | `Employee.NationalIdTaken` | English: "This national ID is already in use by another employee." | Arabic: "هذا الرقم القومي مستخدم بالفعل من قبل موظف آخر." |
+| Kitchen | `Request.NotDraft` (re-submitting an already-Submitted material request) | Already Arabic: "هذا الإجراء متاح فقط أثناء كون الطلب مسودة." | unchanged |
+| Beneficiaries | `Beneficiary.NotFound` (bad guid) | Already Arabic: "لم يتم العثور على المستفيد." | unchanged |
+| Inventory | `Distribution.NotFound` (bad guid) | Already Arabic: "لم يتم العثور على إذن الصرف." | unchanged |
+| Suppliers | `SupplierProduct.AlreadyLinked` (duplicate link) | Already Arabic: "هذا المنتج مرتبط بالفعل بهذا المورد." | unchanged |
+
+Only the Hr sample was a real gap; fixed with one new resx entry (`Employee.NationalIdTaken`, ar +
+en), re-verified live after rebuild → renders Arabic. `Auth.*` and top-level validation `detail`
+are out of scope (owned by the web session per the completion plan). This is a narrow, one-code-
+per-module sample, not the full audit - CLAUDE.md's own INV-FIX-5 entry already discloses a much
+larger (~56-code) pre-existing HR resx gap (`Auth`/`Employee`/`Department`/`Role`/`Permission`/
+`JobTitle`/`ContractType`) that remains open for a future HR-focused session; this session closes
+only the one code it happened to sample.
+
+### B1.1-4: background job check (verification only)
+
+Backdated one meal batch's `UseByUtc` to 5 minutes in the past via a direct SQL `UPDATE` (no API
+path exists to set an arbitrary use-by), restarted the API (background loops on by default,
+`MealExpiryWriteOffJob`'s own `_lastRunAt` starts at `MinValue` so its first tick always fires),
+then left it running for the full 10 minutes.
+
+```
+09:04:33 → API restarted at 08:56:05
+09:06:12 → 10-minute window elapsed
+```
+Result: exactly one `KMX_000008` row (`MealWaste`, quantity 1.000, `CreatedAtUtc` 08:55:36 -
+actually written off by the PREVIOUS instance's own tick moments before the restart), no second
+write-off for the same batch, process still listening on the same pid throughout, no exception in
+the log. Code already correct (matches R9's own finding: the reported crash was an older build).
+
+### B1.1-5: UTF-8 test-data rule + data repair
+
+Added a new dated note to `CLAUDE.md` (`## Testing-methodology note (B1.1-5)`, after H4's own
+note) restating the rule: UTF-8 JSON from a file or node, never Arabic inline in a Windows shell.
+
+Repaired via `PUT` requests (UTF-8 JSON files, `charset=utf-8`), never deleted (BR-007):
+
+| Table | Rows repaired |
+|---|---|
+| `inv."Warehouses"` | `SPLIT-WH` → "مخزن التقسيم"; `KPROOF-WH1` → "مخزن KPROOF-WH1" |
+| `kit."Kitchens"` | 4 rows: the two `KPROOF Kitchen A/B` → "مطبخ KPROOF A"/"مطبخ KPROOF B"; `KFIX1 Kitchen` → "مطبخ KFIX1"; `KFIX1 Kitchen B` → "مطبخ KFIX1-B" (found live while proving B1.1-2, not in the plan's own named list - fixed anyway, same class of defect) |
+| `hr."AspNetUsers"` | 8 rows: `EMP_0010/0011/0012/0015/0016/0017/0019/0020` - first/last Arabic names reconstructed from each row's own English name (e.g. `Split`/`Storekeeper` → "مقسم"/"أمين المخزن") |
+
+Re-read every row after repair - all render correct Arabic, zero `?` remaining in these tables.
+
+**Disclosed, not fixed (out of this session's named scope):** a broader `?`-corruption sweep found
+more of the same defect elsewhere - `sup."Suppliers"` (4 rows), `ben."Beneficiaries"` (7),
+`inv."Products"` (6), `inv."ProductCategories"` (3), `inv."UnitsOfMeasure"` (3),
+`inv."ContributionKinds"` (1), `ben."SocialStatuses"` (2), `ben."CaseTypes"` (2), `kit."Meals"` (7)
+- 35 more rows, all real, all the identical class of defect (Arabic JSON sent through a
+non-UTF-8 Windows shell in an earlier session), none touched here. B1.1-5 named
+"SPLIT-WH, KPROOF-WH1, the affected EMP rows" specifically; expanding into every corrupted table in
+the database would be a much larger, separate data-cleanup task. Flagged here so a future session
+doesn't rediscover it as a surprise, matching this repo's own convention (see INV-FIX-5's own
+disclosed-but-unfixed HR resx gap for the precedent).
+
+### B1.1 gates
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean. `git diff -- '*.cs' | grep "pragma warning disable AMS0002"` → no
+matches. Catalog re-verified live: 153. Role claims unchanged: Admin 153, Cook 23, Employee 3,
+HR 27, InventoryManager 74, KitchenManager 39, Manager 7, Storekeeper 37 (identical to B1's own
+count, confirmed against `hr."AspNetRoleClaims"` directly after all of B1.1's changes).
