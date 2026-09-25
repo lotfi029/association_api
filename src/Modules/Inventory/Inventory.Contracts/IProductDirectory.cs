@@ -10,6 +10,17 @@ namespace Inventory.Contracts;
 public interface IProductDirectory
 {
     Task<IReadOnlyList<ProductRef>> GetAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
+
+    /// <summary>
+    /// B1 (G1) - free-text search (matches <see cref="ProductRef.Sku"/> or
+    /// <see cref="ProductRef.NameAr"/>) for Kitchen's own reference picker, so a Cook (who holds no
+    /// <c>Inventory.Products.*</c> permission) can still resolve product names. <paramref
+    /// name="activeOnly"/> is the only place this method filters on <see cref="ProductRef.IsActive"/> -
+    /// search always passes <c>true</c> (an inactive product should not be offered as a new pick),
+    /// while ids-mode callers use <see cref="GetAsync"/> instead, which never filters, so a
+    /// deactivated product's name still resolves on an existing recipe/request/stock row.
+    /// </summary>
+    Task<IReadOnlyList<ProductRef>> SearchAsync(string? search, int take, bool activeOnly, CancellationToken ct = default);
 }
 
 /// <summary>Kitchen (K0) added <see cref="UnitOfMeasureId"/>, <see cref="UnitNameAr"/> and

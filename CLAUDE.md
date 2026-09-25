@@ -2882,6 +2882,101 @@ outbox delivery in the same session needs two separate boots, not one.
 **The Kitchen module plan, including this corrections session, is complete: K0-K10 + K6b + KFIX-1,
 13 sessions total.**
 
+### B1 corrections to the plan, made while building it
+
+B1 closes three backend gaps the sibling `association_web` Angular client needs before its own
+module sessions can start (`docs/WEB-MODULES-PLAN.md` §2, reviewed in
+`docs/B1-M0-PLAN-REVIEW.md`): a Cook can't resolve product/warehouse/beneficiary names, no module
+outside HR can resolve an employee's name, and there's no "which warehouse/kitchen is mine" read.
+Branch `web-support-b1`, from `master` @ `969a6ec` (tagged `modules-v1`, B0's own tag - see
+PROGRESS.md's B1 entry for the fresh-database proof against that commit). Nine endpoints, zero new
+permission constants - the catalog stays at 153 and every role's claim count is unchanged.
+
+- **`Hr.Contracts.IEmployeeDirectory`/`EmployeeDirectoryRef`, deliberately NOT named
+  `EmployeeRef`.** `Hr.Contracts.Departments.EmployeeRef(Guid Id, string Name, string
+  EmployeeNumber)` already exists with a different shape (no `IsActive`, `Name` is a single
+  already-joined string) for the department-manager picker. Reusing that name for a differently-
+  shaped type would recreate the exact same-name/different-shape confusion this codebase avoids
+  everywhere else. Each consumer (Inventory, Kitchen) re-declares its OWN
+  `EmployeeLookupItem(Guid Id, string EmployeeNumber, string FullNameAr, bool IsActive)` -
+  identical shape, deliberately duplicated rather than shared, matching `WarehouseKeeperItem`/
+  `KitchenStaffItem`'s own never-shared-DTO precedent and this codebase's standing invariant that
+  no `*.Contracts` project references another module's `*.Contracts` project.
+  `Inventory.Application.csproj`/`Kitchen.Application.csproj` each gained exactly one new
+  `ProjectReference` to `Hr.Contracts.csproj` - never from either module's own `*.Contracts`
+  project. Confirmed before writing anything: all five `*.Contracts.csproj` files still reference
+  only `SharedKernel`/`BuildingBlocks`, unchanged.
+- **`EmployeeDirectory` (`Hr.Infrastructure`) reads through `UserManager<Employee>.Users`
+  (`IQueryable<Employee>`), never `HrDbContext.Users` (a literal `DbSet<Employee>`)** - `Employee`
+  is one of `ScopeAnalyzer.ScopedSetTypeNames`'s own watched types, and this directory is
+  deliberately org-wide, never scoped (it resolves a former employee's name on an old document just
+  as readily as a current one's). Copied the exact idiom `GetDepartmentManagerCandidatesHandler`/
+  `GetEmployeePermissionPickerHandler` already established, rather than reinventing it. Confirmed
+  by direct `git diff` grep at the end of this session: **zero new `#pragma warning disable
+  AMS0002` anywhere** - `GetMyWarehouseScopeHandler`/`GetMyKitchenScopeHandler` also needed none
+  (`Warehouse`/`KitchenSite` are not watched types either, confirmed against
+  `ScopedSetTypeNames` before writing either handler, not assumed).
+- **The LIKE-escaping helper, `BuildingBlocks.Persistence.LikePattern.Contains(string?)`.** Every
+  search this session adds (`EmployeeDirectory.SearchAsync`, `ProductDirectory.SearchAsync`,
+  `BeneficiaryDirectory.SearchAsync`) calls it once rather than duplicating the escape logic three
+  times inline. It trims the input (empty after trim → `null`, meaning "no filter - skip straight to
+  `OrderBy(...).Take(...)`"), otherwise escapes `\`, `%`, `_` (backslash first, so the backslashes
+  just inserted for `%`/`_` are never themselves re-escaped) and wraps the result `%...%`; every
+  caller passes `LikePattern.EscapeChar` (`"\\"`) as `EF.Functions.ILike`'s third argument.
+  Verified live: searching `50%` against the product lookup, and `BEN_00%` against the beneficiary
+  lookup (2 active beneficiaries, both numbered `BEN_00xx`), both returned zero matches - an
+  unescaped implementation would have matched everything containing `BEN_00`, i.e. both rows.
+- **`/api/kitchen/lookups` (singular "kitchen") is deliberately distinct from
+  `KitchenEndpoints.cs`'s own `/api/kitchens` (plural).** Not a typo: the plural group is Kitchen's
+  own aggregate endpoints (kitchens, staff); the singular group is cross-module REFERENCE reads
+  (Inventory's products/warehouses re-exposed through Kitchen's own DTOs, plus Beneficiaries'
+  beneficiaries) - kept visually distinct in the route table and in generated client code on
+  purpose. A code comment on `Kitchen.Infrastructure/Endpoints/LookupEndpoints.cs` records this.
+- **Active/inactive rule for both the product lookup and the beneficiary lookup is the SAME rule,
+  not a mirrored-opposite one** - re-read closely, because an earlier draft of this plan had it
+  backwards for beneficiaries only. Both: **ids-mode resolves active AND inactive** (an existing
+  recipe/request/stock row, or an existing distribution row, must still show a deactivated
+  product's or an inactive beneficiary's name); **search-mode returns active only** (a picker must
+  never offer something that would just fail later - a deactivated product shouldn't be offered as
+  a new pick, and an inactive beneficiary is refused at meal-distribution confirm with a `409`).
+  Verified live: an inactive product resolved by `?ids=` with `isActive:false` but did not appear
+  under `?search=` by its own SKU; an inactive beneficiary resolved by `?ids=` but did not appear
+  under `?search=` by its own number.
+- **The `mine` endpoints' final shape carries names AND both scope booleans, not a bare
+  `{ids[]}`.** `MyWarehouseScope(bool HasAll, bool CanOperateAll, IReadOnlyList<ScopeItem>
+  Warehouses)` / `MyKitchenScope(bool HasAll, bool CanOperateAll, IReadOnlyList<ScopeItem>
+  Kitchens)`, `ScopeItem(Guid Id, string? Code, string NameAr, bool IsActive)` - `CanOperateAll` is
+  distinct from `HasAll` (an InventoryManager can view every warehouse via
+  `Inventory.Stock.ViewAllWarehouses` without holding the separate `Inventory.Warehouses.OperateAll`
+  write grant), and returning names inline avoids forcing the client into a second call some roles
+  can't make. One database read each (`Warehouse`/`KitchenSite` are not AMS0002-watched, so no
+  pragma): `HasAll` true → every ACTIVE row; otherwise only the kept/staffed rows, active OR
+  inactive (a keeper/staff member of a now-deactivated warehouse/kitchen still sees it in their own
+  scope). `ScopeItem.Code` is always `null` for kitchens (`KitchenSummary` has no code field) -
+  `Kitchen.Contracts` re-declares its own `ScopeItem`, deliberately duplicated for the same
+  no-Contracts-references-Contracts reason as `EmployeeLookupItem`. Both routes are bare
+  `.RequireAuthorization()` - any authenticated caller, no specific permission, matching HR's own
+  `GetMyProfile`/`employees/me` precedent for a self-service read. Verified live: a Storekeeper's
+  `warehouses/mine` returned `hasAll:false` and only their own kept (active) warehouse; Admin's
+  returned `hasAll:true, canOperateAll:true` and every active warehouse; a Cook's `kitchens/mine`
+  returned `hasAll:false` and only their staffed kitchen, WITH its name, even though that kitchen
+  is currently inactive (`code:null`).
+- **Pre-existing permission-scheme gap found while proving this session's own work, not introduced
+  by it:** `GET /api/kitchens/{id}/staff` (K2, unchanged by B1 except for the new
+  `employeeNumber`/`fullNameAr` fields) is gated on `Kitchen.Kitchens.AssignStaff`, which the
+  seeded `KitchenManager` role does NOT hold (only `View`/`Create`/`Update`/`ChangeStatus`; only
+  `Admin` holds `AssignStaff` today). B1's own plan text assumed a KitchenManager could read this
+  endpoint - re-verified against the live role-claims table and confirmed false. Left unchanged
+  here (granting it would change `KitchenManager`'s claim count, which this session's own acceptance
+  bar forbids); the name-resolution proof was instead run as Admin. Flagged for a future session -
+  not a B1 defect, a pre-existing K2 permission-matrix gap this session's own live proof surfaced.
+- **The `dotnet ef migrations script --idempotent` scratch-database workaround (INV-FIX-7a/R5,
+  re-used at every fresh-database bring-up since) was re-run once more for B0**, confirming yet
+  again that none of the five `IDesignTimeDbContextFactory` implementations honor a
+  `ConnectionStrings__DefaultConnection` environment override, while the running app's own
+  configuration does. No schema change landed in B1 itself (every new type is a read-only
+  interface/handler/endpoint, no new migration).
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

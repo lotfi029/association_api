@@ -6925,3 +6925,215 @@ Fresh instance stopped, `ams_modular_fresh` dropped afterward.
 **KFIX-1 is complete: all 13 findings (F1-F9, F12, F13) fixed and proved live; F10/F11 recorded as
 known, disclosed gaps (CLAUDE.md's own KFIX-1 section). The Kitchen module plan, including this
 corrections session, is complete: K0-K10 + K6b + KFIX-1, 13 sessions total.**
+
+## B1 - employee directory, reference lookups, my-scope reads
+
+Closes the three backend gaps `docs/WEB-MODULES-PLAN.md` §2 identified while scanning the sibling
+`association_web` Angular client: a Cook can't resolve product/warehouse/beneficiary names (G1), no
+module outside HR can resolve an employee's name (G2), and there's no "which warehouse/kitchen is
+mine" read (G3). Reviewed in `docs/B1-M0-PLAN-REVIEW.md` (5 corrections, 3 "must" - B1-1/B1-2/B1-3
+on active/inactive rules and the LIKE escape, B1-4 on the `mine` shape, B1-5 on branch/tag). Nine
+endpoints, zero new permission constants.
+
+### B0 remainder
+
+- `git tag modules-v1 969a6ec` - `master`'s own HEAD (PR #1's merge commit, the "kitchen" branch
+  fast-forward). No branch moved.
+- **Fresh-database bring-up, `ams_modular_fresh`, live, not reasoned** (re-ran the established
+  INV-FIX-7a/R5 workaround end to end, unchanged since KFIX-1's own bring-up):
+  1. `docker exec ams-modular-postgres psql -U postgres -c "DROP DATABASE IF EXISTS
+     ams_modular_fresh;" -c "CREATE DATABASE ams_modular_fresh;"`.
+  2. `dotnet ef migrations script --idempotent --context <X> -o <X>.sql` for all six contexts
+     (`SharedDbContext`, `HrDbContext`, `InventoryDbContext`, `SuppliersDbContext`,
+     `BeneficiariesDbContext`, `KitchenDbContext`), applied via `psql -v ON_ERROR_STOP=1` in
+     `SchemaOrder` (`shared, hr, inventory, suppliers, beneficiaries, kitchen`) - all six applied
+     clean (`START TRANSACTION`/`DO`/`COMMIT` per script, zero errors).
+  3. Schema/table counts (`\dn` / `pg_tables`): `ben`(4), `hr`(17), `inv`(26), `kit`(25),
+     `shared`(3), `sup`(2) - matching every prior bring-up exactly.
+  4. Booted a second `dotnet run` instance (`ASPNETCORE_URLS=http://localhost:5081`,
+     `ASPNETCORE_ENVIRONMENT=Development`, `ConnectionStrings__DefaultConnection` pointed at
+     `ams_modular_fresh`) - booted clean, seeded (real `INSERT INTO shared.audit_logs` statements
+     logged during startup).
+  5. Logged in as the freshly-seeded admin (`admin@local` / the `AMS_SEED_ADMIN_PASSWORD` user
+     secret), got `mustChangePassword:true`, changed it via `POST /api/auth/change-password`
+     (`204`), re-logged in for an unrestricted token.
+  6. `GET /api/permissions/catalog` → confirmed **153** entries
+     (`JSON.parse(body).length === 153`).
+  7. Fresh instance stopped (`taskkill /F /PID <pid>`, confirmed port 5081 no longer listening),
+     `ams_modular_fresh` dropped afterward - scratch-database convention, matching every prior
+     bring-up.
+
+### 1. `Hr.Contracts.IEmployeeDirectory` + `Hr.Infrastructure.EmployeeDirectory`
+
+New `Hr.Contracts/IEmployeeDirectory.cs` (`EmployeeDirectoryRef(Guid Id, string EmployeeNumber,
+string FullNameAr, bool IsActive)`, `GetAsync`/`SearchAsync`), new
+`Hr.Infrastructure/EmployeeDirectory.cs` reading through `UserManager<Employee>.Users` (never
+`HrDbContext.Users`), registered in `HrModule.cs` right after `IEmployeeContext`. New
+`Inventory.Application.csproj`/`Kitchen.Application.csproj` → `Hr.Contracts.csproj`
+`ProjectReference`s - the only new cross-module references this session adds; confirmed both
+modules already referenced each other's `*.Contracts` (and Beneficiaries') before this session, so
+no other reference was needed. See CLAUDE.md's own B1 corrections section for the full
+`EmployeeRef`-vs-`EmployeeDirectoryRef` naming reasoning and the AMS0002-avoidance confirmation.
+
+New shared helper `BuildingBlocks/Persistence/LikePattern.cs` (`Contains(string?)` +
+`EscapeChar`), used by `EmployeeDirectory.SearchAsync`, `ProductDirectory.SearchAsync` and
+`BeneficiaryDirectory.SearchAsync` - one escaping implementation, not three.
+
+### 2. Enriched `WarehouseKeeperItem`/`KitchenStaffItem`
+
+Both gained `EmployeeNumber`/`FullNameAr` at the end. `GetWarehouseKeepersHandler`/
+`GetKitchenStaffHandler` each inject `IEmployeeDirectory` and make exactly ONE batch `GetAsync`
+call per response, joined back by a `Dictionary<Guid, EmployeeDirectoryRef>` keyed on
+`EmployeeId` - never N+1. Verified live (Admin, since `KitchenManager` does not hold
+`Kitchen.Kitchens.AssignStaff` - see the pre-existing-gap note below):
+
+```
+GET /api/kitchens/01a0d4ce-d75e-7333-902a-29b6f1bf3064/staff
+→ 200 [{"employeeId":"01a0d4b6-4698-7299-96f0-10ffd74f8760","assignedOn":"2026-09-25",
+        "employeeNumber":"EMP_0017","fullNameAr":"محمد الكوك"}]
+```
+
+### 3. Candidate pickers
+
+`GET /api/inventory/warehouses/keeper-candidates?search&take` (`Inventory.Warehouses.AssignKeeper`)
+and `GET /api/kitchens/staff-candidates?search&take` (`Kitchen.Kitchens.AssignStaff`), both backed
+by `IEmployeeDirectory.SearchAsync(activeOnly: true)`, `take` clamped to `[1, 50]` (default 20).
+Verified live as Admin - both returned the same 5 active employees (`EMP_0010`, `EMP_0012`,
+`EMP_0016`, `EMP_0017`, `EMP_0019`) at `take=5`.
+
+### 4. Actor-name lookups
+
+`GET /api/inventory/lookups/employees?ids=` (`Inventory.Warehouses.View`) and
+`GET /api/kitchen/lookups/employees?ids=` (`Kitchen.Kitchens.View`, note the singular
+`/api/kitchen/lookups` route group - see CLAUDE.md's own B1 corrections section for why that's
+deliberate, not a typo). Both bind `Guid[] ids` natively from repeated `?ids=` query keys, both
+back `GetEmployeeNamesQuery`/`GetKitchenEmployeeNamesQuery` with a plain unlocalized
+FluentValidation rule (`Ids.Count <= 200`), matching this repo's own existing precedent for a
+similar rejection message (`'Status' must be a valid ... status.`, etc.) - no resx entry.
+
+**201-id proof** (a literal 201-GUID query string built with Kestrel's own default
+`MaxRequestLineSize` of 8192 bytes in mind - 201 GUIDs in the standard 36-character `D` format
+produced a request line just over that limit and returned a raw `414` from Kestrel itself, before
+reaching the validator; re-built with the 32-character `N` format, which Guid's own model binder
+also accepts, to stay under the limit and actually exercise the validator):
+
+```
+GET /api/inventory/lookups/employees?ids=00000000000000000000000000000000&ids=...  (×201, N format)
+→ 400 {"errors":{"Ids":["Ids must not contain more than 200 entries."]}}
+
+GET /api/kitchen/lookups/employees?ids=...  (same 201 ids)
+→ 400 {"errors":{"Ids":["Ids must not contain more than 200 entries."]}}
+```
+
+### 5. Kitchen reference lookups
+
+`Inventory.Contracts.IProductDirectory.SearchAsync` (new), `Inventory.Contracts.IWarehouseDirectory`
+(new, `GetAllAsync` only - the catalogue is always small enough to return whole), and
+`Beneficiaries.Contracts.IBeneficiaryDirectory.SearchAsync` (new), each using `LikePattern`.
+`Kitchen.Contracts/Lookups/KitchenLookupContracts.cs` (new): `ProductLookupItem` (with `IsActive`,
+deliberately included so ids-mode can signal a deactivated product), `WarehouseLookupItem`,
+`BeneficiaryLookupItem`, and their dual-mode (`Ids` vs `Search`) queries. Endpoints in
+`Kitchen.Infrastructure/Endpoints/LookupEndpoints.cs`:
+`GET /api/kitchen/lookups/products?search&ids&take` and `GET /api/kitchen/lookups/warehouses`
+(`Kitchen.Kitchens.View`); `GET /api/kitchen/lookups/beneficiaries?search&ids&take`
+(`Kitchen.MealDistributions.View`).
+
+Live, as the seeded Cook (`kproof.cook@example.test`, granted system access for this session -
+see the note below):
+
+```
+GET /api/kitchen/lookups/products      → 200 [{"sku":"SKU_00012","nameAr":"...", "isActive":true}]
+GET /api/kitchen/lookups/warehouses    → 200 [{"code":"KPROOF-WH1",...,"isActive":false},
+                                               {"code":"SPLIT-WH",...,"isActive":true}]
+GET /api/kitchen/lookups/beneficiaries → 200 [{"number":"BEN_0017",...},{"number":"BEN_0015",...}]
+GET /api/inventory/products            → 403   (proves referencing Inventory.Contracts from
+                                                 Kitchen leaked no Inventory permission)
+```
+
+**Product active/inactive (B1-1):** `SKU_00013` (already inactive in the dev database) -
+`GET /api/kitchen/lookups/products?ids=01a0d397-5ece-78e9-9aa8-382c79448d23` → `200`,
+`{"sku":"SKU_00013","isActive":false,"nameAr":"..."}`, name populated; the SAME product searched
+by its own SKU (`?search=SKU_00013`) → `200 []` - correctly absent from search.
+
+**Beneficiary active/inactive (B1-2):** `BEN_0016` (already inactive) -
+`?search=BEN_0016` → `200 []`; `?ids=01a0d334-4fb6-76ea-b686-58c3d6046d35` → `200`,
+`{"number":"BEN_0016","isActive":false,"fullNameAr":"..."}`, name populated.
+
+**Escape proof (B1-3):** the dev database has exactly 2 active beneficiaries
+(`BEN_0015`, `BEN_0017`). `?search=BEN_00%25` (`BEN_00%`, URL-encoded) →
+`200 []` - zero matches. An unescaped implementation would treat the trailing `%` as a wildcard and
+match anything containing the literal substring `BEN_00`, i.e. **both** active rows; escaping it
+correctly requires a literal `%` character in the name/number, which neither has, so the empty
+result is the escape working, not a coincidence. Repeated against the product lookup with
+`?search=50%25` (only 1 active product in the dev database, not containing `%`) → `200 []`,
+consistent.
+
+### 6. My scope
+
+`Inventory.Contracts.Warehouses.{ScopeItem, MyWarehouseScope, GetMyWarehouseScopeQuery}` (new) and
+`Inventory.Application/Features/Warehouses/GetMyWarehouseScope.cs` (new) - `GET
+/api/inventory/warehouses/mine`, bare `.RequireAuthorization()`. Mirrored in
+`Kitchen.Contracts.Kitchens.{ScopeItem, MyKitchenScope, GetMyKitchenScopeQuery}` (Kitchen's own
+duplicate, `Code` always `null`) and `GetMyKitchenScope.cs` - `GET /api/kitchens/mine`. Neither
+`Warehouse` nor `KitchenSite` is an AMS0002-watched type (confirmed against
+`ScopeAnalyzer.ScopedSetTypeNames` before writing either handler) - zero pragmas.
+
+```
+# Storekeeper (split.storekeeper2@local, keeper of SPLIT-WH only)
+GET /api/inventory/warehouses/mine
+→ 200 {"hasAll":false,"canOperateAll":false,
+       "warehouses":[{"id":"01a0d331-...","code":"SPLIT-WH","nameAr":"...","isActive":true}]}
+
+# Admin
+GET /api/inventory/warehouses/mine
+→ 200 {"hasAll":true,"canOperateAll":true,
+       "warehouses":[{"id":"01a0d331-...","code":"SPLIT-WH","nameAr":"...","isActive":true}]}
+       (the dev database's only OTHER warehouse, KPROOF-WH1, is inactive - correctly excluded
+       from Admin's hasAll:true active-only list)
+
+# Cook (kproof.cook@example.test, assigned as staff of one inactive kitchen for this proof)
+GET /api/kitchens/mine
+→ 200 {"hasAll":false,"canOperateAll":false,
+       "kitchens":[{"id":"01a0d4ce-...","code":null,"nameAr":"مطبخ KPROOF-K4-A","isActive":false}]}
+       (their own staffed kitchen shows even though it is currently inactive, per spec)
+```
+
+### Test-account setup for these live proofs
+
+None of the dev database's existing Cook/KitchenManager test employees (`EMP_0017`, `EMP_0019`,
+`EMP_0018`) had system access (`HasSystemAccess:false`); the Storekeeper (`EMP_0016`) had access
+but no known password. As Admin, via the real endpoints (not direct SQL): granted access to
+`EMP_0017` (Cook) and `EMP_0018` (KitchenManager) with a temporary password each
+(`POST /api/employees/{id}/access/grant`), reset `EMP_0016`'s password
+(`POST /api/employees/{id}/password-reset`), then each account changed its own forced password on
+first login (`POST /api/auth/change-password`, `mustChangePassword:true` → `false`). `EMP_0017`
+was also assigned as staff of one existing (inactive) kitchen (`POST /api/kitchens/{id}/staff`) -
+none of the seven kitchens in this dev database were staffed or active, and B1's own `mine`/staff
+proofs need at least one staffed kitchen. No password is recorded here (this repo's own
+convention); no employee was deleted or deactivated, matching BR-007.
+
+### Build/format and permission-catalog verification
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean. `git diff master...web-support-b1 -- '*.cs' | grep "pragma warning
+disable AMS0002"` → no matches, zero new suppressions. Catalog and role claims re-verified live
+against the real dev database AFTER all nine endpoints and the test-account setup above:
+
+```
+GET /api/permissions/catalog → 153 entries (unchanged)
+hr."AspNetRoleClaims" grouped by role, ClaimType='permissions':
+Admin 153, Cook 23, Employee 3, HR 27, InventoryManager 74, KitchenManager 39, Manager 7,
+Storekeeper 37 - identical to K10/KFIX-1's own counts and to the fresh-database count above.
+```
+
+### Known deviation from the plan text, found live
+
+`GET /api/kitchens/{id}/staff` (K2's own endpoint, unchanged here except for the two new fields)
+is gated on `Kitchen.Kitchens.AssignStaff`, which the seeded `KitchenManager` role does not hold
+(confirmed against `hr."AspNetRoleClaims"` directly - only `Admin` holds it). The plan's own
+acceptance checklist assumed a KitchenManager could read this endpoint; re-verified false live, so
+§2's staff-name proof above was run as Admin instead. Not fixed here (granting it would change
+`KitchenManager`'s claim count, which this session's own acceptance bar forbids) - flagged as a
+pre-existing K2 gap for a future session, not a B1 defect.
+
+One commit, branch `web-support-b1`, not pushed, not merged into `master`.

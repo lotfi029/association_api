@@ -5,9 +5,29 @@ namespace Inventory.Contracts.Warehouses;
 public sealed record WarehouseSummary(
     Guid Id, string Code, string NameAr, string? NameEn, string WarehouseType, string? Address, string? Notes, bool IsActive);
 
-public sealed record WarehouseKeeperItem(Guid EmployeeId, DateOnly AssignedOn);
+/// <summary>B1: <see cref="EmployeeNumber"/>/<see cref="FullNameAr"/> appended at the end (never
+/// inserted), resolved through <c>Hr.Contracts.IEmployeeDirectory</c> in one batch call per
+/// response - a stale/missing employee id (the 15-minute permission-staleness class of issue,
+/// or a deleted employee) falls back to <see cref="string.Empty"/> for both.</summary>
+public sealed record WarehouseKeeperItem(Guid EmployeeId, DateOnly AssignedOn, string EmployeeNumber, string FullNameAr);
 
 public sealed record GetWarehousesQuery(bool IncludeInactive) : IQuery<IReadOnlyList<WarehouseSummary>>;
+
+/// <summary>B1 (G3), redesigned per the plan review's B1-4 correction: a bare <c>{ids[]}</c> shape
+/// would force the client into a second call the caller's own role might not be permitted to make.
+/// Shared shape name, deliberately duplicated (not referenced) in <c>Kitchen.Contracts</c> as its
+/// own <c>ScopeItem</c> - this codebase's own no-Contracts-references-Contracts rule leaves no
+/// other option, matching <c>WarehouseKeeperItem</c>/<c>KitchenStaffItem</c>'s own precedent of
+/// never sharing a DTO type across modules.</summary>
+public sealed record ScopeItem(Guid Id, string? Code, string NameAr, bool IsActive);
+
+/// <summary><see cref="CanOperateAll"/> is distinct from <see cref="HasAll"/> (an InventoryManager
+/// can view every warehouse via <c>Inventory.Stock.ViewAllWarehouses</c> without necessarily holding
+/// the separate <c>Inventory.Warehouses.OperateAll</c> write grant) - both come straight from
+/// <c>IWarehouseContext</c>, never re-derived.</summary>
+public sealed record MyWarehouseScope(bool HasAll, bool CanOperateAll, IReadOnlyList<ScopeItem> Warehouses);
+
+public sealed record GetMyWarehouseScopeQuery : IQuery<MyWarehouseScope>;
 
 public sealed record CreateWarehouseCommand(
     string Code, string NameAr, string? NameEn, string WarehouseType, string? Address, string? Notes) : ICommand<Guid>;

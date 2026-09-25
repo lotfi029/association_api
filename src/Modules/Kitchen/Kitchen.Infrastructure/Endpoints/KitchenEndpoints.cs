@@ -4,6 +4,7 @@ using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Kitchens;
+using Kitchen.Contracts.Lookups;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -25,6 +26,28 @@ internal sealed class KitchenEndpoints : IEndpoint
             Result<IReadOnlyList<KitchenSummary>> result = await handler.HandleAsync(new GetKitchensQuery(includeInactive), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Kitchens.View);
+
+        // B1 (G3): "which kitchen is mine" - bare .RequireAuthorization(), no specific permission,
+        // matching Inventory's own warehouses/mine precedent exactly. Mapped before "/{id:guid}"
+        // for readability only; the :guid route constraint means "mine" can never be captured by
+        // that route regardless of declaration order.
+        kitchens.MapGet("/mine", async (
+            IQueryHandler<GetMyKitchenScopeQuery, MyKitchenScope> handler, CancellationToken ct) =>
+        {
+            Result<MyKitchenScope> result = await handler.HandleAsync(new GetMyKitchenScopeQuery(), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequireAuthorization();
+
+        // B1: the assign-staff screen's own candidate picker (search, not the staff-of-one-kitchen
+        // read below). Gated identically to the write side, matching Inventory's own
+        // keeper-candidates precedent.
+        kitchens.MapGet("/staff-candidates", async (
+            IQueryHandler<GetKitchenStaffCandidatesQuery, IReadOnlyList<EmployeeLookupItem>> handler, CancellationToken ct,
+            string? search = null, int take = 20) =>
+        {
+            Result<IReadOnlyList<EmployeeLookupItem>> result = await handler.HandleAsync(new GetKitchenStaffCandidatesQuery(search, take), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Kitchens.AssignStaff);
 
         kitchens.MapPost("/", async (
             CreateKitchenCommand command, ICommandHandler<CreateKitchenCommand, Guid> handler, CancellationToken ct) =>
