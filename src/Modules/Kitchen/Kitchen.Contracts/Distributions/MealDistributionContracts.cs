@@ -27,3 +27,10 @@ public sealed record RemoveMealDistributionLineCommand(Guid Id) : ICommand;
 public sealed record ConfirmMealDistributionCommand(Guid Id) : ICommand;
 
 public sealed record CancelMealDistributionCommand(Guid Id) : ICommand;
+
+/// <summary>B1.2-6/KFIX-1 §1's own FEFO replay. <see cref="BatchNumber"/> is always <c>null</c> -
+/// unlike Inventory's <c>ProductBatch</c>, <c>MealBatch</c> has no batch-number/code column
+/// anywhere in this codebase, a deliberate, documented gap rather than an oversight.</summary>
+public sealed record MealDistributionAllocationItem(Guid LineId, Guid MealBatchId, string? BatchNumber, int Qty);
+
+public sealed record GetMealDistributionAllocationsQuery(Guid DistributionId) : IQuery<IReadOnlyList<MealDistributionAllocationItem>>;

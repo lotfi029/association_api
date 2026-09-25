@@ -7279,3 +7279,181 @@ disclosed-but-unfixed HR resx gap for the precedent).
 matches. Catalog re-verified live: 153. Role claims unchanged: Admin 153, Cook 23, Employee 3,
 HR 27, InventoryManager 74, KitchenManager 39, Manager 7, Storekeeper 37 (identical to B1's own
 count, confirmed against `hr."AspNetRoleClaims"` directly after all of B1.1's changes).
+
+## B1.2 - role-safe lookups, `requiresProof`, flat needs list, unlink clears preferred, meal allocations
+
+Per `docs/WEB-FIX-PLAN.md` §1 (B1.2-1..6), corrected per `docs/B1.1-B1.2-PLAN-REVIEW.md`'s C3/C4.
+All six rows are additive, reuse existing handlers/queries, and add zero new permission constants -
+the catalog stays 153 (confirmed live both before and after, see B1.1's own gate section and this
+section's own gate section below).
+
+### B1.2-1: contribution-kinds lookup (R6)
+
+New `Inventory.Contracts.Lookups.ContributionKindLookupItem(Guid Id, string NameAr, bool IsActive)`
+and a new route on the existing `Inventory.Infrastructure/Endpoints/LookupEndpoints.cs`
+(`GET /api/inventory/lookups/contribution-kinds?includeInactive=false`), gated
+`InventoryPermissions.Receipts.View`, reusing `GetContributionKindsQuery`/`GetContributionKindsHandler`
+unchanged and projecting the response down in the endpoint lambda. The existing
+`GET /api/inventory/contribution-kinds` (gated `Settings.View`) is untouched.
+
+```
+# Storekeeper (holds Receipts.View, not Settings.View)
+GET /api/inventory/lookups/contribution-kinds → 200 [{"id":..,"nameAr":"سلع","isActive":true},...]
+GET /api/inventory/contribution-kinds (old, Settings.View-gated) → 403
+```
+
+### B1.2-2: social-statuses / case-types lookups (R7)
+
+New `Beneficiaries.Infrastructure/Endpoints/BeneficiaryReferenceLookupEndpoints.cs` - deliberately
+a SEPARATE file from `BeneficiaryLookupEndpoints.cs`, which despite its name is the Social
+Status/Case Type admin CRUD surface (`Settings.View`/`.Update`), left untouched. New routes
+`GET /api/beneficiaries/lookups/social-statuses` and `/case-types` (`?includeInactive=false`),
+gated `BeneficiariesPermissions.Beneficiaries.View`, reusing `GetSocialStatusesQuery`/
+`GetCaseTypesQuery` and projecting to new `SocialStatusLookupItem`/`CaseTypeLookupItem` records
+(added to the existing `BeneficiaryLookupContracts.cs`, alongside the summaries they're built from).
+
+```
+# InventoryManager and Storekeeper (both hold Inventory.Beneficiaries.View)
+GET /api/beneficiaries/lookups/social-statuses → 200 [{"id":..,"nameAr":..,"isActive":true},...]
+GET /api/beneficiaries/lookups/case-types → 200 [...]
+```
+
+**C4 - confirmed the old routes are genuinely untouched**, live, not assumed from "the file wasn't
+edited":
+```
+# Storekeeper (no Settings.View)
+GET /api/social-statuses (old, admin CRUD) → 403
+GET /api/case-types (old, admin CRUD) → 403
+# Admin (holds Settings.View)
+GET /api/social-statuses → 200
+GET /api/case-types → 200
+```
+
+### B1.2-3: `DistributionDetail.RequiresProof` (R8)
+
+Added `bool RequiresProof` as the last positional param on `DistributionDetail`. `GetDistributionHandler`
+reads it via `InventorySettingsReader.GetBoolAsync(db, SettingKeys.RequireDistributionProof, false, ct)`
+- the identical call `ConfirmDistribution.cs` already makes, confirmed compiling via the existing
+`Inventory.Infrastructure` → `Inventory.Application` `InternalsVisibleTo`.
+
+```
+PUT /api/inventory/settings/Inventory.RequireDistributionProof {"value":"False"} → 204
+GET /api/inventory/distributions/{id} → requiresProof: false
+
+PUT /api/inventory/settings/Inventory.RequireDistributionProof {"value":"True"} → 204
+GET /api/inventory/distributions/{id} → requiresProof: true   (setting restored to its original value)
+```
+
+### B1.2-4: flat, paged `GET /api/needs` (Should)
+
+New `NeedListItem`/`NeedListPage`/`GetNeedsListQuery` (`Beneficiaries.Contracts`), new
+`GetNeedsListValidator`/`GetNeedsListHandler` (`Beneficiaries.Application/Features/GetNeeds.cs`,
+alongside the existing single-beneficiary/by-id handlers), new `GET /api/needs` route (the group
+already existed for `/{id:guid}`). Joins `BeneficiaryNeed` to `Beneficiary` IN-MODULE (both live in
+this module's own schema since split-sup-ben - no cross-module read) for the beneficiary's number/
+name; the plan asks only for the product's bare id, so no Inventory cross-module read either.
+Follows the established EF-translation-safe shape (filter/count/order/page on the raw joined
+tuple, `Select` into the bespoke record last).
+
+**C3 - undefined status is a 400, not a silently-ignored filter.** `GetNeedsListValidator` rejects
+a `Status` that doesn't parse via `EnumInput.TryParseDefined<NeedStatus>` before the handler ever
+runs; the handler has no fallback branch.
+
+```
+GET /api/needs?page=0&pageSize=5 → 200 {"items":[...5 rows with beneficiaryNumber/beneficiaryFullNameAr...],"totalCount":7}
+GET /api/needs?pageSize=500 → 400 {"errors":{"PageSize":["'Page Size' يجب أن يكون بين 1 و 200. ما تم ادخاله 500."]}}
+GET /api/needs?status=NotARealStatus → 400 {"errors":{"Status":["قيمة الحالة غير صحيحة."]}}
+GET /api/needs?beneficiaryId={BEN_0017's id} → totalCount 3 (narrowed from 7)
+GET /api/needs?status=Cancelled → totalCount 2, both rows status:"Cancelled" (narrowed from 7)
+```
+
+### B1.2-5: `UnlinkSupplierProduct` clears preferred
+
+One-line addition (`link.SetPreferred(false)` before `link.Deactivate()`).
+
+```
+# Before: product's preferred link is 01a0d6d6-... (isPreferred:true)
+DELETE /api/supplier-products/01a0d6d6-... → 204
+psql: that row now IsPreferred=false, IsActive=false
+
+# Re-link the same supplier+product pair (the AlreadyLinked check only looks at IsActive=true rows)
+POST /api/supplier-products {...} → 201, new row
+psql: the new row IsPreferred=false (never preferred until explicitly set - SupplierProduct.Create
+is always called with isPreferred: false from LinkSupplierProductHandler)
+```
+
+### B1.2-6: meal-distribution allocations (optional, done per the default)
+
+New `MealDistributionAllocationItem(Guid LineId, Guid MealBatchId, string? BatchNumber, int Qty)`
+(`BatchNumber` always `null` - `MealBatch` has no batch-number column anywhere in this codebase,
+a documented gap, not an oversight) + `GetMealDistributionAllocationsQuery`, new handler mirroring
+`GetMealDistributionHandler`'s exact scope-guard call (`KitchenScopeGuard.EnsureKitchenInScopeAsync`)
+and 404 code (`MealDistributionErrors.NotFound`) - no new pragma, since `MealDistribution` is
+AMS0002-watched but the mirrored guard call satisfies the analyzer's presence-only check;
+`MealDistributionLine`/`MealDistributionAllocation` are unwatched. New route
+`GET /api/meal-distributions/{id:guid}/allocations`, gated `KitchenPermissions.MealDistributions.View`.
+
+**KFIX-1 §1 replay, reconstructed fresh** (the original session's own test kitchen/meal/batches no
+longer exist - cleaned up before that commit, per this repo's own convention). Reactivated the
+existing `KFIX1 Meal` (`yieldServings:10`, one ingredient at `quantityPerYield:1.0`, product
+`SKU_00012` - 13 non-expired units on hand in `مطبخ KFIX1`'s kitchen stock, ample for the small
+scale below), produced two orders in sequence (so FEFO naturally orders them by production time):
+
+| Batch | Requested servings | Produced (rounds up to whole yields) | UseByUtc |
+|---|---|---|---|
+| A | 6 | 10 | 2026-09-26 09:17:27 |
+| B | 15 | 20 | 2026-09-26 09:17:45 |
+
+Beneficiaries-mode distribution, 3 lines (5, 8, 5 servings, three distinct active beneficiaries:
+BEN_0015, BEN_0017, BEN_0022) → `PUT .../confirm` → `204`. Quoted from the new endpoint itself
+(not psql, proving the endpoint end to end):
+
+```
+GET /api/meal-distributions/{id}/allocations →
+[{"lineId":"...","mealBatchId":"<A>","batchNumber":null,"qty":5},
+ {"lineId":"...","mealBatchId":"<A>","batchNumber":null,"qty":5},
+ {"lineId":"...","mealBatchId":"<B>","batchNumber":null,"qty":3},
+ {"lineId":"...","mealBatchId":"<B>","batchNumber":null,"qty":5}]
+```
+**4 allocation rows**, exactly as predicted (line1: 5 from A; line2: A's last 5 + 3 from B; line3:
+5 from B). `RemainingQty` afterward, confirmed via `GET /api/meal-batches/{id}`: **A = 0, B = 12**
+(20 - 3 - 5) - the same shape as KFIX-1's own `A = 0 / B = 31`, at this session's own smaller scale.
+
+### B1.2 gates
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean (one line-ending fixup needed on the two new files this session
+wrote directly, via `dotnet format` without `--verify-no-changes` once, then re-verified clean).
+Zero new AMS0002 pragmas (`git diff -- '*.cs' | grep "pragma warning disable AMS0002"` → no
+matches). Zero new permission constants (no `*PermissionSource.cs` touched). Catalog re-verified
+live after all six rows: **153**. Role claims unchanged (see table in B1.1's own gate section,
+re-confirmed identical after B1.2).
+
+### Finish step (C1)
+
+- **Full test suite:** none exists in this repository (`CLAUDE.md`'s own `## No tests` section -
+  no `tests/` directory, no test project, confirmed again by grep before writing this line: zero
+  `*.Tests.csproj` files, no `Test` reference in `Ams.Modular.slnx`). Nothing to run; recorded here
+  rather than silently skipped.
+- **Fresh-database bring-up, `ams_modular_fresh`, live, not reasoned** (re-ran the established
+  INV-FIX-7a/R5 workaround, unchanged since every prior bring-up):
+  1. `docker exec ams-modular-postgres psql -U postgres -c "DROP DATABASE IF EXISTS
+     ams_modular_fresh;" -c "CREATE DATABASE ams_modular_fresh;"`.
+  2. `dotnet ef migrations script --idempotent --context <X> -o <X>.sql` for all six contexts,
+     applied via `psql -v ON_ERROR_STOP=1` in `SchemaOrder` (shared, hr, inventory, suppliers,
+     beneficiaries, kitchen) - all six applied clean, zero errors. (This session added no migration
+     - none of B1.1/B1.2's changes touch an entity or `DbContext` model shape - so these scripts
+     are byte-identical in effect to B1's own.)
+  3. Schema/table counts (`pg_tables`): `ben`(4), `hr`(17), `inv`(26), `kit`(25), `shared`(3),
+     `sup`(2) - matching B1's own bring-up exactly.
+  4. Booted a second `dotnet run` instance (`--no-launch-profile --urls http://localhost:5081`,
+     `ASPNETCORE_ENVIRONMENT=Development`, `ConnectionStrings__DefaultConnection` pointed at
+     `ams_modular_fresh`) - booted clean.
+  5. Logged in as the freshly-seeded admin, `mustChangePassword:true`, changed it, re-logged in.
+  6. `GET /api/permissions/catalog` → confirmed **153** entries.
+  7. Fresh instance stopped, `ams_modular_fresh` dropped afterward.
+
+**Stop. Not pushed, not merged** - two commits on `web-support-b1` (`web-support B1.1: ...` then
+`web-support B1.2: ...`), branch left for the owner to open the PR.
+
+One commit, branch `web-support-b1`, not pushed, not merged into `master`.
