@@ -1,0 +1,31 @@
+namespace Inventory.Contracts;
+
+/// <summary>
+/// KS-A2 (P5): what a kitchen's own stores can supply - Kitchen's availability check and release read
+/// it through this contract only.
+/// </summary>
+public interface IKitchenStoreStockReader
+{
+    /// <summary>Per product: <see cref="KitchenStoreStockRef.InKitchenStores"/> = non-expired stock (as of
+    /// <paramref name="asOf"/>) in the ACTIVE stores of the kitchen, minus the unissued remainder of that
+    /// kitchen's open material requests (so stock already promised is not offered twice);
+    /// <see cref="KitchenStoreStockRef.InMainInventory"/> = non-expired stock in main warehouses, for
+    /// information only. A kitchen with no store is in legacy mode: <c>InKitchenStores</c> = main-inventory
+    /// stock and <c>InMainInventory</c> = 0.</summary>
+    Task<IReadOnlyList<KitchenStoreStockRef>> GetAsync(Guid kitchenId, IReadOnlyCollection<Guid> productIds, DateOnly asOf, CancellationToken ct = default);
+
+    /// <summary>The kitchen's active stores, by code.</summary>
+    Task<IReadOnlyList<KitchenStoreRef>> GetStoresAsync(Guid kitchenId, CancellationToken ct = default);
+}
+
+public sealed record KitchenStoreStockRef(Guid ProductId, decimal InKitchenStores, decimal InMainInventory);
+
+public sealed record KitchenStoreRef(Guid WarehouseId, string Code, string NameAr);
+
+/// <summary>KS-A2 (P14): purchase-order numbers and status for the kitchen's order DTOs.</summary>
+public interface IPurchaseOrderDirectory
+{
+    Task<IReadOnlyList<PurchaseOrderRef>> GetAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
+}
+
+public sealed record PurchaseOrderRef(Guid Id, string Number, string Status, Guid WarehouseId);

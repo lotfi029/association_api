@@ -21,6 +21,10 @@ internal sealed class ProductionPlanConfiguration : IEntityTypeConfiguration<Pro
         builder.HasOne<KitchenSite>().WithMany().HasForeignKey(p => p.KitchenId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(p => p.KitchenId);
 
+        // KS-A2 (P12/P13): existing plans are Manual; the PO id is a bare Guid (the PO lives in `inv`).
+        builder.Property(p => p.Origin).HasConversion<byte>().HasDefaultValue(Domain.Enums.PlanOrigin.Manual).HasSentinel(Domain.Enums.PlanOrigin.Manual);
+        builder.HasIndex(p => p.PurchaseOrderId);
+
         builder.Property<uint>("xmin").IsRowVersion();
     }
 }

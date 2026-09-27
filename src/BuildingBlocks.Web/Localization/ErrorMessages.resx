@@ -721,4 +721,46 @@
   <data name="KitchenIssue.WarehouseNotKitchenStore" xml:space="preserve">
     <value>لهذا المطبخ مخزن خاص به؛ يجب الصرف من مخزن المطبخ.</value>
   </data>
+  <data name="PurchaseOrder.NotFound" xml:space="preserve">
+    <value>أمر الشراء غير موجود.</value>
+  </data>
+  <data name="PurchaseOrder.LineNotFound" xml:space="preserve">
+    <value>بند أمر الشراء غير موجود.</value>
+  </data>
+  <data name="PurchaseOrder.NotEditable" xml:space="preserve">
+    <value>لم يعد من الممكن تعديل أمر الشراء هذا.</value>
+  </data>
+  <data name="PurchaseOrder.SupplierRequired" xml:space="preserve">
+    <value>اختر المورّد قبل إرسال أمر الشراء.</value>
+  </data>
+  <data name="PurchaseOrder.HasReceipts" xml:space="preserve">
+    <value>لا يمكن إلغاء أمر شراء له استلامات.</value>
+  </data>
+  <data name="PurchaseOrder.NoLines" xml:space="preserve">
+    <value>يجب أن يحتوي أمر الشراء على بند واحد على الأقل قبل إرساله.</value>
+  </data>
+  <data name="PurchaseOrder.DuplicateProduct" xml:space="preserve">
+    <value>هذا الصنف موجود بالفعل في أمر الشراء.</value>
+  </data>
+  <data name="PurchaseOrder.ProductNotFound" xml:space="preserve">
+    <value>الصنف غير موجود.</value>
+  </data>
+  <data name="PurchaseOrder.SupplierNotFound" xml:space="preserve">
+    <value>المورّد غير موجود أو غير نشط.</value>
+  </data>
+  <data name="Receipt.PurchaseOrderMismatch" xml:space="preserve">
+    <value>أمر الشراء غير مفتوح للاستلام، أو يختلف مخزنه أو مورّده عن الاستلام.</value>
+  </data>
+  <data name="Meal.SponsorNotFound" xml:space="preserve">
+    <value>الراعي غير موجود أو غير نشط.</value>
+  </data>
+  <data name="Production.NotAwaitingPurchase" xml:space="preserve">
+    <value>أمر الإنتاج هذا ليس بانتظار الشراء.</value>
+  </data>
+  <data name="Production.StoreRequired" xml:space="preserve">
+    <value>اختر مخزن المطبخ الذي يتم الشراء له.</value>
+  </data>
+  <data name="Production.MaterialsStillMissing" xml:space="preserve">
+    <value>ما زالت بعض المكوّنات غير متوفرة في المطبخ ومخزنه.</value>
+  </data>
 </root>

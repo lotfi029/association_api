@@ -44,12 +44,12 @@ internal static class PlanOrderFactory
 
             string number = await DocumentNumbering.NextAsync(db, "kpo_number_seq", "KPO", 6, ct);
             var order = ProductionOrder.Create(number, plan.KitchenId, line.MealId, line.Id, line.PlannedServings);
+            order.SetSponsor(meal.SponsorSupplierId); // KS-A2 (P2): copied from the meal
             orders.Add(order);
 
-            decimal scale = Math.Ceiling((decimal)line.PlannedServings / meal.YieldServings);
-            foreach (RecipeIngredient ingredient in ingredients.Where(i => i.MealId == line.MealId))
+            foreach ((Guid productId, decimal plannedQty) in RecipeRequirement.For(meal, ingredients, line.PlannedServings))
             {
-                orderLines.Add(ProductionOrderLine.Create(order.Id, ingredient.ProductId, scale * ingredient.QuantityPerYield));
+                orderLines.Add(ProductionOrderLine.Create(order.Id, productId, plannedQty));
             }
         }
 

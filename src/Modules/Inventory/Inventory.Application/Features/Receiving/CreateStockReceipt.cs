@@ -65,6 +65,19 @@ internal sealed class CreateStockReceiptHandler(
             return Result.Failure<Guid>(ReceivingErrors.KindDoesNotRouteToInventory);
         }
 
+        // KS-A2 (P9): a receipt may deliver against a Sent/PartiallyReceived purchase order of the same
+        // warehouse and supplier.
+        if (command.PurchaseOrderId is { } purchaseOrderId)
+        {
+            bool matches = await db.PurchaseOrders.AnyAsync(p =>
+                p.Id == purchaseOrderId && p.WarehouseId == command.WarehouseId && p.SupplierId == command.SupplierId
+                && (p.Status == Domain.Enums.PurchaseOrderStatus.Sent || p.Status == Domain.Enums.PurchaseOrderStatus.PartiallyReceived), ct);
+            if (!matches)
+            {
+                return Result.Failure<Guid>(ReceivingErrors.PurchaseOrderMismatch);
+            }
+        }
+
         string number = await DocumentNumbering.NextAsync(db, "rcv_number_seq", "RCV", 6, ct);
         var receivedByEmployeeId = Guid.Parse(currentUser.UserId!);
 
@@ -72,6 +85,7 @@ internal sealed class CreateStockReceiptHandler(
             number, command.SupplierId, command.WarehouseId, command.ContributionKindId, command.ReceiptDate,
             command.ReferenceNumber, receivedByEmployeeId, command.Notes);
 
+        receipt.LinkPurchaseOrder(command.PurchaseOrderId);
         db.StockReceipts.Add(receipt);
         await db.SaveChangesAsync(ct);
         return Result.Success(receipt.Id);

@@ -30,6 +30,9 @@ internal sealed class MealBatchConfiguration : IEntityTypeConfiguration<MealBatc
         // cheapest to find by use-by order."
         builder.HasIndex(b => new { b.MealId, b.UseByUtc });
 
+        // KS-A2 (P4): the sponsor - a bare Guid (the supplier lives in `sup`, no cross-schema FK).
+        builder.HasIndex(x => x.SponsorSupplierId);
+
         builder.Property<uint>("xmin").IsRowVersion();
     }
 }

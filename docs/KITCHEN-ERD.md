@@ -397,7 +397,12 @@ erDiagram
         uuid Id PK "ext inv; KitchenId, RequestId (bare)"
     }
     INV_PurchaseOrders {
-        uuid Id PK "KS ext inv; SourceKitchenId, SourceProductionOrderId"
+        uuid Id PK "KS ext inv; pre-assigned by the kitchen (P13); PO_ number; WarehouseId = the store"
+        uuid SourceKitchenId "KS, nullable; also SourcePlanId, SourceProductionOrderId, SourceMealId, Servings"
+        byte Source "KS Manual 1, KitchenMealCheck 2, KitchenPlanRelease 3"
+    }
+    INV_Receipts {
+        uuid PurchaseOrderId "KS ext, nullable; counts towards the PO lines at confirm"
     }
     SUP_Suppliers {
         uuid Id PK "ext sup (vendors and donors)"
@@ -415,6 +420,8 @@ erDiagram
     INV_Warehouses }o..o| Kitchens : "KS KitchenId"
     Meals }o..o| SUP_Suppliers : "KS SponsorSupplierId"
     ProductionOrders }o..o| INV_PurchaseOrders : "KS PurchaseOrderId"
+    ProductionPlans }o..o| INV_PurchaseOrders : "KS PurchaseOrderId"
+    INV_Receipts }o..o| INV_PurchaseOrders : "KS PurchaseOrderId"
     MealDistributionLines }o..o| BEN_Beneficiaries : BeneficiaryId
 ```
 
@@ -425,9 +432,9 @@ erDiagram
 | Inventory → Kitchen | outbox `MaterialsIssuedToKitchen` | creates `KitchenDeliveries` and adds `IssuedQty` |
 | Kitchen → Inventory | outbox `MaterialsReturnedFromKitchen` | creates the inventory return receipt |
 | Kitchen → Inventory | KS outbox `KitchenPurchaseRequested` | Draft PO with the pre-assigned Id |
-| Inventory → Kitchen | KS outbox `PurchaseOrderReceived` | refreshes the `awaitPurchase` data |
+| Inventory → Kitchen | KS outbox `PurchaseOrderReceived` | published per confirmed (or cancelled) receipt linked to a PO, with its status. Changes no kitchen status (D7); the overview counts are computed on read, so KS-A2 has no Kitchen handler for it |
 | Synchronous reads | contracts `IKitchenDirectory`, `IKitchenRequestReader`, `IEmployeeDirectory`, `ISupplierDirectory` | names, open requests, staff and sponsor lookups |
-| Synchronous reads, KS | `IKitchenStoreStockReader`, `IKitchenScopeReader`, `ILeaveDirectory` | store stock for the meal check, kitchen scope, leave for the staff dashboard |
+| Synchronous reads, KS | `IKitchenStoreStockReader` (+ `GetStoresAsync`), `IPurchaseOrderDirectory`, `IKitchenProductionReader`, `IKitchenContext`, `ILeaveDirectory` | store stock for the meal check, PO numbers on order DTOs, orders awaiting purchase on the store overview, kitchen scope (KS-A1 reused `IKitchenContext`; no separate `IKitchenScopeReader`), leave for the staff dashboard |
 
 ---
 

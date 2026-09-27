@@ -1,0 +1,77 @@
+using Inventory.Contracts;
+using Kitchen.Contracts;
+using Microsoft.EntityFrameworkCore;
+
+namespace Inventory.Infrastructure;
+
+/// <summary>
+/// KS-A2 (P5): <see cref="IKitchenStoreStockReader"/>. "Non-expired" = the batch has no expiry or expires on
+/// or after <c>asOf</c> (Produce's definition). The kitchen's open material requests (Submitted /
+/// PartiallyIssued, read through <see cref="IKitchenRequestReader"/>) reserve their unissued remainder
+/// against the store, so stock already promised is not offered twice.
+/// <para>
+/// <b>AMS0002-exempt, per-method</b> (<see cref="GetAsync"/>): reads <c>Stock</c> across the kitchen's stores
+/// and the main warehouses with no warehouse scope - an availability figure for the Kitchen module, whose
+/// caller has already passed its own KITCHEN scope check (<c>KitchenScopeGuard</c>); a kitchen user holds no
+/// warehouse scope, so narrowing by it would always answer "nothing". Only per-product totals leave this
+/// method. Listed in Inventory's non-handler-helper list in CLAUDE.md.
+/// </para>
+/// </summary>
+internal sealed class KitchenStoreStockReader(InventoryDbContext db, IKitchenRequestReader requests) : IKitchenStoreStockReader
+{
+    public async Task<IReadOnlyList<KitchenStoreRef>> GetStoresAsync(Guid kitchenId, CancellationToken ct = default) =>
+        await db.Warehouses.AsNoTracking()
+            .Where(w => w.KitchenId == kitchenId && w.IsActive)
+            .OrderBy(w => w.Code).ThenBy(w => w.Id)
+            .Select(w => new KitchenStoreRef(w.Id, w.Code, w.NameAr))
+            .ToListAsync(ct);
+
+#pragma warning disable AMS0002 // availability totals for the Kitchen module - see class doc comment
+    public async Task<IReadOnlyList<KitchenStoreStockRef>> GetAsync(Guid kitchenId, IReadOnlyCollection<Guid> productIds, DateOnly asOf, CancellationToken ct = default)
+    {
+        Guid[] storeIds = await db.Warehouses.Where(w => w.KitchenId == kitchenId && w.IsActive).Select(w => w.Id).ToArrayAsync(ct);
+
+        var rows = await db.Stock.AsNoTracking()
+            .Where(s => productIds.Contains(s.ProductId) && s.Quantity > 0)
+            .Join(db.ProductBatches, s => s.BatchId, b => b.Id, (s, b) => new { s.ProductId, s.WarehouseId, s.Quantity, b.ExpiryDate })
+            .Where(x => x.ExpiryDate == null || x.ExpiryDate >= asOf)
+            .Join(db.Warehouses, x => x.WarehouseId, w => w.Id, (x, w) => new { x.ProductId, x.WarehouseId, x.Quantity, w.KitchenId, w.IsActive })
+            .ToListAsync(ct);
+
+        var main = rows.Where(r => r.KitchenId == null && r.IsActive)
+            .GroupBy(r => r.ProductId).ToDictionary(g => g.Key, g => g.Sum(r => r.Quantity));
+
+        if (storeIds.Length == 0)
+        {
+            // Legacy mode: a kitchen with no store draws on the main inventory, as before KS.
+            return [.. productIds.Select(p => new KitchenStoreStockRef(p, main.GetValueOrDefault(p), 0))];
+        }
+
+        var inStores = rows.Where(r => storeIds.Contains(r.WarehouseId))
+            .GroupBy(r => r.ProductId).ToDictionary(g => g.Key, g => g.Sum(r => r.Quantity));
+
+        MaterialRequestPage open = await requests.GetOpenPageAsync(kitchenId, 0, 1000, ct);
+        var reserved = open.Items
+            .SelectMany(r => r.Lines)
+            .GroupBy(l => l.ProductId)
+            .ToDictionary(g => g.Key, g => g.Sum(l => Math.Max(0, l.RequestedQty - l.IssuedQty)));
+
+        return [.. productIds.Select(p => new KitchenStoreStockRef(
+            p, Math.Max(0, inStores.GetValueOrDefault(p) - reserved.GetValueOrDefault(p)), main.GetValueOrDefault(p)))];
+    }
+#pragma warning restore AMS0002
+}
+
+/// <summary>KS-A2 (P14): <see cref="IPurchaseOrderDirectory"/> - number and status by id, for the kitchen's
+/// order DTOs. <b>AMS0002-exempt, per-method</b>: the ids come from production orders the Kitchen caller has
+/// already read through its own kitchen scope; only number/status leave this method.</summary>
+internal sealed class PurchaseOrderDirectory(InventoryDbContext db) : IPurchaseOrderDirectory
+{
+#pragma warning disable AMS0002 // ids from kitchen-scoped production orders; number/status only - see class doc comment
+    public async Task<IReadOnlyList<PurchaseOrderRef>> GetAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default) =>
+        await db.PurchaseOrders.AsNoTracking()
+            .Where(p => ids.Contains(p.Id))
+            .Select(p => new PurchaseOrderRef(p.Id, p.Number, p.Status.ToString(), p.WarehouseId))
+            .ToListAsync(ct);
+#pragma warning restore AMS0002
+}

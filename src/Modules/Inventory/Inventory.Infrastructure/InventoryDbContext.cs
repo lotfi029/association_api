@@ -80,6 +80,10 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
 
     public DbSet<Inventory.Domain.Settings.Setting> Settings => Set<Inventory.Domain.Settings.Setting>();
 
+    public DbSet<Inventory.Domain.Purchasing.PurchaseOrder> PurchaseOrders => Set<Inventory.Domain.Purchasing.PurchaseOrder>();
+
+    public DbSet<Inventory.Domain.Purchasing.PurchaseOrderLine> PurchaseOrderLines => Set<Inventory.Domain.Purchasing.PurchaseOrderLine>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

@@ -3091,6 +3091,29 @@ Run locally on `kw-a`. Full proofs in PROGRESS `## KS-A1` / `## KS-A2`. D1-D8 ac
   (org-wide admin check on one named warehouse, from the unscoped Warehouses.Create/Update handlers). Hr non-handler
   list + `LeaveDirectory.GetOnLeaveAsync` (org-wide directory for another module, like `EmployeeDirectory`).
 
+- **KS-A2 - P13 branch rule, one place (`PlanReleaseService`)**: plan release and the quick production request run
+  the SAME step (the service was extracted from KW's release; R1-R3 and R6 kept verbatim). Where KW created the
+  shortfall request, the shortfall is first checked against the kitchen's store (`KitchenAvailability`, P5/P6): any
+  line with `missing > 0` → no request, the orders go AwaitingPurchase with a PO id pre-assigned by Kitchen (stored on
+  the orders and the plan), and `KitchenPurchaseRequested` (missing quantities only) goes on the outbox - Inventory's
+  inbox handler creates the Draft PO with that id. Otherwise KW's behaviour. `request-materials` (P14) re-checks all
+  the plan's AwaitingPurchase orders together and uses the release's own closing step. **SE-A2 replaces this rule
+  (C6/F5)** - update this bullet then.
+- **`PlanReleaseService` is `new`-ed by its callers**, not registered: `AddModuleCqrs` registers handlers only.
+- **`KitchenAvailability` is the one availability computation** (endpoint, production request, release, P14):
+  in kitchen = non-expired `KitchenStock` on the date; in transit = Pending deliveries; in store / main inventory =
+  `IKitchenStoreStockReader` (which subtracts the kitchen's open requests' unissued remainder). `RecipeRequirement`
+  is the one scaling rule (ceil(servings ÷ yield) batches).
+- **A PO created from the kitchen appears asynchronously** (outbox → inbox after commit): the production request's
+  `purchaseOrderNumber` is null in its own response; `PurchaseOrderReceived` is published per linked receipt and moves
+  no kitchen status (D7).
+- **`PurchaseOrder` is on AMS0002's watched set** (positive control run). Inventory non-handler list +
+  `KitchenStoreStockReader.GetAsync` (availability totals for a kitchen-scoped caller), `PurchaseOrderDirectory.GetAsync`
+  (ids from kitchen-scoped orders), `PurchaseOrderReceiving.ApplyAsync` (callers passed the receipt warehouse guard;
+  the PO shares that warehouse), `KitchenPurchaseRequestedHandler` (system-authored inbox reaction). Kitchen
+  non-handler list + `KitchenProductionReader.CountAwaitingPurchaseAsync` (counts by PO ids the Inventory caller
+  already scoped). Handler-class counts unchanged (Kitchen 4/8, Inventory unchanged).
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

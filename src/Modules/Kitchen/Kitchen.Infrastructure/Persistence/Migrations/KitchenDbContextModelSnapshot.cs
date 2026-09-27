@@ -524,6 +524,9 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<int>("ShelfLifeHours")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("SponsorSupplierId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -540,6 +543,8 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("Code")
                         .IsUnique();
+
+                    b.HasIndex("SponsorSupplierId");
 
                     b.ToTable("Meals", "kit");
                 });
@@ -578,6 +583,9 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 3)
                         .HasColumnType("numeric(18,3)");
 
+                    b.Property<Guid?>("SponsorSupplierId")
+                        .HasColumnType("uuid");
+
                     b.Property<decimal?>("UnitCost")
                         .HasPrecision(18, 4)
                         .HasColumnType("numeric(18,4)");
@@ -600,6 +608,8 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ProductionOrderId")
                         .IsUnique();
+
+                    b.HasIndex("SponsorSupplierId");
 
                     b.HasIndex("MealId", "UseByUtc");
 
@@ -775,8 +785,16 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<byte>("Origin")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((byte)1);
+
                     b.Property<DateOnly>("PlanDate")
                         .HasColumnType("date");
+
+                    b.Property<Guid?>("PurchaseOrderId")
+                        .HasColumnType("uuid");
 
                     b.Property<byte>("Status")
                         .HasColumnType("smallint");
@@ -796,6 +814,8 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("Number")
                         .IsUnique();
+
+                    b.HasIndex("PurchaseOrderId");
 
                     b.ToTable("ProductionPlans", "kit");
                 });
@@ -916,8 +936,14 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<DateOnly?>("ProductionDate")
                         .HasColumnType("date");
 
+                    b.Property<Guid?>("PurchaseOrderId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("Servings")
                         .HasColumnType("integer");
+
+                    b.Property<Guid?>("SponsorSupplierId")
+                        .HasColumnType("uuid");
 
                     b.Property<byte>("Status")
                         .HasColumnType("smallint");
@@ -958,6 +984,10 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("UX_ProductionOrders_PlanLineId_Live")
                         .HasFilter("\"PlanLineId\" IS NOT NULL AND \"Status\" <> 3");
+
+                    b.HasIndex("PurchaseOrderId");
+
+                    b.HasIndex("SponsorSupplierId");
 
                     b.ToTable("ProductionOrders", "kit");
                 });

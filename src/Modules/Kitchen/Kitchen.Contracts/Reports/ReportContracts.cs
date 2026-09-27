@@ -83,3 +83,14 @@ public sealed record KitchenDashboard(
 public sealed record ExpiredMaterialQty(Guid ProductId, decimal Quantity);
 
 public sealed record GetKitchenDashboardQuery(Guid? KitchenId) : IQuery<KitchenDashboard>;
+
+/// <summary>KS-A2 (P3): one sponsor (or «بدون راعٍ» - <see cref="SponsorSupplierId"/> null) over the
+/// produced orders in range: orders, servings produced, and the servings of those batches distributed
+/// and wasted (any date - they are the fate of the servings produced in range).</summary>
+public sealed record MealsBySponsorReportRow(
+    Guid? SponsorSupplierId, string SponsorNameAr, int OrdersProduced, decimal ServingsProduced, decimal ServingsDistributed, decimal ServingsWasted);
+
+public sealed record MealsBySponsorReportPage(IReadOnlyList<MealsBySponsorReportRow> Items, int TotalCount);
+
+public sealed record GetMealsBySponsorReportQuery(
+    Guid? KitchenId, DateOnly? FromDate, DateOnly? ToDate, int Page, int PageSize, bool Export) : IQuery<MealsBySponsorReportPage>;

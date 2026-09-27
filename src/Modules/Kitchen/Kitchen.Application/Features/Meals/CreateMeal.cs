@@ -1,9 +1,11 @@
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Kitchen.Contracts.Meals;
+using Kitchen.Domain.Errors;
 using Kitchen.Domain.Meals;
 using Kitchen.Infrastructure;
 using SharedKernel;
+using Suppliers.Contracts;
 
 namespace Kitchen.Application.Features.Meals;
 
@@ -20,12 +22,19 @@ internal sealed class CreateMealValidator : AbstractValidator<CreateMealCommand>
 
 /// <summary>Kitchen.Meals.Create. K3: server-generated <c>MEAL_0001</c> numbering via
 /// <c>DocumentNumbering</c>, matching Inventory's own SKU precedent.</summary>
-internal sealed class CreateMealHandler(KitchenDbContext db) : ICommandHandler<CreateMealCommand, Guid>
+internal sealed class CreateMealHandler(KitchenDbContext db, ISupplierDirectory suppliers) : ICommandHandler<CreateMealCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateMealCommand command, CancellationToken ct = default)
     {
+        // KS-A2 (P1): an existing, active supplier or donor.
+        if (!await Sponsors.IsActiveAsync(suppliers, command.SponsorSupplierId, ct))
+        {
+            return Result.Failure<Guid>(MealErrors.SponsorNotFound);
+        }
+
         string code = await DocumentNumbering.NextAsync(db, "meal_code_seq", "MEAL", 4, ct);
         var meal = Meal.Create(code, command.NameAr, command.NameEn, command.YieldServings, command.ShelfLifeHours);
+        meal.SetSponsor(command.SponsorSupplierId);
 
         db.Meals.Add(meal);
         await db.SaveChangesAsync(ct);

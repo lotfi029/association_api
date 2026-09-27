@@ -18,6 +18,9 @@ internal sealed class MealConfiguration : IEntityTypeConfiguration<Meal>
         builder.Property(m => m.NameAr).HasMaxLength(150).IsRequired().UseCollation("ar_eg_icu");
         builder.Property(m => m.NameEn).HasMaxLength(150);
 
+        // KS-A2 (P4): the sponsor - a bare Guid (the supplier lives in `sup`, no cross-schema FK).
+        builder.HasIndex(x => x.SponsorSupplierId);
+
         builder.Property<uint>("xmin").IsRowVersion();
     }
 }

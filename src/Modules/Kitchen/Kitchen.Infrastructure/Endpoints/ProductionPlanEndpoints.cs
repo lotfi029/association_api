@@ -100,11 +100,12 @@ internal sealed class ProductionPlanEndpoints : IEndpoint
             return result.Match(orderIds => Results.Ok(new { orderIds }), r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Plans.Approve);
 
-        // KW-A (K4): release = approve (if Draft) + orders + submitted shortfall request, one step.
+        // KW-A (K4): release = approve (if Draft) + orders + submitted shortfall request, one step. KS-A2
+        // (P13): or a purchase order when something is missing from the kitchen store (?storeWarehouseId=).
         plans.MapPost("/{id:guid}/release", async (
-            Guid id, ICommandHandler<ReleaseProductionPlanCommand, ReleasePlanResult> handler, CancellationToken ct) =>
+            Guid id, Guid? storeWarehouseId, ICommandHandler<ReleaseProductionPlanCommand, ReleasePlanResult> handler, CancellationToken ct) =>
         {
-            Result<ReleasePlanResult> result = await handler.HandleAsync(new ReleaseProductionPlanCommand(id), ct);
+            Result<ReleasePlanResult> result = await handler.HandleAsync(new ReleaseProductionPlanCommand(id, storeWarehouseId), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Plans.Approve);
     }

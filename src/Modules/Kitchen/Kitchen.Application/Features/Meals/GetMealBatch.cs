@@ -19,7 +19,7 @@ internal sealed class GetMealBatchValidator : AbstractValidator<GetMealBatchQuer
 /// <summary>Kitchen.Stock.View. KFIX-1/F2. Unscoped fetch by id, then
 /// <see cref="KitchenScopeGuard.EnsureKitchenInScopeAsync"/> - out-of-scope is 404, never
 /// 403, matching every other by-id read in this module.</summary>
-internal sealed class GetMealBatchHandler(KitchenDbContext db, IKitchenContext kitchenContext, TimeProvider timeProvider)
+internal sealed class GetMealBatchHandler(KitchenDbContext db, IKitchenContext kitchenContext, TimeProvider timeProvider, Suppliers.Contracts.ISupplierDirectory suppliers)
     : IQueryHandler<GetMealBatchQuery, MealBatchSummary>
 {
     public async Task<Result<MealBatchSummary>> HandleAsync(GetMealBatchQuery query, CancellationToken ct = default)
@@ -40,6 +40,7 @@ internal sealed class GetMealBatchHandler(KitchenDbContext db, IKitchenContext k
 
         return Result.Success(new MealBatchSummary(
             batch.Id, batch.KitchenId, batch.MealId, batch.ProductionOrderId, batch.ProducedAtUtc, batch.UseByUtc,
-            batch.ProducedQty, batch.RemainingQty, batch.UnitCost, batch.IsPartiallyValued, batch.UseByUtc <= now));
+            batch.ProducedQty, batch.RemainingQty, batch.UnitCost, batch.IsPartiallyValued, batch.UseByUtc <= now,
+            batch.SponsorSupplierId, Sponsors.Name(await Sponsors.NamesAsync(suppliers, [batch.SponsorSupplierId], ct), batch.SponsorSupplierId)));
     }
 }

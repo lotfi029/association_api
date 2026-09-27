@@ -39,6 +39,11 @@ internal sealed class MealBatch : Entity
     public decimal? UnitCost { get; private set; }
     public bool IsPartiallyValued { get; private set; }
 
+    /// <summary>KS-A2 (P2): copied from the production order at produce.</summary>
+    public Guid? SponsorSupplierId { get; private set; }
+
+    public void CopySponsor(Guid? sponsorSupplierId) => SponsorSupplierId = sponsorSupplierId;
+
     public static MealBatch Create(
         Guid kitchenId, Guid mealId, Guid productionOrderId, DateTime producedAtUtc, DateTime useByUtc,
         decimal producedQty, decimal? unitCost, bool isPartiallyValued)

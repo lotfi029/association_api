@@ -84,6 +84,10 @@ internal sealed class CancelStockReceiptHandler(InventoryDbContext db, IWarehous
             StockTransactionWriter.Reverse(db, transaction, now, employeeId);
         }
 
+        // KS-A2 (P9): a cancelled receipt no longer counts towards its purchase order.
+        List<StockReceiptItem> receiptItems = await db.StockReceiptItems.Where(i => i.ReceiptId == receipt.Id).ToListAsync(ct);
+        await Features.Purchasing.PurchaseOrderReceiving.ApplyAsync(db, receipt, receiptItems, -1, ct);
+
         receipt.Cancel(employeeId, command.Reason);
         await db.SaveChangesAsync(ct);
         return Result.Success();

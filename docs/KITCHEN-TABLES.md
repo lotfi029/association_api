@@ -422,7 +422,7 @@ required(product) = ceil(servings ÷ YieldServings) × QuantityPerYield
 |---|---|---|---|
 | `KitchenIssues` + `KitchenIssueItems` | inv | The warehouse document that issues batches to a kitchen, against a request. | Confirming it creates the `KitchenDelivery`. **KS:** it must come from the kitchen's own store when the kitchen has one. |
 | `Warehouses.KitchenId` | inv, **KS** | Marks a warehouse as the **kitchen store** (مخزن المطبخ), separate from the main inventory. | The kitchen store dashboard, in both modules. Managed from kitchen, inventory or both (`KitchenStoreManagedFrom`). |
-| `PurchaseOrders` + `PurchaseOrderLines` | inv, **KS** | Missing ingredients to buy, quantities only (no prices until accounting). | Created from the meal check or plan release. Receiving it fills the kitchen store; then «إرسال طلب للمخزن». |
+| `PurchaseOrders` + `PurchaseOrderLines` | inv, **KS** | Missing ingredients to buy, quantities only (no prices until accounting). `PO_000001` numbering; status Draft 1 / Sent 2 / PartiallyReceived 3 / Received 4 / Cancelled 5; one line per product; `ReceivedQuantity` counts linked receipts. | Created from the meal check or plan release (Inventory's inbox handler, with the Id the kitchen pre-assigned). A receipt linked by `Receipts.PurchaseOrderId` counts towards it; receiving it fills the kitchen store; then «إرسال طلب للمخزن» (`request-materials`). |
 | `hr.Employees`, `hr` leaves | hr | People and approved leave. | Staff names and "on leave today" on the staff dashboard. |
 | `sup.Suppliers` | sup | Vendors and donors. | KS meal and order sponsor; PO supplier. |
 | `ben.Beneficiaries` | ben | Registered families. | Meal distribution lines. |

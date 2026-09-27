@@ -21,7 +21,7 @@ internal sealed class GetMealBatchesValidator : AbstractValidator<GetMealBatches
 /// existing <c>ApplyKitchenScope(IQueryable&lt;MealBatch&gt;, ...)</c> overload (K1/K2), no new
 /// AMS0002 pragma. Ordered by <c>UseByUtc</c> then <c>ProducedAtUtc</c> - the same order FEFO
 /// uses. KFIX-1b added paging (<c>PagingRules</c>, no export flag on this query).</summary>
-internal sealed class GetMealBatchesHandler(KitchenDbContext db, IKitchenContext kitchenContext, TimeProvider timeProvider)
+internal sealed class GetMealBatchesHandler(KitchenDbContext db, IKitchenContext kitchenContext, TimeProvider timeProvider, Suppliers.Contracts.ISupplierDirectory suppliers)
     : IQueryHandler<GetMealBatchesQuery, MealBatchPage>
 {
     public async Task<Result<MealBatchPage>> HandleAsync(GetMealBatchesQuery query, CancellationToken ct = default)
@@ -52,8 +52,12 @@ internal sealed class GetMealBatchesHandler(KitchenDbContext db, IKitchenContext
             .Skip(query.Page * query.PageSize).Take(query.PageSize)
             .Select(b => new MealBatchSummary(
                 b.Id, b.KitchenId, b.MealId, b.ProductionOrderId, b.ProducedAtUtc, b.UseByUtc,
-                b.ProducedQty, b.RemainingQty, b.UnitCost, b.IsPartiallyValued, b.UseByUtc <= now))
+                b.ProducedQty, b.RemainingQty, b.UnitCost, b.IsPartiallyValued, b.UseByUtc <= now, b.SponsorSupplierId, null))
             .ToListAsync(ct);
+
+        // KS-A2 (P2): the sponsor name, resolved server-side.
+        Dictionary<Guid, string> sponsorNames = await Sponsors.NamesAsync(suppliers, items.Select(i => i.SponsorSupplierId), ct);
+        items = [.. items.Select(i => i with { SponsorNameAr = Sponsors.Name(sponsorNames, i.SponsorSupplierId) })];
 
         return Result.Success(new MealBatchPage(items, totalCount));
     }

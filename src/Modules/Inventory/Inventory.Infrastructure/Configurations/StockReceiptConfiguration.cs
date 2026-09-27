@@ -34,6 +34,10 @@ internal sealed class StockReceiptConfiguration : IEntityTypeConfiguration<Stock
         // supplier-history report still query this column.
         builder.HasIndex(r => r.SupplierId);
 
+        // KS-A2 (P9): the purchase order this receipt delivers against.
+        builder.HasOne<Inventory.Domain.Purchasing.PurchaseOrder>().WithMany().HasForeignKey(r => r.PurchaseOrderId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(r => r.PurchaseOrderId);
+
         builder.Property<uint>("xmin").IsRowVersion();
     }
 }

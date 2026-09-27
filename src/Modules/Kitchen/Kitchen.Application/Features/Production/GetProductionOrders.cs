@@ -20,7 +20,8 @@ internal sealed class GetProductionOrdersValidator : AbstractValidator<GetProduc
             .WithMessage("'Status' must be a valid production order status.");
 }
 
-internal sealed class GetProductionOrdersHandler(KitchenDbContext db, IKitchenContext kitchenContext)
+internal sealed class GetProductionOrdersHandler(
+    KitchenDbContext db, IKitchenContext kitchenContext, Suppliers.Contracts.ISupplierDirectory suppliers, Inventory.Contracts.IPurchaseOrderDirectory purchaseOrders)
     : IQueryHandler<GetProductionOrdersQuery, IReadOnlyList<ProductionOrderSummary>>
 {
     public async Task<Result<IReadOnlyList<ProductionOrderSummary>>> HandleAsync(GetProductionOrdersQuery query, CancellationToken ct = default)
@@ -45,14 +46,25 @@ internal sealed class GetProductionOrdersHandler(KitchenDbContext db, IKitchenCo
             .Select(o => new ProductionOrderSummary(
                 o.Id, o.Number, o.KitchenId, o.MealId, o.Servings, o.ProductionDate, o.Status.ToString(),
                 o.MaterialRequestId,
-                requests.Where(r => r.Id == o.MaterialRequestId).Select(r => r.Number).FirstOrDefault()))
+                requests.Where(r => r.Id == o.MaterialRequestId).Select(r => r.Number).FirstOrDefault(),
+                o.SponsorSupplierId, null, o.PurchaseOrderId, null))
             .ToListAsync(ct);
 
-        return Result.Success<IReadOnlyList<ProductionOrderSummary>>(summaries);
+        // KS-A2 (P2/P14): sponsor names and purchase-order numbers, resolved server-side.
+        Dictionary<Guid, string> sponsorNames = await Meals.Sponsors.NamesAsync(suppliers, summaries.Select(s => s.SponsorSupplierId), ct);
+        Guid[] poIds = [.. summaries.Where(s => s.PurchaseOrderId is not null).Select(s => s.PurchaseOrderId!.Value).Distinct()];
+        Dictionary<Guid, string> poNumbers = poIds.Length == 0 ? [] : (await purchaseOrders.GetAsync(poIds, ct)).ToDictionary(p => p.Id, p => p.Number);
+
+        return Result.Success<IReadOnlyList<ProductionOrderSummary>>([.. summaries.Select(s => s with
+        {
+            SponsorNameAr = Meals.Sponsors.Name(sponsorNames, s.SponsorSupplierId),
+            PurchaseOrderNumber = s.PurchaseOrderId is { } po ? poNumbers.GetValueOrDefault(po) : null,
+        })]);
     }
 }
 
-internal sealed class GetProductionOrderHandler(KitchenDbContext db, IKitchenContext kitchenContext)
+internal sealed class GetProductionOrderHandler(
+    KitchenDbContext db, IKitchenContext kitchenContext, Suppliers.Contracts.ISupplierDirectory suppliers, Inventory.Contracts.IPurchaseOrderDirectory purchaseOrders)
     : IQueryHandler<GetProductionOrderQuery, ProductionOrderDetail>
 {
     public async Task<Result<ProductionOrderDetail>> HandleAsync(GetProductionOrderQuery query, CancellationToken ct = default)
@@ -87,6 +99,9 @@ internal sealed class GetProductionOrderHandler(KitchenDbContext db, IKitchenCon
         return Result.Success(new ProductionOrderDetail(
             order.Id, order.Number, order.KitchenId, order.MealId, order.PlanLineId, order.Servings, order.ProductionDate,
             order.Status.ToString(), order.TotalCost, order.ValuedQty, order.UnvaluedQty, lines, mealBatchId,
-            order.MaterialRequestId, requestNumber));
+            order.MaterialRequestId, requestNumber,
+            order.SponsorSupplierId, Meals.Sponsors.Name(await Meals.Sponsors.NamesAsync(suppliers, [order.SponsorSupplierId], ct), order.SponsorSupplierId),
+            order.PurchaseOrderId,
+            order.PurchaseOrderId is { } poId ? (await purchaseOrders.GetAsync([poId], ct)).Select(p => p.Number).FirstOrDefault() : null));
     }
 }

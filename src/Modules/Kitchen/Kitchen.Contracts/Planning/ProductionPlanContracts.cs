@@ -47,9 +47,10 @@ public sealed record GenerateProductionOrdersCommand(Guid PlanId) : ICommand<IRe
 
 /// <summary>KW-A (K4/K6): the orders released (or re-requested) and the material request they wait
 /// on - null when no request was needed.</summary>
-public sealed record ReleasePlanResult(IReadOnlyList<Guid> OrderIds, Guid? MaterialRequestId, string? MaterialRequestNumber);
+/// <summary>KS-A2 (P13): <see cref="PurchaseOrderId"/> is set (and no request) when something was missing even from the kitchen's store - the orders wait for the purchase.</summary>
+public sealed record ReleasePlanResult(IReadOnlyList<Guid> OrderIds, Guid? MaterialRequestId, string? MaterialRequestNumber, Guid? PurchaseOrderId = null);
 
 /// <summary>KW-A (K4): approve a Draft plan if needed, create the orders for lines without a live
 /// order (and adopt the plan's old Draft orders, R3), submit the shortfall request, and move the
 /// orders to AwaitingMaterials - or Ready when the kitchen already holds everything.</summary>
-public sealed record ReleaseProductionPlanCommand(Guid PlanId) : ICommand<ReleasePlanResult>;
+public sealed record ReleaseProductionPlanCommand(Guid PlanId, Guid? StoreWarehouseId = null) : ICommand<ReleasePlanResult>;

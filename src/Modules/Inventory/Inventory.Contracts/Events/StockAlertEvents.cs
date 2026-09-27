@@ -26,3 +26,11 @@ public sealed record StockReceived(Guid EventId, DateTimeOffset OccurredAtUtc, G
 public sealed record DistributionEntitlementOverridden(
     Guid EventId, DateTimeOffset OccurredAtUtc, Guid DistributionId, Guid BeneficiaryId, Guid NeedId,
     decimal RequestedQuantity, decimal RemainingQuantity, Guid OverriddenByEmployeeId) : IIntegrationEvent;
+
+/// <summary>KS-A2 (P9): a receipt linked to a purchase order was confirmed - IDs and primitives only.
+/// <see cref="KitchenId"/> is the kitchen of a kitchen store (or the kitchen that raised the PO);
+/// <see cref="IsFullyReceived"/> is true once every PO line has received at least its quantity. Never
+/// rename or move this type (the outbox stores its assembly-qualified name - K0).</summary>
+public sealed record PurchaseOrderReceived(
+    Guid EventId, DateTimeOffset OccurredAtUtc, Guid PurchaseOrderId, Guid WarehouseId, Guid? KitchenId, Guid? SourceProductionOrderId,
+    bool IsFullyReceived) : IIntegrationEvent;

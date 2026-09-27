@@ -26,6 +26,16 @@ internal sealed class ProductionPlan : Entity, IAuditable
     public DateOnly PlanDate { get; private set; }
     public ProductionPlanStatus Status { get; private set; }
 
+    /// <summary>KS-A2 (P12): Manual (default) or QuickRequest.</summary>
+    public PlanOrigin Origin { get; private set; } = PlanOrigin.Manual;
+
+    /// <summary>KS-A2 (P13): the purchase order raised when this plan was released with something missing.</summary>
+    public Guid? PurchaseOrderId { get; private set; }
+
+    public void MarkQuickRequest() => Origin = PlanOrigin.QuickRequest;
+
+    public void LinkPurchaseOrder(Guid purchaseOrderId) => PurchaseOrderId = purchaseOrderId;
+
     public static ProductionPlan Create(string number, Guid kitchenId, DateOnly planDate)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(number);

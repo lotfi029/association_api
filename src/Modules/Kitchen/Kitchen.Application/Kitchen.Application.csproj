@@ -21,6 +21,9 @@
          staff candidates) - Application-only, never referenced from Kitchen.Contracts, matching
          the same reasoning as the Inventory/Beneficiaries.Contracts references above. -->
     <ProjectReference Include="..\..\Hr\Hr.Contracts\Hr.Contracts.csproj" />
+    <!-- KS-A2 (P1): the meal / order / batch sponsor is a Suppliers-module record (ISupplierDirectory),
+         validated and named server-side. Contracts-only, same reasoning as above. -->
+    <ProjectReference Include="..\..\Suppliers\Suppliers.Contracts\Suppliers.Contracts.csproj" />
     <ProjectReference Include="..\..\..\Ams.Analyzers\Ams.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 

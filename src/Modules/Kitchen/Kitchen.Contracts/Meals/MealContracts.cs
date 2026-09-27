@@ -2,21 +2,28 @@ using BuildingBlocks.Messaging;
 
 namespace Kitchen.Contracts.Meals;
 
-public sealed record MealSummary(Guid Id, string Code, string NameAr, string? NameEn, int YieldServings, int ShelfLifeHours, bool IsActive);
+/// <summary>KS-A2 (P1): <see cref="SponsorSupplierId"/>/<see cref="SponsorNameAr"/> appended - the name is
+/// resolved server-side (kitchen roles don't hold Suppliers.View).</summary>
+public sealed record MealSummary(
+    Guid Id, string Code, string NameAr, string? NameEn, int YieldServings, int ShelfLifeHours, bool IsActive,
+    Guid? SponsorSupplierId = null, string? SponsorNameAr = null);
 
 public sealed record RecipeIngredientItem(Guid Id, Guid ProductId, decimal QuantityPerYield);
 
 public sealed record MealDetail(
     Guid Id, string Code, string NameAr, string? NameEn, int YieldServings, int ShelfLifeHours, bool IsActive,
-    IReadOnlyList<RecipeIngredientItem> Ingredients);
+    IReadOnlyList<RecipeIngredientItem> Ingredients, Guid? SponsorSupplierId = null, string? SponsorNameAr = null);
 
-public sealed record GetMealsQuery(bool IncludeInactive) : IQuery<IReadOnlyList<MealSummary>>;
+/// <summary>KS-A2 (P1): <paramref name="SponsorId"/> narrows to one sponsor's meals.</summary>
+public sealed record GetMealsQuery(bool IncludeInactive, Guid? SponsorId = null) : IQuery<IReadOnlyList<MealSummary>>;
 
 public sealed record GetMealQuery(Guid Id) : IQuery<MealDetail>;
 
-public sealed record CreateMealCommand(string NameAr, string? NameEn, int YieldServings, int ShelfLifeHours) : ICommand<Guid>;
+/// <summary>KS-A2 (P1): <paramref name="SponsorSupplierId"/> - an existing, active supplier or donor (any type).</summary>
+public sealed record CreateMealCommand(string NameAr, string? NameEn, int YieldServings, int ShelfLifeHours, Guid? SponsorSupplierId = null) : ICommand<Guid>;
 
-public sealed record UpdateMealCommand(Guid Id, string NameAr, string? NameEn, int YieldServings, int ShelfLifeHours) : ICommand;
+public sealed record UpdateMealCommand(
+    Guid Id, string NameAr, string? NameEn, int YieldServings, int ShelfLifeHours, Guid? SponsorSupplierId = null) : ICommand;
 
 public sealed record SetMealActiveCommand(Guid Id, bool IsActive) : ICommand;
 

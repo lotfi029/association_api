@@ -1,0 +1,41 @@
+using BuildingBlocks.Events;
+using Inventory.Domain.Enums;
+using Inventory.Domain.Purchasing;
+using Kitchen.Contracts.Events;
+using Microsoft.EntityFrameworkCore;
+
+namespace Inventory.Infrastructure.IntegrationEvents;
+
+/// <summary>
+/// KS-A2 (P10): the kitchen asked for a purchase order for missing ingredients. Creates the Draft PO with
+/// the Id the kitchen pre-assigned (the kitchen stored it on its orders and plan before the PO existed) and
+/// the missing lines only; no supplier (the user picks one before Send - the catalogue's preferred
+/// suppliers are suggested by the web); system actor (no employee). Idempotent twice over: the inbox
+/// dedupes the event id, and an existing PO with that Id makes this a no-op even for a re-published event.
+/// Stages its writes and never saves - <c>InboxDedupeDecorator</c> owns the commit (K5).
+/// </summary>
+internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db) : IIntegrationEventHandler<KitchenPurchaseRequested>
+{
+#pragma warning disable AMS0002 // system-authored reaction to an already-gated kitchen release (K6b precedent: MaterialsReturnedFromKitchenHandler) - no caller to scope by
+    public async Task HandleAsync(KitchenPurchaseRequested @event, CancellationToken ct)
+    {
+        if (await db.PurchaseOrders.AnyAsync(p => p.Id == @event.PurchaseOrderId, ct))
+        {
+            return;
+        }
+
+        PurchaseOrderSource source = Enum.TryParse(@event.Source, out PurchaseOrderSource parsed) ? parsed : PurchaseOrderSource.KitchenMealCheck;
+        string number = await DocumentNumbering.NextAsync(db, "po_number_seq", "PO", 6, ct);
+        var order = PurchaseOrder.Create(
+            @event.PurchaseOrderId, number, @event.StoreWarehouseId, null, source, @event.KitchenId,
+            @event.ProductionOrderId, @event.PlanId, @event.MealId, @event.Servings, null, null);
+        db.PurchaseOrders.Add(order);
+
+        foreach (KitchenPurchaseRequestedLine line in @event.Lines.Where(l => l.Quantity > 0).GroupBy(l => l.ProductId)
+            .Select(g => new KitchenPurchaseRequestedLine(g.Key, g.Sum(l => l.Quantity))))
+        {
+            db.PurchaseOrderLines.Add(PurchaseOrderLine.Create(order.Id, line.ProductId, line.Quantity, null));
+        }
+    }
+#pragma warning restore AMS0002
+}

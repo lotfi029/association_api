@@ -52,11 +52,9 @@ internal static class PlanShortageCalculator
                 continue;
             }
 
-            decimal scale = Math.Ceiling((decimal)line.PlannedServings / meal.YieldServings);
-            foreach (RecipeIngredient ingredient in ingredients.Where(i => i.MealId == line.MealId))
+            foreach ((Guid productId, decimal need) in RecipeRequirement.For(meal, ingredients, line.PlannedServings))
             {
-                decimal need = scale * ingredient.QuantityPerYield;
-                required[ingredient.ProductId] = required.TryGetValue(ingredient.ProductId, out decimal existing) ? existing + need : need;
+                required[productId] = required.TryGetValue(productId, out decimal existing) ? existing + need : need;
             }
         }
 

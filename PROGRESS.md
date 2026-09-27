@@ -7921,3 +7921,103 @@ recorded, and the rerun (proof 1's checks again, then 6-7) completed.
 
 ### Blocked
 None.
+
+Chain: KS-A1 done @ e7f4a3a; next = KS-A2
+
+## KS-A2 - meal sponsor, ingredient availability, purchase orders, production request (run locally on kw-a)
+
+Sources re-read: `KITCHEN-SEPARATION-PROMPT.md` (Prompt A), `KITCHEN-SEPARATION-PLAN.md` §2.2 (P1-P15), owner
+corrections C1-C8. Branch `kw-a`, API on :5280 (Development). Backup before the migrations:
+`D:\Freelance\Association\backups\ams_modular_pre_KS-A2_2026-09-28.dump` (548,925 bytes). Migrations applied with
+`dotnet ef migrations script --idempotent` + `psql -v ON_ERROR_STOP=1`: Inventory `KSPurchaseOrders` (inv 26 → 28
+tables: `PurchaseOrders`, `PurchaseOrderLines`; `Receipts.PurchaseOrderId`; sequence `inv.po_number_seq`), Kitchen
+`KSMealSponsor` and `KSAwaitingPurchase` (columns only - `\dt kit.*` stays **25**). `has-pending-model-changes`
+clean for both contexts.
+
+### Coverage (C2)
+
+| ID | Status |
+|---|---|
+| P1 | done - `Meals.SponsorSupplierId`, create/update validate it through `ISupplierDirectory` (exists + active, any type), `sponsorSupplierId`/`sponsorNameAr` on meal DTOs resolved server-side, `GET /api/meals?sponsorId=` |
+| P2 | done - `ProductionOrders.SponsorSupplierId` copied from the meal (plan release, manual create, production request), overridable on create (`sponsorSupplierId`), on the production request, and on any open order (`PUT /api/production-orders/{id}/sponsor`); `MealBatches.SponsorSupplierId` copied at produce; `sponsorNameAr` on order, meal-batch and meal-distribution-line DTOs |
+| P3 | done - `GET /api/kitchen/reports/meals-by-sponsor?from&to&kitchenId` (`Kitchen.Reports.View`, export gated on `.Export`, `PagingRules` export-aware paging), «بدون راعٍ» row |
+| P4 | done - migration `KSMealSponsor` (three nullable columns + indexes) |
+| P5 | done - `Inventory.Contracts.IKitchenStoreStockReader` (+ `GetStoresAsync`), implemented in `Inventory.Infrastructure` (per-method AMS0002 pragma); legacy mode as specified; no project cycle (Kitchen.Application → Inventory.Contracts only) |
+| P6 | done - `GET /api/kitchen/meals/{id}/availability?kitchenId&servings&date` (`Kitchen.Meals.View` + kitchen scope guard); scaling through the extracted `RecipeRequirement` shared with `PlanShortageCalculator` and `PlanOrderFactory`; all ingredient fields, status, `kitchenHasStore`, default store; inactive meal → 409 `Production.MealInactive` |
+| P7 | done - `inv.PurchaseOrders` / `inv.PurchaseOrderLines` exactly as listed, no prices, migration `KSPurchaseOrders` |
+| P8 | done - `/api/inventory/purchase-orders` list (status, warehouse, kind, kitchen, supplier, source), detail, create, header/line edit (Draft), `send`, `cancel`; `RequireAnyPermission(Inventory.PurchaseOrders.*, Kitchen.Store.*)`; warehouse guard with the S7 rule |
+| P9 | deviated: the plan says "cancelling a confirmed receipt isn't possible today" - it is (FR-RCV-006), so cancel reverses the PO counts (-1); `PurchaseOrderReceived` is published on every confirm/cancel of a linked receipt (progress, with `IsFullyReceived`), not only on the last one |
+| P10 | done - `KitchenPurchaseRequestedHandler` (Inventory.Infrastructure inbox), pre-assigned Id, idempotent twice (inbox dedupe + existing-Id no-op), no supplier, system actor |
+| P11 | done - `AwaitingPurchase = 7`, `PurchaseOrderId`, `AwaitPurchase`, cancel from AwaitingPurchase (via `IsOpen`); `ProductionPlans.Origin`/`PurchaseOrderId`; migration `KSAwaitingPurchase` |
+| P12 | deviated (two details): `POST /api/kitchen/production-requests` builds the one-line `QuickRequest` plan and calls the SAME `PlanReleaseService` as plan release. `notes` is validated (≤ 500) but not stored - neither the plan nor the order has a notes column and the plan adds none; `purchaseOrderNumber` is null in the response because Inventory creates the PO from the outbox after commit (the order DTOs carry it once it exists) |
+| P13 | done - `PlanReleaseService` (extracted from KW's release, R1-R3 and R6 unchanged): missing > 0 → no request, orders AwaitingPurchase with a pre-assigned PO id on orders and plan, `KitchenPurchaseRequested` with the missing quantities only, Source `KitchenMealCheck` / `KitchenPlanRelease`; store = `storeWarehouseId` (must be one of the kitchen's active stores) → the only store → 400 `Production.StoreRequired`; legacy mode requires an active main warehouse in the body (`?storeWarehouseId=` on release) |
+| P14 | done - `POST /api/production-orders/{id}/request-materials` (`Kitchen.Production.Create`), AwaitingPurchase only (new 409 `Production.NotAwaitingPurchase` otherwise), P6 recomputed for all the plan's AwaitingPurchase orders, 409 `Production.MaterialsStillMissing` with `extensions.lines`, else a submitted request → AwaitingMaterials (or Ready) through the release's own closing step. `PurchaseOrderReceived` changes no kitchen status (D7); the overview's `OpenPurchaseOrders`/`OrdersAwaitingPurchase` are computed on read (`IKitchenProductionReader`), so no Kitchen inbox handler. Order DTOs carry `purchaseOrderId`/`purchaseOrderNumber`; the status filter accepts `AwaitingPurchase` |
+| P15 | done - every listed code plus `PurchaseOrder.NotFound/LineNotFound/NoLines/DuplicateProduct/ProductNotFound/SupplierNotFound`, `Meal.SponsorNotFound`, `Production.NotAwaitingPurchase` in both resx files (the four KS-A1 codes were added in KS-A1) |
+
+### Decisions taken (C1)
+
+- `PlanReleaseService` is constructed by its three callers (release, production request, request-materials) rather
+  than registered in DI: `AddModuleCqrs` scans `Kitchen.Application` for handlers only.
+- The release's shortfall is now read from the P6 availability lines (`toRequest`) - the same arithmetic as
+  `PlanShortageCalculator.ShortfallAsync` (requirement − non-expired kitchen stock − in transit, positive only).
+- **`PurchaseOrder` added to AMS0002's watched set** (`ScopeAnalyzer.ScopedSetTypeNames`) - it is warehouse-scoped
+  like every other inventory document. Positive control: removing `ApplyWarehouseScope` from
+  `GetPurchaseOrdersHandler` failed the build with AMS0002 at `PurchaseOrders.cs(54,44)`; restored, green. Three
+  per-method pragmas followed (all non-handler/system, none on a CQRS handler): `KitchenPurchaseRequestedHandler`,
+  `PurchaseOrderDirectory.GetAsync`, `PurchaseOrderReceiving.ApplyAsync`.
+- The first proof run stopped at a psql error in the proof script itself (`jsonb LIKE` needs `::text`) after
+  proofs 1-3, 5a and most of 4 had passed; its KPROOF data (tag `923714`, PO_000001) is kept. The full run below
+  (tag `951395`) passed end to end.
+
+### Live proofs (tag 951395; kitchen «KPROOF-مطبخ», store KPROOF-KSTORE, mode `Kitchen`)
+
+Setup: products KPROOF-مكوّن أ/ب/ج (A, B, C); store receipts A 200, B 100 (as KitchenManager); main KPROOF-MAIN
+C 7 (admin); a manual request moved A 100 into the kitchen (issue from the store and receive, as KitchenManager).
+Meals (yield 10): MR = A 2 (sponsor KPROOF-DON-A), MQ = A 2 + B 3, MP = A 2 + B 3 + C 1.
+
+1. **Sponsor.** `GET /api/meals/{MR}` → 200 with `sponsorNameAr: "KPROOF-DON-A"`; `GET /api/meals?sponsorId=DON-A` lists
+   it. Two manual orders: psql `KPO_000046 | …b3ab… (DON-A)` / `KPO_000047 | …b408… (VEN-B)` after
+   `PUT …/sponsor {VEN-B}` → 204. Produce KPO_000046 → psql batch `SponsorSupplierId = DON-A | 100.000`. Report →
+   `{"sponsorNameAr":"KPROOF-DON-A","ordersProduced":2,"servingsProduced":200,…}` plus the «بدون راعٍ» row. A Bulk
+   meal distribution (KMD_000019, 5 servings of MR) → its line has `sponsorNameAr: "KPROOF-DON-A"`; the report's
+   `servingsDistributed` went 5 → 10 (the first run's 5 plus this one).
+2. **Availability** (KitchenManager): MR ×100 → `Ready`; MQ ×50 → `RequestNeeded`; MP ×100 → `PurchaseNeeded`,
+   C `missing = 10` (hand: 100 servings → 10 batches × 1 = 10 required, 0 in kitchen, 0 in transit, 0 in store) and
+   `inMainInventory = 7` (hand: the 7 received into KPROOF-MAIN).
+3. **Production request, three branches:** MR ×100 → `status Ready`, `materialRequestId null`, `purchaseOrderId null`;
+   MQ ×50 → `AwaitingMaterials`, `KMR_000037` psql `Status 2 (Submitted)`; MP ×100 → `AwaitingPurchase`,
+   `materialRequestId null`, `purchaseOrderId 01a0e545-d9a9-…`. psql plans `KPL_000029/30/31 | Origin 2 | Status 2`,
+   KPL_000031 carries the PO id. Within seconds psql: `PO_000002 | Status 1 (Draft) | Source 2 | is_c t | 10.000`
+   - the same pre-assigned Id, missing line only. `GET /api/production-orders?status=AwaitingPurchase` returns the
+   order with `purchaseOrderId` and `purchaseOrderNumber`.
+4. **PO lifecycle** (mode Kitchen, KitchenManager; psql: KitchenManager holds **0** `Inventory.*` claims): get → 200;
+   `send` without a supplier → **400 `PurchaseOrder.SupplierRequired`** «اختر المورّد قبل إرسال أمر الشراء.»; header
+   with VEN-B → 204; `send` → 204; a receipt linked to the PO with C 4 confirmed → psql `Status 3
+   (PartiallyReceived)`; a second with C 6 → psql `4 (Received) | 10.000 | 10.000`; both `PurchaseOrderReceived`
+   outbox rows processed (`t | 0` ×2); the kitchen order stayed `7 (AwaitingPurchase)` (D7).
+5. **request-materials:** before the receipts → **409 `Production.MaterialsStillMissing`** with `lines` (C, missing
+   10) in the problem body. After → 200 `KMR_000038`, psql `Status 2 (Submitted)`, order `4 (AwaitingMaterials)`.
+   Then issue from the store and receive (KitchenManager, mode Kitchen) → psql order `KPO_000050 | 5 (Ready)` →
+   produce 204 → psql plan `KPL_000031 | 3 (Closed)`.
+6. **KW release on a normal plan** (MP ×50, C missing 5): release → 200 `materialRequestId null`,
+   `purchaseOrderId 01a0e545-ec16-…`; psql `order 7 | PO Source 3 (KitchenPlanRelease) | Status 1 | line 5.000`.
+7. **Idempotency:** the `KitchenPurchaseRequested` outbox row for proof 6 re-queued (`processed_utc = null`, update
+   only) → re-processed; psql before `1 PO | 1 line | 1 inbox row`, after `1 | 1`, outbox `attempts 0` (processed
+   without error - the inbox dedupe skipped the handler).
+- **Overview:** `GET /api/inventory/kitchen-stores/overview?kitchenId=…` (KitchenManager) → KPROOF-KSTORE
+  `openPurchaseOrders: 1` (proof 6's Draft PO), `ordersAwaitingPurchase: 1`.
+
+### Gates
+
+- `dotnet build Ams.Modular.slnx -warnaserror` → Build succeeded, 0 errors; `dotnet format --verify-no-changes` → clean.
+- Catalog **157** (unchanged by KS-A2). Role claims (psql): Admin 157, Cook 24, Employee 3, HR 27,
+  InventoryManager 76, KitchenManager 41, Manager 7, Storekeeper 39 - equal to C3's KS column.
+- `\dt kit.*` = **25**; inv = 28.
+- Fresh DB `ams_modular_ks2_fresh`: six idempotent scripts in SchemaOrder, second instance on :5281 with the
+  connection-string override, `/health` 200, forced admin change 204, catalog **157**, same role counts, kit 25 /
+  inv 28; instance stopped, **database kept**.
+- No test projects. Staged diff grepped for the values of `AMS_ADMIN_PASSWORD` and `AMS_SEED_ADMIN_PASSWORD` → 0 hits.
+
+### Blocked
+
+- None.

@@ -154,6 +154,7 @@ internal sealed class ProduceProductionOrderHandler(KitchenDbContext db, IKitche
         bool isPartiallyValued = unvaluedQty > 0;
 
         var mealBatch = MealBatch.Create(order.KitchenId, order.MealId, order.Id, now, useByUtc, producedQty, unitCost, isPartiallyValued);
+        mealBatch.CopySponsor(order.SponsorSupplierId); // KS-A2 (P2)
         db.MealBatches.Add(mealBatch);
 
         MealLedgerWriter.Record(db, mealBatch.Id, producedQty, MealTransactionType.Produced, now, nameof(ProductionOrder), order.Id, employeeId);

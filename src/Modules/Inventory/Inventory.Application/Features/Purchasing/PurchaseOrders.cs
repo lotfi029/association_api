@@ -1,0 +1,456 @@
+using BuildingBlocks;
+using BuildingBlocks.Messaging;
+using FluentValidation;
+using Inventory.Contracts;
+using Inventory.Contracts.Purchasing;
+using Inventory.Domain.Enums;
+using Inventory.Domain.Errors;
+using Inventory.Domain.Purchasing;
+using Inventory.Infrastructure;
+using Inventory.Infrastructure.Access;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+using Suppliers.Contracts;
+
+namespace Inventory.Application.Features.Purchasing;
+
+// KS-A2 (P8): purchase orders - quantities only (D4). Reads are gated Inventory.PurchaseOrders.View OR
+// Kitchen.Store.View, writes .Manage OR Kitchen.Store.Operate (at the endpoint); the warehouse scope guard
+// does the real restriction - the kitchen side only ever reaches kitchen stores in its scope, and only in
+// the modes that allow it (KS-A1 S7).
+
+internal static class PurchaseOrderReads
+{
+    public static async Task<Dictionary<Guid, string>> SupplierNamesAsync(ISupplierDirectory suppliers, IEnumerable<Guid?> ids, CancellationToken ct)
+    {
+        Guid[] distinct = [.. ids.Where(i => i is not null).Select(i => i!.Value).Distinct()];
+        return distinct.Length == 0 ? [] : (await suppliers.GetAsync(distinct, ct)).ToDictionary(s => s.Id, s => s.NameAr);
+    }
+
+    public static async Task<bool> SupplierIsActiveAsync(ISupplierDirectory suppliers, Guid supplierId, CancellationToken ct)
+    {
+        IReadOnlyList<SupplierRef> found = await suppliers.GetAsync([supplierId], ct);
+        return found.Count > 0 && found[0].IsActive;
+    }
+}
+
+internal sealed class GetPurchaseOrdersValidator : AbstractValidator<GetPurchaseOrdersQuery>
+{
+    public GetPurchaseOrdersValidator()
+    {
+        RuleFor(q => q.Status).Must(s => EnumInput.TryParseDefined<PurchaseOrderStatus>(s, out _)).When(q => q.Status is not null)
+            .WithMessage("حالة أمر الشراء غير صالحة.");
+        RuleFor(q => q.Source).Must(s => EnumInput.TryParseDefined<PurchaseOrderSource>(s, out _)).When(q => q.Source is not null)
+            .WithMessage("مصدر أمر الشراء غير صالح.");
+        RuleFor(q => q.Kind).Must(WarehouseKinds.IsValid).WithMessage(WarehouseKinds.InvalidMessage);
+    }
+}
+
+internal sealed class GetPurchaseOrdersHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory suppliers)
+    : IQueryHandler<GetPurchaseOrdersQuery, IReadOnlyList<PurchaseOrderSummary>>
+{
+    public async Task<Result<IReadOnlyList<PurchaseOrderSummary>>> HandleAsync(GetPurchaseOrdersQuery query, CancellationToken ct = default)
+    {
+        IQueryable<PurchaseOrder> orders = db.PurchaseOrders.ApplyWarehouseScope(warehouseContext);
+        if (query.WarehouseId is { } warehouseId)
+        {
+            orders = orders.Where(p => p.WarehouseId == warehouseId);
+        }
+        else if (query.Kind is not null && WarehouseScopeExtensions.KindIds(null, query.Kind, db.Warehouses) is { } kindIds)
+        {
+            orders = orders.Where(p => kindIds.Contains(p.WarehouseId));
+        }
+
+        if (query.Status is not null && EnumInput.TryParseDefined(query.Status, out PurchaseOrderStatus status))
+        {
+            orders = orders.Where(p => p.Status == status);
+        }
+
+        if (query.Source is not null && EnumInput.TryParseDefined(query.Source, out PurchaseOrderSource source))
+        {
+            orders = orders.Where(p => p.Source == source);
+        }
+
+        if (query.SupplierId is { } supplierId)
+        {
+            orders = orders.Where(p => p.SupplierId == supplierId);
+        }
+
+        if (query.KitchenId is { } kitchenId)
+        {
+            orders = orders.Where(p => p.SourceKitchenId == kitchenId || db.Warehouses.Any(w => w.Id == p.WarehouseId && w.KitchenId == kitchenId));
+        }
+
+        var rows = await orders
+            .OrderByDescending(p => p.Number).ThenBy(p => p.Id)
+            .Select(p => new
+            {
+                p.Id,
+                p.Number,
+                p.WarehouseId,
+                p.SupplierId,
+                p.Source,
+                p.Status,
+                p.SourceKitchenId,
+                p.CreatedAtUtc,
+                WarehouseNameAr = db.Warehouses.Where(w => w.Id == p.WarehouseId).Select(w => w.NameAr).FirstOrDefault(),
+                StoreKitchenId = db.Warehouses.Where(w => w.Id == p.WarehouseId).Select(w => w.KitchenId).FirstOrDefault(),
+                LineCount = db.PurchaseOrderLines.Count(l => l.PurchaseOrderId == p.Id),
+                Ordered = db.PurchaseOrderLines.Where(l => l.PurchaseOrderId == p.Id).Sum(l => (decimal?)l.Quantity) ?? 0,
+                Received = db.PurchaseOrderLines.Where(l => l.PurchaseOrderId == p.Id).Sum(l => (decimal?)l.ReceivedQuantity) ?? 0,
+            })
+            .ToListAsync(ct);
+
+        Dictionary<Guid, string> supplierNames = await PurchaseOrderReads.SupplierNamesAsync(suppliers, rows.Select(r => r.SupplierId), ct);
+        List<PurchaseOrderSummary> items =
+        [
+            .. rows.Select(r => new PurchaseOrderSummary(
+                r.Id, r.Number, r.WarehouseId, r.WarehouseNameAr, r.StoreKitchenId ?? r.SourceKitchenId, r.SupplierId,
+                r.SupplierId is { } s ? supplierNames.GetValueOrDefault(s) : null, r.Source.ToString(), r.Status.ToString(),
+                r.LineCount, r.Ordered, r.Received, r.CreatedAtUtc)),
+        ];
+
+        return Result.Success<IReadOnlyList<PurchaseOrderSummary>>(items);
+    }
+}
+
+internal sealed class GetPurchaseOrderHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory suppliers)
+    : IQueryHandler<GetPurchaseOrderQuery, PurchaseOrderDetail>
+{
+    public async Task<Result<PurchaseOrderDetail>> HandleAsync(GetPurchaseOrderQuery query, CancellationToken ct = default)
+    {
+        PurchaseOrder? order = await db.PurchaseOrders.AsNoTracking().FirstOrDefaultAsync(p => p.Id == query.Id, ct);
+        if (order is null)
+        {
+            return Result.Failure<PurchaseOrderDetail>(PurchaseOrderErrors.NotFound);
+        }
+
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, order.WarehouseId, ct);
+        if (scope.IsFailure)
+        {
+            return Result.Failure<PurchaseOrderDetail>(PurchaseOrderErrors.NotFound);
+        }
+
+        var warehouse = await db.Warehouses.Where(w => w.Id == order.WarehouseId).Select(w => new { w.NameAr, w.KitchenId }).FirstAsync(ct);
+        List<PurchaseOrderLineDetail> lines = await db.PurchaseOrderLines
+            .Where(l => l.PurchaseOrderId == order.Id)
+            .OrderBy(l => l.CreatedAtUtc).ThenBy(l => l.Id)
+            .Select(l => new PurchaseOrderLineDetail(
+                l.Id, l.ProductId, db.Products.Where(p => p.Id == l.ProductId).Select(p => p.NameAr).FirstOrDefault(), l.Quantity, l.ReceivedQuantity, l.Notes))
+            .ToListAsync(ct);
+        Dictionary<Guid, string> supplierNames = await PurchaseOrderReads.SupplierNamesAsync(suppliers, [order.SupplierId], ct);
+
+        return Result.Success(new PurchaseOrderDetail(
+            order.Id, order.Number, order.WarehouseId, warehouse.NameAr, warehouse.KitchenId ?? order.SourceKitchenId, order.SupplierId,
+            order.SupplierId is { } s ? supplierNames.GetValueOrDefault(s) : null, order.Source.ToString(), order.Status.ToString(),
+            order.SourceKitchenId, order.SourceProductionOrderId, order.SourcePlanId, order.SourceMealId, order.Servings, order.Notes,
+            order.CancelReason, order.CreatedAtUtc, order.SentAtUtc, lines));
+    }
+}
+
+internal sealed class CreatePurchaseOrderValidator : AbstractValidator<CreatePurchaseOrderCommand>
+{
+    public CreatePurchaseOrderValidator()
+    {
+        RuleFor(c => c.WarehouseId).NotEmpty();
+        RuleFor(c => c.Notes).MaximumLength(500);
+    }
+}
+
+/// <summary>A manual purchase order (Draft, <c>PO_</c> numbering).</summary>
+internal sealed class CreatePurchaseOrderHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, ISupplierDirectory suppliers)
+    : ICommandHandler<CreatePurchaseOrderCommand, Guid>
+{
+    public async Task<Result<Guid>> HandleAsync(CreatePurchaseOrderCommand command, CancellationToken ct = default)
+    {
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, command.WarehouseId, ct);
+        if (scope.IsFailure)
+        {
+            return Result.Failure<Guid>(scope.Error);
+        }
+
+        if (command.SupplierId is { } supplierId && !await PurchaseOrderReads.SupplierIsActiveAsync(suppliers, supplierId, ct))
+        {
+            return Result.Failure<Guid>(PurchaseOrderErrors.SupplierNotFound);
+        }
+
+        string number = await DocumentNumbering.NextAsync(db, "po_number_seq", "PO", 6, ct);
+        var order = PurchaseOrder.Create(
+            Guid.CreateVersion7(), number, command.WarehouseId, command.SupplierId, PurchaseOrderSource.Manual,
+            null, null, null, null, null, command.Notes, Guid.Parse(currentUser.UserId!));
+        db.PurchaseOrders.Add(order);
+        await db.SaveChangesAsync(ct);
+        return Result.Success(order.Id);
+    }
+}
+
+internal sealed class UpdatePurchaseOrderHeaderValidator : AbstractValidator<UpdatePurchaseOrderHeaderCommand>
+{
+    public UpdatePurchaseOrderHeaderValidator()
+    {
+        RuleFor(c => c.Id).NotEmpty();
+        RuleFor(c => c.WarehouseId).NotEmpty();
+        RuleFor(c => c.Notes).MaximumLength(500);
+    }
+}
+
+/// <summary>Draft only (409 <c>PurchaseOrder.NotEditable</c>) - typically to pick the supplier before
+/// sending. A warehouse change is scope-checked on both warehouses.</summary>
+internal sealed class UpdatePurchaseOrderHeaderHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory suppliers)
+    : ICommandHandler<UpdatePurchaseOrderHeaderCommand>
+{
+    public async Task<Result> HandleAsync(UpdatePurchaseOrderHeaderCommand command, CancellationToken ct = default)
+    {
+        PurchaseOrder? order = await db.PurchaseOrders.FirstOrDefaultAsync(p => p.Id == command.Id, ct);
+        if (order is null)
+        {
+            return Result.Failure(PurchaseOrderErrors.NotFound);
+        }
+
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, order.WarehouseId, ct);
+        if (scope.IsFailure)
+        {
+            return scope;
+        }
+
+        if (order.Status != PurchaseOrderStatus.Draft)
+        {
+            return Result.Failure(PurchaseOrderErrors.NotEditable);
+        }
+
+        if (command.WarehouseId != order.WarehouseId)
+        {
+            Result newScope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, command.WarehouseId, ct);
+            if (newScope.IsFailure)
+            {
+                return newScope;
+            }
+        }
+
+        if (command.SupplierId is { } supplierId && !await PurchaseOrderReads.SupplierIsActiveAsync(suppliers, supplierId, ct))
+        {
+            return Result.Failure(PurchaseOrderErrors.SupplierNotFound);
+        }
+
+        order.UpdateHeader(command.WarehouseId, command.SupplierId, command.Notes);
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}
+
+internal sealed class AddPurchaseOrderLineValidator : AbstractValidator<AddPurchaseOrderLineCommand>
+{
+    public AddPurchaseOrderLineValidator()
+    {
+        RuleFor(c => c.PurchaseOrderId).NotEmpty();
+        RuleFor(c => c.ProductId).NotEmpty();
+        RuleFor(c => c.Quantity).GreaterThan(0);
+        RuleFor(c => c.Notes).MaximumLength(500);
+    }
+}
+
+internal sealed class AddPurchaseOrderLineHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
+    : ICommandHandler<AddPurchaseOrderLineCommand, Guid>
+{
+    public async Task<Result<Guid>> HandleAsync(AddPurchaseOrderLineCommand command, CancellationToken ct = default)
+    {
+        PurchaseOrder? order = await db.PurchaseOrders.FirstOrDefaultAsync(p => p.Id == command.PurchaseOrderId, ct);
+        if (order is null)
+        {
+            return Result.Failure<Guid>(PurchaseOrderErrors.NotFound);
+        }
+
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, order.WarehouseId, ct);
+        if (scope.IsFailure)
+        {
+            return Result.Failure<Guid>(scope.Error);
+        }
+
+        if (order.Status != PurchaseOrderStatus.Draft)
+        {
+            return Result.Failure<Guid>(PurchaseOrderErrors.NotEditable);
+        }
+
+        if (!await db.Products.AnyAsync(p => p.Id == command.ProductId, ct))
+        {
+            return Result.Failure<Guid>(PurchaseOrderErrors.ProductNotFound);
+        }
+
+        if (await db.PurchaseOrderLines.AnyAsync(l => l.PurchaseOrderId == order.Id && l.ProductId == command.ProductId, ct))
+        {
+            return Result.Failure<Guid>(PurchaseOrderErrors.DuplicateProduct);
+        }
+
+        var line = PurchaseOrderLine.Create(order.Id, command.ProductId, command.Quantity, command.Notes);
+        db.PurchaseOrderLines.Add(line);
+        order.MarkLinesChanged();
+        await db.SaveChangesAsync(ct);
+        return Result.Success(line.Id);
+    }
+}
+
+internal sealed class UpdatePurchaseOrderLineValidator : AbstractValidator<UpdatePurchaseOrderLineCommand>
+{
+    public UpdatePurchaseOrderLineValidator()
+    {
+        RuleFor(c => c.LineId).NotEmpty();
+        RuleFor(c => c.Quantity).GreaterThan(0);
+        RuleFor(c => c.Notes).MaximumLength(500);
+    }
+}
+
+internal sealed class UpdatePurchaseOrderLineHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
+    : ICommandHandler<UpdatePurchaseOrderLineCommand>
+{
+    public async Task<Result> HandleAsync(UpdatePurchaseOrderLineCommand command, CancellationToken ct = default)
+    {
+        PurchaseOrderLine? line = await db.PurchaseOrderLines.FirstOrDefaultAsync(l => l.Id == command.LineId, ct);
+        if (line is null)
+        {
+            return Result.Failure(PurchaseOrderErrors.LineNotFound);
+        }
+
+        PurchaseOrder order = await db.PurchaseOrders.FirstAsync(p => p.Id == line.PurchaseOrderId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, order.WarehouseId, ct);
+        if (scope.IsFailure)
+        {
+            return scope;
+        }
+
+        if (order.Status != PurchaseOrderStatus.Draft)
+        {
+            return Result.Failure(PurchaseOrderErrors.NotEditable);
+        }
+
+        line.Update(command.Quantity, command.Notes);
+        order.MarkLinesChanged();
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}
+
+internal sealed class RemovePurchaseOrderLineValidator : AbstractValidator<RemovePurchaseOrderLineCommand>
+{
+    public RemovePurchaseOrderLineValidator() => RuleFor(c => c.LineId).NotEmpty();
+}
+
+/// <summary>A Draft PO line is removed outright - the same BR-007 exception as a Draft receipt line
+/// (nothing has been ordered or received yet).</summary>
+internal sealed class RemovePurchaseOrderLineHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
+    : ICommandHandler<RemovePurchaseOrderLineCommand>
+{
+    public async Task<Result> HandleAsync(RemovePurchaseOrderLineCommand command, CancellationToken ct = default)
+    {
+        PurchaseOrderLine? line = await db.PurchaseOrderLines.FirstOrDefaultAsync(l => l.Id == command.LineId, ct);
+        if (line is null)
+        {
+            return Result.Failure(PurchaseOrderErrors.LineNotFound);
+        }
+
+        PurchaseOrder order = await db.PurchaseOrders.FirstAsync(p => p.Id == line.PurchaseOrderId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, order.WarehouseId, ct);
+        if (scope.IsFailure)
+        {
+            return scope;
+        }
+
+        if (order.Status != PurchaseOrderStatus.Draft)
+        {
+            return Result.Failure(PurchaseOrderErrors.NotEditable);
+        }
+
+        db.PurchaseOrderLines.Remove(line);
+        order.MarkLinesChanged();
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}
+
+internal sealed class SendPurchaseOrderValidator : AbstractValidator<SendPurchaseOrderCommand>
+{
+    public SendPurchaseOrderValidator() => RuleFor(c => c.Id).NotEmpty();
+}
+
+/// <summary>Draft → Sent. A supplier is required (400 <c>PurchaseOrder.SupplierRequired</c>), and at least
+/// one line.</summary>
+internal sealed class SendPurchaseOrderHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider)
+    : ICommandHandler<SendPurchaseOrderCommand>
+{
+    public async Task<Result> HandleAsync(SendPurchaseOrderCommand command, CancellationToken ct = default)
+    {
+        PurchaseOrder? order = await db.PurchaseOrders.FirstOrDefaultAsync(p => p.Id == command.Id, ct);
+        if (order is null)
+        {
+            return Result.Failure(PurchaseOrderErrors.NotFound);
+        }
+
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, order.WarehouseId, ct);
+        if (scope.IsFailure)
+        {
+            return scope;
+        }
+
+        if (order.Status != PurchaseOrderStatus.Draft)
+        {
+            return Result.Failure(PurchaseOrderErrors.NotEditable);
+        }
+
+        if (order.SupplierId is null)
+        {
+            return Result.Failure(PurchaseOrderErrors.SupplierRequired);
+        }
+
+        if (!await db.PurchaseOrderLines.AnyAsync(l => l.PurchaseOrderId == order.Id, ct))
+        {
+            return Result.Failure(PurchaseOrderErrors.NoLines);
+        }
+
+        order.Send(Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime);
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}
+
+internal sealed class CancelPurchaseOrderValidator : AbstractValidator<CancelPurchaseOrderCommand>
+{
+    public CancelPurchaseOrderValidator()
+    {
+        RuleFor(c => c.Id).NotEmpty();
+        RuleFor(c => c.Reason).NotEmpty().MaximumLength(500).WithMessage("سبب الإلغاء مطلوب.");
+    }
+}
+
+/// <summary>Draft or Sent, with a reason. A PO with any non-cancelled receipt → 409
+/// <c>PurchaseOrder.HasReceipts</c>.</summary>
+internal sealed class CancelPurchaseOrderHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
+    : ICommandHandler<CancelPurchaseOrderCommand>
+{
+    public async Task<Result> HandleAsync(CancelPurchaseOrderCommand command, CancellationToken ct = default)
+    {
+        PurchaseOrder? order = await db.PurchaseOrders.FirstOrDefaultAsync(p => p.Id == command.Id, ct);
+        if (order is null)
+        {
+            return Result.Failure(PurchaseOrderErrors.NotFound);
+        }
+
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, order.WarehouseId, ct);
+        if (scope.IsFailure)
+        {
+            return scope;
+        }
+
+        if (await db.StockReceipts.ApplyWarehouseScope(warehouseContext).AnyAsync(r => r.PurchaseOrderId == order.Id && r.Status != ReceiptStatus.Cancelled, ct))
+        {
+            return Result.Failure(PurchaseOrderErrors.HasReceipts);
+        }
+
+        if (order.Status is not (PurchaseOrderStatus.Draft or PurchaseOrderStatus.Sent))
+        {
+            return Result.Failure(PurchaseOrderErrors.NotEditable);
+        }
+
+        order.Cancel(command.Reason);
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}

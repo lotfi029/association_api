@@ -38,6 +38,11 @@ internal static class ReceivingErrors
         "Receipt.AlreadyMovedOn", "Some of this receipt's stock has already moved on; cancellation is not possible. Use a stock adjustment instead.");
 
     public static readonly Error SupplierNotFound = Error.BadRequest("Receipt.SupplierNotFound", "Supplier was not found.");
+
+    /// <summary>KS-A2 (P9): the linked purchase order must be Sent or PartiallyReceived, in the same
+    /// warehouse and from the same supplier.</summary>
+    public static readonly Error PurchaseOrderMismatch = Error.Conflict(
+        "Receipt.PurchaseOrderMismatch", "The purchase order is not open for receiving, or its warehouse or supplier differs.");
     public static readonly Error ContributionKindNotFound = Error.BadRequest("Receipt.ContributionKindNotFound", "Contribution kind was not found.");
     public static readonly Error ProductNotFound = Error.BadRequest("Receipt.ProductNotFound", "Product was not found.");
 }

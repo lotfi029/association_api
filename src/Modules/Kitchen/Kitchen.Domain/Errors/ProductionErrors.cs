@@ -18,6 +18,21 @@ internal static class ProductionErrors
     public static readonly Error NotRejected = Error.Conflict(
         "Production.NotRejected", "There are no orders whose materials were rejected or that are waiting without a request.");
 
+    /// <summary>KS-A2 (P14): request-materials is for an order waiting for its purchase only.</summary>
+    public static readonly Error NotAwaitingPurchase = Error.Conflict(
+        "Production.NotAwaitingPurchase", "This production order is not waiting for a purchase.");
+
+    /// <summary>KS-A2 (P13): the kitchen has several active stores - say which one buys.</summary>
+    public static readonly Error StoreRequired = Error.BadRequest(
+        "Production.StoreRequired", "Choose the kitchen store the purchase is for.");
+
+    /// <summary>KS-A2 (P14): something is still missing; the missing lines are in the problem's
+    /// <c>lines</c> member. The message is fixed text (resx); the numbers travel as data.</summary>
+    public static Error MaterialsStillMissing(IReadOnlyList<object> lines) =>
+        Error.Conflict("Production.MaterialsStillMissing", "Some ingredients are still missing from the kitchen and its store.")
+        with
+        { Extensions = new Dictionary<string, object?> { ["lines"] = lines } };
+
     /// <summary>KW-A: a readiness transition on an order that is not AwaitingMaterials.</summary>
     public static readonly Error NotAwaitingMaterials = Error.Conflict(
         "Production.NotAwaitingMaterials", "This production order is not awaiting materials.");

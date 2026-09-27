@@ -49,9 +49,33 @@ internal sealed class ProductionOrder : Entity, IAuditable
     /// "no-request group" of <c>ProductionReadinessService</c>).</summary>
     public Guid? MaterialRequestId { get; private set; }
 
-    /// <summary>KW-A: the four states an order can still be edited or cancelled in.</summary>
+    /// <summary>KS-A2 (P2): copied from the meal when the order is created (plan release, manual,
+    /// production request), overridable on create and while the order is open.</summary>
+    public Guid? SponsorSupplierId { get; private set; }
+
+    public void SetSponsor(Guid? sponsorSupplierId) => SponsorSupplierId = sponsorSupplierId;
+
+    /// <summary>KS-A2 (P11): the purchase order raised for this order's missing ingredients (a
+    /// pre-assigned id - the PO is created by Inventory from the kitchen's event).</summary>
+    public Guid? PurchaseOrderId { get; private set; }
+
+    /// <summary>KW-A: the states an order can still be edited or cancelled in (KS-A2 adds
+    /// AwaitingPurchase).</summary>
     public bool IsOpen => Status is ProductionOrderStatus.Draft or ProductionOrderStatus.AwaitingMaterials
-        or ProductionOrderStatus.Ready or ProductionOrderStatus.MaterialsRejected;
+        or ProductionOrderStatus.Ready or ProductionOrderStatus.MaterialsRejected or ProductionOrderStatus.AwaitingPurchase;
+
+    /// <summary>KS-A2 (P11/P13): from Draft - something is missing, a purchase order was raised.</summary>
+    public Result AwaitPurchase(Guid purchaseOrderId)
+    {
+        if (Status != ProductionOrderStatus.Draft)
+        {
+            return Result.Failure(ProductionErrors.NotDraft);
+        }
+
+        Status = ProductionOrderStatus.AwaitingPurchase;
+        PurchaseOrderId = purchaseOrderId;
+        return Result.Success();
+    }
 
     /// <summary>KW-A (K7): a manual Draft order, or a plan order whose materials are in.</summary>
     public bool CanProduce => Status is ProductionOrderStatus.Draft or ProductionOrderStatus.Ready;
@@ -97,7 +121,8 @@ internal sealed class ProductionOrder : Entity, IAuditable
     /// the order then waits on kitchen stock alone.</summary>
     public Result AwaitMaterials(Guid? materialRequestId)
     {
-        if (Status != ProductionOrderStatus.Draft)
+        // KS-A2 (P14): also from AwaitingPurchase - once the purchase is in, the materials are requested.
+        if (Status is not (ProductionOrderStatus.Draft or ProductionOrderStatus.AwaitingPurchase))
         {
             return Result.Failure(ProductionErrors.NotDraft);
         }

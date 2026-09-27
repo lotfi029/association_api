@@ -45,6 +45,12 @@ internal sealed class ProductionOrderConfiguration : IEntityTypeConfiguration<Pr
         builder.HasOne<MaterialRequest>().WithMany().HasForeignKey(o => o.MaterialRequestId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(o => o.MaterialRequestId);
 
+        // KS-A2 (P4): the sponsor - a bare Guid (the supplier lives in `sup`, no cross-schema FK).
+        builder.HasIndex(o => o.SponsorSupplierId);
+
+        // KS-A2 (P11): the pre-assigned purchase-order id - a bare Guid (the PO lives in `inv`).
+        builder.HasIndex(o => o.PurchaseOrderId);
+
         builder.Property<uint>("xmin").IsRowVersion();
     }
 }

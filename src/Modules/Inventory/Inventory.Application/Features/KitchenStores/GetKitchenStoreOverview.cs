@@ -24,7 +24,8 @@ namespace Inventory.Application.Features.KitchenStores;
 /// write guard's own rule for the live <c>KitchenStoreManagedFrom</c> mode.
 /// </summary>
 internal sealed class GetKitchenStoreOverviewHandler(
-    InventoryDbContext db, IWarehouseContext warehouseContext, IKitchenDirectory kitchens, IKitchenRequestReader requests, TimeProvider timeProvider)
+    InventoryDbContext db, IWarehouseContext warehouseContext, IKitchenDirectory kitchens, IKitchenRequestReader requests,
+    IKitchenProductionReader production, TimeProvider timeProvider)
     : IQueryHandler<GetKitchenStoreOverviewQuery, KitchenStoreOverview>
 {
     public async Task<Result<KitchenStoreOverview>> HandleAsync(GetKitchenStoreOverviewQuery query, CancellationToken ct = default)
@@ -68,6 +69,14 @@ internal sealed class GetKitchenStoreOverviewHandler(
             .Select(g => new { WarehouseId = g.Key, Last = g.Max(r => r.ReceiptDate) })
             .ToDictionaryAsync(x => x.WarehouseId, x => x.Last, ct);
 
+
+        // KS-A2: open purchase orders per store, and the kitchen orders still waiting for them.
+        var purchaseOrders = await db.PurchaseOrders.ApplyWarehouseScope(warehouseContext)
+            .Where(p => storeIds.Contains(p.WarehouseId)
+                && (p.Status == PurchaseOrderStatus.Draft || p.Status == PurchaseOrderStatus.Sent || p.Status == PurchaseOrderStatus.PartiallyReceived))
+            .Select(p => new { p.Id, p.WarehouseId })
+            .ToListAsync(ct);
+        IReadOnlyDictionary<Guid, int> awaitingByPo = await production.CountAwaitingPurchaseAsync([.. purchaseOrders.Select(p => p.Id)], ct);
         Guid[] kitchenIds = [.. stores.Select(s => s.KitchenId).Distinct()];
         Dictionary<Guid, string> kitchenNames = kitchenIds.Length == 0
             ? []
@@ -94,8 +103,8 @@ internal sealed class GetKitchenStoreOverviewHandler(
                 rows.Count(r => r.ExpiryDate is { } e && e >= today && e <= horizon),
                 rows.Count(r => r.ExpiryDate is { } e && e < today),
                 openRequests.GetValueOrDefault(store.KitchenId),
-                0,
-                0,
+                purchaseOrders.Count(p => p.WarehouseId == store.Id),
+                purchaseOrders.Where(p => p.WarehouseId == store.Id).Sum(p => awaitingByPo.GetValueOrDefault(p.Id)),
                 lastReceipt.TryGetValue(store.Id, out DateOnly last) ? last : null,
                 inventorySide && mode is KitchenStoreManagedFrom.Inventory or KitchenStoreManagedFrom.Both,
                 kitchenSide && mode is KitchenStoreManagedFrom.Kitchen or KitchenStoreManagedFrom.Both));

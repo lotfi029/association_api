@@ -13,4 +13,8 @@ internal enum ProductionOrderStatus : byte
     AwaitingMaterials = 4,
     Ready = 5,
     MaterialsRejected = 6,
+
+    /// <summary>KS-A2 (P11/D7): an ingredient is missing from the kitchen and its store - a purchase
+    /// order was raised; the order waits for the purchase before its materials are requested.</summary>
+    AwaitingPurchase = 7,
 }

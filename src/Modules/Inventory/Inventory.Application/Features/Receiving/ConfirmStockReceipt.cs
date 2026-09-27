@@ -113,6 +113,17 @@ internal sealed class ConfirmStockReceiptHandler(InventoryDbContext db, IWarehou
         // this handler's.
         db.Outbox().Enqueue(new StockReceived(Guid.CreateVersion7(), timeProvider.GetUtcNow(), receipt.Id, receipt.WarehouseId, receipt.SupplierId, receipt.ContributionKindId));
 
+        // KS-A2 (P9): a receipt against a purchase order counts towards it, in this same transaction,
+        // and the PO's progress is published (the kitchen's top-up reacts to a full receipt - SE-A2).
+        if (await Features.Purchasing.PurchaseOrderReceiving.ApplyAsync(db, receipt, items, +1, ct) is { } purchaseOrder)
+        {
+            Guid? kitchenId = await db.Warehouses.Where(w => w.Id == purchaseOrder.WarehouseId).Select(w => w.KitchenId).FirstOrDefaultAsync(ct)
+                ?? purchaseOrder.SourceKitchenId;
+            db.Outbox().Enqueue(new PurchaseOrderReceived(
+                Guid.CreateVersion7(), timeProvider.GetUtcNow(), purchaseOrder.Id, purchaseOrder.WarehouseId, kitchenId,
+                purchaseOrder.SourceProductionOrderId, purchaseOrder.Status == PurchaseOrderStatus.Received));
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

@@ -81,6 +81,12 @@ internal static class WarehouseScopeExtensions
     // an explicit id narrows further within it, never around it) - never a substitute for it.
     // Written once here, applied at every endpoint, rather than re-implemented per handler.
 
+    /// <summary>KS-A2 (P8): purchase orders are narrowed by their warehouse like every other document.</summary>
+    public static IQueryable<Domain.Purchasing.PurchaseOrder> ApplyWarehouseScope(this IQueryable<Domain.Purchasing.PurchaseOrder> query, IWarehouseContext warehouseContext) =>
+        warehouseContext.HasAllWarehouses
+            ? query
+            : query.Where(p => warehouseContext.ScopedWarehouseIds.Contains(p.WarehouseId));
+
     public static IQueryable<Stock> ApplyWarehouseFilter(this IQueryable<Stock> query, Guid? warehouseId) =>
         warehouseId is null ? query : query.Where(s => s.WarehouseId == warehouseId);
 

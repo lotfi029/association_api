@@ -16,7 +16,7 @@ internal sealed class GetMealValidator : AbstractValidator<GetMealQuery>
 
 /// <summary>Kitchen.Meals.View - H9/N9's own by-id precedent (a GetById beyond the plan's literal
 /// text, matching this project's own established convention for a lookup-shaped entity).</summary>
-internal sealed class GetMealHandler(KitchenDbContext db) : IQueryHandler<GetMealQuery, MealDetail>
+internal sealed class GetMealHandler(KitchenDbContext db, Suppliers.Contracts.ISupplierDirectory suppliers) : IQueryHandler<GetMealQuery, MealDetail>
 {
     public async Task<Result<MealDetail>> HandleAsync(GetMealQuery query, CancellationToken ct = default)
     {
@@ -32,7 +32,9 @@ internal sealed class GetMealHandler(KitchenDbContext db) : IQueryHandler<GetMea
             .Select(r => new RecipeIngredientItem(r.Id, r.ProductId, r.QuantityPerYield))
             .ToListAsync(ct);
 
+        Dictionary<Guid, string> names = await Sponsors.NamesAsync(suppliers, [meal.SponsorSupplierId], ct);
         return Result.Success(new MealDetail(
-            meal.Id, meal.Code, meal.NameAr, meal.NameEn, meal.YieldServings, meal.ShelfLifeHours, meal.IsActive, ingredients));
+            meal.Id, meal.Code, meal.NameAr, meal.NameEn, meal.YieldServings, meal.ShelfLifeHours, meal.IsActive, ingredients,
+            meal.SponsorSupplierId, Sponsors.Name(names, meal.SponsorSupplierId)));
     }
 }
