@@ -4,14 +4,18 @@ namespace Kitchen.Contracts.Production;
 
 public sealed record ProductionOrderLineDetail(Guid Id, Guid ProductId, decimal PlannedQty, decimal ActualQty);
 
-public sealed record ProductionOrderSummary(Guid Id, string Number, Guid KitchenId, Guid MealId, int Servings, DateOnly? ProductionDate, string Status);
+/// <summary>KW-A (K8): <see cref="MaterialRequestId"/>/<see cref="MaterialRequestNumber"/> appended.</summary>
+public sealed record ProductionOrderSummary(
+    Guid Id, string Number, Guid KitchenId, Guid MealId, int Servings, DateOnly? ProductionDate, string Status,
+    Guid? MaterialRequestId = null, string? MaterialRequestNumber = null);
 
 /// <summary><see cref="MealBatchId"/> is KFIX-1/F2 - additive, appended last. Null for an order
 /// that hasn't been Produced yet; at most one batch per order (K1's own unique
 /// <c>MealBatches.ProductionOrderId</c>).</summary>
 public sealed record ProductionOrderDetail(
     Guid Id, string Number, Guid KitchenId, Guid MealId, Guid? PlanLineId, int Servings, DateOnly? ProductionDate, string Status,
-    decimal TotalCost, decimal ValuedQty, decimal UnvaluedQty, IReadOnlyList<ProductionOrderLineDetail> Lines, Guid? MealBatchId);
+    decimal TotalCost, decimal ValuedQty, decimal UnvaluedQty, IReadOnlyList<ProductionOrderLineDetail> Lines, Guid? MealBatchId,
+    Guid? MaterialRequestId = null, string? MaterialRequestNumber = null);
 
 public sealed record GetProductionOrdersQuery(Guid? KitchenId, string? Status) : IQuery<IReadOnlyList<ProductionOrderSummary>>;
 
@@ -26,3 +30,8 @@ public sealed record UpdateProductionOrderLineQuantityCommand(Guid LineId, decim
 public sealed record CancelProductionOrderCommand(Guid Id) : ICommand;
 
 public sealed record ProduceProductionOrderCommand(Guid Id) : ICommand;
+
+/// <summary>KW-A (K6, R2): exactly one of <see cref="MaterialRequestId"/> (a Rejected request's
+/// MaterialsRejected orders) or <see cref="PlanId"/> (the plan's MaterialsRejected orders plus its
+/// AwaitingMaterials orders with no request).</summary>
+public sealed record ReRequestMaterialsCommand(Guid? MaterialRequestId, Guid? PlanId) : ICommand<Planning.ReleasePlanResult>;

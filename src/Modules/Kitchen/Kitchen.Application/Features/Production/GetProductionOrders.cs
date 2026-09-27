@@ -37,9 +37,15 @@ internal sealed class GetProductionOrdersHandler(KitchenDbContext db, IKitchenCo
             orders = orders.Where(o => o.Status == status);
         }
 
+        // KW-A (K8): the request number is resolved per row; the status filter above already
+        // accepts the new statuses (AwaitingMaterials, Ready, MaterialsRejected).
+        IQueryable<Domain.Requests.MaterialRequest> requests = db.MaterialRequests.ApplyKitchenScope(kitchenContext);
         List<ProductionOrderSummary> summaries = await orders
             .OrderByDescending(o => o.Number).ThenBy(o => o.Id)
-            .Select(o => new ProductionOrderSummary(o.Id, o.Number, o.KitchenId, o.MealId, o.Servings, o.ProductionDate, o.Status.ToString()))
+            .Select(o => new ProductionOrderSummary(
+                o.Id, o.Number, o.KitchenId, o.MealId, o.Servings, o.ProductionDate, o.Status.ToString(),
+                o.MaterialRequestId,
+                requests.Where(r => r.Id == o.MaterialRequestId).Select(r => r.Number).FirstOrDefault()))
             .ToListAsync(ct);
 
         return Result.Success<IReadOnlyList<ProductionOrderSummary>>(summaries);
@@ -74,8 +80,13 @@ internal sealed class GetProductionOrderHandler(KitchenDbContext db, IKitchenCon
             .Select(b => (Guid?)b.Id)
             .FirstOrDefaultAsync(ct);
 
+        string? requestNumber = order.MaterialRequestId is { } requestId
+            ? await db.MaterialRequests.Where(r => r.Id == requestId).Select(r => r.Number).FirstOrDefaultAsync(ct)
+            : null;
+
         return Result.Success(new ProductionOrderDetail(
             order.Id, order.Number, order.KitchenId, order.MealId, order.PlanLineId, order.Servings, order.ProductionDate,
-            order.Status.ToString(), order.TotalCost, order.ValuedQty, order.UnvaluedQty, lines, mealBatchId));
+            order.Status.ToString(), order.TotalCost, order.ValuedQty, order.UnvaluedQty, lines, mealBatchId,
+            order.MaterialRequestId, requestNumber));
     }
 }

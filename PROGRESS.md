@@ -7639,3 +7639,112 @@ were unset. The next session (allowlist + env vars set, see `docs/CLOUD-SETUP.md
 - The prompt's env var names in `CLOUD-RUN-PLAN.md` (`AMS_DB_PASSWORD`, `AMS_ADMIN_PASSWORD`,
   `AMS_JWT_KEY`) are not what the app reads; corrected there to `AMS_SEED_ADMIN_PASSWORD` +
   `AMS_TEST_PASSWORD`, JWT key generated per container.
+
+## KW-A - plan release → materials → ready → produce (run locally on kw-a)
+
+Run locally on `kw-a` (from `origin/master` @ `81efed4` - contains `fa917df`, not `118012a`;
+`api-next` was deleted after PR #7, so master is the base). Spec: `KITCHEN-CHAIN-PLAN-REVISED.md` §B
+(13 proofs, R1-R6, S1) over `KW-A-FINAL-PROMPT.md` and `docs/KITCHEN-WORKFLOW-PLAN.md` §2. No new
+permissions. Migration `KWProductionWorkflow` (kit). Backup before it:
+`D:\Freelance\Association\backups\ams_modular_pre_KW-A_2026-09-28.dump` (474,452 bytes).
+
+### Coverage (KITCHEN-WORKFLOW-PLAN §2)
+
+| Item | Status |
+|---|---|
+| K1 statuses AwaitingMaterials 4 / Ready 5 / MaterialsRejected 6 | done |
+| K2 `MaterialRequestId` + `AwaitMaterials(Guid?)`/`MarkReady`/`MarkMaterialsRejected`/`ReawaitMaterials(Guid?)` (all `Result`), `IsOpen`/`CanProduce`; Cancel + line edits in any open state | done |
+| K3 migration `KWProductionWorkflow` (nullable, indexed, FK Restrict → `MaterialRequests`); `has-pending-model-changes` clean | done |
+| K4 `POST /api/production-plans/{id}/release` (Plans.Approve), one transaction; R3 adoption; R6 23505 return | done |
+| K5 `ProductionReadinessService` (flush-first, R1 reservation + group order) at 4 call sites | done - deviated: in Kitchen.Infrastructure, not Application (below) |
+| K6 `POST /api/production-orders/re-request?materialRequestId=` + R2 `?planId=` | done |
+| K7 produce gate `Production.MaterialsNotReceived`; `PlanCompletion.TryCloseAsync` after Produce AND Cancel (R5) | done - deviated: R5 rule read so a cancelled-only line counts as settled (below) |
+| K8 order summary/detail `MaterialRequestId`/`MaterialRequestNumber`; status filter; plan "outputs" | done - deviated: outputs are `OrderId`/`OrderNumber`/`OrderStatus` on `ProductionPlanLineDetail`; the status filter already existed |
+| K9 errors + ar/en resx: `Production.MaterialsNotReceived`, `Production.NotRejected`, `Plan.Closed`, reworded `Production.NotDraft` (+ `Production.NotAwaitingMaterials`, a transition guard) | done |
+| K10 dashboard `ProductionOrdersReady` / `ProductionOrdersAwaitingMaterials` (appended) | done |
+
+`ProductionOrderStatus.Draft` uses before editing (grep): `ProductionOrder.cs` (constructor),
+`CancelProductionOrder`, `ProduceProductionOrder`, `UpdateProductionOrderLineQuantity` - all three
+handlers meant "open"/"producible" and were widened; reports use `!= Cancelled` / `== Produced` and
+were left alone.
+
+### Shared extractions (no duplicated logic)
+- `PlanOrderFactory` - `GenerateProductionOrders`' own loop (meal checks, `KPO_` numbering, ceil-scaled
+  lines). It only builds; the caller adds the rows (so the factory reads only Meals/Recipes - no AMS0002).
+- `PlanShortageCalculator.RequirementsAsync` / `ShortfallAsync` / `InTransitAsync` - the old
+  `GetProductionPlanRequirements` computation and `GenerateShortageRequest`'s in-transit subtraction.
+  An optional `lineIds` narrows it to the target orders' lines (release/re-request); the two old
+  handlers pass null and behave exactly as before.
+- `ShortageRequestFactory` - `KMR_` request + lines, optionally submitted (release, re-request).
+- Rewired: `GenerateProductionOrders`, `GenerateShortageRequest`, `GetProductionPlanRequirements`.
+
+### Live proofs (one node process; KPROOF data; Arabic from `scripts/kproof/*.json`/node)
+
+Setup (idempotent, through the API): `KPROOF-MAIN` warehouse, `KPROOF-مطبخ` kitchen, KPROOF suppliers,
+categories, units, products P01-P06, meal `KPROOF-كشري` (yield 10: P01 2, P02 1, P03 0.25, P05 0.5);
+one Admin receipt stocked KPROOF-MAIN. Users: `kproof.k4manager` (KitchenManager) and `kproof.cook`
+reused; `kproof.storekeeper` (EMP_0022) and `kproof.inventorymanager` created from
+`scripts/kproof/users.json` (the Storekeeper lacks `Kitchen.MaterialRequests.Reject`; InventoryManager
+holds it). Passwords: in-memory temporary, then change-password to the `AMS_SEED_ADMIN_PASSWORD`
+user-secret. Scopes: Storekeeper keeper of KPROOF-MAIN; KitchenManager + Cook staff of KPROOF-مطبخ;
+everyone logged in again after. One batch (10 servings) = X = P01 2, P02 1, P03 0.25, P05 0.5.
+
+| # | Proof | Request → response | psql |
+|---|---|---|---|
+| 1 | Release an Approved plan with a shortfall | `POST /api/production-plans/{A}/release` (KM) → 200 `{"orderIds":[2],"materialRequestId":…,"materialRequestNumber":"KMR_000019"}` | KPO_000025, KPO_000026 status 4 (AwaitingMaterials) on KMR_000019; KMR_000019 status 2 (Submitted) |
+| 2 | Release a Draft plan | plan KPL_000015 status 1 → release → 200 (KMR_000020) | plan status 2 (Approved); KPO_000027/28 status 4 on KMR_000020, request Submitted |
+| 3 | No shortfall → Ready, no request | plan F release → 200 `{"materialRequestId":null,"materialRequestNumber":null}` | KPO_000030 status 5 (Ready), no request |
+| 4 | Produce while AwaitingMaterials | `PUT /api/production-orders/{a1}/produce` (no Accept-Language) → 409 `Production.MaterialsNotReceived` "لم يُستلم طلب المواد بالكامل بعد." | - |
+| 5 | Storekeeper issues + confirms; KM receives → Ready (R4) | issue on KMR_000019 → confirm 204 → request status 4 (Issued) via the inbox; `PUT /api/kitchen-deliveries/{DA}/receive` → 204 | orders 5 (Ready). **Outbox rows before/after the receive: 60 / 60** (no duplicates). Audit rows written by the receive: KitchenDelivery 1, ProductionOrder 2 (one per order - each order changed only after the flush) |
+| 6 | Cross-delivery | manual request (onion 1) issued → pending DM; plan C release → request KMR_000022 = P01 2 / P02 1 / P03 0.25 (onion covered by in-transit); DC received | after DC: KPO_000029 stays 4; after DM received: 5 (Ready) |
+| 7 | Reject → MaterialsRejected → re-request by materialRequestId | IM `PUT /api/material-requests/{RG}/reject` → 204; `POST /api/production-orders/re-request?materialRequestId={RG}` → 200 (KMR_000024); both params → 400 `"يجب تحديد طلب المواد أو الخطة، وليس كليهما."` | KPO_000031: 6 (MaterialsRejected) on KMR_000023 (status 5) → 4 on KMR_000024 |
+| 8 | Partly issued request closed by the kitchen | RH issued without oil → received → KMR_000025 status 3 (PartiallyIssued); KM close → 204; top-up (oil 0.25, no request) received | after close: KPO_000032 stays 4 (oil missing); after the top-up: 5 (Ready) |
+| 9 | Produce each Ready order (KM + Cook); the plan closes; R5 cancel | A1 by KM, A2 by Cook → 204 each; C1 by Cook | meal batches KPO_000025 20.000, KPO_000026 10.000; plan KPL_000014 2 → 3 (Closed) after the last produce. **R5:** KPL_000025 (2 orders Ready): produce KPO_000039 → plan still 2; cancel KPO_000040 → plan 3 (Closed) |
+| 10 | Manual order Draft → Produce | `POST /api/production-orders` → 201; produce → 204 | KPO_000033: 1 (Draft, no plan line, no request) → 2 |
+| 11 | R1: two plans, stock for one | D (KMR_000026) and E (KMR_000027) each need X; DE received at 10% (reason), then DD received in full | after DE: D 4 (its delivery still pending), E 4; after DD: **D 5, E stays 4** - kitchen held 1.1X (P01 2.200 / P02 1.100 / P03 0.275 / P05 0.550); E's check saw 1.1X minus D's reserved X |
+| 12 | R2: null-request orders stranded → re-request by planId | manual RM2 (X) issued → pending; plan K release → 200 `materialRequestId:null`; DM2 received with 0 (reason); re-request by `materialRequestId={RM2}` → 409 `Production.NotRejected`; by `planId={K}` → 200 (KMR_000030) | KPO_000037: 4, no request → still 4, no request after the empty arrival → 4 on KMR_000030 |
+| 13 | R3: an old Draft order adopted | `POST …/generate-orders` → 200 (KPO_000038 Draft) → release → 200 (KMR_000031); release again → 409 `Plan.NothingToGenerate` | Draft plan orders with a PlanLineId in the dev DB: **3 before KW-A**, 4 after generate-orders, **3 after release** (KPO_000038 → 4 on KMR_000031) |
+
+Run notes (disclosed, nothing hidden):
+- The first run stopped at proof 12 on a bug in my own scratch script (it passed a JSON string to
+  psql); proofs 1-11 were already recorded. The rerun resumed at proof 12: the first run's pending RM2
+  delivery was received empty (reason recorded) so it no longer counted as in transit, and proof 12
+  ran on a fresh plan. The first run's plan K orders stay AwaitingMaterials with no request.
+- Proof 9's R5 case first ran on plan B (produce KPO_000027, cancel KPO_000028): the plan stayed
+  Approved under the literal rule, which contradicts the proof. The rule was corrected (below) and
+  the case re-run on KPL_000025 (closed). KPL_000015 stays Approved (TryClose only runs on a produce
+  or cancel); nothing was forced.
+- Proof 11's E order (KPO_000035) was cancelled before the R5 re-run so its older request group
+  wouldn't take that plan's stock under R1.
+
+### Gates
+- `dotnet build Ams.Modular.slnx -warnaserror`: clean. `dotnet format --verify-no-changes`: clean.
+- Catalog 153 (dev, `GET /api/permissions/catalog`). Role claims (psql): Admin 153, Cook 23,
+  Employee 3, HR 27, InventoryManager 74, KitchenManager 39, Manager 7, Storekeeper 37 - unchanged.
+- `\dt kit.*` = 25.
+- No new handler-class AMS0002 pragma; two per-method pragmas on `ProductionReadinessService`.
+- Fresh DB **`ams_modular_kw_fresh`** (kept): six idempotent scripts in SchemaOrder, second instance
+  on :5281 with `ConnectionStrings__DefaultConnection` overridden → `/health` 200, admin forced change
+  204 (in-memory temporary password), catalog 153, the same eight role counts, kit 25 / inv 26 tables.
+- No test projects.
+- Staged-diff grep for the values of `AMS_ADMIN_PASSWORD` and `AMS_SEED_ADMIN_PASSWORD`: 0 hits.
+
+### Decisions taken / deviations
+- **Base** = `origin/master` (api-next deleted).
+- **Readiness service location**: `Kitchen.Infrastructure` (see CLAUDE.md `### KW corrections`).
+- **No-request rule**: no shortfall but stock not yet in the kitchen → AwaitingMaterials with a null
+  request (not Ready); the readiness pass makes them Ready once stock covers.
+- **R5 rule reading**: a line whose orders were all cancelled counts as settled - the plan closes when
+  every line has had an order, none is open, and at least one is Produced.
+- **Plan outputs** on the plan detail lines; the order status filter already existed.
+- **Re-request with a live request for the plan** → `Plan.ShortageRequestExists` (the one-live-request
+  index); the plan's own live request is not silently reused for rejected orders.
+- **Proof 12** strands the null-request orders through a delivery received empty (and its request
+  left Issued): a request can only be rejected while Submitted, before anything is issued, so "an
+  in-transit request is rejected" cannot occur outside a race with the outbox.
+- **Test password** = the `AMS_SEED_ADMIN_PASSWORD` user-secret, read in memory.
+- **Two audit rows across the flush**: accepted and documented; in proof 5 each order changed only
+  after the flush, so one row each was observed.
+
+### Blocked
+None.

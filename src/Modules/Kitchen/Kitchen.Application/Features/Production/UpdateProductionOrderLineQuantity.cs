@@ -2,7 +2,6 @@ using BuildingBlocks.Messaging;
 using FluentValidation;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Production;
-using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
 using Kitchen.Domain.Production;
 using Kitchen.Infrastructure;
@@ -47,7 +46,8 @@ internal sealed class UpdateProductionOrderLineQuantityHandler(KitchenDbContext 
             return Result.Failure(scope.Error);
         }
 
-        if (order.Status != ProductionOrderStatus.Draft)
+        // KW-A (K2): line quantities can change in any open state.
+        if (!order.IsOpen)
         {
             return Result.Failure(ProductionErrors.NotDraft);
         }

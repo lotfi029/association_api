@@ -63,10 +63,25 @@ internal sealed class GetProductionPlanHandler(KitchenDbContext db, IKitchenCont
             return Result.Failure<ProductionPlanDetail>(scope.Error);
         }
 
-        List<ProductionPlanLineDetail> lines = await db.ProductionPlanLines
+        // KW-A (K8): each line carries its live (non-Cancelled) order - the plan's "outputs".
+        IQueryable<Domain.Production.ProductionOrder> liveOrders = db.ProductionOrders.ApplyKitchenScope(kitchenContext)
+            .Where(o => o.Status != ProductionOrderStatus.Cancelled);
+        var rows = await db.ProductionPlanLines
             .Where(l => l.PlanId == plan.Id)
-            .Select(l => new ProductionPlanLineDetail(l.Id, l.MealId, l.PlannedServings))
+            .Select(l => new
+            {
+                l.Id,
+                l.MealId,
+                l.PlannedServings,
+                Order = liveOrders.Where(o => o.PlanLineId == l.Id).Select(o => new { o.Id, o.Number, o.Status }).FirstOrDefault(),
+            })
             .ToListAsync(ct);
+
+        List<ProductionPlanLineDetail> lines =
+        [
+            .. rows.Select(r => new ProductionPlanLineDetail(
+                r.Id, r.MealId, r.PlannedServings, r.Order?.Id, r.Order?.Number, r.Order?.Status.ToString())),
+        ];
 
         return Result.Success(new ProductionPlanDetail(plan.Id, plan.Number, plan.KitchenId, plan.PlanDate, plan.Status.ToString(), lines));
     }

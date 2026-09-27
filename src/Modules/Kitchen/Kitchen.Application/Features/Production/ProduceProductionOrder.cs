@@ -44,7 +44,13 @@ internal sealed class ProduceProductionOrderHandler(KitchenDbContext db, IKitche
             return Result.Failure(scope.Error);
         }
 
-        if (order.Status != ProductionOrderStatus.Draft)
+        // KW-A (K7): a plan order waiting on (or refused) its materials can't be produced yet.
+        if (order.Status is ProductionOrderStatus.AwaitingMaterials or ProductionOrderStatus.MaterialsRejected)
+        {
+            return Result.Failure(ProductionErrors.MaterialsNotReceived);
+        }
+
+        if (!order.CanProduce)
         {
             return Result.Failure(ProductionErrors.NotDraft);
         }
@@ -123,7 +129,8 @@ internal sealed class ProduceProductionOrderHandler(KitchenDbContext db, IKitche
             {
                 // Concurrency backstop: a movement landed in the gap between the FOR UPDATE lock
                 // being released (end of the locking query, above) and this decrement. Fails
-                // closed rather than applying a partial production.
+                // closed rather than applying a partial production. KW-A S1: a Ready order that
+                // fails here stays Ready - there is no automatic demotion.
                 return Result.Failure(ProductionErrors.InsufficientStock([consumption.ProductId]));
             }
 
@@ -152,6 +159,9 @@ internal sealed class ProduceProductionOrderHandler(KitchenDbContext db, IKitche
         MealLedgerWriter.Record(db, mealBatch.Id, producedQty, MealTransactionType.Produced, now, nameof(ProductionOrder), order.Id, employeeId);
 
         await db.SaveChangesAsync(ct);
+
+        // KW-A (R5): the plan closes itself after its last order is produced.
+        await PlanCompletion.TryCloseAsync(db, kitchenContext, order.PlanLineId, ct);
         return Result.Success();
     }
 }

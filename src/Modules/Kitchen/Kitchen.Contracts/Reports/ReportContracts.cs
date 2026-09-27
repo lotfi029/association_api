@@ -74,7 +74,7 @@ public sealed record GetMaterialReturnReportQuery(Guid? KitchenId, DateOnly? Fro
 /// no kitchen of its own; nothing here has that shape).</summary>
 public sealed record KitchenDashboard(
     int PendingDeliveries, int MealsExpiringSoon, int ExpiredMealsNotWrittenOff, int OpenRequests, int ExpiredRawMaterialLots,
-    IReadOnlyList<ExpiredMaterialQty> ExpiredRawMaterials);
+    IReadOnlyList<ExpiredMaterialQty> ExpiredRawMaterials, int ProductionOrdersReady = 0, int ProductionOrdersAwaitingMaterials = 0);
 
 /// <summary>KFIX-1/F9 - the review's own gap: the dashboard named a LOT count
 /// (<see cref="KitchenDashboard.ExpiredRawMaterialLots"/>) where R7 asked for quantities per

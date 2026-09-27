@@ -899,6 +899,9 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("KitchenId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("MaterialRequestId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("MealId")
                         .HasColumnType("uuid");
 
@@ -943,6 +946,8 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("KitchenId");
+
+                    b.HasIndex("MaterialRequestId");
 
                     b.HasIndex("MealId");
 
@@ -1539,6 +1544,11 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                         .HasForeignKey("KitchenId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Kitchen.Domain.Requests.MaterialRequest", null)
+                        .WithMany()
+                        .HasForeignKey("MaterialRequestId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Kitchen.Domain.Meals.Meal", null)
                         .WithMany()

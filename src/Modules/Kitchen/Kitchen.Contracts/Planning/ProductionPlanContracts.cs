@@ -2,7 +2,11 @@ using BuildingBlocks.Messaging;
 
 namespace Kitchen.Contracts.Planning;
 
-public sealed record ProductionPlanLineDetail(Guid Id, Guid MealId, int PlannedServings);
+/// <summary>KW-A (K8): <see cref="OrderId"/>/<see cref="OrderNumber"/>/<see cref="OrderStatus"/> are the
+/// line's live (non-Cancelled) production order, appended - null while the line has none. They stand
+/// in for the plan's "outputs" read.</summary>
+public sealed record ProductionPlanLineDetail(
+    Guid Id, Guid MealId, int PlannedServings, Guid? OrderId = null, string? OrderNumber = null, string? OrderStatus = null);
 
 public sealed record ProductionPlanSummary(Guid Id, string Number, Guid KitchenId, DateOnly PlanDate, string Status);
 
@@ -40,3 +44,12 @@ public sealed record GenerateShortageRequestCommand(Guid PlanId) : ICommand<Guid
 /// <summary>D-KIT-21/R4: Approved-only. Creates a Draft <c>ProductionOrder</c> for each plan line
 /// that has no live (non-Cancelled) order yet.</summary>
 public sealed record GenerateProductionOrdersCommand(Guid PlanId) : ICommand<IReadOnlyList<Guid>>;
+
+/// <summary>KW-A (K4/K6): the orders released (or re-requested) and the material request they wait
+/// on - null when no request was needed.</summary>
+public sealed record ReleasePlanResult(IReadOnlyList<Guid> OrderIds, Guid? MaterialRequestId, string? MaterialRequestNumber);
+
+/// <summary>KW-A (K4): approve a Draft plan if needed, create the orders for lines without a live
+/// order (and adopt the plan's old Draft orders, R3), submit the shortfall request, and move the
+/// orders to AwaitingMaterials - or Ready when the kitchen already holds everything.</summary>
+public sealed record ReleaseProductionPlanCommand(Guid PlanId) : ICommand<ReleasePlanResult>;

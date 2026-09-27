@@ -99,6 +99,14 @@ internal sealed class ProductionPlanEndpoints : IEndpoint
             Result<IReadOnlyList<Guid>> result = await handler.HandleAsync(new GenerateProductionOrdersCommand(id), ct);
             return result.Match(orderIds => Results.Ok(new { orderIds }), r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Plans.Approve);
+
+        // KW-A (K4): release = approve (if Draft) + orders + submitted shortfall request, one step.
+        plans.MapPost("/{id:guid}/release", async (
+            Guid id, ICommandHandler<ReleaseProductionPlanCommand, ReleasePlanResult> handler, CancellationToken ct) =>
+        {
+            Result<ReleasePlanResult> result = await handler.HandleAsync(new ReleaseProductionPlanCommand(id), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Plans.Approve);
     }
 
     private sealed record UpdateProductionPlanHeaderRequest(DateOnly PlanDate);

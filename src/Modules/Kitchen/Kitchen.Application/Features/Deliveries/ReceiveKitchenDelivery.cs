@@ -115,6 +115,16 @@ internal sealed class ReceiveKitchenDeliveryHandler(KitchenDbContext db, IKitche
         }
 
         delivery.Receive(command.DiscrepancyReason);
+
+        // KW-A (K5): the delivery's own request first, then ALWAYS the whole kitchen - stock can
+        // arrive through another request's delivery (the cross-delivery case).
+        if (delivery.RequestId is { } requestId)
+        {
+            await ProductionReadinessService.RefreshForRequestAsync(db, requestId, asOf, ct);
+        }
+
+        await ProductionReadinessService.RefreshForKitchenAsync(db, delivery.KitchenId, asOf, ct);
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

@@ -3,6 +3,7 @@ using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
 using Kitchen.Contracts;
+using Kitchen.Contracts.Planning;
 using Kitchen.Contracts.Production;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -62,6 +63,15 @@ internal sealed class ProductionOrderEndpoints : IEndpoint
             Result result = await handler.HandleAsync(new CancelProductionOrderCommand(id), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Production.Cancel);
+
+        // KW-A (K6, R2): exactly one of ?materialRequestId= or ?planId=.
+        orders.MapPost("/re-request", async (
+            ICommandHandler<ReRequestMaterialsCommand, ReleasePlanResult> handler, CancellationToken ct,
+            Guid? materialRequestId = null, Guid? planId = null) =>
+        {
+            Result<ReleasePlanResult> result = await handler.HandleAsync(new ReRequestMaterialsCommand(materialRequestId, planId), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Plans.Approve);
     }
 
     private sealed record UpdateProductionOrderLineQuantityRequest(decimal ActualQty);

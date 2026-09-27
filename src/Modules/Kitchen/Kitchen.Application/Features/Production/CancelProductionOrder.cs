@@ -2,7 +2,6 @@ using BuildingBlocks.Messaging;
 using FluentValidation;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Production;
-using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
 using Kitchen.Domain.Production;
 using Kitchen.Infrastructure;
@@ -17,8 +16,10 @@ internal sealed class CancelProductionOrderValidator : AbstractValidator<CancelP
     public CancelProductionOrderValidator() => RuleFor(c => c.Id).NotEmpty();
 }
 
-/// <summary>Kitchen.Production.Cancel. D-KIT-19: Draft only - once Produced, an order is never
-/// cancelled or reversed (nothing has moved stock at Draft, so there is nothing to reverse).</summary>
+/// <summary>Kitchen.Production.Cancel. D-KIT-19, widened by KW-A (K2): any open state (Draft,
+/// AwaitingMaterials, Ready, MaterialsRejected) - once Produced, an order is never cancelled or
+/// reversed (nothing has moved stock before Produce, so there is nothing to reverse). KW-A (R5): a
+/// plan whose last open order is cancelled while the rest are Produced closes itself.</summary>
 internal sealed class CancelProductionOrderHandler(KitchenDbContext db, IKitchenContext kitchenContext) : ICommandHandler<CancelProductionOrderCommand>
 {
     public async Task<Result> HandleAsync(CancelProductionOrderCommand command, CancellationToken ct = default)
@@ -35,13 +36,15 @@ internal sealed class CancelProductionOrderHandler(KitchenDbContext db, IKitchen
             return Result.Failure(scope.Error);
         }
 
-        if (order.Status != ProductionOrderStatus.Draft)
+        if (!order.IsOpen)
         {
             return Result.Failure(ProductionErrors.NotDraft);
         }
 
         order.Cancel();
         await db.SaveChangesAsync(ct);
+
+        await PlanCompletion.TryCloseAsync(db, kitchenContext, order.PlanLineId, ct);
         return Result.Success();
     }
 }

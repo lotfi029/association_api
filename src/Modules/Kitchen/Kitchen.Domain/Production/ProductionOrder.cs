@@ -1,4 +1,5 @@
 using Kitchen.Domain.Enums;
+using Kitchen.Domain.Errors;
 using SharedKernel;
 
 namespace Kitchen.Domain.Production;
@@ -43,6 +44,18 @@ internal sealed class ProductionOrder : Entity, IAuditable
     public decimal ValuedQty { get; private set; }
     public decimal UnvaluedQty { get; private set; }
 
+    /// <summary>KW-A (K2): the material request this order is waiting on. Null for a manual order,
+    /// and for a plan order released with no shortfall (it waits on kitchen stock alone - the
+    /// "no-request group" of <c>ProductionReadinessService</c>).</summary>
+    public Guid? MaterialRequestId { get; private set; }
+
+    /// <summary>KW-A: the four states an order can still be edited or cancelled in.</summary>
+    public bool IsOpen => Status is ProductionOrderStatus.Draft or ProductionOrderStatus.AwaitingMaterials
+        or ProductionOrderStatus.Ready or ProductionOrderStatus.MaterialsRejected;
+
+    /// <summary>KW-A (K7): a manual Draft order, or a plan order whose materials are in.</summary>
+    public bool CanProduce => Status is ProductionOrderStatus.Draft or ProductionOrderStatus.Ready;
+
     public static ProductionOrder Create(string number, Guid kitchenId, Guid mealId, Guid? planLineId, int servings)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(number);
@@ -75,8 +88,66 @@ internal sealed class ProductionOrder : Entity, IAuditable
         Servings = servings;
     }
 
-    /// <summary>D-KIT-19: Draft only - the handler checks the status before calling.</summary>
+    /// <summary>D-KIT-19, widened by KW-A (K2): any open state - the handler checks
+    /// <see cref="IsOpen"/> before calling (nothing has moved stock before Produce).</summary>
     public void Cancel() => Status = ProductionOrderStatus.Cancelled;
+
+    /// <summary>KW-A (K4): a Draft order released from its plan waits for materials.
+    /// <paramref name="materialRequestId"/> is null when the plan had no shortfall to request -
+    /// the order then waits on kitchen stock alone.</summary>
+    public Result AwaitMaterials(Guid? materialRequestId)
+    {
+        if (Status != ProductionOrderStatus.Draft)
+        {
+            return Result.Failure(ProductionErrors.NotDraft);
+        }
+
+        Status = ProductionOrderStatus.AwaitingMaterials;
+        MaterialRequestId = materialRequestId;
+        return Result.Success();
+    }
+
+    /// <summary>KW-A (K5): from <see cref="ProductionOrderStatus.AwaitingMaterials"/> only.</summary>
+    public Result MarkReady()
+    {
+        if (Status != ProductionOrderStatus.AwaitingMaterials)
+        {
+            return Result.Failure(ProductionErrors.NotAwaitingMaterials);
+        }
+
+        Status = ProductionOrderStatus.Ready;
+        return Result.Success();
+    }
+
+    /// <summary>KW-A (K5): the order's request was rejected by Inventory. From
+    /// <see cref="ProductionOrderStatus.AwaitingMaterials"/> only.</summary>
+    public Result MarkMaterialsRejected()
+    {
+        if (Status != ProductionOrderStatus.AwaitingMaterials)
+        {
+            return Result.Failure(ProductionErrors.NotAwaitingMaterials);
+        }
+
+        Status = ProductionOrderStatus.MaterialsRejected;
+        return Result.Success();
+    }
+
+    /// <summary>KW-A (K6, R2): re-request - from <see cref="ProductionOrderStatus.MaterialsRejected"/>,
+    /// or from <see cref="ProductionOrderStatus.AwaitingMaterials"/> with no request (an order that
+    /// was waiting on another plan's in-transit delivery).</summary>
+    public Result ReawaitMaterials(Guid? materialRequestId)
+    {
+        bool allowed = Status == ProductionOrderStatus.MaterialsRejected
+            || Status == ProductionOrderStatus.AwaitingMaterials && MaterialRequestId is null;
+        if (!allowed)
+        {
+            return Result.Failure(ProductionErrors.NotRejected);
+        }
+
+        Status = ProductionOrderStatus.AwaitingMaterials;
+        MaterialRequestId = materialRequestId;
+        return Result.Success();
+    }
 
     /// <summary>R3: the server-computed date, set here at the moment of production. R15/K7:
     /// costing fields are set in the same call so the entity has no separate "costing applied"

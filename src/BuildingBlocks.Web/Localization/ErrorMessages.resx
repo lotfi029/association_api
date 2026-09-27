@@ -611,7 +611,16 @@
     <value>لم يتم العثور على بند أمر الإنتاج.</value>
   </data>
   <data name="Production.NotDraft" xml:space="preserve">
-    <value>أمر الإنتاج هذا ليس مسودة؛ لا يمكن تعديله بعد الآن.</value>
+    <value>أمر الإنتاج هذا غير مفتوح؛ لا يمكن تعديله بعد الآن.</value>
+  </data>
+  <data name="Production.MaterialsNotReceived" xml:space="preserve">
+    <value>لم يُستلم طلب المواد بالكامل بعد.</value>
+  </data>
+  <data name="Production.NotRejected" xml:space="preserve">
+    <value>لا توجد أوامر رُفضت موادها أو تنتظر المواد دون طلب.</value>
+  </data>
+  <data name="Production.NotAwaitingMaterials" xml:space="preserve">
+    <value>أمر الإنتاج هذا ليس بانتظار المواد.</value>
   </data>
   <data name="Production.NoItems" xml:space="preserve">
     <value>يجب أن يحتوي أمر الإنتاج على بند واحد على الأقل قبل التنفيذ.</value>
@@ -660,6 +669,9 @@
   </data>
   <data name="Plan.NotFound" xml:space="preserve">
     <value>لم يتم العثور على خطة الإنتاج.</value>
+  </data>
+  <data name="Plan.Closed" xml:space="preserve">
+    <value>هذه الخطة مغلقة.</value>
   </data>
   <data name="Plan.LineNotFound" xml:space="preserve">
     <value>لم يتم العثور على بند خطة الإنتاج.</value>

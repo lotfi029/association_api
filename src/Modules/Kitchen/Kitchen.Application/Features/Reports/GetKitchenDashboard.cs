@@ -63,7 +63,18 @@ internal sealed class GetKitchenDashboardHandler(KitchenDbContext db, IKitchenCo
             .Select(g => new ExpiredMaterialQty(g.Key, g.Sum(s => s.Quantity)))
             .ToListAsync(ct);
 
+        // KW-A (K10): production orders waiting on materials, and ready to cook.
+        IQueryable<Domain.Production.ProductionOrder> productionOrders = db.ProductionOrders.ApplyKitchenScope(kitchenContext);
+        if (query.KitchenId is { } orderKitchenId)
+        {
+            productionOrders = productionOrders.Where(o => o.KitchenId == orderKitchenId);
+        }
+
+        int ordersReady = await productionOrders.CountAsync(o => o.Status == ProductionOrderStatus.Ready, ct);
+        int ordersAwaitingMaterials = await productionOrders.CountAsync(o => o.Status == ProductionOrderStatus.AwaitingMaterials, ct);
+
         return Result.Success(new KitchenDashboard(
-            pendingDeliveries, mealsExpiringSoon, expiredMealsNotWrittenOff, openRequests, expiredRawMaterialLots, expiredRawMaterials));
+            pendingDeliveries, mealsExpiringSoon, expiredMealsNotWrittenOff, openRequests, expiredRawMaterialLots, expiredRawMaterials,
+            ordersReady, ordersAwaitingMaterials));
     }
 }

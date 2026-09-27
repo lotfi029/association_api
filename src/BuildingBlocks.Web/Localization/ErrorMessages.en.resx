@@ -599,7 +599,16 @@
     <value>Production order line was not found.</value>
   </data>
   <data name="Production.NotDraft" xml:space="preserve">
-    <value>This production order is not a draft; it can no longer be edited.</value>
+    <value>This production order is not open; it can no longer be changed.</value>
+  </data>
+  <data name="Production.MaterialsNotReceived" xml:space="preserve">
+    <value>The material request has not been fully received yet.</value>
+  </data>
+  <data name="Production.NotRejected" xml:space="preserve">
+    <value>There are no orders whose materials were rejected or that are waiting without a request.</value>
+  </data>
+  <data name="Production.NotAwaitingMaterials" xml:space="preserve">
+    <value>This production order is not awaiting materials.</value>
   </data>
   <data name="Production.NoItems" xml:space="preserve">
     <value>A production order needs at least one line before it can be produced.</value>
@@ -648,6 +657,9 @@
   </data>
   <data name="Plan.NotFound" xml:space="preserve">
     <value>Production plan was not found.</value>
+  </data>
+  <data name="Plan.Closed" xml:space="preserve">
+    <value>This plan is closed.</value>
   </data>
   <data name="Plan.LineNotFound" xml:space="preserve">
     <value>Production plan line was not found.</value>

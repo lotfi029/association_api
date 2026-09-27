@@ -3,6 +3,7 @@ using Kitchen.Domain.Kitchens;
 using Kitchen.Domain.Meals;
 using Kitchen.Domain.Planning;
 using Kitchen.Domain.Production;
+using Kitchen.Domain.Requests;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -38,6 +39,11 @@ internal sealed class ProductionOrderConfiguration : IEntityTypeConfiguration<Pr
             .IsUnique()
             .HasDatabaseName("UX_ProductionOrders_PlanLineId_Live")
             .HasFilter("\"PlanLineId\" IS NOT NULL AND \"Status\" <> 3");
+
+        // KW-A (K3): the request a released order waits on. Restrict - a request is never deleted
+        // (BR-007), and the FK keeps a stale id from ever being written.
+        builder.HasOne<MaterialRequest>().WithMany().HasForeignKey(o => o.MaterialRequestId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(o => o.MaterialRequestId);
 
         builder.Property<uint>("xmin").IsRowVersion();
     }

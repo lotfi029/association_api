@@ -20,7 +20,7 @@ internal sealed class GenerateShortageRequestValidator : AbstractValidator<Gener
 }
 
 /// <summary>Kitchen.Plans.Approve. D-KIT-21: Approved-only. Reuses
-/// <see cref="GetProductionPlanRequirementsHandler"/>'s own computation rather than duplicating it -
+/// <see cref="PlanShortageCalculator"/> (KW-A) rather than duplicating it -
 /// creates one Draft <c>MaterialRequest</c> (<c>SourcePlanId</c> set) with one line per ingredient
 /// product whose shortfall (minus what's already in transit, KFIX-1/F4) is positive.
 /// <para>
@@ -35,8 +35,7 @@ internal sealed class GenerateShortageRequestValidator : AbstractValidator<Gener
 /// <see cref="Result.Failure(Error)"/> - no partial write survives either path.
 /// </para>
 /// </summary>
-internal sealed class GenerateShortageRequestHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IQueryHandler<GetProductionPlanRequirementsQuery, IReadOnlyList<ProductionPlanRequirementItem>> requirementsHandler)
+internal sealed class GenerateShortageRequestHandler(KitchenDbContext db, IKitchenContext kitchenContext)
     : ICommandHandler<GenerateShortageRequestCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(GenerateShortageRequestCommand command, CancellationToken ct = default)
@@ -67,21 +66,9 @@ internal sealed class GenerateShortageRequestHandler(
             return Result.Failure<Guid>(PlanErrors.ShortageRequestExists);
         }
 
-        Result<IReadOnlyList<ProductionPlanRequirementItem>> requirementsResult = await requirementsHandler.HandleAsync(new GetProductionPlanRequirementsQuery(plan.Id), ct);
-        if (requirementsResult.IsFailure)
-        {
-            return Result.Failure<Guid>(requirementsResult.Error);
-        }
-
-        List<ProductionPlanRequirementItem> shortages = [.. requirementsResult.Value!.Where(r => r.ShortfallQty > 0)];
-        Dictionary<Guid, decimal> inTransit = await GetInTransitQtyAsync(plan.KitchenId, ct);
-
-        List<(Guid ProductId, decimal Qty)> adjustedShortages =
-        [
-            .. shortages
-                .Select(s => (s.ProductId, Qty: s.ShortfallQty - (inTransit.TryGetValue(s.ProductId, out decimal qty) ? qty : 0)))
-                .Where(s => s.Qty > 0),
-        ];
+        // KW-A: requirement - stock - in transit, from the shared PlanShortageCalculator (unchanged).
+        IReadOnlyList<(Guid ProductId, decimal Qty)> adjustedShortages =
+            await PlanShortageCalculator.ShortfallAsync(db, kitchenContext, plan, null, ct);
 
         if (adjustedShortages.Count == 0)
         {
@@ -112,22 +99,5 @@ internal sealed class GenerateShortageRequestHandler(
         }
 
         return Result.Success(request.Id);
-    }
-
-    /// <summary>KFIX-1/F4: quantities already issued into a Pending (not yet Received)
-    /// <c>KitchenDelivery</c> for this kitchen, summed per product - the same
-    /// <c>KitchenDeliveryStatus.Pending</c> definition of "in transit" <c>GetKitchenDashboard.cs</c>
-    /// already uses. Subtracted from a plan's own shortfall before generating a request, so a
-    /// shipment already on its way isn't requested a second time.</summary>
-    private async Task<Dictionary<Guid, decimal>> GetInTransitQtyAsync(Guid kitchenId, CancellationToken ct)
-    {
-        IQueryable<Domain.Deliveries.KitchenDelivery> pendingDeliveries = db.KitchenDeliveries.ApplyKitchenScope(kitchenContext)
-            .Where(d => d.KitchenId == kitchenId && d.Status == KitchenDeliveryStatus.Pending);
-
-        return await db.KitchenDeliveryLines
-            .Join(pendingDeliveries, l => l.DeliveryId, d => d.Id, (l, d) => l)
-            .GroupBy(l => l.ProductId)
-            .Select(g => new { ProductId = g.Key, Qty = g.Sum(l => l.IssuedQty) })
-            .ToDictionaryAsync(x => x.ProductId, x => x.Qty, ct);
     }
 }

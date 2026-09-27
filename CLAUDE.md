@@ -2988,6 +2988,59 @@ permission constants - the catalog stays at 153 and every role's claim count is 
   configuration does. No schema change landed in B1 itself (every new type is a read-only
   interface/handler/endpoint, no new migration).
 
+### KW corrections (plan release → materials → ready → produce), made while building it
+
+Run locally on `kw-a`, based on `origin/master` @ `81efed4` (`api-next` was deleted after PR #7).
+Full proofs in PROGRESS `## KW-A`.
+
+- **`ProductionReadinessService` lives in `Kitchen.Infrastructure`, not Application.**
+  `Kitchen.Application.csproj` has `<ProjectReference Include="..\Kitchen.Infrastructure\Kitchen.Infrastructure.csproj" />`,
+  and `Kitchen.Infrastructure.csproj` references only SharedKernel, BuildingBlocks,
+  BuildingBlocks.Web, Kitchen.Contracts, Kitchen.Domain, Inventory.Contracts and
+  Beneficiaries.Contracts - never Application. `MaterialsIssuedToKitchenHandler` (an integration
+  handler, which must live in Infrastructure - K0) is one of its callers, so the service sits beside
+  `KitchenStockEngine`.
+- **Flush-first is safe here (R4), with one visible difference.** Both refresh methods call
+  `SaveChangesAsync` before reading, inside the caller's decorator transaction.
+  `DomainEventDispatchDecorator` dispatches domain events once, after the handler returns;
+  `Outbox().Enqueue` stages one row that the first save inserts; the audit interceptor writes one row
+  per save per changed `IAuditable` entity. So outbox rows never duplicate (proved: 60/60 around a
+  receive), but an entity changed both before and after the flush gets two audit rows - accepted.
+- **"Stock covers" (R1), one definition.** Available = kitchen stock with `Quantity > 0` and expiry
+  null or on/after `OrganizationCalendar.Today` (Produce's definition), minus the summed lines of
+  Ready orders outside the group, compared per product with the group's summed `ActualQty`
+  (AwaitingMaterials + Ready orders). Groups = orders sharing a `MaterialRequestId`, oldest request
+  first (`CreatedAtUtc`, then id), the no-request group last; a group made Ready earlier in the same
+  pass is reserved for later groups.
+- **No-request rule.** A release with no shortfall still puts its orders in AwaitingMaterials with a
+  null request, then runs the readiness pass - Ready only if the kitchen already holds everything.
+  "No shortfall" can mean "covered by in-transit", and Ready would make produce fail.
+- **R2**: re-request takes `?planId=` as well as `?materialRequestId=` (exactly one, validator 400).
+  The planId form targets the plan's MaterialsRejected orders plus its AwaitingMaterials orders with a
+  null request - otherwise nothing ever re-requests for orders waiting on another delivery that
+  arrives short.
+- **R3**: release adopts the plan's existing Draft orders with a `PlanLineId` (left by the old
+  generate-orders): they get the same status and request as the new orders, and their lines are in
+  the shortfall. `Plan.NothingToGenerate` only when there are no new lines and no such Draft orders.
+- **KS-A P13 extends release and must keep R1, R2 and R3.**
+- **R5 (plan auto-close), as read here**: `PlanCompletion.TryCloseAsync` runs after Produce and after
+  Cancel. The plan closes when it is Approved, every line has had an order, no order is open, and at
+  least one is Produced. A line whose orders were all cancelled counts as settled - R5's literal "every
+  line has a non-cancelled order" makes its own proof ("cancel the last open order → the plan closes")
+  impossible.
+- **R6**: after a 23505 on `IX_MaterialRequests_SourcePlanId_Live`, release and re-request return
+  `Plan.ShortageRequestExists` immediately - no further DB command on the aborted transaction.
+- **S1**: no automatic demotion. A Ready order whose produce fails on stock gets the existing
+  `Production.InsufficientStock` 409 and stays Ready.
+- **Plan outputs** are `OrderId`/`OrderNumber`/`OrderStatus` appended to `ProductionPlanLineDetail`
+  (the live order per line); the order list's status filter already existed.
+- **Extractions, no duplicated logic**: `PlanOrderFactory` and `ShortageRequestFactory` only BUILD
+  rows (the caller adds them under its own scope check, so neither needs an AMS0002 gate);
+  `PlanShortageCalculator` reads through `ApplyKitchenScope`.
+- **AMS0002 pragma list**: no handler-class pragma. Kitchen's non-handler-helper list gains
+  `ProductionReadinessService` (two per-method pragmas) - every caller has already passed its kitchen
+  scope check, or is the system-authored inbox handler / Inventory's org-wide reject.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`
