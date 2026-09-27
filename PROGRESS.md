@@ -7136,4 +7136,324 @@ acceptance checklist assumed a KitchenManager could read this endpoint; re-verif
 `KitchenManager`'s claim count, which this session's own acceptance bar forbids) - flagged as a
 pre-existing K2 gap for a future session, not a B1 defect.
 
+## B1.1 - assign-role 409, per-item operate scope, ar resx audit, UTF-8 data repair
+
+Per `docs/COMPLETION-PLAN.md` §1 (B1.1-1..5), corrected against `docs/B1.1-B1.2-PLAN-REVIEW.md`'s
+C1/C2/C3/C4 (that review targeted the session's own written plan, but its C1/C2/C3/C4 apply
+identically here since B1.1 and B1.2 landed together in the same session).
+
+### B1.1-1: `AssignRole` 409 `Employee.AccessNotGranted`
+
+`Hr.Domain.Errors.EmployeeErrors.AccessNotGranted` (`Error.Conflict`, 409) + ar/en resx entries.
+`AssignRoleHandler` (`Hr.Application/Features/Roles/AssignRole.cs`) returns it when
+`employee.SecurityStamp is null` - confirmed by reading `Employee.Create`/`GrantEmployeeAccessHandler`/
+`EmployeeAccessRevokedStampHandler` that the stamp is genuinely null until access is first granted
+(`AddPasswordAsync` sets it) and only ever bumped, never nulled, on revoke.
+
+```
+# Never-granted-access employee (EMP_0008) - before grant
+POST /api/employees/{id}/roles/{Employee roleId} → 409 Employee.AccessNotGranted
+detail (no Accept-Language header, default ar): "يجب منح الموظف صلاحية الدخول أولًا."
+
+# Grant access, then retry
+POST /api/employees/{id}/access/grant {"initialPassword":"..."} → 204
+POST /api/employees/{id}/roles/{roleId} → 204
+
+# A DIFFERENT, already-granted employee (EMP_0012) - revoke, then assign a role
+POST /api/employees/{id}/access/revoke → 204
+POST /api/employees/{id}/roles/{Employee roleId} → 204   (revoked ≠ never-granted, as designed)
+```
+
+### B1.1-2: operate scope per item, `ScopeItem.CanOperate`
+
+`ScopeItem` (both `Inventory.Contracts.Warehouses` and `Kitchen.Contracts.Kitchens`) gained
+`bool CanOperate` as the last positional param. `GetMyWarehouseScopeHandler`/`GetMyKitchenScopeHandler`
+compute it inline in the existing `.Select()` (`CanOperateAllWarehouses || KeptWarehouseIds.Contains(w.Id)`,
+mirrored for kitchens) - safe to compose directly since the same handler's own `Where` clause already
+composes an identical `Contains` against the same captured collection. No AMS0002 pragma
+(`Warehouse`/`KitchenSite` are not watched types).
+
+```
+# Admin - every item operable
+GET /api/inventory/warehouses/mine → hasAll:true, canOperateAll:true, every item canOperate:true
+GET /api/kitchens/mine → hasAll:true, canOperateAll:true, every item canOperate:true
+
+# Single-warehouse keeper (Storekeeper, split.storekeeper2@local), no ViewAllWarehouses
+GET /api/inventory/warehouses/mine → hasAll:false, canOperateAll:false, ONLY the kept warehouse
+listed, canOperate:true
+```
+
+**C2 - the case the field actually exists for.** Created a temporary role
+(`TestViewAllWH`) holding ONLY `Inventory.Stock.ViewAllWarehouses` (no `Warehouses.OperateAll`),
+assigned it to the same Storekeeper (keeper of exactly one warehouse, `SPLIT-WH`):
+
+```
+GET /api/inventory/warehouses/mine (now hasAll via ViewAllWarehouses, no OperateAll)
+→ {"hasAll":true,"canOperateAll":false,
+   "warehouses":[
+     {"code":"KPROOF-M1-WH", ..., "canOperate":false},
+     {"code":"SPLIT-WH",     ..., "canOperate":true}]}
+```
+Both active warehouses listed; only the kept one (`SPLIT-WH`) is `canOperate:true`. Repeated
+identically for kitchens: a temporary `TestViewAllKitchen` role (`Kitchen.Kitchens.ViewAll` only)
+assigned to the Cook (`EMP_0017`, staff of exactly one kitchen, `مطبخ KPROOF-K4-A`). Since that
+kitchen started inactive (excluded from the `HasAll` active-only branch), it was temporarily
+activated via `PUT /api/kitchens/{id}/active` so both active kitchens would appear in the same
+list, then deactivated again afterward:
+```
+GET /api/kitchens/mine
+→ {"hasAll":true,"canOperateAll":false,
+   "kitchens":[
+     {"nameAr":"مطبخ KFIX1",      "canOperate":false},
+     {"nameAr":"مطبخ KPROOF-K4-A","canOperate":true}]}
+```
+Cleanup: both test roles' assignments removed, both roles deleted (roles are not business data);
+the temporarily-activated kitchen restored to inactive. No employee/warehouse/kitchen row deleted.
+
+### B1.1-3: localisation audit
+
+One fixed-text 4xx sampled per module, `Accept-Language: ar` default (no header sent):
+
+| Module | Code | Before | After |
+|---|---|---|---|
+| Hr | `Employee.NationalIdTaken` | English: "This national ID is already in use by another employee." | Arabic: "هذا الرقم القومي مستخدم بالفعل من قبل موظف آخر." |
+| Kitchen | `Request.NotDraft` (re-submitting an already-Submitted material request) | Already Arabic: "هذا الإجراء متاح فقط أثناء كون الطلب مسودة." | unchanged |
+| Beneficiaries | `Beneficiary.NotFound` (bad guid) | Already Arabic: "لم يتم العثور على المستفيد." | unchanged |
+| Inventory | `Distribution.NotFound` (bad guid) | Already Arabic: "لم يتم العثور على إذن الصرف." | unchanged |
+| Suppliers | `SupplierProduct.AlreadyLinked` (duplicate link) | Already Arabic: "هذا المنتج مرتبط بالفعل بهذا المورد." | unchanged |
+
+Only the Hr sample was a real gap; fixed with one new resx entry (`Employee.NationalIdTaken`, ar +
+en), re-verified live after rebuild → renders Arabic. `Auth.*` and top-level validation `detail`
+are out of scope (owned by the web session per the completion plan). This is a narrow, one-code-
+per-module sample, not the full audit - CLAUDE.md's own INV-FIX-5 entry already discloses a much
+larger (~56-code) pre-existing HR resx gap (`Auth`/`Employee`/`Department`/`Role`/`Permission`/
+`JobTitle`/`ContractType`) that remains open for a future HR-focused session; this session closes
+only the one code it happened to sample.
+
+### B1.1-4: background job check (verification only)
+
+Backdated one meal batch's `UseByUtc` to 5 minutes in the past via a direct SQL `UPDATE` (no API
+path exists to set an arbitrary use-by), restarted the API (background loops on by default,
+`MealExpiryWriteOffJob`'s own `_lastRunAt` starts at `MinValue` so its first tick always fires),
+then left it running for the full 10 minutes.
+
+```
+09:04:33 → API restarted at 08:56:05
+09:06:12 → 10-minute window elapsed
+```
+Result: exactly one `KMX_000008` row (`MealWaste`, quantity 1.000, `CreatedAtUtc` 08:55:36 -
+actually written off by the PREVIOUS instance's own tick moments before the restart), no second
+write-off for the same batch, process still listening on the same pid throughout, no exception in
+the log. Code already correct (matches R9's own finding: the reported crash was an older build).
+
+### B1.1-5: UTF-8 test-data rule + data repair
+
+Added a new dated note to `CLAUDE.md` (`## Testing-methodology note (B1.1-5)`, after H4's own
+note) restating the rule: UTF-8 JSON from a file or node, never Arabic inline in a Windows shell.
+
+Repaired via `PUT` requests (UTF-8 JSON files, `charset=utf-8`), never deleted (BR-007):
+
+| Table | Rows repaired |
+|---|---|
+| `inv."Warehouses"` | `SPLIT-WH` → "مخزن التقسيم"; `KPROOF-WH1` → "مخزن KPROOF-WH1" |
+| `kit."Kitchens"` | 4 rows: the two `KPROOF Kitchen A/B` → "مطبخ KPROOF A"/"مطبخ KPROOF B"; `KFIX1 Kitchen` → "مطبخ KFIX1"; `KFIX1 Kitchen B` → "مطبخ KFIX1-B" (found live while proving B1.1-2, not in the plan's own named list - fixed anyway, same class of defect) |
+| `hr."AspNetUsers"` | 8 rows: `EMP_0010/0011/0012/0015/0016/0017/0019/0020` - first/last Arabic names reconstructed from each row's own English name (e.g. `Split`/`Storekeeper` → "مقسم"/"أمين المخزن") |
+
+Re-read every row after repair - all render correct Arabic, zero `?` remaining in these tables.
+
+**Disclosed, not fixed (out of this session's named scope):** a broader `?`-corruption sweep found
+more of the same defect elsewhere - `sup."Suppliers"` (4 rows), `ben."Beneficiaries"` (7),
+`inv."Products"` (6), `inv."ProductCategories"` (3), `inv."UnitsOfMeasure"` (3),
+`inv."ContributionKinds"` (1), `ben."SocialStatuses"` (2), `ben."CaseTypes"` (2), `kit."Meals"` (7)
+- 35 more rows, all real, all the identical class of defect (Arabic JSON sent through a
+non-UTF-8 Windows shell in an earlier session), none touched here. B1.1-5 named
+"SPLIT-WH, KPROOF-WH1, the affected EMP rows" specifically; expanding into every corrupted table in
+the database would be a much larger, separate data-cleanup task. Flagged here so a future session
+doesn't rediscover it as a surprise, matching this repo's own convention (see INV-FIX-5's own
+disclosed-but-unfixed HR resx gap for the precedent).
+
+### B1.1 gates
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean. `git diff -- '*.cs' | grep "pragma warning disable AMS0002"` → no
+matches. Catalog re-verified live: 153. Role claims unchanged: Admin 153, Cook 23, Employee 3,
+HR 27, InventoryManager 74, KitchenManager 39, Manager 7, Storekeeper 37 (identical to B1's own
+count, confirmed against `hr."AspNetRoleClaims"` directly after all of B1.1's changes).
+
+## B1.2 - role-safe lookups, `requiresProof`, flat needs list, unlink clears preferred, meal allocations
+
+Per `docs/WEB-FIX-PLAN.md` §1 (B1.2-1..6), corrected per `docs/B1.1-B1.2-PLAN-REVIEW.md`'s C3/C4.
+All six rows are additive, reuse existing handlers/queries, and add zero new permission constants -
+the catalog stays 153 (confirmed live both before and after, see B1.1's own gate section and this
+section's own gate section below).
+
+### B1.2-1: contribution-kinds lookup (R6)
+
+New `Inventory.Contracts.Lookups.ContributionKindLookupItem(Guid Id, string NameAr, bool IsActive)`
+and a new route on the existing `Inventory.Infrastructure/Endpoints/LookupEndpoints.cs`
+(`GET /api/inventory/lookups/contribution-kinds?includeInactive=false`), gated
+`InventoryPermissions.Receipts.View`, reusing `GetContributionKindsQuery`/`GetContributionKindsHandler`
+unchanged and projecting the response down in the endpoint lambda. The existing
+`GET /api/inventory/contribution-kinds` (gated `Settings.View`) is untouched.
+
+```
+# Storekeeper (holds Receipts.View, not Settings.View)
+GET /api/inventory/lookups/contribution-kinds → 200 [{"id":..,"nameAr":"سلع","isActive":true},...]
+GET /api/inventory/contribution-kinds (old, Settings.View-gated) → 403
+```
+
+### B1.2-2: social-statuses / case-types lookups (R7)
+
+New `Beneficiaries.Infrastructure/Endpoints/BeneficiaryReferenceLookupEndpoints.cs` - deliberately
+a SEPARATE file from `BeneficiaryLookupEndpoints.cs`, which despite its name is the Social
+Status/Case Type admin CRUD surface (`Settings.View`/`.Update`), left untouched. New routes
+`GET /api/beneficiaries/lookups/social-statuses` and `/case-types` (`?includeInactive=false`),
+gated `BeneficiariesPermissions.Beneficiaries.View`, reusing `GetSocialStatusesQuery`/
+`GetCaseTypesQuery` and projecting to new `SocialStatusLookupItem`/`CaseTypeLookupItem` records
+(added to the existing `BeneficiaryLookupContracts.cs`, alongside the summaries they're built from).
+
+```
+# InventoryManager and Storekeeper (both hold Inventory.Beneficiaries.View)
+GET /api/beneficiaries/lookups/social-statuses → 200 [{"id":..,"nameAr":..,"isActive":true},...]
+GET /api/beneficiaries/lookups/case-types → 200 [...]
+```
+
+**C4 - confirmed the old routes are genuinely untouched**, live, not assumed from "the file wasn't
+edited":
+```
+# Storekeeper (no Settings.View)
+GET /api/social-statuses (old, admin CRUD) → 403
+GET /api/case-types (old, admin CRUD) → 403
+# Admin (holds Settings.View)
+GET /api/social-statuses → 200
+GET /api/case-types → 200
+```
+
+### B1.2-3: `DistributionDetail.RequiresProof` (R8)
+
+Added `bool RequiresProof` as the last positional param on `DistributionDetail`. `GetDistributionHandler`
+reads it via `InventorySettingsReader.GetBoolAsync(db, SettingKeys.RequireDistributionProof, false, ct)`
+- the identical call `ConfirmDistribution.cs` already makes, confirmed compiling via the existing
+`Inventory.Infrastructure` → `Inventory.Application` `InternalsVisibleTo`.
+
+```
+PUT /api/inventory/settings/Inventory.RequireDistributionProof {"value":"False"} → 204
+GET /api/inventory/distributions/{id} → requiresProof: false
+
+PUT /api/inventory/settings/Inventory.RequireDistributionProof {"value":"True"} → 204
+GET /api/inventory/distributions/{id} → requiresProof: true   (setting restored to its original value)
+```
+
+### B1.2-4: flat, paged `GET /api/needs` (Should)
+
+New `NeedListItem`/`NeedListPage`/`GetNeedsListQuery` (`Beneficiaries.Contracts`), new
+`GetNeedsListValidator`/`GetNeedsListHandler` (`Beneficiaries.Application/Features/GetNeeds.cs`,
+alongside the existing single-beneficiary/by-id handlers), new `GET /api/needs` route (the group
+already existed for `/{id:guid}`). Joins `BeneficiaryNeed` to `Beneficiary` IN-MODULE (both live in
+this module's own schema since split-sup-ben - no cross-module read) for the beneficiary's number/
+name; the plan asks only for the product's bare id, so no Inventory cross-module read either.
+Follows the established EF-translation-safe shape (filter/count/order/page on the raw joined
+tuple, `Select` into the bespoke record last).
+
+**C3 - undefined status is a 400, not a silently-ignored filter.** `GetNeedsListValidator` rejects
+a `Status` that doesn't parse via `EnumInput.TryParseDefined<NeedStatus>` before the handler ever
+runs; the handler has no fallback branch.
+
+```
+GET /api/needs?page=0&pageSize=5 → 200 {"items":[...5 rows with beneficiaryNumber/beneficiaryFullNameAr...],"totalCount":7}
+GET /api/needs?pageSize=500 → 400 {"errors":{"PageSize":["'Page Size' يجب أن يكون بين 1 و 200. ما تم ادخاله 500."]}}
+GET /api/needs?status=NotARealStatus → 400 {"errors":{"Status":["قيمة الحالة غير صحيحة."]}}
+GET /api/needs?beneficiaryId={BEN_0017's id} → totalCount 3 (narrowed from 7)
+GET /api/needs?status=Cancelled → totalCount 2, both rows status:"Cancelled" (narrowed from 7)
+```
+
+### B1.2-5: `UnlinkSupplierProduct` clears preferred
+
+One-line addition (`link.SetPreferred(false)` before `link.Deactivate()`).
+
+```
+# Before: product's preferred link is 01a0d6d6-... (isPreferred:true)
+DELETE /api/supplier-products/01a0d6d6-... → 204
+psql: that row now IsPreferred=false, IsActive=false
+
+# Re-link the same supplier+product pair (the AlreadyLinked check only looks at IsActive=true rows)
+POST /api/supplier-products {...} → 201, new row
+psql: the new row IsPreferred=false (never preferred until explicitly set - SupplierProduct.Create
+is always called with isPreferred: false from LinkSupplierProductHandler)
+```
+
+### B1.2-6: meal-distribution allocations (optional, done per the default)
+
+New `MealDistributionAllocationItem(Guid LineId, Guid MealBatchId, string? BatchNumber, int Qty)`
+(`BatchNumber` always `null` - `MealBatch` has no batch-number column anywhere in this codebase,
+a documented gap, not an oversight) + `GetMealDistributionAllocationsQuery`, new handler mirroring
+`GetMealDistributionHandler`'s exact scope-guard call (`KitchenScopeGuard.EnsureKitchenInScopeAsync`)
+and 404 code (`MealDistributionErrors.NotFound`) - no new pragma, since `MealDistribution` is
+AMS0002-watched but the mirrored guard call satisfies the analyzer's presence-only check;
+`MealDistributionLine`/`MealDistributionAllocation` are unwatched. New route
+`GET /api/meal-distributions/{id:guid}/allocations`, gated `KitchenPermissions.MealDistributions.View`.
+
+**KFIX-1 §1 replay, reconstructed fresh** (the original session's own test kitchen/meal/batches no
+longer exist - cleaned up before that commit, per this repo's own convention). Reactivated the
+existing `KFIX1 Meal` (`yieldServings:10`, one ingredient at `quantityPerYield:1.0`, product
+`SKU_00012` - 13 non-expired units on hand in `مطبخ KFIX1`'s kitchen stock, ample for the small
+scale below), produced two orders in sequence (so FEFO naturally orders them by production time):
+
+| Batch | Requested servings | Produced (rounds up to whole yields) | UseByUtc |
+|---|---|---|---|
+| A | 6 | 10 | 2026-09-26 09:17:27 |
+| B | 15 | 20 | 2026-09-26 09:17:45 |
+
+Beneficiaries-mode distribution, 3 lines (5, 8, 5 servings, three distinct active beneficiaries:
+BEN_0015, BEN_0017, BEN_0022) → `PUT .../confirm` → `204`. Quoted from the new endpoint itself
+(not psql, proving the endpoint end to end):
+
+```
+GET /api/meal-distributions/{id}/allocations →
+[{"lineId":"...","mealBatchId":"<A>","batchNumber":null,"qty":5},
+ {"lineId":"...","mealBatchId":"<A>","batchNumber":null,"qty":5},
+ {"lineId":"...","mealBatchId":"<B>","batchNumber":null,"qty":3},
+ {"lineId":"...","mealBatchId":"<B>","batchNumber":null,"qty":5}]
+```
+**4 allocation rows**, exactly as predicted (line1: 5 from A; line2: A's last 5 + 3 from B; line3:
+5 from B). `RemainingQty` afterward, confirmed via `GET /api/meal-batches/{id}`: **A = 0, B = 12**
+(20 - 3 - 5) - the same shape as KFIX-1's own `A = 0 / B = 31`, at this session's own smaller scale.
+
+### B1.2 gates
+
+`dotnet build Ams.Modular.slnx -warnaserror` and `dotnet format Ams.Modular.slnx
+--verify-no-changes` both clean (one line-ending fixup needed on the two new files this session
+wrote directly, via `dotnet format` without `--verify-no-changes` once, then re-verified clean).
+Zero new AMS0002 pragmas (`git diff -- '*.cs' | grep "pragma warning disable AMS0002"` → no
+matches). Zero new permission constants (no `*PermissionSource.cs` touched). Catalog re-verified
+live after all six rows: **153**. Role claims unchanged (see table in B1.1's own gate section,
+re-confirmed identical after B1.2).
+
+### Finish step (C1)
+
+- **Full test suite:** none exists in this repository (`CLAUDE.md`'s own `## No tests` section -
+  no `tests/` directory, no test project, confirmed again by grep before writing this line: zero
+  `*.Tests.csproj` files, no `Test` reference in `Ams.Modular.slnx`). Nothing to run; recorded here
+  rather than silently skipped.
+- **Fresh-database bring-up, `ams_modular_fresh`, live, not reasoned** (re-ran the established
+  INV-FIX-7a/R5 workaround, unchanged since every prior bring-up):
+  1. `docker exec ams-modular-postgres psql -U postgres -c "DROP DATABASE IF EXISTS
+     ams_modular_fresh;" -c "CREATE DATABASE ams_modular_fresh;"`.
+  2. `dotnet ef migrations script --idempotent --context <X> -o <X>.sql` for all six contexts,
+     applied via `psql -v ON_ERROR_STOP=1` in `SchemaOrder` (shared, hr, inventory, suppliers,
+     beneficiaries, kitchen) - all six applied clean, zero errors. (This session added no migration
+     - none of B1.1/B1.2's changes touch an entity or `DbContext` model shape - so these scripts
+     are byte-identical in effect to B1's own.)
+  3. Schema/table counts (`pg_tables`): `ben`(4), `hr`(17), `inv`(26), `kit`(25), `shared`(3),
+     `sup`(2) - matching B1's own bring-up exactly.
+  4. Booted a second `dotnet run` instance (`--no-launch-profile --urls http://localhost:5081`,
+     `ASPNETCORE_ENVIRONMENT=Development`, `ConnectionStrings__DefaultConnection` pointed at
+     `ams_modular_fresh`) - booted clean.
+  5. Logged in as the freshly-seeded admin, `mustChangePassword:true`, changed it, re-logged in.
+  6. `GET /api/permissions/catalog` → confirmed **153** entries.
+  7. Fresh instance stopped, `ams_modular_fresh` dropped afterward.
+
+**Stop. Not pushed, not merged** - two commits on `web-support-b1` (`web-support B1.1: ...` then
+`web-support B1.2: ...`), branch left for the owner to open the PR.
+
 One commit, branch `web-support-b1`, not pushed, not merged into `master`.

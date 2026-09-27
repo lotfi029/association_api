@@ -3,10 +3,12 @@ using BuildingBlocks.Messaging;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Distribution;
+using Inventory.Domain;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
+using Inventory.Infrastructure.Settings;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -72,10 +74,14 @@ internal sealed class GetDistributionHandler(InventoryDbContext db, IWarehouseCo
             .Select(i => new DistributionItemDetail(i.Id, i.ProductId, i.BatchId, i.Quantity, i.NeedId))
             .ToListAsync(ct);
 
+        // B1.2-3: the live Inventory.RequireDistributionProof setting - GetBoolAsync's own
+        // bool.TryParse is already case-insensitive for "True"/"true".
+        bool requiresProof = await InventorySettingsReader.GetBoolAsync(db, SettingKeys.RequireDistributionProof, false, ct);
+
         return Result.Success(new DistributionDetail(
             distribution.Id, distribution.DistributionNumber, distribution.BeneficiaryId, distribution.WarehouseId, distribution.DistributionDate,
             distribution.Status.ToString(), distribution.IssuedByEmployeeId, distribution.ProofFileId, distribution.EntitlementOverrideReason,
-            distribution.CancelReason, distribution.Notes, items));
+            distribution.CancelReason, distribution.Notes, items, requiresProof));
     }
 }
 

@@ -16,7 +16,8 @@ internal sealed class UnlinkSupplierProductValidator : AbstractValidator<UnlinkS
 
 /// <summary>Inventory.SupplierProducts.Unlink. BR-007: soft delete only - deactivates the link
 /// row, never removes it, so Inventory's own <c>ProductBatch.SupplierId</c> history referencing
-/// past deliveries stays meaningful.</summary>
+/// past deliveries stays meaningful. B1.2-5: also clears <see cref="SupplierProduct.IsPreferred"/> -
+/// an unlinked (deactivated) link must never still read as the product's preferred supplier.</summary>
 internal sealed class UnlinkSupplierProductHandler(SuppliersDbContext db) : ICommandHandler<UnlinkSupplierProductCommand>
 {
     public async Task<Result> HandleAsync(UnlinkSupplierProductCommand command, CancellationToken ct = default)
@@ -27,6 +28,7 @@ internal sealed class UnlinkSupplierProductHandler(SuppliersDbContext db) : ICom
             return Result.Failure(SupplierProductErrors.NotFound);
         }
 
+        link.SetPreferred(false);
         link.Deactivate();
         await db.SaveChangesAsync(ct);
         return Result.Success();
