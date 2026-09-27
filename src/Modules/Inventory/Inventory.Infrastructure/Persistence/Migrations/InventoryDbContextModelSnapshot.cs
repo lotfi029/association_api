@@ -396,6 +396,12 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("ProofFileId")
                         .HasColumnType("uuid");
 
+                    b.Property<byte>("Source")
+                        .HasColumnType("smallint");
+
+                    b.Property<Guid?>("SourceSupplierId")
+                        .HasColumnType("uuid");
+
                     b.Property<byte>("Status")
                         .HasColumnType("smallint");
 
@@ -417,6 +423,8 @@ namespace Inventory.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("DistributionNumber")
                         .IsUnique();
+
+                    b.HasIndex("SourceSupplierId");
 
                     b.HasIndex("WarehouseId");
 

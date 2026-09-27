@@ -265,6 +265,12 @@
   <data name="Distribution.NoProof" xml:space="preserve">
     <value>لا يوجد إثبات استلام مرفق بإذن الصرف هذا.</value>
   </data>
+  <data name="Distribution.InsufficientStockFromSource" xml:space="preserve">
+    <value>الكمية المتاحة من هذا المصدر في هذا المخزن غير كافية.</value>
+  </data>
+  <data name="Distribution.OverrideBatchNotFromSource" xml:space="preserve">
+    <value>الدفعة المختارة ليست من المصدر المحدد للصرف.</value>
+  </data>
   <data name="Transfer.NotFound" xml:space="preserve">
     <value>لم يتم العثور على إذن التحويل.</value>
   </data>

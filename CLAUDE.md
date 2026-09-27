@@ -3041,6 +3041,25 @@ Full proofs in PROGRESS `## KW-A`.
   `ProductionReadinessService` (two per-method pragmas) - every caller has already passed its kitchen
   scope check, or is the system-authored inbox handler / Inventory's org-wide reject.
 
+### DS corrections (distribution by supplier/donor source), made while building it
+
+Run locally on `kw-a`. Full proofs in PROGRESS `## DS-A`.
+
+- **One source rule, one place**: `DistributionSourceFilter` (Inventory.Application) filters
+  `ProductBatch` by `SupplierId` (`Supplier` → that id, `Association` → null, `Any` → no filter); the
+  caller joins it to `Stock`. Add-line FEFO and override, confirm's re-allocation, the header-change
+  re-allocation and the `available-stock` read all use it.
+- **`DistributionReallocator`** is confirm's INV-FIX-7/R2 block extracted unchanged (group by product,
+  split back across needs in encounter order, overridden lines left alone but subtracted). Confirm and
+  `UpdateDistributionHeader` both call it; a failure returns before any save, so the header stays as it
+  was (the decorator rolls back). It reads `Stock` through `ApplyWarehouseScope`, so it needs no AMS0002
+  pragma.
+- **Association stock exists only for untracked products** - a count on a tracked product adjusts a
+  specific batch (keeping its supplier); only an untracked product's count surplus goes to the one
+  unattributed implicit batch (INV-FIX-2).
+- **Supplier checks are validator rules** (400 field errors on `SupplierId`, an async rule through
+  `ISupplierDirectory` for existence + active), not a handler error code.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

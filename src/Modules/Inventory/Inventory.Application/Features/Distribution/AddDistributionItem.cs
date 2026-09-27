@@ -107,10 +107,19 @@ internal sealed class AddDistributionItemHandler(
                 return Result.Failure<IReadOnlyList<Guid>>(DistributionErrors.OverrideAllocationNotPermitted);
             }
 
-            bool batchBelongsToProduct = await db.ProductBatches.AnyAsync(b => b.Id == overrideBatchId && b.ProductId == command.ProductId, ct);
-            if (!batchBelongsToProduct)
+            var overrideBatch = await db.ProductBatches
+                .Where(b => b.Id == overrideBatchId && b.ProductId == command.ProductId)
+                .Select(b => new { b.SupplierId })
+                .FirstOrDefaultAsync(ct);
+            if (overrideBatch is null)
             {
                 return Result.Failure<IReadOnlyList<Guid>>(DistributionErrors.BatchNotFound);
+            }
+
+            // DS-A (A9): the explicit batch must belong to the distribution's source.
+            if (!DistributionSourceFilter.Matches(overrideBatch.SupplierId, distribution.Source, distribution.SourceSupplierId))
+            {
+                return Result.Failure<IReadOnlyList<Guid>>(DistributionErrors.OverrideBatchNotFromSource);
             }
 
             var line = DistributionItem.Create(distribution.Id, command.ProductId, overrideBatchId, command.Quantity, command.NeedId, isBatchOverridden: true);
@@ -119,15 +128,19 @@ internal sealed class AddDistributionItemHandler(
         }
         else
         {
+            // DS-A (A8): FEFO only among the batches the distribution's source allows.
             List<BatchAllocationCandidate> candidates = await db.Stock
                 .Where(s => s.ProductId == command.ProductId && s.WarehouseId == distribution.WarehouseId && s.Quantity > 0)
-                .Join(db.ProductBatches, s => s.BatchId, b => b.Id, (s, b) => new BatchAllocationCandidate(b.Id, b.ExpiryDate, DateOnly.FromDateTime(b.CreatedAtUtc), s.Quantity))
+                .Join(DistributionSourceFilter.Apply(db.ProductBatches, distribution), s => s.BatchId, b => b.Id,
+                    (s, b) => new BatchAllocationCandidate(b.Id, b.ExpiryDate, DateOnly.FromDateTime(b.CreatedAtUtc), s.Quantity))
                 .ToListAsync(ct);
 
             AllocationResult allocation = BatchAllocator.Allocate(candidates, command.Quantity, asOf);
             if (!allocation.IsSufficient)
             {
-                return Result.Failure<IReadOnlyList<Guid>>(DistributionErrors.InsufficientStock);
+                return Result.Failure<IReadOnlyList<Guid>>(distribution.Source == DistributionSource.Any
+                    ? DistributionErrors.InsufficientStock
+                    : DistributionErrors.InsufficientStockFromSource);
             }
 
             created = [.. allocation.Lines.Select(line => DistributionItem.Create(distribution.Id, command.ProductId, line.BatchId, line.Quantity, command.NeedId))];

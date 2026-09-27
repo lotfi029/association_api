@@ -56,6 +56,15 @@ internal static class DistributionErrors
 
     public static readonly Error NoProof = Error.Conflict("Distribution.NoProof", "This distribution has no proof of receipt attached.");
 
+    /// <summary>DS-A (A8/A10/A11): not enough stock from the distribution's chosen source (a supplier
+    /// or donor, or the association's unattributed stock) in this warehouse.</summary>
+    public static readonly Error InsufficientStockFromSource = Error.Conflict(
+        "Distribution.InsufficientStockFromSource", "The quantity available from this source in this warehouse is not enough.");
+
+    /// <summary>DS-A (A9/A10/A11): an explicitly chosen batch does not belong to the distribution's source.</summary>
+    public static readonly Error OverrideBatchNotFromSource = Error.Conflict(
+        "Distribution.OverrideBatchNotFromSource", "The chosen batch is not from the distribution's source.");
+
     /// <summary>INV-FIX-1/H9/C11. Confirm's own FEFO re-run (against current stock, for every
     /// non-overridden line) came up short - the total requested for this (product, need) group
     /// must equal the draft's own, never silently shrink. Parameterized, no resx entry, per

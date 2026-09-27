@@ -253,6 +253,12 @@
   <data name="Distribution.NoProof" xml:space="preserve">
     <value>This distribution has no proof of receipt attached.</value>
   </data>
+  <data name="Distribution.InsufficientStockFromSource" xml:space="preserve">
+    <value>The quantity available from this source in this warehouse is not enough.</value>
+  </data>
+  <data name="Distribution.OverrideBatchNotFromSource" xml:space="preserve">
+    <value>The chosen batch is not from the distribution's source.</value>
+  </data>
   <data name="Transfer.NotFound" xml:space="preserve">
     <value>Stock transfer was not found.</value>
   </data>

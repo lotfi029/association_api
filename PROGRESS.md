@@ -7748,3 +7748,80 @@ Run notes (disclosed, nothing hidden):
 
 ### Blocked
 None.
+
+Chain: KW-A done @ c3eae78; next = DS-A
+
+## DS-A - beneficiary distribution by supplier/donor source (run locally on kw-a)
+
+Run locally on `kw-a` after KW-A (`c3eae78`). Spec: `docs/DIST-BY-SOURCE-PLAN.md` §1-2 and
+`docs/DIST-BY-SOURCE-PROMPT.md` Prompt A. No new permissions. Migration `DSDistributionSource` (inv).
+Backup before it: `D:\Freelance\Association\backups\ams_modular_pre_DS-A_2026-09-28.dump` (531,912 bytes).
+
+### Coverage (plan §2)
+
+| Item | Status |
+|---|---|
+| A1 `DistributionSource : byte { Any = 0, Supplier = 1, Association = 2 }` | done |
+| A2 `Distribution.Source` + `SourceSupplierId`; `Create`/`UpdateHeader` take both; invariant throws | done |
+| A3 byte conversion, existing rows → 0 (`Any`, the migration's own `defaultValue`), index on `SourceSupplierId`; migration `DSDistributionSource` | done |
+| A4 commands + request bodies gain `Source` (default `Any`) and `SupplierId`; summary/detail gain `Source`, `SourceSupplierId` appended | done |
+| A5 `GET /api/inventory/distributions/sources?warehouseId=` (Distributions.View, scope-guarded) | done |
+| A6 `GET /api/inventory/distributions/available-stock?warehouseId&source&supplierId&productId?` (same gate/guard), FEFO-ordered | done |
+| A7 validators: `Source` via `EnumInput.TryParseDefined`; Supplier ⇔ `SupplierId`; supplier exists AND active (`ISupplierDirectory`, async rule) - 400 field errors | done |
+| A8 add-line FEFO through the filter; `409 Distribution.InsufficientStockFromSource` when source ≠ Any | done |
+| A9 add-line override batch must match the source → `409 Distribution.OverrideBatchNotFromSource` | done |
+| A10 confirm re-allocation through the same filter; overridden lines re-checked | done |
+| A11 header change (warehouse or source) re-allocates at once via the extracted `DistributionReallocator` (shared with Confirm); conflicts → 409 with the header unchanged | done |
+| A12 errors + ar/en resx (`InsufficientStockFromSource`, `OverrideBatchNotFromSource`) | done - deviated: no `Distribution.SupplierNotFound` code - A7's async validator rule already returns the 400 field error for a missing or inactive supplier, so nothing in a handler needs the code |
+| A13 kitchen issues, transfers, returns, needs, reports, the list's `supplierId` filter unchanged | done (not touched) |
+
+One `DistributionSourceFilter` (`Apply` on `IQueryable<ProductBatch>` + `Matches` for a batch in
+hand) is used by add-line (FEFO and override), the reallocator (confirm and header change) and the
+`available-stock` read.
+
+### Live proofs (one node process; KPROOF data; nothing deleted)
+
+Setup: KPROOF-DON-A and KPROOF-VEN-B (from KW-A's setup) each received the batch-tracked KPROOF-P04
+(tomato) into SPLIT-WH - A's batch `KPROOF-DS-A1` expires 2026-11-30, B's `KPROOF-DS-B1` 2027-03-31,
+30 each; A also gave 20 of the untracked KPROOF-P05 (onion); a Physical Count adjustment (+10 onion)
+created association stock. Beneficiary BEN_0022. The dev DB has `Inventory.RequireDistributionProof = true`,
+so proof 2 attaches a tiny KPROOF PNG before confirming.
+
+| # | Proof | Result |
+|---|---|---|
+| 1 | Sources for SPLIT-WH | 200: KPROOF-DON-A 50 (2 products), KPROOF-VEN-B 30, the other KPROOF suppliers already in SPLIT-WH, and «مخزون الجمعية (بدون مورد)» last - matches psql (DON-A 50.000, VEN-B 30.000, association 1494.000) |
+| 2 | Source = VEN-B beats FEFO | line on `KPROOF-DS-B1` although A1 expires first; confirm 204; ledger row `KPROOF-DS-B1 -5.000`; A1 30.000 → 30.000 (unchanged), B1 30.000 → 25.000 |
+| 3 | Source = Any | FEFO line on `KPROOF-DS-A1` (earlier expiry), as before DS |
+| 4 | Source = Association | line on the `(none)` batch with no supplier; `available-stock?source=Association` returns only unattributed batches |
+| 5 | Not enough from B | 409 `Distribution.InsufficientStockFromSource` «الكمية المتاحة من هذا المصدر في هذا المخزن غير كافية.» |
+| 6 | Override A's batch under source B | 409 `Distribution.OverrideBatchNotFromSource` «الدفعة المختارة ليست من المصدر المحدد للصرف.» |
+| 7 | Header change B → A | 204; the line moved `KPROOF-DS-B1` → `KPROOF-DS-A1` at once. A Draft on source A with an overridden A1 line, changed to B → 409 `OverrideBatchNotFromSource`; psql header `DST_000047 | 1 | t | 1` before and after, line unchanged |
+| 8 | Validation | Supplier without supplierId → 400 (`SupplierId`); Any with a supplier → 400; inactive supplier (KPROOF-مورد) → 400 «المورد أو المتبرع غير موجود أو غير نشط.»; unknown source → 400 (`Source`) |
+| 9 | Migration | the 21 pre-DS distributions read `Source = 0`; `GET` of DST_000020 → 200 (source `Any`) |
+| 10 | Storekeeper, keeper of SPLIT-WH (assigned, then logged in again) | sources 200, available-stock 200 (only `KPROOF-DS-B1`, 25); KPROOF-M1-WH (not kept) → 404 `Warehouse.NotFound` for both - the existing guard's code |
+
+Run note: the first run stopped at proof 2's confirm on `Distribution.ProofRequired` (the dev DB's
+setting); it left one extra KPROOF Draft on source B (5 tomato). The rerun attached a proof first.
+
+### Gates
+- Build `-warnaserror` clean; `format --verify-no-changes` clean.
+- Catalog 153; role claims Admin 153, Cook 23, Employee 3, HR 27, InventoryManager 74, KitchenManager 39,
+  Manager 7, Storekeeper 37 (unchanged). `\dt kit.*` = 25.
+- No AMS0002 pragma added (the reallocator and the reads go through `ApplyWarehouseScope`).
+- Fresh DB **`ams_modular_ds_fresh`** (kept): six scripts, :5281, `/health` 200, forced change 204,
+  catalog 153, same role counts, kit 25 / inv 26.
+- No test projects. Staged-diff secret grep: 0 hits for both values.
+
+### Decisions taken / deviations
+- The supplier existence/active check is an async validator rule (A7's 400 field error), so A12's
+  `Distribution.SupplierNotFound` was not added.
+- Proof setup: association stock can only exist for an untracked product (a count on a tracked product
+  adjusts that batch, keeping its supplier), so proof 4 uses onion while proofs 2/3/5-7 use tomato.
+- An `Any` source keeps confirm's existing parameterized `InsufficientStockForReallocation`; a Supplier
+  or Association source returns `InsufficientStockFromSource` there too.
+- Header-change re-allocation uses today (`OrganizationCalendar.Today`) as the expiry cut-off, like
+  add-line; confirm keeps the distribution date.
+- The plan's "fresh DB, then drop it" is replaced by the chain rule: kept.
+
+### Blocked
+None.

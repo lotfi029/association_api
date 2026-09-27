@@ -27,6 +27,23 @@ internal sealed class DistributionEndpoints : IEndpoint
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Distributions.View);
 
+        // DS-A (A5/A6): the sources with stock in a warehouse, and the batch rows one source allows.
+        distributions.MapGet("/sources", async (
+            Guid warehouseId, IQueryHandler<GetDistributionSourcesQuery, IReadOnlyList<DistributionSourceItem>> handler, CancellationToken ct) =>
+        {
+            Result<IReadOnlyList<DistributionSourceItem>> result = await handler.HandleAsync(new GetDistributionSourcesQuery(warehouseId), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Distributions.View);
+
+        distributions.MapGet("/available-stock", async (
+            Guid warehouseId, IQueryHandler<GetDistributionAvailableStockQuery, IReadOnlyList<AvailableStockRow>> handler, CancellationToken ct,
+            string? source = null, Guid? supplierId = null, Guid? productId = null) =>
+        {
+            Result<IReadOnlyList<AvailableStockRow>> result = await handler.HandleAsync(
+                new GetDistributionAvailableStockQuery(warehouseId, source, supplierId, productId), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Distributions.View);
+
         distributions.MapGet("/{id:guid}", async (
             Guid id, IQueryHandler<GetDistributionQuery, DistributionDetail> handler, CancellationToken ct) =>
         {
@@ -51,7 +68,8 @@ internal sealed class DistributionEndpoints : IEndpoint
         distributions.MapPut("/{id:guid}", async (
             Guid id, UpdateDistributionHeaderRequest request, ICommandHandler<UpdateDistributionHeaderCommand> handler, CancellationToken ct) =>
         {
-            Result result = await handler.HandleAsync(new UpdateDistributionHeaderCommand(id, request.BeneficiaryId, request.WarehouseId, request.DistributionDate, request.Notes), ct);
+            Result result = await handler.HandleAsync(new UpdateDistributionHeaderCommand(
+                id, request.BeneficiaryId, request.WarehouseId, request.DistributionDate, request.Notes, request.Source, request.SupplierId), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Distributions.Update);
 
@@ -106,7 +124,8 @@ internal sealed class DistributionEndpoints : IEndpoint
         }).RequirePermission(InventoryPermissions.Distributions.AttachProof);
     }
 
-    private sealed record UpdateDistributionHeaderRequest(Guid BeneficiaryId, Guid WarehouseId, DateOnly DistributionDate, string? Notes);
+    private sealed record UpdateDistributionHeaderRequest(
+        Guid BeneficiaryId, Guid WarehouseId, DateOnly DistributionDate, string? Notes, string? Source = "Any", Guid? SupplierId = null);
 
     private sealed record AddDistributionItemRequest(Guid ProductId, decimal Quantity, Guid? NeedId, Guid? OverrideBatchId);
 
