@@ -7561,3 +7561,81 @@ the repair besides these 35 rows and the role.
 
 Disagreements with `docs/M9.5-PLAN.md` §1: the ContributionKinds row needed SQL, not its PUT (N3);
 the dev database is `ams_modular`, not `ams`.
+
+## CLOUD-0A - cloud dev environment scripts (unverified)
+
+Branch `api-next`, created from `origin/master` @ `7b01ab5` (the `web-support-b1.3` merge). No
+feature code. **Nothing below is reported as passing unless it actually ran in this session.**
+
+### Step 0 - repo state (ran, all passed)
+
+| Check | Command | Result |
+|---|---|---|
+| 1 | `git merge-base --is-ancestor fa917df origin/master` (and `f8304dd`) | both ancestors - OK |
+| 2 | `git merge-base --is-ancestor 118012a origin/master` | exit 1 (not an ancestor) - OK |
+| 3 | `git ls-tree --name-only origin/master docs/` | M9.5-PLAN, DIST-BY-SOURCE-PLAN/-PROMPT, KITCHEN-WORKFLOW-PLAN/-PROMPT, KITCHEN-SEPARATION-PLAN, KITCHEN-SEASONS-PLAN, KITCHEN-COSTING-PLAN (contains "C6"), KITCHEN-ERD, KITCHEN-TABLES, CLOUD-RUN-PLAN - all present |
+| 4 | `grep "^## B1.3" PROGRESS.md` | line 7461 - OK |
+
+`api-next` did not exist on origin; created with `git switch -c api-next origin/master`.
+
+### Environment observed in this container
+
+- Ubuntu 24.04, root, node 22 (`/opt/node22`), psql 16.13 client + postgresql-16 server package
+  installed, docker CLI 29.3.1 with `dockerd` present but not running (no socket).
+- No `dotnet` installed. The network policy blocked every .NET SDK host (`dot.net`,
+  `builds.dotnet.microsoft.com`, `ci.dot.net`, `dotnetcli.azureedge.net`) and `apt.postgresql.org`.
+  Reachable: `api.nuget.org`, `packages.microsoft.com` (no SDK 10 for noble there),
+  `registry-1.docker.io`. Ubuntu apt offers only `dotnet-sdk-10.0` 10.0.104, which `global.json`
+  (10.0.400, `rollForward: latestPatch`) rejects.
+- `AMS_SEED_ADMIN_PASSWORD` and `AMS_TEST_PASSWORD` were not set.
+
+### What ran in this session
+
+- `bash -n` on every `scripts/cloud-*.sh`, `node --check` on every `.mjs`: all clean (syntax only).
+- `scripts/kproof/*.json` parsed with `JSON.parse`, checked for no BOM.
+- Staged-diff secret grep (C9): see the commit-time grep in the session report; the two env vars
+  were unset/empty in this session, so only the `JwtSettings__Key=<value>` and `.ams-env` greps
+  applied.
+
+### Deferred: not run (network/env blocked)
+
+Reason for every item: no .NET SDK could be installed (SDK hosts blocked by the network policy),
+so nothing could be built, migrated or booted; and `AMS_SEED_ADMIN_PASSWORD`/`AMS_TEST_PASSWORD`
+were unset. The next session (allowlist + env vars set, see `docs/CLOUD-SETUP.md`) runs
+`scripts/cloud-verify.sh`, which covers all of these, and records the real output here:
+
+- `cloud-setup.sh` → `cloud-seed-users.sh` → `cloud-kproof-data.sh` twice, second run a no-op.
+- Tool versions (`dotnet --version`, `dotnet ef --version`) and Postgres path +
+  `SHOW server_version` (docker postgres:17 expected; apt PG16 only as fallback).
+- Login as every `kproof.<role>@local` → 200.
+- `GET /api/permissions/catalog` count = 153.
+- Role-claim counts: Admin 153, Storekeeper 37, InventoryManager 74, KitchenManager 39, Cook 23,
+  HR 27, Manager 7, Employee 3.
+- `\dt kit.*` = 25 tables.
+- Fresh-DB bring-up (`ams_modular_fresh`, second instance on :5281, `/health` 200, catalog 153,
+  stopped and dropped).
+- The Storekeeper/KitchenManager/Cook re-login + `/mine` scope check after scope assignment.
+
+### Decisions / disagreements with the prompt
+
+- **Branch**: the session harness assigned `claude/amazing-noether-q9z90i`; the owner chose
+  `api-next` as the prompt says.
+- **Admin password**: the seeded admin starts with `MustChangePassword`, and every route except
+  change-password returns 401 until it's changed; password history forbids reusing the seed value.
+  In the throwaway cloud DB the scripts change it to `AMS_TEST_PASSWORD` (C4). The two vars must
+  differ.
+- **Test users** get a random in-memory temporary password on grant, then change it to
+  `AMS_TEST_PASSWORD` themselves (the grant always sets `MustChangePassword`; no bypass exists).
+- **Rate limit** (10/min/IP on login/refresh/change-password): no app change; the node client waits
+  `Retry-After` (fallback 61 s) on 429 (C5).
+- **`dotnet run --no-launch-profile`**: `src/Api/Properties/launchSettings.json` pins
+  `applicationUrl` 5280, which would override `ASPNETCORE_URLS` for the :5281 fresh instance.
+- **File storage root** (C7): `FileStorage__RootPath=$HOME/ams-uploads` in `$HOME/.ams-env`,
+  outside the repo (the committed default `../ams-modular-uploads` is git-ignored anyway).
+- **`dotnet-ef`** is a global tool (no `.config/dotnet-tools.json`, to keep the repo change to
+  scripts/docs only).
+- **`docs/CLOUD-RUN-PROMPT.md` does not exist** (C3): the "run `cloud-verify.sh` first" rule is in
+  `docs/CLOUD-SETUP.md` and `docs/CLOUD-RUN-PLAN.md` §5 instead.
+- The prompt's env var names in `CLOUD-RUN-PLAN.md` (`AMS_DB_PASSWORD`, `AMS_ADMIN_PASSWORD`,
+  `AMS_JWT_KEY`) are not what the app reads; corrected there to `AMS_SEED_ADMIN_PASSWORD` +
+  `AMS_TEST_PASSWORD`, JWT key generated per container.

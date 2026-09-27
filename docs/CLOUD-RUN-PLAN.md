@@ -28,10 +28,10 @@ Each session gets its instructions from the plan files in `docs/` and the prompt
 
 | Repo | Work branch | Base | Merge at the end (by you) |
 |---|---|---|---|
-| API `accosiation_api` | **`web-support-b1.3`** (continue it) | as pushed from local: B1, B1.1, B1.2, the docs commits and B1.3 (forked from `6c68160`) | Merge into the API default branch **first** |
+| API `accosiation_api` | **`api-next`** (created by CLOUD-0A from `master` after the `web-support-b1.3` merge, `7b01ab5`) | `master` (B1, B1.1, B1.2, B1.3 and the docs commits, all merged) | Merge into the API default branch **first** |
 | Web `association_web` | **`web-next`** (new; your local `master` pushed as `web-next`, so the remote `master` is not touched) | `master` (M0.1…M9.4, plus docs and prototype v3.4) | Merge `web-next` into `master` **after** the API merge |
 
-**Never use `origin/web-support-b1`** (it holds the unwanted revert PR #4); cloud API sessions use `web-support-b1.3` until the PR is merged, then `master`.
+**Never use `origin/web-support-b1`** (it holds the unwanted revert PR #4). `web-support-b1.3` is merged into `master`; every cloud API session works on **`api-next`** (CLOUD-0A onward).
 
 The web keeps a separate branch, so `master` only moves when you decide. That keeps your existing release order: the API first, then the web.
 
@@ -88,6 +88,14 @@ The session works out the details from the code; nothing is guessed. It then com
 - a fresh-database bring-up works.
 
 Commit `CLOUD-0A: reproducible cloud dev environment` and push.
+
+**As built (CLOUD-0A):** see `docs/CLOUD-SETUP.md`. The cloud Postgres mirrors `docker-compose.yml`
+exactly (port **5544**, database **`ams_modular`**, user/password `postgres`/`postgres`, a throwaway
+dev value already committed there), so the hard-coded design-time connection strings keep working.
+The env vars are **`AMS_SEED_ADMIN_PASSWORD`** (what `AdminSeeder` actually reads) and
+**`AMS_TEST_PASSWORD`**; `AMS_DB_PASSWORD`/`AMS_ADMIN_PASSWORD`/`AMS_JWT_KEY` are not used (the JWT
+key is generated per container into `$HOME/.ams-env`). Every API session starts with
+`scripts/cloud-verify.sh`; if it fails, fix the environment before any feature code.
 
 ## 6. Session 0B: web bootstrap
 

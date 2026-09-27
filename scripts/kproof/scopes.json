@@ -1,0 +1,18 @@
+{
+  "warehouseKeepers": [
+    {
+      "warehouseCode": "KPROOF-MAIN",
+      "role": "Storekeeper"
+    }
+  ],
+  "kitchenStaff": [
+    {
+      "kitchenNameAr": "KPROOF-مطبخ",
+      "role": "KitchenManager"
+    },
+    {
+      "kitchenNameAr": "KPROOF-مطبخ",
+      "role": "Cook"
+    }
+  ]
+}

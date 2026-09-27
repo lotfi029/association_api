@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Linux cloud container only. Not for local Windows.
+#
+# CLOUD-0A exit checks, and the first thing every cloud API session runs. Exits non-zero on the
+# first failure; if it fails, fix the environment before writing any feature code.
+#   1. setup -> seed-users -> kproof-data, TWICE (the second pass must succeed as a no-op)
+#   2. every kproof.<role>@local logs in (200); GET /api/permissions/catalog = 153
+#   3. role-claim counts; \dt kit.* = 25 tables
+#   4. scripts/cloud-fresh-check.sh (scratch database bring-up, then dropped)
+set -euo pipefail
+
+# shellcheck source=scripts/cloud-common.sh
+source "$(dirname "${BASH_SOURCE[0]}")/cloud-common.sh"
+cd "$REPO_ROOT"
+require_secret_vars
+
+EXPECTED_CATALOG=153
+declare -A EXPECTED_CLAIMS=(
+  [Admin]=153 [Storekeeper]=37 [InventoryManager]=74 [KitchenManager]=39
+  [Cook]=23 [HR]=27 [Manager]=7 [Employee]=3
+)
+EXPECTED_KIT_TABLES=25
+
+for pass in 1 2; do
+  log "=== pass $pass: cloud-setup.sh"
+  bash scripts/cloud-setup.sh
+  log "=== pass $pass: cloud-seed-users.sh"
+  bash scripts/cloud-seed-users.sh
+  log "=== pass $pass: cloud-kproof-data.sh"
+  bash scripts/cloud-kproof-data.sh
+done
+
+log "=== logins + catalog"
+load_ams_env
+node scripts/kproof/check-logins.mjs "$EXPECTED_CATALOG"
+
+log "=== role-claim counts"
+claims="$(psql_db "$PG_DB" -tA -F '|' -c "
+  SELECT r.\"Name\", count(c.\"Id\")
+  FROM hr.\"AspNetRoles\" r LEFT JOIN hr.\"AspNetRoleClaims\" c ON c.\"RoleId\" = r.\"Id\"
+  GROUP BY r.\"Name\" ORDER BY r.\"Name\"")"
+echo "$claims"
+for role in "${!EXPECTED_CLAIMS[@]}"; do
+  got="$(awk -F'|' -v r="$role" '$1 == r { print $2 }' <<<"$claims")"
+  [ "$got" = "${EXPECTED_CLAIMS[$role]}" ] || die "role $role has '${got:-missing}' claims, expected ${EXPECTED_CLAIMS[$role]}"
+done
+log "role-claim counts OK"
+
+log "=== kit tables"
+kit="$(psql_db "$PG_DB" -tAc "SELECT count(*) FROM pg_tables WHERE schemaname = 'kit'")"
+psql_db "$PG_DB" -c '\dt kit.*'
+[ "$kit" = "$EXPECTED_KIT_TABLES" ] || die "kit has $kit tables, expected $EXPECTED_KIT_TABLES"
+log "kit tables = $kit OK"
+
+log "=== fresh-database bring-up"
+bash scripts/cloud-fresh-check.sh
+
+log "postgres server_version: $(psql_db "$PG_DB" -tAc 'SHOW server_version') ($(cat "$HOME/.ams-pg-mode" 2>/dev/null || echo unknown))"
+log "ALL CLOUD-0A CHECKS PASSED"
