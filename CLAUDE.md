@@ -2097,6 +2097,7 @@ this only gathers the pointers so a future session doesn't rediscover any of the
 | `Inventory.Reports.Export` is enforced server-side (INV-FIX-5/H6) - the opposite of N9's own original "frontend-only gate" framing, which is now stale and should not be treated as still true | INV-FIX-5, this file |
 | A ~56-code HR resx gap (`Auth`/`Employee`/`Department`/`Role`/`Permission`/`JobTitle`/`ContractType`) is a real, disclosed, DELIBERATELY UNFIXED finding from INV-FIX-5's own resx audit - not missed, not silently ignored | INV-FIX-5, this file |
 | The adjustment report (`GetAdjustmentReportQuery`) still has no quantity/difference column - a real, disclosed gap from INV-FIX-3, not closed by any later phase | INV-FIX-3, this file |
+| **Still OPEN (N3):** `UpdateContributionKindHandler` validates `NameAr`/`NameEn` but never persists them (`ContributionKind` has no `Update(nameAr, nameEn)`); `PUT /api/inventory/contribution-kinds/{id}` silently drops a name change. B1.3 had to repair its one corrupted row by a guarded SQL `UPDATE` (plus a hand-written `shared.audit_logs` row) for exactly this reason - a real gap, not fixed there (data-only session) | N5 corrections section and B1.3, `PROGRESS.md` |
 
 ## INV-FIX-7a - must-fix findings from a dedicated implementation review of INV-FIX-0..6
 

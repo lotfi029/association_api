@@ -4,7 +4,7 @@ This is an addendum to **`KITCHEN-SEASONS-PLAN.md` (SE)**. It runs after SE-A3 /
 
 ## 1. The request (owner, 2026-09-27)
 
-1. **One recipe batch cost.** At the end of any production request, show the cost of **one recipe batch** (one "Yield serving" meal, the `YieldServings` servings one recipe makes), in **ingredients** and in **money** where a price is known.
+1. **Cost of a single meal.** At the end of any production request, show the cost of **one meal (one serving)**: its **ingredients** (quantity per meal) and its **money** where a price is known. The recipe batch (`YieldServings` servings) is shown next to it for the kitchen, but **the headline number is always per single meal**. *(Owner, 2026-09-27: "the costing for single one meal, not for all batch, or for both" → per meal first, batch second.)*
 2. **A donation service in the kitchen.** A donor who wants to fund **a specific number of meals** asks what it costs, in **money or ingredients**.
    - The costing is **manual, like a dashboard**: define a meal, its ingredients and each ingredient's cost, and the meal's cost follows.
 3. **For the admin:** the **actual** cost of the meals really being produced (running), next to the planned figure.
@@ -20,26 +20,32 @@ These were made without asking. Confirm before MC-A.
 | **C3** | "Actual cost" | Computed from what really happened, per produced order:<br>• consumption at batch unit values, plus the **estimated value of unvalued donations** (so donated food still shows its worth);<br>• plus the extras recorded on the order.<br>The **running actual** per meal is the average over the season's produced orders, **weighted by servings**, plus the last 5 orders for trend. |
 | **C4** | Quote → reality | A donation quote can be **accepted** and **converted** into a production request (KS P12), with the donor as **sponsor**. The donor becomes (or is linked to) a Suppliers-module record of type donor. |
 | **C5** | Accounting | Still deferred. Quotes and costs are **informational**: no payments, invoices or journal entries. A quote records "المبلغ المتفق عليه" only as a number. |
+| **C6** | Costing unit | **Single meal (one serving) is the primary unit everywhere**: R1, the standard cost, quotes, the dashboard. The batch figures are secondary columns. Per-meal quantities are computed as batch quantity ÷ `YieldServings`, so they're exact even when the recipe is written per batch. |
 
 ---
 
-## 2. Cost per recipe batch in R1 (item 1)
+## 2. Cost of a single meal in R1 (item 1)
 
-R1 (`/reports/production/{orderId}`) gets a new **section 4b «تكلفة الدفعة الواحدة»**:
+R1 (`/reports/production/{orderId}`) gets a new **section 4b «تكلفة الوجبة الواحدة»**, shown **above** the order totals. It has two blocks.
+
+### 4b.1 One meal (the headline)
 
 | Column | Meaning |
 |---|---|
-| batches | `ceil(servings ÷ YieldServings)` |
-| Per ingredient: recipe qty per batch | `QuantityPerYield` |
-| Per ingredient: **actual qty per batch** | actual used ÷ batches |
-| Per ingredient: actual value per batch | the ingredient's actual valued cost ÷ batches (only where a price is known) |
-| Per ingredient: estimated value per batch | including the estimates for unvalued items (C3) |
-| Extras per batch | from the order's extras (§3, M4) |
-| **Batch total** | money: actual valued, and full estimate (with estimates); ingredients: the per-batch quantity list |
-| **Per serving** | batch total ÷ `YieldServings` |
-| **vs standard** | the meal's standard batch cost at production date (§3), with the difference and % |
+| Per ingredient: **recipe qty per meal** | `QuantityPerYield ÷ YieldServings` |
+| Per ingredient: **actual qty per meal** | actual used ÷ **servings produced** (`MealBatches.ProducedQty`) |
+| Per ingredient: **money per meal (actual)** | the ingredient's actual valued cost ÷ servings produced, where a price is known |
+| Per ingredient: **money per meal (full estimate)** | including the estimated value of unvalued donated items (C3) |
+| Extras per meal | per-serving extras, plus per-batch extras ÷ `YieldServings` (§3, M2/M4) |
+| **Meal total** | **money** (actual, and full estimate) and **ingredients** (the per-meal quantity list, for example «أرز ٨٠ جم، عدس ٦٧ جم، زيت ٢٥ مل…») |
+| **vs standard** | the meal's standard **per-meal** cost at production date (§3), with the difference and % |
+| Price coverage | «جزئي — n مكوّن بلا سعر» when some ingredient has no price; the ingredient list is always complete |
 
-If some ingredient has no price at all, the money total shows «جزئي — n مكوّن بلا سعر», and the ingredient list is still complete.
+Small quantities are shown in the unit's natural sub-unit where it has one: كجم → جم, لتر → مل (display only; stored values stay in the product unit).
+
+### 4b.2 One recipe batch (secondary, for the kitchen)
+
+The same columns multiplied by `YieldServings`, plus the batch count `ceil(servings ÷ YieldServings)`, and the **extra servings cooked because of rounding** (produced − requested).
 
 ---
 
@@ -50,17 +56,16 @@ If some ingredient has no price at all, the money total shows «جزئي — n �
 | # | Table | Columns | Why |
 |---|---|---|---|
 | **M1** | `IngredientPrices` | `Id`, `ProductId` (ext), `UnitPrice` (numeric 18,2, per product unit), `EffectiveFrom` (date), `Notes`, `IsActive`, audit | The manual price list. There is history by date: the price used = latest `EffectiveFrom ≤ date`. It's global to the association for now (a `KitchenId?` column is reserved and null means all kitchens). |
-| **M2** | `MealCostExtras` | `Id`, `MealId` (FK), `NameAr` (for example «غاز», «علب تغليف», «خبز»), `AmountPerBatch` (money), `IsActive` | Non-ingredient costs per recipe batch that donors expect in the price. |
-| **M3** | `MealStandardCosts` | `Id`, `MealId`, `AsOfDate`, `BatchCost`, `PerServing`, `UnpricedCount`, `LinesJson` (jsonb), `CreatedAtUtc` | A **snapshot** each time someone saves a price, recipe or extras change, so reports compare against the standard that was valid then. It's written by one `MealStandardCostCalculator`. |
-| **M4** | `ProductionOrderExtras` | `Id`, `OrderId` (FK), `NameAr`, `Amount` | The **actual** extras spent on an order. It's prefilled from `MealCostExtras × batches`; the manager can edit it while the order is open or up to 7 days after produce. |
+| **M2** | `MealCostExtras` | `Id`, `MealId` (FK), `NameAr` (for example «علبة تغليف», «خبز», «غاز»), `Basis : byte { PerMeal=1, PerBatch=2 }`, `Amount` (money), `IsActive`. Packaging and bread are per meal; gas is per batch. | Non-ingredient costs per recipe batch that donors expect in the price. |
+| **M3** | `MealStandardCosts` | `Id`, `MealId`, `AsOfDate`, **`PerMealCost`**, `BatchCost`, `UnpricedCount`, `LinesJson` (jsonb), `CreatedAtUtc` | A **snapshot** each time someone saves a price, recipe or extras change, so reports compare against the standard that was valid then. It's written by one `MealStandardCostCalculator`. |
+| **M4** | `ProductionOrderExtras` | `Id`, `OrderId` (FK), `NameAr`, `Amount` | The **actual** extras spent on an order. It's prefilled from `MealCostExtras` (per-meal extras × servings produced, plus per-batch extras × batches); the manager can edit it while the order is open or up to 7 days after produce. |
 
 ### 3.2 The calculator (one place, used everywhere)
 
-`MealCostCalculator.Standard(mealId, servings, date)`:
-- `batches = ceil(servings ÷ YieldServings)`.
-- Per ingredient: `qty = batches × QuantityPerYield`; `unit price` from `IngredientPrices`, else E4 (catalogue, then last receipt), else none. The source is flagged: يدوي / تقديري / بلا سعر.
-- `extras = batches × Σ MealCostExtras`.
-- **Returns:** ingredient lines (qty, unit, price, value, source), extras lines, totals (money priced, unpriced count), per batch and per serving.
+`MealCostCalculator.Standard(mealId, meals, date)`, where **meals defaults to 1**:
+- **Per meal:** for each ingredient, `qtyPerMeal = QuantityPerYield ÷ YieldServings`. The unit price comes from `IngredientPrices`, else E4 (catalogue, then last receipt), else none, with the source flagged يدوي / تقديري / بلا سعر. `extrasPerMeal = Σ PerMeal extras + Σ PerBatch extras ÷ YieldServings`.
+- **For N meals:** `qty = N × qtyPerMeal`, `money = N × perMealCost`. It also returns what the kitchen will **actually cook**: `ceil(N ÷ YieldServings)` batches, the servings that makes, and the extra servings.
+- **Returns:** a **per-meal block first** (ingredient lines with qty, unit, price, value and source; extras; total; unpriced count), then the N-meals block, then the batch block.
 
 It is used by:
 - the costing dashboard;
@@ -75,7 +80,7 @@ It is used by:
 | `GET/POST/PUT /api/kitchen/ingredient-prices` (list with the current price and history per product) | `Kitchen.Costing.View / Manage` |
 | `GET/POST/PUT/DELETE→deactivate /api/kitchen/meals/{id}/cost-extras` | `Kitchen.Costing.Manage` |
 | `GET /api/kitchen/meals/{id}/standard-cost?servings&date` (the calculator) | `Kitchen.Costing.View` |
-| `GET /api/kitchen/costing/meals` (every meal: standard per batch and per serving, unpriced count, last update) | `Kitchen.Costing.View` |
+| `GET /api/kitchen/costing/meals` (every meal: **standard cost per meal**, per batch, unpriced count, last update) | `Kitchen.Costing.View` |
 
 ---
 
@@ -86,7 +91,7 @@ It is used by:
 | # | Table | Columns |
 |---|---|---|
 | **M5** | `DonationQuotes` | `Id`, `Number` (`DQ_000001`, sequence `dq`), `SeasonId?`, `KitchenId?`, `DonorSupplierId?` (ext `sup`) **or** `DonorNameAr` + `DonorPhone` (a walk-in, not registered yet), `MealId`, `Servings`, `Mode : byte { Money=1, Ingredients=2, Mixed=3 }`, `ValidUntil` (date), `Status : byte { Draft=1, Sent=2, Accepted=3, Converted=4, Declined=5, Expired=6 }`, `AgreedAmount?` (C5), `ProductionOrderId?` (after convert), `Notes` |
-| **M6** | `DonationQuoteLines` | `Id`, `QuoteId`, `Kind : byte { Ingredient=1, Extra=2 }`, `ProductId?`, `NameAr`, `Quantity`, `UnitAr`, `UnitPrice?`, `Value?`, `PriceSource : byte { Manual, Estimated, None }`, `DonorProvides : bool` (Mixed mode: which lines the donor brings in kind) |
+| **M6** | `DonationQuoteLines` | `Id`, `QuoteId`, `QtyPerMeal`, `ValuePerMeal?`, `Kind : byte { Ingredient=1, Extra=2 }`, `ProductId?`, `NameAr`, `Quantity`, `UnitAr`, `UnitPrice?`, `Value?`, `PriceSource : byte { Manual, Estimated, None }`, `DonorProvides : bool` (Mixed mode: which lines the donor brings in kind) |
 
 The lines are a **snapshot** of the calculator at quote time, so a printed quote never changes afterwards.
 
@@ -95,8 +100,9 @@ The lines are a **snapshot** of the calculator at quote time, so a printed quote
 ```
 «خدمة التبرع بالوجبات» → choose the meal + number of meals (+ kitchen / season, donor)
    → the calculator shows three views side by side:
-        money:        total and per meal (extras included)
-        ingredients:  the shopping list the donor could bring instead (qty + unit)
+        money:        the price of ONE meal first, then × N (extras included)
+        ingredients:  what ONE meal needs, then × N: the shopping list the donor could bring instead
+        kitchen note: «يُطبخ فعليًا X حصة (Y دفعة)» from the batch rounding, for information only
         mixed:        tick the lines the donor brings in kind; the rest is money
    → «حفظ عرض» (Draft) → «طباعة / إرسال» (Sent; A4 Arabic quote, valid until …)
    → Accepted (agreed amount recorded, donor linked to or created as a Suppliers donor)
@@ -108,7 +114,7 @@ The lines are a **snapshot** of the calculator at quote time, so a printed quote
 **Rules:**
 - Expired quotes (`ValidUntil` passed and still Draft or Sent) are shown as Expired by a daily job, or computed on read. Pick one and record it.
 - Converting needs an **active season** on the chosen kitchen (SE E3).
-- **R1 section 4c «مقارنة بعرض التبرع»** is shown when the order came from a quote: quoted vs actual per batch and total, with the difference.
+- **R1 section 4c «مقارنة بعرض التبرع»** is shown when the order came from a quote: quoted vs actual **per meal** and total, with the difference.
 - **R2 (season sponsors):** quotes accepted or converted in the season are listed under the donor, with quoted and actual values.
 
 ### 4.3 Endpoints
@@ -169,7 +175,7 @@ The lines are a **snapshot** of the calculator at quote time, so a printed quote
 
 **Proofs** (live, KPROOF, as KitchenManager; the Cook gets 403 on costing):
 
-1. **Price list.** Enter prices for 3 of the 4 ingredients of a KPROOF meal and add two extras per batch. The standard cost:
+1. **Price list.** Enter prices for 3 of the 4 ingredients of a KPROOF meal and add one per-meal extra (packaging) and one per-batch extra (gas). The standard **per-meal** cost:
    - equals the hand calculation;
    - flags the 4th ingredient «تقديري» (a catalogue value) or «بلا سعر»;
    - writes an `M3` snapshot.
@@ -178,7 +184,7 @@ The lines are a **snapshot** of the calculator at quote time, so a printed quote
    - the totals equal the calculator;
    - the lines are snapshotted: change a price afterwards and the quote doesn't move.
 4. **Accept with a new walk-in donor** → a Suppliers donor record is created. **Convert** → the production request has sponsor = that donor and the order is linked; the quote is Converted.
-5. Run the order to produce (SE flow). **R1 4b** shows per-batch actual vs standard. **R1 4c** shows quote vs actual.
+5. Run the order to produce (SE flow). **R1 4b** shows **per-meal** actual vs standard (ingredients and money), with the batch block below. **R1 4c** shows quote vs actual.
 6. **Dashboard.** Actual per serving = the servings-weighted average of the produced orders, checked by hand. The running-now block shows the open order's live estimate and money still needed.
 7. **R2** lists the quote under the donor.
 8. **Gates:**
@@ -195,7 +201,7 @@ The lines are a **snapshot** of the calculator at quote time, so a printed quote
 |---|---|
 | **W1** | **Prototype v3.6 first:**<br>• the `kcost` view «تكلفة الوجبات»: price list and per-meal standard;<br>• the `dq` view «خدمة التبرع بالوجبات»: calculator, three modes, quote drawer and print;<br>• the admin `kcostdash` view;<br>• R1 sections 4b and 4c.<br>Commit it as `MC-W0`. |
 | **W2** | «أسعار المكوّنات»: an editable grid per product (current price, effective date, history popover), with a filter for «بلا سعر». |
-| **W3** | Meal drawer: a new tab «التكلفة» with the standard breakdown (ingredients with price source badges, extras editable, per batch and per serving) and the snapshot history. |
+| **W3** | Meal drawer: a new tab «التكلفة» with the standard breakdown (ingredients with price source badges, extras editable (per meal / per batch), **per meal first**, then per batch and per serving) and the snapshot history. |
 | **W4** | «خدمة التبرع بالوجبات»:<br>• the calculator page (meal, servings, kitchen or season, donor search-or-new);<br>• three tabs: مبلغ / مكوّنات / مختلط, with per-line «يوفّره المتبرع» ticks in mixed mode;<br>• a big total, and per meal;<br>• save, print (Arabic A4 quote with validity), send, accept (agreed amount; link or create donor), convert (opens the created order).<br>A list of quotes with status. |
 | **W5** | «لوحة تكلفة الوجبات» (`Kitchen.Costing.View`): KPIs, the per-meal table with sparkline and variance, running-now, cost drivers and quotes. Charts follow the existing chart style, in Arabic and RTL. |
 | **W6** | R1 page: sections 4b and 4c added to the screen and the A4 print. |
