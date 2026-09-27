@@ -1,0 +1,56 @@
+[
+  {
+    "sku": "KPROOF-P01",
+    "nameAr": "KPROOF-أرز",
+    "nameEn": "KPROOF Rice",
+    "category": "dry",
+    "unit": "kg",
+    "isBatchTracked": true,
+    "shelfLifeDays": 365
+  },
+  {
+    "sku": "KPROOF-P02",
+    "nameAr": "KPROOF-عدس",
+    "nameEn": "KPROOF Lentils",
+    "category": "dry",
+    "unit": "kg",
+    "isBatchTracked": true,
+    "shelfLifeDays": 365
+  },
+  {
+    "sku": "KPROOF-P03",
+    "nameAr": "KPROOF-زيت",
+    "nameEn": "KPROOF Cooking Oil",
+    "category": "dry",
+    "unit": "l",
+    "isBatchTracked": true,
+    "shelfLifeDays": 180
+  },
+  {
+    "sku": "KPROOF-P04",
+    "nameAr": "KPROOF-طماطم",
+    "nameEn": "KPROOF Tomato",
+    "category": "fresh",
+    "unit": "kg",
+    "isBatchTracked": true,
+    "shelfLifeDays": 14
+  },
+  {
+    "sku": "KPROOF-P05",
+    "nameAr": "KPROOF-بصل",
+    "nameEn": "KPROOF Onion",
+    "category": "fresh",
+    "unit": "kg",
+    "isBatchTracked": false,
+    "shelfLifeDays": null
+  },
+  {
+    "sku": "KPROOF-P06",
+    "nameAr": "KPROOF-خبز",
+    "nameEn": "KPROOF Bread",
+    "category": "dry",
+    "unit": "pc",
+    "isBatchTracked": false,
+    "shelfLifeDays": null
+  }
+]

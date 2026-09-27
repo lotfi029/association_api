@@ -1,0 +1,26 @@
+[
+  {
+    "nameAr": "KPROOF-كشري",
+    "nameEn": "KPROOF Koshari",
+    "yieldServings": 10,
+    "shelfLifeHours": 24,
+    "ingredients": [
+      {
+        "sku": "KPROOF-P01",
+        "quantityPerYield": 2
+      },
+      {
+        "sku": "KPROOF-P02",
+        "quantityPerYield": 1
+      },
+      {
+        "sku": "KPROOF-P03",
+        "quantityPerYield": 0.25
+      },
+      {
+        "sku": "KPROOF-P05",
+        "quantityPerYield": 0.5
+      }
+    ]
+  }
+]
