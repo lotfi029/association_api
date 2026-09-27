@@ -51,11 +51,6 @@ internal sealed class AssignRoleHandler(
             return Result.Failure(EmployeeErrors.NotFound);
         }
 
-        if (employee.SecurityStamp is null)
-        {
-            return Result.Failure(EmployeeErrors.AccessNotGranted);
-        }
-
         AppRole? role = await roleManager.FindByIdAsync(command.RoleId.ToString());
         if (role is null)
         {

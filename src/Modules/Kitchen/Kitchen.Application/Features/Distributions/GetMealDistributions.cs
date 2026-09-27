@@ -73,35 +73,3 @@ internal sealed class GetMealDistributionHandler(KitchenDbContext db, IKitchenCo
             distribution.RecipientNote, distribution.Status.ToString(), lines));
     }
 }
-
-/// <summary>B1.2-6. Mirrors <see cref="GetMealDistributionHandler"/>'s own scope-guard call exactly -
-/// <c>MealDistribution</c> is an AMS0002-watched type, and this handler's own <c>db.MealDistributions</c>
-/// read needs a reachable scope-gate call in the same method; <c>MealDistributionLine</c>/
-/// <c>MealDistributionAllocation</c> are not watched.</summary>
-internal sealed class GetMealDistributionAllocationsHandler(KitchenDbContext db, IKitchenContext kitchenContext)
-    : IQueryHandler<GetMealDistributionAllocationsQuery, IReadOnlyList<MealDistributionAllocationItem>>
-{
-    public async Task<Result<IReadOnlyList<MealDistributionAllocationItem>>> HandleAsync(
-        GetMealDistributionAllocationsQuery query, CancellationToken ct = default)
-    {
-        MealDistribution? distribution = await db.MealDistributions.FirstOrDefaultAsync(d => d.Id == query.DistributionId, ct);
-        if (distribution is null)
-        {
-            return Result.Failure<IReadOnlyList<MealDistributionAllocationItem>>(MealDistributionErrors.NotFound);
-        }
-
-        Result scope = await KitchenScopeGuard.EnsureKitchenInScopeAsync(db, kitchenContext, distribution.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return Result.Failure<IReadOnlyList<MealDistributionAllocationItem>>(scope.Error);
-        }
-
-        List<MealDistributionAllocationItem> items = await db.MealDistributionLines
-            .Where(l => l.DistributionId == distribution.Id)
-            .Join(db.MealDistributionAllocations, l => l.Id, a => a.LineId,
-                (l, a) => new MealDistributionAllocationItem(a.LineId, a.MealBatchId, null, a.Qty))
-            .ToListAsync(ct);
-
-        return Result.Success<IReadOnlyList<MealDistributionAllocationItem>>(items);
-    }
-}

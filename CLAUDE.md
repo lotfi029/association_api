@@ -326,16 +326,6 @@ writing the identical JSON to a real UTF-8 file and sending it via `--data-binar
 which round-trips correctly. Any future session that needs to POST Arabic content by hand: write
 the payload to a file first, never inline it in a shell command.
 
-## Testing-methodology note (B1.1-5)
-
-Restating and extending H4's own note above, as a durable rule rather than a one-off finding:
-live test writes must send UTF-8 JSON from a file (`--data-binary @x.json`, with
-`Content-Type: application/json; charset=utf-8`) or generate the request body from node - never
-Arabic inline in a Windows shell `curl -d '...'` argument. Several rows already in this dev
-database (`SPLIT-WH`, `KPROOF-WH1`, and a handful of `EMP_*` names) were corrupted to `????` by
-exactly this mistake in earlier sessions, repaired via `PUT` requests using the file-based method
-(never deleted, BR-007) - see PROGRESS.md's `## B1.1` entry for the repair record.
-
 ## H5 corrections to the plan, made while building it
 
 - **`AccessRails.cs`, not `RoleAccessRails.cs`.** H4 named the G1/G8 shared helper after its first

@@ -14,9 +14,8 @@ public sealed record GetKitchensQuery(bool IncludeInactive) : IQuery<IReadOnlyLi
 /// <summary>B1 (G3). Kitchen's own locally-declared duplicate of Inventory's identically-shaped
 /// <c>Inventory.Contracts.Warehouses.ScopeItem</c> - this codebase's own no-Contracts-references-
 /// Contracts rule leaves no other option; <see cref="ScopeItem.Code"/> is always <c>null</c> here,
-/// since <see cref="KitchenSummary"/> has no code field. B1.1-2: <see cref="CanOperate"/> is true
-/// when the caller holds <c>Kitchens.OperateAll</c>, or is staff of this specific kitchen.</summary>
-public sealed record ScopeItem(Guid Id, string? Code, string NameAr, bool IsActive, bool CanOperate);
+/// since <see cref="KitchenSummary"/> has no code field.</summary>
+public sealed record ScopeItem(Guid Id, string? Code, string NameAr, bool IsActive);
 
 /// <summary>Mirrors <c>Inventory.Contracts.Warehouses.MyWarehouseScope</c> exactly - see that
 /// type's own doc comment for why <see cref="CanOperateAll"/> is distinct from

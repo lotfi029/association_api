@@ -30,9 +30,7 @@ internal sealed class GetMyWarehouseScopeHandler(InventoryDbContext db, IWarehou
 
         List<ScopeItem> items = await warehouses
             .OrderBy(w => w.Code).ThenBy(w => w.Id)
-            .Select(w => new ScopeItem(
-                w.Id, w.Code, w.NameAr, w.IsActive,
-                warehouseContext.CanOperateAllWarehouses || warehouseContext.KeptWarehouseIds.Contains(w.Id)))
+            .Select(w => new ScopeItem(w.Id, w.Code, w.NameAr, w.IsActive))
             .ToListAsync(ct);
 
         return Result.Success(new MyWarehouseScope(

@@ -3,7 +3,6 @@ using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
 using Inventory.Contracts;
-using Inventory.Contracts.ContributionKinds;
 using Inventory.Contracts.Lookups;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -27,18 +26,5 @@ internal sealed class LookupEndpoints : IEndpoint
             Result<IReadOnlyList<EmployeeLookupItem>> result = await handler.HandleAsync(new GetEmployeeNamesQuery(ids), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Warehouses.View);
-
-        // B1.2-1: role-safe under Receipts.View - the existing GET /api/inventory/contribution-kinds
-        // (gated Settings.View) stays untouched for the admin CRUD screen.
-        lookups.MapGet("/contribution-kinds", async (
-            IQueryHandler<GetContributionKindsQuery, IReadOnlyList<ContributionKindSummary>> handler, CancellationToken ct,
-            bool includeInactive = false) =>
-        {
-            Result<IReadOnlyList<ContributionKindSummary>> result =
-                await handler.HandleAsync(new GetContributionKindsQuery(includeInactive), ct);
-            return result.Match(
-                summaries => Results.Ok(summaries.Select(s => new ContributionKindLookupItem(s.Id, s.NameAr, s.IsActive)).ToList()),
-                r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.Receipts.View);
     }
 }
