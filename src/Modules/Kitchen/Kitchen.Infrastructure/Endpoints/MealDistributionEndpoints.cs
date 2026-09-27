@@ -35,17 +35,6 @@ internal sealed class MealDistributionEndpoints : IEndpoint
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.MealDistributions.View);
 
-        // B1.2-6: KFIX-1 §1's own replay proof - every allocation row across every line of this
-        // distribution.
-        distributions.MapGet("/{id:guid}/allocations", async (
-            Guid id, IQueryHandler<GetMealDistributionAllocationsQuery, IReadOnlyList<MealDistributionAllocationItem>> handler,
-            CancellationToken ct) =>
-        {
-            Result<IReadOnlyList<MealDistributionAllocationItem>> result =
-                await handler.HandleAsync(new GetMealDistributionAllocationsQuery(id), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(KitchenPermissions.MealDistributions.View);
-
         distributions.MapPost("/", async (
             CreateMealDistributionCommand command, ICommandHandler<CreateMealDistributionCommand, Guid> handler, CancellationToken ct) =>
         {

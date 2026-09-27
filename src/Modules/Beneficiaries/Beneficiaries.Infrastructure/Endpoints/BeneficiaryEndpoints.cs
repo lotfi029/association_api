@@ -67,17 +67,6 @@ internal sealed class BeneficiaryEndpoints : IEndpoint
 
         RouteGroupBuilder needs = app.MapGroup("/api/needs").WithTags("Beneficiaries");
 
-        // B1.2-4: the flat, paged needs list - a "/" route added before "/{id:guid}" so a caller
-        // never needs a beneficiary id up front.
-        needs.MapGet("/", async (
-            IQueryHandler<GetNeedsListQuery, NeedListPage> handler, CancellationToken ct,
-            string? status = null, Guid? beneficiaryId = null, Guid? productId = null, int page = 0, int pageSize = 50) =>
-        {
-            Result<NeedListPage> result = await handler.HandleAsync(
-                new GetNeedsListQuery(status, beneficiaryId, productId, page, pageSize), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(BeneficiariesPermissions.Needs.View);
-
         needs.MapGet("/{id:guid}", async (
             Guid id, IQueryHandler<GetNeedQuery, NeedSummary> handler, CancellationToken ct) =>
         {

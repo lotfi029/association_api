@@ -50,14 +50,6 @@ internal static class EmployeeErrors
     public static readonly Error EmailRequiredForAccess = Error.BadRequest(
         "Employee.EmailRequiredForAccess", "An email address is required before granting system access.");
 
-    /// <summary>B1.1-1: assigning a role to an employee whose <c>SecurityStamp</c> is still null
-    /// (access was never granted - the stamp is only ever set the first time a password is set via
-    /// <c>GrantEmployeeAccess</c>) used to reach <c>UserManager.AddToRoleAsync</c> and throw. Access
-    /// that was later revoked bumps the stamp rather than nulling it, so a revoked employee still
-    /// accepts roles as before.</summary>
-    public static readonly Error AccessNotGranted = Error.Conflict(
-        "Employee.AccessNotGranted", "This employee must be granted system access before a role can be assigned.");
-
     public static Error PasswordSetFailed(string description) =>
         Error.FromException("Employee.PasswordSetFailed", description);
 

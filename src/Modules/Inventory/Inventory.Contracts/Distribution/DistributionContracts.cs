@@ -8,13 +8,10 @@ public sealed record DistributionSummary(
     Guid Id, string DistributionNumber, Guid BeneficiaryId, Guid WarehouseId, DateOnly DistributionDate,
     string Status, Guid IssuedByEmployeeId, bool HasProof, string? Notes);
 
-/// <summary><see cref="RequiresProof"/> added last (B1.2-3, additive) - the live
-/// <c>Inventory.RequireDistributionProof</c> setting value at read time, so the client can warn
-/// before confirming a Draft with no proof attached.</summary>
 public sealed record DistributionDetail(
     Guid Id, string DistributionNumber, Guid BeneficiaryId, Guid WarehouseId, DateOnly DistributionDate,
     string Status, Guid IssuedByEmployeeId, Guid? ProofFileId, string? EntitlementOverrideReason, string? CancelReason,
-    string? Notes, IReadOnlyList<DistributionItemDetail> Items, bool RequiresProof);
+    string? Notes, IReadOnlyList<DistributionItemDetail> Items);
 
 public sealed record GetDistributionsQuery(Guid? WarehouseId, Guid? SupplierId, Guid? BeneficiaryId, string? Status) : IQuery<IReadOnlyList<DistributionSummary>>;
 

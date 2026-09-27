@@ -28,9 +28,7 @@ internal sealed class GetMyKitchenScopeHandler(KitchenDbContext db, IKitchenCont
 
         List<ScopeItem> items = await kitchens
             .OrderBy(k => k.NameAr).ThenBy(k => k.Id)
-            .Select(k => new ScopeItem(
-                k.Id, null, k.NameAr, k.IsActive,
-                kitchenContext.CanOperateAllKitchens || kitchenContext.StaffedKitchenIds.Contains(k.Id)))
+            .Select(k => new ScopeItem(k.Id, null, k.NameAr, k.IsActive))
             .ToListAsync(ct);
 
         return Result.Success(new MyKitchenScope(
