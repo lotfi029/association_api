@@ -7457,3 +7457,107 @@ re-confirmed identical after B1.2).
 `web-support B1.2: ...`), branch left for the owner to open the PR.
 
 One commit, branch `web-support-b1`, not pushed, not merged into `master`.
+
+## B1.3 - UTF-8 data repair (35 rows + Storekeeper role name)
+
+Per `docs/M9.5-PLAN.md` §1 (D1-D3, review V7). Data only - no code change; `CLAUDE.md` gained one
+known-gaps row (N3 still open, see below). Branch `web-support-b1.3`, forked from `6c68160`
+(`origin/web-support-b1` holds the unwanted revert PR #4 and is left untouched - owner's call).
+
+**Pre-flight.** `dotnet build Ams.Modular.slnx -warnaserror`: 0 errors. B1.1/B1.2 smoke on the
+running API, as Admin: `GET /api/beneficiaries/lookups/social-statuses` 200, `.../case-types` 200,
+`GET /api/inventory/lookups/contribution-kinds` 200, `GET /api/needs` 200,
+`GET /api/inventory/warehouses/mine` 200 with `canOperate` present, `GET /api/kitchens/mine` 200
+with `canOperate` present. `requiresProof` could not be checked live - the dev database holds no
+distribution (`GET /api/inventory/distributions` → 200, empty); disclosed, not assumed.
+
+**Method.** One node process (script kept outside the repo, deleted afterwards): login as Admin
+with credentials read from env vars in-process (never written to a file or passed between shell
+calls); for every row, `select to_jsonb(t)` BEFORE, build the full update body from that stored
+row (every other field sent back exactly as stored - Beneficiary `DateOfBirth` included), PUT it to
+the module's own endpoint as UTF-8 JSON (`Content-Type: application/json; charset=utf-8`), then
+`to_jsonb` AFTER and diff. Allowed diff: the target Ar column + `UpdatedAtUtc` (the only audit
+columns these 9 tables have are `CreatedAtUtc`/`UpdatedAtUtc` - confirmed via
+`information_schema.columns`; there is no UpdatedBy column anywhere, the audit trail is
+`shared.audit_logs`). For `hr."AspNetRoles"` (no timestamp columns) the allowed diff was `NameAr`,
+`Description` and Identity's own `ConcurrencyStamp`. Any other change would have stopped the run -
+none occurred. Every row was test data (KPROOF/Split/K3/K7/K8/KFIX1/Probe/Voucher), so each got a
+`KPROOF-` prefix; names approved by the owner from a dry-run table before any write. Nothing deleted
+(BR-007).
+
+| Table | Rows | Route | Old → new |
+|---|---|---|---|
+| `sup."Suppliers"` | 4 | `PUT /api/suppliers/{id}` | KPROOF Supplier → KPROOF-مورد; Split Supplier One/Two/Three → KPROOF-مورد التقسيم الأول/الثاني/الثالث |
+| `ben."Beneficiaries"` | 7 | `PUT /api/beneficiaries/{id}` | BEN_0018 → KPROOF-مستفيد; BEN_0015/16/17 → KPROOF-مستفيد التقسيم / الثاني / الثالث; BEN_0019/20/21 → KPROOF-مستفيد KFIX1-1/2/3 |
+| `inv."Products"` | 6 | `PUT /api/inventory/products/{id}` | KPROOF-منتج; KPROOF-منتج غير نشط; KPROOF-منتج التقسيم; KPROOF-منتج K3; KPROOF-منتج K3-2; KPROOF-أرز K7 |
+| `inv."ProductCategories"` | 3 | `PUT /api/inventory/categories/{id}` | KPROOF-فئة; KPROOF-فئة التقسيم; KPROOF-فئة K3 |
+| `inv."UnitsOfMeasure"` | 3 | `PUT /api/inventory/units-of-measure/{id}` | KPROOF-وحدة; KPROOF-قطعة; KPROOF-كيلو التقسيم |
+| `ben."SocialStatuses"` | 2 | `PUT /api/social-statuses/{id}` | KPROOF-حالة اجتماعية; KPROOF-حالة التقسيم |
+| `ben."CaseTypes"` | 2 | `PUT /api/case-types/{id}` | KPROOF-نوع حالة; KPROOF-نوع حالة التقسيم |
+| `kit."Meals"` | 7 | `PUT /api/meals/{id}` | KPROOF-وجبة K3 / K7 / K8-A / K8-B / KFIX1 / KFIX1-B / KFIX1-C1 |
+| `inv."ContributionKinds"` | 1 | **guarded SQL** (below) | Voucher → KPROOF-قسيمة |
+
+Columns that actually changed per row (from the before/after diff): Suppliers, Beneficiaries,
+Products, Categories, Units, Meals - the Ar column only (`UpdatedAtUtc` not bumped by those
+handlers); SocialStatuses, CaseTypes, ContributionKinds - the Ar column + `UpdatedAtUtc`.
+
+**ContributionKinds - why SQL, not PUT.** `UpdateContributionKindHandler` never persists
+`NameAr`/`NameEn` (the N3 gap already recorded in `CLAUDE.md`'s N5 section), so its own PUT cannot
+repair a name. Repaired with a UTF-8 SQL script piped to `psql` (never inline in a shell): `BEGIN;`
+a `DO` block running `UPDATE inv."ContributionKinds" SET "NameAr"=…, "UpdatedAtUtc"=now() WHERE
+"Id"=… AND "NameAr" LIKE '%?%'`, `GET DIAGNOSTICS` row count, `RAISE` (→ rollback) unless exactly 1,
+plus one hand-written `shared.audit_logs` row mirroring the interceptor's own Update shape
+(action 2, `entity_name` ContributionKind, module `inv`, the Admin's user id, `changed_columns`
+`["NameAr","UpdatedAtUtc"]`, old/new values, `request_method` `SQL`) since this path bypasses
+`AuditSaveChangesInterceptor`; `COMMIT`. Row count was 1. **N3 stays OPEN** - recorded in
+`CLAUDE.md`'s known-decisions table; not fixed here (data-only session).
+
+**D2 - Storekeeper role.** `NameAr` `???? ??????` and `Description` `?????? …` were both corrupted.
+`InventoryRoleSeeder.cs:121` holds the correct UTF-8 literals (`أمين المخزن` / `استلام وتوزيع ونقل
+وإرجاع المخزون - بدون تسويات أو بيانات أساسية`) but writes them only when it CREATES the role, so the
+seeder was not the source of the corruption and needed no change. Repaired via
+`PUT /api/roles/{id}` (`name` unchanged `Storekeeper`, so no rename path) with the seeder's own
+values. `GET /api/roles` now returns `nameAr = أمين المخزن`.
+
+**Counts, before = after.** Catalog 153. Role claims Admin 153, Cook 23, Employee 3, HR 27,
+InventoryManager 74, KitchenManager 39, Manager 7, Storekeeper 37. Claim VALUES (all 363
+role/claim pairs) byte-identical before and after.
+
+**D3 sweep** - every Ar column in `hr`/`inv`/`sup`/`ben`/`kit` plus `AspNetRoles.Description`
+(from `information_schema`): `?`, mojibake `~ '(Ø|Ù|Ã|Â)'`, and non-empty values with no Arabic
+letter (informational):
+
+```
+             col              | rows | qmark | mojibake | no_arabic
+------------------------------+------+-------+----------+-----------
+ ben.Beneficiaries.FullNameAr |    9 |     0 |        0 |         0
+ ben.CaseTypes.NameAr         |    2 |     0 |        0 |         0
+ ben.SocialStatuses.NameAr    |    3 |     0 |        0 |         0
+ hr.AspNetRoles.Description   |    8 |     0 |        0 |         0
+ hr.AspNetRoles.NameAr        |    8 |     0 |        0 |         0
+ hr.AspNetUsers.FirstNameAr   |   23 |     0 |        0 |         1
+ hr.AspNetUsers.LastNameAr    |   23 |     0 |        0 |         3
+ hr.contract_types.NameAr     |    5 |     0 |        0 |         0
+ hr.departments.NameAr        |    4 |     0 |        0 |         0
+ hr.job_titles.NameAr         |    5 |     0 |        0 |         0
+ inv.ContributionKinds.NameAr |    4 |     0 |        0 |         0
+ inv.ProductCategories.NameAr |    4 |     0 |        0 |         0
+ inv.Products.NameAr          |    8 |     0 |        0 |         0
+ inv.UnitsOfMeasure.NameAr    |    4 |     0 |        0 |         0
+ inv.Warehouses.NameAr        |    3 |     0 |        0 |         0
+ kit.Kitchens.NameAr          |    8 |     0 |        0 |         0
+ kit.Meals.NameAr             |   12 |     0 |        0 |         0
+ sup.Suppliers.NameAr         |    6 |     0 |        0 |         0
+
+ total_qmark | total_mojibake | total_no_arabic
+-------------+----------------+-----------------
+           0 |              0 |               4
+```
+
+The 4 no-Arabic values are deliberate test labels, not corruption: `n2keeper` (LastNameAr `N2`),
+`EMP_0010` (`N0C2`), `cook-kfix1` (`KFIX1`), `kproof-hr` (FirstNameAr `KPROOF-HR`). A broader
+pre-check over EVERY text column in `hr`/`inv`/`sup`/`ben`/`kit`/`shared` found no other `?` before
+the repair besides these 35 rows and the role.
+
+Disagreements with `docs/M9.5-PLAN.md` §1: the ContributionKinds row needed SQL, not its PUT (N3);
+the dev database is `ams_modular`, not `ams`.
