@@ -58,7 +58,7 @@ internal sealed class GetStockMovementReportHandler(InventoryDbContext db, IWare
     public async Task<Result<StockMovementListPage>> HandleAsync(GetStockMovementReportQuery query, CancellationToken ct = default)
     {
         IQueryable<Domain.Stock.StockTransaction> transactions = db.StockTransactions.ApplyWarehouseScope(warehouseContext).AsNoTracking()
-            .ApplyWarehouseFilter(query.WarehouseId)
+            .ApplyWarehouseFilter(query.WarehouseId, db.Warehouses, query.Kind)
             .ApplySupplierFilter(db, query.SupplierId);
 
         // INV-FIX-4/B7: TransactionDate is a UTC-stamped instant (StockTransactionWriter's own
@@ -104,7 +104,7 @@ internal sealed class GetAdjustmentReportHandler(InventoryDbContext db, IWarehou
     public async Task<Result<AdjustmentReportListPage>> HandleAsync(GetAdjustmentReportQuery query, CancellationToken ct = default)
     {
         IQueryable<StockAdjustment> adjustments = db.StockAdjustments.ApplyWarehouseScope(warehouseContext).AsNoTracking()
-            .ApplyWarehouseFilter(query.WarehouseId)
+            .ApplyWarehouseFilter(query.WarehouseId, db.Warehouses, query.Kind)
             .ApplySupplierFilter(db, query.SupplierId);
 
         if (query.FromDate is { } fromDate)
@@ -159,7 +159,7 @@ internal sealed class GetTransferReportHandler(InventoryDbContext db, IWarehouse
     public async Task<Result<TransferReportListPage>> HandleAsync(GetTransferReportQuery query, CancellationToken ct = default)
     {
         IQueryable<StockTransfer> transfers = db.StockTransfers.ApplyWarehouseScope(warehouseContext).AsNoTracking()
-            .ApplyWarehouseFilter(query.WarehouseId)
+            .ApplyWarehouseFilter(query.WarehouseId, db.Warehouses, query.Kind)
             .ApplySupplierFilter(db, query.SupplierId);
 
         if (query.FromDate is { } fromDate)

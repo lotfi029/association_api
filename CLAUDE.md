@@ -3060,6 +3060,37 @@ Run locally on `kw-a`. Full proofs in PROGRESS `## DS-A`.
 - **Supplier checks are validator rules** (400 field errors on `SupplierId`, an async rule through
   `ISupplierDirectory` for existence + active), not a handler error code.
 
+### KS corrections (kitchen store, managed-from, staff dashboard, sponsor, availability, POs), made while building it
+
+Run locally on `kw-a`. Full proofs in PROGRESS `## KS-A1` / `## KS-A2`. D1-D8 accepted as written.
+
+- **A kitchen store is a warehouse with `KitchenId`** (D1): same stock engine, excluded from the main inventory by
+  default. Every multi-warehouse list/report/dashboard takes `?kind=Main|Kitchen|All` (default Main) through the
+  kind-aware `ApplyWarehouseFilter(warehouseId, db.Warehouses, kind)` overloads - an explicit `warehouseId` bypasses
+  `kind`, never the scope. The `kind` rule lives in separate small validators (`WarehouseKindValidators.cs`);
+  `ValidationDecorator` runs every `IValidator<T>` registered for a query.
+- **S5 transition rule**: a kitchen with at least one ACTIVE store issues only from its own store(s); a kitchen with
+  none keeps the old behaviour - a main warehouse only, never another kitchen's store.
+- **S7 access rule, one place (`WarehouseScopeGuard`)**. View: `ViewAllWarehouses`, or `ScopedWarehouseIds` = kept ∪
+  kitchen stores seen from the kitchen side (`Kitchen.Store.View` + the store's kitchen in the caller's kitchen scope,
+  `Kitchen.Kitchens.ViewAll` = every kitchen). Operate: main warehouses unchanged; a kitchen store has an INVENTORY
+  side (kept / `OperateAll`) allowed in modes `Inventory`/`Both`, and a KITCHEN side (`Kitchen.Store.Operate` + scope,
+  or `Kitchen.Kitchens.OperateAll`) allowed in `Kitchen`/`Both`. A caller on a blocked side → 403
+  `Warehouse.ManagedFromOtherModule` (names the managing module); on neither side → 404. The kitchen scope comes from
+  Kitchen's own `IKitchenContext` (sync, per request) - no new `IKitchenScopeReader`.
+- **`RequireAnyPermission(...)`** (BuildingBlocks.Web) is the S8 gate: "the inventory permission OR the kitchen-store
+  one"; AMS0001 accepts it (positive control run). The warehouse guard still does the real restriction.
+- **`SharedKernel.Error` gained `Args` and `Extensions`** (init-only, no new file). `ToProblem` localizes each arg as
+  its own resource key and formats it into the template, and merges `Extensions` into the ProblemDetails.
+- **Role grants for new permissions go through a new one-time marker step**, never a V1 list edit: V1 lists stay
+  frozen, and a fresh DB's dynamic V1 filters (KitchenManager: all Kitchen; InventoryManager: all Inventory) already
+  include them, so dev and fresh converge. `KitchenRoleSeeder.GrantOnceAsync` is the reusable step.
+- **AMS0002 lists**: Kitchen handler-class pragmas **4/8** (+ `GetEmployeeKitchensHandler` - the query names an
+  `EmployeeId`, but the scope is `KitchenStaffScope`: HR sees every kitchen, others their own; only kitchen
+  assignments are returned, never the HR record). Inventory non-handler list + `WarehouseKitchenLink.IsLockedAsync`
+  (org-wide admin check on one named warehouse, from the unscoped Warehouses.Create/Update handlers). Hr non-handler
+  list + `LeaveDirectory.GetOnLeaveAsync` (org-wide directory for another module, like `EmployeeDirectory`).
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

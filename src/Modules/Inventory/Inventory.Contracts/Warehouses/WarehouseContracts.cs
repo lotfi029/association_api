@@ -2,8 +2,11 @@ using BuildingBlocks.Messaging;
 
 namespace Inventory.Contracts.Warehouses;
 
+/// <summary>KS-A1 (S2): <see cref="KitchenId"/>/<see cref="KitchenNameAr"/>/<see cref="IsKitchenStore"/>
+/// appended - a kitchen store (مخزن المطبخ) is a warehouse linked to a kitchen.</summary>
 public sealed record WarehouseSummary(
-    Guid Id, string Code, string NameAr, string? NameEn, string WarehouseType, string? Address, string? Notes, bool IsActive);
+    Guid Id, string Code, string NameAr, string? NameEn, string WarehouseType, string? Address, string? Notes, bool IsActive,
+    Guid? KitchenId = null, string? KitchenNameAr = null, bool IsKitchenStore = false);
 
 /// <summary>B1: <see cref="EmployeeNumber"/>/<see cref="FullNameAr"/> appended at the end (never
 /// inserted), resolved through <c>Hr.Contracts.IEmployeeDirectory</c> in one batch call per
@@ -11,7 +14,9 @@ public sealed record WarehouseSummary(
 /// or a deleted employee) falls back to <see cref="string.Empty"/> for both.</summary>
 public sealed record WarehouseKeeperItem(Guid EmployeeId, DateOnly AssignedOn, string EmployeeNumber, string FullNameAr);
 
-public sealed record GetWarehousesQuery(bool IncludeInactive) : IQuery<IReadOnlyList<WarehouseSummary>>;
+/// <summary>KS-A1 (S2): <paramref name="Kind"/> Main (default) | Kitchen | All; <paramref name="KitchenId"/>
+/// narrows to one kitchen's stores.</summary>
+public sealed record GetWarehousesQuery(bool IncludeInactive, string? Kind = null, Guid? KitchenId = null) : IQuery<IReadOnlyList<WarehouseSummary>>;
 
 /// <summary>B1 (G3), redesigned per the plan review's B1-4 correction: a bare <c>{ids[]}</c> shape
 /// would force the client into a second call the caller's own role might not be permitted to make.
@@ -23,7 +28,7 @@ public sealed record GetWarehousesQuery(bool IncludeInactive) : IQuery<IReadOnly
 /// <c>Warehouses.OperateAll</c>, or keeps this specific warehouse - the per-item counterpart to
 /// <see cref="MyWarehouseScope.CanOperateAll"/> for a caller who can VIEW every warehouse
 /// (<c>Stock.ViewAllWarehouses</c>) without being able to WRITE to all of them.</summary>
-public sealed record ScopeItem(Guid Id, string? Code, string NameAr, bool IsActive, bool CanOperate);
+public sealed record ScopeItem(Guid Id, string? Code, string NameAr, bool IsActive, bool CanOperate, bool IsKitchenStore = false);
 
 /// <summary><see cref="CanOperateAll"/> is distinct from <see cref="HasAll"/> (an InventoryManager
 /// can view every warehouse via <c>Inventory.Stock.ViewAllWarehouses</c> without necessarily holding
@@ -31,13 +36,17 @@ public sealed record ScopeItem(Guid Id, string? Code, string NameAr, bool IsActi
 /// <c>IWarehouseContext</c>, never re-derived.</summary>
 public sealed record MyWarehouseScope(bool HasAll, bool CanOperateAll, IReadOnlyList<ScopeItem> Warehouses);
 
-public sealed record GetMyWarehouseScopeQuery : IQuery<MyWarehouseScope>;
+/// <summary>KS-A1 (S2): <paramref name="Kind"/> Main (default) | Kitchen | All.</summary>
+public sealed record GetMyWarehouseScopeQuery(string? Kind = null) : IQuery<MyWarehouseScope>;
 
+/// <summary>KS-A1 (S1): <paramref name="KitchenId"/> makes the warehouse a kitchen store.</summary>
 public sealed record CreateWarehouseCommand(
-    string Code, string NameAr, string? NameEn, string WarehouseType, string? Address, string? Notes) : ICommand<Guid>;
+    string Code, string NameAr, string? NameEn, string WarehouseType, string? Address, string? Notes, Guid? KitchenId = null) : ICommand<Guid>;
 
+/// <summary>KS-A1 (S1): the kitchen link changes only while the warehouse holds no stock and no open
+/// document (409 <c>Warehouse.KitchenLinkLocked</c>).</summary>
 public sealed record UpdateWarehouseCommand(
-    Guid Id, string Code, string NameAr, string? NameEn, string WarehouseType, string? Address, string? Notes) : ICommand;
+    Guid Id, string Code, string NameAr, string? NameEn, string WarehouseType, string? Address, string? Notes, Guid? KitchenId = null) : ICommand;
 
 public sealed record SetWarehouseActiveCommand(Guid Id, bool IsActive) : ICommand;
 

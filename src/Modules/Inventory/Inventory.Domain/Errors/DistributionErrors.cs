@@ -56,6 +56,10 @@ internal static class DistributionErrors
 
     public static readonly Error NoProof = Error.Conflict("Distribution.NoProof", "This distribution has no proof of receipt attached.");
 
+    /// <summary>KS-A1 (S4): beneficiary distributions never use a kitchen store.</summary>
+    public static readonly Error WarehouseIsKitchenStore = Error.BadRequest(
+        "Distribution.WarehouseIsKitchenStore", "A kitchen store cannot be used for beneficiary distributions.");
+
     /// <summary>DS-A (A8/A10/A11): not enough stock from the distribution's chosen source (a supplier
     /// or donor, or the association's unattributed stock) in this warehouse.</summary>
     public static readonly Error InsufficientStockFromSource = Error.Conflict(

@@ -700,4 +700,25 @@
   <data name="Plan.ShortageRequestExists" xml:space="preserve">
     <value>يوجد بالفعل طلب نقص مفتوح لهذه الخطة؛ يجب إلغاؤه قبل توليد طلب آخر.</value>
   </data>
+  <data name="Warehouse.KitchenLinkLocked" xml:space="preserve">
+    <value>لا يمكن تغيير ربط المخزن بالمطبخ إلا إذا لم يكن فيه رصيد ولا مستندات مفتوحة.</value>
+  </data>
+  <data name="Warehouse.KitchenNotFound" xml:space="preserve">
+    <value>المطبخ غير موجود أو غير نشط.</value>
+  </data>
+  <data name="Warehouse.ManagedFromOtherModule" xml:space="preserve">
+    <value>يُدار مخزن المطبخ هذا من {0}؛ لا يمكن تنفيذ هذه العملية من هنا.</value>
+  </data>
+  <data name="Module.Kitchen" xml:space="preserve">
+    <value>وحدة المطبخ</value>
+  </data>
+  <data name="Module.Inventory" xml:space="preserve">
+    <value>وحدة المخازن</value>
+  </data>
+  <data name="Distribution.WarehouseIsKitchenStore" xml:space="preserve">
+    <value>لا يمكن استخدام مخزن مطبخ في صرف المستفيدين.</value>
+  </data>
+  <data name="KitchenIssue.WarehouseNotKitchenStore" xml:space="preserve">
+    <value>لهذا المطبخ مخزن خاص به؛ يجب الصرف من مخزن المطبخ.</value>
+  </data>
 </root>

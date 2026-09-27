@@ -4,6 +4,7 @@ using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
 using Inventory.Contracts;
 using Inventory.Contracts.KitchenRequests;
+using Kitchen.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -22,5 +23,5 @@ internal sealed class KitchenRequestEndpoints : IEndpoint
         {
             Result<OpenKitchenRequestPage> result = await handler.HandleAsync(new GetOpenKitchenRequestsQuery(kitchenId, page, pageSize), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.KitchenIssues.View);
+        }).RequireAnyPermission(InventoryPermissions.KitchenIssues.View, KitchenPermissions.Store.View);
 }

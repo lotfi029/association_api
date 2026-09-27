@@ -68,6 +68,9 @@ internal sealed class UpdateInventorySettingHandler(InventoryDbContext db, ICurr
                 int.TryParse(command.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number) && number >= 0
                     ? (Result.Success(), number.ToString(CultureInfo.InvariantCulture))
                     : (Result.Failure(SettingErrors.InvalidValue), null),
+            SettingKeys.KitchenStoreManagedFrom => EnumInput.TryParseDefined(command.Value, out KitchenStoreManagedFrom managedFrom)
+                ? (Result.Success(), managedFrom.ToString())
+                : (Result.Failure(SettingErrors.InvalidValue), null),
             SettingKeys.DefaultWarehouseId => command.Value == "(none)"
                 ? (Result.Success(), "(none)")
                 : Guid.TryParse(command.Value, out Guid warehouseId)

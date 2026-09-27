@@ -8,6 +8,7 @@ using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
+using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 using Suppliers.Contracts;
 
@@ -47,6 +48,12 @@ internal sealed class CreateDistributionHandler(
         if (scope.IsFailure)
         {
             return Result.Failure<Guid>(scope.Error);
+        }
+
+        // KS-A1 (S4): beneficiary distributions never use a kitchen store.
+        if (await db.Warehouses.AnyAsync(w => w.Id == command.WarehouseId && w.KitchenId != null, ct))
+        {
+            return Result.Failure<Guid>(DistributionErrors.WarehouseIsKitchenStore);
         }
 
         // split-sup-ben Phase 4: Beneficiary now lives in its own module/schema - existence is

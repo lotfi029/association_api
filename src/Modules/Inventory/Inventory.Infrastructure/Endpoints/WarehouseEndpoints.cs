@@ -22,9 +22,10 @@ internal sealed class WarehouseEndpoints : IEndpoint
         RouteGroupBuilder warehouses = app.MapGroup("/api/inventory/warehouses").WithTags("Inventory.Warehouses");
 
         warehouses.MapGet("/", async (
-            IQueryHandler<GetWarehousesQuery, IReadOnlyList<WarehouseSummary>> handler, CancellationToken ct, bool includeInactive = false) =>
+            IQueryHandler<GetWarehousesQuery, IReadOnlyList<WarehouseSummary>> handler, CancellationToken ct, bool includeInactive = false,
+            string? kind = null, Guid? kitchenId = null) =>
         {
-            Result<IReadOnlyList<WarehouseSummary>> result = await handler.HandleAsync(new GetWarehousesQuery(includeInactive), ct);
+            Result<IReadOnlyList<WarehouseSummary>> result = await handler.HandleAsync(new GetWarehousesQuery(includeInactive, kind, kitchenId), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Warehouses.View);
 
@@ -33,9 +34,9 @@ internal sealed class WarehouseEndpoints : IEndpoint
         // before "/{id:guid}" in this file only for readability; the :guid route constraint means
         // "mine" can never be captured by that route regardless of declaration order.
         warehouses.MapGet("/mine", async (
-            IQueryHandler<GetMyWarehouseScopeQuery, MyWarehouseScope> handler, CancellationToken ct) =>
+            IQueryHandler<GetMyWarehouseScopeQuery, MyWarehouseScope> handler, CancellationToken ct, string? kind = null) =>
         {
-            Result<MyWarehouseScope> result = await handler.HandleAsync(new GetMyWarehouseScopeQuery(), ct);
+            Result<MyWarehouseScope> result = await handler.HandleAsync(new GetMyWarehouseScopeQuery(kind), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequireAuthorization();
 
@@ -61,7 +62,7 @@ internal sealed class WarehouseEndpoints : IEndpoint
             Guid id, UpdateWarehouseRequest request, ICommandHandler<UpdateWarehouseCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(
-                new UpdateWarehouseCommand(id, request.Code, request.NameAr, request.NameEn, request.WarehouseType, request.Address, request.Notes), ct);
+                new UpdateWarehouseCommand(id, request.Code, request.NameAr, request.NameEn, request.WarehouseType, request.Address, request.Notes, request.KitchenId), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Warehouses.Update);
 
@@ -94,7 +95,8 @@ internal sealed class WarehouseEndpoints : IEndpoint
         }).RequirePermission(InventoryPermissions.Warehouses.AssignKeeper);
     }
 
-    private sealed record UpdateWarehouseRequest(string Code, string NameAr, string? NameEn, string WarehouseType, string? Address, string? Notes);
+    private sealed record UpdateWarehouseRequest(
+        string Code, string NameAr, string? NameEn, string WarehouseType, string? Address, string? Notes, Guid? KitchenId = null);
 
     private sealed record SetActiveRequest(bool IsActive);
 

@@ -76,6 +76,12 @@ internal sealed class UpdateDistributionHeaderHandler(
             }
         }
 
+        // KS-A1 (S4): beneficiary distributions never use a kitchen store.
+        if (await db.Warehouses.AnyAsync(w => w.Id == command.WarehouseId && w.KitchenId != null, ct))
+        {
+            return Result.Failure(DistributionErrors.WarehouseIsKitchenStore);
+        }
+
         // split-sup-ben Phase 4: Beneficiary now lives in its own module/schema - existence is
         // checked through IBeneficiaryDirectory rather than a direct db.Beneficiaries query.
         if ((await beneficiaryDirectory.GetAsync([command.BeneficiaryId], ct)).Count == 0)

@@ -6,6 +6,7 @@ using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
 using Inventory.Domain.Warehouses;
 using Inventory.Infrastructure;
+using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -28,7 +29,7 @@ internal sealed class UpdateWarehouseValidator : AbstractValidator<UpdateWarehou
 
 /// <summary>Inventory.Warehouses.Update. Org-wide administration - not warehouse-scoped, same
 /// reasoning as <see cref="CreateWarehouseHandler"/>.</summary>
-internal sealed class UpdateWarehouseHandler(InventoryDbContext db) : ICommandHandler<UpdateWarehouseCommand>
+internal sealed class UpdateWarehouseHandler(InventoryDbContext db, IKitchenDirectory kitchens) : ICommandHandler<UpdateWarehouseCommand>
 {
     public async Task<Result> HandleAsync(UpdateWarehouseCommand command, CancellationToken ct = default)
     {
@@ -48,6 +49,22 @@ internal sealed class UpdateWarehouseHandler(InventoryDbContext db) : ICommandHa
         if (!EnumInput.TryParseDefined(command.WarehouseType, out WarehouseType warehouseType))
         {
             return Result.Failure(Error.Unexpected($"'{command.WarehouseType}' is not a valid WarehouseType despite validation."));
+        }
+
+        // KS-A1 (S1): the kitchen link changes only while nothing is held or open here.
+        if (command.KitchenId != warehouse.KitchenId)
+        {
+            if (command.KitchenId is { } kitchenId && !await WarehouseKitchenLink.KitchenIsActiveAsync(kitchens, kitchenId, ct))
+            {
+                return Result.Failure(WarehouseErrors.KitchenNotFound);
+            }
+
+            if (await WarehouseKitchenLink.IsLockedAsync(db, warehouse.Id, ct))
+            {
+                return Result.Failure(WarehouseErrors.KitchenLinkLocked);
+            }
+
+            warehouse.LinkToKitchen(command.KitchenId);
         }
 
         warehouse.Update(command.Code, command.NameAr, command.NameEn, warehouseType, command.Address, command.Notes);

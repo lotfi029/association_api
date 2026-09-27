@@ -6,6 +6,7 @@ using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
 using Inventory.Domain.Warehouses;
 using Inventory.Infrastructure;
+using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -28,7 +29,7 @@ internal sealed class CreateWarehouseValidator : AbstractValidator<CreateWarehou
 /// <summary>Inventory.Warehouses.Create. Org-wide administration - not warehouse-scoped, matching
 /// Hr's own CreateEmployeeHandler precedent (an org-wide create is never restricted by the
 /// caller's own scope).</summary>
-internal sealed class CreateWarehouseHandler(InventoryDbContext db) : ICommandHandler<CreateWarehouseCommand, Guid>
+internal sealed class CreateWarehouseHandler(InventoryDbContext db, IKitchenDirectory kitchens) : ICommandHandler<CreateWarehouseCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateWarehouseCommand command, CancellationToken ct = default)
     {
@@ -44,7 +45,14 @@ internal sealed class CreateWarehouseHandler(InventoryDbContext db) : ICommandHa
             return Result.Failure<Guid>(Error.Unexpected($"'{command.WarehouseType}' is not a valid WarehouseType despite validation."));
         }
 
+        // KS-A1 (S1): a kitchen store links to an existing, active kitchen.
+        if (command.KitchenId is { } kitchenId && !await WarehouseKitchenLink.KitchenIsActiveAsync(kitchens, kitchenId, ct))
+        {
+            return Result.Failure<Guid>(WarehouseErrors.KitchenNotFound);
+        }
+
         var warehouse = Warehouse.Create(command.Code, command.NameAr, command.NameEn, warehouseType, command.Address, command.Notes);
+        warehouse.LinkToKitchen(command.KitchenId);
 
         db.Warehouses.Add(warehouse);
         await db.SaveChangesAsync(ct);

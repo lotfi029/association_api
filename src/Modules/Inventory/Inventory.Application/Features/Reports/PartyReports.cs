@@ -53,7 +53,7 @@ internal sealed class GetSupplierHistoryReportHandler(InventoryDbContext db, IWa
     public async Task<Result<SupplierHistoryListPage>> HandleAsync(GetSupplierHistoryReportQuery query, CancellationToken ct = default)
     {
         IQueryable<StockReceipt> receipts = db.StockReceipts.ApplyWarehouseScope(warehouseContext).AsNoTracking()
-            .ApplyWarehouseFilter(query.WarehouseId)
+            .ApplyWarehouseFilter(query.WarehouseId, db.Warehouses, query.Kind)
             .ApplySupplierFilter(query.SupplierId)
             .Where(r => r.Status == ReceiptStatus.Confirmed);
 

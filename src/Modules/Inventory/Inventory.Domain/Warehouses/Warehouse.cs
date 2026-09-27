@@ -27,7 +27,18 @@ internal sealed class Warehouse : Entity, IAuditable
     public string? Address { get; private set; }
     public string? Notes { get; private set; }
 
-    public static Warehouse Create(string code, string nameAr, string? nameEn, WarehouseType warehouseType, string? address, string? notes)
+    /// <summary>KS-A1 (S1/D1): set ⇔ this warehouse is a KITCHEN STORE (مخزن المطبخ) of that kitchen -
+    /// the same stock engine, excluded from the main inventory's lists by default and managed per the
+    /// <c>KitchenStoreManagedFrom</c> setting. The handler only lets it change while the warehouse
+    /// holds no stock and no open document.</summary>
+    public Guid? KitchenId { get; private set; }
+
+    public bool IsKitchenStore => KitchenId is not null;
+
+    public void LinkToKitchen(Guid? kitchenId) => KitchenId = kitchenId;
+
+    public static Warehouse Create(
+        string code, string nameAr, string? nameEn, WarehouseType warehouseType, string? address, string? notes)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);

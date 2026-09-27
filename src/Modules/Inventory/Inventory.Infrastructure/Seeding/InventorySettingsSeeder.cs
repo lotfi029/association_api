@@ -30,6 +30,14 @@ internal static class InventorySettingsSeeder
             }
         }
 
+        // KS-A1 (S6): the kitchen-store management switch, in its own "Kitchen" category.
+        if (!await db.Settings.AnyAsync(s => s.Key == SettingKeys.KitchenStoreManagedFrom, ct))
+        {
+            db.Settings.Add(Setting.Seed(
+                SettingKeys.KitchenStoreManagedFrom, "Kitchen", "Kitchen",
+                "Which module operates the kitchen stores: Kitchen, Inventory or Both (KS-A1/D2)."));
+        }
+
         await db.SaveChangesAsync(ct);
     }
 }

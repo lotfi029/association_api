@@ -49,6 +49,7 @@ internal static class InventoryRoleSeeder
     private const string SeedMarkerV1 = "Seed.InventoryRolesV1";
     private const string SeedMarkerV2 = "Seed.InventoryRolesV2";
     private const string SeedMarkerV3 = "Seed.InventoryRolesV3";
+    private const string SeedMarkerV4 = "Seed.InventoryRolesV4";
     private const string MarkerCategory = "Seed";
 
     public static async Task SeedAsync(
@@ -108,6 +109,31 @@ internal static class InventoryRoleSeeder
                 "Inventory.KitchenReturns.*/Kitchen.Kitchens.View for Storekeeper; the same plus " +
                 "Kitchen.MaterialRequests.View/Reject for InventoryManager), so a database seeded " +
                 "before the Kitchen module existed does not silently miss them."));
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+
+        if (!await db.Settings.AnyAsync(s => s.Key == SeedMarkerV4, ct))
+        {
+            await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+
+            // KS-A1: purchase orders. A fresh InventoryManager's V1 filter already includes them;
+            // Storekeeper's V1 list is fixed, so it gets them only here - both databases converge.
+            foreach (string role in new[] { InventoryRoleNames.Storekeeper, InventoryRoleNames.InventoryManager })
+            {
+                if (await roleManager.FindByNameAsync(role) is not null)
+                {
+                    await RoleClaimSeeder.SeedRoleAsync(
+                        db, roleManager, ["Inventory.PurchaseOrders.View", "Inventory.PurchaseOrders.Manage"], role, registry, ct);
+                }
+            }
+
+            db.Settings.Add(Setting.Seed(
+                SeedMarkerV4,
+                timeProvider.GetUtcNow().ToString("O"),
+                MarkerCategory,
+                "KS-A1: present means Storekeeper and InventoryManager were granted " +
+                "Inventory.PurchaseOrders.View/Manage once."));
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
         }

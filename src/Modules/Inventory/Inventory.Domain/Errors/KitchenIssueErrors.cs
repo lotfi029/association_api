@@ -11,6 +11,9 @@ internal static class KitchenIssueErrors
 
     public static readonly Error KitchenNotFound = Error.BadRequest("KitchenIssue.KitchenNotFound", "Kitchen was not found.");
     public static readonly Error KitchenInactive = Error.Conflict("KitchenIssue.KitchenInactive", "This kitchen is inactive.");
+    /// <summary>KS-A1 (S5): a kitchen with an active kitchen store issues only from its own store(s).</summary>
+    public static readonly Error WarehouseNotKitchenStore = Error.BadRequest(
+        "KitchenIssue.WarehouseNotKitchenStore", "This kitchen has its own store; issue from the kitchen's store.");
     public static readonly Error WarehouseInactive = Error.Conflict("KitchenIssue.WarehouseInactive", "This warehouse is inactive.");
 
     public static readonly Error RequestNotFound = Error.BadRequest("KitchenIssue.RequestNotFound", "Material request was not found.");

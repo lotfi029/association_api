@@ -29,7 +29,7 @@ internal sealed class GetReturnsHandler(InventoryDbContext db, IWarehouseContext
     public async Task<Result<IReadOnlyList<ReturnSummary>>> HandleAsync(GetReturnsQuery query, CancellationToken ct = default)
     {
         IQueryable<StockReturn> returns = db.StockReturns.ApplyWarehouseScope(warehouseContext)
-            .ApplyWarehouseFilter(query.WarehouseId)
+            .ApplyWarehouseFilter(query.WarehouseId, db.Warehouses, query.Kind)
             .ApplySupplierFilter(query.SupplierId);
 
         if (query.Status is not null && EnumInput.TryParseDefined(query.Status, out ReturnStatus status))

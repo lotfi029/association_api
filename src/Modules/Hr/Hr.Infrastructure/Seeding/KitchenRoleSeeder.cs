@@ -27,16 +27,60 @@ namespace Hr.Infrastructure.Seeding;
 internal static class KitchenRoleSeeder
 {
     private const string SeedMarkerV1 = "Seed.KitchenRolesV1";
+    private const string SeedMarkerV2 = "Seed.KitchenRolesV2";
     private const string MarkerCategory = "Seed";
 
     public static async Task SeedAsync(
         HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, CancellationToken ct)
     {
-        if (await db.Settings.AnyAsync(s => s.Key == SeedMarkerV1, ct))
+        if (!await db.Settings.AnyAsync(s => s.Key == SeedMarkerV1, ct))
+        {
+            await SeedRolesOnceAsync(db, roleManager, registry, timeProvider, ct);
+        }
+
+        // KS-A1: the kitchen-store permissions for roles seeded before they existed. A fresh
+        // database's V1 KitchenManager filter already includes them (a no-op there); Cook's V1 list
+        // is fixed, so it gets Store.View only through this step - both databases converge.
+        await GrantOnceAsync(
+            db, roleManager, registry, timeProvider, SeedMarkerV2,
+            "KS-A1: present means KitchenManager (Kitchen.Store.View/Operate) and Cook (Kitchen.Store.View) " +
+            "were granted the kitchen-store permissions once.",
+            [
+                (KitchenRoleNames.KitchenManager, ["Kitchen.Store.View", "Kitchen.Store.Operate"]),
+                (KitchenRoleNames.Cook, ["Kitchen.Store.View"]),
+            ],
+            ct);
+    }
+
+    /// <summary>A versioned grant step (the InventoryRoleSeeder V2/V3 pattern): each named role that
+    /// still exists (a renamed or deleted one is skipped) gets the listed permissions that it lacks,
+    /// then the marker is written - one transaction, never re-run.</summary>
+    private static async Task GrantOnceAsync(
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider,
+        string marker, string description, IReadOnlyList<(string Role, string[] Permissions)> grants, CancellationToken ct)
+    {
+        if (await db.Settings.AnyAsync(s => s.Key == marker, ct))
         {
             return;
         }
 
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+        foreach ((string role, string[] permissions) in grants)
+        {
+            if (await roleManager.FindByNameAsync(role) is not null)
+            {
+                await RoleClaimSeeder.SeedRoleAsync(db, roleManager, permissions, role, registry, ct);
+            }
+        }
+
+        db.Settings.Add(Setting.Seed(marker, timeProvider.GetUtcNow().ToString("O"), MarkerCategory, description));
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    private static async Task SeedRolesOnceAsync(
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, CancellationToken ct)
+    {
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
 
         if (!await roleManager.RoleExistsAsync(KitchenRoleNames.KitchenManager))

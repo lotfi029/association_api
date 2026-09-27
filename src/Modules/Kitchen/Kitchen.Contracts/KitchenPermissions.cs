@@ -120,4 +120,13 @@ public static class KitchenPermissions
     {
         public const string View = "Kitchen.Dashboard.View";
     }
+
+    /// <summary>KS-A1 (S7/S8): the kitchen side of a kitchen store (مخزن المطبخ) - read its stock and
+    /// documents, and operate it (receipts, counts, issues, receiving transfers/returns) when the
+    /// <c>KitchenStoreManagedFrom</c> setting allows the kitchen module. Scoped by the caller's kitchens.</summary>
+    public static class Store
+    {
+        public const string View = "Kitchen.Store.View";
+        public const string Operate = "Kitchen.Store.Operate";
+    }
 }

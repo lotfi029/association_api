@@ -33,6 +33,12 @@ internal sealed class GetDistributionSourcesHandler(InventoryDbContext db, IWare
             return Result.Failure<IReadOnlyList<DistributionSourceItem>>(scope.Error);
         }
 
+        // KS-A1 (S4): a kitchen store is never a distribution source.
+        if (await db.Warehouses.AnyAsync(w => w.Id == query.WarehouseId && w.KitchenId != null, ct))
+        {
+            return Result.Failure<IReadOnlyList<DistributionSourceItem>>(Domain.Errors.DistributionErrors.WarehouseIsKitchenStore);
+        }
+
         var rows = await db.Stock.ApplyWarehouseScope(warehouseContext)
             .Where(s => s.WarehouseId == query.WarehouseId && s.Quantity > 0)
             .Join(db.ProductBatches, s => s.BatchId, b => b.Id, (s, b) => new { b.SupplierId, s.ProductId, s.Quantity })
@@ -95,6 +101,12 @@ internal sealed class GetDistributionAvailableStockHandler(InventoryDbContext db
         if (scope.IsFailure)
         {
             return Result.Failure<IReadOnlyList<AvailableStockRow>>(scope.Error);
+        }
+
+        // KS-A1 (S4): a kitchen store is never a distribution source.
+        if (await db.Warehouses.AnyAsync(w => w.Id == query.WarehouseId && w.KitchenId != null, ct))
+        {
+            return Result.Failure<IReadOnlyList<AvailableStockRow>>(Domain.Errors.DistributionErrors.WarehouseIsKitchenStore);
         }
 
         DistributionSource source = DistributionSourceRules.Parse(query.Source);

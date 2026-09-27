@@ -12,7 +12,7 @@ public sealed record StockLevelItem(Guid ProductId, Guid WarehouseId, Guid Batch
 /// (the plan's own N2 exit criterion: "a keeper of warehouse A lists stock and sees only A").
 /// <b>INV-FIX-4/H1:</b> paging was added here rather than left for N9 - an unpaged, warehouse-wide
 /// stock listing has no natural upper bound the way a date-ranged report does.</summary>
-public sealed record GetStockQuery(Guid? WarehouseId, Guid? SupplierId, int Page, int PageSize) : IQuery<StockListPage>;
+public sealed record GetStockQuery(Guid? WarehouseId, Guid? SupplierId, int Page, int PageSize, string? Kind = null) : IQuery<StockListPage>;
 
 public sealed record StockListPage(IReadOnlyList<StockLevelItem> Items, int TotalCount);
 
@@ -23,7 +23,7 @@ public sealed record StockListPage(IReadOnlyList<StockLevelItem> Items, int Tota
 /// drop it the moment its quantity hits zero.</summary>
 public sealed record BatchListRow(Guid BatchId, Guid ProductId, string BatchNumber, DateOnly? ExpiryDate, Guid? SupplierId, decimal? UnitValue);
 public sealed record BatchListPage(IReadOnlyList<BatchListRow> Items, int TotalCount);
-public sealed record GetBatchesQuery(Guid? WarehouseId, Guid? SupplierId, int Page, int PageSize) : IQuery<BatchListPage>;
+public sealed record GetBatchesQuery(Guid? WarehouseId, Guid? SupplierId, int Page, int PageSize, string? Kind = null) : IQuery<BatchListPage>;
 
 /// <summary>INV-FIX-5/H6. <c>Inventory.Transactions.View</c>'s own read - the identical ledger
 /// <c>GetStockMovementReportQuery</c> already exposes under <c>Inventory.Reports.View</c>, reused

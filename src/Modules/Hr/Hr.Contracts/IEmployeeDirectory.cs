@@ -43,6 +43,12 @@ public interface IEmployeeDirectory
     /// offer a former employee as a new assignment candidate.
     /// </summary>
     Task<IReadOnlyList<EmployeeDirectoryRef>> SearchAsync(string? search, int take, bool activeOnly, CancellationToken ct = default);
+
+    /// <summary>KS-A1 (S11): number, Arabic name, job title and department for the kitchen staff
+    /// dashboard - org-wide like <see cref="GetAsync"/>, active and inactive alike.</summary>
+    Task<IReadOnlyList<EmployeeProfileRef>> GetProfilesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 }
+
+public sealed record EmployeeProfileRef(Guid Id, string EmployeeNumber, string FullNameAr, string? JobTitleAr, string? DepartmentAr, bool IsActive);
 
 public sealed record EmployeeDirectoryRef(Guid Id, string EmployeeNumber, string FullNameAr, bool IsActive);

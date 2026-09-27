@@ -2,6 +2,7 @@ using BuildingBlocks.Messaging;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
+using Kitchen.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -25,7 +26,7 @@ internal sealed class SupplierEndpoints : IEndpoint
         {
             Result<IReadOnlyList<SupplierSummary>> result = await handler.HandleAsync(new GetSuppliersQuery(includeInactive, supplierType), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(SuppliersPermissions.Suppliers.View);
+        }).RequireAnyPermission(SuppliersPermissions.Suppliers.View, KitchenPermissions.Store.View);
 
         suppliers.MapPost("/", async (
             CreateSupplierCommand command, ICommandHandler<CreateSupplierCommand, Guid> handler, CancellationToken ct) =>

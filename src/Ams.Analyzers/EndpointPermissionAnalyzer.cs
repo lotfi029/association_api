@@ -53,14 +53,17 @@ public sealed class EndpointPermissionAnalyzer : DiagnosticAnalyzer
     // (H3's ChangePassword, RevokeToken - FR-ACT-006 requires only that you are logged in as
     // yourself). Discovered when H3's own endpoints had no honest way to satisfy this analyzer;
     // not a loosening of the rule, a missing case in its original design.
+    // RequireAnyPermission added in KS-A1 (S8): a route the kitchen module must reach without
+    // holding the inventory permission - "the inventory permission OR the kitchen-store one", the
+    // warehouse scope guard doing the real restriction. Still a named-permission gate, not a loosening.
     private static readonly ImmutableHashSet<string> GateMethodNames = ImmutableHashSet.Create(
-        "RequirePermission", "AllowAnonymous", "RequireAuthorization");
+        "RequirePermission", "RequireAnyPermission", "AllowAnonymous", "RequireAuthorization");
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
         title: "Endpoint must declare RequirePermission, RequireAuthorization, or AllowAnonymous",
         messageFormat: "'{0}' maps a route but its chain carries none of .RequirePermission(...), " +
-                       ".RequireAuthorization(), or .AllowAnonymous()",
+                       ".RequireAnyPermission(...), .RequireAuthorization(), or .AllowAnonymous()",
         category: "Design",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,

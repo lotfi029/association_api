@@ -7825,3 +7825,99 @@ setting); it left one extra KPROOF Draft on source B (5 tomato). The rerun attac
 
 ### Blocked
 None.
+
+Chain: DS-A done @ ecfb5c0; next = KS-A1
+
+## KS-A1 - kitchen store separation, managed-from setting, staff dashboard, Arabic-only (run locally on kw-a)
+
+Run locally on `kw-a` after DS-A (`ecfb5c0`). Spec: `docs/KITCHEN-SEPARATION-PLAN.md` §1-2 (S1-S12) and
+`KITCHEN-SEPARATION-PROMPT.md` Prompt A. Migration `KSKitchenStore` (inv). Backup before it:
+`D:\Freelance\Association\backups\ams_modular_pre_KS-A1_2026-09-28.dump` (538,403 bytes).
+
+### Decisions taken
+- **D1-D8 accepted as written** (`KITCHEN-SEPARATION-PLAN` §1.2) - owner correction C1: no stop.
+- The setting key is `Inventory.KitchenStoreManagedFrom` (category `Kitchen`, default `Kitchen`), read through the
+  existing static `InventorySettingsReader` - there is no `ISettingsReader` in this codebase.
+- `Kitchen.Contracts.IKitchenScopeReader` was **not** added: Kitchen's existing `IKitchenContext` (same contract
+  project) already gives the caller's kitchen scope synchronously, which is what `WarehouseContext` needs.
+- The contribution-kinds lookup also accepts `Kitchen.Store.Operate`: a receipt needs a contribution kind, so without
+  it the S8 receipt writes are unusable from the kitchen module (the one addition beyond S8's list).
+- A kitchen WITHOUT a store may issue only from a main warehouse, never from another kitchen's store (S5 legacy rule).
+- "Leave today" = an APPROVED annual or unpaid vacation covering the date; an hourly permission is not "on leave".
+  Kind names are fixed Arabic strings (LEAVE-2 removed the leave-type table).
+- `Warehouse.ManagedFromOtherModule` names the module through a new generic `Error.Args` (each arg is itself a
+  resource key: `Module.Kitchen` / `Module.Inventory`), formatted into the localized template at the API boundary.
+  `SharedKernel.Error` gained two init-only members (`Args`, `Extensions`) - no new file.
+
+### Coverage (plan §2.1)
+
+| Item | Status |
+|---|---|
+| S1 `Warehouse.KitchenId` (kitchen store ⇔ set); validated through `IKitchenDirectory` (exists + active, 400 `Warehouse.KitchenNotFound`); create/update take it; lock rule 409 `Warehouse.KitchenLinkLocked` (stock > 0, or a Draft receipt/adjustment/return/distribution/kitchen issue, a Draft/Dispatched transfer, a Pending kitchen return); migration `KSKitchenStore` (nullable + index) | done |
+| S2 DTOs `kitchenId`/`kitchenNameAr`/`isKitchenStore`; `GET /api/inventory/warehouses?kind=Main|Kitchen|All` (default Main) `&kitchenId=`; `/api/inventory/warehouses/mine?kind=` and `/api/kitchen/lookups/warehouses?kind=` (default Main) | done |
+| S3 default `kind=Main` on every multi-warehouse list/report (an explicit `warehouseId` bypasses it; scope still applies) - list below | done |
+| S4 distributions create/header → 400 `Distribution.WarehouseIsKitchenStore`; DS `sources`/`available-stock` → 400 | done |
+| S5 kitchen issues come from the kitchen's own store(s) when it has an active one (400 `KitchenIssue.WarehouseNotKitchenStore`); no store → main only; transfers main ↔ store unchanged (allowed) | done |
+| S6 `Inventory.KitchenStoreManagedFrom` seeded `Kitchen`, validated (400 `Setting.InvalidValue`) | done - deviated: `InventorySettingsReader`, not `ISettingsReader` (none exists) |
+| S7 one rule in `WarehouseScopeGuard` (view: keeper / ViewAll / `Kitchen.Store.View` + kitchen scope; operate by side and mode; 403 `Warehouse.ManagedFromOtherModule` naming the module) | done - deviated: `IKitchenContext` instead of a new `IKitchenScopeReader` |
+| S8 `RequireAnyPermission` on exactly the listed endpoints (list below) + AMS0001 accepts it | done (+ contribution-kinds lookup, see Decisions) |
+| S9 `GET /api/inventory/kitchen-stores/overview?kitchenId=` (Stock.View OR Store.View, scoped) with per-store numbers and `managedFrom`/`canOperateFromInventory`/`canOperateFromKitchen` | done - open POs / orders AwaitingPurchase are 0 until KS-A2 adds them |
+| S10 `Hr.Contracts.ILeaveDirectory.GetOnLeaveAsync` (approved, covering the date), implemented in `Hr.Infrastructure` | done |
+| S11 `GET /api/kitchen/staff-dashboard?kitchenId=` + `GET /api/kitchen/staff/by-employee/{id}` (Kitchens.View OR HR.Employees.View); KPIs + rows, names via `IEmployeeDirectory.GetProfilesAsync` (new) | done |
+| S12 `*En` optional everywhere | done - deviated: already true, no `KSArabicOnly` migration (no column changes); list below |
+
+**S3 endpoints changed** (each gained `?kind=`, default Main): `GET /api/inventory/stock`, `/batches`,
+`/transactions`, `/receipts`, `/transfers`, `/adjustments`, `/returns`, reports `current-stock`, `stock-movement`,
+`low-stock`, `expiring-stock`, `supplier-history`, `adjustments`, `transfers`, and `GET /api/inventory/dashboard`.
+Distribution-based reads (distributions list, distribution / beneficiary-assistance / aid-value reports) were left
+alone - after S4 a kitchen store never holds a distribution.
+
+**S8 endpoints** (inventory permission OR the kitchen-store one):
+- `Kitchen.Store.View`: `GET /api/inventory/stock`, `/transactions`, `/batches`; receipts list + detail; transfers
+  list + detail; adjustments list + detail; kitchen issues list + detail; `GET /api/inventory/kitchen-requests`;
+  `GET /api/inventory/products`; `GET /api/inventory/units-of-measure`; `GET /api/suppliers`.
+- `Kitchen.Store.Operate`: receipts create, header update, line add/update/remove, confirm, cancel; adjustments
+  create, line add/remove, confirm; transfers receive; kitchen issues create, line add/remove, confirm; kitchen
+  return receipts receive; (+ `GET /api/inventory/lookups/contribution-kinds`).
+
+**S12 list** (all already nullable, `MaximumLength(150)` only, no `IsRequired`): Beneficiary.FullNameEn,
+CaseType.NameEn, SocialStatus.NameEn, ContractType.NameEn, Department.NameEn, JobTitle.NameEn,
+Employee.FirstNameEn/LastNameEn, ContributionKind.NameEn, ProductCategory.NameEn, UnitOfMeasure.NameEn,
+Product.NameEn, Warehouse.NameEn, KitchenSite.NameEn, Meal.NameEn, Supplier.NameEn (+ PermissionDefinition.LabelEn).
+
+**Permissions** (catalog 153 → 157): `Kitchen.Store.View/Operate`, `Inventory.PurchaseOrders.View/Manage`.
+Grants by new one-time markers: `Seed.KitchenRolesV2` (KitchenManager both Store.*; Cook Store.View) and
+`Seed.InventoryRolesV4` (Storekeeper + InventoryManager both PurchaseOrders.*). A fresh DB's V1 filters already
+include them for KitchenManager/InventoryManager, so both databases converge.
+
+### Live proofs (one node process; KPROOF data; nothing deleted)
+
+| # | Proof | Result |
+|---|---|---|
+| 1 | Store `KPROOF-KSTORE` «KPROOF-مخزن مطبخ المقر» linked to KPROOF-مطبخ | 201; default `GET /warehouses` does not list it (`false`), `?kind=Kitchen` does with `kitchenNameAr`/`isKitchenStore` (`true`); a distribution on it → 400 `Distribution.WarehouseIsKitchenStore` «لا يمكن استخدام مخزن مطبخ في صرف المستفيدين.»; DS `sources` → 400 |
+| 2 | Mode Kitchen | KitchenManager lists contribution kinds (200), creates + confirms a receipt into the store → 204, store onion 20.000; the Storekeeper (a keeper of the store) confirming a draft → 403 `Warehouse.ManagedFromOtherModule` «يُدار مخزن المطبخ هذا من وحدة المطبخ؛ لا يمكن تنفيذ هذه العملية من هنا.»; creating one → 403 |
+| 3 | Mode Inventory, then Both | Inventory: KitchenManager confirm → 403 «…من وحدة المخازن…», Storekeeper confirm → 204. Both: each creates and confirms its own receipt → 204. Store onion 80.000. Mode back to Kitchen |
+| 4 | Issues | KitchenManager (kitchen side) issues its submitted request KMR_000033 from the store → confirm 204 → receive 204 → request 4 (Issued). Issue to KPROOF-مطبخ from KPROOF-MAIN → 400 `KitchenIssue.WarehouseNotKitchenStore`. Issue to مطبخ KPROOF-K4-A (no store) from KPROOF-MAIN → 201 (legacy) |
+| 5 | Overview KM vs SK | identical per-store numbers `KPROOF-KSTORE:1/0/0/0/3/2026-09-28` (products/low/expiring/expired/open requests/last receipt). Mode Kitchen: KM `kit=true`, SK `inv=false`; mode Inventory: SK `inv=true`, KM `kit=false` |
+| 6 | Staff dashboard | an UnpaidVacation for the Cook today (created + approved as Admin). HR sees every staffed kitchen (3, = all staffed kitchens in the DB) and KPIs `activeKitchens 4`; KitchenManager sees only its kitchens (KPROOF-مطبخ، مطبخ KPROOF-K4-A، مطبخ KPROOF-K4-B). Cook row: «طاهي اختبار | EMP_0017 | onLeaveToday true | إجازة بدون أجر»; no GUID/empty name; `by-employee` → 200 (two kitchens) |
+| 7 | No `nameEn` | Department, JobTitle, ContractType, Employee, SocialStatus, CaseType, Beneficiary, ContributionKind, ProductCategory, UnitOfMeasure, Product, Warehouse, Kitchen, Meal, Supplier - all 201 |
+
+Run note: the first run stopped before proof 6 on my script's table name (`hr.leave_requests`); proofs 1-5 were
+recorded, and the rerun (proof 1's checks again, then 6-7) completed.
+
+### Gates
+- Build `-warnaserror` and `format --verify-no-changes`: clean.
+- Catalog **157**. Role claims: **Admin 157, Cook 24, Employee 3, HR 27, InventoryManager 76, KitchenManager 41,
+  Manager 7, Storekeeper 39** (dev and fresh identical).
+- `\dt kit.*` = 25 (inv 26 → 26: a column, not a table).
+- AMS0001 positive control: stripping `.RequireAnyPermission(...)` from the overview route fails the build with
+  AMS0001 at `KitchenStoreEndpoints.cs(24,9)`; restored → green. AMS0002 positive control: removing the
+  `WarehouseKitchenLink.IsLockedAsync` pragma fails the build (AMS0002 on `DbSet<Stock>`/`StockReceipt`/`StockTransfer`…);
+  restored → green.
+- New pragmas: handler-class `GetEmployeeKitchensHandler` (Kitchen 4/8, justified in CLAUDE.md); non-handler
+  `WarehouseKitchenLink.IsLockedAsync` (Inventory), `LeaveDirectory.GetOnLeaveAsync` (Hr).
+- Fresh DB **`ams_modular_ks1_fresh`** (kept): `/health` 200, forced change 204, catalog 157, same role counts.
+- No test projects. Staged-diff secret grep: 0 hits for both values.
+
+### Blocked
+None.

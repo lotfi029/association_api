@@ -4,6 +4,7 @@ using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
 using Inventory.Contracts;
 using Inventory.Contracts.Products;
+using Kitchen.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -23,7 +24,7 @@ internal sealed class ProductEndpoints : IEndpoint
         {
             Result<IReadOnlyList<ProductSummary>> result = await handler.HandleAsync(new GetProductsQuery(includeInactive, categoryId), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.Products.View);
+        }).RequireAnyPermission(InventoryPermissions.Products.View, KitchenPermissions.Store.View);
 
         products.MapPost("/", async (
             CreateProductCommand command, ICommandHandler<CreateProductCommand, Guid> handler, CancellationToken ct) =>

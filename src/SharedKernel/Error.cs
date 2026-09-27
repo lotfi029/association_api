@@ -12,6 +12,15 @@ public record Error
     public string Code { get; }
     public string Description { get; }
     public int? Status { get; }
+
+    /// <summary>KS-A: optional message arguments. At the API boundary each argument is itself looked
+    /// up as a resource key (falling back to the literal) and formatted into the localized template -
+    /// e.g. <c>Warehouse.ManagedFromOtherModule</c> names the managing module.</summary>
+    public IReadOnlyList<string>? Args { get; init; }
+
+    /// <summary>KS-A: optional extra ProblemDetails members (e.g. the still-missing lines of
+    /// <c>Production.MaterialsStillMissing</c>), merged next to <c>errors</c>.</summary>
+    public IReadOnlyDictionary<string, object?>? Extensions { get; init; }
     public static Error None
         => new(string.Empty, string.Empty, null);
 

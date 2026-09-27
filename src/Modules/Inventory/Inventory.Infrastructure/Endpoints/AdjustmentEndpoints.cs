@@ -4,6 +4,7 @@ using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
 using Inventory.Contracts;
 using Inventory.Contracts.Adjustments;
+using Kitchen.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -21,46 +22,46 @@ internal sealed class AdjustmentEndpoints : IEndpoint
 
         adjustments.MapGet("/", async (
             IQueryHandler<GetAdjustmentsQuery, IReadOnlyList<AdjustmentSummary>> handler, CancellationToken ct,
-            Guid? warehouseId = null, Guid? supplierId = null, string? status = null) =>
+            Guid? warehouseId = null, Guid? supplierId = null, string? status = null, string? kind = null) =>
         {
-            Result<IReadOnlyList<AdjustmentSummary>> result = await handler.HandleAsync(new GetAdjustmentsQuery(warehouseId, supplierId, status), ct);
+            Result<IReadOnlyList<AdjustmentSummary>> result = await handler.HandleAsync(new GetAdjustmentsQuery(warehouseId, supplierId, status, kind), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.Adjustments.View);
+        }).RequireAnyPermission(InventoryPermissions.Adjustments.View, KitchenPermissions.Store.View);
 
         adjustments.MapGet("/{id:guid}", async (
             Guid id, IQueryHandler<GetAdjustmentQuery, AdjustmentDetail> handler, CancellationToken ct) =>
         {
             Result<AdjustmentDetail> result = await handler.HandleAsync(new GetAdjustmentQuery(id), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.Adjustments.View);
+        }).RequireAnyPermission(InventoryPermissions.Adjustments.View, KitchenPermissions.Store.View);
 
         adjustments.MapPost("/", async (
             CreateAdjustmentCommand command, ICommandHandler<CreateAdjustmentCommand, Guid> handler, CancellationToken ct) =>
         {
             Result<Guid> result = await handler.HandleAsync(command, ct);
             return result.Match(id => Results.Created($"/api/inventory/adjustments/{id}", new { id }), r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.Adjustments.Create);
+        }).RequireAnyPermission(InventoryPermissions.Adjustments.Create, KitchenPermissions.Store.Operate);
 
         adjustments.MapPost("/{id:guid}/items", async (
             Guid id, AddAdjustmentItemRequest request, ICommandHandler<AddAdjustmentItemCommand, Guid> handler, CancellationToken ct) =>
         {
             Result<Guid> result = await handler.HandleAsync(new AddAdjustmentItemCommand(id, request.ProductId, request.BatchId, request.CountedQuantity), ct);
             return result.Match(itemId => Results.Created($"/api/inventory/adjustments/{id}/items/{itemId}", new { id = itemId }), r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.Adjustments.Create);
+        }).RequireAnyPermission(InventoryPermissions.Adjustments.Create, KitchenPermissions.Store.Operate);
 
         adjustments.MapDelete("/items/{itemId:guid}", async (
             Guid itemId, ICommandHandler<RemoveAdjustmentItemCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(new RemoveAdjustmentItemCommand(itemId), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.Adjustments.Create);
+        }).RequireAnyPermission(InventoryPermissions.Adjustments.Create, KitchenPermissions.Store.Operate);
 
         adjustments.MapPut("/{id:guid}/confirm", async (
             Guid id, ICommandHandler<ConfirmAdjustmentCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(new ConfirmAdjustmentCommand(id), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.Adjustments.Confirm);
+        }).RequireAnyPermission(InventoryPermissions.Adjustments.Confirm, KitchenPermissions.Store.Operate);
     }
 
     /// <summary><see cref="BatchId"/> is null for an untracked product's line (INV-FIX-2/C5(b)).</summary>

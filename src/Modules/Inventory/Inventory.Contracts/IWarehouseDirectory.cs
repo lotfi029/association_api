@@ -13,6 +13,10 @@ namespace Inventory.Contracts;
 public interface IWarehouseDirectory
 {
     Task<IReadOnlyList<WarehouseRef>> GetAllAsync(CancellationToken ct = default);
+
+    /// <summary>KS-A1 (S2): <paramref name="kind"/> Main (default) | Kitchen | All.</summary>
+    Task<IReadOnlyList<WarehouseRef>> GetAllAsync(string? kind, CancellationToken ct = default);
 }
 
-public sealed record WarehouseRef(Guid Id, string Code, string NameAr, bool IsActive);
+/// <summary>KS-A1: <see cref="KitchenId"/> appended - set for a kitchen store.</summary>
+public sealed record WarehouseRef(Guid Id, string Code, string NameAr, bool IsActive, Guid? KitchenId = null);

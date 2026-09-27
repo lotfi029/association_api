@@ -1493,6 +1493,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
+                    b.Property<Guid?>("KitchenId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("NameAr")
                         .IsRequired()
                         .HasMaxLength(150)
@@ -1523,6 +1526,8 @@ namespace Inventory.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("Code")
                         .IsUnique();
+
+                    b.HasIndex("KitchenId");
 
                     b.ToTable("Warehouses", "inv");
                 });

@@ -8,7 +8,8 @@ namespace Kitchen.Contracts.Lookups;
 /// one).</summary>
 public sealed record ProductLookupItem(Guid Id, string Sku, string NameAr, string UnitNameAr, bool AllowsFractions, bool IsActive);
 
-public sealed record WarehouseLookupItem(Guid Id, string Code, string NameAr, bool IsActive);
+/// <summary>KS-A1: <see cref="KitchenId"/> appended - set for a kitchen store.</summary>
+public sealed record WarehouseLookupItem(Guid Id, string Code, string NameAr, bool IsActive, Guid? KitchenId = null);
 
 public sealed record BeneficiaryLookupItem(Guid Id, string Number, string FullNameAr, bool IsActive);
 
@@ -24,7 +25,7 @@ public sealed record GetProductLookupQuery(string? Search, IReadOnlyCollection<G
 
 /// <summary>Kitchen.Kitchens.View - the whole warehouse catalogue, unfiltered (both active and
 /// inactive; the client greys out inactive rows using <see cref="WarehouseLookupItem.IsActive"/>).</summary>
-public sealed record GetWarehouseLookupQuery : IQuery<IReadOnlyList<WarehouseLookupItem>>;
+public sealed record GetWarehouseLookupQuery(string? Kind = null) : IQuery<IReadOnlyList<WarehouseLookupItem>>;
 
 /// <summary>
 /// Dual mode, mirroring <see cref="GetProductLookupQuery"/>'s own ids-vs-search split: when

@@ -29,66 +29,66 @@ internal sealed class ReportEndpoints : IEndpoint
 
         reports.MapGet("/current-stock", async (
             IQueryHandler<GetCurrentStockReportQuery, CurrentStockListPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            Guid? warehouseId = null, Guid? supplierId = null, Guid? categoryId = null, Guid? productId = null, bool includeZero = false, int page = 0, int pageSize = 50, bool export = false) =>
+            Guid? warehouseId = null, Guid? supplierId = null, Guid? categoryId = null, Guid? productId = null, bool includeZero = false, int page = 0, int pageSize = 50, bool export = false, string? kind = null) =>
         {
             if (export && !currentUser.HasPermission(InventoryPermissions.Reports.Export))
             {
                 return Result.Failure<CurrentStockListPage>(ReportErrors.ExportNotPermitted).ToProblem();
             }
 
-            Result<CurrentStockListPage> result = await handler.HandleAsync(new GetCurrentStockReportQuery(warehouseId, supplierId, categoryId, productId, includeZero, page, pageSize, export), ct);
+            Result<CurrentStockListPage> result = await handler.HandleAsync(new GetCurrentStockReportQuery(warehouseId, supplierId, categoryId, productId, includeZero, page, pageSize, export, kind), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Reports.View);
 
         reports.MapGet("/stock-movement", async (
             IQueryHandler<GetStockMovementReportQuery, StockMovementListPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            DateOnly? fromDate = null, DateOnly? toDate = null, Guid? warehouseId = null, Guid? supplierId = null, Guid? productId = null, string? transactionType = null, int page = 0, int pageSize = 50, bool export = false) =>
+            DateOnly? fromDate = null, DateOnly? toDate = null, Guid? warehouseId = null, Guid? supplierId = null, Guid? productId = null, string? transactionType = null, int page = 0, int pageSize = 50, bool export = false, string? kind = null) =>
         {
             if (export && !currentUser.HasPermission(InventoryPermissions.Reports.Export))
             {
                 return Result.Failure<StockMovementListPage>(ReportErrors.ExportNotPermitted).ToProblem();
             }
 
-            Result<StockMovementListPage> result = await handler.HandleAsync(new GetStockMovementReportQuery(fromDate, toDate, warehouseId, supplierId, productId, transactionType, page, pageSize, export), ct);
+            Result<StockMovementListPage> result = await handler.HandleAsync(new GetStockMovementReportQuery(fromDate, toDate, warehouseId, supplierId, productId, transactionType, page, pageSize, export, kind), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Reports.View);
 
         reports.MapGet("/low-stock", async (
             IQueryHandler<GetLowStockReportQuery, LowStockListPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            Guid? warehouseId = null, Guid? categoryId = null, int page = 0, int pageSize = 50, bool export = false) =>
+            Guid? warehouseId = null, Guid? categoryId = null, int page = 0, int pageSize = 50, bool export = false, string? kind = null) =>
         {
             if (export && !currentUser.HasPermission(InventoryPermissions.Reports.Export))
             {
                 return Result.Failure<LowStockListPage>(ReportErrors.ExportNotPermitted).ToProblem();
             }
 
-            Result<LowStockListPage> result = await handler.HandleAsync(new GetLowStockReportQuery(warehouseId, categoryId, page, pageSize, export), ct);
+            Result<LowStockListPage> result = await handler.HandleAsync(new GetLowStockReportQuery(warehouseId, categoryId, page, pageSize, export, kind), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Reports.View);
 
         reports.MapGet("/expiring-stock", async (
             IQueryHandler<GetExpiringStockReportQuery, ExpiringStockListPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            Guid? warehouseId = null, Guid? supplierId = null, int? daysAhead = null, int page = 0, int pageSize = 50, bool export = false) =>
+            Guid? warehouseId = null, Guid? supplierId = null, int? daysAhead = null, int page = 0, int pageSize = 50, bool export = false, string? kind = null) =>
         {
             if (export && !currentUser.HasPermission(InventoryPermissions.Reports.Export))
             {
                 return Result.Failure<ExpiringStockListPage>(ReportErrors.ExportNotPermitted).ToProblem();
             }
 
-            Result<ExpiringStockListPage> result = await handler.HandleAsync(new GetExpiringStockReportQuery(warehouseId, supplierId, daysAhead, page, pageSize, export), ct);
+            Result<ExpiringStockListPage> result = await handler.HandleAsync(new GetExpiringStockReportQuery(warehouseId, supplierId, daysAhead, page, pageSize, export, kind), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Reports.View);
 
         reports.MapGet("/supplier-history", async (
             IQueryHandler<GetSupplierHistoryReportQuery, SupplierHistoryListPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            Guid? warehouseId = null, Guid? supplierId = null, string? supplierType = null, DateOnly? fromDate = null, DateOnly? toDate = null, int page = 0, int pageSize = 50, bool export = false) =>
+            Guid? warehouseId = null, Guid? supplierId = null, string? supplierType = null, DateOnly? fromDate = null, DateOnly? toDate = null, int page = 0, int pageSize = 50, bool export = false, string? kind = null) =>
         {
             if (export && !currentUser.HasPermission(InventoryPermissions.Reports.Export))
             {
                 return Result.Failure<SupplierHistoryListPage>(ReportErrors.ExportNotPermitted).ToProblem();
             }
 
-            Result<SupplierHistoryListPage> result = await handler.HandleAsync(new GetSupplierHistoryReportQuery(warehouseId, supplierId, supplierType, fromDate, toDate, page, pageSize, export), ct);
+            Result<SupplierHistoryListPage> result = await handler.HandleAsync(new GetSupplierHistoryReportQuery(warehouseId, supplierId, supplierType, fromDate, toDate, page, pageSize, export, kind), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Reports.View);
 
@@ -146,21 +146,21 @@ internal sealed class ReportEndpoints : IEndpoint
 
         reports.MapGet("/adjustments", async (
             IQueryHandler<GetAdjustmentReportQuery, AdjustmentReportListPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            DateOnly? fromDate = null, DateOnly? toDate = null, Guid? warehouseId = null, Guid? supplierId = null, string? reason = null, int page = 0, int pageSize = 50, bool export = false) =>
+            DateOnly? fromDate = null, DateOnly? toDate = null, Guid? warehouseId = null, Guid? supplierId = null, string? reason = null, int page = 0, int pageSize = 50, bool export = false, string? kind = null) =>
         {
             if (export && !currentUser.HasPermission(InventoryPermissions.Reports.Export))
             {
                 return Result.Failure<AdjustmentReportListPage>(ReportErrors.ExportNotPermitted).ToProblem();
             }
 
-            Result<AdjustmentReportListPage> result = await handler.HandleAsync(new GetAdjustmentReportQuery(fromDate, toDate, warehouseId, supplierId, reason, page, pageSize, export), ct);
+            Result<AdjustmentReportListPage> result = await handler.HandleAsync(new GetAdjustmentReportQuery(fromDate, toDate, warehouseId, supplierId, reason, page, pageSize, export, kind), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Reports.View);
 
         reports.MapGet("/transfers", async (
             IQueryHandler<GetTransferReportQuery, TransferReportListPage> handler, ICurrentUser currentUser, CancellationToken ct,
             DateOnly? fromDate = null, DateOnly? toDate = null, Guid? warehouseId = null, Guid? supplierId = null,
-            Guid? sourceWarehouseId = null, Guid? destinationWarehouseId = null, string? status = null, int page = 0, int pageSize = 50, bool export = false) =>
+            Guid? sourceWarehouseId = null, Guid? destinationWarehouseId = null, string? status = null, int page = 0, int pageSize = 50, bool export = false, string? kind = null) =>
         {
             if (export && !currentUser.HasPermission(InventoryPermissions.Reports.Export))
             {
@@ -168,7 +168,7 @@ internal sealed class ReportEndpoints : IEndpoint
             }
 
             Result<TransferReportListPage> result = await handler.HandleAsync(
-                new GetTransferReportQuery(fromDate, toDate, warehouseId, supplierId, sourceWarehouseId, destinationWarehouseId, status, page, pageSize, export), ct);
+                new GetTransferReportQuery(fromDate, toDate, warehouseId, supplierId, sourceWarehouseId, destinationWarehouseId, status, page, pageSize, export, kind), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Reports.View);
 
@@ -194,9 +194,9 @@ internal sealed class ReportEndpoints : IEndpoint
         }).RequirePermission(InventoryPermissions.Reports.View);
 
         app.MapGet("/api/inventory/dashboard", async (
-            IQueryHandler<GetInventoryDashboardQuery, InventoryDashboard> handler, CancellationToken ct) =>
+            IQueryHandler<GetInventoryDashboardQuery, InventoryDashboard> handler, CancellationToken ct, string? kind = null) =>
         {
-            Result<InventoryDashboard> result = await handler.HandleAsync(new GetInventoryDashboardQuery(), ct);
+            Result<InventoryDashboard> result = await handler.HandleAsync(new GetInventoryDashboardQuery(kind), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).WithTags("Inventory.Dashboard").RequirePermission(InventoryPermissions.Dashboard.View);
     }

@@ -45,7 +45,7 @@ internal sealed class GetCurrentStockReportHandler(InventoryDbContext db, IWareh
     public async Task<Result<CurrentStockListPage>> HandleAsync(GetCurrentStockReportQuery query, CancellationToken ct = default)
     {
         IQueryable<Domain.Stock.Stock> stock = db.Stock.ApplyWarehouseScope(warehouseContext).AsNoTracking()
-            .ApplyWarehouseFilter(query.WarehouseId);
+            .ApplyWarehouseFilter(query.WarehouseId, db.Warehouses, query.Kind);
 
         if (query.ProductId is { } productId)
         {
@@ -95,12 +95,18 @@ internal sealed class GetLowStockReportHandler(InventoryDbContext db, IWarehouse
         IQueryable<Domain.Products.ProductStockLevel> levels = db.ProductStockLevels.AsNoTracking();
         if (!warehouseContext.HasAllWarehouses)
         {
-            levels = levels.Where(l => warehouseContext.KeptWarehouseIds.Contains(l.WarehouseId));
+            levels = levels.Where(l => warehouseContext.ScopedWarehouseIds.Contains(l.WarehouseId));
         }
 
         if (query.WarehouseId is { } warehouseId)
         {
             levels = levels.Where(l => l.WarehouseId == warehouseId);
+        }
+
+        // KS-A1 (S3): main warehouses by default.
+        if (WarehouseScopeExtensions.KindIds(query.WarehouseId, query.Kind, db.Warehouses) is { } kindIds)
+        {
+            levels = levels.Where(l => kindIds.Contains(l.WarehouseId));
         }
 
         // No SupplierId filter - see GetLowStockReportQuery's own doc comment (no batch, no
@@ -141,7 +147,7 @@ internal sealed class GetExpiringStockReportHandler(InventoryDbContext db, IWare
         DateOnly horizon = today.AddDays(query.DaysAhead ?? 30);
 
         IQueryable<Domain.Stock.Stock> stock = db.Stock.ApplyWarehouseScope(warehouseContext).AsNoTracking().Where(s => s.Quantity > 0)
-            .ApplyWarehouseFilter(query.WarehouseId);
+            .ApplyWarehouseFilter(query.WarehouseId, db.Warehouses, query.Kind);
 
         var joined = stock
             .Join(db.ProductBatches.AsNoTracking().Where(b => b.ExpiryDate != null && b.ExpiryDate <= horizon), s => s.BatchId, b => b.Id, (s, b) => new { s, b })
