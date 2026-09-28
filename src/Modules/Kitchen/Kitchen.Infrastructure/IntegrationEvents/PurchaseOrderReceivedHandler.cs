@@ -6,6 +6,7 @@ using Kitchen.Domain.Enums;
 using Kitchen.Domain.Production;
 using Kitchen.Infrastructure.Production;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Kitchen.Infrastructure.IntegrationEvents;
 
@@ -30,7 +31,8 @@ namespace Kitchen.Infrastructure.IntegrationEvents;
 /// <para><b>AMS0002-exempt, per-method</b>: a system-authored reaction to an Inventory event - no caller to scope
 /// by (the <c>MaterialsIssuedToKitchenHandler</c> precedent).</para>
 /// </summary>
-internal sealed class PurchaseOrderReceivedHandler(KitchenDbContext db, IPurchaseOrderDirectory purchaseOrders, TimeProvider timeProvider)
+internal sealed partial class PurchaseOrderReceivedHandler(
+    KitchenDbContext db, IPurchaseOrderDirectory purchaseOrders, TimeProvider timeProvider, ILogger<PurchaseOrderReceivedHandler> logger)
     : IIntegrationEventHandler<PurchaseOrderReceived>
 {
 #pragma warning disable AMS0002 // system-authored reaction to an Inventory event - see class doc comment
@@ -75,6 +77,8 @@ internal sealed class PurchaseOrderReceivedHandler(KitchenDbContext db, IPurchas
         Guid planId = await db.ProductionPlanLines.Where(l => l.Id == planLineId).Select(l => l.PlanId).FirstOrDefaultAsync(ct);
         if (planId == Guid.Empty)
         {
+            // FIX-3 (F6): the top-up needs the plan; orders waiting on a purchase with no plan line can't get one - say so.
+            LogNoPlanLine(logger, @event.PurchaseOrderId, string.Join(", ", waiting.Select(o => o.Number)));
             await RefreshAsync();
             return;
         }
@@ -91,4 +95,8 @@ internal sealed class PurchaseOrderReceivedHandler(KitchenDbContext db, IPurchas
         await RefreshAsync();
     }
 #pragma warning restore AMS0002
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "PurchaseOrderReceived {PurchaseOrderId}: the waiting orders ({Orders}) have no plan line - no top-up was raised; request their materials by hand.")]
+    private static partial void LogNoPlanLine(ILogger logger, Guid purchaseOrderId, string orders);
 }

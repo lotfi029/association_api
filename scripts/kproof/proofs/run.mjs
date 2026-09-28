@@ -1,0 +1,59 @@
+// KITCHEN-API-FIX (FIX-3, C11/F3): the kitchen regression suite. One node process holds every token.
+//
+//   LOCAL (Windows):  the admin env copied into this one process, e.g. from PowerShell:
+//     $env:AMS_ADMIN_USER=[Environment]::GetEnvironmentVariable('AMS_ADMIN_USER','User')
+//     $env:AMS_ADMIN_PASSWORD=[Environment]::GetEnvironmentVariable('AMS_ADMIN_PASSWORD','User')
+//     node scripts/kproof/proofs/run.mjs [kw ds ks1 ...]
+//   CLOUD (Linux):    source scripts/cloud-common.sh && load_ams_env && node scripts/kproof/proofs/run.mjs
+//
+// The API must be running on :5280. Each run builds a fresh KPROOF fixture (lib.mjs) and runs the chosen runners (all by
+// default) in order; a failing proof is reported and the run goes on. Exit code 1 if anything failed. Prints a summary;
+// never prints a password or token.
+
+import { fixture, log, MODE } from './lib.mjs';
+import kw from './kw.mjs';
+import ds from './ds.mjs';
+import ks1 from './ks1.mjs';
+import ks2 from './ks2.mjs';
+import se1 from './se1.mjs';
+import se2 from './se2.mjs';
+import se3 from './se3.mjs';
+import mc1 from './mc1.mjs';
+import mc2 from './mc2.mjs';
+import fix1 from './fix1.mjs';
+import fix2 from './fix2.mjs';
+
+const RUNNERS = { kw, ds, ks1, ks2, se1, se2, se3, mc1, mc2, fix1, fix2 };
+const chosen = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+const names = chosen.length ? chosen : Object.keys(RUNNERS);
+for (const n of names) if (!RUNNERS[n]) throw new Error(`unknown runner ${n} (known: ${Object.keys(RUNNERS).join(', ')})`);
+
+const started = Date.now();
+const f = await fixture();
+const summary = [];
+for (const name of names) {
+  log(`=== ${name}`);
+  let results;
+  try {
+    results = await RUNNERS[name](f);
+  } catch (e) {
+    results = [{ id: 'setup', title: 'runner setup', pass: false, error: e.message }];
+  }
+  summary.push({ name, results });
+}
+
+const total = summary.reduce((n, s) => n + s.results.length, 0);
+const passed = summary.reduce((n, s) => n + s.results.filter((r) => r.pass).length, 0);
+console.log('');
+console.log(`KITCHEN REGRESSION SUITE - mode ${MODE}, fixture ${f.tag}, ${Math.round((Date.now() - started) / 1000)} s`);
+console.log('| Runner | Proofs | Passed | Failed |');
+console.log('|---|---|---|---|');
+for (const s of summary) {
+  const p = s.results.filter((r) => r.pass).length;
+  console.log(`| ${s.name} | ${s.results.length} | ${p} | ${s.results.length - p} |`);
+}
+console.log(`| **total** | **${total}** | **${passed}** | **${total - passed}** |`);
+for (const s of summary) {
+  for (const r of s.results.filter((x) => !x.pass)) console.log(`FAIL ${s.name} ${r.id} - ${r.title}: ${r.error}`);
+}
+process.exit(passed === total ? 0 : 1);

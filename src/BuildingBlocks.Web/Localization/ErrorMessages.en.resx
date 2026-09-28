@@ -853,4 +853,7 @@
   <data name="Quote.KitchenRequired" xml:space="preserve">
     <value>Choose the kitchen before accepting the quote.</value>
   </data>
+  <data name="Distribution.OverrideBatchNotInWarehouse" xml:space="preserve">
+    <value>A chosen batch is not available in the distribution's warehouse (or has expired); choose the batch again.</value>
+  </data>
 </root>

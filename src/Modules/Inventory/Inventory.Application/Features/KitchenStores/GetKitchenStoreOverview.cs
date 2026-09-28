@@ -81,11 +81,8 @@ internal sealed class GetKitchenStoreOverviewHandler(
         Dictionary<Guid, string> kitchenNames = kitchenIds.Length == 0
             ? []
             : (await kitchens.GetAsync(kitchenIds, ct)).ToDictionary(k => k.Id, k => k.NameAr);
-        Dictionary<Guid, int> openRequests = [];
-        foreach (Guid k in kitchenIds)
-        {
-            openRequests[k] = (await requests.GetOpenPageAsync(k, 0, 1, ct)).TotalCount;
-        }
+        // FIX-3 (C10): one grouped count instead of three queries per kitchen.
+        IReadOnlyDictionary<Guid, int> openRequests = await requests.CountOpenAsync(kitchenIds, ct);
 
         List<KitchenStoreOverviewItem> items = [];
         foreach (var store in stores)

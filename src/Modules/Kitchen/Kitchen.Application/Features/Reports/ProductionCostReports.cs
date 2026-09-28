@@ -7,6 +7,7 @@ using Kitchen.Contracts.Reports;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
 using Kitchen.Domain.Planning;
+using Kitchen.Domain.Production;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
@@ -33,10 +34,16 @@ internal sealed class GetProductionReportHandler(
 
 /// <summary>Kitchen.Reports.View + the kitchen scope guard. SE-A3 (R1, plan level): one row per order of the plan
 /// (every order the plan's lines ever had, cancelled ones included) and the same quantities, cost and money summed.
-/// Final once the plan is Closed.</summary>
+/// Final once the plan is Closed.
+/// <para>
+/// <b>FIX-3 (C10, rev R15):</b> loaded set-based - every order of the plan in a handful of queries (orders, batches,
+/// consumption, shares, POs and their lines, distributions, waste) instead of the whole single-order report per order
+/// (~30 queries each) - and the row math is <see cref="ProductionReportMath"/>, the same functions the single-order report
+/// uses, so each row equals its order's own report. FIX-2 (B2): each row is the order's share of its PO; the totals count
+/// each purchase order once (the rows add up to them).
+/// </para></summary>
 internal sealed class GetProductionPlanReportHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IProductDirectory products, IBatchDirectory batches, IUnitCostEstimator estimator,
-    ISupplierDirectory suppliers, IPurchaseOrderDirectory purchaseOrders, IEmployeeDirectory employees, TimeProvider timeProvider, ICurrentUser currentUser)
+    KitchenDbContext db, IKitchenContext kitchenContext, IUnitCostEstimator estimator, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser)
     : IQueryHandler<GetProductionPlanReportQuery, ProductionPlanReport>
 {
     public async Task<Result<ProductionPlanReport>> HandleAsync(GetProductionPlanReportQuery query, CancellationToken ct = default)
@@ -51,38 +58,77 @@ internal sealed class GetProductionPlanReportHandler(
         string? seasonName = plan.SeasonId is { } seasonId
             ? await db.Seasons.ApplyKitchenScope(kitchenContext).Where(s => s.Id == seasonId).Select(s => s.NameAr).FirstOrDefaultAsync(ct)
             : null;
-        List<Guid> orderIds = await db.ProductionPlanLines.Where(l => l.PlanId == plan.Id)
-            .Join(db.ProductionOrders.ApplyKitchenScope(kitchenContext), l => l.Id, o => o.PlanLineId, (l, o) => new { o.Id, o.Number })
-            .OrderBy(o => o.Number).Select(o => o.Id)
+        List<ProductionOrder> orders = await db.ProductionPlanLines.Where(l => l.PlanId == plan.Id)
+            .Join(db.ProductionOrders.ApplyKitchenScope(kitchenContext).AsNoTracking(), l => l.Id, o => o.PlanLineId, (l, o) => o)
+            .OrderBy(o => o.Number)
             .ToListAsync(ct);
+        Guid[] orderIds = [.. orders.Select(o => o.Id)];
+        Guid[] mealIds = [.. orders.Select(o => o.MealId).Distinct()];
+        Dictionary<Guid, string> mealNames = await db.Meals.AsNoTracking().Where(m => mealIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.NameAr, ct);
+        var batches = await db.MealBatches.ApplyKitchenScope(kitchenContext).AsNoTracking()
+            .Where(b => orderIds.Contains(b.ProductionOrderId))
+            .Select(b => new { b.Id, b.ProductionOrderId, b.ProducedQty })
+            .ToListAsync(ct);
+        var producedByOrder = batches.ToDictionary(b => b.ProductionOrderId, b => b.ProducedQty);
+        Guid[] batchIds = [.. batches.Select(b => b.Id)];
+        ILookup<Guid, ProductionConsumption> consumption = (await db.ProductionConsumption.AsNoTracking()
+                .Where(c => orderIds.Contains(c.OrderId)).ToListAsync(ct))
+            .ToLookup(c => c.OrderId);
 
-        var builder = new ProductionReportBuilder(db, kitchenContext, products, batches, estimator, suppliers, purchaseOrders, employees, timeProvider);
-        List<ProductionReport> reports = [];
-        foreach (Guid orderId in orderIds)
+        // Live estimates only for the orders that don't carry frozen ones (open, or produced before FIX-2).
+        Guid[] liveProducts = [.. orders.Where(o => !(o.Status == ProductionOrderStatus.Produced && o.UnpricedCount is not null))
+            .SelectMany(o => consumption[o.Id]).Select(c => c.ProductId).Distinct()];
+        IReadOnlyDictionary<Guid, UnitCostEstimate> estimates = liveProducts.Length == 0
+            ? new Dictionary<Guid, UnitCostEstimate>()
+            : await estimator.EstimateAsync(liveProducts, ct);
+
+        var shareRows = await db.ProductionOrderPurchaseShares.AsNoTracking()
+            .Where(s => orderIds.Contains(s.ProductionOrderId))
+            .Select(s => new { s.ProductionOrderId, s.PurchaseOrderId, s.ProductId, s.MissingQty })
+            .ToListAsync(ct);
+        Guid[] poIds = [.. orders.Where(o => o.PurchaseOrderId is not null).Select(o => o.PurchaseOrderId!.Value).Distinct()];
+        Dictionary<Guid, PurchaseOrderRef> poRefs = poIds.Length == 0 ? [] : (await purchaseOrders.GetAsync(poIds, ct)).ToDictionary(p => p.Id);
+        IReadOnlyDictionary<Guid, IReadOnlyList<PurchaseOrderLineRef>> poLines = await purchaseOrders.GetLinesManyAsync(poIds, ct);
+
+        var distributed = await db.MealDistributionAllocations
+            .Where(a => batchIds.Contains(a.MealBatchId))
+            .Join(db.MealDistributionLines, a => a.LineId, l => l.Id, (a, l) => new { a.MealBatchId, a.Qty, l.DistributionId })
+            .Join(db.MealDistributions.ApplyKitchenScope(kitchenContext).Where(d => d.Status == DocumentStatus.Confirmed), x => x.DistributionId, d => d.Id,
+                (x, d) => new { x.MealBatchId, x.Qty })
+            .ToListAsync(ct);
+        decimal wasted = await db.MealWaste.ApplyKitchenScope(kitchenContext).Where(w => batchIds.Contains(w.MealBatchId)).SumAsync(w => w.Quantity, ct);
+
+        static string NoName(Guid _) => string.Empty;
+        List<(ProductionOrder Order, ProductionReportCost Cost, ProductionReportMoney Money)> computed = [.. orders.Select(o =>
         {
-            if (await builder.BuildAsync(orderId, ct) is { } report)
-            {
-                reports.Add(report);
-            }
-        }
+            List<ProductionConsumption> used = [.. consumption[o.Id]];
+            decimal? produced = producedByOrder.TryGetValue(o.Id, out decimal p) ? p : null;
+            ProductionReportCost cost = ProductionReportMath.Cost(o, [.. used.Select(c => c.ProductId).Distinct()], used, estimates, produced, NoName);
+            PurchaseOrderRef? po = o.PurchaseOrderId is { } id ? poRefs.GetValueOrDefault(id) : null;
+            Dictionary<Guid, decimal> shares = po is null
+                ? []
+                : shareRows.Where(s => s.ProductionOrderId == o.Id && s.PurchaseOrderId == po.Id).ToDictionary(s => s.ProductId, s => s.MissingQty);
+            ProductionReportMoney money = ProductionReportMath.Money(po, po is null ? [] : poLines.GetValueOrDefault(po.Id) ?? [], shares, NoName);
+            return (o, cost, money);
+        })];
 
-        // FIX-2 (B2): each row carries its order's share of the purchase order, so the rows add up to the PO once. An
-        // order with no share rows shows the whole PO - those count once per PO in the totals.
-        List<ProductionReportMoney> distinctMoney = [.. reports.Where(r => !r.Money.WholePurchaseOrder).Select(r => r.Money),
-            .. reports
-                .Where(r => r.Money.WholePurchaseOrder && r.Money.Lines.Count > 0)
-                .GroupBy(r => r.Money.Lines[0].PurchaseOrderId)
+        // FIX-2 (B2): each row carries its order's share, so the rows add up to the PO once. An order with no share rows
+        // shows the whole PO - those count once per PO in the totals.
+        List<ProductionReportMoney> distinctMoney = [.. computed.Where(c => !c.Money.WholePurchaseOrder).Select(c => c.Money),
+            .. computed
+                .Where(c => c.Money.WholePurchaseOrder && c.Money.Lines.Count > 0)
+                .GroupBy(c => c.Money.Lines[0].PurchaseOrderId)
                 .Select(g => g.First().Money)];
 
-        List<ProductionPlanReportRow> rows = [.. reports.Select(r => new ProductionPlanReportRow(
-            r.Header.OrderId, r.Header.OrderNumber, r.Header.MealNameAr, r.Header.Status, r.Quantities.ServingsRequested, r.Quantities.ServingsProduced,
-            r.Cost.ValuedCost, r.Cost.EstimatedFullCost, r.Money.EstimatedTotal, r.Money.ActualTotal, r.Money.MoneyStillNeeded))];
+        List<ProductionPlanReportRow> rows = [.. computed.Select(c => new ProductionPlanReportRow(
+            c.Order.Id, c.Order.Number, mealNames.GetValueOrDefault(c.Order.MealId) ?? string.Empty, c.Order.Status.ToString(), c.Order.Servings,
+            producedByOrder.TryGetValue(c.Order.Id, out decimal p) ? p : null,
+            c.Cost.ValuedCost, c.Cost.EstimatedFullCost, c.Money.EstimatedTotal, c.Money.ActualTotal, c.Money.MoneyStillNeeded))];
 
         return Result.Success(CostVisibility.For(currentUser).Apply(new ProductionPlanReport(
             plan.Id, plan.Number, kitchenName, seasonName, plan.PlanDate, plan.Status.ToString(), plan.Status == ProductionPlanStatus.Closed, rows,
-            reports.Sum(r => r.Quantities.ServingsRequested), reports.Sum(r => r.Quantities.ServingsProduced ?? 0),
-            reports.Sum(r => r.Quantities.Distributed), reports.Sum(r => r.Quantities.Wasted),
-            reports.Sum(r => r.Cost.ValuedCost ?? 0), reports.Sum(r => r.Cost.EstimatedFullCost ?? 0),
+            orders.Sum(o => o.Servings), batches.Sum(b => b.ProducedQty), distributed.Sum(d => (decimal)d.Qty), wasted,
+            computed.Sum(c => c.Cost.ValuedCost ?? 0), computed.Sum(c => c.Cost.EstimatedFullCost ?? 0),
             distinctMoney.Sum(m => m.EstimatedTotal ?? 0), distinctMoney.Sum(m => m.ActualTotal ?? 0), distinctMoney.Sum(m => m.MoneyStillNeeded ?? 0))));
     }
 }

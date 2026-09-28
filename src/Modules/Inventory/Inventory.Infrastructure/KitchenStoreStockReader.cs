@@ -119,6 +119,10 @@ internal sealed class PurchaseOrderDirectory(InventoryDbContext db) : IPurchaseO
     public Task<IReadOnlyList<PurchaseOrderLineRef>> GetLinesAsync(Guid purchaseOrderId, CancellationToken ct = default) =>
         Costing.PurchaseOrderLines.ForAsync(db, purchaseOrderId, ct);
 
+    public Task<IReadOnlyDictionary<Guid, IReadOnlyList<PurchaseOrderLineRef>>> GetLinesManyAsync(
+        IReadOnlyCollection<Guid> purchaseOrderIds, CancellationToken ct = default) =>
+        Costing.PurchaseOrderLines.ForManyAsync(db, purchaseOrderIds, ct);
+
 #pragma warning disable AMS0002 // receipts of one purchase order the kitchen caller already holds - numbers only
     public async Task<IReadOnlyList<PurchaseOrderReceiptRef>> GetReceiptsAsync(Guid purchaseOrderId, CancellationToken ct = default) =>
         await db.StockReceipts.AsNoTracking()

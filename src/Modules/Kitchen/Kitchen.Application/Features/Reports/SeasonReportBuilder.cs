@@ -81,6 +81,12 @@ internal sealed class SeasonReportBuilder(
         var batchSupplier = (await batches.GetAsync([.. consumption.Select(c => c.SourceBatchId).Distinct()], ct))
             .ToDictionary(b => b.Id, b => b.SupplierId);
 
+        // FIX-3 (C10): consumption pre-grouped by (batch supplier, product) - the in-kind block reads it by key instead of
+        // scanning every consumption row for every supplier and product.
+        var consumedBySupplier = consumption
+            .GroupBy(c => (SupplierId: batchSupplier.GetValueOrDefault(c.SourceBatchId), c.ProductId))
+            .ToDictionary(g => g.Key, g => g.Sum(c => c.Quantity));
+
         List<SeasonSponsor> declared = await db.SeasonSponsors.AsNoTracking().Where(s => s.SeasonId == seasonId && s.IsActive).ToListAsync(ct);
 
         // MC-A2 (§4.2): quotes accepted or converted in the season, listed under their donor.
@@ -160,7 +166,7 @@ internal sealed class SeasonReportBuilder(
                 decimal received = g.Sum(l => l.Quantity);
                 bool estimated = g.Any(l => l.UnitValue is null);
                 decimal value = g.Sum(l => l.Quantity * (l.UnitValue ?? estimates.GetValueOrDefault(g.Key)?.UnitCost ?? 0));
-                decimal consumed = consumption.Where(c => c.ProductId == g.Key && batchSupplier.GetValueOrDefault(c.SourceBatchId) == supplierId).Sum(c => c.Quantity);
+                decimal consumed = consumedBySupplier.GetValueOrDefault(((Guid?)supplierId, g.Key));
                 return new SeasonInKindLine(g.Key, productNames.GetValueOrDefault(g.Key) ?? string.Empty, received, value, estimated, consumed, received - consumed);
             }).OrderBy(l => l.ProductNameAr, StringComparer.Ordinal)];
             List<SeasonPurchaseOrderRef> theirPos = [.. purchaseOrders.Where(p => p.SupplierId == supplierId)];

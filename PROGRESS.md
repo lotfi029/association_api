@@ -8672,3 +8672,83 @@ first; every finding reproduced (none "not reproduced").
 - No test projects. AMS0002: no pragma added. Staged diff secret grep → 0 hits.
 - Resx (ar + en): `Costing.PriceDuplicate`, `Costing.PriceImmutable`, `Quote.DonorInactive`, `Quote.DonorPhoneRequired`,
   `Quote.KitchenRequired`. `docs/KITCHEN-ERD.md` / `KITCHEN-TABLES.md` updated (D9 shares, D5 frozen columns, M1 index).
+Fix: FIX-2 done @ 49d393e; next = FIX-3
+
+## FIX-3 (run locally on kw-a)
+
+KITCHEN-API-FIX, commit 3 of 3: DS expiry and reallocation, store lock, supplier lookup, N+1, regression suite, deploy
+runbook (C1-C3, C8-C11). Mode **LOCAL**. Every cited location was re-read first; every finding reproduced (none "not
+reproduced").
+
+### Coverage
+
+| Item | Result |
+|---|---|
+| C1 DS expiry | done - `GetDistributionSources` / `available-stock` filter batches expired as of `OrganizationCalendar.Today` (suite `ds C1`) |
+| C2 reallocation | done - `DistributionReallocator` re-checks each overridden batch against the new warehouse (stock ≥ line, not expired) → 409 `Distribution.OverrideBatchNotInWarehouse` (new, resx ar+en) (suite `ds C2`) |
+| C3 store lock | done - `WarehouseKitchenLink.IsLockedAsync` counts Draft/Sent/PartiallyReceived POs → 409 `Warehouse.KitchenLinkLocked` (suite `ks1 C3`) |
+| C8 lookup (rev R14) | done - `GET /api/suppliers/lookup?search&ids&type&activeOnly` → `SupplierLookupItem(Id, NameAr, SupplierType, IsActive)`, `RequireAnyPermission(Suppliers.View, Kitchen.Store.View)`; `GET /api/suppliers` back to `Suppliers.View` (suite `ks1 C8`). **For the web chain:** roles holding `Kitchen.Store.View` but not `Inventory.Suppliers.View` = **KitchenManager, Cook** (psql role claims) - they now get 403 on `GET /api/suppliers`; the kitchen screens with a supplier/donor picker (kitchen-store receipt supplier, production-order sponsor, donation-quote donor, season sponsors, report donor filters) must call `/api/suppliers/lookup`. Admin, InventoryManager, Storekeeper unchanged |
+| C9 Down | done - `SESplitRelease.Down()` throws `NotSupportedException("restore the pre-SE-A2 backup")` |
+| C10 N+1 (rev R9, R15) | done - batched `CountOpenAsync`, `PurchaseOrderLines.ForManyAsync`, `ProductionReportMath` shared by the single-order builder and a set-based plan report, R2 pre-grouped dictionaries, batched standard costs in the dashboard (table below; plan row = its single report, suite `se3 6`) |
+| C11/F3 suite | done - `scripts/kproof/proofs/{kw,ds,ks1,ks2,se1,se2,se3,mc1,mc2,fix1,fix2}.mjs` + `lib.mjs` + `run.mjs`; mode detection, runtime-only credentials, fresh tag per run; **76/76 green** (summary below) |
+| C11/F5 runbook | done - `docs/KITCHEN-DEPLOY.md`; its pre/post SQL run against the dev DB and `ams_modular_fix2_fresh` / `ams_modular_fix3_fresh` (all clean; see decisions) |
+| C11/F6 log | done - `PurchaseOrderReceivedHandler` logs a warning (LoggerMessage) when the waiting orders have no plan line; verified by build and code read (not forced live - no path creates such orders today) |
+
+### C10 command counts (EF `Executed DbCommand` per call, `BackgroundLoops:Enabled=false`, auth baseline 4 included)
+
+| Read | Before | After |
+|---|---|---|
+| `GET /api/inventory/kitchen-stores/overview` | 48 | 26 |
+| `GET /api/kitchen/reports/production-plan/{id}` (3 orders, FIX-2 proof 2 plan) | 192 | 30 |
+| `GET /api/kitchen/reports/season/{id}` (R2, live) | 108 | 56 |
+| `GET /api/kitchen/costing/dashboard` | 1178 | 120 |
+
+All four response bodies were byte-identical before and after (`cmp` of the saved JSON, 44,485 bytes each).
+
+### Suite (one node process, mode LOCAL, fixture `MUKZHQ76`, 193 s)
+
+| Runner | Proofs | Passed | Failed |
+|---|---|---|---|
+| kw | 13 | 13 | 0 |
+| ds | 10 | 10 | 0 |
+| ks1 | 8 | 8 | 0 |
+| ks2 | 6 | 6 | 0 |
+| se1 | 5 | 5 | 0 |
+| se2 | 5 | 5 | 0 |
+| se3 | 3 | 3 | 0 |
+| mc1 | 4 | 4 | 0 |
+| mc2 | 5 | 5 | 0 |
+| fix1 | 9 | 9 | 0 |
+| fix2 | 8 | 8 | 0 |
+| **total** | **76** | **76** | **0** |
+
+FIX-3's own proofs inside it: `ds C1` (a batch expired today left out: sources 1 row of 3, available 28), `ds C2` (Draft
+with an overridden batch moved to a second warehouse → 409 `Distribution.OverrideBatchNotInWarehouse`), `ks1 C3` (a
+Draft PO on a store → unlink 409 `Warehouse.KitchenLinkLocked`), `ks1 C8` (KitchenManager and Cook 403 on `/api/suppliers`,
+`/lookup` returns exactly `id, nameAr, supplierType, isActive`, ids-mode as Cook), `se3 6` (each plan row's valued
+cost, full cost, money and servings equal its order's single R1).
+
+### Decisions taken
+
+- **No migration** (`has-pending-model-changes` clean for all six contexts), so **no backup** for FIX-3.
+- **The suite's fixture creates its own kitchen/store/warehouse/season per run** (KPROOF tag), so runs never share state;
+  proofs that need an isolated kitchen (KS1 C3) create a second one. Old KPROOF rows are never deleted.
+- **`/lookup` ids-mode returns inactive suppliers** (to name them on old documents); `activeOnly` applies to search mode.
+- **Runbook "every kitchen has a season" is a right-after-deploy check:** the dev DB shows 5 KPROOF kitchens created after
+  SE-A1 with no season yet (by design: a new kitchen gets one when a season is created); the fresh DBs show 0.
+- **Runbook pre-check (a) uses `EXECUTE`** inside a `DO` block - a plain `CASE` still fails to parse once the column is gone.
+- **F6 is not proved live:** no current path leaves waiting orders without a plan line; forcing one would need a SQL edit
+  of real links. The log line is guarded by the existing branch and compiles under `-warnaserror`.
+
+### Gates
+
+- `dotnet build -warnaserror` → 0 errors; `dotnet format --verify-no-changes` → exit 0. No test projects.
+- No migration, no backup (`has-pending-model-changes`: "No changes have been made to the model since the last
+  migration." × 6).
+- psql (dev): Admin **163**, KitchenManager 47, Cook 25, InventoryManager 78, Storekeeper 39, HR 27, Manager 7,
+  Employee 3; `\dt kit.*` **37**, inv **28**.
+- Fresh DB `ams_modular_fix3_fresh`: six idempotent scripts, :5281 `/health` 200, forced change 204, catalog **163**,
+  same role counts, kit 37 / inv 28, runbook post-checks all 0 / 8 triggers / 3 sequences; instance stopped, **database kept**.
+- AMS0002: no handler-class pragma; per-method pragma added on `KitchenRequestReader.CountOpenAsync` and moved to
+  `PurchaseOrderLines.ForManyAsync` (CLAUDE.md lines). Resx (ar + en): `Distribution.OverrideBatchNotInWarehouse`.
+- Staged diff secret grep → 0 hits.

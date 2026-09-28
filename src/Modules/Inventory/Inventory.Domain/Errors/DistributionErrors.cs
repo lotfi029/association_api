@@ -69,6 +69,10 @@ internal static class DistributionErrors
     public static readonly Error OverrideBatchNotFromSource = Error.Conflict(
         "Distribution.OverrideBatchNotFromSource", "The chosen batch is not from the distribution's source.");
 
+    /// <summary>FIX-3 (C2): an overridden line's batch doesn't hold the quantity in the distribution's warehouse, or has expired.</summary>
+    public static readonly Error OverrideBatchNotInWarehouse = Error.Conflict(
+        "Distribution.OverrideBatchNotInWarehouse", "A chosen batch is not available in the distribution's warehouse (or has expired); choose the batch again.");
+
     /// <summary>INV-FIX-1/H9/C11. Confirm's own FEFO re-run (against current stock, for every
     /// non-overridden line) came up short - the total requested for this (product, need) group
     /// must equal the draft's own, never silently shrink. Parameterized, no resx entry, per

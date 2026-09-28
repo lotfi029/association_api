@@ -26,25 +26,47 @@ namespace Kitchen.Application.Features.Costing;
 /// </summary>
 internal sealed class MealCostCalculator(KitchenDbContext db, IUnitCostEstimator estimator, IProductDirectory products)
 {
-    public async Task<MealStandardCostResult?> StandardAsync(Guid mealId, int servings, DateOnly date, CancellationToken ct)
+    public async Task<MealStandardCostResult?> StandardAsync(Guid mealId, int servings, DateOnly date, CancellationToken ct) =>
+        (await StandardManyAsync([mealId], servings, date, ct)).GetValueOrDefault(mealId);
+
+    /// <summary>FIX-3 (C10): several meals on one date in a fixed number of queries (meals, recipes, extras, prices, product
+    /// names) - the dashboard's loops used to pay ~7 queries per meal. <see cref="StandardAsync"/> is this for one meal.</summary>
+    public async Task<Dictionary<Guid, MealStandardCostResult>> StandardManyAsync(IReadOnlyCollection<Guid> mealIds, int servings, DateOnly date, CancellationToken ct)
     {
-        Meal? meal = await db.Meals.AsNoTracking().FirstOrDefaultAsync(m => m.Id == mealId, ct);
-        if (meal is null)
+        Guid[] ids = [.. mealIds.Distinct()];
+        Dictionary<Guid, MealStandardCostResult> results = [];
+        if (ids.Length == 0)
         {
-            return null;
+            return results;
         }
 
-        var ingredients = (await db.RecipeIngredients.AsNoTracking()
-                .Where(i => i.MealId == mealId && i.IsActive)
-                .Select(i => new { i.ProductId, i.QuantityPerYield })
-                .ToListAsync(ct))
-            .GroupBy(i => i.ProductId)
-            .Select(g => (ProductId: g.Key, QuantityPerYield: g.Sum(i => i.QuantityPerYield)))
-            .ToList();
-        List<MealCostExtra> extras = await db.MealCostExtras.AsNoTracking().Where(e => e.MealId == mealId && e.IsActive).OrderBy(e => e.CreatedAtUtc).ToListAsync(ct);
-        Dictionary<Guid, (decimal? Price, PriceSource Source)> prices = await PricesAsync([.. ingredients.Select(i => i.ProductId)], date, ct);
-        Dictionary<Guid, ProductRef> refs = ingredients.Count == 0 ? [] : (await products.GetAsync([.. ingredients.Select(i => i.ProductId)], ct)).ToDictionary(p => p.Id);
+        List<Meal> meals = await db.Meals.AsNoTracking().Where(m => ids.Contains(m.Id)).ToListAsync(ct);
+        var recipeRows = await db.RecipeIngredients.AsNoTracking()
+            .Where(i => ids.Contains(i.MealId) && i.IsActive)
+            .Select(i => new { i.MealId, i.ProductId, i.QuantityPerYield })
+            .ToListAsync(ct);
+        ILookup<Guid, MealCostExtra> extrasByMeal = (await db.MealCostExtras.AsNoTracking()
+                .Where(e => ids.Contains(e.MealId) && e.IsActive).OrderBy(e => e.CreatedAtUtc).ToListAsync(ct))
+            .ToLookup(e => e.MealId);
+        Guid[] productIds = [.. recipeRows.Select(r => r.ProductId).Distinct()];
+        Dictionary<Guid, (decimal? Price, PriceSource Source)> prices = await PricesAsync(productIds, date, ct);
+        Dictionary<Guid, ProductRef> refs = productIds.Length == 0 ? [] : (await products.GetAsync(productIds, ct)).ToDictionary(p => p.Id);
 
+        foreach (Meal meal in meals)
+        {
+            List<(Guid ProductId, decimal QuantityPerYield)> ingredients = [.. recipeRows.Where(r => r.MealId == meal.Id)
+                .GroupBy(r => r.ProductId)
+                .Select(g => (ProductId: g.Key, QuantityPerYield: g.Sum(i => i.QuantityPerYield)))];
+            results[meal.Id] = Build(meal, ingredients, [.. extrasByMeal[meal.Id]], prices, refs, servings, date);
+        }
+
+        return results;
+    }
+
+    private static MealStandardCostResult Build(
+        Meal meal, List<(Guid ProductId, decimal QuantityPerYield)> ingredients, List<MealCostExtra> extras,
+        Dictionary<Guid, (decimal? Price, PriceSource Source)> prices, Dictionary<Guid, ProductRef> refs, int servings, DateOnly date)
+    {
         int yield = meal.YieldServings;
         MealCostBlock Block(decimal meals)
         {
@@ -127,6 +149,18 @@ internal static class MealStandardCostWriter
                 JsonSerializer.Serialize(standard.PerMeal, Json), nowUtc));
         }
     }
+
+    /// <summary>FIX-3 (C10): per product, how many meals' active recipes use it - one query for the dashboard's price changes.</summary>
+    public static async Task<Dictionary<Guid, int>> MealCountByProductAsync(KitchenDbContext db, IReadOnlyCollection<Guid> productIds, CancellationToken ct) =>
+        productIds.Count == 0
+            ? []
+            : (await db.RecipeIngredients.AsNoTracking()
+                    .Where(i => productIds.Contains(i.ProductId) && i.IsActive)
+                    .Select(i => new { i.ProductId, i.MealId })
+                    .Distinct()
+                    .ToListAsync(ct))
+                .GroupBy(x => x.ProductId)
+                .ToDictionary(g => g.Key, g => g.Count());
 
     /// <summary>Every meal whose active recipe uses one of <paramref name="productIds"/> (a price change).</summary>
     public static async Task<List<Guid>> MealsUsingAsync(KitchenDbContext db, IReadOnlyCollection<Guid> productIds, CancellationToken ct) =>

@@ -865,4 +865,7 @@
   <data name="Quote.KitchenRequired" xml:space="preserve">
     <value>اختر المطبخ قبل قبول العرض.</value>
   </data>
+  <data name="Distribution.OverrideBatchNotInWarehouse" xml:space="preserve">
+    <value>التشغيلة المختارة غير متوفرة في مخزن الصرف (أو منتهية)؛ اختر التشغيلة من جديد.</value>
+  </data>
 </root>

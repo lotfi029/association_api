@@ -47,6 +47,9 @@ public interface IPurchaseOrderDirectory
     /// kitchen's top-up request.</summary>
     Task<IReadOnlyList<PurchaseOrderLineRef>> GetLinesAsync(Guid purchaseOrderId, CancellationToken ct = default);
 
+    /// <summary>FIX-3 (C10): the lines of several purchase orders at once (two queries), keyed by PO id.</summary>
+    Task<IReadOnlyDictionary<Guid, IReadOnlyList<PurchaseOrderLineRef>>> GetLinesManyAsync(IReadOnlyCollection<Guid> purchaseOrderIds, CancellationToken ct = default);
+
     /// <summary>SE-A3 (R1 §8): the receipts linked to a purchase order.</summary>
     Task<IReadOnlyList<PurchaseOrderReceiptRef>> GetReceiptsAsync(Guid purchaseOrderId, CancellationToken ct = default);
 }

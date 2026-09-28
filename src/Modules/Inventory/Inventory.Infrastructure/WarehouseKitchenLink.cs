@@ -35,6 +35,9 @@ internal static class WarehouseKitchenLink
         || await db.StockReturns.AnyAsync(r => r.WarehouseId == warehouseId && r.Status == ReturnStatus.Draft, ct)
         || await db.Distributions.AnyAsync(d => d.WarehouseId == warehouseId && d.Status == DistributionStatus.Draft, ct)
         || await db.KitchenIssues.AnyAsync(i => i.WarehouseId == warehouseId && i.Status == KitchenIssueStatus.Draft, ct)
-        || await db.KitchenReturnReceipts.AnyAsync(r => r.WarehouseId == warehouseId && r.Status == KitchenReturnReceiptStatus.Pending, ct);
+        || await db.KitchenReturnReceipts.AnyAsync(r => r.WarehouseId == warehouseId && r.Status == KitchenReturnReceiptStatus.Pending, ct)
+        // FIX-3 (C3): an open purchase order delivers into this warehouse - the kitchen link must not move under it.
+        || await db.PurchaseOrders.AnyAsync(p => p.WarehouseId == warehouseId
+            && (p.Status == PurchaseOrderStatus.Draft || p.Status == PurchaseOrderStatus.Sent || p.Status == PurchaseOrderStatus.PartiallyReceived), ct);
 #pragma warning restore AMS0002
 }

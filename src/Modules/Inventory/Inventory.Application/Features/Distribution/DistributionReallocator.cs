@@ -25,6 +25,9 @@ namespace Inventory.Application.Features.Distribution;
 /// the existing parameterized <c>InsufficientStockForReallocation</c>). On failure nothing is saved -
 /// the caller returns the failure and <c>DomainEventDispatchDecorator</c> rolls back.
 /// </para>
+/// FIX-3 (C2): an overridden line's batch is re-checked against the distribution's (possibly new) warehouse - it must hold
+/// the overridden quantity there and not be expired as of <paramref name="asOf"/> - else 409
+/// <c>Distribution.OverrideBatchNotInWarehouse</c> (a Draft moved to another warehouse kept pointing at the old one's batches).
 /// <paramref name="items"/> is updated in place to the reallocated set. The stock read goes through
 /// <c>ApplyWarehouseScope</c>; every caller has already passed the writable scope check.
 /// </summary>
@@ -44,6 +47,23 @@ internal static class DistributionReallocator
             if (overriddenSuppliers.Any(s => !DistributionSourceFilter.Matches(s, distribution.Source, distribution.SourceSupplierId)))
             {
                 return Result.Failure(DistributionErrors.OverrideBatchNotFromSource);
+            }
+        }
+
+        if (overriddenBatchIds.Length > 0)
+        {
+            var held = await db.Stock.ApplyWarehouseScope(warehouseContext)
+                .Where(s => s.WarehouseId == distribution.WarehouseId && overriddenBatchIds.Contains(s.BatchId))
+                .Join(db.ProductBatches, s => s.BatchId, b => b.Id, (s, b) => new { s.BatchId, s.Quantity, b.ExpiryDate })
+                .ToListAsync(ct);
+            foreach (IGrouping<Guid, DistributionItem> overridden in items.Where(i => i.IsBatchOverridden).GroupBy(i => i.BatchId))
+            {
+                var there = held.Where(h => h.BatchId == overridden.Key).ToList();
+                bool expired = there.Any(h => h.ExpiryDate is { } e && e < asOf);
+                if (there.Sum(h => h.Quantity) < overridden.Sum(i => i.Quantity) || expired)
+                {
+                    return Result.Failure(DistributionErrors.OverrideBatchNotInWarehouse);
+                }
             }
         }
 

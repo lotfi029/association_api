@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Inventory.Contracts;
@@ -20,7 +21,8 @@ internal sealed class GetDistributionSourcesValidator : AbstractValidator<GetDis
 /// warehouse, from <c>ProductBatch.SupplierId</c> - suppliers and donors first, by name (names from
 /// <see cref="ISupplierDirectory"/>), then the association's own unattributed stock last. Scope-checked
 /// on the warehouse first (the existing guard's own 404 for an out-of-scope warehouse).</summary>
-internal sealed class GetDistributionSourcesHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory suppliers)
+internal sealed class GetDistributionSourcesHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory suppliers, TimeProvider timeProvider)
     : IQueryHandler<GetDistributionSourcesQuery, IReadOnlyList<DistributionSourceItem>>
 {
     public const string AssociationNameAr = "مخزون الجمعية (بدون مورد)";
@@ -39,9 +41,12 @@ internal sealed class GetDistributionSourcesHandler(InventoryDbContext db, IWare
             return Result.Failure<IReadOnlyList<DistributionSourceItem>>(Domain.Errors.DistributionErrors.WarehouseIsKitchenStore);
         }
 
+        // FIX-3 (C1): only batches not expired as of today - the add-line FEFO refuses expired ones.
+        DateOnly today = OrganizationCalendar.Today(timeProvider);
         var rows = await db.Stock.ApplyWarehouseScope(warehouseContext)
             .Where(s => s.WarehouseId == query.WarehouseId && s.Quantity > 0)
-            .Join(db.ProductBatches, s => s.BatchId, b => b.Id, (s, b) => new { b.SupplierId, s.ProductId, s.Quantity })
+            .Join(db.ProductBatches.Where(b => b.ExpiryDate == null || b.ExpiryDate >= today), s => s.BatchId, b => b.Id,
+                (s, b) => new { b.SupplierId, s.ProductId, s.Quantity })
             .ToListAsync(ct);
 
         var groups = rows
@@ -92,7 +97,7 @@ internal sealed class GetDistributionAvailableStockValidator : AbstractValidator
 /// warehouse, filtered by the source rule (<see cref="DistributionSourceFilter"/>), FEFO-ordered (expiry
 /// first, no-expiry last, then the batch's age). The client sums them per product for the line picker
 /// and uses the rows as the override-batch options.</summary>
-internal sealed class GetDistributionAvailableStockHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
+internal sealed class GetDistributionAvailableStockHandler(InventoryDbContext db, IWarehouseContext warehouseContext, TimeProvider timeProvider)
     : IQueryHandler<GetDistributionAvailableStockQuery, IReadOnlyList<AvailableStockRow>>
 {
     public async Task<Result<IReadOnlyList<AvailableStockRow>>> HandleAsync(GetDistributionAvailableStockQuery query, CancellationToken ct = default)
@@ -119,8 +124,11 @@ internal sealed class GetDistributionAvailableStockHandler(InventoryDbContext db
             stock = stock.Where(s => s.ProductId == productId);
         }
 
+        // FIX-3 (C1): not expired as of today - an expired batch is neither an add-line option nor an override one.
+        DateOnly today = OrganizationCalendar.Today(timeProvider);
         var rows = await stock
-            .Join(DistributionSourceFilter.Apply(db.ProductBatches, source, supplierId), s => s.BatchId, b => b.Id,
+            .Join(DistributionSourceFilter.Apply(db.ProductBatches, source, supplierId).Where(b => b.ExpiryDate == null || b.ExpiryDate >= today),
+                s => s.BatchId, b => b.Id,
                 (s, b) => new { s.ProductId, BatchId = b.Id, b.BatchNumber, b.ExpiryDate, b.CreatedAtUtc, s.Quantity })
             .ToListAsync(ct);
 

@@ -175,73 +175,9 @@ $$ LANGUAGE plpgsql;");
         migrationBuilder.Sql(@"CREATE TRIGGER trg_production_order_status_history_no_truncate BEFORE TRUNCATE ON kit.""ProductionOrderStatusHistory"" FOR EACH STATEMENT EXECUTE FUNCTION kit.production_order_status_history_immutable();");
     }
 
-    /// <inheritdoc />
-    protected override void Down(MigrationBuilder migrationBuilder)
-    {
-        // Restore KW's column from the links first (the latest active link per order), before the table goes.
-        migrationBuilder.AddColumn<Guid>(
-            name: "MaterialRequestId",
-            schema: "kit",
-            table: "ProductionOrders",
-            type: "uuid",
-            nullable: true);
-        migrationBuilder.Sql(@"
-UPDATE kit.""ProductionOrders"" o SET ""MaterialRequestId"" = l.""MaterialRequestId""
-FROM (SELECT DISTINCT ON (""ProductionOrderId"") ""ProductionOrderId"", ""MaterialRequestId""
-      FROM kit.""ProductionOrderRequests"" WHERE ""IsActive"" ORDER BY ""ProductionOrderId"", ""CreatedAtUtc"" DESC) l
-WHERE l.""ProductionOrderId"" = o.""Id"";");
-        migrationBuilder.Sql("DROP FUNCTION IF EXISTS kit.production_order_status_history_immutable() CASCADE;");
-
-        migrationBuilder.DropTable(
-            name: "ProductionOrderRequests",
-            schema: "kit");
-
-        migrationBuilder.DropTable(
-            name: "ProductionOrderStatusHistory",
-            schema: "kit");
-
-        migrationBuilder.DropIndex(
-            name: "IX_MaterialRequests_SourcePlanId_Live",
-            schema: "kit",
-            table: "MaterialRequests");
-
-        migrationBuilder.DropIndex(
-            name: "IX_MaterialRequests_SourcePurchaseOrderId",
-            schema: "kit",
-            table: "MaterialRequests");
-
-        migrationBuilder.DropColumn(
-            name: "Purpose",
-            schema: "kit",
-            table: "MaterialRequests");
-
-        migrationBuilder.DropColumn(
-            name: "SourcePurchaseOrderId",
-            schema: "kit",
-            table: "MaterialRequests");
-
-        migrationBuilder.CreateIndex(
-            name: "IX_ProductionOrders_MaterialRequestId",
-            schema: "kit",
-            table: "ProductionOrders",
-            column: "MaterialRequestId");
-
-        migrationBuilder.CreateIndex(
-            name: "IX_MaterialRequests_SourcePlanId_Live",
-            schema: "kit",
-            table: "MaterialRequests",
-            column: "SourcePlanId",
-            unique: true,
-            filter: "\"SourcePlanId\" IS NOT NULL AND \"Status\" IN (1,2,3)");
-
-        migrationBuilder.AddForeignKey(
-            name: "FK_ProductionOrders_MaterialRequests_MaterialRequestId",
-            schema: "kit",
-            table: "ProductionOrders",
-            column: "MaterialRequestId",
-            principalSchema: "kit",
-            principalTable: "MaterialRequests",
-            principalColumn: "Id",
-            onDelete: ReferentialAction.Restrict);
-    }
+    /// <summary>FIX-3 (C9): not supported. The old single-column unique index on <c>SourcePlanId</c> cannot be recreated once a
+    /// plan has more than one live request (Initial + TopUp / ReRequest), and the dropped <c>MaterialRequestId</c> column cannot
+    /// hold several links. Roll back by restoring the pre-SE-A2 backup (docs/KITCHEN-DEPLOY.md).</summary>
+    protected override void Down(MigrationBuilder migrationBuilder) =>
+        throw new NotSupportedException("restore the pre-SE-A2 backup");
 }

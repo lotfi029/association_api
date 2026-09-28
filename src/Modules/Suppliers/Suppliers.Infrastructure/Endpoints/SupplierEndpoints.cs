@@ -26,6 +26,15 @@ internal sealed class SupplierEndpoints : IEndpoint
         {
             Result<IReadOnlyList<SupplierSummary>> result = await handler.HandleAsync(new GetSuppliersQuery(includeInactive, supplierType), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(SuppliersPermissions.Suppliers.View); // FIX-3 (C8): the full record (phones, tax numbers) - Inventory only again
+
+        // FIX-3 (C8, rev R14): the kitchen screens' picker - id, name, type, active; nothing else.
+        suppliers.MapGet("/lookup", async (
+            IQueryHandler<GetSupplierLookupQuery, IReadOnlyList<SupplierLookupItem>> handler, CancellationToken ct,
+            string? search = null, Guid[]? ids = null, string? type = null, bool activeOnly = true) =>
+        {
+            Result<IReadOnlyList<SupplierLookupItem>> result = await handler.HandleAsync(new GetSupplierLookupQuery(search, ids, type, activeOnly), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
         }).RequireAnyPermission(SuppliersPermissions.Suppliers.View, KitchenPermissions.Store.View);
 
         suppliers.MapPost("/", async (

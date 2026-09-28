@@ -65,6 +65,18 @@ internal sealed class KitchenRequestReader(KitchenDbContext db) : IKitchenReques
     }
 #pragma warning restore AMS0002
 
+#pragma warning disable AMS0002 // org-wide cross-kitchen count for Inventory's kitchen-store overview (its caller scoped the stores) - see class doc comment above
+    public async Task<IReadOnlyDictionary<Guid, int>> CountOpenAsync(IReadOnlyCollection<Guid> kitchenIds, CancellationToken ct = default) =>
+        kitchenIds.Count == 0
+            ? new Dictionary<Guid, int>()
+            : await db.MaterialRequests
+                .Where(r => kitchenIds.Contains(r.KitchenId)
+                    && (r.Status == MaterialRequestStatus.Submitted || r.Status == MaterialRequestStatus.PartiallyIssued))
+                .GroupBy(r => r.KitchenId)
+                .Select(g => new { g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.Key, x => x.Count, ct);
+#pragma warning restore AMS0002
+
     private static MaterialRequestSnapshot ToSnapshot(HeaderRow header, IEnumerable<LineRow> lines) =>
         new(
             header.Id, header.Number, header.KitchenId, header.NeededBy, header.Status.ToString(),

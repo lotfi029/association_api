@@ -124,14 +124,9 @@ internal sealed class SeasonInventoryReader(InventoryDbContext db) : ISeasonInve
             .OrderBy(p => p.Number)
             .Select(p => new { p.Id, p.Number, p.SupplierId, p.Status })
             .ToListAsync(ct);
-        List<SeasonPurchaseOrderRef> result = [];
-        foreach (var order in orders)
-        {
-            result.Add(new SeasonPurchaseOrderRef(
-                order.Id, order.Number, order.SupplierId, order.Status.ToString(), await PurchaseOrderLines.ForAsync(db, order.Id, ct)));
-        }
-
-        return result;
+        // FIX-3 (C10): every PO's lines in two queries, not two per PO.
+        IReadOnlyDictionary<Guid, IReadOnlyList<PurchaseOrderLineRef>> lines = await PurchaseOrderLines.ForManyAsync(db, [.. orders.Select(o => o.Id)], ct);
+        return [.. orders.Select(o => new SeasonPurchaseOrderRef(o.Id, o.Number, o.SupplierId, o.Status.ToString(), lines.GetValueOrDefault(o.Id) ?? []))];
     }
 #pragma warning restore AMS0002
 }
@@ -140,26 +135,41 @@ internal sealed class SeasonInventoryReader(InventoryDbContext db) : ISeasonInve
 /// receipts that delivered them. Lines and receipt items are not watched types; the receipts filter is by the PO id.</summary>
 internal static class PurchaseOrderLines
 {
-#pragma warning disable AMS0002 // receipts of one purchase order the caller already holds - only unit values leave
-    public static async Task<IReadOnlyList<PurchaseOrderLineRef>> ForAsync(InventoryDbContext db, Guid purchaseOrderId, CancellationToken ct)
+    public static async Task<IReadOnlyList<PurchaseOrderLineRef>> ForAsync(InventoryDbContext db, Guid purchaseOrderId, CancellationToken ct) =>
+        (await ForManyAsync(db, [purchaseOrderId], ct)).GetValueOrDefault(purchaseOrderId) ?? [];
+
+    /// <summary>FIX-3 (C10): the lines of several purchase orders in two queries (lines, then valued confirmed receipt
+    /// items), keyed by PO id.</summary>
+#pragma warning disable AMS0002 // receipts of purchase orders the caller already holds - only unit values leave
+    public static async Task<IReadOnlyDictionary<Guid, IReadOnlyList<PurchaseOrderLineRef>>> ForManyAsync(
+        InventoryDbContext db, IReadOnlyCollection<Guid> purchaseOrderIds, CancellationToken ct)
     {
+        if (purchaseOrderIds.Count == 0)
+        {
+            return new Dictionary<Guid, IReadOnlyList<PurchaseOrderLineRef>>();
+        }
+
         var lines = await db.PurchaseOrderLines.AsNoTracking()
-            .Where(l => l.PurchaseOrderId == purchaseOrderId)
-            .Select(l => new { l.ProductId, l.Quantity, l.ReceivedQuantity, l.EstimatedUnitCost })
+            .Where(l => purchaseOrderIds.Contains(l.PurchaseOrderId))
+            .Select(l => new { l.PurchaseOrderId, l.ProductId, l.Quantity, l.ReceivedQuantity, l.EstimatedUnitCost })
             .ToListAsync(ct);
         var received = await db.StockReceiptItems.AsNoTracking()
             .Where(i => i.UnitValue != null)
-            .Join(db.StockReceipts.Where(r => r.PurchaseOrderId == purchaseOrderId && r.Status == ReceiptStatus.Confirmed),
-                i => i.ReceiptId, r => r.Id, (i, r) => new { i.ProductId, i.Quantity, UnitValue = i.UnitValue!.Value })
+            .Join(db.StockReceipts.Where(r => r.PurchaseOrderId != null && purchaseOrderIds.Contains(r.PurchaseOrderId.Value) && r.Status == ReceiptStatus.Confirmed),
+                i => i.ReceiptId, r => r.Id, (i, r) => new { PurchaseOrderId = r.PurchaseOrderId!.Value, i.ProductId, i.Quantity, UnitValue = i.UnitValue!.Value })
             .ToListAsync(ct);
-        var actual = received.GroupBy(r => r.ProductId)
-            .Where(g => g.Sum(r => r.Quantity) > 0)
-            .ToDictionary(g => g.Key, g => Math.Round(g.Sum(r => r.Quantity * r.UnitValue) / g.Sum(r => r.Quantity), 4));
-        // FIX-2 (B1): the quantity the actual unit value covers - confirmed receipts WITH a unit value only.
-        var valued = received.GroupBy(r => r.ProductId).ToDictionary(g => g.Key, g => g.Sum(r => r.Quantity));
-        return [.. lines.Select(l => new PurchaseOrderLineRef(
-            l.ProductId, l.Quantity, l.ReceivedQuantity, l.EstimatedUnitCost, actual.TryGetValue(l.ProductId, out decimal a) ? a : null,
-            valued.GetValueOrDefault(l.ProductId)))];
+        var byKey = received.GroupBy(r => (r.PurchaseOrderId, r.ProductId)).ToDictionary(g => g.Key, g => g.ToList());
+
+        return lines.GroupBy(l => l.PurchaseOrderId).ToDictionary(g => g.Key, g => (IReadOnlyList<PurchaseOrderLineRef>)[.. g.Select(l =>
+        {
+            List<(decimal Quantity, decimal UnitValue)> items = byKey.TryGetValue((l.PurchaseOrderId, l.ProductId), out var r)
+                ? [.. r.Select(x => (x.Quantity, x.UnitValue))]
+                : [];
+            decimal valuedQty = items.Sum(x => x.Quantity);
+            decimal? actual = valuedQty > 0 ? Math.Round(items.Sum(x => x.Quantity * x.UnitValue) / valuedQty, 4) : null;
+            // FIX-2 (B1): the quantity the actual unit value covers - confirmed receipts WITH a unit value only.
+            return new PurchaseOrderLineRef(l.ProductId, l.Quantity, l.ReceivedQuantity, l.EstimatedUnitCost, actual, valuedQty);
+        })]);
     }
 #pragma warning restore AMS0002
 }

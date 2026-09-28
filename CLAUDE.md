@@ -3271,6 +3271,29 @@ Run locally on `kw-a` from `docs/KITCHEN-API-FIX-PLAN.md` (the revised plan, R1-
   `UnitValue`, the K10 cost report `TotalCost`, season sponsors `PledgedAmount`. A new read with a money field must call it.
 - **CSV (B5):** a text cell starting with `= + - @` tab or CR gets a leading apostrophe; numbers are left alone.
 - **AMS0002 (FIX-2):** no new pragma; `UnitCostEstimator.EstimateAsync`'s existing per-method pragma covers its new SQL.
+- **DS stock is today's stock (FIX-3 C1/C2):** the distribution sources and `available-stock` reads leave out batches
+  expired as of `OrganizationCalendar.Today`; a header warehouse change re-checks every overridden line's batch against
+  the new warehouse (stock ≥ the line, not expired) → 409 `Distribution.OverrideBatchNotInWarehouse`.
+- **Store link lock (C3):** `WarehouseKitchenLink.IsLockedAsync` also counts Draft/Sent/PartiallyReceived purchase orders.
+- **Supplier lookup (C8, rev R14):** `GET /api/suppliers/lookup?search&ids&type&activeOnly` →
+  `SupplierLookupItem(Id, NameAr, SupplierType, IsActive)`, gated `RequireAnyPermission(Suppliers.View, Kitchen.Store.View)`.
+  `GET /api/suppliers` is `Suppliers.View` only again - KitchenManager and Cook lose it; every kitchen supplier/donor
+  picker must use `/lookup`. Ids-mode resolves inactive rows; search-mode honours `activeOnly` (default true).
+- **`SESplitRelease.Down()` throws** `NotSupportedException` - roll back by restoring the pre-SE-A2 backup
+  (`docs/KITCHEN-DEPLOY.md`).
+- **No N+1 in the four reads (C10, rev R15):** the plan report computes each row with `ProductionReportMath` (the same
+  `Cost`/`Money` functions the single-order R1 builder uses) over set-based loads - a plan row always equals its
+  order's single report (suite `se3`). Batched helpers: `IKitchenRequestReader.CountOpenAsync`,
+  `PurchaseOrderLines.ForManyAsync`/`IPurchaseOrderDirectory.GetLinesManyAsync`, `MealCostCalculator.StandardManyAsync`
+  (`StandardAsync` wraps it), `MealStandardCostWriter.MealCountByProductAsync`, `MealStandardAt.PrefetchAsync`. Add to
+  these, never a per-row call in a loop. Commands measured before → after: overview 48 → 26, plan report (3 orders)
+  192 → 30, R2 108 → 56, dashboard 1178 → 120 (responses byte-identical).
+- **Regression suite (C11/F3):** `node scripts/kproof/proofs/run.mjs [runner...]` - detects LOCAL/CLOUD, reads
+  credentials at runtime only, a fresh KPROOF fixture tag per run, pass/fail per proof. Run it before a kitchen merge;
+  add a proof to the matching runner when a fix lands. Deploy steps and checks: `docs/KITCHEN-DEPLOY.md` (F5).
+- **AMS0002 (FIX-3):** no handler-class pragma. Kitchen non-handler list + `KitchenRequestReader.CountOpenAsync`
+  (org-wide open-request counts for Inventory's kitchen-store overview, whose caller scoped the stores). Inventory's
+  `PurchaseOrderLines` pragma moved from `ForAsync` to `ForManyAsync` (`ForAsync` wraps it; same reasoning).
 
 ## Commands
 

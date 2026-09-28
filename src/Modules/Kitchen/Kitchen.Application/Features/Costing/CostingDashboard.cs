@@ -82,14 +82,12 @@ internal sealed class GetCostingDashboardHandler(
 
         Guid[] mealIds = [.. produced.Select(o => o.MealId).Distinct()];
         Dictionary<Guid, string> mealNames = await db.Meals.AsNoTracking().ToDictionaryAsync(m => m.Id, m => m.NameAr, ct);
-        Dictionary<Guid, MealStandardCostResult> standards = [];
-        foreach (Guid mealId in mealIds)
-        {
-            standards[mealId] = (await calculator.StandardAsync(mealId, 1, today, ct))!;
-        }
+        // FIX-3 (C10): today's standards for the produced meals in one batch (the running orders' meals join below).
+        Dictionary<Guid, MealStandardCostResult> standards = await calculator.StandardManyAsync(mealIds, 1, today, ct);
 
         // FIX-2 (B6): each produced order's standard at its production date (R1 4b's rule), cached per (meal, date).
         var standardAt = new MealStandardAt(db, calculator);
+        await standardAt.PrefetchAsync(produced.Select(o => (o.MealId, o.ProductionDate ?? today)), ct);
         Dictionary<Guid, decimal?> orderStandard = [];
         foreach (var o in produced)
         {
@@ -141,6 +139,14 @@ internal sealed class GetCostingDashboardHandler(
             .Select(o => new { o.Id, o.Number, o.MealId, o.Status, o.Servings, o.PurchaseOrderId })
             .ToListAsync(ct);
         List<RunningOrderRow> running = [];
+        Guid[] missingMeals = [.. open.Select(o => o.MealId).Distinct().Where(m => !standards.ContainsKey(m))];
+        foreach ((Guid mealId, MealStandardCostResult standard) in await calculator.StandardManyAsync(missingMeals, 1, today, ct))
+        {
+            standards[mealId] = standard;
+        }
+
+        IReadOnlyDictionary<Guid, IReadOnlyList<PurchaseOrderLineRef>> linesByPo = await purchaseOrders.GetLinesManyAsync(
+            [.. open.Where(o => o.PurchaseOrderId is not null).Select(o => o.PurchaseOrderId!.Value).Distinct()], ct);
         Guid[] openIds = [.. open.Select(o => o.Id)];
         ILookup<Guid, (Guid ProductId, decimal Qty)> openShares = (await db.ProductionOrderPurchaseShares.AsNoTracking()
                 .Where(s => openIds.Contains(s.ProductionOrderId))
@@ -151,23 +157,14 @@ internal sealed class GetCostingDashboardHandler(
         HashSet<Guid> poStillOpen = openPoIds.Length == 0
             ? []
             : [.. (await purchaseOrders.GetAsync(openPoIds, ct)).Where(p => p.Status is "Draft" or "Sent" or "PartiallyReceived").Select(p => p.Id)];
-        Dictionary<Guid, IReadOnlyList<PurchaseOrderLineRef>> linesByPo = [];
         foreach (var order in open)
         {
-            if (!standards.TryGetValue(order.MealId, out MealStandardCostResult? standard))
-            {
-                standard = (await calculator.StandardAsync(order.MealId, 1, today, ct))!;
-                standards[order.MealId] = standard;
-            }
+            MealStandardCostResult standard = standards[order.MealId];
 
             decimal needed = 0;
             if (order.PurchaseOrderId is { } po && poStillOpen.Contains(po))
             {
-                if (!linesByPo.TryGetValue(po, out IReadOnlyList<PurchaseOrderLineRef>? poLines))
-                {
-                    poLines = await purchaseOrders.GetLinesAsync(po, ct);
-                    linesByPo[po] = poLines;
-                }
+                IReadOnlyList<PurchaseOrderLineRef> poLines = linesByPo.GetValueOrDefault(po) ?? [];
 
                 // FIX-2 (B2): the order's own share of each line (the whole line when it has no share rows).
                 var share = openShares[order.Id].ToDictionary(s => s.ProductId, s => s.Qty);
@@ -209,10 +206,11 @@ internal sealed class GetCostingDashboardHandler(
             kv.Key, productNames.GetValueOrDefault(kv.Key) ?? string.Empty, Math.Round(kv.Value, 4),
             ingredientTotal > 0 ? Math.Round(kv.Value / ingredientTotal * 100, 2) : 0))];
         List<PriceChangeRow> priceChanges = [];
+        Dictionary<Guid, int> mealsByProduct = await MealStandardCostWriter.MealCountByProductAsync(db, [.. changes.Select(c => c.Product)], ct);
         foreach ((Guid Product, IngredientPrice New, IngredientPrice Old) change in changes)
         {
             decimal? pct = change.Old.UnitPrice > 0 ? Math.Round((change.New.UnitPrice - change.Old.UnitPrice) / change.Old.UnitPrice * 100, 2) : null;
-            int affected = (await MealStandardCostWriter.MealsUsingAsync(db, [change.Product], ct)).Count;
+            int affected = mealsByProduct.GetValueOrDefault(change.Product);
             priceChanges.Add(new PriceChangeRow(
                 change.Product, productNames.GetValueOrDefault(change.Product) ?? string.Empty, change.Old.UnitPrice, change.New.UnitPrice,
                 change.New.EffectiveFrom, pct, affected));
