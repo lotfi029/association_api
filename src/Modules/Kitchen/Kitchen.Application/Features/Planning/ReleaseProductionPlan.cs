@@ -7,6 +7,7 @@ using Kitchen.Domain.Errors;
 using Kitchen.Domain.Planning;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Production;
 using Kitchen.Infrastructure.Seasons;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -51,6 +52,8 @@ internal sealed class ReleaseProductionPlanHandler(
             return Result.Failure<ReleasePlanResult>(season.Error);
         }
 
+        // FIX-6 (n2, W2): the readiness lock is this handler's first write, so it and Produce always take it in the same order.
+        await KitchenReadinessLock.AcquireAsync(db, plan.KitchenId, ct);
         var service = new PlanReleaseService(db, kitchenContext, stores, products, warehouses, purchaseOrders, timeProvider);
         Result<ReleaseOutcome> released = await service.ReleaseAsync(plan, command.StoreWarehouseId, PurchaseSources.KitchenPlanRelease, ct);
         if (released.IsFailure)

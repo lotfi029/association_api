@@ -6,6 +6,7 @@ using Kitchen.Domain.Deliveries;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Kitchens;
 using Kitchen.Domain.Requests;
+using Kitchen.Infrastructure.Production;
 using Microsoft.EntityFrameworkCore;
 
 namespace Kitchen.Infrastructure.IntegrationEvents;
@@ -42,6 +43,8 @@ internal sealed class MaterialsIssuedToKitchenHandler(KitchenDbContext db, TimeP
 #pragma warning disable AMS0002 // system-authored reaction to an already-gated event, not a caller-driven request - see class doc comment above
     public async Task HandleAsync(MaterialsIssuedToKitchen @event, CancellationToken ct)
     {
+        // FIX-6 (n2, W2): the readiness lock is this handler's first write, so it and Produce always take it in the same order.
+        await KitchenReadinessLock.AcquireAsync(db, @event.KitchenId, ct);
         string number = await DocumentNumbering.NextAsync(db, "kdl_number_seq", "KDL", 6, ct);
 
         MaterialRequest? request = null;

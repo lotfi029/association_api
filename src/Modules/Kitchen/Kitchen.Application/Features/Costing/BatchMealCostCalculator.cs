@@ -1,6 +1,7 @@
 using BuildingBlocks;
 using Hr.Contracts;
 using Inventory.Contracts;
+using Kitchen.Application.Features.Planning;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Costing;
 using Kitchen.Domain.Enums;
@@ -24,13 +25,15 @@ namespace Kitchen.Application.Features.Costing;
 /// rows (FIX-2 B3). So the computed batch money equals the order's <c>EstimatedFullCost</c> (V2). An order produced before
 /// FIX-2 has no frozen estimates: its unvalued rows use today's E4 estimate and the result says
 /// <c>EstimatesLive</c>.</item>
-/// <item><b>Planned</b> (every other status, Cancelled included): servings = the planned <c>Servings</c>; each line = the
+/// <item><b>Planned</b> (every other status, Cancelled included): servings = the servings the order's whole batches make,
+/// <c>ceil(Servings ÷ yield) × yield</c> (FIX-6 N2: the lines are sized for whole batches, so dividing by the requested
+/// <c>Servings</c> overstated the cost per meal); <c>RequestedServings</c> is the order's own <c>Servings</c>. Each line = the
 /// order's lines (<c>ActualQty</c>) × the unit value from <see cref="IIngredientValueSource"/> on the expiry cut-off of FIX-4
 /// M2 (max(today, plan date); today for a manual order).</item>
 /// </list>
 /// Computed batch money = Σ line money; used = the override if set (<see cref="ProductionOrder.BatchMoneyOverride"/>), else
-/// computed. Per meal = the unrounded values ÷ servings; the DTO rounds (4 dp quantities, 2 dp money). Kitchen reads go
-/// through <c>ApplyKitchenScope</c>; set-based for many orders (no per-order query - FIX-3 C10).
+/// computed. Per meal = the unrounded values ÷ servings; the DTO rounds (4 dp quantities and unit values - FIX-6 n3, they
+/// are rates - 2 dp money). Kitchen reads go through <c>ApplyKitchenScope</c>; set-based for many orders (no per-order query - FIX-3 C10).
 /// </summary>
 internal sealed class BatchMealCostCalculator(
     KitchenDbContext db, IKitchenContext kitchenContext, IIngredientValueSource values, IUnitCostEstimator estimator,
@@ -64,9 +67,10 @@ internal sealed class BatchMealCostCalculator(
             .Where(o => ids.Contains(o.Id))
             .ToListAsync(ct);
         Guid[] mealIds = [.. orders.Select(o => o.MealId).Distinct()];
-        Dictionary<Guid, string> mealNames = await db.Meals.AsNoTracking()
+        var meals = await db.Meals.AsNoTracking()
             .Where(m => mealIds.Contains(m.Id))
-            .ToDictionaryAsync(m => m.Id, m => m.NameAr, ct);
+            .Select(m => new { m.Id, m.NameAr, m.YieldServings })
+            .ToDictionaryAsync(m => m.Id, ct);
         var batches = (await db.MealBatches.ApplyKitchenScope(kitchenContext).AsNoTracking()
                 .Where(b => ids.Contains(b.ProductionOrderId))
                 .Select(b => new { b.ProductionOrderId, b.ProducedQty, b.ProducedAtUtc })
@@ -123,7 +127,12 @@ internal sealed class BatchMealCostCalculator(
         foreach (ProductionOrder order in orders)
         {
             bool produced = producedIds.Contains(order.Id);
-            decimal servings = produced ? batches[order.Id].ProducedQty : order.Servings;
+            // FIX-6 (N2): planned = the servings the whole batches make (the lines are sized for them), not the request.
+            decimal servings = produced
+                ? batches[order.Id].ProducedQty
+                : meals.TryGetValue(order.MealId, out var meal) && meal.YieldServings > 0
+                    ? RecipeRequirement.Batches(order.Servings, meal.YieldServings) * meal.YieldServings
+                    : order.Servings;
             if (servings <= 0)
             {
                 continue;
@@ -148,15 +157,15 @@ internal sealed class BatchMealCostCalculator(
                 ProductRef? product = productRefs.GetValueOrDefault(l.ProductId);
                 return new MealCostLine(
                     l.ProductId, product?.NameAr ?? string.Empty, product?.UnitNameAr,
-                    Math.Round(l.Qty, 4), Math.Round(l.Qty / servings, 4), l.UnitValue is { } v ? Math.Round(v, 2) : null, l.Source,
+                    Math.Round(l.Qty, 4), Math.Round(l.Qty / servings, 4), l.UnitValue is { } v ? Math.Round(v, 4) : null, l.Source,
                     Math.Round(l.Money, 2), Math.Round(l.Money / servings, 2));
             }).OrderBy(l => l.ProductNameAr, StringComparer.Ordinal)];
 
             result[order.Id] = new MealCost(
-                order.Id, order.Number, mealNames.GetValueOrDefault(order.MealId) ?? string.Empty, order.Status.ToString(),
+                order.Id, order.Number, meals.GetValueOrDefault(order.MealId)?.NameAr ?? string.Empty, order.Status.ToString(),
                 produced ? Produced : Planned, estimatesLive, servings, lines, Math.Round(computed, 2), overrideBlock, setBeforeProduce,
                 Math.Round(used, 2), Math.Round(used / servings, 2), Math.Round(computed / servings, 2),
-                lines.Count(l => l.ValueSource == IngredientValueSources.None));
+                lines.Count(l => l.ValueSource == IngredientValueSources.None), order.Servings);
         }
 
         return result;
@@ -170,6 +179,7 @@ internal sealed class BatchMealCostCalculator(
         {
             decimal qty = g.Sum(c => c.Quantity);
             decimal money = 0;
+            decimal pricedQty = 0;
             bool anyUnvalued = false;
             bool anyUnpriced = false;
             foreach (ProductionConsumption c in g)
@@ -177,6 +187,7 @@ internal sealed class BatchMealCostCalculator(
                 if (c.UnitValue is { } value)
                 {
                     money += c.Quantity * value;
+                    pricedQty += c.Quantity;
                     continue;
                 }
 
@@ -185,6 +196,7 @@ internal sealed class BatchMealCostCalculator(
                 if (estimate is { } e)
                 {
                     money += c.Quantity * e;
+                    pricedQty += c.Quantity;
                 }
                 else
                 {
@@ -193,7 +205,8 @@ internal sealed class BatchMealCostCalculator(
             }
 
             string source = anyUnpriced ? IngredientValueSources.None : anyUnvalued ? IngredientValueSources.Estimate : IngredientValueSources.Actual;
-            decimal? unitValue = qty > 0 && (money > 0 || source != IngredientValueSources.None) ? money / qty : null;
+            // FIX-6 (n5): «بلا سعر» shows no unit value; otherwise the money ÷ the priced quantity only.
+            decimal? unitValue = source != IngredientValueSources.None && pricedQty > 0 ? money / pricedQty : null;
             return (g.Key, qty, money, unitValue, source);
         })];
 

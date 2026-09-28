@@ -11,6 +11,7 @@ using Kitchen.Domain.Planning;
 using Kitchen.Domain.Production;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Production;
 using Kitchen.Infrastructure.Seasons;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -73,6 +74,8 @@ internal sealed class CreateProductionRequestHandler(
             return Result.Failure<ProductionRequestResult>(MealErrors.SponsorNotFound);
         }
 
+        // FIX-6 (n2, W2): the readiness lock is this handler's first write, so it and Produce always take it in the same order.
+        await KitchenReadinessLock.AcquireAsync(db, command.KitchenId, ct);
         string number = await DocumentNumbering.NextAsync(db, "kpl_number_seq", "KPL", 6, ct);
         var plan = ProductionPlan.Create(number, command.KitchenId, command.ProductionDate);
         plan.MarkQuickRequest();

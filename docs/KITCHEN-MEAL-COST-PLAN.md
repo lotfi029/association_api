@@ -41,7 +41,11 @@
 
 - **The batch** is one production order.
 - **Servings:**
-  - open order (Draft, AwaitingMaterials, AwaitingPurchase, Ready, MaterialsRejected) → the **planned servings** (`order.Servings`);
+  - open or cancelled order (Draft, AwaitingMaterials, AwaitingPurchase, Ready, MaterialsRejected, Cancelled) → the
+    **planned servings = batches × yield** (`ceil(order.Servings ÷ YieldServings) × YieldServings`): the servings the whole
+    batches the lines are sized for will make. **Corrected by FIX-6 (N2)** - this read "`order.Servings`", which overstated
+    the cost per meal whenever the servings weren't a whole number of batches (yield 59, 100 servings: 123.90 ÷ 100 = 1.24
+    instead of ÷ 118 = 1.05). The result also carries `requestedServings` (= `order.Servings`), «طُلب 100 — يُنتج 118»;
   - **Produced** → the **produced servings** (the batch's `ProducedQty`).
 - **Ingredient lines, per product:**
   - **Produced** → the **actual consumption** (`ProductionConsumption`):

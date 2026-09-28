@@ -74,8 +74,7 @@ internal static partial class KitchenRoleSeeder
         // permissions from this list: SeedRoleAsync throws on a name the registry no longer declares (a fresh database).
         await GrantOnceAsync(
             db, roleManager, registry, timeProvider, SeedMarkerV4,
-            "MC-A1: present means KitchenManager was granted Kitchen.Costing.View/Manage and Kitchen.DonationQuotes.View/Manage once " +
-            "(the Cook gets none).",
+            "MC-A1: present means KitchenManager was granted Kitchen.Costing.View/Manage once (the Cook gets none).",
             [
                 (KitchenRoleNames.KitchenManager, ["Kitchen.Costing.View", "Kitchen.Costing.Manage"]),
             ],
@@ -104,7 +103,10 @@ internal static partial class KitchenRoleSeeder
         int roleClaims = await db.RoleClaims
             .Where(c => c.ClaimType == PermissionClaim.Type && RemovedPermissions.Contains(c.ClaimValue!))
             .ExecuteDeleteAsync(ct);
-        int userClaims = await db.UserClaims.Where(c => RemovedPermissions.Contains(c.ClaimValue!)).ExecuteDeleteAsync(ct);
+        // FIX-6 (n7d): only permission claims, like the role-claims delete above.
+        int userClaims = await db.UserClaims
+            .Where(c => c.ClaimType == PermissionClaim.Type && RemovedPermissions.Contains(c.ClaimValue!))
+            .ExecuteDeleteAsync(ct);
         int overrides = await db.UserPermissionOverrides.Where(o => RemovedPermissions.Contains(o.Permission)).ExecuteDeleteAsync(ct);
 
         db.Settings.Add(Setting.Seed(

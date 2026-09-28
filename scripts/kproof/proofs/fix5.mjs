@@ -75,13 +75,17 @@ export default async function fix5(f) {
     await f.toKitchen([[FL, 30], [SU, 30]]);
     const M = await f.meal('منتج FIX5', [[FL, 5.9], [SU, 2.95]], { yieldServings: 59 });
     P2 = await f.manualOrder(M, 100); // ceil(100 ÷ 59) = 2 batches → 118 produced
-    eq((await mealCost(P2)).servings, 100, 'planned before produce');
+    // FIX-6 (N2): planned divides by the servings the 2 whole batches make (118), not the requested 100 - so planned
+    // flour 11.8 × 8 + sugar 5.9 × 5 = 123.90 ÷ 118 = 1.05 per meal, the same as after produce below.
+    const planned = await mealCost(P2);
+    eq(planned.servings, 118, 'planned: 2 batches × 59'); eq(planned.requestedServings, 100, 'requested');
+    eq(planned.computedBatchMoney, 123.9, 'planned 94.40 + 29.50'); eq(planned.computedMoneyPerMeal, 1.05, 'planned 123.90 ÷ 118');
     await setMoney(P2, 900, 'KPROOF FIX-5 قبل الإنتاج');
     await f.produce(P2);
     const mc = await mealCost(P2);
     const [totalCost, fullCost, unitCost] = sql1(`select o."TotalCost", o."EstimatedFullCost", b."UnitCost" from kit."ProductionOrders" o join kit."MealBatches" b on b."ProductionOrderId"=o."Id" where o."Id"='${P2}'`).split(' | ').map(Number);
     log(`fix5 2: ${JSON.stringify({ basis: mc.basis, servings: mc.servings, computed: mc.computedBatchMoney, used: mc.batchMoney, perMeal: mc.moneyPerMeal, computedPerMeal: mc.computedMoneyPerMeal, before: mc.overrideSetBeforeProduce, totalCost, fullCost, unitCost })}`);
-    eq(mc.basis, 'Produced', 'basis'); eq(mc.servings, 118, 'produced servings'); eq(mc.estimatesLive, false, 'frozen estimates');
+    eq(mc.basis, 'Produced', 'basis'); eq(mc.servings, 118, 'produced servings'); eq(mc.requestedServings, 100, 'requested (produced)'); eq(mc.estimatesLive, false, 'frozen estimates');
     eq(line(mc, FL).valueSource, 'Actual', 'flour «فعلي»'); eq(line(mc, FL).batchMoney, 94.4, 'flour 11.8 × 8');
     eq(line(mc, SU).valueSource, 'Estimate', 'sugar «تقديري» (frozen)'); eq(line(mc, SU).batchMoney, 29.5, 'sugar 5.9 × 5');
     eq(mc.computedBatchMoney, 123.9, '94.40 + 29.50'); eq(mc.computedBatchMoney, Math.round(fullCost * 100) / 100, 'V2: = EstimatedFullCost');

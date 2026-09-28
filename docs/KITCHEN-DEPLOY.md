@@ -1,4 +1,8 @@
-# Kitchen deploy runbook (the `kw-a` chain: KW, DS, KS, SE, MC, FIX-1..5)
+**Deploy only from a commit that includes FIX-6 (`kitchen-fix6` merged). Master between `2a48074` and that merge must not be
+deployed** - its `FIX2Costing` backfill can fail its own check on real data (a PO line shared by many orders, rounding) and stop
+the deploy. FIX-6 edited that migration in place; it had run only on the dev database and the `*_fresh` databases.
+
+# Kitchen deploy runbook (the `kw-a` chain: KW, DS, KS, SE, MC, FIX-1..6)
 
 How to take a database from `master` (or any earlier point of the chain) to `kw-a`, check it, and roll it back. Written by
 KITCHEN-API-FIX FIX-3 (C11/F5). Every step is idempotent except the restore. **Never promote the dev database** - it holds

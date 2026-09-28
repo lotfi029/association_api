@@ -42,6 +42,12 @@ internal sealed partial class PurchaseOrderReceivedHandler(
         Guid? kitchenId = @event.KitchenId
             ?? await db.ProductionOrders.Where(o => o.PurchaseOrderId == @event.PurchaseOrderId).Select(o => (Guid?)o.KitchenId).FirstOrDefaultAsync(ct);
 
+        if (kitchenId is { } lockKitchen)
+        {
+            // FIX-6 (n2, W2): the readiness lock is this handler's first write, so it and Produce always take it in the same order.
+            await KitchenReadinessLock.AcquireAsync(db, lockKitchen, ct);
+        }
+
         async Task RefreshAsync()
         {
             if (kitchenId is { } id)

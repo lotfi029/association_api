@@ -3328,7 +3328,7 @@ Run locally on `kw-a` from `docs/KITCHEN-API-FIX-PLAN.md` (the revised plan, R1-
 ### FIX-5 corrections (meal cost of a batch; the costing module removed), made while building it
 
 Run locally on `kw-a` from `docs/KITCHEN-MEAL-COST-PLAN.md` with the plan-review revisions V1-V12
-(`docs/KITCHEN-API-FIX4-FIX5-PLAN-REVIEW.md`). Full proofs in PROGRESS `## FIX-5`.
+(`docs/KITCHEN-API-FIX4-FIX5-PLAN-REVIEW.md`). Full proofs in PROGRESS `## KITCHEN FIX-5`.
 
 - **Removed (owner decision):** MC-A1/A2's six tables (`IngredientPrices`, `MealCostExtras`, `MealStandardCosts`,
   `ProductionOrderExtras`, `DonationQuotes`, `DonationQuoteLines`) and `kit.dq_number_seq` (`FIX5MealCost`, `Down()`
@@ -3345,9 +3345,11 @@ Run locally on `kw-a` from `docs/KITCHEN-MEAL-COST-PLAN.md` with the plan-review
   it per row in a loop). Produced (a meal batch exists): servings = `ProducedQty`, lines = the actual consumption (valued
   rows × receipt value + unvalued rows × the estimate frozen at produce), so computed = `EstimatedFullCost` (V2); a
   pre-FIX-2 produced order has no frozen estimates → today's E4, `EstimatesLive = true`. Every other status (Cancelled
-  too): planned `Servings` and the lines' `ActualQty` valued through the port on the FIX-4 cut-off (max(today, plan date);
-  today for manual orders - V5). Flags «فعلي» Actual / «تقديري» Estimate / «بلا سعر» None (a mixed produced line takes the
-  weakest). Per meal divides the unrounded values; the DTO rounds 4 dp quantities / 2 dp money.
+  too): servings = **batches × yield** (`RecipeRequirement.Batches(Servings, yield) × yield` - **FIX-6 N2**, was the raw
+  `Servings`; `RequestedServings` carries the request) and the lines' `ActualQty` valued through the port on the FIX-4
+  cut-off (max(today, plan date); today for manual orders - V5). Flags «فعلي» Actual / «تقديري» Estimate / «بلا سعر» None (a
+  mixed produced line takes the weakest; FIX-6 n5: a «بلا سعر» line has no unit value, otherwise money ÷ the priced
+  quantity). Per meal divides the unrounded values; the DTO rounds 4 dp quantities and unit values (FIX-6 n3) / 2 dp money.
   `GET /api/production-orders/{id}/meal-cost` (`Kitchen.Costing.View`), R1's `MealCost` (CSV cost section too), the
   plan report rows (`BatchMoney`, `MoneyPerMeal`, `BatchMoneyEdited`) and live R2 (an order's full cost = its used batch
   money; `EditedBatches`) all use it. Frozen R2 snapshots are read as stored.
@@ -3370,6 +3372,53 @@ Run locally on `kw-a` from `docs/KITCHEN-MEAL-COST-PLAN.md` with the plan-review
 - **Removed error codes** (resx ar + en deleted): `Costing.PriceInvalid/PriceNotFound/PriceDuplicate/PriceImmutable/
   ExtraNotFound/ExtrasLocked`, `Quote.*` (10). **New:** `Costing.NoServings`, `Costing.OrderCancelled`,
   `Costing.SeasonClosed`.
+
+### FIX-6 corrections (backfill rounding, planned servings, share split, lock order), made while building it
+
+Run locally on `kitchen-fix6` (from master @ `2a48074` - PR #8 was already merged and `kw-a` deleted) from
+`docs/KITCHEN-API-FIX4-FIX5-REVIEW.md` (N1, N2, n1-n7) with the plan-review revisions W1-W9
+(`docs/KITCHEN-API-FIX6-PLAN-REVIEW.md`). Full proofs in PROGRESS `## KITCHEN FIX-6`.
+
+- **`FIX2Costing` was edited in place (W1)** - it had run only on the dev database and the `ams_modular_*_fresh` databases,
+  and dev's backfill passed its own check, so dev's data is valid. `docs/KITCHEN-DEPLOY.md` opens with: deploy only from a
+  commit that includes FIX-6; master between `2a48074` and that merge must not be deployed.
+- **One split rule, in two places (N1, n1):** `ProductionOrderPurchaseShare.Split` and the `FIX2Costing` backfill SQL both
+  give each order its rounded (3 dp) pro-rata share, the last order the remainder **clamped at 0**, and take any rounding
+  overshoot off the other shares **largest first, never below 0** (SQL: then by `Number`); zero shares are written. The
+  shares always add up to the line and never go negative. Change one → change the other. Scratch proof data:
+  `scripts/kproof/sql/fix6_n1_case.sql` (scratch databases only - it refuses any other name).
+- **Planned servings = batches × yield (N2)** - see the FIX-5 calculator bullet. `MealCost.RequestedServings` (appended) is
+  the order's own `Servings`; a line-quantity edit (`UpdateProductionOrderLineQuantity`) changes `ActualQty`, not servings.
+- **The readiness-lock rule (n2, W2):** every handler that calls `RefreshForKitchenAsync`, `RefreshForRequestAsync`,
+  `PlanCompletion.TryCloseAsync` or a helper that does (`TopUpService.ApplyAsync`, `new PlanReleaseService`) takes
+  `KitchenReadinessLock.AcquireAsync` as its **first write** - before any `SaveChangesAsync`, raw SQL, `FOR UPDATE`, sequence
+  number or kitchen-stock write - and so does Produce. So every path takes the advisory lock before any row lock and none
+  can wait on another in reverse order (Produce vs. receive could deadlock before). The 14 handlers: `ReceiveKitchenDelivery`,
+  `CloseProductionPlan`, `ReleaseProductionPlan`, `CreateProductionRequest`, `CancelProductionOrder`, `ReRequestMaterials`,
+  `RequestProductionMaterials`, `ProduceProductionOrder`, `CancelMaterialRequest`, `CloseMaterialRequest`,
+  `RejectMaterialRequest`, `MaterialsIssuedToKitchenHandler`, `PurchaseOrderCancelledHandler`, `PurchaseOrderReceivedHandler`.
+  The helpers keep their own (re-entrant) acquisition. Returns, write-offs and meal waste write stock but never refresh, so
+  they need nothing. **`scripts/kproof/check-readiness-lock.mjs` enforces it** (source check, exit 1 on a violation; also
+  suite proof `fix6 0`) - a new caller of those methods must take the lock first or the check fails.
+- **Batch money (n4):** `PrecisionScale(18, 2, true)` and ≤ 10,000,000 → 400 (validation, no resx).
+- **Known limitation, not changed (n6):** Inventory's `ConfirmKitchenIssue` picks lots earliest-expiry-first as of **today**,
+  so a future plan can be sent a lot that expires before its date («دفعة تنتهي قبل تاريخ الخطة»); readiness doesn't count it
+  (FIX-4 M2) and the order stays AwaitingMaterials until someone re-requests. Readiness now logs a warning per (order, lot)
+  when a plan group isn't covered and the kitchen holds such a lot - deduplicated per process for 24 h (a static
+  `ConcurrentDictionary`); the logger and clock come from EF's application service provider
+  (`CoreOptionsExtension.ApplicationServiceProvider`), falling back to `NullLogger`/`TimeProvider.System`. Change the lot
+  picking later, if needed.
+- **`Seed.CostingCleanupV1`'s user-claims delete filters `ClaimType == PermissionClaim.Type`** (`"permissions"`) like the
+  role-claims one; the V4 marker text names only `Kitchen.Costing.*`. Both affect fresh databases only (dev's markers ran).
+- **`run.mjs`** restores `Inventory.KitchenStoreManagedFrom` only if it existed and changed, logs what really happened, and
+  a failed restore is logged, never thrown over the original error.
+- **Suite on a fresh database (W9):** runs locally too - second API on :5281 against `ams_modular_<x>_fresh`
+  (`ConnectionStrings__DefaultConnection` overridden in memory), `scripts/kproof/seed-users.mjs` + `kproof-data.mjs` with
+  `AMS_API_URL`, `AMS_SEED_ADMIN_PASSWORD` (user-secret) and a throwaway `AMS_TEST_PASSWORD` in the same process, then
+  `run.mjs` with `AMS_KPROOF_DB`/`AMS_KPROOF_CONFIRM` = the fresh name and `AMS_ADMIN_USER=admin@local`. Proofs `fix6 7/8`
+  read `AMS_API_LOG` (the API's redirected console log).
+- **AMS0002 (FIX-6):** no handler-class pragma. `ProductionReadinessService` gains a per-method pragma on
+  `WarnLotsExpiringBeforePlanAsync` (called only from `RefreshForKitchenAsync`, for the one kitchen its caller scope-checked).
 
 ## Commands
 

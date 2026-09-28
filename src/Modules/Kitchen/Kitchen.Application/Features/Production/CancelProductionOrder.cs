@@ -8,6 +8,7 @@ using Kitchen.Domain.Errors;
 using Kitchen.Domain.Production;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Production;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -47,6 +48,8 @@ internal sealed class CancelProductionOrderHandler(
             return Result.Failure(ProductionErrors.NotDraft);
         }
 
+        // FIX-6 (n2, W2): the readiness lock is this handler's first write, so it and Produce always take it in the same order.
+        await KitchenReadinessLock.AcquireAsync(db, order.KitchenId, ct);
         order.Cancel();
         await db.SaveChangesAsync(ct);
 

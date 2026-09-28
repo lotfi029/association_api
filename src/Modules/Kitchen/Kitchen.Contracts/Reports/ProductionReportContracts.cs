@@ -40,8 +40,9 @@ public sealed record ProductionReportCost(
     decimal? CostPerServingActual, decimal? CostPerServingFull, int NoPriceCount, bool IsSnapshot);
 
 /// <summary>§5: one purchase-order line - FIX-2 (B1/B2), for THIS order's share of the line
-/// (<see cref="ShareQuantity"/> of <see cref="Quantity"/>; the whole line when the order has no share row - older orders,
-/// <c>ProductionReportMoney.WholePurchaseOrder</c>): <see cref="Budgeted"/> = share × estimate;
+/// (<see cref="ShareQuantity"/> of <see cref="Quantity"/>; the whole line only when the purchase order has no share rows at
+/// all - pre-FIX-2 data, <c>ProductionReportMoney.WholePurchaseOrder</c>; since FIX-4 M3 an order on a PO with shares always
+/// has its own row, 0 included): <see cref="Budgeted"/> = share × estimate;
 /// <see cref="ActualValue"/> = valued received qty (share) × actual unit value; <see cref="Variance"/> = valued received qty
 /// (share) × (actual − estimate) - never ordered × estimate against received × actual (PO 10 @ 12, receive 5 @ 13 → +5).
 /// <see cref="EstimatedValue"/> = <see cref="Budgeted"/> and <see cref="Difference"/> = <see cref="Variance"/> (kept names).
@@ -52,7 +53,8 @@ public sealed record ProductionReportMoneyLine(
     decimal? ShareQuantity = null, decimal? ValuedQuantity = null, decimal? Budgeted = null, decimal? Variance = null);
 
 /// <summary>§5. <see cref="MoneyStillNeeded"/> = the not-yet-received quantities × their estimate - for this order's share
-/// (FIX-2 B2). <see cref="WholePurchaseOrder"/>: the order has no share rows, so the whole purchase order is shown.</summary>
+/// (FIX-2 B2). <see cref="WholePurchaseOrder"/>: the purchase order has no share rows at all (pre-FIX-2 data - FIX-4 M3),
+/// so the whole purchase order is shown.</summary>
 public sealed record ProductionReportMoney(
     IReadOnlyList<ProductionReportMoneyLine> Lines, decimal? EstimatedTotal, decimal? ActualTotal, decimal? Difference, decimal? MoneyStillNeeded,
     bool WholePurchaseOrder = false);

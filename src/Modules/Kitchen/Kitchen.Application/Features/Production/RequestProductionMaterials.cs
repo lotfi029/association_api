@@ -76,6 +76,8 @@ internal sealed class RequestProductionMaterialsHandler(
             .OrderBy(o => o.Number)
             .ToListAsync(ct);
 
+        // FIX-6 (n2, W2): the readiness lock is this handler's first write, so it and Produce always take it in the same order.
+        await KitchenReadinessLock.AcquireAsync(db, order.KitchenId, ct);
         DateOnly today = OrganizationCalendar.Today(timeProvider);
         Dictionary<Guid, decimal> needed = await TopUpService.StillNeededAsync(db, order.KitchenId, [.. waiting.Select(o => o.Id)], today, ct);
         Guid[] productIds = [.. needed.Where(n => n.Value > 0).Select(n => n.Key)];

@@ -30,8 +30,8 @@ namespace Kitchen.Application.Features.Reports;
 /// </para>
 /// <para>
 /// <b>FIX-2:</b> (B1) §5 variance = valued received qty × (actual − estimate), budgeted = ordered × estimate; (B2) §5 is
-/// this order's share of the purchase order (<c>ProductionOrderPurchaseShares</c>), the whole PO only for an order with no
-/// share rows; (B3) a produced order's per-product estimates are the ones frozen on its consumption rows; (B4) "created" is
+/// this order's share of the purchase order (<c>ProductionOrderPurchaseShares</c>), the whole PO only when the PO has no
+/// share rows at all (FIX-4 M3); (B3) a produced order's per-product estimates are the ones frozen on its consumption rows; (B4) "created" is
 /// the order's <c>CreatedAtUtc</c>, and an order with only the SE-A2 migrated history row has no durations. FIX-5: the
 /// cost section <see cref="ProductionReport.MealCost"/> is <see cref="Costing.BatchMealCostCalculator"/>. Money is redacted
 /// by the handler (D2), not here.

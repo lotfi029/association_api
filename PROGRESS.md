@@ -8783,7 +8783,7 @@ the PO row (as `fix2 2` does) and passes.
 **78/78** (mode LOCAL, db `ams_modular`, fixture `MUL0SZY5`, 197 s - ds 11, se3 4, others unchanged); no test projects;
 staged diff secret grep 0.
 
-## FIX-4 (run locally on kw-a)
+## KITCHEN FIX-4 (run locally on kw-a)
 
 KITCHEN-API-FIX-4 is commit 1 of 2 of the FIX-4 + FIX-5 session. It covers the review of FIX-1..3
 (`docs/KITCHEN-API-FIX-REVIEW.md`, M1-M3 and m1-m10), with the plan revisions of `docs/KITCHEN-API-FIX4-FIX5-PLAN-REVIEW.md`
@@ -8796,7 +8796,7 @@ first.
 |---|---|
 | M1 stuck Draft receipts | done. (a) While a Draft receipt is linked, close-short → 409 `PurchaseOrder.HasDraftReceipts` (new; resx ar + en). (b) `CancelStockReceipt` accepts a Draft: Draft → Cancelled, reason required (validator), same scope guard, no stock or PO movement. (c) The dev DB pre-check found **5** Drafts on ClosedShort POs, one per earlier FIX-1 proof 8 run: `RCV_000110/PO_000019`, `RCV_000167/PO_000032`, `RCV_000254/PO_000045`, `RCV_000303/PO_000056`, `RCV_000367/PO_000070`. All were cancelled through (b) as Admin → status 3; 0 left. Suite `fix4 1`; `fix1 8` updated |
 | M2 expiry at the plan date | done. `KitchenFreeStock` takes `asOf`; `KitchenFreeStock.AsOfFor(today, planDate)` = max(today, plan date). `PlanShortageCalculator` uses the plan's date; it serves release, the requirements read, generate-shortage and both re-request forms. `KitchenAvailability` uses one `asOf = max(date, today)` for kitchen and store stock. Readiness uses max(today, plan date) per plan group and today for the manual group. `TopUpService.StillNeededAsync` uses its orders' plan date. Suite `fix4 2` |
-| M3 zero shares | done. Release writes a share row for every target order (0 allowed). `Split` clamps the remainder at 0 and takes any overshoot off the largest share. `ProductionReportMath.Money` falls back to the whole PO only when the PO has no share rows at all; R1 and the plan report now load shares per PO. Migration `FIX4ZeroShares`: **0** rows on the dev DB and **0** on the fresh DB. The dev data has no PO with an order that needs none of its products, so the bug was reproduced from the code path and live by `fix4 3`. The dashboard is not touched (FIX-5 removes it) |
+| M3 zero shares | done. Release writes a share row for every target order (0 allowed). `Split` clamps the remainder at 0 and takes any overshoot off the largest share. `ProductionReportMath.Money` falls back to the whole PO only when the PO has no share rows at all; R1 and the plan report now load shares per PO. Migration `FIX4ZeroShares`: **0** rows on the dev DB and **0** on the fresh DB. The dev data has no PO with an order that needs none of its products, so the bug was reproduced from the code path and live by `fix4 3`. The dashboard is not touched (FIX-5 removes it). **Correction, FIX-6:** "`Split` clamps the remainder" was true of the C# only - the `FIX2Costing` backfill SQL still gave the last order `po_qty − Σ raw` (negative for a 1-unit line over 7 orders), dropped it and then failed its own check; and `Split` took the whole overshoot off ONE share, which could go below 0 (0.004 over 7 orders → 500). Both fixed in FIX-6 (N1, n1) |
 | m1 | done. `CloseProductionPlan` runs `RefreshForKitchenAsync` (under the readiness lock) after cancelling the requests |
 | m2 | done. `ProduceProductionOrder` takes `KitchenReadinessLock` before its `FOR UPDATE`; the FIX-1 C7 line is corrected in place |
 | m3 | done. New close-check blocker `ApprovedPlan`, action `Close`. Suite `fix4 4` |
@@ -8823,6 +8823,9 @@ first.
    - The requirements read shows `availableQty` 0.
    - Release → request lines `10.000`, the full need. Before FIX-4 the lot was counted and nothing was requested.
    - The order stays AwaitingMaterials; after issue + receive it is Ready.
+   - **Correction, FIX-6:** this proves the requirements read and the release shortfall on the plan date only. It does not
+     exercise readiness's or the top-up's own plan-date cut-off - the received lot has no expiry, so it is Ready either way.
+     FIX-6 proof 8 exercises readiness on the plan date (a received lot expiring before it keeps the order waiting).
 3. **M3.**
    - Setup: meals A (C×1), B (C×2) and C' (D×1, D in stock); C missing, E4 estimate 4.
    - psql shares: `KPO_000408 10.000 | KPO_000409 20.000 | KPO_000410 0.000`.
@@ -8898,7 +8901,7 @@ first.
 - AMS0002: no handler-class pragma and no new pragma; the new reads sit inside existing per-method pragmas.
 Fix: FIX-4 done @ e2b5fe9; next = FIX-5
 
-## FIX-5 (run locally on kw-a)
+## KITCHEN FIX-5 (run locally on kw-a)
 
 KITCHEN-API-FIX4+5, commit 2 of 2. It implements `docs/KITCHEN-MEAL-COST-PLAN.md` §1-§7 with the plan-review revisions
 V1-V12 (`docs/KITCHEN-API-FIX4-FIX5-PLAN-REVIEW.md`). It keeps only the cost of one meal in a batch and removes the costing
@@ -9077,3 +9080,180 @@ Two earlier runs failed before this one; both failures were in the suite, not th
 - AMS0002: no handler-class pragma. Kitchen non-handler list + `ReceiptIngredientValueSource.GetUnitValuesAsync` (per method; CLAUDE.md).
 - Staged-diff secret grep: 0.
 Fix: FIX-5 done @ aa48b14; next = merge PR #8 (owner), then the web chain
+
+## KITCHEN FIX-6 (run locally on kitchen-fix6)
+
+KITCHEN-API-FIX-6 is one commit. It covers `docs/KITCHEN-API-FIX4-FIX5-REVIEW.md` items N1, N2 and n1-n7, with the
+plan-review revisions W1-W9 (`docs/KITCHEN-API-FIX6-PLAN-REVIEW.md`, copied into `docs/` with the review). Mode **LOCAL**
+(Windows + the `ams-modular-postgres` container). Every cited location was re-read before it was changed.
+
+**Branch:** `kitchen-fix6`, from master @ `2a48074`. PR #8 had already been merged into master (13:33) and `kw-a` was deleted
+on origin. So this is a new branch with a new draft PR, not `kw-a` or an update to PR #8 (the owner's choice at step 0).
+
+### Coverage
+
+| Item | Result |
+|---|---|
+| N1 FIX2Costing backfill | Done, **edited in place** (W1). The last share is `GREATEST(0, po_qty − Σ others)`. Any rounding overshoot comes off the other shares, largest first (then by `Number`), never below 0. Rows with `share >= 0` are inserted, zero rows too. The ±0.001 check is unchanged. Proved on the scratch DB `ams_modular_fix6_n1` (kept): the old SQL RAISEs, the new SQL passes (below). The fresh-DB gate was re-run |
+| N2 planned servings | Done. `BatchMealCostCalculator`, planned basis: servings = `RecipeRequirement.Batches(Servings, yield) × yield`. The produced basis is unchanged. `MealCost.RequestedServings` was appended. `KITCHEN-MEAL-COST-PLAN.md` §2 and the CLAUDE.md FIX-5 bullet were updated. Proof `fix6 2`; `fix5 2` now asserts the planned 118 / 100 / 1.05 |
+| n1 Split overshoot | Done. The overshoot comes off the shares largest first, never below 0 (the same rule as N1). Proof `fix6 3`. The pre-fix 500 was not re-run (static proof in the review) |
+| n2 lock order | Done, widened by W2 to every caller of `RefreshForKitchenAsync` / `RefreshForRequestAsync` / `PlanCompletion.TryCloseAsync`, or of `TopUpService.ApplyAsync` / `PlanReleaseService`. 14 handlers take `KitchenReadinessLock` as their first write (list in CLAUDE.md FIX-6). New check `scripts/kproof/check-readiness-lock.mjs`, also run as proof `fix6 0`. Positive control: reverting `CancelProductionOrder` to HEAD gives exit 1 with "no KitchenReadinessLock.AcquireAsync(". Proof `fix6 7`: no 500, no deadlock |
+| n3 unit value 4 dp | Done. Proof `fix6 4`. **Deviated:** 0.0045 can't come from a receipt, because receipts take 2 dp. The weighted average of lots 1 @ 0.01 and 3 @ 0.02 = 0.0175 shows the same thing (it read 0.02 before) |
+| n4 batch-money validator | Done. `PrecisionScale(18, 2, true)` + `≤ 10,000,000` → 400. Proof `fix6 5` |
+| n5 produced unit value | Done. «بلا سعر» → `unitValue` null; otherwise money ÷ the priced quantity. Proof `fix6 6` |
+| n6 lots expiring before the plan | Done as decided, with no Inventory change: one warning per (order, lot), deduplicated per process for 24 h (W7). Proof `fix6 8` shows it in the API log once, and not again on the next pass (W8) |
+| n7a stale comments | Done: `ProductionReadinessService` (max(today, plan date)); `ProductionReportBuilder` and `ProductionReportContracts` (both §5 comments: the whole PO only when the PO has no share rows at all) |
+| n7b run.mjs restore | Done. It restores only if the setting existed and changed. It logs `restored`, `unchanged` or `not present`. A failed restore is caught and logged |
+| n7c V4 marker text | Done. On fresh databases: `Seed.KitchenRolesV4: MC-A1: present means KitchenManager was granted Kitchen.Costing.View/Manage once (the Cook gets none).` |
+| n7d cleanup user-claims filter | Done: `ClaimType == PermissionClaim.Type`. The constant's value is `"permissions"`, not the prompt's `"permission"` |
+| n7e PROGRESS headings | Done: `## KITCHEN FIX-4` and `## KITCHEN FIX-5`. Added "Correction, FIX-6:" notes under M3 (the false "Split clamps" claim) and M2 proof 2 (it didn't exercise the readiness or top-up date) |
+
+### Proofs
+
+1. **N1, scratch DB `ams_modular_fix6_n1`** (kept).
+   - Scripts applied: shared, hr, inventory, suppliers and beneficiaries in full; kitchen `0 → MCQuotes`.
+   - Then `scripts/kproof/sql/fix6_n1_case.sql` (W4/W5), with three cases:
+     - (a) a 1-unit line over 7 orders, where 6 need 1 and the last needs 0;
+     - (b) 3 orders, where the last needs everything;
+     - (c) a PO line with no orders.
+   - **Old SQL.** This is the kitchen script generated at HEAD before the edit; `FIX2Costing` is unchanged since `49d393e`:
+     ```
+     psql:<stdin>:2097: ERROR:  FIX2Costing backfill: 1 purchase-order lines whose shares do not add up
+     CONTEXT:  PL/pgSQL function inline_code_block line 10 at RAISE
+     ```
+     The migration's transaction rolled back: there is no `FIX2Costing` row in `__EFMigrationsHistory` and no shares table.
+   - **New SQL.** The edited kitchen script applied clean through `FIX5MealCost`:
+     ```
+         po     |  order   | MissingQty
+     -----------+----------+------------
+      KPF6-PO-A | KPF6-A-1 |      0.165
+      KPF6-PO-A | KPF6-A-2 |      0.167
+      KPF6-PO-A | KPF6-A-3 |      0.167
+      KPF6-PO-A | KPF6-A-4 |      0.167
+      KPF6-PO-A | KPF6-A-5 |      0.167
+      KPF6-PO-A | KPF6-A-6 |      0.167
+      KPF6-PO-A | KPF6-A-7 |      0.000
+      KPF6-PO-B | KPF6-B-1 |      0.000
+      KPF6-PO-B | KPF6-B-2 |      0.000
+      KPF6-PO-B | KPF6-B-3 |      1.000
+
+      po_line |  Number   | rows |  sum  |  min
+     ---------+-----------+------+-------+-------
+        1.000 | KPF6-PO-A |    7 | 1.000 | 0.000
+        1.000 | KPF6-PO-B |    3 | 1.000 | 0.000
+        5.000 | KPF6-PO-C |    0 |     0 |
+     ```
+   - Hand check:
+     - (a) 1 × 1/6 = 0.1667 → 0.167; 0.167 × 6 = 1.002, so the overshoot is 0.002. It comes off the first share (largest, then lowest Number) → 0.165. The last share = max(0, 1 − 1.000) = 0.
+     - (b) The others get 0; the last gets 1.
+     - (c) No orders → no rows, and the check skips the line.
+2. **N2** (`fix6 2`): yield 59, 100 servings, flour 5.9 per batch @ 8.
+   - Planned: `{"servings":118,"requested":100,"computed":94.4,"perMeal":0.8}`.
+   - After produce: `{"basis":"Produced","servings":118,"requested":100,"perMeal":0.8}`.
+   - Hand check: 2 batches → 11.8 × 8 = 94.40; ÷ 118 = 0.80 both times. Before FIX-6 the planned figure was ÷ 100 = 0.94.
+3. **n1** (`fix6 3`): 7 plan orders each need 1 of a fractional product, and the store holds 6.996.
+   - This gives a PO for 0.004. Release returns 200.
+   - Shares: `[0.001,0.001,0.001,0.001,0,0,0]`, sum 0.004, none negative.
+   - Hand check: 0.004 / 7 = 0.00057 → 0.001; six of them = 0.006; the last is 0; the 0.002 overshoot comes off two 0.001 shares.
+   - Before FIX-6, one share went to −0.001, so `Create` threw and release returned 500.
+4. **n3** (`fix6 4`): `unitValue 0.0175`, `batchMoney 0.07` (4 × 0.0175).
+5. **n4** (`fix6 5`):
+   - `1e17` → 400 `{"Amount":["تكلفة الدفعة لا تتجاوز منزلتين عشريتين.","تكلفة الدفعة لا تتجاوز 10,000,000."]}`. 1e17 has 18 integer digits; numeric(18,2) allows 16.
+   - `12.345` → 400 (scale).
+   - `12.34` → 200.
+6. **n5** (`fix6 6`): a valued lot of 5 @ 3 plus an unvalued donor lot of 5. The vendor of the valued lot was deactivated afterwards, so E4 has no source.
+   - Result: `{"batchQuantity":10,"unitValue":null,"valueSource":"None","batchMoney":15}`.
+   - Before FIX-6 it showed a unit value of 1.50 (15 ÷ 10).
+7. **n2** (`fix6 7`, best effort): 5 parallel produce + receive pairs on one product.
+   - All 10 calls returned 204 or 409; none returned 500.
+   - The API log has 0 `40P01` / `deadlock detected` lines since the burst.
+8. **n6** (`fix6 8`):
+   - Setup: store lots A (expiry D+2) and B (expiry D+30); a plan dated D+5.
+   - Release → an Initial request, because the store covers the plan on D+5 with lot B.
+   - The issue sends lot A (earliest expiry as of today).
+   - After receive, the order stays AwaitingMaterials.
+   - The API log has this line, once: `[18:16:34 WRN] Readiness: order KPO_000666 (plan …, plan date 10/03/2026) waits on product …, but the kitchen's lot KPF6-A-MULDYC1R (expiry 09/30/2026 …`.
+   - A second readiness pass (cancelling another order) adds no second line.
+
+### Suite
+
+W3: N2 moves only one set of suite figures, fix5 proof 2 (yield 59). The others divide evenly, so their hand-computed values are unchanged:
+- fix5 1/1b: yield 10, 120 servings → 12 batches = 120. 696 ÷ 120 = 5.80 and 660 ÷ 120 = 5.50.
+- se3's plan rows: yield 10, 100 and 50 servings.
+- fix2 3: yield 10, 100 servings.
+- The se3 and fix2 equalities compare two reads of the same calculator.
+
+The table was the same for both runs:
+- dev (`ams_modular`, fixture `MULDYC1R`, 289 s);
+- fresh (`ams_modular_fix6_fresh`, fixture `MULEBMUZ`, 365 s).
+
+| Runner | Proofs | Passed | Failed |
+|---|---|---|---|
+| kw | 13 | 13 | 0 |
+| ds | 11 | 11 | 0 |
+| ks1 | 8 | 8 | 0 |
+| ks2 | 6 | 6 | 0 |
+| se1 | 5 | 5 | 0 |
+| se2 | 5 | 5 | 0 |
+| se3 | 4 | 4 | 0 |
+| fix1 | 9 | 9 | 0 |
+| fix2 | 5 | 5 | 0 |
+| fix4 | 5 | 5 | 0 |
+| fix5 | 7 | 7 | 0 |
+| fix6 | 8 | 8 | 0 |
+| **total** | **86** | **86** | **0** |
+
+78 (FIX-5) + fix6 8 = **86**.
+
+W9: the fresh run is the first on a database that has only the migrations. Setup, in order:
+- a second API on :5281 against `ams_modular_fix6_fresh`;
+- `seed-users.mjs` and `kproof-data.mjs`, with a throwaway `AMS_TEST_PASSWORD` in the same process;
+- `run.mjs` with `AMS_KPROOF_DB` and `AMS_KPROOF_CONFIRM` set to `ams_modular_fix6_fresh`.
+
+### Decisions taken
+
+- **Branch / PR:** `kitchen-fix6` and a new draft PR, since PR #8 was merged and `kw-a` deleted (the owner's choice). The PR is not merged here.
+- **`FIX2Costing` edited in place (W1):** it has run only on `ams_modular` (dev) and the `ams_modular_*_fresh` databases. Dev's backfill passed its own check, so dev's data is valid. `docs/KITCHEN-DEPLOY.md` now opens with the "deploy only from a commit that includes FIX-6" line.
+- **n6 (default):** Inventory's lot picking is not changed; readiness only warns.
+  - The warning is deduplicated per (order, lot) per process for 24 h (W7).
+  - The logger and clock come from EF's application service provider (`CoreOptionsExtension`), so no caller signature changed. The fallback is `NullLogger`.
+  - Proof 8 shows the real logger is used (W8).
+- **n2 scope (W2):** all 14 callers, not only the two the review named. Returns, write-offs and meal waste write stock but never refresh, so they need nothing.
+- **n3's proof figure:** 0.0175 from two receipts, not 0.0045, because receipts take 2 dp.
+- **n7c/n7d:** `PermissionClaim.Type` = `"permissions"`. Both change fresh databases only; dev's markers had already run.
+- **The n6 dedup key is (order, source batch, warehouse):** `KitchenStock`'s key is composite (`KitchenId, ProductId, SourceBatchId, WarehouseId`).
+
+### Web-chain notes (FIX-6)
+
+- **`requestedServings`** is new on `/meal-cost` and on R1's `mealCost`.
+  - Show «طُلب 100 — يُنتج 118».
+  - `servings` is the divisor: for a planned order, whole batches × yield.
+  - Planned per-meal figures now match what production makes. Label them «تقديري قبل الإنتاج».
+- **`unitValue` has 4 decimals**, because it is a rate. Money stays at 2 decimals. A «بلا سعر» line has `unitValue: null`.
+- **Batch money:** more than 2 decimals, or more than 10,000,000, returns 400 with a field error on `amount`.
+- **«دفعة تنتهي قبل تاريخ الخطة»:** an order on a future plan can stay «بانتظار المواد» after its materials arrive. This happens when the store sent a lot that expires before the plan date (Inventory still picks by today's expiry). The fix is a re-request.
+- **Old orders drift in live R2** (from the FIX-5 review): the 4 orders produced before FIX-2 use today's estimate there, so their totals can move when prices change.
+
+### Gates
+
+- Build and format:
+  - `dotnet build -warnaserror`: 0 errors, 0 warnings;
+  - `dotnet format --verify-no-changes`: exit 0;
+  - no test projects.
+- `has-pending-model-changes`: "No changes have been made to the model since the last migration." for all 6 contexts.
+- psql (dev):
+  - roles: Admin **161**, Cook 25, Employee 3, HR 27, InventoryManager 78, KitchenManager 45, Manager 7, Storekeeper 39;
+  - tables: `kit` 31, `inv` 28;
+  - catalog 161 (suite `fix5 6`, dev and fresh).
+- Fresh DB `ams_modular_fix6_fresh` (**kept**):
+  - the six idempotent scripts ran clean (0 share rows);
+  - :5281 `/health` 200 and catalog 161;
+  - the same role counts, kit 31 / inv 28;
+  - `Seed.CostingCleanupV1` 0/0/0;
+  - the instance is stopped.
+- Scratch DB `ams_modular_fix6_n1`: **kept**.
+- `scripts/kproof/check-readiness-lock.mjs`: 14 handlers take the readiness lock first.
+- Backup before the session: `D:\Freelance\Association\backups\ams_modular_pre_FIX-6_2026-09-28.dump` (2,552,598 bytes). No migration was applied to dev, because FIX2Costing is already in its history.
+- AMS0002: no handler-class pragma. One per-method pragma on `ProductionReadinessService.WarnLotsExpiringBeforePlanAsync`.
+- Staged-diff secret grep: 0.
+Fix: FIX-6 done on kitchen-fix6; next = review the FIX-6 report, merge the new PR (owner), then the web chain
