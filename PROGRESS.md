@@ -8454,3 +8454,4 @@ existing table). `has-pending-model-changes` clean for Kitchen and Suppliers. `\
   counts, kit 36 / inv 28; instance stopped, **database kept**.
 - No test projects. Staged diff grepped for the values of `AMS_ADMIN_PASSWORD` and `AMS_SEED_ADMIN_PASSWORD` → 0 hits.
 - `docs/KITCHEN-ERD.md` and `docs/KITCHEN-TABLES.md` updated (quotes).
+Chain: MC-A2 done @ 68528b9; chain complete (KW-A, DS-A, KS-A1, KS-A2, SE-A1, SE-A2, SE-A3, MC-A1, MC-A2)
