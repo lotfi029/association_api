@@ -70,7 +70,8 @@ internal sealed class KitchenReportEndpoints : IEndpoint
     }
 }
 
-/// <summary>SE-A3 (F8): R1 sections as CSV - quantities, ingredients, cost, money, timeline, people, documents.
+/// <summary>SE-A3 (F8): R1 sections as CSV - quantities, ingredients, cost (FIX-5: plus the meal-cost lines), money, timeline,
+/// people, documents.
 /// Arabic column headings; invariant numbers. FIX-2 (B5): a text cell starting with = + - @ tab or CR gets a leading
 /// apostrophe (no spreadsheet formula injection from a name); numbers are left alone. FIX-2 (D2): the report is already
 /// redacted for the caller, so money cells are empty without <c>Kitchen.Costing.View</c>.</summary>
@@ -105,6 +106,22 @@ internal static class ProductionReportCsv
 
                 Row("الإجمالي", null, report.Cost.ValuedCost, report.Cost.UnvaluedQty, null, null, report.Cost.EstimatedUnvaluedValue);
                 Row("التكلفة الكاملة التقديرية", null, report.Cost.EstimatedFullCost, null, null, null, null);
+
+                // FIX-5: the cost of one meal in the batch - the same lines as /meal-cost (null without Costing.View).
+                if (report.MealCost is { } mc)
+                {
+                    Row();
+                    Row("تكلفة الوجبة", mc.Basis == "Produced" ? "المنتج فعلاً" : "المخطط", "عدد الوجبات", mc.Servings);
+                    Row("الصنف", "الوحدة", "كمية الدفعة", "كمية الوجبة", "سعر الوحدة", "المصدر", "تكلفة الدفعة", "تكلفة الوجبة");
+                    foreach (Kitchen.Contracts.Costing.MealCostLine l in mc.Lines)
+                    {
+                        Row(l.ProductNameAr, l.UnitNameAr, l.BatchQuantity, l.QuantityPerMeal, l.UnitValue, SourceAr(l.ValueSource), l.BatchMoney, l.MoneyPerMeal);
+                    }
+
+                    Row("تكلفة الدفعة المحسوبة", null, null, null, null, null, mc.ComputedBatchMoney, mc.ComputedMoneyPerMeal);
+                    Row("تكلفة الدفعة المعتمدة", mc.Override is null ? null : "معدّلة يدوياً", null, null, null, mc.Override?.Note, mc.BatchMoney, mc.MoneyPerMeal);
+                }
+
                 break;
             case "money":
                 Row("أمر الشراء", "الصنف", "الكمية", "المستلم", "سعر تقديري", "قيمة تقديرية", "سعر فعلي", "قيمة فعلية", "الفرق");
@@ -157,6 +174,13 @@ internal static class ProductionReportCsv
 
         return sb.ToString();
     }
+
+    private static string SourceAr(string source) => source switch
+    {
+        "Actual" => "فعلي",
+        "Estimate" => "تقديري",
+        _ => "بلا سعر",
+    };
 
     private static string Cell(object? value)
     {

@@ -1,10 +1,11 @@
 using BuildingBlocks.Messaging;
+using Kitchen.Contracts.Costing;
 
 namespace Kitchen.Contracts.Reports;
 
 // SE-A3 (R1, §4): the production cost report - any order; IsFinal once Produced or Cancelled.
-// FIX-2 (D2): every money field is nullable - null unless the caller holds Kitchen.Costing.View (and PerMeal / the section
-// 4c quote need Kitchen.Costing.View / Kitchen.DonationQuotes.View). Redacted on read (CostVisibility).
+// FIX-2 (D2): every money field is nullable - null unless the caller holds Kitchen.Costing.View (FIX-5: MealCost too).
+// Redacted on read (CostVisibility).
 
 public sealed record ProductionReportHeader(
     Guid OrderId, string OrderNumber, Guid? PlanId, string? PlanNumber, Guid MealId, string MealNameAr, Guid KitchenId, string KitchenNameAr,
@@ -81,55 +82,29 @@ public sealed record ProductionReportDocuments(
     IReadOnlyList<DocumentRef> Requests, IReadOnlyList<DocumentRef> Deliveries, IReadOnlyList<DocumentRef> PurchaseOrders,
     IReadOnlyList<DocumentRef> Receipts, DocumentRef? MealBatch, IReadOnlyList<DocumentRef> Distributions);
 
-/// <summary>MC-A1 (§2, 4b.1): one ingredient of ONE meal (one serving) - recipe qty per meal (qty per yield ÷ yield),
-/// actual qty per meal (used ÷ servings produced), and money per meal (actual valued, and the full estimate).</summary>
-public sealed record ProductionReportPerMealLine(
-    Guid ProductId, string ProductNameAr, string? UnitNameAr, decimal RecipeQtyPerMeal, decimal? ActualQtyPerMeal,
-    decimal? MoneyPerMealActual, decimal? MoneyPerMealFull, string PriceSource);
-
-/// <summary>MC-A1 (§2, 4b.2): the same for one recipe batch (× yield), the batch count, and the extra servings cooked
-/// because of rounding.</summary>
-public sealed record ProductionReportBatchBlock(
-    int Batches, int YieldServings, int ServingsRequested, decimal? ServingsProduced, decimal? ExtraServings,
-    IReadOnlyList<ProductionReportPerMealLine> Lines, decimal ExtrasPerBatch, decimal? BatchTotalActual, decimal? BatchTotalFull);
-
-/// <summary>MC-A1 (§2, R1 section 4b «تكلفة الوجبة الواحدة») - the headline (C6), shown above the order totals.
-/// <see cref="IngredientsPerMealAr"/> is the per-meal quantity list as text; <see cref="Coverage"/> is Full or Partial
-/// (<see cref="UnpricedCount"/> ingredients without a price). Actuals are null until the order is produced.</summary>
-public sealed record ProductionReportPerMeal(
-    IReadOnlyList<ProductionReportPerMealLine> Lines, decimal ExtrasPerMeal, decimal? MealTotalActual, decimal? MealTotalFull,
-    string IngredientsPerMealAr, decimal? StandardPerMeal, DateOnly? StandardAsOf, decimal? DifferenceVsStandard, decimal? DifferencePercent,
-    int UnpricedCount, string Coverage, ProductionReportBatchBlock Batch);
-
-/// <summary>MC-A2 (R1 section 4c «مقارنة بعرض التبرع»): the order came from a donation quote - quoted vs actual per meal
-/// first, then in total (actual = the full estimate incl. extras; null until produced).</summary>
-public sealed record ProductionReportQuoteComparison(
-    Guid QuoteId, string QuoteNumber, int QuotedServings, decimal QuotedPerMeal, decimal? ActualPerMeal, decimal? DifferencePerMeal,
-    decimal QuotedTotal, decimal? ActualTotal, decimal? DifferenceTotal, decimal? AgreedAmount);
-
-/// <summary>MC-A1 appended <see cref="PerMeal"/> (section 4b); MC-A2 appended <see cref="Quote"/> (section 4c). FIX-2 (D2):
-/// <see cref="PerMeal"/> is null without <c>Kitchen.Costing.View</c>, <see cref="Quote"/> without
-/// <c>Kitchen.DonationQuotes.View</c>.</summary>
+/// <summary>FIX-5: <see cref="MealCost"/> is the cost of one meal in this batch - the same result as
+/// <c>GET /api/production-orders/{id}/meal-cost</c> (it replaced MC-A1's section 4b and MC-A2's 4c quote comparison). Null
+/// without <c>Kitchen.Costing.View</c> (D2).</summary>
 public sealed record ProductionReport(
     ProductionReportHeader Header, ProductionReportQuantities Quantities, IReadOnlyList<ProductionReportIngredient> Ingredients,
     ProductionReportCost Cost, ProductionReportMoney Money, ProductionReportTime Time, ProductionReportPeople People,
-    ProductionReportDocuments Documents, ProductionReportPerMeal? PerMeal = null, ProductionReportQuoteComparison? Quote = null);
+    ProductionReportDocuments Documents, MealCost? MealCost = null);
 
 public sealed record GetProductionReportQuery(Guid OrderId) : IQuery<ProductionReport>;
 
 /// <summary>R1 plan-level: one row per order, and the same money/cost/quantity sections summed.</summary>
 /// <summary>FIX-2 (B2): each row carries its order's share of the purchase order; the plan totals count each purchase
 /// order once, so the rows add up to them. FIX-4 (m4): <c>WholePurchaseOrder</c> - the row shows the whole PO (its PO has
-/// no share rows at all, pre-FIX-2 data).</summary>
+/// no share rows at all, pre-FIX-2 data). FIX-5: <c>BatchMoney</c> / <c>MoneyPerMeal</c> = the order's meal cost (used batch
+/// money - the override if set), <c>BatchMoneyEdited</c> = an override is set; both money fields null without Costing.View.</summary>
 public sealed record ProductionPlanReportRow(
     Guid OrderId, string OrderNumber, string MealNameAr, string Status, int ServingsRequested, decimal? ServingsProduced,
     decimal? ValuedCost, decimal? EstimatedFullCost, decimal? MoneyEstimated, decimal? MoneyActual, decimal? MoneyStillNeeded,
-    bool WholePurchaseOrder = false);
+    bool WholePurchaseOrder = false, decimal? BatchMoney = null, decimal? MoneyPerMeal = null, bool BatchMoneyEdited = false);
 
 public sealed record ProductionPlanReport(
     Guid PlanId, string PlanNumber, string KitchenNameAr, string? SeasonNameAr, DateOnly PlanDate, string Status, bool IsFinal,
     IReadOnlyList<ProductionPlanReportRow> Orders, int ServingsRequested, decimal ServingsProduced, decimal Distributed, decimal Wasted,
-    decimal? ValuedCost, decimal? EstimatedFullCost, decimal? MoneyEstimated, decimal? MoneyActual, decimal? MoneyStillNeeded,
-    bool WholePurchaseOrder = false);
+    decimal? ValuedCost, decimal? EstimatedFullCost, decimal? MoneyEstimated, decimal? MoneyActual, decimal? MoneyStillNeeded);
 
 public sealed record GetProductionPlanReportQuery(Guid PlanId) : IQuery<ProductionPlanReport>;

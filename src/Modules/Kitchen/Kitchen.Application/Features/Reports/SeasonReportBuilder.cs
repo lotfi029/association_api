@@ -1,7 +1,9 @@
 using System.Globalization;
 using BuildingBlocks;
+using Hr.Contracts;
 using Inventory.Contracts;
 using Kitchen.Contracts;
+using Kitchen.Contracts.Costing;
 using Kitchen.Contracts.Reports;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Seasons;
@@ -23,10 +25,17 @@ namespace Kitchen.Application.Features.Reports;
 /// whose purchase orders supplied the season. A final «بدون راعٍ» block holds the batches with no sponsor, so the
 /// blocks' produced servings add up to the summary exactly.
 /// </para>
+/// <para>
+/// <b>FIX-5:</b> an order's full cost here is its <b>used batch money</b> from <see cref="Costing.BatchMealCostCalculator"/> (the
+/// manager's override if set, else the computed batch money - equal to the F7 <c>EstimatedFullCost</c> for an order produced
+/// after FIX-2), and <c>EditedBatches</c> counts the batches whose money was overridden. The donation-quote lines are gone
+/// (the quote service was removed). A snapshot frozen before FIX-5 is read as it was stored.
+/// </para>
 /// </summary>
 internal sealed class SeasonReportBuilder(
     KitchenDbContext db, IKitchenContext kitchenContext, IProductDirectory products, IBatchDirectory batches, IUnitCostEstimator estimator,
-    ISupplierDirectory suppliers, ISeasonInventoryReader seasonInventory, TimeProvider timeProvider)
+    ISupplierDirectory suppliers, ISeasonInventoryReader seasonInventory, IIngredientValueSource values, IEmployeeDirectory employees,
+    TimeProvider timeProvider)
 {
     public const string NoSponsorAr = "بدون راعٍ";
     private static readonly string[] DonorTypes = ["DonorIndividual", "DonorOrganisation"];
@@ -54,6 +63,12 @@ internal sealed class SeasonReportBuilder(
             .Where(o => o.SeasonId == seasonId && o.Status == ProductionOrderStatus.Produced)
             .Select(o => new { o.Id, o.TotalCost, o.EstimatedFullCost })
             .ToDictionaryAsync(o => o.Id, ct);
+        IReadOnlyDictionary<Guid, MealCost> mealCosts = await new Costing.BatchMealCostCalculator(db, kitchenContext, values, estimator, products, employees, timeProvider)
+            .ComputeManyAsync([.. orders.Keys], ct);
+        decimal FullOf(Guid orderId) => mealCosts.TryGetValue(orderId, out MealCost? mc)
+            ? mc.BatchMoney
+            : orders.TryGetValue(orderId, out var o) ? o.EstimatedFullCost ?? o.TotalCost : 0;
+        bool Edited(Guid orderId) => mealCosts.GetValueOrDefault(orderId)?.Override is not null;
         var allocations = await db.MealDistributionAllocations
             .Where(a => batchIds.Contains(a.MealBatchId))
             .Join(db.MealDistributionLines, a => a.LineId, l => l.Id, (a, l) => new { a.MealBatchId, a.Qty, l.DistributionId, l.BeneficiaryId })
@@ -89,21 +104,10 @@ internal sealed class SeasonReportBuilder(
 
         List<SeasonSponsor> declared = await db.SeasonSponsors.AsNoTracking().Where(s => s.SeasonId == seasonId && s.IsActive).ToListAsync(ct);
 
-        // MC-A2 (§4.2): quotes accepted or converted in the season, listed under their donor.
-        var quotes = await db.DonationQuotes.AsNoTracking()
-            .Where(q => q.SeasonId == seasonId && q.DonorSupplierId != null && (q.Status == QuoteStatus.Accepted || q.Status == QuoteStatus.Converted))
-            .Join(db.Meals, q => q.MealId, m => m.Id, (q, m) => new { q.Id, q.Number, q.DonorSupplierId, MealNameAr = m.NameAr, q.Servings, q.Status, q.Total, q.AgreedAmount, q.ProductionOrderId })
-            .ToListAsync(ct);
-        Guid[] quoteOrderIds = [.. quotes.Where(q => q.ProductionOrderId is not null).Select(q => q.ProductionOrderId!.Value)];
-        Dictionary<Guid, decimal> quoteOrders = await db.ProductionOrders.ApplyKitchenScope(kitchenContext).AsNoTracking()
-            .Where(o => quoteOrderIds.Contains(o.Id) && o.Status == ProductionOrderStatus.Produced)
-            .Select(o => new { o.Id, Cost = o.EstimatedFullCost ?? o.TotalCost, Extras = db.ProductionOrderExtras.Where(e => e.OrderId == o.Id).Sum(e => e.Amount) })
-            .ToDictionaryAsync(o => o.Id, o => o.Cost + o.Extras, ct);
 
         Guid[] candidateIds = [.. seasonBatches.Where(b => b.SponsorSupplierId is not null).Select(b => b.SponsorSupplierId!.Value)
             .Union(receipts.Select(r => r.SupplierId))
             .Union(declared.Select(d => d.SupplierId))
-            .Union(quotes.Select(q => q.DonorSupplierId!.Value))
             .Union(purchaseOrders.Where(p => p.SupplierId is not null).Select(p => p.SupplierId!.Value))
             .Distinct()];
         Dictionary<Guid, SupplierRef> supplierRefs = candidateIds.Length == 0 ? [] : (await suppliers.GetAsync(candidateIds, ct)).ToDictionary(s => s.Id);
@@ -119,7 +123,7 @@ internal sealed class SeasonReportBuilder(
         decimal toBeneficiaries = allocations.Where(a => a.Mode == MealDistributionMode.Beneficiaries).Sum(a => (decimal)a.Qty);
         decimal bulk = allocations.Where(a => a.Mode == MealDistributionMode.Bulk).Sum(a => (decimal)a.Qty);
         decimal actualCost = orders.Values.Sum(o => o.TotalCost);
-        decimal fullCost = orders.Values.Sum(o => o.EstimatedFullCost ?? o.TotalCost);
+        decimal fullCost = orders.Keys.Sum(FullOf);
         List<SeasonMealCooked> meals = [.. seasonBatches.GroupBy(b => b.MealId)
             .Select(g => new SeasonMealCooked(g.Key, mealNames.GetValueOrDefault(g.Key) ?? string.Empty, g.Count(), g.Sum(b => b.ProducedQty)))
             .OrderByDescending(m => m.Servings).ThenBy(m => m.MealNameAr, StringComparer.Ordinal)];
@@ -138,7 +142,8 @@ internal sealed class SeasonReportBuilder(
             receipts.Count, receipts.SelectMany(r => r.Lines).Sum(l => l.Quantity), receipts.SelectMany(r => r.Lines).Sum(l => l.Quantity * (l.UnitValue ?? 0)),
             receipts.Count(r => r.PurchaseOrderId is null), receipts.Count(r => r.PurchaseOrderId is not null),
             purchaseOrders.Count, estTotal, actTotal, actualCost, fullCost,
-            produced > 0 ? Math.Round(actualCost / produced, 4) : null, produced > 0 ? Math.Round(fullCost / produced, 4) : null, daily, varTotal);
+            produced > 0 ? Math.Round(actualCost / produced, 4) : null, produced > 0 ? Math.Round(fullCost / produced, 4) : null, daily, varTotal,
+            seasonBatches.Count(b => Edited(b.ProductionOrderId)));
 
         // Sponsor blocks.
         SeasonSponsorMeals MealsFor(Func<Guid?, bool> match)
@@ -150,10 +155,11 @@ internal sealed class SeasonReportBuilder(
                 mine.Select(b => b.ProductionOrderId).Distinct().Count(), mine.Sum(b => b.ProducedQty), mineAllocations.Sum(a => (decimal)a.Qty),
                 mineAllocations.Where(a => a.BeneficiaryId is not null).Select(a => a.BeneficiaryId).Distinct().Count(),
                 mine.Sum(b => orders.GetValueOrDefault(b.ProductionOrderId)?.TotalCost ?? 0),
-                mine.Sum(b => orders.GetValueOrDefault(b.ProductionOrderId) is { } o ? o.EstimatedFullCost ?? o.TotalCost : 0),
+                mine.Sum(b => orders.ContainsKey(b.ProductionOrderId) ? FullOf(b.ProductionOrderId) : 0),
                 [.. mine.GroupBy(b => b.MealId)
                     .Select(g => new SeasonMealCooked(g.Key, mealNames.GetValueOrDefault(g.Key) ?? string.Empty, g.Count(), g.Sum(b => b.ProducedQty)))
-                    .OrderByDescending(m => m.Servings)]);
+                    .OrderByDescending(m => m.Servings)],
+                mine.Count(b => Edited(b.ProductionOrderId)));
         }
 
         List<SeasonSponsorBlock> blocks = [];
@@ -183,10 +189,7 @@ internal sealed class SeasonReportBuilder(
             string name = sref?.NameAr ?? string.Empty;
             var block = new SeasonSponsorBlock(
                 supplierId, name, sref?.SupplierType, roles, mealBlock, new SeasonSponsorInKind(theirReceipts.Count, inKind, inKind.Sum(l => l.Value ?? 0)),
-                new SeasonSponsorPurchases(theirPos.Count, purchaseLines, pe, pa, pv), pledged, null,
-                [.. quotes.Where(q => q.DonorSupplierId == supplierId).OrderBy(q => q.Number).Select(q => new SeasonQuoteLine(
-                    q.Id, q.Number, q.MealNameAr, q.Servings, q.Status.ToString(), q.Total, q.AgreedAmount,
-                    q.ProductionOrderId is { } o && quoteOrders.TryGetValue(o, out decimal actual) ? actual : null))]);
+                new SeasonSponsorPurchases(theirPos.Count, purchaseLines, pe, pa, pv), pledged, null);
             blocks.Add(block with { Letter = Letter(season, block, closedOn ?? today) });
         }
 

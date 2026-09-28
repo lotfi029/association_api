@@ -23,7 +23,7 @@ internal sealed class UpdateRecipeIngredientValidator : AbstractValidator<Update
 /// quantity - the product itself cannot have changed (an ingredient row never repoints to a
 /// different product), but the quantity can.</summary>
 internal sealed class UpdateRecipeIngredientQuantityHandler(
-    KitchenDbContext db, IProductDirectory productDirectory, IUnitCostEstimator estimator, TimeProvider timeProvider)
+    KitchenDbContext db, IProductDirectory productDirectory)
     : ICommandHandler<UpdateRecipeIngredientCommand>
 {
     public async Task<Result> HandleAsync(UpdateRecipeIngredientCommand command, CancellationToken ct = default)
@@ -49,8 +49,6 @@ internal sealed class UpdateRecipeIngredientQuantityHandler(
 
         await db.SaveChangesAsync(ct);
 
-        // MC-A1 (M3): the recipe changed - snapshot the meal's standard cost.
-        await Costing.CostingSnapshots.ForMealsAsync(db, estimator, productDirectory, timeProvider, [ingredient.MealId], ct);
         return Result.Success();
     }
 }

@@ -10,11 +10,11 @@ Marks:
 - **KW** = added by the kitchen workflow session (KW-A).
 - **KS** = added by the kitchen separation session (KS-A1/A2).
 - **SE** = added by the kitchen seasons sessions (SE-A1..A3).
-- **MC** = added by the meal costing sessions (MC-A1/A2).
-- **FIX** = added by the KITCHEN-API-FIX sessions (FIX-1..3).
+- **MC** = added by the meal costing sessions (MC-A1/A2) - all six dropped by FIX-5 (section M).
+- **FIX** = added by the KITCHEN-API-FIX sessions (FIX-1..5).
 - **ext** = the id belongs to another module and is stored as a bare Guid, with no foreign key.
 
-The 37 built tables (after FIX-2) fall into seven groups:
+The 31 built tables (after FIX-5) fall into six groups:
 
 | # | Group | Tables |
 |---|---|---|
@@ -24,7 +24,6 @@ The 37 built tables (after FIX-2) fall into seven groups:
 | D | Production | ProductionPlans, ProductionPlanLines, ProductionOrders, ProductionOrderLines, ProductionConsumption, MealBatches, ProductionOrderRequests (SE), ProductionOrderStatusHistory (SE), ProductionOrderPurchaseShares (FIX) |
 | E | Meals out | MealTransactions, MealDistributions, MealDistributionLines, MealDistributionAllocations, MealWaste |
 | S | Seasons (SE) | Seasons, SeasonSponsors, SeasonReportSnapshots |
-| M | Costing (MC) | IngredientPrices, MealCostExtras, MealStandardCosts, ProductionOrderExtras, DonationQuotes, DonationQuoteLines |
 
 ---
 
@@ -314,6 +313,7 @@ required(product) = ceil(servings ÷ YieldServings) × QuantityPerYield
 - `EstimatedUnvaluedValue` / `EstimatedFullCost` (SE-A3, F7): the E4 estimate of the donated (unvalued) consumption and the full cost, taken at produce so R1 stays stable.
 - `PurchaseOrderId` (KS) links it to the PO for missing items.
 - `SponsorSupplierId` (KS) records who sponsors this cooking: copied from the meal, overridable.
+- `BatchMoneyOverride` (numeric 18,2, CHECK ≥ 0), `BatchMoneyOverrideNote` (500), `BatchMoneyOverriddenBy`, `BatchMoneyOverriddenAtUtc` (FIX-5): the batch money a manager set by hand (`PUT /api/production-orders/{id}/batch-money`, `Kitchen.Costing.Manage`; refused on a Cancelled order or a closed season). The meal cost (`GET …/meal-cost`), R1's cost section, the plan report rows and live R2 use it instead of the computed batch money; it never changes `TotalCost` or the meal batch's `UnitCost`. The audit log keeps every change.
 - Reports: production cost, planned vs produced, KS meals by sponsor.
 
 ### D4. `ProductionOrderLines`
@@ -397,7 +397,7 @@ PO, product). `PurchaseOrderId` is ext (`inv.PurchaseOrders`).
 **Why:** one release raises ONE purchase order for every order it targets. Showing the whole PO on each order's report and
 dashboard row counted it N times.
 
-**Purpose:** R1 §5 and the costing dashboard's money still needed show each order its own share (share ÷ PO line
+**Purpose:** R1 §5 (and, until FIX-5 removed it, the costing dashboard's money still needed) show each order its own share (share ÷ PO line
 quantity), so a plan's orders add up to the PO once. Written at release, pro-rata by each order's own requirement of the
 product, the rounding remainder on the last order; the FIX2Costing migration backfilled older PO-linked orders with the
 same rule (and checks the shares add up to each line). **FIX-4 (M3):** every target order gets a row, 0 included (an
@@ -406,8 +406,7 @@ any rounding overshoot comes off the largest share. Only a PO with **no share ro
 the whole PO, flagged `WholePurchaseOrder` (R1 and the plan report rows). The `FIX4ZeroShares` migration added the
 missing 0 rows.
 
-**Uses:** `PlanReleaseService` writes it; R1 (`ProductionReportBuilder`), the plan report and the costing dashboard
-read it.
+**Uses:** `PlanReleaseService` writes it; R1 (`ProductionReportBuilder`) and the plan report read it.
 
 ## E. Meals out
 
@@ -534,50 +533,15 @@ and one `Sponsor` row per sponsor block.
 **Uses:** `GET /api/kitchen/reports/season/{id}` and `…/sponsor/{supplierId}` (the letter).
 
 ---
-## M. Meal costing (MC)
+## M. Meal costing (MC) - dropped by FIX-5
 
-### M1. `IngredientPrices` (أسعار المكوّنات)
-
-**What:** a manual price per product unit from an effective date. **Why:** donors ask what a meal costs; receipts often
-carry no value (donations), so the kitchen keeps its own list. **Purpose:** the first price source of the one calculator;
-the price on a date is the latest active row on or before it (history kept, nothing deleted). **Uses:** «أسعار المكوّنات»
-(`Kitchen.Costing.Manage`); read by the calculator, R1 4b, quotes and the dashboard.
-
-**FIX-2 (B7):** one **active** row per (product, kitchen, effective date) - unique filtered index
-`UX_IngredientPrices_Active` (`WHERE "IsActive"`, NULLS NOT DISTINCT, PostgreSQL 15+). A price row's amount and date
-never change: a correction is a new row and the old one is deactivated (`PUT` changes notes and the active flag only).
-The migration deactivates older duplicates first (none on the dev database).
-
-### M2. `MealCostExtras` (مصروفات الوجبة)
-
-**What:** a non-ingredient cost of a meal - per meal (packaging, bread) or per batch (gas). **Purpose:** part of the
-standard cost and prefilled into every new order's extras. **Uses:** the meal drawer's «التكلفة» tab.
-
-### M3. `MealStandardCosts` (سجل التكلفة المعيارية)
-
-**What:** the meal's standard cost (per meal first, per batch) written each time a price, the recipe or the extras
-change. **Why:** reports compare a produced order against the standard that was valid then, not today's. **Uses:** R1 4b
-"vs standard", the meal's snapshot history.
-
-### M4. `ProductionOrderExtras` (مصروفات أمر الإنتاج)
-
-**What:** the extras actually spent on one order, prefilled at creation (per-meal × the servings the batches make,
-per-batch × batches). **Purpose:** part of the actual cost per meal (R1 4b); editable while the order is open or up to
-7 days after produce. **Uses:** the order drawer; R1; the dashboard (MC-A2).
-
-### M5. `DonationQuotes` (عروض التبرع بالوجبات)
-
-**What:** what N meals of a meal cost a donor, in money, ingredients or a mix; `DQ_000001`. **Why:** donors fund a
-number of meals and want a price first (C4). **Purpose:** Draft → Sent → Accepted (agreed amount, donor linked or created
-in Suppliers, matched on phone) → Converted into a KS production request with the donor as sponsor; or Declined;
-Expired is computed on read. Informational only (C5). **Uses:** «خدمة التبرع بالوجبات»; R1 4c; the R2 donor block; the
-costing dashboard.
-
-### M6. `DonationQuoteLines`
-
-**What:** the calculator's lines at quote time - per meal and × servings, price source, and whether the donor brings the
-line in kind. **Why:** a printed quote must never change when prices move later. **Purpose:** the quote's snapshot (a
-Draft's lines are replaced when it is edited; once Sent they never change).
+The owner removed the costing module (`KITCHEN-MEAL-COST-PLAN.md`, 2026-09-28). `FIX5MealCost` dropped
+`IngredientPrices`, `MealCostExtras`, `MealStandardCosts`, `ProductionOrderExtras`, `DonationQuotes`,
+`DonationQuoteLines` and the `kit.dq_number_seq` sequence, after a full dump and a CSV of each table
+(`fix5_costing_<table>_<date>.csv`). What replaced them is not a table: the **cost of one meal in a batch** is computed on
+read from `ProductionOrderLines` (open orders) or `ProductionConsumption` (produced ones), valued through the
+`IIngredientValueSource` port (today: the kitchen's own lot values in `KitchenStock`, then the E4 estimate), with the
+manager's override stored on `ProductionOrders` (D3).
 
 ---
 ## F. Related tables outside `kit` that the kitchen depends on

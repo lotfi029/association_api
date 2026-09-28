@@ -18,7 +18,9 @@ internal sealed class ProductionOrderConfiguration : IEntityTypeConfiguration<Pr
 {
     public void Configure(EntityTypeBuilder<ProductionOrder> builder)
     {
-        builder.ToTable("ProductionOrders");
+        // FIX-5 (§3): a batch money override is never negative.
+        builder.ToTable("ProductionOrders", t => t.HasCheckConstraint(
+            "CK_ProductionOrders_BatchMoneyOverride", "\"BatchMoneyOverride\" IS NULL OR \"BatchMoneyOverride\" >= 0"));
         builder.ConfigureEntityConventions();
 
         builder.Property(o => o.Number).HasMaxLength(20).IsRequired();
@@ -30,6 +32,8 @@ internal sealed class ProductionOrderConfiguration : IEntityTypeConfiguration<Pr
         builder.Property(o => o.EstimatedFullCost).HasPrecision(18, 4);
         builder.Property(o => o.ValuedQty).HasPrecision(18, 3);
         builder.Property(o => o.UnvaluedQty).HasPrecision(18, 3);
+        builder.Property(o => o.BatchMoneyOverride).HasPrecision(18, 2);
+        builder.Property(o => o.BatchMoneyOverrideNote).HasMaxLength(500);
 
         builder.HasOne<KitchenSite>().WithMany().HasForeignKey(o => o.KitchenId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(o => o.KitchenId);

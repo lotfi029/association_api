@@ -219,6 +219,38 @@ internal sealed class ProductionOrder : Entity, IAuditable, ISeasonStamped
         UnpricedCount = unpricedCount;
     }
 
+    /// <summary>FIX-5 (§3): the batch money a manager set by hand - the meal-cost read (and R1's cost section, the plan
+    /// report rows and live R2) use it instead of the computed value. It never changes <see cref="TotalCost"/> or the meal
+    /// batch's <c>UnitCost</c> - those are the recorded actuals at produce. Null = not overridden.</summary>
+    public decimal? BatchMoneyOverride { get; private set; }
+
+    public string? BatchMoneyOverrideNote { get; private set; }
+
+    public Guid? BatchMoneyOverriddenBy { get; private set; }
+
+    public DateTime? BatchMoneyOverriddenAtUtc { get; private set; }
+
+    /// <summary>FIX-5: sets (<paramref name="amount"/> ≥ 0, with a note) or clears (null) the batch money override. The
+    /// caller refuses a Cancelled order and a closed season; the audit interceptor records every change.</summary>
+    public void SetBatchMoneyOverride(decimal? amount, string? note, Guid employeeId, DateTime nowUtc)
+    {
+        if (amount is { } value)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            ArgumentException.ThrowIfNullOrWhiteSpace(note);
+            BatchMoneyOverride = value;
+            BatchMoneyOverrideNote = note.Trim();
+        }
+        else
+        {
+            BatchMoneyOverride = null;
+            BatchMoneyOverrideNote = null;
+        }
+
+        BatchMoneyOverriddenBy = employeeId;
+        BatchMoneyOverriddenAtUtc = nowUtc;
+    }
+
     /// <summary>SE-A2 (F6): every status change goes through here and raises
     /// <see cref="ProductionOrderStatusChanged"/> - the history row is written by its one handler.</summary>
     private void ChangeStatus(ProductionOrderStatus to, bool bySystem, string? note)

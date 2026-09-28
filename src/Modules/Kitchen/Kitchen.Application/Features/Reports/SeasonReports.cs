@@ -1,8 +1,10 @@
 using System.Text.Json;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using Hr.Contracts;
 using Inventory.Contracts;
 using Kitchen.Contracts;
+using Kitchen.Contracts.Costing;
 using Kitchen.Contracts.Reports;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
@@ -54,13 +56,14 @@ internal static class SeasonReportFreezer
 /// </summary>
 internal sealed class GetSeasonReportHandler(
     KitchenDbContext db, IKitchenContext kitchenContext, IProductDirectory products, IBatchDirectory batches, IUnitCostEstimator estimator,
-    ISupplierDirectory suppliers, ISeasonInventoryReader seasonInventory, ICurrentUser currentUser, TimeProvider timeProvider)
+    ISupplierDirectory suppliers, ISeasonInventoryReader seasonInventory, IIngredientValueSource values, IEmployeeDirectory employees,
+    ICurrentUser currentUser, TimeProvider timeProvider)
     : IQueryHandler<GetSeasonReportQuery, SeasonReport>
 {
     public async Task<Result<SeasonReport>> HandleAsync(GetSeasonReportQuery query, CancellationToken ct = default)
     {
         Result<SeasonReport> report = await SeasonReportReads.LoadAsync(
-            db, kitchenContext, products, batches, estimator, suppliers, seasonInventory, currentUser, timeProvider, query.SeasonId, query.Live, ct);
+            db, kitchenContext, products, batches, estimator, suppliers, seasonInventory, values, employees, currentUser, timeProvider, query.SeasonId, query.Live, ct);
         // FIX-2 (D2): redacted on read - the frozen snapshot itself is never changed.
         return report.IsFailure ? report : Result.Success(CostVisibility.For(currentUser).Apply(report.Value!));
     }
@@ -70,13 +73,14 @@ internal sealed class GetSeasonReportHandler(
 /// report; a supplier who isn't in it → 404 <c>Season.SponsorNotInReport</c>.</summary>
 internal sealed class GetSeasonSponsorReportHandler(
     KitchenDbContext db, IKitchenContext kitchenContext, IProductDirectory products, IBatchDirectory batches, IUnitCostEstimator estimator,
-    ISupplierDirectory suppliers, ISeasonInventoryReader seasonInventory, ICurrentUser currentUser, TimeProvider timeProvider)
+    ISupplierDirectory suppliers, ISeasonInventoryReader seasonInventory, IIngredientValueSource values, IEmployeeDirectory employees,
+    ICurrentUser currentUser, TimeProvider timeProvider)
     : IQueryHandler<GetSeasonSponsorReportQuery, SeasonSponsorReport>
 {
     public async Task<Result<SeasonSponsorReport>> HandleAsync(GetSeasonSponsorReportQuery query, CancellationToken ct = default)
     {
         Result<SeasonReport> report = await SeasonReportReads.LoadAsync(
-            db, kitchenContext, products, batches, estimator, suppliers, seasonInventory, currentUser, timeProvider, query.SeasonId, query.Live, ct);
+            db, kitchenContext, products, batches, estimator, suppliers, seasonInventory, values, employees, currentUser, timeProvider, query.SeasonId, query.Live, ct);
         if (report.IsFailure)
         {
             return Result.Failure<SeasonSponsorReport>(report.Error);
@@ -94,8 +98,8 @@ internal static class SeasonReportReads
 {
     public static async Task<Result<SeasonReport>> LoadAsync(
         KitchenDbContext db, IKitchenContext kitchenContext, IProductDirectory products, IBatchDirectory batches, IUnitCostEstimator estimator,
-        ISupplierDirectory suppliers, ISeasonInventoryReader seasonInventory, ICurrentUser currentUser, TimeProvider timeProvider,
-        Guid seasonId, bool live, CancellationToken ct)
+        ISupplierDirectory suppliers, ISeasonInventoryReader seasonInventory, IIngredientValueSource values, IEmployeeDirectory employees,
+        ICurrentUser currentUser, TimeProvider timeProvider, Guid seasonId, bool live, CancellationToken ct)
     {
         Season? season = await db.Seasons.ApplyKitchenScope(kitchenContext).AsNoTracking().FirstOrDefaultAsync(s => s.Id == seasonId, ct);
         if (season is null)
@@ -118,7 +122,7 @@ internal static class SeasonReportReads
             }
         }
 
-        var builder = new SeasonReportBuilder(db, kitchenContext, products, batches, estimator, suppliers, seasonInventory, timeProvider);
+        var builder = new SeasonReportBuilder(db, kitchenContext, products, batches, estimator, suppliers, seasonInventory, values, employees, timeProvider);
         return await builder.BuildAsync(seasonId, ct) is { } report
             ? Result.Success(report)
             : Result.Failure<SeasonReport>(SeasonErrors.NotFound);

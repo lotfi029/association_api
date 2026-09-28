@@ -56,7 +56,8 @@ internal sealed class CloseSeasonValidator : AbstractValidator<CloseSeasonComman
 internal sealed class CloseSeasonHandler(
     KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStoreStockReader stores, IProductDirectory products,
     ICurrentUser currentUser, TimeProvider timeProvider, IBatchDirectory batches, IUnitCostEstimator estimator,
-    Suppliers.Contracts.ISupplierDirectory suppliers, ISeasonInventoryReader seasonInventory)
+    Suppliers.Contracts.ISupplierDirectory suppliers, ISeasonInventoryReader seasonInventory,
+    Kitchen.Contracts.Costing.IIngredientValueSource values, Hr.Contracts.IEmployeeDirectory employees)
     : ICommandHandler<CloseSeasonCommand>
 {
     public async Task<Result> HandleAsync(CloseSeasonCommand command, CancellationToken ct = default)
@@ -97,7 +98,7 @@ internal sealed class CloseSeasonHandler(
         await db.SaveChangesAsync(ct);
 
         // SE-A3 (F9): freeze R2 in the same transaction - later sponsor or price edits never change it.
-        var builder = new Reports.SeasonReportBuilder(db, kitchenContext, products, batches, estimator, suppliers, seasonInventory, timeProvider);
+        var builder = new Reports.SeasonReportBuilder(db, kitchenContext, products, batches, estimator, suppliers, seasonInventory, values, employees, timeProvider);
         if (await builder.BuildAsync(season.Id, ct) is { } report)
         {
             Reports.SeasonReportFreezer.Write(db, report, timeProvider.GetUtcNow().UtcDateTime);

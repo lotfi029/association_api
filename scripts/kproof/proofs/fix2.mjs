@@ -1,15 +1,16 @@
 // FIX-2 regression (docs/KITCHEN-API-FIX-PLAN.md §4): PO variance on the valued quantity (B1), PO shares (B2), frozen
-// per-product estimates (B3), the standard at the production date (B6), price uniqueness (B7), donor matching (B9/B10/B11),
-// cost visibility (D2) and CSV formula escaping (B5).
-import { api, dayOffset, eq, ok, sql, sql1, suite, today, waitFor } from './lib.mjs';
+// per-product estimates (B3), cost visibility (D2, FIX-5 V8: the meal cost too) and CSV formula escaping (B5). B6/B7/B9-B11
+// were removed with the costing module in FIX-5.
+import { api, eq, ok, sql1, suite, waitFor } from './lib.mjs';
 import { API_URL } from '../../lib/ams-client.mjs';
 
 export default async function fix2(f) {
   const s = suite('fix2');
   const { admin, km, cook } = f.tokens;
-  const { kitchen, main, season } = f.ids;
+  const { main, season } = f.ids;
   const r1 = (orderId, token = km) => api('GET', `/api/kitchen/reports/production/${orderId}`, token);
   let produced;
+  let sharePlan;
 
   await s.proof(1, 'B1: PO 10 @ est 12, receive 5 @ 13 → budgeted 120, actual 65, variance +5', async () => {
     const C = await f.product('تباين');
@@ -26,9 +27,11 @@ export default async function fix2(f) {
     await f.receipt(main, [[C, 1, 4]]);
     const p = await f.plan([[await f.meal('حصة أ', [[C, 1]]), 100], [await f.meal('حصة ب', [[C, 2]]), 100], [await f.meal('حصة ج', [[C, 3]]), 100]]);
     const rel = await f.release(p);
+    sharePlan = p;
     await waitFor(() => sql1(`select 1 from inv."PurchaseOrders" where "Id"='${rel.purchaseOrderId}'`), 'PO');
     const rep = await api('GET', `/api/kitchen/reports/production-plan/${p}`, km);
-    eq(rep.orders.map((o) => o.moneyEstimated).join('+'), '40+80+120', 'per-order shares');
+    // FIX-5: order-independent - release numbers the plan's orders in no fixed line order (a flaky positional check before).
+    eq(rep.orders.map((o) => o.moneyEstimated).sort((a, b) => a - b).join('+'), '40+80+120', 'per-order shares');
     eq(rep.moneyEstimated, 240, 'plan total = 60 × 4');
   });
 
@@ -44,65 +47,22 @@ export default async function fix2(f) {
     await f.receipt(main, [[D, 1, 20]]); // E4 now 20
     const after = await r1(o);
     eq(after.cost.lines[0].estimatedUnitCost, 7, 'frozen unit'); eq(after.cost.estimatedFullCost, before.cost.estimatedFullCost, 'full cost');
-    eq(after.perMeal.mealTotalFull, before.perMeal.mealTotalFull, '4b');
+    eq(after.mealCost.computedBatchMoney, before.mealCost.computedBatchMoney, 'meal cost (FIX-5)');
   });
 
-  await s.proof(4, 'B6: a price that took effect after the latest snapshot → 4b standard 3.00 (not 2.00)', async () => {
-    const P = await f.product('معيار');
-    const M = await f.meal('معيار', [[P, 2]]);
-    await api('POST', '/api/kitchen/ingredient-prices', km, { productId: P, unitPrice: 10, effectiveFrom: dayOffset(-1), notes: 'KPROOF' }, [201]);
-    const p15 = (await api('POST', '/api/kitchen/ingredient-prices', km, { productId: P, unitPrice: 15, effectiveFrom: dayOffset(1), notes: 'KPROOF' }, [201])).id;
-    sql(`update kit."MealStandardCosts" set "AsOfDate"='${dayOffset(-1)}' where "MealId"='${M}'`); // time shift (KPROOF rows)
-    sql(`update kit."IngredientPrices" set "EffectiveFrom"='${today()}' where "Id"='${p15}'`);
-    await f.storeReceipt([[P, 20, 10]]);
-    await f.toKitchen([[P, 20]]);
-    const o = await f.manualOrder(M, 100);
-    await f.produce(o);
-    eq((await r1(o)).perMeal.standardPerMeal, 3, 'standard at the production date');
-  });
+  // FIX-5: proofs 4-6 (B6 standard at the production date, B7 price uniqueness, B9-B11 donor matching and quote accept)
+  // were removed with the costing module; fix5.mjs covers the meal cost that replaced it.
 
-  await s.proof(5, 'B7: duplicate price → 409; PUT a new UnitPrice → 400; notes-only PUT → 204', async () => {
-    const P = await f.product('فريد');
-    const id = (await api('POST', '/api/kitchen/ingredient-prices', km, { productId: P, unitPrice: 8, effectiveFrom: today(), notes: null }, [201])).id;
-    await api('POST', '/api/kitchen/ingredient-prices', km, { productId: P, unitPrice: 9, effectiveFrom: today(), notes: null }, [409]);
-    await api('PUT', `/api/kitchen/ingredient-prices/${id}`, km, { unitPrice: 9, effectiveFrom: today(), notes: null, isActive: true }, [400]);
-    await api('PUT', `/api/kitchen/ingredient-prices/${id}`, km, { notes: 'KPROOF', isActive: true }, [204]);
-  });
-
-  let converted;
-  await s.proof(6, 'B9/B10/B11: +20 and 0 phones → one donor; phone-less walk-in → 400; inactive match → 409; no kitchen → 400', async () => {
-    const X = await f.product('عرض');
-    await f.receipt(main, [[X, 1, 5]]);
-    const M = await f.meal('عرض', [[X, 1]]);
-    const quote = async (body) => (await api('POST', '/api/kitchen/donation-quotes', km, {
-      mealId: M, servings: 10, mode: 'Money', validUntil: dayOffset(7), kitchenId: kitchen, seasonId: null, donorSupplierId: null,
-      donorNameAr: null, donorPhone: null, notes: 'KPROOF', donorProvidesProductIds: null, ...body,
-    }, [201])).id;
-    const digits = `10${Date.now().toString().slice(-8)}`;
-    const q1 = await quote({ donorNameAr: `KPROOF-متبرع هاتف ${f.tag}`, donorPhone: `+20${digits}` });
-    const a1 = await api('POST', `/api/kitchen/donation-quotes/${q1}/accept`, km, { agreedAmount: 100 });
-    const q2 = await quote({ donorNameAr: `KPROOF-متبرع آخر ${f.tag}`, donorPhone: `0${digits}` });
-    const a2 = await api('POST', `/api/kitchen/donation-quotes/${q2}/accept`, km, { agreedAmount: 50 });
-    eq(a2.donorSupplierId, a1.donorSupplierId, 'the same supplier');
-    eq(sql1(`select "SeasonId"='${season}' from kit."DonationQuotes" where "Id"='${q1}'`), 't', 'season stamped');
-    await api('POST', `/api/kitchen/donation-quotes/${await quote({ donorNameAr: `KPROOF-بلا هاتف ${f.tag}` })}/accept`, km, { agreedAmount: null }, [400]);
-    const idigits = `11${Date.now().toString().slice(-8)}`;
-    const off = (await api('POST', '/api/suppliers', admin, { nameAr: `KPROOF-متبرع موقوف ${f.tag}`, nameEn: null, supplierType: 'DonorIndividual', phone: `0${idigits}`, email: null, address: null, contactPerson: null, taxNumber: null, notes: null })).id;
-    await api('PUT', `/api/suppliers/${off}/active`, admin, { isActive: false }, [204]);
-    await api('POST', `/api/kitchen/donation-quotes/${await quote({ donorNameAr: `KPROOF-م ${f.tag}`, donorPhone: `0020${idigits}` })}/accept`, km, { agreedAmount: null }, [409]);
-    await api('POST', `/api/kitchen/donation-quotes/${await quote({ kitchenId: null, donorSupplierId: a1.donorSupplierId })}/accept`, km, { agreedAmount: null }, [400]);
-    await f.storeReceipt([[X, 5, 5]]);
-    converted = (await api('POST', `/api/kitchen/donation-quotes/${q1}/convert`, km, { kitchenId: kitchen, productionDate: today(), storeWarehouseId: f.ids.store })).productionOrderId;
-  });
-
-  await s.proof(7, 'D2: the Cook gets no money, 4b, 4c or quotes in R1, R2 or the order detail; the KitchenManager does', async () => {
+  await s.proof(7, 'D2 + FIX-5 V8: the Cook gets no money or meal cost in R1, the plan rows, R2 or the order detail; the KitchenManager does', async () => {
     const [c, k] = [await r1(produced, cook), await r1(produced, km)];
-    ok(c.cost.estimatedFullCost === null && c.perMeal === null && c.cost.lines[0].estimatedValue === null, 'Cook: R1 redacted');
-    ok(k.cost.estimatedFullCost !== null && k.perMeal !== null, 'KitchenManager: R1 full');
-    ok((await r1(converted, cook)).quote === null && (await r1(converted, km)).quote !== null, '4c: Cook null, KitchenManager present');
+    ok(c.cost.estimatedFullCost === null && c.mealCost === null && c.cost.lines[0].estimatedValue === null, 'Cook: R1 redacted (mealCost null)');
+    ok(k.cost.estimatedFullCost !== null && k.mealCost !== null, 'KitchenManager: R1 full');
+    const [cp, kp] = [await api('GET', `/api/kitchen/reports/production-plan/${sharePlan}`, cook), await api('GET', `/api/kitchen/reports/production-plan/${sharePlan}`, km)];
+    ok(cp.orders.every((o) => o.batchMoney === null && o.moneyPerMeal === null), 'Cook: plan rows batchMoney/moneyPerMeal null');
+    ok(kp.orders.every((o) => o.batchMoney !== null && o.moneyPerMeal !== null), 'KitchenManager: plan rows present');
     const [c2, k2] = [await api('GET', `/api/kitchen/reports/season/${season}`, cook), await api('GET', `/api/kitchen/reports/season/${season}`, km)];
-    ok(c2.summary.actualCost === null && c2.sponsors.every((b) => b.quotes === null || b.quotes === undefined), 'Cook: R2 redacted');
-    ok(k2.summary.actualCost !== null && k2.sponsors.some((b) => (b.quotes ?? []).length > 0), 'KitchenManager: R2 full');
+    ok(c2.summary.actualCost === null && c2.summary.estimatedFullCost === null && c2.sponsors.every((b) => b.meals.estimatedFullCost === null), 'Cook: R2 redacted (used batch money)');
+    ok(k2.summary.actualCost !== null && k2.summary.estimatedFullCost !== null, 'KitchenManager: R2 full');
     ok((await api('GET', `/api/production-orders/${produced}`, cook)).totalCost === null, 'Cook: order detail redacted');
     ok((await api('GET', `/api/production-orders/${produced}`, km)).totalCost !== null, 'KitchenManager: order detail full');
   });

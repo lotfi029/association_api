@@ -1,6 +1,5 @@
 using BuildingBlocks.Messaging;
 using FluentValidation;
-using Inventory.Contracts;
 using Kitchen.Contracts.Meals;
 using Kitchen.Domain.Errors;
 using Kitchen.Domain.Meals;
@@ -19,7 +18,7 @@ internal sealed class RemoveRecipeIngredientValidator : AbstractValidator<Remove
 /// the (MealId, ProductId) slot for a fresh add, matching K1's own partial unique index
 /// filter.</summary>
 internal sealed class RemoveRecipeIngredientHandler(
-    KitchenDbContext db, IProductDirectory productDirectory, IUnitCostEstimator estimator, TimeProvider timeProvider)
+    KitchenDbContext db)
     : ICommandHandler<RemoveRecipeIngredientCommand>
 {
     public async Task<Result> HandleAsync(RemoveRecipeIngredientCommand command, CancellationToken ct = default)
@@ -34,8 +33,6 @@ internal sealed class RemoveRecipeIngredientHandler(
 
         await db.SaveChangesAsync(ct);
 
-        // MC-A1 (M3): the recipe changed - snapshot the meal's standard cost.
-        await Costing.CostingSnapshots.ForMealsAsync(db, estimator, productDirectory, timeProvider, [ingredient.MealId], ct);
         return Result.Success();
     }
 }

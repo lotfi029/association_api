@@ -1,4 +1,4 @@
-# Kitchen deploy runbook (the `kw-a` chain: KW, DS, KS, SE, MC, FIX-1..3)
+# Kitchen deploy runbook (the `kw-a` chain: KW, DS, KS, SE, MC, FIX-1..5)
 
 How to take a database from `master` (or any earlier point of the chain) to `kw-a`, check it, and roll it back. Written by
 KITCHEN-API-FIX FIX-3 (C11/F5). Every step is idempotent except the restore. **Never promote the dev database** - it holds
@@ -6,8 +6,9 @@ KPROOF test data and hand-shifted test rows; build UAT and production from migra
 
 ## 0. Requirements
 
-- **PostgreSQL 15 or later.** `UX_IngredientPrices_Active` (FIX-2 B7) is `NULLS NOT DISTINCT`, which needs 15+. Dev runs
-  `postgres:17`; the cloud fallback is 16. Check: `SHOW server_version;`.
+- **PostgreSQL 15 or later.** `UX_IngredientPrices_Active` (FIX-2 B7) is `NULLS NOT DISTINCT`, which needs 15+ - FIX-5
+  drops that table again, but `FIX2PriceUnique` still runs on the way there; `IX_MaterialRequests_SourcePlanId_Live`
+  (SE-A2) is `NULLS NOT DISTINCT` too. Dev runs `postgres:17`; the cloud fallback is 16. Check: `SHOW server_version;`.
 - The .NET SDK and `dotnet-ef` (the repo's tool manifest) on the machine that generates the scripts.
 - The API stopped while the scripts run (background jobs and the outbox must not write mid-migration).
 
@@ -49,6 +50,19 @@ UNION ALL SELECT 'orders', count(*) FROM kit."ProductionOrders" WHERE "KitchenId
 UNION ALL SELECT 'requests', count(*) FROM kit."MaterialRequests" WHERE "KitchenId" IN (SELECT "Id" FROM ik) AND "Status" IN (1,2,3)
 UNION ALL SELECT 'deliveries', count(*) FROM kit."KitchenDeliveries" WHERE "KitchenId" IN (SELECT "Id" FROM ik) AND "Status" = 1
 UNION ALL SELECT 'meal distributions', count(*) FROM kit."MealDistributions" WHERE "KitchenId" IN (SELECT "Id" FROM ik) AND "Status" = 1;
+
+-- d) FIX-5 drops the costing module's 6 tables (owner decision). Record their row counts (only where they exist - MC-A1/A2).
+SELECT 'IngredientPrices', count(*) FROM kit."IngredientPrices" UNION ALL SELECT 'MealCostExtras', count(*) FROM kit."MealCostExtras"
+UNION ALL SELECT 'MealStandardCosts', count(*) FROM kit."MealStandardCosts" UNION ALL SELECT 'ProductionOrderExtras', count(*) FROM kit."ProductionOrderExtras"
+UNION ALL SELECT 'DonationQuotes', count(*) FROM kit."DonationQuotes" UNION ALL SELECT 'DonationQuoteLines', count(*) FROM kit."DonationQuoteLines";
+```
+
+**FIX-5 (V11): export the 6 costing tables to CSV before the migration** - readable without restoring the whole dump:
+
+```bash
+for t in IngredientPrices MealCostExtras MealStandardCosts ProductionOrderExtras DonationQuotes DonationQuoteLines; do
+  psql -h <host> -p <port> -U postgres -d ams_modular -c "\copy (select * from kit.\"$t\" order by 1) to 'fix5_costing_${t}_<date>.csv' with (format csv, header true, encoding 'UTF8')"
+done
 ```
 
 (`kit` tables that don't exist yet on an older database simply make that query fail - run only the parts that apply.)
@@ -80,18 +94,23 @@ Migrations that move or check data, in order: `KWProductionWorkflow`, `DSDistrib
 column; writes one `migrated` history row per order), `SEReports`, `MCCosting`, `MCQuotes`, `FIX2Costing` (backfills
 `ProductionOrderPurchaseShares` pro-rata and raises if any PO line's shares don't add up), `FIX2PriceUnique`,
 `FIX4ZeroShares` (adds a 0 share row for every order on a PO that has shares but none of its own - FIX-4 M3; idempotent,
-adds rows only; 0 on a fresh database).
+adds rows only; 0 on a fresh database), `FIX5MealCost` (adds the 4 batch-money override columns on `ProductionOrders`,
+then **drops** `DonationQuoteLines`, `DonationQuotes`, `ProductionOrderExtras`, `MealStandardCosts`, `MealCostExtras`,
+`IngredientPrices` and `kit.dq_number_seq`; its `Down()` throws).
 
-Then start the API once: the seeders run the role markers (`Seed.KitchenRolesV2..V4`, `Seed.InventoryRolesV4..V6`).
+Then start the API once: the seeders run the role markers (`Seed.KitchenRolesV2..V4`, `Seed.InventoryRolesV4..V6`) and
+`Seed.CostingCleanupV1` (FIX-5), which deletes the two removed `Kitchen.DonationQuotes.*` permission names from every role's
+claims, user claims and user permission overrides, and logs the count per table (also kept in the marker's description:
+`SELECT "Description" FROM hr.settings WHERE "Key" = 'Seed.CostingCleanupV1';`).
 
 ## 4. Post-checks
 
 ```sql
--- role claims (the catalog is 163 - GET /api/permissions/catalog as Admin)
+-- role claims (the catalog is 161 - GET /api/permissions/catalog as Admin)
 SELECT r."Name", count(*) FROM hr."AspNetRoleClaims" c JOIN hr."AspNetRoles" r ON r."Id"=c."RoleId" GROUP BY 1 ORDER BY 1;
--- expected: Admin 163, Cook 25, Employee 3, HR 27, InventoryManager 78, KitchenManager 47, Manager 7, Storekeeper 39
+-- expected: Admin 161, Cook 25, Employee 3, HR 27, InventoryManager 78, KitchenManager 45, Manager 7, Storekeeper 39
 
-SELECT (SELECT count(*) FROM pg_tables WHERE schemaname='kit') AS kit,   -- 37
+SELECT (SELECT count(*) FROM pg_tables WHERE schemaname='kit') AS kit,   -- 31 (FIX-5)
        (SELECT count(*) FROM pg_tables WHERE schemaname='inv') AS inv;   -- 28
 
 -- every kitchen has a season. Run right after the migration: SE-A1 gives each existing kitchen one; a kitchen created
@@ -113,7 +132,12 @@ JOIN pg_namespace n ON n.oid=c.relnamespace WHERE NOT t.tgisinternal AND n.nspna
 
 -- the chain's sequences
 SELECT sequence_schema || '.' || sequence_name FROM information_schema.sequences
-WHERE sequence_name IN ('sea_number_seq', 'dq_number_seq', 'po_number_seq');  -- kit.sea, kit.dq, inv.po
+WHERE sequence_name IN ('sea_number_seq', 'dq_number_seq', 'po_number_seq');  -- kit.sea, inv.po (FIX-5 dropped kit.dq)
+
+-- no removed permission name left anywhere (FIX-5)
+SELECT (SELECT count(*) FROM hr."AspNetRoleClaims" WHERE "ClaimValue" LIKE 'Kitchen.DonationQuotes.%')
+     + (SELECT count(*) FROM hr."AspNetUserClaims" WHERE "ClaimValue" LIKE 'Kitchen.DonationQuotes.%')
+     + (SELECT count(*) FROM hr.user_permission_overrides WHERE "Permission" LIKE 'Kitchen.DonationQuotes.%');  -- 0
 
 -- PO shares add up to every PO line that has orders
 SELECT count(*) FROM inv."PurchaseOrderLines" pl
@@ -145,7 +169,8 @@ AMS_API_URL=http://localhost:5281 AMS_KPROOF_DB=ams_modular_uatcopy AMS_KPROOF_C
 **Everything written after the deploy is lost** - the restore brings back the pre-deploy database. Dump the current
 database first (FIX-4 m9), so those writes can still be read and re-entered by hand.
 
-The chain's migrations are not reversible: `SESplitRelease.Down()` throws `NotSupportedException` (the old single-column
+The chain's migrations are not reversible: `FIX5MealCost.Down()` throws (the costing tables' data is gone - restore the
+pre-FIX-5 dump, or read the V11 CSVs), and `SESplitRelease.Down()` throws `NotSupportedException` (the old single-column
 unique index can't be recreated once a plan has several live requests, and the dropped column can't hold several links),
 and data backfills (seasons, stamps, history rows, shares, deactivated duplicate prices) are not undone by any `Down`.
 

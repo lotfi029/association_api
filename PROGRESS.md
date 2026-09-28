@@ -8896,3 +8896,183 @@ first.
   - shares 0 (FIX4ZeroShares inserted 0);
   - instance stopped, **database kept**.
 - AMS0002: no handler-class pragma and no new pragma; the new reads sit inside existing per-method pragmas.
+Fix: FIX-4 done @ e2b5fe9; next = FIX-5
+
+## FIX-5 (run locally on kw-a)
+
+KITCHEN-API-FIX4+5, commit 2 of 2. It implements `docs/KITCHEN-MEAL-COST-PLAN.md` §1-§7 with the plan-review revisions
+V1-V12 (`docs/KITCHEN-API-FIX4-FIX5-PLAN-REVIEW.md`). It keeps only the cost of one meal in a batch and removes the costing
+module (owner decision, 2026-09-28). Mode **LOCAL**.
+
+### Coverage
+
+| Plan item | Result |
+|---|---|
+| §1 tables | done. `FIX5MealCost` dropped `DonationQuoteLines`, `DonationQuotes`, `ProductionOrderExtras`, `MealStandardCosts`, `MealCostExtras` and `IngredientPrices` (children first), plus `kit.dq_number_seq`. `\dt kit.*` = **31** |
+| §1 endpoints | done. `CostingEndpoints.cs` and `DonationQuoteEndpoints.cs` were deleted, so every price / cost-extras / standard-cost / costing-meals / dashboard / order-extras / donation-quote route is gone (proof 6: 11 routes → 404) |
+| §1 code | done. Deleted: `MealCostCalculator`, `MealStandardCostWriter`, `MealStandardAt`, `CostingHandlers` (prices, extras, standards, order extras, `OrderExtrasRules`, `OrderExtrasFactory`, `CostingSnapshots`), `CostingDashboard`, `DonationQuotes` (handlers, convert, print, `QuoteSnapshot`), the domain entities, enums, configurations and contracts, and R1 4b/4c and R2's quote lines. The hooks were removed from the 4 recipe/meal handlers (with their now-unused `estimator`/`timeProvider` parameters) and from the prefill in `PlanOrderFactory`/`CreateProductionOrder`. `ISupplierWriter` (+ `EgyptianPhone`, `DonorWriteResult`) and `SupplierWriter` were deleted after a grep showed `DonationQuotes.cs` was their only caller. A final grep of `src` finds no reference left (only history comments) |
+| §1 permissions | done. `Kitchen.DonationQuotes.View`/`Manage` were removed; Kitchen `ExpectedCount` went 51 → 49 and the catalog **161**. The seeder check found that the registry is in-memory, `RoleClaimSeeder` only adds, and no seeder removes a stale claim. So the new **`Seed.CostingCleanupV1`** step was needed (numbers below), and the V4 grant list was trimmed (`SeedRoleAsync` throws on an unknown name, which would crash a fresh boot) |
+| §1 meaning of `Costing.*` | `Costing.View` = view meal cost and batch money (and every money field); `Costing.Manage` = edit the batch money. KitchenManager keeps both, InventoryManager keeps View, the Cook has none |
+| §1 suite and docs | done. `mc1.mjs` and `mc2.mjs` were deleted. fix2 proofs 4-6 (B6/B7/B9-B11) were deleted; proof 3 now checks `mealCost`, and proof 7 has the Cook's new redactions (V8). `KITCHEN-COSTING-PLAN.md` carries a superseded banner. `KITCHEN-ERD.md`, `KITCHEN-TABLES.md`, `KITCHEN-DEPLOY.md` and the CLAUDE.md MC lines are marked superseded, with a new `### FIX-5 corrections` |
+| §2 calculator | done. `Features/Costing/BatchMealCostCalculator` (`ComputeAsync` / set-based `ComputeManyAsync`). The Produced and Planned bases, value flags, override use and rounding follow the plan (CLAUDE.md FIX-5). V2: computed = `EstimatedFullCost` for a produced order (proof 2); a pre-FIX-2 order uses the live E4 estimate with `estimatesLive: true` |
+| §2 seam | done. `Kitchen.Contracts.Costing.IIngredientValueSource`, implemented by `ReceiptIngredientValueSource` (Kitchen.Infrastructure) and registered with `TryAddScoped` (V6). The V5 cut-off comes from FIX-4's `KitchenFreeStock.AsOfFor` |
+| §3 override | done. 4 columns plus the CHECK. `PUT /api/production-orders/{id}/batch-money`: `Costing.Manage`, then writable scope, then Cancelled → 409 `Costing.OrderCancelled`, then season Closed → 409 `Costing.SeasonClosed`. The response carries the computed value, the override, who set it and when; the audit interceptor records every change |
+| §4 read | done. `GET /api/production-orders/{id}/meal-cost` (`Costing.View` + kitchen scope; the §4 shape plus `estimatesLive` and `overrideSetBeforeProduce`). The R1 CSV `cost` section gets the same lines (B5 guard kept) |
+| §5 migration | done (numbers below). Backup first, then the pre-check counts, V11 CSVs, the columns, the drops and the sequence; `Down()` throws `NotSupportedException("restore the pre-FIX-5 backup")` |
+| §5 resx | Removed 16 codes (ar + en): `Costing.PriceInvalid/PriceNotFound/PriceDuplicate/PriceImmutable/ExtraNotFound/ExtrasLocked`, `Quote.NotFound/NotEditable/Expired/DonorRequired/MealInactive/NoActiveSeason/NotAccepted/DonorInactive/DonorPhoneRequired/KitchenRequired`. Added `Costing.NoServings`, `Costing.OrderCancelled`, `Costing.SeasonClosed` |
+| §6 proofs | 1, 1b (V12), 2, 3, 4, 5, 6 in `scripts/kproof/proofs/fix5.mjs`; 7 = the whole suite |
+| §7 gates / `cloud-verify.sh` | done. 161 / kit 31 / KitchenManager 45 |
+
+### Migration and cleanup numbers
+
+- **Backup:** `D:\Freelance\Association\backups\ams_modular_pre_FIX-5_2026-09-28.dump` (2,061,042 bytes).
+- **Pre-drop row counts** (psql). Each table was exported to `…\backups\fix5_costing_<table>_2026-09-28.csv` (UTF-8, header; lines = rows + 1):
+
+  | Table | Rows dropped |
+  |---|---|
+  | IngredientPrices | 68 |
+  | MealCostExtras | 14 |
+  | MealStandardCosts | 439 |
+  | ProductionOrderExtras | 16 |
+  | DonationQuotes | 76 |
+  | DonationQuoteLines | 126 |
+
+  `kit.dq_number_seq` stood at 76 and was dropped.
+- **Applied:** the idempotent Kitchen script; `__EFMigrationsHistory` latest `20260928123113_FIX5MealCost`. `\dt kit.*` 31; the dq sequence is gone; the 4 `BatchMoney*` columns are present.
+- **`Seed.CostingCleanupV1`:**
+  - Before: psql role claims **4** (Admin ×2, KitchenManager ×2), user claims 0, overrides 0.
+  - First boot log: `removed the donation-quote permissions - role claims 4, user claims 0, user permission overrides 0.`
+  - Stale names left afterwards: 0.
+  - Fresh DB: `role claims 0, user claims 0, user permission overrides 0`.
+  - JWTs issued before the cleanup keep the claim until they expire. That is harmless: no route checks it.
+
+### Proofs (suite `fix5`; mode LOCAL; db `ams_modular`; fixture `MUL8O0JS`)
+
+1. **Open order, hand-checked.**
+   - Setup, all in the kitchen:
+     - Rice: two lots of 10, valued 30 and 34, plus a lot of 5 valued 100 set to expire yesterday.
+     - Oil: 10 donated (unvalued). E4 = 20 (the last receipt).
+     - Salt: 5 donated, with no price anywhere.
+   - Meal: yield 10, per yield rice 1.5 / oil 0.5 / salt 0.1. A plan dated today, 120 servings → released → **Ready**.
+   - Response lines `[qty, per meal, unit, source, money, per meal]`:
+     - rice `[18, 0.15, 32, Actual, 576, 4.8]`
+     - oil `[6, 0.05, 20, Estimate, 120, 1]`
+     - salt `[1.2, 0.01, null, None, 0, 0]`
+   - Response totals: computed **696**, per meal **5.8**, unpricedLines 1, basis Planned, servings 120.
+   - **Hand check:**
+     - 12 batches (120 ÷ 10) → rice 12 × 1.5 = 18, oil 12 × 0.5 = 6, salt 12 × 0.1 = 1.2.
+     - Rice unit = (10 × 30 + 10 × 34) ÷ 20 = **32**. The 100 lot is left out (expired, V5); with it, the unit would be (300 + 340 + 500) ÷ 25 = 45.6.
+     - Rice 18 × 32 = 576 (per meal 576 ÷ 120 = 4.80, 0.15 kg).
+     - Oil 6 × 20 = 120 (per meal 1.00, 0.05).
+     - Salt 1.2 × 0 = 0 (0.01 per meal, «بلا سعر»).
+     - Batch 576 + 120 + 0 = **696**; per meal 696 ÷ 120 = **5.80**. ✓
+2. **1b (V12).**
+   - The 34 lot's expiry was set to D+2 (KPROOF lot). A second plan with the same meal and 120 servings, dated **D+5** → released → AwaitingPurchase.
+   - Rice `unitValue 30` (the 30 lot only), `batchMoney 540`; computed **660**, per meal **5.5**.
+   - **Hand check:** on D+5 the 34 lot is expired, so only the 30 lot remains (unit 30). 18 × 30 = 540; + oil 120 = 660; 660 ÷ 120 = 5.50. ✓
+   - The today-plan order still shows rice at 32: on today's cut-off the 34 lot is in date.
+3. **Override.**
+   - PUT `{amount: 1200, note: ""}` → 400.
+   - PUT 1200 with a note → used **1200**, per meal **10**, computed 696 / 5.8 still shown; override `byNameAr`/`atUtc` set; `overrideSetBeforeProduce: false`.
+   - PUT `{amount: null}` → override null, back to 696.
+   - `shared.audit_logs` has 2 `ProductionOrder` rows: `{"BatchMoneyOverride": 1200, "BatchMoneyOverriddenBy": "01a0d4cf-…", "BatchMoneyOverrideNote": …}`, then `{"BatchMoneyOverride": null, "BatchMoneyOverrideNote": null, …}`.
+4. **Produced (V2-V4).**
+   - Setup: flour 30 @ 8, and sugar 30 donated (E4 5). Meal yield **59**, per yield flour 5.9 / sugar 2.95. A manual order for 100 servings → 2 batches.
+   - Override 900 set **before** produce, then produce.
+   - Result: basis Produced, servings **118**, computed **123.9**, used 900, per meal **7.63**, computed per meal **1.05**, `overrideSetBeforeProduce: true`, `estimatesLive: false`.
+   - psql: `TotalCost 94.4`, `EstimatedFullCost 123.9`, `MealBatch.UnitCost 0.8`.
+   - **Hand check:**
+     - Flour 2 × 5.9 = 11.8 × 8 = 94.40 («فعلي»).
+     - Sugar 2 × 2.95 = 5.9 × 5 (frozen at produce) = 29.50 («تقديري»).
+     - 94.40 + 29.50 = 123.90 = `EstimatedFullCost` (**V2**). 123.90 ÷ 118 = 1.05; 900 ÷ 118 = 7.63.
+     - **V3:** `TotalCost` stays 94.40 and `UnitCost` 94.40 ÷ 118 = 0.80. The override touched neither.
+5. **Refusals.**
+   - A cancelled order → 409 `Costing.OrderCancelled`.
+   - Closed season → 409 **`Costing.SeasonClosed`**. Setup: an own kitchen and season, a manual order in it, then the season's status set to Closed by SQL as a time shift on KPROOF data (the kitchen stays active, so the scope check passes); the season was put back afterwards.
+   - The Cook → 403 on `GET /meal-cost` and on `PUT /batch-money`.
+6. **R1, the plan report and R2 agree.**
+   - R1 `mealCost` is byte-equal (`JSON.stringify`) to `/meal-cost`.
+   - The plan-report row's `batchMoney`/`moneyPerMeal` equal it, with `batchMoneyEdited: false`.
+   - Live R2 for the fixture season, with the 900 override on the produced order: full cost **1615**, `editedBatches` 1. After clearing it: **838.9**, `editedBatches` 0.
+   - Δ = 776.1 = 900 − 123.90 ✓.
+7. **Removed routes and counts.**
+   - 11 old routes → **404**: prices GET/POST, meal cost-extras, standard-cost(s), costing/meals, costing/dashboard, order extras, donation-quotes GET/POST/by id.
+   - `GET /api/permissions/catalog` → **161**.
+   - Roles (psql): Admin 161, KitchenManager 45, InventoryManager 78, Cook 25, Storekeeper 39, HR 27, Manager 7, Employee 3. These are exactly the plan's expected counts: the seeder's real rule and the cleanup agree.
+   - 0 stale quote claims; kit 31, inv 28; `dq_number_seq` gone.
+8. **The whole suite:** below.
+
+### Suite (without mc1/mc2; the FIX-4 run with them was 83), 205 s
+
+| Runner | Proofs | Passed | Failed |
+|---|---|---|---|
+| kw | 13 | 13 | 0 |
+| ds | 11 | 11 | 0 |
+| ks1 | 8 | 8 | 0 |
+| ks2 | 6 | 6 | 0 |
+| se1 | 5 | 5 | 0 |
+| se2 | 5 | 5 | 0 |
+| se3 | 4 | 4 | 0 |
+| fix1 | 9 | 9 | 0 |
+| fix2 | 5 | 5 | 0 |
+| fix4 | 5 | 5 | 0 |
+| fix5 | 7 | 7 | 0 |
+| **total** | **78** | **78** | **0** |
+
+How the total moves: 83 (FIX-4) − mc1 4 − mc2 5 − fix2 4-6 (3) + fix5 7 = **78**.
+
+Two earlier runs failed before this one; both failures were in the suite, not the API:
+- `fix5 3`: the audit query used `LIKE` on a `jsonb` column (fixed with `::text`).
+- `fix2 2`: the check read the plan rows by position. The release numbers a plan's orders in no fixed plan-line order, so the rows can come back 40/120/80. The check was made order-independent. This was flaky before FIX-5 too.
+
+### Decisions taken
+
+- **`ReceiptIngredientValueSource` lives in Kitchen.Infrastructure**, not Inventory as the plan text says, because a lot's receipt value is on `kit.KitchenStock` (accepted in the plan review). The port is in `Kitchen.Contracts`.
+- **Proof 2's "118 produced servings"** can't come from a 120-serving order: `ProducedQty` is always whole batches. So the proof uses a meal with yield 59 and 100 planned servings (2 batches = 118), and proof 1's order stays open for proofs 1b, 3 and 5.
+- **The closed-season refusal is proved by a SQL time shift** of a KPROOF season's status. A real close deactivates the kitchen, and the writable-scope check then answers 409 `Kitchen.Inactive` first. `Costing.SeasonClosed` is reachable once a newer season reactivates the kitchen, and an order in the old season needs a real close to be empty of open documents, which is too much fixture for one proof.
+- **Live R2 (V1):**
+  - An order's full cost is now its used batch money: the override if set, else the calculator's value. For an order produced after FIX-2 the calculator's value equals `EstimatedFullCost`.
+  - It changes live totals in two cases only:
+    - an edited batch;
+    - a produced order from before FIX-2 with unvalued rows, which is now priced at today's E4 estimate (`estimatesLive`). The dev DB has **4** such orders out of 187 produced.
+  - Extras never entered live R2's totals, only the removed quote lines, so no total loses extras.
+  - The 76 frozen snapshots (`SeasonReportSnapshots`) are read as stored: an old `quotes` field is ignored when read, and `editedBatches` reads as 0.
+- **`EditedBatches`** was added (appended, default 0) to `SeasonReportSummary` and `SeasonSponsorMeals`; `BatchMoney`, `MoneyPerMeal` and `BatchMoneyEdited` were appended to `ProductionPlanReportRow`.
+- **Cancelled orders are computed as planned for reads** (accepted in the plan review); only the override refuses them.
+- **The cleanup uses `ExecuteDeleteAsync`**, so the audit interceptor doesn't see the deleted rows. The marker description and the log line are the record. `AspNetRoleClaims` is not `IAuditable` anyway; `UserPermissionOverride` is, but had 0 rows to delete.
+- **A FIX-4 slip was corrected here:** FIX-4's `sed` also appended `WholePurchaseOrder` to the plan-level `ProductionPlanReport` record, where it was never set. FIX-5 removed it; the row-level flag (m4) stays.
+- **`PlanOrderFactory` numbers orders in the order the plan lines load (no `OrderBy`).** Recorded, not changed: it is harmless (each order stays tied to its own line) and only the suite depended on it.
+
+### Web-chain notes (FIX-5)
+
+- **No costing, price, extras, quote or dashboard screens any more.** Remove «أسعار المكوّنات», the meal's «التكلفة» tab, «خدمة التبرع بالوجبات» and the cost dashboard. Their routes now return 404.
+- **One «تكلفة الوجبة» tab on the production order**, reading `GET /api/production-orders/{id}/meal-cost` (users with `Kitchen.Costing.View`):
+  - Show the per-meal figures first, then the batch.
+  - Show the line flags «فعلي» / «تقديري» / «بلا سعر».
+  - Show «مخطط» or «منتج فعلاً» (`basis`) and the servings.
+  - Show a note when `estimatesLive` is true.
+- **Edit** (users with `Kitchen.Costing.Manage`): `PUT /api/production-orders/{id}/batch-money` `{amount, note}`.
+  - The note is required with an amount; `amount: null` clears the edit.
+  - Always show `computedBatchMoney` next to the edited value. When `overrideSetBeforeProduce` is true, flag it for review.
+  - Errors to map: `Costing.OrderCancelled`, `Costing.SeasonClosed`, `Costing.NoServings`, `Kitchen.Inactive`.
+- **The edit never changes the order's recorded cost** (`totalCost` in the order detail) or the meal batch's `unitCost` (V3). Label them as the recorded actuals.
+- **R1:** `mealCost` replaces `perMeal` and `quote` (null without `Costing.View`); the CSV cost section adds the meal-cost lines.
+- **Plan report rows:** `batchMoney`, `moneyPerMeal` and `batchMoneyEdited` (also `wholePurchaseOrder` from FIX-4).
+- **R2:** `quotes` is gone; `summary.editedBatches` and `meals.editedBatches` are new.
+- **Permissions:** `Kitchen.DonationQuotes.*` no longer exist; the catalog is 161. The role editor must not offer them.
+
+### Gates
+
+- `dotnet build -warnaserror`: 0 warnings, 0 errors. `dotnet format --verify-no-changes`: exit 0. No test projects.
+- `has-pending-model-changes`: "No changes have been made to the model since the last migration." × 6.
+- psql (dev): Admin **161**, Cook 25, Employee 3, HR 27, InventoryManager 78, KitchenManager **45**, Manager 7, Storekeeper 39. `kit` **31**, `inv` **28**.
+- Fresh DB `ams_modular_fix5_fresh`:
+  - the six idempotent scripts ran clean;
+  - :5281 `/health` 200;
+  - Admin 161 and the same role counts, kit 31 / inv 28;
+  - no `dq_number_seq`;
+  - `Seed.CostingCleanupV1` 0/0/0;
+  - instance stopped, **database kept**.
+- `scripts/cloud-verify.sh`: catalog 161, kit 31, KitchenManager 45.
+- AMS0002: no handler-class pragma. Kitchen non-handler list + `ReceiptIngredientValueSource.GetUnitValuesAsync` (per method; CLAUDE.md).
+- Staged-diff secret grep: 0.

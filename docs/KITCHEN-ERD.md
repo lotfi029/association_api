@@ -17,7 +17,7 @@
 | no mark | Built (`kit` has **25 tables**, R14) |
 | `KW` | Added by session KW-A: plan release → materials → ready → produce |
 | `KS` | Added by sessions KS-A1/A2: kitchen store, sponsor, purchase orders |
-| `MC` | Added by sessions MC-A1/A2: meal costing and donation quotes (34 tables after MC-A1, 36 after MC-A2) |
+| `MC` | Added by sessions MC-A1/A2: meal costing and donation quotes (34 tables after MC-A1, 36 after MC-A2) - **all six dropped by FIX-5** (31 tables after FIX-5) |
 | `SE` | Added by sessions SE-A1..A3: seasons (27 tables after SE-A1), split release + history (29 after SE-A2), report snapshots (30 after SE-A3) |
 | `ext` | A table in **another module**. The kitchen stores only a **bare Guid**: no foreign key across schemas. |
 
@@ -169,78 +169,26 @@ erDiagram
 - **Lifecycle:** Planned → Active (reactivates the kitchen and its store) → Closed (only with an empty close check;
   deactivates the kitchen and, through `KitchenSeasonClosed`, its store).
 
-## 2c. Meal costing (MC-A1)
+## 2c. Meal cost of a batch (FIX-5; replaces MC-A1/A2)
 
-```mermaid
-erDiagram
-    IngredientPrices {
-        uuid Id PK
-        uuid ProductId "ext inv.Products"
-        uuid KitchenId "reserved; null = every kitchen"
-        decimal UnitPrice "numeric(18,2) per product unit; CHECK >= 0"
-        date EffectiveFrom "price on a date = latest EffectiveFrom <= date"
-        string Notes "FIX-2: UX (ProductId, KitchenId, EffectiveFrom) WHERE IsActive, NULLS NOT DISTINCT"
-    }
-    MealCostExtras {
-        uuid Id PK
-        uuid MealId FK
-        string NameAr "ar_eg_icu"
-        byte Basis "PerMeal 1, PerBatch 2"
-        decimal Amount "CHECK >= 0"
-    }
-    MealStandardCosts {
-        uuid Id PK
-        uuid MealId FK
-        date AsOfDate
-        decimal PerMealCost "C6: the headline"
-        decimal BatchCost
-        int UnpricedCount
-        jsonb LinesJson "the calculator's per-meal block"
-    }
-    ProductionOrderExtras {
-        uuid Id PK
-        uuid OrderId FK
-        string NameAr
-        decimal Amount "prefilled at order creation; editable open or <= 7 days after produce"
-    }
-    Meals ||--o{ MealCostExtras : "extras"
-    Meals ||--o{ MealStandardCosts : "standard snapshots"
-    ProductionOrders ||--o{ ProductionOrderExtras : "actual extras"
-    DonationQuotes {
-        uuid Id PK
-        string Number UK "DQ_000001 (sequence dq)"
-        uuid SeasonId FK "nullable"
-        uuid KitchenId FK "nullable until convert"
-        uuid DonorSupplierId "ext sup; or DonorNameAr + DonorPhone (walk-in)"
-        uuid MealId FK
-        int Servings "> 0"
-        byte Mode "Money 1, Ingredients 2, Mixed 3"
-        date ValidUntil "past it, Draft/Sent read as Expired (computed on read)"
-        byte Status "Draft 1, Sent 2, Accepted 3, Converted 4, Declined 5 (Expired 6 is never stored)"
-        decimal AgreedAmount "informational (C5)"
-        uuid ProductionOrderId FK "after convert"
-        decimal PerMealTotal "snapshot; also Total, MoneyTotal, InKindTotal, UnpricedCount"
-    }
-    DonationQuoteLines {
-        uuid Id PK
-        uuid QuoteId FK
-        byte Kind "Ingredient 1, Extra 2"
-        uuid ProductId "ext, nullable (extras)"
-        decimal QtyPerMeal
-        decimal Quantity "x servings"
-        decimal UnitPrice
-        decimal ValuePerMeal
-        decimal Value
-        byte PriceSource "Manual 1, Estimated 2, None 3"
-        bool DonorProvides "in kind (Mixed ticks)"
-    }
-    Meals ||--o{ DonationQuotes : "quoted"
-    DonationQuotes ||--|{ DonationQuoteLines : "snapshot lines"
-    DonationQuotes |o--o| ProductionOrders : "converted into"
-```
+MC-A1/A2's six tables (`IngredientPrices`, `MealCostExtras`, `MealStandardCosts`, `ProductionOrderExtras`,
+`DonationQuotes`, `DonationQuoteLines`) and the `dq` sequence were **dropped by FIX-5** (owner decision, 2026-09-28; dump
+and CSVs taken first). The cost of **one meal in a batch** is computed on read - no table of its own:
 
-- **One calculator** (`MealCostCalculator`): price = the manual list (يدوي) → the E4 estimate (تقديري) → none (بلا سعر);
-  per meal = Σ (QuantityPerYield ÷ YieldServings × price) + per-meal extras + per-batch extras ÷ YieldServings.
+- **One calculator** (`BatchMealCostCalculator`, Kitchen.Application): a **Produced** order uses its produced servings
+  (`MealBatches.ProducedQty`) and its actual `ProductionConsumption` - valued rows at the receipt value, unvalued rows at
+  the estimate frozen at produce (so the computed batch money = `EstimatedFullCost`); every other order uses its planned
+  `Servings` and its `ProductionOrderLines.ActualQty` valued through the port below, on the FIX-4 cut-off (max(today,
+  plan date); today for a manual order). Lines are flagged «فعلي» / «تقديري» / «بلا سعر». Batch money used = the
+  override (`ProductionOrders.BatchMoneyOverride`) if set, else computed; per meal = ÷ servings (unrounded, then 4 dp
+  quantities / 2 dp money).
+- **The accounting seam** - `Kitchen.Contracts.Costing.IIngredientValueSource`
+  (`GetUnitValuesAsync(kitchenId, productIds, asOf)`). Today's only implementation is `ReceiptIngredientValueSource`
+  (Kitchen.Infrastructure): the weighted average `UnitValue` of the kitchen's valued, in-date `KitchenStock` lots, else the
+  E4 estimate (`IUnitCostEstimator`), else none. Registered with `TryAddScoped`, so the accounting module replaces it by
+  registering its own first.
+- Used by `GET /api/production-orders/{id}/meal-cost`, R1's cost section, the plan report rows and live R2 (frozen R2
+  snapshots are read as stored). `PUT …/batch-money` sets or clears the override (audited).
 
 ## 3. Materials: request → delivery → kitchen stock (and back out)
 
@@ -390,6 +338,10 @@ erDiagram
         decimal UnvaluedQty
         decimal EstimatedUnvaluedValue "SE F7: E4 estimate of the unvalued consumption, taken at produce"
         decimal EstimatedFullCost "SE F7: TotalCost + EstimatedUnvaluedValue, taken at produce"
+        decimal BatchMoneyOverride "FIX-5: numeric(18,2), CHECK >= 0; null = not overridden; never changes TotalCost"
+        string BatchMoneyOverrideNote "FIX-5: required with an amount (500)"
+        uuid BatchMoneyOverriddenBy "FIX-5: ext hr employee"
+        datetime BatchMoneyOverriddenAtUtc "FIX-5"
     }
     ProductionOrderLines {
         uuid Id PK

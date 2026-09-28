@@ -805,39 +805,6 @@
   <data name="Season.SponsorNotInReport" xml:space="preserve">
     <value>هذا المورّد لا يظهر في تقرير الموسم.</value>
   </data>
-  <data name="Costing.PriceInvalid" xml:space="preserve">
-    <value>لا يمكن أن يكون السعر أو المبلغ سالبًا.</value>
-  </data>
-  <data name="Costing.PriceNotFound" xml:space="preserve">
-    <value>سطر السعر غير موجود.</value>
-  </data>
-  <data name="Costing.ExtraNotFound" xml:space="preserve">
-    <value>بند التكلفة الإضافي غير موجود.</value>
-  </data>
-  <data name="Costing.ExtrasLocked" xml:space="preserve">
-    <value>لا يمكن تعديل مصروفات الأمر إلا وهو مفتوح أو خلال ٧ أيام من الإنتاج.</value>
-  </data>
-  <data name="Quote.NotFound" xml:space="preserve">
-    <value>عرض التبرع غير موجود.</value>
-  </data>
-  <data name="Quote.NotEditable" xml:space="preserve">
-    <value>لا يمكن تغيير هذا العرض بهذه الطريقة الآن.</value>
-  </data>
-  <data name="Quote.Expired" xml:space="preserve">
-    <value>انتهت صلاحية هذا العرض.</value>
-  </data>
-  <data name="Quote.DonorRequired" xml:space="preserve">
-    <value>اختر المتبرع أو أدخل اسم المتبرع الجديد لقبول العرض.</value>
-  </data>
-  <data name="Quote.MealInactive" xml:space="preserve">
-    <value>الوجبة غير نشطة؛ يمكن تسعيرها لكن لا يمكن إنتاجها.</value>
-  </data>
-  <data name="Quote.NoActiveSeason" xml:space="preserve">
-    <value>لا يوجد موسم نشط في المطبخ المختار.</value>
-  </data>
-  <data name="Quote.NotAccepted" xml:space="preserve">
-    <value>لا يمكن تحويل إلا عرض مقبول.</value>
-  </data>
   <data name="Kitchen.Inactive" xml:space="preserve">
     <value>المطبخ غير نشط — فعّل موسماً جديداً أولاً.</value>
   </data>
@@ -853,25 +820,19 @@
   <data name="PurchaseOrder.KitchenRaisedWarehouseLocked" xml:space="preserve">
     <value>أمر الشراء الذي أنشأه المطبخ لا يمكن نقله إلى مخزن آخر.</value>
   </data>
-  <data name="Costing.PriceDuplicate" xml:space="preserve">
-    <value>يوجد سعر نشط لهذا الصنف من هذا التاريخ؛ أوقفه أولاً.</value>
-  </data>
-  <data name="Costing.PriceImmutable" xml:space="preserve">
-    <value>لا يمكن تعديل مبلغ السعر أو تاريخه؛ أضف سطر سعر جديداً بدلاً من ذلك.</value>
-  </data>
-  <data name="Quote.DonorInactive" xml:space="preserve">
-    <value>المتبرع غير نشط؛ فعّله أو اختر متبرعاً آخر.</value>
-  </data>
-  <data name="Quote.DonorPhoneRequired" xml:space="preserve">
-    <value>أدخل هاتف المتبرع، أو اختر متبرعاً مسجلاً، لقبول العرض.</value>
-  </data>
-  <data name="Quote.KitchenRequired" xml:space="preserve">
-    <value>اختر المطبخ قبل قبول العرض.</value>
-  </data>
   <data name="Distribution.OverrideBatchNotInWarehouse" xml:space="preserve">
     <value>التشغيلة المختارة ليست في مخزن الصرف (أو منتهية)؛ اختر التشغيلة من جديد.</value>
   </data>
   <data name="Distribution.OverrideBatchInsufficient" xml:space="preserve">
     <value>لم يعد في التشغيلة المختارة ما يكفي لسطورها؛ خفّض الكمية أو اختر تشغيلة أخرى.</value>
+  </data>
+  <data name="Costing.NoServings" xml:space="preserve">
+    <value>لا توجد وجبات في هذه الدفعة، فلا يمكن حساب تكلفة الوجبة الواحدة.</value>
+  </data>
+  <data name="Costing.OrderCancelled" xml:space="preserve">
+    <value>لا يمكن تعديل تكلفة دفعة أمر إنتاج ملغى.</value>
+  </data>
+  <data name="Costing.SeasonClosed" xml:space="preserve">
+    <value>موسم أمر الإنتاج مغلق؛ لا يمكن تعديل تكلفة الدفعة بعد الآن.</value>
   </data>
 </root>

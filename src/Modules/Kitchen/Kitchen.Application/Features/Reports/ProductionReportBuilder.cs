@@ -4,6 +4,7 @@ using Hr.Contracts;
 using Inventory.Contracts;
 using Kitchen.Application.Features.Planning;
 using Kitchen.Contracts;
+using Kitchen.Contracts.Costing;
 using Kitchen.Contracts.Reports;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Meals;
@@ -31,13 +32,15 @@ namespace Kitchen.Application.Features.Reports;
 /// <b>FIX-2:</b> (B1) §5 variance = valued received qty × (actual − estimate), budgeted = ordered × estimate; (B2) §5 is
 /// this order's share of the purchase order (<c>ProductionOrderPurchaseShares</c>), the whole PO only for an order with no
 /// share rows; (B3) a produced order's per-product estimates are the ones frozen on its consumption rows; (B4) "created" is
-/// the order's <c>CreatedAtUtc</c>, and an order with only the SE-A2 migrated history row has no durations; (B6) the 4b
-/// standard is <see cref="Costing.MealStandardAt"/>. Money is redacted by the handler (D2), not here.
+/// the order's <c>CreatedAtUtc</c>, and an order with only the SE-A2 migrated history row has no durations. FIX-5: the
+/// cost section <see cref="ProductionReport.MealCost"/> is <see cref="Costing.BatchMealCostCalculator"/>. Money is redacted
+/// by the handler (D2), not here.
 /// </para>
 /// </summary>
 internal sealed class ProductionReportBuilder(
     KitchenDbContext db, IKitchenContext kitchenContext, IProductDirectory products, IBatchDirectory batches, IUnitCostEstimator estimator,
-    ISupplierDirectory suppliers, IPurchaseOrderDirectory purchaseOrders, IEmployeeDirectory employees, TimeProvider timeProvider)
+    ISupplierDirectory suppliers, IPurchaseOrderDirectory purchaseOrders, IEmployeeDirectory employees, IIngredientValueSource values,
+    TimeProvider timeProvider)
 {
     public async Task<ProductionReport?> BuildAsync(Guid orderId, CancellationToken ct)
     {
@@ -229,85 +232,12 @@ internal sealed class ProductionReportBuilder(
             batch is null ? null : new DocumentRef(batch.Id, order.Number, "MealBatch", null),
             distributionDocs);
 
-        ProductionReportPerMeal perMeal = await PerMealAsync(order, meal, batch?.ProducedQty, recipe, costLines, productRefs, ct);
+        // FIX-5: R1's cost section is the batch meal cost - the same calculator as /meal-cost (MC-A1's 4b and MC-A2's 4c
+        // quote comparison were removed with the costing module).
+        MealCost? mealCost = (await new Costing.BatchMealCostCalculator(db, kitchenContext, values, estimator, products, employees, timeProvider)
+            .ComputeManyAsync([order.Id], ct)).GetValueOrDefault(order.Id);
 
-        // MC-A2 (section 4c): the order came from a donation quote - quoted vs actual, per meal first.
-        var quote = await db.DonationQuotes.AsNoTracking()
-            .Where(q => q.ProductionOrderId == order.Id)
-            .Select(q => new { q.Id, q.Number, q.Servings, q.PerMealTotal, q.Total, q.AgreedAmount })
-            .FirstOrDefaultAsync(ct);
-        ProductionReportQuoteComparison? quoteComparison = null;
-        if (quote is not null)
-        {
-            decimal? quoteActualTotal = batch is null ? null : full + await db.ProductionOrderExtras.Where(e => e.OrderId == order.Id).SumAsync(e => e.Amount, ct);
-            quoteComparison = new ProductionReportQuoteComparison(
-                quote.Id, quote.Number, quote.Servings, quote.PerMealTotal, perMeal.MealTotalFull,
-                perMeal.MealTotalFull is { } a ? Math.Round(a - quote.PerMealTotal, 4) : null,
-                quote.Total, quoteActualTotal, quoteActualTotal is { } t ? Math.Round(t - quote.Total, 4) : null, quote.AgreedAmount);
-        }
-
-        return new ProductionReport(header, quantities, ingredients, cost, money, time, people, documents, perMeal, quoteComparison);
-    }
-
-    /// <summary>
-    /// MC-A1 (R1 section 4b, C6): ONE meal first - per ingredient the recipe qty per meal (qty per yield ÷ yield), the
-    /// actual qty per meal (used ÷ servings produced) and money per meal (actual valued, and the full estimate with the
-    /// unvalued donated goods priced by E4); extras per meal (the order's recorded extras ÷ servings produced); the
-    /// total; the standard per meal valid at the production date (the latest M3 snapshot on or before it, else the
-    /// calculator on that date); then one recipe batch (× yield) with the rounding's extra servings.
-    /// </summary>
-    private async Task<ProductionReportPerMeal> PerMealAsync(
-        ProductionOrder order, Meal meal, decimal? produced, Dictionary<Guid, decimal> recipe, List<ProductionReportCostLine> costLines,
-        Dictionary<Guid, ProductRef> productRefs, CancellationToken ct)
-    {
-        int yield = meal.YieldServings;
-        bool made = produced is > 0;
-        decimal orderExtras = await db.ProductionOrderExtras.AsNoTracking().Where(e => e.OrderId == order.Id).SumAsync(e => e.Amount, ct);
-        int batches = (int)RecipeRequirement.Batches(order.Servings, yield);
-        decimal extrasPerMeal = Math.Round(orderExtras / (made ? produced!.Value : Math.Max(1, batches * yield)), 4);
-
-        List<Guid> ids = [.. recipe.Keys.Union(costLines.Select(c => c.ProductId)).Distinct()];
-        List<ProductionReportPerMealLine> lines = [.. ids.Select(p =>
-        {
-            ProductionReportCostLine? c = costLines.FirstOrDefault(x => x.ProductId == p);
-            decimal? actualQty = made && c is not null ? Math.Round((c.ValuedQty + c.UnvaluedQty) / produced!.Value, 4) : null;
-            decimal? moneyActual = made && c is not null ? Math.Round((c.ValuedCost ?? 0) / produced!.Value, 4) : null;
-            bool unpriced = c is not null && c.UnvaluedQty > 0 && c.EstimatedUnitCost is null;
-            decimal? moneyFull = made && c is not null && !unpriced ? Math.Round(((c.ValuedCost ?? 0) + (c.EstimatedValue ?? 0)) / produced!.Value, 4) : null;
-            string source = c is null || c.UnvaluedQty == 0 ? "Actual" : unpriced ? "None" : "Estimated";
-            ProductRef? product = productRefs.GetValueOrDefault(p);
-            return new ProductionReportPerMealLine(
-                p, product?.NameAr ?? string.Empty, product?.UnitNameAr, Math.Round(recipe.GetValueOrDefault(p) / yield, 4), actualQty, moneyActual, moneyFull, source);
-        }).OrderBy(l => l.ProductNameAr, StringComparer.Ordinal)];
-
-        decimal? totalActual = made ? lines.Sum(l => l.MoneyPerMealActual ?? 0) + extrasPerMeal : null;
-        decimal? totalFull = made ? lines.Sum(l => l.MoneyPerMealFull ?? l.MoneyPerMealActual ?? 0) + extrasPerMeal : null;
-        int unpricedCount = lines.Count(l => l.PriceSource == "None");
-        string ingredientsText = string.Join("، ", lines.Select(l =>
-            $"{l.ProductNameAr} {(l.ActualQtyPerMeal ?? l.RecipeQtyPerMeal).ToString("0.####", CultureInfo.InvariantCulture)} {l.UnitNameAr}".Trim()));
-
-        // FIX-2 (B6): the standard at the production date - the snapshot, unless a price took effect after it (then live).
-        DateOnly asOf = order.ProductionDate ?? OrganizationCalendar.Today(timeProvider);
-        (decimal? standard, DateOnly? standardAsOf) = await new Costing.MealStandardAt(db, new Costing.MealCostCalculator(db, estimator, products))
-            .GetAsync(meal.Id, asOf, ct);
-
-        decimal? difference = totalFull is { } full && standard is { } std ? Math.Round(full - std, 4) : null;
-        decimal? percent = difference is { } diff && standard is > 0 ? Math.Round(diff / standard.Value * 100, 2) : null;
-
-        var batch = new ProductionReportBatchBlock(
-            batches, yield, order.Servings, produced, produced is { } p ? p - order.Servings : null,
-            [.. lines.Select(l => l with
-            {
-                RecipeQtyPerMeal = Math.Round(l.RecipeQtyPerMeal * yield, 4),
-                ActualQtyPerMeal = l.ActualQtyPerMeal * yield,
-                MoneyPerMealActual = l.MoneyPerMealActual * yield,
-                MoneyPerMealFull = l.MoneyPerMealFull * yield,
-            })],
-            extrasPerMeal * yield, totalActual * yield, totalFull * yield);
-
-        return new ProductionReportPerMeal(
-            lines, extrasPerMeal, totalActual, totalFull, ingredientsText, standard, standardAsOf, difference, percent, unpricedCount,
-            unpricedCount == 0 ? "Full" : "Partial", batch);
+        return new ProductionReport(header, quantities, ingredients, cost, money, time, people, documents, mealCost);
     }
 
     private static decimal? Hours(DateTime? from, DateTime? to) =>

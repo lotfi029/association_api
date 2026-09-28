@@ -3179,6 +3179,10 @@ Run locally on `kw-a`. Full proofs in PROGRESS `## SE-A1` (then SE-A2, SE-A3). E
 
 ### MC corrections (meal costing, donation quotes, cost dashboard), made while building it
 
+> **Superseded by FIX-5 (2026-09-28)** - the price list, extras, standard costs, order extras, the dashboard and the whole
+> donation-quote service were removed (tables dropped, routes gone, `ISupplierWriter` deleted). Kept as the historical
+> record; see `### FIX-5 corrections` for what replaced them. Do not rebuild any of it from these bullets.
+
 Run locally on `kw-a`. Full proofs in PROGRESS `## MC-A1` / `## MC-A2`. C1-C6 accepted as written; **C6 is binding:
 every cost is shown per single meal first, per batch second.**
 
@@ -3259,17 +3263,18 @@ Run locally on `kw-a` from `docs/KITCHEN-API-FIX-PLAN.md` (the revised plan, R1-
 - **Frozen per-product estimates (B3):** Produce writes `EstimatedUnitValue`/`EstimateSource` on every unvalued
   consumption row and `UnpricedCount` on the order; R1 lines and 4b read them for produced orders (live E4 only for open
   orders and pre-FIX-2 produced orders, where `UnpricedCount` is null).
-- **Standard at the production date (B6):** `Features/Costing/MealStandardAt` - the snapshot, unless an active price took
+- **(Superseded by FIX-5 - removed.) Standard at the production date (B6):** `Features/Costing/MealStandardAt` - the snapshot, unless an active price took
   effect after it and on/before the date (then the live calculator at the date). R1 4b and the dashboard use it; the
   dashboard caches per (meal, date).
-- **Prices (B7):** one active row per (product, kitchen, date) - `UX_IngredientPrices_Active`, NULLS NOT DISTINCT
+- **(Superseded by FIX-5 - removed.) Prices (B7):** one active row per (product, kitchen, date) - `UX_IngredientPrices_Active`, NULLS NOT DISTINCT
   (PostgreSQL 15+); a correction is a new row, `PUT` changes notes and the active flag only.
 - **E4 (B8):** active suppliers only, unit value > 0, receipts by SQL `DISTINCT ON (product, supplier)` - receipts with no
   supplier are not a price source.
-- **Quote accept (B11):** needs a kitchen (the quote's or `kitchenId`) and stamps its Active season, checked before the
+- **(Superseded by FIX-5 - removed.) Quote accept (B11):** needs a kitchen (the quote's or `kitchenId`) and stamps its Active season, checked before the
   donor is written; R2 and the dashboard ignore quotes with no season.
 - **Cost visibility (D2, rev R13):** `Features/Reports/CostVisibility` redacts on read (never a stored snapshot): money,
-  cost and R1 4b need `Kitchen.Costing.View`; R1 4c and R2 quotes need `Kitchen.DonationQuotes.View`. Applied to R1
+  cost and R1 4b need `Kitchen.Costing.View`; R1 4c and R2 quotes need `Kitchen.DonationQuotes.View` (FIX-5: only
+  `Kitchen.Costing.View` is left - it also hides the new `MealCost`, the plan rows' batch money and live R2's used money). Applied to R1
   (order, plan, CSV), R2 (season, sponsor, letters), order detail `TotalCost`, meal batches `UnitCost`, delivery lines
   `UnitValue`, the K10 cost report `TotalCost`, season sponsors `PledgedAmount`. A new read with a money field must call it.
 - **CSV (B5):** a text cell starting with `= + - @` tab or CR gets a leading apostrophe; numbers are left alone.
@@ -3319,6 +3324,52 @@ Run locally on `kw-a` from `docs/KITCHEN-API-FIX-PLAN.md` (the revised plan, R1-
   back at the end (also on failure).
 - **Superseded by FIX-5:** review m5 (donor phone digits) and m6 (quote accept) - FIX-5 removes quotes and the donor
   writer.
+
+### FIX-5 corrections (meal cost of a batch; the costing module removed), made while building it
+
+Run locally on `kw-a` from `docs/KITCHEN-MEAL-COST-PLAN.md` with the plan-review revisions V1-V12
+(`docs/KITCHEN-API-FIX4-FIX5-PLAN-REVIEW.md`). Full proofs in PROGRESS `## FIX-5`.
+
+- **Removed (owner decision):** MC-A1/A2's six tables (`IngredientPrices`, `MealCostExtras`, `MealStandardCosts`,
+  `ProductionOrderExtras`, `DonationQuotes`, `DonationQuoteLines`) and `kit.dq_number_seq` (`FIX5MealCost`, `Down()`
+  throws - restore the pre-FIX-5 dump); every price/extras/standard/costing-dashboard/donation-quote route; the old
+  `MealCostCalculator`, `MealStandardAt`, `MealStandardCostWriter`/`CostingSnapshots` hooks, `OrderExtrasFactory`, quote
+  handlers, `QuoteSnapshot`, `ISupplierWriter`/`SupplierWriter`; R1 4b/4c and R2's quote lines; the permissions
+  `Kitchen.DonationQuotes.View`/`Manage` (catalog 161, Kitchen `ExpectedCount` 49). kit = **31** tables.
+- **`Seed.CostingCleanupV1` (KitchenRoleSeeder):** the registry is in-memory and `RoleClaimSeeder` only adds, so a removed
+  permission name stays in the database. The one-time step deletes the two names from EVERY table that stores a
+  permission name - `hr.AspNetRoleClaims` (every role), `hr.AspNetUserClaims`, `hr.user_permission_overrides` (there is
+  no catalog table) - and logs the count per table (also in the marker's description). The V4 grant list no longer names
+  them (`SeedRoleAsync` throws on an unknown name). **Removing any other permission later needs the same kind of step.**
+- **One calculator: `Features/Costing/BatchMealCostCalculator`** (`new`-ed; `ComputeManyAsync` is set-based - never call
+  it per row in a loop). Produced (a meal batch exists): servings = `ProducedQty`, lines = the actual consumption (valued
+  rows × receipt value + unvalued rows × the estimate frozen at produce), so computed = `EstimatedFullCost` (V2); a
+  pre-FIX-2 produced order has no frozen estimates → today's E4, `EstimatesLive = true`. Every other status (Cancelled
+  too): planned `Servings` and the lines' `ActualQty` valued through the port on the FIX-4 cut-off (max(today, plan date);
+  today for manual orders - V5). Flags «فعلي» Actual / «تقديري» Estimate / «بلا سعر» None (a mixed produced line takes the
+  weakest). Per meal divides the unrounded values; the DTO rounds 4 dp quantities / 2 dp money.
+  `GET /api/production-orders/{id}/meal-cost` (`Kitchen.Costing.View`), R1's `MealCost` (CSV cost section too), the
+  plan report rows (`BatchMoney`, `MoneyPerMeal`, `BatchMoneyEdited`) and live R2 (an order's full cost = its used batch
+  money; `EditedBatches`) all use it. Frozen R2 snapshots are read as stored.
+- **The accounting seam: `Kitchen.Contracts.Costing.IIngredientValueSource`.** Today `ReceiptIngredientValueSource`
+  (Kitchen.Infrastructure - not Inventory as the plan text said: the lot values live on `kit.KitchenStock`): the weighted
+  average `UnitValue` of the kitchen's valued, in-date lots, else `IUnitCostEstimator`, else none. Registered with
+  `TryAddScoped` (V6): the accounting module registers its own implementation first and nothing else changes.
+- **The override (`PUT /api/production-orders/{id}/batch-money`, `Kitchen.Costing.Manage`):** 4 columns on
+  `ProductionOrders` (`BatchMoneyOverride` numeric(18,2) CHECK ≥ 0, note ≤ 500 - required with an amount, by, at);
+  `amount: null` clears it. Kitchen writable scope first (404 / 409 `Kitchen.Inactive`), then 409
+  `Costing.OrderCancelled`, then 409 `Costing.SeasonClosed` (the order's season). **It never changes
+  `ProductionOrder.TotalCost` or `MealBatch.UnitCost`** (V3 - those are the recorded actuals). One set before produce
+  stays after it; the response then says `overrideSetBeforeProduce` and always shows `computedBatchMoney` (V4). The audit
+  interceptor records every change (`ProductionOrder` is `IAuditable`).
+- **Redaction (V8):** `CostVisibility` is `Kitchen.Costing.View` only now; it nulls `MealCost` (and so the override's
+  author), the plan rows' `BatchMoney`/`MoneyPerMeal` and live R2's full cost. The Cook gets 403 on both meal-cost routes.
+- **AMS0002 (FIX-5):** no handler-class pragma. Kitchen non-handler list + `ReceiptIngredientValueSource.GetUnitValuesAsync`
+  (per-method: its only caller, the calculator, read the order through `ApplyKitchenScope` before asking for that order's
+  kitchen; one kitchen's lots only).
+- **Removed error codes** (resx ar + en deleted): `Costing.PriceInvalid/PriceNotFound/PriceDuplicate/PriceImmutable/
+  ExtraNotFound/ExtrasLocked`, `Quote.*` (10). **New:** `Costing.NoServings`, `Costing.OrderCancelled`,
+  `Costing.SeasonClosed`.
 
 ## Commands
 

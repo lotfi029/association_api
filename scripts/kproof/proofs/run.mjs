@@ -19,13 +19,12 @@ import ks2 from './ks2.mjs';
 import se1 from './se1.mjs';
 import se2 from './se2.mjs';
 import se3 from './se3.mjs';
-import mc1 from './mc1.mjs';
-import mc2 from './mc2.mjs';
 import fix1 from './fix1.mjs';
 import fix2 from './fix2.mjs';
 import fix4 from './fix4.mjs';
+import fix5 from './fix5.mjs';
 
-const RUNNERS = { kw, ds, ks1, ks2, se1, se2, se3, mc1, mc2, fix1, fix2, fix4 };
+const RUNNERS = { kw, ds, ks1, ks2, se1, se2, se3, fix1, fix2, fix4, fix5 };
 const chosen = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const names = chosen.length ? chosen : Object.keys(RUNNERS);
 for (const n of names) if (!RUNNERS[n]) throw new Error(`unknown runner ${n} (known: ${Object.keys(RUNNERS).join(', ')})`);

@@ -10,7 +10,7 @@ namespace Kitchen.Infrastructure.Access;
 /// is no WBF source to cite.</summary>
 internal sealed class KitchenPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 51;
+    public int ExpectedCount => 49;
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -141,10 +141,9 @@ internal sealed class KitchenPermissionSource : IPermissionSource
 
     private static IReadOnlyList<PermissionDefinition> DeclareCosting() =>
     [
-        Def(KitchenPermissions.Costing.View, "Costing", "View", "عرض تكلفة الوجبات", "View meal costing"),
-        Def(KitchenPermissions.Costing.Manage, "Costing", "Manage", "إدارة أسعار وتكلفة الوجبات", "Manage meal costing", impliedBy: KitchenPermissions.Costing.View),
-        Def(KitchenPermissions.DonationQuotes.View, "DonationQuotes", "View", "عرض عروض التبرع بالوجبات", "View donation quotes"),
-        Def(KitchenPermissions.DonationQuotes.Manage, "DonationQuotes", "Manage", "إدارة عروض التبرع بالوجبات", "Manage donation quotes", impliedBy: KitchenPermissions.DonationQuotes.View),
+        // FIX-5: the donation-quote pair is removed; Costing now means "the cost of one meal in a batch".
+        Def(KitchenPermissions.Costing.View, "Costing", "View", "عرض تكلفة الوجبات", "View meal cost"),
+        Def(KitchenPermissions.Costing.Manage, "Costing", "Manage", "تعديل تكلفة الدفعة", "Edit batch money", impliedBy: KitchenPermissions.Costing.View),
     ];
 
     private static PermissionDefinition Def(

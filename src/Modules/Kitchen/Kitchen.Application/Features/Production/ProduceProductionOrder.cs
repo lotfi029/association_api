@@ -165,7 +165,7 @@ internal sealed class ProduceProductionOrderHandler(
         // SE-A3 (F7): snapshot the E4 estimate of the unvalued (donated) consumption now, so R1 stays stable if
         // catalogue prices change later. A product with no estimate adds nothing («بلا سعر»). FIX-2 (B3): the per-product
         // estimate is frozen too - on each unvalued consumption row (unit value + source) and the order's no-price count -
-        // so R1's lines and MC 4b add up to the frozen totals after a price change.
+        // so R1's lines and the FIX-5 meal cost add up to the frozen totals after a price change.
         Guid[] unvaluedProducts = [.. consumptions.Where(c => c.UnitValue is null).Select(c => c.ProductId).Distinct()];
         IReadOnlyDictionary<Guid, UnitCostEstimate> estimates = unvaluedProducts.Length == 0
             ? new Dictionary<Guid, UnitCostEstimate>()

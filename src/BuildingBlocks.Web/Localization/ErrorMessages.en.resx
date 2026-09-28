@@ -793,39 +793,6 @@
   <data name="Season.SponsorNotInReport" xml:space="preserve">
     <value>This supplier does not appear in the season report.</value>
   </data>
-  <data name="Costing.PriceInvalid" xml:space="preserve">
-    <value>A price or amount cannot be negative.</value>
-  </data>
-  <data name="Costing.PriceNotFound" xml:space="preserve">
-    <value>The price row was not found.</value>
-  </data>
-  <data name="Costing.ExtraNotFound" xml:space="preserve">
-    <value>The cost extra was not found.</value>
-  </data>
-  <data name="Costing.ExtrasLocked" xml:space="preserve">
-    <value>The order's extras can only be changed while it is open or up to 7 days after production.</value>
-  </data>
-  <data name="Quote.NotFound" xml:space="preserve">
-    <value>The donation quote was not found.</value>
-  </data>
-  <data name="Quote.NotEditable" xml:space="preserve">
-    <value>This quote can no longer be changed in this way.</value>
-  </data>
-  <data name="Quote.Expired" xml:space="preserve">
-    <value>This quote has expired.</value>
-  </data>
-  <data name="Quote.DonorRequired" xml:space="preserve">
-    <value>Choose the donor, or enter the new donor's name, to accept the quote.</value>
-  </data>
-  <data name="Quote.MealInactive" xml:space="preserve">
-    <value>The meal is inactive; it can be quoted but not produced.</value>
-  </data>
-  <data name="Quote.NoActiveSeason" xml:space="preserve">
-    <value>The chosen kitchen has no active season.</value>
-  </data>
-  <data name="Quote.NotAccepted" xml:space="preserve">
-    <value>Only an accepted quote can be converted.</value>
-  </data>
   <data name="Kitchen.Inactive" xml:space="preserve">
     <value>The kitchen is inactive — activate a new season first.</value>
   </data>
@@ -841,25 +808,19 @@
   <data name="PurchaseOrder.KitchenRaisedWarehouseLocked" xml:space="preserve">
     <value>A purchase order raised by the kitchen cannot move to another warehouse.</value>
   </data>
-  <data name="Costing.PriceDuplicate" xml:space="preserve">
-    <value>An active price already exists for this product from this date; deactivate it first.</value>
-  </data>
-  <data name="Costing.PriceImmutable" xml:space="preserve">
-    <value>A price's amount and date cannot be changed; add a new price row instead.</value>
-  </data>
-  <data name="Quote.DonorInactive" xml:space="preserve">
-    <value>The donor is inactive; activate them or choose another donor.</value>
-  </data>
-  <data name="Quote.DonorPhoneRequired" xml:space="preserve">
-    <value>Enter the donor's phone, or choose an existing donor, to accept the quote.</value>
-  </data>
-  <data name="Quote.KitchenRequired" xml:space="preserve">
-    <value>Choose the kitchen before accepting the quote.</value>
-  </data>
   <data name="Distribution.OverrideBatchNotInWarehouse" xml:space="preserve">
     <value>A chosen batch is not in the distribution's warehouse (or has expired); choose the batch again.</value>
   </data>
   <data name="Distribution.OverrideBatchInsufficient" xml:space="preserve">
     <value>A chosen batch no longer holds enough for its lines; lower the quantity or choose another batch.</value>
+  </data>
+  <data name="Costing.NoServings" xml:space="preserve">
+    <value>The batch has no servings, so the cost of one meal cannot be computed.</value>
+  </data>
+  <data name="Costing.OrderCancelled" xml:space="preserve">
+    <value>The batch money of a cancelled production order cannot be edited.</value>
+  </data>
+  <data name="Costing.SeasonClosed" xml:space="preserve">
+    <value>The order's season is closed; its batch money can no longer be edited.</value>
   </data>
 </root>

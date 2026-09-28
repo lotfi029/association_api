@@ -30,7 +30,6 @@ internal sealed class SuppliersModule : IModule
         // views for another module's own write-time checks (plan §2).
         services.AddScoped<ISupplierDirectory, SupplierDirectory>();
         services.AddScoped<ISupplierCatalogue, SupplierCatalogue>();
-        services.AddScoped<ISupplierWriter, SupplierWriter>();
 
         services.AddModuleCqrs<SuppliersDbContext>(Assembly.Load("Suppliers.Application"));
 
