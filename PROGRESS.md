@@ -9076,3 +9076,4 @@ Two earlier runs failed before this one; both failures were in the suite, not th
 - `scripts/cloud-verify.sh`: catalog 161, kit 31, KitchenManager 45.
 - AMS0002: no handler-class pragma. Kitchen non-handler list + `ReceiptIngredientValueSource.GetUnitValuesAsync` (per method; CLAUDE.md).
 - Staged-diff secret grep: 0.
+Fix: FIX-5 done @ aa48b14; next = merge PR #8 (owner), then the web chain
