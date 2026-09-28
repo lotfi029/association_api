@@ -106,13 +106,34 @@ internal sealed class KitchenStoreStockReader(InventoryDbContext db, IKitchenReq
 internal sealed class PurchaseOrderDirectory(InventoryDbContext db) : IPurchaseOrderDirectory
 {
 #pragma warning disable AMS0002 // ids from kitchen-scoped production orders; number/status only - see class doc comment
-    public async Task<IReadOnlyList<PurchaseOrderRef>> GetAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default) =>
-        await db.PurchaseOrders.AsNoTracking()
+    public async Task<IReadOnlyList<PurchaseOrderRef>> GetAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
+    {
+        var orders = await db.PurchaseOrders.AsNoTracking()
             .Where(p => ids.Contains(p.Id))
-            .Select(p => new PurchaseOrderRef(
-                p.Id, p.Number, p.Status.ToString(), p.WarehouseId, p.SupplierId, p.SentAtUtc,
-                p.Status == Domain.Enums.PurchaseOrderStatus.Received ? p.UpdatedAtUtc : null))
+            .Select(p => new { p.Id, p.Number, p.Status, p.WarehouseId, p.SupplierId, p.SentAtUtc })
             .ToListAsync(ct);
+
+        // FIX-4 (m10): a Received or ClosedShort PO was received when its latest confirmed linked receipt was confirmed
+        // (the receipt ledger row's date) - not the PO's own UpdatedAtUtc, and not null for ClosedShort.
+        Guid[] done = [.. orders
+            .Where(p => p.Status is Domain.Enums.PurchaseOrderStatus.Received or Domain.Enums.PurchaseOrderStatus.ClosedShort)
+            .Select(p => p.Id)];
+        Dictionary<Guid, DateTime> receivedAt = done.Length == 0
+            ? []
+            : await db.StockReceipts.AsNoTracking()
+                .Where(r => r.PurchaseOrderId != null && done.Contains(r.PurchaseOrderId.Value) && r.Status == Domain.Enums.ReceiptStatus.Confirmed)
+                .Join(
+                    db.StockTransactions.Where(t => t.SourceDocumentType == nameof(Domain.Receiving.StockReceipt)
+                        && t.TransactionType == Domain.Enums.StockTransactionType.Receipt),
+                    r => r.Id, t => t.SourceDocumentId, (r, t) => new { PurchaseOrderId = r.PurchaseOrderId!.Value, t.TransactionDate })
+                .GroupBy(x => x.PurchaseOrderId)
+                .Select(g => new { g.Key, At = g.Max(x => x.TransactionDate) })
+                .ToDictionaryAsync(x => x.Key, x => x.At, ct);
+
+        return [.. orders.Select(p => new PurchaseOrderRef(
+            p.Id, p.Number, p.Status.ToString(), p.WarehouseId, p.SupplierId, p.SentAtUtc,
+            receivedAt.TryGetValue(p.Id, out DateTime at) ? at : null))];
+    }
 #pragma warning restore AMS0002
 
     /// <summary>SE-A3: with the E4 estimate and the actual receipt unit value (<see cref="Costing.PurchaseOrderLines"/>).</summary>

@@ -526,6 +526,12 @@ internal sealed class ClosePurchaseOrderShortHandler(InventoryDbContext db, IWar
             return scope;
         }
 
+        // FIX-4 (M1): a Draft receipt against this PO could never be confirmed after the close - cancel it first.
+        if (await db.StockReceipts.AnyAsync(r => r.PurchaseOrderId == order.Id && r.Status == ReceiptStatus.Draft, ct))
+        {
+            return Result.Failure(PurchaseOrderErrors.HasDraftReceipts);
+        }
+
         Result closed = order.CloseShort(command.Reason);
         if (closed.IsFailure)
         {

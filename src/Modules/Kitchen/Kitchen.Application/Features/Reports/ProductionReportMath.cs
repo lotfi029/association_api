@@ -65,17 +65,20 @@ internal static class ProductionReportMath
     }
 
     public static ProductionReportMoney Money(
-        PurchaseOrderRef? po, IReadOnlyList<PurchaseOrderLineRef> poLines, IReadOnlyDictionary<Guid, decimal> shares, Func<Guid, string> name)
+        PurchaseOrderRef? po, IReadOnlyList<PurchaseOrderLineRef> poLines, IReadOnlyDictionary<Guid, decimal> shares, bool poHasShares,
+        Func<Guid, string> name)
     {
         if (po is null)
         {
             return new ProductionReportMoney([], 0, 0, 0, 0);
         }
 
-        bool wholePo = shares.Count == 0;
+        // FIX-4 (M3): the whole PO only when the PO has no share rows at all (pre-FIX-2 data); an order with a 0 share
+        // (or none of its own on a shared PO) gets nothing, so the plan counts the PO once.
+        bool wholePo = !poHasShares;
         bool poOpen = po.Status is "Draft" or "Sent" or "PartiallyReceived";
         List<PurchaseOrderLineRef> mine = [.. poLines.Where(l => wholePo || shares.GetValueOrDefault(l.ProductId) > 0)];
-        decimal Share(PurchaseOrderLineRef l) => wholePo ? l.Quantity : shares[l.ProductId];
+        decimal Share(PurchaseOrderLineRef l) => wholePo ? l.Quantity : shares.GetValueOrDefault(l.ProductId);
         decimal Factor(PurchaseOrderLineRef l) => l.Quantity > 0 ? Share(l) / l.Quantity : 0;
 
         List<ProductionReportMoneyLine> lines = [.. mine.Select(l =>

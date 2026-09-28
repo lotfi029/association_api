@@ -23,20 +23,35 @@ export const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '.
 export const { request, log, tempPassword, login } = ams;
 
 // ---------------- mode ----------------
+function hasDevContainer() {
+  try {
+    const names = execFileSync('docker', ['ps', '-a', '--format', '{{.Names}}'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    return names.split(/\r?\n/).includes('ams-modular-postgres');
+  } catch { return false; /* no docker */ }
+}
+// FIX-4 (m8): exactly plan §1 - LOCAL = Windows + the ams-modular-postgres container; CLOUD = Linux + scripts/cloud-common.sh
+// + NO ams-modular-postgres container.
 function detectMode() {
-  if (process.platform === 'win32') {
-    try {
-      const names = execFileSync('docker', ['ps', '--format', '{{.Names}}'], { encoding: 'utf8' });
-      if (names.split(/\r?\n/).includes('ams-modular-postgres')) return 'LOCAL';
-    } catch { /* no docker */ }
-  }
-  if (process.platform === 'linux' && existsSync(join(REPO, 'scripts', 'cloud-common.sh'))) return 'CLOUD';
-  throw new Error('run mode not detected: neither LOCAL (Windows + ams-modular-postgres) nor CLOUD (Linux + scripts/cloud-common.sh)');
+  const container = hasDevContainer();
+  if (process.platform === 'win32' && container) return 'LOCAL';
+  if (process.platform === 'linux' && existsSync(join(REPO, 'scripts', 'cloud-common.sh')) && !container) return 'CLOUD';
+  throw new Error('run mode not detected: neither LOCAL (Windows + ams-modular-postgres) nor CLOUD (Linux + scripts/cloud-common.sh, no ams-modular-postgres container)');
 }
 export const MODE = detectMode();
 
-// ---------------- sql ----------------
+// ---------------- target guard (FIX-4, m8) ----------------
+// The suite writes KPROOF data and changes a global setting: it refuses to start unless the database is an ams_modular
+// dev/copy database AND the operator confirmed that exact name (AMS_KPROOF_CONFIRM=<db>). Checked at import, before any
+// API call or login. A UAT/production copy is restored as ams_modular_<name> first (docs/KITCHEN-DEPLOY.md §4).
 export const DB = process.env.AMS_KPROOF_DB || 'ams_modular';
+if (!/^ams_modular(_\w+)?$/.test(DB)) {
+  throw new Error(`kproof target guard: database "${DB}" is not an ams_modular dev/copy database - refusing to run`);
+}
+if (process.env.AMS_KPROOF_CONFIRM !== DB) {
+  throw new Error(`kproof target guard: set AMS_KPROOF_CONFIRM=${DB} to confirm the target database - refusing to run`);
+}
+
+// ---------------- sql ----------------
 export function sql(q) {
   const args = ['-U', 'postgres', '-d', DB, '-At', '-F', ' | ', '-v', 'ON_ERROR_STOP=1', '-c', q];
   const out = MODE === 'LOCAL'

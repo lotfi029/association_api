@@ -133,6 +133,9 @@ export default async function fix1(f) {
     await api('PUT', `/api/inventory/receipts/${r1}`, admin, { supplierId: vendor, warehouseId: main, contributionKindId: f.ids.goods, receiptDate: today(), referenceNumber: null, notes: null }, [409]);
     await api('PUT', `/api/inventory/receipts/${r1}/confirm`, km, undefined, [204]);
     const r2 = await f.storeReceipt([[C, 2, 5]], { purchaseOrderId: rel.purchaseOrderId, confirm: false });
+    // FIX-4 (M1): close-short now refuses while the Draft r2 is linked (it could never be confirmed afterwards) - cancel it.
+    await api('POST', `/api/inventory/purchase-orders/${rel.purchaseOrderId}/close-short`, km, { reason: 'KPROOF' }, [409]);
+    await api('PUT', `/api/inventory/receipts/${r2}/cancel`, km, { reason: 'KPROOF' }, [204]);
     await api('POST', `/api/inventory/purchase-orders/${rel.purchaseOrderId}/close-short`, km, { reason: 'KPROOF' }, [204]);
     await api('PUT', `/api/inventory/receipts/${r2}/confirm`, km, undefined, [409]);
   });

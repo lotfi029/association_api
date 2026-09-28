@@ -8492,7 +8492,7 @@ code location was re-read before its fix; every finding reproduced (none "not re
 | C4 | done - receipt cancel publishes `PurchaseOrderReceived{IsFullyReceived=false}`; Kitchen only refreshes on it |
 | C5 | done - Produce of an AwaitingPurchase order → `Production.MaterialsNotReceived` |
 | C6 | done - `CancelProductionOrder` → `RefreshForKitchenAsync`; re-request on a Closed plan → `Plan.Closed` (both forms) |
-| C7/R5 | done - `KitchenReadinessLock.KeyFor` (tag `0x4B52`) through `AdvisoryLock.AcquireXactAsync`, before the flush in `RefreshForKitchenAsync` and in `PlanCompletion`; 40P01 → 409 already mapped (`GlobalExceptionHandler.ConcurrencySqlStates`) - no change needed |
+| C7/R5 | done - `KitchenReadinessLock.KeyFor` (tag `0x4B52`) through `AdvisoryLock.AcquireXactAsync`, before the flush in `RefreshForKitchenAsync` and in `PlanCompletion`; 40P01 → 409 already mapped (`GlobalExceptionHandler.ConcurrencySqlStates`) - no change needed. **Correction, FIX-4:** `PlanCompletion` flushes first (`:29`) and locks afterwards (`:38`), and a manual order returns before locking, so a manual Produce could run in the middle of a readiness pass; FIX-4 (m2) makes `ProduceProductionOrder` take `KitchenReadinessLock` first, before its `FOR UPDATE` |
 | F4/R16 | done - `scripts/cloud-verify.sh`: catalog 163, kit 36, inv 28 (new check), Admin 163, KitchenManager 47, Cook 25, InventoryManager 78, Storekeeper 39, HR 27, Manager 7, Employee 3; `bash -n` OK (LOCAL) |
 | R7 regressions | done - KW 5, 6, 11, 13; SE-A2 F3 and F4; KS-A2 PO lifecycle; SE-A1 close check → close (below) |
 | Review §5 claims 1-7 | done - corrected in place as "**Correction, FIX-1:**" (SE-A1 E3 list; SE-A1 N7; KS-A2 P9; KS-A1 proof 6; SE-A3 R1; MC-A1 snapshots; KW-A "old handlers unchanged") |
@@ -8551,6 +8551,9 @@ season is activated on their kitchen (a KPROOF-only legacy; recorded, not change
    `PurchaseOrder.NotPartiallyReceived`; linked Draft receipt → MAIN → 409 `Receipt.PurchaseOrderMismatch`; receipt 1 (3 of
    10) confirmed; a second Draft linked receipt; cancel the PO → 409 `HasReceipts`; close short; confirm receipt 2 → 409
    `Receipt.PurchaseOrderMismatch`; psql `receipt 2 Draft (1) | PO 6 | 3.000 received`.
+   **Correction, FIX-4:** this "pass" left receipt 2 stuck for good - a Draft on a ClosedShort PO could not be confirmed,
+   cancelled or re-pointed, and it locked its store's kitchen link (review M1). FIX-4 refuses close-short while a Draft is
+   linked (`PurchaseOrder.HasDraftReceipts`), lets a Draft be cancelled, and cancelled the 5 such Drafts in the dev DB.
 9. **A8.** New KPROOF kitchen + season (activated). SE-A1 regression: close check lists the open order; close → 409
    `Season.CloseBlocked`; cancel it; close 204 → `season 3 (Closed) | kitchen inactive`. Then edit plan / generate-orders /
    cancel order / produce → **409 `Kitchen.Inactive`** («المطبخ غير نشط — فعّل موسماً جديداً أولاً.», no Accept-Language);
@@ -8608,7 +8611,7 @@ first; every finding reproduced (none "not reproduced").
 | Item | Result |
 |---|---|
 | B1 PO variance | done - `PurchaseOrderLineRef.ValuedReceivedQuantity` (additive); R1 §5 budgeted = ordered × est, actual = valued qty × actual, variance = valued qty × (actual − est); same in R2 (`SeasonPurchaseLine.ValuedQuantity/Variance`, summary `PurchaseVariance`) (proof 1) |
-| B2 PO shares | done - new `kit.ProductionOrderPurchaseShares` written at release (`ProductionOrderPurchaseShare.Split`); backfill (rev R8) with the same rule: **18 shares on 18 POs** on the dev DB, verification block passed; **0** on the fresh DB. R1 §5 = the order's share (`wholePurchaseOrder` flag for an order with none); plan totals = PO once; dashboard money still needed = share × outstanding × est, 0 once the PO is closed (proof 2) |
+| B2 PO shares | done - new `kit.ProductionOrderPurchaseShares` written at release (`ProductionOrderPurchaseShare.Split`); backfill (rev R8) with the same rule: **18 shares on 18 POs** on the dev DB, verification block passed; **0** on the fresh DB. R1 §5 = the order's share (`wholePurchaseOrder` flag for an order with none); plan totals = PO once (**Correction, FIX-4:** false when an order on the PO needs none of the missing products - it had no share row and was shown the whole PO, counting it twice; FIX-4 M3 writes 0 shares and falls back to the whole PO only when the PO has no share rows at all); dashboard money still needed = share × outstanding × est, 0 once the PO is closed (proof 2) |
 | B3 frozen estimates | done - `ProductionConsumption.EstimatedUnitValue/EstimateSource`, `ProductionOrders.UnpricedCount`, written at produce; R1 lines and 4b read them for produced orders; older produced orders keep the live fallback (documented) (proof 3) |
 | B4 timeline | done - created = `CreatedAtUtc`; only the `migrated` history row → `timelineIncomplete` = true, null durations |
 | B5 CSV | done - text cells starting `= + - @ \t \r` get `'`; the quantities section gains a sponsor column (proof 8) |
@@ -8704,6 +8707,9 @@ reproduced").
 | `GET /api/kitchen/costing/dashboard` | 1178 | 120 |
 
 All four response bodies were byte-identical before and after (`cmp` of the saved JSON, 44,485 bytes each).
+**Correction, FIX-4:** the evidence as written is wrong - four different endpoints cannot all be 44,485 bytes, and the
+overview's query drop does not match the removed loop. The direction of the improvement stands on the code (the batched
+helpers), not on this line.
 
 ### Suite (one node process, mode LOCAL, fixture `MUKZHQ76`, 193 s)
 
@@ -8731,6 +8737,10 @@ cost, full cost, money and servings equal its order's single R1).
 ### Decisions taken
 
 - **No migration** (`has-pending-model-changes` clean for all six contexts), so **no backup** for FIX-3.
+- **Correction, FIX-4:** the C2 check is not at the header change only - `DistributionReallocator` also runs at confirm, so
+  confirm now returns `Distribution.OverrideBatchInsufficient` / `OverrideBatchNotInWarehouse` where it used to return
+  `InsufficientStock` / `BatchExpired` (kept - more precise; review m7). And "KPROOF data only" was not quite true: the
+  fixture changed the global `Inventory.KitchenStoreManagedFrom` and never put it back - FIX-4 (m8) restores it.
 - **The suite's fixture creates its own kitchen/store/warehouse/season per run** (KPROOF tag), so runs never share state;
   proofs that need an isolated kitchen (KS1 C3) create a second one. Old KPROOF rows are never deleted.
 - **`/lookup` ids-mode returns inactive suppliers** (to name them on old documents); `activeOnly` applies to search mode.
@@ -8772,3 +8782,117 @@ the PO row (as `fix2 2` does) and passes.
 **Gates:** `dotnet build -warnaserror` 0 warnings / 0 errors; `dotnet format --verify-no-changes` exit 0; full suite
 **78/78** (mode LOCAL, db `ams_modular`, fixture `MUL0SZY5`, 197 s - ds 11, se3 4, others unchanged); no test projects;
 staged diff secret grep 0.
+
+## FIX-4 (run locally on kw-a)
+
+KITCHEN-API-FIX-4 is commit 1 of 2 of the FIX-4 + FIX-5 session. It covers the review of FIX-1..3
+(`docs/KITCHEN-API-FIX-REVIEW.md`, M1-M3 and m1-m10), with the plan revisions of `docs/KITCHEN-API-FIX4-FIX5-PLAN-REVIEW.md`
+(V9 and V10 apply here). Mode **LOCAL** (Windows + the `ams-modular-postgres` container). Every cited location was re-read
+first.
+
+### Coverage
+
+| Item | Result |
+|---|---|
+| M1 stuck Draft receipts | done. (a) While a Draft receipt is linked, close-short → 409 `PurchaseOrder.HasDraftReceipts` (new; resx ar + en). (b) `CancelStockReceipt` accepts a Draft: Draft → Cancelled, reason required (validator), same scope guard, no stock or PO movement. (c) The dev DB pre-check found **5** Drafts on ClosedShort POs, one per earlier FIX-1 proof 8 run: `RCV_000110/PO_000019`, `RCV_000167/PO_000032`, `RCV_000254/PO_000045`, `RCV_000303/PO_000056`, `RCV_000367/PO_000070`. All were cancelled through (b) as Admin → status 3; 0 left. Suite `fix4 1`; `fix1 8` updated |
+| M2 expiry at the plan date | done. `KitchenFreeStock` takes `asOf`; `KitchenFreeStock.AsOfFor(today, planDate)` = max(today, plan date). `PlanShortageCalculator` uses the plan's date; it serves release, the requirements read, generate-shortage and both re-request forms. `KitchenAvailability` uses one `asOf = max(date, today)` for kitchen and store stock. Readiness uses max(today, plan date) per plan group and today for the manual group. `TopUpService.StillNeededAsync` uses its orders' plan date. Suite `fix4 2` |
+| M3 zero shares | done. Release writes a share row for every target order (0 allowed). `Split` clamps the remainder at 0 and takes any overshoot off the largest share. `ProductionReportMath.Money` falls back to the whole PO only when the PO has no share rows at all; R1 and the plan report now load shares per PO. Migration `FIX4ZeroShares`: **0** rows on the dev DB and **0** on the fresh DB. The dev data has no PO with an order that needs none of its products, so the bug was reproduced from the code path and live by `fix4 3`. The dashboard is not touched (FIX-5 removes it) |
+| m1 | done. `CloseProductionPlan` runs `RefreshForKitchenAsync` (under the readiness lock) after cancelling the requests |
+| m2 | done. `ProduceProductionOrder` takes `KitchenReadinessLock` before its `FOR UPDATE`; the FIX-1 C7 line is corrected in place |
+| m3 | done. New close-check blocker `ApprovedPlan`, action `Close`. Suite `fix4 4` |
+| m4 | done for the plan report only: `ProductionPlanReportRow.WholePurchaseOrder` (appended). The dashboard row is superseded by FIX-5 |
+| m5 donor phones | superseded by FIX-5 (quotes and the donor writer are removed) |
+| m6 quote accept | superseded by FIX-5 |
+| m7 | recorded: the new DS confirm codes are kept (see the decisions and web-chain notes) |
+| m8 | done. `lib.mjs` refuses to run unless the DB matches `^ams_modular(_\w+)?$` and `AMS_KPROOF_CONFIRM` equals it; the check runs at import, before any login or API call. CLOUD detection = Linux + `cloud-common.sh` + no `ams-modular-postgres` container. `run.mjs` restores `Inventory.KitchenStoreManagedFrom` in a `finally`. Suite `fix4 7` |
+| m9 | done. `docs/KITCHEN-DEPLOY.md` §4: restore the copy as `ams_modular_<name>` (V9), seed the kproof users, keep a LOCAL copy in the dev container, set `AMS_KPROOF_CONFIRM`. §5: `pg_dump` before `dropdb`, and writes after the deploy are lost |
+| m10 | done. `PurchaseOrderDirectory.GetAsync`: `ReceivedAtUtc` of a Received or ClosedShort PO = the ledger date of the latest confirmed linked receipt (one grouped query) |
+| review §5 claims | corrected in place with "Correction, FIX-4:" lines: FIX-1 proof 8, the C7 lock order, "plan totals = the PO once", the 44,485-byte line, and C2 at confirm + the global setting. The FIX-3 report also left out the follow-up `1590fe3` and the 78-proof total; both are in PROGRESS |
+
+### Proofs (suite `fix4`; one node process together with M1c; mode LOCAL, db `ams_modular`, fixture `MUL7AAV2`)
+
+1. **M1.**
+   - Setup: own kitchen + store + season; a manual PO for 10, sent; a receipt for 4 confirmed (PO PartiallyReceived); a Draft receipt for 6, linked.
+   - `POST close-short` → **409 `PurchaseOrder.HasDraftReceipts`**.
+   - Cancel the Draft with an empty reason → 400. With a reason → 204; `StockReceipts.Status` = 3, store stock still 4, PO line `ReceivedQuantity` still 4.
+   - close-short → 204; PO status 6.
+   - Count the 4 out (adjustment to 0) → `PUT warehouse {kitchenId: null}` **204**; `KitchenId` is null.
+   - psql PO_000085: status 6, received_at `2026-09-28 12:08:28` (m10's source).
+2. **M2.**
+   - Setup: a kitchen lot of 10 set to expire at D+2; a plan dated D+5.
+   - The requirements read shows `availableQty` 0.
+   - Release → request lines `10.000`, the full need. Before FIX-4 the lot was counted and nothing was requested.
+   - The order stays AwaitingMaterials; after issue + receive it is Ready.
+3. **M3.**
+   - Setup: meals A (C×1), B (C×2) and C' (D×1, D in stock); C missing, E4 estimate 4.
+   - psql shares: `KPO_000408 10.000 | KPO_000409 20.000 | KPO_000410 0.000`.
+   - Plan report rows `40+80+0`; the third row has `wholePurchaseOrder: false`.
+   - Plan `moneyEstimated` **120** = 30 × 4 = the PO once. The third order's R1 money is 0.
+4. **m3.** An Approved plan → close-check blocker `{kind: ApprovedPlan, action: Close}`; after `PUT close` (200) the blocker is gone.
+5. (review proof 5, donor phones) superseded by FIX-5.
+6. (review proof 6, quote accept) superseded by FIX-5.
+7. **m8.** `run.mjs` was spawned three times, with `AMS_API_URL` on a closed port and no admin env:
+   - no confirm;
+   - a wrong confirm;
+   - `AMS_KPROOF_DB=production`.
+
+   Each run exited non-zero with stderr `kproof target guard: …`, printed no fixture line and made no connection attempt.
+
+### Suite (V10: with mc1/mc2, before FIX-5 removes them), 210 s
+
+| Runner | Proofs | Passed | Failed |
+|---|---|---|---|
+| kw | 13 | 13 | 0 |
+| ds | 11 | 11 | 0 |
+| ks1 | 8 | 8 | 0 |
+| ks2 | 6 | 6 | 0 |
+| se1 | 5 | 5 | 0 |
+| se2 | 5 | 5 | 0 |
+| se3 | 4 | 4 | 0 |
+| mc1 | 4 | 4 | 0 |
+| mc2 | 5 | 5 | 0 |
+| fix1 | 9 | 9 | 0 |
+| fix2 | 8 | 8 | 0 |
+| fix4 | 5 | 5 | 0 |
+| **total** | **83** | **83** | **0** |
+
+`Inventory.KitchenStoreManagedFrom: Kitchen (restored)`: the original value, put back at the end.
+
+### Decisions taken
+
+- **M2 goes through the plan, not through each caller.** `PlanShortageCalculator` derives the cut-off from the plan it is given, so release, requirements, generate-shortage and both re-request forms share it. The top-up reads its orders' plan date (the latest, when there are several). Manual orders keep today.
+- **m1:** one `RefreshForKitchenAsync` replaces the per-request refresh; the kitchen pass also rejects the orders linked to the cancelled requests.
+- **m2:** Produce takes the lock first. `PlanCompletion` is unchanged; its later lock is re-entrant in the same transaction.
+- **m7:** the DS confirm codes stay `Distribution.OverrideBatchInsufficient` / `OverrideBatchNotInWarehouse`. They are more precise than `InsufficientStock` / `BatchExpired`.
+- **m10** uses the receipt ledger date (the confirm instant). A Received or ClosedShort PO with no confirmed receipt has none.
+- **M1b keeps `Receipt.NotConfirmed`** for a receipt that is already Cancelled.
+- **`FIX4ZeroShares.Down()` is a no-op:** the added 0 rows are harmless data.
+
+### Web-chain notes (review §4, plus FIX-4)
+
+- `GET /api/suppliers` → 403 for KitchenManager and Cook. Use `GET /api/suppliers/lookup` instead: ≤ 200 rows, no paging, and ids mode also returns inactive suppliers.
+- `PUT /production-plans/{id}/close` returns **200** with `ClosePlanResult` (the open PO ids) instead of 204. The plan detail has `CanClose`.
+- Money and cost fields in Kitchen reads can be **null**: they are hidden without `Costing.View`. FIX-5 removes `DonationQuotes.View`.
+- Error codes to map:
+  - FIX-1..FIX-4;
+  - the DS confirm codes (m7);
+  - `Receipt.PurchaseOrderMismatch`, which now also means "the PO is no longer open";
+  - **`PurchaseOrder.HasDraftReceipts`** (new).
+- PO status `ClosedShort` = 6 needs the label «أُغلق بالمستلم».
+- **New:** a Draft receipt can be cancelled (reason required). Offer this on a Draft receipt linked to a PO.
+- **New:** season close-check blocker `ApprovedPlan` → action `Close` (the plan's close button).
+- **New:** `ProductionPlanReportRow.wholePurchaseOrder`. Show "the whole PO" on such a row.
+
+### Gates
+
+- `dotnet build -warnaserror`: 0 warnings, 0 errors. `dotnet format --verify-no-changes`: exit 0. No test projects.
+- `has-pending-model-changes`: "No changes have been made to the model since the last migration." × 6.
+- Backup `D:\Freelance\Association\backups\ams_modular_pre_FIX-4_2026-09-28.dump` (1,859,438 bytes). The migration was applied with the idempotent Kitchen script; the latest `__EFMigrationsHistory` entry is `20260928115843_FIX4ZeroShares`.
+- psql (dev): Admin **163**, Cook 25, Employee 3, HR 27, InventoryManager 78, KitchenManager 47, Manager 7, Storekeeper 39. `kit` **37**, `inv` **28**.
+- Fresh DB `ams_modular_fix4_fresh`:
+  - the six idempotent scripts ran clean;
+  - :5281 `/health` 200;
+  - same role counts (Admin 163), kit 37 / inv 28;
+  - shares 0 (FIX4ZeroShares inserted 0);
+  - instance stopped, **database kept**.
+- AMS0002: no handler-class pragma and no new pragma; the new reads sit inside existing per-method pragmas.

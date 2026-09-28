@@ -400,7 +400,11 @@ dashboard row counted it N times.
 **Purpose:** R1 §5 and the costing dashboard's money still needed show each order its own share (share ÷ PO line
 quantity), so a plan's orders add up to the PO once. Written at release, pro-rata by each order's own requirement of the
 product, the rounding remainder on the last order; the FIX2Costing migration backfilled older PO-linked orders with the
-same rule (and checks the shares add up to each line). An order with no share rows falls back to the whole PO, flagged.
+same rule (and checks the shares add up to each line). **FIX-4 (M3):** every target order gets a row, 0 included (an
+order that needs none of a missing product gets a 0 share, so it shows none of the PO); the remainder is clamped at 0 and
+any rounding overshoot comes off the largest share. Only a PO with **no share rows at all** (pre-FIX-2 data) falls back to
+the whole PO, flagged `WholePurchaseOrder` (R1 and the plan report rows). The `FIX4ZeroShares` migration added the
+missing 0 rows.
 
 **Uses:** `PlanReleaseService` writes it; R1 (`ProductionReportBuilder`), the plan report and the costing dashboard
 read it.

@@ -11,6 +11,7 @@ using Kitchen.Domain.Meals;
 using Kitchen.Domain.Production;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Production;
 using Kitchen.Infrastructure.Seasons;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -80,6 +81,10 @@ internal sealed class ProduceProductionOrderHandler(
 
         DateOnly productionDate = OrganizationCalendar.Today(timeProvider);
         Guid[] productIds = [.. lines.Select(l => l.ProductId).Distinct()];
+
+        // FIX-4 (m2): the kitchen's readiness lock first, so a Produce can never run in the middle of a readiness pass
+        // (which reserves this same stock for other orders); PlanCompletion's later lock is re-entrant.
+        await KitchenReadinessLock.AcquireAsync(db, order.KitchenId, ct);
 
         // Step 2: lock the kitchen's own stock rows for every ingredient product, in key order -
         // a real SELECT ... FOR UPDATE, not just the conditional-decrement's own implicit row

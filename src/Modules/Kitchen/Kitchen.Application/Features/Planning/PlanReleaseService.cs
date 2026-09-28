@@ -238,12 +238,11 @@ internal sealed class PlanReleaseService(
         {
             List<(Guid OrderId, decimal Requirement)> requirements = [.. ordered.Select(o =>
                 (o.Id, lines.Where(l => l.OrderId == o.Id && l.ProductId == line.ProductId).Sum(l => l.ActualQty)))];
+            // FIX-4 (M3): a row for EVERY target order, 0 included - "no rows" must mean "the PO has no shares", never
+            // "this order needs none of it" (that order's report used to show the whole PO).
             foreach ((Guid orderId, decimal share) in ProductionOrderPurchaseShare.Split(line.Missing, requirements))
             {
-                if (share > 0)
-                {
-                    db.ProductionOrderPurchaseShares.Add(ProductionOrderPurchaseShare.Create(orderId, purchaseOrderId, line.ProductId, share));
-                }
+                db.ProductionOrderPurchaseShares.Add(ProductionOrderPurchaseShare.Create(orderId, purchaseOrderId, line.ProductId, share));
             }
         }
     }

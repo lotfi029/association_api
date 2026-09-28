@@ -3214,10 +3214,13 @@ Run locally on `kw-a` from `docs/KITCHEN-API-FIX-PLAN.md` (the revised plan, R1-
 `docs/KITCHEN-API-CHAIN-CODE-REVIEW.md` (item definitions). Full proofs in PROGRESS `## FIX-1` (then FIX-2, FIX-3).
 
 - **One free-stock rule (A4): `Kitchen.Infrastructure.Production.KitchenFreeStock`.** Kitchen stock with `Quantity > 0`
-  and expiry null or on/after **today** (the caller passes `OrganizationCalendar.Today` - the helper is static), minus
-  the lines of Ready orders outside `excludeOrderIds`, floored at 0. Release, availability, re-request, the
-  plan-requirements read (behaviour change, rev R2), readiness and the top-up all read it - never recompute kitchen
-  stock anywhere else. `KitchenAvailability` reads the store on `max(date, today)`.
+  and expiry null or on/after **`asOf`**, minus the lines of Ready orders outside `excludeOrderIds`, floored at 0.
+  **FIX-4 (M2) replaces the "always today" of FIX-1/R2:** `asOf = KitchenFreeStock.AsOfFor(today, planDate)` =
+  **max(today, plan date)** for a plan's orders (a lot that expires before a future plan's date can't be produced on it),
+  today for manual orders. `PlanShortageCalculator` takes it from the plan (release, requirements read, generate-shortage,
+  both re-request forms); readiness per plan group (manual group: today); the top-up from its orders' plan;
+  `KitchenAvailability` uses ONE `asOf = max(date, today)` for kitchen and store stock. Never recompute kitchen stock
+  anywhere else.
 - **A Cancelled request is a Rejected one (A3)** everywhere readiness looks: its AwaitingMaterials orders become
   MaterialsRejected (`CancelMaterialRequest` refreshes), and re-request supersedes links to Rejected or Cancelled
   requests (the by-request form accepts either).
@@ -3298,6 +3301,24 @@ Run locally on `kw-a` from `docs/KITCHEN-API-FIX-PLAN.md` (the revised plan, R1-
 - **AMS0002 (FIX-3):** no handler-class pragma. Kitchen non-handler list + `KitchenRequestReader.CountOpenAsync`
   (org-wide open-request counts for Inventory's kitchen-store overview, whose caller scoped the stores). Inventory's
   `PurchaseOrderLines` pragma moved from `ForAsync` to `ForManyAsync` (`ForAsync` wraps it; same reasoning).
+- **A Draft receipt linked to a PO can always be got rid of (FIX-4 M1):** close-short → 409
+  `PurchaseOrder.HasDraftReceipts` while one is linked, and `CancelStockReceipt` accepts a Draft (Draft → Cancelled,
+  reason required, no stock or PO movement). Never leave a Draft that can't be confirmed, cancelled or re-pointed - it
+  locks its store's kitchen link (`WarehouseKitchenLink.IsLockedAsync`) for good.
+- **Every order on a PO has a share row (FIX-4 M3):** release writes one per target order and missing product, 0
+  included; `Split` clamps the remainder at 0 and takes any overshoot off the largest share. "No rows" means "the PO has
+  no shares at all" (pre-FIX-2 data, whole PO) - never "this order needs none of it". Readers load shares per PO and pass
+  `poHasShares` to `ProductionReportMath.Money`. `FIX4ZeroShares` backfilled the 0 rows (idempotent).
+- **Produce takes `KitchenReadinessLock` first (FIX-4 m2)**, before its `FOR UPDATE`; `CloseProductionPlan` refreshes
+  readiness for the kitchen after cancelling its requests (m1); an Approved plan is a season close-check blocker
+  (`ApprovedPlan` → `Close`, m3). A PO's `ReceivedAtUtc` (Received / ClosedShort) = the latest confirmed linked
+  receipt's ledger date (m10).
+- **The suite has a target guard (FIX-4 m8):** `lib.mjs` refuses to start unless `AMS_KPROOF_DB` matches
+  `^ams_modular(_\w+)?$` AND `AMS_KPROOF_CONFIRM` equals it - always pass `AMS_KPROOF_CONFIRM=ams_modular` for the dev
+  DB. A UAT/production copy is restored as `ams_modular_<name>`. `run.mjs` puts `Inventory.KitchenStoreManagedFrom`
+  back at the end (also on failure).
+- **Superseded by FIX-5:** review m5 (donor phone digits) and m6 (quote accept) - FIX-5 removes quotes and the donor
+  writer.
 
 ## Commands
 

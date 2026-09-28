@@ -4,8 +4,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Kitchen.Infrastructure.Production;
 
 /// <summary>The kitchen's stock, per product: non-expired <c>KitchenStock</c> (<c>Quantity &gt; 0</c>, expiry null or on/after
-/// <see cref="Today"/>) and what Ready orders outside a set reserve (their summed <c>ActualQty</c> - R1's reservation).</summary>
-internal sealed record KitchenFreeStockSnapshot(DateOnly Today, IReadOnlyDictionary<Guid, decimal> Stock, IReadOnlyDictionary<Guid, decimal> Reserved)
+/// <see cref="AsOf"/>) and what Ready orders outside a set reserve (their summed <c>ActualQty</c> - R1's reservation).</summary>
+internal sealed record KitchenFreeStockSnapshot(DateOnly AsOf, IReadOnlyDictionary<Guid, decimal> Stock, IReadOnlyDictionary<Guid, decimal> Reserved)
 {
     /// <summary>Stock minus the reservation, floored at 0.</summary>
     public decimal Free(Guid productId) => Math.Max(0, Stock.GetValueOrDefault(productId) - Reserved.GetValueOrDefault(productId));
@@ -17,8 +17,9 @@ internal sealed record KitchenFreeStockSnapshot(DateOnly Today, IReadOnlyDiction
 /// and the top-up (<see cref="TopUpService"/>) all read kitchen stock here, so they can never disagree again (the
 /// SE-A2 KW11 stall, and the plan-date-vs-today stall of review A4):
 /// <list type="bullet">
-/// <item>expiry is always measured against <b>today</b> (<c>OrganizationCalendar.Today</c>, passed by the caller - this
-/// helper is static and has no clock), never the plan's date - Produce consumes on today's date;</item>
+/// <item>expiry is measured against the caller's <c>asOf</c> - FIX-4 (M2) replaces FIX-1's "always today": for a plan's
+/// orders <see cref="AsOfFor"/> = <b>max(today, plan date)</b> (a lot that expires before a future plan's date cannot be
+/// produced on that date); for manual orders, today. This helper is static and has no clock;</item>
 /// <item>minus the lines of Ready orders <b>not</b> in <c>excludeOrderIds</c> (they will consume that stock at Produce),
 /// floored at 0 per product.</item>
 /// </list>
@@ -27,12 +28,15 @@ internal sealed record KitchenFreeStockSnapshot(DateOnly Today, IReadOnlyDiction
 /// </summary>
 internal static class KitchenFreeStock
 {
+    /// <summary>FIX-4 (M2): the expiry cut-off - max(today, plan date) for a plan's orders, today when there is no plan.</summary>
+    public static DateOnly AsOfFor(DateOnly today, DateOnly? planDate) => planDate is { } date && date > today ? date : today;
+
 #pragma warning disable AMS0002 // one free-stock rule - every caller already scope-checked the kitchen; see class doc comment
     public static async Task<KitchenFreeStockSnapshot> ReadAsync(
-        KitchenDbContext db, Guid kitchenId, IReadOnlyCollection<Guid> excludeOrderIds, DateOnly today, CancellationToken ct)
+        KitchenDbContext db, Guid kitchenId, IReadOnlyCollection<Guid> excludeOrderIds, DateOnly asOf, CancellationToken ct)
     {
         var stock = (await db.KitchenStock
-                .Where(s => s.KitchenId == kitchenId && s.Quantity > 0 && (s.ExpiryDate == null || s.ExpiryDate >= today))
+                .Where(s => s.KitchenId == kitchenId && s.Quantity > 0 && (s.ExpiryDate == null || s.ExpiryDate >= asOf))
                 .Select(s => new { s.ProductId, s.Quantity })
                 .ToListAsync(ct))
             .GroupBy(s => s.ProductId)
@@ -49,15 +53,15 @@ internal static class KitchenFreeStock
             .GroupBy(l => l.ProductId)
             .ToDictionary(g => g.Key, g => g.Sum(l => l.ActualQty));
 
-        return new KitchenFreeStockSnapshot(today, stock, reserved);
+        return new KitchenFreeStockSnapshot(asOf, stock, reserved);
     }
 #pragma warning restore AMS0002
 
     /// <summary>Free stock per product (stock minus the reservation, floored at 0).</summary>
     public static async Task<Dictionary<Guid, decimal>> GetAsync(
-        KitchenDbContext db, Guid kitchenId, IReadOnlyCollection<Guid> excludeOrderIds, DateOnly today, CancellationToken ct)
+        KitchenDbContext db, Guid kitchenId, IReadOnlyCollection<Guid> excludeOrderIds, DateOnly asOf, CancellationToken ct)
     {
-        KitchenFreeStockSnapshot snapshot = await ReadAsync(db, kitchenId, excludeOrderIds, today, ct);
+        KitchenFreeStockSnapshot snapshot = await ReadAsync(db, kitchenId, excludeOrderIds, asOf, ct);
         return snapshot.Stock.Keys.Union(snapshot.Reserved.Keys).ToDictionary(p => p, snapshot.Free);
     }
 }

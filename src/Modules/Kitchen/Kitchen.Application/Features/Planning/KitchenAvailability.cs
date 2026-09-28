@@ -12,9 +12,9 @@ namespace Kitchen.Application.Features.Planning;
 /// KS-A2 (P6): the availability of a set of required quantities in one kitchen on one date - the ONE
 /// computation behind the availability endpoint, the production request's snapshot, the release's
 /// purchase branch (P13) and request-materials (P14). In kitchen / reserved come from <see cref="KitchenFreeStock"/> (FIX-1
-/// A4, the one rule: expiry against <b>today</b>); in transit = Pending deliveries; in the kitchen's store and in the main
-/// inventory come from Inventory (<see cref="IKitchenStoreStockReader"/>), on <c>date</c> or today, whichever is later
-/// (a lot that expired since a past plan date cannot be issued - FIX-1 A4 decision).
+/// A4, the one rule); in transit = Pending deliveries; in the kitchen's store and in the main
+/// inventory come from Inventory (<see cref="IKitchenStoreStockReader"/>). Kitchen and store stock use ONE expiry date (FIX-4 M2):
+/// <c>date</c> or today, whichever is later.
 /// </summary>
 internal static class KitchenAvailability
 {
@@ -32,10 +32,11 @@ internal static class KitchenAvailability
             return [];
         }
 
-        KitchenFreeStockSnapshot free = await KitchenFreeStock.ReadAsync(db, kitchenId, [], today, ct);
+        // FIX-4 (M2): one date for kitchen and store stock - the requested date, or today if that is later.
+        DateOnly asOf = KitchenFreeStock.AsOfFor(today, date);
+        KitchenFreeStockSnapshot free = await KitchenFreeStock.ReadAsync(db, kitchenId, [], asOf, ct);
         Dictionary<Guid, decimal> inTransit = await PlanShortageCalculator.InTransitAsync(db, kitchenContext, kitchenId, ct);
-        DateOnly storeDate = date > today ? date : today;
-        var store = (await stores.GetAsync(kitchenId, productIds, storeDate, ct)).ToDictionary(s => s.ProductId);
+        var store = (await stores.GetAsync(kitchenId, productIds, asOf, ct)).ToDictionary(s => s.ProductId);
         var refs = (await products.GetAsync(productIds, ct)).ToDictionary(p => p.Id);
 
         return

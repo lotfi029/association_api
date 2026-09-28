@@ -15,8 +15,8 @@ namespace Kitchen.Application.Features.Planning;
 /// re-request (K6).
 /// <list type="bullet">
 /// <item><see cref="RequirementsAsync"/>: D-KIT-14's ceil rule summed per ingredient product, against the kitchen's
-/// <b>free</b> stock from <see cref="KitchenFreeStock"/> (FIX-1 A4, the one rule: expiry measured against <b>today</b>, not the
-/// plan's date, minus what Ready orders reserve). A behaviour change for the plan-requirements read (rev R2): a lot that
+/// <b>free</b> stock from <see cref="KitchenFreeStock"/> (FIX-1 A4, the one rule; FIX-4 M2: expiry measured against max(today,
+/// plan date), minus what Ready orders reserve). A behaviour change for the plan-requirements read (rev R2): a lot that
 /// expired since the plan's date, or that a Ready order holds, no longer shows as available.</item>
 /// <item><see cref="ShortfallAsync"/>: requirement - free kitchen stock - what is already in transit (KFIX-1/F4, Pending
 /// deliveries), positive rows only.</item>
@@ -60,7 +60,8 @@ internal static class PlanShortageCalculator
             }
         }
 
-        KitchenFreeStockSnapshot free = await KitchenFreeStock.ReadAsync(db, plan.KitchenId, [], today, ct);
+        // FIX-4 (M2): lots are counted only if they are still in date on the plan's own date (or today, if later).
+        KitchenFreeStockSnapshot free = await KitchenFreeStock.ReadAsync(db, plan.KitchenId, [], KitchenFreeStock.AsOfFor(today, plan.PlanDate), ct);
         return [.. required.Select(kv =>
         {
             decimal avail = free.Free(kv.Key);

@@ -434,7 +434,7 @@ erDiagram
         uuid ProductionOrderId FK "UK (order, PO, product)"
         uuid PurchaseOrderId "ext inv.PurchaseOrders"
         uuid ProductId "ext"
-        decimal MissingQty "numeric(18,3) >= 0; pro-rata, remainder on the last order"
+        decimal MissingQty "numeric(18,3) >= 0; pro-rata, remainder on the last order; a row per order, 0 included (FIX-4)"
     }
     ProductionOrderRequests {
         uuid Id PK

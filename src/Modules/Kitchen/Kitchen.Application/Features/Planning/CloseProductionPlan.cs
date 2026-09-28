@@ -62,11 +62,9 @@ internal sealed class CloseProductionPlanHandler(
         await db.SaveChangesAsync(ct);
         if (open.Count > 0)
         {
-            foreach (MaterialRequest request in open)
-            {
-                await ProductionReadinessService.RefreshForRequestAsync(db, purchaseOrders, request.Id, OrganizationCalendar.Today(timeProvider), ct);
-            }
-
+            // FIX-4 (m1): one readiness pass for the kitchen (under its readiness lock) - the orders linked to the cancelled
+            // requests become MaterialsRejected, and every other waiting group is re-checked in the same pass.
+            await ProductionReadinessService.RefreshForKitchenAsync(db, purchaseOrders, plan.KitchenId, OrganizationCalendar.Today(timeProvider), ct);
             await db.SaveChangesAsync(ct);
         }
 

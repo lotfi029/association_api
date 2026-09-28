@@ -29,6 +29,13 @@ internal static class SeasonCloseCheckBuilder
             .OrderBy(o => o.Number).Select(o => new { o.Id, o.Number, o.Status }).ToListAsync(ct);
         blockers.AddRange(orders.Select(o => Doc("OpenProductionOrder", "Cancel", o.Id, o.Number, o.Status.ToString())));
 
+        // FIX-4 (m3): since FIX-1 (D1) an Approved plan can outlive its orders; once the season (and the kitchen) closes its
+        // own Close returns Kitchen.Inactive - so it must be closed first.
+        var plans = await db.ProductionPlans.ApplyKitchenScope(kitchenContext)
+            .Where(p => p.KitchenId == kitchenId && p.Status == ProductionPlanStatus.Approved)
+            .OrderBy(p => p.Number).Select(p => new { p.Id, p.Number, p.Status }).ToListAsync(ct);
+        blockers.AddRange(plans.Select(p => Doc("ApprovedPlan", "Close", p.Id, p.Number, p.Status.ToString())));
+
         var requests = await db.MaterialRequests.ApplyKitchenScope(kitchenContext)
             .Where(r => r.KitchenId == kitchenId
                 && (r.Status == MaterialRequestStatus.Draft || r.Status == MaterialRequestStatus.Submitted || r.Status == MaterialRequestStatus.PartiallyIssued))

@@ -87,11 +87,13 @@ internal sealed class GetProductionPlanReportHandler(
             ? new Dictionary<Guid, UnitCostEstimate>()
             : await estimator.EstimateAsync(liveProducts, ct);
 
+        Guid[] poIds = [.. orders.Where(o => o.PurchaseOrderId is not null).Select(o => o.PurchaseOrderId!.Value).Distinct()];
+        // FIX-4 (M3): every share on the plan's POs, so "the PO has shares" is known per PO, not per order.
         var shareRows = await db.ProductionOrderPurchaseShares.AsNoTracking()
-            .Where(s => orderIds.Contains(s.ProductionOrderId))
+            .Where(s => poIds.Contains(s.PurchaseOrderId))
             .Select(s => new { s.ProductionOrderId, s.PurchaseOrderId, s.ProductId, s.MissingQty })
             .ToListAsync(ct);
-        Guid[] poIds = [.. orders.Where(o => o.PurchaseOrderId is not null).Select(o => o.PurchaseOrderId!.Value).Distinct()];
+        HashSet<Guid> posWithShares = [.. shareRows.Select(s => s.PurchaseOrderId)];
         Dictionary<Guid, PurchaseOrderRef> poRefs = poIds.Length == 0 ? [] : (await purchaseOrders.GetAsync(poIds, ct)).ToDictionary(p => p.Id);
         IReadOnlyDictionary<Guid, IReadOnlyList<PurchaseOrderLineRef>> poLines = await purchaseOrders.GetLinesManyAsync(poIds, ct);
 
@@ -114,11 +116,12 @@ internal sealed class GetProductionPlanReportHandler(
             Dictionary<Guid, decimal> shares = po is null
                 ? []
                 : shareRows.Where(s => s.ProductionOrderId == o.Id && s.PurchaseOrderId == po.Id).ToDictionary(s => s.ProductId, s => s.MissingQty);
-            ProductionReportMoney money = ProductionReportMath.Money(po, po is null ? [] : poLines.GetValueOrDefault(po.Id) ?? [], shares, NoName);
+            ProductionReportMoney money = ProductionReportMath.Money(po, po is null ? [] : poLines.GetValueOrDefault(po.Id) ?? [], shares,
+                po is not null && posWithShares.Contains(po.Id), NoName);
             return (o, cost, money);
         })];
 
-        // FIX-2 (B2): each row carries its order's share, so the rows add up to the PO once. An order with no share rows
+        // FIX-2 (B2): each row carries its order's share, so the rows add up to the PO once. A PO with no share rows (FIX-4 M3)
         // shows the whole PO - those count once per PO in the totals.
         List<ProductionReportMoney> distinctMoney = [.. computed.Where(c => !c.Money.WholePurchaseOrder).Select(c => c.Money),
             .. computed
@@ -129,7 +132,8 @@ internal sealed class GetProductionPlanReportHandler(
         List<ProductionPlanReportRow> rows = [.. computed.Select(c => new ProductionPlanReportRow(
             c.Order.Id, c.Order.Number, mealNames.GetValueOrDefault(c.Order.MealId) ?? string.Empty, c.Order.Status.ToString(), c.Order.Servings,
             producedByOrder.TryGetValue(c.Order.Id, out decimal p) ? p : null,
-            c.Cost.ValuedCost, c.Cost.EstimatedFullCost, c.Money.EstimatedTotal, c.Money.ActualTotal, c.Money.MoneyStillNeeded))];
+            c.Cost.ValuedCost, c.Cost.EstimatedFullCost, c.Money.EstimatedTotal, c.Money.ActualTotal, c.Money.MoneyStillNeeded,
+            c.Money.WholePurchaseOrder))];
 
         return Result.Success(CostVisibility.For(currentUser).Apply(new ProductionPlanReport(
             plan.Id, plan.Number, kitchenName, seasonName, plan.PlanDate, plan.Status.ToString(), plan.Status == ProductionPlanStatus.Closed, rows,

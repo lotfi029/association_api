@@ -167,13 +167,15 @@ internal sealed class ProductionReportBuilder(
         List<ProductionReportCostLine> costLines = [.. cost.Lines];
         decimal full = cost.EstimatedFullCost ?? 0;
 
-        // FIX-2 (B2): this order's share of each PO line (the whole line only for an order with no share rows).
-        Dictionary<Guid, decimal> shares = po is null
+        // FIX-2 (B2): this order's share of each PO line. FIX-4 (M3): the whole PO only when the PO has no share rows at all.
+        var poShares = po is null
             ? []
             : await db.ProductionOrderPurchaseShares.AsNoTracking()
-                .Where(s => s.ProductionOrderId == order.Id && s.PurchaseOrderId == po.Id)
-                .ToDictionaryAsync(s => s.ProductId, s => s.MissingQty, ct);
-        ProductionReportMoney money = ProductionReportMath.Money(po, poLines, shares, Name);
+                .Where(s => s.PurchaseOrderId == po.Id)
+                .Select(s => new { s.ProductionOrderId, s.ProductId, s.MissingQty })
+                .ToListAsync(ct);
+        var shares = poShares.Where(s => s.ProductionOrderId == order.Id).ToDictionary(s => s.ProductId, s => s.MissingQty);
+        ProductionReportMoney money = ProductionReportMath.Money(po, poLines, shares, poShares.Count > 0, Name);
 
         // §6 timeline: status history + request/delivery/purchase steps.
         List<ProductionTimelineEvent> events = [.. history.Select(h => new ProductionTimelineEvent(

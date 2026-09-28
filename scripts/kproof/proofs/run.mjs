@@ -6,11 +6,12 @@
 //     node scripts/kproof/proofs/run.mjs [kw ds ks1 ...]
 //   CLOUD (Linux):    source scripts/cloud-common.sh && load_ams_env && node scripts/kproof/proofs/run.mjs
 //
-// The API must be running (AMS_API_URL, default :5280); AMS_KPROOF_DB names the database (default ams_modular). Each run builds a fresh KPROOF fixture (lib.mjs) and runs the chosen runners (all by
+// The API must be running (AMS_API_URL, default :5280); AMS_KPROOF_DB names the database (default ams_modular) and
+// AMS_KPROOF_CONFIRM must repeat that name (FIX-4 m8 target guard). Each run builds a fresh KPROOF fixture (lib.mjs) and runs the chosen runners (all by
 // default) in order; a failing proof is reported and the run goes on. Exit code 1 if anything failed. Prints a summary;
 // never prints a password or token.
 
-import { DB, fixture, log, MODE } from './lib.mjs';
+import { adminToken, api, DB, fixture, log, MODE, sql1 } from './lib.mjs';
 import kw from './kw.mjs';
 import ds from './ds.mjs';
 import ks1 from './ks1.mjs';
@@ -22,24 +23,37 @@ import mc1 from './mc1.mjs';
 import mc2 from './mc2.mjs';
 import fix1 from './fix1.mjs';
 import fix2 from './fix2.mjs';
+import fix4 from './fix4.mjs';
 
-const RUNNERS = { kw, ds, ks1, ks2, se1, se2, se3, mc1, mc2, fix1, fix2 };
+const RUNNERS = { kw, ds, ks1, ks2, se1, se2, se3, mc1, mc2, fix1, fix2, fix4 };
 const chosen = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const names = chosen.length ? chosen : Object.keys(RUNNERS);
 for (const n of names) if (!RUNNERS[n]) throw new Error(`unknown runner ${n} (known: ${Object.keys(RUNNERS).join(', ')})`);
 
 const started = Date.now();
-const f = await fixture();
+// FIX-4 (m8): the fixture and ks1 change the global Inventory.KitchenStoreManagedFrom - put it back at the end, also on failure.
+const MANAGED_FROM = 'Inventory.KitchenStoreManagedFrom';
+const originalManagedFrom = sql1(`select "Value" from inv."Settings" where "Key"='${MANAGED_FROM}'`);
 const summary = [];
-for (const name of names) {
-  log(`=== ${name}`);
-  let results;
-  try {
-    results = await RUNNERS[name](f);
-  } catch (e) {
-    results = [{ id: 'setup', title: 'runner setup', pass: false, error: e.message }];
+let f;
+try {
+  f = await fixture();
+  for (const name of names) {
+    log(`=== ${name}`);
+    let results;
+    try {
+      results = await RUNNERS[name](f);
+    } catch (e) {
+      results = [{ id: 'setup', title: 'runner setup', pass: false, error: e.message }];
+    }
+    summary.push({ name, results });
   }
-  summary.push({ name, results });
+} finally {
+  const now = sql1(`select "Value" from inv."Settings" where "Key"='${MANAGED_FROM}'`);
+  if (originalManagedFrom && now !== originalManagedFrom) {
+    await api('PUT', `/api/inventory/settings/${MANAGED_FROM}`, f?.tokens.admin ?? await adminToken(), { value: originalManagedFrom }, [204]);
+  }
+  log(`${MANAGED_FROM}: ${originalManagedFrom} (restored)`);
 }
 
 const total = summary.reduce((n, s) => n + s.results.length, 0);

@@ -36,19 +36,28 @@ internal sealed class ProductionOrderPurchaseShare : Entity
 
     /// <summary>Splits <paramref name="missing"/> across <paramref name="requirements"/> (order id → that order's own
     /// requirement of the product, in the caller's order) pro-rata, rounded to 3 decimals, the remainder on the last
-    /// order. An all-zero requirement gives everything to the last order. The ONE split rule (release and backfill).</summary>
+    /// order. An all-zero requirement gives everything to the last order. The ONE split rule (release and backfill).
+    /// FIX-4 (M3): every order gets a share (0 allowed); the remainder is clamped at 0, and any overshoot from rounding is
+    /// taken off the largest share, so the shares always add up to <paramref name="missing"/> exactly.</summary>
     public static IReadOnlyList<(Guid OrderId, decimal Share)> Split(decimal missing, IReadOnlyList<(Guid OrderId, decimal Requirement)> requirements)
     {
         decimal total = requirements.Sum(r => r.Requirement);
-        List<(Guid, decimal)> shares = [];
+        List<(Guid OrderId, decimal Share)> shares = [];
         decimal given = 0;
         for (int i = 0; i < requirements.Count; i++)
         {
             decimal share = i == requirements.Count - 1
-                ? missing - given
+                ? Math.Max(0, missing - given)
                 : total > 0 ? Math.Round(missing * requirements[i].Requirement / total, 3) : 0;
             given += share;
             shares.Add((requirements[i].OrderId, share));
+        }
+
+        decimal overshoot = given - missing;
+        if (overshoot > 0 && shares.Count > 0)
+        {
+            int largest = shares.IndexOf(shares.MaxBy(s => s.Share));
+            shares[largest] = (shares[largest].OrderId, shares[largest].Share - overshoot);
         }
 
         return shares;

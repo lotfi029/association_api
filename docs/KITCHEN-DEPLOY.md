@@ -78,7 +78,9 @@ Migrations that move or check data, in order: `KWProductionWorkflow`, `DSDistrib
 `KSPurchaseOrders`, `SESeasonIds` / `SESeasons` (a «موسم سابق» per existing kitchen, every historic header stamped),
 `SESplitRelease` (copies `MaterialRequestId` into `ProductionOrderRequests`, raises on a count mismatch, then drops the
 column; writes one `migrated` history row per order), `SEReports`, `MCCosting`, `MCQuotes`, `FIX2Costing` (backfills
-`ProductionOrderPurchaseShares` pro-rata and raises if any PO line's shares don't add up), `FIX2PriceUnique`.
+`ProductionOrderPurchaseShares` pro-rata and raises if any PO line's shares don't add up), `FIX2PriceUnique`,
+`FIX4ZeroShares` (adds a 0 share row for every order on a PO that has shares but none of its own - FIX-4 M3; idempotent,
+adds rows only; 0 on a fresh database).
 
 Then start the API once: the seeders run the role markers (`Seed.KitchenRolesV2..V4`, `Seed.InventoryRolesV4..V6`).
 
@@ -121,15 +123,27 @@ WHERE EXISTS (SELECT 1 FROM kit."ProductionOrders" o WHERE o."PurchaseOrderId" =
 ```
 
 Then `GET /health` → 200, and optionally the regression suite against a copy (never production - it creates KPROOF
-data). It targets the API at `AMS_API_URL` (default `http://localhost:5280`) and the database named by `AMS_KPROOF_DB`
-(default `ams_modular`), in the `ams-modular-postgres` container (LOCAL) or on `localhost:5544` (CLOUD); set both to the
-copy, and give the copy the same `AMS_SEED_ADMIN_PASSWORD` / `AMS_ADMIN_*` credentials the suite reads:
+data and changes the global `Inventory.KitchenStoreManagedFrom` setting, which `run.mjs` puts back at the end). It targets
+the API at `AMS_API_URL` (default `http://localhost:5280`) and the database named by `AMS_KPROOF_DB` (default
+`ams_modular`), in the `ams-modular-postgres` container (LOCAL) or on `localhost:5544` (CLOUD). Steps (FIX-4 m9, V9):
+
+1. **Restore the copy as `ams_modular_<name>`** (for example `ams_modular_uatcopy`) - the suite's target guard refuses
+   any database not named `ams_modular` or `ams_modular_<name>`. In LOCAL mode the copy must live in the
+   `ams-modular-postgres` dev container (the suite runs `psql` there); in CLOUD mode on `localhost:5544`.
+2. **Seed the kproof users first** - a UAT or production copy has none: `scripts/cloud-seed-users.sh` (CLOUD) or
+   `node scripts/kproof/seed-users.mjs` (LOCAL), against an API instance pointed at the copy.
+3. Point an API instance at the copy (`ConnectionStrings__DefaultConnection`), give the suite the same
+   `AMS_SEED_ADMIN_PASSWORD` / `AMS_ADMIN_*` credentials, and **confirm the target by name** with `AMS_KPROOF_CONFIRM`
+   (it must equal `AMS_KPROOF_DB`, or the suite stops before any API call):
 
 ```bash
-AMS_API_URL=http://localhost:5281 AMS_KPROOF_DB=ams_modular_copy node scripts/kproof/proofs/run.mjs
+AMS_API_URL=http://localhost:5281 AMS_KPROOF_DB=ams_modular_uatcopy AMS_KPROOF_CONFIRM=ams_modular_uatcopy node scripts/kproof/proofs/run.mjs
 ```
 
 ## 5. Rollback = restore the backup
+
+**Everything written after the deploy is lost** - the restore brings back the pre-deploy database. Dump the current
+database first (FIX-4 m9), so those writes can still be read and re-entered by hand.
 
 The chain's migrations are not reversible: `SESplitRelease.Down()` throws `NotSupportedException` (the old single-column
 unique index can't be recreated once a plan has several live requests, and the dropped column can't hold several links),
@@ -137,6 +151,7 @@ and data backfills (seasons, stamps, history rows, shares, deactivated duplicate
 
 ```bash
 # API stopped
+pg_dump -h <host> -p <port> -U postgres -Fc -d ams_modular -f ams_modular_before_rollback_<date>.dump   # check size > 0
 dropdb -h <host> -p <port> -U postgres ams_modular
 createdb -h <host> -p <port> -U postgres ams_modular
 pg_restore -h <host> -p <port> -U postgres -d ams_modular --no-owner ams_modular_pre_kitchen_<date>.dump

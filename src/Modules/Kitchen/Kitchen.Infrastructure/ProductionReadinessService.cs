@@ -162,9 +162,10 @@ internal static class ProductionReadinessService
         Guid[] planLineIds = [.. waiting.Where(o => o.PlanLineId is not null).Select(o => o.PlanLineId!.Value).Distinct()];
         var planOfLine = await db.ProductionPlanLines
             .Where(l => planLineIds.Contains(l.Id))
-            .Join(db.ProductionPlans, l => l.PlanId, p => p.Id, (l, p) => new { LineId = l.Id, PlanId = p.Id, p.CreatedAtUtc })
+            .Join(db.ProductionPlans, l => l.PlanId, p => p.Id, (l, p) => new { LineId = l.Id, PlanId = p.Id, p.CreatedAtUtc, p.PlanDate })
             .ToListAsync(ct);
         var planByLine = planOfLine.ToDictionary(x => x.LineId, x => x.PlanId);
+        var planDates = planOfLine.GroupBy(x => x.PlanId).ToDictionary(g => g.Key, g => g.First().PlanDate);
         List<Guid?> groupOrder =
         [
             .. planOfLine.GroupBy(x => x.PlanId).Select(g => g.First()).OrderBy(x => x.CreatedAtUtc).ThenBy(x => x.PlanId).Select(x => (Guid?)x.PlanId),
@@ -181,7 +182,9 @@ internal static class ProductionReadinessService
                 continue;
             }
 
-            KitchenFreeStockSnapshot free = await KitchenFreeStock.ReadAsync(db, kitchenId, [.. group.Select(o => o.Id)], today, ct);
+            // FIX-4 (M2): a plan group is checked on max(today, its plan date); the manual group on today.
+            DateOnly asOf = KitchenFreeStock.AsOfFor(today, planId is { } pid ? planDates[pid] : (DateOnly?)null);
+            KitchenFreeStockSnapshot free = await KitchenFreeStock.ReadAsync(db, kitchenId, [.. group.Select(o => o.Id)], asOf, ct);
             if (!StockCovers(group, madeReady, linesByOrder, free))
             {
                 continue;

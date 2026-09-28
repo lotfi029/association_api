@@ -23,7 +23,7 @@ internal sealed class CancelStockReceiptValidator : AbstractValidator<CancelStoc
     }
 }
 
-/// <summary>Inventory.Receipts.Cancel. FR-RCV-006: only where the full received quantity of
+/// <summary>Inventory.Receipts.Cancel. A Draft is cancelled with no stock or PO movement (FIX-4, M1). A Confirmed one, FR-RCV-006: only where the full received quantity of
 /// every line this receipt created is still present in the warehouse - checked against
 /// <see cref="StockTransaction"/>, not <see cref="StockReceiptItem"/>, since the transaction rows
 /// are the exact <c>(ProductId, WarehouseId, BatchId, Quantity)</c> truth of what confirmation
@@ -44,6 +44,14 @@ internal sealed class CancelStockReceiptHandler(InventoryDbContext db, IWarehous
         if (scope.IsFailure)
         {
             return Result.Failure(scope.Error);
+        }
+
+        // FIX-4 (M1): a Draft moved no stock and counted nothing on its PO - cancelling it is a status change only.
+        if (receipt.Status == ReceiptStatus.Draft)
+        {
+            receipt.Cancel(Guid.Parse(currentUser.UserId!), command.Reason);
+            await db.SaveChangesAsync(ct);
+            return Result.Success();
         }
 
         if (receipt.Status != ReceiptStatus.Confirmed)

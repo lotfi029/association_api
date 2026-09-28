@@ -12,7 +12,7 @@ namespace Kitchen.Infrastructure.Production;
 /// (<c>request-materials</c>) - one computation, one request shape.
 /// <para>
 /// <b>Still needed</b>, per product: the orders' own lines (<c>ActualQty</c>) minus the kitchen's free stock
-/// (<see cref="KitchenFreeStock"/> - FIX-1 A4's one rule: not expired as of today, minus what Ready orders outside this set
+/// (<see cref="KitchenFreeStock"/> - FIX-1 A4's one rule: not expired as of max(today, plan date) (FIX-4 M2), minus what Ready orders outside this set
 /// reserve), minus what is in
 /// transit to the kitchen (Pending deliveries), minus the unissued remainder of the orders' own open linked
 /// requests (the release's Initial request still to be issued). Never negative.
@@ -32,7 +32,13 @@ internal static class TopUpService
         var need = lines.GroupBy(l => l.ProductId).ToDictionary(g => g.Key, g => g.Sum(l => l.ActualQty));
         Guid[] productIds = [.. need.Keys];
 
-        KitchenFreeStockSnapshot free = await KitchenFreeStock.ReadAsync(db, kitchenId, orderIds, today, ct);
+        // FIX-4 (M2): the orders' plan date (the latest, when several) sets the expiry cut-off; manual orders use today.
+        DateOnly? planDate = await db.ProductionOrders
+            .Where(o => orderIds.Contains(o.Id) && o.PlanLineId != null)
+            .Join(db.ProductionPlanLines, o => o.PlanLineId, l => (Guid?)l.Id, (o, l) => l.PlanId)
+            .Join(db.ProductionPlans, id => id, p => p.Id, (id, p) => (DateOnly?)p.PlanDate)
+            .MaxAsync(ct);
+        KitchenFreeStockSnapshot free = await KitchenFreeStock.ReadAsync(db, kitchenId, orderIds, KitchenFreeStock.AsOfFor(today, planDate), ct);
 
         IQueryable<Guid> pendingDeliveries = db.KitchenDeliveries
             .Where(d => d.KitchenId == kitchenId && d.Status == KitchenDeliveryStatus.Pending)

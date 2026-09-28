@@ -17,6 +17,7 @@ internal static class PurchaseOrderErrors
 
     // FIX-1
     public static readonly Error NotPartiallyReceived = Error.Conflict("PurchaseOrder.NotPartiallyReceived", "Only a partially received purchase order can be closed short.");
+    public static readonly Error HasDraftReceipts = Error.Conflict("PurchaseOrder.HasDraftReceipts", "A draft receipt is linked to this purchase order; confirm or cancel it first.");
     public static readonly Error ClosedShortLocked = Error.Conflict("PurchaseOrder.ClosedShortLocked", "The purchase order was closed short; its receipts can no longer be cancelled.");
     public static readonly Error KitchenRaisedWarehouseLocked = Error.Conflict("PurchaseOrder.KitchenRaisedWarehouseLocked", "A purchase order raised by the kitchen cannot move to another warehouse.");
 }

@@ -119,14 +119,17 @@ public sealed record GetProductionReportQuery(Guid OrderId) : IQuery<ProductionR
 
 /// <summary>R1 plan-level: one row per order, and the same money/cost/quantity sections summed.</summary>
 /// <summary>FIX-2 (B2): each row carries its order's share of the purchase order; the plan totals count each purchase
-/// order once, so the rows add up to them.</summary>
+/// order once, so the rows add up to them. FIX-4 (m4): <c>WholePurchaseOrder</c> - the row shows the whole PO (its PO has
+/// no share rows at all, pre-FIX-2 data).</summary>
 public sealed record ProductionPlanReportRow(
     Guid OrderId, string OrderNumber, string MealNameAr, string Status, int ServingsRequested, decimal? ServingsProduced,
-    decimal? ValuedCost, decimal? EstimatedFullCost, decimal? MoneyEstimated, decimal? MoneyActual, decimal? MoneyStillNeeded);
+    decimal? ValuedCost, decimal? EstimatedFullCost, decimal? MoneyEstimated, decimal? MoneyActual, decimal? MoneyStillNeeded,
+    bool WholePurchaseOrder = false);
 
 public sealed record ProductionPlanReport(
     Guid PlanId, string PlanNumber, string KitchenNameAr, string? SeasonNameAr, DateOnly PlanDate, string Status, bool IsFinal,
     IReadOnlyList<ProductionPlanReportRow> Orders, int ServingsRequested, decimal ServingsProduced, decimal Distributed, decimal Wasted,
-    decimal? ValuedCost, decimal? EstimatedFullCost, decimal? MoneyEstimated, decimal? MoneyActual, decimal? MoneyStillNeeded);
+    decimal? ValuedCost, decimal? EstimatedFullCost, decimal? MoneyEstimated, decimal? MoneyActual, decimal? MoneyStillNeeded,
+    bool WholePurchaseOrder = false);
 
 public sealed record GetProductionPlanReportQuery(Guid PlanId) : IQuery<ProductionPlanReport>;
