@@ -28,7 +28,7 @@ internal sealed class ReleaseProductionPlanValidator : AbstractValidator<Release
 /// </summary>
 internal sealed class ReleaseProductionPlanHandler(
     KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStoreStockReader stores, IProductDirectory products,
-    IWarehouseDirectory warehouses, TimeProvider timeProvider)
+    IWarehouseDirectory warehouses, IPurchaseOrderDirectory purchaseOrders, TimeProvider timeProvider)
     : ICommandHandler<ReleaseProductionPlanCommand, ReleasePlanResult>
 {
     public async Task<Result<ReleasePlanResult>> HandleAsync(ReleaseProductionPlanCommand command, CancellationToken ct = default)
@@ -51,7 +51,7 @@ internal sealed class ReleaseProductionPlanHandler(
             return Result.Failure<ReleasePlanResult>(season.Error);
         }
 
-        var service = new PlanReleaseService(db, kitchenContext, stores, products, warehouses, timeProvider);
+        var service = new PlanReleaseService(db, kitchenContext, stores, products, warehouses, purchaseOrders, timeProvider);
         Result<ReleaseOutcome> released = await service.ReleaseAsync(plan, command.StoreWarehouseId, PurchaseSources.KitchenPlanRelease, ct);
         if (released.IsFailure)
         {

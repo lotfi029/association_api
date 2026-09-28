@@ -40,7 +40,7 @@ internal sealed class CreateProductionRequestValidator : AbstractValidator<Creat
 /// </summary>
 internal sealed class CreateProductionRequestHandler(
     KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStoreStockReader stores, IProductDirectory products,
-    IWarehouseDirectory warehouses, ISupplierDirectory suppliers, TimeProvider timeProvider)
+    IWarehouseDirectory warehouses, ISupplierDirectory suppliers, IPurchaseOrderDirectory purchaseOrders, TimeProvider timeProvider)
     : ICommandHandler<CreateProductionRequestCommand, ProductionRequestResult>
 {
     public async Task<Result<ProductionRequestResult>> HandleAsync(CreateProductionRequestCommand command, CancellationToken ct = default)
@@ -80,7 +80,7 @@ internal sealed class CreateProductionRequestHandler(
         db.ProductionPlanLines.Add(ProductionPlanLine.Create(plan.Id, meal.Id, command.Servings));
         await db.SaveChangesAsync(ct);
 
-        var service = new PlanReleaseService(db, kitchenContext, stores, products, warehouses, timeProvider);
+        var service = new PlanReleaseService(db, kitchenContext, stores, products, warehouses, purchaseOrders, timeProvider);
         Result<ReleaseOutcome> released = await service.ReleaseAsync(plan, command.StoreWarehouseId, PurchaseSources.KitchenMealCheck, ct);
         if (released.IsFailure)
         {

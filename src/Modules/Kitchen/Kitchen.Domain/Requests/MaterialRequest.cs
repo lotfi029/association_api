@@ -14,13 +14,16 @@ internal sealed class MaterialRequest : Entity, IAuditable, ISeasonStamped
     {
     }
 
-    private MaterialRequest(string number, Guid kitchenId, DateOnly neededBy, Guid? sourcePlanId)
+    private MaterialRequest(
+        string number, Guid kitchenId, DateOnly neededBy, Guid? sourcePlanId, MaterialRequestPurpose purpose, Guid? sourcePurchaseOrderId)
     {
         Number = number;
         KitchenId = kitchenId;
         NeededBy = neededBy;
         Status = MaterialRequestStatus.Draft;
         SourcePlanId = sourcePlanId;
+        Purpose = purpose;
+        SourcePurchaseOrderId = sourcePurchaseOrderId;
     }
 
     public string Number { get; private set; } = null!;
@@ -36,7 +39,16 @@ internal sealed class MaterialRequest : Entity, IAuditable, ISeasonStamped
     public string? RejectReason { get; private set; }
     public Guid? SourcePlanId { get; private set; }
 
-    public static MaterialRequest Create(string number, Guid kitchenId, DateOnly neededBy, Guid? sourcePlanId)
+    /// <summary>SE-A2 (F1): Manual for a hand-built request; a plan's requests say why they exist. At most
+    /// one live request per (plan, purpose, source PO) - the unique index.</summary>
+    public MaterialRequestPurpose Purpose { get; private set; } = MaterialRequestPurpose.Manual;
+
+    /// <summary>SE-A2 (F1): the purchase order a TopUp request delivers (bare Guid into inv).</summary>
+    public Guid? SourcePurchaseOrderId { get; private set; }
+
+    public static MaterialRequest Create(
+        string number, Guid kitchenId, DateOnly neededBy, Guid? sourcePlanId,
+        MaterialRequestPurpose purpose = MaterialRequestPurpose.Manual, Guid? sourcePurchaseOrderId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(number);
 
@@ -45,7 +57,7 @@ internal sealed class MaterialRequest : Entity, IAuditable, ISeasonStamped
             throw new ArgumentException("Kitchen id is required.", nameof(kitchenId));
         }
 
-        return new MaterialRequest(number, kitchenId, neededBy, sourcePlanId);
+        return new MaterialRequest(number, kitchenId, neededBy, sourcePlanId, purpose, sourcePurchaseOrderId);
     }
 
     public void UpdateHeader(DateOnly neededBy) => NeededBy = neededBy;

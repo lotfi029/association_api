@@ -8121,3 +8121,98 @@ Setup (Admin): kitchen «KPROOF-مطبخ الموسم 672590» with kproof.k4man
   instance stopped, **database kept**.
 - No test projects. Staged diff grepped for the values of `AMS_ADMIN_PASSWORD` and `AMS_SEED_ADMIN_PASSWORD` → 0 hits.
 - `docs/KITCHEN-ERD.md` (§0 legend, §1, new §2b, §6) and `docs/KITCHEN-TABLES.md` (legend, groups, new §S) updated.
+Chain: SE-A1 done @ 7c7854e; next = SE-A2
+
+## SE-A2 - request what exists + purchase what's missing, auto top-up, order status history (run locally on kw-a)
+
+Sources re-read: `KITCHEN-SEASONS-PROMPT.md` (SE-A2), `KITCHEN-SEASONS-PLAN.md` §3/§4 F6, owner corrections C4-C6.
+Backup (C5): `D:\Freelance\Association\backups\ams_modular_pre_SE-A2_2026-09-28.dump` (613,929 bytes). Migration
+`SESplitRelease` (Kitchen; Inventory's model unchanged - `has-pending-model-changes` clean for both): `MaterialRequests.
+Purpose` (+ backfill: 20 plan requests → Initial, 19 stay Manual) and `SourcePurchaseOrderId`; the live index widened
+under the same name; tables `ProductionOrderRequests` and `ProductionOrderStatusHistory` (+ insert-only triggers);
+`ProductionOrders.MaterialRequestId` copied, verified, dropped. `\dt kit.*` **27 → 29**.
+
+**C5 counts (psql):** non-null `ProductionOrders.MaterialRequestId` **before = 16**; `ProductionOrderRequests` rows
+**after = 16**; the column is gone (0 rows in `information_schema`). The migration itself raises and rolls back on a
+mismatch (a `DO` block compares the two counts before the drop). 55 synthetic history rows (`migrated`, one per order).
+The first apply attempt failed and rolled back cleanly (nothing applied, `Purpose` absent) because the patch script had
+turned `$$` into `$` - fixed in the migration, re-applied green; recorded in CLAUDE.md.
+
+### Coverage (C2) - the whole SE plan; SE-A2's own items are F1-F6 (+ C4-C6)
+
+| ID | Status |
+|---|---|
+| N1-N9, errors, permissions | done in SE-A1 |
+| F1 | done - `Purpose` {Manual, Initial, TopUp, ReRequest} + `SourcePurchaseOrderId`; live index = (plan, purpose, source PO), NULLS NOT DISTINCT, name kept |
+| F2 | done - `ProductionOrderRequests` (unique per pair, `IsActive` for superseded links) replaces `MaterialRequestId` (C5 above); readiness = all active links Issued/Closed + no Pending delivery + no open PO + stock covers |
+| §3 | done - the split release in the ONE `PlanReleaseService` (plan release and production requests alike); deviation: kitchen stock is counted net of Ready orders' reservation (below) |
+| F3 | done - `PurchaseOrderReceivedHandler` (Kitchen inbox): fully received → TopUp request (received, capped at the still-needed quantity), linked, orders AwaitingPurchase → AwaitingMaterials; partial → nothing; idempotent (proof 5) |
+| F4 | done - `request-materials` kept as the manual fallback (409 `Production.MaterialsStillMissing` while the store can't cover, else a TopUp) |
+| F5 | done - `docs/KITCHEN-SEPARATION-PLAN.md` D7/P13/P14 marked superseded, §5's row is the chosen behaviour; CLAUDE.md KS P13 bullet marked superseded |
+| F6 | done - `ProductionOrderStatusHistory`, insert-only (row trigger for UPDATE/DELETE, statement trigger for TRUNCATE - both verified refusing inside a rolled-back transaction), one domain-event handler, `bySystem` for readiness/top-up, one synthetic row per existing order |
+| F7-F9, R1, R2, `EstimatedUnitCost` | SE-A3 (later commit). The PO lines' `EstimatedUnitCost` (§3 step 4) lands with the E4 estimate in SE-A3 |
+| C4 | done - readiness groups per plan (oldest plan first, manual last) with R1's reservation; re-request by planId targets orders with no open linked request; R3 adoption kept; KW proofs 6/11/12/13 re-run below |
+| C6 | done - KS P13/P14 replaced; KS plan text (F5) and CLAUDE.md KS note updated |
+
+### Decisions taken (C1)
+
+- **Reservation in the release (deviation from "toRequest unchanged").** Found live: KW11's first SE-A2 run (tag
+  955174) stalled - plan D requested X1 8 (not 10) because the kitchen held 2 that a Ready order (KW6's) had reserved;
+  readiness, which does reserve, could then never make D Ready. Release availability (`KitchenAvailability`, new
+  `ReservedByReady` field) and the re-request shortfall now count kitchen stock net of Ready orders' lines. The stalled
+  run's KPROOF orders (KPO_000059/60, plans KPL_000038/39) are kept, still AwaitingMaterials. The re-run (tag 238904)
+  passed everything.
+- **DTOs:** `MaterialRequestId/Number` on the order summary/detail now name the latest ACTIVE linked request
+  (compatibility); the detail adds `requests` (every link: number, purpose, status, active).
+- **Fallback semantics:** `request-materials` 409s while the store can't cover everything the orders still need, rather
+  than raising a partial TopUp that would leave the orders waiting on stock nothing is bringing.
+- **Re-request purpose:** a re-request raises a `ReRequest` request; only another live ReRequest for the same plan blocks
+  it (was: any live request for the plan) - a live Initial for other orders no longer does.
+- **`GenerateShortageRequest`** (the old K9 flow) creates an `Initial` request; release reuses a live Initial request as KW did.
+
+### Blocked
+
+- None new. (SE-A1's N8 `IsActive`-guard item stands.)
+
+### Live proofs (tag 238904, kitchen «KPROOF-مطبخ», store KPROOF-KSTORE, mode Kitchen; KitchenManager)
+
+3. **Split release.** Meal (yield 10) A 2 / B 3 / C 1, plan ×100; kitchen holds A 60, store B 100, C nowhere. Release →
+   200 `KMR_000050` + `purchaseOrderId`. psql: request `KMR_000050 | Purpose 2 (Initial) | Status 2 (Submitted) | 30.000`
+   (B only); order `7 (AwaitingPurchase) | PO id matches`; link `KMR_000050 | active`; PO `PO_000006 | Draft | Source 3 |
+   C | 10.000` (missing only).
+4. **Top-up.** PO: supplier set, sent; a linked receipt C 4 → `PurchaseOrderReceived` (partial) processed → psql `0` top-up
+   requests, order still `7`. Receipt C 6 → fully received → psql TopUp `KMR_000051 | 3 (TopUp) | 2 (Submitted) | 10.000`,
+   order `4 (AwaitingMaterials)`; links `KMR_000050` + `KMR_000051`, both active. Initial issued and received → order
+   still `4` (TopUp open). TopUp issued and received → `KPO_000061 | 5 (Ready)` → produce 204 → plan `KPL_000040 | 3
+   (Closed)`. Order detail: `requests: [KMR_000050 Initial Issued, KMR_000051 TopUp Issued]`.
+- **F6 timeline** (psql, from → to, by a user?, note): `- → 1 t created`, `1 → 7 t purchase requested`, `7 → 4 f top-up
+  KMR_000051`, `4 → 5 f materials in`, `5 → 2 t` (produce) - system changes carry no employee.
+5. **Idempotent top-up.** The fully-received `PurchaseOrderReceived` outbox row re-queued (`processed_utc = null`, update
+   only) → re-processed; TopUp requests for the PO: before `1`, after `1`, outbox attempts `0`.
+- **F4 fallback.** A plan missing D → release (PO, no request); `request-materials` → **409 `Production.MaterialsStillMissing`**
+  with `lines` (D); the PO cancelled (`KPROOF: goods donated instead`), D 5 received into the store unlinked;
+  `request-materials` → 200 `KMR_000052` - psql `KMR_000052 | 3 (TopUp) | 2 | active`; history `7 → 4 t top-up KMR_000052`
+  (a user action this time).
+- **KW6 (cross-delivery), re-run.** A manual onion request issued, delivery pending; plan C (X1 2 / X2 1 / onion 0.1)
+  released → Initial `KMR_000054` = `1.000,2.000` (X2, X1 - onion covered by the in-transit delivery). C's delivery
+  received → order `4`; the onion delivery received → `5 (Ready)`.
+- **KW11 (R1), re-run.** Plans D (older) and E each need X1 10 → Initial `KMR_000055` / `KMR_000056`; both issued; E's
+  delivery received at 10% (reason) → `D 4 | E 4` (D's delivery still pending); D's delivery received → **`D 5 | E 4`**
+  (E sees the kitchen's X1 minus D's reserved 10).
+- **KW12 (R2), re-run.** A manual X2 5 request issued (pending); plan K (X2 5) released → no request, no links, `4`; the
+  pending delivery arrives empty (reason) → still `4`; re-request by `materialRequestId` (Issued, not Rejected) → **409
+  `Production.NotRejected`**; by `planId` → 200 `KMR_000058` - psql `KMR_000058 | 4 (ReRequest) | 2 | active`.
+- **KW13 (R3), re-run.** Draft plan orders with a `PlanLineId` in the dev DB: **3 → 4** after `generate-orders` **→ 3**
+  after release; the adopted order is linked to Initial `KMR_000059` (Submitted) and AwaitingMaterials; release again →
+  409 `Plan.NothingToGenerate`.
+
+### Gates
+
+- `dotnet build Ams.Modular.slnx -warnaserror` → Build succeeded; `dotnet format --verify-no-changes` → clean.
+- Catalog **159** (unchanged); role claims unchanged: Admin 159, Cook 25, Employee 3, HR 27, InventoryManager 77,
+  KitchenManager 43, Manager 7, Storekeeper 39.
+- `\dt kit.*` = **29**; inv = 28.
+- Fresh DB `ams_modular_se2_fresh`: six idempotent scripts, :5281, `/health` 200, forced change 204, catalog **159**, same
+  role counts, kit 29 / inv 28, both history triggers present; instance stopped, **database kept**.
+- No test projects. Staged diff grepped for the values of `AMS_ADMIN_PASSWORD` and `AMS_SEED_ADMIN_PASSWORD` → 0 hits.
+- `docs/KITCHEN-ERD.md`, `docs/KITCHEN-TABLES.md` (C8) and `docs/KITCHEN-SEPARATION-PLAN.md` (F5) updated.

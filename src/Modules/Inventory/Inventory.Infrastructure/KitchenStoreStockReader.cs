@@ -112,4 +112,11 @@ internal sealed class PurchaseOrderDirectory(InventoryDbContext db) : IPurchaseO
             .Select(p => new PurchaseOrderRef(p.Id, p.Number, p.Status.ToString(), p.WarehouseId))
             .ToListAsync(ct);
 #pragma warning restore AMS0002
+
+    /// <summary>Lines are not a watched type - no pragma needed.</summary>
+    public async Task<IReadOnlyList<PurchaseOrderLineRef>> GetLinesAsync(Guid purchaseOrderId, CancellationToken ct = default) =>
+        await db.PurchaseOrderLines.AsNoTracking()
+            .Where(l => l.PurchaseOrderId == purchaseOrderId)
+            .Select(l => new PurchaseOrderLineRef(l.ProductId, l.Quantity, l.ReceivedQuantity))
+            .ToListAsync(ct);
 }

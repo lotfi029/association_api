@@ -83,7 +83,7 @@ internal sealed class GenerateShortageRequestHandler(KitchenDbContext db, IKitch
         }
 
         string number = await DocumentNumbering.NextAsync(db, "kmr_number_seq", "KMR", 6, ct);
-        var request = MaterialRequest.Create(number, plan.KitchenId, plan.PlanDate, plan.Id);
+        var request = MaterialRequest.Create(number, plan.KitchenId, plan.PlanDate, plan.Id, MaterialRequestPurpose.Initial);
         db.MaterialRequests.Add(request);
 
         foreach ((Guid productId, decimal qty) in adjustedShortages)

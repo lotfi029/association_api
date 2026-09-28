@@ -3097,8 +3097,9 @@ Run locally on `kw-a`. Full proofs in PROGRESS `## KS-A1` / `## KS-A2`. D1-D8 ac
   line with `missing > 0` → no request, the orders go AwaitingPurchase with a PO id pre-assigned by Kitchen (stored on
   the orders and the plan), and `KitchenPurchaseRequested` (missing quantities only) goes on the outbox - Inventory's
   inbox handler creates the Draft PO with that id. Otherwise KW's behaviour. `request-materials` (P14) re-checks all
-  the plan's AwaitingPurchase orders together and uses the release's own closing step. **SE-A2 replaces this rule
-  (C6/F5)** - update this bullet then.
+  the plan's AwaitingPurchase orders together and uses the release's own closing step. **Superseded by SE-A2
+  (C6/F5): see `### SE corrections`** - the release now raises an Initial request for what the store has AND the PO
+  for what is missing; `request-materials` is only the manual fallback to the automatic top-up.
 - **`PlanReleaseService` is `new`-ed by its callers**, not registered: `AddModuleCqrs` registers handlers only.
 - **`KitchenAvailability` is the one availability computation** (endpoint, production request, release, P14):
   in kitchen = non-expired `KitchenStock` on the date; in transit = Pending deliveries; in store / main inventory =
@@ -3132,6 +3133,34 @@ Run locally on `kw-a`. Full proofs in PROGRESS `## SE-A1` (then SE-A2, SE-A3). E
   (both methods: stamping rows the caller already scoped / the caller's own kitchen's season id),
   `KitchenSeasonReader.GetAsync` (season names by ids for Inventory). Inventory non-handler list +
   `KitchenStoreStockReader.GetCloseStateAsync` (close check for a kitchen-scoped caller). Handler counts unchanged.
+
+- **SE-A2 - the release rule (§3), one place (`PlanReleaseService`):** `toRequest` = required − (kitchen stock net
+  of Ready orders' reservation) − in transit; `fromStore` = min(toRequest, what the kitchen's store holds net of open
+  requests); `missing` = toRequest − fromStore. fromStore > 0 → an **Initial** request, Submitted; missing > 0 →
+  `KitchenPurchaseRequested` (missing only); status AwaitingPurchase if anything is missing, else AwaitingMaterials
+  (Ready via readiness when nothing is to wait for). Every target is linked to the Initial request. KW's R3 adoption,
+  the live-Initial reuse and R6 are unchanged. **The reservation deviation:** KW/KS counted kitchen stock gross, so a
+  plan released while another order was Ready (holding the same product) asked for too little and could never go
+  Ready - found live (KW11 re-run). Release availability and the re-request shortfall now net the reservation out.
+- **Orders wait on links, not a column:** `ProductionOrderRequests` replaced `ProductionOrders.MaterialRequestId`
+  (values copied and verified in the migration before the drop). Readiness: all ACTIVE links Issued/Closed, no Pending
+  delivery, no open PO (`IPurchaseOrderDirectory`), stock covers the plan group (oldest plan first, manual last, R1
+  reservation kept). An active link to a Rejected request → MaterialsRejected; a re-request supersedes that link.
+  `IX_MaterialRequests_SourcePlanId_Live` kept its name (every 23505 catch still matches) but is now (plan, purpose,
+  source PO), NULLS NOT DISTINCT.
+- **Top-up idempotency:** `PurchaseOrderReceivedHandler` (Kitchen inbox) acts only on `IsFullyReceived`; an existing
+  TopUp for the PO (any status) makes a replay a no-op; the live index allows one live TopUp per PO (a concurrent
+  duplicate → 23505 → outbox retry → no-op). Quantities = received, capped at what the waiting orders still need
+  (`TopUpService.StillNeededAsync`, shared with the `request-materials` fallback, which 409s while anything is missing).
+- **Status history (F6):** every `ProductionOrder` status change goes through its private `ChangeStatus`, which raises
+  `ProductionOrderStatusChanged`; `ProductionOrderStatusHistoryHandler` is the one writer (dispatched in commands and
+  inbox handlers alike). Readiness and top-up changes are `bySystem` (no employee). The table is insert-only (trigger).
+- **The `$` pitfall in migration patch scripts:** JavaScript `String.replace(a, "string")` turns `$$` into `$` -
+  a plpgsql `DO $$ … $$` block patched that way arrives broken (seen in SE-A2, caught by the idempotent script
+  failing and rolling back). Patch with a replacer function (`replace(a, () => b)`).
+- **AMS0002 lists (SE-A2):** Kitchen non-handler list + `TopUpService` (both methods: system top-up / already-scoped
+  fallback, reads only the orders' own kitchen) and `PurchaseOrderReceivedHandler` (system inbox reaction).
+  `ProductionReadinessService`'s existing pragmas cover its rewrite. Handler counts unchanged.
 
 ## Commands
 

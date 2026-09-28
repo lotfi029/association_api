@@ -38,17 +38,18 @@ internal sealed class GetProductionOrdersHandler(
             orders = orders.Where(o => o.Status == status);
         }
 
-        // KW-A (K8): the request number is resolved per row; the status filter above already
-        // accepts the new statuses (AwaitingMaterials, Ready, MaterialsRejected).
-        IQueryable<Domain.Requests.MaterialRequest> requests = db.MaterialRequests.ApplyKitchenScope(kitchenContext);
+        // KW-A (K8), SE-A2 (F2): the latest active linked request per order, resolved in one query; the status
+        // filter above accepts every status (AwaitingMaterials, Ready, MaterialsRejected, AwaitingPurchase).
         List<ProductionOrderSummary> summaries = await orders
             .OrderByDescending(o => o.Number).ThenBy(o => o.Id)
             .Select(o => new ProductionOrderSummary(
                 o.Id, o.Number, o.KitchenId, o.MealId, o.Servings, o.ProductionDate, o.Status.ToString(),
-                o.MaterialRequestId,
-                requests.Where(r => r.Id == o.MaterialRequestId).Select(r => r.Number).FirstOrDefault(),
-                o.SponsorSupplierId, null, o.PurchaseOrderId, null))
+                null, null, o.SponsorSupplierId, null, o.PurchaseOrderId, null))
             .ToListAsync(ct);
+        var latest = (await OrderRequestLinks.ForOrdersAsync(db, kitchenContext, [.. summaries.Select(s => s.Id)], ct))
+            .Where(x => x.Link.IsActive)
+            .GroupBy(x => x.OrderId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.CreatedAtUtc).First().Link);
 
         // KS-A2 (P2/P14): sponsor names and purchase-order numbers, resolved server-side.
         Dictionary<Guid, string> sponsorNames = await Meals.Sponsors.NamesAsync(suppliers, summaries.Select(s => s.SponsorSupplierId), ct);
@@ -59,6 +60,8 @@ internal sealed class GetProductionOrdersHandler(
         {
             SponsorNameAr = Meals.Sponsors.Name(sponsorNames, s.SponsorSupplierId),
             PurchaseOrderNumber = s.PurchaseOrderId is { } po ? poNumbers.GetValueOrDefault(po) : null,
+            MaterialRequestId = latest.TryGetValue(s.Id, out LinkedRequestItem? link) ? link.Id : null,
+            MaterialRequestNumber = latest.TryGetValue(s.Id, out LinkedRequestItem? linked) ? linked.Number : null,
         })]);
     }
 }
@@ -92,16 +95,32 @@ internal sealed class GetProductionOrderHandler(
             .Select(b => (Guid?)b.Id)
             .FirstOrDefaultAsync(ct);
 
-        string? requestNumber = order.MaterialRequestId is { } requestId
-            ? await db.MaterialRequests.Where(r => r.Id == requestId).Select(r => r.Number).FirstOrDefaultAsync(ct)
-            : null;
+        List<(Guid OrderId, DateTime CreatedAtUtc, LinkedRequestItem Link)> linked = await OrderRequestLinks.ForOrdersAsync(db, kitchenContext, [order.Id], ct);
+        LinkedRequestItem? latest = linked.Where(x => x.Link.IsActive).OrderByDescending(x => x.CreatedAtUtc).Select(x => x.Link).FirstOrDefault();
 
         return Result.Success(new ProductionOrderDetail(
             order.Id, order.Number, order.KitchenId, order.MealId, order.PlanLineId, order.Servings, order.ProductionDate,
             order.Status.ToString(), order.TotalCost, order.ValuedQty, order.UnvaluedQty, lines, mealBatchId,
-            order.MaterialRequestId, requestNumber,
+            latest?.Id, latest?.Number,
             order.SponsorSupplierId, Meals.Sponsors.Name(await Meals.Sponsors.NamesAsync(suppliers, [order.SponsorSupplierId], ct), order.SponsorSupplierId),
             order.PurchaseOrderId,
-            order.PurchaseOrderId is { } poId ? (await purchaseOrders.GetAsync([poId], ct)).Select(p => p.Number).FirstOrDefault() : null));
+            order.PurchaseOrderId is { } poId ? (await purchaseOrders.GetAsync([poId], ct)).Select(p => p.Number).FirstOrDefault() : null,
+            [.. linked.OrderBy(x => x.CreatedAtUtc).Select(x => x.Link)]));
+    }
+}
+
+/// <summary>SE-A2 (F2): an order's linked requests (active and superseded), oldest first by link time.</summary>
+internal static class OrderRequestLinks
+{
+    public static async Task<List<(Guid OrderId, DateTime CreatedAtUtc, LinkedRequestItem Link)>> ForOrdersAsync(
+        KitchenDbContext db, IKitchenContext kitchenContext, IReadOnlyCollection<Guid> orderIds, CancellationToken ct)
+    {
+        var rows = await db.ProductionOrderRequests
+            .Where(l => orderIds.Contains(l.ProductionOrderId))
+            .Join(db.MaterialRequests.ApplyKitchenScope(kitchenContext), l => l.MaterialRequestId, r => r.Id,
+                (l, r) => new { l.ProductionOrderId, l.CreatedAtUtc, l.IsActive, r.Id, r.Number, r.Purpose, r.Status })
+            .ToListAsync(ct);
+        return [.. rows.Select(r => (r.ProductionOrderId, r.CreatedAtUtc,
+            new LinkedRequestItem(r.Id, r.Number, r.Purpose.ToString(), r.Status.ToString(), r.IsActive)))];
     }
 }

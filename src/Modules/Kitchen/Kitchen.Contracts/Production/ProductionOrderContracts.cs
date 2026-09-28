@@ -4,7 +4,13 @@ namespace Kitchen.Contracts.Production;
 
 public sealed record ProductionOrderLineDetail(Guid Id, Guid ProductId, decimal PlannedQty, decimal ActualQty);
 
-/// <summary>KW-A (K8): <see cref="MaterialRequestId"/>/<see cref="MaterialRequestNumber"/> appended.</summary>
+/// <summary>SE-A2 (F2): one material request an order is linked to. <see cref="Purpose"/> is Manual | Initial |
+/// TopUp | ReRequest; <see cref="IsActive"/> is false for a link superseded by a re-request.</summary>
+public sealed record LinkedRequestItem(Guid Id, string Number, string Purpose, string Status, bool IsActive);
+
+/// <summary>KW-A (K8): <see cref="MaterialRequestId"/>/<see cref="MaterialRequestNumber"/> appended. SE-A2: they
+/// now name the order's latest ACTIVE linked request (an order can wait on several - see the detail's
+/// <c>Requests</c>).</summary>
 public sealed record ProductionOrderSummary(
     Guid Id, string Number, Guid KitchenId, Guid MealId, int Servings, DateOnly? ProductionDate, string Status,
     Guid? MaterialRequestId = null, string? MaterialRequestNumber = null,
@@ -17,7 +23,8 @@ public sealed record ProductionOrderDetail(
     Guid Id, string Number, Guid KitchenId, Guid MealId, Guid? PlanLineId, int Servings, DateOnly? ProductionDate, string Status,
     decimal TotalCost, decimal ValuedQty, decimal UnvaluedQty, IReadOnlyList<ProductionOrderLineDetail> Lines, Guid? MealBatchId,
     Guid? MaterialRequestId = null, string? MaterialRequestNumber = null,
-    Guid? SponsorSupplierId = null, string? SponsorNameAr = null, Guid? PurchaseOrderId = null, string? PurchaseOrderNumber = null);
+    Guid? SponsorSupplierId = null, string? SponsorNameAr = null, Guid? PurchaseOrderId = null, string? PurchaseOrderNumber = null,
+    IReadOnlyList<LinkedRequestItem>? Requests = null);
 
 public sealed record GetProductionOrdersQuery(Guid? KitchenId, string? Status) : IQuery<IReadOnlyList<ProductionOrderSummary>>;
 

@@ -1,3 +1,4 @@
+using Kitchen.Domain.Enums;
 using Kitchen.Domain.Planning;
 using Kitchen.Domain.Requests;
 using Kitchen.Infrastructure;
@@ -15,11 +16,14 @@ internal sealed record ShortageRequest(MaterialRequest Request, IReadOnlyList<Ma
 /// adds the rows under its own kitchen scope check.</summary>
 internal static class ShortageRequestFactory
 {
+    /// <summary>SE-A2 (F1): <paramref name="purpose"/> Initial (release), TopUp (with its
+    /// <paramref name="sourcePurchaseOrderId"/>) or ReRequest.</summary>
     public static async Task<ShortageRequest> CreateAsync(
-        KitchenDbContext db, ProductionPlan plan, IReadOnlyList<(Guid ProductId, decimal Qty)> shortfall, bool submit, CancellationToken ct)
+        KitchenDbContext db, ProductionPlan plan, IReadOnlyList<(Guid ProductId, decimal Qty)> shortfall, bool submit,
+        MaterialRequestPurpose purpose, Guid? sourcePurchaseOrderId, CancellationToken ct)
     {
         string number = await DocumentNumbering.NextAsync(db, "kmr_number_seq", "KMR", 6, ct);
-        var request = MaterialRequest.Create(number, plan.KitchenId, plan.PlanDate, plan.Id);
+        var request = MaterialRequest.Create(number, plan.KitchenId, plan.PlanDate, plan.Id, purpose, sourcePurchaseOrderId);
         List<MaterialRequestLine> lines = [.. shortfall.Select(s => MaterialRequestLine.Create(request.Id, s.ProductId, s.Qty))];
 
         if (submit)

@@ -1,4 +1,5 @@
 using BuildingBlocks;
+using Kitchen.Domain.Enums;
 using Kitchen.Domain.Kitchens;
 using Kitchen.Domain.Requests;
 using Microsoft.EntityFrameworkCore;
@@ -32,9 +33,17 @@ internal sealed class MaterialRequestConfiguration : IEntityTypeConfiguration<Ma
         // Submitted(2)/PartiallyIssued(3) - at most one such request may ever point at the same
         // plan; GenerateShortageRequestHandler checks this in application code first and catches
         // the 23505 as a race backstop for the concurrent-click case.
-        builder.HasIndex(r => r.SourcePlanId, "IX_MaterialRequests_SourcePlanId_Live")
+        //
+        // SE-A2 (F1): widened to one live request per (plan, purpose, source PO) - a plan may now have an
+        // Initial request and a TopUp per purchase order (and a ReRequest) live together. Same name, so every
+        // 23505 catch site keeps matching it; NULLS NOT DISTINCT so a null source PO still collides.
+        builder.HasIndex(r => new { r.SourcePlanId, r.Purpose, r.SourcePurchaseOrderId }, "IX_MaterialRequests_SourcePlanId_Live")
             .IsUnique()
+            .AreNullsDistinct(false)
             .HasFilter("\"SourcePlanId\" IS NOT NULL AND \"Status\" IN (1,2,3)");
+
+        builder.Property(r => r.Purpose).HasConversion<byte>().HasDefaultValue(MaterialRequestPurpose.Manual).HasSentinel(MaterialRequestPurpose.Manual);
+        builder.HasIndex(r => r.SourcePurchaseOrderId);
 
         builder.Property<uint>("xmin").IsRowVersion();
     }

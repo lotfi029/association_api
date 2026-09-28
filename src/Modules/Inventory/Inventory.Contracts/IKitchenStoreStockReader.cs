@@ -42,6 +42,12 @@ public sealed record KitchenStoreRef(Guid WarehouseId, string Code, string NameA
 public interface IPurchaseOrderDirectory
 {
     Task<IReadOnlyList<PurchaseOrderRef>> GetAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
+
+    /// <summary>SE-A2 (F3): a purchase order's lines - what was ordered and what has been received - for the
+    /// kitchen's top-up request.</summary>
+    Task<IReadOnlyList<PurchaseOrderLineRef>> GetLinesAsync(Guid purchaseOrderId, CancellationToken ct = default);
 }
 
 public sealed record PurchaseOrderRef(Guid Id, string Number, string Status, Guid WarehouseId);
+
+public sealed record PurchaseOrderLineRef(Guid ProductId, decimal Quantity, decimal ReceivedQuantity);

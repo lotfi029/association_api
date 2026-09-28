@@ -1,3 +1,4 @@
+using Inventory.Contracts;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Production;
 using Kitchen.Domain.Requests;
@@ -6,50 +7,50 @@ using Microsoft.EntityFrameworkCore;
 namespace Kitchen.Infrastructure;
 
 /// <summary>
-/// KW-A (K5). Moves plan-released production orders between AwaitingMaterials, Ready and
-/// MaterialsRejected as their materials arrive, are rejected, or a request is closed short. One place,
-/// called from every handler that can change readiness: <c>ReceiveKitchenDelivery</c>,
-/// <c>CloseMaterialRequest</c>, <c>RejectMaterialRequest</c>, <c>MaterialsIssuedToKitchenHandler</c>,
-/// plus release and re-request for the no-request group.
+/// KW-A (K5), reworked by SE-A2 (F2). Moves released production orders between AwaitingMaterials, Ready and
+/// MaterialsRejected as their materials arrive, are rejected, or a request is closed short. One place, called
+/// from every handler that can change readiness: <c>ReceiveKitchenDelivery</c>, <c>CloseMaterialRequest</c>,
+/// <c>RejectMaterialRequest</c>, <c>MaterialsIssuedToKitchenHandler</c>, the release, re-request, the top-up
+/// (<c>PurchaseOrderReceivedHandler</c>) and its manual fallback.
 /// <para>
-/// <b>Location.</b> Infrastructure, beside <c>KitchenStockEngine</c>: <c>MaterialsIssuedToKitchenHandler</c>
-/// lives here, and <c>Kitchen.Application.csproj</c> references <c>Kitchen.Infrastructure.csproj</c> -
-/// never the reverse - so Application code can call this class but this class cannot live in
-/// Application and still be reachable from the inbox handler.
+/// <b>Location.</b> Infrastructure, beside <c>KitchenStockEngine</c>: the inbox handlers live here, and
+/// <c>Kitchen.Application.csproj</c> references <c>Kitchen.Infrastructure.csproj</c> - never the reverse.
 /// </para>
 /// <para>
-/// <b>Flush first.</b> Both entry points call <c>SaveChangesAsync</c> before reading, so the caller's
-/// pending changes (a delivery just marked Received, a request just rejected or closed) are visible to
-/// the queries below. Every caller runs inside <c>DomainEventDispatchDecorator</c> or
-/// <c>InboxDedupeDecorator</c>'s own transaction, so the flush commits nothing on its own. Domain
-/// events are dispatched once, after the handler returns; <c>Outbox().Enqueue</c> stages a single row
-/// that the first save inserts - a second save writes neither again. The audit interceptor writes one
-/// row per save for each changed <c>IAuditable</c> entity, so an entity changed both before and after
-/// the flush gets two audit rows (documented, accepted).
+/// <b>Flush first.</b> Both entry points call <c>SaveChangesAsync</c> before reading, so the caller's pending
+/// changes are visible. Every caller runs inside <c>DomainEventDispatchDecorator</c> or
+/// <c>InboxDedupeDecorator</c>'s own transaction, so the flush commits nothing on its own (R4, KW-A).
 /// </para>
 /// <para>
-/// <b>"Stock covers" (R1).</b> Available = kitchen stock with <c>Quantity &gt; 0</c> and expiry null or
-/// on/after today (the Produce definition), MINUS the summed lines of Ready orders outside the group
-/// being checked (a reservation), compared per product with the summed <c>ActualQty</c> of the group's
-/// AwaitingMaterials and Ready orders. Groups are the orders sharing one <c>MaterialRequestId</c>,
-/// checked oldest request first (<c>CreatedAtUtc</c>, then id), the no-request group last; a group made
-/// Ready earlier in the same pass is reserved for the later groups - so one stock never makes two
-/// plans Ready. S1: nothing is ever demoted from Ready here.
+/// <b>Readiness (SE-A2 F2).</b> An AwaitingMaterials order is a candidate when <b>all</b> its active
+/// <see cref="ProductionOrderRequest"/> links point at Issued or Closed requests with no Pending delivery,
+/// <b>and</b> its purchase order (if any) is no longer open (Draft/Sent/PartiallyReceived, read through
+/// <see cref="IPurchaseOrderDirectory"/>). An active link to a Rejected request makes the order
+/// MaterialsRejected (a re-request supersedes that link). Candidates are grouped <b>per plan</b>, oldest
+/// plan first (<c>CreatedAtUtc</c>, then id), manual orders last; a group becomes Ready together when kitchen
+/// stock covers it (C4).
 /// </para>
 /// <para>
-/// <b>AMS0002-exempt, per-method</b>: reads kitchen-scoped sets with no scope gate - every caller has
-/// already passed its own kitchen scope check (or is the system-authored inbox handler / Inventory's
-/// org-wide reject), the same shape as <c>KitchenStockEngine</c>. Kitchen's non-handler-helper list
-/// in CLAUDE.md names this class.
+/// <b>"Stock covers" (R1, unchanged).</b> Available = kitchen stock with <c>Quantity &gt; 0</c> and expiry null or
+/// on/after today, MINUS the summed lines of Ready orders outside the group (a reservation), compared per product
+/// with the group's summed <c>ActualQty</c>. A group made Ready earlier in the pass is reserved for later groups.
+/// S1: nothing is ever demoted from Ready here.
+/// </para>
+/// <para>
+/// <b>AMS0002-exempt, per-method</b>: reads kitchen-scoped sets with no scope gate - every caller has already
+/// passed its own kitchen scope check (or is a system-authored inbox handler / Inventory's org-wide reject), the
+/// same shape as <c>KitchenStockEngine</c>. Kitchen's non-handler-helper list in CLAUDE.md names this class.
 /// </para>
 /// </summary>
 internal static class ProductionReadinessService
 {
-    /// <summary>The request's own outcome: Rejected → its AwaitingMaterials orders become
-    /// MaterialsRejected; Issued or Closed → the kitchen pass decides Ready (it checks this request's
-    /// group in its proper order, with the reservation).</summary>
+    private static readonly string[] OpenPurchaseOrderStatuses = ["Draft", "Sent", "PartiallyReceived"];
+
+    /// <summary>The request's own outcome: Rejected → the AwaitingMaterials orders actively linked to it
+    /// become MaterialsRejected; Issued or Closed → the kitchen pass decides Ready.</summary>
 #pragma warning disable AMS0002 // readiness helper - every caller already scope-checked or is system-authored; see class doc comment
-    public static async Task RefreshForRequestAsync(KitchenDbContext db, Guid requestId, DateOnly today, CancellationToken ct)
+    public static async Task RefreshForRequestAsync(
+        KitchenDbContext db, IPurchaseOrderDirectory purchaseOrders, Guid requestId, DateOnly today, CancellationToken ct)
     {
         await db.SaveChangesAsync(ct);
 
@@ -61,8 +62,11 @@ internal static class ProductionReadinessService
 
         if (request.Status == MaterialRequestStatus.Rejected)
         {
+            IQueryable<Guid> linked = db.ProductionOrderRequests
+                .Where(l => l.MaterialRequestId == requestId && l.IsActive)
+                .Select(l => l.ProductionOrderId);
             List<ProductionOrder> waiting = await db.ProductionOrders
-                .Where(o => o.MaterialRequestId == requestId && o.Status == ProductionOrderStatus.AwaitingMaterials)
+                .Where(o => linked.Contains(o.Id) && o.Status == ProductionOrderStatus.AwaitingMaterials)
                 .ToListAsync(ct);
             foreach (ProductionOrder order in waiting)
             {
@@ -74,15 +78,15 @@ internal static class ProductionReadinessService
 
         if (request.Status is MaterialRequestStatus.Issued or MaterialRequestStatus.Closed)
         {
-            await RefreshForKitchenAsync(db, request.KitchenId, today, ct);
+            await RefreshForKitchenAsync(db, purchaseOrders, request.KitchenId, today, ct);
         }
     }
 #pragma warning restore AMS0002
 
-    /// <summary>Every request group among the kitchen's AwaitingMaterials orders, in R1's order; the
-    /// no-request group gets the stock check only.</summary>
+    /// <summary>Every plan group among the kitchen's AwaitingMaterials orders, in C4's order.</summary>
 #pragma warning disable AMS0002 // readiness helper - every caller already scope-checked or is system-authored; see class doc comment
-    public static async Task RefreshForKitchenAsync(KitchenDbContext db, Guid kitchenId, DateOnly today, CancellationToken ct)
+    public static async Task RefreshForKitchenAsync(
+        KitchenDbContext db, IPurchaseOrderDirectory purchaseOrders, Guid kitchenId, DateOnly today, CancellationToken ct)
     {
         await db.SaveChangesAsync(ct);
 
@@ -90,7 +94,53 @@ internal static class ProductionReadinessService
             .Where(o => o.KitchenId == kitchenId
                 && (o.Status == ProductionOrderStatus.AwaitingMaterials || o.Status == ProductionOrderStatus.Ready))
             .ToListAsync(ct);
-        if (!orders.Any(o => o.Status == ProductionOrderStatus.AwaitingMaterials))
+        List<ProductionOrder> waitingAll = [.. orders.Where(o => o.Status == ProductionOrderStatus.AwaitingMaterials)];
+        if (waitingAll.Count == 0)
+        {
+            return;
+        }
+
+        Guid[] waitingIds = [.. waitingAll.Select(o => o.Id)];
+        var links = await db.ProductionOrderRequests
+            .Where(l => waitingIds.Contains(l.ProductionOrderId) && l.IsActive)
+            .Select(l => new { l.ProductionOrderId, l.MaterialRequestId })
+            .ToListAsync(ct);
+        Guid[] requestIds = [.. links.Select(l => l.MaterialRequestId).Distinct()];
+        Dictionary<Guid, MaterialRequestStatus> requestStatus = await db.MaterialRequests
+            .Where(r => requestIds.Contains(r.Id))
+            .ToDictionaryAsync(r => r.Id, r => r.Status, ct);
+        HashSet<Guid> requestsWithPendingDelivery = [.. await db.KitchenDeliveries
+            .Where(d => d.RequestId != null && requestIds.Contains(d.RequestId.Value) && d.Status == KitchenDeliveryStatus.Pending)
+            .Select(d => d.RequestId!.Value)
+            .Distinct()
+            .ToListAsync(ct)];
+        ILookup<Guid, Guid> linksByOrder = links.ToLookup(l => l.ProductionOrderId, l => l.MaterialRequestId);
+
+        Guid[] purchaseOrderIds = [.. waitingAll.Where(o => o.PurchaseOrderId is not null).Select(o => o.PurchaseOrderId!.Value).Distinct()];
+        HashSet<Guid> openPurchaseOrders = purchaseOrderIds.Length == 0
+            ? []
+            : [.. (await purchaseOrders.GetAsync(purchaseOrderIds, ct)).Where(p => OpenPurchaseOrderStatuses.Contains(p.Status)).Select(p => p.Id)];
+
+        List<ProductionOrder> waiting = [];
+        foreach (ProductionOrder order in waitingAll)
+        {
+            if (linksByOrder[order.Id].Any(r => requestStatus.GetValueOrDefault(r) == MaterialRequestStatus.Rejected))
+            {
+                order.MarkMaterialsRejected();
+                continue;
+            }
+
+            bool materialsIn = linksByOrder[order.Id].All(r =>
+                requestStatus.GetValueOrDefault(r) is MaterialRequestStatus.Issued or MaterialRequestStatus.Closed
+                && !requestsWithPendingDelivery.Contains(r));
+            bool purchaseOpen = order.PurchaseOrderId is { } po && openPurchaseOrders.Contains(po);
+            if (materialsIn && !purchaseOpen)
+            {
+                waiting.Add(order);
+            }
+        }
+
+        if (waiting.Count == 0)
         {
             return;
         }
@@ -109,46 +159,29 @@ internal static class ProductionReadinessService
             .GroupBy(s => s.ProductId)
             .ToDictionary(g => g.Key, g => g.Sum(s => s.Quantity));
 
-        Guid[] requestIds = [.. orders.Where(o => o.MaterialRequestId is not null).Select(o => o.MaterialRequestId!.Value).Distinct()];
-        List<MaterialRequest> requests = await db.MaterialRequests.Where(r => requestIds.Contains(r.Id)).ToListAsync(ct);
-        HashSet<Guid> requestsWithPendingDelivery = [.. await db.KitchenDeliveries
-            .Where(d => d.RequestId != null && requestIds.Contains(d.RequestId.Value) && d.Status == KitchenDeliveryStatus.Pending)
-            .Select(d => d.RequestId!.Value)
-            .Distinct()
-            .ToListAsync(ct)];
-
-        // R1 group order: oldest request first, the no-request group last.
+        // C4 group order: per plan, oldest plan first; manual orders (no plan line) last.
+        Guid[] planLineIds = [.. waiting.Where(o => o.PlanLineId is not null).Select(o => o.PlanLineId!.Value).Distinct()];
+        var planOfLine = await db.ProductionPlanLines
+            .Where(l => planLineIds.Contains(l.Id))
+            .Join(db.ProductionPlans, l => l.PlanId, p => p.Id, (l, p) => new { LineId = l.Id, PlanId = p.Id, p.CreatedAtUtc })
+            .ToListAsync(ct);
+        var planByLine = planOfLine.ToDictionary(x => x.LineId, x => x.PlanId);
         List<Guid?> groupOrder =
         [
-            .. requests.OrderBy(r => r.CreatedAtUtc).ThenBy(r => r.Id).Select(r => (Guid?)r.Id),
+            .. planOfLine.GroupBy(x => x.PlanId).Select(g => g.First()).OrderBy(x => x.CreatedAtUtc).ThenBy(x => x.PlanId).Select(x => (Guid?)x.PlanId),
             null,
         ];
 
-        foreach (Guid? groupKey in groupOrder)
+        foreach (Guid? planId in groupOrder)
         {
-            List<ProductionOrder> group = [.. orders.Where(o => o.MaterialRequestId == groupKey)];
-            List<ProductionOrder> waiting = [.. group.Where(o => o.Status == ProductionOrderStatus.AwaitingMaterials)];
-            if (waiting.Count == 0)
+            List<ProductionOrder> group = [.. waiting.Where(o =>
+                (o.PlanLineId is { } line && planByLine.TryGetValue(line, out Guid p) ? p : (Guid?)null) == planId)];
+            if (group.Count == 0 || !StockCovers(group, orders, linesByOrder, available))
             {
                 continue;
             }
 
-            if (groupKey is { } requestId)
-            {
-                MaterialRequest request = requests.First(r => r.Id == requestId);
-                bool materialsIn = request.Status is MaterialRequestStatus.Issued or MaterialRequestStatus.Closed;
-                if (!materialsIn || requestsWithPendingDelivery.Contains(requestId))
-                {
-                    continue;
-                }
-            }
-
-            if (!StockCovers(group, orders, linesByOrder, available))
-            {
-                continue;
-            }
-
-            foreach (ProductionOrder order in waiting)
+            foreach (ProductionOrder order in group)
             {
                 order.MarkReady();
             }

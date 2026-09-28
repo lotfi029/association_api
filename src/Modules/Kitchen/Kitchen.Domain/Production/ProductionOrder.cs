@@ -51,10 +51,6 @@ internal sealed class ProductionOrder : Entity, IAuditable, ISeasonStamped
     public decimal ValuedQty { get; private set; }
     public decimal UnvaluedQty { get; private set; }
 
-    /// <summary>KW-A (K2): the material request this order is waiting on. Null for a manual order,
-    /// and for a plan order released with no shortfall (it waits on kitchen stock alone - the
-    /// "no-request group" of <c>ProductionReadinessService</c>).</summary>
-    public Guid? MaterialRequestId { get; private set; }
 
     /// <summary>KS-A2 (P2): copied from the meal when the order is created (plan release, manual,
     /// production request), overridable on create and while the order is open.</summary>
@@ -79,8 +75,8 @@ internal sealed class ProductionOrder : Entity, IAuditable, ISeasonStamped
             return Result.Failure(ProductionErrors.NotDraft);
         }
 
-        Status = ProductionOrderStatus.AwaitingPurchase;
         PurchaseOrderId = purchaseOrderId;
+        ChangeStatus(ProductionOrderStatus.AwaitingPurchase, bySystem: false, "purchase requested");
         return Result.Success();
     }
 
@@ -106,7 +102,9 @@ internal sealed class ProductionOrder : Entity, IAuditable, ISeasonStamped
             throw new ArgumentOutOfRangeException(nameof(servings), "Servings must be positive.");
         }
 
-        return new ProductionOrder(number, kitchenId, mealId, planLineId, servings);
+        var order = new ProductionOrder(number, kitchenId, mealId, planLineId, servings);
+        order.AddDomainEvent(new ProductionOrderStatusChanged(order.Id, null, ProductionOrderStatus.Draft, BySystem: false, "created"));
+        return order;
     }
 
     public void UpdateServings(int servings)
@@ -121,21 +119,20 @@ internal sealed class ProductionOrder : Entity, IAuditable, ISeasonStamped
 
     /// <summary>D-KIT-19, widened by KW-A (K2): any open state - the handler checks
     /// <see cref="IsOpen"/> before calling (nothing has moved stock before Produce).</summary>
-    public void Cancel() => Status = ProductionOrderStatus.Cancelled;
+    public void Cancel() => ChangeStatus(ProductionOrderStatus.Cancelled, bySystem: false, null);
 
-    /// <summary>KW-A (K4): a Draft order released from its plan waits for materials.
-    /// <paramref name="materialRequestId"/> is null when the plan had no shortfall to request -
-    /// the order then waits on kitchen stock alone.</summary>
-    public Result AwaitMaterials(Guid? materialRequestId)
+    /// <summary>KW-A (K4): a Draft order released from its plan waits for materials. SE-A2 (F2): the
+    /// requests it waits on are <see cref="ProductionOrderRequest"/> links the caller adds - none when the
+    /// kitchen already holds (or has in transit) everything. Also from AwaitingPurchase once the purchase is in
+    /// (the top-up, <paramref name="bySystem"/> true, or the manual fallback).</summary>
+    public Result AwaitMaterials(bool bySystem = false, string? note = null)
     {
-        // KS-A2 (P14): also from AwaitingPurchase - once the purchase is in, the materials are requested.
         if (Status is not (ProductionOrderStatus.Draft or ProductionOrderStatus.AwaitingPurchase))
         {
             return Result.Failure(ProductionErrors.NotDraft);
         }
 
-        Status = ProductionOrderStatus.AwaitingMaterials;
-        MaterialRequestId = materialRequestId;
+        ChangeStatus(ProductionOrderStatus.AwaitingMaterials, bySystem, note);
         return Result.Success();
     }
 
@@ -147,7 +144,7 @@ internal sealed class ProductionOrder : Entity, IAuditable, ISeasonStamped
             return Result.Failure(ProductionErrors.NotAwaitingMaterials);
         }
 
-        Status = ProductionOrderStatus.Ready;
+        ChangeStatus(ProductionOrderStatus.Ready, bySystem: true, "materials in");
         return Result.Success();
     }
 
@@ -160,24 +157,21 @@ internal sealed class ProductionOrder : Entity, IAuditable, ISeasonStamped
             return Result.Failure(ProductionErrors.NotAwaitingMaterials);
         }
 
-        Status = ProductionOrderStatus.MaterialsRejected;
+        ChangeStatus(ProductionOrderStatus.MaterialsRejected, bySystem: true, "request rejected");
         return Result.Success();
     }
 
-    /// <summary>KW-A (K6, R2): re-request - from <see cref="ProductionOrderStatus.MaterialsRejected"/>,
-    /// or from <see cref="ProductionOrderStatus.AwaitingMaterials"/> with no request (an order that
-    /// was waiting on another plan's in-transit delivery).</summary>
-    public Result ReawaitMaterials(Guid? materialRequestId)
+    /// <summary>KW-A (K6, R2), SE-A2: re-request - from <see cref="ProductionOrderStatus.MaterialsRejected"/>, or
+    /// from <see cref="ProductionOrderStatus.AwaitingMaterials"/> when the order has no open linked request
+    /// (the caller checks that; an AwaitingMaterials order stays AwaitingMaterials, still recorded).</summary>
+    public Result ReawaitMaterials()
     {
-        bool allowed = Status == ProductionOrderStatus.MaterialsRejected
-            || Status == ProductionOrderStatus.AwaitingMaterials && MaterialRequestId is null;
-        if (!allowed)
+        if (Status is not (ProductionOrderStatus.MaterialsRejected or ProductionOrderStatus.AwaitingMaterials))
         {
             return Result.Failure(ProductionErrors.NotRejected);
         }
 
-        Status = ProductionOrderStatus.AwaitingMaterials;
-        MaterialRequestId = materialRequestId;
+        ChangeStatus(ProductionOrderStatus.AwaitingMaterials, bySystem: false, "re-requested");
         return Result.Success();
     }
 
@@ -187,11 +181,20 @@ internal sealed class ProductionOrder : Entity, IAuditable, ISeasonStamped
     public void Produce(DateOnly productionDate, decimal totalCost, decimal valuedQty, decimal unvaluedQty)
     {
         ProductionDate = productionDate;
-        Status = ProductionOrderStatus.Produced;
+        ChangeStatus(ProductionOrderStatus.Produced, bySystem: false, null);
         TotalCost = totalCost;
         ValuedQty = valuedQty;
         UnvaluedQty = unvaluedQty;
     }
 
     public void MarkLinesChanged() => Touch();
+
+    /// <summary>SE-A2 (F6): every status change goes through here and raises
+    /// <see cref="ProductionOrderStatusChanged"/> - the history row is written by its one handler.</summary>
+    private void ChangeStatus(ProductionOrderStatus to, bool bySystem, string? note)
+    {
+        ProductionOrderStatus from = Status;
+        Status = to;
+        AddDomainEvent(new ProductionOrderStatusChanged(Id, from, to, bySystem, note));
+    }
 }

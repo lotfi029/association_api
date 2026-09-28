@@ -38,6 +38,7 @@ internal static class KitchenAvailability
             .GroupBy(s => s.ProductId)
             .ToDictionary(g => g.Key, g => g.Sum(s => s.Quantity));
         Dictionary<Guid, decimal> inTransit = await PlanShortageCalculator.InTransitAsync(db, kitchenContext, kitchenId, ct);
+        Dictionary<Guid, decimal> reserved = await PlanShortageCalculator.ReservedByReadyAsync(db, kitchenContext, kitchenId, ct);
         var store = (await stores.GetAsync(kitchenId, productIds, date, ct)).ToDictionary(s => s.ProductId);
         var refs = (await products.GetAsync(productIds, ct)).ToDictionary(p => p.Id);
 
@@ -48,12 +49,14 @@ internal static class KitchenAvailability
                 decimal need = required[p];
                 decimal kitchen = inKitchen.GetValueOrDefault(p);
                 decimal transit = inTransit.GetValueOrDefault(p);
-                decimal toRequest = Math.Max(0, need - kitchen - transit);
+                // SE-A2: kitchen stock counts net of what Ready orders already hold (R1's reservation).
+                decimal held = reserved.GetValueOrDefault(p);
+                decimal toRequest = Math.Max(0, need - Math.Max(0, kitchen - held) - transit);
                 decimal inStore = store.TryGetValue(p, out KitchenStoreStockRef? s) ? s.InKitchenStores : 0;
                 ProductRef? product = refs.GetValueOrDefault(p);
                 return new IngredientAvailability(
                     p, product?.NameAr ?? string.Empty, product?.UnitNameAr, need, kitchen, transit, toRequest, inStore,
-                    Math.Max(0, toRequest - inStore), s?.InMainInventory ?? 0);
+                    Math.Max(0, toRequest - inStore), s?.InMainInventory ?? 0, held);
             })
             .OrderBy(l => l.ProductNameAr, StringComparer.Ordinal),
         ];

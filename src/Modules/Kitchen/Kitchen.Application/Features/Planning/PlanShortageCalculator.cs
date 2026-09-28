@@ -88,14 +88,33 @@ internal static class PlanShortageCalculator
     {
         IReadOnlyList<ProductionPlanRequirementItem> requirements = await RequirementsAsync(db, kitchenContext, plan, lineIds, ct);
         Dictionary<Guid, decimal> inTransit = await InTransitAsync(db, kitchenContext, plan.KitchenId, ct);
+        Dictionary<Guid, decimal> reserved = await ReservedByReadyAsync(db, kitchenContext, plan.KitchenId, ct);
 
+        // SE-A2: kitchen stock counts net of what Ready orders already hold (R1's reservation) - otherwise a
+        // re-request asks for too little and readiness, which does reserve, never makes the order Ready.
         return
         [
             .. requirements
-                .Where(r => r.ShortfallQty > 0)
-                .Select(r => (r.ProductId, Qty: r.ShortfallQty - (inTransit.TryGetValue(r.ProductId, out decimal qty) ? qty : 0)))
+                .Select(r => (r.ProductId, Qty: r.RequiredQty
+                    - Math.Max(0, r.AvailableQty - reserved.GetValueOrDefault(r.ProductId))
+                    - inTransit.GetValueOrDefault(r.ProductId)))
                 .Where(s => s.Qty > 0),
         ];
+    }
+
+    /// <summary>SE-A2: R1's reservation as quantities - the summed lines of the kitchen's Ready orders
+    /// (stock they will consume at Produce). Read through <c>ApplyKitchenScope</c>; callers passed the scope.</summary>
+    public static async Task<Dictionary<Guid, decimal>> ReservedByReadyAsync(
+        KitchenDbContext db, IKitchenContext kitchenContext, Guid kitchenId, CancellationToken ct)
+    {
+        IQueryable<Guid> ready = db.ProductionOrders.ApplyKitchenScope(kitchenContext)
+            .Where(o => o.KitchenId == kitchenId && o.Status == ProductionOrderStatus.Ready)
+            .Select(o => o.Id);
+        return await db.ProductionOrderLines
+            .Where(l => ready.Contains(l.OrderId))
+            .GroupBy(l => l.ProductId)
+            .Select(g => new { ProductId = g.Key, Qty = g.Sum(l => l.ActualQty) })
+            .ToDictionaryAsync(x => x.ProductId, x => x.Qty, ct);
     }
 
     /// <summary>KFIX-1/F4: quantities already issued into a Pending (not yet Received)

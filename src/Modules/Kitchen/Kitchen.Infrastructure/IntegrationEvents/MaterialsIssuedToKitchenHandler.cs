@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Events;
+using Inventory.Contracts;
 using Kitchen.Contracts.Events;
 using Kitchen.Domain.Deliveries;
 using Kitchen.Domain.Enums;
@@ -35,7 +36,7 @@ namespace Kitchen.Infrastructure.IntegrationEvents;
 /// (<c>KitchenScopeExtensions</c>, <c>KitchenRequestReader</c>, this class).
 /// </para>
 /// </summary>
-internal sealed class MaterialsIssuedToKitchenHandler(KitchenDbContext db, TimeProvider timeProvider)
+internal sealed class MaterialsIssuedToKitchenHandler(KitchenDbContext db, TimeProvider timeProvider, IPurchaseOrderDirectory purchaseOrders)
     : IIntegrationEventHandler<MaterialsIssuedToKitchen>
 {
 #pragma warning disable AMS0002 // system-authored reaction to an already-gated event, not a caller-driven request - see class doc comment above
@@ -100,7 +101,7 @@ internal sealed class MaterialsIssuedToKitchenHandler(KitchenDbContext db, TimeP
 
             // KW-A (K5): cheap - the delivery just created is still Pending, so this can only
             // record a rejection, never make an order Ready (that waits for the kitchen's receive).
-            await ProductionReadinessService.RefreshForRequestAsync(db, request.Id, OrganizationCalendar.Today(timeProvider), ct);
+            await ProductionReadinessService.RefreshForRequestAsync(db, purchaseOrders, request.Id, OrganizationCalendar.Today(timeProvider), ct);
         }
     }
 #pragma warning restore AMS0002

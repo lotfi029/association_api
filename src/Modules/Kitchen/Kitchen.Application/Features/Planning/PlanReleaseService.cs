@@ -26,26 +26,32 @@ internal static class PurchaseSources
     public const string KitchenPlanRelease = "KitchenPlanRelease";
 }
 
-/// <summary>What a release did: the target orders, the request (reused or new), the purchase order raised
-/// instead (P13), and the availability snapshot the decision used (empty when a live request was reused).</summary>
+/// <summary>What a release did: the target orders, the Initial request (reused or new), the purchase order
+/// raised for what is missing, and the availability snapshot the split used (empty when a live Initial
+/// request was reused).</summary>
 internal sealed record ReleaseOutcome(
     IReadOnlyList<ProductionOrder> Orders, MaterialRequest? Request, Guid? PurchaseOrderId, IReadOnlyList<IngredientAvailability> Lines);
 
 /// <summary>
-/// KS-A2 (P12/P13): the ONE release step, extracted from KW-A's <c>ReleaseProductionPlanHandler</c> and
-/// shared by it and the quick production request (P12) - there is no second pipeline. KW's steps are kept
-/// as they were: R3 (Draft plan orders are adopted), the live-request reuse, R6 (23505 on
-/// <c>IX_MaterialRequests_SourcePlanId_Live</c> returns at once with no further command), and R1 via
-/// <see cref="ProductionReadinessService"/>. P13 adds one branch where KW created the shortfall request:
-/// the shortfall is checked against the kitchen's store (<see cref="KitchenAvailability"/>, P5/P6) and, when
-/// any line is still missing, NO request is created - the orders become AwaitingPurchase with a
-/// pre-assigned purchase-order id (stored on the orders and the plan) and <see cref="KitchenPurchaseRequested"/>
-/// (the missing quantities only) goes on the outbox; Inventory creates the PO with that id (P10). The
-/// caller has already scope-checked the plan's kitchen (writable).
+/// The ONE release step, shared by plan release and the quick production request (KS-A2 P12) - there is no
+/// second pipeline. KW's steps are kept: R3 (Draft plan orders are adopted), the live-request reuse, R6 (23505
+/// on <c>IX_MaterialRequests_SourcePlanId_Live</c> returns at once with no further command), R1 via
+/// <see cref="ProductionReadinessService"/>.
+/// <para>
+/// <b>SE-A2 release rule (§3, replaces KS D7/P13).</b> For the targets' requirement (P6 availability):
+/// <c>toRequest</c> = required − kitchen stock − in transit; <c>fromStore</c> = min(toRequest, what the
+/// kitchen's store holds net of open requests); <c>missing</c> = toRequest − fromStore. Any
+/// <c>fromStore &gt; 0</c> → an <b>Initial</b> request for those quantities, created and Submitted. Any
+/// <c>missing &gt; 0</c> → <see cref="KitchenPurchaseRequested"/> for the missing quantities, with a pre-assigned
+/// PO id stored on the orders and the plan. Status: missing → AwaitingPurchase; otherwise a request →
+/// AwaitingMaterials; otherwise AwaitingMaterials with nothing to wait on, then the readiness pass (Ready when
+/// covered). Every target is linked to the Initial request (<see cref="ProductionOrderRequest"/>), whatever
+/// its status. The caller has already scope-checked the plan's kitchen (writable) and its season.
+/// </para>
 /// </summary>
 internal sealed class PlanReleaseService(
     KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStoreStockReader stores, IProductDirectory products,
-    IWarehouseDirectory warehouses, TimeProvider timeProvider)
+    IWarehouseDirectory warehouses, IPurchaseOrderDirectory purchaseOrders, TimeProvider timeProvider)
 {
     public async Task<Result<ReleaseOutcome>> ReleaseAsync(
         ProductionPlan plan, Guid? storeWarehouseId, string purchaseSource, CancellationToken ct)
@@ -95,12 +101,15 @@ internal sealed class PlanReleaseService(
             targets.AddRange(batch.Value.Orders);
         }
 
+        // KW: a live Initial request already raised for this plan (the old generate-shortage-request) is
+        // reused - submitted if still Draft - rather than split again.
         MaterialRequest? request = await db.MaterialRequests.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(r =>
-            r.SourcePlanId == plan.Id
+            r.SourcePlanId == plan.Id && r.Purpose == MaterialRequestPurpose.Initial
             && (r.Status == MaterialRequestStatus.Draft || r.Status == MaterialRequestStatus.Submitted || r.Status == MaterialRequestStatus.PartiallyIssued),
             ct);
 
         IReadOnlyList<IngredientAvailability> availability = [];
+        Guid? purchaseOrderId = null;
         if (request is not null)
         {
             if (request.Status == MaterialRequestStatus.Draft)
@@ -118,29 +127,52 @@ internal sealed class PlanReleaseService(
         else
         {
             availability = await AvailabilityForAsync(plan, [.. targets.Select(o => o.PlanLineId!.Value)], ct);
-            if (availability.Any(l => l.Missing > 0))
+
+            List<IngredientAvailability> missing = [.. availability.Where(l => l.Missing > 0)];
+            Guid? store = null;
+            if (missing.Count > 0)
             {
-                // P13: something is missing even from the kitchen's store - raise a purchase, no request.
-                Result<Guid> purchase = await RaisePurchaseAsync(plan, targets, availability, storeWarehouseId, purchaseSource, ct);
-                return purchase.IsFailure
-                    ? Result.Failure<ReleaseOutcome>(purchase.Error)
-                    : Result.Success(new ReleaseOutcome(targets, null, purchase.Value, availability));
+                // Resolve the store before anything is written, so a StoreRequired 400 leaves nothing behind.
+                Result<Guid> resolved = await ResolveStoreAsync(plan.KitchenId, storeWarehouseId, ct);
+                if (resolved.IsFailure)
+                {
+                    return Result.Failure<ReleaseOutcome>(resolved.Error);
+                }
+
+                store = resolved.Value;
             }
 
-            List<(Guid ProductId, decimal Qty)> shortfall = [.. availability.Where(l => l.ToRequest > 0).Select(l => (l.ProductId, l.ToRequest))];
-            if (shortfall.Count > 0)
+            List<(Guid ProductId, decimal Qty)> fromStore = [.. availability
+                .Select(l => (l.ProductId, Qty: l.ToRequest - l.Missing))
+                .Where(x => x.Qty > 0)];
+            if (fromStore.Count > 0)
             {
-                ShortageRequest created = await ShortageRequestFactory.CreateAsync(db, plan, shortfall, submit: true, ct);
+                ShortageRequest created = await ShortageRequestFactory.CreateAsync(
+                    db, plan, fromStore, submit: true, MaterialRequestPurpose.Initial, sourcePurchaseOrderId: null, ct);
                 db.MaterialRequests.Add(created.Request);
                 db.MaterialRequestLines.AddRange(created.Lines);
                 request = created.Request;
             }
+
+            if (store is { } storeId)
+            {
+                purchaseOrderId = RaisePurchase(plan, targets, missing, storeId, purchaseSource);
+            }
         }
 
-        Result settled = await AwaitMaterialsAsync(plan.KitchenId, targets, request, ct);
+        foreach (ProductionOrder order in targets)
+        {
+            Result moved = purchaseOrderId is { } po ? order.AwaitPurchase(po) : order.AwaitMaterials(note: "released");
+            if (moved.IsFailure)
+            {
+                return Result.Failure<ReleaseOutcome>(moved.Error);
+            }
+        }
+
+        Result settled = await LinkAndSaveAsync(plan.KitchenId, targets, request, refreshReadiness: purchaseOrderId is null, ct);
         return settled.IsFailure
             ? Result.Failure<ReleaseOutcome>(settled.Error)
-            : Result.Success(new ReleaseOutcome(targets, request, null, availability));
+            : Result.Success(new ReleaseOutcome(targets, request, purchaseOrderId, availability));
     }
 
     /// <summary>P6 for the given plan lines, on the plan's own date.</summary>
@@ -151,17 +183,15 @@ internal sealed class PlanReleaseService(
         return await KitchenAvailability.ComputeAsync(db, kitchenContext, stores, products, plan.KitchenId, required, plan.PlanDate, ct);
     }
 
-    /// <summary>KW's closing step, unchanged: every target on the request (or on none), saved; R6 on the
-    /// live-request index; with no request, the kitchen's readiness is refreshed (Ready when covered).</summary>
-    public async Task<Result> AwaitMaterialsAsync(Guid kitchenId, IReadOnlyList<ProductionOrder> targets, MaterialRequest? request, CancellationToken ct)
+    /// <summary>KW's closing step, generalised to links: every target is linked to <paramref name="request"/>
+    /// (when there is one), saved; R6 on the live-request index; then, when asked, the kitchen's readiness is
+    /// refreshed (Ready when covered). The targets' statuses are already set by the caller.</summary>
+    public async Task<Result> LinkAndSaveAsync(
+        Guid kitchenId, IReadOnlyList<ProductionOrder> targets, MaterialRequest? request, bool refreshReadiness, CancellationToken ct)
     {
-        foreach (ProductionOrder order in targets)
+        if (request is not null)
         {
-            Result awaited = order.AwaitMaterials(request?.Id);
-            if (awaited.IsFailure)
-            {
-                return awaited;
-            }
+            db.ProductionOrderRequests.AddRange(targets.Select(o => ProductionOrderRequest.Create(o.Id, request.Id)));
         }
 
         try
@@ -175,44 +205,26 @@ internal sealed class PlanReleaseService(
             return Result.Failure(PlanErrors.ShortageRequestExists);
         }
 
-        if (request is null)
+        if (refreshReadiness)
         {
-            await ProductionReadinessService.RefreshForKitchenAsync(db, kitchenId, OrganizationCalendar.Today(timeProvider), ct);
+            await ProductionReadinessService.RefreshForKitchenAsync(db, purchaseOrders, kitchenId, OrganizationCalendar.Today(timeProvider), ct);
             await db.SaveChangesAsync(ct);
         }
 
         return Result.Success();
     }
 
-    private async Task<Result<Guid>> RaisePurchaseAsync(
-        ProductionPlan plan, IReadOnlyList<ProductionOrder> targets, IReadOnlyList<IngredientAvailability> availability,
-        Guid? storeWarehouseId, string purchaseSource, CancellationToken ct)
+    private Guid RaisePurchase(
+        ProductionPlan plan, IReadOnlyList<ProductionOrder> targets, IReadOnlyList<IngredientAvailability> missing, Guid storeId, string purchaseSource)
     {
-        Result<Guid> store = await ResolveStoreAsync(plan.KitchenId, storeWarehouseId, ct);
-        if (store.IsFailure)
-        {
-            return store;
-        }
-
         var purchaseOrderId = Guid.CreateVersion7();
-        foreach (ProductionOrder order in targets)
-        {
-            Result awaited = order.AwaitPurchase(purchaseOrderId);
-            if (awaited.IsFailure)
-            {
-                return Result.Failure<Guid>(awaited.Error);
-            }
-        }
-
         plan.LinkPurchaseOrder(purchaseOrderId);
         ProductionOrder? single = targets.Count == 1 ? targets[0] : null;
         db.Outbox().Enqueue(new KitchenPurchaseRequested(
-            Guid.CreateVersion7(), timeProvider.GetUtcNow(), purchaseOrderId, plan.KitchenId, store.Value, purchaseSource,
+            Guid.CreateVersion7(), timeProvider.GetUtcNow(), purchaseOrderId, plan.KitchenId, storeId, purchaseSource,
             single?.Id, plan.Id, single?.MealId, single?.Servings,
-            [.. availability.Where(l => l.Missing > 0).Select(l => new KitchenPurchaseRequestedLine(l.ProductId, l.Missing))]));
-
-        await db.SaveChangesAsync(ct);
-        return Result.Success(purchaseOrderId);
+            [.. missing.Select(l => new KitchenPurchaseRequestedLine(l.ProductId, l.Missing))]));
+        return purchaseOrderId;
     }
 
     /// <summary>P13: the chosen store must be one of the kitchen's active stores; with none chosen, the

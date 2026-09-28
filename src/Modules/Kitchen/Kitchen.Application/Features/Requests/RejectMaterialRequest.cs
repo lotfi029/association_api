@@ -1,6 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
+using Inventory.Contracts;
 using Kitchen.Contracts.Requests;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
@@ -28,7 +29,8 @@ internal sealed class RejectMaterialRequestValidator : AbstractValidator<RejectM
 /// be rejected, matching Cancel's own identical rule.
 /// </summary>
 #pragma warning disable AMS0002 // Inventory-staff action, deliberately unscoped by kitchen - see class doc comment above. Kitchen handler-class pragma 3/8.
-internal sealed class RejectMaterialRequestHandler(KitchenDbContext db, TimeProvider timeProvider) : ICommandHandler<RejectMaterialRequestCommand>
+internal sealed class RejectMaterialRequestHandler(KitchenDbContext db, TimeProvider timeProvider, IPurchaseOrderDirectory purchaseOrders)
+    : ICommandHandler<RejectMaterialRequestCommand>
 {
     public async Task<Result> HandleAsync(RejectMaterialRequestCommand command, CancellationToken ct = default)
     {
@@ -46,7 +48,7 @@ internal sealed class RejectMaterialRequestHandler(KitchenDbContext db, TimeProv
         request.Reject(command.Reason);
 
         // KW-A (K5): the request's AwaitingMaterials orders become MaterialsRejected.
-        await ProductionReadinessService.RefreshForRequestAsync(db, request.Id, OrganizationCalendar.Today(timeProvider), ct);
+        await ProductionReadinessService.RefreshForRequestAsync(db, purchaseOrders, request.Id, OrganizationCalendar.Today(timeProvider), ct);
 
         await db.SaveChangesAsync(ct);
         return Result.Success();

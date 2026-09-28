@@ -17,7 +17,7 @@
 | no mark | Built (`kit` has **25 tables**, R14) |
 | `KW` | Added by session KW-A: plan release → materials → ready → produce |
 | `KS` | Added by sessions KS-A1/A2: kitchen store, sponsor, purchase orders |
-| `SE` | Added by sessions SE-A1..A3: seasons (27 tables after SE-A1) |
+| `SE` | Added by sessions SE-A1..A3: seasons (27 tables after SE-A1), split release + history (29 after SE-A2) |
 | `ext` | A table in **another module**. The kitchen stores only a **bare Guid**: no foreign key across schemas. |
 
 **Conventions (all `kit` tables):**
@@ -69,7 +69,9 @@ erDiagram
     ProductionOrders ||--|{ ProductionOrderLines : lines
     ProductionOrders ||--o{ ProductionConsumption : "FEFO consumed"
     ProductionOrders ||--o| MealBatches : "produces one"
-    MaterialRequests |o--o{ ProductionOrders : "KW awaited by"
+    MaterialRequests ||--o{ ProductionOrderRequests : "SE awaited by"
+    ProductionOrders ||--o{ ProductionOrderRequests : "SE waits on"
+    ProductionOrders ||--o{ ProductionOrderStatusHistory : "SE timeline"
 
     MealBatches ||--o{ MealTransactions : "ledger"
     MealBatches ||--o{ MealDistributionAllocations : "allocated"
@@ -168,7 +170,9 @@ erDiagram
         date NeededBy
         byte Status "Draft 1, Submitted 2, PartiallyIssued 3, Issued 4, Rejected 5, Cancelled 6, Closed 7"
         string RejectReason
-        uuid SourcePlanId FK "nullable; one live request per plan (partial UK)"
+        uuid SourcePlanId FK "nullable"
+        byte Purpose "SE Manual 1, Initial 2, TopUp 3, ReRequest 4"
+        uuid SourcePurchaseOrderId "SE ext inv.PurchaseOrders (TopUp); UK live (SourcePlanId, Purpose, SourcePurchaseOrderId)"
     }
     MaterialRequestLines {
         uuid Id PK
@@ -296,7 +300,6 @@ erDiagram
         int Servings
         date ProductionDate "set at produce"
         byte Status "Draft 1, Produced 2, Cancelled 3, KW AwaitingMaterials 4, KW Ready 5, KW MaterialsRejected 6, KS AwaitingPurchase 7"
-        uuid MaterialRequestId FK "KW nullable"
         uuid PurchaseOrderId "KS ext inv.PurchaseOrders, nullable"
         uuid SponsorSupplierId "KS ext sup.Suppliers; copied from meal, overridable"
         decimal TotalCost "valued lots only (accounting deferred)"
@@ -335,7 +338,24 @@ erDiagram
     ProductionPlans ||--|{ ProductionPlanLines : lines
     ProductionPlanLines |o--o{ ProductionOrders : "generates / release"
     ProductionPlans |o--o{ MaterialRequests : "SourcePlanId"
-    MaterialRequests |o--o{ ProductionOrders : "KW MaterialRequestId"
+    MaterialRequests ||--o{ ProductionOrderRequests : "SE links (replaces KW MaterialRequestId)"
+    ProductionOrders ||--o{ ProductionOrderRequests : ""
+    ProductionOrders ||--o{ ProductionOrderStatusHistory : ""
+    ProductionOrderRequests {
+        uuid Id PK
+        uuid ProductionOrderId FK "UK (ProductionOrderId, MaterialRequestId)"
+        uuid MaterialRequestId FK
+        bool IsActive "false = superseded by a re-request"
+    }
+    ProductionOrderStatusHistory {
+        uuid Id PK
+        uuid OrderId FK
+        byte FromStatus "null = created / migrated"
+        byte ToStatus
+        timestamptz AtUtc
+        uuid EmployeeId "ext hr; null = system (readiness, top-up)"
+        string Note "insert-only (trigger)"
+    }
     ProductionOrders ||--|{ ProductionOrderLines : lines
     ProductionOrders ||--o{ ProductionConsumption : "produce"
     ProductionOrders ||--o| MealBatches : "produce creates"

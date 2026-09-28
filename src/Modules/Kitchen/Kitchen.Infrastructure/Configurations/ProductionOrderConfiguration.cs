@@ -40,10 +40,7 @@ internal sealed class ProductionOrderConfiguration : IEntityTypeConfiguration<Pr
             .HasDatabaseName("UX_ProductionOrders_PlanLineId_Live")
             .HasFilter("\"PlanLineId\" IS NOT NULL AND \"Status\" <> 3");
 
-        // KW-A (K3): the request a released order waits on. Restrict - a request is never deleted
-        // (BR-007), and the FK keeps a stale id from ever being written.
-        builder.HasOne<MaterialRequest>().WithMany().HasForeignKey(o => o.MaterialRequestId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasIndex(o => o.MaterialRequestId);
+        // SE-A2 (F2): KW-A's single MaterialRequestId (K3) moved to ProductionOrderRequests.
 
         // KS-A2 (P4): the sponsor - a bare Guid (the supplier lives in `sup`, no cross-schema FK).
         builder.HasIndex(o => o.SponsorSupplierId);

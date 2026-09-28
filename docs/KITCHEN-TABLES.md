@@ -12,14 +12,14 @@ Marks:
 - **SE** = added by the kitchen seasons sessions (SE-A1..A3).
 - **ext** = the id belongs to another module and is stored as a bare Guid, with no foreign key.
 
-The 27 built tables (after SE-A1) fall into six groups:
+The 29 built tables (after SE-A2) fall into six groups:
 
 | # | Group | Tables |
 |---|---|---|
 | A | Setup | Kitchens, KitchenStaff, Meals, RecipeIngredients |
 | B | Materials in | MaterialRequests, MaterialRequestLines, KitchenDeliveries, KitchenDeliveryLines |
 | C | Kitchen stock | KitchenStock, KitchenStockTransactions, MaterialWriteOffs, MaterialWriteOffLines, KitchenMaterialReturns, KitchenMaterialReturnLines |
-| D | Production | ProductionPlans, ProductionPlanLines, ProductionOrders, ProductionOrderLines, ProductionConsumption, MealBatches |
+| D | Production | ProductionPlans, ProductionPlanLines, ProductionOrders, ProductionOrderLines, ProductionConsumption, MealBatches, ProductionOrderRequests (SE), ProductionOrderStatusHistory (SE) |
 | E | Meals out | MealTransactions, MealDistributions, MealDistributionLines, MealDistributionAllocations, MealWaste |
 | S | Seasons (SE) | Seasons, SeasonSponsors |
 
@@ -106,7 +106,7 @@ required(product) = ceil(servings ÷ YieldServings) × QuantityPerYield
 
 **Why:** the kitchen doesn't take stock from the warehouse directly. It **asks**, and the storekeeper (or KS: the kitchen-store operator) **issues**. The request is the formal ask, and it tracks how much of it has been met.
 
-**Purpose:** the demand side of the kitchen supply chain. `SourcePlanId` links it to the plan that produced it (the shortfall), with one live request per plan.
+**Purpose:** the demand side of the kitchen supply chain. `SourcePlanId` links it to the plan that produced it. **SE-A2:** `Purpose` says why it exists (Manual, Initial = the release's "from the store now" part, TopUp = the purchased quantities, ReRequest); `SourcePurchaseOrderId` names the PO a TopUp delivers; at most one live request per (plan, purpose, source PO).
 
 **Uses:**
 - **Written by:**
@@ -118,7 +118,7 @@ required(product) = ceil(servings ÷ YieldServings) × QuantityPerYield
 - **Read by:**
   - Inventory «طلبات المطابخ» (through `IKitchenRequestReader`);
   - KS «مخزن المطبخ» → open requests;
-  - KW readiness: production orders wait on it (`ProductionOrders.MaterialRequestId`).
+  - Readiness: production orders wait on it through `ProductionOrderRequests` (SE-A2; KW's single `ProductionOrders.MaterialRequestId` was moved there).
 
 ### B2. `MaterialRequestLines`
 
@@ -250,6 +250,9 @@ required(product) = ceil(servings ÷ YieldServings) × QuantityPerYield
 
 ## D. Production
 
+**SE-A2 additions (cards below D6):** `ProductionOrderRequests` and `ProductionOrderStatusHistory`.
+
+
 ### D1. `ProductionPlans` (خطط الإنتاج)
 
 **What:** a plan for one kitchen and date: "on the 25th cook 120 كشري and 180 شوربة عدس". It is numbered `KPL_`, with status Draft → Approved → Closed.
@@ -349,6 +352,32 @@ required(product) = ceil(servings ÷ YieldServings) × QuantityPerYield
 - KS "meals by sponsor" report.
 
 ---
+
+### D7. `ProductionOrderRequests` (طلبات المواد المرتبطة بأمر الإنتاج) - SE
+
+**What:** one link between a production order and a material request it waits on.
+
+**Why:** an order can now wait on several requests - the release's Initial request (what the store had) and, once the
+purchase order is received, a TopUp request (what was bought). KW's single `ProductionOrders.MaterialRequestId` could
+hold only one; its values were copied here (and verified) before the column was dropped.
+
+**Purpose:** readiness: an order is Ready only when **all** its active links point at Issued/Closed requests with no
+pending delivery, its purchase order is no longer open, and kitchen stock covers its plan's group. A re-request
+supersedes (deactivates) the link to the rejected request; nothing is deleted.
+
+**Uses:** written by the release, the top-up (inbox), the fallback and re-request; read by readiness, the order
+detail (`requests`), and R1 (SE-A3).
+
+### D8. `ProductionOrderStatusHistory` (سجل حالات أمر الإنتاج) - SE
+
+**What:** one row per status change of a production order: from, to, when, who (null = the system), note.
+
+**Why:** "how long did it wait for materials? for the purchase?" - the order row keeps only the current status.
+
+**Purpose:** the timeline of R1 (SE-A3). **Insert-only** (a trigger refuses UPDATE, DELETE and TRUNCATE). Written by
+one domain-event handler for every change; the migration wrote one synthetic row per existing order (`migrated`).
+
+**Uses:** R1's time section; audits of who released, produced or cancelled.
 
 ## E. Meals out
 
