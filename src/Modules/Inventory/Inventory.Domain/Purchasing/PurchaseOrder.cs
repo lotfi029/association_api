@@ -133,6 +133,12 @@ internal sealed class PurchaseOrderLine : Entity
     public decimal ReceivedQuantity { get; private set; }
     public string? Notes { get; private set; }
 
+    /// <summary>SE-A3 (E4, N4): the estimated unit cost when the line was created (read-only information -
+    /// no prices are required and no journal is posted). Null means «بلا سعر».</summary>
+    public decimal? EstimatedUnitCost { get; private set; }
+
+    public void SetEstimate(decimal? estimatedUnitCost) => EstimatedUnitCost = estimatedUnitCost;
+
     public static PurchaseOrderLine Create(Guid purchaseOrderId, Guid productId, decimal quantity, string? notes)
     {
         if (quantity <= 0)

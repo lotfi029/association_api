@@ -17,7 +17,7 @@
 | no mark | Built (`kit` has **25 tables**, R14) |
 | `KW` | Added by session KW-A: plan release → materials → ready → produce |
 | `KS` | Added by sessions KS-A1/A2: kitchen store, sponsor, purchase orders |
-| `SE` | Added by sessions SE-A1..A3: seasons (27 tables after SE-A1), split release + history (29 after SE-A2) |
+| `SE` | Added by sessions SE-A1..A3: seasons (27 tables after SE-A1), split release + history (29 after SE-A2), report snapshots (30 after SE-A3) |
 | `ext` | A table in **another module**. The kitchen stores only a **bare Guid**: no foreign key across schemas. |
 
 **Conventions (all `kit` tables):**
@@ -148,8 +148,17 @@ erDiagram
         decimal PledgedAmount "numeric(18,2), informational"
         string Notes
     }
+    SeasonReportSnapshots {
+        uuid Id PK
+        uuid SeasonId FK
+        string Section "Summary | Sponsor"
+        uuid SupplierId "ext sup; the sponsor (null = the summary or «بدون راعٍ»)"
+        jsonb PayloadJson "the R2 report frozen at close (F9)"
+        timestamptz CreatedAtUtc
+    }
     Kitchens ||--o{ Seasons : ""
     Seasons ||--o{ SeasonSponsors : ""
+    Seasons ||--o{ SeasonReportSnapshots : "SE-A3 frozen R2"
 ```
 
 - **SE `SeasonId` (nullable, indexed, FK → `Seasons`)** on the nine document headers: `ProductionPlans`,
@@ -305,6 +314,8 @@ erDiagram
         decimal TotalCost "valued lots only (accounting deferred)"
         decimal ValuedQty
         decimal UnvaluedQty
+        decimal EstimatedUnvaluedValue "SE F7: E4 estimate of the unvalued consumption, taken at produce"
+        decimal EstimatedFullCost "SE F7: TotalCost + EstimatedUnvaluedValue, taken at produce"
     }
     ProductionOrderLines {
         uuid Id PK
@@ -463,6 +474,7 @@ erDiagram
         uuid SourceKitchenId "KS, nullable; also SourcePlanId, SourceProductionOrderId, SourceMealId, Servings"
         byte Source "KS Manual 1, KitchenMealCheck 2, KitchenPlanRelease 3"
         uuid SeasonId "SE bare kit.Seasons; kitchen store or kitchen-raised"
+        decimal EstimatedUnitCost "SE-A3 on each PurchaseOrderLine: the E4 estimate at line creation (read-only)"
     }
     INV_Receipts {
         uuid PurchaseOrderId "KS ext, nullable; counts towards the PO lines at confirm"

@@ -3,7 +3,9 @@ using BuildingBlocks.Messaging;
 namespace Inventory.Contracts.Purchasing;
 
 /// <summary>KS-A2 (P7/P8): quantities only - no prices (D4).</summary>
-public sealed record PurchaseOrderLineDetail(Guid Id, Guid ProductId, string? ProductNameAr, decimal Quantity, decimal ReceivedQuantity, string? Notes);
+/// <summary>SE-A3: <see cref="EstimatedUnitCost"/> appended (E4, read-only; null = «بلا سعر»).</summary>
+public sealed record PurchaseOrderLineDetail(
+    Guid Id, Guid ProductId, string? ProductNameAr, decimal Quantity, decimal ReceivedQuantity, string? Notes, decimal? EstimatedUnitCost = null);
 
 /// <summary><see cref="KitchenId"/> is the store's kitchen (or the kitchen that raised the PO).</summary>
 public sealed record PurchaseOrderSummary(

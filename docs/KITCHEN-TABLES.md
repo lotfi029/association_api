@@ -12,7 +12,7 @@ Marks:
 - **SE** = added by the kitchen seasons sessions (SE-A1..A3).
 - **ext** = the id belongs to another module and is stored as a bare Guid, with no foreign key.
 
-The 29 built tables (after SE-A2) fall into six groups:
+The 30 built tables (after SE-A3) fall into six groups:
 
 | # | Group | Tables |
 |---|---|---|
@@ -21,7 +21,7 @@ The 29 built tables (after SE-A2) fall into six groups:
 | C | Kitchen stock | KitchenStock, KitchenStockTransactions, MaterialWriteOffs, MaterialWriteOffLines, KitchenMaterialReturns, KitchenMaterialReturnLines |
 | D | Production | ProductionPlans, ProductionPlanLines, ProductionOrders, ProductionOrderLines, ProductionConsumption, MealBatches, ProductionOrderRequests (SE), ProductionOrderStatusHistory (SE) |
 | E | Meals out | MealTransactions, MealDistributions, MealDistributionLines, MealDistributionAllocations, MealWaste |
-| S | Seasons (SE) | Seasons, SeasonSponsors |
+| S | Seasons (SE) | Seasons, SeasonSponsors, SeasonReportSnapshots |
 
 ---
 
@@ -307,7 +307,8 @@ required(product) = ceil(servings ÷ YieldServings) × QuantityPerYield
 **Uses:**
 - «أوامر الإنتاج»: list, metrics, `readyPo` and KS `awaitPurchase` badges.
 - The order drawer: flow, availability, produce, cancel, re-request, KS «إرسال طلب للمخزن».
-- `MaterialRequestId` (KW) links the order to the request it waits for.
+- `MaterialRequestId` (KW) linked the order to the request it waited for - **moved to `ProductionOrderRequests` in SE-A2**.
+- `EstimatedUnvaluedValue` / `EstimatedFullCost` (SE-A3, F7): the E4 estimate of the donated (unvalued) consumption and the full cost, taken at produce so R1 stays stable.
 - `PurchaseOrderId` (KS) links it to the PO for missing items.
 - `SponsorSupplierId` (KS) records who sponsors this cooking: copied from the meal, overridable.
 - Reports: production cost, planned vs produced, KS meals by sponsor.
@@ -488,7 +489,20 @@ season sponsor report) must thank them too, and meal sponsors (KS) and in-kind d
 **Purpose:** the third sponsor source of R2, alongside the meal/order sponsor and the in-kind donors. Unique per
 (season, supplier, role). `PledgedAmount` is informational only (accounting is deferred).
 
-**Uses:** table created in SE-A1; its CRUD (`/api/kitchen/seasons/{id}/sponsors`) and R2 land in SE-A3.
+**Uses:** CRUD at `/api/kitchen/seasons/{id}/sponsors` (add, edit, deactivate - never deleted); read by R2 (declared
+roles and pledges in each sponsor's block and letter).
+
+### S3. `SeasonReportSnapshots` (تقارير المواسم المُجمَّدة)
+
+**What:** the R2 season sponsor report as it stood when the season closed: one `Summary` row (the whole report, JSON)
+and one `Sponsor` row per sponsor block.
+
+**Why:** a thank-you letter already sent must not change when a sponsor is renamed or a catalogue price moves later.
+
+**Purpose:** written once, in the close transaction (F9). After close the report endpoint reads only this; `?live=true`
+(Admin) recomputes for comparison.
+
+**Uses:** `GET /api/kitchen/reports/season/{id}` and `…/sponsor/{supplierId}` (the letter).
 
 ---
 ## F. Related tables outside `kit` that the kitchen depends on
@@ -497,7 +511,7 @@ season sponsor report) must thank them too, and meal sponsors (KS) and in-kind d
 |---|---|---|---|
 | `KitchenIssues` + `KitchenIssueItems` | inv | The warehouse document that issues batches to a kitchen, against a request. | Confirming it creates the `KitchenDelivery`. **KS:** it must come from the kitchen's own store when the kitchen has one. |
 | `Warehouses.KitchenId` | inv, **KS** | Marks a warehouse as the **kitchen store** (مخزن المطبخ), separate from the main inventory. | The kitchen store dashboard, in both modules. Managed from kitchen, inventory or both (`KitchenStoreManagedFrom`). |
-| `PurchaseOrders` + `PurchaseOrderLines` | inv, **KS** | Missing ingredients to buy, quantities only (no prices until accounting). `PO_000001` numbering; status Draft 1 / Sent 2 / PartiallyReceived 3 / Received 4 / Cancelled 5; one line per product; `ReceivedQuantity` counts linked receipts. | Created from the meal check or plan release (Inventory's inbox handler, with the Id the kitchen pre-assigned). A receipt linked by `Receipts.PurchaseOrderId` counts towards it; receiving it fills the kitchen store; then «إرسال طلب للمخزن» (`request-materials`). |
+| `PurchaseOrders` + `PurchaseOrderLines` | inv, **KS** (SE-A3: `PurchaseOrderLines.EstimatedUnitCost`, the E4 estimate at creation) | Missing ingredients to buy, quantities only (no prices until accounting). `PO_000001` numbering; status Draft 1 / Sent 2 / PartiallyReceived 3 / Received 4 / Cancelled 5; one line per product; `ReceivedQuantity` counts linked receipts. | Created from the meal check or plan release (Inventory's inbox handler, with the Id the kitchen pre-assigned). A receipt linked by `Receipts.PurchaseOrderId` counts towards it; receiving it fills the kitchen store; then «إرسال طلب للمخزن» (`request-materials`). |
 | `hr.Employees`, `hr` leaves | hr | People and approved leave. | Staff names and "on leave today" on the staff dashboard. |
 | `sup.Suppliers` | sup | Vendors and donors. | KS meal and order sponsor; PO supplier. |
 | `ben.Beneficiaries` | ben | Registered families. | Meal distribution lines. |

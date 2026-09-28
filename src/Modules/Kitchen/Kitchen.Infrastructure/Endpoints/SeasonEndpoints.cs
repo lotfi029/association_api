@@ -61,9 +61,45 @@ internal sealed class SeasonEndpoints : IEndpoint
             Result result = await handler.HandleAsync(new CloseSeasonCommand(id, request?.Notes), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Seasons.Manage);
+
+        // SE-A3 (N2/E5c): declared season supporters.
+        seasons.MapGet("/{id:guid}/sponsors", async (
+            Guid id, IQueryHandler<GetSeasonSponsorsQuery, IReadOnlyList<SeasonSponsorItem>> handler, CancellationToken ct) =>
+        {
+            Result<IReadOnlyList<SeasonSponsorItem>> result = await handler.HandleAsync(new GetSeasonSponsorsQuery(id), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Seasons.View);
+
+        seasons.MapPost("/{id:guid}/sponsors", async (
+            Guid id, AddSponsorRequest request, ICommandHandler<AddSeasonSponsorCommand, Guid> handler, CancellationToken ct) =>
+        {
+            Result<Guid> result = await handler.HandleAsync(
+                new AddSeasonSponsorCommand(id, request.SupplierId, request.Role, request.ContributionAr, request.PledgedAmount, request.Notes), ct);
+            return result.Match(sponsorId => Results.Created($"/api/kitchen/seasons/{id}/sponsors", new { id = sponsorId }), r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Seasons.Manage);
+
+        seasons.MapPut("/sponsors/{sponsorId:guid}", async (
+            Guid sponsorId, UpdateSponsorRequest request, ICommandHandler<UpdateSeasonSponsorCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new UpdateSeasonSponsorCommand(sponsorId, request.ContributionAr, request.PledgedAmount, request.Notes), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Seasons.Manage);
+
+        seasons.MapPut("/sponsors/{sponsorId:guid}/active", async (
+            Guid sponsorId, SetActiveRequest request, ICommandHandler<SetSeasonSponsorActiveCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new SetSeasonSponsorActiveCommand(sponsorId, request.IsActive), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Seasons.Manage);
     }
 
     private sealed record UpdateSeasonRequest(string NameAr, DateOnly StartDate, DateOnly EndDate);
+
+    private sealed record AddSponsorRequest(Guid SupplierId, string Role, string? ContributionAr, decimal? PledgedAmount, string? Notes);
+
+    private sealed record UpdateSponsorRequest(string? ContributionAr, decimal? PledgedAmount, string? Notes);
+
+    private sealed record SetActiveRequest(bool IsActive);
 
     private sealed record CloseSeasonRequest(string? Notes);
 }

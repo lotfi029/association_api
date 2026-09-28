@@ -49,6 +49,7 @@ internal sealed class KitchenDbContext(DbContextOptions<KitchenDbContext> option
     public DbSet<KitchenMaterialReturnLine> KitchenMaterialReturnLines => Set<KitchenMaterialReturnLine>();
     public DbSet<Season> Seasons => Set<Season>();
     public DbSet<SeasonSponsor> SeasonSponsors => Set<SeasonSponsor>();
+    public DbSet<SeasonReportSnapshot> SeasonReportSnapshots => Set<SeasonReportSnapshot>();
     public DbSet<ProductionOrderRequest> ProductionOrderRequests => Set<ProductionOrderRequest>();
     public DbSet<ProductionOrderStatusHistory> ProductionOrderStatusHistory => Set<ProductionOrderStatusHistory>();
 

@@ -790,4 +790,19 @@
   <data name="Kitchen.HasActiveSeason" xml:space="preserve">
     <value>للمطبخ موسم نشط؛ أغلق الموسم بدلًا من إيقاف المطبخ.</value>
   </data>
+  <data name="Report.LiveNotPermitted" xml:space="preserve">
+    <value>إعادة حساب تقرير موسم مُجمَّد متاحة للمسؤول فقط.</value>
+  </data>
+  <data name="Report.UnknownSection" xml:space="preserve">
+    <value>قسم التقرير غير معروف.</value>
+  </data>
+  <data name="Season.SponsorExists" xml:space="preserve">
+    <value>هذا الداعم مسجَّل بالفعل لهذا الموسم بنفس الدور.</value>
+  </data>
+  <data name="Season.SponsorNotFound" xml:space="preserve">
+    <value>داعم الموسم غير موجود.</value>
+  </data>
+  <data name="Season.SponsorNotInReport" xml:space="preserve">
+    <value>هذا المورّد لا يظهر في تقرير الموسم.</value>
+  </data>
 </root>

@@ -778,4 +778,19 @@
   <data name="Kitchen.HasActiveSeason" xml:space="preserve">
     <value>The kitchen has an active season; close the season instead.</value>
   </data>
+  <data name="Report.LiveNotPermitted" xml:space="preserve">
+    <value>Only the administrator can recompute a frozen season report.</value>
+  </data>
+  <data name="Report.UnknownSection" xml:space="preserve">
+    <value>Unknown report section.</value>
+  </data>
+  <data name="Season.SponsorExists" xml:space="preserve">
+    <value>This supporter is already declared for this season in this role.</value>
+  </data>
+  <data name="Season.SponsorNotFound" xml:space="preserve">
+    <value>The season supporter was not found.</value>
+  </data>
+  <data name="Season.SponsorNotInReport" xml:space="preserve">
+    <value>This supplier does not appear in the season report.</value>
+  </data>
 </root>

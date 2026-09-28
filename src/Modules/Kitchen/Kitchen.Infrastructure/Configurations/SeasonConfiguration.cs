@@ -53,3 +53,19 @@ internal sealed class SeasonSponsorConfiguration : IEntityTypeConfiguration<Seas
         builder.Property<uint>("xmin").IsRowVersion();
     }
 }
+
+/// <summary>SE-A3 (F9): frozen R2 payloads (jsonb), one Summary row and one row per sponsor, per closed season.</summary>
+internal sealed class SeasonReportSnapshotConfiguration : IEntityTypeConfiguration<SeasonReportSnapshot>
+{
+    public void Configure(EntityTypeBuilder<SeasonReportSnapshot> builder)
+    {
+        builder.ToTable("SeasonReportSnapshots");
+        builder.HasKey(s => s.Id);
+        builder.Property(s => s.Id).ValueGeneratedNever();
+        builder.Property(s => s.Section).HasMaxLength(20).IsRequired();
+        builder.Property(s => s.PayloadJson).HasColumnType("jsonb").IsRequired();
+
+        builder.HasOne<Season>().WithMany().HasForeignKey(s => s.SeasonId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(s => new { s.SeasonId, s.Section, s.SupplierId });
+    }
+}

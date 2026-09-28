@@ -26,6 +26,8 @@ internal sealed class ProductionOrderConfiguration : IEntityTypeConfiguration<Pr
 
         builder.Property(o => o.Status).HasConversion<byte>();
         builder.Property(o => o.TotalCost).HasPrecision(18, 4);
+        builder.Property(o => o.EstimatedUnvaluedValue).HasPrecision(18, 4);
+        builder.Property(o => o.EstimatedFullCost).HasPrecision(18, 4);
         builder.Property(o => o.ValuedQty).HasPrecision(18, 3);
         builder.Property(o => o.UnvaluedQty).HasPrecision(18, 3);
 

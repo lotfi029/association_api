@@ -109,14 +109,22 @@ internal sealed class PurchaseOrderDirectory(InventoryDbContext db) : IPurchaseO
     public async Task<IReadOnlyList<PurchaseOrderRef>> GetAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default) =>
         await db.PurchaseOrders.AsNoTracking()
             .Where(p => ids.Contains(p.Id))
-            .Select(p => new PurchaseOrderRef(p.Id, p.Number, p.Status.ToString(), p.WarehouseId))
+            .Select(p => new PurchaseOrderRef(
+                p.Id, p.Number, p.Status.ToString(), p.WarehouseId, p.SupplierId, p.SentAtUtc,
+                p.Status == Domain.Enums.PurchaseOrderStatus.Received ? p.UpdatedAtUtc : null))
             .ToListAsync(ct);
 #pragma warning restore AMS0002
 
-    /// <summary>Lines are not a watched type - no pragma needed.</summary>
-    public async Task<IReadOnlyList<PurchaseOrderLineRef>> GetLinesAsync(Guid purchaseOrderId, CancellationToken ct = default) =>
-        await db.PurchaseOrderLines.AsNoTracking()
-            .Where(l => l.PurchaseOrderId == purchaseOrderId)
-            .Select(l => new PurchaseOrderLineRef(l.ProductId, l.Quantity, l.ReceivedQuantity))
+    /// <summary>SE-A3: with the E4 estimate and the actual receipt unit value (<see cref="Costing.PurchaseOrderLines"/>).</summary>
+    public Task<IReadOnlyList<PurchaseOrderLineRef>> GetLinesAsync(Guid purchaseOrderId, CancellationToken ct = default) =>
+        Costing.PurchaseOrderLines.ForAsync(db, purchaseOrderId, ct);
+
+#pragma warning disable AMS0002 // receipts of one purchase order the kitchen caller already holds - numbers only
+    public async Task<IReadOnlyList<PurchaseOrderReceiptRef>> GetReceiptsAsync(Guid purchaseOrderId, CancellationToken ct = default) =>
+        await db.StockReceipts.AsNoTracking()
+            .Where(r => r.PurchaseOrderId == purchaseOrderId)
+            .OrderBy(r => r.ReceiptNumber)
+            .Select(r => new PurchaseOrderReceiptRef(r.Id, r.ReceiptNumber, r.Status.ToString(), r.ReceiptDate))
             .ToListAsync(ct);
+#pragma warning restore AMS0002
 }

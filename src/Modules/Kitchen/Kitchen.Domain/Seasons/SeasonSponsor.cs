@@ -40,6 +40,9 @@ internal sealed class SeasonSponsor : Entity, IAuditable
         return new SeasonSponsor(seasonId, supplierId, role, contributionAr, pledgedAmount, notes);
     }
 
+    /// <summary>No hard delete (BR-007): a supporter is deactivated or reactivated.</summary>
+    public void ChangeActive(bool isActive) => SetActive(isActive);
+
     public void Update(string? contributionAr, decimal? pledgedAmount, string? notes)
     {
         ContributionAr = contributionAr;

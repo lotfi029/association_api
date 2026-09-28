@@ -189,6 +189,18 @@ internal sealed class ProductionOrder : Entity, IAuditable, ISeasonStamped
 
     public void MarkLinesChanged() => Touch();
 
+    /// <summary>SE-A3 (F7): the E4 estimate of the unvalued consumption, taken at produce.</summary>
+    public decimal? EstimatedUnvaluedValue { get; private set; }
+
+    /// <summary>SE-A3 (F7): <see cref="TotalCost"/> + <see cref="EstimatedUnvaluedValue"/>, taken at produce.</summary>
+    public decimal? EstimatedFullCost { get; private set; }
+
+    public void SnapshotEstimates(decimal estimatedUnvaluedValue)
+    {
+        EstimatedUnvaluedValue = estimatedUnvaluedValue;
+        EstimatedFullCost = TotalCost + estimatedUnvaluedValue;
+    }
+
     /// <summary>SE-A2 (F6): every status change goes through here and raises
     /// <see cref="ProductionOrderStatusChanged"/> - the history row is written by its one handler.</summary>
     private void ChangeStatus(ProductionOrderStatus to, bool bySystem, string? note)

@@ -40,3 +40,18 @@ public sealed record SeasonCloseBlocker(
     Guid? ProductId, string? ProductNameAr, Guid? WarehouseId, decimal? Quantity);
 
 public sealed record SeasonCloseCheck(Guid SeasonId, bool CanClose, IReadOnlyList<SeasonCloseBlocker> Blockers);
+
+/// <summary>SE-A3 (N2/E5c): a declared season supporter. <see cref="Role"/>: Main | Meals | InKind | Cash | Other.</summary>
+public sealed record SeasonSponsorItem(
+    Guid Id, Guid SeasonId, Guid SupplierId, string? SupplierNameAr, string Role, string? ContributionAr, decimal? PledgedAmount, string? Notes,
+    bool IsActive);
+
+public sealed record GetSeasonSponsorsQuery(Guid SeasonId) : IQuery<IReadOnlyList<SeasonSponsorItem>>;
+
+public sealed record AddSeasonSponsorCommand(
+    Guid SeasonId, Guid SupplierId, string Role, string? ContributionAr, decimal? PledgedAmount, string? Notes) : ICommand<Guid>;
+
+public sealed record UpdateSeasonSponsorCommand(Guid Id, string? ContributionAr, decimal? PledgedAmount, string? Notes) : ICommand;
+
+/// <summary>No hard delete (BR-007): a supporter is deactivated (and can be reactivated).</summary>
+public sealed record SetSeasonSponsorActiveCommand(Guid Id, bool IsActive) : ICommand;

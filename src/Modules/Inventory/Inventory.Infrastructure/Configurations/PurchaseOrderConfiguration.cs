@@ -49,6 +49,7 @@ internal sealed class PurchaseOrderLineConfiguration : IEntityTypeConfiguration<
 
         builder.Property(l => l.Quantity).HasPrecision(18, 3);
         builder.Property(l => l.ReceivedQuantity).HasPrecision(18, 3);
+        builder.Property(l => l.EstimatedUnitCost).HasPrecision(18, 2);
         builder.Property(l => l.Notes).HasMaxLength(500);
 
         builder.HasOne<PurchaseOrder>().WithMany().HasForeignKey(l => l.PurchaseOrderId).OnDelete(DeleteBehavior.Restrict);

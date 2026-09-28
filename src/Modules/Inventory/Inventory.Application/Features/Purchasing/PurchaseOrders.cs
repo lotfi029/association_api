@@ -138,7 +138,8 @@ internal sealed class GetPurchaseOrderHandler(InventoryDbContext db, IWarehouseC
             .Where(l => l.PurchaseOrderId == order.Id)
             .OrderBy(l => l.CreatedAtUtc).ThenBy(l => l.Id)
             .Select(l => new PurchaseOrderLineDetail(
-                l.Id, l.ProductId, db.Products.Where(p => p.Id == l.ProductId).Select(p => p.NameAr).FirstOrDefault(), l.Quantity, l.ReceivedQuantity, l.Notes))
+                l.Id, l.ProductId, db.Products.Where(p => p.Id == l.ProductId).Select(p => p.NameAr).FirstOrDefault(), l.Quantity, l.ReceivedQuantity, l.Notes,
+                l.EstimatedUnitCost))
             .ToListAsync(ct);
         Dictionary<Guid, string> supplierNames = await PurchaseOrderReads.SupplierNamesAsync(suppliers, [order.SupplierId], ct);
 
@@ -273,7 +274,7 @@ internal sealed class AddPurchaseOrderLineValidator : AbstractValidator<AddPurch
     }
 }
 
-internal sealed class AddPurchaseOrderLineHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
+internal sealed class AddPurchaseOrderLineHandler(InventoryDbContext db, IWarehouseContext warehouseContext, IUnitCostEstimator estimator)
     : ICommandHandler<AddPurchaseOrderLineCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(AddPurchaseOrderLineCommand command, CancellationToken ct = default)
@@ -306,6 +307,9 @@ internal sealed class AddPurchaseOrderLineHandler(InventoryDbContext db, IWareho
         }
 
         var line = PurchaseOrderLine.Create(order.Id, command.ProductId, command.Quantity, command.Notes);
+
+        // SE-A3 (E4): the read-only estimate, from the same helper as the kitchen's.
+        line.SetEstimate((await estimator.EstimateAsync([command.ProductId], ct)).GetValueOrDefault(command.ProductId)?.UnitCost);
         db.PurchaseOrderLines.Add(line);
         order.MarkLinesChanged();
         await db.SaveChangesAsync(ct);

@@ -3162,6 +3162,19 @@ Run locally on `kw-a`. Full proofs in PROGRESS `## SE-A1` (then SE-A2, SE-A3). E
   fallback, reads only the orders' own kitchen) and `PurchaseOrderReceivedHandler` (system inbox reaction).
   `ProductionReadinessService`'s existing pragmas cover its rewrite. Handler counts unchanged.
 
+- **SE-A3 - one estimate (E4):** `Inventory.Contracts.IUnitCostEstimator` is the only place a missing price is guessed
+  (catalogue preferred → highest listed → last confirmed receipt → none). R1, R2, Produce's F7 snapshot and PO lines all call it;
+  never compute a price elsewhere. Estimates are information - no journal, no required price.
+- **One builder per report:** `ProductionReportBuilder` (R1 order; the plan report and the CSV reuse it) and
+  `SeasonReportBuilder` (R2; the letter and the F9 snapshot reuse it). Both read kitchen data only through `ApplyKitchenScope`
+  and are `new`-ed by their handlers (Application scans handlers only).
+- **Freeze rule (F9):** the close handler writes `SeasonReportSnapshots` in the close transaction; a Closed season's report
+  and letters come from the snapshot; `?live=true` needs `Kitchen.Kitchens.OperateAll` (Admin - `ICurrentUser` has no roles).
+- **AMS0002 (SE-A3):** Inventory non-handler list + `UnitCostEstimator.EstimateAsync` (per-product price reference),
+  `SeasonInventoryReader` (both methods: a season's receipts/POs for a kitchen-scoped caller), `PurchaseOrderLines.ForAsync`
+  and `PurchaseOrderDirectory.GetReceiptsAsync` (one PO's receipts, the caller already holds the PO). No Kitchen or handler
+  pragma added.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

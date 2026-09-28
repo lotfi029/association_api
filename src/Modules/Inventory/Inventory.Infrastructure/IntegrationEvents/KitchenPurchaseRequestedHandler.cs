@@ -1,4 +1,5 @@
 using BuildingBlocks.Events;
+using Inventory.Contracts;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Purchasing;
 using Kitchen.Contracts;
@@ -15,7 +16,8 @@ namespace Inventory.Infrastructure.IntegrationEvents;
 /// dedupes the event id, and an existing PO with that Id makes this a no-op even for a re-published event.
 /// Stages its writes and never saves - <c>InboxDedupeDecorator</c> owns the commit (K5).
 /// </summary>
-internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, IKitchenSeasonReader seasons) : IIntegrationEventHandler<KitchenPurchaseRequested>
+internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, IKitchenSeasonReader seasons, IUnitCostEstimator estimator)
+    : IIntegrationEventHandler<KitchenPurchaseRequested>
 {
 #pragma warning disable AMS0002 // system-authored reaction to an already-gated kitchen release (K6b precedent: MaterialsReturnedFromKitchenHandler) - no caller to scope by
     public async Task HandleAsync(KitchenPurchaseRequested @event, CancellationToken ct)
@@ -34,10 +36,16 @@ internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, IKi
         order.StampSeason(await seasons.GetActiveSeasonIdAsync(@event.KitchenId, ct));
         db.PurchaseOrders.Add(order);
 
-        foreach (KitchenPurchaseRequestedLine line in @event.Lines.Where(l => l.Quantity > 0).GroupBy(l => l.ProductId)
-            .Select(g => new KitchenPurchaseRequestedLine(g.Key, g.Sum(l => l.Quantity))))
+        List<KitchenPurchaseRequestedLine> lines = [.. @event.Lines.Where(l => l.Quantity > 0).GroupBy(l => l.ProductId)
+            .Select(g => new KitchenPurchaseRequestedLine(g.Key, g.Sum(l => l.Quantity)))];
+
+        // SE-A3 (§3 step 4, E4): each line carries its estimated unit cost.
+        IReadOnlyDictionary<Guid, UnitCostEstimate> estimates = await estimator.EstimateAsync([.. lines.Select(l => l.ProductId)], ct);
+        foreach (KitchenPurchaseRequestedLine line in lines)
         {
-            db.PurchaseOrderLines.Add(PurchaseOrderLine.Create(order.Id, line.ProductId, line.Quantity, null));
+            var poLine = PurchaseOrderLine.Create(order.Id, line.ProductId, line.Quantity, null);
+            poLine.SetEstimate(estimates.GetValueOrDefault(line.ProductId)?.UnitCost);
+            db.PurchaseOrderLines.Add(poLine);
         }
     }
 #pragma warning restore AMS0002

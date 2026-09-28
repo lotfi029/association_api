@@ -2,6 +2,7 @@ using BuildingBlocks;
 using BuildingBlocks.Allocation;
 using BuildingBlocks.Messaging;
 using FluentValidation;
+using Inventory.Contracts;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Production;
 using Kitchen.Domain.Enums;
@@ -27,7 +28,8 @@ internal sealed class ProduceProductionOrderValidator : AbstractValidator<Produc
 /// allocates each line against that locked snapshot. All-or-nothing: if even one line comes up
 /// short, nothing is consumed and no ledger row is written for ANY line - the shortfall names every
 /// product that was short, not just the first.</summary>
-internal sealed class ProduceProductionOrderHandler(KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, TimeProvider timeProvider)
+internal sealed class ProduceProductionOrderHandler(
+    KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, TimeProvider timeProvider, IUnitCostEstimator estimator)
     : ICommandHandler<ProduceProductionOrderCommand>
 {
     public async Task<Result> HandleAsync(ProduceProductionOrderCommand command, CancellationToken ct = default)
@@ -145,6 +147,17 @@ internal sealed class ProduceProductionOrderHandler(KitchenDbContext db, IKitche
         decimal unvaluedQty = consumptions.Where(c => c.UnitValue is null).Sum(c => c.Quantity);
 
         order.Produce(productionDate, totalCost, valuedQty, unvaluedQty);
+
+        // SE-A3 (F7): snapshot the E4 estimate of the unvalued (donated) consumption now, so R1 stays stable if
+        // catalogue prices change later. A product with no estimate adds nothing («بلا سعر»).
+        Guid[] unvaluedProducts = [.. consumptions.Where(c => c.UnitValue is null).Select(c => c.ProductId).Distinct()];
+        IReadOnlyDictionary<Guid, UnitCostEstimate> estimates = unvaluedProducts.Length == 0
+            ? new Dictionary<Guid, UnitCostEstimate>()
+            : await estimator.EstimateAsync(unvaluedProducts, ct);
+        decimal estimatedUnvalued = consumptions
+            .Where(c => c.UnitValue is null)
+            .Sum(c => c.Quantity * (estimates.GetValueOrDefault(c.ProductId)?.UnitCost ?? 0));
+        order.SnapshotEstimates(estimatedUnvalued);
 
         // D-KIT-15: full batches, not the raw ordered Servings.
         decimal scale = Math.Ceiling((decimal)order.Servings / meal.YieldServings);

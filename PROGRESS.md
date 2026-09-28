@@ -8216,3 +8216,82 @@ turned `$$` into `$` - fixed in the migration, re-applied green; recorded in CLA
   role counts, kit 29 / inv 28, both history triggers present; instance stopped, **database kept**.
 - No test projects. Staged diff grepped for the values of `AMS_ADMIN_PASSWORD` and `AMS_SEED_ADMIN_PASSWORD` → 0 hits.
 - `docs/KITCHEN-ERD.md`, `docs/KITCHEN-TABLES.md` (C8) and `docs/KITCHEN-SEPARATION-PLAN.md` (F5) updated.
+Chain: SE-A2 done @ 90caf65; next = SE-A3
+
+## SE-A3 - production cost report (R1), season sponsor report (R2), snapshots, estimates (run locally on kw-a)
+
+Sources re-read: `KITCHEN-SEASONS-PROMPT.md` (SE-A3), `KITCHEN-SEASONS-PLAN.md` §4/§5/§6. Backup:
+`D:\Freelance\Association\backups\ams_modular_pre_SE-A3_2026-09-28.dump` (677,528 bytes). Migrations: Inventory
+`SEEstimatedUnitCost` (`PurchaseOrderLines.EstimatedUnitCost` numeric(18,2)), Kitchen `SEReports`
+(`ProductionOrders.EstimatedUnvaluedValue`/`EstimatedFullCost`, table `SeasonReportSnapshots` jsonb). `has-pending-model-changes`
+clean for both. `\dt kit.*` **29 → 30**.
+
+### Coverage (C2) - the whole SE plan; SE-A3's own items are F7-F9, R1, R2, §5, SeasonSponsors CRUD, EstimatedUnitCost
+
+| ID | Status |
+|---|---|
+| N1-N9, F1-F6, errors, permissions | done in SE-A1 / SE-A2 |
+| E4 | done - ONE estimate, `Inventory.Contracts.IUnitCostEstimator`: catalogue `LastKnownUnitValue` (preferred first, else the highest listed), else the last confirmed receipt unit value, else none («بلا سعر»); used by R1, R2, F7 and PO lines |
+| F7 | done - `EstimatedUnvaluedValue` / `EstimatedFullCost` snapshotted by Produce |
+| F8 | done - `GET /api/kitchen/reports/production/{orderId}/csv?section=` (quantities, ingredients, cost, money, timeline, people, documents), `Kitchen.Reports.Export`, UTF-8 with BOM; an unknown section → 400 `Report.UnknownSection`. Deviated: CSV instead of a paged export (the report is one order, there is nothing to page); the A4 print view is the web's (SE-W) |
+| F9 | done - `SeasonReportSnapshots` written once in the close transaction (Summary + one row per sponsor); reads after close come from it; `?live=true` → Admin only (403 `Report.LiveNotPermitted`) |
+| R1 | done - `GET /api/kitchen/reports/production/{orderId}` sections 1-8 and `GET /api/kitchen/reports/production-plan/{planId}` (rows + sums; a PO serving several orders counts once) |
+| R2 | done - `GET /api/kitchen/reports/season/{id}` (§5.1 summary + §5.2 blocks: E5a meal sponsor, E5b in-kind donor, E5c declared supporter, vendor purchases, pledge, letter text; «بدون راعٍ» last) and `…/season/{id}/sponsor/{supplierId}` (one letter; not in the report → 404 `Season.SponsorNotInReport`) |
+| SeasonSponsors CRUD | done - `GET/POST /api/kitchen/seasons/{id}/sponsors`, `PUT /api/kitchen/seasons/sponsors/{id}`, `PUT …/{id}/active` (no delete, BR-007); duplicate → 409 `Season.SponsorExists` |
+| N4 `EstimatedUnitCost` | done - set on every PO line at creation (the kitchen's inbox-created PO and the manual add-line), shown on the PO detail |
+| Errors | + `Report.LiveNotPermitted`, `Report.UnknownSection`, `Season.SponsorExists`, `Season.SponsorNotFound`, `Season.SponsorNotInReport` (ar + en) |
+
+### Decisions taken (C1)
+
+- **"Admin only" for `?live=true`** is checked as `Kitchen.Kitchens.OperateAll`: `ICurrentUser` exposes no roles, and among the
+  seeded roles only Admin holds that grant (D-KIT-22 leaves it off KitchenManager).
+- **Catalogue tie-break:** with no preferred supplier, the highest `LastKnownUnitValue` wins (the plan names no rule; the
+  higher is the conservative estimate of money needed).
+- **Donated vs purchased receipts (R2 §5.1):** a receipt linked to a purchase order is purchased, any other donated. E5b's
+  in-kind block lists donor-type suppliers (`DonorIndividual`, `DonorOrganisation`); a vendor's unlinked receipt counts as
+  donated in the summary but its supplier appears under purchases only if it supplied a PO.
+- **A season closed before snapshots existed** (SE-A1's proofs, the backfill's «موسم سابق») has none; its report is computed
+  live and marked `isFrozen: false`.
+- **R1 cost for an order not yet produced** is zero (no consumption yet); its money-still-needed carries the estimate.
+- **Letter text** is generated server-side in Arabic from the block's numbers; the association header, date layout and
+  signature line are the web's print view.
+
+### Blocked
+
+- None new.
+
+### Live proofs (tag 687147; kitchen «KPROOF-مطبخ التقارير 687147» + store `KPROOF-RPT-687147`, season «KPROOF-موسم التقارير 687147»)
+
+Setup: donor D1 «KPROOF-متبرع الموسم 687147» (DonorIndividual), declared supporter D2 «KPROOF-راعي رئيسي 687147»
+(DonorOrganisation); catalogue (VEN-B): U at 7, M at 12. Store receipts: D1 → U 50 **unvalued**, VEN-B → V 50 at 4. Meal MS
+(sponsor D1; per 10: U 2, V 1, M 1) ×50 released → Initial (U 10, V 5) + PO `PO_000008` (M 5, `EstimatedUnitCost` 12.00, psql);
+PO sent, received M 5 at **13** → automatic TopUp `KMR_000061`; both issued and received → Ready; V line edited to 4.5 → produced
+(`KPO_000068`). Meal MN (no sponsor) ×20 produced.
+6. **R1** (`GET /api/kitchen/reports/production/{KPO_000068}` → 200): V variance **−0.5 (−10%)**; batch sources (U from D1
+   unvalued, M and V from VEN-B at 13 / 4); U estimate **7, source `Catalogue`** → estimated value **70**; valued cost **83**,
+   full **153**. Hand check in psql: `Σ qty × unit value = 83.0000000`, unvalued qty `10.000`; F7 on the order
+   `83.0000 | 70.0000 | 153.0000`. Money: M estimated **60** vs actual **65**, difference **+5**. Timeline (psql history, the
+   rows R1's section 6 reads): `- → 1 created (user)`, `1 → 7 purchase requested (user)`, `7 → 4 top-up KMR_000061 (system)`,
+   `4 → 5 materials in (system)`, `5 → 2 (user)`; the report's materials lead time was asserted non-null live (the recorder
+   truncated the response body before the time block). Plan-level report → 200. CSV `section=ingredients` → 200 (Arabic headers,
+   the three products with their batch suppliers); `section=nope` → **400 `Report.UnknownSection`**.
+7. **Close with snapshot.** Meals out (bulk 20 MS + 20 MN, 5 MS to a beneficiary, 25 MS wasted as Leftover); D2 declared (Main,
+   «تمويل وجبات الإفطار للأسبوع الأول», pledge 5000). Close check listed the store stock (and kitchen leftovers); a material
+   return + its receipt, and a transfer of the store's stock to KPROOF-MAIN emptied it → `canClose: true` → close 204 → psql
+   `f | f | 1 summary / 4 sponsor rows` (kitchen inactive, store inactive, snapshot written).
+8. **R2 on the closed season** → 200, `isFrozen: true`; produced **70 = Σ blocks 70** (D1 50 + «بدون راعٍ» 20); D1 appears as
+   meal sponsor **and** in-kind donor (1 in-kind line); D2 with 1 declared role and pledge 5000; VEN-B with 1 purchase order.
+   D1's letter → 200 (frozen); a supplier not in the report → **404 `Season.SponsorNotInReport`**. D1 renamed (Suppliers
+   `PUT`) → the frozen report still shows the original name; `?live=true` as KitchenManager → **403 `Report.LiveNotPermitted`**;
+   as Admin → 200 with the new name. D1 renamed back afterwards (an update, nothing deleted).
+
+### Gates
+
+- `dotnet build Ams.Modular.slnx -warnaserror` → Build succeeded; `dotnet format --verify-no-changes` → clean.
+- Catalog **159** (unchanged); role claims unchanged: Admin 159, Cook 25, Employee 3, HR 27, InventoryManager 77,
+  KitchenManager 43, Manager 7, Storekeeper 39.
+- `\dt kit.*` = **30**; inv = 28.
+- Fresh DB `ams_modular_se3_fresh`: six idempotent scripts, :5281, `/health` 200, forced change 204, catalog **159**, same role
+  counts, kit 30 / inv 28; instance stopped, **database kept**.
+- No test projects. Staged diff grepped for the values of `AMS_ADMIN_PASSWORD` and `AMS_SEED_ADMIN_PASSWORD` → 0 hits.
+- `docs/KITCHEN-ERD.md` and `docs/KITCHEN-TABLES.md` updated (snapshots, F7 columns, `EstimatedUnitCost`).

@@ -43,6 +43,9 @@ internal sealed class InventoryModule : IModule
         // KS-A2 (P5/P14): the kitchen reads store availability and purchase-order numbers through these.
         services.AddScoped<IKitchenStoreStockReader, KitchenStoreStockReader>();
         services.AddScoped<IPurchaseOrderDirectory, PurchaseOrderDirectory>();
+        services.AddScoped<IUnitCostEstimator, Costing.UnitCostEstimator>();
+        services.AddScoped<IBatchDirectory, Costing.BatchDirectory>();
+        services.AddScoped<ISeasonInventoryReader, Costing.SeasonInventoryReader>();
 
         services.AddModuleCqrs<InventoryDbContext>(Assembly.Load("Inventory.Application"));
 

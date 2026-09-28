@@ -55,7 +55,8 @@ internal sealed class CloseSeasonValidator : AbstractValidator<CloseSeasonComman
 /// </summary>
 internal sealed class CloseSeasonHandler(
     KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStoreStockReader stores, IProductDirectory products,
-    ICurrentUser currentUser, TimeProvider timeProvider)
+    ICurrentUser currentUser, TimeProvider timeProvider, IBatchDirectory batches, IUnitCostEstimator estimator,
+    Suppliers.Contracts.ISupplierDirectory suppliers, ISeasonInventoryReader seasonInventory)
     : ICommandHandler<CloseSeasonCommand>
 {
     public async Task<Result> HandleAsync(CloseSeasonCommand command, CancellationToken ct = default)
@@ -93,8 +94,16 @@ internal sealed class CloseSeasonHandler(
         KitchenSite kitchen = await db.Kitchens.FirstAsync(k => k.Id == season.KitchenId, ct);
         kitchen.Deactivate();
         db.Outbox().Enqueue(new KitchenSeasonClosed(Guid.CreateVersion7(), timeProvider.GetUtcNow(), season.KitchenId, season.Id));
-
         await db.SaveChangesAsync(ct);
+
+        // SE-A3 (F9): freeze R2 in the same transaction - later sponsor or price edits never change it.
+        var builder = new Reports.SeasonReportBuilder(db, kitchenContext, products, batches, estimator, suppliers, seasonInventory, timeProvider);
+        if (await builder.BuildAsync(season.Id, ct) is { } report)
+        {
+            Reports.SeasonReportFreezer.Write(db, report, timeProvider.GetUtcNow().UtcDateTime);
+            await db.SaveChangesAsync(ct);
+        }
+
         return Result.Success();
     }
 }

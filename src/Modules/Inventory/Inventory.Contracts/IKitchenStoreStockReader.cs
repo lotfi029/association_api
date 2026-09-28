@@ -46,8 +46,17 @@ public interface IPurchaseOrderDirectory
     /// <summary>SE-A2 (F3): a purchase order's lines - what was ordered and what has been received - for the
     /// kitchen's top-up request.</summary>
     Task<IReadOnlyList<PurchaseOrderLineRef>> GetLinesAsync(Guid purchaseOrderId, CancellationToken ct = default);
+
+    /// <summary>SE-A3 (R1 §8): the receipts linked to a purchase order.</summary>
+    Task<IReadOnlyList<PurchaseOrderReceiptRef>> GetReceiptsAsync(Guid purchaseOrderId, CancellationToken ct = default);
 }
 
-public sealed record PurchaseOrderRef(Guid Id, string Number, string Status, Guid WarehouseId);
+/// <summary>SE-A3 appended <see cref="SupplierId"/>, <see cref="SentAtUtc"/> and <see cref="ReceivedAtUtc"/> (the last
+/// change once Received) for R1's purchase lead time.</summary>
+public sealed record PurchaseOrderRef(
+    Guid Id, string Number, string Status, Guid WarehouseId, Guid? SupplierId = null, DateTime? SentAtUtc = null, DateTime? ReceivedAtUtc = null);
 
-public sealed record PurchaseOrderLineRef(Guid ProductId, decimal Quantity, decimal ReceivedQuantity);
+/// <summary>SE-A3 appended <see cref="EstimatedUnitCost"/> (E4, set when the line was created) and
+/// <see cref="ActualUnitValue"/> (the quantity-weighted unit value of the confirmed receipts that delivered it).</summary>
+public sealed record PurchaseOrderLineRef(
+    Guid ProductId, decimal Quantity, decimal ReceivedQuantity, decimal? EstimatedUnitCost = null, decimal? ActualUnitValue = null);
