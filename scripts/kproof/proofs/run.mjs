@@ -23,8 +23,9 @@ import fix1 from './fix1.mjs';
 import fix2 from './fix2.mjs';
 import fix4 from './fix4.mjs';
 import fix5 from './fix5.mjs';
+import fix6 from './fix6.mjs';
 
-const RUNNERS = { kw, ds, ks1, ks2, se1, se2, se3, fix1, fix2, fix4, fix5 };
+const RUNNERS = { kw, ds, ks1, ks2, se1, se2, se3, fix1, fix2, fix4, fix5, fix6 };
 const chosen = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const names = chosen.length ? chosen : Object.keys(RUNNERS);
 for (const n of names) if (!RUNNERS[n]) throw new Error(`unknown runner ${n} (known: ${Object.keys(RUNNERS).join(', ')})`);
@@ -48,11 +49,23 @@ try {
     summary.push({ name, results });
   }
 } finally {
-  const now = sql1(`select "Value" from inv."Settings" where "Key"='${MANAGED_FROM}'`);
-  if (originalManagedFrom && now !== originalManagedFrom) {
-    await api('PUT', `/api/inventory/settings/${MANAGED_FROM}`, f?.tokens.admin ?? await adminToken(), { value: originalManagedFrom }, [204]);
+  // FIX-6 (n7b): restore only a setting that existed and changed; say truthfully what happened; a failed restore is logged,
+  // never thrown - it must not hide the error that got us here.
+  try {
+    if (!originalManagedFrom) {
+      log(`${MANAGED_FROM}: not present before the run - nothing to restore`);
+    } else {
+      const now = sql1(`select "Value" from inv."Settings" where "Key"='${MANAGED_FROM}'`);
+      if (now !== originalManagedFrom) {
+        await api('PUT', `/api/inventory/settings/${MANAGED_FROM}`, f?.tokens.admin ?? await adminToken(), { value: originalManagedFrom }, [204]);
+        log(`${MANAGED_FROM}: ${now} -> ${originalManagedFrom} (restored)`);
+      } else {
+        log(`${MANAGED_FROM}: ${originalManagedFrom} (unchanged)`);
+      }
+    }
+  } catch (e) {
+    log(`${MANAGED_FROM}: restore to ${originalManagedFrom} FAILED - ${e.message} (put it back by hand)`);
   }
-  log(`${MANAGED_FROM}: ${originalManagedFrom} (restored)`);
 }
 
 const total = summary.reduce((n, s) => n + s.results.length, 0);

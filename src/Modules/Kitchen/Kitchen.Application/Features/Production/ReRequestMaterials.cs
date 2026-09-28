@@ -13,6 +13,7 @@ using Kitchen.Domain.Production;
 using Kitchen.Domain.Requests;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Production;
 using Kitchen.Infrastructure.Seasons;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -131,6 +132,9 @@ internal sealed class ReRequestMaterialsHandler(
         {
             return Result.Failure<ReleasePlanResult>(PlanErrors.Closed);
         }
+
+        // FIX-6 (n2, W2): the readiness lock is this handler's first write, so it and Produce always take it in the same order.
+        await KitchenReadinessLock.AcquireAsync(db, plan.KitchenId, ct);
 
         if (targets.Count == 0)
         {

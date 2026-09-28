@@ -1,9 +1,14 @@
+using System.Collections.Concurrent;
 using Inventory.Contracts;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Production;
 using Kitchen.Domain.Requests;
 using Kitchen.Infrastructure.Production;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitchen.Infrastructure;
 
@@ -33,13 +38,21 @@ namespace Kitchen.Infrastructure;
 /// </para>
 /// <para>
 /// <b>"Stock covers" (R1).</b> Free stock from <see cref="KitchenFreeStock"/> (FIX-1 A4 - the one rule: not expired as of
-/// today, minus the Ready orders outside the group), compared per product with the group's summed <c>ActualQty</c>. A
+/// max(today, the plan date) - FIX-4 M2 - minus the Ready orders outside the group), compared per product with the group's summed <c>ActualQty</c>. A
 /// group made Ready earlier in the pass is reserved for later groups (in memory - it is not saved yet). S1: nothing is
 /// ever demoted from Ready here.
 /// </para>
 /// <para>
 /// <b>Lock (FIX-1 C7).</b> <see cref="RefreshForKitchenAsync"/> takes <see cref="KitchenReadinessLock"/> first (before the
-/// flush), so two concurrent passes for one kitchen serialise and can never both reserve the same stock.
+/// flush), so two concurrent passes for one kitchen serialise and can never both reserve the same stock. FIX-6 (n2, W2): every
+/// handler that calls a refresh (or <c>PlanCompletion</c>) takes the same lock as its first write, and so does Produce -
+/// <c>scripts/kproof/check-readiness-lock.mjs</c> checks it.
+/// </para>
+/// <para>
+/// <b>Lot expiring before the plan (FIX-6 n6).</b> Inventory picks the lots it sends earliest-expiry-first as of today, so a
+/// future plan can receive a lot that expires before its date; that lot doesn't count (M2) and the group stays
+/// AwaitingMaterials. When a plan group isn't covered, each such lot is logged as a warning - once per (order, lot) per
+/// process, for 24 h - and nothing else changes.
 /// </para>
 /// <para>
 /// <b>AMS0002-exempt, per-method</b>: reads kitchen-scoped sets with no scope gate - every caller has already
@@ -47,9 +60,11 @@ namespace Kitchen.Infrastructure;
 /// same shape as <c>KitchenStockEngine</c>. Kitchen's non-handler-helper list in CLAUDE.md names this class.
 /// </para>
 /// </summary>
-internal static class ProductionReadinessService
+internal static partial class ProductionReadinessService
 {
     private static readonly string[] OpenPurchaseOrderStatuses = ["Draft", "Sent", "PartiallyReceived"];
+    private static readonly TimeSpan WarnedFor = TimeSpan.FromHours(24);
+    private static readonly ConcurrentDictionary<(Guid OrderId, Guid SourceBatchId, Guid WarehouseId), DateTimeOffset> Warned = new();
 
     /// <summary>The request's own outcome: Rejected or Cancelled (FIX-1 A3) → the AwaitingMaterials orders actively linked
     /// to it become MaterialsRejected; Issued or Closed → the kitchen pass decides Ready.</summary>
@@ -187,6 +202,11 @@ internal static class ProductionReadinessService
             KitchenFreeStockSnapshot free = await KitchenFreeStock.ReadAsync(db, kitchenId, [.. group.Select(o => o.Id)], asOf, ct);
             if (!StockCovers(group, madeReady, linesByOrder, free))
             {
+                if (planId is { } plan && asOf > today)
+                {
+                    await WarnLotsExpiringBeforePlanAsync(db, kitchenId, plan, asOf, today, group, linesByOrder, ct);
+                }
+
                 continue;
             }
 
@@ -198,6 +218,64 @@ internal static class ProductionReadinessService
         }
     }
 #pragma warning restore AMS0002
+
+    /// <summary>FIX-6 (n6): the kitchen's lots of the group's products that are in date today but expire before the plan
+    /// date - logged, never acted on. Deduplicated per (order, lot) for 24 h in this process (W7).</summary>
+#pragma warning disable AMS0002 // readiness helper - called only from RefreshForKitchenAsync, for the one kitchen its caller scope-checked; see class doc comment
+    private static async Task WarnLotsExpiringBeforePlanAsync(
+        KitchenDbContext db, Guid kitchenId, Guid planId, DateOnly planDate, DateOnly today, List<ProductionOrder> group,
+        Dictionary<Guid, List<ProductionOrderLine>> linesByOrder, CancellationToken ct)
+    {
+        Guid[] productIds = [.. group.SelectMany(o => linesByOrder.GetValueOrDefault(o.Id) ?? []).Select(l => l.ProductId).Distinct()];
+        if (productIds.Length == 0)
+        {
+            return;
+        }
+
+        var lots = await db.KitchenStock.AsNoTracking()
+            .Where(s => s.KitchenId == kitchenId && productIds.Contains(s.ProductId) && s.Quantity > 0
+                && s.ExpiryDate != null && s.ExpiryDate >= today && s.ExpiryDate < planDate)
+            .Select(s => new { s.SourceBatchId, s.WarehouseId, s.ProductId, s.BatchNumber, s.ExpiryDate, s.Quantity })
+            .ToListAsync(ct);
+        if (lots.Count == 0)
+        {
+            return;
+        }
+
+        // The application's own logger and clock (the ones EF was built with), so the warning reaches the host's log.
+        IServiceProvider? app = db.GetService<IDbContextOptions>().FindExtension<CoreOptionsExtension>()?.ApplicationServiceProvider;
+        ILogger logger = (app?.GetService<ILoggerFactory>() ?? NullLoggerFactory.Instance).CreateLogger(typeof(ProductionReadinessService).FullName!);
+        DateTimeOffset now = (app?.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow();
+        foreach (ProductionOrder order in group)
+        {
+            HashSet<Guid> orderProducts = [.. (linesByOrder.GetValueOrDefault(order.Id) ?? []).Select(l => l.ProductId)];
+            foreach (var lot in lots.Where(l => orderProducts.Contains(l.ProductId)))
+            {
+                (Guid, Guid, Guid) key = (order.Id, lot.SourceBatchId, lot.WarehouseId);
+                if (Warned.TryGetValue(key, out DateTimeOffset at) && now - at < WarnedFor)
+                {
+                    continue;
+                }
+
+                Warned[key] = now;
+                LogLotExpiresBeforePlan(logger, order.Number, planId, planDate, lot.ProductId, lot.BatchNumber, lot.ExpiryDate!.Value, lot.Quantity, kitchenId);
+            }
+        }
+
+        if (Warned.Count > 10_000)
+        {
+            foreach (KeyValuePair<(Guid OrderId, Guid SourceBatchId, Guid WarehouseId), DateTimeOffset> old in Warned.Where(w => now - w.Value >= WarnedFor))
+            {
+                Warned.TryRemove(old.Key, out _);
+            }
+        }
+    }
+#pragma warning restore AMS0002
+
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Readiness: order {OrderNumber} (plan {PlanId}, plan date {PlanDate}) waits on product {ProductId}, but the kitchen's lot {BatchNumber} (expiry {ExpiryDate}, qty {Quantity}, kitchen {KitchenId}) expires before the plan date and doesn't count - a lot expiring before the plan date (دفعة تنتهي قبل تاريخ الخطة); re-request or issue a later lot.")]
+    private static partial void LogLotExpiresBeforePlan(
+        ILogger logger, string orderNumber, Guid planId, DateOnly planDate, Guid productId, string? batchNumber, DateOnly expiryDate, decimal quantity, Guid kitchenId);
 
     /// <summary>The one "stock covers" definition (R1): the kitchen's free stock (<see cref="KitchenFreeStock"/> - stock
     /// net of the saved Ready orders outside the group) minus the groups made Ready earlier in this pass (not saved yet),

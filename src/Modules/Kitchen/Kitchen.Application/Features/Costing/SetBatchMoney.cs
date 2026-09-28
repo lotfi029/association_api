@@ -17,10 +17,16 @@ namespace Kitchen.Application.Features.Costing;
 
 internal sealed class SetBatchMoneyValidator : AbstractValidator<SetBatchMoneyCommand>
 {
+    private const decimal MaxBatchMoney = 10_000_000m;
+
     public SetBatchMoneyValidator()
     {
         RuleFor(c => c.OrderId).NotEmpty();
         RuleFor(c => c.Amount).GreaterThanOrEqualTo(0).When(c => c.Amount is not null).WithMessage("تكلفة الدفعة لا يمكن أن تكون سالبة.");
+        // FIX-6 (n4): the column is numeric(18,2) - more than 2 decimals, or an amount past the cap, is a 400, never a
+        // silent rounding or an overflow 500.
+        RuleFor(c => c.Amount).PrecisionScale(18, 2, true).When(c => c.Amount is not null).WithMessage("تكلفة الدفعة لا تتجاوز منزلتين عشريتين.");
+        RuleFor(c => c.Amount).LessThanOrEqualTo(MaxBatchMoney).When(c => c.Amount is not null).WithMessage("تكلفة الدفعة لا تتجاوز 10,000,000.");
         RuleFor(c => c.Note).NotEmpty().When(c => c.Amount is not null).WithMessage("اكتب سبب تعديل تكلفة الدفعة.");
         RuleFor(c => c.Note).MaximumLength(500).WithMessage("السبب لا يتجاوز 500 حرف.");
     }

@@ -9,6 +9,7 @@ using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Production;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -56,6 +57,9 @@ internal sealed class ReceiveKitchenDeliveryHandler(
         {
             return Result.Failure(DeliveryErrors.AlreadyReceived);
         }
+
+        // FIX-6 (n2, W2): the readiness lock is this handler's first write, so it and Produce always take it in the same order.
+        await KitchenReadinessLock.AcquireAsync(db, delivery.KitchenId, ct);
 
         List<KitchenDeliveryLine> lines = await db.KitchenDeliveryLines.Where(l => l.DeliveryId == delivery.Id).ToListAsync(ct);
 

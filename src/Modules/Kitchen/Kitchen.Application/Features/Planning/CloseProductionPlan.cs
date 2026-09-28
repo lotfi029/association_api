@@ -10,6 +10,7 @@ using Kitchen.Domain.Planning;
 using Kitchen.Domain.Requests;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Production;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -50,6 +51,8 @@ internal sealed class CloseProductionPlanHandler(
             return Result.Failure<ClosePlanResult>(PlanErrors.NotApproved);
         }
 
+        // FIX-6 (n2, W2): the readiness lock is this handler's first write, so it and Produce always take it in the same order.
+        await KitchenReadinessLock.AcquireAsync(db, plan.KitchenId, ct);
         plan.Close();
         List<MaterialRequest> open = await db.MaterialRequests.ApplyKitchenScope(kitchenContext)
             .Where(r => r.SourcePlanId == plan.Id && (r.Status == MaterialRequestStatus.Draft || r.Status == MaterialRequestStatus.Submitted))

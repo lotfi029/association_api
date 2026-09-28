@@ -5,6 +5,7 @@ using Inventory.Contracts.Events;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Planning;
 using Kitchen.Domain.Production;
+using Kitchen.Infrastructure.Production;
 using Microsoft.EntityFrameworkCore;
 
 namespace Kitchen.Infrastructure.IntegrationEvents;
@@ -33,6 +34,13 @@ internal sealed class PurchaseOrderCancelledHandler(KitchenDbContext db, IPurcha
             .Where(o => o.PurchaseOrderId == @event.PurchaseOrderId
                 && (o.Status == ProductionOrderStatus.AwaitingPurchase || o.Status == ProductionOrderStatus.AwaitingMaterials))
             .ToListAsync(ct);
+        Guid? kitchenId = @event.KitchenId ?? linked.Select(o => (Guid?)o.KitchenId).FirstOrDefault();
+        if (kitchenId is { } lockKitchen)
+        {
+            // FIX-6 (n2, W2): the readiness lock is this handler's first write, so it and Produce always take it in the same order.
+            await KitchenReadinessLock.AcquireAsync(db, lockKitchen, ct);
+        }
+
         foreach (ProductionOrder order in linked)
         {
             order.DetachPurchase("purchase order cancelled");
@@ -44,7 +52,6 @@ internal sealed class PurchaseOrderCancelledHandler(KitchenDbContext db, IPurcha
             plan.UnlinkPurchaseOrder();
         }
 
-        Guid? kitchenId = @event.KitchenId ?? linked.Select(o => (Guid?)o.KitchenId).FirstOrDefault();
         if (kitchenId is { } id)
         {
             await ProductionReadinessService.RefreshForKitchenAsync(db, purchaseOrders, id, OrganizationCalendar.Today(timeProvider), ct);

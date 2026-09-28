@@ -9,6 +9,7 @@ using Kitchen.Domain.Errors;
 using Kitchen.Domain.Requests;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Production;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -45,6 +46,8 @@ internal sealed class CloseMaterialRequestHandler(
             return Result.Failure(RequestErrors.NotPartiallyIssued);
         }
 
+        // FIX-6 (n2, W2): the readiness lock is this handler's first write, so it and Produce always take it in the same order.
+        await KitchenReadinessLock.AcquireAsync(db, request.KitchenId, ct);
         request.Close();
 
         // KW-A (K5): the kitchen accepts what was issued - its orders become Ready if stock covers.

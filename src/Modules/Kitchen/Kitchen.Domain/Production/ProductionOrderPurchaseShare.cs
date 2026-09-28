@@ -38,7 +38,8 @@ internal sealed class ProductionOrderPurchaseShare : Entity
     /// requirement of the product, in the caller's order) pro-rata, rounded to 3 decimals, the remainder on the last
     /// order. An all-zero requirement gives everything to the last order. The ONE split rule (release and backfill).
     /// FIX-4 (M3): every order gets a share (0 allowed); the remainder is clamped at 0, and any overshoot from rounding is
-    /// taken off the largest share, so the shares always add up to <paramref name="missing"/> exactly.</summary>
+    /// taken off the shares, largest first, each never below 0 (FIX-6 n1), so the shares always add up to
+    /// <paramref name="missing"/> exactly and never go negative.</summary>
     public static IReadOnlyList<(Guid OrderId, decimal Share)> Split(decimal missing, IReadOnlyList<(Guid OrderId, decimal Requirement)> requirements)
     {
         decimal total = requirements.Sum(r => r.Requirement);
@@ -53,11 +54,20 @@ internal sealed class ProductionOrderPurchaseShare : Entity
             shares.Add((requirements[i].OrderId, share));
         }
 
+        // FIX-6 (n1): the overshoot comes off the shares largest first, each never below 0 - one share may be too small
+        // to absorb it (0.004 over 7 orders: six 0.001 shares = 0.006, overshoot 0.002). The same rule as the
+        // FIX2Costing backfill.
         decimal overshoot = given - missing;
-        if (overshoot > 0 && shares.Count > 0)
+        foreach (int i in Enumerable.Range(0, shares.Count).OrderByDescending(i => shares[i].Share).ThenBy(i => i).ToList())
         {
-            int largest = shares.IndexOf(shares.MaxBy(s => s.Share));
-            shares[largest] = (shares[largest].OrderId, shares[largest].Share - overshoot);
+            if (overshoot <= 0)
+            {
+                break;
+            }
+
+            decimal take = Math.Min(shares[i].Share, overshoot);
+            shares[i] = (shares[i].OrderId, shares[i].Share - take);
+            overshoot -= take;
         }
 
         return shares;
