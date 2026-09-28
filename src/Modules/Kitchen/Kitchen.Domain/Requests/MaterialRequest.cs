@@ -1,4 +1,5 @@
 using Kitchen.Domain.Enums;
+using Kitchen.Domain.Seasons;
 using SharedKernel;
 
 namespace Kitchen.Domain.Requests;
@@ -7,7 +8,7 @@ namespace Kitchen.Domain.Requests;
 /// <see cref="SetStatus"/> is the entity's own narrow setter, called by the handler after it
 /// recomputes. D-KIT-20 (owner amendment): <see cref="MaterialRequestStatus.Closed"/> is reachable
 /// only from <see cref="MaterialRequestStatus.PartiallyIssued"/>, via <see cref="Close"/>.</summary>
-internal sealed class MaterialRequest : Entity, IAuditable
+internal sealed class MaterialRequest : Entity, IAuditable, ISeasonStamped
 {
     private MaterialRequest()
     {
@@ -24,6 +25,12 @@ internal sealed class MaterialRequest : Entity, IAuditable
 
     public string Number { get; private set; } = null!;
     public Guid KitchenId { get; private set; }
+
+    /// <summary>SE-A1 (N3): the kitchen's Active season when this was created (stamped by
+    /// <c>KitchenDbContext</c>); null only for rows the backfill could not place.</summary>
+    public Guid? SeasonId { get; private set; }
+
+    public void StampSeason(Guid seasonId) => SeasonId = seasonId;
     public DateOnly NeededBy { get; private set; }
     public MaterialRequestStatus Status { get; private set; }
     public string? RejectReason { get; private set; }

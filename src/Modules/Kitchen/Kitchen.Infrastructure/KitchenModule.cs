@@ -32,6 +32,7 @@ internal sealed class KitchenModule : IModule
         services.AddScoped<IKitchenDirectory, KitchenDirectory>();
         services.AddScoped<IKitchenRequestReader, KitchenRequestReader>();
         services.AddScoped<IKitchenProductionReader, KitchenProductionReader>();
+        services.AddScoped<IKitchenSeasonReader, Seasons.KitchenSeasonReader>();
 
         services.AddModuleCqrs<KitchenDbContext>(Assembly.Load("Kitchen.Application"));
 

@@ -8021,3 +8021,103 @@ Meals (yield 10): MR = A 2 (sponsor KPROOF-DON-A), MQ = A 2 + B 3, MP = A 2 + B 
 ### Blocked
 
 - None.
+Chain: KS-A2 done @ ffca749; next = SE-A1
+
+## SE-A1 - kitchen seasons (one kitchen per season, close deactivates the kitchen) (run locally on kw-a)
+
+Sources re-read: `KITCHEN-SEASONS-PROMPT.md` (Prompt A, SE-A1), `KITCHEN-SEASONS-PLAN.md` (all), owner corrections
+C1-C8 (E1-E6 accepted as written). Backup before the migrations:
+`D:\Freelance\Association\backups\ams_modular_pre_SE-A1_2026-09-28.dump` (582,992 bytes). Migrations (idempotent
+scripts + `psql -v ON_ERROR_STOP=1`): Inventory `SESeasonIds` (`SeasonId` + index on `inv.PurchaseOrders` and
+`inv.StockReceipts`), Kitchen `SESeasons` (tables `Seasons`, `SeasonSponsors`, sequence `kit.sea_number_seq`,
+`SeasonId` + index + FK on the nine headers, and the «موسم سابق» backfill). `has-pending-model-changes` clean for
+both. `\dt kit.*` **25 → 27**.
+
+### Coverage (C2) - the whole SE plan; SE-A1's own items are N1-N9 and the six errors
+
+| ID | Status |
+|---|---|
+| N1 | done - `kit.Seasons` (`SEA_0001`, name, kitchen FK, start/end with `CK_Seasons_Dates`, status, closed at/by/notes), partial unique index `UX_Seasons_Kitchen_Active` (`Status = 2`) |
+| N2 | done - `kit.SeasonSponsors` (role enum, `ContributionAr`, `PledgedAmount` numeric(18,2), notes; unique (season, supplier, role); supplier a bare Guid). Its CRUD is SE-A3 (§6 table) |
+| N3 | done - nullable indexed `SeasonId` (FK → Seasons) on all nine headers, configured once in `KitchenDbContext`; stamped on insert; backfill creates one «موسم سابق» per kitchen (Active if the kitchen is active, else Closed with note `migrated`) and stamps every historic row |
+| N4 | done except `PurchaseOrderLines.EstimatedUnitCost`, which the plan's own §6 commit table assigns to SE-A3 (with the E4 estimate that fills it): `SeasonId` on `inv.PurchaseOrders`/`inv.StockReceipts`, set through `IKitchenSeasonReader` for a kitchen store (and for a kitchen-raised PO); exposed on the PO and receipt detail DTOs |
+| N5 | done - `POST /api/kitchen/seasons` (`Seasons.Manage` + kitchen writable guard) → Planned; name/kitchen/dates required; end ≥ start (400 `Season.InvalidDates`); plus `PUT /{id}` (Planned only) and `GET` list/detail |
+| N6 | done - `POST /{id}/activate`: 409 `Season.AlreadyActive` when the kitchen has another Active season (index-backed, 23505 mapped); reactivates the kitchen; the store(s) through the outbox event `KitchenSeasonActivated` (Inventory handler). No auto-activation |
+| N7 | done (one addition) - `GET /{id}/close-check` lists every N7 blocker with its way out; **added** `PendingReturnReceipt` (a kitchen return receipt not yet received: the stock has left the kitchen but not reached the store). Close → 409 `Season.CloseBlocked` with `extensions.blockers` |
+| N8 | done except the R2 snapshot write (F9, SE-A3 per §6): one transaction - season Closed (at, by, notes), kitchen inactive, `KitchenSeasonClosed` outbox → Inventory deactivates the store(s); `KitchenStaff` kept. **Blocked item below** on the "existing IsActive guard" premise |
+| N9 | done - `PUT /api/kitchens/{id}/active {false}` with an Active season → 409 `Kitchen.HasActiveSeason` |
+| F1-F5 (§3) | SE-A2 (later commit) |
+| F6 | SE-A2 (later commit) |
+| F7-F9, R1, R2 | SE-A3 (later commit) |
+| Errors | done - `Season.NoActiveSeason`, `Season.AlreadyActive`, `Season.CloseBlocked`, `Season.Closed`, `Kitchen.HasActiveSeason`, `Season.InvalidDates` in both resx; plus `Season.NotFound`, `Season.NotActive`, `Season.NotPlanned` (Inventory declares its own `Season.NoActiveSeason` with the same code - one resx entry) |
+| Permissions | done - `Kitchen.Seasons.View/Manage`; `KitchenRolesV3` (KitchenManager both, Cook View) and `InventoryRolesV5` (InventoryManager View) |
+
+### Decisions taken (C1)
+
+- **The stamping rule lives in one place:** `KitchenDbContext.SaveChangesAsync` stamps every Added `ISeasonStamped`
+  row (the nine headers) with its kitchen's Active season (`SeasonStamping`). The **E3 guard** is separate:
+  `SeasonGuard.RequireActiveAsync` right after the kitchen writable check in the 12 creation paths a user drives
+  (meal distribution, plan, generate shortage request, release, manual order, production request, material request,
+  material return, meal waste, write-off, re-request, request-materials). System-created rows (a delivery from the
+  inbox, the expiry job's waste, a produced batch) stamp the Active season or stay null - an inbox handler can't
+  return a 409.
+- Kitchen-store receipts and POs: create (and a warehouse change on a Draft header) → 409 `Season.NoActiveSeason`
+  when the kitchen store's kitchen has no Active season; the kitchen-raised PO from the inbox stamps it or null.
+- **Store reactivation on activate** goes through its own outbox event `KitchenSeasonActivated` (the plan names an
+  event only for close; activation needs the same cross-module write, so it gets the same mechanism).
+- **The close check is kitchen-wide** (every open document of the kitchen, whatever season stamped it). At most one
+  season is Active and a previous one could only close empty, so this equals "the season's" set in practice.
+- **Backfill dates:** `StartDate` = the kitchen's own creation date (Cairo), planned `EndDate` = the migration day.
+  Historic `inv` receipts/POs are **not** backfilled (N4 describes stamping; the inv migration also runs before the
+  kitchen one in SchemaOrder, so it can't read `kit.Seasons`).
+- **`Season` added to AMS0002's watched set.** Positive control: removing `ApplyKitchenScope` from
+  `GetSeasonsHandler` failed the build at `GetSeasons.cs(28,38)`; restored, green. Per-method pragmas (non-handler
+  only, all documented in CLAUDE.md): `SeasonStamping.StampAddedAsync` / `.ActiveSeasonIdAsync`,
+  `KitchenSeasonReader.GetAsync`, Inventory `KitchenStoreStockReader.GetCloseStateAsync`. No handler pragma added.
+
+### Blocked (recorded, chain continues)
+
+- **N8's premise "an inactive kitchen blocks every write through the existing `IsActive` guard" is false.** No kitchen
+  write path checks `Kitchen.IsActive` (`KitchenScopeGuard.EnsureKitchenWritableAsync` checks staff/`OperateAll` and
+  existence only). What actually stops writes after close is E3: with no Active season, every document-creating path
+  returns 409 `Season.NoActiveSeason` (proof 2b), and the close check guarantees nothing was left open to edit.
+  Adding an `IsActive` check to the writable guard would change KW/KS behaviour for every inactive KPROOF kitchen -
+  out of this session's scope; left for the owner.
+
+### Live proofs (run 2, tag 672590 - quoted; run 1, tag 630489, passed identically and was re-run only because the
+proof recorder truncated the first close-check body at 600 characters; both runs' KPROOF data are kept)
+
+Setup (Admin): kitchen «KPROOF-مطبخ الموسم 672590» with kproof.k4manager as staff, its store `KPROOF-SEA-672590`
+(`KitchenId` set), product «KPROOF-مكوّن الموسم 672590». Everything else as KitchenManager.
+
+1. **Create and activate.** Before any season: `POST /api/production-plans` → **409 `Season.NoActiveSeason`**
+   «لا يوجد موسم نشط لهذا المطبخ؛ أنشئ موسمًا أو فعّله أولًا.»; `POST /api/inventory/receipts` into its store → the
+   same 409. Kitchen and store deactivated (psql `f | f`). `POST /api/kitchen/seasons` «KPROOF-موسم رمضان 672590» →
+   201; bad dates → **400 `Season.InvalidDates`**; `POST …/activate` → 204 → psql `SEA_0013 | 2 | t | t` (Active,
+   kitchen active, store active after the outbox). A second season for the same kitchen → activate → **409
+   `Season.AlreadyActive`**. `PUT /api/kitchens/{id}/active {false}` (Admin) → **409 `Kitchen.HasActiveSeason`**.
+2. **Stamping.** A plan, a store receipt (A 30, confirmed) and a material request → psql `SeasonId = S1` on all three
+   (`t | t | t`); the inbox-created delivery `KDL_000028 | t`; the produced meal batch `50.000 | t`.
+   **2b** after close: plan → 409 `Season.NoActiveSeason`; material request → 409; season detail still 200.
+7. **Close check → resolve → close.** First check (and `POST …/close` → **409 `Season.CloseBlocked`** with the same
+   `blockers`): `OpenProductionOrder/Cancel`, `KitchenStock/ReturnToWarehouse/10`,
+   `KitchenStoreStock/TransferToMainWarehouse/10`, `MealBatchRemaining/DistributeOrWaste/50`. Resolved by: cancel
+   the order; a material return of the 10 → the check then shows `PendingReturnReceipt/Receive` + store 10 + meals
+   50; receive the return receipt into the store; waste the 50 meals; transfer the store's 20 to KPROOF-MAIN (Admin:
+   dispatch, receive). Check → `{"canClose":true,"blockers":[]}`; close → 204; psql `3 | t | t | f | f | 1` (Closed,
+   closed-at set, closed by the KitchenManager, kitchen inactive, store inactive, 1 staff row kept).
+9. **Backfill.** psql: 10 «موسم سابق» seasons (5 Active, 5 Closed) - one per pre-existing kitchen, matching each
+   kitchen's `IsActive`; **0** null `SeasonId` across the nine headers (rows: plans 32, orders 51, requests 37,
+   deliveries 25, write-offs 5, returns 3, batches 28, distributions 19, waste 17 at migration time).
+
+### Gates
+
+- `dotnet build Ams.Modular.slnx -warnaserror` → Build succeeded; `dotnet format --verify-no-changes` → clean.
+- Catalog **159**. Role claims (psql): Admin 159, Cook 25, Employee 3, HR 27, InventoryManager 77, KitchenManager 43,
+  Manager 7, Storekeeper 39 - equal to C3's SE column.
+- `\dt kit.*` = **27**; inv = 28.
+- Fresh DB `ams_modular_se1_fresh`: six idempotent scripts, :5281 instance, `/health` 200, forced admin change 204,
+  catalog **159**, same role counts, kit 27 / inv 28, 0 seasons (no kitchens to backfill), sequence present;
+  instance stopped, **database kept**.
+- No test projects. Staged diff grepped for the values of `AMS_ADMIN_PASSWORD` and `AMS_SEED_ADMIN_PASSWORD` → 0 hits.
+- `docs/KITCHEN-ERD.md` (§0 legend, §1, new §2b, §6) and `docs/KITCHEN-TABLES.md` (legend, groups, new §S) updated.

@@ -27,6 +27,7 @@ internal sealed class PurchaseOrderConfiguration : IEntityTypeConfiguration<Purc
         builder.HasOne<Warehouse>().WithMany().HasForeignKey(p => p.WarehouseId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(p => p.SupplierId);
         builder.HasIndex(p => p.SourceKitchenId);
+        builder.HasIndex(p => p.SeasonId);
         builder.HasIndex(p => p.SourceProductionOrderId);
 
         builder.Property<uint>("xmin").IsRowVersion();

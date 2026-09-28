@@ -48,6 +48,12 @@ internal sealed class StockReceipt : Entity, IAuditable
 
     public void LinkPurchaseOrder(Guid? purchaseOrderId) => PurchaseOrderId = purchaseOrderId;
 
+    /// <summary>SE-A1 (N4): the kitchen's Active season when the receipt goes into a kitchen store (bare
+    /// Guid into <c>kit.Seasons</c>); null for a main warehouse.</summary>
+    public Guid? SeasonId { get; private set; }
+
+    public void StampSeason(Guid? seasonId) => SeasonId = seasonId;
+
     public static StockReceipt Create(
         string receiptNumber, Guid supplierId, Guid warehouseId, Guid contributionKindId, DateOnly receiptDate,
         string? referenceNumber, Guid receivedByEmployeeId, string? notes)

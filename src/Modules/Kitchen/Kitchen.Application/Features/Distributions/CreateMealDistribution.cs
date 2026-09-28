@@ -8,6 +8,7 @@ using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Seasons;
 using SharedKernel;
 
 namespace Kitchen.Application.Features.Distributions;
@@ -34,6 +35,12 @@ internal sealed class CreateMealDistributionHandler(KitchenDbContext db, IKitche
         if (scope.IsFailure)
         {
             return Result.Failure<Guid>(scope.Error);
+        }
+
+        Result season = await SeasonGuard.RequireActiveAsync(db, command.KitchenId, ct);
+        if (season.IsFailure)
+        {
+            return Result.Failure<Guid>(season.Error);
         }
 
         EnumInput.TryParseDefined(command.Mode, out MealDistributionMode mode);

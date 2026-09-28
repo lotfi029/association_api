@@ -1,6 +1,7 @@
 using BuildingBlocks.Events;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Purchasing;
+using Kitchen.Contracts;
 using Kitchen.Contracts.Events;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,7 +15,7 @@ namespace Inventory.Infrastructure.IntegrationEvents;
 /// dedupes the event id, and an existing PO with that Id makes this a no-op even for a re-published event.
 /// Stages its writes and never saves - <c>InboxDedupeDecorator</c> owns the commit (K5).
 /// </summary>
-internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db) : IIntegrationEventHandler<KitchenPurchaseRequested>
+internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, IKitchenSeasonReader seasons) : IIntegrationEventHandler<KitchenPurchaseRequested>
 {
 #pragma warning disable AMS0002 // system-authored reaction to an already-gated kitchen release (K6b precedent: MaterialsReturnedFromKitchenHandler) - no caller to scope by
     public async Task HandleAsync(KitchenPurchaseRequested @event, CancellationToken ct)
@@ -29,6 +30,8 @@ internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db) : I
         var order = PurchaseOrder.Create(
             @event.PurchaseOrderId, number, @event.StoreWarehouseId, null, source, @event.KitchenId,
             @event.ProductionOrderId, @event.PlanId, @event.MealId, @event.Servings, null, null);
+        // SE-A1 (N4): the kitchen's Active season - system caller, so none means null, never a failure.
+        order.StampSeason(await seasons.GetActiveSeasonIdAsync(@event.KitchenId, ct));
         db.PurchaseOrders.Add(order);
 
         foreach (KitchenPurchaseRequestedLine line in @event.Lines.Where(l => l.Quantity > 0).GroupBy(l => l.ProductId)

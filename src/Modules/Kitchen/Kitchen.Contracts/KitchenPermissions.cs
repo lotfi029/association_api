@@ -129,4 +129,12 @@ public static class KitchenPermissions
         public const string View = "Kitchen.Store.View";
         public const string Operate = "Kitchen.Store.Operate";
     }
+
+    /// <summary>SE-A1 (§2.3): seasons - one kitchen's working period; Manage creates, activates and closes
+    /// them (closing deactivates the kitchen). Scoped by the caller's kitchens.</summary>
+    public static class Seasons
+    {
+        public const string View = "Kitchen.Seasons.View";
+        public const string Manage = "Kitchen.Seasons.Manage";
+    }
 }

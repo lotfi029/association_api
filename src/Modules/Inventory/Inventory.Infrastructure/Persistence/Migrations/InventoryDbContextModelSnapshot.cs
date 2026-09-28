@@ -991,6 +991,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<Guid?>("SeasonId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime?>("SentAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -1037,6 +1040,8 @@ namespace Inventory.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("Number")
                         .IsUnique();
+
+                    b.HasIndex("SeasonId");
 
                     b.HasIndex("SourceKitchenId");
 
@@ -1148,6 +1153,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<Guid?>("SeasonId")
+                        .HasColumnType("uuid");
+
                     b.Property<byte>("Status")
                         .HasColumnType("smallint");
 
@@ -1174,6 +1182,8 @@ namespace Inventory.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ReceiptNumber")
                         .IsUnique();
+
+                    b.HasIndex("SeasonId");
 
                     b.HasIndex("SupplierId");
 

@@ -12,6 +12,7 @@ using Kitchen.Domain.Production;
 using Kitchen.Domain.Requests;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Seasons;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using SharedKernel;
@@ -65,6 +66,12 @@ internal sealed class ReRequestMaterialsHandler(KitchenDbContext db, IKitchenCon
                 return Result.Failure<ReleasePlanResult>(scope.Error);
             }
 
+            Result season = await SeasonGuard.RequireActiveAsync(db, rejected.KitchenId, ct);
+            if (season.IsFailure)
+            {
+                return Result.Failure<ReleasePlanResult>(season.Error);
+            }
+
             if (rejected.Status != MaterialRequestStatus.Rejected || rejected.SourcePlanId is null)
             {
                 return Result.Failure<ReleasePlanResult>(ProductionErrors.NotRejected);
@@ -87,6 +94,12 @@ internal sealed class ReRequestMaterialsHandler(KitchenDbContext db, IKitchenCon
             if (scope.IsFailure)
             {
                 return Result.Failure<ReleasePlanResult>(scope.Error);
+            }
+
+            Result season = await SeasonGuard.RequireActiveAsync(db, plan.KitchenId, ct);
+            if (season.IsFailure)
+            {
+                return Result.Failure<ReleasePlanResult>(season.Error);
             }
 
             Guid[] planLineIds = await db.ProductionPlanLines.Where(l => l.PlanId == plan.Id).Select(l => l.Id).ToArrayAsync(ct);

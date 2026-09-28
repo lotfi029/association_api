@@ -17,6 +17,7 @@
 | no mark | Built (`kit` has **25 tables**, R14) |
 | `KW` | Added by session KW-A: plan release → materials → ready → produce |
 | `KS` | Added by sessions KS-A1/A2: kitchen store, sponsor, purchase orders |
+| `SE` | Added by sessions SE-A1..A3: seasons (27 tables after SE-A1) |
 | `ext` | A table in **another module**. The kitchen stores only a **bare Guid**: no foreign key across schemas. |
 
 **Conventions (all `kit` tables):**
@@ -47,6 +48,8 @@ erDiagram
     Kitchens ||--o{ MealBatches : cooks
     Kitchens ||--o{ MealDistributions : distributes
     Kitchens ||--o{ MealWaste : wastes
+    Kitchens ||--o{ Seasons : "SE runs"
+    Seasons ||--o{ SeasonSponsors : "SE supporters"
 
     Meals ||--o{ RecipeIngredients : recipe
     Meals ||--o{ ProductionPlanLines : "planned in"
@@ -117,6 +120,42 @@ erDiagram
 **Required quantity** for N servings = `ceil(N ÷ YieldServings) × QuantityPerYield`. This one rule is shared by plan requirements, KS availability and order lines.
 
 ---
+
+## 2b. Seasons (SE-A1)
+
+```mermaid
+erDiagram
+    Seasons {
+        uuid Id PK
+        string Code "SEA_0001 (sequence sea)"
+        string NameAr "ar_eg_icu; «موسم سابق» for the backfill"
+        uuid KitchenId FK "one kitchen per season (E1)"
+        date StartDate
+        date EndDate "planned end; CK EndDate >= StartDate"
+        byte Status "Planned 1, Active 2, Closed 3; UX one Active per kitchen"
+        timestamptz ClosedAtUtc
+        uuid ClosedByEmployeeId "ext hr, nullable"
+        string CloseNotes
+    }
+    SeasonSponsors {
+        uuid Id PK
+        uuid SeasonId FK
+        uuid SupplierId "ext sup; UX (SeasonId, SupplierId, Role)"
+        byte Role "Main 1, Meals 2, InKind 3, Cash 4, Other 5"
+        string ContributionAr "ar_eg_icu"
+        decimal PledgedAmount "numeric(18,2), informational"
+        string Notes
+    }
+    Kitchens ||--o{ Seasons : ""
+    Seasons ||--o{ SeasonSponsors : ""
+```
+
+- **SE `SeasonId` (nullable, indexed, FK → `Seasons`)** on the nine document headers: `ProductionPlans`,
+  `ProductionOrders`, `MaterialRequests`, `KitchenDeliveries`, `MaterialWriteOffs`, `KitchenMaterialReturns`,
+  `MealBatches`, `MealDistributions`, `MealWaste`. Stamped on insert with the kitchen's Active season
+  (`KitchenDbContext.SaveChangesAsync`); the backfill put every historic row in its kitchen's «موسم سابق».
+- **Lifecycle:** Planned → Active (reactivates the kitchen and its store) → Closed (only with an empty close check;
+  deactivates the kitchen and, through `KitchenSeasonClosed`, its store).
 
 ## 3. Materials: request → delivery → kitchen stock (and back out)
 
@@ -393,6 +432,9 @@ erDiagram
         uuid Id PK "ext inv"
         uuid KitchenId "KS: non-null = kitchen store"
     }
+    INV_StockReceipts {
+        uuid SeasonId "SE ext kit.Seasons, bare; set for a kitchen-store receipt"
+    }
     INV_KitchenIssues {
         uuid Id PK "ext inv; KitchenId, RequestId (bare)"
     }
@@ -400,6 +442,7 @@ erDiagram
         uuid Id PK "KS ext inv; pre-assigned by the kitchen (P13); PO_ number; WarehouseId = the store"
         uuid SourceKitchenId "KS, nullable; also SourcePlanId, SourceProductionOrderId, SourceMealId, Servings"
         byte Source "KS Manual 1, KitchenMealCheck 2, KitchenPlanRelease 3"
+        uuid SeasonId "SE bare kit.Seasons; kitchen store or kitchen-raised"
     }
     INV_Receipts {
         uuid PurchaseOrderId "KS ext, nullable; counts towards the PO lines at confirm"
@@ -432,6 +475,7 @@ erDiagram
 | Inventory → Kitchen | outbox `MaterialsIssuedToKitchen` | creates `KitchenDeliveries` and adds `IssuedQty` |
 | Kitchen → Inventory | outbox `MaterialsReturnedFromKitchen` | creates the inventory return receipt |
 | Kitchen → Inventory | KS outbox `KitchenPurchaseRequested` | Draft PO with the pre-assigned Id |
+| Kitchen → Inventory | SE outbox `KitchenSeasonClosed` / `KitchenSeasonActivated` | deactivates / reactivates the kitchen's store(s) |
 | Inventory → Kitchen | KS outbox `PurchaseOrderReceived` | published per confirmed (or cancelled) receipt linked to a PO, with its status. Changes no kitchen status (D7); the overview counts are computed on read, so KS-A2 has no Kitchen handler for it |
 | Synchronous reads | contracts `IKitchenDirectory`, `IKitchenRequestReader`, `IEmployeeDirectory`, `ISupplierDirectory` | names, open requests, staff and sponsor lookups |
 | Synchronous reads, KS | `IKitchenStoreStockReader` (+ `GetStoresAsync`), `IPurchaseOrderDirectory`, `IKitchenProductionReader`, `IKitchenContext`, `ILeaveDirectory` | store stock for the meal check, PO numbers on order DTOs, orders awaiting purchase on the store overview, kitchen scope (KS-A1 reused `IKitchenContext`; no separate `IKitchenScopeReader`), leave for the staff dashboard |

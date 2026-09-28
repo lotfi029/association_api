@@ -12,6 +12,7 @@ using Kitchen.Domain.Planning;
 using Kitchen.Domain.Production;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Seasons;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -48,6 +49,12 @@ internal sealed class RequestProductionMaterialsHandler(
         if (scope.IsFailure)
         {
             return Result.Failure<ReleasePlanResult>(scope.Error);
+        }
+
+        Result season = await SeasonGuard.RequireActiveAsync(db, order.KitchenId, ct);
+        if (season.IsFailure)
+        {
+            return Result.Failure<ReleasePlanResult>(season.Error);
         }
 
         if (order.Status != ProductionOrderStatus.AwaitingPurchase || order.PlanLineId is not { } planLineId)

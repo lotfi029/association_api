@@ -6,6 +6,7 @@ using Kitchen.Domain.Planning;
 using Kitchen.Domain.Production;
 using Kitchen.Domain.Requests;
 using Kitchen.Domain.Returns;
+using Kitchen.Domain.Seasons;
 using Kitchen.Domain.Stock;
 using Kitchen.Domain.WriteOffs;
 
@@ -95,4 +96,10 @@ internal static class KitchenScopeExtensions
             ? query
             : query.Where(t => db.MealBatches.Any(b => b.Id == t.MealBatchId && kitchenContext.StaffedKitchenIds.Contains(b.KitchenId)));
 #pragma warning restore AMS0002
+
+    /// <summary>SE-A1: seasons are kitchen-scoped like every kitchen document.</summary>
+    public static IQueryable<Season> ApplyKitchenScope(this IQueryable<Season> query, IKitchenContext kitchenContext) =>
+        kitchenContext.HasAllKitchens
+            ? query
+            : query.Where(s => kitchenContext.StaffedKitchenIds.Contains(s.KitchenId));
 }

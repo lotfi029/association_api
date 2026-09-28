@@ -7,6 +7,7 @@ using Kitchen.Domain.Errors;
 using Kitchen.Domain.Planning;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Seasons;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -42,6 +43,12 @@ internal sealed class ReleaseProductionPlanHandler(
         if (scope.IsFailure)
         {
             return Result.Failure<ReleasePlanResult>(scope.Error);
+        }
+
+        Result season = await SeasonGuard.RequireActiveAsync(db, plan.KitchenId, ct);
+        if (season.IsFailure)
+        {
+            return Result.Failure<ReleasePlanResult>(season.Error);
         }
 
         var service = new PlanReleaseService(db, kitchenContext, stores, products, warehouses, timeProvider);

@@ -5,6 +5,7 @@ using Kitchen.Contracts.Planning;
 using Kitchen.Domain.Planning;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Seasons;
 using SharedKernel;
 
 namespace Kitchen.Application.Features.Planning;
@@ -24,6 +25,12 @@ internal sealed class CreateProductionPlanHandler(KitchenDbContext db, IKitchenC
         if (scope.IsFailure)
         {
             return Result.Failure<Guid>(scope.Error);
+        }
+
+        Result season = await SeasonGuard.RequireActiveAsync(db, command.KitchenId, ct);
+        if (season.IsFailure)
+        {
+            return Result.Failure<Guid>(season.Error);
         }
 
         string number = await DocumentNumbering.NextAsync(db, "kpl_number_seq", "KPL", 6, ct);

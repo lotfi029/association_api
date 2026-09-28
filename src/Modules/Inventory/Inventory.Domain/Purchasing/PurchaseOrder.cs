@@ -45,6 +45,12 @@ internal sealed class PurchaseOrder : Entity, IAuditable
     public Guid? SourcePlanId { get; private set; }
     public Guid? SourceMealId { get; private set; }
     public int? Servings { get; private set; }
+
+    /// <summary>SE-A1 (N4): the kitchen's Active season when the PO is for a kitchen store or raised by a
+    /// kitchen (bare Guid into <c>kit.Seasons</c>); null otherwise.</summary>
+    public Guid? SeasonId { get; private set; }
+
+    public void StampSeason(Guid? seasonId) => SeasonId = seasonId;
     public string? Notes { get; private set; }
     public string? CancelReason { get; private set; }
 

@@ -763,4 +763,31 @@
   <data name="Production.MaterialsStillMissing" xml:space="preserve">
     <value>ما زالت بعض المكوّنات غير متوفرة في المطبخ ومخزنه.</value>
   </data>
+  <data name="Season.NotFound" xml:space="preserve">
+    <value>الموسم غير موجود.</value>
+  </data>
+  <data name="Season.NoActiveSeason" xml:space="preserve">
+    <value>لا يوجد موسم نشط لهذا المطبخ؛ أنشئ موسمًا أو فعّله أولًا.</value>
+  </data>
+  <data name="Season.AlreadyActive" xml:space="preserve">
+    <value>يوجد موسم نشط بالفعل لهذا المطبخ.</value>
+  </data>
+  <data name="Season.Closed" xml:space="preserve">
+    <value>هذا الموسم مغلق.</value>
+  </data>
+  <data name="Season.NotActive" xml:space="preserve">
+    <value>هذا الموسم ليس نشطًا.</value>
+  </data>
+  <data name="Season.NotPlanned" xml:space="preserve">
+    <value>لا يمكن تعديل إلا الموسم المخطط.</value>
+  </data>
+  <data name="Season.InvalidDates" xml:space="preserve">
+    <value>يجب أن يكون تاريخ النهاية في تاريخ البداية أو بعده.</value>
+  </data>
+  <data name="Season.CloseBlocked" xml:space="preserve">
+    <value>لا يمكن إغلاق الموسم قبل معالجة كل العوائق.</value>
+  </data>
+  <data name="Kitchen.HasActiveSeason" xml:space="preserve">
+    <value>للمطبخ موسم نشط؛ أغلق الموسم بدلًا من إيقاف المطبخ.</value>
+  </data>
 </root>

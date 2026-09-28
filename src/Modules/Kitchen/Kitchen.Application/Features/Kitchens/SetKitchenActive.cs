@@ -4,6 +4,7 @@ using Kitchen.Contracts.Kitchens;
 using Kitchen.Domain.Errors;
 using Kitchen.Domain.Kitchens;
 using Kitchen.Infrastructure;
+using Kitchen.Infrastructure.Seasons;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -32,6 +33,13 @@ internal sealed class SetKitchenActiveHandler(KitchenDbContext db) : ICommandHan
         }
         else
         {
+            // SE-A1 (N9): a kitchen with an Active season is closed through its season (close check,
+            // then close) - deactivating it directly would strand the season's open documents.
+            if (await SeasonStamping.ActiveSeasonIdAsync(db, kitchen.Id, ct) is not null)
+            {
+                return Result.Failure(KitchenErrors.HasActiveSeason);
+            }
+
             kitchen.Deactivate();
         }
 

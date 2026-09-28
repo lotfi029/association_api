@@ -109,7 +109,7 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
         "KitchenIssue", "KitchenReturnReceipt",
         "KitchenStock", "KitchenStockTransaction", "MaterialRequest", "KitchenDelivery", "MaterialWriteOff",
         "ProductionPlan", "ProductionOrder", "MealBatch", "MealTransaction", "MealDistribution", "MealWaste",
-        "KitchenMaterialReturn",
+        "KitchenMaterialReturn", "Season",
         // KS-A2: purchase orders are warehouse-scoped like every other inventory document.
         "PurchaseOrder");
 

@@ -16,7 +16,23 @@ public interface IKitchenStoreStockReader
 
     /// <summary>The kitchen's active stores, by code.</summary>
     Task<IReadOnlyList<KitchenStoreRef>> GetStoresAsync(Guid kitchenId, CancellationToken ct = default);
+
+    /// <summary>SE-A1 (N7): the Inventory side of a season close check - stock left in the kitchen's
+    /// stores and open purchase orders for the kitchen.</summary>
+    Task<KitchenStoreCloseState> GetCloseStateAsync(Guid kitchenId, CancellationToken ct = default);
 }
+
+public sealed record KitchenStoreStockLine(Guid WarehouseId, string WarehouseCode, Guid ProductId, string ProductNameAr, decimal Quantity);
+
+public sealed record KitchenStoreOpenPurchaseOrder(Guid Id, string Number, string Status, Guid WarehouseId);
+
+/// <summary>SE-A1: <see cref="PendingReturns"/> - kitchen return receipts not yet received into a warehouse (the stock
+/// has left the kitchen but not reached the store).</summary>
+public sealed record KitchenStorePendingReturn(Guid Id, string Number, Guid WarehouseId);
+
+public sealed record KitchenStoreCloseState(
+    IReadOnlyList<KitchenStoreStockLine> Stock, IReadOnlyList<KitchenStoreOpenPurchaseOrder> OpenPurchaseOrders,
+    IReadOnlyList<KitchenStorePendingReturn> PendingReturns);
 
 public sealed record KitchenStoreStockRef(Guid ProductId, decimal InKitchenStores, decimal InMainInventory);
 

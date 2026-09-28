@@ -8,6 +8,7 @@ using Kitchen.Domain.Planning;
 using Kitchen.Domain.Requests;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Seasons;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using SharedKernel;
@@ -50,6 +51,12 @@ internal sealed class GenerateShortageRequestHandler(KitchenDbContext db, IKitch
         if (scope.IsFailure)
         {
             return Result.Failure<Guid>(scope.Error);
+        }
+
+        Result season = await SeasonGuard.RequireActiveAsync(db, plan.KitchenId, ct);
+        if (season.IsFailure)
+        {
+            return Result.Failure<Guid>(season.Error);
         }
 
         if (plan.Status != ProductionPlanStatus.Approved)

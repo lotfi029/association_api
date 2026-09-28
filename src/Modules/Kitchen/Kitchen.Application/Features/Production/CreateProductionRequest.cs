@@ -11,6 +11,7 @@ using Kitchen.Domain.Planning;
 using Kitchen.Domain.Production;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Seasons;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 using Suppliers.Contracts;
@@ -48,6 +49,12 @@ internal sealed class CreateProductionRequestHandler(
         if (scope.IsFailure)
         {
             return Result.Failure<ProductionRequestResult>(scope.Error);
+        }
+
+        Result season = await SeasonGuard.RequireActiveAsync(db, command.KitchenId, ct);
+        if (season.IsFailure)
+        {
+            return Result.Failure<ProductionRequestResult>(season.Error);
         }
 
         Meal? meal = await db.Meals.FirstOrDefaultAsync(m => m.Id == command.MealId, ct);

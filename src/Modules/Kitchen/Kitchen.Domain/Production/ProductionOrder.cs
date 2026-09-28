@@ -1,5 +1,6 @@
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
+using Kitchen.Domain.Seasons;
 using SharedKernel;
 
 namespace Kitchen.Domain.Production;
@@ -14,7 +15,7 @@ namespace Kitchen.Domain.Production;
 /// K9's "generate orders" can regenerate exactly the line whose own order was cancelled, never
 /// silently skip it as "already generated."
 /// </summary>
-internal sealed class ProductionOrder : Entity, IAuditable
+internal sealed class ProductionOrder : Entity, IAuditable, ISeasonStamped
 {
     private ProductionOrder()
     {
@@ -32,6 +33,12 @@ internal sealed class ProductionOrder : Entity, IAuditable
 
     public string Number { get; private set; } = null!;
     public Guid KitchenId { get; private set; }
+
+    /// <summary>SE-A1 (N3): the kitchen's Active season when this was created (stamped by
+    /// <c>KitchenDbContext</c>); null only for rows the backfill could not place.</summary>
+    public Guid? SeasonId { get; private set; }
+
+    public void StampSeason(Guid seasonId) => SeasonId = seasonId;
     public Guid MealId { get; private set; }
     public Guid? PlanLineId { get; private set; }
     public int Servings { get; private set; }

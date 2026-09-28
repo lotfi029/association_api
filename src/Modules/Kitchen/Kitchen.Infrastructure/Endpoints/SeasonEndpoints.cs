@@ -1,0 +1,69 @@
+using BuildingBlocks.Messaging;
+using BuildingBlocks.Web;
+using BuildingBlocks.Web.Authorization;
+using BuildingBlocks.Web.Results;
+using Kitchen.Contracts;
+using Kitchen.Contracts.Seasons;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using SharedKernel;
+
+namespace Kitchen.Infrastructure.Endpoints;
+
+/// <summary>SE-A1 (N5-N8): seasons under <c>/api/kitchen/seasons</c> (the plan's own path). View reads,
+/// Manage creates / edits (Planned) / activates / closes.</summary>
+internal sealed class SeasonEndpoints : IEndpoint
+{
+    public void MapEndpoint(IEndpointRouteBuilder app)
+    {
+        RouteGroupBuilder seasons = app.MapGroup("/api/kitchen/seasons").WithTags("Kitchen.Seasons");
+
+        seasons.MapGet("/", async (
+            IQueryHandler<GetSeasonsQuery, IReadOnlyList<SeasonSummary>> handler, CancellationToken ct, Guid? kitchenId = null, string? status = null) =>
+        {
+            Result<IReadOnlyList<SeasonSummary>> result = await handler.HandleAsync(new GetSeasonsQuery(kitchenId, status), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Seasons.View);
+
+        seasons.MapGet("/{id:guid}", async (Guid id, IQueryHandler<GetSeasonQuery, SeasonDetail> handler, CancellationToken ct) =>
+        {
+            Result<SeasonDetail> result = await handler.HandleAsync(new GetSeasonQuery(id), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Seasons.View);
+
+        seasons.MapPost("/", async (CreateSeasonCommand command, ICommandHandler<CreateSeasonCommand, Guid> handler, CancellationToken ct) =>
+        {
+            Result<Guid> result = await handler.HandleAsync(command, ct);
+            return result.Match(id => Results.Created($"/api/kitchen/seasons/{id}", new { id }), r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Seasons.Manage);
+
+        seasons.MapPut("/{id:guid}", async (Guid id, UpdateSeasonRequest request, ICommandHandler<UpdateSeasonCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new UpdateSeasonCommand(id, request.NameAr, request.StartDate, request.EndDate), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Seasons.Manage);
+
+        seasons.MapPost("/{id:guid}/activate", async (Guid id, ICommandHandler<ActivateSeasonCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new ActivateSeasonCommand(id), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Seasons.Manage);
+
+        seasons.MapGet("/{id:guid}/close-check", async (Guid id, IQueryHandler<GetSeasonCloseCheckQuery, SeasonCloseCheck> handler, CancellationToken ct) =>
+        {
+            Result<SeasonCloseCheck> result = await handler.HandleAsync(new GetSeasonCloseCheckQuery(id), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Seasons.View);
+
+        seasons.MapPost("/{id:guid}/close", async (Guid id, CloseSeasonRequest? request, ICommandHandler<CloseSeasonCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new CloseSeasonCommand(id, request?.Notes), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Seasons.Manage);
+    }
+
+    private sealed record UpdateSeasonRequest(string NameAr, DateOnly StartDate, DateOnly EndDate);
+
+    private sealed record CloseSeasonRequest(string? Notes);
+}

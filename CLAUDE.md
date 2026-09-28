@@ -3114,6 +3114,25 @@ Run locally on `kw-a`. Full proofs in PROGRESS `## KS-A1` / `## KS-A2`. D1-D8 ac
   non-handler list + `KitchenProductionReader.CountAwaitingPurchaseAsync` (counts by PO ids the Inventory caller
   already scoped). Handler-class counts unchanged (Kitchen 4/8, Inventory unchanged).
 
+### SE corrections (kitchen seasons, split release, reports), made while building it
+
+Run locally on `kw-a`. Full proofs in PROGRESS `## SE-A1` (then SE-A2, SE-A3). E1-E6 accepted as written.
+
+- **The stamping rule (E3), one place:** `KitchenDbContext.SaveChangesAsync` stamps every Added `ISeasonStamped` header
+  (plans, orders, requests, deliveries, write-offs, returns, meal batches, distributions, waste) with its kitchen's
+  Active season (`Kitchen.Infrastructure.Seasons.SeasonStamping`). The 409 is separate: a user-driven creation path
+  calls `SeasonGuard.RequireActiveAsync` right after its kitchen writable check (`Season.NoActiveSeason`). A new
+  creation path must add that call; a system path (inbox, job) never fails - it stamps or leaves null. Inventory
+  kitchen-store receipts/POs resolve theirs through `KitchenStoreSeason.ResolveAsync` + `IKitchenSeasonReader`.
+- **The close rule:** close only with an empty `SeasonCloseCheckBuilder` result (the same builder serves the
+  close-check endpoint - they can't disagree); close deactivates the kitchen and, via `KitchenSeasonClosed`, its
+  store(s); activate reactivates both (`KitchenSeasonActivated`). `KitchenStaff` is kept. **N8's "existing IsActive
+  guard" does not exist** - nothing checks `Kitchen.IsActive` on write; E3 is what blocks new documents after close.
+- **`Season` is on AMS0002's watched set** (positive control run). Kitchen non-handler list + `SeasonStamping`
+  (both methods: stamping rows the caller already scoped / the caller's own kitchen's season id),
+  `KitchenSeasonReader.GetAsync` (season names by ids for Inventory). Inventory non-handler list +
+  `KitchenStoreStockReader.GetCloseStateAsync` (close check for a kitchen-scoped caller). Handler counts unchanged.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

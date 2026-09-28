@@ -8,8 +8,10 @@ using Kitchen.Domain.Planning;
 using Kitchen.Domain.Production;
 using Kitchen.Domain.Requests;
 using Kitchen.Domain.Returns;
+using Kitchen.Domain.Seasons;
 using Kitchen.Domain.Stock;
 using Kitchen.Domain.WriteOffs;
+using Kitchen.Infrastructure.Seasons;
 using Microsoft.EntityFrameworkCore;
 
 namespace Kitchen.Infrastructure;
@@ -45,6 +47,8 @@ internal sealed class KitchenDbContext(DbContextOptions<KitchenDbContext> option
     public DbSet<MealWaste> MealWaste => Set<MealWaste>();
     public DbSet<KitchenMaterialReturn> KitchenMaterialReturns => Set<KitchenMaterialReturn>();
     public DbSet<KitchenMaterialReturnLine> KitchenMaterialReturnLines => Set<KitchenMaterialReturnLine>();
+    public DbSet<Season> Seasons => Set<Season>();
+    public DbSet<SeasonSponsor> SeasonSponsors => Set<SeasonSponsor>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -52,7 +56,29 @@ internal sealed class KitchenDbContext(DbContextOptions<KitchenDbContext> option
 
         modelBuilder.HasDefaultSchema("kit");
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(KitchenDbContext).Assembly);
+
+        // SE-A1 (N3): every season-stamped header gets the same nullable, indexed FK to Seasons -
+        // configured once here rather than in nine configurations.
+        foreach (Type stamped in modelBuilder.Model.GetEntityTypes().Select(t => t.ClrType)
+            .Where(t => typeof(ISeasonStamped).IsAssignableFrom(t)).ToList())
+        {
+            modelBuilder.Entity(stamped).HasIndex(nameof(ISeasonStamped.SeasonId));
+            modelBuilder.Entity(stamped).HasOne(typeof(Season)).WithMany()
+                .HasForeignKey(nameof(ISeasonStamped.SeasonId)).OnDelete(DeleteBehavior.Restrict);
+        }
+
         modelBuilder.ConfigureOutbox(ownsMigration: false);
         modelBuilder.ConfigureAudit(ownsMigration: false);
+    }
+
+    /// <summary>SE-A1 (E3): the ONE place a new kitchen document gets its season - every Added
+    /// <see cref="ISeasonStamped"/> row is stamped with its kitchen's Active season before the save
+    /// (<see cref="SeasonStamping"/>). The create handlers have already refused with
+    /// <c>Season.NoActiveSeason</c> when there is none; a system-created row (a delivery from the inbox,
+    /// the expiry job's waste, a produced meal batch) stays null if its kitchen has none.</summary>
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        await SeasonStamping.StampAddedAsync(this, cancellationToken);
+        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 }

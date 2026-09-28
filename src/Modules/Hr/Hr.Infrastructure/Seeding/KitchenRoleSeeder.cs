@@ -28,6 +28,7 @@ internal static class KitchenRoleSeeder
 {
     private const string SeedMarkerV1 = "Seed.KitchenRolesV1";
     private const string SeedMarkerV2 = "Seed.KitchenRolesV2";
+    private const string SeedMarkerV3 = "Seed.KitchenRolesV3";
     private const string MarkerCategory = "Seed";
 
     public static async Task SeedAsync(
@@ -48,6 +49,18 @@ internal static class KitchenRoleSeeder
             [
                 (KitchenRoleNames.KitchenManager, ["Kitchen.Store.View", "Kitchen.Store.Operate"]),
                 (KitchenRoleNames.Cook, ["Kitchen.Store.View"]),
+            ],
+            ct);
+
+        // SE-A1: seasons. Same convergence as V2 - a fresh KitchenManager already holds both through
+        // its dynamic V1 filter; Cook gets View only here.
+        await GrantOnceAsync(
+            db, roleManager, registry, timeProvider, SeedMarkerV3,
+            "SE-A1: present means KitchenManager (Kitchen.Seasons.View/Manage) and Cook (Kitchen.Seasons.View) " +
+            "were granted the season permissions once.",
+            [
+                (KitchenRoleNames.KitchenManager, ["Kitchen.Seasons.View", "Kitchen.Seasons.Manage"]),
+                (KitchenRoleNames.Cook, ["Kitchen.Seasons.View"]),
             ],
             ct);
     }

@@ -1,3 +1,4 @@
+using Kitchen.Domain.Seasons;
 using SharedKernel;
 
 namespace Kitchen.Domain.Meals;
@@ -8,7 +9,7 @@ namespace Kitchen.Domain.Meals;
 /// <c>ProductionOrder.Servings</c>. <see cref="UnitCost"/> = <c>TotalCost / ProducedQty</c>
 /// (supersedes the plan's own <c>/ Servings</c>). <see cref="ProductionOrderId"/> is unique - one
 /// batch per order.</summary>
-internal sealed class MealBatch : Entity
+internal sealed class MealBatch : Entity, ISeasonStamped
 {
     private MealBatch()
     {
@@ -30,6 +31,12 @@ internal sealed class MealBatch : Entity
     }
 
     public Guid KitchenId { get; private set; }
+
+    /// <summary>SE-A1 (N3): the kitchen's Active season when this was created (stamped by
+    /// <c>KitchenDbContext</c>); null only for rows the backfill could not place.</summary>
+    public Guid? SeasonId { get; private set; }
+
+    public void StampSeason(Guid seasonId) => SeasonId = seasonId;
     public Guid MealId { get; private set; }
     public Guid ProductionOrderId { get; private set; }
     public DateTime ProducedAtUtc { get; private set; }

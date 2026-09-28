@@ -50,6 +50,7 @@ internal static class InventoryRoleSeeder
     private const string SeedMarkerV2 = "Seed.InventoryRolesV2";
     private const string SeedMarkerV3 = "Seed.InventoryRolesV3";
     private const string SeedMarkerV4 = "Seed.InventoryRolesV4";
+    private const string SeedMarkerV5 = "Seed.InventoryRolesV5";
     private const string MarkerCategory = "Seed";
 
     public static async Task SeedAsync(
@@ -134,6 +135,27 @@ internal static class InventoryRoleSeeder
                 MarkerCategory,
                 "KS-A1: present means Storekeeper and InventoryManager were granted " +
                 "Inventory.PurchaseOrders.View/Manage once."));
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+
+        if (!await db.Settings.AnyAsync(s => s.Key == SeedMarkerV5, ct))
+        {
+            await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+
+            // SE-A1: InventoryManager sees the season context on purchase orders and receipts. A Kitchen
+            // permission, so the V1 Inventory filter never includes it - fresh and dev both get it here.
+            if (await roleManager.FindByNameAsync(InventoryRoleNames.InventoryManager) is not null)
+            {
+                await RoleClaimSeeder.SeedRoleAsync(
+                    db, roleManager, ["Kitchen.Seasons.View"], InventoryRoleNames.InventoryManager, registry, ct);
+            }
+
+            db.Settings.Add(Setting.Seed(
+                SeedMarkerV5,
+                timeProvider.GetUtcNow().ToString("O"),
+                MarkerCategory,
+                "SE-A1: present means InventoryManager was granted Kitchen.Seasons.View once."));
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
         }

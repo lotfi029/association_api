@@ -9,9 +9,10 @@ A companion to `KITCHEN-ERD.md`: one card per table. Each card answers four ques
 Marks:
 - **KW** = added by the kitchen workflow session (KW-A).
 - **KS** = added by the kitchen separation session (KS-A1/A2).
+- **SE** = added by the kitchen seasons sessions (SE-A1..A3).
 - **ext** = the id belongs to another module and is stored as a bare Guid, with no foreign key.
 
-The 25 built tables fall into five groups:
+The 27 built tables (after SE-A1) fall into six groups:
 
 | # | Group | Tables |
 |---|---|---|
@@ -20,6 +21,7 @@ The 25 built tables fall into five groups:
 | C | Kitchen stock | KitchenStock, KitchenStockTransactions, MaterialWriteOffs, MaterialWriteOffLines, KitchenMaterialReturns, KitchenMaterialReturnLines |
 | D | Production | ProductionPlans, ProductionPlanLines, ProductionOrders, ProductionOrderLines, ProductionConsumption, MealBatches |
 | E | Meals out | MealTransactions, MealDistributions, MealDistributionLines, MealDistributionAllocations, MealWaste |
+| S | Seasons (SE) | Seasons, SeasonSponsors |
 
 ---
 
@@ -416,6 +418,50 @@ required(product) = ceil(servings ÷ YieldServings) × QuantityPerYield
 
 ---
 
+## S. Seasons (SE)
+
+### S1. `Seasons` (المواسم)
+
+**What:** one working period of one kitchen, numbered `SEA_0001` (for example «موسم رمضان ١٤٤٨»): name, planned start
+and end, status Planned → Active → Closed, and who closed it, when, and why.
+
+**Why:** a kitchen runs for a season and then stops (FR4). Without a season row there is no way to say which plans,
+orders, requests and meals belong to Ramadan 2026 rather than Ramadan 2027, to stop new documents once the season
+is over, or to report to the season's sponsors.
+
+**Purpose:**
+- **At most one Active season per kitchen** (a partial unique index).
+- **E3:** every new kitchen document is stamped with the kitchen's Active season; with none, creating one is
+  409 `Season.NoActiveSeason`. Reads and history stay open.
+- **Activate** reactivates the kitchen and its store. **Close** is allowed only when the close check is empty (open
+  orders, requests, pending deliveries and return receipts, draft write-offs/returns/distributions, open POs, stock
+  left in the kitchen or its store, meals left) and deactivates the kitchen and its store. Staff rows are kept.
+
+**Uses:**
+- **Written by:** KitchenManager or Admin (`Kitchen.Seasons.Manage`) at `/api/kitchen/seasons`: create, edit
+  (Planned), activate, close-check, close.
+- **Read by:** Cook, KitchenManager, InventoryManager (`Kitchen.Seasons.View`); Inventory through
+  `IKitchenSeasonReader` to stamp kitchen-store receipts and POs.
+- **Backfill (SE-A1):** one «موسم سابق» per kitchen that existed before seasons - Active for an active kitchen,
+  Closed ('migrated') otherwise - and every historic document header points at it.
+- **Columns:** `SeasonId` (SE) on `ProductionPlans`, `ProductionOrders`, `MaterialRequests`, `KitchenDeliveries`,
+  `MaterialWriteOffs`, `KitchenMaterialReturns`, `MealBatches`, `MealDistributions`, `MealWaste`, and (bare) on
+  `inv.PurchaseOrders` / `inv.StockReceipts`.
+
+### S2. `SeasonSponsors` (داعمو الموسم)
+
+**What:** a declared supporter of a whole season (E5c): a supplier or donor, a role (Main, Meals, InKind, Cash,
+Other), a free-text contribution («تمويل وجبات الإفطار للأسبوع الأول»), an optional pledged amount, notes.
+
+**Why:** some support isn't tied to one meal or one receipt - a title sponsor, a cash pledge, volunteers. R2 (the
+season sponsor report) must thank them too, and meal sponsors (KS) and in-kind donors can't express that.
+
+**Purpose:** the third sponsor source of R2, alongside the meal/order sponsor and the in-kind donors. Unique per
+(season, supplier, role). `PledgedAmount` is informational only (accounting is deferred).
+
+**Uses:** table created in SE-A1; its CRUD (`/api/kitchen/seasons/{id}/sponsors`) and R2 land in SE-A3.
+
+---
 ## F. Related tables outside `kit` that the kitchen depends on
 
 | Table | Module | What / why | Kitchen use |

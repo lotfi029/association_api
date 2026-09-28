@@ -751,4 +751,31 @@
   <data name="Production.MaterialsStillMissing" xml:space="preserve">
     <value>Some ingredients are still missing from the kitchen and its store.</value>
   </data>
+  <data name="Season.NotFound" xml:space="preserve">
+    <value>Season was not found.</value>
+  </data>
+  <data name="Season.NoActiveSeason" xml:space="preserve">
+    <value>The kitchen has no active season; create or activate a season first.</value>
+  </data>
+  <data name="Season.AlreadyActive" xml:space="preserve">
+    <value>The kitchen already has an active season.</value>
+  </data>
+  <data name="Season.Closed" xml:space="preserve">
+    <value>This season is closed.</value>
+  </data>
+  <data name="Season.NotActive" xml:space="preserve">
+    <value>This season is not active.</value>
+  </data>
+  <data name="Season.NotPlanned" xml:space="preserve">
+    <value>Only a planned season can be edited.</value>
+  </data>
+  <data name="Season.InvalidDates" xml:space="preserve">
+    <value>The end date must be on or after the start date.</value>
+  </data>
+  <data name="Season.CloseBlocked" xml:space="preserve">
+    <value>The season cannot be closed until every blocker is resolved.</value>
+  </data>
+  <data name="Kitchen.HasActiveSeason" xml:space="preserve">
+    <value>The kitchen has an active season; close the season instead.</value>
+  </data>
 </root>

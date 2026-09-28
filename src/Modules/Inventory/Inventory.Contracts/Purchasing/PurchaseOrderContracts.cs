@@ -13,7 +13,8 @@ public sealed record PurchaseOrderSummary(
 public sealed record PurchaseOrderDetail(
     Guid Id, string Number, Guid WarehouseId, string? WarehouseNameAr, Guid? KitchenId, Guid? SupplierId, string? SupplierNameAr,
     string Source, string Status, Guid? SourceKitchenId, Guid? SourceProductionOrderId, Guid? SourcePlanId, Guid? SourceMealId,
-    int? Servings, string? Notes, string? CancelReason, DateTime CreatedAtUtc, DateTime? SentAtUtc, IReadOnlyList<PurchaseOrderLineDetail> Lines);
+    int? Servings, string? Notes, string? CancelReason, DateTime CreatedAtUtc, DateTime? SentAtUtc, IReadOnlyList<PurchaseOrderLineDetail> Lines,
+    Guid? SeasonId = null);
 
 /// <summary>Filters: status, warehouse, <c>kind</c> (Main | Kitchen | All, default All here - a PO list
 /// is not a stock list), kitchen, supplier, source.</summary>

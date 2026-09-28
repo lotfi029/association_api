@@ -1,4 +1,5 @@
 using Inventory.Contracts;
+using Inventory.Domain.Enums;
 using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -58,6 +59,43 @@ internal sealed class KitchenStoreStockReader(InventoryDbContext db, IKitchenReq
 
         return [.. productIds.Select(p => new KitchenStoreStockRef(
             p, Math.Max(0, inStores.GetValueOrDefault(p) - reserved.GetValueOrDefault(p)), main.GetValueOrDefault(p)))];
+    }
+#pragma warning restore AMS0002
+
+#pragma warning disable AMS0002 // season close check for a caller that passed the kitchen scope - see GetCloseStateAsync's doc comment
+    /// <summary>SE-A1 (N7): what keeps the kitchen's season open on the Inventory side - stock left in any
+    /// of its stores (active or not), and open purchase orders into those stores or raised by the kitchen
+    /// (a legacy-mode PO goes into a main warehouse). Same exemption as <see cref="GetAsync"/>: the Kitchen
+    /// caller has passed its own kitchen scope, and holds no warehouse scope.</summary>
+    public async Task<KitchenStoreCloseState> GetCloseStateAsync(Guid kitchenId, CancellationToken ct = default)
+    {
+        Guid[] storeIds = await db.Warehouses.Where(w => w.KitchenId == kitchenId).Select(w => w.Id).ToArrayAsync(ct);
+
+        var stock = await db.Stock.AsNoTracking()
+            .Where(s => storeIds.Contains(s.WarehouseId) && s.Quantity > 0)
+            .Join(db.Warehouses, s => s.WarehouseId, w => w.Id, (s, w) => new { s.WarehouseId, w.Code, s.ProductId, s.Quantity })
+            .Join(db.Products, x => x.ProductId, p => p.Id, (x, p) => new { x.WarehouseId, x.Code, x.ProductId, p.NameAr, x.Quantity })
+            .ToListAsync(ct);
+
+        List<KitchenStoreOpenPurchaseOrder> openPurchaseOrders = await db.PurchaseOrders.AsNoTracking()
+            .Where(p => (storeIds.Contains(p.WarehouseId) || p.SourceKitchenId == kitchenId)
+                && (p.Status == PurchaseOrderStatus.Draft || p.Status == PurchaseOrderStatus.Sent || p.Status == PurchaseOrderStatus.PartiallyReceived))
+            .OrderBy(p => p.Number)
+            .Select(p => new KitchenStoreOpenPurchaseOrder(p.Id, p.Number, p.Status.ToString(), p.WarehouseId))
+            .ToListAsync(ct);
+
+        List<KitchenStorePendingReturn> pendingReturns = await db.KitchenReturnReceipts.AsNoTracking()
+            .Where(r => r.KitchenId == kitchenId && r.Status == KitchenReturnReceiptStatus.Pending)
+            .OrderBy(r => r.Number)
+            .Select(r => new KitchenStorePendingReturn(r.Id, r.Number, r.WarehouseId))
+            .ToListAsync(ct);
+
+        return new KitchenStoreCloseState(
+            [.. stock.GroupBy(s => new { s.WarehouseId, s.Code, s.ProductId, s.NameAr })
+                .OrderBy(g => g.Key.Code, StringComparer.Ordinal).ThenBy(g => g.Key.NameAr, StringComparer.Ordinal)
+                .Select(g => new KitchenStoreStockLine(g.Key.WarehouseId, g.Key.Code, g.Key.ProductId, g.Key.NameAr, g.Sum(x => x.Quantity)))],
+            openPurchaseOrders,
+            pendingReturns);
     }
 #pragma warning restore AMS0002
 }

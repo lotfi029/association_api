@@ -7,6 +7,7 @@ using Kitchen.Domain.Meals;
 using Kitchen.Domain.Production;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Seasons;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -36,6 +37,12 @@ internal sealed class CreateProductionOrderHandler(KitchenDbContext db, IKitchen
         if (scope.IsFailure)
         {
             return Result.Failure<Guid>(scope.Error);
+        }
+
+        Result season = await SeasonGuard.RequireActiveAsync(db, command.KitchenId, ct);
+        if (season.IsFailure)
+        {
+            return Result.Failure<Guid>(season.Error);
         }
 
         Meal? meal = await db.Meals.FirstOrDefaultAsync(m => m.Id == command.MealId, ct);

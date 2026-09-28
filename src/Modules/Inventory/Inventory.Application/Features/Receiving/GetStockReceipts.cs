@@ -93,6 +93,6 @@ internal sealed class GetStockReceiptHandler(InventoryDbContext db, IWarehouseCo
         return Result.Success(new StockReceiptDetail(
             receipt.Id, receipt.ReceiptNumber, receipt.SupplierId, receipt.WarehouseId, receipt.ContributionKindId, receipt.ReceiptDate,
             receipt.ReferenceNumber, receipt.Status.ToString(), receipt.ReceivedByEmployeeId, receipt.ConfirmedByEmployeeId,
-            receipt.CancelledByEmployeeId, receipt.CancelReason, receipt.Notes, items, receipt.PurchaseOrderId));
+            receipt.CancelledByEmployeeId, receipt.CancelReason, receipt.Notes, items, receipt.PurchaseOrderId, receipt.SeasonId));
     }
 }

@@ -12,7 +12,8 @@ public sealed record StockReceiptSummary(
 public sealed record StockReceiptDetail(
     Guid Id, string ReceiptNumber, Guid SupplierId, Guid WarehouseId, Guid ContributionKindId, DateOnly ReceiptDate,
     string? ReferenceNumber, string Status, Guid ReceivedByEmployeeId, Guid? ConfirmedByEmployeeId,
-    Guid? CancelledByEmployeeId, string? CancelReason, string? Notes, IReadOnlyList<StockReceiptItemDetail> Items, Guid? PurchaseOrderId = null);
+    Guid? CancelledByEmployeeId, string? CancelReason, string? Notes, IReadOnlyList<StockReceiptItemDetail> Items, Guid? PurchaseOrderId = null,
+    Guid? SeasonId = null);
 
 public sealed record GetStockReceiptsQuery(Guid? WarehouseId, Guid? SupplierId, string? Status, string? Kind = null) : IQuery<IReadOnlyList<StockReceiptSummary>>;
 

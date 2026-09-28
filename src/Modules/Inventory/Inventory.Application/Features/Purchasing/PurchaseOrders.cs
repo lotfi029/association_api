@@ -8,6 +8,8 @@ using Inventory.Domain.Errors;
 using Inventory.Domain.Purchasing;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
+using Inventory.Infrastructure.Seasons;
+using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 using Suppliers.Contracts;
@@ -144,7 +146,7 @@ internal sealed class GetPurchaseOrderHandler(InventoryDbContext db, IWarehouseC
             order.Id, order.Number, order.WarehouseId, warehouse.NameAr, warehouse.KitchenId ?? order.SourceKitchenId, order.SupplierId,
             order.SupplierId is { } s ? supplierNames.GetValueOrDefault(s) : null, order.Source.ToString(), order.Status.ToString(),
             order.SourceKitchenId, order.SourceProductionOrderId, order.SourcePlanId, order.SourceMealId, order.Servings, order.Notes,
-            order.CancelReason, order.CreatedAtUtc, order.SentAtUtc, lines));
+            order.CancelReason, order.CreatedAtUtc, order.SentAtUtc, lines, order.SeasonId));
     }
 }
 
@@ -158,7 +160,8 @@ internal sealed class CreatePurchaseOrderValidator : AbstractValidator<CreatePur
 }
 
 /// <summary>A manual purchase order (Draft, <c>PO_</c> numbering).</summary>
-internal sealed class CreatePurchaseOrderHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, ISupplierDirectory suppliers)
+internal sealed class CreatePurchaseOrderHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, ISupplierDirectory suppliers, IKitchenSeasonReader seasons)
     : ICommandHandler<CreatePurchaseOrderCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreatePurchaseOrderCommand command, CancellationToken ct = default)
@@ -174,10 +177,18 @@ internal sealed class CreatePurchaseOrderHandler(InventoryDbContext db, IWarehou
             return Result.Failure<Guid>(PurchaseOrderErrors.SupplierNotFound);
         }
 
+        // SE-A1 (E3/N4): a PO for a kitchen store needs, and is stamped with, the kitchen's Active season.
+        Result<Guid?> season = await KitchenStoreSeason.ResolveAsync(db, seasons, command.WarehouseId, null, required: true, ct);
+        if (season.IsFailure)
+        {
+            return Result.Failure<Guid>(season.Error);
+        }
+
         string number = await DocumentNumbering.NextAsync(db, "po_number_seq", "PO", 6, ct);
         var order = PurchaseOrder.Create(
             Guid.CreateVersion7(), number, command.WarehouseId, command.SupplierId, PurchaseOrderSource.Manual,
             null, null, null, null, null, command.Notes, Guid.Parse(currentUser.UserId!));
+        order.StampSeason(season.Value);
         db.PurchaseOrders.Add(order);
         await db.SaveChangesAsync(ct);
         return Result.Success(order.Id);
@@ -196,7 +207,8 @@ internal sealed class UpdatePurchaseOrderHeaderValidator : AbstractValidator<Upd
 
 /// <summary>Draft only (409 <c>PurchaseOrder.NotEditable</c>) - typically to pick the supplier before
 /// sending. A warehouse change is scope-checked on both warehouses.</summary>
-internal sealed class UpdatePurchaseOrderHeaderHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory suppliers)
+internal sealed class UpdatePurchaseOrderHeaderHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory suppliers, IKitchenSeasonReader seasons)
     : ICommandHandler<UpdatePurchaseOrderHeaderCommand>
 {
     public async Task<Result> HandleAsync(UpdatePurchaseOrderHeaderCommand command, CancellationToken ct = default)
@@ -230,6 +242,18 @@ internal sealed class UpdatePurchaseOrderHeaderHandler(InventoryDbContext db, IW
         if (command.SupplierId is { } supplierId && !await PurchaseOrderReads.SupplierIsActiveAsync(suppliers, supplierId, ct))
         {
             return Result.Failure(PurchaseOrderErrors.SupplierNotFound);
+        }
+
+        if (command.WarehouseId != order.WarehouseId)
+        {
+            // SE-A1 (N4): a warehouse change re-derives the season (a kitchen-raised PO keeps its kitchen).
+            Result<Guid?> season = await KitchenStoreSeason.ResolveAsync(db, seasons, command.WarehouseId, order.SourceKitchenId, required: true, ct);
+            if (season.IsFailure)
+            {
+                return Result.Failure(season.Error);
+            }
+
+            order.StampSeason(season.Value);
         }
 
         order.UpdateHeader(command.WarehouseId, command.SupplierId, command.Notes);

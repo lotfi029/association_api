@@ -54,3 +54,11 @@ public sealed record KitchenPurchaseRequested(
     Guid? ProductionOrderId, Guid? PlanId, Guid? MealId, int? Servings, IReadOnlyList<KitchenPurchaseRequestedLine> Lines) : IIntegrationEvent;
 
 public sealed record KitchenPurchaseRequestedLine(Guid ProductId, decimal Quantity);
+
+/// <summary>SE-A1 (N8): a season was closed and its kitchen deactivated - Inventory deactivates the
+/// kitchen's store(s). Never rename or move this type (the outbox stores its assembly-qualified name).</summary>
+public sealed record KitchenSeasonClosed(Guid EventId, DateTimeOffset OccurredAtUtc, Guid KitchenId, Guid SeasonId) : IIntegrationEvent;
+
+/// <summary>SE-A1 (N6): a season was activated (the kitchen reactivated if it was inactive) - Inventory
+/// reactivates the kitchen's store(s). Never rename or move this type.</summary>
+public sealed record KitchenSeasonActivated(Guid EventId, DateTimeOffset OccurredAtUtc, Guid KitchenId, Guid SeasonId) : IIntegrationEvent;
