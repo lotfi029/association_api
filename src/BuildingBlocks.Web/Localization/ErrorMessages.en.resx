@@ -838,4 +838,19 @@
   <data name="PurchaseOrder.KitchenRaisedWarehouseLocked" xml:space="preserve">
     <value>A purchase order raised by the kitchen cannot move to another warehouse.</value>
   </data>
+  <data name="Costing.PriceDuplicate" xml:space="preserve">
+    <value>An active price already exists for this product from this date; deactivate it first.</value>
+  </data>
+  <data name="Costing.PriceImmutable" xml:space="preserve">
+    <value>A price's amount and date cannot be changed; add a new price row instead.</value>
+  </data>
+  <data name="Quote.DonorInactive" xml:space="preserve">
+    <value>The donor is inactive; activate them or choose another donor.</value>
+  </data>
+  <data name="Quote.DonorPhoneRequired" xml:space="preserve">
+    <value>Enter the donor's phone, or choose an existing donor, to accept the quote.</value>
+  </data>
+  <data name="Quote.KitchenRequired" xml:space="preserve">
+    <value>Choose the kitchen before accepting the quote.</value>
+  </data>
 </root>

@@ -21,7 +21,7 @@ public sealed record ProductionOrderSummary(
 /// <c>MealBatches.ProductionOrderId</c>).</summary>
 public sealed record ProductionOrderDetail(
     Guid Id, string Number, Guid KitchenId, Guid MealId, Guid? PlanLineId, int Servings, DateOnly? ProductionDate, string Status,
-    decimal TotalCost, decimal ValuedQty, decimal UnvaluedQty, IReadOnlyList<ProductionOrderLineDetail> Lines, Guid? MealBatchId,
+    decimal? TotalCost, decimal ValuedQty, decimal UnvaluedQty, IReadOnlyList<ProductionOrderLineDetail> Lines, Guid? MealBatchId,
     Guid? MaterialRequestId = null, string? MaterialRequestNumber = null,
     Guid? SponsorSupplierId = null, string? SponsorNameAr = null, Guid? PurchaseOrderId = null, string? PurchaseOrderNumber = null,
     IReadOnlyList<LinkedRequestItem>? Requests = null);

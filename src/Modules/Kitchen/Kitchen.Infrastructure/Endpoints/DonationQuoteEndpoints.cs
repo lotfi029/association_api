@@ -62,7 +62,7 @@ internal sealed class DonationQuoteEndpoints : IEndpoint
         quotes.MapPost("/{id:guid}/accept", async (
             Guid id, AcceptRequest request, ICommandHandler<AcceptDonationQuoteCommand, Guid> handler, CancellationToken ct) =>
         {
-            Result<Guid> result = await handler.HandleAsync(new AcceptDonationQuoteCommand(id, request.AgreedAmount, request.DonorSupplierId, request.CreateDonor), ct);
+            Result<Guid> result = await handler.HandleAsync(new AcceptDonationQuoteCommand(id, request.AgreedAmount, request.DonorSupplierId, request.CreateDonor, request.KitchenId), ct);
             return result.Match(donorId => Results.Ok(new { donorSupplierId = donorId }), r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.DonationQuotes.Manage);
 
@@ -92,7 +92,7 @@ internal sealed class DonationQuoteEndpoints : IEndpoint
         Guid MealId, int Servings, string Mode, DateOnly ValidUntil, Guid? KitchenId, Guid? SeasonId, Guid? DonorSupplierId, string? DonorNameAr,
         string? DonorPhone, string? Notes, IReadOnlyList<Guid>? DonorProvidesProductIds);
 
-    private sealed record AcceptRequest(decimal? AgreedAmount, Guid? DonorSupplierId, NewDonor? CreateDonor);
+    private sealed record AcceptRequest(decimal? AgreedAmount, Guid? DonorSupplierId, NewDonor? CreateDonor, Guid? KitchenId = null);
 
     private sealed record ConvertRequest(Guid KitchenId, DateOnly ProductionDate, Guid? StoreWarehouseId);
 }

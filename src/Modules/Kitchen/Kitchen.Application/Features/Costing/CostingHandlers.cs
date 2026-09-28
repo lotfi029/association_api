@@ -13,6 +13,7 @@ using Kitchen.Domain.Production;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using SharedKernel;
 
 namespace Kitchen.Application.Features.Costing;
@@ -20,7 +21,9 @@ namespace Kitchen.Application.Features.Costing;
 // ---------- the price list (M1) ----------
 
 /// <summary>Kitchen.Costing.View. MC-A1: per product - the price effective today and the whole history - for every
-/// product with a price row or used in an active recipe (so «بلا سعر» can be filtered).</summary>
+/// product with a price row or used in an active recipe (so «بلا سعر» can be filtered). FIX-2 (B12): "an active recipe"
+/// includes the recipe of an inactive meal that a Draft or Sent donation quote uses (quote-only meals are inactive by
+/// design, MC C1).</summary>
 internal sealed class GetIngredientPricesHandler(KitchenDbContext db, IProductDirectory products, TimeProvider timeProvider)
     : IQueryHandler<GetIngredientPricesQuery, IReadOnlyList<ProductPriceSummary>>
 {
@@ -30,9 +33,10 @@ internal sealed class GetIngredientPricesHandler(KitchenDbContext db, IProductDi
         List<IngredientPrice> rows = await db.IngredientPrices.AsNoTracking()
             .Where(p => query.ProductId == null || p.ProductId == query.ProductId)
             .ToListAsync(ct);
+        IQueryable<Guid> quotedMeals = db.DonationQuotes.Where(q => q.Status == QuoteStatus.Draft || q.Status == QuoteStatus.Sent).Select(q => q.MealId);
         List<Guid> used = await db.RecipeIngredients.AsNoTracking()
             .Where(i => i.IsActive && (query.ProductId == null || i.ProductId == query.ProductId))
-            .Join(db.Meals.Where(m => m.IsActive), i => i.MealId, m => m.Id, (i, m) => i.ProductId)
+            .Join(db.Meals.Where(m => m.IsActive || quotedMeals.Contains(m.Id)), i => i.MealId, m => m.Id, (i, m) => i.ProductId)
             .Distinct().ToListAsync(ct);
         Guid[] productIds = [.. rows.Select(r => r.ProductId).Union(used).Distinct()];
         Dictionary<Guid, ProductRef> refs = productIds.Length == 0 ? [] : (await products.GetAsync(productIds, ct)).ToDictionary(p => p.Id);
@@ -78,9 +82,23 @@ internal sealed class AddIngredientPriceHandler(
             return Result.Failure<Guid>(MealErrors.ProductNotFound);
         }
 
+        // FIX-2 (B7): one active price per (product, kitchen, date) - the pre-check, and the unique index as the backstop.
+        if (await db.IngredientPrices.AnyAsync(p => p.IsActive && p.ProductId == command.ProductId && p.KitchenId == null && p.EffectiveFrom == command.EffectiveFrom, ct))
+        {
+            return Result.Failure<Guid>(CostingErrors.PriceDuplicate);
+        }
+
         var price = IngredientPrice.Create(command.ProductId, command.UnitPrice, command.EffectiveFrom, command.Notes?.Trim());
         db.IngredientPrices.Add(price);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: "23505" } pg && pg.ConstraintName == "UX_IngredientPrices_Active")
+        {
+            return Result.Failure<Guid>(CostingErrors.PriceDuplicate);
+        }
+
         await CostingSnapshots.ForProductsAsync(db, estimator, products, timeProvider, [command.ProductId], ct);
         return Result.Success(price.Id);
     }
@@ -95,27 +113,43 @@ internal sealed class UpdateIngredientPriceValidator : AbstractValidator<UpdateI
     }
 }
 
-/// <summary>Kitchen.Costing.Manage. Edit (or deactivate) a price row; nothing is deleted. Snapshots follow.</summary>
+/// <summary>Kitchen.Costing.Manage. FIX-2 (B7): only the notes and the active flag change (a correction is a new row -
+/// history is never rewritten): a different <c>UnitPrice</c> or <c>EffectiveFrom</c> → 400 <c>Costing.PriceImmutable</c>;
+/// reactivating into a duplicate → 409 <c>Costing.PriceDuplicate</c>. Nothing is deleted. Snapshots follow.</summary>
 internal sealed class UpdateIngredientPriceHandler(
     KitchenDbContext db, IProductDirectory products, IUnitCostEstimator estimator, TimeProvider timeProvider)
     : ICommandHandler<UpdateIngredientPriceCommand>
 {
     public async Task<Result> HandleAsync(UpdateIngredientPriceCommand command, CancellationToken ct = default)
     {
-        if (command.UnitPrice < 0)
-        {
-            return Result.Failure(CostingErrors.PriceInvalid);
-        }
-
         IngredientPrice? price = await db.IngredientPrices.FirstOrDefaultAsync(p => p.Id == command.Id, ct);
         if (price is null)
         {
             return Result.Failure(CostingErrors.PriceNotFound);
         }
 
-        price.Update(command.UnitPrice, command.EffectiveFrom, command.Notes?.Trim());
+        if (command.UnitPrice is { } unitPrice && unitPrice != price.UnitPrice || command.EffectiveFrom is { } effectiveFrom && effectiveFrom != price.EffectiveFrom)
+        {
+            return Result.Failure(CostingErrors.PriceImmutable);
+        }
+
+        if (command.IsActive && !price.IsActive && await db.IngredientPrices.AnyAsync(p =>
+            p.Id != price.Id && p.IsActive && p.ProductId == price.ProductId && p.KitchenId == price.KitchenId && p.EffectiveFrom == price.EffectiveFrom, ct))
+        {
+            return Result.Failure(CostingErrors.PriceDuplicate);
+        }
+
+        price.Update(price.UnitPrice, price.EffectiveFrom, command.Notes?.Trim());
         price.ChangeActive(command.IsActive);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: "23505" } pg && pg.ConstraintName == "UX_IngredientPrices_Active")
+        {
+            return Result.Failure(CostingErrors.PriceDuplicate);
+        }
+
         await CostingSnapshots.ForProductsAsync(db, estimator, products, timeProvider, [price.ProductId], ct);
         return Result.Success();
     }
@@ -257,7 +291,11 @@ internal sealed class GetMealCostingHandler(KitchenDbContext db, IProductDirecto
     public async Task<Result<IReadOnlyList<MealCostingRow>>> HandleAsync(GetMealCostingQuery query, CancellationToken ct = default)
     {
         DateOnly today = OrganizationCalendar.Today(timeProvider);
-        List<Meal> meals = await db.Meals.AsNoTracking().Where(m => query.IncludeInactive || m.IsActive).OrderBy(m => m.Code).ToListAsync(ct);
+        // FIX-2 (B12): the default list also shows an inactive meal a Draft or Sent donation quote uses.
+        IQueryable<Guid> quotedMeals = db.DonationQuotes.Where(q => q.Status == QuoteStatus.Draft || q.Status == QuoteStatus.Sent).Select(q => q.MealId);
+        List<Meal> meals = await db.Meals.AsNoTracking()
+            .Where(m => query.IncludeInactive || m.IsActive || quotedMeals.Contains(m.Id))
+            .OrderBy(m => m.Code).ToListAsync(ct);
         Dictionary<Guid, DateTime> lastSnapshot = await db.MealStandardCosts.AsNoTracking()
             .GroupBy(s => s.MealId).Select(g => new { g.Key, Last = g.Max(s => s.CreatedAtUtc) })
             .ToDictionaryAsync(x => x.Key, x => x.Last, ct);

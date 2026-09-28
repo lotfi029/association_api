@@ -106,7 +106,9 @@ internal sealed class DonationQuote : Entity, IAuditable
         return Result.Success();
     }
 
-    public Result Accept(DateOnly today, Guid donorSupplierId, decimal? agreedAmount)
+    /// <summary>FIX-2 (B11): accepting also fixes the kitchen and stamps its Active season (so the quote shows in that
+    /// season's R2 and dashboard).</summary>
+    public Result Accept(DateOnly today, Guid donorSupplierId, decimal? agreedAmount, Guid kitchenId, Guid seasonId)
     {
         QuoteStatus status = EffectiveStatus(today);
         if (status == QuoteStatus.Expired)
@@ -121,6 +123,8 @@ internal sealed class DonationQuote : Entity, IAuditable
 
         DonorSupplierId = donorSupplierId;
         AgreedAmount = agreedAmount;
+        KitchenId = kitchenId;
+        SeasonId = seasonId;
         Status = QuoteStatus.Accepted;
         return Result.Success();
     }

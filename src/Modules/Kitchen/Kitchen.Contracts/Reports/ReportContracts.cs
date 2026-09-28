@@ -17,7 +17,7 @@ public sealed record GetConsumptionReportQuery(
     Guid? KitchenId, Guid? ProductId, DateOnly? FromDate, DateOnly? ToDate, int Page, int PageSize, bool Export) : IQuery<ConsumptionReportPage>;
 
 public sealed record ProductionCostReportRow(
-    Guid OrderId, string Number, Guid KitchenId, Guid MealId, DateOnly? ProductionDate, int Servings, decimal TotalCost, decimal ValuedQty, decimal UnvaluedQty);
+    Guid OrderId, string Number, Guid KitchenId, Guid MealId, DateOnly? ProductionDate, int Servings, decimal? TotalCost, decimal ValuedQty, decimal UnvaluedQty);
 
 public sealed record ProductionCostReportPage(IReadOnlyList<ProductionCostReportRow> Items, int TotalCount);
 

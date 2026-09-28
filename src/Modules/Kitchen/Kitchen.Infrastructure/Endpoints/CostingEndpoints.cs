@@ -117,7 +117,7 @@ internal sealed class CostingEndpoints : IEndpoint
         }).RequirePermission(KitchenPermissions.Costing.Manage);
     }
 
-    private sealed record UpdatePriceRequest(decimal UnitPrice, DateOnly EffectiveFrom, string? Notes, bool IsActive = true);
+    private sealed record UpdatePriceRequest(decimal? UnitPrice, DateOnly? EffectiveFrom, string? Notes, bool IsActive = true);
 
     private sealed record ExtraRequest(string NameAr, string Basis, decimal Amount);
 

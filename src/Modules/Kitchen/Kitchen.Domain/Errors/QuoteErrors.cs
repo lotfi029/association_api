@@ -21,4 +21,14 @@ internal static class QuoteErrors
     public static readonly Error NoActiveSeason = Error.Conflict("Quote.NoActiveSeason", "The chosen kitchen has no active season.");
 
     public static readonly Error NotAccepted = Error.Conflict("Quote.NotAccepted", "Only an accepted quote can be converted.");
+
+    /// <summary>FIX-2 (B9): the donor found (by phone, or chosen) is inactive - activate it or choose another.</summary>
+    public static readonly Error DonorInactive = Error.Conflict("Quote.DonorInactive", "The donor is inactive; activate them or choose another donor.");
+
+    /// <summary>FIX-2 (B10): a walk-in with no phone and no exact name match can't be told apart from a new donor.</summary>
+    public static readonly Error DonorPhoneRequired = Error.BadRequest(
+        "Quote.DonorPhoneRequired", "Enter the donor's phone, or choose an existing donor, to accept the quote.");
+
+    /// <summary>FIX-2 (B11): accepting stamps the kitchen's active season - a kitchen is required.</summary>
+    public static readonly Error KitchenRequired = Error.BadRequest("Quote.KitchenRequired", "Choose the kitchen before accepting the quote.");
 }

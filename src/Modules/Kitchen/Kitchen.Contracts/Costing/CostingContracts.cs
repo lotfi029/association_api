@@ -34,7 +34,10 @@ public sealed record GetIngredientPricesQuery(Guid? ProductId, bool UnpricedOnly
 
 public sealed record AddIngredientPriceCommand(Guid ProductId, decimal UnitPrice, DateOnly EffectiveFrom, string? Notes) : ICommand<Guid>;
 
-public sealed record UpdateIngredientPriceCommand(Guid Id, decimal UnitPrice, DateOnly EffectiveFrom, string? Notes, bool IsActive) : ICommand;
+/// <summary>FIX-2 (B7): only <see cref="Notes"/> and <see cref="IsActive"/> change; a price correction is a new row.
+/// <see cref="UnitPrice"/> / <see cref="EffectiveFrom"/> are optional - given and different → 400
+/// <c>Costing.PriceImmutable</c>.</summary>
+public sealed record UpdateIngredientPriceCommand(Guid Id, decimal? UnitPrice, DateOnly? EffectiveFrom, string? Notes, bool IsActive) : ICommand;
 
 public sealed record MealCostExtraItem(Guid Id, Guid MealId, string NameAr, string Basis, decimal Amount, bool IsActive);
 

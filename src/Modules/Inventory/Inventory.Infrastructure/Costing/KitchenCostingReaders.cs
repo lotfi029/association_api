@@ -12,9 +12,24 @@ namespace Inventory.Infrastructure.Costing;
 /// date, then latest created), then none. <b>AMS0002-exempt, per-method</b>: a price reference across every
 /// warehouse by product only - no document leaves this method, only one number per product (the
 /// <c>KitchenStoreStockReader</c> shape).
+/// <para>
+/// <b>FIX-2 (B8):</b> only <b>active</b> suppliers count (catalogue rows and receipts alike, through
+/// <see cref="ISupplierDirectory"/>), only a unit value <b>&gt; 0</b>, and the receipt step no longer loads every receipt
+/// ever: SQL <c>DISTINCT ON (product, supplier)</c> returns the latest valued confirmed receipt line per pair, and the
+/// latest pair with an active supplier wins per product (in memory, over at most products × suppliers rows).
+/// </para>
 /// </summary>
-internal sealed class UnitCostEstimator(InventoryDbContext db, ISupplierCatalogue catalogue) : IUnitCostEstimator
+internal sealed class UnitCostEstimator(InventoryDbContext db, ISupplierCatalogue catalogue, ISupplierDirectory suppliers) : IUnitCostEstimator
 {
+    private sealed class LatestReceiptRow
+    {
+        public Guid ProductId { get; set; }
+        public Guid SupplierId { get; set; }
+        public decimal UnitValue { get; set; }
+        public DateOnly ReceiptDate { get; set; }
+        public DateTime CreatedAtUtc { get; set; }
+    }
+
 #pragma warning disable AMS0002 // a per-product price reference across warehouses - see class doc comment
     public async Task<IReadOnlyDictionary<Guid, UnitCostEstimate>> EstimateAsync(IReadOnlyCollection<Guid> productIds, CancellationToken ct = default)
     {
@@ -26,25 +41,35 @@ internal sealed class UnitCostEstimator(InventoryDbContext db, ISupplierCatalogu
         }
 
         (IReadOnlyList<SupplierCatalogueEntry> rows, _) = await catalogue.GetPageAsync(null, null, ids, 0, 5000, ct);
-        foreach (IGrouping<Guid, SupplierCatalogueEntry> product in rows.Where(r => r.LastKnownUnitValue is not null).GroupBy(r => r.ProductId))
+        rows = [.. rows.Where(r => r.LastKnownUnitValue is > 0)];
+
+        // Receipts: the latest valued confirmed line per (product, supplier) - SQL DISTINCT ON, never every receipt.
+        int confirmed = (int)ReceiptStatus.Confirmed;
+        List<LatestReceiptRow> receiptRows = await db.Database.SqlQuery<LatestReceiptRow>($"""
+            SELECT DISTINCT ON (i."ProductId", r."SupplierId")
+                   i."ProductId", r."SupplierId", i."UnitValue", r."ReceiptDate", r."CreatedAtUtc"
+            FROM inv."StockReceiptItems" i
+            JOIN inv."StockReceipts" r ON r."Id" = i."ReceiptId"
+            WHERE r."Status" = {confirmed} AND i."UnitValue" > 0 AND i."ProductId" = ANY({ids})
+            ORDER BY i."ProductId", r."SupplierId", r."ReceiptDate" DESC, r."CreatedAtUtc" DESC
+            """).ToListAsync(ct);
+
+        Guid[] supplierIds = [.. rows.Select(r => r.SupplierId).Union(receiptRows.Select(r => r.SupplierId)).Distinct()];
+        HashSet<Guid> active = supplierIds.Length == 0 ? [] : [.. (await suppliers.GetAsync(supplierIds, ct)).Where(s => s.IsActive).Select(s => s.Id)];
+
+        foreach (IGrouping<Guid, SupplierCatalogueEntry> product in rows.Where(r => active.Contains(r.SupplierId)).GroupBy(r => r.ProductId))
         {
             SupplierCatalogueEntry best = product.OrderByDescending(r => r.IsPreferred).ThenByDescending(r => r.LastKnownUnitValue).First();
             result[product.Key] = new UnitCostEstimate(product.Key, best.LastKnownUnitValue, UnitCostSources.Catalogue);
         }
 
         Guid[] remaining = [.. ids.Where(p => !result.ContainsKey(p))];
-        if (remaining.Length > 0)
+        foreach (IGrouping<Guid, LatestReceiptRow> product in receiptRows
+            .Where(r => remaining.Contains(r.ProductId) && active.Contains(r.SupplierId))
+            .GroupBy(r => r.ProductId))
         {
-            var lastReceipts = await db.StockReceiptItems.AsNoTracking()
-                .Where(i => remaining.Contains(i.ProductId) && i.UnitValue != null)
-                .Join(db.StockReceipts.Where(r => r.Status == ReceiptStatus.Confirmed), i => i.ReceiptId, r => r.Id,
-                    (i, r) => new { i.ProductId, i.UnitValue, r.ReceiptDate, r.CreatedAtUtc })
-                .ToListAsync(ct);
-            foreach (var product in lastReceipts.GroupBy(x => x.ProductId))
-            {
-                var last = product.OrderByDescending(x => x.ReceiptDate).ThenByDescending(x => x.CreatedAtUtc).First();
-                result[product.Key] = new UnitCostEstimate(product.Key, last.UnitValue, UnitCostSources.LastReceipt);
-            }
+            LatestReceiptRow last = product.OrderByDescending(x => x.ReceiptDate).ThenByDescending(x => x.CreatedAtUtc).First();
+            result[product.Key] = new UnitCostEstimate(product.Key, last.UnitValue, UnitCostSources.LastReceipt);
         }
 
         foreach (Guid p in ids.Where(p => !result.ContainsKey(p)))
@@ -130,8 +155,11 @@ internal static class PurchaseOrderLines
         var actual = received.GroupBy(r => r.ProductId)
             .Where(g => g.Sum(r => r.Quantity) > 0)
             .ToDictionary(g => g.Key, g => Math.Round(g.Sum(r => r.Quantity * r.UnitValue) / g.Sum(r => r.Quantity), 4));
+        // FIX-2 (B1): the quantity the actual unit value covers - confirmed receipts WITH a unit value only.
+        var valued = received.GroupBy(r => r.ProductId).ToDictionary(g => g.Key, g => g.Sum(r => r.Quantity));
         return [.. lines.Select(l => new PurchaseOrderLineRef(
-            l.ProductId, l.Quantity, l.ReceivedQuantity, l.EstimatedUnitCost, actual.TryGetValue(l.ProductId, out decimal a) ? a : null))];
+            l.ProductId, l.Quantity, l.ReceivedQuantity, l.EstimatedUnitCost, actual.TryGetValue(l.ProductId, out decimal a) ? a : null,
+            valued.GetValueOrDefault(l.ProductId)))];
     }
 #pragma warning restore AMS0002
 }

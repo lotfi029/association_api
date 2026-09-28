@@ -850,4 +850,19 @@
   <data name="PurchaseOrder.KitchenRaisedWarehouseLocked" xml:space="preserve">
     <value>أمر الشراء الذي أنشأه المطبخ لا يمكن نقله إلى مخزن آخر.</value>
   </data>
+  <data name="Costing.PriceDuplicate" xml:space="preserve">
+    <value>يوجد سعر نشط لهذا الصنف من هذا التاريخ؛ أوقفه أولاً.</value>
+  </data>
+  <data name="Costing.PriceImmutable" xml:space="preserve">
+    <value>لا يمكن تعديل مبلغ السعر أو تاريخه؛ أضف سطر سعر جديداً بدلاً من ذلك.</value>
+  </data>
+  <data name="Quote.DonorInactive" xml:space="preserve">
+    <value>المتبرع غير نشط؛ فعّله أو اختر متبرعاً آخر.</value>
+  </data>
+  <data name="Quote.DonorPhoneRequired" xml:space="preserve">
+    <value>أدخل هاتف المتبرع، أو اختر متبرعاً مسجلاً، لقبول العرض.</value>
+  </data>
+  <data name="Quote.KitchenRequired" xml:space="preserve">
+    <value>اختر المطبخ قبل قبول العرض.</value>
+  </data>
 </root>

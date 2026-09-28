@@ -67,7 +67,8 @@ internal sealed class GetProductionOrdersHandler(
 }
 
 internal sealed class GetProductionOrderHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, Suppliers.Contracts.ISupplierDirectory suppliers, Inventory.Contracts.IPurchaseOrderDirectory purchaseOrders)
+    KitchenDbContext db, IKitchenContext kitchenContext, Suppliers.Contracts.ISupplierDirectory suppliers, Inventory.Contracts.IPurchaseOrderDirectory purchaseOrders,
+    ICurrentUser currentUser)
     : IQueryHandler<GetProductionOrderQuery, ProductionOrderDetail>
 {
     public async Task<Result<ProductionOrderDetail>> HandleAsync(GetProductionOrderQuery query, CancellationToken ct = default)
@@ -100,7 +101,7 @@ internal sealed class GetProductionOrderHandler(
 
         return Result.Success(new ProductionOrderDetail(
             order.Id, order.Number, order.KitchenId, order.MealId, order.PlanLineId, order.Servings, order.ProductionDate,
-            order.Status.ToString(), order.TotalCost, order.ValuedQty, order.UnvaluedQty, lines, mealBatchId,
+            order.Status.ToString(), currentUser.HasPermission(KitchenPermissions.Costing.View) ? order.TotalCost : null, order.ValuedQty, order.UnvaluedQty, lines, mealBatchId, // FIX-2 (D2)
             latest?.Id, latest?.Number,
             order.SponsorSupplierId, Meals.Sponsors.Name(await Meals.Sponsors.NamesAsync(suppliers, [order.SponsorSupplierId], ct), order.SponsorSupplierId),
             order.PurchaseOrderId,

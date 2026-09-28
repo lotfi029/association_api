@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Validation;
 using FluentValidation;
@@ -21,7 +22,8 @@ internal sealed class GetMealBatchesValidator : AbstractValidator<GetMealBatches
 /// existing <c>ApplyKitchenScope(IQueryable&lt;MealBatch&gt;, ...)</c> overload (K1/K2), no new
 /// AMS0002 pragma. Ordered by <c>UseByUtc</c> then <c>ProducedAtUtc</c> - the same order FEFO
 /// uses. KFIX-1b added paging (<c>PagingRules</c>, no export flag on this query).</summary>
-internal sealed class GetMealBatchesHandler(KitchenDbContext db, IKitchenContext kitchenContext, TimeProvider timeProvider, Suppliers.Contracts.ISupplierDirectory suppliers)
+internal sealed class GetMealBatchesHandler(
+    KitchenDbContext db, IKitchenContext kitchenContext, TimeProvider timeProvider, Suppliers.Contracts.ISupplierDirectory suppliers, ICurrentUser currentUser)
     : IQueryHandler<GetMealBatchesQuery, MealBatchPage>
 {
     public async Task<Result<MealBatchPage>> HandleAsync(GetMealBatchesQuery query, CancellationToken ct = default)
@@ -57,7 +59,8 @@ internal sealed class GetMealBatchesHandler(KitchenDbContext db, IKitchenContext
 
         // KS-A2 (P2): the sponsor name, resolved server-side.
         Dictionary<Guid, string> sponsorNames = await Sponsors.NamesAsync(suppliers, items.Select(i => i.SponsorSupplierId), ct);
-        items = [.. items.Select(i => i with { SponsorNameAr = Sponsors.Name(sponsorNames, i.SponsorSupplierId) })];
+        bool money = currentUser.HasPermission(KitchenPermissions.Costing.View); // FIX-2 (D2)
+        items = [.. items.Select(i => i with { SponsorNameAr = Sponsors.Name(sponsorNames, i.SponsorSupplierId), UnitCost = money ? i.UnitCost : null })];
 
         return Result.Success(new MealBatchPage(items, totalCount));
     }

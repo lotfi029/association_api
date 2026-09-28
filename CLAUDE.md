@@ -3196,7 +3196,9 @@ every cost is shown per single meal first, per batch second.**
   (`QuoteSnapshot`); a Draft is re-snapshotted on edit (its lines replaced as a set), a Sent/Accepted/Converted quote never
   changes. Expiry is computed on read (`EffectiveStatus`), never by a job.
 - **Accept is non-atomic across modules (C7), by design:** `ISupplierWriter.CreateDonorAsync` (Suppliers' own transaction,
-  matched on the phone's digits first) runs before the quote update; a failed quote update leaves a harmless donor that a
+  matched on the phone's digits first - **corrected by FIX-2 B9/B10:** the normalised Egyptian phone, active suppliers only,
+  donor types first; "never a duplicate" holds only for the same normalised phone, and a phone-less walk-in with no exact
+  active name match is refused, not created) runs before the quote update; a failed quote update leaves a harmless donor that a
   retry matches. Never try to wrap both in one transaction - they are two `DbContext`s.
 - **Convert constructs `CreateProductionRequestHandler`** directly so it joins the convert command's transaction (a DI-resolved
   handler carries its own `DomainEventDispatchDecorator` transaction and would nest). The route needs BOTH
@@ -3245,6 +3247,30 @@ Run locally on `kw-a` from `docs/KITCHEN-API-FIX-PLAN.md` (the revised plan, R1-
   Kitchen non-handler list + `KitchenFreeStock.ReadAsync` (one free-stock rule; every caller already scope-checked the
   kitchen or is the system readiness/inbox pass) and `PurchaseOrderCancelledHandler.HandleAsync` (system-authored inbox
   reaction). Inventory's `PurchaseOrderReceiving` pragma now closes after `ApplyAsync` (the new helpers read no watched set).
+- **PO money is per order and per valued quantity (FIX-2 B1/B2):** R1 §5, the plan report and the costing dashboard read the
+  order's share of its purchase order from `ProductionOrderPurchaseShares` (written at release by
+  `ProductionOrderPurchaseShare.Split`: pro-rata by the order's requirement, remainder on the last order; the FIX2Costing
+  migration backfilled with the same rule). Budgeted = ordered × estimate; actual = **valued** received qty × actual unit
+  value (`PurchaseOrderLineRef.ValuedReceivedQuantity`); variance = valued received qty × (actual − estimate) - never
+  ordered × estimate against received × actual. A closed or cancelled PO needs no more money.
+- **Frozen per-product estimates (B3):** Produce writes `EstimatedUnitValue`/`EstimateSource` on every unvalued
+  consumption row and `UnpricedCount` on the order; R1 lines and 4b read them for produced orders (live E4 only for open
+  orders and pre-FIX-2 produced orders, where `UnpricedCount` is null).
+- **Standard at the production date (B6):** `Features/Costing/MealStandardAt` - the snapshot, unless an active price took
+  effect after it and on/before the date (then the live calculator at the date). R1 4b and the dashboard use it; the
+  dashboard caches per (meal, date).
+- **Prices (B7):** one active row per (product, kitchen, date) - `UX_IngredientPrices_Active`, NULLS NOT DISTINCT
+  (PostgreSQL 15+); a correction is a new row, `PUT` changes notes and the active flag only.
+- **E4 (B8):** active suppliers only, unit value > 0, receipts by SQL `DISTINCT ON (product, supplier)` - receipts with no
+  supplier are not a price source.
+- **Quote accept (B11):** needs a kitchen (the quote's or `kitchenId`) and stamps its Active season, checked before the
+  donor is written; R2 and the dashboard ignore quotes with no season.
+- **Cost visibility (D2, rev R13):** `Features/Reports/CostVisibility` redacts on read (never a stored snapshot): money,
+  cost and R1 4b need `Kitchen.Costing.View`; R1 4c and R2 quotes need `Kitchen.DonationQuotes.View`. Applied to R1
+  (order, plan, CSV), R2 (season, sponsor, letters), order detail `TotalCost`, meal batches `UnitCost`, delivery lines
+  `UnitValue`, the K10 cost report `TotalCost`, season sponsors `PledgedAmount`. A new read with a money field must call it.
+- **CSV (B5):** a text cell starting with `= + - @` tab or CR gets a leading apostrophe; numbers are left alone.
+- **AMS0002 (FIX-2):** no new pragma; `UnitCostEstimator.EstimateAsync`'s existing per-method pragma covers its new SQL.
 
 ## Commands
 

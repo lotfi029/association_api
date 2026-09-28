@@ -179,7 +179,7 @@ erDiagram
         uuid KitchenId "reserved; null = every kitchen"
         decimal UnitPrice "numeric(18,2) per product unit; CHECK >= 0"
         date EffectiveFrom "price on a date = latest EffectiveFrom <= date"
-        string Notes
+        string Notes "FIX-2: UX (ProductId, KitchenId, EffectiveFrom) WHERE IsActive, NULLS NOT DISTINCT"
     }
     MealCostExtras {
         uuid Id PK
@@ -406,6 +406,8 @@ erDiagram
         uuid WarehouseId "ext"
         decimal Quantity "FEFO over non-expired KitchenStock"
         decimal UnitValue "nullable = unvalued donation"
+        decimal EstimatedUnitValue "FIX-2: E4 estimate frozen at produce (unvalued rows)"
+        byte EstimateSource "FIX-2: 1 catalogue, 2 last receipt, 3 none; null = valued"
     }
     MealBatches {
         uuid Id PK
@@ -426,6 +428,14 @@ erDiagram
     MaterialRequests ||--o{ ProductionOrderRequests : "SE links (replaces KW MaterialRequestId)"
     ProductionOrders ||--o{ ProductionOrderRequests : ""
     ProductionOrders ||--o{ ProductionOrderStatusHistory : ""
+    ProductionOrders ||--o{ ProductionOrderPurchaseShares : "FIX-2 share of the PO"
+    ProductionOrderPurchaseShares {
+        uuid Id PK
+        uuid ProductionOrderId FK "UK (order, PO, product)"
+        uuid PurchaseOrderId "ext inv.PurchaseOrders"
+        uuid ProductId "ext"
+        decimal MissingQty "numeric(18,3) >= 0; pro-rata, remainder on the last order"
+    }
     ProductionOrderRequests {
         uuid Id PK
         uuid ProductionOrderId FK "UK (ProductionOrderId, MaterialRequestId)"

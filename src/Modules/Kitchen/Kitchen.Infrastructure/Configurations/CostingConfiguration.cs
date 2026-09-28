@@ -19,6 +19,13 @@ internal sealed class IngredientPriceConfiguration : IEntityTypeConfiguration<In
         builder.Property(p => p.UnitPrice).HasPrecision(18, 2);
         builder.Property(p => p.Notes).HasMaxLength(500);
         builder.HasIndex(p => new { p.ProductId, p.EffectiveFrom });
+
+        // FIX-2 (B7): one active price per (product, kitchen, effective date) - NULLS NOT DISTINCT so the global price
+        // (KitchenId null) is unique too (PostgreSQL 15+). A correction is a new row; the old one is deactivated.
+        builder.HasIndex(p => new { p.ProductId, p.KitchenId, p.EffectiveFrom }, "UX_IngredientPrices_Active")
+            .IsUnique()
+            .HasFilter("\"IsActive\"")
+            .AreNullsDistinct(false);
         builder.Property<uint>("xmin").IsRowVersion();
     }
 }

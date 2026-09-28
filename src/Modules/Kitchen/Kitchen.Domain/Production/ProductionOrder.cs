@@ -208,10 +208,15 @@ internal sealed class ProductionOrder : Entity, IAuditable, ISeasonStamped
     /// <summary>SE-A3 (F7): <see cref="TotalCost"/> + <see cref="EstimatedUnvaluedValue"/>, taken at produce.</summary>
     public decimal? EstimatedFullCost { get; private set; }
 
-    public void SnapshotEstimates(decimal estimatedUnvaluedValue)
+    /// <summary>FIX-2 (B3): the number of products consumed unvalued with no estimate at produce («بلا سعر»); null on
+    /// an order produced before FIX-2 (its report falls back to the live estimate).</summary>
+    public int? UnpricedCount { get; private set; }
+
+    public void SnapshotEstimates(decimal estimatedUnvaluedValue, int unpricedCount)
     {
         EstimatedUnvaluedValue = estimatedUnvaluedValue;
         EstimatedFullCost = TotalCost + estimatedUnvaluedValue;
+        UnpricedCount = unpricedCount;
     }
 
     /// <summary>SE-A2 (F6): every status change goes through here and raises

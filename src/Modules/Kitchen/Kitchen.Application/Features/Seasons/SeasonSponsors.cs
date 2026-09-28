@@ -18,7 +18,7 @@ namespace Kitchen.Application.Features.Seasons;
 
 /// <summary>Kitchen.Seasons.View. SE-A3 (N2/E5c): the season's declared supporters (active and inactive), names
 /// resolved server-side.</summary>
-internal sealed class GetSeasonSponsorsHandler(KitchenDbContext db, IKitchenContext kitchenContext, ISupplierDirectory suppliers)
+internal sealed class GetSeasonSponsorsHandler(KitchenDbContext db, IKitchenContext kitchenContext, ISupplierDirectory suppliers, ICurrentUser currentUser)
     : IQueryHandler<GetSeasonSponsorsQuery, IReadOnlyList<SeasonSponsorItem>>
 {
     public async Task<Result<IReadOnlyList<SeasonSponsorItem>>> HandleAsync(GetSeasonSponsorsQuery query, CancellationToken ct = default)
@@ -32,7 +32,8 @@ internal sealed class GetSeasonSponsorsHandler(KitchenDbContext db, IKitchenCont
             .OrderBy(s => s.Role).ThenBy(s => s.CreatedAtUtc).ToListAsync(ct);
         Dictionary<Guid, string> names = await Sponsors.NamesAsync(suppliers, rows.Select(r => (Guid?)r.SupplierId), ct);
         return Result.Success<IReadOnlyList<SeasonSponsorItem>>([.. rows.Select(r => new SeasonSponsorItem(
-            r.Id, r.SeasonId, r.SupplierId, names.GetValueOrDefault(r.SupplierId), r.Role.ToString(), r.ContributionAr, r.PledgedAmount, r.Notes, r.IsActive))]);
+            r.Id, r.SeasonId, r.SupplierId, names.GetValueOrDefault(r.SupplierId), r.Role.ToString(), r.ContributionAr,
+            currentUser.HasPermission(KitchenPermissions.Costing.View) ? r.PledgedAmount : null, r.Notes, r.IsActive))]); // FIX-2 (D2)
     }
 }
 

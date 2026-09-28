@@ -88,6 +88,7 @@ internal sealed class PlanReleaseService(
         }
 
         List<ProductionOrder> targets = [.. adopted];
+        List<ProductionOrderLine> newLines = [];
         if (toGenerate.Count > 0)
         {
             Result<PlanOrderBatch> batch = await PlanOrderFactory.CreateAsync(db, plan, toGenerate, ct);
@@ -99,6 +100,7 @@ internal sealed class PlanReleaseService(
             db.ProductionOrders.AddRange(batch.Value!.Orders);
             db.ProductionOrderLines.AddRange(batch.Value.Lines);
             targets.AddRange(batch.Value.Orders);
+            newLines.AddRange(batch.Value.Lines);
         }
 
         // KW: a live Initial request already raised for this plan (the old generate-shortage-request) is
@@ -157,6 +159,7 @@ internal sealed class PlanReleaseService(
             if (store is { } storeId)
             {
                 purchaseOrderId = RaisePurchase(plan, targets, missing, storeId, purchaseSource);
+                await AddPurchaseSharesAsync(targets, newLines, missing, purchaseOrderId.Value, ct);
             }
         }
 
@@ -213,6 +216,36 @@ internal sealed class PlanReleaseService(
         }
 
         return Result.Success();
+    }
+
+    /// <summary>FIX-2 (B2): each target's share of each missing product of the purchase order - pro-rata by the order's
+    /// own requirement of that product (its lines' <c>ActualQty</c>), the remainder on the last order
+    /// (<see cref="ProductionOrderPurchaseShare.Split"/>, the same rule the FIX2Costing backfill used). A single-order
+    /// release (the quick production request) gets the whole quantity.</summary>
+    private async Task AddPurchaseSharesAsync(
+        IReadOnlyList<ProductionOrder> targets, IReadOnlyList<ProductionOrderLine> newLines, IReadOnlyList<IngredientAvailability> missing,
+        Guid purchaseOrderId, CancellationToken ct)
+    {
+        Guid[] existingIds = [.. targets.Select(o => o.Id).Except(newLines.Select(l => l.OrderId))];
+        List<ProductionOrderLine> lines = [.. newLines];
+        if (existingIds.Length > 0)
+        {
+            lines.AddRange(await db.ProductionOrderLines.Where(l => existingIds.Contains(l.OrderId)).ToListAsync(ct));
+        }
+
+        List<ProductionOrder> ordered = [.. targets.OrderBy(o => o.Number, StringComparer.Ordinal)];
+        foreach (IngredientAvailability line in missing)
+        {
+            List<(Guid OrderId, decimal Requirement)> requirements = [.. ordered.Select(o =>
+                (o.Id, lines.Where(l => l.OrderId == o.Id && l.ProductId == line.ProductId).Sum(l => l.ActualQty)))];
+            foreach ((Guid orderId, decimal share) in ProductionOrderPurchaseShare.Split(line.Missing, requirements))
+            {
+                if (share > 0)
+                {
+                    db.ProductionOrderPurchaseShares.Add(ProductionOrderPurchaseShare.Create(orderId, purchaseOrderId, line.ProductId, share));
+                }
+            }
+        }
     }
 
     private Guid RaisePurchase(

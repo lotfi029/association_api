@@ -71,7 +71,9 @@ internal sealed class KitchenReportEndpoints : IEndpoint
 }
 
 /// <summary>SE-A3 (F8): R1 sections as CSV - quantities, ingredients, cost, money, timeline, people, documents.
-/// Arabic column headings; invariant numbers.</summary>
+/// Arabic column headings; invariant numbers. FIX-2 (B5): a text cell starting with = + - @ tab or CR gets a leading
+/// apostrophe (no spreadsheet formula injection from a name); numbers are left alone. FIX-2 (D2): the report is already
+/// redacted for the caller, so money cells are empty without <c>Kitchen.Costing.View</c>.</summary>
 internal static class ProductionReportCsv
 {
     public static string? Render(ProductionReport report, string section)
@@ -81,9 +83,9 @@ internal static class ProductionReportCsv
         switch (section.ToLowerInvariant())
         {
             case "quantities":
-                Row("المطلوب", "دفعات", "المُنتَج", "الموزّع", "الهالك", "المتبقي");
+                Row("المطلوب", "دفعات", "المُنتَج", "الموزّع", "الهالك", "المتبقي", "الراعي");
                 ProductionReportQuantities q = report.Quantities;
-                Row(q.ServingsRequested, q.Batches, q.ServingsProduced, q.Distributed, q.Wasted, q.Remaining);
+                Row(q.ServingsRequested, q.Batches, q.ServingsProduced, q.Distributed, q.Wasted, q.Remaining, report.Header.SponsorNameAr);
                 break;
             case "ingredients":
                 Row("الصنف", "الوحدة", "للوصفة", "المخطط", "الفعلي", "الفرق", "الفرق %", "التشغيلات");
@@ -165,6 +167,11 @@ internal static class ProductionReportCsv
             IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
             _ => value.ToString() ?? string.Empty,
         };
+        if (value is string && text.Length > 0 && text[0] is '=' or '+' or '-' or '@' or '\t' or '\r')
+        {
+            text = "'" + text;
+        }
+
         return text.IndexOfAny([',', '"', '\n', '\r']) >= 0 ? $"\"{text.Replace("\"", "\"\"", StringComparison.Ordinal)}\"" : text;
     }
 }

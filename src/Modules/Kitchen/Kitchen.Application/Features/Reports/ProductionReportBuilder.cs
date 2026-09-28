@@ -27,6 +27,13 @@ namespace Kitchen.Application.Features.Reports;
 /// A not-yet-produced order has no consumption, so its cost section is zero and §5's money still needed carries the
 /// estimate.
 /// </para>
+/// <para>
+/// <b>FIX-2:</b> (B1) §5 variance = valued received qty × (actual − estimate), budgeted = ordered × estimate; (B2) §5 is
+/// this order's share of the purchase order (<c>ProductionOrderPurchaseShares</c>), the whole PO only for an order with no
+/// share rows; (B3) a produced order's per-product estimates are the ones frozen on its consumption rows; (B4) "created" is
+/// the order's <c>CreatedAtUtc</c>, and an order with only the SE-A2 migrated history row has no durations; (B6) the 4b
+/// standard is <see cref="Costing.MealStandardAt"/>. Money is redacted by the handler (D2), not here.
+/// </para>
 /// </summary>
 internal sealed class ProductionReportBuilder(
     KitchenDbContext db, IKitchenContext kitchenContext, IProductDirectory products, IBatchDirectory batches, IUnitCostEstimator estimator,
@@ -153,41 +160,77 @@ internal sealed class ProductionReportBuilder(
                 })]);
         }).OrderBy(i => i.ProductNameAr, StringComparer.Ordinal)];
 
+        // FIX-2 (B3): a produced order's per-product estimate is the one frozen on its consumption rows at produce; the
+        // live E4 estimate is only for open orders and for orders produced before FIX-2 (UnpricedCount null - documented).
+        bool frozen = order.Status == ProductionOrderStatus.Produced && order.UnpricedCount is not null;
         List<ProductionReportCostLine> costLines = [.. productIds.Select(p =>
         {
             List<ProductionConsumption> used = [.. consumption.Where(c => c.ProductId == p)];
             decimal valuedQty = used.Where(c => c.UnitValue is not null).Sum(c => c.Quantity);
             decimal valuedCost = used.Where(c => c.UnitValue is not null).Sum(c => c.Quantity * c.UnitValue!.Value);
-            decimal unvaluedQty = used.Where(c => c.UnitValue is null).Sum(c => c.Quantity);
+            List<ProductionConsumption> unvalued = [.. used.Where(c => c.UnitValue is null)];
+            decimal unvaluedQty = unvalued.Sum(c => c.Quantity);
+            if (frozen)
+            {
+                decimal frozenValue = unvalued.Sum(c => c.Quantity * (c.EstimatedUnitValue ?? 0));
+                bool priced = unvalued.Count > 0 && unvalued.All(c => c.EstimatedUnitValue is not null);
+                string source = unvalued.FirstOrDefault()?.EstimateSource switch
+                {
+                    ConsumptionEstimateSource.Catalogue => UnitCostSources.Catalogue,
+                    ConsumptionEstimateSource.LastReceipt => UnitCostSources.LastReceipt,
+                    _ => UnitCostSources.None,
+                };
+                return new ProductionReportCostLine(
+                    p, Name(p), valuedQty, valuedCost, unvaluedQty, priced && unvaluedQty > 0 ? Math.Round(frozenValue / unvaluedQty, 4) : null,
+                    source, frozenValue, IsFrozen: true);
+            }
+
             UnitCostEstimate? estimate = estimates.GetValueOrDefault(p);
             return new ProductionReportCostLine(
                 p, Name(p), valuedQty, valuedCost, unvaluedQty, estimate?.UnitCost, estimate?.Source ?? UnitCostSources.None,
                 unvaluedQty * (estimate?.UnitCost ?? 0));
         }).OrderBy(c => c.ProductNameAr, StringComparer.Ordinal)];
-        decimal valuedTotal = costLines.Sum(c => c.ValuedCost);
+        decimal valuedTotal = costLines.Sum(c => c.ValuedCost ?? 0);
         bool snapshot = order.Status == ProductionOrderStatus.Produced && order.EstimatedUnvaluedValue is not null;
-        decimal estimatedUnvalued = snapshot ? order.EstimatedUnvaluedValue!.Value : costLines.Sum(c => c.EstimatedValue);
+        decimal estimatedUnvalued = snapshot ? order.EstimatedUnvaluedValue!.Value : costLines.Sum(c => c.EstimatedValue ?? 0);
         decimal full = snapshot ? order.EstimatedFullCost!.Value : valuedTotal + estimatedUnvalued;
         decimal? produced = batch?.ProducedQty;
         var cost = new ProductionReportCost(
             costLines, valuedTotal, costLines.Sum(c => c.UnvaluedQty), estimatedUnvalued, full,
             produced is > 0 ? Math.Round(valuedTotal / produced.Value, 4) : null,
             produced is > 0 ? Math.Round(full / produced.Value, 4) : null,
-            costLines.Count(c => c.UnvaluedQty > 0 && c.EstimateSource == UnitCostSources.None), snapshot);
+            frozen ? order.UnpricedCount!.Value : costLines.Count(c => c.UnvaluedQty > 0 && c.EstimateSource == UnitCostSources.None), snapshot);
 
-        List<ProductionReportMoneyLine> moneyLines = [.. poLines.Select(l =>
-        {
-            decimal? estValue = l.EstimatedUnitCost is { } e ? l.Quantity * e : null;
-            decimal? actValue = l.ActualUnitValue is { } a ? l.ReceivedQuantity * a : null;
-            return new ProductionReportMoneyLine(
-                po!.Id, po.Number, l.ProductId, Name(l.ProductId), l.Quantity, l.ReceivedQuantity, l.EstimatedUnitCost, estValue,
-                l.ActualUnitValue, actValue, estValue is { } ev && actValue is { } av ? av - ev : null);
-        })];
-        decimal estimatedTotal = moneyLines.Sum(m => m.EstimatedValue ?? 0);
-        decimal actualTotal = moneyLines.Sum(m => m.ActualValue ?? 0);
+        // FIX-2 (B2): this order's share of each PO line (the whole line only for an order with no share rows).
+        Dictionary<Guid, decimal> shares = po is null
+            ? []
+            : await db.ProductionOrderPurchaseShares.AsNoTracking()
+                .Where(s => s.ProductionOrderId == order.Id && s.PurchaseOrderId == po.Id)
+                .ToDictionaryAsync(s => s.ProductId, s => s.MissingQty, ct);
+        bool wholePo = po is not null && shares.Count == 0;
+        bool poOpen = po?.Status is "Draft" or "Sent" or "PartiallyReceived";
+        List<ProductionReportMoneyLine> moneyLines = [.. poLines
+            .Where(l => wholePo || shares.GetValueOrDefault(l.ProductId) > 0)
+            .Select(l =>
+            {
+                decimal share = wholePo ? l.Quantity : shares[l.ProductId];
+                decimal factor = l.Quantity > 0 ? share / l.Quantity : 0;
+                decimal valuedShare = Math.Round(l.ValuedReceivedQuantity * factor, 3);
+                // FIX-2 (B1): budgeted = ordered × estimate; actual and variance only on the valued received quantity.
+                decimal? budgeted = l.EstimatedUnitCost is { } e ? Math.Round(share * e, 4) : null;
+                decimal? actual = l.ActualUnitValue is { } a ? Math.Round(valuedShare * a, 4) : null;
+                decimal? variance = l.EstimatedUnitCost is { } est && l.ActualUnitValue is { } act ? Math.Round(valuedShare * (act - est), 4) : null;
+                return new ProductionReportMoneyLine(
+                    po!.Id, po.Number, l.ProductId, Name(l.ProductId), l.Quantity, l.ReceivedQuantity, l.EstimatedUnitCost, budgeted,
+                    l.ActualUnitValue, actual, variance, share, valuedShare, budgeted, variance);
+            })];
+        decimal moneyStillNeeded = !poOpen ? 0 : poLines
+            .Where(l => wholePo || shares.GetValueOrDefault(l.ProductId) > 0)
+            .Sum(l => Math.Max(0, l.Quantity - l.ReceivedQuantity) * (l.Quantity > 0 ? (wholePo ? l.Quantity : shares[l.ProductId]) / l.Quantity : 0)
+                * (l.EstimatedUnitCost ?? 0));
         var money = new ProductionReportMoney(
-            moneyLines, estimatedTotal, actualTotal, actualTotal - moneyLines.Where(m => m.ActualValue is not null).Sum(m => m.EstimatedValue ?? 0),
-            poLines.Sum(l => Math.Max(0, l.Quantity - l.ReceivedQuantity) * (l.EstimatedUnitCost ?? 0)));
+            moneyLines, moneyLines.Sum(m => m.Budgeted ?? 0), moneyLines.Sum(m => m.ActualValue ?? 0), moneyLines.Sum(m => m.Variance ?? 0),
+            Math.Round(moneyStillNeeded, 4), wholePo);
 
         // §6 timeline: status history + request/delivery/purchase steps.
         List<ProductionTimelineEvent> events = [.. history.Select(h => new ProductionTimelineEvent(
@@ -211,14 +254,19 @@ internal sealed class ProductionReportBuilder(
         }
 
         events = [.. events.OrderBy(e => e.AtUtc).ThenBy(e => e.Kind, StringComparer.Ordinal)];
-        DateTime? created = history.FirstOrDefault(h => h.FromStatus is null)?.AtUtc;
+        // FIX-2 (B4): created = the order's own creation; an order whose only history is the SE-A2 migrated row
+        // (FromStatus null, note "migrated") has no real steps - its timeline is incomplete and has no durations.
+        bool incomplete = history.Count == 1 && history[0].FromStatus is null && history[0].Note == "migrated";
+        DateTime? created = order.CreatedAtUtc;
         DateTime? released = history.FirstOrDefault(h => h.FromStatus == ProductionOrderStatus.Draft
             && h.ToStatus is ProductionOrderStatus.AwaitingMaterials or ProductionOrderStatus.AwaitingPurchase)?.AtUtc;
         DateTime? ready = history.LastOrDefault(h => h.ToStatus == ProductionOrderStatus.Ready)?.AtUtc;
         DateTime? producedAt = history.LastOrDefault(h => h.ToStatus == ProductionOrderStatus.Produced)?.AtUtc ?? batch?.ProducedAtUtc;
-        var time = new ProductionReportTime(
-            events, Hours(released, ready), Hours(po?.SentAtUtc, po?.ReceivedAtUtc), Hours(ready, producedAt), Hours(created, producedAt),
-            batch is null ? null : Hours(batch.ProducedAtUtc, batch.UseByUtc), batch?.ProducedAtUtc, batch?.UseByUtc);
+        ProductionReportTime time = incomplete
+            ? new ProductionReportTime(events, null, null, null, null, null, batch?.ProducedAtUtc, batch?.UseByUtc, TimelineIncomplete: true)
+            : new ProductionReportTime(
+                events, Hours(released, ready), Hours(po?.SentAtUtc, po?.ReceivedAtUtc), Hours(ready, producedAt), Hours(created, producedAt),
+                batch is null ? null : Hours(batch.ProducedAtUtc, batch.UseByUtc), batch?.ProducedAtUtc, batch?.UseByUtc);
 
         var people = new ProductionReportPeople(
             Person(history.FirstOrDefault(h => h.FromStatus == ProductionOrderStatus.Draft && h.ToStatus != ProductionOrderStatus.Cancelled
@@ -278,9 +326,9 @@ internal sealed class ProductionReportBuilder(
         {
             ProductionReportCostLine? c = costLines.FirstOrDefault(x => x.ProductId == p);
             decimal? actualQty = made && c is not null ? Math.Round((c.ValuedQty + c.UnvaluedQty) / produced!.Value, 4) : null;
-            decimal? moneyActual = made && c is not null ? Math.Round(c.ValuedCost / produced!.Value, 4) : null;
+            decimal? moneyActual = made && c is not null ? Math.Round((c.ValuedCost ?? 0) / produced!.Value, 4) : null;
             bool unpriced = c is not null && c.UnvaluedQty > 0 && c.EstimatedUnitCost is null;
-            decimal? moneyFull = made && c is not null && !unpriced ? Math.Round((c.ValuedCost + c.EstimatedValue) / produced!.Value, 4) : null;
+            decimal? moneyFull = made && c is not null && !unpriced ? Math.Round(((c.ValuedCost ?? 0) + (c.EstimatedValue ?? 0)) / produced!.Value, 4) : null;
             string source = c is null || c.UnvaluedQty == 0 ? "Actual" : unpriced ? "None" : "Estimated";
             ProductRef? product = productRefs.GetValueOrDefault(p);
             return new ProductionReportPerMealLine(
@@ -293,19 +341,10 @@ internal sealed class ProductionReportBuilder(
         string ingredientsText = string.Join("، ", lines.Select(l =>
             $"{l.ProductNameAr} {(l.ActualQtyPerMeal ?? l.RecipeQtyPerMeal).ToString("0.####", CultureInfo.InvariantCulture)} {l.UnitNameAr}".Trim()));
 
+        // FIX-2 (B6): the standard at the production date - the snapshot, unless a price took effect after it (then live).
         DateOnly asOf = order.ProductionDate ?? OrganizationCalendar.Today(timeProvider);
-        var snapshot = await db.MealStandardCosts.AsNoTracking()
-            .Where(s => s.MealId == meal.Id && s.AsOfDate <= asOf)
-            .OrderByDescending(s => s.AsOfDate).ThenByDescending(s => s.CreatedAtUtc)
-            .Select(s => new { s.PerMealCost, s.AsOfDate })
-            .FirstOrDefaultAsync(ct);
-        decimal? standard = snapshot?.PerMealCost;
-        DateOnly? standardAsOf = snapshot?.AsOfDate;
-        if (standard is null && await new Costing.MealCostCalculator(db, estimator, products).StandardAsync(meal.Id, 1, asOf, ct) is { } live)
-        {
-            standard = live.PerMeal.Total;
-            standardAsOf = asOf;
-        }
+        (decimal? standard, DateOnly? standardAsOf) = await new Costing.MealStandardAt(db, new Costing.MealCostCalculator(db, estimator, products))
+            .GetAsync(meal.Id, asOf, ct);
 
         decimal? difference = totalFull is { } full && standard is { } std ? Math.Round(full - std, 4) : null;
         decimal? percent = difference is { } diff && standard is > 0 ? Math.Round(diff / standard.Value * 100, 2) : null;

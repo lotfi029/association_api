@@ -279,6 +279,14 @@ internal sealed class AcceptDonationQuoteValidator : AbstractValidator<AcceptDon
 /// <c>Quote.DonorRequired</c>. <b>Non-atomic by design (C7):</b> the donor is written by the Suppliers module in its own
 /// transaction before the quote is updated in Kitchen's; if the quote update then fails, the donor stays - harmless, and a
 /// retry matches it by phone instead of creating a second one.
+/// <para>
+/// <b>FIX-2:</b> (B9/B10) the writer matches the normalised phone on <b>active</b> suppliers only (donor types first);
+/// an inactive-only match → 409 <c>Quote.DonorInactive</c>, a phone-less walk-in with no exact active name match → 400
+/// <c>Quote.DonorPhoneRequired</c> (nothing is created); the resolved donor is re-checked active. "Never a duplicate"
+/// holds only for the same (normalised) phone - two spellings of a phone-less name are two donors. (B11) a kitchen is
+/// required (the quote's, else <c>kitchenId</c>) and its Active season is stamped on the quote (none → 409
+/// <c>Quote.NoActiveSeason</c>) - checked before the donor is written, so a refused accept leaves no donor behind.
+/// </para>
 /// </summary>
 internal sealed class AcceptDonationQuoteHandler(
     KitchenDbContext db, IKitchenContext kitchenContext, ISupplierDirectory suppliers, ISupplierWriter supplierWriter, TimeProvider timeProvider)
@@ -305,15 +313,25 @@ internal sealed class AcceptDonationQuoteHandler(
             return Result.Failure<Guid>(QuoteErrors.NotEditable);
         }
 
-        Guid? donorId = command.DonorSupplierId ?? (command.CreateDonor is null ? quote.DonorSupplierId : null);
-        if (donorId is { } existing)
+        // FIX-2 (B11): the kitchen and its Active season first - nothing is written in Suppliers if this fails.
+        if ((quote.KitchenId ?? command.KitchenId) is not { } kitchenId)
         {
-            if (!await Sponsors.IsActiveAsync(suppliers, existing, ct))
-            {
-                return Result.Failure<Guid>(MealErrors.SponsorNotFound);
-            }
+            return Result.Failure<Guid>(QuoteErrors.KitchenRequired);
         }
-        else
+
+        Result kitchenScope = await KitchenScopeGuard.EnsureKitchenInScopeAsync(db, kitchenContext, kitchenId, ct);
+        if (kitchenScope.IsFailure)
+        {
+            return Result.Failure<Guid>(kitchenScope.Error);
+        }
+
+        if (await SeasonStamping.ActiveSeasonIdAsync(db, kitchenId, ct) is not { } seasonId)
+        {
+            return Result.Failure<Guid>(QuoteErrors.NoActiveSeason);
+        }
+
+        Guid? donorId = command.DonorSupplierId ?? (command.CreateDonor is null ? quote.DonorSupplierId : null);
+        if (donorId is null)
         {
             NewDonor? newDonor = command.CreateDonor
                 ?? (string.IsNullOrWhiteSpace(quote.DonorNameAr) ? null : new NewDonor(quote.DonorNameAr, quote.DonorPhone, "DonorIndividual"));
@@ -322,10 +340,33 @@ internal sealed class AcceptDonationQuoteHandler(
                 return Result.Failure<Guid>(QuoteErrors.DonorRequired);
             }
 
-            donorId = (await supplierWriter.CreateDonorAsync(newDonor.NameAr, newDonor.Phone, newDonor.SupplierType, ct)).SupplierId;
+            DonorWriteResult written = await supplierWriter.CreateDonorAsync(newDonor.NameAr, newDonor.Phone, newDonor.SupplierType, ct);
+            if (written.Outcome == DonorWriteOutcome.InactiveMatch)
+            {
+                return Result.Failure<Guid>(QuoteErrors.DonorInactive);
+            }
+
+            if (written.Outcome == DonorWriteOutcome.PhoneRequired || written.SupplierId is null)
+            {
+                return Result.Failure<Guid>(QuoteErrors.DonorPhoneRequired);
+            }
+
+            donorId = written.SupplierId;
         }
 
-        Result accepted = quote.Accept(today, donorId.Value, command.AgreedAmount);
+        // FIX-2 (B9): whichever way the donor was found, it must be an active supplier.
+        IReadOnlyList<SupplierRef> donor = await suppliers.GetAsync([donorId.Value], ct);
+        if (donor.Count == 0)
+        {
+            return Result.Failure<Guid>(MealErrors.SponsorNotFound);
+        }
+
+        if (!donor[0].IsActive)
+        {
+            return Result.Failure<Guid>(QuoteErrors.DonorInactive);
+        }
+
+        Result accepted = quote.Accept(today, donorId.Value, command.AgreedAmount, kitchenId, seasonId);
         if (accepted.IsFailure)
         {
             return Result.Failure<Guid>(accepted.Error);

@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Validation;
 using FluentValidation;
@@ -24,7 +25,7 @@ internal sealed class GetProductionCostReportValidator : AbstractValidator<GetPr
 
 /// <summary>Kitchen.Reports.View/.Export. Every K7-produced order (<see cref="ProductionOrderStatus.Produced"/>
 /// only - a Draft or Cancelled order has no real cost to report).</summary>
-internal sealed class GetProductionCostReportHandler(KitchenDbContext db, IKitchenContext kitchenContext)
+internal sealed class GetProductionCostReportHandler(KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser)
     : IQueryHandler<GetProductionCostReportQuery, ProductionCostReportPage>
 {
     public async Task<Result<ProductionCostReportPage>> HandleAsync(GetProductionCostReportQuery query, CancellationToken ct = default)
@@ -59,6 +60,12 @@ internal sealed class GetProductionCostReportHandler(KitchenDbContext db, IKitch
             .Skip(query.Page * query.PageSize).Take(query.PageSize)
             .Select(o => new ProductionCostReportRow(o.Id, o.Number, o.KitchenId, o.MealId, o.ProductionDate, o.Servings, o.TotalCost, o.ValuedQty, o.UnvaluedQty))
             .ToListAsync(ct);
+
+        // FIX-2 (D2): the cost column only for Kitchen.Costing.View.
+        if (!currentUser.HasPermission(KitchenPermissions.Costing.View))
+        {
+            items = [.. items.Select(i => i with { TotalCost = null })];
+        }
 
         return Result.Success(new ProductionCostReportPage(items, totalCount));
     }

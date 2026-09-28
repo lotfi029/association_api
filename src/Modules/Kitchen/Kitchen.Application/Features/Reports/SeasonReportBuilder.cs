@@ -121,7 +121,7 @@ internal sealed class SeasonReportBuilder(
             .Concat(allocations.Select(a => (a.Date, Produced: 0m, Distributed: (decimal)a.Qty)))
             .GroupBy(x => x.Date).OrderBy(g => g.Key)
             .Select(g => new SeasonDailyServings(g.Key, g.Sum(x => x.Produced), g.Sum(x => x.Distributed)))];
-        (decimal estTotal, decimal actTotal) = PurchaseTotals(purchaseOrders);
+        (decimal estTotal, decimal actTotal, decimal varTotal) = PurchaseTotals(purchaseOrders);
         var summary = new SeasonReportSummary(
             season.Id, season.Code, season.NameAr, season.KitchenId, kitchenName, season.StartDate, season.EndDate, closedOn,
             Math.Max(0, (closedOn ?? today).DayNumber - season.StartDate.DayNumber + 1), season.Status.ToString(), staffCount,
@@ -132,7 +132,7 @@ internal sealed class SeasonReportBuilder(
             receipts.Count, receipts.SelectMany(r => r.Lines).Sum(l => l.Quantity), receipts.SelectMany(r => r.Lines).Sum(l => l.Quantity * (l.UnitValue ?? 0)),
             receipts.Count(r => r.PurchaseOrderId is null), receipts.Count(r => r.PurchaseOrderId is not null),
             purchaseOrders.Count, estTotal, actTotal, actualCost, fullCost,
-            produced > 0 ? Math.Round(actualCost / produced, 4) : null, produced > 0 ? Math.Round(fullCost / produced, 4) : null, daily);
+            produced > 0 ? Math.Round(actualCost / produced, 4) : null, produced > 0 ? Math.Round(fullCost / produced, 4) : null, daily, varTotal);
 
         // Sponsor blocks.
         SeasonSponsorMeals MealsFor(Func<Guid?, bool> match)
@@ -166,16 +166,18 @@ internal sealed class SeasonReportBuilder(
             List<SeasonPurchaseOrderRef> theirPos = [.. purchaseOrders.Where(p => p.SupplierId == supplierId)];
             List<SeasonPurchaseLine> purchaseLines = [.. theirPos.SelectMany(p => p.Lines.Select(l => new SeasonPurchaseLine(
                 p.Number, l.ProductId, productNames.GetValueOrDefault(l.ProductId) ?? string.Empty, l.Quantity,
-                l.EstimatedUnitCost is { } e ? l.Quantity * e : null, l.ActualUnitValue is { } a ? l.ReceivedQuantity * a : null)))];
-            (decimal pe, decimal pa) = PurchaseTotals(theirPos);
+                l.EstimatedUnitCost is { } e ? l.Quantity * e : null, l.ActualUnitValue is { } a ? l.ValuedReceivedQuantity * a : null,
+                l.ValuedReceivedQuantity,
+                l.EstimatedUnitCost is { } est && l.ActualUnitValue is { } act ? l.ValuedReceivedQuantity * (act - est) : null)))];
+            (decimal pe, decimal pa, decimal pv) = PurchaseTotals(theirPos);
             List<SeasonDeclaredRole> roles = [.. declared.Where(d => d.SupplierId == supplierId)
                 .Select(d => new SeasonDeclaredRole(d.Id, d.Role.ToString(), d.ContributionAr, d.PledgedAmount, d.Notes))];
             decimal? pledged = roles.Any(r => r.PledgedAmount is not null) ? roles.Sum(r => r.PledgedAmount ?? 0) : null;
             SeasonSponsorMeals mealBlock = MealsFor(s => s == supplierId);
             string name = sref?.NameAr ?? string.Empty;
             var block = new SeasonSponsorBlock(
-                supplierId, name, sref?.SupplierType, roles, mealBlock, new SeasonSponsorInKind(theirReceipts.Count, inKind, inKind.Sum(l => l.Value)),
-                new SeasonSponsorPurchases(theirPos.Count, purchaseLines, pe, pa), pledged, null,
+                supplierId, name, sref?.SupplierType, roles, mealBlock, new SeasonSponsorInKind(theirReceipts.Count, inKind, inKind.Sum(l => l.Value ?? 0)),
+                new SeasonSponsorPurchases(theirPos.Count, purchaseLines, pe, pa, pv), pledged, null,
                 [.. quotes.Where(q => q.DonorSupplierId == supplierId).OrderBy(q => q.Number).Select(q => new SeasonQuoteLine(
                     q.Id, q.Number, q.MealNameAr, q.Servings, q.Status.ToString(), q.Total, q.AgreedAmount,
                     q.ProductionOrderId is { } o && quoteOrders.TryGetValue(o, out decimal actual) ? actual : null))]);
@@ -184,16 +186,20 @@ internal sealed class SeasonReportBuilder(
 
         blocks = [.. blocks.OrderBy(b => b.NameAr, StringComparer.Ordinal)];
         blocks.Add(new SeasonSponsorBlock(
-            null, NoSponsorAr, null, [], MealsFor(s => s is null), new SeasonSponsorInKind(0, [], 0), new SeasonSponsorPurchases(0, [], 0, 0), null, null));
+            null, NoSponsorAr, null, [], MealsFor(s => s is null), new SeasonSponsorInKind(0, [], 0), new SeasonSponsorPurchases(0, [], 0, 0, 0), null, null));
 
         return new SeasonReport(false, null, summary, blocks);
     }
 
     private static DateOnly Local(DateTime utc) => OrganizationCalendar.ToLocalDate(new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)));
 
-    private static (decimal Estimated, decimal Actual) PurchaseTotals(IEnumerable<SeasonPurchaseOrderRef> pos) =>
+    /// <summary>FIX-2 (B1): budgeted = ordered × estimate; actual = valued received qty × actual unit value; variance =
+    /// valued received qty × (actual − estimate), only where both are known.</summary>
+    private static (decimal Estimated, decimal Actual, decimal Variance) PurchaseTotals(IEnumerable<SeasonPurchaseOrderRef> pos) =>
         (pos.SelectMany(p => p.Lines).Sum(l => l.Quantity * (l.EstimatedUnitCost ?? 0)),
-         pos.SelectMany(p => p.Lines).Sum(l => l.ReceivedQuantity * (l.ActualUnitValue ?? 0)));
+         pos.SelectMany(p => p.Lines).Sum(l => l.ValuedReceivedQuantity * (l.ActualUnitValue ?? 0)),
+         pos.SelectMany(p => p.Lines).Where(l => l.EstimatedUnitCost is not null && l.ActualUnitValue is not null)
+            .Sum(l => l.ValuedReceivedQuantity * (l.ActualUnitValue!.Value - l.EstimatedUnitCost!.Value)));
 
     /// <summary>The thank-you letter's text (E5 numbers above it are the block itself).</summary>
     private static SeasonSponsorLetter Letter(Season season, SeasonSponsorBlock block, DateOnly date)
@@ -207,7 +213,7 @@ internal sealed class SeasonReportBuilder(
 
         if (block.InKind.Lines.Count > 0)
         {
-            paragraphs.Add($"وقد أسهمت تبرعاتكم العينية بقيمة تقديرية {N(block.InKind.TotalValue)} في إعداد الوجبات طوال الموسم.");
+            paragraphs.Add($"{CostVisibility.InKindValueParagraphPrefix} {N(block.InKind.TotalValue ?? 0)} في إعداد الوجبات طوال الموسم.");
         }
 
         if (block.Purchases.PurchaseOrders > 0)

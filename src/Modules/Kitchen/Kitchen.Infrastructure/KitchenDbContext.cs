@@ -58,6 +58,7 @@ internal sealed class KitchenDbContext(DbContextOptions<KitchenDbContext> option
     public DbSet<DonationQuote> DonationQuotes => Set<DonationQuote>();
     public DbSet<DonationQuoteLine> DonationQuoteLines => Set<DonationQuoteLine>();
     public DbSet<ProductionOrderRequest> ProductionOrderRequests => Set<ProductionOrderRequest>();
+    public DbSet<ProductionOrderPurchaseShare> ProductionOrderPurchaseShares => Set<ProductionOrderPurchaseShare>();
     public DbSet<ProductionOrderStatusHistory> ProductionOrderStatusHistory => Set<ProductionOrderStatusHistory>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

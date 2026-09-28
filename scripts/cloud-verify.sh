@@ -5,7 +5,7 @@
 # first failure; if it fails, fix the environment before writing any feature code.
 #   1. setup -> seed-users -> kproof-data, TWICE (the second pass must succeed as a no-op)
 #   2. every kproof.<role>@local logs in (200); GET /api/permissions/catalog = 163
-#   3. role-claim counts; \dt kit.* = 36 tables, inv.* = 28 (KITCHEN-API-FIX FIX-1, rev R16)
+#   3. role-claim counts; \dt kit.* = 37 tables (FIX-2 ProductionOrderPurchaseShares), inv.* = 28 (rev R16)
 #   4. scripts/cloud-fresh-check.sh (scratch database bring-up, then dropped)
 set -euo pipefail
 
@@ -19,7 +19,7 @@ declare -A EXPECTED_CLAIMS=(
   [Admin]=163 [Storekeeper]=39 [InventoryManager]=78 [KitchenManager]=47
   [Cook]=25 [HR]=27 [Manager]=7 [Employee]=3
 )
-EXPECTED_KIT_TABLES=36
+EXPECTED_KIT_TABLES=37
 EXPECTED_INV_TABLES=28
 
 for pass in 1 2; do

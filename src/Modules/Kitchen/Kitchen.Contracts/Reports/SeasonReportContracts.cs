@@ -3,6 +3,8 @@ using BuildingBlocks.Messaging;
 namespace Kitchen.Contracts.Reports;
 
 // SE-A3 (R2, §5): the season sponsor report - live while the season is Active, frozen (a snapshot) after close.
+// FIX-2 (D2): every money field is nullable - null unless the caller holds Kitchen.Costing.View; Quotes need
+// Kitchen.DonationQuotes.View. Redacted on read (the frozen snapshot itself is never changed).
 
 public sealed record SeasonMealCooked(Guid MealId, string MealNameAr, int Orders, decimal Servings);
 
@@ -16,29 +18,33 @@ public sealed record SeasonReportSummary(
     decimal ServingsProduced, decimal ServingsDistributedToBeneficiaries, decimal ServingsDistributedBulk, decimal ServingsWasted,
     IReadOnlyList<WasteByReason> WastedByReason, decimal ServingsRemaining, int UniqueBeneficiaries, int BulkEvents,
     IReadOnlyList<SeasonMealCooked> Meals,
-    int ReceiptCount, decimal ReceivedQuantity, decimal ReceivedValue, int DonatedReceipts, int PurchasedReceipts,
-    int PurchaseOrderCount, decimal PurchaseEstimated, decimal PurchaseActual,
-    decimal ActualCost, decimal EstimatedFullCost, decimal? CostPerServingActual, decimal? CostPerServingFull,
-    IReadOnlyList<SeasonDailyServings> Daily);
+    int ReceiptCount, decimal ReceivedQuantity, decimal? ReceivedValue, int DonatedReceipts, int PurchasedReceipts,
+    int PurchaseOrderCount, decimal? PurchaseEstimated, decimal? PurchaseActual,
+    decimal? ActualCost, decimal? EstimatedFullCost, decimal? CostPerServingActual, decimal? CostPerServingFull,
+    IReadOnlyList<SeasonDailyServings> Daily, decimal? PurchaseVariance = null);
 
 public sealed record SeasonDeclaredRole(Guid Id, string Role, string? ContributionAr, decimal? PledgedAmount, string? Notes);
 
 /// <summary>E5a: meals cooked under this sponsor.</summary>
 public sealed record SeasonSponsorMeals(
-    int Orders, decimal ServingsProduced, decimal ServingsDistributed, int BeneficiariesReached, decimal ActualCost, decimal EstimatedFullCost,
+    int Orders, decimal ServingsProduced, decimal ServingsDistributed, int BeneficiariesReached, decimal? ActualCost, decimal? EstimatedFullCost,
     IReadOnlyList<SeasonMealCooked> PerMeal);
 
 public sealed record SeasonInKindLine(
-    Guid ProductId, string ProductNameAr, decimal Received, decimal Value, bool IsEstimated, decimal Consumed, decimal LeftOver);
+    Guid ProductId, string ProductNameAr, decimal Received, decimal? Value, bool IsEstimated, decimal Consumed, decimal LeftOver);
 
 /// <summary>E5b: receipts into the kitchen store from this donor during the season.</summary>
-public sealed record SeasonSponsorInKind(int Receipts, IReadOnlyList<SeasonInKindLine> Lines, decimal TotalValue);
+public sealed record SeasonSponsorInKind(int Receipts, IReadOnlyList<SeasonInKindLine> Lines, decimal? TotalValue);
 
+/// <summary>FIX-2 (B1): <see cref="EstimatedValue"/> = ordered × estimate (budgeted); <see cref="ActualValue"/> = valued
+/// received qty × actual unit value; <see cref="Variance"/> = valued received qty × (actual − estimate).</summary>
 public sealed record SeasonPurchaseLine(
-    string PurchaseOrderNumber, Guid ProductId, string ProductNameAr, decimal Quantity, decimal? EstimatedValue, decimal? ActualValue);
+    string PurchaseOrderNumber, Guid ProductId, string ProductNameAr, decimal Quantity, decimal? EstimatedValue, decimal? ActualValue,
+    decimal? ValuedQuantity = null, decimal? Variance = null);
 
 /// <summary>Vendor purchases: purchase orders of the season supplied by this vendor.</summary>
-public sealed record SeasonSponsorPurchases(int PurchaseOrders, IReadOnlyList<SeasonPurchaseLine> Lines, decimal EstimatedTotal, decimal ActualTotal);
+public sealed record SeasonSponsorPurchases(
+    int PurchaseOrders, IReadOnlyList<SeasonPurchaseLine> Lines, decimal? EstimatedTotal, decimal? ActualTotal, decimal? Variance = null);
 
 /// <summary>The printable thank-you letter's text; the web adds the association header and the signature line.</summary>
 public sealed record SeasonSponsorLetter(string TitleAr, IReadOnlyList<string> ParagraphsAr, DateOnly Date);

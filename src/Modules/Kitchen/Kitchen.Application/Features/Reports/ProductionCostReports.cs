@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using Hr.Contracts;
 using Inventory.Contracts;
@@ -18,14 +19,15 @@ namespace Kitchen.Application.Features.Reports;
 /// (sections 1-8, <see cref="ProductionReportBuilder"/>); out of scope → 404.</summary>
 internal sealed class GetProductionReportHandler(
     KitchenDbContext db, IKitchenContext kitchenContext, IProductDirectory products, IBatchDirectory batches, IUnitCostEstimator estimator,
-    ISupplierDirectory suppliers, IPurchaseOrderDirectory purchaseOrders, IEmployeeDirectory employees, TimeProvider timeProvider)
+    ISupplierDirectory suppliers, IPurchaseOrderDirectory purchaseOrders, IEmployeeDirectory employees, TimeProvider timeProvider, ICurrentUser currentUser)
     : IQueryHandler<GetProductionReportQuery, ProductionReport>
 {
     public async Task<Result<ProductionReport>> HandleAsync(GetProductionReportQuery query, CancellationToken ct = default)
     {
         var builder = new ProductionReportBuilder(db, kitchenContext, products, batches, estimator, suppliers, purchaseOrders, employees, timeProvider);
         ProductionReport? report = await builder.BuildAsync(query.OrderId, ct);
-        return report is null ? Result.Failure<ProductionReport>(ProductionErrors.NotFound) : Result.Success(report);
+        // FIX-2 (D2): money, 4b and 4c only for the holders of Costing.View / DonationQuotes.View (the CSV reads this too).
+        return report is null ? Result.Failure<ProductionReport>(ProductionErrors.NotFound) : Result.Success(CostVisibility.For(currentUser).Apply(report));
     }
 }
 
@@ -34,7 +36,7 @@ internal sealed class GetProductionReportHandler(
 /// Final once the plan is Closed.</summary>
 internal sealed class GetProductionPlanReportHandler(
     KitchenDbContext db, IKitchenContext kitchenContext, IProductDirectory products, IBatchDirectory batches, IUnitCostEstimator estimator,
-    ISupplierDirectory suppliers, IPurchaseOrderDirectory purchaseOrders, IEmployeeDirectory employees, TimeProvider timeProvider)
+    ISupplierDirectory suppliers, IPurchaseOrderDirectory purchaseOrders, IEmployeeDirectory employees, TimeProvider timeProvider, ICurrentUser currentUser)
     : IQueryHandler<GetProductionPlanReportQuery, ProductionPlanReport>
 {
     public async Task<Result<ProductionPlanReport>> HandleAsync(GetProductionPlanReportQuery query, CancellationToken ct = default)
@@ -64,21 +66,23 @@ internal sealed class GetProductionPlanReportHandler(
             }
         }
 
-        // One purchase order can serve several orders of the plan - its money counts once.
-        List<ProductionReportMoney> distinctMoney = [.. reports
-            .Where(r => r.Money.Lines.Count > 0)
-            .GroupBy(r => r.Money.Lines[0].PurchaseOrderId)
-            .Select(g => g.First().Money)];
+        // FIX-2 (B2): each row carries its order's share of the purchase order, so the rows add up to the PO once. An
+        // order with no share rows shows the whole PO - those count once per PO in the totals.
+        List<ProductionReportMoney> distinctMoney = [.. reports.Where(r => !r.Money.WholePurchaseOrder).Select(r => r.Money),
+            .. reports
+                .Where(r => r.Money.WholePurchaseOrder && r.Money.Lines.Count > 0)
+                .GroupBy(r => r.Money.Lines[0].PurchaseOrderId)
+                .Select(g => g.First().Money)];
 
         List<ProductionPlanReportRow> rows = [.. reports.Select(r => new ProductionPlanReportRow(
             r.Header.OrderId, r.Header.OrderNumber, r.Header.MealNameAr, r.Header.Status, r.Quantities.ServingsRequested, r.Quantities.ServingsProduced,
             r.Cost.ValuedCost, r.Cost.EstimatedFullCost, r.Money.EstimatedTotal, r.Money.ActualTotal, r.Money.MoneyStillNeeded))];
 
-        return Result.Success(new ProductionPlanReport(
+        return Result.Success(CostVisibility.For(currentUser).Apply(new ProductionPlanReport(
             plan.Id, plan.Number, kitchenName, seasonName, plan.PlanDate, plan.Status.ToString(), plan.Status == ProductionPlanStatus.Closed, rows,
             reports.Sum(r => r.Quantities.ServingsRequested), reports.Sum(r => r.Quantities.ServingsProduced ?? 0),
             reports.Sum(r => r.Quantities.Distributed), reports.Sum(r => r.Quantities.Wasted),
-            reports.Sum(r => r.Cost.ValuedCost), reports.Sum(r => r.Cost.EstimatedFullCost),
-            distinctMoney.Sum(m => m.EstimatedTotal), distinctMoney.Sum(m => m.ActualTotal), distinctMoney.Sum(m => m.MoneyStillNeeded)));
+            reports.Sum(r => r.Cost.ValuedCost ?? 0), reports.Sum(r => r.Cost.EstimatedFullCost ?? 0),
+            distinctMoney.Sum(m => m.EstimatedTotal ?? 0), distinctMoney.Sum(m => m.ActualTotal ?? 0), distinctMoney.Sum(m => m.MoneyStillNeeded ?? 0))));
     }
 }

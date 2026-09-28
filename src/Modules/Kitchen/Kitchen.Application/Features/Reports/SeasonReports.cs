@@ -61,7 +61,8 @@ internal sealed class GetSeasonReportHandler(
     {
         Result<SeasonReport> report = await SeasonReportReads.LoadAsync(
             db, kitchenContext, products, batches, estimator, suppliers, seasonInventory, currentUser, timeProvider, query.SeasonId, query.Live, ct);
-        return report;
+        // FIX-2 (D2): redacted on read - the frozen snapshot itself is never changed.
+        return report.IsFailure ? report : Result.Success(CostVisibility.For(currentUser).Apply(report.Value!));
     }
 }
 
@@ -85,7 +86,7 @@ internal sealed class GetSeasonSponsorReportHandler(
         SeasonSponsorBlock? block = r.Sponsors.FirstOrDefault(s => s.SupplierId == query.SupplierId);
         return block is null
             ? Result.Failure<SeasonSponsorReport>(SeasonErrors.SponsorNotInReport)
-            : Result.Success(new SeasonSponsorReport(r.IsFrozen, r.Summary.SeasonId, r.Summary.NameAr, r.Summary.KitchenNameAr, block));
+            : Result.Success(new SeasonSponsorReport(r.IsFrozen, r.Summary.SeasonId, r.Summary.NameAr, r.Summary.KitchenNameAr, CostVisibility.For(currentUser).Apply(block)));
     }
 }
 

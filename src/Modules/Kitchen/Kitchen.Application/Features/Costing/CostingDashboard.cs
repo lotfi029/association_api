@@ -20,9 +20,14 @@ namespace Kitchen.Application.Features.Costing;
 /// caller's kitchens (or of <c>kitchenId</c>). <b>Actual (C3)</b> per produced order = consumption at batch values + the
 /// F7 estimate of unvalued donations (<c>EstimatedFullCost</c>) + the order's recorded extras; the <b>running actual per
 /// serving</b> is servings-weighted: Σ cost ÷ Σ servings produced (never an average of per-order averages), plus the last 5
-/// orders' per-serving cost for the trend. The standard is <see cref="MealCostCalculator"/> today. Running now = open
-/// orders at the calculator's per-meal cost × servings, and the money still needed = unreceived PO quantities × their
-/// estimate. Kitchen reads go through <c>ApplyKitchenScope</c>.
+/// orders' per-serving cost for the trend. Running now = open orders at the calculator's per-meal cost × servings.
+/// Kitchen reads go through <c>ApplyKitchenScope</c>.
+/// <para>
+/// <b>FIX-2:</b> (B6) a meal's standard is <see cref="MealStandardAt"/> at each produced order's production date,
+/// servings-weighted over the meal's orders - the same rule as R1 4b (cached per meal and date); (B2) an open order's
+/// money still needed is its own share of its purchase order (<c>ProductionOrderPurchaseShares</c>; the whole PO only for
+/// an order with no share rows), and nothing once the PO is no longer open; (B11) a quote with no season is left out.
+/// </para>
 /// </summary>
 internal sealed class GetCostingDashboardHandler(
     KitchenDbContext db, IKitchenContext kitchenContext, IProductDirectory products, IUnitCostEstimator estimator, ISupplierDirectory suppliers,
@@ -83,13 +88,30 @@ internal sealed class GetCostingDashboardHandler(
             standards[mealId] = (await calculator.StandardAsync(mealId, 1, today, ct))!;
         }
 
+        // FIX-2 (B6): each produced order's standard at its production date (R1 4b's rule), cached per (meal, date).
+        var standardAt = new MealStandardAt(db, calculator);
+        Dictionary<Guid, decimal?> orderStandard = [];
+        foreach (var o in produced)
+        {
+            orderStandard[o.Id] = (await standardAt.GetAsync(o.MealId, o.ProductionDate ?? today, ct)).PerMeal;
+        }
+
+        decimal WeightedStandard(IEnumerable<Guid> orderIds, IReadOnlyDictionary<Guid, decimal> servingsById)
+        {
+            List<Guid> withStandard = [.. orderIds.Where(id => orderStandard[id] is not null)];
+            decimal servings = withStandard.Sum(id => servingsById[id]);
+            return servings > 0 ? Math.Round(withStandard.Sum(id => orderStandard[id]!.Value * servingsById[id]) / servings, 4) : 0;
+        }
+
+        var producedServings = produced.ToDictionary(o => o.Id, o => o.Servings);
+
         Dictionary<Guid, string> sponsorNames = await Sponsors.NamesAsync(suppliers, produced.Select(o => o.SponsorSupplierId), ct);
         List<CostingMealRow> mealRows = [.. produced.GroupBy(o => o.MealId).Select(g =>
         {
             decimal servings = g.Sum(o => o.Servings);
             decimal cost = g.Sum(o => Cost(o.Id, o.Full));
             decimal? actual = servings > 0 ? Math.Round(cost / servings, 4) : null;
-            decimal standard = standards[g.Key].PerMeal.Total;
+            decimal standard = WeightedStandard(g.Select(o => o.Id), producedServings);
             return new CostingMealRow(
                 g.Key, mealNames.GetValueOrDefault(g.Key) ?? string.Empty,
                 [.. g.Where(o => o.SponsorSupplierId is not null).Select(o => Sponsors.Name(sponsorNames, o.SponsorSupplierId)!).Distinct()],
@@ -103,7 +125,7 @@ internal sealed class GetCostingDashboardHandler(
         decimal totalServings = produced.Sum(o => o.Servings);
         decimal totalCost = produced.Sum(o => Cost(o.Id, o.Full));
         decimal? avgActual = totalServings > 0 ? Math.Round(totalCost / totalServings, 4) : null;
-        decimal? standardPerServing = totalServings > 0 ? Math.Round(mealRows.Sum(r => r.StandardPerServing * r.Servings) / totalServings, 4) : null;
+        decimal? standardPerServing = totalServings > 0 ? WeightedStandard(produced.Select(o => o.Id), producedServings) : null;
         var kpis = new CostingKpis(
             seasonIds, totalServings, avgActual, standardPerServing,
             avgActual is { } av && standardPerServing is > 0 ? Math.Round((av - standardPerServing.Value) / standardPerServing.Value * 100, 2) : null,
@@ -119,7 +141,17 @@ internal sealed class GetCostingDashboardHandler(
             .Select(o => new { o.Id, o.Number, o.MealId, o.Status, o.Servings, o.PurchaseOrderId })
             .ToListAsync(ct);
         List<RunningOrderRow> running = [];
-        Dictionary<Guid, decimal> needByPo = [];
+        Guid[] openIds = [.. open.Select(o => o.Id)];
+        ILookup<Guid, (Guid ProductId, decimal Qty)> openShares = (await db.ProductionOrderPurchaseShares.AsNoTracking()
+                .Where(s => openIds.Contains(s.ProductionOrderId))
+                .Select(s => new { s.ProductionOrderId, s.ProductId, s.MissingQty })
+                .ToListAsync(ct))
+            .ToLookup(s => s.ProductionOrderId, s => (s.ProductId, s.MissingQty));
+        Guid[] openPoIds = [.. open.Where(o => o.PurchaseOrderId is not null).Select(o => o.PurchaseOrderId!.Value).Distinct()];
+        HashSet<Guid> poStillOpen = openPoIds.Length == 0
+            ? []
+            : [.. (await purchaseOrders.GetAsync(openPoIds, ct)).Where(p => p.Status is "Draft" or "Sent" or "PartiallyReceived").Select(p => p.Id)];
+        Dictionary<Guid, IReadOnlyList<PurchaseOrderLineRef>> linesByPo = [];
         foreach (var order in open)
         {
             if (!standards.TryGetValue(order.MealId, out MealStandardCostResult? standard))
@@ -129,13 +161,21 @@ internal sealed class GetCostingDashboardHandler(
             }
 
             decimal needed = 0;
-            if (order.PurchaseOrderId is { } po)
+            if (order.PurchaseOrderId is { } po && poStillOpen.Contains(po))
             {
-                if (!needByPo.TryGetValue(po, out needed))
+                if (!linesByPo.TryGetValue(po, out IReadOnlyList<PurchaseOrderLineRef>? poLines))
                 {
-                    needed = (await purchaseOrders.GetLinesAsync(po, ct)).Sum(l => Math.Max(0, l.Quantity - l.ReceivedQuantity) * (l.EstimatedUnitCost ?? 0));
-                    needByPo[po] = needed;
+                    poLines = await purchaseOrders.GetLinesAsync(po, ct);
+                    linesByPo[po] = poLines;
                 }
+
+                // FIX-2 (B2): the order's own share of each line (the whole line when it has no share rows).
+                var share = openShares[order.Id].ToDictionary(s => s.ProductId, s => s.Qty);
+                needed = Math.Round(poLines.Sum(l =>
+                {
+                    decimal factor = share.Count == 0 ? 1 : l.Quantity > 0 ? share.GetValueOrDefault(l.ProductId) / l.Quantity : 0;
+                    return Math.Max(0, l.Quantity - l.ReceivedQuantity) * factor * (l.EstimatedUnitCost ?? 0);
+                }), 4);
             }
 
             running.Add(new RunningOrderRow(
@@ -182,7 +222,8 @@ internal sealed class GetCostingDashboardHandler(
 
         // Quotes: open, accepted and converted in scope.
         List<DonationQuote> quotes = await db.DonationQuotes.AsNoTracking()
-            .Where(q => (q.SeasonId == null || seasonIds.Contains(q.SeasonId.Value)) && (query.KitchenId == null || q.KitchenId == null || q.KitchenId == query.KitchenId))
+            // FIX-2 (B11): a quote with no season belongs to no season's dashboard.
+            .Where(q => q.SeasonId != null && seasonIds.Contains(q.SeasonId.Value) && (query.KitchenId == null || q.KitchenId == query.KitchenId))
             .OrderByDescending(q => q.Number)
             .ToListAsync(ct);
         List<QuoteDashboardRow> quoteRows = [.. quotes

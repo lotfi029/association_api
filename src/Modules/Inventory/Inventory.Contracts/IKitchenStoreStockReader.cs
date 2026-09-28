@@ -57,6 +57,9 @@ public sealed record PurchaseOrderRef(
     Guid Id, string Number, string Status, Guid WarehouseId, Guid? SupplierId = null, DateTime? SentAtUtc = null, DateTime? ReceivedAtUtc = null);
 
 /// <summary>SE-A3 appended <see cref="EstimatedUnitCost"/> (E4, set when the line was created) and
-/// <see cref="ActualUnitValue"/> (the quantity-weighted unit value of the confirmed receipts that delivered it).</summary>
+/// <see cref="ActualUnitValue"/> (the quantity-weighted unit value of the confirmed receipts that delivered it). FIX-2 (B1)
+/// appended <see cref="ValuedReceivedQuantity"/>: the confirmed received quantity that carried a unit value - the only
+/// quantity <see cref="ActualUnitValue"/> may multiply (variance = valued qty × (actual − estimate)).</summary>
 public sealed record PurchaseOrderLineRef(
-    Guid ProductId, decimal Quantity, decimal ReceivedQuantity, decimal? EstimatedUnitCost = null, decimal? ActualUnitValue = null);
+    Guid ProductId, decimal Quantity, decimal ReceivedQuantity, decimal? EstimatedUnitCost = null, decimal? ActualUnitValue = null,
+    decimal ValuedReceivedQuantity = 0);

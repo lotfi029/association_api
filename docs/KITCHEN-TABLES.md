@@ -11,16 +11,17 @@ Marks:
 - **KS** = added by the kitchen separation session (KS-A1/A2).
 - **SE** = added by the kitchen seasons sessions (SE-A1..A3).
 - **MC** = added by the meal costing sessions (MC-A1/A2).
+- **FIX** = added by the KITCHEN-API-FIX sessions (FIX-1..3).
 - **ext** = the id belongs to another module and is stored as a bare Guid, with no foreign key.
 
-The 36 built tables (after MC-A2) fall into seven groups:
+The 37 built tables (after FIX-2) fall into seven groups:
 
 | # | Group | Tables |
 |---|---|---|
 | A | Setup | Kitchens, KitchenStaff, Meals, RecipeIngredients |
 | B | Materials in | MaterialRequests, MaterialRequestLines, KitchenDeliveries, KitchenDeliveryLines |
 | C | Kitchen stock | KitchenStock, KitchenStockTransactions, MaterialWriteOffs, MaterialWriteOffLines, KitchenMaterialReturns, KitchenMaterialReturnLines |
-| D | Production | ProductionPlans, ProductionPlanLines, ProductionOrders, ProductionOrderLines, ProductionConsumption, MealBatches, ProductionOrderRequests (SE), ProductionOrderStatusHistory (SE) |
+| D | Production | ProductionPlans, ProductionPlanLines, ProductionOrders, ProductionOrderLines, ProductionConsumption, MealBatches, ProductionOrderRequests (SE), ProductionOrderStatusHistory (SE), ProductionOrderPurchaseShares (FIX) |
 | E | Meals out | MealTransactions, MealDistributions, MealDistributionLines, MealDistributionAllocations, MealWaste |
 | S | Seasons (SE) | Seasons, SeasonSponsors, SeasonReportSnapshots |
 | M | Costing (MC) | IngredientPrices, MealCostExtras, MealStandardCosts, ProductionOrderExtras, DonationQuotes, DonationQuoteLines |
@@ -339,6 +340,11 @@ required(product) = ceil(servings ÷ YieldServings) × QuantityPerYield
 - The consumption report.
 - Future accounting.
 
+**FIX-2 (B3):** an unvalued row also freezes, at produce, the E4 unit estimate it was priced at (`EstimatedUnitValue`) and
+where it came from (`EstimateSource`: 1 catalogue, 2 last receipt, 3 none; null on a valued row), and the order keeps
+its no-price count (`ProductionOrders.UnpricedCount`) - so R1's lines and MC 4b still add up to the frozen totals after a
+price changes. Orders produced before FIX-2 have nulls and R1 falls back to the live estimate.
+
 ### D6. `MealBatches` (الوجبات الجاهزة)
 
 **What:** the cooked food produced by one order: produced servings, **remaining** servings, produced-at and **use-by** time, unit cost. There is one batch per order (unique `ProductionOrderId`).
@@ -380,7 +386,24 @@ detail (`requests`), and R1 (SE-A3).
 **Purpose:** the timeline of R1 (SE-A3). **Insert-only** (a trigger refuses UPDATE, DELETE and TRUNCATE). Written by
 one domain-event handler for every change; the migration wrote one synthetic row per existing order (`migrated`).
 
-**Uses:** R1's time section; audits of who released, produced or cancelled.
+**Uses:** R1's time section; audits of who released, produced or cancelled. FIX-2 (B4): an order whose only row is the
+migrated one shows `timelineIncomplete` and no durations.
+
+### D9. `ProductionOrderPurchaseShares` (حصة أمر الإنتاج من أمر الشراء) - FIX
+
+**What:** one production order's share of one product of a purchase order (`MissingQty`, 18,3), unique per (order,
+PO, product). `PurchaseOrderId` is ext (`inv.PurchaseOrders`).
+
+**Why:** one release raises ONE purchase order for every order it targets. Showing the whole PO on each order's report and
+dashboard row counted it N times.
+
+**Purpose:** R1 §5 and the costing dashboard's money still needed show each order its own share (share ÷ PO line
+quantity), so a plan's orders add up to the PO once. Written at release, pro-rata by each order's own requirement of the
+product, the rounding remainder on the last order; the FIX2Costing migration backfilled older PO-linked orders with the
+same rule (and checks the shares add up to each line). An order with no share rows falls back to the whole PO, flagged.
+
+**Uses:** `PlanReleaseService` writes it; R1 (`ProductionReportBuilder`), the plan report and the costing dashboard
+read it.
 
 ## E. Meals out
 
@@ -515,6 +538,11 @@ and one `Sponsor` row per sponsor block.
 carry no value (donations), so the kitchen keeps its own list. **Purpose:** the first price source of the one calculator;
 the price on a date is the latest active row on or before it (history kept, nothing deleted). **Uses:** «أسعار المكوّنات»
 (`Kitchen.Costing.Manage`); read by the calculator, R1 4b, quotes and the dashboard.
+
+**FIX-2 (B7):** one **active** row per (product, kitchen, effective date) - unique filtered index
+`UX_IngredientPrices_Active` (`WHERE "IsActive"`, NULLS NOT DISTINCT, PostgreSQL 15+). A price row's amount and date
+never change: a correction is a new row and the old one is deactivated (`PUT` changes notes and the active flag only).
+The migration deactivates older duplicates first (none on the dev database).
 
 ### M2. `MealCostExtras` (مصروفات الوجبة)
 

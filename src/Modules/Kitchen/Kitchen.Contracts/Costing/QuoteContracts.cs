@@ -43,7 +43,10 @@ public sealed record SendDonationQuoteCommand(Guid Id) : ICommand;
 /// DonorIndividual | DonorOrganisation.</summary>
 public sealed record NewDonor(string NameAr, string? Phone, string SupplierType);
 
-public sealed record AcceptDonationQuoteCommand(Guid Id, decimal? AgreedAmount, Guid? DonorSupplierId, NewDonor? CreateDonor) : ICommand<Guid>;
+/// <summary>FIX-2 (B11): <see cref="KitchenId"/> is used when the quote has none (a kitchen is required - its Active season
+/// is stamped on the quote).</summary>
+public sealed record AcceptDonationQuoteCommand(Guid Id, decimal? AgreedAmount, Guid? DonorSupplierId, NewDonor? CreateDonor, Guid? KitchenId = null)
+    : ICommand<Guid>;
 
 public sealed record DeclineDonationQuoteCommand(Guid Id) : ICommand;
 

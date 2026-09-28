@@ -388,6 +388,12 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ProductId", "EffectiveFrom");
 
+                    b.HasIndex(new[] { "ProductId", "KitchenId", "EffectiveFrom" }, "UX_IngredientPrices_Active")
+                        .IsUnique()
+                        .HasFilter("\"IsActive\"");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex(new[] { "ProductId", "KitchenId", "EffectiveFrom" }, "UX_IngredientPrices_Active"), false);
+
                     b.ToTable("IngredientPrices", "kit", t =>
                         {
                             t.HasCheckConstraint("CK_IngredientPrices_UnitPrice", "\"UnitPrice\" >= 0");
@@ -1228,6 +1234,13 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<byte?>("EstimateSource")
+                        .HasColumnType("smallint");
+
+                    b.Property<decimal?>("EstimatedUnitValue")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
@@ -1322,6 +1335,9 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 4)
                         .HasColumnType("numeric(18,4)");
 
+                    b.Property<int?>("UnpricedCount")
+                        .HasColumnType("integer");
+
                     b.Property<decimal>("UnvaluedQty")
                         .HasPrecision(18, 3)
                         .HasColumnType("numeric(18,3)");
@@ -1401,6 +1417,52 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.HasIndex("OrderId");
 
                     b.ToTable("ProductionOrderLines", "kit");
+                });
+
+            modelBuilder.Entity("Kitchen.Domain.Production.ProductionOrderPurchaseShare", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal>("MissingQty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ProductionOrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("PurchaseOrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PurchaseOrderId");
+
+                    b.HasIndex("ProductionOrderId", "PurchaseOrderId", "ProductId")
+                        .IsUnique();
+
+                    b.ToTable("ProductionOrderPurchaseShares", "kit", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProductionOrderPurchaseShares_MissingQty", "\"MissingQty\" >= 0");
+                        });
                 });
 
             modelBuilder.Entity("Kitchen.Domain.Production.ProductionOrderRequest", b =>
@@ -2298,6 +2360,15 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.HasOne("Kitchen.Domain.Production.ProductionOrder", null)
                         .WithMany()
                         .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Kitchen.Domain.Production.ProductionOrderPurchaseShare", b =>
+                {
+                    b.HasOne("Kitchen.Domain.Production.ProductionOrder", null)
+                        .WithMany()
+                        .HasForeignKey("ProductionOrderId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

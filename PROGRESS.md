@@ -8596,3 +8596,79 @@ longer applies - cancelling a PO now moves its orders to AwaitingMaterials (A2),
 - Staged diff grepped for the values of `AMS_ADMIN_PASSWORD` and `AMS_SEED_ADMIN_PASSWORD` → 0 hits.
 - Resx (ar + en): `Kitchen.Inactive`, `PurchaseOrder.NotPartiallyReceived`, `PurchaseOrder.ClosedShortLocked`,
   `PurchaseOrder.KitchenRaisedWarehouseLocked`.
+Fix: FIX-1 done @ 16a47ef; next = FIX-2
+
+## FIX-2 (run locally on kw-a)
+
+KITCHEN-API-FIX, commit 2 of 3: money, costing, reports (B1-B12, D2). Mode **LOCAL**. Every cited location was re-read
+first; every finding reproduced (none "not reproduced").
+
+### Coverage
+
+| Item | Result |
+|---|---|
+| B1 PO variance | done - `PurchaseOrderLineRef.ValuedReceivedQuantity` (additive); R1 §5 budgeted = ordered × est, actual = valued qty × actual, variance = valued qty × (actual − est); same in R2 (`SeasonPurchaseLine.ValuedQuantity/Variance`, summary `PurchaseVariance`) (proof 1) |
+| B2 PO shares | done - new `kit.ProductionOrderPurchaseShares` written at release (`ProductionOrderPurchaseShare.Split`); backfill (rev R8) with the same rule: **18 shares on 18 POs** on the dev DB, verification block passed; **0** on the fresh DB. R1 §5 = the order's share (`wholePurchaseOrder` flag for an order with none); plan totals = PO once; dashboard money still needed = share × outstanding × est, 0 once the PO is closed (proof 2) |
+| B3 frozen estimates | done - `ProductionConsumption.EstimatedUnitValue/EstimateSource`, `ProductionOrders.UnpricedCount`, written at produce; R1 lines and 4b read them for produced orders; older produced orders keep the live fallback (documented) (proof 3) |
+| B4 timeline | done - created = `CreatedAtUtc`; only the `migrated` history row → `timelineIncomplete` = true, null durations |
+| B5 CSV | done - text cells starting `= + - @ \t \r` get `'`; the quantities section gains a sponsor column (proof 8) |
+| B6 standard at date | done - `MealStandardAt` (snapshot unless a price took effect after it) in R1 4b and the dashboard, cached per (meal, date) (rev R9) (proof 4) |
+| B7 price uniqueness | done - duplicates listed first (**0** active duplicates on the dev DB), `UPDATE` deactivate-older in the migration, `UX_IngredientPrices_Active` `NULLS NOT DISTINCT WHERE "IsActive"`; POST duplicate → 409 `Costing.PriceDuplicate`; PUT amount/date → 400 `Costing.PriceImmutable` (proof 5). `SHOW server_version` = **17.11** (rev R10) |
+| B8 estimator | done - active suppliers, `UnitValue > 0`, SQL `DISTINCT ON (ProductId, SupplierId)` (proofs 1-3 read it) |
+| B9/B10 donors | done - `EgyptianPhone.Normalize` on both sides (stored phones never rewritten, rev R11); active matches first, donor types preferred; `DonorWriteOutcome` → 409 `Quote.DonorInactive` / 400 `Quote.DonorPhoneRequired`; accept re-checks active; C7 note corrected (proof 6) |
+| B11 accept season | done - kitchen required (quote's or `kitchenId`, else 400 `Quote.KitchenRequired`), Active season stamped (else `Quote.NoActiveSeason`), before the donor is written; dashboard drops season-less quotes (R2 already filtered on the season) (proof 6) |
+| B12 unpriced list | done - the price list's «بلا سعر» products and `costing/meals` include inactive meals used by a Draft or Sent quote |
+| D2/R13 visibility | done - `CostVisibility` (on read, never a stored snapshot); records grepped and redacted: R1 (`ConsumedBatch.UnitValue`, cost lines/totals, §5 lines/totals, `PerMeal`, `Quote` actuals / whole `Quote`), plan report (rows and totals), R2 (summary money, declared `PledgedAmount`, sponsor meals cost, in-kind values, purchases, `PledgedAmount`, letter's in-kind value paragraph, quotes), `ProductionOrderDetail.TotalCost`, `MealBatchSummary.UnitCost`, `KitchenDeliveryLineDetail.UnitValue`, K10 `ProductionCostReportRow.TotalCost`, `SeasonSponsorItem.PledgedAmount`; the costing/quote endpoints were already route-gated; `KitchenIntegrationEvents` carry `UnitValue` but are not reads (proof 7) |
+| R16 | done - `cloud-verify.sh` kit = 37, `bash -n` OK |
+
+### Proofs (one node process, `kproof.k4manager` / `kproof.cook` / Admin; tag `275755`)
+
+1. **B1.** Product priced 12 by a MAIN receipt (E4 last receipt); release → PO line `10.000 | 12.00`; receipt 5 @ 13 linked
+   → R1 §5: qty 10, received 5, valued 5, est 12, actual unit 13 → **budgeted 120, actual 65, variance +5**.
+2. **B2.** Three meals needing 1/2/3 per yield → one PO `60.000 | 4.00`; shares `KPO_000104 10, KPO_000105 20,
+   KPO_000106 30`; plan report rows `40 + 80 + 120 = 240` = plan total **240** = 60 × 4 (hand check); still needed rows
+   `40 + 80 + 120 = 240` = plan; one order's R1: share 10 of 60, budgeted 40, `wholePurchaseOrder false`.
+3. **B3.** Donated product (E4 = 7 from a MAIN receipt) produced: consumption row `10 | UnitValue null | Est 7.0000 |
+   source 2 (LastReceipt)`, order `UnpricedCount 0`, `EstimatedFullCost 70`. A new MAIN receipt @ 20 moves E4 → R1 after:
+   line est **7**, value **70**, full cost 70 → 70, 4b 0.7 → 0.7 (unchanged).
+4. **B6.** Meal needing 2 of P per yield 10; price 10 from yesterday, price 15 from tomorrow; time shift (KPROOF rows only):
+   the meal's 3 snapshots dated yesterday (`2.0000`), the 15 price due today; produce today → 4b standard **3** as of
+   2026-09-28 (hand: 2 ÷ 10 × 15 = 3.00; the snapshot would say 2.00).
+5. **B7.** Price 8 today → 201; same product and date → 409 `Costing.PriceDuplicate`; PUT unit price 9 → 400
+   `Costing.PriceImmutable`; notes-only PUT → 204; one active row `8.00 | 2026-09-28 | KPROOF تصحيح ملاحظة | t`.
+6. **B9/B10/B11.** Walk-in `+201012757559` accepted (donor created), walk-in `01012757559` accepted → **the same supplier**;
+   psql: 1 supplier with that phone, both quotes Accepted with the kitchen's season stamped. Phone-less walk-in with no
+   name match → 400 `Quote.DonorPhoneRequired`; `0020…` phone matching only a deactivated supplier → 409
+   `Quote.DonorInactive`; a quote with no kitchen → 400 `Quote.KitchenRequired`; psql: 0 suppliers created by the refused
+   accepts. The first quote converted (DQ_000006) for 4c.
+7. **D2.** R1 as Cook: `estimatedFullCost null`, `perMeal null`, line value null, batch unit value null; as KitchenManager:
+   70 and present. R1 4c: Cook `null`, KitchenManager `DQ_000006`. R2: `summary.actualCost` Cook null / KM 4643.44; sponsor
+   blocks with quotes Cook 0 / KM 2. Order detail `totalCost` Cook null / KM 0.
+8. **B5.** Supplier named `=1+1` set as an order's sponsor; `GET .../csv?section=quantities` → 200; the sponsor cell is
+   **`'=1+1`**.
+
+### Decisions taken
+
+- **`EstimateSource` has a third value, 3 = None** (an unvalued row with no estimate at produce), besides the plan's 1/2
+  and null = actual.
+- **Money still needed is 0 once the PO is no longer open** (ClosedShort, Received, Cancelled) - nothing more will be paid.
+- **The CSV quantities section gains a sponsor column** so a donor name can reach a CSV cell (proof 8).
+- **B11 (rev R12):** accepting needs an Active season; the alternative (accept without, stamp at convert) is noted, not built.
+- **B8:** receipts with no supplier are not a price source (there is no supplier to be active).
+- **D2:** a caller with `DonationQuotes.View` but not `Costing.View` sees the quote numbers but not the actual cost
+  beside them; the R2 letter's in-kind value paragraph is replaced by a value-free sentence.
+- **B12:** the quote-only meals appear in the default `costing/meals` list too, not only the price list.
+
+### Gates
+
+- `dotnet build -warnaserror` → 0 warnings, 0 errors; `dotnet format --verify-no-changes` → exit 0.
+- Backup: `D:\Freelance\Association\backups\ams_modular_pre_FIX-2_2026-09-28.dump` (870,452 bytes). Migrations
+  `FIX2Costing` + `FIX2PriceUnique` (Kitchen) applied with the idempotent script + `psql -v ON_ERROR_STOP=1`;
+  `has-pending-model-changes` clean for all six contexts.
+- psql: Admin **163**, KitchenManager 47, Cook 25, InventoryManager 78, Storekeeper 39, HR 27, Manager 7, Employee 3;
+  `\dt kit.*` **37**, inv **28**.
+- Fresh DB `ams_modular_fix2_fresh`: six idempotent scripts, :5281 `/health` 200, forced change 204, catalog **163**, same
+  role counts, kit 37 / inv 28, shares backfill 0 rows; instance stopped, **database kept**.
+- No test projects. AMS0002: no pragma added. Staged diff secret grep → 0 hits.
+- Resx (ar + en): `Costing.PriceDuplicate`, `Costing.PriceImmutable`, `Quote.DonorInactive`, `Quote.DonorPhoneRequired`,
+  `Quote.KitchenRequired`. `docs/KITCHEN-ERD.md` / `KITCHEN-TABLES.md` updated (D9 shares, D5 frozen columns, M1 index).
