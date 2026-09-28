@@ -82,9 +82,22 @@ internal sealed class SeasonReportBuilder(
             .ToDictionary(b => b.Id, b => b.SupplierId);
 
         List<SeasonSponsor> declared = await db.SeasonSponsors.AsNoTracking().Where(s => s.SeasonId == seasonId && s.IsActive).ToListAsync(ct);
+
+        // MC-A2 (§4.2): quotes accepted or converted in the season, listed under their donor.
+        var quotes = await db.DonationQuotes.AsNoTracking()
+            .Where(q => q.SeasonId == seasonId && q.DonorSupplierId != null && (q.Status == QuoteStatus.Accepted || q.Status == QuoteStatus.Converted))
+            .Join(db.Meals, q => q.MealId, m => m.Id, (q, m) => new { q.Id, q.Number, q.DonorSupplierId, MealNameAr = m.NameAr, q.Servings, q.Status, q.Total, q.AgreedAmount, q.ProductionOrderId })
+            .ToListAsync(ct);
+        Guid[] quoteOrderIds = [.. quotes.Where(q => q.ProductionOrderId is not null).Select(q => q.ProductionOrderId!.Value)];
+        Dictionary<Guid, decimal> quoteOrders = await db.ProductionOrders.ApplyKitchenScope(kitchenContext).AsNoTracking()
+            .Where(o => quoteOrderIds.Contains(o.Id) && o.Status == ProductionOrderStatus.Produced)
+            .Select(o => new { o.Id, Cost = o.EstimatedFullCost ?? o.TotalCost, Extras = db.ProductionOrderExtras.Where(e => e.OrderId == o.Id).Sum(e => e.Amount) })
+            .ToDictionaryAsync(o => o.Id, o => o.Cost + o.Extras, ct);
+
         Guid[] candidateIds = [.. seasonBatches.Where(b => b.SponsorSupplierId is not null).Select(b => b.SponsorSupplierId!.Value)
             .Union(receipts.Select(r => r.SupplierId))
             .Union(declared.Select(d => d.SupplierId))
+            .Union(quotes.Select(q => q.DonorSupplierId!.Value))
             .Union(purchaseOrders.Where(p => p.SupplierId is not null).Select(p => p.SupplierId!.Value))
             .Distinct()];
         Dictionary<Guid, SupplierRef> supplierRefs = candidateIds.Length == 0 ? [] : (await suppliers.GetAsync(candidateIds, ct)).ToDictionary(s => s.Id);
@@ -162,7 +175,10 @@ internal sealed class SeasonReportBuilder(
             string name = sref?.NameAr ?? string.Empty;
             var block = new SeasonSponsorBlock(
                 supplierId, name, sref?.SupplierType, roles, mealBlock, new SeasonSponsorInKind(theirReceipts.Count, inKind, inKind.Sum(l => l.Value)),
-                new SeasonSponsorPurchases(theirPos.Count, purchaseLines, pe, pa), pledged, null);
+                new SeasonSponsorPurchases(theirPos.Count, purchaseLines, pe, pa), pledged, null,
+                [.. quotes.Where(q => q.DonorSupplierId == supplierId).OrderBy(q => q.Number).Select(q => new SeasonQuoteLine(
+                    q.Id, q.Number, q.MealNameAr, q.Servings, q.Status.ToString(), q.Total, q.AgreedAmount,
+                    q.ProductionOrderId is { } o && quoteOrders.TryGetValue(o, out decimal actual) ? actual : null))]);
             blocks.Add(block with { Letter = Letter(season, block, closedOn ?? today) });
         }
 

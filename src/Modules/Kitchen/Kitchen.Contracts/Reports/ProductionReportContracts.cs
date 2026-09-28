@@ -87,11 +87,17 @@ public sealed record ProductionReportPerMeal(
     string IngredientsPerMealAr, decimal? StandardPerMeal, DateOnly? StandardAsOf, decimal? DifferenceVsStandard, decimal? DifferencePercent,
     int UnpricedCount, string Coverage, ProductionReportBatchBlock Batch);
 
-/// <summary>MC-A1 appended <see cref="PerMeal"/> (section 4b); MC-A2 appends the quote comparison (4c).</summary>
+/// <summary>MC-A2 (R1 section 4c «مقارنة بعرض التبرع»): the order came from a donation quote - quoted vs actual per meal
+/// first, then in total (actual = the full estimate incl. extras; null until produced).</summary>
+public sealed record ProductionReportQuoteComparison(
+    Guid QuoteId, string QuoteNumber, int QuotedServings, decimal QuotedPerMeal, decimal? ActualPerMeal, decimal? DifferencePerMeal,
+    decimal QuotedTotal, decimal? ActualTotal, decimal? DifferenceTotal, decimal? AgreedAmount);
+
+/// <summary>MC-A1 appended <see cref="PerMeal"/> (section 4b); MC-A2 appended <see cref="Quote"/> (section 4c).</summary>
 public sealed record ProductionReport(
     ProductionReportHeader Header, ProductionReportQuantities Quantities, IReadOnlyList<ProductionReportIngredient> Ingredients,
     ProductionReportCost Cost, ProductionReportMoney Money, ProductionReportTime Time, ProductionReportPeople People,
-    ProductionReportDocuments Documents, ProductionReportPerMeal? PerMeal = null);
+    ProductionReportDocuments Documents, ProductionReportPerMeal? PerMeal = null, ProductionReportQuoteComparison? Quote = null);
 
 public sealed record GetProductionReportQuery(Guid OrderId) : IQuery<ProductionReport>;
 

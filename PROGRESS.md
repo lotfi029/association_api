@@ -8368,3 +8368,89 @@ Meal «KPROOF-وجبة التكلفة 490187» (yield 10; per batch: rice 0.8, l
   role counts, kit 34 / inv 28; instance stopped, **database kept**.
 - No test projects. Staged diff grepped for the values of `AMS_ADMIN_PASSWORD` and `AMS_SEED_ADMIN_PASSWORD` → 0 hits.
 - `docs/KITCHEN-ERD.md` (§2c) and `docs/KITCHEN-TABLES.md` (§M) updated.
+Chain: MC-A1 done @ 6ec1506; next = MC-A2
+
+## MC-A2 - donation quotes, walk-in donors, quote vs actual, cost dashboard (run locally on kw-a)
+
+Sources re-read: `KITCHEN-COSTING-PROMPT.md` (MC-A2), `KITCHEN-COSTING-PLAN.md` §4, §5, §7; owner correction C7. Backup:
+`D:\Freelance\Association\backups\ams_modular_pre_MC-A2_2026-09-28.dump` (719,223 bytes). Migration `MCQuotes` (Kitchen):
+`DonationQuotes`, `DonationQuoteLines`, sequence `kit.dq_number_seq`. Suppliers' model unchanged (the writer only uses the
+existing table). `has-pending-model-changes` clean for Kitchen and Suppliers. `\dt kit.*` **34 → 36**.
+
+### Coverage (C2) - the whole MC plan
+
+| ID | Status |
+|---|---|
+| M1-M4, calculator, §3.3 endpoints, R1 4b, permissions | done in MC-A1 |
+| M5 `DonationQuotes` | done - `DQ_` numbering, season/kitchen/donor or walk-in, meal, servings, mode, valid-until, status, agreed amount, order link, snapshot totals |
+| M6 `DonationQuoteLines` | done - snapshotted at save (per meal and × servings, price source, `DonorProvides`) |
+| Expiry | **decided: computed on read** (`EffectiveStatus`: Draft/Sent past `ValidUntil` read as Expired; no job, nothing stored) |
+| §4.3 `GET/POST/PUT /api/kitchen/donation-quotes` | done (list with `?status`/`?kitchenId`, detail; PUT Draft only) |
+| §4.3 `POST /{id}/send`, `/accept`, `/decline` | done |
+| §4.3 `POST /{id}/convert` (Manage **and** `Production.Create`) | done - two permission requirements on the route; through the KS production-requests handler, sponsor = donor |
+| §4.3 `GET /{id}/print` | done (the Arabic text; the A4 layout is the web's) |
+| `ISupplierWriter.CreateDonorAsync` | done - new minimal Suppliers contract; matches on the phone's digits first, else creates DonorIndividual/DonorOrganisation |
+| R1 4c | done - quoted vs actual per meal first, then total, difference, agreed amount |
+| R2 quotes block | done - accepted/converted quotes of the season under the donor (quoted vs actual); the donor becomes a sponsor candidate |
+| §5 `GET /api/kitchen/costing/dashboard` | done - KPIs, per-meal table (standard, running weighted actual, last 5, variance, unpriced), running now, cost drivers, price changes, quotes |
+| Errors | done - `Costing.PriceInvalid` (MC-A1), `Quote.NotEditable`, `Quote.Expired`, `Quote.DonorRequired`, `Quote.MealInactive`, `Quote.NoActiveSeason` (+ `Quote.NotFound`, `Quote.NotAccepted`) in both resx |
+
+### Decisions taken (C1)
+
+- **Expiry is computed on read** - no background job; every action checks the effective status (`Quote.Expired`).
+- **C7, the non-atomic accept:** the donor is created or matched through Suppliers (its own `DbContext` and transaction)
+  **before** the quote is updated in Kitchen's. If the quote update fails afterwards the donor remains (harmless) and a
+  retry matches it by phone rather than creating a second one - proved: a second accept with the same phone returned the
+  same supplier id and the count stayed 1.
+- **Convert reuses `CreateProductionRequestHandler`** by constructing it (so it joins the convert command's own
+  transaction; resolving the decorated handler from DI would open a nested transaction).
+- **Mode semantics:** Money - the donor pays every line; Ingredients - the donor brings every ingredient, the extras stay
+  money; Mixed - the donor brings the ticked ingredients.
+- **Quote visibility:** a quote tied to a kitchen follows the kitchen scope; one without a kitchen is visible to any
+  holder of `Kitchen.DonationQuotes.View`.
+- **Dashboard scope:** the given season, else the Active season(s) of the caller's kitchens (or of `kitchenId`); actual =
+  `EstimatedFullCost` (F7) + the order's extras (C3); weighted = Σ cost ÷ Σ servings.
+
+### Blocked
+
+- None.
+
+### Live proofs (tag 896392; KitchenManager unless stated; the MC-A1 meal «KPROOF-وجبة التكلفة 490187», kitchen «KPROOF-مطبخ»)
+
+3. **Three modes, 500 meals.** Calculator ×500 = **4790** (9.58 per meal). Money quote: total 4790, money 4790, per meal
+   9.58. Ingredients quote: money = the extras only (**1000** = packaging 750 + gas 250), the rest in kind. Mixed (the donor
+   brings the rice): money **3590** = 4790 − rice 1200. psql lines of the mixed quote: rice 0.08/meal × 500 = 40 @30 = 1200
+   `DonorProvides t`, lentils 33.5 @40 = 1340, oil 12.5 @60 = 750, spice 5 @100 = 500 (`PriceSource 2` = Estimated),
+   packaging 750, gas 250. Rice then priced 32 from today → the quote still **4790** while the calculator moves to **4870**.
+   Send → 204; edit after send → **409 `Quote.NotEditable`**; print → 200; money quote declined; a quote valid until
+   yesterday → send → **409 `Quote.Expired`**.
+4. **Accept + convert.** psql suppliers with the walk-in phone: before **0**; accept (agreed 20000) → the donor
+   «KPROOF-متبرع العرض 896392», type 2 (DonorIndividual), created; a second quote accepted with `createDonor` and the same
+   phone → the **same** supplier, count still **1**. Convert on SE-A1's closed-season kitchen → **409 `Quote.NoActiveSeason`**.
+   Convert on «KPROOF-مطبخ» → 200 (after the donor's 40 rice and the vendor's lentils/oil/spice were received into the
+   store); psql `DQ_000003 | 4 (Converted) | order linked | order sponsor = donor | 500 servings`.
+5. **Produce + R1.** The order ran the SE flow (Initial request issued and received → Ready) and produced 500. R1 4b: per
+   meal actual **6.7574**, full **9.487** vs standard **9.74** (the rice-at-32 snapshot), difference −0.253; batch block 50 ×
+   10 (full 94.87 per batch). 4c: quoted **9.58**/meal vs actual **9.487** (−0.093); total **4790** vs **4743.5** (−46.5);
+   agreed 20000. psql: F7 `EstimatedFullCost` 3743.5 + extras 1000 = 4743.5; quote total 4790.
+- **Quote.MealInactive:** a quote on an inactive, quote-only meal → 201; accepted; convert → **409 `Quote.MealInactive`**.
+6. **Dashboard** (`?kitchenId=` «KPROOF-مطبخ», its Active season): average actual per serving **5.7234** = psql hand
+   calculation `Σ(coalesce(EstimatedFullCost, TotalCost) + extras) ÷ Σ ProducedQty` = **5.7234** over 1120 servings.
+   The costing meal row: 2 orders, 520 servings, standard 9.74, running actual **9.4908** (= (4743.5 + 191.74) ÷ 520), last 5
+   [9.487, 9.587], variance −2.56%. Running now: a fresh order (a meal whose ingredient is missing, catalogue price 20, 30
+   servings) → estimated **60** (2 per serving) and money still needed **60** (the PO's 3 units × estimate 20). The quotes
+   block lists DQ_000003 Converted (actual so far 4743.5) and DQ_000002 Accepted.
+7. **R2** (live, the Active season) → the donor's block lists DQ_000002 (Accepted), **DQ_000003 (Converted, quoted 4790,
+   actual 4743.5, agreed 20000)** and DQ_000005.
+- **Cook:** `GET /api/kitchen/donation-quotes` and `/costing/dashboard` → **403**.
+
+### Gates
+
+- `dotnet build Ams.Modular.slnx -warnaserror` → Build succeeded; `dotnet format --verify-no-changes` → clean.
+- Catalog **163**; role claims: Admin 163, Cook 25, Employee 3, HR 27, InventoryManager 78, KitchenManager 47, Manager 7,
+  Storekeeper 39.
+- `\dt kit.*` = **36**; inv = 28.
+- Fresh DB `ams_modular_mc2_fresh`: six idempotent scripts, :5281, `/health` 200, forced change 204, catalog **163**, same role
+  counts, kit 36 / inv 28; instance stopped, **database kept**.
+- No test projects. Staged diff grepped for the values of `AMS_ADMIN_PASSWORD` and `AMS_SEED_ADMIN_PASSWORD` → 0 hits.
+- `docs/KITCHEN-ERD.md` and `docs/KITCHEN-TABLES.md` updated (quotes).

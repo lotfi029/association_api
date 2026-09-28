@@ -13,7 +13,7 @@ Marks:
 - **MC** = added by the meal costing sessions (MC-A1/A2).
 - **ext** = the id belongs to another module and is stored as a bare Guid, with no foreign key.
 
-The 34 built tables (after MC-A1) fall into seven groups:
+The 36 built tables (after MC-A2) fall into seven groups:
 
 | # | Group | Tables |
 |---|---|---|
@@ -23,7 +23,7 @@ The 34 built tables (after MC-A1) fall into seven groups:
 | D | Production | ProductionPlans, ProductionPlanLines, ProductionOrders, ProductionOrderLines, ProductionConsumption, MealBatches, ProductionOrderRequests (SE), ProductionOrderStatusHistory (SE) |
 | E | Meals out | MealTransactions, MealDistributions, MealDistributionLines, MealDistributionAllocations, MealWaste |
 | S | Seasons (SE) | Seasons, SeasonSponsors, SeasonReportSnapshots |
-| M | Costing (MC) | IngredientPrices, MealCostExtras, MealStandardCosts, ProductionOrderExtras |
+| M | Costing (MC) | IngredientPrices, MealCostExtras, MealStandardCosts, ProductionOrderExtras, DonationQuotes, DonationQuoteLines |
 
 ---
 
@@ -532,6 +532,20 @@ change. **Why:** reports compare a produced order against the standard that was 
 **What:** the extras actually spent on one order, prefilled at creation (per-meal × the servings the batches make,
 per-batch × batches). **Purpose:** part of the actual cost per meal (R1 4b); editable while the order is open or up to
 7 days after produce. **Uses:** the order drawer; R1; the dashboard (MC-A2).
+
+### M5. `DonationQuotes` (عروض التبرع بالوجبات)
+
+**What:** what N meals of a meal cost a donor, in money, ingredients or a mix; `DQ_000001`. **Why:** donors fund a
+number of meals and want a price first (C4). **Purpose:** Draft → Sent → Accepted (agreed amount, donor linked or created
+in Suppliers, matched on phone) → Converted into a KS production request with the donor as sponsor; or Declined;
+Expired is computed on read. Informational only (C5). **Uses:** «خدمة التبرع بالوجبات»; R1 4c; the R2 donor block; the
+costing dashboard.
+
+### M6. `DonationQuoteLines`
+
+**What:** the calculator's lines at quote time - per meal and × servings, price source, and whether the donor brings the
+line in kind. **Why:** a printed quote must never change when prices move later. **Purpose:** the quote's snapshot (a
+Draft's lines are replaced when it is edited; once Sent they never change).
 
 ---
 ## F. Related tables outside `kit` that the kitchen depends on

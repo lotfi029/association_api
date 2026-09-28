@@ -817,4 +817,25 @@
   <data name="Costing.ExtrasLocked" xml:space="preserve">
     <value>لا يمكن تعديل مصروفات الأمر إلا وهو مفتوح أو خلال ٧ أيام من الإنتاج.</value>
   </data>
+  <data name="Quote.NotFound" xml:space="preserve">
+    <value>عرض التبرع غير موجود.</value>
+  </data>
+  <data name="Quote.NotEditable" xml:space="preserve">
+    <value>لا يمكن تغيير هذا العرض بهذه الطريقة الآن.</value>
+  </data>
+  <data name="Quote.Expired" xml:space="preserve">
+    <value>انتهت صلاحية هذا العرض.</value>
+  </data>
+  <data name="Quote.DonorRequired" xml:space="preserve">
+    <value>اختر المتبرع أو أدخل اسم المتبرع الجديد لقبول العرض.</value>
+  </data>
+  <data name="Quote.MealInactive" xml:space="preserve">
+    <value>الوجبة غير نشطة؛ يمكن تسعيرها لكن لا يمكن إنتاجها.</value>
+  </data>
+  <data name="Quote.NoActiveSeason" xml:space="preserve">
+    <value>لا يوجد موسم نشط في المطبخ المختار.</value>
+  </data>
+  <data name="Quote.NotAccepted" xml:space="preserve">
+    <value>لا يمكن تحويل إلا عرض مقبول.</value>
+  </data>
 </root>

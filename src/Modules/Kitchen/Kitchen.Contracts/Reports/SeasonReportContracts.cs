@@ -47,7 +47,13 @@ public sealed record SeasonSponsorLetter(string TitleAr, IReadOnlyList<string> P
 /// <see cref="SupplierId"/> and only <see cref="Meals"/>, so the served servings add up to the summary.</summary>
 public sealed record SeasonSponsorBlock(
     Guid? SupplierId, string NameAr, string? SupplierType, IReadOnlyList<SeasonDeclaredRole> Declared, SeasonSponsorMeals Meals,
-    SeasonSponsorInKind InKind, SeasonSponsorPurchases Purchases, decimal? PledgedAmount, SeasonSponsorLetter? Letter);
+    SeasonSponsorInKind InKind, SeasonSponsorPurchases Purchases, decimal? PledgedAmount, SeasonSponsorLetter? Letter,
+    IReadOnlyList<SeasonQuoteLine>? Quotes = null);
+
+/// <summary>MC-A2 (§4.2): a donation quote accepted or converted in the season, under its donor - quoted vs actual
+/// (the order's full cost incl. extras once produced).</summary>
+public sealed record SeasonQuoteLine(
+    Guid QuoteId, string Number, string MealNameAr, int Servings, string Status, decimal QuotedTotal, decimal? AgreedAmount, decimal? ActualTotal);
 
 /// <summary><see cref="IsFrozen"/>: read from the close-time snapshot (F9); <c>?live=true</c> (Admin) recomputes.</summary>
 public sealed record SeasonReport(bool IsFrozen, DateTime? FrozenAtUtc, SeasonReportSummary Summary, IReadOnlyList<SeasonSponsorBlock> Sponsors);

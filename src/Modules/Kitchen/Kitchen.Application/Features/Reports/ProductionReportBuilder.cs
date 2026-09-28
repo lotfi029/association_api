@@ -237,7 +237,23 @@ internal sealed class ProductionReportBuilder(
             distributionDocs);
 
         ProductionReportPerMeal perMeal = await PerMealAsync(order, meal, batch?.ProducedQty, recipe, costLines, productRefs, ct);
-        return new ProductionReport(header, quantities, ingredients, cost, money, time, people, documents, perMeal);
+
+        // MC-A2 (section 4c): the order came from a donation quote - quoted vs actual, per meal first.
+        var quote = await db.DonationQuotes.AsNoTracking()
+            .Where(q => q.ProductionOrderId == order.Id)
+            .Select(q => new { q.Id, q.Number, q.Servings, q.PerMealTotal, q.Total, q.AgreedAmount })
+            .FirstOrDefaultAsync(ct);
+        ProductionReportQuoteComparison? quoteComparison = null;
+        if (quote is not null)
+        {
+            decimal? quoteActualTotal = batch is null ? null : full + await db.ProductionOrderExtras.Where(e => e.OrderId == order.Id).SumAsync(e => e.Amount, ct);
+            quoteComparison = new ProductionReportQuoteComparison(
+                quote.Id, quote.Number, quote.Servings, quote.PerMealTotal, perMeal.MealTotalFull,
+                perMeal.MealTotalFull is { } a ? Math.Round(a - quote.PerMealTotal, 4) : null,
+                quote.Total, quoteActualTotal, quoteActualTotal is { } t ? Math.Round(t - quote.Total, 4) : null, quote.AgreedAmount);
+        }
+
+        return new ProductionReport(header, quantities, ingredients, cost, money, time, people, documents, perMeal, quoteComparison);
     }
 
     /// <summary>

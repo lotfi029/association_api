@@ -17,7 +17,7 @@
 | no mark | Built (`kit` has **25 tables**, R14) |
 | `KW` | Added by session KW-A: plan release → materials → ready → produce |
 | `KS` | Added by sessions KS-A1/A2: kitchen store, sponsor, purchase orders |
-| `MC` | Added by sessions MC-A1/A2: meal costing and donation quotes (34 tables after MC-A1) |
+| `MC` | Added by sessions MC-A1/A2: meal costing and donation quotes (34 tables after MC-A1, 36 after MC-A2) |
 | `SE` | Added by sessions SE-A1..A3: seasons (27 tables after SE-A1), split release + history (29 after SE-A2), report snapshots (30 after SE-A3) |
 | `ext` | A table in **another module**. The kitchen stores only a **bare Guid**: no foreign key across schemas. |
 
@@ -206,6 +206,37 @@ erDiagram
     Meals ||--o{ MealCostExtras : "extras"
     Meals ||--o{ MealStandardCosts : "standard snapshots"
     ProductionOrders ||--o{ ProductionOrderExtras : "actual extras"
+    DonationQuotes {
+        uuid Id PK
+        string Number UK "DQ_000001 (sequence dq)"
+        uuid SeasonId FK "nullable"
+        uuid KitchenId FK "nullable until convert"
+        uuid DonorSupplierId "ext sup; or DonorNameAr + DonorPhone (walk-in)"
+        uuid MealId FK
+        int Servings "> 0"
+        byte Mode "Money 1, Ingredients 2, Mixed 3"
+        date ValidUntil "past it, Draft/Sent read as Expired (computed on read)"
+        byte Status "Draft 1, Sent 2, Accepted 3, Converted 4, Declined 5 (Expired 6 is never stored)"
+        decimal AgreedAmount "informational (C5)"
+        uuid ProductionOrderId FK "after convert"
+        decimal PerMealTotal "snapshot; also Total, MoneyTotal, InKindTotal, UnpricedCount"
+    }
+    DonationQuoteLines {
+        uuid Id PK
+        uuid QuoteId FK
+        byte Kind "Ingredient 1, Extra 2"
+        uuid ProductId "ext, nullable (extras)"
+        decimal QtyPerMeal
+        decimal Quantity "x servings"
+        decimal UnitPrice
+        decimal ValuePerMeal
+        decimal Value
+        byte PriceSource "Manual 1, Estimated 2, None 3"
+        bool DonorProvides "in kind (Mixed ticks)"
+    }
+    Meals ||--o{ DonationQuotes : "quoted"
+    DonationQuotes ||--|{ DonationQuoteLines : "snapshot lines"
+    DonationQuotes |o--o| ProductionOrders : "converted into"
 ```
 
 - **One calculator** (`MealCostCalculator`): price = the manual list (يدوي) → the E4 estimate (تقديري) → none (بلا سعر);

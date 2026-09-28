@@ -805,4 +805,25 @@
   <data name="Costing.ExtrasLocked" xml:space="preserve">
     <value>The order's extras can only be changed while it is open or up to 7 days after production.</value>
   </data>
+  <data name="Quote.NotFound" xml:space="preserve">
+    <value>The donation quote was not found.</value>
+  </data>
+  <data name="Quote.NotEditable" xml:space="preserve">
+    <value>This quote can no longer be changed in this way.</value>
+  </data>
+  <data name="Quote.Expired" xml:space="preserve">
+    <value>This quote has expired.</value>
+  </data>
+  <data name="Quote.DonorRequired" xml:space="preserve">
+    <value>Choose the donor, or enter the new donor's name, to accept the quote.</value>
+  </data>
+  <data name="Quote.MealInactive" xml:space="preserve">
+    <value>The meal is inactive; it can be quoted but not produced.</value>
+  </data>
+  <data name="Quote.NoActiveSeason" xml:space="preserve">
+    <value>The chosen kitchen has no active season.</value>
+  </data>
+  <data name="Quote.NotAccepted" xml:space="preserve">
+    <value>Only an accepted quote can be converted.</value>
+  </data>
 </root>

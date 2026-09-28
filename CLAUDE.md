@@ -3190,6 +3190,20 @@ every cost is shown per single meal first, per batch second.**
 - **Order extras (M4)** are prefilled in `PlanOrderFactory` and `CreateProductionOrder` (so every order path gets them) and are
   editable while the order is open or ≤ 7 days after produce (`OrderExtrasRules`).
 
+- **MC-A2 - quote snapshot rule:** a quote's lines and totals are written from `MealCostCalculator` at save
+  (`QuoteSnapshot`); a Draft is re-snapshotted on edit (its lines replaced as a set), a Sent/Accepted/Converted quote never
+  changes. Expiry is computed on read (`EffectiveStatus`), never by a job.
+- **Accept is non-atomic across modules (C7), by design:** `ISupplierWriter.CreateDonorAsync` (Suppliers' own transaction,
+  matched on the phone's digits first) runs before the quote update; a failed quote update leaves a harmless donor that a
+  retry matches. Never try to wrap both in one transaction - they are two `DbContext`s.
+- **Convert constructs `CreateProductionRequestHandler`** directly so it joins the convert command's transaction (a DI-resolved
+  handler carries its own `DomainEventDispatchDecorator` transaction and would nest). The route needs BOTH
+  `Kitchen.DonationQuotes.Manage` and `Kitchen.Production.Create` (two `RequirePermission` calls = AND).
+- **The weighting (dashboard, C3):** actual per order = `EstimatedFullCost` (F7) + the order's extras; the running actual per
+  serving is Σ cost ÷ Σ servings produced (servings-weighted), never an average of per-order averages; the last 5 are shown
+  for the trend.
+- **Suppliers contract growth:** `ISupplierWriter` is the one write another module may make into Suppliers.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

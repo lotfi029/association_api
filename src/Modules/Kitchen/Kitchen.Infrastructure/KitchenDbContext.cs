@@ -55,6 +55,8 @@ internal sealed class KitchenDbContext(DbContextOptions<KitchenDbContext> option
     public DbSet<MealCostExtra> MealCostExtras => Set<MealCostExtra>();
     public DbSet<MealStandardCost> MealStandardCosts => Set<MealStandardCost>();
     public DbSet<ProductionOrderExtra> ProductionOrderExtras => Set<ProductionOrderExtra>();
+    public DbSet<DonationQuote> DonationQuotes => Set<DonationQuote>();
+    public DbSet<DonationQuoteLine> DonationQuoteLines => Set<DonationQuoteLine>();
     public DbSet<ProductionOrderRequest> ProductionOrderRequests => Set<ProductionOrderRequest>();
     public DbSet<ProductionOrderStatusHistory> ProductionOrderStatusHistory => Set<ProductionOrderStatusHistory>();
 
