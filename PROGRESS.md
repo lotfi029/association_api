@@ -8752,3 +8752,4 @@ cost, full cost, money and servings equal its order's single R1).
 - AMS0002: no handler-class pragma; per-method pragma added on `KitchenRequestReader.CountOpenAsync` and moved to
   `PurchaseOrderLines.ForManyAsync` (CLAUDE.md lines). Resx (ar + en): `Distribution.OverrideBatchNotInWarehouse`.
 - Staged diff secret grep → 0 hits.
+Fix: FIX-3 done @ 11655f9; next = none (end of KITCHEN-API-FIX, plan §7)
