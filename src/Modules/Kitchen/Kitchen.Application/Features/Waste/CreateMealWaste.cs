@@ -8,6 +8,7 @@ using Kitchen.Domain.Errors;
 using Kitchen.Domain.Meals;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Seasons;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -45,6 +46,12 @@ internal sealed class CreateMealWasteHandler(KitchenDbContext db, IKitchenContex
         if (scope.IsFailure)
         {
             return Result.Failure<Guid>(scope.Error);
+        }
+
+        Result season = await SeasonGuard.RequireActiveAsync(db, batch.KitchenId, ct);
+        if (season.IsFailure)
+        {
+            return Result.Failure<Guid>(season.Error);
         }
 
         // KFIX-1/F5: meals are whole servings - a fractional RemainingQty from here would

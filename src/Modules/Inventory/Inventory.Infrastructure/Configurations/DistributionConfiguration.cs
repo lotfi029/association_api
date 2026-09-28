@@ -21,6 +21,10 @@ internal sealed class DistributionConfiguration : IEntityTypeConfiguration<Distr
         builder.Property(d => d.CancelReason).HasMaxLength(500);
         builder.Property(d => d.Notes).HasMaxLength(500);
 
+        // DS-A (A3): byte like Status; existing rows migrate to 0 (Any), so their behaviour is unchanged.
+        builder.Property(d => d.Source).HasConversion<byte>();
+        builder.HasIndex(d => d.SourceSupplierId);
+
         // split-sup-ben Phase 4/D-SPL-6: NO HasOne<Beneficiary>() here anymore - Beneficiary now
         // lives in its own `ben` schema; BeneficiaryId is a bare Guid, existence checked via
         // IBeneficiaryDirectory. The SPLITBEN migration drops the FK this configuration used to

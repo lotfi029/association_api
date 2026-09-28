@@ -9,6 +9,7 @@ using Kitchen.Infrastructure.Jobs;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Kitchen.Infrastructure;
 
@@ -31,6 +32,11 @@ internal sealed class KitchenModule : IModule
         services.AddScoped<IKitchenContext, KitchenContext>();
         services.AddScoped<IKitchenDirectory, KitchenDirectory>();
         services.AddScoped<IKitchenRequestReader, KitchenRequestReader>();
+        services.AddScoped<IKitchenProductionReader, KitchenProductionReader>();
+        services.AddScoped<IKitchenSeasonReader, Seasons.KitchenSeasonReader>();
+
+        // FIX-5 (V6): the accounting seam - TryAdd, so a module that registers its own IIngredientValueSource first wins.
+        services.TryAddScoped<Kitchen.Contracts.Costing.IIngredientValueSource, Costing.ReceiptIngredientValueSource>();
 
         services.AddModuleCqrs<KitchenDbContext>(Assembly.Load("Kitchen.Application"));
 

@@ -4,6 +4,7 @@ using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
 using Inventory.Contracts;
 using Inventory.Contracts.Transfers;
+using Kitchen.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -21,18 +22,18 @@ internal sealed class TransferEndpoints : IEndpoint
 
         transfers.MapGet("/", async (
             IQueryHandler<GetTransfersQuery, IReadOnlyList<TransferSummary>> handler, CancellationToken ct,
-            Guid? warehouseId = null, Guid? supplierId = null, string? status = null) =>
+            Guid? warehouseId = null, Guid? supplierId = null, string? status = null, string? kind = null) =>
         {
-            Result<IReadOnlyList<TransferSummary>> result = await handler.HandleAsync(new GetTransfersQuery(warehouseId, supplierId, status), ct);
+            Result<IReadOnlyList<TransferSummary>> result = await handler.HandleAsync(new GetTransfersQuery(warehouseId, supplierId, status, kind), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.Transfers.View);
+        }).RequireAnyPermission(InventoryPermissions.Transfers.View, KitchenPermissions.Store.View);
 
         transfers.MapGet("/{id:guid}", async (
             Guid id, IQueryHandler<GetTransferQuery, TransferDetail> handler, CancellationToken ct) =>
         {
             Result<TransferDetail> result = await handler.HandleAsync(new GetTransferQuery(id), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.Transfers.View);
+        }).RequireAnyPermission(InventoryPermissions.Transfers.View, KitchenPermissions.Store.View);
 
         transfers.MapPost("/", async (
             CreateTransferCommand command, ICommandHandler<CreateTransferCommand, Guid> handler, CancellationToken ct) =>
@@ -67,7 +68,7 @@ internal sealed class TransferEndpoints : IEndpoint
         {
             Result result = await handler.HandleAsync(new ReceiveTransferCommand(id, request.Items, request.DiscrepancyReason), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.Transfers.Receive);
+        }).RequireAnyPermission(InventoryPermissions.Transfers.Receive, KitchenPermissions.Store.Operate);
 
         transfers.MapPut("/{id:guid}/cancel", async (
             Guid id, ICommandHandler<CancelTransferCommand> handler, CancellationToken ct) =>

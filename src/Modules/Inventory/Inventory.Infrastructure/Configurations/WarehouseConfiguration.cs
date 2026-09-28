@@ -21,6 +21,10 @@ internal sealed class WarehouseConfiguration : IEntityTypeConfiguration<Warehous
         builder.Property(w => w.Address).HasMaxLength(300);
         builder.Property(w => w.Notes).HasMaxLength(500);
 
+        // KS-A1 (S1): a kitchen store's kitchen - a bare Guid (the kitchen lives in `kit`, no
+        // cross-schema FK, D-SPL-6), existence checked through IKitchenDirectory.
+        builder.HasIndex(w => w.KitchenId);
+
         builder.Property<uint>("xmin").IsRowVersion();
     }
 }

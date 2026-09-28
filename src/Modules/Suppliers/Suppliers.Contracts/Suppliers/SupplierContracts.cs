@@ -8,6 +8,13 @@ public sealed record SupplierSummary(
 
 public sealed record GetSuppliersQuery(bool IncludeInactive, string? SupplierType) : IQuery<IReadOnlyList<SupplierSummary>>;
 
+/// <summary>FIX-3 (C8): the slim picker row - no contact or tax details.</summary>
+public sealed record SupplierLookupItem(Guid Id, string NameAr, string SupplierType, bool IsActive);
+
+/// <summary>FIX-3 (C8): <see cref="Ids"/> resolves exactly those; otherwise <see cref="Search"/> / <see cref="ActiveOnly"/>.
+/// <see cref="Type"/>: Donor (both donor types), Vendor, or one supplier type.</summary>
+public sealed record GetSupplierLookupQuery(string? Search, IReadOnlyList<Guid>? Ids, string? Type, bool ActiveOnly) : IQuery<IReadOnlyList<SupplierLookupItem>>;
+
 public sealed record CreateSupplierCommand(
     string NameAr, string? NameEn, string SupplierType, string? Phone, string? Email,
     string? Address, string? ContactPerson, string? TaxNumber, string? Notes) : ICommand<Guid>;

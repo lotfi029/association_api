@@ -1,4 +1,5 @@
 using Kitchen.Domain.Enums;
+using Kitchen.Domain.Seasons;
 using SharedKernel;
 
 namespace Kitchen.Domain.Meals;
@@ -11,7 +12,7 @@ namespace Kitchen.Domain.Meals;
 /// only ever uses reason Expired, but a human may also record Expired manually with a real
 /// employee id, so the CHECK instead lives on the job's own insert path, not as a blanket
 /// reason-based rule on this table).</summary>
-internal sealed class MealWaste : Entity, IAuditable
+internal sealed class MealWaste : Entity, IAuditable, ISeasonStamped
 {
     private MealWaste()
     {
@@ -30,6 +31,12 @@ internal sealed class MealWaste : Entity, IAuditable
 
     public string Number { get; private set; } = null!;
     public Guid KitchenId { get; private set; }
+
+    /// <summary>SE-A1 (N3): the kitchen's Active season when this was created (stamped by
+    /// <c>KitchenDbContext</c>); null only for rows the backfill could not place.</summary>
+    public Guid? SeasonId { get; private set; }
+
+    public void StampSeason(Guid seasonId) => SeasonId = seasonId;
     public Guid MealBatchId { get; private set; }
     public decimal Quantity { get; private set; }
     public MealWasteReason Reason { get; private set; }

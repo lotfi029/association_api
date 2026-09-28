@@ -120,4 +120,31 @@ public static class KitchenPermissions
     {
         public const string View = "Kitchen.Dashboard.View";
     }
+
+    /// <summary>KS-A1 (S7/S8): the kitchen side of a kitchen store (مخزن المطبخ) - read its stock and
+    /// documents, and operate it (receipts, counts, issues, receiving transfers/returns) when the
+    /// <c>KitchenStoreManagedFrom</c> setting allows the kitchen module. Scoped by the caller's kitchens.</summary>
+    public static class Store
+    {
+        public const string View = "Kitchen.Store.View";
+        public const string Operate = "Kitchen.Store.Operate";
+    }
+
+    /// <summary>SE-A1 (§2.3): seasons - one kitchen's working period; Manage creates, activates and closes
+    /// them (closing deactivates the kitchen). Scoped by the caller's kitchens.</summary>
+    public static class Seasons
+    {
+        public const string View = "Kitchen.Seasons.View";
+        public const string Manage = "Kitchen.Seasons.Manage";
+    }
+
+    /// <summary>FIX-5: the cost of one meal in a batch. <c>View</c> = see meal cost and batch money (and every money field
+    /// in Kitchen reads); <c>Manage</c> = edit (override) a batch's money. Management only: the Cook gets none. (MC-A1's
+    /// price list, extras, standard costs and dashboard were removed in FIX-5.)</summary>
+    public static class Costing
+    {
+        public const string View = "Kitchen.Costing.View";
+        public const string Manage = "Kitchen.Costing.Manage";
+    }
+
 }

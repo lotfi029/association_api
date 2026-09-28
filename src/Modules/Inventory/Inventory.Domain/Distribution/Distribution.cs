@@ -15,8 +15,12 @@ internal sealed class Distribution : Entity, IAuditable
     {
     }
 
-    private Distribution(string distributionNumber, Guid beneficiaryId, Guid warehouseId, DateOnly distributionDate, Guid issuedByEmployeeId, string? notes)
+    private Distribution(
+        string distributionNumber, Guid beneficiaryId, Guid warehouseId, DateOnly distributionDate, Guid issuedByEmployeeId, string? notes,
+        DistributionSource source, Guid? sourceSupplierId)
     {
+        Source = source;
+        SourceSupplierId = sourceSupplierId;
         DistributionNumber = distributionNumber;
         BeneficiaryId = beneficiaryId;
         WarehouseId = warehouseId;
@@ -37,8 +41,17 @@ internal sealed class Distribution : Entity, IAuditable
     public string? CancelReason { get; private set; }
     public string? Notes { get; private set; }
 
-    public static Distribution Create(string distributionNumber, Guid beneficiaryId, Guid warehouseId, DateOnly distributionDate, Guid issuedByEmployeeId, string? notes)
+    /// <summary>DS-A (A2): the stock this distribution draws from. Invariant: <see cref="Source"/> is
+    /// <see cref="DistributionSource.Supplier"/> exactly when <see cref="SourceSupplierId"/> is set.</summary>
+    public DistributionSource Source { get; private set; }
+
+    public Guid? SourceSupplierId { get; private set; }
+
+    public static Distribution Create(
+        string distributionNumber, Guid beneficiaryId, Guid warehouseId, DateOnly distributionDate, Guid issuedByEmployeeId, string? notes,
+        DistributionSource source, Guid? sourceSupplierId)
     {
+        EnsureSourceInvariant(source, sourceSupplierId);
         ArgumentException.ThrowIfNullOrWhiteSpace(distributionNumber);
 
         if (beneficiaryId == Guid.Empty)
@@ -56,13 +69,17 @@ internal sealed class Distribution : Entity, IAuditable
             throw new ArgumentException("Issued-by employee id is required.", nameof(issuedByEmployeeId));
         }
 
-        return new Distribution(distributionNumber, beneficiaryId, warehouseId, distributionDate, issuedByEmployeeId, notes);
+        return new Distribution(distributionNumber, beneficiaryId, warehouseId, distributionDate, issuedByEmployeeId, notes, source, sourceSupplierId);
     }
 
     /// <summary>FR-DST-004: a Draft header is freely editable - the handler checks
-    /// <see cref="Status"/> before calling this.</summary>
-    public void UpdateHeader(Guid beneficiaryId, Guid warehouseId, DateOnly distributionDate, string? notes)
+    /// <see cref="Status"/> before calling this. DS-A: the source travels with the header.</summary>
+    public void UpdateHeader(
+        Guid beneficiaryId, Guid warehouseId, DateOnly distributionDate, string? notes,
+        DistributionSource source, Guid? sourceSupplierId)
     {
+        EnsureSourceInvariant(source, sourceSupplierId);
+
         if (beneficiaryId == Guid.Empty)
         {
             throw new ArgumentException("Beneficiary id is required.", nameof(beneficiaryId));
@@ -77,6 +94,20 @@ internal sealed class Distribution : Entity, IAuditable
         WarehouseId = warehouseId;
         DistributionDate = distributionDate;
         Notes = notes;
+        Source = source;
+        SourceSupplierId = sourceSupplierId;
+    }
+
+    /// <summary>DS-A (A2): a contract violation, like the existing id guards - the validators reject
+    /// a mismatched pair with a 400 before it can reach the domain.</summary>
+    private static void EnsureSourceInvariant(DistributionSource source, Guid? sourceSupplierId)
+    {
+        bool isSupplier = source == DistributionSource.Supplier;
+        bool hasSupplier = sourceSupplierId is not null;
+        if (isSupplier != hasSupplier)
+        {
+            throw new ArgumentException("A supplier id is required exactly when the source is Supplier.", nameof(sourceSupplierId));
+        }
     }
 
     /// <summary>FR-DST-009. <paramref name="entitlementOverrideReason"/> is non-null only when

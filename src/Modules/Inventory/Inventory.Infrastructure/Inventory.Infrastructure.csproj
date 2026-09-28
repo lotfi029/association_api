@@ -15,6 +15,8 @@
          type itself, declared in Kitchen.Contracts.Events - Contracts-only, the same reasoning as
          Inventory.Application's own Kitchen.Contracts reference (K4). -->
     <ProjectReference Include="..\..\Kitchen\Kitchen.Contracts\Kitchen.Contracts.csproj" />
+    <!-- SE-A3: the E4 unit-cost estimate reads the supplier catalogue (ISupplierCatalogue) - Contracts-only. -->
+    <ProjectReference Include="..\..\Suppliers\Suppliers.Contracts\Suppliers.Contracts.csproj" />
     <!-- N0.4: copied from Hr.Infrastructure.csproj's own identical note - H8 finding: this was
          missing from every real Hr project for several sessions, and AMS0001/AMS0002 protected
          nothing until it was added. Endpoints (AMS0001's target) live in this project. -->

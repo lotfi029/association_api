@@ -27,7 +27,7 @@ internal sealed class GetStockReceiptsHandler(InventoryDbContext db, IWarehouseC
     public async Task<Result<IReadOnlyList<StockReceiptSummary>>> HandleAsync(GetStockReceiptsQuery query, CancellationToken ct = default)
     {
         IQueryable<StockReceipt> receipts = db.StockReceipts.ApplyWarehouseScope(warehouseContext)
-            .ApplyWarehouseFilter(query.WarehouseId)
+            .ApplyWarehouseFilter(query.WarehouseId, db.Warehouses, query.Kind)
             .ApplySupplierFilter(query.SupplierId);
 
         if (query.Status is not null && EnumInput.TryParseDefined(query.Status, out ReceiptStatus status))
@@ -39,7 +39,7 @@ internal sealed class GetStockReceiptsHandler(InventoryDbContext db, IWarehouseC
             .OrderByDescending(r => r.ReceiptNumber).ThenBy(r => r.Id)
             .Select(r => new StockReceiptSummary(
                 r.Id, r.ReceiptNumber, r.SupplierId, r.WarehouseId, r.ContributionKindId, r.ReceiptDate,
-                r.ReferenceNumber, r.Status.ToString(), r.ReceivedByEmployeeId, r.Notes))
+                r.ReferenceNumber, r.Status.ToString(), r.ReceivedByEmployeeId, r.Notes, r.PurchaseOrderId))
             .ToListAsync(ct);
 
         return Result.Success<IReadOnlyList<StockReceiptSummary>>(summaries);
@@ -93,6 +93,6 @@ internal sealed class GetStockReceiptHandler(InventoryDbContext db, IWarehouseCo
         return Result.Success(new StockReceiptDetail(
             receipt.Id, receipt.ReceiptNumber, receipt.SupplierId, receipt.WarehouseId, receipt.ContributionKindId, receipt.ReceiptDate,
             receipt.ReferenceNumber, receipt.Status.ToString(), receipt.ReceivedByEmployeeId, receipt.ConfirmedByEmployeeId,
-            receipt.CancelledByEmployeeId, receipt.CancelReason, receipt.Notes, items));
+            receipt.CancelledByEmployeeId, receipt.CancelReason, receipt.Notes, items, receipt.PurchaseOrderId, receipt.SeasonId));
     }
 }

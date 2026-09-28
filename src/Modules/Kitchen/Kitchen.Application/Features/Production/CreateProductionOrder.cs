@@ -7,6 +7,7 @@ using Kitchen.Domain.Meals;
 using Kitchen.Domain.Production;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Seasons;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -27,7 +28,7 @@ internal sealed class CreateProductionOrderValidator : AbstractValidator<CreateP
 /// QuantityPerYield</c> per ingredient, matching whole-batch scaling (a recipe portioned for 10
 /// servings making 25 always scales in units of the full 10-serving batch, never a fraction of
 /// one). <c>ActualQty</c> starts equal to <c>PlannedQty</c> and stays editable while Draft.</summary>
-internal sealed class CreateProductionOrderHandler(KitchenDbContext db, IKitchenContext kitchenContext)
+internal sealed class CreateProductionOrderHandler(KitchenDbContext db, IKitchenContext kitchenContext, Suppliers.Contracts.ISupplierDirectory suppliers)
     : ICommandHandler<CreateProductionOrderCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateProductionOrderCommand command, CancellationToken ct = default)
@@ -36,6 +37,12 @@ internal sealed class CreateProductionOrderHandler(KitchenDbContext db, IKitchen
         if (scope.IsFailure)
         {
             return Result.Failure<Guid>(scope.Error);
+        }
+
+        Result season = await SeasonGuard.RequireActiveAsync(db, command.KitchenId, ct);
+        if (season.IsFailure)
+        {
+            return Result.Failure<Guid>(season.Error);
         }
 
         Meal? meal = await db.Meals.FirstOrDefaultAsync(m => m.Id == command.MealId, ct);
@@ -54,7 +61,14 @@ internal sealed class CreateProductionOrderHandler(KitchenDbContext db, IKitchen
             .ToListAsync(ct);
 
         string number = await DocumentNumbering.NextAsync(db, "kpo_number_seq", "KPO", 6, ct);
+        // KS-A2 (P2): the meal's sponsor unless the request overrides it (an active supplier or donor).
+        if (command.SponsorSupplierId is not null && !await Meals.Sponsors.IsActiveAsync(suppliers, command.SponsorSupplierId, ct))
+        {
+            return Result.Failure<Guid>(MealErrors.SponsorNotFound);
+        }
+
         var order = ProductionOrder.Create(number, command.KitchenId, command.MealId, planLineId: null, command.Servings);
+        order.SetSponsor(command.SponsorSupplierId ?? meal.SponsorSupplierId);
         db.ProductionOrders.Add(order);
 
         decimal scale = Math.Ceiling((decimal)command.Servings / meal.YieldServings);

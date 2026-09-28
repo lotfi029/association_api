@@ -29,13 +29,28 @@ internal static class KitchenScopeGuard
     /// <summary>The WRITE-side gate, mirroring <c>WarehouseScopeGuard.EnsureWarehouseWritableAsync</c>.
     /// A staff member of the kitchen can always write to it regardless of
     /// <see cref="IKitchenContext.HasAllKitchens"/>; a non-staff caller needs
-    /// <see cref="IKitchenContext.CanOperateAllKitchens"/>, never <c>HasAllKitchens</c> alone.</summary>
+    /// <see cref="IKitchenContext.CanOperateAllKitchens"/>, never <c>HasAllKitchens</c> alone.
+    /// <para>
+    /// <b>FIX-1 (A8, SE N8):</b> after the scope check (404 first - an out-of-scope kitchen stays indistinguishable from a
+    /// missing one), an <b>inactive</b> kitchen refuses user writes with 409 <c>Kitchen.Inactive</c> (a closed season
+    /// deactivated it - activate a new season first). <paramref name="allowInactive"/> is the prompt's
+    /// <c>EnsureKitchenManageableAsync</c>: scope only, for the season handlers that must work on an inactive kitchen
+    /// (create/update, activate, close, season sponsors). Kept as a parameter of this gate rather than a new method so
+    /// AMS0002's gate-name list stays unchanged. Inbox handlers, jobs and <c>SetKitchenActive</c> never call this guard.
+    /// </para></summary>
     public static async Task<Result> EnsureKitchenWritableAsync(
-        KitchenDbContext db, IKitchenContext kitchenContext, Guid kitchenId, CancellationToken ct)
+        KitchenDbContext db, IKitchenContext kitchenContext, Guid kitchenId, CancellationToken ct, bool allowInactive = false)
     {
         bool canWriteThere = kitchenContext.StaffedKitchenIds.Contains(kitchenId) || kitchenContext.CanOperateAllKitchens;
-        bool writable = canWriteThere && await db.Kitchens.AnyAsync(k => k.Id == kitchenId, ct);
+        bool? active = canWriteThere
+            ? await db.Kitchens.Where(k => k.Id == kitchenId).Select(k => (bool?)k.IsActive).FirstOrDefaultAsync(ct)
+            : null;
 
-        return writable ? Result.Success() : Result.Failure(KitchenErrors.NotFound);
+        if (active is null)
+        {
+            return Result.Failure(KitchenErrors.NotFound);
+        }
+
+        return active.Value || allowInactive ? Result.Success() : Result.Failure(KitchenErrors.Inactive);
     }
 }

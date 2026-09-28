@@ -46,7 +46,7 @@ internal sealed class GetMealDistributionsHandler(KitchenDbContext db, IKitchenC
     }
 }
 
-internal sealed class GetMealDistributionHandler(KitchenDbContext db, IKitchenContext kitchenContext)
+internal sealed class GetMealDistributionHandler(KitchenDbContext db, IKitchenContext kitchenContext, Suppliers.Contracts.ISupplierDirectory suppliers)
     : IQueryHandler<GetMealDistributionQuery, MealDistributionDetail>
 {
     public async Task<Result<MealDistributionDetail>> HandleAsync(GetMealDistributionQuery query, CancellationToken ct = default)
@@ -65,8 +65,33 @@ internal sealed class GetMealDistributionHandler(KitchenDbContext db, IKitchenCo
 
         List<MealDistributionLineDetail> lines = await db.MealDistributionLines
             .Where(l => l.DistributionId == distribution.Id)
-            .Select(l => new MealDistributionLineDetail(l.Id, l.MealId, l.Qty, l.BeneficiaryId))
+            .Select(l => new MealDistributionLineDetail(l.Id, l.MealId, l.Qty, l.BeneficiaryId, null))
             .ToListAsync(ct);
+
+        // KS-A2 (P2): the sponsor(s) of the batches each line drew from (after confirm), else the meal's.
+        Guid[] lineIds = [.. lines.Select(l => l.Id)];
+        var allocated = await db.MealDistributionAllocations
+            .Where(a => lineIds.Contains(a.LineId))
+            .Join(db.MealBatches, a => a.MealBatchId, b => b.Id, (a, b) => new { a.LineId, b.SponsorSupplierId })
+            .ToListAsync(ct);
+        Guid[] mealIds = [.. lines.Select(l => l.MealId).Distinct()];
+        Dictionary<Guid, Guid?> mealSponsors = await db.Meals.Where(m => mealIds.Contains(m.Id)).Select(m => new { m.Id, m.SponsorSupplierId }).ToDictionaryAsync(m => m.Id, m => m.SponsorSupplierId, ct);
+        Dictionary<Guid, string> names = await Features.Meals.Sponsors.NamesAsync(
+            suppliers, [.. allocated.Select(a => a.SponsorSupplierId), .. mealSponsors.Values], ct);
+        lines =
+        [
+            .. lines.Select(l =>
+            {
+                List<Guid?> sponsors = [.. allocated.Where(a => a.LineId == l.Id).Select(a => a.SponsorSupplierId).Distinct()];
+                if (sponsors.Count == 0)
+                {
+                    sponsors = [mealSponsors.GetValueOrDefault(l.MealId)];
+                }
+
+                string joined = string.Join("، ", sponsors.Select(s => Features.Meals.Sponsors.Name(names, s)).Where(n => n is not null));
+                return l with { SponsorNameAr = joined.Length == 0 ? null : joined };
+            }),
+        ];
 
         return Result.Success(new MealDistributionDetail(
             distribution.Id, distribution.Number, distribution.KitchenId, distribution.Date, distribution.Mode.ToString(),

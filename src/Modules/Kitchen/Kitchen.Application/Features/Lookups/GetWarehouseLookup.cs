@@ -13,9 +13,10 @@ internal sealed class GetWarehouseLookupHandler(IWarehouseDirectory warehouseDir
 {
     public async Task<Result<IReadOnlyList<WarehouseLookupItem>>> HandleAsync(GetWarehouseLookupQuery query, CancellationToken ct = default)
     {
-        IReadOnlyList<WarehouseRef> warehouses = await warehouseDirectory.GetAllAsync(ct);
+        // KS-A1 (S2): Main by default; kind=Kitchen lists the kitchen stores.
+        IReadOnlyList<WarehouseRef> warehouses = await warehouseDirectory.GetAllAsync(query.Kind, ct);
 
-        List<WarehouseLookupItem> items = [.. warehouses.Select(w => new WarehouseLookupItem(w.Id, w.Code, w.NameAr, w.IsActive))];
+        List<WarehouseLookupItem> items = [.. warehouses.Select(w => new WarehouseLookupItem(w.Id, w.Code, w.NameAr, w.IsActive, w.KitchenId))];
 
         return Result.Success<IReadOnlyList<WarehouseLookupItem>>(items);
     }

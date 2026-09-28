@@ -26,7 +26,7 @@ internal sealed class GetStockHandler(InventoryDbContext db, IWarehouseContext w
     public async Task<Result<StockListPage>> HandleAsync(GetStockQuery query, CancellationToken ct = default)
     {
         IQueryable<Domain.Stock.Stock> stock = db.Stock.ApplyWarehouseScope(warehouseContext)
-            .ApplyWarehouseFilter(query.WarehouseId)
+            .ApplyWarehouseFilter(query.WarehouseId, db.Warehouses, query.Kind)
             .ApplySupplierFilter(db, query.SupplierId);
 
         // INV-FIX-2/C5(c): SupplierId/UnitValue come from the row's own batch - the join costs

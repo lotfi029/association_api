@@ -265,6 +265,12 @@
   <data name="Distribution.NoProof" xml:space="preserve">
     <value>لا يوجد إثبات استلام مرفق بإذن الصرف هذا.</value>
   </data>
+  <data name="Distribution.InsufficientStockFromSource" xml:space="preserve">
+    <value>الكمية المتاحة من هذا المصدر في هذا المخزن غير كافية.</value>
+  </data>
+  <data name="Distribution.OverrideBatchNotFromSource" xml:space="preserve">
+    <value>الدفعة المختارة ليست من المصدر المحدد للصرف.</value>
+  </data>
   <data name="Transfer.NotFound" xml:space="preserve">
     <value>لم يتم العثور على إذن التحويل.</value>
   </data>
@@ -611,7 +617,16 @@
     <value>لم يتم العثور على بند أمر الإنتاج.</value>
   </data>
   <data name="Production.NotDraft" xml:space="preserve">
-    <value>أمر الإنتاج هذا ليس مسودة؛ لا يمكن تعديله بعد الآن.</value>
+    <value>أمر الإنتاج هذا غير مفتوح؛ لا يمكن تعديله بعد الآن.</value>
+  </data>
+  <data name="Production.MaterialsNotReceived" xml:space="preserve">
+    <value>لم يُستلم طلب المواد بالكامل بعد.</value>
+  </data>
+  <data name="Production.NotRejected" xml:space="preserve">
+    <value>لا توجد أوامر رُفضت موادها أو تنتظر المواد دون طلب.</value>
+  </data>
+  <data name="Production.NotAwaitingMaterials" xml:space="preserve">
+    <value>أمر الإنتاج هذا ليس بانتظار المواد.</value>
   </data>
   <data name="Production.NoItems" xml:space="preserve">
     <value>يجب أن يحتوي أمر الإنتاج على بند واحد على الأقل قبل التنفيذ.</value>
@@ -661,6 +676,9 @@
   <data name="Plan.NotFound" xml:space="preserve">
     <value>لم يتم العثور على خطة الإنتاج.</value>
   </data>
+  <data name="Plan.Closed" xml:space="preserve">
+    <value>هذه الخطة مغلقة.</value>
+  </data>
   <data name="Plan.LineNotFound" xml:space="preserve">
     <value>لم يتم العثور على بند خطة الإنتاج.</value>
   </data>
@@ -681,5 +699,140 @@
   </data>
   <data name="Plan.ShortageRequestExists" xml:space="preserve">
     <value>يوجد بالفعل طلب نقص مفتوح لهذه الخطة؛ يجب إلغاؤه قبل توليد طلب آخر.</value>
+  </data>
+  <data name="Warehouse.KitchenLinkLocked" xml:space="preserve">
+    <value>لا يمكن تغيير ربط المخزن بالمطبخ إلا إذا لم يكن فيه رصيد ولا مستندات مفتوحة.</value>
+  </data>
+  <data name="Warehouse.KitchenNotFound" xml:space="preserve">
+    <value>المطبخ غير موجود أو غير نشط.</value>
+  </data>
+  <data name="Warehouse.ManagedFromOtherModule" xml:space="preserve">
+    <value>يُدار مخزن المطبخ هذا من {0}؛ لا يمكن تنفيذ هذه العملية من هنا.</value>
+  </data>
+  <data name="Module.Kitchen" xml:space="preserve">
+    <value>وحدة المطبخ</value>
+  </data>
+  <data name="Module.Inventory" xml:space="preserve">
+    <value>وحدة المخازن</value>
+  </data>
+  <data name="Distribution.WarehouseIsKitchenStore" xml:space="preserve">
+    <value>لا يمكن استخدام مخزن مطبخ في صرف المستفيدين.</value>
+  </data>
+  <data name="KitchenIssue.WarehouseNotKitchenStore" xml:space="preserve">
+    <value>لهذا المطبخ مخزن خاص به؛ يجب الصرف من مخزن المطبخ.</value>
+  </data>
+  <data name="PurchaseOrder.NotFound" xml:space="preserve">
+    <value>أمر الشراء غير موجود.</value>
+  </data>
+  <data name="PurchaseOrder.LineNotFound" xml:space="preserve">
+    <value>بند أمر الشراء غير موجود.</value>
+  </data>
+  <data name="PurchaseOrder.NotEditable" xml:space="preserve">
+    <value>لم يعد من الممكن تعديل أمر الشراء هذا.</value>
+  </data>
+  <data name="PurchaseOrder.SupplierRequired" xml:space="preserve">
+    <value>اختر المورّد قبل إرسال أمر الشراء.</value>
+  </data>
+  <data name="PurchaseOrder.HasReceipts" xml:space="preserve">
+    <value>لا يمكن إلغاء أمر شراء له استلامات.</value>
+  </data>
+  <data name="PurchaseOrder.NoLines" xml:space="preserve">
+    <value>يجب أن يحتوي أمر الشراء على بند واحد على الأقل قبل إرساله.</value>
+  </data>
+  <data name="PurchaseOrder.DuplicateProduct" xml:space="preserve">
+    <value>هذا الصنف موجود بالفعل في أمر الشراء.</value>
+  </data>
+  <data name="PurchaseOrder.ProductNotFound" xml:space="preserve">
+    <value>الصنف غير موجود.</value>
+  </data>
+  <data name="PurchaseOrder.SupplierNotFound" xml:space="preserve">
+    <value>المورّد غير موجود أو غير نشط.</value>
+  </data>
+  <data name="Receipt.PurchaseOrderMismatch" xml:space="preserve">
+    <value>أمر الشراء غير مفتوح للاستلام، أو يختلف مخزنه أو مورّده عن الاستلام.</value>
+  </data>
+  <data name="Meal.SponsorNotFound" xml:space="preserve">
+    <value>الراعي غير موجود أو غير نشط.</value>
+  </data>
+  <data name="Production.NotAwaitingPurchase" xml:space="preserve">
+    <value>أمر الإنتاج هذا ليس بانتظار الشراء.</value>
+  </data>
+  <data name="Production.StoreRequired" xml:space="preserve">
+    <value>اختر مخزن المطبخ الذي يتم الشراء له.</value>
+  </data>
+  <data name="Production.MaterialsStillMissing" xml:space="preserve">
+    <value>ما زالت بعض المكوّنات غير متوفرة في المطبخ ومخزنه.</value>
+  </data>
+  <data name="Season.NotFound" xml:space="preserve">
+    <value>الموسم غير موجود.</value>
+  </data>
+  <data name="Season.NoActiveSeason" xml:space="preserve">
+    <value>لا يوجد موسم نشط لهذا المطبخ؛ أنشئ موسمًا أو فعّله أولًا.</value>
+  </data>
+  <data name="Season.AlreadyActive" xml:space="preserve">
+    <value>يوجد موسم نشط بالفعل لهذا المطبخ.</value>
+  </data>
+  <data name="Season.Closed" xml:space="preserve">
+    <value>هذا الموسم مغلق.</value>
+  </data>
+  <data name="Season.NotActive" xml:space="preserve">
+    <value>هذا الموسم ليس نشطًا.</value>
+  </data>
+  <data name="Season.NotPlanned" xml:space="preserve">
+    <value>لا يمكن تعديل إلا الموسم المخطط.</value>
+  </data>
+  <data name="Season.InvalidDates" xml:space="preserve">
+    <value>يجب أن يكون تاريخ النهاية في تاريخ البداية أو بعده.</value>
+  </data>
+  <data name="Season.CloseBlocked" xml:space="preserve">
+    <value>لا يمكن إغلاق الموسم قبل معالجة كل العوائق.</value>
+  </data>
+  <data name="Kitchen.HasActiveSeason" xml:space="preserve">
+    <value>للمطبخ موسم نشط؛ أغلق الموسم بدلًا من إيقاف المطبخ.</value>
+  </data>
+  <data name="Report.LiveNotPermitted" xml:space="preserve">
+    <value>إعادة حساب تقرير موسم مُجمَّد متاحة للمسؤول فقط.</value>
+  </data>
+  <data name="Report.UnknownSection" xml:space="preserve">
+    <value>قسم التقرير غير معروف.</value>
+  </data>
+  <data name="Season.SponsorExists" xml:space="preserve">
+    <value>هذا الداعم مسجَّل بالفعل لهذا الموسم بنفس الدور.</value>
+  </data>
+  <data name="Season.SponsorNotFound" xml:space="preserve">
+    <value>داعم الموسم غير موجود.</value>
+  </data>
+  <data name="Season.SponsorNotInReport" xml:space="preserve">
+    <value>هذا المورّد لا يظهر في تقرير الموسم.</value>
+  </data>
+  <data name="Kitchen.Inactive" xml:space="preserve">
+    <value>المطبخ غير نشط — فعّل موسماً جديداً أولاً.</value>
+  </data>
+  <data name="PurchaseOrder.NotPartiallyReceived" xml:space="preserve">
+    <value>لا يمكن إغلاق أمر الشراء بالكمية المستلمة إلا إذا كان مستلماً جزئياً.</value>
+  </data>
+  <data name="PurchaseOrder.HasDraftReceipts" xml:space="preserve">
+    <value>يوجد إذن استلام مسودة مرتبط بأمر الشراء هذا؛ أكّده أو ألغِه أولاً.</value>
+  </data>
+  <data name="PurchaseOrder.ClosedShortLocked" xml:space="preserve">
+    <value>أُغلق أمر الشراء بالكمية المستلمة؛ لا يمكن إلغاء إيصالاته بعد الآن.</value>
+  </data>
+  <data name="PurchaseOrder.KitchenRaisedWarehouseLocked" xml:space="preserve">
+    <value>أمر الشراء الذي أنشأه المطبخ لا يمكن نقله إلى مخزن آخر.</value>
+  </data>
+  <data name="Distribution.OverrideBatchNotInWarehouse" xml:space="preserve">
+    <value>التشغيلة المختارة ليست في مخزن الصرف (أو منتهية)؛ اختر التشغيلة من جديد.</value>
+  </data>
+  <data name="Distribution.OverrideBatchInsufficient" xml:space="preserve">
+    <value>لم يعد في التشغيلة المختارة ما يكفي لسطورها؛ خفّض الكمية أو اختر تشغيلة أخرى.</value>
+  </data>
+  <data name="Costing.NoServings" xml:space="preserve">
+    <value>لا توجد وجبات في هذه الدفعة، فلا يمكن حساب تكلفة الوجبة الواحدة.</value>
+  </data>
+  <data name="Costing.OrderCancelled" xml:space="preserve">
+    <value>لا يمكن تعديل تكلفة دفعة أمر إنتاج ملغى.</value>
+  </data>
+  <data name="Costing.SeasonClosed" xml:space="preserve">
+    <value>موسم أمر الإنتاج مغلق؛ لا يمكن تعديل تكلفة الدفعة بعد الآن.</value>
   </data>
 </root>

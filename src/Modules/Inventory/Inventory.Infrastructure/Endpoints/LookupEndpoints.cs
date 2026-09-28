@@ -5,6 +5,7 @@ using BuildingBlocks.Web.Results;
 using Inventory.Contracts;
 using Inventory.Contracts.ContributionKinds;
 using Inventory.Contracts.Lookups;
+using Kitchen.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -39,6 +40,6 @@ internal sealed class LookupEndpoints : IEndpoint
             return result.Match(
                 summaries => Results.Ok(summaries.Select(s => new ContributionKindLookupItem(s.Id, s.NameAr, s.IsActive)).ToList()),
                 r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.Receipts.View);
+        }).RequireAnyPermission(InventoryPermissions.Receipts.View, KitchenPermissions.Store.Operate);
     }
 }

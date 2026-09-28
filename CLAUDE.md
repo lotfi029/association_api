@@ -2988,6 +2988,389 @@ permission constants - the catalog stays at 153 and every role's claim count is 
   configuration does. No schema change landed in B1 itself (every new type is a read-only
   interface/handler/endpoint, no new migration).
 
+### KW corrections (plan release → materials → ready → produce), made while building it
+
+Run locally on `kw-a`, based on `origin/master` @ `81efed4` (`api-next` was deleted after PR #7).
+Full proofs in PROGRESS `## KW-A`.
+
+- **`ProductionReadinessService` lives in `Kitchen.Infrastructure`, not Application.**
+  `Kitchen.Application.csproj` has `<ProjectReference Include="..\Kitchen.Infrastructure\Kitchen.Infrastructure.csproj" />`,
+  and `Kitchen.Infrastructure.csproj` references only SharedKernel, BuildingBlocks,
+  BuildingBlocks.Web, Kitchen.Contracts, Kitchen.Domain, Inventory.Contracts and
+  Beneficiaries.Contracts - never Application. `MaterialsIssuedToKitchenHandler` (an integration
+  handler, which must live in Infrastructure - K0) is one of its callers, so the service sits beside
+  `KitchenStockEngine`.
+- **Flush-first is safe here (R4), with one visible difference.** Both refresh methods call
+  `SaveChangesAsync` before reading, inside the caller's decorator transaction.
+  `DomainEventDispatchDecorator` dispatches domain events once, after the handler returns;
+  `Outbox().Enqueue` stages one row that the first save inserts; the audit interceptor writes one row
+  per save per changed `IAuditable` entity. So outbox rows never duplicate (proved: 60/60 around a
+  receive), but an entity changed both before and after the flush gets two audit rows - accepted.
+- **"Stock covers" (R1), one definition.** Available = kitchen stock with `Quantity > 0` and expiry
+  null or on/after `OrganizationCalendar.Today` (Produce's definition), minus the summed lines of
+  Ready orders outside the group, compared per product with the group's summed `ActualQty`
+  (AwaitingMaterials + Ready orders). Groups = orders sharing a `MaterialRequestId`, oldest request
+  first (`CreatedAtUtc`, then id), the no-request group last; a group made Ready earlier in the same
+  pass is reserved for later groups.
+- **No-request rule.** A release with no shortfall still puts its orders in AwaitingMaterials with a
+  null request, then runs the readiness pass - Ready only if the kitchen already holds everything.
+  "No shortfall" can mean "covered by in-transit", and Ready would make produce fail.
+- **R2**: re-request takes `?planId=` as well as `?materialRequestId=` (exactly one, validator 400).
+  The planId form targets the plan's MaterialsRejected orders plus its AwaitingMaterials orders with a
+  null request - otherwise nothing ever re-requests for orders waiting on another delivery that
+  arrives short.
+- **R3**: release adopts the plan's existing Draft orders with a `PlanLineId` (left by the old
+  generate-orders): they get the same status and request as the new orders, and their lines are in
+  the shortfall. `Plan.NothingToGenerate` only when there are no new lines and no such Draft orders.
+- **KS-A P13 extends release and must keep R1, R2 and R3.**
+- **R5 (plan auto-close), as read here** (**changed by FIX-1 A5/D1: after Produce only** - after a Cancel the plan
+  stays Approved, its detail shows `CanClose`, and the manual Close closes it): `PlanCompletion.TryCloseAsync` runs after Produce and after
+  Cancel. The plan closes when it is Approved, every line has had an order, no order is open, and at
+  least one is Produced. A line whose orders were all cancelled counts as settled - R5's literal "every
+  line has a non-cancelled order" makes its own proof ("cancel the last open order → the plan closes")
+  impossible.
+- **R6**: after a 23505 on `IX_MaterialRequests_SourcePlanId_Live`, release and re-request return
+  `Plan.ShortageRequestExists` immediately - no further DB command on the aborted transaction.
+- **S1**: no automatic demotion. A Ready order whose produce fails on stock gets the existing
+  `Production.InsufficientStock` 409 and stays Ready.
+- **Plan outputs** are `OrderId`/`OrderNumber`/`OrderStatus` appended to `ProductionPlanLineDetail`
+  (the live order per line); the order list's status filter already existed.
+- **Extractions, no duplicated logic**: `PlanOrderFactory` and `ShortageRequestFactory` only BUILD
+  rows (the caller adds them under its own scope check, so neither needs an AMS0002 gate);
+  `PlanShortageCalculator` reads through `ApplyKitchenScope`.
+- **AMS0002 pragma list**: no handler-class pragma. Kitchen's non-handler-helper list gains
+  `ProductionReadinessService` (two per-method pragmas) - every caller has already passed its kitchen
+  scope check, or is the system-authored inbox handler / Inventory's org-wide reject.
+
+### DS corrections (distribution by supplier/donor source), made while building it
+
+Run locally on `kw-a`. Full proofs in PROGRESS `## DS-A`.
+
+- **One source rule, one place**: `DistributionSourceFilter` (Inventory.Application) filters
+  `ProductBatch` by `SupplierId` (`Supplier` → that id, `Association` → null, `Any` → no filter); the
+  caller joins it to `Stock`. Add-line FEFO and override, confirm's re-allocation, the header-change
+  re-allocation and the `available-stock` read all use it.
+- **`DistributionReallocator`** is confirm's INV-FIX-7/R2 block extracted unchanged (group by product,
+  split back across needs in encounter order, overridden lines left alone but subtracted). Confirm and
+  `UpdateDistributionHeader` both call it; a failure returns before any save, so the header stays as it
+  was (the decorator rolls back). It reads `Stock` through `ApplyWarehouseScope`, so it needs no AMS0002
+  pragma.
+- **Association stock exists only for untracked products** - a count on a tracked product adjusts a
+  specific batch (keeping its supplier); only an untracked product's count surplus goes to the one
+  unattributed implicit batch (INV-FIX-2).
+- **Supplier checks are validator rules** (400 field errors on `SupplierId`, an async rule through
+  `ISupplierDirectory` for existence + active), not a handler error code.
+
+### KS corrections (kitchen store, managed-from, staff dashboard, sponsor, availability, POs), made while building it
+
+Run locally on `kw-a`. Full proofs in PROGRESS `## KS-A1` / `## KS-A2`. D1-D8 accepted as written.
+
+- **A kitchen store is a warehouse with `KitchenId`** (D1): same stock engine, excluded from the main inventory by
+  default. Every multi-warehouse list/report/dashboard takes `?kind=Main|Kitchen|All` (default Main) through the
+  kind-aware `ApplyWarehouseFilter(warehouseId, db.Warehouses, kind)` overloads - an explicit `warehouseId` bypasses
+  `kind`, never the scope. The `kind` rule lives in separate small validators (`WarehouseKindValidators.cs`);
+  `ValidationDecorator` runs every `IValidator<T>` registered for a query.
+- **S5 transition rule**: a kitchen with at least one ACTIVE store issues only from its own store(s); a kitchen with
+  none keeps the old behaviour - a main warehouse only, never another kitchen's store.
+- **S7 access rule, one place (`WarehouseScopeGuard`)**. View: `ViewAllWarehouses`, or `ScopedWarehouseIds` = kept ∪
+  kitchen stores seen from the kitchen side (`Kitchen.Store.View` + the store's kitchen in the caller's kitchen scope,
+  `Kitchen.Kitchens.ViewAll` = every kitchen). Operate: main warehouses unchanged; a kitchen store has an INVENTORY
+  side (kept / `OperateAll`) allowed in modes `Inventory`/`Both`, and a KITCHEN side (`Kitchen.Store.Operate` + scope,
+  or `Kitchen.Kitchens.OperateAll`) allowed in `Kitchen`/`Both`. A caller on a blocked side → 403
+  `Warehouse.ManagedFromOtherModule` (names the managing module); on neither side → 404. The kitchen scope comes from
+  Kitchen's own `IKitchenContext` (sync, per request) - no new `IKitchenScopeReader`.
+- **`RequireAnyPermission(...)`** (BuildingBlocks.Web) is the S8 gate: "the inventory permission OR the kitchen-store
+  one"; AMS0001 accepts it (positive control run). The warehouse guard still does the real restriction.
+- **`SharedKernel.Error` gained `Args` and `Extensions`** (init-only, no new file). `ToProblem` localizes each arg as
+  its own resource key and formats it into the template, and merges `Extensions` into the ProblemDetails.
+- **Role grants for new permissions go through a new one-time marker step**, never a V1 list edit: V1 lists stay
+  frozen, and a fresh DB's dynamic V1 filters (KitchenManager: all Kitchen; InventoryManager: all Inventory) already
+  include them, so dev and fresh converge. `KitchenRoleSeeder.GrantOnceAsync` is the reusable step.
+- **AMS0002 lists**: Kitchen handler-class pragmas **4/8** (+ `GetEmployeeKitchensHandler` - the query names an
+  `EmployeeId`, but the scope is `KitchenStaffScope`: HR sees every kitchen, others their own (**FIX-1 A6:** "HR" means org-wide `HR.Employees.View`; a department-scoped Manager sees their departments' staff plus their own kitchens); only kitchen
+  assignments are returned, never the HR record). Inventory non-handler list + `WarehouseKitchenLink.IsLockedAsync`
+  (org-wide admin check on one named warehouse, from the unscoped Warehouses.Create/Update handlers). Hr non-handler
+  list + `LeaveDirectory.GetOnLeaveAsync` (org-wide directory for another module, like `EmployeeDirectory`).
+
+- **KS-A2 - P13 branch rule, one place (`PlanReleaseService`)**: plan release and the quick production request run
+  the SAME step (the service was extracted from KW's release; R1-R3 and R6 kept verbatim). Where KW created the
+  shortfall request, the shortfall is first checked against the kitchen's store (`KitchenAvailability`, P5/P6): any
+  line with `missing > 0` → no request, the orders go AwaitingPurchase with a PO id pre-assigned by Kitchen (stored on
+  the orders and the plan), and `KitchenPurchaseRequested` (missing quantities only) goes on the outbox - Inventory's
+  inbox handler creates the Draft PO with that id. Otherwise KW's behaviour. `request-materials` (P14) re-checks all
+  the plan's AwaitingPurchase orders together and uses the release's own closing step. **Superseded by SE-A2
+  (C6/F5): see `### SE corrections`** - the release now raises an Initial request for what the store has AND the PO
+  for what is missing; `request-materials` is only the manual fallback to the automatic top-up.
+- **`PlanReleaseService` is `new`-ed by its callers**, not registered: `AddModuleCqrs` registers handlers only.
+- **`KitchenAvailability` is the one availability computation** (endpoint, production request, release, P14):
+  in kitchen = non-expired `KitchenStock` on the date; in transit = Pending deliveries; in store / main inventory =
+  `IKitchenStoreStockReader` (which subtracts the kitchen's open requests' unissued remainder). `RecipeRequirement`
+  is the one scaling rule (ceil(servings ÷ yield) batches).
+- **A PO created from the kitchen appears asynchronously** (outbox → inbox after commit): the production request's
+  `purchaseOrderNumber` is null in its own response; `PurchaseOrderReceived` is published per linked receipt and moves
+  no kitchen status (D7).
+- **`PurchaseOrder` is on AMS0002's watched set** (positive control run). Inventory non-handler list +
+  `KitchenStoreStockReader.GetAsync` (availability totals for a kitchen-scoped caller), `PurchaseOrderDirectory.GetAsync`
+  (ids from kitchen-scoped orders), `PurchaseOrderReceiving.ApplyAsync` (callers passed the receipt warehouse guard;
+  the PO shares that warehouse), `KitchenPurchaseRequestedHandler` (system-authored inbox reaction). Kitchen
+  non-handler list + `KitchenProductionReader.CountAwaitingPurchaseAsync` (counts by PO ids the Inventory caller
+  already scoped). Handler-class counts unchanged (Kitchen 4/8, Inventory unchanged).
+
+### SE corrections (kitchen seasons, split release, reports), made while building it
+
+Run locally on `kw-a`. Full proofs in PROGRESS `## SE-A1` (then SE-A2, SE-A3). E1-E6 accepted as written.
+
+- **The stamping rule (E3), one place:** `KitchenDbContext.SaveChangesAsync` stamps every Added `ISeasonStamped` header
+  (plans, orders, requests, deliveries, write-offs, returns, meal batches, distributions, waste) with its kitchen's
+  Active season (`Kitchen.Infrastructure.Seasons.SeasonStamping`). The 409 is separate: a user-driven creation path
+  calls `SeasonGuard.RequireActiveAsync` right after its kitchen writable check (`Season.NoActiveSeason`). A new
+  creation path must add that call; a system path (inbox, job) never fails - it stamps or leaves null. Inventory
+  kitchen-store receipts/POs resolve theirs through `KitchenStoreSeason.ResolveAsync` + `IKitchenSeasonReader`.
+- **The close rule:** close only with an empty `SeasonCloseCheckBuilder` result (the same builder serves the
+  close-check endpoint - they can't disagree); close deactivates the kitchen and, via `KitchenSeasonClosed`, its
+  store(s); activate reactivates both (`KitchenSeasonActivated`). `KitchenStaff` is kept. **N8's "existing IsActive
+  guard" does not exist** - nothing checks `Kitchen.IsActive` on write; E3 is what blocks new documents after close.
+  (**FIX-1 A8:** it exists now - `EnsureKitchenWritableAsync` → 409 `Kitchen.Inactive`.)
+- **`Season` is on AMS0002's watched set** (positive control run). Kitchen non-handler list + `SeasonStamping`
+  (both methods: stamping rows the caller already scoped / the caller's own kitchen's season id),
+  `KitchenSeasonReader.GetAsync` (season names by ids for Inventory). Inventory non-handler list +
+  `KitchenStoreStockReader.GetCloseStateAsync` (close check for a kitchen-scoped caller). Handler counts unchanged.
+
+- **SE-A2 - the release rule (§3), one place (`PlanReleaseService`):** `toRequest` = required − (kitchen stock net
+  of Ready orders' reservation) − in transit; `fromStore` = min(toRequest, what the kitchen's store holds net of open
+  requests); `missing` = toRequest − fromStore. fromStore > 0 → an **Initial** request, Submitted; missing > 0 →
+  `KitchenPurchaseRequested` (missing only); status AwaitingPurchase if anything is missing, else AwaitingMaterials
+  (Ready via readiness when nothing is to wait for). Every target is linked to the Initial request. KW's R3 adoption,
+  the live-Initial reuse and R6 are unchanged. **The reservation deviation:** KW/KS counted kitchen stock gross, so a
+  plan released while another order was Ready (holding the same product) asked for too little and could never go
+  Ready - found live (KW11 re-run). Release availability and the re-request shortfall now net the reservation out.
+- **Orders wait on links, not a column:** `ProductionOrderRequests` replaced `ProductionOrders.MaterialRequestId`
+  (values copied and verified in the migration before the drop). Readiness: all ACTIVE links Issued/Closed, no Pending
+  delivery, no open PO (`IPurchaseOrderDirectory`), stock covers the plan group (oldest plan first, manual last, R1
+  reservation kept). An active link to a Rejected request → MaterialsRejected; a re-request supersedes that link.
+  `IX_MaterialRequests_SourcePlanId_Live` kept its name (every 23505 catch still matches) but is now (plan, purpose,
+  source PO), NULLS NOT DISTINCT.
+- **Top-up idempotency:** `PurchaseOrderReceivedHandler` (Kitchen inbox) acts only on `IsFullyReceived`; an existing
+  TopUp for the PO (any status) makes a replay a no-op; the live index allows one live TopUp per PO (a concurrent
+  duplicate → 23505 → outbox retry → no-op). Quantities = received, capped at what the waiting orders still need
+  (`TopUpService.StillNeededAsync`, shared with the `request-materials` fallback, which 409s while anything is missing).
+- **Status history (F6):** every `ProductionOrder` status change goes through its private `ChangeStatus`, which raises
+  `ProductionOrderStatusChanged`; `ProductionOrderStatusHistoryHandler` is the one writer (dispatched in commands and
+  inbox handlers alike). Readiness and top-up changes are `bySystem` (no employee). The table is insert-only (trigger).
+- **The `$` pitfall in migration patch scripts:** JavaScript `String.replace(a, "string")` turns `$$` into `$` -
+  a plpgsql `DO $$ … $$` block patched that way arrives broken (seen in SE-A2, caught by the idempotent script
+  failing and rolling back). Patch with a replacer function (`replace(a, () => b)`).
+- **AMS0002 lists (SE-A2):** Kitchen non-handler list + `TopUpService` (both methods: system top-up / already-scoped
+  fallback, reads only the orders' own kitchen) and `PurchaseOrderReceivedHandler` (system inbox reaction).
+  `ProductionReadinessService`'s existing pragmas cover its rewrite. Handler counts unchanged.
+
+- **SE-A3 - one estimate (E4):** `Inventory.Contracts.IUnitCostEstimator` is the only place a missing price is guessed
+  (catalogue preferred → highest listed → last confirmed receipt → none). R1, R2, Produce's F7 snapshot and PO lines all call it;
+  never compute a price elsewhere. Estimates are information - no journal, no required price.
+- **One builder per report:** `ProductionReportBuilder` (R1 order; the plan report and the CSV reuse it) and
+  `SeasonReportBuilder` (R2; the letter and the F9 snapshot reuse it). Both read kitchen data only through `ApplyKitchenScope`
+  and are `new`-ed by their handlers (Application scans handlers only).
+- **Freeze rule (F9):** the close handler writes `SeasonReportSnapshots` in the close transaction; a Closed season's report
+  and letters come from the snapshot; `?live=true` needs `Kitchen.Kitchens.OperateAll` (Admin - `ICurrentUser` has no roles).
+- **AMS0002 (SE-A3):** Inventory non-handler list + `UnitCostEstimator.EstimateAsync` (per-product price reference),
+  `SeasonInventoryReader` (both methods: a season's receipts/POs for a kitchen-scoped caller), `PurchaseOrderLines.ForAsync`
+  and `PurchaseOrderDirectory.GetReceiptsAsync` (one PO's receipts, the caller already holds the PO). No Kitchen or handler
+  pragma added.
+
+### MC corrections (meal costing, donation quotes, cost dashboard), made while building it
+
+> **Superseded by FIX-5 (2026-09-28)** - the price list, extras, standard costs, order extras, the dashboard and the whole
+> donation-quote service were removed (tables dropped, routes gone, `ISupplierWriter` deleted). Kept as the historical
+> record; see `### FIX-5 corrections` for what replaced them. Do not rebuild any of it from these bullets.
+
+Run locally on `kw-a`. Full proofs in PROGRESS `## MC-A1` / `## MC-A2`. C1-C6 accepted as written; **C6 is binding:
+every cost is shown per single meal first, per batch second.**
+
+- **The price source order, one place (`MealCostCalculator`):** the manual price list (`IngredientPrices`, the active row with
+  the latest `EffectiveFrom` ≤ the date) → the E4 estimate (`IUnitCostEstimator`, SE-A3 - reused, never copied) → none.
+  Flags Manual / Estimated / None (يدوي / تقديري / بلا سعر). Per meal = Σ QuantityPerYield ÷ YieldServings × price +
+  per-meal extras + per-batch extras ÷ YieldServings; N meals = N × per meal; the kitchen cooks ceil(N ÷ yield) batches.
+- **Snapshot rules:** `MealStandardCostWriter` is the one writer of `MealStandardCosts`; every price, recipe (add, quantity,
+  remove, meal yield) and extras handler calls `CostingSnapshots` after its own save. R1 4b compares against the latest
+  snapshot on or before the production date. A new creation path for any of those must call it too.
+- **Order extras (M4)** are prefilled in `PlanOrderFactory` and `CreateProductionOrder` (so every order path gets them) and are
+  editable while the order is open or ≤ 7 days after produce (`OrderExtrasRules`).
+
+- **MC-A2 - quote snapshot rule:** a quote's lines and totals are written from `MealCostCalculator` at save
+  (`QuoteSnapshot`); a Draft is re-snapshotted on edit (its lines replaced as a set), a Sent/Accepted/Converted quote never
+  changes. Expiry is computed on read (`EffectiveStatus`), never by a job.
+- **Accept is non-atomic across modules (C7), by design:** `ISupplierWriter.CreateDonorAsync` (Suppliers' own transaction,
+  matched on the phone's digits first - **corrected by FIX-2 B9/B10:** the normalised Egyptian phone, active suppliers only,
+  donor types first; "never a duplicate" holds only for the same normalised phone, and a phone-less walk-in with no exact
+  active name match is refused, not created) runs before the quote update; a failed quote update leaves a harmless donor that a
+  retry matches. Never try to wrap both in one transaction - they are two `DbContext`s.
+- **Convert constructs `CreateProductionRequestHandler`** directly so it joins the convert command's transaction (a DI-resolved
+  handler carries its own `DomainEventDispatchDecorator` transaction and would nest). The route needs BOTH
+  `Kitchen.DonationQuotes.Manage` and `Kitchen.Production.Create` (two `RequirePermission` calls = AND).
+- **The weighting (dashboard, C3):** actual per order = `EstimatedFullCost` (F7) + the order's extras; the running actual per
+  serving is Σ cost ÷ Σ servings produced (servings-weighted), never an average of per-order averages; the last 5 are shown
+  for the trend.
+- **Suppliers contract growth:** `ISupplierWriter` is the one write another module may make into Suppliers.
+
+### FIX corrections (KITCHEN-API-FIX: stuck states, money, hygiene), made while building it
+
+Run locally on `kw-a` from `docs/KITCHEN-API-FIX-PLAN.md` (the revised plan, R1-R17) and
+`docs/KITCHEN-API-CHAIN-CODE-REVIEW.md` (item definitions). Full proofs in PROGRESS `## FIX-1` (then FIX-2, FIX-3).
+
+- **One free-stock rule (A4): `Kitchen.Infrastructure.Production.KitchenFreeStock`.** Kitchen stock with `Quantity > 0`
+  and expiry null or on/after **`asOf`**, minus the lines of Ready orders outside `excludeOrderIds`, floored at 0.
+  **FIX-4 (M2) replaces the "always today" of FIX-1/R2:** `asOf = KitchenFreeStock.AsOfFor(today, planDate)` =
+  **max(today, plan date)** for a plan's orders (a lot that expires before a future plan's date can't be produced on it),
+  today for manual orders. `PlanShortageCalculator` takes it from the plan (release, requirements read, generate-shortage,
+  both re-request forms); readiness per plan group (manual group: today); the top-up from its orders' plan;
+  `KitchenAvailability` uses ONE `asOf = max(date, today)` for kitchen and store stock. Never recompute kitchen stock
+  anywhere else.
+- **A Cancelled request is a Rejected one (A3)** everywhere readiness looks: its AwaitingMaterials orders become
+  MaterialsRejected (`CancelMaterialRequest` refreshes), and re-request supersedes links to Rejected or Cancelled
+  requests (the by-request form accepts either).
+- **Purchase orders (A1/A2/A7/C4):** `ClosedShort = 6` (not open, final; a receipt cancel against it → 409
+  `PurchaseOrder.ClosedShortLocked`, R1). Every PO progress change publishes `PurchaseOrderReceived`
+  (`PurchaseOrderReceiving.PublishReceivedAsync` - confirm, receipt cancel with `IsFullyReceived=false`, close-short with
+  `ClosedShort=true`); a cancelled kitchen PO publishes `PurchaseOrderCancelled`. Kitchen's `PurchaseOrderReceivedHandler`
+  refreshes readiness before **every** return. A linked receipt keeps its PO's warehouse and supplier (header 409, and
+  confirm re-checks the PO is Sent/PartiallyReceived); a kitchen-raised PO (`Source != Manual`) keeps its warehouse.
+- **Plan completion (A5/D1):** auto-close only after Produce; after a Cancel the plan detail's `CanClose` + the manual
+  Close (which also cancels the plan's Draft/Submitted requests and returns its open PO ids - not cancelled across
+  modules; the season close check still lists them, rev R3). With open orders Close behaves as before.
+- **Inactive kitchen (A8, N8):** `EnsureKitchenWritableAsync` → 409 `Kitchen.Inactive` after the 404 scope check.
+  The prompt's `EnsureKitchenManageableAsync` is `EnsureKitchenWritableAsync(..., allowInactive: true)` - kept on the
+  same gate name so AMS0002's gate list is unchanged; only the season handlers (create/update, activate, close,
+  sponsors) pass it. Inbox handlers, jobs and `SetKitchenActive` never call the guard. `GenerateProductionOrders` and
+  Produce now call `SeasonGuard`.
+- **Readiness lock (C7, rev R5):** `KitchenReadinessLock.KeyFor(kitchenId)` (tag `0x4B52` "KR", the kitchen id's random
+  tail - built like `BeneficiaryNeedLock`) through `AdvisoryLock.AcquireXactAsync`, first thing in
+  `RefreshForKitchenAsync` (before its flush) and in `PlanCompletion`; re-entrant in one transaction. 40P01 was already
+  mapped to 409 by `GlobalExceptionHandler` (INV-FIX-7/R8).
+- **Staff scope (A6):** `KitchenStaffScope.ResolveAsync` - org-wide only for `Kitchens.ViewAll` or org-wide
+  `HR.Employees.View` (`!IEmployeeContext.IsScopeLimitedFor`); a department-scoped holder sees the staff rows of employees
+  in `ManagedDepartmentIds` (+ self) plus the rows of their own staffed kitchens (`IEmployeeDirectory.GetIdsInDepartmentsAsync`,
+  new, reads `UserManager.Users`). Same rule for by-employee.
+- **AMS0002 (FIX-1):** no handler-class pragma added (Kitchen stays 4/8; the `GetEmployeeKitchensHandler` note updated).
+  Kitchen non-handler list + `KitchenFreeStock.ReadAsync` (one free-stock rule; every caller already scope-checked the
+  kitchen or is the system readiness/inbox pass) and `PurchaseOrderCancelledHandler.HandleAsync` (system-authored inbox
+  reaction). Inventory's `PurchaseOrderReceiving` pragma now closes after `ApplyAsync` (the new helpers read no watched set).
+- **PO money is per order and per valued quantity (FIX-2 B1/B2):** R1 §5, the plan report and the costing dashboard read the
+  order's share of its purchase order from `ProductionOrderPurchaseShares` (written at release by
+  `ProductionOrderPurchaseShare.Split`: pro-rata by the order's requirement, remainder on the last order; the FIX2Costing
+  migration backfilled with the same rule). Budgeted = ordered × estimate; actual = **valued** received qty × actual unit
+  value (`PurchaseOrderLineRef.ValuedReceivedQuantity`); variance = valued received qty × (actual − estimate) - never
+  ordered × estimate against received × actual. A closed or cancelled PO needs no more money.
+- **Frozen per-product estimates (B3):** Produce writes `EstimatedUnitValue`/`EstimateSource` on every unvalued
+  consumption row and `UnpricedCount` on the order; R1 lines and 4b read them for produced orders (live E4 only for open
+  orders and pre-FIX-2 produced orders, where `UnpricedCount` is null).
+- **(Superseded by FIX-5 - removed.) Standard at the production date (B6):** `Features/Costing/MealStandardAt` - the snapshot, unless an active price took
+  effect after it and on/before the date (then the live calculator at the date). R1 4b and the dashboard use it; the
+  dashboard caches per (meal, date).
+- **(Superseded by FIX-5 - removed.) Prices (B7):** one active row per (product, kitchen, date) - `UX_IngredientPrices_Active`, NULLS NOT DISTINCT
+  (PostgreSQL 15+); a correction is a new row, `PUT` changes notes and the active flag only.
+- **E4 (B8):** active suppliers only, unit value > 0, receipts by SQL `DISTINCT ON (product, supplier)` - receipts with no
+  supplier are not a price source.
+- **(Superseded by FIX-5 - removed.) Quote accept (B11):** needs a kitchen (the quote's or `kitchenId`) and stamps its Active season, checked before the
+  donor is written; R2 and the dashboard ignore quotes with no season.
+- **Cost visibility (D2, rev R13):** `Features/Reports/CostVisibility` redacts on read (never a stored snapshot): money,
+  cost and R1 4b need `Kitchen.Costing.View`; R1 4c and R2 quotes need `Kitchen.DonationQuotes.View` (FIX-5: only
+  `Kitchen.Costing.View` is left - it also hides the new `MealCost`, the plan rows' batch money and live R2's used money). Applied to R1
+  (order, plan, CSV), R2 (season, sponsor, letters), order detail `TotalCost`, meal batches `UnitCost`, delivery lines
+  `UnitValue`, the K10 cost report `TotalCost`, season sponsors `PledgedAmount`. A new read with a money field must call it.
+- **CSV (B5):** a text cell starting with `= + - @` tab or CR gets a leading apostrophe; numbers are left alone.
+- **AMS0002 (FIX-2):** no new pragma; `UnitCostEstimator.EstimateAsync`'s existing per-method pragma covers its new SQL.
+- **DS stock is today's stock (FIX-3 C1/C2):** the distribution sources and `available-stock` reads leave out batches
+  expired as of `OrganizationCalendar.Today`; a header warehouse change re-checks every overridden line's batch against
+  the new warehouse: not there or expired → 409 `Distribution.OverrideBatchNotInWarehouse`; there and in date but short
+  (another document drew it down) → 409 `Distribution.OverrideBatchInsufficient` (FIX-3 follow-up - two causes, two codes).
+- **Store link lock (C3):** `WarehouseKitchenLink.IsLockedAsync` also counts Draft/Sent/PartiallyReceived purchase orders.
+- **Supplier lookup (C8, rev R14):** `GET /api/suppliers/lookup?search&ids&type&activeOnly` →
+  `SupplierLookupItem(Id, NameAr, SupplierType, IsActive)`, gated `RequireAnyPermission(Suppliers.View, Kitchen.Store.View)`.
+  `GET /api/suppliers` is `Suppliers.View` only again - KitchenManager and Cook lose it; every kitchen supplier/donor
+  picker must use `/lookup`. Ids-mode resolves inactive rows; search-mode honours `activeOnly` (default true).
+- **`SESplitRelease.Down()` throws** `NotSupportedException` - roll back by restoring the pre-SE-A2 backup
+  (`docs/KITCHEN-DEPLOY.md`).
+- **No N+1 in the four reads (C10, rev R15):** the plan report computes each row with `ProductionReportMath` (the same
+  `Cost`/`Money` functions the single-order R1 builder uses) over set-based loads - a plan row always equals its
+  order's single report (suite `se3`, produced and open orders). Both pass the same product list (order lines ∪
+  consumption) - keep it that way, the equality rests on identical inputs, not on totals happening to match. Batched helpers: `IKitchenRequestReader.CountOpenAsync`,
+  `PurchaseOrderLines.ForManyAsync`/`IPurchaseOrderDirectory.GetLinesManyAsync`, `MealCostCalculator.StandardManyAsync`
+  (`StandardAsync` wraps it), `MealStandardCostWriter.MealCountByProductAsync`, `MealStandardAt.PrefetchAsync`. Add to
+  these, never a per-row call in a loop. Commands measured before → after: overview 48 → 26, plan report (3 orders)
+  192 → 30, R2 108 → 56, dashboard 1178 → 120 (responses byte-identical).
+- **Regression suite (C11/F3):** `node scripts/kproof/proofs/run.mjs [runner...]` - detects LOCAL/CLOUD, reads
+  credentials at runtime only, a fresh KPROOF fixture tag per run, pass/fail per proof. `AMS_API_URL` and `AMS_KPROOF_DB`
+  point it at a copy (defaults: `:5280`, `ams_modular`). A proof that reads a kitchen-raised PO must first wait for it -
+  Inventory creates it from the outbox after the release commits. Run it before a kitchen merge;
+  add a proof to the matching runner when a fix lands. Deploy steps and checks: `docs/KITCHEN-DEPLOY.md` (F5).
+- **AMS0002 (FIX-3):** no handler-class pragma. Kitchen non-handler list + `KitchenRequestReader.CountOpenAsync`
+  (org-wide open-request counts for Inventory's kitchen-store overview, whose caller scoped the stores). Inventory's
+  `PurchaseOrderLines` pragma moved from `ForAsync` to `ForManyAsync` (`ForAsync` wraps it; same reasoning).
+- **A Draft receipt linked to a PO can always be got rid of (FIX-4 M1):** close-short → 409
+  `PurchaseOrder.HasDraftReceipts` while one is linked, and `CancelStockReceipt` accepts a Draft (Draft → Cancelled,
+  reason required, no stock or PO movement). Never leave a Draft that can't be confirmed, cancelled or re-pointed - it
+  locks its store's kitchen link (`WarehouseKitchenLink.IsLockedAsync`) for good.
+- **Every order on a PO has a share row (FIX-4 M3):** release writes one per target order and missing product, 0
+  included; `Split` clamps the remainder at 0 and takes any overshoot off the largest share. "No rows" means "the PO has
+  no shares at all" (pre-FIX-2 data, whole PO) - never "this order needs none of it". Readers load shares per PO and pass
+  `poHasShares` to `ProductionReportMath.Money`. `FIX4ZeroShares` backfilled the 0 rows (idempotent).
+- **Produce takes `KitchenReadinessLock` first (FIX-4 m2)**, before its `FOR UPDATE`; `CloseProductionPlan` refreshes
+  readiness for the kitchen after cancelling its requests (m1); an Approved plan is a season close-check blocker
+  (`ApprovedPlan` → `Close`, m3). A PO's `ReceivedAtUtc` (Received / ClosedShort) = the latest confirmed linked
+  receipt's ledger date (m10).
+- **The suite has a target guard (FIX-4 m8):** `lib.mjs` refuses to start unless `AMS_KPROOF_DB` matches
+  `^ams_modular(_\w+)?$` AND `AMS_KPROOF_CONFIRM` equals it - always pass `AMS_KPROOF_CONFIRM=ams_modular` for the dev
+  DB. A UAT/production copy is restored as `ams_modular_<name>`. `run.mjs` puts `Inventory.KitchenStoreManagedFrom`
+  back at the end (also on failure).
+- **Superseded by FIX-5:** review m5 (donor phone digits) and m6 (quote accept) - FIX-5 removes quotes and the donor
+  writer.
+
+### FIX-5 corrections (meal cost of a batch; the costing module removed), made while building it
+
+Run locally on `kw-a` from `docs/KITCHEN-MEAL-COST-PLAN.md` with the plan-review revisions V1-V12
+(`docs/KITCHEN-API-FIX4-FIX5-PLAN-REVIEW.md`). Full proofs in PROGRESS `## FIX-5`.
+
+- **Removed (owner decision):** MC-A1/A2's six tables (`IngredientPrices`, `MealCostExtras`, `MealStandardCosts`,
+  `ProductionOrderExtras`, `DonationQuotes`, `DonationQuoteLines`) and `kit.dq_number_seq` (`FIX5MealCost`, `Down()`
+  throws - restore the pre-FIX-5 dump); every price/extras/standard/costing-dashboard/donation-quote route; the old
+  `MealCostCalculator`, `MealStandardAt`, `MealStandardCostWriter`/`CostingSnapshots` hooks, `OrderExtrasFactory`, quote
+  handlers, `QuoteSnapshot`, `ISupplierWriter`/`SupplierWriter`; R1 4b/4c and R2's quote lines; the permissions
+  `Kitchen.DonationQuotes.View`/`Manage` (catalog 161, Kitchen `ExpectedCount` 49). kit = **31** tables.
+- **`Seed.CostingCleanupV1` (KitchenRoleSeeder):** the registry is in-memory and `RoleClaimSeeder` only adds, so a removed
+  permission name stays in the database. The one-time step deletes the two names from EVERY table that stores a
+  permission name - `hr.AspNetRoleClaims` (every role), `hr.AspNetUserClaims`, `hr.user_permission_overrides` (there is
+  no catalog table) - and logs the count per table (also in the marker's description). The V4 grant list no longer names
+  them (`SeedRoleAsync` throws on an unknown name). **Removing any other permission later needs the same kind of step.**
+- **One calculator: `Features/Costing/BatchMealCostCalculator`** (`new`-ed; `ComputeManyAsync` is set-based - never call
+  it per row in a loop). Produced (a meal batch exists): servings = `ProducedQty`, lines = the actual consumption (valued
+  rows × receipt value + unvalued rows × the estimate frozen at produce), so computed = `EstimatedFullCost` (V2); a
+  pre-FIX-2 produced order has no frozen estimates → today's E4, `EstimatesLive = true`. Every other status (Cancelled
+  too): planned `Servings` and the lines' `ActualQty` valued through the port on the FIX-4 cut-off (max(today, plan date);
+  today for manual orders - V5). Flags «فعلي» Actual / «تقديري» Estimate / «بلا سعر» None (a mixed produced line takes the
+  weakest). Per meal divides the unrounded values; the DTO rounds 4 dp quantities / 2 dp money.
+  `GET /api/production-orders/{id}/meal-cost` (`Kitchen.Costing.View`), R1's `MealCost` (CSV cost section too), the
+  plan report rows (`BatchMoney`, `MoneyPerMeal`, `BatchMoneyEdited`) and live R2 (an order's full cost = its used batch
+  money; `EditedBatches`) all use it. Frozen R2 snapshots are read as stored.
+- **The accounting seam: `Kitchen.Contracts.Costing.IIngredientValueSource`.** Today `ReceiptIngredientValueSource`
+  (Kitchen.Infrastructure - not Inventory as the plan text said: the lot values live on `kit.KitchenStock`): the weighted
+  average `UnitValue` of the kitchen's valued, in-date lots, else `IUnitCostEstimator`, else none. Registered with
+  `TryAddScoped` (V6): the accounting module registers its own implementation first and nothing else changes.
+- **The override (`PUT /api/production-orders/{id}/batch-money`, `Kitchen.Costing.Manage`):** 4 columns on
+  `ProductionOrders` (`BatchMoneyOverride` numeric(18,2) CHECK ≥ 0, note ≤ 500 - required with an amount, by, at);
+  `amount: null` clears it. Kitchen writable scope first (404 / 409 `Kitchen.Inactive`), then 409
+  `Costing.OrderCancelled`, then 409 `Costing.SeasonClosed` (the order's season). **It never changes
+  `ProductionOrder.TotalCost` or `MealBatch.UnitCost`** (V3 - those are the recorded actuals). One set before produce
+  stays after it; the response then says `overrideSetBeforeProduce` and always shows `computedBatchMoney` (V4). The audit
+  interceptor records every change (`ProductionOrder` is `IAuditable`).
+- **Redaction (V8):** `CostVisibility` is `Kitchen.Costing.View` only now; it nulls `MealCost` (and so the override's
+  author), the plan rows' `BatchMoney`/`MoneyPerMeal` and live R2's full cost. The Cook gets 403 on both meal-cost routes.
+- **AMS0002 (FIX-5):** no handler-class pragma. Kitchen non-handler list + `ReceiptIngredientValueSource.GetUnitValuesAsync`
+  (per-method: its only caller, the calculator, read the order through `ApplyKitchenScope` before asking for that order's
+  kitchen; one kitchen's lots only).
+- **Removed error codes** (resx ar + en deleted): `Costing.PriceInvalid/PriceNotFound/PriceDuplicate/PriceImmutable/
+  ExtraNotFound/ExtrasLocked`, `Quote.*` (10). **New:** `Costing.NoServings`, `Costing.OrderCancelled`,
+  `Costing.SeasonClosed`.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

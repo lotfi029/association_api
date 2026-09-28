@@ -31,14 +31,22 @@ internal sealed class GetInventoryDashboardHandler(
         DateOnly today = OrganizationCalendar.Today(timeProvider);
         DateOnly monthStart = new(today.Year, today.Month, 1);
 
-        IQueryable<Domain.Stock.Stock> stock = db.Stock.ApplyWarehouseScope(warehouseContext);
+        // KS-A1 (S3): the dashboard counts the main inventory by default (kind=Kitchen/All widens it).
+        IQueryable<Domain.Stock.Stock> stock = db.Stock.ApplyWarehouseScope(warehouseContext).ApplyWarehouseFilter(null, db.Warehouses, query.Kind);
+        IQueryable<Guid>? kindIds = WarehouseScopeExtensions.KindIds(null, query.Kind, db.Warehouses);
         decimal totalStockValue = await stock
             .Join(db.ProductBatches.AsNoTracking(), s => s.BatchId, b => b.Id, (s, b) => new { s.Quantity, b.UnitValue })
             .Where(x => x.UnitValue != null)
             .SumAsync(x => x.Quantity * x.UnitValue!.Value, ct);
 
-        int productsBelowMinimum = await db.ProductStockLevels.AsNoTracking()
-            .Where(l => warehouseContext.HasAllWarehouses || warehouseContext.KeptWarehouseIds.Contains(l.WarehouseId))
+        IQueryable<Domain.Products.ProductStockLevel> levels = db.ProductStockLevels.AsNoTracking()
+            .Where(l => warehouseContext.HasAllWarehouses || warehouseContext.ScopedWarehouseIds.Contains(l.WarehouseId));
+        if (kindIds is not null)
+        {
+            levels = levels.Where(l => kindIds.Contains(l.WarehouseId));
+        }
+
+        int productsBelowMinimum = await levels
             .Where(l => (stock.Where(s => s.ProductId == l.ProductId && s.WarehouseId == l.WarehouseId).Sum(s => (decimal?)s.Quantity) ?? 0) < l.MinimumQuantity)
             .CountAsync(ct);
 

@@ -6,6 +6,8 @@ using Inventory.Domain.Errors;
 using Inventory.Domain.Receiving;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
+using Inventory.Infrastructure.Seasons;
+using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 using Suppliers.Contracts;
@@ -25,7 +27,8 @@ internal sealed class UpdateStockReceiptHeaderValidator : AbstractValidator<Upda
     }
 }
 
-internal sealed class UpdateStockReceiptHeaderHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory supplierDirectory)
+internal sealed class UpdateStockReceiptHeaderHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory supplierDirectory, IKitchenSeasonReader seasons)
     : ICommandHandler<UpdateStockReceiptHeaderCommand>
 {
     public async Task<Result> HandleAsync(UpdateStockReceiptHeaderCommand command, CancellationToken ct = default)
@@ -45,6 +48,12 @@ internal sealed class UpdateStockReceiptHeaderHandler(InventoryDbContext db, IWa
         if (receipt.Status != Domain.Enums.ReceiptStatus.Draft)
         {
             return Result.Failure(ReceivingErrors.NotDraft);
+        }
+
+        // FIX-1 (A7): a receipt against a purchase order keeps the PO's warehouse and supplier.
+        if (receipt.PurchaseOrderId is not null && (command.WarehouseId != receipt.WarehouseId || command.SupplierId != receipt.SupplierId))
+        {
+            return Result.Failure(ReceivingErrors.PurchaseOrderMismatch);
         }
 
         // Moving a Draft to a different warehouse is itself a scope-sensitive change - the
@@ -82,6 +91,19 @@ internal sealed class UpdateStockReceiptHeaderHandler(InventoryDbContext db, IWa
         if (!kind.RoutesToInventory)
         {
             return Result.Failure(ReceivingErrors.KindDoesNotRouteToInventory);
+        }
+
+        // SE-A1 (N4): moving a Draft between warehouses re-derives its season (a kitchen store needs an
+        // Active one).
+        if (command.WarehouseId != receipt.WarehouseId)
+        {
+            Result<Guid?> season = await KitchenStoreSeason.ResolveAsync(db, seasons, command.WarehouseId, null, required: true, ct);
+            if (season.IsFailure)
+            {
+                return Result.Failure(season.Error);
+            }
+
+            receipt.StampSeason(season.Value);
         }
 
         receipt.UpdateHeader(command.SupplierId, command.WarehouseId, command.ContributionKindId, command.ReceiptDate, command.ReferenceNumber, command.Notes);

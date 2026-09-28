@@ -7,19 +7,21 @@ public sealed record StockReceiptItemDetail(
 
 public sealed record StockReceiptSummary(
     Guid Id, string ReceiptNumber, Guid SupplierId, Guid WarehouseId, Guid ContributionKindId, DateOnly ReceiptDate,
-    string? ReferenceNumber, string Status, Guid ReceivedByEmployeeId, string? Notes);
+    string? ReferenceNumber, string Status, Guid ReceivedByEmployeeId, string? Notes, Guid? PurchaseOrderId = null);
 
 public sealed record StockReceiptDetail(
     Guid Id, string ReceiptNumber, Guid SupplierId, Guid WarehouseId, Guid ContributionKindId, DateOnly ReceiptDate,
     string? ReferenceNumber, string Status, Guid ReceivedByEmployeeId, Guid? ConfirmedByEmployeeId,
-    Guid? CancelledByEmployeeId, string? CancelReason, string? Notes, IReadOnlyList<StockReceiptItemDetail> Items);
+    Guid? CancelledByEmployeeId, string? CancelReason, string? Notes, IReadOnlyList<StockReceiptItemDetail> Items, Guid? PurchaseOrderId = null,
+    Guid? SeasonId = null);
 
-public sealed record GetStockReceiptsQuery(Guid? WarehouseId, Guid? SupplierId, string? Status) : IQuery<IReadOnlyList<StockReceiptSummary>>;
+public sealed record GetStockReceiptsQuery(Guid? WarehouseId, Guid? SupplierId, string? Status, string? Kind = null) : IQuery<IReadOnlyList<StockReceiptSummary>>;
 
 public sealed record GetStockReceiptQuery(Guid Id) : IQuery<StockReceiptDetail>;
 
 public sealed record CreateStockReceiptCommand(
-    Guid SupplierId, Guid WarehouseId, Guid ContributionKindId, DateOnly ReceiptDate, string? ReferenceNumber, string? Notes) : ICommand<Guid>;
+    Guid SupplierId, Guid WarehouseId, Guid ContributionKindId, DateOnly ReceiptDate, string? ReferenceNumber, string? Notes,
+    Guid? PurchaseOrderId = null) : ICommand<Guid>;
 
 public sealed record UpdateStockReceiptHeaderCommand(
     Guid Id, Guid SupplierId, Guid WarehouseId, Guid ContributionKindId, DateOnly ReceiptDate, string? ReferenceNumber, string? Notes) : ICommand;

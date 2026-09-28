@@ -5,6 +5,7 @@ using Kitchen.Contracts.Requests;
 using Kitchen.Domain.Requests;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Seasons;
 using SharedKernel;
 
 namespace Kitchen.Application.Features.Requests;
@@ -25,6 +26,12 @@ internal sealed class CreateMaterialRequestHandler(KitchenDbContext db, IKitchen
         if (scopeResult.IsFailure)
         {
             return Result.Failure<Guid>(scopeResult.Error);
+        }
+
+        Result season = await SeasonGuard.RequireActiveAsync(db, command.KitchenId, ct);
+        if (season.IsFailure)
+        {
+            return Result.Failure<Guid>(season.Error);
         }
 
         string number = await DocumentNumbering.NextAsync(db, "kmr_number_seq", "KMR", 6, ct);

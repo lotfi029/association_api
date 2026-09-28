@@ -17,7 +17,7 @@ public sealed record GetConsumptionReportQuery(
     Guid? KitchenId, Guid? ProductId, DateOnly? FromDate, DateOnly? ToDate, int Page, int PageSize, bool Export) : IQuery<ConsumptionReportPage>;
 
 public sealed record ProductionCostReportRow(
-    Guid OrderId, string Number, Guid KitchenId, Guid MealId, DateOnly? ProductionDate, int Servings, decimal TotalCost, decimal ValuedQty, decimal UnvaluedQty);
+    Guid OrderId, string Number, Guid KitchenId, Guid MealId, DateOnly? ProductionDate, int Servings, decimal? TotalCost, decimal ValuedQty, decimal UnvaluedQty);
 
 public sealed record ProductionCostReportPage(IReadOnlyList<ProductionCostReportRow> Items, int TotalCount);
 
@@ -74,7 +74,7 @@ public sealed record GetMaterialReturnReportQuery(Guid? KitchenId, DateOnly? Fro
 /// no kitchen of its own; nothing here has that shape).</summary>
 public sealed record KitchenDashboard(
     int PendingDeliveries, int MealsExpiringSoon, int ExpiredMealsNotWrittenOff, int OpenRequests, int ExpiredRawMaterialLots,
-    IReadOnlyList<ExpiredMaterialQty> ExpiredRawMaterials);
+    IReadOnlyList<ExpiredMaterialQty> ExpiredRawMaterials, int ProductionOrdersReady = 0, int ProductionOrdersAwaitingMaterials = 0);
 
 /// <summary>KFIX-1/F9 - the review's own gap: the dashboard named a LOT count
 /// (<see cref="KitchenDashboard.ExpiredRawMaterialLots"/>) where R7 asked for quantities per
@@ -83,3 +83,14 @@ public sealed record KitchenDashboard(
 public sealed record ExpiredMaterialQty(Guid ProductId, decimal Quantity);
 
 public sealed record GetKitchenDashboardQuery(Guid? KitchenId) : IQuery<KitchenDashboard>;
+
+/// <summary>KS-A2 (P3): one sponsor (or «بدون راعٍ» - <see cref="SponsorSupplierId"/> null) over the
+/// produced orders in range: orders, servings produced, and the servings of those batches distributed
+/// and wasted (any date - they are the fate of the servings produced in range).</summary>
+public sealed record MealsBySponsorReportRow(
+    Guid? SponsorSupplierId, string SponsorNameAr, int OrdersProduced, decimal ServingsProduced, decimal ServingsDistributed, decimal ServingsWasted);
+
+public sealed record MealsBySponsorReportPage(IReadOnlyList<MealsBySponsorReportRow> Items, int TotalCount);
+
+public sealed record GetMealsBySponsorReportQuery(
+    Guid? KitchenId, DateOnly? FromDate, DateOnly? ToDate, int Page, int PageSize, bool Export) : IQuery<MealsBySponsorReportPage>;

@@ -4,11 +4,10 @@ using Kitchen.Contracts;
 using Kitchen.Contracts.Planning;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
-using Kitchen.Domain.Meals;
 using Kitchen.Domain.Planning;
-using Kitchen.Domain.Production;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Seasons;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -42,6 +41,13 @@ internal sealed class GenerateProductionOrdersHandler(KitchenDbContext db, IKitc
             return Result.Failure<IReadOnlyList<Guid>>(scope.Error);
         }
 
+        // FIX-1 (A8): generating orders creates documents - the kitchen needs an Active season (E3).
+        Result season = await SeasonGuard.RequireActiveAsync(db, plan.KitchenId, ct);
+        if (season.IsFailure)
+        {
+            return Result.Failure<IReadOnlyList<Guid>>(season.Error);
+        }
+
         if (plan.Status != ProductionPlanStatus.Approved)
         {
             return Result.Failure<IReadOnlyList<Guid>>(PlanErrors.NotApproved);
@@ -61,40 +67,17 @@ internal sealed class GenerateProductionOrdersHandler(KitchenDbContext db, IKitc
             return Result.Failure<IReadOnlyList<Guid>>(PlanErrors.NothingToGenerate);
         }
 
-        Guid[] mealIds = [.. toGenerate.Select(l => l.MealId).Distinct()];
-        Dictionary<Guid, Meal> meals = await db.Meals.Where(m => mealIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id, ct);
-        List<RecipeIngredient> ingredients = await db.RecipeIngredients.Where(i => mealIds.Contains(i.MealId) && i.IsActive).ToListAsync(ct);
-
-        List<Guid> createdOrderIds = [];
-        foreach (ProductionPlanLine line in toGenerate)
+        // KW-A: the creation loop lives in PlanOrderFactory (shared with release), unchanged.
+        Result<PlanOrderBatch> batch = await PlanOrderFactory.CreateAsync(db, plan, toGenerate, ct);
+        if (batch.IsFailure)
         {
-            if (!meals.TryGetValue(line.MealId, out Meal? meal))
-            {
-                return Result.Failure<IReadOnlyList<Guid>>(PlanErrors.MealNotFound);
-            }
-
-            // KFIX-1/F7: all-or-nothing across the batch, matching this handler's existing
-            // all-or-nothing shape for a missing meal - generating orders for a FUTURE cook
-            // against a deactivated recipe is rejected, the same reasoning as AddProductionPlanLine.
-            if (!meal.IsActive)
-            {
-                return Result.Failure<IReadOnlyList<Guid>>(ProductionErrors.MealInactive);
-            }
-
-            string number = await DocumentNumbering.NextAsync(db, "kpo_number_seq", "KPO", 6, ct);
-            var order = ProductionOrder.Create(number, plan.KitchenId, line.MealId, line.Id, line.PlannedServings);
-            db.ProductionOrders.Add(order);
-            createdOrderIds.Add(order.Id);
-
-            decimal scale = Math.Ceiling((decimal)line.PlannedServings / meal.YieldServings);
-            foreach (RecipeIngredient ingredient in ingredients.Where(i => i.MealId == line.MealId))
-            {
-                decimal plannedQty = scale * ingredient.QuantityPerYield;
-                db.ProductionOrderLines.Add(ProductionOrderLine.Create(order.Id, ingredient.ProductId, plannedQty));
-            }
+            return Result.Failure<IReadOnlyList<Guid>>(batch.Error);
         }
 
+        db.ProductionOrders.AddRange(batch.Value!.Orders);
+        db.ProductionOrderLines.AddRange(batch.Value.Lines);
+
         await db.SaveChangesAsync(ct);
-        return Result.Success<IReadOnlyList<Guid>>(createdOrderIds);
+        return Result.Success<IReadOnlyList<Guid>>([.. batch.Value.Orders.Select(o => o.Id)]);
     }
 }

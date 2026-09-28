@@ -253,6 +253,12 @@
   <data name="Distribution.NoProof" xml:space="preserve">
     <value>This distribution has no proof of receipt attached.</value>
   </data>
+  <data name="Distribution.InsufficientStockFromSource" xml:space="preserve">
+    <value>The quantity available from this source in this warehouse is not enough.</value>
+  </data>
+  <data name="Distribution.OverrideBatchNotFromSource" xml:space="preserve">
+    <value>The chosen batch is not from the distribution's source.</value>
+  </data>
   <data name="Transfer.NotFound" xml:space="preserve">
     <value>Stock transfer was not found.</value>
   </data>
@@ -599,7 +605,16 @@
     <value>Production order line was not found.</value>
   </data>
   <data name="Production.NotDraft" xml:space="preserve">
-    <value>This production order is not a draft; it can no longer be edited.</value>
+    <value>This production order is not open; it can no longer be changed.</value>
+  </data>
+  <data name="Production.MaterialsNotReceived" xml:space="preserve">
+    <value>The material request has not been fully received yet.</value>
+  </data>
+  <data name="Production.NotRejected" xml:space="preserve">
+    <value>There are no orders whose materials were rejected or that are waiting without a request.</value>
+  </data>
+  <data name="Production.NotAwaitingMaterials" xml:space="preserve">
+    <value>This production order is not awaiting materials.</value>
   </data>
   <data name="Production.NoItems" xml:space="preserve">
     <value>A production order needs at least one line before it can be produced.</value>
@@ -649,6 +664,9 @@
   <data name="Plan.NotFound" xml:space="preserve">
     <value>Production plan was not found.</value>
   </data>
+  <data name="Plan.Closed" xml:space="preserve">
+    <value>This plan is closed.</value>
+  </data>
   <data name="Plan.LineNotFound" xml:space="preserve">
     <value>Production plan line was not found.</value>
   </data>
@@ -669,5 +687,140 @@
   </data>
   <data name="Plan.ShortageRequestExists" xml:space="preserve">
     <value>This plan already has an open shortage request; cancel it before generating another.</value>
+  </data>
+  <data name="Warehouse.KitchenLinkLocked" xml:space="preserve">
+    <value>The kitchen link can change only while the warehouse has no stock and no open documents.</value>
+  </data>
+  <data name="Warehouse.KitchenNotFound" xml:space="preserve">
+    <value>Kitchen was not found or is inactive.</value>
+  </data>
+  <data name="Warehouse.ManagedFromOtherModule" xml:space="preserve">
+    <value>This kitchen store is managed from {0}; this action is not allowed here.</value>
+  </data>
+  <data name="Module.Kitchen" xml:space="preserve">
+    <value>the kitchen module</value>
+  </data>
+  <data name="Module.Inventory" xml:space="preserve">
+    <value>the inventory module</value>
+  </data>
+  <data name="Distribution.WarehouseIsKitchenStore" xml:space="preserve">
+    <value>A kitchen store cannot be used for beneficiary distributions.</value>
+  </data>
+  <data name="KitchenIssue.WarehouseNotKitchenStore" xml:space="preserve">
+    <value>This kitchen has its own store; issue from the kitchen's store.</value>
+  </data>
+  <data name="PurchaseOrder.NotFound" xml:space="preserve">
+    <value>Purchase order was not found.</value>
+  </data>
+  <data name="PurchaseOrder.LineNotFound" xml:space="preserve">
+    <value>Purchase order line was not found.</value>
+  </data>
+  <data name="PurchaseOrder.NotEditable" xml:space="preserve">
+    <value>This purchase order can no longer be changed.</value>
+  </data>
+  <data name="PurchaseOrder.SupplierRequired" xml:space="preserve">
+    <value>Choose a supplier before sending the purchase order.</value>
+  </data>
+  <data name="PurchaseOrder.HasReceipts" xml:space="preserve">
+    <value>A purchase order with receipts cannot be cancelled.</value>
+  </data>
+  <data name="PurchaseOrder.NoLines" xml:space="preserve">
+    <value>A purchase order needs at least one line before it is sent.</value>
+  </data>
+  <data name="PurchaseOrder.DuplicateProduct" xml:space="preserve">
+    <value>This product is already on the purchase order.</value>
+  </data>
+  <data name="PurchaseOrder.ProductNotFound" xml:space="preserve">
+    <value>Product was not found.</value>
+  </data>
+  <data name="PurchaseOrder.SupplierNotFound" xml:space="preserve">
+    <value>Supplier was not found or is inactive.</value>
+  </data>
+  <data name="Receipt.PurchaseOrderMismatch" xml:space="preserve">
+    <value>The purchase order is not open for receiving, or its warehouse or supplier differs.</value>
+  </data>
+  <data name="Meal.SponsorNotFound" xml:space="preserve">
+    <value>The sponsor was not found or is inactive.</value>
+  </data>
+  <data name="Production.NotAwaitingPurchase" xml:space="preserve">
+    <value>This production order is not waiting for a purchase.</value>
+  </data>
+  <data name="Production.StoreRequired" xml:space="preserve">
+    <value>Choose the kitchen store the purchase is for.</value>
+  </data>
+  <data name="Production.MaterialsStillMissing" xml:space="preserve">
+    <value>Some ingredients are still missing from the kitchen and its store.</value>
+  </data>
+  <data name="Season.NotFound" xml:space="preserve">
+    <value>Season was not found.</value>
+  </data>
+  <data name="Season.NoActiveSeason" xml:space="preserve">
+    <value>The kitchen has no active season; create or activate a season first.</value>
+  </data>
+  <data name="Season.AlreadyActive" xml:space="preserve">
+    <value>The kitchen already has an active season.</value>
+  </data>
+  <data name="Season.Closed" xml:space="preserve">
+    <value>This season is closed.</value>
+  </data>
+  <data name="Season.NotActive" xml:space="preserve">
+    <value>This season is not active.</value>
+  </data>
+  <data name="Season.NotPlanned" xml:space="preserve">
+    <value>Only a planned season can be edited.</value>
+  </data>
+  <data name="Season.InvalidDates" xml:space="preserve">
+    <value>The end date must be on or after the start date.</value>
+  </data>
+  <data name="Season.CloseBlocked" xml:space="preserve">
+    <value>The season cannot be closed until every blocker is resolved.</value>
+  </data>
+  <data name="Kitchen.HasActiveSeason" xml:space="preserve">
+    <value>The kitchen has an active season; close the season instead.</value>
+  </data>
+  <data name="Report.LiveNotPermitted" xml:space="preserve">
+    <value>Only the administrator can recompute a frozen season report.</value>
+  </data>
+  <data name="Report.UnknownSection" xml:space="preserve">
+    <value>Unknown report section.</value>
+  </data>
+  <data name="Season.SponsorExists" xml:space="preserve">
+    <value>This supporter is already declared for this season in this role.</value>
+  </data>
+  <data name="Season.SponsorNotFound" xml:space="preserve">
+    <value>The season supporter was not found.</value>
+  </data>
+  <data name="Season.SponsorNotInReport" xml:space="preserve">
+    <value>This supplier does not appear in the season report.</value>
+  </data>
+  <data name="Kitchen.Inactive" xml:space="preserve">
+    <value>The kitchen is inactive — activate a new season first.</value>
+  </data>
+  <data name="PurchaseOrder.NotPartiallyReceived" xml:space="preserve">
+    <value>Only a partially received purchase order can be closed short.</value>
+  </data>
+  <data name="PurchaseOrder.HasDraftReceipts" xml:space="preserve">
+    <value>A draft receipt is linked to this purchase order; confirm or cancel it first.</value>
+  </data>
+  <data name="PurchaseOrder.ClosedShortLocked" xml:space="preserve">
+    <value>The purchase order was closed short; its receipts can no longer be cancelled.</value>
+  </data>
+  <data name="PurchaseOrder.KitchenRaisedWarehouseLocked" xml:space="preserve">
+    <value>A purchase order raised by the kitchen cannot move to another warehouse.</value>
+  </data>
+  <data name="Distribution.OverrideBatchNotInWarehouse" xml:space="preserve">
+    <value>A chosen batch is not in the distribution's warehouse (or has expired); choose the batch again.</value>
+  </data>
+  <data name="Distribution.OverrideBatchInsufficient" xml:space="preserve">
+    <value>A chosen batch no longer holds enough for its lines; lower the quantity or choose another batch.</value>
+  </data>
+  <data name="Costing.NoServings" xml:space="preserve">
+    <value>The batch has no servings, so the cost of one meal cannot be computed.</value>
+  </data>
+  <data name="Costing.OrderCancelled" xml:space="preserve">
+    <value>The batch money of a cancelled production order cannot be edited.</value>
+  </data>
+  <data name="Costing.SeasonClosed" xml:space="preserve">
+    <value>The order's season is closed; its batch money can no longer be edited.</value>
   </data>
 </root>

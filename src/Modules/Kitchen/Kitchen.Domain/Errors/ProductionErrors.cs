@@ -6,7 +6,36 @@ internal static class ProductionErrors
 {
     public static readonly Error NotFound = Error.NotFound("Production.NotFound", "Production order was not found.");
     public static readonly Error LineNotFound = Error.NotFound("Production.LineNotFound", "Production order line was not found.");
-    public static readonly Error NotDraft = Error.Conflict("Production.NotDraft", "This production order is not a draft; it can no longer be edited.");
+    /// <summary>KW-A: the code is kept, the meaning widened - "the order is not open" (not Draft,
+    /// AwaitingMaterials, Ready or MaterialsRejected), or not in a state this action allows.</summary>
+    public static readonly Error NotDraft = Error.Conflict("Production.NotDraft", "This production order is not open; it can no longer be changed.");
+
+    /// <summary>KW-A (K7): produce is blocked until the order's materials are in.</summary>
+    public static readonly Error MaterialsNotReceived = Error.Conflict(
+        "Production.MaterialsNotReceived", "The material request has not been fully received yet.");
+
+    /// <summary>KW-A (K6): re-request needs MaterialsRejected orders, or orders waiting with no request.</summary>
+    public static readonly Error NotRejected = Error.Conflict(
+        "Production.NotRejected", "There are no orders whose materials were rejected or that are waiting without a request.");
+
+    /// <summary>KS-A2 (P14): request-materials is for an order waiting for its purchase only.</summary>
+    public static readonly Error NotAwaitingPurchase = Error.Conflict(
+        "Production.NotAwaitingPurchase", "This production order is not waiting for a purchase.");
+
+    /// <summary>KS-A2 (P13): the kitchen has several active stores - say which one buys.</summary>
+    public static readonly Error StoreRequired = Error.BadRequest(
+        "Production.StoreRequired", "Choose the kitchen store the purchase is for.");
+
+    /// <summary>KS-A2 (P14): something is still missing; the missing lines are in the problem's
+    /// <c>lines</c> member. The message is fixed text (resx); the numbers travel as data.</summary>
+    public static Error MaterialsStillMissing(IReadOnlyList<object> lines) =>
+        Error.Conflict("Production.MaterialsStillMissing", "Some ingredients are still missing from the kitchen and its store.")
+        with
+        { Extensions = new Dictionary<string, object?> { ["lines"] = lines } };
+
+    /// <summary>KW-A: a readiness transition on an order that is not AwaitingMaterials.</summary>
+    public static readonly Error NotAwaitingMaterials = Error.Conflict(
+        "Production.NotAwaitingMaterials", "This production order is not awaiting materials.");
     public static readonly Error NoItems = Error.Conflict("Production.NoItems", "A production order needs at least one line before it can be produced.");
 
     public static readonly Error MealNotFound = Error.BadRequest("Production.MealNotFound", "Meal was not found.");

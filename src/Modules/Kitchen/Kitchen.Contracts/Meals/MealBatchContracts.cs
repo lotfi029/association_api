@@ -6,7 +6,8 @@ namespace Kitchen.Contracts.Meals;
 /// first time; nothing before this session could list or read one.</summary>
 public sealed record MealBatchSummary(
     Guid Id, Guid KitchenId, Guid MealId, Guid ProductionOrderId, DateTime ProducedAtUtc, DateTime UseByUtc,
-    decimal ProducedQty, decimal RemainingQty, decimal? UnitCost, bool IsPartiallyValued, bool IsExpired);
+    decimal ProducedQty, decimal RemainingQty, decimal? UnitCost, bool IsPartiallyValued, bool IsExpired,
+    Guid? SponsorSupplierId = null, string? SponsorNameAr = null);
 
 /// <summary><paramref name="OnlyAvailable"/> defaults to <see langword="true"/> at the call site
 /// (the route's own query-parameter default) - <c>RemainingQty &gt; 0 AND UseByUtc &gt; now</c>.</summary>

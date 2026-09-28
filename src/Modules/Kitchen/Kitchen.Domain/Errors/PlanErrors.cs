@@ -10,6 +10,9 @@ internal static class PlanErrors
     public static readonly Error NotApproved = Error.Conflict("Plan.NotApproved", "This action requires the plan to be approved first.");
     public static readonly Error MealNotFound = Error.BadRequest("Plan.MealNotFound", "Meal was not found.");
 
+    /// <summary>KW-A (K4): a Closed plan cannot be released.</summary>
+    public static readonly Error Closed = Error.Conflict("Plan.Closed", "This plan is closed.");
+
     public static readonly Error NoShortages = Error.Conflict(
         "Plan.NoShortages", "This plan has no shortages against current kitchen stock; there is nothing to request.");
 

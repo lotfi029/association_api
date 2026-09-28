@@ -80,10 +80,10 @@ internal sealed class ProductionPlanEndpoints : IEndpoint
         }).RequirePermission(KitchenPermissions.Plans.Approve);
 
         plans.MapPut("/{id:guid}/close", async (
-            Guid id, ICommandHandler<CloseProductionPlanCommand> handler, CancellationToken ct) =>
+            Guid id, ICommandHandler<CloseProductionPlanCommand, ClosePlanResult> handler, CancellationToken ct) =>
         {
-            Result result = await handler.HandleAsync(new CloseProductionPlanCommand(id), ct);
-            return result.Match(Results.NoContent, r => r.ToProblem());
+            Result<ClosePlanResult> result = await handler.HandleAsync(new CloseProductionPlanCommand(id), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Plans.Approve);
 
         plans.MapPost("/{id:guid}/generate-request", async (
@@ -98,6 +98,15 @@ internal sealed class ProductionPlanEndpoints : IEndpoint
         {
             Result<IReadOnlyList<Guid>> result = await handler.HandleAsync(new GenerateProductionOrdersCommand(id), ct);
             return result.Match(orderIds => Results.Ok(new { orderIds }), r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Plans.Approve);
+
+        // KW-A (K4): release = approve (if Draft) + orders + submitted shortfall request, one step. KS-A2
+        // (P13): or a purchase order when something is missing from the kitchen store (?storeWarehouseId=).
+        plans.MapPost("/{id:guid}/release", async (
+            Guid id, Guid? storeWarehouseId, ICommandHandler<ReleaseProductionPlanCommand, ReleasePlanResult> handler, CancellationToken ct) =>
+        {
+            Result<ReleasePlanResult> result = await handler.HandleAsync(new ReleaseProductionPlanCommand(id, storeWarehouseId), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Plans.Approve);
     }
 

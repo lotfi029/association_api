@@ -42,6 +42,18 @@ internal sealed class StockReceipt : Entity, IAuditable
     public string? CancelReason { get; private set; }
     public string? Notes { get; private set; }
 
+    /// <summary>KS-A2 (P9): the purchase order this receipt delivers against (optional). On confirm its
+    /// lines count towards the PO's lines; on cancellation of a confirmed receipt they are reversed.</summary>
+    public Guid? PurchaseOrderId { get; private set; }
+
+    public void LinkPurchaseOrder(Guid? purchaseOrderId) => PurchaseOrderId = purchaseOrderId;
+
+    /// <summary>SE-A1 (N4): the kitchen's Active season when the receipt goes into a kitchen store (bare
+    /// Guid into <c>kit.Seasons</c>); null for a main warehouse.</summary>
+    public Guid? SeasonId { get; private set; }
+
+    public void StampSeason(Guid? seasonId) => SeasonId = seasonId;
+
     public static StockReceipt Create(
         string receiptNumber, Guid supplierId, Guid warehouseId, Guid contributionKindId, DateOnly receiptDate,
         string? referenceNumber, Guid receivedByEmployeeId, string? notes)

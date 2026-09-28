@@ -46,7 +46,7 @@ internal sealed class GetKitchenDeliveriesHandler(KitchenDbContext db, IKitchenC
     }
 }
 
-internal sealed class GetKitchenDeliveryHandler(KitchenDbContext db, IKitchenContext kitchenContext)
+internal sealed class GetKitchenDeliveryHandler(KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser)
     : IQueryHandler<GetKitchenDeliveryQuery, KitchenDeliveryDetail>
 {
     public async Task<Result<KitchenDeliveryDetail>> HandleAsync(GetKitchenDeliveryQuery query, CancellationToken ct = default)
@@ -67,6 +67,10 @@ internal sealed class GetKitchenDeliveryHandler(KitchenDbContext db, IKitchenCon
             .Where(l => l.DeliveryId == delivery.Id)
             .Select(l => new KitchenDeliveryLineDetail(l.Id, l.ProductId, l.SourceBatchId, l.BatchNumber, l.ExpiryDate, l.UnitValue, l.IssuedQty, l.ReceivedQty))
             .ToListAsync(ct);
+        if (!currentUser.HasPermission(KitchenPermissions.Costing.View))
+        {
+            lines = [.. lines.Select(l => l with { UnitValue = null })]; // FIX-2 (D2)
+        }
 
         return Result.Success(new KitchenDeliveryDetail(
             delivery.Id, delivery.Number, delivery.KitchenId, delivery.WarehouseId, delivery.SourceIssueNumber, delivery.RequestId,

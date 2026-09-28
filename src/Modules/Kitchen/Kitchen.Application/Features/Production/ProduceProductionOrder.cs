@@ -2,6 +2,7 @@ using BuildingBlocks;
 using BuildingBlocks.Allocation;
 using BuildingBlocks.Messaging;
 using FluentValidation;
+using Inventory.Contracts;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Production;
 using Kitchen.Domain.Enums;
@@ -10,6 +11,8 @@ using Kitchen.Domain.Meals;
 using Kitchen.Domain.Production;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Production;
+using Kitchen.Infrastructure.Seasons;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -27,7 +30,8 @@ internal sealed class ProduceProductionOrderValidator : AbstractValidator<Produc
 /// allocates each line against that locked snapshot. All-or-nothing: if even one line comes up
 /// short, nothing is consumed and no ledger row is written for ANY line - the shortfall names every
 /// product that was short, not just the first.</summary>
-internal sealed class ProduceProductionOrderHandler(KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, TimeProvider timeProvider)
+internal sealed class ProduceProductionOrderHandler(
+    KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, TimeProvider timeProvider, IUnitCostEstimator estimator)
     : ICommandHandler<ProduceProductionOrderCommand>
 {
     public async Task<Result> HandleAsync(ProduceProductionOrderCommand command, CancellationToken ct = default)
@@ -44,7 +48,21 @@ internal sealed class ProduceProductionOrderHandler(KitchenDbContext db, IKitche
             return Result.Failure(scope.Error);
         }
 
-        if (order.Status != ProductionOrderStatus.Draft)
+        // FIX-1 (A8): producing creates a meal batch - a document - so it needs the kitchen's Active season (E3).
+        Result season = await SeasonGuard.RequireActiveAsync(db, order.KitchenId, ct);
+        if (season.IsFailure)
+        {
+            return season;
+        }
+
+        // KW-A (K7): a plan order waiting on (or refused) its materials can't be produced yet. FIX-1 (C5): nor one still
+        // waiting on its purchase order.
+        if (order.Status is ProductionOrderStatus.AwaitingMaterials or ProductionOrderStatus.MaterialsRejected or ProductionOrderStatus.AwaitingPurchase)
+        {
+            return Result.Failure(ProductionErrors.MaterialsNotReceived);
+        }
+
+        if (!order.CanProduce)
         {
             return Result.Failure(ProductionErrors.NotDraft);
         }
@@ -63,6 +81,10 @@ internal sealed class ProduceProductionOrderHandler(KitchenDbContext db, IKitche
 
         DateOnly productionDate = OrganizationCalendar.Today(timeProvider);
         Guid[] productIds = [.. lines.Select(l => l.ProductId).Distinct()];
+
+        // FIX-4 (m2): the kitchen's readiness lock first, so a Produce can never run in the middle of a readiness pass
+        // (which reserves this same stock for other orders); PlanCompletion's later lock is re-entrant.
+        await KitchenReadinessLock.AcquireAsync(db, order.KitchenId, ct);
 
         // Step 2: lock the kitchen's own stock rows for every ingredient product, in key order -
         // a real SELECT ... FOR UPDATE, not just the conditional-decrement's own implicit row
@@ -123,7 +145,8 @@ internal sealed class ProduceProductionOrderHandler(KitchenDbContext db, IKitche
             {
                 // Concurrency backstop: a movement landed in the gap between the FOR UPDATE lock
                 // being released (end of the locking query, above) and this decrement. Fails
-                // closed rather than applying a partial production.
+                // closed rather than applying a partial production. KW-A S1: a Ready order that
+                // fails here stays Ready - there is no automatic demotion.
                 return Result.Failure(ProductionErrors.InsufficientStock([consumption.ProductId]));
             }
 
@@ -139,6 +162,28 @@ internal sealed class ProduceProductionOrderHandler(KitchenDbContext db, IKitche
 
         order.Produce(productionDate, totalCost, valuedQty, unvaluedQty);
 
+        // SE-A3 (F7): snapshot the E4 estimate of the unvalued (donated) consumption now, so R1 stays stable if
+        // catalogue prices change later. A product with no estimate adds nothing («بلا سعر»). FIX-2 (B3): the per-product
+        // estimate is frozen too - on each unvalued consumption row (unit value + source) and the order's no-price count -
+        // so R1's lines and the FIX-5 meal cost add up to the frozen totals after a price change.
+        Guid[] unvaluedProducts = [.. consumptions.Where(c => c.UnitValue is null).Select(c => c.ProductId).Distinct()];
+        IReadOnlyDictionary<Guid, UnitCostEstimate> estimates = unvaluedProducts.Length == 0
+            ? new Dictionary<Guid, UnitCostEstimate>()
+            : await estimator.EstimateAsync(unvaluedProducts, ct);
+        foreach (ProductionConsumption consumption in consumptions.Where(c => c.UnitValue is null))
+        {
+            UnitCostEstimate? estimate = estimates.GetValueOrDefault(consumption.ProductId);
+            consumption.FreezeEstimate(estimate?.UnitCost, estimate?.UnitCost is null
+                ? ConsumptionEstimateSource.None
+                : estimate.Source == UnitCostSources.Catalogue ? ConsumptionEstimateSource.Catalogue : ConsumptionEstimateSource.LastReceipt);
+        }
+
+        decimal estimatedUnvalued = consumptions
+            .Where(c => c.UnitValue is null)
+            .Sum(c => c.Quantity * (c.EstimatedUnitValue ?? 0));
+        int unpricedCount = consumptions.Where(c => c.UnitValue is null && c.EstimatedUnitValue is null).Select(c => c.ProductId).Distinct().Count();
+        order.SnapshotEstimates(estimatedUnvalued, unpricedCount);
+
         // D-KIT-15: full batches, not the raw ordered Servings.
         decimal scale = Math.Ceiling((decimal)order.Servings / meal.YieldServings);
         decimal producedQty = scale * meal.YieldServings;
@@ -147,11 +192,15 @@ internal sealed class ProduceProductionOrderHandler(KitchenDbContext db, IKitche
         bool isPartiallyValued = unvaluedQty > 0;
 
         var mealBatch = MealBatch.Create(order.KitchenId, order.MealId, order.Id, now, useByUtc, producedQty, unitCost, isPartiallyValued);
+        mealBatch.CopySponsor(order.SponsorSupplierId); // KS-A2 (P2)
         db.MealBatches.Add(mealBatch);
 
         MealLedgerWriter.Record(db, mealBatch.Id, producedQty, MealTransactionType.Produced, now, nameof(ProductionOrder), order.Id, employeeId);
 
         await db.SaveChangesAsync(ct);
+
+        // KW-A (R5): the plan closes itself after its last order is produced.
+        await PlanCompletion.TryCloseAsync(db, kitchenContext, order.PlanLineId, ct);
         return Result.Success();
     }
 }

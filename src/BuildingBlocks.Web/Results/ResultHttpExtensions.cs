@@ -38,11 +38,44 @@ public static class ResultHttpExtensions
                 [result.Error.Code] = new List<string> { Localize(result.Error.Code, result.Error.Description) },
             };
 
+        if (result.Error.Args is { Count: > 0 })
+        {
+            errors[result.Error.Code] = new List<string> { Localize(result.Error) };
+        }
+
+        Dictionary<string, object?> extensions = new() { ["errors"] = errors };
+        foreach ((string key, object? value) in result.Error.Extensions ?? new Dictionary<string, object?>())
+        {
+            extensions[key] = value;
+        }
+
         return Microsoft.AspNetCore.Http.Results.Problem(
             statusCode: result.Error.Status ?? StatusCodes.Status400BadRequest,
             title: result.Error.Code,
-            detail: Localize(result.Error.Code, result.Error.Description),
-            extensions: new Dictionary<string, object?> { ["errors"] = errors });
+            detail: Localize(result.Error),
+            extensions: extensions);
+    }
+
+    /// <summary>KS-A: <see cref="Localize(string, string)"/>, then - when the error carries
+    /// <see cref="Error.Args"/> - each argument is localized as its own resource key and formatted
+    /// into the template (a template with no placeholders is returned unchanged).</summary>
+    private static string Localize(Error error)
+    {
+        string text = Localize(error.Code, error.Description);
+        if (error.Args is not { Count: > 0 } args)
+        {
+            return text;
+        }
+
+        object[] values = [.. args.Select(a => (object)(ErrorMessages.TryGet(a) ?? a))];
+        try
+        {
+            return string.Format(System.Globalization.CultureInfo.CurrentCulture, text, values);
+        }
+        catch (FormatException)
+        {
+            return text;
+        }
     }
 
     /// <summary>Localized text for <paramref name="code"/> if a resource entry exists for the

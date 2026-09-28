@@ -25,6 +25,12 @@ internal sealed class Meal : Entity, IAuditable
     public int YieldServings { get; private set; }
     public int ShelfLifeHours { get; private set; }
 
+    /// <summary>KS-A2 (P1/D5): the meal's sponsor - a Suppliers-module supplier or donor record (any
+    /// type, active when set). Copied onto each production order (overridable) and each meal batch.</summary>
+    public Guid? SponsorSupplierId { get; private set; }
+
+    public void SetSponsor(Guid? sponsorSupplierId) => SponsorSupplierId = sponsorSupplierId;
+
     public static Meal Create(string code, string nameAr, string? nameEn, int yieldServings, int shelfLifeHours)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(code);

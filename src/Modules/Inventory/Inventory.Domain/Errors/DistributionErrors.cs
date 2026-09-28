@@ -56,6 +56,28 @@ internal static class DistributionErrors
 
     public static readonly Error NoProof = Error.Conflict("Distribution.NoProof", "This distribution has no proof of receipt attached.");
 
+    /// <summary>KS-A1 (S4): beneficiary distributions never use a kitchen store.</summary>
+    public static readonly Error WarehouseIsKitchenStore = Error.BadRequest(
+        "Distribution.WarehouseIsKitchenStore", "A kitchen store cannot be used for beneficiary distributions.");
+
+    /// <summary>DS-A (A8/A10/A11): not enough stock from the distribution's chosen source (a supplier
+    /// or donor, or the association's unattributed stock) in this warehouse.</summary>
+    public static readonly Error InsufficientStockFromSource = Error.Conflict(
+        "Distribution.InsufficientStockFromSource", "The quantity available from this source in this warehouse is not enough.");
+
+    /// <summary>DS-A (A9/A10/A11): an explicitly chosen batch does not belong to the distribution's source.</summary>
+    public static readonly Error OverrideBatchNotFromSource = Error.Conflict(
+        "Distribution.OverrideBatchNotFromSource", "The chosen batch is not from the distribution's source.");
+
+    /// <summary>FIX-3 (C2): an overridden line's batch is not in the distribution's warehouse, or has expired.</summary>
+    public static readonly Error OverrideBatchNotInWarehouse = Error.Conflict(
+        "Distribution.OverrideBatchNotInWarehouse", "A chosen batch is not in the distribution's warehouse (or has expired); choose the batch again.");
+
+    /// <summary>FIX-3 follow-up: an overridden line's batch is in the warehouse and in date, but no longer holds what the
+    /// overridden lines need (another document took from it after the line was added).</summary>
+    public static readonly Error OverrideBatchInsufficient = Error.Conflict(
+        "Distribution.OverrideBatchInsufficient", "A chosen batch no longer holds enough for its lines; lower the quantity or choose another batch.");
+
     /// <summary>INV-FIX-1/H9/C11. Confirm's own FEFO re-run (against current stock, for every
     /// non-overridden line) came up short - the total requested for this (product, need) group
     /// must equal the draft's own, never silently shrink. Parameterized, no resx entry, per

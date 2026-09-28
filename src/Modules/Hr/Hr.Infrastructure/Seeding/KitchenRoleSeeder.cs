@@ -6,6 +6,7 @@ using Hr.Domain.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging;
 
 namespace Hr.Infrastructure.Seeding;
 
@@ -24,19 +25,130 @@ namespace Hr.Infrastructure.Seeding;
 /// EXISTING Storekeeper/InventoryManager roles) - see that method's own doc comment.
 /// </para>
 /// </summary>
-internal static class KitchenRoleSeeder
+internal static partial class KitchenRoleSeeder
 {
     private const string SeedMarkerV1 = "Seed.KitchenRolesV1";
+    private const string SeedMarkerV2 = "Seed.KitchenRolesV2";
+    private const string SeedMarkerV3 = "Seed.KitchenRolesV3";
+    private const string SeedMarkerV4 = "Seed.KitchenRolesV4";
+    private const string CostingCleanupMarkerV1 = "Seed.CostingCleanupV1";
+
+    /// <summary>FIX-5: the donation-quote permissions, removed from the registry (the quote service is gone).</summary>
+    private static readonly string[] RemovedPermissions = ["Kitchen.DonationQuotes.View", "Kitchen.DonationQuotes.Manage"];
     private const string MarkerCategory = "Seed";
 
     public static async Task SeedAsync(
-        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, CancellationToken ct)
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, ILogger logger, CancellationToken ct)
     {
-        if (await db.Settings.AnyAsync(s => s.Key == SeedMarkerV1, ct))
+        if (!await db.Settings.AnyAsync(s => s.Key == SeedMarkerV1, ct))
+        {
+            await SeedRolesOnceAsync(db, roleManager, registry, timeProvider, ct);
+        }
+
+        // KS-A1: the kitchen-store permissions for roles seeded before they existed. A fresh
+        // database's V1 KitchenManager filter already includes them (a no-op there); Cook's V1 list
+        // is fixed, so it gets Store.View only through this step - both databases converge.
+        await GrantOnceAsync(
+            db, roleManager, registry, timeProvider, SeedMarkerV2,
+            "KS-A1: present means KitchenManager (Kitchen.Store.View/Operate) and Cook (Kitchen.Store.View) " +
+            "were granted the kitchen-store permissions once.",
+            [
+                (KitchenRoleNames.KitchenManager, ["Kitchen.Store.View", "Kitchen.Store.Operate"]),
+                (KitchenRoleNames.Cook, ["Kitchen.Store.View"]),
+            ],
+            ct);
+
+        // SE-A1: seasons. Same convergence as V2 - a fresh KitchenManager already holds both through
+        // its dynamic V1 filter; Cook gets View only here.
+        await GrantOnceAsync(
+            db, roleManager, registry, timeProvider, SeedMarkerV3,
+            "SE-A1: present means KitchenManager (Kitchen.Seasons.View/Manage) and Cook (Kitchen.Seasons.View) " +
+            "were granted the season permissions once.",
+            [
+                (KitchenRoleNames.KitchenManager, ["Kitchen.Seasons.View", "Kitchen.Seasons.Manage"]),
+                (KitchenRoleNames.Cook, ["Kitchen.Seasons.View"]),
+            ],
+            ct);
+
+        // MC-A1: costing is management-only - KitchenManager both, the Cook none. FIX-5 removed the two donation-quote
+        // permissions from this list: SeedRoleAsync throws on a name the registry no longer declares (a fresh database).
+        await GrantOnceAsync(
+            db, roleManager, registry, timeProvider, SeedMarkerV4,
+            "MC-A1: present means KitchenManager was granted Kitchen.Costing.View/Manage and Kitchen.DonationQuotes.View/Manage once " +
+            "(the Cook gets none).",
+            [
+                (KitchenRoleNames.KitchenManager, ["Kitchen.Costing.View", "Kitchen.Costing.Manage"]),
+            ],
+            ct);
+
+        await CleanupRemovedPermissionsAsync(db, timeProvider, logger, ct);
+    }
+
+    /// <summary>
+    /// FIX-5 (V7): <c>Seed.CostingCleanupV1</c>. The registry is in-memory and <see cref="RoleClaimSeeder"/> only ever adds, so
+    /// the removed donation-quote permissions would stay behind in every table that stores a permission name - and
+    /// <c>SetRolePermissions</c> rejects a role whose current list carries an unknown name. Deletes them, once, from ALL of
+    /// them: role claims (every role, custom ones included), user claims and user permission overrides (there is no
+    /// persisted catalog table - the catalog is the registry). Logs the count per table and keeps it in the marker's
+    /// description. Owner-approved deletion (<c>KITCHEN-MEAL-COST-PLAN.md</c> §1). A JWT already issued keeps the claim until
+    /// it expires - harmless, no route checks it any more.
+    /// </summary>
+    private static async Task CleanupRemovedPermissionsAsync(HrDbContext db, TimeProvider timeProvider, ILogger logger, CancellationToken ct)
+    {
+        if (await db.Settings.AnyAsync(s => s.Key == CostingCleanupMarkerV1, ct))
         {
             return;
         }
 
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+        int roleClaims = await db.RoleClaims
+            .Where(c => c.ClaimType == PermissionClaim.Type && RemovedPermissions.Contains(c.ClaimValue!))
+            .ExecuteDeleteAsync(ct);
+        int userClaims = await db.UserClaims.Where(c => RemovedPermissions.Contains(c.ClaimValue!)).ExecuteDeleteAsync(ct);
+        int overrides = await db.UserPermissionOverrides.Where(o => RemovedPermissions.Contains(o.Permission)).ExecuteDeleteAsync(ct);
+
+        db.Settings.Add(Setting.Seed(
+            CostingCleanupMarkerV1, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
+            $"FIX-5: removed Kitchen.DonationQuotes.View/Manage - role claims {roleClaims}, user claims {userClaims}, " +
+            $"user permission overrides {overrides}."));
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        LogCostingCleanup(logger, roleClaims, userClaims, overrides);
+    }
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Seed.CostingCleanupV1: removed the donation-quote permissions - role claims {RoleClaims}, user claims {UserClaims}, user permission overrides {Overrides}.")]
+    private static partial void LogCostingCleanup(ILogger logger, int roleClaims, int userClaims, int overrides);
+
+    /// <summary>A versioned grant step (the InventoryRoleSeeder V2/V3 pattern): each named role that
+    /// still exists (a renamed or deleted one is skipped) gets the listed permissions that it lacks,
+    /// then the marker is written - one transaction, never re-run.</summary>
+    private static async Task GrantOnceAsync(
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider,
+        string marker, string description, IReadOnlyList<(string Role, string[] Permissions)> grants, CancellationToken ct)
+    {
+        if (await db.Settings.AnyAsync(s => s.Key == marker, ct))
+        {
+            return;
+        }
+
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+        foreach ((string role, string[] permissions) in grants)
+        {
+            if (await roleManager.FindByNameAsync(role) is not null)
+            {
+                await RoleClaimSeeder.SeedRoleAsync(db, roleManager, permissions, role, registry, ct);
+            }
+        }
+
+        db.Settings.Add(Setting.Seed(marker, timeProvider.GetUtcNow().ToString("O"), MarkerCategory, description));
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    private static async Task SeedRolesOnceAsync(
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, CancellationToken ct)
+    {
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
 
         if (!await roleManager.RoleExistsAsync(KitchenRoleNames.KitchenManager))

@@ -17,11 +17,11 @@ namespace Inventory.Contracts.Reports;
 /// <c>StockLevelItem</c>'s own identical note.</summary>
 public sealed record CurrentStockRow(Guid ProductId, Guid WarehouseId, Guid BatchId, string BatchNumber, DateOnly? ExpiryDate, decimal Quantity, Guid? SupplierId, decimal? UnitValue);
 public sealed record CurrentStockListPage(IReadOnlyList<CurrentStockRow> Items, int TotalCount);
-public sealed record GetCurrentStockReportQuery(Guid? WarehouseId, Guid? SupplierId, Guid? CategoryId, Guid? ProductId, bool IncludeZero, int Page, int PageSize, bool Export = false) : IQuery<CurrentStockListPage>;
+public sealed record GetCurrentStockReportQuery(Guid? WarehouseId, Guid? SupplierId, Guid? CategoryId, Guid? ProductId, bool IncludeZero, int Page, int PageSize, bool Export = false, string? Kind = null) : IQuery<CurrentStockListPage>;
 
 public sealed record StockMovementRow(Guid Id, Guid ProductId, Guid WarehouseId, Guid BatchId, decimal Quantity, string TransactionType, DateTime TransactionDate, string SourceDocumentType, Guid SourceDocumentId, Guid EmployeeId);
 public sealed record StockMovementListPage(IReadOnlyList<StockMovementRow> Items, int TotalCount);
-public sealed record GetStockMovementReportQuery(DateOnly? FromDate, DateOnly? ToDate, Guid? WarehouseId, Guid? SupplierId, Guid? ProductId, string? TransactionType, int Page, int PageSize, bool Export = false) : IQuery<StockMovementListPage>;
+public sealed record GetStockMovementReportQuery(DateOnly? FromDate, DateOnly? ToDate, Guid? WarehouseId, Guid? SupplierId, Guid? ProductId, string? TransactionType, int Page, int PageSize, bool Export = false, string? Kind = null) : IQuery<StockMovementListPage>;
 
 // No SupplierId - ProductStockLevel (a per-product-per-warehouse minimum) carries no batch and
 // so no supplier reference of its own; a documented exemption from §2.7's pair, matching
@@ -29,15 +29,15 @@ public sealed record GetStockMovementReportQuery(DateOnly? FromDate, DateOnly? T
 // entities either.
 public sealed record LowStockRow(Guid ProductId, Guid WarehouseId, decimal CurrentQuantity, decimal MinimumQuantity);
 public sealed record LowStockListPage(IReadOnlyList<LowStockRow> Items, int TotalCount);
-public sealed record GetLowStockReportQuery(Guid? WarehouseId, Guid? CategoryId, int Page, int PageSize, bool Export = false) : IQuery<LowStockListPage>;
+public sealed record GetLowStockReportQuery(Guid? WarehouseId, Guid? CategoryId, int Page, int PageSize, bool Export = false, string? Kind = null) : IQuery<LowStockListPage>;
 
 public sealed record ExpiringStockRow(Guid BatchId, Guid ProductId, Guid WarehouseId, string BatchNumber, DateOnly ExpiryDate, decimal Quantity);
 public sealed record ExpiringStockListPage(IReadOnlyList<ExpiringStockRow> Items, int TotalCount);
-public sealed record GetExpiringStockReportQuery(Guid? WarehouseId, Guid? SupplierId, int? DaysAhead, int Page, int PageSize, bool Export = false) : IQuery<ExpiringStockListPage>;
+public sealed record GetExpiringStockReportQuery(Guid? WarehouseId, Guid? SupplierId, int? DaysAhead, int Page, int PageSize, bool Export = false, string? Kind = null) : IQuery<ExpiringStockListPage>;
 
 public sealed record SupplierHistoryRow(Guid ReceiptId, string ReceiptNumber, Guid SupplierId, Guid WarehouseId, DateOnly ReceiptDate, Guid ProductId, decimal Quantity, decimal? UnitValue);
 public sealed record SupplierHistoryListPage(IReadOnlyList<SupplierHistoryRow> Items, int TotalCount);
-public sealed record GetSupplierHistoryReportQuery(Guid? WarehouseId, Guid? SupplierId, string? SupplierType, DateOnly? FromDate, DateOnly? ToDate, int Page, int PageSize, bool Export = false) : IQuery<SupplierHistoryListPage>;
+public sealed record GetSupplierHistoryReportQuery(Guid? WarehouseId, Guid? SupplierId, string? SupplierType, DateOnly? FromDate, DateOnly? ToDate, int Page, int PageSize, bool Export = false, string? Kind = null) : IQuery<SupplierHistoryListPage>;
 
 public sealed record DistributionReportRow(Guid DistributionId, string DistributionNumber, Guid WarehouseId, Guid BeneficiaryId, DateOnly DistributionDate, Guid ProductId, decimal Quantity);
 public sealed record DistributionReportListPage(IReadOnlyList<DistributionReportRow> Items, int TotalCount);
@@ -66,7 +66,7 @@ public sealed record AdjustmentReportRow(
     Guid AdjustmentId, string AdjustmentNumber, Guid WarehouseId, DateOnly AdjustmentDate, string Reason, string Status,
     decimal TotalDifference, int LineCount);
 public sealed record AdjustmentReportListPage(IReadOnlyList<AdjustmentReportRow> Items, int TotalCount);
-public sealed record GetAdjustmentReportQuery(DateOnly? FromDate, DateOnly? ToDate, Guid? WarehouseId, Guid? SupplierId, string? Reason, int Page, int PageSize, bool Export = false) : IQuery<AdjustmentReportListPage>;
+public sealed record GetAdjustmentReportQuery(DateOnly? FromDate, DateOnly? ToDate, Guid? WarehouseId, Guid? SupplierId, string? Reason, int Page, int PageSize, bool Export = false, string? Kind = null) : IQuery<AdjustmentReportListPage>;
 
 // WarehouseId (matching EITHER side, same as ApplyWarehouseScope(StockTransfer)'s own rule) is
 // additional to the existing, more precise SourceWarehouseId/DestinationWarehouseId pair, not a
@@ -74,7 +74,7 @@ public sealed record GetAdjustmentReportQuery(DateOnly? FromDate, DateOnly? ToDa
 // use case §2.7 doesn't ask to remove.
 public sealed record TransferReportRow(Guid TransferId, string TransferNumber, Guid SourceWarehouseId, Guid DestinationWarehouseId, string Status, DateOnly? DispatchDate, DateOnly? ReceiptDate);
 public sealed record TransferReportListPage(IReadOnlyList<TransferReportRow> Items, int TotalCount);
-public sealed record GetTransferReportQuery(DateOnly? FromDate, DateOnly? ToDate, Guid? WarehouseId, Guid? SupplierId, Guid? SourceWarehouseId, Guid? DestinationWarehouseId, string? Status, int Page, int PageSize, bool Export = false) : IQuery<TransferReportListPage>;
+public sealed record GetTransferReportQuery(DateOnly? FromDate, DateOnly? ToDate, Guid? WarehouseId, Guid? SupplierId, Guid? SourceWarehouseId, Guid? DestinationWarehouseId, string? Status, int Page, int PageSize, bool Export = false, string? Kind = null) : IQuery<TransferReportListPage>;
 
 // No warehouseId - deliberately org-wide by design (GetBatchTraceabilityReportHandler's own doc
 // comment): traceability spans every warehouse a batch ever moved through. No supplierId either -
@@ -100,4 +100,5 @@ public sealed record InventoryDashboard(
     decimal TotalStockValue, int ProductsBelowMinimum, int BatchesExpiringSoon, int DistributionsThisMonth,
     int BeneficiariesServedThisMonth, int NeedsDueThisPeriod);
 
-public sealed record GetInventoryDashboardQuery : IQuery<InventoryDashboard>;
+/// <summary>KS-A1 (S3): <paramref name="Kind"/> - Main (default), Kitchen or All.</summary>
+public sealed record GetInventoryDashboardQuery(string? Kind = null) : IQuery<InventoryDashboard>;

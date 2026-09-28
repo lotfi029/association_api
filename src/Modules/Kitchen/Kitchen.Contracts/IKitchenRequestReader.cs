@@ -17,6 +17,9 @@ public interface IKitchenRequestReader
     /// <summary>Open means Submitted or PartiallyIssued (K4's plan §2 own definition) - the set an
     /// Inventory Storekeeper/InventoryManager picks a request to issue against from.</summary>
     Task<MaterialRequestPage> GetOpenPageAsync(Guid? kitchenId, int page, int pageSize, CancellationToken ct = default);
+
+    /// <summary>FIX-3 (C10): the number of open requests per kitchen, in one query (a kitchen with none is absent).</summary>
+    Task<IReadOnlyDictionary<Guid, int>> CountOpenAsync(IReadOnlyCollection<Guid> kitchenIds, CancellationToken ct = default);
 }
 
 public sealed record MaterialRequestLineSnapshot(Guid Id, Guid ProductId, decimal RequestedQty, decimal IssuedQty);

@@ -6,6 +6,9 @@ internal static class MealErrors
 {
     public static readonly Error NotFound = Error.NotFound("Meal.NotFound", "Meal was not found.");
 
+    /// <summary>KS-A2 (P1/P2): the sponsor must be an existing, active supplier or donor.</summary>
+    public static readonly Error SponsorNotFound = Error.BadRequest("Meal.SponsorNotFound", "The sponsor was not found or is inactive.");
+
     public static readonly Error ProductNotFound =
         Error.NotFound("Meal.ProductNotFound", "Product was not found.");
 

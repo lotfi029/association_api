@@ -45,7 +45,7 @@ internal sealed class GetDistributionsHandler(InventoryDbContext db, IWarehouseC
             .OrderByDescending(d => d.DistributionNumber).ThenBy(d => d.Id)
             .Select(d => new DistributionSummary(
                 d.Id, d.DistributionNumber, d.BeneficiaryId, d.WarehouseId, d.DistributionDate,
-                d.Status.ToString(), d.IssuedByEmployeeId, d.ProofFileId != null, d.Notes))
+                d.Status.ToString(), d.IssuedByEmployeeId, d.ProofFileId != null, d.Notes, d.Source.ToString(), d.SourceSupplierId))
             .ToListAsync(ct);
 
         return Result.Success<IReadOnlyList<DistributionSummary>>(summaries);
@@ -81,7 +81,7 @@ internal sealed class GetDistributionHandler(InventoryDbContext db, IWarehouseCo
         return Result.Success(new DistributionDetail(
             distribution.Id, distribution.DistributionNumber, distribution.BeneficiaryId, distribution.WarehouseId, distribution.DistributionDate,
             distribution.Status.ToString(), distribution.IssuedByEmployeeId, distribution.ProofFileId, distribution.EntitlementOverrideReason,
-            distribution.CancelReason, distribution.Notes, items, requiresProof));
+            distribution.CancelReason, distribution.Notes, items, requiresProof, distribution.Source.ToString(), distribution.SourceSupplierId));
     }
 }
 
@@ -101,7 +101,7 @@ internal sealed class GetBeneficiaryDistributionHistoryHandler(InventoryDbContex
             .OrderByDescending(d => d.DistributionNumber).ThenBy(d => d.Id)
             .Select(d => new DistributionSummary(
                 d.Id, d.DistributionNumber, d.BeneficiaryId, d.WarehouseId, d.DistributionDate,
-                d.Status.ToString(), d.IssuedByEmployeeId, d.ProofFileId != null, d.Notes))
+                d.Status.ToString(), d.IssuedByEmployeeId, d.ProofFileId != null, d.Notes, d.Source.ToString(), d.SourceSupplierId))
             .ToListAsync(ct);
 
         return Result.Success<IReadOnlyList<DistributionSummary>>(summaries);

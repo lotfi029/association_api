@@ -29,7 +29,7 @@ internal sealed class InventoryPermissionSource : IPermissionSource
 {
     /// <summary>Kitchen K1: 49 (split-sup-ben's own count) + 4 (<see cref="InventoryPermissions.KitchenIssues"/>)
     /// + 2 (<see cref="InventoryPermissions.KitchenReturns"/>) = 55.</summary>
-    public int ExpectedCount => 55;
+    public int ExpectedCount => 57;
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -49,6 +49,7 @@ internal sealed class InventoryPermissionSource : IPermissionSource
         .. DeclareKitchenReturns(),
         .. DeclareReports(),
         .. DeclareDashboard(),
+        .. DeclarePurchaseOrders(),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareProducts() =>
@@ -151,6 +152,12 @@ internal sealed class InventoryPermissionSource : IPermissionSource
         Def(InventoryPermissions.KitchenIssues.Create, "KitchenIssues", "Create", "إنشاء توريد لمطبخ", "Create kitchen issue", impliedBy: InventoryPermissions.KitchenIssues.View),
         Def(InventoryPermissions.KitchenIssues.Confirm, "KitchenIssues", "Confirm", "اعتماد توريد المطبخ", "Confirm kitchen issue", impliedBy: InventoryPermissions.KitchenIssues.View),
         Def(InventoryPermissions.KitchenIssues.Cancel, "KitchenIssues", "Cancel", "إلغاء توريد المطبخ", "Cancel kitchen issue", isDangerous: true, impliedBy: InventoryPermissions.KitchenIssues.View),
+    ];
+
+    private static IReadOnlyList<PermissionDefinition> DeclarePurchaseOrders() =>
+    [
+        Def(InventoryPermissions.PurchaseOrders.View, "PurchaseOrders", "View", "عرض أوامر الشراء", "View purchase orders"),
+        Def(InventoryPermissions.PurchaseOrders.Manage, "PurchaseOrders", "Manage", "إدارة أوامر الشراء", "Manage purchase orders", impliedBy: InventoryPermissions.PurchaseOrders.View),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareKitchenReturns() =>

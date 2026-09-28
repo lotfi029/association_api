@@ -4,6 +4,7 @@ using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
 using Inventory.Contracts;
 using Inventory.Contracts.KitchenReturns;
+using Kitchen.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -40,7 +41,7 @@ internal sealed class KitchenReturnReceiptEndpoints : IEndpoint
         {
             Result result = await handler.HandleAsync(new ReceiveKitchenReturnReceiptCommand(id, request.Items, request.DiscrepancyReason), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.KitchenReturns.Receive);
+        }).RequireAnyPermission(InventoryPermissions.KitchenReturns.Receive, KitchenPermissions.Store.Operate);
     }
 
     private sealed record ReceiveKitchenReturnReceiptRequest(IReadOnlyList<ReceiveKitchenReturnReceiptItemInput>? Items, string? DiscrepancyReason);

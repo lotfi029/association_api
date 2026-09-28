@@ -1,5 +1,7 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
+using Inventory.Contracts;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Requests;
 using Kitchen.Domain.Enums;
@@ -20,7 +22,8 @@ internal sealed class CloseMaterialRequestValidator : AbstractValidator<CloseMat
 /// <summary>Kitchen.MaterialRequests.Cancel (D-KIT-20's own gate - Close shares Cancel's
 /// permission, not a new one). Only from PartiallyIssued - a request that will never receive
 /// further issues leaves the open list without pretending to be fully Issued.</summary>
-internal sealed class CloseMaterialRequestHandler(KitchenDbContext db, IKitchenContext kitchenContext)
+internal sealed class CloseMaterialRequestHandler(
+    KitchenDbContext db, IKitchenContext kitchenContext, TimeProvider timeProvider, IPurchaseOrderDirectory purchaseOrders)
     : ICommandHandler<CloseMaterialRequestCommand>
 {
     public async Task<Result> HandleAsync(CloseMaterialRequestCommand command, CancellationToken ct = default)
@@ -43,6 +46,9 @@ internal sealed class CloseMaterialRequestHandler(KitchenDbContext db, IKitchenC
         }
 
         request.Close();
+
+        // KW-A (K5): the kitchen accepts what was issued - its orders become Ready if stock covers.
+        await ProductionReadinessService.RefreshForRequestAsync(db, purchaseOrders, request.Id, OrganizationCalendar.Today(timeProvider), ct);
 
         await db.SaveChangesAsync(ct);
         return Result.Success();

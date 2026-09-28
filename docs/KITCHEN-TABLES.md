@@ -9,17 +9,21 @@ A companion to `KITCHEN-ERD.md`: one card per table. Each card answers four ques
 Marks:
 - **KW** = added by the kitchen workflow session (KW-A).
 - **KS** = added by the kitchen separation session (KS-A1/A2).
+- **SE** = added by the kitchen seasons sessions (SE-A1..A3).
+- **MC** = added by the meal costing sessions (MC-A1/A2) - all six dropped by FIX-5 (section M).
+- **FIX** = added by the KITCHEN-API-FIX sessions (FIX-1..5).
 - **ext** = the id belongs to another module and is stored as a bare Guid, with no foreign key.
 
-The 25 built tables fall into five groups:
+The 31 built tables (after FIX-5) fall into six groups:
 
 | # | Group | Tables |
 |---|---|---|
 | A | Setup | Kitchens, KitchenStaff, Meals, RecipeIngredients |
 | B | Materials in | MaterialRequests, MaterialRequestLines, KitchenDeliveries, KitchenDeliveryLines |
 | C | Kitchen stock | KitchenStock, KitchenStockTransactions, MaterialWriteOffs, MaterialWriteOffLines, KitchenMaterialReturns, KitchenMaterialReturnLines |
-| D | Production | ProductionPlans, ProductionPlanLines, ProductionOrders, ProductionOrderLines, ProductionConsumption, MealBatches |
+| D | Production | ProductionPlans, ProductionPlanLines, ProductionOrders, ProductionOrderLines, ProductionConsumption, MealBatches, ProductionOrderRequests (SE), ProductionOrderStatusHistory (SE), ProductionOrderPurchaseShares (FIX) |
 | E | Meals out | MealTransactions, MealDistributions, MealDistributionLines, MealDistributionAllocations, MealWaste |
+| S | Seasons (SE) | Seasons, SeasonSponsors, SeasonReportSnapshots |
 
 ---
 
@@ -104,7 +108,7 @@ required(product) = ceil(servings ÷ YieldServings) × QuantityPerYield
 
 **Why:** the kitchen doesn't take stock from the warehouse directly. It **asks**, and the storekeeper (or KS: the kitchen-store operator) **issues**. The request is the formal ask, and it tracks how much of it has been met.
 
-**Purpose:** the demand side of the kitchen supply chain. `SourcePlanId` links it to the plan that produced it (the shortfall), with one live request per plan.
+**Purpose:** the demand side of the kitchen supply chain. `SourcePlanId` links it to the plan that produced it. **SE-A2:** `Purpose` says why it exists (Manual, Initial = the release's "from the store now" part, TopUp = the purchased quantities, ReRequest); `SourcePurchaseOrderId` names the PO a TopUp delivers; at most one live request per (plan, purpose, source PO).
 
 **Uses:**
 - **Written by:**
@@ -116,7 +120,7 @@ required(product) = ceil(servings ÷ YieldServings) × QuantityPerYield
 - **Read by:**
   - Inventory «طلبات المطابخ» (through `IKitchenRequestReader`);
   - KS «مخزن المطبخ» → open requests;
-  - KW readiness: production orders wait on it (`ProductionOrders.MaterialRequestId`).
+  - Readiness: production orders wait on it through `ProductionOrderRequests` (SE-A2; KW's single `ProductionOrders.MaterialRequestId` was moved there).
 
 ### B2. `MaterialRequestLines`
 
@@ -248,6 +252,9 @@ required(product) = ceil(servings ÷ YieldServings) × QuantityPerYield
 
 ## D. Production
 
+**SE-A2 additions (cards below D6):** `ProductionOrderRequests` and `ProductionOrderStatusHistory`.
+
+
 ### D1. `ProductionPlans` (خطط الإنتاج)
 
 **What:** a plan for one kitchen and date: "on the 25th cook 120 كشري and 180 شوربة عدس". It is numbered `KPL_`, with status Draft → Approved → Closed.
@@ -302,9 +309,11 @@ required(product) = ceil(servings ÷ YieldServings) × QuantityPerYield
 **Uses:**
 - «أوامر الإنتاج»: list, metrics, `readyPo` and KS `awaitPurchase` badges.
 - The order drawer: flow, availability, produce, cancel, re-request, KS «إرسال طلب للمخزن».
-- `MaterialRequestId` (KW) links the order to the request it waits for.
+- `MaterialRequestId` (KW) linked the order to the request it waited for - **moved to `ProductionOrderRequests` in SE-A2**.
+- `EstimatedUnvaluedValue` / `EstimatedFullCost` (SE-A3, F7): the E4 estimate of the donated (unvalued) consumption and the full cost, taken at produce so R1 stays stable.
 - `PurchaseOrderId` (KS) links it to the PO for missing items.
 - `SponsorSupplierId` (KS) records who sponsors this cooking: copied from the meal, overridable.
+- `BatchMoneyOverride` (numeric 18,2, CHECK ≥ 0), `BatchMoneyOverrideNote` (500), `BatchMoneyOverriddenBy`, `BatchMoneyOverriddenAtUtc` (FIX-5): the batch money a manager set by hand (`PUT /api/production-orders/{id}/batch-money`, `Kitchen.Costing.Manage`; refused on a Cancelled order or a closed season). The meal cost (`GET …/meal-cost`), R1's cost section, the plan report rows and live R2 use it instead of the computed batch money; it never changes `TotalCost` or the meal batch's `UnitCost`. The audit log keeps every change.
 - Reports: production cost, planned vs produced, KS meals by sponsor.
 
 ### D4. `ProductionOrderLines`
@@ -331,6 +340,11 @@ required(product) = ceil(servings ÷ YieldServings) × QuantityPerYield
 - The consumption report.
 - Future accounting.
 
+**FIX-2 (B3):** an unvalued row also freezes, at produce, the E4 unit estimate it was priced at (`EstimatedUnitValue`) and
+where it came from (`EstimateSource`: 1 catalogue, 2 last receipt, 3 none; null on a valued row), and the order keeps
+its no-price count (`ProductionOrders.UnpricedCount`) - so R1's lines and MC 4b still add up to the frozen totals after a
+price changes. Orders produced before FIX-2 have nulls and R1 falls back to the live estimate.
+
 ### D6. `MealBatches` (الوجبات الجاهزة)
 
 **What:** the cooked food produced by one order: produced servings, **remaining** servings, produced-at and **use-by** time, unit cost. There is one batch per order (unique `ProductionOrderId`).
@@ -347,6 +361,52 @@ required(product) = ceil(servings ÷ YieldServings) × QuantityPerYield
 - KS "meals by sponsor" report.
 
 ---
+
+### D7. `ProductionOrderRequests` (طلبات المواد المرتبطة بأمر الإنتاج) - SE
+
+**What:** one link between a production order and a material request it waits on.
+
+**Why:** an order can now wait on several requests - the release's Initial request (what the store had) and, once the
+purchase order is received, a TopUp request (what was bought). KW's single `ProductionOrders.MaterialRequestId` could
+hold only one; its values were copied here (and verified) before the column was dropped.
+
+**Purpose:** readiness: an order is Ready only when **all** its active links point at Issued/Closed requests with no
+pending delivery, its purchase order is no longer open, and kitchen stock covers its plan's group. A re-request
+supersedes (deactivates) the link to the rejected request; nothing is deleted.
+
+**Uses:** written by the release, the top-up (inbox), the fallback and re-request; read by readiness, the order
+detail (`requests`), and R1 (SE-A3).
+
+### D8. `ProductionOrderStatusHistory` (سجل حالات أمر الإنتاج) - SE
+
+**What:** one row per status change of a production order: from, to, when, who (null = the system), note.
+
+**Why:** "how long did it wait for materials? for the purchase?" - the order row keeps only the current status.
+
+**Purpose:** the timeline of R1 (SE-A3). **Insert-only** (a trigger refuses UPDATE, DELETE and TRUNCATE). Written by
+one domain-event handler for every change; the migration wrote one synthetic row per existing order (`migrated`).
+
+**Uses:** R1's time section; audits of who released, produced or cancelled. FIX-2 (B4): an order whose only row is the
+migrated one shows `timelineIncomplete` and no durations.
+
+### D9. `ProductionOrderPurchaseShares` (حصة أمر الإنتاج من أمر الشراء) - FIX
+
+**What:** one production order's share of one product of a purchase order (`MissingQty`, 18,3), unique per (order,
+PO, product). `PurchaseOrderId` is ext (`inv.PurchaseOrders`).
+
+**Why:** one release raises ONE purchase order for every order it targets. Showing the whole PO on each order's report and
+dashboard row counted it N times.
+
+**Purpose:** R1 §5 (and, until FIX-5 removed it, the costing dashboard's money still needed) show each order its own share (share ÷ PO line
+quantity), so a plan's orders add up to the PO once. Written at release, pro-rata by each order's own requirement of the
+product, the rounding remainder on the last order; the FIX2Costing migration backfilled older PO-linked orders with the
+same rule (and checks the shares add up to each line). **FIX-4 (M3):** every target order gets a row, 0 included (an
+order that needs none of a missing product gets a 0 share, so it shows none of the PO); the remainder is clamped at 0 and
+any rounding overshoot comes off the largest share. Only a PO with **no share rows at all** (pre-FIX-2 data) falls back to
+the whole PO, flagged `WholePurchaseOrder` (R1 and the plan report rows). The `FIX4ZeroShares` migration added the
+missing 0 rows.
+
+**Uses:** `PlanReleaseService` writes it; R1 (`ProductionReportBuilder`) and the plan report read it.
 
 ## E. Meals out
 
@@ -416,13 +476,81 @@ required(product) = ceil(servings ÷ YieldServings) × QuantityPerYield
 
 ---
 
+## S. Seasons (SE)
+
+### S1. `Seasons` (المواسم)
+
+**What:** one working period of one kitchen, numbered `SEA_0001` (for example «موسم رمضان ١٤٤٨»): name, planned start
+and end, status Planned → Active → Closed, and who closed it, when, and why.
+
+**Why:** a kitchen runs for a season and then stops (FR4). Without a season row there is no way to say which plans,
+orders, requests and meals belong to Ramadan 2026 rather than Ramadan 2027, to stop new documents once the season
+is over, or to report to the season's sponsors.
+
+**Purpose:**
+- **At most one Active season per kitchen** (a partial unique index).
+- **E3:** every new kitchen document is stamped with the kitchen's Active season; with none, creating one is
+  409 `Season.NoActiveSeason`. Reads and history stay open.
+- **Activate** reactivates the kitchen and its store. **Close** is allowed only when the close check is empty (open
+  orders, requests, pending deliveries and return receipts, draft write-offs/returns/distributions, open POs, stock
+  left in the kitchen or its store, meals left) and deactivates the kitchen and its store. Staff rows are kept.
+
+**Uses:**
+- **Written by:** KitchenManager or Admin (`Kitchen.Seasons.Manage`) at `/api/kitchen/seasons`: create, edit
+  (Planned), activate, close-check, close.
+- **Read by:** Cook, KitchenManager, InventoryManager (`Kitchen.Seasons.View`); Inventory through
+  `IKitchenSeasonReader` to stamp kitchen-store receipts and POs.
+- **Backfill (SE-A1):** one «موسم سابق» per kitchen that existed before seasons - Active for an active kitchen,
+  Closed ('migrated') otherwise - and every historic document header points at it.
+- **Columns:** `SeasonId` (SE) on `ProductionPlans`, `ProductionOrders`, `MaterialRequests`, `KitchenDeliveries`,
+  `MaterialWriteOffs`, `KitchenMaterialReturns`, `MealBatches`, `MealDistributions`, `MealWaste`, and (bare) on
+  `inv.PurchaseOrders` / `inv.StockReceipts`.
+
+### S2. `SeasonSponsors` (داعمو الموسم)
+
+**What:** a declared supporter of a whole season (E5c): a supplier or donor, a role (Main, Meals, InKind, Cash,
+Other), a free-text contribution («تمويل وجبات الإفطار للأسبوع الأول»), an optional pledged amount, notes.
+
+**Why:** some support isn't tied to one meal or one receipt - a title sponsor, a cash pledge, volunteers. R2 (the
+season sponsor report) must thank them too, and meal sponsors (KS) and in-kind donors can't express that.
+
+**Purpose:** the third sponsor source of R2, alongside the meal/order sponsor and the in-kind donors. Unique per
+(season, supplier, role). `PledgedAmount` is informational only (accounting is deferred).
+
+**Uses:** CRUD at `/api/kitchen/seasons/{id}/sponsors` (add, edit, deactivate - never deleted); read by R2 (declared
+roles and pledges in each sponsor's block and letter).
+
+### S3. `SeasonReportSnapshots` (تقارير المواسم المُجمَّدة)
+
+**What:** the R2 season sponsor report as it stood when the season closed: one `Summary` row (the whole report, JSON)
+and one `Sponsor` row per sponsor block.
+
+**Why:** a thank-you letter already sent must not change when a sponsor is renamed or a catalogue price moves later.
+
+**Purpose:** written once, in the close transaction (F9). After close the report endpoint reads only this; `?live=true`
+(Admin) recomputes for comparison.
+
+**Uses:** `GET /api/kitchen/reports/season/{id}` and `…/sponsor/{supplierId}` (the letter).
+
+---
+## M. Meal costing (MC) - dropped by FIX-5
+
+The owner removed the costing module (`KITCHEN-MEAL-COST-PLAN.md`, 2026-09-28). `FIX5MealCost` dropped
+`IngredientPrices`, `MealCostExtras`, `MealStandardCosts`, `ProductionOrderExtras`, `DonationQuotes`,
+`DonationQuoteLines` and the `kit.dq_number_seq` sequence, after a full dump and a CSV of each table
+(`fix5_costing_<table>_<date>.csv`). What replaced them is not a table: the **cost of one meal in a batch** is computed on
+read from `ProductionOrderLines` (open orders) or `ProductionConsumption` (produced ones), valued through the
+`IIngredientValueSource` port (today: the kitchen's own lot values in `KitchenStock`, then the E4 estimate), with the
+manager's override stored on `ProductionOrders` (D3).
+
+---
 ## F. Related tables outside `kit` that the kitchen depends on
 
 | Table | Module | What / why | Kitchen use |
 |---|---|---|---|
 | `KitchenIssues` + `KitchenIssueItems` | inv | The warehouse document that issues batches to a kitchen, against a request. | Confirming it creates the `KitchenDelivery`. **KS:** it must come from the kitchen's own store when the kitchen has one. |
 | `Warehouses.KitchenId` | inv, **KS** | Marks a warehouse as the **kitchen store** (مخزن المطبخ), separate from the main inventory. | The kitchen store dashboard, in both modules. Managed from kitchen, inventory or both (`KitchenStoreManagedFrom`). |
-| `PurchaseOrders` + `PurchaseOrderLines` | inv, **KS** | Missing ingredients to buy, quantities only (no prices until accounting). | Created from the meal check or plan release. Receiving it fills the kitchen store; then «إرسال طلب للمخزن». |
+| `PurchaseOrders` + `PurchaseOrderLines` | inv, **KS** (SE-A3: `PurchaseOrderLines.EstimatedUnitCost`, the E4 estimate at creation) | Missing ingredients to buy, quantities only (no prices until accounting). `PO_000001` numbering; status Draft 1 / Sent 2 / PartiallyReceived 3 / Received 4 / Cancelled 5; one line per product; `ReceivedQuantity` counts linked receipts. | Created from the meal check or plan release (Inventory's inbox handler, with the Id the kitchen pre-assigned). A receipt linked by `Receipts.PurchaseOrderId` counts towards it; receiving it fills the kitchen store; then «إرسال طلب للمخزن» (`request-materials`). |
 | `hr.Employees`, `hr` leaves | hr | People and approved leave. | Staff names and "on leave today" on the staff dashboard. |
 | `sup.Suppliers` | sup | Vendors and donors. | KS meal and order sponsor; PO supplier. |
 | `ben.Beneficiaries` | ben | Registered families. | Meal distribution lines. |

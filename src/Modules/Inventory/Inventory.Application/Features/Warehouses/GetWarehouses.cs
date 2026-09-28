@@ -1,16 +1,24 @@
 using BuildingBlocks.Messaging;
+using FluentValidation;
 using Inventory.Contracts.Warehouses;
+using Inventory.Domain.Enums;
 using Inventory.Infrastructure;
+using Inventory.Infrastructure.Access;
+using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
 namespace Inventory.Application.Features.Warehouses;
 
-/// <summary>Inventory.Warehouses.View. Unscoped by design - the warehouse list itself is
-/// administrative master data, not a keeper-scoped read (a keeper still needs to see every
-/// warehouse's name to make sense of a transfer's destination, for instance); it is the STOCK/
-/// TRANSACTION/etc. rows that are scoped, not the warehouse catalogue.</summary>
-internal sealed class GetWarehousesHandler(InventoryDbContext db) : IQueryHandler<GetWarehousesQuery, IReadOnlyList<WarehouseSummary>>
+internal sealed class GetWarehousesValidator : AbstractValidator<GetWarehousesQuery>
+{
+    public GetWarehousesValidator() => RuleFor(q => q.Kind).Must(WarehouseKinds.IsValid).WithMessage(WarehouseKinds.InvalidMessage);
+}
+
+/// <summary>Inventory.Warehouses.View - the warehouse master list, not warehouse-scoped (N2). KS-A1
+/// (S2): <c>kind</c> Main (default) | Kitchen | All and an optional <c>kitchenId</c>; each row names its
+/// kitchen (<see cref="IKitchenDirectory"/>) when it is a kitchen store.</summary>
+internal sealed class GetWarehousesHandler(InventoryDbContext db, IKitchenDirectory kitchens) : IQueryHandler<GetWarehousesQuery, IReadOnlyList<WarehouseSummary>>
 {
     public async Task<Result<IReadOnlyList<WarehouseSummary>>> HandleAsync(GetWarehousesQuery query, CancellationToken ct = default)
     {
@@ -20,11 +28,31 @@ internal sealed class GetWarehousesHandler(InventoryDbContext db) : IQueryHandle
             warehouses = warehouses.Where(w => w.IsActive);
         }
 
-        List<WarehouseSummary> summaries = await warehouses
+        warehouses = query.KitchenId is { } kitchenId
+            ? warehouses.Where(w => w.KitchenId == kitchenId)
+            : WarehouseKinds.Parse(query.Kind) switch
+            {
+                WarehouseKind.Main => warehouses.Where(w => w.KitchenId == null),
+                WarehouseKind.Kitchen => warehouses.Where(w => w.KitchenId != null),
+                _ => warehouses,
+            };
+
+        var rows = await warehouses
             .OrderBy(w => w.Code).ThenBy(w => w.Id)
-            .Select(w => new WarehouseSummary(
-                w.Id, w.Code, w.NameAr, w.NameEn, w.WarehouseType.ToString(), w.Address, w.Notes, w.IsActive))
+            .Select(w => new { w.Id, w.Code, w.NameAr, w.NameEn, WarehouseType = w.WarehouseType.ToString(), w.Address, w.Notes, w.IsActive, w.KitchenId })
             .ToListAsync(ct);
+
+        Guid[] kitchenIds = [.. rows.Where(r => r.KitchenId is not null).Select(r => r.KitchenId!.Value).Distinct()];
+        Dictionary<Guid, string> kitchenNames = kitchenIds.Length == 0
+            ? []
+            : (await kitchens.GetAsync(kitchenIds, ct)).ToDictionary(k => k.Id, k => k.NameAr);
+
+        List<WarehouseSummary> summaries =
+        [
+            .. rows.Select(r => new WarehouseSummary(
+                r.Id, r.Code, r.NameAr, r.NameEn, r.WarehouseType, r.Address, r.Notes, r.IsActive,
+                r.KitchenId, r.KitchenId is { } k ? kitchenNames.GetValueOrDefault(k) : null, r.KitchenId is not null)),
+        ];
 
         return Result.Success<IReadOnlyList<WarehouseSummary>>(summaries);
     }

@@ -1,6 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
+using Inventory.Contracts;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Deliveries;
 using Kitchen.Domain.Deliveries;
@@ -33,7 +34,8 @@ internal sealed class ReceiveKitchenDeliveryValidator : AbstractValidator<Receiv
 /// <c>ReceivedQty &lt; IssuedQty</c>) needs a reason and writes a <c>TransitLoss</c> ledger row -
 /// informational only, no stock call, matching Inventory's own transit-loss adjustment shape
 /// (INV-FIX-3/H3): the goods never arrived, so there is nothing further to decrement.</summary>
-internal sealed class ReceiveKitchenDeliveryHandler(KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, TimeProvider timeProvider)
+internal sealed class ReceiveKitchenDeliveryHandler(
+    KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, TimeProvider timeProvider, IPurchaseOrderDirectory purchaseOrders)
     : ICommandHandler<ReceiveKitchenDeliveryCommand>
 {
     public async Task<Result> HandleAsync(ReceiveKitchenDeliveryCommand command, CancellationToken ct = default)
@@ -115,6 +117,16 @@ internal sealed class ReceiveKitchenDeliveryHandler(KitchenDbContext db, IKitche
         }
 
         delivery.Receive(command.DiscrepancyReason);
+
+        // KW-A (K5): the delivery's own request first, then ALWAYS the whole kitchen - stock can
+        // arrive through another request's delivery (the cross-delivery case).
+        if (delivery.RequestId is { } requestId)
+        {
+            await ProductionReadinessService.RefreshForRequestAsync(db, purchaseOrders, requestId, asOf, ct);
+        }
+
+        await ProductionReadinessService.RefreshForKitchenAsync(db, purchaseOrders, delivery.KitchenId, asOf, ct);
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

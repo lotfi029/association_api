@@ -17,7 +17,9 @@ internal sealed class RemoveRecipeIngredientValidator : AbstractValidator<Remove
 /// <summary>Kitchen.Meals.Update. Soft-remove (BR-007) - <c>IsActive = false</c>, which also frees
 /// the (MealId, ProductId) slot for a fresh add, matching K1's own partial unique index
 /// filter.</summary>
-internal sealed class RemoveRecipeIngredientHandler(KitchenDbContext db) : ICommandHandler<RemoveRecipeIngredientCommand>
+internal sealed class RemoveRecipeIngredientHandler(
+    KitchenDbContext db)
+    : ICommandHandler<RemoveRecipeIngredientCommand>
 {
     public async Task<Result> HandleAsync(RemoveRecipeIngredientCommand command, CancellationToken ct = default)
     {
@@ -30,6 +32,7 @@ internal sealed class RemoveRecipeIngredientHandler(KitchenDbContext db) : IComm
         ingredient.Remove();
 
         await db.SaveChangesAsync(ct);
+
         return Result.Success();
     }
 }

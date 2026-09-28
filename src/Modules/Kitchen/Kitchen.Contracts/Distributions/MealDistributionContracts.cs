@@ -2,7 +2,9 @@ using BuildingBlocks.Messaging;
 
 namespace Kitchen.Contracts.Distributions;
 
-public sealed record MealDistributionLineDetail(Guid Id, Guid MealId, int Qty, Guid? BeneficiaryId);
+/// <summary>KS-A2 (P2): <see cref="SponsorNameAr"/> appended - the sponsor(s) of the batches this line was
+/// allocated from once confirmed (joined with «، » when several), the meal's sponsor before that.</summary>
+public sealed record MealDistributionLineDetail(Guid Id, Guid MealId, int Qty, Guid? BeneficiaryId, string? SponsorNameAr = null);
 
 public sealed record MealDistributionSummary(Guid Id, string Number, Guid KitchenId, DateOnly Date, string Mode, string Status);
 

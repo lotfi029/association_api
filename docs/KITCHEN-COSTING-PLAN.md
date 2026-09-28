@@ -1,5 +1,10 @@
 # Plan: meal costing, the donation-quote service and the actual-cost dashboard (MC)
 
+> **Superseded by FIX-5 (2026-09-28).** The owner removed the price list, meal extras, standard costs, order extras, the
+> cost dashboard and the whole donation-quote service (`KITCHEN-MEAL-COST-PLAN.md`). What remains is the cost of one meal
+> in a batch (`GET /api/production-orders/{id}/meal-cost`, with an editable batch money). Kept as the historical record of
+> MC-A1/A2 - do not build from it.
+
 This is an addendum to **`KITCHEN-SEASONS-PLAN.md` (SE)**. It runs after SE-A3 / SE-W and reuses SE's cost sources (E4), R1 and the status history.
 
 ## 1. The request (owner, 2026-09-27)

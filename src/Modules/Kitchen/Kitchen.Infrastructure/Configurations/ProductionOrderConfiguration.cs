@@ -3,6 +3,7 @@ using Kitchen.Domain.Kitchens;
 using Kitchen.Domain.Meals;
 using Kitchen.Domain.Planning;
 using Kitchen.Domain.Production;
+using Kitchen.Domain.Requests;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -17,7 +18,9 @@ internal sealed class ProductionOrderConfiguration : IEntityTypeConfiguration<Pr
 {
     public void Configure(EntityTypeBuilder<ProductionOrder> builder)
     {
-        builder.ToTable("ProductionOrders");
+        // FIX-5 (§3): a batch money override is never negative.
+        builder.ToTable("ProductionOrders", t => t.HasCheckConstraint(
+            "CK_ProductionOrders_BatchMoneyOverride", "\"BatchMoneyOverride\" IS NULL OR \"BatchMoneyOverride\" >= 0"));
         builder.ConfigureEntityConventions();
 
         builder.Property(o => o.Number).HasMaxLength(20).IsRequired();
@@ -25,8 +28,12 @@ internal sealed class ProductionOrderConfiguration : IEntityTypeConfiguration<Pr
 
         builder.Property(o => o.Status).HasConversion<byte>();
         builder.Property(o => o.TotalCost).HasPrecision(18, 4);
+        builder.Property(o => o.EstimatedUnvaluedValue).HasPrecision(18, 4);
+        builder.Property(o => o.EstimatedFullCost).HasPrecision(18, 4);
         builder.Property(o => o.ValuedQty).HasPrecision(18, 3);
         builder.Property(o => o.UnvaluedQty).HasPrecision(18, 3);
+        builder.Property(o => o.BatchMoneyOverride).HasPrecision(18, 2);
+        builder.Property(o => o.BatchMoneyOverrideNote).HasMaxLength(500);
 
         builder.HasOne<KitchenSite>().WithMany().HasForeignKey(o => o.KitchenId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(o => o.KitchenId);
@@ -38,6 +45,14 @@ internal sealed class ProductionOrderConfiguration : IEntityTypeConfiguration<Pr
             .IsUnique()
             .HasDatabaseName("UX_ProductionOrders_PlanLineId_Live")
             .HasFilter("\"PlanLineId\" IS NOT NULL AND \"Status\" <> 3");
+
+        // SE-A2 (F2): KW-A's single MaterialRequestId (K3) moved to ProductionOrderRequests.
+
+        // KS-A2 (P4): the sponsor - a bare Guid (the supplier lives in `sup`, no cross-schema FK).
+        builder.HasIndex(o => o.SponsorSupplierId);
+
+        // KS-A2 (P11): the pre-assigned purchase-order id - a bare Guid (the PO lives in `inv`).
+        builder.HasIndex(o => o.PurchaseOrderId);
 
         builder.Property<uint>("xmin").IsRowVersion();
     }

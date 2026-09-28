@@ -1,11 +1,13 @@
 using Inventory.Contracts;
 using Inventory.Domain.Adjustments;
 using Inventory.Domain.Distribution;
+using Inventory.Domain.Enums;
 using Inventory.Domain.KitchenIssues;
 using Inventory.Domain.Receiving;
 using Inventory.Domain.Returns;
 using Inventory.Domain.Stock;
 using Inventory.Domain.Transfers;
+using Inventory.Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
 
 namespace Inventory.Infrastructure.Access;
@@ -24,22 +26,22 @@ internal static class WarehouseScopeExtensions
     public static IQueryable<Stock> ApplyWarehouseScope(this IQueryable<Stock> query, IWarehouseContext warehouseContext) =>
         warehouseContext.HasAllWarehouses
             ? query
-            : query.Where(s => warehouseContext.KeptWarehouseIds.Contains(s.WarehouseId));
+            : query.Where(s => warehouseContext.ScopedWarehouseIds.Contains(s.WarehouseId));
 
     public static IQueryable<StockTransaction> ApplyWarehouseScope(this IQueryable<StockTransaction> query, IWarehouseContext warehouseContext) =>
         warehouseContext.HasAllWarehouses
             ? query
-            : query.Where(t => warehouseContext.KeptWarehouseIds.Contains(t.WarehouseId));
+            : query.Where(t => warehouseContext.ScopedWarehouseIds.Contains(t.WarehouseId));
 
     public static IQueryable<StockReceipt> ApplyWarehouseScope(this IQueryable<StockReceipt> query, IWarehouseContext warehouseContext) =>
         warehouseContext.HasAllWarehouses
             ? query
-            : query.Where(r => warehouseContext.KeptWarehouseIds.Contains(r.WarehouseId));
+            : query.Where(r => warehouseContext.ScopedWarehouseIds.Contains(r.WarehouseId));
 
     public static IQueryable<Distribution> ApplyWarehouseScope(this IQueryable<Distribution> query, IWarehouseContext warehouseContext) =>
         warehouseContext.HasAllWarehouses
             ? query
-            : query.Where(d => warehouseContext.KeptWarehouseIds.Contains(d.WarehouseId));
+            : query.Where(d => warehouseContext.ScopedWarehouseIds.Contains(d.WarehouseId));
 
     /// <summary>In scope if EITHER side is kept - a keeper of the source warehouse needs to see a
     /// transfer leaving it, and a keeper of the destination needs to see one arriving.</summary>
@@ -47,37 +49,43 @@ internal static class WarehouseScopeExtensions
         warehouseContext.HasAllWarehouses
             ? query
             : query.Where(t =>
-                warehouseContext.KeptWarehouseIds.Contains(t.SourceWarehouseId)
-                || warehouseContext.KeptWarehouseIds.Contains(t.DestinationWarehouseId));
+                warehouseContext.ScopedWarehouseIds.Contains(t.SourceWarehouseId)
+                || warehouseContext.ScopedWarehouseIds.Contains(t.DestinationWarehouseId));
 
     public static IQueryable<StockAdjustment> ApplyWarehouseScope(this IQueryable<StockAdjustment> query, IWarehouseContext warehouseContext) =>
         warehouseContext.HasAllWarehouses
             ? query
-            : query.Where(a => warehouseContext.KeptWarehouseIds.Contains(a.WarehouseId));
+            : query.Where(a => warehouseContext.ScopedWarehouseIds.Contains(a.WarehouseId));
 
     public static IQueryable<StockReturn> ApplyWarehouseScope(this IQueryable<StockReturn> query, IWarehouseContext warehouseContext) =>
         warehouseContext.HasAllWarehouses
             ? query
-            : query.Where(r => warehouseContext.KeptWarehouseIds.Contains(r.WarehouseId));
+            : query.Where(r => warehouseContext.ScopedWarehouseIds.Contains(r.WarehouseId));
 
     /// <summary>K5, an 8th overload - Kitchen K1/K2 already added <see cref="KitchenIssue"/> to
     /// <c>ScopeAnalyzer.cs</c>'s own warehouse-scoped set; this is the first real consumer.</summary>
     public static IQueryable<KitchenIssue> ApplyWarehouseScope(this IQueryable<KitchenIssue> query, IWarehouseContext warehouseContext) =>
         warehouseContext.HasAllWarehouses
             ? query
-            : query.Where(i => warehouseContext.KeptWarehouseIds.Contains(i.WarehouseId));
+            : query.Where(i => warehouseContext.ScopedWarehouseIds.Contains(i.WarehouseId));
 
     /// <summary>K6b, a 9th overload - Kitchen K1 already added <see cref="KitchenReturnReceipt"/>
     /// to <c>ScopeAnalyzer.cs</c>'s own warehouse-scoped set; this is the first real consumer.</summary>
     public static IQueryable<KitchenReturnReceipt> ApplyWarehouseScope(this IQueryable<KitchenReturnReceipt> query, IWarehouseContext warehouseContext) =>
         warehouseContext.HasAllWarehouses
             ? query
-            : query.Where(r => warehouseContext.KeptWarehouseIds.Contains(r.WarehouseId));
+            : query.Where(r => warehouseContext.ScopedWarehouseIds.Contains(r.WarehouseId));
 
     // Plan §2.7 (owner change, 2026-09-22): every list/report endpoint takes an optional
     // warehouseId/supplierId pair, composing WITH ApplyWarehouseScope above (scope narrows first,
     // an explicit id narrows further within it, never around it) - never a substitute for it.
     // Written once here, applied at every endpoint, rather than re-implemented per handler.
+
+    /// <summary>KS-A2 (P8): purchase orders are narrowed by their warehouse like every other document.</summary>
+    public static IQueryable<Domain.Purchasing.PurchaseOrder> ApplyWarehouseScope(this IQueryable<Domain.Purchasing.PurchaseOrder> query, IWarehouseContext warehouseContext) =>
+        warehouseContext.HasAllWarehouses
+            ? query
+            : query.Where(p => warehouseContext.ScopedWarehouseIds.Contains(p.WarehouseId));
 
     public static IQueryable<Stock> ApplyWarehouseFilter(this IQueryable<Stock> query, Guid? warehouseId) =>
         warehouseId is null ? query : query.Where(s => s.WarehouseId == warehouseId);
@@ -102,6 +110,44 @@ internal static class WarehouseScopeExtensions
 
     public static IQueryable<StockReturn> ApplyWarehouseFilter(this IQueryable<StockReturn> query, Guid? warehouseId) =>
         warehouseId is null ? query : query.Where(r => r.WarehouseId == warehouseId);
+
+    // KS-A1 (S3): the main inventory excludes kitchen stores by default. The same warehouse filter,
+    // plus a `kind` (Main | Kitchen | All, default Main) that applies only when no explicit warehouse
+    // id was given - passing a kitchen store's own id returns it (the caller's scope still decides
+    // whether they see it). One overload per entity, next to the plain ones above.
+
+    public static IQueryable<Stock> ApplyWarehouseFilter(this IQueryable<Stock> query, Guid? warehouseId, IQueryable<Warehouse> warehouses, string? kind) =>
+        KindIds(warehouseId, kind, warehouses) is { } ids ? query.ApplyWarehouseFilter(warehouseId).Where(s => ids.Contains(s.WarehouseId)) : query.ApplyWarehouseFilter(warehouseId);
+
+    public static IQueryable<StockTransaction> ApplyWarehouseFilter(this IQueryable<StockTransaction> query, Guid? warehouseId, IQueryable<Warehouse> warehouses, string? kind) =>
+        KindIds(warehouseId, kind, warehouses) is { } ids ? query.ApplyWarehouseFilter(warehouseId).Where(t => ids.Contains(t.WarehouseId)) : query.ApplyWarehouseFilter(warehouseId);
+
+    public static IQueryable<StockReceipt> ApplyWarehouseFilter(this IQueryable<StockReceipt> query, Guid? warehouseId, IQueryable<Warehouse> warehouses, string? kind) =>
+        KindIds(warehouseId, kind, warehouses) is { } ids ? query.ApplyWarehouseFilter(warehouseId).Where(r => ids.Contains(r.WarehouseId)) : query.ApplyWarehouseFilter(warehouseId);
+
+    /// <summary>Either side of the transfer, as with the plain filter.</summary>
+    public static IQueryable<StockTransfer> ApplyWarehouseFilter(this IQueryable<StockTransfer> query, Guid? warehouseId, IQueryable<Warehouse> warehouses, string? kind) =>
+        KindIds(warehouseId, kind, warehouses) is { } ids
+            ? query.ApplyWarehouseFilter(warehouseId).Where(t => ids.Contains(t.SourceWarehouseId) || ids.Contains(t.DestinationWarehouseId))
+            : query.ApplyWarehouseFilter(warehouseId);
+
+    public static IQueryable<StockAdjustment> ApplyWarehouseFilter(this IQueryable<StockAdjustment> query, Guid? warehouseId, IQueryable<Warehouse> warehouses, string? kind) =>
+        KindIds(warehouseId, kind, warehouses) is { } ids ? query.ApplyWarehouseFilter(warehouseId).Where(a => ids.Contains(a.WarehouseId)) : query.ApplyWarehouseFilter(warehouseId);
+
+    public static IQueryable<StockReturn> ApplyWarehouseFilter(this IQueryable<StockReturn> query, Guid? warehouseId, IQueryable<Warehouse> warehouses, string? kind) =>
+        KindIds(warehouseId, kind, warehouses) is { } ids ? query.ApplyWarehouseFilter(warehouseId).Where(r => ids.Contains(r.WarehouseId)) : query.ApplyWarehouseFilter(warehouseId);
+
+    /// <summary>The warehouse ids <paramref name="kind"/> keeps, or null for "no kind filter" (an explicit
+    /// warehouse id, or <c>All</c>).</summary>
+    public static IQueryable<Guid>? KindIds(Guid? warehouseId, string? kind, IQueryable<Warehouse> warehouses) =>
+        warehouseId is not null
+            ? null
+            : WarehouseKinds.Parse(kind) switch
+            {
+                WarehouseKind.Main => warehouses.Where(w => w.KitchenId == null).Select(w => w.Id),
+                WarehouseKind.Kitchen => warehouses.Where(w => w.KitchenId != null).Select(w => w.Id),
+                _ => null,
+            };
 
     // supplierId (the donor/vendor): filters through the row's own SupplierId where it carries
     // one directly (StockReceipt, StockReturn), or through the batch's originating supplier

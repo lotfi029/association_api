@@ -1,4 +1,5 @@
 using Kitchen.Domain.Enums;
+using Kitchen.Domain.Seasons;
 using SharedKernel;
 
 namespace Kitchen.Domain.WriteOffs;
@@ -6,7 +7,7 @@ namespace Kitchen.Domain.WriteOffs;
 /// <summary>Plan §1. Draft then Confirm (K6) - nothing to reverse once waste is Confirmed
 /// (matches <c>Inventory.Domain.Adjustments.StockAdjustment</c>'s own shape). KFIX-1/F12 added a
 /// Draft-only <see cref="Cancel"/> for discarding a draft that was never confirmed.</summary>
-internal sealed class MaterialWriteOff : Entity, IAuditable
+internal sealed class MaterialWriteOff : Entity, IAuditable, ISeasonStamped
 {
     private MaterialWriteOff()
     {
@@ -22,6 +23,12 @@ internal sealed class MaterialWriteOff : Entity, IAuditable
 
     public string Number { get; private set; } = null!;
     public Guid KitchenId { get; private set; }
+
+    /// <summary>SE-A1 (N3): the kitchen's Active season when this was created (stamped by
+    /// <c>KitchenDbContext</c>); null only for rows the backfill could not place.</summary>
+    public Guid? SeasonId { get; private set; }
+
+    public void StampSeason(Guid seasonId) => SeasonId = seasonId;
     public MaterialWriteOffReason Reason { get; private set; }
     public DocumentStatus Status { get; private set; }
     public Guid? ConfirmedByEmployeeId { get; private set; }

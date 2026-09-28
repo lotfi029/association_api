@@ -1,4 +1,5 @@
 using Kitchen.Domain.Enums;
+using Kitchen.Domain.Seasons;
 using SharedKernel;
 
 namespace Kitchen.Domain.Distributions;
@@ -8,7 +9,7 @@ namespace Kitchen.Domain.Distributions;
 /// <see cref="Distributions.MealDistributionLine"/> down to <c>(Id, Mode)</c> is what enforces the
 /// header/line Mode agreement (K1's migration/config), and EF Core does not allow updating a
 /// property that participates in an alternate key at all.</summary>
-internal sealed class MealDistribution : Entity, IAuditable
+internal sealed class MealDistribution : Entity, IAuditable, ISeasonStamped
 {
     private MealDistribution()
     {
@@ -26,6 +27,12 @@ internal sealed class MealDistribution : Entity, IAuditable
 
     public string Number { get; private set; } = null!;
     public Guid KitchenId { get; private set; }
+
+    /// <summary>SE-A1 (N3): the kitchen's Active season when this was created (stamped by
+    /// <c>KitchenDbContext</c>); null only for rows the backfill could not place.</summary>
+    public Guid? SeasonId { get; private set; }
+
+    public void StampSeason(Guid seasonId) => SeasonId = seasonId;
     public DateOnly Date { get; private set; }
     public MealDistributionMode Mode { get; private set; }
     public string? RecipientNote { get; private set; }

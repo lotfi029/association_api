@@ -26,7 +26,7 @@ internal sealed class GetBatchesHandler(InventoryDbContext db, IWarehouseContext
     public async Task<Result<BatchListPage>> HandleAsync(GetBatchesQuery query, CancellationToken ct = default)
     {
         IQueryable<Guid> scopedBatchIds = db.StockTransactions.ApplyWarehouseScope(warehouseContext).AsNoTracking()
-            .ApplyWarehouseFilter(query.WarehouseId)
+            .ApplyWarehouseFilter(query.WarehouseId, db.Warehouses, query.Kind)
             .Select(t => t.BatchId)
             .Distinct();
 

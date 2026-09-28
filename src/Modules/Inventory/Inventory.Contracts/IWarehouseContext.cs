@@ -38,4 +38,16 @@ public interface IWarehouseContext
     /// who is separately granted <c>ViewAllWarehouses</c> to look at warehouse B's stock does not,
     /// by that grant alone, gain the right to confirm or dispatch anything in B.</summary>
     bool CanOperateAllWarehouses { get; }
+
+    /// <summary>KS-A1 (S7): the warehouses a list is narrowed to when the caller does not see every
+    /// warehouse - the kept ones, plus the kitchen stores the caller may VIEW from the kitchen side
+    /// (<c>Kitchen.Store.View</c> and the store's kitchen in their kitchen scope; <c>Kitchen.Kitchens.ViewAll</c>
+    /// means every kitchen). Every <c>ApplyWarehouseScope</c> overload and the read guard use this.</summary>
+    IReadOnlyCollection<Guid> ScopedWarehouseIds { get; }
+
+    /// <summary>KS-A1 (S7): kitchen stores the caller may OPERATE from the kitchen side
+    /// (<c>Kitchen.Store.Operate</c> plus kitchen scope, or <c>Kitchen.Kitchens.OperateAll</c>). Whether
+    /// that side may write at all depends on the <c>KitchenStoreManagedFrom</c> setting - see
+    /// <c>WarehouseScopeGuard.EnsureWarehouseWritableAsync</c>.</summary>
+    IReadOnlyCollection<Guid> KitchenSideOperableStoreIds { get; }
 }

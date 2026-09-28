@@ -5,6 +5,7 @@ using BuildingBlocks.Web.Results;
 using Inventory.Contracts;
 using Inventory.Contracts.Reports;
 using Inventory.Contracts.Stock;
+using Kitchen.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -22,11 +23,11 @@ internal sealed class StockEndpoints : IEndpoint
     {
         app.MapGet("/api/inventory/stock", async (
             IQueryHandler<GetStockQuery, StockListPage> handler, CancellationToken ct,
-            Guid? warehouseId = null, Guid? supplierId = null, int page = 0, int pageSize = 50) =>
+            Guid? warehouseId = null, Guid? supplierId = null, int page = 0, int pageSize = 50, string? kind = null) =>
         {
-            Result<StockListPage> result = await handler.HandleAsync(new GetStockQuery(warehouseId, supplierId, page, pageSize), ct);
+            Result<StockListPage> result = await handler.HandleAsync(new GetStockQuery(warehouseId, supplierId, page, pageSize, kind), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).WithTags("Inventory.Stock").RequirePermission(InventoryPermissions.Stock.View);
+        }).WithTags("Inventory.Stock").RequireAnyPermission(InventoryPermissions.Stock.View, KitchenPermissions.Store.View);
 
         // INV-FIX-5/H6: Inventory.Transactions.View's own read - the identical ledger query
         // GetStockMovementReportQuery already serves under Inventory.Reports.View (ReportEndpoints'
@@ -35,19 +36,19 @@ internal sealed class StockEndpoints : IEndpoint
         app.MapGet("/api/inventory/transactions", async (
             IQueryHandler<GetStockMovementReportQuery, StockMovementListPage> handler, CancellationToken ct,
             DateOnly? fromDate = null, DateOnly? toDate = null, Guid? warehouseId = null, Guid? supplierId = null,
-            Guid? productId = null, string? transactionType = null, int page = 0, int pageSize = 50) =>
+            Guid? productId = null, string? transactionType = null, int page = 0, int pageSize = 50, string? kind = null) =>
         {
             Result<StockMovementListPage> result = await handler.HandleAsync(
-                new GetStockMovementReportQuery(fromDate, toDate, warehouseId, supplierId, productId, transactionType, page, pageSize), ct);
+                new GetStockMovementReportQuery(fromDate, toDate, warehouseId, supplierId, productId, transactionType, page, pageSize, Kind: kind), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).WithTags("Inventory.Transactions").RequirePermission(InventoryPermissions.Transactions.View);
+        }).WithTags("Inventory.Transactions").RequireAnyPermission(InventoryPermissions.Transactions.View, KitchenPermissions.Store.View);
 
         app.MapGet("/api/inventory/batches", async (
             IQueryHandler<GetBatchesQuery, BatchListPage> handler, CancellationToken ct,
-            Guid? warehouseId = null, Guid? supplierId = null, int page = 0, int pageSize = 50) =>
+            Guid? warehouseId = null, Guid? supplierId = null, int page = 0, int pageSize = 50, string? kind = null) =>
         {
-            Result<BatchListPage> result = await handler.HandleAsync(new GetBatchesQuery(warehouseId, supplierId, page, pageSize), ct);
+            Result<BatchListPage> result = await handler.HandleAsync(new GetBatchesQuery(warehouseId, supplierId, page, pageSize, kind), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).WithTags("Inventory.Batches").RequirePermission(InventoryPermissions.Batches.View);
+        }).WithTags("Inventory.Batches").RequireAnyPermission(InventoryPermissions.Batches.View, KitchenPermissions.Store.View);
     }
 }

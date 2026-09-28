@@ -22,7 +22,8 @@ internal sealed class UpdateMealValidator : AbstractValidator<UpdateMealCommand>
 }
 
 /// <summary>Kitchen.Meals.Update.</summary>
-internal sealed class UpdateMealHandler(KitchenDbContext db) : ICommandHandler<UpdateMealCommand>
+internal sealed class UpdateMealHandler(
+    KitchenDbContext db, Suppliers.Contracts.ISupplierDirectory suppliers) : ICommandHandler<UpdateMealCommand>
 {
     public async Task<Result> HandleAsync(UpdateMealCommand command, CancellationToken ct = default)
     {
@@ -32,9 +33,17 @@ internal sealed class UpdateMealHandler(KitchenDbContext db) : ICommandHandler<U
             return Result.Failure(MealErrors.NotFound);
         }
 
+        // KS-A2 (P1): an existing, active supplier or donor (checked only when it changes).
+        if (command.SponsorSupplierId != meal.SponsorSupplierId && !await Sponsors.IsActiveAsync(suppliers, command.SponsorSupplierId, ct))
+        {
+            return Result.Failure(MealErrors.SponsorNotFound);
+        }
+
         meal.Update(command.NameAr, command.NameEn, command.YieldServings, command.ShelfLifeHours);
+        meal.SetSponsor(command.SponsorSupplierId);
 
         await db.SaveChangesAsync(ct);
+
         return Result.Success();
     }
 }

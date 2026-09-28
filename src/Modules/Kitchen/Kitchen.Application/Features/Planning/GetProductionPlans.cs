@@ -63,11 +63,35 @@ internal sealed class GetProductionPlanHandler(KitchenDbContext db, IKitchenCont
             return Result.Failure<ProductionPlanDetail>(scope.Error);
         }
 
-        List<ProductionPlanLineDetail> lines = await db.ProductionPlanLines
+        // KW-A (K8): each line carries its live (non-Cancelled) order - the plan's "outputs".
+        IQueryable<Domain.Production.ProductionOrder> liveOrders = db.ProductionOrders.ApplyKitchenScope(kitchenContext)
+            .Where(o => o.Status != ProductionOrderStatus.Cancelled);
+        var rows = await db.ProductionPlanLines
             .Where(l => l.PlanId == plan.Id)
-            .Select(l => new ProductionPlanLineDetail(l.Id, l.MealId, l.PlannedServings))
+            .Select(l => new
+            {
+                l.Id,
+                l.MealId,
+                l.PlannedServings,
+                Order = liveOrders.Where(o => o.PlanLineId == l.Id).Select(o => new { o.Id, o.Number, o.Status }).FirstOrDefault(),
+            })
             .ToListAsync(ct);
 
-        return Result.Success(new ProductionPlanDetail(plan.Id, plan.Number, plan.KitchenId, plan.PlanDate, plan.Status.ToString(), lines));
+        List<ProductionPlanLineDetail> lines =
+        [
+            .. rows.Select(r => new ProductionPlanLineDetail(
+                r.Id, r.MealId, r.PlannedServings, r.Order?.Id, r.Order?.Number, r.Order?.Status.ToString())),
+        ];
+
+        // FIX-1 (A5/D1): the user closes a plan whose orders are all settled (auto-close only follows a Produce).
+        Guid[] lineIds = [.. rows.Select(r => r.Id)];
+        List<ProductionOrderStatus> orderStatuses = await db.ProductionOrders.ApplyKitchenScope(kitchenContext)
+            .Where(o => o.PlanLineId != null && lineIds.Contains(o.PlanLineId!.Value))
+            .Select(o => o.Status)
+            .ToListAsync(ct);
+        bool canClose = plan.Status == ProductionPlanStatus.Approved && orderStatuses.Count > 0
+            && orderStatuses.All(s => s is ProductionOrderStatus.Produced or ProductionOrderStatus.Cancelled);
+
+        return Result.Success(new ProductionPlanDetail(plan.Id, plan.Number, plan.KitchenId, plan.PlanDate, plan.Status.ToString(), lines, canClose));
     }
 }

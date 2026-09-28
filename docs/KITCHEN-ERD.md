@@ -17,6 +17,8 @@
 | no mark | Built (`kit` has **25 tables**, R14) |
 | `KW` | Added by session KW-A: plan release → materials → ready → produce |
 | `KS` | Added by sessions KS-A1/A2: kitchen store, sponsor, purchase orders |
+| `MC` | Added by sessions MC-A1/A2: meal costing and donation quotes (34 tables after MC-A1, 36 after MC-A2) - **all six dropped by FIX-5** (31 tables after FIX-5) |
+| `SE` | Added by sessions SE-A1..A3: seasons (27 tables after SE-A1), split release + history (29 after SE-A2), report snapshots (30 after SE-A3) |
 | `ext` | A table in **another module**. The kitchen stores only a **bare Guid**: no foreign key across schemas. |
 
 **Conventions (all `kit` tables):**
@@ -47,6 +49,8 @@ erDiagram
     Kitchens ||--o{ MealBatches : cooks
     Kitchens ||--o{ MealDistributions : distributes
     Kitchens ||--o{ MealWaste : wastes
+    Kitchens ||--o{ Seasons : "SE runs"
+    Seasons ||--o{ SeasonSponsors : "SE supporters"
 
     Meals ||--o{ RecipeIngredients : recipe
     Meals ||--o{ ProductionPlanLines : "planned in"
@@ -66,7 +70,9 @@ erDiagram
     ProductionOrders ||--|{ ProductionOrderLines : lines
     ProductionOrders ||--o{ ProductionConsumption : "FEFO consumed"
     ProductionOrders ||--o| MealBatches : "produces one"
-    MaterialRequests |o--o{ ProductionOrders : "KW awaited by"
+    MaterialRequests ||--o{ ProductionOrderRequests : "SE awaited by"
+    ProductionOrders ||--o{ ProductionOrderRequests : "SE waits on"
+    ProductionOrders ||--o{ ProductionOrderStatusHistory : "SE timeline"
 
     MealBatches ||--o{ MealTransactions : "ledger"
     MealBatches ||--o{ MealDistributionAllocations : "allocated"
@@ -118,6 +124,72 @@ erDiagram
 
 ---
 
+## 2b. Seasons (SE-A1)
+
+```mermaid
+erDiagram
+    Seasons {
+        uuid Id PK
+        string Code "SEA_0001 (sequence sea)"
+        string NameAr "ar_eg_icu; «موسم سابق» for the backfill"
+        uuid KitchenId FK "one kitchen per season (E1)"
+        date StartDate
+        date EndDate "planned end; CK EndDate >= StartDate"
+        byte Status "Planned 1, Active 2, Closed 3; UX one Active per kitchen"
+        timestamptz ClosedAtUtc
+        uuid ClosedByEmployeeId "ext hr, nullable"
+        string CloseNotes
+    }
+    SeasonSponsors {
+        uuid Id PK
+        uuid SeasonId FK
+        uuid SupplierId "ext sup; UX (SeasonId, SupplierId, Role)"
+        byte Role "Main 1, Meals 2, InKind 3, Cash 4, Other 5"
+        string ContributionAr "ar_eg_icu"
+        decimal PledgedAmount "numeric(18,2), informational"
+        string Notes
+    }
+    SeasonReportSnapshots {
+        uuid Id PK
+        uuid SeasonId FK
+        string Section "Summary | Sponsor"
+        uuid SupplierId "ext sup; the sponsor (null = the summary or «بدون راعٍ»)"
+        jsonb PayloadJson "the R2 report frozen at close (F9)"
+        timestamptz CreatedAtUtc
+    }
+    Kitchens ||--o{ Seasons : ""
+    Seasons ||--o{ SeasonSponsors : ""
+    Seasons ||--o{ SeasonReportSnapshots : "SE-A3 frozen R2"
+```
+
+- **SE `SeasonId` (nullable, indexed, FK → `Seasons`)** on the nine document headers: `ProductionPlans`,
+  `ProductionOrders`, `MaterialRequests`, `KitchenDeliveries`, `MaterialWriteOffs`, `KitchenMaterialReturns`,
+  `MealBatches`, `MealDistributions`, `MealWaste`. Stamped on insert with the kitchen's Active season
+  (`KitchenDbContext.SaveChangesAsync`); the backfill put every historic row in its kitchen's «موسم سابق».
+- **Lifecycle:** Planned → Active (reactivates the kitchen and its store) → Closed (only with an empty close check;
+  deactivates the kitchen and, through `KitchenSeasonClosed`, its store).
+
+## 2c. Meal cost of a batch (FIX-5; replaces MC-A1/A2)
+
+MC-A1/A2's six tables (`IngredientPrices`, `MealCostExtras`, `MealStandardCosts`, `ProductionOrderExtras`,
+`DonationQuotes`, `DonationQuoteLines`) and the `dq` sequence were **dropped by FIX-5** (owner decision, 2026-09-28; dump
+and CSVs taken first). The cost of **one meal in a batch** is computed on read - no table of its own:
+
+- **One calculator** (`BatchMealCostCalculator`, Kitchen.Application): a **Produced** order uses its produced servings
+  (`MealBatches.ProducedQty`) and its actual `ProductionConsumption` - valued rows at the receipt value, unvalued rows at
+  the estimate frozen at produce (so the computed batch money = `EstimatedFullCost`); every other order uses its planned
+  `Servings` and its `ProductionOrderLines.ActualQty` valued through the port below, on the FIX-4 cut-off (max(today,
+  plan date); today for a manual order). Lines are flagged «فعلي» / «تقديري» / «بلا سعر». Batch money used = the
+  override (`ProductionOrders.BatchMoneyOverride`) if set, else computed; per meal = ÷ servings (unrounded, then 4 dp
+  quantities / 2 dp money).
+- **The accounting seam** - `Kitchen.Contracts.Costing.IIngredientValueSource`
+  (`GetUnitValuesAsync(kitchenId, productIds, asOf)`). Today's only implementation is `ReceiptIngredientValueSource`
+  (Kitchen.Infrastructure): the weighted average `UnitValue` of the kitchen's valued, in-date `KitchenStock` lots, else the
+  E4 estimate (`IUnitCostEstimator`), else none. Registered with `TryAddScoped`, so the accounting module replaces it by
+  registering its own first.
+- Used by `GET /api/production-orders/{id}/meal-cost`, R1's cost section, the plan report rows and live R2 (frozen R2
+  snapshots are read as stored). `PUT …/batch-money` sets or clears the override (audited).
+
 ## 3. Materials: request → delivery → kitchen stock (and back out)
 
 ```mermaid
@@ -129,7 +201,9 @@ erDiagram
         date NeededBy
         byte Status "Draft 1, Submitted 2, PartiallyIssued 3, Issued 4, Rejected 5, Cancelled 6, Closed 7"
         string RejectReason
-        uuid SourcePlanId FK "nullable; one live request per plan (partial UK)"
+        uuid SourcePlanId FK "nullable"
+        byte Purpose "SE Manual 1, Initial 2, TopUp 3, ReRequest 4"
+        uuid SourcePurchaseOrderId "SE ext inv.PurchaseOrders (TopUp); UK live (SourcePlanId, Purpose, SourcePurchaseOrderId)"
     }
     MaterialRequestLines {
         uuid Id PK
@@ -257,12 +331,17 @@ erDiagram
         int Servings
         date ProductionDate "set at produce"
         byte Status "Draft 1, Produced 2, Cancelled 3, KW AwaitingMaterials 4, KW Ready 5, KW MaterialsRejected 6, KS AwaitingPurchase 7"
-        uuid MaterialRequestId FK "KW nullable"
         uuid PurchaseOrderId "KS ext inv.PurchaseOrders, nullable"
         uuid SponsorSupplierId "KS ext sup.Suppliers; copied from meal, overridable"
         decimal TotalCost "valued lots only (accounting deferred)"
         decimal ValuedQty
         decimal UnvaluedQty
+        decimal EstimatedUnvaluedValue "SE F7: E4 estimate of the unvalued consumption, taken at produce"
+        decimal EstimatedFullCost "SE F7: TotalCost + EstimatedUnvaluedValue, taken at produce"
+        decimal BatchMoneyOverride "FIX-5: numeric(18,2), CHECK >= 0; null = not overridden; never changes TotalCost"
+        string BatchMoneyOverrideNote "FIX-5: required with an amount (500)"
+        uuid BatchMoneyOverriddenBy "FIX-5: ext hr employee"
+        datetime BatchMoneyOverriddenAtUtc "FIX-5"
     }
     ProductionOrderLines {
         uuid Id PK
@@ -279,6 +358,8 @@ erDiagram
         uuid WarehouseId "ext"
         decimal Quantity "FEFO over non-expired KitchenStock"
         decimal UnitValue "nullable = unvalued donation"
+        decimal EstimatedUnitValue "FIX-2: E4 estimate frozen at produce (unvalued rows)"
+        byte EstimateSource "FIX-2: 1 catalogue, 2 last receipt, 3 none; null = valued"
     }
     MealBatches {
         uuid Id PK
@@ -296,7 +377,32 @@ erDiagram
     ProductionPlans ||--|{ ProductionPlanLines : lines
     ProductionPlanLines |o--o{ ProductionOrders : "generates / release"
     ProductionPlans |o--o{ MaterialRequests : "SourcePlanId"
-    MaterialRequests |o--o{ ProductionOrders : "KW MaterialRequestId"
+    MaterialRequests ||--o{ ProductionOrderRequests : "SE links (replaces KW MaterialRequestId)"
+    ProductionOrders ||--o{ ProductionOrderRequests : ""
+    ProductionOrders ||--o{ ProductionOrderStatusHistory : ""
+    ProductionOrders ||--o{ ProductionOrderPurchaseShares : "FIX-2 share of the PO"
+    ProductionOrderPurchaseShares {
+        uuid Id PK
+        uuid ProductionOrderId FK "UK (order, PO, product)"
+        uuid PurchaseOrderId "ext inv.PurchaseOrders"
+        uuid ProductId "ext"
+        decimal MissingQty "numeric(18,3) >= 0; pro-rata, remainder on the last order; a row per order, 0 included (FIX-4)"
+    }
+    ProductionOrderRequests {
+        uuid Id PK
+        uuid ProductionOrderId FK "UK (ProductionOrderId, MaterialRequestId)"
+        uuid MaterialRequestId FK
+        bool IsActive "false = superseded by a re-request"
+    }
+    ProductionOrderStatusHistory {
+        uuid Id PK
+        uuid OrderId FK
+        byte FromStatus "null = created / migrated"
+        byte ToStatus
+        timestamptz AtUtc
+        uuid EmployeeId "ext hr; null = system (readiness, top-up)"
+        string Note "insert-only (trigger)"
+    }
     ProductionOrders ||--|{ ProductionOrderLines : lines
     ProductionOrders ||--o{ ProductionConsumption : "produce"
     ProductionOrders ||--o| MealBatches : "produce creates"
@@ -393,11 +499,21 @@ erDiagram
         uuid Id PK "ext inv"
         uuid KitchenId "KS: non-null = kitchen store"
     }
+    INV_StockReceipts {
+        uuid SeasonId "SE ext kit.Seasons, bare; set for a kitchen-store receipt"
+    }
     INV_KitchenIssues {
         uuid Id PK "ext inv; KitchenId, RequestId (bare)"
     }
     INV_PurchaseOrders {
-        uuid Id PK "KS ext inv; SourceKitchenId, SourceProductionOrderId"
+        uuid Id PK "KS ext inv; pre-assigned by the kitchen (P13); PO_ number; WarehouseId = the store"
+        uuid SourceKitchenId "KS, nullable; also SourcePlanId, SourceProductionOrderId, SourceMealId, Servings"
+        byte Source "KS Manual 1, KitchenMealCheck 2, KitchenPlanRelease 3"
+        uuid SeasonId "SE bare kit.Seasons; kitchen store or kitchen-raised"
+        decimal EstimatedUnitCost "SE-A3 on each PurchaseOrderLine: the E4 estimate at line creation (read-only)"
+    }
+    INV_Receipts {
+        uuid PurchaseOrderId "KS ext, nullable; counts towards the PO lines at confirm"
     }
     SUP_Suppliers {
         uuid Id PK "ext sup (vendors and donors)"
@@ -415,6 +531,8 @@ erDiagram
     INV_Warehouses }o..o| Kitchens : "KS KitchenId"
     Meals }o..o| SUP_Suppliers : "KS SponsorSupplierId"
     ProductionOrders }o..o| INV_PurchaseOrders : "KS PurchaseOrderId"
+    ProductionPlans }o..o| INV_PurchaseOrders : "KS PurchaseOrderId"
+    INV_Receipts }o..o| INV_PurchaseOrders : "KS PurchaseOrderId"
     MealDistributionLines }o..o| BEN_Beneficiaries : BeneficiaryId
 ```
 
@@ -425,9 +543,10 @@ erDiagram
 | Inventory → Kitchen | outbox `MaterialsIssuedToKitchen` | creates `KitchenDeliveries` and adds `IssuedQty` |
 | Kitchen → Inventory | outbox `MaterialsReturnedFromKitchen` | creates the inventory return receipt |
 | Kitchen → Inventory | KS outbox `KitchenPurchaseRequested` | Draft PO with the pre-assigned Id |
-| Inventory → Kitchen | KS outbox `PurchaseOrderReceived` | refreshes the `awaitPurchase` data |
+| Kitchen → Inventory | SE outbox `KitchenSeasonClosed` / `KitchenSeasonActivated` | deactivates / reactivates the kitchen's store(s) |
+| Inventory → Kitchen | KS outbox `PurchaseOrderReceived` | published per confirmed (or cancelled) receipt linked to a PO, with its status. Changes no kitchen status (D7); the overview counts are computed on read, so KS-A2 has no Kitchen handler for it |
 | Synchronous reads | contracts `IKitchenDirectory`, `IKitchenRequestReader`, `IEmployeeDirectory`, `ISupplierDirectory` | names, open requests, staff and sponsor lookups |
-| Synchronous reads, KS | `IKitchenStoreStockReader`, `IKitchenScopeReader`, `ILeaveDirectory` | store stock for the meal check, kitchen scope, leave for the staff dashboard |
+| Synchronous reads, KS | `IKitchenStoreStockReader` (+ `GetStoresAsync`), `IPurchaseOrderDirectory`, `IKitchenProductionReader`, `IKitchenContext`, `ILeaveDirectory` | store stock for the meal check, PO numbers on order DTOs, orders awaiting purchase on the store overview, kitchen scope (KS-A1 reused `IKitchenContext`; no separate `IKitchenScopeReader`), leave for the staff dashboard |
 
 ---
 

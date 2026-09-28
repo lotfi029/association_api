@@ -7,6 +7,8 @@ using Inventory.Domain.Errors;
 using Inventory.Domain.Receiving;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
+using Inventory.Infrastructure.Seasons;
+using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 using Suppliers.Contracts;
@@ -29,7 +31,8 @@ internal sealed class CreateStockReceiptValidator : AbstractValidator<CreateStoc
 /// separately (freely editable while Draft, FR-RCV-004). <c>ReceivedByEmployeeId</c> is the
 /// caller, never a request field.</summary>
 internal sealed class CreateStockReceiptHandler(
-    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, ISupplierDirectory supplierDirectory)
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, ISupplierDirectory supplierDirectory,
+    IKitchenSeasonReader seasons)
     : ICommandHandler<CreateStockReceiptCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateStockReceiptCommand command, CancellationToken ct = default)
@@ -38,6 +41,13 @@ internal sealed class CreateStockReceiptHandler(
         if (scope.IsFailure)
         {
             return Result.Failure<Guid>(scope.Error);
+        }
+
+        // SE-A1 (E3/N4): a receipt into a kitchen store needs, and is stamped with, the kitchen's Active season.
+        Result<Guid?> season = await KitchenStoreSeason.ResolveAsync(db, seasons, command.WarehouseId, null, required: true, ct);
+        if (season.IsFailure)
+        {
+            return Result.Failure<Guid>(season.Error);
         }
 
         // split-sup-ben Phase 3: Supplier now lives in its own module/schema - existence is
@@ -65,6 +75,19 @@ internal sealed class CreateStockReceiptHandler(
             return Result.Failure<Guid>(ReceivingErrors.KindDoesNotRouteToInventory);
         }
 
+        // KS-A2 (P9): a receipt may deliver against a Sent/PartiallyReceived purchase order of the same
+        // warehouse and supplier.
+        if (command.PurchaseOrderId is { } purchaseOrderId)
+        {
+            bool matches = await db.PurchaseOrders.AnyAsync(p =>
+                p.Id == purchaseOrderId && p.WarehouseId == command.WarehouseId && p.SupplierId == command.SupplierId
+                && (p.Status == Domain.Enums.PurchaseOrderStatus.Sent || p.Status == Domain.Enums.PurchaseOrderStatus.PartiallyReceived), ct);
+            if (!matches)
+            {
+                return Result.Failure<Guid>(ReceivingErrors.PurchaseOrderMismatch);
+            }
+        }
+
         string number = await DocumentNumbering.NextAsync(db, "rcv_number_seq", "RCV", 6, ct);
         var receivedByEmployeeId = Guid.Parse(currentUser.UserId!);
 
@@ -72,6 +95,8 @@ internal sealed class CreateStockReceiptHandler(
             number, command.SupplierId, command.WarehouseId, command.ContributionKindId, command.ReceiptDate,
             command.ReferenceNumber, receivedByEmployeeId, command.Notes);
 
+        receipt.LinkPurchaseOrder(command.PurchaseOrderId);
+        receipt.StampSeason(season.Value);
         db.StockReceipts.Add(receipt);
         await db.SaveChangesAsync(ct);
         return Result.Success(receipt.Id);

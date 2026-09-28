@@ -10,6 +10,8 @@
     <ProjectReference Include="..\..\..\BuildingBlocks.Web\BuildingBlocks.Web.csproj" />
     <ProjectReference Include="..\Suppliers.Contracts\Suppliers.Contracts.csproj" />
     <ProjectReference Include="..\Suppliers.Domain\Suppliers.Domain.csproj" />
+    <!-- KS-A1 (S8): KitchenPermissions.Store.View as the alternative gate on the supplier list. Contracts-only. -->
+    <ProjectReference Include="..\..\Kitchen\Kitchen.Contracts\Kitchen.Contracts.csproj" />
     <ProjectReference Include="..\..\..\Ams.Analyzers\Ams.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 

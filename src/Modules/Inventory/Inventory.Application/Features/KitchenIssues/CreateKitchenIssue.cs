@@ -7,6 +7,7 @@ using Inventory.Domain.Errors;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
 using Kitchen.Contracts;
+using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
 namespace Inventory.Application.Features.KitchenIssues;
@@ -48,6 +49,20 @@ internal sealed class CreateKitchenIssueHandler(
         if (!kitchen.IsActive)
         {
             return Result.Failure<Guid>(KitchenIssueErrors.KitchenInactive);
+        }
+
+        // KS-A1 (S5): a kitchen with at least one active kitchen store issues only from its own
+        // store(s); a kitchen without one keeps today's behaviour (a main warehouse) - never another
+        // kitchen's store.
+        List<Guid> ownStores = await db.Warehouses
+            .Where(w => w.KitchenId == command.KitchenId && w.IsActive)
+            .Select(w => w.Id)
+            .ToListAsync(ct);
+        Guid? warehouseKitchenId = await db.Warehouses.Where(w => w.Id == command.WarehouseId).Select(w => w.KitchenId).FirstOrDefaultAsync(ct);
+        bool allowed = ownStores.Count > 0 ? ownStores.Contains(command.WarehouseId) : warehouseKitchenId is null;
+        if (!allowed)
+        {
+            return Result.Failure<Guid>(KitchenIssueErrors.WarehouseNotKitchenStore);
         }
 
         if (command.RequestId is { } requestId)

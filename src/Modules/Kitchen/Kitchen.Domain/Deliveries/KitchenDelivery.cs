@@ -1,4 +1,5 @@
 using Kitchen.Domain.Enums;
+using Kitchen.Domain.Seasons;
 using SharedKernel;
 
 namespace Kitchen.Domain.Deliveries;
@@ -9,7 +10,7 @@ namespace Kitchen.Domain.Deliveries;
 /// why the handler could not update the source request's status (kitchen inactive, request already
 /// terminal) - the receive-time <see cref="DiscrepancyReason"/> is a distinct field, never
 /// overwritten by this note.</summary>
-internal sealed class KitchenDelivery : Entity, IAuditable
+internal sealed class KitchenDelivery : Entity, IAuditable, ISeasonStamped
 {
     private KitchenDelivery()
     {
@@ -30,6 +31,12 @@ internal sealed class KitchenDelivery : Entity, IAuditable
 
     public string Number { get; private set; } = null!;
     public Guid KitchenId { get; private set; }
+
+    /// <summary>SE-A1 (N3): the kitchen's Active season when this was created (stamped by
+    /// <c>KitchenDbContext</c>); null only for rows the backfill could not place.</summary>
+    public Guid? SeasonId { get; private set; }
+
+    public void StampSeason(Guid seasonId) => SeasonId = seasonId;
     public Guid SourceIssueId { get; private set; }
     public string SourceIssueNumber { get; private set; } = null!;
     public Guid WarehouseId { get; private set; }

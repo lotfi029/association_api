@@ -131,6 +131,14 @@ public static class InventoryPermissions
     /// <summary>Kitchen K1 (D-KIT-10) - issuing raw materials to a kitchen. Not a warehouse
     /// transfer (the destination isn't a warehouse), so it is its own document type rather than
     /// reusing <see cref="Transfers"/>.</summary>
+    /// <summary>KS-A (P7/P8): purchase orders (quantities only, no prices - D4). Kitchen users reach
+    /// kitchen-store purchase orders through <c>Kitchen.Store.View/Operate</c> instead.</summary>
+    public static class PurchaseOrders
+    {
+        public const string View = "Inventory.PurchaseOrders.View";
+        public const string Manage = "Inventory.PurchaseOrders.Manage";
+    }
+
     public static class KitchenIssues
     {
         public const string View = "Inventory.KitchenIssues.View";

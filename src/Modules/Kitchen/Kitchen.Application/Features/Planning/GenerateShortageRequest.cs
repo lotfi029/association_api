@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Kitchen.Contracts;
@@ -8,6 +9,7 @@ using Kitchen.Domain.Planning;
 using Kitchen.Domain.Requests;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Seasons;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using SharedKernel;
@@ -20,7 +22,7 @@ internal sealed class GenerateShortageRequestValidator : AbstractValidator<Gener
 }
 
 /// <summary>Kitchen.Plans.Approve. D-KIT-21: Approved-only. Reuses
-/// <see cref="GetProductionPlanRequirementsHandler"/>'s own computation rather than duplicating it -
+/// <see cref="PlanShortageCalculator"/> (KW-A) rather than duplicating it -
 /// creates one Draft <c>MaterialRequest</c> (<c>SourcePlanId</c> set) with one line per ingredient
 /// product whose shortfall (minus what's already in transit, KFIX-1/F4) is positive.
 /// <para>
@@ -35,8 +37,7 @@ internal sealed class GenerateShortageRequestValidator : AbstractValidator<Gener
 /// <see cref="Result.Failure(Error)"/> - no partial write survives either path.
 /// </para>
 /// </summary>
-internal sealed class GenerateShortageRequestHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IQueryHandler<GetProductionPlanRequirementsQuery, IReadOnlyList<ProductionPlanRequirementItem>> requirementsHandler)
+internal sealed class GenerateShortageRequestHandler(KitchenDbContext db, IKitchenContext kitchenContext, TimeProvider timeProvider)
     : ICommandHandler<GenerateShortageRequestCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(GenerateShortageRequestCommand command, CancellationToken ct = default)
@@ -53,6 +54,12 @@ internal sealed class GenerateShortageRequestHandler(
             return Result.Failure<Guid>(scope.Error);
         }
 
+        Result season = await SeasonGuard.RequireActiveAsync(db, plan.KitchenId, ct);
+        if (season.IsFailure)
+        {
+            return Result.Failure<Guid>(season.Error);
+        }
+
         if (plan.Status != ProductionPlanStatus.Approved)
         {
             return Result.Failure<Guid>(PlanErrors.NotApproved);
@@ -67,21 +74,11 @@ internal sealed class GenerateShortageRequestHandler(
             return Result.Failure<Guid>(PlanErrors.ShortageRequestExists);
         }
 
-        Result<IReadOnlyList<ProductionPlanRequirementItem>> requirementsResult = await requirementsHandler.HandleAsync(new GetProductionPlanRequirementsQuery(plan.Id), ct);
-        if (requirementsResult.IsFailure)
-        {
-            return Result.Failure<Guid>(requirementsResult.Error);
-        }
-
-        List<ProductionPlanRequirementItem> shortages = [.. requirementsResult.Value!.Where(r => r.ShortfallQty > 0)];
-        Dictionary<Guid, decimal> inTransit = await GetInTransitQtyAsync(plan.KitchenId, ct);
-
-        List<(Guid ProductId, decimal Qty)> adjustedShortages =
-        [
-            .. shortages
-                .Select(s => (s.ProductId, Qty: s.ShortfallQty - (inTransit.TryGetValue(s.ProductId, out decimal qty) ? qty : 0)))
-                .Where(s => s.Qty > 0),
-        ];
+        // Requirement - free kitchen stock - in transit, from the shared PlanShortageCalculator. Not unchanged since KW-A:
+        // SE-A2 netted the Ready reservation out of stock, and FIX-1 (A4) measures expiry against today through the one
+        // KitchenFreeStock rule (review §5 claim 7).
+        IReadOnlyList<(Guid ProductId, decimal Qty)> adjustedShortages =
+            await PlanShortageCalculator.ShortfallAsync(db, kitchenContext, plan, null, OrganizationCalendar.Today(timeProvider), ct);
 
         if (adjustedShortages.Count == 0)
         {
@@ -89,7 +86,7 @@ internal sealed class GenerateShortageRequestHandler(
         }
 
         string number = await DocumentNumbering.NextAsync(db, "kmr_number_seq", "KMR", 6, ct);
-        var request = MaterialRequest.Create(number, plan.KitchenId, plan.PlanDate, plan.Id);
+        var request = MaterialRequest.Create(number, plan.KitchenId, plan.PlanDate, plan.Id, MaterialRequestPurpose.Initial);
         db.MaterialRequests.Add(request);
 
         foreach ((Guid productId, decimal qty) in adjustedShortages)
@@ -112,22 +109,5 @@ internal sealed class GenerateShortageRequestHandler(
         }
 
         return Result.Success(request.Id);
-    }
-
-    /// <summary>KFIX-1/F4: quantities already issued into a Pending (not yet Received)
-    /// <c>KitchenDelivery</c> for this kitchen, summed per product - the same
-    /// <c>KitchenDeliveryStatus.Pending</c> definition of "in transit" <c>GetKitchenDashboard.cs</c>
-    /// already uses. Subtracted from a plan's own shortfall before generating a request, so a
-    /// shipment already on its way isn't requested a second time.</summary>
-    private async Task<Dictionary<Guid, decimal>> GetInTransitQtyAsync(Guid kitchenId, CancellationToken ct)
-    {
-        IQueryable<Domain.Deliveries.KitchenDelivery> pendingDeliveries = db.KitchenDeliveries.ApplyKitchenScope(kitchenContext)
-            .Where(d => d.KitchenId == kitchenId && d.Status == KitchenDeliveryStatus.Pending);
-
-        return await db.KitchenDeliveryLines
-            .Join(pendingDeliveries, l => l.DeliveryId, d => d.Id, (l, d) => l)
-            .GroupBy(l => l.ProductId)
-            .Select(g => new { ProductId = g.Key, Qty = g.Sum(l => l.IssuedQty) })
-            .ToDictionaryAsync(x => x.ProductId, x => x.Qty, ct);
     }
 }

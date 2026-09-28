@@ -20,9 +20,9 @@ internal sealed class MealEndpoints : IEndpoint
         RouteGroupBuilder meals = app.MapGroup("/api/meals").WithTags("Kitchen.Meals");
 
         meals.MapGet("/", async (
-            IQueryHandler<GetMealsQuery, IReadOnlyList<MealSummary>> handler, CancellationToken ct, bool includeInactive = false) =>
+            IQueryHandler<GetMealsQuery, IReadOnlyList<MealSummary>> handler, CancellationToken ct, bool includeInactive = false, Guid? sponsorId = null) =>
         {
-            Result<IReadOnlyList<MealSummary>> result = await handler.HandleAsync(new GetMealsQuery(includeInactive), ct);
+            Result<IReadOnlyList<MealSummary>> result = await handler.HandleAsync(new GetMealsQuery(includeInactive, sponsorId), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Meals.View);
 
@@ -44,7 +44,7 @@ internal sealed class MealEndpoints : IEndpoint
             Guid id, UpdateMealRequest request, ICommandHandler<UpdateMealCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(
-                new UpdateMealCommand(id, request.NameAr, request.NameEn, request.YieldServings, request.ShelfLifeHours), ct);
+                new UpdateMealCommand(id, request.NameAr, request.NameEn, request.YieldServings, request.ShelfLifeHours, request.SponsorSupplierId), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Meals.Update);
 
@@ -78,7 +78,7 @@ internal sealed class MealEndpoints : IEndpoint
         }).RequirePermission(KitchenPermissions.Meals.Update);
     }
 
-    private sealed record UpdateMealRequest(string NameAr, string? NameEn, int YieldServings, int ShelfLifeHours);
+    private sealed record UpdateMealRequest(string NameAr, string? NameEn, int YieldServings, int ShelfLifeHours, Guid? SponsorSupplierId = null);
 
     private sealed record SetActiveRequest(bool IsActive);
 

@@ -18,4 +18,12 @@ public static class EndpointAuthorizationExtensions
     public static TBuilder RequirePermission<TBuilder>(this TBuilder builder, string permission)
         where TBuilder : IEndpointConventionBuilder =>
         builder.WithMetadata(new HasPermissionAttribute(permission)).RequireAuthorization();
+
+    /// <summary>KS-A1 (S8): the caller needs AT LEAST ONE of <paramref name="permissions"/> - used
+    /// where the kitchen module reaches an inventory route through <c>Kitchen.Store.View/Operate</c>
+    /// instead of the inventory permission. The warehouse scope guard still does the real
+    /// restriction (which warehouses, and which module may write).</summary>
+    public static TBuilder RequireAnyPermission<TBuilder>(this TBuilder builder, params string[] permissions)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.WithMetadata(new HasAnyPermissionAttribute(permissions)).RequireAuthorization();
 }

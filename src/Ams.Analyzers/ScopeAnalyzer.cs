@@ -1,4 +1,4 @@
-using System.Collections.Immutable;
+﻿using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -109,7 +109,9 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
         "KitchenIssue", "KitchenReturnReceipt",
         "KitchenStock", "KitchenStockTransaction", "MaterialRequest", "KitchenDelivery", "MaterialWriteOff",
         "ProductionPlan", "ProductionOrder", "MealBatch", "MealTransaction", "MealDistribution", "MealWaste",
-        "KitchenMaterialReturn");
+        "KitchenMaterialReturn", "Season",
+        // KS-A2: purchase orders are warehouse-scoped like every other inventory document.
+        "PurchaseOrder");
 
     // EnsureInScopeAsync added at H8: a write-path handler that needs a second, separately-
     // tracked fetch calls ScopeGuard.EnsureInScopeAsync (which itself calls ApplyScope, just in a
@@ -157,7 +159,7 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
                       "HR-IDENTITY-MODULE-PLAN.md, widened at SEC-2/B2 (per-class, command-shape, " +
                       "Hr-specific condition (b)) after a review found the original rule invisible to a " +
                       "handler reaching Employee data through UserManager rather than DbSet<Employee>; at " +
-                      "N2 (INVENTORY-MODULE-PLAN.md §3.1), which extended condition (a) to Inventory's " +
+                      "N2 (INVENTORY-MODULE-PLAN.md Â§3.1), which extended condition (a) to Inventory's " +
                       "warehouse-scoped entities and ApplyWarehouseScope/EnsureWarehouseInScopeAsync; at " +
                       "FIX-5 (per-method, past the handler-class boundary on condition (a) in every " +
                       "module) after a further review found the original rule invisible to any " +

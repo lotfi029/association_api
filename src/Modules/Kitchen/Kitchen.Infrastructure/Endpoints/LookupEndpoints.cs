@@ -45,9 +45,9 @@ internal sealed class LookupEndpoints : IEndpoint
         }).RequirePermission(KitchenPermissions.Kitchens.View);
 
         lookups.MapGet("/warehouses", async (
-            IQueryHandler<GetWarehouseLookupQuery, IReadOnlyList<WarehouseLookupItem>> handler, CancellationToken ct) =>
+            IQueryHandler<GetWarehouseLookupQuery, IReadOnlyList<WarehouseLookupItem>> handler, CancellationToken ct, string? kind = null) =>
         {
-            Result<IReadOnlyList<WarehouseLookupItem>> result = await handler.HandleAsync(new GetWarehouseLookupQuery(), ct);
+            Result<IReadOnlyList<WarehouseLookupItem>> result = await handler.HandleAsync(new GetWarehouseLookupQuery(kind), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Kitchens.View);
 

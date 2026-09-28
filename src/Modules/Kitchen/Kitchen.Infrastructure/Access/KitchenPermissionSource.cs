@@ -10,7 +10,7 @@ namespace Kitchen.Infrastructure.Access;
 /// is no WBF source to cite.</summary>
 internal sealed class KitchenPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 43;
+    public int ExpectedCount => 49;
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -27,6 +27,9 @@ internal sealed class KitchenPermissionSource : IPermissionSource
         .. DeclareMaterialReturns(),
         .. DeclareReports(),
         .. DeclareDashboard(),
+        .. DeclareStore(),
+        .. DeclareSeasons(),
+        .. DeclareCosting(),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareKitchens() =>
@@ -122,6 +125,25 @@ internal sealed class KitchenPermissionSource : IPermissionSource
     private static IReadOnlyList<PermissionDefinition> DeclareDashboard() =>
     [
         Def(KitchenPermissions.Dashboard.View, "Dashboard", "View", "عرض لوحة معلومات المطبخ", "View kitchen dashboard"),
+    ];
+
+    private static IReadOnlyList<PermissionDefinition> DeclareStore() =>
+    [
+        Def(KitchenPermissions.Store.View, "Store", "View", "عرض مخزن المطبخ", "View kitchen store"),
+        Def(KitchenPermissions.Store.Operate, "Store", "Operate", "إدارة مخزن المطبخ", "Operate kitchen store", impliedBy: KitchenPermissions.Store.View),
+    ];
+
+    private static IReadOnlyList<PermissionDefinition> DeclareSeasons() =>
+    [
+        Def(KitchenPermissions.Seasons.View, "Seasons", "View", "عرض المواسم", "View seasons"),
+        Def(KitchenPermissions.Seasons.Manage, "Seasons", "Manage", "إدارة المواسم", "Manage seasons", isDangerous: true, impliedBy: KitchenPermissions.Seasons.View),
+    ];
+
+    private static IReadOnlyList<PermissionDefinition> DeclareCosting() =>
+    [
+        // FIX-5: the donation-quote pair is removed; Costing now means "the cost of one meal in a batch".
+        Def(KitchenPermissions.Costing.View, "Costing", "View", "عرض تكلفة الوجبات", "View meal cost"),
+        Def(KitchenPermissions.Costing.Manage, "Costing", "Manage", "تعديل تكلفة الدفعة", "Edit batch money", impliedBy: KitchenPermissions.Costing.View),
     ];
 
     private static PermissionDefinition Def(

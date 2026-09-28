@@ -1,4 +1,5 @@
 using Kitchen.Domain.Enums;
+using Kitchen.Domain.Seasons;
 using SharedKernel;
 
 namespace Kitchen.Domain.Requests;
@@ -7,29 +8,47 @@ namespace Kitchen.Domain.Requests;
 /// <see cref="SetStatus"/> is the entity's own narrow setter, called by the handler after it
 /// recomputes. D-KIT-20 (owner amendment): <see cref="MaterialRequestStatus.Closed"/> is reachable
 /// only from <see cref="MaterialRequestStatus.PartiallyIssued"/>, via <see cref="Close"/>.</summary>
-internal sealed class MaterialRequest : Entity, IAuditable
+internal sealed class MaterialRequest : Entity, IAuditable, ISeasonStamped
 {
     private MaterialRequest()
     {
     }
 
-    private MaterialRequest(string number, Guid kitchenId, DateOnly neededBy, Guid? sourcePlanId)
+    private MaterialRequest(
+        string number, Guid kitchenId, DateOnly neededBy, Guid? sourcePlanId, MaterialRequestPurpose purpose, Guid? sourcePurchaseOrderId)
     {
         Number = number;
         KitchenId = kitchenId;
         NeededBy = neededBy;
         Status = MaterialRequestStatus.Draft;
         SourcePlanId = sourcePlanId;
+        Purpose = purpose;
+        SourcePurchaseOrderId = sourcePurchaseOrderId;
     }
 
     public string Number { get; private set; } = null!;
     public Guid KitchenId { get; private set; }
+
+    /// <summary>SE-A1 (N3): the kitchen's Active season when this was created (stamped by
+    /// <c>KitchenDbContext</c>); null only for rows the backfill could not place.</summary>
+    public Guid? SeasonId { get; private set; }
+
+    public void StampSeason(Guid seasonId) => SeasonId = seasonId;
     public DateOnly NeededBy { get; private set; }
     public MaterialRequestStatus Status { get; private set; }
     public string? RejectReason { get; private set; }
     public Guid? SourcePlanId { get; private set; }
 
-    public static MaterialRequest Create(string number, Guid kitchenId, DateOnly neededBy, Guid? sourcePlanId)
+    /// <summary>SE-A2 (F1): Manual for a hand-built request; a plan's requests say why they exist. At most
+    /// one live request per (plan, purpose, source PO) - the unique index.</summary>
+    public MaterialRequestPurpose Purpose { get; private set; } = MaterialRequestPurpose.Manual;
+
+    /// <summary>SE-A2 (F1): the purchase order a TopUp request delivers (bare Guid into inv).</summary>
+    public Guid? SourcePurchaseOrderId { get; private set; }
+
+    public static MaterialRequest Create(
+        string number, Guid kitchenId, DateOnly neededBy, Guid? sourcePlanId,
+        MaterialRequestPurpose purpose = MaterialRequestPurpose.Manual, Guid? sourcePurchaseOrderId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(number);
 
@@ -38,7 +57,7 @@ internal sealed class MaterialRequest : Entity, IAuditable
             throw new ArgumentException("Kitchen id is required.", nameof(kitchenId));
         }
 
-        return new MaterialRequest(number, kitchenId, neededBy, sourcePlanId);
+        return new MaterialRequest(number, kitchenId, neededBy, sourcePlanId, purpose, sourcePurchaseOrderId);
     }
 
     public void UpdateHeader(DateOnly neededBy) => NeededBy = neededBy;

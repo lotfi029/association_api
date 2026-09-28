@@ -21,9 +21,9 @@ internal sealed class ReturnEndpoints : IEndpoint
 
         returns.MapGet("/", async (
             IQueryHandler<GetReturnsQuery, IReadOnlyList<ReturnSummary>> handler, CancellationToken ct,
-            Guid? warehouseId = null, Guid? supplierId = null, string? status = null) =>
+            Guid? warehouseId = null, Guid? supplierId = null, string? status = null, string? kind = null) =>
         {
-            Result<IReadOnlyList<ReturnSummary>> result = await handler.HandleAsync(new GetReturnsQuery(warehouseId, supplierId, status), ct);
+            Result<IReadOnlyList<ReturnSummary>> result = await handler.HandleAsync(new GetReturnsQuery(warehouseId, supplierId, status, kind), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Returns.View);
 

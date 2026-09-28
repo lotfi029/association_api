@@ -4,6 +4,7 @@ using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
 using Inventory.Contracts;
 using Inventory.Contracts.Units;
+using Kitchen.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -22,7 +23,7 @@ internal sealed class UnitOfMeasureEndpoints : IEndpoint
         {
             Result<IReadOnlyList<UnitOfMeasureSummary>> result = await handler.HandleAsync(new GetUnitsOfMeasureQuery(includeInactive), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.Units.View);
+        }).RequireAnyPermission(InventoryPermissions.Units.View, KitchenPermissions.Store.View);
 
         units.MapPost("/", async (
             CreateUnitOfMeasureCommand command, ICommandHandler<CreateUnitOfMeasureCommand, Guid> handler, CancellationToken ct) =>

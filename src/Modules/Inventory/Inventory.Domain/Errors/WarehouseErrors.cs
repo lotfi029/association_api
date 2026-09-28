@@ -6,6 +6,22 @@ internal static class WarehouseErrors
 {
     public static readonly Error NotFound = Error.NotFound("Warehouse.NotFound", "Warehouse was not found.");
 
+    /// <summary>KS-A1 (S1): the kitchen link can change only while the warehouse holds no stock and no
+    /// open document.</summary>
+    public static readonly Error KitchenLinkLocked = Error.Conflict(
+        "Warehouse.KitchenLinkLocked", "The kitchen link can change only while the warehouse has no stock and no open documents.");
+
+    /// <summary>KS-A1 (S1): the kitchen to link must exist and be active.</summary>
+    public static readonly Error KitchenNotFound = Error.BadRequest("Warehouse.KitchenNotFound", "Kitchen was not found or is inactive.");
+
+    /// <summary>KS-A1 (S7): a write on a kitchen store from the module the setting does not allow.
+    /// The one argument is the managing module's resource key (<c>Module.Kitchen</c> /
+    /// <c>Module.Inventory</c>), so the Arabic message names it.</summary>
+    public static Error ManagedFromOtherModule(string managingModuleKey) =>
+        Error.Forbidden("Warehouse.ManagedFromOtherModule", "This kitchen store is managed from {0}; this action is not allowed here.")
+        with
+        { Args = [managingModuleKey] };
+
     public static readonly Error CodeTaken =
         Error.Conflict("Warehouse.CodeTaken", "This warehouse code is already in use.");
 

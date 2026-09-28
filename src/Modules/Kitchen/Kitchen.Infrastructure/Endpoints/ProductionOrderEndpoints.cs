@@ -3,6 +3,7 @@ using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
 using Kitchen.Contracts;
+using Kitchen.Contracts.Planning;
 using Kitchen.Contracts.Production;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -62,7 +63,34 @@ internal sealed class ProductionOrderEndpoints : IEndpoint
             Result result = await handler.HandleAsync(new CancelProductionOrderCommand(id), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Production.Cancel);
+
+        // KW-A (K6, R2): exactly one of ?materialRequestId= or ?planId=.
+        orders.MapPost("/re-request", async (
+            ICommandHandler<ReRequestMaterialsCommand, ReleasePlanResult> handler, CancellationToken ct,
+            Guid? materialRequestId = null, Guid? planId = null) =>
+        {
+            Result<ReleasePlanResult> result = await handler.HandleAsync(new ReRequestMaterialsCommand(materialRequestId, planId), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Plans.Approve);
+
+        // KS-A2 (P2): override an open order's sponsor.
+        orders.MapPut("/{id:guid}/sponsor", async (
+            Guid id, SetProductionOrderSponsorRequest request, ICommandHandler<SetProductionOrderSponsorCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new SetProductionOrderSponsorCommand(id, request.SponsorSupplierId), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Production.Create);
+
+        // KS-A2 (P14): AwaitingPurchase only - request the materials once the purchase is in.
+        orders.MapPost("/{id:guid}/request-materials", async (
+            Guid id, ICommandHandler<RequestProductionMaterialsCommand, ReleasePlanResult> handler, CancellationToken ct) =>
+        {
+            Result<ReleasePlanResult> result = await handler.HandleAsync(new RequestProductionMaterialsCommand(id), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Production.Create);
     }
 
     private sealed record UpdateProductionOrderLineQuantityRequest(decimal ActualQty);
+
+    private sealed record SetProductionOrderSponsorRequest(Guid? SponsorSupplierId);
 }

@@ -1,0 +1,184 @@
+using Inventory.Domain.Enums;
+using SharedKernel;
+
+namespace Inventory.Domain.Purchasing;
+
+/// <summary>
+/// KS-A2 (P7): a purchase order - QUANTITIES ONLY, no prices (D4: accounting is deferred). Created by
+/// hand, or by the kitchen (<c>KitchenPurchaseRequested</c>, with the Id the kitchen pre-assigned, so
+/// the kitchen can store it before the PO exists). <see cref="SupplierId"/> may be empty on a Draft; it
+/// is required at <see cref="Send"/>. Receipts linked to a Sent PO count towards its lines; the status
+/// follows (PartiallyReceived / Received). A PO with receipts can no longer be cancelled.
+/// </summary>
+internal sealed class PurchaseOrder : Entity, IAuditable
+{
+    private PurchaseOrder()
+    {
+    }
+
+    private PurchaseOrder(
+        Guid id, string number, Guid warehouseId, Guid? supplierId, PurchaseOrderSource source, Guid? sourceKitchenId,
+        Guid? sourceProductionOrderId, Guid? sourcePlanId, Guid? sourceMealId, int? servings, string? notes, Guid? createdByEmployeeId)
+        : base(id)
+    {
+        Number = number;
+        WarehouseId = warehouseId;
+        SupplierId = supplierId;
+        Status = PurchaseOrderStatus.Draft;
+        Source = source;
+        SourceKitchenId = sourceKitchenId;
+        SourceProductionOrderId = sourceProductionOrderId;
+        SourcePlanId = sourcePlanId;
+        SourceMealId = sourceMealId;
+        Servings = servings;
+        Notes = notes;
+        CreatedByEmployeeId = createdByEmployeeId;
+    }
+
+    public string Number { get; private set; } = null!;
+    public Guid WarehouseId { get; private set; }
+    public Guid? SupplierId { get; private set; }
+    public PurchaseOrderStatus Status { get; private set; }
+    public PurchaseOrderSource Source { get; private set; }
+    public Guid? SourceKitchenId { get; private set; }
+    public Guid? SourceProductionOrderId { get; private set; }
+    public Guid? SourcePlanId { get; private set; }
+    public Guid? SourceMealId { get; private set; }
+    public int? Servings { get; private set; }
+
+    /// <summary>SE-A1 (N4): the kitchen's Active season when the PO is for a kitchen store or raised by a
+    /// kitchen (bare Guid into <c>kit.Seasons</c>); null otherwise.</summary>
+    public Guid? SeasonId { get; private set; }
+
+    public void StampSeason(Guid? seasonId) => SeasonId = seasonId;
+    public string? Notes { get; private set; }
+    public string? CancelReason { get; private set; }
+
+    /// <summary>Null for a PO the system created from a kitchen request (no acting employee).</summary>
+    public Guid? CreatedByEmployeeId { get; private set; }
+
+    public DateTime? SentAtUtc { get; private set; }
+    public Guid? SentByEmployeeId { get; private set; }
+
+    public bool IsOpen => Status is PurchaseOrderStatus.Draft or PurchaseOrderStatus.Sent or PurchaseOrderStatus.PartiallyReceived;
+
+    public static PurchaseOrder Create(
+        Guid id, string number, Guid warehouseId, Guid? supplierId, PurchaseOrderSource source, Guid? sourceKitchenId,
+        Guid? sourceProductionOrderId, Guid? sourcePlanId, Guid? sourceMealId, int? servings, string? notes, Guid? createdByEmployeeId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        if (warehouseId == Guid.Empty)
+        {
+            throw new ArgumentException("Warehouse id is required.", nameof(warehouseId));
+        }
+
+        return new PurchaseOrder(
+            id, number, warehouseId, supplierId, source, sourceKitchenId, sourceProductionOrderId, sourcePlanId, sourceMealId, servings, notes, createdByEmployeeId);
+    }
+
+    /// <summary>Draft only - the handler checks the status first.</summary>
+    public void UpdateHeader(Guid warehouseId, Guid? supplierId, string? notes)
+    {
+        WarehouseId = warehouseId;
+        SupplierId = supplierId;
+        Notes = notes;
+    }
+
+    public void Send(Guid employeeId, DateTime nowUtc)
+    {
+        Status = PurchaseOrderStatus.Sent;
+        SentByEmployeeId = employeeId;
+        SentAtUtc = nowUtc;
+    }
+
+    public void Cancel(string reason)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        Status = PurchaseOrderStatus.Cancelled;
+        CancelReason = reason;
+    }
+
+    /// <summary>FIX-1 (A1): close a PartiallyReceived PO with what arrived («إغلاق بالكمية المستلمة»). The lines keep
+    /// their received quantity; the status is final (a later receipt cancel is refused, R1).</summary>
+    public Result CloseShort(string? reason)
+    {
+        if (Status != PurchaseOrderStatus.PartiallyReceived)
+        {
+            return Result.Failure(Errors.PurchaseOrderErrors.NotPartiallyReceived);
+        }
+
+        Status = PurchaseOrderStatus.ClosedShort;
+        CancelReason = string.IsNullOrWhiteSpace(reason) ? CancelReason : reason.Trim();
+        return Result.Success();
+    }
+
+    /// <summary>P9: after a linked receipt is confirmed (or cancelled), the status follows the lines -
+    /// Received once every line has received at least its quantity, PartiallyReceived when anything
+    /// has been received, otherwise back to Sent.</summary>
+    public void RecomputeReceiptStatus(IReadOnlyCollection<PurchaseOrderLine> lines)
+    {
+        if (Status == PurchaseOrderStatus.ClosedShort)
+        {
+            return; // FIX-1 (A1): final - the lines keep counting, the status does not move.
+        }
+
+        bool all = lines.Count > 0 && lines.All(l => l.ReceivedQuantity >= l.Quantity);
+        bool any = lines.Any(l => l.ReceivedQuantity > 0);
+        Status = all ? PurchaseOrderStatus.Received : any ? PurchaseOrderStatus.PartiallyReceived : PurchaseOrderStatus.Sent;
+    }
+
+    public void MarkLinesChanged() => Touch();
+}
+
+/// <summary>KS-A2 (P7): one product and quantity (18,3) &gt; 0; <see cref="ReceivedQuantity"/> counts what
+/// linked receipts delivered - over-receipt is allowed and recorded.</summary>
+internal sealed class PurchaseOrderLine : Entity
+{
+    private PurchaseOrderLine()
+    {
+    }
+
+    private PurchaseOrderLine(Guid purchaseOrderId, Guid productId, decimal quantity, string? notes)
+    {
+        PurchaseOrderId = purchaseOrderId;
+        ProductId = productId;
+        Quantity = quantity;
+        Notes = notes;
+    }
+
+    public Guid PurchaseOrderId { get; private set; }
+    public Guid ProductId { get; private set; }
+    public decimal Quantity { get; private set; }
+    public decimal ReceivedQuantity { get; private set; }
+    public string? Notes { get; private set; }
+
+    /// <summary>SE-A3 (E4, N4): the estimated unit cost when the line was created (read-only information -
+    /// no prices are required and no journal is posted). Null means «بلا سعر».</summary>
+    public decimal? EstimatedUnitCost { get; private set; }
+
+    public void SetEstimate(decimal? estimatedUnitCost) => EstimatedUnitCost = estimatedUnitCost;
+
+    public static PurchaseOrderLine Create(Guid purchaseOrderId, Guid productId, decimal quantity, string? notes)
+    {
+        if (quantity <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity must be positive.");
+        }
+
+        return new PurchaseOrderLine(purchaseOrderId, productId, quantity, notes);
+    }
+
+    public void Update(decimal quantity, string? notes)
+    {
+        if (quantity <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity must be positive.");
+        }
+
+        Quantity = quantity;
+        Notes = notes;
+    }
+
+    /// <summary>+ on a confirmed receipt, - on its cancellation (never below zero).</summary>
+    public void AddReceived(decimal quantity) => ReceivedQuantity = Math.Max(0, ReceivedQuantity + quantity);
+}

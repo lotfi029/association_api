@@ -43,3 +43,22 @@ public sealed record MaterialsReturnedFromKitchen(
     IReadOnlyList<MaterialsReturnedFromKitchenLine> Lines) : IIntegrationEvent;
 
 public sealed record MaterialsReturnedFromKitchenLine(Guid WarehouseId, Guid ProductId, Guid BatchId, decimal Quantity);
+
+/// <summary>KS-A2 (P10/P13): the kitchen asks Inventory for a Draft purchase order for the missing
+/// quantities. <see cref="PurchaseOrderId"/> is pre-assigned by the kitchen (stored on its orders and
+/// plan before the PO exists); Inventory creates the PO with exactly that id, idempotently.
+/// <see cref="Source"/> is <c>KitchenMealCheck</c> or <c>KitchenPlanRelease</c>. Never rename or move
+/// this type (the outbox stores its assembly-qualified name - K0).</summary>
+public sealed record KitchenPurchaseRequested(
+    Guid EventId, DateTimeOffset OccurredAtUtc, Guid PurchaseOrderId, Guid KitchenId, Guid StoreWarehouseId, string Source,
+    Guid? ProductionOrderId, Guid? PlanId, Guid? MealId, int? Servings, IReadOnlyList<KitchenPurchaseRequestedLine> Lines) : IIntegrationEvent;
+
+public sealed record KitchenPurchaseRequestedLine(Guid ProductId, decimal Quantity);
+
+/// <summary>SE-A1 (N8): a season was closed and its kitchen deactivated - Inventory deactivates the
+/// kitchen's store(s). Never rename or move this type (the outbox stores its assembly-qualified name).</summary>
+public sealed record KitchenSeasonClosed(Guid EventId, DateTimeOffset OccurredAtUtc, Guid KitchenId, Guid SeasonId) : IIntegrationEvent;
+
+/// <summary>SE-A1 (N6): a season was activated (the kitchen reactivated if it was inactive) - Inventory
+/// reactivates the kitchen's store(s). Never rename or move this type.</summary>
+public sealed record KitchenSeasonActivated(Guid EventId, DateTimeOffset OccurredAtUtc, Guid KitchenId, Guid SeasonId) : IIntegrationEvent;

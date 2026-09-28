@@ -1,3 +1,4 @@
+using Kitchen.Domain.Enums;
 using SharedKernel;
 
 namespace Kitchen.Domain.Production;
@@ -26,6 +27,19 @@ internal sealed class ProductionConsumption : Entity
     public Guid WarehouseId { get; private set; }
     public decimal Quantity { get; private set; }
     public decimal? UnitValue { get; private set; }
+
+    /// <summary>FIX-2 (B3): for an unvalued row, the E4 unit estimate frozen at produce (null when there was none);
+    /// null on a valued row.</summary>
+    public decimal? EstimatedUnitValue { get; private set; }
+
+    /// <summary>FIX-2 (B3): where <see cref="EstimatedUnitValue"/> came from; null on a valued row (actual).</summary>
+    public ConsumptionEstimateSource? EstimateSource { get; private set; }
+
+    public void FreezeEstimate(decimal? estimatedUnitValue, ConsumptionEstimateSource source)
+    {
+        EstimatedUnitValue = estimatedUnitValue;
+        EstimateSource = source;
+    }
 
     public static ProductionConsumption Create(Guid orderId, Guid productId, Guid sourceBatchId, Guid warehouseId, decimal quantity, decimal? unitValue)
     {

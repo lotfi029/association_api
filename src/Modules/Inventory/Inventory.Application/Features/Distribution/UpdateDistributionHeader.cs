@@ -1,29 +1,51 @@
 using Beneficiaries.Contracts;
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Distribution;
+using Inventory.Domain.Distribution;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
+using Suppliers.Contracts;
 
 namespace Inventory.Application.Features.Distribution;
 
 internal sealed class UpdateDistributionHeaderValidator : AbstractValidator<UpdateDistributionHeaderCommand>
 {
-    public UpdateDistributionHeaderValidator()
+    public UpdateDistributionHeaderValidator(ISupplierDirectory suppliers)
     {
         RuleFor(c => c.Id).NotEmpty();
         RuleFor(c => c.BeneficiaryId).NotEmpty();
         RuleFor(c => c.WarehouseId).NotEmpty();
         RuleFor(c => c.Notes).MaximumLength(500);
+
+        // DS-A (A7): the same source rules as create, 400 field errors.
+        RuleFor(c => c.Source).Must(DistributionSourceRules.IsValid).WithMessage("مصدر الصرف غير صالح.");
+        RuleFor(c => c.SupplierId).NotNull().When(c => DistributionSourceRules.IsSupplier(c.Source))
+            .WithMessage("يجب اختيار المورد أو المتبرع عند الصرف من مورد.");
+        RuleFor(c => c.SupplierId).Null().When(c => DistributionSourceRules.IsValid(c.Source) && !DistributionSourceRules.IsSupplier(c.Source))
+            .WithMessage("لا يُحدَّد مورد إلا عند اختيار مصدر «مورد / متبرع».");
+        RuleFor(c => c.SupplierId)
+            .MustAsync((id, ct) => DistributionSourceRules.IsActiveSupplierAsync(suppliers, id!.Value, ct))
+            .When(c => DistributionSourceRules.IsSupplier(c.Source) && c.SupplierId is not null)
+            .WithMessage("المورد أو المتبرع غير موجود أو غير نشط.");
     }
 }
 
-internal sealed class UpdateDistributionHeaderHandler(InventoryDbContext db, IWarehouseContext warehouseContext, IBeneficiaryDirectory beneficiaryDirectory)
+/// <summary>Inventory.Distributions.Update. DS-A (A11): when a Draft's warehouse or source changes and
+/// it already has lines, its non-overridden lines are re-allocated at once through
+/// <see cref="DistributionReallocator"/> (the same code Confirm uses), so the drawer never shows batches
+/// from the old source. An overridden line that conflicts with the new source →
+/// <c>Distribution.OverrideBatchNotFromSource</c>; not enough from the new source →
+/// <c>Distribution.InsufficientStockFromSource</c>. Either way nothing is saved - the header stays as it
+/// was (one transaction; the decorator rolls back on the failure).</summary>
+internal sealed class UpdateDistributionHeaderHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, IBeneficiaryDirectory beneficiaryDirectory, TimeProvider timeProvider)
     : ICommandHandler<UpdateDistributionHeaderCommand>
 {
     public async Task<Result> HandleAsync(UpdateDistributionHeaderCommand command, CancellationToken ct = default)
@@ -54,6 +76,12 @@ internal sealed class UpdateDistributionHeaderHandler(InventoryDbContext db, IWa
             }
         }
 
+        // KS-A1 (S4): beneficiary distributions never use a kitchen store.
+        if (await db.Warehouses.AnyAsync(w => w.Id == command.WarehouseId && w.KitchenId != null, ct))
+        {
+            return Result.Failure(DistributionErrors.WarehouseIsKitchenStore);
+        }
+
         // split-sup-ben Phase 4: Beneficiary now lives in its own module/schema - existence is
         // checked through IBeneficiaryDirectory rather than a direct db.Beneficiaries query.
         if ((await beneficiaryDirectory.GetAsync([command.BeneficiaryId], ct)).Count == 0)
@@ -61,7 +89,30 @@ internal sealed class UpdateDistributionHeaderHandler(InventoryDbContext db, IWa
             return Result.Failure(DistributionErrors.BeneficiaryNotFound);
         }
 
-        distribution.UpdateHeader(command.BeneficiaryId, command.WarehouseId, command.DistributionDate, command.Notes);
+        DistributionSource source = DistributionSourceRules.Parse(command.Source);
+        Guid? supplierId = source == DistributionSource.Supplier ? command.SupplierId : null;
+        bool reallocate = command.WarehouseId != distribution.WarehouseId
+            || source != distribution.Source
+            || supplierId != distribution.SourceSupplierId;
+
+        distribution.UpdateHeader(command.BeneficiaryId, command.WarehouseId, command.DistributionDate, command.Notes, source, supplierId);
+
+        if (reallocate)
+        {
+            List<DistributionItem> items = await db.DistributionItems.Where(i => i.DistributionId == distribution.Id).ToListAsync(ct);
+            if (items.Count > 0)
+            {
+                Result reallocation = await DistributionReallocator.ReallocateAsync(
+                    db, warehouseContext, distribution, items, OrganizationCalendar.Today(timeProvider), ct);
+                if (reallocation.IsFailure)
+                {
+                    return reallocation;
+                }
+
+                distribution.MarkLinesChanged();
+            }
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

@@ -23,7 +23,7 @@ internal sealed class CancelStockReceiptValidator : AbstractValidator<CancelStoc
     }
 }
 
-/// <summary>Inventory.Receipts.Cancel. FR-RCV-006: only where the full received quantity of
+/// <summary>Inventory.Receipts.Cancel. A Draft is cancelled with no stock or PO movement (FIX-4, M1). A Confirmed one, FR-RCV-006: only where the full received quantity of
 /// every line this receipt created is still present in the warehouse - checked against
 /// <see cref="StockTransaction"/>, not <see cref="StockReceiptItem"/>, since the transaction rows
 /// are the exact <c>(ProductId, WarehouseId, BatchId, Quantity)</c> truth of what confirmation
@@ -46,9 +46,24 @@ internal sealed class CancelStockReceiptHandler(InventoryDbContext db, IWarehous
             return Result.Failure(scope.Error);
         }
 
+        // FIX-4 (M1): a Draft moved no stock and counted nothing on its PO - cancelling it is a status change only.
+        if (receipt.Status == ReceiptStatus.Draft)
+        {
+            receipt.Cancel(Guid.Parse(currentUser.UserId!), command.Reason);
+            await db.SaveChangesAsync(ct);
+            return Result.Success();
+        }
+
         if (receipt.Status != ReceiptStatus.Confirmed)
         {
             return Result.Failure(ReceivingErrors.NotConfirmed);
+        }
+
+        // FIX-1 (R1): a PO closed short already raised the kitchen's top-up from what arrived - its receipts stay.
+        if (receipt.PurchaseOrderId is { } linkedPurchaseOrderId
+            && await db.PurchaseOrders.AnyAsync(p => p.Id == linkedPurchaseOrderId && p.Status == PurchaseOrderStatus.ClosedShort, ct))
+        {
+            return Result.Failure(PurchaseOrderErrors.ClosedShortLocked);
         }
 
         List<StockTransaction> original = await db.StockTransactions
@@ -82,6 +97,14 @@ internal sealed class CancelStockReceiptHandler(InventoryDbContext db, IWarehous
             }
 
             StockTransactionWriter.Reverse(db, transaction, now, employeeId);
+        }
+
+        // KS-A2 (P9): a cancelled receipt no longer counts towards its purchase order.
+        List<StockReceiptItem> receiptItems = await db.StockReceiptItems.Where(i => i.ReceiptId == receipt.Id).ToListAsync(ct);
+        if (await Features.Purchasing.PurchaseOrderReceiving.ApplyAsync(db, receipt, receiptItems, -1, ct) is { } purchaseOrder)
+        {
+            // FIX-1 (C4): the PO went back from Received / PartiallyReceived - the kitchen refreshes readiness.
+            await Features.Purchasing.PurchaseOrderReceiving.PublishReceivedAsync(db, purchaseOrder, timeProvider.GetUtcNow(), ct);
         }
 
         receipt.Cancel(employeeId, command.Reason);

@@ -4,6 +4,7 @@ using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
 using Inventory.Contracts;
 using Inventory.Contracts.KitchenIssues;
+using Kitchen.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -26,21 +27,21 @@ internal sealed class KitchenIssueEndpoints : IEndpoint
         {
             Result<IReadOnlyList<KitchenIssueSummary>> result = await handler.HandleAsync(new GetKitchenIssuesQuery(warehouseId, kitchenId, status), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.KitchenIssues.View);
+        }).RequireAnyPermission(InventoryPermissions.KitchenIssues.View, KitchenPermissions.Store.View);
 
         issues.MapGet("/{id:guid}", async (
             Guid id, IQueryHandler<GetKitchenIssueQuery, KitchenIssueDetail> handler, CancellationToken ct) =>
         {
             Result<KitchenIssueDetail> result = await handler.HandleAsync(new GetKitchenIssueQuery(id), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.KitchenIssues.View);
+        }).RequireAnyPermission(InventoryPermissions.KitchenIssues.View, KitchenPermissions.Store.View);
 
         issues.MapPost("/", async (
             CreateKitchenIssueCommand command, ICommandHandler<CreateKitchenIssueCommand, Guid> handler, CancellationToken ct) =>
         {
             Result<Guid> result = await handler.HandleAsync(command, ct);
             return result.Match(id => Results.Created($"/api/inventory/kitchen-issues/{id}", new { id }), r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.KitchenIssues.Create);
+        }).RequireAnyPermission(InventoryPermissions.KitchenIssues.Create, KitchenPermissions.Store.Operate);
 
         issues.MapPost("/{id:guid}/items", async (
             Guid id, AddKitchenIssueItemRequest request, ICommandHandler<AddKitchenIssueItemCommand, IReadOnlyList<Guid>> handler, CancellationToken ct) =>
@@ -48,21 +49,21 @@ internal sealed class KitchenIssueEndpoints : IEndpoint
             Result<IReadOnlyList<Guid>> result = await handler.HandleAsync(
                 new AddKitchenIssueItemCommand(id, request.ProductId, request.Quantity, request.OverrideBatchId), ct);
             return result.Match(ids => Results.Ok(new { itemIds = ids }), r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.KitchenIssues.Create);
+        }).RequireAnyPermission(InventoryPermissions.KitchenIssues.Create, KitchenPermissions.Store.Operate);
 
         issues.MapDelete("/items/{itemId:guid}", async (
             Guid itemId, ICommandHandler<RemoveKitchenIssueItemCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(new RemoveKitchenIssueItemCommand(itemId), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.KitchenIssues.Create);
+        }).RequireAnyPermission(InventoryPermissions.KitchenIssues.Create, KitchenPermissions.Store.Operate);
 
         issues.MapPut("/{id:guid}/confirm", async (
             Guid id, ICommandHandler<ConfirmKitchenIssueCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(new ConfirmKitchenIssueCommand(id), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.KitchenIssues.Confirm);
+        }).RequireAnyPermission(InventoryPermissions.KitchenIssues.Confirm, KitchenPermissions.Store.Operate);
 
         issues.MapPut("/{id:guid}/cancel", async (
             Guid id, CancelKitchenIssueRequest request, ICommandHandler<CancelKitchenIssueCommand> handler, CancellationToken ct) =>
