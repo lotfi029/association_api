@@ -74,10 +74,15 @@ internal sealed class GetProductionPlanReportHandler(
         ILookup<Guid, ProductionConsumption> consumption = (await db.ProductionConsumption.AsNoTracking()
                 .Where(c => orderIds.Contains(c.OrderId)).ToListAsync(ct))
             .ToLookup(c => c.OrderId);
+        // The same product list the single-order report passes (order lines ∪ consumption), so the shared math sees
+        // identical inputs - not only the consumed products whose totals happen to match today.
+        ILookup<Guid, Guid> lineProducts = (await db.ProductionOrderLines.AsNoTracking()
+                .Where(l => orderIds.Contains(l.OrderId)).Select(l => new { l.OrderId, l.ProductId }).ToListAsync(ct))
+            .ToLookup(l => l.OrderId, l => l.ProductId);
 
         // Live estimates only for the orders that don't carry frozen ones (open, or produced before FIX-2).
         Guid[] liveProducts = [.. orders.Where(o => !(o.Status == ProductionOrderStatus.Produced && o.UnpricedCount is not null))
-            .SelectMany(o => consumption[o.Id]).Select(c => c.ProductId).Distinct()];
+            .SelectMany(o => lineProducts[o.Id].Concat(consumption[o.Id].Select(c => c.ProductId))).Distinct()];
         IReadOnlyDictionary<Guid, UnitCostEstimate> estimates = liveProducts.Length == 0
             ? new Dictionary<Guid, UnitCostEstimate>()
             : await estimator.EstimateAsync(liveProducts, ct);
@@ -103,7 +108,8 @@ internal sealed class GetProductionPlanReportHandler(
         {
             List<ProductionConsumption> used = [.. consumption[o.Id]];
             decimal? produced = producedByOrder.TryGetValue(o.Id, out decimal p) ? p : null;
-            ProductionReportCost cost = ProductionReportMath.Cost(o, [.. used.Select(c => c.ProductId).Distinct()], used, estimates, produced, NoName);
+            Guid[] productIds = [.. lineProducts[o.Id].Union(used.Select(c => c.ProductId)).Distinct()];
+            ProductionReportCost cost = ProductionReportMath.Cost(o, productIds, used, estimates, produced, NoName);
             PurchaseOrderRef? po = o.PurchaseOrderId is { } id ? poRefs.GetValueOrDefault(id) : null;
             Dictionary<Guid, decimal> shares = po is null
                 ? []

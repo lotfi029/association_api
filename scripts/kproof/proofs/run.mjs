@@ -6,11 +6,11 @@
 //     node scripts/kproof/proofs/run.mjs [kw ds ks1 ...]
 //   CLOUD (Linux):    source scripts/cloud-common.sh && load_ams_env && node scripts/kproof/proofs/run.mjs
 //
-// The API must be running on :5280. Each run builds a fresh KPROOF fixture (lib.mjs) and runs the chosen runners (all by
+// The API must be running (AMS_API_URL, default :5280); AMS_KPROOF_DB names the database (default ams_modular). Each run builds a fresh KPROOF fixture (lib.mjs) and runs the chosen runners (all by
 // default) in order; a failing proof is reported and the run goes on. Exit code 1 if anything failed. Prints a summary;
 // never prints a password or token.
 
-import { fixture, log, MODE } from './lib.mjs';
+import { DB, fixture, log, MODE } from './lib.mjs';
 import kw from './kw.mjs';
 import ds from './ds.mjs';
 import ks1 from './ks1.mjs';
@@ -45,7 +45,7 @@ for (const name of names) {
 const total = summary.reduce((n, s) => n + s.results.length, 0);
 const passed = summary.reduce((n, s) => n + s.results.filter((r) => r.pass).length, 0);
 console.log('');
-console.log(`KITCHEN REGRESSION SUITE - mode ${MODE}, fixture ${f.tag}, ${Math.round((Date.now() - started) / 1000)} s`);
+console.log(`KITCHEN REGRESSION SUITE - mode ${MODE}, db ${DB}, fixture ${f.tag}, ${Math.round((Date.now() - started) / 1000)} s`);
 console.log('| Runner | Proofs | Passed | Failed |');
 console.log('|---|---|---|---|');
 for (const s of summary) {

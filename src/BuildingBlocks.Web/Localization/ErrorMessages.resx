@@ -866,6 +866,9 @@
     <value>اختر المطبخ قبل قبول العرض.</value>
   </data>
   <data name="Distribution.OverrideBatchNotInWarehouse" xml:space="preserve">
-    <value>التشغيلة المختارة غير متوفرة في مخزن الصرف (أو منتهية)؛ اختر التشغيلة من جديد.</value>
+    <value>التشغيلة المختارة ليست في مخزن الصرف (أو منتهية)؛ اختر التشغيلة من جديد.</value>
+  </data>
+  <data name="Distribution.OverrideBatchInsufficient" xml:space="preserve">
+    <value>لم يعد في التشغيلة المختارة ما يكفي لسطورها؛ خفّض الكمية أو اختر تشغيلة أخرى.</value>
   </data>
 </root>

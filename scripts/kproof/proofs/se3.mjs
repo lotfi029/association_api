@@ -32,6 +32,24 @@ export default async function se3(f) {
     await api('GET', `/api/kitchen/reports/production/${rel.orderIds[0]}/csv?section=cost`, km, undefined, [200]);
   });
 
+  await s.proof('C10b', 'FIX-3 follow-up: plan rows of OPEN orders (released, not produced) equal their own reports too', async () => {
+    const V = await f.product('مفتوح SE3');
+    await f.receipt(f.ids.main, [[V, 1, 9]]); // E4 estimate 9 (last receipt)
+    const p = await f.plan([[await f.meal('مفتوح', [[V, 2]]), 100], [await f.meal('مفتوح ٢', [[V, 1]]), 50]]);
+    const rel = await f.release(p);
+    // The PO is created by Inventory from the outbox after release commits - wait for it, or both reports race it.
+    if (rel.purchaseOrderId) await waitFor(() => sql1(`select 1 from inv."PurchaseOrders" where "Id"='${rel.purchaseOrderId}'`), 'PO');
+    ok(rel.purchaseOrderId, 'the release raised a PO (money rows are exercised)');
+    const plan = await api('GET', `/api/kitchen/reports/production-plan/${p}`, km);
+    ok(plan.orders.length === 2 && plan.orders.every((r) => r.status !== 'Produced'), 'two open orders');
+    for (const row of plan.orders) {
+      const one = await api('GET', `/api/kitchen/reports/production/${row.orderId}`, km);
+      eq(row.valuedCost, one.cost.valuedCost, `open row ${row.orderNumber} valued = its report`);
+      eq(row.estimatedFullCost, one.cost.estimatedFullCost, `open row ${row.orderNumber} full = its report`);
+      eq(row.moneyEstimated, one.money.estimatedTotal, `open row ${row.orderNumber} money = its report`);
+    }
+  });
+
   // A season to close: its own kitchen + store, a donor's in-kind receipt, one sponsored order, leftovers wasted.
   const K = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ التقارير ${f.tag}`, nameEn: null, location: null })).id;
   await api('POST', `/api/kitchens/${K}/staff`, admin, { employeeId: f.users.km.id });

@@ -1,5 +1,6 @@
 // DS-A regression: beneficiary distribution by supplier/donor source (DIST-BY-SOURCE-PLAN §2.4), plus FIX-3 C1 (sources and
-// available-stock show only batches not expired today) and C2 (a warehouse change re-checks overridden batches).
+// available-stock show only batches not expired today) and C2 (a warehouse change re-checks overridden batches; a batch that
+// is there but ran short gets its own code, the FIX-3 follow-up).
 import { api, dayOffset, eq, ok, sql, sql1, suite, today } from './lib.mjs';
 
 export default async function ds(f) {
@@ -104,6 +105,23 @@ export default async function ds(f) {
     const r = await api('PUT', `/api/inventory/distributions/${d}`, admin, { beneficiaryId: BEN, warehouseId: other, distributionDate: today(), notes: 'KPROOF', source: 'Any', supplierId: null }, [409]);
     eq(r.title, 'Distribution.OverrideBatchNotInWarehouse', 'error code');
     eq(sql1(`select "WarehouseId"='${W}' from inv."Distributions" where "Id"='${d}'`), 't', 'header unchanged');
+  });
+
+  await s.proof('C2b', 'FIX-3 follow-up: an overridden batch that another distribution drew down → 409 OverrideBatchInsufficient', async () => {
+    const P = await f.product('فول DS', { tracked: true });
+    const batch = `KPR-DSC-${f.tag}`;
+    await f.receipt(W, [[P, 5, 5, batch, dayOffset(60)]], { supplierId: B });
+    const PB = sql1(`select "Id" from inv."ProductBatches" where "BatchNumber"='${batch}'`);
+    const d1 = await create('Any', null);
+    await addLine(d1, P, 4, PB);
+    const d2 = await create('Any', null);
+    await addLine(d2, P, 3, PB);
+    const proof = sql1(`select "Value" from inv."Settings" where "Key"='Inventory.RequireDistributionProof'`).toLowerCase() === 'true';
+    if (proof) { await f.distributionProof(d2); await f.distributionProof(d1); }
+    await api('PUT', `/api/inventory/distributions/${d2}/confirm`, admin, { entitlementOverrideReason: null }, [204]);
+    const r = await api('PUT', `/api/inventory/distributions/${d1}/confirm`, admin, { entitlementOverrideReason: null }, [409]);
+    eq(r.title, 'Distribution.OverrideBatchInsufficient', 'error code');
+    eq(sql1(`select "Quantity" from inv."Stock" where "BatchId"='${PB}' and "WarehouseId"='${W}'`), 2, 'batch left at 5 − 3');
   });
 
   return s.results;

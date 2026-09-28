@@ -25,9 +25,10 @@ namespace Inventory.Application.Features.Distribution;
 /// the existing parameterized <c>InsufficientStockForReallocation</c>). On failure nothing is saved -
 /// the caller returns the failure and <c>DomainEventDispatchDecorator</c> rolls back.
 /// </para>
-/// FIX-3 (C2): an overridden line's batch is re-checked against the distribution's (possibly new) warehouse - it must hold
-/// the overridden quantity there and not be expired as of <paramref name="asOf"/> - else 409
-/// <c>Distribution.OverrideBatchNotInWarehouse</c> (a Draft moved to another warehouse kept pointing at the old one's batches).
+/// FIX-3 (C2): an overridden line's batch is re-checked against the distribution's (possibly new) warehouse. Not there, or
+/// expired as of <paramref name="asOf"/> → 409 <c>Distribution.OverrideBatchNotInWarehouse</c> (a Draft moved to another
+/// warehouse kept pointing at the old one's batches); there and in date but holding less than the overridden lines need →
+/// 409 <c>Distribution.OverrideBatchInsufficient</c> (FIX-3 follow-up: two causes, two codes).
 /// <paramref name="items"/> is updated in place to the reallocated set. The stock read goes through
 /// <c>ApplyWarehouseScope</c>; every caller has already passed the writable scope check.
 /// </summary>
@@ -59,10 +60,14 @@ internal static class DistributionReallocator
             foreach (IGrouping<Guid, DistributionItem> overridden in items.Where(i => i.IsBatchOverridden).GroupBy(i => i.BatchId))
             {
                 var there = held.Where(h => h.BatchId == overridden.Key).ToList();
-                bool expired = there.Any(h => h.ExpiryDate is { } e && e < asOf);
-                if (there.Sum(h => h.Quantity) < overridden.Sum(i => i.Quantity) || expired)
+                if (there.Count == 0 || there.Any(h => h.ExpiryDate is { } e && e < asOf))
                 {
                     return Result.Failure(DistributionErrors.OverrideBatchNotInWarehouse);
+                }
+
+                if (there.Sum(h => h.Quantity) < overridden.Sum(i => i.Quantity))
+                {
+                    return Result.Failure(DistributionErrors.OverrideBatchInsufficient);
                 }
             }
         }

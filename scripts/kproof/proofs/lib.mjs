@@ -6,6 +6,9 @@
 //     LOCAL: admin = AMS_ADMIN_USER / AMS_ADMIN_PASSWORD (process env); kproof users = the AMS_SEED_ADMIN_PASSWORD
 //            user-secret of src/Api (`dotnet user-secrets list --json`).
 //     CLOUD: admin@local and the kproof users with AMS_TEST_PASSWORD (the CLOUD-0A rule, ../../lib/ams-client.mjs).
+// - Target: the API at AMS_API_URL (default http://localhost:5280, ../../lib/ams-client.mjs) and the database named by
+//   AMS_KPROOF_DB (default ams_modular) - in the ams-modular-postgres container (LOCAL) or on localhost:5544 (CLOUD). Point
+//   both at a copy to run the suite anywhere but the dev database; never at production.
 // - Every run builds its own fixture under a fresh KPROOF tag (kitchen, store, main warehouse, suppliers, season, staff,
 //   beneficiary), so runs never depend on each other or on older KPROOF data. KPROOF data only; nothing is deleted.
 // - Arabic comes from these JS literals (UTF-8), never a shell argument.
@@ -33,8 +36,9 @@ function detectMode() {
 export const MODE = detectMode();
 
 // ---------------- sql ----------------
+export const DB = process.env.AMS_KPROOF_DB || 'ams_modular';
 export function sql(q) {
-  const args = ['-U', 'postgres', '-d', 'ams_modular', '-At', '-F', ' | ', '-v', 'ON_ERROR_STOP=1', '-c', q];
+  const args = ['-U', 'postgres', '-d', DB, '-At', '-F', ' | ', '-v', 'ON_ERROR_STOP=1', '-c', q];
   const out = MODE === 'LOCAL'
     ? execFileSync('docker', ['exec', 'ams-modular-postgres', 'psql', ...args], { encoding: 'utf8' })
     : execFileSync('psql', ['-h', 'localhost', '-p', '5544', ...args], { encoding: 'utf8', env: process.env });

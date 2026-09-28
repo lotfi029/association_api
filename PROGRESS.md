@@ -8753,3 +8753,22 @@ cost, full cost, money and servings equal its order's single R1).
   `PurchaseOrderLines.ForManyAsync` (CLAUDE.md lines). Resx (ar + en): `Distribution.OverrideBatchNotInWarehouse`.
 - Staged diff secret grep → 0 hits.
 Fix: FIX-3 done @ 11655f9; next = none (end of KITCHEN-API-FIX, plan §7)
+
+## FIX-3 follow-up (run locally on kw-a)
+
+Three low findings from the review of the FIX-3 diff. Mode **LOCAL**. No migration, no permission change.
+
+| Finding | Result |
+|---|---|
+| 1. One error for two causes (C2) | done - `DistributionReallocator`: an overridden batch not in the warehouse or expired → `Distribution.OverrideBatchNotInWarehouse` (message reworded: "not in", not "not available"); in the warehouse and in date but short → new `Distribution.OverrideBatchInsufficient` (409, resx ar + en). Proof `ds C2b`: a 5-unit batch overridden by two Drafts (4 and 3); the second confirmed → the first's confirm 409 `Distribution.OverrideBatchInsufficient`, the batch left at 2 |
+| 3. Plan-row equality rested on totals | done - the plan report loads the order lines and passes the same product list as the single-order report (lines ∪ consumption) to `ProductionReportMath.Cost`. Proof `se3 C10b`: a released, not produced plan (two open orders, one PO) - each row's valued cost, full cost and money equal its own report |
+| 4. The runbook's "run against a copy" was impossible | done - `lib.mjs` reads `AMS_KPROOF_DB` (default `ams_modular`); the API was already `AMS_API_URL`. `run.mjs` prints the db. `docs/KITCHEN-DEPLOY.md` §4 shows both. Checked: `AMS_KPROOF_DB=ams_modular_fix3_fresh` → `select current_database()` = `ams_modular_fix3_fresh`; unset → `ams_modular` |
+
+**Found while proving 3 - a test race, not a code defect:** the first `se3 C10b` run failed (row money 0, report 180). The
+release pre-assigns the PO id but Inventory creates the PO from the outbox after commit; the plan report ran before the PO
+existed, the single report just after. Both use the same lookup (`IPurchaseOrderDirectory.GetAsync`). The proof now waits for
+the PO row (as `fix2 2` does) and passes.
+
+**Gates:** `dotnet build -warnaserror` 0 warnings / 0 errors; `dotnet format --verify-no-changes` exit 0; full suite
+**78/78** (mode LOCAL, db `ams_modular`, fixture `MUL0SZY5`, 197 s - ds 11, se3 4, others unchanged); no test projects;
+staged diff secret grep 0.

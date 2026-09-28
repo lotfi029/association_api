@@ -854,6 +854,9 @@
     <value>Choose the kitchen before accepting the quote.</value>
   </data>
   <data name="Distribution.OverrideBatchNotInWarehouse" xml:space="preserve">
-    <value>A chosen batch is not available in the distribution's warehouse (or has expired); choose the batch again.</value>
+    <value>A chosen batch is not in the distribution's warehouse (or has expired); choose the batch again.</value>
+  </data>
+  <data name="Distribution.OverrideBatchInsufficient" xml:space="preserve">
+    <value>A chosen batch no longer holds enough for its lines; lower the quantity or choose another batch.</value>
   </data>
 </root>

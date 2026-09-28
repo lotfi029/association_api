@@ -120,8 +120,14 @@ WHERE EXISTS (SELECT 1 FROM kit."ProductionOrders" o WHERE o."PurchaseOrderId" =
                                   WHERE s."PurchaseOrderId"=pl."PurchaseOrderId" AND s."ProductId"=pl."ProductId"), 0)) > 0.001;  -- 0
 ```
 
-Then `GET /health` → 200, and optionally the regression suite against a copy (never production):
-`node scripts/kproof/proofs/run.mjs` (it creates KPROOF data).
+Then `GET /health` → 200, and optionally the regression suite against a copy (never production - it creates KPROOF
+data). It targets the API at `AMS_API_URL` (default `http://localhost:5280`) and the database named by `AMS_KPROOF_DB`
+(default `ams_modular`), in the `ams-modular-postgres` container (LOCAL) or on `localhost:5544` (CLOUD); set both to the
+copy, and give the copy the same `AMS_SEED_ADMIN_PASSWORD` / `AMS_ADMIN_*` credentials the suite reads:
+
+```bash
+AMS_API_URL=http://localhost:5281 AMS_KPROOF_DB=ams_modular_copy node scripts/kproof/proofs/run.mjs
+```
 
 ## 5. Rollback = restore the backup
 
