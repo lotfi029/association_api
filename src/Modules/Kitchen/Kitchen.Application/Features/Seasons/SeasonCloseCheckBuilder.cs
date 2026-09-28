@@ -57,7 +57,9 @@ internal static class SeasonCloseCheckBuilder
         blockers.AddRange(distributions.Select(d => Doc("DraftMealDistribution", "ConfirmOrCancel", d.Id, d.Number, nameof(DocumentStatus.Draft))));
 
         KitchenStoreCloseState storeState = await stores.GetCloseStateAsync(kitchenId, ct);
-        blockers.AddRange(storeState.OpenPurchaseOrders.Select(p => Doc("OpenPurchaseOrder", "Cancel", p.Id, p.Number, p.Status)));
+        // FIX-1 (A1): a partly received PO can't be cancelled (it has receipts) - its way out is "close short".
+        blockers.AddRange(storeState.OpenPurchaseOrders.Select(p =>
+            Doc("OpenPurchaseOrder", p.Status == "PartiallyReceived" ? "CloseShort" : "Cancel", p.Id, p.Number, p.Status)));
         blockers.AddRange(storeState.PendingReturns.Select(r => Doc("PendingReturnReceipt", "Receive", r.Id, r.Number, "Pending")));
 
         var kitchenStock = await db.KitchenStock.ApplyKitchenScope(kitchenContext)

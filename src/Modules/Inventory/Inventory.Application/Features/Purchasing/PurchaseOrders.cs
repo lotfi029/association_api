@@ -1,7 +1,9 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Outbox;
 using FluentValidation;
 using Inventory.Contracts;
+using Inventory.Contracts.Events;
 using Inventory.Contracts.Purchasing;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
@@ -231,6 +233,12 @@ internal sealed class UpdatePurchaseOrderHeaderHandler(
             return Result.Failure(PurchaseOrderErrors.NotEditable);
         }
 
+        // FIX-1 (A7): a PO raised by the kitchen stays on its kitchen's warehouse - the kitchen's orders wait on it there.
+        if (command.WarehouseId != order.WarehouseId && order.Source != PurchaseOrderSource.Manual)
+        {
+            return Result.Failure(PurchaseOrderErrors.KitchenRaisedWarehouseLocked);
+        }
+
         if (command.WarehouseId != order.WarehouseId)
         {
             Result newScope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, command.WarehouseId, ct);
@@ -449,8 +457,9 @@ internal sealed class CancelPurchaseOrderValidator : AbstractValidator<CancelPur
 }
 
 /// <summary>Draft or Sent, with a reason. A PO with any non-cancelled receipt → 409
-/// <c>PurchaseOrder.HasReceipts</c>.</summary>
-internal sealed class CancelPurchaseOrderHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
+/// <c>PurchaseOrder.HasReceipts</c> (a PartiallyReceived PO is closed short instead - FIX-1 A1). A kitchen PO publishes
+/// <c>PurchaseOrderCancelled</c> (FIX-1 A2) so the orders waiting on it go back to AwaitingMaterials.</summary>
+internal sealed class CancelPurchaseOrderHandler(InventoryDbContext db, IWarehouseContext warehouseContext, TimeProvider timeProvider)
     : ICommandHandler<CancelPurchaseOrderCommand>
 {
     public async Task<Result> HandleAsync(CancelPurchaseOrderCommand command, CancellationToken ct = default)
@@ -478,6 +487,52 @@ internal sealed class CancelPurchaseOrderHandler(InventoryDbContext db, IWarehou
         }
 
         order.Cancel(command.Reason);
+        if (await PurchaseOrderReceiving.KitchenIdAsync(db, order, ct) is { } kitchenId)
+        {
+            db.Outbox().Enqueue(new PurchaseOrderCancelled(Guid.CreateVersion7(), timeProvider.GetUtcNow(), order.Id, order.WarehouseId, kitchenId));
+        }
+
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}
+
+internal sealed class ClosePurchaseOrderShortValidator : AbstractValidator<ClosePurchaseOrderShortCommand>
+{
+    public ClosePurchaseOrderShortValidator()
+    {
+        RuleFor(c => c.Id).NotEmpty();
+        RuleFor(c => c.Reason).MaximumLength(500);
+    }
+}
+
+/// <summary>FIX-1 (A1): PartiallyReceived → ClosedShort («إغلاق بالكمية المستلمة»). The lines keep their received
+/// quantity; <c>PurchaseOrderReceived</c> goes out with IsFullyReceived = true and ClosedShort = true, so the kitchen
+/// raises the top-up for what arrived (its existing idempotency layers still apply).</summary>
+internal sealed class ClosePurchaseOrderShortHandler(InventoryDbContext db, IWarehouseContext warehouseContext, TimeProvider timeProvider)
+    : ICommandHandler<ClosePurchaseOrderShortCommand>
+{
+    public async Task<Result> HandleAsync(ClosePurchaseOrderShortCommand command, CancellationToken ct = default)
+    {
+        PurchaseOrder? order = await db.PurchaseOrders.FirstOrDefaultAsync(p => p.Id == command.Id, ct);
+        if (order is null)
+        {
+            return Result.Failure(PurchaseOrderErrors.NotFound);
+        }
+
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, order.WarehouseId, ct);
+        if (scope.IsFailure)
+        {
+            return scope;
+        }
+
+        Result closed = order.CloseShort(command.Reason);
+        if (closed.IsFailure)
+        {
+            return closed;
+        }
+
+        await PurchaseOrderReceiving.PublishReceivedAsync(db, order, timeProvider.GetUtcNow(), ct);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

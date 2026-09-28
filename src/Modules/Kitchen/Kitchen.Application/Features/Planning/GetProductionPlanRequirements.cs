@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Kitchen.Contracts;
@@ -22,7 +23,7 @@ internal sealed class GetProductionPlanRequirementsValidator : AbstractValidator
 /// <see cref="ProductionPlan.PlanDate"/> is excluded from <c>AvailableQty</c> - an expired lot
 /// counts as unavailable. KW-A: the arithmetic lives in <see cref="PlanShortageCalculator"/>,
 /// unchanged, shared with release and re-request.</summary>
-internal sealed class GetProductionPlanRequirementsHandler(KitchenDbContext db, IKitchenContext kitchenContext)
+internal sealed class GetProductionPlanRequirementsHandler(KitchenDbContext db, IKitchenContext kitchenContext, TimeProvider timeProvider)
     : IQueryHandler<GetProductionPlanRequirementsQuery, IReadOnlyList<ProductionPlanRequirementItem>>
 {
     public async Task<Result<IReadOnlyList<ProductionPlanRequirementItem>>> HandleAsync(GetProductionPlanRequirementsQuery query, CancellationToken ct = default)
@@ -39,7 +40,7 @@ internal sealed class GetProductionPlanRequirementsHandler(KitchenDbContext db, 
             return Result.Failure<IReadOnlyList<ProductionPlanRequirementItem>>(scope.Error);
         }
 
-        IReadOnlyList<ProductionPlanRequirementItem> items = await PlanShortageCalculator.RequirementsAsync(db, kitchenContext, plan, null, ct);
+        IReadOnlyList<ProductionPlanRequirementItem> items = await PlanShortageCalculator.RequirementsAsync(db, plan, null, OrganizationCalendar.Today(timeProvider), ct);
         return Result.Success(items);
     }
 }

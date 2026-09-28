@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Kitchen.Contracts;
@@ -36,7 +37,7 @@ internal sealed class GenerateShortageRequestValidator : AbstractValidator<Gener
 /// <see cref="Result.Failure(Error)"/> - no partial write survives either path.
 /// </para>
 /// </summary>
-internal sealed class GenerateShortageRequestHandler(KitchenDbContext db, IKitchenContext kitchenContext)
+internal sealed class GenerateShortageRequestHandler(KitchenDbContext db, IKitchenContext kitchenContext, TimeProvider timeProvider)
     : ICommandHandler<GenerateShortageRequestCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(GenerateShortageRequestCommand command, CancellationToken ct = default)
@@ -73,9 +74,11 @@ internal sealed class GenerateShortageRequestHandler(KitchenDbContext db, IKitch
             return Result.Failure<Guid>(PlanErrors.ShortageRequestExists);
         }
 
-        // KW-A: requirement - stock - in transit, from the shared PlanShortageCalculator (unchanged).
+        // Requirement - free kitchen stock - in transit, from the shared PlanShortageCalculator. Not unchanged since KW-A:
+        // SE-A2 netted the Ready reservation out of stock, and FIX-1 (A4) measures expiry against today through the one
+        // KitchenFreeStock rule (review §5 claim 7).
         IReadOnlyList<(Guid ProductId, decimal Qty)> adjustedShortages =
-            await PlanShortageCalculator.ShortfallAsync(db, kitchenContext, plan, null, ct);
+            await PlanShortageCalculator.ShortfallAsync(db, kitchenContext, plan, null, OrganizationCalendar.Today(timeProvider), ct);
 
         if (adjustedShortages.Count == 0)
         {

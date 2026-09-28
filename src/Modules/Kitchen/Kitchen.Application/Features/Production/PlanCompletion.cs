@@ -4,19 +4,19 @@ using Kitchen.Domain.Planning;
 using Kitchen.Domain.Production;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Production;
 using Microsoft.EntityFrameworkCore;
 
 namespace Kitchen.Application.Features.Production;
 
-/// <summary>KW-A (K7, R5): closes a plan automatically once its production is done. Called after a
-/// successful Produce AND after a Cancel of a plan order, inside the caller's own transaction (it
-/// saves first so the caller's status change is visible). The plan closes when all of these hold:
-/// it is Approved; every plan line has had an order (a line never released keeps the plan open);
-/// no order is still open (Draft, AwaitingMaterials, Ready, MaterialsRejected); and at least one
-/// order is Produced. A line whose orders were all cancelled counts as settled - R5's literal
-/// "every line has a non-cancelled order" would make "cancel the last open order while the rest are
-/// Produced → the plan closes" impossible, so the rule is read this way (recorded in PROGRESS).
-/// Reads go through <c>ApplyKitchenScope</c>; the caller has already passed the writable scope check.</summary>
+/// <summary>KW-A (K7, R5), changed by FIX-1 (A5/D1): closes a plan automatically once its production is done - called
+/// only after a successful <b>Produce</b> (never after a Cancel: a cancelled line may be released again, and Closed is
+/// final; the plan detail's <c>CanClose</c> + the manual Close cover that case). Runs inside the caller's own transaction
+/// (it saves first so the caller's status change is visible) under the kitchen's readiness lock (FIX-1 C7, re-entrant).
+/// The plan closes when all of these hold: it is Approved; every plan line has had an order (a line never released
+/// keeps the plan open); no order is still open (Draft, AwaitingMaterials, Ready, MaterialsRejected, AwaitingPurchase);
+/// and at least one order is Produced. Reads go through <c>ApplyKitchenScope</c>; the caller has already passed the
+/// writable scope check.</summary>
 internal static class PlanCompletion
 {
     public static async Task TryCloseAsync(KitchenDbContext db, IKitchenContext kitchenContext, Guid? planLineId, CancellationToken ct)
@@ -34,6 +34,8 @@ internal static class PlanCompletion
         {
             return;
         }
+
+        await KitchenReadinessLock.AcquireAsync(db, plan.KitchenId, ct);
 
         Guid[] lineIds = await db.ProductionPlanLines.Where(l => l.PlanId == plan.Id).Select(l => l.Id).ToArrayAsync(ct);
         List<ProductionOrder> planOrders = await db.ProductionOrders.ApplyKitchenScope(kitchenContext)

@@ -85,6 +85,14 @@ internal sealed class PurchaseOrderEndpoints : IEndpoint
             Result result = await handler.HandleAsync(new CancelPurchaseOrderCommand(id, request.Reason), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.Manage, KitchenPermissions.Store.Operate);
+
+        // FIX-1 (A1): close a partially received PO with what arrived.
+        orders.MapPost("/{id:guid}/close-short", async (
+            Guid id, CloseShortRequest? request, ICommandHandler<ClosePurchaseOrderShortCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new ClosePurchaseOrderShortCommand(id, request?.Reason), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.Manage, KitchenPermissions.Store.Operate);
     }
 
     private sealed record UpdateHeaderRequest(Guid WarehouseId, Guid? SupplierId, string? Notes);
@@ -94,4 +102,6 @@ internal sealed class PurchaseOrderEndpoints : IEndpoint
     private sealed record LineUpdateRequest(decimal Quantity, string? Notes);
 
     private sealed record CancelRequest(string Reason);
+
+    private sealed record CloseShortRequest(string? Reason);
 }

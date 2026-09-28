@@ -43,6 +43,9 @@ internal sealed class ProductionPlan : Entity, IAuditable, ISeasonStamped
 
     public void LinkPurchaseOrder(Guid purchaseOrderId) => PurchaseOrderId = purchaseOrderId;
 
+    /// <summary>FIX-1 (A2): the plan's purchase order was cancelled.</summary>
+    public void UnlinkPurchaseOrder() => PurchaseOrderId = null;
+
     public static ProductionPlan Create(string number, Guid kitchenId, DateOnly planDate)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(number);

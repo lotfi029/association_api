@@ -74,7 +74,8 @@ internal sealed class ReRequestMaterialsHandler(
                 return Result.Failure<ReleasePlanResult>(season.Error);
             }
 
-            if (rejected.Status != MaterialRequestStatus.Rejected || rejected.SourcePlanId is null)
+            // FIX-1 (A3): a Cancelled request is re-requested the same way as a Rejected one.
+            if (rejected.Status is not (MaterialRequestStatus.Rejected or MaterialRequestStatus.Cancelled) || rejected.SourcePlanId is null)
             {
                 return Result.Failure<ReleasePlanResult>(ProductionErrors.NotRejected);
             }
@@ -125,6 +126,12 @@ internal sealed class ReRequestMaterialsHandler(
             return Result.Failure<ReleasePlanResult>(PlanErrors.NotFound);
         }
 
+        // FIX-1 (C6): a Closed plan is final - nothing more is requested for it.
+        if (plan.Status == ProductionPlanStatus.Closed)
+        {
+            return Result.Failure<ReleasePlanResult>(PlanErrors.Closed);
+        }
+
         if (targets.Count == 0)
         {
             return Result.Failure<ReleasePlanResult>(ProductionErrors.NotRejected);
@@ -141,7 +148,7 @@ internal sealed class ReRequestMaterialsHandler(
 
         Guid[] targetLineIds = [.. targets.Select(o => o.PlanLineId!.Value)];
         IReadOnlyList<(Guid ProductId, decimal Qty)> shortfall =
-            await PlanShortageCalculator.ShortfallAsync(db, kitchenContext, plan, targetLineIds, ct);
+            await PlanShortageCalculator.ShortfallAsync(db, kitchenContext, plan, targetLineIds, OrganizationCalendar.Today(timeProvider), ct);
 
         MaterialRequest? request = null;
         if (shortfall.Count > 0)
@@ -153,12 +160,14 @@ internal sealed class ReRequestMaterialsHandler(
             request = created.Request;
         }
 
-        // The rejected requests these orders were linked to are replaced - supersede those links so
-        // readiness stops looking at them (the links stay, inactive, as history).
+        // The rejected or cancelled (FIX-1 A3) requests these orders were linked to are replaced - supersede those links
+        // so readiness stops looking at them (the links stay, inactive, as history).
         Guid[] targetIds = [.. targets.Select(o => o.Id)];
         List<ProductionOrderRequest> rejectedLinks = await db.ProductionOrderRequests
             .Where(l => targetIds.Contains(l.ProductionOrderId) && l.IsActive)
-            .Join(db.MaterialRequests.Where(r => r.Status == MaterialRequestStatus.Rejected), l => l.MaterialRequestId, r => r.Id, (l, r) => l)
+            .Join(
+                db.MaterialRequests.Where(r => r.Status == MaterialRequestStatus.Rejected || r.Status == MaterialRequestStatus.Cancelled),
+                l => l.MaterialRequestId, r => r.Id, (l, r) => l)
             .ToListAsync(ct);
         foreach (ProductionOrderRequest link in rejectedLinks)
         {

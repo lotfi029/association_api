@@ -175,6 +175,19 @@ internal sealed class ProductionOrder : Entity, IAuditable, ISeasonStamped
         return Result.Success();
     }
 
+    /// <summary>FIX-1 (A2): the purchase order this order waited on was cancelled - the prompt's "ReawaitMaterials(null)",
+    /// named for what it does. The PO link is dropped; an AwaitingPurchase order goes to AwaitingMaterials (a system change,
+    /// through <see cref="ChangeStatus"/> so the history is written) and readiness / a re-request by plan take it on from
+    /// there. An order already AwaitingMaterials (the manual fallback ran) just loses the link.</summary>
+    public void DetachPurchase(string? note)
+    {
+        PurchaseOrderId = null;
+        if (Status == ProductionOrderStatus.AwaitingPurchase)
+        {
+            ChangeStatus(ProductionOrderStatus.AwaitingMaterials, bySystem: true, note);
+        }
+    }
+
     /// <summary>R3: the server-computed date, set here at the moment of production. R15/K7:
     /// costing fields are set in the same call so the entity has no separate "costing applied"
     /// state.</summary>

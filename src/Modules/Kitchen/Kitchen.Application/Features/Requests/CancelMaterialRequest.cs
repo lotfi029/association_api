@@ -1,5 +1,7 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
+using Inventory.Contracts;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Requests;
 using Kitchen.Domain.Enums;
@@ -22,8 +24,11 @@ internal sealed class CancelMaterialRequestValidator : AbstractValidator<CancelM
 /// auto-generated shortage requests could pile up with no way to remove one), and Submitted still
 /// carries the original rule, since by definition nothing has been issued against it yet (the
 /// first issuance against a Submitted request moves it straight to PartiallyIssued, never leaves
-/// it Submitted). PartiallyIssued still goes through <c>Close</c>, never this.</summary>
-internal sealed class CancelMaterialRequestHandler(KitchenDbContext db, IKitchenContext kitchenContext)
+/// it Submitted). PartiallyIssued still goes through <c>Close</c>, never this. FIX-1 (A3): a cancelled request counts like
+/// a rejected one - readiness moves the AwaitingMaterials orders actively linked to it to MaterialsRejected, so a
+/// re-request (which supersedes links to Rejected or Cancelled requests) can take them on.</summary>
+internal sealed class CancelMaterialRequestHandler(
+    KitchenDbContext db, IKitchenContext kitchenContext, IPurchaseOrderDirectory purchaseOrders, TimeProvider timeProvider)
     : ICommandHandler<CancelMaterialRequestCommand>
 {
     public async Task<Result> HandleAsync(CancelMaterialRequestCommand command, CancellationToken ct = default)
@@ -47,6 +52,8 @@ internal sealed class CancelMaterialRequestHandler(KitchenDbContext db, IKitchen
 
         request.Cancel();
 
+        await db.SaveChangesAsync(ct);
+        await ProductionReadinessService.RefreshForRequestAsync(db, purchaseOrders, request.Id, OrganizationCalendar.Today(timeProvider), ct);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

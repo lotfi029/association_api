@@ -3023,7 +3023,8 @@ Full proofs in PROGRESS `## KW-A`.
   generate-orders): they get the same status and request as the new orders, and their lines are in
   the shortfall. `Plan.NothingToGenerate` only when there are no new lines and no such Draft orders.
 - **KS-A P13 extends release and must keep R1, R2 and R3.**
-- **R5 (plan auto-close), as read here**: `PlanCompletion.TryCloseAsync` runs after Produce and after
+- **R5 (plan auto-close), as read here** (**changed by FIX-1 A5/D1: after Produce only** - after a Cancel the plan
+  stays Approved, its detail shows `CanClose`, and the manual Close closes it): `PlanCompletion.TryCloseAsync` runs after Produce and after
   Cancel. The plan closes when it is Approved, every line has had an order, no order is open, and at
   least one is Produced. A line whose orders were all cancelled counts as settled - R5's literal "every
   line has a non-cancelled order" makes its own proof ("cancel the last open order → the plan closes")
@@ -3086,7 +3087,7 @@ Run locally on `kw-a`. Full proofs in PROGRESS `## KS-A1` / `## KS-A2`. D1-D8 ac
   frozen, and a fresh DB's dynamic V1 filters (KitchenManager: all Kitchen; InventoryManager: all Inventory) already
   include them, so dev and fresh converge. `KitchenRoleSeeder.GrantOnceAsync` is the reusable step.
 - **AMS0002 lists**: Kitchen handler-class pragmas **4/8** (+ `GetEmployeeKitchensHandler` - the query names an
-  `EmployeeId`, but the scope is `KitchenStaffScope`: HR sees every kitchen, others their own; only kitchen
+  `EmployeeId`, but the scope is `KitchenStaffScope`: HR sees every kitchen, others their own (**FIX-1 A6:** "HR" means org-wide `HR.Employees.View`; a department-scoped Manager sees their departments' staff plus their own kitchens); only kitchen
   assignments are returned, never the HR record). Inventory non-handler list + `WarehouseKitchenLink.IsLockedAsync`
   (org-wide admin check on one named warehouse, from the unscoped Warehouses.Create/Update handlers). Hr non-handler
   list + `LeaveDirectory.GetOnLeaveAsync` (org-wide directory for another module, like `EmployeeDirectory`).
@@ -3129,6 +3130,7 @@ Run locally on `kw-a`. Full proofs in PROGRESS `## SE-A1` (then SE-A2, SE-A3). E
   close-check endpoint - they can't disagree); close deactivates the kitchen and, via `KitchenSeasonClosed`, its
   store(s); activate reactivates both (`KitchenSeasonActivated`). `KitchenStaff` is kept. **N8's "existing IsActive
   guard" does not exist** - nothing checks `Kitchen.IsActive` on write; E3 is what blocks new documents after close.
+  (**FIX-1 A8:** it exists now - `EnsureKitchenWritableAsync` → 409 `Kitchen.Inactive`.)
 - **`Season` is on AMS0002's watched set** (positive control run). Kitchen non-handler list + `SeasonStamping`
   (both methods: stamping rows the caller already scoped / the caller's own kitchen's season id),
   `KitchenSeasonReader.GetAsync` (season names by ids for Inventory). Inventory non-handler list +
@@ -3203,6 +3205,46 @@ every cost is shown per single meal first, per batch second.**
   serving is Σ cost ÷ Σ servings produced (servings-weighted), never an average of per-order averages; the last 5 are shown
   for the trend.
 - **Suppliers contract growth:** `ISupplierWriter` is the one write another module may make into Suppliers.
+
+### FIX corrections (KITCHEN-API-FIX: stuck states, money, hygiene), made while building it
+
+Run locally on `kw-a` from `docs/KITCHEN-API-FIX-PLAN.md` (the revised plan, R1-R17) and
+`docs/KITCHEN-API-CHAIN-CODE-REVIEW.md` (item definitions). Full proofs in PROGRESS `## FIX-1` (then FIX-2, FIX-3).
+
+- **One free-stock rule (A4): `Kitchen.Infrastructure.Production.KitchenFreeStock`.** Kitchen stock with `Quantity > 0`
+  and expiry null or on/after **today** (the caller passes `OrganizationCalendar.Today` - the helper is static), minus
+  the lines of Ready orders outside `excludeOrderIds`, floored at 0. Release, availability, re-request, the
+  plan-requirements read (behaviour change, rev R2), readiness and the top-up all read it - never recompute kitchen
+  stock anywhere else. `KitchenAvailability` reads the store on `max(date, today)`.
+- **A Cancelled request is a Rejected one (A3)** everywhere readiness looks: its AwaitingMaterials orders become
+  MaterialsRejected (`CancelMaterialRequest` refreshes), and re-request supersedes links to Rejected or Cancelled
+  requests (the by-request form accepts either).
+- **Purchase orders (A1/A2/A7/C4):** `ClosedShort = 6` (not open, final; a receipt cancel against it → 409
+  `PurchaseOrder.ClosedShortLocked`, R1). Every PO progress change publishes `PurchaseOrderReceived`
+  (`PurchaseOrderReceiving.PublishReceivedAsync` - confirm, receipt cancel with `IsFullyReceived=false`, close-short with
+  `ClosedShort=true`); a cancelled kitchen PO publishes `PurchaseOrderCancelled`. Kitchen's `PurchaseOrderReceivedHandler`
+  refreshes readiness before **every** return. A linked receipt keeps its PO's warehouse and supplier (header 409, and
+  confirm re-checks the PO is Sent/PartiallyReceived); a kitchen-raised PO (`Source != Manual`) keeps its warehouse.
+- **Plan completion (A5/D1):** auto-close only after Produce; after a Cancel the plan detail's `CanClose` + the manual
+  Close (which also cancels the plan's Draft/Submitted requests and returns its open PO ids - not cancelled across
+  modules; the season close check still lists them, rev R3). With open orders Close behaves as before.
+- **Inactive kitchen (A8, N8):** `EnsureKitchenWritableAsync` → 409 `Kitchen.Inactive` after the 404 scope check.
+  The prompt's `EnsureKitchenManageableAsync` is `EnsureKitchenWritableAsync(..., allowInactive: true)` - kept on the
+  same gate name so AMS0002's gate list is unchanged; only the season handlers (create/update, activate, close,
+  sponsors) pass it. Inbox handlers, jobs and `SetKitchenActive` never call the guard. `GenerateProductionOrders` and
+  Produce now call `SeasonGuard`.
+- **Readiness lock (C7, rev R5):** `KitchenReadinessLock.KeyFor(kitchenId)` (tag `0x4B52` "KR", the kitchen id's random
+  tail - built like `BeneficiaryNeedLock`) through `AdvisoryLock.AcquireXactAsync`, first thing in
+  `RefreshForKitchenAsync` (before its flush) and in `PlanCompletion`; re-entrant in one transaction. 40P01 was already
+  mapped to 409 by `GlobalExceptionHandler` (INV-FIX-7/R8).
+- **Staff scope (A6):** `KitchenStaffScope.ResolveAsync` - org-wide only for `Kitchens.ViewAll` or org-wide
+  `HR.Employees.View` (`!IEmployeeContext.IsScopeLimitedFor`); a department-scoped holder sees the staff rows of employees
+  in `ManagedDepartmentIds` (+ self) plus the rows of their own staffed kitchens (`IEmployeeDirectory.GetIdsInDepartmentsAsync`,
+  new, reads `UserManager.Users`). Same rule for by-employee.
+- **AMS0002 (FIX-1):** no handler-class pragma added (Kitchen stays 4/8; the `GetEmployeeKitchensHandler` note updated).
+  Kitchen non-handler list + `KitchenFreeStock.ReadAsync` (one free-stock rule; every caller already scope-checked the
+  kitchen or is the system readiness/inbox pass) and `PurchaseOrderCancelledHandler.HandleAsync` (system-authored inbox
+  reaction). Inventory's `PurchaseOrderReceiving` pragma now closes after `ApplyAsync` (the new helpers read no watched set).
 
 ## Commands
 

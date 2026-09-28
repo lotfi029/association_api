@@ -28,6 +28,12 @@ internal sealed class EmployeeDirectory(UserManager<Employee> userManager, HrDbC
                 e.EmploymentStatus == EmploymentStatus.Active))
             .ToListAsync(ct);
 
+    /// <summary>FIX-1 (A6). Reads through <c>UserManager.Users</c> like every other member (no AMS0002 shape).</summary>
+    public async Task<IReadOnlyList<Guid>> GetIdsInDepartmentsAsync(IReadOnlyCollection<Guid> departmentIds, CancellationToken ct = default) =>
+        departmentIds.Count == 0
+            ? []
+            : await userManager.Users.Where(e => departmentIds.Contains(e.DepartmentId)).Select(e => e.Id).ToListAsync(ct);
+
     public async Task<IReadOnlyList<EmployeeDirectoryRef>> GetAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default) =>
         await userManager.Users
             .Where(e => ids.Contains(e.Id))

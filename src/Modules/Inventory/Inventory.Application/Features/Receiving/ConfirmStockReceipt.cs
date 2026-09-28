@@ -72,6 +72,19 @@ internal sealed class ConfirmStockReceiptHandler(InventoryDbContext db, IWarehou
             return Result.Failure(ReceivingErrors.KindDoesNotRouteToInventory);
         }
 
+        // FIX-1 (A7): a linked receipt still has to match its PO at confirm - same warehouse and supplier, and the PO
+        // still Sent or PartiallyReceived (the same comparison as CreateStockReceipt).
+        if (receipt.PurchaseOrderId is { } linkedPurchaseOrderId)
+        {
+            bool matches = await db.PurchaseOrders.AnyAsync(p =>
+                p.Id == linkedPurchaseOrderId && p.WarehouseId == receipt.WarehouseId && p.SupplierId == receipt.SupplierId
+                && (p.Status == PurchaseOrderStatus.Sent || p.Status == PurchaseOrderStatus.PartiallyReceived), ct);
+            if (!matches)
+            {
+                return Result.Failure(ReceivingErrors.PurchaseOrderMismatch);
+            }
+        }
+
         var employeeId = Guid.Parse(currentUser.UserId!);
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
 
@@ -117,11 +130,7 @@ internal sealed class ConfirmStockReceiptHandler(InventoryDbContext db, IWarehou
         // and the PO's progress is published (the kitchen's top-up reacts to a full receipt - SE-A2).
         if (await Features.Purchasing.PurchaseOrderReceiving.ApplyAsync(db, receipt, items, +1, ct) is { } purchaseOrder)
         {
-            Guid? kitchenId = await db.Warehouses.Where(w => w.Id == purchaseOrder.WarehouseId).Select(w => w.KitchenId).FirstOrDefaultAsync(ct)
-                ?? purchaseOrder.SourceKitchenId;
-            db.Outbox().Enqueue(new PurchaseOrderReceived(
-                Guid.CreateVersion7(), timeProvider.GetUtcNow(), purchaseOrder.Id, purchaseOrder.WarehouseId, kitchenId,
-                purchaseOrder.SourceProductionOrderId, purchaseOrder.Status == PurchaseOrderStatus.Received));
+            await Features.Purchasing.PurchaseOrderReceiving.PublishReceivedAsync(db, purchaseOrder, timeProvider.GetUtcNow(), ct);
         }
 
         await db.SaveChangesAsync(ct);

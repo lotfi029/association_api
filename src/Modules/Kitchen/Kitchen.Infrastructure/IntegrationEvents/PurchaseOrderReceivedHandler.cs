@@ -14,7 +14,13 @@ namespace Kitchen.Infrastructure.IntegrationEvents;
 /// raises and submits a <c>TopUp</c> request for the purchased quantities (each capped at what the waiting
 /// orders still need, <see cref="TopUpService.StillNeededAsync"/>), links it to the orders waiting on that
 /// purchase, and moves them AwaitingPurchase → AwaitingMaterials (a system change - no employee in the history).
-/// A partial receipt changes nothing; the orders wait.
+/// A partial receipt changes nothing; the orders wait. FIX-1 (A1): a PO closed short arrives as fully received
+/// (<c>ClosedShort</c> = true) - the top-up is raised for what did arrive.
+/// <para>
+/// <b>FIX-1 (A2): readiness is refreshed before every return</b> - a PO that finishes (or goes back, C4) can be the last
+/// thing orders were waiting on (e.g. the manual fallback already moved them to AwaitingMaterials while the PO was open),
+/// so every path ends with <see cref="ProductionReadinessService.RefreshForKitchenAsync"/> for the event's kitchen.
+/// </para>
 /// <para>
 /// <b>Idempotent three times over:</b> the inbox dedupes the event id; an existing TopUp for this purchase order
 /// (any status) makes a replayed or re-published event a no-op; and the live-request index allows one live
@@ -30,13 +36,28 @@ internal sealed class PurchaseOrderReceivedHandler(KitchenDbContext db, IPurchas
 #pragma warning disable AMS0002 // system-authored reaction to an Inventory event - see class doc comment
     public async Task HandleAsync(PurchaseOrderReceived @event, CancellationToken ct)
     {
+        DateOnly today = OrganizationCalendar.Today(timeProvider);
+        Guid? kitchenId = @event.KitchenId
+            ?? await db.ProductionOrders.Where(o => o.PurchaseOrderId == @event.PurchaseOrderId).Select(o => (Guid?)o.KitchenId).FirstOrDefaultAsync(ct);
+
+        async Task RefreshAsync()
+        {
+            if (kitchenId is { } id)
+            {
+                await ProductionReadinessService.RefreshForKitchenAsync(db, purchaseOrders, id, today, ct);
+                await db.SaveChangesAsync(ct);
+            }
+        }
+
         if (!@event.IsFullyReceived)
         {
+            await RefreshAsync();
             return;
         }
 
         if (await db.MaterialRequests.AnyAsync(r => r.Purpose == MaterialRequestPurpose.TopUp && r.SourcePurchaseOrderId == @event.PurchaseOrderId, ct))
         {
+            await RefreshAsync();
             return;
         }
 
@@ -46,6 +67,7 @@ internal sealed class PurchaseOrderReceivedHandler(KitchenDbContext db, IPurchas
             .ToListAsync(ct);
         if (waiting.Count == 0)
         {
+            await RefreshAsync();
             return;
         }
 
@@ -53,10 +75,10 @@ internal sealed class PurchaseOrderReceivedHandler(KitchenDbContext db, IPurchas
         Guid planId = await db.ProductionPlanLines.Where(l => l.Id == planLineId).Select(l => l.PlanId).FirstOrDefaultAsync(ct);
         if (planId == Guid.Empty)
         {
+            await RefreshAsync();
             return;
         }
 
-        DateOnly today = OrganizationCalendar.Today(timeProvider);
         var received = (await purchaseOrders.GetLinesAsync(@event.PurchaseOrderId, ct))
             .GroupBy(l => l.ProductId).ToDictionary(g => g.Key, g => g.Sum(l => l.ReceivedQuantity));
         Dictionary<Guid, decimal> stillNeeded = await TopUpService.StillNeededAsync(
@@ -66,6 +88,7 @@ internal sealed class PurchaseOrderReceivedHandler(KitchenDbContext db, IPurchas
             kv => kv.Key, kv => Math.Min(kv.Value, stillNeeded.GetValueOrDefault(kv.Key)));
 
         await TopUpService.ApplyAsync(db, purchaseOrders, waiting, planId, @event.PurchaseOrderId, quantities, bySystem: true, today, ct);
+        await RefreshAsync();
     }
 #pragma warning restore AMS0002
 }

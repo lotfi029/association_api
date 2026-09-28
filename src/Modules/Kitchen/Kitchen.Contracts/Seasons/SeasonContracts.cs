@@ -34,7 +34,7 @@ public sealed record GetSeasonCloseCheckQuery(Guid Id) : IQuery<SeasonCloseCheck
 /// DraftMealDistribution | OpenPurchaseOrder | PendingReturnReceipt (SE-A1 addition) | KitchenStock | KitchenStoreStock |
 /// MealBatchRemaining.
 /// <see cref="Action"/>: Cancel | Close | Receive | ConfirmOrCancel | ReturnToWarehouse | TransferToMainWarehouse |
-/// DistributeOrWaste.</summary>
+/// DistributeOrWaste | CloseShort (FIX-1 A1: a PartiallyReceived purchase order - <c>POST .../purchase-orders/{id}/close-short</c>).</summary>
 public sealed record SeasonCloseBlocker(
     string Kind, string Action, Guid? DocumentId, string? Number, string? Status,
     Guid? ProductId, string? ProductNameAr, Guid? WarehouseId, decimal? Quantity);

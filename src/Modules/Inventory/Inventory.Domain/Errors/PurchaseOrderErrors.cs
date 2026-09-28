@@ -14,4 +14,9 @@ internal static class PurchaseOrderErrors
     public static readonly Error DuplicateProduct = Error.Conflict("PurchaseOrder.DuplicateProduct", "This product is already on the purchase order.");
     public static readonly Error ProductNotFound = Error.BadRequest("PurchaseOrder.ProductNotFound", "Product was not found.");
     public static readonly Error SupplierNotFound = Error.BadRequest("PurchaseOrder.SupplierNotFound", "Supplier was not found or is inactive.");
+
+    // FIX-1
+    public static readonly Error NotPartiallyReceived = Error.Conflict("PurchaseOrder.NotPartiallyReceived", "Only a partially received purchase order can be closed short.");
+    public static readonly Error ClosedShortLocked = Error.Conflict("PurchaseOrder.ClosedShortLocked", "The purchase order was closed short; its receipts can no longer be cancelled.");
+    public static readonly Error KitchenRaisedWarehouseLocked = Error.Conflict("PurchaseOrder.KitchenRaisedWarehouseLocked", "A purchase order raised by the kitchen cannot move to another warehouse.");
 }

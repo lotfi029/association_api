@@ -83,6 +83,15 @@ internal sealed class GetProductionPlanHandler(KitchenDbContext db, IKitchenCont
                 r.Id, r.MealId, r.PlannedServings, r.Order?.Id, r.Order?.Number, r.Order?.Status.ToString())),
         ];
 
-        return Result.Success(new ProductionPlanDetail(plan.Id, plan.Number, plan.KitchenId, plan.PlanDate, plan.Status.ToString(), lines));
+        // FIX-1 (A5/D1): the user closes a plan whose orders are all settled (auto-close only follows a Produce).
+        Guid[] lineIds = [.. rows.Select(r => r.Id)];
+        List<ProductionOrderStatus> orderStatuses = await db.ProductionOrders.ApplyKitchenScope(kitchenContext)
+            .Where(o => o.PlanLineId != null && lineIds.Contains(o.PlanLineId!.Value))
+            .Select(o => o.Status)
+            .ToListAsync(ct);
+        bool canClose = plan.Status == ProductionPlanStatus.Approved && orderStatuses.Count > 0
+            && orderStatuses.All(s => s is ProductionOrderStatus.Produced or ProductionOrderStatus.Cancelled);
+
+        return Result.Success(new ProductionPlanDetail(plan.Id, plan.Number, plan.KitchenId, plan.PlanDate, plan.Status.ToString(), lines, canClose));
     }
 }

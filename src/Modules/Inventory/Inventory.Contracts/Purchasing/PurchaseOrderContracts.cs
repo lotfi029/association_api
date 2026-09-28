@@ -40,3 +40,7 @@ public sealed record SendPurchaseOrderCommand(Guid Id) : ICommand;
 
 /// <summary>Draft/Sent with a reason; a PO with receipts → 409 <c>PurchaseOrder.HasReceipts</c>.</summary>
 public sealed record CancelPurchaseOrderCommand(Guid Id, string Reason) : ICommand;
+
+/// <summary>FIX-1 (A1): PartiallyReceived → ClosedShort (409 <c>PurchaseOrder.NotPartiallyReceived</c> otherwise); the
+/// lines keep their received quantity and the kitchen tops up from what arrived.</summary>
+public sealed record ClosePurchaseOrderShortCommand(Guid Id, string? Reason) : ICommand;

@@ -63,7 +63,7 @@ internal sealed class AddSeasonSponsorHandler(KitchenDbContext db, IKitchenConte
             return Result.Failure<Guid>(SeasonErrors.NotFound);
         }
 
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, season.KitchenId, ct);
+        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, season.KitchenId, ct, allowInactive: true);
         if (scope.IsFailure)
         {
             return Result.Failure<Guid>(scope.Error);
@@ -157,7 +157,7 @@ internal static class SponsorLookup
             return Result.Failure<(SeasonSponsor, Season)>(SeasonErrors.SponsorNotFound);
         }
 
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, season.KitchenId, ct);
+        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, season.KitchenId, ct, allowInactive: true);
         if (scope.IsFailure)
         {
             return Result.Failure<(SeasonSponsor, Season)>(scope.Error);

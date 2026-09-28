@@ -826,4 +826,16 @@
   <data name="Quote.NotAccepted" xml:space="preserve">
     <value>Only an accepted quote can be converted.</value>
   </data>
+  <data name="Kitchen.Inactive" xml:space="preserve">
+    <value>The kitchen is inactive — activate a new season first.</value>
+  </data>
+  <data name="PurchaseOrder.NotPartiallyReceived" xml:space="preserve">
+    <value>Only a partially received purchase order can be closed short.</value>
+  </data>
+  <data name="PurchaseOrder.ClosedShortLocked" xml:space="preserve">
+    <value>The purchase order was closed short; its receipts can no longer be cancelled.</value>
+  </data>
+  <data name="PurchaseOrder.KitchenRaisedWarehouseLocked" xml:space="preserve">
+    <value>A purchase order raised by the kitchen cannot move to another warehouse.</value>
+  </data>
 </root>

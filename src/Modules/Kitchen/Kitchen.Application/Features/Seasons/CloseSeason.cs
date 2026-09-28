@@ -67,7 +67,7 @@ internal sealed class CloseSeasonHandler(
             return Result.Failure(SeasonErrors.NotFound);
         }
 
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, season.KitchenId, ct);
+        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, season.KitchenId, ct, allowInactive: true);
         if (scope.IsFailure)
         {
             return scope;

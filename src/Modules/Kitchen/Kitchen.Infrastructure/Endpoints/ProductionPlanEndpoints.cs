@@ -80,10 +80,10 @@ internal sealed class ProductionPlanEndpoints : IEndpoint
         }).RequirePermission(KitchenPermissions.Plans.Approve);
 
         plans.MapPut("/{id:guid}/close", async (
-            Guid id, ICommandHandler<CloseProductionPlanCommand> handler, CancellationToken ct) =>
+            Guid id, ICommandHandler<CloseProductionPlanCommand, ClosePlanResult> handler, CancellationToken ct) =>
         {
-            Result result = await handler.HandleAsync(new CloseProductionPlanCommand(id), ct);
-            return result.Match(Results.NoContent, r => r.ToProblem());
+            Result<ClosePlanResult> result = await handler.HandleAsync(new CloseProductionPlanCommand(id), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Plans.Approve);
 
         plans.MapPost("/{id:guid}/generate-request", async (

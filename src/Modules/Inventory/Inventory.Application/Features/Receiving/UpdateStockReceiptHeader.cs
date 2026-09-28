@@ -50,6 +50,12 @@ internal sealed class UpdateStockReceiptHeaderHandler(
             return Result.Failure(ReceivingErrors.NotDraft);
         }
 
+        // FIX-1 (A7): a receipt against a purchase order keeps the PO's warehouse and supplier.
+        if (receipt.PurchaseOrderId is not null && (command.WarehouseId != receipt.WarehouseId || command.SupplierId != receipt.SupplierId))
+        {
+            return Result.Failure(ReceivingErrors.PurchaseOrderMismatch);
+        }
+
         // Moving a Draft to a different warehouse is itself a scope-sensitive change - the
         // NEW warehouse must also be in the caller's own scope, not just the old one.
         if (command.WarehouseId != receipt.WarehouseId)

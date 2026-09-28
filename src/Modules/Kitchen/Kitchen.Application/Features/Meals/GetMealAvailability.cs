@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Inventory.Contracts;
@@ -28,7 +29,7 @@ internal sealed class GetMealAvailabilityValidator : AbstractValidator<GetMealAv
 /// rule) gives the required quantities; <see cref="KitchenAvailability"/> the rest. An inactive meal is
 /// 409 <c>Production.MealInactive</c> - it cannot be planned, so there is nothing to check.</summary>
 internal sealed class GetMealAvailabilityHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStoreStockReader stores, IProductDirectory products)
+    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStoreStockReader stores, IProductDirectory products, TimeProvider timeProvider)
     : IQueryHandler<GetMealAvailabilityQuery, MealAvailability>
 {
     public async Task<Result<MealAvailability>> HandleAsync(GetMealAvailabilityQuery query, CancellationToken ct = default)
@@ -54,7 +55,8 @@ internal sealed class GetMealAvailabilityHandler(
             .Where(i => i.MealId == meal.Id && i.IsActive).ToListAsync(ct);
         Dictionary<Guid, decimal> required = RecipeRequirement.For(meal, ingredients, query.Servings);
         IReadOnlyList<IngredientAvailability> lines =
-            await KitchenAvailability.ComputeAsync(db, kitchenContext, stores, products, query.KitchenId, required, query.Date, ct);
+            await KitchenAvailability.ComputeAsync(
+                db, kitchenContext, stores, products, query.KitchenId, required, query.Date, OrganizationCalendar.Today(timeProvider), ct);
 
         IReadOnlyList<KitchenStoreRef> kitchenStores = await stores.GetStoresAsync(query.KitchenId, ct);
         KitchenStoreRef? store = kitchenStores.Count == 1 ? kitchenStores[0] : null;

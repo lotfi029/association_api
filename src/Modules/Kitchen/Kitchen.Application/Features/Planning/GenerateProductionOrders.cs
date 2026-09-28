@@ -7,6 +7,7 @@ using Kitchen.Domain.Errors;
 using Kitchen.Domain.Planning;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Seasons;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -38,6 +39,13 @@ internal sealed class GenerateProductionOrdersHandler(KitchenDbContext db, IKitc
         if (scope.IsFailure)
         {
             return Result.Failure<IReadOnlyList<Guid>>(scope.Error);
+        }
+
+        // FIX-1 (A8): generating orders creates documents - the kitchen needs an Active season (E3).
+        Result season = await SeasonGuard.RequireActiveAsync(db, plan.KitchenId, ct);
+        if (season.IsFailure)
+        {
+            return Result.Failure<IReadOnlyList<Guid>>(season.Error);
         }
 
         if (plan.Status != ProductionPlanStatus.Approved)

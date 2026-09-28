@@ -838,4 +838,16 @@
   <data name="Quote.NotAccepted" xml:space="preserve">
     <value>لا يمكن تحويل إلا عرض مقبول.</value>
   </data>
+  <data name="Kitchen.Inactive" xml:space="preserve">
+    <value>المطبخ غير نشط — فعّل موسماً جديداً أولاً.</value>
+  </data>
+  <data name="PurchaseOrder.NotPartiallyReceived" xml:space="preserve">
+    <value>لا يمكن إغلاق أمر الشراء بالكمية المستلمة إلا إذا كان مستلماً جزئياً.</value>
+  </data>
+  <data name="PurchaseOrder.ClosedShortLocked" xml:space="preserve">
+    <value>أُغلق أمر الشراء بالكمية المستلمة؛ لا يمكن إلغاء إيصالاته بعد الآن.</value>
+  </data>
+  <data name="PurchaseOrder.KitchenRaisedWarehouseLocked" xml:space="preserve">
+    <value>أمر الشراء الذي أنشأه المطبخ لا يمكن نقله إلى مخزن آخر.</value>
+  </data>
 </root>

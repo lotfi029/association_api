@@ -51,6 +51,13 @@ internal sealed class CancelStockReceiptHandler(InventoryDbContext db, IWarehous
             return Result.Failure(ReceivingErrors.NotConfirmed);
         }
 
+        // FIX-1 (R1): a PO closed short already raised the kitchen's top-up from what arrived - its receipts stay.
+        if (receipt.PurchaseOrderId is { } linkedPurchaseOrderId
+            && await db.PurchaseOrders.AnyAsync(p => p.Id == linkedPurchaseOrderId && p.Status == PurchaseOrderStatus.ClosedShort, ct))
+        {
+            return Result.Failure(PurchaseOrderErrors.ClosedShortLocked);
+        }
+
         List<StockTransaction> original = await db.StockTransactions
             .Where(t => t.SourceDocumentType == nameof(StockReceipt) && t.SourceDocumentId == receipt.Id && t.TransactionType == StockTransactionType.Receipt)
             .ToListAsync(ct);
@@ -86,7 +93,11 @@ internal sealed class CancelStockReceiptHandler(InventoryDbContext db, IWarehous
 
         // KS-A2 (P9): a cancelled receipt no longer counts towards its purchase order.
         List<StockReceiptItem> receiptItems = await db.StockReceiptItems.Where(i => i.ReceiptId == receipt.Id).ToListAsync(ct);
-        await Features.Purchasing.PurchaseOrderReceiving.ApplyAsync(db, receipt, receiptItems, -1, ct);
+        if (await Features.Purchasing.PurchaseOrderReceiving.ApplyAsync(db, receipt, receiptItems, -1, ct) is { } purchaseOrder)
+        {
+            // FIX-1 (C4): the PO went back from Received / PartiallyReceived - the kitchen refreshes readiness.
+            await Features.Purchasing.PurchaseOrderReceiving.PublishReceivedAsync(db, purchaseOrder, timeProvider.GetUtcNow(), ct);
+        }
 
         receipt.Cancel(employeeId, command.Reason);
         await db.SaveChangesAsync(ct);

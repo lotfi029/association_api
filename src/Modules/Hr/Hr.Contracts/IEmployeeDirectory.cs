@@ -47,6 +47,11 @@ public interface IEmployeeDirectory
     /// <summary>KS-A1 (S11): number, Arabic name, job title and department for the kitchen staff
     /// dashboard - org-wide like <see cref="GetAsync"/>, active and inactive alike.</summary>
     Task<IReadOnlyList<EmployeeProfileRef>> GetProfilesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
+
+    /// <summary>FIX-1 (A6): the ids of every employee (active or not) whose department is one of
+    /// <paramref name="departmentIds"/> - for a department-scoped caller's view of another module's staff (the kitchen
+    /// staff dashboard). Org-wide read like the other members; the caller narrows by its own departments.</summary>
+    Task<IReadOnlyList<Guid>> GetIdsInDepartmentsAsync(IReadOnlyCollection<Guid> departmentIds, CancellationToken ct = default);
 }
 
 public sealed record EmployeeProfileRef(Guid Id, string EmployeeNumber, string FullNameAr, string? JobTitleAr, string? DepartmentAr, bool IsActive);

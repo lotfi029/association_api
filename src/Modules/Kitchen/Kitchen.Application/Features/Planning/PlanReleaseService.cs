@@ -178,9 +178,10 @@ internal sealed class PlanReleaseService(
     /// <summary>P6 for the given plan lines, on the plan's own date.</summary>
     public async Task<IReadOnlyList<IngredientAvailability>> AvailabilityForAsync(ProductionPlan plan, IReadOnlyCollection<Guid> lineIds, CancellationToken ct)
     {
-        IReadOnlyList<ProductionPlanRequirementItem> requirements = await PlanShortageCalculator.RequirementsAsync(db, kitchenContext, plan, lineIds, ct);
+        IReadOnlyList<ProductionPlanRequirementItem> requirements = await PlanShortageCalculator.RequirementsAsync(db, plan, lineIds, OrganizationCalendar.Today(timeProvider), ct);
         var required = requirements.ToDictionary(r => r.ProductId, r => r.RequiredQty);
-        return await KitchenAvailability.ComputeAsync(db, kitchenContext, stores, products, plan.KitchenId, required, plan.PlanDate, ct);
+        return await KitchenAvailability.ComputeAsync(
+            db, kitchenContext, stores, products, plan.KitchenId, required, plan.PlanDate, OrganizationCalendar.Today(timeProvider), ct);
     }
 
     /// <summary>KW's closing step, generalised to links: every target is linked to <paramref name="request"/>

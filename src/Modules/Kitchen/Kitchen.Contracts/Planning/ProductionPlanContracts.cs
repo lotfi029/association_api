@@ -10,8 +10,10 @@ public sealed record ProductionPlanLineDetail(
 
 public sealed record ProductionPlanSummary(Guid Id, string Number, Guid KitchenId, DateOnly PlanDate, string Status);
 
+/// <summary>FIX-1 (A5/D1, rev R3): <see cref="CanClose"/> = Approved, at least one order, and no open order - after a
+/// Cancel the plan no longer closes itself; the user closes it (or releases the cancelled line again).</summary>
 public sealed record ProductionPlanDetail(
-    Guid Id, string Number, Guid KitchenId, DateOnly PlanDate, string Status, IReadOnlyList<ProductionPlanLineDetail> Lines);
+    Guid Id, string Number, Guid KitchenId, DateOnly PlanDate, string Status, IReadOnlyList<ProductionPlanLineDetail> Lines, bool CanClose = false);
 
 /// <summary>D-KIT-14's own ceil rule, summed across every plan line that shares this ingredient
 /// product. <see cref="AvailableQty"/> excludes a <c>KitchenStock</c> lot already expired as of the
@@ -35,7 +37,12 @@ public sealed record RemoveProductionPlanLineCommand(Guid Id) : ICommand;
 
 public sealed record ApproveProductionPlanCommand(Guid Id) : ICommand;
 
-public sealed record CloseProductionPlanCommand(Guid Id) : ICommand;
+/// <summary>FIX-1 (A5/D1, rev R3): Approved-only (with open orders it behaves as before). Also cancels the plan's still-open
+/// Draft/Submitted material requests; the plan's open purchase orders are listed, not cancelled (another module - the
+/// season close check still catches them).</summary>
+public sealed record CloseProductionPlanCommand(Guid Id) : ICommand<ClosePlanResult>;
+
+public sealed record ClosePlanResult(IReadOnlyList<Guid> CancelledRequestIds, IReadOnlyList<Guid> OpenPurchaseOrderIds);
 
 /// <summary>D-KIT-21: Approved-only. Creates one Draft <c>MaterialRequest</c> (`SourcePlanId` set)
 /// with one line per ingredient product whose shortfall is positive.</summary>

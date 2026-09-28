@@ -3,6 +3,7 @@ using Kitchen.Contracts;
 using Kitchen.Contracts.Meals;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Production;
 using Microsoft.EntityFrameworkCore;
 
 namespace Kitchen.Application.Features.Planning;
@@ -10,9 +11,10 @@ namespace Kitchen.Application.Features.Planning;
 /// <summary>
 /// KS-A2 (P6): the availability of a set of required quantities in one kitchen on one date - the ONE
 /// computation behind the availability endpoint, the production request's snapshot, the release's
-/// purchase branch (P13) and request-materials (P14). In kitchen = non-expired <c>KitchenStock</c> (the
-/// same definition <see cref="PlanShortageCalculator"/> uses); in transit = Pending deliveries; in the
-/// kitchen's store and in the main inventory come from Inventory (<see cref="IKitchenStoreStockReader"/>).
+/// purchase branch (P13) and request-materials (P14). In kitchen / reserved come from <see cref="KitchenFreeStock"/> (FIX-1
+/// A4, the one rule: expiry against <b>today</b>); in transit = Pending deliveries; in the kitchen's store and in the main
+/// inventory come from Inventory (<see cref="IKitchenStoreStockReader"/>), on <c>date</c> or today, whichever is later
+/// (a lot that expired since a past plan date cannot be issued - FIX-1 A4 decision).
 /// </summary>
 internal static class KitchenAvailability
 {
@@ -22,7 +24,7 @@ internal static class KitchenAvailability
 
     public static async Task<IReadOnlyList<IngredientAvailability>> ComputeAsync(
         KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStoreStockReader stores, IProductDirectory products,
-        Guid kitchenId, IReadOnlyDictionary<Guid, decimal> required, DateOnly date, CancellationToken ct)
+        Guid kitchenId, IReadOnlyDictionary<Guid, decimal> required, DateOnly date, DateOnly today, CancellationToken ct)
     {
         Guid[] productIds = [.. required.Keys];
         if (productIds.Length == 0)
@@ -30,16 +32,10 @@ internal static class KitchenAvailability
             return [];
         }
 
-        var inKitchen = (await db.KitchenStock.ApplyKitchenScope(kitchenContext)
-                .Where(s => s.KitchenId == kitchenId && productIds.Contains(s.ProductId) && s.Quantity > 0)
-                .Select(s => new { s.ProductId, s.Quantity, s.ExpiryDate })
-                .ToListAsync(ct))
-            .Where(s => s.ExpiryDate is null || s.ExpiryDate >= date)
-            .GroupBy(s => s.ProductId)
-            .ToDictionary(g => g.Key, g => g.Sum(s => s.Quantity));
+        KitchenFreeStockSnapshot free = await KitchenFreeStock.ReadAsync(db, kitchenId, [], today, ct);
         Dictionary<Guid, decimal> inTransit = await PlanShortageCalculator.InTransitAsync(db, kitchenContext, kitchenId, ct);
-        Dictionary<Guid, decimal> reserved = await PlanShortageCalculator.ReservedByReadyAsync(db, kitchenContext, kitchenId, ct);
-        var store = (await stores.GetAsync(kitchenId, productIds, date, ct)).ToDictionary(s => s.ProductId);
+        DateOnly storeDate = date > today ? date : today;
+        var store = (await stores.GetAsync(kitchenId, productIds, storeDate, ct)).ToDictionary(s => s.ProductId);
         var refs = (await products.GetAsync(productIds, ct)).ToDictionary(p => p.Id);
 
         return
@@ -47,11 +43,11 @@ internal static class KitchenAvailability
             .. productIds.Select(p =>
             {
                 decimal need = required[p];
-                decimal kitchen = inKitchen.GetValueOrDefault(p);
+                decimal kitchen = free.Stock.GetValueOrDefault(p);
                 decimal transit = inTransit.GetValueOrDefault(p);
                 // SE-A2: kitchen stock counts net of what Ready orders already hold (R1's reservation).
-                decimal held = reserved.GetValueOrDefault(p);
-                decimal toRequest = Math.Max(0, need - Math.Max(0, kitchen - held) - transit);
+                decimal held = free.Reserved.GetValueOrDefault(p);
+                decimal toRequest = Math.Max(0, need - free.Free(p) - transit);
                 decimal inStore = store.TryGetValue(p, out KitchenStoreStockRef? s) ? s.InKitchenStores : 0;
                 ProductRef? product = refs.GetValueOrDefault(p);
                 return new IngredientAvailability(

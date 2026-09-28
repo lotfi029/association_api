@@ -2,6 +2,7 @@ using Inventory.Contracts;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Production;
 using Kitchen.Domain.Requests;
+using Kitchen.Infrastructure.Production;
 using Microsoft.EntityFrameworkCore;
 
 namespace Kitchen.Infrastructure;
@@ -25,16 +26,20 @@ namespace Kitchen.Infrastructure;
 /// <b>Readiness (SE-A2 F2).</b> An AwaitingMaterials order is a candidate when <b>all</b> its active
 /// <see cref="ProductionOrderRequest"/> links point at Issued or Closed requests with no Pending delivery,
 /// <b>and</b> its purchase order (if any) is no longer open (Draft/Sent/PartiallyReceived, read through
-/// <see cref="IPurchaseOrderDirectory"/>). An active link to a Rejected request makes the order
-/// MaterialsRejected (a re-request supersedes that link). Candidates are grouped <b>per plan</b>, oldest
+/// <see cref="IPurchaseOrderDirectory"/>). An active link to a Rejected <b>or Cancelled</b> request (FIX-1 A3) makes the
+/// order MaterialsRejected (a re-request supersedes that link). Candidates are grouped <b>per plan</b>, oldest
 /// plan first (<c>CreatedAtUtc</c>, then id), manual orders last; a group becomes Ready together when kitchen
 /// stock covers it (C4).
 /// </para>
 /// <para>
-/// <b>"Stock covers" (R1, unchanged).</b> Available = kitchen stock with <c>Quantity &gt; 0</c> and expiry null or
-/// on/after today, MINUS the summed lines of Ready orders outside the group (a reservation), compared per product
-/// with the group's summed <c>ActualQty</c>. A group made Ready earlier in the pass is reserved for later groups.
-/// S1: nothing is ever demoted from Ready here.
+/// <b>"Stock covers" (R1).</b> Free stock from <see cref="KitchenFreeStock"/> (FIX-1 A4 - the one rule: not expired as of
+/// today, minus the Ready orders outside the group), compared per product with the group's summed <c>ActualQty</c>. A
+/// group made Ready earlier in the pass is reserved for later groups (in memory - it is not saved yet). S1: nothing is
+/// ever demoted from Ready here.
+/// </para>
+/// <para>
+/// <b>Lock (FIX-1 C7).</b> <see cref="RefreshForKitchenAsync"/> takes <see cref="KitchenReadinessLock"/> first (before the
+/// flush), so two concurrent passes for one kitchen serialise and can never both reserve the same stock.
 /// </para>
 /// <para>
 /// <b>AMS0002-exempt, per-method</b>: reads kitchen-scoped sets with no scope gate - every caller has already
@@ -46,8 +51,8 @@ internal static class ProductionReadinessService
 {
     private static readonly string[] OpenPurchaseOrderStatuses = ["Draft", "Sent", "PartiallyReceived"];
 
-    /// <summary>The request's own outcome: Rejected → the AwaitingMaterials orders actively linked to it
-    /// become MaterialsRejected; Issued or Closed → the kitchen pass decides Ready.</summary>
+    /// <summary>The request's own outcome: Rejected or Cancelled (FIX-1 A3) → the AwaitingMaterials orders actively linked
+    /// to it become MaterialsRejected; Issued or Closed → the kitchen pass decides Ready.</summary>
 #pragma warning disable AMS0002 // readiness helper - every caller already scope-checked or is system-authored; see class doc comment
     public static async Task RefreshForRequestAsync(
         KitchenDbContext db, IPurchaseOrderDirectory purchaseOrders, Guid requestId, DateOnly today, CancellationToken ct)
@@ -60,7 +65,7 @@ internal static class ProductionReadinessService
             return;
         }
 
-        if (request.Status == MaterialRequestStatus.Rejected)
+        if (request.Status is MaterialRequestStatus.Rejected or MaterialRequestStatus.Cancelled)
         {
             IQueryable<Guid> linked = db.ProductionOrderRequests
                 .Where(l => l.MaterialRequestId == requestId && l.IsActive)
@@ -88,6 +93,7 @@ internal static class ProductionReadinessService
     public static async Task RefreshForKitchenAsync(
         KitchenDbContext db, IPurchaseOrderDirectory purchaseOrders, Guid kitchenId, DateOnly today, CancellationToken ct)
     {
+        await KitchenReadinessLock.AcquireAsync(db, kitchenId, ct);
         await db.SaveChangesAsync(ct);
 
         List<ProductionOrder> orders = await db.ProductionOrders
@@ -124,7 +130,7 @@ internal static class ProductionReadinessService
         List<ProductionOrder> waiting = [];
         foreach (ProductionOrder order in waitingAll)
         {
-            if (linksByOrder[order.Id].Any(r => requestStatus.GetValueOrDefault(r) == MaterialRequestStatus.Rejected))
+            if (linksByOrder[order.Id].Any(r => requestStatus.GetValueOrDefault(r) is MaterialRequestStatus.Rejected or MaterialRequestStatus.Cancelled))
             {
                 order.MarkMaterialsRejected();
                 continue;
@@ -152,13 +158,6 @@ internal static class ProductionReadinessService
             .GroupBy(l => l.OrderId)
             .ToDictionary(g => g.Key, g => g.ToList());
 
-        var available = (await db.KitchenStock
-                .Where(s => s.KitchenId == kitchenId && s.Quantity > 0 && (s.ExpiryDate == null || s.ExpiryDate >= today))
-                .Select(s => new { s.ProductId, s.Quantity })
-                .ToListAsync(ct))
-            .GroupBy(s => s.ProductId)
-            .ToDictionary(g => g.Key, g => g.Sum(s => s.Quantity));
-
         // C4 group order: per plan, oldest plan first; manual orders (no plan line) last.
         Guid[] planLineIds = [.. waiting.Where(o => o.PlanLineId is not null).Select(o => o.PlanLineId!.Value).Distinct()];
         var planOfLine = await db.ProductionPlanLines
@@ -172,11 +171,18 @@ internal static class ProductionReadinessService
             null,
         ];
 
+        List<ProductionOrder> madeReady = [];
         foreach (Guid? planId in groupOrder)
         {
             List<ProductionOrder> group = [.. waiting.Where(o =>
                 (o.PlanLineId is { } line && planByLine.TryGetValue(line, out Guid p) ? p : (Guid?)null) == planId)];
-            if (group.Count == 0 || !StockCovers(group, orders, linesByOrder, available))
+            if (group.Count == 0)
+            {
+                continue;
+            }
+
+            KitchenFreeStockSnapshot free = await KitchenFreeStock.ReadAsync(db, kitchenId, [.. group.Select(o => o.Id)], today, ct);
+            if (!StockCovers(group, madeReady, linesByOrder, free))
             {
                 continue;
             }
@@ -184,25 +190,25 @@ internal static class ProductionReadinessService
             foreach (ProductionOrder order in group)
             {
                 order.MarkReady();
+                madeReady.Add(order);
             }
         }
     }
 #pragma warning restore AMS0002
 
-    /// <summary>The one "stock covers" definition (R1): available minus the lines of Ready orders
-    /// OUTSIDE the group, per product, against the group's own summed need.</summary>
+    /// <summary>The one "stock covers" definition (R1): the kitchen's free stock (<see cref="KitchenFreeStock"/> - stock
+    /// net of the saved Ready orders outside the group) minus the groups made Ready earlier in this pass (not saved yet),
+    /// per product, against the group's own summed need.</summary>
     private static bool StockCovers(
-        List<ProductionOrder> group, List<ProductionOrder> allOrders, Dictionary<Guid, List<ProductionOrderLine>> linesByOrder,
-        Dictionary<Guid, decimal> available)
+        List<ProductionOrder> group, List<ProductionOrder> madeReady, Dictionary<Guid, List<ProductionOrderLine>> linesByOrder,
+        KitchenFreeStockSnapshot freeStock)
     {
-        HashSet<Guid> groupIds = [.. group.Select(o => o.Id)];
-
-        Dictionary<Guid, decimal> reserved = Sum(allOrders.Where(o => o.Status == ProductionOrderStatus.Ready && !groupIds.Contains(o.Id)), linesByOrder);
+        Dictionary<Guid, decimal> reservedInPass = Sum(madeReady, linesByOrder);
         Dictionary<Guid, decimal> need = Sum(group, linesByOrder);
 
         foreach ((Guid productId, decimal qty) in need)
         {
-            decimal free = (available.TryGetValue(productId, out decimal a) ? a : 0) - (reserved.TryGetValue(productId, out decimal r) ? r : 0);
+            decimal free = freeStock.Free(productId) - reservedInPass.GetValueOrDefault(productId);
             if (free < qty)
             {
                 return false;

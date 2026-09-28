@@ -98,11 +98,30 @@ internal sealed class PurchaseOrder : Entity, IAuditable
         CancelReason = reason;
     }
 
+    /// <summary>FIX-1 (A1): close a PartiallyReceived PO with what arrived («إغلاق بالكمية المستلمة»). The lines keep
+    /// their received quantity; the status is final (a later receipt cancel is refused, R1).</summary>
+    public Result CloseShort(string? reason)
+    {
+        if (Status != PurchaseOrderStatus.PartiallyReceived)
+        {
+            return Result.Failure(Errors.PurchaseOrderErrors.NotPartiallyReceived);
+        }
+
+        Status = PurchaseOrderStatus.ClosedShort;
+        CancelReason = string.IsNullOrWhiteSpace(reason) ? CancelReason : reason.Trim();
+        return Result.Success();
+    }
+
     /// <summary>P9: after a linked receipt is confirmed (or cancelled), the status follows the lines -
     /// Received once every line has received at least its quantity, PartiallyReceived when anything
     /// has been received, otherwise back to Sent.</summary>
     public void RecomputeReceiptStatus(IReadOnlyCollection<PurchaseOrderLine> lines)
     {
+        if (Status == PurchaseOrderStatus.ClosedShort)
+        {
+            return; // FIX-1 (A1): final - the lines keep counting, the status does not move.
+        }
+
         bool all = lines.Count > 0 && lines.All(l => l.ReceivedQuantity >= l.Quantity);
         bool any = lines.Any(l => l.ReceivedQuantity > 0);
         Status = all ? PurchaseOrderStatus.Received : any ? PurchaseOrderStatus.PartiallyReceived : PurchaseOrderStatus.Sent;

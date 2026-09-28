@@ -27,7 +27,7 @@ internal sealed class CreateSeasonHandler(KitchenDbContext db, IKitchenContext k
 {
     public async Task<Result<Guid>> HandleAsync(CreateSeasonCommand command, CancellationToken ct = default)
     {
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, command.KitchenId, ct);
+        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, command.KitchenId, ct, allowInactive: true);
         if (scope.IsFailure)
         {
             return Result.Failure<Guid>(scope.Error);
@@ -71,7 +71,7 @@ internal sealed class UpdateSeasonHandler(KitchenDbContext db, IKitchenContext k
             return Result.Failure(SeasonErrors.NotFound);
         }
 
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, season.KitchenId, ct);
+        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, season.KitchenId, ct, allowInactive: true);
         if (scope.IsFailure)
         {
             return scope;

@@ -11,6 +11,7 @@ using Kitchen.Domain.Meals;
 using Kitchen.Domain.Production;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Seasons;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -46,8 +47,16 @@ internal sealed class ProduceProductionOrderHandler(
             return Result.Failure(scope.Error);
         }
 
-        // KW-A (K7): a plan order waiting on (or refused) its materials can't be produced yet.
-        if (order.Status is ProductionOrderStatus.AwaitingMaterials or ProductionOrderStatus.MaterialsRejected)
+        // FIX-1 (A8): producing creates a meal batch - a document - so it needs the kitchen's Active season (E3).
+        Result season = await SeasonGuard.RequireActiveAsync(db, order.KitchenId, ct);
+        if (season.IsFailure)
+        {
+            return season;
+        }
+
+        // KW-A (K7): a plan order waiting on (or refused) its materials can't be produced yet. FIX-1 (C5): nor one still
+        // waiting on its purchase order.
+        if (order.Status is ProductionOrderStatus.AwaitingMaterials or ProductionOrderStatus.MaterialsRejected or ProductionOrderStatus.AwaitingPurchase)
         {
             return Result.Failure(ProductionErrors.MaterialsNotReceived);
         }

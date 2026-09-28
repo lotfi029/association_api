@@ -12,7 +12,8 @@ namespace Kitchen.Infrastructure.Production;
 /// (<c>request-materials</c>) - one computation, one request shape.
 /// <para>
 /// <b>Still needed</b>, per product: the orders' own lines (<c>ActualQty</c>) minus the kitchen's free stock
-/// (non-expired stock minus what Ready orders outside this set reserve - R1's reservation), minus what is in
+/// (<see cref="KitchenFreeStock"/> - FIX-1 A4's one rule: not expired as of today, minus what Ready orders outside this set
+/// reserve), minus what is in
 /// transit to the kitchen (Pending deliveries), minus the unissued remainder of the orders' own open linked
 /// requests (the release's Initial request still to be issued). Never negative.
 /// </para>
@@ -31,20 +32,7 @@ internal static class TopUpService
         var need = lines.GroupBy(l => l.ProductId).ToDictionary(g => g.Key, g => g.Sum(l => l.ActualQty));
         Guid[] productIds = [.. need.Keys];
 
-        var stock = (await db.KitchenStock
-                .Where(s => s.KitchenId == kitchenId && productIds.Contains(s.ProductId) && s.Quantity > 0 && (s.ExpiryDate == null || s.ExpiryDate >= today))
-                .Select(s => new { s.ProductId, s.Quantity })
-                .ToListAsync(ct))
-            .GroupBy(s => s.ProductId).ToDictionary(g => g.Key, g => g.Sum(s => s.Quantity));
-
-        IQueryable<Guid> readyElsewhere = db.ProductionOrders
-            .Where(o => o.KitchenId == kitchenId && o.Status == ProductionOrderStatus.Ready && !orderIds.Contains(o.Id))
-            .Select(o => o.Id);
-        var reserved = (await db.ProductionOrderLines
-                .Where(l => readyElsewhere.Contains(l.OrderId) && productIds.Contains(l.ProductId))
-                .Select(l => new { l.ProductId, l.ActualQty })
-                .ToListAsync(ct))
-            .GroupBy(l => l.ProductId).ToDictionary(g => g.Key, g => g.Sum(l => l.ActualQty));
+        KitchenFreeStockSnapshot free = await KitchenFreeStock.ReadAsync(db, kitchenId, orderIds, today, ct);
 
         IQueryable<Guid> pendingDeliveries = db.KitchenDeliveries
             .Where(d => d.KitchenId == kitchenId && d.Status == KitchenDeliveryStatus.Pending)
@@ -70,7 +58,7 @@ internal static class TopUpService
         return need.ToDictionary(
             kv => kv.Key,
             kv => Math.Max(0, kv.Value
-                - Math.Max(0, stock.GetValueOrDefault(kv.Key) - reserved.GetValueOrDefault(kv.Key))
+                - free.Free(kv.Key)
                 - inTransit.GetValueOrDefault(kv.Key)
                 - unissued.GetValueOrDefault(kv.Key)));
     }
