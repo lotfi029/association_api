@@ -10,9 +10,10 @@ Marks:
 - **KW** = added by the kitchen workflow session (KW-A).
 - **KS** = added by the kitchen separation session (KS-A1/A2).
 - **SE** = added by the kitchen seasons sessions (SE-A1..A3).
+- **MC** = added by the meal costing sessions (MC-A1/A2).
 - **ext** = the id belongs to another module and is stored as a bare Guid, with no foreign key.
 
-The 30 built tables (after SE-A3) fall into six groups:
+The 34 built tables (after MC-A1) fall into seven groups:
 
 | # | Group | Tables |
 |---|---|---|
@@ -22,6 +23,7 @@ The 30 built tables (after SE-A3) fall into six groups:
 | D | Production | ProductionPlans, ProductionPlanLines, ProductionOrders, ProductionOrderLines, ProductionConsumption, MealBatches, ProductionOrderRequests (SE), ProductionOrderStatusHistory (SE) |
 | E | Meals out | MealTransactions, MealDistributions, MealDistributionLines, MealDistributionAllocations, MealWaste |
 | S | Seasons (SE) | Seasons, SeasonSponsors, SeasonReportSnapshots |
+| M | Costing (MC) | IngredientPrices, MealCostExtras, MealStandardCosts, ProductionOrderExtras |
 
 ---
 
@@ -503,6 +505,33 @@ and one `Sponsor` row per sponsor block.
 (Admin) recomputes for comparison.
 
 **Uses:** `GET /api/kitchen/reports/season/{id}` and `…/sponsor/{supplierId}` (the letter).
+
+---
+## M. Meal costing (MC)
+
+### M1. `IngredientPrices` (أسعار المكوّنات)
+
+**What:** a manual price per product unit from an effective date. **Why:** donors ask what a meal costs; receipts often
+carry no value (donations), so the kitchen keeps its own list. **Purpose:** the first price source of the one calculator;
+the price on a date is the latest active row on or before it (history kept, nothing deleted). **Uses:** «أسعار المكوّنات»
+(`Kitchen.Costing.Manage`); read by the calculator, R1 4b, quotes and the dashboard.
+
+### M2. `MealCostExtras` (مصروفات الوجبة)
+
+**What:** a non-ingredient cost of a meal - per meal (packaging, bread) or per batch (gas). **Purpose:** part of the
+standard cost and prefilled into every new order's extras. **Uses:** the meal drawer's «التكلفة» tab.
+
+### M3. `MealStandardCosts` (سجل التكلفة المعيارية)
+
+**What:** the meal's standard cost (per meal first, per batch) written each time a price, the recipe or the extras
+change. **Why:** reports compare a produced order against the standard that was valid then, not today's. **Uses:** R1 4b
+"vs standard", the meal's snapshot history.
+
+### M4. `ProductionOrderExtras` (مصروفات أمر الإنتاج)
+
+**What:** the extras actually spent on one order, prefilled at creation (per-meal × the servings the batches make,
+per-batch × batches). **Purpose:** part of the actual cost per meal (R1 4b); editable while the order is open or up to
+7 days after produce. **Uses:** the order drawer; R1; the dashboard (MC-A2).
 
 ---
 ## F. Related tables outside `kit` that the kitchen depends on

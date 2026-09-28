@@ -29,6 +29,7 @@ internal static class KitchenRoleSeeder
     private const string SeedMarkerV1 = "Seed.KitchenRolesV1";
     private const string SeedMarkerV2 = "Seed.KitchenRolesV2";
     private const string SeedMarkerV3 = "Seed.KitchenRolesV3";
+    private const string SeedMarkerV4 = "Seed.KitchenRolesV4";
     private const string MarkerCategory = "Seed";
 
     public static async Task SeedAsync(
@@ -61,6 +62,17 @@ internal static class KitchenRoleSeeder
             [
                 (KitchenRoleNames.KitchenManager, ["Kitchen.Seasons.View", "Kitchen.Seasons.Manage"]),
                 (KitchenRoleNames.Cook, ["Kitchen.Seasons.View"]),
+            ],
+            ct);
+
+        // MC-A1: costing and donation quotes are management-only - KitchenManager all four, the Cook none.
+        await GrantOnceAsync(
+            db, roleManager, registry, timeProvider, SeedMarkerV4,
+            "MC-A1: present means KitchenManager was granted Kitchen.Costing.View/Manage and Kitchen.DonationQuotes.View/Manage once " +
+            "(the Cook gets none).",
+            [
+                (KitchenRoleNames.KitchenManager,
+                    ["Kitchen.Costing.View", "Kitchen.Costing.Manage", "Kitchen.DonationQuotes.View", "Kitchen.DonationQuotes.Manage"]),
             ],
             ct);
     }

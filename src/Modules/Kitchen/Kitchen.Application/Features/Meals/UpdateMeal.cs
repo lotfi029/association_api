@@ -1,5 +1,6 @@
 using BuildingBlocks.Messaging;
 using FluentValidation;
+using Inventory.Contracts;
 using Kitchen.Contracts.Meals;
 using Kitchen.Domain.Errors;
 using Kitchen.Domain.Meals;
@@ -22,7 +23,9 @@ internal sealed class UpdateMealValidator : AbstractValidator<UpdateMealCommand>
 }
 
 /// <summary>Kitchen.Meals.Update.</summary>
-internal sealed class UpdateMealHandler(KitchenDbContext db, Suppliers.Contracts.ISupplierDirectory suppliers) : ICommandHandler<UpdateMealCommand>
+internal sealed class UpdateMealHandler(
+    KitchenDbContext db, Suppliers.Contracts.ISupplierDirectory suppliers, IProductDirectory productDirectory, IUnitCostEstimator estimator,
+    TimeProvider timeProvider) : ICommandHandler<UpdateMealCommand>
 {
     public async Task<Result> HandleAsync(UpdateMealCommand command, CancellationToken ct = default)
     {
@@ -42,6 +45,9 @@ internal sealed class UpdateMealHandler(KitchenDbContext db, Suppliers.Contracts
         meal.SetSponsor(command.SponsorSupplierId);
 
         await db.SaveChangesAsync(ct);
+
+        // MC-A1 (M3): the yield may have changed - snapshot the meal's standard cost.
+        await Costing.CostingSnapshots.ForMealsAsync(db, estimator, productDirectory, timeProvider, [meal.Id], ct);
         return Result.Success();
     }
 }

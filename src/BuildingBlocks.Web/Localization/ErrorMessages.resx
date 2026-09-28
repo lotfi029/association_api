@@ -805,4 +805,16 @@
   <data name="Season.SponsorNotInReport" xml:space="preserve">
     <value>هذا المورّد لا يظهر في تقرير الموسم.</value>
   </data>
+  <data name="Costing.PriceInvalid" xml:space="preserve">
+    <value>لا يمكن أن يكون السعر أو المبلغ سالبًا.</value>
+  </data>
+  <data name="Costing.PriceNotFound" xml:space="preserve">
+    <value>سطر السعر غير موجود.</value>
+  </data>
+  <data name="Costing.ExtraNotFound" xml:space="preserve">
+    <value>بند التكلفة الإضافي غير موجود.</value>
+  </data>
+  <data name="Costing.ExtrasLocked" xml:space="preserve">
+    <value>لا يمكن تعديل مصروفات الأمر إلا وهو مفتوح أو خلال ٧ أيام من الإنتاج.</value>
+  </data>
 </root>

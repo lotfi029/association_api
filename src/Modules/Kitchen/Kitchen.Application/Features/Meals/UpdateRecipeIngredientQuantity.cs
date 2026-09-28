@@ -22,7 +22,8 @@ internal sealed class UpdateRecipeIngredientValidator : AbstractValidator<Update
 /// <summary>Kitchen.Meals.Update. Re-checks the product's own unit-fraction rule against the new
 /// quantity - the product itself cannot have changed (an ingredient row never repoints to a
 /// different product), but the quantity can.</summary>
-internal sealed class UpdateRecipeIngredientQuantityHandler(KitchenDbContext db, IProductDirectory productDirectory)
+internal sealed class UpdateRecipeIngredientQuantityHandler(
+    KitchenDbContext db, IProductDirectory productDirectory, IUnitCostEstimator estimator, TimeProvider timeProvider)
     : ICommandHandler<UpdateRecipeIngredientCommand>
 {
     public async Task<Result> HandleAsync(UpdateRecipeIngredientCommand command, CancellationToken ct = default)
@@ -47,6 +48,9 @@ internal sealed class UpdateRecipeIngredientQuantityHandler(KitchenDbContext db,
         ingredient.UpdateQuantity(command.QuantityPerYield);
 
         await db.SaveChangesAsync(ct);
+
+        // MC-A1 (M3): the recipe changed - snapshot the meal's standard cost.
+        await Costing.CostingSnapshots.ForMealsAsync(db, estimator, productDirectory, timeProvider, [ingredient.MealId], ct);
         return Result.Success();
     }
 }

@@ -17,6 +17,7 @@
 | no mark | Built (`kit` has **25 tables**, R14) |
 | `KW` | Added by session KW-A: plan release → materials → ready → produce |
 | `KS` | Added by sessions KS-A1/A2: kitchen store, sponsor, purchase orders |
+| `MC` | Added by sessions MC-A1/A2: meal costing and donation quotes (34 tables after MC-A1) |
 | `SE` | Added by sessions SE-A1..A3: seasons (27 tables after SE-A1), split release + history (29 after SE-A2), report snapshots (30 after SE-A3) |
 | `ext` | A table in **another module**. The kitchen stores only a **bare Guid**: no foreign key across schemas. |
 
@@ -167,6 +168,48 @@ erDiagram
   (`KitchenDbContext.SaveChangesAsync`); the backfill put every historic row in its kitchen's «موسم سابق».
 - **Lifecycle:** Planned → Active (reactivates the kitchen and its store) → Closed (only with an empty close check;
   deactivates the kitchen and, through `KitchenSeasonClosed`, its store).
+
+## 2c. Meal costing (MC-A1)
+
+```mermaid
+erDiagram
+    IngredientPrices {
+        uuid Id PK
+        uuid ProductId "ext inv.Products"
+        uuid KitchenId "reserved; null = every kitchen"
+        decimal UnitPrice "numeric(18,2) per product unit; CHECK >= 0"
+        date EffectiveFrom "price on a date = latest EffectiveFrom <= date"
+        string Notes
+    }
+    MealCostExtras {
+        uuid Id PK
+        uuid MealId FK
+        string NameAr "ar_eg_icu"
+        byte Basis "PerMeal 1, PerBatch 2"
+        decimal Amount "CHECK >= 0"
+    }
+    MealStandardCosts {
+        uuid Id PK
+        uuid MealId FK
+        date AsOfDate
+        decimal PerMealCost "C6: the headline"
+        decimal BatchCost
+        int UnpricedCount
+        jsonb LinesJson "the calculator's per-meal block"
+    }
+    ProductionOrderExtras {
+        uuid Id PK
+        uuid OrderId FK
+        string NameAr
+        decimal Amount "prefilled at order creation; editable open or <= 7 days after produce"
+    }
+    Meals ||--o{ MealCostExtras : "extras"
+    Meals ||--o{ MealStandardCosts : "standard snapshots"
+    ProductionOrders ||--o{ ProductionOrderExtras : "actual extras"
+```
+
+- **One calculator** (`MealCostCalculator`): price = the manual list (يدوي) → the E4 estimate (تقديري) → none (بلا سعر);
+  per meal = Σ (QuantityPerYield ÷ YieldServings × price) + per-meal extras + per-batch extras ÷ YieldServings.
 
 ## 3. Materials: request → delivery → kitchen stock (and back out)
 

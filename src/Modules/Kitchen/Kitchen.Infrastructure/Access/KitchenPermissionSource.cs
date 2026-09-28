@@ -10,7 +10,7 @@ namespace Kitchen.Infrastructure.Access;
 /// is no WBF source to cite.</summary>
 internal sealed class KitchenPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 47;
+    public int ExpectedCount => 51;
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -29,6 +29,7 @@ internal sealed class KitchenPermissionSource : IPermissionSource
         .. DeclareDashboard(),
         .. DeclareStore(),
         .. DeclareSeasons(),
+        .. DeclareCosting(),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareKitchens() =>
@@ -136,6 +137,14 @@ internal sealed class KitchenPermissionSource : IPermissionSource
     [
         Def(KitchenPermissions.Seasons.View, "Seasons", "View", "عرض المواسم", "View seasons"),
         Def(KitchenPermissions.Seasons.Manage, "Seasons", "Manage", "إدارة المواسم", "Manage seasons", isDangerous: true, impliedBy: KitchenPermissions.Seasons.View),
+    ];
+
+    private static IReadOnlyList<PermissionDefinition> DeclareCosting() =>
+    [
+        Def(KitchenPermissions.Costing.View, "Costing", "View", "عرض تكلفة الوجبات", "View meal costing"),
+        Def(KitchenPermissions.Costing.Manage, "Costing", "Manage", "إدارة أسعار وتكلفة الوجبات", "Manage meal costing", impliedBy: KitchenPermissions.Costing.View),
+        Def(KitchenPermissions.DonationQuotes.View, "DonationQuotes", "View", "عرض عروض التبرع بالوجبات", "View donation quotes"),
+        Def(KitchenPermissions.DonationQuotes.Manage, "DonationQuotes", "Manage", "إدارة عروض التبرع بالوجبات", "Manage donation quotes", impliedBy: KitchenPermissions.DonationQuotes.View),
     ];
 
     private static PermissionDefinition Def(

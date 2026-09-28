@@ -18,12 +18,12 @@ namespace Kitchen.Application.Features.Reports;
 /// (sections 1-8, <see cref="ProductionReportBuilder"/>); out of scope → 404.</summary>
 internal sealed class GetProductionReportHandler(
     KitchenDbContext db, IKitchenContext kitchenContext, IProductDirectory products, IBatchDirectory batches, IUnitCostEstimator estimator,
-    ISupplierDirectory suppliers, IPurchaseOrderDirectory purchaseOrders, IEmployeeDirectory employees)
+    ISupplierDirectory suppliers, IPurchaseOrderDirectory purchaseOrders, IEmployeeDirectory employees, TimeProvider timeProvider)
     : IQueryHandler<GetProductionReportQuery, ProductionReport>
 {
     public async Task<Result<ProductionReport>> HandleAsync(GetProductionReportQuery query, CancellationToken ct = default)
     {
-        var builder = new ProductionReportBuilder(db, kitchenContext, products, batches, estimator, suppliers, purchaseOrders, employees);
+        var builder = new ProductionReportBuilder(db, kitchenContext, products, batches, estimator, suppliers, purchaseOrders, employees, timeProvider);
         ProductionReport? report = await builder.BuildAsync(query.OrderId, ct);
         return report is null ? Result.Failure<ProductionReport>(ProductionErrors.NotFound) : Result.Success(report);
     }
@@ -34,7 +34,7 @@ internal sealed class GetProductionReportHandler(
 /// Final once the plan is Closed.</summary>
 internal sealed class GetProductionPlanReportHandler(
     KitchenDbContext db, IKitchenContext kitchenContext, IProductDirectory products, IBatchDirectory batches, IUnitCostEstimator estimator,
-    ISupplierDirectory suppliers, IPurchaseOrderDirectory purchaseOrders, IEmployeeDirectory employees)
+    ISupplierDirectory suppliers, IPurchaseOrderDirectory purchaseOrders, IEmployeeDirectory employees, TimeProvider timeProvider)
     : IQueryHandler<GetProductionPlanReportQuery, ProductionPlanReport>
 {
     public async Task<Result<ProductionPlanReport>> HandleAsync(GetProductionPlanReportQuery query, CancellationToken ct = default)
@@ -54,7 +54,7 @@ internal sealed class GetProductionPlanReportHandler(
             .OrderBy(o => o.Number).Select(o => o.Id)
             .ToListAsync(ct);
 
-        var builder = new ProductionReportBuilder(db, kitchenContext, products, batches, estimator, suppliers, purchaseOrders, employees);
+        var builder = new ProductionReportBuilder(db, kitchenContext, products, batches, estimator, suppliers, purchaseOrders, employees, timeProvider);
         List<ProductionReport> reports = [];
         foreach (Guid orderId in orderIds)
         {

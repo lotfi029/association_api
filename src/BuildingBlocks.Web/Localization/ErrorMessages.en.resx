@@ -793,4 +793,16 @@
   <data name="Season.SponsorNotInReport" xml:space="preserve">
     <value>This supplier does not appear in the season report.</value>
   </data>
+  <data name="Costing.PriceInvalid" xml:space="preserve">
+    <value>A price or amount cannot be negative.</value>
+  </data>
+  <data name="Costing.PriceNotFound" xml:space="preserve">
+    <value>The price row was not found.</value>
+  </data>
+  <data name="Costing.ExtraNotFound" xml:space="preserve">
+    <value>The cost extra was not found.</value>
+  </data>
+  <data name="Costing.ExtrasLocked" xml:space="preserve">
+    <value>The order's extras can only be changed while it is open or up to 7 days after production.</value>
+  </data>
 </root>

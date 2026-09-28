@@ -67,10 +67,31 @@ public sealed record ProductionReportDocuments(
     IReadOnlyList<DocumentRef> Requests, IReadOnlyList<DocumentRef> Deliveries, IReadOnlyList<DocumentRef> PurchaseOrders,
     IReadOnlyList<DocumentRef> Receipts, DocumentRef? MealBatch, IReadOnlyList<DocumentRef> Distributions);
 
+/// <summary>MC-A1 (§2, 4b.1): one ingredient of ONE meal (one serving) - recipe qty per meal (qty per yield ÷ yield),
+/// actual qty per meal (used ÷ servings produced), and money per meal (actual valued, and the full estimate).</summary>
+public sealed record ProductionReportPerMealLine(
+    Guid ProductId, string ProductNameAr, string? UnitNameAr, decimal RecipeQtyPerMeal, decimal? ActualQtyPerMeal,
+    decimal? MoneyPerMealActual, decimal? MoneyPerMealFull, string PriceSource);
+
+/// <summary>MC-A1 (§2, 4b.2): the same for one recipe batch (× yield), the batch count, and the extra servings cooked
+/// because of rounding.</summary>
+public sealed record ProductionReportBatchBlock(
+    int Batches, int YieldServings, int ServingsRequested, decimal? ServingsProduced, decimal? ExtraServings,
+    IReadOnlyList<ProductionReportPerMealLine> Lines, decimal ExtrasPerBatch, decimal? BatchTotalActual, decimal? BatchTotalFull);
+
+/// <summary>MC-A1 (§2, R1 section 4b «تكلفة الوجبة الواحدة») - the headline (C6), shown above the order totals.
+/// <see cref="IngredientsPerMealAr"/> is the per-meal quantity list as text; <see cref="Coverage"/> is Full or Partial
+/// (<see cref="UnpricedCount"/> ingredients without a price). Actuals are null until the order is produced.</summary>
+public sealed record ProductionReportPerMeal(
+    IReadOnlyList<ProductionReportPerMealLine> Lines, decimal ExtrasPerMeal, decimal? MealTotalActual, decimal? MealTotalFull,
+    string IngredientsPerMealAr, decimal? StandardPerMeal, DateOnly? StandardAsOf, decimal? DifferenceVsStandard, decimal? DifferencePercent,
+    int UnpricedCount, string Coverage, ProductionReportBatchBlock Batch);
+
+/// <summary>MC-A1 appended <see cref="PerMeal"/> (section 4b); MC-A2 appends the quote comparison (4c).</summary>
 public sealed record ProductionReport(
     ProductionReportHeader Header, ProductionReportQuantities Quantities, IReadOnlyList<ProductionReportIngredient> Ingredients,
     ProductionReportCost Cost, ProductionReportMoney Money, ProductionReportTime Time, ProductionReportPeople People,
-    ProductionReportDocuments Documents);
+    ProductionReportDocuments Documents, ProductionReportPerMeal? PerMeal = null);
 
 public sealed record GetProductionReportQuery(Guid OrderId) : IQuery<ProductionReport>;
 

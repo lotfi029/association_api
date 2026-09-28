@@ -26,7 +26,8 @@ internal sealed class AddRecipeIngredientValidator : AbstractValidator<AddRecipe
 /// ingredient is checked up front; K1's own partial unique index
 /// (<c>UX_RecipeIngredients_MealId_ProductId</c>) is the race backstop, mapped to 409 by
 /// <c>GlobalExceptionHandler</c>'s own 23505 handling.</summary>
-internal sealed class AddRecipeIngredientHandler(KitchenDbContext db, IProductDirectory productDirectory)
+internal sealed class AddRecipeIngredientHandler(
+    KitchenDbContext db, IProductDirectory productDirectory, IUnitCostEstimator estimator, TimeProvider timeProvider)
     : ICommandHandler<AddRecipeIngredientCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(AddRecipeIngredientCommand command, CancellationToken ct = default)
@@ -65,6 +66,9 @@ internal sealed class AddRecipeIngredientHandler(KitchenDbContext db, IProductDi
         db.RecipeIngredients.Add(ingredient);
 
         await db.SaveChangesAsync(ct);
+
+        // MC-A1 (M3): the recipe changed - snapshot the meal's standard cost.
+        await Costing.CostingSnapshots.ForMealsAsync(db, estimator, productDirectory, timeProvider, [command.MealId], ct);
         return Result.Success(ingredient.Id);
     }
 }

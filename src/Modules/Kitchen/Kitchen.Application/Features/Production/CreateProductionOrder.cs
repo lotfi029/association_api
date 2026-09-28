@@ -71,6 +71,9 @@ internal sealed class CreateProductionOrderHandler(KitchenDbContext db, IKitchen
         order.SetSponsor(command.SponsorSupplierId ?? meal.SponsorSupplierId);
         db.ProductionOrders.Add(order);
 
+        // MC-A1 (M4): prefilled from the meal's extras; editable while open or up to 7 days after produce.
+        await Costing.OrderExtrasFactory.PrefillAsync(db, [order], ct);
+
         decimal scale = Math.Ceiling((decimal)command.Servings / meal.YieldServings);
         foreach (RecipeIngredient ingredient in ingredients)
         {

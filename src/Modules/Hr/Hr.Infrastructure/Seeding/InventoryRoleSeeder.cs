@@ -51,6 +51,7 @@ internal static class InventoryRoleSeeder
     private const string SeedMarkerV3 = "Seed.InventoryRolesV3";
     private const string SeedMarkerV4 = "Seed.InventoryRolesV4";
     private const string SeedMarkerV5 = "Seed.InventoryRolesV5";
+    private const string SeedMarkerV6 = "Seed.InventoryRolesV6";
     private const string MarkerCategory = "Seed";
 
     public static async Task SeedAsync(
@@ -156,6 +157,26 @@ internal static class InventoryRoleSeeder
                 timeProvider.GetUtcNow().ToString("O"),
                 MarkerCategory,
                 "SE-A1: present means InventoryManager was granted Kitchen.Seasons.View once."));
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+
+        if (!await db.Settings.AnyAsync(s => s.Key == SeedMarkerV6, ct))
+        {
+            await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+
+            // MC-A1: InventoryManager sees ingredient prices next to purchasing.
+            if (await roleManager.FindByNameAsync(InventoryRoleNames.InventoryManager) is not null)
+            {
+                await RoleClaimSeeder.SeedRoleAsync(
+                    db, roleManager, ["Kitchen.Costing.View"], InventoryRoleNames.InventoryManager, registry, ct);
+            }
+
+            db.Settings.Add(Setting.Seed(
+                SeedMarkerV6,
+                timeProvider.GetUtcNow().ToString("O"),
+                MarkerCategory,
+                "MC-A1: present means InventoryManager was granted Kitchen.Costing.View once."));
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
         }

@@ -137,4 +137,19 @@ public static class KitchenPermissions
         public const string View = "Kitchen.Seasons.View";
         public const string Manage = "Kitchen.Seasons.Manage";
     }
+
+    /// <summary>MC-A1 (§6): meal costing - the price list, extras, standard costs, order extras and the cost reports.
+    /// Management only: the Cook gets none.</summary>
+    public static class Costing
+    {
+        public const string View = "Kitchen.Costing.View";
+        public const string Manage = "Kitchen.Costing.Manage";
+    }
+
+    /// <summary>MC (§6): the donation-quote service «خدمة التبرع بالوجبات».</summary>
+    public static class DonationQuotes
+    {
+        public const string View = "Kitchen.DonationQuotes.View";
+        public const string Manage = "Kitchen.DonationQuotes.Manage";
+    }
 }

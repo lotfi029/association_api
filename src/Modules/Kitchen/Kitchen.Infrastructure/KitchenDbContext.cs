@@ -1,5 +1,6 @@
 using BuildingBlocks.Auditing;
 using BuildingBlocks.Outbox;
+using Kitchen.Domain.Costing;
 using Kitchen.Domain.Deliveries;
 using Kitchen.Domain.Distributions;
 using Kitchen.Domain.Kitchens;
@@ -50,6 +51,10 @@ internal sealed class KitchenDbContext(DbContextOptions<KitchenDbContext> option
     public DbSet<Season> Seasons => Set<Season>();
     public DbSet<SeasonSponsor> SeasonSponsors => Set<SeasonSponsor>();
     public DbSet<SeasonReportSnapshot> SeasonReportSnapshots => Set<SeasonReportSnapshot>();
+    public DbSet<IngredientPrice> IngredientPrices => Set<IngredientPrice>();
+    public DbSet<MealCostExtra> MealCostExtras => Set<MealCostExtra>();
+    public DbSet<MealStandardCost> MealStandardCosts => Set<MealStandardCost>();
+    public DbSet<ProductionOrderExtra> ProductionOrderExtras => Set<ProductionOrderExtra>();
     public DbSet<ProductionOrderRequest> ProductionOrderRequests => Set<ProductionOrderRequest>();
     public DbSet<ProductionOrderStatusHistory> ProductionOrderStatusHistory => Set<ProductionOrderStatusHistory>();
 

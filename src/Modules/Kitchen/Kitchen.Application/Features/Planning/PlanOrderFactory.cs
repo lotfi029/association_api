@@ -53,6 +53,8 @@ internal static class PlanOrderFactory
             }
         }
 
+        // MC-A1 (M4): each new order starts with its meal's extras (staged with the orders).
+        await Costing.OrderExtrasFactory.PrefillAsync(db, orders, ct);
         return Result.Success(new PlanOrderBatch(orders, orderLines));
     }
 }

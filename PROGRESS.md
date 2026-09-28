@@ -8295,3 +8295,76 @@ PO sent, received M 5 at **13** → automatic TopUp `KMR_000061`; both issued an
   counts, kit 30 / inv 28; instance stopped, **database kept**.
 - No test projects. Staged diff grepped for the values of `AMS_ADMIN_PASSWORD` and `AMS_SEED_ADMIN_PASSWORD` → 0 hits.
 - `docs/KITCHEN-ERD.md` and `docs/KITCHEN-TABLES.md` updated (snapshots, F7 columns, `EstimatedUnitCost`).
+Chain: SE-A3 done @ 26cbe15; next = MC-A1
+
+## MC-A1 - ingredient price list, per-meal standard cost, cost of a single meal in R1 (run locally on kw-a)
+
+Sources re-read: `KITCHEN-COSTING-PROMPT.md` (MC-A1), `KITCHEN-COSTING-PLAN.md` (all), owner corrections C3/C8; decisions
+C1-C6 accepted as written (C6 binding: per meal first). Backup: `D:\Freelance\Association\backups\ams_modular_pre_MC-A1_2026-09-28.dump`
+(699,190 bytes). Migration `MCCosting` (Kitchen): `IngredientPrices`, `MealCostExtras`, `MealStandardCosts` (jsonb),
+`ProductionOrderExtras`. `has-pending-model-changes` clean. `\dt kit.*` **30 → 34**.
+
+### Coverage (C2) - the whole MC plan
+
+| ID | Status |
+|---|---|
+| M1 `IngredientPrices` | done - history by `EffectiveFrom`, `KitchenId` reserved (null = all), `UnitPrice ≥ 0` (CHECK + 400 `Costing.PriceInvalid`) |
+| M2 `MealCostExtras` | done - PerMeal / PerBatch, deactivate instead of delete |
+| M3 `MealStandardCosts` | done - written by the one `MealStandardCostWriter` after every price, recipe (add / quantity / remove ingredient, meal yield) and extras change |
+| M4 `ProductionOrderExtras` | done - prefilled at order creation (plan release via `PlanOrderFactory`, manual `CreateProductionOrder`; hence also production requests), editable while open or ≤ 7 days after produce (else 409 `Costing.ExtrasLocked`) |
+| §3.2 calculator | done - `MealCostCalculator`: manual → E4 (`IUnitCostEstimator`, reused) → none; flags Manual/Estimated/None; per-meal block first, then N meals, batches cooked, one batch |
+| §3.3 `GET/POST/PUT /api/kitchen/ingredient-prices` | done (list = current price + history per product, incl. unpriced recipe products; `?unpricedOnly`) |
+| §3.3 `GET/POST/PUT/DELETE→deactivate /api/kitchen/meals/{id}/cost-extras` | done (writes at `/meals/cost-extras/{extraId}`) |
+| §3.3 `GET /api/kitchen/meals/{id}/standard-cost?servings&date` | done |
+| §3.3 `GET /api/kitchen/costing/meals` | done |
+| (support) `GET /api/kitchen/meals/{id}/standard-costs`, `GET/POST /api/production-orders/{id}/extras`, `PUT /api/production-orders/extras/{id}` | added - the snapshot history (W3) and the M4 edit surface the plan implies but does not route |
+| R1 4b | done - per meal first (recipe qty per meal, actual qty per meal, money actual and full, extras per meal, total, ingredients text, vs standard at production date with difference and %, coverage), batch block second (× yield, batches, extra servings) |
+| Permissions | done - `Kitchen.Costing.View/Manage`, `Kitchen.DonationQuotes.View/Manage` (catalog 163); `KitchenRolesV4` KitchenManager all four, Cook none; `InventoryRolesV6` InventoryManager `Costing.View` |
+| `Costing.PriceInvalid` | done (+ `Costing.PriceNotFound`, `Costing.ExtraNotFound`, `Costing.ExtrasLocked`) |
+| M5-M6, §4.3 endpoints, §5 dashboard, `Quote.*` errors, R1 4c, R2 quotes, `ISupplierWriter` | MC-A2 (later commit) |
+
+### Decisions taken (C1)
+
+- **Standard "at production date"** = the latest M3 snapshot with `AsOfDate` ≤ the production date; with none (a meal never
+  re-costed since MC), the calculator on that date.
+- **R1 4b's money per meal (full)** prices unvalued donated consumption with the E4 estimate (as R1 §4 does); the extras per
+  meal are the order's recorded extras ÷ servings produced. The "vs standard" difference compares the full estimate.
+- **Sub-unit display** (كجم → جم, لتر → مل) is the web's job (plan: display only); the API returns quantities in the
+  product unit with `unitNameAr`.
+- **Snapshots are dated today** (`AsOfDate` = the Cairo date of the change); a future-dated price shows up in the
+  calculator's `?date=` view and in the snapshots written on or after its date.
+
+### Blocked
+
+- None.
+
+### Live proofs (tag 490187; KitchenManager unless stated; kitchen «KPROOF-مطبخ»)
+
+Meal «KPROOF-وجبة التكلفة 490187» (yield 10; per batch: rice 0.8, lentils 0.67, oil 0.25, spice 0.1 kg).
+1. **Price list + standard.** Manual prices from yesterday: rice 30, lentils 40, oil 60; spice left to the catalogue (VEN-B
+   lists it at 100); negative price → **400 `Costing.PriceInvalid`**. Extras: packaging 1.5 **per meal**, gas 5 **per batch**.
+   `GET …/standard-cost?servings=1` → per meal **9.58** = hand calculation 0.08×30 + 0.067×40 + 0.025×60 + 0.01×100 + 1.5 +
+   5/10 = 2.4 + 2.68 + 1.5 + 1.0 + 1.5 + 0.5; spice line `priceSource: Estimated, unitPrice 100` (تقديري); 0 unpriced;
+   batch 95.8; ×500 → 4790 (50 batches, 500 cooked, 0 extra). psql: **9** M3 snapshots (4 ingredient adds + 3 prices +
+   2 extras), the latest at 9.5800.
+2. **Dated price.** Rice 36 **from 2026-10-03** → standard on 2026-09-28 still **9.58** (rice 30); on 2026-10-03 **10.06**
+   (rice 36). The price list shows both rows, newest first.
+- **4b (the order side of plan proof 5).** Store receipts: rice/lentils/oil valued 28/41/60 (VEN-B), spice 5 **unvalued**
+  (DON-A). Plan ×20 released → psql extras prefilled **علبة تغليف 30.00** (1.5 × 20) and **غاز 10.00** (5 × 2 batches);
+  issued, received, Ready, produced; gas edited to 12 after produce (within 7 days) → 204. R1 → section 4b: per meal
+  **actual 8.587, full 9.587** (hand: psql consumption valued 129.74 = 1.6×28 + 1.34×41 + 0.5×60, ÷ 20 = 6.487, + extras
+  (30 + 12) ÷ 20 = 2.1 → 8.587; + spice 0.2 × 100 ÷ 20 = 1.0 → 9.587); **standard 9.58** (snapshot 2026-09-28),
+  difference **0.007 (0.07%)**, coverage Full; ingredients per meal «أرز 0.08، بهارات 0.01، زيت 0.025، عدس 0.067 (كجم)»;
+  batch block ×10 = 95.87.
+- **Cook:** `GET /api/kitchen/costing/meals`, `/ingredient-prices`, `/meals/{id}/standard-cost` → **403** each.
+
+### Gates
+
+- `dotnet build Ams.Modular.slnx -warnaserror` → Build succeeded; `dotnet format --verify-no-changes` → clean.
+- Catalog **163**. Role claims (psql): **Admin 163, Cook 25, Employee 3, HR 27, InventoryManager 78, KitchenManager 47,
+  Manager 7, Storekeeper 39** - C3's MC column exactly.
+- `\dt kit.*` = **34**; inv = 28.
+- Fresh DB `ams_modular_mc1_fresh`: six idempotent scripts, :5281, `/health` 200, forced change 204, catalog **163**, same
+  role counts, kit 34 / inv 28; instance stopped, **database kept**.
+- No test projects. Staged diff grepped for the values of `AMS_ADMIN_PASSWORD` and `AMS_SEED_ADMIN_PASSWORD` → 0 hits.
+- `docs/KITCHEN-ERD.md` (§2c) and `docs/KITCHEN-TABLES.md` (§M) updated.

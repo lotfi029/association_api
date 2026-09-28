@@ -3175,6 +3175,21 @@ Run locally on `kw-a`. Full proofs in PROGRESS `## SE-A1` (then SE-A2, SE-A3). E
   and `PurchaseOrderDirectory.GetReceiptsAsync` (one PO's receipts, the caller already holds the PO). No Kitchen or handler
   pragma added.
 
+### MC corrections (meal costing, donation quotes, cost dashboard), made while building it
+
+Run locally on `kw-a`. Full proofs in PROGRESS `## MC-A1` / `## MC-A2`. C1-C6 accepted as written; **C6 is binding:
+every cost is shown per single meal first, per batch second.**
+
+- **The price source order, one place (`MealCostCalculator`):** the manual price list (`IngredientPrices`, the active row with
+  the latest `EffectiveFrom` ≤ the date) → the E4 estimate (`IUnitCostEstimator`, SE-A3 - reused, never copied) → none.
+  Flags Manual / Estimated / None (يدوي / تقديري / بلا سعر). Per meal = Σ QuantityPerYield ÷ YieldServings × price +
+  per-meal extras + per-batch extras ÷ YieldServings; N meals = N × per meal; the kitchen cooks ceil(N ÷ yield) batches.
+- **Snapshot rules:** `MealStandardCostWriter` is the one writer of `MealStandardCosts`; every price, recipe (add, quantity,
+  remove, meal yield) and extras handler calls `CostingSnapshots` after its own save. R1 4b compares against the latest
+  snapshot on or before the production date. A new creation path for any of those must call it too.
+- **Order extras (M4)** are prefilled in `PlanOrderFactory` and `CreateProductionOrder` (so every order path gets them) and are
+  editable while the order is open or ≤ 7 days after produce (`OrderExtrasRules`).
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`
