@@ -9579,3 +9579,116 @@ which printed `SECOND BOOT: no row changed`.
 - Secret grep: below.
 
 Finance: F1 done on `finance`; next = F2 (funds, accounts, categories, fund scope).
+
+## FINANCE F2 (run locally on finance)
+
+F2 builds funds, accounts, categories, fund scope, lookups and settings. Mode **LOCAL**. There is no migration: the F1
+schema already holds every column, and `has-pending-model-changes` is clean.
+
+### Coverage
+
+| Item | Result |
+|---|---|
+| Funds | `GET /funds`, `GET /funds/{id}` (the balance is the sum of the fund's accounts, cash and bank apart, D-FIN-9), `POST /funds` (always `Other`), `PUT /funds/{id}`, `POST /funds/{id}/status`, `GET/PUT /funds/{id}/access` |
+| Accounts | `GET /accounts?fundId&type&activeOnly`, `GET /accounts/{id}` (with `hasMovements`), `POST /accounts`, `PUT /accounts/{id}`, `POST /accounts/{id}/status` |
+| Opening balance | Saved first, then one `Opening` ledger row posted through `MoneyLedgerEngine`, all in the command's transaction (R1). Later changes are a delta `Opening` row, allowed only while the account has no ledger row but Opening ones. The opening **date** changes only while the account has no ledger row at all |
+| `MoneyLedgerEngine` | `LockAccountsAsync` takes one ordered `FOR UPDATE` over every touched account (R1/R10). `PostAsync` re-locks, then applies the conditional updates, negative deltas first. On 0 rows it re-reads the account and returns `AccountInactive` or `InsufficientBalance` (R5). It stages the ledger rows and has no transaction of its own (S3) |
+| Categories | `GET /categories?direction&appliesTo&includeInactive`, `POST`, `PUT /{id}`, `POST /{id}/status`. Master data, not fund-scoped. One level of nesting; same direction; code unique and immutable; name unique per direction |
+| Fund scope | `IFundContext`/`FundContext` (a sync read, cached per request); `ApplyFundScope` for `Fund`, `FinancialAccount`, `FinancialTransaction` (either side of a transfer), `MoneyLedgerEntry`, `Sponsorship` and `Reconciliation`; `FundScopeGuard.EnsureFundInScopeAsync` returns 404 |
+| AMS0002 | The 5 watched names are added at `ScopeAnalyzer.cs:115-117`, the 2 gates at `:141-142`, and the message and description are updated. Positive control below |
+| Lookups | `GET /lookups/accounts?fundId&type&search` (in-scope, active, active funds, at most 50) and `GET /lookups/categories?direction&fundId` (AnyFund or the fund's own kind; an `Other` fund takes AnyFund only). Gated `RequireAnyPermission(Transactions.View, Sponsorships.View)` |
+| Settings (O9) | `GET /api/finance/settings`, `PUT /api/finance/settings/{key}` under the borrowed `Settings.View`/`Settings.Update`. Each key is validated and normalized (invariant culture) |
+| `fin_balance_check.sql` | New in `scripts/kproof/sql/`. It returns rows for accounts whose Balance ≠ the ledger sum and for ledger rows whose fund ≠ their account's fund. 0 rows = consistent |
+| kproof | `finlib.mjs` adds `expectError`, `assertBalanced`, `createAccount` and `scopeKitchenAccountant` (N2). New `fin2.mjs` has 10 proofs |
+| Resx | 25 new `Finance.*` codes, in both files. `resx-check`: 25 codes, 0 missing |
+
+### Proofs (dev, fixture `MUMIUW7M`, suite `fin1 fin2`)
+
+```
+fin2 1: FAC_000005 balance 1500.75; ledger: 1 1500.75 true
+  fin2 1: fin_balance_check.sql -> 0 rows
+PASS fin2 1 - Opening balance through the engine: one Opening ledger row, Balance equal, balance check 0 rows
+  GET /api/finance/accounts/01a0ecac-8ed3-7607-8e39-6523405e046f -> 404 Finance.AccountNotFound «الحساب غير موجود.»
+  GET /api/finance/funds/01a0ec93-65e6-78a2-b207-88847c61cbda -> 404 Finance.FundNotFound «الصندوق غير موجود.»
+fin2 2: kitchen accountant sees 3 accounts (all Kitchen), funds KIT
+PASS fin2 2 - Fund scope: the kitchen-only accountant gets 404 on a General account by id and sees 0 General rows
+  POST /api/finance/funds/…65e6…/status -> 409 Finance.SystemFund «لا يمكن إيقاف صندوق أساسي من صناديق النظام.»
+  POST /api/finance/funds/…6602…/status -> 409 Finance.SystemFund «لا يمكن إيقاف صندوق أساسي من صناديق النظام.»
+  POST /api/finance/funds/…/status -> 409 Finance.FundNotEmpty (a zakat fund with an active account)
+  POST /api/finance/funds -> 409 Finance.FundCodeTaken
+PASS fin2 3 - A system fund cannot be deactivated (409 Finance.SystemFund); nor a fund with active accounts
+  PUT /api/finance/accounts/… -> 409 Finance.AccountFundLocked (then an untouched account moves General → Kitchen: 204)
+PASS fin2 4 - An account's fund cannot change once it has movements (409); an untouched one can
+  POST /api/finance/accounts/…/status -> 409 Finance.AccountNotEmpty
+PASS fin2 5 - Deactivating an account whose balance is not 0 → 409 Finance.AccountNotEmpty
+  (opening 1500.75 → 1200: ledger rows 1500.75, -300.75; balance 1200)
+  PUT /api/finance/accounts/… (opening date moved) -> 409 Finance.OpeningBalanceLocked
+  POST /api/finance/accounts -> 400 Finance.FutureDate «لا يمكن أن يكون التاريخ بعد اليوم.»
+  fin2 6: fin_balance_check.sql -> 0 rows
+PASS fin2 6 - Opening balance change while only Opening rows exist → a delta Opening row; a date change → 409
+  GET /api/finance/accounts|funds|lookups/accounts -> 403 (Cook); POST accounts|funds|categories, PUT funds/{id}/access -> 403 (Accountant)
+PASS fin2 7 - Route permissions: the Cook gets 403 on every Finance read; the Accountant 403 on account/fund/category management
+  POST /api/finance/categories/{SPONSOR}/status -> 409 Finance.SystemCategory; PUT (AppliesTo General) -> 409 Finance.SystemCategory
+  POST /api/finance/categories (grandchild) -> 409 Finance.CategoryParentInvalid; (Income under an Expense parent) -> 409 Finance.CategoryParentInvalid
+  POST /api/finance/categories (same code) -> 409 Finance.CategoryCodeTaken
+  GET /api/finance/categories?direction=Sideways -> 400 Finance.CategoryDirectionInvalid
+PASS fin2 8 - Categories: … (the General-fund lookup offers STORE-PURCH, never KITCHEN-PURCH)
+  GET /api/finance/settings -> 403 (FinanceManager); PUT grace -1 / policy Maybe / extensions .exe -> 400 Finance.SettingInvalid; Finance.Nope -> 404
+  PUT Finance.CashDenominations "0.25, 200,…" -> 204, stored "200,100,50,20,10,5,1,0.5,0.25"
+PASS fin2 9 - Settings: …
+  PUT /api/finance/funds/{GEN}/access (unknown id) -> 404 Finance.EmployeeNotFound; GET …/access -> 403 (kitchen accountant)
+fin2 10: Kitchen fund access EMP_0039
+PASS fin2 10 - Fund access: …
+| fin1 | 7 | 7 | 0 |
+| fin2 | 10 | 10 | 0 |
+```
+
+**The Arabic messages:** the first fin2 run showed the English descriptions. The API had been started with `--no-build`
+before the resx edits were compiled, so every code fell back to `Error.Description`. After a rebuild the same proofs
+show the Arabic texts above, with no `Accept-Language` sent.
+
+**N2:** before the kitchen accountant's first login in the run, `financeFixture(f, { scoped: true })` did two things:
+- denied it `Finance.Funds.AllFunds` (`POST /api/employees/{id}/permissions/deny`);
+- set its `FundAccess` to the Kitchen fund (`PUT /api/finance/funds/{KIT}/access`).
+
+Proof 2 is the result.
+
+**AMS0002 positive control.** I deleted the `.ApplyFundScope(fundContext)` of `GetAccountsHandler` (line 34) and
+rebuilt `Finance.Application`:
+```
+GetAccounts.cs(34,26): error AMS0002: Method 'HandleAsync' reads DbSet<FinancialAccount>, but no reachable call to a scope gate (ApplyScope/EnsureInScopeAsync for Hr, ApplyWarehouseScope/EnsureWarehouseInScopeAsync for Inventory, ApplyKitchenScope/EnsureKitchenInScopeAsync/EnsureKitchenWritableAsync for Kitchen, ApplyFundScope/EnsureFundInScopeAsync for Finance) exists - a caller must not read or act outside their scope, even with an explicit id
+```
+After restoring the file, the build showed `0 Warning(s) 0 Error(s)`, and `git diff` of the file was empty.
+
+**Run note.** `/api/auth/login` allows 10 requests per minute (`Api/DI.cs:128-129`). A run that logs in more than 10
+users waits 61 s on the 429 (`rate limited on /api/auth/login; waiting 61s`). That costs time, not a failure.
+
+### Decisions taken
+
+- **A fund with active accounts cannot be deactivated** (409 `Finance.FundNotEmpty`), and an account in an inactive fund
+  cannot be activated (409 `Finance.FundInactive`). The plan is silent. An inactive fund refuses every new document
+  (plan §2), so leaving active accounts inside one hides money; the alternative (allow it) was rejected.
+- **An account's fund is locked by any ledger row, any document (any status) or any reconciliation**, which is wider than
+  the plan's "ledger rows". A Draft copies the account's fund, so moving the account would make that copy stale. This is
+  the conservative option.
+- **The opening balance changes only while every ledger row is an Opening one**, as a delta row. The opening date changes
+  only with no ledger row at all: a delta row at a new date would leave the first row at the old date.
+- **Fund access is a replace-the-set `PUT`**, and every id must exist (`IEmployeeDirectory`). Inactive employees are
+  allowed, like Kitchen staff. Removing an access row is a grant withdrawal, not a business fact (BR-007 does not apply).
+- **Settings validation.** Attachment extensions are limited to `.pdf/.jpg/.jpeg/.png`, the only types the magic-byte
+  check (F3) recognizes. Denominations are 1-20 distinct positive values with at most 2 decimals, stored largest first.
+  Grace days are 0-365. The attachment limit is 1-50 MB.
+- **Account lookup** returns active accounts in active funds only. **Category lookup** for an `Other` fund offers
+  AnyFund categories only. This is the same rule submit will enforce (`CategoryRules.Fits`).
+- **Unknown enum filters are 400** (`Finance.AccountTypeInvalid`, `Finance.CategoryDirectionInvalid`,
+  `Finance.CategoryAppliesToInvalid`), the INV-FIX-4/M4 rule.
+
+### Gates
+
+- Build: 0/0. `dotnet format --verify-no-changes`: exit 0. No test projects.
+- `has-pending-model-changes`: "No changes…" for all 7 contexts.
+- `fin_balance_check.sql`: 0 rows (dev).
+- Resx: 25 Finance codes, none missing.
+- Secret grep: below.
+
+Finance: F2 done on `finance`; next = F3 (income and expense).

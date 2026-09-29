@@ -823,4 +823,79 @@
   <data name="Costing.SeasonClosed" xml:space="preserve">
     <value>The order's season is closed; its batch money can no longer be edited.</value>
   </data>
+  <data name="Finance.FundNotFound" xml:space="preserve">
+    <value>The fund was not found.</value>
+  </data>
+  <data name="Finance.FundCodeTaken" xml:space="preserve">
+    <value>Another fund already uses this code.</value>
+  </data>
+  <data name="Finance.SystemFund" xml:space="preserve">
+    <value>A system fund cannot be deactivated.</value>
+  </data>
+  <data name="Finance.FundNotEmpty" xml:space="preserve">
+    <value>The fund still has active accounts; deactivate them first.</value>
+  </data>
+  <data name="Finance.FundInactive" xml:space="preserve">
+    <value>The fund is inactive.</value>
+  </data>
+  <data name="Finance.EmployeeNotFound" xml:space="preserve">
+    <value>An employee in the list was not found.</value>
+  </data>
+  <data name="Finance.AccountNotFound" xml:space="preserve">
+    <value>The account was not found.</value>
+  </data>
+  <data name="Finance.AccountInactive" xml:space="preserve">
+    <value>The account is inactive.</value>
+  </data>
+  <data name="Finance.InsufficientBalance" xml:space="preserve">
+    <value>The account's balance is not enough for this movement.</value>
+  </data>
+  <data name="Finance.AccountNotEmpty" xml:space="preserve">
+    <value>The account still has a balance or open documents; it cannot be deactivated.</value>
+  </data>
+  <data name="Finance.AccountFundLocked" xml:space="preserve">
+    <value>The account already has movements or documents; its fund cannot change.</value>
+  </data>
+  <data name="Finance.OpeningBalanceLocked" xml:space="preserve">
+    <value>The account already has movements; its opening balance cannot change.</value>
+  </data>
+  <data name="Finance.AccountTypeInvalid" xml:space="preserve">
+    <value>The account type must be Cash or Bank.</value>
+  </data>
+  <data name="Finance.BankFieldsRequired" xml:space="preserve">
+    <value>A bank account needs its bank name and account number.</value>
+  </data>
+  <data name="Finance.CustodianNotFound" xml:space="preserve">
+    <value>The custodian employee was not found.</value>
+  </data>
+  <data name="Finance.FutureDate" xml:space="preserve">
+    <value>The date cannot be later than today.</value>
+  </data>
+  <data name="Finance.CategoryNotFound" xml:space="preserve">
+    <value>The category was not found.</value>
+  </data>
+  <data name="Finance.CategoryCodeTaken" xml:space="preserve">
+    <value>Another category already uses this code.</value>
+  </data>
+  <data name="Finance.CategoryNameTaken" xml:space="preserve">
+    <value>Another category of the same direction already uses this name.</value>
+  </data>
+  <data name="Finance.CategoryParentInvalid" xml:space="preserve">
+    <value>The parent must be an active top-level category of the same direction.</value>
+  </data>
+  <data name="Finance.CategoryDirectionInvalid" xml:space="preserve">
+    <value>The direction must be Income or Expense.</value>
+  </data>
+  <data name="Finance.CategoryAppliesToInvalid" xml:space="preserve">
+    <value>AppliesTo must be AnyFund, General or Kitchen.</value>
+  </data>
+  <data name="Finance.SystemCategory" xml:space="preserve">
+    <value>A system category cannot be deactivated, re-parented or moved to other funds.</value>
+  </data>
+  <data name="Finance.SettingNotFound" xml:space="preserve">
+    <value>The setting was not found.</value>
+  </data>
+  <data name="Finance.SettingInvalid" xml:space="preserve">
+    <value>The value is not valid for this setting.</value>
+  </data>
 </root>

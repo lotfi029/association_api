@@ -111,7 +111,10 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
         "ProductionPlan", "ProductionOrder", "MealBatch", "MealTransaction", "MealDistribution", "MealWaste",
         "KitchenMaterialReturn", "Season",
         // KS-A2: purchase orders are warehouse-scoped like every other inventory document.
-        "PurchaseOrder");
+        "PurchaseOrder",
+        // Finance F2 (D-FIN-19): the fund-scoped sets. Checked for a simple-name collision before adding - none of the
+        // five names exists anywhere else in src/.
+        "FinancialAccount", "FinancialTransaction", "MoneyLedgerEntry", "Sponsorship", "Reconciliation");
 
     // EnsureInScopeAsync added at H8: a write-path handler that needs a second, separately-
     // tracked fetch calls ScopeGuard.EnsureInScopeAsync (which itself calls ApplyScope, just in a
@@ -134,7 +137,9 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
         // Kitchen K2: the kitchen-scope gate trio, matching N2's own read/write split
         // (ApplyKitchenScope/EnsureKitchenInScopeAsync are read-side; EnsureKitchenWritableAsync
         // is the write-side gate, mirroring EnsureWarehouseWritableAsync).
-        "ApplyKitchenScope", "EnsureKitchenInScopeAsync", "EnsureKitchenWritableAsync");
+        "ApplyKitchenScope", "EnsureKitchenInScopeAsync", "EnsureKitchenWritableAsync",
+        // Finance F2: the fund-scope pair (read-side list narrowing, by-id membership check).
+        "ApplyFundScope", "EnsureFundInScopeAsync");
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
@@ -142,7 +147,8 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
         messageFormat: "{0} {1}, but no reachable call to a scope gate " +
                        "(ApplyScope/EnsureInScopeAsync for Hr, ApplyWarehouseScope/EnsureWarehouseInScopeAsync " +
                        "for Inventory, ApplyKitchenScope/EnsureKitchenInScopeAsync/EnsureKitchenWritableAsync " +
-                       "for Kitchen) exists - a caller must not read or act outside their scope, even with " +
+                       "for Kitchen, ApplyFundScope/EnsureFundInScopeAsync for Finance) exists - a caller must " +
+                       "not read or act outside their scope, even with " +
                        "an explicit id",
         category: "Design",
         DiagnosticSeverity.Error,
@@ -154,8 +160,9 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
                       "narrow the result or check membership with its module's scope gate " +
                       "(ApplyScope/EnsureInScopeAsync for Hr, ApplyWarehouseScope/EnsureWarehouseInScopeAsync " +
                       "for Inventory, ApplyKitchenScope/EnsureKitchenInScopeAsync/EnsureKitchenWritableAsync " +
-                      "for Kitchen), or an out-of-scope caller sees or acts on the whole workforce, every " +
-                      "warehouse, or every kitchen - CLAUDE.md's manager-scope rule, H8 in " +
+                      "for Kitchen, ApplyFundScope/EnsureFundInScopeAsync for Finance), or an out-of-scope " +
+                      "caller sees or acts on the whole workforce, every warehouse, every kitchen or every " +
+                      "fund - CLAUDE.md's manager-scope rule, H8 in " +
                       "HR-IDENTITY-MODULE-PLAN.md, widened at SEC-2/B2 (per-class, command-shape, " +
                       "Hr-specific condition (b)) after a review found the original rule invisible to a " +
                       "handler reaching Employee data through UserManager rather than DbSet<Employee>; at " +
@@ -165,7 +172,9 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
                       "module) after a further review found the original rule invisible to any " +
                       "non-handler helper class regardless of what it read; and at Kitchen K2, which " +
                       "extended condition (a) to Kitchen's own kitchen-scoped entities and " +
-                      "ApplyKitchenScope/EnsureKitchenInScopeAsync/EnsureKitchenWritableAsync.");
+                      "ApplyKitchenScope/EnsureKitchenInScopeAsync/EnsureKitchenWritableAsync; and at " +
+                      "Finance F2, which extended it to the fund-scoped sets and ApplyFundScope/" +
+                      "EnsureFundInScopeAsync.");
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
         ImmutableArray.Create(Rule);

@@ -3,6 +3,7 @@ using BuildingBlocks;
 using BuildingBlocks.Access;
 using BuildingBlocks.Outbox;
 using BuildingBlocks.Web;
+using Finance.Contracts;
 using Finance.Infrastructure.Access;
 using Finance.Infrastructure.Seeding;
 using Microsoft.AspNetCore.Routing;
@@ -23,6 +24,9 @@ internal sealed class FinanceModule : IModule
         services.AddModuleDbContext<FinanceDbContext>(cfg);
 
         services.AddSingleton<IPermissionSource, FinancePermissionSource>();
+
+        // D-FIN-19: a per-request read of the caller's fund access rows (the KitchenContext shape).
+        services.AddScoped<IFundContext, FundContext>();
 
         services.AddModuleCqrs<FinanceDbContext>(Assembly.Load("Finance.Application"));
 

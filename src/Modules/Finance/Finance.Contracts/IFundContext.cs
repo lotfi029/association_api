@@ -1,0 +1,18 @@
+namespace Finance.Contracts;
+
+/// <summary>
+/// D-FIN-19: the signed-in employee's fund scope, the Finance analogue of <c>Kitchen.Contracts.IKitchenContext</c>.
+/// Implemented as <c>FundContext</c> in <c>Finance.Infrastructure</c>, registered scoped (per request) - it reads
+/// <c>fin.FundAccess</c> for the caller once per request, synchronously, and caches it.
+/// </summary>
+public interface IFundContext
+{
+    /// <summary>Funds this employee has a <c>fin.FundAccess</c> row for. Empty for an employee with none.</summary>
+    IReadOnlyCollection<Guid> AccessibleFundIds { get; }
+
+    /// <summary>True when the caller holds <c>Finance.Funds.AllFunds</c> - every fund, no access rows needed.</summary>
+    bool HasAllFunds { get; }
+
+    /// <summary>True when <paramref name="fundId"/> is in scope (all funds, or an access row).</summary>
+    bool CanAccess(Guid fundId);
+}

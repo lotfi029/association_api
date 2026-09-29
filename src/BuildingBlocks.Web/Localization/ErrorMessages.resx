@@ -835,4 +835,79 @@
   <data name="Costing.SeasonClosed" xml:space="preserve">
     <value>موسم أمر الإنتاج مغلق؛ لا يمكن تعديل تكلفة الدفعة بعد الآن.</value>
   </data>
+  <data name="Finance.FundNotFound" xml:space="preserve">
+    <value>الصندوق غير موجود.</value>
+  </data>
+  <data name="Finance.FundCodeTaken" xml:space="preserve">
+    <value>يوجد صندوق آخر بنفس الكود.</value>
+  </data>
+  <data name="Finance.SystemFund" xml:space="preserve">
+    <value>لا يمكن إيقاف صندوق أساسي من صناديق النظام.</value>
+  </data>
+  <data name="Finance.FundNotEmpty" xml:space="preserve">
+    <value>الصندوق به حسابات نشطة؛ أوقفها أولًا.</value>
+  </data>
+  <data name="Finance.FundInactive" xml:space="preserve">
+    <value>الصندوق غير نشط.</value>
+  </data>
+  <data name="Finance.EmployeeNotFound" xml:space="preserve">
+    <value>أحد الموظفين في القائمة غير موجود.</value>
+  </data>
+  <data name="Finance.AccountNotFound" xml:space="preserve">
+    <value>الحساب غير موجود.</value>
+  </data>
+  <data name="Finance.AccountInactive" xml:space="preserve">
+    <value>الحساب غير نشط.</value>
+  </data>
+  <data name="Finance.InsufficientBalance" xml:space="preserve">
+    <value>رصيد الحساب لا يكفي لهذه الحركة.</value>
+  </data>
+  <data name="Finance.AccountNotEmpty" xml:space="preserve">
+    <value>الحساب به رصيد أو مستندات مفتوحة؛ لا يمكن إيقافه.</value>
+  </data>
+  <data name="Finance.AccountFundLocked" xml:space="preserve">
+    <value>للحساب حركات أو مستندات بالفعل؛ لا يمكن تغيير صندوقه.</value>
+  </data>
+  <data name="Finance.OpeningBalanceLocked" xml:space="preserve">
+    <value>للحساب حركات بالفعل؛ لا يمكن تغيير رصيده الافتتاحي.</value>
+  </data>
+  <data name="Finance.AccountTypeInvalid" xml:space="preserve">
+    <value>نوع الحساب يجب أن يكون نقدي أو بنكي.</value>
+  </data>
+  <data name="Finance.BankFieldsRequired" xml:space="preserve">
+    <value>الحساب البنكي يحتاج اسم البنك ورقم الحساب.</value>
+  </data>
+  <data name="Finance.CustodianNotFound" xml:space="preserve">
+    <value>الموظف المسؤول عن الخزينة غير موجود.</value>
+  </data>
+  <data name="Finance.FutureDate" xml:space="preserve">
+    <value>لا يمكن أن يكون التاريخ بعد اليوم.</value>
+  </data>
+  <data name="Finance.CategoryNotFound" xml:space="preserve">
+    <value>البند غير موجود.</value>
+  </data>
+  <data name="Finance.CategoryCodeTaken" xml:space="preserve">
+    <value>يوجد بند آخر بنفس الكود.</value>
+  </data>
+  <data name="Finance.CategoryNameTaken" xml:space="preserve">
+    <value>يوجد بند آخر بنفس الاسم ونفس الاتجاه.</value>
+  </data>
+  <data name="Finance.CategoryParentInvalid" xml:space="preserve">
+    <value>البند الرئيسي يجب أن يكون بندًا رئيسيًا نشطًا بنفس الاتجاه.</value>
+  </data>
+  <data name="Finance.CategoryDirectionInvalid" xml:space="preserve">
+    <value>الاتجاه يجب أن يكون إيراد أو مصروف.</value>
+  </data>
+  <data name="Finance.CategoryAppliesToInvalid" xml:space="preserve">
+    <value>نطاق البند يجب أن يكون كل الصناديق أو العام أو المطبخ.</value>
+  </data>
+  <data name="Finance.SystemCategory" xml:space="preserve">
+    <value>لا يمكن إيقاف بند أساسي من بنود النظام أو نقله أو تغيير نطاقه.</value>
+  </data>
+  <data name="Finance.SettingNotFound" xml:space="preserve">
+    <value>الإعداد غير موجود.</value>
+  </data>
+  <data name="Finance.SettingInvalid" xml:space="preserve">
+    <value>القيمة غير صالحة لهذا الإعداد.</value>
+  </data>
 </root>

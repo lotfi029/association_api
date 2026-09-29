@@ -3513,6 +3513,42 @@ conservative option (reject rather than allow; never lose money data). Each such
 - **A kproof employee gets system access before its role.** `POST /employees/{id}/roles` returns 409
   `Employee.AccessNotGranted` otherwise. `finlib.mjs ensureUser` follows `seed-users.mjs`'s order.
 
+### F2 corrections to the plan, made while building it
+
+- **The money rules (standing, every later session):**
+  - **One writer.** `MoneyLedgerEngine` (`Finance.Infrastructure/Ledger`) is the only writer of
+    `FinancialAccounts.Balance` and of `MoneyLedger` rows. `LockAccountsAsync` takes one ordered `FOR UPDATE` over every
+    touched account. `PostAsync` re-locks, then applies the conditional updates, negative deltas first. On 0 rows it
+    returns `Finance.AccountInactive` or `Finance.InsufficientBalance` (R5), then stages the ledger rows. It has no
+    transaction of its own (S3: the command decorator's transaction rolls back on a failure `Result`).
+  - **R6: never modify a tracked `FinancialAccount` after calling the engine in the same handler.** The raw update moves
+    the row's `xmin`, so any account edit is saved before the post.
+  - **S2: one global lock order, everywhere: document row → sponsorship installments → accounts.** The engine is always
+    last.
+  - **R11: every "today" is `OrganizationCalendar.Today(timeProvider)`**, never the UTC date. This covers the
+    future-date check, overdue, the reversal date and due-to-date.
+- **Fund scope, one place.** `IFundContext` (`AccessibleFundIds`, `HasAllFunds`, `CanAccess`), `ApplyFundScope` (one
+  overload per set; a transfer is visible from either side), and `FundScopeGuard.EnsureFundInScopeAsync` (404). AMS0002
+  watches `FinancialAccount`, `FinancialTransaction`, `MoneyLedgerEntry`, `Sponsorship` and `Reconciliation`. Its gates
+  are `ApplyFundScope`/`EnsureFundInScopeAsync`, with a positive control run.
+- **Finance's AMS0002 lists.**
+  - Handler-class pragmas: **0/8**.
+  - Non-handler-helper list (closed, named): `MoneyLedgerEngine`, two per-method pragmas (`LockAccountsAsync`,
+    `PostAsync`). Every caller has already checked the fund scope of the document or account it posts.
+- **Wider than the plan, deliberately:**
+  - A fund with active accounts cannot be deactivated (`Finance.FundNotEmpty`).
+  - An account's fund is locked by any ledger row, document or reconciliation (`Finance.AccountFundLocked`).
+  - The opening date changes only with no ledger row; the opening balance only while every ledger row is an Opening one
+    (a delta row).
+- **Settings (O9) under `/api/finance/settings`, borrowed `Settings.View`/`Update`.** Values are validated per key and
+  stored invariant. Attachment extensions are limited to the four types the magic-byte check knows.
+- **A resx gate for every session:** every `Error.X("Finance…"` literal code must be in both resx files. `resx-add`
+  inserts entries from a UTF-8 JSON file, never from a shell argument (the H4 Arabic rule).
+- **Restart the API after a resx change.** An API started with `--no-build` before the edit returns the English
+  `Error.Description` for a new code; that is the fallback, not a missing translation.
+- **`/api/auth/login` allows 10 requests a minute** (`Api/DI.cs:128`). A kproof run that logs in more users waits 61 s,
+  which is expected and not a failure.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

@@ -16,7 +16,38 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { api, DB, fail, log, MODE, REPO, sql1, userToken } from './lib.mjs';
+import { api, DB, fail, log, MODE, REPO, request, sql1, today, userToken } from './lib.mjs';
+
+/** Calls the API and fails unless it answers `status` with the error code `code` (ProblemDetails `title`). Returns the body. */
+export async function expectError(method, path, token, body, status, code) {
+  const r = await request(method, path, { token, body });
+  const title = r.data && typeof r.data === 'object' ? r.data.title : undefined;
+  if (r.status !== status || (code && title !== code)) {
+    fail(`${method} ${path} -> ${r.status} ${title ?? ''} ${r.data?.detail ?? ''} (expected ${status} ${code ?? ''})`);
+  }
+  log(`  ${method} ${path} -> ${r.status} ${title ?? ''} «${r.data?.detail ?? ''}»`);
+  return r.data;
+}
+
+/** fin_balance_check.sql: every account's Balance = Σ its ledger rows, every ledger row's fund = its account's fund. */
+export function balanceProblems() {
+  return sqlScript(readFileSync(join(REPO, 'scripts', 'kproof', 'sql', 'fin_balance_check.sql'), 'utf8'));
+}
+
+export function assertBalanced(label) {
+  const problems = balanceProblems();
+  if (problems) fail(`${label}: fin_balance_check.sql returned rows:\n${problems}`);
+  log(`  ${label}: fin_balance_check.sql -> 0 rows`);
+}
+
+/** Creates an account through the API (Accounts.Manage); returns its id. */
+export async function createAccount(token, { nameAr, type = 'Cash', fundId, opening = 0, date = today(), bankName = null, accountNumber = null }) {
+  return (await api('POST', '/api/finance/accounts', token, {
+    nameAr, type, fundId, bankName: type === 'Bank' ? (bankName ?? 'KPROOF Bank') : null, bankBranch: null,
+    accountNumber: type === 'Bank' ? (accountNumber ?? '000-KPROOF') : null, iban: null, custodianEmployeeId: null,
+    openingBalance: opening, openingDate: date, notes: 'KPROOF',
+  }, [201])).id;
+}
 
 const USERS = JSON.parse(readFileSync(join(REPO, 'scripts', 'kproof', 'users.json'), 'utf8'));
 const def = (userName) => USERS.users.find((u) => u.userName === userName) ?? fail(`users.json has no ${userName}`);

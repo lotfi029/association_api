@@ -1,0 +1,109 @@
+using BuildingBlocks;
+using BuildingBlocks.Messaging;
+using Finance.Contracts;
+using Finance.Contracts.Accounts;
+using Finance.Domain.Accounts;
+using Finance.Domain.Enums;
+using Finance.Domain.Errors;
+using Finance.Infrastructure;
+using Finance.Infrastructure.Access;
+using Finance.Infrastructure.Ledger;
+using FluentValidation;
+using Hr.Contracts;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Finance.Application.Features.Accounts;
+
+internal sealed class CreateAccountValidator : AbstractValidator<CreateAccountCommand>
+{
+    public CreateAccountValidator()
+    {
+        RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
+        RuleFor(c => c.Type).Must(t => EnumInput.TryParseDefined(t, out AccountType _)).WithMessage("نوع الحساب يجب أن يكون نقدي (Cash) أو بنكي (Bank).");
+        RuleFor(c => c.FundId).NotEmpty();
+        AccountRules.Common(this, c => c.BankName, c => c.BankBranch, c => c.AccountNumber, c => c.Iban, c => c.OpeningBalance, c => c.Notes);
+        RuleFor(c => c.BankName).NotEmpty().When(c => c.Type == nameof(AccountType.Bank)).WithMessage("اسم البنك مطلوب للحساب البنكي.");
+        RuleFor(c => c.AccountNumber).NotEmpty().When(c => c.Type == nameof(AccountType.Bank)).WithMessage("رقم الحساب مطلوب للحساب البنكي.");
+    }
+}
+
+/// <summary>
+/// Finance.Accounts.Manage. A new cash box or bank account in a fund in scope (404 otherwise) that is active (409
+/// <c>Finance.FundInactive</c>). With an opening balance, the account is saved first and then one <c>Opening</c> ledger row
+/// is posted through <see cref="MoneyLedgerEngine"/> - both inside the command's one transaction (R1): a failed post rolls
+/// the account back too. The account is not touched after the post (R6).
+/// </summary>
+internal sealed class CreateAccountHandler(
+    FinanceDbContext db, IFundContext fundContext, IEmployeeDirectory employees, ICurrentUser currentUser, TimeProvider timeProvider)
+    : ICommandHandler<CreateAccountCommand, Guid>
+{
+    public async Task<Result<Guid>> HandleAsync(CreateAccountCommand command, CancellationToken ct = default)
+    {
+        Result scope = await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, command.FundId, ct);
+        if (scope.IsFailure)
+        {
+            return Result.Failure<Guid>(scope.Error);
+        }
+
+        if (!await db.Funds.AnyAsync(f => f.Id == command.FundId && f.IsActive, ct))
+        {
+            return Result.Failure<Guid>(FinanceErrors.FundInactive);
+        }
+
+        if (command.OpeningDate > OrganizationCalendar.Today(timeProvider))
+        {
+            return Result.Failure<Guid>(FinanceErrors.FutureDate);
+        }
+
+        AccountType type = EnumInput.TryParseDefined(command.Type, out AccountType t) ? t : AccountType.Cash;
+        Guid? custodian = type == AccountType.Cash ? command.CustodianEmployeeId : null;
+        if (custodian is Guid custodianId && (await employees.GetAsync([custodianId], ct)).Count == 0)
+        {
+            return Result.Failure<Guid>(FinanceErrors.CustodianNotFound);
+        }
+
+        string number = await DocumentNumbering.NextAsync(db, "fac", "FAC", ct);
+        var account = FinancialAccount.Create(
+            number, command.NameAr.Trim(), type, command.FundId, command.BankName, command.BankBranch, command.AccountNumber,
+            command.Iban, custodian, command.OpeningBalance, command.OpeningDate, command.Notes);
+        db.FinancialAccounts.Add(account);
+        await db.SaveChangesAsync(ct);
+
+        if (command.OpeningBalance > 0)
+        {
+            Result posted = await MoneyLedgerEngine.PostAsync(
+                db, [new Posting(account.Id, command.OpeningBalance, LedgerEntryType.Opening, null, command.OpeningDate, null, null)],
+                Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime, ct);
+            if (posted.IsFailure)
+            {
+                return Result.Failure<Guid>(posted.Error);
+            }
+
+            await db.SaveChangesAsync(ct);
+        }
+
+        return Result.Success(account.Id);
+    }
+}
+
+/// <summary>The field rules create and update share.</summary>
+internal static class AccountRules
+{
+    public const decimal MaxAmount = 100_000_000m;
+
+    public static void Common<T>(
+        AbstractValidator<T> v, System.Linq.Expressions.Expression<Func<T, string?>> bankName, System.Linq.Expressions.Expression<Func<T, string?>> bankBranch,
+        System.Linq.Expressions.Expression<Func<T, string?>> accountNumber, System.Linq.Expressions.Expression<Func<T, string?>> iban,
+        System.Linq.Expressions.Expression<Func<T, decimal>> openingBalance, System.Linq.Expressions.Expression<Func<T, string?>> notes)
+    {
+        v.RuleFor(bankName).MaximumLength(150);
+        v.RuleFor(bankBranch).MaximumLength(150);
+        v.RuleFor(accountNumber).MaximumLength(50);
+        v.RuleFor(iban).MaximumLength(34);
+        v.RuleFor(notes).MaximumLength(500);
+        v.RuleFor(openingBalance).GreaterThanOrEqualTo(0).WithMessage("الرصيد الافتتاحي لا يمكن أن يكون سالبًا.");
+        v.RuleFor(openingBalance).LessThanOrEqualTo(MaxAmount).WithMessage("الرصيد الافتتاحي لا يتجاوز 100,000,000.");
+        v.RuleFor(openingBalance).PrecisionScale(18, 2, true).WithMessage("الرصيد الافتتاحي لا يتجاوز منزلتين عشريتين.");
+    }
+}
