@@ -1,19 +1,23 @@
-# Association HR + Identity + Inventory + Kitchen API
+# Association HR + Identity + Inventory + Kitchen + Finance API
 
 .NET 10 modular monolith, PostgreSQL. Backend only. Ported from the Association WPF app
 (`D:\Freelance\Association\repos\WBF`) using the architecture of
-`D:\Elzanfaly\Repositories\dms-modular`. Kitchen (`kit` schema) has no WPF source - it is
-specified fresh in `D:\Freelance\Association\docs\KITCHEN-MODULE-PLAN.md`.
+`D:\Elzanfaly\Repositories\dms-modular`. Kitchen (`kit` schema) and Finance (`fin` schema) have
+no WPF source - they are specified fresh in `D:\Freelance\Association\docs\KITCHEN-MODULE-PLAN.md`
+and `FINANCE-MODULE-PLAN.md`.
 
 See `CLAUDE.md` for the rules, `HR-IDENTITY-MODULE-PLAN.md` for Hr's own scope and session plan,
 `D:\Freelance\Association\docs\INVENTORY-MODULE-PLAN.md` for Inventory's (N0-N9),
 `D:\Freelance\Association\docs\SUPPLIERS-BENEFICIARIES-SPLIT-PLAN.md` for the Suppliers/
 Beneficiaries extraction, and `D:\Freelance\Association\docs\KITCHEN-MODULE-PLAN.md` for Kitchen's
-(K0-K10). Progress is tracked in `PROGRESS.md`.
+(K0-K10) and `FINANCE-MODULE-PLAN.md` for Finance's (F0-F9, executed as
+`docs/FINANCE-EXEC-PLAN.md`; the deploy runbook is `docs/FINANCE-DEPLOY.md`, the tables and ERD are
+`FINANCE-TABLES.md` and `FINANCE-ERD.md` in the same external docs folder). Progress is tracked in
+`PROGRESS.md`.
 
 ## Modules
 
-Five modules, one database, one schema each:
+Six modules, one database, one schema each:
 
 ```
 src/
@@ -53,6 +57,15 @@ src/
       Kitchen.Domain/
       Kitchen.Infrastructure/
       Kitchen.Application/
+    Finance/                   schema `fin` - funds, cash and bank accounts, the insert-only money
+                               ledger, income/expense/transfer documents with maker-checker
+                               approval and reversal, sponsorships (kafala), reconciliation with a
+                               period lock, reports, and the vendor-receipt integration with
+                               Inventory (F0-F9, no WPF source)
+      Finance.Contracts/
+      Finance.Domain/
+      Finance.Infrastructure/
+      Finance.Application/
   Api/                       composition root, every module wired in Program.cs
 ```
 

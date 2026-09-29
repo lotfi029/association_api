@@ -3685,6 +3685,40 @@ conservative option (reject rather than allow; never lose money data). Each such
 - **Set-based:** every report is a fixed number of commands whatever the row count (measured: 4-22 per call including the
   auth baseline). Never add a per-row query to a report.
 
+### Finance: the rules a later session must not break (F9 consolidation)
+
+The F1-F8 sections above give the reasoning; this is the short list, one line each, with the proof that guards it.
+
+| Rule | Where it lives | Guarded by |
+|---|---|---|
+| `Balance` changes only in `MoneyLedgerEngine.PostAsync` (conditional `UPDATE`, negative deltas first, accounts locked in Id order) | `Finance.Infrastructure/Ledger` | `fin_balance_check.sql` (0 rows), fin3 R3, fin4 R1/R10 |
+| Never modify a tracked `FinancialAccount` after the engine ran in the same handler (R6) | every handler | code review; the engine's `xmin` |
+| **Global lock order: document → sponsorship row → installments → accounts** (S2); a reconciliation takes reconciliation row → account | `TransactionApproval`, `SponsorshipLedger`, `ApproveReconciliationHandler` | fin4 R10, fin5 S2, fin7 S1 (zero `40P01`) |
+| A document becomes ledger rows in one place, `TransactionPostings.For`; one approval path, `TransactionApproval.ApproveAsync` | `Finance.Application/Features/Transactions` | fin3, fin4, fin7 |
+| A failed approve rolls back everything (S3: no fallback transaction); a failure-path write needs its own command (return-to-draft), never an isolated scope | `DomainEventDispatchDecorator` | fin7 O7 |
+| Reversal is the only undo of approved money, once per document, dated **today** (R11); the period lock never blocks it | `ReverseTransactionHandler`, `TransactionApproval` | fin3, fin7 |
+| Every "today" is `OrganizationCalendar.Today(timeProvider)` (R11) | all Finance handlers | code review |
+| Sponsorship figures come only from `SponsorshipTotalsCalculator` / `SponsorshipReadModel`; installment/allocation writes only through `SponsorshipLedger` | `Finance.Application/Features/Sponsorships` | `fin_sponsorship_check.sql`, fin5 |
+| Reconciliation figures come only from `ReconciliationSnapshot.ComputeAsync` | `Finance.Application/Features/Reconciliations` | fin7 |
+| Fund scope: `ApplyFundScope` on every read of a watched set, `EnsureFundInScopeAsync` named in every money-writing handler; out of scope is 404 | `Finance.Infrastructure/Access` | AMS0002 (positive control run at F2), fin2, fin5, fin7, fin8 |
+| A handler for an inbox event never throws for a business reason (the outbox retries a thrown handler forever); it flags `NeedsReview` | `Finance.Infrastructure/IntegrationEvents` | fin6 |
+| `VendorReceiptConfirmed`/`VendorReceiptCancelled` are never renamed, moved or shrunk once shipped | `Finance.Contracts/Events` | outbox `Type.GetType` (K0) |
+| Every CSV cell goes through `CsvFormat.Cell` (formula guard); every export is checked against `Finance.Reports.Export` before the query | `BuildingBlocks.Web.Csv`, `FinanceReportEndpoints` | fin8, the Kitchen byte-identical diff |
+| Every new fixed-text `Error.Code` gets an entry in both resx files; validator messages are Arabic | `ErrorMessages{,.en}.resx` | `resx-check` (84 codes, 0 missing) |
+
+**Known gaps, disclosed rather than closed** (each also in PROGRESS under its session):
+- **No backfill** of vendor receipts confirmed before F6 (R8); the deploy runbook records the count.
+- **No refund of sponsorship credit** in v1 (R7 default): a credit is applied by Amend or Resume, or waived at Complete.
+- **A back-dated expense can make an old "as of" balance negative** - the enforced check is the current balance (accepted
+  limitation, plan §6); the reconciliation period lock stops back-dating into reconciled periods.
+- **A negative reconciliation adjustment on a short account** returns `Finance.InsufficientBalance` through the same
+  conditional update (proved in F3/F4); it was reasoned, not re-proved, in F7.
+- **The audit `Module` column is `fin`** for every Finance row; nothing queries it across modules.
+- **`ProductionOrderId` on an expense is stored, not consumed:** no Kitchen event creates a Finance draft for a production
+  order yet (the plan's scope was vendor receipts only).
+
+**The Finance module plan is complete as of F9: F0-F9, 10 sessions, one commit each on branch `finance`.**
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

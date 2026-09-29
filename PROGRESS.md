@@ -10374,3 +10374,161 @@ CSV, 8 each; sponsorships 59 rows or 20 groups, 22 each.
 - Secret gate: AMS_SEED_ADMIN_PASSWORD 0, JwtSettings:Key 0, AMS_ADMIN_PASSWORD 0 (counts only).
 
 Finance: F8 done on `finance`; next = F9 (fresh bring-up, full suite on both databases, deploy docs, PR).
+
+## FINANCE F9 (run locally on finance)
+
+F9 covers the closing checks and documents: the fresh bring-up with the background loops on, the full suite on both
+databases, the deploy runbook, the tables and ERD, the consolidation of CLAUDE.md, the web-chain notes and the draft PR.
+Mode **LOCAL**. No migration and no code change: F9 adds documents and evidence only (so no dump was taken).
+
+### Fresh bring-up (`ams_modular_fin_fresh`, second API on :5281, `BackgroundLoops` ON)
+
+The database was dropped and rebuilt from the seven idempotent scripts in `SchemaOrder`
+(`shared, hr, inventory, suppliers, beneficiaries, kitchen, finance`); each applied clean with `ON_ERROR_STOP`.
+
+| Check | Result |
+|---|---|
+| `\dt fin.*` | **15** tables (8 sequences, 4 insert-only triggers) |
+| Permission catalog (Admin) | **184**, of which Finance 23 |
+| Role claims, fresh | Accountant 17, Admin 184, Cook 25, Employee 3, FinanceManager 23, HR 27, InventoryManager 78, KitchenManager 45, Manager 7, Storekeeper 39 |
+| Role claims, dev | identical to fresh |
+| Seeds | funds «صندوق الخير العام» (General) and «صندوق المطبخ» (Kitchen), 7 categories, 6 settings |
+| Second boot | a snapshot of funds, categories, settings, role claims, roles, HR settings, the role marker and audit rows was identical before and after a restart: no row changed |
+| Foreign keys across `fin` and any other schema | **0** (both directions) |
+| `fin_balance_check.sql` / `fin_sponsorship_check.sql` | **0 rows / 0 rows**, on fresh and on dev |
+| `40P01` in the API logs | **0** in the dev log, **0** in the fresh log |
+
+The fresh suite ran on the same boot, so `ks2`, `se2` and `fin6` (which need the outbox) ran with the loops on.
+`ams_modular_fin_fresh` is kept.
+
+### The full suite, both databases (one node process each; every runner, including the 86 Kitchen-chain proofs)
+
+**Dev database (`ams_modular`, the F8 build, loops on):** mode LOCAL, db ams_modular, fixture MUMO5IWK, 498 s
+
+| Runner | Proofs | Passed | Failed |
+|---|---|---|---|
+| kw | 13 | 13 | 0 |
+| ds | 11 | 11 | 0 |
+| ks1 | 8 | 8 | 0 |
+| ks2 | 6 | 6 | 0 |
+| se1 | 5 | 5 | 0 |
+| se2 | 5 | 5 | 0 |
+| se3 | 4 | 4 | 0 |
+| fix1 | 9 | 9 | 0 |
+| fix2 | 5 | 5 | 0 |
+| fix4 | 5 | 5 | 0 |
+| fix5 | 7 | 7 | 0 |
+| fix6 | 8 | 8 | 0 |
+| fin1 | 7 | 7 | 0 |
+| fin2 | 10 | 10 | 0 |
+| fin3 | 12 | 12 | 0 |
+| fin4 | 7 | 7 | 0 |
+| fin5 | 12 | 12 | 0 |
+| fin6 | 9 | 9 | 0 |
+| fin7 | 9 | 9 | 0 |
+| fin8 | 9 | 9 | 0 |
+| **total** | **161** | **161** | **0** |
+
+**Fresh database (`ams_modular_fin_fresh`, loops on):**
+
+| Runner | Proofs | Passed | Failed |
+|---|---|---|---|
+| kw | 13 | 13 | 0 |
+| ds | 11 | 11 | 0 |
+| ks1 | 8 | 8 | 0 |
+| ks2 | 6 | 6 | 0 |
+| se1 | 5 | 5 | 0 |
+| se2 | 5 | 5 | 0 |
+| se3 | 4 | 4 | 0 |
+| fix1 | 9 | 9 | 0 |
+| fix2 | 5 | 5 | 0 |
+| fix4 | 5 | 5 | 0 |
+| fix5 | 7 | 7 | 0 |
+| fix6 | 8 | 8 | 0 |
+| fin1 | 7 | 7 | 0 |
+| fin2 | 10 | 10 | 0 |
+| fin3 | 12 | 12 | 0 |
+| fin4 | 7 | 7 | 0 |
+| fin5 | 12 | 12 | 0 |
+| fin6 | 9 | 9 | 0 |
+| fin7 | 9 | 9 | 0 |
+| fin8 | 9 | 9 | 0 |
+| **total** | **161** | **161** | **0** |
+
+### Web-chain notes for Finance (screens → API shapes)
+
+For the sibling `association_web` client. 76 routes under `/api/finance`, all bearer-authenticated; the permission is the
+route gate (403), fund scope is 404, aggregate state is 409. **Conventions the client can rely on:**
+
+- **Money** is a JSON number with at most 2 decimals (`numeric(18,2)`); **dates** are `yyyy-MM-dd` (`DateOnly`); **timestamps**
+  are UTC ISO strings (`...Utc`). **Enums** travel as their **names** in both directions (`"Cash"`, `"Bank"`, `"Monthly"`,
+  `"CashCount"`), never numbers. Ids are uuids; document numbers are `INC_000001`, `EXP_`, `TRF_`, `ADJ_`, `REV_`, `SPN_`, `REC_`.
+- **Errors** are ProblemDetails: `title` = the `Error.Code` (stable, switch on it), `detail` = the localized message
+  (`Accept-Language: ar` by default). A validator failure is 400 with the property errors.
+- **Lists** page with `page` (1-based) and `size` (≤ 200; ≤ 5000 with `format=csv`); the reply carries `totalCount`.
+- **`?format=csv`** on a report needs `Finance.Reports.Export` (403 `Report.ExportNotPermitted`); the reply is a UTF-8-with-BOM file.
+- **A permission override reaches the token only after the user signs in again.**
+- **`/api/suppliers/lookup`** (ids/search, `type`, `activeOnly`) is the supplier and donor picker for finance screens; `GET
+  /api/suppliers` (the full record) is not available to Finance roles.
+
+| Screen | Endpoints | Gate |
+|---|---|---|
+| Dashboard «لوحة المالية» | `GET /dashboard` (balances per fund with cash/bank, pending approvals, overdue installments, drafts awaiting an account, needs review, accounts not reconciled > 30 days) | `Dashboard.View` |
+| Funds «الصناديق» | `GET/POST /funds`, `GET/PUT /funds/{id}`, `POST /funds/{id}/status`, `GET/PUT /funds/{id}/access` (replace the employee list) | View / Manage / AssignAccess |
+| Accounts «الحسابات» | `GET/POST /accounts`, `GET/PUT /accounts/{id}`, `POST /accounts/{id}/status` (opening balance and date on create only) | Accounts.View / Manage |
+| Categories «البنود» | `GET/POST /categories`, `PUT /categories/{id}`, `POST /categories/{id}/status` | Categories.View / Manage |
+| Pickers | `GET /lookups/accounts?fundId&type&search`, `/lookups/categories?direction&fundId`, `/lookups/beneficiaries`, `/lookups/kitchens`, `/lookups/seasons?kitchenId` (`?ids=` resolves inactive rows; search is active-only) | `Transactions.View` or `Sponsorships.View` |
+| Register «الحركات» | `GET /transactions?type&status&fundId&accountId&categoryId&from&to&needsReview&search&page&size`, `GET /transactions/{id}` (names resolved, `hasAttachment`, reversal links), `GET /transactions/{id}/history` (status history + audit) | `Transactions.View` |
+| New income / expense / transfer | `POST /incomes`, `/expenses`, `/transfers` (Draft), `PUT /transactions/{id}` (Draft only), `PUT/GET/DELETE /transactions/{id}/attachment` (multipart `file`, Draft only) | `Transactions.Create` (view: `.View`) |
+| Workflow buttons | `POST /transactions/{id}/submit` (`Submit`), `/approve` and `/reject {reason}` (`Approve`), `/cancel {reason}` (`Cancel`), `/reverse {reason}` (`Reverse`) | as named |
+| Approvals inbox «بانتظار الاعتماد» | `GET /approvals?page&size` | `Transactions.Approve` |
+| Sponsorships «الكفالات» | `GET /sponsorships?status&sponsorId&beneficiaryId&overdueOnly`, `GET /sponsorships/{id}` (schedule with derived status and overdue flag, payments with allocations, totals, grace and policy), `POST /sponsorships`, `PUT /{id}` (Draft), `POST /{id}/activate\|amend\|suspend\|resume\|cancel\|complete`, `POST /{id}/payments` (a PendingApproval income; approve it on the approvals screen) | View / Manage / RecordPayment |
+| Beneficiary and sponsor tabs | `GET /beneficiaries/{id}/sponsorships`, `GET /sponsors/{supplierId}/sponsorships`, `GET/PUT /sponsors/{supplierId}/settings` (`graceDays`, `overpaymentPolicy` Reject\|Credit; `isDefault` says a global default applies) | View / Manage |
+| Reconciliation «التسويات» | `GET /reconciliations?accountId&status`, `GET /{id}` (snapshot + live preview), `GET /{id}/candidates`, `POST /reconciliations {accountId, kind, asOfDate}`, `PUT /{id}/cash-count {lines[{denomination,count}]}`, `PUT /{id}/statement-balance`, `PUT /{id}/cleared-items {ledgerEntryIds}`, `POST /{id}/submit {reason}`, `/return-to-draft`, `/approve`, `/cancel` | Reconciliation.View / Prepare / Approve |
+| Reports «التقارير» | `GET /reports/fund-statement`, `account-statement`, `balances`, `cash-movement`, `bank-movement`, `income-expense`, `kitchen`, `sponsorships?groupBy`, `overdue-aging`, `register` | `Reports.View` (+ `.Export` for csv) |
+| Settings «إعدادات المالية» | `GET /settings`, `PUT /settings/{key} {value}` | the borrowed `Settings.View` / `Settings.Update` |
+
+**Screens the state machines need to know about.** Transaction: Draft → PendingApproval → Approved | Rejected; Draft or
+PendingApproval → Cancelled; an Approved document is reversed (a new Reversal document, PendingApproval). A vendor-receipt
+draft arrives with `isSystemGenerated: true`, no account, possibly `amount: 0` and `needsReview: true` with a reason - the
+form must let the accountant pick the account and fix the amount before Submit. Reconciliation: Draft → PendingApproval →
+Approved | back to Draft (`return-to-draft`, also the way out of 409 `Reconciliation.SnapshotChanged`); Draft or Pending →
+Cancelled. Sponsorship: Draft → Active ⇄ Suspended → Cancelled | Completed.
+
+**Error codes the screens switch on** (all with Arabic text): `Finance.InsufficientBalance`, `Finance.PeriodReconciled`,
+`Finance.SelfApproval`, `Finance.InvalidTransition`, `Finance.AlreadyReversed`, `Finance.AmountRequired`,
+`Finance.AccountRequired`, `Finance.CategoryRequired`, `Finance.KitchenOnlyOnKitchenFund`, `Finance.SeasonNotOfKitchen`,
+`Sponsorship.Overpaid`, `Sponsorship.HasCredit`, `Sponsorship.HasPendingPayments`, `Reconciliation.SnapshotChanged`,
+`Reconciliation.OpenExists`, `Reconciliation.ReasonRequired`, `Report.ExportNotPermitted`.
+
+### Documents
+
+| Document | Where | Notes |
+|---|---|---|
+| `docs/FINANCE-DEPLOY.md` | repository | The Kitchen runbook's layout: requirements (Postgres 15+, `ar_eg_icu`), backup, pre-checks (its vendor-receipt count was run against dev: 728), the seven scripts in `SchemaOrder`, post-checks (counts, no cross-schema FK, triggers, the two money checks, the vendor-receipt smoke test), the operator's notes (maker-checker, fund scope, drafts, period lock, exports), rollback |
+| `FINANCE-TABLES.md` | `D:\Freelance\Association\docs\` (outside the repository, like the Kitchen one) | One card per table (What / Why / Purpose / Uses), 15 tables in four groups |
+| `FINANCE-ERD.md` | same folder | Generated from the real `fin` schema (columns, FKs, CHECKs, partial indexes, triggers), plus the cross-module references, the invariants and their proofs |
+| `README.md` | repository | Six modules; Finance in the tree and the plan pointers |
+| `CLAUDE.md` | repository | The F1-F8 sections are kept; a consolidated «rules a later session must not break» table, the disclosed known gaps, and the module-complete line are added |
+
+### Decisions taken
+
+- **F9 changes no code and adds no migration**, so it took no dump; the F8 build is what both suites ran on.
+- **The fresh database was rebuilt twice.** The first bring-up used the catalog script, which changes the admin's password to a
+  throwaway that was not kept; that database was dropped and recreated, and the whole fresh run (rebuild, boot, users,
+  suite) became one background script that holds both passwords in one process's memory and prints neither.
+- **The suite's totals are 161, not the plan's "86 + fin":** the Kitchen chain's 86 plus fin1-fin8 = 75 (7, 10, 12, 7, 12, 9,
+  9, 9).
+- **`FINANCE-TABLES.md` and `FINANCE-ERD.md` sit next to the other module's, outside the repository**, as the plan and the run
+  prompt name them; the deploy runbook is in the repository because the Kitchen one is.
+- **Commit attribution follows the current session's line** (the model that made the commit).
+
+### Gates
+
+- Build: 0/0. `dotnet format --verify-no-changes`: exit 0 (unchanged since F8). No test projects.
+- `has-pending-model-changes`: "No changes…" for all 7 contexts (unchanged since F8).
+- `fin_balance_check.sql`: 0 rows. `fin_sponsorship_check.sql`: 0 rows (dev and fresh).
+- Resx: 84 Finance codes, none missing.
+- Secret gate: AMS_SEED_ADMIN_PASSWORD 0, JwtSettings:Key 0, AMS_ADMIN_PASSWORD 0 (counts only).
+
+Finance: F9 done on `finance`. The plan is complete: F0-F9.
