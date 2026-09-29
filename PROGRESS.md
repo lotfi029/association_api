@@ -9815,3 +9815,78 @@ PASS fin3 12 - Approvals queue lists pending documents in scope; the register fi
 - Secret grep: below.
 
 Finance: F3 done on `finance`; next = F4 (transfers and reversals).
+
+## FINANCE F4 (run locally on finance)
+
+F4 covers transfers and their reversal. Mode **LOCAL**. There is no migration.
+
+### Coverage
+
+| Item | Result |
+|---|---|
+| `POST /api/finance/transfers` | A Draft `TRF_` between two different accounts in scope: Cash→Bank, Bank→Cash, Bank→Bank or Cash→Cash. `IsInterFund` when the funds differ, with `ToFundId` set. The same account twice is a 400 `Finance.SameAccount`. Both funds are gate-checked (`EnsureFundInScopeAsync`) |
+| Edit / submit / approve / reject / cancel / reverse | The F3 paths, unchanged. `TransferRules` is the transfer's rule set (date, two accounts, in scope, active); submit reserves the source's pending outflows; `TransactionApproval` posts TransferOut on the source and TransferIn on the destination in one transaction, and needs both funds in scope |
+| Reversal of a transfer | Its approval posts the exact opposite: ReversalOut on the destination and ReversalIn on the source |
+| Reversal of an adjustment | `TransactionPostings` covers it (AdjustmentIn/Out reversed by sign). **Proved in F7**, since adjustments exist only from a reconciliation approval |
+
+### Proofs (suite runner `fin4`, dev, 7/7)
+
+```
+fin4 1: cash1 660, bank1 150, cash2 40, bank2 150
+PASS fin4 1 - All four kinds (Cash→Bank, Bank→Cash, Bank→Bank, Cash→Cash): TRF_, TransferOut + TransferIn, balances move exactly
+fin4 2: account 01a0ecc7-2398-7035-9003-ffcb7f410c07 ledger by type: 2:500.00 3:-70.00 4:-200.00
+PASS fin4 2 - Transfers are never income or expense (FR-21): the Income/Expense ledger totals of an account count only incomes and expenses
+POST /api/finance/transfers -> 400 Finance.SameAccount «التحويل يحتاج حسابين مختلفين.»
+PUT /api/finance/transactions/… -> 400 Finance.SameAccount «التحويل يحتاج حسابين مختلفين.»
+PASS fin4 3 - A transfer to the same account: 400 Finance.SameAccount; a draft transfer can be edited, not to the same account
+POST /api/finance/transactions/…/approve -> 409 Finance.InsufficientBalance «رصيد الحساب لا يكفي لهذه الحركة.»
+fin4 4: fin_balance_check.sql -> 0 rows
+PASS fin4 4 - R1: A→B with A short and B.Id < A.Id → 409 InsufficientBalance; B unchanged; no partial post
+fin4 5: statuses 200,200,200,200,200,200,200,200,200,200; 40P01 in the API log: 0 before, 0 after
+PASS fin4 5 - R10: A→B and B→A approved concurrently (5 pairs) → every approval 200, zero 40P01 in the API log
+POST …/reverse -> 409 Finance.AlreadyReversed ; POST …/reverse (of the REV_) -> 409 Finance.CannotReverseReversal ; POST …/reverse (again) -> 409 Finance.AlreadyReversed
+POST …/approve (reversal of a transfer whose destination was spent) -> 409 Finance.InsufficientBalance
+PASS fin4 6 - Transfer reversal restores both balances exactly; twice 409; a reversal of it 409; reversing a spent transfer 409
+POST /api/finance/transactions/…/approve -> 404 Finance.TransactionNotFound «الحركة المالية غير موجودة.» (a Kitchen-only approver, General → Kitchen)
+PASS fin4 7 - Inter-fund transfer (General → Kitchen): flagged, visible from the Kitchen side; a Kitchen-only approver gets 404; a Kitchen→Kitchen one it approves
+| fin4 | 7 | 7 | 0 |
+```
+- **R1:** `select '<B>'::uuid < '<A>'::uuid` returned `t`.
+  - A was funded 60 + 40, then T = 100 A→B was submitted (100 ≤ 100 − 0).
+  - The reversal of the 40 was approved (the R3 path), so A = 60.
+  - Approving T: 409 `InsufficientBalance`. A and B are unchanged (60 / 5), T has 0 ledger rows and is still pending, and
+    the balance check returns 0 rows.
+  - The engine locks every touched account in one ordered statement and applies A's negative delta before B's positive
+    one. The decorator's rollback on a failure `Result` (F0 #10) would undo B's update anyway.
+- **R10:** C and D each hold 500; five pairs of C→D 10 and D→C 10 were approved with `Promise.all`. Ten approvals, all
+  200. `40P01` occurrences in the API log: 0 before, 0 after (the log is the API's redirected console, `AMS_API_LOG`).
+  The balances returned to 500/500 and the balance check returns 0 rows.
+- **FR-21 (psql):** the ledger of account A by type is `2:500.00 3:-70.00 4:-200.00`. The income-and-expense sum
+  (types 2, 3) is `430.00`; the transfer (type 4) is not in it, and its ledger rows carry no category.
+- **Both funds in scope (proof 7):** the kitchen accountant got a per-user grant of `Finance.Transactions.Approve` and
+  logged in again (N2), which makes it a Kitchen-fund-only approver.
+  - It sees the pending General→Kitchen transfer from the destination side.
+  - Its approval returns 404 `Finance.TransactionNotFound`.
+  - It creates and approves a Kitchen→Kitchen transfer of its own (O3 default).
+
+### Decisions taken
+
+- **The adjustment-reversal proof moves to F7.** An adjustment is created only by a reconciliation approval (F7), so
+  there is nothing to reverse before then. The code path is shared (`TransactionPostings`, `TransactionApproval`).
+- **A Kitchen-fund-only approver is made with a per-user grant override** of `Transactions.Approve`, on top of the
+  kitchen accountant's AllFunds deny and Kitchen `FundAccess`. The alternative, temporarily scoping the FinanceManager,
+  would have changed a user every other runner relies on.
+- **The payment method on a transfer is informational.** D-FIN-22 speaks of income and expense, so a transfer's method
+  is not checked against the account types.
+
+### Gates
+
+- Build: 0/0. `dotnet format --verify-no-changes`: exit 0 (after `dotnet format` fixed the Write tool's LF line endings
+  on the new file; `gates.sh` now runs the fix first).
+- `has-pending-model-changes`: "No changes…" for all 7 contexts.
+- `fin_balance_check.sql`: 0 rows.
+- Resx: 53 Finance codes, none missing (F4 added none).
+- No test projects.
+- Secret grep: below.
+
+Finance: F4 done on `finance`; next = F5 (sponsorships).

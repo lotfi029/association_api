@@ -52,6 +52,10 @@ internal sealed class TransactionEndpoints : IEndpoint
             (await handler.HandleAsync(command, ct)).Match(id => Results.Created($"/api/finance/transactions/{id}", new { id }), r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Transactions.Create);
 
+        finance.MapPost("/transfers", async (CreateTransferCommand command, ICommandHandler<CreateTransferCommand, Guid> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(command, ct)).Match(id => Results.Created($"/api/finance/transactions/{id}", new { id }), r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Transactions.Create);
+
         finance.MapPut("/transactions/{id:guid}", async (Guid id, UpdateRequest r, ICommandHandler<UpdateTransactionCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new UpdateTransactionCommand(
                 id, r.Date, r.Amount, r.AccountId, r.CategoryId, r.PaymentMethod, r.SourceSupplierId, r.SourceText, r.PayeeSupplierId,

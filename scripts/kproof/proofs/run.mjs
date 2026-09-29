@@ -27,8 +27,9 @@ import fix6 from './fix6.mjs';
 import fin1 from './fin1.mjs';
 import fin2 from './fin2.mjs';
 import fin3 from './fin3.mjs';
+import fin4 from './fin4.mjs';
 
-const RUNNERS = { kw, ds, ks1, ks2, se1, se2, se3, fix1, fix2, fix4, fix5, fix6, fin1, fin2, fin3 };
+const RUNNERS = { kw, ds, ks1, ks2, se1, se2, se3, fix1, fix2, fix4, fix5, fix6, fin1, fin2, fin3, fin4 };
 const chosen = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const names = chosen.length ? chosen : Object.keys(RUNNERS);
 for (const n of names) if (!RUNNERS[n]) throw new Error(`unknown runner ${n} (known: ${Object.keys(RUNNERS).join(', ')})`);

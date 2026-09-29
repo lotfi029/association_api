@@ -14,7 +14,7 @@
 // again - a permission change only reaches the JWT on the next login.
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { api, DB, fail, log, MODE, REPO, request, sql1, today, userToken } from './lib.mjs';
 
@@ -157,6 +157,22 @@ export async function financeFixture(f, { scoped = false } = {}) {
     kitchenaccountant: await userToken(admin, users.kitchenaccountant),
   };
   return { users, tokens };
+}
+
+/** A per-user GRANT override (idempotent). The user must log in again for it to reach the token (N2). */
+export async function grantPermission(admin, user, permission) {
+  const granted = sql1(`select 1 from hr.user_permission_overrides where "UserId" = '${user.id}' and "Permission" = '${permission}' and "IsGranted" and "IsActive"`);
+  if (!granted) {
+    await api('POST', `/api/employees/${user.id}/permissions/grant`, admin,
+      { permission, reason: 'KPROOF: kitchen-fund-only approver', expiresAt: null }, [200, 204]);
+  }
+}
+
+/** Occurrences of a text in the running API's console log (AMS_API_LOG) - e.g. 40P01 for the no-deadlock proofs. */
+export function apiLogCount(text) {
+  const path = process.env.AMS_API_LOG;
+  if (!path || !existsSync(path)) fail('AMS_API_LOG is not set to the running API\'s log file');
+  return readFileSync(path, 'utf8').split(text).length - 1;
 }
 
 /** N2: deny Finance.Funds.AllFunds to the kitchen accountant (a per-user override) and give it the Kitchen fund only. */

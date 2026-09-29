@@ -3576,6 +3576,22 @@ conservative option (reject rather than allow; never lose money data). Each such
   it; Finance's attachment uses it. The 8 Hr upload cases were proved byte-identical before and after the move.
 - **Finance non-handler AMS0002 list:** `MoneyLedgerEngine` (2 per-method) and `TransactionRules.PendingOutflowAsync` (1).
 
+### F4 corrections to the plan, made while building it
+
+- **A transfer is one document, two ledger rows** (TransferOut on the source, TransferIn on the destination), posted in
+  one transaction. Its reversal posts the exact opposite. Rules: `TransferRules`, used by create, edit and submit.
+  Creating or approving a transfer needs both funds in scope; the register shows it from either side.
+- **R1/R10 proved on the real engine.**
+  - A short source whose destination's id sorts first gives 409 with no partial post.
+  - Ten concurrent opposite-direction approvals gave all 200 and zero `40P01`.
+  - Any future change to `MoneyLedgerEngine` must keep both properties: one ordered `FOR UPDATE` over every touched
+    account before any update, and negative deltas first.
+- **Adjustment reversal is proved in F7**, where adjustments first exist.
+- **A kproof Kitchen-fund-only approver** is the kitchen accountant plus a per-user `Transactions.Approve` grant
+  (`finlib.grantPermission`), logged in again afterwards.
+- **Run `dotnet format` (the fix) before `--verify-no-changes`.** The Write tool writes LF, and the repo's `.editorconfig`
+  wants CRLF in C#, so a new file otherwise fails the verify.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`
