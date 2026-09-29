@@ -96,7 +96,7 @@ internal sealed class VendorReceiptConfirmedHandler(FinanceDbContext db, IKitche
 /// <summary>
 /// F6 (D-FIN-20, N5): a vendor receipt was cancelled in Inventory. Its draft (Draft or PendingApproval) is cancelled by the
 /// system with the history reason «أُلغي إيصال الاستلام»; an Approved one is left as it is (money already moved - a person
-/// reverses it if needed) and flagged <c>NeedsReview</c>; a Rejected/Cancelled one, or none at all (a receipt confirmed
+/// reverses it if needed) and flagged <c>NeedsReview</c>, the reason appended to any earlier one (FIN-FIX-1 C4); a Rejected/Cancelled one, or none at all (a receipt confirmed
 /// before F6 - no backfill, R8), needs nothing. Takes the document's <c>FOR UPDATE</c> first (R2), so it can't interleave
 /// with an approval of the same draft. Never throws for a business reason; idempotent (a replay finds it already Cancelled).
 /// <para><b>AMS0002-exempt, per-method</b>: same reasoning as <see cref="VendorReceiptConfirmedHandler"/>.</para>
@@ -122,7 +122,8 @@ internal sealed class VendorReceiptCancelledHandler(FinanceDbContext db, TimePro
             case TransactionStatus.Draft or TransactionStatus.PendingApproval:
                 draft.Cancel(null, timeProvider.GetUtcNow().UtcDateTime, CancelReason);
                 break;
-            case TransactionStatus.Approved when !draft.NeedsReview || draft.NeedsReviewReason != ApprovedReason:
+            // FIN-FIX-1 (C4): appended to an earlier reason («بنود بلا سعر…»), never overwriting it; already there → no-op.
+            case TransactionStatus.Approved when !draft.NeedsReview || draft.NeedsReviewReason?.Contains(ApprovedReason, StringComparison.Ordinal) != true:
                 draft.FlagNeedsReview(ApprovedReason);
                 break;
             default:

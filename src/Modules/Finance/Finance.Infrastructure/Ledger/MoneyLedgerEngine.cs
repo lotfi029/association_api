@@ -57,9 +57,16 @@ internal static class MoneyLedgerEngine
     public static async Task<Result> PostAsync(
         FinanceDbContext db, IReadOnlyList<Posting> postings, Guid postedBy, DateTime nowUtc, CancellationToken ct)
     {
-        if (postings.Count == 0 || postings.Any(p => p.Amount == 0))
+        if (postings.Count == 0)
         {
-            throw new ArgumentException("A posting moves a non-zero amount.", nameof(postings));
+            throw new ArgumentException("A posting list is never empty.", nameof(postings));
+        }
+
+        // FIN-FIX-1 (C7): a zero amount is a business failure, never a 500 from the money engine (upstream guards - submit's
+        // AmountRequired, the reconciliation skipping a zero difference - make it unreachable today; this is the backstop).
+        if (postings.Any(p => p.Amount == 0))
+        {
+            return Result.Failure(TransactionErrors.AmountRequired);
         }
 
         List<(Guid AccountId, decimal Delta)> deltas = [.. postings

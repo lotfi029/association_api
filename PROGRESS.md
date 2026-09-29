@@ -10532,3 +10532,128 @@ Cancelled. Sponsorship: Draft → Active ⇄ Suspended → Cancelled | Completed
 - Secret gate: AMS_SEED_ADMIN_PASSWORD 0, JwtSettings:Key 0, AMS_ADMIN_PASSWORD 0 (counts only).
 
 Finance: F9 done on `finance`. The plan is complete: F0-F9.
+
+## FINANCE FIX-1 (run locally on finance-fix1)
+
+From `FINANCE-IMPLEMENTATION-REVIEW.md` (C1-C8) and the plan review's additions (C1b, N1, N2). The branch is from
+`origin/finance` @ `08068de`. PR #10 was already merged, and `origin/master` has the same tree, so this PR targets `master`.
+
+### Coverage
+
+| # | Change | Where | Proof |
+|---|---|---|---|
+| C1 | Suspend and Cancel move a **partly-paid** installment too, and it keeps its `PaidAmount` | `SponsorshipLedger.ParkUnpaid`, called from `SuspendSponsorshipHandler` and `CancelSponsorshipHandler` | fin9 1, 2 |
+| C1b | A payment reversed after a Suspend or a Cancel parks what it un-pays | `ParkUnpaid` at the end of `SponsorshipLedger.Unallocate` | fin9 2 (cancel half), 9 |
+| C2 | Sponsor settings are fund-scoped: `AllFunds`, or every sponsorship of the sponsor in scope; otherwise 404 `Sponsorship.NotFound` | `SponsorSettingsRules.EnsureSponsorInScopeAsync` | fin9 3 |
+| C3 | Cancelling a transfer needs both funds, which is Reject's 404 test | `CancelTransactionHandler` | fin9 4 |
+| C4 | The review reason is appended («؛ »), not overwritten; a replay does nothing | `FinancialTransaction.FlagNeedsReview`, `VendorReceiptCancelledHandler` | fin9 5 |
+| C5 | Proof only: a negative adjustment on a drained account, and an adjustment's reversal | none | fin9 6, 7 |
+| C6 | A reversal is re-dated to today at approval, after the account lock and before the period lock; its postings are rebuilt | `FinancialTransaction.RedateReversal`, `TransactionApproval` | fin9 8 |
+| C7 | `PostAsync` returns `Finance.AmountRequired` on a zero amount instead of throwing | `MoneyLedgerEngine` | reasoned (below) |
+| C8 | Commit attribution | none | no change, as the review says |
+
+### Baseline: fin9 against the unfixed code (08068de)
+
+`node scripts/kproof/proofs/run.mjs fin9`, before any C# change. The result was `| fin9 | 9 | 2 | 7 |`: proofs 6 and 7 passed (C5
+needs no code), and these failed:
+
+- 1: `got "1:1000.00,1:500.00,2:0.00", expected "1:1000.00,2:500.00,2:0.00"`. The partly-paid month 2 stayed Open.
+- 2: `got "1:1000.00,1:500.00", expected "1:1000.00,3:500.00"`
+- 3: `GET /api/finance/sponsors/{General sponsor}/settings -> 200 (expected 404 Sponsorship.NotFound)` (the kitchen-only accountant)
+- 4: `POST /api/finance/transactions/{General→Kitchen}/cancel -> 204 (expected 404 Finance.TransactionNotFound)`
+- 5: `got "أُلغي إيصال الاستلام بعد اعتماد المصروف - راجِع وعكِس إن لزم"`. The earlier «بنود بلا سعر…: 1» was overwritten.
+- 8: `POST .../approve -> 409 Finance.PeriodReconciled (expected 200)`
+- 9: `got "1:0.00,1:0.00,1:0.00", expected "1:0.00,2:0.00,2:0.00"`. With months 2-3 left Open, overdue was 2000.
+
+### After the fix (quoted from the run)
+
+```
+[fin9 1] before suspend: expected 3000, received 1500, remaining 1500, overdue 500 (1)
+         POST /suspend { fromDate: 2026-09-10 } -> 204; installments 1:1000.00,2:500.00,2:0.00
+         suspended: expected 1500, received 1500, remaining 0, overdue 0 (0)
+         resumed:   expected 3000, received 1500, remaining 1500, overdue 500 (1)
+[fin9 2] POST /cancel -> 204; installments 1:1000.00,3:500.00
+         cancelled: expected 1500, received 1500, remaining 0, overdue 0 (0)
+         payment reversed -> installments 3:0.00,3:0.00; expected 0, received 0, remaining 0
+[fin9 3] GET/PUT /sponsors/{General sponsor}/settings (kitchen accountant) -> 404 Sponsorship.NotFound «الكفالة غير موجودة.»
+         GET/PUT /sponsors/{no sponsorships}/settings (kitchen accountant) -> 404 Sponsorship.NotFound
+         GET /sponsors/{Kitchen-only}/settings -> 200 {"graceDays":7,"overpaymentPolicy":"Reject","isDefault":true}; PUT -> 204 (psql: 5 2)
+         GET /sponsors/{no sponsorships}/settings (accountant, AllFunds) -> 200
+[fin9 4] POST /transactions/{General→Kitchen}/cancel (kitchen-only approver) -> 404 Finance.TransactionNotFound; status still 2
+         POST /cancel (creator, AllFunds) -> 204; status 5
+[fin9 5] draft: true | بنود بلا سعر في إيصال الاستلام: 1 | xmin 65054
+         after the receipt cancel: true | بنود بلا سعر في إيصال الاستلام: 1؛ أُلغي إيصال الاستلام بعد اعتماد المصروف - راجِع وعكِس إن لزم | xmin 65069
+         after the inbox-deduped replay AND a replay with the inbox row deleted: identical, xmin 65069 (no write)
+[fin9 6] cash count 450 as of 2026-09-28 submitted (difference −50); the 480 income reversed -> balance 20
+         POST /reconciliations/{id}/approve -> 409 Finance.InsufficientBalance «رصيد الحساب لا يكفي لهذه الحركة.»
+         psql: reconciliation "2 | adjustment null"; Type=4 rows on the account: 0; balance 20
+[fin9 7] approve -> {"difference":-20,"adjustmentNumber":"ADJ_000011"}; adjustment dated 2026-09-28
+         reversal REV_000058 dated 2026-09-29, ledger dated 2026-09-29 -> 200; balance 500
+         expense dated −2 -> approve 409 Finance.PeriodReconciled (the period stays locked)
+[fin9 8] reversal back-dated to 2026-09-27 (simulates creation two days ago); cash count as of 2026-09-28 approved
+         approve reversal -> 200; dated 2026-09-29, ledger dated 2026-09-29; balance 500
+         a reconciliation as of TODAY, then a reversal of a today income -> 409 Finance.PeriodReconciled (the documented limit)
+[fin9 9] 3000 paid, suspended from month 2 (fully paid, stays Open); payment reversed -> 1:0.00,2:0.00,2:0.00
+         expected 1000, received 0, remaining 1000, overdue 1000 (1)
+```
+
+Every fin9 proof ends with `fin_balance_check.sql` and `fin_sponsorship_check.sql` at 0 rows.
+
+### C7, reasoned rather than proved
+
+No endpoint reaches a zero-amount posting:
+
+- submit refuses `Amount <= 0` (`Finance.AmountRequired`);
+- a reconciliation with a zero difference creates no adjustment;
+- a reversal copies an approved (so positive) amount.
+
+The change makes the engine return a failure `Result` in that case (the decorator rolls it back) rather than a 500. An empty
+postings list still throws, since that is a programming error.
+
+### Suite (dev, `AMS_KPROOF_CONFIRM=ams_modular node scripts/kproof/proofs/run.mjs`, 705 s)
+
+| Runner | kw | ds | ks1 | ks2 | se1 | se2 | se3 | fix1 | fix2 | fix4 | fix5 | fix6 | fin1 | fin2 | fin3 | fin4 | fin5 | fin6 | fin7 | fin8 | fin9 | **total** |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Passed | 13 | 11 | 8 | 6 | 5 | 5 | 4 | 9 | 5 | 5 | 7 | 8 | 7 | 10 | 12 | 7 | 12 | 9 | 9 | 9 | 9 | **170/170** |
+
+`40P01` in the API log: 0 before, 0 after. That is 161 + 9. `run.mjs` counts one result per `s.proof`, so 170 is the real
+number, as N2 asks.
+
+### Gates
+
+- Build: 0 errors, 0 warnings. `dotnet format --verify-no-changes`: exit 0.
+- `has-pending-model-changes`: "No changes…" for all 7 contexts. There is no migration.
+- Resx: 84 Finance codes, 0 missing. No new code: C2 reuses `Sponsorship.NotFound`, C3 `Finance.TransactionNotFound`, C7
+  `Finance.AmountRequired`.
+- `fin_balance_check.sql`: 0 rows. `fin_sponsorship_check.sql`: 0 rows (after fin9, and again after the full suite).
+- AMS0002: no pragma added. Finance stays at 5 suppressions. The positive control: with `ApplyFundScope` removed from
+  `EnsureSponsorInScopeAsync`, AMS0002 fired on both of its reads; the file was then restored.
+- Secret gate (staged diff, counts only): AMS_SEED_ADMIN_PASSWORD 0, JwtSettings:Key 0, AMS_ADMIN_PASSWORD 0.
+
+### Decisions taken
+
+- **C6 proof (owner decision in the planning session): the period lock stays `AsOfDate >= Date`.**
+  - A reconciliation approved as of today still blocks a reversal approved today.
+  - The review's literal proof ("reconcile as of today, then approve: 200") can therefore never pass.
+  - fin9 8 back-dates the reversal by SQL (as if created two days ago), reconciles as of yesterday, and also proves the
+    as-of-today limit (409).
+- **Cancel keeps `Suspended` in its filter.** The old code already moved a suspended sponsorship's future installments on
+  cancel (`State != Cancelled`). The review table's "every Open" would have narrowed that, so it was not followed.
+- **`ParkUnpaid` takes no `today`** (the review wrote `ParkUnpaid(state, today)`). Both branches read the sponsorship's
+  stored `SuspendedFrom` and `CancelledAtUtc`. So a later call from a payment reversal uses the same cut-off the Suspend or
+  Cancel did, not the reversal's day.
+- **Reversing a payment of a Suspended or Cancelled sponsorship is allowed.** No check refuses it (`ReverseTransaction`,
+  `TransactionApproval`), so both halves of C1b were proved and nothing was dropped.
+- **N1: no pragma.** The unscoped "total" count sits in a method that also calls `ApplyFundScope`, and the analyzer's
+  presence rule accepts it. The query was not restructured.
+- **C4's 500 cap trims the older part.** The newest reason is kept whole, because an inbox handler must never throw and the
+  newest reason is the one that needs action.
+- **C4's "no write" proof uses `xmin`, not `UpdatedAtUtc`.** `UpdatedAtUtc` stayed null on the system draft even after the
+  edit and the approval, so it could not show "unchanged".
+- **The replay proof deletes the inbox row too.** A reset `processed_utc` alone is deduplicated by the inbox and never
+  reaches the handler (fin6 3's method).
+- **Status codes as the API returns them:** cancel and PUT settings answer 204, where the review table says 200.
+- **C5 needed no code.** Both paths already behaved correctly; they are now proved (fin9 6 and 7).
+- **PR base is `master`:** PR #10 was merged before this session's PR.
+
+Finance: FIN-FIX-1 done on `finance-fix1`.
