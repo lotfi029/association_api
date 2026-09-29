@@ -3420,6 +3420,68 @@ Run locally on `kitchen-fix6` (from master @ `2a48074` - PR #8 was already merge
 - **AMS0002 (FIX-6):** no handler-class pragma. `ProductionReadinessService` gains a per-method pragma on
   `WarnLotsExpiringBeforePlanAsync` (called only from `RefreshForKitchenAsync`, for the one kitchen its caller scope-checked).
 
+## Finance module (`fin` schema)
+
+The specification is `docs/FINANCE-MODULE-PLAN.md` (D-FIN-1..24). It is executed by `docs/FINANCE-EXEC-PLAN.md`:
+owner decisions O1-O9, review corrections R1-R12, S1-S4, N1-N7 and the local notes L1-L6. There is no WPF source.
+Where the plan is silent, the rule is: the plan's default → the closest Kitchen/Inventory precedent → the most
+conservative option (reject rather than allow; never lose money data). Each such choice is recorded in PROGRESS under
+"Decisions taken".
+
+- Branch `finance` from master @ `3389e01` (PR #9 merged). One commit per session, pushed after each.
+- Run locally (Windows + `ams-modular-postgres`). The kproof suite's LOCAL mode is described in the plan's §1.
+- One correction section per session below, the same convention as K0..K10/FIX-1..6.
+
+### F0 disagreements (plan vs. code, confirmed at F0)
+
+1. **Season and kitchen readers.** `IKitchenSeasonReader.GetAsync(ids)` already exists, and `SeasonRef` already carries
+   `KitchenId` (`Kitchen.Contracts/IKitchenSeasonReader.cs:11,14`, N6). Nothing lists or searches seasons, and
+   `IKitchenDirectory` has only `GetAsync`. F6 adds a `SearchAsync` to each.
+2. **The receipt cancel event.** `CancelStockReceipt` has a Draft branch (`:50-55`) and a Confirmed branch (`:57-112`);
+   the cancel event goes in the Confirmed branch only. No other handler changes a Confirmed receipt's status (N5):
+   - `CancelPurchaseOrder` refuses while any receipt is live (`PurchaseOrders.cs:479`);
+   - close-short never touches receipts;
+   - there is no raw SQL on `StockReceipts`.
+   `StockReceived` (0 consumers) is left alone.
+3. **15 `fin` tables**, not 13 (O4 `SponsorSettings`, O9 `Settings`). `MoneyLedger.TransactionId` is nullable (the Opening
+   row has no document).
+4. **The magic-byte check.** Hr's `FileValidation` is `internal` to `Hr.Application` and reads `HrDbContext` settings. Only
+   its pure part is promoted, to `BuildingBlocks.Web.Files` (F3): the signature check and `ContentTypeFor`. Size and
+   extension limits stay settings-driven per module.
+5. **The CSV guard** is a private `Cell()` in `KitchenReportEndpoints.cs:185-200`. It is promoted in F8, and a Kitchen CSV
+   must stay byte-identical.
+6. **PartiallyPaid is derived**, not a stored installment `State`.
+7. **The supplier lookup gate** is at `SupplierEndpoints.cs:38`. `Suppliers.Infrastructure` gets a `Finance.Contracts`
+   reference, like the existing `Kitchen.Contracts` one. `SupplierType` crosses the boundary as a **string**
+   (`SupplierRef`), so "a vendor" means `SupplierType == "Vendor"`.
+8. **Deliberate changes to the plan.** The events are `VendorReceiptConfirmed`/`VendorReceiptCancelled` (O5, not
+   `KitchenPurchaseReceipt*`). D-FIN-12 defaults to `Finance.RequireDifferentApprover = false` (O3).
+9. **No `docs/adding-a-module.md`** in this repo. Kitchen is the template, with three differences:
+   - `KitchenModule` has no `SeedAsync`, so `FinanceModule.SeedAsync` copies `InventoryModule.SeedAsync` and
+     `InventorySettingsSeeder`;
+   - `InternalsVisibleTo` lives in `AssemblyInfo.cs`, not the csproj;
+   - Kitchen has no settings table, so `fin.Settings` copies Inventory's `Setting`/`InventorySettingsReader`.
+10. **S3 case: no fallback transaction anywhere.** `DomainEventDispatchDecorator` opens the transaction around every
+    command (`:45`, `:78`) and calls `RollbackAsync` on a failure `Result` (`:59-62`, `:92-95`). The engine's raw
+    updates, earlier saves and staged ledger rows therefore all undo together when a handler returns a failure.
+11. **N7: a deadlock is a 409, not a 500.** `GlobalExceptionHandler.cs:39,46,72` maps `DbUpdateConcurrencyException`,
+    23505, 40P01 and 40001 to 409; 40P01/40001 carry the code `Concurrency.Conflict`. So "no deadlock" proofs require
+    **both** the expected statuses **and** zero `40P01` in the API log.
+12. **Stale counts in scripts.**
+    - `scripts/cloud-fresh-check.sh` expected catalog 153; the real value is 161. Fixed in F0.
+    - `scripts/kproof/proofs/fix5.mjs:136,139` (catalog 161 and the role map) must move in F1, or the baseline suite
+      fails.
+    - The Kitchen permission comments still say 43 where `ExpectedCount` is 49. Left alone: stale comments, not
+      Finance's to fix.
+13. **The kproof seed scripts are cloud-only.** `seed-users.mjs` and `kproof-data.mjs` say "Linux cloud container
+    only"; on the dev database they would reset every kproof password. The finance users (L2) are therefore created by
+    `proofs/finlib.mjs`'s idempotent `financeFixture`, which logs them in through `lib.mjs` `userToken` (`:128-140`):
+    - it logs in with `kproofPassword()`, which is the `AMS_SEED_ADMIN_PASSWORD` user-secret in LOCAL mode (`:96-106`);
+    - otherwise the admin grants access (or resets) with an in-memory temporary password, and the user changes it.
+    `users.json` still lists the finance users, so a cloud seed creates them.
+14. **`KitchenStockEngine` uses `ExecuteUpdateAsync`** for its conditional decrement, not raw SQL. It has no
+    `FOR UPDATE`; that precedent is `ConfirmMealDistribution.cs:104`.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

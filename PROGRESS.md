@@ -9257,3 +9257,157 @@ W9: the fresh run is the first on a database that has only the migrations. Setup
 - AMS0002: no handler-class pragma. One per-method pragma on `ProductionReadinessService.WarnLotsExpiringBeforePlanAsync`.
 - Staged-diff secret grep: 0.
 Fix: FIX-6 done on kitchen-fix6; next = review the FIX-6 report, merge the new PR (owner), then the web chain
+
+## FINANCE F0 (run locally on finance)
+
+Step 0 and F0 are research only, with no module code. The plan is `docs/FINANCE-EXEC-PLAN.md`, saved from the approved
+local plan. Mode **LOCAL** (Windows + the `ams-modular-postgres` container). Every fact below was re-read in the code.
+
+**Branch:** `git ls-remote --heads origin finance` printed nothing, so there is no remote `finance` (L6). `finance` was
+created from `origin/master` @ `3389e01` (Merge pull request #9, `kitchen-fix6`; its tree equals `b4051c0`).
+
+### Coverage
+
+| Item | Result |
+|---|---|
+| Step 0 environment (O1, local) | .NET SDK 10.0.400. The container was Exited; `docker compose up -d`, then `pg_isready` answered "accepting connections" on the 2nd poll. User-secrets hold `AMS_SEED_ADMIN_PASSWORD`, `JwtSettings:Key` and `ConnectionStrings:DefaultConnection`. Windows User env holds `AMS_ADMIN_USER` and `AMS_ADMIN_PASSWORD` (names checked, values never printed). |
+| Dev DB at FIX-6 (L4) | The last applied migration is `20260928123113_FIX5MealCost`, which is the newest migration file. `has-pending-model-changes` is clean for all 6 contexts, so nothing needed applying. |
+| Baseline suite | 86/86 (table below) |
+| Baseline dump | `docs/finance-baseline/F0-pre.dump`, 3,065,201 bytes (git-ignored) |
+| Docs copied into `docs/` | `FINANCE-MODULE-PLAN.md`, `FINANCE-MODULE-PROMPT.md`, `FINANCE-EXEC-PLAN-REVIEW{,-2,-3}.md`, `FINANCE-LOCAL-PLAN-REVIEW.md`, `FINANCE-EXEC-PLAN.md` |
+| `.gitignore` | `docs/finance-baseline/*.dump` |
+| `cloud-fresh-check.sh` | 153 → 161 (lines 6 and 55). The real catalog has been 161 since FIX-5. |
+| CLAUDE.md | `## Finance module (fin schema)` + `### F0 disagreements` (14 items) |
+
+### Baseline suite (dev, fixture `MUMH0VKI`, 222 s)
+
+| Runner | Proofs | Passed | Failed |
+|---|---|---|---|
+| kw | 13 | 13 | 0 |
+| ds | 11 | 11 | 0 |
+| ks1 | 8 | 8 | 0 |
+| ks2 | 6 | 6 | 0 |
+| se1 | 5 | 5 | 0 |
+| se2 | 5 | 5 | 0 |
+| se3 | 4 | 4 | 0 |
+| fix1 | 9 | 9 | 0 |
+| fix2 | 5 | 5 | 0 |
+| fix4 | 5 | 5 | 0 |
+| fix5 | 7 | 7 | 0 |
+| fix6 | 8 | 8 | 0 |
+| **total** | **86** | **86** | **0** |
+
+### Plan facts, confirmed with file:line (paths under `src/`)
+
+1. **R1/S3.** `BuildingBlocks/Behaviors/DomainEventDispatchDecorator.cs:45` opens the transaction:
+   `await using IDbContextTransaction transaction = await dbContext.Database.BeginTransactionAsync(ct);`.
+   - On success (`:49-57`) it calls `dispatcher.DispatchAsync`, then `transaction.CommitAsync`, then `signal.Nudge()`.
+   - Otherwise (`:59-62`) it calls `await transaction.RollbackAsync(ct);`.
+   - The non-generic `Result` variant does the same at `:78` and `:82-95`.
+
+   **S3 case: a failure `Result` rolls back, so there is no fallback transaction** in the engine, in
+   `TransactionApproval`, or in the opening-balance handler.
+2. **N7.** `Api/GlobalExceptionHandler.cs` maps concurrency failures to 409:
+   - `:39` `ConcurrencySqlStates = ["40P01", "40001"]`;
+   - `:46` `isConcurrencyConflict = exception is DbUpdateConcurrencyException || sqlState is "23505" || isDeadlockOrSerialization;`;
+   - `:72` `_ when isConcurrencyConflict => StatusCodes.Status409Conflict`;
+   - `:82` deadlocks get the code `"Concurrency.Conflict"`.
+
+   So the R10/S2 proofs check that both requests return 200 **and** that the API log has zero `40P01`.
+3. **N5.** In `Modules/Inventory/Inventory.Application/Features/Receiving/CancelStockReceipt.cs`:
+   - the Draft branch (`:50-53`) calls `receipt.Cancel(...)`, then `SaveChangesAsync`;
+   - the Confirmed branch starts at `:57` (`if (receipt.Status != ReceiptStatus.Confirmed)`), with `receipt.Cancel(employeeId, command.Reason);` at `:110` and `SaveChangesAsync` at `:111`.
+
+   A grep for `.Cancel(` and `Status = ReceiptStatus` finds only those two calls, plus the domain setters at
+   `StockReceipt.cs:27,125,139`. The other receipt paths don't change a Confirmed receipt:
+   - `CancelPurchaseOrderHandler` returns `HasReceipts` while any receipt is not Cancelled (`PurchaseOrders.cs:479`).
+   - `ClosePurchaseOrderShortHandler` only blocks Draft receipts (`:530`).
+   - The only `ExecuteUpdateAsync` calls in Inventory are on Stock (`StockEngine.cs:50,102`).
+
+   **So there is exactly one publish site for `VendorReceiptCancelled`.**
+4. **N6.** In `Modules/Kitchen/Kitchen.Contracts/IKitchenSeasonReader.cs`:
+   - `:11` is `Task<IReadOnlyList<SeasonRef>> GetAsync(IReadOnlyCollection<Guid> seasonIds, ...)`;
+   - `:14` is `public sealed record SeasonRef(Guid Id, string Code, string NameAr, Guid KitchenId, string Status);`.
+
+   `IKitchenDirectory.cs:13` has only `GetAsync`, which returns `KitchenRef(Id, NameAr, NameEn, IsActive)`.
+5. **The receipt publish point (F6).** In `ConfirmStockReceipt.cs`:
+   - `:70-72` rejects a Money kind;
+   - `:122` `receipt.Confirm(employeeId);`;
+   - `:127` `db.Outbox().Enqueue(new StockReceived(...));`;
+   - `:131-134` the PO step;
+   - `:136` the final `SaveChangesAsync` (there is an earlier save at `:193`, inside new-batch creation).
+
+   Other receipt fields:
+   - `StockReceipt.PurchaseOrderId` is at `:47` and `SeasonId` at `:53`.
+   - `StockReceiptItem.UnitValue` is `decimal?` (18,2).
+   - The kitchen comes from `PurchaseOrderReceiving.KitchenIdAsync` (`:49-50`): the warehouse's `KitchenId`, or else `order.SourceKitchenId`.
+6. **Suppliers.** `Suppliers.Contracts/Suppliers/ISupplierDirectory.cs`:
+   - `:12` `GetAsync(ids)`;
+   - `:21` `SupplierRef(Guid Id, string NameAr, string? NameEn, string SupplierType, bool IsActive)`.
+
+   The enum at `Suppliers.Domain/Enums/SupplierType.cs:5-12` is internal: Vendor=1, DonorIndividual=2,
+   DonorOrganisation=3, Government=4, Other=5. The lookup gate is at
+   `Suppliers.Infrastructure/Endpoints/SupplierEndpoints.cs:38`:
+   `.RequireAnyPermission(SuppliersPermissions.Suppliers.View, KitchenPermissions.Store.View);`.
+7. **Other contracts.**
+   - `IBeneficiaryDirectory.cs:12` `GetAsync`, and `:26` `SearchAsync(string? search, int take, bool activeOnly, ...)`.
+   - `IEmployeeDirectory.cs:36,45,49,54`: `GetAsync`, `SearchAsync`, `GetProfilesAsync`, `GetIdsInDepartmentsAsync`.
+8. **Hr file checks.** `Hr.Application/Features/Employees/FileValidation.cs:29` is `internal static class FileValidation`.
+   - The signature check is the private `MatchesSignature` (`:88-95`), covering PDF `%PDF-`, JPEG `FF D8 FF` and the 8-byte PNG signature.
+   - `ContentTypeFor` is at `:80`.
+   - The limits come from `HrDbContext` settings (`:33`, `:54`).
+9. **CSV guard.** `Kitchen.Infrastructure/Endpoints/KitchenReportEndpoints.cs:185-200`, `private static string Cell(object? value)`:
+   - `:194` prefixes an apostrophe when a string value starts with `=`, `+`, `-`, `@`, a tab or a carriage return;
+   - `:199` quotes any cell that contains a comma, a quote or a line break.
+10. **Template facts.**
+    - `KitchenModule.cs:25-51` has no `SeedAsync`; `InventoryModule.cs:65-69` has one.
+    - `InternalsVisibleTo` is in `Kitchen.Domain/AssemblyInfo.cs:6-7` and `Kitchen.Infrastructure/AssemblyInfo.cs:6`.
+    - The analyzer `ProjectReference` is at `Kitchen.Application.csproj:27` and `Kitchen.Infrastructure.csproj:22`.
+    - `xmin` is set per configuration: `builder.Property<uint>("xmin").IsRowVersion();`.
+    - The ledger trigger block is `InitialKit.cs:1076-1097`; the collation (`CREATE COLLATION IF NOT EXISTS public.ar_eg_icu`) is at `:20-21`.
+    - `DocumentNumbering.cs:15-31` does `nextval` inside the current transaction.
+    - AMS0002 `ScopedSetTypeNames` is at `Ams.Analyzers/ScopeAnalyzer.cs:106-114`, and the gates at `:128-137`. No Finance type name exists anywhere yet.
+11. **Permissions and seeding.**
+    - Catalog 161 = Hr 38 + Inventory 57 + Kitchen 49 + Suppliers 8 + Beneficiaries 9.
+    - `PermissionRegistry.cs:22` throws on an `ExpectedCount` mismatch.
+    - `HrModule.cs:121-128` seeder order: Lookup, Role, RoleClaim, InventoryRole, KitchenRole, Admin, Settings.
+    - `RoleClaimSeeder.cs:36` grants Admin `registry.All` on every boot. `:79-94` throws on a missing role or an unknown permission.
+    - Seed markers are `hr.settings` rows (`KitchenRoleSeeder.cs:30-38`).
+    - Module seed order follows `Api/Program.cs:25-32`, with Hr first.
+12. **Settings pattern.**
+    - `InventorySettingsEndpoints.cs:27` `.RequirePermission(BorrowedSettingsPermissions.View)` and `:34` `.RequirePermission(BorrowedSettingsPermissions.Update)`, i.e. `"Settings.View"` / `"Settings.Update"`.
+    - `InventorySettingsReader.cs:27` provides culture-invariant `GetBool`/`GetDecimal`/`GetInt`/`GetEnumAsync`.
+    - `Setting.cs:25` is `IAuditable`, keyed by a string.
+13. **Deny override.** `Hr.Infrastructure/Endpoints/PermissionEndpoints.cs:73-79`:
+    `POST /api/employees/{employeeId:guid}/permissions/deny`, body `(Permission, Reason, ExpiresAt?)`, gated
+    `HR.Employees.AssignPermissions`.
+14. **L2: how a kproof user gets a password locally.** In `scripts/kproof/proofs/lib.mjs`:
+    - `:96-106` `kproofPassword()`: in LOCAL mode it reads `AMS_SEED_ADMIN_PASSWORD` from `dotnet user-secrets list --json` into memory.
+    - `:128-140` `userToken(admin, user)`: logs in with that password. If that fails, the admin calls
+      `POST /api/employees/{id}/access/grant {initialPassword: temp}` (no system access yet) or
+      `/password-reset {newPassword: temp}`, then the user logs in and calls `/api/auth/change-password` to set the
+      kproof password.
+    - Nothing is written or printed. `financeFixture` (F1) uses exactly this.
+15. **Hard-coded counts (for F1, L3).**
+    - `scripts/kproof/proofs/fix5.mjs:136` (catalog 161) and `:139` (the role map);
+    - `scripts/cloud-verify.sh:7,17,19` (161 / Admin 161);
+    - `scripts/cloud-fresh-check.sh:6,55` (fixed to 161 now).
+
+### Decisions taken
+
+- **The finance kproof users (L2)** are created by `financeFixture` in `proofs/finlib.mjs`, both locally and in the
+  cloud. It finds each user by national id/email first, creates it only if missing, assigns the role only if not held,
+  and logs in through `userToken`. The alternative was to run `seed-users.mjs` on dev. It was rejected because it
+  resets every existing kproof user's password to `AMS_TEST_PASSWORD`.
+- **The dump location** follows the Finance plan (`docs/finance-baseline/`), not the FIX-n habit
+  (`D:\Freelance\Association\backups\`).
+
+### Gates
+
+- Build: 0 warnings, 0 errors.
+- `dotnet format --verify-no-changes`: exit 0.
+- No test projects.
+- `has-pending-model-changes`: "No changes have been made to the model since the last migration." for all 6 contexts.
+- Staged-diff secret grep: 0 (`AMS_SEED_ADMIN_PASSWORD` 0, `JwtSettings:Key` 0, `AMS_ADMIN_PASSWORD` 0).
+
+Finance: F0 done on `finance`; next = F1 (schema, wiring, permissions, roles).
