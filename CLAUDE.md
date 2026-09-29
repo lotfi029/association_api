@@ -3420,6 +3420,305 @@ Run locally on `kitchen-fix6` (from master @ `2a48074` - PR #8 was already merge
 - **AMS0002 (FIX-6):** no handler-class pragma. `ProductionReadinessService` gains a per-method pragma on
   `WarnLotsExpiringBeforePlanAsync` (called only from `RefreshForKitchenAsync`, for the one kitchen its caller scope-checked).
 
+## Finance module (`fin` schema)
+
+The specification is `docs/FINANCE-MODULE-PLAN.md` (D-FIN-1..24). It is executed by `docs/FINANCE-EXEC-PLAN.md`:
+owner decisions O1-O9, review corrections R1-R12, S1-S4, N1-N7 and the local notes L1-L6. There is no WPF source.
+Where the plan is silent, the rule is: the plan's default → the closest Kitchen/Inventory precedent → the most
+conservative option (reject rather than allow; never lose money data). Each such choice is recorded in PROGRESS under
+"Decisions taken".
+
+- Branch `finance` from master @ `3389e01` (PR #9 merged). One commit per session, pushed after each.
+- Run locally (Windows + `ams-modular-postgres`). The kproof suite's LOCAL mode is described in the plan's §1.
+- One correction section per session below, the same convention as K0..K10/FIX-1..6.
+
+### F0 disagreements (plan vs. code, confirmed at F0)
+
+1. **Season and kitchen readers.** `IKitchenSeasonReader.GetAsync(ids)` already exists, and `SeasonRef` already carries
+   `KitchenId` (`Kitchen.Contracts/IKitchenSeasonReader.cs:11,14`, N6). Nothing lists or searches seasons, and
+   `IKitchenDirectory` has only `GetAsync`. F6 adds a `SearchAsync` to each.
+2. **The receipt cancel event.** `CancelStockReceipt` has a Draft branch (`:50-55`) and a Confirmed branch (`:57-112`);
+   the cancel event goes in the Confirmed branch only. No other handler changes a Confirmed receipt's status (N5):
+   - `CancelPurchaseOrder` refuses while any receipt is live (`PurchaseOrders.cs:479`);
+   - close-short never touches receipts;
+   - there is no raw SQL on `StockReceipts`.
+   `StockReceived` (0 consumers) is left alone.
+3. **15 `fin` tables**, not 13 (O4 `SponsorSettings`, O9 `Settings`). `MoneyLedger.TransactionId` is nullable (the Opening
+   row has no document).
+4. **The magic-byte check.** Hr's `FileValidation` is `internal` to `Hr.Application` and reads `HrDbContext` settings. Only
+   its pure part is promoted, to `BuildingBlocks.Web.Files` (F3): the signature check and `ContentTypeFor`. Size and
+   extension limits stay settings-driven per module.
+5. **The CSV guard** is a private `Cell()` in `KitchenReportEndpoints.cs:185-200`. It is promoted in F8, and a Kitchen CSV
+   must stay byte-identical.
+6. **PartiallyPaid is derived**, not a stored installment `State`.
+7. **The supplier lookup gate** is at `SupplierEndpoints.cs:38`. `Suppliers.Infrastructure` gets a `Finance.Contracts`
+   reference, like the existing `Kitchen.Contracts` one. `SupplierType` crosses the boundary as a **string**
+   (`SupplierRef`), so "a vendor" means `SupplierType == "Vendor"`.
+8. **Deliberate changes to the plan.** The events are `VendorReceiptConfirmed`/`VendorReceiptCancelled` (O5, not
+   `KitchenPurchaseReceipt*`). D-FIN-12 defaults to `Finance.RequireDifferentApprover = false` (O3).
+9. **No `docs/adding-a-module.md`** in this repo. Kitchen is the template, with three differences:
+   - `KitchenModule` has no `SeedAsync`, so `FinanceModule.SeedAsync` copies `InventoryModule.SeedAsync` and
+     `InventorySettingsSeeder`;
+   - `InternalsVisibleTo` lives in `AssemblyInfo.cs`, not the csproj;
+   - Kitchen has no settings table, so `fin.Settings` copies Inventory's `Setting`/`InventorySettingsReader`.
+10. **S3 case: no fallback transaction anywhere.** `DomainEventDispatchDecorator` opens the transaction around every
+    command (`:45`, `:78`) and calls `RollbackAsync` on a failure `Result` (`:59-62`, `:92-95`). The engine's raw
+    updates, earlier saves and staged ledger rows therefore all undo together when a handler returns a failure.
+11. **N7: a deadlock is a 409, not a 500.** `GlobalExceptionHandler.cs:39,46,72` maps `DbUpdateConcurrencyException`,
+    23505, 40P01 and 40001 to 409; 40P01/40001 carry the code `Concurrency.Conflict`. So "no deadlock" proofs require
+    **both** the expected statuses **and** zero `40P01` in the API log.
+12. **Stale counts in scripts.**
+    - `scripts/cloud-fresh-check.sh` expected catalog 153; the real value is 161. Fixed in F0.
+    - `scripts/kproof/proofs/fix5.mjs:136,139` (catalog 161 and the role map) must move in F1, or the baseline suite
+      fails.
+    - The Kitchen permission comments still say 43 where `ExpectedCount` is 49. Left alone: stale comments, not
+      Finance's to fix.
+13. **The kproof seed scripts are cloud-only.** `seed-users.mjs` and `kproof-data.mjs` say "Linux cloud container
+    only"; on the dev database they would reset every kproof password. The finance users (L2) are therefore created by
+    `proofs/finlib.mjs`'s idempotent `financeFixture`, which logs them in through `lib.mjs` `userToken` (`:128-140`):
+    - it logs in with `kproofPassword()`, which is the `AMS_SEED_ADMIN_PASSWORD` user-secret in LOCAL mode (`:96-106`);
+    - otherwise the admin grants access (or resets) with an in-memory temporary password, and the user changes it.
+    `users.json` still lists the finance users, so a cloud seed creates them.
+14. **`KitchenStockEngine` uses `ExecuteUpdateAsync`** for its conditional decrement, not raw SQL. It has no
+    `FOR UPDATE`; that precedent is `ConfirmMealDistribution.cs:104`.
+
+### F1 corrections to the plan, made while building it
+
+- **15 `fin` tables.** They are the plan's 13, plus `Settings` (O9) and `SponsorSettings` (O4). One migration,
+  `InitialFin`, creates them, along with:
+  - 8 sequences: `fac`, `inc`, `exp`, `trf`, `adj`, `rev`, `spn`, `rec`;
+  - the insert-only trigger set on `MoneyLedger` and `TransactionStatusHistory`: row trigger + no-truncate statement
+    trigger + `REVOKE`.
+- **The provider skips `xmin` in `CREATE TABLE`**, the same as INV-FIX-5 found for `ALTER TABLE`, so a new table's `xmin`
+  needs no hand edit.
+- **Columns added to plan §1 (additive):**
+  - `FinancialTransactions`: `FundKind` (so the kitchen CHECK is a database rule), `AttachmentFileName`,
+    `AttachmentContentType`, `ReversalReason`.
+  - `Sponsorships`: `SuspendedFrom`, `ActivatedBy`/`ActivatedAtUtc`, `CompleteReason`.
+  - `Reconciliations`: `FundId` (a copy of the account's fund, for fund scope), plus the submit/cancel audit columns.
+  - `SponsorshipAllocations`: `SponsorshipId` (a credit row has no installment).
+- **The system categories are keyed by an immutable `Code`**, never by Arabic name. The codes are `SPONSOR`,
+  `KITCHEN-PURCH`, `STORE-PURCH`, `RECON-IN` and `RECON-OUT` (`TransactionCategory.SystemCodes`).
+  - A system category cannot be deactivated, like a system fund.
+  - The name is unique per direction, because «فروق تسوية» exists twice.
+- **A system Draft may lack its category as well as its account** (`CK_FinancialTransactions_Shape`): R9 records the
+  vendor-receipt draft even when the category is missing.
+- **`MoneyLedgerEntry`/`TransactionStatusHistory` are plain classes, not `Entity`**: nothing updates them, and neither has
+  an `IsActive`.
+- **The status trail is one domain event, `TransactionStatusChanged`, with one writer (`TransactionStatusHistoryHandler`)**.
+  This is the Kitchen `ProductionOrderStatusHistory` shape. Every status change goes through a `FinancialTransaction`
+  method, never a property set, so it works the same from a command and from an inbox handler.
+- **Proving the ledger's TRUNCATE trigger needs `TRUNCATE … CASCADE`.** `ReconciliationItems` references `MoneyLedger`, so
+  a plain TRUNCATE is refused by the foreign-key check before the trigger runs; it is refused either way.
+- **A kproof employee gets system access before its role.** `POST /employees/{id}/roles` returns 409
+  `Employee.AccessNotGranted` otherwise. `finlib.mjs ensureUser` follows `seed-users.mjs`'s order.
+
+### F2 corrections to the plan, made while building it
+
+- **The money rules (standing, every later session):**
+  - **One writer.** `MoneyLedgerEngine` (`Finance.Infrastructure/Ledger`) is the only writer of
+    `FinancialAccounts.Balance` and of `MoneyLedger` rows. `LockAccountsAsync` takes one ordered `FOR UPDATE` over every
+    touched account. `PostAsync` re-locks, then applies the conditional updates, negative deltas first. On 0 rows it
+    returns `Finance.AccountInactive` or `Finance.InsufficientBalance` (R5), then stages the ledger rows. It has no
+    transaction of its own (S3: the command decorator's transaction rolls back on a failure `Result`).
+  - **R6: never modify a tracked `FinancialAccount` after calling the engine in the same handler.** The raw update moves
+    the row's `xmin`, so any account edit is saved before the post.
+  - **S2: one global lock order, everywhere: document row → sponsorship installments → accounts.** The engine is always
+    last.
+  - **R11: every "today" is `OrganizationCalendar.Today(timeProvider)`**, never the UTC date. This covers the
+    future-date check, overdue, the reversal date and due-to-date.
+- **Fund scope, one place.** `IFundContext` (`AccessibleFundIds`, `HasAllFunds`, `CanAccess`), `ApplyFundScope` (one
+  overload per set; a transfer is visible from either side), and `FundScopeGuard.EnsureFundInScopeAsync` (404). AMS0002
+  watches `FinancialAccount`, `FinancialTransaction`, `MoneyLedgerEntry`, `Sponsorship` and `Reconciliation`. Its gates
+  are `ApplyFundScope`/`EnsureFundInScopeAsync`, with a positive control run.
+- **Finance's AMS0002 lists.**
+  - Handler-class pragmas: **0/8**.
+  - Non-handler-helper list (closed, named): `MoneyLedgerEngine`, two per-method pragmas (`LockAccountsAsync`,
+    `PostAsync`). Every caller has already checked the fund scope of the document or account it posts.
+- **Wider than the plan, deliberately:**
+  - A fund with active accounts cannot be deactivated (`Finance.FundNotEmpty`).
+  - An account's fund is locked by any ledger row, document or reconciliation (`Finance.AccountFundLocked`).
+  - The opening date changes only with no ledger row; the opening balance only while every ledger row is an Opening one
+    (a delta row).
+- **Settings (O9) under `/api/finance/settings`, borrowed `Settings.View`/`Update`.** Values are validated per key and
+  stored invariant. Attachment extensions are limited to the four types the magic-byte check knows.
+- **A resx gate for every session:** every `Error.X("Finance…"` literal code must be in both resx files. `resx-add`
+  inserts entries from a UTF-8 JSON file, never from a shell argument (the H4 Arabic rule).
+- **Restart the API after a resx change.** An API started with `--no-build` before the edit returns the English
+  `Error.Description` for a new code; that is the fallback, not a missing translation.
+- **`/api/auth/login` allows 10 requests a minute** (`Api/DI.cs:128`). A kproof run that logs in more users waits 61 s,
+  which is expected and not a failure.
+
+### F3 corrections to the plan, made while building it
+
+- **One approval path, `TransactionApproval.ApproveAsync`**, for every document type. The order is: document
+  `FOR UPDATE` → scope (both funds of a transfer) 404 → status 409 → O3 self-approval 409 → account `FOR UPDATE` →
+  active account/fund 409 → period lock 409 → engine → status. A new document the caller already owns skips the first
+  lock (N3). F5 inserts the installment lock between self-approval and the account lock (S2).
+- **The document lock (R2) is `TransactionLock.LockAsync`**: `SqlQuery<Guid> … FOR UPDATE`, then a normal tracked read.
+  It must be the first read of the document in any action that changes it. Reading the entity earlier would hand back a
+  stale tracked instance (the Kitchen R10 lesson).
+- **One place turns a document into ledger movements: `TransactionPostings`.** It covers every type, including a reversal
+  as the exact opposite of its original. The approval, the submit reservation (`OutflowFrom`) and the reports use it.
+- **The reservation (`TransactionRules.PendingOutflowAsync`) is org-wide on one account.** A pending reversal from another
+  fund still counts. That is the reason for a per-method AMS0002 pragma; the non-handler list grows by this method.
+  **R3: creating a reversal never checks it.**
+- **Rules at create/edit as well as submit.** `TransactionRules.CheckIncomeOrExpenseAsync` is the one rule set: date →
+  account → category (direction, fund fit, reserved) → payment method (D-FIN-22) → kitchen/season (the season must belong
+  to the kitchen, F6's check enforced from F3) → source/payee existence.
+- **Reserved categories:** SPONSOR and RECON-IN/OUT are refused on a user income/expense (409 `Finance.CategoryReserved`).
+- **The reversal unique index counts live reversals only** (`Status NOT IN (4, 5)`, migration `F3LiveReversalIndex`), so a
+  rejected or cancelled reversal request does not block a new one.
+- **Money writes name their fund gate.** A create handler calls `FundScopeGuard.EnsureFundInScopeAsync` on the new
+  document's fund explicitly, even after `TransactionRules` resolved the account through `ApplyFundScope`. AMS0002
+  checks per method, and the explicit gate is the honest way to satisfy it.
+- **`FileSignatures` (`BuildingBlocks.Web.Files`) is the one magic-byte check** (R12). Hr's `FileValidation` delegates to
+  it; Finance's attachment uses it. The 8 Hr upload cases were proved byte-identical before and after the move.
+- **Finance non-handler AMS0002 list:** `MoneyLedgerEngine` (2 per-method) and `TransactionRules.PendingOutflowAsync` (1).
+
+### F4 corrections to the plan, made while building it
+
+- **A transfer is one document, two ledger rows** (TransferOut on the source, TransferIn on the destination), posted in
+  one transaction. Its reversal posts the exact opposite. Rules: `TransferRules`, used by create, edit and submit.
+  Creating or approving a transfer needs both funds in scope; the register shows it from either side.
+- **R1/R10 proved on the real engine.**
+  - A short source whose destination's id sorts first gives 409 with no partial post.
+  - Ten concurrent opposite-direction approvals gave all 200 and zero `40P01`.
+  - Any future change to `MoneyLedgerEngine` must keep both properties: one ordered `FOR UPDATE` over every touched
+    account before any update, and negative deltas first.
+- **Adjustment reversal is proved in F7**, where adjustments first exist.
+- **A kproof Kitchen-fund-only approver** is the kitchen accountant plus a per-user `Transactions.Approve` grant
+  (`finlib.grantPermission`), logged in again afterwards.
+- **Run `dotnet format` (the fix) before `--verify-no-changes`.** The Write tool writes LF, and the repo's `.editorconfig`
+  wants CRLF in C#, so a new file otherwise fails the verify.
+
+### F5 corrections to the plan, made while building it
+
+- **S2 is one level longer: document row → the sponsorship row → its installments → accounts.**
+  - A payment approval can auto-complete, which updates the sponsorship row.
+  - Amend, Resume, Suspend, Cancel and Complete all start at the sponsorship row, through `SponsorshipLedger.LockAsync`:
+    sponsorship `FOR UPDATE`, then installments `FOR UPDATE` by id, then the reads.
+  - Every path takes the same order; proof `fin5 11` is the S2 race.
+- **One place for the sponsorship money: `SponsorshipLedger`.** It covers `PlanPayment` (FIFO, Overpaid under Reject,
+  credit under Credit), `ApplyPayment`, `Unallocate` (the payment's reversal) and `ApplyCredit` (Amend and Resume). A
+  consumed credit row is reversed with a null `ReversedByTransactionId`, and its parts are re-inserted under the same
+  payment id. That keeps "each payment's live rows = its amount" true, and `fin_sponsorship_check.sql` proves it.
+- **One place for the totals: `SponsorshipTotalsCalculator`** (Domain; named apart from the contract record
+  `SponsorshipTotals`). Expected counts open installments, plus the paid part of the others (O6), so
+  `Remaining = Expected − Received` never goes negative.
+- **R7 default in force:**
+  - credit stays («رصيد دائن»); no refund;
+  - Complete is refused with credit or unpaid installments unless `waiveRemaining`;
+  - no auto-complete while credit remains;
+  - Credit → Reject keeps existing credit.
+- **The schedule is always computed from the anchor** (`SponsorshipScheduleBuilder.StartOf`). An Amend that moves the end
+  date re-derives every period end and reopens periods an earlier shortening cancelled.
+- **Wider than the plan:** every period expects the full amount (no pro-rating); due date = period start; Suspend and
+  Cancel touch only fully unpaid installments.
+
+### F6 corrections to the plan, made while building it
+
+- **The vendor-receipt events are `VendorReceiptConfirmed` / `VendorReceiptCancelled` in `Finance.Contracts.Events`**
+  (declared by the consumer). **Never rename them, move their namespace or assembly, or remove a property** - the outbox
+  stores the assembly-qualified name (K0). Only adding a nullable property is safe.
+- **One publisher: `Inventory.Application/Features/Receiving/VendorReceiptEvents`**, called just before the final save of
+  `ConfirmStockReceiptHandler` and of the Confirmed branch of `CancelStockReceiptHandler` (the only path that changes a
+  confirmed receipt, N5). Vendor suppliers only. Kitchen = warehouse `KitchenId` ?? PO `SourceKitchenId`; season = receipt ??
+  PO, only with a kitchen. It adds an outbox row and changes nothing else - the confirm response and stock rows were
+  proved identical before and after (normalised diff). A new path that confirms or un-confirms a receipt must call it too.
+- **The Finance handlers (`Finance.Infrastructure/IntegrationEvents/VendorReceiptHandlers.cs`) never throw for a business
+  reason** and are idempotent twice over: the inbox dedupes the event id, and an existing `SourceReceiptId` makes a replay a
+  no-op (proved: reset `processed_utc`, then also delete the inbox row - still one draft). Anything wrong (inactive fund,
+  missing category, foreign season, unvalued lines, total above the maximum) records the draft with `NeedsReview`.
+  A foreign season is dropped from the draft, a missing category left empty, never guessed.
+- **A cancelled receipt never reverses money**: Draft/PendingApproval → Cancelled by the system (history «أُلغي إيصال
+  الاستلام», null employee); Approved → `NeedsReview` only. The cancel handler's `FOR UPDATE` is inline (the
+  `TransactionLock` statement) because inbox handlers can't reach Application.
+- **Submit checks `AmountRequired` first**, so a «بلا سعر» draft says "set the amount" before "pick an account".
+- **Contracts growth:** `IKitchenDirectory.SearchAsync(search, take, activeOnly)` and
+  `IKitchenSeasonReader.SearchAsync(kitchenId?, search, take)` (every status). Finance pickers
+  `/api/finance/lookups/{beneficiaries,kitchens,seasons}` (ids-mode resolves inactive rows). `/api/suppliers/lookup` also
+  admits `Finance.Transactions.Create` and `Finance.Sponsorships.View`; `/api/suppliers` stays `Suppliers.View` only.
+- **Project references added:** `Inventory.Application` → `Finance.Contracts`; `Finance.Infrastructure` →
+  `Kitchen.Contracts`; `Suppliers.Infrastructure` → `Finance.Contracts`. All Contracts-only.
+- **AMS0002 (F6):** no handler-class pragma. Finance non-handler list + `VendorReceiptConfirmedHandler.HandleAsync`,
+  `VendorReceiptCancelledHandler.HandleAsync` (system inbox reactions). Inventory non-handler list +
+  `VendorReceiptEvents.ConfirmedAsync` (its callers passed the receipt's warehouse guard; the only watched read is that
+  receipt's own PO). Kitchen non-handler list + `KitchenSeasonReader.SearchAsync` (Finance's season picker; Finance holds
+  no kitchen scope, only ids and names leave).
+- **A 201-id query string is refused by Kestrel with 414 before any validator runs** - an ids-cap validator can't be proved
+  over HTTP GET; it stays as defence.
+
+### F7 corrections to the plan, made while building it
+
+- **One place computes a reconciliation's figures: `ReconciliationSnapshot.ComputeAsync`** (the detail preview, submit's
+  snapshot and approve's O7 re-check). System = Σ ledger ≤ as-of; bank outstanding = the non-Opening rows ≤ as-of that no
+  reconciliation has cleared; cash difference = counted − system; bank = statement − (system − in + out).
+- **Approve order (S1/N3):** reconciliation `FOR UPDATE` → `EnsureFundInScopeAsync` → status → O3 → account `FOR UPDATE`
+  (always, even for a zero difference) → O7 re-compute (409 `SnapshotChanged`) → the adjustment through
+  `TransactionApproval` as an owned document → Approved. Proved both ways in the S1 race: never both 200.
+- **O7 recovery is `POST /{id}/return-to-draft`, then submit.** A failed approve rolls back (S3); never try to write the
+  status change from an isolated scope - it would wait on the row lock the failing transaction holds.
+- **The reason is checked at submit** (400 `ReasonRequired`) as well as approve.
+- **Rules added:** the kind matches the account type (409 `KindMismatch`); a new reconciliation's as-of is after the
+  account's last approved one (409 `BeforeLastReconciled`), so its adjustment never lands in a locked period; Opening
+  rows are never bank candidates.
+- **The adjustment is created by the preparer, approved by the approver**, dated the as-of date, `RECON-IN`/`RECON-OUT`.
+  Its reversal is dated today, so the period lock never blocks it (proved; this also closes F4's adjustment-reversal
+  deferral).
+- **AMS0002 (F7):** no pragma. A handler that adds a money document names `EnsureFundInScopeAsync` itself even when a
+  helper did the scoped read (the analyzer caught `ApproveReconciliationHandler`).
+
+### F8 corrections to the plan, made while building it
+
+- **One CSV cell rule: `BuildingBlocks.Web.Csv.CsvFormat`** (promoted from Kitchen's `Cell`; Kitchen delegates to it; its
+  R1 CSV was proved byte-identical, 28 files). A new CSV anywhere uses `CsvFormat.Cell`/`Row`/`File` - never its own
+  quoting or formula guard.
+- **Finance report export:** `?format=csv`, `Finance.Reports.Export` checked in the endpoint before the query (403
+  `Report.ExportNotPermitted`, the code shared with Inventory/Kitchen); other formats 400.
+- **One place for per-account movement: `LedgerMath.MovementsAsync`** (opening, in, out, closing, rows - one command). One
+  place for overdue installments: `OverdueInstallments.LoadAsync` (report and dashboard). Sponsorship figures only through
+  `SponsorshipReadModel`.
+- **The identities, proved against psql:** fund statement opening + new-account openings + income − expense + tin − tout
+  + adj ± + rev ± = closing = Σ ledger ≤ to; the account statement's last running balance = closing; income & expense
+  totals = the fund statement's; the Kitchen report = the Kitchen-fund statement. Keep them true when changing a report.
+- **Set-based:** every report is a fixed number of commands whatever the row count (measured: 4-22 per call including the
+  auth baseline). Never add a per-row query to a report.
+
+### Finance: the rules a later session must not break (F9 consolidation)
+
+The F1-F8 sections above give the reasoning; this is the short list, one line each, with the proof that guards it.
+
+| Rule | Where it lives | Guarded by |
+|---|---|---|
+| `Balance` changes only in `MoneyLedgerEngine.PostAsync` (conditional `UPDATE`, negative deltas first, accounts locked in Id order) | `Finance.Infrastructure/Ledger` | `fin_balance_check.sql` (0 rows), fin3 R3, fin4 R1/R10 |
+| Never modify a tracked `FinancialAccount` after the engine ran in the same handler (R6) | every handler | code review; the engine's `xmin` |
+| **Global lock order: document → sponsorship row → installments → accounts** (S2); a reconciliation takes reconciliation row → account | `TransactionApproval`, `SponsorshipLedger`, `ApproveReconciliationHandler` | fin4 R10, fin5 S2, fin7 S1 (zero `40P01`) |
+| A document becomes ledger rows in one place, `TransactionPostings.For`; one approval path, `TransactionApproval.ApproveAsync` | `Finance.Application/Features/Transactions` | fin3, fin4, fin7 |
+| A failed approve rolls back everything (S3: no fallback transaction); a failure-path write needs its own command (return-to-draft), never an isolated scope | `DomainEventDispatchDecorator` | fin7 O7 |
+| Reversal is the only undo of approved money, once per document, dated **today** (R11); the period lock never blocks it | `ReverseTransactionHandler`, `TransactionApproval` | fin3, fin7 |
+| Every "today" is `OrganizationCalendar.Today(timeProvider)` (R11) | all Finance handlers | code review |
+| Sponsorship figures come only from `SponsorshipTotalsCalculator` / `SponsorshipReadModel`; installment/allocation writes only through `SponsorshipLedger` | `Finance.Application/Features/Sponsorships` | `fin_sponsorship_check.sql`, fin5 |
+| Reconciliation figures come only from `ReconciliationSnapshot.ComputeAsync` | `Finance.Application/Features/Reconciliations` | fin7 |
+| Fund scope: `ApplyFundScope` on every read of a watched set, `EnsureFundInScopeAsync` named in every money-writing handler; out of scope is 404 | `Finance.Infrastructure/Access` | AMS0002 (positive control run at F2), fin2, fin5, fin7, fin8 |
+| A handler for an inbox event never throws for a business reason (the outbox retries a thrown handler forever); it flags `NeedsReview` | `Finance.Infrastructure/IntegrationEvents` | fin6 |
+| `VendorReceiptConfirmed`/`VendorReceiptCancelled` are never renamed, moved or shrunk once shipped | `Finance.Contracts/Events` | outbox `Type.GetType` (K0) |
+| Every CSV cell goes through `CsvFormat.Cell` (formula guard); every export is checked against `Finance.Reports.Export` before the query | `BuildingBlocks.Web.Csv`, `FinanceReportEndpoints` | fin8, the Kitchen byte-identical diff |
+| Every new fixed-text `Error.Code` gets an entry in both resx files; validator messages are Arabic | `ErrorMessages{,.en}.resx` | `resx-check` (84 codes, 0 missing) |
+
+**Known gaps, disclosed rather than closed** (each also in PROGRESS under its session):
+- **No backfill** of vendor receipts confirmed before F6 (R8); the deploy runbook records the count.
+- **No refund of sponsorship credit** in v1 (R7 default): a credit is applied by Amend or Resume, or waived at Complete.
+- **A back-dated expense can make an old "as of" balance negative** - the enforced check is the current balance (accepted
+  limitation, plan §6); the reconciliation period lock stops back-dating into reconciled periods.
+- **A negative reconciliation adjustment on a short account** returns `Finance.InsufficientBalance` through the same
+  conditional update (proved in F3/F4); it was reasoned, not re-proved, in F7.
+- **The audit `Module` column is `fin`** for every Finance row; nothing queries it across modules.
+- **`ProductionOrderId` on an expense is stored, not consumed:** no Kitchen event creates a Finance draft for a production
+  order yet (the plan's scope was vendor receipts only).
+
+**The Finance module plan is complete as of F9: F0-F9, 10 sessions, one commit each on branch `finance`.**
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

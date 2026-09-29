@@ -378,3 +378,7 @@ docs/split-baseline/*.dump
 # kitchen (K0 onward): pg_dump snapshots of the dev database, taken before every migrating
 # session per KITCHEN-MODULE-PLAN.md's hygiene rule. Same reasoning as docs/split-baseline/ above.
 docs/kitchen-baseline/*.dump
+
+# finance (F0 onward): pg_dump snapshots of the dev database, taken before every migrating
+# session per FINANCE-MODULE-PLAN.md's hygiene rule. Same reasoning as the two folders above.
+docs/finance-baseline/*.dump

@@ -1,0 +1,52 @@
+using Finance.Domain.Enums;
+using Finance.Domain.Transactions;
+
+namespace Finance.Infrastructure.Ledger;
+
+/// <summary>
+/// The one place a money document turns into signed account movements (plan §2): income +, expense −, transfer − on the
+/// source and + on the destination, adjustment by its sign, and a reversal the exact opposite of its original (D-FIN-13),
+/// dated and numbered as the reversal itself. Used by the approval (the postings), by the submit reservation (the pending
+/// outflows of an account) and by the reports - never re-derived elsewhere.
+/// </summary>
+internal static class TransactionPostings
+{
+    /// <summary>The postings of <paramref name="t"/>; <paramref name="original"/> is required for a reversal.</summary>
+    public static IReadOnlyList<Posting> For(FinancialTransaction t, FinancialTransaction? original)
+    {
+        if (t.Type == TransactionType.Reversal)
+        {
+            if (original is null || original.Id != t.ReversesTransactionId)
+            {
+                throw new ArgumentException("A reversal needs its original.", nameof(original));
+            }
+
+            return [.. For(original, null).Select(p => new Posting(
+                p.AccountId, -p.Amount, p.Amount > 0 ? LedgerEntryType.ReversalOut : LedgerEntryType.ReversalIn,
+                t.Id, t.Date, t.CategoryId, t.KitchenId))];
+        }
+
+        Posting P(Guid? accountId, decimal amount, LedgerEntryType type) =>
+            new(accountId ?? throw new InvalidOperationException($"{t.Number} has no account to post to."), amount, type, t.Id, t.Date, t.CategoryId, t.KitchenId);
+
+        return t.Type switch
+        {
+            TransactionType.Income => [P(t.AccountId, t.Amount, LedgerEntryType.Income)],
+            TransactionType.Expense => [P(t.AccountId, -t.Amount, LedgerEntryType.Expense)],
+            TransactionType.Transfer =>
+            [
+                P(t.FromAccountId, -t.Amount, LedgerEntryType.TransferOut),
+                P(t.ToAccountId, t.Amount, LedgerEntryType.TransferIn),
+            ],
+            TransactionType.Adjustment => t.AdjustmentSign == 1
+                ? [P(t.AccountId, t.Amount, LedgerEntryType.AdjustmentIn)]
+                : [P(t.AccountId, -t.Amount, LedgerEntryType.AdjustmentOut)],
+            _ => throw new InvalidOperationException($"Unknown transaction type {t.Type}."),
+        };
+    }
+
+    /// <summary>How much <paramref name="t"/> takes out of <paramref name="accountId"/> when approved (0 when it only puts
+    /// money in, or does not touch it).</summary>
+    public static decimal OutflowFrom(FinancialTransaction t, FinancialTransaction? original, Guid accountId) =>
+        -For(t, original).Where(p => p.AccountId == accountId && p.Amount < 0).Sum(p => p.Amount);
+}

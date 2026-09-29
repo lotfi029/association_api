@@ -835,4 +835,253 @@
   <data name="Costing.SeasonClosed" xml:space="preserve">
     <value>موسم أمر الإنتاج مغلق؛ لا يمكن تعديل تكلفة الدفعة بعد الآن.</value>
   </data>
+  <data name="Finance.FundNotFound" xml:space="preserve">
+    <value>الصندوق غير موجود.</value>
+  </data>
+  <data name="Finance.FundCodeTaken" xml:space="preserve">
+    <value>يوجد صندوق آخر بنفس الكود.</value>
+  </data>
+  <data name="Finance.SystemFund" xml:space="preserve">
+    <value>لا يمكن إيقاف صندوق أساسي من صناديق النظام.</value>
+  </data>
+  <data name="Finance.FundNotEmpty" xml:space="preserve">
+    <value>الصندوق به حسابات نشطة؛ أوقفها أولًا.</value>
+  </data>
+  <data name="Finance.FundInactive" xml:space="preserve">
+    <value>الصندوق غير نشط.</value>
+  </data>
+  <data name="Finance.EmployeeNotFound" xml:space="preserve">
+    <value>أحد الموظفين في القائمة غير موجود.</value>
+  </data>
+  <data name="Finance.AccountNotFound" xml:space="preserve">
+    <value>الحساب غير موجود.</value>
+  </data>
+  <data name="Finance.AccountInactive" xml:space="preserve">
+    <value>الحساب غير نشط.</value>
+  </data>
+  <data name="Finance.InsufficientBalance" xml:space="preserve">
+    <value>رصيد الحساب لا يكفي لهذه الحركة.</value>
+  </data>
+  <data name="Finance.AccountNotEmpty" xml:space="preserve">
+    <value>الحساب به رصيد أو مستندات مفتوحة؛ لا يمكن إيقافه.</value>
+  </data>
+  <data name="Finance.AccountFundLocked" xml:space="preserve">
+    <value>للحساب حركات أو مستندات بالفعل؛ لا يمكن تغيير صندوقه.</value>
+  </data>
+  <data name="Finance.OpeningBalanceLocked" xml:space="preserve">
+    <value>للحساب حركات بالفعل؛ لا يمكن تغيير رصيده الافتتاحي.</value>
+  </data>
+  <data name="Finance.AccountTypeInvalid" xml:space="preserve">
+    <value>نوع الحساب يجب أن يكون نقدي أو بنكي.</value>
+  </data>
+  <data name="Finance.BankFieldsRequired" xml:space="preserve">
+    <value>الحساب البنكي يحتاج اسم البنك ورقم الحساب.</value>
+  </data>
+  <data name="Finance.CustodianNotFound" xml:space="preserve">
+    <value>الموظف المسؤول عن الخزينة غير موجود.</value>
+  </data>
+  <data name="Finance.FutureDate" xml:space="preserve">
+    <value>لا يمكن أن يكون التاريخ بعد اليوم.</value>
+  </data>
+  <data name="Finance.CategoryNotFound" xml:space="preserve">
+    <value>البند غير موجود.</value>
+  </data>
+  <data name="Finance.CategoryCodeTaken" xml:space="preserve">
+    <value>يوجد بند آخر بنفس الكود.</value>
+  </data>
+  <data name="Finance.CategoryNameTaken" xml:space="preserve">
+    <value>يوجد بند آخر بنفس الاسم ونفس الاتجاه.</value>
+  </data>
+  <data name="Finance.CategoryParentInvalid" xml:space="preserve">
+    <value>البند الرئيسي يجب أن يكون بندًا رئيسيًا نشطًا بنفس الاتجاه.</value>
+  </data>
+  <data name="Finance.CategoryDirectionInvalid" xml:space="preserve">
+    <value>الاتجاه يجب أن يكون إيراد أو مصروف.</value>
+  </data>
+  <data name="Finance.CategoryAppliesToInvalid" xml:space="preserve">
+    <value>نطاق البند يجب أن يكون كل الصناديق أو العام أو المطبخ.</value>
+  </data>
+  <data name="Finance.SystemCategory" xml:space="preserve">
+    <value>لا يمكن إيقاف بند أساسي من بنود النظام أو نقله أو تغيير نطاقه.</value>
+  </data>
+  <data name="Finance.SettingNotFound" xml:space="preserve">
+    <value>الإعداد غير موجود.</value>
+  </data>
+  <data name="Finance.SettingInvalid" xml:space="preserve">
+    <value>القيمة غير صالحة لهذا الإعداد.</value>
+  </data>
+  <data name="Finance.TransactionNotFound" xml:space="preserve">
+    <value>الحركة المالية غير موجودة.</value>
+  </data>
+  <data name="Finance.InvalidTransition" xml:space="preserve">
+    <value>حالة الحركة لا تسمح بهذا الإجراء.</value>
+  </data>
+  <data name="Finance.NotEditable" xml:space="preserve">
+    <value>لا يمكن تعديل الحركة إلا وهي مسودة.</value>
+  </data>
+  <data name="Finance.SelfApproval" xml:space="preserve">
+    <value>لا يمكن لمنشئ الحركة اعتمادها بنفسه.</value>
+  </data>
+  <data name="Finance.PeriodReconciled" xml:space="preserve">
+    <value>تاريخ الحركة يقع في فترة تمت تسويتها لهذا الحساب.</value>
+  </data>
+  <data name="Finance.AlreadyReversed" xml:space="preserve">
+    <value>تم عكس هذه الحركة بالفعل أو يوجد طلب عكس لها قيد المعالجة.</value>
+  </data>
+  <data name="Finance.CannotReverseReversal" xml:space="preserve">
+    <value>لا يمكن عكس حركة عكس.</value>
+  </data>
+  <data name="Finance.SameAccount" xml:space="preserve">
+    <value>التحويل يحتاج حسابين مختلفين.</value>
+  </data>
+  <data name="Finance.ReasonRequired" xml:space="preserve">
+    <value>السبب مطلوب.</value>
+  </data>
+  <data name="Finance.NotCreator" xml:space="preserve">
+    <value>لا يمكن تعديل هذه الحركة أو إلغاؤها إلا بواسطة منشئها أو من له صلاحية الاعتماد.</value>
+  </data>
+  <data name="Finance.AccountRequired" xml:space="preserve">
+    <value>اختر الحساب قبل تقديم الحركة.</value>
+  </data>
+  <data name="Finance.CategoryRequired" xml:space="preserve">
+    <value>اختر البند قبل تقديم الحركة.</value>
+  </data>
+  <data name="Finance.AmountRequired" xml:space="preserve">
+    <value>حدد المبلغ قبل تقديم الحركة.</value>
+  </data>
+  <data name="Finance.CategoryMismatch" xml:space="preserve">
+    <value>البند لا يتوافق مع نوع الحركة أو مع الصندوق.</value>
+  </data>
+  <data name="Finance.CategoryReserved" xml:space="preserve">
+    <value>هذا البند مخصص لدفعات الكفالات أو لفروق التسويات فقط.</value>
+  </data>
+  <data name="Finance.PaymentMethodMismatch" xml:space="preserve">
+    <value>طريقة الدفع لا تتوافق مع نوع الحساب (النقدي يحتاج خزينة، والتحويل والشيك والبطاقة تحتاج حسابًا بنكيًا).</value>
+  </data>
+  <data name="Finance.PaymentMethodInvalid" xml:space="preserve">
+    <value>طريقة الدفع يجب أن تكون نقدي أو تحويل بنكي أو شيك أو بطاقة أو محفظة إلكترونية.</value>
+  </data>
+  <data name="Finance.KitchenOnlyOnKitchenFund" xml:space="preserve">
+    <value>لا يمكن تحديد مطبخ أو موسم إلا على حركات صندوق المطبخ.</value>
+  </data>
+  <data name="Finance.KitchenNotFound" xml:space="preserve">
+    <value>المطبخ غير موجود.</value>
+  </data>
+  <data name="Finance.SeasonNotFound" xml:space="preserve">
+    <value>الموسم غير موجود.</value>
+  </data>
+  <data name="Finance.SeasonNotOfKitchen" xml:space="preserve">
+    <value>الموسم لا يتبع هذا المطبخ.</value>
+  </data>
+  <data name="Finance.SupplierNotFound" xml:space="preserve">
+    <value>المورد أو المتبرع غير موجود.</value>
+  </data>
+  <data name="Finance.BeneficiaryNotFound" xml:space="preserve">
+    <value>المستفيد غير موجود.</value>
+  </data>
+  <data name="Finance.AttachmentNotFound" xml:space="preserve">
+    <value>لا يوجد مرفق لهذه الحركة.</value>
+  </data>
+  <data name="Finance.AttachmentEmpty" xml:space="preserve">
+    <value>الملف المرفوع فارغ.</value>
+  </data>
+  <data name="Finance.AttachmentExtension" xml:space="preserve">
+    <value>نوع الملف غير مسموح به.</value>
+  </data>
+  <data name="Finance.AttachmentTooLarge" xml:space="preserve">
+    <value>حجم الملف يتجاوز الحد المسموح.</value>
+  </data>
+  <data name="Finance.AttachmentContentMismatch" xml:space="preserve">
+    <value>محتوى الملف لا يطابق امتداده.</value>
+  </data>
+  <data name="Sponsorship.NotFound" xml:space="preserve">
+    <value>الكفالة غير موجودة.</value>
+  </data>
+  <data name="Sponsorship.SponsorNotDonor" xml:space="preserve">
+    <value>الكافل يجب أن يكون متبرعًا وليس موردًا.</value>
+  </data>
+  <data name="Sponsorship.SponsorInactive" xml:space="preserve">
+    <value>الكافل غير نشط.</value>
+  </data>
+  <data name="Sponsorship.BeneficiaryInactive" xml:space="preserve">
+    <value>المستفيد غير نشط.</value>
+  </data>
+  <data name="Sponsorship.InvalidTransition" xml:space="preserve">
+    <value>حالة الكفالة لا تسمح بهذا الإجراء.</value>
+  </data>
+  <data name="Sponsorship.Overpaid" xml:space="preserve">
+    <value>الدفعة أكبر من المتبقي على الكفالة.</value>
+  </data>
+  <data name="Sponsorship.HasPendingPayments" xml:space="preserve">
+    <value>توجد دفعة للكفالة بانتظار الاعتماد.</value>
+  </data>
+  <data name="Sponsorship.HasCredit" xml:space="preserve">
+    <value>للكفالة رصيد دائن؛ أكّد التنازل عن الأقساط المتبقية لإنهائها.</value>
+  </data>
+  <data name="Sponsorship.HasUnpaid" xml:space="preserve">
+    <value>للكفالة أقساط غير مدفوعة؛ أكّد التنازل عنها لإنهائها.</value>
+  </data>
+  <data name="Sponsorship.TooManyInstallments" xml:space="preserve">
+    <value>الجدول سيزيد عن 600 قسط.</value>
+  </data>
+  <data name="Sponsorship.AccountFundMismatch" xml:space="preserve">
+    <value>حساب الدفعة يجب أن يتبع صندوق الكفالة.</value>
+  </data>
+  <data name="Sponsorship.PaidBeyondEnd" xml:space="preserve">
+    <value>يوجد قسط مدفوع بعد تاريخ النهاية الجديد.</value>
+  </data>
+  <data name="Sponsorship.EffectiveDateInvalid" xml:space="preserve">
+    <value>تاريخ السريان يجب أن يقع داخل فترة الكفالة.</value>
+  </data>
+  <data name="Reconciliation.NotFound" xml:space="preserve">
+    <value>التسوية غير موجودة.</value>
+  </data>
+  <data name="Reconciliation.InvalidTransition" xml:space="preserve">
+    <value>حالة التسوية لا تسمح بهذا الإجراء.</value>
+  </data>
+  <data name="Reconciliation.KindInvalid" xml:space="preserve">
+    <value>نوع التسوية يجب أن يكون جرد نقدية أو كشف حساب بنكي.</value>
+  </data>
+  <data name="Reconciliation.KindMismatch" xml:space="preserve">
+    <value>جرد النقدية للخزائن النقدية، ومطابقة الكشف للحسابات البنكية.</value>
+  </data>
+  <data name="Reconciliation.WrongKind" xml:space="preserve">
+    <value>هذه الخطوة لا تنطبق على هذا النوع من التسويات.</value>
+  </data>
+  <data name="Reconciliation.AsOfInFuture" xml:space="preserve">
+    <value>تاريخ التسوية لا يمكن أن يكون بعد اليوم.</value>
+  </data>
+  <data name="Reconciliation.BeforeLastReconciled" xml:space="preserve">
+    <value>تاريخ التسوية يجب أن يكون بعد آخر تسوية معتمدة للحساب.</value>
+  </data>
+  <data name="Reconciliation.OpenExists" xml:space="preserve">
+    <value>للحساب تسوية مفتوحة بالفعل.</value>
+  </data>
+  <data name="Reconciliation.DenominationUnknown" xml:space="preserve">
+    <value>إحدى الفئات غير موجودة في قائمة الفئات المعتمدة.</value>
+  </data>
+  <data name="Reconciliation.ItemAlreadyCleared" xml:space="preserve">
+    <value>إحدى الحركات سُوّيت بالفعل في تسوية أخرى.</value>
+  </data>
+  <data name="Reconciliation.ItemNotCandidate" xml:space="preserve">
+    <value>إحدى الحركات ليست من حركات هذا الحساب حتى تاريخ التسوية.</value>
+  </data>
+  <data name="Reconciliation.CountRequired" xml:space="preserve">
+    <value>أدخل جرد النقدية قبل التقديم.</value>
+  </data>
+  <data name="Reconciliation.StatementRequired" xml:space="preserve">
+    <value>أدخل رصيد كشف الحساب قبل التقديم.</value>
+  </data>
+  <data name="Reconciliation.ReasonRequired" xml:space="preserve">
+    <value>السبب مطلوب عندما يوجد فرق.</value>
+  </data>
+  <data name="Reconciliation.SelfApproval" xml:space="preserve">
+    <value>لا يجوز لمُعدّ التسوية اعتمادها.</value>
+  </data>
+  <data name="Reconciliation.SnapshotChanged" xml:space="preserve">
+    <value>تغيّرت حركات الحساب منذ التقديم؛ أعد التسوية إلى المسودة وقدّمها من جديد.</value>
+  </data>
+  <data name="Finance.ReportFormatInvalid" xml:space="preserve">
+    <value>صيغة التقرير يجب أن تكون json أو csv.</value>
+  </data>
 </root>

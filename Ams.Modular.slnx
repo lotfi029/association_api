@@ -41,4 +41,10 @@
     <Project Path="src/Modules/Kitchen/Kitchen.Infrastructure/Kitchen.Infrastructure.csproj" />
     <Project Path="src/Modules/Kitchen/Kitchen.Application/Kitchen.Application.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/Finance/">
+    <Project Path="src/Modules/Finance/Finance.Contracts/Finance.Contracts.csproj" />
+    <Project Path="src/Modules/Finance/Finance.Domain/Finance.Domain.csproj" />
+    <Project Path="src/Modules/Finance/Finance.Infrastructure/Finance.Infrastructure.csproj" />
+    <Project Path="src/Modules/Finance/Finance.Application/Finance.Application.csproj" />
+  </Folder>
 </Solution>

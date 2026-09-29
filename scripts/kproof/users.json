@@ -81,6 +81,36 @@
       "lastNameAr": "الموظف",
       "firstNameEn": "KPROOF",
       "lastNameEn": "Employee"
+    },
+    {
+      "role": "Accountant",
+      "userName": "kproof.accountant",
+      "email": "kproof.accountant@local",
+      "nationalId": "29001010199091",
+      "firstNameAr": "KPROOF",
+      "lastNameAr": "محاسب",
+      "firstNameEn": "KPROOF",
+      "lastNameEn": "Accountant"
+    },
+    {
+      "role": "FinanceManager",
+      "userName": "kproof.financemanager",
+      "email": "kproof.financemanager@local",
+      "nationalId": "29001010199101",
+      "firstNameAr": "KPROOF",
+      "lastNameAr": "مدير مالي",
+      "firstNameEn": "KPROOF",
+      "lastNameEn": "FinanceManager"
+    },
+    {
+      "role": "Accountant",
+      "userName": "kproof.kitchenaccountant",
+      "email": "kproof.kitchenaccountant@local",
+      "nationalId": "29001010199111",
+      "firstNameAr": "KPROOF",
+      "lastNameAr": "محاسب المطبخ",
+      "firstNameEn": "KPROOF",
+      "lastNameEn": "KitchenAccountant"
     }
   ]
 }

@@ -22,7 +22,7 @@ SUDO=""
 if [ "$(id -u)" -ne 0 ]; then SUDO="sudo"; fi
 
 # SchemaOrder (BuildingBlocks.Web/ModuleDependencyOrder.cs): shared, hr, inventory, suppliers,
-# beneficiaries, kitchen. "<DbContext>|<project that holds it and its design-time factory>".
+# beneficiaries, kitchen, finance. "<DbContext>|<project that holds it and its design-time factory>".
 MIGRATION_CONTEXTS=(
   "SharedDbContext|src/BuildingBlocks/BuildingBlocks.csproj"
   "HrDbContext|src/Modules/Hr/Hr.Infrastructure/Hr.Infrastructure.csproj"
@@ -30,6 +30,7 @@ MIGRATION_CONTEXTS=(
   "SuppliersDbContext|src/Modules/Suppliers/Suppliers.Infrastructure/Suppliers.Infrastructure.csproj"
   "BeneficiariesDbContext|src/Modules/Beneficiaries/Beneficiaries.Infrastructure/Beneficiaries.Infrastructure.csproj"
   "KitchenDbContext|src/Modules/Kitchen/Kitchen.Infrastructure/Kitchen.Infrastructure.csproj"
+  "FinanceDbContext|src/Modules/Finance/Finance.Infrastructure/Finance.Infrastructure.csproj"
 )
 
 log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*"; }

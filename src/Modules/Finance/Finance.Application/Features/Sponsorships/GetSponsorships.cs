@@ -1,0 +1,166 @@
+using Beneficiaries.Contracts;
+using BuildingBlocks;
+using BuildingBlocks.Messaging;
+using Finance.Contracts;
+using Finance.Contracts.Sponsorships;
+using Finance.Domain.Enums;
+using Finance.Domain.Errors;
+using Finance.Domain.Sponsorships;
+using Finance.Domain.Transactions;
+using Finance.Infrastructure;
+using Finance.Infrastructure.Access;
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+using Suppliers.Contracts;
+
+namespace Finance.Application.Features.Sponsorships;
+
+internal sealed class GetSponsorshipsValidator : AbstractValidator<GetSponsorshipsQuery>
+{
+    public GetSponsorshipsValidator()
+    {
+        RuleFor(q => q.Page).GreaterThanOrEqualTo(1);
+        RuleFor(q => q.PageSize).InclusiveBetween(1, 200);
+        RuleFor(q => q.Status).Must(s => s is null || EnumInput.TryParseDefined(s, out SponsorshipStatus _)).WithMessage("حالة الكفالة غير معروفة.");
+    }
+}
+
+/// <summary>Finance.Sponsorships.View. The sponsorships in scope with their FR-34 totals, filtered by status, sponsor,
+/// beneficiary and "overdue only". The totals of the whole filtered set come from one batch of installment, allocation,
+/// payment and settings reads (<see cref="SponsorshipReadModel"/>) - never one query per sponsorship.</summary>
+internal sealed class GetSponsorshipsHandler(
+    FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ISupplierDirectory suppliers, IBeneficiaryDirectory beneficiaries)
+    : IQueryHandler<GetSponsorshipsQuery, SponsorshipPage>
+{
+    public async Task<Result<SponsorshipPage>> HandleAsync(GetSponsorshipsQuery query, CancellationToken ct = default)
+    {
+        SponsorshipStatus? status = query.Status is not null && EnumInput.TryParseDefined(query.Status, out SponsorshipStatus st) ? st : null;
+        List<Sponsorship> rows = await db.Sponsorships.AsNoTracking().ApplyFundScope(fundContext)
+            .Where(s => status == null || s.Status == status)
+            .Where(s => query.SponsorId == null || s.SponsorSupplierId == query.SponsorId)
+            .Where(s => query.BeneficiaryId == null || s.BeneficiaryId == query.BeneficiaryId)
+            .OrderByDescending(s => s.CreatedAtUtc).ThenBy(s => s.Id)
+            .ToListAsync(ct);
+
+        IReadOnlyList<SponsorshipSummary> summaries = await SponsorshipReadModel.SummariesAsync(
+            db, fundContext, rows, OrganizationCalendar.Today(timeProvider), suppliers, beneficiaries, ct);
+        List<SponsorshipSummary> filtered = [.. summaries.Where(x => !query.OverdueOnly || x.Totals.OverdueCount > 0)];
+        return Result.Success(new SponsorshipPage(
+            [.. filtered.Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)], filtered.Count, query.Page, query.PageSize));
+    }
+}
+
+/// <summary>Finance.Sponsorships.View (FR-36). A beneficiary's sponsorships, in scope.</summary>
+internal sealed class GetBeneficiarySponsorshipsHandler(
+    FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ISupplierDirectory suppliers, IBeneficiaryDirectory beneficiaries)
+    : IQueryHandler<GetBeneficiarySponsorshipsQuery, IReadOnlyList<SponsorshipSummary>>
+{
+    public async Task<Result<IReadOnlyList<SponsorshipSummary>>> HandleAsync(GetBeneficiarySponsorshipsQuery query, CancellationToken ct = default)
+    {
+        List<Sponsorship> rows = await db.Sponsorships.AsNoTracking().ApplyFundScope(fundContext)
+            .Where(s => s.BeneficiaryId == query.BeneficiaryId).OrderBy(s => s.StartDate).ThenBy(s => s.Id).ToListAsync(ct);
+        return Result.Success(await SponsorshipReadModel.SummariesAsync(db, fundContext, rows, OrganizationCalendar.Today(timeProvider), suppliers, beneficiaries, ct));
+    }
+}
+
+/// <summary>Finance.Sponsorships.View. A sponsor's sponsorships, in scope.</summary>
+internal sealed class GetSponsorSponsorshipsHandler(
+    FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ISupplierDirectory suppliers, IBeneficiaryDirectory beneficiaries)
+    : IQueryHandler<GetSponsorSponsorshipsQuery, IReadOnlyList<SponsorshipSummary>>
+{
+    public async Task<Result<IReadOnlyList<SponsorshipSummary>>> HandleAsync(GetSponsorSponsorshipsQuery query, CancellationToken ct = default)
+    {
+        List<Sponsorship> rows = await db.Sponsorships.AsNoTracking().ApplyFundScope(fundContext)
+            .Where(s => s.SponsorSupplierId == query.SupplierId).OrderBy(s => s.StartDate).ThenBy(s => s.Id).ToListAsync(ct);
+        return Result.Success(await SponsorshipReadModel.SummariesAsync(db, fundContext, rows, OrganizationCalendar.Today(timeProvider), suppliers, beneficiaries, ct));
+    }
+}
+
+/// <summary>Finance.Sponsorships.View. One sponsorship: the schedule (each installment with its derived payment status and
+/// overdue flag by the sponsor's grace days), the payments with how each was allocated, and the totals.</summary>
+internal sealed class GetSponsorshipHandler(
+    FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ISupplierDirectory suppliers, IBeneficiaryDirectory beneficiaries)
+    : IQueryHandler<GetSponsorshipQuery, SponsorshipDetail>
+{
+    public async Task<Result<SponsorshipDetail>> HandleAsync(GetSponsorshipQuery query, CancellationToken ct = default)
+    {
+        Sponsorship? s = await db.Sponsorships.AsNoTracking().ApplyFundScope(fundContext).FirstOrDefaultAsync(x => x.Id == query.Id, ct);
+        if (s is null)
+        {
+            return Result.Failure<SponsorshipDetail>(SponsorshipErrors.NotFound);
+        }
+
+        DateOnly today = OrganizationCalendar.Today(timeProvider);
+        SponsorshipSummary summary = (await SponsorshipReadModel.SummariesAsync(db, fundContext, [s], today, suppliers, beneficiaries, ct))[0];
+        (int grace, OverpaymentPolicy policy) = await SponsorshipLedger.SettingsForAsync(db, s.SponsorSupplierId, ct);
+
+        List<SponsorshipInstallment> installments = await db.SponsorshipInstallments.AsNoTracking()
+            .Where(i => i.SponsorshipId == s.Id).OrderBy(i => i.SeqNo).ToListAsync(ct);
+        List<FinancialTransaction> payments = await db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext)
+            .Where(t => t.SponsorshipId == s.Id && t.Type == TransactionType.Income)
+            .OrderBy(t => t.Date).ThenBy(t => t.CreatedAtUtc).ToListAsync(ct);
+        List<SponsorshipAllocation> live = await db.SponsorshipAllocations.AsNoTracking()
+            .Where(a => a.SponsorshipId == s.Id && !a.IsReversed).ToListAsync(ct);
+        string fundName = await db.Funds.AsNoTracking().Where(f => f.Id == s.FundId).Select(f => f.NameAr).FirstAsync(ct);
+        string categoryName = await db.TransactionCategories.AsNoTracking().Where(c => c.Id == s.CategoryId).Select(c => c.NameAr).FirstAsync(ct);
+
+        return Result.Success(new SponsorshipDetail(
+            s.Id, s.Number, s.SponsorSupplierId, summary.SponsorNameAr, s.BeneficiaryId, summary.BeneficiaryNameAr,
+            s.FundId, fundName, s.CategoryId, categoryName, s.Amount, s.Preset.ToString(), s.IntervalUnit.ToString(), s.IntervalCount,
+            s.StartDate, s.EndDate, s.Status.ToString(), s.Purpose, s.Notes, s.SuspendedFrom, s.CancelReason, s.CompleteReason,
+            grace, policy.ToString(), summary.Totals,
+            [.. installments.Select(i => new InstallmentItem(
+                i.Id, i.SeqNo, i.PeriodStart, i.PeriodEnd, i.DueDate, i.ExpectedAmount, i.PaidAmount, i.State.ToString(),
+                SponsorshipTotalsCalculator.PaymentStatus(i), SponsorshipTotalsCalculator.IsOverdue(i, grace, today)))],
+            [.. payments.Select(p => new SponsorshipPaymentItem(
+                p.Id, p.Number, p.Date, p.Amount, p.Status.ToString(), p.ReversedByTransactionId,
+                live.Where(a => a.TransactionId == p.Id && !a.IsCredit).Sum(a => a.Amount),
+                live.Where(a => a.TransactionId == p.Id && a.IsCredit).Sum(a => a.Amount)))]));
+    }
+}
+
+/// <summary>The list row and its totals, in one place, built for a whole set of sponsorships with one read per table.</summary>
+internal static class SponsorshipReadModel
+{
+    public static async Task<IReadOnlyList<SponsorshipSummary>> SummariesAsync(
+        FinanceDbContext db, IFundContext fundContext, IReadOnlyList<Sponsorship> rows, DateOnly today,
+        ISupplierDirectory suppliers, IBeneficiaryDirectory beneficiaries, CancellationToken ct)
+    {
+        if (rows.Count == 0)
+        {
+            return [];
+        }
+
+        Guid[] ids = [.. rows.Select(s => s.Id)];
+        ILookup<Guid, SponsorshipInstallment> installments = (await db.SponsorshipInstallments.AsNoTracking()
+            .Where(i => ids.Contains(i.SponsorshipId)).ToListAsync(ct)).ToLookup(i => i.SponsorshipId);
+        Dictionary<Guid, decimal> credit = await db.SponsorshipAllocations.AsNoTracking()
+            .Where(a => ids.Contains(a.SponsorshipId) && !a.IsReversed && a.InstallmentId == null)
+            .GroupBy(a => a.SponsorshipId).Select(g => new { g.Key, Sum = g.Sum(a => a.Amount) })
+            .ToDictionaryAsync(x => x.Key, x => x.Sum, ct);
+        Dictionary<Guid, decimal> pending = await db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext)
+            .Where(t => t.SponsorshipId != null && ids.Contains(t.SponsorshipId.Value) && t.Type == TransactionType.Income && t.Status == TransactionStatus.PendingApproval)
+            .GroupBy(t => t.SponsorshipId!.Value).Select(g => new { g.Key, Sum = g.Sum(t => t.Amount) })
+            .ToDictionaryAsync(x => x.Key, x => x.Sum, ct);
+
+        Guid[] sponsorIds = [.. rows.Select(s => s.SponsorSupplierId).Distinct()];
+        Dictionary<Guid, SponsorSettings> own = await db.SponsorSettings.AsNoTracking().Where(x => sponsorIds.Contains(x.SupplierId)).ToDictionaryAsync(x => x.SupplierId, ct);
+        (int defaultGrace, _) = await SponsorshipLedger.SettingsForAsync(db, Guid.Empty, ct);
+        var sponsorNames = (await suppliers.GetAsync(sponsorIds, ct)).ToDictionary(x => x.Id, x => x.NameAr);
+        var beneficiaryNames = (await beneficiaries.GetAsync([.. rows.Select(s => s.BeneficiaryId).Distinct()], ct))
+            .ToDictionary(x => x.Id, x => x.FullNameAr);
+
+        return [.. rows.Select(s =>
+        {
+            int grace = own.TryGetValue(s.SponsorSupplierId, out SponsorSettings? o) ? o.GraceDays : defaultGrace;
+            SponsorshipFigures f = SponsorshipTotalsCalculator.Compute(
+                [.. installments[s.Id]], pending.GetValueOrDefault(s.Id), credit.GetValueOrDefault(s.Id), grace, today);
+            return new SponsorshipSummary(
+                s.Id, s.Number, s.SponsorSupplierId, sponsorNames.GetValueOrDefault(s.SponsorSupplierId, string.Empty),
+                s.BeneficiaryId, beneficiaryNames.GetValueOrDefault(s.BeneficiaryId, string.Empty), s.FundId, s.Amount,
+                s.Preset.ToString(), s.IntervalUnit.ToString(), s.IntervalCount, s.StartDate, s.EndDate, s.Status.ToString(),
+                new SponsorshipTotals(f.Expected, f.DueToDate, f.Received, f.Pending, f.Remaining, f.Overdue, f.OverdueCount, f.Credit, f.CollectionRate));
+        })];
+    }
+}

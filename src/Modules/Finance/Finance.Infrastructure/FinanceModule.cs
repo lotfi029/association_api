@@ -1,0 +1,46 @@
+using System.Reflection;
+using BuildingBlocks;
+using BuildingBlocks.Access;
+using BuildingBlocks.Outbox;
+using BuildingBlocks.Web;
+using Finance.Contracts;
+using Finance.Infrastructure.Access;
+using Finance.Infrastructure.Seeding;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Finance.Infrastructure;
+
+/// <summary>The Finance module's composition root, the <c>KitchenModule</c> shape plus a <see cref="SeedAsync"/> (Kitchen
+/// has none - the seeding hook is <c>InventoryModule</c>'s). The roles (Accountant, FinanceManager) are seeded by Hr's
+/// <c>FinanceRoleSeeder</c>, like every other module's roles (Association's D4: Identity is Hr's).</summary>
+internal sealed class FinanceModule : IModule
+{
+    public string Name => "Finance";
+
+    public IServiceCollection Register(IServiceCollection services, IConfiguration cfg)
+    {
+        services.AddModuleDbContext<FinanceDbContext>(cfg);
+
+        services.AddSingleton<IPermissionSource, FinancePermissionSource>();
+
+        // D-FIN-19: a per-request read of the caller's fund access rows (the KitchenContext shape).
+        services.AddScoped<IFundContext, FundContext>();
+
+        services.AddModuleCqrs<FinanceDbContext>(Assembly.Load("Finance.Application"));
+
+        services.AddModuleIntegrationEvents<FinanceDbContext>(typeof(FinanceModule).Assembly);
+
+        return services;
+    }
+
+    public IEndpointRouteBuilder MapEndpoints(IEndpointRouteBuilder app) =>
+        app.MapModuleEndpoints(typeof(FinanceModule).Assembly);
+
+    public async Task SeedAsync(IServiceProvider services, CancellationToken ct = default)
+    {
+        FinanceDbContext db = services.GetRequiredService<FinanceDbContext>();
+        await FinanceSeeder.SeedAsync(db, ct);
+    }
+}

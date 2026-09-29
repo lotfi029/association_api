@@ -39,6 +39,8 @@
     <ProjectReference Include="..\Modules\Beneficiaries\Beneficiaries.Application\Beneficiaries.Application.csproj" />
     <ProjectReference Include="..\Modules\Kitchen\Kitchen.Infrastructure\Kitchen.Infrastructure.csproj" />
     <ProjectReference Include="..\Modules\Kitchen\Kitchen.Application\Kitchen.Application.csproj" />
+    <ProjectReference Include="..\Modules\Finance\Finance.Infrastructure\Finance.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Finance\Finance.Application\Finance.Application.csproj" />
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,188 @@
+using Finance.Domain.Enums;
+using SharedKernel;
+
+namespace Finance.Domain.Sponsorships;
+
+/// <summary>
+/// Plan §1, table 8 - «الكفالات». A sponsor (a <c>sup.Suppliers</c> donor, D-FIN-2 - a bare Guid) funds a beneficiary
+/// (a bare Guid into <c>ben</c>) with <see cref="Amount"/> per period of <see cref="IntervalCount"/> ×
+/// <see cref="IntervalUnit"/> (D-FIN-15), from <see cref="StartDate"/> to the required <see cref="EndDate"/>. The whole
+/// schedule (<see cref="SponsorshipInstallment"/> rows) is generated at <see cref="Activate"/> by the pure
+/// <c>SponsorshipScheduleBuilder</c>.
+/// <para>
+/// Money never lives here: a payment is an Income <c>FinancialTransaction</c> with <c>SponsorshipId</c> set, allocated to
+/// installments only when it is approved (D-FIN-16).
+/// </para>
+/// </summary>
+internal sealed class Sponsorship : Entity, IAuditable
+{
+    public const int MaxInstallments = 600;
+
+    private Sponsorship()
+    {
+    }
+
+    public string Number { get; private set; } = null!;
+    public Guid SponsorSupplierId { get; private set; }
+    public Guid BeneficiaryId { get; private set; }
+    public Guid FundId { get; private set; }
+    public Guid CategoryId { get; private set; }
+    public decimal Amount { get; private set; }
+    public IntervalUnit IntervalUnit { get; private set; }
+    public int IntervalCount { get; private set; }
+    public SponsorshipPreset Preset { get; private set; }
+    public DateOnly StartDate { get; private set; }
+    public DateOnly EndDate { get; private set; }
+    public SponsorshipStatus Status { get; private set; }
+    public string? Purpose { get; private set; }
+    public string? Notes { get; private set; }
+    public Guid CreatedBy { get; private set; }
+    public Guid? ActivatedBy { get; private set; }
+    public DateTime? ActivatedAtUtc { get; private set; }
+
+    /// <summary>The date a suspension takes effect from (installments due on or after it are suspended).</summary>
+    public DateOnly? SuspendedFrom { get; private set; }
+
+    public DateTime? SuspendedAtUtc { get; private set; }
+    public DateTime? CancelledAtUtc { get; private set; }
+    public string? CancelReason { get; private set; }
+    public DateTime? CompletedAtUtc { get; private set; }
+    public string? CompleteReason { get; private set; }
+
+    public static Sponsorship Create(
+        string number, Guid sponsorSupplierId, Guid beneficiaryId, Guid fundId, Guid categoryId, decimal amount,
+        IntervalUnit intervalUnit, int intervalCount, SponsorshipPreset preset, DateOnly startDate, DateOnly endDate,
+        string? purpose, string? notes, Guid createdBy)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        Sponsorship s = new() { Number = number, CreatedBy = createdBy, Status = SponsorshipStatus.Draft };
+        s.Set(sponsorSupplierId, beneficiaryId, fundId, categoryId, amount, intervalUnit, intervalCount, preset, startDate, endDate, purpose, notes);
+        return s;
+    }
+
+    public void UpdateDraft(
+        Guid sponsorSupplierId, Guid beneficiaryId, Guid fundId, Guid categoryId, decimal amount, IntervalUnit intervalUnit,
+        int intervalCount, SponsorshipPreset preset, DateOnly startDate, DateOnly endDate, string? purpose, string? notes)
+    {
+        Expect(SponsorshipStatus.Draft);
+        Set(sponsorSupplierId, beneficiaryId, fundId, categoryId, amount, intervalUnit, intervalCount, preset, startDate, endDate, purpose, notes);
+    }
+
+    private void Set(
+        Guid sponsorSupplierId, Guid beneficiaryId, Guid fundId, Guid categoryId, decimal amount, IntervalUnit intervalUnit,
+        int intervalCount, SponsorshipPreset preset, DateOnly startDate, DateOnly endDate, string? purpose, string? notes)
+    {
+        if (amount <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(amount), "A sponsorship amount is positive.");
+        }
+
+        if (intervalCount is < 1 or > 366)
+        {
+            throw new ArgumentOutOfRangeException(nameof(intervalCount), "The interval count is between 1 and 366.");
+        }
+
+        if (endDate < startDate)
+        {
+            throw new ArgumentException("The end date is on or after the start date.", nameof(endDate));
+        }
+
+        SponsorSupplierId = sponsorSupplierId;
+        BeneficiaryId = beneficiaryId;
+        FundId = fundId;
+        CategoryId = categoryId;
+        Amount = amount;
+        IntervalUnit = intervalUnit;
+        IntervalCount = intervalCount;
+        Preset = preset;
+        StartDate = startDate;
+        EndDate = endDate;
+        Purpose = purpose;
+        Notes = notes;
+    }
+
+    public void Activate(Guid employeeId, DateTime nowUtc)
+    {
+        Expect(SponsorshipStatus.Draft);
+        Status = SponsorshipStatus.Active;
+        ActivatedBy = employeeId;
+        ActivatedAtUtc = nowUtc;
+    }
+
+    /// <summary>A new amount from an effective date and optionally a new end date; the caller regenerates the unpaid,
+    /// unstarted installments.</summary>
+    public void Amend(decimal amount, DateOnly endDate)
+    {
+        Expect(SponsorshipStatus.Active);
+        if (amount <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(amount), "A sponsorship amount is positive.");
+        }
+
+        if (endDate < StartDate)
+        {
+            throw new ArgumentException("The end date is on or after the start date.", nameof(endDate));
+        }
+
+        Amount = amount;
+        EndDate = endDate;
+    }
+
+    public void Suspend(DateOnly from, DateTime nowUtc)
+    {
+        Expect(SponsorshipStatus.Active);
+        Status = SponsorshipStatus.Suspended;
+        SuspendedFrom = from;
+        SuspendedAtUtc = nowUtc;
+    }
+
+    public void Resume()
+    {
+        Expect(SponsorshipStatus.Suspended);
+        Status = SponsorshipStatus.Active;
+        SuspendedFrom = null;
+        SuspendedAtUtc = null;
+    }
+
+    public void Cancel(string reason, DateTime nowUtc)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        if (Status is SponsorshipStatus.Completed or SponsorshipStatus.Cancelled)
+        {
+            throw new InvalidOperationException("A completed or cancelled sponsorship cannot be cancelled.");
+        }
+
+        Status = SponsorshipStatus.Cancelled;
+        CancelReason = reason;
+        CancelledAtUtc = nowUtc;
+    }
+
+    public void Complete(string? reason, DateTime nowUtc)
+    {
+        if (Status is not (SponsorshipStatus.Active or SponsorshipStatus.Suspended))
+        {
+            throw new InvalidOperationException("Only an active or suspended sponsorship can be completed.");
+        }
+
+        Status = SponsorshipStatus.Completed;
+        CompleteReason = reason;
+        CompletedAtUtc = nowUtc;
+    }
+
+    /// <summary>An automatically completed sponsorship (no <see cref="CompleteReason"/>) whose payment was reversed is Active
+    /// again - its installments are no longer all paid.</summary>
+    public void Reopen()
+    {
+        Expect(SponsorshipStatus.Completed);
+        Status = SponsorshipStatus.Active;
+        CompletedAtUtc = null;
+    }
+
+    private void Expect(SponsorshipStatus status)
+    {
+        if (Status != status)
+        {
+            throw new InvalidOperationException($"Expected status {status}, found {Status}.");
+        }
+    }
+}

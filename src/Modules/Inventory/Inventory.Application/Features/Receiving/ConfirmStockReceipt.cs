@@ -33,7 +33,8 @@ internal sealed class ConfirmStockReceiptValidator : AbstractValidator<ConfirmSt
 /// visible row in <c>shared.outbox_messages</c> either way, not a dormant call.
 /// </para>
 /// </summary>
-internal sealed class ConfirmStockReceiptHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider)
+internal sealed class ConfirmStockReceiptHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider, Suppliers.Contracts.ISupplierDirectory suppliers)
     : ICommandHandler<ConfirmStockReceiptCommand>
 {
     public async Task<Result> HandleAsync(ConfirmStockReceiptCommand command, CancellationToken ct = default)
@@ -132,6 +133,9 @@ internal sealed class ConfirmStockReceiptHandler(InventoryDbContext db, IWarehou
         {
             await Features.Purchasing.PurchaseOrderReceiving.PublishReceivedAsync(db, purchaseOrder, timeProvider.GetUtcNow(), ct);
         }
+
+        // Finance F6 (O5): a vendor receipt raises VendorReceiptConfirmed in this same save - Finance records a Draft expense.
+        await VendorReceiptEvents.ConfirmedAsync(db, suppliers, receipt, items, timeProvider.GetUtcNow(), ct);
 
         await db.SaveChangesAsync(ct);
         return Result.Success();

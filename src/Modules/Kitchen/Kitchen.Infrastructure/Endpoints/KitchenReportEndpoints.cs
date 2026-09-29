@@ -3,6 +3,7 @@ using System.Text;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
+using BuildingBlocks.Web.Csv;
 using BuildingBlocks.Web.Results;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Reports;
@@ -182,20 +183,7 @@ internal static class ProductionReportCsv
         _ => "بلا سعر",
     };
 
-    private static string Cell(object? value)
-    {
-        string text = value switch
-        {
-            null => string.Empty,
-            decimal d => d.ToString(CultureInfo.InvariantCulture),
-            IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
-            _ => value.ToString() ?? string.Empty,
-        };
-        if (value is string && text.Length > 0 && text[0] is '=' or '+' or '-' or '@' or '\t' or '\r')
-        {
-            text = "'" + text;
-        }
-
-        return text.IndexOfAny([',', '"', '\n', '\r']) >= 0 ? $"\"{text.Replace("\"", "\"\"", StringComparison.Ordinal)}\"" : text;
-    }
+    /// <summary>Finance F8 (R12): the cell format and its formula-injection guard now live in
+    /// <see cref="CsvFormat.Cell"/>; this CSV was proved byte-identical before and after the move.</summary>
+    private static string Cell(object? value) => CsvFormat.Cell(value);
 }

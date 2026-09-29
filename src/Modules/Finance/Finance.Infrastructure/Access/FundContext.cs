@@ -1,0 +1,28 @@
+using BuildingBlocks;
+using Finance.Contracts;
+
+namespace Finance.Infrastructure.Access;
+
+/// <summary><see cref="IFundContext"/>'s implementation - the <c>KitchenContext</c> shape: the access rows are read with
+/// one synchronous EF call the first time they are needed and cached for the request; <see cref="HasAllFunds"/> is a
+/// permission check with no database read.</summary>
+internal sealed class FundContext(FinanceDbContext db, ICurrentUser currentUser) : IFundContext
+{
+    private List<Guid>? _accessibleFundIds;
+
+    public IReadOnlyCollection<Guid> AccessibleFundIds => _accessibleFundIds ??= Load();
+
+    public bool HasAllFunds => currentUser.HasPermission(FinancePermissions.Funds.AllFunds);
+
+    public bool CanAccess(Guid fundId) => HasAllFunds || AccessibleFundIds.Contains(fundId);
+
+    private List<Guid> Load()
+    {
+        if (!Guid.TryParse(currentUser.UserId, out Guid employeeId))
+        {
+            return [];
+        }
+
+        return db.FundAccess.Where(a => a.EmployeeId == employeeId).Select(a => a.FundId).ToList();
+    }
+}

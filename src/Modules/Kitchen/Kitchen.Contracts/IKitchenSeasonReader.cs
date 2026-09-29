@@ -9,6 +9,11 @@ public interface IKitchenSeasonReader
     Task<Guid?> GetActiveSeasonIdAsync(Guid kitchenId, CancellationToken ct = default);
 
     Task<IReadOnlyList<SeasonRef>> GetAsync(IReadOnlyCollection<Guid> seasonIds, CancellationToken ct = default);
+
+    /// <summary>Finance F6: the season picker on a Kitchen-fund document - one kitchen's seasons (or every kitchen's when
+    /// <paramref name="kitchenId"/> is null), a code/name search, newest start date first, at most <paramref name="take"/>.
+    /// Every status is returned (a historic season is a valid dimension, plan §2).</summary>
+    Task<IReadOnlyList<SeasonRef>> SearchAsync(Guid? kitchenId, string? search, int take, CancellationToken ct = default);
 }
 
 public sealed record SeasonRef(Guid Id, string Code, string NameAr, Guid KitchenId, string Status);

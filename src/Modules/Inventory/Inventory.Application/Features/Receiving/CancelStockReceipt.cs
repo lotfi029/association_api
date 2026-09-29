@@ -29,7 +29,8 @@ internal sealed class CancelStockReceiptValidator : AbstractValidator<CancelStoc
 /// are the exact <c>(ProductId, WarehouseId, BatchId, Quantity)</c> truth of what confirmation
 /// actually applied. Writes reversing transactions (<see cref="StockTransactionWriter.Reverse"/>);
 /// never edits or deletes the originals (BR-INV-017/FR-TRX-003).</summary>
-internal sealed class CancelStockReceiptHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider)
+internal sealed class CancelStockReceiptHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider, Suppliers.Contracts.ISupplierDirectory suppliers)
     : ICommandHandler<CancelStockReceiptCommand>
 {
     public async Task<Result> HandleAsync(CancelStockReceiptCommand command, CancellationToken ct = default)
@@ -108,6 +109,9 @@ internal sealed class CancelStockReceiptHandler(InventoryDbContext db, IWarehous
         }
 
         receipt.Cancel(employeeId, command.Reason);
+
+        // Finance F6 (O5, N5): the one path that changes a Confirmed receipt - a vendor receipt raises VendorReceiptCancelled.
+        await VendorReceiptEvents.CancelledAsync(db, suppliers, receipt, command.Reason, timeProvider.GetUtcNow(), ct);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

@@ -1,0 +1,137 @@
+using System.Globalization;
+using BuildingBlocks.Events;
+using Finance.Contracts.Events;
+using Finance.Domain.Categories;
+using Finance.Domain.Enums;
+using Finance.Domain.Funds;
+using Finance.Domain.Transactions;
+using Kitchen.Contracts;
+using Microsoft.EntityFrameworkCore;
+
+namespace Finance.Infrastructure.IntegrationEvents;
+
+/// <summary>
+/// F6 (D-FIN-20, O5, R9): a vendor receipt was confirmed in Inventory - record a Draft expense for it. A kitchen receipt
+/// (<see cref="VendorReceiptConfirmed.KitchenId"/> set) goes to the Kitchen fund under «مشتريات المطبخ» with the kitchen and
+/// season dimension; a main-warehouse receipt to the General fund under «مشتريات المخزن». No account is picked - the
+/// accountant chooses it before submitting. The amount is the valued total (0 «بلا سعر» when no line is valued; submit
+/// refuses it until an amount is set).
+/// <para>
+/// <b>Never throws for a business reason</b> (the outbox retries a thrown handler forever, K0): a missing or inactive
+/// category, an inactive fund, a season that isn't the kitchen's, or unvalued lines still record the draft, with
+/// <c>NeedsReview</c> and the reasons. <b>Idempotent twice over</b>: the inbox dedupes the event id, and a draft already
+/// carrying this <c>SourceReceiptId</c> makes a replay (a reset outbox row with the inbox row deleted) a no-op; the partial
+/// unique index <c>UX_FinancialTransactions_SourceReceiptId</c> is the backstop. Stages and saves inside
+/// <c>InboxDedupeDecorator</c>'s transaction, which also dispatches the status-history domain event.
+/// </para>
+/// <para><b>AMS0002-exempt, per-method</b>: a system-authored reaction to an Inventory event - there is no caller to scope
+/// by (the Kitchen <c>PurchaseOrderReceivedHandler</c> precedent). Listed in CLAUDE.md.</para>
+/// </summary>
+internal sealed class VendorReceiptConfirmedHandler(FinanceDbContext db, IKitchenSeasonReader seasons) : IIntegrationEventHandler<VendorReceiptConfirmed>
+{
+#pragma warning disable AMS0002 // system-authored reaction to an Inventory event - see class doc comment
+    public async Task HandleAsync(VendorReceiptConfirmed @event, CancellationToken ct)
+    {
+        if (await db.FinancialTransactions.AnyAsync(t => t.SourceReceiptId == @event.ReceiptId, ct))
+        {
+            return;
+        }
+
+        FundKind kind = @event.KitchenId is null ? FundKind.General : FundKind.Kitchen;
+        Fund? fund = await db.Funds.Where(f => f.IsSystem && f.Kind == kind).OrderBy(f => f.CreatedAtUtc).FirstOrDefaultAsync(ct);
+        if (fund is null)
+        {
+            // Both system funds are seeded on every boot (FinanceSeeder); nothing to record against without one.
+            return;
+        }
+
+        List<string> reasons = [];
+        if (!fund.IsActive)
+        {
+            reasons.Add("الصندوق غير نشط");
+        }
+
+        string code = kind == FundKind.Kitchen ? TransactionCategory.SystemCodes.KitchenPurchases : TransactionCategory.SystemCodes.StorePurchases;
+        TransactionCategory? category = await db.TransactionCategories.FirstOrDefaultAsync(c => c.Code == code, ct);
+        if (category is null || !category.IsActive)
+        {
+            reasons.Add("تصنيف المشتريات غير موجود أو غير نشط");
+        }
+
+        Guid? seasonId = @event.SeasonId;
+        if (seasonId is Guid sid)
+        {
+            SeasonRef? season = (await seasons.GetAsync([sid], ct)).FirstOrDefault();
+            if (season is null || season.KitchenId != @event.KitchenId)
+            {
+                seasonId = null;
+                reasons.Add("الموسم لا يخص المطبخ");
+            }
+        }
+
+        if (@event.UnvaluedLineCount > 0)
+        {
+            reasons.Add(@event.ValuedLineCount == 0
+                ? "بلا سعر - لا يوجد بند مسعَّر في إيصال الاستلام"
+                : $"بنود بلا سعر في إيصال الاستلام: {@event.UnvaluedLineCount}");
+        }
+
+        if (@event.ValuedTotal > FinancialTransaction.MaxAmount)
+        {
+            // Capped (the CHECK's limit) and flagged, never dropped - the document still needs a person.
+            reasons.Add($"قيمة الإيصال {@event.ValuedTotal.ToString("0.00", CultureInfo.InvariantCulture)} تتجاوز الحد الأقصى للحركة");
+        }
+
+        string number = await DocumentNumbering.NextAsync(db, "exp", "EXP", ct);
+        decimal amount = Math.Clamp(@event.ValuedTotal, 0m, FinancialTransaction.MaxAmount);
+        db.FinancialTransactions.Add(FinancialTransaction.NewSystemExpenseDraft(
+            number, @event.ReceiptDate, amount, fund.Id, fund.Kind, category?.IsActive == true ? category.Id : null, @event.SupplierId,
+            kind == FundKind.Kitchen ? @event.KitchenId : null, kind == FundKind.Kitchen ? seasonId : null, @event.ReceiptId, @event.PurchaseOrderId,
+            @event.ReceiptNumber, $"إيصال استلام {@event.ReceiptNumber}", reasons.Count == 0 ? null : string.Join("؛ ", reasons)));
+        await db.SaveChangesAsync(ct);
+    }
+#pragma warning restore AMS0002
+}
+
+/// <summary>
+/// F6 (D-FIN-20, N5): a vendor receipt was cancelled in Inventory. Its draft (Draft or PendingApproval) is cancelled by the
+/// system with the history reason «أُلغي إيصال الاستلام»; an Approved one is left as it is (money already moved - a person
+/// reverses it if needed) and flagged <c>NeedsReview</c>; a Rejected/Cancelled one, or none at all (a receipt confirmed
+/// before F6 - no backfill, R8), needs nothing. Takes the document's <c>FOR UPDATE</c> first (R2), so it can't interleave
+/// with an approval of the same draft. Never throws for a business reason; idempotent (a replay finds it already Cancelled).
+/// <para><b>AMS0002-exempt, per-method</b>: same reasoning as <see cref="VendorReceiptConfirmedHandler"/>.</para>
+/// </summary>
+internal sealed class VendorReceiptCancelledHandler(FinanceDbContext db, TimeProvider timeProvider) : IIntegrationEventHandler<VendorReceiptCancelled>
+{
+    public const string CancelReason = "أُلغي إيصال الاستلام";
+
+#pragma warning disable AMS0002 // system-authored reaction to an Inventory event - see class doc comment
+    public async Task HandleAsync(VendorReceiptCancelled @event, CancellationToken ct)
+    {
+        await db.Database
+            .SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM fin.\"FinancialTransactions\" WHERE \"SourceReceiptId\" = {@event.ReceiptId} FOR UPDATE")
+            .ToListAsync(ct);
+        FinancialTransaction? draft = await db.FinancialTransactions.FirstOrDefaultAsync(t => t.SourceReceiptId == @event.ReceiptId, ct);
+        if (draft is null)
+        {
+            return;
+        }
+
+        switch (draft.Status)
+        {
+            case TransactionStatus.Draft or TransactionStatus.PendingApproval:
+                draft.Cancel(null, timeProvider.GetUtcNow().UtcDateTime, CancelReason);
+                break;
+            case TransactionStatus.Approved when !draft.NeedsReview || draft.NeedsReviewReason != ApprovedReason:
+                draft.FlagNeedsReview(ApprovedReason);
+                break;
+            default:
+                return;
+        }
+
+        await db.SaveChangesAsync(ct);
+    }
+#pragma warning restore AMS0002
+
+    private const string ApprovedReason = "أُلغي إيصال الاستلام بعد اعتماد المصروف - راجِع وعكِس إن لزم";
+}

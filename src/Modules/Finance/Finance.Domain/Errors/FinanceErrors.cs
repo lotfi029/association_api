@@ -1,0 +1,79 @@
+using SharedKernel;
+
+namespace Finance.Domain.Errors;
+
+/// <summary>Funds, accounts, categories, settings and the money engine. Every code has an entry in both
+/// <c>ErrorMessages.resx</c> (Arabic) and <c>ErrorMessages.en.resx</c>.</summary>
+internal static class FinanceErrors
+{
+    // ---------------- funds ----------------
+    public static readonly Error FundNotFound = Error.NotFound("Finance.FundNotFound", "The fund was not found.");
+
+    public static readonly Error FundCodeTaken = Error.Conflict("Finance.FundCodeTaken", "Another fund already uses this code.");
+
+    /// <summary>D-FIN-7: the General and Kitchen funds are never deactivated.</summary>
+    public static readonly Error SystemFund = Error.Conflict("Finance.SystemFund", "A system fund cannot be deactivated.");
+
+    public static readonly Error FundNotEmpty = Error.Conflict(
+        "Finance.FundNotEmpty", "The fund still has active accounts; deactivate them first.");
+
+    public static readonly Error FundInactive = Error.Conflict("Finance.FundInactive", "The fund is inactive.");
+
+    public static readonly Error EmployeeNotFound = Error.NotFound("Finance.EmployeeNotFound", "An employee in the list was not found.");
+
+    // ---------------- accounts ----------------
+    public static readonly Error AccountNotFound = Error.NotFound("Finance.AccountNotFound", "The account was not found.");
+
+    public static readonly Error AccountInactive = Error.Conflict("Finance.AccountInactive", "The account is inactive.");
+
+    /// <summary>D-FIN-10 / FR-17: the definitive no-overdraft answer, from MoneyLedgerEngine's conditional update.</summary>
+    public static readonly Error InsufficientBalance = Error.Conflict(
+        "Finance.InsufficientBalance", "The account's balance is not enough for this movement.");
+
+    public static readonly Error AccountNotEmpty = Error.Conflict(
+        "Finance.AccountNotEmpty", "The account still has a balance or open documents; it cannot be deactivated.");
+
+    /// <summary>D-FIN-9: an account's fund cannot change once anything references the account.</summary>
+    public static readonly Error AccountFundLocked = Error.Conflict(
+        "Finance.AccountFundLocked", "The account already has movements or documents; its fund cannot change.");
+
+    public static readonly Error OpeningBalanceLocked = Error.Conflict(
+        "Finance.OpeningBalanceLocked", "The account already has movements; its opening balance cannot change.");
+
+    public static readonly Error AccountTypeInvalid = Error.BadRequest("Finance.AccountTypeInvalid", "The account type must be Cash or Bank.");
+
+    public static readonly Error BankFieldsRequired = Error.BadRequest(
+        "Finance.BankFieldsRequired", "A bank account needs its bank name and account number.");
+
+    public static readonly Error CustodianNotFound = Error.NotFound("Finance.CustodianNotFound", "The custodian employee was not found.");
+
+    // ---------------- dates ----------------
+
+    /// <summary>R11: "today" is <c>OrganizationCalendar.Today</c> (Cairo), never the UTC date.</summary>
+    public static readonly Error FutureDate = Error.BadRequest("Finance.FutureDate", "The date cannot be later than today.");
+
+    // ---------------- categories ----------------
+    public static readonly Error CategoryNotFound = Error.NotFound("Finance.CategoryNotFound", "The category was not found.");
+
+    public static readonly Error CategoryCodeTaken = Error.Conflict("Finance.CategoryCodeTaken", "Another category already uses this code.");
+
+    public static readonly Error CategoryNameTaken = Error.Conflict(
+        "Finance.CategoryNameTaken", "Another category of the same direction already uses this name.");
+
+    public static readonly Error CategoryParentInvalid = Error.Conflict(
+        "Finance.CategoryParentInvalid", "The parent must be an active top-level category of the same direction.");
+
+    public static readonly Error CategoryDirectionInvalid = Error.BadRequest(
+        "Finance.CategoryDirectionInvalid", "The direction must be Income or Expense.");
+
+    public static readonly Error CategoryAppliesToInvalid = Error.BadRequest(
+        "Finance.CategoryAppliesToInvalid", "AppliesTo must be AnyFund, General or Kitchen.");
+
+    public static readonly Error SystemCategory = Error.Conflict(
+        "Finance.SystemCategory", "A system category cannot be deactivated, re-parented or moved to other funds.");
+
+    // ---------------- settings ----------------
+    public static readonly Error SettingNotFound = Error.NotFound("Finance.SettingNotFound", "The setting was not found.");
+
+    public static readonly Error SettingInvalid = Error.BadRequest("Finance.SettingInvalid", "The value is not valid for this setting.");
+}

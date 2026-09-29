@@ -1,0 +1,126 @@
+// FINANCE F1 (docs/FINANCE-EXEC-PLAN.md §6): the fin schema, the permissions and the roles. Every proof tries what the rule
+// forbids and reads the database back: the catalog and role counts, 15 tables and 8 sequences, the insert-only ledger and
+// status trail (UPDATE / DELETE / TRUNCATE each raise), the no-overdraft CHECK, zero cross-schema foreign keys, the
+// idempotent seed (Arabic round-trip, L1) and the finance users' logins (L2). Nothing here writes a lasting row: the
+// immutability proofs run inside a transaction that is rolled back.
+import { api, eq, log, ok, sql, sql1, suite } from './lib.mjs';
+import { financeFixture, sqlScript } from './finlib.mjs';
+
+const OTHER_ROLES = { KitchenManager: 45, InventoryManager: 78, Cook: 25, Storekeeper: 39, HR: 27, Manager: 7, Employee: 3 };
+
+export default async function fin1(f) {
+  const s = suite('fin1');
+  const admin = f.tokens.admin;
+
+  await s.proof(1, 'Catalog 184: 23 Finance permissions, every non-View implied by its View, AllFunds the only dangerous one', async () => {
+    const catalog = await api('GET', '/api/permissions/catalog', admin);
+    eq(catalog.length, 184, 'catalog');
+    const fin = catalog.filter((p) => p.module === 'Finance');
+    eq(fin.length, 23, 'Finance permissions');
+    for (const p of fin) {
+      const view = `Finance.${p.entity}.View`;
+      if (p.action === 'View') eq(p.impliedBy, null, `${p.permission} impliedBy`);
+      else eq(p.impliedBy, view, `${p.permission} impliedBy`);
+    }
+    eq(fin.filter((p) => p.isDangerous).map((p) => p.permission).join(','), 'Finance.Funds.AllFunds', 'dangerous');
+    log(`fin1 1: catalog ${catalog.length}, Finance ${fin.length}`);
+  });
+
+  await s.proof(2, 'Role claims: Admin 184, FinanceManager 23, Accountant 17; every other role unchanged', async () => {
+    const roles = Object.fromEntries(sql(`select r."Name", count(c."Id") from hr."AspNetRoles" r left join hr."AspNetRoleClaims" c on c."RoleId" = r."Id" group by 1`)
+      .split('\n').map((l) => l.split(' | ')));
+    log(`fin1 2: ${JSON.stringify(roles)}`);
+    for (const [role, n] of Object.entries({ Admin: 184, FinanceManager: 23, Accountant: 17, ...OTHER_ROLES })) eq(Number(roles[role]), n, `${role} claims`);
+    const accountant = sql(`select c."ClaimValue" from hr."AspNetRoleClaims" c join hr."AspNetRoles" r on r."Id" = c."RoleId" where r."Name" = 'Accountant' order by 1`).split('\n');
+    for (const forbidden of ['Finance.Transactions.Approve', 'Finance.Reconciliation.Approve', 'Finance.Accounts.Manage', 'Finance.Funds.Manage', 'Finance.Funds.AssignAccess', 'Finance.Categories.Manage']) {
+      ok(!accountant.includes(forbidden), `Accountant must not hold ${forbidden}`);
+    }
+    ok(accountant.includes('Finance.Funds.AllFunds'), 'Accountant holds AllFunds');
+    eq(sql1(`select count(*) from hr."AspNetRoleClaims" c join hr."AspNetRoles" r on r."Id" = c."RoleId" where c."ClaimValue" like 'Finance.%' and r."Name" not in ('Admin', 'FinanceManager', 'Accountant')`), '0', 'no Finance claim on another role');
+    eq(sql1(`select count(*) from hr.settings where "Key" = 'Seed.FinanceRolesV1'`), '1', 'marker');
+  });
+
+  await s.proof(3, 'Schema: 15 fin tables, 8 document sequences', async () => {
+    eq(sql1(`select count(*) from pg_tables where schemaname = 'fin'`), '15', 'fin tables');
+    const seqs = sql(`select sequence_name from information_schema.sequences where sequence_schema = 'fin' order by 1`);
+    eq(seqs.split('\n').join(','), 'adj_number_seq,exp_number_seq,fac_number_seq,inc_number_seq,rec_number_seq,rev_number_seq,spn_number_seq,trf_number_seq', 'sequences');
+  });
+
+  await s.proof(4, 'Insert-only ledger and status trail: UPDATE, DELETE and TRUNCATE each raise; Balance -1 fails the CHECK (all rolled back)', async () => {
+    // One transaction: a scratch account + an Opening ledger row + an income + its history row, then every forbidden
+    // statement in its own sub-block (a savepoint), each error captured; the whole transaction is rolled back.
+    const out = sqlScript(`
+BEGIN;
+CREATE TEMP TABLE proof_result(op text, outcome text) ON COMMIT DROP;
+DO $proof$
+DECLARE acc uuid := gen_random_uuid(); led uuid := gen_random_uuid(); tx uuid := gen_random_uuid(); hist uuid := gen_random_uuid();
+        fund uuid; cat uuid;
+BEGIN
+  SELECT "Id" INTO fund FROM fin."Funds" WHERE "Kind" = 1;
+  SELECT "Id" INTO cat FROM fin."TransactionCategories" WHERE "Code" = 'DONATIONS';
+  INSERT INTO fin."FinancialAccounts"("Id","Number","NameAr","Type","FundId","OpeningBalance","OpeningDate","Balance","IsActive","CreatedAtUtc")
+    VALUES (acc, 'KPROOF-F1', 'KPROOF', 1, fund, 5, current_date, 5, true, now());
+  INSERT INTO fin."MoneyLedger"("Id","AccountId","FundId","TransactionId","Amount","EntryType","Date","PostedAtUtc","PostedBy")
+    VALUES (led, acc, fund, NULL, 5, 1, current_date, now(), gen_random_uuid());
+  INSERT INTO fin."FinancialTransactions"("Id","Number","Type","Date","Amount","AccountId","FundId","FundKind","IsInterFund","CategoryId","Status","IsSystemGenerated","NeedsReview","IsActive","CreatedAtUtc")
+    VALUES (tx, 'KPROOF-F1', 1, current_date, 1, acc, fund, 1, false, cat, 1, false, false, true, now());
+  INSERT INTO fin."TransactionStatusHistory"("Id","TransactionId","FromStatus","ToStatus","AtUtc") VALUES (hist, tx, NULL, 1, now());
+  BEGIN UPDATE fin."MoneyLedger" SET "Amount" = 6 WHERE "Id" = led; INSERT INTO proof_result VALUES ('ledger UPDATE', 'NO ERROR');
+  EXCEPTION WHEN others THEN INSERT INTO proof_result VALUES ('ledger UPDATE', SQLERRM); END;
+  BEGIN DELETE FROM fin."MoneyLedger" WHERE "Id" = led; INSERT INTO proof_result VALUES ('ledger DELETE', 'NO ERROR');
+  EXCEPTION WHEN others THEN INSERT INTO proof_result VALUES ('ledger DELETE', SQLERRM); END;
+  BEGIN TRUNCATE fin."MoneyLedger" CASCADE; INSERT INTO proof_result VALUES ('ledger TRUNCATE', 'NO ERROR');
+  EXCEPTION WHEN others THEN INSERT INTO proof_result VALUES ('ledger TRUNCATE', SQLERRM); END;
+  BEGIN UPDATE fin."TransactionStatusHistory" SET "Reason" = 'x' WHERE "Id" = hist; INSERT INTO proof_result VALUES ('history UPDATE', 'NO ERROR');
+  EXCEPTION WHEN others THEN INSERT INTO proof_result VALUES ('history UPDATE', SQLERRM); END;
+  BEGIN DELETE FROM fin."TransactionStatusHistory" WHERE "Id" = hist; INSERT INTO proof_result VALUES ('history DELETE', 'NO ERROR');
+  EXCEPTION WHEN others THEN INSERT INTO proof_result VALUES ('history DELETE', SQLERRM); END;
+  BEGIN TRUNCATE fin."TransactionStatusHistory"; INSERT INTO proof_result VALUES ('history TRUNCATE', 'NO ERROR');
+  EXCEPTION WHEN others THEN INSERT INTO proof_result VALUES ('history TRUNCATE', SQLERRM); END;
+  BEGIN UPDATE fin."FinancialAccounts" SET "Balance" = -1 WHERE "Id" = acc; INSERT INTO proof_result VALUES ('Balance = -1', 'NO ERROR');
+  EXCEPTION WHEN others THEN INSERT INTO proof_result VALUES ('Balance = -1', SQLERRM); END;
+END $proof$;
+SELECT op || ' => ' || outcome FROM proof_result;
+ROLLBACK;
+`);
+    log(`fin1 4:\n${out}`);
+    const lines = Object.fromEntries(out.split('\n').map((l) => l.split(' => ')));
+    for (const op of ['ledger UPDATE', 'ledger DELETE', 'ledger TRUNCATE']) ok(/fin\.MoneyLedger is insert-only/.test(lines[op] ?? ''), `${op} raised the insert-only error`);
+    for (const op of ['history UPDATE', 'history DELETE', 'history TRUNCATE']) ok(/fin\.TransactionStatusHistory is insert-only/.test(lines[op] ?? ''), `${op} raised the insert-only error`);
+    ok(/CK_FinancialAccounts_Balance/.test(lines['Balance = -1'] ?? ''), 'Balance = -1 violated CK_FinancialAccounts_Balance');
+    eq(sql1(`select count(*) from fin."FinancialAccounts" where "Number" = 'KPROOF-F1'`), '0', 'rolled back');
+  });
+
+  await s.proof(5, 'Zero foreign keys cross into or out of the fin schema (C8)', async () => {
+    const rows = sql(`select c.conname from pg_constraint c
+      join pg_class t1 on t1.oid = c.conrelid join pg_namespace n1 on n1.oid = t1.relnamespace
+      join pg_class t2 on t2.oid = c.confrelid join pg_namespace n2 on n2.oid = t2.relnamespace
+      where c.contype = 'f' and n1.nspname <> n2.nspname and 'fin' in (n1.nspname, n2.nspname)`);
+    eq(rows, '', 'cross-schema foreign keys');
+    log(`fin1 5: fin foreign keys (all inside fin): ${sql1(`select count(*) from pg_constraint c join pg_class t on t.oid = c.conrelid join pg_namespace n on n.oid = t.relnamespace where c.contype = 'f' and n.nspname = 'fin'`)}`);
+  });
+
+  await s.proof(6, 'Seed: two system funds (Arabic round-trip), 5 system + 2 starter categories, 6 settings (RequireDifferentApprover=false, grace 7, Reject)', async () => {
+    eq(sql(`select "Code" || ' ' || "NameAr" || ' ' || "IsSystem" from fin."Funds" where "IsSystem" order by "Kind"`), 'GEN صندوق الخير العام true\nKIT صندوق المطبخ true', 'system funds');
+    eq(sql1(`select count(*) from fin."TransactionCategories" where "IsSystem"`), '5', 'system categories');
+    eq(sql1(`select string_agg("Code", ',' order by "Code") from fin."TransactionCategories" where "IsSystem"`),
+      'KITCHEN-PURCH,RECON-IN,RECON-OUT,SPONSOR,STORE-PURCH', 'system category codes');
+    const settings = Object.fromEntries(sql(`select "Key", "Value" from fin."Settings"`).split('\n').map((l) => l.split(' | ')));
+    eq(Object.keys(settings).length, 6, 'settings');
+    eq(settings['Finance.RequireDifferentApprover'], 'false', 'O3 default');
+    eq(settings['Finance.SponsorshipGraceDays'], '7', 'grace');
+    eq(settings['Finance.SponsorshipOverpaymentPolicy'], 'Reject', 'overpayment');
+  });
+
+  await s.proof(7, 'The finance users exist with their roles and log in (L2)', async () => {
+    const fin = await financeFixture(f);
+    for (const [name, token] of Object.entries(fin.tokens)) ok(typeof token === 'string' && token.length > 20, `${name} token`);
+    const roles = (id) => sql(`select r."Name" from hr."AspNetUserRoles" ur join hr."AspNetRoles" r on r."Id" = ur."RoleId" where ur."UserId" = '${id}' order by 1`);
+    eq(roles(fin.users.accountant.id), 'Accountant', 'accountant role');
+    eq(roles(fin.users.financemanager.id), 'FinanceManager', 'financemanager role');
+    eq(roles(fin.users.kitchenaccountant.id), 'Accountant', 'kitchenaccountant role');
+    log(`fin1 7: ${Object.values(fin.users).map((u) => u.userName).join(', ')}`);
+  });
+
+  return s.results;
+}

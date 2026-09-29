@@ -125,7 +125,7 @@ export default async function fix5(f) {
     await setMoney(P2, 900, 'KPROOF FIX-5 قبل الإنتاج'); // leave P2 edited, as proof 2 left it
   });
 
-  await s.proof(6, 'Removed routes → 404; catalog 161; role counts; kit 31 / inv 28', async () => {
+  await s.proof(6, 'Removed routes → 404; catalog 184 (F1: +23 Finance); role counts; kit 31 / inv 28', async () => {
     const M = MEAL;
     for (const [m, path] of [['GET', '/api/kitchen/ingredient-prices'], ['POST', '/api/kitchen/ingredient-prices'], ['GET', `/api/kitchen/meals/${M}/cost-extras`],
       ['GET', `/api/kitchen/meals/${M}/standard-cost`], ['GET', `/api/kitchen/meals/${M}/standard-costs`], ['GET', '/api/kitchen/costing/meals'],
@@ -133,10 +133,10 @@ export default async function fix5(f) {
       ['POST', '/api/kitchen/donation-quotes'], ['GET', `/api/kitchen/donation-quotes/${M}`]]) {
       await api(m, path, admin, m === 'POST' ? {} : undefined, [404]);
     }
-    eq((await api('GET', '/api/permissions/catalog', admin)).length, 161, 'catalog');
+    eq((await api('GET', '/api/permissions/catalog', admin)).length, 184, 'catalog');
     const roles = Object.fromEntries(sql(`select r."Name", count(c."Id") from hr."AspNetRoles" r left join hr."AspNetRoleClaims" c on c."RoleId"=r."Id" group by 1`).split('\n').map((l) => l.split(' | ')));
     log(`fix5 6: roles ${JSON.stringify(roles)}`);
-    for (const [role, n] of Object.entries({ Admin: 161, KitchenManager: 45, InventoryManager: 78, Cook: 25, Storekeeper: 39, HR: 27, Manager: 7, Employee: 3 })) {
+    for (const [role, n] of Object.entries({ Admin: 184, KitchenManager: 45, InventoryManager: 78, Cook: 25, Storekeeper: 39, HR: 27, Manager: 7, Employee: 3, FinanceManager: 23, Accountant: 17 })) {
       eq(Number(roles[role]), n, `${role} claims`);
     }
     eq(sql1(`select count(*) from hr."AspNetRoleClaims" where "ClaimValue" like 'Kitchen.DonationQuotes.%'`), '0', 'no stale quote claims');
