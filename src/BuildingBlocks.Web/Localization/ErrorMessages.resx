@@ -1033,4 +1033,52 @@
   <data name="Sponsorship.EffectiveDateInvalid" xml:space="preserve">
     <value>تاريخ السريان يجب أن يقع داخل فترة الكفالة.</value>
   </data>
+  <data name="Reconciliation.NotFound" xml:space="preserve">
+    <value>التسوية غير موجودة.</value>
+  </data>
+  <data name="Reconciliation.InvalidTransition" xml:space="preserve">
+    <value>حالة التسوية لا تسمح بهذا الإجراء.</value>
+  </data>
+  <data name="Reconciliation.KindInvalid" xml:space="preserve">
+    <value>نوع التسوية يجب أن يكون جرد نقدية أو كشف حساب بنكي.</value>
+  </data>
+  <data name="Reconciliation.KindMismatch" xml:space="preserve">
+    <value>جرد النقدية للخزائن النقدية، ومطابقة الكشف للحسابات البنكية.</value>
+  </data>
+  <data name="Reconciliation.WrongKind" xml:space="preserve">
+    <value>هذه الخطوة لا تنطبق على هذا النوع من التسويات.</value>
+  </data>
+  <data name="Reconciliation.AsOfInFuture" xml:space="preserve">
+    <value>تاريخ التسوية لا يمكن أن يكون بعد اليوم.</value>
+  </data>
+  <data name="Reconciliation.BeforeLastReconciled" xml:space="preserve">
+    <value>تاريخ التسوية يجب أن يكون بعد آخر تسوية معتمدة للحساب.</value>
+  </data>
+  <data name="Reconciliation.OpenExists" xml:space="preserve">
+    <value>للحساب تسوية مفتوحة بالفعل.</value>
+  </data>
+  <data name="Reconciliation.DenominationUnknown" xml:space="preserve">
+    <value>إحدى الفئات غير موجودة في قائمة الفئات المعتمدة.</value>
+  </data>
+  <data name="Reconciliation.ItemAlreadyCleared" xml:space="preserve">
+    <value>إحدى الحركات سُوّيت بالفعل في تسوية أخرى.</value>
+  </data>
+  <data name="Reconciliation.ItemNotCandidate" xml:space="preserve">
+    <value>إحدى الحركات ليست من حركات هذا الحساب حتى تاريخ التسوية.</value>
+  </data>
+  <data name="Reconciliation.CountRequired" xml:space="preserve">
+    <value>أدخل جرد النقدية قبل التقديم.</value>
+  </data>
+  <data name="Reconciliation.StatementRequired" xml:space="preserve">
+    <value>أدخل رصيد كشف الحساب قبل التقديم.</value>
+  </data>
+  <data name="Reconciliation.ReasonRequired" xml:space="preserve">
+    <value>السبب مطلوب عندما يوجد فرق.</value>
+  </data>
+  <data name="Reconciliation.SelfApproval" xml:space="preserve">
+    <value>لا يجوز لمُعدّ التسوية اعتمادها.</value>
+  </data>
+  <data name="Reconciliation.SnapshotChanged" xml:space="preserve">
+    <value>تغيّرت حركات الحساب منذ التقديم؛ أعد التسوية إلى المسودة وقدّمها من جديد.</value>
+  </data>
 </root>

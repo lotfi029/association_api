@@ -1021,4 +1021,52 @@
   <data name="Sponsorship.EffectiveDateInvalid" xml:space="preserve">
     <value>The effective date must be within the sponsorship's dates.</value>
   </data>
+  <data name="Reconciliation.NotFound" xml:space="preserve">
+    <value>The reconciliation was not found.</value>
+  </data>
+  <data name="Reconciliation.InvalidTransition" xml:space="preserve">
+    <value>The reconciliation is not in a state that allows this action.</value>
+  </data>
+  <data name="Reconciliation.KindInvalid" xml:space="preserve">
+    <value>The kind must be CashCount or BankStatement.</value>
+  </data>
+  <data name="Reconciliation.KindMismatch" xml:space="preserve">
+    <value>A cash count is for a cash account and a bank statement for a bank account.</value>
+  </data>
+  <data name="Reconciliation.WrongKind" xml:space="preserve">
+    <value>This step does not apply to this kind of reconciliation.</value>
+  </data>
+  <data name="Reconciliation.AsOfInFuture" xml:space="preserve">
+    <value>The as-of date cannot be later than today.</value>
+  </data>
+  <data name="Reconciliation.BeforeLastReconciled" xml:space="preserve">
+    <value>The as-of date must be after the account's last approved reconciliation.</value>
+  </data>
+  <data name="Reconciliation.OpenExists" xml:space="preserve">
+    <value>The account already has an open reconciliation.</value>
+  </data>
+  <data name="Reconciliation.DenominationUnknown" xml:space="preserve">
+    <value>A denomination is not in the configured list.</value>
+  </data>
+  <data name="Reconciliation.ItemAlreadyCleared" xml:space="preserve">
+    <value>A ledger row was already cleared by another reconciliation.</value>
+  </data>
+  <data name="Reconciliation.ItemNotCandidate" xml:space="preserve">
+    <value>A ledger row is not a movement of this account on or before the as-of date.</value>
+  </data>
+  <data name="Reconciliation.CountRequired" xml:space="preserve">
+    <value>Enter the cash count before submitting.</value>
+  </data>
+  <data name="Reconciliation.StatementRequired" xml:space="preserve">
+    <value>Enter the statement balance before submitting.</value>
+  </data>
+  <data name="Reconciliation.ReasonRequired" xml:space="preserve">
+    <value>A reason is required when the difference is not zero.</value>
+  </data>
+  <data name="Reconciliation.SelfApproval" xml:space="preserve">
+    <value>The person who prepared the reconciliation cannot approve it.</value>
+  </data>
+  <data name="Reconciliation.SnapshotChanged" xml:space="preserve">
+    <value>The account's movements changed since submit; return it to draft and submit it again.</value>
+  </data>
 </root>

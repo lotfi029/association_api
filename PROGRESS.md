@@ -10145,3 +10145,103 @@ After the one post-suite change (the over-maximum review reason in `VendorReceip
 - Secret gate (staged diff, counts only): AMS_SEED_ADMIN_PASSWORD 0, JwtSettings:Key 0, AMS_ADMIN_PASSWORD 0.
 
 Finance: F6 done on `finance`; next = F7 (reconciliation).
+
+## FINANCE F7 (run locally on finance)
+
+F7 covers reconciliation: cash counts, bank statements, the submit snapshot, approval with a «فروق تسوية» adjustment, cancel,
+and the period lock. Mode **LOCAL**. There is no migration: `Reconciliations`, `CashCountLines`, `ReconciliationItems`,
+`UX_Reconciliations_Open`, `rec_number_seq` and the period-lock step in `TransactionApproval` were all in F1/F3.
+
+### Coverage
+
+| Item | Result |
+|---|---|
+| Routes (`ReconciliationEndpoints`) | `GET /api/finance/reconciliations?accountId&status&page&size`, `GET /{id}`, `GET /{id}/candidates` (View); `POST /`, `PUT /{id}/cash-count`, `PUT /{id}/statement-balance`, `PUT /{id}/cleared-items`, `POST /{id}/submit` (reason), `POST /{id}/return-to-draft`, `POST /{id}/cancel` (Prepare); `POST /{id}/approve` (Approve) |
+| Create | Account in scope (404), active, of the kind's type (409 `KindMismatch`); as-of not after today (N4, 400 `AsOfInFuture`), after the account's last approved reconciliation (409 `BeforeLastReconciled`); one open per account (409 `OpenExists`, index backstop). Number `REC_` |
+| Cash count | Lines replaced as a set (Draft-line BR-007 exception); each denomination must be in `Finance.CashDenominations` (400 `DenominationUnknown`); `CountedBalance` = Σ denomination × count |
+| Bank | Statement balance; cleared items replaced as a set - each a non-Opening row of the account dated on or before the as-of date (409 `ItemNotCandidate`), not cleared by another reconciliation (409 `ItemAlreadyCleared`, the ledger-row PK the backstop); candidates list |
+| `ReconciliationSnapshot` (one place) | System = Σ ledger ≤ as-of. Bank outstanding in/out = candidates this reconciliation has not cleared (Opening rows excluded). Difference: cash = counted − system; bank = statement − (system − in + out). The detail's live preview, submit's snapshot and approve's O7 re-check all call it |
+| Submit | Draft → PendingApproval with the snapshot; count/statement required (409); non-zero difference needs a reason (400 `ReasonRequired`) |
+| Approve | Reconciliation `FOR UPDATE` → scope (explicit `EnsureFundInScopeAsync`) → status → O3 self-approval → account `FOR UPDATE` (always, even for a zero difference - S1) → O7 re-compute (409 `SnapshotChanged`) → a non-zero difference becomes an Adjustment (system, `RECON-IN`/`RECON-OUT`, dated the as-of date, created by the preparer) approved through `TransactionApproval` as an owned document (N3) → Approved (period locked) |
+| Return to draft / cancel | Pending → Draft keeps count, statement and items. Cancel (Draft or Pending) deletes the cleared items (O8) and keeps the count lines |
+| Resx | 16 new `Reconciliation.*` codes. `resx-check`: 82 Finance codes, 0 missing |
+
+### Proofs (suite runner `fin7`, dev, 9/9 on the first run)
+
+```
+approve {"difference":0,"adjustmentTransactionId":null,"adjustmentNumber":null}
+preview: system 500, counted 480, difference -20
+POST /api/finance/reconciliations/…/submit -> 400 Reconciliation.ReasonRequired «السبب مطلوب عندما يوجد فرق.»
+approve {"difference":-20,"adjustmentTransactionId":"01a0ed07-4a7c-…","adjustmentNumber":"ADJ_000001"}
+adjustment: ADJ_000001 | 3 | 20.00 | sign -1 | RECON-OUT | 2026-09-28 ; ledger 7:-20.00      (Balance 480 = counted)
+PASS fin7 1 - Cash count: difference 0 → no adjustment; −20 without a reason → 400, with one → adjustment «فروق تسوية», Balance = counted
+POST …/approve -> 409 Reconciliation.SelfApproval «لا يجوز لمُعدّ التسوية اعتمادها.»   (setting on) ; own approval, setting off -> 200
+PASS fin7 2 - O3 self-approval
+POST …/approve -> 409 Reconciliation.SnapshotChanged «تغيّرت حركات الحساب منذ التقديم؛ أعد التسوية إلى المسودة وقدّمها من جديد.»
+PASS fin7 3 - O7 stale snapshot: return to draft, re-count, re-submit → 200 (balance 350)
+candidates: INC_000121 300, EXP_000101 -100 (Opening excluded)
+preview: system 1200, outstanding in 0, out 100, difference 0     (statement 1300)
+PUT …/cleared-items -> 409 Reconciliation.ItemAlreadyCleared «إحدى الحركات سُوّيت بالفعل في تسوية أخرى.»
+POST /api/finance/reconciliations -> 409 Reconciliation.OpenExists «للحساب تسوية مفتوحة بالفعل.»
+PUT …/cleared-items -> 409 Reconciliation.ItemNotCandidate   (another account's row)
+the expense row cleared again after the cancel -> 204
+PASS fin7 4 - Bank statement: a row cleared twice → 409; after a cancel it can be cleared again
+candidates now: EXP_000101 -100
+PASS fin7 5 - A row an approved reconciliation cleared is no longer offered as a candidate
+POST /api/finance/transactions/…/approve -> 409 Finance.PeriodReconciled «تاريخ الحركة يقع في فترة تمت تسويتها لهذا الحساب.»
+reversal of the -8 income, dated today: approved; ledger 9:-300.00
+reversal of the reconciliation adjustment: approved; ledger 8:20.00      (balance back to 500)
+POST /api/finance/transactions/<ADJ>/reverse -> 409 Finance.AlreadyReversed
+PASS fin7 6 - Period lock (D-FIN-18): dated ≤ D → 409; its reversal (today) 200; the adjustment's reversal 200 (F4 deferral)
+POST … -> 400 Reconciliation.AsOfInFuture ; 409 Reconciliation.KindMismatch ; 409 Reconciliation.BeforeLastReconciled
+PUT …/cash-count -> 400 Reconciliation.DenominationUnknown
+PASS fin7 7 - N4 and kinds
+GET /api/finance/reconciliations/… -> 404 Reconciliation.NotFound (kitchen-only accountant) ; accountant approve 403 ; cook list 403
+PASS fin7 8 - Permissions and scope
+txn 200 ; reconciliation 409 Reconciliation.SnapshotChanged ; 40P01 +0
+txn 200 ; reconciliation 409 Reconciliation.SnapshotChanged ; 40P01 +0
+txn 409 Finance.PeriodReconciled ; reconciliation 200 ; 40P01 +0
+PASS fin7 9 - S1 race: a transaction dated before D and the reconciliation at D approved concurrently are never both 200
+| fin7 | 9 | 9 | 0 |
+```
+- The S1 race ran three times and hit **both** orderings; the balance matched the winner each time.
+- Every money proof logged `fin_balance_check.sql -> 0 rows` and `fin_sponsorship_check.sql -> 0 rows`.
+- **Not run:** a negative adjustment on an account short of the difference. It goes through the same conditional update
+  (409 `Finance.InsufficientBalance`, proved in F3/F4); reasoned, not proved here.
+
+### Decisions taken
+
+- **O7's re-submit goes through `POST /{id}/return-to-draft`**, then submit. A failed approve rolls back entirely (S3), so
+  it can't move the reconciliation back itself, and writing that from an isolated scope would wait forever on the row lock
+  the failing transaction holds. Alternative: let submit re-snapshot a Pending reconciliation (rejected - the preparer may
+  need to correct the count first).
+- **The reason is given at submit** (400 when the difference is not zero) and re-checked at approve. The plan names the
+  400 at approve; submit is where the difference is first known, so the error comes earlier and the approver never sees a
+  reconciliation without one.
+- **Opening rows are never bank candidates or outstanding** - the opening balance is what the bank already showed.
+  Alternative: make the preparer clear it on the first reconciliation (forgetting it would show the whole opening balance
+  as outstanding).
+- **A reconciliation's as-of must be after the account's last approved one** (409 `BeforeLastReconciled`), otherwise its
+  adjustment would be dated inside a locked period.
+- **The kind must match the account type** (409 `KindMismatch`): a cash count on a cash box, a statement on a bank account.
+- **The adjustment is created by the preparer and approved by the approver**, dated the as-of date, with notes
+  `REC_…: <reason>` - the maker-checker trail of the count itself.
+- **The account lock is taken even for a zero difference**, so a transaction approval on the same account is serialised
+  against the reconciliation (S1).
+- **Cancel is `Reconciliation.Prepare`**, like Draft-document cancel elsewhere. It keeps the count lines as the record of
+  what was counted and deletes only the cleared items (O8).
+- **Candidates are capped at 2000 rows per request**, oldest first.
+- **The statement balance is bounded to ±1,000,000,000, 2 dp** (400 otherwise).
+
+### Gates
+
+- Build: 0/0. `dotnet format --verify-no-changes`: exit 0. No test projects.
+- `has-pending-model-changes`: "No changes…" for all 7 contexts.
+- `fin_balance_check.sql`: 0 rows. `fin_sponsorship_check.sql`: 0 rows.
+- Resx: 82 Finance codes, none missing.
+- AMS0002: no pragma. The analyzer fired once, on `ApproveReconciliationHandler.HandleAsync` (it adds a money document
+  but read the reconciliation through the lock helper). Fixed by naming `EnsureFundInScopeAsync` explicitly (the F3 rule),
+  not by a pragma.
+- Secret gate: AMS_SEED_ADMIN_PASSWORD 0, JwtSettings:Key 0, AMS_ADMIN_PASSWORD 0 (counts only).
+
+Finance: F7 done on `finance`; next = F8 (reports, dashboard, CSV).

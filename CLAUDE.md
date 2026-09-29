@@ -3649,6 +3649,26 @@ conservative option (reject rather than allow; never lose money data). Each such
 - **A 201-id query string is refused by Kestrel with 414 before any validator runs** - an ids-cap validator can't be proved
   over HTTP GET; it stays as defence.
 
+### F7 corrections to the plan, made while building it
+
+- **One place computes a reconciliation's figures: `ReconciliationSnapshot.ComputeAsync`** (the detail preview, submit's
+  snapshot and approve's O7 re-check). System = Σ ledger ≤ as-of; bank outstanding = the non-Opening rows ≤ as-of that no
+  reconciliation has cleared; cash difference = counted − system; bank = statement − (system − in + out).
+- **Approve order (S1/N3):** reconciliation `FOR UPDATE` → `EnsureFundInScopeAsync` → status → O3 → account `FOR UPDATE`
+  (always, even for a zero difference) → O7 re-compute (409 `SnapshotChanged`) → the adjustment through
+  `TransactionApproval` as an owned document → Approved. Proved both ways in the S1 race: never both 200.
+- **O7 recovery is `POST /{id}/return-to-draft`, then submit.** A failed approve rolls back (S3); never try to write the
+  status change from an isolated scope - it would wait on the row lock the failing transaction holds.
+- **The reason is checked at submit** (400 `ReasonRequired`) as well as approve.
+- **Rules added:** the kind matches the account type (409 `KindMismatch`); a new reconciliation's as-of is after the
+  account's last approved one (409 `BeforeLastReconciled`), so its adjustment never lands in a locked period; Opening
+  rows are never bank candidates.
+- **The adjustment is created by the preparer, approved by the approver**, dated the as-of date, `RECON-IN`/`RECON-OUT`.
+  Its reversal is dated today, so the period lock never blocks it (proved; this also closes F4's adjustment-reversal
+  deferral).
+- **AMS0002 (F7):** no pragma. A handler that adds a money document names `EnsureFundInScopeAsync` itself even when a
+  helper did the scoped read (the analyzer caught `ApproveReconciliationHandler`).
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`
