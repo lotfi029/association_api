@@ -3482,6 +3482,37 @@ conservative option (reject rather than allow; never lose money data). Each such
 14. **`KitchenStockEngine` uses `ExecuteUpdateAsync`** for its conditional decrement, not raw SQL. It has no
     `FOR UPDATE`; that precedent is `ConfirmMealDistribution.cs:104`.
 
+### F1 corrections to the plan, made while building it
+
+- **15 `fin` tables.** They are the plan's 13, plus `Settings` (O9) and `SponsorSettings` (O4). One migration,
+  `InitialFin`, creates them, along with:
+  - 8 sequences: `fac`, `inc`, `exp`, `trf`, `adj`, `rev`, `spn`, `rec`;
+  - the insert-only trigger set on `MoneyLedger` and `TransactionStatusHistory`: row trigger + no-truncate statement
+    trigger + `REVOKE`.
+- **The provider skips `xmin` in `CREATE TABLE`**, the same as INV-FIX-5 found for `ALTER TABLE`, so a new table's `xmin`
+  needs no hand edit.
+- **Columns added to plan §1 (additive):**
+  - `FinancialTransactions`: `FundKind` (so the kitchen CHECK is a database rule), `AttachmentFileName`,
+    `AttachmentContentType`, `ReversalReason`.
+  - `Sponsorships`: `SuspendedFrom`, `ActivatedBy`/`ActivatedAtUtc`, `CompleteReason`.
+  - `Reconciliations`: `FundId` (a copy of the account's fund, for fund scope), plus the submit/cancel audit columns.
+  - `SponsorshipAllocations`: `SponsorshipId` (a credit row has no installment).
+- **The system categories are keyed by an immutable `Code`**, never by Arabic name. The codes are `SPONSOR`,
+  `KITCHEN-PURCH`, `STORE-PURCH`, `RECON-IN` and `RECON-OUT` (`TransactionCategory.SystemCodes`).
+  - A system category cannot be deactivated, like a system fund.
+  - The name is unique per direction, because «فروق تسوية» exists twice.
+- **A system Draft may lack its category as well as its account** (`CK_FinancialTransactions_Shape`): R9 records the
+  vendor-receipt draft even when the category is missing.
+- **`MoneyLedgerEntry`/`TransactionStatusHistory` are plain classes, not `Entity`**: nothing updates them, and neither has
+  an `IsActive`.
+- **The status trail is one domain event, `TransactionStatusChanged`, with one writer (`TransactionStatusHistoryHandler`)**.
+  This is the Kitchen `ProductionOrderStatusHistory` shape. Every status change goes through a `FinancialTransaction`
+  method, never a property set, so it works the same from a command and from an inbox handler.
+- **Proving the ledger's TRUNCATE trigger needs `TRUNCATE … CASCADE`.** `ReconciliationItems` references `MoneyLedger`, so
+  a plain TRUNCATE is refused by the foreign-key check before the trigger runs; it is refused either way.
+- **A kproof employee gets system access before its role.** `POST /employees/{id}/roles` returns 409
+  `Employee.AccessNotGranted` otherwise. `finlib.mjs ensureUser` follows `seed-users.mjs`'s order.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

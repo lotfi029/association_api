@@ -29,6 +29,11 @@ namespace BuildingBlocks.Web;
 /// table that does not exist yet fails outright).
 /// </para>
 /// <para>
+/// Finance F1: <c>finance</c> appended - its <c>fin</c> schema has no cross-schema foreign key to anything (suppliers,
+/// beneficiaries, kitchens, seasons, employees and receipts are all bare <c>Guid</c> columns), and nothing already
+/// migrated points at it.
+/// </para>
+/// <para>
 /// Kitchen K1: <c>kitchen</c> appended - its own <c>kit</c> schema has no cross-schema foreign key
 /// to anything (every Product/Warehouse/Employee/Beneficiary reference is a bare <c>Guid</c>,
 /// FR-INT-INV-001's own rule mirrored here), and Inventory's own K1 addition
@@ -46,5 +51,6 @@ public static class ModuleDependencyOrder
         "suppliers",
         "beneficiaries",
         "kitchen",
+        "finance",
     ];
 }

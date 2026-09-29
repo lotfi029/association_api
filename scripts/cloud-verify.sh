@@ -4,7 +4,7 @@
 # CLOUD-0A exit checks, and the first thing every cloud API session runs. Exits non-zero on the
 # first failure; if it fails, fix the environment before writing any feature code.
 #   1. setup -> seed-users -> kproof-data, TWICE (the second pass must succeed as a no-op)
-#   2. every kproof.<role>@local logs in (200); GET /api/permissions/catalog = 161 (FIX-5 removed the 2 quote permissions)
+#   2. every kproof.<role>@local logs in (200); GET /api/permissions/catalog = 184 (FIX-5 removed the 2 quote permissions; Finance F1 added 23)
 #   3. role-claim counts; \dt kit.* = 31 tables (FIX-5 dropped the 6 costing tables), inv.* = 28 (rev R16)
 #   4. scripts/cloud-fresh-check.sh (scratch database bring-up, then dropped)
 set -euo pipefail
@@ -14,13 +14,15 @@ source "$(dirname "${BASH_SOURCE[0]}")/cloud-common.sh"
 cd "$REPO_ROOT"
 require_secret_vars
 
-EXPECTED_CATALOG=161
+EXPECTED_CATALOG=184
 declare -A EXPECTED_CLAIMS=(
-  [Admin]=161 [Storekeeper]=39 [InventoryManager]=78 [KitchenManager]=45
+  [Admin]=184 [Storekeeper]=39 [InventoryManager]=78 [KitchenManager]=45
   [Cook]=25 [HR]=27 [Manager]=7 [Employee]=3
+  [FinanceManager]=23 [Accountant]=17
 )
 EXPECTED_KIT_TABLES=31
 EXPECTED_INV_TABLES=28
+EXPECTED_FIN_TABLES=15
 
 for pass in 1 2; do
   log "=== pass $pass: cloud-setup.sh"
@@ -57,6 +59,11 @@ log "=== inv tables"
 inv="$(psql_db "$PG_DB" -tAc "SELECT count(*) FROM pg_tables WHERE schemaname = 'inv'")"
 [ "$inv" = "$EXPECTED_INV_TABLES" ] || die "inv has $inv tables, expected $EXPECTED_INV_TABLES"
 log "inv tables = $inv OK"
+
+log "=== fin tables"
+fin="$(psql_db "$PG_DB" -tAc "SELECT count(*) FROM pg_tables WHERE schemaname = 'fin'")"
+[ "$fin" = "$EXPECTED_FIN_TABLES" ] || die "fin has $fin tables, expected $EXPECTED_FIN_TABLES"
+log "fin tables = $fin OK"
 
 log "=== fresh-database bring-up"
 bash scripts/cloud-fresh-check.sh

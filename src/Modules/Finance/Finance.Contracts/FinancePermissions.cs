@@ -1,0 +1,74 @@
+namespace Finance.Contracts;
+
+/// <summary>
+/// The Finance module's permission constants (plan §4) - 23, matched exactly by
+/// <c>FinancePermissionSource.ExpectedCount</c>. Referenced by symbol, never as a bare string (the seeded Accountant list
+/// in <c>Hr.Infrastructure.Seeding.FinanceRoleSeeder</c> is the one documented exception, since Hr cannot reference
+/// <c>Finance.Contracts</c>). Every non-View action is <c>ImpliedBy</c> its group's View; <see cref="Funds.AllFunds"/> is
+/// the only dangerous one - it bypasses fund scope (D-FIN-19).
+/// </summary>
+public static class FinancePermissions
+{
+    public static class Funds
+    {
+        public const string View = "Finance.Funds.View";
+        public const string Manage = "Finance.Funds.Manage";
+        public const string AssignAccess = "Finance.Funds.AssignAccess";
+
+        /// <summary>D-FIN-19: see and operate every fund, with no <c>FundAccess</c> row. Out-of-scope is 404, never 403.</summary>
+        public const string AllFunds = "Finance.Funds.AllFunds";
+    }
+
+    public static class Accounts
+    {
+        public const string View = "Finance.Accounts.View";
+        public const string Manage = "Finance.Accounts.Manage";
+    }
+
+    public static class Categories
+    {
+        public const string View = "Finance.Categories.View";
+        public const string Manage = "Finance.Categories.Manage";
+    }
+
+    public static class Transactions
+    {
+        public const string View = "Finance.Transactions.View";
+
+        /// <summary>Create and edit own drafts (and any system-generated draft).</summary>
+        public const string Create = "Finance.Transactions.Create";
+
+        public const string Submit = "Finance.Transactions.Submit";
+
+        /// <summary>Approve and reject.</summary>
+        public const string Approve = "Finance.Transactions.Approve";
+
+        public const string Cancel = "Finance.Transactions.Cancel";
+        public const string Reverse = "Finance.Transactions.Reverse";
+    }
+
+    public static class Sponsorships
+    {
+        public const string View = "Finance.Sponsorships.View";
+        public const string Manage = "Finance.Sponsorships.Manage";
+        public const string RecordPayment = "Finance.Sponsorships.RecordPayment";
+    }
+
+    public static class Reconciliation
+    {
+        public const string View = "Finance.Reconciliation.View";
+        public const string Prepare = "Finance.Reconciliation.Prepare";
+        public const string Approve = "Finance.Reconciliation.Approve";
+    }
+
+    public static class Reports
+    {
+        public const string View = "Finance.Reports.View";
+        public const string Export = "Finance.Reports.Export";
+    }
+
+    public static class Dashboard
+    {
+        public const string View = "Finance.Dashboard.View";
+    }
+}

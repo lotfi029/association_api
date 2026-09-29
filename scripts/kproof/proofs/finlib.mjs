@@ -1,0 +1,107 @@
+// FINANCE (F1 onward): helpers shared by the fin*.mjs runners. Built on lib.mjs only - the same run mode, target guard,
+// credentials-in-memory rule and fixture.
+//
+// The finance kproof users (users.json: kproof.accountant, kproof.financemanager, kproof.kitchenaccountant) are made HERE,
+// idempotently and through the API, in both run modes (docs/FINANCE-EXEC-PLAN.md L2):
+//   - found by e-mail (then national id) first; created only if missing; the role assigned only if not held;
+//   - logged in through lib.mjs userToken, which gives a local user the AMS_SEED_ADMIN_PASSWORD user-secret (LOCAL) or
+//     AMS_TEST_PASSWORD (CLOUD) - a temporary password set by the admin in memory first, never written or printed.
+// seed-users.mjs / kproof-data.mjs are cloud-only by their own header (they would reset every kproof password on the dev
+// database), so users.json lists the finance users for a cloud seed and this file creates them everywhere.
+//
+// N2: the kitchen-only accountant's deny override (Finance.Funds.AllFunds) and its FundAccess to the Kitchen fund are set
+// BEFORE that user's first login in a run (financeFixture), and a proof that changes permissions or fund access logs in
+// again - a permission change only reaches the JWT on the next login.
+
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { api, DB, fail, log, MODE, REPO, sql1, userToken } from './lib.mjs';
+
+const USERS = JSON.parse(readFileSync(join(REPO, 'scripts', 'kproof', 'users.json'), 'utf8'));
+const def = (userName) => USERS.users.find((u) => u.userName === userName) ?? fail(`users.json has no ${userName}`);
+
+/** Runs a multi-statement SQL script (psql -f -, quiet, unaligned). Used for proofs that must roll back what they try. */
+export function sqlScript(text) {
+  const args = ['-U', 'postgres', '-d', DB, '-At', '-q', '-v', 'ON_ERROR_STOP=1', '-f', '-'];
+  const out = MODE === 'LOCAL'
+    ? execFileSync('docker', ['exec', '-i', 'ams-modular-postgres', 'psql', ...args], { encoding: 'utf8', input: text })
+    : execFileSync('psql', ['-h', 'localhost', '-p', '5544', ...args], { encoding: 'utf8', input: text, env: process.env });
+  return out.trim();
+}
+
+/** The one department / job title / contract type a new kproof employee needs (users.json departmentCode, else any active). */
+async function employeeRefs(admin) {
+  const departments = await api('GET', '/api/departments', admin);
+  const department = departments.find((d) => d.code === USERS.departmentCode && d.isActive) ?? departments.find((d) => d.isActive);
+  const jobTitle = (await api('GET', '/api/job-titles', admin)).find((j) => j.isActive);
+  const contractType = (await api('GET', '/api/contract-types', admin)).find((c) => c.isActive);
+  if (!department || !jobTitle || !contractType) fail('no active department / job title / contract type for a kproof employee');
+  return { department, jobTitle, contractType };
+}
+
+/** Finds (by e-mail, then national id) or creates the users.json employee, and gives it its role. Returns { id, userName }. */
+export async function ensureUser(admin, userName) {
+  const u = def(userName);
+  let row = sql1(`select "Id", "UserName" from hr."AspNetUsers" where lower("Email") = lower('${u.email}') or "NationalId" = '${u.nationalId}' limit 1`);
+  if (!row) {
+    const refs = await employeeRefs(admin);
+    await api('POST', '/api/employees', admin, {
+      firstNameAr: u.firstNameAr, lastNameAr: u.lastNameAr, firstNameEn: u.firstNameEn, lastNameEn: u.lastNameEn,
+      nationalId: u.nationalId, jobTitleId: refs.jobTitle.id, departmentId: refs.department.id, contractTypeId: refs.contractType.id,
+      hireDate: USERS.hireDate, notes: 'KPROOF finance user', email: u.email,
+    }, [201]);
+    row = sql1(`select "Id", "UserName" from hr."AspNetUsers" where lower("Email") = lower('${u.email}') limit 1`);
+    log(`created employee ${row}`);
+  }
+  const [id, actualUserName] = row.split(' | ');
+  // A role needs system access first (409 Employee.AccessNotGranted) - seed-users.mjs's order: grant (through userToken,
+  // which also sets the kproof password in memory), then the role. financeFixture logs in again after this.
+  if (!(await api('GET', `/api/employees/${id}`, admin)).hasSystemAccess) await userToken(admin, { id, userName: actualUserName });
+  const role = (await api('GET', '/api/roles', admin)).find((r) => r.name === u.role) ?? fail(`role ${u.role} not found`);
+  const held = await api('GET', `/api/employees/${id}/roles`, admin);
+  if (!held.some((r) => r.id === role.id)) {
+    await api('POST', `/api/employees/${id}/roles/${role.id}`, admin, undefined, [200, 201, 204]);
+    log(`granted role ${u.role} to ${actualUserName}`);
+  }
+  return { id, userName: actualUserName };
+}
+
+export const FUND = {
+  general: () => sql1(`select "Id" from fin."Funds" where "Kind" = 1`),
+  kitchen: () => sql1(`select "Id" from fin."Funds" where "Kind" = 2`),
+};
+
+/**
+ * The finance users of this run, logged in: { users: { accountant, financemanager, kitchenaccountant }, tokens: {...} }.
+ * `scoped` (F2 onward) makes the kitchen accountant kitchen-fund-only before its first login (N2).
+ */
+export async function financeFixture(f, { scoped = false } = {}) {
+  const admin = f.tokens.admin;
+  const users = {
+    accountant: await ensureUser(admin, 'kproof.accountant'),
+    financemanager: await ensureUser(admin, 'kproof.financemanager'),
+    kitchenaccountant: await ensureUser(admin, 'kproof.kitchenaccountant'),
+  };
+  if (scoped) await scopeKitchenAccountant(admin, users.kitchenaccountant);
+  const tokens = {
+    accountant: await userToken(admin, users.accountant),
+    financemanager: await userToken(admin, users.financemanager),
+    kitchenaccountant: await userToken(admin, users.kitchenaccountant),
+  };
+  return { users, tokens };
+}
+
+/** N2: deny Finance.Funds.AllFunds to the kitchen accountant (a per-user override) and give it the Kitchen fund only. */
+export async function scopeKitchenAccountant(admin, user) {
+  const denied = sql1(`select 1 from hr.user_permission_overrides where "UserId" = '${user.id}' and "Permission" = 'Finance.Funds.AllFunds' and not "IsGranted" and "IsActive"`);
+  if (!denied) {
+    await api('POST', `/api/employees/${user.id}/permissions/deny`, admin,
+      { permission: 'Finance.Funds.AllFunds', reason: 'KPROOF: kitchen-fund-only accountant', expiresAt: null }, [200, 204]);
+  }
+  const kitchenFund = FUND.kitchen();
+  const access = await api('GET', `/api/finance/funds/${kitchenFund}/access`, admin);
+  if (!access.some((a) => a.employeeId === user.id)) {
+    await api('PUT', `/api/finance/funds/${kitchenFund}/access`, admin, { employeeIds: [...access.map((a) => a.employeeId), user.id] }, [204]);
+  }
+}

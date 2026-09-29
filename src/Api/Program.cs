@@ -29,6 +29,7 @@ Assembly[] moduleAssemblies =
     Assembly.Load("Suppliers.Infrastructure"),
     Assembly.Load("Beneficiaries.Infrastructure"),
     Assembly.Load("Kitchen.Infrastructure"),
+    Assembly.Load("Finance.Infrastructure"),
 ];
 IReadOnlyList<IModule> modules = ModuleDiscovery.DiscoverModules(moduleAssemblies);
 

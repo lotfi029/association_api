@@ -1,0 +1,101 @@
+using BuildingBlocks;
+using Finance.Domain.Categories;
+using Finance.Domain.Funds;
+using Finance.Domain.Sponsorships;
+using Finance.Domain.Transactions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace Finance.Infrastructure.Configurations;
+
+internal sealed class SponsorshipConfiguration : IEntityTypeConfiguration<Sponsorship>
+{
+    public void Configure(EntityTypeBuilder<Sponsorship> builder)
+    {
+        builder.ToTable("Sponsorships", t =>
+        {
+            t.HasCheckConstraint("CK_Sponsorships_Dates", "\"EndDate\" >= \"StartDate\"");
+            t.HasCheckConstraint("CK_Sponsorships_IntervalCount", "\"IntervalCount\" BETWEEN 1 AND 366");
+            t.HasCheckConstraint("CK_Sponsorships_Amount", "\"Amount\" > 0");
+        });
+        builder.ConfigureEntityConventions();
+
+        builder.Property(s => s.Number).HasMaxLength(20).IsRequired();
+        builder.HasIndex(s => s.Number).IsUnique();
+        builder.Property(s => s.Amount).HasPrecision(18, 2);
+        builder.Property(s => s.IntervalUnit).HasConversion<byte>();
+        builder.Property(s => s.Preset).HasConversion<byte>();
+        builder.Property(s => s.Status).HasConversion<byte>();
+        builder.Property(s => s.Purpose).HasMaxLength(500);
+        builder.Property(s => s.Notes).HasMaxLength(1000);
+        builder.Property(s => s.CancelReason).HasMaxLength(500);
+        builder.Property(s => s.CompleteReason).HasMaxLength(500);
+
+        builder.HasOne<Fund>().WithMany().HasForeignKey(s => s.FundId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<TransactionCategory>().WithMany().HasForeignKey(s => s.CategoryId).OnDelete(DeleteBehavior.Restrict);
+
+        // SponsorSupplierId / BeneficiaryId are bare Guids into sup / ben - no foreign key across schemas.
+        builder.HasIndex(s => s.SponsorSupplierId);
+        builder.HasIndex(s => s.BeneficiaryId);
+        builder.HasIndex(s => s.Status);
+
+        builder.Property<uint>("xmin").IsRowVersion();
+    }
+}
+
+internal sealed class SponsorshipInstallmentConfiguration : IEntityTypeConfiguration<SponsorshipInstallment>
+{
+    public void Configure(EntityTypeBuilder<SponsorshipInstallment> builder)
+    {
+        builder.ToTable("SponsorshipInstallments", t =>
+        {
+            t.HasCheckConstraint("CK_SponsorshipInstallments_Paid", "\"PaidAmount\" >= 0 AND \"PaidAmount\" <= \"ExpectedAmount\"");
+            t.HasCheckConstraint("CK_SponsorshipInstallments_Expected", "\"ExpectedAmount\" > 0");
+        });
+        builder.ConfigureEntityConventions();
+        builder.Ignore(i => i.Remaining);
+
+        builder.Property(i => i.ExpectedAmount).HasPrecision(18, 2);
+        builder.Property(i => i.PaidAmount).HasPrecision(18, 2);
+        builder.Property(i => i.State).HasConversion<byte>();
+
+        builder.HasOne<Sponsorship>().WithMany().HasForeignKey(i => i.SponsorshipId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(i => new { i.SponsorshipId, i.SeqNo }).IsUnique();
+        builder.HasIndex(i => new { i.SponsorshipId, i.DueDate });
+
+        builder.Property<uint>("xmin").IsRowVersion();
+    }
+}
+
+internal sealed class SponsorshipAllocationConfiguration : IEntityTypeConfiguration<SponsorshipAllocation>
+{
+    public void Configure(EntityTypeBuilder<SponsorshipAllocation> builder)
+    {
+        builder.ToTable("SponsorshipAllocations", t => t.HasCheckConstraint("CK_SponsorshipAllocations_Amount", "\"Amount\" > 0"));
+        builder.ConfigureEntityConventions();
+        builder.Ignore(a => a.IsCredit);
+
+        builder.Property(a => a.Amount).HasPrecision(18, 2);
+
+        builder.HasOne<FinancialTransaction>().WithMany().HasForeignKey(a => a.TransactionId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<Sponsorship>().WithMany().HasForeignKey(a => a.SponsorshipId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<SponsorshipInstallment>().WithMany().HasForeignKey(a => a.InstallmentId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<FinancialTransaction>().WithMany().HasForeignKey(a => a.ReversedByTransactionId).OnDelete(DeleteBehavior.Restrict);
+
+        builder.Property<uint>("xmin").IsRowVersion();
+    }
+}
+
+/// <summary>O4. Keyed by the sponsor's supplier id (a bare Guid into <c>sup</c>) - no <c>Entity</c> base.</summary>
+internal sealed class SponsorSettingsConfiguration : IEntityTypeConfiguration<SponsorSettings>
+{
+    public void Configure(EntityTypeBuilder<SponsorSettings> builder)
+    {
+        builder.ToTable("SponsorSettings", t => t.HasCheckConstraint("CK_SponsorSettings_GraceDays", "\"GraceDays\" BETWEEN 0 AND 365"));
+        builder.HasKey(s => s.SupplierId);
+        builder.Property(s => s.SupplierId).ValueGeneratedNever();
+        builder.Property(s => s.OverpaymentPolicy).HasConversion<byte>();
+
+        builder.Property<uint>("xmin").IsRowVersion();
+    }
+}

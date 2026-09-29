@@ -9411,3 +9411,171 @@ created from `origin/master` @ `3389e01` (Merge pull request #9, `kitchen-fix6`;
 - Staged-diff secret grep: 0 (`AMS_SEED_ADMIN_PASSWORD` 0, `JwtSettings:Key` 0, `AMS_ADMIN_PASSWORD` 0).
 
 Finance: F0 done on `finance`; next = F1 (schema, wiring, permissions, roles).
+
+## FINANCE F1 (run locally on finance)
+
+F1 delivers the schema, the wiring, the permissions and the roles, with no endpoints yet. Mode **LOCAL**. Dump before
+migrating: `docs/finance-baseline/F1-pre.dump` (3,065,201 bytes).
+
+### Coverage
+
+| Item | Result |
+|---|---|
+| Four projects `src/Modules/Finance/Finance.{Domain,Contracts,Application,Infrastructure}` | Done. The csprojs copy Kitchen's. `InternalsVisibleTo` lives in `AssemblyInfo.cs` (F0 #9). The analyzer reference is in Application and Infrastructure |
+| Wiring | Done: the `Ams.Modular.slnx` folder, `Api.csproj` (Infrastructure + Application), `Program.cs` (`Assembly.Load("Finance.Infrastructure")`), `ModuleDependencyOrder.SchemaOrder` += `"finance"`, and `FinanceModule` (DbContext, permission source, CQRS, integration events, endpoints, `SeedAsync`) |
+| `FinanceDbContext` | Done: plain `DbContext`, schema `fin`, `ConfigureOutbox(false)`, `ConfigureAudit(false)`, `xmin` per configuration (none on the ledger or the history) |
+| `InitialFin` | Done: 15 tables, all CHECKs and partial unique indexes from plan §1, the collation `IF NOT EXISTS`, 8 sequences, and on `MoneyLedger` + `TransactionStatusHistory` a row trigger, a no-truncate statement trigger and `REVOKE` (the `InitialKit:1076-1097` shape) |
+| `FinanceSeeder` | Done, idempotent. Funds: GEN «صندوق الخير العام», KIT «صندوق المطبخ». Categories: 5 system and 2 starter. Settings: 6 |
+| 23 permissions | Done. `FinancePermissionSource.ExpectedCount` = 23. Every non-View is `ImpliedBy` its View. `AllFunds` is `IsDangerous` |
+| Roles | Done. `Hr.Contracts/FinanceRoleNames.cs`; `Hr.Infrastructure/Seeding/FinanceRoleSeeder.cs` with marker `Seed.FinanceRolesV1`, called after `KitchenRoleSeeder` in `HrModule.SeedAsync` |
+| Status trail | `TransactionStatusChanged` domain event → `TransactionStatusHistoryHandler`, the one writer (the Kitchen `ProductionOrderStatusHistory` shape) |
+| L3: hard-coded counts | `grep -rn "161\|153\|EXPECTED_" scripts/` found 4 places, all updated: `scripts/kproof/proofs/fix5.mjs:128,136,139` (catalog 184; Admin 184, FinanceManager 23, Accountant 17 added to the role map); `scripts/cloud-verify.sh:7,17,19-20` (184, the two roles) plus a new `EXPECTED_FIN_TABLES=15` check; `scripts/cloud-fresh-check.sh:6,55` (184); `scripts/cloud-common.sh` `MIGRATION_CONTEXTS` += `FinanceDbContext` |
+| kproof | `users.json` gains `kproof.accountant`, `kproof.financemanager` and `kproof.kitchenaccountant`. New `proofs/finlib.mjs` (`ensureUser`, `financeFixture`, `sqlScript`) and `proofs/fin1.mjs` (7 proofs), registered in `run.mjs` |
+
+### Proofs (dev `ams_modular`)
+
+Migrate: `dotnet ef database update --context FinanceDbContext` printed `Applying migration '20260929094807_InitialFin'. Done.`
+Then `\dt fin.*` returned **15 rows**: CashCountLines, FinancialAccounts, FinancialTransactions, FundAccess, Funds,
+MoneyLedger, ReconciliationItems, Reconciliations, Settings, SponsorSettings, SponsorshipAllocations,
+SponsorshipInstallments, Sponsorships, TransactionCategories, TransactionStatusHistory.
+
+The idempotent script emits no `xmin` column (0 matches in `fin.sql`): the provider skips the system column in
+`CREATE TABLE`, the same as INV-FIX-5 found for `ALTER TABLE`.
+
+First boot on dev (psql, verbatim):
+```
+ Code |      NameAr       | Kind | IsSystem
+------+-------------------+------+----------
+ GEN  | صندوق الخير العام |    1 | t
+ KIT  | صندوق المطبخ      |    2 | t
+
+     Code      |     NameAr     | Direction | AppliesTo | IsSystem
+---------------+----------------+-----------+-----------+----------
+ DONATIONS     | تبرعات نقدية   |         1 |         0 | f
+ GENERAL-EXP   | مصروفات عامة   |         2 |         0 | f
+ KITCHEN-PURCH | مشتريات المطبخ |         2 |         2 | t
+ RECON-IN      | فروق تسوية     |         1 |         0 | t
+ RECON-OUT     | فروق تسوية     |         2 |         0 | t
+ SPONSOR       | كفالات         |         1 |         0 | t
+ STORE-PURCH   | مشتريات المخزن |         2 |         1 | t
+
+                 Key                  |             Value
+--------------------------------------+-------------------------------
+ Finance.AttachmentAllowedExtensions  | .pdf,.jpg,.jpeg,.png
+ Finance.AttachmentMaxMb              | 10
+ Finance.CashDenominations            | 200,100,50,20,10,5,1,0.5,0.25
+ Finance.RequireDifferentApprover     | false
+ Finance.SponsorshipGraceDays         | 7
+ Finance.SponsorshipOverpaymentPolicy | Reject
+
+       Name       | count
+------------------+-------
+ Accountant       |    17
+ Admin            |   184
+ Cook             |    25
+ Employee         |     3
+ FinanceManager   |    23
+ HR               |    27
+ InventoryManager |    78
+ KitchenManager   |    45
+ Manager          |     7
+ Storekeeper      |    39
+
+         Key
+---------------------
+ Seed.FinanceRolesV1
+```
+
+Suite runner `fin1`, as run on dev: 7/7.
+```
+PASS fin1 1 - Catalog 184: 23 Finance permissions, every non-View implied by its View, AllFunds the only dangerous one
+fin1 2: {"Admin":"184","KitchenManager":"45","Manager":"7","Storekeeper":"39","Cook":"25","Accountant":"17","FinanceManager":"23","InventoryManager":"78","HR":"27","Employee":"3"}
+PASS fin1 2 - Role claims: Admin 184, FinanceManager 23, Accountant 17; every other role unchanged
+PASS fin1 3 - Schema: 15 fin tables, 8 document sequences
+fin1 4:
+ledger UPDATE => fin.MoneyLedger is insert-only; UPDATE, DELETE and TRUNCATE are not permitted.
+ledger DELETE => fin.MoneyLedger is insert-only; UPDATE, DELETE and TRUNCATE are not permitted.
+ledger TRUNCATE => fin.MoneyLedger is insert-only; UPDATE, DELETE and TRUNCATE are not permitted.
+history UPDATE => fin.TransactionStatusHistory is insert-only; UPDATE, DELETE and TRUNCATE are not permitted.
+history DELETE => fin.TransactionStatusHistory is insert-only; UPDATE, DELETE and TRUNCATE are not permitted.
+history TRUNCATE => fin.TransactionStatusHistory is insert-only; UPDATE, DELETE and TRUNCATE are not permitted.
+Balance = -1 => new row for relation "FinancialAccounts" violates check constraint "CK_FinancialAccounts_Balance"
+PASS fin1 4 - Insert-only ledger and status trail ... (all rolled back)
+fin1 5: fin foreign keys (all inside fin): 31
+PASS fin1 5 - Zero foreign keys cross into or out of the fin schema (C8)
+PASS fin1 6 - Seed: two system funds (Arabic round-trip), 5 system + 2 starter categories, 6 settings (...)
+granted role Accountant to kproof.accountant / created employee ... kproof.financemanager / ... kproof.kitchenaccountant
+PASS fin1 7 - The finance users exist with their roles and log in (L2)
+```
+- Proof 4 runs every forbidden statement inside one transaction on a scratch account and ledger row. Each statement runs
+  in its own sub-block, and the whole transaction is `ROLLBACK`ed. Afterwards `KPROOF-F1` has 0 rows.
+- The ledger TRUNCATE is `TRUNCATE ... CASCADE`, because `ReconciliationItems` references the ledger. Without `CASCADE`
+  the foreign-key check refuses the statement before the trigger ever runs; with it, the trigger is what refuses it.
+- **L1, the Arabic round-trip:** `select "NameAr" from fin."Funds"` returns «صندوق الخير العام» and «صندوق المطبخ»
+  (proof 6, and the psql output above). The seed text is C# literals, so it never went through a shell.
+
+**Second boot on dev changes no rows.** A `snapshot.sql` captured:
+- the fund and category counts with their max `UpdatedAtUtc`;
+- every `fin.Settings` key:value:ModifiedAt;
+- the counts of role claims, roles, `hr.settings` and `shared.audit_logs`;
+- the `Seed.FinanceRolesV1` value.
+
+It was taken, the API was stopped and restarted, and it was taken again. `diff before.txt after.txt` returned nothing,
+which printed `SECOND BOOT: no row changed`.
+
+### Fresh database `ams_modular_fin_fresh` (kept)
+
+- **Scripts:** 7 idempotent scripts (`dotnet ef migrations script --idempotent`), applied with `psql -v ON_ERROR_STOP=1` in
+  SchemaOrder. Every context printed `applied clean`: Shared, Hr, Inventory, Suppliers, Beneficiaries, Kitchen, Finance.
+- **API:** a second API on :5281 (`--no-launch-profile`, `BackgroundLoops__Enabled=false`, the connection string
+  overridden in the process env only).
+- **Counts:** `/health` 200. `fin` has 15 tables. Roles: Accountant 17, Admin 184, Cook 25, Employee 3, FinanceManager 23,
+  HR 27, InventoryManager 78, KitchenManager 45, Manager 7, Storekeeper 39. Funds GEN/KIT and 7 categories.
+- **Catalog:** checked through the API with a node script. It logged `admin@local` in with the user-secret and cleared the
+  forced change with a throwaway password generated in memory and never printed. Output: `catalog 200 184 finance 23`.
+- **Second boot on fresh:** the same snapshot diff printed `FRESH SECOND BOOT: no row changed`.
+
+### Full suite on dev after F1 (fixture `MUMI7XR5`, 226 s)
+
+| kw | ds | ks1 | ks2 | se1 | se2 | se3 | fix1 | fix2 | fix4 | fix5 | fix6 | fin1 | **total** |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 13/13 | 11/11 | 8/8 | 6/6 | 5/5 | 5/5 | 4/4 | 9/9 | 5/5 | 5/5 | 7/7 | 8/8 | 7/7 | **93/93** |
+
+`fix5 6` passes with its new expectations: catalog 184, Admin 184, FinanceManager 23, Accountant 17.
+
+### Decisions taken
+
+- **Extra columns, all additive to plan §1:**
+  - `FinancialTransactions.FundKind`: the fund-kind copy, so the database can enforce the kitchen-dimension CHECK (plan §1 names it).
+  - `AttachmentFileName` and `AttachmentContentType`, so a download returns the original name and type.
+  - `ReversalReason`, set on the reversal document.
+  - `Sponsorships`: `SuspendedFrom`, `ActivatedBy/At`, `CompleteReason`.
+  - `Reconciliations`: `FundId` (a copy for fund scope), `Notes`, `SubmittedBy/At`, `CancelledBy/At/CancelReason`.
+  - `SponsorshipAllocations.SponsorshipId`, since a credit row has no installment.
+  - The alternative was fewer columns and joins in every read; that was rejected.
+- **System categories are found by an immutable `Code`**: SPONSOR, KITCHEN-PURCH, STORE-PURCH, RECON-IN, RECON-OUT.
+  They are never looked up by Arabic name. The name is unique per direction, since «فروق تسوية» exists twice.
+- **Two non-system starter categories are seeded**: «تبرعات نقدية» (DONATIONS, income, any fund; the D-FIN-21 money
+  donation) and «مصروفات عامة» (GENERAL-EXP, expense, any fund). The plan says "seeded" without a list; the alternative was
+  an empty category screen on day one.
+- **A system category cannot be deactivated** (the domain throws; F2 returns 409). This mirrors D-FIN-7's system funds:
+  F5's payments and F6's drafts depend on them.
+- **A system Draft may lack a category as well as an account** (CHECK `CK_FinancialTransactions_Shape`). R9 requires
+  recording a draft whose category is missing, with `NeedsReview`.
+- **`MoneyLedgerEntry` and `TransactionStatusHistory` are plain classes, not `Entity`**: no `IsActive`/`UpdatedAtUtc`, since
+  nothing updates them. This is the `ProductionOrderStatusHistory` shape.
+- **Sponsorship `DueDate` = `PeriodStart`**: a period is paid for in advance, so overdue counts from the start plus the grace
+  days. It is set in the schema now and used in F5.
+- **A new kproof employee gets system access before its role** (`ensureUser`), because `POST /employees/{id}/roles` returns
+  409 `Employee.AccessNotGranted` otherwise. This is `seed-users.mjs`'s own order.
+
+### Gates
+
+- Build: 0 warnings, 0 errors.
+- `dotnet format --verify-no-changes`: exit 0 (the migration was formatted after `migrations add`).
+- `has-pending-model-changes`: "No changes…" for all **7** contexts.
+- No test projects.
+- No new `Error.Code` in F1, so no resx entries.
+- Secret grep: below.
+
+Finance: F1 done on `finance`; next = F2 (funds, accounts, categories, fund scope).
