@@ -150,6 +150,8 @@ internal sealed class CancelTransactionValidator : AbstractValidator<CancelTrans
 /// Finance.Transactions.Cancel. Draft or PendingApproval → Cancelled (plan §2): by the creator, or by a
 /// <c>Transactions.Approve</c> holder; a system-generated draft by any <c>Transactions.Create</c> holder, with a reason (400
 /// <c>Finance.ReasonRequired</c> without one). Anyone else: 403 <c>Finance.NotCreator</c>. The document row is locked first.
+/// A transfer needs BOTH funds in scope (FIN-FIX-1 C3) - the same 404 check as Approve and Reject; seeing it from one side
+/// is not enough to act on it.
 /// </summary>
 internal sealed class CancelTransactionHandler(FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider)
     : ICommandHandler<CancelTransactionCommand>
@@ -158,7 +160,7 @@ internal sealed class CancelTransactionHandler(FinanceDbContext db, IFundContext
     {
         await TransactionLock.LockAsync(db, command.Id, ct);
         FinancialTransaction? doc = await db.FinancialTransactions.ApplyFundScope(fundContext).FirstOrDefaultAsync(t => t.Id == command.Id, ct);
-        if (doc is null)
+        if (doc is null || !fundContext.CanAccess(doc.FundId) || doc.ToFundId is Guid toFund && !fundContext.CanAccess(toFund))
         {
             return Result.Failure(TransactionErrors.NotFound);
         }

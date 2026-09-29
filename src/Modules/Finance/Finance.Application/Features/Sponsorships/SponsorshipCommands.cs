@@ -365,8 +365,9 @@ internal sealed class AmendSponsorshipHandler(FinanceDbContext db, IFundContext 
     }
 }
 
-/// <summary>Finance.Sponsorships.Manage. Active → Suspended from a date: open, unpaid installments due on or after it are
-/// Suspended (not expected, not overdue - O6).</summary>
+/// <summary>Finance.Sponsorships.Manage. Active → Suspended from a date: every open installment due on or after it that is
+/// not fully paid - partly paid included (FIN-FIX-1 C1) - is Suspended, keeping what it received (not expected, not
+/// overdue - O6). The rule is <see cref="SponsorshipLedger.ParkUnpaid"/>.</summary>
 internal sealed class SuspendSponsorshipHandler(FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider) : ICommandHandler<SuspendSponsorshipCommand>
 {
     public async Task<Result> HandleAsync(SuspendSponsorshipCommand command, CancellationToken ct = default)
@@ -382,12 +383,8 @@ internal sealed class SuspendSponsorshipHandler(FinanceDbContext db, IFundContex
             return Result.Failure(SponsorshipErrors.InvalidTransition);
         }
 
-        foreach (SponsorshipInstallment i in state.Installments.Where(i => i.State == InstallmentState.Open && i.PaidAmount == 0 && i.DueDate >= command.FromDate))
-        {
-            i.Suspend();
-        }
-
         state.Sponsorship.Suspend(command.FromDate, timeProvider.GetUtcNow().UtcDateTime);
+        SponsorshipLedger.ParkUnpaid(state);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -427,7 +424,8 @@ internal sealed class CancelSponsorshipValidator : AbstractValidator<CancelSpons
     public CancelSponsorshipValidator() => RuleFor(c => c.Reason).NotEmpty().WithMessage("سبب الإلغاء مطلوب.").MaximumLength(500);
 }
 
-/// <summary>Finance.Sponsorships.Manage. → Cancelled, with a reason: the future unpaid installments are Cancelled; refused
+/// <summary>Finance.Sponsorships.Manage. → Cancelled, with a reason: every future installment not fully paid - partly paid
+/// included (FIN-FIX-1 C1) - is Cancelled, keeping what it received (<see cref="SponsorshipLedger.ParkUnpaid"/>); refused
 /// while a payment is PendingApproval (409 <c>Sponsorship.HasPendingPayments</c>). Credit left over stays on the sponsorship
 /// («رصيد دائن»); there is no refund path in v1 (R7 default).</summary>
 internal sealed class CancelSponsorshipHandler(FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider) : ICommandHandler<CancelSponsorshipCommand>
@@ -450,13 +448,8 @@ internal sealed class CancelSponsorshipHandler(FinanceDbContext db, IFundContext
             return Result.Failure(SponsorshipErrors.HasPendingPayments);
         }
 
-        DateOnly today = OrganizationCalendar.Today(timeProvider);
-        foreach (SponsorshipInstallment i in state.Installments.Where(i => i.State != InstallmentState.Cancelled && i.PaidAmount == 0 && i.DueDate > today))
-        {
-            i.Cancel();
-        }
-
         state.Sponsorship.Cancel(command.Reason.Trim(), timeProvider.GetUtcNow().UtcDateTime);
+        SponsorshipLedger.ParkUnpaid(state);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

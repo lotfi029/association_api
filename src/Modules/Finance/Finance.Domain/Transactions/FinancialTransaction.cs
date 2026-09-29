@@ -403,6 +403,21 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         AddDomainEvent(new TransactionStatusChanged(Id, from, TransactionStatus.Cancelled, employeeId, reason));
     }
 
+    /// <summary>
+    /// FIN-FIX-1 (C6): a reversal is dated the day it is APPROVED, not the day it was created (R11's "dated today" at the
+    /// moment the money moves) - so a reconciliation approved while it waited can never leave it stuck in a period locked
+    /// meanwhile. Called by the approval only, after the account lock and before the period-lock check.
+    /// </summary>
+    public void RedateReversal(DateOnly date)
+    {
+        if (Type != TransactionType.Reversal || Status != TransactionStatus.PendingApproval)
+        {
+            throw new InvalidOperationException("Only a PendingApproval reversal is re-dated.");
+        }
+
+        Date = date;
+    }
+
     /// <summary>Set on the original when its reversal is approved (D-FIN-13: a document is reversed at most once).</summary>
     public void MarkReversedBy(Guid reversalId)
     {
@@ -414,12 +429,33 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         ReversedByTransactionId = reversalId;
     }
 
-    /// <summary>R9 / D-FIN-20: something about a system document needs a person's attention.</summary>
+    /// <summary>The <c>NeedsReviewReason</c> column's length.</summary>
+    public const int MaxNeedsReviewReasonLength = 500;
+
+    /// <summary>
+    /// R9 / D-FIN-20: something about a system document needs a person's attention. FIN-FIX-1 (C4): the reason is APPENDED
+    /// to one already there («؛ » between them), never overwrites it; a reason already contained changes nothing, so a replay
+    /// is a no-op. Capped at the column's length by trimming the older part - the new reason is always kept whole (the
+    /// caller is an inbox handler, which must never throw for a business reason).
+    /// </summary>
     public void FlagNeedsReview(string reason)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
         NeedsReview = true;
-        NeedsReviewReason = reason;
+        if (NeedsReviewReason is { Length: > 0 } existing)
+        {
+            if (existing.Contains(reason, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            const string separator = "؛ ";
+            int room = MaxNeedsReviewReasonLength - separator.Length - reason.Length;
+            NeedsReviewReason = room > 0 ? existing[..Math.Min(existing.Length, room)] + separator + reason : reason[..Math.Min(reason.Length, MaxNeedsReviewReasonLength)];
+            return;
+        }
+
+        NeedsReviewReason = reason[..Math.Min(reason.Length, MaxNeedsReviewReasonLength)];
     }
 
     public void ClearNeedsReview()

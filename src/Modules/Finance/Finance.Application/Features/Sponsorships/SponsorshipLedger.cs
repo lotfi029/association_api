@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using Finance.Contracts;
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
@@ -132,6 +133,43 @@ internal static class SponsorshipLedger
         if (state.Sponsorship.Status == SponsorshipStatus.Completed && state.Sponsorship.CompleteReason is null && state.OpenRemaining > 0)
         {
             state.Sponsorship.Reopen();
+        }
+
+        // FIN-FIX-1 (C1b): what the reversal un-paid on a Suspended or Cancelled sponsorship is parked, not left Open.
+        ParkUnpaid(state);
+    }
+
+    /// <summary>
+    /// FIN-FIX-1 (C1/C1b), the one place the "park" rule lives - Suspend, Cancel and <see cref="Unallocate"/> call it.
+    /// A not-fully-paid installment (partly paid included) in the range stops being expected (O6) and keeps its
+    /// <c>PaidAmount</c>, so its paid part stays "expected and met" and only the unpaid rest drops out. A fully paid one
+    /// stays <c>Open</c>.
+    /// <list type="bullet">
+    /// <item>Suspended: every <c>Open</c> one due on or after <c>SuspendedFrom</c> → <c>Suspended</c> (Resume re-opens them).</item>
+    /// <item>Cancelled: every <c>Open</c> or <c>Suspended</c> one due after the local date of <c>CancelledAtUtc</c> →
+    /// <c>Cancelled</c> (a suspended sponsorship's future periods too, as before FIN-FIX-1).</item>
+    /// </list>
+    /// The cut-offs are the sponsorship's own stored dates, so a later call (a payment reversed afterwards) uses the same
+    /// one the action did. Any other status: nothing. Touches only the installments <see cref="LockAsync"/> locked.
+    /// </summary>
+    public static void ParkUnpaid(SponsorshipState state)
+    {
+        Sponsorship s = state.Sponsorship;
+        if (s.Status == SponsorshipStatus.Suspended && s.SuspendedFrom is DateOnly from)
+        {
+            foreach (SponsorshipInstallment i in state.Installments.Where(i => i.State == InstallmentState.Open && i.PaidAmount < i.ExpectedAmount && i.DueDate >= from))
+            {
+                i.Suspend();
+            }
+        }
+        else if (s.Status == SponsorshipStatus.Cancelled && s.CancelledAtUtc is DateTime cancelledAt)
+        {
+            DateOnly cutOff = OrganizationCalendar.ToLocalDate(new DateTimeOffset(DateTime.SpecifyKind(cancelledAt, DateTimeKind.Utc)));
+            foreach (SponsorshipInstallment i in state.Installments.Where(i =>
+                         i.State is InstallmentState.Open or InstallmentState.Suspended && i.PaidAmount < i.ExpectedAmount && i.DueDate > cutOff))
+            {
+                i.Cancel();
+            }
         }
     }
 

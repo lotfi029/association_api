@@ -3696,7 +3696,8 @@ The F1-F8 sections above give the reasoning; this is the short list, one line ea
 | **Global lock order: document → sponsorship row → installments → accounts** (S2); a reconciliation takes reconciliation row → account | `TransactionApproval`, `SponsorshipLedger`, `ApproveReconciliationHandler` | fin4 R10, fin5 S2, fin7 S1 (zero `40P01`) |
 | A document becomes ledger rows in one place, `TransactionPostings.For`; one approval path, `TransactionApproval.ApproveAsync` | `Finance.Application/Features/Transactions` | fin3, fin4, fin7 |
 | A failed approve rolls back everything (S3: no fallback transaction); a failure-path write needs its own command (return-to-draft), never an isolated scope | `DomainEventDispatchDecorator` | fin7 O7 |
-| Reversal is the only undo of approved money, once per document, dated **today** (R11); the period lock never blocks it | `ReverseTransactionHandler`, `TransactionApproval` | fin3, fin7 |
+| Reversal is the only undo of approved money, once per document, dated **today** (R11) - **re-dated at approval** (FIN-FIX-1 C6), so a reconciliation approved while it waited never blocks it; only one as of today does | `ReverseTransactionHandler`, `TransactionApproval` | fin3, fin7, fin9 8 |
+| **Suspend/Cancel park every not-fully-paid installment in range (partly paid included), keeping its `PaidAmount`; a later payment reversal parks what it un-pays** - one rule, `SponsorshipLedger.ParkUnpaid`, called from Suspend, Cancel and `Unallocate` (FIN-FIX-1 C1/C1b) | `SponsorshipLedger` | fin9 1, 2, 9 |
 | Every "today" is `OrganizationCalendar.Today(timeProvider)` (R11) | all Finance handlers | code review |
 | Sponsorship figures come only from `SponsorshipTotalsCalculator` / `SponsorshipReadModel`; installment/allocation writes only through `SponsorshipLedger` | `Finance.Application/Features/Sponsorships` | `fin_sponsorship_check.sql`, fin5 |
 | Reconciliation figures come only from `ReconciliationSnapshot.ComputeAsync` | `Finance.Application/Features/Reconciliations` | fin7 |
@@ -3711,13 +3712,61 @@ The F1-F8 sections above give the reasoning; this is the short list, one line ea
 - **No refund of sponsorship credit** in v1 (R7 default): a credit is applied by Amend or Resume, or waived at Complete.
 - **A back-dated expense can make an old "as of" balance negative** - the enforced check is the current balance (accepted
   limitation, plan §6); the reconciliation period lock stops back-dating into reconciled periods.
-- **A negative reconciliation adjustment on a short account** returns `Finance.InsufficientBalance` through the same
-  conditional update (proved in F3/F4); it was reasoned, not re-proved, in F7.
+- ~~A negative reconciliation adjustment on a short account was reasoned, not re-proved, in F7.~~ **Proved in FIN-FIX-1
+  (fin9 6):** 409 `Finance.InsufficientBalance`, the reconciliation still PendingApproval, no `ADJ_` row saved.
 - **The audit `Module` column is `fin`** for every Finance row; nothing queries it across modules.
 - **`ProductionOrderId` on an expense is stored, not consumed:** no Kitchen event creates a Finance draft for a production
   order yet (the plan's scope was vendor receipts only).
 
 **The Finance module plan is complete as of F9: F0-F9, 10 sessions, one commit each on branch `finance`.**
+
+### FIN-FIX-1 corrections
+
+Driven by `FINANCE-IMPLEMENTATION-REVIEW.md` (`D:\Freelance\Association\docs\`, C1-C8) and its plan review (C1b, N1, N2).
+Run on branch `finance-fix1`, one commit. Full proofs are in PROGRESS `## FINANCE FIX-1`.
+
+- **C1/C1b - one park rule: `SponsorshipLedger.ParkUnpaid(state)`.**
+  - Suspended: every `Open` installment not fully paid (partly paid included) and due on or after `SuspendedFrom` →
+    `Suspended`.
+  - Cancelled: every `Open` or `Suspended` one not fully paid and due after the local date of `CancelledAtUtc` →
+    `Cancelled`.
+  - `PaidAmount` is kept, so the paid part stays "expected and met" and only the unpaid rest drops out. A fully paid
+    installment stays `Open`.
+  - Suspend and Cancel call it, and so does `Unallocate` - so a payment reversed after a Suspend or a Cancel parks what it
+    un-pays, and never leaves an `Open` unpaid installment behind.
+  - It reads the sponsorship's STORED cut-offs, so it takes no "today".
+  - Never filter installments for suspend/cancel anywhere else.
+- **C2 - sponsor settings are fund-scoped.** GET and PUT `/sponsors/{id}/settings` pass
+  `SponsorSettingsRules.EnsureSponsorInScopeAsync`:
+  - `AllFunds` passes;
+  - so does a caller who has EVERY sponsorship of that sponsor in scope;
+  - a sponsor with no sponsorships needs `AllFunds`;
+  - everyone else gets 404 `Sponsorship.NotFound`.
+  - The unscoped "total" count sits beside the scoped one, and AMS0002 accepts it with no pragma (the method names
+    `ApplyFundScope`). The positive control was run: removing the gate fires AMS0002 on both reads. Finance's suppressions
+    stay at 5.
+- **C3 - cancelling a transfer needs both funds**, the same 404 test as Approve and Reject. Seeing a document from one side
+  of a transfer never lets you act on it.
+- **C4 - `FinancialTransaction.FlagNeedsReview` appends** («؛ » between reasons) and never overwrites.
+  - A reason already contained is a no-op; the cancel handler's replay test is "already contains".
+  - It is capped at `MaxNeedsReviewReasonLength` (500) by trimming the OLDER part - the newest reason is kept whole, and an
+    inbox handler never throws.
+- **C6 - a Reversal is re-dated to today at approval** (`FinancialTransaction.RedateReversal`, PendingApproval only).
+  - Inside `TransactionApproval`, after the account lock and the active checks, and before the period lock. Its postings
+    are then rebuilt (same accounts, the new date).
+  - A reconciliation approved while the reversal waited can no longer block it.
+  - **One approved as of today still does** - the lock is `AsOfDate >= Date`, kept on purpose (owner decision). The review
+    prompt's own proof ("reconcile as of today, then approve: 200") can never pass under that rule.
+  - fin9 8 proves it instead with the reversal back-dated two days by SQL (simulated creation) and a reconciliation as of
+    yesterday, and proves the as-of-today limit.
+- **The submit reservation is an unlocked early warning (FR-17); approval is the definitive check** (R1/R3). Two concurrent
+  submits can both pass it - by design, not a finding.
+- **C7 - `MoneyLedgerEngine.PostAsync` never throws on a zero amount.** It returns `Finance.AmountRequired`. An empty
+  postings list is still a programming error (throws).
+- **Proofs:** `scripts/kproof/proofs/fin9.mjs` (9 proofs; the suite is 170).
+  - It was run against the unfixed API first: 1, 2, 3, 4, 5, 8 and 9 failed, and 6 and 7 passed (C5 is proof-only).
+  - An integration-handler "no write" check uses the row's `xmin`, not `UpdatedAtUtc` - `UpdatedAtUtc` was observed to stay null on a
+    system draft even after an edit and an approval.
 
 ## Commands
 

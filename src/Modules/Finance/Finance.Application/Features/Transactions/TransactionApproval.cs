@@ -38,6 +38,7 @@ internal static class TransactionLock
 /// <item>(F5) the sponsorship installments of a payment or its reversal - S2's order: document → installments → accounts;</item>
 /// <item><see cref="MoneyLedgerEngine.LockAccountsAsync"/>;</item>
 /// <item>active account and fund - 409 (S1: after the account lock);</item>
+/// <item>(FIN-FIX-1 C6) a reversal is re-dated to today and its postings rebuilt;</item>
 /// <item>period lock - 409 <c>Finance.PeriodReconciled</c> (S1: after the account lock);</item>
 /// <item><see cref="MoneyLedgerEngine.PostAsync"/> - 409 <c>Finance.InsufficientBalance</c>/<c>AccountInactive</c>;</item>
 /// <item>status + history, and a reversal marks its original.</item>
@@ -136,8 +137,17 @@ internal static class TransactionApproval
             return Result.Failure<FinancialTransaction>(FinanceErrors.FundInactive);
         }
 
+        // FIN-FIX-1 (C6): a reversal is dated the day it is approved - after the account lock, before the period lock - and
+        // its postings are rebuilt with that date (same accounts, new date). A reconciliation approved while it waited can
+        // then never lock it; one as of today still does (the lock is AsOfDate >= Date).
+        if (doc.Type == TransactionType.Reversal)
+        {
+            doc.RedateReversal(OrganizationCalendar.ToLocalDate(new DateTimeOffset(nowUtc, TimeSpan.Zero)));
+            postings = TransactionPostings.For(doc, original);
+        }
+
         // D-FIN-18: an approved reconciliation of any touched account at a date on or after this document's date locks it.
-        // A reversal is dated today (R11), so reversing an old document is never blocked by an old reconciliation.
+        // A reversal is dated today (R11, C6 above), so reversing an old document is never blocked by an old reconciliation.
         DateOnly date = doc.Date;
         if (await db.Reconciliations.ApplyFundScope(fundContext).AnyAsync(r =>
                 accountIds.Contains(r.AccountId) && r.Status == ReconciliationStatus.Approved && r.AsOfDate >= date, ct))
