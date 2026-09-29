@@ -80,9 +80,11 @@ internal sealed class FinancialTransactionConfiguration : IEntityTypeConfigurati
         builder.HasIndex(t => t.SourceReceiptId, "UX_FinancialTransactions_SourceReceiptId")
             .IsUnique().HasFilter("\"SourceReceiptId\" IS NOT NULL");
 
-        // D-FIN-13: a document is reversed at most once.
+        // D-FIN-13: a document is reversed at most once. F3: counted over LIVE reversals only (not Rejected = 4, not
+        // Cancelled = 5) - a rejected or cancelled reversal request must not block a new one. The handler checks first
+        // under the original's row lock; this is the backstop.
         builder.HasIndex(t => t.ReversesTransactionId, "UX_FinancialTransactions_ReversesTransactionId")
-            .IsUnique().HasFilter("\"ReversesTransactionId\" IS NOT NULL");
+            .IsUnique().HasFilter("\"ReversesTransactionId\" IS NOT NULL AND \"Status\" NOT IN (4, 5)");
 
         builder.HasIndex(t => new { t.Status, t.Type });
         builder.HasIndex(t => new { t.FundId, t.Date });

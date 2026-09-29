@@ -1098,7 +1098,7 @@ namespace Finance.Infrastructure.Persistence.Migrations
 
                     b.HasIndex(new[] { "ReversesTransactionId" }, "UX_FinancialTransactions_ReversesTransactionId")
                         .IsUnique()
-                        .HasFilter("\"ReversesTransactionId\" IS NOT NULL");
+                        .HasFilter("\"ReversesTransactionId\" IS NOT NULL AND \"Status\" NOT IN (4, 5)");
 
                     b.HasIndex(new[] { "SourceReceiptId" }, "UX_FinancialTransactions_SourceReceiptId")
                         .IsUnique()

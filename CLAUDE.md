@@ -3549,6 +3549,33 @@ conservative option (reject rather than allow; never lose money data). Each such
 - **`/api/auth/login` allows 10 requests a minute** (`Api/DI.cs:128`). A kproof run that logs in more users waits 61 s,
   which is expected and not a failure.
 
+### F3 corrections to the plan, made while building it
+
+- **One approval path, `TransactionApproval.ApproveAsync`**, for every document type. The order is: document
+  `FOR UPDATE` → scope (both funds of a transfer) 404 → status 409 → O3 self-approval 409 → account `FOR UPDATE` →
+  active account/fund 409 → period lock 409 → engine → status. A new document the caller already owns skips the first
+  lock (N3). F5 inserts the installment lock between self-approval and the account lock (S2).
+- **The document lock (R2) is `TransactionLock.LockAsync`**: `SqlQuery<Guid> … FOR UPDATE`, then a normal tracked read.
+  It must be the first read of the document in any action that changes it. Reading the entity earlier would hand back a
+  stale tracked instance (the Kitchen R10 lesson).
+- **One place turns a document into ledger movements: `TransactionPostings`.** It covers every type, including a reversal
+  as the exact opposite of its original. The approval, the submit reservation (`OutflowFrom`) and the reports use it.
+- **The reservation (`TransactionRules.PendingOutflowAsync`) is org-wide on one account.** A pending reversal from another
+  fund still counts. That is the reason for a per-method AMS0002 pragma; the non-handler list grows by this method.
+  **R3: creating a reversal never checks it.**
+- **Rules at create/edit as well as submit.** `TransactionRules.CheckIncomeOrExpenseAsync` is the one rule set: date →
+  account → category (direction, fund fit, reserved) → payment method (D-FIN-22) → kitchen/season (the season must belong
+  to the kitchen, F6's check enforced from F3) → source/payee existence.
+- **Reserved categories:** SPONSOR and RECON-IN/OUT are refused on a user income/expense (409 `Finance.CategoryReserved`).
+- **The reversal unique index counts live reversals only** (`Status NOT IN (4, 5)`, migration `F3LiveReversalIndex`), so a
+  rejected or cancelled reversal request does not block a new one.
+- **Money writes name their fund gate.** A create handler calls `FundScopeGuard.EnsureFundInScopeAsync` on the new
+  document's fund explicitly, even after `TransactionRules` resolved the account through `ApplyFundScope`. AMS0002
+  checks per method, and the explicit gate is the honest way to satisfy it.
+- **`FileSignatures` (`BuildingBlocks.Web.Files`) is the one magic-byte check** (R12). Hr's `FileValidation` delegates to
+  it; Finance's attachment uses it. The 8 Hr upload cases were proved byte-identical before and after the move.
+- **Finance non-handler AMS0002 list:** `MoneyLedgerEngine` (2 per-method) and `TransactionRules.PendingOutflowAsync` (1).
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

@@ -1,4 +1,5 @@
 using System.Globalization;
+using BuildingBlocks.Web.Files;
 using Hr.Domain;
 using Hr.Domain.Errors;
 using Hr.Infrastructure;
@@ -76,23 +77,10 @@ internal static class FileValidation
 
     /// <summary>Server-determined, never the client's multipart <c>Content-Type</c> header - the
     /// extension has already passed the allow-list and signature checks by the time this is
-    /// called.</summary>
-    public static string ContentTypeFor(string extension) => extension switch
-    {
-        ".jpg" or ".jpeg" => "image/jpeg",
-        ".png" => "image/png",
-        ".pdf" => "application/pdf",
-        _ => "application/octet-stream",
-    };
+    /// called. Finance F3 (R12): the rule itself now lives in <see cref="FileSignatures"/>.</summary>
+    public static string ContentTypeFor(string extension) => FileSignatures.ContentTypeFor(extension);
 
-    private static bool MatchesSignature(string extension, byte[] content) => extension switch
-    {
-        ".pdf" => content.Length >= 5 && content[0] == 0x25 && content[1] == 0x50 && content[2] == 0x44 && content[3] == 0x46 && content[4] == 0x2D,
-        ".jpg" or ".jpeg" => content.Length >= 3 && content[0] == 0xFF && content[1] == 0xD8 && content[2] == 0xFF,
-        ".png" => content.Length >= 8 && content[0] == 0x89 && content[1] == 0x50 && content[2] == 0x4E && content[3] == 0x47
-            && content[4] == 0x0D && content[5] == 0x0A && content[6] == 0x1A && content[7] == 0x0A,
-        _ => false,
-    };
+    private static bool MatchesSignature(string extension, byte[] content) => FileSignatures.Matches(extension, content);
 
     /// <summary>FIX-9: <c>CultureInfo.InvariantCulture</c> - settings are written by
     /// <c>int.ToString()</c> (invariant), but the request culture defaults to <c>ar</c> (B3), so

@@ -1,0 +1,129 @@
+using Finance.Contracts;
+using Finance.Domain.Enums;
+using Finance.Domain.Errors;
+using Finance.Domain.Settings;
+using Finance.Domain.Transactions;
+using Finance.Infrastructure;
+using Finance.Infrastructure.Access;
+using Finance.Infrastructure.Ledger;
+using Finance.Infrastructure.Settings;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Finance.Application.Features.Transactions;
+
+/// <summary>R2: the document row lock - always the FIRST read of a document that an action is about to change.</summary>
+internal static class TransactionLock
+{
+    /// <summary><c>SELECT … FOR UPDATE</c> on one document (the Kitchen <c>ConfirmMealDistribution</c> shape: lock by id, then
+    /// read the row normally). The caller reads the entity AFTER this call, never before, so the tracked values are the ones
+    /// committed by whoever held the lock last (the "reader after lock" rule).</summary>
+    public static Task LockAsync(FinanceDbContext db, Guid transactionId, CancellationToken ct) =>
+        db.Database
+            .SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM fin.\"FinancialTransactions\" WHERE \"Id\" = {transactionId} FOR UPDATE")
+            .ToListAsync(ct);
+}
+
+/// <summary>
+/// The one approval path of every money document - income, expense, transfer, adjustment and reversal; the approve
+/// endpoint, sponsorship payments (F5) and the reconciliation adjustment (F7) all come through here. The order is R4/S1:
+/// <list type="number">
+/// <item><c>FOR UPDATE</c> on the document (R2) - skipped for a new document the caller already owns (N3: the reconciliation
+/// adjustment, serialised by the reconciliation row lock).</item>
+/// <item>fund scope, both sides of a transfer - 404, never 409 for an out-of-scope document;</item>
+/// <item>status PendingApproval - 409 <c>Finance.InvalidTransition</c>;</item>
+/// <item>O3 self-approval - 409 <c>Finance.SelfApproval</c>, only when <c>Finance.RequireDifferentApprover</c> is true;</item>
+/// <item>(F5) the sponsorship installments of a payment or its reversal - S2's order: document → installments → accounts;</item>
+/// <item><see cref="MoneyLedgerEngine.LockAccountsAsync"/>;</item>
+/// <item>active account and fund - 409 (S1: after the account lock);</item>
+/// <item>period lock - 409 <c>Finance.PeriodReconciled</c> (S1: after the account lock);</item>
+/// <item><see cref="MoneyLedgerEngine.PostAsync"/> - 409 <c>Finance.InsufficientBalance</c>/<c>AccountInactive</c>;</item>
+/// <item>status + history, and a reversal marks its original.</item>
+/// </list>
+/// Nothing here opens a transaction: the command's decorator transaction rolls every step back on a failure <c>Result</c>
+/// (S3). The caller saves.
+/// </summary>
+internal static class TransactionApproval
+{
+    public static async Task<Result<FinancialTransaction>> ApproveAsync(
+        FinanceDbContext db, IFundContext fundContext, Guid transactionId, Guid approverId, DateTime nowUtc, CancellationToken ct,
+        FinancialTransaction? ownedDocument = null, bool checkSelfApproval = true)
+    {
+        FinancialTransaction? doc = ownedDocument;
+        if (doc is null)
+        {
+            await TransactionLock.LockAsync(db, transactionId, ct);
+            doc = await db.FinancialTransactions.ApplyFundScope(fundContext).FirstOrDefaultAsync(t => t.Id == transactionId, ct);
+        }
+
+        // Approving a transfer needs BOTH funds in scope (plan §4); the list is visible from either side.
+        if (doc is null || !fundContext.CanAccess(doc.FundId) || doc.ToFundId is Guid toFund && !fundContext.CanAccess(toFund))
+        {
+            return Result.Failure<FinancialTransaction>(TransactionErrors.NotFound);
+        }
+
+        if (doc.Status != TransactionStatus.PendingApproval)
+        {
+            return Result.Failure<FinancialTransaction>(TransactionErrors.InvalidTransition);
+        }
+
+        if (checkSelfApproval
+            && (doc.CreatedBy ?? doc.SubmittedBy) == approverId
+            && await FinanceSettingsReader.GetBoolAsync(db, FinanceSettingKeys.RequireDifferentApprover, false, ct))
+        {
+            return Result.Failure<FinancialTransaction>(TransactionErrors.SelfApproval);
+        }
+
+        FinancialTransaction? original = null;
+        if (doc.Type == TransactionType.Reversal)
+        {
+            original = await db.FinancialTransactions.FirstOrDefaultAsync(t => t.Id == doc.ReversesTransactionId, ct);
+            if (original is null || original.Status != TransactionStatus.Approved || original.ReversedByTransactionId is not null)
+            {
+                return Result.Failure<FinancialTransaction>(TransactionErrors.AlreadyReversed);
+            }
+        }
+
+        IReadOnlyList<Posting> postings = TransactionPostings.For(doc, original);
+        Guid[] accountIds = [.. postings.Select(p => p.AccountId).Distinct()];
+        await MoneyLedgerEngine.LockAccountsAsync(db, accountIds, ct);
+
+        var states = await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext)
+            .Where(a => accountIds.Contains(a.Id))
+            .Join(db.Funds, a => a.FundId, f => f.Id, (a, f) => new { a.Id, a.IsActive, FundActive = f.IsActive })
+            .ToListAsync(ct);
+        if (states.Count != accountIds.Length)
+        {
+            return Result.Failure<FinancialTransaction>(TransactionErrors.NotFound);
+        }
+
+        if (states.Any(s => !s.IsActive))
+        {
+            return Result.Failure<FinancialTransaction>(FinanceErrors.AccountInactive);
+        }
+
+        if (states.Any(s => !s.FundActive))
+        {
+            return Result.Failure<FinancialTransaction>(FinanceErrors.FundInactive);
+        }
+
+        // D-FIN-18: an approved reconciliation of any touched account at a date on or after this document's date locks it.
+        // A reversal is dated today (R11), so reversing an old document is never blocked by an old reconciliation.
+        DateOnly date = doc.Date;
+        if (await db.Reconciliations.ApplyFundScope(fundContext).AnyAsync(r =>
+                accountIds.Contains(r.AccountId) && r.Status == ReconciliationStatus.Approved && r.AsOfDate >= date, ct))
+        {
+            return Result.Failure<FinancialTransaction>(TransactionErrors.PeriodReconciled);
+        }
+
+        Result posted = await MoneyLedgerEngine.PostAsync(db, postings, approverId, nowUtc, ct);
+        if (posted.IsFailure)
+        {
+            return Result.Failure<FinancialTransaction>(posted.Error);
+        }
+
+        doc.Approve(approverId, nowUtc);
+        original?.MarkReversedBy(doc.Id);
+        return Result.Success(doc);
+    }
+}

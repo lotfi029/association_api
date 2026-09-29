@@ -40,6 +40,42 @@ export function assertBalanced(label) {
   log(`  ${label}: fin_balance_check.sql -> 0 rows`);
 }
 
+/** The id of a category by its immutable code (SPONSOR, DONATIONS, GENERAL-EXP, KITCHEN-PURCH, …). */
+export const categoryId = (code) => sql1(`select "Id" from fin."TransactionCategories" where "Code" = '${code}'`);
+
+/** Draft income / expense through the API; returns the id. */
+export async function income(token, { accountId, amount, date = today(), category = 'DONATIONS', method = null, kitchenId = null, seasonId = null, expected = [201] }) {
+  const r = await api('POST', '/api/finance/incomes', token, {
+    date, amount, accountId, categoryId: categoryId(category), paymentMethod: method, sourceSupplierId: null, sourceText: 'KPROOF',
+    reference: null, notes: 'KPROOF', kitchenId, seasonId,
+  }, expected);
+  return r?.id;
+}
+
+export async function expense(token, { accountId, amount, date = today(), category = 'GENERAL-EXP', method = null, kitchenId = null, seasonId = null, expected = [201] }) {
+  const r = await api('POST', '/api/finance/expenses', token, {
+    date, amount, accountId, categoryId: categoryId(category), paymentMethod: method, payeeSupplierId: null, payeeBeneficiaryId: null,
+    payeeText: 'KPROOF', reference: null, notes: 'KPROOF', kitchenId, seasonId, productionOrderId: null,
+  }, expected);
+  return r?.id;
+}
+
+export const submit = (token, id, expected = [204]) => api('POST', `/api/finance/transactions/${id}/submit`, token, undefined, expected);
+export const approve = (token, id, expected = [200]) => api('POST', `/api/finance/transactions/${id}/approve`, token, undefined, expected);
+export const reverse = async (token, id, reason = 'KPROOF reversal', expected = [201]) =>
+  (await api('POST', `/api/finance/transactions/${id}/reverse`, token, { reason }, expected))?.id;
+export const txn = (token, id) => api('GET', `/api/finance/transactions/${id}`, token);
+export const balanceOf = (accountId) => Number(sql1(`select "Balance" from fin."FinancialAccounts" where "Id" = '${accountId}'`));
+export const ledgerRows = (transactionId) => Number(sql1(`select count(*) from fin."MoneyLedger" where "TransactionId" = '${transactionId}'`));
+
+/** Sets a fin.Settings value as the admin (borrowed Settings.Update). */
+export const setSetting = (admin, key, value) => api('PUT', `/api/finance/settings/${key}`, admin, { value }, [204]);
+
+/** Two requests at the same time; returns both { status, data } (never throws on a non-2xx). */
+export async function concurrently(a, b) {
+  return Promise.all([a(), b()]);
+}
+
 /** Creates an account through the API (Accounts.Manage); returns its id. */
 export async function createAccount(token, { nameAr, type = 'Cash', fundId, opening = 0, date = today(), bankName = null, accountNumber = null }) {
   return (await api('POST', '/api/finance/accounts', token, {

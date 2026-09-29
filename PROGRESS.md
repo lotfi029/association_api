@@ -9692,3 +9692,126 @@ users waits 61 s on the 429 (`rate limited on /api/auth/login; waiting 61s`). Th
 - Secret grep: below.
 
 Finance: F2 done on `finance`; next = F3 (income and expense).
+
+## FINANCE F3 (run locally on finance)
+
+F3 covers income and expense: draft, edit, submit, approve, reject, cancel, reversal, attachment, history and the
+approvals queue. Mode **LOCAL**. Dump before migrating: `docs/finance-baseline/F3-pre.dump` (3,374,831 bytes). One
+migration: `F3LiveReversalIndex`.
+
+### Coverage
+
+| Item | Result |
+|---|---|
+| Create | `POST /incomes`, `POST /expenses`. Drafts are numbered `INC_`/`EXP_`. Every rule is checked at create (`TransactionRules`), and the fund is explicitly scope-checked (`EnsureFundInScopeAsync`) |
+| Edit | `PUT /transactions/{id}`, Draft only (409 `NotEditable`). Allowed for the creator, or anyone with Create on a system draft (403 `NotCreator` otherwise). The document is locked first |
+| Submit | `POST /transactions/{id}/submit`. It re-runs every rule. A system draft needs its account (`AccountRequired`) and an amount (`AmountRequired`). An expense (or transfer) must pass `amount ≤ balance − Σ other pending outflows` (reversal outflows included, R3), else 409 `InsufficientBalance` |
+| Approve | `POST /transactions/{id}/approve` → `TransactionApproval.ApproveAsync`, in the R4/S1 order: document `FOR UPDATE` → scope (both funds of a transfer) 404 → status 409 → O3 self-approval 409 → account `FOR UPDATE` → active account/fund 409 → period lock 409 → engine → status. No transaction of its own (S3) |
+| Reject / cancel | Reject needs a reason (400). Cancel is allowed for the creator or an Approve holder; a system draft can be cancelled by any Create holder with a reason (400 `ReasonRequired`). Both lock the document first (R2) |
+| Reversal (moved here from F4, R3) | `POST /transactions/{id}/reverse` locks the original first. It creates a PendingApproval `REV_` dated `OrganizationCalendar.Today`, mirroring the original, and is **exempt from the reservation**. Its approval posts the opposite rows and marks the original. `TransactionPostings` covers every type, so F4 adds only transfer creation and proofs |
+| Live-reversal index | `UX_FinancialTransactions_ReversesTransactionId` now filters `"ReversesTransactionId" IS NOT NULL AND "Status" NOT IN (4, 5)`: a rejected or cancelled reversal no longer blocks a new one (proof 9) |
+| Attachment (D-FIN-23) | `PUT/DELETE/GET /transactions/{id}/attachment` stores the file through `IFileStorage` under `Finance/Transaction/{id}`, Draft only. Checks run in this order: empty → extension (setting) → size (setting) → `FileSignatures` magic bytes. A replaced file stays on disk |
+| `FileSignatures` promotion (R12) | Hr's `MatchesSignature`/`ContentTypeFor` moved byte-for-byte to `BuildingBlocks.Web.Files.FileSignatures`; Hr's `FileValidation` delegates to it |
+| Reads | `GET /transactions` (the register: every status, paged, filtered, fund-scoped), `GET /transactions/{id}` (names resolved through the other modules' Contracts), `GET /approvals` (Approve holders; own documents excluded in strict mode), `GET /transactions/{id}/history` (status rows + `shared.audit_logs`) |
+| Resx | 28 new codes; `resx-check`: 53 Finance codes, 0 missing |
+
+### Proofs
+
+**R12 (the `FileSignatures` promotion)** used `scratchpad/hr-uploads.mjs`: 8 Hr uploads as the admin, through the real
+endpoints, with ids normalized. It ran on the F2 build (`r12-before.json`) and again on the F3 build
+(`r12-after.json`). `diff r12-before.json r12-after.json` was empty. The outputs:
+```
+contract valid pdf: 200 {"id":"<id>"}
+contract wrong magic bytes (.pdf): 400 … "title":"Employee.ContentMismatch" …
+contract png claimed as .pdf: 400 … "title":"Employee.ContentMismatch" …
+contract oversize (11 MB): 400 {"type":"https://tools.ietf.org/html/rfc7231#section-6.6.1","title":"Bad Request","status":400}
+contract empty: 400 … "title":"Employee.EmptyFile" …
+profile image valid png: 200 {"id":"<id>"}
+profile image wrong magic bytes (.png): 400 … "title":"Employee.ContentMismatch" …
+profile image oversize (3 MB > 2 MB setting): 400 … "title":"Employee.ProfileImageTooLarge" …
+R12 FileSignatures: Hr upload responses byte-identical before/after (8 cases)
+```
+
+**Suite runner `fin3`** (dev, 12/12):
+```
+fin3 1: INC_000001 approved, balance 250.5, trail ->1 1>2 2>3
+PASS fin3 1 - Income: draft → submit → approve posts one Income row; Balance = ledger; the status trail is complete
+POST …/submit -> 409 Finance.InsufficientBalance «رصيد الحساب لا يكفي لهذه الحركة.»
+PASS fin3 2 - Expense larger than the balance: 409 Finance.InsufficientBalance at submit, nothing posted
+fin3 3: E1 -> 200 ; E2 -> 409 Finance.InsufficientBalance
+  fin3 3: fin_balance_check.sql -> 0 rows
+PASS fin3 3 - R3 race: income 700+300 approved, E1 500 + E2 500 submitted, the 300 reversed → E1/E2 approved concurrently: one 200, one 409 InsufficientBalance
+fin3 4: -> 200 ; -> 409 Finance.InvalidTransition
+PASS fin3 4 - R2 race: two concurrent approvals of the SAME transaction → one 200, one 409 Finance.InvalidTransition, one ledger row
+POST …/approve -> 409 Finance.SelfApproval «لا يمكن لمنشئ الحركة اعتمادها بنفسه.»
+PASS fin3 5 - O3 self-approval: 200 with the default setting; 409 Finance.SelfApproval with RequireDifferentApprover=true
+PUT …/transactions/… -> 409 Finance.NotEditable «لا يمكن تعديل الحركة إلا وهي مسودة.»
+POST /api/finance/incomes -> 400 Finance.FutureDate «لا يمكن أن يكون التاريخ بعد اليوم.»
+POST /api/finance/incomes -> 409 Finance.CategoryMismatch (an expense category) ; POST /api/finance/expenses -> 409 Finance.CategoryMismatch (KITCHEN-PURCH on General)
+POST /api/finance/incomes -> 409 Finance.CategoryReserved «هذا البند مخصص لدفعات الكفالات أو لفروق التسويات فقط.»
+POST /api/finance/incomes -> 409 Finance.PaymentMethodMismatch (Cheque on a cash account)
+POST /api/finance/incomes -> 400 Finance.KitchenOnlyOnKitchenFund «لا يمكن تحديد مطبخ أو موسم إلا على حركات صندوق المطبخ.»
+PASS fin3 6 - Edits and inputs: …
+POST /api/finance/incomes -> 403 (Cook) ; GET /api/finance/transactions -> 403 (Cook)
+GET /api/finance/transactions/… -> 404 Finance.TransactionNotFound «الحركة المالية غير موجودة.» (kitchen-only accountant, General expense)
+POST …/submit -> 404 Finance.TransactionNotFound (kitchen-only accountant) ; POST …/approve -> 403 (Accountant, no Approve)
+PUT …/transactions/… -> 403 Finance.NotCreator ; POST …/cancel -> 403 Finance.NotCreator (Accountant on the kitchen accountant's draft)
+PASS fin3 7 - Permissions and scope: …
+POST …/reject -> 400 (empty reason) ; then approve / cancel of the Rejected one -> 409 Finance.InvalidTransition
+PASS fin3 8 - Reject needs a reason (400) and posts nothing; a rejected document is final
+POST …/reverse -> 409 Finance.AlreadyReversed (a pending reversal exists) … (after rejecting it, a new reversal is allowed and approved)
+POST …/reverse -> 409 Finance.AlreadyReversed (reversed) ; POST …/reverse (of the REV_) -> 409 Finance.CannotReverseReversal
+POST …/approve (reversal of a spent income) -> 409 Finance.InsufficientBalance
+PASS fin3 9 - Reversal: balances restored exactly; twice 409; a reversal of a reversal 409; reversing spent income 409; a rejected reversal frees a new one
+POST /api/finance/incomes -> 409 Finance.SeasonNotOfKitchen «الموسم لا يتبع هذا المطبخ.» ; -> 404 Finance.KitchenNotFound
+PASS fin3 10 - Kitchen dimension on a Kitchen-fund document: …
+PUT …/attachment (invoice.pdf) -> 204 ; (not a pdf) -> 400 Finance.AttachmentContentMismatch ; (tool.exe) -> 400 Finance.AttachmentExtension ; after submit -> 409 Finance.NotEditable
+PASS fin3 11 - Attachment (D-FIN-23): a valid PDF on a draft round-trips (same bytes, application/pdf); …
+PASS fin3 12 - Approvals queue lists pending documents in scope; the register filters by status and type
+| fin3 | 12 | 12 | 0 |
+```
+- **The R3 race, exactly as specified.** Incomes of 700 and 300 were approved (balance 1000). E1 500 and E2 500 were
+  submitted by `kproof.accountant`; the reservation passes, 500 ≤ 1000 − 500. The accountant created the reversal of the
+  300; creation is exempt, although 1000 − 1000 is already reserved. The financemanager approved it, bringing the balance
+  to 700. E1 and E2 were then approved concurrently by `kproof.financemanager` (`Promise.all`). Results: one 200 and one
+  409 `InsufficientBalance`; the balance is 200; exactly one expense has a ledger row; the balance check returns 0 rows.
+- **S4 wording.** The 409 on E2's approval is F3's "expense > balance at approve", reached through the R3 path.
+- **R2:** the losing approval re-read the status after the lock (Approved) and returned `InvalidTransition`. Ledger rows
+  for the income: 1.
+
+### Full suite after F3 (dev, fixture `MUMJLGIM`, 312 s)
+
+| kw | ds | ks1 | ks2 | se1 | se2 | se3 | fix1 | fix2 | fix4 | fix5 | fix6 | fin1 | fin2 | fin3 | **total** |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 13 | 11 | 8 | 6 | 5 | 5 | 4 | 9 | 5 | 5 | 7 | 8 | 7 | 10 | 12 | **115/115** |
+
+### Decisions taken
+
+- **The document lock is `SqlQuery<Guid> … FOR UPDATE` and then a normal tracked read**, the Kitchen
+  `ConfirmMealDistribution` shape, rather than `FromSql` with the lock in a subquery. It is the first read of the
+  document in every action that changes it (submit, edit, approve, reject, cancel, reverse, attachment).
+- **The rules run at create and edit as well as at submit.** A bad draft is refused at once, and submit adds the
+  amount and the reservation. A system draft is built without them, since R9 says it records whatever it can.
+- **Reserved categories.** «كفالات» (SPONSOR) and both «فروق تسوية» (RECON-IN/OUT) are refused on a user income/expense
+  (409 `Finance.CategoryReserved`). A payment goes through the sponsorship (F5); an adjustment through the reconciliation
+  (F7). The alternative, a plain income under «كفالات», would never allocate to any installment.
+- **Maker for O3** is `CreatedBy ?? SubmittedBy`: a system draft's maker is whoever submitted it. A reconciliation
+  adjustment skips this check (F7: the reconciliation has its own maker-checker).
+- **Names of out-of-scope accounts and funds are hidden (null).** A kitchen-only accountant sees a General→Kitchen
+  transfer, but not the General account's name. This is the conservative choice.
+- **`/approvals` is gated `Transactions.Approve`**, so only approvers have a queue.
+- **Reversal is generic now.** `TransactionPostings` covers every type (transfer out/in, adjustment ±). F4 adds the
+  transfer create endpoint and the transfer/adjustment reversal proofs, which is where the plan puts them.
+- **Validation messages.** A FluentValidation failure has title `Validation.General` with the field messages in
+  `errors`: Arabic `.WithMessage` at each custom rule, and FluentValidation's own Arabic for the built-in rules.
+
+### Gates
+
+- Build: 0/0. `dotnet format --verify-no-changes`: exit 0. No test projects.
+- `has-pending-model-changes`: "No changes…" for all 7 contexts (after `F3LiveReversalIndex`).
+- `fin_balance_check.sql`: 0 rows.
+- Resx: 53 Finance codes, none missing.
+- AMS0002: no handler pragma. Non-handler list + `TransactionRules.PendingOutflowAsync`.
+- Secret grep: below.
+
+Finance: F3 done on `finance`; next = F4 (transfers and reversals).

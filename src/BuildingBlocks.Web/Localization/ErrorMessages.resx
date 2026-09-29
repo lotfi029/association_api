@@ -910,4 +910,88 @@
   <data name="Finance.SettingInvalid" xml:space="preserve">
     <value>القيمة غير صالحة لهذا الإعداد.</value>
   </data>
+  <data name="Finance.TransactionNotFound" xml:space="preserve">
+    <value>الحركة المالية غير موجودة.</value>
+  </data>
+  <data name="Finance.InvalidTransition" xml:space="preserve">
+    <value>حالة الحركة لا تسمح بهذا الإجراء.</value>
+  </data>
+  <data name="Finance.NotEditable" xml:space="preserve">
+    <value>لا يمكن تعديل الحركة إلا وهي مسودة.</value>
+  </data>
+  <data name="Finance.SelfApproval" xml:space="preserve">
+    <value>لا يمكن لمنشئ الحركة اعتمادها بنفسه.</value>
+  </data>
+  <data name="Finance.PeriodReconciled" xml:space="preserve">
+    <value>تاريخ الحركة يقع في فترة تمت تسويتها لهذا الحساب.</value>
+  </data>
+  <data name="Finance.AlreadyReversed" xml:space="preserve">
+    <value>تم عكس هذه الحركة بالفعل أو يوجد طلب عكس لها قيد المعالجة.</value>
+  </data>
+  <data name="Finance.CannotReverseReversal" xml:space="preserve">
+    <value>لا يمكن عكس حركة عكس.</value>
+  </data>
+  <data name="Finance.SameAccount" xml:space="preserve">
+    <value>التحويل يحتاج حسابين مختلفين.</value>
+  </data>
+  <data name="Finance.ReasonRequired" xml:space="preserve">
+    <value>السبب مطلوب.</value>
+  </data>
+  <data name="Finance.NotCreator" xml:space="preserve">
+    <value>لا يمكن تعديل هذه الحركة أو إلغاؤها إلا بواسطة منشئها أو من له صلاحية الاعتماد.</value>
+  </data>
+  <data name="Finance.AccountRequired" xml:space="preserve">
+    <value>اختر الحساب قبل تقديم الحركة.</value>
+  </data>
+  <data name="Finance.CategoryRequired" xml:space="preserve">
+    <value>اختر البند قبل تقديم الحركة.</value>
+  </data>
+  <data name="Finance.AmountRequired" xml:space="preserve">
+    <value>حدد المبلغ قبل تقديم الحركة.</value>
+  </data>
+  <data name="Finance.CategoryMismatch" xml:space="preserve">
+    <value>البند لا يتوافق مع نوع الحركة أو مع الصندوق.</value>
+  </data>
+  <data name="Finance.CategoryReserved" xml:space="preserve">
+    <value>هذا البند مخصص لدفعات الكفالات أو لفروق التسويات فقط.</value>
+  </data>
+  <data name="Finance.PaymentMethodMismatch" xml:space="preserve">
+    <value>طريقة الدفع لا تتوافق مع نوع الحساب (النقدي يحتاج خزينة، والتحويل والشيك والبطاقة تحتاج حسابًا بنكيًا).</value>
+  </data>
+  <data name="Finance.PaymentMethodInvalid" xml:space="preserve">
+    <value>طريقة الدفع يجب أن تكون نقدي أو تحويل بنكي أو شيك أو بطاقة أو محفظة إلكترونية.</value>
+  </data>
+  <data name="Finance.KitchenOnlyOnKitchenFund" xml:space="preserve">
+    <value>لا يمكن تحديد مطبخ أو موسم إلا على حركات صندوق المطبخ.</value>
+  </data>
+  <data name="Finance.KitchenNotFound" xml:space="preserve">
+    <value>المطبخ غير موجود.</value>
+  </data>
+  <data name="Finance.SeasonNotFound" xml:space="preserve">
+    <value>الموسم غير موجود.</value>
+  </data>
+  <data name="Finance.SeasonNotOfKitchen" xml:space="preserve">
+    <value>الموسم لا يتبع هذا المطبخ.</value>
+  </data>
+  <data name="Finance.SupplierNotFound" xml:space="preserve">
+    <value>المورد أو المتبرع غير موجود.</value>
+  </data>
+  <data name="Finance.BeneficiaryNotFound" xml:space="preserve">
+    <value>المستفيد غير موجود.</value>
+  </data>
+  <data name="Finance.AttachmentNotFound" xml:space="preserve">
+    <value>لا يوجد مرفق لهذه الحركة.</value>
+  </data>
+  <data name="Finance.AttachmentEmpty" xml:space="preserve">
+    <value>الملف المرفوع فارغ.</value>
+  </data>
+  <data name="Finance.AttachmentExtension" xml:space="preserve">
+    <value>نوع الملف غير مسموح به.</value>
+  </data>
+  <data name="Finance.AttachmentTooLarge" xml:space="preserve">
+    <value>حجم الملف يتجاوز الحد المسموح.</value>
+  </data>
+  <data name="Finance.AttachmentContentMismatch" xml:space="preserve">
+    <value>محتوى الملف لا يطابق امتداده.</value>
+  </data>
 </root>

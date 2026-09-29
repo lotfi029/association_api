@@ -1,0 +1,83 @@
+using SharedKernel;
+
+namespace Finance.Domain.Errors;
+
+/// <summary>Money documents: the workflow, the submit/approve rules, reversal, the dimensions and the attachment. Every
+/// code has an entry in both resx files.</summary>
+internal static class TransactionErrors
+{
+    public static readonly Error NotFound = Error.NotFound("Finance.TransactionNotFound", "The transaction was not found.");
+
+    /// <summary>R2: re-checked after the document lock - the document is not in the status this action needs.</summary>
+    public static readonly Error InvalidTransition = Error.Conflict(
+        "Finance.InvalidTransition", "The transaction is not in a status that allows this action.");
+
+    /// <summary>FR-49: only a Draft can be edited or have its attachment changed.</summary>
+    public static readonly Error NotEditable = Error.Conflict("Finance.NotEditable", "Only a draft can be edited.");
+
+    /// <summary>O3: only when <c>Finance.RequireDifferentApprover</c> is true.</summary>
+    public static readonly Error SelfApproval = Error.Conflict("Finance.SelfApproval", "The creator cannot approve their own transaction.");
+
+    /// <summary>D-FIN-18: an approved reconciliation locks the account on and before its date.</summary>
+    public static readonly Error PeriodReconciled = Error.Conflict(
+        "Finance.PeriodReconciled", "The date falls in a reconciled period of this account.");
+
+    public static readonly Error AlreadyReversed = Error.Conflict("Finance.AlreadyReversed", "The transaction is already reversed or has a reversal in progress.");
+
+    public static readonly Error CannotReverseReversal = Error.Conflict("Finance.CannotReverseReversal", "A reversal cannot be reversed.");
+
+    /// <summary>D-FIN-14: a transfer between an account and itself.</summary>
+    public static readonly Error SameAccount = Error.BadRequest("Finance.SameAccount", "A transfer needs two different accounts.");
+
+    /// <summary>A system-generated draft is cancelled by a non-creator only with a reason (plan §2 Cancel).</summary>
+    public static readonly Error ReasonRequired = Error.BadRequest("Finance.ReasonRequired", "A reason is required.");
+
+    public static readonly Error NotCreator = Error.Forbidden(
+        "Finance.NotCreator", "Only the creator (or an approver) can change or cancel this transaction.");
+
+    public static readonly Error AccountRequired = Error.Conflict("Finance.AccountRequired", "Choose the account before submitting.");
+
+    public static readonly Error CategoryRequired = Error.Conflict("Finance.CategoryRequired", "Choose the category before submitting.");
+
+    /// <summary>D-FIN-20: a system draft at 0 («بلا سعر») cannot be submitted until an amount is set.</summary>
+    public static readonly Error AmountRequired = Error.Conflict("Finance.AmountRequired", "Set the amount before submitting.");
+
+    public static readonly Error CategoryMismatch = Error.Conflict(
+        "Finance.CategoryMismatch", "The category does not match the transaction's direction or its fund.");
+
+    public static readonly Error CategoryReserved = Error.Conflict(
+        "Finance.CategoryReserved", "This category is reserved for sponsorship payments or reconciliation adjustments.");
+
+    /// <summary>D-FIN-22.</summary>
+    public static readonly Error PaymentMethodMismatch = Error.Conflict(
+        "Finance.PaymentMethodMismatch", "The payment method does not match the account type (cash needs a cash account; transfer, cheque and card need a bank account).");
+
+    public static readonly Error PaymentMethodInvalid = Error.BadRequest(
+        "Finance.PaymentMethodInvalid", "The payment method must be Cash, BankTransfer, Cheque, Card or MobileWallet.");
+
+    /// <summary>Plan §2 "Kitchen dimension".</summary>
+    public static readonly Error KitchenOnlyOnKitchenFund = Error.BadRequest(
+        "Finance.KitchenOnlyOnKitchenFund", "A kitchen or a season can only be set on a Kitchen-fund transaction.");
+
+    public static readonly Error KitchenNotFound = Error.NotFound("Finance.KitchenNotFound", "The kitchen was not found.");
+
+    public static readonly Error SeasonNotFound = Error.NotFound("Finance.SeasonNotFound", "The season was not found.");
+
+    public static readonly Error SeasonNotOfKitchen = Error.Conflict("Finance.SeasonNotOfKitchen", "The season does not belong to the kitchen.");
+
+    public static readonly Error SupplierNotFound = Error.NotFound("Finance.SupplierNotFound", "The supplier was not found.");
+
+    public static readonly Error BeneficiaryNotFound = Error.NotFound("Finance.BeneficiaryNotFound", "The beneficiary was not found.");
+
+    // ---------------- attachment (D-FIN-23) ----------------
+    public static readonly Error AttachmentNotFound = Error.NotFound("Finance.AttachmentNotFound", "The transaction has no attachment.");
+
+    public static readonly Error AttachmentEmpty = Error.BadRequest("Finance.AttachmentEmpty", "The uploaded file is empty.");
+
+    public static readonly Error AttachmentExtension = Error.BadRequest("Finance.AttachmentExtension", "This file type is not allowed.");
+
+    public static readonly Error AttachmentTooLarge = Error.BadRequest("Finance.AttachmentTooLarge", "The file exceeds the maximum size.");
+
+    public static readonly Error AttachmentContentMismatch = Error.BadRequest(
+        "Finance.AttachmentContentMismatch", "The file's content does not match its extension.");
+}

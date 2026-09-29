@@ -898,4 +898,88 @@
   <data name="Finance.SettingInvalid" xml:space="preserve">
     <value>The value is not valid for this setting.</value>
   </data>
+  <data name="Finance.TransactionNotFound" xml:space="preserve">
+    <value>The transaction was not found.</value>
+  </data>
+  <data name="Finance.InvalidTransition" xml:space="preserve">
+    <value>The transaction is not in a status that allows this action.</value>
+  </data>
+  <data name="Finance.NotEditable" xml:space="preserve">
+    <value>Only a draft can be edited.</value>
+  </data>
+  <data name="Finance.SelfApproval" xml:space="preserve">
+    <value>The creator cannot approve their own transaction.</value>
+  </data>
+  <data name="Finance.PeriodReconciled" xml:space="preserve">
+    <value>The date falls in a reconciled period of this account.</value>
+  </data>
+  <data name="Finance.AlreadyReversed" xml:space="preserve">
+    <value>The transaction is already reversed or has a reversal in progress.</value>
+  </data>
+  <data name="Finance.CannotReverseReversal" xml:space="preserve">
+    <value>A reversal cannot be reversed.</value>
+  </data>
+  <data name="Finance.SameAccount" xml:space="preserve">
+    <value>A transfer needs two different accounts.</value>
+  </data>
+  <data name="Finance.ReasonRequired" xml:space="preserve">
+    <value>A reason is required.</value>
+  </data>
+  <data name="Finance.NotCreator" xml:space="preserve">
+    <value>Only the creator (or an approver) can change or cancel this transaction.</value>
+  </data>
+  <data name="Finance.AccountRequired" xml:space="preserve">
+    <value>Choose the account before submitting.</value>
+  </data>
+  <data name="Finance.CategoryRequired" xml:space="preserve">
+    <value>Choose the category before submitting.</value>
+  </data>
+  <data name="Finance.AmountRequired" xml:space="preserve">
+    <value>Set the amount before submitting.</value>
+  </data>
+  <data name="Finance.CategoryMismatch" xml:space="preserve">
+    <value>The category does not match the transaction's direction or its fund.</value>
+  </data>
+  <data name="Finance.CategoryReserved" xml:space="preserve">
+    <value>This category is reserved for sponsorship payments or reconciliation adjustments.</value>
+  </data>
+  <data name="Finance.PaymentMethodMismatch" xml:space="preserve">
+    <value>The payment method does not match the account type (cash needs a cash account; transfer, cheque and card need a bank account).</value>
+  </data>
+  <data name="Finance.PaymentMethodInvalid" xml:space="preserve">
+    <value>The payment method must be Cash, BankTransfer, Cheque, Card or MobileWallet.</value>
+  </data>
+  <data name="Finance.KitchenOnlyOnKitchenFund" xml:space="preserve">
+    <value>A kitchen or a season can only be set on a Kitchen-fund transaction.</value>
+  </data>
+  <data name="Finance.KitchenNotFound" xml:space="preserve">
+    <value>The kitchen was not found.</value>
+  </data>
+  <data name="Finance.SeasonNotFound" xml:space="preserve">
+    <value>The season was not found.</value>
+  </data>
+  <data name="Finance.SeasonNotOfKitchen" xml:space="preserve">
+    <value>The season does not belong to the kitchen.</value>
+  </data>
+  <data name="Finance.SupplierNotFound" xml:space="preserve">
+    <value>The supplier was not found.</value>
+  </data>
+  <data name="Finance.BeneficiaryNotFound" xml:space="preserve">
+    <value>The beneficiary was not found.</value>
+  </data>
+  <data name="Finance.AttachmentNotFound" xml:space="preserve">
+    <value>The transaction has no attachment.</value>
+  </data>
+  <data name="Finance.AttachmentEmpty" xml:space="preserve">
+    <value>The uploaded file is empty.</value>
+  </data>
+  <data name="Finance.AttachmentExtension" xml:space="preserve">
+    <value>This file type is not allowed.</value>
+  </data>
+  <data name="Finance.AttachmentTooLarge" xml:space="preserve">
+    <value>The file exceeds the maximum size.</value>
+  </data>
+  <data name="Finance.AttachmentContentMismatch" xml:space="preserve">
+    <value>The file's content does not match its extension.</value>
+  </data>
 </root>
