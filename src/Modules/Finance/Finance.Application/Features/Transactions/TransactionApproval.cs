@@ -1,3 +1,5 @@
+using BuildingBlocks;
+using Finance.Application.Features.Sponsorships;
 using Finance.Contracts;
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
@@ -84,6 +86,33 @@ internal static class TransactionApproval
             }
         }
 
+        // F5 (S2): a sponsorship payment, or the reversal of one, locks the sponsorship row and its installments here -
+        // after the document, before the accounts - and plans its FIFO allocation before anything is posted.
+        Guid? sponsorshipId = doc.Type == TransactionType.Income ? doc.SponsorshipId
+            : doc.Type == TransactionType.Reversal && original?.Type == TransactionType.Income ? original.SponsorshipId
+            : null;
+        SponsorshipState? sponsorship = null;
+        PaymentPlan? plan = null;
+        if (sponsorshipId is Guid sid)
+        {
+            sponsorship = await SponsorshipLedger.LockAsync(db, fundContext, sid, ct);
+            if (sponsorship is null)
+            {
+                return Result.Failure<FinancialTransaction>(TransactionErrors.NotFound);
+            }
+
+            if (doc.Type == TransactionType.Income)
+            {
+                Result<PaymentPlan> planned = SponsorshipLedger.PlanPayment(sponsorship, doc.Amount);
+                if (planned.IsFailure)
+                {
+                    return Result.Failure<FinancialTransaction>(planned.Error);
+                }
+
+                plan = planned.Value;
+            }
+        }
+
         IReadOnlyList<Posting> postings = TransactionPostings.For(doc, original);
         Guid[] accountIds = [.. postings.Select(p => p.AccountId).Distinct()];
         await MoneyLedgerEngine.LockAccountsAsync(db, accountIds, ct);
@@ -124,6 +153,19 @@ internal static class TransactionApproval
 
         doc.Approve(approverId, nowUtc);
         original?.MarkReversedBy(doc.Id);
+
+        if (sponsorship is not null)
+        {
+            if (plan is not null)
+            {
+                SponsorshipLedger.ApplyPayment(db, sponsorship, doc.Id, plan, OrganizationCalendar.ToLocalDate(new DateTimeOffset(nowUtc, TimeSpan.Zero)), nowUtc);
+            }
+            else if (original is not null)
+            {
+                SponsorshipLedger.Unallocate(sponsorship, original.Id, doc.Id, nowUtc);
+            }
+        }
+
         return Result.Success(doc);
     }
 }

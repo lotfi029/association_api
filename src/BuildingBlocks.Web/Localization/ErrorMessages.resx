@@ -994,4 +994,43 @@
   <data name="Finance.AttachmentContentMismatch" xml:space="preserve">
     <value>محتوى الملف لا يطابق امتداده.</value>
   </data>
+  <data name="Sponsorship.NotFound" xml:space="preserve">
+    <value>الكفالة غير موجودة.</value>
+  </data>
+  <data name="Sponsorship.SponsorNotDonor" xml:space="preserve">
+    <value>الكافل يجب أن يكون متبرعًا وليس موردًا.</value>
+  </data>
+  <data name="Sponsorship.SponsorInactive" xml:space="preserve">
+    <value>الكافل غير نشط.</value>
+  </data>
+  <data name="Sponsorship.BeneficiaryInactive" xml:space="preserve">
+    <value>المستفيد غير نشط.</value>
+  </data>
+  <data name="Sponsorship.InvalidTransition" xml:space="preserve">
+    <value>حالة الكفالة لا تسمح بهذا الإجراء.</value>
+  </data>
+  <data name="Sponsorship.Overpaid" xml:space="preserve">
+    <value>الدفعة أكبر من المتبقي على الكفالة.</value>
+  </data>
+  <data name="Sponsorship.HasPendingPayments" xml:space="preserve">
+    <value>توجد دفعة للكفالة بانتظار الاعتماد.</value>
+  </data>
+  <data name="Sponsorship.HasCredit" xml:space="preserve">
+    <value>للكفالة رصيد دائن؛ أكّد التنازل عن الأقساط المتبقية لإنهائها.</value>
+  </data>
+  <data name="Sponsorship.HasUnpaid" xml:space="preserve">
+    <value>للكفالة أقساط غير مدفوعة؛ أكّد التنازل عنها لإنهائها.</value>
+  </data>
+  <data name="Sponsorship.TooManyInstallments" xml:space="preserve">
+    <value>الجدول سيزيد عن 600 قسط.</value>
+  </data>
+  <data name="Sponsorship.AccountFundMismatch" xml:space="preserve">
+    <value>حساب الدفعة يجب أن يتبع صندوق الكفالة.</value>
+  </data>
+  <data name="Sponsorship.PaidBeyondEnd" xml:space="preserve">
+    <value>يوجد قسط مدفوع بعد تاريخ النهاية الجديد.</value>
+  </data>
+  <data name="Sponsorship.EffectiveDateInvalid" xml:space="preserve">
+    <value>تاريخ السريان يجب أن يقع داخل فترة الكفالة.</value>
+  </data>
 </root>

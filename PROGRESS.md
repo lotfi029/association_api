@@ -9890,3 +9890,116 @@ PASS fin4 7 - Inter-fund transfer (General → Kitchen): flagged, visible from t
 - Secret grep: below.
 
 Finance: F4 done on `finance`; next = F5 (sponsorships).
+
+## FINANCE F5 (run locally on finance)
+
+F5 covers sponsorships (kafala): the schedule, payments, FIFO allocation, credit, totals, overdue, and the beneficiary and
+sponsor histories. Mode **LOCAL**. There is no migration: the F1 schema already had every column. R7 was **not asked**:
+its default is applied (below).
+
+### Coverage
+
+| Item | Result |
+|---|---|
+| `SponsorshipScheduleBuilder` (Domain, pure) | Period `i` starts at `anchor + i × (count × unit)`, always computed from the anchor, so month and year periods clamp and then return to the anchor day. A period ends the day before the next start, capped at the end date. Due date = period start. Every period expects the full amount. At most 600 periods |
+| Create / edit / activate | `POST /sponsorships` (Draft `SPN_`), `PUT /{id}` (Draft only), `POST /{id}/activate` (re-checks the parties, then generates the schedule). Sponsor: exists, active, not a Vendor (409 `SponsorNotDonor`/`SponsorInactive`). Beneficiary: exists and active (409 `BeneficiaryInactive`). Fund defaults to General (in scope, active); category defaults to «كفالات» (income, fits the fund) |
+| Amend / suspend / resume / cancel / complete | Amend (Active): a new amount on unpaid, unstarted installments from the effective date. A later end date extends the schedule from the anchor, and reopens periods an earlier shortening cancelled; an earlier end date cancels the unpaid periods after it (409 `PaidBeyondEnd` if one is paid). Period ends are re-derived, then credit is applied. Suspend: unpaid installments due on or after the date become Suspended. Resume: they reopen, then credit is applied (R7). Cancel: needs a reason; future unpaid installments are Cancelled; refused while a payment is pending (409 `HasPendingPayments`). Complete (manual): needs a reason; remaining installments are Waived; refused with credit or unpaid installments unless `waiveRemaining` (R7 default) |
+| Payments | `POST /sponsorships/{id}/payments` → an Income `INC_` created **PendingApproval** directly: the sponsorship's fund and category, the sponsor as source, `SponsorshipId` set. The account must be in scope, active and of the sponsorship's fund (409 `AccountFundMismatch`). Under Reject, the early warning is `amount ≤ open remaining − credit − pending` (409 `Overpaid`) |
+| Allocation at approval | `TransactionApproval` (S2 order) → `SponsorshipLedger.LockAsync` (the sponsorship row, then its installments, both `FOR UPDATE`, then read) → `PlanPayment` (FIFO by `DueDate, SeqNo`; Reject → 409 `Overpaid` re-checked under the locks; Credit → a credit row) → engine → `ApplyPayment`. Auto-complete runs when every open installment is paid, the end date has passed and there is no credit. A payment's reversal un-allocates every live row, credit included, and reopens an auto-completed sponsorship |
+| Totals (FR-34) | `SponsorshipTotalsCalculator` is the one function: Expected (open expected + the paid part of the rest; O6 leaves out suspended, cancelled and waived), DueToDate, Received, Pending, Remaining = Expected − Received, Overdue (by the sponsor's own grace days, D-FIN-17/O4), Credit («رصيد دائن»), collection rate |
+| Reads | `GET /sponsorships?status&sponsorId&beneficiaryId&overdueOnly&page&size`, `GET /sponsorships/{id}` (schedule with derived status and overdue flag; payments with installment and credit allocation; totals; the sponsor's grace and policy), `GET /beneficiaries/{id}/sponsorships` (FR-36), `GET /sponsors/{supplierId}/sponsorships` |
+| O4 settings | `GET/PUT /sponsors/{supplierId}/settings` (Sponsorships.Manage): the effective grace days and policy, `isDefault` when the global `fin.Settings` values apply |
+| `scripts/kproof/sql/fin_sponsorship_check.sql` | New (R7). Three row kinds: an installment whose `PaidAmount` ≠ Σ its live allocations; an approved payment whose live allocations (credit included) ≠ its amount (0 once reversed); a live allocation of a non-approved payment. It runs with `fin_balance_check.sql` from here on |
+| Resx | 13 new `Sponsorship.*` codes. `resx-check`: 66 Finance codes, 0 missing |
+
+### The schedule table (hand-calculated in `fin5.mjs` comments; the API's rows, verbatim)
+
+| Case | Rows (`PeriodStart..PeriodEnd due DueDate Expected`) |
+|---|---|
+| Monthly from 31 Jan 2026, to 31 May | `2026-01-31..2026-02-27 due 2026-01-31` · `2026-02-28..2026-03-30 due 2026-02-28` · `2026-03-31..2026-04-29 due 2026-03-31` · `2026-04-30..2026-05-30 due 2026-04-30` · `2026-05-31..2026-05-31 due 2026-05-31`, each 100.00 |
+| Yearly from 29 Feb 2024, to 1 Mar 2029 | `2024-02-29..2025-02-27` · `2025-02-28..2026-02-27` · `2026-02-28..2027-02-27` · `2027-02-28..2028-02-28` · `2028-02-29..2029-02-27` · `2029-02-28..2029-03-01`, each due on its start, 1200.00 |
+| Quarterly from 15 Nov 2025, to 14 Aug 2026 (across a year) | `2025-11-15..2026-02-14` · `2026-02-15..2026-05-14` · `2026-05-15..2026-08-14`, each 300.00 (15 Aug is after the end) |
+| Custom Day × 10 from 1 Mar 2026, to 31 Mar | `2026-03-01..2026-03-10` · `2026-03-11..2026-03-20` · `2026-03-21..2026-03-30` · `2026-03-31..2026-03-31`, each 25.00 |
+| Weekly from Mon 7 Sep 2026, to 30 Sep | `2026-09-07..2026-09-13` · `2026-09-14..2026-09-20` · `2026-09-21..2026-09-27` · `2026-09-28..2026-09-30`, each 40.00 |
+
+Also: 31 Jan → 1 Feb gives exactly **one** installment, because 28 Feb is after the end date.
+
+### Proofs (suite runner `fin5`, dev, 12/12)
+
+```
+POST /api/finance/sponsorships -> 409 Sponsorship.SponsorNotDonor «الكافل يجب أن يكون متبرعًا وليس موردًا.»
+POST /api/finance/sponsorships -> 409 Sponsorship.BeneficiaryInactive «المستفيد غير نشط.»
+POST /api/finance/sponsorships/…/activate -> 409 Sponsorship.BeneficiaryInactive «المستفيد غير نشط.»
+PASS fin5 2 - A vendor as sponsor 409 Sponsorship.SponsorNotDonor; an inactive beneficiary 409 at create and at activate
+PASS fin5 3 - A partial payment: PendingApproval income; approved → the first installment PartiallyPaid, nothing else touched
+   (paid 0,0,0,0 before approval → 60,0,0,0 after; received 60, remaining 340)
+PASS fin5 4 - A rejected payment leaves the installments unpaid; a reversed payment gives its PaidAmount back
+   (rejected: 0,0 ; approved 150: 100,50 ; its reversal approved: 0,0, both rows ReversedByTransactionId = the REV_)
+POST /api/finance/sponsorships/…/payments -> 409 Sponsorship.Overpaid «الدفعة أكبر من المتبقي على الكفالة.» (201 of 200)
+POST /api/finance/sponsorships/…/payments -> 409 Sponsorship.Overpaid (51 while 150 is pending)
+POST /api/finance/transactions/…/approve -> 409 Sponsorship.Overpaid (recorded under Credit, approved after the policy became Reject)
+PASS fin5 5 - Reject policy: overpaying 409 at record; a payment recorded under Credit then 409 at approval once the policy is Reject
+POST /api/finance/sponsorships/…/complete -> 409 Sponsorship.HasCredit «للكفالة رصيد دائن؛ أكّد التنازل عن الأقساط المتبقية لإنهائها.»
+PASS fin5 6 - Credit policy (O4/R7): the excess is «رصيد دائن»; Amend applies it FIFO; Credit → Reject keeps it; Complete refuses it unless waived
+   (130 on one installment of 50: paid 50, credit 80; after Credit → Reject: credit still 80; Amend +2 installments: paid 50,50,30, credit 0, the payment's live rows 3)
+fin5 7: expected 300 → 100; overdue 2 → 1
+PASS fin5 7 - Suspend (O6): suspended installments are not expected or overdue; a payment then becomes credit; Resume applies it (R7)
+   (150 while two installments are suspended: paid 100,0,0, credit 50; Resume: paid 100,50,0, credit 0)
+POST /api/finance/sponsorships/…/cancel -> 409 Sponsorship.HasPendingPayments «توجد دفعة للكفالة بانتظار الاعتماد.»
+PASS fin5 8 - Cancel with a payment pending → 409 Sponsorship.HasPendingPayments
+fin5 9: grace 3 → overdue true (1); grace 30 → overdue false (0)
+PASS fin5 9 - Overdue only after each sponsor's own grace days (two sponsors, 3 and 30 days, both due 10 days ago)
+fin5 10: 200  / 200 ; paid 100.00,100.00
+PASS fin5 10 - R7 race: two payments of remaining ÷ 2 approved concurrently → both 200, no lost update
+fin5 11: Y 200 ; REV(X) 200 ; paid 0.00,100.00,0.00; 40P01 0 → 0
+PASS fin5 11 - S2 race: approving payment Y while approving the reversal of payment X (same sponsorship, same account) → both 200, zero 40P01
+GET /api/finance/sponsorships/… -> 404 Sponsorship.NotFound «الكفالة غير موجودة.» (kitchen-only accountant) ; POST …/payments -> 404
+PASS fin5 12 - Scope and history: the kitchen-only accountant 404 on a General sponsorship; the beneficiary and sponsor histories list it
+| fin5 | 12 | 12 | 0 |
+```
+- Every money proof (3, 4, 5, 6, 7, 10, 11) logged `fin_balance_check.sql -> 0 rows` and `fin_sponsorship_check.sql -> 0 rows`.
+- **The first run was 11/12.** All five schedule tables matched; the failure was my own closing assertion, which expected
+  2 installments for 31 Jan → 1 Feb. The builder is right: 1, since 28 Feb is after the end date. I fixed the assertion,
+  not the code.
+- **Regression.** `TransactionApproval` gained the sponsorship step, so fin3 (12/12) and fin4 (7/7) were re-run on the F5
+  build.
+
+### Decisions taken
+
+- **R7 default applied, no question asked** (run prompt):
+  - leftover credit stays on the sponsorship as «رصيد دائن» (totals.credit, and each payment's own credit);
+  - there is no refund path in v1;
+  - a manual Complete is refused while credit remains (409 `HasCredit`) or installments are unpaid (409 `HasUnpaid`),
+    unless `waiveRemaining: true`;
+  - Cancel keeps the credit;
+  - an automatic completion never happens while credit remains.
+- **S2 lock order, extended by one level: document → the sponsorship row → its installments → accounts.** The approval
+  may auto-complete (an UPDATE of the sponsorship row). Amend, Resume, Suspend, Cancel and Complete start at the
+  sponsorship row. If the approval locked only the installments, a sponsorship-row lock taken in the other order could
+  deadlock. Proof 11 is the S2 race: zero 40P01.
+- **Every period expects the full amount; the last, shorter period is not pro-rated.** The plan is silent, and a kafala is
+  a per-period commitment. The alternative, pro-rating by days, was rejected.
+- **The due date is the period start** (paid in advance), so overdue = start + grace days < today.
+- **Cancel cancels only future unpaid installments** (plan text). Past unpaid ones stay open and overdue, visible, until
+  the sponsorship is completed with a waiver. The alternative, silently dropping arrears, would lose money data.
+- **Suspend and Cancel touch only fully unpaid installments** (`PaidAmount = 0`). A partly paid installment stays Open, so
+  its paid part is never hidden.
+- **A payment is created PendingApproval directly** (no Draft), with the recorder as creator and submitter, per plan §2. It
+  can be cancelled while pending (creator or approver) and approved through the ordinary approve route.
+- **An auto-completed sponsorship reopens** (`Sponsorship.Reopen`) when a payment reversal leaves an open installment
+  unpaid. A manually completed one (with a reason) stays completed.
+- **Amend's end-date extension reopens periods an earlier shortening cancelled**, and every period's end is re-derived from
+  the anchor (`SetPeriodEnd`). Found while writing Amend: continuing from the row count alone would have skipped those
+  periods.
+
+### Gates
+
+- Build: 0/0. `dotnet format --verify-no-changes`: exit 0. No test projects.
+- `has-pending-model-changes`: "No changes…" for all 7 contexts.
+- `fin_balance_check.sql`: 0 rows. `fin_sponsorship_check.sql`: 0 rows.
+- Resx: 66 Finance codes, none missing.
+- AMS0002: no handler pragma. `CreateSponsorshipHandler` names `EnsureFundInScopeAsync` explicitly; the analyzer caught
+  its absence on the first build.
+- Secret grep: below.
+
+Finance: F5 done on `finance`; next = F6 (vendor-receipt integration).

@@ -169,6 +169,15 @@ internal sealed class Sponsorship : Entity, IAuditable
         CompletedAtUtc = nowUtc;
     }
 
+    /// <summary>An automatically completed sponsorship (no <see cref="CompleteReason"/>) whose payment was reversed is Active
+    /// again - its installments are no longer all paid.</summary>
+    public void Reopen()
+    {
+        Expect(SponsorshipStatus.Completed);
+        Status = SponsorshipStatus.Active;
+        CompletedAtUtc = null;
+    }
+
     private void Expect(SponsorshipStatus status)
     {
         if (Status != status)

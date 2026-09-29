@@ -40,6 +40,14 @@ export function assertBalanced(label) {
   log(`  ${label}: fin_balance_check.sql -> 0 rows`);
 }
 
+/** R7: fin_balance_check.sql AND fin_sponsorship_check.sql, both 0 rows. */
+export function assertConsistent(label) {
+  assertBalanced(label);
+  const problems = sqlScript(readFileSync(join(REPO, 'scripts', 'kproof', 'sql', 'fin_sponsorship_check.sql'), 'utf8'));
+  if (problems) fail(`${label}: fin_sponsorship_check.sql returned rows:\n${problems}`);
+  log(`  ${label}: fin_sponsorship_check.sql -> 0 rows`);
+}
+
 /** The id of a category by its immutable code (SPONSOR, DONATIONS, GENERAL-EXP, KITCHEN-PURCH, …). */
 export const categoryId = (code) => sql1(`select "Id" from fin."TransactionCategories" where "Code" = '${code}'`);
 

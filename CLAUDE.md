@@ -3592,6 +3592,30 @@ conservative option (reject rather than allow; never lose money data). Each such
 - **Run `dotnet format` (the fix) before `--verify-no-changes`.** The Write tool writes LF, and the repo's `.editorconfig`
   wants CRLF in C#, so a new file otherwise fails the verify.
 
+### F5 corrections to the plan, made while building it
+
+- **S2 is one level longer: document row → the sponsorship row → its installments → accounts.**
+  - A payment approval can auto-complete, which updates the sponsorship row.
+  - Amend, Resume, Suspend, Cancel and Complete all start at the sponsorship row, through `SponsorshipLedger.LockAsync`:
+    sponsorship `FOR UPDATE`, then installments `FOR UPDATE` by id, then the reads.
+  - Every path takes the same order; proof `fin5 11` is the S2 race.
+- **One place for the sponsorship money: `SponsorshipLedger`.** It covers `PlanPayment` (FIFO, Overpaid under Reject,
+  credit under Credit), `ApplyPayment`, `Unallocate` (the payment's reversal) and `ApplyCredit` (Amend and Resume). A
+  consumed credit row is reversed with a null `ReversedByTransactionId`, and its parts are re-inserted under the same
+  payment id. That keeps "each payment's live rows = its amount" true, and `fin_sponsorship_check.sql` proves it.
+- **One place for the totals: `SponsorshipTotalsCalculator`** (Domain; named apart from the contract record
+  `SponsorshipTotals`). Expected counts open installments, plus the paid part of the others (O6), so
+  `Remaining = Expected − Received` never goes negative.
+- **R7 default in force:**
+  - credit stays («رصيد دائن»); no refund;
+  - Complete is refused with credit or unpaid installments unless `waiveRemaining`;
+  - no auto-complete while credit remains;
+  - Credit → Reject keeps existing credit.
+- **The schedule is always computed from the anchor** (`SponsorshipScheduleBuilder.StartOf`). An Amend that moves the end
+  date re-derives every period end and reopens periods an earlier shortening cancelled.
+- **Wider than the plan:** every period expects the full amount (no pro-rating); due date = period start; Suspend and
+  Cancel touch only fully unpaid installments.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

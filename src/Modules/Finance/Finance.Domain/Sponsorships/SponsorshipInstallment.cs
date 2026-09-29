@@ -69,6 +69,17 @@ internal sealed class SponsorshipInstallment : Entity, IAuditable
         PaidAmount = paidAmount;
     }
 
+    /// <summary>Amend: the period's end follows the sponsorship's (possibly moved) end date.</summary>
+    public void SetPeriodEnd(DateOnly periodEnd)
+    {
+        if (periodEnd < PeriodStart)
+        {
+            throw new ArgumentOutOfRangeException(nameof(periodEnd), "A period ends on or after its start.");
+        }
+
+        PeriodEnd = periodEnd;
+    }
+
     public void Suspend() => State = InstallmentState.Suspended;
 
     public void Reopen() => State = InstallmentState.Open;
