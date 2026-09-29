@@ -1,0 +1,318 @@
+using Beneficiaries.Contracts;
+using BuildingBlocks;
+using BuildingBlocks.Messaging;
+using Finance.Application.Features.Sponsorships;
+using Finance.Contracts;
+using Finance.Contracts.Reports;
+using Finance.Contracts.Sponsorships;
+using Finance.Domain.Enums;
+using Finance.Domain.Errors;
+using Finance.Domain.Funds;
+using Finance.Domain.Sponsorships;
+using Finance.Domain.Transactions;
+using Finance.Infrastructure;
+using Finance.Infrastructure.Access;
+using FluentValidation;
+using Hr.Contracts;
+using Kitchen.Contracts;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+using Suppliers.Contracts;
+
+namespace Finance.Application.Features.Reports;
+
+internal sealed class GetKitchenReportValidator : AbstractValidator<GetKitchenReportQuery>
+{
+    public GetKitchenReportValidator()
+    {
+        RuleFor(q => q).Must(q => q.From <= q.To).WithName("To").WithMessage("تاريخ النهاية يجب ألا يسبق تاريخ البداية.");
+        RuleFor(q => q.To).Must(d => d.Year <= 2100).WithMessage("تاريخ النهاية خارج النطاق.");
+    }
+}
+
+/// <summary>
+/// Finance.Reports.View - the kitchen report (FR-27) over the Kitchen system fund (404 outside scope). Funding received =
+/// the fund's inter-fund transfers in; expenses by category, kitchen and season (one grouped read of the period's Expense
+/// rows joined to their documents for the season); the automatic drafts still Draft/Pending and the documents needing
+/// review; the fund's balance at To. With no kitchen/season filter, the expense total equals the Kitchen-fund statement's.
+/// </summary>
+internal sealed class GetKitchenReportHandler(
+    FinanceDbContext db, IFundContext fundContext, IKitchenDirectory kitchens, IKitchenSeasonReader seasons) : IQueryHandler<GetKitchenReportQuery, KitchenReport>
+{
+    public async Task<Result<KitchenReport>> HandleAsync(GetKitchenReportQuery query, CancellationToken ct = default)
+    {
+        Fund? fund = await db.Funds.AsNoTracking().FirstOrDefaultAsync(f => f.IsSystem && f.Kind == FundKind.Kitchen, ct);
+        if (fund is null || (await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, fund.Id, ct)).IsFailure)
+        {
+            return Result.Failure<KitchenReport>(FinanceErrors.FundNotFound);
+        }
+
+        IQueryable<MoneyLedgerEntry> ledger = db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext).Where(e => e.FundId == fund.Id);
+        decimal funding = await (
+                from e in ledger
+                where e.EntryType == LedgerEntryType.TransferIn && e.Date >= query.From && e.Date <= query.To
+                join t in db.FinancialTransactions on e.TransactionId equals t.Id
+                where t.IsInterFund
+                select e.Amount)
+            .SumAsync(a => (decimal?)a, ct) ?? 0m;
+
+        var expenses = await (
+                from e in ledger
+                where e.EntryType == LedgerEntryType.Expense && e.Date >= query.From && e.Date <= query.To
+                    && (query.KitchenId == null || e.KitchenId == query.KitchenId)
+                join t in db.FinancialTransactions on e.TransactionId equals t.Id
+                where query.SeasonId == null || t.SeasonId == query.SeasonId
+                group e by new { e.CategoryId, e.KitchenId, t.SeasonId } into g
+                select new { g.Key.CategoryId, g.Key.KitchenId, g.Key.SeasonId, Amount = -g.Sum(x => x.Amount) })
+            .ToListAsync(ct);
+
+        IQueryable<FinancialTransaction> docs = db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext)
+            .Where(t => t.FundId == fund.Id && (query.KitchenId == null || t.KitchenId == query.KitchenId) && (query.SeasonId == null || t.SeasonId == query.SeasonId));
+        var drafts = await docs.Where(t => t.IsSystemGenerated && (t.Status == TransactionStatus.Draft || t.Status == TransactionStatus.PendingApproval))
+            .GroupBy(_ => 1).Select(g => new { Count = g.Count(), Amount = g.Sum(t => t.Amount) }).FirstOrDefaultAsync(ct);
+        int review = await docs.CountAsync(t => t.NeedsReview && t.Status != TransactionStatus.Rejected && t.Status != TransactionStatus.Cancelled, ct);
+        decimal balance = await ledger.Where(e => e.Date <= query.To).SumAsync(e => (decimal?)e.Amount, ct) ?? 0m;
+
+        Dictionary<Guid, string> categories = await LedgerMath.CategoryNamesAsync(db, ct);
+        Guid[] kitchenIds = [.. expenses.Where(x => x.KitchenId is not null).Select(x => x.KitchenId!.Value).Distinct()];
+        Guid[] seasonIds = [.. expenses.Where(x => x.SeasonId is not null).Select(x => x.SeasonId!.Value).Distinct()];
+        Dictionary<Guid, string> kitchenNames = kitchenIds.Length == 0 ? [] : (await kitchens.GetAsync(kitchenIds, ct)).ToDictionary(k => k.Id, k => k.NameAr);
+        Dictionary<Guid, string> seasonNames = seasonIds.Length == 0 ? [] : (await seasons.GetAsync(seasonIds, ct)).ToDictionary(s => s.Id, s => s.NameAr);
+
+        return Result.Success(new KitchenReport(
+            fund.Id, query.From, query.To, funding, expenses.Sum(x => x.Amount),
+            [.. expenses.GroupBy(x => x.CategoryId).Select(g => new CategoryAmount(g.Key, g.Key is Guid c ? categories.GetValueOrDefault(c) : null, g.Sum(x => x.Amount)))
+                .OrderByDescending(x => x.Amount).ThenBy(x => x.CategoryNameAr)],
+            [.. expenses.GroupBy(x => x.KitchenId).Select(g => new KitchenAmount(g.Key, g.Key is Guid k ? kitchenNames.GetValueOrDefault(k) : null, g.Sum(x => x.Amount)))
+                .OrderByDescending(x => x.Amount).ThenBy(x => x.NameAr)],
+            [.. expenses.GroupBy(x => x.SeasonId).Select(g => new KitchenAmount(g.Key, g.Key is Guid s ? seasonNames.GetValueOrDefault(s) : null, g.Sum(x => x.Amount)))
+                .OrderByDescending(x => x.Amount).ThenBy(x => x.NameAr)],
+            drafts?.Count ?? 0, drafts?.Amount ?? 0m, review, balance));
+    }
+}
+
+internal sealed class GetSponsorshipReportValidator : AbstractValidator<GetSponsorshipReportQuery>
+{
+    public GetSponsorshipReportValidator()
+    {
+        RuleFor(q => q.GroupBy).Must(g => g is null or "sponsorship" or "sponsor" or "beneficiary")
+            .WithMessage("التجميع يكون حسب الكفالة أو الكافل أو المستفيد.");
+        RuleFor(q => q.Status).Must(s => s is null || EnumInput.TryParseDefined(s, out SponsorshipStatus _)).WithMessage("حالة الكفالة غير معروفة.");
+    }
+}
+
+/// <summary>Finance.Reports.View - the sponsorships report (FR-46): per sponsorship, sponsor or beneficiary. Every figure
+/// comes from <c>SponsorshipTotalsCalculator</c> through <see cref="SponsorshipReadModel"/> (one read per table for the
+/// whole set); a group sums its members and recomputes the collection rate with the calculator's formula.</summary>
+internal sealed class GetSponsorshipReportHandler(
+    FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ISupplierDirectory suppliers, IBeneficiaryDirectory beneficiaries)
+    : IQueryHandler<GetSponsorshipReportQuery, SponsorshipReport>
+{
+    public async Task<Result<SponsorshipReport>> HandleAsync(GetSponsorshipReportQuery query, CancellationToken ct = default)
+    {
+        SponsorshipStatus? status = query.Status is not null && EnumInput.TryParseDefined(query.Status, out SponsorshipStatus st) ? st : null;
+        List<Sponsorship> rows = await db.Sponsorships.AsNoTracking().ApplyFundScope(fundContext)
+            .Where(s => status == null || s.Status == status)
+            .Where(s => query.SponsorId == null || s.SponsorSupplierId == query.SponsorId)
+            .Where(s => query.BeneficiaryId == null || s.BeneficiaryId == query.BeneficiaryId)
+            .OrderBy(s => s.Number)
+            .ToListAsync(ct);
+        IReadOnlyList<SponsorshipSummary> summaries = await SponsorshipReadModel.SummariesAsync(
+            db, fundContext, rows, OrganizationCalendar.Today(timeProvider), suppliers, beneficiaries, ct);
+
+        string groupBy = query.GroupBy ?? "sponsorship";
+        IEnumerable<IGrouping<(Guid Id, string Name), SponsorshipSummary>> groups = groupBy switch
+        {
+            "sponsor" => summaries.GroupBy(s => (s.SponsorSupplierId, s.SponsorNameAr)),
+            "beneficiary" => summaries.GroupBy(s => (s.BeneficiaryId, s.BeneficiaryNameAr)),
+            _ => summaries.GroupBy(s => (s.Id, $"{s.Number} - {s.SponsorNameAr} / {s.BeneficiaryNameAr}")),
+        };
+        List<SponsorshipReportRow> result = [.. groups.Select(g => Row(g.Key.Id, g.Key.Name, [.. g])).OrderBy(r => r.NameAr)];
+        return Result.Success(new SponsorshipReport(groupBy, Row(Guid.Empty, "الإجمالي", summaries), result));
+    }
+
+    private static SponsorshipReportRow Row(Guid id, string name, IReadOnlyCollection<SponsorshipSummary> members)
+    {
+        decimal due = members.Sum(m => m.Totals.DueToDate);
+        decimal received = members.Sum(m => m.Totals.Received);
+        return new SponsorshipReportRow(
+            id, name, members.Count, members.Sum(m => m.Totals.Expected), due, received, members.Sum(m => m.Totals.Remaining),
+            members.Sum(m => m.Totals.Overdue), members.Sum(m => m.Totals.OverdueCount), members.Sum(m => m.Totals.Credit),
+            due == 0 ? 0 : Math.Round(received * 100 / due, 2));
+    }
+}
+
+/// <summary>The overdue installments, one place for the report and the dashboard: open, not fully paid, past due + the
+/// sponsor's own grace days (<c>SponsorshipTotalsCalculator.IsOverdue</c>). One read for the candidates, one for the
+/// sponsors' settings.</summary>
+internal static class OverdueInstallments
+{
+    public static async Task<List<(Sponsorship Sponsorship, SponsorshipInstallment Installment, int Grace, int Days)>> LoadAsync(
+        FinanceDbContext db, IFundContext fundContext, DateOnly today, Guid? sponsorId, CancellationToken ct)
+    {
+        var candidates = await (
+                from i in db.SponsorshipInstallments.AsNoTracking()
+                where i.State == InstallmentState.Open && i.PaidAmount < i.ExpectedAmount && i.DueDate < today
+                join s in db.Sponsorships.AsNoTracking().ApplyFundScope(fundContext) on i.SponsorshipId equals s.Id
+                where sponsorId == null || s.SponsorSupplierId == sponsorId
+                select new { s, i })
+            .ToListAsync(ct);
+        Guid[] sponsorIds = [.. candidates.Select(x => x.s.SponsorSupplierId).Distinct()];
+        Dictionary<Guid, int> own = await db.SponsorSettings.AsNoTracking().Where(x => sponsorIds.Contains(x.SupplierId)).ToDictionaryAsync(x => x.SupplierId, x => x.GraceDays, ct);
+        (int defaultGrace, _) = await SponsorshipLedger.SettingsForAsync(db, Guid.Empty, ct);
+        return [.. candidates
+            .Select(x => (x.s, x.i, Grace: own.GetValueOrDefault(x.s.SponsorSupplierId, defaultGrace)))
+            .Where(x => SponsorshipTotalsCalculator.IsOverdue(x.i, x.Grace, today))
+            .Select(x => (x.s, x.i, x.Grace, today.DayNumber - x.i.DueDate.AddDays(x.Grace).DayNumber))];
+    }
+
+    public static string Bucket(int days) => days switch
+    {
+        <= 30 => "1-30",
+        <= 60 => "31-60",
+        <= 90 => "61-90",
+        _ => "90+",
+    };
+}
+
+/// <summary>Finance.Reports.View - overdue aging (plan §5): every overdue installment, days past due + grace, bucketed
+/// 1-30 / 31-60 / 61-90 / 90+, oldest first, with bucket totals.</summary>
+internal sealed class GetOverdueAgingHandler(
+    FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ISupplierDirectory suppliers, IBeneficiaryDirectory beneficiaries)
+    : IQueryHandler<GetOverdueAgingQuery, OverdueAgingReport>
+{
+    public async Task<Result<OverdueAgingReport>> HandleAsync(GetOverdueAgingQuery query, CancellationToken ct = default)
+    {
+        DateOnly today = OrganizationCalendar.Today(timeProvider);
+        List<(Sponsorship Sponsorship, SponsorshipInstallment Installment, int Grace, int Days)> overdue = await OverdueInstallments.LoadAsync(db, fundContext, today, query.SponsorId, ct);
+        Guid[] sponsorIds = [.. overdue.Select(x => x.Sponsorship.SponsorSupplierId).Distinct()];
+        Guid[] beneficiaryIds = [.. overdue.Select(x => x.Sponsorship.BeneficiaryId).Distinct()];
+        Dictionary<Guid, string> sponsorNames = sponsorIds.Length == 0 ? [] : (await suppliers.GetAsync(sponsorIds, ct)).ToDictionary(x => x.Id, x => x.NameAr);
+        Dictionary<Guid, string> beneficiaryNames = beneficiaryIds.Length == 0 ? [] : (await beneficiaries.GetAsync(beneficiaryIds, ct)).ToDictionary(x => x.Id, x => x.FullNameAr);
+
+        List<OverdueInstallmentRow> rows = [.. overdue
+            .Select(x => new OverdueInstallmentRow(
+                x.Sponsorship.Id, x.Sponsorship.Number, sponsorNames.GetValueOrDefault(x.Sponsorship.SponsorSupplierId, string.Empty),
+                beneficiaryNames.GetValueOrDefault(x.Sponsorship.BeneficiaryId, string.Empty), x.Installment.SeqNo, x.Installment.DueDate, x.Grace,
+                x.Days, OverdueInstallments.Bucket(x.Days), x.Installment.ExpectedAmount - x.Installment.PaidAmount))
+            .OrderByDescending(r => r.DaysOverdue).ThenBy(r => r.SponsorshipNumber).ThenBy(r => r.SeqNo)];
+        List<AgingBucket> buckets = [.. new[] { "1-30", "31-60", "61-90", "90+" }.Select(b =>
+            new AgingBucket(b, rows.Count(r => r.Bucket == b), rows.Where(r => r.Bucket == b).Sum(r => r.Outstanding)))];
+        return Result.Success(new OverdueAgingReport(today, buckets, rows.Count, rows.Sum(r => r.Outstanding), rows));
+    }
+}
+
+internal sealed class GetRegisterValidator : AbstractValidator<GetRegisterQuery>
+{
+    public GetRegisterValidator()
+    {
+        RuleFor(q => q.Type).Must(t => t is null || EnumInput.TryParseDefined(t, out TransactionType _)).WithMessage("نوع الحركة غير معروف.");
+        RuleFor(q => q.Status).Must(s => s is null || EnumInput.TryParseDefined(s, out TransactionStatus _)).WithMessage("حالة الحركة غير معروفة.");
+        RuleFor(q => q).Must(q => q.From is null || q.To is null || q.From <= q.To).WithName("To").WithMessage("تاريخ النهاية يجب ألا يسبق تاريخ البداية.");
+        RuleFor(q => q.Page).InclusiveBetween(1, 100_000).WithMessage("رقم الصفحة غير صالح.");
+        RuleFor(q => q).Must(q => q.PageSize >= 1 && q.PageSize <= (q.Export ? 5000 : 200))
+            .WithName("PageSize").WithMessage("حجم الصفحة يجب أن يكون بين 1 و200 (حتى 5000 عند التصدير).");
+    }
+}
+
+/// <summary>Finance.Reports.View - the register (plan §5): every document in any status, in scope, newest first, with the
+/// names of who created, submitted, approved, rejected or cancelled it (one employee-directory batch per page).</summary>
+internal sealed class GetRegisterHandler(FinanceDbContext db, IFundContext fundContext, IEmployeeDirectory employees) : IQueryHandler<GetRegisterQuery, RegisterPage>
+{
+    public async Task<Result<RegisterPage>> HandleAsync(GetRegisterQuery query, CancellationToken ct = default)
+    {
+        TransactionType? type = query.Type is not null && EnumInput.TryParseDefined(query.Type, out TransactionType tt) ? tt : null;
+        TransactionStatus? status = query.Status is not null && EnumInput.TryParseDefined(query.Status, out TransactionStatus ts) ? ts : null;
+        IQueryable<FinancialTransaction> docs = db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext)
+            .Where(t => (query.From == null || t.Date >= query.From) && (query.To == null || t.Date <= query.To))
+            .Where(t => (type == null || t.Type == type) && (status == null || t.Status == status))
+            .Where(t => query.FundId == null || t.FundId == query.FundId || t.ToFundId == query.FundId)
+            .Where(t => query.AccountId == null || t.AccountId == query.AccountId || t.FromAccountId == query.AccountId || t.ToAccountId == query.AccountId)
+            .Where(t => (query.CategoryId == null || t.CategoryId == query.CategoryId) && (query.KitchenId == null || t.KitchenId == query.KitchenId)
+                && (query.SeasonId == null || t.SeasonId == query.SeasonId));
+        int total = await docs.CountAsync(ct);
+        var page = await docs
+            .OrderByDescending(t => t.Date).ThenByDescending(t => t.Number)
+            .Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
+            .Select(t => new
+            {
+                t,
+                Fund = db.Funds.Where(f => f.Id == t.FundId).Select(f => f.NameAr).FirstOrDefault(),
+                Account = db.FinancialAccounts.Where(a => a.Id == (t.AccountId ?? t.FromAccountId)).Select(a => a.NameAr).FirstOrDefault(),
+                Category = db.TransactionCategories.Where(c => c.Id == t.CategoryId).Select(c => c.NameAr).FirstOrDefault(),
+            })
+            .ToListAsync(ct);
+
+        Guid[] people = [.. page.SelectMany(x => new[] { x.t.CreatedBy, x.t.SubmittedBy, x.t.ApprovedBy, x.t.RejectedBy, x.t.CancelledBy })
+            .Where(id => id is not null).Select(id => id!.Value).Distinct()];
+        Dictionary<Guid, string> names = people.Length == 0 ? [] : (await employees.GetAsync(people, ct)).ToDictionary(e => e.Id, e => e.FullNameAr);
+        string? Name(Guid? id) => id is Guid g ? names.GetValueOrDefault(g) : null;
+
+        return Result.Success(new RegisterPage(
+            [.. page.Select(x => new RegisterRow(
+                x.t.Id, x.t.Number, x.t.Type.ToString(), x.t.Status.ToString(), x.t.Date, x.t.Amount, x.Fund ?? string.Empty, x.Account, x.Category,
+                x.t.IsSystemGenerated, x.t.NeedsReview, Name(x.t.CreatedBy), x.t.CreatedAtUtc, Name(x.t.SubmittedBy), x.t.SubmittedAtUtc,
+                Name(x.t.ApprovedBy), x.t.ApprovedAtUtc, Name(x.t.RejectedBy), x.t.RejectedAtUtc, Name(x.t.CancelledBy), x.t.CancelledAtUtc))],
+            total, query.Page, query.PageSize));
+    }
+}
+
+/// <summary>Finance.Dashboard.View - plan §5: balances per fund (cash vs bank, the live <c>Balance</c>), pending approvals,
+/// overdue installments (<see cref="OverdueInstallments"/>), system drafts still awaiting an account, documents needing
+/// review, and active accounts not reconciled for more than 30 days (last approved as-of date, else the opening date).</summary>
+internal sealed class GetFinanceDashboardHandler(FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider)
+    : IQueryHandler<GetFinanceDashboardQuery, FinanceDashboard>
+{
+    public async Task<Result<FinanceDashboard>> HandleAsync(GetFinanceDashboardQuery query, CancellationToken ct = default)
+    {
+        DateOnly today = OrganizationCalendar.Today(timeProvider);
+        var accounts = await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext)
+            .Select(a => new
+            {
+                a.Id,
+                a.Number,
+                a.NameAr,
+                a.Type,
+                a.IsActive,
+                a.FundId,
+                a.Balance,
+                a.OpeningDate,
+                LastReconciled = db.Reconciliations.Where(r => r.AccountId == a.Id && r.Status == ReconciliationStatus.Approved).Max(r => (DateOnly?)r.AsOfDate),
+            })
+            .OrderBy(a => a.Type).ThenBy(a => a.Number)
+            .ToListAsync(ct);
+        Guid[] fundIds = [.. accounts.Select(a => a.FundId).Distinct()];
+        List<Fund> funds = await db.Funds.AsNoTracking().Where(f => fundIds.Contains(f.Id)).OrderBy(f => f.Kind).ThenBy(f => f.Code).ToListAsync(ct);
+        List<FundBalance> byFund = [.. funds.Select(f =>
+        {
+            var own = accounts.Where(a => a.FundId == f.Id).ToList();
+            decimal cash = own.Where(a => a.Type == AccountType.Cash).Sum(a => a.Balance);
+            decimal bank = own.Where(a => a.Type == AccountType.Bank).Sum(a => a.Balance);
+            return new FundBalance(f.Id, f.NameAr, f.Kind.ToString(), cash, bank, cash + bank,
+                [.. own.Select(a => new AccountBalance(a.Id, a.Number, a.NameAr, a.Type.ToString(), a.IsActive, a.Balance))]);
+        })];
+
+        IQueryable<FinancialTransaction> docs = db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext);
+        var counts = await docs
+            .GroupBy(_ => 1)
+            .Select(g => new
+            {
+                Pending = g.Count(t => t.Status == TransactionStatus.PendingApproval),
+                PendingAmount = g.Where(t => t.Status == TransactionStatus.PendingApproval).Sum(t => (decimal?)t.Amount) ?? 0m,
+                Drafts = g.Count(t => t.IsSystemGenerated && t.Status == TransactionStatus.Draft && t.AccountId == null && t.Type == TransactionType.Expense),
+                DraftsAmount = g.Where(t => t.IsSystemGenerated && t.Status == TransactionStatus.Draft && t.AccountId == null && t.Type == TransactionType.Expense)
+                    .Sum(t => (decimal?)t.Amount) ?? 0m,
+                Review = g.Count(t => t.NeedsReview && t.Status != TransactionStatus.Rejected && t.Status != TransactionStatus.Cancelled),
+            })
+            .FirstOrDefaultAsync(ct);
+        List<(Sponsorship Sponsorship, SponsorshipInstallment Installment, int Grace, int Days)> overdue = await OverdueInstallments.LoadAsync(db, fundContext, today, null, ct);
+        DateOnly staleBefore = today.AddDays(-30);
+
+        return Result.Success(new FinanceDashboard(
+            byFund, byFund.Sum(f => f.Cash), byFund.Sum(f => f.Bank), counts?.Pending ?? 0, counts?.PendingAmount ?? 0m,
+            overdue.Count, overdue.Sum(x => x.Installment.ExpectedAmount - x.Installment.PaidAmount), counts?.Drafts ?? 0, counts?.DraftsAmount ?? 0m,
+            counts?.Review ?? 0,
+            [.. accounts.Where(a => a.IsActive && (a.LastReconciled ?? a.OpeningDate) < staleBefore)
+                .Select(a => new StaleAccount(a.Id, a.Number, a.NameAr, a.Type.ToString(), a.LastReconciled))]));
+    }
+}

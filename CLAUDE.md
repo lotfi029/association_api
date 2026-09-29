@@ -3669,6 +3669,22 @@ conservative option (reject rather than allow; never lose money data). Each such
 - **AMS0002 (F7):** no pragma. A handler that adds a money document names `EnsureFundInScopeAsync` itself even when a
   helper did the scoped read (the analyzer caught `ApproveReconciliationHandler`).
 
+### F8 corrections to the plan, made while building it
+
+- **One CSV cell rule: `BuildingBlocks.Web.Csv.CsvFormat`** (promoted from Kitchen's `Cell`; Kitchen delegates to it; its
+  R1 CSV was proved byte-identical, 28 files). A new CSV anywhere uses `CsvFormat.Cell`/`Row`/`File` - never its own
+  quoting or formula guard.
+- **Finance report export:** `?format=csv`, `Finance.Reports.Export` checked in the endpoint before the query (403
+  `Report.ExportNotPermitted`, the code shared with Inventory/Kitchen); other formats 400.
+- **One place for per-account movement: `LedgerMath.MovementsAsync`** (opening, in, out, closing, rows - one command). One
+  place for overdue installments: `OverdueInstallments.LoadAsync` (report and dashboard). Sponsorship figures only through
+  `SponsorshipReadModel`.
+- **The identities, proved against psql:** fund statement opening + new-account openings + income − expense + tin − tout
+  + adj ± + rev ± = closing = Σ ledger ≤ to; the account statement's last running balance = closing; income & expense
+  totals = the fund statement's; the Kitchen report = the Kitchen-fund statement. Keep them true when changing a report.
+- **Set-based:** every report is a fixed number of commands whatever the row count (measured: 4-22 per call including the
+  auth baseline). Never add a per-row query to a report.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

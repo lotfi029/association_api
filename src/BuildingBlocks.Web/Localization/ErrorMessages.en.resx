@@ -1069,4 +1069,7 @@
   <data name="Reconciliation.SnapshotChanged" xml:space="preserve">
     <value>The account's movements changed since submit; return it to draft and submit it again.</value>
   </data>
+  <data name="Finance.ReportFormatInvalid" xml:space="preserve">
+    <value>The format must be json or csv.</value>
+  </data>
 </root>

@@ -1081,4 +1081,7 @@
   <data name="Reconciliation.SnapshotChanged" xml:space="preserve">
     <value>تغيّرت حركات الحساب منذ التقديم؛ أعد التسوية إلى المسودة وقدّمها من جديد.</value>
   </data>
+  <data name="Finance.ReportFormatInvalid" xml:space="preserve">
+    <value>صيغة التقرير يجب أن تكون json أو csv.</value>
+  </data>
 </root>

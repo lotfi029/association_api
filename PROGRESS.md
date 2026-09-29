@@ -10245,3 +10245,132 @@ PASS fin7 9 - S1 race: a transaction dated before D and the reconciliation at D 
 - Secret gate: AMS_SEED_ADMIN_PASSWORD 0, JwtSettings:Key 0, AMS_ADMIN_PASSWORD 0 (counts only).
 
 Finance: F7 done on `finance`; next = F8 (reports, dashboard, CSV).
+
+## FINANCE F8 (run locally on finance)
+
+F8 covers the §5 reports, the dashboard, CSV export, and the promotion of the CSV guard (R12). Mode **LOCAL**. There is
+no migration.
+
+### Coverage
+
+| Item | Result |
+|---|---|
+| Routes (`FinanceReportEndpoints`) | `/api/finance/reports/fund-statement?fundId&from&to`, `/account-statement?accountId&from&to&page&size`, `/balances?asOf&fundId`, `/cash-movement` and `/bank-movement?from&to&fundId`, `/income-expense?from&to&fundId&accountId&categoryId&kitchenId`, `/kitchen?from&to&kitchenId&seasonId`, `/sponsorships?groupBy&status&sponsorId&beneficiaryId`, `/overdue-aging?sponsorId`, `/register?from&to&type&status&fundId&accountId&categoryId&kitchenId&seasonId&page&size` (all `Finance.Reports.View`); `/api/finance/dashboard` (`Finance.Dashboard.View`) |
+| CSV | `?format=csv` on every report: `Finance.Reports.Export` is checked in the endpoint **before** the query (403 `Report.ExportNotPermitted`, the code Inventory and Kitchen already use); any format other than json/csv is 400 `Finance.ReportFormatInvalid`. UTF-8 with BOM, Arabic headers. The paged reports allow up to 5000 rows per page when exporting (200 otherwise) |
+| `BuildingBlocks.Web.Csv.CsvFormat` (R12) | `Cell` promoted unchanged from `KitchenReportEndpoints.Cell` (Kitchen now delegates to it), plus `Row` and `File` (BOM + `text/csv`) |
+| `LedgerMath.MovementsAsync` (one place) | Per account: opening (Σ < from), in (Σ positive rows in range), out, closing (Σ ≤ to), row count - one command with correlated sums. Used by the fund statement and the cash/bank movement |
+| Fund statement | Opening, new-account openings in the period, income, expense, transfers in/out (inter-fund subset), adjustments ±, reversals ±, closing, income and expense by category, per-account movement. **Identity:** opening + openings + income − expense + tin − tout + adjIn − adjOut + revIn − revOut = closing = Σ ledger ≤ to |
+| Account statement | Every ledger row in range with its running balance, document number and type, category, counter-party (supplier / beneficiary / the other account of a transfer / free text) and reference. A page's running balance starts from opening + Σ of the earlier rows (one aggregate) |
+| Balances | Σ ledger ≤ as-of per account, by fund and type, cash/bank/total |
+| Income & expense | Category × month; gross Income/Expense (= the fund statement's) plus `Reversed` (approved reversals of income/expense documents of that category); by fund and by account; transfers and adjustments excluded (FR-21) |
+| Kitchen | Kitchen system fund: inter-fund funding received, expense by category / kitchen / season, open automatic drafts, needs-review count, balance at `to` |
+| Sponsorships | Per sponsorship, sponsor or beneficiary, from `SponsorshipReadModel` (the one calculator); groups sum and recompute the rate with the calculator's formula |
+| Overdue aging | `OverdueInstallments.LoadAsync` (one place, `SponsorshipTotalsCalculator.IsOverdue` with each sponsor's grace days); days past due + grace; buckets 1-30 / 31-60 / 61-90 / 90+ |
+| Register | Every document in any status with who created / submitted / approved / rejected / cancelled it and when (one employee-directory batch per page) |
+| Dashboard | Balances per fund (cash/bank), pending approvals (count, amount), overdue installments (count, amount), system expense drafts awaiting an account, needs-review count, active accounts not reconciled for > 30 days (last approved as-of, else the opening date) |
+| Resx | 1 new code (`Finance.ReportFormatInvalid`); `Report.ExportNotPermitted` already had its entry. `resx-check`: 84 Finance codes, 0 missing |
+
+### R12: the Kitchen CSV, byte-identical before and after the move
+
+`scratchpad/kitchen-csv.mjs` saves every section (quantities, ingredients, cost, money, timeline, people, documents) of
+the R1 CSV for the four most recent produced orders - status line, content type, file name and the raw bytes - on the F7
+build (before) and on the F8 build (after):
+
+```
+orders 01a0ecf9-216e-…,01a0ecf9-1ea6-…,01a0ecf9-1c27-…,01a0ecf9-19af-…; files 28; body bytes 7216   (both runs)
+diff -r csv-before csv-after -> byte-identical (28 files); cmp per file -> no difference
+```
+
+### Proofs (suite runner `fin8`, dev, 9/9)
+
+A fresh KPROOF fund with a known history: cash opening 1000 (day −20), bank opening 500 (day −12), income 300 (−10), expense
+100 with payee text `=HYPERLINK("http://x","y")` and reference `-5` (−8), cash→bank 200 (−6), cash→General 50 (−5), a cash
+count +10 (−3), the expense reversed (today); plus a Kitchen-fund expense of 40 with the fixture kitchen and season.
+
+```
+{"opening":1000,"newAccountOpenings":500,"income":300,"expense":100,"transfersIn":200,"transfersOut":250,"interFundIn":0,
+ "interFundOut":50,"adjustmentsIn":10,"adjustmentsOut":0,"reversalsIn":100,"reversalsOut":0,"closing":1760} ; 12 commands
+psql: opening 1000, closing 1760
+PASS fin8 1 - Fund statement identity … = closing = Σ ledger ≤ to (psql), on exact numbers
+PASS fin8 2 - Account statement: the last row = closing = psql Σ ledger ≤ to; page 2 continues page 1
+as of 2026-09-22: cash 1200 (psql 1200), bank 500 (psql 500), total 1700 ; 6 commands
+cash-movement: opening 1000, in 400, out 440, closing 960 ; bank-movement: opening 0, in 700, out 0, closing 700
+PASS fin8 3 - Balances as of a date = psql; cash + bank = total; movement opening + in − out = closing per account
+income 300, expense 100, reversedIncome 0, reversedExpense 100 ; rows 2 ; 10 commands
+PASS fin8 4 - Income & expense: totals = the fund statement's; the reversal shows as Reversed
+kitchen report: expense 40, funding 1200, balance 8560, open auto drafts 42, needs review 0
+kitchen-fund statement: expense 40, inter-fund in 1200, closing 8560   (filtered to the fixture kitchen + season: 40)
+PASS fin8 5 - Kitchen report = Kitchen-fund statement; auto drafts and review counts = psql
+total {"sponsorships":58,"expected":33370,"dueToDate":19570,"received":1920,…,"collectionRate":9.81} ; psql Σ PaidAmount 1920
+aging: #1 due 2026-06-21 +7d → 93 days, 90+ ; #2 … 63 days, 61-90 ; #3 … 32 days, 31-60 ; #4 … 1 days, 1-30
+PASS fin8 6 - Sponsorships: the three groupings add up to the same total; received = psql; aging buckets = psql
+register pending 20, dashboard pending 20 (psql 20); needs review 9 (psql 9); drafts awaiting an account 54 (psql 54)
+PASS fin8 7 - Register and dashboard counts = psql
+200 text/csv; charset=utf-8 ; first bytes ef bb bf
+the expense line: 09/21/2026,Expense,EXP_000106,مصروفات عامة,"'=HYPERLINK(""http://x"",""y"")",'-5,-100.00,1200.00
+GET /api/finance/reports/balances?format=xml -> 400 Finance.ReportFormatInvalid «صيغة التقرير يجب أن تكون json أو csv.»
+GET /api/finance/reports/balances?format=csv -> 403 Report.ExportNotPermitted «لا تملك صلاحية تصدير هذا التقرير.»   (Export denied by override; JSON 200)
+PASS fin8 8 - CSV: BOM, formula text neutralised, numbers untouched; export 403 without Reports.Export; bad format 400; cook 403
+GET …/fund-statement?fundId=<General> -> 404 Finance.FundNotFound (kitchen-only accountant) ; account-statement -> 404 Finance.AccountNotFound
+register 60 = psql Kitchen-fund documents 60 ; balances list the Kitchen fund only
+PASS fin8 9 - Fund scope on reports
+| fin8 | 9 | 9 | 0 |
+```
+- **The first run was 8/9**: my hand calculation of the cash count was wrong (the count I entered gave −90, not +10). The
+  identity itself held on that run too (1660 = psql 1660). I fixed the count, not the code, and added a Kitchen-fund
+  expense so the kitchen proof compares non-zero amounts.
+- The CSV writes dates with the invariant culture (`09/21/2026`, the same `IFormattable` rule as the Kitchen CSV).
+
+### C10 command counts (EF `Executed DbCommand` per call, admin token, auth/session baseline included)
+
+| Report call | Status | Rows | Commands |
+|---|---|---|---|
+| baseline: GET /api/finance/lookups/categories | 200 |  | 4 |
+| fund-statement General, 1 year | 200 | 117 | 12 |
+| fund-statement Kitchen, 1 year | 200 | 27 | 12 |
+| account-statement size=2 | 200 | 2 | 16 |
+| account-statement size=200 | 200 | 11 | 16 |
+| account-statement page 3 size=2 | 200 | 2 | 18 |
+| balances (all funds) | 200 | 8 | 6 |
+| cash-movement 1 year | 200 | 142 | 4 |
+| bank-movement 1 year | 200 | 10 | 4 |
+| income-expense 1 year | 200 | 5 | 10 |
+| kitchen 1 year | 200 |  | 22 |
+| sponsorships groupBy=sponsorship | 200 | 59 | 22 |
+| sponsorships groupBy=sponsor | 200 | 20 | 22 |
+| overdue-aging | 200 | 71 | 16 |
+| register size=1 | 200 | 1 | 8 |
+| register size=200 | 200 | 200 | 8 |
+| register csv size=5000 | 200 | csv | 8 |
+| dashboard | 200 | 8 | 18 |
+
+The count does not grow with the rows: account statement 2 → 11 rows, 16 = 16; register 1 → 200 rows and a 5000-row
+CSV, 8 each; sponsorships 59 rows or 20 groups, 22 each.
+
+### Decisions taken
+
+- **The fund statement shows transfers gross**, with the inter-fund subset alongside. An intra-fund transfer appears once in
+  and once out, so the identity still holds. Alternative: net intra-fund transfers out (hides movement between the fund's
+  own accounts, which the per-account subtotal needs).
+- **Opening rows dated inside the period are their own line ("new-account openings")**, not income, so the identity holds
+  when an account is opened mid-period.
+- **Income & expense is gross, with reversals in their own `Reversed` column** (per category and month, from the original
+  document's type), so its totals equal the fund statement's Income/Expense exactly. Alternative: net them (the identity
+  with the fund statement would then need the reversal lines split by original type).
+- **Cash / bank movement is per-account figures, not every row**; the rows of one account are its account statement.
+- **The dashboard's "kitchen drafts awaiting an account" counts every system expense Draft with no account** (the vendor
+  receipt drafts, Kitchen and General alike); the Kitchen report counts the Kitchen fund's open automatic drafts.
+- **"Not reconciled for > 30 days" = active accounts whose last approved as-of date (else opening date) is older than 30
+  days.**
+- **Export is checked before the query runs** and applies to every report; JSON never needs `Reports.Export`.
+
+### Gates
+
+- Build: 0/0. `dotnet format --verify-no-changes`: exit 0. No test projects.
+- `has-pending-model-changes`: "No changes…" for all 7 contexts.
+- `fin_balance_check.sql`: 0 rows. `fin_sponsorship_check.sql`: 0 rows.
+- Resx: 84 Finance codes, none missing.
+- AMS0002: no pragma - every report reads the watched sets through `ApplyFundScope`, or names `EnsureFundInScopeAsync`.
+- Secret gate: AMS_SEED_ADMIN_PASSWORD 0, JwtSettings:Key 0, AMS_ADMIN_PASSWORD 0 (counts only).
+
+Finance: F8 done on `finance`; next = F9 (fresh bring-up, full suite on both databases, deploy docs, PR).
