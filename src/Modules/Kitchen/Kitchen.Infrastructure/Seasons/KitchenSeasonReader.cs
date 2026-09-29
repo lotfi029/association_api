@@ -1,3 +1,4 @@
+using BuildingBlocks.Persistence;
 using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -20,5 +21,20 @@ internal sealed class KitchenSeasonReader(KitchenDbContext db) : IKitchenSeasonR
                 .Where(s => seasonIds.Contains(s.Id))
                 .Select(s => new SeasonRef(s.Id, s.Code, s.NameAr, s.KitchenId, s.Status.ToString()))
                 .ToListAsync(ct);
+#pragma warning restore AMS0002
+
+#pragma warning disable AMS0002 // Finance F6: the season picker on a Kitchen-fund money document - Finance holds no kitchen scope (its scope is the fund); only id/code/name/kitchen/status leave here
+    public async Task<IReadOnlyList<SeasonRef>> SearchAsync(Guid? kitchenId, string? search, int take, CancellationToken ct = default)
+    {
+        string? pattern = LikePattern.Contains(search);
+        return await db.Seasons.AsNoTracking()
+            .Where(s => kitchenId == null || s.KitchenId == kitchenId)
+            .Where(s => pattern == null || EF.Functions.ILike(s.Code, pattern, LikePattern.EscapeChar)
+                || EF.Functions.ILike(s.NameAr, pattern, LikePattern.EscapeChar))
+            .OrderByDescending(s => s.StartDate).ThenBy(s => s.Id)
+            .Take(take)
+            .Select(s => new SeasonRef(s.Id, s.Code, s.NameAr, s.KitchenId, s.Status.ToString()))
+            .ToListAsync(ct);
+    }
 #pragma warning restore AMS0002
 }

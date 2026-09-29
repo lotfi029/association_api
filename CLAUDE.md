@@ -3616,6 +3616,39 @@ conservative option (reject rather than allow; never lose money data). Each such
 - **Wider than the plan:** every period expects the full amount (no pro-rating); due date = period start; Suspend and
   Cancel touch only fully unpaid installments.
 
+### F6 corrections to the plan, made while building it
+
+- **The vendor-receipt events are `VendorReceiptConfirmed` / `VendorReceiptCancelled` in `Finance.Contracts.Events`**
+  (declared by the consumer). **Never rename them, move their namespace or assembly, or remove a property** - the outbox
+  stores the assembly-qualified name (K0). Only adding a nullable property is safe.
+- **One publisher: `Inventory.Application/Features/Receiving/VendorReceiptEvents`**, called just before the final save of
+  `ConfirmStockReceiptHandler` and of the Confirmed branch of `CancelStockReceiptHandler` (the only path that changes a
+  confirmed receipt, N5). Vendor suppliers only. Kitchen = warehouse `KitchenId` ?? PO `SourceKitchenId`; season = receipt ??
+  PO, only with a kitchen. It adds an outbox row and changes nothing else - the confirm response and stock rows were
+  proved identical before and after (normalised diff). A new path that confirms or un-confirms a receipt must call it too.
+- **The Finance handlers (`Finance.Infrastructure/IntegrationEvents/VendorReceiptHandlers.cs`) never throw for a business
+  reason** and are idempotent twice over: the inbox dedupes the event id, and an existing `SourceReceiptId` makes a replay a
+  no-op (proved: reset `processed_utc`, then also delete the inbox row - still one draft). Anything wrong (inactive fund,
+  missing category, foreign season, unvalued lines, total above the maximum) records the draft with `NeedsReview`.
+  A foreign season is dropped from the draft, a missing category left empty, never guessed.
+- **A cancelled receipt never reverses money**: Draft/PendingApproval → Cancelled by the system (history «أُلغي إيصال
+  الاستلام», null employee); Approved → `NeedsReview` only. The cancel handler's `FOR UPDATE` is inline (the
+  `TransactionLock` statement) because inbox handlers can't reach Application.
+- **Submit checks `AmountRequired` first**, so a «بلا سعر» draft says "set the amount" before "pick an account".
+- **Contracts growth:** `IKitchenDirectory.SearchAsync(search, take, activeOnly)` and
+  `IKitchenSeasonReader.SearchAsync(kitchenId?, search, take)` (every status). Finance pickers
+  `/api/finance/lookups/{beneficiaries,kitchens,seasons}` (ids-mode resolves inactive rows). `/api/suppliers/lookup` also
+  admits `Finance.Transactions.Create` and `Finance.Sponsorships.View`; `/api/suppliers` stays `Suppliers.View` only.
+- **Project references added:** `Inventory.Application` → `Finance.Contracts`; `Finance.Infrastructure` →
+  `Kitchen.Contracts`; `Suppliers.Infrastructure` → `Finance.Contracts`. All Contracts-only.
+- **AMS0002 (F6):** no handler-class pragma. Finance non-handler list + `VendorReceiptConfirmedHandler.HandleAsync`,
+  `VendorReceiptCancelledHandler.HandleAsync` (system inbox reactions). Inventory non-handler list +
+  `VendorReceiptEvents.ConfirmedAsync` (its callers passed the receipt's warehouse guard; the only watched read is that
+  receipt's own PO). Kitchen non-handler list + `KitchenSeasonReader.SearchAsync` (Finance's season picker; Finance holds
+  no kitchen scope, only ids and names leave).
+- **A 201-id query string is refused by Kestrel with 414 before any validator runs** - an ids-cap validator can't be proved
+  over HTTP GET; it stays as defence.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

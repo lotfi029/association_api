@@ -42,6 +42,13 @@ internal sealed class SubmitTransactionHandler(
             return Result.Failure(TransactionErrors.InvalidTransition);
         }
 
+        // F6: checked first - a vendor-receipt draft «بلا سعر» (amount 0, no account yet) must say "set the amount", not
+        // "pick an account".
+        if (doc.Amount <= 0)
+        {
+            return Result.Failure(TransactionErrors.AmountRequired);
+        }
+
         Guid outflowAccount;
         if (doc.Type == TransactionType.Transfer)
         {
@@ -66,11 +73,6 @@ internal sealed class SubmitTransactionHandler(
             }
 
             outflowAccount = checkd.Value!.Id;
-        }
-
-        if (doc.Amount <= 0)
-        {
-            return Result.Failure(TransactionErrors.AmountRequired);
         }
 
         if (doc.Type is TransactionType.Expense or TransactionType.Transfer)

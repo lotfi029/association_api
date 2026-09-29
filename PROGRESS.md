@@ -10003,3 +10003,145 @@ PASS fin5 12 - Scope and history: the kitchen-only accountant 404 on a General s
 - Secret grep: below.
 
 Finance: F5 done on `finance`; next = F6 (vendor-receipt integration).
+
+## FINANCE F6 (run locally on finance)
+
+F6 covers the vendor-receipt integration (O5, D-FIN-20, R8, R9), the kitchen/season dimension checks and pickers, and
+the widened supplier lookup. Mode **LOCAL**. There is no migration: `SourceReceiptId`, `SourcePurchaseOrderId`,
+`NeedsReview` and the partial unique index `UX_FinancialTransactions_SourceReceiptId` were all in `InitialFin`, so no dump
+was needed (not a migrating session). R8: receipts confirmed before F6 are not backfilled - the "before" capture below
+shows 0 VendorReceipt outbox rows for its receipt.
+
+### Coverage
+
+| Item | Result |
+|---|---|
+| Events (`Finance.Contracts/Events/FinanceIntegrationEvents.cs`) | `VendorReceiptConfirmed(EventId, OccurredAtUtc, ReceiptId, ReceiptNumber, ReceiptDate, SupplierId, WarehouseId, KitchenId?, PurchaseOrderId?, SeasonId?, ValuedTotal, ValuedLineCount, UnvaluedLineCount)` and `VendorReceiptCancelled(EventId, OccurredAtUtc, ReceiptId, ReceiptNumber, Reason?)`. Declared by the consumer; IDs and primitives only; the "never rename once shipped" rule is on both doc comments |
+| Publish (`Inventory.Application/Features/Receiving/VendorReceiptEvents.cs`) | Called from `ConfirmStockReceiptHandler` just before its final save, and from the Confirmed branch of `CancelStockReceiptHandler` just before its save - the same save as the stock write, after every existing write, changing none of them. Vendor only (`ISupplierDirectory`, `SupplierType == "Vendor"`). Kitchen = the warehouse's `KitchenId` ?? the linked PO's `SourceKitchenId`; season = the receipt's ?? the PO's, and only with a kitchen; valued total = Σ quantity × unit value over valued lines, 2 dp |
+| `VendorReceiptConfirmedHandler` (Finance.Infrastructure/IntegrationEvents) | Returns at once if a transaction already has this `SourceReceiptId` (R9). Kitchen → the Kitchen system fund + `KITCHEN-PURCH`, kitchen + season; no kitchen → the General system fund + `STORE-PURCH`. A Draft via `NewSystemExpenseDraft` (`EXP_` number, date = receipt date, payee = the vendor, reference = the receipt number, no account). Never throws for a business reason: an inactive fund, a missing/inactive category (then no category), a season that isn't the kitchen's (then no season), unvalued lines, all give `NeedsReview` with the reasons joined by «؛» |
+| `VendorReceiptCancelledHandler` | `FOR UPDATE` on the draft first (R2), then: Draft/PendingApproval → `Cancel(null, now, «أُلغي إيصال الاستلام»)` (a system history row); Approved → `NeedsReview` «أُلغي إيصال الاستلام بعد اعتماد المصروف - راجِع وعكِس إن لزم», money untouched; Rejected/Cancelled/none → nothing |
+| Submit | `Finance.AmountRequired` is now checked first, so a «بلا سعر» draft with no account says "set the amount", not "pick an account" |
+| Kitchen/season rule on user documents | Already in `TransactionRules.CheckKitchenDimensionAsync` since F3 (kitchen only on a Kitchen-fund document 400; season of another kitchen 409); proved live here |
+| `IKitchenDirectory.SearchAsync` / `IKitchenSeasonReader.SearchAsync` | New (N6). Kitchens: name search, `activeOnly`, by name. Seasons: optional kitchen, code/name search, every status, newest start first. Both use the B1 `LikePattern` escaping |
+| Finance pickers | `GET /api/finance/lookups/beneficiaries`, `/kitchens`, `/seasons` (`?search`, `?ids`, `?take`; seasons also `?kitchenId`), gated `Transactions.View` or `Sponsorships.View`. Ids-mode resolves inactive rows; search is active-only (seasons: every status). ≤ 200 ids (Arabic validator message) |
+| `/api/suppliers/lookup` gate | `RequireAnyPermission(Suppliers.View, Kitchen.Store.View, Finance.Transactions.Create, Finance.Sponsorships.View)`. `GET /api/suppliers` (the full record) is unchanged, `Suppliers.View` only |
+| `ContributionKind` doc comment | Names the Finance boundary: cash is income in Finance, a vendor's goods receipt raises `VendorReceiptConfirmed`, a donor's raises nothing |
+| Resx | No new error code (the review reasons are data, not `Error.Code`s). `resx-check`: 66 Finance codes, 0 missing |
+
+### The Inventory confirm, before and after (R8 / "changes none of them")
+
+`scratchpad/inv-confirm.mjs` confirms the same vendor receipt (a fresh main warehouse, a vendor, two lines: 12.5 × 8.4 and
+3 × unvalued) and captures, normalised (ids, numbers, dates, the run tag): the confirm response, the receipt detail, the
+stock rows and the stock transactions. Run on the F5 build (before the publish existed) and on the F6 build:
+
+```
+confirm identical
+detail identical
+stock identical
+transactions identical
+diff f6-inv-before.json f6-inv-after.json -> no difference
+```
+
+The before run had **0** VendorReceipt outbox rows for its receipt (R8, no backfill). The after run's receipt
+(`RCV_000906`) produced, through the outbox, `EXP_000020 | Draft | 105.00 | General fund | NeedsReview «بنود بلا سعر في
+إيصال الاستلام: 1»` - 12.5 × 8.4 = 105.00.
+
+### Proofs (suite runner `fin6`, dev, 9/9)
+
+```
+outbox 01a0ecf3-ab5e-… | 2026-09-29 11:36:27.263574+00
+inbox  01a0ecf3-ab5e-… Finance.Infrastructure.IntegrationEvents.VendorReceiptConfirmedHandler
+draft  EXP_000026 | 1 | 61.00 | fund 2 | KITCHEN-PURCH | kitchen 01a0ecf3-9a40-… | season 01a0ecf3-a0f4-… | review false - | ref RCV_000913 | system true
+PASS fin6 1 - Kitchen store: vendor receipt confirm → outbox → processed → inbox → Kitchen-fund Draft «مشتريات المطبخ» with kitchen + season
+draft  EXP_000027 | 1 | 49.00 | fund 1 | STORE-PURCH | kitchen - | season - | review false - | ref RCV_000914 | system true
+PASS fin6 2 - Main warehouse: vendor receipt → General-fund Draft «مشتريات المخزن», no kitchen dimension
+inbox row deleted: 01a0ecf3-ae96-…   (then processed_utc reset again)
+1 inbox row(s) again, 1 draft
+PASS fin6 3 - Replay: processed_utc reset gives no second draft; reset again with the inbox row deleted gives none either (SourceReceiptId check)
+PASS fin6 4 - A donor receipt raises no VendorReceipt event and records nothing
+draft  EXP_000028 | 1 | 0.00 | fund 1 | STORE-PURCH | … | review true بلا سعر - لا يوجد بند مسعَّر في إيصال الاستلام | ref RCV_000916 | system true
+POST /api/finance/transactions/…/submit -> 409 Finance.AmountRequired «حدد المبلغ قبل تقديم الحركة.»
+930.00 = 1000 - 70   (PUT amount/account/category by the accountant, submit, approved by the finance manager)
+PASS fin6 5 - Unvalued receipt → Draft at 0 «بلا سعر» (NeedsReview); submit 409 AmountRequired until an amount is set; then submit and approve
+draft history:   system | 5 | أُلغي إيصال الاستلام
+pending history: system | 5 | أُلغي إيصال الاستلام
+approved: 3 | true | أُلغي إيصال الاستلام بعد اعتماد المصروف - راجِع وعكِس إن لزم   (balance unchanged)
+PASS fin6 6 - Receipt cancel: Draft → Cancelled by the system «أُلغي إيصال الاستلام»; PendingApproval → Cancelled; Approved → NeedsReview, money untouched
+POST /api/finance/expenses -> 400 Finance.KitchenOnlyOnKitchenFund «لا يمكن تحديد مطبخ أو موسم إلا على حركات صندوق المطبخ.»
+POST /api/finance/expenses -> 409 Finance.SeasonNotOfKitchen «الموسم لا يتبع هذا المطبخ.»
+PASS fin6 7 - Kitchen dimension on user documents: kitchen on a General expense → 400; a season of another kitchen → 409
+GET /api/suppliers/lookup?type=Vendor (accountant) -> 200, 59 rows, fields id,nameAr,supplierType,isActive
+finance lookups: beneficiaries 1, kitchens 2, seasons 1
+PASS fin6 8 - Lookups: /api/suppliers/lookup 200 for the accountant (403 before F6), /api/suppliers still 403; finance beneficiary/kitchen/season pickers 200; cook 403
+PASS fin6 9 - Kitchen store receipt cancel after the kitchen draft: Draft cancelled; both SQL checks 0 rows
+| fin6 | 9 | 9 | 0 |
+```
+- Before widening (the F5 build, `scratchpad/lookup-probe.mjs`): `GET /api/suppliers/lookup` as `kproof.accountant` → **403**.
+- Every money proof (5, 6, 9) logged `fin_balance_check.sql -> 0 rows` and `fin_sponsorship_check.sql -> 0 rows`.
+- **The first run was 7/9**, both script bugs: the season create needs an end date (400), and 201 `ids` in a URL are
+  refused by Kestrel with 414 before the validator runs. The first was fixed; the ids-cap check was removed from the
+  suite (the validator stays, the Kitchen B1 shape).
+
+### Full suite on the F6 build (dev, loops on)
+
+F6 changed the Inventory receipt handlers and the supplier lookup gate, so every runner was re-run:
+
+| Runner | Proofs | Passed | Failed |
+|---|---|---|---|
+| kw | 13 | 13 | 0 |
+| ds | 11 | 11 | 0 |
+| ks1 | 8 | 8 | 0 |
+| ks2 | 6 | 6 | 0 |
+| se1 | 5 | 5 | 0 |
+| se2 | 5 | 5 | 0 |
+| se3 | 4 | 4 | 0 |
+| fix1 | 9 | 9 | 0 |
+| fix2 | 5 | 5 | 0 |
+| fix4 | 5 | 5 | 0 |
+| fix5 | 7 | 7 | 0 |
+| fix6 | 8 | 8 | 0 |
+| fin1 | 7 | 7 | 0 |
+| fin2 | 10 | 10 | 0 |
+| fin3 | 12 | 12 | 0 |
+| fin4 | 7 | 7 | 0 |
+| fin5 | 12 | 12 | 0 |
+| fin6 | 9 | 9 | 0 |
+| | **total** | **143** | **143** | **0** |
+
+After the one post-suite change (the over-maximum review reason in `VendorReceiptConfirmedHandler`), the gates were re-run on the F6 tree alone and fin6 again: 9/9.
+
+### Decisions taken
+
+- **A season that isn't the kitchen's is dropped from the draft, not kept** (with `NeedsReview` «الموسم لا يخص المطبخ»).
+  R9 says record the draft and flag it; keeping a wrong dimension would put the purchase in another kitchen's season
+  report. Alternative: keep the season and rely on the flag.
+- **A missing or inactive category leaves the draft without a category** (flagged); submit then refuses it
+  (`CategoryRequired`) until a person picks one - never a guessed category.
+- **A valued total above `FinancialTransaction.MaxAmount` is capped at the maximum and flagged**
+  («قيمة الإيصال تتجاوز الحد الأقصى للحركة») - never dropped. Alternative: record nothing (loses the document).
+- **An approved draft whose receipt is cancelled is flagged, never auto-reversed.** Money has moved; reversing is a person's
+  maker-checker decision (plan text).
+- **The cancel handler takes its own `FOR UPDATE` inline** (the `TransactionLock` SQL) because `TransactionLock` lives in
+  Application and inbox handlers live in Infrastructure (K0). Same statement, same lock.
+- **The draft is dated the receipt date.** If that date falls in a period a later reconciliation locks (F7), approval
+  refuses it and the accountant changes the date - the ordinary rule, no special case.
+- **`AmountRequired` moved to the start of submit** (the plan's "submit 409 until an amount is set"). Every other submit
+  check is unchanged and still runs once an amount is set.
+- **The season picker returns every status** (plan §2: a closed season is a valid historic dimension); the kitchen picker's
+  search is active-only (a new pick), ids-mode resolves inactive ones.
+- **The inbox handler returns silently if no system fund of the kind exists.** Both are seeded on every boot, so this can't
+  happen on a working install; throwing would only retry forever (K0).
+
+### Gates
+
+- Build: 0/0. `dotnet format --verify-no-changes`: exit 0. No test projects.
+- `has-pending-model-changes`: "No changes…" for all 7 contexts.
+- `fin_balance_check.sql`: 0 rows. `fin_sponsorship_check.sql`: 0 rows.
+- Resx: 66 Finance codes, none missing; no new code in F6.
+- AMS0002: no handler pragma. The analyzer fired once on `VendorReceiptEvents.ConfirmedAsync` (a `DbSet<PurchaseOrder>`
+  read) - a per-method pragma with its reason, added to Inventory's non-handler list. New per-method pragmas:
+  `VendorReceiptConfirmedHandler.HandleAsync`, `VendorReceiptCancelledHandler.HandleAsync` (Finance),
+  `KitchenSeasonReader.SearchAsync` (Kitchen).
+- Secret gate (staged diff, counts only): AMS_SEED_ADMIN_PASSWORD 0, JwtSettings:Key 0, AMS_ADMIN_PASSWORD 0.
+
+Finance: F6 done on `finance`; next = F7 (reconciliation).

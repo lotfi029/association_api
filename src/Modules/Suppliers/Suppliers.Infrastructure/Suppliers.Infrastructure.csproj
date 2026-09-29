@@ -12,6 +12,8 @@
     <ProjectReference Include="..\Suppliers.Domain\Suppliers.Domain.csproj" />
     <!-- KS-A1 (S8): KitchenPermissions.Store.View as the alternative gate on the supplier list. Contracts-only. -->
     <ProjectReference Include="..\..\Kitchen\Kitchen.Contracts\Kitchen.Contracts.csproj" />
+    <!-- Finance F6: FinancePermissions.Transactions.Create / Sponsorships.View as further alternative gates on the lookup. Contracts-only. -->
+    <ProjectReference Include="..\..\Finance\Finance.Contracts\Finance.Contracts.csproj" />
     <ProjectReference Include="..\..\..\Ams.Analyzers\Ams.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 

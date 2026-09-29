@@ -36,6 +36,26 @@ internal sealed class FinanceLookupAndSettingEndpoints : IEndpoint
             (await handler.HandleAsync(new GetCategoryLookupQuery(direction, fundId), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequireAnyPermission(FinancePermissions.Transactions.View, FinancePermissions.Sponsorships.View);
 
+        // F6: the dimension pickers, same gate. Ids-mode (?ids=...) resolves inactive rows too; search-mode is active-only
+        // (seasons: every status).
+        lookups.MapGet("/beneficiaries", async (
+            IQueryHandler<GetFinanceBeneficiaryLookupQuery, IReadOnlyList<FinanceBeneficiaryLookupItem>> handler, CancellationToken ct,
+            string? search = null, Guid[]? ids = null, int take = 20) =>
+            (await handler.HandleAsync(new GetFinanceBeneficiaryLookupQuery(search, ids, take), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequireAnyPermission(FinancePermissions.Transactions.View, FinancePermissions.Sponsorships.View);
+
+        lookups.MapGet("/kitchens", async (
+            IQueryHandler<GetFinanceKitchenLookupQuery, IReadOnlyList<FinanceKitchenLookupItem>> handler, CancellationToken ct,
+            string? search = null, Guid[]? ids = null, int take = 20) =>
+            (await handler.HandleAsync(new GetFinanceKitchenLookupQuery(search, ids, take), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequireAnyPermission(FinancePermissions.Transactions.View, FinancePermissions.Sponsorships.View);
+
+        lookups.MapGet("/seasons", async (
+            IQueryHandler<GetFinanceSeasonLookupQuery, IReadOnlyList<FinanceSeasonLookupItem>> handler, CancellationToken ct,
+            Guid? kitchenId = null, string? search = null, Guid[]? ids = null, int take = 20) =>
+            (await handler.HandleAsync(new GetFinanceSeasonLookupQuery(kitchenId, search, ids, take), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequireAnyPermission(FinancePermissions.Transactions.View, FinancePermissions.Sponsorships.View);
+
         RouteGroupBuilder settings = app.MapGroup("/api/finance/settings").WithTags("Finance.Settings");
 
         settings.MapGet("/", async (IQueryHandler<GetFinanceSettingsQuery, IReadOnlyList<FinanceSettingItem>> handler, CancellationToken ct) =>

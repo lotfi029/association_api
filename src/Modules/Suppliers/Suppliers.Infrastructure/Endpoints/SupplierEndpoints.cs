@@ -2,6 +2,7 @@ using BuildingBlocks.Messaging;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
+using Finance.Contracts;
 using Kitchen.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -35,7 +36,11 @@ internal sealed class SupplierEndpoints : IEndpoint
         {
             Result<IReadOnlyList<SupplierLookupItem>> result = await handler.HandleAsync(new GetSupplierLookupQuery(search, ids, type, activeOnly), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequireAnyPermission(SuppliersPermissions.Suppliers.View, KitchenPermissions.Store.View);
+        }).RequireAnyPermission(
+            SuppliersPermissions.Suppliers.View, KitchenPermissions.Store.View,
+            // Finance F6: the vendor/payee picker on an expense and the sponsor picker on a sponsorship - the lookup's
+            // four fields only; the full record (phones, tax numbers) stays behind Suppliers.View.
+            FinancePermissions.Transactions.Create, FinancePermissions.Sponsorships.View);
 
         suppliers.MapPost("/", async (
             CreateSupplierCommand command, ICommandHandler<CreateSupplierCommand, Guid> handler, CancellationToken ct) =>

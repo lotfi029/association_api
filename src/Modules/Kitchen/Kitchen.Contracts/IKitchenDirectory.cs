@@ -11,6 +11,12 @@ namespace Kitchen.Contracts;
 public interface IKitchenDirectory
 {
     Task<IReadOnlyList<KitchenRef>> GetAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
+
+    /// <summary>Finance F6: the kitchen picker on a Kitchen-fund document - a name search (the B1 <c>LikePattern</c>
+    /// escaping), at most <paramref name="take"/> rows, ordered by name. <paramref name="activeOnly"/> is the only
+    /// active filter; ids-mode callers use <see cref="GetAsync"/>, which never filters, so an inactive kitchen still
+    /// resolves on an existing document.</summary>
+    Task<IReadOnlyList<KitchenRef>> SearchAsync(string? search, int take, bool activeOnly, CancellationToken ct = default);
 }
 
 public sealed record KitchenRef(Guid Id, string NameAr, string? NameEn, bool IsActive);

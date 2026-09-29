@@ -8,8 +8,11 @@ namespace Inventory.Domain.Lookups;
 /// seeded row, not a code change. Seeded with exactly two rows in N1: Goods
 /// (<see cref="RoutesToInventory"/> = true) and Money (false). A receipt is rejected at
 /// confirmation (N6) if its chosen kind's <see cref="RoutesToInventory"/> is false - the boundary
-/// with the eventual, unbuilt Accountant module is enforced there, at the one place a
-/// contribution turns into stock, not by trusting the caller to only submit goods.
+/// with the Finance module (F6) is enforced there, at the one place a contribution turns into
+/// stock, not by trusting the caller to only submit goods. A cash donation is recorded in Finance
+/// as income, never as a receipt; a VENDOR's confirmed goods receipt raises
+/// <c>VendorReceiptConfirmed</c>, from which Finance records a Draft expense (a donor's goods move no
+/// money and raise nothing).
 /// <para>
 /// Gated behind <c>Settings.View</c>/<c>Settings.Update</c> like the other small lookups in this
 /// module - no dedicated permission group.
