@@ -56,6 +56,14 @@ internal sealed class FinanceLookupAndSettingEndpoints : IEndpoint
             (await handler.HandleAsync(new GetFinanceSeasonLookupQuery(kitchenId, search, ids, take), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequireAnyPermission(FinancePermissions.Transactions.View, FinancePermissions.Sponsorships.View);
 
+        // WA (web chain, G-A1): the employee picker of the fund access list and of an account's custodian - the only
+        // employee read a Finance role can reach (HR's /api/employees needs HR.Employees.View). Same ids/search split.
+        lookups.MapGet("/employees", async (
+            IQueryHandler<GetFinanceEmployeeLookupQuery, IReadOnlyList<EmployeeLookupItem>> handler, CancellationToken ct,
+            string? search = null, Guid[]? ids = null, int take = 20) =>
+            (await handler.HandleAsync(new GetFinanceEmployeeLookupQuery(search, ids, take), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequireAnyPermission(FinancePermissions.Funds.AssignAccess, FinancePermissions.Accounts.Manage);
+
         RouteGroupBuilder settings = app.MapGroup("/api/finance/settings").WithTags("Finance.Settings");
 
         settings.MapGet("/", async (IQueryHandler<GetFinanceSettingsQuery, IReadOnlyList<FinanceSettingItem>> handler, CancellationToken ct) =>

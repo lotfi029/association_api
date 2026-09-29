@@ -10657,3 +10657,42 @@ number, as N2 asks.
 - **PR base is `master`:** PR #10 was merged before this session's PR.
 
 Finance: FIN-FIX-1 done on `finance-fix1`.
+
+## WA — web-chain API gaps (run in the cloud on web-gaps)
+
+For `association_web`'s web chain (`docs/WEB-CHAIN-PLAN.md` WA): only additive reads a role needs and cannot reach.
+Mode **CLOUD** (Linux container, Docker Postgres 17.11, SDK 10.0.401). Branch **`web-gaps`** from `master` @ `1206103`.
+
+### Coverage
+
+| Item | Result |
+|---|---|
+| **G-A1** `GET /api/finance/lookups/employees?search&ids&take` | done. `Finance.Contracts/Lookups/EmployeeLookupContracts.cs` (Finance's own `EmployeeLookupItem` + `GetFinanceEmployeeLookupQuery`), `GetFinanceEmployeeLookupHandler` + validator in `Features/Lookups/DimensionLookups.cs` (through `IEmployeeDirectory` only; ids-mode active and inactive, ≤ 200; search-mode active only, take clamped [1, 50]), route in `FinanceLookupAndSettingEndpoints.cs` |
+| Gate | `RequireAnyPermission(Finance.Funds.AssignAccess, Finance.Accounts.Manage)` — the fund access list **and** an account's custodian (`custodianEmployeeId`, `GetAccountHandler` resolves it) are the two employee pickers a FinanceManager has; neither `HR.Employees.View` nor a Kitchen/Inventory lookup is held by a Finance role |
+| Further gaps from the web's contract inventory | none found: every other id a Finance role sees is resolved by the endpoint itself (transaction/fund-access/account detail names) or by the existing `/lookups/*` and `/api/suppliers/lookup` |
+| Proof harness (CLOUD) | `scripts/kproof/proofs/lib.mjs` `detectMode()`: on Linux, CLOUD no longer requires the `ams-modular-postgres` container to be absent — `cloud-setup.sh` itself starts Postgres through `docker compose` (that container) whenever Docker can run, and CLOUD's psql goes through localhost:5544 either way. Before this the suite refused to start in the documented cloud setup |
+| Runner `wa` | `scripts/kproof/proofs/wa.mjs`, registered in `run.mjs` |
+
+### Proofs (suite, mode CLOUD, db `ams_modular`)
+
+- Full suite with `wa` (fixture `MUN0CDT2`, 565 s): kw 13, ds 11, ks1 8, ks2 6, se1 5, se2 5, se3 4, fix1 9, fix2 5, fix4 5, fix5 7, fix6 8, fin1 7, fin2 10, fin3 12, fin4 7, fin5 12, fin6 9, fin7 9, fin8 9, fin9 9 — **all passed**; `wa` 2/3 on that run (proof 3 expected 400 for 201 ids and got **414**).
+- `wa` re-run after correcting proof 3 (`run.mjs wa`): **3/3**.
+  1. FinanceManager `search=KPROOF` → 12 rows, all active, only id/number/name/active; `ids` → exactly «EMP_0009 KPROOF محاسب, EMP_0011 KPROOF محاسب المطبخ».
+  2. `kproof.kitchenaccountant` → **403**, `kproof.accountant` → **403**, admin → 200.
+  3. 201 ids → **414** (Kestrel's request-line limit, before the validator); `take=500` → ≤ 50 rows.
+
+### Gates
+
+- `dotnet build Ams.Modular.slnx -warnaserror`: 0 warnings, 0 errors.
+- `dotnet format --verify-no-changes --include <the 3 changed .cs files>`: exit 0. A whole-solution run in this Linux checkout reports only ENDOFLINE/WHITESPACE on untouched files (the repo's `.editorconfig` says `end_of_line = crlf`, `.gitattributes` `* text=auto` gives LF on Linux) — an environment artefact, not a code change; recorded, not "fixed".
+- AMS0001: the new route carries `.RequireAnyPermission(...)`. AMS0002: no `DbSet<Employee>` read, no `EmployeeId` member on the query — nothing to scope.
+- No new error code (the validator message is Arabic at the rule site), so no resx change. No migration.
+- Staged-diff secret grep: 0.
+
+### Decisions taken
+
+- **Gate widened to `Accounts.Manage`** as the plan's "any further gap" clause allows: the account form's custodian picker has the same need as the fund access list.
+- **Proof 3 accepts 400 or 414**: 201 GUIDs cannot reach the validator through a URL.
+- **`lib.mjs` CLOUD detection** fixed as described (a harness change, no API behaviour change).
+
+WA: done on `web-gaps`; draft PR into `master`.
