@@ -2,6 +2,7 @@ using Beneficiaries.Contracts;
 using BuildingBlocks.Messaging;
 using Finance.Contracts.Lookups;
 using FluentValidation;
+using Hr.Contracts;
 using Kitchen.Contracts;
 using SharedKernel;
 
@@ -58,6 +59,27 @@ internal sealed class GetFinanceSeasonLookupValidator : AbstractValidator<GetFin
 {
     public GetFinanceSeasonLookupValidator() =>
         RuleFor(q => q.Ids).Must(ids => ids is null || ids.Count <= DimensionLookup.MaxIds).WithMessage("لا يجوز أن تتجاوز المعرّفات 200 معرّفًا.");
+}
+
+internal sealed class GetFinanceEmployeeLookupValidator : AbstractValidator<GetFinanceEmployeeLookupQuery>
+{
+    public GetFinanceEmployeeLookupValidator() =>
+        RuleFor(q => q.Ids).Must(ids => ids is null || ids.Count <= DimensionLookup.MaxIds).WithMessage("لا يجوز أن تتجاوز المعرّفات 200 معرّفًا.");
+}
+
+/// <summary>WA (web chain, G-A1): the fund-access and account-custodian employee picker, through
+/// <see cref="IEmployeeDirectory"/> only (names and numbers leave Hr, nothing else). Ids-mode resolves active and
+/// inactive; search-mode is active-only.</summary>
+internal sealed class GetFinanceEmployeeLookupHandler(IEmployeeDirectory employees)
+    : IQueryHandler<GetFinanceEmployeeLookupQuery, IReadOnlyList<EmployeeLookupItem>>
+{
+    public async Task<Result<IReadOnlyList<EmployeeLookupItem>>> HandleAsync(GetFinanceEmployeeLookupQuery query, CancellationToken ct = default)
+    {
+        IReadOnlyList<EmployeeDirectoryRef> found = query.Ids is { Count: > 0 }
+            ? await employees.GetAsync([.. query.Ids], ct)
+            : await employees.SearchAsync(query.Search, DimensionLookup.Take(query.Take), activeOnly: true, ct);
+        return Result.Success<IReadOnlyList<EmployeeLookupItem>>([.. found.Select(e => new EmployeeLookupItem(e.Id, e.EmployeeNumber, e.FullNameAr, e.IsActive))]);
+    }
 }
 
 /// <summary>Seasons: search-mode returns every status (plan §2: a closed season is a valid historic dimension; submit

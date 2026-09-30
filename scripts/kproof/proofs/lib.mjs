@@ -31,10 +31,13 @@ function hasDevContainer() {
 }
 // FIX-4 (m8): exactly plan §1 - LOCAL = Windows + the ams-modular-postgres container; CLOUD = Linux + scripts/cloud-common.sh
 // + NO ams-modular-postgres container.
+// WA (web chain): on Linux the container no longer blocks CLOUD - scripts/cloud-setup.sh itself starts Postgres through
+// `docker compose` (container `ams-modular-postgres`) whenever Docker can run, and CLOUD's psql goes through
+// localhost:5544 either way, so "Linux + cloud-common.sh" is the whole test.
 function detectMode() {
+  if (process.platform === 'linux' && existsSync(join(REPO, 'scripts', 'cloud-common.sh'))) return 'CLOUD';
   const container = hasDevContainer();
   if (process.platform === 'win32' && container) return 'LOCAL';
-  if (process.platform === 'linux' && existsSync(join(REPO, 'scripts', 'cloud-common.sh')) && !container) return 'CLOUD';
   throw new Error('run mode not detected: neither LOCAL (Windows + ams-modular-postgres) nor CLOUD (Linux + scripts/cloud-common.sh, no ams-modular-postgres container)');
 }
 export const MODE = detectMode();
