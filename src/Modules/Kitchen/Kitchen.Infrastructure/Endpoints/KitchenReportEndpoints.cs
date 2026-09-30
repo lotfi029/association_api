@@ -73,8 +73,10 @@ internal sealed class KitchenReportEndpoints : IEndpoint
 
 /// <summary>SE-A3 (F8): R1 sections as CSV - quantities, ingredients, cost (FIX-5: plus the meal-cost lines), money, timeline,
 /// people, documents.
-/// Arabic column headings; invariant numbers. FIX-2 (B5): a text cell starting with = + - @ tab or CR gets a leading
-/// apostrophe (no spreadsheet formula injection from a name); numbers are left alone. FIX-2 (D2): the report is already
+/// Arabic column headings; invariant numbers. CSV-1: every enum value through <see cref="KitchenCsvLabels"/>; the timeline
+/// time is the UTC stamp written as local <c>yyyy-MM-dd HH:mm</c> by <see cref="CsvFormat"/> (was ISO UTC, «الوقت (UTC)»).
+/// FIX-2 (B5): a text cell starting with = + - @ tab or CR gets a leading apostrophe (no spreadsheet formula injection
+/// from a name); numbers are left alone. FIX-2 (D2): the report is already
 /// redacted for the caller, so money cells are empty without <c>Kitchen.Costing.View</c>.</summary>
 internal static class ProductionReportCsv
 {
@@ -102,7 +104,7 @@ internal static class ProductionReportCsv
                 Row("الصنف", "كمية مُقيّمة", "تكلفة فعلية", "كمية غير مُقيّمة", "سعر تقديري", "مصدر التقدير", "قيمة تقديرية");
                 foreach (ProductionReportCostLine c in report.Cost.Lines)
                 {
-                    Row(c.ProductNameAr, c.ValuedQty, c.ValuedCost, c.UnvaluedQty, c.EstimatedUnitCost, c.EstimateSource, c.EstimatedValue);
+                    Row(c.ProductNameAr, c.ValuedQty, c.ValuedCost, c.UnvaluedQty, c.EstimatedUnitCost, KitchenCsvLabels.EstimateSource(c.EstimateSource), c.EstimatedValue);
                 }
 
                 Row("الإجمالي", null, report.Cost.ValuedCost, report.Cost.UnvaluedQty, null, null, report.Cost.EstimatedUnvaluedValue);
@@ -133,10 +135,11 @@ internal static class ProductionReportCsv
 
                 break;
             case "timeline":
-                Row("الوقت (UTC)", "النوع", "المرجع", "من", "إلى", "الموظف", "ملاحظة");
+                Row("الوقت", "النوع", "المرجع", "من", "إلى", "الموظف", "ملاحظة");
                 foreach (ProductionTimelineEvent e in report.Time.Events)
                 {
-                    Row(e.AtUtc.ToString("O", CultureInfo.InvariantCulture), e.Kind, e.Reference, e.FromStatus, e.ToStatus, e.EmployeeNameAr, e.Note);
+                    Row(e.AtUtc, KitchenCsvLabels.TimelineKind(e.Kind), e.Reference, KitchenCsvLabels.TimelineStatus(e.Kind, e.FromStatus),
+                        KitchenCsvLabels.TimelineStatus(e.Kind, e.ToStatus), e.EmployeeNameAr, e.Note);
                 }
 
                 break;
@@ -160,12 +163,12 @@ internal static class ProductionReportCsv
                 ProductionReportDocuments d = report.Documents;
                 foreach (DocumentRef doc in d.Requests.Concat(d.Deliveries).Concat(d.PurchaseOrders).Concat(d.Receipts).Concat(d.Distributions))
                 {
-                    Row(doc.Kind, doc.Number, doc.Status);
+                    Row(KitchenCsvLabels.DocumentKind(doc.Kind), doc.Number, KitchenCsvLabels.Status(doc.Status));
                 }
 
                 if (d.MealBatch is { } batch)
                 {
-                    Row(batch.Kind, batch.Number, null);
+                    Row(KitchenCsvLabels.DocumentKind(batch.Kind), batch.Number, null);
                 }
 
                 break;

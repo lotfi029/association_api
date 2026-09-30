@@ -3704,7 +3704,8 @@ The F1-F8 sections above give the reasoning; this is the short list, one line ea
 | Fund scope: `ApplyFundScope` on every read of a watched set, `EnsureFundInScopeAsync` named in every money-writing handler; out of scope is 404 | `Finance.Infrastructure/Access` | AMS0002 (positive control run at F2), fin2, fin5, fin7, fin8 |
 | A handler for an inbox event never throws for a business reason (the outbox retries a thrown handler forever); it flags `NeedsReview` | `Finance.Infrastructure/IntegrationEvents` | fin6 |
 | `VendorReceiptConfirmed`/`VendorReceiptCancelled` are never renamed, moved or shrunk once shipped | `Finance.Contracts/Events` | outbox `Type.GetType` (K0) |
-| Every CSV cell goes through `CsvFormat.Cell` (formula guard); every export is checked against `Finance.Reports.Export` before the query | `BuildingBlocks.Web.Csv`, `FinanceReportEndpoints` | fin8, the Kitchen byte-identical diff |
+| Every CSV cell goes through `CsvFormat.Cell` (formula guard; CSV-1: ISO dates, stamps as Cairo local `yyyy-MM-dd HH:mm`, «نعم»/«لا»); every enum value through the module's Arabic label table (`FinanceEnumLabels`, `KitchenCsvLabels`); every export is checked against `Finance.Reports.Export` before the query | `BuildingBlocks.Web.Csv`, `FinanceReportEndpoints` | fin8, csv1 |
+| **An Arabic label change updates both repos:** `FinanceEnumLabels` / `KitchenCsvLabels` are twins of association_web `util/enum-labels.ts` and `ui/status-flow/status-flow.ts` | `Finance.Infrastructure/Endpoints`, `Kitchen.Infrastructure/Endpoints` | csv1 (no Latin enum word in a CSV) |
 | Every new fixed-text `Error.Code` gets an entry in both resx files; validator messages are Arabic | `ErrorMessages{,.en}.resx` | `resx-check` (84 codes, 0 missing) |
 
 **Known gaps, disclosed rather than closed** (each also in PROGRESS under its session):
@@ -3767,6 +3768,23 @@ Run on branch `finance-fix1`, one commit. Full proofs are in PROGRESS `## FINANC
   - It was run against the unfixed API first: 1, 2, 3, 4, 5, 8 and 9 failed, and 6 and 7 passed (C5 is proof-only).
   - An integration-handler "no write" check uses the row's `xmin`, not `UpdatedAtUtc` - `UpdatedAtUtc` was observed to stay null on a
     system draft even after an edit and an approval.
+
+### CSV-1 (CSV format, sponsorship list totals)
+
+- **The CSV format is `CsvFormat.Cell`'s, by type:** `DateOnly` → `yyyy-MM-dd`; `DateTime` / `DateTimeOffset` → the
+  organisation's local time `yyyy-MM-dd HH:mm` through `OrganizationCalendar.ToLocalTime` (a `DateTime` is an instant:
+  `Utc` or `Unspecified` is read as UTC); `bool` → «نعم» / «لا»; numbers invariant; the formula guard unchanged. A writer
+  passes only UTC stamps as `DateTime` (today: the register's five `*AtUtc`, the R1 timeline's `AtUtc`); a local
+  wall-clock value is formatted explicitly before `Row`.
+- **Enums are the writer's job** (BuildingBlocks.Web cannot see a module's enums): Finance maps every value through
+  `FinanceEnumLabels.Ar<TEnum>(name)`, Kitchen through `KitchenCsvLabels` (statuses, estimate source, timeline kind,
+  purpose, document kind). The words are copied from the web's registry - **an Arabic label change updates both repos**.
+  JSON is unchanged: contracts keep the enum names.
+- **The R1 CSV is no longer byte-identical to F8's** (the F8 note above): its enum cells are Arabic and its timeline time
+  is local («الوقت», was «الوقت (UTC)» with ISO `O`). Numbers, text and the guard are unchanged.
+- **`SponsorshipPage.Totals` (`SponsorshipListTotals`)** is computed over the whole filter before paging, from the same
+  per-row `SponsorshipTotalsCalculator` figures (no extra query). `OverdueCount` counts sponsorships with an overdue
+  installment (the web tile), not installments.
 
 ## Commands
 

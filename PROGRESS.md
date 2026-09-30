@@ -10696,3 +10696,86 @@ Mode **CLOUD** (Linux container, Docker Postgres 17.11, SDK 10.0.401). Branch **
 - **`lib.mjs` CLOUD detection** fixed as described (a harness change, no API behaviour change).
 
 WA: done on `web-gaps`; draft PR into `master`.
+
+## CSV-1 — CSV format and sponsorship list totals (run in the cloud on csv-and-totals)
+
+Follow-up after lotfi029/association_api#12 (web chain deferrals: Finance CSVs with Latin enum names and `MM/dd/yyyy`; a
+totals source for the web's sponsorship tiles). Mode **CLOUD** (Linux container, Docker Postgres 17.11, SDK 10.0.4xx).
+Branch **`csv-and-totals`** from `master` @ `93671db`.
+
+### Coverage
+
+| Item | Result |
+|---|---|
+| **A-1** `BuildingBlocks.Web/Csv/CsvFormat.cs` | `DateOnly` → `yyyy-MM-dd`; `DateTime`/`DateTimeOffset` → Cairo local `yyyy-MM-dd HH:mm` through the new `OrganizationCalendar.ToLocalTime` (a `DateTime` of kind `Utc`/`Unspecified` is read as UTC, `Local` through its offset); `bool` → «نعم»/«لا». Numbers (invariant), quoting, BOM and the formula guard unchanged |
+| Finance enums | `Finance.Infrastructure/Endpoints/FinanceEnumLabels.cs`: one `FrozenDictionary<Enum, string>`, words copied verbatim from association_web `src/app/util/enum-labels.ts` — TransactionType, TransactionStatus, AccountType, PaymentMethod, SponsorshipStatus, ReconciliationKind, ReconciliationStatus, OverpaymentPolicy, plus LedgerEntryType and CategoryDirection (both written raw before). `FinanceReportCsv` maps: account statement `EntryType`, balances `Type`, movement `AccountType`, income-expense `Direction`, register `Type`/`Status`, the accounts block `Type`. JSON unchanged |
+| Kitchen enums | `Kitchen.Infrastructure/Endpoints/KitchenCsvLabels.cs` (words from the web's `enum-labels.ts` and `status-flow.ts` `STATUS_MAP`): R1 cost `EstimateSource`; timeline `Kind`, `FromStatus`/`ToStatus` (a submitted request's "to" is its purpose); documents `Kind` (`MaterialRequest:TopUp` → «طلب مواد (استكمال)») and `Status`; the batch row's kind. The timeline time goes through `CsvFormat` (local, header «الوقت», was ISO `O` under «الوقت (UTC)») |
+| Inventory | no server-side CSV (`export=true` is a JSON page) — nothing to map |
+| **A-2** `SponsorshipListTotals(Count, Active, Received, Remaining, Overdue, OverdueCount)` | `Finance.Contracts/Sponsorships/SponsorshipContracts.cs`, appended last to `SponsorshipPage`; `GetSponsorshipsHandler` sums the whole filtered set before paging from the per-row `SponsorshipTotalsCalculator` figures (no extra query) |
+| Twins (N2) | each label table names association_web `enum-labels.ts` (and `status-flow.ts`) as its twin; `CLAUDE.md`: "an Arabic label change updates both repos" (F9 rules table + a CSV-1 section) |
+| Runner `csv1` | `scripts/kproof/proofs/csv1.mjs`, registered in `run.mjs` |
+
+**N3 — the `DateTime` / `DateTimeOffset` values a CSV writer passes** (grep of every `Row(` in `FinanceReportEndpoints.cs`
+and `KitchenReportEndpoints.cs`; Inventory has none): register `CreatedAtUtc`, `SubmittedAtUtc`, `ApprovedAtUtc`,
+`RejectedAtUtc`, `CancelledAtUtc` (`FinancialTransaction` stamps, `timestamptz`); R1 timeline `AtUtc` (status history,
+request / delivery / PO stamps, all `*AtUtc`). All UTC; no local value is passed, so none needs formatting before `Row`.
+Every other date cell is a `DateOnly` (from/to, as-of, document date, due date) or an already-formatted `yyyy-MM` month.
+
+### Proofs (suite, mode CLOUD, db `ams_modular`)
+
+Full suite with `csv1` (fixture `MUNQ6BOG`, 674 s): **178/178**.
+
+| Runner | kw | ds | ks1 | ks2 | se1 | se2 | se3 | fix1 | fix2 | fix4 | fix5 | fix6 | fin1 | fin2 | fin3 | fin4 | fin5 | fin6 | fin7 | fin8 | fin9 | wa | csv1 | **total** |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Passed | 13 | 11 | 8 | 6 | 5 | 5 | 4 | 9 | 5 | 5 | 7 | 8 | 7 | 10 | 12 | 7 | 12 | 9 | 9 | 9 | 9 | 3 | 5 | **178/178** |
+
+`csv1` (also run alone first, fixture `MUNQ5WLF`: 5/5):
+1. Register CSV: BOM; `التاريخ` `2026-09-28`; the five «في» stamps `yyyy-MM-dd HH:mm`, created/approved = psql
+   `to_char(... at time zone 'Africa/Cairo', 'YYYY-MM-DD HH24:MI')`; «إيراد معتمد» / «مصروف مسودة»; booleans «لا»; the
+   account cell `'=KPROOF-CSV1 خزينة …`.
+2. Fund statement CSV: BOM; from/to `2026-09-23` / `2026-09-30`; account row `'=KPROOF-CSV1 …` «خزينة نقدية».
+3. Sponsorships report CSV (`groupBy=sponsor`): BOM, parses, header and «الإجمالي»; no date cells in this report.
+4. Kitchen: a produced order (plan → release → issue/receive → produce, sponsor = the fixture donor) — all 7 R1 sections
+   200 + BOM + parse; timeline «الوقت», every time `yyyy-MM-dd HH:mm`, «تغيير الحالة»/«طلب مواد»→«أولي»/«تم الإنتاج», the
+   first status event = psql Cairo time; documents «طلب مواد (أولي)» «صُرف بالكامل», «استلام من المخزن» «مستلم», «وجبات
+   جاهزة»; meals-by-sponsor export read (`export=true`) 200 with the donor row.
+5. Totals: a fresh sponsor, 3 sponsorships (2 active from −70/−40 days, 150 paid and approved, 1 Draft); `size=1` → 1
+   item, `totalCount` 3, page 2 the same totals; `{count 3, active 2, received 150, remaining 500, overdue 250,
+   overdueCount 2}` = psql; both money checks 0 rows.
+
+Latin checks: (a) `/\b(Income|Expense|Approved|Draft|True|False)\b/` on the whole file; (b) (N1) every name
+`KitchenCsvLabels` covers plus the Finance list, case-sensitive:
+
+```
+/\b(Draft|Confirmed|Cancelled|Dispatched|Received|Pending|Submitted|PartiallyIssued|Issued|Rejected|Closed|Produced|Approved|Active|Paused|Completed|AwaitingMaterials|Ready|MaterialsRejected|AwaitingPurchase|Sent|PartiallyReceived|ClosedShort|Planned|PendingApproval|Catalogue|LastReceipt|None|Status|RequestSubmitted|DeliveryIssued|DeliveryReceived|PurchaseSent|PurchaseReceived|Manual|Initial|TopUp|ReRequest|MaterialRequest|KitchenDelivery|PurchaseOrder|StockReceipt|MealBatch|MealDistribution|Income|Expense|True|False)\b/
+```
+
+### Gates
+
+- `dotnet build Ams.Modular.slnx -warnaserror`: 0 warnings, 0 errors.
+- `dotnet format Ams.Modular.slnx --verify-no-changes --include <the 8 changed .cs>`: in this Linux (LF) checkout it reports
+  only ENDOFLINE (the `.editorconfig` asks for CRLF); with those 8 files converted to CRLF for the check: exit 0 (then put
+  back to LF; git stores LF either way).
+- `has-pending-model-changes`: "No changes…" for all 7 contexts. No migration.
+- Resx: no new error code. Ad-hoc check: Finance 84 codes, 0 missing.
+- `fin_balance_check.sql`: 0 rows. `fin_sponsorship_check.sql`: 0 rows (after the full suite).
+- Secret gate (staged diff, counts only): AMS_SEED_ADMIN_PASSWORD 0, AMS_TEST_PASSWORD 0, JwtSettings:Key 0.
+
+### Decisions taken
+
+- **Branch `csv-and-totals`** as the prompt names it (not the session's generated branch).
+- **`OverdueCount` counts sponsorships** with at least one overdue installment — the web tile it feeds («N كفالة متأخرة»,
+  the page's own `rows.filter(overdueCount > 0)`); the report's per-row installment count is unchanged.
+- **The Finance table also maps `LedgerEntryType` and `CategoryDirection`**: the account statement and income-expense
+  CSVs wrote them raw. An unknown name passes through unchanged (never lost).
+- **The R1 CSV is no longer byte-identical to F8** (the F8 note concerned the promotion): enum cells Arabic, the timeline
+  time local with «الوقت». Numbers, text and the guard are unchanged (fix2's `'=1+1` still passes).
+- **Stored text is left alone**: the timeline's Latin system notes (`created`, `materials in`) and batch `(none)` are data,
+  not enum values — the web hides such notes on screen; the CSV keeps them.
+- **Meals-by-sponsor has no server CSV** (the web builds it from the JSON); (b) proves the export read it uses.
+- **The sponsorships CSV of (a) is the report's** (`/reports/sponsorships?format=csv`) — the list has no CSV, and the
+  report has no date cells.
+- **Resx check is ad hoc** (as before); it also lists Kitchen's `MealBatch.NotFound` without an entry — pre-existing,
+  outside this change (the two parameterized Kitchen codes are excluded by design).
+
+CSV-1: done on `csv-and-totals`; draft PR into `master`.

@@ -24,6 +24,10 @@ public static class OrganizationCalendar
     public static DateOnly ToLocalDate(DateTimeOffset utcNow) =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(utcNow, EgyptTimeZone).DateTime);
 
+    /// <summary>CSV-1. An instant as Egypt local wall-clock time (date and time of day) - for a file a person reads, such
+    /// as a CSV export's timestamps (<c>BuildingBlocks.Web.Csv.CsvFormat</c>).</summary>
+    public static DateTime ToLocalTime(DateTimeOffset instant) => TimeZoneInfo.ConvertTime(instant, EgyptTimeZone).DateTime;
+
     /// <summary>The UTC instant at which <paramref name="localDate"/> begins in Egypt local time -
     /// for a report bound that needs to compare a local calendar date against UTC-stamped rows
     /// (e.g. <c>CreatedAtUtc</c>) without truncating to the wrong day.

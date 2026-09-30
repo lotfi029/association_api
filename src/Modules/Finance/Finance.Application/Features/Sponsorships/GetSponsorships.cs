@@ -28,7 +28,9 @@ internal sealed class GetSponsorshipsValidator : AbstractValidator<GetSponsorshi
 
 /// <summary>Finance.Sponsorships.View. The sponsorships in scope with their FR-34 totals, filtered by status, sponsor,
 /// beneficiary and "overdue only". The totals of the whole filtered set come from one batch of installment, allocation,
-/// payment and settings reads (<see cref="SponsorshipReadModel"/>) - never one query per sponsorship.</summary>
+/// payment and settings reads (<see cref="SponsorshipReadModel"/>) - never one query per sponsorship. CSV-1 (A-2): the
+/// page also carries <see cref="SponsorshipListTotals"/> over that whole filtered set (before paging), summed from the same
+/// per-row figures - no extra query.</summary>
 internal sealed class GetSponsorshipsHandler(
     FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ISupplierDirectory suppliers, IBeneficiaryDirectory beneficiaries)
     : IQueryHandler<GetSponsorshipsQuery, SponsorshipPage>
@@ -46,8 +48,15 @@ internal sealed class GetSponsorshipsHandler(
         IReadOnlyList<SponsorshipSummary> summaries = await SponsorshipReadModel.SummariesAsync(
             db, fundContext, rows, OrganizationCalendar.Today(timeProvider), suppliers, beneficiaries, ct);
         List<SponsorshipSummary> filtered = [.. summaries.Where(x => !query.OverdueOnly || x.Totals.OverdueCount > 0)];
+        var totals = new SponsorshipListTotals(
+            filtered.Count,
+            filtered.Count(x => x.Status == nameof(SponsorshipStatus.Active)),
+            filtered.Sum(x => x.Totals.Received),
+            filtered.Sum(x => x.Totals.Remaining),
+            filtered.Sum(x => x.Totals.Overdue),
+            filtered.Count(x => x.Totals.OverdueCount > 0));
         return Result.Success(new SponsorshipPage(
-            [.. filtered.Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)], filtered.Count, query.Page, query.PageSize));
+            [.. filtered.Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)], filtered.Count, query.Page, query.PageSize, totals));
     }
 }
 
