@@ -31,7 +31,14 @@ public sealed record SponsorshipDetail(
     string? CompleteReason, int GraceDays, string OverpaymentPolicy, SponsorshipTotals Totals,
     IReadOnlyList<InstallmentItem> Installments, IReadOnlyList<SponsorshipPaymentItem> Payments);
 
-public sealed record SponsorshipPage(IReadOnlyList<SponsorshipSummary> Items, int TotalCount, int Page, int PageSize);
+/// <summary>CSV-1 (A-2). The list's figures over the whole filter, not the page: <see cref="Count"/> sponsorships, the
+/// <see cref="Active"/> ones, the sums of each row's <see cref="SponsorshipTotals"/> (one calculator,
+/// <c>SponsorshipTotalsCalculator</c>), and <see cref="OverdueCount"/> - the sponsorships with at least one overdue
+/// installment (the web tile «N كفالة متأخرة»), not the installments.</summary>
+public sealed record SponsorshipListTotals(int Count, int Active, decimal Received, decimal Remaining, decimal Overdue, int OverdueCount);
+
+/// <summary>CSV-1: <see cref="Totals"/> is appended last (additive).</summary>
+public sealed record SponsorshipPage(IReadOnlyList<SponsorshipSummary> Items, int TotalCount, int Page, int PageSize, SponsorshipListTotals Totals);
 
 public sealed record GetSponsorshipsQuery(string? Status, Guid? SponsorId, Guid? BeneficiaryId, bool OverdueOnly, int Page, int PageSize)
     : IQuery<SponsorshipPage>;

@@ -7,7 +7,12 @@ namespace BuildingBlocks.Web.Csv;
 /// <summary>
 /// The one CSV cell format and file shape (Finance F8, R12): promoted unchanged from Kitchen's
 /// <c>KitchenReportEndpoints.Cell</c> (FIX-2 B5), which now delegates here - its CSV was proved byte-identical before and
-/// after the move. Numbers and dates are written with the invariant culture. <b>The formula-injection guard:</b> a TEXT
+/// after the move. Numbers are written with the invariant culture. <b>CSV-1:</b> a <see cref="DateOnly"/> is
+/// <c>yyyy-MM-dd</c>; a <see cref="DateTime"/> / <see cref="DateTimeOffset"/> is an instant (UTC - an unspecified kind is
+/// read as UTC, every stored stamp is) written as the organisation's local time <c>yyyy-MM-dd HH:mm</c> through
+/// <see cref="OrganizationCalendar"/>, the zone the reports use; a <see cref="bool"/> is «نعم» / «لا». An enum is the
+/// writer's job: each module maps its values through its own Arabic label table before the cell (Finance
+/// <c>FinanceEnumLabels</c>, Kitchen <c>KitchenCsvLabels</c>). <b>The formula-injection guard:</b> a TEXT
 /// cell starting with <c>= + - @</c>, a tab or a carriage return gets a leading apostrophe, so a spreadsheet shows it as
 /// text instead of running it; numbers are left alone (a negative amount stays a number). A cell holding a comma, a quote
 /// or a line break is quoted, its quotes doubled. Files are UTF-8 with a BOM, so a spreadsheet opens the Arabic correctly.
@@ -20,6 +25,10 @@ public static class CsvFormat
         {
             null => string.Empty,
             decimal d => d.ToString(CultureInfo.InvariantCulture),
+            DateOnly d => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            DateTime t => Local(t.Kind == DateTimeKind.Local ? new DateTimeOffset(t) : new DateTimeOffset(DateTime.SpecifyKind(t, DateTimeKind.Utc))),
+            DateTimeOffset t => Local(t),
+            bool b => b ? "نعم" : "لا",
             IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
             _ => value.ToString() ?? string.Empty,
         };
@@ -30,6 +39,9 @@ public static class CsvFormat
 
         return text.IndexOfAny([',', '"', '\n', '\r']) >= 0 ? $"\"{text.Replace("\"", "\"\"", StringComparison.Ordinal)}\"" : text;
     }
+
+    private static string Local(DateTimeOffset instant) =>
+        OrganizationCalendar.ToLocalTime(instant).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
 
     /// <summary>One CSV line (no line break) from its cells.</summary>
     public static string Row(params object?[] cells) => string.Join(',', cells.Select(Cell));

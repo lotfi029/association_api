@@ -7,6 +7,7 @@ using BuildingBlocks.Web.Csv;
 using BuildingBlocks.Web.Results;
 using Finance.Contracts;
 using Finance.Contracts.Reports;
+using Finance.Domain.Enums;
 using Finance.Domain.Errors;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -130,7 +131,9 @@ internal sealed class FinanceReportEndpoints : IEndpoint
     }
 }
 
-/// <summary>The CSV shape of each report: Arabic headers, one section per block, cells through <see cref="CsvFormat"/>.</summary>
+/// <summary>The CSV shape of each report: Arabic headers, one section per block, cells through <see cref="CsvFormat"/>.
+/// CSV-1: every enum value goes through <see cref="FinanceEnumLabels"/>; dates, UTC stamps and booleans are formatted by
+/// <see cref="CsvFormat"/> (ISO dates, local <c>yyyy-MM-dd HH:mm</c>, «نعم»/«لا»).</summary>
 internal static class FinanceReportCsv
 {
     public static string FundStatement(FundStatement r)
@@ -178,7 +181,7 @@ internal static class FinanceReportCsv
         Row("التاريخ", "النوع", "المستند", "البند", "الطرف", "المرجع", "المبلغ", "الرصيد");
         foreach (AccountStatementRow x in r.Rows)
         {
-            Row(x.Date, x.EntryType, x.Number, x.CategoryNameAr, x.CounterpartyAr, x.Reference, x.Amount, x.Running);
+            Row(x.Date, FinanceEnumLabels.Ar<LedgerEntryType>(x.EntryType), x.Number, x.CategoryNameAr, x.CounterpartyAr, x.Reference, x.Amount, x.Running);
         }
 
         return sb.ToString();
@@ -194,7 +197,7 @@ internal static class FinanceReportCsv
         {
             foreach (AccountBalance a in f.Accounts)
             {
-                Row(f.FundNameAr, a.Number, a.NameAr, a.Type, a.IsActive, a.Balance);
+                Row(f.FundNameAr, a.Number, a.NameAr, FinanceEnumLabels.Ar<AccountType>(a.Type), a.IsActive, a.Balance);
             }
 
             Row(f.FundNameAr, "إجمالي", null, null, null, f.Total);
@@ -206,7 +209,7 @@ internal static class FinanceReportCsv
     public static string Movement(MovementReport r)
     {
         var sb = new StringBuilder();
-        sb.AppendLine(CsvFormat.Row("النوع", r.AccountType, "من", r.From, "إلى", r.To));
+        sb.AppendLine(CsvFormat.Row("النوع", FinanceEnumLabels.Ar<AccountType>(r.AccountType), "من", r.From, "إلى", r.To));
         Accounts(sb, r.Accounts);
         sb.AppendLine(CsvFormat.Row("الإجمالي", null, null, r.Opening, r.In, r.Out, r.Closing));
         return sb.ToString();
@@ -220,7 +223,7 @@ internal static class FinanceReportCsv
         Row("الشهر", "الاتجاه", "البند", "المبلغ", "المعكوس");
         foreach (IncomeExpenseRow x in r.Rows)
         {
-            Row(x.Month, x.Direction, x.CategoryNameAr, x.Amount, x.Reversed);
+            Row(x.Month, FinanceEnumLabels.Ar<CategoryDirection>(x.Direction), x.CategoryNameAr, x.Amount, x.Reversed);
         }
 
         return sb.ToString();
@@ -292,7 +295,7 @@ internal static class FinanceReportCsv
             "أنشأه", "في", "قدّمه", "في", "اعتمده", "في", "رفضه", "في", "ألغاه", "في");
         foreach (RegisterRow x in r.Rows)
         {
-            Row(x.Number, x.Type, x.Status, x.Date, x.Amount, x.FundNameAr, x.AccountNameAr, x.CategoryNameAr, x.IsSystemGenerated, x.NeedsReview,
+            Row(x.Number, FinanceEnumLabels.Ar<TransactionType>(x.Type), FinanceEnumLabels.Ar<TransactionStatus>(x.Status), x.Date, x.Amount, x.FundNameAr, x.AccountNameAr, x.CategoryNameAr, x.IsSystemGenerated, x.NeedsReview,
                 x.CreatedByAr, x.CreatedAtUtc, x.SubmittedByAr, x.SubmittedAtUtc, x.ApprovedByAr, x.ApprovedAtUtc, x.RejectedByAr, x.RejectedAtUtc,
                 x.CancelledByAr, x.CancelledAtUtc);
         }
@@ -305,7 +308,7 @@ internal static class FinanceReportCsv
         sb.AppendLine(CsvFormat.Row("الحساب", "الاسم", "النوع", "افتتاحي", "وارد", "صادر", "ختامي"));
         foreach (AccountMovement a in accounts)
         {
-            sb.AppendLine(CsvFormat.Row(a.Number, a.NameAr, a.Type, a.Opening, a.In, a.Out, a.Closing));
+            sb.AppendLine(CsvFormat.Row(a.Number, a.NameAr, FinanceEnumLabels.Ar<AccountType>(a.Type), a.Opening, a.In, a.Out, a.Closing));
         }
     }
 }
