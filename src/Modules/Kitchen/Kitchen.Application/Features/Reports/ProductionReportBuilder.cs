@@ -11,6 +11,7 @@ using Kitchen.Domain.Meals;
 using Kitchen.Domain.Production;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Endpoints;
 using Microsoft.EntityFrameworkCore;
 using Suppliers.Contracts;
 
@@ -34,7 +35,9 @@ namespace Kitchen.Application.Features.Reports;
 /// share rows at all (FIX-4 M3); (B3) a produced order's per-product estimates are the ones frozen on its consumption rows; (B4) "created" is
 /// the order's <c>CreatedAtUtc</c>, and an order with only the SE-A2 migrated history row has no durations. FIX-5: the
 /// cost section <see cref="ProductionReport.MealCost"/> is <see cref="Costing.BatchMealCostCalculator"/>. Money is redacted
-/// by the handler (D2), not here.
+/// by the handler (D2), not here. API-POLISH (R-1): the timeline's status notes and the consumed batches' <c>(none)</c>
+/// placeholder are mapped to Arabic here, on read, through <see cref="KitchenSystemNotes"/>; the incomplete-timeline test
+/// still reads the stored note.
 /// </para>
 /// </summary>
 internal sealed class ProductionReportBuilder(
@@ -158,7 +161,7 @@ internal sealed class ProductionReportBuilder(
                 {
                     BatchRef? b = batchRefs.GetValueOrDefault(g.Key);
                     return new ConsumedBatch(
-                        g.Key, b?.BatchNumber ?? string.Empty, b?.SupplierId, Meals.Sponsors.Name(supplierNames, b?.SupplierId), b?.ExpiryDate,
+                        g.Key, KitchenSystemNotes.Batch(b?.BatchNumber) ?? string.Empty, b?.SupplierId, Meals.Sponsors.Name(supplierNames, b?.SupplierId), b?.ExpiryDate,
                         g.Sum(c => c.Quantity), g.First().UnitValue);
                 })]);
         }).OrderBy(i => i.ProductNameAr, StringComparer.Ordinal)];
@@ -183,7 +186,7 @@ internal sealed class ProductionReportBuilder(
         // §6 timeline: status history + request/delivery/purchase steps.
         List<ProductionTimelineEvent> events = [.. history.Select(h => new ProductionTimelineEvent(
             h.AtUtc, "Status", null, h.FromStatus?.ToString(), h.ToStatus.ToString(), h.EmployeeId,
-            h.EmployeeId is { } e ? employeeNames.GetValueOrDefault(e) : null, h.Note))];
+            h.EmployeeId is { } e ? employeeNames.GetValueOrDefault(e) : null, KitchenSystemNotes.Note(h.Note)))];
         events.AddRange(requests.Select(r => new ProductionTimelineEvent(r.CreatedAtUtc, "RequestSubmitted", r.Number, null, r.Purpose.ToString(), null, null, null)));
         events.AddRange(deliveries.Select(d => new ProductionTimelineEvent(d.CreatedAtUtc, "DeliveryIssued", d.Number, null, null, null, null, null)));
         events.AddRange(deliveries.Where(d => d.Status == KitchenDeliveryStatus.Received && d.UpdatedAtUtc is not null).Select(d =>
@@ -203,8 +206,9 @@ internal sealed class ProductionReportBuilder(
 
         events = [.. events.OrderBy(e => e.AtUtc).ThenBy(e => e.Kind, StringComparer.Ordinal)];
         // FIX-2 (B4): created = the order's own creation; an order whose only history is the SE-A2 migrated row
-        // (FromStatus null, note "migrated") has no real steps - its timeline is incomplete and has no durations.
-        bool incomplete = history.Count == 1 && history[0].FromStatus is null && history[0].Note == "migrated";
+        // (FromStatus null, note "migrated") has no real steps - its timeline is incomplete and has no durations. The
+        // stored note is compared (API-POLISH: the events above carry its Arabic label).
+        bool incomplete = history.Count == 1 && history[0].FromStatus is null && history[0].Note == KitchenSystemNotes.Migrated;
         DateTime? created = order.CreatedAtUtc;
         DateTime? released = history.FirstOrDefault(h => h.FromStatus == ProductionOrderStatus.Draft
             && h.ToStatus is ProductionOrderStatus.AwaitingMaterials or ProductionOrderStatus.AwaitingPurchase)?.AtUtc;

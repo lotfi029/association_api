@@ -8,7 +8,8 @@ namespace Kitchen.Infrastructure.Endpoints;
 /// kind, the material request purpose and the document kind. R1's contract carries names (JSON keeps them); an unknown or
 /// empty name passes through unchanged. Twin of association_web <c>src/app/util/enum-labels.ts</c> and
 /// <c>src/app/ui/status-flow/status-flow.ts</c> (the words are copied from them verbatim, as the R1 page shows them) and of
-/// Finance's <c>FinanceEnumLabels</c> - an Arabic label change updates both repos.
+/// Finance's <c>FinanceEnumLabels</c> - an Arabic label change updates both repos. The system-written notes and the
+/// <c>(none)</c> batch are not enum values: <see cref="KitchenSystemNotes"/> (API-POLISH), applied by the R1 builder.
 /// </summary>
 internal static class KitchenCsvLabels
 {

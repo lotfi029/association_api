@@ -7,9 +7,17 @@
 //       regex is built from every name KitchenCsvLabels covers, plus the Finance list); meals-by-sponsor has no server CSV -
 //       the web builds it from the export read (`export=true`), which still answers.
 //   (c) Totals: a fresh sponsor with 3 sponsorships, `size=1` -> one item, totalCount 3, and `totals` = psql over all 3.
+// API-POLISH (R-1, R-2), more of (b):
+//   6. the produced order of (b): the R1 JSON timeline / ingredient batches and the CSV timeline / documents / ingredients
+//      carry no system literal (`created|materials in|migrated|(none)` and every other note the code writes) and no
+//      Latin-only note; «أُنشئ» «أُطلق الأمر» «وصلت المواد» and «بدون دفعة» appear.
+//   7. every note kind stored in kit."ProductionOrderStatusHistory" (psql), one order each, through the R1 JSON as admin;
+//      an order whose only row is the SE-A2 `migrated` one reads «منقول من النظام السابق» and stays `timelineIncomplete`.
+//   8. a missing meal batch: 404 `MealBatch.NotFound`, Arabic `detail` (no Accept-Language), English with `en`.
 // Non-admin users: kproof.accountant, kproof.financemanager, kproof.kitchenmanager.
+import { randomUUID } from 'node:crypto';
 import { API_URL } from '../../lib/ams-client.mjs';
-import { api, dayOffset, eq, log, ok, sql1, suite, today } from './lib.mjs';
+import { api, dayOffset, eq, log, ok, sql, sql1, suite, today } from './lib.mjs';
 import { approve, assertConsistent, createAccount, expense, financeFixture, FUND, income, submit } from './finlib.mjs';
 
 const FINANCE_WORDS = ['Income', 'Expense', 'Approved', 'Draft', 'True', 'False'];
@@ -27,6 +35,32 @@ export const KITCHEN_LATIN = new RegExp(`\\b(${[...new Set([...KITCHEN_WORDS, ..
 const DATE = /^\d{4}-\d{2}-\d{2}/;
 const STAMP = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
 const R1_SECTIONS = ['quantities', 'ingredients', 'cost', 'money', 'timeline', 'people', 'documents'];
+/** API-POLISH (R-1): the prompt's four literals, plus every other note the code writes into the order status history
+ *  (ProductionOrder, PlanReleaseService, TopUpService, PurchaseOrderCancelledHandler). */
+export const SYSTEM_LATIN = new RegExp([
+  'created', 'materials in', 'migrated', '\\(none\\)', 'released', 'purchase requested', 'request rejected', 're-requested',
+  'purchase order cancelled', 'nothing to request', 'top-up',
+].join('|'));
+/** The web's `arabicNote` test: a note with no Arabic letter is hidden there - here it is a missed literal. */
+const ARABIC = /[؀-ۿ]/;
+
+/** A note / batch value: null, or Arabic with no system literal. */
+function arabicOrNull(value, what) {
+  if (value == null || value === '') return;
+  ok(!SYSTEM_LATIN.test(value), `${what} «${value}»: no system literal`);
+  ok(ARABIC.test(value), `${what} «${value}»: has Arabic text`);
+}
+
+/** R1 JSON of an order: every timeline note and every consumed batch number checked; returns the notes. */
+function checkR1Json(report, what) {
+  const notes = report.time.events.map((e) => e.note).filter((n) => n != null);
+  for (const n of notes) arabicOrNull(n, `${what} timeline note`);
+  const m = JSON.stringify(report.time.events).match(SYSTEM_LATIN);
+  ok(!m, `${what} JSON timeline: no system literal${m ? ` (found «${m[0]}»)` : ''}`);
+  const batches = report.ingredients.flatMap((i) => i.batches.map((b) => b.batchNumber));
+  for (const b of batches) ok(b !== '(none)', `${what} ingredient batch is not «(none)»`);
+  return { notes, batches };
+}
 
 /** RFC 4180 rows (quoted cells, doubled quotes, CRLF or LF). */
 export function parseCsv(text) {
@@ -127,6 +161,7 @@ export default async function csv1(f) {
     ok(rows.some((r) => r[0] === 'الإجمالي'), 'the total row');
   });
 
+  let producedOrder = null; // (b)'s order, re-read by proof 6
   await s.proof(4, '(b) Kitchen: every R1 section of a produced order opens (200, BOM) with no Latin enum name; local timeline stamps; meals-by-sponsor export read', async () => {
     const V = await f.product('CSV1');
     await f.storeReceipt([[V, 20, 5]]);
@@ -134,6 +169,7 @@ export default async function csv1(f) {
     const rel = await f.release(await f.plan([[M, 10]]));
     await f.issueAndReceive(rel.materialRequestId);
     const o = rel.orderIds[0];
+    producedOrder = o;
     await f.waitStatus(o, 5);
     await f.produce(o);
     const texts = {};
@@ -200,6 +236,72 @@ export default async function csv1(f) {
     eq(page1.totals.overdue, overdue, 'totals.overdue = psql');
     eq(page1.totals.overdueCount, overdueCount, 'totals.overdueCount = psql (sponsorships with an overdue installment)');
     assertConsistent('csv1 (c)');
+  });
+
+  await s.proof(6, '(b) R-1: the produced order - R1 JSON timeline / batches and CSV timeline / documents / ingredients carry no system literal; Arabic notes and «بدون دفعة»; stored rows unchanged', async () => {
+    ok(producedOrder, "proof 4's produced order exists");
+    const o = producedOrder;
+    const report = await api('GET', `/api/kitchen/reports/production/${o}`, km);
+    const { notes, batches } = checkR1Json(report, 'R1');
+    log(`  JSON timeline notes: ${notes.join(' / ')}; ingredient batches: ${batches.join(' / ')}`);
+    for (const w of ['أُنشئ', 'أُطلق الأمر', 'وصلت المواد']) ok(notes.includes(w), `JSON timeline note «${w}»`);
+    ok(batches.includes('بدون دفعة'), 'the untracked batch reads «بدون دفعة» in the JSON');
+    const stored = sql(`select coalesce("Note", '') from kit."ProductionOrderStatusHistory" where "OrderId" = '${o}' order by "AtUtc", "Id"`).split('\n');
+    log(`  stored notes (psql, never updated): ${stored.join(' / ')}`);
+    ok(stored.includes('created') && stored.includes('materials in'), 'the stored rows keep their literals (BR-007: mapped on read only)');
+
+    const sections = {};
+    for (const section of ['timeline', 'documents', 'ingredients']) {
+      const { text, rows } = await csv(`/api/kitchen/reports/production/${o}/csv?section=${section}`, km);
+      const m = text.match(SYSTEM_LATIN);
+      ok(!m, `R1 CSV ${section}: no system literal${m ? ` (found «${m[0]}»)` : ''}`);
+      sections[section] = rows.slice(1).filter((r) => r.length > 1);
+    }
+    const csvNotes = sections.timeline.map((r) => r[6]).filter((n) => n);
+    for (const n of csvNotes) arabicOrNull(n, 'CSV timeline note');
+    log(`  CSV timeline notes: ${csvNotes.join(' / ')}`);
+    for (const w of ['أُنشئ', 'أُطلق الأمر', 'وصلت المواد']) ok(csvNotes.includes(w), `CSV timeline note «${w}»`);
+    const batchCells = sections.ingredients.map((r) => r[7]);
+    log(`  CSV ingredient batches: ${batchCells.join(' // ')}`);
+    ok(batchCells.some((c) => c.includes('بدون دفعة')), 'the untracked batch reads «بدون دفعة» in the CSV');
+  });
+
+  await s.proof(7, '(b) R-1: every stored note kind (psql), one order each, through the R1 JSON (admin); a lone SE-A2 `migrated` row reads «منقول من النظام السابق» and stays timelineIncomplete', async () => {
+    const kinds = sql(`select k, (array_agg("OrderId"::text order by "AtUtc" desc))[1] from (
+        select case when "Note" like 'top-up %' then 'top-up …' else "Note" end k, "OrderId", "AtUtc"
+        from kit."ProductionOrderStatusHistory" where "Note" is not null) x group by k order by k`)
+      .split('\n').filter(Boolean).map((l) => l.split(' | '));
+    log(`  ${kinds.length} stored note kinds: ${kinds.map(([k]) => k).join(', ')}`);
+    ok(kinds.length >= 3, 'at least the created / released / materials-in kinds are stored');
+    for (const [kind, order] of kinds) {
+      const report = await api('GET', `/api/kitchen/reports/production/${order}`, admin);
+      const { notes } = checkR1Json(report, `order ${order} (${kind})`);
+      log(`  ${kind} -> order ${order}: ${notes.join(' / ')}`);
+    }
+    const lone = sql1(`select "OrderId" from kit."ProductionOrderStatusHistory" group by "OrderId"
+      having count(*) = 1 and bool_and("FromStatus" is null and "Note" = 'migrated') limit 1`);
+    if (!lone) {
+      log('  no order whose only history row is the SE-A2 `migrated` one on this database - mapping checked above only');
+      return;
+    }
+    const report = await api('GET', `/api/kitchen/reports/production/${lone}`, admin);
+    const notes = report.time.events.map((e) => e.note).filter((n) => n != null);
+    log(`  lone migrated order ${lone}: notes ${notes.join(' / ')}, timelineIncomplete ${report.time.timelineIncomplete}`);
+    eq(notes.join('|'), 'منقول من النظام السابق', 'the migrated note in Arabic');
+    eq(report.time.timelineIncomplete, true, 'timelineIncomplete (the raw `migrated` comparison still holds)');
+  });
+
+  await s.proof(8, 'R-2: a missing meal batch -> 404 MealBatch.NotFound, Arabic detail (no Accept-Language), English with Accept-Language: en', async () => {
+    const id = randomUUID();
+    const p = await api('GET', `/api/meal-batches/${id}`, km, undefined, [404]);
+    log(`  default: ${p.title} «${p.detail}»`);
+    eq(p.title, 'MealBatch.NotFound', 'title (the code)');
+    eq(p.detail, 'لم يتم العثور على دفعة الوجبات.', 'Arabic detail');
+    const res = await fetch(`${API_URL}/api/meal-batches/${id}`, { headers: { Authorization: `Bearer ${km}`, Accept: 'application/json', 'Accept-Language': 'en' } });
+    const e = await res.json();
+    log(`  en: ${res.status} ${e.title} «${e.detail}»`);
+    eq(res.status, 404, 'en status');
+    eq(e.detail, 'Meal batch was not found.', 'English detail');
   });
 
   return s.results;

@@ -664,6 +664,9 @@
   <data name="MealDistribution.BeneficiaryInactive" xml:space="preserve">
     <value>هذا المستفيد غير نشط.</value>
   </data>
+  <data name="MealBatch.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على دفعة الوجبات.</value>
+  </data>
   <data name="MealWaste.BatchNotFound" xml:space="preserve">
     <value>لم يتم العثور على دفعة الوجبات.</value>
   </data>

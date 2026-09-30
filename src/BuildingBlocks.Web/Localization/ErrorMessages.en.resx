@@ -652,6 +652,9 @@
   <data name="MealDistribution.BeneficiaryInactive" xml:space="preserve">
     <value>This beneficiary is inactive.</value>
   </data>
+  <data name="MealBatch.NotFound" xml:space="preserve">
+    <value>Meal batch was not found.</value>
+  </data>
   <data name="MealWaste.BatchNotFound" xml:space="preserve">
     <value>Meal batch was not found.</value>
   </data>

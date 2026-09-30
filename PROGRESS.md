@@ -10779,3 +10779,94 @@ Latin checks: (a) `/\b(Income|Expense|Approved|Draft|True|False)\b/` on the whol
   outside this change (the two parameterized Kitchen codes are excluded by design).
 
 CSV-1: done on `csv-and-totals`; draft PR into `master`.
+
+## API-POLISH — Arabic system notes in R1, MealBatch.NotFound message, CRLF attributes (run locally on api-polish)
+
+Follow-up after lotfi029/association_api#13 (CSV-1) and lotfi029/association_web#3 (FU-1), both merged first. Mode
+**LOCAL** (Windows, Docker `ams-modular-postgres`, db `ams_modular`). Branch **`api-polish`** from `master` @ `3e8ae30`.
+
+### Coverage
+
+| Item | Result |
+|---|---|
+| **R-1** `Kitchen.Infrastructure/Endpoints/KitchenSystemNotes.cs` | One ordinal table next to `KitchenCsvLabels`, every literal the grep of `Kitchen.*` found as a status-history note: `created` «أُنشئ», `materials in` «وصلت المواد», `migrated` «منقول من النظام السابق», `released` «أُطلق الأمر», `purchase requested` «طُلب الشراء», `request rejected` «رُفض طلب المواد», `re-requested` «أُعيد طلب المواد», `purchase order cancelled` «أُلغي أمر الشراء», `purchase received - nothing to request` «استُلم أمر الشراء - لا مواد تُطلب»; prefix `top-up {n}` → «طلب استكمال {n}»; batch `(none)` → «بدون دفعة». Unknown / null notes pass through |
+| R-1 applied | `ProductionReportBuilder`: timeline `Note` → `KitchenSystemNotes.Note`, consumed `BatchNumber` → `KitchenSystemNotes.Batch`, so the R1 JSON and its CSV (which prints the builder's values) both carry Arabic. The incomplete-timeline test still compares the STORED note (`KitchenSystemNotes.Migrated`). Doc comments on `ProductionTimelineEvent.Note` / `ConsumedBatch.BatchNumber` and a pointer in `KitchenCsvLabels` |
+| R-1 storage | No stored row updated (BR-007; the history table is insert-only). New writes unchanged (owner decision, see below) |
+| R-1 web twin | `KitchenSystemNotes`' summary names association_web `reports-production/report-format.ts`. The web did NOT show these notes raw: `arabicNote` hid every Latin-only note («—») and `batchLabel` mapped `(none)` → «بدون دفعة» (the same word). With Arabic from the API the R1 page now shows the notes with no web change; `status-flow.ts` renders no notes |
+| **R-2** `MealBatch.NotFound` | `ErrorMessages.resx` «لم يتم العثور على دفعة الوجبات.» / `ErrorMessages.en.resx` "Meal batch was not found.", beside `MealWaste.BatchNotFound` (same wording) |
+| R-2 check | `scripts/kproof/check-resx.mjs` (committed; was an ad-hoc scratchpad script, Finance only): Finance + Kitchen by default, `$"..."` descriptions exempt (LEAVE-2) |
+| **R-3** `.gitattributes` | `*.cs`, `*.csproj`, `*.slnx`, `*.props`, `*.resx` → `text eol=crlf`; `* text=auto` and the rest unchanged |
+| Proofs | `csv1.mjs` proofs 6-8 (below) |
+| CLAUDE.md | `### API-POLISH` section; `check-resx.mjs` under Commands |
+
+### Proofs (suite, mode LOCAL, db `ams_modular`)
+
+**Red first** (proofs and check written before the code, API built from `master`): `csv1` 5/8 — 6 failed
+(`R1 timeline note «created»: no system literal`), 7 failed (`order … (created) timeline note «created»`), 8 failed
+(`Arabic detail: got "Meal batch was not found."`); `check-resx.mjs` → `Kitchen: 90 codes, 2 exempt, 1 missing ->
+MealBatch.NotFound (ar+en)`, exit 1.
+
+**Green:** `csv1` alone (fixture `MUNVRT0X`): 8/8. Full suite (fixture `MUNVT574`, 721 s): **181/181**.
+
+| Runner | kw | ds | ks1 | ks2 | se1 | se2 | se3 | fix1 | fix2 | fix4 | fix5 | fix6 | fin1 | fin2 | fin3 | fin4 | fin5 | fin6 | fin7 | fin8 | fin9 | wa | csv1 | **total** |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Passed | 13 | 11 | 8 | 6 | 5 | 5 | 4 | 9 | 5 | 5 | 7 | 8 | 7 | 10 | 12 | 7 | 12 | 9 | 9 | 9 | 9 | 3 | 8 | **181/181** |
+
+6. (b)'s produced order (plan → release → issue/receive → Ready → produce), as the kitchen manager:
+   - R1 JSON timeline notes «أُنشئ / أُطلق الأمر / وصلت المواد», ingredient batch «بدون دفعة».
+   - psql stored notes `created / released / materials in` (unchanged).
+   - CSV timeline notes the same three words; CSV ingredients «بدون دفعة KPROOF-مورد … 1.000».
+   - Timeline, documents and ingredients CSV sections, and the JSON timeline, match nothing of
+     `created|materials in|migrated|\(none\)|released|purchase requested|request rejected|re-requested|purchase order cancelled|nothing to request|top-up`,
+     and every note has Arabic text.
+7. Every note kind stored in `kit."ProductionOrderStatusHistory"` (psql: 9 kinds on dev — all but
+   `purchase received - nothing to request`, which no dev order carries), the latest order of each through the R1 JSON as
+   admin, e.g. `purchase order cancelled` → «أُنشئ / طُلب الشراء / أُلغي أمر الشراء / أُعيد طلب المواد / وصلت المواد»,
+   `request rejected` → «… / رُفض طلب المواد / …», `top-up` → «طلب استكمال KMR_000926». An order whose only row is the
+   SE-A2 `migrated` one (55 on dev): note «منقول من النظام السابق», `timelineIncomplete: true` (the raw comparison holds).
+8. `GET /api/meal-batches/{random}`: 404, `title` `MealBatch.NotFound`, `detail` «لم يتم العثور على دفعة الوجبات.» (no
+   `Accept-Language`); with `Accept-Language: en` "Meal batch was not found.".
+
+### Gates
+
+- `dotnet build Ams.Modular.slnx -warnaserror`: 0 warnings, 0 errors.
+- R-3: `git add --renormalize .` (with the new `.gitattributes`, on the clean tree before any other edit) staged only
+  `.gitattributes` itself; with it unstaged, `git diff --cached --ignore-cr-at-eol --stat` and `git diff --cached --stat`
+  both empty — the index already held LF everywhere, `eol=crlf` changes checkout only.
+- `dotnet format Ams.Modular.slnx --verify-no-changes` (whole solution, no conversion or fix step): exit 0 — the one new
+  `.cs` file, written LF by the tool, was written again by git from the index (`git checkout`), CRLF per `.gitattributes`.
+  Linux-equivalent check: a fresh clone of the commit with `-c core.autocrlf=false -c core.eol=lf` (what a Linux git
+  does; `core.eol=lf` is needed on Windows, whose default is native CRLF) has 1068 `.cs`, 29 `.csproj`, 2 `.props`,
+  2 `.resx`, 1 `.slnx` `w/crlf`, while `.sh` (8), `.mjs` (32), `.md` (48) and `.json` stay `w/lf`; `dotnet format
+  --verify-no-changes` exits 0 there with no step in between. Control: the same kind of clone of a checkout without the
+  new attributes (an older local `master`) has its `.cs` `w/lf` and the same command exits 2 (59039 ENDOFLINE lines).
+- `has-pending-model-changes`: "No changes…" for all 7 contexts. No migration.
+- Resx: `check-resx.mjs` → Finance 84 codes, 0 missing; Kitchen 90 codes, 2 exempt (`MealDistribution.InsufficientStock`,
+  `Production.InsufficientStock`, parameterized), 0 missing.
+- `fin_balance_check.sql`: 0 rows. `fin_sponsorship_check.sql`: 0 rows (after the full suite).
+- Secret gate (staged diff, counts only): AMS_SEED_ADMIN_PASSWORD 0, JwtSettings:Key 0, AMS_ADMIN_PASSWORD 0.
+
+### Decisions taken
+
+- **Waited for #13 and web #3, then branched from `master`** (owner, plan phase): R-1 and its proof build on CSV-1.
+- **Stored literals kept, mapped on read — new writes unchanged** (owner, plan phase). Nothing compares against the
+  order notes except `migrated` (written only by a migration), but `migrated` and `(none)` need the read map regardless
+  (`(none)` is compared by Inventory's partial-index filters, `BatchResolver`, ~12 web sites); one mechanism keeps the
+  table single-language and the domain free of user-facing text, like `Error.Code`.
+- **The prompt's `ErrorMessages.ar.resx` does not exist**: Arabic is the neutral `ErrorMessages.resx` (B3), English
+  `ErrorMessages.en.resx`. A new `.ar` satellite would split the Arabic text; not created.
+- **`(none)` is a literal in `KitchenSystemNotes`** (commented with `ProductBatch.UntrackedBatchNumber` / ADR-INV-003):
+  Kitchen can't reference `Inventory.Domain`, and no Contracts constant exists; adding one was out of scope.
+- **The resx check is a committed script** (`scripts/kproof/check-resx.mjs`), next to `check-readiness-lock.mjs`; it
+  also counts `Error.FromException` codes and exempts parameterized ones, which the ad-hoc Finance-only script did not.
+- **Out of R1, left in English** (recorded, not changed): `MaterialsIssuedToKitchenHandler`'s delivery notes (shown on
+  the delivery detail), `Seasons.CloseNotes = 'migrated'` (SE-A1 migration, season detail), the kitchen stock report's
+  `(none)` batch (the web maps it through `report-registry.ts`). Inventory's `DefaultWarehouseId` `(none)` is a
+  different sentinel.
+- **R1 text is Arabic whatever `Accept-Language` says**, like `KitchenCsvLabels` (R1 is an Arabic report).
+- **Web follow-up (not changed here):** `report-format.ts` `arabicNote`'s comment ("A system note is stored in Latin …")
+  is now stale for R1 — the notes arrive in Arabic and show; the filter can stay (harmless) or go. `batchLabel` stays:
+  every other page still receives `(none)`.
+- **CLAUDE.md gained an `### API-POLISH` section** (CSV-1's precedent) — the prompt asked only for PROGRESS.
+
+API-POLISH: done on `api-polish`; draft PR into `master`.
