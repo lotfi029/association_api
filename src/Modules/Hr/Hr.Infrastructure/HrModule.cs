@@ -1,6 +1,7 @@
 using System.Reflection;
 using BuildingBlocks;
 using BuildingBlocks.Access;
+using BuildingBlocks.Discovery;
 using BuildingBlocks.Outbox;
 using BuildingBlocks.Web;
 using Hr.Contracts;
@@ -82,6 +83,10 @@ internal sealed class HrModule : IModule
         // preserving the no-Contracts-references-Contracts invariant).
         services.AddScoped<IEmployeeDirectory, EmployeeDirectory>();
         services.AddScoped<ILeaveDirectory, LeaveDirectory>();
+
+        // DA-2 / DA-3 (association_web design v2): HR's part of the global search and the recent activity feed.
+        services.AddScoped<IGlobalSearchSource, Discovery.HrSearchSource>();
+        services.AddScoped<IRecentActivitySource, Discovery.HrActivitySource>();
 
         services.AddModuleCqrs<HrDbContext>(Assembly.Load("Hr.Application"));
 

@@ -1084,4 +1084,7 @@
   <data name="Finance.ReportFormatInvalid" xml:space="preserve">
     <value>صيغة التقرير يجب أن تكون json أو csv.</value>
   </data>
+  <data name="Search.QueryLength" xml:space="preserve">
+    <value>اكتب حرفين على الأقل للبحث (وحتى 100 حرف).</value>
+  </data>
 </root>

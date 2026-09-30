@@ -1072,4 +1072,7 @@
   <data name="Finance.ReportFormatInvalid" xml:space="preserve">
     <value>The format must be json or csv.</value>
   </data>
+  <data name="Search.QueryLength" xml:space="preserve">
+    <value>The search text must be 2 to 100 characters.</value>
+  </data>
 </root>
