@@ -1093,4 +1093,40 @@
   <data name="Distribution.ProofContentMismatch" xml:space="preserve">
     <value>محتوى ملف إثبات الاستلام لا يطابق امتداده.</value>
   </data>
+  <data name="Distribution.HasReturns" xml:space="preserve">
+    <value>أُعيدت بضائع مقابل هذا الصرف؛ لم يعد من الممكن إلغاؤه.</value>
+  </data>
+  <data name="Distribution.NeedAmbiguous" xml:space="preserve">
+    <value>أكثر من احتياج نشط يغطي هذا الصنف في هذا التاريخ؛ حدّد الاحتياج على البند.</value>
+  </data>
+  <data name="Return.SourceNotConfirmed" xml:space="preserve">
+    <value>الصرف المصدر غير معتمد (أُلغي)؛ لا يمكن الإرجاع مقابله.</value>
+  </data>
+  <data name="Return.QuantityMustBeInteger" xml:space="preserve">
+    <value>وحدة هذا الصنف لا تقبل الكسور.</value>
+  </data>
+  <data name="Transfer.QuantityMustBeInteger" xml:space="preserve">
+    <value>وحدة هذا الصنف لا تقبل الكسور.</value>
+  </data>
+  <data name="Transfer.SameWarehouse" xml:space="preserve">
+    <value>يجب أن يختلف المخزن المصدر عن المخزن الوجهة.</value>
+  </data>
+  <data name="Adjustment.QuantityMustBeInteger" xml:space="preserve">
+    <value>وحدة هذا الصنف لا تقبل الكسور.</value>
+  </data>
+  <data name="PurchaseOrder.QuantityMustBeInteger" xml:space="preserve">
+    <value>وحدة هذا الصنف لا تقبل الكسور.</value>
+  </data>
+  <data name="Product.UnitLocked" xml:space="preserve">
+    <value>تحرّك مخزون لهذا الصنف بالفعل؛ لم يعد من الممكن تغيير وحدة قياسه.</value>
+  </data>
+  <data name="UnitOfMeasure.FractionsLocked" xml:space="preserve">
+    <value>يوجد مخزون بهذه الوحدة بالفعل؛ لم يعد من الممكن إيقاف الكسور.</value>
+  </data>
+  <data name="Warehouse.InventoryPermissionRequired" xml:space="preserve">
+    <value>هذا الإجراء على هذا المخزن يحتاج صلاحية المخزون، لا صلاحية مخزن المطبخ.</value>
+  </data>
+  <data name="SupplierProduct.Inactive" xml:space="preserve">
+    <value>ربط المورد بالصنف ملغى؛ اربطه من جديد أولًا.</value>
+  </data>
 </root>

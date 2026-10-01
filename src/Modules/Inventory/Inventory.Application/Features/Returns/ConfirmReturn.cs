@@ -59,27 +59,48 @@ internal sealed class ConfirmReturnHandler(InventoryDbContext db, IWarehouseCont
             // check, together returning more than was ever distributed. `SourceDistributionId` is
             // always set by the time a FromBeneficiary return has items (R7's own fix rejects
             // adding a line without one), but the null check stays defensive rather than assumed.
-            if (stockReturn.SourceDistributionId is { } sourceDistributionId)
+            // RV3 (INV-F1): a FromBeneficiary return always names its source (R7); without one it is refused
+            // rather than checked against nothing.
+            if (stockReturn.SourceDistributionId is not { } sourceDistributionId)
             {
-                await db.Database
-                    .SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM inv.\"Distributions\" WHERE \"Id\" = {sourceDistributionId} FOR UPDATE")
-                    .ToListAsync(ct);
+                return Result.Failure(ReturnErrors.SourceNotConfirmed);
             }
 
-            foreach (IGrouping<Guid, StockReturnItem> group in items.GroupBy(i => i.ProductId))
+            await db.Database
+                .SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM inv.\"Distributions\" WHERE \"Id\" = {sourceDistributionId} FOR UPDATE")
+                .ToListAsync(ct);
+
+            // RV3 (INV-F1): read AFTER the lock. A cancelled source already gave its goods back - a return
+            // against it would add them a second time (phantom stock).
+            DistributionStatus sourceStatus = await db.Distributions
+                .Where(d => d.Id == sourceDistributionId)
+                .Select(d => d.Status)
+                .FirstOrDefaultAsync(ct);
+            if (sourceStatus != DistributionStatus.Confirmed)
             {
-                decimal totalDistributed = await db.DistributionItems
-                    .Where(i => i.ProductId == group.Key)
-                    .Join(db.Distributions.Where(d => d.BeneficiaryId == stockReturn.BeneficiaryId && d.Status == DistributionStatus.Confirmed), i => i.DistributionId, d => d.Id, (i, d) => i.Quantity)
-                    .SumAsync(ct);
+                return Result.Failure(ReturnErrors.SourceNotConfirmed);
+            }
 
-                decimal alreadyReturned = await db.StockReturnItems
-                    .Where(i => i.ProductId == group.Key)
-                    .Join(db.StockReturns.Where(r => r.BeneficiaryId == stockReturn.BeneficiaryId && r.Direction == ReturnDirection.FromBeneficiary && r.Status == ReturnStatus.Confirmed), i => i.ReturnId, r => r.Id, (i, r) => i.Quantity)
-                    .SumAsync(ct);
+            // RV3 (INV-F1): the cap is per (product, batch) OF THE SOURCE DISTRIBUTION - what that
+            // distribution issued minus what Confirmed returns against it already took back. The old
+            // beneficiary-wide sum let another distribution's quantity cover this one.
+            var issued = await db.DistributionItems
+                .Where(i => i.DistributionId == sourceDistributionId)
+                .GroupBy(i => new { i.ProductId, i.BatchId })
+                .Select(g => new { g.Key.ProductId, g.Key.BatchId, Quantity = g.Sum(i => i.Quantity) })
+                .ToListAsync(ct);
+            var returned = await db.StockReturnItems
+                .Join(db.StockReturns.Where(r => r.SourceDistributionId == sourceDistributionId && r.Direction == ReturnDirection.FromBeneficiary && r.Status == ReturnStatus.Confirmed),
+                    i => i.ReturnId, r => r.Id, (i, r) => i)
+                .GroupBy(i => new { i.ProductId, i.BatchId })
+                .Select(g => new { g.Key.ProductId, g.Key.BatchId, Quantity = g.Sum(i => i.Quantity) })
+                .ToListAsync(ct);
 
-                decimal thisReturnQuantity = group.Sum(i => i.Quantity);
-                if (alreadyReturned + thisReturnQuantity > totalDistributed)
+            foreach (var group in items.GroupBy(i => new { i.ProductId, i.BatchId }))
+            {
+                decimal issuedQty = issued.Where(x => x.ProductId == group.Key.ProductId && x.BatchId == group.Key.BatchId).Sum(x => x.Quantity);
+                decimal returnedQty = returned.Where(x => x.ProductId == group.Key.ProductId && x.BatchId == group.Key.BatchId).Sum(x => x.Quantity);
+                if (returnedQty + group.Sum(i => i.Quantity) > issuedQty)
                 {
                     return Result.Failure(ReturnErrors.ExceedsDistributedQuantity);
                 }

@@ -3,6 +3,7 @@ using Beneficiaries.Domain;
 using Beneficiaries.Domain.Errors;
 using Beneficiaries.Infrastructure;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -20,12 +21,13 @@ internal sealed class GetBeneficiariesHandler(BeneficiariesDbContext db) : IQuer
 
         if (!string.IsNullOrWhiteSpace(query.SearchText))
         {
-            string search = $"%{query.SearchText}%";
+            // RV3 (INV-F14): escaped like every other search (B1's LikePattern) - % and _ were wildcards.
+            string search = LikePattern.Contains(query.SearchText)!;
             beneficiaries = beneficiaries.Where(b =>
-                EF.Functions.ILike(b.FullNameAr, search)
-                || b.FullNameEn != null && EF.Functions.ILike(b.FullNameEn, search)
-                || EF.Functions.ILike(b.BeneficiaryNumber, search)
-                || b.NationalId != null && EF.Functions.ILike(b.NationalId, search));
+                EF.Functions.ILike(b.FullNameAr, search, LikePattern.EscapeChar)
+                || b.FullNameEn != null && EF.Functions.ILike(b.FullNameEn, search, LikePattern.EscapeChar)
+                || EF.Functions.ILike(b.BeneficiaryNumber, search, LikePattern.EscapeChar)
+                || b.NationalId != null && EF.Functions.ILike(b.NationalId, search, LikePattern.EscapeChar));
         }
 
         List<BeneficiarySummary> summaries = await beneficiaries

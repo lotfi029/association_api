@@ -4,6 +4,9 @@ namespace Inventory.Domain.Errors;
 
 internal static class AdjustmentErrors
 {
+    /// <summary>RV3 (INV-F5): FR-UOM-002.</summary>
+    public static readonly Error QuantityMustBeInteger = Error.BadRequest("Adjustment.QuantityMustBeInteger", "This product's unit does not allow fractional quantities.");
+
     public static readonly Error NotFound = Error.NotFound("Adjustment.NotFound", "Stock adjustment was not found.");
     public static readonly Error ItemNotFound = Error.NotFound("Adjustment.ItemNotFound", "Adjustment line was not found.");
     public static readonly Error NotDraft = Error.Conflict("Adjustment.NotDraft", "This adjustment is not a draft; it can no longer be edited.");

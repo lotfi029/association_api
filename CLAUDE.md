@@ -3853,6 +3853,31 @@ Run on branch `finance-fix1`, one commit. Full proofs are in PROGRESS `## FINANC
 - **`/health` is liveness, `/health/ready` checks the database (X-L8).** Point a load balancer or deploy check at `/health/ready`.
 - **Proof-runner rule (RV1/RV2):** the fixture's tokens are minted once and expire after 15 minutes. A runner registered late in `run.mjs` calls `rvlib.refreshTokens(f)` first.
 
+### RV3 corrections (Inventory integrity)
+
+- **A kitchen-store permission stands in for an inventory one only on the KITCHEN side of a kitchen store (INV-F3).**
+  - A handler whose route is `RequireAnyPermission(Inventory.X, Kitchen.Store.Operate)` calls `WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, ctx, currentUser, warehouseId, Inventory.X, ct)`. A main warehouse or the inventory side then needs `Inventory.X` itself (403 `Warehouse.InventoryPermissionRequired`).
+  - **Recorded order exception:** scope (404) before this permission (403), because the permission depends on the warehouse type.
+  - **A new route gated that way must pass its inventory permission.**
+- **A distribution with returns against it is never cancelled (INV-F1).**
+  - A return is confirmed only against a Confirmed source.
+  - The cap is per (product, batch) of that source.
+  - Cancel and return-confirm both lock the distribution row first (INV-F8).
+- **Drafts are discarded by status (INV-F6, BR-007):**
+  - Distribution and return cancel accept a Draft.
+  - Adjustments have `PUT …/cancel` (`AdjustmentStatus.Cancelled`, gated like editing).
+- **FR-UOM-002 has one rule, `Products/QuantityRules.IsAllowedAsync`, on every write path:**
+  - receipt, distribution and kitchen issue (inline, older);
+  - transfer line and receive, return, adjustment, PO line (RV3).
+- **A product's unit is fixed once it has a batch;** a unit's fractions can't be turned off while one of its products has one (INV-F2).
+- **An untagged distribution line is attached to the beneficiary's Active need at confirm (INV-F4).** `IBeneficiaryNeedReader.GetActiveForBeneficiaryAsync` is new Contracts growth.
+- **Need lock order (N12): need lock (`BeneficiaryNeedLock`) → (beneficiary, product) lock (`NeedPairLock`, taken inside `HasOverlapAsync`).** Nothing takes them the other way round.
+- **BR-007 exceptions, recorded:**
+  - `RemoveWarehouseKeeper` hard-deletes the assignment row (INV-F14);
+  - `RemoveKitchenStaff` does the same (KIT-L8, RV4).
+
+  Both are assignment rows, like override reset; the audit log keeps who and when.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

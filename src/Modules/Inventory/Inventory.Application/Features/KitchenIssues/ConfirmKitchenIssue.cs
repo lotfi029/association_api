@@ -44,7 +44,7 @@ internal sealed class ConfirmKitchenIssueHandler(
             return Result.Failure(KitchenIssueErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, issue.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, issue.WarehouseId, InventoryPermissions.KitchenIssues.Confirm, ct);
         if (scope.IsFailure)
         {
             return Result.Failure(scope.Error);

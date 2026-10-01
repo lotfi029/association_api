@@ -12,6 +12,15 @@ internal static class DistributionErrors
     public static readonly Error ProofContentMismatch = Error.BadRequest(
         "Distribution.ProofContentMismatch", "The proof file's content does not match its extension.");
     public static readonly Error NotConfirmed = Error.Conflict("Distribution.NotConfirmed", "This distribution is not confirmed.");
+
+    /// <summary>RV3 (INV-F1): goods returned against this distribution are already back in stock - cancelling it too would
+    /// put them there twice. A Draft return can be discarded first.</summary>
+    public static readonly Error HasReturns = Error.Conflict(
+        "Distribution.HasReturns", "Goods were returned against this distribution; it can no longer be cancelled.");
+
+    /// <summary>RV3 (INV-F4): two Active needs of the beneficiary cover this product on the distribution date.</summary>
+    public static readonly Error NeedAmbiguous = Error.Conflict(
+        "Distribution.NeedAmbiguous", "More than one active need covers this product on this date; pick the need on the line.");
     public static readonly Error NoItems = Error.Conflict("Distribution.NoItems", "A distribution needs at least one line before it can be confirmed.");
 
     public static readonly Error BeneficiaryNotFound = Error.BadRequest("Distribution.BeneficiaryNotFound", "Beneficiary was not found.");

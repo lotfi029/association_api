@@ -5,6 +5,7 @@ using Beneficiaries.Domain.Errors;
 using Beneficiaries.Infrastructure;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Inventory.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -84,6 +85,12 @@ internal sealed class CreateNeedHandler(BeneficiariesDbContext db, IProductDirec
     internal static async Task<bool> HasOverlapAsync(
         BeneficiariesDbContext db, Guid beneficiaryId, Guid productId, DateOnly startDate, DateOnly? endDate, Guid? excludeId, CancellationToken ct)
     {
+        // RV3 (INV-F9): serialise the check-then-insert per (beneficiary, product). Two concurrent creates
+        // both saw no overlap and inserted two Active, overlapping needs (double entitlement). Held until
+        // the command's transaction ends. Lock order: a caller holding a need lock (Update, Resume) takes
+        // it first - need lock, then this one - and nothing takes them the other way round.
+        await AdvisoryLock.AcquireXactAsync(db, [NeedPairLock.KeyFor(beneficiaryId, productId)], ct);
+
         List<(DateOnly StartDate, DateOnly? EndDate)> activeRanges = await db.BeneficiaryNeeds
             .Where(n => n.BeneficiaryId == beneficiaryId && n.ProductId == productId && n.Status == NeedStatus.Active)
             .Where(n => excludeId == null || n.Id != excludeId)

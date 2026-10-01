@@ -62,6 +62,15 @@ internal sealed class AdjustmentEndpoints : IEndpoint
             Result result = await handler.HandleAsync(new ConfirmAdjustmentCommand(id), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequireAnyPermission(InventoryPermissions.Adjustments.Confirm, KitchenPermissions.Store.Operate);
+
+        // RV3 (INV-F6): discard a Draft (status Cancelled). Gated like editing the Draft - adjustments have no
+        // Cancel permission (N8's asymmetry).
+        adjustments.MapPut("/{id:guid}/cancel", async (
+            Guid id, ICommandHandler<CancelAdjustmentCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new CancelAdjustmentCommand(id), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequireAnyPermission(InventoryPermissions.Adjustments.Create, KitchenPermissions.Store.Operate);
     }
 
     /// <summary><see cref="BatchId"/> is null for an untracked product's line (INV-FIX-2/C5(b)).</summary>

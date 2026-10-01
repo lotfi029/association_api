@@ -34,6 +34,13 @@ internal sealed class SetPreferredSupplierHandler(SuppliersDbContext db) : IComm
             return Result.Failure(SupplierProductErrors.NotFound);
         }
 
+        // RV3 (INV-F11): an unlinked link used to be accepted - it cleared the real preferred supplier and took the flag
+        // itself, invisible behind the IsActive filter, so the product silently lost its preferred supplier.
+        if (!link.IsActive)
+        {
+            return Result.Failure(SupplierProductErrors.Inactive);
+        }
+
         if (link.IsPreferred)
         {
             return Result.Success();

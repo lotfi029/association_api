@@ -24,14 +24,18 @@ internal sealed class CancelDistributionValidator : AbstractValidator<CancelDist
 
 /// <summary>Inventory.Distributions.Cancel. FR-DST-010: mandatory reason, reversing transactions
 /// returning goods to the batches they came from - the same shape as N6's receipt cancellation,
-/// with no "already moved on" concept here (a distribution's own goods leave the warehouse
-/// entirely; there is nothing further downstream that could have consumed them the way a receipt's
-/// stock can be re-distributed before it is cancelled).</summary>
+/// RV3: refused while a return points at it (INV-F1); a Draft is discarded with no stock effect (INV-F6).</summary>
 internal sealed class CancelDistributionHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider)
     : ICommandHandler<CancelDistributionCommand>
 {
     public async Task<Result> HandleAsync(CancelDistributionCommand command, CancellationToken ct = default)
     {
+        // RV3 (INV-F8): lock the row first and read it after - a confirm of a return against this
+        // distribution takes the same FOR UPDATE (ConfirmReturnHandler), so the two serialise and the
+        // return check below sees whatever the other committed.
+        await db.Database
+            .SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM inv.\"Distributions\" WHERE \"Id\" = {command.Id} FOR UPDATE")
+            .ToListAsync(ct);
         Domain.Distribution.Distribution? distribution = await db.Distributions.FirstOrDefaultAsync(d => d.Id == command.Id, ct);
         if (distribution is null)
         {
@@ -44,9 +48,32 @@ internal sealed class CancelDistributionHandler(InventoryDbContext db, IWarehous
             return Result.Failure(scope.Error);
         }
 
+        // RV3 (INV-F6): a Draft is discarded - status only, no stock ever moved for it. A stray Draft
+        // used to lock its warehouse's kitchen link (WarehouseKitchenLink.IsLockedAsync) forever.
+        if (distribution.Status == DistributionStatus.Draft)
+        {
+            distribution.Cancel(command.Reason);
+            await db.SaveChangesAsync(ct);
+            return Result.Success();
+        }
+
         if (distribution.Status != DistributionStatus.Confirmed)
         {
             return Result.Failure(DistributionErrors.NotConfirmed);
+        }
+
+        // RV3 (INV-F1): goods returned against this distribution are back on the shelf already -
+        // reversing the whole distribution on top would put them there twice (phantom stock). A
+        // Confirmed return, or a Draft return with lines (which could still be confirmed), blocks the
+        // cancel; a Draft return can now be discarded first (INV-F6).
+        bool hasReturns = await db.StockReturns
+            .Where(r => r.SourceDistributionId == distribution.Id
+                && (r.Status == ReturnStatus.Confirmed
+                    || r.Status == ReturnStatus.Draft && db.StockReturnItems.Any(i => i.ReturnId == r.Id)))
+            .AnyAsync(ct);
+        if (hasReturns)
+        {
+            return Result.Failure(DistributionErrors.HasReturns);
         }
 
         List<StockTransaction> original = await db.StockTransactions

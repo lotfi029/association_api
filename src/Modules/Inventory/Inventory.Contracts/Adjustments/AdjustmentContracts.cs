@@ -31,3 +31,6 @@ public sealed record AddAdjustmentItemCommand(Guid AdjustmentId, Guid ProductId,
 public sealed record RemoveAdjustmentItemCommand(Guid Id) : ICommand;
 
 public sealed record ConfirmAdjustmentCommand(Guid Id) : ICommand;
+
+/// <summary>RV3 (INV-F6): discards a Draft adjustment (status Cancelled, no stock effect).</summary>
+public sealed record CancelAdjustmentCommand(Guid Id) : ICommand;

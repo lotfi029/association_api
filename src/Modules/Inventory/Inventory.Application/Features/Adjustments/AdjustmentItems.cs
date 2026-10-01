@@ -1,5 +1,7 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
+using Inventory.Application.Features.Products;
 using Inventory.Contracts;
 using Inventory.Contracts.Adjustments;
 using Inventory.Domain.Adjustments;
@@ -37,7 +39,7 @@ internal sealed class AddAdjustmentItemValidator : AbstractValidator<AddAdjustme
 /// warehouse (D1's own per-supplier/unit-value split can give an untracked product several).
 /// </para>
 /// </summary>
-internal sealed class AddAdjustmentItemHandler(InventoryDbContext db, IWarehouseContext warehouseContext) : ICommandHandler<AddAdjustmentItemCommand, Guid>
+internal sealed class AddAdjustmentItemHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser) : ICommandHandler<AddAdjustmentItemCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(AddAdjustmentItemCommand command, CancellationToken ct = default)
     {
@@ -47,7 +49,7 @@ internal sealed class AddAdjustmentItemHandler(InventoryDbContext db, IWarehouse
             return Result.Failure<Guid>(AdjustmentErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, adjustment.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, adjustment.WarehouseId, InventoryPermissions.Adjustments.Create, ct);
         if (scope.IsFailure)
         {
             return Result.Failure<Guid>(scope.Error);
@@ -62,6 +64,12 @@ internal sealed class AddAdjustmentItemHandler(InventoryDbContext db, IWarehouse
         if (product is null)
         {
             return Result.Failure<Guid>(AdjustmentErrors.ProductNotFound);
+        }
+
+        // RV3 (INV-F5): FR-UOM-002 on the counted quantity.
+        if (!await QuantityRules.IsAllowedAsync(db, command.ProductId, command.CountedQuantity, ct))
+        {
+            return Result.Failure<Guid>(AdjustmentErrors.QuantityMustBeInteger);
         }
 
         decimal systemQuantity;
@@ -128,7 +136,7 @@ internal sealed class RemoveAdjustmentItemValidator : AbstractValidator<RemoveAd
 
 /// <summary>Inventory.Adjustments.Create. A real hard delete, the same deliberate BR-007
 /// exception as every other Draft line (N6/N7) - nothing has happened to it yet.</summary>
-internal sealed class RemoveAdjustmentItemHandler(InventoryDbContext db, IWarehouseContext warehouseContext) : ICommandHandler<RemoveAdjustmentItemCommand>
+internal sealed class RemoveAdjustmentItemHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser) : ICommandHandler<RemoveAdjustmentItemCommand>
 {
     public async Task<Result> HandleAsync(RemoveAdjustmentItemCommand command, CancellationToken ct = default)
     {
@@ -144,7 +152,7 @@ internal sealed class RemoveAdjustmentItemHandler(InventoryDbContext db, IWareho
             return Result.Failure(AdjustmentErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, adjustment.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, adjustment.WarehouseId, InventoryPermissions.Adjustments.Create, ct);
         if (scope.IsFailure)
         {
             return Result.Failure(scope.Error);

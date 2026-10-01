@@ -2,6 +2,7 @@ using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Outbox;
 using FluentValidation;
+using Inventory.Application.Features.Products;
 using Inventory.Contracts;
 using Inventory.Contracts.Events;
 using Inventory.Contracts.Purchasing;
@@ -169,7 +170,7 @@ internal sealed class CreatePurchaseOrderHandler(
 {
     public async Task<Result<Guid>> HandleAsync(CreatePurchaseOrderCommand command, CancellationToken ct = default)
     {
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, command.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, command.WarehouseId, InventoryPermissions.PurchaseOrders.Manage, ct);
         if (scope.IsFailure)
         {
             return Result.Failure<Guid>(scope.Error);
@@ -211,7 +212,7 @@ internal sealed class UpdatePurchaseOrderHeaderValidator : AbstractValidator<Upd
 /// <summary>Draft only (409 <c>PurchaseOrder.NotEditable</c>) - typically to pick the supplier before
 /// sending. A warehouse change is scope-checked on both warehouses.</summary>
 internal sealed class UpdatePurchaseOrderHeaderHandler(
-    InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory suppliers, IKitchenSeasonReader seasons)
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, ISupplierDirectory suppliers, IKitchenSeasonReader seasons)
     : ICommandHandler<UpdatePurchaseOrderHeaderCommand>
 {
     public async Task<Result> HandleAsync(UpdatePurchaseOrderHeaderCommand command, CancellationToken ct = default)
@@ -222,7 +223,7 @@ internal sealed class UpdatePurchaseOrderHeaderHandler(
             return Result.Failure(PurchaseOrderErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, order.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, order.WarehouseId, InventoryPermissions.PurchaseOrders.Manage, ct);
         if (scope.IsFailure)
         {
             return scope;
@@ -241,7 +242,7 @@ internal sealed class UpdatePurchaseOrderHeaderHandler(
 
         if (command.WarehouseId != order.WarehouseId)
         {
-            Result newScope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, command.WarehouseId, ct);
+            Result newScope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, command.WarehouseId, InventoryPermissions.PurchaseOrders.Manage, ct);
             if (newScope.IsFailure)
             {
                 return newScope;
@@ -282,7 +283,7 @@ internal sealed class AddPurchaseOrderLineValidator : AbstractValidator<AddPurch
     }
 }
 
-internal sealed class AddPurchaseOrderLineHandler(InventoryDbContext db, IWarehouseContext warehouseContext, IUnitCostEstimator estimator)
+internal sealed class AddPurchaseOrderLineHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, IUnitCostEstimator estimator)
     : ICommandHandler<AddPurchaseOrderLineCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(AddPurchaseOrderLineCommand command, CancellationToken ct = default)
@@ -293,7 +294,7 @@ internal sealed class AddPurchaseOrderLineHandler(InventoryDbContext db, IWareho
             return Result.Failure<Guid>(PurchaseOrderErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, order.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, order.WarehouseId, InventoryPermissions.PurchaseOrders.Manage, ct);
         if (scope.IsFailure)
         {
             return Result.Failure<Guid>(scope.Error);
@@ -307,6 +308,12 @@ internal sealed class AddPurchaseOrderLineHandler(InventoryDbContext db, IWareho
         if (!await db.Products.AnyAsync(p => p.Id == command.ProductId, ct))
         {
             return Result.Failure<Guid>(PurchaseOrderErrors.ProductNotFound);
+        }
+
+        // RV3 (INV-F5): FR-UOM-002 on purchase-order lines.
+        if (!await QuantityRules.IsAllowedAsync(db, command.ProductId, command.Quantity, ct))
+        {
+            return Result.Failure<Guid>(PurchaseOrderErrors.QuantityMustBeInteger);
         }
 
         if (await db.PurchaseOrderLines.AnyAsync(l => l.PurchaseOrderId == order.Id && l.ProductId == command.ProductId, ct))
@@ -335,7 +342,7 @@ internal sealed class UpdatePurchaseOrderLineValidator : AbstractValidator<Updat
     }
 }
 
-internal sealed class UpdatePurchaseOrderLineHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
+internal sealed class UpdatePurchaseOrderLineHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser)
     : ICommandHandler<UpdatePurchaseOrderLineCommand>
 {
     public async Task<Result> HandleAsync(UpdatePurchaseOrderLineCommand command, CancellationToken ct = default)
@@ -347,7 +354,7 @@ internal sealed class UpdatePurchaseOrderLineHandler(InventoryDbContext db, IWar
         }
 
         PurchaseOrder order = await db.PurchaseOrders.FirstAsync(p => p.Id == line.PurchaseOrderId, ct);
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, order.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, order.WarehouseId, InventoryPermissions.PurchaseOrders.Manage, ct);
         if (scope.IsFailure)
         {
             return scope;
@@ -356,6 +363,12 @@ internal sealed class UpdatePurchaseOrderLineHandler(InventoryDbContext db, IWar
         if (order.Status != PurchaseOrderStatus.Draft)
         {
             return Result.Failure(PurchaseOrderErrors.NotEditable);
+        }
+
+        // RV3 (INV-F5): FR-UOM-002 on purchase-order lines.
+        if (!await QuantityRules.IsAllowedAsync(db, line.ProductId, command.Quantity, ct))
+        {
+            return Result.Failure(PurchaseOrderErrors.QuantityMustBeInteger);
         }
 
         line.Update(command.Quantity, command.Notes);
@@ -372,7 +385,7 @@ internal sealed class RemovePurchaseOrderLineValidator : AbstractValidator<Remov
 
 /// <summary>A Draft PO line is removed outright - the same BR-007 exception as a Draft receipt line
 /// (nothing has been ordered or received yet).</summary>
-internal sealed class RemovePurchaseOrderLineHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
+internal sealed class RemovePurchaseOrderLineHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser)
     : ICommandHandler<RemovePurchaseOrderLineCommand>
 {
     public async Task<Result> HandleAsync(RemovePurchaseOrderLineCommand command, CancellationToken ct = default)
@@ -384,7 +397,7 @@ internal sealed class RemovePurchaseOrderLineHandler(InventoryDbContext db, IWar
         }
 
         PurchaseOrder order = await db.PurchaseOrders.FirstAsync(p => p.Id == line.PurchaseOrderId, ct);
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, order.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, order.WarehouseId, InventoryPermissions.PurchaseOrders.Manage, ct);
         if (scope.IsFailure)
         {
             return scope;
@@ -420,7 +433,7 @@ internal sealed class SendPurchaseOrderHandler(InventoryDbContext db, IWarehouse
             return Result.Failure(PurchaseOrderErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, order.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, order.WarehouseId, InventoryPermissions.PurchaseOrders.Manage, ct);
         if (scope.IsFailure)
         {
             return scope;
@@ -459,7 +472,7 @@ internal sealed class CancelPurchaseOrderValidator : AbstractValidator<CancelPur
 /// <summary>Draft or Sent, with a reason. A PO with any non-cancelled receipt → 409
 /// <c>PurchaseOrder.HasReceipts</c> (a PartiallyReceived PO is closed short instead - FIX-1 A1). A kitchen PO publishes
 /// <c>PurchaseOrderCancelled</c> (FIX-1 A2) so the orders waiting on it go back to AwaitingMaterials.</summary>
-internal sealed class CancelPurchaseOrderHandler(InventoryDbContext db, IWarehouseContext warehouseContext, TimeProvider timeProvider)
+internal sealed class CancelPurchaseOrderHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider)
     : ICommandHandler<CancelPurchaseOrderCommand>
 {
     public async Task<Result> HandleAsync(CancelPurchaseOrderCommand command, CancellationToken ct = default)
@@ -470,13 +483,17 @@ internal sealed class CancelPurchaseOrderHandler(InventoryDbContext db, IWarehou
             return Result.Failure(PurchaseOrderErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, order.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, order.WarehouseId, InventoryPermissions.PurchaseOrders.Manage, ct);
         if (scope.IsFailure)
         {
             return scope;
         }
 
-        if (await db.StockReceipts.ApplyWarehouseScope(warehouseContext).AnyAsync(r => r.PurchaseOrderId == order.Id && r.Status != ReceiptStatus.Cancelled, ct))
+        // RV3 (INV-F13): an integrity check on this one, already-authorised PO - unscoped. Filtered by the
+        // caller's VIEW scope, a caller who can operate the PO's warehouse but not view it (OperateAll without
+        // ViewAllWarehouses) saw no receipts and could cancel a PO with a pending one. (The method already
+        // calls EnsureWarehouseWritableAsync above, so AMS0002 needs no pragma here.)
+        if (await db.StockReceipts.AnyAsync(r => r.PurchaseOrderId == order.Id && r.Status != ReceiptStatus.Cancelled, ct))
         {
             return Result.Failure(PurchaseOrderErrors.HasReceipts);
         }
@@ -509,7 +526,7 @@ internal sealed class ClosePurchaseOrderShortValidator : AbstractValidator<Close
 /// <summary>FIX-1 (A1): PartiallyReceived → ClosedShort («إغلاق بالكمية المستلمة»). The lines keep their received
 /// quantity; <c>PurchaseOrderReceived</c> goes out with IsFullyReceived = true and ClosedShort = true, so the kitchen
 /// raises the top-up for what arrived (its existing idempotency layers still apply).</summary>
-internal sealed class ClosePurchaseOrderShortHandler(InventoryDbContext db, IWarehouseContext warehouseContext, TimeProvider timeProvider)
+internal sealed class ClosePurchaseOrderShortHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider)
     : ICommandHandler<ClosePurchaseOrderShortCommand>
 {
     public async Task<Result> HandleAsync(ClosePurchaseOrderShortCommand command, CancellationToken ct = default)
@@ -520,7 +537,7 @@ internal sealed class ClosePurchaseOrderShortHandler(InventoryDbContext db, IWar
             return Result.Failure(PurchaseOrderErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, order.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, order.WarehouseId, InventoryPermissions.PurchaseOrders.Manage, ct);
         if (scope.IsFailure)
         {
             return scope;

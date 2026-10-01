@@ -10982,3 +10982,54 @@ Covers X-H1, X-M1, X-M2, X-M3, X-M4 (= HR-L9), X-L1, X-L2, X-L3 and X-L8. All we
 - **Deploy note:** set `ForwardedHeaders:KnownProxies` / `KnownNetworks` to the reverse proxy when production sits behind one. Until then the rate limiter sees the proxy's IP.
 - **Web:** nothing changes in a response shape. A 429 on login no longer spills over to refresh, so the SPA's silent refresh stops failing during a login burst.
 - **Admin note:** the poison-row procedure above, for whoever operates the outbox.
+
+## RV3 — Inventory integrity (run locally on api-review-fixes)
+
+**Scope:** INV-F1, F2, F3, F4, F5, F6, F8, F9, F11, F13 and F14, all Confirmed in RV0.
+- F10 was already fixed (FIX-3 C1).
+- F12 (resx conversion) is done in RV6.
+- RV3 was built and tested on its own, with the RV4-RV6 work stashed.
+
+### Finding → fix → proof (`rv3`, 11/11)
+
+| Finding | Fix | Proof |
+|---|---|---|
+| **INV-F1** Phantom stock (cancel after a return; return against a cancelled source) | `CancelDistribution`: refuses with **409 `Distribution.HasReturns`** while a Confirmed return, or a Draft return with lines, names this distribution. `ConfirmReturn`: after the source `FOR UPDATE`, the source must be Confirmed (**409 `Return.SourceNotConfirmed`**). The cap is per (product, batch) **of that distribution** (issued − Confirmed returns against it), not beneficiary-wide. A FromBeneficiary return with no source is refused. | **1:** distribute 10, return 10 (stock back to 10), cancel → **409 `Distribution.HasReturns`**, stock still 10 (no phantom +10). A distribution with no returns cancels → 204, stock restored. **2:** Draft return R (no lines) on D6; cancel D6 → 204; line on R; confirm R → **409 `Return.SourceNotConfirmed`**, stock 6 (no phantom +6). |
+| **INV-F8** Cancel not serialised with a return confirm | `CancelDistribution` takes `FOR UPDATE` on the distribution row first and reads it after; `ConfirmReturn` locks the same row. | Covered by 1-2. The lock is the same row as `ConfirmReturn`'s (INV-FIX-7/R13). |
+| **INV-F6** Drafts could never be discarded | Draft → Cancelled, status only, no stock effect: `CancelDistribution` and `CancelReturn` (Draft branch, reason required); **new `PUT /api/inventory/adjustments/{id}/cancel`** (`AdjustmentStatus.Cancelled = 3`, `StockAdjustment.CancelDraft`, gated `Adjustments.Create` OR `Kitchen.Store.Operate`). | **2:** the Draft return is discarded → Status 3. **7:** a Draft adjustment on W locks the kitchen link (**409 `Warehouse.KitchenLinkLocked`**); cancel → 204 (Status 3, not deleted); a second cancel → 409 `Adjustment.NotDraft`; the link then saves (204). **5:** every Draft is discarded at the end. |
+| **INV-F2** Unit changes after stock | `UpdateProduct`: a unit change once the product has a batch → **409 `Product.UnitLocked`**. `UpdateUnitOfMeasure`: fractions true→false while any product on the unit has a batch → **409 `UnitOfMeasure.FractionsLocked`**. "Has a batch" = stock has moved: an org-wide master-data check over `ProductBatches`, which is not a warehouse-scoped set, so no pragma. | **3:** 12.5 kg received; changing to «كرتونة» → 409 `Product.UnitLocked`; fractions off → 409 `UnitOfMeasure.FractionsLocked`; a product with no stock changes unit → 204. |
+| **INV-F3** `Kitchen.Store.Operate` unlocked inventory actions on MAIN warehouses | `WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, ctx, currentUser, warehouseId, inventoryPermission, ct)`. A main warehouse, or the inventory side of a kitchen store, also needs the inventory permission (**403 `Warehouse.InventoryPermissionRequired`**); the kitchen permission stands in only on a store's kitchen side. Passed by every handler whose route is `RequireAnyPermission(Inventory.X, Kitchen.Store.Operate)`: adjustments, receipts, kitchen issues, kitchen returns receive, transfer receive, POs (28 call sites). | **6:** the KitchenManager (Store.Operate, no `Inventory.Adjustments.*`) is made keeper of a main warehouse → create adjustment → **403**, no row. An un-kept main → 404 (scope first). The kitchen store (managed-from Both) → 201, then discarded. |
+| **INV-F4** No `NeedId` skipped the entitlement guard | `ConfirmDistribution`: a line with no `NeedId` whose product has the beneficiary's one Active need covering the date is attached to it (`DistributionItem.AttachNeed`, via the new `IBeneficiaryNeedReader.GetActiveForBeneficiaryAsync`), before the need locks. Two covering needs → **409 `Distribution.NeedAmbiguous`**. The history also counts untagged confirmed lines of the beneficiary/product within the need's dates. | **4:** need 5/month, 8 with no NeedId confirmed by the Storekeeper → **409 `Distribution.EntitlementExceeded`**, no stock moved. 4 → 204 and the line's `NeedId` = the need. |
+| **INV-F5** Fractions on 5 more write paths | `QuantityRules.IsAllowedAsync` (the FR-UOM-002 rule) in transfer lines, transfer receive (per line), return lines, adjustment counts, and PO add/update line. Each returns its module's **400 `*.QuantityMustBeInteger`**. | **5:** a «قطعة» product: 2.5 on a transfer, return, adjustment and PO → **400** each with its own code; whole quantities → 201; stock stays 10. |
+| **INV-F9** Need-overlap race | `HasOverlapAsync` takes `AdvisoryLock` on `NeedPairLock.KeyFor(beneficiary, product)` (tag `0x4250`) before reading. Lock order: need lock → pair lock (Update, Resume); Create takes only the pair lock. | **8:** two concurrent creates → **201 + 409 `Need.Overlap`**, one Active need. |
+| **INV-F11** Preferred on an unlinked link | `SetPreferredSupplier`: `!link.IsActive` → **409 `SupplierProduct.Inactive`**. | **9:** live link preferred; dead link unlinked then set preferred → 409; the live link stays preferred. |
+| **INV-F13** PO cancel's receipt check was view-scoped | The existence check runs unscoped (the method already calls `EnsureWarehouseWritableAsync`, so AMS0002 needs no pragma). | **10:** a user with `Warehouses.OperateAll` and `PurchaseOrders.*` overrides, but no `ViewAllWarehouses` and not a keeper: a Sent PO with a Draft receipt → cancel **409 `PurchaseOrder.HasReceipts`**; after the receipt is discarded → 204. |
+| **INV-F14** Validation gaps | (a) Keeper removal: recorded as a BR-007 exception (CLAUDE.md), no migration. (b) A blank national id → null. (c) `GetBeneficiaries` search through `LikePattern`. (d) Same-warehouse transfer → **400 `Transfer.SameWarehouse`**. | **11:** same-warehouse → 400; two blank ids → both stored null; a `%` search → 0 rows (all 73, literal 0). |
+
+### Gates
+
+- Build: 0 warnings, 0 errors.
+- Format (`--verify-no-changes`, changed .cs): exit 0.
+- AMS0001/AMS0002 clean. **No new pragma.** Inventory's handler count and non-handler list are unchanged.
+- `has-pending-model-changes`: "No changes…" × 7. **No migration**: `AdjustmentStatus.Cancelled` is a new value of an existing tinyint, and there is no CHECK.
+- Resx: 12 new codes in ar and en. `check-resx.mjs Inventory Suppliers Beneficiaries`: 152/5/15 codes, 0 missing.
+- Full suite (LOCAL, `ams_modular`): **202/202** (fixture `MUQ5JQHX`, 1251 s): the 178 old proofs plus `rv1` 7, `rv2` 6, `rv3` 11.
+- Money checks: 0 rows each.
+- Secret gate (staged diff, counts only): AMS_SEED_ADMIN_PASSWORD 0, JwtSettings:Key 0, AMS_ADMIN_PASSWORD 0, ConnectionStrings:DefaultConnection(password) 0.
+
+### Decisions taken
+
+- **INV-F3's permission is checked after scope:** 404 for an out-of-scope warehouse, then 403. Which permission applies depends on the warehouse type, which is only known once the warehouse is found in scope. This is a recorded exception to "permission → scope → state".
+- **INV-F4 attaches rather than refuses.** An untagged line is linked to the beneficiary's single covering Active need, and the guard then applies with its normal three outcomes (exceeded / reason required / override). A product with no Active need stays an ad-hoc line. Two covering needs are refused, not guessed.
+- **INV-F6 adjustments:** no reason column and no migration (§3 allows none in RV3). Who and when are in the audit log (`StockAdjustment` is `IAuditable`). Gated like editing the Draft (`Adjustments.Create`); there is still no `Adjustments.Cancel` permission, and a Confirmed adjustment still can't be cancelled.
+- **INV-F1 per batch:** a FromBeneficiary return's lines are checked per (product, batch) against the source distribution. A return line on a batch the source never issued is refused.
+- **INV-F2 uses `ProductBatches`** ("stock has moved") rather than `StockTransactions`: the same fact, and not a warehouse-scoped set.
+- **The keeper (and RV4's kitchen-staff) hard delete is recorded as a BR-007 exception**, not soft-deleted: it is an assignment row (like override reset), the audit log keeps who and when, and a soft flag would need a migration §3 doesn't allow.
+- **The `rv3` distribute helper attaches a proof** when `Inventory.RequireDistributionProof` is on (it is on in this dev DB), the same as `ds.mjs`.
+
+### «Deferred» (web follow-ups included)
+
+- **Web:** a "discard draft" action for distributions, returns and adjustments. The adjustment one is `PUT /api/inventory/adjustments/{id}/cancel` (no body).
+- **Web:** Arabic for the new codes: `Distribution.HasReturns`, `Distribution.NeedAmbiguous`, `Return.SourceNotConfirmed`, `*.QuantityMustBeInteger`, `Transfer.SameWarehouse`, `Product.UnitLocked`, `UnitOfMeasure.FractionsLocked`, `Warehouse.InventoryPermissionRequired`, `SupplierProduct.Inactive`.
+- **Web:** a kitchen user who keeps a main warehouse now gets 403 there for receipts, adjustments, issues and POs without the inventory permission. Those screens should hide the actions.
+- The batch trace's paging is in RV6.

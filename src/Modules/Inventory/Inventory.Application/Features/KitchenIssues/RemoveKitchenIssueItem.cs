@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Inventory.Contracts;
@@ -20,7 +21,7 @@ internal sealed class RemoveKitchenIssueItemValidator : AbstractValidator<Remove
 /// <summary>Inventory.KitchenIssues.Create. A real hard delete, the same deliberate BR-007
 /// exception as a Draft distribution/receipt line - nothing has happened to it yet, no stock
 /// movement.</summary>
-internal sealed class RemoveKitchenIssueItemHandler(InventoryDbContext db, IWarehouseContext warehouseContext) : ICommandHandler<RemoveKitchenIssueItemCommand>
+internal sealed class RemoveKitchenIssueItemHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser) : ICommandHandler<RemoveKitchenIssueItemCommand>
 {
     public async Task<Result> HandleAsync(RemoveKitchenIssueItemCommand command, CancellationToken ct = default)
     {
@@ -36,7 +37,7 @@ internal sealed class RemoveKitchenIssueItemHandler(InventoryDbContext db, IWare
             return Result.Failure(KitchenIssueErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, issue.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, issue.WarehouseId, InventoryPermissions.KitchenIssues.Create, ct);
         if (scope.IsFailure)
         {
             return Result.Failure(scope.Error);
