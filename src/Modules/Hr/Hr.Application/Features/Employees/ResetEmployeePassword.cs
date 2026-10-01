@@ -41,7 +41,8 @@ internal sealed class ResetEmployeePasswordValidator : AbstractValidator<ResetEm
 /// not an escalation.
 /// </summary>
 internal sealed class ResetEmployeePasswordHandler(
-    HrDbContext db, UserManager<Employee> userManager, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
+    HrDbContext db, UserManager<Employee> userManager, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider,
+    IEffectivePermissionService permissions)
     : ICommandHandler<ResetEmployeePasswordCommand>
 {
     public async Task<Result> HandleAsync(ResetEmployeePasswordCommand command, CancellationToken ct = default)
@@ -57,6 +58,13 @@ internal sealed class ResetEmployeePasswordHandler(
         if (employee is null)
         {
             return Result.Failure(EmployeeErrors.NotFound);
+        }
+
+        // RV1 (HR-H2, N8): G6 - no reset of a more-privileged account (e.g. HR resetting Admin).
+        Result withinActor = await PrivilegeGuard.EnsureTargetWithinActorAsync(permissions, currentUser, employee.Id, ct);
+        if (withinActor.IsFailure)
+        {
+            return withinActor;
         }
 
         Error? complexityError = await PasswordComplexity.ValidateAsync(db, command.NewPassword, ct);

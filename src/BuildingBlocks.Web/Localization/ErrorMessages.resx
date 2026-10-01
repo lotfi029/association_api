@@ -1084,4 +1084,10 @@
   <data name="Finance.ReportFormatInvalid" xml:space="preserve">
     <value>صيغة التقرير يجب أن تكون json أو csv.</value>
   </data>
+  <data name="Employee.CannotManageMorePrivileged" xml:space="preserve">
+    <value>هذا الموظف يملك صلاحيات لا تملكها؛ اطلب ذلك من مسؤول النظام.</value>
+  </data>
+  <data name="Employee.AlreadyHasAccess" xml:space="preserve">
+    <value>هذا الموظف لديه صلاحية دخول بالفعل؛ استخدم إعادة تعيين كلمة المرور بدلًا من ذلك.</value>
+  </data>
 </root>

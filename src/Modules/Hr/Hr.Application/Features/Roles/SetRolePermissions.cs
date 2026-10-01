@@ -2,6 +2,7 @@ using BuildingBlocks;
 using BuildingBlocks.Access;
 using BuildingBlocks.Messaging;
 using FluentValidation;
+using Hr.Application.Features.Employees;
 using Hr.Contracts;
 using Hr.Contracts.Roles;
 using Hr.Domain.Errors;
@@ -41,7 +42,8 @@ internal sealed class SetRolePermissionsHandler(
     RoleManager<AppRole> roleManager,
     IPermissionRegistry registry,
     ICurrentUser currentUser,
-    TimeProvider timeProvider) : ICommandHandler<SetRolePermissionsCommand>
+    TimeProvider timeProvider,
+    UserManager<Employee> userManager) : ICommandHandler<SetRolePermissionsCommand>
 {
     public async Task<Result> HandleAsync(SetRolePermissionsCommand command, CancellationToken ct = default)
     {
@@ -66,6 +68,7 @@ internal sealed class SetRolePermissionsHandler(
             .ToListAsync(ct);
 
         string[] added = [.. proposed.Except(current)];
+        string[] removed = [.. current.Except(proposed)];
 
         var actorId = Guid.Parse(currentUser.UserId!);
         bool actorCanAssignPermissions = currentUser.HasPermission(IdentityPermissions.Roles.AssignPermissions);
@@ -98,7 +101,7 @@ internal sealed class SetRolePermissionsHandler(
         if (currentlyGrantsIt && !proposed.Contains(IdentityPermissions.Roles.AssignPermissions))
         {
             bool stillHeld = await AccessRails.WouldRemainHeldAfterRoleChangeAsync(
-                db, IdentityPermissions.Roles.AssignPermissions, command.RoleId, proposed, timeProvider, ct);
+                db, IdentityPermissions.Roles.AssignPermissions, registry, command.RoleId, proposed, timeProvider, ct);
             if (!stillHeld)
             {
                 return Result.Failure(RoleErrors.LastAssignPermissionsHolder);
@@ -122,6 +125,21 @@ internal sealed class SetRolePermissionsHandler(
             ClaimType = PermissionClaim.Type,
             ClaimValue = p,
         }));
+
+        // RV1 (HR-M3, N6): the role lost permissions - end every member's live tokens now. A pure
+        // addition never bumps, so editing a role never signs the organisation out for a grant. When
+        // the actor is a member, their own session ends too - expected.
+        if (removed.Length > 0)
+        {
+            foreach (Employee member in await userManager.GetUsersInRoleAsync(role.Name!))
+            {
+                Result bumped = await SecurityStampBump.BumpAsync(userManager, member);
+                if (bumped.IsFailure)
+                {
+                    return bumped;
+                }
+            }
+        }
 
         await db.SaveChangesAsync(ct);
         return Result.Success();

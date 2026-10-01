@@ -52,6 +52,33 @@ internal static class PermissionEvaluator
         return new PermissionSet(userId, granted, stamp, validUntil);
     }
 
+    /// <summary>RV1 (HR-M2): true when denying <paramref name="denies"/> removes <paramref
+    /// name="permission"/> - directly, or through <see cref="ExpandDenials"/> (denying
+    /// <c>Identity.Roles.View</c> also removes <c>Identity.Roles.AssignPermissions</c>, which implies
+    /// it). G1 must run on this, never on an exact string match.</summary>
+    public static bool DenialRemoves(IEnumerable<string> denies, string permission, IPermissionRegistry registry) =>
+        ExpandDenials(new HashSet<string>(denies, StringComparer.Ordinal), registry).Contains(permission);
+
+    /// <summary>RV1 (HR-M2): every permission whose live deny removes <paramref name="permission"/> -
+    /// the permission itself plus the chain it implies (fixed point), the inverse view of
+    /// <see cref="ExpandDenials"/>.</summary>
+    public static IReadOnlyList<string> DenialsThatRemove(string permission, IPermissionRegistry registry)
+    {
+        var chain = new List<string> { permission };
+        for (int i = 0; i < chain.Count; i++)
+        {
+            foreach (string implied in registry.ImplicationsOf(chain[i]))
+            {
+                if (!chain.Contains(implied, StringComparer.Ordinal))
+                {
+                    chain.Add(implied);
+                }
+            }
+        }
+
+        return chain;
+    }
+
     /// <summary>Every permission whose own implication chain reaches a denied one, plus the
     /// denials themselves. Transitive: if C implies B and B implies A, denying A denies B and C.</summary>
     private static HashSet<string> ExpandDenials(HashSet<string> denied, IPermissionRegistry registry)

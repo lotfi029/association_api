@@ -1,4 +1,5 @@
 using BuildingBlocks;
+using BuildingBlocks.Access;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Hr.Contracts;
@@ -18,7 +19,7 @@ internal sealed class ChangeEmployeeStatusValidator : AbstractValidator<ChangeEm
     public ChangeEmployeeStatusValidator()
     {
         RuleFor(c => c.Id).NotEmpty();
-        RuleFor(c => c.NewStatus).Must(s => Enum.TryParse<EmploymentStatus>(s, out _))
+        RuleFor(c => c.NewStatus).Must(s => EnumInput.TryParseDefined<EmploymentStatus>(s, out _))
             .WithMessage("NewStatus must be a valid employment status.");
     }
 }
@@ -49,7 +50,8 @@ internal sealed class ChangeEmployeeStatusValidator : AbstractValidator<ChangeEm
 /// </para>
 /// </summary>
 internal sealed class ChangeEmployeeStatusHandler(
-    HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext, IDomainEventQueue eventQueue, TimeProvider timeProvider)
+    HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext, IDomainEventQueue eventQueue, TimeProvider timeProvider,
+    IPermissionRegistry registry)
     : ICommandHandler<ChangeEmployeeStatusCommand>
 {
     public async Task<Result> HandleAsync(ChangeEmployeeStatusCommand command, CancellationToken ct = default)
@@ -72,12 +74,12 @@ internal sealed class ChangeEmployeeStatusHandler(
             return Result.Failure(EmployeeErrors.NotFound);
         }
 
-        EmploymentStatus newStatus = Enum.Parse<EmploymentStatus>(command.NewStatus);
+        _ = EnumInput.TryParseDefined(command.NewStatus, out EmploymentStatus newStatus); // RV1 (HR-M4): the validator already rejected an undefined value
 
         if (newStatus != EmploymentStatus.Active)
         {
             bool stillHeld = await AccessRails.WouldRemainHeldWithoutEmployeeAsync(
-                db, IdentityPermissions.Roles.AssignPermissions, command.Id, timeProvider, ct);
+                db, IdentityPermissions.Roles.AssignPermissions, registry, command.Id, timeProvider, ct);
             if (!stillHeld)
             {
                 return Result.Failure(EmployeeErrors.LastAssignPermissionsHolder);

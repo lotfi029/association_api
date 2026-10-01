@@ -10879,3 +10879,59 @@ RV0 summary:
 - 1 already fixed only on an unmerged branch (KIT-L5, done in RV4);
 - 1 not reproducible (X-L7);
 - every other finding confirmed.
+
+## RV1 — HR privilege and scope (run locally on api-review-fixes)
+
+Findings HR-H1, H2, H3, M1, M2, M3 and M4, all Confirmed in RV0. Mode LOCAL. API on `:5280`, database `ams_modular`.
+
+Baseline before any RV1 change (master code): full suite **178/178** (fixture `MUQ20KUV`, 727 s).
+
+### Finding → fix → proof
+
+| Finding | Fix | Proof (`rv1`) |
+|---|---|---|
+| **HR-H1** HR can make anyone Admin | `PrivilegeGuard.EnsureRoleWithinActorAsync` in `AssignRole` and `RemoveRole`: the Admin system role needs `Identity.Roles.AssignPermissions`; any other role needs all its permissions to be held by the actor. `EnsureTargetWithinActorAsync` checks the target as well (N8). | **1:** HR → assign Admin gives **403 `Role.CannotGrantBeyondOwnPermissions`** and the target holds no Admin. HR → assign Manager gives **204**. |
+| **HR-H2** HR resets Admin's password; re-grant replaces a password | `EnsureTargetWithinActorAsync` in `ResetEmployeePassword` and both grant handlers. A grant on an account that already has access gives **409 `Employee.AlreadyHasAccess`**, checked before any password write. | **2:** HR → reset the real Admin gives **403 `Employee.CannotManageMorePrivileged`**. Grant and grant-with-generated-password on Admin give **409 `Employee.AlreadyHasAccess`**. Admin's password hash is unchanged. A fresh **Storekeeper** gives 403 (N8: not only Admin). HR resets a plain Employee+Manager: **204**, and `MustChangePassword` = t. |
+| **HR-H3** any Employee cancels a colleague's approved leave | `CancelLeave`'s cancel-other branch needs `HR.Leaves.Approve` (permission and `ApplyScope` key); failing either gives 404. `EmployeeContext.IsScopeLimitedFor` (N7): granting roles minus `Employee` must be empty or `{Manager}`, with no direct override grant. | **3:** a colleague (Employee role, same department) gives **404 `Leave.NotFound`**, and the request stays Approved. A manager of **another** department (`{Manager, Employee}`, org-wide before N7) gives **404**. The owner's own manager gives **204**. HR (org-wide) gives **204**. |
+| **HR-M2** implied deny defeats G1 | `PermissionEvaluator.DenialRemoves`: the G1 trigger in `DenyOverride` and `ApplyOverrideBatch` uses deny expansion. `PermissionEvaluator.DenialsThatRemove` is applied in `AccessRails` (live denies of `Identity.Roles.View` count). Every `AccessRails` method takes the registry. | **4:** every other enabled holder gets a temporary direct deny (1 other holder in this DB), reset in `finally`. HR denies `Identity.Roles.View` on the real Admin: **409 `Permission.LastAssignPermissionsHolder`**, no deny row written. The batch path gives the same **409**. Legit: a deny with holders left gives **204**, then is reset. |
+| **HR-M3** revocation keeps live tokens | `SecurityStampBump`, only when rights are removed (N6): RemoveRole, SetRolePermissions with a removed set (all members), Deny, Reset of a live grant, a Batch that denies or resets a live grant. | **5:** token 200; assign HR (an addition) → the same token is still **200**; remove HR → **401**. A fresh token, then a deny → **401**. |
+| **HR-M4** `kind:"99"` skips every leave rule | `EnumInput.TryParseDefined` in `RequestLeave`, `CreateLeaveForEmployee`, `GetLeaves`, `GetEmployees`, `ChangeEmployeeStatus`, plus CHECKs `ck_leave_requests_kind` (1,2,3) and `ck_leave_requests_status` (1-4). | **6:** create-for-employee and self request with `"99"` both give **400**. Both CHECKs are present in `pg_constraint`. A valid `UnpaidVacation` gives **201**. |
+| **HR-M1** approve and reject race | `xmin` row version on `LeaveRequest`, so a concurrent loser gets 409. `AdvisoryLock` on `LeaveEmployeeLock.KeyFor(employeeId)` in `ApproveLeave`, before the cap re-check. | **7:** parallel approve (HR) and reject (Admin): **one 204, one 409** (`Leave.NotPending` this run: the reject read after the approve committed). The final status is a single decision, with exactly **one** decision event for the leave on the outbox. |
+
+**N7 re-run:** there are no b1 / b1.1 / SEC-2 kproof runners. The HR scope paths the suite exercises are kw, ks1/ks2 (staff dashboard, `KitchenStaffScope` reads `IsScopeLimitedFor(HR.Employees.View)`, a permission the Employee role doesn't hold) and the finance fund-access users. The full suite stays green, so the behaviour change for HR scope is limited to the `{Employee}` / `{Manager, Employee}` grants N7 targets.
+
+### Gates
+
+- `dotnet build Ams.Modular.slnx -warnaserror`: 0 warnings, 0 errors.
+- `dotnet format --verify-no-changes --include <the 25 changed .cs>`: exit 0.
+- AMS0001/AMS0002: clean, and **no new pragma**. `GetPermissionNamesAsync` reads no watched set.
+- `has-pending-model-changes`: "No changes…" for all 7 contexts.
+- Migration **`RV1LeaveConcurrencyAndChecks`** (Hr):
+  - Two CHECKs.
+  - The scaffolded `AddColumn<uint>("xmin")`/`DropColumn` were removed, following FIX-2 / INV-FIX-5.
+  - The SQL script is just the two `ALTER TABLE … ADD CONSTRAINT` statements.
+  - N10 pre-check: 0 rows of `hr.leave_requests` (21 total) outside `Kind` 1-3 / `Status` 1-4.
+- Resx: `Employee.CannotManageMorePrivileged` and `Employee.AlreadyHasAccess` are in ar and en. `check-resx.mjs Hr` still lists the 53 pre-existing gaps, which RV6 fixes.
+- Full suite (LOCAL, `ams_modular`): **185/185** (fixture `MUQ3JXTV`, 1099 s; the 178 old proofs unchanged, plus `rv1` 7/7). A first full run gave 180/185: `rv1` ran about 14 minutes after the fixture's admin token was issued, past the 15-minute lifetime (401 on 5 cases). `rv1` now refreshes `f.tokens.admin` first; the re-run was green.
+- `fin_balance_check.sql` 0 rows; `fin_sponsorship_check.sql` 0 rows.
+- Secret gate (staged diff, counts of the real values, never printed): AMS_SEED_ADMIN_PASSWORD 0, JwtSettings:Key 0, AMS_ADMIN_PASSWORD 0, the connection-string password 0. The proofs use only generated in-memory passwords (`tempPassword()`); no literal password is committed.
+
+### Decisions taken
+
+- **N8 is applied to role assign and remove as well as reset and grant.** The role must be within the actor's permissions, and so must the target. HR can no longer reset, grant to, or change the roles of a Storekeeper, kitchen or finance user (403 `Employee.CannotManageMorePrivileged`). That has to go through an Admin.
+- **Removing a role the actor couldn't grant reuses `Role.CannotGrantBeyondOwnPermissions`** (403) rather than adding a new code. It is the same rule.
+- **A re-grant gives 409 even when the old password would be kept.** A revoked account (`HasSystemAccess` false) can still be granted again. The kproof `userToken` and `seed-users` already grant only when there is no access.
+- **The approval lock is not taken at create.** Approval re-checks every cap under the lock, and creation leaves a request Pending.
+- **`IsScopeLimitedFor` keeps "not limited" for a permission no role grants** (held only through an override's implication). This is the pre-RV1 behaviour, and N7 is silent on it.
+- **The M2 proof never changes the real Admin on the success path.** It temporarily denies `AssignPermissions` on the other enabled holders (refusing to touch any holder that already carries an override on those permissions), proves the 409, then resets those denies. A safety net in `finally` removes any deny that slipped onto the real Admin.
+- **Proof 7's 409 can be either `Leave.NotPending` or `Concurrency.Conflict`**, depending on timing. Both mean the second decision was refused. The proof asserts one winner and one event.
+- **Stamp failure** (an Identity error on `UpdateSecurityStampAsync`) is `Employee.SecurityStampFailed` (500, `FromException`). It is parameterized, so it gets no resx entry.
+
+### «Deferred» (web follow-ups included)
+
+- **Web:**
+  - Show `Employee.CannotManageMorePrivileged` in Arabic and tell the user to ask an Admin (N8).
+  - Show `Employee.AlreadyHasAccess`.
+  - A re-issued password must use reset, not re-grant. The web's access screen should hide "grant" when `hasSystemAccess` is true.
+- **Web:** a role removal, deny or permission narrowing now signs the affected user out on their next request (401). The web should treat that 401 as "sign in again", which it already does for revoked access.
+- The 53 missing HR resx codes are left for RV6 (HR-M7).

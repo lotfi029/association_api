@@ -15,7 +15,7 @@ internal sealed class CreateLeaveForEmployeeValidator : AbstractValidator<Create
     public CreateLeaveForEmployeeValidator()
     {
         RuleFor(c => c.EmployeeId).NotEmpty();
-        RuleFor(c => c.Kind).Must(k => Enum.TryParse<LeaveKind>(k, out _)).WithMessage("Kind must be a valid leave kind.");
+        RuleFor(c => c.Kind).Must(k => EnumInput.TryParseDefined<LeaveKind>(k, out _)).WithMessage("Kind must be a valid leave kind.");
         RuleFor(c => c.Reason).MaximumLength(1000);
     }
 }
@@ -60,7 +60,7 @@ internal sealed class CreateLeaveForEmployeeHandler(
         }
 
         var actorId = Guid.Parse(currentUser.UserId!);
-        LeaveKind kind = Enum.Parse<LeaveKind>(command.Kind);
+        _ = EnumInput.TryParseDefined(command.Kind, out LeaveKind kind); // RV1 (HR-M4): the validator already rejected an undefined value
         return await LeaveRequestCreation.CreateAsync(
             db, timeProvider, command.EmployeeId, kind, command.StartDate, command.EndDate,
             command.StartTime, command.EndTime, command.Reason, actorId, ct);

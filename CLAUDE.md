@@ -3786,6 +3786,49 @@ Run on branch `finance-fix1`, one commit. Full proofs are in PROGRESS `## FINANC
   per-row `SponsorshipTotalsCalculator` figures (no extra query). `OverdueCount` counts sponsorships with an overdue
   installment (the web tile), not installments.
 
+## API review fixes (RV0-RV6)
+
+**Inputs:**
+- `docs/API-BUSINESS-CODE-REVIEW.md` and `docs/API-REVIEW-DETAILS.md`: the findings;
+- `docs/API-REVIEW-FIX-EXEC-REVIEW.md`: the owner's execution notes N1-N12.
+
+**Where it ran:** branch `api-review-fixes`, from `origin/master` @ `3e8ae30`, one commit per session. Full proofs are in PROGRESS `## RV0` … `## RV6`. Shared proof helpers are in `scripts/kproof/proofs/rvlib.mjs`.
+
+### RV1 corrections (HR privilege and scope)
+
+- **G6 now covers role membership and credentials, not only role-permission edits and override grants** (`Hr.Application/Features/Employees/PrivilegeGuard.cs`).
+  - Assigning or removing a role needs its whole permission set to be within the actor's. The Admin system role needs `Identity.Roles.AssignPermissions` outright.
+  - Resetting a password, granting access, or assigning or removing a role needs the TARGET's effective permissions to be within the actor's.
+  - **N8: this applies to any more-privileged target, not only Admin.** HR can no longer reset a Storekeeper's or a kitchen user's password. The result is 403 `Employee.CannotManageMorePrivileged`.
+  - An actor holding `AssignPermissions` passes every check.
+  - These checks run after the route permission and the scope check (404).
+- **Grant on an account that already has access returns 409 `Employee.AlreadyHasAccess`.** It used to replace the password silently without setting `MustChangePassword`. A new password goes through reset. `GrantAccess`'s documented idempotence (`Employee.cs`) no longer applies at the API.
+- **`IEffectivePermissionService.GetPermissionNamesAsync(employeeId)`** gives another employee's effective set for that check.
+  - The caller must have scope-checked the employee first.
+  - It reads no watched set, so it needs no pragma.
+  - The existing `GetEffectivePermissionsAsync` (own token) is unchanged.
+- **`IsScopeLimitedFor` (N7):** a permission is scope-limited when its granting roles minus `Employee` are empty or exactly `{Manager}`, and the caller has no direct override grant.
+  - The Employee role is not an elevated grant. `{Employee}` and `{Manager, Employee}` used to be org-wide; they are now limited.
+  - A permission no role grants (held only by implication from an override) stays not limited, as before.
+- **Cancelling someone else's leave needs `HR.Leaves.Approve`**, both the permission and the `ApplyScope` key. `HR.Leaves.Cancel` (held by every employee for their own Pending requests) no longer widens it. No Approve gives the same 404 as out of scope.
+- **G1 runs on deny expansion, not an exact string.**
+  - `PermissionEvaluator.DenialRemoves(denies, permission, registry)` decides whether a deny (single or batch) removes `AssignPermissions`.
+  - `AccessRails` subtracts a holder whose live deny on any permission in `PermissionEvaluator.DenialsThatRemove(permission)` removes it. So a deny of `Identity.Roles.View` counts.
+  - Every `AccessRails` method now takes the `IPermissionRegistry`.
+- **N6: the security stamp is bumped only when rights are REMOVED** (`Features/Employees/SecurityStampBump.cs`). That covers:
+  - RemoveRole;
+  - SetRolePermissions with a non-empty removed set (every member);
+  - Deny;
+  - Reset of a live grant;
+  - a Batch that denies, or resets a live grant.
+
+  Additions never bump; they take effect at the next refresh (≤ 15 min). If the actor is a member of an edited role, their own session ends too, which is expected. An employee with a null stamp (never granted access) is skipped, so the B1.1-1 "access not granted" check stays true.
+- **Leave decisions are serialised.**
+  - `LeaveRequest` has an `xmin` row version, so a concurrent loser gets 409.
+  - `ApproveLeave` takes `AdvisoryLock` on `LeaveEmployeeLock.KeyFor(employeeId)` (tag `0x4C56`) after reading the request and before the cap re-check.
+  - Create does not take it: approval re-checks every cap.
+- **Leave `Kind` and `Status` are range-checked** by `EnumInput.TryParseDefined` in every HR validator/handler, and by CHECKs `ck_leave_requests_kind` / `ck_leave_requests_status` (migration `RV1LeaveConcurrencyAndChecks`).
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

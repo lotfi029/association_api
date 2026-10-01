@@ -1,4 +1,5 @@
 using BuildingBlocks;
+using BuildingBlocks.Access;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Hr.Contracts;
@@ -35,7 +36,7 @@ internal sealed class RevokeEmployeeAccessValidator : AbstractValidator<RevokeEm
 /// </summary>
 internal sealed class RevokeEmployeeAccessHandler(
     HrDbContext db, UserManager<Employee> userManager, ICurrentUser currentUser, IEmployeeContext employeeContext,
-    IDomainEventQueue eventQueue, TimeProvider timeProvider)
+    IDomainEventQueue eventQueue, TimeProvider timeProvider, IPermissionRegistry registry)
     : ICommandHandler<RevokeEmployeeAccessCommand>
 {
     public async Task<Result> HandleAsync(RevokeEmployeeAccessCommand command, CancellationToken ct = default)
@@ -59,7 +60,7 @@ internal sealed class RevokeEmployeeAccessHandler(
         }
 
         bool stillHeld = await AccessRails.WouldRemainHeldWithoutEmployeeAsync(
-            db, IdentityPermissions.Roles.AssignPermissions, command.EmployeeId, timeProvider, ct);
+            db, IdentityPermissions.Roles.AssignPermissions, registry, command.EmployeeId, timeProvider, ct);
         if (!stillHeld)
         {
             return Result.Failure(EmployeeErrors.LastAssignPermissionsHolder);

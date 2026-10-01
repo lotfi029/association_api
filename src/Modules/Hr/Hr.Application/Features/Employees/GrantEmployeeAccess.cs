@@ -38,7 +38,8 @@ internal sealed class GrantEmployeeAccessValidator : AbstractValidator<GrantEmpl
 /// not an escalation regardless.
 /// </summary>
 internal sealed class GrantEmployeeAccessHandler(
-    HrDbContext db, UserManager<Employee> userManager, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
+    HrDbContext db, UserManager<Employee> userManager, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider,
+    IEffectivePermissionService permissions)
     : ICommandHandler<GrantEmployeeAccessCommand>
 {
     public async Task<Result> HandleAsync(GrantEmployeeAccessCommand command, CancellationToken ct = default)
@@ -54,6 +55,20 @@ internal sealed class GrantEmployeeAccessHandler(
         if (employee is null)
         {
             return Result.Failure(EmployeeErrors.NotFound);
+        }
+
+        // RV1 (HR-H2): a grant over an existing login used to replace its password silently, with no
+        // MustChangePassword - a reset that skipped the reset permission. A new password goes through
+        // reset. Then G6 (N8): no granting a login to a more-privileged account.
+        if (employee.HasSystemAccess)
+        {
+            return Result.Failure(EmployeeErrors.AlreadyHasAccess);
+        }
+
+        Result withinActor = await PrivilegeGuard.EnsureTargetWithinActorAsync(permissions, currentUser, employee.Id, ct);
+        if (withinActor.IsFailure)
+        {
+            return withinActor;
         }
 
         Result setPassword = await SetInitialPasswordAsync(db, userManager, employee, command.InitialPassword, ct);
@@ -106,7 +121,8 @@ internal sealed class GrantEmployeeAccessWithGeneratedPasswordValidator : Abstra
 }
 
 internal sealed class GrantEmployeeAccessWithGeneratedPasswordHandler(
-    HrDbContext db, UserManager<Employee> userManager, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
+    HrDbContext db, UserManager<Employee> userManager, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider,
+    IEffectivePermissionService permissions)
     : ICommandHandler<GrantEmployeeAccessWithGeneratedPasswordCommand, string>
 {
     public async Task<Result<string>> HandleAsync(GrantEmployeeAccessWithGeneratedPasswordCommand command, CancellationToken ct = default)
@@ -122,6 +138,18 @@ internal sealed class GrantEmployeeAccessWithGeneratedPasswordHandler(
         if (employee is null)
         {
             return Result.Failure<string>(EmployeeErrors.NotFound);
+        }
+
+        // RV1 (HR-H2): see GrantEmployeeAccessHandler - no re-grant, and G6 (N8).
+        if (employee.HasSystemAccess)
+        {
+            return Result.Failure<string>(EmployeeErrors.AlreadyHasAccess);
+        }
+
+        Result withinActor = await PrivilegeGuard.EnsureTargetWithinActorAsync(permissions, currentUser, employee.Id, ct);
+        if (withinActor.IsFailure)
+        {
+            return Result.Failure<string>(withinActor.Error);
         }
 
         if (string.IsNullOrWhiteSpace(employee.Email))

@@ -17,7 +17,7 @@ internal sealed class GetEmployeesValidator : AbstractValidator<GetEmployeesQuer
     {
         RuleFor(q => q.Page).GreaterThanOrEqualTo(0);
         RuleFor(q => q.PageSize).InclusiveBetween(1, 200);
-        RuleFor(q => q.Status).Must(s => s is null || Enum.TryParse<EmploymentStatus>(s, out _))
+        RuleFor(q => q.Status).Must(s => s is null || EnumInput.TryParseDefined<EmploymentStatus>(s, out _))
             .WithMessage("Status must be a valid employment status.");
     }
 }
@@ -56,7 +56,7 @@ internal sealed class GetEmployeesHandler(HrDbContext db, ICurrentUser currentUs
             scoped = scoped.Where(e => e.JobTitleId == jobTitleId);
         }
 
-        if (query.Status is not null && Enum.TryParse(query.Status, out EmploymentStatus status))
+        if (query.Status is not null && EnumInput.TryParseDefined(query.Status, out EmploymentStatus status))
         {
             scoped = scoped.Where(e => e.EmploymentStatus == status);
         }

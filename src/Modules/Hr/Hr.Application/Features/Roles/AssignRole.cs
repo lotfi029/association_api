@@ -1,6 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
+using Hr.Application.Features.Employees;
 using Hr.Contracts;
 using Hr.Contracts.Roles;
 using Hr.Domain.Errors;
@@ -28,7 +29,7 @@ internal sealed class AssignRoleValidator : AbstractValidator<AssignRoleCommand>
 /// the scope check runs.</summary>
 internal sealed class AssignRoleHandler(
     HrDbContext db, UserManager<Employee> userManager, RoleManager<AppRole> roleManager,
-    ICurrentUser currentUser, IEmployeeContext employeeContext)
+    ICurrentUser currentUser, IEmployeeContext employeeContext, IEffectivePermissionService permissions)
     : ICommandHandler<AssignRoleCommand>
 {
     public async Task<Result> HandleAsync(AssignRoleCommand command, CancellationToken ct = default)
@@ -60,6 +61,19 @@ internal sealed class AssignRoleHandler(
         if (role is null)
         {
             return Result.Failure(RoleErrors.NotFound);
+        }
+
+        // RV1 (HR-H1, N8): G6 for role membership - the role must be within the actor's own
+        // permissions (Admin needs Identity.Roles.AssignPermissions outright), and so must the target.
+        Result withinActor = await PrivilegeGuard.EnsureRoleWithinActorAsync(db, currentUser, role, ct);
+        if (withinActor.IsSuccess)
+        {
+            withinActor = await PrivilegeGuard.EnsureTargetWithinActorAsync(permissions, currentUser, employee.Id, ct);
+        }
+
+        if (withinActor.IsFailure)
+        {
+            return withinActor;
         }
 
         if (await userManager.IsInRoleAsync(employee, role.Name!))
