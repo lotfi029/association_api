@@ -10779,3 +10779,103 @@ Latin checks: (a) `/\b(Income|Expense|Approved|Draft|True|False)\b/` on the whol
   outside this change (the two parameterized Kitchen codes are excluded by design).
 
 CSV-1: done on `csv-and-totals`; draft PR into `master`.
+
+## RV0 — re-verify the API review findings (run locally on api-review-fixes)
+
+**Inputs:**
+- `docs/API-BUSINESS-CODE-REVIEW.md` and `docs/API-REVIEW-DETAILS.md`: the static review of `3e8ae30`, made from a partial snapshot;
+- the execution notes `docs/API-REVIEW-FIX-EXEC-REVIEW.md` (N1-N12).
+
+**Branch:** `api-review-fixes`, from `origin/master` @ `3e8ae30`. The local `master` ref was stale (`2a48074`), so it wasn't used.
+
+**Mode:** LOCAL (Windows, `ams-modular-postgres`).
+
+**`api-polish` (`caec493`) is not merged into master.** `git branch -r --contains caec493` returns only `origin/api-polish`.
+
+Every finding was opened in the cited code on `3e8ae30`, in three read-only passes:
+- HR;
+- Inventory, Suppliers and Beneficiaries, plus cross-cutting;
+- Kitchen and Finance.
+
+Paths are under `src/Modules/` unless they start with `src/`.
+
+| ID | Status | Evidence (current code) |
+|---|---|---|
+| HR-H1 | Confirmed | `Hr.Application/Features/Roles/AssignRole.cs:36-70` runs a self check, scope, `IsInRoleAsync` and `AddToRoleAsync`, with no G6 and no Admin guard. `RemoveRole.cs` checks only self, scope and last holder. |
+| HR-H2 | Confirmed | `Employees/ResetEmployeePassword.cs:49-89` and `GrantEmployeeAccess.cs:138-164,206-239` check scope only. A re-grant replaces the password, and `Employee.GrantAccess` (`Employee.cs:350-361`) returns early without setting `MustChangePassword`. |
+| HR-H3 | Confirmed | `Leaves/CancelLeave.cs:72-74` scopes on `HR.Leaves.Cancel`, but `EmployeeContext.cs:57-59` treats it as limited only for exactly `{Manager}`. The Employee role holds `Leaves.Cancel` (`RoleClaimSeeder.cs:67`), so the scope becomes org-wide. |
+| HR-M1 | Confirmed | `LeaveRequestConfiguration.cs` has no `xmin`, and Approve, Reject and Cancel load and save without a lock. |
+| HR-M2 | Confirmed | `DenyOverride.cs:56`, `ApplyOverrideBatch.cs:~86-92` and `AccessRails.cs:318-322` compare the exact string, but `AssignPermissions` is `ImpliedBy` `Identity.Roles.View`. |
+| HR-M3 | Confirmed | No handler in `Roles/*` or `Permissions/*` calls `UpdateSecurityStampAsync`. |
+| HR-M4 | Confirmed | Bare `Enum.TryParse` in `RequestLeave.cs:20`, `CreateLeaveForEmployee.cs:18`, `GetLeaves.cs:28-61`, `GetEmployees.cs:20,59` and `ChangeEmployeeStatus.cs:21`. No range CHECK on `Kind` or `Status`. |
+| HR-M5 | Confirmed | `HrModule.cs:49` sets `RequireUniqueEmail=false`, `EmailIndex` is not unique, and `Login.cs:66` uses `FindByEmailAsync` (`SingleOrDefault`). |
+| HR-M6 | Confirmed | `CreateEmployee.cs` and `UpdateEmployee.cs` never check JobTitle, Department or ContractType. `src/Api/GlobalExceptionHandler.cs:46,73` turns 23503 into a 500. |
+| HR-M7 | Confirmed | `check-resx.mjs Hr`: 53 fixed-text codes are missing in ar and en; 9 parameterized codes are exempt. |
+| HR-L1 | Confirmed | `Hr.Contracts/Events/` contains only `LeaveEvents.cs`. |
+| HR-L2 | Confirmed | `ExplainPermission.cs:60-78` and `GetPermissionMap.cs:71-96` don't expand denies or implications. |
+| HR-L3 | Confirmed | `AssignDepartmentManager.cs:16,37`: `ManagerId` is unvalidated and has no FK. |
+| HR-L4 | Confirmed | The leave validators have no date bounds, and `Days` (`numeric(5,1)`) overflows with 22003. |
+| HR-L5 | Confirmed | `Seeding/AdminSeeder.cs:37-81` ignores the `AddToRoleAsync` result, returns early, and uses `DateTime.UtcNow`. |
+| HR-L6 | Confirmed | `CreateEmployee.cs:54` and `UpdateEmployeeIdentity.cs:65` use the UTC date; `JwtProvider.cs:28` uses `DateTimeOffset.UtcNow`. |
+| HR-L7 | Confirmed | `Login.cs:90`: a null `PasswordHash` fails without the PBKDF2 work. |
+| HR-L8 | Confirmed | `GetEmployees.cs:40-46,77`: `%search%` is unescaped and there is no `ThenBy(Id)`. |
+| HR-L9 | Same as X-M4 | — |
+| HR-L10 | Confirmed | `CreateEmployee.cs:55,65-68` discards the parsed DOB. |
+| INV-F1 | Confirmed | `Distribution/CancelDistribution.cs:47-63` reverses without checking for returns. `Returns/ConfirmReturn.cs:131-153` locks the source but never reads its status, and the cap is beneficiary-wide. |
+| INV-F2 | Confirmed | `Products/UpdateProduct.cs:51`, `Units/UpdateUnitOfMeasure.cs:88`. |
+| INV-F3 | Confirmed | In `Inventory.Infrastructure/Access/WarehouseScopeGuard.cs:135-160`, a main warehouse passes on the keeper/OperateAll side without re-checking the inventory permission. The endpoints use `RequireAnyPermission(Inventory.X, Kitchen.Store.Operate)`. |
+| INV-F4 | Confirmed | `ConfirmDistribution.cs:139,161,234` consider only lines where `NeedId is not null`. |
+| INV-F5 | Confirmed | No `AllowsFractions` check in `TransferItems.cs`, `ReceiveTransfer.cs`, `ReturnItems.cs`, `AdjustmentItems.cs`, or `PurchaseOrders.cs` (add/update line). |
+| INV-F6 | Confirmed | `CancelDistribution.cs:47` and `CancelReturn.cs:233` cancel Confirmed only, and there is no adjustment cancel. `WarehouseKitchenLink.IsLockedAsync` counts those Drafts. |
+| INV-F7 | Confirmed | Bare arrays: distributions, beneficiary history, receipts, transfers, adjustments, returns, kitchen issues, kitchen return receipts, POs, products, beneficiaries and suppliers. The batch trace is unpaged. |
+| INV-F8 | Confirmed | `CancelDistribution.cs:35` is a plain read. |
+| INV-F9 | Confirmed | `Beneficiaries.Application/Features/CreateNeed.cs:59` takes no lock; `UpdateNeed.cs:32` locks only the need. |
+| INV-F10 | **Already fixed** (`11655f9`, FIX-3 C1) | `GetDistributionSources.cs:44-48,127-130` filters `ExpiryDate >= today`. |
+| INV-F11 | Confirmed | `Suppliers.Application/Features/SetPreferredSupplier.cs:31-47` has no `IsActive` check. |
+| INV-F12 | Confirmed | Five interpolated codes (`DistributionErrors.cs:35,86`, `KitchenIssueErrors.cs:42`, `AdjustmentErrors.cs:22,42`) have no resx entry. |
+| INV-F13 | Confirmed | `CancelPurchaseOrderHandler` in `Purchasing/PurchaseOrders.cs` uses `StockReceipts.ApplyWarehouseScope(...)`. |
+| INV-F14 | Confirmed | `RemoveWarehouseKeeper.cs:39` hard-deletes; `CreateBeneficiary.cs:47` and `UpdateBeneficiary.cs:49` store `""`; `GetBeneficiaries.cs:23` is unescaped; `CreateTransfer.cs:37-39` returns 404 for the same warehouse. |
+| KIT-M1 | Confirmed | `Production/ProduceProductionOrder.cs:102-118` uses gross stock; `ConfirmMaterialWriteOff.cs:56-68` and `ConfirmMaterialReturn.cs:56-68` use gross stock and take no readiness lock. |
+| KIT-M2 | Confirmed | `UpdateProductionOrderLineQuantity.cs:50-57` takes no lock, does no refresh, and has no Ready check. |
+| KIT-M3 | Confirmed | Eight lists return bare arrays: orders, requests, meal distributions, material returns, write-offs, meal waste, deliveries and plans. |
+| KIT-L1 | Confirmed | `Kitchens/SetKitchenActive.cs:30-33`. |
+| KIT-L2 | Confirmed | `Seasons/CloseSeason.cs:82-96` takes no lock before the check. |
+| KIT-L3 | Confirmed | Six quantity validators and `SeasonSponsors.cs:49,111` have no `PrecisionScale`; `KitchenStockEngine.cs:27-30` throws on ≤ 0. |
+| KIT-L4 | Confirmed | `MaterialsIssuedToKitchenHandler.cs:94` uses `FirstOrDefault`, and `AddMaterialRequestLine` has no duplicate check. |
+| KIT-L5 | **Already fixed only on `api-polish`** (`caec493`, not merged) | Master's resx has no `MealBatch.NotFound`, so RV4 adds it byte-identical to `caec493` (N1). |
+| KIT-L6 | Confirmed | `Planning/ApproveProductionPlan.cs` has no line check. |
+| KIT-L7 | Confirmed | `GenerateProductionOrders.cs:70-80` creates Draft orders, and `ProductionOrder.cs:84` has `CanProduce => Draft or Ready`. |
+| KIT-L8 | Confirmed | `Kitchens/RemoveKitchenStaff.cs` calls `Remove(staff)`, and `KitchenStaff` has no `IsActive`. |
+| FIN-F1 | Confirmed | `Reconciliations/ReconciliationWorkflow.cs:156-175` writes no `ReconciliationItem` for the adjustment. |
+| FIN-F2 | Confirmed | `Accounts/UpdateAccount.cs:83-123` takes no lock and doesn't check for an approved reconciliation. |
+| FIN-F3 | Confirmed | `ReconciliationWorkflow.cs:133-137` compares only `SubmittedBy ?? PreparedBy`. |
+| FIN-F4 | Confirmed | `Reports/OperationalReports.cs:51-67` uses gross `TransferIn` and `Expense` only. |
+| FIN-F5 | Confirmed | `UpdateAccount.cs:59-80` takes no lock before `ChangeFund`. |
+| FIN-F6 | Confirmed | `OperationalReports.cs:114-119,150-166` are unpaged, and `GetReconciliations.cs:115` has `Take(2000)`. |
+| X-H1 | Confirmed | In `src/BuildingBlocks/Outbox/OutboxProcessor.cs:131-133`, resolve and deserialize run outside the `try`, and the loop has no per-message catch. |
+| X-M1 | Confirmed | The pending query reloads every unprocessed row, and `Attempts` is never read. |
+| X-M2 | Confirmed | `DomainEventDispatcher.cs:28,95-98` logs a warning and returns. |
+| X-M3 | Confirmed | `SetPreferredSupplier.cs:42-44` uses `ExecuteUpdateAsync`; `KitchenRoleSeeder.cs:110` uses `ExecuteDeleteAsync`. |
+| X-M4 | Confirmed | `src/Api/DI.cs:121-133` has a single `HrAuth` policy, 10/min per `RemoteIpAddress`, shared by login, refresh, change-password and revoke. There is no `UseForwardedHeaders`. |
+| X-L1 | Confirmed | `Distribution/DistributionProof.cs:18-25,73-80` checks the extension only. |
+| X-L2 | Confirmed | `src/BuildingBlocks.Web/Files/FileStorage.cs:88-94`. |
+| X-L3 | Confirmed | `FileStorage.cs:52,61,68-73`: nothing sweeps `.tmp` files. |
+| X-L4 | Confirmed | `src/Ams.Analyzers/EndpointPermissionAnalyzer.cs:47-48,128-145`. |
+| X-L5 | Confirmed | `src/Ams.Analyzers/ScopeAnalyzer.cs:203` matches `DbSet` properties only. |
+| X-L6 | Confirmed | `docker-compose.yml:14` binds `"5544:5432"`. |
+| X-L7 | **Not reproducible** | All 23 runners imported by `scripts/kproof/proofs/run.mjs` exist on master; the review's snapshot lacked them. |
+| X-L8 | Confirmed | `src/Api/DI.cs:102` calls `AddHealthChecks()` with no checks. |
+
+### Decisions taken
+
+- **The branch is based on `origin/master`, not the local ref**, which was stale. Its upstream is unset, so a bare `git push` can never target `master`. Every push names `origin api-review-fixes`.
+- **KIT-L5 stays in scope**, because api-polish is unmerged. It is done in RV4, with lines byte-identical to `caec493` at the same resx position (N1), so a later api-polish merge is clean.
+- **`scripts/kproof/check-resx.mjs` is copied byte-identical from `caec493` in this commit.** The prompt's resx gate needs it, it exists only on api-polish, and an identical added file merges cleanly.
+- **The period-lock code is `TransactionErrors.PeriodReconciled`** (`Finance.PeriodReconciled`). There is no `FinanceErrors.PeriodReconciled`. RV5 reuses it and adds no new code (N4).
+- **One suggestion was not followed:** a pass suggested that `CreateEmployee`'s 23505 retry fails on an aborted transaction. CLAUDE.md FIX-1 proved that EF's automatic savepoints make it work, so it is not a finding.
+
+RV0 summary:
+- 1 already fixed (INV-F10);
+- 1 already fixed only on an unmerged branch (KIT-L5, done in RV4);
+- 1 not reproducible (X-L7);
+- every other finding confirmed.
