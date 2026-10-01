@@ -38,9 +38,27 @@ public sealed class OutboxMessage
 
     public void MarkProcessed(DateTimeOffset processedUtc) => ProcessedUtc = processedUtc;
 
-    public void RecordFailure(string error)
+    /// <summary>RV2 (X-M1): when a failed message may be tried again - null until the first failure.
+    /// Retry stays forever (the K0 decision); only WHEN changes. Mapped on <see cref="SharedDbContext"/>
+    /// only (the processor's context); the module contexts ignore it - they only ever insert, where it
+    /// is null - so no module migration is needed.</summary>
+    public DateTimeOffset? NextAttemptUtc { get; private set; }
+
+    public static readonly TimeSpan MaxBackoff = TimeSpan.FromMinutes(15);
+
+    /// <summary>RV2 (X-M1, N11): exponential backoff - 5 s × 2^(attempts − 1), the exponent clamped to
+    /// 8 first, then the delay capped at 15 minutes: 5 s, 10 s, 20 s … 15 min.</summary>
+    public static TimeSpan BackoffAfter(int attempts)
+    {
+        int exponent = Math.Clamp(attempts - 1, 0, 8);
+        var delay = TimeSpan.FromSeconds(5 * (1 << exponent));
+        return delay > MaxBackoff ? MaxBackoff : delay;
+    }
+
+    public void RecordFailure(string error, DateTimeOffset now)
     {
         Attempts++;
         Error = error;
+        NextAttemptUtc = now + BackoffAfter(Attempts);
     }
 }

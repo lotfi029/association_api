@@ -71,13 +71,15 @@ internal sealed class UploadDistributionProofHandler(InventoryDbContext db, IWar
         }
 
         string extension = Path.GetExtension(command.OriginalFileName).ToLowerInvariant();
-        string contentType = extension switch
+
+        // RV2 (X-L1): the one shared magic-byte test (R12) - an .exe renamed .pdf was stored as
+        // application/pdf, since only the client's extension was checked.
+        if (!FileSignatures.Matches(extension, command.Content))
         {
-            ".jpg" or ".jpeg" => "image/jpeg",
-            ".png" => "image/png",
-            ".pdf" => "application/pdf",
-            _ => "application/octet-stream",
-        };
+            return Result.Failure<Guid>(DistributionErrors.ProofContentMismatch);
+        }
+
+        string contentType = FileSignatures.ContentTypeFor(extension);
 
         PendingFileWrite pending = await fileStorage.WriteTempAsync("Inventory", "Distribution", distribution.Id, extension, command.Content, ct);
 

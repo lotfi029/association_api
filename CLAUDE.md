@@ -3829,6 +3829,30 @@ Run on branch `finance-fix1`, one commit. Full proofs are in PROGRESS `## FINANC
   - Create does not take it: approval re-checks every cap.
 - **Leave `Kind` and `Status` are range-checked** by `EnumInput.TryParseDefined` in every HR validator/handler, and by CHECKs `ck_leave_requests_kind` / `ck_leave_requests_status` (migration `RV1LeaveConcurrencyAndChecks`).
 
+### RV2 corrections (platform reliability)
+
+- **The outbox records a poison row instead of stopping on it (X-H1).**
+  - Type resolution and deserialization run inside `ProcessOneAsync`'s `try`.
+  - The sweep catches per message.
+  - **This changes K0's "never rename an event" from "it stalls everything" to "it fails that one row forever":** the rule still stands, the blast radius is smaller.
+  - Operator procedure for such a row: PROGRESS RV2.
+- **Backoff (X-M1):** `OutboxMessage.NextAttemptUtc`, 5 s × 2^min(attempts−1, 8), capped at 15 min. Still retries forever.
+  - The column is mapped on `SharedDbContext` only. The module contexts `Ignore` it, because they only insert, where it is null.
+  - **Keep it that way:** a new outbox column that the modules never write goes on the owner only, or every module needs a migration.
+- **A domain-event cascade still pending after 10 rounds throws (X-M2)**, so the command rolls back. It no longer commits half-done.
+- **Set-based writes on `IAuditable` entities are an enumerated list in `SharedKernel/IAuditable.cs` (X-M3).** A new one goes on that list with its trail, or is rewritten as tracked updates.
+- **Rate limits (X-M4):**
+  - `hr-login` 10/min/IP;
+  - `hr-refresh` 60/min/IP;
+  - `hr-account` (change-password, revoke) 20/min/IP.
+  - `UseForwardedHeaders` trusts loopback plus `ForwardedHeaders:KnownProxies` / `KnownNetworks`, which are empty by default.
+- **Uploads (X-L1/L2/L3):**
+  - every upload goes through `FileSignatures.Matches` (the distribution proof did not);
+  - the storage root has its trailing separator trimmed;
+  - `TempFileSweeper` deletes `*.tmp` files older than 1 h once at startup.
+- **`/health` is liveness, `/health/ready` checks the database (X-L8).** Point a load balancer or deploy check at `/health/ready`.
+- **Proof-runner rule (RV1/RV2):** the fixture's tokens are minted once and expire after 15 minutes. A runner registered late in `run.mjs` calls `rvlib.refreshTokens(f)` first.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

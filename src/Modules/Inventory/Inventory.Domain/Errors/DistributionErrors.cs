@@ -7,6 +7,10 @@ internal static class DistributionErrors
     public static readonly Error NotFound = Error.NotFound("Distribution.NotFound", "Distribution was not found.");
     public static readonly Error ItemNotFound = Error.NotFound("Distribution.ItemNotFound", "Distribution line was not found.");
     public static readonly Error NotDraft = Error.Conflict("Distribution.NotDraft", "This distribution is not a draft; it can no longer be edited.");
+
+    /// <summary>RV2 (X-L1): the proof file's bytes don't match its extension (e.g. an executable renamed .pdf).</summary>
+    public static readonly Error ProofContentMismatch = Error.BadRequest(
+        "Distribution.ProofContentMismatch", "The proof file's content does not match its extension.");
     public static readonly Error NotConfirmed = Error.Conflict("Distribution.NotConfirmed", "This distribution is not confirmed.");
     public static readonly Error NoItems = Error.Conflict("Distribution.NoItems", "A distribution needs at least one line before it can be confirmed.");
 

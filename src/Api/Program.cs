@@ -46,6 +46,9 @@ if (app.Environment.IsDevelopment())
     app.MapScalarApiReference();
 }
 
+// RV2 (X-M4): first, so the rate limiter and logging see the real client IP - but only for a request
+// from a trusted proxy (ForwardedHeadersOptions in DI.cs).
+app.UseForwardedHeaders();
 app.UseExceptionHandler();
 app.UseCors(CorsPolicies.Default);
 app.UseHttpsRedirection();
@@ -65,7 +68,9 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseSerilogRequestLogging();
 
-app.MapHealthChecks("/health");
+// RV2 (X-L8): liveness (no checks run) and readiness (the database check).
+app.MapHealthChecks("/health", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions { Predicate = _ => false });
+app.MapHealthChecks("/health/ready", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") });
 
 // A minimal authenticated "who am I" endpoint - generically useful on its own, and gives a real
 // protected route to assert 401-unauthenticated against before any module exists.

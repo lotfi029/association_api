@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Text;
 using System.Threading.RateLimiting;
 using Api.Authentication;
@@ -11,7 +12,9 @@ using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Files;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Localization;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 
@@ -99,7 +102,8 @@ public static class DI
                 policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod());
         });
 
-        services.AddHealthChecks();
+        // RV2 (X-L8): /health stays liveness only; /health/ready also checks the database.
+        services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
 
         // Arabic first, English second (CLAUDE.md's Arabic-first rule; FR v2 §22). Negotiated from
         // Accept-Language; "ar" when the header is absent or names neither supported culture. The
@@ -114,22 +118,35 @@ public static class DI
             options.ApplyCurrentCultureToResponseHeaders = true;
         });
 
-        // H3: /login, /refresh and /change-password all share RateLimitPolicies.HrAuth - see that
-        // constant's own doc comment for why one policy rather than three. Fixed-window, IP-keyed
-        // (the caller is often anonymous, at /login). QueueLimit 0 - a caller over the limit is
-        // rejected immediately (429), never made to wait.
+        // RV2 (X-M4 / HR-L9): three policies instead of H3's one shared bucket (see RateLimitPolicies).
+        // Fixed-window, keyed on the client IP - Connection.RemoteIpAddress, which UseForwardedHeaders
+        // rewrites only for a request that came through a trusted proxy (below). QueueLimit 0 - a caller
+        // over the limit is rejected immediately (429), never made to wait. No limit is lower than
+        // before: login keeps H3's 10/min; refresh and the account routes get more.
         services.AddRateLimiter(options =>
         {
-            options.AddPolicy(RateLimitPolicies.HrAuth, httpContext =>
-                RateLimitPartition.GetFixedWindowLimiter(
-                    partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                    factory: _ => new FixedWindowRateLimiterOptions
-                    {
-                        PermitLimit = 10,
-                        Window = TimeSpan.FromMinutes(1),
-                        QueueLimit = 0,
-                    }));
+            AddIpPolicy(options, RateLimitPolicies.HrLogin, permitsPerMinute: 10);
+            AddIpPolicy(options, RateLimitPolicies.HrRefresh, permitsPerMinute: 60);
+            AddIpPolicy(options, RateLimitPolicies.HrAccount, permitsPerMinute: 20);
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+        });
+
+        // RV2 (X-M4): behind a reverse proxy every client has the proxy's IP. X-Forwarded-For/-Proto are
+        // honoured ONLY from a trusted proxy: the framework default (loopback) plus whatever
+        // ForwardedHeaders:KnownProxies (IPs) / ForwardedHeaders:KnownNetworks (CIDR) list - never from
+        // anyone else, so a client can't pick its own rate-limit bucket by sending the header.
+        services.Configure<ForwardedHeadersOptions>(options =>
+        {
+            options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+            foreach (string proxy in cfg.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? [])
+            {
+                options.KnownProxies.Add(IPAddress.Parse(proxy));
+            }
+
+            foreach (string network in cfg.GetSection("ForwardedHeaders:KnownNetworks").Get<string[]>() ?? [])
+            {
+                options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
+            }
         });
 
         // Every module's outbox writes land in shared.outbox_messages (each module maps that table
@@ -149,4 +166,15 @@ public static class DI
 
         return services;
     }
+
+    private static void AddIpPolicy(RateLimiterOptions options, string policy, int permitsPerMinute) =>
+        options.AddPolicy(policy, httpContext =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                factory: _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = permitsPerMinute,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                }));
 }

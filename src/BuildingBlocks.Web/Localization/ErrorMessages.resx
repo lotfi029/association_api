@@ -1090,4 +1090,7 @@
   <data name="Employee.AlreadyHasAccess" xml:space="preserve">
     <value>هذا الموظف لديه صلاحية دخول بالفعل؛ استخدم إعادة تعيين كلمة المرور بدلًا من ذلك.</value>
   </data>
+  <data name="Distribution.ProofContentMismatch" xml:space="preserve">
+    <value>محتوى ملف إثبات الاستلام لا يطابق امتداده.</value>
+  </data>
 </root>

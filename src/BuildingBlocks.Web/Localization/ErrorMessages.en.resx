@@ -1078,4 +1078,7 @@
   <data name="Employee.AlreadyHasAccess" xml:space="preserve">
     <value>This employee already has system access; use a password reset instead.</value>
   </data>
+  <data name="Distribution.ProofContentMismatch" xml:space="preserve">
+    <value>The proof file's content does not match its extension.</value>
+  </data>
 </root>

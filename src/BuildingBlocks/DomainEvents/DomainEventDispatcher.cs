@@ -93,8 +93,21 @@ public sealed class DomainEventDispatcher<TContext>(
             }
         }
 
-        logger.LogWarning(
-            "Domain event dispatch exceeded {MaxIterations} iterations; stopping. Likely a cascade cycle.",
+        // The tenth round may itself have been the last one needed.
+        bool stillPending = dbContext.ChangeTracker.Entries<Entity>().Any(e => e.Entity.DomainEvents.Count > 0)
+            || eventQueue.DrainAll().Count > 0;
+        if (!stillPending)
+        {
+            return;
+        }
+
+        // RV2 (X-M2): fail closed. Returning here let both decorators commit a write whose cascade was
+        // only half dispatched (events raised in the last round never ran). Throwing rolls the command's
+        // transaction back (500), and an inbox handler's event is retried by the outbox.
+        logger.LogError(
+            "Domain event dispatch exceeded {MaxIterations} iterations; failing the command. Likely a cascade cycle.",
             MaxIterations);
+        throw new InvalidOperationException(
+            $"Domain event dispatch exceeded {MaxIterations} iterations; the cascade was not completed.");
     }
 }

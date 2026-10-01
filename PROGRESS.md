@@ -10935,3 +10935,50 @@ Baseline before any RV1 change (master code): full suite **178/178** (fixture `M
   - A re-issued password must use reset, not re-grant. The web's access screen should hide "grant" when `hasSystemAccess` is true.
 - **Web:** a role removal, deny or permission narrowing now signs the affected user out on their next request (401). The web should treat that 401 as "sign in again", which it already does for revoked access.
 - The 53 missing HR resx codes are left for RV6 (HR-M7).
+
+## RV2 — platform reliability (run locally on api-review-fixes)
+
+Covers X-H1, X-M1, X-M2, X-M3, X-M4 (= HR-L9), X-L1, X-L2, X-L3 and X-L8. All were Confirmed in RV0.
+
+### Finding → fix → proof
+
+| Finding | Fix | Proof |
+|---|---|---|
+| **X-H1** One poison outbox row stopped every event | `OutboxProcessor.ProcessOneAsync`: type resolution and deserialization moved inside the `try`. A failure is recorded (`RecordFailure`: attempts, error, backoff). The sweep loop catches per message and continues. | **rv2 1:** a row typed `Kproof.Rv2.Unresolvable, Nowhere` is inserted as the oldest pending row (occurred one hour ago). A later real `LeaveApproved` still gets `processed_utc`. The poison row gets `attempts ≥ 1`, error «Unresolvable outbox event type…» and a `next_attempt_utc`, and stays unprocessed (retry forever). |
+| **X-M1** No backoff | `OutboxMessage.NextAttemptUtc` (nullable). `RecordFailure(error, now)` sets `now + min(5 s × 2^min(attempts−1, 8), 15 min)` (N11). The pending query skips rows not yet due. Mapped on `SharedDbContext` only; module contexts `Ignore` it (they only insert, null), so no module snapshot changes. Migration **`RV2OutboxNextAttempt`** (Shared). | **rv2 2:** a nudge before the next attempt is due doesn't retry the row. Attempts went 1 → 2 and the `next_attempt_utc` gap was 11.0 s, against a 10 s backoff after attempt 2: the backoff grows. |
+| **X-M2** A cascade over 10 rounds committed half-done | `DomainEventDispatcher` throws `InvalidOperationException` once 10 rounds still leave events pending (checked, so a cascade that ends exactly on round 10 is fine). The command's transaction rolls back. | Not provoked live: no handler cascades 10 deep. The full suite exercises every real cascade (the status-history and stamp handlers) green. |
+| **X-M3** Set-based writes left no audit row | `SetPreferredSupplier`: tracked loads plus `SetPreferred(false)`, the clear saved first (the partial unique index never sees two preferred rows). The remaining set-based writes on `IAuditable` entities are enumerated with their trail in `SharedKernel/IAuditable.cs`: `MoneyLedgerEngine`'s balance update (the ledger is the trail) and the one-time `Seed.CostingCleanupV1` delete (counts in its marker). | **rv2 3:** link1 preferred, then link2 preferred. Only link2 ends up preferred, and `shared.audit_logs` has a `SupplierProduct` row for link1 with `IsPreferred` → false. |
+| **X-M4 / HR-L9** One 10/min IP bucket for login, refresh, change-password and revoke | `RateLimitPolicies.HrLogin` (10/min/IP, unchanged from H3), `HrRefresh` (60/min/IP) and `HrAccount` (change-password and revoke, 20/min/IP). `UseForwardedHeaders` (X-Forwarded-For/-Proto) trusts only the framework default (loopback) plus `ForwardedHeaders:KnownProxies` (IPs) / `ForwardedHeaders:KnownNetworks` (CIDR), which are empty in config. **Trust list as deployed: loopback only.** | **rv2 6:** wrong-password logins until the 11th-or-earlier returns **429**. A refresh in that same window returns **200**. After waiting 61 s, a login answers **401** (not 429) (N3). No new limit is lower than before: login stays 10/min, which the suite's client already waits out. |
+| **X-L1** Proof upload skipped the magic bytes | `DistributionProof`: `FileSignatures.Matches` before `WriteTempAsync`, giving 400 `Distribution.ProofContentMismatch`. The content type now comes from `FileSignatures.ContentTypeFor`. | **rv2 4:** «MZ…» named `invoice.pdf` returns **400 Distribution.ProofContentMismatch** with no metadata row. A real PNG returns **200** with content type `image/png`. |
+| **X-L2** A trailing-slash root broke storage | `FileStorage.RootFullPath` = `Path.TrimEndingDirectorySeparator(GetFullPath(...))`, shared by the escape check and the sweeper. | Code only; there is no download route to exercise it over HTTP. |
+| **X-L3** `.tmp` files leaked after a crash | `TempFileSweeper` (hosted, once at startup, in the background) deletes `*.tmp` older than 1 hour under the root. Registered by `AddFileStorage`. | **Manual:** a `.tmp` dated 2 h ago and a fresh one were planted under `ams-modular-uploads`, then the API was restarted. The old one was deleted ("Removed 1 stale temporary upload file(s) older than 01:00:00" in the API log); the fresh one stayed. The planted files were then removed. |
+| **X-L8** `/health` was liveness only | `/health` runs no checks (liveness). **`/health/ready`** runs `DatabaseHealthCheck` (`SharedDbContext.Database.CanConnectAsync`). | **rv2 5:** both return **200** with the database up. |
+
+**Operator procedure for a poison outbox row (N2).** Find it: `select id, type, attempts, error, next_attempt_utc from shared.outbox_messages where processed_utc is null and attempts > 0`. If its type can never resolve (a renamed or removed event), mark it handled with `update shared.outbox_messages set processed_utc = now() where id = '<id>'`, keeping `error` as the record. Never delete the row (BR-007). Since X-H1 it no longer blocks other events; the update only stops its retries.
+
+### Gates
+
+- `dotnet build Ams.Modular.slnx -warnaserror`: 0 warnings, 0 errors. RV2 was built and tested on its own, with the RV3-RV5 work stashed.
+- `dotnet format --verify-no-changes --include <changed .cs>`: exit 0.
+- AMS0001/AMS0002 clean, with **no new pragma**. `/health/ready` is mapped in `Program.cs`, where the analyzer doesn't reach; it is anonymous like `/health`.
+- `has-pending-model-changes`: "No changes…" for all 7 contexts.
+- Migration **`RV2OutboxNextAttempt`**: `ALTER TABLE shared.outbox_messages ADD next_attempt_utc timestamptz NULL`. Applied.
+- Resx: `Distribution.ProofContentMismatch` in ar and en.
+- Full suite (LOCAL, `ams_modular`): **191/191** (fixture `MUQ4MN2Z`, 1111 s): the 178 old proofs plus `rv1` 7/7 and `rv2` 6/6.
+- `fin_balance_check.sql` 0 rows; `fin_sponsorship_check.sql` 0 rows.
+- Secret gate (staged diff, counts only): AMS_SEED_ADMIN_PASSWORD 0, JwtSettings:Key 0, AMS_ADMIN_PASSWORD 0, ConnectionStrings:DefaultConnection(password) 0.
+
+### Decisions taken
+
+- **`NextAttemptUtc` is a column on `SharedDbContext` only**, ignored by the six module contexts. Mapping it everywhere would have needed six empty module migrations, which are outside review §3's allowed list.
+- **Backoff, N11:** exponent clamped to 8 first, then capped at 15 min. Retry still runs forever (the K0 decision is unchanged).
+- **Rate limits:** login 10/min/IP (unchanged), refresh 60/min/IP, account 20/min/IP. No per-username partition on login: it would mean reading the body before the limiter, and the per-account Identity lockout already covers one account.
+- **Forwarded headers: loopback plus configured proxies.** The config lists none, so nothing changes until a deployment names its proxy (`ForwardedHeaders:KnownProxies` / `KnownNetworks`).
+- **X-M3 option (a)+(b):** `SetPreferredSupplier` is now tracked (a user-visible change). The two remaining set-based writes are documented next to `IAuditable`, not given hand-written audit rows: `AuditLog.Record` is deliberately internal to BuildingBlocks.
+- **The sweep runs once at startup**, not periodically. A temp file only outlives the request that wrote it when the process dies, and a restart follows.
+
+### «Deferred»
+
+- **Deploy note:** set `ForwardedHeaders:KnownProxies` / `KnownNetworks` to the reverse proxy when production sits behind one. Until then the rate limiter sees the proxy's IP.
+- **Web:** nothing changes in a response shape. A 429 on login no longer spills over to refresh, so the SPA's silent refresh stops failing during a login burst.
+- **Admin note:** the poison-row procedure above, for whoever operates the outbox.
