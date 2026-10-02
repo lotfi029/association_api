@@ -120,7 +120,7 @@ internal static class TransactionApproval
 
         var states = await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext)
             .Where(a => accountIds.Contains(a.Id))
-            .Join(db.Funds, a => a.FundId, f => f.Id, (a, f) => new { a.Id, a.IsActive, FundActive = f.IsActive })
+            .Join(db.Funds, a => a.FundId, f => f.Id, (a, f) => new { a.Id, a.IsActive, a.FundId, FundActive = f.IsActive })
             .ToListAsync(ct);
         if (states.Count != accountIds.Length)
         {
@@ -135,6 +135,17 @@ internal static class TransactionApproval
         if (states.Any(s => !s.FundActive))
         {
             return Result.Failure<FinancialTransaction>(FinanceErrors.FundInactive);
+        }
+
+        // RV5 (FIN-F5): the document copied its fund from the account when it was drafted. An account's fund can
+        // change only while nothing references it (UpdateAccount, now under the account lock), but a draft created
+        // concurrently with that change could still carry the old fund - re-checked here, under the account lock.
+        foreach ((Guid? accountId, Guid? fundId) in new[] { (doc.AccountId, (Guid?)doc.FundId), (doc.FromAccountId, doc.FundId), (doc.ToAccountId, doc.ToFundId) })
+        {
+            if (accountId is Guid a && fundId is Guid expected && states.FirstOrDefault(s => s.Id == a) is { } state && state.FundId != expected)
+            {
+                return Result.Failure<FinancialTransaction>(FinanceErrors.AccountFundChanged);
+            }
         }
 
         // FIN-FIX-1 (C6): a reversal is dated the day it is approved - after the account lock, before the period lock - and

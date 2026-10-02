@@ -7,7 +7,7 @@ public sealed record BeneficiarySummary(
     DateOnly? DateOfBirth, string? Phone, Guid SocialStatusId, Guid CaseTypeId, int? HouseholdSize,
     string? Address, string? Notes, bool IsActive, DateOnly RegisteredOn);
 
-public sealed record GetBeneficiariesQuery(bool IncludeInactive, string? SearchText) : IQuery<IReadOnlyList<BeneficiarySummary>>;
+public sealed record GetBeneficiariesQuery(bool IncludeInactive, string? SearchText, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<BeneficiarySummary>>;
 
 public sealed record GetBeneficiaryQuery(Guid Id) : IQuery<BeneficiarySummary>;
 

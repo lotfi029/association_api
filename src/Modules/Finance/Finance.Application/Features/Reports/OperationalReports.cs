@@ -1,6 +1,8 @@
 using Beneficiaries.Contracts;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Pagination;
+using BuildingBlocks.Validation;
 using Finance.Application.Features.Sponsorships;
 using Finance.Contracts;
 using Finance.Contracts.Reports;
@@ -66,6 +68,20 @@ internal sealed class GetKitchenReportHandler(
                 select new { g.Key.CategoryId, g.Key.KitchenId, g.Key.SeasonId, Amount = -g.Sum(x => x.Amount) })
             .ToListAsync(ct);
 
+        // RV5 (FIN-F4): reversals in the period, attributed through their ORIGINAL document (its type, kitchen and season):
+        // a reversed kitchen expense comes back as ReversalIn, reversed funding goes out as ReversalOut. Before, the report
+        // showed a reversed 5,000 expense as spent and nothing said it had been undone.
+        var reversals = await (
+                from e in ledger
+                where (e.EntryType == LedgerEntryType.ReversalIn || e.EntryType == LedgerEntryType.ReversalOut) && e.Date >= query.From && e.Date <= query.To
+                join r in db.FinancialTransactions on e.TransactionId equals r.Id
+                join o in db.FinancialTransactions on r.ReversesTransactionId equals o.Id
+                where (query.KitchenId == null || o.KitchenId == query.KitchenId) && (query.SeasonId == null || o.SeasonId == query.SeasonId)
+                select new { e.Amount, o.Type, o.IsInterFund })
+            .ToListAsync(ct);
+        decimal expenseReversed = reversals.Where(x => x.Type == TransactionType.Expense).Sum(x => x.Amount);
+        decimal fundingReversed = -reversals.Where(x => x.Type == TransactionType.Transfer && x.IsInterFund).Sum(x => x.Amount);
+
         IQueryable<FinancialTransaction> docs = db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext)
             .Where(t => t.FundId == fund.Id && (query.KitchenId == null || t.KitchenId == query.KitchenId) && (query.SeasonId == null || t.SeasonId == query.SeasonId));
         var drafts = await docs.Where(t => t.IsSystemGenerated && (t.Status == TransactionStatus.Draft || t.Status == TransactionStatus.PendingApproval))
@@ -87,7 +103,7 @@ internal sealed class GetKitchenReportHandler(
                 .OrderByDescending(x => x.Amount).ThenBy(x => x.NameAr)],
             [.. expenses.GroupBy(x => x.SeasonId).Select(g => new KitchenAmount(g.Key, g.Key is Guid s ? seasonNames.GetValueOrDefault(s) : null, g.Sum(x => x.Amount)))
                 .OrderByDescending(x => x.Amount).ThenBy(x => x.NameAr)],
-            drafts?.Count ?? 0, drafts?.Amount ?? 0m, review, balance));
+            drafts?.Count ?? 0, drafts?.Amount ?? 0m, review, balance, expenseReversed, fundingReversed));
     }
 }
 
@@ -127,8 +143,9 @@ internal sealed class GetSponsorshipReportHandler(
             "beneficiary" => summaries.GroupBy(s => (s.BeneficiaryId, s.BeneficiaryNameAr)),
             _ => summaries.GroupBy(s => (s.Id, $"{s.Number} - {s.SponsorNameAr} / {s.BeneficiaryNameAr}")),
         };
-        List<SponsorshipReportRow> result = [.. groups.Select(g => Row(g.Key.Id, g.Key.Name, [.. g])).OrderBy(r => r.NameAr)];
-        return Result.Success(new SponsorshipReport(groupBy, Row(Guid.Empty, "الإجمالي", summaries), result));
+        List<SponsorshipReportRow> result = [.. groups.Select(g => Row(g.Key.Id, g.Key.Name, [.. g])).OrderBy(r => r.NameAr).ThenBy(r => r.Id)];
+        // RV6 (FIN-F6): the total row covers every group; only the rows are paged (optional - absent means all).
+        return Result.Success(new SponsorshipReport(groupBy, Row(Guid.Empty, "الإجمالي", summaries), result.ToPagedList(query.Page, query.PageSize)));
     }
 
     private static SponsorshipReportRow Row(Guid id, string name, IReadOnlyCollection<SponsorshipSummary> members)
@@ -198,7 +215,8 @@ internal sealed class GetOverdueAgingHandler(
             .OrderByDescending(r => r.DaysOverdue).ThenBy(r => r.SponsorshipNumber).ThenBy(r => r.SeqNo)];
         List<AgingBucket> buckets = [.. new[] { "1-30", "31-60", "61-90", "90+" }.Select(b =>
             new AgingBucket(b, rows.Count(r => r.Bucket == b), rows.Where(r => r.Bucket == b).Sum(r => r.Outstanding)))];
-        return Result.Success(new OverdueAgingReport(today, buckets, rows.Count, rows.Sum(r => r.Outstanding), rows));
+        // RV6 (FIN-F6): buckets, count and amount cover every overdue installment; only the rows are paged (optional).
+        return Result.Success(new OverdueAgingReport(today, buckets, rows.Count, rows.Sum(r => r.Outstanding), rows.ToPagedList(query.Page, query.PageSize)));
     }
 }
 
@@ -315,4 +333,16 @@ internal sealed class GetFinanceDashboardHandler(FinanceDbContext db, IFundConte
             [.. accounts.Where(a => a.IsActive && (a.LastReconciled ?? a.OpeningDate) < staleBefore)
                 .Select(a => new StaleAccount(a.Id, a.Number, a.NameAr, a.Type.ToString(), a.LastReconciled))]));
     }
+}
+
+/// <summary>RV6 (FIN-F6, review decision 5): optional page/pageSize on the report rows - absent means every row.</summary>
+internal sealed class GetSponsorshipReportPagingValidator : AbstractValidator<GetSponsorshipReportQuery>
+{
+    public GetSponsorshipReportPagingValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
+}
+
+/// <summary>RV6 (FIN-F6, review decision 5): optional page/pageSize on the aging rows - absent means every row.</summary>
+internal sealed class GetOverdueAgingPagingValidator : AbstractValidator<GetOverdueAgingQuery>
+{
+    public GetOverdueAgingPagingValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
 }

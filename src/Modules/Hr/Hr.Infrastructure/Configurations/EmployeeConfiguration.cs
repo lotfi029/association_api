@@ -40,5 +40,12 @@ internal sealed class EmployeeConfiguration : IEntityTypeConfiguration<Employee>
 
         builder.HasIndex(e => e.DepartmentId);
         builder.HasIndex(e => e.EmploymentStatus);
+
+        // RV6 (HR-M5): one employee per email. Partial (NULL emails are free) and named in HasIndex itself so it is a second
+        // index beside Identity's own non-unique EmailIndex on the same column, not a replacement of it (the N1 lesson).
+        // RequireUniqueEmail stays false - see EmployeeReferenceRules.
+        builder.HasIndex(e => e.NormalizedEmail, "IX_AspNetUsers_NormalizedEmail_Unique")
+            .IsUnique()
+            .HasFilter("\"NormalizedEmail\" IS NOT NULL");
     }
 }

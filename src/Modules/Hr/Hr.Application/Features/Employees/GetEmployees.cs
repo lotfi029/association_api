@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Hr.Contracts;
 using Hr.Contracts.Employees;
@@ -17,7 +18,7 @@ internal sealed class GetEmployeesValidator : AbstractValidator<GetEmployeesQuer
     {
         RuleFor(q => q.Page).GreaterThanOrEqualTo(0);
         RuleFor(q => q.PageSize).InclusiveBetween(1, 200);
-        RuleFor(q => q.Status).Must(s => s is null || Enum.TryParse<EmploymentStatus>(s, out _))
+        RuleFor(q => q.Status).Must(s => s is null || EnumInput.TryParseDefined<EmploymentStatus>(s, out _))
             .WithMessage("Status must be a valid employment status.");
     }
 }
@@ -37,13 +38,15 @@ internal sealed class GetEmployeesHandler(HrDbContext db, ICurrentUser currentUs
 
         if (!string.IsNullOrWhiteSpace(query.SearchText))
         {
-            string search = query.SearchText.Trim();
+            // RV6 (HR-L8): escaped (B1's LikePattern) - % and _ in a search were wildcards.
+            string search = LikePattern.Contains(query.SearchText)!;
+            const string esc = LikePattern.EscapeChar;
             scoped = scoped.Where(e =>
-                EF.Functions.ILike(e.FirstNameAr, $"%{search}%") || EF.Functions.ILike(e.LastNameAr, $"%{search}%")
-                || e.FirstNameEn != null && EF.Functions.ILike(e.FirstNameEn, $"%{search}%")
-                || e.LastNameEn != null && EF.Functions.ILike(e.LastNameEn, $"%{search}%")
-                || EF.Functions.ILike(e.EmployeeNumber, $"%{search}%")
-                || EF.Functions.ILike(e.NationalId, $"%{search}%"));
+                EF.Functions.ILike(e.FirstNameAr, search, esc) || EF.Functions.ILike(e.LastNameAr, search, esc)
+                || e.FirstNameEn != null && EF.Functions.ILike(e.FirstNameEn, search, esc)
+                || e.LastNameEn != null && EF.Functions.ILike(e.LastNameEn, search, esc)
+                || EF.Functions.ILike(e.EmployeeNumber, search, esc)
+                || EF.Functions.ILike(e.NationalId, search, esc));
         }
 
         if (query.DepartmentId is { } departmentId)
@@ -56,7 +59,7 @@ internal sealed class GetEmployeesHandler(HrDbContext db, ICurrentUser currentUs
             scoped = scoped.Where(e => e.JobTitleId == jobTitleId);
         }
 
-        if (query.Status is not null && Enum.TryParse(query.Status, out EmploymentStatus status))
+        if (query.Status is not null && EnumInput.TryParseDefined(query.Status, out EmploymentStatus status))
         {
             scoped = scoped.Where(e => e.EmploymentStatus == status);
         }
@@ -74,7 +77,7 @@ internal sealed class GetEmployeesHandler(HrDbContext db, ICurrentUser currentUs
         int totalCount = await scoped.CountAsync(ct);
 
         List<EmployeeListItem> items = await scoped
-            .OrderBy(e => e.FirstNameAr).ThenBy(e => e.LastNameAr)
+            .OrderBy(e => e.FirstNameAr).ThenBy(e => e.LastNameAr).ThenBy(e => e.Id) // RV6 (HR-L8): a unique tie-breaker for stable pages
             .Skip(query.Page * query.PageSize)
             .Take(query.PageSize)
             .Select(e => new EmployeeListItem(

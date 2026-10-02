@@ -15,7 +15,7 @@ public sealed record AdjustmentDetail(
     string Reason, string? ReasonText, Guid CreatedByEmployeeId, Guid? ConfirmedByEmployeeId,
     IReadOnlyList<AdjustmentItemDetail> Items);
 
-public sealed record GetAdjustmentsQuery(Guid? WarehouseId, Guid? SupplierId, string? Status, string? Kind = null) : IQuery<IReadOnlyList<AdjustmentSummary>>;
+public sealed record GetAdjustmentsQuery(Guid? WarehouseId, Guid? SupplierId, string? Status, string? Kind = null, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<AdjustmentSummary>>;
 
 public sealed record GetAdjustmentQuery(Guid Id) : IQuery<AdjustmentDetail>;
 
@@ -31,3 +31,6 @@ public sealed record AddAdjustmentItemCommand(Guid AdjustmentId, Guid ProductId,
 public sealed record RemoveAdjustmentItemCommand(Guid Id) : ICommand;
 
 public sealed record ConfirmAdjustmentCommand(Guid Id) : ICommand;
+
+/// <summary>RV3 (INV-F6): discards a Draft adjustment (status Cancelled, no stock effect).</summary>
+public sealed record CancelAdjustmentCommand(Guid Id) : ICommand;

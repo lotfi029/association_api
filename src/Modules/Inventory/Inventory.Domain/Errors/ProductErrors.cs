@@ -11,4 +11,8 @@ internal static class ProductErrors
     public static readonly Error CategoryNotFound = Error.BadRequest("Product.CategoryNotFound", "Category was not found.");
 
     public static readonly Error UnitOfMeasureNotFound = Error.BadRequest("Product.UnitOfMeasureNotFound", "Unit of measure was not found.");
+
+    /// <summary>RV3 (INV-F2): stock has already moved for this product, so its unit is fixed.</summary>
+    public static readonly Error UnitLocked = Error.Conflict(
+        "Product.UnitLocked", "Stock has already moved for this product; its unit of measure can no longer change.");
 }

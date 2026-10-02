@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using Inventory.Contracts;
 using Inventory.Domain;
 using Inventory.Domain.Enums;
@@ -40,8 +41,29 @@ internal static class WarehouseScopeGuard
         return inScope ? Result.Success() : Result.Failure(WarehouseErrors.NotFound);
     }
 
-    public static async Task<Result> EnsureWarehouseWritableAsync(
-        InventoryDbContext db, IWarehouseContext warehouseContext, Guid warehouseId, CancellationToken ct)
+    /// <summary>For a route gated on an inventory permission alone (the caller already holds it).</summary>
+    public static Task<Result> EnsureWarehouseWritableAsync(
+        InventoryDbContext db, IWarehouseContext warehouseContext, Guid warehouseId, CancellationToken ct) =>
+        EnsureWritableCoreAsync(db, warehouseContext, warehouseId, holdsInventoryPermission: true, ct);
+
+    /// <summary>
+    /// RV3 (INV-F3): for a route gated <c>RequireAnyPermission(Inventory.X, Kitchen.Store.Operate)</c>. The
+    /// kitchen permission only ever stands in for <paramref name="inventoryPermission"/> on the KITCHEN
+    /// side of a kitchen store. On a main warehouse, or on the inventory side of a store, the caller must
+    /// hold <paramref name="inventoryPermission"/> itself - before RV3 a keeper of a main warehouse holding
+    /// only <c>Kitchen.Store.Operate</c> could create and confirm adjustments or receipts there.
+    /// <para>
+    /// <b>Order exception, recorded:</b> scope (404) is checked before this permission (403), because
+    /// which permission applies depends on the warehouse's type - known only after it is found in scope.
+    /// </para>
+    /// </summary>
+    public static Task<Result> EnsureWarehouseWritableAsync(
+        InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, Guid warehouseId,
+        string inventoryPermission, CancellationToken ct) =>
+        EnsureWritableCoreAsync(db, warehouseContext, warehouseId, currentUser.HasPermission(inventoryPermission), ct);
+
+    private static async Task<Result> EnsureWritableCoreAsync(
+        InventoryDbContext db, IWarehouseContext warehouseContext, Guid warehouseId, bool holdsInventoryPermission, CancellationToken ct)
     {
         var warehouse = await db.Warehouses.Where(w => w.Id == warehouseId).Select(w => new { w.KitchenId }).FirstOrDefaultAsync(ct);
         if (warehouse is null)
@@ -49,16 +71,29 @@ internal static class WarehouseScopeGuard
             return Result.Failure(WarehouseErrors.NotFound);
         }
 
-        bool inventorySide = warehouseContext.KeptWarehouseIds.Contains(warehouseId) || warehouseContext.CanOperateAllWarehouses;
+        bool inventoryScope = warehouseContext.KeptWarehouseIds.Contains(warehouseId) || warehouseContext.CanOperateAllWarehouses;
         if (warehouse.KitchenId is null)
         {
-            return inventorySide ? Result.Success() : Result.Failure(WarehouseErrors.NotFound);
+            if (!inventoryScope)
+            {
+                return Result.Failure(WarehouseErrors.NotFound);
+            }
+
+            return holdsInventoryPermission ? Result.Success() : Result.Failure(WarehouseErrors.InventoryPermissionRequired);
         }
 
         bool kitchenSide = warehouseContext.KitchenSideOperableStoreIds.Contains(warehouseId);
-        if (!inventorySide && !kitchenSide)
+        if (!inventoryScope && !kitchenSide)
         {
             return Result.Failure(WarehouseErrors.NotFound);
+        }
+
+        // The inventory side of a kitchen store needs the inventory permission too; without it, only the
+        // kitchen side is left to act on.
+        bool inventorySide = inventoryScope && holdsInventoryPermission;
+        if (!inventorySide && !kitchenSide)
+        {
+            return Result.Failure(WarehouseErrors.InventoryPermissionRequired);
         }
 
         KitchenStoreManagedFrom mode = await ManagedFromAsync(db, ct);

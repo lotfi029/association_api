@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Pagination;
 using BuildingBlocks.Validation;
 using FluentValidation;
 using Inventory.Contracts;
@@ -189,13 +190,19 @@ internal sealed class GetBatchTraceabilityReportHandler(InventoryDbContext db) :
             return Result.Failure<BatchTraceReport>(Domain.Errors.BatchErrors.NotFound);
         }
 
-        List<BatchTraceRow> transactions = await db.StockTransactions.AsNoTracking()
+        PagedList<BatchTraceRow> transactions = await db.StockTransactions.AsNoTracking()
             .Where(t => t.BatchId == batch.Id)
             .OrderBy(t => t.TransactionDate).ThenBy(t => t.Id)
             .Select(t => new BatchTraceRow(t.TransactionDate, t.TransactionType.ToString(), t.WarehouseId, t.Quantity, t.SourceDocumentType, t.SourceDocumentId, t.EmployeeId))
-            .ToListAsync(ct);
+            .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6 (INV-F7): optional paging - absent means the whole trace
 
         return Result.Success(new BatchTraceReport(batch.Id, batch.ProductId, batch.BatchNumber, batch.ExpiryDate, transactions));
     }
 }
 #pragma warning restore AMS0002
+
+/// <summary>RV6 (INV-F7, review decision 5): optional page/pageSize on the trace rows - absent means every row.</summary>
+internal sealed class GetBatchTraceabilityReportPagingValidator : AbstractValidator<GetBatchTraceabilityReportQuery>
+{
+    public GetBatchTraceabilityReportPagingValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
+}

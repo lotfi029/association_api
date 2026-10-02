@@ -34,9 +34,10 @@ internal sealed class CreateTransferHandler(InventoryDbContext db, IWarehouseCon
             return Result.Failure<Guid>(scope.Error);
         }
 
+        // RV3 (INV-F14): its own 400, not a misleading 404 (the warehouse exists and is in scope).
         if (command.SourceWarehouseId == command.DestinationWarehouseId)
         {
-            return Result.Failure<Guid>(WarehouseErrors.NotFound);
+            return Result.Failure<Guid>(TransferErrors.SameWarehouse);
         }
 
         if (!await db.Warehouses.AnyAsync(w => w.Id == command.DestinationWarehouseId, ct))

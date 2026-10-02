@@ -1,5 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Pagination;
+using BuildingBlocks.Validation;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.KitchenReturns;
@@ -42,10 +44,10 @@ internal sealed class GetKitchenReturnReceiptsHandler(InventoryDbContext db, IWa
             receipts = receipts.Where(r => r.Status == status);
         }
 
-        List<KitchenReturnReceiptSummary> summaries = await receipts
+        PagedList<KitchenReturnReceiptSummary> summaries = await receipts
             .OrderByDescending(r => r.Number).ThenBy(r => r.Id)
             .Select(r => new KitchenReturnReceiptSummary(r.Id, r.Number, r.WarehouseId, r.KitchenId, r.SourceReturnNumber, r.Status.ToString()))
-            .ToListAsync(ct);
+            .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging (review decision 5)
 
         return Result.Success<IReadOnlyList<KitchenReturnReceiptSummary>>(summaries);
     }
@@ -77,4 +79,10 @@ internal sealed class GetKitchenReturnReceiptHandler(InventoryDbContext db, IWar
             receipt.Id, receipt.Number, receipt.WarehouseId, receipt.KitchenId, receipt.SourceReturnNumber, receipt.Status.ToString(),
             receipt.DiscrepancyReason, items));
     }
+}
+
+/// <summary>RV6 (review decision 5): optional page/pageSize - absent means the whole list.</summary>
+internal sealed class GetKitchenReturnReceiptsPagingValidator : AbstractValidator<GetKitchenReturnReceiptsQuery>
+{
+    public GetKitchenReturnReceiptsPagingValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
 }

@@ -22,12 +22,12 @@ internal sealed class PurchaseOrderEndpoints : IEndpoint
         RouteGroupBuilder orders = app.MapGroup("/api/inventory/purchase-orders").WithTags("Inventory.PurchaseOrders");
 
         orders.MapGet("/", async (
-            IQueryHandler<GetPurchaseOrdersQuery, IReadOnlyList<PurchaseOrderSummary>> handler, CancellationToken ct,
-            string? status = null, Guid? warehouseId = null, string? kind = null, Guid? kitchenId = null, Guid? supplierId = null, string? source = null) =>
+            IQueryHandler<GetPurchaseOrdersQuery, IReadOnlyList<PurchaseOrderSummary>> handler, HttpContext http, CancellationToken ct,
+            string? status = null, Guid? warehouseId = null, string? kind = null, Guid? kitchenId = null, Guid? supplierId = null, string? source = null, int? page = null, int? pageSize = null) =>
         {
             Result<IReadOnlyList<PurchaseOrderSummary>> result = await handler.HandleAsync(
-                new GetPurchaseOrdersQuery(status, warehouseId, kind, kitchenId, supplierId, source), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
+                new GetPurchaseOrdersQuery(status, warehouseId, kind, kitchenId, supplierId, source, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.View, KitchenPermissions.Store.View);
 
         orders.MapGet("/{id:guid}", async (

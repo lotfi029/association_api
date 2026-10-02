@@ -1,5 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Pagination;
+using BuildingBlocks.Validation;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Transfers;
@@ -35,12 +37,12 @@ internal sealed class GetTransfersHandler(InventoryDbContext db, IWarehouseConte
             transfers = transfers.Where(t => t.Status == status);
         }
 
-        List<TransferSummary> summaries = await transfers
+        PagedList<TransferSummary> summaries = await transfers
             .OrderByDescending(t => t.TransferNumber).ThenBy(t => t.Id)
             .Select(t => new TransferSummary(
                 t.Id, t.TransferNumber, t.SourceWarehouseId, t.DestinationWarehouseId, t.Status.ToString(),
                 t.DispatchDate, t.ReceiptDate, t.Notes))
-            .ToListAsync(ct);
+            .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging (review decision 5)
 
         return Result.Success<IReadOnlyList<TransferSummary>>(summaries);
     }
@@ -76,4 +78,10 @@ internal sealed class GetTransferHandler(InventoryDbContext db, IWarehouseContex
             transfer.DispatchDate, transfer.DispatchedByEmployeeId, transfer.ReceiptDate, transfer.ReceivedByEmployeeId,
             transfer.DiscrepancyReason, transfer.Notes, items));
     }
+}
+
+/// <summary>RV6 (review decision 5): optional page/pageSize - absent means the whole list.</summary>
+internal sealed class GetTransfersPagingValidator : AbstractValidator<GetTransfersQuery>
+{
+    public GetTransfersPagingValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
 }

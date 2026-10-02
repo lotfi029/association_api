@@ -20,8 +20,10 @@ internal static class MealDistributionErrors
     public static readonly Error BeneficiaryNotFound = Error.BadRequest("MealDistribution.BeneficiaryNotFound", "Beneficiary was not found.");
     public static readonly Error BeneficiaryInactive = Error.Conflict("MealDistribution.BeneficiaryInactive", "This beneficiary is inactive.");
 
-    /// <summary>Parameterized - names every meal that came up short, all-or-nothing. No resx
-    /// entry, per LEAVE-2's own convention.</summary>
+    /// <summary>Parameterized - names every meal that came up short, all-or-nothing. An Error.Args
+    /// template with a resx entry (RV6, INV-F12).</summary>
     public static Error InsufficientStock(IReadOnlyList<Guid> mealIds) => Error.Conflict(
-        "MealDistribution.InsufficientStock", $"Insufficient available meal batches for meal(s): {string.Join(", ", mealIds)}.");
+        "MealDistribution.InsufficientStock", "Insufficient available meal batches for meal(s): {0}.")
+        with
+    { Args = [string.Join(", ", mealIds)] }; // RV6 (INV-F12)
 }

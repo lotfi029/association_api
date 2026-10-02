@@ -37,6 +37,11 @@ internal static class FinanceErrors
     public static readonly Error AccountFundLocked = Error.Conflict(
         "Finance.AccountFundLocked", "The account already has movements or documents; its fund cannot change.");
 
+    /// <summary>RV5 (FIN-F5): the document carries a fund its account no longer belongs to (the fund changed while it
+    /// was a draft) - correct it and submit again.</summary>
+    public static readonly Error AccountFundChanged = Error.Conflict(
+        "Finance.AccountFundChanged", "The account's fund no longer matches this document's fund; edit the document and submit it again.");
+
     public static readonly Error OpeningBalanceLocked = Error.Conflict(
         "Finance.OpeningBalanceLocked", "The account already has movements; its opening balance cannot change.");
 

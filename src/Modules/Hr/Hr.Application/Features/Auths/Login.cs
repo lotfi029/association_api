@@ -86,6 +86,17 @@ internal sealed class LoginHandler(
             return Result.Failure<AuthTokenResponse>(AuthErrors.InvalidCredentials);
         }
 
+        // RV6 (HR-L7): an employee who was never granted access has no hash, and CheckPasswordAsync returns at once - with
+        // sequential EMP_#### usernames, the response time told which numbers exist. The same dummy PBKDF2 work as above.
+        // It returns here, before AccessFailedAsync: such an account also has no security stamp (created outside
+        // UserManager.CreateAsync), and Identity's update then threw - a 500 for "wrong password" (found by proof rv6 13).
+        // There is no password to guess, so there is nothing for the lockout counter to protect.
+        if (employee.PasswordHash is null)
+        {
+            _ = new PasswordHasher<object>().VerifyHashedPassword(new object(), DummyPasswordHash, command.Password);
+            return Result.Failure<AuthTokenResponse>(AuthErrors.InvalidCredentials);
+        }
+
         // 3. Password - via UserManager/IPasswordHasher<Employee>, rehash-on-verify included.
         bool passwordOk = await userManager.CheckPasswordAsync(employee, command.Password);
         if (!passwordOk)

@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Inventory.Contracts;
@@ -28,7 +29,7 @@ internal sealed class UpdateStockReceiptHeaderValidator : AbstractValidator<Upda
 }
 
 internal sealed class UpdateStockReceiptHeaderHandler(
-    InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory supplierDirectory, IKitchenSeasonReader seasons)
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, ISupplierDirectory supplierDirectory, IKitchenSeasonReader seasons)
     : ICommandHandler<UpdateStockReceiptHeaderCommand>
 {
     public async Task<Result> HandleAsync(UpdateStockReceiptHeaderCommand command, CancellationToken ct = default)
@@ -39,7 +40,7 @@ internal sealed class UpdateStockReceiptHeaderHandler(
             return Result.Failure(ReceivingErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, receipt.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, receipt.WarehouseId, InventoryPermissions.Receipts.Update, ct);
         if (scope.IsFailure)
         {
             return Result.Failure(scope.Error);
@@ -60,7 +61,7 @@ internal sealed class UpdateStockReceiptHeaderHandler(
         // NEW warehouse must also be in the caller's own scope, not just the old one.
         if (command.WarehouseId != receipt.WarehouseId)
         {
-            Result newScope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, command.WarehouseId, ct);
+            Result newScope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, command.WarehouseId, InventoryPermissions.Receipts.Update, ct);
             if (newScope.IsFailure)
             {
                 return Result.Failure(newScope.Error);

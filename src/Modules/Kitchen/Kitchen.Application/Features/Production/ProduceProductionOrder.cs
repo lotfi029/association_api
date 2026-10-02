@@ -67,6 +67,15 @@ internal sealed class ProduceProductionOrderHandler(
             return Result.Failure(ProductionErrors.NotDraft);
         }
 
+        // RV4 (KIT-L7, a KW correction): a Draft order belonging to a plan line (left by the legacy
+        // generate-orders, which KW kept for compatibility) has never been through release, so its
+        // materials were never requested or received. Release the plan first (R3 adopts it); only a manual
+        // Draft order (no plan line) keeps Draft → Produce.
+        if (order.Status == ProductionOrderStatus.Draft && order.PlanLineId is not null)
+        {
+            return Result.Failure(ProductionErrors.MaterialsNotReceived);
+        }
+
         List<ProductionOrderLine> lines = await db.ProductionOrderLines.Where(l => l.OrderId == order.Id).ToListAsync(ct);
         if (lines.Count == 0)
         {
@@ -132,6 +141,17 @@ internal sealed class ProduceProductionOrderHandler(
         if (shortProducts.Count > 0)
         {
             return Result.Failure(ProductionErrors.InsufficientStock(shortProducts));
+        }
+
+        // RV4 (KIT-M1): the stock is physically there, but part of it is reserved for OTHER Ready orders
+        // (SE-A2 R1 / FIX-1 A4's free-stock rule). Producing on top of it used to leave a Ready order that
+        // could never produce. Refused (409), never demoting anything (S1). The allocator only draws in-date
+        // lots, and expired lots are never reserved, so free stock (in-date, minus other Ready orders'
+        // lines) is the right bound.
+        KitchenFreeStockSnapshot free = await KitchenFreeStock.ReadAsync(db, order.KitchenId, [order.Id], productionDate, ct);
+        if (lines.GroupBy(l => l.ProductId).Any(g => g.Sum(l => l.ActualQty) > free.Free(g.Key)))
+        {
+            return Result.Failure(KitchenErrors.StockReserved);
         }
 
         var employeeId = Guid.Parse(currentUser.UserId!);

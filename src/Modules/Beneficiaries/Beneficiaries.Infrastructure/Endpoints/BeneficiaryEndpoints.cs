@@ -20,12 +20,12 @@ internal sealed class BeneficiaryEndpoints : IEndpoint
         RouteGroupBuilder beneficiaries = app.MapGroup("/api/beneficiaries").WithTags("Beneficiaries");
 
         beneficiaries.MapGet("/", async (
-            IQueryHandler<GetBeneficiariesQuery, IReadOnlyList<BeneficiarySummary>> handler, CancellationToken ct,
-            bool includeInactive = false, string? searchText = null) =>
+            IQueryHandler<GetBeneficiariesQuery, IReadOnlyList<BeneficiarySummary>> handler, HttpContext http, CancellationToken ct,
+            bool includeInactive = false, string? searchText = null, int? page = null, int? pageSize = null) =>
         {
             Result<IReadOnlyList<BeneficiarySummary>> result =
-                await handler.HandleAsync(new GetBeneficiariesQuery(includeInactive, searchText), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
+                await handler.HandleAsync(new GetBeneficiariesQuery(includeInactive, searchText, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
 
         beneficiaries.MapGet("/{id:guid}", async (

@@ -652,6 +652,9 @@
   <data name="MealDistribution.BeneficiaryInactive" xml:space="preserve">
     <value>This beneficiary is inactive.</value>
   </data>
+  <data name="MealBatch.NotFound" xml:space="preserve">
+    <value>Meal batch was not found.</value>
+  </data>
   <data name="MealWaste.BatchNotFound" xml:space="preserve">
     <value>Meal batch was not found.</value>
   </data>
@@ -1071,5 +1074,260 @@
   </data>
   <data name="Finance.ReportFormatInvalid" xml:space="preserve">
     <value>The format must be json or csv.</value>
+  </data>
+  <data name="Employee.CannotManageMorePrivileged" xml:space="preserve">
+    <value>This employee holds permissions you do not hold; ask an administrator.</value>
+  </data>
+  <data name="Employee.AlreadyHasAccess" xml:space="preserve">
+    <value>This employee already has system access; use a password reset instead.</value>
+  </data>
+  <data name="Distribution.ProofContentMismatch" xml:space="preserve">
+    <value>The proof file's content does not match its extension.</value>
+  </data>
+  <data name="Distribution.HasReturns" xml:space="preserve">
+    <value>Goods were returned against this distribution; it can no longer be cancelled.</value>
+  </data>
+  <data name="Distribution.NeedAmbiguous" xml:space="preserve">
+    <value>More than one active need covers this product on this date; pick the need on the line.</value>
+  </data>
+  <data name="Return.SourceNotConfirmed" xml:space="preserve">
+    <value>The source distribution is not confirmed (it was cancelled); nothing can be returned against it.</value>
+  </data>
+  <data name="Return.QuantityMustBeInteger" xml:space="preserve">
+    <value>This product's unit does not allow fractional quantities.</value>
+  </data>
+  <data name="Transfer.QuantityMustBeInteger" xml:space="preserve">
+    <value>This product's unit does not allow fractional quantities.</value>
+  </data>
+  <data name="Transfer.SameWarehouse" xml:space="preserve">
+    <value>The source and destination warehouses must be different.</value>
+  </data>
+  <data name="Adjustment.QuantityMustBeInteger" xml:space="preserve">
+    <value>This product's unit does not allow fractional quantities.</value>
+  </data>
+  <data name="PurchaseOrder.QuantityMustBeInteger" xml:space="preserve">
+    <value>This product's unit does not allow fractional quantities.</value>
+  </data>
+  <data name="Product.UnitLocked" xml:space="preserve">
+    <value>Stock has already moved for this product; its unit of measure can no longer change.</value>
+  </data>
+  <data name="UnitOfMeasure.FractionsLocked" xml:space="preserve">
+    <value>Stock already exists in this unit; fractions can no longer be turned off.</value>
+  </data>
+  <data name="Warehouse.InventoryPermissionRequired" xml:space="preserve">
+    <value>This action on this warehouse needs the inventory permission, not the kitchen-store one.</value>
+  </data>
+  <data name="SupplierProduct.Inactive" xml:space="preserve">
+    <value>This supplier-product link is unlinked; link it again first.</value>
+  </data>
+  <data name="KitchenStock.Reserved" xml:space="preserve">
+    <value>This would use stock reserved for an order that is ready to produce.</value>
+  </data>
+  <data name="Request.DuplicateProduct" xml:space="preserve">
+    <value>This product is already on the request; remove its line and add it again with the new quantity.</value>
+  </data>
+  <data name="Plan.NoLines" xml:space="preserve">
+    <value>The plan has no lines; add at least one before approving it.</value>
+  </data>
+  <data name="Finance.AccountFundChanged" xml:space="preserve">
+    <value>The account's fund no longer matches this document's fund; edit the document and submit it again.</value>
+  </data>
+  <data name="Auth.PasswordRequiresUppercase" xml:space="preserve">
+    <value>Password must contain an uppercase letter.</value>
+  </data>
+  <data name="Auth.PasswordRequiresLowercase" xml:space="preserve">
+    <value>Password must contain a lowercase letter.</value>
+  </data>
+  <data name="Auth.PasswordRequiresDigit" xml:space="preserve">
+    <value>Password must contain a digit.</value>
+  </data>
+  <data name="Auth.PasswordRequiresSymbol" xml:space="preserve">
+    <value>Password must contain a symbol.</value>
+  </data>
+  <data name="Password.RequiresUppercase" xml:space="preserve">
+    <value>Password must contain an uppercase letter.</value>
+  </data>
+  <data name="Password.RequiresLowercase" xml:space="preserve">
+    <value>Password must contain a lowercase letter.</value>
+  </data>
+  <data name="Password.RequiresDigit" xml:space="preserve">
+    <value>Password must contain a digit.</value>
+  </data>
+  <data name="Password.RequiresSymbol" xml:space="preserve">
+    <value>Password must contain a symbol.</value>
+  </data>
+  <data name="Auth.InvalidCredentials" xml:space="preserve">
+    <value>Invalid username or password.</value>
+  </data>
+  <data name="Auth.AccessRevoked" xml:space="preserve">
+    <value>This account no longer has system access.</value>
+  </data>
+  <data name="Auth.AccountLocked" xml:space="preserve">
+    <value>This account is temporarily locked.</value>
+  </data>
+  <data name="Auth.EmployeeInactive" xml:space="preserve">
+    <value>This employee's status does not permit sign-in.</value>
+  </data>
+  <data name="Auth.PasswordExpired" xml:space="preserve">
+    <value>The password has expired and must be changed.</value>
+  </data>
+  <data name="Auth.InvalidRefreshToken" xml:space="preserve">
+    <value>The refresh token is invalid, expired, or already used.</value>
+  </data>
+  <data name="Auth.CurrentPasswordIncorrect" xml:space="preserve">
+    <value>The current password is incorrect.</value>
+  </data>
+  <data name="Auth.PasswordReused" xml:space="preserve">
+    <value>This password was used too recently; choose a different one.</value>
+  </data>
+  <data name="Department.NotFound" xml:space="preserve">
+    <value>Department was not found.</value>
+  </data>
+  <data name="Department.HasMembers" xml:space="preserve">
+    <value>This department still has employees assigned; move them before deleting it.</value>
+  </data>
+  <data name="Employee.NotFound" xml:space="preserve">
+    <value>Employee was not found.</value>
+  </data>
+  <data name="Employee.AlreadyTerminated" xml:space="preserve">
+    <value>This employee is Terminated; no further status transition is permitted.</value>
+  </data>
+  <data name="Employee.TerminationDateRequired" xml:space="preserve">
+    <value>A termination date is required when status becomes Terminated.</value>
+  </data>
+  <data name="Employee.NationalIdInvalidFormat" xml:space="preserve">
+    <value>National ID is not a structurally valid 14-digit Egyptian national ID.</value>
+  </data>
+  <data name="Employee.EmployeeNumberTaken" xml:space="preserve">
+    <value>This employee number is already in use.</value>
+  </data>
+  <data name="Employee.UserNameGenerationFailed" xml:space="preserve">
+    <value>Could not generate a unique username after several attempts.</value>
+  </data>
+  <data name="Employee.LastAssignPermissionsHolder" xml:space="preserve">
+    <value>This would leave no enabled employee holding Identity.Roles.AssignPermissions.</value>
+  </data>
+  <data name="Employee.EmailRequiredForAccess" xml:space="preserve">
+    <value>An email address is required before granting system access.</value>
+  </data>
+  <data name="Employee.ExtensionNotAllowed" xml:space="preserve">
+    <value>This file extension is not allowed for this upload.</value>
+  </data>
+  <data name="Employee.ProfileImageTooLarge" xml:space="preserve">
+    <value>The profile image exceeds the maximum allowed size.</value>
+  </data>
+  <data name="Employee.ContractTooLarge" xml:space="preserve">
+    <value>The contract file exceeds the maximum allowed size.</value>
+  </data>
+  <data name="Employee.ContentMismatch" xml:space="preserve">
+    <value>The file's content does not match its extension.</value>
+  </data>
+  <data name="Employee.EmptyFile" xml:space="preserve">
+    <value>The uploaded file is empty.</value>
+  </data>
+  <data name="Employee.FileNotFound" xml:space="preserve">
+    <value>No such file exists for this employee.</value>
+  </data>
+  <data name="JobTitle.NotFound" xml:space="preserve">
+    <value>Job title was not found.</value>
+  </data>
+  <data name="ContractType.NotFound" xml:space="preserve">
+    <value>Contract type was not found.</value>
+  </data>
+  <data name="Permission.Unknown" xml:space="preserve">
+    <value>This permission is not registered.</value>
+  </data>
+  <data name="Permission.CannotModifyOwnOverrides" xml:space="preserve">
+    <value>You cannot modify your own permission overrides.</value>
+  </data>
+  <data name="Permission.CannotGrantPermissionYouLack" xml:space="preserve">
+    <value>You cannot grant a permission you do not hold yourself, unless you hold Identity.Roles.AssignPermissions.</value>
+  </data>
+  <data name="Permission.ExpiryMustBeInFuture" xml:space="preserve">
+    <value>ExpiresAt must be in the future.</value>
+  </data>
+  <data name="Permission.LastAssignPermissionsHolder" xml:space="preserve">
+    <value>This would leave no enabled employee holding Identity.Roles.AssignPermissions, or hold it only temporarily.</value>
+  </data>
+  <data name="Permission.ReasonRequired" xml:space="preserve">
+    <value>A reason is required for this change.</value>
+  </data>
+  <data name="Permission.NoOverride" xml:space="preserve">
+    <value>This employee has no override for this permission to reset.</value>
+  </data>
+  <data name="Role.NotFound" xml:space="preserve">
+    <value>Role was not found.</value>
+  </data>
+  <data name="Role.SystemRoleCannotBeRenamed" xml:space="preserve">
+    <value>A system role cannot be renamed.</value>
+  </data>
+  <data name="Role.SystemRoleCannotBeDeleted" xml:space="preserve">
+    <value>A system role cannot be deleted.</value>
+  </data>
+  <data name="Role.HasMembers" xml:space="preserve">
+    <value>This role still has members; reassign them before deleting it.</value>
+  </data>
+  <data name="Role.LastAssignPermissionsHolder" xml:space="preserve">
+    <value>This would leave no enabled employee holding Identity.Roles.AssignPermissions.</value>
+  </data>
+  <data name="Role.AdminMustKeepAssignPermissions" xml:space="preserve">
+    <value>The Admin role cannot lose Identity.Roles.AssignPermissions.</value>
+  </data>
+  <data name="Role.CannotModifyOwnRoles" xml:space="preserve">
+    <value>You cannot modify your own roles.</value>
+  </data>
+  <data name="Role.CannotElevateOwnRole" xml:space="preserve">
+    <value>You cannot add a permission to a role you belong to without Identity.Roles.AssignPermissions.</value>
+  </data>
+  <data name="Role.CannotGrantBeyondOwnPermissions" xml:space="preserve">
+    <value>You cannot grant a role a permission you do not hold yourself.</value>
+  </data>
+  <data name="Role.DuplicateName" xml:space="preserve">
+    <value>A role with this name already exists.</value>
+  </data>
+  <data name="Role.AlreadyMember" xml:space="preserve">
+    <value>This employee already holds this role.</value>
+  </data>
+  <data name="Role.NotMember" xml:space="preserve">
+    <value>This employee does not hold this role.</value>
+  </data>
+  <data name="Department.Inactive" xml:space="preserve">
+    <value>This department is inactive.</value>
+  </data>
+  <data name="Department.ManagerNotActive" xml:space="preserve">
+    <value>The chosen manager is not an active employee.</value>
+  </data>
+  <data name="JobTitle.Inactive" xml:space="preserve">
+    <value>This job title is inactive.</value>
+  </data>
+  <data name="ContractType.Inactive" xml:space="preserve">
+    <value>This contract type is inactive.</value>
+  </data>
+  <data name="Employee.EmailTaken" xml:space="preserve">
+    <value>This email address is already used by another employee.</value>
+  </data>
+  <data name="Database.ReferenceNotFound" xml:space="preserve">
+    <value>A referenced item does not exist or was changed - refresh and try again.</value>
+  </data>
+  <data name="Adjustment.DuplicateLine" xml:space="preserve">
+    <value>This adjustment already has a line for product {0} (batch {1}).</value>
+  </data>
+  <data name="Adjustment.StockChangedSinceCount" xml:space="preserve">
+    <value>Stock for product {0} has changed since this line's count was taken - re-count and resubmit.</value>
+  </data>
+  <data name="Distribution.EntitlementExceeded" xml:space="preserve">
+    <value>This line exceeds the need's remaining entitlement for the current period ({0} remaining).</value>
+  </data>
+  <data name="Distribution.InsufficientStockForReallocation" xml:space="preserve">
+    <value>Re-allocating product {0} at confirmation came up {1} short of what this distribution's lines request.</value>
+  </data>
+  <data name="KitchenIssue.InsufficientStockForReallocation" xml:space="preserve">
+    <value>Re-allocating product {0} at confirmation came up {1} short of what this issue's lines request.</value>
+  </data>
+  <data name="MealDistribution.InsufficientStock" xml:space="preserve">
+    <value>Insufficient available meal batches for meal(s): {0}.</value>
+  </data>
+  <data name="Production.InsufficientStock" xml:space="preserve">
+    <value>Insufficient stock for product(s): {0}.</value>
   </data>
 </root>

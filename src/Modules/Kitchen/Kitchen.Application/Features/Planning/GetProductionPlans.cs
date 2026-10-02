@@ -1,5 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Pagination;
+using BuildingBlocks.Validation;
 using FluentValidation;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Planning;
@@ -37,10 +39,10 @@ internal sealed class GetProductionPlansHandler(KitchenDbContext db, IKitchenCon
             plans = plans.Where(p => p.Status == status);
         }
 
-        List<ProductionPlanSummary> summaries = await plans
+        PagedList<ProductionPlanSummary> summaries = await plans
             .OrderByDescending(p => p.Number).ThenBy(p => p.Id)
             .Select(p => new ProductionPlanSummary(p.Id, p.Number, p.KitchenId, p.PlanDate, p.Status.ToString()))
-            .ToListAsync(ct);
+            .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging (review decision 5)
 
         return Result.Success<IReadOnlyList<ProductionPlanSummary>>(summaries);
     }
@@ -94,4 +96,10 @@ internal sealed class GetProductionPlanHandler(KitchenDbContext db, IKitchenCont
 
         return Result.Success(new ProductionPlanDetail(plan.Id, plan.Number, plan.KitchenId, plan.PlanDate, plan.Status.ToString(), lines, canClose));
     }
+}
+
+/// <summary>RV6 (review decision 5): optional page/pageSize - absent means the whole list.</summary>
+internal sealed class GetProductionPlansPagingValidator : AbstractValidator<GetProductionPlansQuery>
+{
+    public GetProductionPlansPagingValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
 }

@@ -10779,3 +10779,410 @@ Latin checks: (a) `/\b(Income|Expense|Approved|Draft|True|False)\b/` on the whol
   outside this change (the two parameterized Kitchen codes are excluded by design).
 
 CSV-1: done on `csv-and-totals`; draft PR into `master`.
+
+## RV0 — re-verify the API review findings (run locally on api-review-fixes)
+
+**Inputs:**
+- `docs/API-BUSINESS-CODE-REVIEW.md` and `docs/API-REVIEW-DETAILS.md`: the static review of `3e8ae30`, made from a partial snapshot;
+- the execution notes `docs/API-REVIEW-FIX-EXEC-REVIEW.md` (N1-N12).
+
+**Branch:** `api-review-fixes`, from `origin/master` @ `3e8ae30`. The local `master` ref was stale (`2a48074`), so it wasn't used.
+
+**Mode:** LOCAL (Windows, `ams-modular-postgres`).
+
+**`api-polish` (`caec493`) is not merged into master.** `git branch -r --contains caec493` returns only `origin/api-polish`.
+
+Every finding was opened in the cited code on `3e8ae30`, in three read-only passes:
+- HR;
+- Inventory, Suppliers and Beneficiaries, plus cross-cutting;
+- Kitchen and Finance.
+
+Paths are under `src/Modules/` unless they start with `src/`.
+
+| ID | Status | Evidence (current code) |
+|---|---|---|
+| HR-H1 | Confirmed | `Hr.Application/Features/Roles/AssignRole.cs:36-70` runs a self check, scope, `IsInRoleAsync` and `AddToRoleAsync`, with no G6 and no Admin guard. `RemoveRole.cs` checks only self, scope and last holder. |
+| HR-H2 | Confirmed | `Employees/ResetEmployeePassword.cs:49-89` and `GrantEmployeeAccess.cs:138-164,206-239` check scope only. A re-grant replaces the password, and `Employee.GrantAccess` (`Employee.cs:350-361`) returns early without setting `MustChangePassword`. |
+| HR-H3 | Confirmed | `Leaves/CancelLeave.cs:72-74` scopes on `HR.Leaves.Cancel`, but `EmployeeContext.cs:57-59` treats it as limited only for exactly `{Manager}`. The Employee role holds `Leaves.Cancel` (`RoleClaimSeeder.cs:67`), so the scope becomes org-wide. |
+| HR-M1 | Confirmed | `LeaveRequestConfiguration.cs` has no `xmin`, and Approve, Reject and Cancel load and save without a lock. |
+| HR-M2 | Confirmed | `DenyOverride.cs:56`, `ApplyOverrideBatch.cs:~86-92` and `AccessRails.cs:318-322` compare the exact string, but `AssignPermissions` is `ImpliedBy` `Identity.Roles.View`. |
+| HR-M3 | Confirmed | No handler in `Roles/*` or `Permissions/*` calls `UpdateSecurityStampAsync`. |
+| HR-M4 | Confirmed | Bare `Enum.TryParse` in `RequestLeave.cs:20`, `CreateLeaveForEmployee.cs:18`, `GetLeaves.cs:28-61`, `GetEmployees.cs:20,59` and `ChangeEmployeeStatus.cs:21`. No range CHECK on `Kind` or `Status`. |
+| HR-M5 | Confirmed | `HrModule.cs:49` sets `RequireUniqueEmail=false`, `EmailIndex` is not unique, and `Login.cs:66` uses `FindByEmailAsync` (`SingleOrDefault`). |
+| HR-M6 | Confirmed | `CreateEmployee.cs` and `UpdateEmployee.cs` never check JobTitle, Department or ContractType. `src/Api/GlobalExceptionHandler.cs:46,73` turns 23503 into a 500. |
+| HR-M7 | Confirmed | `check-resx.mjs Hr`: 53 fixed-text codes are missing in ar and en; 9 parameterized codes are exempt. |
+| HR-L1 | Confirmed | `Hr.Contracts/Events/` contains only `LeaveEvents.cs`. |
+| HR-L2 | Confirmed | `ExplainPermission.cs:60-78` and `GetPermissionMap.cs:71-96` don't expand denies or implications. |
+| HR-L3 | Confirmed | `AssignDepartmentManager.cs:16,37`: `ManagerId` is unvalidated and has no FK. |
+| HR-L4 | Confirmed | The leave validators have no date bounds, and `Days` (`numeric(5,1)`) overflows with 22003. |
+| HR-L5 | Confirmed | `Seeding/AdminSeeder.cs:37-81` ignores the `AddToRoleAsync` result, returns early, and uses `DateTime.UtcNow`. |
+| HR-L6 | Confirmed | `CreateEmployee.cs:54` and `UpdateEmployeeIdentity.cs:65` use the UTC date; `JwtProvider.cs:28` uses `DateTimeOffset.UtcNow`. |
+| HR-L7 | Confirmed | `Login.cs:90`: a null `PasswordHash` fails without the PBKDF2 work. |
+| HR-L8 | Confirmed | `GetEmployees.cs:40-46,77`: `%search%` is unescaped and there is no `ThenBy(Id)`. |
+| HR-L9 | Same as X-M4 | — |
+| HR-L10 | Confirmed | `CreateEmployee.cs:55,65-68` discards the parsed DOB. |
+| INV-F1 | Confirmed | `Distribution/CancelDistribution.cs:47-63` reverses without checking for returns. `Returns/ConfirmReturn.cs:131-153` locks the source but never reads its status, and the cap is beneficiary-wide. |
+| INV-F2 | Confirmed | `Products/UpdateProduct.cs:51`, `Units/UpdateUnitOfMeasure.cs:88`. |
+| INV-F3 | Confirmed | In `Inventory.Infrastructure/Access/WarehouseScopeGuard.cs:135-160`, a main warehouse passes on the keeper/OperateAll side without re-checking the inventory permission. The endpoints use `RequireAnyPermission(Inventory.X, Kitchen.Store.Operate)`. |
+| INV-F4 | Confirmed | `ConfirmDistribution.cs:139,161,234` consider only lines where `NeedId is not null`. |
+| INV-F5 | Confirmed | No `AllowsFractions` check in `TransferItems.cs`, `ReceiveTransfer.cs`, `ReturnItems.cs`, `AdjustmentItems.cs`, or `PurchaseOrders.cs` (add/update line). |
+| INV-F6 | Confirmed | `CancelDistribution.cs:47` and `CancelReturn.cs:233` cancel Confirmed only, and there is no adjustment cancel. `WarehouseKitchenLink.IsLockedAsync` counts those Drafts. |
+| INV-F7 | Confirmed | Bare arrays: distributions, beneficiary history, receipts, transfers, adjustments, returns, kitchen issues, kitchen return receipts, POs, products, beneficiaries and suppliers. The batch trace is unpaged. |
+| INV-F8 | Confirmed | `CancelDistribution.cs:35` is a plain read. |
+| INV-F9 | Confirmed | `Beneficiaries.Application/Features/CreateNeed.cs:59` takes no lock; `UpdateNeed.cs:32` locks only the need. |
+| INV-F10 | **Already fixed** (`11655f9`, FIX-3 C1) | `GetDistributionSources.cs:44-48,127-130` filters `ExpiryDate >= today`. |
+| INV-F11 | Confirmed | `Suppliers.Application/Features/SetPreferredSupplier.cs:31-47` has no `IsActive` check. |
+| INV-F12 | Confirmed | Five interpolated codes (`DistributionErrors.cs:35,86`, `KitchenIssueErrors.cs:42`, `AdjustmentErrors.cs:22,42`) have no resx entry. |
+| INV-F13 | Confirmed | `CancelPurchaseOrderHandler` in `Purchasing/PurchaseOrders.cs` uses `StockReceipts.ApplyWarehouseScope(...)`. |
+| INV-F14 | Confirmed | `RemoveWarehouseKeeper.cs:39` hard-deletes; `CreateBeneficiary.cs:47` and `UpdateBeneficiary.cs:49` store `""`; `GetBeneficiaries.cs:23` is unescaped; `CreateTransfer.cs:37-39` returns 404 for the same warehouse. |
+| KIT-M1 | Confirmed | `Production/ProduceProductionOrder.cs:102-118` uses gross stock; `ConfirmMaterialWriteOff.cs:56-68` and `ConfirmMaterialReturn.cs:56-68` use gross stock and take no readiness lock. |
+| KIT-M2 | Confirmed | `UpdateProductionOrderLineQuantity.cs:50-57` takes no lock, does no refresh, and has no Ready check. |
+| KIT-M3 | Confirmed | Eight lists return bare arrays: orders, requests, meal distributions, material returns, write-offs, meal waste, deliveries and plans. |
+| KIT-L1 | Confirmed | `Kitchens/SetKitchenActive.cs:30-33`. |
+| KIT-L2 | Confirmed | `Seasons/CloseSeason.cs:82-96` takes no lock before the check. |
+| KIT-L3 | Confirmed | Six quantity validators and `SeasonSponsors.cs:49,111` have no `PrecisionScale`; `KitchenStockEngine.cs:27-30` throws on ≤ 0. |
+| KIT-L4 | Confirmed | `MaterialsIssuedToKitchenHandler.cs:94` uses `FirstOrDefault`, and `AddMaterialRequestLine` has no duplicate check. |
+| KIT-L5 | **Already fixed only on `api-polish`** (`caec493`, not merged) | Master's resx has no `MealBatch.NotFound`, so RV4 adds it byte-identical to `caec493` (N1). |
+| KIT-L6 | Confirmed | `Planning/ApproveProductionPlan.cs` has no line check. |
+| KIT-L7 | Confirmed | `GenerateProductionOrders.cs:70-80` creates Draft orders, and `ProductionOrder.cs:84` has `CanProduce => Draft or Ready`. |
+| KIT-L8 | Confirmed | `Kitchens/RemoveKitchenStaff.cs` calls `Remove(staff)`, and `KitchenStaff` has no `IsActive`. |
+| FIN-F1 | Confirmed | `Reconciliations/ReconciliationWorkflow.cs:156-175` writes no `ReconciliationItem` for the adjustment. |
+| FIN-F2 | Confirmed | `Accounts/UpdateAccount.cs:83-123` takes no lock and doesn't check for an approved reconciliation. |
+| FIN-F3 | Confirmed | `ReconciliationWorkflow.cs:133-137` compares only `SubmittedBy ?? PreparedBy`. |
+| FIN-F4 | Confirmed | `Reports/OperationalReports.cs:51-67` uses gross `TransferIn` and `Expense` only. |
+| FIN-F5 | Confirmed | `UpdateAccount.cs:59-80` takes no lock before `ChangeFund`. |
+| FIN-F6 | Confirmed | `OperationalReports.cs:114-119,150-166` are unpaged, and `GetReconciliations.cs:115` has `Take(2000)`. |
+| X-H1 | Confirmed | In `src/BuildingBlocks/Outbox/OutboxProcessor.cs:131-133`, resolve and deserialize run outside the `try`, and the loop has no per-message catch. |
+| X-M1 | Confirmed | The pending query reloads every unprocessed row, and `Attempts` is never read. |
+| X-M2 | Confirmed | `DomainEventDispatcher.cs:28,95-98` logs a warning and returns. |
+| X-M3 | Confirmed | `SetPreferredSupplier.cs:42-44` uses `ExecuteUpdateAsync`; `KitchenRoleSeeder.cs:110` uses `ExecuteDeleteAsync`. |
+| X-M4 | Confirmed | `src/Api/DI.cs:121-133` has a single `HrAuth` policy, 10/min per `RemoteIpAddress`, shared by login, refresh, change-password and revoke. There is no `UseForwardedHeaders`. |
+| X-L1 | Confirmed | `Distribution/DistributionProof.cs:18-25,73-80` checks the extension only. |
+| X-L2 | Confirmed | `src/BuildingBlocks.Web/Files/FileStorage.cs:88-94`. |
+| X-L3 | Confirmed | `FileStorage.cs:52,61,68-73`: nothing sweeps `.tmp` files. |
+| X-L4 | Confirmed | `src/Ams.Analyzers/EndpointPermissionAnalyzer.cs:47-48,128-145`. |
+| X-L5 | Confirmed | `src/Ams.Analyzers/ScopeAnalyzer.cs:203` matches `DbSet` properties only. |
+| X-L6 | Confirmed | `docker-compose.yml:14` binds `"5544:5432"`. |
+| X-L7 | **Not reproducible** | All 23 runners imported by `scripts/kproof/proofs/run.mjs` exist on master; the review's snapshot lacked them. |
+| X-L8 | Confirmed | `src/Api/DI.cs:102` calls `AddHealthChecks()` with no checks. |
+
+### Decisions taken
+
+- **The branch is based on `origin/master`, not the local ref**, which was stale. Its upstream is unset, so a bare `git push` can never target `master`. Every push names `origin api-review-fixes`.
+- **KIT-L5 stays in scope**, because api-polish is unmerged. It is done in RV4, with lines byte-identical to `caec493` at the same resx position (N1), so a later api-polish merge is clean.
+- **`scripts/kproof/check-resx.mjs` is copied byte-identical from `caec493` in this commit.** The prompt's resx gate needs it, it exists only on api-polish, and an identical added file merges cleanly.
+- **The period-lock code is `TransactionErrors.PeriodReconciled`** (`Finance.PeriodReconciled`). There is no `FinanceErrors.PeriodReconciled`. RV5 reuses it and adds no new code (N4).
+- **One suggestion was not followed:** a pass suggested that `CreateEmployee`'s 23505 retry fails on an aborted transaction. CLAUDE.md FIX-1 proved that EF's automatic savepoints make it work, so it is not a finding.
+
+RV0 summary:
+- 1 already fixed (INV-F10);
+- 1 already fixed only on an unmerged branch (KIT-L5, done in RV4);
+- 1 not reproducible (X-L7);
+- every other finding confirmed.
+
+## RV1 — HR privilege and scope (run locally on api-review-fixes)
+
+Findings HR-H1, H2, H3, M1, M2, M3 and M4, all Confirmed in RV0. Mode LOCAL. API on `:5280`, database `ams_modular`.
+
+Baseline before any RV1 change (master code): full suite **178/178** (fixture `MUQ20KUV`, 727 s).
+
+### Finding → fix → proof
+
+| Finding | Fix | Proof (`rv1`) |
+|---|---|---|
+| **HR-H1** HR can make anyone Admin | `PrivilegeGuard.EnsureRoleWithinActorAsync` in `AssignRole` and `RemoveRole`: the Admin system role needs `Identity.Roles.AssignPermissions`; any other role needs all its permissions to be held by the actor. `EnsureTargetWithinActorAsync` checks the target as well (N8). | **1:** HR → assign Admin gives **403 `Role.CannotGrantBeyondOwnPermissions`** and the target holds no Admin. HR → assign Manager gives **204**. |
+| **HR-H2** HR resets Admin's password; re-grant replaces a password | `EnsureTargetWithinActorAsync` in `ResetEmployeePassword` and both grant handlers. A grant on an account that already has access gives **409 `Employee.AlreadyHasAccess`**, checked before any password write. | **2:** HR → reset the real Admin gives **403 `Employee.CannotManageMorePrivileged`**. Grant and grant-with-generated-password on Admin give **409 `Employee.AlreadyHasAccess`**. Admin's password hash is unchanged. A fresh **Storekeeper** gives 403 (N8: not only Admin). HR resets a plain Employee+Manager: **204**, and `MustChangePassword` = t. |
+| **HR-H3** any Employee cancels a colleague's approved leave | `CancelLeave`'s cancel-other branch needs `HR.Leaves.Approve` (permission and `ApplyScope` key); failing either gives 404. `EmployeeContext.IsScopeLimitedFor` (N7): granting roles minus `Employee` must be empty or `{Manager}`, with no direct override grant. | **3:** a colleague (Employee role, same department) gives **404 `Leave.NotFound`**, and the request stays Approved. A manager of **another** department (`{Manager, Employee}`, org-wide before N7) gives **404**. The owner's own manager gives **204**. HR (org-wide) gives **204**. |
+| **HR-M2** implied deny defeats G1 | `PermissionEvaluator.DenialRemoves`: the G1 trigger in `DenyOverride` and `ApplyOverrideBatch` uses deny expansion. `PermissionEvaluator.DenialsThatRemove` is applied in `AccessRails` (live denies of `Identity.Roles.View` count). Every `AccessRails` method takes the registry. | **4:** every other enabled holder gets a temporary direct deny (1 other holder in this DB), reset in `finally`. HR denies `Identity.Roles.View` on the real Admin: **409 `Permission.LastAssignPermissionsHolder`**, no deny row written. The batch path gives the same **409**. Legit: a deny with holders left gives **204**, then is reset. |
+| **HR-M3** revocation keeps live tokens | `SecurityStampBump`, only when rights are removed (N6): RemoveRole, SetRolePermissions with a removed set (all members), Deny, Reset of a live grant, a Batch that denies or resets a live grant. | **5:** token 200; assign HR (an addition) → the same token is still **200**; remove HR → **401**. A fresh token, then a deny → **401**. |
+| **HR-M4** `kind:"99"` skips every leave rule | `EnumInput.TryParseDefined` in `RequestLeave`, `CreateLeaveForEmployee`, `GetLeaves`, `GetEmployees`, `ChangeEmployeeStatus`, plus CHECKs `ck_leave_requests_kind` (1,2,3) and `ck_leave_requests_status` (1-4). | **6:** create-for-employee and self request with `"99"` both give **400**. Both CHECKs are present in `pg_constraint`. A valid `UnpaidVacation` gives **201**. |
+| **HR-M1** approve and reject race | `xmin` row version on `LeaveRequest`, so a concurrent loser gets 409. `AdvisoryLock` on `LeaveEmployeeLock.KeyFor(employeeId)` in `ApproveLeave`, before the cap re-check. | **7:** parallel approve (HR) and reject (Admin): **one 204, one 409** (`Leave.NotPending` this run: the reject read after the approve committed). The final status is a single decision, with exactly **one** decision event for the leave on the outbox. |
+
+**N7 re-run:** there are no b1 / b1.1 / SEC-2 kproof runners. The HR scope paths the suite exercises are kw, ks1/ks2 (staff dashboard, `KitchenStaffScope` reads `IsScopeLimitedFor(HR.Employees.View)`, a permission the Employee role doesn't hold) and the finance fund-access users. The full suite stays green, so the behaviour change for HR scope is limited to the `{Employee}` / `{Manager, Employee}` grants N7 targets.
+
+### Gates
+
+- `dotnet build Ams.Modular.slnx -warnaserror`: 0 warnings, 0 errors.
+- `dotnet format --verify-no-changes --include <the 25 changed .cs>`: exit 0.
+- AMS0001/AMS0002: clean, and **no new pragma**. `GetPermissionNamesAsync` reads no watched set.
+- `has-pending-model-changes`: "No changes…" for all 7 contexts.
+- Migration **`RV1LeaveConcurrencyAndChecks`** (Hr):
+  - Two CHECKs.
+  - The scaffolded `AddColumn<uint>("xmin")`/`DropColumn` were removed, following FIX-2 / INV-FIX-5.
+  - The SQL script is just the two `ALTER TABLE … ADD CONSTRAINT` statements.
+  - N10 pre-check: 0 rows of `hr.leave_requests` (21 total) outside `Kind` 1-3 / `Status` 1-4.
+- Resx: `Employee.CannotManageMorePrivileged` and `Employee.AlreadyHasAccess` are in ar and en. `check-resx.mjs Hr` still lists the 53 pre-existing gaps, which RV6 fixes.
+- Full suite (LOCAL, `ams_modular`): **185/185** (fixture `MUQ3JXTV`, 1099 s; the 178 old proofs unchanged, plus `rv1` 7/7). A first full run gave 180/185: `rv1` ran about 14 minutes after the fixture's admin token was issued, past the 15-minute lifetime (401 on 5 cases). `rv1` now refreshes `f.tokens.admin` first; the re-run was green.
+- `fin_balance_check.sql` 0 rows; `fin_sponsorship_check.sql` 0 rows.
+- Secret gate (staged diff, counts of the real values, never printed): AMS_SEED_ADMIN_PASSWORD 0, JwtSettings:Key 0, AMS_ADMIN_PASSWORD 0, the connection-string password 0. The proofs use only generated in-memory passwords (`tempPassword()`); no literal password is committed.
+
+### Decisions taken
+
+- **N8 is applied to role assign and remove as well as reset and grant.** The role must be within the actor's permissions, and so must the target. HR can no longer reset, grant to, or change the roles of a Storekeeper, kitchen or finance user (403 `Employee.CannotManageMorePrivileged`). That has to go through an Admin.
+- **Removing a role the actor couldn't grant reuses `Role.CannotGrantBeyondOwnPermissions`** (403) rather than adding a new code. It is the same rule.
+- **A re-grant gives 409 even when the old password would be kept.** A revoked account (`HasSystemAccess` false) can still be granted again. The kproof `userToken` and `seed-users` already grant only when there is no access.
+- **The approval lock is not taken at create.** Approval re-checks every cap under the lock, and creation leaves a request Pending.
+- **`IsScopeLimitedFor` keeps "not limited" for a permission no role grants** (held only through an override's implication). This is the pre-RV1 behaviour, and N7 is silent on it.
+- **The M2 proof never changes the real Admin on the success path.** It temporarily denies `AssignPermissions` on the other enabled holders (refusing to touch any holder that already carries an override on those permissions), proves the 409, then resets those denies. A safety net in `finally` removes any deny that slipped onto the real Admin.
+- **Proof 7's 409 can be either `Leave.NotPending` or `Concurrency.Conflict`**, depending on timing. Both mean the second decision was refused. The proof asserts one winner and one event.
+- **Stamp failure** (an Identity error on `UpdateSecurityStampAsync`) is `Employee.SecurityStampFailed` (500, `FromException`). It is parameterized, so it gets no resx entry.
+
+### «Deferred» (web follow-ups included)
+
+- **Web:**
+  - Show `Employee.CannotManageMorePrivileged` in Arabic and tell the user to ask an Admin (N8).
+  - Show `Employee.AlreadyHasAccess`.
+  - A re-issued password must use reset, not re-grant. The web's access screen should hide "grant" when `hasSystemAccess` is true.
+- **Web:** a role removal, deny or permission narrowing now signs the affected user out on their next request (401). The web should treat that 401 as "sign in again", which it already does for revoked access.
+- The 53 missing HR resx codes are left for RV6 (HR-M7).
+
+## RV2 — platform reliability (run locally on api-review-fixes)
+
+Covers X-H1, X-M1, X-M2, X-M3, X-M4 (= HR-L9), X-L1, X-L2, X-L3 and X-L8. All were Confirmed in RV0.
+
+### Finding → fix → proof
+
+| Finding | Fix | Proof |
+|---|---|---|
+| **X-H1** One poison outbox row stopped every event | `OutboxProcessor.ProcessOneAsync`: type resolution and deserialization moved inside the `try`. A failure is recorded (`RecordFailure`: attempts, error, backoff). The sweep loop catches per message and continues. | **rv2 1:** a row typed `Kproof.Rv2.Unresolvable, Nowhere` is inserted as the oldest pending row (occurred one hour ago). A later real `LeaveApproved` still gets `processed_utc`. The poison row gets `attempts ≥ 1`, error «Unresolvable outbox event type…» and a `next_attempt_utc`, and stays unprocessed (retry forever). |
+| **X-M1** No backoff | `OutboxMessage.NextAttemptUtc` (nullable). `RecordFailure(error, now)` sets `now + min(5 s × 2^min(attempts−1, 8), 15 min)` (N11). The pending query skips rows not yet due. Mapped on `SharedDbContext` only; module contexts `Ignore` it (they only insert, null), so no module snapshot changes. Migration **`RV2OutboxNextAttempt`** (Shared). | **rv2 2:** a nudge before the next attempt is due doesn't retry the row. Attempts went 1 → 2 and the `next_attempt_utc` gap was 11.0 s, against a 10 s backoff after attempt 2: the backoff grows. |
+| **X-M2** A cascade over 10 rounds committed half-done | `DomainEventDispatcher` throws `InvalidOperationException` once 10 rounds still leave events pending (checked, so a cascade that ends exactly on round 10 is fine). The command's transaction rolls back. | Not provoked live: no handler cascades 10 deep. The full suite exercises every real cascade (the status-history and stamp handlers) green. |
+| **X-M3** Set-based writes left no audit row | `SetPreferredSupplier`: tracked loads plus `SetPreferred(false)`, the clear saved first (the partial unique index never sees two preferred rows). The remaining set-based writes on `IAuditable` entities are enumerated with their trail in `SharedKernel/IAuditable.cs`: `MoneyLedgerEngine`'s balance update (the ledger is the trail) and the one-time `Seed.CostingCleanupV1` delete (counts in its marker). | **rv2 3:** link1 preferred, then link2 preferred. Only link2 ends up preferred, and `shared.audit_logs` has a `SupplierProduct` row for link1 with `IsPreferred` → false. |
+| **X-M4 / HR-L9** One 10/min IP bucket for login, refresh, change-password and revoke | `RateLimitPolicies.HrLogin` (10/min/IP, unchanged from H3), `HrRefresh` (60/min/IP) and `HrAccount` (change-password and revoke, 20/min/IP). `UseForwardedHeaders` (X-Forwarded-For/-Proto) trusts only the framework default (loopback) plus `ForwardedHeaders:KnownProxies` (IPs) / `ForwardedHeaders:KnownNetworks` (CIDR), which are empty in config. **Trust list as deployed: loopback only.** | **rv2 6:** wrong-password logins until the 11th-or-earlier returns **429**. A refresh in that same window returns **200**. After waiting 61 s, a login answers **401** (not 429) (N3). No new limit is lower than before: login stays 10/min, which the suite's client already waits out. |
+| **X-L1** Proof upload skipped the magic bytes | `DistributionProof`: `FileSignatures.Matches` before `WriteTempAsync`, giving 400 `Distribution.ProofContentMismatch`. The content type now comes from `FileSignatures.ContentTypeFor`. | **rv2 4:** «MZ…» named `invoice.pdf` returns **400 Distribution.ProofContentMismatch** with no metadata row. A real PNG returns **200** with content type `image/png`. |
+| **X-L2** A trailing-slash root broke storage | `FileStorage.RootFullPath` = `Path.TrimEndingDirectorySeparator(GetFullPath(...))`, shared by the escape check and the sweeper. | Code only; there is no download route to exercise it over HTTP. |
+| **X-L3** `.tmp` files leaked after a crash | `TempFileSweeper` (hosted, once at startup, in the background) deletes `*.tmp` older than 1 hour under the root. Registered by `AddFileStorage`. | **Manual:** a `.tmp` dated 2 h ago and a fresh one were planted under `ams-modular-uploads`, then the API was restarted. The old one was deleted ("Removed 1 stale temporary upload file(s) older than 01:00:00" in the API log); the fresh one stayed. The planted files were then removed. |
+| **X-L8** `/health` was liveness only | `/health` runs no checks (liveness). **`/health/ready`** runs `DatabaseHealthCheck` (`SharedDbContext.Database.CanConnectAsync`). | **rv2 5:** both return **200** with the database up. |
+
+**Operator procedure for a poison outbox row (N2).** Find it: `select id, type, attempts, error, next_attempt_utc from shared.outbox_messages where processed_utc is null and attempts > 0`. If its type can never resolve (a renamed or removed event), mark it handled with `update shared.outbox_messages set processed_utc = now() where id = '<id>'`, keeping `error` as the record. Never delete the row (BR-007). Since X-H1 it no longer blocks other events; the update only stops its retries.
+
+### Gates
+
+- `dotnet build Ams.Modular.slnx -warnaserror`: 0 warnings, 0 errors. RV2 was built and tested on its own, with the RV3-RV5 work stashed.
+- `dotnet format --verify-no-changes --include <changed .cs>`: exit 0.
+- AMS0001/AMS0002 clean, with **no new pragma**. `/health/ready` is mapped in `Program.cs`, where the analyzer doesn't reach; it is anonymous like `/health`.
+- `has-pending-model-changes`: "No changes…" for all 7 contexts.
+- Migration **`RV2OutboxNextAttempt`**: `ALTER TABLE shared.outbox_messages ADD next_attempt_utc timestamptz NULL`. Applied.
+- Resx: `Distribution.ProofContentMismatch` in ar and en.
+- Full suite (LOCAL, `ams_modular`): **191/191** (fixture `MUQ4MN2Z`, 1111 s): the 178 old proofs plus `rv1` 7/7 and `rv2` 6/6.
+- `fin_balance_check.sql` 0 rows; `fin_sponsorship_check.sql` 0 rows.
+- Secret gate (staged diff, counts only): AMS_SEED_ADMIN_PASSWORD 0, JwtSettings:Key 0, AMS_ADMIN_PASSWORD 0, ConnectionStrings:DefaultConnection(password) 0.
+
+### Decisions taken
+
+- **`NextAttemptUtc` is a column on `SharedDbContext` only**, ignored by the six module contexts. Mapping it everywhere would have needed six empty module migrations, which are outside review §3's allowed list.
+- **Backoff, N11:** exponent clamped to 8 first, then capped at 15 min. Retry still runs forever (the K0 decision is unchanged).
+- **Rate limits:** login 10/min/IP (unchanged), refresh 60/min/IP, account 20/min/IP. No per-username partition on login: it would mean reading the body before the limiter, and the per-account Identity lockout already covers one account.
+- **Forwarded headers: loopback plus configured proxies.** The config lists none, so nothing changes until a deployment names its proxy (`ForwardedHeaders:KnownProxies` / `KnownNetworks`).
+- **X-M3 option (a)+(b):** `SetPreferredSupplier` is now tracked (a user-visible change). The two remaining set-based writes are documented next to `IAuditable`, not given hand-written audit rows: `AuditLog.Record` is deliberately internal to BuildingBlocks.
+- **The sweep runs once at startup**, not periodically. A temp file only outlives the request that wrote it when the process dies, and a restart follows.
+
+### «Deferred»
+
+- **Deploy note:** set `ForwardedHeaders:KnownProxies` / `KnownNetworks` to the reverse proxy when production sits behind one. Until then the rate limiter sees the proxy's IP.
+- **Web:** nothing changes in a response shape. A 429 on login no longer spills over to refresh, so the SPA's silent refresh stops failing during a login burst.
+- **Admin note:** the poison-row procedure above, for whoever operates the outbox.
+
+## RV3 — Inventory integrity (run locally on api-review-fixes)
+
+**Scope:** INV-F1, F2, F3, F4, F5, F6, F8, F9, F11, F13 and F14, all Confirmed in RV0.
+- F10 was already fixed (FIX-3 C1).
+- F12 (resx conversion) is done in RV6.
+- RV3 was built and tested on its own, with the RV4-RV6 work stashed.
+
+### Finding → fix → proof (`rv3`, 11/11)
+
+| Finding | Fix | Proof |
+|---|---|---|
+| **INV-F1** Phantom stock (cancel after a return; return against a cancelled source) | `CancelDistribution`: refuses with **409 `Distribution.HasReturns`** while a Confirmed return, or a Draft return with lines, names this distribution. `ConfirmReturn`: after the source `FOR UPDATE`, the source must be Confirmed (**409 `Return.SourceNotConfirmed`**). The cap is per (product, batch) **of that distribution** (issued − Confirmed returns against it), not beneficiary-wide. A FromBeneficiary return with no source is refused. | **1:** distribute 10, return 10 (stock back to 10), cancel → **409 `Distribution.HasReturns`**, stock still 10 (no phantom +10). A distribution with no returns cancels → 204, stock restored. **2:** Draft return R (no lines) on D6; cancel D6 → 204; line on R; confirm R → **409 `Return.SourceNotConfirmed`**, stock 6 (no phantom +6). |
+| **INV-F8** Cancel not serialised with a return confirm | `CancelDistribution` takes `FOR UPDATE` on the distribution row first and reads it after; `ConfirmReturn` locks the same row. | Covered by 1-2. The lock is the same row as `ConfirmReturn`'s (INV-FIX-7/R13). |
+| **INV-F6** Drafts could never be discarded | Draft → Cancelled, status only, no stock effect: `CancelDistribution` and `CancelReturn` (Draft branch, reason required); **new `PUT /api/inventory/adjustments/{id}/cancel`** (`AdjustmentStatus.Cancelled = 3`, `StockAdjustment.CancelDraft`, gated `Adjustments.Create` OR `Kitchen.Store.Operate`). | **2:** the Draft return is discarded → Status 3. **7:** a Draft adjustment on W locks the kitchen link (**409 `Warehouse.KitchenLinkLocked`**); cancel → 204 (Status 3, not deleted); a second cancel → 409 `Adjustment.NotDraft`; the link then saves (204). **5:** every Draft is discarded at the end. |
+| **INV-F2** Unit changes after stock | `UpdateProduct`: a unit change once the product has a batch → **409 `Product.UnitLocked`**. `UpdateUnitOfMeasure`: fractions true→false while any product on the unit has a batch → **409 `UnitOfMeasure.FractionsLocked`**. "Has a batch" = stock has moved: an org-wide master-data check over `ProductBatches`, which is not a warehouse-scoped set, so no pragma. | **3:** 12.5 kg received; changing to «كرتونة» → 409 `Product.UnitLocked`; fractions off → 409 `UnitOfMeasure.FractionsLocked`; a product with no stock changes unit → 204. |
+| **INV-F3** `Kitchen.Store.Operate` unlocked inventory actions on MAIN warehouses | `WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, ctx, currentUser, warehouseId, inventoryPermission, ct)`. A main warehouse, or the inventory side of a kitchen store, also needs the inventory permission (**403 `Warehouse.InventoryPermissionRequired`**); the kitchen permission stands in only on a store's kitchen side. Passed by every handler whose route is `RequireAnyPermission(Inventory.X, Kitchen.Store.Operate)`: adjustments, receipts, kitchen issues, kitchen returns receive, transfer receive, POs (28 call sites). | **6:** the KitchenManager (Store.Operate, no `Inventory.Adjustments.*`) is made keeper of a main warehouse → create adjustment → **403**, no row. An un-kept main → 404 (scope first). The kitchen store (managed-from Both) → 201, then discarded. |
+| **INV-F4** No `NeedId` skipped the entitlement guard | `ConfirmDistribution`: a line with no `NeedId` whose product has the beneficiary's one Active need covering the date is attached to it (`DistributionItem.AttachNeed`, via the new `IBeneficiaryNeedReader.GetActiveForBeneficiaryAsync`), before the need locks. Two covering needs → **409 `Distribution.NeedAmbiguous`**. The history also counts untagged confirmed lines of the beneficiary/product within the need's dates. | **4:** need 5/month, 8 with no NeedId confirmed by the Storekeeper → **409 `Distribution.EntitlementExceeded`**, no stock moved. 4 → 204 and the line's `NeedId` = the need. |
+| **INV-F5** Fractions on 5 more write paths | `QuantityRules.IsAllowedAsync` (the FR-UOM-002 rule) in transfer lines, transfer receive (per line), return lines, adjustment counts, and PO add/update line. Each returns its module's **400 `*.QuantityMustBeInteger`**. | **5:** a «قطعة» product: 2.5 on a transfer, return, adjustment and PO → **400** each with its own code; whole quantities → 201; stock stays 10. |
+| **INV-F9** Need-overlap race | `HasOverlapAsync` takes `AdvisoryLock` on `NeedPairLock.KeyFor(beneficiary, product)` (tag `0x4250`) before reading. Lock order: need lock → pair lock (Update, Resume); Create takes only the pair lock. | **8:** two concurrent creates → **201 + 409 `Need.Overlap`**, one Active need. |
+| **INV-F11** Preferred on an unlinked link | `SetPreferredSupplier`: `!link.IsActive` → **409 `SupplierProduct.Inactive`**. | **9:** live link preferred; dead link unlinked then set preferred → 409; the live link stays preferred. |
+| **INV-F13** PO cancel's receipt check was view-scoped | The existence check runs unscoped (the method already calls `EnsureWarehouseWritableAsync`, so AMS0002 needs no pragma). | **10:** a user with `Warehouses.OperateAll` and `PurchaseOrders.*` overrides, but no `ViewAllWarehouses` and not a keeper: a Sent PO with a Draft receipt → cancel **409 `PurchaseOrder.HasReceipts`**; after the receipt is discarded → 204. |
+| **INV-F14** Validation gaps | (a) Keeper removal: recorded as a BR-007 exception (CLAUDE.md), no migration. (b) A blank national id → null. (c) `GetBeneficiaries` search through `LikePattern`. (d) Same-warehouse transfer → **400 `Transfer.SameWarehouse`**. | **11:** same-warehouse → 400; two blank ids → both stored null; a `%` search → 0 rows (all 73, literal 0). |
+
+### Gates
+
+- Build: 0 warnings, 0 errors.
+- Format (`--verify-no-changes`, changed .cs): exit 0.
+- AMS0001/AMS0002 clean. **No new pragma.** Inventory's handler count and non-handler list are unchanged.
+- `has-pending-model-changes`: "No changes…" × 7. **No migration**: `AdjustmentStatus.Cancelled` is a new value of an existing tinyint, and there is no CHECK.
+- Resx: 12 new codes in ar and en. `check-resx.mjs Inventory Suppliers Beneficiaries`: 152/5/15 codes, 0 missing.
+- Full suite (LOCAL, `ams_modular`): **202/202** (fixture `MUQ5JQHX`, 1251 s): the 178 old proofs plus `rv1` 7, `rv2` 6, `rv3` 11.
+- Money checks: 0 rows each.
+- Secret gate (staged diff, counts only): AMS_SEED_ADMIN_PASSWORD 0, JwtSettings:Key 0, AMS_ADMIN_PASSWORD 0, ConnectionStrings:DefaultConnection(password) 0.
+
+### Decisions taken
+
+- **INV-F3's permission is checked after scope:** 404 for an out-of-scope warehouse, then 403. Which permission applies depends on the warehouse type, which is only known once the warehouse is found in scope. This is a recorded exception to "permission → scope → state".
+- **INV-F4 attaches rather than refuses.** An untagged line is linked to the beneficiary's single covering Active need, and the guard then applies with its normal three outcomes (exceeded / reason required / override). A product with no Active need stays an ad-hoc line. Two covering needs are refused, not guessed.
+- **INV-F6 adjustments:** no reason column and no migration (§3 allows none in RV3). Who and when are in the audit log (`StockAdjustment` is `IAuditable`). Gated like editing the Draft (`Adjustments.Create`); there is still no `Adjustments.Cancel` permission, and a Confirmed adjustment still can't be cancelled.
+- **INV-F1 per batch:** a FromBeneficiary return's lines are checked per (product, batch) against the source distribution. A return line on a batch the source never issued is refused.
+- **INV-F2 uses `ProductBatches`** ("stock has moved") rather than `StockTransactions`: the same fact, and not a warehouse-scoped set.
+- **The keeper (and RV4's kitchen-staff) hard delete is recorded as a BR-007 exception**, not soft-deleted: it is an assignment row (like override reset), the audit log keeps who and when, and a soft flag would need a migration §3 doesn't allow.
+- **The `rv3` distribute helper attaches a proof** when `Inventory.RequireDistributionProof` is on (it is on in this dev DB), the same as `ds.mjs`.
+
+### «Deferred» (web follow-ups included)
+
+- **Web:** a "discard draft" action for distributions, returns and adjustments. The adjustment one is `PUT /api/inventory/adjustments/{id}/cancel` (no body).
+- **Web:** Arabic for the new codes: `Distribution.HasReturns`, `Distribution.NeedAmbiguous`, `Return.SourceNotConfirmed`, `*.QuantityMustBeInteger`, `Transfer.SameWarehouse`, `Product.UnitLocked`, `UnitOfMeasure.FractionsLocked`, `Warehouse.InventoryPermissionRequired`, `SupplierProduct.Inactive`.
+- **Web:** a kitchen user who keeps a main warehouse now gets 403 there for receipts, adjustments, issues and POs without the inventory permission. Those screens should hide the actions.
+- The batch trace's paging is in RV6.
+
+## RV4 — Kitchen workflow (run locally on api-review-fixes)
+
+Covers KIT-M1, M2, L1, L2, L3, L4, L5 (N1), L6, L7 and L8, all Confirmed in RV0. KIT-M3 (paging) is RV6. RV4 was built and tested on its own, with the RV5/RV6 work stashed.
+
+### Finding → fix → proof (`rv4`, 11/11)
+
+**Setup:** product E, 10 in the kitchen; a meal needing 10 E per 10 servings; a released plan order Ready, holding all 10.
+
+| Finding | Fix | Proof |
+|---|---|---|
+| **KIT-M1** Produce, write-off and return ignored Ready reservations | **Produce:** after allocation, Σ line `ActualQty` per product ≤ `KitchenFreeStock` free with this order excluded; otherwise **409 `KitchenStock.Reserved`**. **Write-off and return confirm:** `KitchenReadinessLock` first, then the **in-date** lots' Σ per product ≤ free (no exclusion); expired lots are never reserved and stay free. Never demotes (S1). Both confirms are added to `check-readiness-lock.mjs`'s `ALSO`. | **1:** write-off of 5 from the reserved in-date lot → **409**, stock still 10. A second lot of E, expired yesterday (KPROOF time shift), writes off **204**, and the order stays Ready. **2:** a manual order (6 servings → 10 E) → produce **409 `KitchenStock.Reserved`**, then cancelled. |
+| **KIT-M2** A line-quantity edit took no lock and skipped the Ready check | `UpdateProductionOrderLineQuantity`: readiness lock first. A raise on a **Ready** order beyond free (this order excluded) → **409 `KitchenStock.Reserved`**. Waiting orders get `RefreshForKitchenAsync` after the save. The edit stays allowed in every open state (K2). | **3:** raise 10 → 12 → **409**; 10 → 8 → **204**; 8 → 10 → **204**; then the Ready order produces → 204. |
+| **KIT-L3** 0.0004 → 500 | `PrecisionScale(18, 3, true)` + ≤ 1,000,000,000 on the six quantity validators (write-off line, return line, request line, order line, recipe add/update). `PrecisionScale(18, 2, true)` + ≤ 10,000,000 on `PledgedAmount` (season sponsors, create and update). | **4:** 0.0004 → **400**; 2,000,000,000 → **400**; 0.5 → 201 and the confirm → 204. |
+| **KIT-L4** Duplicate request lines | Add-line refuses a product already on the request: **409 `Request.DuplicateProduct`**. The issue handler spreads issued quantity over every line of the product (fill each, the rest on the last), for legacy duplicates. | **5:** second line of P → **409**. |
+| **KIT-L6** An empty plan could be approved | `ApproveProductionPlan`: no lines → **409 `Plan.NoLines`**. | **6:** empty → 409; one line → 204. |
+| **KIT-L7** A Draft plan order from `generate-orders` could be produced | Produce: Draft + `PlanLineId` → **409 `Production.MaterialsNotReceived`** ("release the plan first"). Manual Draft orders unchanged. **KW correction.** | **7:** generate-orders → a Draft plan order → produce **409**. |
+| **KIT-L5** `MealBatch.NotFound` had no resx | The three lines are added byte-identical to `caec493` (api-polish), at the same position before `MealWaste.BatchNotFound`, in both files (N1). | **8:** an unknown batch → **404 `MealBatch.NotFound`** «لم يتم العثور على دفعة الوجبات.» |
+| **KIT-L2** Season close raced document creation | `CloseSeason`: `KitchenRowLock.LockForUpdateAsync` (kitchen row `FOR UPDATE`) before the close check. `EnsureKitchenWritableAsync` (user writes, not `allowInactive`) reads the kitchen row `FOR SHARE`. Lock order (N12): kitchen row → readiness advisory → document rows, enforced by `check-readiness-lock.mjs` (`ROW_LOCKS` before the readiness lock). | **9:** plan create and season close run concurrently on a fresh kitchen. This run: create **201** then close **204**: the plan was created before `ClosedAtUtc` and is stamped with that season (a Draft plan is not a close blocker). The other order (409 `Kitchen.Inactive`) is also asserted when it happens. |
+| **KIT-L1** Reactivating a kitchen with no season | `SetKitchenActive(true)` on an inactive kitchen with no Active season → **409 `Season.NoActiveSeason`**; activating a season reopens it (E2). | **10:** after the close → reactivate **409**, still inactive; a new season → active. |
+| **KIT-L8** Staff removal is a hard delete | Recorded as a BR-007 exception (CLAUDE.md, with keepers): an assignment row, kept by the audit log. No migration (§3 allows none in RV4). | **11:** add then remove staff → the row is gone and `shared.audit_logs` keeps the `KitchenStaff` removal. |
+
+### Gates
+
+- Build: 0 warnings, 0 errors.
+- Format: exit 0.
+- AMS0001/AMS0002 clean; **no new pragma** (`KitchenRowLock` reads `Kitchens`, which is not a watched set).
+- `has-pending-model-changes`: "No changes…" × 7. **No migration.**
+- `check-readiness-lock.mjs`: 17 handlers take the readiness lock first (14 + Produce + the two confirms), and no kitchen row lock comes after it.
+- Resx: `KitchenStock.Reserved`, `Request.DuplicateProduct`, `Plan.NoLines` and `MealBatch.NotFound` in ar and en. `check-resx.mjs Kitchen`: 93 codes, 2 exempt, 0 missing.
+- Full suite (LOCAL, `ams_modular`): **213/213** (fixture `MUQ6LQ24`, 1329 s): the 178 old proofs plus `rv1` 7, `rv2` 6, `rv3` 11, `rv4` 11.
+- Money checks: 0 rows each.
+- Secret gate (staged diff, counts only): AMS_SEED_ADMIN_PASSWORD 0, JwtSettings:Key 0, AMS_ADMIN_PASSWORD 0, ConnectionStrings:DefaultConnection(password) 0.
+
+### Decisions taken
+
+- **Reservation checks reject, never demote (S1).** For write-off and return, only in-date lots count against the reservation, measured as of today (the lots Produce would draw).
+- **Produce checks the reservation after allocation**, so a real shortfall still reads `Production.InsufficientStock`, and only a shortfall caused by other Ready orders reads `KitchenStock.Reserved`.
+- **KIT-L1 reuses `Season.NoActiveSeason`** (its text fits) instead of a new code.
+- **KIT-L2 locks the kitchen row, not the readiness advisory lock.** A close holds no readiness lock, so the order kitchen row → readiness can't invert.
+- **KIT-L4 refuses at add-line** (there is no edit-line route for requests: remove and add). The issue handler's spreading covers legacy duplicates.
+- **KIT-L5 is byte-identical to `caec493`** so a later api-polish merge is clean.
+
+### «Deferred» (web follow-ups included)
+
+- **Web:** Arabic for `KitchenStock.Reserved`, `Request.DuplicateProduct`, `Plan.NoLines`.
+- **Web:** a generated (legacy) Draft plan order now refuses produce (409 `Production.MaterialsNotReceived`). The screen should offer "release the plan" instead.
+- **Web:** reactivating a closed kitchen now needs a season (409 `Season.NoActiveSeason`). The kitchen screen's "activate" should point to the season.
+- Kitchen paging (KIT-M3) is RV6.
+
+## RV5 — Finance reconciliation (run locally on api-review-fixes)
+
+**Findings:** FIN-F1, F2, F3, F4 and F5, all Confirmed in RV0. FIN-F6 (paging) is done in RV6.
+RV5 was built and tested on its own, with the RV6 helpers stashed.
+
+### Finding → fix → proof (`rv5`, 5/5)
+
+| Finding | Fix | Proof |
+|---|---|---|
+| **FIN-F1** A bank adjustment was never cleared, so it came back every month | `ApproveReconciliationHandler`: after the adjustment approves, a bank-statement reconciliation adds a `ReconciliationItem` for each of the adjustment's ledger rows on that account, read from the change tracker. The rows are cleared by the reconciliation that created them, the same exemption the opening balance has. | **1:** A bank account opens with 1000. A statement at −3 days shows 900, so a −100 adjustment is posted (balance 900), and its ledger row is now cleared by r1. The next reconciliation at −1 day: 0 candidates; statement 900 gives system 900, outstanding in/out 0/0, **difference 0**. Approved with **no second adjustment**; the balance stays 900. |
+| **FIN-F2** An opening-balance edit could rewrite a reconciled period | `UpdateAccount`: `LockAccountsAsync` on the account first (read after). A changed opening balance or opening date on an account with any Approved reconciliation is refused with **409 `Finance.PeriodReconciled`**, reusing the existing code (N4). | **2:** A cash box opens with 1000. Its count is approved at −2 days with no adjustment, so `hasMovements` stays false. Opening 1000 → 1500 is refused with **409 `Finance.PeriodReconciled`** and the balance stays 1000. An account with no reconciliation still accepts the edit (204, balance 1500). |
+| **FIN-F3** Strict maker-checker compared only the submitter | The approver is refused if they are the preparer **or** the submitter. This applies only when `Finance.RequireDifferentApprover` is on (N5); the default (off) is unchanged. | **3:** The finance manager prepares and the accountant submits. With the setting on, the finance manager approving gets **409 `Reconciliation.SelfApproval`**. The setting is then restored to `false` (checked in the DB). With it off, the same approval is 200. |
+| **FIN-F4** The kitchen report ignored reversals | `KitchenReport` gains `ExpenseReversed` and `FundingReversed` (appended, additive). These are the period's ReversalIn/Out rows on the Kitchen fund, attributed through the **original** document's type, kitchen and season. `Expense` and `FundingReceived` stay gross, so they still equal the fund statement. The CSV adds a row «مصروفات معكوسة / تمويل معكوس». | **4:** A 70 kitchen expense is approved, then reversed. Expense goes 0 → 70 (gross) and **reversed goes 0 → 70**. Ledger consistency checks pass. |
+| **FIN-F5** An account's fund change wasn't serialised with document creation | `UpdateAccount` holds the account lock, as in F2. `TransactionApproval` re-checks under the account lock that each touched account's fund equals the document's (`FundId`, and `ToFundId` for the destination); a mismatch is **409 `Finance.AccountFundChanged`** (new). | **5:** A draft expense is submitted, then the account's fund is changed by SQL to simulate the interleaving the lock now prevents. Approve gets **409 `Finance.AccountFundChanged`**. Once the fund is restored, approve succeeds (200). Consistency checks pass. |
+
+### Gates
+
+- Build: 0 warnings, 0 errors.
+- Format: exit 0.
+- AMS0001/AMS0002: clean, **no new pragma**. `UpdateAccountHandler` already calls `ApplyFundScope`.
+- `has-pending-model-changes`: "No changes…" for all 7 contexts. **No migration.**
+- Resx: `Finance.AccountFundChanged` exists in ar and en. `check-resx.mjs Finance`: 85 codes, 0 missing.
+- Full suite (LOCAL, `ams_modular`): **218/218** (fixture `MUQ7KZGD`, 1422 s): the 178 old proofs plus `rv1` 7, `rv2` 6, `rv3` 11, `rv4` 11, `rv5` 5.
+- Money checks: 0 rows each.
+- Secret gate (staged diff, counts only): AMS_SEED_ADMIN_PASSWORD 0, JwtSettings:Key 0, AMS_ADMIN_PASSWORD 0, ConnectionStrings:DefaultConnection(password) 0.
+
+### Decisions taken
+
+- **F1: clear the adjustment rather than exclude it.** The adjustment's ledger rows get `ReconciliationItem`s from the approving reconciliation, using the existing clearing mechanism and the primary key. This is better than special-casing adjustments in the snapshot and candidate queries. It applies to bank reconciliations only; a cash count has no outstanding items.
+- **F2 reuses `Finance.PeriodReconciled` (N4).** The rule is "any Approved reconciliation of the account". An opening change lands at the opening date, which is before every reconciliation's as-of date. An opening-*date* change was already blocked by the existing "has ledger" rule, so only the balance path needed F2.
+- **F3 applies only with strict maker-checker on (N5).** The proof turns it on and puts it back.
+- **F4 is additive:** gross figures are unchanged (fin8's identity "Kitchen report = Kitchen-fund statement" still holds) and the reversals are reported beside them.
+- **F5 is proven by simulation.** The real race needs two requests interleaving inside one statement window, so the proof uses a single SQL update of a KPROOF account's fund, then restores it.
+
+### «Deferred» (web follow-ups included)
+
+- **Web:** show `expenseReversed` / `fundingReversed` on the kitchen finance report.
+- **Web:** Arabic for `Finance.AccountFundChanged`.
+- **Web:** an opening-balance edit on a reconciled account now returns 409 `Finance.PeriodReconciled`.
+- FIN-F6 (paging the candidates, the sponsorship report and aging) is in RV6.
+
+## RV6 — hygiene (run locally on api-review-fixes)
+
+**Findings:** INV-F7, KIT-M3, FIN-F6 (paging); HR-M7, INV-F12 (resx; KIT-L5 landed in RV4); HR-M5, M6, L1, L2, L3, L4, L5,
+L6, L7, L8, L10; X-L4, X-L5, X-L6. All Confirmed in RV0. HR-L9 = X-M4 (RV2). X-L7 not reproducible.
+
+### Finding → fix → proof (`rv6`, 15/15)
+
+| Finding | Fix | Proof |
+|---|---|---|
+| **INV-F7 / KIT-M3** Unbounded bare-array lists | Review decision 5. `BuildingBlocks.Pagination.PagedList<T>` (still an `IReadOnlyList<T>`, same JSON array, carries `TotalCount`) + `OptionalPaging.ToPagedListAsync(page, pageSize)`: no `page` → the whole list, as before; 0-based page, `pageSize` default 50, max 500 (`PagingRules.ApplyOptionalPagingRules`, 400 above). `ListResults.Ok` writes `X-Total-Count` (CORS-exposed in `Api/DI.cs`). 20 lists in Inventory, Beneficiaries, Suppliers and Kitchen; the batch trace pages its `Transactions` (header via `ListResults.WriteTotal`). Every ordering ends on a unique key. | **1:** for each of the 20 lists: unpaged 200 with `X-Total-Count` = length; `page=0&pageSize=1` one row with the same total; where ≥ 2 rows, `page=1` = row 2 of the whole list; `pageSize=501` → 400 (≥ 10 lists had ≥ 2 rows). **2:** a batch received twice: trace total 2, paged by 1, header kept. |
+| **FIN-F6** Unpaged sponsorship/aging reports; candidates silently capped at 2000 | Candidates: `Take(2000)` removed, optional paging + header. The sponsorship report and aging page only their rows; the total row, buckets, count and amount still cover everything; a `?format=csv` export ignores the page. | **3:** a bank account with three approved incomes: 3 candidates, paged by 1; the sponsorship report's total row is identical paged and unpaged; aging `count` = every row on a page; the CSV with `page=0&pageSize=1` still has every group. |
+| **HR-M7 / INV-F12** Missing resx | 53 HR fixed-text codes + 6 new RV6 codes (`Department.Inactive`, `Department.ManagerNotActive`, `JobTitle.Inactive`, `ContractType.Inactive`, `Employee.EmailTaken`, `Database.ReferenceNotFound`) in ar + en. The 5 Inventory and 2 Kitchen `$"..."` codes become `{0}` templates + `Error.Args` (`ToProblem` formats them) with entries in both languages; the LEAVE-2 rule is corrected in CLAUDE.md. | **4:** `check-resx.mjs` for all six modules: 0 missing; Inventory and Kitchen 0 exempt. A duplicate adjustment line → 409 `Adjustment.DuplicateLine`, the Arabic detail carries the product id; with `Accept-Language: en` the English template does too. `MealBatch.NotFound` (KIT-L5, RV4) → 404 with Arabic detail. |
+| **HR-M5** Duplicate emails | Partial unique index `IX_AspNetUsers_NormalizedEmail_Unique` (`NormalizedEmail IS NOT NULL`, migration `RV6UniqueNormalizedEmail`; N10 check: 0 duplicates). `EmployeeReferenceRules` refuses first (409 `Employee.EmailTaken`); create/update catch the index's 23505 for a race. `RequireUniqueEmail` stays false (email is optional). | **5:** create A with an email; create B with the same email upper-cased → 409; update another employee to it → 409; a unique email → 204; one holder in the DB; the index exists. |
+| **HR-M6** Unchecked references, 23503 → 500 | `EmployeeReferenceRules.CheckAsync` (create + update): department/job title/contract type missing → 404, inactive → 409 unless it is the employee's current value. `GlobalExceptionHandler`: 23503 → 409 `Database.ReferenceNotFound` (localized). | **6:** unknown job title / contract type / department → 404 each; a deactivated department → 409 `Department.Inactive` for a new employee, while its existing member is still editable (204). The 23503 mapping is checked in source. |
+| **HR-L1** No HR lifecycle events | `Hr.Contracts.Events`: `EmployeeHired`, `EmployeeStatusChanged`, `EmployeeAccessGranted`, `EmployeeAccessRevoked`, enqueued on `db.Outbox()` in the same transaction by Create, ChangeStatus, both Grant variants and Revoke. | **7:** one of each on `shared.outbox_messages` for a fresh employee; the status event carries `Suspended`. |
+| **HR-L2** Explain/map ignore implications and denials | Both read `IEffectivePermissionService.GetPermissionNamesAsync` (the evaluator) for `isGranted`. | **8:** an override grant of `HR.Employees.AssignPermissions` → explain and map show `HR.Employees.View` granted; an unrelated permission stays not granted. |
+| **HR-L3** Any id accepted as manager | `AssignDepartmentManager`: the manager must exist (404 `Employee.NotFound`) and be Active (409 `Department.ManagerNotActive`). | **9:** a suspended employee → 409; an unknown id → 404; an active one → 204. |
+| **HR-L4** Unbounded leave dates → 500 | Leave validators: `StartDate`/`EndDate` not default, span of at most 366 days. | **10:** a 4000-day span → 400; `0001-01-01` → 400; a one-day leave → 201. |
+| **HR-L5** Non-atomic, non-repairing admin seeder | `AdminSeeder`: one transaction, every `IdentityResult` checked, `TimeProvider`; N9 repair: EMP-0001 gets Admin back only when no active employee holds `Identity.Roles.AssignPermissions` (else it logs). | **11:** EMP-0001 holds Admin; the boot log has no repair line (someone holds AssignPermissions). |
+| **HR-L6 / L10** UTC "today"; DOB discarded | `CreateEmployee`/`UpdateEmployeeIdentity` use `OrganizationCalendar.Today(timeProvider)`; `JwtProvider` takes `TimeProvider`; Create derives `DateOfBirth` from the national id when none is given. | **12:** a national id born today (Cairo date) → 201 and `DateOfBirth` = today. |
+| **HR-L7** No-password login timing (and a 500) | The null-hash branch does the dummy PBKDF2 work and returns `Auth.InvalidCredentials` **before** `AccessFailedAsync`: such an account has no security stamp, and Identity's update threw (a 500, found by this proof, pre-existing on master). | **13:** a never-granted employee's login → 401 `Auth.InvalidCredentials` (was 500). |
+| **HR-L8** Unescaped search, unstable order | `LikePattern.Contains` + `ThenBy(Id)` in `GetEmployees`. | **14:** searching `%` returns only rows with a literal `%` (0), not everyone. |
+| **X-L4** AMS0001 false negatives | `.AllowAnonymous()` on a `RouteGroupBuilder` is an error; `Map`/`MapFallback`/`MapHealthChecks` checked; `IEndpoint` containment dropped; `Api.csproj` carries the analyzer; the health checks are explicitly anonymous. | Positive controls (build): `reports.AllowAnonymous()` on a group → AMS0001 at `ReportEndpoints.cs(29,9)`; `app.Map("/pc-probe", …)` in Program.cs → AMS0001 at `Program.cs(79,1)`; both reverted, build green. **15:** `/health` still 200 anonymous. |
+| **X-L5** AMS0002 misses `Set<T>()` | `DbContext.Set<T>()` on a watched type is matched like the property. | Positive control: `db.Set<Stock>()` in a gate-less method → AMS0002 at `StockReports.cs(212,55)`; reverted, green. |
+| **X-L6** Dev Postgres on every interface | `docker-compose.yml`: `127.0.0.1:5544:5432`, `POSTGRES_PASSWORD` read from the environment (the throwaway dev default as the fallback); container recreated (named volume kept, 147 users before and after). | **15:** `docker port` shows `127.0.0.1:5544` only; the compose file reads the password from the environment. |
+
+### Gates
+
+- Build: 0 warnings, 0 errors.
+- Format (`--verify-no-changes` on the 104 changed `.cs`): exit 0.
+- AMS0001/AMS0002: clean, **no new pragma**; positive controls above (compiler server shut down first so the new analyzer loaded).
+- `has-pending-model-changes`: "No changes…" for all 7 contexts. **One migration:** `RV6UniqueNormalizedEmail` (Hr), applied; N10 check first (0 duplicate `NormalizedEmail`).
+- Resx: `check-resx.mjs` Hr 90 codes (9 exempt) / Inventory 153 / Kitchen 93 / Finance 85 / Suppliers 5 / Beneficiaries 15 - **0 missing** each.
+- Full suite (LOCAL, `ams_modular`): **233/233** (fixture `MUQ9EZRN`, 1538 s): the 178 old proofs plus `rv1` 7, `rv2` 6, `rv3` 11, `rv4` 11, `rv5` 5, `rv6` 15.
+- Money checks: 0 rows each.
+- Secret gate (staged diff, counts only): AMS_SEED_ADMIN_PASSWORD 0, JwtSettings:Key 0, AMS_ADMIN_PASSWORD 0. ConnectionStrings:DefaultConnection(password) **4, not 0 - disclosed, not a leak:** that value is the public throwaway dev default already committed on master in `docker-compose.yml` (checked as a boolean, never printed), and it is also the DB user/image name. All 4 occurrences are inside `docker-compose.yml`'s X-L6 hunk: the removed hard-coded line, the planned env fallback, and two unchanged context lines (`image`, `POSTGRES_USER`). Every avoidable mention in the docs and `rv6.mjs` was removed (the proof finds the container by its published port).
+
+### Decisions taken
+
+- **Paging is optional and 0-based** (decision 5): no `page` = the whole list, so the web is unchanged until it adopts `X-Total-Count`. `pageSize` defaults to 50 when only `page` is given. The existing paged objects (`*ListPage`, `EmployeeListPage`, the register) keep their own shapes.
+- **Object reports page only their rows**; their totals (sponsorship total row, aging buckets/count/amount) always cover every row, and a CSV export always carries every row (the page is dropped for export).
+- **Candidates are uncapped when unpaged** (FIN-F6): the review asked for "full when unpaged"; a bank account with thousands of open rows now returns all of them unless the client pages.
+- **INV-F12 via `Error.Args`, not new codes:** the codes and statuses are unchanged; only `detail` text changes (now localized). Ids stay in the message as before.
+- **`Adjustment.DuplicateLine` had no resx entry and was not reported by `check-resx`** (its description is a ternary of two `$"..."`); converted with the other six (seven codes, as the plan's note lists).
+- **HR-M6 keeps the current inactive value** on an edit (an employee in a since-deactivated department can still be edited) - the conservative reading: refuse only a NEW link to an inactive row.
+- **HR-L7 returns before the lockout counter** for a no-password account: nothing to guess, and counting would need a security stamp the account doesn't have. The 500 was pre-existing (master) and is fixed here.
+- **HR-L4 does not decide back-dating** for self-service requests (open question 2 in the review) - only the bounds.
+- **23503 is proven in source, not live:** every FK the API writes is pre-checked now, so no live path produces one; the mapping is the backstop for a race (deactivate/insert interleaving).
+- **X-L4 dropped the `IEndpoint` containment** rather than adding a parallel rule; `Api.csproj` gains the analyzer reference (the module projects already had it).
+- **X-L6 keeps a fallback** (as planned: "password from env with a fallback"), so `docker compose up` still works with no variable set; the fallback is the existing dev default, which is why the DB-password secret count is 4 in this diff (see Gates).
+- **X-L5 does not cover raw SQL or navigation reads** (documented in the analyzer); the 8 raw-SQL sites are lock-after-check, reviewed in RV0.
+
+### «Deferred» (web follow-ups included)
+
+- **Web:** adopt `page`/`pageSize` and `X-Total-Count` on the 21 lists and the three report row sets; until then nothing changes for it.
+- **Web:** Arabic display of the new codes: `Employee.EmailTaken`, `Department.Inactive`, `Department.ManagerNotActive`, `JobTitle.Inactive`, `ContractType.Inactive`, `Database.ReferenceNotFound` (plus RV1-RV5's: `Employee.CannotManageMorePrivileged`, `Employee.AlreadyHasAccess`, `KitchenStock.Reserved`, `Distribution.HasReturns`, …).
+- **Web:** the `detail` of the 7 `Error.Args` codes is now Arabic text with the values; a screen that parsed the English `detail` must read `title` instead.
+- **Web (from RV1-RV5, repeated for the PR):** re-grant no longer re-issues a password (use reset); the Draft-cancel buttons (distributions, returns, adjustments); `Reversed` in the kitchen report; sign-out after a role change is expected; the generate-orders produce change (Draft plan orders can't be produced directly); `Employee.CannotManageMorePrivileged`; the poison-row operator note (RV2).
+- The HR `$"..."` codes (`Auth.PasswordTooShort`, `Department.CodeTaken`, `Employee.IllegalStatusTransition`, the four leave ones, `Password.TooShort`, `Role.UnknownPermission`) stay exempt and English - convert to `Error.Args` in a later HR session.
+- Making paging mandatory, after the web adopts it.
+- X-L5's raw-SQL / navigation-read blind spots.
+- Self-service leave back-dating (HR-L4, open question 2).

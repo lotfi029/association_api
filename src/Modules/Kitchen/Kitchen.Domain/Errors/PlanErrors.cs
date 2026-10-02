@@ -18,6 +18,9 @@ internal static class PlanErrors
 
     /// <summary>R4: every line already has a live (non-Cancelled) production order - generating
     /// again would do nothing.</summary>
+    /// <summary>RV4 (KIT-L6): a plan needs at least one line before it can be approved.</summary>
+    public static readonly Error NoLines = Error.Conflict("Plan.NoLines", "The plan has no lines; add at least one before approving it.");
+
     public static readonly Error NothingToGenerate = Error.Conflict(
         "Plan.NothingToGenerate", "Every line in this plan already has a live production order; there is nothing to generate.");
 

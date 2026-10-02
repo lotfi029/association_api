@@ -21,7 +21,7 @@ public sealed record PurchaseOrderDetail(
 /// <summary>Filters: status, warehouse, <c>kind</c> (Main | Kitchen | All, default All here - a PO list
 /// is not a stock list), kitchen, supplier, source.</summary>
 public sealed record GetPurchaseOrdersQuery(
-    string? Status, Guid? WarehouseId, string? Kind, Guid? KitchenId, Guid? SupplierId, string? Source) : IQuery<IReadOnlyList<PurchaseOrderSummary>>;
+    string? Status, Guid? WarehouseId, string? Kind, Guid? KitchenId, Guid? SupplierId, string? Source, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<PurchaseOrderSummary>>;
 
 public sealed record GetPurchaseOrderQuery(Guid Id) : IQuery<PurchaseOrderDetail>;
 

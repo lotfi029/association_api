@@ -28,8 +28,9 @@ internal sealed class CancelLeaveValidator : AbstractValidator<CancelLeaveReques
 /// <item><b>Own request</b>: no <c>ApplyScope</c> call at all (it would wrongly exclude a
 /// legitimate self-cancel via its own "excluding themselves" clause) - only
 /// <c>Status == Pending</c> is allowed.</item>
-/// <item><b>Someone else's request</b>: must be in scope (org-wide, or a manager whose department
-/// includes the employee) via <c>ApplyScope</c> against <c>HR.Leaves.Cancel</c> itself - out of
+/// <item><b>Someone else's request</b>: needs <c>HR.Leaves.Approve</c> and must be in scope
+/// (org-wide, or a manager whose department includes the employee) via <c>ApplyScope</c> against
+/// <c>HR.Leaves.Approve</c> (RV1/HR-H3: was <c>HR.Leaves.Cancel</c>, which every employee holds) - out of
 /// scope resolves to <see cref="LeaveErrors.NotFound"/>, same masking convention as every other
 /// scoped read. Only <c>Status == Approved</c> is allowed, and only when it has not yet started.</item>
 /// </list>
@@ -69,9 +70,13 @@ internal sealed class CancelLeaveHandler(
         }
         else
         {
-            bool inScope = await db.LeaveRequests
-                .ApplyScope(currentUser, employeeContext, HrPermissions.Leaves.Cancel)
-                .AnyAsync(l => l.Id == leave.Id, ct);
+            // RV1 (HR-H3): cancelling someone else's request is an approver's act. The Employee role
+            // holds HR.Leaves.Cancel for its own Pending requests, so scoping on Cancel made this
+            // branch org-wide for every employee. No Approve = the same 404 as out of scope.
+            bool inScope = currentUser.HasPermission(HrPermissions.Leaves.Approve)
+                && await db.LeaveRequests
+                    .ApplyScope(currentUser, employeeContext, HrPermissions.Leaves.Approve)
+                    .AnyAsync(l => l.Id == leave.Id, ct);
             if (!inScope)
             {
                 return Result.Failure(LeaveErrors.NotFound);

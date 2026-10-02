@@ -20,11 +20,11 @@ internal sealed class KitchenDeliveryEndpoints : IEndpoint
         RouteGroupBuilder deliveries = app.MapGroup("/api/kitchen-deliveries").WithTags("Kitchen.Deliveries");
 
         deliveries.MapGet("/", async (
-            IQueryHandler<GetKitchenDeliveriesQuery, IReadOnlyList<KitchenDeliverySummary>> handler, CancellationToken ct,
-            Guid? kitchenId = null, string? status = null) =>
+            IQueryHandler<GetKitchenDeliveriesQuery, IReadOnlyList<KitchenDeliverySummary>> handler, HttpContext http, CancellationToken ct,
+            Guid? kitchenId = null, string? status = null, int? page = null, int? pageSize = null) =>
         {
-            Result<IReadOnlyList<KitchenDeliverySummary>> result = await handler.HandleAsync(new GetKitchenDeliveriesQuery(kitchenId, status), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
+            Result<IReadOnlyList<KitchenDeliverySummary>> result = await handler.HandleAsync(new GetKitchenDeliveriesQuery(kitchenId, status, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Deliveries.View);
 
         deliveries.MapGet("/{id:guid}", async (

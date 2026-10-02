@@ -1,5 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Pagination;
+using BuildingBlocks.Validation;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.KitchenIssues;
@@ -42,10 +44,10 @@ internal sealed class GetKitchenIssuesHandler(InventoryDbContext db, IWarehouseC
             issues = issues.Where(i => i.Status == status);
         }
 
-        List<KitchenIssueSummary> summaries = await issues
+        PagedList<KitchenIssueSummary> summaries = await issues
             .OrderByDescending(i => i.Number).ThenBy(i => i.Id)
             .Select(i => new KitchenIssueSummary(i.Id, i.Number, i.WarehouseId, i.KitchenId, i.RequestId, i.Status.ToString(), i.IssuedByEmployeeId))
-            .ToListAsync(ct);
+            .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging (review decision 5)
 
         return Result.Success<IReadOnlyList<KitchenIssueSummary>>(summaries);
     }
@@ -77,4 +79,10 @@ internal sealed class GetKitchenIssueHandler(InventoryDbContext db, IWarehouseCo
             issue.Id, issue.Number, issue.WarehouseId, issue.KitchenId, issue.RequestId, issue.Status.ToString(),
             issue.IssuedByEmployeeId, issue.CancelReason, items));
     }
+}
+
+/// <summary>RV6 (review decision 5): optional page/pageSize - absent means the whole list.</summary>
+internal sealed class GetKitchenIssuesPagingValidator : AbstractValidator<GetKitchenIssuesQuery>
+{
+    public GetKitchenIssuesPagingValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
 }

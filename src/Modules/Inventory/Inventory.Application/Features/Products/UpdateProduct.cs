@@ -25,9 +25,8 @@ internal sealed class UpdateProductValidator : AbstractValidator<UpdateProductCo
 /// <summary>Inventory.Products.Update. <c>IsBatchTracked</c> is not updatable here - immutable
 /// once created (N1's own entity doc comment); nothing yet reads/writes stock transactions to
 /// enforce the stronger "immutable once any stock transaction exists" rule literally, since N4
-/// hasn't shipped the stock engine yet. The unit of measure is left updatable for the same
-/// reason - N4 is where the immutability check belongs, against a real
-/// <c>StockTransactions</c> read, not guessed at here ahead of it.</summary>
+/// hasn't shipped the stock engine yet. RV3 (INV-F2): the unit of measure is fixed once stock
+/// has moved for the product (409 <c>Product.UnitLocked</c>).</summary>
 internal sealed class UpdateProductHandler(InventoryDbContext db) : ICommandHandler<UpdateProductCommand>
 {
     public async Task<Result> HandleAsync(UpdateProductCommand command, CancellationToken ct = default)
@@ -46,6 +45,16 @@ internal sealed class UpdateProductHandler(InventoryDbContext db) : ICommandHand
         if (!await db.UnitsOfMeasure.AnyAsync(u => u.Id == command.UnitOfMeasureId, ct))
         {
             return Result.Failure(ProductErrors.UnitOfMeasureNotFound);
+        }
+
+        // RV3 (INV-F2, deferred from N3 to N4 and never done): once stock has moved for the product (it has a
+        // batch), its unit is fixed - changing it would silently re-denominate every ledger row, need and
+        // report (500 kg would read as 500 cartons). ProductBatches, not StockTransactions: same fact, and
+        // not a warehouse-scoped set (this is an org-wide master-data check).
+        if (command.UnitOfMeasureId != product.UnitOfMeasureId
+            && await db.ProductBatches.AnyAsync(b => b.ProductId == product.Id, ct))
+        {
+            return Result.Failure(ProductErrors.UnitLocked);
         }
 
         product.Update(command.NameAr, command.NameEn, command.CategoryId, command.UnitOfMeasureId, command.ShelfLifeDays, command.Description);

@@ -32,6 +32,12 @@ internal sealed class GetSeasonCloseCheckHandler(
             return Result.Failure<SeasonCloseCheck>(SeasonErrors.NotFound);
         }
 
+        // RV4 (KIT-L2): lock the kitchen row FOR UPDATE before the close check. A plan or order created in a
+        // transaction that read the kitchen before the close committed used to land on the now-inactive kitchen,
+        // stamped with the closed season and missing from the frozen R2. User writes hold the row FOR SHARE
+        // (EnsureKitchenWritableAsync), so the close waits for them, and they wait for the close.
+        await KitchenRowLock.LockForUpdateAsync(db, season.KitchenId, ct);
+
         IReadOnlyList<SeasonCloseBlocker> blockers = await SeasonCloseCheckBuilder.BuildAsync(db, kitchenContext, stores, products, season.KitchenId, ct);
         return Result.Success(new SeasonCloseCheck(season.Id, season.Status == SeasonStatus.Active && blockers.Count == 0, blockers));
     }

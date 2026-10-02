@@ -45,7 +45,12 @@ internal sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> log
         bool isDeadlockOrSerialization = sqlState is not null && ConcurrencySqlStates.Contains(sqlState);
         bool isConcurrencyConflict = exception is DbUpdateConcurrencyException || sqlState is "23505" || isDeadlockOrSerialization;
 
-        if (isConcurrencyConflict)
+        // RV6 (HR-M6): a foreign-key violation (23503) - a referenced row that doesn't exist - is the caller's problem, not a
+        // server fault: 409 with its own code, never confused with Concurrency.Conflict. Handlers should check references
+        // themselves (HR's EmployeeReferenceRules); this is the backstop.
+        bool isMissingReference = sqlState is "23503";
+
+        if (isConcurrencyConflict || isMissingReference)
         {
             // Logged with the real exception (constraint name and all) for operators; the
             // client-facing body below carries neither.
@@ -70,6 +75,7 @@ internal sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> log
             Microsoft.AspNetCore.Http.BadHttpRequestException badHttpRequest => badHttpRequest.StatusCode,
             InvalidPrincipalException => StatusCodes.Status401Unauthorized,
             _ when isConcurrencyConflict => StatusCodes.Status409Conflict,
+            _ when isMissingReference => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status500InternalServerError,
         };
 
@@ -79,7 +85,7 @@ internal sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> log
         // correct action ("retry the whole operation, something else is contending for the same
         // rows") differs from a unique-violation/optimistic-concurrency 409 ("the thing you tried
         // to write already changed"), even though both are 409s.
-        string? errorCode = isDeadlockOrSerialization ? "Concurrency.Conflict" : null;
+        string? errorCode = isDeadlockOrSerialization ? "Concurrency.Conflict" : isMissingReference ? "Database.ReferenceNotFound" : null;
 
         await httpContext.Response.WriteAsJsonAsync(
             new ProblemDetails
@@ -93,6 +99,7 @@ internal sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> log
                     _ => "Bad Request",
                 },
                 Type = "https://tools.ietf.org/html/rfc7231#section-6.6.1",
+                Detail = errorCode is null ? null : BuildingBlocks.Web.Localization.ErrorMessages.TryGet(errorCode),
             },
             cancellationToken);
 

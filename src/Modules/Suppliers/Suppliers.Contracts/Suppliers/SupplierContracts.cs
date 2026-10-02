@@ -6,7 +6,7 @@ public sealed record SupplierSummary(
     Guid Id, string NameAr, string? NameEn, string SupplierType, string? Phone, string? Email,
     string? Address, string? ContactPerson, string? TaxNumber, string? Notes, bool IsActive);
 
-public sealed record GetSuppliersQuery(bool IncludeInactive, string? SupplierType) : IQuery<IReadOnlyList<SupplierSummary>>;
+public sealed record GetSuppliersQuery(bool IncludeInactive, string? SupplierType, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<SupplierSummary>>;
 
 /// <summary>FIX-3 (C8): the slim picker row - no contact or tax details.</summary>
 public sealed record SupplierLookupItem(Guid Id, string NameAr, string SupplierType, bool IsActive);

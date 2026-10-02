@@ -1,5 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Pagination;
+using BuildingBlocks.Validation;
 using FluentValidation;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Returns;
@@ -37,10 +39,10 @@ internal sealed class GetMaterialReturnsHandler(KitchenDbContext db, IKitchenCon
             returns = returns.Where(r => r.Status == status);
         }
 
-        List<MaterialReturnSummary> summaries = await returns
+        PagedList<MaterialReturnSummary> summaries = await returns
             .OrderByDescending(r => r.Number).ThenBy(r => r.Id)
             .Select(r => new MaterialReturnSummary(r.Id, r.Number, r.KitchenId, r.Status.ToString()))
-            .ToListAsync(ct);
+            .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging (review decision 5)
 
         return Result.Success<IReadOnlyList<MaterialReturnSummary>>(summaries);
     }
@@ -70,4 +72,10 @@ internal sealed class GetMaterialReturnHandler(KitchenDbContext db, IKitchenCont
 
         return Result.Success(new MaterialReturnDetail(materialReturn.Id, materialReturn.Number, materialReturn.KitchenId, materialReturn.Status.ToString(), lines));
     }
+}
+
+/// <summary>RV6 (review decision 5): optional page/pageSize - absent means the whole list.</summary>
+internal sealed class GetMaterialReturnsPagingValidator : AbstractValidator<GetMaterialReturnsQuery>
+{
+    public GetMaterialReturnsPagingValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
 }

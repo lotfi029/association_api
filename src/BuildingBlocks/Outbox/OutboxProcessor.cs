@@ -33,7 +33,8 @@ public sealed class OutboxProcessor(
     IServiceScopeFactory scopeFactory,
     OutboxSignal signal,
     IConfiguration configuration,
-    ILogger<OutboxProcessor> logger) : BackgroundService
+    ILogger<OutboxProcessor> logger,
+    TimeProvider timeProvider) : BackgroundService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -99,8 +100,11 @@ public sealed class OutboxProcessor(
             await using (AsyncServiceScope probeScope = scopeFactory.CreateAsyncScope())
             {
                 SharedDbContext shared = probeScope.ServiceProvider.GetRequiredService<SharedDbContext>();
+                // RV2 (X-M1): a failed message waits out its backoff instead of being retried on every
+                // nudge, so a failing handler no longer delays healthy events on a busy API.
+                DateTimeOffset now = timeProvider.GetUtcNow();
                 pendingIds = await shared.OutboxMessages
-                    .Where(m => m.ProcessedUtc == null)
+                    .Where(m => m.ProcessedUtc == null && (m.NextAttemptUtc == null || m.NextAttemptUtc <= now))
                     .OrderBy(m => m.OccurredUtc)
                     .Select(m => m.Id)
                     .ToListAsync(ct);
@@ -108,7 +112,16 @@ public sealed class OutboxProcessor(
 
             foreach (Guid id in pendingIds)
             {
-                await ProcessOneAsync(id, ct);
+                // RV2 (X-H1): one message's unexpected failure (e.g. a database error while recording
+                // its own failure) never stops the sweep from reaching the rows behind it.
+                try
+                {
+                    await ProcessOneAsync(id, ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogError(ex, "Outbox message {MessageId} could not be processed; continuing with the next", id);
+                }
             }
         }
         finally
@@ -128,22 +141,28 @@ public sealed class OutboxProcessor(
             return; // already handled by a concurrent run
         }
 
-        Type eventType = Type.GetType(message.Type)
-            ?? throw new InvalidOperationException($"Unknown outbox event type '{message.Type}'.");
-        var @event = (IIntegrationEvent)JsonSerializer.Deserialize(message.Content, eventType, JsonOptions)!;
-
+        // RV2 (X-H1): resolving the type and deserializing are inside the try now. An unresolvable type
+        // (a renamed/moved event, a code rollback) or content that no longer binds used to throw out of
+        // the whole sweep before any failure was recorded, so the oldest such row blocked every later
+        // event in every module, forever and invisibly. It is now recorded as a failure (attempts,
+        // error, backoff) and the sweep goes on. Operator procedure for such a row: PROGRESS RV2.
         IEventBus eventBus = scope.ServiceProvider.GetRequiredService<IEventBus>();
 
         try
         {
+            Type eventType = Type.GetType(message.Type)
+                ?? throw new InvalidOperationException($"Unresolvable outbox event type '{message.Type}'.");
+            IIntegrationEvent @event = (IIntegrationEvent?)JsonSerializer.Deserialize(message.Content, eventType, JsonOptions)
+                ?? throw new InvalidOperationException($"Outbox content for '{message.Type}' deserialized to null.");
+
             await eventBus.PublishAsync(@event, ct);
-            message.MarkProcessed(DateTimeOffset.UtcNow);
+            message.MarkProcessed(timeProvider.GetUtcNow());
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogWarning(ex, "Outbox message {MessageId} ({EventType}) failed on attempt {Attempt}",
-                message.Id, eventType.Name, message.Attempts + 1);
-            message.RecordFailure(ex.Message);
+                message.Id, message.Type, message.Attempts + 1);
+            message.RecordFailure(ex.Message, timeProvider.GetUtcNow());
         }
 
         await shared.SaveChangesAsync(ct);

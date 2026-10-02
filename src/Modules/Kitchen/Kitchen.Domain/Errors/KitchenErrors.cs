@@ -19,4 +19,9 @@ internal static class KitchenErrors
     /// <summary>FIX-1 (A8, SE N8): a closed season deactivated the kitchen - user writes are refused.</summary>
     public static readonly Error Inactive = Error.Conflict(
         "Kitchen.Inactive", "The kitchen is inactive — activate a new season first.");
+
+    /// <summary>RV4 (KIT-M1/M2): the move would eat into stock a Ready order has reserved (SE-A2 R1 / FIX-1 A4).
+    /// Rejected, never demoted (S1): the Ready order keeps its materials.</summary>
+    public static readonly Error StockReserved = Error.Conflict(
+        "KitchenStock.Reserved", "This would use stock reserved for an order that is ready to produce.");
 }

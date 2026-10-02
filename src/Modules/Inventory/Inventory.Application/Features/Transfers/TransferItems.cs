@@ -2,6 +2,7 @@ using BuildingBlocks;
 using BuildingBlocks.Allocation;
 using BuildingBlocks.Messaging;
 using FluentValidation;
+using Inventory.Application.Features.Products;
 using Inventory.Contracts;
 using Inventory.Contracts.Transfers;
 using Inventory.Domain.Enums;
@@ -53,6 +54,12 @@ internal sealed class AddTransferItemHandler(InventoryDbContext db, IWarehouseCo
         if (!await db.Products.AnyAsync(p => p.Id == command.ProductId, ct))
         {
             return Result.Failure<IReadOnlyList<Guid>>(TransferErrors.ProductNotFound);
+        }
+
+        // RV3 (INV-F5): FR-UOM-002 on transfer lines.
+        if (!await QuantityRules.IsAllowedAsync(db, command.ProductId, command.Quantity, ct))
+        {
+            return Result.Failure<IReadOnlyList<Guid>>(TransferErrors.QuantityMustBeInteger);
         }
 
         DateOnly asOf = OrganizationCalendar.Today(timeProvider);

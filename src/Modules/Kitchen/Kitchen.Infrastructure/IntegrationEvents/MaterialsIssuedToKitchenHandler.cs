@@ -91,8 +91,19 @@ internal sealed class MaterialsIssuedToKitchenHandler(KitchenDbContext db, TimeP
             List<MaterialRequestLine> lines = await db.MaterialRequestLines.Where(l => l.RequestId == request.Id).ToListAsync(ct);
             foreach (MaterialsIssuedToKitchenLine eventLine in @event.Lines)
             {
-                MaterialRequestLine? matched = lines.FirstOrDefault(l => l.ProductId == eventLine.ProductId);
-                matched?.AddIssuedQuantity(eventLine.Quantity);
+                // RV4 (KIT-L4): spread over every line of the product (legacy requests may hold duplicates - add-line
+                // refuses them since RV4): fill each up to its requested quantity in order, the rest on the last one.
+                List<MaterialRequestLine> matching = [.. lines.Where(l => l.ProductId == eventLine.ProductId)];
+                decimal left = eventLine.Quantity;
+                for (int i = 0; i < matching.Count && left > 0; i++)
+                {
+                    decimal take = i == matching.Count - 1 ? left : Math.Min(left, Math.Max(0, matching[i].RequestedQty - matching[i].IssuedQty));
+                    if (take > 0)
+                    {
+                        matching[i].AddIssuedQuantity(take);
+                        left -= take;
+                    }
+                }
             }
 
             if (!statusBlocked)
