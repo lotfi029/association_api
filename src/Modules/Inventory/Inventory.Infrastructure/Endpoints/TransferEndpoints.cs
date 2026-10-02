@@ -21,11 +21,11 @@ internal sealed class TransferEndpoints : IEndpoint
         RouteGroupBuilder transfers = app.MapGroup("/api/inventory/transfers").WithTags("Inventory.Transfers");
 
         transfers.MapGet("/", async (
-            IQueryHandler<GetTransfersQuery, IReadOnlyList<TransferSummary>> handler, CancellationToken ct,
-            Guid? warehouseId = null, Guid? supplierId = null, string? status = null, string? kind = null) =>
+            IQueryHandler<GetTransfersQuery, IReadOnlyList<TransferSummary>> handler, HttpContext http, CancellationToken ct,
+            Guid? warehouseId = null, Guid? supplierId = null, string? status = null, string? kind = null, int? page = null, int? pageSize = null) =>
         {
-            Result<IReadOnlyList<TransferSummary>> result = await handler.HandleAsync(new GetTransfersQuery(warehouseId, supplierId, status, kind), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
+            Result<IReadOnlyList<TransferSummary>> result = await handler.HandleAsync(new GetTransfersQuery(warehouseId, supplierId, status, kind, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequireAnyPermission(InventoryPermissions.Transfers.View, KitchenPermissions.Store.View);
 
         transfers.MapGet("/{id:guid}", async (

@@ -30,8 +30,8 @@ internal sealed class ReconciliationEndpoints : IEndpoint
             .RequirePermission(FinancePermissions.Reconciliation.View);
 
         group.MapGet("/{id:guid}/candidates", async (
-            Guid id, IQueryHandler<GetReconciliationCandidatesQuery, IReadOnlyList<ReconciliationCandidate>> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new GetReconciliationCandidatesQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
+            Guid id, IQueryHandler<GetReconciliationCandidatesQuery, IReadOnlyList<ReconciliationCandidate>> handler, HttpContext http, CancellationToken ct, int? page = null, int? pageSize = null) =>
+            (await handler.HandleAsync(new GetReconciliationCandidatesQuery(id, page, pageSize), ct)).Match(list => ListResults.Ok(list, http), r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Reconciliation.View);
 
         group.MapPost("/", async (CreateReconciliationCommand command, ICommandHandler<CreateReconciliationCommand, Guid> handler, CancellationToken ct) =>

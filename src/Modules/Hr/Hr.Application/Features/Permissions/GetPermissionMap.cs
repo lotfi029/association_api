@@ -35,7 +35,7 @@ internal sealed class GetPermissionMapValidator : AbstractValidator<GetPermissio
 /// </summary>
 internal sealed class GetPermissionMapHandler(
     HrDbContext db, UserManager<Employee> userManager, IPermissionRegistry registry, ICurrentUser currentUser,
-    IEmployeeContext employeeContext, TimeProvider timeProvider)
+    IEmployeeContext employeeContext, TimeProvider timeProvider, IEffectivePermissionService permissions)
     : IQueryHandler<GetPermissionMapQuery, PermissionMap>
 {
     public async Task<Result<PermissionMap>> HandleAsync(GetPermissionMapQuery query, CancellationToken ct = default)
@@ -76,6 +76,9 @@ internal sealed class GetPermissionMapHandler(
             .ToListAsync(ct);
         var overrideByPermission = overrides.ToDictionary(o => o.Permission, StringComparer.Ordinal);
 
+        // RV6 (HR-L2): granted or not is the evaluator's answer (implications and deny expansion included), so the map
+        // agrees with the token; roles and the override stay as the explanation.
+        IReadOnlySet<string> effective = await permissions.GetPermissionNamesAsync(query.EmployeeId, ct);
         List<PermissionSource> rows = [];
         foreach (PermissionDefinition definition in registry.All)
         {
@@ -86,14 +89,12 @@ internal sealed class GetPermissionMapHandler(
             overrideByPermission.TryGetValue(definition.Permission, out UserPermissionOverride? over);
 
             bool isLapsed = over is not null && over.IsExpired(now);
-            bool overrideLive = over is not null && !isLapsed;
 
             OverrideState state = over is null
                 ? OverrideState.Inherited
                 : over.IsGranted ? OverrideState.Granted : OverrideState.Denied;
 
-            // Deny always wins (ACCESS-MANAGEMENT §6.1); a lapsed override is invisible.
-            bool isGranted = overrideLive ? over!.IsGranted : grantingRoleNames.Count > 0;
+            bool isGranted = effective.Contains(definition.Permission);
 
             rows.Add(new PermissionSource(
                 definition.Permission, isGranted, state.ToString(), grantingRoleNames, over?.ExpiresAt, isLapsed));

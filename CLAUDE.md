@@ -736,6 +736,15 @@ leave domain from scratch; do not add scope checks to `OverrideLeaveBalance`/
   `MaxHoursPerRequestExceeded`, `MaxHoursPerMonthExceeded`, `AnnualBalanceExceeded`) alone - a
   future session adding a parameterized error should do the same, not add a resx entry that reads
   as translated but silently drops the actual values.
+  **Correction, RV6 (INV-F12): stale since KS-A added `Error.Args`.** `ToProblem` now formats each
+  argument into the localized template, so a parameterized error is written as a fixed `{0}`
+  template plus `Args` (the `Warehouse.ManagedFromOtherModule` shape) WITH a resx entry in both
+  languages. Seven codes were converted in RV6 (`Adjustment.DuplicateLine`/`StockChangedSinceCount`,
+  `Distribution.EntitlementExceeded`/`InsufficientStockForReallocation`,
+  `KitchenIssue.InsufficientStockForReallocation`, `MealDistribution.InsufficientStock`,
+  `Production.InsufficientStock`). A new parameterized error uses `Args`, never `$"..."`. The HR
+  `$"..."` codes (the four leave ones above, `Auth.PasswordTooShort`, `Department.CodeTaken`, …) are
+  still exempt and still English-only - a recorded follow-up, not a rule.
 - **Dropping the database for a migration regeneration (C11) also drops `shared.*` -
   `SharedDbContext`'s own tables are a separate migration set, on the same database, and do not
   come back on their own.** After `dotnet ef database drop`, both `HrDbContext`'s regenerated
@@ -3908,6 +3917,22 @@ Run on branch `finance-fix1`, one commit. Full proofs are in PROGRESS `## FINANC
   - `Expense` and `FundingReceived` stay gross, which keeps the fund-statement identity.
 - **Approval re-checks each account's fund against the document's (FIN-F5),** under the account lock: 409 `Finance.AccountFundChanged`.
 - **Global lock order addition:** `UpdateAccount` takes the account row lock (`MoneyLedgerEngine.LockAccountsAsync`). It holds no other money lock, so it can't invert the document → sponsorship → installments → accounts order.
+
+### RV6 corrections (hygiene)
+
+- **Optional paging for bare-array lists (review decision 5; INV-F7, KIT-M3, FIN-F6).**
+  - `BuildingBlocks.Pagination.PagedList<T>` is still an `IReadOnlyList<T>` (it serialises as the same JSON array) and carries `TotalCount`.
+  - `OptionalPaging.ToPagedListAsync(page, pageSize)`: no `page` → the whole list, as before; a page is 0-based, `pageSize` defaults to 50, maximum 500 (`PagingRules.ApplyOptionalPagingRules`, 400 above).
+  - The endpoint answers through `ListResults.Ok(list, http)`, which writes `X-Total-Count` (CORS-exposed). An object report pages only its rows and calls `ListResults.WriteTotal(rows, http)`; its totals stay whole, and a CSV export ignores the page.
+  - 21 lists + the batch trace, the sponsorship report and aging. The reconciliation candidates lost their silent 2000 cap. **A new bare-array list follows the same shape**, and its ordering must end on a unique key.
+- **Every error code has an entry (HR-M7, INV-F12, KIT-L5).** `check-resx.mjs` for all six modules: 0 missing; Inventory and Kitchen have no exempt codes left. See the LEAVE-2 correction for `Error.Args`.
+- **Email is unique** (`IX_AspNetUsers_NormalizedEmail_Unique`, partial, migration `RV6UniqueNormalizedEmail`); `EmployeeReferenceRules` refuses it first with 409 `Employee.EmailTaken`, the 23505 catch covers a race. `RequireUniqueEmail` stays false (email is optional).
+- **Employee references are checked (HR-M6):** missing → 404, inactive → 409 (the employee's current inactive value is kept on an edit). A remaining FK race (23503) maps to 409 `Database.ReferenceNotFound` in `GlobalExceptionHandler`.
+- **The four HR lifecycle integration events** (`Hr.Contracts.Events`: `EmployeeHired`, `EmployeeStatusChanged`, `EmployeeAccessGranted`, `EmployeeAccessRevoked`) go through `db.Outbox()` in the same transaction. Never rename, move or shrink them (K0). The in-module domain events with the same names are a different namespace.
+- **Explain and the permission map read `GetPermissionNamesAsync`** (the evaluator, implications and denial expansion included), so they agree with the JWT.
+- **Login for an account with no password (never granted access) returns `Auth.InvalidCredentials` before `AccessFailedAsync`** - such an account has no security stamp and Identity's update threw (a 500 found by proof rv6 13, pre-existing on master).
+- **AMS0001 (X-L4):** `.AllowAnonymous()` on a `RouteGroupBuilder` is an error; `Map`, `MapFallback` and `MapHealthChecks` are checked; the `IEndpoint` containment is gone and `Api.csproj` carries the analyzer (the two health checks are explicitly `.AllowAnonymous()`). **AMS0002 (X-L5):** `DbContext.Set<T>()` on a watched type is matched like the `DbSet<T>` property. Still invisible: navigation reads from an unscoped root and raw SQL. Positive controls run for all three.
+- **The dev Postgres is bound to 127.0.0.1:5544** and reads `POSTGRES_PASSWORD` from the environment (the throwaway dev default as the fallback).
 
 ## Commands
 

@@ -12,7 +12,7 @@ public sealed record MealDistributionDetail(
     Guid Id, string Number, Guid KitchenId, DateOnly Date, string Mode, string? RecipientNote, string Status,
     IReadOnlyList<MealDistributionLineDetail> Lines);
 
-public sealed record GetMealDistributionsQuery(Guid? KitchenId, string? Status) : IQuery<IReadOnlyList<MealDistributionSummary>>;
+public sealed record GetMealDistributionsQuery(Guid? KitchenId, string? Status, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<MealDistributionSummary>>;
 
 public sealed record GetMealDistributionQuery(Guid Id) : IQuery<MealDistributionDetail>;
 

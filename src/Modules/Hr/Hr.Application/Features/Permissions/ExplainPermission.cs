@@ -38,7 +38,8 @@ internal sealed class ExplainPermissionValidator : AbstractValidator<ExplainPerm
 /// check at all.
 /// </summary>
 internal sealed class ExplainPermissionHandler(
-    HrDbContext db, IPermissionRegistry registry, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
+    HrDbContext db, IPermissionRegistry registry, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider,
+    IEffectivePermissionService permissions)
     : IQueryHandler<ExplainPermissionQuery, PermissionExplanation>
 {
     public async Task<Result<PermissionExplanation>> HandleAsync(ExplainPermissionQuery query, CancellationToken ct = default)
@@ -74,16 +75,20 @@ internal sealed class ExplainPermissionHandler(
             ? OverrideState.Inherited
             : over.IsGranted ? OverrideState.Granted : OverrideState.Denied;
 
-        // Deny always wins (ACCESS-MANAGEMENT §6.1); a lapsed override is invisible.
-        bool isGranted = overrideLive ? over!.IsGranted : grantingRoleNames.Count > 0;
+        // RV6 (HR-L2): granted or not is the EVALUATOR's answer (the same set the token carries) - implications
+        // expanded and denials expanded upward. Before, a permission held only by implication read "not granted", and one
+        // removed by a deny of the permission it implies read "granted". The roles/override below explain why.
+        bool isGranted = (await permissions.GetPermissionNamesAsync(query.EmployeeId, ct)).Contains(query.Permission);
 
         string explanationKey = overrideLive
             ? (over!.IsGranted ? "PermissionExplanation_ExplicitlyGranted" : "PermissionExplanation_ExplicitlyDenied")
             : isLapsed
                 ? "PermissionExplanation_Lapsed"
-                : grantingRoleNames.Count > 0
+                : isGranted
                     ? "PermissionExplanation_RoleGranted"
-                    : "PermissionExplanation_NotGranted";
+                    : grantingRoleNames.Count > 0
+                        ? "PermissionExplanation_ExplicitlyDenied" // a role grants it, a deny of what it implies removes it
+                        : "PermissionExplanation_NotGranted";
 
         return Result.Success(new PermissionExplanation(
             query.Permission, isGranted, state.ToString(), isLapsed, grantingRoleNames, explanationKey));

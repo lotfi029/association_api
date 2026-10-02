@@ -21,11 +21,11 @@ internal sealed class MaterialWriteOffEndpoints : IEndpoint
         RouteGroupBuilder writeOffs = app.MapGroup("/api/material-write-offs").WithTags("Kitchen.MaterialWriteOffs");
 
         writeOffs.MapGet("/", async (
-            IQueryHandler<GetMaterialWriteOffsQuery, IReadOnlyList<MaterialWriteOffSummary>> handler, CancellationToken ct,
-            Guid? kitchenId = null, string? status = null) =>
+            IQueryHandler<GetMaterialWriteOffsQuery, IReadOnlyList<MaterialWriteOffSummary>> handler, HttpContext http, CancellationToken ct,
+            Guid? kitchenId = null, string? status = null, int? page = null, int? pageSize = null) =>
         {
-            Result<IReadOnlyList<MaterialWriteOffSummary>> result = await handler.HandleAsync(new GetMaterialWriteOffsQuery(kitchenId, status), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
+            Result<IReadOnlyList<MaterialWriteOffSummary>> result = await handler.HandleAsync(new GetMaterialWriteOffsQuery(kitchenId, status, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.MaterialWriteOffs.View);
 
         writeOffs.MapGet("/{id:guid}", async (

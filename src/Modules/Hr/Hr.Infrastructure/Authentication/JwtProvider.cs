@@ -15,7 +15,7 @@ namespace Hr.Infrastructure.Authentication;
 /// JSON-array claim (not <see cref="ClaimTypes.Role"/> - <c>[Authorize(Roles=...)]</c> does not
 /// work against this token), and one <see cref="PermissionClaim.Type"/> claim per resolved
 /// permission.</summary>
-internal sealed class JwtProvider(IOptions<JwtOptions> options, IEffectivePermissionService effectivePermissionService)
+internal sealed class JwtProvider(IOptions<JwtOptions> options, IEffectivePermissionService effectivePermissionService, TimeProvider timeProvider)
     : IJwtProvider
 {
     private readonly JwtOptions _options = options.Value;
@@ -25,7 +25,7 @@ internal sealed class JwtProvider(IOptions<JwtOptions> options, IEffectivePermis
     {
         Domain.Access.PermissionSet permissions = await effectivePermissionService.GetEffectivePermissionsAsync(user.Id, ct);
 
-        DateTimeOffset now = DateTimeOffset.UtcNow;
+        DateTimeOffset now = timeProvider.GetUtcNow(); // RV6 (HR-L6): the injected clock, so the ValidUntil clamp is testable
         // The critical requirement: this token must never outlive the permission set it carries.
         // Without this, a permission granted "until Thursday 17:00" keeps working for the whole
         // 15-minute token lifetime even after it lapses, because nothing shortens THIS token once

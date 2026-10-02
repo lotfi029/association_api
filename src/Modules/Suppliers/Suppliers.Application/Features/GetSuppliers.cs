@@ -1,5 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Pagination;
+using BuildingBlocks.Validation;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -33,13 +35,19 @@ internal sealed class GetSuppliersHandler(SuppliersDbContext db) : IQueryHandler
             suppliers = suppliers.Where(s => s.SupplierType == type);
         }
 
-        List<SupplierSummary> summaries = await suppliers
+        PagedList<SupplierSummary> summaries = await suppliers
             .OrderBy(s => s.NameAr).ThenBy(s => s.Id)
             .Select(s => new SupplierSummary(
                 s.Id, s.NameAr, s.NameEn, s.SupplierType.ToString(), s.Phone, s.Email,
                 s.Address, s.ContactPerson, s.TaxNumber, s.Notes, s.IsActive))
-            .ToListAsync(ct);
+            .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging (review decision 5)
 
         return Result.Success<IReadOnlyList<SupplierSummary>>(summaries);
     }
+}
+
+/// <summary>RV6 (review decision 5): optional page/pageSize - absent means the whole list.</summary>
+internal sealed class GetSuppliersPagingValidator : AbstractValidator<GetSuppliersQuery>
+{
+    public GetSuppliersPagingValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
 }

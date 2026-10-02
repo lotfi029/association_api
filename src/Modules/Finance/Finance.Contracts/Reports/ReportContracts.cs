@@ -84,7 +84,7 @@ public sealed record SponsorshipReportRow(
 
 public sealed record SponsorshipReport(string GroupBy, SponsorshipReportRow Total, IReadOnlyList<SponsorshipReportRow> Rows);
 
-public sealed record GetSponsorshipReportQuery(string? GroupBy, string? Status, Guid? SponsorId, Guid? BeneficiaryId) : IQuery<SponsorshipReport>;
+public sealed record GetSponsorshipReportQuery(string? GroupBy, string? Status, Guid? SponsorId, Guid? BeneficiaryId, int? Page = null, int? PageSize = null) : IQuery<SponsorshipReport>;
 
 /// <summary>Overdue aging: open, not fully paid installments past due + the sponsor's grace days, bucketed by days past
 /// that point (1-30 / 31-60 / 61-90 / 90+).</summary>
@@ -96,7 +96,7 @@ public sealed record AgingBucket(string Bucket, int Count, decimal Amount);
 
 public sealed record OverdueAgingReport(DateOnly AsOf, IReadOnlyList<AgingBucket> Buckets, int Count, decimal Amount, IReadOnlyList<OverdueInstallmentRow> Rows);
 
-public sealed record GetOverdueAgingQuery(Guid? SponsorId) : IQuery<OverdueAgingReport>;
+public sealed record GetOverdueAgingQuery(Guid? SponsorId, int? Page = null, int? PageSize = null) : IQuery<OverdueAgingReport>;
 
 /// <summary>The register: every document in any status, with who did what and when.</summary>
 public sealed record RegisterRow(

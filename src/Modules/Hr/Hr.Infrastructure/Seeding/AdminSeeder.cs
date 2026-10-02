@@ -1,9 +1,14 @@
+using BuildingBlocks;
+using BuildingBlocks.Access;
 using Hr.Contracts;
 using Hr.Domain;
 using Hr.Domain.Identity;
+using Hr.Infrastructure.Access;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace Hr.Infrastructure.Seeding;
 
@@ -32,10 +37,14 @@ internal static class AdminSeeder
 {
     private const string EmployeeNumber = "EMP-0001";
 
-    public static async Task SeedAsync(HrDbContext db, UserManager<Employee> userManager, IConfiguration cfg, CancellationToken ct)
+    public static async Task SeedAsync(
+        HrDbContext db, UserManager<Employee> userManager, IConfiguration cfg, IPermissionRegistry registry, TimeProvider timeProvider,
+        ILogger logger, CancellationToken ct)
     {
-        if (await userManager.Users.AnyAsync(e => e.EmployeeNumber == EmployeeNumber, ct))
+        Employee? existing = await userManager.Users.FirstOrDefaultAsync(e => e.EmployeeNumber == EmployeeNumber, ct);
+        if (existing is not null)
         {
+            await RepairAsync(db, userManager, existing, registry, timeProvider, logger, ct);
             return;
         }
 
@@ -52,6 +61,11 @@ internal static class AdminSeeder
         Department department = await db.Departments.FirstAsync(d => d.NameAr == "الإدارة العامة", ct);
         JobTitle jobTitle = await db.JobTitles.FirstAsync(j => j.NameAr == "مدير النظام", ct);
         ContractType contractType = await db.ContractTypes.FirstAsync(c => c.NameAr == "دوام كامل", ct);
+        DateTimeOffset now = timeProvider.GetUtcNow(); // RV6 (HR-L5): TimeProvider, not DateTime.UtcNow
+
+        // RV6 (HR-L5): one transaction - create, grant and the Admin role commit together or not at all. Before, a failed
+        // AddToRoleAsync (its result ignored) left EMP-0001 without the role, and the next boot saw EMP-0001 and returned.
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
 
         var admin = Employee.Create(
             employeeNumber: EmployeeNumber,
@@ -63,21 +77,47 @@ internal static class AdminSeeder
             jobTitleId: jobTitle.Id,
             departmentId: department.Id,
             contractTypeId: contractType.Id,
-            hireDate: DateOnly.FromDateTime(DateTime.UtcNow),
+            hireDate: OrganizationCalendar.ToLocalDate(now),
             notes: null,
             email: "admin@local",
             phoneNumber: null);
 
-        IdentityResult createResult = await userManager.CreateAsync(admin, password);
-        if (!createResult.Succeeded)
+        Throw(await userManager.CreateAsync(admin, password), "Seeding the admin user");
+        admin.GrantAccess(now);
+        await db.SaveChangesAsync(ct);
+        Throw(await userManager.AddToRoleAsync(admin, SystemRoleNames.Admin), "Giving the seeded admin the Admin role");
+        await transaction.CommitAsync(ct);
+    }
+
+    /// <summary>RV6 (HR-L5, N9): repairs only when nobody can administer the system any more - no active employee holds
+    /// Identity.Roles.AssignPermissions (the G1 condition). Then EMP-0001 gets the Admin role back, logged. Otherwise it only
+    /// logs: someone deliberately taken out of Admin stays out.</summary>
+    private static async Task RepairAsync(
+        HrDbContext db, UserManager<Employee> userManager, Employee admin, IPermissionRegistry registry, TimeProvider timeProvider,
+        ILogger logger, CancellationToken ct)
+    {
+        bool held = await AccessRails.WouldRemainHeldWithoutEmployeeAsync(
+            db, IdentityPermissions.Roles.AssignPermissions, registry, Guid.Empty, timeProvider, ct);
+        if (held)
         {
-            string description = string.Join("; ", createResult.Errors.Select(e => e.Description));
-            throw new InvalidOperationException($"Seeding the admin user failed: {description}");
+            return;
         }
 
-        admin.GrantAccess(DateTimeOffset.UtcNow);
-        await db.SaveChangesAsync(ct);
+        if (await userManager.IsInRoleAsync(admin, SystemRoleNames.Admin))
+        {
+            logger.LogWarning("No active employee holds {Permission}, and {EmployeeNumber} already has the Admin role (it may be inactive or without access) - nothing repaired.", IdentityPermissions.Roles.AssignPermissions, EmployeeNumber);
+            return;
+        }
 
-        await userManager.AddToRoleAsync(admin, SystemRoleNames.Admin);
+        Throw(await userManager.AddToRoleAsync(admin, SystemRoleNames.Admin), "Repairing the seeded admin's Admin role");
+        logger.LogWarning("No active employee held {Permission} - {EmployeeNumber} was given the Admin role back.", IdentityPermissions.Roles.AssignPermissions, EmployeeNumber);
+    }
+
+    private static void Throw(IdentityResult result, string what)
+    {
+        if (!result.Succeeded)
+        {
+            throw new InvalidOperationException($"{what} failed: {string.Join("; ", result.Errors.Select(e => e.Description))}");
+        }
     }
 }

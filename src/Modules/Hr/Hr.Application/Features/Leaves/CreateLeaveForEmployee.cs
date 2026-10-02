@@ -12,11 +12,19 @@ namespace Hr.Application.Features.Leaves;
 
 internal sealed class CreateLeaveForEmployeeValidator : AbstractValidator<CreateLeaveForEmployeeCommand>
 {
+    /// <summary>RV6 (HR-L4): the longest request, in days (a leap year).</summary>
+    private const int MaxSpanDays = 366;
+
     public CreateLeaveForEmployeeValidator()
     {
         RuleFor(c => c.EmployeeId).NotEmpty();
         RuleFor(c => c.Kind).Must(k => EnumInput.TryParseDefined<LeaveKind>(k, out _)).WithMessage("Kind must be a valid leave kind.");
         RuleFor(c => c.Reason).MaximumLength(1000);
+        // RV6 (HR-L4): real dates and a bounded span - an unpaid request over 9,999 days overflowed Days numeric(5,1)
+        // (22003, a 500), and default(DateOnly) was accepted. (End before start stays the domain's 400.)
+        RuleFor(c => c.StartDate).NotEqual(default(DateOnly)).WithMessage("تاريخ البداية مطلوب.");
+        RuleFor(c => c).Must(c => c.EndDate.DayNumber - c.StartDate.DayNumber < MaxSpanDays)
+            .WithName("EndDate").WithMessage("مدة الإجازة لا تتجاوز 366 يومًا.");
     }
 }
 

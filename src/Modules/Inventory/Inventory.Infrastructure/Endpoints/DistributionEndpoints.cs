@@ -20,11 +20,11 @@ internal sealed class DistributionEndpoints : IEndpoint
         RouteGroupBuilder distributions = app.MapGroup("/api/inventory/distributions").WithTags("Inventory.Distributions");
 
         distributions.MapGet("/", async (
-            IQueryHandler<GetDistributionsQuery, IReadOnlyList<DistributionSummary>> handler, CancellationToken ct,
-            Guid? warehouseId = null, Guid? supplierId = null, Guid? beneficiaryId = null, string? status = null) =>
+            IQueryHandler<GetDistributionsQuery, IReadOnlyList<DistributionSummary>> handler, HttpContext http, CancellationToken ct,
+            Guid? warehouseId = null, Guid? supplierId = null, Guid? beneficiaryId = null, string? status = null, int? page = null, int? pageSize = null) =>
         {
-            Result<IReadOnlyList<DistributionSummary>> result = await handler.HandleAsync(new GetDistributionsQuery(warehouseId, supplierId, beneficiaryId, status), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
+            Result<IReadOnlyList<DistributionSummary>> result = await handler.HandleAsync(new GetDistributionsQuery(warehouseId, supplierId, beneficiaryId, status, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Distributions.View);
 
         // DS-A (A5/A6): the sources with stock in a warehouse, and the batch rows one source allows.
@@ -52,10 +52,10 @@ internal sealed class DistributionEndpoints : IEndpoint
         }).RequirePermission(InventoryPermissions.Distributions.View);
 
         distributions.MapGet("/by-beneficiary/{beneficiaryId:guid}", async (
-            Guid beneficiaryId, IQueryHandler<GetBeneficiaryDistributionHistoryQuery, IReadOnlyList<DistributionSummary>> handler, CancellationToken ct) =>
+            Guid beneficiaryId, IQueryHandler<GetBeneficiaryDistributionHistoryQuery, IReadOnlyList<DistributionSummary>> handler, HttpContext http, CancellationToken ct, int? page = null, int? pageSize = null) =>
         {
-            Result<IReadOnlyList<DistributionSummary>> result = await handler.HandleAsync(new GetBeneficiaryDistributionHistoryQuery(beneficiaryId), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
+            Result<IReadOnlyList<DistributionSummary>> result = await handler.HandleAsync(new GetBeneficiaryDistributionHistoryQuery(beneficiaryId, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Distributions.View);
 
         distributions.MapPost("/", async (

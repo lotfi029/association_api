@@ -15,7 +15,7 @@ public sealed record StockReceiptDetail(
     Guid? CancelledByEmployeeId, string? CancelReason, string? Notes, IReadOnlyList<StockReceiptItemDetail> Items, Guid? PurchaseOrderId = null,
     Guid? SeasonId = null);
 
-public sealed record GetStockReceiptsQuery(Guid? WarehouseId, Guid? SupplierId, string? Status, string? Kind = null) : IQuery<IReadOnlyList<StockReceiptSummary>>;
+public sealed record GetStockReceiptsQuery(Guid? WarehouseId, Guid? SupplierId, string? Status, string? Kind = null, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<StockReceiptSummary>>;
 
 public sealed record GetStockReceiptQuery(Guid Id) : IQuery<StockReceiptDetail>;
 

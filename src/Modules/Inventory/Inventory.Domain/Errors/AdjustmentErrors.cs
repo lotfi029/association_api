@@ -20,13 +20,12 @@ internal static class AdjustmentErrors
 
     /// <summary>INV-FIX-1/B5. Two lines for the same (product, batch) on one adjustment would
     /// apply the same delta twice at confirm - rejected at both add time and confirm time.
-    /// Parameterized, no resx entry, per LEAVE-2's own convention for a factory-built
+    /// RV6 (INV-F12): an Error.Args template with a resx entry.
     /// message.</summary>
     public static Error DuplicateLine(Guid productId, Guid? batchId) => Error.Conflict(
-        "Adjustment.DuplicateLine",
-        batchId is { } b
-            ? $"This adjustment already has a line for product {productId}, batch {b}."
-            : $"This adjustment already has a line for product {productId}.");
+        "Adjustment.DuplicateLine", "This adjustment already has a line for product {0} (batch {1}).")
+        with
+    { Args = [productId.ToString(), batchId?.ToString() ?? "-"] }; // RV6 (INV-F12): a localized template
 
     /// <summary>INV-FIX-2/C5(b). An untracked product's line counts the whole product, not one
     /// batch - a caller-supplied <c>BatchId</c> would be silently meaningless, so it is
@@ -37,11 +36,13 @@ internal static class AdjustmentErrors
     /// <summary>INV-FIX-1/B5. The line's own <c>SystemQuantity</c> snapshot no longer matches
     /// current stock - a receipt, distribution, or another confirmed adjustment moved it since
     /// this count was taken. The count is never silently re-based against the new value; the
-    /// caller must re-count and re-submit. Parameterized, no resx entry, per LEAVE-2's own
-    /// convention. Supersedes the removed <c>Adjustment.StockChangedConcurrently</c>, which fired
+    /// caller must re-count and re-submit. RV6 (INV-F12): an Error.Args template with a resx entry
+    /// (it was parameterized-without-resx under LEAVE-2). Supersedes the removed <c>Adjustment.StockChangedConcurrently</c>, which fired
     /// only on the decrement side of the old raw-delta apply - this one covers every staleness
     /// case, both directions, and is the only one <c>ConfirmAdjustmentHandler</c> still
     /// returns.</summary>
     public static Error StockChangedSinceCount(Guid productId) => Error.Conflict(
-        "Adjustment.StockChangedSinceCount", $"Stock for product {productId} has changed since this line's count was taken - re-count and resubmit.");
+        "Adjustment.StockChangedSinceCount", "Stock for product {0} has changed since this line's count was taken - re-count and resubmit.")
+        with
+    { Args = [productId.ToString()] }; // RV6 (INV-F12)
 }

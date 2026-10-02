@@ -5,13 +5,15 @@ services:
     environment:
       POSTGRES_DB: ams_modular
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      # RV6 (X-L6): the password comes from the environment; the default is only the throwaway local-dev fallback.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     ports:
       # 5544 on the host: 5432/5433 collide with a locally installed Postgres or a Windows
       # Hyper-V dynamic port exclusion range (5433-5532 on this environment - confirmed via
       # "netsh interface ipv4 show excludedportrange protocol=tcp"; re-check if docker compose up
       # fails with a port-bind error on a different machine).
-      - "5544:5432"
+      # RV6 (X-L6): bound to loopback only - the dev database is never published on every interface.
+      - "127.0.0.1:5544:5432"
     volumes:
       - ams_modular_pgdata:/var/lib/postgresql/data
     healthcheck:

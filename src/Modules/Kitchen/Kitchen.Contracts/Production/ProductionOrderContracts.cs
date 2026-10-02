@@ -26,7 +26,7 @@ public sealed record ProductionOrderDetail(
     Guid? SponsorSupplierId = null, string? SponsorNameAr = null, Guid? PurchaseOrderId = null, string? PurchaseOrderNumber = null,
     IReadOnlyList<LinkedRequestItem>? Requests = null);
 
-public sealed record GetProductionOrdersQuery(Guid? KitchenId, string? Status) : IQuery<IReadOnlyList<ProductionOrderSummary>>;
+public sealed record GetProductionOrdersQuery(Guid? KitchenId, string? Status, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<ProductionOrderSummary>>;
 
 public sealed record GetProductionOrderQuery(Guid Id) : IQuery<ProductionOrderDetail>;
 

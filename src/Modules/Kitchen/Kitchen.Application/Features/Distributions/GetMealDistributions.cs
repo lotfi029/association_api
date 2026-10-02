@@ -1,5 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Pagination;
+using BuildingBlocks.Validation;
 using FluentValidation;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Distributions;
@@ -37,10 +39,10 @@ internal sealed class GetMealDistributionsHandler(KitchenDbContext db, IKitchenC
             distributions = distributions.Where(d => d.Status == status);
         }
 
-        List<MealDistributionSummary> summaries = await distributions
+        PagedList<MealDistributionSummary> summaries = await distributions
             .OrderByDescending(d => d.Number).ThenBy(d => d.Id)
             .Select(d => new MealDistributionSummary(d.Id, d.Number, d.KitchenId, d.Date, d.Mode.ToString(), d.Status.ToString()))
-            .ToListAsync(ct);
+            .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging (review decision 5)
 
         return Result.Success<IReadOnlyList<MealDistributionSummary>>(summaries);
     }
@@ -129,4 +131,10 @@ internal sealed class GetMealDistributionAllocationsHandler(KitchenDbContext db,
 
         return Result.Success<IReadOnlyList<MealDistributionAllocationItem>>(items);
     }
+}
+
+/// <summary>RV6 (review decision 5): optional page/pageSize - absent means the whole list.</summary>
+internal sealed class GetMealDistributionsPagingValidator : AbstractValidator<GetMealDistributionsQuery>
+{
+    public GetMealDistributionsPagingValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
 }

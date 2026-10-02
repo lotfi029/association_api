@@ -10,7 +10,7 @@ public sealed record KitchenIssueDetail(
     Guid Id, string Number, Guid WarehouseId, Guid KitchenId, Guid? RequestId, string Status, Guid IssuedByEmployeeId,
     string? CancelReason, IReadOnlyList<KitchenIssueItemDetail> Items);
 
-public sealed record GetKitchenIssuesQuery(Guid? WarehouseId, Guid? KitchenId, string? Status) : IQuery<IReadOnlyList<KitchenIssueSummary>>;
+public sealed record GetKitchenIssuesQuery(Guid? WarehouseId, Guid? KitchenId, string? Status, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<KitchenIssueSummary>>;
 
 public sealed record GetKitchenIssueQuery(Guid Id) : IQuery<KitchenIssueDetail>;
 

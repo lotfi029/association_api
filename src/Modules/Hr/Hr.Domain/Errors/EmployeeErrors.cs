@@ -37,6 +37,9 @@ internal static class EmployeeErrors
     public static readonly Error NationalIdTaken =
         Error.Conflict("Employee.NationalIdTaken", "This national ID is already in use by another employee.");
 
+    /// <summary>RV6 (HR-M5): one employee per email - a duplicate made login-by-email fail (500) for both.</summary>
+    public static readonly Error EmailTaken = Error.Conflict("Employee.EmailTaken", "This email address is already used by another employee.");
+
     public static readonly Error EmployeeNumberTaken =
         Error.Conflict("Employee.EmployeeNumberTaken", "This employee number is already in use.");
 

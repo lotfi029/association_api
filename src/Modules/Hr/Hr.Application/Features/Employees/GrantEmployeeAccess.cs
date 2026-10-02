@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Outbox;
 using FluentValidation;
 using Hr.Contracts;
 using Hr.Contracts.Employees;
@@ -9,6 +10,7 @@ using Hr.Infrastructure;
 using Hr.Infrastructure.Access;
 using Microsoft.AspNetCore.Identity;
 using SharedKernel;
+using IntegrationEvents = Hr.Contracts.Events;
 
 namespace Hr.Application.Features.Employees;
 
@@ -79,6 +81,7 @@ internal sealed class GrantEmployeeAccessHandler(
 
         DateTimeOffset now = timeProvider.GetUtcNow();
         employee.GrantAccess(now);
+        db.Outbox().Enqueue(new IntegrationEvents.EmployeeAccessGranted(Guid.NewGuid(), now, employee.Id)); // RV6 (HR-L1)
         db.PasswordHistory.Add(PasswordHistoryEntry.Record(employee.Id, employee.PasswordHash!, now));
         await db.SaveChangesAsync(ct);
         return Result.Success();
@@ -167,6 +170,7 @@ internal sealed class GrantEmployeeAccessWithGeneratedPasswordHandler(
 
         DateTimeOffset now = timeProvider.GetUtcNow();
         employee.GrantAccess(now);
+        db.Outbox().Enqueue(new IntegrationEvents.EmployeeAccessGranted(Guid.NewGuid(), now, employee.Id)); // RV6 (HR-L1)
         db.PasswordHistory.Add(PasswordHistoryEntry.Record(employee.Id, employee.PasswordHash!, now));
         await db.SaveChangesAsync(ct);
         return Result.Success(password);

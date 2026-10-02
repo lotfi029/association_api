@@ -1,5 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Pagination;
+using BuildingBlocks.Validation;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Distribution;
@@ -41,12 +43,12 @@ internal sealed class GetDistributionsHandler(InventoryDbContext db, IWarehouseC
             distributions = distributions.Where(d => d.Status == status);
         }
 
-        List<DistributionSummary> summaries = await distributions
+        PagedList<DistributionSummary> summaries = await distributions
             .OrderByDescending(d => d.DistributionNumber).ThenBy(d => d.Id)
             .Select(d => new DistributionSummary(
                 d.Id, d.DistributionNumber, d.BeneficiaryId, d.WarehouseId, d.DistributionDate,
                 d.Status.ToString(), d.IssuedByEmployeeId, d.ProofFileId != null, d.Notes, d.Source.ToString(), d.SourceSupplierId))
-            .ToListAsync(ct);
+            .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging (review decision 5)
 
         return Result.Success<IReadOnlyList<DistributionSummary>>(summaries);
     }
@@ -96,15 +98,27 @@ internal sealed class GetBeneficiaryDistributionHistoryHandler(InventoryDbContex
 {
     public async Task<Result<IReadOnlyList<DistributionSummary>>> HandleAsync(GetBeneficiaryDistributionHistoryQuery query, CancellationToken ct = default)
     {
-        List<DistributionSummary> summaries = await db.Distributions
+        PagedList<DistributionSummary> summaries = await db.Distributions
             .Where(d => d.BeneficiaryId == query.BeneficiaryId && d.Status != DistributionStatus.Draft)
             .OrderByDescending(d => d.DistributionNumber).ThenBy(d => d.Id)
             .Select(d => new DistributionSummary(
                 d.Id, d.DistributionNumber, d.BeneficiaryId, d.WarehouseId, d.DistributionDate,
                 d.Status.ToString(), d.IssuedByEmployeeId, d.ProofFileId != null, d.Notes, d.Source.ToString(), d.SourceSupplierId))
-            .ToListAsync(ct);
+            .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging (review decision 5)
 
         return Result.Success<IReadOnlyList<DistributionSummary>>(summaries);
     }
 }
 #pragma warning restore AMS0002
+
+/// <summary>RV6 (review decision 5): optional page/pageSize - absent means the whole list.</summary>
+internal sealed class GetDistributionsPagingValidator : AbstractValidator<GetDistributionsQuery>
+{
+    public GetDistributionsPagingValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
+}
+
+/// <summary>RV6 (review decision 5): optional page/pageSize - absent means the whole list.</summary>
+internal sealed class GetBeneficiaryDistributionHistoryPagingValidator : AbstractValidator<GetBeneficiaryDistributionHistoryQuery>
+{
+    public GetBeneficiaryDistributionHistoryPagingValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
+}

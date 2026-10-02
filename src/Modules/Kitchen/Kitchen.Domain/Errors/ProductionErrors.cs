@@ -43,7 +43,9 @@ internal static class ProductionErrors
 
     /// <summary>K7 exit criterion: names the products that came up short, all-or-nothing - no
     /// consumption or ledger row is written for ANY line when even one line is insufficient.
-    /// Parameterized, no resx entry, per LEAVE-2's own convention.</summary>
+    /// RV6 (INV-F12): an Error.Args template with a resx entry.
     public static Error InsufficientStock(IReadOnlyList<Guid> productIds) => Error.Conflict(
-        "Production.InsufficientStock", $"Insufficient stock for product(s): {string.Join(", ", productIds)}.");
+        "Production.InsufficientStock", "Insufficient stock for product(s): {0}.")
+        with
+    { Args = [string.Join(", ", productIds)] }; // RV6 (INV-F12)
 }

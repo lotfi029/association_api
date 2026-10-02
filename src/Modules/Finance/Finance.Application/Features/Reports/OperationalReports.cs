@@ -1,6 +1,8 @@
 using Beneficiaries.Contracts;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Pagination;
+using BuildingBlocks.Validation;
 using Finance.Application.Features.Sponsorships;
 using Finance.Contracts;
 using Finance.Contracts.Reports;
@@ -141,8 +143,9 @@ internal sealed class GetSponsorshipReportHandler(
             "beneficiary" => summaries.GroupBy(s => (s.BeneficiaryId, s.BeneficiaryNameAr)),
             _ => summaries.GroupBy(s => (s.Id, $"{s.Number} - {s.SponsorNameAr} / {s.BeneficiaryNameAr}")),
         };
-        List<SponsorshipReportRow> result = [.. groups.Select(g => Row(g.Key.Id, g.Key.Name, [.. g])).OrderBy(r => r.NameAr)];
-        return Result.Success(new SponsorshipReport(groupBy, Row(Guid.Empty, "الإجمالي", summaries), result));
+        List<SponsorshipReportRow> result = [.. groups.Select(g => Row(g.Key.Id, g.Key.Name, [.. g])).OrderBy(r => r.NameAr).ThenBy(r => r.Id)];
+        // RV6 (FIN-F6): the total row covers every group; only the rows are paged (optional - absent means all).
+        return Result.Success(new SponsorshipReport(groupBy, Row(Guid.Empty, "الإجمالي", summaries), result.ToPagedList(query.Page, query.PageSize)));
     }
 
     private static SponsorshipReportRow Row(Guid id, string name, IReadOnlyCollection<SponsorshipSummary> members)
@@ -212,7 +215,8 @@ internal sealed class GetOverdueAgingHandler(
             .OrderByDescending(r => r.DaysOverdue).ThenBy(r => r.SponsorshipNumber).ThenBy(r => r.SeqNo)];
         List<AgingBucket> buckets = [.. new[] { "1-30", "31-60", "61-90", "90+" }.Select(b =>
             new AgingBucket(b, rows.Count(r => r.Bucket == b), rows.Where(r => r.Bucket == b).Sum(r => r.Outstanding)))];
-        return Result.Success(new OverdueAgingReport(today, buckets, rows.Count, rows.Sum(r => r.Outstanding), rows));
+        // RV6 (FIN-F6): buckets, count and amount cover every overdue installment; only the rows are paged (optional).
+        return Result.Success(new OverdueAgingReport(today, buckets, rows.Count, rows.Sum(r => r.Outstanding), rows.ToPagedList(query.Page, query.PageSize)));
     }
 }
 
@@ -329,4 +333,16 @@ internal sealed class GetFinanceDashboardHandler(FinanceDbContext db, IFundConte
             [.. accounts.Where(a => a.IsActive && (a.LastReconciled ?? a.OpeningDate) < staleBefore)
                 .Select(a => new StaleAccount(a.Id, a.Number, a.NameAr, a.Type.ToString(), a.LastReconciled))]));
     }
+}
+
+/// <summary>RV6 (FIN-F6, review decision 5): optional page/pageSize on the report rows - absent means every row.</summary>
+internal sealed class GetSponsorshipReportPagingValidator : AbstractValidator<GetSponsorshipReportQuery>
+{
+    public GetSponsorshipReportPagingValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
+}
+
+/// <summary>RV6 (FIN-F6, review decision 5): optional page/pageSize on the aging rows - absent means every row.</summary>
+internal sealed class GetOverdueAgingPagingValidator : AbstractValidator<GetOverdueAgingQuery>
+{
+    public GetOverdueAgingPagingValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
 }

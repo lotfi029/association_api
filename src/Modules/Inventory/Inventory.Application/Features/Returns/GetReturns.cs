@@ -1,5 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Pagination;
+using BuildingBlocks.Validation;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Returns;
@@ -37,12 +39,12 @@ internal sealed class GetReturnsHandler(InventoryDbContext db, IWarehouseContext
             returns = returns.Where(r => r.Status == status);
         }
 
-        List<ReturnSummary> summaries = await returns
+        PagedList<ReturnSummary> summaries = await returns
             .OrderByDescending(r => r.ReturnNumber).ThenBy(r => r.Id)
             .Select(r => new ReturnSummary(
                 r.Id, r.ReturnNumber, r.Direction.ToString(), r.BeneficiaryId, r.SupplierId, r.WarehouseId,
                 r.ReturnDate, r.Status.ToString(), r.Reason, r.Notes))
-            .ToListAsync(ct);
+            .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging (review decision 5)
 
         return Result.Success<IReadOnlyList<ReturnSummary>>(summaries);
     }
@@ -75,4 +77,10 @@ internal sealed class GetReturnHandler(InventoryDbContext db, IWarehouseContext 
             stockReturn.SourceDistributionId, stockReturn.ConfirmedByEmployeeId, stockReturn.CancelledByEmployeeId, stockReturn.CancelReason,
             stockReturn.Notes, items));
     }
+}
+
+/// <summary>RV6 (review decision 5): optional page/pageSize - absent means the whole list.</summary>
+internal sealed class GetReturnsPagingValidator : AbstractValidator<GetReturnsQuery>
+{
+    public GetReturnsPagingValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
 }

@@ -82,7 +82,7 @@ public sealed record GetTransferReportQuery(DateOnly? FromDate, DateOnly? ToDate
 // second filter on the same axis as the lookup key would be redundant.
 public sealed record BatchTraceRow(DateTime TransactionDate, string TransactionType, Guid WarehouseId, decimal Quantity, string SourceDocumentType, Guid SourceDocumentId, Guid EmployeeId);
 public sealed record BatchTraceReport(Guid BatchId, Guid ProductId, string BatchNumber, DateOnly? ExpiryDate, IReadOnlyList<BatchTraceRow> Transactions);
-public sealed record GetBatchTraceabilityReportQuery(Guid? BatchId, Guid? ProductId, string? BatchNumber) : IQuery<BatchTraceReport>;
+public sealed record GetBatchTraceabilityReportQuery(Guid? BatchId, Guid? ProductId, string? BatchNumber, int? Page = null, int? PageSize = null) : IQuery<BatchTraceReport>;
 
 // No warehouseId - a supplier-product catalogue link has no warehouse of its own (N3's own
 // established master-data-is-unscoped precedent, unchanged by §2.7).

@@ -69,8 +69,10 @@ app.UseAuthorization();
 app.UseSerilogRequestLogging();
 
 // RV2 (X-L8): liveness (no checks run) and readiness (the database check).
-app.MapHealthChecks("/health", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions { Predicate = _ => false });
-app.MapHealthChecks("/health/ready", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") });
+app.MapHealthChecks("/health", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions { Predicate = _ => false })
+    .AllowAnonymous(); // RV6 (X-L4): AMS0001 now checks Program.cs too - liveness is public on purpose
+app.MapHealthChecks("/health/ready", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") })
+    .AllowAnonymous(); // readiness too (a load balancer probes it unauthenticated)
 
 // A minimal authenticated "who am I" endpoint - generically useful on its own, and gives a real
 // protected route to assert 401-unauthenticated against before any module exists.

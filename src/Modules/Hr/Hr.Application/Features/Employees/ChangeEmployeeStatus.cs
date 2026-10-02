@@ -1,6 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Access;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Outbox;
 using FluentValidation;
 using Hr.Contracts;
 using Hr.Contracts.Employees;
@@ -11,6 +12,7 @@ using Hr.Infrastructure;
 using Hr.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
+using IntegrationEvents = Hr.Contracts.Events;
 
 namespace Hr.Application.Features.Employees;
 
@@ -97,6 +99,9 @@ internal sealed class ChangeEmployeeStatusHandler(
         {
             eventQueue.Enqueue(domainEvent);
         }
+
+        // RV6 (HR-L1): the lifecycle integration event, same transaction.
+        db.Outbox().Enqueue(new IntegrationEvents.EmployeeStatusChanged(Guid.NewGuid(), now, employee.Id, newStatus.ToString()));
 
         await db.SaveChangesAsync(ct);
         return Result.Success();

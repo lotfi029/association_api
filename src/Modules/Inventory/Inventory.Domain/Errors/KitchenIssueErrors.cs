@@ -37,9 +37,11 @@ internal static class KitchenIssueErrors
         "KitchenIssue.OverrideAllocationNotPermitted", "You do not hold permission to override batch allocation.");
 
     /// <summary>INV-FIX-1/H9/C11's own re-run shape, ported: Confirm's own FEFO re-run (against
-    /// current stock, for every non-overridden line) came up short. Parameterized, no resx entry,
-    /// per LEAVE-2's own convention.</summary>
+    /// current stock, for every non-overridden line) came up short. An Error.Args template with a
+    /// resx entry (RV6, INV-F12).</summary>
     public static Error InsufficientStockForReallocation(Guid productId, decimal shortfall) => Error.Conflict(
         "KitchenIssue.InsufficientStockForReallocation",
-        $"Re-allocating product {productId} at confirmation came up {shortfall} short of what this issue's lines request.");
+        "Re-allocating product {0} at confirmation came up {1} short of what this issue's lines request.")
+        with
+    { Args = [productId.ToString(), shortfall.ToString(System.Globalization.CultureInfo.InvariantCulture)] }; // RV6 (INV-F12)
 }

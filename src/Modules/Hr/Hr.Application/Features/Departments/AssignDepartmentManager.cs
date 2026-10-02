@@ -2,6 +2,7 @@ using BuildingBlocks.Messaging;
 using FluentValidation;
 using Hr.Contracts.Departments;
 using Hr.Domain;
+using Hr.Domain.Enums;
 using Hr.Domain.Errors;
 using Hr.Domain.Identity;
 using Hr.Infrastructure;
@@ -31,6 +32,22 @@ internal sealed class AssignDepartmentManagerHandler(HrDbContext db, UserManager
         if (department is null)
         {
             return Result.Failure(DepartmentErrors.NotFound);
+        }
+
+        // RV6 (HR-L3): ManagerId has no FK - a wrong id or a terminated employee used to be stored (and the stamp bump
+        // skipped silently). The new manager must exist and be Active.
+        if (command.ManagerId is { } candidateId)
+        {
+            Employee? candidate = await userManager.FindByIdAsync(candidateId.ToString());
+            if (candidate is null)
+            {
+                return Result.Failure(EmployeeErrors.NotFound);
+            }
+
+            if (candidate.EmploymentStatus != EmploymentStatus.Active)
+            {
+                return Result.Failure(DepartmentErrors.ManagerNotActive);
+            }
         }
 
         Guid? previousManagerId = department.ManagerId;

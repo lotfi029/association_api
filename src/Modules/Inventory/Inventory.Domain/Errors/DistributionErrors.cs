@@ -40,13 +40,13 @@ internal static class DistributionErrors
     public static readonly Error ProofRequired = Error.Conflict("Distribution.ProofRequired", "Proof of receipt is required before this distribution can be confirmed.");
 
     /// <summary>INV-FIX-3/M14. Parameterized - names the remaining quantity - so a rejected
-    /// caller knows exactly how far over they are, not just that they are. No resx entry, per
-    /// LEAVE-2's own convention for a factory-built message (a fixed Arabic string would ignore
-    /// the real number, worse than the English <c>Description</c> fallback which at least has
-    /// it). Used only when no override was even attempted (see <see cref="OverrideEntitlementNotPermitted"/>/
+    /// caller knows exactly how far over they are, not just that they are. RV6 (INV-F12): an
+    /// Error.Args template - the resx text carries the number as {0}. Used only when no override was even attempted (see <see cref="OverrideEntitlementNotPermitted"/>/
     /// <see cref="OverrideReasonRequired"/> for the two override-attempted shapes).</summary>
     public static Error EntitlementExceeded(decimal remaining) => Error.Conflict(
-        "Distribution.EntitlementExceeded", $"This line exceeds the need's remaining entitlement for the current period ({remaining} remaining).");
+        "Distribution.EntitlementExceeded", "This line exceeds the need's remaining entitlement for the current period ({0} remaining).")
+        with
+    { Args = [remaining.ToString(System.Globalization.CultureInfo.InvariantCulture)] }; // RV6 (INV-F12)
 
     /// <summary>Fires when the caller supplied an <c>EntitlementOverrideReason</c> - a clear
     /// override attempt - but does not hold <c>Inventory.Distributions.OverrideEntitlement</c>.</summary>
@@ -93,10 +93,12 @@ internal static class DistributionErrors
 
     /// <summary>INV-FIX-1/H9/C11. Confirm's own FEFO re-run (against current stock, for every
     /// non-overridden line) came up short - the total requested for this (product, need) group
-    /// must equal the draft's own, never silently shrink. Parameterized, no resx entry, per
-    /// LEAVE-2's own convention; distinct from the fixed-text <see cref="InsufficientStock"/>
+    /// must equal the draft's own, never silently shrink. An Error.Args template with a resx
+    /// entry (RV6, INV-F12); distinct from the fixed-text <see cref="InsufficientStock"/>
     /// used by the per-line checks.</summary>
     public static Error InsufficientStockForReallocation(Guid productId, decimal shortfall) => Error.Conflict(
         "Distribution.InsufficientStockForReallocation",
-        $"Re-allocating product {productId} at confirmation came up {shortfall} short of what this distribution's lines request.");
+        "Re-allocating product {0} at confirmation came up {1} short of what this distribution's lines request.")
+        with
+    { Args = [productId.ToString(), shortfall.ToString(System.Globalization.CultureInfo.InvariantCulture)] }; // RV6 (INV-F12)
 }

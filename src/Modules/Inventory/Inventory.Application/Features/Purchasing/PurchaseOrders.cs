@@ -1,6 +1,8 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Outbox;
+using BuildingBlocks.Pagination;
+using BuildingBlocks.Validation;
 using FluentValidation;
 using Inventory.Application.Features.Products;
 using Inventory.Contracts;
@@ -104,7 +106,7 @@ internal sealed class GetPurchaseOrdersHandler(InventoryDbContext db, IWarehouse
                 Ordered = db.PurchaseOrderLines.Where(l => l.PurchaseOrderId == p.Id).Sum(l => (decimal?)l.Quantity) ?? 0,
                 Received = db.PurchaseOrderLines.Where(l => l.PurchaseOrderId == p.Id).Sum(l => (decimal?)l.ReceivedQuantity) ?? 0,
             })
-            .ToListAsync(ct);
+            .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging (review decision 5)
 
         Dictionary<Guid, string> supplierNames = await PurchaseOrderReads.SupplierNamesAsync(suppliers, rows.Select(r => r.SupplierId), ct);
         List<PurchaseOrderSummary> items =
@@ -115,7 +117,7 @@ internal sealed class GetPurchaseOrdersHandler(InventoryDbContext db, IWarehouse
                 r.LineCount, r.Ordered, r.Received, r.CreatedAtUtc)),
         ];
 
-        return Result.Success<IReadOnlyList<PurchaseOrderSummary>>(items);
+        return Result.Success<IReadOnlyList<PurchaseOrderSummary>>(new PagedList<PurchaseOrderSummary>(items, rows.TotalCount));
     }
 }
 
@@ -559,4 +561,10 @@ internal sealed class ClosePurchaseOrderShortHandler(InventoryDbContext db, IWar
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
+}
+
+/// <summary>RV6 (review decision 5): optional page/pageSize - absent means the whole list.</summary>
+internal sealed class GetPurchaseOrdersPagingValidator : AbstractValidator<GetPurchaseOrdersQuery>
+{
+    public GetPurchaseOrdersPagingValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
 }

@@ -11123,3 +11123,66 @@ RV5 was built and tested on its own, with the RV6 helpers stashed.
 - **Web:** Arabic for `Finance.AccountFundChanged`.
 - **Web:** an opening-balance edit on a reconciled account now returns 409 `Finance.PeriodReconciled`.
 - FIN-F6 (paging the candidates, the sponsorship report and aging) is in RV6.
+
+## RV6 — hygiene (run locally on api-review-fixes)
+
+**Findings:** INV-F7, KIT-M3, FIN-F6 (paging); HR-M7, INV-F12 (resx; KIT-L5 landed in RV4); HR-M5, M6, L1, L2, L3, L4, L5,
+L6, L7, L8, L10; X-L4, X-L5, X-L6. All Confirmed in RV0. HR-L9 = X-M4 (RV2). X-L7 not reproducible.
+
+### Finding → fix → proof (`rv6`, 15/15)
+
+| Finding | Fix | Proof |
+|---|---|---|
+| **INV-F7 / KIT-M3** Unbounded bare-array lists | Review decision 5. `BuildingBlocks.Pagination.PagedList<T>` (still an `IReadOnlyList<T>`, same JSON array, carries `TotalCount`) + `OptionalPaging.ToPagedListAsync(page, pageSize)`: no `page` → the whole list, as before; 0-based page, `pageSize` default 50, max 500 (`PagingRules.ApplyOptionalPagingRules`, 400 above). `ListResults.Ok` writes `X-Total-Count` (CORS-exposed in `Api/DI.cs`). 20 lists in Inventory, Beneficiaries, Suppliers and Kitchen; the batch trace pages its `Transactions` (header via `ListResults.WriteTotal`). Every ordering ends on a unique key. | **1:** for each of the 20 lists: unpaged 200 with `X-Total-Count` = length; `page=0&pageSize=1` one row with the same total; where ≥ 2 rows, `page=1` = row 2 of the whole list; `pageSize=501` → 400 (≥ 10 lists had ≥ 2 rows). **2:** a batch received twice: trace total 2, paged by 1, header kept. |
+| **FIN-F6** Unpaged sponsorship/aging reports; candidates silently capped at 2000 | Candidates: `Take(2000)` removed, optional paging + header. The sponsorship report and aging page only their rows; the total row, buckets, count and amount still cover everything; a `?format=csv` export ignores the page. | **3:** a bank account with three approved incomes: 3 candidates, paged by 1; the sponsorship report's total row is identical paged and unpaged; aging `count` = every row on a page; the CSV with `page=0&pageSize=1` still has every group. |
+| **HR-M7 / INV-F12** Missing resx | 53 HR fixed-text codes + 6 new RV6 codes (`Department.Inactive`, `Department.ManagerNotActive`, `JobTitle.Inactive`, `ContractType.Inactive`, `Employee.EmailTaken`, `Database.ReferenceNotFound`) in ar + en. The 5 Inventory and 2 Kitchen `$"..."` codes become `{0}` templates + `Error.Args` (`ToProblem` formats them) with entries in both languages; the LEAVE-2 rule is corrected in CLAUDE.md. | **4:** `check-resx.mjs` for all six modules: 0 missing; Inventory and Kitchen 0 exempt. A duplicate adjustment line → 409 `Adjustment.DuplicateLine`, the Arabic detail carries the product id; with `Accept-Language: en` the English template does too. `MealBatch.NotFound` (KIT-L5, RV4) → 404 with Arabic detail. |
+| **HR-M5** Duplicate emails | Partial unique index `IX_AspNetUsers_NormalizedEmail_Unique` (`NormalizedEmail IS NOT NULL`, migration `RV6UniqueNormalizedEmail`; N10 check: 0 duplicates). `EmployeeReferenceRules` refuses first (409 `Employee.EmailTaken`); create/update catch the index's 23505 for a race. `RequireUniqueEmail` stays false (email is optional). | **5:** create A with an email; create B with the same email upper-cased → 409; update another employee to it → 409; a unique email → 204; one holder in the DB; the index exists. |
+| **HR-M6** Unchecked references, 23503 → 500 | `EmployeeReferenceRules.CheckAsync` (create + update): department/job title/contract type missing → 404, inactive → 409 unless it is the employee's current value. `GlobalExceptionHandler`: 23503 → 409 `Database.ReferenceNotFound` (localized). | **6:** unknown job title / contract type / department → 404 each; a deactivated department → 409 `Department.Inactive` for a new employee, while its existing member is still editable (204). The 23503 mapping is checked in source. |
+| **HR-L1** No HR lifecycle events | `Hr.Contracts.Events`: `EmployeeHired`, `EmployeeStatusChanged`, `EmployeeAccessGranted`, `EmployeeAccessRevoked`, enqueued on `db.Outbox()` in the same transaction by Create, ChangeStatus, both Grant variants and Revoke. | **7:** one of each on `shared.outbox_messages` for a fresh employee; the status event carries `Suspended`. |
+| **HR-L2** Explain/map ignore implications and denials | Both read `IEffectivePermissionService.GetPermissionNamesAsync` (the evaluator) for `isGranted`. | **8:** an override grant of `HR.Employees.AssignPermissions` → explain and map show `HR.Employees.View` granted; an unrelated permission stays not granted. |
+| **HR-L3** Any id accepted as manager | `AssignDepartmentManager`: the manager must exist (404 `Employee.NotFound`) and be Active (409 `Department.ManagerNotActive`). | **9:** a suspended employee → 409; an unknown id → 404; an active one → 204. |
+| **HR-L4** Unbounded leave dates → 500 | Leave validators: `StartDate`/`EndDate` not default, span of at most 366 days. | **10:** a 4000-day span → 400; `0001-01-01` → 400; a one-day leave → 201. |
+| **HR-L5** Non-atomic, non-repairing admin seeder | `AdminSeeder`: one transaction, every `IdentityResult` checked, `TimeProvider`; N9 repair: EMP-0001 gets Admin back only when no active employee holds `Identity.Roles.AssignPermissions` (else it logs). | **11:** EMP-0001 holds Admin; the boot log has no repair line (someone holds AssignPermissions). |
+| **HR-L6 / L10** UTC "today"; DOB discarded | `CreateEmployee`/`UpdateEmployeeIdentity` use `OrganizationCalendar.Today(timeProvider)`; `JwtProvider` takes `TimeProvider`; Create derives `DateOfBirth` from the national id when none is given. | **12:** a national id born today (Cairo date) → 201 and `DateOfBirth` = today. |
+| **HR-L7** No-password login timing (and a 500) | The null-hash branch does the dummy PBKDF2 work and returns `Auth.InvalidCredentials` **before** `AccessFailedAsync`: such an account has no security stamp, and Identity's update threw (a 500, found by this proof, pre-existing on master). | **13:** a never-granted employee's login → 401 `Auth.InvalidCredentials` (was 500). |
+| **HR-L8** Unescaped search, unstable order | `LikePattern.Contains` + `ThenBy(Id)` in `GetEmployees`. | **14:** searching `%` returns only rows with a literal `%` (0), not everyone. |
+| **X-L4** AMS0001 false negatives | `.AllowAnonymous()` on a `RouteGroupBuilder` is an error; `Map`/`MapFallback`/`MapHealthChecks` checked; `IEndpoint` containment dropped; `Api.csproj` carries the analyzer; the health checks are explicitly anonymous. | Positive controls (build): `reports.AllowAnonymous()` on a group → AMS0001 at `ReportEndpoints.cs(29,9)`; `app.Map("/pc-probe", …)` in Program.cs → AMS0001 at `Program.cs(79,1)`; both reverted, build green. **15:** `/health` still 200 anonymous. |
+| **X-L5** AMS0002 misses `Set<T>()` | `DbContext.Set<T>()` on a watched type is matched like the property. | Positive control: `db.Set<Stock>()` in a gate-less method → AMS0002 at `StockReports.cs(212,55)`; reverted, green. |
+| **X-L6** Dev Postgres on every interface | `docker-compose.yml`: `127.0.0.1:5544:5432`, `POSTGRES_PASSWORD` read from the environment (the throwaway dev default as the fallback); container recreated (named volume kept, 147 users before and after). | **15:** `docker port` shows `127.0.0.1:5544` only; the compose file reads the password from the environment. |
+
+### Gates
+
+- Build: 0 warnings, 0 errors.
+- Format (`--verify-no-changes` on the 104 changed `.cs`): exit 0.
+- AMS0001/AMS0002: clean, **no new pragma**; positive controls above (compiler server shut down first so the new analyzer loaded).
+- `has-pending-model-changes`: "No changes…" for all 7 contexts. **One migration:** `RV6UniqueNormalizedEmail` (Hr), applied; N10 check first (0 duplicate `NormalizedEmail`).
+- Resx: `check-resx.mjs` Hr 90 codes (9 exempt) / Inventory 153 / Kitchen 93 / Finance 85 / Suppliers 5 / Beneficiaries 15 - **0 missing** each.
+- Full suite (LOCAL, `ams_modular`): **233/233** (fixture `MUQ9EZRN`, 1538 s): the 178 old proofs plus `rv1` 7, `rv2` 6, `rv3` 11, `rv4` 11, `rv5` 5, `rv6` 15.
+- Money checks: 0 rows each.
+- Secret gate (staged diff, counts only): AMS_SEED_ADMIN_PASSWORD 0, JwtSettings:Key 0, AMS_ADMIN_PASSWORD 0. ConnectionStrings:DefaultConnection(password) **4, not 0 - disclosed, not a leak:** that value is the public throwaway dev default already committed on master in `docker-compose.yml` (checked as a boolean, never printed), and it is also the DB user/image name. All 4 occurrences are inside `docker-compose.yml`'s X-L6 hunk: the removed hard-coded line, the planned env fallback, and two unchanged context lines (`image`, `POSTGRES_USER`). Every avoidable mention in the docs and `rv6.mjs` was removed (the proof finds the container by its published port).
+
+### Decisions taken
+
+- **Paging is optional and 0-based** (decision 5): no `page` = the whole list, so the web is unchanged until it adopts `X-Total-Count`. `pageSize` defaults to 50 when only `page` is given. The existing paged objects (`*ListPage`, `EmployeeListPage`, the register) keep their own shapes.
+- **Object reports page only their rows**; their totals (sponsorship total row, aging buckets/count/amount) always cover every row, and a CSV export always carries every row (the page is dropped for export).
+- **Candidates are uncapped when unpaged** (FIN-F6): the review asked for "full when unpaged"; a bank account with thousands of open rows now returns all of them unless the client pages.
+- **INV-F12 via `Error.Args`, not new codes:** the codes and statuses are unchanged; only `detail` text changes (now localized). Ids stay in the message as before.
+- **`Adjustment.DuplicateLine` had no resx entry and was not reported by `check-resx`** (its description is a ternary of two `$"..."`); converted with the other six (seven codes, as the plan's note lists).
+- **HR-M6 keeps the current inactive value** on an edit (an employee in a since-deactivated department can still be edited) - the conservative reading: refuse only a NEW link to an inactive row.
+- **HR-L7 returns before the lockout counter** for a no-password account: nothing to guess, and counting would need a security stamp the account doesn't have. The 500 was pre-existing (master) and is fixed here.
+- **HR-L4 does not decide back-dating** for self-service requests (open question 2 in the review) - only the bounds.
+- **23503 is proven in source, not live:** every FK the API writes is pre-checked now, so no live path produces one; the mapping is the backstop for a race (deactivate/insert interleaving).
+- **X-L4 dropped the `IEndpoint` containment** rather than adding a parallel rule; `Api.csproj` gains the analyzer reference (the module projects already had it).
+- **X-L6 keeps a fallback** (as planned: "password from env with a fallback"), so `docker compose up` still works with no variable set; the fallback is the existing dev default, which is why the DB-password secret count is 4 in this diff (see Gates).
+- **X-L5 does not cover raw SQL or navigation reads** (documented in the analyzer); the 8 raw-SQL sites are lock-after-check, reviewed in RV0.
+
+### «Deferred» (web follow-ups included)
+
+- **Web:** adopt `page`/`pageSize` and `X-Total-Count` on the 21 lists and the three report row sets; until then nothing changes for it.
+- **Web:** Arabic display of the new codes: `Employee.EmailTaken`, `Department.Inactive`, `Department.ManagerNotActive`, `JobTitle.Inactive`, `ContractType.Inactive`, `Database.ReferenceNotFound` (plus RV1-RV5's: `Employee.CannotManageMorePrivileged`, `Employee.AlreadyHasAccess`, `KitchenStock.Reserved`, `Distribution.HasReturns`, …).
+- **Web:** the `detail` of the 7 `Error.Args` codes is now Arabic text with the values; a screen that parsed the English `detail` must read `title` instead.
+- **Web (from RV1-RV5, repeated for the PR):** re-grant no longer re-issues a password (use reset); the Draft-cancel buttons (distributions, returns, adjustments); `Reversed` in the kitchen report; sign-out after a role change is expected; the generate-orders produce change (Draft plan orders can't be produced directly); `Employee.CannotManageMorePrivileged`; the poison-row operator note (RV2).
+- The HR `$"..."` codes (`Auth.PasswordTooShort`, `Department.CodeTaken`, `Employee.IllegalStatusTransition`, the four leave ones, `Password.TooShort`, `Role.UnknownPermission`) stay exempt and English - convert to `Error.Args` in a later HR session.
+- Making paging mandatory, after the web adopts it.
+- X-L5's raw-SQL / navigation-read blind spots.
+- Self-service leave back-dating (HR-L4, open question 2).

@@ -1,6 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Access;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Outbox;
 using FluentValidation;
 using Hr.Contracts;
 using Hr.Contracts.Employees;
@@ -11,6 +12,7 @@ using Hr.Infrastructure.Access;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
+using IntegrationEvents = Hr.Contracts.Events;
 
 namespace Hr.Application.Features.Employees;
 
@@ -71,6 +73,7 @@ internal sealed class RevokeEmployeeAccessHandler(
         if (domainEvent is not null)
         {
             eventQueue.Enqueue(domainEvent);
+            db.Outbox().Enqueue(new IntegrationEvents.EmployeeAccessRevoked(Guid.NewGuid(), now, employee.Id)); // RV6 (HR-L1)
         }
 
         List<Domain.Identity.RefreshToken> activeTokens = await db.RefreshTokens
