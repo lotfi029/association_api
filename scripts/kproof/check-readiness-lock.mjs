@@ -21,7 +21,11 @@ const TRIGGERS = ['RefreshForKitchenAsync(', 'RefreshForRequestAsync(', 'PlanCom
 const WRITES = ['SaveChangesAsync(', 'ExecuteUpdateAsync(', 'ExecuteDeleteAsync(', 'ExecuteSql', 'SqlQuery', 'FOR UPDATE', 'DocumentNumbering.NextAsync(', 'KitchenStockEngine.'];
 const LOCK = 'KitchenReadinessLock.AcquireAsync(';
 // Produce does not refresh, but it takes stock row locks - it must take the readiness lock first as well.
-const ALSO = ['ProduceProductionOrder.cs'];
+// RV4 (KIT-M1): the material write-off and return confirms read the reservation before decrementing kitchen stock.
+const ALSO = ['ProduceProductionOrder.cs', 'ConfirmMaterialWriteOff.cs', 'ConfirmMaterialReturn.cs'];
+// RV4 (N12): the kitchen ROW lock (FOR SHARE in EnsureKitchenWritableAsync, FOR UPDATE in CloseSeason) comes BEFORE the
+// readiness advisory lock - kitchen row -> readiness advisory -> document rows, never the other way round.
+const ROW_LOCKS = ['EnsureKitchenWritableAsync(', 'KitchenRowLock.'];
 
 function* walk(dir) {
   for (const name of readdirSync(dir)) {
@@ -50,7 +54,9 @@ for (const file of walk(KITCHEN)) {
   const rel = relative(ROOT, file).replaceAll('\\', '/');
   const lock = body.indexOf(LOCK);
   const write = Math.min(first(body, WRITES), trigger);
+  const rowLock = first(body, ROW_LOCKS);
   if (lock < 0) failures.push(`${rel}: no ${LOCK}`);
+  else if (rowLock !== Infinity && rowLock > lock) failures.push(`${rel}: the kitchen row lock comes after ${LOCK} (N12 order)`);
   else if (lock > write) failures.push(`${rel}: a write or refresh comes before ${LOCK}`);
   else checked.push(rel);
 }

@@ -3878,6 +3878,24 @@ Run on branch `finance-fix1`, one commit. Full proofs are in PROGRESS `## FINANC
 
   Both are assignment rows, like override reset; the audit log keeps who and when.
 
+### RV4 corrections (Kitchen workflow)
+
+- **Ready reservations are respected by every stock-taking path (KIT-M1/M2).** A move that would eat another Ready order's reservation → **409 `KitchenStock.Reserved`**, never a demotion (S1). This covers:
+  - Produce (free stock with this order excluded);
+  - the material write-off and return confirms (in-date lots only; expired ones are never reserved);
+  - a line-quantity raise on a Ready order.
+
+  The two confirms and the line edit take the readiness lock first (they are in `check-readiness-lock.mjs`).
+- **Kitchen lock order (N12): kitchen row → readiness advisory → document rows.**
+  - User writes take the kitchen row `FOR SHARE` in `EnsureKitchenWritableAsync`; the season close takes it `FOR UPDATE` (`KitchenRowLock`) before its close check.
+  - `check-readiness-lock.mjs` fails a handler whose kitchen row lock comes after the readiness lock.
+- **A plan order produces only after release (KIT-L7, a KW correction):** a Draft order with a `PlanLineId` → 409 `Production.MaterialsNotReceived`.
+- **One line per product on a material request (KIT-L4).**
+- **A plan needs a line to be approved (KIT-L6).**
+- **A kitchen reopens only through a season (KIT-L1).**
+- **Kitchen quantities are `PrecisionScale(18, 3)`, ≤ 1e9; pledges are `(18, 2)`, ≤ 1e7 (KIT-L3).**
+- **`RemoveKitchenStaff` is a recorded BR-007 exception (KIT-L8)**, like warehouse keepers.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

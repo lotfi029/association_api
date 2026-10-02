@@ -15,7 +15,9 @@ internal sealed class UpdateRecipeIngredientValidator : AbstractValidator<Update
     public UpdateRecipeIngredientValidator()
     {
         RuleFor(c => c.Id).NotEmpty();
-        RuleFor(c => c.QuantityPerYield).GreaterThan(0);
+        // RV4 (KIT-L3): numeric(18,3) - 0.0004 passed GreaterThan(0), was stored as 0.000 and 500'd at confirm.
+        RuleFor(c => c.QuantityPerYield).GreaterThan(0).PrecisionScale(18, 3, true).LessThanOrEqualTo(1_000_000_000m)
+            .WithMessage("الكمية يجب أن تكون أكبر من صفر، بثلاث خانات عشرية على الأكثر، ولا تتجاوز مليار.");
     }
 }
 

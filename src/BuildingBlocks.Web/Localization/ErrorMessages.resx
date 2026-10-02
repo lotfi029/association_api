@@ -664,6 +664,9 @@
   <data name="MealDistribution.BeneficiaryInactive" xml:space="preserve">
     <value>هذا المستفيد غير نشط.</value>
   </data>
+  <data name="MealBatch.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على دفعة الوجبات.</value>
+  </data>
   <data name="MealWaste.BatchNotFound" xml:space="preserve">
     <value>لم يتم العثور على دفعة الوجبات.</value>
   </data>
@@ -1128,5 +1131,14 @@
   </data>
   <data name="SupplierProduct.Inactive" xml:space="preserve">
     <value>ربط المورد بالصنف ملغى؛ اربطه من جديد أولًا.</value>
+  </data>
+  <data name="KitchenStock.Reserved" xml:space="preserve">
+    <value>هذا سيستهلك مخزونًا محجوزًا لأمر إنتاج جاهز للإنتاج.</value>
+  </data>
+  <data name="Request.DuplicateProduct" xml:space="preserve">
+    <value>هذا الصنف موجود بالفعل في الطلب؛ احذف بنده وأضفه من جديد بالكمية الجديدة.</value>
+  </data>
+  <data name="Plan.NoLines" xml:space="preserve">
+    <value>الخطة بلا بنود؛ أضف بندًا واحدًا على الأقل قبل اعتمادها.</value>
   </data>
 </root>

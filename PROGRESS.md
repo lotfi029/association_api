@@ -11033,3 +11033,52 @@ Covers X-H1, X-M1, X-M2, X-M3, X-M4 (= HR-L9), X-L1, X-L2, X-L3 and X-L8. All we
 - **Web:** Arabic for the new codes: `Distribution.HasReturns`, `Distribution.NeedAmbiguous`, `Return.SourceNotConfirmed`, `*.QuantityMustBeInteger`, `Transfer.SameWarehouse`, `Product.UnitLocked`, `UnitOfMeasure.FractionsLocked`, `Warehouse.InventoryPermissionRequired`, `SupplierProduct.Inactive`.
 - **Web:** a kitchen user who keeps a main warehouse now gets 403 there for receipts, adjustments, issues and POs without the inventory permission. Those screens should hide the actions.
 - The batch trace's paging is in RV6.
+
+## RV4 — Kitchen workflow (run locally on api-review-fixes)
+
+Covers KIT-M1, M2, L1, L2, L3, L4, L5 (N1), L6, L7 and L8, all Confirmed in RV0. KIT-M3 (paging) is RV6. RV4 was built and tested on its own, with the RV5/RV6 work stashed.
+
+### Finding → fix → proof (`rv4`, 11/11)
+
+**Setup:** product E, 10 in the kitchen; a meal needing 10 E per 10 servings; a released plan order Ready, holding all 10.
+
+| Finding | Fix | Proof |
+|---|---|---|
+| **KIT-M1** Produce, write-off and return ignored Ready reservations | **Produce:** after allocation, Σ line `ActualQty` per product ≤ `KitchenFreeStock` free with this order excluded; otherwise **409 `KitchenStock.Reserved`**. **Write-off and return confirm:** `KitchenReadinessLock` first, then the **in-date** lots' Σ per product ≤ free (no exclusion); expired lots are never reserved and stay free. Never demotes (S1). Both confirms are added to `check-readiness-lock.mjs`'s `ALSO`. | **1:** write-off of 5 from the reserved in-date lot → **409**, stock still 10. A second lot of E, expired yesterday (KPROOF time shift), writes off **204**, and the order stays Ready. **2:** a manual order (6 servings → 10 E) → produce **409 `KitchenStock.Reserved`**, then cancelled. |
+| **KIT-M2** A line-quantity edit took no lock and skipped the Ready check | `UpdateProductionOrderLineQuantity`: readiness lock first. A raise on a **Ready** order beyond free (this order excluded) → **409 `KitchenStock.Reserved`**. Waiting orders get `RefreshForKitchenAsync` after the save. The edit stays allowed in every open state (K2). | **3:** raise 10 → 12 → **409**; 10 → 8 → **204**; 8 → 10 → **204**; then the Ready order produces → 204. |
+| **KIT-L3** 0.0004 → 500 | `PrecisionScale(18, 3, true)` + ≤ 1,000,000,000 on the six quantity validators (write-off line, return line, request line, order line, recipe add/update). `PrecisionScale(18, 2, true)` + ≤ 10,000,000 on `PledgedAmount` (season sponsors, create and update). | **4:** 0.0004 → **400**; 2,000,000,000 → **400**; 0.5 → 201 and the confirm → 204. |
+| **KIT-L4** Duplicate request lines | Add-line refuses a product already on the request: **409 `Request.DuplicateProduct`**. The issue handler spreads issued quantity over every line of the product (fill each, the rest on the last), for legacy duplicates. | **5:** second line of P → **409**. |
+| **KIT-L6** An empty plan could be approved | `ApproveProductionPlan`: no lines → **409 `Plan.NoLines`**. | **6:** empty → 409; one line → 204. |
+| **KIT-L7** A Draft plan order from `generate-orders` could be produced | Produce: Draft + `PlanLineId` → **409 `Production.MaterialsNotReceived`** ("release the plan first"). Manual Draft orders unchanged. **KW correction.** | **7:** generate-orders → a Draft plan order → produce **409**. |
+| **KIT-L5** `MealBatch.NotFound` had no resx | The three lines are added byte-identical to `caec493` (api-polish), at the same position before `MealWaste.BatchNotFound`, in both files (N1). | **8:** an unknown batch → **404 `MealBatch.NotFound`** «لم يتم العثور على دفعة الوجبات.» |
+| **KIT-L2** Season close raced document creation | `CloseSeason`: `KitchenRowLock.LockForUpdateAsync` (kitchen row `FOR UPDATE`) before the close check. `EnsureKitchenWritableAsync` (user writes, not `allowInactive`) reads the kitchen row `FOR SHARE`. Lock order (N12): kitchen row → readiness advisory → document rows, enforced by `check-readiness-lock.mjs` (`ROW_LOCKS` before the readiness lock). | **9:** plan create and season close run concurrently on a fresh kitchen. This run: create **201** then close **204**: the plan was created before `ClosedAtUtc` and is stamped with that season (a Draft plan is not a close blocker). The other order (409 `Kitchen.Inactive`) is also asserted when it happens. |
+| **KIT-L1** Reactivating a kitchen with no season | `SetKitchenActive(true)` on an inactive kitchen with no Active season → **409 `Season.NoActiveSeason`**; activating a season reopens it (E2). | **10:** after the close → reactivate **409**, still inactive; a new season → active. |
+| **KIT-L8** Staff removal is a hard delete | Recorded as a BR-007 exception (CLAUDE.md, with keepers): an assignment row, kept by the audit log. No migration (§3 allows none in RV4). | **11:** add then remove staff → the row is gone and `shared.audit_logs` keeps the `KitchenStaff` removal. |
+
+### Gates
+
+- Build: 0 warnings, 0 errors.
+- Format: exit 0.
+- AMS0001/AMS0002 clean; **no new pragma** (`KitchenRowLock` reads `Kitchens`, which is not a watched set).
+- `has-pending-model-changes`: "No changes…" × 7. **No migration.**
+- `check-readiness-lock.mjs`: 17 handlers take the readiness lock first (14 + Produce + the two confirms), and no kitchen row lock comes after it.
+- Resx: `KitchenStock.Reserved`, `Request.DuplicateProduct`, `Plan.NoLines` and `MealBatch.NotFound` in ar and en. `check-resx.mjs Kitchen`: 93 codes, 2 exempt, 0 missing.
+- Full suite (LOCAL, `ams_modular`): **213/213** (fixture `MUQ6LQ24`, 1329 s): the 178 old proofs plus `rv1` 7, `rv2` 6, `rv3` 11, `rv4` 11.
+- Money checks: 0 rows each.
+- Secret gate (staged diff, counts only): AMS_SEED_ADMIN_PASSWORD 0, JwtSettings:Key 0, AMS_ADMIN_PASSWORD 0, ConnectionStrings:DefaultConnection(password) 0.
+
+### Decisions taken
+
+- **Reservation checks reject, never demote (S1).** For write-off and return, only in-date lots count against the reservation, measured as of today (the lots Produce would draw).
+- **Produce checks the reservation after allocation**, so a real shortfall still reads `Production.InsufficientStock`, and only a shortfall caused by other Ready orders reads `KitchenStock.Reserved`.
+- **KIT-L1 reuses `Season.NoActiveSeason`** (its text fits) instead of a new code.
+- **KIT-L2 locks the kitchen row, not the readiness advisory lock.** A close holds no readiness lock, so the order kitchen row → readiness can't invert.
+- **KIT-L4 refuses at add-line** (there is no edit-line route for requests: remove and add). The issue handler's spreading covers legacy duplicates.
+- **KIT-L5 is byte-identical to `caec493`** so a later api-polish merge is clean.
+
+### «Deferred» (web follow-ups included)
+
+- **Web:** Arabic for `KitchenStock.Reserved`, `Request.DuplicateProduct`, `Plan.NoLines`.
+- **Web:** a generated (legacy) Draft plan order now refuses produce (409 `Production.MaterialsNotReceived`). The screen should offer "release the plan" instead.
+- **Web:** reactivating a closed kitchen now needs a season (409 `Season.NoActiveSeason`). The kitchen screen's "activate" should point to the season.
+- Kitchen paging (KIT-M3) is RV6.

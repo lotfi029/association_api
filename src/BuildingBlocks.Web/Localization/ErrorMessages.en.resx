@@ -652,6 +652,9 @@
   <data name="MealDistribution.BeneficiaryInactive" xml:space="preserve">
     <value>This beneficiary is inactive.</value>
   </data>
+  <data name="MealBatch.NotFound" xml:space="preserve">
+    <value>Meal batch was not found.</value>
+  </data>
   <data name="MealWaste.BatchNotFound" xml:space="preserve">
     <value>Meal batch was not found.</value>
   </data>
@@ -1116,5 +1119,14 @@
   </data>
   <data name="SupplierProduct.Inactive" xml:space="preserve">
     <value>This supplier-product link is unlinked; link it again first.</value>
+  </data>
+  <data name="KitchenStock.Reserved" xml:space="preserve">
+    <value>This would use stock reserved for an order that is ready to produce.</value>
+  </data>
+  <data name="Request.DuplicateProduct" xml:space="preserve">
+    <value>This product is already on the request; remove its line and add it again with the new quantity.</value>
+  </data>
+  <data name="Plan.NoLines" xml:space="preserve">
+    <value>The plan has no lines; add at least one before approving it.</value>
   </data>
 </root>
