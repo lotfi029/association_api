@@ -3896,6 +3896,19 @@ Run on branch `finance-fix1`, one commit. Full proofs are in PROGRESS `## FINANC
 - **Kitchen quantities are `PrecisionScale(18, 3)`, ≤ 1e9; pledges are `(18, 2)`, ≤ 1e7 (KIT-L3).**
 - **`RemoveKitchenStaff` is a recorded BR-007 exception (KIT-L8)**, like warehouse keepers.
 
+### RV5 corrections (Finance reconciliation)
+
+- **A bank reconciliation's adjustment is cleared by the reconciliation that made it (FIN-F1).** Its ledger rows get `ReconciliationItem`s in the approve transaction, so they are never outstanding again.
+- **An approved reconciliation locks the account's opening balance and date (FIN-F2).**
+  - `UpdateAccount` locks the account first.
+  - It refuses with 409 `Finance.PeriodReconciled` once any reconciliation of the account is Approved.
+- **Strict maker-checker blocks the preparer as well as the submitter (FIN-F3).** This applies only with `Finance.RequireDifferentApprover` on.
+- **The kitchen report reports reversals (FIN-F4):**
+  - `ExpenseReversed` and `FundingReversed` are attributed through the original document.
+  - `Expense` and `FundingReceived` stay gross, which keeps the fund-statement identity.
+- **Approval re-checks each account's fund against the document's (FIN-F5),** under the account lock: 409 `Finance.AccountFundChanged`.
+- **Global lock order addition:** `UpdateAccount` takes the account row lock (`MoneyLedgerEngine.LockAccountsAsync`). It holds no other money lock, so it can't invert the document → sponsorship → installments → accounts order.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

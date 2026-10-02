@@ -69,7 +69,10 @@ public sealed record KitchenAmount(Guid? Id, string? NameAr, decimal Amount);
 public sealed record KitchenReport(
     Guid FundId, DateOnly From, DateOnly To, decimal FundingReceived, decimal Expense, IReadOnlyList<CategoryAmount> ExpenseByCategory,
     IReadOnlyList<KitchenAmount> ByKitchen, IReadOnlyList<KitchenAmount> BySeason, int OpenAutoDrafts, decimal OpenAutoDraftsAmount,
-    int NeedsReview, decimal Balance);
+    int NeedsReview, decimal Balance,
+    // RV5 (FIN-F4): appended - money a reversal took back, in the same period and filters. Expense and FundingReceived stay
+    // gross (so they still equal the fund statement's Expense / TransferIn); net = gross - reversed.
+    decimal ExpenseReversed = 0m, decimal FundingReversed = 0m);
 
 public sealed record GetKitchenReportQuery(DateOnly From, DateOnly To, Guid? KitchenId, Guid? SeasonId) : IQuery<KitchenReport>;
 

@@ -11082,3 +11082,44 @@ Covers KIT-M1, M2, L1, L2, L3, L4, L5 (N1), L6, L7 and L8, all Confirmed in RV0.
 - **Web:** a generated (legacy) Draft plan order now refuses produce (409 `Production.MaterialsNotReceived`). The screen should offer "release the plan" instead.
 - **Web:** reactivating a closed kitchen now needs a season (409 `Season.NoActiveSeason`). The kitchen screen's "activate" should point to the season.
 - Kitchen paging (KIT-M3) is RV6.
+
+## RV5 — Finance reconciliation (run locally on api-review-fixes)
+
+**Findings:** FIN-F1, F2, F3, F4 and F5, all Confirmed in RV0. FIN-F6 (paging) is done in RV6.
+RV5 was built and tested on its own, with the RV6 helpers stashed.
+
+### Finding → fix → proof (`rv5`, 5/5)
+
+| Finding | Fix | Proof |
+|---|---|---|
+| **FIN-F1** A bank adjustment was never cleared, so it came back every month | `ApproveReconciliationHandler`: after the adjustment approves, a bank-statement reconciliation adds a `ReconciliationItem` for each of the adjustment's ledger rows on that account, read from the change tracker. The rows are cleared by the reconciliation that created them, the same exemption the opening balance has. | **1:** A bank account opens with 1000. A statement at −3 days shows 900, so a −100 adjustment is posted (balance 900), and its ledger row is now cleared by r1. The next reconciliation at −1 day: 0 candidates; statement 900 gives system 900, outstanding in/out 0/0, **difference 0**. Approved with **no second adjustment**; the balance stays 900. |
+| **FIN-F2** An opening-balance edit could rewrite a reconciled period | `UpdateAccount`: `LockAccountsAsync` on the account first (read after). A changed opening balance or opening date on an account with any Approved reconciliation is refused with **409 `Finance.PeriodReconciled`**, reusing the existing code (N4). | **2:** A cash box opens with 1000. Its count is approved at −2 days with no adjustment, so `hasMovements` stays false. Opening 1000 → 1500 is refused with **409 `Finance.PeriodReconciled`** and the balance stays 1000. An account with no reconciliation still accepts the edit (204, balance 1500). |
+| **FIN-F3** Strict maker-checker compared only the submitter | The approver is refused if they are the preparer **or** the submitter. This applies only when `Finance.RequireDifferentApprover` is on (N5); the default (off) is unchanged. | **3:** The finance manager prepares and the accountant submits. With the setting on, the finance manager approving gets **409 `Reconciliation.SelfApproval`**. The setting is then restored to `false` (checked in the DB). With it off, the same approval is 200. |
+| **FIN-F4** The kitchen report ignored reversals | `KitchenReport` gains `ExpenseReversed` and `FundingReversed` (appended, additive). These are the period's ReversalIn/Out rows on the Kitchen fund, attributed through the **original** document's type, kitchen and season. `Expense` and `FundingReceived` stay gross, so they still equal the fund statement. The CSV adds a row «مصروفات معكوسة / تمويل معكوس». | **4:** A 70 kitchen expense is approved, then reversed. Expense goes 0 → 70 (gross) and **reversed goes 0 → 70**. Ledger consistency checks pass. |
+| **FIN-F5** An account's fund change wasn't serialised with document creation | `UpdateAccount` holds the account lock, as in F2. `TransactionApproval` re-checks under the account lock that each touched account's fund equals the document's (`FundId`, and `ToFundId` for the destination); a mismatch is **409 `Finance.AccountFundChanged`** (new). | **5:** A draft expense is submitted, then the account's fund is changed by SQL to simulate the interleaving the lock now prevents. Approve gets **409 `Finance.AccountFundChanged`**. Once the fund is restored, approve succeeds (200). Consistency checks pass. |
+
+### Gates
+
+- Build: 0 warnings, 0 errors.
+- Format: exit 0.
+- AMS0001/AMS0002: clean, **no new pragma**. `UpdateAccountHandler` already calls `ApplyFundScope`.
+- `has-pending-model-changes`: "No changes…" for all 7 contexts. **No migration.**
+- Resx: `Finance.AccountFundChanged` exists in ar and en. `check-resx.mjs Finance`: 85 codes, 0 missing.
+- Full suite (LOCAL, `ams_modular`): **218/218** (fixture `MUQ7KZGD`, 1422 s): the 178 old proofs plus `rv1` 7, `rv2` 6, `rv3` 11, `rv4` 11, `rv5` 5.
+- Money checks: 0 rows each.
+- Secret gate (staged diff, counts only): AMS_SEED_ADMIN_PASSWORD 0, JwtSettings:Key 0, AMS_ADMIN_PASSWORD 0, ConnectionStrings:DefaultConnection(password) 0.
+
+### Decisions taken
+
+- **F1: clear the adjustment rather than exclude it.** The adjustment's ledger rows get `ReconciliationItem`s from the approving reconciliation, using the existing clearing mechanism and the primary key. This is better than special-casing adjustments in the snapshot and candidate queries. It applies to bank reconciliations only; a cash count has no outstanding items.
+- **F2 reuses `Finance.PeriodReconciled` (N4).** The rule is "any Approved reconciliation of the account". An opening change lands at the opening date, which is before every reconciliation's as-of date. An opening-*date* change was already blocked by the existing "has ledger" rule, so only the balance path needed F2.
+- **F3 applies only with strict maker-checker on (N5).** The proof turns it on and puts it back.
+- **F4 is additive:** gross figures are unchanged (fin8's identity "Kitchen report = Kitchen-fund statement" still holds) and the reversals are reported beside them.
+- **F5 is proven by simulation.** The real race needs two requests interleaving inside one statement window, so the proof uses a single SQL update of a KPROOF account's fund, then restores it.
+
+### «Deferred» (web follow-ups included)
+
+- **Web:** show `expenseReversed` / `fundingReversed` on the kitchen finance report.
+- **Web:** Arabic for `Finance.AccountFundChanged`.
+- **Web:** an opening-balance edit on a reconciled account now returns 409 `Finance.PeriodReconciled`.
+- FIN-F6 (paging the candidates, the sponsorship report and aging) is in RV6.

@@ -1141,4 +1141,7 @@
   <data name="Plan.NoLines" xml:space="preserve">
     <value>الخطة بلا بنود؛ أضف بندًا واحدًا على الأقل قبل اعتمادها.</value>
   </data>
+  <data name="Finance.AccountFundChanged" xml:space="preserve">
+    <value>صندوق الحساب لم يعد يطابق صندوق هذا المستند؛ عدّل المستند وقدّمه من جديد.</value>
+  </data>
 </root>

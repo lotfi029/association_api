@@ -234,6 +234,7 @@ internal static class FinanceReportCsv
         var sb = new StringBuilder();
         void Row(params object?[] cells) => sb.AppendLine(CsvFormat.Row(cells));
         Row("من", r.From, "إلى", r.To, "تمويل وارد", r.FundingReceived, "المصروفات", r.Expense, "الرصيد", r.Balance);
+        Row("مصروفات معكوسة", r.ExpenseReversed, "تمويل معكوس", r.FundingReversed); // RV5 (FIN-F4)
         Row("مسودات آلية مفتوحة", r.OpenAutoDrafts, r.OpenAutoDraftsAmount, "تحتاج مراجعة", r.NeedsReview);
         Row("حسب البند", "المبلغ");
         foreach (CategoryAmount c in r.ExpenseByCategory)

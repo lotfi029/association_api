@@ -1129,4 +1129,7 @@
   <data name="Plan.NoLines" xml:space="preserve">
     <value>The plan has no lines; add at least one before approving it.</value>
   </data>
+  <data name="Finance.AccountFundChanged" xml:space="preserve">
+    <value>The account's fund no longer matches this document's fund; edit the document and submit it again.</value>
+  </data>
 </root>

@@ -66,6 +66,20 @@ internal sealed class GetKitchenReportHandler(
                 select new { g.Key.CategoryId, g.Key.KitchenId, g.Key.SeasonId, Amount = -g.Sum(x => x.Amount) })
             .ToListAsync(ct);
 
+        // RV5 (FIN-F4): reversals in the period, attributed through their ORIGINAL document (its type, kitchen and season):
+        // a reversed kitchen expense comes back as ReversalIn, reversed funding goes out as ReversalOut. Before, the report
+        // showed a reversed 5,000 expense as spent and nothing said it had been undone.
+        var reversals = await (
+                from e in ledger
+                where (e.EntryType == LedgerEntryType.ReversalIn || e.EntryType == LedgerEntryType.ReversalOut) && e.Date >= query.From && e.Date <= query.To
+                join r in db.FinancialTransactions on e.TransactionId equals r.Id
+                join o in db.FinancialTransactions on r.ReversesTransactionId equals o.Id
+                where (query.KitchenId == null || o.KitchenId == query.KitchenId) && (query.SeasonId == null || o.SeasonId == query.SeasonId)
+                select new { e.Amount, o.Type, o.IsInterFund })
+            .ToListAsync(ct);
+        decimal expenseReversed = reversals.Where(x => x.Type == TransactionType.Expense).Sum(x => x.Amount);
+        decimal fundingReversed = -reversals.Where(x => x.Type == TransactionType.Transfer && x.IsInterFund).Sum(x => x.Amount);
+
         IQueryable<FinancialTransaction> docs = db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext)
             .Where(t => t.FundId == fund.Id && (query.KitchenId == null || t.KitchenId == query.KitchenId) && (query.SeasonId == null || t.SeasonId == query.SeasonId));
         var drafts = await docs.Where(t => t.IsSystemGenerated && (t.Status == TransactionStatus.Draft || t.Status == TransactionStatus.PendingApproval))
@@ -87,7 +101,7 @@ internal sealed class GetKitchenReportHandler(
                 .OrderByDescending(x => x.Amount).ThenBy(x => x.NameAr)],
             [.. expenses.GroupBy(x => x.SeasonId).Select(g => new KitchenAmount(g.Key, g.Key is Guid s ? seasonNames.GetValueOrDefault(s) : null, g.Sum(x => x.Amount)))
                 .OrderByDescending(x => x.Amount).ThenBy(x => x.NameAr)],
-            drafts?.Count ?? 0, drafts?.Amount ?? 0m, review, balance));
+            drafts?.Count ?? 0, drafts?.Amount ?? 0m, review, balance, expenseReversed, fundingReversed));
     }
 }
 
