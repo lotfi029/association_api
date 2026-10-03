@@ -22,11 +22,11 @@ internal sealed class KitchenIssueEndpoints : IEndpoint
         RouteGroupBuilder issues = app.MapGroup("/api/inventory/kitchen-issues").WithTags("Inventory.KitchenIssues");
 
         issues.MapGet("/", async (
-            IQueryHandler<GetKitchenIssuesQuery, IReadOnlyList<KitchenIssueSummary>> handler, CancellationToken ct,
-            Guid? warehouseId = null, Guid? kitchenId = null, string? status = null) =>
+            IQueryHandler<GetKitchenIssuesQuery, IReadOnlyList<KitchenIssueSummary>> handler, HttpContext http, CancellationToken ct,
+            Guid? warehouseId = null, Guid? kitchenId = null, string? status = null, int? page = null, int? pageSize = null) =>
         {
-            Result<IReadOnlyList<KitchenIssueSummary>> result = await handler.HandleAsync(new GetKitchenIssuesQuery(warehouseId, kitchenId, status), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
+            Result<IReadOnlyList<KitchenIssueSummary>> result = await handler.HandleAsync(new GetKitchenIssuesQuery(warehouseId, kitchenId, status, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequireAnyPermission(InventoryPermissions.KitchenIssues.View, KitchenPermissions.Store.View);
 
         issues.MapGet("/{id:guid}", async (

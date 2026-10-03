@@ -29,6 +29,14 @@ internal sealed class SetKitchenActiveHandler(KitchenDbContext db) : ICommandHan
 
         if (command.IsActive)
         {
+            // RV4 (KIT-L1): reopening a kitchen means a new season (SE-A1 E2) - ActivateSeason reactivates the
+            // kitchen and its store(s). Flipping the flag alone reopened a kitchen with no season and an inactive
+            // store, past FIX-1 A8's inactive-kitchen gate.
+            if (!kitchen.IsActive && await SeasonStamping.ActiveSeasonIdAsync(db, kitchen.Id, ct) is null)
+            {
+                return Result.Failure(SeasonErrors.NoActiveSeason);
+            }
+
             kitchen.Activate();
         }
         else

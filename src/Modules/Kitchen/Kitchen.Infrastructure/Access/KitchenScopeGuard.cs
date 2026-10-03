@@ -42,9 +42,19 @@ internal static class KitchenScopeGuard
         KitchenDbContext db, IKitchenContext kitchenContext, Guid kitchenId, CancellationToken ct, bool allowInactive = false)
     {
         bool canWriteThere = kitchenContext.StaffedKitchenIds.Contains(kitchenId) || kitchenContext.CanOperateAllKitchens;
-        bool? active = canWriteThere
-            ? await db.Kitchens.Where(k => k.Id == kitchenId).Select(k => (bool?)k.IsActive).FirstOrDefaultAsync(ct)
-            : null;
+        bool? active = !canWriteThere
+            ? null
+            : allowInactive
+                ? await db.Kitchens.Where(k => k.Id == kitchenId).Select(k => (bool?)k.IsActive).FirstOrDefaultAsync(ct)
+                // RV4 (KIT-L2): a user write reads the kitchen row FOR SHARE (held to the end of the transaction), so a
+                // season close - which takes the same row FOR UPDATE before its close check - waits for in-flight writes
+                // and every later write sees the kitchen inactive. Lock order (N12): kitchen row -> readiness advisory ->
+                // document rows.
+                : (await db.Database
+                    .SqlQuery<bool>($"SELECT \"IsActive\" AS \"Value\" FROM kit.\"Kitchens\" WHERE \"Id\" = {kitchenId} FOR SHARE")
+                    .ToListAsync(ct))
+                    .Select(a => (bool?)a)
+                    .FirstOrDefault();
 
         if (active is null)
         {

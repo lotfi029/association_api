@@ -1,5 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Pagination;
+using BuildingBlocks.Validation;
 using FluentValidation;
 using Kitchen.Contracts;
 using Kitchen.Contracts.WriteOffs;
@@ -37,10 +39,10 @@ internal sealed class GetMaterialWriteOffsHandler(KitchenDbContext db, IKitchenC
             writeOffs = writeOffs.Where(w => w.Status == status);
         }
 
-        List<MaterialWriteOffSummary> summaries = await writeOffs
+        PagedList<MaterialWriteOffSummary> summaries = await writeOffs
             .OrderByDescending(w => w.Number).ThenBy(w => w.Id)
             .Select(w => new MaterialWriteOffSummary(w.Id, w.Number, w.KitchenId, w.Reason.ToString(), w.Status.ToString()))
-            .ToListAsync(ct);
+            .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging (review decision 5)
 
         return Result.Success<IReadOnlyList<MaterialWriteOffSummary>>(summaries);
     }
@@ -72,4 +74,10 @@ internal sealed class GetMaterialWriteOffHandler(KitchenDbContext db, IKitchenCo
             writeOff.Id, writeOff.Number, writeOff.KitchenId, writeOff.Reason.ToString(), writeOff.Status.ToString(),
             writeOff.ConfirmedByEmployeeId, lines));
     }
+}
+
+/// <summary>RV6 (review decision 5): optional page/pageSize - absent means the whole list.</summary>
+internal sealed class GetMaterialWriteOffsPagingValidator : AbstractValidator<GetMaterialWriteOffsQuery>
+{
+    public GetMaterialWriteOffsPagingValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
 }

@@ -22,11 +22,11 @@ internal sealed class SupplierEndpoints : IEndpoint
         RouteGroupBuilder suppliers = app.MapGroup("/api/suppliers").WithTags("Suppliers");
 
         suppliers.MapGet("/", async (
-            IQueryHandler<GetSuppliersQuery, IReadOnlyList<SupplierSummary>> handler, CancellationToken ct,
-            bool includeInactive = false, string? supplierType = null) =>
+            IQueryHandler<GetSuppliersQuery, IReadOnlyList<SupplierSummary>> handler, HttpContext http, CancellationToken ct,
+            bool includeInactive = false, string? supplierType = null, int? page = null, int? pageSize = null) =>
         {
-            Result<IReadOnlyList<SupplierSummary>> result = await handler.HandleAsync(new GetSuppliersQuery(includeInactive, supplierType), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
+            Result<IReadOnlyList<SupplierSummary>> result = await handler.HandleAsync(new GetSuppliersQuery(includeInactive, supplierType, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(SuppliersPermissions.Suppliers.View); // FIX-3 (C8): the full record (phones, tax numbers) - Inventory only again
 
         // FIX-3 (C8, rev R14): the kitchen screens' picker - id, name, type, active; nothing else.

@@ -39,6 +39,13 @@ internal sealed class ApproveProductionPlanHandler(KitchenDbContext db, IKitchen
             return Result.Failure(PlanErrors.NotDraft);
         }
 
+        // RV4 (KIT-L6): KW K4.2 - approve has "at least one line" (release already refused an empty plan). An empty
+        // Approved plan only blocked the season close (ApprovedPlan) until someone closed it by hand.
+        if (!await db.ProductionPlanLines.AnyAsync(l => l.PlanId == plan.Id, ct))
+        {
+            return Result.Failure(PlanErrors.NoLines);
+        }
+
         plan.Approve();
         await db.SaveChangesAsync(ct);
         return Result.Success();

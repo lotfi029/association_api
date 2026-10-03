@@ -62,7 +62,7 @@ internal sealed class UpdateEmployeeIdentityHandler(
         // The 14-digit structural check only runs when the National ID actually changed - lets
         // the seeded admin's legacy placeholder stay correctable on EmployeeNumber alone,
         // matching the source's own reasoning exactly.
-        var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+        DateOnly today = OrganizationCalendar.Today(timeProvider); // RV6 (HR-L6): the local date, not the UTC one
         if (command.NationalId != employee.NationalId
             && !EgyptianNationalId.TryParse(command.NationalId, today, out _))
         {

@@ -736,6 +736,15 @@ leave domain from scratch; do not add scope checks to `OverrideLeaveBalance`/
   `MaxHoursPerRequestExceeded`, `MaxHoursPerMonthExceeded`, `AnnualBalanceExceeded`) alone - a
   future session adding a parameterized error should do the same, not add a resx entry that reads
   as translated but silently drops the actual values.
+  **Correction, RV6 (INV-F12): stale since KS-A added `Error.Args`.** `ToProblem` now formats each
+  argument into the localized template, so a parameterized error is written as a fixed `{0}`
+  template plus `Args` (the `Warehouse.ManagedFromOtherModule` shape) WITH a resx entry in both
+  languages. Seven codes were converted in RV6 (`Adjustment.DuplicateLine`/`StockChangedSinceCount`,
+  `Distribution.EntitlementExceeded`/`InsufficientStockForReallocation`,
+  `KitchenIssue.InsufficientStockForReallocation`, `MealDistribution.InsufficientStock`,
+  `Production.InsufficientStock`). A new parameterized error uses `Args`, never `$"..."`. The HR
+  `$"..."` codes (the four leave ones above, `Auth.PasswordTooShort`, `Department.CodeTaken`, …) are
+  still exempt and still English-only - a recorded follow-up, not a rule.
 - **Dropping the database for a migration regeneration (C11) also drops `shared.*` -
   `SharedDbContext`'s own tables are a separate migration set, on the same database, and do not
   come back on their own.** After `dotnet ef database drop`, both `HrDbContext`'s regenerated
@@ -3785,6 +3794,145 @@ Run on branch `finance-fix1`, one commit. Full proofs are in PROGRESS `## FINANC
 - **`SponsorshipPage.Totals` (`SponsorshipListTotals`)** is computed over the whole filter before paging, from the same
   per-row `SponsorshipTotalsCalculator` figures (no extra query). `OverdueCount` counts sponsorships with an overdue
   installment (the web tile), not installments.
+
+## API review fixes (RV0-RV6)
+
+**Inputs:**
+- `docs/API-BUSINESS-CODE-REVIEW.md` and `docs/API-REVIEW-DETAILS.md`: the findings;
+- `docs/API-REVIEW-FIX-EXEC-REVIEW.md`: the owner's execution notes N1-N12.
+
+**Where it ran:** branch `api-review-fixes`, from `origin/master` @ `3e8ae30`, one commit per session. Full proofs are in PROGRESS `## RV0` … `## RV6`. Shared proof helpers are in `scripts/kproof/proofs/rvlib.mjs`.
+
+### RV1 corrections (HR privilege and scope)
+
+- **G6 now covers role membership and credentials, not only role-permission edits and override grants** (`Hr.Application/Features/Employees/PrivilegeGuard.cs`).
+  - Assigning or removing a role needs its whole permission set to be within the actor's. The Admin system role needs `Identity.Roles.AssignPermissions` outright.
+  - Resetting a password, granting access, or assigning or removing a role needs the TARGET's effective permissions to be within the actor's.
+  - **N8: this applies to any more-privileged target, not only Admin.** HR can no longer reset a Storekeeper's or a kitchen user's password. The result is 403 `Employee.CannotManageMorePrivileged`.
+  - An actor holding `AssignPermissions` passes every check.
+  - These checks run after the route permission and the scope check (404).
+- **Grant on an account that already has access returns 409 `Employee.AlreadyHasAccess`.** It used to replace the password silently without setting `MustChangePassword`. A new password goes through reset. `GrantAccess`'s documented idempotence (`Employee.cs`) no longer applies at the API.
+- **`IEffectivePermissionService.GetPermissionNamesAsync(employeeId)`** gives another employee's effective set for that check.
+  - The caller must have scope-checked the employee first.
+  - It reads no watched set, so it needs no pragma.
+  - The existing `GetEffectivePermissionsAsync` (own token) is unchanged.
+- **`IsScopeLimitedFor` (N7):** a permission is scope-limited when its granting roles minus `Employee` are empty or exactly `{Manager}`, and the caller has no direct override grant.
+  - The Employee role is not an elevated grant. `{Employee}` and `{Manager, Employee}` used to be org-wide; they are now limited.
+  - A permission no role grants (held only by implication from an override) stays not limited, as before.
+- **Cancelling someone else's leave needs `HR.Leaves.Approve`**, both the permission and the `ApplyScope` key. `HR.Leaves.Cancel` (held by every employee for their own Pending requests) no longer widens it. No Approve gives the same 404 as out of scope.
+- **G1 runs on deny expansion, not an exact string.**
+  - `PermissionEvaluator.DenialRemoves(denies, permission, registry)` decides whether a deny (single or batch) removes `AssignPermissions`.
+  - `AccessRails` subtracts a holder whose live deny on any permission in `PermissionEvaluator.DenialsThatRemove(permission)` removes it. So a deny of `Identity.Roles.View` counts.
+  - Every `AccessRails` method now takes the `IPermissionRegistry`.
+- **N6: the security stamp is bumped only when rights are REMOVED** (`Features/Employees/SecurityStampBump.cs`). That covers:
+  - RemoveRole;
+  - SetRolePermissions with a non-empty removed set (every member);
+  - Deny;
+  - Reset of a live grant;
+  - a Batch that denies, or resets a live grant.
+
+  Additions never bump; they take effect at the next refresh (≤ 15 min). If the actor is a member of an edited role, their own session ends too, which is expected. An employee with a null stamp (never granted access) is skipped, so the B1.1-1 "access not granted" check stays true.
+- **Leave decisions are serialised.**
+  - `LeaveRequest` has an `xmin` row version, so a concurrent loser gets 409.
+  - `ApproveLeave` takes `AdvisoryLock` on `LeaveEmployeeLock.KeyFor(employeeId)` (tag `0x4C56`) after reading the request and before the cap re-check.
+  - Create does not take it: approval re-checks every cap.
+- **Leave `Kind` and `Status` are range-checked** by `EnumInput.TryParseDefined` in every HR validator/handler, and by CHECKs `ck_leave_requests_kind` / `ck_leave_requests_status` (migration `RV1LeaveConcurrencyAndChecks`).
+
+### RV2 corrections (platform reliability)
+
+- **The outbox records a poison row instead of stopping on it (X-H1).**
+  - Type resolution and deserialization run inside `ProcessOneAsync`'s `try`.
+  - The sweep catches per message.
+  - **This changes K0's "never rename an event" from "it stalls everything" to "it fails that one row forever":** the rule still stands, the blast radius is smaller.
+  - Operator procedure for such a row: PROGRESS RV2.
+- **Backoff (X-M1):** `OutboxMessage.NextAttemptUtc`, 5 s × 2^min(attempts−1, 8), capped at 15 min. Still retries forever.
+  - The column is mapped on `SharedDbContext` only. The module contexts `Ignore` it, because they only insert, where it is null.
+  - **Keep it that way:** a new outbox column that the modules never write goes on the owner only, or every module needs a migration.
+- **A domain-event cascade still pending after 10 rounds throws (X-M2)**, so the command rolls back. It no longer commits half-done.
+- **Set-based writes on `IAuditable` entities are an enumerated list in `SharedKernel/IAuditable.cs` (X-M3).** A new one goes on that list with its trail, or is rewritten as tracked updates.
+- **Rate limits (X-M4):**
+  - `hr-login` 10/min/IP;
+  - `hr-refresh` 60/min/IP;
+  - `hr-account` (change-password, revoke) 20/min/IP.
+  - `UseForwardedHeaders` trusts loopback plus `ForwardedHeaders:KnownProxies` / `KnownNetworks`, which are empty by default.
+- **Uploads (X-L1/L2/L3):**
+  - every upload goes through `FileSignatures.Matches` (the distribution proof did not);
+  - the storage root has its trailing separator trimmed;
+  - `TempFileSweeper` deletes `*.tmp` files older than 1 h once at startup.
+- **`/health` is liveness, `/health/ready` checks the database (X-L8).** Point a load balancer or deploy check at `/health/ready`.
+- **Proof-runner rule (RV1/RV2):** the fixture's tokens are minted once and expire after 15 minutes. A runner registered late in `run.mjs` calls `rvlib.refreshTokens(f)` first.
+
+### RV3 corrections (Inventory integrity)
+
+- **A kitchen-store permission stands in for an inventory one only on the KITCHEN side of a kitchen store (INV-F3).**
+  - A handler whose route is `RequireAnyPermission(Inventory.X, Kitchen.Store.Operate)` calls `WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, ctx, currentUser, warehouseId, Inventory.X, ct)`. A main warehouse or the inventory side then needs `Inventory.X` itself (403 `Warehouse.InventoryPermissionRequired`).
+  - **Recorded order exception:** scope (404) before this permission (403), because the permission depends on the warehouse type.
+  - **A new route gated that way must pass its inventory permission.**
+- **A distribution with returns against it is never cancelled (INV-F1).**
+  - A return is confirmed only against a Confirmed source.
+  - The cap is per (product, batch) of that source.
+  - Cancel and return-confirm both lock the distribution row first (INV-F8).
+- **Drafts are discarded by status (INV-F6, BR-007):**
+  - Distribution and return cancel accept a Draft.
+  - Adjustments have `PUT …/cancel` (`AdjustmentStatus.Cancelled`, gated like editing).
+- **FR-UOM-002 has one rule, `Products/QuantityRules.IsAllowedAsync`, on every write path:**
+  - receipt, distribution and kitchen issue (inline, older);
+  - transfer line and receive, return, adjustment, PO line (RV3).
+- **A product's unit is fixed once it has a batch;** a unit's fractions can't be turned off while one of its products has one (INV-F2).
+- **An untagged distribution line is attached to the beneficiary's Active need at confirm (INV-F4).** `IBeneficiaryNeedReader.GetActiveForBeneficiaryAsync` is new Contracts growth.
+- **Need lock order (N12): need lock (`BeneficiaryNeedLock`) → (beneficiary, product) lock (`NeedPairLock`, taken inside `HasOverlapAsync`).** Nothing takes them the other way round.
+- **BR-007 exceptions, recorded:**
+  - `RemoveWarehouseKeeper` hard-deletes the assignment row (INV-F14);
+  - `RemoveKitchenStaff` does the same (KIT-L8, RV4).
+
+  Both are assignment rows, like override reset; the audit log keeps who and when.
+
+### RV4 corrections (Kitchen workflow)
+
+- **Ready reservations are respected by every stock-taking path (KIT-M1/M2).** A move that would eat another Ready order's reservation → **409 `KitchenStock.Reserved`**, never a demotion (S1). This covers:
+  - Produce (free stock with this order excluded);
+  - the material write-off and return confirms (in-date lots only; expired ones are never reserved);
+  - a line-quantity raise on a Ready order.
+
+  The two confirms and the line edit take the readiness lock first (they are in `check-readiness-lock.mjs`).
+- **Kitchen lock order (N12): kitchen row → readiness advisory → document rows.**
+  - User writes take the kitchen row `FOR SHARE` in `EnsureKitchenWritableAsync`; the season close takes it `FOR UPDATE` (`KitchenRowLock`) before its close check.
+  - `check-readiness-lock.mjs` fails a handler whose kitchen row lock comes after the readiness lock.
+- **A plan order produces only after release (KIT-L7, a KW correction):** a Draft order with a `PlanLineId` → 409 `Production.MaterialsNotReceived`.
+- **One line per product on a material request (KIT-L4).**
+- **A plan needs a line to be approved (KIT-L6).**
+- **A kitchen reopens only through a season (KIT-L1).**
+- **Kitchen quantities are `PrecisionScale(18, 3)`, ≤ 1e9; pledges are `(18, 2)`, ≤ 1e7 (KIT-L3).**
+- **`RemoveKitchenStaff` is a recorded BR-007 exception (KIT-L8)**, like warehouse keepers.
+
+### RV5 corrections (Finance reconciliation)
+
+- **A bank reconciliation's adjustment is cleared by the reconciliation that made it (FIN-F1).** Its ledger rows get `ReconciliationItem`s in the approve transaction, so they are never outstanding again.
+- **An approved reconciliation locks the account's opening balance and date (FIN-F2).**
+  - `UpdateAccount` locks the account first.
+  - It refuses with 409 `Finance.PeriodReconciled` once any reconciliation of the account is Approved.
+- **Strict maker-checker blocks the preparer as well as the submitter (FIN-F3).** This applies only with `Finance.RequireDifferentApprover` on.
+- **The kitchen report reports reversals (FIN-F4):**
+  - `ExpenseReversed` and `FundingReversed` are attributed through the original document.
+  - `Expense` and `FundingReceived` stay gross, which keeps the fund-statement identity.
+- **Approval re-checks each account's fund against the document's (FIN-F5),** under the account lock: 409 `Finance.AccountFundChanged`.
+- **Global lock order addition:** `UpdateAccount` takes the account row lock (`MoneyLedgerEngine.LockAccountsAsync`). It holds no other money lock, so it can't invert the document → sponsorship → installments → accounts order.
+
+### RV6 corrections (hygiene)
+
+- **Optional paging for bare-array lists (review decision 5; INV-F7, KIT-M3, FIN-F6).**
+  - `BuildingBlocks.Pagination.PagedList<T>` is still an `IReadOnlyList<T>` (it serialises as the same JSON array) and carries `TotalCount`.
+  - `OptionalPaging.ToPagedListAsync(page, pageSize)`: no `page` → the whole list, as before; a page is 0-based, `pageSize` defaults to 50, maximum 500 (`PagingRules.ApplyOptionalPagingRules`, 400 above).
+  - The endpoint answers through `ListResults.Ok(list, http)`, which writes `X-Total-Count` (CORS-exposed). An object report pages only its rows and calls `ListResults.WriteTotal(rows, http)`; its totals stay whole, and a CSV export ignores the page.
+  - 21 lists + the batch trace, the sponsorship report and aging. The reconciliation candidates lost their silent 2000 cap. **A new bare-array list follows the same shape**, and its ordering must end on a unique key.
+- **Every error code has an entry (HR-M7, INV-F12, KIT-L5).** `check-resx.mjs` for all six modules: 0 missing; Inventory and Kitchen have no exempt codes left. See the LEAVE-2 correction for `Error.Args`.
+- **Email is unique** (`IX_AspNetUsers_NormalizedEmail_Unique`, partial, migration `RV6UniqueNormalizedEmail`); `EmployeeReferenceRules` refuses it first with 409 `Employee.EmailTaken`, the 23505 catch covers a race. `RequireUniqueEmail` stays false (email is optional).
+- **Employee references are checked (HR-M6):** missing → 404, inactive → 409 (the employee's current inactive value is kept on an edit). A remaining FK race (23503) maps to 409 `Database.ReferenceNotFound` in `GlobalExceptionHandler`.
+- **The four HR lifecycle integration events** (`Hr.Contracts.Events`: `EmployeeHired`, `EmployeeStatusChanged`, `EmployeeAccessGranted`, `EmployeeAccessRevoked`) go through `db.Outbox()` in the same transaction. Never rename, move or shrink them (K0). The in-module domain events with the same names are a different namespace.
+- **Explain and the permission map read `GetPermissionNamesAsync`** (the evaluator, implications and denial expansion included), so they agree with the JWT.
+- **Login for an account with no password (never granted access) returns `Auth.InvalidCredentials` before `AccessFailedAsync`** - such an account has no security stamp and Identity's update threw (a 500 found by proof rv6 13, pre-existing on master).
+- **AMS0001 (X-L4):** `.AllowAnonymous()` on a `RouteGroupBuilder` is an error; `Map`, `MapFallback` and `MapHealthChecks` are checked; the `IEndpoint` containment is gone and `Api.csproj` carries the analyzer (the two health checks are explicitly `.AllowAnonymous()`). **AMS0002 (X-L5):** `DbContext.Set<T>()` on a watched type is matched like the `DbSet<T>` property. Still invisible: navigation reads from an unscoped root and raw SQL. Positive controls run for all three.
+- **The dev Postgres is bound to 127.0.0.1:5544** and reads `POSTGRES_PASSWORD` from the environment (the throwaway dev default as the fallback).
 
 ## Commands
 

@@ -54,4 +54,4 @@ public sealed record GetReconciliationsQuery(Guid? AccountId, string? Status, in
 
 public sealed record GetReconciliationQuery(Guid Id) : IQuery<ReconciliationDetail>;
 
-public sealed record GetReconciliationCandidatesQuery(Guid Id) : IQuery<IReadOnlyList<ReconciliationCandidate>>;
+public sealed record GetReconciliationCandidatesQuery(Guid Id, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<ReconciliationCandidate>>;

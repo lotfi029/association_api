@@ -1,4 +1,7 @@
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Pagination;
+using BuildingBlocks.Validation;
+using FluentValidation;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Requests;
 using Kitchen.Domain.Requests;
@@ -23,11 +26,17 @@ internal sealed class GetMaterialRequestsHandler(KitchenDbContext db, IKitchenCo
             requests = requests.Where(r => r.KitchenId == kitchenId);
         }
 
-        List<MaterialRequestSummary> summaries = await requests
+        PagedList<MaterialRequestSummary> summaries = await requests
             .OrderBy(r => r.NeededBy).ThenBy(r => r.Id)
             .Select(r => new MaterialRequestSummary(r.Id, r.Number, r.KitchenId, r.NeededBy, r.Status.ToString()))
-            .ToListAsync(ct);
+            .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging (review decision 5)
 
         return Result.Success<IReadOnlyList<MaterialRequestSummary>>(summaries);
     }
+}
+
+/// <summary>RV6 (review decision 5): optional page/pageSize - absent means the whole list.</summary>
+internal sealed class GetMaterialRequestsPagingValidator : AbstractValidator<GetMaterialRequestsQuery>
+{
+    public GetMaterialRequestsPagingValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
 }

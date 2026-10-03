@@ -173,11 +173,15 @@ internal sealed class ReportEndpoints : IEndpoint
         }).RequirePermission(InventoryPermissions.Reports.View);
 
         reports.MapGet("/batch-traceability", async (
-            IQueryHandler<GetBatchTraceabilityReportQuery, BatchTraceReport> handler, CancellationToken ct,
-            Guid? batchId = null, Guid? productId = null, string? batchNumber = null) =>
+            IQueryHandler<GetBatchTraceabilityReportQuery, BatchTraceReport> handler, HttpContext http, CancellationToken ct,
+            Guid? batchId = null, Guid? productId = null, string? batchNumber = null, int? page = null, int? pageSize = null) =>
         {
-            Result<BatchTraceReport> result = await handler.HandleAsync(new GetBatchTraceabilityReportQuery(batchId, productId, batchNumber), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
+            Result<BatchTraceReport> result = await handler.HandleAsync(new GetBatchTraceabilityReportQuery(batchId, productId, batchNumber, page, pageSize), ct);
+            return result.Match(r =>
+            {
+                ListResults.WriteTotal(r.Transactions, http); // RV6 (INV-F7)
+                return Results.Ok(r);
+            }, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Reports.View);
 
         reports.MapGet("/supplier-catalogue", async (

@@ -36,6 +36,17 @@ public static class PagingRules
     /// <summary>INV-FIX-5/H6: the same rule pair as <see cref="ApplyPagingRules{T}(AbstractValidator{T}, Expression{Func{T, int}}, Expression{Func{T, int}})"/>,
     /// except <paramref name="pageSizeSelector"/>'s upper bound rises to <see cref="MaxExportPageSize"/>
     /// when <paramref name="exportSelector"/> is true for that instance.</summary>
+    /// <summary>RV6 (review decision 5): the optional page pair - absent means the whole list; present, a 0-based
+    /// page and a size of 1..<see cref="BuildingBlocks.Pagination.OptionalPaging.MaxPageSize"/> (500).</summary>
+    public static void ApplyOptionalPagingRules<T>(
+        this AbstractValidator<T> validator, Func<T, int?> pageSelector, Func<T, int?> pageSizeSelector)
+    {
+        validator.RuleFor(x => x).Must(x => pageSelector(x) is null or >= 0 and <= MaxPage)
+            .WithName("Page").WithMessage($"رقم الصفحة يجب أن يكون بين 0 و{MaxPage}.");
+        validator.RuleFor(x => x).Must(x => pageSizeSelector(x) is null or >= 1 and <= Pagination.OptionalPaging.MaxPageSize)
+            .WithName("PageSize").WithMessage($"حجم الصفحة يجب أن يكون بين 1 و{Pagination.OptionalPaging.MaxPageSize}.");
+    }
+
     public static void ApplyExportAwarePagingRules<T>(
         this AbstractValidator<T> validator, Func<T, int> pageSelector, Func<T, int> pageSizeSelector, Func<T, bool> exportSelector)
     {

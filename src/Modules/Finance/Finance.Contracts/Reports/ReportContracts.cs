@@ -69,7 +69,10 @@ public sealed record KitchenAmount(Guid? Id, string? NameAr, decimal Amount);
 public sealed record KitchenReport(
     Guid FundId, DateOnly From, DateOnly To, decimal FundingReceived, decimal Expense, IReadOnlyList<CategoryAmount> ExpenseByCategory,
     IReadOnlyList<KitchenAmount> ByKitchen, IReadOnlyList<KitchenAmount> BySeason, int OpenAutoDrafts, decimal OpenAutoDraftsAmount,
-    int NeedsReview, decimal Balance);
+    int NeedsReview, decimal Balance,
+    // RV5 (FIN-F4): appended - money a reversal took back, in the same period and filters. Expense and FundingReceived stay
+    // gross (so they still equal the fund statement's Expense / TransferIn); net = gross - reversed.
+    decimal ExpenseReversed = 0m, decimal FundingReversed = 0m);
 
 public sealed record GetKitchenReportQuery(DateOnly From, DateOnly To, Guid? KitchenId, Guid? SeasonId) : IQuery<KitchenReport>;
 
@@ -81,7 +84,7 @@ public sealed record SponsorshipReportRow(
 
 public sealed record SponsorshipReport(string GroupBy, SponsorshipReportRow Total, IReadOnlyList<SponsorshipReportRow> Rows);
 
-public sealed record GetSponsorshipReportQuery(string? GroupBy, string? Status, Guid? SponsorId, Guid? BeneficiaryId) : IQuery<SponsorshipReport>;
+public sealed record GetSponsorshipReportQuery(string? GroupBy, string? Status, Guid? SponsorId, Guid? BeneficiaryId, int? Page = null, int? PageSize = null) : IQuery<SponsorshipReport>;
 
 /// <summary>Overdue aging: open, not fully paid installments past due + the sponsor's grace days, bucketed by days past
 /// that point (1-30 / 31-60 / 61-90 / 90+).</summary>
@@ -93,7 +96,7 @@ public sealed record AgingBucket(string Bucket, int Count, decimal Amount);
 
 public sealed record OverdueAgingReport(DateOnly AsOf, IReadOnlyList<AgingBucket> Buckets, int Count, decimal Amount, IReadOnlyList<OverdueInstallmentRow> Rows);
 
-public sealed record GetOverdueAgingQuery(Guid? SponsorId) : IQuery<OverdueAgingReport>;
+public sealed record GetOverdueAgingQuery(Guid? SponsorId, int? Page = null, int? PageSize = null) : IQuery<OverdueAgingReport>;
 
 /// <summary>The register: every document in any status, with who did what and when.</summary>
 public sealed record RegisterRow(

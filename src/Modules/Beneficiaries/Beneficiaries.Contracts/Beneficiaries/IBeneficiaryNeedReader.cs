@@ -22,6 +22,10 @@ public interface IBeneficiaryNeedReader
     /// either caller can decide which rows are due). <c>GetActivePageAsync</c> was considered and
     /// dropped (C6) - nothing in this codebase calls a paged, active-only need query.</summary>
     Task<IReadOnlyList<NeedSnapshot>> GetActiveAllAsync(CancellationToken ct = default);
+
+    /// <summary>RV3 (INV-F4): one beneficiary's Active needs for the given products - so a distribution line
+    /// added without a <c>NeedId</c> is attached to its need at confirm, and the entitlement guard applies.</summary>
+    Task<IReadOnlyList<NeedSnapshot>> GetActiveForBeneficiaryAsync(Guid beneficiaryId, IReadOnlyCollection<Guid> productIds, CancellationToken ct = default);
 }
 
 public sealed record NeedSnapshot(

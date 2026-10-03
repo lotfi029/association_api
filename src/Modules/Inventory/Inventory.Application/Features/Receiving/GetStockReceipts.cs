@@ -1,5 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Pagination;
+using BuildingBlocks.Validation;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Receiving;
@@ -35,12 +37,12 @@ internal sealed class GetStockReceiptsHandler(InventoryDbContext db, IWarehouseC
             receipts = receipts.Where(r => r.Status == status);
         }
 
-        List<StockReceiptSummary> summaries = await receipts
+        PagedList<StockReceiptSummary> summaries = await receipts
             .OrderByDescending(r => r.ReceiptNumber).ThenBy(r => r.Id)
             .Select(r => new StockReceiptSummary(
                 r.Id, r.ReceiptNumber, r.SupplierId, r.WarehouseId, r.ContributionKindId, r.ReceiptDate,
                 r.ReferenceNumber, r.Status.ToString(), r.ReceivedByEmployeeId, r.Notes, r.PurchaseOrderId))
-            .ToListAsync(ct);
+            .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging (review decision 5)
 
         return Result.Success<IReadOnlyList<StockReceiptSummary>>(summaries);
     }
@@ -95,4 +97,10 @@ internal sealed class GetStockReceiptHandler(InventoryDbContext db, IWarehouseCo
             receipt.ReferenceNumber, receipt.Status.ToString(), receipt.ReceivedByEmployeeId, receipt.ConfirmedByEmployeeId,
             receipt.CancelledByEmployeeId, receipt.CancelReason, receipt.Notes, items, receipt.PurchaseOrderId, receipt.SeasonId));
     }
+}
+
+/// <summary>RV6 (review decision 5): optional page/pageSize - absent means the whole list.</summary>
+internal sealed class GetStockReceiptsPagingValidator : AbstractValidator<GetStockReceiptsQuery>
+{
+    public GetStockReceiptsPagingValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
 }

@@ -2,12 +2,15 @@ using BuildingBlocks;
 using BuildingBlocks.Access;
 using BuildingBlocks.Messaging;
 using FluentValidation;
+using Hr.Application.Features.Employees;
 using Hr.Contracts;
 using Hr.Contracts.Permissions;
+using Hr.Domain.Access;
 using Hr.Domain.Errors;
 using Hr.Domain.Identity;
 using Hr.Infrastructure;
 using Hr.Infrastructure.Access;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -41,7 +44,8 @@ internal sealed class ApplyOverrideBatchValidator : AbstractValidator<ApplyOverr
 /// makes the self-in-scope case (R1) moot here.
 /// </summary>
 internal sealed class ApplyOverrideBatchHandler(
-    HrDbContext db, IPermissionRegistry registry, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
+    HrDbContext db, IPermissionRegistry registry, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider,
+    UserManager<Employee> userManager)
     : ICommandHandler<ApplyOverrideBatchCommand>
 {
     public async Task<Result> HandleAsync(ApplyOverrideBatchCommand command, CancellationToken ct = default)
@@ -85,15 +89,20 @@ internal sealed class ApplyOverrideBatchHandler(
 
         OverrideBatchItem? assignPermissionsItem = command.Items.FirstOrDefault(
             i => string.Equals(i.Permission, IdentityPermissions.Roles.AssignPermissions, StringComparison.Ordinal));
+        // RV1 (HR-M2): a deny of anything whose denial expands to AssignPermissions (e.g.
+        // Identity.Roles.View) removes it too - not only a deny of the exact string.
         bool removesPermanentAssignPermissionsGrant =
-            assignPermissionsItem is { State: "Denied" }
+            PermissionEvaluator.DenialRemoves(
+                command.Items.Where(i => i.State == "Denied").Select(i => i.Permission),
+                IdentityPermissions.Roles.AssignPermissions,
+                registry)
             || assignPermissionsItem is { State: "Reset" }
                 && existingByPermission.TryGetValue(IdentityPermissions.Roles.AssignPermissions, out UserPermissionOverride? currentGrant)
                 && currentGrant is { IsGranted: true, ExpiresAt: null };
         if (removesPermanentAssignPermissionsGrant)
         {
             bool stillHeld = await AccessRails.WouldRemainHeldWithoutEmployeeAsync(
-                db, IdentityPermissions.Roles.AssignPermissions, command.EmployeeId, timeProvider, ct);
+                db, IdentityPermissions.Roles.AssignPermissions, registry, command.EmployeeId, timeProvider, ct);
             if (!stillHeld)
             {
                 return Result.Failure(PermissionErrors.LastAssignPermissionsHolder);
@@ -102,6 +111,14 @@ internal sealed class ApplyOverrideBatchHandler(
 
         DateTimeOffset now = timeProvider.GetUtcNow();
         var actorId = Guid.Parse(currentUser.UserId!);
+
+        // RV1 (HR-M3, N6): this batch removes rights when it denies anything, or resets a live grant.
+        bool removesRights = command.Items.Any(i =>
+            i.State == "Denied"
+            || i.State == "Reset"
+                && existingByPermission.TryGetValue(i.Permission, out UserPermissionOverride? live)
+                && live.IsGranted
+                && (live.ExpiresAt is null || live.ExpiresAt > now));
 
         foreach (OverrideBatchItem item in command.Items)
         {
@@ -137,6 +154,15 @@ internal sealed class ApplyOverrideBatchHandler(
                 {
                     return changed;
                 }
+            }
+        }
+
+        if (removesRights)
+        {
+            Result bumped = await SecurityStampBump.BumpAsync(userManager, command.EmployeeId);
+            if (bumped.IsFailure)
+            {
+                return bumped;
             }
         }
 

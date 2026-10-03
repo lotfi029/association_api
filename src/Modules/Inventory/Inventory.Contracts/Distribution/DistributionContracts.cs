@@ -18,14 +18,14 @@ public sealed record DistributionDetail(
     string Status, Guid IssuedByEmployeeId, Guid? ProofFileId, string? EntitlementOverrideReason, string? CancelReason,
     string? Notes, IReadOnlyList<DistributionItemDetail> Items, bool RequiresProof, string Source = "Any", Guid? SourceSupplierId = null);
 
-public sealed record GetDistributionsQuery(Guid? WarehouseId, Guid? SupplierId, Guid? BeneficiaryId, string? Status) : IQuery<IReadOnlyList<DistributionSummary>>;
+public sealed record GetDistributionsQuery(Guid? WarehouseId, Guid? SupplierId, Guid? BeneficiaryId, string? Status, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<DistributionSummary>>;
 
 public sealed record GetDistributionQuery(Guid Id) : IQuery<DistributionDetail>;
 
 /// <summary>FR-DST-011: a beneficiary's complete, permanent history - readable even when they are
 /// Inactive (BR-INV-016). Unscoped by warehouse deliberately - a beneficiary's history spans every
 /// warehouse that ever served them, not just the caller's own kept ones.</summary>
-public sealed record GetBeneficiaryDistributionHistoryQuery(Guid BeneficiaryId) : IQuery<IReadOnlyList<DistributionSummary>>;
+public sealed record GetBeneficiaryDistributionHistoryQuery(Guid BeneficiaryId, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<DistributionSummary>>;
 
 /// <summary>DS-A (A4): <paramref name="Source"/> defaults to <c>Any</c> (today's FEFO across every
 /// source); <c>Supplier</c> requires <paramref name="SupplierId"/>, <c>Any</c>/<c>Association</c> forbid it.</summary>

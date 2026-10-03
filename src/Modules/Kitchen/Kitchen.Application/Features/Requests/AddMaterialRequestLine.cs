@@ -19,7 +19,9 @@ internal sealed class AddMaterialRequestLineValidator : AbstractValidator<AddMat
     {
         RuleFor(c => c.RequestId).NotEmpty();
         RuleFor(c => c.ProductId).NotEmpty();
-        RuleFor(c => c.RequestedQty).GreaterThan(0);
+        // RV4 (KIT-L3): numeric(18,3) - 0.0004 passed GreaterThan(0), was stored as 0.000 and 500'd at confirm.
+        RuleFor(c => c.RequestedQty).GreaterThan(0).PrecisionScale(18, 3, true).LessThanOrEqualTo(1_000_000_000m)
+            .WithMessage("الكمية يجب أن تكون أكبر من صفر، بثلاث خانات عشرية على الأكثر، ولا تتجاوز مليار.");
     }
 }
 
@@ -59,6 +61,13 @@ internal sealed class AddMaterialRequestLineHandler(KitchenDbContext db, IKitche
         if (!products[0].AllowsFractions && command.RequestedQty != Math.Truncate(command.RequestedQty))
         {
             return Result.Failure<Guid>(RequestErrors.QuantityMustBeInteger);
+        }
+
+        // RV4 (KIT-L4): one line per product - the issue handler credits issued quantity by product, so a second
+        // line for the same product could never fill and the request never reached Issued.
+        if (await db.MaterialRequestLines.AnyAsync(l => l.RequestId == request.Id && l.ProductId == command.ProductId, ct))
+        {
+            return Result.Failure<Guid>(RequestErrors.DuplicateProduct);
         }
 
         var line = MaterialRequestLine.Create(command.RequestId, command.ProductId, command.RequestedQty);

@@ -19,11 +19,11 @@ internal sealed class ProductEndpoints : IEndpoint
         RouteGroupBuilder products = app.MapGroup("/api/inventory/products").WithTags("Inventory.Products");
 
         products.MapGet("/", async (
-            IQueryHandler<GetProductsQuery, IReadOnlyList<ProductSummary>> handler, CancellationToken ct,
-            bool includeInactive = false, Guid? categoryId = null) =>
+            IQueryHandler<GetProductsQuery, IReadOnlyList<ProductSummary>> handler, HttpContext http, CancellationToken ct,
+            bool includeInactive = false, Guid? categoryId = null, int? page = null, int? pageSize = null) =>
         {
-            Result<IReadOnlyList<ProductSummary>> result = await handler.HandleAsync(new GetProductsQuery(includeInactive, categoryId), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
+            Result<IReadOnlyList<ProductSummary>> result = await handler.HandleAsync(new GetProductsQuery(includeInactive, categoryId, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequireAnyPermission(InventoryPermissions.Products.View, KitchenPermissions.Store.View);
 
         products.MapPost("/", async (

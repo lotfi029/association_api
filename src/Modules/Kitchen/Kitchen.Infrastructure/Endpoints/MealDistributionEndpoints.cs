@@ -21,11 +21,11 @@ internal sealed class MealDistributionEndpoints : IEndpoint
         RouteGroupBuilder distributions = app.MapGroup("/api/meal-distributions").WithTags("Kitchen.MealDistributions");
 
         distributions.MapGet("/", async (
-            IQueryHandler<GetMealDistributionsQuery, IReadOnlyList<MealDistributionSummary>> handler, CancellationToken ct,
-            Guid? kitchenId = null, string? status = null) =>
+            IQueryHandler<GetMealDistributionsQuery, IReadOnlyList<MealDistributionSummary>> handler, HttpContext http, CancellationToken ct,
+            Guid? kitchenId = null, string? status = null, int? page = null, int? pageSize = null) =>
         {
-            Result<IReadOnlyList<MealDistributionSummary>> result = await handler.HandleAsync(new GetMealDistributionsQuery(kitchenId, status), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
+            Result<IReadOnlyList<MealDistributionSummary>> result = await handler.HandleAsync(new GetMealDistributionsQuery(kitchenId, status, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.MealDistributions.View);
 
         distributions.MapGet("/{id:guid}", async (

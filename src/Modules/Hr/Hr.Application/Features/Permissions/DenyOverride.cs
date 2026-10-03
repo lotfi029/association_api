@@ -2,12 +2,15 @@ using BuildingBlocks;
 using BuildingBlocks.Access;
 using BuildingBlocks.Messaging;
 using FluentValidation;
+using Hr.Application.Features.Employees;
 using Hr.Contracts;
 using Hr.Contracts.Permissions;
+using Hr.Domain.Access;
 using Hr.Domain.Errors;
 using Hr.Domain.Identity;
 using Hr.Infrastructure;
 using Hr.Infrastructure.Access;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -31,7 +34,8 @@ internal sealed class DenyOverrideValidator : AbstractValidator<DenyOverrideComm
 /// via <c>ScopeGuard</c> - the G5 check above makes the self-in-scope case (R1) moot here.
 /// </summary>
 internal sealed class DenyOverrideHandler(
-    HrDbContext db, IPermissionRegistry registry, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
+    HrDbContext db, IPermissionRegistry registry, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider,
+    UserManager<Employee> userManager)
     : ICommandHandler<DenyOverrideCommand>
 {
     public async Task<Result> HandleAsync(DenyOverrideCommand command, CancellationToken ct = default)
@@ -53,10 +57,12 @@ internal sealed class DenyOverrideHandler(
             return Result.Failure(PermissionErrors.UnknownPermission);
         }
 
-        if (string.Equals(command.Permission, IdentityPermissions.Roles.AssignPermissions, StringComparison.Ordinal))
+        // RV1 (HR-M2): G1 runs when the deny REMOVES AssignPermissions, directly or through deny
+        // expansion (denying Identity.Roles.View also removes AssignPermissions, which implies it).
+        if (PermissionEvaluator.DenialRemoves([command.Permission], IdentityPermissions.Roles.AssignPermissions, registry))
         {
             bool stillHeld = await AccessRails.WouldRemainHeldWithoutEmployeeAsync(
-                db, IdentityPermissions.Roles.AssignPermissions, command.EmployeeId, timeProvider, ct);
+                db, IdentityPermissions.Roles.AssignPermissions, registry, command.EmployeeId, timeProvider, ct);
             if (!stillHeld)
             {
                 return Result.Failure(PermissionErrors.LastAssignPermissionsHolder);
@@ -90,6 +96,13 @@ internal sealed class DenyOverrideHandler(
         if (result.IsFailure)
         {
             return result;
+        }
+
+        // RV1 (HR-M3, N6): a deny takes a right away - end the employee's live tokens now.
+        Result bumped = await SecurityStampBump.BumpAsync(userManager, command.EmployeeId);
+        if (bumped.IsFailure)
+        {
+            return bumped;
         }
 
         await db.SaveChangesAsync(ct);

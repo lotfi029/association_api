@@ -1,5 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Pagination;
+using BuildingBlocks.Validation;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Adjustments;
@@ -35,12 +37,12 @@ internal sealed class GetAdjustmentsHandler(InventoryDbContext db, IWarehouseCon
             adjustments = adjustments.Where(a => a.Status == status);
         }
 
-        List<AdjustmentSummary> summaries = await adjustments
+        PagedList<AdjustmentSummary> summaries = await adjustments
             .OrderByDescending(a => a.AdjustmentNumber).ThenBy(a => a.Id)
             .Select(a => new AdjustmentSummary(
                 a.Id, a.AdjustmentNumber, a.WarehouseId, a.AdjustmentDate, a.Status.ToString(),
                 a.Reason.ToString(), a.ReasonText, a.CreatedByEmployeeId, a.ConfirmedByEmployeeId))
-            .ToListAsync(ct);
+            .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging (review decision 5)
 
         return Result.Success<IReadOnlyList<AdjustmentSummary>>(summaries);
     }
@@ -71,4 +73,10 @@ internal sealed class GetAdjustmentHandler(InventoryDbContext db, IWarehouseCont
             adjustment.Id, adjustment.AdjustmentNumber, adjustment.WarehouseId, adjustment.AdjustmentDate, adjustment.Status.ToString(),
             adjustment.Reason.ToString(), adjustment.ReasonText, adjustment.CreatedByEmployeeId, adjustment.ConfirmedByEmployeeId, items));
     }
+}
+
+/// <summary>RV6 (review decision 5): optional page/pageSize - absent means the whole list.</summary>
+internal sealed class GetAdjustmentsPagingValidator : AbstractValidator<GetAdjustmentsQuery>
+{
+    public GetAdjustmentsPagingValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
 }

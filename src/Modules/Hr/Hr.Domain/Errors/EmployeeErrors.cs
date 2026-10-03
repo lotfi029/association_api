@@ -37,6 +37,9 @@ internal static class EmployeeErrors
     public static readonly Error NationalIdTaken =
         Error.Conflict("Employee.NationalIdTaken", "This national ID is already in use by another employee.");
 
+    /// <summary>RV6 (HR-M5): one employee per email - a duplicate made login-by-email fail (500) for both.</summary>
+    public static readonly Error EmailTaken = Error.Conflict("Employee.EmailTaken", "This email address is already used by another employee.");
+
     public static readonly Error EmployeeNumberTaken =
         Error.Conflict("Employee.EmployeeNumberTaken", "This employee number is already in use.");
 
@@ -57,6 +60,18 @@ internal static class EmployeeErrors
     /// accepts roles as before.</summary>
     public static readonly Error AccessNotGranted = Error.Conflict(
         "Employee.AccessNotGranted", "This employee must be granted system access before a role can be assigned.");
+
+    /// <summary>RV1 (HR-H2, N8): the G6 rule extended to credentials and roles - without
+    /// <c>Identity.Roles.AssignPermissions</c>, an actor can't reset the password of, grant access
+    /// to, or change the roles of an employee holding any permission the actor lacks.</summary>
+    public static readonly Error CannotManageMorePrivileged = Error.Forbidden(
+        "Employee.CannotManageMorePrivileged",
+        "This employee holds permissions you do not hold; ask an administrator.");
+
+    /// <summary>RV1 (HR-H2): a grant on an account that already has access used to replace its
+    /// password silently, without <c>MustChangePassword</c>. A new password goes through reset.</summary>
+    public static readonly Error AlreadyHasAccess = Error.Conflict(
+        "Employee.AlreadyHasAccess", "This employee already has system access; use a password reset instead.");
 
     public static Error PasswordSetFailed(string description) =>
         Error.FromException("Employee.PasswordSetFailed", description);

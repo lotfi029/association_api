@@ -10,6 +10,7 @@ using Kitchen.Domain.Errors;
 using Kitchen.Domain.Returns;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Production;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -53,17 +54,40 @@ internal sealed class ConfirmMaterialReturnHandler(KitchenDbContext db, IKitchen
             return Result.Failure(MaterialReturnErrors.NoItems);
         }
 
+        // RV4 (KIT-M1): the readiness lock first (FIX-6 n2's order: every stock-moving path that can race a
+        // readiness pass takes it before its first write), so the reservation read below can't be overtaken.
+        await KitchenReadinessLock.AcquireAsync(db, materialReturn.KitchenId, ct);
+
+        DateOnly today = OrganizationCalendar.Today(timeProvider);
+        List<(Guid ProductId, decimal Quantity)> inDateTakes = [];
         foreach (KitchenMaterialReturnLine line in lines)
         {
-            decimal available = await db.KitchenStock
+            var lot = await db.KitchenStock
                 .Where(s => s.KitchenId == materialReturn.KitchenId && s.ProductId == line.ProductId
                     && s.SourceBatchId == line.SourceBatchId && s.WarehouseId == line.WarehouseId)
-                .Select(s => s.Quantity)
+                .Select(s => new { s.Quantity, s.ExpiryDate })
                 .FirstOrDefaultAsync(ct);
 
-            if (available < line.Quantity)
+            if ((lot?.Quantity ?? 0) < line.Quantity)
             {
                 return Result.Failure(MaterialReturnErrors.ExceedsAvailable);
+            }
+
+            if (lot!.ExpiryDate is null || lot.ExpiryDate >= today)
+            {
+                inDateTakes.Add((line.ProductId, line.Quantity));
+            }
+        }
+
+        // RV4 (KIT-M1): an in-date lot may be holding a Ready order's reservation (SE-A2 R1 / FIX-1 A4) - taking
+        // it would leave that order unproducible. Refused (409), never demoting (S1). Expired lots are never
+        // reserved, so they stay freely writable-off / returnable.
+        if (inDateTakes.Count > 0)
+        {
+            KitchenFreeStockSnapshot free = await KitchenFreeStock.ReadAsync(db, materialReturn.KitchenId, [], today, ct);
+            if (inDateTakes.GroupBy(t => t.ProductId).Any(g => g.Sum(t => t.Quantity) > free.Free(g.Key)))
+            {
+                return Result.Failure(KitchenErrors.StockReserved);
             }
         }
 

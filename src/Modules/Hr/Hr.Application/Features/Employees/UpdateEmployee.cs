@@ -67,6 +67,15 @@ internal sealed class UpdateEmployeeHandler(HrDbContext db, ICurrentUser current
             return Result.Failure(EmployeeErrors.NotFound);
         }
 
+        // RV6 (HR-M5/M6): the lookups exist (and, when changed, are active); the email is unused by anyone else.
+        Result references = await EmployeeReferenceRules.CheckAsync(
+            db, db.Users, employee.Id, command.DepartmentId, command.JobTitleId, command.ContractTypeId, command.Email,
+            (employee.DepartmentId, employee.JobTitleId, employee.ContractTypeId), ct);
+        if (references.IsFailure)
+        {
+            return references;
+        }
+
         bool regenerateUserName = string.IsNullOrEmpty(employee.UserName) || employee.UserName == employee.EmployeeNumber;
 
         int userNameRetrySuffix = 0;
@@ -82,6 +91,10 @@ internal sealed class UpdateEmployeeHandler(HrDbContext db, ICurrentUser current
             {
                 await db.SaveChangesAsync(ct);
                 return Result.Success();
+            }
+            catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: "23505", ConstraintName: CreateEmployeeHandler.EmailIndexName })
+            {
+                return Result.Failure(EmployeeErrors.EmailTaken); // RV6 (HR-M5): a concurrent update took it
             }
             catch (DbUpdateException ex) when (IsUserNameViolation(ex))
             {

@@ -4,6 +4,10 @@ namespace Kitchen.Domain.Errors;
 
 internal static class RequestErrors
 {
+    /// <summary>RV4 (KIT-L4): one line per product on a request.</summary>
+    public static readonly Error DuplicateProduct = Error.Conflict(
+        "Request.DuplicateProduct", "This product is already on the request; remove its line and add it again with the new quantity.");
+
     public static readonly Error NotFound = Error.NotFound("Request.NotFound", "Material request was not found.");
 
     public static readonly Error LineNotFound =

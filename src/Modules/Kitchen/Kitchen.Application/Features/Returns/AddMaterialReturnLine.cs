@@ -20,7 +20,9 @@ internal sealed class AddMaterialReturnLineValidator : AbstractValidator<AddMate
         RuleFor(c => c.ProductId).NotEmpty();
         RuleFor(c => c.SourceBatchId).NotEmpty();
         RuleFor(c => c.WarehouseId).NotEmpty();
-        RuleFor(c => c.Quantity).GreaterThan(0);
+        // RV4 (KIT-L3): numeric(18,3) - 0.0004 passed GreaterThan(0), was stored as 0.000 and 500'd at confirm.
+        RuleFor(c => c.Quantity).GreaterThan(0).PrecisionScale(18, 3, true).LessThanOrEqualTo(1_000_000_000m)
+            .WithMessage("الكمية يجب أن تكون أكبر من صفر، بثلاث خانات عشرية على الأكثر، ولا تتجاوز مليار.");
     }
 }
 

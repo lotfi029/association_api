@@ -59,6 +59,19 @@ internal sealed class StockAdjustment : Entity, IAuditable
     /// <summary>FR-ADJ-003. The threshold/self-confirm check is the handler's own job (it needs a
     /// second, tracked read of the adjustment's own lines) - this method only records the
     /// header's side of confirmation.</summary>
+    /// <summary>RV3 (INV-F6): discards a Draft (BR-007 - a status, never a delete). No stock moved for a
+    /// Draft, so there is nothing to reverse. No reason column exists for adjustments, and RV3 adds no
+    /// migration: who and when are in the audit log (<c>StockAdjustment</c> is <c>IAuditable</c>).</summary>
+    public void CancelDraft()
+    {
+        if (Status != AdjustmentStatus.Draft)
+        {
+            throw new InvalidOperationException("Only a Draft adjustment can be cancelled.");
+        }
+
+        Status = AdjustmentStatus.Cancelled;
+    }
+
     public void Confirm(Guid confirmedByEmployeeId)
     {
         if (confirmedByEmployeeId == Guid.Empty)

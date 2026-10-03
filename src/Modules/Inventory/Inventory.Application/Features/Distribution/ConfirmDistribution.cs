@@ -136,6 +136,32 @@ internal sealed class ConfirmDistributionHandler(
         // Cancel) take the identical lock from their own module and still block a concurrent
         // confirm. Phase 1 lands this swap while the tables are still in `inv`, so the new lock is
         // proven on its own before anything moves.
+        // RV3 (INV-F4): a line added without a NeedId used to skip the entitlement guard and the override
+        // permission entirely. A line whose product has an Active need of this beneficiary covering the
+        // distribution date is attached to it now, so the guard (and the locks/ownership checks below) apply.
+        // Two such needs would be an FR-NED-006 overlap (refused at create since INV-F9's lock) - refused
+        // here rather than guessed. A product with no Active covering need stays an ad-hoc line.
+        Guid[] untaggedProducts = [.. items.Where(i => i.NeedId is null).Select(i => i.ProductId).Distinct()];
+        if (untaggedProducts.Length > 0)
+        {
+            IReadOnlyList<NeedSnapshot> activeNeeds = await needReader.GetActiveForBeneficiaryAsync(distribution.BeneficiaryId, untaggedProducts, ct);
+            foreach (Domain.Distribution.DistributionItem item in items.Where(i => i.NeedId is null))
+            {
+                NeedSnapshot[] covering = [.. activeNeeds.Where(n => n.ProductId == item.ProductId
+                    && n.StartDate <= distribution.DistributionDate
+                    && (n.EndDate is null || n.EndDate >= distribution.DistributionDate))];
+                if (covering.Length > 1)
+                {
+                    return Result.Failure(DistributionErrors.NeedAmbiguous);
+                }
+
+                if (covering.Length == 1)
+                {
+                    item.AttachNeed(covering[0].Id);
+                }
+            }
+        }
+
         Guid[] distinctNeedIds = [.. items.Where(i => i.NeedId is not null).Select(i => i.NeedId!.Value).Distinct()];
         long[] needLockKeys = [.. distinctNeedIds.Select(BeneficiaryNeedLock.KeyFor)];
         if (needLockKeys.Length > 0)
@@ -253,9 +279,20 @@ internal sealed class ConfirmDistributionHandler(
                 throw new InvalidOperationException($"NeedSnapshot.Status '{need.Status}' is not a valid NeedStatus - contract drift.");
             }
 
+            // RV3 (INV-F4): the history also counts confirmed lines of this beneficiary and product that were
+            // never tagged (before RV3 a line without a NeedId skipped the guard) within the need's dates -
+            // so an ad-hoc distribution can't free up entitlement it already consumed.
+            Guid needId = need.Id;
+            Guid needProductId = need.ProductId;
+            Guid needBeneficiaryId = need.BeneficiaryId;
+            DateOnly needStart = need.StartDate;
+            DateOnly needEnd = need.EndDate ?? DateOnly.MaxValue;
             List<ConfirmedDistributionRecord> history = await db.DistributionItems
-                .Where(i => i.NeedId == need.Id)
-                .Join(db.Distributions.Where(d => d.Status == DistributionStatus.Confirmed), i => i.DistributionId, d => d.Id, (i, d) => new { d.DistributionDate, i.Quantity })
+                .Where(i => i.NeedId == needId || i.NeedId == null && i.ProductId == needProductId)
+                .Join(db.Distributions.Where(d => d.Status == DistributionStatus.Confirmed), i => i.DistributionId, d => d.Id,
+                    (i, d) => new { i.NeedId, d.BeneficiaryId, d.DistributionDate, i.Quantity })
+                .Where(x => x.NeedId == needId
+                    || x.BeneficiaryId == needBeneficiaryId && x.DistributionDate >= needStart && x.DistributionDate <= needEnd)
                 .Select(x => new ConfirmedDistributionRecord(x.DistributionDate, x.Quantity))
                 .ToListAsync(ct);
 

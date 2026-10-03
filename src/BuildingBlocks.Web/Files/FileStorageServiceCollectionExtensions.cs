@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace BuildingBlocks.Web.Files;
 
@@ -22,6 +23,8 @@ public static class FileStorageServiceCollectionExtensions
             .ValidateDataAnnotations()
             .ValidateOnStart();
         services.AddScoped<IFileStorage, FileStorage>();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddHostedService<TempFileSweeper>(); // RV2 (X-L3)
 
         // The outer, hard multipart cap (Kestrel/the form reader itself refuses an oversized body
         // before any handler code runs) - each upload endpoint's own BoundedStreamReader chunked

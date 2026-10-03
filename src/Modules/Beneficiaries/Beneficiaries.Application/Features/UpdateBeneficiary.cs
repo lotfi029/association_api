@@ -46,10 +46,13 @@ internal sealed class UpdateBeneficiaryHandler(BeneficiariesDbContext db, TimePr
             return Result.Failure(BeneficiaryErrors.CaseTypeNotFound);
         }
 
-        if (!string.IsNullOrWhiteSpace(command.NationalId))
+        // RV3 (INV-F14): a blank national id is "none" (null) - stored as "" it collided with the next
+        // blank one on UX_Beneficiaries_NationalId (filter: NationalId IS NOT NULL) as a generic 409.
+        string? nationalId = string.IsNullOrWhiteSpace(command.NationalId) ? null : command.NationalId;
+        if (nationalId is not null)
         {
             bool taken = await db.Beneficiaries
-                .AnyAsync(b => b.NationalId == command.NationalId && b.IsActive && b.Id != command.Id, ct);
+                .AnyAsync(b => b.NationalId == nationalId && b.IsActive && b.Id != command.Id, ct);
             if (taken)
             {
                 return Result.Failure(BeneficiaryErrors.NationalIdTaken);
@@ -58,7 +61,7 @@ internal sealed class UpdateBeneficiaryHandler(BeneficiariesDbContext db, TimePr
 
         DateOnly today = OrganizationCalendar.Today(timeProvider);
         beneficiary.Update(
-            command.FullNameAr, command.FullNameEn, command.NationalId, command.DateOfBirth, command.Phone,
+            command.FullNameAr, command.FullNameEn, nationalId, command.DateOfBirth, command.Phone,
             command.SocialStatusId, command.CaseTypeId, command.HouseholdSize, command.Address, command.Notes, today);
 
         await db.SaveChangesAsync(ct);

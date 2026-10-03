@@ -21,11 +21,11 @@ internal sealed class AdjustmentEndpoints : IEndpoint
         RouteGroupBuilder adjustments = app.MapGroup("/api/inventory/adjustments").WithTags("Inventory.Adjustments");
 
         adjustments.MapGet("/", async (
-            IQueryHandler<GetAdjustmentsQuery, IReadOnlyList<AdjustmentSummary>> handler, CancellationToken ct,
-            Guid? warehouseId = null, Guid? supplierId = null, string? status = null, string? kind = null) =>
+            IQueryHandler<GetAdjustmentsQuery, IReadOnlyList<AdjustmentSummary>> handler, HttpContext http, CancellationToken ct,
+            Guid? warehouseId = null, Guid? supplierId = null, string? status = null, string? kind = null, int? page = null, int? pageSize = null) =>
         {
-            Result<IReadOnlyList<AdjustmentSummary>> result = await handler.HandleAsync(new GetAdjustmentsQuery(warehouseId, supplierId, status, kind), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
+            Result<IReadOnlyList<AdjustmentSummary>> result = await handler.HandleAsync(new GetAdjustmentsQuery(warehouseId, supplierId, status, kind, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequireAnyPermission(InventoryPermissions.Adjustments.View, KitchenPermissions.Store.View);
 
         adjustments.MapGet("/{id:guid}", async (
@@ -62,6 +62,15 @@ internal sealed class AdjustmentEndpoints : IEndpoint
             Result result = await handler.HandleAsync(new ConfirmAdjustmentCommand(id), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequireAnyPermission(InventoryPermissions.Adjustments.Confirm, KitchenPermissions.Store.Operate);
+
+        // RV3 (INV-F6): discard a Draft (status Cancelled). Gated like editing the Draft - adjustments have no
+        // Cancel permission (N8's asymmetry).
+        adjustments.MapPut("/{id:guid}/cancel", async (
+            Guid id, ICommandHandler<CancelAdjustmentCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new CancelAdjustmentCommand(id), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequireAnyPermission(InventoryPermissions.Adjustments.Create, KitchenPermissions.Store.Operate);
     }
 
     /// <summary><see cref="BatchId"/> is null for an untracked product's line (INV-FIX-2/C5(b)).</summary>

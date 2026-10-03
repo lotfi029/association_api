@@ -9,6 +9,11 @@ namespace Hr.Infrastructure.Access;
 internal interface IEffectivePermissionService
 {
     Task<Hr.Domain.Access.PermissionSet> GetEffectivePermissionsAsync(Guid employeeId, CancellationToken ct);
+
+    /// <summary>RV1 (HR-H2): another employee's effective permission names, for the G6 "can't manage a
+    /// more-privileged account" check. The caller must already have scope-checked
+    /// <paramref name="employeeId"/>. Works for an employee who never had access (null stamp).</summary>
+    Task<IReadOnlySet<string>> GetPermissionNamesAsync(Guid employeeId, CancellationToken ct);
 }
 
 /// <summary>
@@ -42,6 +47,18 @@ internal sealed class EffectivePermissionService(HrDbContext db, IPermissionRegi
             .Select(u => u.SecurityStamp)
             .FirstAsync(ct) ?? string.Empty;
 
+        return await EvaluateAsync(employeeId, stamp, ct);
+    }
+#pragma warning restore AMS0002
+
+    // RV1 (HR-H2): reads no watched set (role memberships, role claims, overrides - never
+    // DbSet<Employee>), so it needs no AMS0002 pragma. The placeholder stamp only satisfies
+    // PermissionSet's constructor; nothing reads it.
+    public async Task<IReadOnlySet<string>> GetPermissionNamesAsync(Guid employeeId, CancellationToken ct) =>
+        (await EvaluateAsync(employeeId, "rv1-target", ct)).Permissions;
+
+    private async Task<Hr.Domain.Access.PermissionSet> EvaluateAsync(Guid employeeId, string stamp, CancellationToken ct)
+    {
         List<string> roleGrants = await (
             from ur in db.UserRoles
             join rc in db.RoleClaims on ur.RoleId equals rc.RoleId
@@ -60,5 +77,4 @@ internal sealed class EffectivePermissionService(HrDbContext db, IPermissionRegi
 
         return PermissionEvaluator.Evaluate(employeeId, roleGrants, liveOverrides, registry, stamp);
     }
-#pragma warning restore AMS0002
 }

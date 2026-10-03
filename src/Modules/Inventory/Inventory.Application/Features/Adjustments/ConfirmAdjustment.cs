@@ -47,7 +47,7 @@ internal sealed class ConfirmAdjustmentHandler(InventoryDbContext db, IWarehouse
             return Result.Failure(AdjustmentErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, adjustment.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, adjustment.WarehouseId, InventoryPermissions.Adjustments.Confirm, ct);
         if (scope.IsFailure)
         {
             return Result.Failure(scope.Error);

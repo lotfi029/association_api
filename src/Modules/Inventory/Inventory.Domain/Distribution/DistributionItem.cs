@@ -34,6 +34,18 @@ internal sealed class DistributionItem : Entity, IAuditable
     /// exactly what the override permission exists to make.</summary>
     public bool IsBatchOverridden { get; private set; }
 
+    /// <summary>RV3 (INV-F4): at confirm, a line added without a need is attached to the beneficiary's one
+    /// Active need for its product covering the distribution date - so the entitlement guard applies.</summary>
+    public void AttachNeed(Guid needId)
+    {
+        if (NeedId is not null)
+        {
+            throw new InvalidOperationException("This line is already attached to a need.");
+        }
+
+        NeedId = needId;
+    }
+
     public static DistributionItem Create(Guid distributionId, Guid productId, Guid batchId, decimal quantity, Guid? needId, bool isBatchOverridden = false)
     {
         if (distributionId == Guid.Empty)

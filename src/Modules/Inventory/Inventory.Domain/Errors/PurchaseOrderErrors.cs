@@ -5,6 +5,9 @@ namespace Inventory.Domain.Errors;
 /// <summary>KS-A2 (P8/P9/P15).</summary>
 internal static class PurchaseOrderErrors
 {
+    /// <summary>RV3 (INV-F5): FR-UOM-002.</summary>
+    public static readonly Error QuantityMustBeInteger = Error.BadRequest("PurchaseOrder.QuantityMustBeInteger", "This product's unit does not allow fractional quantities.");
+
     public static readonly Error NotFound = Error.NotFound("PurchaseOrder.NotFound", "Purchase order was not found.");
     public static readonly Error LineNotFound = Error.NotFound("PurchaseOrder.LineNotFound", "Purchase order line was not found.");
     public static readonly Error NotEditable = Error.Conflict("PurchaseOrder.NotEditable", "This purchase order can no longer be changed.");

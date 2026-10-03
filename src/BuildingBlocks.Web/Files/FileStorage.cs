@@ -83,9 +83,15 @@ public sealed class FileStorage(IOptions<FileStorageOptions> options, IHostEnvir
     /// <see cref="Environment.CurrentDirectory"/>, which usually matches the content root when
     /// running via <c>dotnet run</c>/a typical deployment but is not guaranteed to.
     /// </summary>
+    /// <summary>RV2 (X-L2): the absolute storage root without a trailing separator. A configured
+    /// <c>RootPath</c> ending in a separator (<c>/data/uploads/</c>) used to make the escape check below
+    /// compare against <c>/data/uploads//</c> and refuse every path (500 on every upload and download).</summary>
+    public static string RootFullPath(FileStorageOptions options, IHostEnvironment env) =>
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(options.RootPath, env.ContentRootPath));
+
     public string ResolveFullPath(string relativePath)
     {
-        string root = Path.GetFullPath(options.Value.RootPath, env.ContentRootPath);
+        string root = RootFullPath(options.Value, env);
         string fullPath = Path.GetFullPath(Path.Combine(root, relativePath));
 
         // Defense-in-depth (ported from the source's own 2026-09-10 review finding, FileStorage.cs)

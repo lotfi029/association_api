@@ -1,5 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Pagination;
+using BuildingBlocks.Validation;
 using FluentValidation;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Deliveries;
@@ -37,10 +39,10 @@ internal sealed class GetKitchenDeliveriesHandler(KitchenDbContext db, IKitchenC
             deliveries = deliveries.Where(d => d.Status == status);
         }
 
-        List<KitchenDeliverySummary> summaries = await deliveries
+        PagedList<KitchenDeliverySummary> summaries = await deliveries
             .OrderByDescending(d => d.Number).ThenBy(d => d.Id)
             .Select(d => new KitchenDeliverySummary(d.Id, d.Number, d.KitchenId, d.WarehouseId, d.SourceIssueNumber, d.RequestId, d.Status.ToString()))
-            .ToListAsync(ct);
+            .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging (review decision 5)
 
         return Result.Success<IReadOnlyList<KitchenDeliverySummary>>(summaries);
     }
@@ -76,4 +78,10 @@ internal sealed class GetKitchenDeliveryHandler(KitchenDbContext db, IKitchenCon
             delivery.Id, delivery.Number, delivery.KitchenId, delivery.WarehouseId, delivery.SourceIssueNumber, delivery.RequestId,
             delivery.Status.ToString(), delivery.DiscrepancyReason, delivery.HandlerNote, lines));
     }
+}
+
+/// <summary>RV6 (review decision 5): optional page/pageSize - absent means the whole list.</summary>
+internal sealed class GetKitchenDeliveriesPagingValidator : AbstractValidator<GetKitchenDeliveriesQuery>
+{
+    public GetKitchenDeliveriesPagingValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
 }

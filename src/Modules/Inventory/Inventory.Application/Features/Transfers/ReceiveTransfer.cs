@@ -2,6 +2,7 @@ using System.Globalization;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
+using Inventory.Application.Features.Products;
 using Inventory.Contracts;
 using Inventory.Contracts.Transfers;
 using Inventory.Domain.Adjustments;
@@ -78,7 +79,7 @@ internal sealed class ReceiveTransferHandler(InventoryDbContext db, IWarehouseCo
             return Result.Failure(TransferErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, transfer.DestinationWarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, transfer.DestinationWarehouseId, InventoryPermissions.Transfers.Receive, ct);
         if (scope.IsFailure)
         {
             return Result.Failure(scope.Error);
@@ -112,6 +113,12 @@ internal sealed class ReceiveTransferHandler(InventoryDbContext db, IWarehouseCo
             if (receivedQuantity > item.DispatchedQuantity)
             {
                 return Result.Failure(TransferErrors.ReceivedQuantityExceedsDispatched);
+            }
+
+            // RV3 (INV-F5): FR-UOM-002 on the received quantity (4.5 of 5 cartons).
+            if (!await QuantityRules.IsAllowedAsync(db, item.ProductId, receivedQuantity, ct))
+            {
+                return Result.Failure(TransferErrors.QuantityMustBeInteger);
             }
 
             if (receivedQuantity < item.DispatchedQuantity)

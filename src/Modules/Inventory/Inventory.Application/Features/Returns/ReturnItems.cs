@@ -2,6 +2,7 @@ using BuildingBlocks;
 using BuildingBlocks.Allocation;
 using BuildingBlocks.Messaging;
 using FluentValidation;
+using Inventory.Application.Features.Products;
 using Inventory.Contracts;
 using Inventory.Contracts.Returns;
 using Inventory.Domain.Distribution;
@@ -54,6 +55,12 @@ internal sealed class AddReturnItemHandler(InventoryDbContext db, IWarehouseCont
         if (!await db.Products.AnyAsync(p => p.Id == command.ProductId, ct))
         {
             return Result.Failure<IReadOnlyList<Guid>>(ReturnErrors.ProductNotFound);
+        }
+
+        // RV3 (INV-F5): FR-UOM-002 on return lines (both directions).
+        if (!await QuantityRules.IsAllowedAsync(db, command.ProductId, command.Quantity, ct))
+        {
+            return Result.Failure<IReadOnlyList<Guid>>(ReturnErrors.QuantityMustBeInteger);
         }
 
         // INV-FIX-7/R7: a FromBeneficiary return must follow what the source distribution

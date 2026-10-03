@@ -19,10 +19,10 @@ internal sealed class MealWasteEndpoints : IEndpoint
         RouteGroupBuilder waste = app.MapGroup("/api/meal-waste").WithTags("Kitchen.MealWaste");
 
         waste.MapGet("/", async (
-            IQueryHandler<GetMealWasteQuery, IReadOnlyList<MealWasteSummary>> handler, CancellationToken ct, Guid? kitchenId = null) =>
+            IQueryHandler<GetMealWasteQuery, IReadOnlyList<MealWasteSummary>> handler, HttpContext http, CancellationToken ct, Guid? kitchenId = null, int? page = null, int? pageSize = null) =>
         {
-            Result<IReadOnlyList<MealWasteSummary>> result = await handler.HandleAsync(new GetMealWasteQuery(kitchenId), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
+            Result<IReadOnlyList<MealWasteSummary>> result = await handler.HandleAsync(new GetMealWasteQuery(kitchenId, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.MealWaste.View);
 
         waste.MapPost("/", async (

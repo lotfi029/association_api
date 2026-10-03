@@ -130,7 +130,8 @@ internal sealed class HrModule : IModule
         await KitchenRoleSeeder.SeedAsync(
             db, roleManager, registry, timeProvider, services.GetRequiredService<ILoggerFactory>().CreateLogger("Hr.Seeding.KitchenRoles"), ct);
         await FinanceRoleSeeder.SeedAsync(db, roleManager, registry, timeProvider, ct);
-        await AdminSeeder.SeedAsync(db, userManager, cfg, ct);
+        await AdminSeeder.SeedAsync(
+            db, userManager, cfg, registry, timeProvider, services.GetRequiredService<ILoggerFactory>().CreateLogger("Hr.Seeding.Admin"), ct);
         await SettingsSeeder.SeedAsync(db, ct);
     }
 }
