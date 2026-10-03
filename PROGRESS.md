@@ -11276,3 +11276,15 @@ the cloud helper sets `AMS_API_LOG` without exporting it; exported, the whole su
 ### Deferred to local
 
 - Nothing.
+
+### DA — merge of `master` (RV0–RV6) into design-reads (2026-10-03)
+
+`origin/master` (lotfi029/association_api#16, RV0–RV6) merged into `design-reads` (`f9e3f3d`). Conflicts were additive
+only: this file (RV0–RV6 kept, `## DA` after them), `run.mjs` (rv1–rv6 and da1 both registered), `ErrorMessages.resx` /
+`.en.resx` (RV's codes and `Search.QueryLength` both kept). The DA sources compile unchanged against RV's code.
+
+- `dotnet build Ams.Modular.slnx -warnaserror`: 0 warnings, 0 errors; `dotnet format --verify-no-changes` on the 20 DA
+  files: no finding besides the Linux working copy's line endings (git stores LF).
+- Full kproof on the merged branch (cloud, :5280, `AMS_API_LOG` exported): **240 / 240** — RV's rv1–rv6 (55) and da1 7/7
+  included.
+- `fin_balance_check.sql` 0 rows, `fin_sponsorship_check.sql` 0 rows; secret gate (diff since `4306c16`, counts only) 0.
