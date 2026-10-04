@@ -3959,6 +3959,21 @@ Run on branch `finance-fix1`, one commit. Full proofs are in PROGRESS `## FINANC
 13. **The plan's "grace 5 → 0 changes loans 1/5/8" is wrong.** At 2026-10-04 only loan 3 flips to متأخر, and loan 8's late count goes 3→4.
 14. **The clock can't be fixed for the LoanMath proof.** JWT issuing uses the same `TimeProvider`. The proof uses an independent JS mirror (`scripts/kproof/proofs/loanmath.mjs`), checked against the literal §3.2 table.
 
+### Finance rev. 2 lock order (plan §6; enforced by `scripts/kproof/check-readiness-lock.mjs`, finance block)
+
+| Path | Lock order |
+|---|---|
+| Transaction approval (`TransactionApproval.ApproveAsync`) | **document → sponsorship row → sponsorship installments (by Id) → loan row → loan installments (by Id) → settled entry → accounts (by Id)**. A document carries at most one of sponsorship, loan or settled entry (`CK_FinancialTransactions_OneLink`), so in practice it is one branch. |
+| Reject / cancel of a payout | document → loan (`LoanLedger.ReturnPayoutAsync`). |
+| Loan cancel (PayoutPending) | the payout document first (`TransactionLock`), then the loan — never the loan before a document. |
+| Concurrent approval, payout request | loan only. |
+| Entry approval (L5) | entry → loan (an E5 write-off) → nothing else. |
+| Payroll post / reverse (L7) | posting row → its documents (by Id) → its E7 entries. |
+
+The checker ranks payroll 0, document 1, sponsorship 2, entry 3, loan 4 and accounts 5. Every Finance handler must take its locks in rising rank. `TransactionApproval.cs` must keep exactly the text order document → sponsorship → loan → entry → accounts. `--finance-root=<dir>` runs it on a copy (the positive control in `fin10` 0).
+
+**`LoanLedger` is the one place for loan money:** `LockAsync`, `CheckApproval`, `PlanCollection`, `ApplyPayout`, `ApplyCollection`, `Unallocate`, `CancelPayout`, `ReturnPayoutAsync`. Never change `PaidAmount`, `CollectedAmount` or `LoanAllocations` anywhere else. `fin_loan_check.sql` (0 rows) guards it.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

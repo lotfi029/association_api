@@ -893,7 +893,7 @@
     <value>AppliesTo must be AnyFund, General or Kitchen.</value>
   </data>
   <data name="Finance.SystemCategory" xml:space="preserve">
-    <value>A system category cannot be deactivated, re-parented or moved to other funds.</value>
+    <value>A system category is used by the system only: it cannot be chosen by hand, deactivated, re-parented or moved to other funds.</value>
   </data>
   <data name="Finance.SettingNotFound" xml:space="preserve">
     <value>The setting was not found.</value>

@@ -11558,3 +11558,78 @@ Docs only. Baseline `dotnet build -warnaserror`: 0 errors. No migration, no API 
 - **D-24:** a new borrower, village or loan must use an **active** center, village and project (409 `Loan.CenterInactive` / `VillageInactive` / `ProjectInactive`). The plan only says "the village must belong to the center". Refusing inactive items is the safe reading of SR-5.2's "an item in use can be deactivated".
 - **D-25:** reactivating a center or project is refused while another active one has the same name (the partial unique index would otherwise fail with a 500).
 - **D-26:** the loan settings have their own route, `/api/finance/loans/settings` (Loans.Setup), as plan §4 lists them under Loans.Setup. `MinValue` and `OpeningBalancesUntil` stay on the general `/api/finance/settings` route (borrowed `Settings.Update`).
+
+## FINANCE R2-L3 — loan lifecycle (run locally on finance-r2)
+
+### Built
+
+- **Contracts** (`Finance.Contracts/Loans/LoanContracts.cs`):
+  - `RegisterLoanCommand` — an existing borrower, or a `NewBorrowerInput` created inline through `BorrowerRules.CreateAsync`;
+  - `UpdateLoanCommand`, `ApproveConcurrentLoanCommand`, `CancelLoanCommand`;
+  - `RequestLoanPayoutCommand` → `LoanDocumentResult(TransactionId, Number)`.
+- **`LoanLifecycle.cs`:**
+  - `RegisterLoanHandler` — Loans.Manage; registration date ≤ today; the active loan fund, in scope; an active product (then locked) and an active project; execution date = override ?? registration + `DaysToExecution`; `LN_` numbering; concurrent rule (D-R2-6).
+  - `UpdateLoanHandler` — Draft / AwaitingApproval only.
+  - `ApproveConcurrentLoanHandler` — Loans.Approve; locks the loan; `Loan.SelfApproval` when `RequireDifferentApprover` is on (A3).
+  - `CancelLoanHandler` — locks the **payout document first, then the loan**; cancels the pending payout document in the same transaction.
+  - `RequestLoanPayoutHandler` — Draft only (AwaitingApproval → `NeedsManagerApproval`).
+  - `LoanDocuments.CreateAsync` — the payout and collection documents. It runs every v1 rule, with the system category allowed; the account must be in the loan's fund (`AccountNotInLoanFund`); an Expense also checks the submit balance reservation. The documents are created PendingApproval.
+- **`LoanLedger.cs`** — the one place for loan money:
+  - `LockAsync`: loan `FOR UPDATE`, then installments `ORDER BY Id FOR UPDATE`, then the reads;
+  - `CheckApproval`;
+  - `PlanCollection` (oldest first, `Overpaid` re-check);
+  - `ApplyPayout` (the schedule from `LoanScheduleBuilder`);
+  - `ApplyCollection`, `Unallocate`, `CancelPayout`, `ReturnPayoutAsync`.
+
+  Its writes use `db.Add`/`db.RemoveRange` on a loan the caller loaded through `ApplyFundScope`, so there is **no AMS0002 pragma**. The analyzer first fired on `db.LoanInstallments.Add` in three methods.
+- **`TransactionApproval` hooks** (plan §6 order):
+  - after the sponsorship block: `loanId` = the document's own, or the original's for a reversal → `LoanLedger.LockAsync` → `CheckApproval`. A payout must be PendingPayout for this document; a collection gets the overpay re-check; a payout reversal must have no live collection; a collection reversal is refused on a WrittenOff loan (D-7);
+  - after `Approve`/`MarkReversedBy`: `ApplyPayout` / `ApplyCollection` / `CancelPayout` / `Unallocate`.
+- **Reject / Cancel** (`TransactionWorkflow.cs`): `LoanLedger.ReturnPayoutAsync` — a rejected or cancelled payout puts the loan back to Draft. The document was already locked, so the loan comes after it.
+- **Reverse-create** (`ReverseTransaction.cs` → new `ReversalRules.CheckAsync`): D-8 (a payout with collections → `Loan.HasCollections`) and D-7 (a collection on a WrittenOff loan → `Loan.NotActive`) are refused early.
+- **`TransactionRules`:**
+  - `ReservedCodes` + `WRITE-OFF` (D-21);
+  - new `SystemOnlyKinds` (LoanPayout, LoanRepayment, Settlement) → 409 `Finance.SystemCategory` on a manual document (D-1);
+  - `UsesSystemPath(doc)` replaces the inline "system draft or sponsorship" test in submit and update — it also covers `LoanId`, `SettlesEntryId` and `PayrollPostingId`.
+- **`Finance.SystemCategory`:** the existing code is reused; its text was widened in both resx files (D-27).
+- **Endpoints** (`LoanEndpoints.cs`):
+  - `POST /api/finance/loans` (Manage), `PUT /{id}` (Manage);
+  - `POST /{id}/approve` (Approve);
+  - `/{id}/cancel` and `/{id}/payout` (Manage).
+- **Scripts:**
+  - `scripts/kproof/sql/fin_loan_check.sql` — installment / collected / schedule / payout / collection;
+  - `finlib.assertLoanConsistent`;
+  - `check-readiness-lock.mjs` gains the **finance block** (the approval order, the per-handler ranks, `--finance-root=` for a positive control);
+  - `fin10` 0 and 9–15.
+
+### Proofs (`fin10`, 16/16 PASS)
+
+| # | Exit item | Result (quoted) |
+|---|---|---|
+| 0 | lock order | `check-readiness-lock: 17 handlers take the readiness lock first; 4 finance lock-order checks pass` (exit 0); the positive control — a copy of `TransactionApproval.cs` with the loan lock swapped before the sponsorship lock → exit **1** `FAIL …TransactionApproval.cs: approval locks are not in the order TransactionLock → SponsorshipLedger → LoanLedger → EntryLock → LockAccountsAsync` |
+| 12 | payout approved (10,000 product) | 12 installments, first `1 2026-11-05 833.33`, last `12 2027-10-05 833.37`; `MoneyLedger` row `-10000.00`; balance −10,000; balance + loan checks 0 rows; the product `IsLocked = t` after its first loan |
+| 9 | second loan while the first is Active | `AwaitingApproval`, `IsConcurrent = t`; payout → `409 Loan.NeedsManagerApproval «للمستفيد قرض آخر قائم — يلزم موافقة المدير قبل صرف هذا القرض.»` |
+| 10 | creator approves (setting on) | `409 Loan.SelfApproval «لا يمكن أن يوافق على القرض من سجّله.»`; the admin (another manager) → 204, loan Draft; setting restored |
+| 11 | General-fund account | `409 Loan.AccountNotInLoanFund «الحساب ليس من حسابات صندوق القرض الحسن.»`; loan still Draft |
+| 13 | payout rejected | loan status 1 (Draft), payout link empty; a second payout request → 201 |
+| 14 | cancel PayoutPending | loan status 7 (Cancelled), payout document status 5 (Cancelled); balance + loan checks 0 rows |
+| 15 | product used by a loan | `409 Loan.ProductLocked «لا يمكن تعديل نوع تمويل له قروض — انسخه إلى نوع جديد أو أوقفه.»` |
+
+**v1 re-run (`TransactionApproval` changed):** 94/94 — fin1 7, fin2 10, fin3 12, fin4 7, fin5 12, fin6 9, fin7 9, fin8 9, fin9 9, rv5 5, csv1 5.
+
+### Gates
+
+- build 0/0;
+- format exit 0;
+- pending ×7 clean;
+- `fin_balance_check` 0 rows, `fin_loan_check` 0 rows;
+- resx: Finance 113 codes, 0 missing;
+- secret grep 0;
+- test projects 0.
+
+### Decisions taken (L3)
+
+- **D-27:** `Finance.SystemCategory` already existed, for a different case ("a system category can't be deactivated or moved"). The plan's new use is the same code, with the text widened in both languages, not a second code.
+- **D-28 (lock ranks):** in `TransactionApproval` a document carries at most one of sponsorship, loan and settled entry (`CK_FinancialTransactions_OneLink`), so its order "loan → entry" and the entry approval's "entry → loan" never meet on one document. The checker gives the entry rank 3 and the loan rank 4 for every other handler; `TransactionApproval` is checked against its own fixed order.
+- **D-29:** cancelling a loan cancels its pending payout document directly (`FinancialTransaction.Cancel`, with its status history). It is not a call to the v1 `/transactions/{id}/cancel` route: the loans officer holds `Loans.Manage`, not `Transactions.Cancel`, and the plan puts the cancel under `Loans.Manage`.
+- **D-30:** `LoanLedger.CancelPayout` hard-deletes the installment rows of a reversed payout (plan §3.1: "the installments are deleted (no money ever touched them)") — a recorded BR-007 exception, like a Draft receipt line.

@@ -61,10 +61,60 @@ for (const file of walk(KITCHEN)) {
   else checked.push(rel);
 }
 
+// ---------------- Finance rev. 2 (plan §6): the money-approval lock order ----------------
+// Rule: payroll posting (PayrollLock) → document row (TransactionLock) → sponsorship (SponsorshipLedger.LockAsync) →
+// settled entry / entry (EntryLock.LockAsync) → loan + installments (LoanLedger.LockAsync / ReturnPayoutAsync) → accounts
+// (LockAccountsAsync). In TransactionApproval.cs the text order must be document → sponsorship → loan → entry → accounts
+// (a document carries at most one of the three, CK_FinancialTransactions_OneLink); in every other Finance handler (each
+// HandleAsync segment) no lock may come after one that ranks lower. An entry approval takes the entry before the loan.
+// --finance-root=<dir> checks another tree (the positive control).
+const financeArg = process.argv.find((a) => a.startsWith('--finance-root='));
+const FINANCE = financeArg ? financeArg.slice('--finance-root='.length) : join(ROOT, 'src', 'Modules', 'Finance');
+const RANK = [
+  ['PayrollLock.LockAsync(', 0],
+  ['TransactionLock.LockAsync(', 1],
+  ['SponsorshipLedger.LockAsync(', 2],
+  ['EntryLock.LockAsync(', 3],
+  ['LoanLedger.LockAsync(', 4],
+  ['LoanLedger.ReturnPayoutAsync(', 4],
+  ['MoneyLedgerEngine.LockAccountsAsync(', 5],
+];
+const APPROVAL_ORDER = ['TransactionLock.LockAsync(', 'SponsorshipLedger.LockAsync(', 'LoanLedger.LockAsync(', 'EntryLock.LockAsync(', 'MoneyLedgerEngine.LockAccountsAsync('];
+const financeChecked = [];
+for (const file of walk(FINANCE)) {
+  const name = file.split(/[\\/]/).pop();
+  if (name === 'LoanLedger.cs' || name === 'MoneyLedgerEngine.cs') continue;
+  const src = code(readFileSync(file, 'utf8'));
+  const rel = relative(ROOT, file).replaceAll('\\', '/');
+  if (name === 'TransactionApproval.cs') {
+    const at = APPROVAL_ORDER.map((n) => src.indexOf(n)).filter((i) => i >= 0);
+    if (at.length < 4 || at.some((v, i) => i > 0 && v < at[i - 1])) failures.push(`${rel}: approval locks are not in the order ${APPROVAL_ORDER.join(' → ')}`);
+    else financeChecked.push(`${rel} (${at.length} locks in order)`);
+    continue;
+  }
+  src.split('HandleAsync(').slice(1).forEach((body, n) => {
+    const seen = [];
+    for (const [needle, rank] of RANK) {
+      for (let i = body.indexOf(needle); i >= 0; i = body.indexOf(needle, i + 1)) seen.push({ i, rank, needle });
+    }
+    if (seen.length < 2) return;
+    seen.sort((a, b) => a.i - b.i);
+    for (let k = 1; k < seen.length; k++) {
+      if (seen[k].rank < seen[k - 1].rank) {
+        failures.push(`${rel} (handler ${n + 1}): ${seen[k].needle} comes after ${seen[k - 1].needle}`);
+        return;
+      }
+    }
+    financeChecked.push(`${rel} (handler ${n + 1})`);
+  });
+}
+for (const c of financeChecked) console.log(`  finance lock order: ${c}`);
+
+
 for (const c of checked) console.log(`  lock first: ${c}`);
 if (failures.length > 0) {
   for (const f of failures) console.error(`  FAIL ${f}`);
   console.error(`check-readiness-lock: ${failures.length} violation(s)`);
   process.exit(1);
 }
-console.log(`check-readiness-lock: ${checked.length} handlers take the readiness lock first`);
+console.log(`check-readiness-lock: ${checked.length} handlers take the readiness lock first; ${financeChecked.length} finance lock-order checks pass`);

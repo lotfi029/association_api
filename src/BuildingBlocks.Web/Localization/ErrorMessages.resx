@@ -905,7 +905,7 @@
     <value>نطاق البند يجب أن يكون كل الصناديق أو العام أو المطبخ.</value>
   </data>
   <data name="Finance.SystemCategory" xml:space="preserve">
-    <value>لا يمكن إيقاف بند أساسي من بنود النظام أو نقله أو تغيير نطاقه.</value>
+    <value>هذا بند من بنود النظام: يستخدمه النظام وحده، ولا يُختار يدويًا ولا يمكن إيقافه أو نقله أو تغيير نطاقه.</value>
   </data>
   <data name="Finance.SettingNotFound" xml:space="preserve">
     <value>الإعداد غير موجود.</value>

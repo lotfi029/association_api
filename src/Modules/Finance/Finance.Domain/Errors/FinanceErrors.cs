@@ -75,7 +75,7 @@ internal static class FinanceErrors
         "Finance.CategoryAppliesToInvalid", "AppliesTo must be AnyFund, General or Kitchen.");
 
     public static readonly Error SystemCategory = Error.Conflict(
-        "Finance.SystemCategory", "A system category cannot be deactivated, re-parented or moved to other funds.");
+        "Finance.SystemCategory", "A system category is used by the system only: it cannot be chosen by hand, deactivated, re-parented or moved to other funds.");
 
     // ---------------- settings ----------------
     public static readonly Error SettingNotFound = Error.NotFound("Finance.SettingNotFound", "The setting was not found.");

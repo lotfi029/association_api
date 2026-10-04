@@ -1,0 +1,37 @@
+using BuildingBlocks.Messaging;
+
+namespace Finance.Contracts.Loans;
+
+/// <summary>A borrower typed inline while registering a loan (SR-5.6: the person is saved once and reused).</summary>
+public sealed record NewBorrowerInput(
+    string FullName, string NationalId, string? Phone, Guid CenterId, Guid VillageId, Guid? BeneficiaryId, string? Notes);
+
+/// <summary>D-R2-4: one optional guarantor per loan.</summary>
+public sealed record GuarantorInput(string Name, string? NationalId, string? Phone);
+
+/// <summary>
+/// Rev. 2 §3.1 Register. Exactly one of <see cref="BorrowerId"/> / <see cref="NewBorrower"/>. The execution date is
+/// <see cref="ExecutionDateOverride"/> ?? <see cref="RegistrationDate"/> + the days-to-execution setting; the registration
+/// date is not in the future, the override may be. A borrower who already holds an Active or PayoutPending loan gets a
+/// concurrent loan, AwaitingApproval (D-R2-6).
+/// </summary>
+public sealed record RegisterLoanCommand(
+    Guid? BorrowerId, NewBorrowerInput? NewBorrower, Guid ProductId, Guid ProjectId, DateOnly RegistrationDate,
+    DateOnly? ExecutionDateOverride, GuarantorInput? Guarantor, string? Notes) : ICommand<Guid>;
+
+/// <summary>Draft or AwaitingApproval only. The product never changes (cancel and re-register).</summary>
+public sealed record UpdateLoanCommand(
+    Guid Id, Guid ProjectId, DateOnly RegistrationDate, DateOnly? ExecutionDateOverride, GuarantorInput? Guarantor, string? Notes) : ICommand;
+
+/// <summary>D-R2-6: a manager (Loans.Approve) approves a concurrent loan - AwaitingApproval → Draft.</summary>
+public sealed record ApproveConcurrentLoanCommand(Guid Id) : ICommand;
+
+/// <summary>D-R2-5: Draft, AwaitingApproval or PayoutPending → Cancelled (a pending payout document is cancelled too).</summary>
+public sealed record CancelLoanCommand(Guid Id, string Reason) : ICommand;
+
+/// <summary>§3.1 Payout: an Expense created PendingApproval on a loan-fund account; the loan moves to PayoutPending.</summary>
+public sealed record RequestLoanPayoutCommand(Guid Id, Guid AccountId, DateOnly? Date, string? PaymentMethod, string? Reference)
+    : ICommand<LoanDocumentResult>;
+
+/// <summary>The money document a loan action created (a payout Expense or a collection Income), PendingApproval.</summary>
+public sealed record LoanDocumentResult(Guid TransactionId, string Number);

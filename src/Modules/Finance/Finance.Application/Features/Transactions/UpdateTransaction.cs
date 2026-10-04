@@ -72,7 +72,7 @@ internal sealed class UpdateTransactionHandler(
                         doc.Type == TransactionType.Income ? command.SourceSupplierId : null,
                         doc.Type == TransactionType.Expense ? command.PayeeSupplierId : null,
                         doc.Type == TransactionType.Expense ? command.PayeeBeneficiaryId : null,
-                        command.KitchenId, command.SeasonId, allowReservedCategory: doc.IsSystemGenerated || doc.SponsorshipId is not null, ct);
+                        command.KitchenId, command.SeasonId, allowReservedCategory: TransactionRules.UsesSystemPath(doc), ct);
                     if (checkd.IsFailure)
                     {
                         return checkd;

@@ -1,4 +1,5 @@
 using BuildingBlocks;
+using Finance.Application.Features.Loans;
 using Finance.Application.Features.Sponsorships;
 using Finance.Contracts;
 using Finance.Domain.Enums;
@@ -36,6 +37,9 @@ internal static class TransactionLock
 /// <item>status PendingApproval - 409 <c>Finance.InvalidTransition</c>;</item>
 /// <item>O3 self-approval - 409 <c>Finance.SelfApproval</c>, only when <c>Finance.RequireDifferentApprover</c> is true;</item>
 /// <item>(F5) the sponsorship installments of a payment or its reversal - S2's order: document → installments → accounts;</item>
+/// <item>(rev. 2) the loan row and its installments of a payout, a collection or the reversal of one - plan §6's order:
+/// document → (sponsorship) → loan → loan installments → accounts; the checks (payout pending, overpay re-check,
+/// no live collection on a payout reversal) run before anything is posted;</item>
 /// <item><see cref="MoneyLedgerEngine.LockAccountsAsync"/>;</item>
 /// <item>active account and fund - 409 (S1: after the account lock);</item>
 /// <item>(FIN-FIX-1 C6) a reversal is re-dated to today and its postings rebuilt;</item>
@@ -114,6 +118,31 @@ internal static class TransactionApproval
             }
         }
 
+        // Rev. 2 (§3.1-3.2): a loan payout or collection, or the reversal of one, locks the loan row and its installments
+        // here - after the document (and the sponsorship branch, exclusive by CK_FinancialTransactions_OneLink), before the
+        // accounts - and checks it before anything is posted.
+        Guid? loanId = doc.Type is TransactionType.Income or TransactionType.Expense ? doc.LoanId
+            : doc.Type == TransactionType.Reversal ? original?.LoanId
+            : null;
+        LoanState? loan = null;
+        LoanCollectionPlan? loanPlan = null;
+        if (loanId is Guid lid)
+        {
+            loan = await LoanLedger.LockAsync(db, fundContext, lid, ct);
+            if (loan is null)
+            {
+                return Result.Failure<FinancialTransaction>(TransactionErrors.NotFound);
+            }
+
+            Result<LoanCollectionPlan?> checkedLoan = LoanLedger.CheckApproval(loan, doc, original);
+            if (checkedLoan.IsFailure)
+            {
+                return Result.Failure<FinancialTransaction>(checkedLoan.Error);
+            }
+
+            loanPlan = checkedLoan.Value;
+        }
+
         IReadOnlyList<Posting> postings = TransactionPostings.For(doc, original);
         Guid[] accountIds = [.. postings.Select(p => p.AccountId).Distinct()];
         await MoneyLedgerEngine.LockAccountsAsync(db, accountIds, ct);
@@ -184,6 +213,26 @@ internal static class TransactionApproval
             else if (original is not null)
             {
                 SponsorshipLedger.Unallocate(sponsorship, original.Id, doc.Id, nowUtc);
+            }
+        }
+
+        if (loan is not null)
+        {
+            if (doc.Type == TransactionType.Expense)
+            {
+                LoanLedger.ApplyPayout(db, loan);
+            }
+            else if (doc.Type == TransactionType.Income && loanPlan is not null)
+            {
+                LoanLedger.ApplyCollection(db, loan, doc.Id, loanPlan, nowUtc);
+            }
+            else if (original?.Type == TransactionType.Expense)
+            {
+                LoanLedger.CancelPayout(db, loan);
+            }
+            else if (original is not null)
+            {
+                LoanLedger.Unallocate(loan, original.Id, doc.Id, nowUtc);
             }
         }
 
