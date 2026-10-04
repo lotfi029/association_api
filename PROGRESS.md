@@ -11478,3 +11478,83 @@ Docs only. Baseline `dotnet build -warnaserror`: 0 errors. No migration, no API 
   Both are additive.
 - **D-23 (new):** the plan's "unique active name" on centers and projects is a partial unique index (`WHERE "IsActive"`). Product, asset-category and borrower national-ID uniqueness is full (plan: "Unique name", "UK").
 - **R7:** no account column on `PayrollPostings` or `PayrollPostingLines`; the net-pay documents hold the account.
+
+## FINANCE R2-L2 — loan setup (run locally on finance-r2)
+
+### Built
+
+**Contracts** (`Finance.Contracts/Loans/LoanSetupContracts.cs`):
+- centers, villages and projects (CRUD + status);
+- funding types (`LoanProductItem` carries SR-5.4's borrower count, collected and remaining);
+- `LoanSettings`;
+- borrowers;
+- the loans officer's lookups.
+
+**Handlers** (`Finance.Application/Features/Loans/`):
+- `LoanSetupFeatures.cs`:
+  - centers, villages, projects, products, loan settings;
+  - `LoanInput` and `LoanSetupRules` (`ActiveCenterAsync`, `VillageInCenterAsync`).
+- `BorrowerFeatures.cs`:
+  - borrowers CRUD + search (name, national ID, phone; optional 0-based paging + `X-Total-Count`);
+  - `BorrowerRules.CreateAsync`, reused by L3's inline new borrower;
+  - the account and product lookups.
+
+**Errors:** `LoanErrors.cs` declares every `Loan.*` code (L2–L5) and all 28 have resx entries (ar + en).
+- `Loan.Overpaid` is the one parameterized code. It uses `Error.Args` with the sheet's wording «زيادة عن عدد الأقساط — المتبقي على المستفيد {0} فقط».
+- `Loan.NationalIdTaken` carries `borrowerId` in the problem's extensions.
+
+**Endpoints** (`LoanSetupEndpoints.cs`):
+
+| Routes | Permission |
+|---|---|
+| `/api/finance/loans/{centers,villages,projects,products,settings}` — read | `Loans.View` |
+| the same routes — change | `Loans.Setup` |
+| `/api/finance/loans/lookups/{accounts,centers,villages,projects,products}` | `Loans.View` |
+| `/api/finance/borrowers` — read | `Loans.View` |
+| `/api/finance/borrowers` — change | `Loans.Manage` |
+
+**Other changes:**
+- `FinanceEnumLabels`: every new enum value (R1).
+- `CategorySummary` + `Kind` (additive, default `Normal`).
+- The AppliesTo validation messages now name `Loan`.
+
+**Fixed from L1:** `CategoryRules.AppliesToFor(FundKind.Loan)` now maps to `CategoryAppliesTo.Loan`. It was missed in L1, and proof 8 caught it: a loan donation was refused with `Finance.CategoryMismatch`.
+
+**Scripts:**
+- `loanlib.mjs` (shared loan helpers);
+- `finlib.financeFixture({ loans: true })` adds `kproof.loansofficer`;
+- `finlib.setFundAccess`;
+- `fin10.mjs` registered in `run.mjs`;
+- `fin2` 9's settings count 6 → 10.
+
+### Proofs (`fin10` 1–8, all PASS)
+
+| # | Exit item | Result |
+|---|---|---|
+| 1 | Product 12,000 / 10 % / 12 | `{"amount":12000,"rate":0.1,"discount":1200,"netDue":10800,"installment":900,"last":900}` |
+| 2 | Product 10,000 / 0 / 12 | installment 833.33, **last 833.37**; psql stored `10000.00 833.33 833.37` |
+| 3 | Duplicate product name | `409 Loan.NameTaken «الاسم مستخدم بالفعل.»` |
+| 4 | Months 0, 121 | `400 Validation.General`, each with a `Months` field error |
+| 5 | Village of another center | `400 Loan.VillageNotInCenter «القرية لا تتبع المركز المختار.»` |
+| 6 | National ID 13 digits | `400` with a `NationalId` field error |
+| 6 | National ID duplicate | `409 Loan.NationalIdTaken «الرقم القومي مسجل لمستفيد آخر — استخدم المستفيد المسجل.»`; `borrowerId` = the existing borrower |
+| 7 | Cook and HR | `403` on `/api/finance/borrowers` and `/api/finance/loans/products` |
+| 8 | Loans officer | without FundAccess → 0 accounts; with it → only loan-fund accounts (2 offered, every one's `FundId` = the loan fund); `GET /api/finance/accounts` → `403` |
+
+`fin2` 10/10 (regression after the settings additions).
+
+### Gates
+
+- build 0 warnings / 0 errors;
+- `format --verify-no-changes` exit 0 (after `dotnet format` fixed line endings);
+- `has-pending-model-changes` clean ×7;
+- balance check 0 rows;
+- resx: Finance 113 codes, 0 missing;
+- secret grep 0;
+- test projects 0.
+
+### Decisions taken (L2)
+
+- **D-24:** a new borrower, village or loan must use an **active** center, village and project (409 `Loan.CenterInactive` / `VillageInactive` / `ProjectInactive`). The plan only says "the village must belong to the center". Refusing inactive items is the safe reading of SR-5.2's "an item in use can be deactivated".
+- **D-25:** reactivating a center or project is refused while another active one has the same name (the partial unique index would otherwise fail with a 500).
+- **D-26:** the loan settings have their own route, `/api/finance/loans/settings` (Loans.Setup), as plan §4 lists them under Loans.Setup. `MinValue` and `OpeningBalancesUntil` stay on the general `/api/finance/settings` route (borrowed `Settings.Update`).

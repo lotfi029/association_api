@@ -1345,4 +1345,88 @@
   <data name="Search.QueryLength" xml:space="preserve">
     <value>اكتب حرفين على الأقل للبحث (وحتى 100 حرف).</value>
   </data>
+  <data name="Loan.NotFound" xml:space="preserve">
+    <value>القرض غير موجود.</value>
+  </data>
+  <data name="Loan.BorrowerNotFound" xml:space="preserve">
+    <value>المستفيد غير موجود.</value>
+  </data>
+  <data name="Loan.BorrowerInactive" xml:space="preserve">
+    <value>المستفيد غير نشط.</value>
+  </data>
+  <data name="Loan.ProductNotFound" xml:space="preserve">
+    <value>نوع التمويل غير موجود.</value>
+  </data>
+  <data name="Loan.ProductInactive" xml:space="preserve">
+    <value>نوع التمويل غير نشط.</value>
+  </data>
+  <data name="Loan.ProductLocked" xml:space="preserve">
+    <value>لا يمكن تعديل نوع تمويل له قروض — انسخه إلى نوع جديد أو أوقفه.</value>
+  </data>
+  <data name="Loan.CenterNotFound" xml:space="preserve">
+    <value>المركز غير موجود.</value>
+  </data>
+  <data name="Loan.CenterInactive" xml:space="preserve">
+    <value>المركز غير نشط.</value>
+  </data>
+  <data name="Loan.VillageNotFound" xml:space="preserve">
+    <value>القرية غير موجودة.</value>
+  </data>
+  <data name="Loan.VillageInactive" xml:space="preserve">
+    <value>القرية غير نشطة.</value>
+  </data>
+  <data name="Loan.VillageNotInCenter" xml:space="preserve">
+    <value>القرية لا تتبع المركز المختار.</value>
+  </data>
+  <data name="Loan.ProjectNotFound" xml:space="preserve">
+    <value>المشروع غير موجود.</value>
+  </data>
+  <data name="Loan.ProjectInactive" xml:space="preserve">
+    <value>المشروع غير نشط.</value>
+  </data>
+  <data name="Loan.NameTaken" xml:space="preserve">
+    <value>الاسم مستخدم بالفعل.</value>
+  </data>
+  <data name="Loan.NationalIdTaken" xml:space="preserve">
+    <value>الرقم القومي مسجل لمستفيد آخر — استخدم المستفيد المسجل.</value>
+  </data>
+  <data name="Loan.FundMissing" xml:space="preserve">
+    <value>صندوق القرض الحسن غير موجود أو غير نشط.</value>
+  </data>
+  <data name="Loan.NeedsManagerApproval" xml:space="preserve">
+    <value>للمستفيد قرض آخر قائم — يلزم موافقة المدير قبل صرف هذا القرض.</value>
+  </data>
+  <data name="Loan.SelfApproval" xml:space="preserve">
+    <value>لا يمكن أن يوافق على القرض من سجّله.</value>
+  </data>
+  <data name="Loan.NotPayable" xml:space="preserve">
+    <value>القرض ليس في حالة تسمح بالصرف.</value>
+  </data>
+  <data name="Loan.AccountNotInLoanFund" xml:space="preserve">
+    <value>الحساب ليس من حسابات صندوق القرض الحسن.</value>
+  </data>
+  <data name="Loan.InvalidTransition" xml:space="preserve">
+    <value>القرض ليس في حالة تسمح بهذا الإجراء.</value>
+  </data>
+  <data name="Loan.NotActive" xml:space="preserve">
+    <value>بدون نوع تمويل — لا يوجد قرض نشط للمستفيد.</value>
+  </data>
+  <data name="Loan.NotPaidOut" xml:space="preserve">
+    <value>لم يُعتمد صرف القرض بعد.</value>
+  </data>
+  <data name="Loan.Overpaid" xml:space="preserve">
+    <value>زيادة عن عدد الأقساط — المتبقي على المستفيد {0} فقط</value>
+  </data>
+  <data name="Loan.HasCollections" xml:space="preserve">
+    <value>للقرض تحصيلات قائمة — اعكسها أولًا قبل عكس الصرف.</value>
+  </data>
+  <data name="Loan.HasPendingCollections" xml:space="preserve">
+    <value>للقرض تحصيلات تنتظر الاعتماد.</value>
+  </data>
+  <data name="Loan.WriteOffStale" xml:space="preserve">
+    <value>تغير المتبقي على القرض منذ طلب الإعفاء — أعد الطلب.</value>
+  </data>
+  <data name="Loan.NotCollection" xml:space="preserve">
+    <value>المستند ليس تحصيل قرض.</value>
+  </data>
 </root>

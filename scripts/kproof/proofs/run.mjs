@@ -33,6 +33,7 @@ import fin6 from './fin6.mjs';
 import fin7 from './fin7.mjs';
 import fin8 from './fin8.mjs';
 import fin9 from './fin9.mjs';
+import fin10 from './fin10.mjs';
 import wa from './wa.mjs';
 import csv1 from './csv1.mjs';
 import rv1 from './rv1.mjs';
@@ -43,7 +44,7 @@ import rv5 from './rv5.mjs';
 import rv6 from './rv6.mjs';
 import da1 from './da1.mjs';
 
-const RUNNERS = { kw, ds, ks1, ks2, se1, se2, se3, fix1, fix2, fix4, fix5, fix6, fin1, fin2, fin3, fin4, fin5, fin6, fin7, fin8, fin9, wa, csv1, rv1, rv2, rv3, rv4, rv5, rv6, da1 };
+const RUNNERS = { kw, ds, ks1, ks2, se1, se2, se3, fix1, fix2, fix4, fix5, fix6, fin1, fin2, fin3, fin4, fin5, fin6, fin7, fin8, fin9, fin10, wa, csv1, rv1, rv2, rv3, rv4, rv5, rv6, da1 };
 const chosen = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const names = chosen.length ? chosen : Object.keys(RUNNERS);
 for (const n of names) if (!RUNNERS[n]) throw new Error(`unknown runner ${n} (known: ${Object.keys(RUNNERS).join(', ')})`);

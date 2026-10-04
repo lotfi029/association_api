@@ -152,20 +152,32 @@ export const FUND = {
  * The finance users of this run, logged in: { users: { accountant, financemanager, kitchenaccountant }, tokens: {...} }.
  * `scoped` (F2 onward) makes the kitchen accountant kitchen-fund-only before its first login (N2).
  */
-export async function financeFixture(f, { scoped = false } = {}) {
+export async function financeFixture(f, { scoped = false, loans = false } = {}) {
   const admin = f.tokens.admin;
   const users = {
     accountant: await ensureUser(admin, 'kproof.accountant'),
     financemanager: await ensureUser(admin, 'kproof.financemanager'),
     kitchenaccountant: await ensureUser(admin, 'kproof.kitchenaccountant'),
   };
+  // Finance rev. 2: the loans officer (Loans View/Manage/Collect, no AllFunds) - made here like the others.
+  if (loans) users.loansofficer = await ensureUser(admin, 'kproof.loansofficer');
   if (scoped) await scopeKitchenAccountant(admin, users.kitchenaccountant);
   const tokens = {
     accountant: await userToken(admin, users.accountant),
     financemanager: await userToken(admin, users.financemanager),
     kitchenaccountant: await userToken(admin, users.kitchenaccountant),
   };
+  if (loans) tokens.loansofficer = await userToken(admin, users.loansofficer);
   return { users, tokens };
+}
+
+/** Rev. 2: adds (or, with `grant` false, removes) one employee's FundAccess row on a fund, keeping everyone else's. */
+export async function setFundAccess(admin, fundId, employeeId, grant = true) {
+  const access = await api('GET', `/api/finance/funds/${fundId}/access`, admin);
+  const has = access.some((a) => a.employeeId === employeeId);
+  if (grant === has) return;
+  const ids = access.map((a) => a.employeeId).filter((id) => id !== employeeId);
+  await api('PUT', `/api/finance/funds/${fundId}/access`, admin, { employeeIds: grant ? [...ids, employeeId] : ids }, [204]);
 }
 
 /** A per-user GRANT override (idempotent). The user must log in again for it to reach the token (N2). */
