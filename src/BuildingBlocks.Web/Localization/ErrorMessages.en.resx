@@ -1513,4 +1513,28 @@
   <data name="Asset.NothingToUndo" xml:space="preserve">
     <value>There is no depreciation month to undo.</value>
   </data>
+  <data name="Payroll.NotFound" xml:space="preserve">
+    <value>The payroll month was not found.</value>
+  </data>
+  <data name="Payroll.MonthAlreadyPosted" xml:space="preserve">
+    <value>This month's payroll already exists; reverse it first.</value>
+  </data>
+  <data name="Payroll.NotDraft" xml:space="preserve">
+    <value>Only a Draft payroll month can be changed or posted.</value>
+  </data>
+  <data name="Payroll.NotPosted" xml:space="preserve">
+    <value>Only a posted payroll month can be reversed.</value>
+  </data>
+  <data name="Payroll.HasApprovedPayments" xml:space="preserve">
+    <value>A net-pay payment is already approved; reverse it first.</value>
+  </data>
+  <data name="Payroll.AccountFundMismatch" xml:space="preserve">
+    <value>Choose exactly one active account of each fund in the sheet.</value>
+  </data>
+  <data name="Payroll.NothingToPost" xml:space="preserve">
+    <value>The sheet has no net pay to post.</value>
+  </data>
+  <data name="Payroll.LineNotFound" xml:space="preserve">
+    <value>A department in the list is not on this sheet.</value>
+  </data>
 </root>

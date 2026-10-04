@@ -1525,4 +1525,28 @@
   <data name="Asset.NothingToUndo" xml:space="preserve">
     <value>لا يوجد شهر إهلاك للتراجع عنه.</value>
   </data>
+  <data name="Payroll.NotFound" xml:space="preserve">
+    <value>مسير الرواتب غير موجود.</value>
+  </data>
+  <data name="Payroll.MonthAlreadyPosted" xml:space="preserve">
+    <value>رواتب هذا الشهر مسجلة بالفعل. للتعديل اعكس الترحيل أولًا.</value>
+  </data>
+  <data name="Payroll.NotDraft" xml:space="preserve">
+    <value>لا يُعدَّل ولا يُرحَّل إلا مسير في حالة المسودة.</value>
+  </data>
+  <data name="Payroll.NotPosted" xml:space="preserve">
+    <value>لا يُعكس إلا مسير مُرحَّل.</value>
+  </data>
+  <data name="Payroll.HasApprovedPayments" xml:space="preserve">
+    <value>تم اعتماد صرف صافي الرواتب — اعكس عملية الصرف أولًا.</value>
+  </data>
+  <data name="Payroll.AccountFundMismatch" xml:space="preserve">
+    <value>اختر حسابًا واحدًا نشطًا من كل صندوق في المسير.</value>
+  </data>
+  <data name="Payroll.NothingToPost" xml:space="preserve">
+    <value>لا يوجد صافي رواتب للترحيل.</value>
+  </data>
+  <data name="Payroll.LineNotFound" xml:space="preserve">
+    <value>قسم في القائمة غير موجود في هذا المسير.</value>
+  </data>
 </root>

@@ -11882,3 +11882,75 @@ Docs only. Baseline `dotnet build -warnaserror`: 0 errors. No migration, no API 
 
 - **The first fin13 run on the dev database numbered its seven assets `FA__000001`…`FA__000007`** (a doubled underscore; `DocumentNumbering` adds the `_`). Fixed in this step before commit; those seven KPROOF rows keep their numbers, because dev data is changed only through the seeder. The sequence moved on, so new assets are `FA_000008` onward.
 - **A purchase reversal created at the same instant as an asset on that purchase** is not serialised (reverse-create and asset-create check each other without a shared lock). Each refuses the other in any non-overlapping order (proved in 11 and in `CreateAssetHandler`'s live-reversal check). Accepted: both actions are made by the finance staff on the same document.
+
+## FINANCE R2-L7 — payroll posting (run locally on finance-r2)
+
+### Built
+
+- **HR seam (R11):** `IEmployeeDirectory.GetDepartmentHeadcountsAsync(bool activeOnly)` → `DepartmentHeadcountRef(Id, Code, NameAr, IsActive, Headcount)`. Headcount = employees with `EmploymentStatus` Active.
+  - Implemented in the one implementer, `Hr.Infrastructure/EmployeeDirectory.cs` (L0: the only `IEmployeeDirectory` implementation), as a real method, not a default interface member.
+  - Two queries; counts read through `UserManager.Users` (no AMS0002 shape); counts only, never an id or name (SR-8.5).
+- **Contracts** (`Finance.Contracts/Payroll/PayrollContracts.cs`):
+  - create, lines, no-payroll, post (`{accounts:[{fundId, accountId}]}`, A1), reverse;
+  - list and get (lines and linked documents).
+- **`PayrollFeatures.cs`** (`Features/Payroll`):
+  - `PayrollLock` — the posting row `FOR UPDATE`, rank 0 in the finance lock order (posting → its documents → its owed entries). The lock-order checker now covers 6 finance handlers, all passing.
+  - `CreatePayrollHandler` — one live sheet per month (409 `Payroll.MonthAlreadyPosted`). One line per active HR department; amounts and fund from the last posted month, else 0 and D-11 (a name containing «مطبخ» → the Kitchen fund, else General).
+  - `UpdatePayrollLinesHandler` — Draft only; funds active and in scope.
+  - `MarkNoPayrollHandler` — drops the Draft's lines, Posted with `NoPayroll`, no documents.
+  - `PostPayrollHandler` — in one transaction:
+    1. Σ net > 0;
+    2. A1: exactly one active account of each paying fund (`Payroll.AccountFundMismatch`, the funds in `Extensions.funds`);
+    3. R3: every fund's date rule on the posting day — a fund reconciled today → `Finance.PeriodReconciled` with `Extensions.fundId/fundNameAr`;
+    4. per fund, the v1 expense rules and the submit balance reservation — `Finance.InsufficientBalance`, naming the fund;
+    5. one net-pay Expense per fund («الرواتب والأجور», PendingApproval, `PayrollPostingId`, payee «رواتب <شهر سنة>», dated today);
+    6. D-19: the owed E7 entries, system and auto-approved by the poster, one per fund and kind, zero skipped;
+    7. Posted.
+  - `ReversePayrollHandler` — lock order posting → documents (by Id) → entries (by Id).
+    - R2: 409 `Payroll.HasApprovedPayments` only for an Approved net-pay document with no approved reversal.
+    - 409 `Entry.HasSettlements` for an owed entry with a settlement.
+    - Otherwise: pending documents cancelled, entries marked Reversed by the system (D-20), posting Reversed.
+  - Reads: `PayrollReads.MapAsync` — 4 queries for any number of sheets.
+- **Endpoints** (`PayrollEndpoints.cs`, `/api/finance/payroll`):
+  - GET list (`?year`) and `/{id}` — View;
+  - POST, `PUT /{id}/lines`, `/{id}/no-payroll`, `/{id}/post`, `/{id}/reverse` — Post.
+- **resx:** 8 `Payroll.*` codes in both files.
+- **`proofs/fin14.mjs`:** 10 proofs. L8 adds the position report.
+
+### Proofs (`fin14` 0-9, 10/10 PASS)
+
+| # | Exit item | Result (quoted) |
+|---|---|---|
+| 1 | the draft | `PRL_000004 Draft; lines 65, active HR departments 65`; a real department `headcount 1 = psql active employees 1`; the tagged lines start at 0; a second create → `409 Payroll.MonthAlreadyPosted` |
+| 2 | **A1** accounts for one fund only | `409 Payroll.AccountFundMismatch «اختر حسابًا واحدًا نشطًا من كل صندوق في المسير.»`, `funds [{fundId: A, fundNameAr: "KPROOF-رواتب عام …"}, {fundId: B, …}]`; swapped accounts → same 409 |
+| 3 | **R3** fund reconciled today / short fund | `409 Finance.PeriodReconciled` with `fundNameAr` «KPROOF-رواتب مسوى …» (fund C, a cash count approved as of 2026-10-05); `409 Finance.InsufficientBalance` naming «KPROOF-رواتب قليل …» (fund D, 100 in hand); no document or entry left behind, sheet still Draft |
+| 4 | post the prototype sheet | net **8,740**; payments `EXP_001299` A **6,080**, `EXP_001300` B **2,660**, psql status 2 (PendingApproval), dated `2026-10-05`; owed `STL_000039` A insurance 710, `STL_000040` A tax 210, `STL_000041` B insurance 340 — insurance **1,050**, tax **210**, status 3, open = amount, `IsSystemGenerated` true; `GET /entries/open?side=weOwe` for A sums 920 |
+| 5 | same month again | `409 Payroll.MonthAlreadyPosted` |
+| 6 | **R2** | A's payment approved → reverse `409 Payroll.HasApprovedPayments «تم اعتماد صرف صافي الرواتب — اعكس عملية الصرف أولًا.»`; after that payment's reversal is approved → 204; psql `EXP_001299 3` (Approved, reversed by an approved reversal), `EXP_001300 5` (Cancelled), entries `6` (Reversed); nothing open; posting status 3 |
+| 7 | re-post the freed month; settled owed entry | re-post 200; 100 settled on the tax entry → reverse `409 Entry.HasSettlements`; after the settlement's reversal → 204 |
+| 8 | no payroll; SR-8.5 | `no-payroll 2096-12: 2 true lines 0 docs 0`; columns matching employee/salary/name on both payroll tables: only `PayrollPostingLines.DepartmentName`; the accountant (no `Payroll.Post`) → 403 |
+| 9 | cleanup | the 5 tagged departments deactivated through `PUT /api/departments/{id}/active`; balance + loan checks 0 rows |
+
+### Gates
+
+- build 0/0;
+- format exit 0;
+- pending ×7 clean;
+- `fin_balance_check` 0 rows, `fin_loan_check` 0 rows;
+- `check-readiness-lock`: 6 finance lock-order checks pass;
+- resx: Finance 153 codes, 1 exempt, 0 missing;
+- secret grep 0;
+- test projects 0.
+
+### Decisions taken (L7)
+
+- **D-43:** «سلف وجزاءات» (Other) reduces net pay but creates no owed entry — §3.6 lists three entry kinds only (employee insurance, tax, employer share), and an advance or penalty is owed to nobody.
+- **D-44 (R3 "naming the fund"):** the codes stay `Finance.PeriodReconciled` / `Finance.InsufficientBalance` (their resx texts unchanged); the fund is in `Extensions.fundId` and `Extensions.fundNameAr`, which the web shows next to the message.
+- **D-45:** A1 is strict both ways: every fund with net pay needs exactly one account, and an account for a fund with no net pay is also refused (`Payroll.AccountFundMismatch`). An owed-only fund (insurance with zero net) needs no account.
+- **D-46:** `MarkNoPayroll` drops the Draft's lines — Draft data that never posted anything, a recorded BR-007 exception like a Draft receipt line.
+- **D-47:** a payroll month may be any month 2000-2100, past or future; the documents are dated on the posting day (R3), so a future month posts nothing into the future. The proofs use 2090-2099 slots so dev reruns never collide.
+- **D-48:** the proof stands in two tagged Other funds for the prototype's General / Kitchen funds: the dev General fund is reconciled as of today, which R3 refuses (proved in 3 on a tagged fund, so the same proof holds on a fresh database).
+
+### Known gaps (L7)
+
+- A failed fin14 attempt in this step (a wrong boolean expectation in the test, fixed) left one **Posted no-payroll sheet for 2095-04** on the dev database. It is KPROOF data with no documents; later runs pick another slot.
