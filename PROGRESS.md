@@ -11801,3 +11801,84 @@ Docs only. Baseline `dotnet build -warnaserror`: 0 errors. No migration, no API 
 - **D-35:** the entry register's sentence is built from the batched name lookups (`EntryRules.Sentence`); the async `SentenceAsync` is for the preview only. The first draft queried per row — found at build review, never shipped.
 - **D-36:** a loan write-off's attachment is optional (§3.3, D-4); a non-loan E5 and an E6 need one at submit.
 - **D-37:** `Loans.WriteOff` gates the request route; the accountant (no `WriteOff`) gets 403 there, before any business check (proof 7).
+
+## FINANCE R2-L6 — fixed assets and depreciation (run locally on finance-r2)
+
+### Built
+
+- **`AssetDepreciationCalculator`** (`Finance.Domain/Assets`) — pure, and the only place the monthly rule is computed:
+  - months run from the month after `AcquiredOn`;
+  - each month = `ROUND(cost ÷ (life × 12), 2)`, never more than what is left of `Cost − OpeningDepreciation` (D-9);
+  - month life × 12 takes everything that is left, so the total ends at exactly the depreciable amount whichever way the rounding went;
+  - no month after a disposal month; nothing for life 0 or a removed asset.
+- **`AssetFeatures.cs`** (`Features/Assets`):
+  - categories (master data: list, create, update, status);
+  - `CreateAssetHandler`:
+    - Purchase: an Approved, unreversed Expense of a Kind 3 category with no live reversal, not linked yet; cost, date and fund come from it;
+    - InKind / Opening: date ≤ today;
+    - every source: fund in scope and active, custodian and donor exist, cost ≥ `Finance.Assets.MinValue` (R5);
+    - numbering `FA_NNNNNN`;
+  - `UpdateAssetHandler`: details any time while Active; the core only with no depreciation rows (`Asset.HasDepreciation`); a Purchase asset keeps its purchase's cost, date and fund;
+  - `RemoveAssetHandler` (R5): `DELETE /assets/{id}` — an Active asset with no rows, soft removed; its purchase is free again (the unique index on `PurchaseTransactionId` is filtered on `IsActive`);
+  - `DisposeAssetHandler`: date ≤ today and ≥ acquisition; not before a month already depreciated (`Asset.HasDepreciation`); an optional sale document (an Approved Income of the asset's fund, unreversed, used by no other asset — `Asset.SaleInvalid`); returns book value, sale and gain/loss;
+  - `RestoreAssetHandler`: refused once a run exists for a month after the disposal (D-34, `Asset.LaterRunExists`);
+  - `RunDepreciationHandler` (R6): a completed month only (`Asset.MonthNotClosed`); every eligible asset in the caller's funds gets its missing months under one run id; a re-run writes 0 rows;
+  - `UndoDepreciationHandler`: only the latest month that has rows (`Asset.NotLatestRun`; none → `Asset.NothingToUndo`), set-based delete;
+  - reads: the register with totals over the whole filter (a fixed number of queries; names batched in `AssetReads.MapAsync`), the detail with its rows, and the history from `shared.audit_logs` (the v1 document-history pattern).
+- **`AssetLock`:** one transaction-scoped advisory key (tag 0x4144 "AD"), taken first by the run, the undo and every single-asset write that could change what a run reads. Added to CLAUDE.md's rev. 2 lock-order table.
+- **R5 in `ReversalRules`:** reverse-create of an Expense that an active asset is built on → `409 Asset.PurchaseLinked`.
+- **Endpoints** (`AssetEndpoints.cs`, `/api/finance/assets`):
+  - `categories` — View / Manage;
+  - `GET /` (+ CSV, `Reports.Export`), `/{id}`, `/{id}/history` — View;
+  - `POST`, `PUT /{id}`, `DELETE /{id}` — Manage;
+  - `/{id}/dispose`, `/{id}/restore` — Dispose;
+  - `POST /depreciation`, `DELETE /depreciation/{year}/{month}` — Depreciate.
+
+  `AssetCsv`: Arabic headers, `FinanceEnumLabels`, a totals line.
+- **resx:** 17 `Asset.*` codes in both files.
+- **`proofs/fin13.mjs`:** 15 proofs.
+
+### Proofs (`fin13`, 15/15 PASS)
+
+| # | Exit item | Result (quoted) |
+|---|---|---|
+| 1 | purchase of a non-asset category | `409 Asset.NotAssetPurchase «المستند ليس مصروف شراء أصول معتمدًا وغير معكوس.»` |
+| 2 | FA2 from a 45,000 purchase; the same purchase again | `FA_000008 cost 45000 acquired 2024-06-01 … monthly 750 purchase EXP_001274`; again → `409 Asset.PurchaseAlreadyLinked` |
+| 3 | **R5** MinValue, all three sources | Purchase 3,000, InKind 4,000, Opening 4,999.99 → each `409 Asset.BelowMinValue «التكلفة أقل من الحد الأدنى لقيمة الأصل الثابت.»` |
+| 4 | prototype assets run to 2026-08 | `FA2 26 months 19500; FA1 10 months 5000; FA3 43 months 8600`; FA4 (land, life 0) 0; FA6 (disposed 2026-06-20) Feb–Jun only, 2,500, no row after June |
+| 5 | **R6** current month; 2026-09 | `POST /depreciation {2026,10}` → `409 Asset.MonthNotClosed «لا يُحسب الإهلاك إلا لشهر منتهٍ.»`; 2026-09 → FA1+FA2+FA3 `33100 → 34550` (+1,450.00) |
+| 6 | re-run 2026-09 | `0 rows overall; this run's rows 82 → 82` |
+| 7 | undo | 2026-08 while 2026-09 exists → `409 Asset.NotLatestRun`; undo 2026-09 → FA2 `20250 → 19500`, re-run → 20250 |
+| 8 | 3-year asset to its end (10,000 from 2023-01-15) | `36 | 10000.00 | 277.78 | 277.70`; the last month `2026-1 277.70` |
+| 9 | dispose / restore rules | FA3 disposed 2026-07-01 (August rows exist) → `409 Asset.HasDepreciation`; FA6 restore after the Aug/Sep runs → `409 Asset.LaterRunExists`; PUT on FA6 → `409 Asset.Disposed` |
+| 10 | sale | land sold for an approved income of 360,000 → `{"bookValue":350000,"saleAmount":360000,"gainOrLoss":10000}`; the same income for another asset → `409 Asset.SaleInvalid`; restore (no later run) → Active |
+| 11 | **R5** reverse / delete | reversing FA2's purchase → `409 Asset.PurchaseLinked «هذا المصروف مربوط بأصل ثابت — احذف الأصل أولًا قبل عكسه.»`; `DELETE` FA2 → `409 Asset.HasDepreciation`; an asset with no rows → `DELETE` 204, `IsActive = f`, then its purchase's reversal is created |
+| 12 | edit + history | core change with rows → `409 Asset.HasDepreciation`; location + custodian change → 204, history `last Update [["CustodianEmployeeId", "Location", "Notes"]] by KPROOF محاسب` |
+| 13 | register | `FA_000008 Active cost 45000 acc 20250 book 24750 ; … FA_000012 Disposed cost 6000 acc 2500 book 3500 ; FA_000013 Active cost 10000 acc 10000 book 0 | totals 441000 / 47050 / 393950`; CSV 200 with Arabic labels; the accountant → `POST /depreciation` 403 |
+| 14 | no `MoneyLedger` | `2913 → 2918; this runner's account rows 6` (only its purchases, sale and reversal); no ledger row points at an asset; balance + loan checks 0 rows |
+
+**Reversal-path re-run (`ReversalRules` changed):** fin3 12, fin4 7, fin7 9, fin12 14 — **42/42**.
+
+### Gates
+
+- build 0/0;
+- format exit 0;
+- pending ×7 clean;
+- `fin_balance_check` 0 rows, `fin_loan_check` 0 rows;
+- resx: Finance 145 codes, 1 exempt, 0 missing;
+- secret grep 0;
+- test projects 0.
+
+### Decisions taken (L6)
+
+- **D-34:** restoring a disposed asset is refused once any depreciation run exists for a month after the disposal month (`Asset.LaterRunExists`). That run skipped the asset; restoring would leave a hole in a period already run. Restore is allowed until the next run.
+- **D-38:** the depreciation run and its undo work on the assets in the caller's funds. `Assets.Depreciate` is held only by the FinanceManager (AllFunds) and Admin, so in practice this means every asset.
+- **D-39:** a disposal date before a month already depreciated → `Asset.HasDepreciation` (undo the run first), so the register never shows depreciation after a disposal.
+- **D-40:** a Sold disposal may link at most one sale document per asset, and a sale document serves one asset (`Asset.SaleInvalid`). The sale is optional (§3.5); without one, gain/loss is null.
+- **D-41:** `AssetDepreciation` rows are deleted by the undo — a recorded BR-007 exception (§1.4): a computed figure, re-derivable by running again, not a business document.
+- **D-42 (accumulated):** the register's accumulated figure = `OpeningDepreciation + Σ rows`; book value = cost − accumulated.
+
+### Known gaps (L6)
+
+- **The first fin13 run on the dev database numbered its seven assets `FA__000001`…`FA__000007`** (a doubled underscore; `DocumentNumbering` adds the `_`). Fixed in this step before commit; those seven KPROOF rows keep their numbers, because dev data is changed only through the seeder. The sequence moved on, so new assets are `FA_000008` onward.
+- **A purchase reversal created at the same instant as an asset on that purchase** is not serialised (reverse-create and asset-create check each other without a shared lock). Each refuses the other in any non-overlapping order (proved in 11 and in `CreateAssetHandler`'s live-reversal check). Accepted: both actions are made by the finance staff on the same document.

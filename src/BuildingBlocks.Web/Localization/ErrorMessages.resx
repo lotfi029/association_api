@@ -1474,4 +1474,55 @@
   <data name="Entry.SettlementInvalid" xml:space="preserve">
     <value>هذه العملية لا يمكن أن تسدد هذا البند.</value>
   </data>
+  <data name="Asset.NotFound" xml:space="preserve">
+    <value>الأصل غير موجود.</value>
+  </data>
+  <data name="Asset.CategoryNotFound" xml:space="preserve">
+    <value>فئة الأصول غير موجودة.</value>
+  </data>
+  <data name="Asset.CategoryNameTaken" xml:space="preserve">
+    <value>يوجد فئة أصول أخرى بنفس الاسم.</value>
+  </data>
+  <data name="Asset.CategoryInactive" xml:space="preserve">
+    <value>فئة الأصول موقوفة.</value>
+  </data>
+  <data name="Asset.BelowMinValue" xml:space="preserve">
+    <value>التكلفة أقل من الحد الأدنى لقيمة الأصل الثابت.</value>
+  </data>
+  <data name="Asset.PurchaseAlreadyLinked" xml:space="preserve">
+    <value>مصروف الشراء هذا مربوط بأصل آخر بالفعل.</value>
+  </data>
+  <data name="Asset.NotAssetPurchase" xml:space="preserve">
+    <value>المستند ليس مصروف شراء أصول معتمدًا وغير معكوس.</value>
+  </data>
+  <data name="Asset.HasDepreciation" xml:space="preserve">
+    <value>للأصل إهلاك مسجل لهذه الفترة — لا يمكن هذا التعديل.</value>
+  </data>
+  <data name="Asset.NotLatestRun" xml:space="preserve">
+    <value>لا يمكن التراجع إلا عن آخر شهر إهلاك.</value>
+  </data>
+  <data name="Asset.Disposed" xml:space="preserve">
+    <value>تم استبعاد الأصل.</value>
+  </data>
+  <data name="Asset.MonthNotClosed" xml:space="preserve">
+    <value>لا يُحسب الإهلاك إلا لشهر منتهٍ.</value>
+  </data>
+  <data name="Asset.PurchaseLinked" xml:space="preserve">
+    <value>هذا المصروف مربوط بأصل ثابت — احذف الأصل أولًا قبل عكسه.</value>
+  </data>
+  <data name="Asset.NotDisposed" xml:space="preserve">
+    <value>الأصل غير مستبعد.</value>
+  </data>
+  <data name="Asset.LaterRunExists" xml:space="preserve">
+    <value>تم حساب الإهلاك لشهر بعد الاستبعاد — لا يمكن استرجاع الأصل.</value>
+  </data>
+  <data name="Asset.SaleInvalid" xml:space="preserve">
+    <value>مستند البيع يجب أن يكون إيرادًا معتمدًا من صندوق الأصل وغير مستخدم لأصل آخر.</value>
+  </data>
+  <data name="Asset.DateBeforeAcquired" xml:space="preserve">
+    <value>التاريخ قبل تاريخ اقتناء الأصل.</value>
+  </data>
+  <data name="Asset.NothingToUndo" xml:space="preserve">
+    <value>لا يوجد شهر إهلاك للتراجع عنه.</value>
+  </data>
 </root>

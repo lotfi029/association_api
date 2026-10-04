@@ -1462,4 +1462,55 @@
   <data name="Entry.SettlementInvalid" xml:space="preserve">
     <value>The document cannot settle this entry.</value>
   </data>
+  <data name="Asset.NotFound" xml:space="preserve">
+    <value>The asset was not found.</value>
+  </data>
+  <data name="Asset.CategoryNotFound" xml:space="preserve">
+    <value>The asset category was not found.</value>
+  </data>
+  <data name="Asset.CategoryNameTaken" xml:space="preserve">
+    <value>Another asset category already uses this name.</value>
+  </data>
+  <data name="Asset.CategoryInactive" xml:space="preserve">
+    <value>The asset category is inactive.</value>
+  </data>
+  <data name="Asset.BelowMinValue" xml:space="preserve">
+    <value>The cost is below the minimum value of a fixed asset.</value>
+  </data>
+  <data name="Asset.PurchaseAlreadyLinked" xml:space="preserve">
+    <value>This purchase is already linked to an asset.</value>
+  </data>
+  <data name="Asset.NotAssetPurchase" xml:space="preserve">
+    <value>The document is not an approved, unreversed asset purchase.</value>
+  </data>
+  <data name="Asset.HasDepreciation" xml:space="preserve">
+    <value>The asset already has depreciation for this period.</value>
+  </data>
+  <data name="Asset.NotLatestRun" xml:space="preserve">
+    <value>Only the latest depreciation month can be undone.</value>
+  </data>
+  <data name="Asset.Disposed" xml:space="preserve">
+    <value>The asset has been disposed of.</value>
+  </data>
+  <data name="Asset.MonthNotClosed" xml:space="preserve">
+    <value>Only a completed month can be depreciated.</value>
+  </data>
+  <data name="Asset.PurchaseLinked" xml:space="preserve">
+    <value>An asset is built on this purchase; remove the asset before reversing it.</value>
+  </data>
+  <data name="Asset.NotDisposed" xml:space="preserve">
+    <value>The asset is not disposed of.</value>
+  </data>
+  <data name="Asset.LaterRunExists" xml:space="preserve">
+    <value>Depreciation has been run for a month after the disposal; the asset cannot be restored.</value>
+  </data>
+  <data name="Asset.SaleInvalid" xml:space="preserve">
+    <value>The sale document must be an approved income of the asset's fund, not used by another asset.</value>
+  </data>
+  <data name="Asset.DateBeforeAcquired" xml:space="preserve">
+    <value>The date is before the asset was acquired.</value>
+  </data>
+  <data name="Asset.NothingToUndo" xml:space="preserve">
+    <value>There is no depreciation month to undo.</value>
+  </data>
 </root>

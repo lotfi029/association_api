@@ -3968,6 +3968,7 @@ Run on branch `finance-fix1`, one commit. Full proofs are in PROGRESS `## FINANC
 | Loan cancel (PayoutPending) | the payout document first (`TransactionLock`), then the loan — never the loan before a document. |
 | Concurrent approval, payout request | loan only. |
 | Entry approval (L5) | entry → loan (an E5 write-off) → nothing else. |
+| Asset writes (L6) | the asset advisory key (`AssetLock`, tag 0x4144 "AD") first, taken by the depreciation run, its undo, a core edit, dispose, restore and remove → then the asset row. No money lock is ever taken on this path, so it can't meet the document → accounts chain. |
 | Payroll post / reverse (L7) | posting row → its documents (by Id) → its E7 entries. |
 
 The checker ranks payroll 0, document 1, sponsorship 2, entry 3, loan 4 and accounts 5. Every Finance handler must take its locks in rising rank. `TransactionApproval.cs` must keep exactly the text order document → sponsorship → loan → entry → accounts. `--finance-root=<dir>` runs it on a copy (the positive control in `fin10` 0).

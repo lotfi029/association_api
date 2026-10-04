@@ -21,6 +21,13 @@ internal static class ReversalRules
 {
     public static async Task<Result> CheckAsync(FinanceDbContext db, IFundContext fundContext, FinancialTransaction original, CancellationToken ct)
     {
+        // R5: a purchase an asset is built on is reversed only after the asset is removed (DELETE /assets/{id}).
+        if (original.Type == TransactionType.Expense
+            && await db.FixedAssets.AsNoTracking().ApplyFundScope(fundContext).AnyAsync(a => a.IsActive && a.PurchaseTransactionId == original.Id, ct))
+        {
+            return Result.Failure(AssetErrors.PurchaseLinked);
+        }
+
         if (original.LoanId is Guid loanId)
         {
             var loan = await db.Loans.AsNoTracking().ApplyFundScope(fundContext)
