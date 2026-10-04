@@ -87,7 +87,7 @@ export default async function rv6(f) {
   });
 
   await s.proof(2, 'INV-F7: the batch trace pages its rows (header = every transaction), the batch header stays whole', async () => {
-    const product = await f.product('rv6-trace', { tracked: true });
+    const product = await f.product('RV6 تتبّع', { tracked: true });
     const batch = `RV6-${f.tag}`;
     await f.receipt(f.ids.main, [[product, 5, 10, batch, dayOffset(200)]]);
     await f.receipt(f.ids.main, [[product, 7, 10, batch, dayOffset(200)]]);
@@ -132,7 +132,7 @@ export default async function rv6(f) {
       ok(/, 0 missing$/.test(line), `0 missing: ${line.split(':')[0]}`);
     }
     ok(/Inventory: \d+ codes, 0 exempt/.test(out) && /Kitchen: \d+ codes, 0 exempt/.test(out), 'no parameterized Inventory/Kitchen code is left without an entry');
-    const product = await f.product('rv6-dup');
+    const product = await f.product('RV6 مكرر');
     await f.receipt(f.ids.main, [[product, 4, 10]]);
     const adj = (await api('POST', '/api/inventory/adjustments', admin, { warehouseId: f.ids.main, adjustmentDate: today(), reason: 'PhysicalCountDifference', reasonText: null })).id;
     await api('POST', `/api/inventory/adjustments/${adj}/items`, admin, { productId: product, batchId: null, countedQuantity: 3 });
@@ -170,7 +170,7 @@ export default async function rv6(f) {
     await expectError('POST', '/api/employees', admin, employeeBody({ jobTitleId: 2147480000 }), 404, 'JobTitle.NotFound');
     await expectError('POST', '/api/employees', admin, employeeBody({ contractTypeId: 2147480000 }), 404, 'ContractType.NotFound');
     await expectError('POST', '/api/employees', admin, employeeBody({ departmentId: crypto.randomUUID() }), 404, 'Department.NotFound');
-    const dept = await newDepartment(admin, 'rv6-inactive');
+    const dept = await newDepartment(admin, 'RV6 غير نشط');
     const keepBody = employeeBody({ departmentId: dept });
     const member = (await api('POST', '/api/employees', admin, keepBody, [201])).id;
     await api('PUT', `/api/departments/${dept}/active`, admin, { isActive: false }, [204, 409]);
@@ -181,7 +181,7 @@ export default async function rv6(f) {
       log('  an existing member of the inactive department can still be edited (the current value is kept)');
     } else {
       // A department with members may refuse deactivation (Department.HasMembers); prove Inactive on an empty one instead.
-      const empty = await newDepartment(admin, 'rv6-empty');
+      const empty = await newDepartment(admin, 'RV6 فارغ');
       await api('PUT', `/api/departments/${empty}/active`, admin, { isActive: false }, [204]);
       await expectError('POST', '/api/employees', admin, employeeBody({ departmentId: empty }), 409, 'Department.Inactive');
     }
@@ -214,7 +214,7 @@ export default async function rv6(f) {
   });
 
   await s.proof(9, 'HR-L3: a department manager must be an active employee', async () => {
-    const dept = await newDepartment(admin, 'rv6-manager');
+    const dept = await newDepartment(admin, 'RV6 مدير');
     const suspended = await newEmployee(admin, 'rv6-suspended', { departmentId: dept });
     await api('PUT', `/api/employees/${suspended.id}/status`, admin, { newStatus: 'Suspended', terminationDate: null }, [204]);
     await expectError('PUT', `/api/departments/${dept}/manager`, admin, { managerId: suspended.id }, 409, 'Department.ManagerNotActive');

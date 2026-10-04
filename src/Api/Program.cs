@@ -1,5 +1,6 @@
 using System.Reflection;
 using Api;
+using Api.Discovery;
 using BuildingBlocks.Web;
 using Microsoft.AspNetCore.Localization;
 using Scalar.AspNetCore;
@@ -83,6 +84,10 @@ foreach (IModule module in modules)
 {
     module.MapEndpoints(app);
 }
+
+// DA-2 / DA-3 (association_web design v2): the global search and the recent activity feed — the two reads that span
+// modules, each module contributing through its own permission- and scope-checked source.
+app.MapDiscoveryEndpoints();
 
 // Idempotent by contract (see IModule.SeedAsync) - safe to run on every startup, not just the
 // first.

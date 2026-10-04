@@ -1342,4 +1342,7 @@
   <data name="Production.InsufficientStock" xml:space="preserve">
     <value>الرصيد غير كافٍ للأصناف: {0}.</value>
   </data>
+  <data name="Search.QueryLength" xml:space="preserve">
+    <value>اكتب حرفين على الأقل للبحث (وحتى 100 حرف).</value>
+  </data>
 </root>

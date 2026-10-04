@@ -31,10 +31,10 @@ export default async function rv2(f) {
   f.tokens.admin = await adminToken(); // fresh: the fixture token is ~15 min old by now (helpers read it too)
   const { admin } = f.tokens;
   const hr = await userToken(admin, roleUser('HR'));
-  const nudgeDept = await newDepartment(admin, 'RV2 nudge');
+  const nudgeDept = await newDepartment(admin, 'RV2 تنبيه');
   const nudgeCode = sql1(`select "Code" from hr.departments where "Id"='${nudgeDept}'`);
   // Any committed command nudges the outbox (DomainEventDispatchDecorator); this one changes nothing.
-  const nudge = () => api('PUT', `/api/departments/${nudgeDept}`, admin, { code: nudgeCode, nameAr: `KPROOF-RV قسم RV2 nudge`, nameEn: null }, [204]);
+  const nudge = () => api('PUT', `/api/departments/${nudgeDept}`, admin, { code: nudgeCode, nameAr: `KPROOF-RV قسم RV2 تنبيه`, nameEn: null }, [204]);
   let poison;
 
   await s.proof(1, 'X-H1 an unresolvable outbox row is recorded as failed (attempts, error) and later events still deliver', async () => {
@@ -89,7 +89,7 @@ export default async function rv2(f) {
   }
 
   await s.proof(3, 'X-M3 switching the preferred supplier leaves an audit row for the cleared link', async () => {
-    const product = await f.product('RV2 preferred');
+    const product = await f.product('RV2 مفضّل');
     const link1 = (await api('POST', '/api/supplier-products', admin, { supplierId: f.ids.vendor, productId: product, supplierSku: null, lastKnownUnitValue: null, notes: 'KPROOF RV2' }, [201])).id;
     const link2 = (await api('POST', '/api/supplier-products', admin, { supplierId: f.ids.donor, productId: product, supplierSku: null, lastKnownUnitValue: null, notes: 'KPROOF RV2' }, [201])).id;
     await api('PUT', `/api/supplier-products/${link1}/preferred`, admin, undefined, [204]);

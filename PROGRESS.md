@@ -11186,3 +11186,105 @@ L6, L7, L8, L10; X-L4, X-L5, X-L6. All Confirmed in RV0. HR-L9 = X-M4 (RV2). X-L
 - Making paging mandatory, after the web adopts it.
 - X-L5's raw-SQL / navigation-read blind spots.
 - Self-service leave back-dating (HR-L4, open question 2).
+
+## DA — design-v2 reads: inventory documents, search, activity (run in the cloud on design-reads)
+
+For association_web design v2 (its `docs/DESIGN-V2-PLAN.md` §3, owner note N5). Reads only — no command, no entity, no
+migration. Mode **CLOUD**. Branch **`design-reads`** from `master` @ `3e8ae30`.
+
+### Coverage
+
+| Item | Result |
+|---|---|
+| **DA-1** `GET /api/inventory/documents` | `Inventory.Contracts/Documents/DocumentContracts.cs` (`InventoryDocumentRow`, `InventoryDocumentPage(Items, TotalCount, Page, Size, Types)`, `GetInventoryDocumentsQuery(type, status, warehouseId, kind, from, to, search, page, size ≤ 200)`); `Inventory.Application/Features/Documents/GetInventoryDocuments.cs` — the six kinds (receipt, distribution, transfer, adjustment, return, kitchen-issue) projected to one row shape and `Concat`-ed into one SQL `UNION ALL`, filtered (kind Main/Store/All — `Main` by default, status, warehouse, dates, number search), ordered newest first and **paged in SQL**; names resolved after the page. Each kind is included only when the caller may read its own list (`Inventory.Infrastructure/Access/InventoryDocumentKinds.CanRead` — the list routes' permissions, incl. `Kitchen.Store.View`), each under the same warehouse scope as that list (`ApplyWarehouseScope`; a transfer by either end). `Types` tells the client which kinds it got. Route: `RequireAnyPermission` over the six `.View` + `Kitchen.Store.View` (AMS0001; AMS0002 satisfied in the handler) |
+| **DA-2** `GET /api/search?q&take` | `BuildingBlocks/Discovery/GlobalSearch.cs` (`SearchHit(Id, LabelAr, DetailAr, Kind)`, `SearchGroup`, `IGlobalSearchSource`), one source per module registered in its `*Module.cs`: HR employees (`HR.Employees.View`, `ApplyScope` — org / managed departments / self); beneficiaries (`Inventory.Beneficiaries.View`); suppliers (the supplier lookup's own rule, name + type only); products (`Inventory.Products.View`) and inventory documents (each kind with `CanRead`, `ApplyWarehouseScope`); production orders / plans (`Kitchen.Production.View` / `.Plans.View`, `ApplyKitchenScope`); sponsorships / financial documents (`Finance.Sponsorships.View` / `.Transactions.View`, `ApplyFundScope`). `src/Api/Discovery/DiscoveryEndpoints.cs`: `q` 2..100 characters (else 400 `Search.QueryLength`, Arabic in `ErrorMessages.resx` + English twin), `take` clamped 1..5 per group, groups merged in a fixed order, empty groups dropped; ids and labels only |
+| **DA-3** `GET /api/activity?take` | `BuildingBlocks/Discovery/RecentActivity.cs` (`ActivityEntry(AtUtc, ActorEmployeeId, TextAr, Link)`, `IRecentActivitySource`): HR leave requests submitted / decided (`HR.Leaves.View`, `ApplyScope`); the stock ledger, one event per document (`Inventory.Transactions.View`, `ApplyWarehouseScope`); production-order status history (`Kitchen.Production.View`, `ApplyKitchenScope`); financial-document status history (`Finance.Transactions.View`, `ApplyFundScope`). The endpoint merges the sources, newest first, `take` 1..50, actor names through `IEmployeeDirectory`; each `Link` is a web v2 URL whose `?open=` opens the record. Status words are the existing label twins (`KitchenCsvLabels`, `FinanceEnumLabels`) |
+| Endpoints | `/api/search` and `/api/activity` are `RequireAuthorization()` only: every source applies its own permission **and** scope, so a caller with no readable source gets `{ groups: [] }` / `[]`, never another module's rows. Wired by `app.MapDiscoveryEndpoints()` in `Program.cs` |
+| Runner `da1` | `scripts/kproof/proofs/da1.mjs`, registered in `run.mjs` |
+
+### Proofs
+
+`da1` (fixture `MUOPOYT5`, inside the full run below): **7/7**.
+1. Admin, `kind=All`: `totalCount` = psql over all six tables; two pages of 3 without overlap, newest first; every warehouse name resolved in Arabic.
+2. Default `kind=Main`: count = psql Main-only; no kitchen-store document.
+3. Per-kind permission: the KitchenManager (Kitchen.Store.View, no Distributions/Returns.View) gets receipt, transfer, adjustment, kitchen-issue — never a distribution or a return (`type=distribution` → empty); HR (no inventory View) → 403.
+4. Warehouse scope: the Storekeeper's union = exactly the rows of each kind's own list (`kind=All`), each row one of them.
+5. Validation: `size=201`, unknown `type`, unknown `kind` → 400.
+6. Search: `q=K` → 400; HR finds employees and no documents / products / sponsorships; the Storekeeper no employees; a receipt number in its scope is found (`receipt`), one outside its receipts list is not; ≤ 5 per group; each hit has exactly `detailAr, id, kind, labelAr`; group labels Arabic.
+7. Activity: the Storekeeper's links are inventory only, HR's `/leaves` only, the FinanceManager's finance only; Arabic text; newest first.
+
+Full suite with `da1` (fixture `MUOPOYT5`, 23:03–23:14 UTC, on this branch's API): **185 / 185, 0 failed**.
+
+| Runner | Proofs | Passed | Failed |
+|---|---|---|---|
+| kw | 13 | 13 | 0 |
+| ds | 11 | 11 | 0 |
+| ks1 | 8 | 8 | 0 |
+| ks2 | 6 | 6 | 0 |
+| se1 | 5 | 5 | 0 |
+| se2 | 5 | 5 | 0 |
+| se3 | 4 | 4 | 0 |
+| fix1 | 9 | 9 | 0 |
+| fix2 | 5 | 5 | 0 |
+| fix4 | 5 | 5 | 0 |
+| fix5 | 7 | 7 | 0 |
+| fix6 | 8 | 8 | 0 |
+| fin1 | 7 | 7 | 0 |
+| fin2 | 10 | 10 | 0 |
+| fin3 | 12 | 12 | 0 |
+| fin4 | 7 | 7 | 0 |
+| fin5 | 12 | 12 | 0 |
+| fin6 | 9 | 9 | 0 |
+| fin7 | 9 | 9 | 0 |
+| fin8 | 9 | 9 | 0 |
+| fin9 | 9 | 9 | 0 |
+| wa | 3 | 3 | 0 |
+| csv1 | 5 | 5 | 0 |
+| da1 | 7 | 7 | 0 |
+| **total** | **185** | **185** | **0** |
+
+Run against this branch's API on :5280 (the container's one API, restarted from the `design-reads` worktree with the
+same environment, loops on), with no web proof running (the login rate limit). A first full run had 10 failures, all
+«AMS_API_LOG is not set to the running API's log file» (`fix6` 7–8, `fin4` 5, `fin5` 11, `fin7` 9, `fin8` 1–4, 6):
+the cloud helper sets `AMS_API_LOG` without exporting it; exported, the whole suite re-ran clean (the table).
+
+### Gates
+
+- `dotnet build Ams.Modular.slnx -warnaserror`: 0 warnings, 0 errors.
+- `dotnet format Ams.Modular.slnx --verify-no-changes --include <the 20 changed .cs>`: exit 0 (IDE style fixed with
+  `dotnet format` on those files; git stores LF).
+- `has-pending-model-changes`: "No changes have been made to the model since the last migration." for all 7 contexts. No migration.
+- Resx: one new code `Search.QueryLength`, in both `ErrorMessages.resx` and `ErrorMessages.en.resx`.
+- `fin_balance_check.sql`: 0 rows. `fin_sponsorship_check.sql`: 0 rows (after the full suite).
+- Secret gate (staged diff, counts only): AMS_SEED_ADMIN_PASSWORD 0, JwtSettings:Key 0, AMS_ADMIN_PASSWORD 0 (unset in the cloud).
+
+### Decisions taken
+
+- **Search / activity live in `src/Api/Discovery`**, not a module: they span modules, and each module contributes through
+  a BuildingBlocks interface, so no module reads another's data and every permission and scope check stays in the module
+  that owns the data.
+- **Scope = the kind's own list, not the kept-warehouse list**: a document kind is read under exactly its list
+  endpoint's `ApplyWarehouseScope` (proof 4 compares with the lists themselves); `/warehouses/mine` is narrower for a
+  Storekeeper and was not used as the reference.
+- **A kitchen issue has no Main/Store filter of its own list**, so under `kind=Main` the union keeps only issues from main
+  warehouses; `kind=All` equals the issues list.
+- **Search matches numbers and names only** (no free text in notes), up to 5 per group, the group order fixed
+  (employees, beneficiaries, suppliers, products, documents, sponsorships, then any other).
+- **Activity is derived from existing insert-only history** (leave stamps, the stock ledger, status-history tables) — no
+  new table; a leave's "submitted" and "decided" are two events.
+
+### Deferred to local
+
+- Nothing.
+
+### DA — merge of `master` (RV0–RV6) into design-reads (2026-10-03)
+
+`origin/master` (lotfi029/association_api#16, RV0–RV6) merged into `design-reads` (`f9e3f3d`). Conflicts were additive
+only: this file (RV0–RV6 kept, `## DA` after them), `run.mjs` (rv1–rv6 and da1 both registered), `ErrorMessages.resx` /
+`.en.resx` (RV's codes and `Search.QueryLength` both kept). The DA sources compile unchanged against RV's code.
+
+- `dotnet build Ams.Modular.slnx -warnaserror`: 0 warnings, 0 errors; `dotnet format --verify-no-changes` on the 20 DA
+  files: no finding besides the Linux working copy's line endings (git stores LF).
+- Full kproof on the merged branch (cloud, :5280, `AMS_API_LOG` exported): **240 / 240** — RV's rv1–rv6 (55) and da1 7/7
+  included.
+- `fin_balance_check.sql` 0 rows, `fin_sponsorship_check.sql` 0 rows; secret gate (diff since `4306c16`, counts only) 0.

@@ -33,13 +33,23 @@ export async function newDepartment(admin, label) {
   return (await api('POST', '/api/departments', admin, { code: `RV${tag}`.slice(0, 20), nameAr: `KPROOF-RV قسم ${label} ${tag}`, nameEn: null }, [201])).id;
 }
 
+/** The Arabic name each employee label carries: the label itself stays ASCII (it builds the e-mail and the English name),
+ * the Arabic name fields stay Arabic — the web's Arabic-only sweeps read them on every employee, leave and Home screen. */
+const EMPLOYEE_NAME_AR = {
+  target: 'مستهدف', sk: 'أمين مخزن', owner: 'مالك', colleague: 'زميل', manager: 'مدير', othermgr: 'مدير آخر',
+  m2victim: 'متأثر', stamp: 'ختم', kind: 'نوع', race: 'تزامن', rv2event: 'حدث', rv3op: 'مشغّل',
+  'rv6-events': 'أحداث', 'rv6-implied': 'ضمني', 'rv6-suspended': 'موقوف', 'rv6-active': 'نشط', 'rv6-leave': 'إجازة',
+  'rv6-nopass': 'بلا كلمة مرور',
+};
+
 /** A fresh employee; `departmentId` defaults to any active department. Returns { id, userName, email }. */
 export async function newEmployee(admin, label, { departmentId, email = true } = {}) {
+  const nameAr = EMPLOYEE_NAME_AR[label] ?? fail(`rvlib: no Arabic name for the employee label «${label}» (add it to EMPLOYEE_NAME_AR)`);
   const r = await employeeRefs(admin);
   const tag = tagOf();
   const mail = email ? `kproof.rv.${label}.${tag}@local`.toLowerCase() : null;
   const id = (await api('POST', '/api/employees', admin, {
-    firstNameAr: 'KPROOF-RV', lastNameAr: `${label} ${tag}`, firstNameEn: 'KPROOF-RV', lastNameEn: `${label} ${tag}`,
+    firstNameAr: 'KPROOF-RV', lastNameAr: `${nameAr} ${tag}`, firstNameEn: 'KPROOF-RV', lastNameEn: `${label} ${tag}`,
     nationalId: freshNationalId(), jobTitleId: r.jobTitle.id, departmentId: departmentId ?? r.department.id,
     contractTypeId: r.contractType.id, hireDate: '2026-01-01', notes: 'KPROOF RV', email: mail, phoneNumber: null,
     dateOfBirth: null, address: null,
