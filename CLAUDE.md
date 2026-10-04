@@ -3934,6 +3934,31 @@ Run on branch `finance-fix1`, one commit. Full proofs are in PROGRESS `## FINANC
 - **AMS0001 (X-L4):** `.AllowAnonymous()` on a `RouteGroupBuilder` is an error; `Map`, `MapFallback` and `MapHealthChecks` are checked; the `IEndpoint` containment is gone and `Api.csproj` carries the analyzer (the two health checks are explicitly `.AllowAnonymous()`). **AMS0002 (X-L5):** `DbContext.Set<T>()` on a watched type is matched like the `DbSet<T>` property. Still invisible: navigation reads from an unscoped root and raw SQL. Positive controls run for all three.
 - **The dev Postgres is bound to 127.0.0.1:5544** and reads `POSTGRES_PASSWORD` from the environment (the throwaway dev default as the fallback).
 
+## Finance rev. 2 (loans, simple entries, fixed assets, payroll)
+
+**Sources:**
+- specification: `docs/FINANCE-R2-PLAN.md` (D-R2-1…19), with its analysis `docs/FINANCE-R2-ANALYSIS.md` (the sheet formulas and the §3.2 table);
+- execution: the approved plan with the review revisions R1–R11 (`docs/FINANCE-R2-EXEC-REVIEW.md`), the owner answers A1–A3, and decisions D-1…D-20 (PROGRESS `## FINANCE R2-L0` onward).
+
+**Where it runs:** branch `finance-r2` from `origin/master` `c851b2b`, locally, one commit per step L0–L8, then a draft PR. The v1 rules D-FIN-1…24 and every Finance section above still apply.
+
+### L0 disagreements (plan vs. code, confirmed at L0)
+
+1. **No enum-range CHECK exists on any `fin` column** (R1): RV6 added them to HR only. L1 adds `CK_Funds_Kind` (1..4), `CK_TransactionCategories_AppliesTo` (0..3), `CK_TransactionCategories_Kind` (0..5), and one CHECK per new enum column.
+2. **`UX_Funds_SystemKind` filters `"Kind" IN (1, 2)`** (`FundConfigurations.cs:23`). The loan fund (Kind 4) widens it to `IN (1, 2, 4)`. A system fund can't be deactivated, so this is the "one active loan fund" rule.
+3. **"Restricted" is not a concept in code.** The loan fund is restricted by A2: Loan categories fit only the loan fund, and AnyFund categories still fit it. **Accepted risk (R10):** AnyFund expenses can be paid from the loan fund; the fund summary shows them on their own line, «مصروفات أخرى من صندوق القرض».
+4. **Category names are unique per `(Direction, NameAr)`**, not globally, so seeding goes by `Code`. «الرواتب والأجور» did not exist (repo and dev), so it is seeded new.
+5. **Reject, Cancel and reverse-create have no sponsorship hooks.** The only hooks are inside `TransactionApproval.ApproveAsync`, in two slots: before the account lock, and after `Approve`. The loan and settlement hooks use the same two slots. The loan-payout reject/cancel hooks are new.
+6. **`SponsorshipScheduleBuilder` has no clamp method.** The month-end clamp is `DateOnly.AddMonths` inside `StartOf` (= Excel EDATE), and `LoanScheduleBuilder` calls `StartOf`.
+7. **`ClearNeedsReview` had no caller and no endpoint.** The loan review endpoint is its first. Approval never looks at `NeedsReview`.
+8. **HR exposes no department list and no headcount, and a department has no kind or kitchen flag.** `IEmployeeDirectory` gains `GetDepartmentHeadcountsAsync`, implemented by its one implementer, `EmployeeDirectory` (R11). The kitchen fund is the payroll prefill default when the department name contains «مطبخ» (D-11).
+9. **The settings reader has no decimal or date accessor, and `Setting` refuses a blank value.** A null `OpeningBalancesUntil` is stored as `(none)` (D-2).
+10. **The Finance role seeder lives in `Hr.Infrastructure`** (`FinanceRoleSeeder.cs`), and the V2 step goes there.
+11. **`fin9.mjs` already exists** (FIN-FIX-1). The new runners are fin10–fin14, and the v1 re-run is fin1–fin9 + rv5 + csv1.
+12. **Finance had no lock-order check.** The finance rule block is added to `scripts/kproof/check-readiness-lock.mjs`.
+13. **The plan's "grace 5 → 0 changes loans 1/5/8" is wrong.** At 2026-10-04 only loan 3 flips to متأخر, and loan 8's late count goes 3→4.
+14. **The clock can't be fixed for the LoanMath proof.** JWT issuing uses the same `TimeProvider`. The proof uses an independent JS mirror (`scripts/kproof/proofs/loanmath.mjs`), checked against the literal §3.2 table.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

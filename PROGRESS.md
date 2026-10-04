@@ -11302,3 +11302,87 @@ PNG; production maps neither the docs nor static files, so nothing new is served
 - `dotnet build src/Api -warnaserror`: 0 warnings, 0 errors (AMS analyzers included); `dotnet format --verify-no-changes`
   on `Program.cs`: no finding besides the Linux working copy's line endings.
 - Full kproof against this build: **240 / 240**. Secret gate 0.
+
+## FINANCE R2-L0 — research, no code (run locally on finance-r2)
+
+Specification: `docs/FINANCE-R2-PLAN.md` (D-R2-1…19). The execution plan was approved with the review's R1–R11
+(`docs/FINANCE-R2-EXEC-REVIEW.md`) and the owner's planning answers A1–A3.
+
+- **Branch:** `finance-r2` from `origin/master` `c851b2b`. lotfi029/association_api#16 (api-review-fixes) is merged at
+  `0d210f0`; local master was 7 commits behind. Upstream is unset, so a bare `git push` can never reach `master`.
+- **Stash:** the working tree's trailing-space edit in `Finance.Domain/Categories/TransactionCategory.cs` is stashed
+  (`stash@{0}` «pre-finance-r2 whitespace»), not dropped.
+- **Baseline dump:** `docs/finance-baseline/R2-L1-pre.dump` (9,160,000 bytes, git-ignored).
+- **Dev before:**
+  - `fin`: 15 tables, 8 sequences; catalog 184.
+  - roles: Admin 184, FinanceManager 23, Accountant 17, KitchenManager 45, InventoryManager 78, Cook 25, Storekeeper 39,
+    HR 27, Manager 7, Employee 3.
+
+### Owner answers (planning session, 2026-10-04)
+
+| # | Answer |
+|---|---|
+| A1 | Payroll post takes one account per fund: `{ accounts: [{fundId, accountId}] }`. A fund without one, or an account outside its fund → 409 `Payroll.AccountFundMismatch`, listing the funds. |
+| A2 | Loan categories fit only the loan fund. AnyFund categories still fit it (the v1 rule is unchanged). Accepted risk (R10). |
+| A3 | The write-off entry always needs a different approver. Concurrent-loan approval and every other entry follow `Finance.RequireDifferentApprover`. |
+
+### L0 table — plan fact → confirmed / corrected
+
+| Plan fact | Status | Code | Correction |
+|---|---|---|---|
+| API-review-fixes merged | ✔ | `0d210f0` Merge PR #16 | branch from `origin/master` `c851b2b` |
+| `FundKind` | corrected | `Finance.Domain/Enums/FundKind.cs:4-9`: General 1, Kitchen 2, Other 3 | add `Loan = 4` |
+| unique Loan fund | corrected | `FundConfigurations.cs:23`: `UX_Funds_SystemKind`, filter `"Kind" IN (1, 2)` | widen the filter to `IN (1, 2, 4)` |
+| "restricted" fund | corrected | No such concept; the only hit is a doc comment at `ReportContracts.cs:46` | the category fit (A2) + the loan-fund account rules |
+| `CategoryAppliesTo` | corrected | `Enums/CategoryAppliesTo.cs:4-9`: AnyFund 0, General 1, Kitchen 2 | add `Loan = 3`; `CategoryRules.AppliesToFor` (`FinanceLookups.cs:97`) maps Loan; `Fits` (:104-105) unchanged |
+| category–fund match | ✔ | `TransactionRules.cs:98` → `Finance.CategoryMismatch` (`TransactionErrors.cs:45`); also `SponsorshipCommands.cs:109` and `FinanceLookups.cs:78` | reused |
+| reserved categories | ✔ | `TransactionRules.cs:35-40` and :103-106; the allowance is passed at `TransactionWorkflow.cs:69` and `UpdateTransaction.cs:75` | add: Kind 1/2/5 → 409 `Finance.SystemCategory`, unless the document carries `LoanId`, `SettlesEntryId` or `PayrollPostingId` |
+| category name unique | corrected | `AccountAndCategoryConfigurations.cs:52-60`: Code is unique; the name is unique per `(Direction, NameAr)` | seed by Code |
+| «الرواتب والأجور» exists | corrected (no) | 0 hits in the repo; 0 of the 39 dev categories; seeded set at `FinanceSeeder.cs:30-47` (7 rows) | seeded as new. A non-system Expense row with the exact name would be adopted (`AdoptAsSystem`). |
+| sponsorship hook on approve | ✔ | `TransactionApproval.cs:90-115` (lock + plan) and :178-188 (apply / unallocate) | the loan and settlement hooks go in the same two slots |
+| reject / cancel / reverse hooks | corrected (none exist) | `TransactionWorkflow.cs:121-142` and :156-192; `ReverseTransaction.cs:35-73`; the only caller of `Unallocate` is `TransactionApproval.cs:186` | new loan-payout hooks in Reject and Cancel; checks at reverse-create (D-8, R5) |
+| `SponsorshipScheduleBuilder` clamp | corrected | No clamp method. The clamp is `DateOnly.AddMonths` inside `StartOf` (`Finance.Domain/Sponsorships/SponsorshipScheduleBuilder.cs:36-43`, Month case at :40). The class is `internal static`. | `LoanScheduleBuilder` calls `StartOf(P, Month, 1, k)`, which is Excel EDATE |
+| `NeedsReview` | ✔ / gap | `FinancialTransaction.cs:77-78`; `FlagNeedsReview` :441-459; `ClearNeedsReview` :461-465 has no caller and no endpoint; approval ignores the flag | the loan review endpoint is its first caller |
+| HR departments + headcount | corrected (missing) | `Hr.Contracts/IEmployeeDirectory.cs:29-54` has neither; `Hr.Domain/Department.cs:18-35` has no kind or kitchen flag | add `IEmployeeDirectory.GetDepartmentHeadcountsAsync` |
+| **R11** implementers | ✔ | Exactly one: `Hr.Infrastructure/EmployeeDirectory.cs:17` (grep `: IEmployeeDirectory` over `src`; there is no `tests/`) | implemented there; no default interface method needed |
+| settings store | ✔ / extend | `Finance.Domain/Settings/Setting.cs:22-36` refuses a blank value; keys `FinanceSettingKeys.cs:8-23`; reader `FinanceSettingsReader.cs:11-29` (no decimal, no date); validation switch `FinanceSettingFeatures.cs:53-67`; endpoints `FinanceLookupAndSettingEndpoints.cs:67-75` | add `GetDecimalAsync`, `GetDateAsync` and 4 keys; a null date is stored as `(none)` |
+| attachments | ✔ | `TransactionAttachment.cs:27-166` | entries reuse `AttachmentRules` and `IFileStorage` |
+| permissions / catalog | ✔ | `FinancePermissionSource.cs:11` = 23; `FinancePermissions.cs:10-74`; catalog 184 | → 39 / 200 |
+| role seeder | corrected (location) | `Hr.Infrastructure/Seeding/FinanceRoleSeeder.cs:20-58` (marker `Seed.FinanceRolesV1` in `hr.settings`), called from `HrModule.cs:127`; role names in `Hr.Contracts/FinanceRoleNames.cs:6-10` | the V2 step goes there; renamed or deleted roles are skipped |
+| AMS0002 | ✔ | `src/Ams.Analyzers/ScopeAnalyzer.cs:106-117` (Finance at :117), gates :131-142. 0 name collisions for the 9 new types. Finance pragmas: 5 (`TransactionRules.cs:181`, `VendorReceiptHandlers.cs:32,108`, `MoneyLedgerEngine.cs:41,56`) | add the 9 names |
+| fund scope | ✔ | `IFundContext.cs:8-17`; `FundScopeExtensions.cs:22-42` (6 overloads); `FundScopeGuard.cs:13` (404) | the join overloads call `ApplyFundScope` inside, so no pragma is needed |
+| kproof runners | corrected | `run.mjs:15-45`. **`fin9.mjs` already exists** (FIN-FIX-1). | the new runners are fin10–fin14; the v1 re-run is fin1–fin9 + rv5 + csv1 |
+| users | corrected | `seed-users.mjs` is cloud-only; local users come from `finlib.mjs ensureUser` (:119-143); `users.json` :86-107 | add `kproof.loansofficer` |
+| lock-order check | corrected | Only `scripts/kproof/check-readiness-lock.mjs` exists (Kitchen; proof `fix6 0`). Its header's "run.mjs calls it first" (:10) is stale. Finance has none. | a finance block is added to that script |
+| `\dt fin.*` | ✔ | 15 tables, 8 sequences (`InitialFin.cs:988-991`); `DocumentNumbering.cs:13-30` | → 30 / 12 |
+| count asserts | corrected | `fin1.mjs:9,17,19,29-46`; `fix5.mjs:128-139`; `scripts/cloud-verify.sh:17-22`; `scripts/cloud-fresh-check.sh:6,55` | updated at L1 |
+| clock | see L4 | `OrganizationCalendar.cs:19`; only `TryAddSingleton(TimeProvider.System)`; JWT uses the same clock (`JwtProvider.cs:28`) | not fixed. The proof uses a JS mirror (`loanmath.mjs`) anchored to the §3.2 table. |
+| FINANCE-TABLES / ERD | corrected (absent) | only `KITCHEN-TABLES.md` / `KITCHEN-ERD.md` exist | created at L8 |
+| grace 5 → 0 changes loans 1/5/8 | **corrected** | Recomputed: only loan 3 flips (V 10→11, W 1); loan 8's W goes 3→4; loans 1 and 5 are unchanged | L4 proves loan 3 and loan 8 |
+| global search / activity | note | `Finance.Infrastructure/Discovery/FinanceDiscoverySources.cs` covers sponsorships and documents | not extended (D-18) |
+
+### R1 — every CHECK on `fin` today (`pg_constraint`, contype `c`)
+
+**None of them is an enum-range CHECK.** RV6 added enum CHECKs to HR (`ck_leave_requests_kind`/`status`) but never to `fin`.
+The 18 CHECKs, defined in `Finance.Infrastructure/Configurations/*Configurations.cs` (migration `InitialFin`):
+
+| Table | CHECKs |
+|---|---|
+| `SponsorSettings` | `CK_SponsorSettings_GraceDays` |
+| `FinancialAccounts` | `CK_FinancialAccounts_Balance`, `_BankFields`, `_OpeningBalance` |
+| `Sponsorships` | `CK_Sponsorships_Amount`, `_Dates`, `_IntervalCount` |
+| `SponsorshipInstallments` | `CK_SponsorshipInstallments_Expected`, `_Paid` |
+| `CashCountLines` | `CK_CashCountLines_Count`, `_Denomination` |
+| `FinancialTransactions` | `CK_FinancialTransactions_Amount`, `_Kitchen`, `_Shape`, `_ToFund` |
+| `MoneyLedger` | `CK_MoneyLedger_Amount`, `_Document` |
+| `SponsorshipAllocations` | `CK_SponsorshipAllocations_Amount` |
+
+So nothing blocks Kind 4 or AppliesTo 3 at seed time. R1 is therefore applied as **new** CHECKs:
+- `CK_Funds_Kind` (1..4);
+- `CK_TransactionCategories_AppliesTo` (0..3);
+- `CK_TransactionCategories_Kind` (0..5);
+- one CHECK per new enum column.
+
+### Gates
+
+Docs only. Baseline `dotnet build -warnaserror`: 0 errors. No migration, no API change.
