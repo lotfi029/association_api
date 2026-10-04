@@ -109,7 +109,7 @@ internal sealed class FinanceReportEndpoints : IEndpoint
             .RequirePermission(FinancePermissions.Dashboard.View);
     }
 
-    private static async Task<IResult> Respond<T>(
+    internal static async Task<IResult> Respond<T>(
         ICurrentUser user, string? format, Func<bool, Task<Result<T>>> run, Func<T, string> csv, Func<T, string> fileName,
         Action<T>? onJson = null)
     {

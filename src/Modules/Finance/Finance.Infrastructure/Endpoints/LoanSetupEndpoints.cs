@@ -152,6 +152,10 @@ internal sealed class LoanSetupEndpoints : IEndpoint
                 .Match(list => ListResults.Ok(list, http), r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Loans.View);
 
+        g.MapGet("/{id:guid}", async (Guid id, IQueryHandler<GetBorrowerQuery, BorrowerDetail> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetBorrowerQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Loans.View);
+
         g.MapPost("/", async (BorrowerRequest request, ICommandHandler<CreateBorrowerCommand, Guid> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new CreateBorrowerCommand(
                 request.FullName, request.NationalId, request.Phone, request.CenterId, request.VillageId, request.BeneficiaryId, request.Notes), ct))

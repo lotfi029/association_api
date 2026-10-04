@@ -11633,3 +11633,89 @@ Docs only. Baseline `dotnet build -warnaserror`: 0 errors. No migration, no API 
 - **D-28 (lock ranks):** in `TransactionApproval` a document carries at most one of sponsorship, loan and settled entry (`CK_FinancialTransactions_OneLink`), so its order "loan → entry" and the entry approval's "entry → loan" never meet on one document. The checker gives the entry rank 3 and the loan rank 4 for every other handler; `TransactionApproval` is checked against its own fixed order.
 - **D-29:** cancelling a loan cancels its pending payout document directly (`FinancialTransaction.Cancel`, with its status history). It is not a call to the v1 `/transactions/{id}/cancel` route: the loans officer holds `Loans.Manage`, not `Transactions.Cancel`, and the plan puts the cancel under `Loans.Manage`.
 - **D-30:** `LoanLedger.CancelPayout` hard-deletes the installment rows of a reversed payout (plan §3.1: "the installments are deleted (no money ever touched them)") — a recorded BR-007 exception, like a Draft receipt line.
+
+## FINANCE R2-L4 — collections, reads, dashboard (run locally on finance-r2)
+
+### Built
+
+- **Collections** (`Features/Loans/LoanCollectionRules.cs`):
+  - `LoanCollectionRules.PreviewAsync` — one check path, used by the preview, the create and the review, in the sheet's order:
+    1. the loan is Active (`Loan.NotActive`; payout not approved yet → `Loan.NotPaidOut`);
+    2. the date is required and not in the future;
+    3. amount ≤ remaining − pending collections (`Loan.Overpaid`, the remaining as `Error.Args`);
+    4. the account is in the loan fund (at create);
+    5. |amount − installment| > 0.50 → a warning.
+  - `RecordLoanCollectionHandler`:
+    - creates the Income through `LoanDocuments.CreateAsync` (`LOAN-REPAY`, `LoanId`, PendingApproval);
+    - flags NeedsReview «المبلغ يختلف عن القسط» on a differing amount.
+  - `ReviewLoanCollectionHandler` — the first caller of `ClearNeedsReview` (Loans.Approve; `Loan.NotCollection` on a non-collection document).
+  - Contacts: `AddLoanContactHandler` writes the insert-only `ContactLog`; `GetLoanContactsHandler` reads it.
+- **Reads** (`LoanReads.cs`): `LoanReadModel.LoadAsync` is **3 queries for any number of loans**:
+  1. the loans + names;
+  2. the installments;
+  3. this month's collections.
+
+  `LoanMath.Compute` gives every figure. It serves `GetLoans` (search / status / center / village / project / product filters, optional paging, CSV), `GetLoan` (the detail and the statement: schedule with states, payments in collection order with their check and coverage, contacts) and `GetBorrower` (loans included; no loan → «بدون تمويل»).
+- **Dashboard and fund summary** (`LoanDashboard.cs`):
+  - `GET /loans/dashboard?centerId&villageId` — overall figures over the paid-out loans (D-31), this month's figures and the status counts;
+  - `GET /loans/fund-summary?from&to` — opening, donations (`LOAN-DONATIONS`), collections, payouts, «مصروفات أخرى من صندوق القرض» (R10), closing, grants (Σ discount of the loans paid out in the range);
+  - `LoanBalances.OutstandingAsync` — what borrowers owe, also used in L5.
+- **Endpoints** (`LoanEndpoints.cs`):
+  - `GET /api/finance/loans` (+ `format=csv`, `Reports.Export`), `/{id}`, `/{id}/statement`, `/dashboard`, `/fund-summary`, `/{id}/contacts` — Loans.View;
+  - `GET /{id}/collections/preview`, `POST /{id}/collections`, `POST /{id}/contacts` — Loans.Collect;
+  - `POST /collections/{transactionId}/review` — Loans.Approve;
+  - `GET /api/finance/borrowers/{id}` — Loans.View.
+
+  `LoanCsv` uses `CsvFormat` + `FinanceEnumLabels`. `FinanceReportEndpoints.Respond` became `internal`, so the loan and entry registers share its export check.
+- **Scripts:**
+  - `proofs/loanmath.mjs` — an independent JS mirror of §3.1: EDATE clamp, DATEDIF "m", Q by amount;
+  - `proofs/fin11.mjs` — 12 proofs. `KPROOF_FORCE_R4_CLONE=1` forces the R4 fixture path.
+
+### Proofs (`fin11`, 12/12 PASS; also re-run with `KPROOF_FORCE_R4_CLONE=1`, 12/12)
+
+**§3.2 table** (proof 1): today 2026-10-05 Cairo, g = 5. API = JS mirror = the literal table, every cell:
+
+| # | N | O (collected) | S (remaining) | T | Q | V | W | X | Y | Z | status |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 10800 | 3600 | 7200 | 4 | 6 | 2 | 3 | 2700 | 0 | 2026-08-15 | Late |
+| 2 | 10800 | 7200 | 3600 | 8 | 8 | 0 | 1 | 900 | 0 | 2026-10-10 | Regular |
+| 3 | 19000 | 9500 | 9500 | 10 | 10 | 0 | 1 | 950 | 0 | 2026-10-01 | Regular |
+| 4 | 10000 | 10000 | 0 | 12 | 12 | 0 | 0 | 0 | 0 | — | Paid |
+| 5 | 10800 | 1800 | 9000 | 2 | 4 | 2 | 3 | 2700 | 0 | 2026-08-05 | Late |
+| 6 | 19000 | 0 | 19000 | 0 | 0 | 0 | 1 | 950 | 0 | 2026-10-25 | Regular |
+| 7 | 10000 | 0 | 10000 | 0 | 0 | 0 | 0 | 0 | 0 | 2026-11-15 | NotStarted |
+| 8 | 10800 | 5400 | 5400 | 6 | 9 | 3 | 4 | 3600 | 0 | 2026-07-01 | Late |
+| 9 | 10800 | 7200 | 3600 | 8 | 7 | 0 | 0 | 0 | 900 | 2026-11-20 | Regular |
+| 10 | 19000 | 4750 | 14250 | 5 | 5 | 0 | 1 | 950 | 0 | 2026-10-10 | Regular |
+
+| # | Exit item | Result (quoted) |
+|---|---|---|
+| 8 | grace 5 → 0 | `loan 3: V 10→11, W 0→1, Regular→Late; loan 5: V 4→5, W 2→3, Late→Late; loan 8: V 9→10, W 3→4, Late→Late` — exactly the mirror's prediction; then restored to 5. (The plan text's "loans 1/5/8" was corrected at L0: only loan 3 changes status.) |
+| 9 | dashboard `?centerId=<إبشواي>` | `{"borrowers":4,"funding":56000,"netDue":51400,"collected":16200,"remaining":35200,"collectionRate":0.3152}`, statuses `{"Late":2,"Regular":2}`; **14 commands per call** (auth/session baseline included), unchanged over 3 calls |
+| 11 | **R9** fund summary (the §3.2 account, 2025-09-01 → today) | `opening 0, donations 300000, collections 49450, payouts 140000, other 0, closing 209450`; psql Σ `MoneyLedger` of the account ≤ 2026-10-05 = **209450**; grants fund-wide 20400, **this run's delta 9000** |
+| 2 | 1,200 on a 900 installment | preview `scheduled 900, next 5, «يغطي القسط 5 كاملًا و 300 من القسط 6», left 7, after 6000, AmountDiffers`; created NeedsReview «المبلغ يختلف عن القسط»; the review clears it |
+| 3 | amount > remaining | `409 Loan.Overpaid «زيادة عن عدد الأقساط — المتبقي على المستفيد 7200.00 فقط»` |
+| 4 | pending 900 + 9,000 on T = 9,500 | `409 Loan.Overpaid «… المتبقي على المستفيد 8600.00 فقط»` (the pending one counted) |
+| 5 | **R4** concurrent approvals | normal run: the creates raced (`201, 201`); approvals → `409 Loan.Overpaid` and `200` (detail «… 4800.00 فقط»). Forced run: `the creates serialised → R4 fixture: cloned pending collection … (test-only, psql)` → again exactly one 200 and one 409. Both runs: balance + loan checks 0 rows, `40P01` in the API log 0 |
+| 6 | reverse a collection on a Paid loan | status 4 (Active), collected 6000; installments `1-6:900.00 7:600.00 8-12:0.00` |
+| 7 | reverse the payout with live collections | reverse-create `409 Loan.HasCollections «للقرض تحصيلات قائمة — اعكسها أولًا قبل عكس الصرف.»`; a reversal created earlier → approval `409 Loan.HasCollections`, stays PendingApproval |
+| 10 | loans officer | without FundAccess `GET /loans/{id}` → 404; with it → 200; `POST /transactions/{id}/approve` → 403 |
+| 12 | statement & borrower | schedule 20, payments 11 in collection order with their check, contacts 1; PUT on an Active loan → `409 Loan.InvalidTransition`; borrower with no loan «بدون تمويل»; CSV export 200 |
+
+**v1 re-run:** **110/110** — fin1 7, fin2 10, fin3 12, fin4 7, fin5 12, fin6 9, fin7 9, fin8 9, fin9 9, rv5 5, csv1 5, fin10 16.
+
+### Gates
+
+- build 0/0;
+- format exit 0;
+- pending ×7 clean;
+- `fin_balance_check` 0 rows, `fin_loan_check` 0 rows;
+- resx: Finance 113 codes, 1 exempt (`Loan.Overpaid`, parameterized via `Args`), 0 missing;
+- secret grep 0;
+- test projects 0.
+
+### Decisions taken (L4)
+
+- **D-31:** the dashboard's overall KPIs (borrowers, funding, net due, collected, remaining, rate) count paid-out loans only (Active / Paid / WrittenOff). A Draft or PayoutPending loan has no money with the borrower yet; counting it would make the collection rate fall the moment a loan is registered. This matches the prototype's figures (4 borrowers / 16,200 for إبشواي).
+- **D-32:** the R4 race is attempted first with genuinely concurrent creates (the create check is the unlocked FR-17-style warning, D-17); the psql clone runs only if they serialise. Both paths were run in this session.
+- **D-33:** `GET /loans/{id}/statement` returns the same `LoanDetail` as `GET /loans/{id}` (one read model); the web prints the statement from it.

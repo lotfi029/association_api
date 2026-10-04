@@ -152,15 +152,25 @@ internal sealed class GetBorrowersHandler(FinanceDbContext db, IFundContext fund
     public async Task<Result<IReadOnlyList<BorrowerItem>>> HandleAsync(GetBorrowersQuery query, CancellationToken ct = default)
     {
         string? pattern = LikePattern.Contains(query.Search);
-        IQueryable<Loan> loans = db.Loans.AsNoTracking().ApplyFundScope(fundContext);
-        IQueryable<BorrowerItem> rows = db.Borrowers.AsNoTracking()
+        IQueryable<Borrower> borrowers = db.Borrowers
             .Where(b => query.IncludeInactive || b.IsActive)
             .Where(b => query.CenterId == null || b.CenterId == query.CenterId)
             .Where(b => query.VillageId == null || b.VillageId == query.VillageId)
             .Where(b => pattern == null
                 || EF.Functions.ILike(b.FullName, pattern, LikePattern.EscapeChar)
                 || EF.Functions.ILike(b.NationalId, pattern, LikePattern.EscapeChar)
-                || b.Phone != null && EF.Functions.ILike(b.Phone, pattern, LikePattern.EscapeChar))
+                || b.Phone != null && EF.Functions.ILike(b.Phone, pattern, LikePattern.EscapeChar));
+        return Result.Success<IReadOnlyList<BorrowerItem>>(await BorrowerReads.Query(db, fundContext, borrowers).ToPagedListAsync(query.Page, query.PageSize, ct));
+    }
+}
+
+/// <summary>A borrower row with its names and its loan counts (over the loans in the caller's funds).</summary>
+internal static class BorrowerReads
+{
+    public static IQueryable<BorrowerItem> Query(FinanceDbContext db, IFundContext fundContext, IQueryable<Borrower> borrowers)
+    {
+        IQueryable<Loan> loans = db.Loans.AsNoTracking().ApplyFundScope(fundContext);
+        return borrowers.AsNoTracking()
             .Join(db.LoanCenters, b => b.CenterId, c => c.Id, (b, c) => new { b, Center = c.NameAr })
             .Join(db.LoanVillages, x => x.b.VillageId, v => v.Id, (x, v) => new { x.b, x.Center, Village = v.NameAr })
             .OrderBy(x => x.b.FullName).ThenBy(x => x.b.Id)
@@ -169,8 +179,6 @@ internal sealed class GetBorrowersHandler(FinanceDbContext db, IFundContext fund
                 x.b.Notes, x.b.IsActive,
                 loans.Count(l => l.BorrowerId == x.b.Id),
                 loans.Count(l => l.BorrowerId == x.b.Id && (l.Status == LoanStatus.Active || l.Status == LoanStatus.PayoutPending))));
-
-        return Result.Success<IReadOnlyList<BorrowerItem>>(await rows.ToPagedListAsync(query.Page, query.PageSize, ct));
     }
 }
 
