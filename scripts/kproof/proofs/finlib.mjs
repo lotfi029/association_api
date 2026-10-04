@@ -145,6 +145,7 @@ export async function ensureUser(admin, userName) {
 export const FUND = {
   general: () => sql1(`select "Id" from fin."Funds" where "Kind" = 1`),
   kitchen: () => sql1(`select "Id" from fin."Funds" where "Kind" = 2`),
+  loan: () => sql1(`select "Id" from fin."Funds" where "Kind" = 4`),
 };
 
 /**

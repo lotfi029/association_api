@@ -1,7 +1,10 @@
 using BuildingBlocks;
 using Finance.Domain.Accounts;
 using Finance.Domain.Categories;
+using Finance.Domain.Entries;
 using Finance.Domain.Funds;
+using Finance.Domain.Loans;
+using Finance.Domain.Payroll;
 using Finance.Domain.Reconciliations;
 using Finance.Domain.Sponsorships;
 using Finance.Domain.Transactions;
@@ -43,6 +46,12 @@ internal sealed class FinancialTransactionConfiguration : IEntityTypeConfigurati
             t.HasCheckConstraint(
                 "CK_FinancialTransactions_ToFund",
                 "\"Type\" IN (3, 5) OR (\"ToFundId\" IS NULL AND NOT \"IsInterFund\")");
+
+            // Rev. 2: a document belongs to at most one of a sponsorship, a loan or a settled entry, so the approval's
+            // lock branches (plan §6) are exclusive.
+            t.HasCheckConstraint(
+                "CK_FinancialTransactions_OneLink",
+                "num_nonnulls(\"SponsorshipId\", \"LoanId\", \"SettlesEntryId\") <= 1");
         });
         builder.ConfigureEntityConventions();
 
@@ -72,6 +81,9 @@ internal sealed class FinancialTransactionConfiguration : IEntityTypeConfigurati
         builder.HasOne<Fund>().WithMany().HasForeignKey(t => t.ToFundId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<TransactionCategory>().WithMany().HasForeignKey(t => t.CategoryId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Sponsorship>().WithMany().HasForeignKey(t => t.SponsorshipId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<Loan>().WithMany().HasForeignKey(t => t.LoanId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<SimpleEntry>().WithMany().HasForeignKey(t => t.SettlesEntryId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<PayrollPosting>().WithMany().HasForeignKey(t => t.PayrollPostingId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Reconciliation>().WithMany().HasForeignKey(t => t.ReconciliationId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<FinancialTransaction>().WithMany().HasForeignKey(t => t.ReversesTransactionId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<FinancialTransaction>().WithMany().HasForeignKey(t => t.ReversedByTransactionId).OnDelete(DeleteBehavior.Restrict);

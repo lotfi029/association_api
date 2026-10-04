@@ -26,6 +26,21 @@ internal static class FinanceSettingsReader
         return EnumInput.TryParseDefined(raw, out TEnum value) ? value : fallback;
     }
 
+    public static async Task<decimal> GetDecimalAsync(FinanceDbContext db, string key, decimal fallback, CancellationToken ct)
+    {
+        string? raw = await Raw(db, key, ct);
+        return raw is not null && decimal.TryParse(raw, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal value) ? value : fallback;
+    }
+
+    /// <summary>A <c>yyyy-MM-dd</c> date, or null for the "(none)" sentinel (or anything unparseable).</summary>
+    public static async Task<DateOnly?> GetDateAsync(FinanceDbContext db, string key, CancellationToken ct)
+    {
+        string? raw = await Raw(db, key, ct);
+        return raw is not null && DateOnly.TryParseExact(raw, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly value)
+            ? value
+            : null;
+    }
+
     public static async Task<string> GetStringAsync(FinanceDbContext db, string key, string fallback, CancellationToken ct) =>
         await Raw(db, key, ct) ?? fallback;
 

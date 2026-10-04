@@ -1,5 +1,5 @@
 // FINANCE F1 (docs/FINANCE-EXEC-PLAN.md §6): the fin schema, the permissions and the roles. Every proof tries what the rule
-// forbids and reads the database back: the catalog and role counts, 15 tables and 8 sequences, the insert-only ledger and
+// forbids and reads the database back: the catalog and role counts, 30 tables and 12 sequences (Finance rev. 2), the insert-only ledger and
 // status trail (UPDATE / DELETE / TRUNCATE each raise), the no-overdraft CHECK, zero cross-schema foreign keys, the
 // idempotent seed (Arabic round-trip, L1) and the finance users' logins (L2). Nothing here writes a lasting row: the
 // immutability proofs run inside a transaction that is rolled back.
@@ -12,38 +12,41 @@ export default async function fin1(f) {
   const s = suite('fin1');
   const admin = f.tokens.admin;
 
-  await s.proof(1, 'Catalog 184: 23 Finance permissions, every non-View implied by its View, AllFunds the only dangerous one', async () => {
+  await s.proof(1, 'Catalog 200: 39 Finance permissions (rev. 2 +16), every non-View implied by its View, 4 dangerous', async () => {
     const catalog = await api('GET', '/api/permissions/catalog', admin);
-    eq(catalog.length, 184, 'catalog');
+    eq(catalog.length, 200, 'catalog');
     const fin = catalog.filter((p) => p.module === 'Finance');
-    eq(fin.length, 23, 'Finance permissions');
+    eq(fin.length, 39, 'Finance permissions');
     for (const p of fin) {
       const view = `Finance.${p.entity}.View`;
       if (p.action === 'View') eq(p.impliedBy, null, `${p.permission} impliedBy`);
       else eq(p.impliedBy, view, `${p.permission} impliedBy`);
     }
-    eq(fin.filter((p) => p.isDangerous).map((p) => p.permission).join(','), 'Finance.Funds.AllFunds', 'dangerous');
+    eq(fin.filter((p) => p.isDangerous).map((p) => p.permission).sort().join(','),
+      'Finance.Assets.Depreciate,Finance.Entries.Free,Finance.Funds.AllFunds,Finance.Loans.WriteOff', 'dangerous');
     log(`fin1 1: catalog ${catalog.length}, Finance ${fin.length}`);
   });
 
-  await s.proof(2, 'Role claims: Admin 184, FinanceManager 23, Accountant 17; every other role unchanged', async () => {
+  await s.proof(2, 'Role claims: Admin 200, FinanceManager 39, Accountant 25, LoansOfficer 3; every other role unchanged', async () => {
     const roles = Object.fromEntries(sql(`select r."Name", count(c."Id") from hr."AspNetRoles" r left join hr."AspNetRoleClaims" c on c."RoleId" = r."Id" group by 1`)
       .split('\n').map((l) => l.split(' | ')));
     log(`fin1 2: ${JSON.stringify(roles)}`);
-    for (const [role, n] of Object.entries({ Admin: 184, FinanceManager: 23, Accountant: 17, ...OTHER_ROLES })) eq(Number(roles[role]), n, `${role} claims`);
+    for (const [role, n] of Object.entries({ Admin: 200, FinanceManager: 39, Accountant: 25, LoansOfficer: 3, ...OTHER_ROLES })) eq(Number(roles[role]), n, `${role} claims`);
     const accountant = sql(`select c."ClaimValue" from hr."AspNetRoleClaims" c join hr."AspNetRoles" r on r."Id" = c."RoleId" where r."Name" = 'Accountant' order by 1`).split('\n');
     for (const forbidden of ['Finance.Transactions.Approve', 'Finance.Reconciliation.Approve', 'Finance.Accounts.Manage', 'Finance.Funds.Manage', 'Finance.Funds.AssignAccess', 'Finance.Categories.Manage']) {
       ok(!accountant.includes(forbidden), `Accountant must not hold ${forbidden}`);
     }
     ok(accountant.includes('Finance.Funds.AllFunds'), 'Accountant holds AllFunds');
-    eq(sql1(`select count(*) from hr."AspNetRoleClaims" c join hr."AspNetRoles" r on r."Id" = c."RoleId" where c."ClaimValue" like 'Finance.%' and r."Name" not in ('Admin', 'FinanceManager', 'Accountant')`), '0', 'no Finance claim on another role');
-    eq(sql1(`select count(*) from hr.settings where "Key" = 'Seed.FinanceRolesV1'`), '1', 'marker');
+    eq(sql1(`select count(*) from hr."AspNetRoleClaims" c join hr."AspNetRoles" r on r."Id" = c."RoleId" where c."ClaimValue" like 'Finance.%' and r."Name" not in ('Admin', 'FinanceManager', 'Accountant', 'LoansOfficer')`), '0', 'no Finance claim on another role');
+    eq(sql1(`select count(*) from hr.settings where "Key" in ('Seed.FinanceRolesV1', 'Seed.FinanceRolesV2')`), '2', 'markers');
+    const officer = sql(`select c."ClaimValue" from hr."AspNetRoleClaims" c join hr."AspNetRoles" r on r."Id" = c."RoleId" where r."Name" = 'LoansOfficer' order by 1`).split('\n');
+    eq(officer.join(','), 'Finance.Loans.Collect,Finance.Loans.Manage,Finance.Loans.View', 'LoansOfficer claims');
   });
 
-  await s.proof(3, 'Schema: 15 fin tables, 8 document sequences', async () => {
-    eq(sql1(`select count(*) from pg_tables where schemaname = 'fin'`), '15', 'fin tables');
+  await s.proof(3, 'Schema: 30 fin tables, 12 document sequences (rev. 2: +15 tables, ln/stl/fa/prl)', async () => {
+    eq(sql1(`select count(*) from pg_tables where schemaname = 'fin'`), '30', 'fin tables');
     const seqs = sql(`select sequence_name from information_schema.sequences where sequence_schema = 'fin' order by 1`);
-    eq(seqs.split('\n').join(','), 'adj_number_seq,exp_number_seq,fac_number_seq,inc_number_seq,rec_number_seq,rev_number_seq,spn_number_seq,trf_number_seq', 'sequences');
+    eq(seqs.split('\n').join(','), 'adj_number_seq,exp_number_seq,fa_number_seq,fac_number_seq,inc_number_seq,ln_number_seq,prl_number_seq,rec_number_seq,rev_number_seq,spn_number_seq,stl_number_seq,trf_number_seq', 'sequences');
   });
 
   await s.proof(4, 'Insert-only ledger and status trail: UPDATE, DELETE and TRUNCATE each raise; Balance -1 fails the CHECK (all rolled back)', async () => {
@@ -100,13 +103,22 @@ ROLLBACK;
     log(`fin1 5: fin foreign keys (all inside fin): ${sql1(`select count(*) from pg_constraint c join pg_class t on t.oid = c.conrelid join pg_namespace n on n.oid = t.relnamespace where c.contype = 'f' and n.nspname = 'fin'`)}`);
   });
 
-  await s.proof(6, 'Seed: two system funds (Arabic round-trip), 5 system + 2 starter categories, 6 settings (RequireDifferentApprover=false, grace 7, Reject)', async () => {
-    eq(sql(`select "Code" || ' ' || "NameAr" || ' ' || "IsSystem" from fin."Funds" where "IsSystem" order by "Kind"`), 'GEN صندوق الخير العام true\nKIT صندوق المطبخ true', 'system funds');
-    eq(sql1(`select count(*) from fin."TransactionCategories" where "IsSystem"`), '5', 'system categories');
-    eq(sql1(`select string_agg("Code", ',' order by "Code") from fin."TransactionCategories" where "IsSystem"`),
-      'KITCHEN-PURCH,RECON-IN,RECON-OUT,SPONSOR,STORE-PURCH', 'system category codes');
+  await s.proof(6, 'Seed: three system funds (rev. 2 loan fund; Arabic round-trip), 15 system + 2 starter categories, 7 asset categories, 10 settings', async () => {
+    eq(sql(`select "Code" || ' ' || "NameAr" || ' ' || "IsSystem" from fin."Funds" where "IsSystem" order by "Kind"`),
+      'GEN صندوق الخير العام true\nKIT صندوق المطبخ true\nLOAN صندوق القرض الحسن true', 'system funds');
+    eq(sql1(`select count(*) from fin."TransactionCategories" where "IsSystem"`), '15', 'system categories');
+    eq(sql1(`select string_agg("Code" || ':' || "Kind", ',' order by "Code") from fin."TransactionCategories" where "IsSystem"`),
+      'ASSET-PURCH:3,ASSET-SALE:0,KITCHEN-PURCH:0,LOAN-DONATIONS:0,LOAN-PAYOUT:1,LOAN-REPAY:2,PAYROLL:4,PAYROLL-INS:4,RECON-IN:0,RECON-OUT:0,SETTLE-COLLECT:5,SETTLE-PAY:5,SPONSOR:0,STORE-PURCH:0,WRITE-OFF:0',
+      'system category codes and kinds');
+    eq(sql1(`select "NameAr" from fin."TransactionCategories" where "Code" = 'PAYROLL'`), 'الرواتب والأجور', 'payroll category (Arabic round-trip)');
+    eq(sql1(`select string_agg("NameAr" || ' ' || "DefaultLifeYears", ',' order by "NameAr") from fin."AssetCategories" where "NameAr" in ('أجهزة كمبيوتر','أراضٍ','مبانٍ')`),
+      'أجهزة كمبيوتر 3,أراضٍ 0,مبانٍ 20', 'asset categories (ar_eg_icu order)');
     const settings = Object.fromEntries(sql(`select "Key", "Value" from fin."Settings"`).split('\n').map((l) => l.split(' | ')));
-    eq(Object.keys(settings).length, 6, 'settings');
+    eq(Object.keys(settings).length, 10, 'settings');
+    eq(settings['Finance.Loans.LateGraceDays'], '5', 'loan grace');
+    eq(settings['Finance.Loans.DaysToExecution'], '0', 'days to execution');
+    eq(settings['Finance.Assets.MinValue'], '5000', 'asset min value');
+    eq(settings['Finance.Entries.OpeningBalancesUntil'], '(none)', 'opening balances until');
     eq(settings['Finance.RequireDifferentApprover'], 'false', 'O3 default');
     eq(settings['Finance.SponsorshipGraceDays'], '7', 'grace');
     eq(settings['Finance.SponsorshipOverpaymentPolicy'], 'Reject', 'overpayment');

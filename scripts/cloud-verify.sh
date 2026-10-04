@@ -14,15 +14,15 @@ source "$(dirname "${BASH_SOURCE[0]}")/cloud-common.sh"
 cd "$REPO_ROOT"
 require_secret_vars
 
-EXPECTED_CATALOG=184
+EXPECTED_CATALOG=200
 declare -A EXPECTED_CLAIMS=(
-  [Admin]=184 [Storekeeper]=39 [InventoryManager]=78 [KitchenManager]=45
+  [Admin]=200 [Storekeeper]=39 [InventoryManager]=78 [KitchenManager]=45
   [Cook]=25 [HR]=27 [Manager]=7 [Employee]=3
-  [FinanceManager]=23 [Accountant]=17
+  [FinanceManager]=39 [Accountant]=25 [LoansOfficer]=3
 )
 EXPECTED_KIT_TABLES=31
 EXPECTED_INV_TABLES=28
-EXPECTED_FIN_TABLES=15
+EXPECTED_FIN_TABLES=30
 
 for pass in 1 2; do
   log "=== pass $pass: cloud-setup.sh"

@@ -58,6 +58,10 @@ internal sealed class UpdateFinanceSettingHandler(FinanceDbContext db, ICurrentU
             FinanceSettingKeys.SponsorshipOverpaymentPolicy => EnumInput.TryParseDefined(command.Value, out OverpaymentPolicy policy) ? policy.ToString() : null,
             FinanceSettingKeys.CashDenominations => Denominations(command.Value),
             FinanceSettingKeys.AttachmentAllowedExtensions => Extensions(command.Value),
+            FinanceSettingKeys.LoansDaysToExecution => Int(command.Value, 0, 365),
+            FinanceSettingKeys.LoansLateGraceDays => Int(command.Value, 0, 365),
+            FinanceSettingKeys.AssetsMinValue => Money(command.Value),
+            FinanceSettingKeys.EntriesOpeningBalancesUntil => OptionalDate(command.Value),
             _ => null,
         };
 
@@ -75,6 +79,20 @@ internal sealed class UpdateFinanceSettingHandler(FinanceDbContext db, ICurrentU
         int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) && n >= min && n <= max
             ? n.ToString(CultureInfo.InvariantCulture)
             : null;
+
+    /// <summary>Rev. 2: a non-negative amount, at most 2 decimals, up to 100,000,000.</summary>
+    private static string? Money(string raw) =>
+        decimal.TryParse(raw, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal d) && d >= 0 && d <= 100_000_000 && d == Math.Round(d, 2)
+            ? d.ToString("0.##", CultureInfo.InvariantCulture)
+            : null;
+
+    /// <summary>Rev. 2 (D-2): "(none)" or a <c>yyyy-MM-dd</c> date.</summary>
+    private static string? OptionalDate(string raw) =>
+        raw.Trim() == FinanceSettingKeys.NoDate
+            ? FinanceSettingKeys.NoDate
+            : DateOnly.TryParseExact(raw.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly d)
+                ? d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+                : null;
 
     /// <summary>1-20 distinct positive denominations, at most 2 decimals, largest first.</summary>
     private static string? Denominations(string raw)

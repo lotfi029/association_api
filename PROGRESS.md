@@ -11386,3 +11386,95 @@ So nothing blocks Kind 4 or AppliesTo 3 at seed time. R1 is therefore applied as
 ### Gates
 
 Docs only. Baseline `dotnet build -warnaserror`: 0 errors. No migration, no API change.
+
+## FINANCE R2-L1 — schema, seed, permissions, roles (run locally on finance-r2)
+
+**Built:**
+- **Domain** (all `internal`):
+  - `Finance.Domain/Loans/` — `LoanCenter`, `LoanVillage`, `LoanProject`, `LoanProduct`, `Borrower`, `Loan`, `LoanInstallment`, `LoanAllocation`, the pure `LoanMath` / `LoanScheduleBuilder`;
+  - `Contacts/ContactLog`; `Entries/SimpleEntry`; `Assets/` (`AssetCategory`, `FixedAsset`, `AssetDepreciation`); `Payroll/` (`PayrollPosting`, `PayrollPostingLine`);
+  - 13 new enums; `FundKind.Loan = 4`; `CategoryAppliesTo.Loan = 3`.
+- **Changes to existing types:**
+  - `TransactionCategory`: `+ Kind`, `AdoptAsSystem`, 10 system codes.
+  - `FinancialTransaction`: `+ LoanId`, `SettlesEntryId`, `PayrollPostingId` — factory parameters appended, optional; a reversal copies `LoanId`/`SettlesEntryId`.
+- **Configuration:** `LoanConfigurations.cs` and `EntryAssetPayrollConfigurations.cs`; the Funds, TransactionCategories and FinancialTransactions configurations were edited.
+- **Migration `FinanceR2`** (the only one):
+  - 15 tables and 3 columns;
+  - R1 CHECKs: `CK_Funds_Kind` 1..4, `CK_TransactionCategories_AppliesTo` 0..3, `_Kind` 0..5, plus a range CHECK for every new enum column;
+  - `CK_FinancialTransactions_OneLink` = `num_nonnulls(SponsorshipId, LoanId, SettlesEntryId) <= 1`;
+  - `UX_Funds_SystemKind` widened to `IN (1, 2, 4)`;
+  - the partial unique indexes;
+  - the `ContactLog` row + truncate triggers + `REVOKE` (D-3);
+  - sequences `ln`, `stl`, `fa`, `prl` (commented "not gapless").
+- **Seeder:**
+  - the loan fund `LOAN` «صندوق القرض الحسن»;
+  - 10 categories, seeded by code. An exact-name non-system category would be adopted; none existed on dev.
+  - 7 asset categories;
+  - 4 settings: `Finance.Loans.DaysToExecution` 0, `Finance.Loans.LateGraceDays` 5, `Finance.Assets.MinValue` 5000, `Finance.Entries.OpeningBalancesUntil` `(none)`.
+- **Settings code:** `FinanceSettingsReader` gains `GetDecimalAsync`/`GetDateAsync`, and the update switch validates the 4 new keys.
+- **Permissions:** 16 new (`ExpectedCount` 39). Dangerous: `Loans.WriteOff`, `Entries.Free`, `Assets.Depreciate`.
+- **Roles:** `FinanceRoleSeeder` V2 (marker `Seed.FinanceRolesV2`, renamed or deleted roles skipped). `FinanceRoleNames.LoansOfficer`.
+- **AMS0002:** +9 type names. `ApplyFundScope` gets overloads for the 9 sets; the join overloads call the parent's gate, so they need no pragma.
+- **Scripts:**
+  - `fin1`/`fix5`/`cloud-verify.sh`/`cloud-fresh-check.sh`: counts updated;
+  - `users.json` + `kproof.loansofficer`;
+  - `finlib.FUND.loan()`.
+
+### Proofs (quoted)
+
+- **Dev migrate:**
+  - `Applying migration '20261004204640_FinanceR2'. Done.`
+  - `\dt fin.*` = **30**;
+  - sequences: `adj,exp,fa,fac,inc,ln,prl,rec,rev,spn,stl,trf` (12).
+- **The scripted SQL** (`migrations script F3LiveReversalIndex FinanceR2`) has 15 `CREATE TABLE`s and no `xmin` column — the provider skips it, as found in INV-FIX-5/F1.
+- **CHECK and unique violations** — attempted in one psql transaction, each in its own sub-block, then `ROLLBACK`; afterwards `Loans` 0 rows and `LoanCenters` 0 rows:
+
+  | Attempt | Result |
+  |---|---|
+  | collected > net | `new row for relation "Loans" violates check constraint "CK_Loans_Balance"` |
+  | national ID 123 | `new row for relation "Borrowers" violates check constraint "CK_Borrowers_NationalId"` |
+  | 2nd live payroll for the same month | `duplicate key value violates unique constraint "UX_PayrollPostings_Month_Live"` |
+  | 2nd Loan-kind fund | `duplicate key value violates unique constraint "UX_Funds_SystemKind"` |
+  | category Kind 6 | `new row for relation "TransactionCategories" violates check constraint "CK_TransactionCategories_Kind"` |
+  | ContactLog UPDATE | `fin.ContactLog is insert-only; UPDATE, DELETE and TRUNCATE are not permitted.` |
+
+- **Cross-schema FKs touching `fin`:** `0` (the `pg_constraint` / `pg_namespace` query).
+- **AMS0002 positive control:**
+  - a temporary `TmpControl.CountLoansAsync` reading `db.Loans` with no gate gave `error AMS0002: Method 'CountLoansAsync' reads DbSet<Loan>, but no reachable call to a scope gate …`;
+  - removed → `0 Error(s)`.
+- **Dev after restart:**
+  - catalog via the API = **200** (Finance **39**); dangerous = `Finance.Assets.Depreciate,Finance.Entries.Free,Finance.Funds.AllFunds,Finance.Loans.WriteOff`;
+  - roles: Accountant=25, Admin=200, Cook=25, Employee=3, FinanceManager=39, HR=27, InventoryManager=78, KitchenManager=45, **LoansOfficer=3**, Manager=7, Storekeeper=39;
+  - markers `Seed.FinanceRolesV1,Seed.FinanceRolesV2`.
+  - **Second boot changes 0 rows:** a snapshot of role-claim count + `max(xmin)` over hr.settings, fin.Settings, Funds, TransactionCategories, AssetCategories and AspNetRoles was identical before and after a restart (`roleclaims|491` …).
+- **Fresh** (`ams_modular_finr2_fresh`):
+  - the 7 idempotent scripts (`migrations script --idempotent`, applied in `SchemaOrder` with psql `ON_ERROR_STOP`) were all ok;
+  - second API on :5281: `fin` tables **30**; roles identical to dev (LoansOfficer=3, FinanceManager=39, Accountant=25, Admin=200);
+  - catalog via the API **200** (Finance 39) — the fresh admin's forced password change used an in-memory throwaway (scratch DB);
+  - second boot: 0 rows changed. The fresh API was stopped.
+- **kproof:** `fin1` 7/7 (the counts, the LoansOfficer claims, 30 tables / 12 sequences, the seed: 3 system funds, 15 system categories with kinds, asset categories, 10 settings) and `fix5` 7/7.
+
+### Gates
+
+| Gate | Result |
+|---|---|
+| `dotnet build -warnaserror` | 0 warnings, 0 errors (with the dev API stopped — a running API locks the DLLs) |
+| `dotnet format --verify-no-changes` | exit 0 |
+| `has-pending-model-changes` | "No changes" for all 7 contexts |
+| `fin_balance_check.sql` | 0 rows |
+| `check-resx` | Finance 85 codes, 0 missing |
+| secret grep | 0 |
+| test projects | 0 |
+
+### Decisions taken (L1)
+
+- **D-2:** `OpeningBalancesUntil` "null" is stored as `(none)`.
+- **D-3:** `ContactLog` gets triggers as well as the `REVOKE`.
+- **D-21 (new):** «إعفاءات وديون معدومة» (`WRITE-OFF`) is a system category used by entries only, and is reserved on cash documents from L3 on (`Finance.CategoryReserved`), because the plan says "used by entries only".
+- **D-22 (new):** `SimpleEntry` carries two columns not in the plan's table 10:
+  - `SourceEntryId` — the OwedToUs entry an E5 forgives;
+  - `Reason` — E5/E6 need a reason (§3.4).
+
+  Both are additive.
+- **D-23 (new):** the plan's "unique active name" on centers and projects is a partial unique index (`WHERE "IsActive"`). Product, asset-category and borrower national-ID uniqueness is full (plan: "Unique name", "UK").
+- **R7:** no account column on `PayrollPostings` or `PayrollPostingLines`; the net-pay documents hold the account.

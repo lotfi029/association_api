@@ -3,12 +3,13 @@ using Finance.Contracts;
 
 namespace Finance.Infrastructure.Access;
 
-/// <summary>Declares the 23 Finance permissions (plan §4), <c>Module: "Finance"</c> throughout. Every non-View action is
-/// <c>ImpliedBy</c> its group's View; <see cref="FinancePermissions.Funds.AllFunds"/> is <c>IsDangerous</c>. The catalog
-/// goes from 161 to 184.</summary>
+/// <summary>Declares the 39 Finance permissions (plan §4 + rev. 2 §4), <c>Module: "Finance"</c> throughout. Every non-View
+/// action is <c>ImpliedBy</c> its group's View. Dangerous: <see cref="FinancePermissions.Funds.AllFunds"/>, and rev. 2's
+/// <see cref="FinancePermissions.Loans.WriteOff"/>, <see cref="FinancePermissions.Entries.Free"/>,
+/// <see cref="FinancePermissions.Assets.Depreciate"/>. The catalog goes from 184 to 200.</summary>
 internal sealed class FinancePermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 23;
+    public int ExpectedCount => 39;
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -42,6 +43,26 @@ internal sealed class FinancePermissionSource : IPermissionSource
         Def(FinancePermissions.Reports.Export, "Reports", "Export", "تصدير التقارير المالية", "Export finance reports", impliedBy: FinancePermissions.Reports.View),
 
         Def(FinancePermissions.Dashboard.View, "Dashboard", "View", "عرض لوحة المالية", "View the finance dashboard"),
+
+        Def(FinancePermissions.Loans.View, "Loans", "View", "عرض القروض الحسنة", "View interest-free loans"),
+        Def(FinancePermissions.Loans.Manage, "Loans", "Manage", "تسجيل القروض والمستفيدين وطلب الصرف", "Register loans and borrowers, request payouts", impliedBy: FinancePermissions.Loans.View),
+        Def(FinancePermissions.Loans.Collect, "Loans", "Collect", "تحصيل الأقساط وسجل التواصل", "Collect installments and log contacts", impliedBy: FinancePermissions.Loans.View),
+        Def(FinancePermissions.Loans.Approve, "Loans", "Approve", "اعتماد القروض المتزامنة ومراجعة التحصيلات", "Approve concurrent loans and review collections", impliedBy: FinancePermissions.Loans.View),
+        Def(FinancePermissions.Loans.WriteOff, "Loans", "WriteOff", "طلب إعفاء من المتبقي", "Request a write-off of the remaining balance", isDangerous: true, impliedBy: FinancePermissions.Loans.View),
+        Def(FinancePermissions.Loans.Setup, "Loans", "Setup", "إعدادات القروض وأنواع التمويل", "Loan settings and funding types", impliedBy: FinancePermissions.Loans.View),
+
+        Def(FinancePermissions.Entries.View, "Entries", "View", "عرض التسويات البسيطة", "View simple entries"),
+        Def(FinancePermissions.Entries.Create, "Entries", "Create", "تسجيل تسوية بسيطة", "Record a simple entry", impliedBy: FinancePermissions.Entries.View),
+        Def(FinancePermissions.Entries.Approve, "Entries", "Approve", "اعتماد التسويات", "Approve simple entries", impliedBy: FinancePermissions.Entries.View),
+        Def(FinancePermissions.Entries.Free, "Entries", "Free", "الإعفاء والتسوية الحرة", "Forgive and free entries", isDangerous: true, impliedBy: FinancePermissions.Entries.View),
+
+        Def(FinancePermissions.Assets.View, "Assets", "View", "عرض الأصول الثابتة", "View fixed assets"),
+        Def(FinancePermissions.Assets.Manage, "Assets", "Manage", "إدارة الأصول الثابتة", "Manage fixed assets", impliedBy: FinancePermissions.Assets.View),
+        Def(FinancePermissions.Assets.Dispose, "Assets", "Dispose", "استبعاد أصل", "Dispose of an asset", impliedBy: FinancePermissions.Assets.View),
+        Def(FinancePermissions.Assets.Depreciate, "Assets", "Depreciate", "تشغيل نقص القيمة الشهري", "Run monthly depreciation", isDangerous: true, impliedBy: FinancePermissions.Assets.View),
+
+        Def(FinancePermissions.Payroll.View, "Payroll", "View", "عرض ترحيل الرواتب", "View payroll postings"),
+        Def(FinancePermissions.Payroll.Post, "Payroll", "Post", "ترحيل الرواتب", "Post payroll", impliedBy: FinancePermissions.Payroll.View),
     ];
 
     private static PermissionDefinition Def(

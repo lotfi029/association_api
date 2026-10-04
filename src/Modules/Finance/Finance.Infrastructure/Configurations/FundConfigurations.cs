@@ -9,7 +9,7 @@ internal sealed class FundConfiguration : IEntityTypeConfiguration<Fund>
 {
     public void Configure(EntityTypeBuilder<Fund> builder)
     {
-        builder.ToTable("Funds");
+        builder.ToTable("Funds", t => t.HasCheckConstraint("CK_Funds_Kind", "\"Kind\" BETWEEN 1 AND 4"));
         builder.ConfigureEntityConventions();
 
         builder.Property(f => f.Code).HasMaxLength(20).IsRequired();
@@ -19,8 +19,9 @@ internal sealed class FundConfiguration : IEntityTypeConfiguration<Fund>
         builder.Property(f => f.Notes).HasMaxLength(500);
         builder.Property(f => f.Kind).HasConversion<byte>();
 
-        // D-FIN-7: one General and one Kitchen fund, ever (both system, never deactivated); any number of Other.
-        builder.HasIndex(f => f.Kind, "UX_Funds_SystemKind").IsUnique().HasFilter("\"Kind\" IN (1, 2)");
+        // D-FIN-7: one General, one Kitchen and (rev. 2, D-R2-8) one Loan fund, ever (all system, never deactivated);
+        // any number of Other.
+        builder.HasIndex(f => f.Kind, "UX_Funds_SystemKind").IsUnique().HasFilter("\"Kind\" IN (1, 2, 4)");
 
         builder.Property<uint>("xmin").IsRowVersion();
     }
