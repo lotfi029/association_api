@@ -43,8 +43,11 @@ WebApplication app = builder.Build();
 
 if (app.Environment.IsDevelopment())
 {
+    // The API docs carry the association's logo (رواد) as their favicon: wwwroot holds favicon.ico / favicon.png, the
+    // same files as the web client's (association_web public/), served only here, alongside the docs themselves.
+    app.UseStaticFiles();
     app.MapOpenApi();
-    app.MapScalarApiReference();
+    app.MapScalarApiReference(options => options.WithFavicon("/favicon.png"));
 }
 
 // RV2 (X-M4): first, so the rate limiter and logging see the real client IP - but only for a request

@@ -11288,3 +11288,17 @@ only: this file (RV0–RV6 kept, `## DA` after them), `run.mjs` (rv1–rv6 and d
 - Full kproof on the merged branch (cloud, :5280, `AMS_API_LOG` exported): **240 / 240** — RV's rv1–rv6 (55) and da1 7/7
   included.
 - `fin_balance_check.sql` 0 rows, `fin_sponsorship_check.sql` 0 rows; secret gate (diff since `4306c16`, counts only) 0.
+
+## Brand — the رواد logo as the API docs' favicon (2026-10-04)
+
+The owner asked for the association's logo (رواد) as the favicon of the API docs too (the web client carries it since
+lotfi029/association_web#7). `src/Api/wwwroot/` holds `favicon.ico` (16/32/48) and `favicon.png` (192) — the same files
+as association_web `public/favicon.ico` and `public/brand/icon-192.png`. In Development only (where the docs are mapped),
+`app.UseStaticFiles()` serves them and `MapScalarApiReference(o => o.WithFavicon("/favicon.png"))` points Scalar at the
+PNG; production maps neither the docs nor static files, so nothing new is served there.
+
+- Live on :5280 (cloud): `/favicon.png` 200 `image/png`, `/favicon.ico` 200 `image/x-icon`, the Scalar page references
+  `/favicon.png`, `/openapi/v1.json` 200.
+- `dotnet build src/Api -warnaserror`: 0 warnings, 0 errors (AMS analyzers included); `dotnet format --verify-no-changes`
+  on `Program.cs`: no finding besides the Linux working copy's line endings.
+- Full kproof against this build: **240 / 240**. Secret gate 0.
