@@ -1417,4 +1417,49 @@
   <data name="Loan.NotCollection" xml:space="preserve">
     <value>The document is not a loan collection.</value>
   </data>
+  <data name="Entry.NotFound" xml:space="preserve">
+    <value>The entry was not found.</value>
+  </data>
+  <data name="Entry.NotEditable" xml:space="preserve">
+    <value>Only a Draft entry can be changed.</value>
+  </data>
+  <data name="Entry.InvalidTransition" xml:space="preserve">
+    <value>The entry is not in a status that allows this action.</value>
+  </data>
+  <data name="Entry.SelfApproval" xml:space="preserve">
+    <value>The person who created the entry cannot approve it.</value>
+  </data>
+  <data name="Entry.OpeningClosed" xml:space="preserve">
+    <value>Opening balances are closed for this date.</value>
+  </data>
+  <data name="Entry.OverSettled" xml:space="preserve">
+    <value>The amount is more than what is still open on the entry.</value>
+  </data>
+  <data name="Entry.HasSettlements" xml:space="preserve">
+    <value>The entry has settlements; reverse them first.</value>
+  </data>
+  <data name="Entry.InvalidPlaces" xml:space="preserve">
+    <value>These places cannot be used together for this template.</value>
+  </data>
+  <data name="Entry.CategoryMismatch" xml:space="preserve">
+    <value>The category does not fit the place, the direction or the fund.</value>
+  </data>
+  <data name="Entry.RetypeExceedsOriginal" xml:space="preserve">
+    <value>The amount is more than what is left of the original document to retype.</value>
+  </data>
+  <data name="Entry.AttachmentRequired" xml:space="preserve">
+    <value>This entry needs an attachment before it is submitted.</value>
+  </data>
+  <data name="Entry.NotPermitted" xml:space="preserve">
+    <value>You do not hold permission for this kind of entry.</value>
+  </data>
+  <data name="Entry.RelatedInvalid" xml:space="preserve">
+    <value>The document to retype must be an approved income or expense.</value>
+  </data>
+  <data name="Entry.SourceInvalid" xml:space="preserve">
+    <value>The amount to forgive must come from an approved amount owed to us.</value>
+  </data>
+  <data name="Entry.SettlementInvalid" xml:space="preserve">
+    <value>The document cannot settle this entry.</value>
+  </data>
 </root>

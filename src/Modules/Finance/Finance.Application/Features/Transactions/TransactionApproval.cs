@@ -1,4 +1,5 @@
 using BuildingBlocks;
+using Finance.Application.Features.Entries;
 using Finance.Application.Features.Loans;
 using Finance.Application.Features.Sponsorships;
 using Finance.Contracts;
@@ -143,6 +144,28 @@ internal static class TransactionApproval
             loanPlan = checkedLoan.Value;
         }
 
+        // Rev. 2 (§3.4 Settlement): a settling document, or the reversal of one, locks its entry here - after the document
+        // (and the loan branch, exclusive), before the accounts - and re-checks what is still open.
+        Guid? settledEntryId = doc.Type is TransactionType.Income or TransactionType.Expense ? doc.SettlesEntryId
+            : doc.Type == TransactionType.Reversal ? original?.SettlesEntryId
+            : null;
+        Domain.Entries.SimpleEntry? settled = null;
+        if (settledEntryId is Guid sid2)
+        {
+            await EntryLock.LockAsync(db, [sid2], ct);
+            settled = await db.SimpleEntries.ApplyFundScope(fundContext).FirstOrDefaultAsync(e => e.Id == sid2, ct);
+            if (settled is null)
+            {
+                return Result.Failure<FinancialTransaction>(TransactionErrors.NotFound);
+            }
+
+            if (doc.Type != TransactionType.Reversal
+                && (settled.Status != Domain.Enums.EntryStatus.Approved || settled.OpenAmount is not decimal open || doc.Amount > open))
+            {
+                return Result.Failure<FinancialTransaction>(EntryErrors.OverSettled);
+            }
+        }
+
         IReadOnlyList<Posting> postings = TransactionPostings.For(doc, original);
         Guid[] accountIds = [.. postings.Select(p => p.AccountId).Distinct()];
         await MoneyLedgerEngine.LockAccountsAsync(db, accountIds, ct);
@@ -213,6 +236,18 @@ internal static class TransactionApproval
             else if (original is not null)
             {
                 SponsorshipLedger.Unallocate(sponsorship, original.Id, doc.Id, nowUtc);
+            }
+        }
+
+        if (settled is not null)
+        {
+            if (doc.Type == TransactionType.Reversal)
+            {
+                settled.Unsettle(doc.Amount);
+            }
+            else
+            {
+                settled.Settle(doc.Amount);
             }
         }
 

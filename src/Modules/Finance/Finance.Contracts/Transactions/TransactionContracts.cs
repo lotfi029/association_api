@@ -45,11 +45,13 @@ public sealed record GetApprovalsQuery(int Page, int PageSize) : IQuery<Transact
 
 public sealed record CreateIncomeCommand(
     DateOnly Date, decimal Amount, Guid AccountId, Guid CategoryId, string? PaymentMethod, Guid? SourceSupplierId, string? SourceText,
-    string? Reference, string? Notes, Guid? KitchenId, Guid? SeasonId) : ICommand<Guid>;
+    string? Reference, string? Notes, Guid? KitchenId, Guid? SeasonId, Guid? SettlesEntryId = null) : ICommand<Guid>;
 
+/// <summary>Rev. 2: with <c>SettlesEntryId</c> the expense pays an approved WeOwe entry - its category is forced to «سداد
+/// مستحقات» and its payee to the entry's party (<see cref="CategoryId"/> is then ignored).</summary>
 public sealed record CreateExpenseCommand(
     DateOnly Date, decimal Amount, Guid AccountId, Guid CategoryId, string? PaymentMethod, Guid? PayeeSupplierId, Guid? PayeeBeneficiaryId,
-    string? PayeeText, string? Reference, string? Notes, Guid? KitchenId, Guid? SeasonId, Guid? ProductionOrderId) : ICommand<Guid>;
+    string? PayeeText, string? Reference, string? Notes, Guid? KitchenId, Guid? SeasonId, Guid? ProductionOrderId, Guid? SettlesEntryId = null) : ICommand<Guid>;
 
 public sealed record CreateTransferCommand(
     DateOnly Date, decimal Amount, Guid FromAccountId, Guid ToAccountId, string? PaymentMethod, string? Reference, string? Notes) : ICommand<Guid>;

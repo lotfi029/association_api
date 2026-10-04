@@ -78,8 +78,9 @@ internal sealed class UpdateTransactionHandler(
                         return checkd;
                     }
 
-                    // A sponsorship payment keeps its sponsorship's fund and category (F5).
-                    if (doc.SponsorshipId is not null && (checkd.Value!.FundId != doc.FundId || command.CategoryId != doc.CategoryId))
+                    // A sponsorship payment keeps its sponsorship's fund and category (F5); rev. 2: a settlement keeps its entry's fund
+                    // and its settlement category.
+                    if ((doc.SponsorshipId is not null || doc.SettlesEntryId is not null) && (checkd.Value!.FundId != doc.FundId || command.CategoryId != doc.CategoryId))
                     {
                         return Result.Failure(TransactionErrors.CategoryMismatch);
                     }

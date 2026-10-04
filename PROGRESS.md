@@ -11719,3 +11719,85 @@ Docs only. Baseline `dotnet build -warnaserror`: 0 errors. No migration, no API 
 - **D-31:** the dashboard's overall KPIs (borrowers, funding, net due, collected, remaining, rate) count paid-out loans only (Active / Paid / WrittenOff). A Draft or PayoutPending loan has no money with the borrower yet; counting it would make the collection rate fall the moment a loan is registered. This matches the prototype's figures (4 borrowers / 16,200 for إبشواي).
 - **D-32:** the R4 race is attempted first with genuinely concurrent creates (the create check is the unlocked FR-17-style warning, D-17); the psql clone runs only if they serialise. Both paths were run in this session.
 - **D-33:** `GET /loans/{id}/statement` returns the same `LoanDetail` as `GET /loans/{id}` (one read model); the web prints the statement from it.
+
+## FINANCE R2-L5 — simple entries, settlements, loan write-off (run locally on finance-r2)
+
+### Built
+
+- **Contracts** (`Finance.Contracts/Entries/EntryContracts.cs`):
+  - `EntryInput` (template, date, amount, fund, places, categories, party, related document, source entry, description, reason, reference);
+  - create / update / submit / approve / reject / cancel / reverse / preview / list / get / open amounts / attachment commands and queries;
+  - `RequestLoanWriteOffCommand`.
+
+  `CreateIncomeCommand`/`CreateExpenseCommand` gain an appended `Guid? SettlesEntryId = null` (positional callers unchanged).
+- **`EntryRules`** (`Features/Entries/EntryRules.cs`) — the one place a template becomes places and is checked: at create, edit, submit and approval, and by the preview sentence.
+  - E1 Bill: WeOwe(party) → ExpenseType.
+  - E2 OwedToUs: IncomeType → OwedToUs(party).
+  - E3 Retype: an approved income/expense of a normal category, for no more than what is left of it (R8: never a reserved or system category on either side).
+  - E4 Opening: dated on or before `Finance.Entries.OpeningBalancesUntil`.
+  - E5 Forgive: of an approved OwedToUs entry.
+  - E6 Free: any two places but the same place and category.
+  - E7 Payroll: payroll's only.
+
+  E5/E6 need `Entries.Free` (403 `Entry.NotPermitted`). The rest of `EntryRules`:
+  - `DateRuleAsync` (D-R2-14): no future date, and after the fund's latest approved reconciliation (409 `Finance.PeriodReconciled`);
+  - `NeedsAttachment`: a non-loan E5 and an E6 need one at submit;
+  - `SentenceAsync`/`Sentence`: the SR-6.5 plain-Arabic effect, e.g. «ستزيد مصروفات «…» في … بمبلغ 3,250.00، وستزيد المستحقات علينا لشركة الكهرباء بمبلغ 3,250.00. لن تتغير أي خزينة أو بنك.».
+- **`EntryFeatures.cs`** — the entry handlers:
+  - `ApproveEntryHandler` locks the entry, its mirror original and its source entry (`EntryLock`, `ORDER BY Id FOR UPDATE`) and only then the loan (entry → loan, D-28). It then checks, in order:
+    1. maker-checker: the setting, or always for a loan write-off (A3);
+    2. the full re-check;
+    3. the template effect: a write-off sets `WrittenOffAmount = T` after re-checking no pending collection and T unchanged (`Loan.WriteOffStale`); a forgiveness reduces its source's open amount; a mirror marks its original Reversed (`Entry.HasSettlements` while it has settlements) and restores a written-off loan or a forgiven source.
+  - `ReverseEntryHandler` creates the mirror (`SimpleEntry.MirrorOf`), dated today.
+  - `GetOpenAmountsHandler`: SR-6.8.
+  - The register uses `EntryReads.MapAsync` — **one query per name table**; the sentence is built from the batched names (`EntryRules.Sentence`), never a query per row.
+  - Attachments reuse `AttachmentRules` + `IFileStorage` (entity `"Entry"`).
+  - `RequestLoanWriteOffHandler` (§3.3): the loan Active, no pending collection (`Loan.HasPendingCollections`), the entry for exactly T, category `WRITE-OFF`, created Pending.
+- **Settlements** (`SettlementRules.cs`) — an Expense with `SettlesEntryId` pays an approved WeOwe entry; an Income collects an OwedToUs one.
+  - The entry must be of the document's fund and side (`Entry.SettlementInvalid`).
+  - Amount ≤ open − other live settlements (`Entry.OverSettled`).
+  - Category forced to `SETTLE-PAY`/`SETTLE-COLLECT`, the party to the entry's.
+
+  It is checked at create, at submit (`TransactionWorkflow`) and at approval: `TransactionApproval` locks the settled entry after the loan branch and before the accounts, re-checks the open amount, and after approval calls `Settle` (or `Unsettle` for the settlement's reversal). `UpdateTransaction` keeps a settlement's fund and category.
+- **Endpoints** (`EntryEndpoints.cs`):
+  - `/api/finance/entries` — GET register (+ CSV), `/open`, `/{id}`, `POST /preview`, POST, PUT, `/{id}/submit|approve|reject|cancel|reverse`, `/{id}/attachment`;
+  - `POST /api/finance/loans/{id}/write-off` (multipart: reason + optional file, `Loans.WriteOff`).
+- **resx:** the 15 `Entry.*` codes in both files.
+- **`proofs/fin12.mjs`:** 14 proofs.
+
+### Proofs (`fin12`, 14/14 PASS)
+
+| # | Exit item | Result (quoted) |
+|---|---|---|
+| 1 | E1 3,250 → settle 2,000 → settle 1,500 | preview sentence «ستزيد مصروفات «KPROOF-كهرباء ومياه …» في KPROOF-صندوق التسويات … بمبلغ 3,250.00، وستزيد المستحقات علينا لشركة الكهرباء بمبلغ 3,250.00. لن تتغير أي خزينة أو بنك.»; open 3,250 → 1,250 after the 2,000 settlement (forced category `SETTLE-PAY`); the 1,500 → `409 Entry.OverSettled «المبلغ أكبر من المتبقي المفتوح على هذا البند.»` |
+| 2 | reverse E1 with a live settlement | `409 Entry.HasSettlements «على التسوية سدادات قائمة — اعكسها أولًا.»`; after the settlement's reversal is approved, open = 3,250 and the entry reverses (status 6) |
+| 3 | E3 limits | above the original → `409 Entry.RetypeExceedsOriginal`; on a loan collection (Kind 2) → `409 Finance.SystemCategory`; **R8** on a sponsorship income → `409 Finance.CategoryReserved «هذا البند مخصص لدفعات الكفالات أو لفروق التسويات فقط.»` |
+| 13 | **R8** manual documents | `POST /expenses` with `LOAN-PAYOUT` and no LoanId → `409 Finance.SystemCategory`; `POST /incomes` with `SETTLE-COLLECT` and no SettlesEntryId → `409 Finance.SystemCategory` |
+| 4 | E4 while the setting is `(none)` | `409 Entry.OpeningClosed «أرصدة البداية مقفلة لهذا التاريخ.»` |
+| 5 | E6 by the accountant | `403 Entry.NotPermitted «لا تملك صلاحية هذا النوع من التسويات.»` |
+| 6 | maker-checker | setting on, creator approves → `409 Entry.SelfApproval «لا يمكن أن يعتمد التسوية من أنشأها.»`; the loan write-off with the setting **off**, creator approves → still `409 Entry.SelfApproval` (A3) |
+| 7 | write-off with a pending collection | the accountant (no `Loans.WriteOff`) → 403; the finance manager → `409 Loan.HasPendingCollections «للقرض تحصيلات تنتظر الاعتماد.»` |
+| 9 | collection approved between request and approval | `409 Loan.WriteOffStale «تغير المتبقي على القرض منذ طلب الإعفاء — أعد الطلب.»` |
+| 8 | write-off approved (another approver) | `T 9066.67; loan status 6, figures.remaining 0, display WrittenOff; outstanding 326983.34 → 317916.67` (drop = T exactly, via `GET /loans/fund-summary`); balance + loan checks 0 rows |
+| 12 | reverse the write-off | `loan status 4, WrittenOffAmount 0; outstanding 317916.67 → 326983.34`; checks 0 rows |
+| 10 | entry dated on the General fund's latest approved reconciliation (2026-10-05) | submit → `409 Finance.PeriodReconciled` |
+| 11 | no entry writes `MoneyLedger` | `MoneyLedger rows 2674 → 2682; on this runner's two accounts 9` (every new row is a money document of this runner); `select count(*) … where "TransactionId" in (select "Id" from fin."SimpleEntries")` = 0; checks 0 rows |
+
+**v1 re-run (`TransactionApproval`, `TransactionWorkflow`, `CreateIncomeExpense` changed):** **122/122** — fin1 7, fin2 10, fin3 12, fin4 7, fin5 12, fin6 9, fin7 9, fin8 9, fin9 9, rv5 5, csv1 5, fin10 16, fin11 12.
+
+### Gates
+
+- build 0/0;
+- format exit 0;
+- pending ×7 clean;
+- `fin_balance_check` 0 rows, `fin_loan_check` 0 rows;
+- resx: Finance 128 codes, 1 exempt, 0 missing;
+- secret grep 0;
+- test projects 0.
+
+### Decisions taken (L5)
+
+- **D-34a (settlement category):** a settling document's `categoryId` is ignored; the system category is forced. The validator requires a category only when `SettlesEntryId` is null, so the web can omit it.
+- **D-35:** the entry register's sentence is built from the batched name lookups (`EntryRules.Sentence`); the async `SentenceAsync` is for the preview only. The first draft queried per row — found at build review, never shipped.
+- **D-36:** a loan write-off's attachment is optional (§3.3, D-4); a non-loan E5 and an E6 need one at submit.
+- **D-37:** `Loans.WriteOff` gates the request route; the accountant (no `WriteOff`) gets 403 there, before any business check (proof 7).

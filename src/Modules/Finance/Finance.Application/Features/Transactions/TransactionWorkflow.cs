@@ -74,6 +74,15 @@ internal sealed class SubmitTransactionHandler(
             }
 
             outflowAccount = checkd.Value!.Id;
+
+            if (doc.SettlesEntryId is Guid entryId)
+            {
+                Result<SettlementTarget> settles = await SettlementRules.CheckAsync(db, fundContext, doc.Type, entryId, checkd.Value!.FundId, doc.Amount, doc.Id, ct);
+                if (settles.IsFailure)
+                {
+                    return settles;
+                }
+            }
         }
 
         if (doc.Type is TransactionType.Expense or TransactionType.Transfer)

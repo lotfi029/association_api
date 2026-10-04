@@ -45,7 +45,7 @@ internal sealed class CreateIncomeValidator : AbstractValidator<CreateIncomeComm
         TransactionInput.Amount(this, c => c.Amount);
         TransactionInput.Texts(this, c => c.PaymentMethod, c => c.Reference, c => c.Notes);
         RuleFor(c => c.AccountId).NotEmpty();
-        RuleFor(c => c.CategoryId).NotEmpty();
+        RuleFor(c => c.CategoryId).NotEmpty().When(c => c.SettlesEntryId is null);
         RuleFor(c => c.SourceText).MaximumLength(200);
     }
 }
@@ -62,10 +62,20 @@ internal sealed class CreateIncomeHandler(
     public async Task<Result<Guid>> HandleAsync(CreateIncomeCommand command, CancellationToken ct = default)
     {
         PaymentMethod? method = TransactionInput.Method(command.PaymentMethod);
+        Result<SettlementTarget?> settles = await SettlementFor(TransactionType.Income, command.SettlesEntryId, command.AccountId, command.Amount, ct);
+        if (settles.IsFailure)
+        {
+            return Result.Failure<Guid>(settles.Error);
+        }
+
+        SettlementTarget? target = settles.Value;
+        Guid categoryId = target?.CategoryId ?? command.CategoryId;
+        Guid? sourceSupplier = target is null ? command.SourceSupplierId : target.PartySupplierId;
+        string? sourceText = target is null ? command.SourceText : target.PartyText;
         Result<ResolvedAccount> checkd = await TransactionRules.CheckIncomeOrExpenseAsync(
             db, fundContext, timeProvider, new TransactionRefs(suppliers, beneficiaries, kitchens, seasons), TransactionType.Income,
-            command.Date, command.AccountId, command.CategoryId, method, command.SourceSupplierId, null, null,
-            command.KitchenId, command.SeasonId, allowReservedCategory: false, ct);
+            command.Date, command.AccountId, categoryId, method, sourceSupplier, null, null,
+            command.KitchenId, command.SeasonId, allowReservedCategory: target is not null, ct);
         if (checkd.IsFailure)
         {
             return Result.Failure<Guid>(checkd.Error);
@@ -80,12 +90,29 @@ internal sealed class CreateIncomeHandler(
 
         string number = await DocumentNumbering.NextAsync(db, "inc", "INC", ct);
         var income = FinancialTransaction.NewIncome(
-            number, command.Date, command.Amount, command.AccountId, checkd.Value!.FundId, checkd.Value!.FundKind, command.CategoryId, method,
-            command.SourceSupplierId, command.SourceText, command.Reference, command.Notes, command.KitchenId, command.SeasonId,
-            sponsorshipId: null, Guid.Parse(currentUser.UserId!));
+            number, command.Date, command.Amount, command.AccountId, checkd.Value!.FundId, checkd.Value!.FundKind, categoryId, method,
+            sourceSupplier, sourceText, command.Reference, command.Notes, command.KitchenId, command.SeasonId,
+            sponsorshipId: null, Guid.Parse(currentUser.UserId!), settlesEntryId: target?.EntryId);
         db.FinancialTransactions.Add(income);
         await db.SaveChangesAsync(ct);
         return Result.Success(income.Id);
+    }
+
+    private async Task<Result<SettlementTarget?>> SettlementFor(TransactionType type, Guid? entryId, Guid accountId, decimal amount, CancellationToken ct)
+    {
+        if (entryId is not Guid id)
+        {
+            return Result.Success<SettlementTarget?>(null);
+        }
+
+        Result<ResolvedAccount> account = await TransactionRules.ResolveAccountAsync(db, fundContext, accountId, ct);
+        if (account.IsFailure)
+        {
+            return Result.Failure<SettlementTarget?>(account.Error);
+        }
+
+        Result<SettlementTarget> target = await SettlementRules.CheckAsync(db, fundContext, type, id, account.Value!.FundId, amount, null, ct);
+        return target.IsFailure ? Result.Failure<SettlementTarget?>(target.Error) : Result.Success<SettlementTarget?>(target.Value);
     }
 }
 
@@ -96,7 +123,7 @@ internal sealed class CreateExpenseValidator : AbstractValidator<CreateExpenseCo
         TransactionInput.Amount(this, c => c.Amount);
         TransactionInput.Texts(this, c => c.PaymentMethod, c => c.Reference, c => c.Notes);
         RuleFor(c => c.AccountId).NotEmpty();
-        RuleFor(c => c.CategoryId).NotEmpty();
+        RuleFor(c => c.CategoryId).NotEmpty().When(c => c.SettlesEntryId is null);
         RuleFor(c => c.PayeeText).MaximumLength(200);
         RuleFor(c => c).Must(c => c.PayeeSupplierId is null || c.PayeeBeneficiaryId is null)
             .WithMessage("اختر المستفيد من الصرف: مورد أو مستفيد، وليس الاثنين.");
@@ -114,10 +141,32 @@ internal sealed class CreateExpenseHandler(
     public async Task<Result<Guid>> HandleAsync(CreateExpenseCommand command, CancellationToken ct = default)
     {
         PaymentMethod? method = TransactionInput.Method(command.PaymentMethod);
+        SettlementTarget? target = null;
+        if (command.SettlesEntryId is Guid entryId)
+        {
+            Result<ResolvedAccount> account = await TransactionRules.ResolveAccountAsync(db, fundContext, command.AccountId, ct);
+            if (account.IsFailure)
+            {
+                return Result.Failure<Guid>(account.Error);
+            }
+
+            Result<SettlementTarget> settles = await SettlementRules.CheckAsync(db, fundContext, TransactionType.Expense, entryId, account.Value!.FundId, command.Amount, null, ct);
+            if (settles.IsFailure)
+            {
+                return Result.Failure<Guid>(settles.Error);
+            }
+
+            target = settles.Value;
+        }
+
+        Guid categoryId = target?.CategoryId ?? command.CategoryId;
+        Guid? payeeSupplier = target is null ? command.PayeeSupplierId : target.PartySupplierId;
+        Guid? payeeBeneficiary = target is null ? command.PayeeBeneficiaryId : null;
+        string? payeeText = target is null ? command.PayeeText : target.PartyText;
         Result<ResolvedAccount> checkd = await TransactionRules.CheckIncomeOrExpenseAsync(
             db, fundContext, timeProvider, new TransactionRefs(suppliers, beneficiaries, kitchens, seasons), TransactionType.Expense,
-            command.Date, command.AccountId, command.CategoryId, method, null, command.PayeeSupplierId, command.PayeeBeneficiaryId,
-            command.KitchenId, command.SeasonId, allowReservedCategory: false, ct);
+            command.Date, command.AccountId, categoryId, method, null, payeeSupplier, payeeBeneficiary,
+            command.KitchenId, command.SeasonId, allowReservedCategory: target is not null, ct);
         if (checkd.IsFailure)
         {
             return Result.Failure<Guid>(checkd.Error);
@@ -132,9 +181,10 @@ internal sealed class CreateExpenseHandler(
 
         string number = await DocumentNumbering.NextAsync(db, "exp", "EXP", ct);
         var expense = FinancialTransaction.NewExpense(
-            number, command.Date, command.Amount, command.AccountId, checkd.Value!.FundId, checkd.Value!.FundKind, command.CategoryId, method,
-            command.PayeeSupplierId, command.PayeeBeneficiaryId, command.PayeeText, command.Reference, command.Notes,
-            command.KitchenId, command.SeasonId, sponsorshipId: null, command.ProductionOrderId, Guid.Parse(currentUser.UserId!));
+            number, command.Date, command.Amount, command.AccountId, checkd.Value!.FundId, checkd.Value!.FundKind, categoryId, method,
+            payeeSupplier, payeeBeneficiary, payeeText, command.Reference, command.Notes,
+            command.KitchenId, command.SeasonId, sponsorshipId: null, command.ProductionOrderId, Guid.Parse(currentUser.UserId!),
+            settlesEntryId: target?.EntryId);
         db.FinancialTransactions.Add(expense);
         await db.SaveChangesAsync(ct);
         return Result.Success(expense.Id);

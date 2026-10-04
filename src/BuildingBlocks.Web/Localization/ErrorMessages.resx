@@ -1429,4 +1429,49 @@
   <data name="Loan.NotCollection" xml:space="preserve">
     <value>المستند ليس تحصيل قرض.</value>
   </data>
+  <data name="Entry.NotFound" xml:space="preserve">
+    <value>التسوية غير موجودة.</value>
+  </data>
+  <data name="Entry.NotEditable" xml:space="preserve">
+    <value>لا تُعدَّل إلا التسوية في حالة المسودة.</value>
+  </data>
+  <data name="Entry.InvalidTransition" xml:space="preserve">
+    <value>التسوية ليست في حالة تسمح بهذا الإجراء.</value>
+  </data>
+  <data name="Entry.SelfApproval" xml:space="preserve">
+    <value>لا يمكن أن يعتمد التسوية من أنشأها.</value>
+  </data>
+  <data name="Entry.OpeningClosed" xml:space="preserve">
+    <value>أرصدة البداية مقفلة لهذا التاريخ.</value>
+  </data>
+  <data name="Entry.OverSettled" xml:space="preserve">
+    <value>المبلغ أكبر من المتبقي المفتوح على هذا البند.</value>
+  </data>
+  <data name="Entry.HasSettlements" xml:space="preserve">
+    <value>على التسوية سدادات قائمة — اعكسها أولًا.</value>
+  </data>
+  <data name="Entry.InvalidPlaces" xml:space="preserve">
+    <value>لا يمكن استخدام هاتين الخانتين معًا في هذا النوع من التسويات.</value>
+  </data>
+  <data name="Entry.CategoryMismatch" xml:space="preserve">
+    <value>البند لا يناسب الخانة أو الاتجاه أو الصندوق.</value>
+  </data>
+  <data name="Entry.RetypeExceedsOriginal" xml:space="preserve">
+    <value>المبلغ أكبر مما تبقى من العملية الأصلية لتصحيح نوعه.</value>
+  </data>
+  <data name="Entry.AttachmentRequired" xml:space="preserve">
+    <value>هذه التسوية تحتاج مرفقًا قبل تقديمها.</value>
+  </data>
+  <data name="Entry.NotPermitted" xml:space="preserve">
+    <value>لا تملك صلاحية هذا النوع من التسويات.</value>
+  </data>
+  <data name="Entry.RelatedInvalid" xml:space="preserve">
+    <value>العملية المطلوب تصحيح نوعها يجب أن تكون إيرادًا أو مصروفًا معتمدًا.</value>
+  </data>
+  <data name="Entry.SourceInvalid" xml:space="preserve">
+    <value>الإعفاء يكون من مبلغ مستحق لنا معتمد.</value>
+  </data>
+  <data name="Entry.SettlementInvalid" xml:space="preserve">
+    <value>هذه العملية لا يمكن أن تسدد هذا البند.</value>
+  </data>
 </root>
