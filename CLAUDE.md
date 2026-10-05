@@ -3797,6 +3797,26 @@ Run on branch `finance-fix1`, one commit. Full proofs are in PROGRESS `## FINANC
   per-row `SponsorshipTotalsCalculator` figures (no extra query). `OverdueCount` counts sponsorships with an overdue
   installment (the web tile), not installments.
 
+### API-POLISH (R1 system notes, MealBatch.NotFound, CRLF attributes)
+
+- **System-written text is stored as a key and mapped on read.** The production order status notes (`created`,
+  `materials in`, `released`, `purchase requested`, `request rejected`, `re-requested`, `purchase order cancelled`,
+  `purchase received - nothing to request`, `top-up {number}`, and the SE-A2 migration's `migrated`) and the untracked
+  batch `(none)` reach the R1 JSON and CSV in Arabic through ONE table, `Kitchen.Infrastructure/Endpoints/KitchenSystemNotes`,
+  applied by `ProductionReportBuilder`. Stored rows are never updated (BR-007, and the history table is insert-only), and
+  new writes keep the literals: `migrated` and `(none)` are compared in their stored form (the builder's
+  incomplete-timeline test; Inventory's index filters, `BatchResolver`, the web). **A new system note written anywhere in
+  Kitchen gets a row there**, or `csv1` proof 7 (every stored note kind, psql) fails. Twin: the web's
+  `reports-production/report-format.ts` (`arabicNote`, `batchLabel`). Out of R1 and still English:
+  `MaterialsIssuedToKitchenHandler`'s delivery notes and `Seasons.CloseNotes = 'migrated'`.
+- **The resx rule has a committed check:** `node scripts/kproof/check-resx.mjs [Module...]` (default Finance, Kitchen;
+  a `$"..."` description is exempt, the LEAVE-2 convention; exit 1 on a missing code). At API-POLISH: Finance 84 codes,
+  Kitchen 90 (2 exempt), 0 missing.
+- **`.gitattributes` checks out `*.cs`, `*.csproj`, `*.slnx`, `*.props`, `*.resx` with CRLF on every platform** (the index
+  still stores LF), so a Linux checkout passes `dotnet format --verify-no-changes` with no conversion step. A file a tool
+  writes with LF (the Write tool) is still LF in the working tree until git writes it: `git add` it, delete it, then
+  `git checkout -- <file>` - or run `dotnet format` before the verify, as before.
+
 ## API review fixes (RV0-RV6)
 
 **Inputs:**
@@ -4032,4 +4052,5 @@ Branch `finance-r2-fix1` (from `finance-r2`), one commit, migration `FinanceR2b`
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`
 - Format check: `dotnet format Ams.Modular.slnx --verify-no-changes`
+- Resx coverage: `node scripts/kproof/check-resx.mjs`
 - Database: `docker compose up -d`

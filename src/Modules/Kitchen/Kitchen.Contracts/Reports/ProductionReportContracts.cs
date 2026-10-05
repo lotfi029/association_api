@@ -19,6 +19,8 @@ public sealed record ProductionReportQuantities(
     int ServingsRequested, int YieldServings, decimal Batches, decimal? ServingsProduced, decimal Distributed, decimal Wasted,
     IReadOnlyList<WasteByReason> WastedByReason, decimal? Remaining);
 
+/// <summary><see cref="BatchNumber"/> is the display label: the untracked implicit batch (stored <c>(none)</c>) reads
+/// «بدون دفعة» (API-POLISH, mapped on read).</summary>
 public sealed record ConsumedBatch(
     Guid BatchId, string BatchNumber, Guid? SupplierId, string? SupplierNameAr, DateOnly? ExpiryDate, decimal Quantity, decimal? UnitValue);
 
@@ -60,7 +62,8 @@ public sealed record ProductionReportMoney(
     bool WholePurchaseOrder = false);
 
 /// <summary>§6 one step. <see cref="Kind"/>: Status | RequestSubmitted | DeliveryIssued | DeliveryReceived | PurchaseSent |
-/// PurchaseReceived.</summary>
+/// PurchaseReceived. <see cref="Note"/> (Status rows only): the system note in Arabic - the stored literal (<c>created</c>,
+/// <c>materials in</c>, <c>migrated</c>, …) is mapped on read (API-POLISH).</summary>
 public sealed record ProductionTimelineEvent(
     DateTime AtUtc, string Kind, string? Reference, string? FromStatus, string? ToStatus, Guid? EmployeeId, string? EmployeeNameAr, string? Note);
 
