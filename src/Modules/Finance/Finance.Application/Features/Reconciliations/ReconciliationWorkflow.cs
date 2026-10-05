@@ -130,7 +130,10 @@ internal sealed class ApproveReconciliationHandler(FinanceDbContext db, IFundCon
         }
 
         var approver = Guid.Parse(currentUser.UserId!);
-        if ((r.SubmittedBy ?? r.PreparedBy) == approver
+        // RV5 (FIN-F3): strict maker-checker blocks the maker of the figures (the preparer) as well as the
+        // submitter - before, a preparer whose reconciliation someone else submitted could approve their own
+        // count. Still only when the setting is on (O3, default off - N5).
+        if ((r.PreparedBy == approver || r.SubmittedBy == approver)
             && await FinanceSettingsReader.GetBoolAsync(db, FinanceSettingKeys.RequireDifferentApprover, false, ct))
         {
             return Result.Failure<ReconciliationApproved>(ReconciliationErrors.SelfApproval);
@@ -169,6 +172,21 @@ internal sealed class ApproveReconciliationHandler(FinanceDbContext db, IFundCon
             if (approved.IsFailure)
             {
                 return Result.Failure<ReconciliationApproved>(approved.Error);
+            }
+
+            // RV5 (FIN-F1): a bank adjustment matches no line on any bank statement, so nobody ever ticks it - it
+            // came back as "outstanding" in every later bank reconciliation and approving that difference again
+            // drifted the books. It is cleared by THIS reconciliation (the same exemption the opening balance has).
+            if (r.Kind == ReconciliationKind.BankStatement)
+            {
+                Guid adjustmentId = adjustment.Id;
+                foreach (Guid ledgerId in db.ChangeTracker.Entries<MoneyLedgerEntry>()
+                    .Where(e => e.Entity.TransactionId == adjustmentId && e.Entity.AccountId == r.AccountId)
+                    .Select(e => e.Entity.Id)
+                    .ToList())
+                {
+                    db.ReconciliationItems.Add(ReconciliationItem.Create(ledgerId, r.Id));
+                }
             }
         }
 

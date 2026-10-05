@@ -1,4 +1,6 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Outbox;
 using FluentValidation;
 using Hr.Contracts.Employees;
 using Hr.Domain.Errors;
@@ -7,6 +9,7 @@ using Hr.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using SharedKernel;
+using IntegrationEvents = Hr.Contracts.Events;
 
 namespace Hr.Application.Features.Employees;
 
@@ -49,13 +52,29 @@ internal sealed class CreateEmployeeHandler(HrDbContext db, TimeProvider timePro
     private const int MaxAttempts = 3;
     private const string EmployeeNumberPrefix = "EMP_";
 
+    /// <summary>RV6 (HR-M5): the partial unique index on NormalizedEmail (migration RV6UniqueNormalizedEmail).</summary>
+    internal const string EmailIndexName = "IX_AspNetUsers_NormalizedEmail_Unique";
+
     public async Task<Result<Guid>> HandleAsync(CreateEmployeeCommand command, CancellationToken ct = default)
     {
-        var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
-        if (!EgyptianNationalId.TryParse(command.NationalId, today, out _))
+        // RV6 (HR-L6): the organisation's local date - a UTC date rejected a Cairo-born-today ID for 2-3 hours a night.
+        DateOnly today = OrganizationCalendar.Today(timeProvider);
+        if (!EgyptianNationalId.TryParse(command.NationalId, today, out NationalIdInfo nationalId))
         {
             return Result.Failure<Guid>(EmployeeErrors.NationalIdInvalidFormat);
         }
+
+        // RV6 (HR-M5/M6): the lookups exist and are active, the email is unused.
+        Result references = await EmployeeReferenceRules.CheckAsync(
+            db, db.Users, null, command.DepartmentId, command.JobTitleId, command.ContractTypeId, command.Email, null, ct);
+        if (references.IsFailure)
+        {
+            return Result.Failure<Guid>(references.Error);
+        }
+
+        // RV6 (HR-L10): the date of birth is derived from the national ID when the caller leaves it empty (as
+        // UpdateIdentity already did); a typed date still wins.
+        DateOnly? dateOfBirth = command.DateOfBirth ?? nationalId.DateOfBirth;
 
         int userNameRetrySuffix = 0;
         for (int attempt = 1; attempt <= MaxAttempts; attempt++)
@@ -65,12 +84,17 @@ internal sealed class CreateEmployeeHandler(HrDbContext db, TimeProvider timePro
             var employee = Employee.Create(
                 employeeNumber, command.FirstNameAr, command.LastNameAr, command.FirstNameEn, command.LastNameEn,
                 command.NationalId, command.JobTitleId, command.DepartmentId, command.ContractTypeId, command.HireDate,
-                command.Notes, command.Email, command.PhoneNumber, command.DateOfBirth, command.Address, userNameRetrySuffix);
+                command.Notes, command.Email, command.PhoneNumber, dateOfBirth, command.Address, userNameRetrySuffix);
 
             db.Users.Add(employee);
 
             try
             {
+                await db.SaveChangesAsync(ct);
+
+                // RV6 (HR-L1): staged only after the insert succeeded (a retried attempt must not carry a stale event), and
+                // saved in the same transaction.
+                db.Outbox().Enqueue(new IntegrationEvents.EmployeeHired(Guid.NewGuid(), timeProvider.GetUtcNow(), employee.Id, employee.DepartmentId));
                 await db.SaveChangesAsync(ct);
                 return Result.Success(employee.Id);
             }
@@ -87,6 +111,11 @@ internal sealed class CreateEmployeeHandler(HrDbContext db, TimeProvider timePro
                 if (constraint == "IX_AspNetUsers_NationalId")
                 {
                     return Result.Failure<Guid>(EmployeeErrors.NationalIdTaken);
+                }
+
+                if (constraint == EmailIndexName)
+                {
+                    return Result.Failure<Guid>(EmployeeErrors.EmailTaken); // RV6 (HR-M5): a concurrent create took it
                 }
 
                 // IX_AspNetUsers_EmployeeNumber (or unrecognized) - retry with a freshly

@@ -1,5 +1,7 @@
 using BuildingBlocks;
+using BuildingBlocks.Access;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Outbox;
 using FluentValidation;
 using Hr.Contracts;
 using Hr.Contracts.Employees;
@@ -10,6 +12,7 @@ using Hr.Infrastructure.Access;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
+using IntegrationEvents = Hr.Contracts.Events;
 
 namespace Hr.Application.Features.Employees;
 
@@ -35,7 +38,7 @@ internal sealed class RevokeEmployeeAccessValidator : AbstractValidator<RevokeEm
 /// </summary>
 internal sealed class RevokeEmployeeAccessHandler(
     HrDbContext db, UserManager<Employee> userManager, ICurrentUser currentUser, IEmployeeContext employeeContext,
-    IDomainEventQueue eventQueue, TimeProvider timeProvider)
+    IDomainEventQueue eventQueue, TimeProvider timeProvider, IPermissionRegistry registry)
     : ICommandHandler<RevokeEmployeeAccessCommand>
 {
     public async Task<Result> HandleAsync(RevokeEmployeeAccessCommand command, CancellationToken ct = default)
@@ -59,7 +62,7 @@ internal sealed class RevokeEmployeeAccessHandler(
         }
 
         bool stillHeld = await AccessRails.WouldRemainHeldWithoutEmployeeAsync(
-            db, IdentityPermissions.Roles.AssignPermissions, command.EmployeeId, timeProvider, ct);
+            db, IdentityPermissions.Roles.AssignPermissions, registry, command.EmployeeId, timeProvider, ct);
         if (!stillHeld)
         {
             return Result.Failure(EmployeeErrors.LastAssignPermissionsHolder);
@@ -70,6 +73,7 @@ internal sealed class RevokeEmployeeAccessHandler(
         if (domainEvent is not null)
         {
             eventQueue.Enqueue(domainEvent);
+            db.Outbox().Enqueue(new IntegrationEvents.EmployeeAccessRevoked(Guid.NewGuid(), now, employee.Id)); // RV6 (HR-L1)
         }
 
         List<Domain.Identity.RefreshToken> activeTokens = await db.RefreshTokens

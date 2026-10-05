@@ -10,7 +10,7 @@ public sealed record MaterialRequestDetail(
     Guid Id, string Number, Guid KitchenId, DateOnly NeededBy, string Status, string? RejectReason, Guid? SourcePlanId,
     IReadOnlyList<MaterialRequestLineItem> Lines);
 
-public sealed record GetMaterialRequestsQuery(Guid? KitchenId) : IQuery<IReadOnlyList<MaterialRequestSummary>>;
+public sealed record GetMaterialRequestsQuery(Guid? KitchenId, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<MaterialRequestSummary>>;
 
 public sealed record GetMaterialRequestQuery(Guid Id) : IQuery<MaterialRequestDetail>;
 

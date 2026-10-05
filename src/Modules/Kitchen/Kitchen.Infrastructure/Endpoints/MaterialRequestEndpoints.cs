@@ -20,10 +20,10 @@ internal sealed class MaterialRequestEndpoints : IEndpoint
         RouteGroupBuilder requests = app.MapGroup("/api/material-requests").WithTags("Kitchen.MaterialRequests");
 
         requests.MapGet("/", async (
-            IQueryHandler<GetMaterialRequestsQuery, IReadOnlyList<MaterialRequestSummary>> handler, CancellationToken ct, Guid? kitchenId = null) =>
+            IQueryHandler<GetMaterialRequestsQuery, IReadOnlyList<MaterialRequestSummary>> handler, HttpContext http, CancellationToken ct, Guid? kitchenId = null, int? page = null, int? pageSize = null) =>
         {
-            Result<IReadOnlyList<MaterialRequestSummary>> result = await handler.HandleAsync(new GetMaterialRequestsQuery(kitchenId), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
+            Result<IReadOnlyList<MaterialRequestSummary>> result = await handler.HandleAsync(new GetMaterialRequestsQuery(kitchenId, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.MaterialRequests.View);
 
         requests.MapGet("/{id:guid}", async (

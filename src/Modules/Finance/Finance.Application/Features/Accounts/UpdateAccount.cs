@@ -42,6 +42,10 @@ internal sealed class UpdateAccountHandler(
 {
     public async Task<Result> HandleAsync(UpdateAccountCommand command, CancellationToken ct = default)
     {
+        // RV5 (FIN-F2/F5): the account row first (FOR UPDATE), read after - so the "is it referenced / moved /
+        // reconciled" checks below and the change itself are serialised with approvals and postings on this account
+        // (they lock it the same way). An out-of-scope id is locked for nothing and still answers 404.
+        await MoneyLedgerEngine.LockAccountsAsync(db, [command.Id], ct);
         FinancialAccount? account = await db.FinancialAccounts.ApplyFundScope(fundContext).FirstOrDefaultAsync(a => a.Id == command.Id, ct);
         if (account is null)
         {
@@ -97,6 +101,15 @@ internal sealed class UpdateAccountHandler(
         if (delta != 0 && hasMovements)
         {
             return Result.Failure(FinanceErrors.OpeningBalanceLocked);
+        }
+
+        // RV5 (FIN-F2): an opening-balance or opening-date change posts into the account's opening period - refused once
+        // any reconciliation of the account is approved (D-FIN-18: an approved reconciliation stays true). Before, a
+        // count approved with no adjustment left hasMovements false, and the edit silently rewrote the counted period.
+        if ((delta != 0 || command.OpeningDate != account.OpeningDate)
+            && await db.Reconciliations.AnyAsync(r => r.AccountId == account.Id && r.Status == ReconciliationStatus.Approved, ct))
+        {
+            return Result.Failure(TransactionErrors.PeriodReconciled);
         }
 
         Guid? custodian = account.Type == AccountType.Cash ? command.CustodianEmployeeId : null;

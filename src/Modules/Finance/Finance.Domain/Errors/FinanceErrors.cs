@@ -37,6 +37,11 @@ internal static class FinanceErrors
     public static readonly Error AccountFundLocked = Error.Conflict(
         "Finance.AccountFundLocked", "The account already has movements or documents; its fund cannot change.");
 
+    /// <summary>RV5 (FIN-F5): the document carries a fund its account no longer belongs to (the fund changed while it
+    /// was a draft) - correct it and submit again.</summary>
+    public static readonly Error AccountFundChanged = Error.Conflict(
+        "Finance.AccountFundChanged", "The account's fund no longer matches this document's fund; edit the document and submit it again.");
+
     public static readonly Error OpeningBalanceLocked = Error.Conflict(
         "Finance.OpeningBalanceLocked", "The account already has movements; its opening balance cannot change.");
 
@@ -70,7 +75,7 @@ internal static class FinanceErrors
         "Finance.CategoryAppliesToInvalid", "AppliesTo must be AnyFund, General or Kitchen.");
 
     public static readonly Error SystemCategory = Error.Conflict(
-        "Finance.SystemCategory", "A system category cannot be deactivated, re-parented or moved to other funds.");
+        "Finance.SystemCategory", "A system category is used by the system only: it cannot be chosen by hand, deactivated, re-parented or moved to other funds.");
 
     // ---------------- settings ----------------
     public static readonly Error SettingNotFound = Error.NotFound("Finance.SettingNotFound", "The setting was not found.");

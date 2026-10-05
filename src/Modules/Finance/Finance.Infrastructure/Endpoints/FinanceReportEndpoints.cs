@@ -79,17 +79,19 @@ internal sealed class FinanceReportEndpoints : IEndpoint
             .RequirePermission(FinancePermissions.Reports.View);
 
         reports.MapGet("/sponsorships", async (
-            ICurrentUser user, IQueryHandler<GetSponsorshipReportQuery, SponsorshipReport> handler, CancellationToken ct,
-            string? groupBy = null, string? status = null, Guid? sponsorId = null, Guid? beneficiaryId = null, string? format = null) =>
-            await Respond(user, format, _ => handler.HandleAsync(new GetSponsorshipReportQuery(groupBy, status, sponsorId, beneficiaryId), ct),
-                FinanceReportCsv.Sponsorships, r => $"sponsorships-{r.GroupBy}.csv"))
+            ICurrentUser user, IQueryHandler<GetSponsorshipReportQuery, SponsorshipReport> handler, HttpContext http, CancellationToken ct,
+            string? groupBy = null, string? status = null, Guid? sponsorId = null, Guid? beneficiaryId = null, string? format = null,
+            int? page = null, int? pageSize = null) =>
+            await Respond(user, format, export => handler.HandleAsync(
+                    new GetSponsorshipReportQuery(groupBy, status, sponsorId, beneficiaryId, export ? null : page, pageSize), ct),
+                FinanceReportCsv.Sponsorships, r => $"sponsorships-{r.GroupBy}.csv", r => ListResults.WriteTotal(r.Rows, http)))
             .RequirePermission(FinancePermissions.Reports.View);
 
         reports.MapGet("/overdue-aging", async (
-            ICurrentUser user, IQueryHandler<GetOverdueAgingQuery, OverdueAgingReport> handler, CancellationToken ct,
-            Guid? sponsorId = null, string? format = null) =>
-            await Respond(user, format, _ => handler.HandleAsync(new GetOverdueAgingQuery(sponsorId), ct), FinanceReportCsv.OverdueAging,
-                r => $"overdue-aging-{r.AsOf:yyyyMMdd}.csv"))
+            ICurrentUser user, IQueryHandler<GetOverdueAgingQuery, OverdueAgingReport> handler, HttpContext http, CancellationToken ct,
+            Guid? sponsorId = null, string? format = null, int? page = null, int? pageSize = null) =>
+            await Respond(user, format, export => handler.HandleAsync(new GetOverdueAgingQuery(sponsorId, export ? null : page, pageSize), ct),
+                FinanceReportCsv.OverdueAging, r => $"overdue-aging-{r.AsOf:yyyyMMdd}.csv", r => ListResults.WriteTotal(r.Rows, http)))
             .RequirePermission(FinancePermissions.Reports.View);
 
         reports.MapGet("/register", async (
@@ -107,8 +109,9 @@ internal sealed class FinanceReportEndpoints : IEndpoint
             .RequirePermission(FinancePermissions.Dashboard.View);
     }
 
-    private static async Task<IResult> Respond<T>(
-        ICurrentUser user, string? format, Func<bool, Task<Result<T>>> run, Func<T, string> csv, Func<T, string> fileName)
+    internal static async Task<IResult> Respond<T>(
+        ICurrentUser user, string? format, Func<bool, Task<Result<T>>> run, Func<T, string> csv, Func<T, string> fileName,
+        Action<T>? onJson = null)
     {
         bool export = string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase);
         if (!export && format is not null && !string.Equals(format, "json", StringComparison.OrdinalIgnoreCase))
@@ -127,7 +130,14 @@ internal sealed class FinanceReportEndpoints : IEndpoint
             return result.ToProblem();
         }
 
-        return export ? CsvFormat.File(csv(result.Value!), fileName(result.Value!)) : Results.Ok(result.Value);
+        if (export)
+        {
+            return CsvFormat.File(csv(result.Value!), fileName(result.Value!));
+        }
+
+        // RV6 (FIN-F6): a report whose rows page optionally writes X-Total-Count; a CSV export always carries every row.
+        onJson?.Invoke(result.Value!);
+        return Results.Ok(result.Value);
     }
 }
 
@@ -234,6 +244,7 @@ internal static class FinanceReportCsv
         var sb = new StringBuilder();
         void Row(params object?[] cells) => sb.AppendLine(CsvFormat.Row(cells));
         Row("من", r.From, "إلى", r.To, "تمويل وارد", r.FundingReceived, "المصروفات", r.Expense, "الرصيد", r.Balance);
+        Row("مصروفات معكوسة", r.ExpenseReversed, "تمويل معكوس", r.FundingReversed); // RV5 (FIN-F4)
         Row("مسودات آلية مفتوحة", r.OpenAutoDrafts, r.OpenAutoDraftsAmount, "تحتاج مراجعة", r.NeedsReview);
         Row("حسب البند", "المبلغ");
         foreach (CategoryAmount c in r.ExpenseByCategory)

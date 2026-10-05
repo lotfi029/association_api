@@ -38,6 +38,15 @@ namespace Ams.Analyzers;
 /// that; chain the gate directly onto the <c>Map*</c> call, as every endpoint in this repository
 /// does.
 /// </para>
+/// <para>
+/// <b>RV6 (X-L4) widened it three ways.</b> (a) <c>.AllowAnonymous()</c> on a route GROUP
+/// (<c>RouteGroupBuilder</c>, whether chained off <c>MapGroup(...)</c> or called on a stored group) is an error: ASP.NET
+/// Core's <c>IAllowAnonymous</c> wins over every child's <c>RequirePermission</c> regardless of order, so one group-level
+/// call would silently open every route in it. Anonymous stays a per-route decision. (b) <c>Map</c>, <c>MapFallback</c>
+/// and <c>MapHealthChecks</c> are route-mapping calls too. (c) The <c>IEndpoint</c> containment requirement is gone: a
+/// route mapped from a module's <c>MapEndpoints</c>, or from <c>Api/Program.cs</c> (<c>Api.csproj</c> now carries this
+/// analyzer), is checked the same way.
+/// </para>
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class EndpointPermissionAnalyzer : DiagnosticAnalyzer
@@ -45,7 +54,7 @@ public sealed class EndpointPermissionAnalyzer : DiagnosticAnalyzer
     public const string DiagnosticId = "AMS0001";
 
     private static readonly ImmutableHashSet<string> MapMethodNames = ImmutableHashSet.Create(
-        "MapGet", "MapPost", "MapPut", "MapDelete", "MapPatch", "MapMethods");
+        "MapGet", "MapPost", "MapPut", "MapDelete", "MapPatch", "MapMethods", "Map", "MapFallback", "MapHealthChecks");
 
     // RequireAuthorization (bare, no policy name) added in H3: a real third category exists
     // beyond "gated by a specific permission" and "anonymous on purpose" -
@@ -74,8 +83,17 @@ public sealed class EndpointPermissionAnalyzer : DiagnosticAnalyzer
                       "for .RequirePermission(...) on an endpoint that acts on another employee's " +
                       "data.");
 
+    private static readonly DiagnosticDescriptor GroupRule = new(
+        DiagnosticId,
+        title: "A route group must not be AllowAnonymous",
+        messageFormat: ".AllowAnonymous() on a route group opens every route in it - declare anonymous access per route instead",
+        category: "Design",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "RV6 (X-L4): IAllowAnonymous on a group overrides every child's RequirePermission, whatever the order.");
+
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
-        ImmutableArray.Create(Rule);
+        ImmutableArray.Create(Rule, GroupRule);
 
     public override void Initialize(AnalysisContext context)
     {
@@ -94,6 +112,12 @@ public sealed class EndpointPermissionAnalyzer : DiagnosticAnalyzer
         }
 
         string methodName = memberAccess.Name.Identifier.Text;
+        if (methodName == "AllowAnonymous")
+        {
+            AnalyzeGroupAllowAnonymous(context, invocation, memberAccess);
+            return;
+        }
+
         if (!MapMethodNames.Contains(methodName))
         {
             return;
@@ -106,11 +130,6 @@ public sealed class EndpointPermissionAnalyzer : DiagnosticAnalyzer
 
         if (method.ContainingNamespace is null ||
             !method.ContainingNamespace.ToDisplayString().StartsWith("Microsoft.AspNetCore", System.StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        if (!IsInsideEndpointImplementation(invocation, context.SemanticModel, context.CancellationToken))
         {
             return;
         }
@@ -147,21 +166,15 @@ public sealed class EndpointPermissionAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
-    private static bool IsInsideEndpointImplementation(
-        SyntaxNode node, SemanticModel semanticModel, System.Threading.CancellationToken cancellationToken)
+    /// <summary>RV6 (X-L4 a): <c>.AllowAnonymous()</c> whose receiver is a <c>RouteGroupBuilder</c>.</summary>
+    private static void AnalyzeGroupAllowAnonymous(
+        SyntaxNodeAnalysisContext context, InvocationExpressionSyntax invocation, MemberAccessExpressionSyntax memberAccess)
     {
-        ClassDeclarationSyntax? classDeclaration = node.Ancestors().OfType<ClassDeclarationSyntax>().FirstOrDefault();
-        if (classDeclaration is null)
+        ITypeSymbol? receiver = context.SemanticModel.GetTypeInfo(memberAccess.Expression, context.CancellationToken).Type;
+        if (receiver is { Name: "RouteGroupBuilder" } &&
+            receiver.ContainingNamespace?.ToDisplayString().StartsWith("Microsoft.AspNetCore", System.StringComparison.Ordinal) == true)
         {
-            return false;
+            context.ReportDiagnostic(Diagnostic.Create(GroupRule, invocation.GetLocation()));
         }
-
-        if (semanticModel.GetDeclaredSymbol(classDeclaration, cancellationToken) is not INamedTypeSymbol type)
-        {
-            return false;
-        }
-
-        return type.AllInterfaces.Any(i =>
-            i.Name == "IEndpoint" && i.ContainingNamespace?.ToDisplayString() == "BuildingBlocks.Web");
     }
 }

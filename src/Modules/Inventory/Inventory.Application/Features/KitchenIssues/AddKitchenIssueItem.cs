@@ -42,7 +42,7 @@ internal sealed class AddKitchenIssueItemHandler(InventoryDbContext db, IWarehou
             return Result.Failure<IReadOnlyList<Guid>>(KitchenIssueErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, issue.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, issue.WarehouseId, InventoryPermissions.KitchenIssues.Create, ct);
         if (scope.IsFailure)
         {
             return Result.Failure<IReadOnlyList<Guid>>(scope.Error);

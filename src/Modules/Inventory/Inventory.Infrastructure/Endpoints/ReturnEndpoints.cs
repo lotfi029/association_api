@@ -20,11 +20,11 @@ internal sealed class ReturnEndpoints : IEndpoint
         RouteGroupBuilder returns = app.MapGroup("/api/inventory/returns").WithTags("Inventory.Returns");
 
         returns.MapGet("/", async (
-            IQueryHandler<GetReturnsQuery, IReadOnlyList<ReturnSummary>> handler, CancellationToken ct,
-            Guid? warehouseId = null, Guid? supplierId = null, string? status = null, string? kind = null) =>
+            IQueryHandler<GetReturnsQuery, IReadOnlyList<ReturnSummary>> handler, HttpContext http, CancellationToken ct,
+            Guid? warehouseId = null, Guid? supplierId = null, string? status = null, string? kind = null, int? page = null, int? pageSize = null) =>
         {
-            Result<IReadOnlyList<ReturnSummary>> result = await handler.HandleAsync(new GetReturnsQuery(warehouseId, supplierId, status, kind), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
+            Result<IReadOnlyList<ReturnSummary>> result = await handler.HandleAsync(new GetReturnsQuery(warehouseId, supplierId, status, kind, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Returns.View);
 
         returns.MapGet("/{id:guid}", async (

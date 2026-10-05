@@ -905,7 +905,7 @@
     <value>نطاق البند يجب أن يكون كل الصناديق أو العام أو المطبخ.</value>
   </data>
   <data name="Finance.SystemCategory" xml:space="preserve">
-    <value>لا يمكن إيقاف بند أساسي من بنود النظام أو نقله أو تغيير نطاقه.</value>
+    <value>هذا بند من بنود النظام: يستخدمه النظام وحده، ولا يُختار يدويًا ولا يمكن إيقافه أو نقله أو تغيير نطاقه.</value>
   </data>
   <data name="Finance.SettingNotFound" xml:space="preserve">
     <value>الإعداد غير موجود.</value>
@@ -1086,5 +1086,479 @@
   </data>
   <data name="Finance.ReportFormatInvalid" xml:space="preserve">
     <value>صيغة التقرير يجب أن تكون json أو csv.</value>
+  </data>
+  <data name="Employee.CannotManageMorePrivileged" xml:space="preserve">
+    <value>هذا الموظف يملك صلاحيات لا تملكها؛ اطلب ذلك من مسؤول النظام.</value>
+  </data>
+  <data name="Employee.AlreadyHasAccess" xml:space="preserve">
+    <value>هذا الموظف لديه صلاحية دخول بالفعل؛ استخدم إعادة تعيين كلمة المرور بدلًا من ذلك.</value>
+  </data>
+  <data name="Distribution.ProofContentMismatch" xml:space="preserve">
+    <value>محتوى ملف إثبات الاستلام لا يطابق امتداده.</value>
+  </data>
+  <data name="Distribution.HasReturns" xml:space="preserve">
+    <value>أُعيدت بضائع مقابل هذا الصرف؛ لم يعد من الممكن إلغاؤه.</value>
+  </data>
+  <data name="Distribution.NeedAmbiguous" xml:space="preserve">
+    <value>أكثر من احتياج نشط يغطي هذا الصنف في هذا التاريخ؛ حدّد الاحتياج على البند.</value>
+  </data>
+  <data name="Return.SourceNotConfirmed" xml:space="preserve">
+    <value>الصرف المصدر غير معتمد (أُلغي)؛ لا يمكن الإرجاع مقابله.</value>
+  </data>
+  <data name="Return.QuantityMustBeInteger" xml:space="preserve">
+    <value>وحدة هذا الصنف لا تقبل الكسور.</value>
+  </data>
+  <data name="Transfer.QuantityMustBeInteger" xml:space="preserve">
+    <value>وحدة هذا الصنف لا تقبل الكسور.</value>
+  </data>
+  <data name="Transfer.SameWarehouse" xml:space="preserve">
+    <value>يجب أن يختلف المخزن المصدر عن المخزن الوجهة.</value>
+  </data>
+  <data name="Adjustment.QuantityMustBeInteger" xml:space="preserve">
+    <value>وحدة هذا الصنف لا تقبل الكسور.</value>
+  </data>
+  <data name="PurchaseOrder.QuantityMustBeInteger" xml:space="preserve">
+    <value>وحدة هذا الصنف لا تقبل الكسور.</value>
+  </data>
+  <data name="Product.UnitLocked" xml:space="preserve">
+    <value>تحرّك مخزون لهذا الصنف بالفعل؛ لم يعد من الممكن تغيير وحدة قياسه.</value>
+  </data>
+  <data name="UnitOfMeasure.FractionsLocked" xml:space="preserve">
+    <value>يوجد مخزون بهذه الوحدة بالفعل؛ لم يعد من الممكن إيقاف الكسور.</value>
+  </data>
+  <data name="Warehouse.InventoryPermissionRequired" xml:space="preserve">
+    <value>هذا الإجراء على هذا المخزن يحتاج صلاحية المخزون، لا صلاحية مخزن المطبخ.</value>
+  </data>
+  <data name="SupplierProduct.Inactive" xml:space="preserve">
+    <value>ربط المورد بالصنف ملغى؛ اربطه من جديد أولًا.</value>
+  </data>
+  <data name="KitchenStock.Reserved" xml:space="preserve">
+    <value>هذا سيستهلك مخزونًا محجوزًا لأمر إنتاج جاهز للإنتاج.</value>
+  </data>
+  <data name="Request.DuplicateProduct" xml:space="preserve">
+    <value>هذا الصنف موجود بالفعل في الطلب؛ احذف بنده وأضفه من جديد بالكمية الجديدة.</value>
+  </data>
+  <data name="Plan.NoLines" xml:space="preserve">
+    <value>الخطة بلا بنود؛ أضف بندًا واحدًا على الأقل قبل اعتمادها.</value>
+  </data>
+  <data name="Finance.AccountFundChanged" xml:space="preserve">
+    <value>صندوق الحساب لم يعد يطابق صندوق هذا المستند؛ عدّل المستند وقدّمه من جديد.</value>
+  </data>
+  <data name="Auth.PasswordRequiresUppercase" xml:space="preserve">
+    <value>يجب أن تحتوي كلمة المرور على حرف كبير.</value>
+  </data>
+  <data name="Auth.PasswordRequiresLowercase" xml:space="preserve">
+    <value>يجب أن تحتوي كلمة المرور على حرف صغير.</value>
+  </data>
+  <data name="Auth.PasswordRequiresDigit" xml:space="preserve">
+    <value>يجب أن تحتوي كلمة المرور على رقم.</value>
+  </data>
+  <data name="Auth.PasswordRequiresSymbol" xml:space="preserve">
+    <value>يجب أن تحتوي كلمة المرور على رمز.</value>
+  </data>
+  <data name="Password.RequiresUppercase" xml:space="preserve">
+    <value>يجب أن تحتوي كلمة المرور على حرف كبير.</value>
+  </data>
+  <data name="Password.RequiresLowercase" xml:space="preserve">
+    <value>يجب أن تحتوي كلمة المرور على حرف صغير.</value>
+  </data>
+  <data name="Password.RequiresDigit" xml:space="preserve">
+    <value>يجب أن تحتوي كلمة المرور على رقم.</value>
+  </data>
+  <data name="Password.RequiresSymbol" xml:space="preserve">
+    <value>يجب أن تحتوي كلمة المرور على رمز.</value>
+  </data>
+  <data name="Auth.InvalidCredentials" xml:space="preserve">
+    <value>اسم المستخدم أو كلمة المرور غير صحيحة.</value>
+  </data>
+  <data name="Auth.AccessRevoked" xml:space="preserve">
+    <value>لم يعد لهذا الحساب صلاحية الدخول إلى النظام.</value>
+  </data>
+  <data name="Auth.AccountLocked" xml:space="preserve">
+    <value>هذا الحساب مقفل مؤقتًا.</value>
+  </data>
+  <data name="Auth.EmployeeInactive" xml:space="preserve">
+    <value>حالة هذا الموظف لا تسمح بتسجيل الدخول.</value>
+  </data>
+  <data name="Auth.PasswordExpired" xml:space="preserve">
+    <value>انتهت صلاحية كلمة المرور ويجب تغييرها.</value>
+  </data>
+  <data name="Auth.InvalidRefreshToken" xml:space="preserve">
+    <value>رمز التجديد غير صالح أو منتهي أو مستخدم من قبل.</value>
+  </data>
+  <data name="Auth.CurrentPasswordIncorrect" xml:space="preserve">
+    <value>كلمة المرور الحالية غير صحيحة.</value>
+  </data>
+  <data name="Auth.PasswordReused" xml:space="preserve">
+    <value>استُخدمت كلمة المرور هذه مؤخرًا؛ اختر كلمة مرور أخرى.</value>
+  </data>
+  <data name="Department.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على القسم.</value>
+  </data>
+  <data name="Department.HasMembers" xml:space="preserve">
+    <value>ما زال في هذا القسم موظفون؛ انقلهم قبل حذفه.</value>
+  </data>
+  <data name="Employee.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على الموظف.</value>
+  </data>
+  <data name="Employee.AlreadyTerminated" xml:space="preserve">
+    <value>انتهت خدمة هذا الموظف؛ لا يُسمح بأي تغيير آخر في حالته.</value>
+  </data>
+  <data name="Employee.TerminationDateRequired" xml:space="preserve">
+    <value>تاريخ انتهاء الخدمة مطلوب عند إنهاء خدمة الموظف.</value>
+  </data>
+  <data name="Employee.NationalIdInvalidFormat" xml:space="preserve">
+    <value>الرقم القومي ليس رقمًا قوميًا مصريًا صحيح البنية من 14 رقمًا.</value>
+  </data>
+  <data name="Employee.EmployeeNumberTaken" xml:space="preserve">
+    <value>رقم الموظف مستخدم بالفعل.</value>
+  </data>
+  <data name="Employee.UserNameGenerationFailed" xml:space="preserve">
+    <value>تعذّر إنشاء اسم مستخدم فريد بعد عدة محاولات.</value>
+  </data>
+  <data name="Employee.LastAssignPermissionsHolder" xml:space="preserve">
+    <value>سيؤدي هذا إلى عدم بقاء أي موظف مفعّل يملك صلاحية إسناد الصلاحيات.</value>
+  </data>
+  <data name="Employee.EmailRequiredForAccess" xml:space="preserve">
+    <value>البريد الإلكتروني مطلوب قبل منح صلاحية الدخول.</value>
+  </data>
+  <data name="Employee.ExtensionNotAllowed" xml:space="preserve">
+    <value>امتداد الملف غير مسموح لهذا الرفع.</value>
+  </data>
+  <data name="Employee.ProfileImageTooLarge" xml:space="preserve">
+    <value>حجم الصورة الشخصية يتجاوز الحد المسموح.</value>
+  </data>
+  <data name="Employee.ContractTooLarge" xml:space="preserve">
+    <value>حجم ملف العقد يتجاوز الحد المسموح.</value>
+  </data>
+  <data name="Employee.ContentMismatch" xml:space="preserve">
+    <value>محتوى الملف لا يطابق امتداده.</value>
+  </data>
+  <data name="Employee.EmptyFile" xml:space="preserve">
+    <value>الملف المرفوع فارغ.</value>
+  </data>
+  <data name="Employee.FileNotFound" xml:space="preserve">
+    <value>لا يوجد هذا الملف لهذا الموظف.</value>
+  </data>
+  <data name="JobTitle.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على المسمى الوظيفي.</value>
+  </data>
+  <data name="ContractType.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على نوع العقد.</value>
+  </data>
+  <data name="Permission.Unknown" xml:space="preserve">
+    <value>هذه الصلاحية غير مسجلة.</value>
+  </data>
+  <data name="Permission.CannotModifyOwnOverrides" xml:space="preserve">
+    <value>لا يمكنك تعديل الاستثناءات على صلاحياتك أنت.</value>
+  </data>
+  <data name="Permission.CannotGrantPermissionYouLack" xml:space="preserve">
+    <value>لا يمكنك منح صلاحية لا تملكها، إلا إذا كنت تملك صلاحية إسناد الصلاحيات.</value>
+  </data>
+  <data name="Permission.ExpiryMustBeInFuture" xml:space="preserve">
+    <value>تاريخ الانتهاء يجب أن يكون في المستقبل.</value>
+  </data>
+  <data name="Permission.LastAssignPermissionsHolder" xml:space="preserve">
+    <value>سيؤدي هذا إلى عدم بقاء أي موظف مفعّل يملك صلاحية إسناد الصلاحيات، أو بقائها مؤقتة فقط.</value>
+  </data>
+  <data name="Permission.ReasonRequired" xml:space="preserve">
+    <value>السبب مطلوب لهذا التغيير.</value>
+  </data>
+  <data name="Permission.NoOverride" xml:space="preserve">
+    <value>لا يوجد لهذا الموظف استثناء على هذه الصلاحية لإعادته.</value>
+  </data>
+  <data name="Role.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على الدور.</value>
+  </data>
+  <data name="Role.SystemRoleCannotBeRenamed" xml:space="preserve">
+    <value>لا يمكن إعادة تسمية دور من أدوار النظام.</value>
+  </data>
+  <data name="Role.SystemRoleCannotBeDeleted" xml:space="preserve">
+    <value>لا يمكن حذف دور من أدوار النظام.</value>
+  </data>
+  <data name="Role.HasMembers" xml:space="preserve">
+    <value>ما زال لهذا الدور أعضاء؛ انقلهم قبل حذفه.</value>
+  </data>
+  <data name="Role.LastAssignPermissionsHolder" xml:space="preserve">
+    <value>سيؤدي هذا إلى عدم بقاء أي موظف مفعّل يملك صلاحية إسناد الصلاحيات.</value>
+  </data>
+  <data name="Role.AdminMustKeepAssignPermissions" xml:space="preserve">
+    <value>لا يمكن أن يفقد دور المدير صلاحية إسناد الصلاحيات.</value>
+  </data>
+  <data name="Role.CannotModifyOwnRoles" xml:space="preserve">
+    <value>لا يمكنك تعديل أدوارك أنت.</value>
+  </data>
+  <data name="Role.CannotElevateOwnRole" xml:space="preserve">
+    <value>لا يمكنك إضافة صلاحية إلى دور تنتمي إليه دون صلاحية إسناد الصلاحيات.</value>
+  </data>
+  <data name="Role.CannotGrantBeyondOwnPermissions" xml:space="preserve">
+    <value>لا يمكنك منح دور صلاحية لا تملكها أنت.</value>
+  </data>
+  <data name="Role.DuplicateName" xml:space="preserve">
+    <value>يوجد دور بهذا الاسم بالفعل.</value>
+  </data>
+  <data name="Role.AlreadyMember" xml:space="preserve">
+    <value>هذا الموظف يملك هذا الدور بالفعل.</value>
+  </data>
+  <data name="Role.NotMember" xml:space="preserve">
+    <value>هذا الموظف لا يملك هذا الدور.</value>
+  </data>
+  <data name="Department.Inactive" xml:space="preserve">
+    <value>هذا القسم غير نشط.</value>
+  </data>
+  <data name="Department.ManagerNotActive" xml:space="preserve">
+    <value>المدير المختار ليس موظفاً نشطاً.</value>
+  </data>
+  <data name="JobTitle.Inactive" xml:space="preserve">
+    <value>هذا المسمى الوظيفي غير نشط.</value>
+  </data>
+  <data name="ContractType.Inactive" xml:space="preserve">
+    <value>نوع العقد هذا غير نشط.</value>
+  </data>
+  <data name="Employee.EmailTaken" xml:space="preserve">
+    <value>البريد الإلكتروني مستخدم بالفعل لموظف آخر.</value>
+  </data>
+  <data name="Database.ReferenceNotFound" xml:space="preserve">
+    <value>أحد العناصر المرتبطة غير موجود أو تم تغييره، يرجى التحديث والمحاولة مرة أخرى.</value>
+  </data>
+  <data name="Adjustment.DuplicateLine" xml:space="preserve">
+    <value>هذه التسوية بها سطر بالفعل للصنف {0} (الدفعة {1}).</value>
+  </data>
+  <data name="Adjustment.StockChangedSinceCount" xml:space="preserve">
+    <value>تغيّر رصيد الصنف {0} منذ أُخذ جرد هذا السطر - أعد الجرد ثم أعد الإرسال.</value>
+  </data>
+  <data name="Distribution.EntitlementExceeded" xml:space="preserve">
+    <value>هذا السطر يتجاوز المتبقي من استحقاق الاحتياج في الفترة الحالية (المتبقي {0}).</value>
+  </data>
+  <data name="Distribution.InsufficientStockForReallocation" xml:space="preserve">
+    <value>عند إعادة التخصيص وقت الاعتماد نقص الصنف {0} بمقدار {1} عما تطلبه سطور هذا الصرف.</value>
+  </data>
+  <data name="KitchenIssue.InsufficientStockForReallocation" xml:space="preserve">
+    <value>عند إعادة التخصيص وقت الاعتماد نقص الصنف {0} بمقدار {1} عما تطلبه سطور إذن الصرف هذا.</value>
+  </data>
+  <data name="MealDistribution.InsufficientStock" xml:space="preserve">
+    <value>لا توجد دفعات وجبات متاحة كافية للوجبات: {0}.</value>
+  </data>
+  <data name="Production.InsufficientStock" xml:space="preserve">
+    <value>الرصيد غير كافٍ للأصناف: {0}.</value>
+  </data>
+  <data name="Search.QueryLength" xml:space="preserve">
+    <value>اكتب حرفين على الأقل للبحث (وحتى 100 حرف).</value>
+  </data>
+  <data name="Loan.NotFound" xml:space="preserve">
+    <value>القرض غير موجود.</value>
+  </data>
+  <data name="Loan.BorrowerNotFound" xml:space="preserve">
+    <value>المستفيد غير موجود.</value>
+  </data>
+  <data name="Loan.BorrowerInactive" xml:space="preserve">
+    <value>المستفيد غير نشط.</value>
+  </data>
+  <data name="Loan.ProductNotFound" xml:space="preserve">
+    <value>نوع التمويل غير موجود.</value>
+  </data>
+  <data name="Loan.ProductInactive" xml:space="preserve">
+    <value>نوع التمويل غير نشط.</value>
+  </data>
+  <data name="Loan.ProductLocked" xml:space="preserve">
+    <value>لا يمكن تعديل نوع تمويل له قروض — انسخه إلى نوع جديد أو أوقفه.</value>
+  </data>
+  <data name="Loan.CenterNotFound" xml:space="preserve">
+    <value>المركز غير موجود.</value>
+  </data>
+  <data name="Loan.CenterInactive" xml:space="preserve">
+    <value>المركز غير نشط.</value>
+  </data>
+  <data name="Loan.VillageNotFound" xml:space="preserve">
+    <value>القرية غير موجودة.</value>
+  </data>
+  <data name="Loan.VillageInactive" xml:space="preserve">
+    <value>القرية غير نشطة.</value>
+  </data>
+  <data name="Loan.VillageNotInCenter" xml:space="preserve">
+    <value>القرية لا تتبع المركز المختار.</value>
+  </data>
+  <data name="Loan.ProjectNotFound" xml:space="preserve">
+    <value>المشروع غير موجود.</value>
+  </data>
+  <data name="Loan.ProjectInactive" xml:space="preserve">
+    <value>المشروع غير نشط.</value>
+  </data>
+  <data name="Loan.NameTaken" xml:space="preserve">
+    <value>الاسم مستخدم بالفعل.</value>
+  </data>
+  <data name="Loan.NationalIdTaken" xml:space="preserve">
+    <value>الرقم القومي مسجل لمستفيد آخر — استخدم المستفيد المسجل.</value>
+  </data>
+  <data name="Loan.FundMissing" xml:space="preserve">
+    <value>صندوق القرض الحسن غير موجود أو غير نشط.</value>
+  </data>
+  <data name="Loan.NeedsManagerApproval" xml:space="preserve">
+    <value>للمستفيد قرض آخر قائم — يلزم موافقة المدير قبل صرف هذا القرض.</value>
+  </data>
+  <data name="Loan.SelfApproval" xml:space="preserve">
+    <value>لا يمكن أن يوافق على القرض من سجّله.</value>
+  </data>
+  <data name="Loan.NotPayable" xml:space="preserve">
+    <value>القرض ليس في حالة تسمح بالصرف.</value>
+  </data>
+  <data name="Loan.AccountNotInLoanFund" xml:space="preserve">
+    <value>الحساب ليس من حسابات صندوق القرض الحسن.</value>
+  </data>
+  <data name="Loan.InvalidTransition" xml:space="preserve">
+    <value>القرض ليس في حالة تسمح بهذا الإجراء.</value>
+  </data>
+  <data name="Loan.NotActive" xml:space="preserve">
+    <value>بدون نوع تمويل — لا يوجد قرض نشط للمستفيد.</value>
+  </data>
+  <data name="Loan.NotPaidOut" xml:space="preserve">
+    <value>لم يُعتمد صرف القرض بعد.</value>
+  </data>
+  <data name="Loan.Overpaid" xml:space="preserve">
+    <value>زيادة عن عدد الأقساط — المتبقي على المستفيد {0} فقط</value>
+  </data>
+  <data name="Loan.HasCollections" xml:space="preserve">
+    <value>للقرض تحصيلات قائمة — اعكسها أولًا قبل عكس الصرف.</value>
+  </data>
+  <data name="Loan.HasPendingCollections" xml:space="preserve">
+    <value>للقرض تحصيلات تنتظر الاعتماد.</value>
+  </data>
+  <data name="Loan.WriteOffStale" xml:space="preserve">
+    <value>تغير المتبقي على القرض منذ طلب الإعفاء — أعد الطلب.</value>
+  </data>
+  <data name="Loan.OpeningLocked" xml:space="preserve">
+    <value>على القرض القائم تحصيلات أو إعفاء — لم يعد ممكنًا تعديل أرقامه الافتتاحية أو إلغاؤه.</value>
+  </data>
+  <data name="Loan.OpeningAmountInvalid" xml:space="preserve">
+    <value>المحصَّل حتى الآن يجب أن يكون صفرًا أو أكثر وأقل من صافي المستحق (القرض المنتهي لا يُدخل).</value>
+  </data>
+  <data name="Loan.OpeningDateInvalid" xml:space="preserve">
+    <value>تاريخ «حتى» لا يمكن أن يسبق تاريخ تنفيذ القرض.</value>
+  </data>
+  <data name="Entry.SystemPlaceNotAllowed" xml:space="preserve">
+    <value>لا يمكن اختيار «الأصول» أو «القروض» في التسوية — استخدم «أصل — رصيد افتتاحي» أو «قرض قائم».</value>
+  </data>
+  <data name="Loan.NotCollection" xml:space="preserve">
+    <value>المستند ليس تحصيل قرض.</value>
+  </data>
+  <data name="Entry.NotFound" xml:space="preserve">
+    <value>التسوية غير موجودة.</value>
+  </data>
+  <data name="Entry.NotEditable" xml:space="preserve">
+    <value>لا تُعدَّل إلا التسوية في حالة المسودة.</value>
+  </data>
+  <data name="Entry.InvalidTransition" xml:space="preserve">
+    <value>التسوية ليست في حالة تسمح بهذا الإجراء.</value>
+  </data>
+  <data name="Entry.SelfApproval" xml:space="preserve">
+    <value>لا يمكن أن يعتمد التسوية من أنشأها.</value>
+  </data>
+  <data name="Entry.OpeningClosed" xml:space="preserve">
+    <value>أرصدة البداية مقفلة لهذا التاريخ.</value>
+  </data>
+  <data name="Entry.OverSettled" xml:space="preserve">
+    <value>المبلغ أكبر من المتبقي المفتوح على هذا البند.</value>
+  </data>
+  <data name="Entry.HasSettlements" xml:space="preserve">
+    <value>على التسوية سدادات قائمة — اعكسها أولًا.</value>
+  </data>
+  <data name="Entry.InvalidPlaces" xml:space="preserve">
+    <value>لا يمكن استخدام هاتين الخانتين معًا في هذا النوع من التسويات.</value>
+  </data>
+  <data name="Entry.CategoryMismatch" xml:space="preserve">
+    <value>البند لا يناسب الخانة أو الاتجاه أو الصندوق.</value>
+  </data>
+  <data name="Entry.RetypeExceedsOriginal" xml:space="preserve">
+    <value>المبلغ أكبر مما تبقى من العملية الأصلية لتصحيح نوعه.</value>
+  </data>
+  <data name="Entry.AttachmentRequired" xml:space="preserve">
+    <value>هذه التسوية تحتاج مرفقًا قبل تقديمها.</value>
+  </data>
+  <data name="Entry.NotPermitted" xml:space="preserve">
+    <value>لا تملك صلاحية هذا النوع من التسويات.</value>
+  </data>
+  <data name="Entry.RelatedInvalid" xml:space="preserve">
+    <value>العملية المطلوب تصحيح نوعها يجب أن تكون إيرادًا أو مصروفًا معتمدًا.</value>
+  </data>
+  <data name="Entry.SourceInvalid" xml:space="preserve">
+    <value>الإعفاء يكون من مبلغ مستحق لنا معتمد.</value>
+  </data>
+  <data name="Entry.SettlementInvalid" xml:space="preserve">
+    <value>هذه العملية لا يمكن أن تسدد هذا البند.</value>
+  </data>
+  <data name="Asset.NotFound" xml:space="preserve">
+    <value>الأصل غير موجود.</value>
+  </data>
+  <data name="Asset.CategoryNotFound" xml:space="preserve">
+    <value>فئة الأصول غير موجودة.</value>
+  </data>
+  <data name="Asset.CategoryNameTaken" xml:space="preserve">
+    <value>يوجد فئة أصول أخرى بنفس الاسم.</value>
+  </data>
+  <data name="Asset.CategoryInactive" xml:space="preserve">
+    <value>فئة الأصول موقوفة.</value>
+  </data>
+  <data name="Asset.BelowMinValue" xml:space="preserve">
+    <value>التكلفة أقل من الحد الأدنى لقيمة الأصل الثابت.</value>
+  </data>
+  <data name="Asset.PurchaseAlreadyLinked" xml:space="preserve">
+    <value>مصروف الشراء هذا مربوط بأصل آخر بالفعل.</value>
+  </data>
+  <data name="Asset.NotAssetPurchase" xml:space="preserve">
+    <value>المستند ليس مصروف شراء أصول معتمدًا وغير معكوس.</value>
+  </data>
+  <data name="Asset.HasDepreciation" xml:space="preserve">
+    <value>للأصل إهلاك مسجل لهذه الفترة — لا يمكن هذا التعديل.</value>
+  </data>
+  <data name="Asset.NotLatestRun" xml:space="preserve">
+    <value>لا يمكن التراجع إلا عن آخر شهر إهلاك.</value>
+  </data>
+  <data name="Asset.Disposed" xml:space="preserve">
+    <value>تم استبعاد الأصل.</value>
+  </data>
+  <data name="Asset.MonthNotClosed" xml:space="preserve">
+    <value>لا يُحسب الإهلاك إلا لشهر منتهٍ.</value>
+  </data>
+  <data name="Asset.PurchaseLinked" xml:space="preserve">
+    <value>هذا المصروف مربوط بأصل ثابت — احذف الأصل أولًا قبل عكسه.</value>
+  </data>
+  <data name="Asset.NotDisposed" xml:space="preserve">
+    <value>الأصل غير مستبعد.</value>
+  </data>
+  <data name="Asset.LaterRunExists" xml:space="preserve">
+    <value>تم حساب الإهلاك لشهر بعد الاستبعاد — لا يمكن استرجاع الأصل.</value>
+  </data>
+  <data name="Asset.SaleInvalid" xml:space="preserve">
+    <value>مستند البيع يجب أن يكون إيرادًا معتمدًا من صندوق الأصل وغير مستخدم لأصل آخر.</value>
+  </data>
+  <data name="Asset.DateBeforeAcquired" xml:space="preserve">
+    <value>التاريخ قبل تاريخ اقتناء الأصل.</value>
+  </data>
+  <data name="Asset.NothingToUndo" xml:space="preserve">
+    <value>لا يوجد شهر إهلاك للتراجع عنه.</value>
+  </data>
+  <data name="Payroll.NotFound" xml:space="preserve">
+    <value>مسير الرواتب غير موجود.</value>
+  </data>
+  <data name="Payroll.MonthAlreadyPosted" xml:space="preserve">
+    <value>رواتب هذا الشهر مسجلة بالفعل. للتعديل اعكس الترحيل أولًا.</value>
+  </data>
+  <data name="Payroll.NotDraft" xml:space="preserve">
+    <value>لا يُعدَّل ولا يُرحَّل إلا مسير في حالة المسودة.</value>
+  </data>
+  <data name="Payroll.NotPosted" xml:space="preserve">
+    <value>لا يُعكس إلا مسير مُرحَّل.</value>
+  </data>
+  <data name="Payroll.HasApprovedPayments" xml:space="preserve">
+    <value>تم اعتماد صرف صافي الرواتب — اعكس عملية الصرف أولًا.</value>
+  </data>
+  <data name="Payroll.AccountFundMismatch" xml:space="preserve">
+    <value>اختر حسابًا واحدًا نشطًا من كل صندوق في المسير.</value>
+  </data>
+  <data name="Payroll.NothingToPost" xml:space="preserve">
+    <value>لا يوجد صافي رواتب للترحيل.</value>
+  </data>
+  <data name="Payroll.LineNotFound" xml:space="preserve">
+    <value>قسم في القائمة غير موجود في هذا المسير.</value>
   </data>
 </root>

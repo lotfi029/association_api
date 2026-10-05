@@ -41,7 +41,7 @@ internal sealed class CancelStockReceiptHandler(
             return Result.Failure(ReceivingErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, receipt.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, receipt.WarehouseId, InventoryPermissions.Receipts.Cancel, ct);
         if (scope.IsFailure)
         {
             return Result.Failure(scope.Error);

@@ -42,7 +42,7 @@ internal sealed class ReceiveKitchenReturnReceiptHandler(InventoryDbContext db, 
             return Result.Failure(KitchenReturnReceiptErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, receipt.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, receipt.WarehouseId, InventoryPermissions.KitchenReturns.Receive, ct);
         if (scope.IsFailure)
         {
             return Result.Failure(scope.Error);

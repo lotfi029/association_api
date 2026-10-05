@@ -1,6 +1,7 @@
 using System.Reflection;
 using BuildingBlocks;
 using BuildingBlocks.Access;
+using BuildingBlocks.Discovery;
 using BuildingBlocks.Outbox;
 using BuildingBlocks.Web;
 using Finance.Contracts;
@@ -27,6 +28,9 @@ internal sealed class FinanceModule : IModule
 
         // D-FIN-19: a per-request read of the caller's fund access rows (the KitchenContext shape).
         services.AddScoped<IFundContext, FundContext>();
+        // DA-2 / DA-3 (association_web design v2): Finance's part of the global search and the recent activity feed.
+        services.AddScoped<IGlobalSearchSource, Discovery.FinanceSearchSource>();
+        services.AddScoped<IRecentActivitySource, Discovery.FinanceActivitySource>();
 
         services.AddModuleCqrs<FinanceDbContext>(Assembly.Load("Finance.Application"));
 
@@ -42,5 +46,6 @@ internal sealed class FinanceModule : IModule
     {
         FinanceDbContext db = services.GetRequiredService<FinanceDbContext>();
         await FinanceSeeder.SeedAsync(db, ct);
+        await LoanRepackSeeder.SeedAsync(db, services.GetService<TimeProvider>() ?? TimeProvider.System, ct);
     }
 }

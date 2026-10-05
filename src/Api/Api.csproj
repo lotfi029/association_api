@@ -23,6 +23,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- RV6 (X-L4): AMS0001 checks the routes Program.cs maps too. -->
+    <ProjectReference Include="..\Ams.Analyzers\Ams.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\SharedKernel\SharedKernel.csproj" />
     <ProjectReference Include="..\BuildingBlocks\BuildingBlocks.csproj" />
     <ProjectReference Include="..\BuildingBlocks.Web\BuildingBlocks.Web.csproj" />

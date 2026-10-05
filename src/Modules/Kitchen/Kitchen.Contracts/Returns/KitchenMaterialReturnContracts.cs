@@ -8,7 +8,7 @@ public sealed record MaterialReturnSummary(Guid Id, string Number, Guid KitchenI
 
 public sealed record MaterialReturnDetail(Guid Id, string Number, Guid KitchenId, string Status, IReadOnlyList<MaterialReturnLineDetail> Lines);
 
-public sealed record GetMaterialReturnsQuery(Guid? KitchenId, string? Status) : IQuery<IReadOnlyList<MaterialReturnSummary>>;
+public sealed record GetMaterialReturnsQuery(Guid? KitchenId, string? Status, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<MaterialReturnSummary>>;
 
 public sealed record GetMaterialReturnQuery(Guid Id) : IQuery<MaterialReturnDetail>;
 

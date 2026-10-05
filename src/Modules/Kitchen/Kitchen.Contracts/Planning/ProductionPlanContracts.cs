@@ -20,7 +20,7 @@ public sealed record ProductionPlanDetail(
 /// plan's own <c>PlanDate</c> - an expired lot counts as unavailable.</summary>
 public sealed record ProductionPlanRequirementItem(Guid ProductId, decimal RequiredQty, decimal AvailableQty, decimal ShortfallQty);
 
-public sealed record GetProductionPlansQuery(Guid? KitchenId, string? Status) : IQuery<IReadOnlyList<ProductionPlanSummary>>;
+public sealed record GetProductionPlansQuery(Guid? KitchenId, string? Status, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<ProductionPlanSummary>>;
 
 public sealed record GetProductionPlanQuery(Guid Id) : IQuery<ProductionPlanDetail>;
 

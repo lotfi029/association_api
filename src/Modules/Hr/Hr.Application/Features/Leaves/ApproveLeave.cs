@@ -1,6 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Outbox;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Hr.Contracts;
 using Hr.Contracts.Events;
@@ -60,6 +61,10 @@ internal sealed class ApproveLeaveHandler(
         {
             return Result.Failure(LeaveErrors.NotPending);
         }
+
+        // RV1 (HR-M1): serialise approvals for this employee before the cap re-check, so two
+        // concurrent approvals cannot both pass caps that sum only Approved rows.
+        await AdvisoryLock.AcquireXactAsync(db, [LeaveEmployeeLock.KeyFor(leave.EmployeeId)], ct);
 
         Result policyResult = leave.Kind switch
         {

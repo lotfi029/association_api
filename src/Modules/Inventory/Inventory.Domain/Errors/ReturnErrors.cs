@@ -4,6 +4,12 @@ namespace Inventory.Domain.Errors;
 
 internal static class ReturnErrors
 {
+    /// <summary>RV3 (INV-F1): a cancelled source already gave its goods back.</summary>
+    public static readonly Error SourceNotConfirmed = Error.Conflict("Return.SourceNotConfirmed", "The source distribution is not confirmed (it was cancelled); nothing can be returned against it.");
+
+    /// <summary>RV3 (INV-F5): FR-UOM-002.</summary>
+    public static readonly Error QuantityMustBeInteger = Error.BadRequest("Return.QuantityMustBeInteger", "This product's unit does not allow fractional quantities.");
+
     public static readonly Error NotFound = Error.NotFound("Return.NotFound", "Stock return was not found.");
     public static readonly Error ItemNotFound = Error.NotFound("Return.ItemNotFound", "Return line was not found.");
     public static readonly Error NotDraft = Error.Conflict("Return.NotDraft", "This return is not a draft; it can no longer be edited.");

@@ -25,9 +25,9 @@ internal sealed class GetLeavesValidator : AbstractValidator<GetLeaveRequestsQue
     {
         RuleFor(q => q.Page).GreaterThanOrEqualTo(0);
         RuleFor(q => q.PageSize).InclusiveBetween(1, 200);
-        RuleFor(q => q.Kind).Must(k => k is null || Enum.TryParse<LeaveKind>(k, out _))
+        RuleFor(q => q.Kind).Must(k => k is null || EnumInput.TryParseDefined<LeaveKind>(k, out _))
             .WithMessage("Kind must be a valid leave kind.");
-        RuleFor(q => q.Status).Must(s => s is null || Enum.TryParse<LeaveRequestStatus>(s, out _))
+        RuleFor(q => q.Status).Must(s => s is null || EnumInput.TryParseDefined<LeaveRequestStatus>(s, out _))
             .WithMessage("Status must be a valid leave request status.");
     }
 }
@@ -53,12 +53,12 @@ internal sealed class GetLeavesHandler(HrDbContext db, ICurrentUser currentUser,
         // the guaranteed-valid case, and it stops a future edit that removes the validator (or adds
         // a new caller that bypasses it) from turning an invalid filter into an unhandled exception
         // instead of silently-then-loudly wrong - the original defect this validator exists to fix.
-        if (query.Kind is not null && Enum.TryParse(query.Kind, out LeaveKind kind))
+        if (query.Kind is not null && EnumInput.TryParseDefined(query.Kind, out LeaveKind kind))
         {
             scoped = scoped.Where(l => l.Kind == kind);
         }
 
-        if (query.Status is not null && Enum.TryParse(query.Status, out LeaveRequestStatus status))
+        if (query.Status is not null && EnumInput.TryParseDefined(query.Status, out LeaveRequestStatus status))
         {
             scoped = scoped.Where(l => l.Status == status);
         }

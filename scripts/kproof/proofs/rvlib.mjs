@@ -1,0 +1,98 @@
+// RV1-RV6 (API review fixes): shared helpers for the rv<n> proof runners. KPROOF data only, built through the API; nothing
+// is deleted. Every employee, department and leave a proof needs is fresh per run (a KPROOF-RV tag), so runs never depend on
+// each other. Passwords stay in memory (lib.mjs userToken).
+
+import { api, fail, log, request, sql, sql1, userToken } from './lib.mjs';
+
+const tagOf = () => Date.now().toString(36).toUpperCase() + Math.floor(Math.random() * 1296).toString(36).toUpperCase();
+
+/** A structurally valid national id (century 2, 1990-01-01, governorate 01) not used by any employee. */
+export function freshNationalId() {
+  for (let i = 0; i < 50; i++) {
+    const serial = String(Math.floor(Math.random() * 10000)).padStart(4, '0');
+    const nid = `290010101${serial}1`;
+    if (!sql1(`select 1 from hr."AspNetUsers" where "NationalId" = '${nid}'`)) return nid;
+  }
+  return fail('no free national id after 50 tries');
+}
+
+let refs;
+async function employeeRefs(admin) {
+  if (refs) return refs;
+  const jobTitle = (await api('GET', '/api/job-titles', admin)).find((j) => j.isActive);
+  const contractType = (await api('GET', '/api/contract-types', admin)).find((c) => c.isActive);
+  const department = (await api('GET', '/api/departments', admin)).find((d) => d.isActive);
+  if (!jobTitle || !contractType || !department) fail('no active job title / contract type / department');
+  refs = { jobTitle, contractType, department };
+  return refs;
+}
+
+/** A fresh department (KPROOF-RV). Returns its id. */
+export async function newDepartment(admin, label) {
+  const tag = tagOf();
+  return (await api('POST', '/api/departments', admin, { code: `RV${tag}`.slice(0, 20), nameAr: `KPROOF-RV قسم ${label} ${tag}`, nameEn: null }, [201])).id;
+}
+
+/** The Arabic name each employee label carries: the label itself stays ASCII (it builds the e-mail and the English name),
+ * the Arabic name fields stay Arabic — the web's Arabic-only sweeps read them on every employee, leave and Home screen. */
+const EMPLOYEE_NAME_AR = {
+  target: 'مستهدف', sk: 'أمين مخزن', owner: 'مالك', colleague: 'زميل', manager: 'مدير', othermgr: 'مدير آخر',
+  m2victim: 'متأثر', stamp: 'ختم', kind: 'نوع', race: 'تزامن', rv2event: 'حدث', rv3op: 'مشغّل',
+  'rv6-events': 'أحداث', 'rv6-implied': 'ضمني', 'rv6-suspended': 'موقوف', 'rv6-active': 'نشط', 'rv6-leave': 'إجازة',
+  'rv6-nopass': 'بلا كلمة مرور',
+};
+
+/** A fresh employee; `departmentId` defaults to any active department. Returns { id, userName, email }. */
+export async function newEmployee(admin, label, { departmentId, email = true } = {}) {
+  const nameAr = EMPLOYEE_NAME_AR[label] ?? fail(`rvlib: no Arabic name for the employee label «${label}» (add it to EMPLOYEE_NAME_AR)`);
+  const r = await employeeRefs(admin);
+  const tag = tagOf();
+  const mail = email ? `kproof.rv.${label}.${tag}@local`.toLowerCase() : null;
+  const id = (await api('POST', '/api/employees', admin, {
+    firstNameAr: 'KPROOF-RV', lastNameAr: `${nameAr} ${tag}`, firstNameEn: 'KPROOF-RV', lastNameEn: `${label} ${tag}`,
+    nationalId: freshNationalId(), jobTitleId: r.jobTitle.id, departmentId: departmentId ?? r.department.id,
+    contractTypeId: r.contractType.id, hireDate: '2026-01-01', notes: 'KPROOF RV', email: mail, phoneNumber: null,
+    dateOfBirth: null, address: null,
+  }, [201])).id;
+  const userName = sql1(`select "UserName" from hr."AspNetUsers" where "Id" = '${id}'`);
+  return { id, userName, email: mail };
+}
+
+export const roleId = async (admin, name) => (await api('GET', '/api/roles', admin)).find((r) => r.name === name)?.id ?? fail(`role ${name} not found`);
+
+export async function giveRole(admin, employeeId, roleName) {
+  await api('POST', `/api/employees/${employeeId}/roles/${await roleId(admin, roleName)}`, admin, undefined, [200, 201, 204]);
+}
+
+/** A fresh employee with system access (kproof password), the given roles, logged in AFTER the roles. */
+export async function newUser(admin, label, roles = [], opts = {}) {
+  const emp = await newEmployee(admin, label, opts);
+  await userToken(admin, emp); // grants access, sets the kproof password
+  for (const role of roles) await giveRole(admin, emp.id, role);
+  return { ...emp, token: await userToken(admin, emp) };
+}
+
+export async function setManager(admin, departmentId, managerId) {
+  await api('PUT', `/api/departments/${departmentId}/manager`, admin, { managerId }, [204]);
+}
+
+/** Calls the API and returns { status, code, data } without failing - for race/exploit checks. */
+export async function attempt(method, path, token, body) {
+  const r = await request(method, path, { token, body });
+  const code = r.data && typeof r.data === 'object' ? r.data.title : undefined;
+  log(`  ${method} ${path} -> ${r.status} ${code ?? ''}`);
+  return { status: r.status, code, data: r.data };
+}
+
+export { sql, sql1 };
+
+/**
+ * The fixture's tokens are minted once at the start of the run; by the time the rv runners start they can be past the
+ * 15-minute access-token lifetime. Re-issues them in place (the fixture helpers read f.tokens too).
+ */
+export async function refreshTokens(f) {
+  const { adminToken } = await import('./lib.mjs');
+  f.tokens.admin = await adminToken();
+  for (const key of ['km', 'cook', 'sk', 'hr', 'im']) f.tokens[key] = await userToken(f.tokens.admin, f.users[key]);
+  return f.tokens;
+}

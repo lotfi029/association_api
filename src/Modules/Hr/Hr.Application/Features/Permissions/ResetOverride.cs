@@ -1,12 +1,15 @@
 using BuildingBlocks;
+using BuildingBlocks.Access;
 using BuildingBlocks.Messaging;
 using FluentValidation;
+using Hr.Application.Features.Employees;
 using Hr.Contracts;
 using Hr.Contracts.Permissions;
 using Hr.Domain.Errors;
 using Hr.Domain.Identity;
 using Hr.Infrastructure;
 using Hr.Infrastructure.Access;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -38,7 +41,8 @@ internal sealed class ResetOverrideValidator : AbstractValidator<ResetOverrideCo
 /// self-in-scope case (R1) moot here.</para>
 /// </summary>
 internal sealed class ResetOverrideHandler(
-    HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
+    HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider,
+    IPermissionRegistry registry, UserManager<Employee> userManager)
     : ICommandHandler<ResetOverrideCommand>
 {
     public async Task<Result> HandleAsync(ResetOverrideCommand command, CancellationToken ct = default)
@@ -67,14 +71,27 @@ internal sealed class ResetOverrideHandler(
             && existing.ExpiresAt is null)
         {
             bool stillHeld = await AccessRails.WouldRemainHeldWithoutEmployeeAsync(
-                db, IdentityPermissions.Roles.AssignPermissions, command.EmployeeId, timeProvider, ct);
+                db, IdentityPermissions.Roles.AssignPermissions, registry, command.EmployeeId, timeProvider, ct);
             if (!stillHeld)
             {
                 return Result.Failure(PermissionErrors.LastAssignPermissionsHolder);
             }
         }
 
+        // RV1 (HR-M3, N6): resetting a live grant takes a right away - end the employee's live
+        // tokens now. Resetting a deny only adds, so it never bumps.
+        bool removesRights = existing.IsGranted
+            && (existing.ExpiresAt is null || existing.ExpiresAt > timeProvider.GetUtcNow());
         db.UserPermissionOverrides.Remove(existing);
+        if (removesRights)
+        {
+            Result bumped = await SecurityStampBump.BumpAsync(userManager, command.EmployeeId);
+            if (bumped.IsFailure)
+            {
+                return bumped;
+            }
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

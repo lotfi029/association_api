@@ -270,6 +270,205 @@ namespace Finance.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Finance.Domain.Assets.AssetCategory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("DefaultLifeYears")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .UseCollation("ar_eg_icu");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NameAr")
+                        .IsUnique();
+
+                    b.ToTable("AssetCategories", "fin", t =>
+                        {
+                            t.HasCheckConstraint("CK_AssetCategories_Life", "\"DefaultLifeYears\" BETWEEN 0 AND 50");
+                        });
+                });
+
+            modelBuilder.Entity("Finance.Domain.Assets.AssetDepreciation", b =>
+                {
+                    b.Property<Guid>("AssetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Month")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("AccumulatedAfter")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("AssetId", "Year", "Month");
+
+                    b.HasIndex("RunId");
+
+                    b.HasIndex("Year", "Month");
+
+                    b.ToTable("AssetDepreciation", "fin", t =>
+                        {
+                            t.HasCheckConstraint("CK_AssetDepreciation_Amount", "\"Amount\" > 0");
+
+                            t.HasCheckConstraint("CK_AssetDepreciation_Month", "\"Month\" BETWEEN 1 AND 12");
+                        });
+                });
+
+            modelBuilder.Entity("Finance.Domain.Assets.FixedAsset", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("AcquiredOn")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("CategoryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Cost")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CustodianEmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DisposalReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<byte?>("DisposalType")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateOnly?>("DisposedOn")
+                        .HasColumnType("date");
+
+                    b.Property<Guid?>("DonorSupplierId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("FundId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("LifeYears")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Location")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .UseCollation("ar_eg_icu");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<decimal>("OpeningDepreciation")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid?>("PurchaseTransactionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("SaleTransactionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte>("Source")
+                        .HasColumnType("smallint");
+
+                    b.Property<byte>("Status")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CategoryId");
+
+                    b.HasIndex("CustodianEmployeeId");
+
+                    b.HasIndex("Number")
+                        .IsUnique();
+
+                    b.HasIndex("SaleTransactionId");
+
+                    b.HasIndex("FundId", "Status");
+
+                    b.HasIndex(new[] { "PurchaseTransactionId" }, "UX_FixedAssets_PurchaseTransactionId")
+                        .IsUnique()
+                        .HasFilter("\"PurchaseTransactionId\" IS NOT NULL AND \"IsActive\"");
+
+                    b.ToTable("FixedAssets", "fin", t =>
+                        {
+                            t.HasCheckConstraint("CK_FixedAssets_Cost", "\"Cost\" > 0 AND \"Cost\" <= 100000000");
+
+                            t.HasCheckConstraint("CK_FixedAssets_DisposalType", "\"DisposalType\" IS NULL OR \"DisposalType\" BETWEEN 1 AND 4");
+
+                            t.HasCheckConstraint("CK_FixedAssets_Life", "\"LifeYears\" BETWEEN 0 AND 50");
+
+                            t.HasCheckConstraint("CK_FixedAssets_OpeningDepreciation", "\"OpeningDepreciation\" >= 0 AND \"OpeningDepreciation\" <= \"Cost\"");
+
+                            t.HasCheckConstraint("CK_FixedAssets_Source", "\"Source\" BETWEEN 1 AND 3");
+
+                            t.HasCheckConstraint("CK_FixedAssets_Status", "\"Status\" BETWEEN 1 AND 2");
+                        });
+                });
+
             modelBuilder.Entity("Finance.Domain.Categories.TransactionCategory", b =>
                 {
                     b.Property<Guid>("Id")
@@ -294,6 +493,11 @@ namespace Finance.Infrastructure.Persistence.Migrations
 
                     b.Property<bool>("IsSystem")
                         .HasColumnType("boolean");
+
+                    b.Property<byte>("Kind")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((byte)0);
 
                     b.Property<string>("NameAr")
                         .IsRequired()
@@ -327,7 +531,252 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.HasIndex("Direction", "NameAr")
                         .IsUnique();
 
-                    b.ToTable("TransactionCategories", "fin");
+                    b.ToTable("TransactionCategories", "fin", t =>
+                        {
+                            t.HasCheckConstraint("CK_TransactionCategories_AppliesTo", "\"AppliesTo\" BETWEEN 0 AND 3");
+
+                            t.HasCheckConstraint("CK_TransactionCategories_Kind", "\"Kind\" BETWEEN 0 AND 5");
+                        });
+                });
+
+            modelBuilder.Entity("Finance.Domain.Contacts.ContactLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ContactedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ContactedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly?>("FollowUpOn")
+                        .HasColumnType("date");
+
+                    b.Property<Guid?>("LoanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<byte>("Outcome")
+                        .HasColumnType("smallint");
+
+                    b.Property<Guid>("PartyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte>("PartyType")
+                        .HasColumnType("smallint");
+
+                    b.Property<byte>("Reason")
+                        .HasColumnType("smallint");
+
+                    b.Property<Guid?>("SponsorshipId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LoanId");
+
+                    b.HasIndex("PartyType", "PartyId", "ContactedAtUtc");
+
+                    b.ToTable("ContactLog", "fin", t =>
+                        {
+                            t.HasCheckConstraint("CK_ContactLog_Outcome", "\"Outcome\" BETWEEN 1 AND 7");
+
+                            t.HasCheckConstraint("CK_ContactLog_PartyType", "\"PartyType\" BETWEEN 1 AND 2");
+
+                            t.HasCheckConstraint("CK_ContactLog_Reason", "\"Reason\" BETWEEN 1 AND 4");
+                        });
+                });
+
+            modelBuilder.Entity("Finance.Domain.Entries.SimpleEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime?>("ApprovedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ApprovedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AttachmentContentType")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("AttachmentFileName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("AttachmentPath")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("CancelledAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CancelledBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid?>("FromCategoryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte>("FromPlace")
+                        .HasColumnType("smallint");
+
+                    b.Property<Guid>("FundId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsSystemGenerated")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid?>("LoanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<decimal?>("OpenAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid?>("PartySupplierId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PartyText")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid?>("PayrollPostingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("RejectReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("RejectedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("RejectedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("RelatedTransactionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ReversalOfId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ReversedByEntryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("SourceEntryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte>("Status")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime?>("SubmittedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("SubmittedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte>("Template")
+                        .HasColumnType("smallint");
+
+                    b.Property<Guid?>("ToCategoryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte>("ToPlace")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FromCategoryId");
+
+                    b.HasIndex("LoanId");
+
+                    b.HasIndex("Number")
+                        .IsUnique();
+
+                    b.HasIndex("PartySupplierId");
+
+                    b.HasIndex("PayrollPostingId");
+
+                    b.HasIndex("RelatedTransactionId");
+
+                    b.HasIndex("ReversedByEntryId");
+
+                    b.HasIndex("SourceEntryId");
+
+                    b.HasIndex("ToCategoryId");
+
+                    b.HasIndex("FundId", "Status", "Date");
+
+                    b.HasIndex(new[] { "ReversalOfId" }, "UX_SimpleEntries_ReversalOfId")
+                        .IsUnique()
+                        .HasFilter("\"ReversalOfId\" IS NOT NULL AND \"Status\" NOT IN (4, 5)");
+
+                    b.ToTable("SimpleEntries", "fin", t =>
+                        {
+                            t.HasCheckConstraint("CK_SimpleEntries_Amount", "\"Amount\" > 0 AND \"Amount\" <= 100000000");
+
+                            t.HasCheckConstraint("CK_SimpleEntries_Category", "(\"FromPlace\" NOT IN (1, 2) OR \"FromCategoryId\" IS NOT NULL) AND (\"ToPlace\" NOT IN (1, 2) OR \"ToCategoryId\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_SimpleEntries_Open", "\"OpenAmount\" IS NULL OR \"OpenAmount\" BETWEEN 0 AND \"Amount\"");
+
+                            t.HasCheckConstraint("CK_SimpleEntries_Party", "(\"FromPlace\" NOT IN (3, 4) AND \"ToPlace\" NOT IN (3, 4)) OR \"PartySupplierId\" IS NOT NULL OR \"PartyText\" IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_SimpleEntries_PlaceRange", "\"FromPlace\" BETWEEN 1 AND 7 AND \"ToPlace\" BETWEEN 1 AND 7");
+
+                            t.HasCheckConstraint("CK_SimpleEntries_Places", "\"FromPlace\" <> \"ToPlace\" OR \"FromCategoryId\" IS DISTINCT FROM \"ToCategoryId\"");
+
+                            t.HasCheckConstraint("CK_SimpleEntries_Status", "\"Status\" BETWEEN 1 AND 6");
+
+                            t.HasCheckConstraint("CK_SimpleEntries_Template", "\"Template\" BETWEEN 1 AND 7");
+                        });
                 });
 
             modelBuilder.Entity("Finance.Domain.Funds.Fund", b =>
@@ -382,9 +831,12 @@ namespace Finance.Infrastructure.Persistence.Migrations
 
                     b.HasIndex(new[] { "Kind" }, "UX_Funds_SystemKind")
                         .IsUnique()
-                        .HasFilter("\"Kind\" IN (1, 2)");
+                        .HasFilter("\"Kind\" IN (1, 2, 4)");
 
-                    b.ToTable("Funds", "fin");
+                    b.ToTable("Funds", "fin", t =>
+                        {
+                            t.HasCheckConstraint("CK_Funds_Kind", "\"Kind\" BETWEEN 1 AND 4");
+                        });
                 });
 
             modelBuilder.Entity("Finance.Domain.Funds.FundAccess", b =>
@@ -412,6 +864,709 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.HasIndex("EmployeeId");
 
                     b.ToTable("FundAccess", "fin");
+                });
+
+            modelBuilder.Entity("Finance.Domain.Loans.Borrower", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("BeneficiaryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CenterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FullName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .UseCollation("ar_eg_icu");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("NationalId")
+                        .IsRequired()
+                        .HasColumnType("char(14)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("VillageId")
+                        .HasColumnType("uuid");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BeneficiaryId");
+
+                    b.HasIndex("CenterId");
+
+                    b.HasIndex("NationalId")
+                        .IsUnique();
+
+                    b.HasIndex("Phone");
+
+                    b.HasIndex("VillageId");
+
+                    b.ToTable("Borrowers", "fin", t =>
+                        {
+                            t.HasCheckConstraint("CK_Borrowers_NationalId", "\"NationalId\" ~ '^[0-9]{14}$'");
+                        });
+                });
+
+            modelBuilder.Entity("Finance.Domain.Loans.Loan", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid>("BorrowerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<decimal>("CollectedAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime?>("ConcurrentApprovedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ConcurrentApprovedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("DiscountAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("DiscountRate")
+                        .HasPrecision(5, 4)
+                        .HasColumnType("numeric(5,4)");
+
+                    b.Property<DateOnly>("ExecutionDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("ExecutionDateOverride")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("FundId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("GuarantorName")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("GuarantorNationalId")
+                        .HasColumnType("char(14)");
+
+                    b.Property<string>("GuarantorPhone")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<decimal>("InstallmentAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<int>("InstallmentCount")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsConcurrent")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsOpeningBalance")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal>("LastInstallmentAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("NetDue")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateOnly?>("OpeningAsOfDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid?>("PayoutTransactionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("RegistrationDate")
+                        .HasColumnType("date");
+
+                    b.Property<byte>("Status")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("WrittenOffAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FundId");
+
+                    b.HasIndex("Number")
+                        .IsUnique();
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("ProjectId");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("BorrowerId", "Status");
+
+                    b.HasIndex(new[] { "PayoutTransactionId" }, "UX_Loans_PayoutTransactionId")
+                        .IsUnique()
+                        .HasFilter("\"PayoutTransactionId\" IS NOT NULL");
+
+                    b.ToTable("Loans", "fin", t =>
+                        {
+                            t.HasCheckConstraint("CK_Loans_Balance", "\"CollectedAmount\" + \"WrittenOffAmount\" <= \"NetDue\"");
+
+                            t.HasCheckConstraint("CK_Loans_Collected", "\"CollectedAmount\" BETWEEN 0 AND \"NetDue\"");
+
+                            t.HasCheckConstraint("CK_Loans_GuarantorNationalId", "\"GuarantorNationalId\" IS NULL OR \"GuarantorNationalId\" ~ '^[0-9]{14}$'");
+
+                            t.HasCheckConstraint("CK_Loans_InstallmentCount", "\"InstallmentCount\" BETWEEN 1 AND 120");
+
+                            t.HasCheckConstraint("CK_Loans_OpeningAsOf", "\"IsOpeningBalance\" = (\"OpeningAsOfDate\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_Loans_Status", "\"Status\" BETWEEN 1 AND 7");
+
+                            t.HasCheckConstraint("CK_Loans_Terms", "\"Amount\" > 0 AND \"NetDue\" > 0 AND \"DiscountRate\" BETWEEN 0 AND 1");
+
+                            t.HasCheckConstraint("CK_Loans_WrittenOff", "\"WrittenOffAmount\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Finance.Domain.Loans.LoanAllocation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AllocatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("InstallmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsOpening")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsReversed")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("LoanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ReversedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ReversedByTransactionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("TransactionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InstallmentId");
+
+                    b.HasIndex("LoanId");
+
+                    b.HasIndex("ReversedByTransactionId");
+
+                    b.HasIndex("TransactionId");
+
+                    b.ToTable("LoanAllocations", "fin", t =>
+                        {
+                            t.HasCheckConstraint("CK_LoanAllocations_Amount", "\"Amount\" > 0");
+
+                            t.HasCheckConstraint("CK_LoanAllocations_Opening", "\"IsOpening\" = (\"TransactionId\" IS NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("Finance.Domain.Loans.LoanCenter", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .UseCollation("ar_eg_icu");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "NameAr" }, "UX_LoanCenters_NameAr_Active")
+                        .IsUnique()
+                        .HasFilter("\"IsActive\"");
+
+                    b.ToTable("LoanCenters", "fin");
+                });
+
+            modelBuilder.Entity("Finance.Domain.Loans.LoanInstallment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("DueDate")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("LoanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("PaidAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<int>("SeqNo")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LoanId", "SeqNo")
+                        .IsUnique();
+
+                    b.ToTable("LoanInstallments", "fin", t =>
+                        {
+                            t.HasCheckConstraint("CK_LoanInstallments_Amount", "\"Amount\" > 0");
+
+                            t.HasCheckConstraint("CK_LoanInstallments_Paid", "\"PaidAmount\" BETWEEN 0 AND \"Amount\"");
+                        });
+                });
+
+            modelBuilder.Entity("Finance.Domain.Loans.LoanProduct", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("DiscountRate")
+                        .HasPrecision(5, 4)
+                        .HasColumnType("numeric(5,4)");
+
+                    b.Property<decimal>("Installment")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsLocked")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal>("LastInstallment")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<int>("Months")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .UseCollation("ar_eg_icu");
+
+                    b.Property<decimal>("NetDue")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NameAr")
+                        .IsUnique();
+
+                    b.ToTable("LoanProducts", "fin", t =>
+                        {
+                            t.HasCheckConstraint("CK_LoanProducts_Amount", "\"Amount\" > 0 AND \"Amount\" <= 100000000");
+
+                            t.HasCheckConstraint("CK_LoanProducts_DiscountRate", "\"DiscountRate\" BETWEEN 0 AND 1");
+
+                            t.HasCheckConstraint("CK_LoanProducts_Months", "\"Months\" BETWEEN 1 AND 120");
+
+                            t.HasCheckConstraint("CK_LoanProducts_Terms", "\"NetDue\" > 0 AND \"Installment\" > 0 AND \"LastInstallment\" > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Finance.Domain.Loans.LoanProject", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .UseCollation("ar_eg_icu");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "NameAr" }, "UX_LoanProjects_NameAr_Active")
+                        .IsUnique()
+                        .HasFilter("\"IsActive\"");
+
+                    b.ToTable("LoanProjects", "fin");
+                });
+
+            modelBuilder.Entity("Finance.Domain.Loans.LoanVillage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CenterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .UseCollation("ar_eg_icu");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CenterId", "NameAr")
+                        .IsUnique();
+
+                    b.ToTable("LoanVillages", "fin");
+                });
+
+            modelBuilder.Entity("Finance.Domain.Payroll.PayrollPosting", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("EmployerShare")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("Gross")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("Insurance")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("Month")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("Net")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<bool>("NoPayroll")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<decimal>("Other")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime?>("PostedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("PostedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ReverseReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("ReversedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ReversedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte>("Status")
+                        .HasColumnType("smallint");
+
+                    b.Property<decimal>("Tax")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("integer");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Number")
+                        .IsUnique();
+
+                    b.HasIndex(new[] { "Year", "Month" }, "UX_PayrollPostings_Month_Live")
+                        .IsUnique()
+                        .HasFilter("\"Status\" <> 3");
+
+                    b.ToTable("PayrollPostings", "fin", t =>
+                        {
+                            t.HasCheckConstraint("CK_PayrollPostings_Month", "\"Month\" BETWEEN 1 AND 12");
+
+                            t.HasCheckConstraint("CK_PayrollPostings_Status", "\"Status\" BETWEEN 1 AND 3");
+                        });
+                });
+
+            modelBuilder.Entity("Finance.Domain.Payroll.PayrollPostingLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DepartmentName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<decimal>("EmployerShare")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid>("FundId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Gross")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<int>("Headcount")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("Insurance")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal>("Net")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("Other")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid>("PostingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Tax")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid?>("TransactionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FundId");
+
+                    b.HasIndex("TransactionId");
+
+                    b.HasIndex("PostingId", "DepartmentId")
+                        .IsUnique();
+
+                    b.ToTable("PayrollPostingLines", "fin", t =>
+                        {
+                            t.HasCheckConstraint("CK_PayrollPostingLines_Amounts", "\"Gross\" >= 0 AND \"Insurance\" >= 0 AND \"Tax\" >= 0 AND \"Other\" >= 0 AND \"EmployerShare\" >= 0 AND \"Headcount\" >= 0");
+
+                            t.HasCheckConstraint("CK_PayrollPostingLines_Net", "\"Net\" = \"Gross\" - \"Insurance\" - \"Tax\" - \"Other\" AND \"Net\" >= 0");
+                        });
                 });
 
             modelBuilder.Entity("Finance.Domain.Reconciliations.CashCountLine", b =>
@@ -962,6 +2117,9 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("KitchenId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("LoanId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("NeedsReview")
                         .HasColumnType("boolean");
 
@@ -990,6 +2148,9 @@ namespace Finance.Infrastructure.Persistence.Migrations
 
                     b.Property<byte?>("PaymentMethod")
                         .HasColumnType("smallint");
+
+                    b.Property<Guid?>("PayrollPostingId")
+                        .HasColumnType("uuid");
 
                     b.Property<Guid?>("ProductionOrderId")
                         .HasColumnType("uuid");
@@ -1022,6 +2183,9 @@ namespace Finance.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<Guid?>("SeasonId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("SettlesEntryId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid?>("SourcePurchaseOrderId")
@@ -1077,12 +2241,18 @@ namespace Finance.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("KitchenId");
 
+                    b.HasIndex("LoanId");
+
                     b.HasIndex("Number")
                         .IsUnique();
+
+                    b.HasIndex("PayrollPostingId");
 
                     b.HasIndex("ReconciliationId");
 
                     b.HasIndex("ReversedByTransactionId");
+
+                    b.HasIndex("SettlesEntryId");
 
                     b.HasIndex("SourcePurchaseOrderId");
 
@@ -1109,6 +2279,8 @@ namespace Finance.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_FinancialTransactions_Amount", "\"Amount\" <= 100000000 AND (\"Amount\" > 0 OR (\"Amount\" = 0 AND \"IsSystemGenerated\" AND \"Status\" IN (1, 5)))");
 
                             t.HasCheckConstraint("CK_FinancialTransactions_Kitchen", "(\"KitchenId\" IS NULL AND \"SeasonId\" IS NULL) OR \"FundKind\" = 2");
+
+                            t.HasCheckConstraint("CK_FinancialTransactions_OneLink", "num_nonnulls(\"SponsorshipId\", \"LoanId\", \"SettlesEntryId\") <= 1");
 
                             t.HasCheckConstraint("CK_FinancialTransactions_Shape", "(\"Type\" IN (1, 2) AND \"FromAccountId\" IS NULL AND \"ToAccountId\" IS NULL AND ((\"AccountId\" IS NOT NULL AND \"CategoryId\" IS NOT NULL) OR (\"IsSystemGenerated\" AND \"Status\" IN (1, 5)))) OR (\"Type\" = 3 AND \"FromAccountId\" IS NOT NULL AND \"ToAccountId\" IS NOT NULL AND \"FromAccountId\" <> \"ToAccountId\" AND \"ToFundId\" IS NOT NULL AND \"AccountId\" IS NULL AND \"CategoryId\" IS NULL) OR (\"Type\" = 4 AND \"AccountId\" IS NOT NULL AND \"CategoryId\" IS NOT NULL AND \"AdjustmentSign\" IN (-1, 1)) OR (\"Type\" = 5 AND \"ReversesTransactionId\" IS NOT NULL)");
 
@@ -1210,11 +2382,102 @@ namespace Finance.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Finance.Domain.Assets.AssetDepreciation", b =>
+                {
+                    b.HasOne("Finance.Domain.Assets.FixedAsset", null)
+                        .WithMany()
+                        .HasForeignKey("AssetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Finance.Domain.Assets.FixedAsset", b =>
+                {
+                    b.HasOne("Finance.Domain.Assets.AssetCategory", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Finance.Domain.Funds.Fund", null)
+                        .WithMany()
+                        .HasForeignKey("FundId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Finance.Domain.Transactions.FinancialTransaction", null)
+                        .WithMany()
+                        .HasForeignKey("PurchaseTransactionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Finance.Domain.Transactions.FinancialTransaction", null)
+                        .WithMany()
+                        .HasForeignKey("SaleTransactionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("Finance.Domain.Categories.TransactionCategory", b =>
                 {
                     b.HasOne("Finance.Domain.Categories.TransactionCategory", null)
                         .WithMany()
                         .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Finance.Domain.Contacts.ContactLog", b =>
+                {
+                    b.HasOne("Finance.Domain.Loans.Loan", null)
+                        .WithMany()
+                        .HasForeignKey("LoanId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Finance.Domain.Entries.SimpleEntry", b =>
+                {
+                    b.HasOne("Finance.Domain.Categories.TransactionCategory", null)
+                        .WithMany()
+                        .HasForeignKey("FromCategoryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Finance.Domain.Funds.Fund", null)
+                        .WithMany()
+                        .HasForeignKey("FundId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Finance.Domain.Loans.Loan", null)
+                        .WithMany()
+                        .HasForeignKey("LoanId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Finance.Domain.Payroll.PayrollPosting", null)
+                        .WithMany()
+                        .HasForeignKey("PayrollPostingId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Finance.Domain.Transactions.FinancialTransaction", null)
+                        .WithMany()
+                        .HasForeignKey("RelatedTransactionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Finance.Domain.Entries.SimpleEntry", null)
+                        .WithMany()
+                        .HasForeignKey("ReversalOfId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Finance.Domain.Entries.SimpleEntry", null)
+                        .WithMany()
+                        .HasForeignKey("ReversedByEntryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Finance.Domain.Entries.SimpleEntry", null)
+                        .WithMany()
+                        .HasForeignKey("SourceEntryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Finance.Domain.Categories.TransactionCategory", null)
+                        .WithMany()
+                        .HasForeignKey("ToCategoryId")
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
@@ -1225,6 +2488,116 @@ namespace Finance.Infrastructure.Persistence.Migrations
                         .HasForeignKey("FundId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Finance.Domain.Loans.Borrower", b =>
+                {
+                    b.HasOne("Finance.Domain.Loans.LoanCenter", null)
+                        .WithMany()
+                        .HasForeignKey("CenterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Finance.Domain.Loans.LoanVillage", null)
+                        .WithMany()
+                        .HasForeignKey("VillageId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Finance.Domain.Loans.Loan", b =>
+                {
+                    b.HasOne("Finance.Domain.Loans.Borrower", null)
+                        .WithMany()
+                        .HasForeignKey("BorrowerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Finance.Domain.Funds.Fund", null)
+                        .WithMany()
+                        .HasForeignKey("FundId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Finance.Domain.Transactions.FinancialTransaction", null)
+                        .WithMany()
+                        .HasForeignKey("PayoutTransactionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Finance.Domain.Loans.LoanProduct", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Finance.Domain.Loans.LoanProject", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Finance.Domain.Loans.LoanAllocation", b =>
+                {
+                    b.HasOne("Finance.Domain.Loans.LoanInstallment", null)
+                        .WithMany()
+                        .HasForeignKey("InstallmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Finance.Domain.Loans.Loan", null)
+                        .WithMany()
+                        .HasForeignKey("LoanId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Finance.Domain.Transactions.FinancialTransaction", null)
+                        .WithMany()
+                        .HasForeignKey("ReversedByTransactionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Finance.Domain.Transactions.FinancialTransaction", null)
+                        .WithMany()
+                        .HasForeignKey("TransactionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Finance.Domain.Loans.LoanInstallment", b =>
+                {
+                    b.HasOne("Finance.Domain.Loans.Loan", null)
+                        .WithMany()
+                        .HasForeignKey("LoanId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Finance.Domain.Loans.LoanVillage", b =>
+                {
+                    b.HasOne("Finance.Domain.Loans.LoanCenter", null)
+                        .WithMany()
+                        .HasForeignKey("CenterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Finance.Domain.Payroll.PayrollPostingLine", b =>
+                {
+                    b.HasOne("Finance.Domain.Funds.Fund", null)
+                        .WithMany()
+                        .HasForeignKey("FundId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Finance.Domain.Payroll.PayrollPosting", null)
+                        .WithMany()
+                        .HasForeignKey("PostingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Finance.Domain.Transactions.FinancialTransaction", null)
+                        .WithMany()
+                        .HasForeignKey("TransactionId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Finance.Domain.Reconciliations.CashCountLine", b =>
@@ -1343,6 +2716,16 @@ namespace Finance.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Finance.Domain.Loans.Loan", null)
+                        .WithMany()
+                        .HasForeignKey("LoanId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Finance.Domain.Payroll.PayrollPosting", null)
+                        .WithMany()
+                        .HasForeignKey("PayrollPostingId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Finance.Domain.Reconciliations.Reconciliation", null)
                         .WithMany()
                         .HasForeignKey("ReconciliationId")
@@ -1356,6 +2739,11 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.HasOne("Finance.Domain.Transactions.FinancialTransaction", null)
                         .WithMany()
                         .HasForeignKey("ReversesTransactionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Finance.Domain.Entries.SimpleEntry", null)
+                        .WithMany()
+                        .HasForeignKey("SettlesEntryId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Finance.Domain.Sponsorships.Sponsorship", null)

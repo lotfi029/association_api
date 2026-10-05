@@ -34,6 +34,23 @@ internal sealed class EmployeeDirectory(UserManager<Employee> userManager, HrDbC
             ? []
             : await userManager.Users.Where(e => departmentIds.Contains(e.DepartmentId)).Select(e => e.Id).ToListAsync(ct);
 
+    /// <summary>Finance rev. 2 L7. Counts through <c>UserManager.Users</c> (no AMS0002 shape); departments are a plain
+    /// lookup. Two queries.</summary>
+    public async Task<IReadOnlyList<DepartmentHeadcountRef>> GetDepartmentHeadcountsAsync(bool activeOnly, CancellationToken ct = default)
+    {
+        Dictionary<Guid, int> counts = await userManager.Users
+            .Where(e => e.EmploymentStatus == EmploymentStatus.Active)
+            .GroupBy(e => e.DepartmentId)
+            .Select(g => new { g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.Key, g => g.Count, ct);
+        var departments = await db.Departments.AsNoTracking()
+            .Where(d => !activeOnly || d.IsActive)
+            .OrderBy(d => d.Code).ThenBy(d => d.Id)
+            .Select(d => new { d.Id, d.Code, d.NameAr, d.IsActive })
+            .ToListAsync(ct);
+        return [.. departments.Select(d => new DepartmentHeadcountRef(d.Id, d.Code, d.NameAr, d.IsActive, counts.GetValueOrDefault(d.Id)))];
+    }
+
     public async Task<IReadOnlyList<EmployeeDirectoryRef>> GetAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default) =>
         await userManager.Users
             .Where(e => ids.Contains(e.Id))

@@ -33,7 +33,7 @@ internal sealed class CreateKitchenIssueHandler(
 {
     public async Task<Result<Guid>> HandleAsync(CreateKitchenIssueCommand command, CancellationToken ct = default)
     {
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, command.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, command.WarehouseId, InventoryPermissions.KitchenIssues.Create, ct);
         if (scope.IsFailure)
         {
             return Result.Failure<Guid>(scope.Error);

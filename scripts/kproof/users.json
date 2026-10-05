@@ -111,6 +111,16 @@
       "lastNameAr": "محاسب المطبخ",
       "firstNameEn": "KPROOF",
       "lastNameEn": "KitchenAccountant"
+    },
+    {
+      "role": "LoansOfficer",
+      "userName": "kproof.loansofficer",
+      "email": "kproof.loansofficer@local",
+      "nationalId": "29001010199121",
+      "firstNameAr": "KPROOF",
+      "lastNameAr": "مسؤول القروض",
+      "firstNameEn": "KPROOF",
+      "lastNameEn": "LoansOfficer"
     }
   ]
 }

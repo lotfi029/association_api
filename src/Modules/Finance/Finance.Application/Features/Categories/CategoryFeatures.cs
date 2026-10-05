@@ -53,7 +53,7 @@ internal sealed class GetCategoriesHandler(FinanceDbContext db) : IQueryHandler<
 internal static class CategoryMap
 {
     public static CategorySummary ToSummary(TransactionCategory c) =>
-        new(c.Id, c.Code, c.NameAr, c.NameEn, c.Direction.ToString(), c.AppliesTo.ToString(), c.ParentId, c.IsSystem, c.IsActive);
+        new(c.Id, c.Code, c.NameAr, c.NameEn, c.Direction.ToString(), c.AppliesTo.ToString(), c.ParentId, c.IsSystem, c.IsActive, c.Kind.ToString());
 
     /// <summary>A parent must be an active top-level category of the same direction (one level of nesting, plan §1).</summary>
     public static async Task<bool> ParentIsValidAsync(FinanceDbContext db, Guid? parentId, CategoryDirection direction, Guid? selfId, CancellationToken ct) =>
@@ -70,7 +70,7 @@ internal sealed class CreateCategoryValidator : AbstractValidator<CreateCategory
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
         RuleFor(c => c.NameEn).MaximumLength(150);
         RuleFor(c => c.Direction).Must(d => EnumInput.TryParseDefined(d, out CategoryDirection _)).WithMessage("الاتجاه يجب أن يكون إيراد (Income) أو مصروف (Expense).");
-        RuleFor(c => c.AppliesTo).Must(a => EnumInput.TryParseDefined(a, out CategoryAppliesTo _)).WithMessage("نطاق البند يجب أن يكون AnyFund أو General أو Kitchen.");
+        RuleFor(c => c.AppliesTo).Must(a => EnumInput.TryParseDefined(a, out CategoryAppliesTo _)).WithMessage("نطاق البند يجب أن يكون AnyFund أو General أو Kitchen أو Loan.");
     }
 }
 
@@ -112,7 +112,7 @@ internal sealed class UpdateCategoryValidator : AbstractValidator<UpdateCategory
     {
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
         RuleFor(c => c.NameEn).MaximumLength(150);
-        RuleFor(c => c.AppliesTo).Must(a => EnumInput.TryParseDefined(a, out CategoryAppliesTo _)).WithMessage("نطاق البند يجب أن يكون AnyFund أو General أو Kitchen.");
+        RuleFor(c => c.AppliesTo).Must(a => EnumInput.TryParseDefined(a, out CategoryAppliesTo _)).WithMessage("نطاق البند يجب أن يكون AnyFund أو General أو Kitchen أو Loan.");
     }
 }
 

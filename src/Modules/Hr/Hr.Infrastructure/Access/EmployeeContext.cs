@@ -54,9 +54,21 @@ internal sealed class EmployeeContext(HrDbContext db, ICurrentUser currentUser, 
             return false;
         }
 
-        return _grantingRolesByPermission!.TryGetValue(permission, out HashSet<string>? grantingRoles)
-            && grantingRoles.Count == 1
-            && grantingRoles.Contains(SystemRoleNames.Manager);
+        // RV1 (HR-H3, N7): the Employee role is not an elevated grant - it holds only self-service
+        // permissions (HR.Leaves.ViewOwn/Request/Cancel), so it never widens scope on its own.
+        // Limited = the granting roles minus Employee are empty (an Employee-only grant is
+        // self-scoped, as ApplyScope already is for a user who manages no department) or exactly
+        // {Manager}. Before RV1 only exactly {Manager} was limited, so {Employee} and
+        // {Manager, Employee} were org-wide. A permission no role grants (held only by
+        // implication from a direct override) stays not limited, as before.
+        if (!_grantingRolesByPermission!.TryGetValue(permission, out HashSet<string>? grantingRoles))
+        {
+            return false;
+        }
+
+        var elevated = new HashSet<string>(grantingRoles, StringComparer.Ordinal);
+        elevated.Remove(SystemRoleNames.Employee);
+        return elevated.Count == 0 || elevated.Count == 1 && elevated.Contains(SystemRoleNames.Manager);
     }
 
     private void EnsureLoaded()

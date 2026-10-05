@@ -17,6 +17,11 @@ internal static class WarehouseErrors
     /// <summary>KS-A1 (S7): a write on a kitchen store from the module the setting does not allow.
     /// The one argument is the managing module's resource key (<c>Module.Kitchen</c> /
     /// <c>Module.Inventory</c>), so the Arabic message names it.</summary>
+    /// <summary>RV3 (INV-F3): a kitchen-store permission stands in for the inventory one only on the
+    /// kitchen side of a kitchen store - on a main warehouse the inventory permission itself is needed.</summary>
+    public static readonly Error InventoryPermissionRequired = Error.Forbidden(
+        "Warehouse.InventoryPermissionRequired", "This action on this warehouse needs the inventory permission, not the kitchen-store one.");
+
     public static Error ManagedFromOtherModule(string managingModuleKey) =>
         Error.Forbidden("Warehouse.ManagedFromOtherModule", "This kitchen store is managed from {0}; this action is not allowed here.")
         with

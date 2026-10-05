@@ -1,5 +1,6 @@
 using BuildingBlocks.Events;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace BuildingBlocks.Outbox;
 
@@ -15,6 +16,7 @@ public static class OutboxServiceCollectionExtensions
     {
         services.AddScoped<IEventBus, EventBus>();
         services.AddSingleton<OutboxSignal>();
+        services.TryAddSingleton(TimeProvider.System); // RV2: the processor stamps failures and backoff with it
         services.AddHostedService<OutboxProcessor>();
         return services;
     }

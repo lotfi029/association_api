@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Inventory.Contracts;
@@ -36,7 +37,7 @@ internal sealed class AddStockReceiptItemValidator : AbstractValidator<AddStockR
 /// FR-RCV-002: a batch-tracked product's line requires a batch number and expiry date; where the
 /// product carries a shelf life and no expiry was given, it defaults to receipt date + shelf life,
 /// remaining editable.</summary>
-internal sealed class AddStockReceiptItemHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
+internal sealed class AddStockReceiptItemHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser)
     : ICommandHandler<AddStockReceiptItemCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(AddStockReceiptItemCommand command, CancellationToken ct = default)
@@ -47,7 +48,7 @@ internal sealed class AddStockReceiptItemHandler(InventoryDbContext db, IWarehou
             return Result.Failure<Guid>(ReceivingErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, receipt.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, receipt.WarehouseId, InventoryPermissions.Receipts.Update, ct);
         if (scope.IsFailure)
         {
             return Result.Failure<Guid>(scope.Error);
@@ -122,7 +123,7 @@ internal sealed class UpdateStockReceiptItemValidator : AbstractValidator<Update
     }
 }
 
-internal sealed class UpdateStockReceiptItemHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
+internal sealed class UpdateStockReceiptItemHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser)
     : ICommandHandler<UpdateStockReceiptItemCommand>
 {
     public async Task<Result> HandleAsync(UpdateStockReceiptItemCommand command, CancellationToken ct = default)
@@ -139,7 +140,7 @@ internal sealed class UpdateStockReceiptItemHandler(InventoryDbContext db, IWare
             return Result.Failure(ReceivingErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, receipt.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, receipt.WarehouseId, InventoryPermissions.Receipts.Update, ct);
         if (scope.IsFailure)
         {
             return Result.Failure(scope.Error);
@@ -198,7 +199,7 @@ internal sealed class RemoveStockReceiptItemValidator : AbstractValidator<Remove
 /// <summary>Inventory.Receipts.Update. A real (hard) delete, a deliberate BR-007 exception like
 /// SEC-2's override reset - nothing has happened to a Draft line yet (no stock movement, no
 /// confirmed fact), so there is nothing to preserve a record of.</summary>
-internal sealed class RemoveStockReceiptItemHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
+internal sealed class RemoveStockReceiptItemHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser)
     : ICommandHandler<RemoveStockReceiptItemCommand>
 {
     public async Task<Result> HandleAsync(RemoveStockReceiptItemCommand command, CancellationToken ct = default)
@@ -215,7 +216,7 @@ internal sealed class RemoveStockReceiptItemHandler(InventoryDbContext db, IWare
             return Result.Failure(ReceivingErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, receipt.WarehouseId, ct);
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, receipt.WarehouseId, InventoryPermissions.Receipts.Update, ct);
         if (scope.IsFailure)
         {
             return Result.Failure(scope.Error);

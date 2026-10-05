@@ -114,7 +114,11 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
         "PurchaseOrder",
         // Finance F2 (D-FIN-19): the fund-scoped sets. Checked for a simple-name collision before adding - none of the
         // five names exists anywhere else in src/.
-        "FinancialAccount", "FinancialTransaction", "MoneyLedgerEntry", "Sponsorship", "Reconciliation");
+        "FinancialAccount", "FinancialTransaction", "MoneyLedgerEntry", "Sponsorship", "Reconciliation",
+        // Finance rev. 2: the loan, entry, asset and payroll sets - fund-scoped through their own FundId or their loan /
+        // asset / posting. Checked for a simple-name collision before adding (grep over src/): none.
+        "Loan", "LoanInstallment", "LoanAllocation", "ContactLog", "SimpleEntry", "FixedAsset", "AssetDepreciation",
+        "PayrollPosting", "PayrollPostingLine");
 
     // EnsureInScopeAsync added at H8: a write-path handler that needs a second, separately-
     // tracked fetch calls ScopeGuard.EnsureInScopeAsync (which itself calls ApplyScope, just in a
@@ -190,17 +194,22 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
     /// <summary>Condition (a) - FIX-5: widened past the handler-class boundary. No longer checks
     /// whether the containing class is a CQRS handler; any method with a body, in any class,
     /// reading a watched <c>DbSet&lt;T&gt;</c> with no reachable scope-gate call in that SAME
-    /// method is reported. Still per-method, unchanged in that respect.</summary>
+    /// method is reported. Still per-method, unchanged in that respect.
+    /// RV6 (X-L5): <c>DbContext.Set&lt;T&gt;()</c> on a watched type is the same read as the <c>DbSet&lt;T&gt;</c>
+    /// property and is matched the same way. Still invisible (documented, not closed): navigation reads from an unscoped
+    /// root (<c>SelectMany</c>/<c>Include</c>) and raw SQL naming a watched table.</summary>
     private static void AnalyzeMemberAccess(SyntaxNodeAnalysisContext context)
     {
         var memberAccess = (MemberAccessExpressionSyntax)context.Node;
 
-        if (context.SemanticModel.GetSymbolInfo(memberAccess, context.CancellationToken).Symbol is not IPropertySymbol property)
+        ITypeSymbol? setType = context.SemanticModel.GetSymbolInfo(memberAccess, context.CancellationToken).Symbol switch
         {
-            return;
-        }
+            IPropertySymbol property => property.Type,
+            IMethodSymbol { Name: "Set" } method => method.ReturnType,
+            _ => null,
+        };
 
-        if (property.Type is not INamedTypeSymbol { Name: "DbSet" } dbSetType || dbSetType.TypeArguments.Length != 1)
+        if (setType is not INamedTypeSymbol { Name: "DbSet" } dbSetType || dbSetType.TypeArguments.Length != 1)
         {
             return;
         }

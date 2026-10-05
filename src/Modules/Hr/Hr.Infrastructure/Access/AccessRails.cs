@@ -1,4 +1,6 @@
 using BuildingBlocks;
+using BuildingBlocks.Access;
+using Hr.Domain.Access;
 using Hr.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
@@ -46,6 +48,7 @@ internal static class AccessRails
     public static async Task<bool> WouldRemainHeldAfterRoleChangeAsync(
         HrDbContext db,
         string permission,
+        IPermissionRegistry registry,
         Guid roleId,
         IReadOnlyCollection<string> proposedPermissions,
         TimeProvider timeProvider,
@@ -63,7 +66,7 @@ internal static class AccessRails
             holders.UnionWith(ownMembers);
         }
 
-        await AddPermanentOverrideHoldersAndRemoveDeniedAsync(db, permission, holders, timeProvider, ct);
+        await AddPermanentOverrideHoldersAndRemoveDeniedAsync(db, permission, registry, holders, timeProvider, ct);
         return holders.Count > 0;
     }
 #pragma warning restore AMS0002
@@ -73,7 +76,7 @@ internal static class AccessRails
     /// membership in <paramref name="roleId"/> were removed?</summary>
 #pragma warning disable AMS0002
     public static async Task<bool> WouldRemainHeldAfterMembershipRemovalAsync(
-        HrDbContext db, string permission, Guid employeeId, Guid roleId, TimeProvider timeProvider, CancellationToken ct)
+        HrDbContext db, string permission, IPermissionRegistry registry, Guid employeeId, Guid roleId, TimeProvider timeProvider, CancellationToken ct)
     {
         HashSet<Guid> holders = await HoldersThroughOtherRolesAsync(db, permission, roleId, ct, excludeEmployeeId: employeeId);
 
@@ -85,7 +88,7 @@ internal static class AccessRails
             select u.Id).ToListAsync(ct);
         holders.UnionWith(ownMembers);
 
-        await AddPermanentOverrideHoldersAndRemoveDeniedAsync(db, permission, holders, timeProvider, ct);
+        await AddPermanentOverrideHoldersAndRemoveDeniedAsync(db, permission, registry, holders, timeProvider, ct);
         return holders.Count > 0;
     }
 #pragma warning restore AMS0002
@@ -97,7 +100,7 @@ internal static class AccessRails
     /// <paramref name="excludedEmployeeId"/>'s own hold on it were removed?</summary>
 #pragma warning disable AMS0002
     public static async Task<bool> WouldRemainHeldWithoutEmployeeAsync(
-        HrDbContext db, string permission, Guid excludedEmployeeId, TimeProvider timeProvider, CancellationToken ct)
+        HrDbContext db, string permission, IPermissionRegistry registry, Guid excludedEmployeeId, TimeProvider timeProvider, CancellationToken ct)
     {
         List<Guid> roleHolderIds = await (
             from ur in db.UserRoles
@@ -108,7 +111,7 @@ internal static class AccessRails
             select u.Id).ToListAsync(ct);
 
         var holders = new HashSet<Guid>(roleHolderIds);
-        await AddPermanentOverrideHoldersAndRemoveDeniedAsync(db, permission, holders, timeProvider, ct);
+        await AddPermanentOverrideHoldersAndRemoveDeniedAsync(db, permission, registry, holders, timeProvider, ct);
         holders.Remove(excludedEmployeeId);
         return holders.Count > 0;
     }
@@ -140,7 +143,7 @@ internal static class AccessRails
     /// deny always wins, a temporary grant never counts toward "still held" (G8).</summary>
 #pragma warning disable AMS0002
     private static async Task AddPermanentOverrideHoldersAndRemoveDeniedAsync(
-        HrDbContext db, string permission, HashSet<Guid> holders, TimeProvider timeProvider, CancellationToken ct)
+        HrDbContext db, string permission, IPermissionRegistry registry, HashSet<Guid> holders, TimeProvider timeProvider, CancellationToken ct)
     {
         DateTimeOffset now = timeProvider.GetUtcNow();
 
@@ -152,8 +155,11 @@ internal static class AccessRails
             select u.Id).ToListAsync(ct);
         holders.UnionWith(permanentOverrideHolderIds);
 
+        // RV1 (HR-M2): a live deny of anything whose denial expands to `permission` removes it too
+        // (PermissionEvaluator.ExpandDenials) - not only a deny of the exact string.
+        List<string> removing = [.. PermissionEvaluator.DenialsThatRemove(permission, registry)];
         List<Guid> deniedIds = await db.UserPermissionOverrides
-            .Where(o => o.Permission == permission && !o.IsGranted && (o.ExpiresAt == null || o.ExpiresAt > now))
+            .Where(o => removing.Contains(o.Permission) && !o.IsGranted && (o.ExpiresAt == null || o.ExpiresAt > now))
             .Select(o => o.UserId)
             .ToListAsync(ct);
         holders.ExceptWith(deniedIds);

@@ -1,6 +1,7 @@
 using System.Reflection;
 using BuildingBlocks;
 using BuildingBlocks.Access;
+using BuildingBlocks.Discovery;
 using BuildingBlocks.Outbox;
 using BuildingBlocks.Web;
 using Kitchen.Contracts;
@@ -32,6 +33,9 @@ internal sealed class KitchenModule : IModule
         services.AddScoped<IKitchenContext, KitchenContext>();
         services.AddScoped<IKitchenDirectory, KitchenDirectory>();
         services.AddScoped<IKitchenRequestReader, KitchenRequestReader>();
+        // DA-2 / DA-3 (association_web design v2): Kitchen's part of the global search and the recent activity feed.
+        services.AddScoped<IGlobalSearchSource, Discovery.KitchenSearchSource>();
+        services.AddScoped<IRecentActivitySource, Discovery.KitchenActivitySource>();
         services.AddScoped<IKitchenProductionReader, KitchenProductionReader>();
         services.AddScoped<IKitchenSeasonReader, Seasons.KitchenSeasonReader>();
 

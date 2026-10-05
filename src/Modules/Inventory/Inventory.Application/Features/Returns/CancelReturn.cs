@@ -44,6 +44,15 @@ internal sealed class CancelReturnHandler(InventoryDbContext db, IWarehouseConte
             return Result.Failure(scope.Error);
         }
 
+        // RV3 (INV-F6): a Draft is discarded - status only, no stock ever moved for it. This is also
+        // what unblocks a source distribution's cancel (INV-F1) and the warehouse's kitchen link.
+        if (stockReturn.Status == ReturnStatus.Draft)
+        {
+            stockReturn.Cancel(Guid.Parse(currentUser.UserId!), command.Reason);
+            await db.SaveChangesAsync(ct);
+            return Result.Success();
+        }
+
         if (stockReturn.Status != ReturnStatus.Confirmed)
         {
             return Result.Failure(ReturnErrors.NotConfirmed);

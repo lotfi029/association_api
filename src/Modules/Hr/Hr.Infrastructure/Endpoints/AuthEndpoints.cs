@@ -19,21 +19,21 @@ internal sealed class AuthEndpoints : IEndpoint
         RouteGroupBuilder group = app.MapGroup("/api/auth").WithTags("Auth");
 
         // /login and /refresh are the only anonymous routes in this module (no registration
-        // endpoint exists - logins are created only through GrantAccess, H12). Both share the
-        // HrAuth rate-limit policy - a script hammering either costs the same throttle.
+        // endpoint exists - logins are created only through GrantAccess, H12). RV2 (X-M4): login and
+        // refresh have separate rate-limit policies, so a burst of logins never starves refresh.
         group.MapPost("/login", async (
             LoginCommand command, ICommandHandler<LoginCommand, AuthTokenResponse> handler, CancellationToken ct) =>
         {
             Result<AuthTokenResponse> result = await handler.HandleAsync(command, ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).AllowAnonymous().RequireRateLimiting(RateLimitPolicies.HrAuth);
+        }).AllowAnonymous().RequireRateLimiting(RateLimitPolicies.HrLogin);
 
         group.MapPost("/refresh", async (
             RefreshTokenCommand command, ICommandHandler<RefreshTokenCommand, AuthTokenResponse> handler, CancellationToken ct) =>
         {
             Result<AuthTokenResponse> result = await handler.HandleAsync(command, ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).AllowAnonymous().RequireRateLimiting(RateLimitPolicies.HrAuth);
+        }).AllowAnonymous().RequireRateLimiting(RateLimitPolicies.HrRefresh);
 
         // Self-service (FR-ACT-006/logout) - authenticated, no specific permission. EmployeeId
         // is resolved from the caller's OWN claims here, never from the request body, so
@@ -46,7 +46,7 @@ internal sealed class AuthEndpoints : IEndpoint
             Result result = await handler.HandleAsync(
                 new ChangePasswordCommand(employeeId, request.CurrentPassword, request.NewPassword), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequireAuthorization().RequireRateLimiting(RateLimitPolicies.HrAuth);
+        }).RequireAuthorization().RequireRateLimiting(RateLimitPolicies.HrAccount);
 
         group.MapPost("/revoke", async (
             RevokeTokenRequest request, ClaimsPrincipal user,
@@ -55,7 +55,7 @@ internal sealed class AuthEndpoints : IEndpoint
             Guid employeeId = ResolveEmployeeId(user);
             Result result = await handler.HandleAsync(new RevokeTokenCommand(employeeId, request.RefreshToken), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequireAuthorization().RequireRateLimiting(RateLimitPolicies.HrAuth);
+        }).RequireAuthorization().RequireRateLimiting(RateLimitPolicies.HrAccount);
     }
 
     /// <summary>FIX-9/B6: <c>Guid.TryParse</c>, not <c>Guid.Parse</c> - a malformed or missing

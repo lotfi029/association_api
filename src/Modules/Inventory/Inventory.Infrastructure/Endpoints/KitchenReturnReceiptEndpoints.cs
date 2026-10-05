@@ -22,11 +22,11 @@ internal sealed class KitchenReturnReceiptEndpoints : IEndpoint
         RouteGroupBuilder receipts = app.MapGroup("/api/inventory/kitchen-return-receipts").WithTags("Inventory.KitchenReturns");
 
         receipts.MapGet("/", async (
-            IQueryHandler<GetKitchenReturnReceiptsQuery, IReadOnlyList<KitchenReturnReceiptSummary>> handler, CancellationToken ct,
-            Guid? warehouseId = null, Guid? kitchenId = null, string? status = null) =>
+            IQueryHandler<GetKitchenReturnReceiptsQuery, IReadOnlyList<KitchenReturnReceiptSummary>> handler, HttpContext http, CancellationToken ct,
+            Guid? warehouseId = null, Guid? kitchenId = null, string? status = null, int? page = null, int? pageSize = null) =>
         {
-            Result<IReadOnlyList<KitchenReturnReceiptSummary>> result = await handler.HandleAsync(new GetKitchenReturnReceiptsQuery(warehouseId, kitchenId, status), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
+            Result<IReadOnlyList<KitchenReturnReceiptSummary>> result = await handler.HandleAsync(new GetKitchenReturnReceiptsQuery(warehouseId, kitchenId, status, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.KitchenReturns.View);
 
         receipts.MapGet("/{id:guid}", async (

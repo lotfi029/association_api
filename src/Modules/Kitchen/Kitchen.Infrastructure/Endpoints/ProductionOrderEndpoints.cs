@@ -22,11 +22,11 @@ internal sealed class ProductionOrderEndpoints : IEndpoint
         RouteGroupBuilder orders = app.MapGroup("/api/production-orders").WithTags("Kitchen.Production");
 
         orders.MapGet("/", async (
-            IQueryHandler<GetProductionOrdersQuery, IReadOnlyList<ProductionOrderSummary>> handler, CancellationToken ct,
-            Guid? kitchenId = null, string? status = null) =>
+            IQueryHandler<GetProductionOrdersQuery, IReadOnlyList<ProductionOrderSummary>> handler, HttpContext http, CancellationToken ct,
+            Guid? kitchenId = null, string? status = null, int? page = null, int? pageSize = null) =>
         {
-            Result<IReadOnlyList<ProductionOrderSummary>> result = await handler.HandleAsync(new GetProductionOrdersQuery(kitchenId, status), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
+            Result<IReadOnlyList<ProductionOrderSummary>> result = await handler.HandleAsync(new GetProductionOrdersQuery(kitchenId, status, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Production.View);
 
         orders.MapGet("/{id:guid}", async (

@@ -35,6 +35,18 @@ public static class OutboxModelConfiguration
             b.Property(x => x.ProcessedUtc).HasColumnName("processed_utc");
             b.Property(x => x.Attempts).HasColumnName("attempts").HasDefaultValue(0);
             b.Property(x => x.Error).HasColumnName("error");
+
+            // RV2 (X-M1): only the owner (SharedDbContext, the processor's context) maps the retry time.
+            // A module context only inserts, where it is null, so it ignores the column and no module
+            // snapshot or migration changes.
+            if (ownsMigration)
+            {
+                b.Property(x => x.NextAttemptUtc).HasColumnName("next_attempt_utc");
+            }
+            else
+            {
+                b.Ignore(x => x.NextAttemptUtc);
+            }
             b.HasIndex(x => x.OccurredUtc)
                 .HasDatabaseName("ix_outbox_messages_unprocessed")
                 .HasFilter("processed_utc IS NULL");

@@ -10,7 +10,7 @@ public sealed record MaterialWriteOffDetail(
     Guid Id, string Number, Guid KitchenId, string Reason, string Status, Guid? ConfirmedByEmployeeId,
     IReadOnlyList<MaterialWriteOffLineDetail> Lines);
 
-public sealed record GetMaterialWriteOffsQuery(Guid? KitchenId, string? Status) : IQuery<IReadOnlyList<MaterialWriteOffSummary>>;
+public sealed record GetMaterialWriteOffsQuery(Guid? KitchenId, string? Status, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<MaterialWriteOffSummary>>;
 
 public sealed record GetMaterialWriteOffQuery(Guid Id) : IQuery<MaterialWriteOffDetail>;
 

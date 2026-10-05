@@ -4,6 +4,12 @@ namespace Inventory.Domain.Errors;
 
 internal static class TransferErrors
 {
+    /// <summary>RV3 (INV-F14): was a misleading 404 Warehouse.NotFound.</summary>
+    public static readonly Error SameWarehouse = Error.BadRequest("Transfer.SameWarehouse", "The source and destination warehouses must be different.");
+
+    /// <summary>RV3 (INV-F5): FR-UOM-002.</summary>
+    public static readonly Error QuantityMustBeInteger = Error.BadRequest("Transfer.QuantityMustBeInteger", "This product's unit does not allow fractional quantities.");
+
     public static readonly Error NotFound = Error.NotFound("Transfer.NotFound", "Stock transfer was not found.");
     public static readonly Error ItemNotFound = Error.NotFound("Transfer.ItemNotFound", "Transfer line was not found.");
     public static readonly Error NotDraft = Error.Conflict("Transfer.NotDraft", "This transfer is not a draft; it can no longer be edited.");

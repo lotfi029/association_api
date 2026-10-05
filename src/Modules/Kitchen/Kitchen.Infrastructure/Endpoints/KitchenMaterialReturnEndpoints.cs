@@ -21,11 +21,11 @@ internal sealed class KitchenMaterialReturnEndpoints : IEndpoint
         RouteGroupBuilder returns = app.MapGroup("/api/material-returns").WithTags("Kitchen.MaterialReturns");
 
         returns.MapGet("/", async (
-            IQueryHandler<GetMaterialReturnsQuery, IReadOnlyList<MaterialReturnSummary>> handler, CancellationToken ct,
-            Guid? kitchenId = null, string? status = null) =>
+            IQueryHandler<GetMaterialReturnsQuery, IReadOnlyList<MaterialReturnSummary>> handler, HttpContext http, CancellationToken ct,
+            Guid? kitchenId = null, string? status = null, int? page = null, int? pageSize = null) =>
         {
-            Result<IReadOnlyList<MaterialReturnSummary>> result = await handler.HandleAsync(new GetMaterialReturnsQuery(kitchenId, status), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
+            Result<IReadOnlyList<MaterialReturnSummary>> result = await handler.HandleAsync(new GetMaterialReturnsQuery(kitchenId, status, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.MaterialReturns.View);
 
         returns.MapGet("/{id:guid}", async (

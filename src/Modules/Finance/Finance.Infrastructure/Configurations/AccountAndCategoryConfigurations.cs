@@ -46,7 +46,11 @@ internal sealed class TransactionCategoryConfiguration : IEntityTypeConfiguratio
 {
     public void Configure(EntityTypeBuilder<TransactionCategory> builder)
     {
-        builder.ToTable("TransactionCategories");
+        builder.ToTable("TransactionCategories", t =>
+        {
+            t.HasCheckConstraint("CK_TransactionCategories_AppliesTo", "\"AppliesTo\" BETWEEN 0 AND 3");
+            t.HasCheckConstraint("CK_TransactionCategories_Kind", "\"Kind\" BETWEEN 0 AND 5");
+        });
         builder.ConfigureEntityConventions();
 
         builder.Property(c => c.Code).HasMaxLength(30).IsRequired();
@@ -55,6 +59,7 @@ internal sealed class TransactionCategoryConfiguration : IEntityTypeConfiguratio
         builder.Property(c => c.NameEn).HasMaxLength(150);
         builder.Property(c => c.Direction).HasConversion<byte>();
         builder.Property(c => c.AppliesTo).HasConversion<byte>();
+        builder.Property(c => c.Kind).HasConversion<byte>().HasDefaultValue(Finance.Domain.Enums.CategoryKind.Normal);
 
         // «فروق تسوية» exists twice, once per direction - so the name is unique per direction, not globally.
         builder.HasIndex(c => new { c.Direction, c.NameAr }).IsUnique();

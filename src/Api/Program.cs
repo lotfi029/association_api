@@ -1,5 +1,6 @@
 using System.Reflection;
 using Api;
+using Api.Discovery;
 using BuildingBlocks.Web;
 using Microsoft.AspNetCore.Localization;
 using Scalar.AspNetCore;
@@ -42,10 +43,16 @@ WebApplication app = builder.Build();
 
 if (app.Environment.IsDevelopment())
 {
+    // The API docs carry the association's logo (رواد) as their favicon: wwwroot holds favicon.ico / favicon.png, the
+    // same files as the web client's (association_web public/), served only here, alongside the docs themselves.
+    app.UseStaticFiles();
     app.MapOpenApi();
-    app.MapScalarApiReference();
+    app.MapScalarApiReference(options => options.WithFavicon("/favicon.png"));
 }
 
+// RV2 (X-M4): first, so the rate limiter and logging see the real client IP - but only for a request
+// from a trusted proxy (ForwardedHeadersOptions in DI.cs).
+app.UseForwardedHeaders();
 app.UseExceptionHandler();
 app.UseCors(CorsPolicies.Default);
 app.UseHttpsRedirection();
@@ -65,7 +72,11 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseSerilogRequestLogging();
 
-app.MapHealthChecks("/health");
+// RV2 (X-L8): liveness (no checks run) and readiness (the database check).
+app.MapHealthChecks("/health", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions { Predicate = _ => false })
+    .AllowAnonymous(); // RV6 (X-L4): AMS0001 now checks Program.cs too - liveness is public on purpose
+app.MapHealthChecks("/health/ready", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") })
+    .AllowAnonymous(); // readiness too (a load balancer probes it unauthenticated)
 
 // A minimal authenticated "who am I" endpoint - generically useful on its own, and gives a real
 // protected route to assert 401-unauthenticated against before any module exists.
@@ -76,6 +87,10 @@ foreach (IModule module in modules)
 {
     module.MapEndpoints(app);
 }
+
+// DA-2 / DA-3 (association_web design v2): the global search and the recent activity feed — the two reads that span
+// modules, each module contributing through its own permission- and scope-checked source.
+app.MapDiscoveryEndpoints();
 
 // Idempotent by contract (see IModule.SeedAsync) - safe to run on every startup, not just the
 // first.

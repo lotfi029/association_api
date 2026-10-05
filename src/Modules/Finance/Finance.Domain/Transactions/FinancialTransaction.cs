@@ -65,6 +65,15 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     public Guid? KitchenId { get; private set; }
     public Guid? SeasonId { get; private set; }
     public Guid? SponsorshipId { get; private set; }
+
+    /// <summary>Rev. 2: a loan payout (Expense) or collection (Income), and the reversal of one.</summary>
+    public Guid? LoanId { get; private set; }
+
+    /// <summary>Rev. 2: the WeOwe / OwedToUs simple entry this expense pays or this income collects.</summary>
+    public Guid? SettlesEntryId { get; private set; }
+
+    /// <summary>Rev. 2: the payroll posting whose net pay this expense is.</summary>
+    public Guid? PayrollPostingId { get; private set; }
     public Guid? SourceReceiptId { get; private set; }
     public Guid? SourcePurchaseOrderId { get; private set; }
     public Guid? ProductionOrderId { get; private set; }
@@ -105,7 +114,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     public static FinancialTransaction NewIncome(
         string number, DateOnly date, decimal amount, Guid accountId, Guid fundId, FundKind fundKind, Guid categoryId,
         PaymentMethod? paymentMethod, Guid? sourceSupplierId, string? sourceText, string? reference, string? notes,
-        Guid? kitchenId, Guid? seasonId, Guid? sponsorshipId, Guid createdBy)
+        Guid? kitchenId, Guid? seasonId, Guid? sponsorshipId, Guid createdBy, Guid? loanId = null, Guid? settlesEntryId = null)
     {
         FinancialTransaction t = Base(number, TransactionType.Income, date, amount, fundId, fundKind, createdBy);
         t.AccountId = accountId;
@@ -118,13 +127,16 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         t.KitchenId = kitchenId;
         t.SeasonId = seasonId;
         t.SponsorshipId = sponsorshipId;
+        t.LoanId = loanId;
+        t.SettlesEntryId = settlesEntryId;
         return t.Created(TransactionStatus.Draft, createdBy);
     }
 
     public static FinancialTransaction NewExpense(
         string number, DateOnly date, decimal amount, Guid accountId, Guid fundId, FundKind fundKind, Guid categoryId,
         PaymentMethod? paymentMethod, Guid? payeeSupplierId, Guid? payeeBeneficiaryId, string? payeeText, string? reference,
-        string? notes, Guid? kitchenId, Guid? seasonId, Guid? sponsorshipId, Guid? productionOrderId, Guid createdBy)
+        string? notes, Guid? kitchenId, Guid? seasonId, Guid? sponsorshipId, Guid? productionOrderId, Guid createdBy,
+        Guid? loanId = null, Guid? settlesEntryId = null, Guid? payrollPostingId = null)
     {
         FinancialTransaction t = Base(number, TransactionType.Expense, date, amount, fundId, fundKind, createdBy);
         t.AccountId = accountId;
@@ -139,6 +151,9 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         t.SeasonId = seasonId;
         t.SponsorshipId = sponsorshipId;
         t.ProductionOrderId = productionOrderId;
+        t.LoanId = loanId;
+        t.SettlesEntryId = settlesEntryId;
+        t.PayrollPostingId = payrollPostingId;
         return t.Created(TransactionStatus.Draft, createdBy);
     }
 
@@ -236,6 +251,8 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         t.KitchenId = original.KitchenId;
         t.SeasonId = original.SeasonId;
         t.SponsorshipId = original.SponsorshipId;
+        t.LoanId = original.LoanId;
+        t.SettlesEntryId = original.SettlesEntryId;
         t.ReversesTransactionId = original.Id;
         t.ReversalReason = reason;
         t.Reference = original.Number;

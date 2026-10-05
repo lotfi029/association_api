@@ -1,5 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Pagination;
+using BuildingBlocks.Validation;
 using FluentValidation;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Production;
@@ -40,12 +42,12 @@ internal sealed class GetProductionOrdersHandler(
 
         // KW-A (K8), SE-A2 (F2): the latest active linked request per order, resolved in one query; the status
         // filter above accepts every status (AwaitingMaterials, Ready, MaterialsRejected, AwaitingPurchase).
-        List<ProductionOrderSummary> summaries = await orders
+        PagedList<ProductionOrderSummary> summaries = await orders
             .OrderByDescending(o => o.Number).ThenBy(o => o.Id)
             .Select(o => new ProductionOrderSummary(
                 o.Id, o.Number, o.KitchenId, o.MealId, o.Servings, o.ProductionDate, o.Status.ToString(),
                 null, null, o.SponsorSupplierId, null, o.PurchaseOrderId, null))
-            .ToListAsync(ct);
+            .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging (review decision 5)
         var latest = (await OrderRequestLinks.ForOrdersAsync(db, kitchenContext, [.. summaries.Select(s => s.Id)], ct))
             .Where(x => x.Link.IsActive)
             .GroupBy(x => x.OrderId)
@@ -56,13 +58,13 @@ internal sealed class GetProductionOrdersHandler(
         Guid[] poIds = [.. summaries.Where(s => s.PurchaseOrderId is not null).Select(s => s.PurchaseOrderId!.Value).Distinct()];
         Dictionary<Guid, string> poNumbers = poIds.Length == 0 ? [] : (await purchaseOrders.GetAsync(poIds, ct)).ToDictionary(p => p.Id, p => p.Number);
 
-        return Result.Success<IReadOnlyList<ProductionOrderSummary>>([.. summaries.Select(s => s with
+        return Result.Success<IReadOnlyList<ProductionOrderSummary>>(new PagedList<ProductionOrderSummary>([.. summaries.Select(s => s with
         {
             SponsorNameAr = Meals.Sponsors.Name(sponsorNames, s.SponsorSupplierId),
             PurchaseOrderNumber = s.PurchaseOrderId is { } po ? poNumbers.GetValueOrDefault(po) : null,
             MaterialRequestId = latest.TryGetValue(s.Id, out LinkedRequestItem? link) ? link.Id : null,
             MaterialRequestNumber = latest.TryGetValue(s.Id, out LinkedRequestItem? linked) ? linked.Number : null,
-        })]);
+        })], summaries.TotalCount));
     }
 }
 
@@ -124,4 +126,10 @@ internal static class OrderRequestLinks
         return [.. rows.Select(r => (r.ProductionOrderId, r.CreatedAtUtc,
             new LinkedRequestItem(r.Id, r.Number, r.Purpose.ToString(), r.Status.ToString(), r.IsActive)))];
     }
+}
+
+/// <summary>RV6 (review decision 5): optional page/pageSize - absent means the whole list.</summary>
+internal sealed class GetProductionOrdersPagingValidator : AbstractValidator<GetProductionOrdersQuery>
+{
+    public GetProductionOrdersPagingValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
 }

@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Outbox;
 using FluentValidation;
 using Hr.Contracts;
 using Hr.Contracts.Employees;
@@ -9,6 +10,7 @@ using Hr.Infrastructure;
 using Hr.Infrastructure.Access;
 using Microsoft.AspNetCore.Identity;
 using SharedKernel;
+using IntegrationEvents = Hr.Contracts.Events;
 
 namespace Hr.Application.Features.Employees;
 
@@ -38,7 +40,8 @@ internal sealed class GrantEmployeeAccessValidator : AbstractValidator<GrantEmpl
 /// not an escalation regardless.
 /// </summary>
 internal sealed class GrantEmployeeAccessHandler(
-    HrDbContext db, UserManager<Employee> userManager, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
+    HrDbContext db, UserManager<Employee> userManager, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider,
+    IEffectivePermissionService permissions)
     : ICommandHandler<GrantEmployeeAccessCommand>
 {
     public async Task<Result> HandleAsync(GrantEmployeeAccessCommand command, CancellationToken ct = default)
@@ -56,6 +59,20 @@ internal sealed class GrantEmployeeAccessHandler(
             return Result.Failure(EmployeeErrors.NotFound);
         }
 
+        // RV1 (HR-H2): a grant over an existing login used to replace its password silently, with no
+        // MustChangePassword - a reset that skipped the reset permission. A new password goes through
+        // reset. Then G6 (N8): no granting a login to a more-privileged account.
+        if (employee.HasSystemAccess)
+        {
+            return Result.Failure(EmployeeErrors.AlreadyHasAccess);
+        }
+
+        Result withinActor = await PrivilegeGuard.EnsureTargetWithinActorAsync(permissions, currentUser, employee.Id, ct);
+        if (withinActor.IsFailure)
+        {
+            return withinActor;
+        }
+
         Result setPassword = await SetInitialPasswordAsync(db, userManager, employee, command.InitialPassword, ct);
         if (setPassword.IsFailure)
         {
@@ -64,6 +81,7 @@ internal sealed class GrantEmployeeAccessHandler(
 
         DateTimeOffset now = timeProvider.GetUtcNow();
         employee.GrantAccess(now);
+        db.Outbox().Enqueue(new IntegrationEvents.EmployeeAccessGranted(Guid.NewGuid(), now, employee.Id)); // RV6 (HR-L1)
         db.PasswordHistory.Add(PasswordHistoryEntry.Record(employee.Id, employee.PasswordHash!, now));
         await db.SaveChangesAsync(ct);
         return Result.Success();
@@ -106,7 +124,8 @@ internal sealed class GrantEmployeeAccessWithGeneratedPasswordValidator : Abstra
 }
 
 internal sealed class GrantEmployeeAccessWithGeneratedPasswordHandler(
-    HrDbContext db, UserManager<Employee> userManager, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
+    HrDbContext db, UserManager<Employee> userManager, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider,
+    IEffectivePermissionService permissions)
     : ICommandHandler<GrantEmployeeAccessWithGeneratedPasswordCommand, string>
 {
     public async Task<Result<string>> HandleAsync(GrantEmployeeAccessWithGeneratedPasswordCommand command, CancellationToken ct = default)
@@ -124,6 +143,18 @@ internal sealed class GrantEmployeeAccessWithGeneratedPasswordHandler(
             return Result.Failure<string>(EmployeeErrors.NotFound);
         }
 
+        // RV1 (HR-H2): see GrantEmployeeAccessHandler - no re-grant, and G6 (N8).
+        if (employee.HasSystemAccess)
+        {
+            return Result.Failure<string>(EmployeeErrors.AlreadyHasAccess);
+        }
+
+        Result withinActor = await PrivilegeGuard.EnsureTargetWithinActorAsync(permissions, currentUser, employee.Id, ct);
+        if (withinActor.IsFailure)
+        {
+            return Result.Failure<string>(withinActor.Error);
+        }
+
         if (string.IsNullOrWhiteSpace(employee.Email))
         {
             return Result.Failure<string>(EmployeeErrors.EmailRequiredForAccess);
@@ -139,6 +170,7 @@ internal sealed class GrantEmployeeAccessWithGeneratedPasswordHandler(
 
         DateTimeOffset now = timeProvider.GetUtcNow();
         employee.GrantAccess(now);
+        db.Outbox().Enqueue(new IntegrationEvents.EmployeeAccessGranted(Guid.NewGuid(), now, employee.Id)); // RV6 (HR-L1)
         db.PasswordHistory.Add(PasswordHistoryEntry.Record(employee.Id, employee.PasswordHash!, now));
         await db.SaveChangesAsync(ct);
         return Result.Success(password);

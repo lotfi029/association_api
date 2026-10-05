@@ -14,7 +14,7 @@ public sealed record ReturnDetail(
     Guid? ConfirmedByEmployeeId, Guid? CancelledByEmployeeId, string? CancelReason, string? Notes,
     IReadOnlyList<ReturnItemDetail> Items);
 
-public sealed record GetReturnsQuery(Guid? WarehouseId, Guid? SupplierId, string? Status, string? Kind = null) : IQuery<IReadOnlyList<ReturnSummary>>;
+public sealed record GetReturnsQuery(Guid? WarehouseId, Guid? SupplierId, string? Status, string? Kind = null, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<ReturnSummary>>;
 
 public sealed record GetReturnQuery(Guid Id) : IQuery<ReturnDetail>;
 

@@ -893,7 +893,7 @@
     <value>AppliesTo must be AnyFund, General or Kitchen.</value>
   </data>
   <data name="Finance.SystemCategory" xml:space="preserve">
-    <value>A system category cannot be deactivated, re-parented or moved to other funds.</value>
+    <value>A system category is used by the system only: it cannot be chosen by hand, deactivated, re-parented or moved to other funds.</value>
   </data>
   <data name="Finance.SettingNotFound" xml:space="preserve">
     <value>The setting was not found.</value>
@@ -1074,5 +1074,479 @@
   </data>
   <data name="Finance.ReportFormatInvalid" xml:space="preserve">
     <value>The format must be json or csv.</value>
+  </data>
+  <data name="Employee.CannotManageMorePrivileged" xml:space="preserve">
+    <value>This employee holds permissions you do not hold; ask an administrator.</value>
+  </data>
+  <data name="Employee.AlreadyHasAccess" xml:space="preserve">
+    <value>This employee already has system access; use a password reset instead.</value>
+  </data>
+  <data name="Distribution.ProofContentMismatch" xml:space="preserve">
+    <value>The proof file's content does not match its extension.</value>
+  </data>
+  <data name="Distribution.HasReturns" xml:space="preserve">
+    <value>Goods were returned against this distribution; it can no longer be cancelled.</value>
+  </data>
+  <data name="Distribution.NeedAmbiguous" xml:space="preserve">
+    <value>More than one active need covers this product on this date; pick the need on the line.</value>
+  </data>
+  <data name="Return.SourceNotConfirmed" xml:space="preserve">
+    <value>The source distribution is not confirmed (it was cancelled); nothing can be returned against it.</value>
+  </data>
+  <data name="Return.QuantityMustBeInteger" xml:space="preserve">
+    <value>This product's unit does not allow fractional quantities.</value>
+  </data>
+  <data name="Transfer.QuantityMustBeInteger" xml:space="preserve">
+    <value>This product's unit does not allow fractional quantities.</value>
+  </data>
+  <data name="Transfer.SameWarehouse" xml:space="preserve">
+    <value>The source and destination warehouses must be different.</value>
+  </data>
+  <data name="Adjustment.QuantityMustBeInteger" xml:space="preserve">
+    <value>This product's unit does not allow fractional quantities.</value>
+  </data>
+  <data name="PurchaseOrder.QuantityMustBeInteger" xml:space="preserve">
+    <value>This product's unit does not allow fractional quantities.</value>
+  </data>
+  <data name="Product.UnitLocked" xml:space="preserve">
+    <value>Stock has already moved for this product; its unit of measure can no longer change.</value>
+  </data>
+  <data name="UnitOfMeasure.FractionsLocked" xml:space="preserve">
+    <value>Stock already exists in this unit; fractions can no longer be turned off.</value>
+  </data>
+  <data name="Warehouse.InventoryPermissionRequired" xml:space="preserve">
+    <value>This action on this warehouse needs the inventory permission, not the kitchen-store one.</value>
+  </data>
+  <data name="SupplierProduct.Inactive" xml:space="preserve">
+    <value>This supplier-product link is unlinked; link it again first.</value>
+  </data>
+  <data name="KitchenStock.Reserved" xml:space="preserve">
+    <value>This would use stock reserved for an order that is ready to produce.</value>
+  </data>
+  <data name="Request.DuplicateProduct" xml:space="preserve">
+    <value>This product is already on the request; remove its line and add it again with the new quantity.</value>
+  </data>
+  <data name="Plan.NoLines" xml:space="preserve">
+    <value>The plan has no lines; add at least one before approving it.</value>
+  </data>
+  <data name="Finance.AccountFundChanged" xml:space="preserve">
+    <value>The account's fund no longer matches this document's fund; edit the document and submit it again.</value>
+  </data>
+  <data name="Auth.PasswordRequiresUppercase" xml:space="preserve">
+    <value>Password must contain an uppercase letter.</value>
+  </data>
+  <data name="Auth.PasswordRequiresLowercase" xml:space="preserve">
+    <value>Password must contain a lowercase letter.</value>
+  </data>
+  <data name="Auth.PasswordRequiresDigit" xml:space="preserve">
+    <value>Password must contain a digit.</value>
+  </data>
+  <data name="Auth.PasswordRequiresSymbol" xml:space="preserve">
+    <value>Password must contain a symbol.</value>
+  </data>
+  <data name="Password.RequiresUppercase" xml:space="preserve">
+    <value>Password must contain an uppercase letter.</value>
+  </data>
+  <data name="Password.RequiresLowercase" xml:space="preserve">
+    <value>Password must contain a lowercase letter.</value>
+  </data>
+  <data name="Password.RequiresDigit" xml:space="preserve">
+    <value>Password must contain a digit.</value>
+  </data>
+  <data name="Password.RequiresSymbol" xml:space="preserve">
+    <value>Password must contain a symbol.</value>
+  </data>
+  <data name="Auth.InvalidCredentials" xml:space="preserve">
+    <value>Invalid username or password.</value>
+  </data>
+  <data name="Auth.AccessRevoked" xml:space="preserve">
+    <value>This account no longer has system access.</value>
+  </data>
+  <data name="Auth.AccountLocked" xml:space="preserve">
+    <value>This account is temporarily locked.</value>
+  </data>
+  <data name="Auth.EmployeeInactive" xml:space="preserve">
+    <value>This employee's status does not permit sign-in.</value>
+  </data>
+  <data name="Auth.PasswordExpired" xml:space="preserve">
+    <value>The password has expired and must be changed.</value>
+  </data>
+  <data name="Auth.InvalidRefreshToken" xml:space="preserve">
+    <value>The refresh token is invalid, expired, or already used.</value>
+  </data>
+  <data name="Auth.CurrentPasswordIncorrect" xml:space="preserve">
+    <value>The current password is incorrect.</value>
+  </data>
+  <data name="Auth.PasswordReused" xml:space="preserve">
+    <value>This password was used too recently; choose a different one.</value>
+  </data>
+  <data name="Department.NotFound" xml:space="preserve">
+    <value>Department was not found.</value>
+  </data>
+  <data name="Department.HasMembers" xml:space="preserve">
+    <value>This department still has employees assigned; move them before deleting it.</value>
+  </data>
+  <data name="Employee.NotFound" xml:space="preserve">
+    <value>Employee was not found.</value>
+  </data>
+  <data name="Employee.AlreadyTerminated" xml:space="preserve">
+    <value>This employee is Terminated; no further status transition is permitted.</value>
+  </data>
+  <data name="Employee.TerminationDateRequired" xml:space="preserve">
+    <value>A termination date is required when status becomes Terminated.</value>
+  </data>
+  <data name="Employee.NationalIdInvalidFormat" xml:space="preserve">
+    <value>National ID is not a structurally valid 14-digit Egyptian national ID.</value>
+  </data>
+  <data name="Employee.EmployeeNumberTaken" xml:space="preserve">
+    <value>This employee number is already in use.</value>
+  </data>
+  <data name="Employee.UserNameGenerationFailed" xml:space="preserve">
+    <value>Could not generate a unique username after several attempts.</value>
+  </data>
+  <data name="Employee.LastAssignPermissionsHolder" xml:space="preserve">
+    <value>This would leave no enabled employee holding Identity.Roles.AssignPermissions.</value>
+  </data>
+  <data name="Employee.EmailRequiredForAccess" xml:space="preserve">
+    <value>An email address is required before granting system access.</value>
+  </data>
+  <data name="Employee.ExtensionNotAllowed" xml:space="preserve">
+    <value>This file extension is not allowed for this upload.</value>
+  </data>
+  <data name="Employee.ProfileImageTooLarge" xml:space="preserve">
+    <value>The profile image exceeds the maximum allowed size.</value>
+  </data>
+  <data name="Employee.ContractTooLarge" xml:space="preserve">
+    <value>The contract file exceeds the maximum allowed size.</value>
+  </data>
+  <data name="Employee.ContentMismatch" xml:space="preserve">
+    <value>The file's content does not match its extension.</value>
+  </data>
+  <data name="Employee.EmptyFile" xml:space="preserve">
+    <value>The uploaded file is empty.</value>
+  </data>
+  <data name="Employee.FileNotFound" xml:space="preserve">
+    <value>No such file exists for this employee.</value>
+  </data>
+  <data name="JobTitle.NotFound" xml:space="preserve">
+    <value>Job title was not found.</value>
+  </data>
+  <data name="ContractType.NotFound" xml:space="preserve">
+    <value>Contract type was not found.</value>
+  </data>
+  <data name="Permission.Unknown" xml:space="preserve">
+    <value>This permission is not registered.</value>
+  </data>
+  <data name="Permission.CannotModifyOwnOverrides" xml:space="preserve">
+    <value>You cannot modify your own permission overrides.</value>
+  </data>
+  <data name="Permission.CannotGrantPermissionYouLack" xml:space="preserve">
+    <value>You cannot grant a permission you do not hold yourself, unless you hold Identity.Roles.AssignPermissions.</value>
+  </data>
+  <data name="Permission.ExpiryMustBeInFuture" xml:space="preserve">
+    <value>ExpiresAt must be in the future.</value>
+  </data>
+  <data name="Permission.LastAssignPermissionsHolder" xml:space="preserve">
+    <value>This would leave no enabled employee holding Identity.Roles.AssignPermissions, or hold it only temporarily.</value>
+  </data>
+  <data name="Permission.ReasonRequired" xml:space="preserve">
+    <value>A reason is required for this change.</value>
+  </data>
+  <data name="Permission.NoOverride" xml:space="preserve">
+    <value>This employee has no override for this permission to reset.</value>
+  </data>
+  <data name="Role.NotFound" xml:space="preserve">
+    <value>Role was not found.</value>
+  </data>
+  <data name="Role.SystemRoleCannotBeRenamed" xml:space="preserve">
+    <value>A system role cannot be renamed.</value>
+  </data>
+  <data name="Role.SystemRoleCannotBeDeleted" xml:space="preserve">
+    <value>A system role cannot be deleted.</value>
+  </data>
+  <data name="Role.HasMembers" xml:space="preserve">
+    <value>This role still has members; reassign them before deleting it.</value>
+  </data>
+  <data name="Role.LastAssignPermissionsHolder" xml:space="preserve">
+    <value>This would leave no enabled employee holding Identity.Roles.AssignPermissions.</value>
+  </data>
+  <data name="Role.AdminMustKeepAssignPermissions" xml:space="preserve">
+    <value>The Admin role cannot lose Identity.Roles.AssignPermissions.</value>
+  </data>
+  <data name="Role.CannotModifyOwnRoles" xml:space="preserve">
+    <value>You cannot modify your own roles.</value>
+  </data>
+  <data name="Role.CannotElevateOwnRole" xml:space="preserve">
+    <value>You cannot add a permission to a role you belong to without Identity.Roles.AssignPermissions.</value>
+  </data>
+  <data name="Role.CannotGrantBeyondOwnPermissions" xml:space="preserve">
+    <value>You cannot grant a role a permission you do not hold yourself.</value>
+  </data>
+  <data name="Role.DuplicateName" xml:space="preserve">
+    <value>A role with this name already exists.</value>
+  </data>
+  <data name="Role.AlreadyMember" xml:space="preserve">
+    <value>This employee already holds this role.</value>
+  </data>
+  <data name="Role.NotMember" xml:space="preserve">
+    <value>This employee does not hold this role.</value>
+  </data>
+  <data name="Department.Inactive" xml:space="preserve">
+    <value>This department is inactive.</value>
+  </data>
+  <data name="Department.ManagerNotActive" xml:space="preserve">
+    <value>The chosen manager is not an active employee.</value>
+  </data>
+  <data name="JobTitle.Inactive" xml:space="preserve">
+    <value>This job title is inactive.</value>
+  </data>
+  <data name="ContractType.Inactive" xml:space="preserve">
+    <value>This contract type is inactive.</value>
+  </data>
+  <data name="Employee.EmailTaken" xml:space="preserve">
+    <value>This email address is already used by another employee.</value>
+  </data>
+  <data name="Database.ReferenceNotFound" xml:space="preserve">
+    <value>A referenced item does not exist or was changed - refresh and try again.</value>
+  </data>
+  <data name="Adjustment.DuplicateLine" xml:space="preserve">
+    <value>This adjustment already has a line for product {0} (batch {1}).</value>
+  </data>
+  <data name="Adjustment.StockChangedSinceCount" xml:space="preserve">
+    <value>Stock for product {0} has changed since this line's count was taken - re-count and resubmit.</value>
+  </data>
+  <data name="Distribution.EntitlementExceeded" xml:space="preserve">
+    <value>This line exceeds the need's remaining entitlement for the current period ({0} remaining).</value>
+  </data>
+  <data name="Distribution.InsufficientStockForReallocation" xml:space="preserve">
+    <value>Re-allocating product {0} at confirmation came up {1} short of what this distribution's lines request.</value>
+  </data>
+  <data name="KitchenIssue.InsufficientStockForReallocation" xml:space="preserve">
+    <value>Re-allocating product {0} at confirmation came up {1} short of what this issue's lines request.</value>
+  </data>
+  <data name="MealDistribution.InsufficientStock" xml:space="preserve">
+    <value>Insufficient available meal batches for meal(s): {0}.</value>
+  </data>
+  <data name="Production.InsufficientStock" xml:space="preserve">
+    <value>Insufficient stock for product(s): {0}.</value>
+  </data>
+  <data name="Search.QueryLength" xml:space="preserve">
+    <value>The search text must be 2 to 100 characters.</value>
+  </data>
+  <data name="Loan.NotFound" xml:space="preserve">
+    <value>The loan was not found.</value>
+  </data>
+  <data name="Loan.BorrowerNotFound" xml:space="preserve">
+    <value>The borrower was not found.</value>
+  </data>
+  <data name="Loan.BorrowerInactive" xml:space="preserve">
+    <value>The borrower is inactive.</value>
+  </data>
+  <data name="Loan.ProductNotFound" xml:space="preserve">
+    <value>The funding type was not found.</value>
+  </data>
+  <data name="Loan.ProductInactive" xml:space="preserve">
+    <value>The funding type is inactive.</value>
+  </data>
+  <data name="Loan.ProductLocked" xml:space="preserve">
+    <value>The funding type is used by a loan and cannot be changed; copy it instead.</value>
+  </data>
+  <data name="Loan.CenterNotFound" xml:space="preserve">
+    <value>The center was not found.</value>
+  </data>
+  <data name="Loan.CenterInactive" xml:space="preserve">
+    <value>The center is inactive.</value>
+  </data>
+  <data name="Loan.VillageNotFound" xml:space="preserve">
+    <value>The village was not found.</value>
+  </data>
+  <data name="Loan.VillageInactive" xml:space="preserve">
+    <value>The village is inactive.</value>
+  </data>
+  <data name="Loan.VillageNotInCenter" xml:space="preserve">
+    <value>The village does not belong to the chosen center.</value>
+  </data>
+  <data name="Loan.ProjectNotFound" xml:space="preserve">
+    <value>The project was not found.</value>
+  </data>
+  <data name="Loan.ProjectInactive" xml:space="preserve">
+    <value>The project is inactive.</value>
+  </data>
+  <data name="Loan.NameTaken" xml:space="preserve">
+    <value>The name is already used.</value>
+  </data>
+  <data name="Loan.NationalIdTaken" xml:space="preserve">
+    <value>The national ID belongs to another borrower.</value>
+  </data>
+  <data name="Loan.FundMissing" xml:space="preserve">
+    <value>The interest-free loan fund is missing or inactive.</value>
+  </data>
+  <data name="Loan.NeedsManagerApproval" xml:space="preserve">
+    <value>The borrower already has a loan; a manager must approve this one before payout.</value>
+  </data>
+  <data name="Loan.SelfApproval" xml:space="preserve">
+    <value>The person who registered the loan cannot approve it.</value>
+  </data>
+  <data name="Loan.NotPayable" xml:space="preserve">
+    <value>The loan is not in a status that allows a payout.</value>
+  </data>
+  <data name="Loan.AccountNotInLoanFund" xml:space="preserve">
+    <value>The account is not an account of the loan fund.</value>
+  </data>
+  <data name="Loan.InvalidTransition" xml:space="preserve">
+    <value>The loan is not in a status that allows this action.</value>
+  </data>
+  <data name="Loan.NotActive" xml:space="preserve">
+    <value>The borrower has no active loan.</value>
+  </data>
+  <data name="Loan.NotPaidOut" xml:space="preserve">
+    <value>The loan's payout is not approved yet.</value>
+  </data>
+  <data name="Loan.Overpaid" xml:space="preserve">
+    <value>More than the remaining installments — only {0} remains.</value>
+  </data>
+  <data name="Loan.HasCollections" xml:space="preserve">
+    <value>The loan has collections; reverse them before reversing the payout.</value>
+  </data>
+  <data name="Loan.HasPendingCollections" xml:space="preserve">
+    <value>The loan has collections waiting for approval.</value>
+  </data>
+  <data name="Loan.WriteOffStale" xml:space="preserve">
+    <value>The remaining balance changed since the write-off was requested; request it again.</value>
+  </data>
+  <data name="Loan.OpeningLocked" xml:space="preserve">
+    <value>The existing loan has collections or a write-off; its opening figures can no longer be changed or the loan cancelled.</value>
+  </data>
+  <data name="Loan.OpeningAmountInvalid" xml:space="preserve">
+    <value>The amount collected so far must be at least 0 and less than the net due (an ended loan is not entered).</value>
+  </data>
+  <data name="Loan.OpeningDateInvalid" xml:space="preserve">
+    <value>The as-of date cannot be before the loan's execution date.</value>
+  </data>
+  <data name="Entry.SystemPlaceNotAllowed" xml:space="preserve">
+    <value>Assets and Loans cannot be chosen as an entry place; use “Asset — opening balance” or “Existing loan” instead.</value>
+  </data>
+  <data name="Loan.NotCollection" xml:space="preserve">
+    <value>The document is not a loan collection.</value>
+  </data>
+  <data name="Entry.NotFound" xml:space="preserve">
+    <value>The entry was not found.</value>
+  </data>
+  <data name="Entry.NotEditable" xml:space="preserve">
+    <value>Only a Draft entry can be changed.</value>
+  </data>
+  <data name="Entry.InvalidTransition" xml:space="preserve">
+    <value>The entry is not in a status that allows this action.</value>
+  </data>
+  <data name="Entry.SelfApproval" xml:space="preserve">
+    <value>The person who created the entry cannot approve it.</value>
+  </data>
+  <data name="Entry.OpeningClosed" xml:space="preserve">
+    <value>Opening balances are closed for this date.</value>
+  </data>
+  <data name="Entry.OverSettled" xml:space="preserve">
+    <value>The amount is more than what is still open on the entry.</value>
+  </data>
+  <data name="Entry.HasSettlements" xml:space="preserve">
+    <value>The entry has settlements; reverse them first.</value>
+  </data>
+  <data name="Entry.InvalidPlaces" xml:space="preserve">
+    <value>These places cannot be used together for this template.</value>
+  </data>
+  <data name="Entry.CategoryMismatch" xml:space="preserve">
+    <value>The category does not fit the place, the direction or the fund.</value>
+  </data>
+  <data name="Entry.RetypeExceedsOriginal" xml:space="preserve">
+    <value>The amount is more than what is left of the original document to retype.</value>
+  </data>
+  <data name="Entry.AttachmentRequired" xml:space="preserve">
+    <value>This entry needs an attachment before it is submitted.</value>
+  </data>
+  <data name="Entry.NotPermitted" xml:space="preserve">
+    <value>You do not hold permission for this kind of entry.</value>
+  </data>
+  <data name="Entry.RelatedInvalid" xml:space="preserve">
+    <value>The document to retype must be an approved income or expense.</value>
+  </data>
+  <data name="Entry.SourceInvalid" xml:space="preserve">
+    <value>The amount to forgive must come from an approved amount owed to us.</value>
+  </data>
+  <data name="Entry.SettlementInvalid" xml:space="preserve">
+    <value>The document cannot settle this entry.</value>
+  </data>
+  <data name="Asset.NotFound" xml:space="preserve">
+    <value>The asset was not found.</value>
+  </data>
+  <data name="Asset.CategoryNotFound" xml:space="preserve">
+    <value>The asset category was not found.</value>
+  </data>
+  <data name="Asset.CategoryNameTaken" xml:space="preserve">
+    <value>Another asset category already uses this name.</value>
+  </data>
+  <data name="Asset.CategoryInactive" xml:space="preserve">
+    <value>The asset category is inactive.</value>
+  </data>
+  <data name="Asset.BelowMinValue" xml:space="preserve">
+    <value>The cost is below the minimum value of a fixed asset.</value>
+  </data>
+  <data name="Asset.PurchaseAlreadyLinked" xml:space="preserve">
+    <value>This purchase is already linked to an asset.</value>
+  </data>
+  <data name="Asset.NotAssetPurchase" xml:space="preserve">
+    <value>The document is not an approved, unreversed asset purchase.</value>
+  </data>
+  <data name="Asset.HasDepreciation" xml:space="preserve">
+    <value>The asset already has depreciation for this period.</value>
+  </data>
+  <data name="Asset.NotLatestRun" xml:space="preserve">
+    <value>Only the latest depreciation month can be undone.</value>
+  </data>
+  <data name="Asset.Disposed" xml:space="preserve">
+    <value>The asset has been disposed of.</value>
+  </data>
+  <data name="Asset.MonthNotClosed" xml:space="preserve">
+    <value>Only a completed month can be depreciated.</value>
+  </data>
+  <data name="Asset.PurchaseLinked" xml:space="preserve">
+    <value>An asset is built on this purchase; remove the asset before reversing it.</value>
+  </data>
+  <data name="Asset.NotDisposed" xml:space="preserve">
+    <value>The asset is not disposed of.</value>
+  </data>
+  <data name="Asset.LaterRunExists" xml:space="preserve">
+    <value>Depreciation has been run for a month after the disposal; the asset cannot be restored.</value>
+  </data>
+  <data name="Asset.SaleInvalid" xml:space="preserve">
+    <value>The sale document must be an approved income of the asset's fund, not used by another asset.</value>
+  </data>
+  <data name="Asset.DateBeforeAcquired" xml:space="preserve">
+    <value>The date is before the asset was acquired.</value>
+  </data>
+  <data name="Asset.NothingToUndo" xml:space="preserve">
+    <value>There is no depreciation month to undo.</value>
+  </data>
+  <data name="Payroll.NotFound" xml:space="preserve">
+    <value>The payroll month was not found.</value>
+  </data>
+  <data name="Payroll.MonthAlreadyPosted" xml:space="preserve">
+    <value>This month's payroll already exists; reverse it first.</value>
+  </data>
+  <data name="Payroll.NotDraft" xml:space="preserve">
+    <value>Only a Draft payroll month can be changed or posted.</value>
+  </data>
+  <data name="Payroll.NotPosted" xml:space="preserve">
+    <value>Only a posted payroll month can be reversed.</value>
+  </data>
+  <data name="Payroll.HasApprovedPayments" xml:space="preserve">
+    <value>A net-pay payment is already approved; reverse it first.</value>
+  </data>
+  <data name="Payroll.AccountFundMismatch" xml:space="preserve">
+    <value>Choose exactly one active account of each fund in the sheet.</value>
+  </data>
+  <data name="Payroll.NothingToPost" xml:space="preserve">
+    <value>The sheet has no net pay to post.</value>
+  </data>
+  <data name="Payroll.LineNotFound" xml:space="preserve">
+    <value>A department in the list is not on this sheet.</value>
   </data>
 </root>

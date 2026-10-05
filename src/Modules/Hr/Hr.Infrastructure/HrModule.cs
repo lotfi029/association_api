@@ -1,6 +1,7 @@
 using System.Reflection;
 using BuildingBlocks;
 using BuildingBlocks.Access;
+using BuildingBlocks.Discovery;
 using BuildingBlocks.Outbox;
 using BuildingBlocks.Web;
 using Hr.Contracts;
@@ -83,6 +84,10 @@ internal sealed class HrModule : IModule
         services.AddScoped<IEmployeeDirectory, EmployeeDirectory>();
         services.AddScoped<ILeaveDirectory, LeaveDirectory>();
 
+        // DA-2 / DA-3 (association_web design v2): HR's part of the global search and the recent activity feed.
+        services.AddScoped<IGlobalSearchSource, Discovery.HrSearchSource>();
+        services.AddScoped<IRecentActivitySource, Discovery.HrActivitySource>();
+
         services.AddModuleCqrs<HrDbContext>(Assembly.Load("Hr.Application"));
 
         services.AddModuleIntegrationEvents<HrDbContext>(typeof(HrModule).Assembly);
@@ -125,7 +130,8 @@ internal sealed class HrModule : IModule
         await KitchenRoleSeeder.SeedAsync(
             db, roleManager, registry, timeProvider, services.GetRequiredService<ILoggerFactory>().CreateLogger("Hr.Seeding.KitchenRoles"), ct);
         await FinanceRoleSeeder.SeedAsync(db, roleManager, registry, timeProvider, ct);
-        await AdminSeeder.SeedAsync(db, userManager, cfg, ct);
+        await AdminSeeder.SeedAsync(
+            db, userManager, cfg, registry, timeProvider, services.GetRequiredService<ILoggerFactory>().CreateLogger("Hr.Seeding.Admin"), ct);
         await SettingsSeeder.SeedAsync(db, ct);
     }
 }

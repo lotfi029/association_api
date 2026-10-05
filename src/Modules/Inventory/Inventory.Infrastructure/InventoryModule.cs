@@ -1,6 +1,7 @@
 using System.Reflection;
 using BuildingBlocks;
 using BuildingBlocks.Access;
+using BuildingBlocks.Discovery;
 using BuildingBlocks.Outbox;
 using BuildingBlocks.Web;
 using Inventory.Contracts;
@@ -46,6 +47,9 @@ internal sealed class InventoryModule : IModule
         services.AddScoped<IUnitCostEstimator, Costing.UnitCostEstimator>();
         services.AddScoped<IBatchDirectory, Costing.BatchDirectory>();
         services.AddScoped<ISeasonInventoryReader, Costing.SeasonInventoryReader>();
+        // DA-2 / DA-3 (association_web design v2): Inventory's part of the global search and the recent activity feed.
+        services.AddScoped<IGlobalSearchSource, Discovery.InventorySearchSource>();
+        services.AddScoped<IRecentActivitySource, Discovery.InventoryActivitySource>();
 
         services.AddModuleCqrs<InventoryDbContext>(Assembly.Load("Inventory.Application"));
 

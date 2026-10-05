@@ -1,5 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Pagination;
+using BuildingBlocks.Validation;
 using Finance.Contracts;
 using Finance.Contracts.Reconciliations;
 using Finance.Domain.Enums;
@@ -112,9 +114,14 @@ internal sealed class GetReconciliationCandidatesHandler(FinanceDbContext db, IF
                 Number = db.FinancialTransactions.Where(t => t.Id == e.TransactionId).Select(t => t.Number).FirstOrDefault(),
                 Cleared = mine.Contains(e.Id),
             })
-            .Take(2000)
-            .ToListAsync(ct);
+            .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6 (FIN-F6): no silent 2000 cap - the whole list unpaged, a page when asked
         return Result.Success<IReadOnlyList<ReconciliationCandidate>>(
-            [.. rows.Select(x => new ReconciliationCandidate(x.Id, x.Date, x.Amount, x.EntryType.ToString(), x.TransactionId, x.Number, x.Cleared))]);
+            new PagedList<ReconciliationCandidate>([.. rows.Select(x => new ReconciliationCandidate(x.Id, x.Date, x.Amount, x.EntryType.ToString(), x.TransactionId, x.Number, x.Cleared))], rows.TotalCount));
     }
+}
+
+/// <summary>RV6 (review decision 5): optional page/pageSize - absent means the whole list.</summary>
+internal sealed class GetReconciliationCandidatesPagingValidator : AbstractValidator<GetReconciliationCandidatesQuery>
+{
+    public GetReconciliationCandidatesPagingValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
 }

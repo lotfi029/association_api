@@ -47,6 +47,9 @@ internal sealed class AddSeasonSponsorValidator : AbstractValidator<AddSeasonSpo
         RuleFor(c => c.ContributionAr).MaximumLength(500);
         RuleFor(c => c.Notes).MaximumLength(1000);
         RuleFor(c => c.PledgedAmount).GreaterThanOrEqualTo(0).When(c => c.PledgedAmount is not null).WithMessage("قيمة التعهد لا تكون سالبة.");
+        // RV4 (KIT-L3): numeric(18,2) - scale and range, like the batch money (FIX-6 n4).
+        RuleFor(c => c.PledgedAmount!.Value).PrecisionScale(18, 2, true).LessThanOrEqualTo(10_000_000m)
+            .When(c => c.PledgedAmount is not null).WithMessage("قيمة التعهد بخانتين عشريتين على الأكثر ولا تتجاوز عشرة ملايين.");
     }
 }
 
@@ -109,6 +112,9 @@ internal sealed class UpdateSeasonSponsorValidator : AbstractValidator<UpdateSea
         RuleFor(c => c.ContributionAr).MaximumLength(500);
         RuleFor(c => c.Notes).MaximumLength(1000);
         RuleFor(c => c.PledgedAmount).GreaterThanOrEqualTo(0).When(c => c.PledgedAmount is not null).WithMessage("قيمة التعهد لا تكون سالبة.");
+        // RV4 (KIT-L3): numeric(18,2) - scale and range, like the batch money (FIX-6 n4).
+        RuleFor(c => c.PledgedAmount!.Value).PrecisionScale(18, 2, true).LessThanOrEqualTo(10_000_000m)
+            .When(c => c.PledgedAmount is not null).WithMessage("قيمة التعهد بخانتين عشريتين على الأكثر ولا تتجاوز عشرة ملايين.");
     }
 }
 

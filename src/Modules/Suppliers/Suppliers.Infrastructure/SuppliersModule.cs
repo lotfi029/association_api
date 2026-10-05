@@ -1,6 +1,7 @@
 using System.Reflection;
 using BuildingBlocks;
 using BuildingBlocks.Access;
+using BuildingBlocks.Discovery;
 using BuildingBlocks.Outbox;
 using BuildingBlocks.Web;
 using Microsoft.AspNetCore.Routing;
@@ -30,6 +31,7 @@ internal sealed class SuppliersModule : IModule
         // views for another module's own write-time checks (plan §2).
         services.AddScoped<ISupplierDirectory, SupplierDirectory>();
         services.AddScoped<ISupplierCatalogue, SupplierCatalogue>();
+        services.AddScoped<IGlobalSearchSource, Discovery.SupplierSearchSource>(); // DA-2 (association_web design v2)
 
         services.AddModuleCqrs<SuppliersDbContext>(Assembly.Load("Suppliers.Application"));
 

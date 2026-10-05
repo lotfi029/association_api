@@ -539,6 +539,10 @@ namespace Hr.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("UserNameIndex");
 
+                    b.HasIndex(new[] { "NormalizedEmail" }, "IX_AspNetUsers_NormalizedEmail_Unique")
+                        .IsUnique()
+                        .HasFilter("\"NormalizedEmail\" IS NOT NULL");
+
                     b.ToTable("AspNetUsers", "hr");
                 });
 
@@ -756,6 +760,12 @@ namespace Hr.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
 
                     b.HasIndex("DecidedBy");
@@ -772,9 +782,13 @@ namespace Hr.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_leave_requests_hourly_shape", "(\"Kind\" = 3 AND \"StartDate\" = \"EndDate\" AND \"StartTime\" IS NOT NULL AND \"EndTime\" IS NOT NULL) OR (\"Kind\" <> 3 AND \"StartTime\" IS NULL AND \"EndTime\" IS NULL)");
 
+                            t.HasCheckConstraint("ck_leave_requests_kind", "\"Kind\" IN (1, 2, 3)");
+
                             t.HasCheckConstraint("ck_leave_requests_range", "\"EndDate\" >= \"StartDate\"");
 
                             t.HasCheckConstraint("ck_leave_requests_reject", "\"Status\" <> 3 OR \"DecisionReason\" IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_leave_requests_status", "\"Status\" IN (1, 2, 3, 4)");
                         });
                 });
 

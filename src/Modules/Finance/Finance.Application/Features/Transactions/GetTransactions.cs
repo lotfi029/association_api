@@ -117,6 +117,8 @@ internal sealed class GetTransactionHandler(
         string? kitchen = t.KitchenId is Guid k ? (await kitchens.GetAsync([k], ct)).FirstOrDefault()?.NameAr : null;
         string? season = t.SeasonId is Guid se ? (await seasons.GetAsync([se], ct)).FirstOrDefault()?.NameAr : null;
         var people = (await employees.GetAsync([.. new[] { t.CreatedBy, t.ApprovedBy }.OfType<Guid>()], ct)).ToDictionary(e => e.Id, e => e.FullNameAr);
+        Dictionary<Guid, LoanLink> loans = await TransactionMap.LoanLinksAsync(db, fundContext, [t.LoanId], ct);
+        LoanLink? loan = TransactionMap.Link(loans, t.LoanId);
 
         static string? Name(Dictionary<Guid, string> map, Guid? id) => id is Guid g && map.TryGetValue(g, out string? n) ? n : null;
         FundKind kind = t.FundKind;
@@ -134,7 +136,8 @@ internal sealed class GetTransactionHandler(
             t.IsSystemGenerated, t.NeedsReview, t.NeedsReviewReason, t.AttachmentPath is not null, t.AttachmentFileName,
             t.CreatedBy, Name(people, t.CreatedBy), t.CreatedAtUtc, t.SubmittedBy, t.SubmittedAtUtc,
             t.ApprovedBy, Name(people, t.ApprovedBy), t.ApprovedAtUtc, t.RejectedBy, t.RejectedAtUtc, t.RejectReason,
-            t.CancelledBy, t.CancelledAtUtc, t.CancelReason));
+            t.CancelledBy, t.CancelledAtUtc, t.CancelReason,
+            t.LoanId, loan?.Number, loan?.BorrowerName, t.SettlesEntryId, t.PayrollPostingId));
     }
 }
 
@@ -189,6 +192,7 @@ internal static class TransactionMap
         Dictionary<Guid, string> accounts = await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext).Where(a => accountIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.NameAr, ct);
         Dictionary<Guid, string> funds = await db.Funds.AsNoTracking().ApplyFundScope(fundContext).Where(f => fundIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.NameAr, ct);
         Dictionary<Guid, string> categories = await db.TransactionCategories.AsNoTracking().Where(c => categoryIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.NameAr, ct);
+        Dictionary<Guid, LoanLink> loans = await LoanLinksAsync(db, fundContext, page.Select(t => t.LoanId), ct);
         static string? Name(Dictionary<Guid, string> map, Guid? id) => id is Guid g && map.TryGetValue(g, out string? n) ? n : null;
 
         return [.. page.Select(t => new TransactionSummary(
@@ -197,6 +201,24 @@ internal static class TransactionMap
             t.AccountId, Name(accounts, t.AccountId), t.FromAccountId, Name(accounts, t.FromAccountId), t.ToAccountId, Name(accounts, t.ToAccountId),
             t.CategoryId, Name(categories, t.CategoryId), t.KitchenId, t.SeasonId, t.SponsorshipId,
             t.IsSystemGenerated, t.NeedsReview, t.ReversesTransactionId, t.ReversedByTransactionId,
-            t.CreatedBy, t.CreatedAtUtc, t.ApprovedBy, t.ApprovedAtUtc))];
+            t.CreatedBy, t.CreatedAtUtc, t.ApprovedBy, t.ApprovedAtUtc,
+            t.LoanId, Link(loans, t.LoanId)?.Number, Link(loans, t.LoanId)?.BorrowerName, t.SettlesEntryId, t.PayrollPostingId))];
     }
+
+    /// <summary>R2-FIX-1 (A-1): the loan number and borrower of the documents' loans - one query, none when no document
+    /// carries a loan.</summary>
+    public static async Task<Dictionary<Guid, LoanLink>> LoanLinksAsync(FinanceDbContext db, IFundContext fundContext, IEnumerable<Guid?> loanIds, CancellationToken ct)
+    {
+        Guid[] ids = [.. loanIds.OfType<Guid>().Distinct()];
+        return ids.Length == 0
+            ? []
+            : await db.Loans.AsNoTracking().ApplyFundScope(fundContext).Where(l => ids.Contains(l.Id))
+                .Join(db.Borrowers, l => l.BorrowerId, b => b.Id, (l, b) => new { l.Id, l.Number, b.FullName })
+                .ToDictionaryAsync(x => x.Id, x => new LoanLink(x.Number, x.FullName), ct);
+    }
+
+    public static LoanLink? Link(Dictionary<Guid, LoanLink> map, Guid? id) => id is Guid g && map.TryGetValue(g, out LoanLink? l) ? l : null;
 }
+
+/// <summary>R2-FIX-1 (A-1): a document's loan, as the register shows it.</summary>
+internal sealed record LoanLink(string Number, string BorrowerName);

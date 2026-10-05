@@ -19,11 +19,11 @@ internal sealed class ReceivingEndpoints : IEndpoint
         RouteGroupBuilder receipts = app.MapGroup("/api/inventory/receipts").WithTags("Inventory.Receipts");
 
         receipts.MapGet("/", async (
-            IQueryHandler<GetStockReceiptsQuery, IReadOnlyList<StockReceiptSummary>> handler, CancellationToken ct,
-            Guid? warehouseId = null, Guid? supplierId = null, string? status = null, string? kind = null) =>
+            IQueryHandler<GetStockReceiptsQuery, IReadOnlyList<StockReceiptSummary>> handler, HttpContext http, CancellationToken ct,
+            Guid? warehouseId = null, Guid? supplierId = null, string? status = null, string? kind = null, int? page = null, int? pageSize = null) =>
         {
-            Result<IReadOnlyList<StockReceiptSummary>> result = await handler.HandleAsync(new GetStockReceiptsQuery(warehouseId, supplierId, status, kind), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
+            Result<IReadOnlyList<StockReceiptSummary>> result = await handler.HandleAsync(new GetStockReceiptsQuery(warehouseId, supplierId, status, kind, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequireAnyPermission(InventoryPermissions.Receipts.View, KitchenPermissions.Store.View);
 
         receipts.MapGet("/{id:guid}", async (
