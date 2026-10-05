@@ -10,6 +10,8 @@ using Finance.Infrastructure.Seeding;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Finance.Infrastructure;
 
@@ -46,6 +48,7 @@ internal sealed class FinanceModule : IModule
     {
         FinanceDbContext db = services.GetRequiredService<FinanceDbContext>();
         await FinanceSeeder.SeedAsync(db, ct);
-        await LoanRepackSeeder.SeedAsync(db, services.GetService<TimeProvider>() ?? TimeProvider.System, ct);
+        ILogger logger = services.GetService<ILoggerFactory>()?.CreateLogger(typeof(LoanRepackSeeder).FullName!) ?? NullLogger.Instance;
+        await LoanRepackSeeder.SeedAsync(db, services.GetService<TimeProvider>() ?? TimeProvider.System, logger, ct);
     }
 }

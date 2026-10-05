@@ -25,6 +25,8 @@ namespace Finance.Application.Features.Loans;
 /// <list type="number">
 /// <item>the loan must be Active (409 <c>Loan.NotActive</c>; a payout not approved yet → <c>Loan.NotPaidOut</c>);</item>
 /// <item>the date is required and not in the future (400 <c>Finance.FutureDate</c>);</item>
+/// <item>R2-FIX-2 (F-2): an opening loan's collection is not dated before its <c>OpeningAsOfDate</c> (400
+/// <c>Loan.CollectionBeforeOpening</c>; the approval re-checks it through <see cref="BeforeOpening"/>);</item>
 /// <item>the amount is positive and not above the remaining balance less the pending collections (409 <c>Loan.Overpaid</c>,
 /// the remaining in <c>detail</c>);</item>
 /// <item>the account is in the loan fund (409 <c>Loan.AccountNotInLoanFund</c>, at create);</item>
@@ -36,6 +38,11 @@ internal static class LoanCollectionRules
     /// <summary>D-R2-13: the review reason of a collection that differs from the installment by more than 0.50 - the
     /// sheet's «المبلغ يختلف عن القسط». The review endpoint clears only this reason.</summary>
     public const string ReviewReason = "المبلغ يختلف عن القسط";
+
+    /// <summary>R2-FIX-2 (F-2): the one before-opening rule of the preview, the create and the approval - a collection of an
+    /// opening loan dated before its <c>OpeningAsOfDate</c> (the collected-so-far already covers that period).</summary>
+    public static Error? BeforeOpening(Loan loan, DateOnly date) =>
+        loan.IsOpeningBalance && loan.OpeningAsOfDate is DateOnly asOf && date < asOf ? LoanErrors.CollectionBeforeOpening(asOf) : null;
 
     public static async Task<Result<LoanCollectionPreview>> PreviewAsync(
         FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, Guid loanId, decimal amount, DateOnly? date, CancellationToken ct)
@@ -60,6 +67,7 @@ internal static class LoanCollectionRules
             LoanStatus.Draft or LoanStatus.AwaitingApproval or LoanStatus.PayoutPending => LoanErrors.NotPaidOut.Code,
             not LoanStatus.Active => LoanErrors.NotActive.Code,
             _ when date is DateOnly d && d > today => FinanceErrors.FutureDate.Code,
+            _ when date is DateOnly d && BeforeOpening(r.Loan, d) is Error before => before.Code,
             _ when amount <= 0 || amount > available => "Loan.Overpaid",
             _ when Math.Abs(amount - scheduled) > LoanMath.ReviewTolerance => "AmountDiffers",
             _ => "Ok",
@@ -110,11 +118,13 @@ internal sealed class RecordLoanCollectionHandler(
         }
 
         LoanCollectionPreview p = preview.Value!;
+        Loan loan = await db.Loans.ApplyFundScope(fundContext).FirstAsync(l => l.Id == command.Id, ct);
         Error? blocked = p.Check switch
         {
             "Loan.NotPaidOut" => LoanErrors.NotPaidOut,
             "Loan.NotActive" => LoanErrors.NotActive,
             "Finance.FutureDate" => FinanceErrors.FutureDate,
+            "Loan.CollectionBeforeOpening" => LoanCollectionRules.BeforeOpening(loan, command.Date),
             "Loan.Overpaid" => LoanErrors.Overpaid(Math.Max(0m, p.Remaining - p.PendingCollections)),
             _ => null,
         };
@@ -123,7 +133,6 @@ internal sealed class RecordLoanCollectionHandler(
             return Result.Failure<LoanCollectionResult>(blocked);
         }
 
-        Loan loan = await db.Loans.ApplyFundScope(fundContext).FirstAsync(l => l.Id == command.Id, ct);
         bool review = p.Check == "AmountDiffers";
         Result<LoanDocumentResult> created = await LoanDocuments.CreateAsync(
             db, fundContext, currentUser, timeProvider, new TransactionRefs(suppliers, beneficiaries, kitchens, seasons), loan,

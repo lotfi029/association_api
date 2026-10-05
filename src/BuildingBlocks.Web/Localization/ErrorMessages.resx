@@ -1417,6 +1417,12 @@
   <data name="Loan.Overpaid" xml:space="preserve">
     <value>زيادة عن عدد الأقساط — المتبقي على المستفيد {0} فقط</value>
   </data>
+  <data name="Loan.CollectionBeforeOpening" xml:space="preserve">
+    <value>تاريخ التحصيل قبل تاريخ إدخال القرض القائم ({0}).</value>
+  </data>
+  <data name="Loan.ReverseWriteOffFirst" xml:space="preserve">
+    <value>القرض معفى — اعكس الإعفاء أولًا ثم اعكس التحصيل.</value>
+  </data>
   <data name="Loan.HasCollections" xml:space="preserve">
     <value>للقرض تحصيلات قائمة — اعكسها أولًا قبل عكس الصرف.</value>
   </data>

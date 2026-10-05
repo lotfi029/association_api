@@ -1405,6 +1405,12 @@
   <data name="Loan.Overpaid" xml:space="preserve">
     <value>More than the remaining installments — only {0} remains.</value>
   </data>
+  <data name="Loan.CollectionBeforeOpening" xml:space="preserve">
+    <value>The collection date is before the opening loan's entry date ({0}).</value>
+  </data>
+  <data name="Loan.ReverseWriteOffFirst" xml:space="preserve">
+    <value>The loan is written off — reverse the write-off first, then the collection.</value>
+  </data>
   <data name="Loan.HasCollections" xml:space="preserve">
     <value>The loan has collections; reverse them before reversing the payout.</value>
   </data>

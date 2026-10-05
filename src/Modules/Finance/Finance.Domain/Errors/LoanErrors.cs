@@ -70,6 +70,18 @@ internal static class LoanErrors
             Args = [remaining.ToString("0.00", CultureInfo.InvariantCulture)],
         };
 
+    /// <summary>R2-FIX-2 (F-2): a collection of an opening loan dated before the loan was entered (its
+    /// <c>OpeningAsOfDate</c>, the argument) - the collected-so-far already covers that period.</summary>
+    public static Error CollectionBeforeOpening(DateOnly asOf) =>
+        Error.BadRequest("Loan.CollectionBeforeOpening", $"The collection date is before the opening loan's entry date ({asOf:yyyy-MM-dd}).") with
+        {
+            Args = [asOf.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)],
+        };
+
+    /// <summary>R2-FIX-2 (F-3, D-7): a collection of a written-off loan is reversed only after the write-off itself.</summary>
+    public static readonly Error ReverseWriteOffFirst = Error.Conflict(
+        "Loan.ReverseWriteOffFirst", "The loan is written off; reverse the write-off first, then the collection.");
+
     public static readonly Error HasCollections = Error.Conflict(
         "Loan.HasCollections", "The loan has collections; reverse them before reversing the payout.");
 

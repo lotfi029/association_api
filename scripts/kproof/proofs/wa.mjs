@@ -8,7 +8,7 @@ import { financeFixture } from './finlib.mjs';
 export default async function wa(f) {
   const s = suite('wa');
   const { admin } = f.tokens;
-  const fin = await financeFixture(f, { scoped: true });
+  const fin = await financeFixture(f, { scoped: true, loans: true });
   const fm = fin.tokens.financemanager;
   const path = '/api/finance/lookups/employees';
 
@@ -23,11 +23,14 @@ export default async function wa(f) {
     log(`  search KPROOF -> ${found.length}; ids -> ${byIds.map((e) => `${e.employeeNumber} ${e.fullNameAr}`).join(', ')}`);
   });
 
-  await s.proof(2, 'G-A1 gate: the Kitchen-only accountant and the Accountant get 403 (they hold neither AssignAccess nor Accounts.Manage); Admin 200', async () => {
+  // R2-FIX-2 (F-1): the gate also admits Finance.Assets.Manage (the asset custodian picker), which both accountants hold;
+  // the loans officer holds none of the three.
+  await s.proof(2, 'G-A1 gate (R2-FIX-2 F-1): the Kitchen-only accountant and the Accountant 200 (Assets.Manage); the loans officer 403; Admin 200', async () => {
     for (const [who, token] of [['kitchenaccountant', fin.tokens.kitchenaccountant], ['accountant', fin.tokens.accountant]]) {
       const r = await request('GET', `${path}?search=KPROOF`, { token });
-      eq(r.status, 403, `${who} status`);
+      eq(r.status, 200, `${who} status`);
     }
+    eq((await request('GET', `${path}?search=KPROOF`, { token: fin.tokens.loansofficer })).status, 403, 'loansofficer status');
     const r = await request('GET', `${path}?search=KPROOF`, { token: admin });
     eq(r.status, 200, 'admin status');
   });

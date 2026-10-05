@@ -7,6 +7,7 @@
 #   2. every kproof.<role>@local logs in (200); GET /api/permissions/catalog = 184 (FIX-5 removed the 2 quote permissions; Finance F1 added 23)
 #   3. role-claim counts; \dt kit.* = 31 tables (FIX-5 dropped the 6 costing tables), inv.* = 28 (rev R16)
 #   4. scripts/cloud-fresh-check.sh (scratch database bring-up, then dropped)
+#   5. scripts/format-check.sh (the format gate on a CRLF copy of the tree, untracked files included)
 set -euo pipefail
 
 # shellcheck source=scripts/cloud-common.sh
@@ -67,6 +68,9 @@ log "fin tables = $fin OK"
 
 log "=== fresh-database bring-up"
 bash scripts/cloud-fresh-check.sh
+
+log "=== format (R2-FIX-2 E-4: dotnet format --verify-no-changes on a CRLF copy)"
+bash scripts/format-check.sh || die "format check failed - run 'dotnet format Ams.Modular.slnx' on a CRLF checkout"
 
 log "postgres server_version: $(psql_db "$PG_DB" -tAc 'SHOW server_version') ($(cat "$HOME/.ams-pg-mode" 2>/dev/null || echo unknown))"
 log "ALL CLOUD-0A CHECKS PASSED"

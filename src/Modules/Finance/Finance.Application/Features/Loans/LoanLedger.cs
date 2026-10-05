@@ -80,6 +80,12 @@ internal static class LoanLedger
                     return Result.Failure<LoanCollectionPlan?>(loan.Status == LoanStatus.Paid ? LoanErrors.Overpaid(0) : LoanErrors.NotActive);
                 }
 
+                // R2-FIX-2 (F-2): the create's before-opening rule, re-checked under the loan lock.
+                if (LoanCollectionRules.BeforeOpening(loan, doc.Date) is Error beforeOpening)
+                {
+                    return Result.Failure<LoanCollectionPlan?>(beforeOpening);
+                }
+
                 return PlanCollection(state, doc.Amount);
 
             case TransactionType.Reversal when original?.Type == TransactionType.Expense:
@@ -94,10 +100,14 @@ internal static class LoanLedger
                     : Result.Success<LoanCollectionPlan?>(null);
 
             case TransactionType.Reversal when original?.Type == TransactionType.Income:
-                // D-7: a collection of a written-off loan is reversed only after the write-off itself is reversed.
-                return loan.Status is LoanStatus.Active or LoanStatus.Paid
-                    ? Result.Success<LoanCollectionPlan?>(null)
-                    : Result.Failure<LoanCollectionPlan?>(LoanErrors.NotActive);
+                // D-7: a collection of a written-off loan is reversed only after the write-off itself is reversed
+                // (R2-FIX-2 F-3: its own code); any other non-active status keeps Loan.NotActive.
+                return loan.Status switch
+                {
+                    LoanStatus.Active or LoanStatus.Paid => Result.Success<LoanCollectionPlan?>(null),
+                    LoanStatus.WrittenOff => Result.Failure<LoanCollectionPlan?>(LoanErrors.ReverseWriteOffFirst),
+                    _ => Result.Failure<LoanCollectionPlan?>(LoanErrors.NotActive),
+                };
 
             default:
                 return Result.Failure<LoanCollectionPlan?>(LoanErrors.NotCollection);

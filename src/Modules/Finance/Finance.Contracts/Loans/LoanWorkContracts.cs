@@ -61,8 +61,8 @@ public sealed record LoanPendingCount(int Count);
 /// <summary>
 /// One loan collection (an Income with a LoanId), as the sheet's «التحصيلات» register lists it. <see cref="InstallmentNo"/>
 /// is the first installment its LIVE allocations cover (null when it has none - pending, rejected, cancelled, reversed);
-/// <see cref="ScheduledInstallment"/> the loan's installment; <see cref="Check"/> <c>Match</c> or
-/// <c>DiffersFromInstallment</c> (the collection was saved with «المبلغ يختلف عن القسط»); <see cref="Status"/> the document
+/// <see cref="ScheduledInstallment"/> the loan's installment; <see cref="Check"/> <c>Ok</c> or <c>AmountDiffers</c> - the
+/// preview's codes (R2-FIX-2 F-5); <c>AmountDiffers</c> = saved with «المبلغ يختلف عن القسط»; <see cref="Status"/> the document
 /// status (Draft / PendingApproval / Approved / Rejected / Cancelled); <see cref="Reversed"/> when an approved reversal undid it.
 /// </summary>
 public sealed record LoanCollectionRow(
