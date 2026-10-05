@@ -19,8 +19,9 @@ internal sealed record LoanFigures(
     int RequiredThisMonth, decimal AmountThisMonth, decimal PaidThisMonth, DateOnly? FirstUnpaid, DateOnly LastInstallmentDate,
     LoanDisplayStatus DisplayStatus);
 
-/// <summary>One installment a collection would touch, oldest first.</summary>
-internal sealed record CoverageLine(int SeqNo, decimal Applied, bool Completes);
+/// <summary>One installment a collection would touch, oldest first. <see cref="PaidBefore"/> (R2-FIX-1, I-5) is what the
+/// installment already had before this collection.</summary>
+internal sealed record CoverageLine(int SeqNo, decimal Applied, bool Completes, decimal PaidBefore);
 
 internal sealed record CoverageResult(IReadOnlyList<CoverageLine> Lines, int InstallmentsLeftAfter, decimal RemainingAfter, decimal Unapplied);
 
@@ -158,7 +159,7 @@ internal static class LoanMath
             decimal applied = Math.Min(open, left);
             left -= applied;
             bool completes = applied == open;
-            lines.Add(new CoverageLine(row.SeqNo, applied, completes));
+            lines.Add(new CoverageLine(row.SeqNo, applied, completes, row.PaidAmount));
             if (!completes)
             {
                 openAfter++;
@@ -168,7 +169,8 @@ internal static class LoanMath
         return new CoverageResult(lines, openAfter, Math.Max(0m, remainingBefore - (amount - left)), left);
     }
 
-    /// <summary>The Arabic coverage sentence of SR-5.11, e.g. «يغطي القسط 5 كاملًا و 300 من القسط 6».</summary>
+    /// <summary>The Arabic coverage sentence of SR-5.11, e.g. «يغطي القسط 5 كاملًا و 300 من القسط 6». R2-FIX-1 (I-5): a
+    /// line that completes an installment already partly paid reads «باقي القسط 5 (600)», never «كاملًا».</summary>
     public static string CoverageSentence(IReadOnlyList<CoverageLine> lines)
     {
         if (lines.Count == 0)
@@ -176,9 +178,13 @@ internal static class LoanMath
             return "لا يغطي أي قسط";
         }
 
-        IEnumerable<string> parts = lines.Select(l => l.Completes
-            ? $"القسط {l.SeqNo} كاملًا"
-            : $"{l.Applied.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} من القسط {l.SeqNo}");
+        static string Money(decimal value) => value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+        IEnumerable<string> parts = lines.Select(l => l switch
+        {
+            { Completes: true, PaidBefore: > 0 } => $"باقي القسط {l.SeqNo} ({Money(l.Applied)})",
+            { Completes: true } => $"القسط {l.SeqNo} كاملًا",
+            _ => $"{Money(l.Applied)} من القسط {l.SeqNo}",
+        });
         return "يغطي " + string.Join(" و ", parts);
     }
 }

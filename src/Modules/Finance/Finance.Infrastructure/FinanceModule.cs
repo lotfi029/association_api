@@ -46,5 +46,6 @@ internal sealed class FinanceModule : IModule
     {
         FinanceDbContext db = services.GetRequiredService<FinanceDbContext>();
         await FinanceSeeder.SeedAsync(db, ct);
+        await LoanRepackSeeder.SeedAsync(db, services.GetService<TimeProvider>() ?? TimeProvider.System, ct);
     }
 }

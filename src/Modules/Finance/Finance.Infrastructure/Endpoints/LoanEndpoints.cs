@@ -15,7 +15,8 @@ using SharedKernel;
 namespace Finance.Infrastructure.Endpoints;
 
 /// <summary>Rev. 2 L3+: the loan lifecycle under <c>/api/finance/loans</c>. Register, edit, cancel and the payout request
-/// need <c>Finance.Loans.Manage</c>; the concurrent-loan approval <c>Finance.Loans.Approve</c>. Fund scope (404) and the
+/// need <c>Finance.Loans.Manage</c>; the concurrent-loan approval <c>Finance.Loans.Approve</c>; the opening loans (R2-FIX-1)
+/// <c>Finance.Loans.Setup</c>; the pending work any of Loans.Approve / Transactions.Approve / Entries.Approve. Fund scope (404) and the
 /// loan's state (409) are the handlers' job.</summary>
 internal sealed class LoanEndpoints : IEndpoint
 {
@@ -44,6 +45,38 @@ internal sealed class LoanEndpoints : IEndpoint
             (await handler.HandleAsync(new RequestLoanPayoutCommand(id, request.AccountId, request.Date, request.Method, request.Reference), ct))
                 .Match(r => Results.Created($"/api/finance/transactions/{r.TransactionId}", r), r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Loans.Manage);
+
+        // ---------------- R2-FIX-1 (I-1): opening loans «قرض قائم» (Loans.Setup) ----------------
+        loans.MapPost("/opening", async (RegisterOpeningLoanCommand command, ICommandHandler<RegisterOpeningLoanCommand, Guid> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(command, ct)).Match(id => Results.Created($"/api/finance/loans/{id}", new { id }), r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Loans.Setup);
+
+        loans.MapPut("/{id:guid}/opening", async (Guid id, OpeningRequest request, ICommandHandler<UpdateOpeningLoanCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new UpdateOpeningLoanCommand(
+                id, request.ProjectId, request.RegistrationDate, request.ExecutionDateOverride, request.Guarantor, request.Notes,
+                request.CollectedToDate, request.AsOfDate), ct)).Match(Results.NoContent, r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Loans.Setup);
+
+        // ---------------- R2-FIX-1 (A-2, A-3): «تنتظر اعتمادك» and «التحصيلات» ----------------
+        string[] approvers = [FinancePermissions.Loans.Approve, FinancePermissions.Transactions.Approve, FinancePermissions.Entries.Approve];
+        loans.MapGet("/pending", async (IQueryHandler<GetLoanPendingWorkQuery, LoanPendingWork> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetLoanPendingWorkQuery(), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequireAnyPermission(approvers);
+
+        loans.MapGet("/pending/count", async (IQueryHandler<GetLoanPendingWorkQuery, LoanPendingWork> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetLoanPendingWorkQuery(), ct)).Match(w => Results.Ok(new LoanPendingCount(w.Count)), r => r.ToProblem()))
+            .RequireAnyPermission(approvers);
+
+        loans.MapGet("/collections", async (HttpContext http, IQueryHandler<GetLoanCollectionsQuery, LoanCollectionPage> handler, CancellationToken ct,
+                DateOnly? from = null, DateOnly? to = null, string? status = null, bool? needsReview = null, Guid? centerId = null, Guid? villageId = null,
+                string? search = null, int page = 1, int pageSize = 50) =>
+            (await handler.HandleAsync(new GetLoanCollectionsQuery(from, to, status, needsReview, centerId, villageId, search, page, pageSize), ct))
+                .Match(p =>
+                {
+                    http.Response.Headers["X-Total-Count"] = p.TotalCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    return Results.Ok(p);
+                }, r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Loans.View);
 
         // ---------------- L4: reads, collections, contacts, dashboard, fund summary ----------------
         loans.MapGet("/", async (HttpContext http, ICurrentUser user, IQueryHandler<GetLoansQuery, IReadOnlyList<LoanListItem>> handler, CancellationToken ct,
@@ -102,6 +135,10 @@ internal sealed class LoanEndpoints : IEndpoint
     private sealed record LoanRequest(Guid ProjectId, DateOnly RegistrationDate, DateOnly? ExecutionDateOverride, GuarantorInput? Guarantor, string? Notes);
 
     private sealed record ReasonRequest(string Reason);
+
+    private sealed record OpeningRequest(
+        Guid ProjectId, DateOnly RegistrationDate, DateOnly? ExecutionDateOverride, GuarantorInput? Guarantor, string? Notes,
+        decimal CollectedToDate, DateOnly AsOfDate);
 
     private sealed record PayoutRequest(Guid AccountId, DateOnly? Date, string? Method, string? Reference);
 }

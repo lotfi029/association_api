@@ -3544,6 +3544,8 @@ conservative option (reject rather than allow; never lose money data). Each such
   - Handler-class pragmas: **0/8**.
   - Non-handler-helper list (closed, named): `MoneyLedgerEngine`, two per-method pragmas (`LockAccountsAsync`,
     `PostAsync`). Every caller has already checked the fund scope of the document or account it posts.
+  - R2-FIX-1: + `LoanRepackSeeder.SeedAsync` (one per-method pragma; system-authored startup repair of pre-fix re-pack
+    holes, no caller to scope - the `FinanceSeeder` shape).
 - **Wider than the plan, deliberately:**
   - A fund with active accounts cannot be deactivated (`Finance.FundNotEmpty`).
   - An account's fund is locked by any ledger row, document or reconciliation (`Finance.AccountFundLocked`).
@@ -3973,7 +3975,7 @@ Run on branch `finance-fix1`, one commit. Full proofs are in PROGRESS `## FINANC
 
 The checker ranks payroll 0, document 1, sponsorship 2, entry 3, loan 4 and accounts 5. Every Finance handler must take its locks in rising rank. `TransactionApproval.cs` must keep exactly the text order document → sponsorship → loan → entry → accounts. `--finance-root=<dir>` runs it on a copy (the positive control in `fin10` 0).
 
-**`LoanLedger` is the one place for loan money:** `LockAsync`, `CheckApproval`, `PlanCollection`, `ApplyPayout`, `ApplyCollection`, `Unallocate`, `CancelPayout`, `ReturnPayoutAsync`. Never change `PaidAmount`, `CollectedAmount` or `LoanAllocations` anywhere else. `fin_loan_check.sql` (0 rows) guards it.
+**`LoanLedger` is the one place for loan money:** `LockAsync`, `CheckApproval`, `PlanCollection`, `ApplyPayout`, `ApplyCollection`, `UnallocateAsync` (+ the re-pack), `CancelPayout`, `ReturnPayoutAsync`, and since R2-FIX-1 `LayOpening`, `OpeningLockedAsync`, `ClearOpeningAsync`. Never change `PaidAmount`, `CollectedAmount` or `LoanAllocations` anywhere else (the one other writer is `LoanRepackSeeder`, through the same `LoanRepack` rule). `fin_loan_check.sql` (0 rows) guards it.
 
 ### Finance rev. 2 corrections (L1-L8)
 
@@ -4004,7 +4006,27 @@ The checker ranks payroll 0, document 1, sponsorship 2, entry 3, loan 4 and acco
 - **Position report** (`GET /api/finance/reports/position?asOf`, D-15): cash, loans, asset book value, owed to us and we owe, all as of the date, each counted until its own reversal's date. Today's figures equal the live columns (`Balance`, `NetDue − Collected − WrittenOff`, book value, `OpenAmount`) — fin14 10 proves it against psql.
 - **Accepted risk (R10):** AnyFund expense categories still fit the loan fund (A2), so an ordinary expense can be paid from it. The loan fund summary shows such expenses on their own line, «مصروفات أخرى من صندوق القرض». Not prevented; recorded.
 - **L0 correction:** the L0 table said `docs/FINANCE-TABLES.md` and `docs/FINANCE-ERD.md` were absent. They existed (v1, F9). L8 appended the rev. 2 cards (sections E-I) and ERD §7 (generated from `pg_catalog`) instead of creating new files.
-- **Proof runners:** fin10 (setup + lifecycle), fin11 (collections, the §3.2 table, R4, R9), fin12 (entries, write-off), fin13 (assets), fin14 (payroll + position). Each tags its data. Payroll takes a free (year, month) slot in 2090-2099. The v1 re-run is fin1-fin9 + rv5 + csv1.
+- **Proof runners:** fin10 (setup + lifecycle), fin11 (collections, the §3.2 table, R4, R9), fin12 (entries, write-off), fin13 (assets), fin14 (payroll + position), fin15 (R2-FIX-1). Each tags its data. Payroll takes a free (year, month) slot in 2090-2099. The v1 re-run is fin1-fin9 + rv5 + csv1.
+
+### Finance R2-FIX-1 (opening loans, re-pack, entry places, web reads)
+
+Branch `finance-r2-fix1` (from `finance-r2`), one commit, migration `FinanceR2b` (3 columns + `OpeningAsOfDate` + 2 CHECKs, no table). Owner choices: I-1 = A (opening loans), G4 = the quick dialog (no batch endpoint).
+
+- **Opening loans «قرض قائم» (I-1, `POST /api/finance/loans/opening`, `PUT /loans/{id}/opening`, Loans.Setup).** A loan that existed before go-live is entered once with `collectedToDate` (0 ≤ x < NetDue, 400 `Loan.OpeningAmountInvalid`) and `asOfDate` (≤ today, ≥ the execution date, 400 `Loan.OpeningDateInvalid`):
+  - `IsOpeningBalance`, `OpeningAsOfDate` (CHECK: set together); created **Active**, no payout document, no `MoneyLedger` row;
+  - the schedule from the execution date, the collected-so-far laid oldest first as **opening allocations** (`TransactionId` null, `IsOpening`; CHECK `"IsOpening" = ("TransactionId" IS NULL)`);
+  - concurrent (D-R2-6) → AwaitingApproval with the schedule already laid; `POST /loans/{id}/approve` moves it **straight to Active**; `POST /loans/{id}/cancel` is its rejection (B1);
+  - edit and cancel only while no document touches it - any non-opening allocation row, a not rejected/cancelled Income, or an E5 Draft/Pending/Approved → 409 `Loan.OpeningLocked` (read after the loan lock, B5);
+  - from then on its collections, write-off and reversals are ordinary documents.
+- **BR-007 exception, recorded:** `LoanLedger.ClearOpeningAsync` hard-deletes an opening loan's installments and opening allocations on its cancel / before an edit's re-lay (nothing but the opening figures ever touched them; the loan row, its cancel reason and the audit log keep the history) - the `CancelPayout` shape.
+- **Re-pack (I-2):** after a collection reversal's un-allocation, `LoanRepack` re-lays the live allocations oldest first - opening first, then each collection by `ApprovedAtUtc`, `Number`. **Re-pack = reverse + re-insert, marked with the reversal that caused it** (`ReversedByTransactionId` = that collection reversal, opening rows included); an unchanged layout (the newest collection reversed) writes nothing. Installments are always a filled prefix (`fin_loan_check.sql` «prefix»). `LoanRepackSeeder` repairs a pre-fix hole once at startup with the same rule, marked with the loan's latest approved collection reversal (a correction, not a deletion).
+- **Every `LoanAllocations` reader uses live rows** (`NOT IsReversed`) - the statement's `installmentNo`, A-3, `LoanBalances.OpeningAsync`, `LockAsync`, the loan check; the two exceptions read all rows on purpose (`OpeningLockedAsync`: any document row ever; `ClearOpeningAsync`: the rows it removes).
+- **Outstanding (B2/B3):** `LoanBalances.OutstandingAsync` = payouts at NetDue + the opening loans from their `OpeningAsOfDate` (NetDue − their opening allocations) − collections − write-offs, as of the date. The part from opening loans is shown on its own: `PositionFundRow.OpeningLoans` / `LoanFundSummary.OpeningLoans` «قروض قائمة عند البدء».
+- **Entry places (I-3):** E4/E6 refuse a user-chosen `Assets` or `Loans` place - 400 `Entry.SystemPlaceNotAllowed` «… استخدم «أصل — رصيد افتتاحي» أو «قرض قائم»» (the error carries one message per code, so a per-call key on `Entry.InvalidPlaces` was not possible). `Loans` stays only the system from-place of the loan write-off.
+- **A payout reversal waits for pending collections (I-4):** 409 `Loan.HasPendingCollections` at reverse-create (`ReversalRules`) and at its approval (`CheckApproval`, count read after the loan lock).
+- **Coverage wording (I-5):** `CoverageLine.PaidBefore`; a line completing an installment already partly paid reads «باقي القسط 5 (600)», a partial one «600 من القسط 5», a full fresh one «القسط 5 كاملًا».
+- **Web reads:** A-1 loan/settlement/payroll links on `TransactionSummary`/`TransactionDetail` (one set query, none when the page has no loan); A-2 `GET /loans/pending` (+ `/count`), sections by permission, own items shown with `canApprove` false; A-3 `GET /loans/collections`; A-4 `GET /assets/purchase-candidates`; A-5 `GET /payroll/{id}/accounts` (available = balance − `PendingOutflowAsync`).
+- **AMS0002 pragma, listed:** `LoanRepackSeeder.SeedAsync` (system-authored startup repair across every fund, the `FinanceSeeder` shape).
 
 ## Commands
 

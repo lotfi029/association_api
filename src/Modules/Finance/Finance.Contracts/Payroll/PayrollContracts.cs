@@ -46,3 +46,13 @@ public sealed record PayrollItem(
 public sealed record GetPayrollsQuery(int? Year) : IQuery<IReadOnlyList<PayrollItem>>;
 
 public sealed record GetPayrollQuery(Guid Id) : IQuery<PayrollItem>;
+
+/// <summary>R2-FIX-1 (A-5): an active account the posting step can pay a fund's net from. <see cref="Available"/> =
+/// <see cref="Balance"/> less the outflow of the account's pending documents (what the post re-checks).</summary>
+public sealed record PayrollAccountOption(Guid Id, string NameAr, string Type, decimal Balance, decimal Available);
+
+/// <summary>R2-FIX-1 (A-5): one fund of the sheet's lines (in the caller's scope), its net and its active accounts.</summary>
+public sealed record PayrollFundAccounts(Guid FundId, string FundNameAr, decimal Net, IReadOnlyList<PayrollAccountOption> Accounts);
+
+/// <summary><c>GET /api/finance/payroll/{id}/accounts</c> (Payroll.Post) - no <c>Accounts.View</c> needed.</summary>
+public sealed record GetPayrollAccountsQuery(Guid Id) : IQuery<IReadOnlyList<PayrollFundAccounts>>;

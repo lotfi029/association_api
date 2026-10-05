@@ -23,6 +23,11 @@ internal sealed class AssetEndpoints : IEndpoint
     {
         RouteGroupBuilder g = app.MapGroup("/api/finance/assets").WithTags("Finance.Assets");
 
+        g.MapGet("/purchase-candidates", async (IQueryHandler<GetAssetPurchaseCandidatesQuery, IReadOnlyList<AssetPurchaseCandidate>> handler, CancellationToken ct,
+                Guid? fundId = null) =>
+            (await handler.HandleAsync(new GetAssetPurchaseCandidatesQuery(fundId), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Assets.Manage);
+
         g.MapGet("/categories", async (IQueryHandler<GetAssetCategoriesQuery, IReadOnlyList<AssetCategoryItem>> handler, CancellationToken ct, bool includeInactive = false) =>
             (await handler.HandleAsync(new GetAssetCategoriesQuery(includeInactive), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Assets.View);

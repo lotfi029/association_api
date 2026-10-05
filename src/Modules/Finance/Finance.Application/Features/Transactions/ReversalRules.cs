@@ -14,6 +14,7 @@ namespace Finance.Application.Features.Transactions;
 /// are early answers, not the guarantee):
 /// <list type="bullet">
 /// <item>D-8: a loan payout with live collections - 409 <c>Loan.HasCollections</c> (reverse the collections first);</item>
+/// <item>R2-FIX-1 (I-4): a loan payout with pending collections - 409 <c>Loan.HasPendingCollections</c>;</item>
 /// <item>D-7: a collection of a written-off loan - 409 <c>Loan.NotActive</c> (reverse the write-off first).</item>
 /// </list>
 /// </summary>
@@ -40,6 +41,12 @@ internal static class ReversalRules
             if (original.Type == TransactionType.Expense && loan.CollectedAmount > 0)
             {
                 return Result.Failure(LoanErrors.HasCollections);
+            }
+
+            // R2-FIX-1 (I-4): a pending collection would be stranded on a Cancelled loan - cancel or approve it first.
+            if (original.Type == TransactionType.Expense && await Loans.LoanLedger.PendingCollectionsAsync(db, fundContext, loanId, null, ct) > 0)
+            {
+                return Result.Failure(LoanErrors.HasPendingCollections);
             }
 
             if (original.Type == TransactionType.Income && loan.Status == LoanStatus.WrittenOff)

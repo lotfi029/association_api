@@ -1,4 +1,5 @@
 using Finance.Contracts;
+using Finance.Domain.Entries;
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
 using Finance.Domain.Loans;
@@ -61,7 +62,9 @@ internal static class LoanLedger
     /// The approval checks of a loan document, before anything is posted (§3.1-3.2). <paramref name="doc"/> is the
     /// document being approved; <paramref name="original"/> the one it reverses, if any. A collection gets its plan.
     /// </summary>
-    public static Result<LoanCollectionPlan?> CheckApproval(LoanState state, FinancialTransaction doc, FinancialTransaction? original)
+    /// <para>R2-FIX-1 (I-4): <paramref name="pendingCollections"/> is Σ the loan's PendingApproval collections, read after
+    /// the lock; a payout reversal is refused while it is above 0 (409 <c>Loan.HasPendingCollections</c>).</para>
+    public static Result<LoanCollectionPlan?> CheckApproval(LoanState state, FinancialTransaction doc, FinancialTransaction? original, decimal pendingCollections = 0)
     {
         Loan loan = state.Loan;
         switch (doc.Type)
@@ -81,8 +84,13 @@ internal static class LoanLedger
 
             case TransactionType.Reversal when original?.Type == TransactionType.Expense:
                 // §3.1: a payout reversal needs no live collection (reverse them first); the reversal stays Pending.
-                return state.Live.Count > 0 || loan.CollectedAmount > 0 || loan.Status is not (LoanStatus.Active or LoanStatus.Paid)
-                    ? Result.Failure<LoanCollectionPlan?>(LoanErrors.HasCollections)
+                if (state.Live.Count > 0 || loan.CollectedAmount > 0 || loan.Status is not (LoanStatus.Active or LoanStatus.Paid))
+                {
+                    return Result.Failure<LoanCollectionPlan?>(LoanErrors.HasCollections);
+                }
+
+                return pendingCollections > 0
+                    ? Result.Failure<LoanCollectionPlan?>(LoanErrors.HasPendingCollections)
                     : Result.Success<LoanCollectionPlan?>(null);
 
             case TransactionType.Reversal when original?.Type == TransactionType.Income:
@@ -129,6 +137,12 @@ internal static class LoanLedger
     /// <summary>The payout was approved: the schedule follows the execution date (D-R2-12), the loan becomes Active.</summary>
     public static void ApplyPayout(FinanceDbContext db, LoanState state)
     {
+        AddSchedule(db, state);
+        state.Loan.PayoutApproved();
+    }
+
+    private static void AddSchedule(FinanceDbContext db, LoanState state)
+    {
         Loan loan = state.Loan;
         foreach ((int seqNo, DateOnly dueDate, decimal amount) in LoanScheduleBuilder.Build(
                      loan.ExecutionDate, loan.InstallmentCount, loan.InstallmentAmount, loan.LastInstallmentAmount))
@@ -137,8 +151,57 @@ internal static class LoanLedger
             db.Add(installment);
             state.Installments.Add(installment);
         }
+    }
 
-        loan.PayoutApproved();
+    /// <summary>
+    /// R2-FIX-1 (I-1): an opening loan's schedule (from its execution date, like a payout's) and its collected-so-far laid
+    /// oldest first (DueDate, SeqNo) as opening allocations - no document, no money moved. The loan already carries the
+    /// collected amount (<see cref="Loan.SetOpening"/>), so the loan check's "collected = Σ live allocations" holds.
+    /// </summary>
+    public static void LayOpening(FinanceDbContext db, LoanState state, DateTime nowUtc)
+    {
+        AddSchedule(db, state);
+        decimal left = state.Loan.CollectedAmount;
+        foreach (LoanInstallment installment in state.Installments.OrderBy(i => i.DueDate).ThenBy(i => i.SeqNo))
+        {
+            if (left <= 0)
+            {
+                break;
+            }
+
+            decimal applied = Math.Min(installment.Amount, left);
+            installment.SetPaid(applied);
+            var allocation = LoanAllocation.Opening(state.Loan.Id, installment.Id, applied, nowUtc);
+            db.Add(allocation);
+            state.Live.Add(allocation);
+            left -= applied;
+        }
+    }
+
+    /// <summary>
+    /// R2-FIX-1 (I-1, B5): an opening loan's figures are locked once a document touches it - a collection in any live state
+    /// (Draft, PendingApproval, Approved, reversed or not: any non-opening allocation row, live or reversed, or a
+    /// not-rejected/cancelled Income) or a write-off (E5) Draft, Pending or Approved. Read after <see cref="LockAsync"/>.
+    /// </summary>
+    public static async Task<bool> OpeningLockedAsync(FinanceDbContext db, IFundContext fundContext, Guid loanId, CancellationToken ct) =>
+        await db.LoanAllocations.AsNoTracking().ApplyFundScope(db, fundContext).AnyAsync(a => a.LoanId == loanId && !a.IsOpening, ct)
+        || await db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext).AnyAsync(t => t.LoanId == loanId && t.Type == TransactionType.Income
+            && t.Status != TransactionStatus.Rejected && t.Status != TransactionStatus.Cancelled, ct)
+        || await db.SimpleEntries.AsNoTracking().ApplyFundScope(fundContext).AnyAsync(e => e.LoanId == loanId && e.Template == EntryTemplate.Forgive && e.ReversalOfId == null
+            && (e.Status == EntryStatus.Draft || e.Status == EntryStatus.Pending || e.Status == EntryStatus.Approved), ct);
+
+    /// <summary>
+    /// R2-FIX-1 (I-1): removes an opening loan's schedule and opening allocations (before a re-lay on edit, or on cancel).
+    /// A recorded BR-007 exception like <see cref="CancelPayout"/>: no money and no document ever touched these rows
+    /// (<see cref="OpeningLockedAsync"/> is false); the loan row, its audit log and its cancel reason keep the history.
+    /// </summary>
+    public static async Task ClearOpeningAsync(FinanceDbContext db, IFundContext fundContext, LoanState state, CancellationToken ct)
+    {
+        List<LoanAllocation> all = await db.LoanAllocations.ApplyFundScope(db, fundContext).Where(a => a.LoanId == state.Loan.Id).ToListAsync(ct);
+        db.RemoveRange(all);
+        db.RemoveRange(state.Installments);
+        state.Live.Clear();
+        state.Installments.Clear();
     }
 
     public static void ApplyCollection(FinanceDbContext db, LoanState state, Guid transactionId, LoanCollectionPlan plan, DateTime nowUtc)
@@ -156,8 +219,15 @@ internal static class LoanLedger
     }
 
     /// <summary>A collection's reversal was approved: its allocations stop counting, the installments and the collected
-    /// total go back down, Paid → Active.</summary>
-    public static void Unallocate(LoanState state, Guid collectionId, Guid reversalId, DateTime nowUtc)
+    /// total go back down, Paid → Active - then the remaining live allocations are re-packed (R2-FIX-1, I-2).</summary>
+    public static async Task UnallocateAsync(
+        FinanceDbContext db, IFundContext fundContext, LoanState state, Guid collectionId, Guid reversalId, DateTime nowUtc, CancellationToken ct)
+    {
+        Unallocate(state, collectionId, reversalId, nowUtc);
+        await RepackAsync(db, fundContext, state, reversalId, nowUtc, ct);
+    }
+
+    private static void Unallocate(LoanState state, Guid collectionId, Guid reversalId, DateTime nowUtc)
     {
         decimal total = 0;
         foreach (LoanAllocation allocation in state.Live.Where(a => a.TransactionId == collectionId).ToList())
@@ -172,6 +242,30 @@ internal static class LoanLedger
         if (total > 0)
         {
             state.Loan.RemoveCollected(total);
+        }
+    }
+
+    /// <summary>R2-FIX-1 (I-2): after an un-allocation the installments are a filled prefix again - <see cref="LoanRepack"/>
+    /// with the collection reversal as the cause. The approval times of the live collections are read here (the loan and
+    /// its installments are already locked).</summary>
+    private static async Task RepackAsync(FinanceDbContext db, IFundContext fundContext, LoanState state, Guid reversalId, DateTime nowUtc, CancellationToken ct)
+    {
+        Guid[] documents = [.. state.Live.Where(a => a.TransactionId is not null).Select(a => a.TransactionId!.Value).Distinct()];
+        var order = (await db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext)
+                .Where(t => documents.Contains(t.Id))
+                .Select(t => new { t.Id, t.ApprovedAtUtc, t.Number }).ToListAsync(ct))
+            .ToDictionary(t => t.Id, t => (t.ApprovedAtUtc, t.Number));
+        IReadOnlyList<LoanAllocation>? relaid = LoanRepack.Apply(state.Installments, state.Live, order, reversalId, nowUtc);
+        if (relaid is null)
+        {
+            return;
+        }
+
+        state.Live.Clear();
+        foreach (LoanAllocation allocation in relaid)
+        {
+            db.Add(allocation);
+            state.Live.Add(allocation);
         }
     }
 

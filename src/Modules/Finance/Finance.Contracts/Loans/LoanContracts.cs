@@ -19,6 +19,26 @@ public sealed record RegisterLoanCommand(
     Guid? BorrowerId, NewBorrowerInput? NewBorrower, Guid ProductId, Guid ProjectId, DateOnly RegistrationDate,
     DateOnly? ExecutionDateOverride, GuarantorInput? Guarantor, string? Notes) : ICommand<Guid>;
 
+/// <summary>
+/// R2-FIX-1 (I-1) «قرض قائم» (Loans.Setup): an existing loan entered once at go-live - the <see cref="RegisterLoanCommand"/>
+/// fields plus <see cref="CollectedToDate"/> (0 ≤ collected &lt; NetDue) and <see cref="AsOfDate"/> (the date that figure is
+/// true at: not in the future, not before the execution date). Created Active with no payout document (AwaitingApproval
+/// when concurrent, D-R2-6, approved straight to Active).
+/// </summary>
+public sealed record RegisterOpeningLoanCommand(
+    Guid? BorrowerId, NewBorrowerInput? NewBorrower, Guid ProductId, Guid ProjectId, DateOnly RegistrationDate,
+    DateOnly? ExecutionDateOverride, GuarantorInput? Guarantor, string? Notes, decimal CollectedToDate, DateOnly AsOfDate) : ICommand<Guid>
+{
+    public RegisterLoanCommand ToRegister() =>
+        new(BorrowerId, NewBorrower, ProductId, ProjectId, RegistrationDate, ExecutionDateOverride, Guarantor, Notes);
+}
+
+/// <summary>R2-FIX-1 (I-1): an opening loan's figures, while no document collection or write-off touches it (409
+/// <c>Loan.OpeningLocked</c>). The borrower and the product never change.</summary>
+public sealed record UpdateOpeningLoanCommand(
+    Guid Id, Guid ProjectId, DateOnly RegistrationDate, DateOnly? ExecutionDateOverride, GuarantorInput? Guarantor, string? Notes,
+    decimal CollectedToDate, DateOnly AsOfDate) : ICommand;
+
 /// <summary>Draft or AwaitingApproval only. The product never changes (cancel and re-register).</summary>
 public sealed record UpdateLoanCommand(
     Guid Id, Guid ProjectId, DateOnly RegistrationDate, DateOnly? ExecutionDateOverride, GuarantorInput? Guarantor, string? Notes) : ICommand;

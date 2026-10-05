@@ -103,6 +103,7 @@ internal sealed class LoanConfiguration : IEntityTypeConfiguration<Loan>
             t.HasCheckConstraint("CK_Loans_Status", "\"Status\" BETWEEN 1 AND 7");
             t.HasCheckConstraint("CK_Loans_GuarantorNationalId", "\"GuarantorNationalId\" IS NULL OR \"GuarantorNationalId\" ~ '^[0-9]{14}$'");
             t.HasCheckConstraint("CK_Loans_Terms", "\"Amount\" > 0 AND \"NetDue\" > 0 AND \"DiscountRate\" BETWEEN 0 AND 1");
+            t.HasCheckConstraint("CK_Loans_OpeningAsOf", "\"IsOpeningBalance\" = (\"OpeningAsOfDate\" IS NOT NULL)");
         });
         builder.ConfigureEntityConventions();
         builder.Ignore(l => l.Remaining);
@@ -162,10 +163,14 @@ internal sealed class LoanAllocationConfiguration : IEntityTypeConfiguration<Loa
 {
     public void Configure(EntityTypeBuilder<LoanAllocation> builder)
     {
-        builder.ToTable("LoanAllocations", t => t.HasCheckConstraint("CK_LoanAllocations_Amount", "\"Amount\" > 0"));
+        builder.ToTable("LoanAllocations", t =>
+        {
+            t.HasCheckConstraint("CK_LoanAllocations_Amount", "\"Amount\" > 0");
+            t.HasCheckConstraint("CK_LoanAllocations_Opening", "\"IsOpening\" = (\"TransactionId\" IS NULL)");
+        });
         builder.ConfigureEntityConventions();
         builder.Property(a => a.Amount).HasPrecision(18, 2);
-        builder.HasOne<FinancialTransaction>().WithMany().HasForeignKey(a => a.TransactionId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<FinancialTransaction>().WithMany().HasForeignKey(a => a.TransactionId).IsRequired(false).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Loan>().WithMany().HasForeignKey(a => a.LoanId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<LoanInstallment>().WithMany().HasForeignKey(a => a.InstallmentId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<FinancialTransaction>().WithMany().HasForeignKey(a => a.ReversedByTransactionId).OnDelete(DeleteBehavior.Restrict);

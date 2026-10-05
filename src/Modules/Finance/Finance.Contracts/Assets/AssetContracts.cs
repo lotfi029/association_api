@@ -74,3 +74,12 @@ public sealed record DepreciationRunLine(Guid AssetId, string Number, string Nam
 public sealed record DepreciationRunResult(Guid? RunId, int Rows, decimal Total, IReadOnlyList<DepreciationRunLine> Assets);
 
 public sealed record UndoDepreciationCommand(int Year, int Month) : ICommand<int>;
+
+/// <summary>R2-FIX-1 (A-4): an approved, not reversed expense of an «شراء أصل» category (Kind AssetPurchase) in the caller's
+/// funds that no active asset is built on yet - the asset wizard's "from a purchase" source. <see cref="MeetsMinValue"/> is
+/// false below <c>Finance.Assets.MinValue</c> (creating the asset would answer 409 <c>Asset.BelowMinValue</c>).</summary>
+public sealed record AssetPurchaseCandidate(
+    Guid TransactionId, string Number, DateOnly Date, decimal Amount, Guid FundId, string FundNameAr, Guid? CategoryId, string? CategoryNameAr,
+    string? PayeeText, string? Notes, bool MeetsMinValue);
+
+public sealed record GetAssetPurchaseCandidatesQuery(Guid? FundId) : IQuery<IReadOnlyList<AssetPurchaseCandidate>>;

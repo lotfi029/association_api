@@ -81,4 +81,17 @@ internal static class LoanErrors
         "Loan.WriteOffStale", "The remaining balance changed since the write-off was requested; request it again.");
 
     public static readonly Error NotCollection = Error.Conflict("Loan.NotCollection", "The document is not a loan collection.");
+
+    /// <summary>R2-FIX-1 (I-1, B5): an opening loan's opening figures cannot be edited, nor the loan cancelled, once a
+    /// document collection or a write-off (Draft, Pending or Approved) exists.</summary>
+    public static readonly Error OpeningLocked = Error.Conflict(
+        "Loan.OpeningLocked", "The existing loan has collections or a write-off; its opening figures can no longer be changed or the loan cancelled.");
+
+    /// <summary>R2-FIX-1 (I-1): the collected-so-far is at least 0 and below the net due (an ended loan is not entered).</summary>
+    public static readonly Error OpeningAmountInvalid = Error.BadRequest(
+        "Loan.OpeningAmountInvalid", "The amount collected so far must be at least 0 and less than the net due.");
+
+    /// <summary>R2-FIX-1 (I-1): the as-of date is on or after the execution date.</summary>
+    public static readonly Error OpeningDateInvalid = Error.BadRequest(
+        "Loan.OpeningDateInvalid", "The as-of date must not be before the loan's execution date.");
 }

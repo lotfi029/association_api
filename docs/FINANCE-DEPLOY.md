@@ -11,6 +11,31 @@ publishes `VendorReceiptConfirmed`/`VendorReceiptCancelled` from receipt confirm
 search methods; `/api/suppliers/lookup` admits two Finance permissions. **No existing table is altered** - Inventory,
 Kitchen, Suppliers and Beneficiaries have no migration in this chain.
 
+## Rev. 2 + R2-FIX-1 (the `finance-r2` chain) - what changes in this runbook
+
+The sections below were written for the v1 chain (F0-F9). On top of it, rev. 2 (L1-L8) and R2-FIX-1 add:
+
+- **Migrations:** `FinanceR2` (rev. 2: loans, entries, assets, payroll) and `FinanceR2b` (R2-FIX-1: `Loans.IsOpeningBalance`,
+  `Loans.OpeningAsOfDate`, `LoanAllocations.TransactionId` nullable + `IsOpening`, CHECKs `CK_Loans_OpeningAsOf` and
+  `CK_LoanAllocations_Opening`; no table). Section 3's loop applies them like any other (one idempotent script per context).
+- **Counts after (replace section 4's v1 figures):** `fin` tables **30**, `fin` sequences **12**; catalog **200**; Admin 200,
+  FinanceManager **39**, Accountant **25**, LoansOfficer **3**, every non-Finance role unchanged (Cook 25, Employee 3, HR 27,
+  InventoryManager 78, KitchenManager 45, Manager 7, Storekeeper 39).
+- **Three money checks, not two** - all must return no rows: `fin_balance_check.sql`, `fin_sponsorship_check.sql` and
+  **`fin_loan_check.sql`** (installments = live allocations, collected = live allocations, the schedule, the payout, each
+  collection, and since R2-FIX-1 the filled-prefix «prefix» and «opening» invariants).
+- **Startup repair:** `LoanRepackSeeder` runs on every boot after the Finance seeder. On a database with no pre-fix re-pack
+  hole (production, a fresh database) it reads once and changes nothing.
+- **Existing loans at go-live are opening loans** (`POST /api/finance/loans/opening`, Loans.Setup): the borrower, product,
+  dates and the amount collected so far, as of a date - no payout or collection documents and no cash movement, because the
+  loan fund's opening balance already reflects them. Do not enter past loans as back-dated payouts and collections. E4 and E6
+  refuse the Assets and Loans places (`Entry.SystemPlaceNotAllowed`); opening assets are assets of source Opening.
+
+**Production starts from the migrations + the seeder only; no kproof data.** Never run `scripts/cloud-kproof-data.sh`,
+`scripts/cloud-seed-users.sh` or any `scripts/kproof/proofs/*.mjs` runner against production - they create `KPROOF-` users,
+funds, loans and documents. `scripts/kproof/sql/dev-r2-residue.sql` (read-only) lists the known rev. 2 test residue of a dev
+database and returns 0 rows on a clean one.
+
 ## 0. Requirements
 
 - **PostgreSQL 15 or later** (the Kitchen chain already needs it for `NULLS NOT DISTINCT`). Check: `SHOW server_version;`.

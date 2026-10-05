@@ -1426,6 +1426,18 @@
   <data name="Loan.WriteOffStale" xml:space="preserve">
     <value>تغير المتبقي على القرض منذ طلب الإعفاء — أعد الطلب.</value>
   </data>
+  <data name="Loan.OpeningLocked" xml:space="preserve">
+    <value>على القرض القائم تحصيلات أو إعفاء — لم يعد ممكنًا تعديل أرقامه الافتتاحية أو إلغاؤه.</value>
+  </data>
+  <data name="Loan.OpeningAmountInvalid" xml:space="preserve">
+    <value>المحصَّل حتى الآن يجب أن يكون صفرًا أو أكثر وأقل من صافي المستحق (القرض المنتهي لا يُدخل).</value>
+  </data>
+  <data name="Loan.OpeningDateInvalid" xml:space="preserve">
+    <value>تاريخ «حتى» لا يمكن أن يسبق تاريخ تنفيذ القرض.</value>
+  </data>
+  <data name="Entry.SystemPlaceNotAllowed" xml:space="preserve">
+    <value>لا يمكن اختيار «الأصول» أو «القروض» في التسوية — استخدم «أصل — رصيد افتتاحي» أو «قرض قائم».</value>
+  </data>
   <data name="Loan.NotCollection" xml:space="preserve">
     <value>المستند ليس تحصيل قرض.</value>
   </data>

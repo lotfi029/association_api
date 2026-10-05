@@ -56,6 +56,14 @@ internal sealed class Loan : Entity, IAuditable
     public string? Notes { get; private set; }
     public Guid CreatedBy { get; private set; }
 
+    /// <summary>R2-FIX-1 (I-1): a loan that existed before go-live, entered once with what was collected so far. It has no
+    /// payout document; its schedule and its opening allocations (no document) are laid at entry. <see cref="OpeningAsOfDate"/>
+    /// is the date the collected-so-far figure is true at - the as-of reads count the loan from that date (CHECK: set exactly
+    /// when <see cref="IsOpeningBalance"/>).</summary>
+    public bool IsOpeningBalance { get; private set; }
+
+    public DateOnly? OpeningAsOfDate { get; private set; }
+
     /// <summary>T of the sheet: what the borrower still owes (never negative).</summary>
     public decimal Remaining => Math.Max(0m, NetDue - CollectedAmount - WrittenOffAmount);
 
@@ -111,13 +119,63 @@ internal sealed class Loan : Entity, IAuditable
 
     public bool IsEditable => Status is LoanStatus.Draft or LoanStatus.AwaitingApproval;
 
-    /// <summary>D-R2-6: a concurrent loan approved by a manager - AwaitingApproval → Draft.</summary>
+    /// <summary>R2-FIX-1 (I-1): an existing loan entered at go-live - Active at once (AwaitingApproval when concurrent,
+    /// D-R2-6), with <paramref name="collectedToDate"/> already collected (0 ≤ collected &lt; NetDue: an ended loan is not
+    /// entered). The caller lays the schedule and the opening allocations (<c>LoanLedger.LayOpening</c>).</summary>
+    public static Loan RegisterOpening(
+        string number, Guid borrowerId, LoanProduct product, Guid projectId, Guid fundId, DateOnly registrationDate,
+        DateOnly? executionDateOverride, DateOnly executionDate, string? guarantorName, string? guarantorNationalId,
+        string? guarantorPhone, string? notes, bool isConcurrent, decimal collectedToDate, DateOnly asOfDate, Guid createdBy)
+    {
+        Loan loan = Register(
+            number, borrowerId, product, projectId, fundId, registrationDate, executionDateOverride, executionDate, guarantorName,
+            guarantorNationalId, guarantorPhone, notes, isConcurrent, createdBy);
+        loan.IsOpeningBalance = true;
+        loan.Status = isConcurrent ? LoanStatus.AwaitingApproval : LoanStatus.Active;
+        loan.SetOpening(collectedToDate, asOfDate);
+        return loan;
+    }
+
+    /// <summary>The opening figures of an opening loan (entry, or an edit before any document collection).</summary>
+    public void SetOpening(decimal collectedToDate, DateOnly asOfDate)
+    {
+        if (!IsOpeningBalance || Status is not (LoanStatus.Active or LoanStatus.AwaitingApproval))
+        {
+            throw new InvalidOperationException("Only an Active or AwaitingApproval opening loan has opening figures.");
+        }
+
+        if (collectedToDate < 0 || collectedToDate >= NetDue)
+        {
+            throw new ArgumentOutOfRangeException(nameof(collectedToDate), "The collected-so-far is between 0 and the net due (excluded).");
+        }
+
+        CollectedAmount = collectedToDate;
+        OpeningAsOfDate = asOfDate;
+    }
+
+    /// <summary>D-R2-6: a concurrent loan approved by a manager - AwaitingApproval → Draft (an opening loan, which has no
+    /// payout step, → Active).</summary>
     public void ApproveConcurrent(Guid approverId, DateTime nowUtc)
     {
         Expect(LoanStatus.AwaitingApproval);
         ConcurrentApprovedBy = approverId;
         ConcurrentApprovedAtUtc = nowUtc;
-        Status = LoanStatus.Draft;
+        Status = IsOpeningBalance ? LoanStatus.Active : LoanStatus.Draft;
+    }
+
+    /// <summary>R2-FIX-1 (I-1, B1): an opening loan with no document collection is cancelled (or, AwaitingApproval,
+    /// rejected) - its schedule and opening allocations are removed by the caller, nothing is collected any more.</summary>
+    public void CancelOpening(string reason)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        if (!IsOpeningBalance || Status is not (LoanStatus.Active or LoanStatus.AwaitingApproval))
+        {
+            throw new InvalidOperationException("Only an Active or AwaitingApproval opening loan can be cancelled this way.");
+        }
+
+        CollectedAmount = 0;
+        Status = LoanStatus.Cancelled;
+        CancelReason = reason;
     }
 
     /// <summary>The payout Expense was created: Draft → PayoutPending.</summary>
@@ -271,14 +329,18 @@ internal sealed class LoanInstallment : Entity, IAuditable
 
 /// <summary>Rev. 2 table 8 - the <c>SponsorshipAllocations</c> shape: the part of an approved collection (an Income
 /// <c>FinancialTransaction</c> with <c>LoanId</c>) applied to one installment, oldest first. A reversed collection marks
-/// its rows reversed (<see cref="ReversedByTransactionId"/> = the reversal).</summary>
+/// its rows reversed (<see cref="ReversedByTransactionId"/> = the reversal).
+/// <para>R2-FIX-1: an <see cref="IsOpening"/> row is the collected-so-far of an opening loan - no document
+/// (<see cref="TransactionId"/> null; CHECK <c>"IsOpening" = ("TransactionId" IS NULL)</c>). A re-pack (I-2) reverses the
+/// live rows with the collection reversal that caused it and inserts the new layout with the same source.</para></summary>
 internal sealed class LoanAllocation : Entity, IAuditable
 {
     private LoanAllocation()
     {
     }
 
-    public Guid TransactionId { get; private set; }
+    public Guid? TransactionId { get; private set; }
+    public bool IsOpening { get; private set; }
     public Guid LoanId { get; private set; }
     public Guid InstallmentId { get; private set; }
     public decimal Amount { get; private set; }
@@ -287,7 +349,18 @@ internal sealed class LoanAllocation : Entity, IAuditable
     public Guid? ReversedByTransactionId { get; private set; }
     public DateTime? ReversedAtUtc { get; private set; }
 
-    public static LoanAllocation Allocate(Guid transactionId, Guid loanId, Guid installmentId, decimal amount, DateTime nowUtc)
+    public static LoanAllocation Allocate(Guid transactionId, Guid loanId, Guid installmentId, decimal amount, DateTime nowUtc) =>
+        Create(transactionId, loanId, installmentId, amount, nowUtc);
+
+    /// <summary>R2-FIX-1 (I-1): part of an opening loan's collected-so-far - no document.</summary>
+    public static LoanAllocation Opening(Guid loanId, Guid installmentId, decimal amount, DateTime nowUtc) =>
+        Create(null, loanId, installmentId, amount, nowUtc);
+
+    /// <summary>R2-FIX-1 (I-2): the same source (document or opening) laid again on <paramref name="installmentId"/>.</summary>
+    public static LoanAllocation Relay(Guid? transactionId, Guid loanId, Guid installmentId, decimal amount, DateTime nowUtc) =>
+        Create(transactionId, loanId, installmentId, amount, nowUtc);
+
+    private static LoanAllocation Create(Guid? transactionId, Guid loanId, Guid installmentId, decimal amount, DateTime nowUtc)
     {
         if (amount <= 0)
         {
@@ -297,6 +370,7 @@ internal sealed class LoanAllocation : Entity, IAuditable
         return new LoanAllocation
         {
             TransactionId = transactionId,
+            IsOpening = transactionId is null,
             LoanId = loanId,
             InstallmentId = installmentId,
             Amount = amount,

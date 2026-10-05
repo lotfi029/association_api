@@ -24,7 +24,7 @@ public sealed record LoanListItem(
     decimal Amount, decimal DiscountRate, decimal DiscountAmount, decimal NetDue, int InstallmentCount, decimal InstallmentAmount,
     decimal LastInstallmentAmount, DateOnly RegistrationDate, DateOnly? ExecutionDateOverride, DateOnly ExecutionDate, string Status,
     bool IsConcurrent, decimal WrittenOffAmount, string? GuarantorName, string? GuarantorNationalId, string? GuarantorPhone,
-    Guid? PayoutTransactionId, LoanFiguresDto Figures);
+    Guid? PayoutTransactionId, LoanFiguresDto Figures, bool IsOpeningBalance = false, DateOnly? OpeningAsOfDate = null);
 
 /// <summary>
 /// SR-5.8 list. <see cref="Status"/> filters by the computed sheet status (applied after computing); <see cref="Lifecycle"/>
@@ -40,18 +40,24 @@ public sealed record GetLoansQuery(
 public sealed record LoanInstallmentItem(int SeqNo, DateOnly DueDate, decimal Amount, decimal PaidAmount, string State);
 
 /// <summary>SR-5.15's payments list: in collection order (<see cref="Index"/>), with the scheduled installment and the
-/// sheet's check (<c>Ok</c> «✔ سليم» or <c>AmountDiffers</c> «المبلغ يختلف عن القسط»).</summary>
+/// sheet's check (<c>Ok</c> «✔ سليم» or <c>AmountDiffers</c> «المبلغ يختلف عن القسط»). <see cref="InstallmentNo"/>
+/// (R2-FIX-1) is the first installment its LIVE allocations cover (after a re-pack, where it lies now); null when it has
+/// none (pending, reversed, rejected).</summary>
 public sealed record LoanPaymentItem(
     int Index, Guid TransactionId, string Number, DateOnly Date, decimal Amount, decimal Scheduled, string DocumentStatus,
-    bool Reversed, bool NeedsReview, string? Notes, string Check);
+    bool Reversed, bool NeedsReview, string? Notes, string Check, int? InstallmentNo = null);
 
 public sealed record LoanContactItem(
     Guid Id, string Reason, string Outcome, DateOnly? FollowUpOn, string? Note, Guid ContactedBy, string ContactedByName, DateTime ContactedAtUtc);
 
-/// <summary>SR-5.15 account statement / loan detail: the sheet row, the full schedule, the payments and the contacts.</summary>
+/// <summary>SR-5.15 account statement / loan detail: the sheet row, the full schedule, the payments and the contacts.
+/// R2-FIX-1 (I-1, S3): an opening loan carries <see cref="OpeningCollected"/> (Σ its live opening allocations) and
+/// <see cref="OpeningAsOfDate"/>, and the statement's first line <see cref="OpeningLine"/> «محصّل قبل البدء — 3600 حتى
+/// 2026-10-05»; 0 / null / null otherwise. Opening + the approved, not reversed payments = the collected total.</summary>
 public sealed record LoanDetail(
     LoanListItem Loan, string? PayoutNumber, string? CancelReason, string? Notes, IReadOnlyList<LoanInstallmentItem> Schedule,
-    IReadOnlyList<LoanPaymentItem> Payments, IReadOnlyList<LoanContactItem> Contacts);
+    IReadOnlyList<LoanPaymentItem> Payments, IReadOnlyList<LoanContactItem> Contacts,
+    decimal OpeningCollected = 0, DateOnly? OpeningAsOfDate = null, string? OpeningLine = null);
 
 public sealed record GetLoanQuery(Guid Id) : IQuery<LoanDetail>;
 
@@ -63,7 +69,8 @@ public sealed record GetBorrowerQuery(Guid Id) : IQuery<BorrowerDetail>;
 
 // ---------------- collections (§3.2) ----------------
 
-public sealed record CoverageLineItem(int SeqNo, decimal Applied, bool Completes);
+/// <summary>R2-FIX-1 (I-5): <see cref="PaidBefore"/> is what the installment already had before this collection.</summary>
+public sealed record CoverageLineItem(int SeqNo, decimal Applied, bool Completes, decimal PaidBefore = 0);
 
 /// <summary>
 /// The live preview of a collection (writes nothing): the scheduled installment and the next installment number (Q + 1),
@@ -128,10 +135,12 @@ public sealed record LoanDonorRow(Guid? SupplierId, string Name, decimal Amount,
 /// paid from the loan fund), transfers and adjustments, reversals, closing cash. Opening + every line = closing. Plus
 /// what is outstanding with borrowers, the grants (Σ discount of the loans paid out in the range), write-offs and the
 /// top donors. <see cref="AccountId"/> narrows the cash lines to one loan-fund account.
+/// R2-FIX-1 (B2) <see cref="OpeningLoans"/> «قروض قائمة عند البدء»: what the opening loans owed at go-live (an opening
+/// source of the fund, no cash out), as of <see cref="To"/>; it is part of <see cref="OutstandingWithBorrowers"/>.
 /// </summary>
 public sealed record LoanFundSummary(
     DateOnly From, DateOnly To, Guid? AccountId, decimal OpeningCash, decimal Donations, decimal Collections, decimal Payouts,
     decimal OtherIncome, decimal OtherExpenses, decimal TransfersAndAdjustments, decimal Reversals, decimal ClosingCash,
-    decimal OutstandingWithBorrowers, decimal Grants, decimal WriteOffs, IReadOnlyList<LoanDonorRow> Donors);
+    decimal OutstandingWithBorrowers, decimal Grants, decimal WriteOffs, IReadOnlyList<LoanDonorRow> Donors, decimal OpeningLoans = 0);
 
 public sealed record GetLoanFundSummaryQuery(DateOnly? From, DateOnly? To, Guid? AccountId) : IQuery<LoanFundSummary>;
