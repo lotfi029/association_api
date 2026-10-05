@@ -40,12 +40,12 @@ internal sealed class Fund : Entity, IAuditable
         return new Fund(code, nameAr, nameEn, FundKind.Other, isSystem: false, notes);
     }
 
-    /// <summary>Seeding only (<c>FinanceSeeder</c>): the General and Kitchen system funds.</summary>
+    /// <summary>Seeding only (<c>FinanceSeeder</c>): the General, Kitchen and (rev. 2) Loan system funds.</summary>
     public static Fund SeedSystem(FundKind kind, string code, string nameAr, string? nameEn)
     {
         if (kind == FundKind.Other)
         {
-            throw new ArgumentOutOfRangeException(nameof(kind), "Only the General and Kitchen funds are system funds.");
+            throw new ArgumentOutOfRangeException(nameof(kind), "Only the General, Kitchen and Loan funds are system funds.");
         }
 
         ArgumentException.ThrowIfNullOrWhiteSpace(code);

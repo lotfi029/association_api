@@ -18,9 +18,63 @@ namespace Hr.Infrastructure.Seeding;
 internal static class FinanceRoleSeeder
 {
     private const string SeedMarkerV1 = "Seed.FinanceRolesV1";
+    private const string SeedMarkerV2 = "Seed.FinanceRolesV2";
     private const string MarkerCategory = "Seed";
 
     public static async Task SeedAsync(
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, CancellationToken ct)
+    {
+        await SeedV1Async(db, roleManager, registry, timeProvider, ct);
+        await SeedV2Async(db, roleManager, registry, timeProvider, ct);
+    }
+
+    /// <summary>
+    /// Rev. 2 (D-R2-17), marker <c>Seed.FinanceRolesV2</c>, once: FinanceManager gets the 16 new permissions, Accountant
+    /// gets 8 (Loans View/Manage/Collect, Entries View/Create, Assets View/Manage, Payroll View), and the new LoansOfficer
+    /// «مسؤول القروض» is created with Loans View/Manage/Collect. A renamed or deleted FinanceManager/Accountant is skipped,
+    /// never thrown on (the KitchenRoleSeeder R1 guard); an existing LoansOfficer is left as it is. On a fresh database
+    /// V1 already gave FinanceManager all 39 (its registry filter), so V2 adds nothing to it there - dev and fresh converge.
+    /// </summary>
+    private static async Task SeedV2Async(
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, CancellationToken ct)
+    {
+        if (await db.Settings.AnyAsync(s => s.Key == SeedMarkerV2, ct))
+        {
+            return;
+        }
+
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+
+        if (await roleManager.FindByNameAsync(FinanceRoleNames.FinanceManager) is not null)
+        {
+            await RoleClaimSeeder.SeedRoleAsync(db, roleManager, RevisionTwoPermissions(), FinanceRoleNames.FinanceManager, registry, ct);
+        }
+
+        if (await roleManager.FindByNameAsync(FinanceRoleNames.Accountant) is not null)
+        {
+            await RoleClaimSeeder.SeedRoleAsync(db, roleManager, AccountantRevisionTwoPermissions(), FinanceRoleNames.Accountant, registry, ct);
+        }
+
+        if (!await roleManager.RoleExistsAsync(FinanceRoleNames.LoansOfficer))
+        {
+            IdentityResult created = await roleManager.CreateAsync(AppRole.CreateCustom(
+                FinanceRoleNames.LoansOfficer, "تسجيل القروض الحسنة والمستفيدين وتحصيل الأقساط - بدون اعتماد", "مسؤول القروض"));
+            ThrowIfFailed(created, FinanceRoleNames.LoansOfficer);
+
+            await RoleClaimSeeder.SeedRoleAsync(db, roleManager, LoansOfficerPermissions(), FinanceRoleNames.LoansOfficer, registry, ct);
+        }
+
+        db.Settings.Add(Setting.Seed(
+            SeedMarkerV2,
+            timeProvider.GetUtcNow().ToString("O"),
+            MarkerCategory,
+            "Finance rev. 2: present means FinanceManager (+16), Accountant (+8) and LoansOfficer (3) were seeded once. " +
+            "Never re-read - a revoked claim, a deleted role or a renamed role stays that way."));
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    private static async Task SeedV1Async(
         HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, CancellationToken ct)
     {
         if (await db.Settings.AnyAsync(s => s.Key == SeedMarkerV1, ct))
@@ -67,7 +121,7 @@ internal static class FinanceRoleSeeder
         }
     }
 
-    /// <summary>Plan §4: every Finance permission - 23.</summary>
+    /// <summary>Plan §4: every Finance permission - 23 at F1, 39 since rev. 2 (a fresh database gets all 39 here).</summary>
     private static IEnumerable<string> FinanceManagerPermissions(IPermissionRegistry registry) =>
         registry.All.Where(p => p.Module == "Finance").Select(p => p.Permission);
 
@@ -97,5 +151,48 @@ internal static class FinanceRoleSeeder
         "Finance.Sponsorships.RecordPayment",
         "Finance.Reconciliation.Prepare",
         "Finance.Reports.Export",
+    ];
+
+    /// <summary>Rev. 2 §4: the 16 new permissions (FinanceManager's V2 grant). Bare strings, the same documented exception
+    /// as <see cref="AccountantPermissions"/>.</summary>
+    private static IEnumerable<string> RevisionTwoPermissions() =>
+    [
+        "Finance.Loans.View",
+        "Finance.Loans.Manage",
+        "Finance.Loans.Collect",
+        "Finance.Loans.Approve",
+        "Finance.Loans.WriteOff",
+        "Finance.Loans.Setup",
+        "Finance.Entries.View",
+        "Finance.Entries.Create",
+        "Finance.Entries.Approve",
+        "Finance.Entries.Free",
+        "Finance.Assets.View",
+        "Finance.Assets.Manage",
+        "Finance.Assets.Dispose",
+        "Finance.Assets.Depreciate",
+        "Finance.Payroll.View",
+        "Finance.Payroll.Post",
+    ];
+
+    /// <summary>Rev. 2 §4: Accountant 17 + 8 = 25. No approve, write-off, free entry, dispose, depreciate or post.</summary>
+    private static IEnumerable<string> AccountantRevisionTwoPermissions() =>
+    [
+        "Finance.Loans.View",
+        "Finance.Loans.Manage",
+        "Finance.Loans.Collect",
+        "Finance.Entries.View",
+        "Finance.Entries.Create",
+        "Finance.Assets.View",
+        "Finance.Assets.Manage",
+        "Finance.Payroll.View",
+    ];
+
+    /// <summary>Rev. 2 (D-R2-17): «مسؤول القروض» - 3.</summary>
+    private static IEnumerable<string> LoansOfficerPermissions() =>
+    [
+        "Finance.Loans.View",
+        "Finance.Loans.Manage",
+        "Finance.Loans.Collect",
     ];
 }

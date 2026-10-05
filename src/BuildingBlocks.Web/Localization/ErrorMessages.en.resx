@@ -893,7 +893,7 @@
     <value>AppliesTo must be AnyFund, General or Kitchen.</value>
   </data>
   <data name="Finance.SystemCategory" xml:space="preserve">
-    <value>A system category cannot be deactivated, re-parented or moved to other funds.</value>
+    <value>A system category is used by the system only: it cannot be chosen by hand, deactivated, re-parented or moved to other funds.</value>
   </data>
   <data name="Finance.SettingNotFound" xml:space="preserve">
     <value>The setting was not found.</value>
@@ -1332,5 +1332,209 @@
   </data>
   <data name="Search.QueryLength" xml:space="preserve">
     <value>The search text must be 2 to 100 characters.</value>
+  </data>
+  <data name="Loan.NotFound" xml:space="preserve">
+    <value>The loan was not found.</value>
+  </data>
+  <data name="Loan.BorrowerNotFound" xml:space="preserve">
+    <value>The borrower was not found.</value>
+  </data>
+  <data name="Loan.BorrowerInactive" xml:space="preserve">
+    <value>The borrower is inactive.</value>
+  </data>
+  <data name="Loan.ProductNotFound" xml:space="preserve">
+    <value>The funding type was not found.</value>
+  </data>
+  <data name="Loan.ProductInactive" xml:space="preserve">
+    <value>The funding type is inactive.</value>
+  </data>
+  <data name="Loan.ProductLocked" xml:space="preserve">
+    <value>The funding type is used by a loan and cannot be changed; copy it instead.</value>
+  </data>
+  <data name="Loan.CenterNotFound" xml:space="preserve">
+    <value>The center was not found.</value>
+  </data>
+  <data name="Loan.CenterInactive" xml:space="preserve">
+    <value>The center is inactive.</value>
+  </data>
+  <data name="Loan.VillageNotFound" xml:space="preserve">
+    <value>The village was not found.</value>
+  </data>
+  <data name="Loan.VillageInactive" xml:space="preserve">
+    <value>The village is inactive.</value>
+  </data>
+  <data name="Loan.VillageNotInCenter" xml:space="preserve">
+    <value>The village does not belong to the chosen center.</value>
+  </data>
+  <data name="Loan.ProjectNotFound" xml:space="preserve">
+    <value>The project was not found.</value>
+  </data>
+  <data name="Loan.ProjectInactive" xml:space="preserve">
+    <value>The project is inactive.</value>
+  </data>
+  <data name="Loan.NameTaken" xml:space="preserve">
+    <value>The name is already used.</value>
+  </data>
+  <data name="Loan.NationalIdTaken" xml:space="preserve">
+    <value>The national ID belongs to another borrower.</value>
+  </data>
+  <data name="Loan.FundMissing" xml:space="preserve">
+    <value>The interest-free loan fund is missing or inactive.</value>
+  </data>
+  <data name="Loan.NeedsManagerApproval" xml:space="preserve">
+    <value>The borrower already has a loan; a manager must approve this one before payout.</value>
+  </data>
+  <data name="Loan.SelfApproval" xml:space="preserve">
+    <value>The person who registered the loan cannot approve it.</value>
+  </data>
+  <data name="Loan.NotPayable" xml:space="preserve">
+    <value>The loan is not in a status that allows a payout.</value>
+  </data>
+  <data name="Loan.AccountNotInLoanFund" xml:space="preserve">
+    <value>The account is not an account of the loan fund.</value>
+  </data>
+  <data name="Loan.InvalidTransition" xml:space="preserve">
+    <value>The loan is not in a status that allows this action.</value>
+  </data>
+  <data name="Loan.NotActive" xml:space="preserve">
+    <value>The borrower has no active loan.</value>
+  </data>
+  <data name="Loan.NotPaidOut" xml:space="preserve">
+    <value>The loan's payout is not approved yet.</value>
+  </data>
+  <data name="Loan.Overpaid" xml:space="preserve">
+    <value>More than the remaining installments — only {0} remains.</value>
+  </data>
+  <data name="Loan.HasCollections" xml:space="preserve">
+    <value>The loan has collections; reverse them before reversing the payout.</value>
+  </data>
+  <data name="Loan.HasPendingCollections" xml:space="preserve">
+    <value>The loan has collections waiting for approval.</value>
+  </data>
+  <data name="Loan.WriteOffStale" xml:space="preserve">
+    <value>The remaining balance changed since the write-off was requested; request it again.</value>
+  </data>
+  <data name="Loan.NotCollection" xml:space="preserve">
+    <value>The document is not a loan collection.</value>
+  </data>
+  <data name="Entry.NotFound" xml:space="preserve">
+    <value>The entry was not found.</value>
+  </data>
+  <data name="Entry.NotEditable" xml:space="preserve">
+    <value>Only a Draft entry can be changed.</value>
+  </data>
+  <data name="Entry.InvalidTransition" xml:space="preserve">
+    <value>The entry is not in a status that allows this action.</value>
+  </data>
+  <data name="Entry.SelfApproval" xml:space="preserve">
+    <value>The person who created the entry cannot approve it.</value>
+  </data>
+  <data name="Entry.OpeningClosed" xml:space="preserve">
+    <value>Opening balances are closed for this date.</value>
+  </data>
+  <data name="Entry.OverSettled" xml:space="preserve">
+    <value>The amount is more than what is still open on the entry.</value>
+  </data>
+  <data name="Entry.HasSettlements" xml:space="preserve">
+    <value>The entry has settlements; reverse them first.</value>
+  </data>
+  <data name="Entry.InvalidPlaces" xml:space="preserve">
+    <value>These places cannot be used together for this template.</value>
+  </data>
+  <data name="Entry.CategoryMismatch" xml:space="preserve">
+    <value>The category does not fit the place, the direction or the fund.</value>
+  </data>
+  <data name="Entry.RetypeExceedsOriginal" xml:space="preserve">
+    <value>The amount is more than what is left of the original document to retype.</value>
+  </data>
+  <data name="Entry.AttachmentRequired" xml:space="preserve">
+    <value>This entry needs an attachment before it is submitted.</value>
+  </data>
+  <data name="Entry.NotPermitted" xml:space="preserve">
+    <value>You do not hold permission for this kind of entry.</value>
+  </data>
+  <data name="Entry.RelatedInvalid" xml:space="preserve">
+    <value>The document to retype must be an approved income or expense.</value>
+  </data>
+  <data name="Entry.SourceInvalid" xml:space="preserve">
+    <value>The amount to forgive must come from an approved amount owed to us.</value>
+  </data>
+  <data name="Entry.SettlementInvalid" xml:space="preserve">
+    <value>The document cannot settle this entry.</value>
+  </data>
+  <data name="Asset.NotFound" xml:space="preserve">
+    <value>The asset was not found.</value>
+  </data>
+  <data name="Asset.CategoryNotFound" xml:space="preserve">
+    <value>The asset category was not found.</value>
+  </data>
+  <data name="Asset.CategoryNameTaken" xml:space="preserve">
+    <value>Another asset category already uses this name.</value>
+  </data>
+  <data name="Asset.CategoryInactive" xml:space="preserve">
+    <value>The asset category is inactive.</value>
+  </data>
+  <data name="Asset.BelowMinValue" xml:space="preserve">
+    <value>The cost is below the minimum value of a fixed asset.</value>
+  </data>
+  <data name="Asset.PurchaseAlreadyLinked" xml:space="preserve">
+    <value>This purchase is already linked to an asset.</value>
+  </data>
+  <data name="Asset.NotAssetPurchase" xml:space="preserve">
+    <value>The document is not an approved, unreversed asset purchase.</value>
+  </data>
+  <data name="Asset.HasDepreciation" xml:space="preserve">
+    <value>The asset already has depreciation for this period.</value>
+  </data>
+  <data name="Asset.NotLatestRun" xml:space="preserve">
+    <value>Only the latest depreciation month can be undone.</value>
+  </data>
+  <data name="Asset.Disposed" xml:space="preserve">
+    <value>The asset has been disposed of.</value>
+  </data>
+  <data name="Asset.MonthNotClosed" xml:space="preserve">
+    <value>Only a completed month can be depreciated.</value>
+  </data>
+  <data name="Asset.PurchaseLinked" xml:space="preserve">
+    <value>An asset is built on this purchase; remove the asset before reversing it.</value>
+  </data>
+  <data name="Asset.NotDisposed" xml:space="preserve">
+    <value>The asset is not disposed of.</value>
+  </data>
+  <data name="Asset.LaterRunExists" xml:space="preserve">
+    <value>Depreciation has been run for a month after the disposal; the asset cannot be restored.</value>
+  </data>
+  <data name="Asset.SaleInvalid" xml:space="preserve">
+    <value>The sale document must be an approved income of the asset's fund, not used by another asset.</value>
+  </data>
+  <data name="Asset.DateBeforeAcquired" xml:space="preserve">
+    <value>The date is before the asset was acquired.</value>
+  </data>
+  <data name="Asset.NothingToUndo" xml:space="preserve">
+    <value>There is no depreciation month to undo.</value>
+  </data>
+  <data name="Payroll.NotFound" xml:space="preserve">
+    <value>The payroll month was not found.</value>
+  </data>
+  <data name="Payroll.MonthAlreadyPosted" xml:space="preserve">
+    <value>This month's payroll already exists; reverse it first.</value>
+  </data>
+  <data name="Payroll.NotDraft" xml:space="preserve">
+    <value>Only a Draft payroll month can be changed or posted.</value>
+  </data>
+  <data name="Payroll.NotPosted" xml:space="preserve">
+    <value>Only a posted payroll month can be reversed.</value>
+  </data>
+  <data name="Payroll.HasApprovedPayments" xml:space="preserve">
+    <value>A net-pay payment is already approved; reverse it first.</value>
+  </data>
+  <data name="Payroll.AccountFundMismatch" xml:space="preserve">
+    <value>Choose exactly one active account of each fund in the sheet.</value>
+  </data>
+  <data name="Payroll.NothingToPost" xml:space="preserve">
+    <value>The sheet has no net pay to post.</value>
+  </data>
+  <data name="Payroll.LineNotFound" xml:space="preserve">
+    <value>A department in the list is not on this sheet.</value>
   </data>
 </root>

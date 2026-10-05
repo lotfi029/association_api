@@ -1,6 +1,11 @@
 using Finance.Contracts;
 using Finance.Domain.Accounts;
+using Finance.Domain.Assets;
+using Finance.Domain.Contacts;
+using Finance.Domain.Entries;
 using Finance.Domain.Funds;
+using Finance.Domain.Loans;
+using Finance.Domain.Payroll;
 using Finance.Domain.Reconciliations;
 using Finance.Domain.Sponsorships;
 using Finance.Domain.Transactions;
@@ -41,4 +46,37 @@ internal static class FundScopeExtensions
 
     public static IQueryable<Reconciliation> ApplyFundScope(this IQueryable<Reconciliation> query, IFundContext fundContext) =>
         fundContext.HasAllFunds ? query : query.Where(r => fundContext.AccessibleFundIds.Contains(r.FundId));
+
+    // ---------------- rev. 2 ----------------
+    // Loans, entries, assets and payroll lines carry their own FundId. The child sets (installments, allocations, contacts,
+    // depreciation rows) and a payroll posting (its funds are its lines' funds) are scoped through their parent: each
+    // overload calls the parent's ApplyFundScope itself, so AMS0002 sees a gate in the same method and needs no pragma.
+    public static IQueryable<Loan> ApplyFundScope(this IQueryable<Loan> query, IFundContext fundContext) =>
+        fundContext.HasAllFunds ? query : query.Where(l => fundContext.AccessibleFundIds.Contains(l.FundId));
+
+    public static IQueryable<LoanInstallment> ApplyFundScope(this IQueryable<LoanInstallment> query, FinanceDbContext db, IFundContext fundContext) =>
+        fundContext.HasAllFunds ? query : query.Where(i => db.Loans.ApplyFundScope(fundContext).Any(l => l.Id == i.LoanId));
+
+    public static IQueryable<LoanAllocation> ApplyFundScope(this IQueryable<LoanAllocation> query, FinanceDbContext db, IFundContext fundContext) =>
+        fundContext.HasAllFunds ? query : query.Where(a => db.Loans.ApplyFundScope(fundContext).Any(l => l.Id == a.LoanId));
+
+    public static IQueryable<ContactLog> ApplyFundScope(this IQueryable<ContactLog> query, FinanceDbContext db, IFundContext fundContext) =>
+        fundContext.HasAllFunds ? query : query.Where(c => c.LoanId != null && db.Loans.ApplyFundScope(fundContext).Any(l => l.Id == c.LoanId));
+
+    public static IQueryable<SimpleEntry> ApplyFundScope(this IQueryable<SimpleEntry> query, IFundContext fundContext) =>
+        fundContext.HasAllFunds ? query : query.Where(e => fundContext.AccessibleFundIds.Contains(e.FundId));
+
+    public static IQueryable<FixedAsset> ApplyFundScope(this IQueryable<FixedAsset> query, IFundContext fundContext) =>
+        fundContext.HasAllFunds ? query : query.Where(a => fundContext.AccessibleFundIds.Contains(a.FundId));
+
+    public static IQueryable<AssetDepreciation> ApplyFundScope(this IQueryable<AssetDepreciation> query, FinanceDbContext db, IFundContext fundContext) =>
+        fundContext.HasAllFunds ? query : query.Where(d => db.FixedAssets.ApplyFundScope(fundContext).Any(a => a.Id == d.AssetId));
+
+    public static IQueryable<PayrollPostingLine> ApplyFundScope(this IQueryable<PayrollPostingLine> query, IFundContext fundContext) =>
+        fundContext.HasAllFunds ? query : query.Where(l => fundContext.AccessibleFundIds.Contains(l.FundId));
+
+    /// <summary>D-13: a posting is visible with AllFunds or when at least one of its lines is in scope (so a posting with
+    /// no lines - a NoPayroll month - is AllFunds-only). Post and reverse additionally need every line fund.</summary>
+    public static IQueryable<PayrollPosting> ApplyFundScope(this IQueryable<PayrollPosting> query, FinanceDbContext db, IFundContext fundContext) =>
+        fundContext.HasAllFunds ? query : query.Where(p => db.PayrollPostingLines.ApplyFundScope(fundContext).Any(l => l.PostingId == p.Id));
 }

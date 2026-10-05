@@ -91,13 +91,14 @@ internal sealed class GetCategoryLookupHandler(FinanceDbContext db, IFundContext
 }
 
 /// <summary>The category-to-fund rule, one place: a category applies to AnyFund, or to the fund kind it names (an Other
-/// fund takes AnyFund categories only).</summary>
+/// fund takes AnyFund categories only). Rev. 2 (A2): a Loan category fits only the loan fund; AnyFund categories still fit it.</summary>
 internal static class CategoryRules
 {
     public static CategoryAppliesTo? AppliesToFor(FundKind kind) => kind switch
     {
         FundKind.General => CategoryAppliesTo.General,
         FundKind.Kitchen => CategoryAppliesTo.Kitchen,
+        FundKind.Loan => CategoryAppliesTo.Loan,
         _ => null,
     };
 

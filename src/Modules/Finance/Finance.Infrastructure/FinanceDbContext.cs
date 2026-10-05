@@ -1,8 +1,13 @@
 using BuildingBlocks.Auditing;
 using BuildingBlocks.Outbox;
 using Finance.Domain.Accounts;
+using Finance.Domain.Assets;
 using Finance.Domain.Categories;
+using Finance.Domain.Contacts;
+using Finance.Domain.Entries;
 using Finance.Domain.Funds;
+using Finance.Domain.Loans;
+using Finance.Domain.Payroll;
 using Finance.Domain.Reconciliations;
 using Finance.Domain.Settings;
 using Finance.Domain.Sponsorships;
@@ -30,6 +35,23 @@ internal sealed class FinanceDbContext(DbContextOptions<FinanceDbContext> option
     public DbSet<CashCountLine> CashCountLines => Set<CashCountLine>();
     public DbSet<ReconciliationItem> ReconciliationItems => Set<ReconciliationItem>();
     public DbSet<Setting> Settings => Set<Setting>();
+
+    // Rev. 2: interest-free loans, simple entries, fixed assets, payroll posting (15 tables).
+    public DbSet<LoanCenter> LoanCenters => Set<LoanCenter>();
+    public DbSet<LoanVillage> LoanVillages => Set<LoanVillage>();
+    public DbSet<LoanProject> LoanProjects => Set<LoanProject>();
+    public DbSet<LoanProduct> LoanProducts => Set<LoanProduct>();
+    public DbSet<Borrower> Borrowers => Set<Borrower>();
+    public DbSet<Loan> Loans => Set<Loan>();
+    public DbSet<LoanInstallment> LoanInstallments => Set<LoanInstallment>();
+    public DbSet<LoanAllocation> LoanAllocations => Set<LoanAllocation>();
+    public DbSet<ContactLog> ContactLog => Set<ContactLog>();
+    public DbSet<SimpleEntry> SimpleEntries => Set<SimpleEntry>();
+    public DbSet<AssetCategory> AssetCategories => Set<AssetCategory>();
+    public DbSet<FixedAsset> FixedAssets => Set<FixedAsset>();
+    public DbSet<AssetDepreciation> AssetDepreciation => Set<AssetDepreciation>();
+    public DbSet<PayrollPosting> PayrollPostings => Set<PayrollPosting>();
+    public DbSet<PayrollPostingLine> PayrollPostingLines => Set<PayrollPostingLine>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -1,6 +1,7 @@
 using Beneficiaries.Contracts;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using Finance.Application.Features.Loans;
 using Finance.Contracts;
 using Finance.Contracts.Transactions;
 using Finance.Domain.Enums;
@@ -66,13 +67,22 @@ internal sealed class SubmitTransactionHandler(
             Result<ResolvedAccount> checkd = await TransactionRules.CheckIncomeOrExpenseAsync(
                 db, fundContext, timeProvider, new TransactionRefs(suppliers, beneficiaries, kitchens, seasons), doc.Type,
                 doc.Date, doc.AccountId, doc.CategoryId, doc.PaymentMethod, doc.SourceSupplierId, doc.PayeeSupplierId, doc.PayeeBeneficiaryId,
-                doc.KitchenId, doc.SeasonId, allowReservedCategory: doc.IsSystemGenerated || doc.SponsorshipId is not null, ct);
+                doc.KitchenId, doc.SeasonId, allowReservedCategory: TransactionRules.UsesSystemPath(doc), ct);
             if (checkd.IsFailure)
             {
                 return checkd;
             }
 
             outflowAccount = checkd.Value!.Id;
+
+            if (doc.SettlesEntryId is Guid entryId)
+            {
+                Result<SettlementTarget> settles = await SettlementRules.CheckAsync(db, fundContext, doc.Type, entryId, checkd.Value!.FundId, doc.Amount, doc.Id, ct);
+                if (settles.IsFailure)
+                {
+                    return settles;
+                }
+            }
         }
 
         if (doc.Type is TransactionType.Expense or TransactionType.Transfer)
@@ -136,6 +146,7 @@ internal sealed class RejectTransactionHandler(FinanceDbContext db, IFundContext
         }
 
         doc.Reject(Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime, command.Reason.Trim());
+        await LoanLedger.ReturnPayoutAsync(db, fundContext, doc, ct);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -186,6 +197,7 @@ internal sealed class CancelTransactionHandler(FinanceDbContext db, IFundContext
         }
 
         doc.Cancel(caller, timeProvider.GetUtcNow().UtcDateTime, reason);
+        await LoanLedger.ReturnPayoutAsync(db, fundContext, doc, ct);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

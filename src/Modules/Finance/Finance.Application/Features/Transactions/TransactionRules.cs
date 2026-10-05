@@ -30,14 +30,25 @@ internal sealed record ResolvedAccount(Guid Id, Guid FundId, FundKind FundKind, 
 /// </summary>
 internal static class TransactionRules
 {
-    /// <summary>System categories that only the system uses: «كفالات» (payments go through the sponsorship) and the two
-    /// «فروق تسوية» (reconciliation adjustments).</summary>
-    private static readonly string[] ReservedCodes =
+    /// <summary>System categories that only the system uses: «كفالات» (payments go through the sponsorship), the two
+    /// «فروق تسوية» (reconciliation adjustments) and (rev. 2, D-21) «إعفاءات وديون معدومة» (entries only).</summary>
+    public static readonly string[] ReservedCodes =
     [
         TransactionCategory.SystemCodes.Sponsorships,
         TransactionCategory.SystemCodes.ReconciliationGain,
         TransactionCategory.SystemCodes.ReconciliationLoss,
+        TransactionCategory.SystemCodes.WriteOff,
     ];
+
+    /// <summary>Rev. 2 (D-R2-9): the category kinds only the system path uses - a loan payout, a loan repayment, a
+    /// settlement of an open amount. A manual document with one gets 409 <c>Finance.SystemCategory</c>.</summary>
+    public static readonly CategoryKind[] SystemOnlyKinds = [CategoryKind.LoanPayout, CategoryKind.LoanRepayment, CategoryKind.Settlement];
+
+    /// <summary>A document whose category is checked on its system path: a system draft, a sponsorship payment, a loan
+    /// payout or collection, a settlement, a payroll net-pay expense.</summary>
+    public static bool UsesSystemPath(FinancialTransaction doc) =>
+        doc.IsSystemGenerated || doc.SponsorshipId is not null || doc.LoanId is not null || doc.SettlesEntryId is not null
+        || doc.PayrollPostingId is not null;
 
     public static async Task<Result<ResolvedAccount>> ResolveAccountAsync(FinanceDbContext db, IFundContext fundContext, Guid accountId, CancellationToken ct)
     {
@@ -103,6 +114,11 @@ internal static class TransactionRules
         if (!allowReservedCategory && ReservedCodes.Contains(category.Code))
         {
             return Result.Failure<ResolvedAccount>(TransactionErrors.CategoryReserved);
+        }
+
+        if (!allowReservedCategory && SystemOnlyKinds.Contains(category.Kind))
+        {
+            return Result.Failure<ResolvedAccount>(FinanceErrors.SystemCategory);
         }
 
         Result methodCheck = CheckPaymentMethod(method, account.Type);

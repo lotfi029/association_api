@@ -3934,6 +3934,78 @@ Run on branch `finance-fix1`, one commit. Full proofs are in PROGRESS `## FINANC
 - **AMS0001 (X-L4):** `.AllowAnonymous()` on a `RouteGroupBuilder` is an error; `Map`, `MapFallback` and `MapHealthChecks` are checked; the `IEndpoint` containment is gone and `Api.csproj` carries the analyzer (the two health checks are explicitly `.AllowAnonymous()`). **AMS0002 (X-L5):** `DbContext.Set<T>()` on a watched type is matched like the `DbSet<T>` property. Still invisible: navigation reads from an unscoped root and raw SQL. Positive controls run for all three.
 - **The dev Postgres is bound to 127.0.0.1:5544** and reads `POSTGRES_PASSWORD` from the environment (the throwaway dev default as the fallback).
 
+## Finance rev. 2 (loans, simple entries, fixed assets, payroll)
+
+**Sources:**
+- specification: `docs/FINANCE-R2-PLAN.md` (D-R2-1…19), with its analysis `docs/FINANCE-R2-ANALYSIS.md` (the sheet formulas and the §3.2 table);
+- execution: the approved plan with the review revisions R1–R11 (`docs/FINANCE-R2-EXEC-REVIEW.md`), the owner answers A1–A3, and decisions D-1…D-20 (PROGRESS `## FINANCE R2-L0` onward).
+
+**Where it runs:** branch `finance-r2` from `origin/master` `c851b2b`, locally, one commit per step L0–L8, then a draft PR. The v1 rules D-FIN-1…24 and every Finance section above still apply.
+
+### L0 disagreements (plan vs. code, confirmed at L0)
+
+1. **No enum-range CHECK exists on any `fin` column** (R1): RV6 added them to HR only. L1 adds `CK_Funds_Kind` (1..4), `CK_TransactionCategories_AppliesTo` (0..3), `CK_TransactionCategories_Kind` (0..5), and one CHECK per new enum column.
+2. **`UX_Funds_SystemKind` filters `"Kind" IN (1, 2)`** (`FundConfigurations.cs:23`). The loan fund (Kind 4) widens it to `IN (1, 2, 4)`. A system fund can't be deactivated, so this is the "one active loan fund" rule.
+3. **"Restricted" is not a concept in code.** The loan fund is restricted by A2: Loan categories fit only the loan fund, and AnyFund categories still fit it. **Accepted risk (R10):** AnyFund expenses can be paid from the loan fund; the fund summary shows them on their own line, «مصروفات أخرى من صندوق القرض».
+4. **Category names are unique per `(Direction, NameAr)`**, not globally, so seeding goes by `Code`. «الرواتب والأجور» did not exist (repo and dev), so it is seeded new.
+5. **Reject, Cancel and reverse-create have no sponsorship hooks.** The only hooks are inside `TransactionApproval.ApproveAsync`, in two slots: before the account lock, and after `Approve`. The loan and settlement hooks use the same two slots. The loan-payout reject/cancel hooks are new.
+6. **`SponsorshipScheduleBuilder` has no clamp method.** The month-end clamp is `DateOnly.AddMonths` inside `StartOf` (= Excel EDATE), and `LoanScheduleBuilder` calls `StartOf`.
+7. **`ClearNeedsReview` had no caller and no endpoint.** The loan review endpoint is its first. Approval never looks at `NeedsReview`.
+8. **HR exposes no department list and no headcount, and a department has no kind or kitchen flag.** `IEmployeeDirectory` gains `GetDepartmentHeadcountsAsync`, implemented by its one implementer, `EmployeeDirectory` (R11). The kitchen fund is the payroll prefill default when the department name contains «مطبخ» (D-11).
+9. **The settings reader has no decimal or date accessor, and `Setting` refuses a blank value.** A null `OpeningBalancesUntil` is stored as `(none)` (D-2).
+10. **The Finance role seeder lives in `Hr.Infrastructure`** (`FinanceRoleSeeder.cs`), and the V2 step goes there.
+11. **`fin9.mjs` already exists** (FIN-FIX-1). The new runners are fin10–fin14, and the v1 re-run is fin1–fin9 + rv5 + csv1.
+12. **Finance had no lock-order check.** The finance rule block is added to `scripts/kproof/check-readiness-lock.mjs`.
+13. **The plan's "grace 5 → 0 changes loans 1/5/8" is wrong.** At 2026-10-04 only loan 3 flips to متأخر, and loan 8's late count goes 3→4.
+14. **The clock can't be fixed for the LoanMath proof.** JWT issuing uses the same `TimeProvider`. The proof uses an independent JS mirror (`scripts/kproof/proofs/loanmath.mjs`), checked against the literal §3.2 table.
+
+### Finance rev. 2 lock order (plan §6; enforced by `scripts/kproof/check-readiness-lock.mjs`, finance block)
+
+| Path | Lock order |
+|---|---|
+| Transaction approval (`TransactionApproval.ApproveAsync`) | **document → sponsorship row → sponsorship installments (by Id) → loan row → loan installments (by Id) → settled entry → accounts (by Id)**. A document carries at most one of sponsorship, loan or settled entry (`CK_FinancialTransactions_OneLink`), so in practice it is one branch. |
+| Reject / cancel of a payout | document → loan (`LoanLedger.ReturnPayoutAsync`). |
+| Loan cancel (PayoutPending) | the payout document first (`TransactionLock`), then the loan — never the loan before a document. |
+| Concurrent approval, payout request | loan only. |
+| Entry approval (L5) | entry → loan (an E5 write-off) → nothing else. |
+| Asset writes (L6) | the asset advisory key (`AssetLock`, tag 0x4144 "AD") first, taken by the depreciation run, its undo, a core edit, dispose, restore and remove → then the asset row. No money lock is ever taken on this path, so it can't meet the document → accounts chain. |
+| Payroll post / reverse (L7) | posting row → its documents (by Id) → its E7 entries. |
+
+The checker ranks payroll 0, document 1, sponsorship 2, entry 3, loan 4 and accounts 5. Every Finance handler must take its locks in rising rank. `TransactionApproval.cs` must keep exactly the text order document → sponsorship → loan → entry → accounts. `--finance-root=<dir>` runs it on a copy (the positive control in `fin10` 0).
+
+**`LoanLedger` is the one place for loan money:** `LockAsync`, `CheckApproval`, `PlanCollection`, `ApplyPayout`, `ApplyCollection`, `Unallocate`, `CancelPayout`, `ReturnPayoutAsync`. Never change `PaidAmount`, `CollectedAmount` or `LoanAllocations` anywhere else. `fin_loan_check.sql` (0 rows) guards it.
+
+### Finance rev. 2 corrections (L1-L8)
+
+- **One writer per rev. 2 money state:**
+  - `LoanLedger` writes `CollectedAmount`, `PaidAmount`, `LoanAllocations` and the schedule;
+  - `SettlementRules` + `TransactionApproval` (under `EntryLock`) write an entry's `OpenAmount`;
+  - `AssetDepreciationCalculator` + `RunDepreciationHandler` write `AssetDepreciation`;
+  - `PostPayrollHandler`/`ReversePayrollHandler` write a sheet's documents and owed entries.
+
+  Never change these anywhere else. **No rev. 2 path writes `MoneyLedger` except through ordinary documents** (payout, collection, settlement, net pay) and `TransactionApproval`.
+- **Manual documents can't use system categories** (D-1, R8). A category of Kind 1/2/5 (loan payout, loan repayment, settlement) on an income/expense with no `LoanId`/`SettlesEntryId`/`PayrollPostingId` → 409 `Finance.SystemCategory`. E3 Retype refuses a reserved or system category on either side. `TransactionRules.UsesSystemPath(doc)` is the one test.
+- **LoanMath is the sheet**, and the JS mirror (`scripts/kproof/proofs/loanmath.mjs`) is its independent check:
+  - EDATE clamp through `SponsorshipScheduleBuilder.StartOf`;
+  - DATEDIF "m";
+  - Q by amount.
+
+  A change to either must keep fin11 1 (API = mirror = the literal §3.2 table at 2026-10-04/05) green. The display status is computed, never stored.
+- **A loan write-off always needs a different approver** (A3). Its approval re-checks "no pending collection" and "T unchanged" (`Loan.WriteOffStale`). Reversing it (a mirror entry) puts the loan back to Active.
+- **Depreciation only for completed months** (R6, `Asset.MonthNotClosed`). The run, its undo and every single-asset write take `AssetLock` first. Restore is refused once a later month has been run (D-34).
+- **R5:** an expense an active asset is built on can't be reversed (`Asset.PurchaseLinked`); remove the asset first (`DELETE /assets/{id}`, only with no depreciation). `Finance.Assets.MinValue` applies to all three sources.
+- **Payroll** (A1, R2, R3):
+  - `{accounts:[{fundId, accountId}]}`, exactly one active account per paying fund;
+  - documents and owed entries dated on the posting day;
+  - a reconciled fund or an account that can't pay → 409 `Finance.PeriodReconciled` / `Finance.InsufficientBalance`, with `Extensions.fundId`/`fundNameAr` (D-44), and nothing created;
+  - reverse refused only for an Approved net-pay document with no approved reversal, or a settled owed entry.
+
+  `IEmployeeDirectory.GetDepartmentHeadcountsAsync` is the only HR read, and it returns counts only (SR-8.5).
+- **Position report** (`GET /api/finance/reports/position?asOf`, D-15): cash, loans, asset book value, owed to us and we owe, all as of the date, each counted until its own reversal's date. Today's figures equal the live columns (`Balance`, `NetDue − Collected − WrittenOff`, book value, `OpenAmount`) — fin14 10 proves it against psql.
+- **Accepted risk (R10):** AnyFund expense categories still fit the loan fund (A2), so an ordinary expense can be paid from it. The loan fund summary shows such expenses on their own line, «مصروفات أخرى من صندوق القرض». Not prevented; recorded.
+- **L0 correction:** the L0 table said `docs/FINANCE-TABLES.md` and `docs/FINANCE-ERD.md` were absent. They existed (v1, F9). L8 appended the rev. 2 cards (sections E-I) and ERD §7 (generated from `pg_catalog`) instead of creating new files.
+- **Proof runners:** fin10 (setup + lifecycle), fin11 (collections, the §3.2 table, R4, R9), fin12 (entries, write-off), fin13 (assets), fin14 (payroll + position). Each tags its data. Payroll takes a free (year, month) slot in 2090-2099. The v1 re-run is fin1-fin9 + rv5 + csv1.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

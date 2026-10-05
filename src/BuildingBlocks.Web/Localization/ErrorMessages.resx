@@ -905,7 +905,7 @@
     <value>نطاق البند يجب أن يكون كل الصناديق أو العام أو المطبخ.</value>
   </data>
   <data name="Finance.SystemCategory" xml:space="preserve">
-    <value>لا يمكن إيقاف بند أساسي من بنود النظام أو نقله أو تغيير نطاقه.</value>
+    <value>هذا بند من بنود النظام: يستخدمه النظام وحده، ولا يُختار يدويًا ولا يمكن إيقافه أو نقله أو تغيير نطاقه.</value>
   </data>
   <data name="Finance.SettingNotFound" xml:space="preserve">
     <value>الإعداد غير موجود.</value>
@@ -1344,5 +1344,209 @@
   </data>
   <data name="Search.QueryLength" xml:space="preserve">
     <value>اكتب حرفين على الأقل للبحث (وحتى 100 حرف).</value>
+  </data>
+  <data name="Loan.NotFound" xml:space="preserve">
+    <value>القرض غير موجود.</value>
+  </data>
+  <data name="Loan.BorrowerNotFound" xml:space="preserve">
+    <value>المستفيد غير موجود.</value>
+  </data>
+  <data name="Loan.BorrowerInactive" xml:space="preserve">
+    <value>المستفيد غير نشط.</value>
+  </data>
+  <data name="Loan.ProductNotFound" xml:space="preserve">
+    <value>نوع التمويل غير موجود.</value>
+  </data>
+  <data name="Loan.ProductInactive" xml:space="preserve">
+    <value>نوع التمويل غير نشط.</value>
+  </data>
+  <data name="Loan.ProductLocked" xml:space="preserve">
+    <value>لا يمكن تعديل نوع تمويل له قروض — انسخه إلى نوع جديد أو أوقفه.</value>
+  </data>
+  <data name="Loan.CenterNotFound" xml:space="preserve">
+    <value>المركز غير موجود.</value>
+  </data>
+  <data name="Loan.CenterInactive" xml:space="preserve">
+    <value>المركز غير نشط.</value>
+  </data>
+  <data name="Loan.VillageNotFound" xml:space="preserve">
+    <value>القرية غير موجودة.</value>
+  </data>
+  <data name="Loan.VillageInactive" xml:space="preserve">
+    <value>القرية غير نشطة.</value>
+  </data>
+  <data name="Loan.VillageNotInCenter" xml:space="preserve">
+    <value>القرية لا تتبع المركز المختار.</value>
+  </data>
+  <data name="Loan.ProjectNotFound" xml:space="preserve">
+    <value>المشروع غير موجود.</value>
+  </data>
+  <data name="Loan.ProjectInactive" xml:space="preserve">
+    <value>المشروع غير نشط.</value>
+  </data>
+  <data name="Loan.NameTaken" xml:space="preserve">
+    <value>الاسم مستخدم بالفعل.</value>
+  </data>
+  <data name="Loan.NationalIdTaken" xml:space="preserve">
+    <value>الرقم القومي مسجل لمستفيد آخر — استخدم المستفيد المسجل.</value>
+  </data>
+  <data name="Loan.FundMissing" xml:space="preserve">
+    <value>صندوق القرض الحسن غير موجود أو غير نشط.</value>
+  </data>
+  <data name="Loan.NeedsManagerApproval" xml:space="preserve">
+    <value>للمستفيد قرض آخر قائم — يلزم موافقة المدير قبل صرف هذا القرض.</value>
+  </data>
+  <data name="Loan.SelfApproval" xml:space="preserve">
+    <value>لا يمكن أن يوافق على القرض من سجّله.</value>
+  </data>
+  <data name="Loan.NotPayable" xml:space="preserve">
+    <value>القرض ليس في حالة تسمح بالصرف.</value>
+  </data>
+  <data name="Loan.AccountNotInLoanFund" xml:space="preserve">
+    <value>الحساب ليس من حسابات صندوق القرض الحسن.</value>
+  </data>
+  <data name="Loan.InvalidTransition" xml:space="preserve">
+    <value>القرض ليس في حالة تسمح بهذا الإجراء.</value>
+  </data>
+  <data name="Loan.NotActive" xml:space="preserve">
+    <value>بدون نوع تمويل — لا يوجد قرض نشط للمستفيد.</value>
+  </data>
+  <data name="Loan.NotPaidOut" xml:space="preserve">
+    <value>لم يُعتمد صرف القرض بعد.</value>
+  </data>
+  <data name="Loan.Overpaid" xml:space="preserve">
+    <value>زيادة عن عدد الأقساط — المتبقي على المستفيد {0} فقط</value>
+  </data>
+  <data name="Loan.HasCollections" xml:space="preserve">
+    <value>للقرض تحصيلات قائمة — اعكسها أولًا قبل عكس الصرف.</value>
+  </data>
+  <data name="Loan.HasPendingCollections" xml:space="preserve">
+    <value>للقرض تحصيلات تنتظر الاعتماد.</value>
+  </data>
+  <data name="Loan.WriteOffStale" xml:space="preserve">
+    <value>تغير المتبقي على القرض منذ طلب الإعفاء — أعد الطلب.</value>
+  </data>
+  <data name="Loan.NotCollection" xml:space="preserve">
+    <value>المستند ليس تحصيل قرض.</value>
+  </data>
+  <data name="Entry.NotFound" xml:space="preserve">
+    <value>التسوية غير موجودة.</value>
+  </data>
+  <data name="Entry.NotEditable" xml:space="preserve">
+    <value>لا تُعدَّل إلا التسوية في حالة المسودة.</value>
+  </data>
+  <data name="Entry.InvalidTransition" xml:space="preserve">
+    <value>التسوية ليست في حالة تسمح بهذا الإجراء.</value>
+  </data>
+  <data name="Entry.SelfApproval" xml:space="preserve">
+    <value>لا يمكن أن يعتمد التسوية من أنشأها.</value>
+  </data>
+  <data name="Entry.OpeningClosed" xml:space="preserve">
+    <value>أرصدة البداية مقفلة لهذا التاريخ.</value>
+  </data>
+  <data name="Entry.OverSettled" xml:space="preserve">
+    <value>المبلغ أكبر من المتبقي المفتوح على هذا البند.</value>
+  </data>
+  <data name="Entry.HasSettlements" xml:space="preserve">
+    <value>على التسوية سدادات قائمة — اعكسها أولًا.</value>
+  </data>
+  <data name="Entry.InvalidPlaces" xml:space="preserve">
+    <value>لا يمكن استخدام هاتين الخانتين معًا في هذا النوع من التسويات.</value>
+  </data>
+  <data name="Entry.CategoryMismatch" xml:space="preserve">
+    <value>البند لا يناسب الخانة أو الاتجاه أو الصندوق.</value>
+  </data>
+  <data name="Entry.RetypeExceedsOriginal" xml:space="preserve">
+    <value>المبلغ أكبر مما تبقى من العملية الأصلية لتصحيح نوعه.</value>
+  </data>
+  <data name="Entry.AttachmentRequired" xml:space="preserve">
+    <value>هذه التسوية تحتاج مرفقًا قبل تقديمها.</value>
+  </data>
+  <data name="Entry.NotPermitted" xml:space="preserve">
+    <value>لا تملك صلاحية هذا النوع من التسويات.</value>
+  </data>
+  <data name="Entry.RelatedInvalid" xml:space="preserve">
+    <value>العملية المطلوب تصحيح نوعها يجب أن تكون إيرادًا أو مصروفًا معتمدًا.</value>
+  </data>
+  <data name="Entry.SourceInvalid" xml:space="preserve">
+    <value>الإعفاء يكون من مبلغ مستحق لنا معتمد.</value>
+  </data>
+  <data name="Entry.SettlementInvalid" xml:space="preserve">
+    <value>هذه العملية لا يمكن أن تسدد هذا البند.</value>
+  </data>
+  <data name="Asset.NotFound" xml:space="preserve">
+    <value>الأصل غير موجود.</value>
+  </data>
+  <data name="Asset.CategoryNotFound" xml:space="preserve">
+    <value>فئة الأصول غير موجودة.</value>
+  </data>
+  <data name="Asset.CategoryNameTaken" xml:space="preserve">
+    <value>يوجد فئة أصول أخرى بنفس الاسم.</value>
+  </data>
+  <data name="Asset.CategoryInactive" xml:space="preserve">
+    <value>فئة الأصول موقوفة.</value>
+  </data>
+  <data name="Asset.BelowMinValue" xml:space="preserve">
+    <value>التكلفة أقل من الحد الأدنى لقيمة الأصل الثابت.</value>
+  </data>
+  <data name="Asset.PurchaseAlreadyLinked" xml:space="preserve">
+    <value>مصروف الشراء هذا مربوط بأصل آخر بالفعل.</value>
+  </data>
+  <data name="Asset.NotAssetPurchase" xml:space="preserve">
+    <value>المستند ليس مصروف شراء أصول معتمدًا وغير معكوس.</value>
+  </data>
+  <data name="Asset.HasDepreciation" xml:space="preserve">
+    <value>للأصل إهلاك مسجل لهذه الفترة — لا يمكن هذا التعديل.</value>
+  </data>
+  <data name="Asset.NotLatestRun" xml:space="preserve">
+    <value>لا يمكن التراجع إلا عن آخر شهر إهلاك.</value>
+  </data>
+  <data name="Asset.Disposed" xml:space="preserve">
+    <value>تم استبعاد الأصل.</value>
+  </data>
+  <data name="Asset.MonthNotClosed" xml:space="preserve">
+    <value>لا يُحسب الإهلاك إلا لشهر منتهٍ.</value>
+  </data>
+  <data name="Asset.PurchaseLinked" xml:space="preserve">
+    <value>هذا المصروف مربوط بأصل ثابت — احذف الأصل أولًا قبل عكسه.</value>
+  </data>
+  <data name="Asset.NotDisposed" xml:space="preserve">
+    <value>الأصل غير مستبعد.</value>
+  </data>
+  <data name="Asset.LaterRunExists" xml:space="preserve">
+    <value>تم حساب الإهلاك لشهر بعد الاستبعاد — لا يمكن استرجاع الأصل.</value>
+  </data>
+  <data name="Asset.SaleInvalid" xml:space="preserve">
+    <value>مستند البيع يجب أن يكون إيرادًا معتمدًا من صندوق الأصل وغير مستخدم لأصل آخر.</value>
+  </data>
+  <data name="Asset.DateBeforeAcquired" xml:space="preserve">
+    <value>التاريخ قبل تاريخ اقتناء الأصل.</value>
+  </data>
+  <data name="Asset.NothingToUndo" xml:space="preserve">
+    <value>لا يوجد شهر إهلاك للتراجع عنه.</value>
+  </data>
+  <data name="Payroll.NotFound" xml:space="preserve">
+    <value>مسير الرواتب غير موجود.</value>
+  </data>
+  <data name="Payroll.MonthAlreadyPosted" xml:space="preserve">
+    <value>رواتب هذا الشهر مسجلة بالفعل. للتعديل اعكس الترحيل أولًا.</value>
+  </data>
+  <data name="Payroll.NotDraft" xml:space="preserve">
+    <value>لا يُعدَّل ولا يُرحَّل إلا مسير في حالة المسودة.</value>
+  </data>
+  <data name="Payroll.NotPosted" xml:space="preserve">
+    <value>لا يُعكس إلا مسير مُرحَّل.</value>
+  </data>
+  <data name="Payroll.HasApprovedPayments" xml:space="preserve">
+    <value>تم اعتماد صرف صافي الرواتب — اعكس عملية الصرف أولًا.</value>
+  </data>
+  <data name="Payroll.AccountFundMismatch" xml:space="preserve">
+    <value>اختر حسابًا واحدًا نشطًا من كل صندوق في المسير.</value>
+  </data>
+  <data name="Payroll.NothingToPost" xml:space="preserve">
+    <value>لا يوجد صافي رواتب للترحيل.</value>
+  </data>
+  <data name="Payroll.LineNotFound" xml:space="preserve">
+    <value>قسم في القائمة غير موجود في هذا المسير.</value>
   </data>
 </root>

@@ -62,6 +62,12 @@ internal sealed class ReverseTransactionHandler(FinanceDbContext db, IFundContex
             return Result.Failure<Guid>(TransactionErrors.AlreadyReversed);
         }
 
+        Result early = await ReversalRules.CheckAsync(db, fundContext, original, ct);
+        if (early.IsFailure)
+        {
+            return Result.Failure<Guid>(early.Error);
+        }
+
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
         string number = await DocumentNumbering.NextAsync(db, "rev", "REV", ct);
         var reversal = FinancialTransaction.NewReversal(
