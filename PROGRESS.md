@@ -11954,3 +11954,113 @@ Docs only. Baseline `dotnet build -warnaserror`: 0 errors. No migration, no API 
 ### Known gaps (L7)
 
 - A failed fin14 attempt in this step (a wrong boolean expectation in the test, fixed) left one **Posted no-payroll sheet for 2095-04** on the dev database. It is KPROOF data with no documents; later runs pick another slot.
+
+## FINANCE R2-L8 — position report, docs, full suite, draft PR (run locally on finance-r2)
+
+### Built
+
+- **Position report** «ما نملكه وما علينا»: `GET /api/finance/reports/position?asOf` (`Finance.Reports.View`; CSV `?format=csv` needs `Reports.Export`). `Features/Reports/PositionReport.cs`, `Endpoints/PositionEndpoints.cs`, contract `PositionReport`/`PositionFundRow`.
+  - Per fund in scope and in total: cash, loans, assets, owed to us, we owe, net (D-15), as of the date (default today).
+  - **Cash** = Σ ledger ≤ as-of.
+  - **Loans** = `LoanBalances.OutstandingAsync` (payouts, collections and write-offs by their own dates, each counted until its reversal's date).
+  - **Assets** = cost − opening depreciation − Σ months ≤ the as-of month, for assets acquired by then and not disposed by then.
+  - **Open amounts** = each approved entry's amount less settlements and forgiveness dated ≤ as-of, each counted until its reversal's date (a mirror's date, or the payroll reversal's date for an E7 entry).
+  - A fixed number of queries.
+- **`scripts/kproof/proofs/run.mjs`:** refreshes the fixture tokens before any runner that starts more than 10 minutes after the last refresh. The full suite now runs longer than the 15-minute token life before csv1 and the rv runners; see the first dev run below.
+- **Docs** (outside the repo, `D:\Freelance\Association\docs`):
+  - `FINANCE-ERD.md` §7: the overview diagram, the v1-table changes, and the 15 table definitions plus their constraints, indexes and triggers, **generated from `pg_catalog`** of the dev database (30 tables, 12 sequences, 0 FKs leaving `fin`), then the rev. 2 invariants;
+  - `FINANCE-TABLES.md`: cards E1-I2 for the 15 tables.
+
+  **L0 correction:** both files already existed (v1, F9), so L8 appended to them rather than creating them.
+- **CLAUDE.md:** `### Finance rev. 2 corrections (L1-L8)` — the one-writer rules, D-1/R8, the LoanMath/mirror rule, A3, R5/R6, payroll A1/R2/R3, the position report, the accepted risk **R10**, the L0 correction. The lock-order table (L3) gained the L6 asset row.
+
+### Proofs (`fin14` 10-12, 13/13 PASS)
+
+| # | Exit item | Result (quoted) |
+|---|---|---|
+| 10 | identity and sources, today | real open amounts first: a Bill in fund A dated 2026-09-01 (500, 200 settled today) and an OwedToUs entry in fund B (400) → `fund A weOwe 300 (500 − 200 settled), fund B owedToUs 400`. `API cash 5416138.32 loans 442300.01 assets 780900 owedToUs 400 weOwe 300 net 6639438.33`; `psql cash 5416138.32 loans 442300.01 assets 780900 owedToUs 400 weOwe 300; fund-summary outstanding 442300.01`. Every fund row satisfies net = cash + loans + assets + owedToUs − weOwe |
+| 11 | as of past dates | `as of 2026-08-31: API cash 2630666.52 / psql 2630666.52; API assets 783800 / psql 783800`; fund A owed nothing then; `as of 2026-09-30 fund A weOwe 500` (the 200 settlement is dated today, so not yet) |
+| 12 | scope and gates | the kitchen-only accountant sees `[["صندوق المطبخ","Kitchen"]]` only; CSV 200 with header «الصندوق,النوع,النقدية,القروض لدى المستفيدين,الأصول الثابتة,مستحقات لنا,مستحقات علينا,الصافي»; a Cook → 403 |
+
+### Full suite
+
+| Database | Result |
+|---|---|
+| **dev** (`ams_modular`, :5280) | First run **308/310**. The two failures were `csv1 4` and `csv1 5`: `POST /api/inventory/products -> 401` / `POST /api/suppliers -> 401`. Cause: the fixture tokens expired, because fin10-fin14 now run before csv1 and the suite passed the 15-minute token life there. Fixed in `run.mjs` (refresh before any runner that starts more than 10 minutes after the last refresh). `csv1` re-run on dev **5/5**. Every other runner passed: kw 13, ds 11, ks1 8, ks2 6, se1 5, se2 5, se3 4, fix1 9, fix2 5, fix4 5, fix5 7, fix6 8, fin1 7, fin2 10, fin3 12, fin4 7, fin5 12, fin6 9, fin7 9, fin8 9, fin9 9, fin10 16, fin11 12, fin12 14, fin13 15, fin14 13, wa 3, rv1 7, rv2 6, rv3 11, rv4 11, rv5 5, rv6 15, da1 7. |
+| **fresh** (`ams_modular_finr2_fresh`, :5281) | Dropped and rebuilt from the 7 idempotent migration scripts (`fin` 30 tables, 12 sequences); seeded by `seed-users.mjs` + `kproof-data.mjs` with a throwaway password held in one process (`freshrun.mjs`, nothing printed). Full suite with the fixed `run.mjs`: **310/310**. On fresh: `fin11 1` matched the literal §3.2 table, `fin12 10` found the General fund reconciled (by fin7/fin9) as of 2026-10-05, and `fin14 10` gave `API cash 1597889.83 loans 115316.67 assets 390450 owedToUs 400 weOwe 300` = psql. `fin_balance_check` 0 rows, `fin_loan_check` 0 rows. |
+
+### Counts (dev and fresh, after)
+
+| Item | Before (L0) | After |
+|---|---|---|
+| `\dt fin.*` | 15 | **30** |
+| fin sequences | 8 | **12** |
+| Finance permissions | 23 | **39** |
+| Catalog | 184 | **200** (fin1 1, both databases) |
+| Admin / FinanceManager / Accountant / LoansOfficer | 184 / 23 / 17 / — | **200 / 39 / 25 / 3** |
+| KitchenManager / InventoryManager / Cook / Storekeeper / HR / Manager / Employee | 45 / 78 / 25 / 39 / 27 / 7 / 3 | unchanged |
+
+Role-claim counts were read from `hr."AspNetRoleClaims"` on both databases and are identical.
+
+### Gates
+
+- build 0/0;
+- format exit 0;
+- pending ×7 clean;
+- `fin_balance_check` 0 rows and `fin_loan_check` 0 rows on dev and on fresh;
+- `check-readiness-lock`: 17 kitchen handlers, 6 finance lock-order checks pass;
+- resx: Finance 153 codes, 1 exempt (`Loan.Overpaid`), 0 missing; Kitchen 93, 0 missing;
+- secret grep 0;
+- test projects 0.
+
+### Known gaps (whole rev. 2 run)
+
+- **The literal §3.2 table is anchored to its date.** The run compared the API with the literal table on 2026-10-04 (planning) and 2026-10-05 (this run; the table's figures still held). On any other day the expected values come from the JS mirror (`loanmath.mjs`), itself checked against the literal table at the anchor date. Column Z (paid this month) is literal only in October 2026.
+- **The position report covers what the plan names, not every entry place.** An E4 / E6 entry into the Assets or Loans place (e.g. "opening balance → assets") changes no `FixedAssets` or `Loans` row, so the report's assets and loans figures don't include it; only its WeOwe / OwedToUs side shows. The plan defines those two parts from the asset and loan tables.
+- **An asset created at the same instant as a reversal of its purchase is not serialised** (L6). Each is refused in any non-overlapping order (proved).
+- **Dev-database leftovers, all KPROOF:**
+  - the seven `FA__000001`…`FA__000007` asset numbers (L6, before the prefix fix);
+  - one Posted no-payroll sheet for 2095-04 (L7);
+  - open amounts of 300 / 400 per fin14 run (deliberate, proof data).
+
+  None is fixed, because dev data is changed only through the seeder.
+- **Global search / activity are not extended** to loans, entries, assets or payroll (D-18).
+
+### Web follow-ups (association_web), by prototype screen
+
+Every route below is live on `finance-r2`. Nothing in `association_web` was changed by this run.
+
+| Screen (prototype) | API to wire | Notes for the web |
+|---|---|---|
+| **Loan dashboard** «لوحة القرض الحسن» | `GET /api/finance/loans/dashboard?centerId&villageId`; `GET /api/finance/loans/fund-summary?from&to[&accountId]` | KPIs count paid-out loans only (D-31). Fund summary lines: opening, donations, collections, payouts, «مصروفات أخرى من صندوق القرض» (R10), closing, grants, outstanding with borrowers. |
+| **Borrowers & loans** «المستفيدون والقروض» | `GET/POST /api/finance/borrowers`, `GET/PUT /borrowers/{id}`, `POST /borrowers/{id}/status`; `GET /api/finance/loans?search&centerId&villageId&projectId&productId&status&page&pageSize[&format=csv]`; `POST /loans`, `PUT /loans/{id}`, `POST /loans/{id}/approve`, `/cancel {reason}`, `/payout {accountId, date?, method?, reference?}` | `409 Loan.NationalIdTaken` carries `Extensions.borrowerId` (offer "open the existing borrower"). A concurrent loan comes back `AwaitingApproval` with `isConcurrent: true`. The payout and the collections are ordinary documents in the approvals queue. |
+| **Collect** «تحصيل قسط» | `GET /loans/{id}/collections/preview?amount&date`; `POST /loans/{id}/collections`; `POST /loans/collections/{transactionId}/review`; `GET/POST /loans/{id}/contacts` | Show the preview's coverage sentence and the `AmountDiffers` warning before saving. `Loan.Overpaid` is formatted with `Error.Args` (the remaining). A differing amount is saved with NeedsReview «المبلغ يختلف عن القسط». |
+| **Statement** «كشف حساب القرض» | `GET /loans/{id}/statement` (= `GET /loans/{id}`) | Header, terms, the three figure rows, payments in collection order with their check, the full schedule with states, the contacts. |
+| **Settings & products** «الإعدادات وأنواع التمويل» | `/api/finance/loans/centers`, `/villages?centerId`, `/projects`, `/products` (GET/POST/PUT/status); `GET/PUT /loans/settings` (`DaysToExecution`, `LateGraceDays`); `GET /loans/lookups/accounts` (the loan-fund accounts the caller may use) | A locked product (`isLocked`) can't be edited (`Loan.ProductLocked`): offer "copy to a new type". The officer's account picker is the lookups route, not `/api/finance/accounts` (403 for the LoansOfficer). |
+| **Entries** «التسويات البسيطة» + «ما لنا وما علينا» | `/api/finance/entries` (GET register + CSV, `/{id}`, POST, PUT, `/{id}/submit|approve|reject|cancel|reverse`, `/{id}/attachment`); `POST /entries/preview` (the effect sentence); `GET /entries/open?side=weOwe|owedToUs&fundId`; settle = `POST /api/finance/expenses` or `/incomes` with `settlesEntryId` (category omitted, forced); `POST /api/finance/loans/{id}/write-off` (multipart: `reason`, optional `file`) | E5/E6 need `Entries.Free`. «سداد الآن» on an open amount pre-fills an expense with `settlesEntryId`. A write-off always needs another approver. |
+| **Assets** «الأصول الثابتة» | `/api/finance/assets` (GET register `?categoryId&fundId&status&custodianId&search&page&pageSize[&format=csv]`, `/{id}`, `/{id}/history`, POST, PUT, DELETE); `/assets/categories`; `/{id}/dispose {date, type, saleTransactionId?, reason}` → `{bookValue, saleAmount, gainOrLoss}`; `/{id}/restore`; `POST /assets/depreciation {year, month}`; `DELETE /assets/depreciation/{year}/{month}` | Only completed months can be run (`Asset.MonthNotClosed`). The register's totals are over the whole filter (`X-Total-Count` for paging). |
+| **Payroll** «ترحيل الرواتب» | `/api/finance/payroll` (GET `?year`, `/{id}`, POST `{year, month}`, `PUT /{id}/lines {lines}`, `/{id}/no-payroll`, `/{id}/post {accounts:[{fundId, accountId}]}` → `{payments, owed}`, `/{id}/reverse {reason}`) | One account per fund (A1): `Payroll.AccountFundMismatch` lists the funds in `Extensions.funds`. `Finance.PeriodReconciled` / `Finance.InsufficientBalance` name the fund in `Extensions.fundId`/`fundNameAr` (D-44): show the name next to the message. |
+| **Position** «ما نملكه وما علينا» | `GET /api/finance/reports/position?asOf[&format=csv]` | Per fund + total; as-of date picker. |
+| Global search / activity | — | Not extended to loans, entries, assets or payroll (D-18). |
+
+**New enum values and their Arabic labels** (`FinanceEnumLabels`; the web's `util/enum-labels.ts` twin must match — CSV-1 rule):
+- `FundKind.Loan` «القرض الحسن».
+- `CategoryAppliesTo.Loan` «صندوق القرض الحسن».
+- `CategoryKind`: Normal «عادي», LoanPayout «صرف قرض», LoanRepayment «سداد قرض», AssetPurchase «شراء أصل», Payroll «رواتب», Settlement «سداد مستحقات».
+- `LoanStatus`: Draft «مسودة», AwaitingApproval «بانتظار موافقة المدير», PayoutPending «بانتظار اعتماد الصرف», Active «نشط», Paid «مسدد», WrittenOff «معفى», Cancelled «ملغي».
+- `LoanDisplayStatus`: NotStarted «لم يبدأ», Regular «منتظم», Late «متأخر», Paid «مسدد بالكامل», WrittenOff «معفى», Cancelled «ملغي».
+- `ContactReason`: Overdue «متأخر», DueThisMonth «مستحق هذا الشهر», EndingSoon «ينتهي قريبًا», Other «أخرى».
+- `ContactOutcome`: Promised «وعد بالسداد», NoAnswer «لا يرد», AlreadyPaid «سدد بالفعل», TravellingOrIll «مسافر / مريض», Refuses «يرفض», WillRenew «سيجدد», WillStop «سيتوقف».
+- `EntryTemplate`: Bill «فاتورة لم تُدفع», OwedToUs «مبلغ مستحق لنا», Retype «تصحيح نوع عملية», Opening «أرصدة البداية», Forgive «إعفاء», Free «تسوية حرة», Payroll «مستحقات الرواتب».
+- `EntryPlace`: ExpenseType «نوع صرف», IncomeType «نوع وارد», WeOwe «مستحقات علينا», OwedToUs «مستحقات لنا», Assets «الأصول الثابتة», Loans «قروض لدى المستفيدين», Opening «أرصدة البداية».
+- `EntryStatus`: Draft «مسودة», Pending «بانتظار الاعتماد», Approved «معتمدة», Rejected «مرفوضة», Cancelled «ملغاة», Reversed «معكوسة».
+- `AssetSource`: Purchase «شراء», InKind «تبرع عيني», Opening «رصيد افتتاحي».
+- `AssetStatus`: Active «قائم», Disposed «مستبعد».
+- `DisposalType`: Sold «بيع», Scrapped «تكهين», Donated «تبرع», Lost «فقد».
+- `PayrollStatus`: Draft «مسودة», Posted «مرحّل», Reversed «معكوس».
+
+**Codes with arguments or extensions:**
+- `Loan.Overpaid` — `Error.Args` = [remaining], «زيادة عن عدد الأقساط — المتبقي على المستفيد {0} فقط».
+- `Loan.NationalIdTaken` — `Extensions.borrowerId`.
+- `Payroll.AccountFundMismatch` — `Extensions.funds` = [{fundId, fundNameAr}].
+- `Finance.PeriodReconciled` / `Finance.InsufficientBalance` from payroll post — `Extensions.fundId`, `Extensions.fundNameAr`.

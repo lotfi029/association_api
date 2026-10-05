@@ -3975,6 +3975,37 @@ The checker ranks payroll 0, document 1, sponsorship 2, entry 3, loan 4 and acco
 
 **`LoanLedger` is the one place for loan money:** `LockAsync`, `CheckApproval`, `PlanCollection`, `ApplyPayout`, `ApplyCollection`, `Unallocate`, `CancelPayout`, `ReturnPayoutAsync`. Never change `PaidAmount`, `CollectedAmount` or `LoanAllocations` anywhere else. `fin_loan_check.sql` (0 rows) guards it.
 
+### Finance rev. 2 corrections (L1-L8)
+
+- **One writer per rev. 2 money state:**
+  - `LoanLedger` writes `CollectedAmount`, `PaidAmount`, `LoanAllocations` and the schedule;
+  - `SettlementRules` + `TransactionApproval` (under `EntryLock`) write an entry's `OpenAmount`;
+  - `AssetDepreciationCalculator` + `RunDepreciationHandler` write `AssetDepreciation`;
+  - `PostPayrollHandler`/`ReversePayrollHandler` write a sheet's documents and owed entries.
+
+  Never change these anywhere else. **No rev. 2 path writes `MoneyLedger` except through ordinary documents** (payout, collection, settlement, net pay) and `TransactionApproval`.
+- **Manual documents can't use system categories** (D-1, R8). A category of Kind 1/2/5 (loan payout, loan repayment, settlement) on an income/expense with no `LoanId`/`SettlesEntryId`/`PayrollPostingId` → 409 `Finance.SystemCategory`. E3 Retype refuses a reserved or system category on either side. `TransactionRules.UsesSystemPath(doc)` is the one test.
+- **LoanMath is the sheet**, and the JS mirror (`scripts/kproof/proofs/loanmath.mjs`) is its independent check:
+  - EDATE clamp through `SponsorshipScheduleBuilder.StartOf`;
+  - DATEDIF "m";
+  - Q by amount.
+
+  A change to either must keep fin11 1 (API = mirror = the literal §3.2 table at 2026-10-04/05) green. The display status is computed, never stored.
+- **A loan write-off always needs a different approver** (A3). Its approval re-checks "no pending collection" and "T unchanged" (`Loan.WriteOffStale`). Reversing it (a mirror entry) puts the loan back to Active.
+- **Depreciation only for completed months** (R6, `Asset.MonthNotClosed`). The run, its undo and every single-asset write take `AssetLock` first. Restore is refused once a later month has been run (D-34).
+- **R5:** an expense an active asset is built on can't be reversed (`Asset.PurchaseLinked`); remove the asset first (`DELETE /assets/{id}`, only with no depreciation). `Finance.Assets.MinValue` applies to all three sources.
+- **Payroll** (A1, R2, R3):
+  - `{accounts:[{fundId, accountId}]}`, exactly one active account per paying fund;
+  - documents and owed entries dated on the posting day;
+  - a reconciled fund or an account that can't pay → 409 `Finance.PeriodReconciled` / `Finance.InsufficientBalance`, with `Extensions.fundId`/`fundNameAr` (D-44), and nothing created;
+  - reverse refused only for an Approved net-pay document with no approved reversal, or a settled owed entry.
+
+  `IEmployeeDirectory.GetDepartmentHeadcountsAsync` is the only HR read, and it returns counts only (SR-8.5).
+- **Position report** (`GET /api/finance/reports/position?asOf`, D-15): cash, loans, asset book value, owed to us and we owe, all as of the date, each counted until its own reversal's date. Today's figures equal the live columns (`Balance`, `NetDue − Collected − WrittenOff`, book value, `OpenAmount`) — fin14 10 proves it against psql.
+- **Accepted risk (R10):** AnyFund expense categories still fit the loan fund (A2), so an ordinary expense can be paid from it. The loan fund summary shows such expenses on their own line, «مصروفات أخرى من صندوق القرض». Not prevented; recorded.
+- **L0 correction:** the L0 table said `docs/FINANCE-TABLES.md` and `docs/FINANCE-ERD.md` were absent. They existed (v1, F9). L8 appended the rev. 2 cards (sections E-I) and ERD §7 (generated from `pg_catalog`) instead of creating new files.
+- **Proof runners:** fin10 (setup + lifecycle), fin11 (collections, the §3.2 table, R4, R9), fin12 (entries, write-off), fin13 (assets), fin14 (payroll + position). Each tags its data. Payroll takes a free (year, month) slot in 2090-2099. The v1 re-run is fin1-fin9 + rv5 + csv1.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

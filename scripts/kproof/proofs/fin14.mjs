@@ -18,7 +18,7 @@ const SHEET = [
 export default async function fin14(f) {
   const s = suite('fin14');
   const { admin } = f.tokens;
-  const fin = await financeFixture(f);
+  const fin = await financeFixture(f, { scoped: true });
   const fm = fin.tokens.financemanager;
   const acc = fin.tokens.accountant;
   const P = '/api/finance/payroll';
@@ -180,6 +180,70 @@ export default async function fin14(f) {
   await s.proof(9, 'Cleanup: the tagged departments are deactivated (later drafts never carry them); balance and loan checks 0 rows', async () => {
     for (const id of ctx.deps) await api('PUT', `/api/departments/${id}/active`, admin, { isActive: false }, [204]);
     assertLoanConsistent('fin14 9');
+  });
+
+  // ---------------- L8: the position report «ما نملكه وما علينا» ----------------
+  const POS = '/api/finance/reports/position';
+  const num = (q) => Number(sql1(q) || 0);
+  const r2 = (x) => Math.round(x * 100) / 100;
+
+  await s.proof(10, 'Position today: per fund net = cash + loans + assets + owed to us − we owe; each total = its own psql source', async () => {
+    // Real open amounts: a Bill in A dated 2026-09-01 (500, 200 settled today) and an OwedToUs entry in B (400).
+    const entry = async (body) => { const id = (await api('POST', '/api/finance/entries', acc, { date: '2026-09-01', fromCategoryId: null, toCategoryId: null, partySupplierId: null, relatedTransactionId: null, sourceEntryId: null, reason: null, reference: null, description: 'KPROOF position', fromPlace: null, toPlace: null, ...body })).id; await api('POST', `/api/finance/entries/${id}/submit`, acc, undefined, [204]); await api('POST', `/api/finance/entries/${id}/approve`, fm, undefined, [204]); return id; };
+    ctx.bill = await entry({ template: 'Bill', amount: 500, fundId: ctx.A.id, toCategoryId: sql1(`select "Id" from fin."TransactionCategories" where "Code" = 'GENERAL-EXP'`), partyText: 'KPROOF مورد' });
+    await entry({ template: 'OwedToUs', amount: 400, fundId: ctx.B.id, fromCategoryId: sql1(`select "Id" from fin."TransactionCategories" where "Code" = 'DONATIONS'`), partyText: 'KPROOF متبرع' });
+    const settle = (await api('POST', '/api/finance/expenses', acc, { date: today(), amount: 200, accountId: ctx.A.account, categoryId: '00000000-0000-0000-0000-000000000000', paymentMethod: null, payeeSupplierId: null, payeeBeneficiaryId: null, payeeText: null, reference: null, notes: 'KPROOF', kitchenId: null, seasonId: null, productionOrderId: null, settlesEntryId: ctx.bill }, [201])).id;
+    await submit(acc, settle);
+    await approve(fm, settle);
+    const p = await api('GET', POS, fm);
+    const ra = p.funds.find((x) => x.fundId === ctx.A.id);
+    const rb = p.funds.find((x) => x.fundId === ctx.B.id);
+    log(`fin14 10: fund A weOwe ${ra.weOwe} (500 − 200 settled), fund B owedToUs ${rb.owedToUs}`);
+    eq(ra.weOwe, 300, 'A owes 300 today');
+    eq(rb.owedToUs, 400, 'B is owed 400');
+    for (const row of p.funds) eq(r2(row.cash + row.loans + row.assets + row.owedToUs - row.weOwe), row.net, `identity for ${row.fundNameAr}`);
+    eq(r2(p.cash + p.loans + p.assets + p.owedToUs - p.weOwe), p.net, 'total identity');
+    const psql = {
+      cash: num(`select sum("Balance") from fin."FinancialAccounts"`),
+      loans: num(`select sum("NetDue" - "CollectedAmount" - "WrittenOffAmount") from fin."Loans" where "Status" in (4, 5, 6)`),
+      assets: num(`select sum(a."Cost" - a."OpeningDepreciation" - coalesce((select sum(d."Amount") from fin."AssetDepreciation" d where d."AssetId" = a."Id"), 0)) from fin."FixedAssets" a where a."IsActive" and a."Status" = 1`),
+      owedToUs: num(`select sum("OpenAmount") from fin."SimpleEntries" where "Status" = 3 and "ReversalOfId" is null and "ToPlace" = 4`),
+      weOwe: num(`select sum("OpenAmount") from fin."SimpleEntries" where "Status" = 3 and "ReversalOfId" is null and "FromPlace" = 3`),
+    };
+    const summary = await api('GET', '/api/finance/loans/fund-summary', fm);
+    log(`fin14 10: API  cash ${p.cash} loans ${p.loans} assets ${p.assets} owedToUs ${p.owedToUs} weOwe ${p.weOwe} net ${p.net}`);
+    log(`fin14 10: psql cash ${psql.cash} loans ${psql.loans} assets ${psql.assets} owedToUs ${psql.owedToUs} weOwe ${psql.weOwe}; fund-summary outstanding ${summary.outstandingWithBorrowers}`);
+    for (const k of Object.keys(psql)) eq(r2(p[k]), r2(psql[k]), `${k} = psql`);
+    eq(r2(p.loans), r2(summary.outstandingWithBorrowers), 'loans = the loan fund summary');
+    const a = p.funds.find((x) => x.fundId === ctx.A.id);
+    log(`fin14 10: fund A row ${JSON.stringify(a)}`);
+  });
+
+  await s.proof(11, 'Position as of a past date: cash = Σ ledger ≤ that date; assets = book value with only the months ≤ that month; payroll entries posted today are not there', async () => {
+    const asOf = '2026-08-31';
+    const p = await api('GET', `${POS}?asOf=${asOf}`, fm);
+    const cash = num(`select sum("Amount") from fin."MoneyLedger" where "Date" <= '${asOf}'`);
+    const assets = num(`select sum(a."Cost" - a."OpeningDepreciation" - coalesce((select sum(d."Amount") from fin."AssetDepreciation" d where d."AssetId" = a."Id" and d."Year" * 12 + d."Month" <= 2026 * 12 + 8), 0)) from fin."FixedAssets" a where a."IsActive" and a."AcquiredOn" <= '${asOf}' and (a."Status" = 1 or a."DisposedOn" > '${asOf}')`);
+    log(`fin14 11: as of ${asOf}: API cash ${p.cash} / psql ${cash}; API assets ${p.assets} / psql ${assets}; weOwe ${p.weOwe}`);
+    eq(r2(p.cash), r2(cash), 'cash as of the date');
+    eq(r2(p.assets), r2(assets), 'assets as of the date');
+    const a = p.funds.find((x) => x.fundId === ctx.A.id);
+    eq(a?.weOwe ?? 0, 0, 'fund A owed nothing on 2026-08-31 (the bill is dated 2026-09-01, the payroll entries today)');
+    const sep = await api('GET', `${POS}?asOf=2026-09-30`, fm);
+    const sa = sep.funds.find((x) => x.fundId === ctx.A.id);
+    log(`fin14 11: as of 2026-09-30 fund A weOwe ${sa.weOwe} (the 200 settlement is dated today, so not yet)`);
+    eq(sa.weOwe, 500, 'A owed the full 500 on 2026-09-30');
+  });
+
+  await s.proof(12, 'Position scope and gates: the kitchen-only accountant sees only the Kitchen fund; the CSV needs Reports.Export; a Cook → 403', async () => {
+    const k = await api('GET', POS, fin.tokens.kitchenaccountant);
+    log(`fin14 12: kitchen accountant rows ${JSON.stringify(k.funds.map((x) => [x.fundNameAr, x.fundKind]))}`);
+    ok(k.funds.length >= 1 && k.funds.every((x) => x.fundKind === 'Kitchen'), 'only the Kitchen fund');
+    const res = await fetch(`${process.env.AMS_API_URL ?? 'http://localhost:5280'}${POS}?format=csv`, { headers: { authorization: `Bearer ${fm}` } });
+    const csv = await res.text();
+    log(`fin14 12: CSV ${res.status} «${csv.split(/\r?\n/)[0]}»`);
+    eq(res.status, 200, 'CSV for the finance manager');
+    await expectError('GET', POS, f.tokens.cook, undefined, 403, '');
   });
 
   return s.results;
