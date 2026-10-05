@@ -1005,6 +1005,9 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsConcurrent")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsOpeningBalance")
+                        .HasColumnType("boolean");
+
                     b.Property<decimal>("LastInstallmentAmount")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
@@ -1021,6 +1024,9 @@ namespace Finance.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
+
+                    b.Property<DateOnly?>("OpeningAsOfDate")
+                        .HasColumnType("date");
 
                     b.Property<Guid?>("PayoutTransactionId")
                         .HasColumnType("uuid");
@@ -1079,6 +1085,8 @@ namespace Finance.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_Loans_InstallmentCount", "\"InstallmentCount\" BETWEEN 1 AND 120");
 
+                            t.HasCheckConstraint("CK_Loans_OpeningAsOf", "\"IsOpeningBalance\" = (\"OpeningAsOfDate\" IS NOT NULL)");
+
                             t.HasCheckConstraint("CK_Loans_Status", "\"Status\" BETWEEN 1 AND 7");
 
                             t.HasCheckConstraint("CK_Loans_Terms", "\"Amount\" > 0 AND \"NetDue\" > 0 AND \"DiscountRate\" BETWEEN 0 AND 1");
@@ -1108,6 +1116,9 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsOpening")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("IsReversed")
                         .HasColumnType("boolean");
 
@@ -1120,7 +1131,7 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("ReversedByTransactionId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("TransactionId")
+                    b.Property<Guid?>("TransactionId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTime?>("UpdatedAtUtc")
@@ -1145,6 +1156,8 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.ToTable("LoanAllocations", "fin", t =>
                         {
                             t.HasCheckConstraint("CK_LoanAllocations_Amount", "\"Amount\" > 0");
+
+                            t.HasCheckConstraint("CK_LoanAllocations_Opening", "\"IsOpening\" = (\"TransactionId\" IS NULL)");
                         });
                 });
 
@@ -2546,8 +2559,7 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.HasOne("Finance.Domain.Transactions.FinancialTransaction", null)
                         .WithMany()
                         .HasForeignKey("TransactionId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Finance.Domain.Loans.LoanInstallment", b =>

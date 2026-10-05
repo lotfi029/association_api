@@ -26,6 +26,10 @@ internal sealed class PayrollEndpoints : IEndpoint
             (await handler.HandleAsync(new GetPayrollQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Payroll.View);
 
+        g.MapGet("/{id:guid}/accounts", async (Guid id, IQueryHandler<GetPayrollAccountsQuery, IReadOnlyList<PayrollFundAccounts>> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetPayrollAccountsQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Payroll.Post);
+
         g.MapPost("/", async (CreatePayrollCommand command, ICommandHandler<CreatePayrollCommand, Guid> handler, CancellationToken ct) =>
             (await handler.HandleAsync(command, ct)).Match(id => Results.Created($"/api/finance/payroll/{id}", new { id }), r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Payroll.Post);

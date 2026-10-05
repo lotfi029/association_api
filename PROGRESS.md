@@ -12016,7 +12016,7 @@ Role-claim counts were read from `hr."AspNetRoleClaims"` on both databases and a
 ### Known gaps (whole rev. 2 run)
 
 - **The literal §3.2 table is anchored to its date.** The run compared the API with the literal table on 2026-10-04 (planning) and 2026-10-05 (this run; the table's figures still held). On any other day the expected values come from the JS mirror (`loanmath.mjs`), itself checked against the literal table at the anchor date. Column Z (paid this month) is literal only in October 2026.
-- **The position report covers what the plan names, not every entry place.** An E4 / E6 entry into the Assets or Loans place (e.g. "opening balance → assets") changes no `FixedAssets` or `Loans` row, so the report's assets and loans figures don't include it; only its WeOwe / OwedToUs side shows. The plan defines those two parts from the asset and loan tables.
+- ~~**The position report covers what the plan names, not every entry place.** An E4 / E6 entry into the Assets or Loans place (e.g. "opening balance → assets") changes no `FixedAssets` or `Loans` row, so the report's assets and loans figures don't include it; only its WeOwe / OwedToUs side shows. The plan defines those two parts from the asset and loan tables.~~ **Closed by R2-FIX-1 (I-3):** E4/E6 now refuse a user-chosen Assets or Loans place (400 `Entry.SystemPlaceNotAllowed`); existing loans are opening loans and opening assets are assets of source Opening, both of which the report reads.
 - **An asset created at the same instant as a reversal of its purchase is not serialised** (L6). Each is refused in any non-overlapping order (proved).
 - **Dev-database leftovers, all KPROOF:**
   - the seven `FA__000001`…`FA__000007` asset numbers (L6, before the prefix fix);
@@ -12064,3 +12064,133 @@ Every route below is live on `finance-r2`. Nothing in `association_web` was chan
 - `Loan.NationalIdTaken` — `Extensions.borrowerId`.
 - `Payroll.AccountFundMismatch` — `Extensions.funds` = [{fundId, fundNameAr}].
 - `Finance.PeriodReconciled` / `Finance.InsufficientBalance` from payroll post — `Extensions.fundId`, `Extensions.fundNameAr`.
+
+## FINANCE R2-FIX-1 — opening loans, re-pack, entry places, pending-collection guard, coverage wording, web reads (cloud, finance-r2-fix1)
+
+**Source:** `docs/FINANCE-R2-FIX1-PROMPT.md` + the owner's approval corrections B1-B6 / S1-S7, against `docs/FINANCE-R2-IMPLEMENTATION-REVIEW.md` (I-1…I-6) and `docs/FINANCE-R2-WEB-PLAN.md` §0 (A-1…A-5). Branch `finance-r2-fix1` from `origin/finance-r2` @ `e761607` (= `2f45c62` + the rev. 2 docs commit). One commit. Owner decisions: **I-1 = A** (opening loans); **G4 = the quick dialog** (no batch endpoint); a concurrent opening loan is AwaitingApproval → Active on approval; a locked opening loan's cancel answers `Loan.OpeningLocked`.
+
+### Cloud environment
+
+- The session started on the web repo's container with no .NET SDK and no `ams-*` helpers: `bash docs/ams-cloud-init.sh` (from the API checkout) → exit 0 (SDK 10.0.401, dotnet-ef 10.0.11, Postgres 17.11 in Docker on :5544).
+- **`AMS_TEST_PASSWORD` in the environment has no digit**, so the forced admin change answered 400 `Auth.PasswordRequiresDigit` and the first `ams-verify` stopped there. Every command of this session ran with a session-derived value (the environment value + one digit), in memory only - never printed or written. Fix the variable in the environment settings for the next session.
+- `ams-verify` (with that value) → «ALL CLOUD-0A CHECKS PASSED» (two passes, catalog 200, role claims, fin 30, fresh DB).
+- `ams-up` keeps an API that already answers `/health`: after a rebuild the API must be stopped first (`scripts/cloud-stop.sh`), or the old binaries keep serving. One fin15 run hit the old API this way (see «Pre-fix hole», below).
+- The proof runners need `PGPASSWORD=postgres` (the compose default `cloud-common.sh` exports) and `AMS_API_LOG=$HOME/ams-api.log`.
+- `pg_dump` of dev before `FinanceR2b`: the host's pg_dump 16 refuses server 17, so the dump was taken inside the container (`docker exec ams-modular-postgres pg_dump -Fc`) and copied to `$HOME/ams_modular_pre_r2b.dump` (538,804 bytes; not in the repo).
+- `dotnet format --verify-no-changes` on this Linux checkout reports every file (`.editorconfig` `end_of_line = crlf`, the clone is LF under `* text=auto`). The gate was run on a CRLF copy of the tree (what a Windows checkout sees).
+- The cloud API logs each EF command twice (Serilog + the console provider); command counts count `INF] Executed DbCommand` only.
+
+### What changed (L0 facts → the change)
+
+| # | Where | Change |
+|---|---|---|
+| I-1 | `Loan.cs` (`IsOpeningBalance`, `OpeningAsOfDate`, `RegisterOpening`, `SetOpening`, `CancelOpening`, `ApproveConcurrent` → Active for an opening loan); `LoanAllocation` (`TransactionId` nullable, `IsOpening`, `Opening`, `Relay`); `LoanLedger.LayOpening` / `OpeningLockedAsync` / `ClearOpeningAsync`; `LoanLifecycle` (`LoanRegistration.PrepareAsync` shared by register and opening, `RegisterOpeningLoanHandler`, `UpdateOpeningLoanHandler`, the opening branch of `CancelLoanHandler`, the normal PUT refuses an opening loan); `LoanEndpoints` `POST /opening`, `PUT /{id}/opening` (Loans.Setup) | opening loans |
+| I-1 / B2 / B3 | `LoanBalances.OpeningAsync` + `OutstandingAsync`; `PositionReport` (+ `PositionFundRow.OpeningLoans`, `PositionReport.OpeningLoans`, CSV column «منها قروض قائمة عند البدء»); `LoanFundSummary.OpeningLoans` | opening loans enter outstanding at `OpeningAsOfDate`; shown on their own |
+| I-1 / S3 | `LoanListItem.IsOpeningBalance`/`OpeningAsOfDate`; `LoanDetail.OpeningCollected`/`OpeningAsOfDate`/`OpeningLine`; `LoanPaymentItem.InstallmentNo` | statement line «محصّل قبل البدء — 3600 حتى 2026-10-05»; where each collection lies now |
+| I-2 | `LoanRepack` (Domain, pure); `LoanLedger.UnallocateAsync` → re-pack; `TransactionApproval` calls it; `LoanRepackSeeder` (startup repair of a pre-fix hole); `fin_loan_check.sql` «prefix», «opening», payout check skips opening loans, schedule check covers an AwaitingApproval opening loan | re-pack |
+| I-3 | `EntryRules` (`OpeningSides` = WeOwe, OwedToUs; E4/E6 `IsSystemPlace`); `EntryErrors.SystemPlaceNotAllowed` | 400 `Entry.SystemPlaceNotAllowed` |
+| I-4 | `ReversalRules` (create); `LoanLedger.CheckApproval(…, pendingCollections)` + `TransactionApproval` (count read after the loan lock) | 409 `Loan.HasPendingCollections` |
+| I-5 | `LoanMath.CoverageLine.PaidBefore`, `CoverageSentence`; `CoverageLineItem.PaidBefore` | «باقي القسط 5 (600)» |
+| I-6 | `scripts/kproof/sql/dev-r2-residue.sql`; `docs/FINANCE-DEPLOY.md` rev. 2 section | read-only SELECT; "production starts from the migrations + the seeder only; no kproof data" |
+| A-1 | `TransactionSummary`/`TransactionDetail` + `LoanId, LoanNumber, BorrowerName, SettlesEntryId, PayrollPostingId`; `TransactionMap.LoanLinksAsync` (one query, none without a loan) | links |
+| A-2 | `LoanWork.cs` `GetLoanPendingWorkHandler`; `GET /loans/pending`, `/pending/count` (`RequireAnyPermission(Loans.Approve, Transactions.Approve, Entries.Approve)`) | «تنتظر اعتمادك» |
+| A-3 | `GetLoanCollectionsHandler`; `GET /loans/collections` (Loans.View) | «التحصيلات» |
+| A-4 | `AssetPurchaseCandidates.cs`; `GET /assets/purchase-candidates` (Assets.Manage) | |
+| A-5 | `PayrollAccounts.cs`; `GET /payroll/{id}/accounts` (Payroll.Post) | |
+
+**Migration `FinanceR2b`** (`20261005031012`): `Loans.IsOpeningBalance` boolean NOT NULL DEFAULT false, `Loans.OpeningAsOfDate` date NULL, `LoanAllocations.TransactionId` → NULL, `LoanAllocations.IsOpening` boolean NOT NULL DEFAULT false, CHECK `CK_Loans_OpeningAsOf` `"IsOpeningBalance" = ("OpeningAsOfDate" IS NOT NULL)`, CHECK `CK_LoanAllocations_Opening` `"IsOpening" = ("TransactionId" IS NULL)`. No table.
+
+**New error codes (both resx):** `Loan.OpeningLocked` (409), `Loan.OpeningAmountInvalid` (400), `Loan.OpeningDateInvalid` (400), `Entry.SystemPlaceNotAllowed` (400). Permissions unchanged (Finance 39, catalog 200).
+
+### `LoanAllocations` readers (B6) - all on live rows
+
+| Reader | Rows |
+|---|---|
+| `LoanLedger.LockAsync` | live (`NOT IsReversed`) |
+| `LoanReads` statement (`InstallmentNo`, `OpeningCollected`) | live |
+| `GetLoanCollectionsHandler` (A-3 `installmentNo`) | live |
+| `LoanBalances.OpeningAsync` | live opening rows |
+| `LoanRepackSeeder` | live |
+| `fin_loan_check.sql` installment / collected / collection | live |
+| the previews and `LoanMath` | read `PaidAmount` (= Σ live rows) |
+| `LoanLedger.OpeningLockedAsync` | **every** non-opening row (a document ever touched the loan) - deliberate |
+| `LoanLedger.ClearOpeningAsync` | **every** row of the loan (the rows it removes; reached only when nothing locks it) - deliberate |
+| `fin_loan_check.sql` «opening» | every `IsOpening` row (an opening row on a non-opening loan is wrong whether live or not) |
+
+### Pre-fix hole on dev (a correction, not a deletion)
+
+One fin15 run hit the API before it was restarted on the new code. Its proof 5 (C1, C2, reverse C1) ran on the pre-fix ledger and left `LN_000016` with installment 1 open and installment 2 paid - the I-2 defect, and the new «prefix» invariant reported it. `LoanRepackSeeder` (startup) re-packed it with the I-2 rule, marked with that loan's collection reversal `REV_000007`: C2 now lies on installment 1, the old rows stay (reversed); `fin_loan_check.sql` → 0 rows. On a database with no hole (fresh, production) the seeder changes nothing.
+
+### Proofs (fin15, dev; the same 18/18 on fresh) - status, code, psql
+
+| # | Case | Result |
+|---|---|---|
+| 1 | I-1a: §3.2 loan 1 as an opening loan (exec 2026-03-15, collected 3,600, as of 2026-10-05) | 201; psql `MoneyLedger` rows 156 → 156; Active, no payout, 4 opening allocations with `TransactionId` null; API `[1,900,10800,3600,7200,4,6,2,3,2700,0,"2026-08-15","Late"]` = mirror = §3.2 row 1; statement «محصّل قبل البدء — 3600 حتى 2026-10-05», total 3,600; B2: position loans 278,816.67 → 286,016.67 (+7,200), «قروض قائمة عند البدء» 113,700 → 120,900, net +7,200, totals tie; fund summary outstanding +7,200, openingLoans +7,200, closing cash unchanged 1,252,483.33, cash identity ties; B3: as of 2026-06-30 loans 68,850.03 → 68,850.03 (excluded); loan check 0 |
+| 2 | I-1b: a document collection 900 → Q 5; cancel; PUT opening; collected = NetDue; as-of future; as-of before execution; the accountant | Q 5 (live `1-4:opening`, `5:C`); cancel 409 `Loan.OpeningLocked`; PUT 409 `Loan.OpeningLocked`; 400 `Loan.OpeningAmountInvalid`; 400 `Finance.FutureDate`; 400 `Loan.OpeningDateInvalid`; 403 |
+| 3 | I-1c + B5: pending E5 on an opening loan | PUT 409 / cancel 409 `Loan.OpeningLocked`; E5 cancelled → PUT 204, collected 2,700, 3 opening rows re-laid; cancel 204 → status 7, collected 0, psql 0 installments, 0 allocations; loan check 0 |
+| 4 | I-1d + B1: concurrent opening loan | status 2 with 12 installments + 1 allocation; normal PUT 409 `Loan.InvalidTransition`; approve → 4, no payout; a second one rejected (`POST /cancel` on AwaitingApproval - the existing reject path) → 7, 0 installments, 0 allocations, collected 0 |
+| 5 | I-2: C1, C2 approved → reverse C1 | live `1:C2:900`; installment 2 `0.00`; 2 rows reversed by the collection reversal; Q 1, T 9,900, AA 2026-12-05, Regular = mirror; A-3 C2 `installmentNo` 1, C1 null + reversed; statement C2 → 1; prefix 0 |
+| 6 | S4a: opening 3,600 + C1 + C2, reverse C1 | live `1-4:opening`, `5:C2`; the 4 old opening rows reversed by the reversal; Q 5; loan check 0 |
+| 7 | S4b: reverse the newest collection | allocation rows 2 → 2 (no insert); only C2's own row reversed; C1 stays on 1 |
+| 8 | S5 (quoted, unchanged): reverse a collection of a written-off loan | 409 `Loan.NotActive` «بدون نوع تمويل — لا يوجد قرض نشط للمستفيد.» (reverse the write-off first, D-7) |
+| 9 | I-3 | psql user-chosen Assets/Loans entries: none (no data changed); E4 → Assets 400 `Entry.SystemPlaceNotAllowed` «… استخدم «أصل — رصيد افتتاحي» أو «قرض قائم».»; `en` «… use “Asset — opening balance” or “Existing loan” instead.»; E6 from Loans 400; fin12 (write-off) 14/14 |
+| 10 | I-4 | pending collection → reverse payout 409 `Loan.HasPendingCollections`; reversal first, then a collection → approve 409, reversal stays status 2; collection cancelled → approve → loan 7 |
+| 11 | I-5 | preview 600 → «يغطي باقي القسط 5 (600)», `paidBefore` 300; 900 → «يغطي باقي القسط 5 (600) و 300 من القسط 6» |
+| 12 | A-1 | approvals row + detail carry `LN_…` + borrower; commands per one-Income register page: 7 with a loan, 6 without (+1) |
+| 13 | A-2 | FinanceManager: payouts 3, collections 5, reviewed 6, concurrentLoans 3, writeOffs 1, count 17 = `/count`; S1 sentence «يغطي باقي القسط 5 (600)»; own write-off `canApprove` false; with `RequireDifferentApprover` on own collection false / others true, count 17 → 14 = actionable; Accountant 403 (`/pending`, `/count`), LoansOfficer 403 |
+| 14 | A-3 | totalCount 108 = psql 108; pages 1/2 (50) disjoint; fin11 borrowers 60 collections over 9 loans; `needsReview=true` 11 = psql 11, all flagged; `check` ∈ {Match, DiffersFromInstallment}; LoansOfficer 200 |
+| 15 | A-4 | candidates `EXP_000055` 1,000 (meetsMinValue false), `EXP_000054` 20,000 (true); after an asset on 20,000 → only `EXP_000055`; LoansOfficer 403 |
+| 16 | A-5 | two groups (fund A net 3,000, B 2,000); A account balance 79,000 = `/accounts`, available 78,500 (a pending 500); B available 50,000; accountant 403 |
+| 17 | I-6 | `dev-r2-residue.sql` (cloud dev): `kproof accounts 23`, `borrowers 59`, `funds 14`, `open STL_000015 300.00`, `open STL_000016 400.00` (this cloud DB has no `FA__` assets and no 2095-04 sheet - those are on the local dev DB) |
+
+fin12 4 changed: its E4 now uses OwedToUs (Assets is refused first by I-3), still 409 `Entry.OpeningClosed`.
+
+### Gates (every exit quoted)
+
+- `dotnet build Ams.Modular.slnx -warnaserror` → 0 errors, 0 warnings (via `ams-up`, exit 0).
+- `dotnet format --verify-no-changes` on the CRLF copy → exit 0 (0 findings).
+- `has-pending-model-changes` ×7 → "No changes have been made to the model since the last migration." (exit 0 each).
+- `check-resx.mjs` → Finance 157 codes, 0 missing (exit 0). `check-readiness-lock.mjs` → 6 finance lock-order checks pass (exit 0).
+- `fin_balance_check.sql`, `fin_loan_check.sql`, `fin_sponsorship_check.sql` → 0 rows on dev and on fresh.
+- Baseline before the change (dev, old code): fin10-fin14 69/70 - fin12 10 needs an approved General-fund reconciliation, which this fresh cloud dev DB gets only from fin5 in a full run (it passed in both full suites below).
+- **Full suite dev 328/328 (exit 0); fresh `ams_modular_finr2_fresh` (idempotent scripts + psql, API :5281, users + KPROOF data seeded) 328/328 (exit 0).**
+- Counts (dev = fresh): catalog 200; Admin 200, FinanceManager 39, Accountant 25, LoansOfficer 3, Cook 25, Employee 3, HR 27, InventoryManager 78, KitchenManager 45, Manager 7, Storekeeper 39; `fin` tables 30, sequences 12.
+- Secret grep of the staged diff for both values → 0; test projects 0.
+
+### Decisions taken
+
+1. Branch from the `finance-r2` tip `e761607` (= `2f45c62` + the docs commit only).
+2. A concurrent opening loan is created AwaitingApproval with its schedule and opening allocations laid; approval moves it straight to Active (owner).
+3. A locked opening loan's cancel and edit both answer 409 `Loan.OpeningLocked` (owner). Locked = any non-opening allocation row, a not rejected/cancelled Income, or an E5 Draft/Pending/Approved (B5).
+4. B1: the reject path of a concurrent loan is the existing `POST /loans/{id}/cancel`; for an opening loan it ends like `CancelOpening`.
+5. The opening edit is its own route `PUT /loans/{id}/opening` (Loans.Setup); the normal `PUT /loans/{id}` refuses an opening loan (409 `Loan.InvalidTransition`), because its dates carry the laid schedule.
+6. Extra 400 codes: `Loan.OpeningAmountInvalid`, `Loan.OpeningDateInvalid` (`asOfDate` before the execution date). `asOfDate` in the future reuses `Finance.FutureDate`.
+7. B3 `OpeningAsOfDate` stored on the loan; opening allocations are dated the entry time. As-of reads count an opening loan (Active/Paid/WrittenOff) from `OpeningAsOfDate`.
+8. **B2: no opening-source line existed**, so `OpeningLoans` «قروض قائمة عند البدء» was added to the position report (per fund, total, CSV) and to the loan fund summary; it is already inside Loans / Outstanding.
+9. **B4: code, not key.** The error infrastructure resolves one message per `Error.Code` (`ResultHttpExtensions.Localize`), so a per-call key on `Entry.InvalidPlaces` was not possible; the new code `Entry.SystemPlaceNotAllowed` (400) carries the hint; `Entry.InvalidPlaces` and its text are unchanged.
+10. Re-pack order: opening first, then `ApprovedAtUtc`, then `Number`; rows are re-laid only when the layout changes.
+11. `LoanRepackSeeder`: a pre-fix hole is repaired at startup with the same rule (cause = the loan's latest approved collection reversal) - a correction through the seeder, never a delete. One AMS0002 per-method pragma, listed in CLAUDE.md.
+12. A-2: own items are shown with `canApprove` false (not hidden as `/approvals` does); a loan write-off is never approvable by its requester; reviewed rows are always actionable; `count` = actionable rows. Sections the caller lacks are `null`.
+13. A-3: `pageSize` 1-200 (default 50), 1-based `page`, `X-Total-Count`; `check` codes `Match` / `DiffersFromInstallment` (S2); `installmentNo` = the first installment of its live allocations.
+14. A-4: below-MinValue purchases are listed with `meetsMinValue` false; a purchase with a live reversal is excluded (the create rule).
+15. A-5: groups are the sheet's funds in the caller's scope; `available` = balance − `PendingOutflowAsync` per account.
+16. Fund scope: the API has no header fund; "fund-scoped" = `ApplyFundScope` (+ optional `fundId` where offered).
+17. PR: a new draft PR `finance-r2-fix1` → `finance-r2` (not pushed onto PR #18).
+
+### Known gaps
+
+- A document collection back-dated before an opening loan's `OpeningAsOfDate` would be subtracted in an as-of read for a date between the two (the loan is not counted yet). The UI should not allow a collection dated before the as-of date; no rule refuses it today.
+- `LoanRepackSeeder` reads every installment once per boot (a single indexed query); fine at the association's size.
+- The approval message mentioned «A-1…A-6»; no A-6 is defined in the prompt or the web plan, so the contract notes cover A-1…A-5.
+- Global search / activity still don't cover loans, entries, assets or payroll (N-1, unchanged).
+
+### Web contract notes (for the R2W session)
+
+- **I-1 `POST /api/finance/loans/opening`** (Loans.Setup) body `{borrowerId | newBorrower, productId, projectId, registrationDate, executionDateOverride?, guarantor?, notes?, collectedToDate, asOfDate}` → 201 `{id}`. Errors: 400 `Loan.OpeningAmountInvalid`, 400 `Loan.OpeningDateInvalid`, 400 `Finance.FutureDate`, the register's codes. **`PUT /api/finance/loans/{id}/opening`** `{projectId, registrationDate, executionDateOverride?, guarantor?, notes?, collectedToDate, asOfDate}` → 204 / 409 `Loan.OpeningLocked` / 409 `Loan.InvalidTransition`. Cancel / reject: `POST /loans/{id}/cancel {reason}` → 204 / 409 `Loan.OpeningLocked`. `LoanListItem` + `isOpeningBalance`, `openingAsOfDate`; `LoanDetail` (+ statement) + `openingCollected`, `openingAsOfDate`, `openingLine`; `LoanPaymentItem` + `installmentNo`. Position: `funds[].openingLoans`, `openingLoans`; fund summary `openingLoans`.
+- **I-5** `CoverageLineItem {seqNo, applied, completes, paidBefore}` (preview, record result, A-2).
+- **A-1** `TransactionSummary` / `TransactionDetail` + `loanId, loanNumber, borrowerName, settlesEntryId, payrollPostingId` (null when not set).
+- **A-2 `GET /api/finance/loans/pending`** (any of Loans.Approve / Transactions.Approve / Entries.Approve, else 403) → `{payouts, collections, reviewed, concurrentLoans, writeOffs, count}`; a section is `null` without its permission. `payouts[] {transactionId, number, date, loanId, loanNumber, borrowerName, amount, installmentCount, installmentAmount, canApprove}`; `collections[] {transactionId, number, date, loanId, loanNumber, borrowerName, amount, scheduledInstallment, coverage[], sentence, needsReview, otherPendingOnLoan, canApprove}`; `reviewed[] {transactionId, number, date, loanId, loanNumber, borrowerName, amount, scheduledInstallment, reason, canApprove:true}` (act: `POST /loans/collections/{id}/review`); `concurrentLoans[] {loanId, number, borrowerId, borrowerName, productNameAr, amount, netDue, registrationDate, isOpeningBalance, otherLoans[{loanId, number, status, netDue, remaining}], canApprove}`; `writeOffs[] {entryId, number, date, loanId, loanNumber, borrowerName, amount, remainingNow, stale, canApprove}`. **`GET /loans/pending/count`** → `{count}`.
+- **A-3 `GET /api/finance/loans/collections`** (Loans.View) `?from&to&status&needsReview&centerId&villageId&search&page=1&pageSize=50` (≤ 200) → `{items[], totalCount, page, pageSize}` + `X-Total-Count`; item `{transactionId, number, date, loanId, loanNumber, borrowerId, borrowerName, nationalId, villageId, villageNameAr, installmentNo, amount, scheduledInstallment, check: Match|DiffersFromInstallment, status, needsReview, reversed}`.
+- **A-4 `GET /api/finance/assets/purchase-candidates`** (Assets.Manage) `?fundId` → `[{transactionId, number, date, amount, fundId, fundNameAr, categoryId, categoryNameAr, payeeText, notes, meetsMinValue}]`.
+- **A-5 `GET /api/finance/payroll/{id}/accounts`** (Payroll.Post) → `[{fundId, fundNameAr, net, accounts:[{id, nameAr, type, balance, available}]}]`; 404 `Payroll.NotFound`.
+- **I-3** E4/E6 with Assets/Loans → 400 `Entry.SystemPlaceNotAllowed`. **I-4** payout reversal → 409 `Loan.HasPendingCollections`.

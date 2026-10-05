@@ -135,7 +135,11 @@ internal static class TransactionApproval
                 return Result.Failure<FinancialTransaction>(TransactionErrors.NotFound);
             }
 
-            Result<LoanCollectionPlan?> checkedLoan = LoanLedger.CheckApproval(loan, doc, original);
+            // R2-FIX-1 (I-4): a payout reversal waits for the loan's pending collections (read after the loan lock).
+            decimal pending = doc.Type == TransactionType.Reversal && original?.Type == TransactionType.Expense
+                ? await LoanLedger.PendingCollectionsAsync(db, fundContext, lid, null, ct)
+                : 0m;
+            Result<LoanCollectionPlan?> checkedLoan = LoanLedger.CheckApproval(loan, doc, original, pending);
             if (checkedLoan.IsFailure)
             {
                 return Result.Failure<FinancialTransaction>(checkedLoan.Error);
@@ -267,7 +271,7 @@ internal static class TransactionApproval
             }
             else if (original is not null)
             {
-                LoanLedger.Unallocate(loan, original.Id, doc.Id, nowUtc);
+                await LoanLedger.UnallocateAsync(db, fundContext, loan, original.Id, doc.Id, nowUtc, ct);
             }
         }
 

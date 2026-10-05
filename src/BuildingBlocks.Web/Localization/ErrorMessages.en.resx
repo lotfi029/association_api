@@ -1414,6 +1414,18 @@
   <data name="Loan.WriteOffStale" xml:space="preserve">
     <value>The remaining balance changed since the write-off was requested; request it again.</value>
   </data>
+  <data name="Loan.OpeningLocked" xml:space="preserve">
+    <value>The existing loan has collections or a write-off; its opening figures can no longer be changed or the loan cancelled.</value>
+  </data>
+  <data name="Loan.OpeningAmountInvalid" xml:space="preserve">
+    <value>The amount collected so far must be at least 0 and less than the net due (an ended loan is not entered).</value>
+  </data>
+  <data name="Loan.OpeningDateInvalid" xml:space="preserve">
+    <value>The as-of date cannot be before the loan's execution date.</value>
+  </data>
+  <data name="Entry.SystemPlaceNotAllowed" xml:space="preserve">
+    <value>Assets and Loans cannot be chosen as an entry place; use “Asset — opening balance” or “Existing loan” instead.</value>
+  </data>
   <data name="Loan.NotCollection" xml:space="preserve">
     <value>The document is not a loan collection.</value>
   </data>

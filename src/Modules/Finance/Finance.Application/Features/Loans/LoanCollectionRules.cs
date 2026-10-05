@@ -66,7 +66,7 @@ internal static class LoanCollectionRules
         };
 
         return Result.Success(new LoanCollectionPreview(
-            scheduled, q + 1, [.. coverage.Lines.Select(l => new CoverageLineItem(l.SeqNo, l.Applied, l.Completes))], LoanMath.CoverageSentence(coverage.Lines),
+            scheduled, q + 1, [.. coverage.Lines.Select(l => new CoverageLineItem(l.SeqNo, l.Applied, l.Completes, l.PaidBefore))], LoanMath.CoverageSentence(coverage.Lines),
             coverage.InstallmentsLeftAfter, r.Figures.Remaining, pending, coverage.RemainingAfter, check));
     }
 }

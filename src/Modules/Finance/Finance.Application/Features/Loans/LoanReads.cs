@@ -68,7 +68,7 @@ internal static class LoanReadModel
                 r.l.ProjectId, r.Project, r.l.ProductId, r.Product, r.l.Amount, r.l.DiscountRate, r.l.DiscountAmount, r.l.NetDue,
                 r.l.InstallmentCount, r.l.InstallmentAmount, r.l.LastInstallmentAmount, r.l.RegistrationDate, r.l.ExecutionDateOverride,
                 r.l.ExecutionDate, r.l.Status.ToString(), r.l.IsConcurrent, r.l.WrittenOffAmount, r.l.GuarantorName, r.l.GuarantorNationalId,
-                r.l.GuarantorPhone, r.l.PayoutTransactionId, ToDto(figures));
+                r.l.GuarantorPhone, r.l.PayoutTransactionId, ToDto(figures), r.l.IsOpeningBalance, r.l.OpeningAsOfDate);
             return new LoanRead(item, r.l, schedule, figures);
         })];
     }
@@ -152,6 +152,15 @@ internal sealed class GetLoanHandler(FinanceDbContext db, IFundContext fundConte
             .OrderBy(t => t.Date).ThenBy(t => t.CreatedAtUtc).ThenBy(t => t.Id)
             .Select(t => new { t.Id, t.Number, t.Date, t.Amount, t.Status, t.ReversedByTransactionId, t.NeedsReview, t.NeedsReviewReason, t.Notes })
             .ToListAsync(ct);
+        // R2-FIX-1 (B6): live allocations only - where each collection lies now (after any re-pack), and the opening part.
+        var live = await db.LoanAllocations.AsNoTracking().ApplyFundScope(db, fundContext)
+            .Where(a => a.LoanId == query.Id && !a.IsReversed)
+            .Join(db.LoanInstallments, a => a.InstallmentId, i => i.Id, (a, i) => new { a.TransactionId, a.IsOpening, a.Amount, i.SeqNo })
+            .ToListAsync(ct);
+        var firstInstallment = live.Where(a => a.TransactionId is not null)
+            .GroupBy(a => a.TransactionId!.Value).ToDictionary(g => g.Key, g => g.Min(a => a.SeqNo));
+        decimal openingCollected = live.Where(a => a.IsOpening).Sum(a => a.Amount);
+
         int index = 0;
         List<LoanPaymentItem> payments = [.. docs.Select(d =>
         {
@@ -159,14 +168,19 @@ internal sealed class GetLoanHandler(FinanceDbContext db, IFundContext fundConte
             decimal scheduled = r.Loan.InstallmentAmount;
             bool differs = d.NeedsReviewReason?.Contains(LoanCollectionRules.ReviewReason, StringComparison.Ordinal) == true;
             return new LoanPaymentItem(index, d.Id, d.Number, d.Date, d.Amount, scheduled, d.Status.ToString(), d.ReversedByTransactionId is not null,
-                d.NeedsReview, d.Notes, differs ? "AmountDiffers" : "Ok");
+                d.NeedsReview, d.Notes, differs ? "AmountDiffers" : "Ok", firstInstallment.TryGetValue(d.Id, out int no) ? no : null);
         })];
 
         IReadOnlyList<LoanContactItem> contacts = await LoanContactReads.ListAsync(db, fundContext, employees, query.Id, ct);
         string? payoutNumber = r.Loan.PayoutTransactionId is Guid pid
             ? await db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext).Where(t => t.Id == pid).Select(t => t.Number).FirstOrDefaultAsync(ct)
             : null;
-        return Result.Success(new LoanDetail(r.Item, payoutNumber, r.Loan.CancelReason, r.Loan.Notes, schedule, payments, contacts));
+        string? openingLine = r.Loan.IsOpeningBalance && r.Loan.OpeningAsOfDate is DateOnly asOf
+            ? $"محصّل قبل البدء — {openingCollected.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} حتى {asOf.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}"
+            : null;
+        return Result.Success(new LoanDetail(
+            r.Item, payoutNumber, r.Loan.CancelReason, r.Loan.Notes, schedule, payments, contacts,
+            r.Loan.IsOpeningBalance ? openingCollected : 0m, r.Loan.OpeningAsOfDate, openingLine));
     }
 }
 

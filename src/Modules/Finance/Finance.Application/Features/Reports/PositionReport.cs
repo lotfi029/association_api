@@ -26,7 +26,8 @@ internal sealed class GetPositionValidator : AbstractValidator<GetPositionQuery>
 /// <list type="bullet">
 /// <item>cash = Σ ledger rows dated ≤ as-of (ties to the v1 balances today);</item>
 /// <item>loans = what borrowers owe as of the date (<see cref="LoanBalances.OutstandingAsync"/>: payouts, collections and
-/// write-offs by their own dates, each counted until its reversal's date);</item>
+/// write-offs by their own dates, each counted until its reversal's date; R2-FIX-1: the opening loans from their as-of
+/// date, of which «قروض قائمة عند البدء» is shown on its own - <see cref="LoanBalances.OpeningAsync"/>);</item>
 /// <item>assets = book value: cost − opening depreciation − Σ depreciation months ≤ the as-of month, for assets acquired
 /// by then and not disposed of by then;</item>
 /// <item>owed to us / we owe = each approved entry's open amount as of the date: its amount less the settlements and the
@@ -51,9 +52,11 @@ internal sealed class GetPositionHandler(FinanceDbContext db, IFundContext fundC
         // Loans - only funds that hold loans (the loan fund).
         List<Guid> loanFunds = await db.Loans.AsNoTracking().ApplyFundScope(fundContext).Select(l => l.FundId).Distinct().ToListAsync(ct);
         var loans = new Dictionary<Guid, decimal>();
+        var openingLoans = new Dictionary<Guid, decimal>();
         foreach (Guid fundId in loanFunds)
         {
             loans[fundId] = await LoanBalances.OutstandingAsync(db, fundContext, asOf, fundId, ct);
+            openingLoans[fundId] = await LoanBalances.OpeningAsync(db, fundContext, asOf, fundId, ct);
         }
 
         // Assets.
@@ -80,13 +83,13 @@ internal sealed class GetPositionHandler(FinanceDbContext db, IFundContext fundC
                 decimal a = assetBook.GetValueOrDefault(f.Id);
                 decimal o = owedToUs.GetValueOrDefault(f.Id);
                 decimal w = weOwe.GetValueOrDefault(f.Id);
-                return new PositionFundRow(f.Id, f.NameAr, f.Kind.ToString(), c, l, a, o, w, c + l + a + o - w);
+                return new PositionFundRow(f.Id, f.NameAr, f.Kind.ToString(), c, l, a, o, w, c + l + a + o - w, openingLoans.GetValueOrDefault(f.Id));
             })
             .Where(r => funds.First(f => f.Id == r.FundId).IsActive || r.Cash != 0 || r.Loans != 0 || r.Assets != 0 || r.OwedToUs != 0 || r.WeOwe != 0)
             .ToList();
         return Result.Success(new PositionReport(
             asOf, rows, rows.Sum(r => r.Cash), rows.Sum(r => r.Loans), rows.Sum(r => r.Assets), rows.Sum(r => r.OwedToUs), rows.Sum(r => r.WeOwe),
-            rows.Sum(r => r.Net)));
+            rows.Sum(r => r.Net), rows.Sum(r => r.OpeningLoans)));
     }
 
     private async Task<(Dictionary<Guid, decimal> OwedToUs, Dictionary<Guid, decimal> WeOwe)> OpenAmountsAsync(DateOnly asOf, CancellationToken ct)

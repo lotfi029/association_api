@@ -124,38 +124,64 @@ internal sealed class RegisterLoanHandler(FinanceDbContext db, IFundContext fund
 {
     public async Task<Result<Guid>> HandleAsync(RegisterLoanCommand command, CancellationToken ct = default)
     {
+        Result<LoanRegistration> prepared = await LoanRegistration.PrepareAsync(db, fundContext, timeProvider, command, ct);
+        if (prepared.IsFailure)
+        {
+            return Result.Failure<Guid>(prepared.Error);
+        }
+
+        LoanRegistration r = prepared.Value!;
+        string number = await DocumentNumbering.NextAsync(db, "ln", "LN", ct);
+        var loan = Loan.Register(
+            number, r.BorrowerId, r.Product, command.ProjectId, r.FundId, command.RegistrationDate, command.ExecutionDateOverride, r.ExecutionDate,
+            command.Guarantor?.Name.Trim(), command.Guarantor?.NationalId, command.Guarantor?.Phone?.Trim(), command.Notes?.Trim(), r.Concurrent,
+            Guid.Parse(currentUser.UserId!));
+        r.Product.Lock();
+        db.Add(loan);
+        await db.SaveChangesAsync(ct);
+        return Result.Success(loan.Id);
+    }
+}
+
+/// <summary>What a registration resolved: the loan fund, the active product, the borrower (existing or created inline), the
+/// concurrent flag (D-R2-6) and the execution date. Shared by the register and the opening-loan entry.</summary>
+internal sealed record LoanRegistration(Guid FundId, LoanProduct Product, Guid BorrowerId, bool Concurrent, DateOnly ExecutionDate)
+{
+    public static async Task<Result<LoanRegistration>> PrepareAsync(
+        FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, RegisterLoanCommand command, CancellationToken ct)
+    {
         if (command.RegistrationDate > OrganizationCalendar.Today(timeProvider))
         {
-            return Result.Failure<Guid>(FinanceErrors.FutureDate);
+            return Result.Failure<LoanRegistration>(FinanceErrors.FutureDate);
         }
 
         Result<Guid> fund = await LoanRules.LoanFundAsync(db, ct);
         if (fund.IsFailure)
         {
-            return fund;
+            return Result.Failure<LoanRegistration>(fund.Error);
         }
 
         Result scope = await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, fund.Value, ct);
         if (scope.IsFailure)
         {
-            return Result.Failure<Guid>(scope.Error);
+            return Result.Failure<LoanRegistration>(scope.Error);
         }
 
         LoanProduct? product = await db.LoanProducts.FirstOrDefaultAsync(p => p.Id == command.ProductId, ct);
         if (product is null)
         {
-            return Result.Failure<Guid>(LoanErrors.ProductNotFound);
+            return Result.Failure<LoanRegistration>(LoanErrors.ProductNotFound);
         }
 
         if (!product.IsActive)
         {
-            return Result.Failure<Guid>(LoanErrors.ProductInactive);
+            return Result.Failure<LoanRegistration>(LoanErrors.ProductInactive);
         }
 
         Result project = await LoanRules.ActiveProjectAsync(db, command.ProjectId, ct);
         if (project.IsFailure)
         {
-            return Result.Failure<Guid>(project.Error);
+            return Result.Failure<LoanRegistration>(project.Error);
         }
 
         Guid borrowerId;
@@ -166,7 +192,7 @@ internal sealed class RegisterLoanHandler(FinanceDbContext db, IFundContext fund
                 db, nb.FullName, nb.NationalId, nb.Phone, nb.CenterId, nb.VillageId, nb.BeneficiaryId, nb.Notes, ct);
             if (created.IsFailure)
             {
-                return Result.Failure<Guid>(created.Error);
+                return Result.Failure<LoanRegistration>(created.Error);
             }
 
             borrowerId = created.Value!.Id;
@@ -176,12 +202,12 @@ internal sealed class RegisterLoanHandler(FinanceDbContext db, IFundContext fund
             var borrower = await db.Borrowers.Where(b => b.Id == command.BorrowerId).Select(b => new { b.Id, b.IsActive }).FirstOrDefaultAsync(ct);
             if (borrower is null)
             {
-                return Result.Failure<Guid>(LoanErrors.BorrowerNotFound);
+                return Result.Failure<LoanRegistration>(LoanErrors.BorrowerNotFound);
             }
 
             if (!borrower.IsActive)
             {
-                return Result.Failure<Guid>(LoanErrors.BorrowerInactive);
+                return Result.Failure<LoanRegistration>(LoanErrors.BorrowerInactive);
             }
 
             borrowerId = borrower.Id;
@@ -189,19 +215,158 @@ internal sealed class RegisterLoanHandler(FinanceDbContext db, IFundContext fund
         }
 
         DateOnly execution = await LoanRules.ExecutionDateAsync(db, command.RegistrationDate, command.ExecutionDateOverride, ct);
+        return Result.Success(new LoanRegistration(fund.Value, product, borrowerId, concurrent, execution));
+    }
+}
+
+internal sealed class RegisterOpeningLoanValidator : AbstractValidator<RegisterOpeningLoanCommand>
+{
+    public RegisterOpeningLoanValidator()
+    {
+        RuleFor(c => c.ToRegister()).SetValidator(new RegisterLoanValidator()).OverridePropertyName("Loan");
+        RuleFor(c => c.CollectedToDate).GreaterThanOrEqualTo(0).Must(LoanOpeningRules.HasTwoDecimals)
+            .WithMessage("المحصَّل حتى الآن رقم موجب بخانتين عشريتين على الأكثر.");
+        RuleFor(c => c.AsOfDate).NotEmpty().WithMessage("تاريخ «حتى» مطلوب.");
+    }
+}
+
+internal sealed class UpdateOpeningLoanValidator : AbstractValidator<UpdateOpeningLoanCommand>
+{
+    public UpdateOpeningLoanValidator()
+    {
+        RuleFor(c => c.ProjectId).NotEmpty().WithMessage("المشروع مطلوب.");
+        RuleFor(c => c.RegistrationDate).NotEmpty().WithMessage("تاريخ التسجيل مطلوب.");
+        RuleFor(c => c.Notes).MaximumLength(1000);
+        LoanInputRules.Guarantor(this, c => c.Guarantor);
+        RuleFor(c => c.CollectedToDate).GreaterThanOrEqualTo(0).Must(LoanOpeningRules.HasTwoDecimals)
+            .WithMessage("المحصَّل حتى الآن رقم موجب بخانتين عشريتين على الأكثر.");
+        RuleFor(c => c.AsOfDate).NotEmpty().WithMessage("تاريخ «حتى» مطلوب.");
+    }
+}
+
+/// <summary>R2-FIX-1 (I-1): the opening figures' checks - the as-of date not in the future (400 <c>Finance.FutureDate</c>)
+/// and not before the execution date (400 <c>Loan.OpeningDateInvalid</c>); 0 ≤ collected &lt; NetDue (400
+/// <c>Loan.OpeningAmountInvalid</c>).</summary>
+internal static class LoanOpeningRules
+{
+    public static bool HasTwoDecimals(decimal value) => decimal.Round(value, 2) == value;
+
+    public static Result Check(TimeProvider timeProvider, DateOnly executionDate, decimal netDue, decimal collectedToDate, DateOnly asOfDate)
+    {
+        if (asOfDate > OrganizationCalendar.Today(timeProvider))
+        {
+            return Result.Failure(FinanceErrors.FutureDate);
+        }
+
+        if (asOfDate < executionDate)
+        {
+            return Result.Failure(LoanErrors.OpeningDateInvalid);
+        }
+
+        return collectedToDate < 0 || collectedToDate >= netDue ? Result.Failure(LoanErrors.OpeningAmountInvalid) : Result.Success();
+    }
+}
+
+/// <summary>
+/// Finance.Loans.Setup. R2-FIX-1 (I-1) «قرض قائم»: a loan that existed before go-live is entered once - the register's
+/// checks (borrower, product, project, dates, the concurrent rule D-R2-6), then the opening figures. It is created Active
+/// (AwaitingApproval when concurrent - approved straight to Active) with <c>IsOpeningBalance</c>, the schedule from the
+/// execution date and the collected-so-far laid oldest first as opening allocations. No document and no ledger row: the
+/// loan fund's cash already reflects the past payout and collections. From then on its collections are normal documents.
+/// </summary>
+internal sealed class RegisterOpeningLoanHandler(FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider)
+    : ICommandHandler<RegisterOpeningLoanCommand, Guid>
+{
+    public async Task<Result<Guid>> HandleAsync(RegisterOpeningLoanCommand command, CancellationToken ct = default)
+    {
+        Result<LoanRegistration> prepared = await LoanRegistration.PrepareAsync(db, fundContext, timeProvider, command.ToRegister(), ct);
+        if (prepared.IsFailure)
+        {
+            return Result.Failure<Guid>(prepared.Error);
+        }
+
+        LoanRegistration r = prepared.Value!;
+        Result opening = LoanOpeningRules.Check(timeProvider, r.ExecutionDate, r.Product.NetDue, command.CollectedToDate, command.AsOfDate);
+        if (opening.IsFailure)
+        {
+            return Result.Failure<Guid>(opening.Error);
+        }
+
         string number = await DocumentNumbering.NextAsync(db, "ln", "LN", ct);
-        var loan = Loan.Register(
-            number, borrowerId, product, command.ProjectId, fund.Value, command.RegistrationDate, command.ExecutionDateOverride, execution,
-            command.Guarantor?.Name.Trim(), command.Guarantor?.NationalId, command.Guarantor?.Phone?.Trim(), command.Notes?.Trim(), concurrent,
-            Guid.Parse(currentUser.UserId!));
-        product.Lock();
-        db.Loans.Add(loan);
+        var loan = Loan.RegisterOpening(
+            number, r.BorrowerId, r.Product, command.ProjectId, r.FundId, command.RegistrationDate, command.ExecutionDateOverride, r.ExecutionDate,
+            command.Guarantor?.Name.Trim(), command.Guarantor?.NationalId, command.Guarantor?.Phone?.Trim(), command.Notes?.Trim(), r.Concurrent,
+            command.CollectedToDate, command.AsOfDate, Guid.Parse(currentUser.UserId!));
+        r.Product.Lock();
+        db.Add(loan);
+        LoanLedger.LayOpening(db, new LoanState(loan, [], []), timeProvider.GetUtcNow().UtcDateTime);
         await db.SaveChangesAsync(ct);
         return Result.Success(loan.Id);
     }
 }
 
-/// <summary>Finance.Loans.Manage. Draft or AwaitingApproval only (409 <c>Loan.InvalidTransition</c>): project, dates,
+/// <summary>
+/// Finance.Loans.Setup. R2-FIX-1 (I-1): an opening loan's figures (project, dates, guarantor, notes, collected-so-far,
+/// as-of) are edited only while no document collection and no write-off touch it (409 <c>Loan.OpeningLocked</c>, read
+/// after the loan lock). The schedule and the opening allocations are removed and laid again (the BR-007 exception of
+/// <see cref="LoanLedger.ClearOpeningAsync"/>). Any other loan → 409 <c>Loan.InvalidTransition</c>.
+/// </summary>
+internal sealed class UpdateOpeningLoanHandler(FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider)
+    : ICommandHandler<UpdateOpeningLoanCommand>
+{
+    public async Task<Result> HandleAsync(UpdateOpeningLoanCommand command, CancellationToken ct = default)
+    {
+        LoanState? state = await LoanLedger.LockAsync(db, fundContext, command.Id, ct);
+        if (state is null)
+        {
+            return Result.Failure(LoanErrors.NotFound);
+        }
+
+        Loan loan = state.Loan;
+        if (!loan.IsOpeningBalance || loan.Status is not (LoanStatus.Active or LoanStatus.AwaitingApproval))
+        {
+            return Result.Failure(LoanErrors.InvalidTransition);
+        }
+
+        if (await LoanLedger.OpeningLockedAsync(db, fundContext, loan.Id, ct))
+        {
+            return Result.Failure(LoanErrors.OpeningLocked);
+        }
+
+        if (command.RegistrationDate > OrganizationCalendar.Today(timeProvider))
+        {
+            return Result.Failure(FinanceErrors.FutureDate);
+        }
+
+        if (loan.ProjectId != command.ProjectId)
+        {
+            Result project = await LoanRules.ActiveProjectAsync(db, command.ProjectId, ct);
+            if (project.IsFailure)
+            {
+                return project;
+            }
+        }
+
+        DateOnly execution = await LoanRules.ExecutionDateAsync(db, command.RegistrationDate, command.ExecutionDateOverride, ct);
+        Result opening = LoanOpeningRules.Check(timeProvider, execution, loan.NetDue, command.CollectedToDate, command.AsOfDate);
+        if (opening.IsFailure)
+        {
+            return opening;
+        }
+
+        // Remove first (one save), then lay again - the (LoanId, SeqNo) unique index never sees both schedules.
+        await LoanLedger.ClearOpeningAsync(db, fundContext, state, ct);
+        await db.SaveChangesAsync(ct);
+        loan.Update(command.ProjectId, command.RegistrationDate, command.ExecutionDateOverride, execution,
+            command.Guarantor?.Name.Trim(), command.Guarantor?.NationalId, command.Guarantor?.Phone?.Trim(), command.Notes?.Trim());
+        loan.SetOpening(command.CollectedToDate, command.AsOfDate);
+        LoanLedger.LayOpening(db, state, timeProvider.GetUtcNow().UtcDateTime);
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}
+
+/// <summary>Finance.Loans.Manage. Draft or AwaitingApproval only, never an opening loan (409 <c>Loan.InvalidTransition</c>): project, dates,
 /// guarantor and notes. The product never changes. The execution date is recomputed from the new dates.</summary>
 internal sealed class UpdateLoanHandler(FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider) : ICommandHandler<UpdateLoanCommand>
 {
@@ -213,7 +378,8 @@ internal sealed class UpdateLoanHandler(FinanceDbContext db, IFundContext fundCo
             return Result.Failure(LoanErrors.NotFound);
         }
 
-        if (!loan.IsEditable)
+        // R2-FIX-1: an opening loan's dates carry its laid schedule - it is edited through PUT /loans/{id}/opening only.
+        if (!loan.IsEditable || loan.IsOpeningBalance)
         {
             return Result.Failure(LoanErrors.InvalidTransition);
         }
@@ -271,7 +437,8 @@ internal sealed class ApproveConcurrentLoanHandler(FinanceDbContext db, IFundCon
 }
 
 /// <summary>
-/// Finance.Loans.Manage. D-R2-5: Draft, AwaitingApproval or PayoutPending → Cancelled. A PayoutPending loan's pending
+/// Finance.Loans.Manage. D-R2-5: Draft, AwaitingApproval or PayoutPending → Cancelled. An opening loan (R2-FIX-1): Active
+/// or AwaitingApproval → Cancelled while no document touches it (409 <c>Loan.OpeningLocked</c> otherwise). A PayoutPending loan's pending
 /// payout document is cancelled in the same transaction. Lock order: the payout document first, then the loan (the order
 /// of <c>TransactionApproval</c>), so a cancel and an approval of the same payout can never wait on each other in reverse.
 /// </summary>
@@ -293,12 +460,32 @@ internal sealed class CancelLoanHandler(FinanceDbContext db, IFundContext fundCo
         }
 
         Loan loan = state.Loan;
+        string reason = command.Reason.Trim();
+        if (loan.IsOpeningBalance)
+        {
+            // R2-FIX-1 (I-1, B1): an opening loan - Active, or AwaitingApproval (this is also its rejection) - is cancelled
+            // only while no document collection and no write-off touch it; its schedule and opening allocations go.
+            if (loan.Status is not (LoanStatus.Active or LoanStatus.AwaitingApproval))
+            {
+                return Result.Failure(LoanErrors.InvalidTransition);
+            }
+
+            if (await LoanLedger.OpeningLockedAsync(db, fundContext, loan.Id, ct))
+            {
+                return Result.Failure(LoanErrors.OpeningLocked);
+            }
+
+            await LoanLedger.ClearOpeningAsync(db, fundContext, state, ct);
+            loan.CancelOpening(reason);
+            await db.SaveChangesAsync(ct);
+            return Result.Success();
+        }
+
         if (loan.Status is not (LoanStatus.Draft or LoanStatus.AwaitingApproval or LoanStatus.PayoutPending) || loan.PayoutTransactionId != payoutId)
         {
             return Result.Failure(LoanErrors.InvalidTransition);
         }
 
-        string reason = command.Reason.Trim();
         var caller = Guid.Parse(currentUser.UserId!);
         if (loan.PayoutTransactionId is Guid docId)
         {

@@ -54,7 +54,12 @@ internal static class EntryLock
 /// </summary>
 internal static class EntryRules
 {
-    private static readonly EntryPlace[] OpeningSides = [EntryPlace.WeOwe, EntryPlace.OwedToUs, EntryPlace.Assets, EntryPlace.Loans];
+    private static readonly EntryPlace[] OpeningSides = [EntryPlace.WeOwe, EntryPlace.OwedToUs];
+
+    /// <summary>R2-FIX-1 (I-3): places no register reads from an entry. Opening assets are entered as assets (source
+    /// Opening) and existing loans as opening loans (<c>POST /loans/opening</c>); <c>Loans</c> stays the system from-place of
+    /// the loan write-off only.</summary>
+    private static bool IsSystemPlace(EntryPlace place) => place is EntryPlace.Assets or EntryPlace.Loans;
 
     public static async Task<Result<ResolvedEntry>> ResolveAsync(
         FinanceDbContext db, IFundContext fundContext, ICurrentUser user, EntryInput input, Guid? selfId, bool forLoanWriteOff, CancellationToken ct, bool skipPermission = false)
@@ -118,8 +123,17 @@ internal static class EntryRules
 
             case EntryTemplate.Opening:
                 {
-                    if (!Place(input.FromPlace, out EntryPlace from) || !Place(input.ToPlace, out EntryPlace to)
-                        || !(from == EntryPlace.Opening && OpeningSides.Contains(to) || from == EntryPlace.WeOwe && to == EntryPlace.Opening))
+                    if (!Place(input.FromPlace, out EntryPlace from) || !Place(input.ToPlace, out EntryPlace to))
+                    {
+                        return Result.Failure<ResolvedEntry>(EntryErrors.InvalidPlaces);
+                    }
+
+                    if (IsSystemPlace(from) || IsSystemPlace(to))
+                    {
+                        return Result.Failure<ResolvedEntry>(EntryErrors.SystemPlaceNotAllowed);
+                    }
+
+                    if (!(from == EntryPlace.Opening && OpeningSides.Contains(to) || from == EntryPlace.WeOwe && to == EntryPlace.Opening))
                     {
                         return Result.Failure<ResolvedEntry>(EntryErrors.InvalidPlaces);
                     }
@@ -161,6 +175,11 @@ internal static class EntryRules
                     if (!Place(input.FromPlace, out EntryPlace from) || !Place(input.ToPlace, out EntryPlace to))
                     {
                         return Result.Failure<ResolvedEntry>(EntryErrors.InvalidPlaces);
+                    }
+
+                    if (IsSystemPlace(from) || IsSystemPlace(to))
+                    {
+                        return Result.Failure<ResolvedEntry>(EntryErrors.SystemPlaceNotAllowed);
                     }
 
                     r = new(template, from, to, input.FromCategoryId, input.ToCategoryId, input.PartySupplierId, input.PartyText, input.FundId, null, null);

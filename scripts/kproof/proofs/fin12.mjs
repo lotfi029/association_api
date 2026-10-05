@@ -120,7 +120,8 @@ export default async function fin12(f) {
     const was = sql1(`select "Value" from fin."Settings" where "Key"='Finance.Entries.OpeningBalancesUntil'`);
     if (was !== '(none)') await setSetting(admin, 'Finance.Entries.OpeningBalancesUntil', '(none)');
     try {
-      await expectError('POST', '/api/finance/entries', fm, entry({ template: 'Opening', amount: 500, fromPlace: 'Opening', toPlace: 'Assets' }), 409, 'Entry.OpeningClosed');
+      // R2-FIX-1 (I-3): Assets / Loans are refused as E4 places (fin15 9), so the closed-period proof uses OwedToUs.
+      await expectError('POST', '/api/finance/entries', fm, entry({ template: 'Opening', amount: 500, fromPlace: 'Opening', toPlace: 'OwedToUs', partyText: 'KPROOF' }), 409, 'Entry.OpeningClosed');
     } finally {
       if (was !== '(none)') await setSetting(admin, 'Finance.Entries.OpeningBalancesUntil', was);
     }
