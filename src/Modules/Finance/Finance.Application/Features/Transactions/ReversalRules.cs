@@ -49,9 +49,10 @@ internal static class ReversalRules
                 return Result.Failure(LoanErrors.HasPendingCollections);
             }
 
+            // R2-FIX-2 (F-3): reverse the write-off first, then the collection.
             if (original.Type == TransactionType.Income && loan.Status == LoanStatus.WrittenOff)
             {
-                return Result.Failure(LoanErrors.NotActive);
+                return Result.Failure(LoanErrors.ReverseWriteOffFirst);
             }
         }
 

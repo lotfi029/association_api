@@ -209,7 +209,7 @@ internal sealed class GetLoanCollectionsHandler(FinanceDbContext db, IFundContex
         List<LoanCollectionRow> items = [.. page.Select(p => new LoanCollectionRow(
             p.Id, p.Number, p.Date, p.LoanId, p.LoanNumber, p.BorrowerId, p.FullName, p.NationalId, p.VillageId, p.Village,
             installmentNo.TryGetValue(p.Id, out int no) ? no : null, p.Amount, p.InstallmentAmount,
-            p.NeedsReviewReason?.Contains(LoanCollectionRules.ReviewReason, StringComparison.Ordinal) == true ? "DiffersFromInstallment" : "Match",
+            p.NeedsReviewReason?.Contains(LoanCollectionRules.ReviewReason, StringComparison.Ordinal) == true ? "AmountDiffers" : "Ok",
             p.Status.ToString(), p.NeedsReview, p.ReversedByTransactionId is not null))];
         return Result.Success(new LoanCollectionPage(items, total, query.Page, query.PageSize));
     }

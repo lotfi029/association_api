@@ -11,7 +11,7 @@ publishes `VendorReceiptConfirmed`/`VendorReceiptCancelled` from receipt confirm
 search methods; `/api/suppliers/lookup` admits two Finance permissions. **No existing table is altered** - Inventory,
 Kitchen, Suppliers and Beneficiaries have no migration in this chain.
 
-## Rev. 2 + R2-FIX-1 (the `finance-r2` chain) - what changes in this runbook
+## Rev. 2 + R2-FIX-1 + R2-FIX-2 (the `finance-r2` chain) - what changes in this runbook
 
 The sections below were written for the v1 chain (F0-F9). On top of it, rev. 2 (L1-L8) and R2-FIX-1 add:
 
@@ -25,7 +25,12 @@ The sections below were written for the v1 chain (F0-F9). On top of it, rev. 2 (
   **`fin_loan_check.sql`** (installments = live allocations, collected = live allocations, the schedule, the payout, each
   collection, and since R2-FIX-1 the filled-prefix «prefix» and «opening» invariants).
 - **Startup repair:** `LoanRepackSeeder` runs on every boot after the Finance seeder. On a database with no pre-fix re-pack
-  hole (production, a fresh database) it reads once and changes nothing.
+  hole (production, a fresh database) it reads once and changes nothing. R2-FIX-2 (F-4): it logs every repair at Warning
+  («Loan re-pack: loan LN_… repaired - n allocation rows reversed and m re-inserted, marked with collection reversal REV_…»),
+  every hole it cannot repair at Warning («… skipped»), and one Information summary per boot («Loan re-pack: … repaired, …
+  skipped» or «no loan with an installment hole»). **First boot on an existing rev. 2 database** (one that ran `finance-r2`
+  before R2-FIX-1): take the section 1 `pg_dump`, run `fin_loan_check.sql`, boot, read the «Loan re-pack» lines from the API
+  log, then run `fin_loan_check.sql` again - it must return no rows. A «skipped» line is a hole to investigate by hand.
 - **Existing loans at go-live are opening loans** (`POST /api/finance/loans/opening`, Loans.Setup): the borrower, product,
   dates and the amount collected so far, as of a date - no payout or collection documents and no cash movement, because the
   loan fund's opening balance already reflects them. Do not enter past loans as back-dated payouts and collections. E4 and E6

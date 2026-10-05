@@ -4048,9 +4048,31 @@ Branch `finance-r2-fix1` (from `finance-r2`), one commit, migration `FinanceR2b`
 - **Web reads:** A-1 loan/settlement/payroll links on `TransactionSummary`/`TransactionDetail` (one set query, none when the page has no loan); A-2 `GET /loans/pending` (+ `/count`), sections by permission, own items shown with `canApprove` false; A-3 `GET /loans/collections`; A-4 `GET /assets/purchase-candidates`; A-5 `GET /payroll/{id}/accounts` (available = balance − `PendingOutflowAsync`).
 - **AMS0002 pragma, listed:** `LoanRepackSeeder.SeedAsync` (system-authored startup repair across every fund, the `FinanceSeeder` shape).
 
+### Finance R2-FIX-2 (collection date, write-off reversal order, seeder log, labels, cloud scripts)
+
+Branch `finance-r2-fix2` from master `75175f1`, one commit, no migration. Full proofs in PROGRESS `## FINANCE R2-FIX-2`.
+
+- **A collection of an opening loan is never dated before its `OpeningAsOfDate` (F-2):** 400 `Loan.CollectionBeforeOpening`
+  (Args = the as-of date). One rule, `LoanCollectionRules.BeforeOpening(loan, date)`, used by the preview (`check`), the
+  record and the approval re-check (`LoanLedger.CheckApproval`, Income).
+- **Reversing a collection of a WrittenOff loan → 409 `Loan.ReverseWriteOffFirst`** (F-3), at create (`ReversalRules`) and at
+  approval (`CheckApproval`); every other non-Active/Paid status keeps `Loan.NotActive`.
+- **`LoanRepackSeeder` logs (F-4):** a Warning per repair (loan number, rows, cause reversal number) and per skipped hole, and
+  one Information summary per boot. The first boot on an existing rev. 2 DB follows `docs/FINANCE-DEPLOY.md` (dump, check,
+  boot, read the log, check).
+- **One collection check code set (F-5):** the A-3 register's `check` is the preview's `Ok` / `AmountDiffers`.
+- **String-code labels (F-6):** `FinanceEnumLabels.Code(group, code)` (groups in `FinanceEnumLabels.Groups`) holds the web's
+  words for the installment state, the payment check, `NoFunding` and the payroll document kind - twins of web
+  `enum-labels.ts`. No route or CSV writes these codes yet; a future output maps them there.
+- **`/api/finance/lookups/employees` also admits `Finance.Assets.Manage`** (F-1; the asset custodian picker).
+- **Cloud scripts:** `cloud-setup.sh` restarts an API older than the build (E-2; the pidfile, else the :5280 listener); cloud
+  init links the 17 `pg_dump`/`pg_restore` into `/usr/local/bin` (E-3); `scripts/format-check.sh` is the format gate on a CRLF
+  copy of the tracked AND untracked files, run by `ams-verify` (E-4); `cloud-common.sh` and the kproof `lib.mjs` default
+  `PGPASSWORD` and `AMS_API_LOG` when unset (E-5).
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`
-- Format check: `dotnet format Ams.Modular.slnx --verify-no-changes`
+- Format check: `dotnet format Ams.Modular.slnx --verify-no-changes` (Linux cloud: `bash scripts/format-check.sh`, on a CRLF copy)
 - Resx coverage: `node scripts/kproof/check-resx.mjs`
 - Database: `docker compose up -d`

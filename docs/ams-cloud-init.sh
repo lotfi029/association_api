@@ -56,16 +56,23 @@ if [ "${#need_pkgs[@]}" -gt 0 ]; then
   $SUDO apt-get install -y -qq "${need_pkgs[@]}" >/dev/null || warn "apt install failed for: ${need_pkgs[*]}"
 fi
 
+# PGDG apt source (once) - the postgres 17 server below and the 17 client tools (E-3).
+pgdg_reachable() { curl -fsS --max-time 10 -o /dev/null https://apt.postgresql.org/pub/repos/apt/ 2>/dev/null; }
+add_pgdg_source() {
+  [ -f /etc/apt/sources.list.d/pgdg.list ] && return 0
+  $SUDO install -d /usr/share/postgresql-common/pgdg
+  $SUDO curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc || true
+  . /etc/os-release
+  echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+    | $SUDO tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+  $SUDO apt-get update -qq || true
+}
+
 # Postgres SERVER binaries, so cloud-setup.sh's apt-cluster fallback (port 5544) is instant when Docker is absent.
 if ! ls /usr/lib/postgresql/*/bin/postgres >/dev/null 2>&1; then
-  if curl -fsS --max-time 10 -o /dev/null https://apt.postgresql.org/pub/repos/apt/ 2>/dev/null; then
+  if pgdg_reachable; then
     log "postgres 17 from PGDG (docker-compose pins postgres:17)"
-    $SUDO install -d /usr/share/postgresql-common/pgdg
-    $SUDO curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc || true
-    . /etc/os-release
-    echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
-      | $SUDO tee /etc/apt/sources.list.d/pgdg.list >/dev/null
-    $SUDO apt-get update -qq || true
+    add_pgdg_source
     $SUDO apt-get install -y -qq postgresql-17 >/dev/null || $SUDO apt-get install -y -qq postgresql >/dev/null || warn "postgres server install failed"
   else
     log "PGDG not reachable - distro postgres (cloud-setup.sh logs the version it ends up on)"
@@ -73,6 +80,22 @@ if ! ls /usr/lib/postgresql/*/bin/postgres >/dev/null 2>&1; then
   fi
   # The distro package may auto-create and start a 'main' cluster on 5432; cloud-setup.sh uses its own 'ams' on 5544.
   $SUDO systemctl disable --now postgresql >/dev/null 2>&1 || true
+fi
+
+# R2-FIX-2 (E-3): the 17 client tools - pg_dump 16 (the distro's) refuses the postgres:17 server. pg_wrapper
+# (/usr/bin/pg_dump) follows the local distro cluster (16 main) when one exists, so the 17 dump/restore tools are also
+# linked into /usr/local/bin, which comes before /usr/bin in every shell's PATH.
+if [ ! -x /usr/lib/postgresql/17/bin/pg_dump ]; then
+  if pgdg_reachable; then
+    log "apt: postgresql-client-17 (PGDG)"
+    add_pgdg_source
+    $SUDO apt-get install -y -qq postgresql-client-17 >/dev/null || warn "postgresql-client-17 install failed"
+  else
+    warn "PGDG not reachable - pg_dump stays at the distro version (dump inside the container instead)"
+  fi
+fi
+if [ -x /usr/lib/postgresql/17/bin/pg_dump ]; then
+  for tool in pg_dump pg_dumpall pg_restore; do $SUDO ln -sf "/usr/lib/postgresql/17/bin/$tool" "/usr/local/bin/$tool"; done
 fi
 
 # ---------------------------------------------------------------- 3. Node (seed scripts, kproof, Angular)

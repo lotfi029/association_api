@@ -12270,7 +12270,7 @@ fin12 4 changed: its E4 now uses OwedToUs (Assets is refused first by I-3), stil
 
 ### Known gaps
 
-- A document collection back-dated before an opening loan's `OpeningAsOfDate` would be subtracted in an as-of read for a date between the two (the loan is not counted yet). The UI should not allow a collection dated before the as-of date; no rule refuses it today.
+- ~~A document collection back-dated before an opening loan's `OpeningAsOfDate` would be subtracted in an as-of read for a date between the two (the loan is not counted yet). The UI should not allow a collection dated before the as-of date; no rule refuses it today.~~ **Closed by R2-FIX-2 (F-2):** 400 `Loan.CollectionBeforeOpening`.
 - `LoanRepackSeeder` reads every installment once per boot (a single indexed query); fine at the association's size.
 - The approval message mentioned «A-1…A-6»; no A-6 is defined in the prompt or the web plan, so the contract notes cover A-1…A-5.
 - Global search / activity still don't cover loans, entries, assets or payroll (N-1, unchanged).
@@ -12281,7 +12281,101 @@ fin12 4 changed: its E4 now uses OwedToUs (Assets is refused first by I-3), stil
 - **I-5** `CoverageLineItem {seqNo, applied, completes, paidBefore}` (preview, record result, A-2).
 - **A-1** `TransactionSummary` / `TransactionDetail` + `loanId, loanNumber, borrowerName, settlesEntryId, payrollPostingId` (null when not set).
 - **A-2 `GET /api/finance/loans/pending`** (any of Loans.Approve / Transactions.Approve / Entries.Approve, else 403) → `{payouts, collections, reviewed, concurrentLoans, writeOffs, count}`; a section is `null` without its permission. `payouts[] {transactionId, number, date, loanId, loanNumber, borrowerName, amount, installmentCount, installmentAmount, canApprove}`; `collections[] {transactionId, number, date, loanId, loanNumber, borrowerName, amount, scheduledInstallment, coverage[], sentence, needsReview, otherPendingOnLoan, canApprove}`; `reviewed[] {transactionId, number, date, loanId, loanNumber, borrowerName, amount, scheduledInstallment, reason, canApprove:true}` (act: `POST /loans/collections/{id}/review`); `concurrentLoans[] {loanId, number, borrowerId, borrowerName, productNameAr, amount, netDue, registrationDate, isOpeningBalance, otherLoans[{loanId, number, status, netDue, remaining}], canApprove}`; `writeOffs[] {entryId, number, date, loanId, loanNumber, borrowerName, amount, remainingNow, stale, canApprove}`. **`GET /loans/pending/count`** → `{count}`.
-- **A-3 `GET /api/finance/loans/collections`** (Loans.View) `?from&to&status&needsReview&centerId&villageId&search&page=1&pageSize=50` (≤ 200) → `{items[], totalCount, page, pageSize}` + `X-Total-Count`; item `{transactionId, number, date, loanId, loanNumber, borrowerId, borrowerName, nationalId, villageId, villageNameAr, installmentNo, amount, scheduledInstallment, check: Match|DiffersFromInstallment, status, needsReview, reversed}`.
+- **A-3 `GET /api/finance/loans/collections`** (Loans.View) `?from&to&status&needsReview&centerId&villageId&search&page=1&pageSize=50` (≤ 200) → `{items[], totalCount, page, pageSize}` + `X-Total-Count`; item `{transactionId, number, date, loanId, loanNumber, borrowerId, borrowerName, nationalId, villageId, villageNameAr, installmentNo, amount, scheduledInstallment, check: Match|DiffersFromInstallment, status, needsReview, reversed}`. **Superseded by R2-FIX-2 (F-5): `check` = `Ok` | `AmountDiffers`.**
 - **A-4 `GET /api/finance/assets/purchase-candidates`** (Assets.Manage) `?fundId` → `[{transactionId, number, date, amount, fundId, fundNameAr, categoryId, categoryNameAr, payeeText, notes, meetsMinValue}]`.
 - **A-5 `GET /api/finance/payroll/{id}/accounts`** (Payroll.Post) → `[{fundId, fundNameAr, net, accounts:[{id, nameAr, type, balance, available}]}]`; 404 `Payroll.NotFound`.
 - **I-3** E4/E6 with Assets/Loans → 400 `Entry.SystemPlaceNotAllowed`. **I-4** payout reversal → 409 `Loan.HasPendingCollections`.
+
+## FINANCE R2-FIX-2 — collection date, write-off reversal order, seeder log, labels, cloud scripts (cloud, finance-r2-fix2)
+
+**Source:** the R2-FIX-2 prompt (F-1…F-6, E-2…E-5; owner: F-2 = yes) and the plan-review corrections R1-R5.
+`docs/FINANCE-R2-IMPLEMENTATION-REVIEW-2.md` was not in either repo when the session started (it is local to the owner), so
+the prompt's table was the spec. Branch `finance-r2-fix2` from master `75175f1` (R2-FIX-1 + api-polish). One commit, no
+migration. Planning answers: F-6 = a string-code table with **no** endpoint; E-2 proved by `ps` start time vs the dll's mtime
+(`/health` unchanged).
+
+### Cloud environment
+
+- `bash docs/ams-cloud-init.sh` → exit 0 (SDK 10.0.4xx present again after the container restart).
+- **The dev database's admin password is unknown to this session.** The previous session moved it to a session-derived value
+  (the environment's `AMS_TEST_PASSWORD` + one digit, because the variable has no digit), recorded nowhere. The variable still
+  has no digit, so `ams-verify` stopped at «admin@local login failed with both passwords». Owner decision: **the full suite
+  runs on the fresh database only**; dev is untouched apart from `cloud-setup.sh` restarting its API (E-2). **Add a digit to
+  `AMS_TEST_PASSWORD` in the environment settings** before the next session (the dev admin then needs a reset or a rebuilt
+  cloud DB).
+- `pg_dump -Fc` of dev before any proof (17 client, E-3): `$HOME/ams_modular_pre_fix2.dump` (1,432,960 bytes; not in the repo).
+
+### Changes
+
+| # | Where | What |
+|---|---|---|
+| F-1 | `FinanceLookupAndSettingEndpoints.cs` | `/api/finance/lookups/employees` → `RequireAnyPermission(Funds.AssignAccess, Accounts.Manage, Assets.Manage)` |
+| F-2 | `LoanCollectionRules.BeforeOpening`, `PreviewAsync`, `RecordLoanCollectionHandler`, `LoanLedger.CheckApproval` (Income) | an opening loan's collection dated before `OpeningAsOfDate` → 400 `Loan.CollectionBeforeOpening` (Args = the as-of date); preview `check` = that code |
+| F-3 | `ReversalRules`, `LoanLedger.CheckApproval` (collection reversal) | WrittenOff → 409 `Loan.ReverseWriteOffFirst`; other non-Active/Paid statuses keep `Loan.NotActive` |
+| F-4 | `LoanRepackSeeder` (+ `FinanceModule.SeedAsync` passes a logger); `docs/FINANCE-DEPLOY.md` | Warning per repair (loan number, rows reversed/inserted, cause reversal number) and per skipped hole (no cause / nothing to change); one Information summary per boot; the runbook's first-boot steps (dump, check, boot, read the log, check) |
+| F-5 | `LoanWork.cs` (A-3), `LoanWorkContracts.cs` | `check` = `Ok` / `AmountDiffers` (the preview's codes) |
+| F-6 | `FinanceEnumLabels.Code(group, code)` + `Groups` | the web's C7 words (R2W9 «Follow-ups for the API»), verbatim |
+| E-2 | `cloud-common.sh` (`api_running_pid`, `api_older_than_build`, `stop_api_pid`; `stop_pidfile` moved here from `cloud-stop.sh`), `cloud-setup.sh` | an API started before the build is stopped and restarted; pid from the pidfile, else the :5280 listener (`lsof`), never `pgrep -f` (R5) |
+| E-3 | `docs/ams-cloud-init.sh` | PGDG source factored out; `postgresql-client-17` installed; `pg_dump`/`pg_dumpall`/`pg_restore` 17 linked into `/usr/local/bin` (the distro 16 `main` cluster makes `pg_wrapper` pick 16) |
+| E-4 | `scripts/format-check.sh` (new), `cloud-verify.sh` | `dotnet format --verify-no-changes` on a CRLF copy of `git ls-files --cached --others --exclude-standard` (R1); `FORMAT_CHECK_BREAK=1` = positive control |
+| E-5 | `cloud-common.sh`, `scripts/kproof/proofs/lib.mjs` | `PGPASSWORD` (compose default) and `AMS_API_LOG=$HOME/ams-api.log` exported / defaulted only when unset |
+| proofs | `fin15.mjs` 8 (now `Loan.ReverseWriteOffFirst`), 14 (codes), 18-22 new; `wa.mjs` 2 (the F-1 gate: both accountants 200, loans officer 403) | |
+
+### Proofs
+
+| # | Item | Result (quoted) |
+|---|---|---|
+| fin15 8 | F-3 | `POST /transactions/{c}/reverse` on a written-off loan's collection → **409 `Loan.ReverseWriteOffFirst`** «القرض معفى — اعكس الإعفاء أولًا ثم اعكس التحصيل.»; psql: no reversal saved; balance/loan checks 0 rows |
+| fin15 18 | F-1 | accountant → **200** (5 rows); loans officer → **403** (baseline before the change: the accountant got 403 - `wa 2`'s old assertion, which failed on the new build as expected and was updated) |
+| fin15 19 | F-2 record | as-of **2026-10-05**, refused date **2026-10-01** (today − 4), accepted **2026-10-05**: → **400 `Loan.CollectionBeforeOpening`** «تاريخ التحصيل قبل تاريخ إدخال القرض القائم (2026-10-05).», psql 0 collections; then 201, psql 1; checks 0 rows |
+| fin15 20 | F-2 preview | `check` 2026-10-01 → `Loan.CollectionBeforeOpening`; 2026-10-05 → `Ok` |
+| — | F-2 approval | **Not reachable through the API:** a loan collection is created PendingApproval (edit needs Draft), and `PUT /loans/{id}/opening` is locked by any pending Income (`Loan.OpeningLocked`), so no document can reach approval with a before-opening date. Quoted instead: `LoanLedger.CheckApproval`, Income case, `if (LoanCollectionRules.BeforeOpening(loan, doc.Date) is Error beforeOpening) return Failure(beforeOpening);` - the same helper as preview and record |
+| — | F-3 other statuses | Not reachable: a collection exists only on an Active/Paid/WrittenOff loan (Cancelled needs no collections). Code: `_ => Failure(LoanErrors.NotActive)` |
+| fin15 21 | F-5 | codes `["Ok","AmountDiffers"]`; needsReview rows 1, codes `["AmountDiffers"]` |
+| fin15 14 | F-5 | `check ∈ {Ok, AmountDiffers}` over > 50 rows |
+| fin15 22 | F-4 summary | the fresh API log's «Loan re-pack: no loan with an installment hole - nothing to repair.» (dev boot: the same line, 10:00:04) |
+| — | F-4 repair, real hole | Isolated (R4), first attempt: scratch DB `ams_modular_fix2_hole`, the **pre-fix build (worktree at `e761607`) on :5282** - C1 + C2 (900 each) approved, C1 reversed → installments `1:0.00 2:900.00 3:0.00`; new migrations; `fin_loan_check.sql` before the new boot: `prefix\|LN_000001 #1\|0.00\|900.00`; the new build on :5282 logged `[WRN] Loan re-pack: loan LN_000001 repaired - 1 allocation rows reversed and 1 re-inserted, marked with collection reversal REV_000001.` and `[INF] Loan re-pack: 1 loans with an installment hole, 1 repaired, 0 skipped.`; after: 0 rows. No manual UPDATE. `ams_modular_fix2_hole` dropped, worktree removed |
+| — | E-2 | before: pid 2901 started 09:51:21, `Api.dll` 09:55:30 → `cloud-setup.sh`: «API (pid 2901) started before the last build - restarting it», «stopped process 2901», new pid 6868 started 10:00:00, `/health` 200; a second run: «API already healthy» (pid 6868 kept) |
+| — | E-3 | before `pg_dump (PostgreSQL) 16.14`; after `pg_dump (PostgreSQL) 17.11`, `pg_restore 17.11` |
+| — | E-4 | clean tree → exit **0**; `FORMAT_CHECK_BREAK=1` → `Error.cs(1,1): error WHITESPACE` exit **2**; an untracked badly formatted `src/SharedKernel/FormatProbe.cs` → `FormatProbe.cs(3,22): error WHITESPACE` exit **2**; file removed, `git status` clean for it |
+| — | E-5 | `env -u PGPASSWORD -u AMS_API_LOG` (shell check printed «PGPASSWORD set? no; AMS_API_LOG set? no») → `run.mjs fin15` on fresh **exit 0** (23/23); proof 22 read the default `/root/ams-api.log` |
+
+### Gates (every exit quoted)
+
+- `dotnet build Ams.Modular.slnx -warnaserror` → Build succeeded, 0 warnings (exit 0).
+- `scripts/format-check.sh` → exit 0.
+- `has-pending-model-changes` ×7 → "No changes have been made to the model since the last migration." each.
+- `check-resx.mjs Finance` → 159 codes, 0 missing (exit 0). `check-readiness-lock.mjs` → 17 handlers lock first, 6 finance lock-order checks pass (exit 0).
+- Full suite, fresh `ams_modular_fix2_fresh` (idempotent scripts, API :5281, users + KPROOF data seeded): run 1 → **335/336** (exit 1: only `wa 2`, the pre-F-1 gate assertion); `wa` after its update → 3/3; run 2 → **336/336 (exit 0)**.
+- Money checks on fresh after run 2: `fin_balance_check.sql` 0 rows, `fin_loan_check.sql` 0 rows, `fin_sponsorship_check.sql` 0 rows.
+- Counts (fresh): Admin 200 (= the catalog), FinanceManager 39, Accountant 25, LoansOfficer 3, Cook 25, Employee 3, HR 27, InventoryManager 78, KitchenManager 45, Manager 7, Storekeeper 39; `fin` tables 30, sequences 12. New codes: `Loan.CollectionBeforeOpening`, `Loan.ReverseWriteOffFirst`.
+- Secret grep of the staged diff for both values → 0 hits; test projects 0.
+- Scratch databases this session created and dropped: `ams_modular_fix2_hole`, `ams_modular_fix2_fresh` (only those; `ams_modular_finr2_fresh` is the previous session's and was left).
+
+### Decisions taken
+
+1. The review-2 file was absent from both repos; the prompt's table is the spec.
+2. F-6: a string-keyed table `FinanceEnumLabels.Code(group, code)`, no route (owner). **R3 grep: no API output uses these codes** - the only loan CSV is the loans list (its enums already map through `Ar<…>`); there is no statement, register, borrower or payroll-document CSV.
+3. E-2 is proved by `ps` start time vs the dll mtime; `/health` unchanged (owner).
+4. F-2: one helper for preview, record and approval; 400 at approval too (as the prompt states). The Arg is `yyyy-MM-dd` (invariant).
+5. F-4 adds an Information summary line (and a «nothing to repair» line) next to the requested Warnings; a hole whose re-pack changes nothing is also a skipped Warning.
+6. F-1's negative role is the loans officer (Loans View/Manage/Collect only).
+7. E-5 defaults only when unset, so an existing `PGPASSWORD` / `AMS_API_LOG` wins; the node runners get the same defaults (they do not source `cloud-common.sh`).
+8. E-3 links the 17 tools into `/usr/local/bin` rather than relying on `pg_wrapper` (it followed the distro's 16 cluster).
+9. The full suite ran on fresh only (owner), because the dev admin's password is unknown.
+10. PR: a draft PR `finance-r2-fix2` → `master`.
+
+### Known gaps
+
+- **Dev suite not run** (admin password unknown; owner decision). Fix `AMS_TEST_PASSWORD` (add a digit) first.
+- The F-2 approval re-check and F-3's «other status» branch cannot be reached through the API (see Proofs); quoted, not run.
+- F-6's table has no reader yet (no route, no CSV); the asset history's `COLUMN_LABELS` follow-up (R2W9) is not addressed.
+- The review-2 document and the FIX-2/FU prompts should be committed to `docs/` in both repos before R2W-FU (local to the owner).
+
+### Web contract notes delta (for R2W-FU)
+
+- **`Loan.CollectionBeforeOpening`** (400, Args = the as-of date `yyyy-MM-dd`): «تاريخ التحصيل قبل تاريخ إدخال القرض القائم ({0}).» - from `POST /loans/{id}/collections`, and as the preview's `check` value. The web should bound the collection date picker at the loan's `openingAsOfDate`.
+- **`Loan.ReverseWriteOffFirst`** (409): «القرض معفى — اعكس الإعفاء أولًا ثم اعكس التحصيل.» - reversing a collection of a written-off loan (was `Loan.NotActive`).
+- **A-3 `check` = `Ok` / `AmountDiffers`** (breaking for R2W-FU only - no web code reads A-3 yet; was `Match` / `DiffersFromInstallment`).
+- **A-6 access: `/api/finance/lookups/employees` now also accepts `Finance.Assets.Manage`** (the Accountant can use the asset custodian picker).
+- Labels: the API's `FinanceEnumLabels.Code` now holds the twins of `loanInstallmentState`, `loanPaymentCheck`, `borrowerStatus.NoFunding`, `payrollDocumentKind` - no change for the web.

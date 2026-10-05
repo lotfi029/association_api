@@ -4,12 +4,14 @@
 // the status, the code and the psql read-back. Users: kproof.financemanager (setup, approvals, Loans.Setup, Entries.Free,
 // AllFunds), kproof.accountant (collections, no approve permission), kproof.loansofficer (403s), the admin (a second approver).
 // Every money proof ends with fin_balance_check.sql AND fin_loan_check.sql (0 rows).
-import { api, eq, log, ok, request, sql, sql1, suite, today, REPO } from './lib.mjs';
+// R2-FIX-2 (F-1, F-2, F-3, F-4, F-5): proof 8 now answers Loan.ReverseWriteOffFirst; proofs 18-22 are the R2-FIX-2 ones.
+import { api, dayOffset, eq, log, ok, request, sql, sql1, suite, today, REPO } from './lib.mjs';
 import { apiLogCount, approve, assertLoanConsistent, categoryId, createAccount, expectError, expense, financeFixture, FUND, reverse, setSetting, submit } from './finlib.mjs';
 import { compute, LOANS, row, TABLE_3_2, TABLE_COLUMNS } from './loanmath.mjs';
 import { borrower, collect, loanAccount, LOAN, loanRow, payout, product, registerLoan, setup } from './loanlib.mjs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 
 const L = '/api/finance/loans';
 const ledgerCount = () => Number(sql1('select count(*) from fin."MoneyLedger"'));
@@ -255,14 +257,16 @@ export default async function fin15(f) {
     assertLoanConsistent('fin15 7');
   });
 
-  await s.proof(8, 'S5 (behaviour quoted, rule unchanged): reversing a collection of a WRITTEN-OFF loan → 409 Loan.NotActive (reverse the write-off first)', async () => {
+  await s.proof(8, 'S5 + R2-FIX-2 F-3: reversing a collection of a WRITTEN-OFF loan → 409 Loan.ReverseWriteOffFirst (reverse the write-off first)', async () => {
     const b = await newBorrower('معفى');
     const loan = await openingLoan({ borrowerId: b, collected: 3600 });
     const c = await collect(acc, fm, loan, ctx.account, 900);
     const wo = await requestWriteOff(fm, loan);
     await api('POST', `/api/finance/entries/${wo}/approve`, admin, undefined, [204]);
     eq(loanRow(loan).status, LOAN.WrittenOff, 'WrittenOff');
-    await expectError('POST', `/api/finance/transactions/${c}/reverse`, fm, { reason: 'KPROOF' }, 409, 'Loan.NotActive');
+    const body = await expectError('POST', `/api/finance/transactions/${c}/reverse`, fm, { reason: 'KPROOF' }, 409, 'Loan.ReverseWriteOffFirst');
+    ok(body.detail.includes('اعكس الإعفاء أولًا'), 'the Arabic text names the order');
+    eq(sql1(`select count(*) from fin."FinancialTransactions" where "ReversesTransactionId"='${c}'`), '0', 'psql: no reversal saved');
     assertLoanConsistent('fin15 8');
   });
 
@@ -420,7 +424,7 @@ export default async function fin15(f) {
     log(`fin15 14: needsReview=true → ${flagged.totalCount} (psql ${psqlFlagged})`);
     ok(flagged.items.every((x) => x.needsReview), 'only flagged rows');
     eq(flagged.totalCount, psqlFlagged, 'flagged total = psql');
-    ok(all.items.every((x) => ['Match', 'DiffersFromInstallment'].includes(x.check)), 'check is a code (S2)');
+    ok(all.items.every((x) => ['Ok', 'AmountDiffers'].includes(x.check)), 'check is a code (S2; R2-FIX-2 F-5: the preview\'s Ok / AmountDiffers)');
     const officer = await request('GET', `${L}/collections?page=1&pageSize=10`, { token: fin.tokens.loansofficer });
     log(`fin15 14: the loans officer (Loans.View) → ${officer.status}`);
     eq(officer.status, 200, 'Loans.View reads the register');
@@ -491,6 +495,53 @@ export default async function fin15(f) {
     const out = execFileSync('psql', ['-h', 'localhost', '-p', '5544', '-U', 'postgres', '-d', process.env.AMS_KPROOF_DB || 'ams_modular', '-At', '-F', ' | ',
       '-v', 'ON_ERROR_STOP=1', '-f', join(REPO, 'scripts', 'kproof', 'sql', 'dev-r2-residue.sql')], { encoding: 'utf8' });
     log(`fin15 17: dev-r2-residue.sql →\n${out.trim() || '(0 rows)'}`);
+  });
+
+  // ---------------- R2-FIX-2 ----------------
+  await s.proof(18, 'R2-FIX-2 F-1: /lookups/employees - the accountant (Assets.Manage) 200; the loans officer (none of the three) 403', async () => {
+    const r = await request('GET', '/api/finance/lookups/employees?take=5', { token: acc });
+    log(`fin15 18: accountant → ${r.status}, ${Array.isArray(r.data) ? r.data.length : '-'} rows`);
+    eq(r.status, 200, 'the accountant reads the employee picker');
+    await expectError('GET', '/api/finance/lookups/employees?take=5', fin.tokens.loansofficer, undefined, 403);
+  });
+
+  await s.proof(19, 'R2-FIX-2 F-2 (record): an opening loan as of today; a collection dated today − 4 → 400 Loan.CollectionBeforeOpening (the as-of date in detail); dated today → 201', async () => {
+    const b = await newBorrower('تحصيل قبل الإدخال');
+    ctx.f2 = await openingLoan({ borrowerId: b, collected: 3600, asOf: day });
+    const before = dayOffset(-4);
+    log(`fin15 19: as-of ${day}, refused date ${before}, accepted date ${day}`);
+    const body = await expectError('POST', `${L}/${ctx.f2}/collections`, acc, { date: before, amount: 900, accountId: ctx.account, method: null, notes: null }, 400, 'Loan.CollectionBeforeOpening');
+    ok(body.detail.includes(day), 'the detail names the as-of date');
+    eq(sql1(`select count(*) from fin."FinancialTransactions" where "LoanId"='${ctx.f2}' and "Type" = 1`), '0', 'psql: nothing saved');
+    const okDoc = await api('POST', `${L}/${ctx.f2}/collections`, acc, { date: day, amount: 900, accountId: ctx.account, method: null, notes: null }, [201, 200]);
+    eq(sql1(`select count(*) from fin."FinancialTransactions" where "LoanId"='${ctx.f2}' and "Type" = 1`), '1', 'psql: one collection');
+    await approve(fm, okDoc.transactionId);
+    assertLoanConsistent('fin15 19');
+  });
+
+  await s.proof(20, 'R2-FIX-2 F-2 (preview): the same two dates → check Loan.CollectionBeforeOpening / Ok', async () => {
+    const before = await api('GET', `${L}/${ctx.f2}/collections/preview?amount=900&date=${dayOffset(-4)}`, acc);
+    const same = await api('GET', `${L}/${ctx.f2}/collections/preview?amount=900&date=${day}`, acc);
+    log(`fin15 20: preview ${dayOffset(-4)} → ${before.check}; ${day} → ${same.check}`);
+    eq(before.check, 'Loan.CollectionBeforeOpening', 'refused date');
+    eq(same.check, 'Ok', 'as-of date');
+  });
+
+  await s.proof(21, 'R2-FIX-2 F-5: the collections register\'s check ∈ {Ok, AmountDiffers}; every needsReview row is AmountDiffers', async () => {
+    const page = await api('GET', `${L}/collections?page=1&pageSize=200`, fm);
+    const codes = [...new Set(page.items.map((x) => x.check))];
+    const flagged = page.items.filter((x) => x.needsReview);
+    log(`fin15 21: codes ${JSON.stringify(codes)}; needsReview rows ${flagged.length}, their codes ${JSON.stringify([...new Set(flagged.map((x) => x.check))])}`);
+    ok(codes.every((c) => ['Ok', 'AmountDiffers'].includes(c)), 'one code set');
+    ok(flagged.every((x) => x.check === 'AmountDiffers'), 'needsReview rows = AmountDiffers');
+  });
+
+  await s.proof(22, 'R2-FIX-2 F-4: the loan re-pack seeder\'s Information summary line in the API log (this boot)', async () => {
+    const path = process.env.AMS_API_LOG;
+    const text = path ? readFileSync(path, 'utf8') : '';
+    const lines = text.split('\n').filter((l) => l.includes('Loan re-pack:'));
+    log(`fin15 22: ${path} →\n${lines.join('\n') || '(no re-pack line)'}`);
+    ok(lines.length > 0, 'the seeder logged its pass');
   });
 
   return s.results;

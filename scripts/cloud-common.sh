@@ -9,14 +9,17 @@
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 AMS_ENV_FILE="$HOME/.ams-env"
 AMS_API_URL="http://localhost:5280"
-AMS_API_LOG="$HOME/ams-api.log"
+# R2-FIX-2 (E-5): exported, and only when unset, so the proof runners (fin8/fix6/rv6/finlib read AMS_API_LOG) work
+# from a shell that sourced this file with no extra variables.
+: "${AMS_API_LOG:=$HOME/ams-api.log}"; export AMS_API_LOG
 AMS_API_PID="$HOME/ams-api.pid"
+AMS_API_DLL="$REPO_ROOT/src/Api/bin/Debug/net10.0/Api.dll"
 
 PG_HOST=localhost
 PG_PORT=5544
 PG_USER=postgres
 PG_DB=ams_modular
-export PGPASSWORD=postgres
+: "${PGPASSWORD:=postgres}"; export PGPASSWORD
 
 SUDO=""
 if [ "$(id -u)" -ne 0 ]; then SUDO="sudo"; fi
@@ -35,6 +38,55 @@ MIGRATION_CONTEXTS=(
 
 log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*"; }
 die() { printf '[%s] ERROR: %s\n' "$(date +%H:%M:%S)" "$*" >&2; exit 1; }
+
+stop_pidfile() { # stop_pidfile <pidfile>: stops `dotnet run` and the Api process it spawned
+  local file="$1" pid
+  [ -f "$file" ] || return 0
+  pid="$(cat "$file")"
+  if kill -0 "$pid" 2>/dev/null; then
+    pkill -TERM -P "$pid" 2>/dev/null || true
+    kill -TERM "$pid" 2>/dev/null || true
+    for _ in $(seq 1 20); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+    kill -KILL "$pid" 2>/dev/null || true
+    log "stopped process $pid ($file)"
+  fi
+  rm -f "$file"
+}
+
+# R2-FIX-2 (E-2/R5): the process serving :5280 - the pidfile's `dotnet run` first, else the :5280 listener's pid (never a
+# bare `pgrep -f`, which can match another checkout's API). Empty when nothing runs.
+api_running_pid() {
+  if [ -f "$AMS_API_PID" ] && kill -0 "$(cat "$AMS_API_PID")" 2>/dev/null; then cat "$AMS_API_PID"; return 0; fi
+  lsof -t -iTCP:5280 -sTCP:LISTEN 2>/dev/null | head -n 1 || true
+}
+
+# True when the API binary was rebuilt after <pid> started (the running API serves the old build).
+api_older_than_build() {
+  local pid="$1" elapsed started built
+  [ -f "$AMS_API_DLL" ] || return 1
+  elapsed="$(ps -o etimes= -p "$pid" 2>/dev/null | tr -d ' ')"
+  [ -n "$elapsed" ] || return 1
+  started=$(( $(date +%s) - elapsed ))
+  built="$(stat -c %Y "$AMS_API_DLL")"
+  [ "$built" -gt "$started" ]
+}
+
+# Stops the API <pid>: through the pidfile when it is that process, else the listener itself; waits for /health to drop.
+stop_api_pid() {
+  local pid="$1"
+  if [ -f "$AMS_API_PID" ] && [ "$(cat "$AMS_API_PID")" = "$pid" ]; then
+    stop_pidfile "$AMS_API_PID"
+  else
+    kill -TERM "$pid" 2>/dev/null || true
+    for _ in $(seq 1 20); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+    kill -KILL "$pid" 2>/dev/null || true
+    log "stopped process $pid (:5280 listener)"
+  fi
+  for _ in $(seq 1 40); do
+    [ "$(curl -s -o /dev/null -w '%{http_code}' "$AMS_API_URL/health" || true)" = "200" ] || return 0
+    sleep 0.5
+  done
+}
 
 use_dotnet_path() {
   if [ -d "$HOME/.dotnet" ]; then

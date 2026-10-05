@@ -1,7 +1,7 @@
 // KITCHEN-API-FIX (FIX-3, C11/F3): the shared library of the kitchen regression suite (scripts/kproof/proofs/*.mjs).
 //
 // - Detects the run mode (docs/KITCHEN-API-FIX-PLAN.md §1): LOCAL = Windows + the ams-modular-postgres Docker container;
-//   CLOUD = Linux + scripts/cloud-common.sh (source it first so PGPASSWORD is exported: `source scripts/cloud-common.sh`).
+//   CLOUD = Linux + scripts/cloud-common.sh (PGPASSWORD and AMS_API_LOG default as cloud-common.sh exports them, R2-FIX-2 E-5).
 // - Credentials are read at runtime and kept in this process's memory only - nothing is printed or written:
 //     LOCAL: admin = AMS_ADMIN_USER / AMS_ADMIN_PASSWORD (process env); kproof users = the AMS_SEED_ADMIN_PASSWORD
 //            user-secret of src/Api (`dotnet user-secrets list --json`).
@@ -15,6 +15,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as ams from '../../lib/ams-client.mjs';
@@ -41,6 +42,13 @@ function detectMode() {
   throw new Error('run mode not detected: neither LOCAL (Windows + ams-modular-postgres) nor CLOUD (Linux + scripts/cloud-common.sh, no ams-modular-postgres container)');
 }
 export const MODE = detectMode();
+
+// R2-FIX-2 (E-5): CLOUD defaults, only when unset - the compose password (throwaway dev database, docker-compose.yml) and
+// the API log cloud-setup.sh writes - so a runner needs no extra variables (scripts/cloud-common.sh exports the same).
+if (MODE === 'CLOUD') {
+  process.env.PGPASSWORD ??= 'postgres';
+  process.env.AMS_API_LOG ??= join(homedir(), 'ams-api.log');
+}
 
 // ---------------- target guard (FIX-4, m8) ----------------
 // The suite writes KPROOF data and changes a global setting: it refuses to start unless the database is an ams_modular

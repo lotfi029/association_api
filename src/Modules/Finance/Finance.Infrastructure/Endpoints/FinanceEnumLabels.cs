@@ -155,4 +155,42 @@ internal static class FinanceEnumLabels
             && Labels.TryGetValue(value, out string? label)
             ? label
             : name;
+
+    /// <summary>R2-FIX-2 (F-6, the web's C7 follow-ups): the groups of the string codes the loan and payroll reads return -
+    /// not C# enums, so they are keyed by (group, code).</summary>
+    public static class Groups
+    {
+        /// <summary><c>LoanInstallmentItem.State</c>: Paid / Partial / Late / Due / Upcoming.</summary>
+        public const string LoanInstallmentState = "loanInstallmentState";
+
+        /// <summary>The collection check of the preview, the payments list and the collections register: Ok / AmountDiffers.</summary>
+        public const string LoanPaymentCheck = "loanPaymentCheck";
+
+        /// <summary><c>BorrowerDetail.Status</c> when the borrower has no loan: NoFunding (else a <see cref="LoanDisplayStatus"/>).</summary>
+        public const string BorrowerStatus = "borrowerStatus";
+
+        /// <summary><c>PayrollDocumentItem.Kind</c>: Payment / Owed.</summary>
+        public const string PayrollDocumentKind = "payrollDocumentKind";
+    }
+
+    /// <summary>The words of web <c>enum-labels.ts</c> (R2W9 «Follow-ups for the API»), copied verbatim. No route and no
+    /// CSV writes these codes yet (R2-FIX-2 R3 grep); a future output maps them here through <see cref="Code"/>.</summary>
+    private static readonly FrozenDictionary<(string Group, string Code), string> CodeLabels = new Dictionary<(string Group, string Code), string>
+    {
+        [(Groups.LoanInstallmentState, "Paid")] = "مدفوع",
+        [(Groups.LoanInstallmentState, "Partial")] = "جزئي",
+        [(Groups.LoanInstallmentState, "Late")] = "متأخر",
+        [(Groups.LoanInstallmentState, "Due")] = "مستحق هذا الشهر",
+        [(Groups.LoanInstallmentState, "Upcoming")] = "قادم",
+        [(Groups.LoanPaymentCheck, "Ok")] = "✔ سليم",
+        [(Groups.LoanPaymentCheck, "AmountDiffers")] = "⚠ المبلغ يختلف عن القسط",
+        [(Groups.BorrowerStatus, "NoFunding")] = "بدون تمويل",
+        [(Groups.PayrollDocumentKind, "Payment")] = "مصروف الصافي",
+        [(Groups.PayrollDocumentKind, "Owed")] = "مستحقات علينا",
+    }.ToFrozenDictionary();
+
+    /// <summary>The Arabic label of the string <paramref name="code"/> in <paramref name="group"/> (<see cref="Groups"/>), or
+    /// the code itself when the pair is unknown.</summary>
+    public static string? Code(string group, string? code) =>
+        code is not null && CodeLabels.TryGetValue((group, code), out string? label) ? label : code;
 }

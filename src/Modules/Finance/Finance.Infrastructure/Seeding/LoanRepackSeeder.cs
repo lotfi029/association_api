@@ -1,6 +1,7 @@
 using Finance.Domain.Enums;
 using Finance.Domain.Loans;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Finance.Infrastructure.Seeding;
 
@@ -11,11 +12,13 @@ namespace Finance.Infrastructure.Seeding;
 /// (BR-007): the old rows stay, reversed. Runs on every boot and is idempotent - a database without a hole (production,
 /// a fresh database) is read once and left unchanged. System-authored at startup with no caller to scope (the
 /// <c>FinanceSeeder</c> shape), hence the AMS0002 pragma - listed in CLAUDE.md.
+/// <para>R2-FIX-2 (F-4): every repair and every skipped hole is logged at Warning with the loan number (and the cause
+/// reversal's number), and one Information line sums the pass up - the operator's record of what the first boot changed.</para>
 /// </summary>
 internal static class LoanRepackSeeder
 {
 #pragma warning disable AMS0002 // system-authored startup repair across every fund - see class doc comment
-    public static async Task SeedAsync(FinanceDbContext db, TimeProvider timeProvider, CancellationToken ct)
+    public static async Task SeedAsync(FinanceDbContext db, TimeProvider timeProvider, ILogger logger, CancellationToken ct)
     {
         List<Guid> holes = await db.LoanInstallments.AsNoTracking()
             .Where(i => i.PaidAmount < i.Amount
@@ -23,8 +26,13 @@ internal static class LoanRepackSeeder
             .Select(i => i.LoanId).Distinct().ToListAsync(ct);
         if (holes.Count == 0)
         {
+            logger.LogInformation("Loan re-pack: no loan with an installment hole - nothing to repair.");
             return;
         }
+
+        Dictionary<Guid, string> loanNumbers = await db.Loans.AsNoTracking().Where(l => holes.Contains(l.Id))
+            .ToDictionaryAsync(l => l.Id, l => l.Number, ct);
+        int repaired = 0;
 
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
         foreach (Guid loanId in holes)
@@ -33,8 +41,10 @@ internal static class LoanRepackSeeder
                 .Where(r => r.Type == TransactionType.Reversal && r.Status == TransactionStatus.Approved
                     && db.FinancialTransactions.Any(o => o.Id == r.ReversesTransactionId && o.LoanId == loanId && o.Type == TransactionType.Income))
                 .OrderByDescending(r => r.ApprovedAtUtc).Select(r => (Guid?)r.Id).FirstOrDefaultAsync(ct);
+            string loanNumber = loanNumbers.GetValueOrDefault(loanId, loanId.ToString());
             if (cause is not Guid causeId)
             {
+                logger.LogWarning("Loan re-pack: loan {LoanNumber} has an installment hole but no approved collection reversal - skipped, not repaired.", loanNumber);
                 continue;
             }
 
@@ -45,13 +55,22 @@ internal static class LoanRepackSeeder
                     .Where(t => documents.Contains(t.Id)).Select(t => new { t.Id, t.ApprovedAtUtc, t.Number }).ToListAsync(ct))
                 .ToDictionary(t => t.Id, t => (t.ApprovedAtUtc, t.Number));
             IReadOnlyList<LoanAllocation>? relaid = LoanRepack.Apply(installments, live, order, causeId, now);
-            if (relaid is not null)
+            string causeNumber = await db.FinancialTransactions.AsNoTracking().Where(t => t.Id == causeId).Select(t => t.Number).FirstAsync(ct);
+            if (relaid is null)
             {
-                db.AddRange(relaid);
+                logger.LogWarning("Loan re-pack: loan {LoanNumber} has an installment hole but re-packing it changes nothing (cause {CauseNumber}) - skipped.", loanNumber, causeNumber);
+                continue;
             }
+
+            db.AddRange(relaid);
+            repaired++;
+            logger.LogWarning(
+                "Loan re-pack: loan {LoanNumber} repaired - {Reversed} allocation rows reversed and {Inserted} re-inserted, marked with collection reversal {CauseNumber}.",
+                loanNumber, live.Count(a => a.IsReversed), relaid.Count, causeNumber);
         }
 
         await db.SaveChangesAsync(ct);
+        logger.LogInformation("Loan re-pack: {Holes} loans with an installment hole, {Repaired} repaired, {Skipped} skipped.", holes.Count, repaired, holes.Count - repaired);
     }
 #pragma warning restore AMS0002
 }

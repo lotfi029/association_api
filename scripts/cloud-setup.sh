@@ -132,6 +132,12 @@ load_ams_env
 mkdir -p "$FileStorage__RootPath"
 
 # --- e) API ------------------------------------------------------------------------------------
+# R2-FIX-2 (E-2): an API started before the build above would keep serving the old binaries - stop it first.
+api_pid="$(api_running_pid)"
+if [ -n "$api_pid" ] && api_older_than_build "$api_pid"; then
+  log "API (pid $api_pid) started before the last build - restarting it"
+  stop_api_pid "$api_pid"
+fi
 if [ "$(curl -s -o /dev/null -w '%{http_code}' "$AMS_API_URL/health" || true)" = "200" ]; then
   log "API already healthy on $AMS_API_URL"
 else
