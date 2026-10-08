@@ -99,7 +99,7 @@ fi
 
 if ! psql_db postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '$PG_DB'" | grep -q 1; then
   log "creating database $PG_DB"
-  psql_db postgres -q -c "CREATE DATABASE $PG_DB"
+  psql_db postgres -q -c "CREATE DATABASE $PG_DB ENCODING 'UTF8' TEMPLATE template0"   # an apt cluster may default to SQL_ASCII; the ICU collation needs UTF8
 fi
 log "postgres server_version: $(psql_db "$PG_DB" -tAc 'SHOW server_version')"
 
