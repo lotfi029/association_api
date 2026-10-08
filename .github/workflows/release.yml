@@ -1,0 +1,118 @@
+# DEPLOY-API: gates, the 7 idempotent migration scripts, and the two production images.
+#   push to master / workflow_dispatch: gates, then build AND push ghcr.io/lotfi029/ams-api and ams-migrate
+#                                        tagged <sha> + latest
+#   pull_request into master:           gates, then build both images with push: false (nothing published)
+# The VPS only pulls (docs/DEPLOY-HOSTINGER.md). GHCR auth is the workflow's own GITHUB_TOKEN - no repo secrets.
+name: release
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  API_IMAGE: ghcr.io/lotfi029/ams-api
+  MIGRATE_IMAGE: ghcr.io/lotfi029/ams-migrate
+  PUSH: ${{ github.event_name != 'pull_request' }}
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      # ---- gates ----
+      - name: Build (-warnaserror)
+        run: dotnet build Ams.Modular.slnx -warnaserror
+
+      - name: Format (dotnet format --verify-no-changes on a CRLF copy)
+        run: bash scripts/format-check.sh
+
+      - name: Deploy consistency
+        run: |
+          set -euo pipefail
+          # D1: 99-grants.sql's insert-only ledgers = the migrations' REVOKE ... FROM PUBLIC tables
+          bash deploy/migrate/check-ledgers.sh
+          # checks.sh ships copies of the money checks; the kproof originals are the source of truth
+          for f in fin_balance_check fin_sponsorship_check fin_loan_check; do
+            diff -u "scripts/kproof/sql/$f.sql" "deploy/checks/$f.sql"
+          done
+          # the dotnet-ef tool manifest pins the EF Core version the app builds against
+          ef_pkg="$(grep -oP 'Include="Microsoft.EntityFrameworkCore.Design" Version="\K[^"]+' Directory.Packages.props)"
+          ef_tool="$(jq -r '.tools["dotnet-ef"].version' dotnet-tools.json)"
+          [ "$ef_pkg" = "$ef_tool" ] || { echo "dotnet-tools.json dotnet-ef $ef_tool != Directory.Packages.props $ef_pkg"; exit 1; }
+
+      - name: Secret scan
+        run: bash deploy/secret-scan.sh
+
+      # ---- migration scripts ----
+      - name: Generate the 7 idempotent migration scripts
+        run: |
+          dotnet tool restore
+          bash deploy/migrate/build-scripts.sh
+
+      # ---- images ----
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        if: env.PUSH == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: src/Api/Dockerfile
+          push: ${{ env.PUSH == 'true' }}
+          tags: |
+            ${{ env.API_IMAGE }}:${{ github.sha }}
+            ${{ env.API_IMAGE }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=ams-api
+          cache-to: type=gha,scope=ams-api,mode=max
+
+      - name: Migrate image
+        uses: docker/build-push-action@v6
+        with:
+          context: deploy/migrate
+          push: ${{ env.PUSH == 'true' }}
+          tags: |
+            ${{ env.MIGRATE_IMAGE }}:${{ github.sha }}
+            ${{ env.MIGRATE_IMAGE }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=ams-migrate
+          cache-to: type=gha,scope=ams-migrate,mode=max
+
+      - name: Summary
+        run: |
+          {
+            echo "### Images (${{ env.PUSH == 'true' && 'pushed' || 'built, not pushed' }})"
+            echo "- \`${{ env.API_IMAGE }}:${{ github.sha }}\`"
+            echo "- \`${{ env.MIGRATE_IMAGE }}:${{ github.sha }}\`"
+            echo "Deploy on the VPS: \`./deploy.sh ${{ github.sha }} <web-sha>\`"
+          } >> "$GITHUB_STEP_SUMMARY"
