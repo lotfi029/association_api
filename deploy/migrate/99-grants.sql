@@ -1,0 +1,34 @@
+-- DEPLOY-API: privileges for ams_app on what the migrations created. Idempotent: run after every migration pass.
+--
+-- Every application schema (each module's: shared, hr, inv, sup, ben, kit, fin - and any later one) gets USAGE, row DML
+-- on its tables, sequence use (nextval for document numbers) and function EXECUTE. Not granted: TRUNCATE, REFERENCES,
+-- TRIGGER, CREATE on any schema, ownership of anything. public holds only __EFMigrationsHistory and the ar_eg_icu
+-- collation (collations need no grant); the app never reads the history table.
+DO $grants$
+DECLARE s text;
+BEGIN
+    FOR s IN
+        SELECT nspname FROM pg_namespace
+        WHERE nspname NOT IN ('public', 'information_schema') AND nspname NOT LIKE 'pg\_%'
+        ORDER BY nspname
+    LOOP
+        EXECUTE format('GRANT USAGE ON SCHEMA %I TO ams_app', s);
+        EXECUTE format('REVOKE CREATE ON SCHEMA %I FROM ams_app', s);
+        EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA %I TO ams_app', s);
+        EXECUTE format('GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA %I TO ams_app', s);
+        EXECUTE format('GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA %I TO ams_app', s);
+    END LOOP;
+END
+$grants$;
+
+-- D1: the insert-only ledgers stay insert-only for the app role too. These are exactly the tables the migrations
+-- REVOKE UPDATE, DELETE ... FROM PUBLIC (deploy/migrate/check-ledgers.sh fails CI if the two lists disagree). The
+-- BEFORE UPDATE OR DELETE / BEFORE TRUNCATE triggers stay the guard for the owner; this makes the app role refused at
+-- the privilege check first. No runtime path locks a ledger (no SELECT ... FOR UPDATE/SHARE on one - DEPLOY-API grep),
+-- so none needs UPDATE kept.
+REVOKE UPDATE, DELETE ON fin."ContactLog" FROM ams_app;
+REVOKE UPDATE, DELETE ON fin."MoneyLedger" FROM ams_app;
+REVOKE UPDATE, DELETE ON fin."TransactionStatusHistory" FROM ams_app;
+REVOKE UPDATE, DELETE ON inv."StockTransactions" FROM ams_app;
+REVOKE UPDATE, DELETE ON kit."KitchenStockTransactions" FROM ams_app;
+REVOKE UPDATE, DELETE ON kit."MealTransactions" FROM ams_app;
