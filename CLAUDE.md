@@ -4070,6 +4070,31 @@ Branch `finance-r2-fix2` from master `75175f1`, one commit, no migration. Full p
   copy of the tracked AND untracked files, run by `ams-verify` (E-4); `cloud-common.sh` and the kproof `lib.mjs` default
   `PGPASSWORD` and `AMS_API_LOG` when unset (E-5).
 
+## Production deploy (DEPLOY-API)
+
+Runbook `docs/DEPLOY-HOSTINGER.md`; plan `docs/DEPLOY-HOSTINGER-PLAN.md`; full proofs in PROGRESS `## DEPLOY-API`.
+
+- **Images:** `src/Api/Dockerfile` (repo-root context; non-root uid 1654, :8080, ICU + tzdata) and `deploy/migrate/`
+  (psql only). CI `.github/workflows/release.yml` pushes `ghcr.io/lotfi029/ams-api` / `ams-migrate` `:<sha>` + `latest` on
+  master/dispatch; a pull request builds both with `push: false`.
+- **Migrations in production = `deploy/migrate/build-scripts.sh`** (the 7 idempotent scripts, `MIGRATION_CONTEXTS` order,
+  via the root `dotnet-tools.json`, dotnet-ef = the EF Design version - CI checks they match). It removes only the exact
+  `START TRANSACTION;`/`COMMIT;` lines (fails unless 2 × migrations), so each context is ONE transaction under
+  `psql --single-transaction`. **A migration that must run outside a transaction (`CREATE INDEX CONCURRENTLY`,
+  `ALTER TYPE … ADD VALUE`) breaks this** - none exists; one would need its own script.
+- **The API connects as `ams_app`, never the superuser.** It owns nothing: no DDL, no TEMP. Grants live in
+  `00-bootstrap.sql` (role, default privileges) and `99-grants.sql` (re-applied on every deploy). **The insert-only ledgers
+  are SELECT/INSERT only for `ams_app`:** a new insert-only table (a migration with `REVOKE UPDATE, DELETE … FROM PUBLIC`)
+  must be added to `99-grants.sql`, or CI (`check-ledgers.sh`) fails. Never lock a ledger `FOR UPDATE` (needs UPDATE). Any
+  runtime DDL, `TRUNCATE`, `COPY`, `LISTEN/NOTIFY`, `setval` or `SET ROLE` would fail in production - grep found none.
+- **Data Protection: not used** (no token generation, cookies or antiforgery). If that changes, persist keys to a volume.
+- `appsettings.Production.json` holds non-secret values only. Secrets are env vars from `/opt/ams/.env`; the deploy
+  scripts run compose with a clean environment, so `.env` is the only source.
+- `deploy/checks/fin_*_check.sql` are copies of `scripts/kproof/sql/` (CI diffs them) - change the original, then copy.
+- Building the API image behind a TLS-inspecting proxy (this cloud sandbox): `docker build --network host
+  --build-arg HTTPS_PROXY="$HTTPS_PROXY" --secret id=extra_ca,src=<ca bundle> -f src/Api/Dockerfile .` - the CA is a
+  BuildKit secret, never in a layer.
+
 ## Commands
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`

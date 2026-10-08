@@ -126,3 +126,9 @@ dotnet run --project src/Api
 
 `/health` returns 200 once the host is up. In Development, `/scalar` serves the OpenAPI
 reference.
+
+## Production deploy
+
+Docker on a Hostinger VPS: `docs/DEPLOY-HOSTINGER.md` (runbook) and `deploy/` (compose stack, `deploy.sh`,
+`rollback.sh`, `checks.sh`, backups). Images are built by `.github/workflows/release.yml` and pushed to GHCR
+(`ghcr.io/lotfi029/ams-api`, `ams-migrate`); the VPS only pulls. Never point the kproof or `cloud-*` scripts at it.
