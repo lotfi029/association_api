@@ -1,0 +1,4 @@
+# DEPLOY-API: never commit the VPS state
+.env
+.deploy-history
+backups/
