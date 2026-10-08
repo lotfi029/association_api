@@ -130,6 +130,7 @@ apply_migrations() {
     log "migrations: $ctx -> $db"
     (cd "$REPO_ROOT" && dotnet ef migrations script --idempotent --no-build \
       --context "$ctx" --project "$proj" --startup-project "$proj" -o "$out") >/dev/null
+    sed -i '1s/^\xEF\xBB\xBF//' "$out"   # a UTF-8 BOM (newer dotnet-ef) breaks psql - build-scripts.sh drops it too
     psql_db "$db" -q -f "$out" >/dev/null
   done
   rm -rf "$outdir"

@@ -13,8 +13,9 @@ COPY global.json Directory.Build.props Directory.Packages.props Ams.Modular.slnx
 COPY --parents src/**/*.csproj ./
 # extra_ca (optional BuildKit secret): a TLS-inspecting proxy's CA, for building behind one
 # (`--secret id=extra_ca,src=<ca.pem>`). Absent in CI; never stored in a layer.
-RUN --mount=type=cache,id=ams-nuget,target=/root/.nuget/packages \
-    --mount=type=secret,id=extra_ca,required=false \
+# The packages stay IN this layer (no cache mount): a cached restore layer must carry them, or the publish below
+# (--no-restore) finds none on a runner whose BuildKit cache mount is empty (a PR changing src/ broke on exactly that).
+RUN --mount=type=secret,id=extra_ca,required=false \
     if [ -s /run/secrets/extra_ca ]; then \
       cat /etc/ssl/certs/ca-certificates.crt /run/secrets/extra_ca > /tmp/ca.pem && export SSL_CERT_FILE=/tmp/ca.pem; \
     fi \
@@ -22,8 +23,7 @@ RUN --mount=type=cache,id=ams-nuget,target=/root/.nuget/packages \
     && rm -f /tmp/ca.pem
 
 COPY src/ src/
-RUN --mount=type=cache,id=ams-nuget,target=/root/.nuget/packages \
-    dotnet publish src/Api/Api.csproj -c Release -o /app --no-restore /p:UseAppHost=false
+RUN dotnet publish src/Api/Api.csproj -c Release -o /app --no-restore /p:UseAppHost=false
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 # curl: the HEALTHCHECK below and deploy.sh's readiness probe (the aspnet image ships neither curl nor wget).

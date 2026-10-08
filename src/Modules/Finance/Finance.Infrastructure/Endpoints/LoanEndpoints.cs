@@ -91,6 +91,11 @@ internal sealed class LoanEndpoints : IEndpoint
             (await handler.HandleAsync(new GetLoanDashboardQuery(centerId, villageId), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Loans.View);
 
+        // LOAN-DELIVERY (review §2.1): no access vs. no account yet, and what a payout could draw.
+        loans.MapGet("/readiness", async (IQueryHandler<GetLoanReadinessQuery, LoanReadiness> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetLoanReadinessQuery(), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Loans.View);
+
         loans.MapGet("/fund-summary", async (IQueryHandler<GetLoanFundSummaryQuery, LoanFundSummary> handler, CancellationToken ct,
                 DateOnly? from = null, DateOnly? to = null, Guid? accountId = null) =>
             (await handler.HandleAsync(new GetLoanFundSummaryQuery(from, to, accountId), ct)).Match(Results.Ok, r => r.ToProblem()))

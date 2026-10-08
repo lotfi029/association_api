@@ -144,3 +144,17 @@ public sealed record LoanFundSummary(
     decimal OutstandingWithBorrowers, decimal Grants, decimal WriteOffs, IReadOnlyList<LoanDonorRow> Donors, decimal OpeningLoans = 0);
 
 public sealed record GetLoanFundSummaryQuery(DateOnly? From, DateOnly? To, Guid? AccountId) : IQuery<LoanFundSummary>;
+
+/// <summary>
+/// LOAN-DELIVERY (review §2.1): the facts the web needs before it opens the loan screens. <see cref="LoanFundId"/> is null
+/// when the loan fund is missing or inactive (then <see cref="InScope"/> is false too). <see cref="InScope"/> is the fund
+/// scope rule (AllFunds, or a FundAccess row on the loan fund). The account figures are over the loan fund's active
+/// accounts - 0 / null / null when not in scope; an available amount is balance − pending outflow (the submit-time
+/// reservation), and <see cref="LargestAccountAvailable"/> is what a single payout can draw. The setup counts are not
+/// fund-scoped (their lists aren't).
+/// </summary>
+public sealed record LoanReadiness(
+    Guid? LoanFundId, bool InScope, int ActiveAccounts, decimal? AvailableBalance, decimal? LargestAccountAvailable,
+    int ActiveProducts, int CentersWithActiveVillage, int ActiveProjects);
+
+public sealed record GetLoanReadinessQuery : IQuery<LoanReadiness>;
