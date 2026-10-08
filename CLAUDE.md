@@ -3546,6 +3546,7 @@ conservative option (reject rather than allow; never lose money data). Each such
     `PostAsync`). Every caller has already checked the fund scope of the document or account it posts.
   - R2-FIX-1: + `LoanRepackSeeder.SeedAsync` (one per-method pragma; system-authored startup repair of pre-fix re-pack
     holes, no caller to scope - the `FinanceSeeder` shape).
+  - LOAN-DELIVERY: + `LoanFundAccountSeeder.SeedAsync` (one per-method pragma; the D-LD-1 startup seed, same shape).
 - **Wider than the plan, deliberately:**
   - A fund with active accounts cannot be deactivated (`Finance.FundNotEmpty`).
   - An account's fund is locked by any ledger row, document or reconciliation (`Finance.AccountFundLocked`).
@@ -4069,6 +4070,27 @@ Branch `finance-r2-fix2` from master `75175f1`, one commit, no migration. Full p
   init links the 17 `pg_dump`/`pg_restore` into `/usr/local/bin` (E-3); `scripts/format-check.sh` is the format gate on a CRLF
   copy of the tracked AND untracked files, run by `ams-verify` (E-4); `cloud-common.sh` and the kproof `lib.mjs` default
   `PGPASSWORD` and `AMS_API_LOG` when unset (E-5).
+
+### Loan delivery (LOAN-DELIVERY-API)
+
+Review `docs/LOAN-DELIVERY-REVIEW.md` rev. 2.1 (W-1/W-2/W-3/W-5) with plan-review corrections C-1…C-7. Proofs in PROGRESS
+`## LOAN-DELIVERY-API`; web contract `docs/LOAN-READINESS-CONTRACT.md`; owner guide `docs/LOANS-START-AR.md`.
+
+- **`GET /api/finance/loans/readiness` (`Finance.Loans.View`, read-only) is the one place the web learns why the loan
+  screens are empty.** `loanFundId` is null when the fund is missing or inactive (then `inScope` is false - the web must say
+  «صندوق القرض الحسن غير مفعّل», not "no access"); `inScope` is `FundScopeGuard`'s rule; `activeAccounts`,
+  `availableBalance` (Σ) and `largestAccountAvailable` (max) are over the loan fund's active accounts, each balance −
+  `TransactionRules.PendingOutflowAsync` - 0 / null / null when not in scope; the three setup counts are not fund-scoped.
+  Never infer "no access" from an empty `/loans/lookups/accounts` again.
+- **D-LD-1: `LoanFundAccountSeeder` seeds «خزينة القرض الحسن» (Cash, opening 0, `fac` number, no ledger row) only when the
+  LOAN fund has no account at all, active or inactive.** No marker: accounts are never deleted (BR-007), so any account
+  means the fund was set up and the seed never comes back. Runs after `FinanceSeeder`, own transaction, one log line.
+- **AMS0002:** Finance non-handler list + `LoanFundAccountSeeder.SeedAsync` (one per-method pragma; system-authored startup
+  seed, the `LoanRepackSeeder` shape). Positive control run.
+- **`ld1.mjs`** asserts absolute values on a database named `*_fresh`, deltas elsewhere; `AMS_LD1_RESTART` (e.g.
+  `bash scripts/kproof/restart-api.sh <url> <db> <log> <pidfile>`) lets proof 5 restart the API under test.
+- **Cloud tooling:** `apply_migrations` strips a UTF-8 BOM (newer dotnet-ef); `cloud-setup.sh` creates the database as
+  UTF8 from `template0` (the apt fallback cluster defaults to SQL_ASCII, which the ICU collation refuses).
 
 ## Production deploy (DEPLOY-API)
 
