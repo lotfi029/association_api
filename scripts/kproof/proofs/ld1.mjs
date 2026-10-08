@@ -70,11 +70,11 @@ export default async function ld1(f) {
 
   await s.proof(4, 'A custom role without Finance.Loans.View → 403 on /loans/readiness', async () => {
     const name = `KPROOF-LD-${f.tag}`;
-    const roleId = (await api('POST', '/api/roles', admin, { name, nameAr: `KPROOF-دور ${f.tag}`, description: 'KPROOF LD: no Loans.View' }, [201])).id;
-    await api('PUT', `/api/roles/${roleId}/permissions`, admin, { permissions: ['Finance.Funds.View'] }, [204]);
+    const roleId = (await api('POST', '/api/roles', admin, { name, nameAr: `KPROOF-دور ${f.tag}`, description: 'KPROOF LD: no Loans.View (and no Finance claim - fin1 2 checks that)' }, [201])).id;
+    await api('PUT', `/api/roles/${roleId}/permissions`, admin, { permissions: ['Settings.View'] }, [204]);
     const user = await newUser(admin, 'ld1-custom', [name]);
     await expectError('GET', '/api/finance/loans/readiness', user.token, undefined, 403);
-    log(`ld1 4: ${user.userName} (role ${name}, Finance.Funds.View only) → 403`);
+    log(`ld1 4: ${user.userName} (role ${name}, Settings.View only) → 403`);
   });
 
   await s.proof(5, 'D-LD-1 seed: one account; a restart adds none; fresh: a deactivated seed stays deactivated across a restart', async () => {
