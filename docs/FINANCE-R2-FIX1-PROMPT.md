@@ -35,6 +35,7 @@ You are fixing the findings of the rev. 2 implementation review and adding the r
 | **A-3** | **`GET /api/finance/loans/collections`** (`Loans.View`): the loan collections register (the sheet's «التحصيلات»). Filters: from, to, status, needsReview, centerId, villageId, search; paged. Rows: number, date, borrower, national ID, village, installment no., amount, scheduled, check, status, needsReview, reversed. | The 10 fin11 loans' collections are listed. `needsReview=true` → only the warned ones. Paging over > 50 rows. |
 | **A-4** | **`GET /api/finance/assets/purchase-candidates`** (`Assets.Manage`): approved, unreversed expenses of category Kind AssetPurchase, in scope, not linked to an active asset, cost ≥ MinValue flag. | A linked purchase is not listed; an unlinked one is. |
 | **A-5** | **`GET /api/finance/payroll/{id}/accounts`** (`Payroll.Post`): for each fund in the sheet's lines, the active accounts of that fund in scope (id, name, type, balance less pending outflow), so the posting step can offer them without `Accounts.View`. | For a two-fund sheet: two groups, and the balances equal `/accounts` minus the pending outflow. |
+| **A-6** | `GET /api/finance/lookups/employees` also accepts `Finance.Assets.Manage` (`RequireAnyPermission`), so the Accountant can pick a custodian («نقل عهدة»); the employee read is unchanged. | Accountant: 200 (it got 403 before); a role with none of the permissions: still 403. |
 
 ## Rules
 
@@ -63,4 +64,4 @@ An execution plan with:
 
 ## Final summary
 
-The commit + PR, the proof table, the gates and counts, «Decisions taken», «Known gaps», and the **web contract notes** for A-1…A-5 and I-1/I-5 (request/response shapes and codes).
+The commit + PR, the proof table, the gates and counts, «Decisions taken», «Known gaps», and the **web contract notes** for A-1…A-6 and I-1/I-5 (request/response shapes and codes).
