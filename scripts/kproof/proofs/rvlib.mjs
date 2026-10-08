@@ -40,6 +40,7 @@ const EMPLOYEE_NAME_AR = {
   m2victim: 'متأثر', stamp: 'ختم', kind: 'نوع', race: 'تزامن', rv2event: 'حدث', rv3op: 'مشغّل',
   'rv6-events': 'أحداث', 'rv6-implied': 'ضمني', 'rv6-suspended': 'موقوف', 'rv6-active': 'نشط', 'rv6-leave': 'إجازة',
   'rv6-nopass': 'بلا كلمة مرور',
+  'ld1-custom': 'دور مخصص',
 };
 
 /** A fresh employee; `departmentId` defaults to any active department. Returns { id, userName, email }. */
