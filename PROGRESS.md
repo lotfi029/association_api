@@ -12379,3 +12379,74 @@ migration. Planning answers: F-6 = a string-code table with **no** endpoint; E-2
 - **A-3 `check` = `Ok` / `AmountDiffers`** (breaking for R2W-FU only - no web code reads A-3 yet; was `Match` / `DiffersFromInstallment`).
 - **A-6 access: `/api/finance/lookups/employees` now also accepts `Finance.Assets.Manage`** (the Accountant can use the asset custodian picker).
 - Labels: the API's `FinanceEnumLabels.Code` now holds the twins of `loanInstallmentState`, `loanPaymentCheck`, `borrowerStatus.NoFunding`, `payrollDocumentKind` - no change for the web.
+
+## DEPLOY-API
+
+Docker images, the one-shot migrate step, the production compose stack, the VPS scripts and the release workflow
+(`docs/DEPLOY-HOSTINGER-PLAN.md` §1-§7, plus the owner's corrections D1-D8). Branch `claude/deploy-api-docker-e38v9j`
+(the session's push-allowed branch; stands in for `deploy-docker`), from `origin/master` @ `9bed339`; draft PR
+lotfi029/association_api#23. No application code change. Runbook: `docs/DEPLOY-HOSTINGER.md`.
+
+### Proofs (session container, Docker 29.8.2, a stub Caddy `web` - `caddy:2-alpine` with only the reverse proxy on :80)
+
+| # | Proof | Result |
+|---|---|---|
+| 1 | images | `ams-api` 380 MB, `id` → `uid=1654(app)`; `ams-migrate` 424 MB, `uid=70(postgres)`; ICU `libicuuc.so.74`; `TZ=Africa/Cairo` → EET+0200 (Jan) / EEST+0300 (Jul); no CA/proxy in any layer (`docker history` 0 hits) |
+| 2 | fresh stack | `deploy.sh --no-pull proof1 stub` exit 0; migrate: bootstrap, 01-07, grants, `migrations applied 0 -> 43`; api healthy; `/health/ready` 200, `/api/me` 401 through the proxy |
+| 3 | login | admin + seed password 200 (`mustChangePassword=true`) → `/api/auth/change-password` 204 → login 200 (`false`) → catalog 200, count 200 |
+| 4 | `checks.sh` | catalog 200, fin 30 tables / 12 sequences, fin_balance / fin_sponsorship / fin_loan 0 rows; exit 0 |
+| 5 | app role | `pg_stat_activity` usename for the API = `ams_app`; as ams_app: `CREATE TABLE x` → permission denied for schema public; `CREATE TABLE fin.x` → permission denied for schema fin; `CREATE TEMP TABLE` → permission denied to create temporary tables; `ALTER`/`DROP TABLE fin."Funds"` → must be owner; `CREATE SCHEMA` → permission denied |
+| D1 | ledgers | as ams_app, UPDATE and DELETE on each of the 6 ledgers → `permission denied for table …`; INSERT/SELECT privilege t; control `UPDATE fin."Funds"` → `UPDATE 0`. `check-ledgers.sh`: OK (6); with one line removed → MISMATCH exit 1 |
+| D2 | write flows | through the proxy, API on ams_app: HR department + employee; INV unit, category, warehouse, vendor, product, receipt, line, **confirm**; KIT kitchen, season, activate, material request, line, **submit**; FIN account, income draft, **submit**, **approve** - 20/20 2xx; outbox 4 rows, 0 unprocessed, 0 errors (the vendor-receipt draft was created); API log: 0 `permission denied`, 0 Error/Critical |
+| D4 | client IP | test network 10.99.0.0/24 (outside 172.30.0.0/24): writes via Caddy from 10.99.0.11 / .12 → audit `ip_address` 10.99.0.11 / 10.99.0.12; via Caddy from .13 with forged XFF 203.0.113.99 → 10.99.0.13 (Caddy drops it); straight to api:8080 from .14 with forged XFF 203.0.113.77 → 10.99.0.14 (API ignores it) |
+| D3 | backup user | backup service `id` → uid=2001 gid=2001; every dump/tar on the host owned 2001:2001; an upload written by uid 1654 archived |
+| D5 | time zone | backup clock `Africa/Cairo` EEST+0300, «daily backups at 03:00 EEST» |
+| 6 | exposure | only `web` publishes (80, 443, 443/udp); api `/openapi/v1.json`, `/scalar`, `/favicon.png` → 404 |
+| 7 | idempotence | `deploy.sh --no-pull proof2` exit 0: `pre-proof2-….dump` (500 692 B), `migrations applied 43 -> 43 (0 new)`; `.env` still 600; `backup.sh manual` → dump + tar; restored into a scratch db → `checks.sh` exit 0 |
+| D7 | per-context transaction | removed lines = 2 × migrations (Shared 4/2, Hr 8/4, Inventory 34/17, Suppliers 2/1, Beneficiaries 2/1, Kitchen 28/14, Finance 8/4); a failing statement in a copy of the Kitchen script → exit 1, history 25 (= contexts 01-05 only), no `kit` schema, Finance not run; real scripts → 25 -> 43; re-apply → 43 -> 43 |
+| D8 | rollback | marker row after the `pre-proof2` dump; `rollback.sh proof1 <dump>`: 'no' → aborted, exit 1; 'yes' → safety dump, restore into `ams_modular_restore_<stamp>`, checks pass, rename, migrate, api proof1 healthy as ams_app, checks pass, exit 0; live has no marker, `ams_modular_old_<stamp>` keeps it (not dropped) |
+| - | `.env` mode | `chmod 644 .env` → `deploy.sh` refuses, exit 1 |
+| 8 | CI | actionlint 1.7.7 exit 0; shellcheck 0.11.0 clean on every script; the PR's `release` run (see the PR) |
+| 9 | gates | `dotnet build Ams.Modular.slnx -warnaserror` exit 0; `scripts/format-check.sh` exit 0; `deploy/secret-scan.sh` 0 findings (tree and each staged commit; a planted key → exit 1) |
+
+No kproof, cloud-seed or cloud-kproof-data script was run against this stack.
+
+### Decisions taken
+
+1. **Branch** `claude/deploy-api-docker-e38v9j` instead of `deploy-docker` (owner-approved).
+2. **`ams_app` grants:** the grant table in `docs/DEPLOY-HOSTINGER.md` §1. A post-migration `99-grants.sql` is added
+   because schema USAGE can't be granted before the schema exists; bootstrap holds the role and global default privileges.
+   The 6 ledgers are SELECT/INSERT only (D1) - grep: no `FOR UPDATE/SHARE` targets a ledger (targets: Kitchens,
+   MealBatches, KitchenStock, Stock (`OF s`), Distributions, Sponsorships, SponsorshipInstallments, Loans, LoanInstallments,
+   FinancialTransactions, FinancialAccounts, Reconciliations, PayrollPostings, SimpleEntries).
+3. **Runtime-privilege grep (D2):** `REFRESH MATERIALIZED VIEW` 0, `TRUNCATE` 0, `COPY` 0, raw `CREATE`/`ALTER` 0, `SET ROLE`
+   0, `LISTEN`/`NOTIFY`/`pg_notify` 0, `setval` 0, binary import 0 (non-comment code outside `Migrations/`). Only `nextval`
+   and advisory locks, both covered.
+4. **Data Protection: not used** (registered by `AddDefaultTokenProviders`, nothing protects data). No volume.
+5. **No app code change.** One config file, `appsettings.Production.json`: the default console provider writes JSON and
+   Serilog's own console sink is limited to Fatal - with only Serilog's JSON sink every event was written twice (Serilog +
+   the forwarded default provider, `writeToProviders: true`); found in the proof.
+6. **`lib.sh` runs compose with a clean environment.** Found in the proof: this sandbox exports `AMS_SEED_ADMIN_PASSWORD`, and
+   compose let it override `.env` - the admin got a password the operator never set.
+7. **`WEB_IMAGE_TAG` is separate from `IMAGE_TAG`** (two repos, two SHAs); `deploy.sh <api-sha> [web-sha]`.
+8. **`dotnet-tools.json` at the repo root** (where `dotnet new tool-manifest`/`dotnet tool restore` put/find it), dotnet-ef
+   10.0.11 = the cloud init's version (Directory.Packages.props); the docs mentioned a manifest that did not exist.
+9. **`deploy.sh` skips re-running migrate through `depends_on`** (`up -d --no-deps api`), after its own `run --rm migrate`.
+10. **The pre-migration dump is taken through the backup service**, so it is owned by the deploy user like the daily ones.
+11. **Optional `extra_ca` BuildKit secret** in the API Dockerfile, for building behind this sandbox's TLS proxy
+    (`/root/.ccr/README.md`); absent in CI, never in a layer (checked).
+12. **Hex secrets** (`openssl rand -hex`) instead of base64 (no escaping in a connection string; `-base64 64` wraps).
+13. **The migrate image is `postgres:17-alpine`** as specified (424 MB, mostly the unused server); a client-only image
+    would be ~15 MB.
+
+### Known gaps
+
+- **The real web image** (`ams-web`) was not available; the proof used a stub Caddy. Through the real web, `/openapi/v1.json`
+  will hit the SPA fallback (200 with `index.html`), not the API - the API itself returns 404 (proved).
+- **First deploy on a VPS** (DNS, Let's Encrypt, ufw, the Hostinger firewall) is the owner's §3-§4; not exercised here.
+- **CI pushes to GHCR only from master/dispatch**, so no image is in GHCR until this merges.
+- `UseHttpsRedirection` logs one «Failed to determine the https port» warning at the first internal HTTP probe (harmless;
+  Caddy terminates TLS).
+- Every healthcheck (`/health` every 15 s) is a request-log line; json-file rotation caps it.
+- A future migration that can't run in a transaction would break the per-context `--single-transaction`
+  (CLAUDE.md, Production deploy).

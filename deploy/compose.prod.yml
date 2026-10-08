@@ -1,0 +1,130 @@
+# DEPLOY-API: the production stack (docs/DEPLOY-HOSTINGER.md). Lives in /opt/ams next to .env (chmod 600) on the VPS.
+#   ./deploy.sh <api-sha> [web-sha]     never `docker compose up` by hand on a new tag - deploy.sh dumps first.
+# Only `web` (Caddy) publishes ports. Docker bypasses ufw for published ports, so nothing else is reachable from outside.
+name: ams
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-pg-superuser-env: &pg-superuser-env
+  PGHOST: db
+  PGPORT: "5432"
+  PGUSER: ${POSTGRES_USER:-postgres}
+  PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set}
+  PGDATABASE: ${POSTGRES_DB:-ams_modular}
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set}
+      POSTGRES_DB: ${POSTGRES_DB:-ams_modular}
+      TZ: UTC
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [ams_net]
+    mem_limit: 1g
+    shm_size: 256m
+    logging: *logging
+
+  migrate:
+    image: ghcr.io/lotfi029/ams-migrate:${IMAGE_TAG:?IMAGE_TAG is not set}
+    restart: "no"
+    environment:
+      <<: *pg-superuser-env
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?DB_APP_PASSWORD is not set}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [ams_net]
+    mem_limit: 256m
+    logging: *logging
+
+  api:
+    image: ghcr.io/lotfi029/ams-api:${IMAGE_TAG:?IMAGE_TAG is not set}
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__DefaultConnection: "Host=db;Port=5432;Database=${POSTGRES_DB:-ams_modular};Username=ams_app;Password=${DB_APP_PASSWORD:?DB_APP_PASSWORD is not set}"
+      JwtSettings__Key: ${JWT_KEY:?JWT_KEY is not set}
+      AMS_SEED_ADMIN_PASSWORD: ${AMS_SEED_ADMIN_PASSWORD:?AMS_SEED_ADMIN_PASSWORD is not set}
+      FileStorage__RootPath: /data/uploads
+      ForwardedHeaders__KnownNetworks__0: 172.30.0.0/24
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks: [ams_net]
+    mem_limit: 1g
+    logging: *logging
+
+  web:
+    image: ghcr.io/lotfi029/ams-web:${WEB_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN is not set}
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL is not set}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [ams_net]
+    mem_limit: 256m
+    logging: *logging
+
+  backup:
+    image: postgres:17
+    restart: unless-stopped
+    user: "${BACKUP_UID:?BACKUP_UID is not set}:${BACKUP_GID:?BACKUP_GID is not set}"
+    entrypoint: ["/bin/bash", "/scripts/backup.sh"]
+    command: ["--loop"]
+    environment:
+      <<: *pg-superuser-env
+      TZ: Africa/Cairo
+      BACKUP_HOUR: ${BACKUP_HOUR:-3}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      BACKUP_DIR: /backups
+      UPLOADS_DIR: /data/uploads
+    volumes:
+      - ${BACKUP_DIR:-/opt/ams/backups}:/backups
+      - uploads:/data/uploads:ro
+      - ./backup/backup.sh:/scripts/backup.sh:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [ams_net]
+    mem_limit: 512m
+    logging: *logging
+
+networks:
+  ams_net:
+    name: ams_net
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  pgdata:
+  uploads:
+  caddy_data:
+  caddy_config:

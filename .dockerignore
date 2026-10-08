@@ -1,0 +1,23 @@
+# DEPLOY-API: nothing here reaches an image layer.
+**/bin/
+**/obj/
+.git
+.github
+.vs
+.vscode
+.idea
+**/*.user
+docs
+deploy
+!deploy/migrate
+deploy/migrate/sql/*.tmp
+scripts/kproof
+*.dump
+*.tar.gz
+ams-modular-uploads
+**/uploads/
+.env
+**/.env
+**/*.pfx
+**/*.pem
+**/secrets.json
