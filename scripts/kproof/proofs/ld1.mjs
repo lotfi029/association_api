@@ -2,8 +2,9 @@
 // the API half of the end-to-end script. Users: the seeded Admin, kproof.financemanager (second approver),
 // kproof.loansofficer (FundAccess removed, then granted), a fresh employee holding only a custom role without Loans.View.
 //
-// FRESH vs DEV: a database whose name ends in `_fresh` (AMS_KPROOF_DB) is a fresh install - absolute values are asserted
-// (the seeded account is the loan fund's only account, every setup count starts at 0). Any other database is dev: deltas.
+// FRESH vs DEV: a database whose name ends in `_fresh` (AMS_KPROOF_DB) AND that no loan runner has touched yet (the seeded
+// account is the loan fund's only account, no loan product exists) is a fresh install - absolute values are asserted. Any
+// other database - dev, or a fresh one after fin10-fin15 in a full suite run - is checked by deltas.
 // AMS_LD1_RESTART (optional) is a shell command that restarts the API under test (scripts/kproof/restart-api.sh ...); with
 // it, proof 5 restarts the API and reads the seed again; the deactivate case runs on a fresh database only (C-5).
 import { spawnSync } from 'node:child_process';
@@ -12,7 +13,6 @@ import { apiLogCount, approve, assertBalanced, assertLoanConsistent, categoryId,
 import { borrower, LOAN, loanRow, product, registerLoan, setup } from './loanlib.mjs';
 import { newUser } from './rvlib.mjs';
 
-const FRESH = /_fresh$/.test(DB);
 const SEEDED_NAME = 'خزينة القرض الحسن';
 const SEED_LINE = 'Loan fund account: seeded';
 
@@ -24,14 +24,19 @@ export default async function ld1(f) {
   const officer = fin.users.loansofficer;
   const loanFund = FUND.loan();
   const ctx = {};
+  const FRESH = /_fresh$/.test(DB)
+    && sql1(`select count(*) from fin."FinancialAccounts" where "FundId"='${loanFund}'`) === '1'
+    && sql1('select count(*) from fin."LoanProducts"') === '0';
   const readiness = (token) => api('GET', '/api/finance/loans/readiness', token);
   const loanAccounts = () => Number(sql1(`select count(*) from fin."FinancialAccounts" where "FundId"='${loanFund}'`));
   const seeded = () => sql1(`select "Id" from fin."FinancialAccounts" where "FundId"='${loanFund}' and "NameAr"='${SEEDED_NAME}' order by "CreatedAtUtc" limit 1`);
-  log(`ld1: database ${DB} → ${FRESH ? 'FRESH (absolute values)' : 'DEV (deltas)'}`);
+  log(`ld1: database ${DB} → ${FRESH ? 'FRESH, untouched (absolute values)' : 'not pristine (deltas)'}`);
 
   await s.proof(1, 'Admin readiness: in scope; the loan fund and its seeded account; fresh = 1 account, 0 / 0, every setup count 0', async () => {
     const r = await readiness(admin);
     log(`ld1 1: Admin ${JSON.stringify(r)}`);
+    ctx.before = r;
+    ctx.account = seeded();
     eq(r.loanFundId, loanFund, 'loanFundId = the LOAN fund');
     eq(r.inScope, true, 'Admin (AllFunds) is in scope');
     ok(seeded(), `«${SEEDED_NAME}» exists in the loan fund`);
@@ -41,8 +46,6 @@ export default async function ld1(f) {
     } else {
       ok(r.activeAccounts >= 1, 'dev: at least the loan-fund account');
     }
-    ctx.before = r;
-    ctx.account = seeded();
   });
 
   await s.proof(2, 'LoansOfficer without FundAccess → inScope false, activeAccounts 0, both money figures null (counts still returned)', async () => {

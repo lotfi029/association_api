@@ -12450,3 +12450,128 @@ No kproof, cloud-seed or cloud-kproof-data script was run against this stack.
 - Every healthcheck (`/health` every 15 s) is a request-log line; json-file rotation caps it.
 - A future migration that can't run in a transaction would break the per-context `--single-transaction`
   (CLAUDE.md, Production deploy).
+
+## LOAN-DELIVERY-API — loan readiness read, loan-fund cash box seed (cloud, claude/determined-carson-9iae5b)
+
+Review `docs/LOAN-DELIVERY-REVIEW.md` rev. 2.1 (W-1, W-2, W-3, W-5; §2.1, §2.2, §2.4, §4 steps 2–6), with the plan-review
+corrections C-1…C-7. Branched from `origin/master` @ `eaab684` (≥ `76a7b5d`). Draft PR lotfi029/association_api#24. No
+migration, no new permission; the catalog (200) and every role's claim count are unchanged (`fin1` 1–2 green).
+
+### Findings confirmed (code @ `eaab684`)
+
+| # | Where | What |
+|---|---|---|
+| W-1 | `Finance.Application/Features/Loans/BorrowerFeatures.cs:189-199` | `GetLoanAccountLookupHandler` = `ApplyFundScope` + active + join to the active loan fund: `[]` both out of scope and with no account. |
+| W-2 | `Finance.Infrastructure/Seeding/FinanceSeeder.cs:31-35` | only the `LOAN` fund is seeded, no account. |
+| W-3 | `Finance.Application/Features/Loans/LoanLifecycle.cs:585-592` | the payout needs `amount ≤ Balance − PendingOutflowAsync` of one account, else 409 `Finance.InsufficientBalance` (the review's `:398-405` is the R2-L4 line; the check is unchanged). |
+| W-5 | `Hr.Infrastructure/Seeding/FinanceRoleSeeder.cs:58-65, 191-196` | LoansOfficer = Loans View/Manage/Collect, no `AllFunds`, no FundAccess (the review's `:150-157` is now the Accountant list). |
+
+### Steps
+
+| Step | Commit | What |
+|---|---|---|
+| LD-API-1 | `bb9d9e8` | `GET /api/finance/loans/readiness` (`Loans.View`): `LoanReadiness` in `Finance.Contracts/Loans/LoanReadContracts.cs`, handler `Features/Loans/LoanReadiness.cs`, route beside `/dashboard` in `LoanEndpoints.cs`. Reuses `LoanRules.LoanFundAsync`, `FundScopeGuard.EnsureFundInScopeAsync`, `ApplyFundScope`, `TransactionRules.PendingOutflowAsync`. |
+| LD-API-2 | `2f3e741` | `Seeding/LoanFundAccountSeeder.cs`, called by `FinanceModule.SeedAsync` after `FinanceSeeder`: «خزينة القرض الحسن», Cash, opening 0, `fac` number, only when the LOAN fund has no account at all (C-2: no marker). |
+| LD-API-3 | `99caffe`, `3af026b` | `scripts/kproof/proofs/ld1.mjs` (registered in `run.mjs`) + `scripts/kproof/restart-api.sh`. |
+| LD-API-4 | `92b5700` + this commit | `docs/LOANS-START-AR.md`, `docs/LOAN-READINESS-CONTRACT.md` (route + exact JSON per role), CLAUDE.md lines, this entry. |
+| CI | `961b0bd` | the release workflow's Docker build fix (below). |
+
+### Proofs (live, quoted from the runs)
+
+**LD-API-1, fresh DB before the seeder** (`ams_modular` recreated empty, seeder not yet built in):
+- Admin → `{"inScope":true,"activeAccounts":0,"availableBalance":0,"largestAccountAvailable":0,"activeProducts":0,"centersWithActiveVillage":0,"activeProjects":0}`;
+- LoansOfficer without FundAccess → `inScope:false, activeAccounts:0, availableBalance:null, largestAccountAvailable:null`;
+- after the FundAccess grant → `inScope:true`;
+- Cook (no `Loans.View`) → 403; psql: loan-fund accounts 0.
+
+**LD-API-2:**
+- First boot on that database: log `Loan fund account: seeded FAC_000001 «خزينة القرض الحسن» in the loan fund (opening balance 0).`; psql `FAC_000001|خزينة القرض الحسن|1|0.00|0.00|t|2026-10-08`; `fin."MoneyLedger"` 0 rows.
+- A second boot: still 1 account, no second seed line.
+- AMS0002 positive control: removing the pragma → `error AMS0002: Method 'SeedAsync' reads DbSet<FinancialAccount>…`; restored → 0 errors.
+- Pristine fresh (`ams_modular_fresh`, `ld1` 5): 1 account; restart → 1, no new seed line; deactivate + restart → `1 false` (still one, still deactivated), no seed line.
+
+**LD-API-3, `ld1` on a pristine fresh install** (absolute mode, every value = `FINANCE-R2-ANALYSIS.md` §3.2/§4):
+
+| ld1 | Result |
+|---|---|
+| 1 | Admin: `inScope:true, activeAccounts:1, availableBalance:0, largestAccountAvailable:0`, counts 0/0/0 |
+| 2 | LoansOfficer, no FundAccess: `inScope:false, activeAccounts:0, availableBalance:null, largestAccountAvailable:null` |
+| 3 | FundAccess granted → `inScope:true`, «خزينة القرض الحسن» in `/loans/lookups/accounts` |
+| 4 | custom role (`Settings.View` only) → 403 |
+| 5 | see LD-API-2 |
+| 6 | products/centers/projects 0 → 1 |
+| 7 | 50,000 «تبرعات للقرض الحسن» by Admin, approved by `kproof.financemanager`: account 0 → 50,000; available 0 → 50,000, largest 50,000 |
+| 8 | payout `EXP_000001` pending: available and largest 50,000 → 38,000; a 39,000 payout → 409 `Finance.InsufficientBalance` «رصيد الحساب لا يكفي لهذه الحركة.»; after approval psql `4 10800.00 12 900.00 900.00 0.00` (Active, net 10,800, 12 installments, N 900, last 900), installments `12 900.00 900.00 10800.00` |
+| 9 | collect 900 approved: psql `900.00 9900.00`; account 0 → 38,900; available 38,000 → 38,900; `fin_balance_check` / `fin_loan_check` 0 rows |
+
+The same 9/9 on dev (`ams_modular`, delta mode) and on a non-pristine fresh database. Restart in proof 5 uses
+`AMS_LD1_RESTART="bash scripts/kproof/restart-api.sh <url> <db> <log> <pidfile>"`.
+
+**Full suite** (`run.mjs`, all runners):
+
+| Database | Total | Passed | Failed |
+|---|---|---|---|
+| dev `ams_modular` | 345 | 343 | 2 |
+| fresh `ams_modular_fresh` | 345 | 335 | 10 |
+
+- **`fin1` 2**, on both databases: «no Finance claim on another role». **Caused by `ld1` 4**, whose custom role held
+  `Finance.Funds.View`. Fixed in `3af026b` (`Settings.View`). The 5 leftover `KPROOF-LD-*` roles were re-pointed to
+  `Settings.View` through `PUT /api/roles/{id}/permissions` (no delete). Re-run: `fin1` 7/7 on both databases.
+- **`ld1` 1–9 on fresh**, in the full run: there `ld1` runs after `fin10`–`fin15` have used the database, but `ld1` still
+  asserted fresh absolutes. Fixed in this commit: absolute mode now also requires the database to be untouched (only the
+  seeded loan-fund account, no loan product). Re-run: 9/9 on both databases, then 9/9 absolute on a recreated pristine fresh
+  database.
+- **`fin11` 8**, pre-existing and date-dependent (see Known gaps).
+
+Re-run after the fixes: `fin1` 7/7, `fin10` 16/16, `fin11` 11/12 (8), `fin12` 14/14, `ld1` 9/9, identical on dev and
+fresh. No loan proof counted LOAN-fund accounts in a way the seed changes: `fin10` 8 uses `.some(...)`.
+
+**Gates:**
+- `dotnet build Ams.Modular.slnx -warnaserror`: 0 errors;
+- `scripts/format-check.sh`: exit 0;
+- `has-pending-model-changes`: "No changes" for all 7 contexts;
+- `fin_balance_check`, `fin_loan_check`, `fin_sponsorship_check`: 0 rows on both databases;
+- `check-resx.mjs`: Finance 159 codes, 0 missing (no code added);
+- `check-readiness-lock.mjs`: 17 handlers + 6 Finance checks pass;
+- `deploy/secret-scan.sh`: 0 findings;
+- no test project.
+
+**CI (`release`, `961b0bd`):** the API image build failed with NETSDK1064 (`Microsoft.AspNetCore.OpenApi 10.0.11` not found)
+at `publish --no-restore`. The restore layer was restored CACHED from the GHA layer cache, but its packages lived only in a
+BuildKit cache mount, which is empty on a new runner. Master stayed green only because its last run changed no `src/` file.
+Fixed by dropping both cache mounts, so the packages are part of the cached restore layer. Proved locally (with the CLAUDE.md
+proxy recipe): a clean build, then a `src/` change with the restore layer CACHED, where publish ran and succeeded.
+
+### Decisions taken
+
+1. **Branch:** this session's designated `claude/determined-carson-9iae5b`, not `loan-delivery`. Its push rule takes
+   precedence; the PR says so.
+2. **D-LD-1 trigger = no account in the fund at all**, per plan review C-2. No marker, no `fin.Settings` row, no change to the
+   settings list.
+3. **`largestAccountAvailable` added** (C-4). It is a read-only fact, not a rule: one payout draws from one account.
+4. **The setup counts:** `centersWithActiveVillage` counts active centers that have at least one active village. Products and
+   projects are counted when active. None of the three is fund-scoped.
+5. **The seeded account's opening date is the boot day** (`OrganizationCalendar.Today`). With balance 0 it moves nothing, and
+   it doesn't lock earlier documents.
+6. **Readiness when out of scope:** `loanFundId` is still returned, so the web can tell "fund missing" from "no access".
+7. **Cloud tooling**, needed to run anything in this container:
+   - `apply_migrations` strips a UTF-8 BOM from the dotnet-ef scripts, as `deploy/migrate/build-scripts.sh` already does;
+   - `cloud-setup.sh` creates the database as UTF8 from `template0`. The docker.io pull hit 429, and the apt fallback cluster
+     defaults to SQL_ASCII, which the ICU collation refuses.
+8. **The environment's `AMS_TEST_PASSWORD` has no digit**, so the password policy refuses it. A digit suffix is added in
+   memory for this session only; nothing is written to disk.
+9. **`restart-api.sh` appends to the API log**, so both boots' lines stay quotable. Proof 5 lets the first request after a
+   restart fail once on a dead keep-alive socket, then goes on.
+10. **The deactivate case runs on a pristine fresh database only** (C-5). On dev the proof only checks that a restart adds
+    nothing.
+
+### Known gaps
+
+- **`fin11` 8 is date-dependent, and pre-existing.** It hard-codes "loan 3 flips Regular → Late at g = 0", which holds on
+  2026-10-04 (L0 disagreement 13). Today is 2026-10-08. Every per-loan `eq` against the JS mirror passed; only the hard-coded
+  flip fails. Not caused by this work, and not changed here.
+- **FIN-2 / FILE-2** belong to CR-API. Not touched.
+- **`loanFundId: null` can't occur on a seeded database:** the system fund can't be deactivated. The branch is defensive, and
+  it was not provable over HTTP.
+- **The web half** (W-4, W-6, the «ابدأ هنا» panel and the empty states) is the web session's job, from
+  `docs/LOAN-READINESS-CONTRACT.md`.
