@@ -16,6 +16,16 @@
 *.resx    text eol=crlf
 
 ###############################################################################
+# DEPLOY: scripts and files that run on Linux (the VPS, containers) are always
+# checked out with LF, even on a Windows checkout with core.autocrlf=true -
+# a CRLF lib.sh copied to /opt/ams fails with "syntax error near $'{\r'".
+###############################################################################
+*.sh          text eol=lf
+*.sql         text eol=lf
+Dockerfile    text eol=lf
+deploy/**     text eol=lf
+
+###############################################################################
 # Set default behavior for command prompt diff.
 #
 # This is need for earlier builds of msysgit that does not have it on by
