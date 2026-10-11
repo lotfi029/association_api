@@ -65,7 +65,8 @@ overrides it).
 | `POSTGRES_PASSWORD`, `DB_APP_PASSWORD` | `openssl rand -hex 32` (hex: nothing to escape in a connection string) |
 | `JWT_KEY` | `openssl rand -hex 64` (one line - `-base64 64` wraps and breaks `.env`) |
 | `AMS_SEED_ADMIN_PASSWORD` | 16+ characters, mixed case, a digit and a symbol; **single-quote it** in `.env`. One-time: the admin changes it at first login |
-| `DOMAIN`, `ACME_EMAIL` | your subdomain and email |
+| `DOMAIN`, `ACME_EMAIL` | your subdomain and email; until a domain exists, `DOMAIN` is the server IP (§8) |
+| `TLS_MODE` | unset (= `default`); `ip-acme` only with an IP `DOMAIN` (§8) |
 | `IMAGE_TAG`, `WEB_IMAGE_TAG` | **explicit git SHAs** of the two repos (never `latest`); `deploy.sh` writes them |
 | `BACKUP_UID`, `BACKUP_GID` | `id -u deploy`, `id -g deploy` |
 | `BACKUP_HOUR` | 0-23, Africa/Cairo local time (default 3) |
@@ -246,3 +247,73 @@ source ./lib.sh && db_psql postgres -c 'DROP DATABASE "ams_modular_old_<stamp>"'
 - **Rotating `DB_APP_PASSWORD`:** edit `.env`, then run `./deploy.sh <current-sha>` (migrate re-sets the password, then the
   API restarts with it). For `JWT_KEY` the same, which signs everyone out.
 - **The superuser** is used only by `migrate`, `backup` and the scripts; the API never sees `POSTGRES_PASSWORD`.
+
+## 8. IP-only phase and switching to a domain
+
+Until the association has a domain, the stack runs on the server IP: `DOMAIN=187.7.69.243` in `.env`. Nothing else
+changes. The web calls the same-origin `/api`, so neither the API nor the image needs a rebuild to switch later.
+
+**How TLS works on an IP.**
+- Browsers send **no SNI** to an IP address. The web image's Caddyfile sets `default_sni {$DOMAIN}`, which lets Caddy
+  pick the IP's certificate anyway. Without it the TLS handshake fails.
+- **Check:** `curl -vk https://187.7.69.243/` must show `SSL connection using TLSv1.3` and `HTTP/2 200`. `curl` sends no
+  SNI to an IP either, so this is a real test of the browser path.
+- HSTS is ignored by browsers for IP hosts (RFC 6797 §8.1.1), so it leaves no trap for the later switch.
+
+**Option A, tried first: a Let's Encrypt IP certificate (`TLS_MODE=ip-acme`).**
+- Let's Encrypt issues publicly trusted certificates for IP addresses on its `shortlived` profile (about 6 days, renewed
+  by Caddy automatically). Caddy 2.11 in the web image supports it.
+- Set `TLS_MODE=ip-acme` in `.env` (uncomment the line), then:
+
+```bash
+cd /opt/ams && source ./lib.sh && dc up -d --no-deps web
+dc logs web | grep -iE 'certificate obtained|error'         # want: certificate obtained successfully
+curl -sv https://187.7.69.243/ -o /dev/null 2>&1 | grep -E 'issuer|SSL certificate verify'   # issuer: Let's Encrypt; no -k needed
+```
+
+- If it isn't obtained (a rate limit, or the profile unavailable), comment the line out again, run `up -d --no-deps web`
+  again, and use option B.
+
+**Option B: Caddy's internal CA (`TLS_MODE=default`).**
+- Caddy issues leaf certificates of about **12 h** from its own root, so a browser "proceed anyway" does not last:
+  Firefox re-warns after each renewal, and Chrome after a restart.
+- Instead, install Caddy's **root** certificate (valid 10 years) once on every PC and phone that uses the system:
+
+```bash
+cd /opt/ams && source ./lib.sh
+dc cp web:/data/caddy/pki/authorities/local/root.crt ./ams-root.crt
+```
+
+- Copy `ams-root.crt` to your laptop (`scp ams-deploy:/opt/ams/ams-root.crt .`), then install it:
+  - **Windows** (Chrome and Edge): double-click it → Install Certificate → Local Machine → «Trusted Root Certification
+    Authorities».
+  - **Firefox:** Settings → Certificates → Import, or set `security.enterprise_roots.enabled=true`.
+  - **Android / iOS:** install it as a CA certificate, then enable full trust on iOS.
+- **Risk:** whoever holds that CA key (the `caddy_data` volume on the VPS) could impersonate *any* site to those devices.
+  - Keep the VPS hardened.
+  - Remove the root from every device right after the domain switch.
+  - Delete `ams-root.crt` from `/opt/ams` once it has been copied.
+
+**Client IPs.**
+- IPv4 clients reach Caddy with their real address; Docker DNATs published ports.
+- IPv6 clients go through Docker's userland proxy and arrive as the bridge gateway (`172.30.0.1`), so the rate limiter
+  and the lockout would lump them together.
+- In the IP phase everyone uses the IPv4 address, so this does no harm. **When the domain arrives, add only an `A`
+  record (no `AAAA`)** until Docker IPv6 is enabled on `ams_net`, or Caddy is shown to see real v6 client IPs.
+
+**Interim rules for users** (the first web image predates CR-WEB):
+- work in **one tab**;
+- refresh the loan list before saving a loan again;
+- don't back-date distributions.
+
+**Switching to a domain** (out of hours):
+
+1. Take a Hostinger snapshot and run `dc run --rm --no-deps -T backup manual`.
+2. DNS: an `A` record `<domain>` → `187.7.69.243` (no `AAAA`, see above). Wait until `dig +short <domain>` shows the IP
+   from outside.
+3. `.env`: set `DOMAIN=<domain>` and comment out `TLS_MODE`, then `dc up -d --no-deps web`. Watch `dc logs web` for
+   `certificate obtained successfully` (Let's Encrypt).
+4. Check: `curl -sI https://<domain>` shows the headers with no `-k`, and `checks.sh` passes.
+5. Tell users to use the new address and **sign in again**: sessions and preferences live in the browser per origin.
+6. Remove `ams-root.crt` from every device (option B only).
+
