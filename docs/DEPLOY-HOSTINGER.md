@@ -71,6 +71,11 @@ overrides it).
 | `BACKUP_UID`, `BACKUP_GID` | `id -u deploy`, `id -g deploy` |
 | `BACKUP_HOUR` | 0-23, Africa/Cairo local time (default 3) |
 
+Every script refuses to start while a value still holds a `.env.example` placeholder (`<...>`); only `IMAGE_TAG` and
+`WEB_IMAGE_TAG` may (`deploy.sh` writes them). A placeholder that reached `db` would set the superuser password to
+`<generate>` inside the new `pgdata` volume - if that ever happens on a database with no data yet, `dc down -v`, fill in
+`.env`, and deploy again.
+
 Never in git, an image layer, a log or a chat. Images need no secrets to build (GHCR uses the workflow's `GITHUB_TOKEN`).
 
 ## 3. VPS one-time setup (about 30 min)
