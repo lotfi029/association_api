@@ -130,9 +130,52 @@ nano .env                           # fill every <…>; AMS_SEED_ADMIN_PASSWORD=
 stat -c '%a' .env                   # must print 600
 ```
 
-3.8 Off-box backups: enable Hostinger's weekly VPS snapshot, and copy `/opt/ams/backups` off the server daily
-(`rclone sync /opt/ams/backups remote:ams-backups` in deploy's crontab, after `BACKUP_HOUR`). A backup on the same disk is
-not a backup.
+3.8 Off-box backups. A backup on the same disk is not a backup. There are two parts, and both are needed.
+
+**Hostinger's own backups** (in hPanel):
+- Turn on the **weekly backup** in hPanel → VPS → Backups & Monitoring. The Hostinger API can only list backups
+  (`vps_backups_list`); it can't turn the schedule on.
+- A **snapshot** is not a lasting backup:
+  - Hostinger keeps **one** snapshot per VPS, and a new one overwrites the old.
+  - A snapshot taken through the API **expires 24 h after it was taken** (seen 2026-10-11).
+  - Use one as a short-term "undo" before risky work - for example right after the first browser setup in §4, or
+    before a domain switch - and take it again if the work slips past a day.
+
+**A daily copy of `/opt/ams/backups`**, with rclone, as **deploy**:
+
+- **Install rclone for deploy only**, in `~/bin` (no root). Check the download against rclone's own sums:
+  ```bash
+  V=$(curl -fsS https://downloads.rclone.org/version.txt | awk '{print $2}'); Z="rclone-$V-linux-amd64.zip"
+  curl -fsSO "https://downloads.rclone.org/$V/$Z"; curl -fsSO "https://downloads.rclone.org/$V/SHA256SUMS"
+  grep " $Z\$" SHA256SUMS | sha256sum -c -          # must print OK
+  python3 -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall('.')" "$Z"   # no unzip on the image
+  install -D -m 755 "rclone-$V-linux-amd64/rclone" ~/bin/rclone
+  ```
+- **Google Drive: authorise once from a PC with a browser** (the VPS has none). Run
+  `rclone authorize "drive" "eyJzY29wZSI6ImRyaXZlLmZpbGUifQ"` - the argument is base64 for `{"scope":"drive.file"}`,
+  so rclone can see only the files it creates. Then:
+  - give the resulting token to `rclone config create gdrive drive scope=drive.file token='…'` on the VPS;
+  - use the **association's** Google account, not a personal one;
+  - never paste the token into a chat or a ticket.
+- **Encrypt before upload.** The dumps hold national ids, salaries and loans. Put a `crypt` remote over Drive, e.g.
+  `amscrypt` → `gdrive:ams-backups`.
+  - Generate its password on the VPS with `openssl rand -hex 32`.
+  - **Store a copy off the server** (a password manager). Without it the Drive copies can't be read.
+- **Copy, never sync.** `rclone sync` mirrors deletions, so a wiped or encrypted `/opt/ams/backups` would empty the Drive
+  copy on the next run.
+- **Schedule it in UTC.** The VPS clock is UTC, and its cron (Debian `cron 3.0pl1`) ignores `CRON_TZ`, so the time is
+  written in UTC. 02:30 UTC is 05:30 Cairo in summer and 04:30 in winter - always after the 03:00 Cairo backup. In
+  deploy's crontab:
+  ```cron
+  30 2 * * * $HOME/bin/rclone copy /opt/ams/backups amscrypt: --log-file $HOME/rclone.log && $HOME/bin/rclone delete amscrypt: --min-age 90d --log-file $HOME/rclone.log
+  ```
+- **Prove it once:** copy one dump back from `amscrypt:` and compare its `sha256sum` with the local file.
+
+**Status (2026-10-11):**
+- rclone v1.75.2 is installed in `/home/deploy/bin`.
+- The Google remote, the crypt remote and the cron line are **not set up yet**. They wait for the association's Google
+  account.
+- Hostinger shows **no automatic backup yet**; the weekly backup still has to be turned on in hPanel.
 
 ## 4. First deploy and verification
 
@@ -194,9 +237,28 @@ D=$(ls -t backups/manual-*.dump | head -1)
 db_psql postgres -c 'CREATE DATABASE ams_restore_check'
 dc exec -T db pg_restore -U postgres -d ams_restore_check --no-owner --exit-on-error < "$D"
 ./checks.sh ams_restore_check
+# every table in the 7 schemas has the same row count in the live database and the restore
+Q="select n.nspname||'.'||c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
+   where c.relkind='r' and n.nspname in ('shared','hr','inv','sup','ben','kit','fin') order by 1"
+for t in $(db_psql ams_modular -Atc "$Q"); do s=${t%%.*}; r=${t#*.}
+  a=$(db_psql ams_modular -Atc "select count(*) from \"$s\".\"$r\"")
+  b=$(db_psql ams_restore_check -Atc "select count(*) from \"$s\".\"$r\"")
+  [ "$a" = "$b" ] || echo "DIFF $t live=$a restore=$b"; done
 db_psql postgres -c 'DROP DATABASE ams_restore_check'
 tar -tzf "${D%.dump}-uploads.tar.gz" | head
 ```
+
+Run this as a script file (§7). The two databases must not change between the dump and the comparison, so run it while
+nobody is using the system.
+
+**Done on 2026-10-11** (API `a3e83c0`, web `f521341`), with the database holding only migrations and seed data:
+- `manual-20261011-103934.dump`: 493 KB, 1,295 TOC entries.
+- `checks.sh` passed on the restore.
+- All 115 tables matched the live database, with no `DIFF`.
+- Both databases had 43 migrations.
+- The uploads archive was empty (nothing uploaded yet).
+
+Repeat it once there is real data, and after any change to `backup/backup.sh`.
 
 ## 5. Updates
 
@@ -252,6 +314,20 @@ source ./lib.sh && db_psql postgres -c 'DROP DATABASE "ams_modular_old_<stamp>"'
 - **Rotating `DB_APP_PASSWORD`:** edit `.env`, then run `./deploy.sh <current-sha>` (migrate re-sets the password, then the
   API restarts with it). For `JWT_KEY` the same, which signs everyone out.
 - **The superuser** is used only by `migrate`, `backup` and the scripts; the API never sees `POSTGRES_PASSWORD`.
+- **SSH from the Windows laptop: use Windows `ssh.exe`/`scp.exe` (PowerShell), not Git Bash.**
+  - The `ams-deploy`/`ams-root` key (`~/.ssh/ams_vps`) has a passphrase and is loaded in the Windows OpenSSH agent.
+  - Git Bash's ssh can't reach that agent. It fails with `Permission denied (publickey,password)`, even though
+    `ssh -v` shows `Server accepts key`.
+  - That message does not mean the key is missing from `authorized_keys`: check `ssh-add -l` in PowerShell first.
+- **Run a multi-line script on the VPS as a file, not through stdin.** `scp` it to `/tmp`, then run
+  `ssh ams-deploy "bash /tmp/x.sh < /dev/null"`.
+  - Piping it in fails two ways. PowerShell prepends a byte-order mark, so the first line breaks. And `psql` or
+    `docker exec` inside the script read the remaining lines as their own input, so the script stops silently halfway.
+- **A tiny `pre-…dump` is not always a broken backup.** A pre-deploy dump of a few hundred bytes (4 TOC entries) is
+  correct when the database was empty - for example a deploy right after `dc down -v`.
+  - To tell the two apart, compare the volumes' age: `docker volume inspect ams_pgdata --format '{{.CreatedAt}}'`.
+  - Read what a dump really contains with `dc exec -T db pg_restore -l < backups/<file>.dump | head`: a full database
+    shows about 1,300 TOC entries and every schema.
 
 ## 8. IP-only phase and switching to a domain
 
@@ -278,6 +354,20 @@ curl -sv https://187.7.69.243/ -o /dev/null 2>&1 | grep -E 'issuer|SSL certifica
 
 - If it isn't obtained (a rate limit, or the profile unavailable), comment the line out again, run `up -d --no-deps web`
   again, and use option B.
+
+**In use since 2026-10-11 - option A worked first time, so option B was never needed.**
+- Caddy registered an ACME account for `ACME_EMAIL` and solved `tls-alpn-01`, then logged
+  `certificate obtained successfully`.
+- The certificate is from issuer `C=US; O=Let's Encrypt; CN=YE1`, SAN `187.7.69.243`, valid for about 6 days and renewed
+  by Caddy.
+- Checked from the server **and from outside**:
+  - TLSv1.3 with HTTP/2 200;
+  - Windows (`Invoke-WebRequest`, full verification) gets 200 with no certificate warning;
+  - `http://` redirects with a `308` to `https://`;
+  - the security headers are all present: HSTS, CSP, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`;
+  - `/health/ready` → 200, `/api/me` → 401.
+- **Watch the renewal.** Each certificate lasts days, not months, so a failing renewal shows up within a week. If browsers
+  ever warn, look first at `dc logs web | grep -iE 'renew|error'`.
 
 **Option B: Caddy's internal CA (`TLS_MODE=default`).**
 - Caddy issues leaf certificates of about **12 h** from its own root, so a browser "proceed anyway" does not last:
@@ -313,7 +403,8 @@ dc cp web:/data/caddy/pki/authorities/local/root.crt ./ams-root.crt
 
 **Switching to a domain** (out of hours):
 
-1. Take a Hostinger snapshot and run `dc run --rm --no-deps -T backup manual`.
+1. Take a Hostinger snapshot (it lasts 24 h and replaces the previous one - §3.8) and run
+   `dc run --rm --no-deps -T backup manual`.
 2. DNS: an `A` record `<domain>` → `187.7.69.243` (no `AAAA`, see above). Wait until `dig +short <domain>` shows the IP
    from outside.
 3. `.env`: set `DOMAIN=<domain>` and comment out `TLS_MODE`, then `dc up -d --no-deps web`. Watch `dc logs web` for
