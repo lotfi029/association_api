@@ -4,6 +4,7 @@ using Inventory.Contracts;
 using Inventory.Contracts.Events;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Production;
+using Kitchen.Infrastructure.Extras;
 using Kitchen.Infrastructure.Production;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -39,7 +40,12 @@ internal sealed partial class PurchaseOrderReceivedHandler(
     public async Task HandleAsync(PurchaseOrderReceived @event, CancellationToken ct)
     {
         DateOnly today = OrganizationCalendar.Today(timeProvider);
+        // KX (C5/C7, R1): a purchase raised by an extra is the extra's - found by its PO id (never in the order's own
+        // PurchaseOrderId); loaded unlocked here only to find the kitchen.
+        Guid? extraId = await db.ProductionExtras.AsNoTracking()
+            .Where(e => e.PurchaseOrderId == @event.PurchaseOrderId).Select(e => (Guid?)e.Id).FirstOrDefaultAsync(ct);
         Guid? kitchenId = @event.KitchenId
+            ?? await db.ProductionExtras.AsNoTracking().Where(e => e.Id == extraId).Select(e => (Guid?)e.KitchenId).FirstOrDefaultAsync(ct)
             ?? await db.ProductionOrders.Where(o => o.PurchaseOrderId == @event.PurchaseOrderId).Select(o => (Guid?)o.KitchenId).FirstOrDefaultAsync(ct);
 
         if (kitchenId is { } lockKitchen)
@@ -55,6 +61,17 @@ internal sealed partial class PurchaseOrderReceivedHandler(
                 await ProductionReadinessService.RefreshForKitchenAsync(db, purchaseOrders, id, today, ct);
                 await db.SaveChangesAsync(ct);
             }
+        }
+
+        if (extraId is { } extraOfPurchase)
+        {
+            if (@event.IsFullyReceived)
+            {
+                await ExtraPurchaseInbox.ReceivedAsync(db, purchaseOrders, extraOfPurchase, @event.PurchaseOrderId, @event.ClosedShort == true, today, ct);
+            }
+
+            await RefreshAsync();
+            return;
         }
 
         if (!@event.IsFullyReceived)

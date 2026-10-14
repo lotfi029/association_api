@@ -1,0 +1,180 @@
+using BuildingBlocks;
+using BuildingBlocks.Messaging;
+using BuildingBlocks.Pagination;
+using BuildingBlocks.Validation;
+using FluentValidation;
+using Hr.Contracts;
+using Inventory.Contracts;
+using Kitchen.Contracts;
+using Kitchen.Contracts.Costing;
+using Kitchen.Contracts.Production;
+using Kitchen.Domain.Enums;
+using Kitchen.Domain.Errors;
+using Kitchen.Domain.Planning;
+using Kitchen.Domain.Production;
+using Kitchen.Infrastructure;
+using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Production;
+using Kitchen.Infrastructure.Seasons;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Kitchen.Application.Features.Extras;
+
+internal sealed class GetProductionExtrasValidator : AbstractValidator<GetProductionExtrasQuery>
+{
+    public GetProductionExtrasValidator()
+    {
+        RuleFor(q => q.Status).Must(s => s is null or "open" or "all" || EnumInput.TryParseDefined<ExtraStatus>(s, out _))
+            .WithMessage("الحالة غير صحيحة.");
+        RuleFor(q => q).Must(q => q.From is null || q.To is null || q.From <= q.To).WithMessage("تاريخ البداية بعد تاريخ النهاية.");
+        this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
+    }
+}
+
+/// <summary>KX (plan §3.7): the extras list - an approver sees every kitchen (C1), everyone else their kitchens. Ordered
+/// newest first, ending on the id (a unique key, RV6).</summary>
+internal sealed class GetProductionExtrasHandler(
+    KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, IProductDirectory products)
+    : IQueryHandler<GetProductionExtrasQuery, IReadOnlyList<ProductionExtraSummary>>
+{
+    public async Task<Result<IReadOnlyList<ProductionExtraSummary>>> HandleAsync(GetProductionExtrasQuery query, CancellationToken ct = default)
+    {
+        IQueryable<ProductionExtra> extras = db.ProductionExtras.AsNoTracking().ApplyKitchenApprovalScope(kitchenContext, currentUser);
+        extras = query.Status switch
+        {
+            null or "open" => extras.Where(e => e.Status == ExtraStatus.PendingApproval || e.Status == ExtraStatus.Approved),
+            "all" => extras,
+            _ => EnumInput.TryParseDefined(query.Status, out ExtraStatus status) ? extras.Where(e => e.Status == status) : extras,
+        };
+        if (query.KitchenId is { } kitchenId)
+        {
+            extras = extras.Where(e => e.KitchenId == kitchenId);
+        }
+
+        if (query.PlanId is { } planId)
+        {
+            extras = extras.Where(e => e.PlanId == planId);
+        }
+
+        if (query.ProductionOrderId is { } orderId)
+        {
+            extras = extras.Where(e => e.ProductionOrderId == orderId);
+        }
+
+        if (query.MealId is { } mealId)
+        {
+            extras = extras.Where(e => e.MealId == mealId);
+        }
+
+        if (query.From is { } from)
+        {
+            DateTime start = OrganizationCalendar.LocalDayStartUtc(from);
+            extras = extras.Where(e => e.RequestedAtUtc >= start);
+        }
+
+        if (query.To is { } to)
+        {
+            DateTime end = OrganizationCalendar.LocalDayStartUtc(to.AddDays(1));
+            extras = extras.Where(e => e.RequestedAtUtc < end);
+        }
+
+        PagedList<ProductionExtra> page = await extras.OrderByDescending(e => e.RequestedAtUtc).ThenBy(e => e.Id)
+            .ToPagedListAsync(query.Page, query.PageSize, ct);
+        IReadOnlyList<ProductionExtraSummary> rows = await ExtraSummaries.BuildAsync(db, products, currentUser, page, ct);
+        return Result.Success<IReadOnlyList<ProductionExtraSummary>>(new PagedList<ProductionExtraSummary>([.. rows], page.TotalCount));
+    }
+}
+
+/// <summary>KX: the summary rows, names resolved in a fixed number of queries whatever the page size (no N+1).</summary>
+internal static class ExtraSummaries
+{
+    public static async Task<IReadOnlyList<ProductionExtraSummary>> BuildAsync(
+        KitchenDbContext db, IProductDirectory products, ICurrentUser currentUser, IReadOnlyList<ProductionExtra> extras, CancellationToken ct)
+    {
+        if (extras.Count == 0)
+        {
+            return [];
+        }
+
+        Guid[] kitchenIds = [.. extras.Select(e => e.KitchenId).Distinct()];
+        Guid[] mealIds = [.. extras.Select(e => e.MealId).Distinct()];
+        Guid[] orderIds = [.. extras.Select(e => e.ProductionOrderId).Distinct()];
+        Dictionary<Guid, string> kitchens = await db.Kitchens.Where(k => kitchenIds.Contains(k.Id)).ToDictionaryAsync(k => k.Id, k => k.NameAr, ct);
+        Dictionary<Guid, string> meals = await db.Meals.Where(m => mealIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.NameAr, ct);
+        Dictionary<Guid, string> orderNumbers = await ProductionOrderNumbers.GetAsync(db, orderIds, ct);
+        var productRefs = (await products.GetAsync([.. extras.Select(e => e.ProductId).Distinct()], ct)).ToDictionary(p => p.Id);
+        bool approver = KitchenApprovalScope.IsApprover(currentUser);
+        Guid? me = Guid.TryParse(currentUser.UserId, out Guid id) ? id : null;
+
+        return
+        [
+            .. extras.Select(e => new ProductionExtraSummary(
+                e.Id, e.Number, e.KitchenId, kitchens.GetValueOrDefault(e.KitchenId, string.Empty), e.PlanId, e.ProductionOrderId,
+                orderNumbers.GetValueOrDefault(e.ProductionOrderId, string.Empty), e.MealId, meals.GetValueOrDefault(e.MealId, string.Empty),
+                e.ProductId, productRefs.GetValueOrDefault(e.ProductId)?.NameAr ?? string.Empty, productRefs.GetValueOrDefault(e.ProductId)?.UnitNameAr,
+                e.Kind.ToString(), e.Quantity, e.ReasonCategory.ToString(), e.ReasonText, e.Charge.ToString(),
+                e.FromKitchenQty, e.FromStoreQty, e.ToPurchaseQty, e.EstimatedValue, e.ApprovalRequired, e.Status.ToString(),
+                e.SourceStatus?.ToString(), e.RequestedByEmployeeId, e.RequestedAtUtc,
+                approver && e.Status == ExtraStatus.PendingApproval && e.RequestedByEmployeeId != me)),
+        ];
+    }
+}
+
+/// <summary>Order numbers by id, for rows whose own scope was already applied (the extras the caller may see). An approver's
+/// extras can be in kitchens they don't staff, so the number is read for exactly those ids - nothing else leaves.</summary>
+internal static class ProductionOrderNumbers
+{
+#pragma warning disable AMS0002 // ids come from extras the caller already passed ApplyKitchenApprovalScope / the scope gate for; only numbers leave
+    public static async Task<Dictionary<Guid, string>> GetAsync(KitchenDbContext db, IReadOnlyCollection<Guid> orderIds, CancellationToken ct) =>
+        await db.ProductionOrders.Where(o => orderIds.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.Number, ct);
+#pragma warning restore AMS0002
+}
+
+/// <summary>KX (plan §3.7): one extra with its history, links and progress - an approver may read any kitchen's (C1).</summary>
+internal sealed class GetProductionExtraHandler(
+    KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, IProductDirectory products, IEmployeeDirectory employees,
+    IPurchaseOrderDirectory purchaseOrders)
+    : IQueryHandler<GetProductionExtraQuery, ProductionExtraDetail>
+{
+    public async Task<Result<ProductionExtraDetail>> HandleAsync(GetProductionExtraQuery query, CancellationToken ct = default)
+    {
+        ProductionExtra? extra = await db.ProductionExtras.AsNoTracking().ApplyKitchenApprovalScope(kitchenContext, currentUser)
+            .FirstOrDefaultAsync(e => e.Id == query.Id, ct);
+        if (extra is null)
+        {
+            return Result.Failure<ProductionExtraDetail>(ExtraErrors.NotFound);
+        }
+
+        ProductionExtraSummary summary = (await ExtraSummaries.BuildAsync(db, products, currentUser, [extra], ct))[0];
+        List<ProductionExtraStatusHistory> history = await db.ProductionExtraStatusHistory.Where(h => h.ExtraId == extra.Id).OrderBy(h => h.AtUtc).ThenBy(h => h.Id).ToListAsync(ct);
+
+        var requestRows = await db.MaterialRequestLines.Where(l => l.ExtraId == extra.Id)
+            .Join(db.MaterialRequests, l => l.RequestId, r => r.Id, (l, r) => new { r.Id, r.Number, r.Status, l.IssuedQty })
+            .ToListAsync(ct);
+        decimal issued = requestRows.Where(r => r.Status != MaterialRequestStatus.Cancelled).Sum(r => r.IssuedQty);
+        var current = extra.MaterialRequestId is { } requestId ? requestRows.FirstOrDefault(r => r.Id == requestId) : null;
+
+        PurchaseOrderRef? po = extra.PurchaseOrderId is { } poId ? (await purchaseOrders.GetAsync([poId], ct)).FirstOrDefault() : null;
+        decimal received = po is null ? 0 : (await purchaseOrders.GetLinesAsync(po.Id, ct)).Where(l => l.ProductId == extra.ProductId).Sum(l => l.ReceivedQuantity);
+
+        bool produced = await db.ProductionOrders.Where(o => o.Id == extra.ProductionOrderId).AnyAsync(o => o.Status == ProductionOrderStatus.Produced, ct);
+        decimal consumed = produced && extra.ProductionOrderLineId is { } lineId
+            ? await db.ProductionOrderLines.Where(l => l.Id == lineId).Select(l => l.ActualQty).FirstOrDefaultAsync(ct)
+            : 0;
+
+        Guid[] employeeIds = [.. history.Where(h => h.EmployeeId != null).Select(h => h.EmployeeId!.Value)
+            .Append(extra.RequestedByEmployeeId).Concat(extra.DecidedByEmployeeId is { } d ? [d] : []).Distinct()];
+        var names = (await employees.GetAsync(employeeIds, ct)).ToDictionary(e => e.Id, e => e.FullNameAr);
+
+        return Result.Success(new ProductionExtraDetail(
+            summary, extra.EstimatedUnitValue, extra.DecidedByEmployeeId,
+            extra.DecidedByEmployeeId is { } decidedBy ? names.GetValueOrDefault(decidedBy) : null, extra.DecidedAtUtc, extra.DecisionNote,
+            names.GetValueOrDefault(extra.RequestedByEmployeeId),
+            current?.Id, current?.Number, current?.Status.ToString(), po?.Id, po?.Number, po?.Status, extra.ProductionOrderLineId,
+            issued, received, consumed, issued + extra.FromKitchenQty,
+            [.. history.Select(h => new ProductionExtraHistoryItem(
+                h.FromStatus?.ToString(), h.ToStatus.ToString(), h.AtUtc, h.EmployeeId,
+                h.EmployeeId is { } e ? names.GetValueOrDefault(e) : null, h.Note))]));
+    }
+}

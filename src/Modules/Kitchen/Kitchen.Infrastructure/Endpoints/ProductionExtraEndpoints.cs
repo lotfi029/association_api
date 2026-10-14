@@ -51,6 +51,35 @@ internal sealed class ProductionExtraEndpoints : IEndpoint
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Extras.View);
 
+        extras.MapPut("/{id:guid}/approve", async (
+            Guid id, ApproveProductionExtraRequest? request, ICommandHandler<ApproveProductionExtraCommand, ProductionExtraCreated> handler, CancellationToken ct) =>
+        {
+            Result<ProductionExtraCreated> result = await handler.HandleAsync(new ApproveProductionExtraCommand(id, request?.Note, request?.StoreWarehouseId), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Extras.Approve);
+
+        extras.MapPut("/{id:guid}/reject", async (
+            Guid id, RejectProductionExtraRequest request, ICommandHandler<RejectProductionExtraCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new RejectProductionExtraCommand(id, request.Note), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Extras.Approve);
+
+        extras.MapPut("/{id:guid}/cancel", async (
+            Guid id, CancelProductionExtraRequest request, ICommandHandler<CancelProductionExtraCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new CancelProductionExtraCommand(id, request.Reason), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Extras.Cancel);
+
+        // C5/R2: lower an approved extra to at least issued + its kitchen part.
+        extras.MapPut("/{id:guid}/reduce", async (
+            Guid id, ReduceProductionExtraRequest request, ICommandHandler<ReduceProductionExtraCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new ReduceProductionExtraCommand(id, request.Quantity, request.Note), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Extras.Cancel);
+
         app.MapGet("/api/kitchen/lookups/production-meals", async (
             IQueryHandler<GetProductionMealsQuery, IReadOnlyList<ProductionMealItem>> handler, CancellationToken ct,
             Guid? planId = null, Guid? productionOrderId = null) =>

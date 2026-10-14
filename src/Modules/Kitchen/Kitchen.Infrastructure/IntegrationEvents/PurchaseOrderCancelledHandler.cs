@@ -5,6 +5,7 @@ using Inventory.Contracts.Events;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Planning;
 using Kitchen.Domain.Production;
+using Kitchen.Infrastructure.Extras;
 using Kitchen.Infrastructure.Production;
 using Microsoft.EntityFrameworkCore;
 
@@ -34,11 +35,19 @@ internal sealed class PurchaseOrderCancelledHandler(KitchenDbContext db, IPurcha
             .Where(o => o.PurchaseOrderId == @event.PurchaseOrderId
                 && (o.Status == ProductionOrderStatus.AwaitingPurchase || o.Status == ProductionOrderStatus.AwaitingMaterials))
             .ToListAsync(ct);
-        Guid? kitchenId = @event.KitchenId ?? linked.Select(o => (Guid?)o.KitchenId).FirstOrDefault();
+        // KX (C5, R1): a cancelled purchase raised by an extra - found unlocked, locked after the readiness lock.
+        var extraOfPurchase = await db.ProductionExtras.AsNoTracking()
+            .Where(e => e.PurchaseOrderId == @event.PurchaseOrderId).Select(e => new { e.Id, e.KitchenId }).FirstOrDefaultAsync(ct);
+        Guid? kitchenId = @event.KitchenId ?? extraOfPurchase?.KitchenId ?? linked.Select(o => (Guid?)o.KitchenId).FirstOrDefault();
         if (kitchenId is { } lockKitchen)
         {
             // FIX-6 (n2, W2): the readiness lock is this handler's first write, so it and Produce always take it in the same order.
             await KitchenReadinessLock.AcquireAsync(db, lockKitchen, ct);
+        }
+
+        if (extraOfPurchase is not null)
+        {
+            await ExtraPurchaseInbox.CancelledAsync(db, extraOfPurchase.Id, @event.PurchaseOrderId, ct);
         }
 
         foreach (ProductionOrder order in linked)

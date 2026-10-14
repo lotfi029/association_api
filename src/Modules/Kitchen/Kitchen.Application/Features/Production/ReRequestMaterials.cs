@@ -13,6 +13,7 @@ using Kitchen.Domain.Production;
 using Kitchen.Domain.Requests;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Extras;
 using Kitchen.Infrastructure.Production;
 using Kitchen.Infrastructure.Seasons;
 using Microsoft.EntityFrameworkCore;
@@ -73,6 +74,27 @@ internal sealed class ReRequestMaterialsHandler(
             if (season.IsFailure)
             {
                 return Result.Failure<ReleasePlanResult>(season.Error);
+            }
+
+            // KX (C6, X-D21): an Extra request is re-requested on its own - a new Extra request for the same extra.
+            if (rejected.Purpose == MaterialRequestPurpose.Extra)
+            {
+                if (rejected.Status is not (MaterialRequestStatus.Rejected or MaterialRequestStatus.Cancelled))
+                {
+                    return Result.Failure<ReleasePlanResult>(ProductionErrors.NotRejected);
+                }
+
+                await KitchenReadinessLock.AcquireAsync(db, rejected.KitchenId, ct);
+                Result<(Guid OrderId, MaterialRequest Request)> extraRequest = await ExtraDocuments.ReRequestAsync(db, rejected, ct);
+                if (extraRequest.IsFailure)
+                {
+                    return Result.Failure<ReleasePlanResult>(extraRequest.Error);
+                }
+
+                await db.SaveChangesAsync(ct);
+                await ProductionReadinessService.RefreshForKitchenAsync(db, purchaseOrders, rejected.KitchenId, OrganizationCalendar.Today(timeProvider), ct);
+                await db.SaveChangesAsync(ct);
+                return Result.Success(new ReleasePlanResult([extraRequest.Value.OrderId], extraRequest.Value.Request.Id, extraRequest.Value.Request.Number));
             }
 
             // FIX-1 (A3): a Cancelled request is re-requested the same way as a Rejected one.
@@ -170,7 +192,9 @@ internal sealed class ReRequestMaterialsHandler(
         List<ProductionOrderRequest> rejectedLinks = await db.ProductionOrderRequests
             .Where(l => targetIds.Contains(l.ProductionOrderId) && l.IsActive)
             .Join(
-                db.MaterialRequests.Where(r => r.Status == MaterialRequestStatus.Rejected || r.Status == MaterialRequestStatus.Cancelled),
+                // KX (X-D15): an Extra request's rejection is the extra's own - re-requested by its own id (C6), never here.
+                db.MaterialRequests.Where(r => (r.Status == MaterialRequestStatus.Rejected || r.Status == MaterialRequestStatus.Cancelled)
+                    && r.Purpose != MaterialRequestPurpose.Extra),
                 l => l.MaterialRequestId, r => r.Id, (l, r) => l)
             .ToListAsync(ct);
         foreach (ProductionOrderRequest link in rejectedLinks)

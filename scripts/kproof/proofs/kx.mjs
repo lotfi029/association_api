@@ -138,6 +138,243 @@ export default async function kx(f) {
     await api('PUT', '/api/inventory/settings/Kitchen.ExtraApprovalLimit', admin, { value: limit }, [204]);
   });
 
+
+  // ---------------- KX-A3: approval, purchase, PO inbox ----------------
+  const extraStatus = (id) => Number(sql1(`select "Status" from kit."ProductionExtras" where "Id"='${id}'`));
+  const extraPo = (id) => sql1(`select coalesce("PurchaseOrderId"::text,'') from kit."ProductionExtras" where "Id"='${id}'`);
+  const poOutbox = (po) => sql1(`select id || ' | ' || coalesce(processed_utc::text, 'null') from shared.outbox_messages
+    where type like 'Inventory.Contracts.Events.PurchaseOrderReceived,%' and content->>'purchaseOrderId' = '${po}' order by occurred_utc desc limit 1`);
+  const poProcessed = (po) => waitFor(() => { const r = poOutbox(po); return r && !r.endsWith('null') ? r : null; }, 'PurchaseOrderReceived processed');
+  const extraRequests = (id, po) => Number(sql1(`select count(*) from kit."MaterialRequests" where "SourceExtraId"='${id}' and "SourcePurchaseOrderId" ${po ? `= '${po}'` : 'is null'}`));
+  const create = (token, orderId, productId, q, extra = {}, expected = [201]) => api('POST', '/api/kitchen/extras', token, body(orderId, productId, q, extra), expected);
+  /** Kitchen-ready order: a plan whose single meal (1 rice per 10) the kitchen already holds → Ready on release. */
+  const readyOrder = async (label) => {
+    const meal = await f.meal(`${label} KX`, [[ctx.rice, 1]]);
+    const plan = await f.plan([[meal, 10]]);
+    await f.release(plan);
+    const order = sql1(`select o."Id" from kit."ProductionOrders" o join kit."ProductionPlanLines" l on l."Id"=o."PlanLineId" where l."PlanId"='${plan}'`);
+    await f.waitStatus(order, ORDER.Ready, `${label} Ready`);
+    return { plan, order, meal };
+  };
+
+  await s.proof(10, 'Setup A3: ghee priced 260 (a main-warehouse receipt, so 0 in the kitchen store); the kitchen holds 5 rice', async () => {
+    await f.receipt(f.ids.main, [[ctx.ghee, 1, 260]]);
+    await f.toKitchen([[ctx.rice, 5]]);
+    log(`kx 10: kitchen stock ${sql(`select "ProductId"||':'||sum("Quantity") from kit."KitchenStock" where "KitchenId"='${f.ids.kitchen}' and "ProductId" in ('${ctx.rice}','${ctx.ghee}') group by "ProductId"`).replace(/\n/g, ' ')}`);
+  });
+
+  await s.proof(11, 'Scenario H: 2 kg ghee on order A (0 in the kitchen and its store) - value 2 × 260 = 520 > 300 → PendingApproval, nothing reserved', async () => {
+    const p = await api('POST', '/api/kitchen/extras/preview', km, { productionOrderId: ctx.orderA, productId: ctx.ghee, quantity: 2, charge: 'Production' });
+    log(`kx 11 preview: from kitchen ${p.fromKitchen}, store ${p.fromStore}, purchase ${p.toPurchase}, value ${p.estimatedValue}, ${p.approvalReason}`);
+    eq(p.toPurchase, 2, 'all 2 kg to buy');
+    eq(p.approvalRequired, true, 'approval required'); eq(p.approvalReason, 'OverLimit', 'reason');
+    const created = await create(km, ctx.orderA, ctx.ghee, 2, { planId: ctx.plan });
+    log(`kx 11: ${JSON.stringify(created)}`);
+    ctx.ghee1 = created.id;
+    eq(created.status, 'PendingApproval', 'pending');
+    const [, , , , req, po, line, approval, value] = extraRow(created.id);
+    ok(req === '' && po === '' && line === '', 'no request, no purchase order, no order line yet');
+    eq(approval, 't', 'approval required stored'); eq(Number(value), 520, 'value 520');
+  });
+
+  await s.proof(12, 'SoD: Admin creates an over-limit extra and approves it himself → 409 Extra.SelfApproval; the Cook approving → 403', async () => {
+    const own = await create(admin, ctx.orderB, ctx.ghee, 2);
+    ctx.adminExtra = own.id;
+    const a = await attempt('PUT', `/api/kitchen/extras/${own.id}/approve`, admin, {});
+    eq(a.status, 409, 'self approval'); eq(a.code, 'Extra.SelfApproval', 'self approval code');
+    const c = await attempt('PUT', `/api/kitchen/extras/${own.id}/approve`, cook, {});
+    eq(c.status, 403, 'cook approve');
+    eq(extraStatus(own.id), EXTRA.PendingApproval, 'still pending');
+  });
+
+  await s.proof(13, 'C1: FinanceManager (no KitchenStaff row anywhere) lists the pending extras and approves the ghee → a Draft PO with the SAME id, Source KitchenExtra (4), the kitchen and its season (R7)', async () => {
+    const fmId = roleUser('FinanceManager').id;
+    eq(sql1(`select count(*) from kit."KitchenStaff" where "EmployeeId"='${fmId}'`), '0', 'FinanceManager is nobody\'s kitchen staff');
+    const pending = await api('GET', '/api/kitchen/extras?status=PendingApproval', fm);
+    const row = pending.find((e) => e.id === ctx.ghee1);
+    log(`kx 13: FM inbox ${pending.length} pending, ghee row canApprove=${row?.canApprove} kitchen=${row?.kitchenNameAr}`);
+    ok(row && row.canApprove, 'the ghee extra is in the approver inbox, approvable');
+    const approved = await api('PUT', `/api/kitchen/extras/${ctx.ghee1}/approve`, fm, { note: 'معتمد من المدير المالي' });
+    eq(approved.status, 'Approved', 'approved');
+    const po = extraPo(ctx.ghee1);
+    ok(po, 'a purchase order id on the extra');
+    ctx.gheePo = po;
+    const poRow = await waitFor(() => sql1(`select "Status"||' | '||"Source"||' | '||coalesce("SourceKitchenId"::text,'-')||' | '||coalesce("SeasonId"::text,'-')||' | '||coalesce("SourceProductionOrderId"::text,'-') from inv."PurchaseOrders" where "Id"='${po}'`), 'PO created');
+    log(`kx 13: PO ${po}: ${poRow}; lines ${sql(`select "ProductId"||' x '||"Quantity" from inv."PurchaseOrderLines" where "PurchaseOrderId"='${po}'`)}`);
+    eq(poRow, `1 | 4 | ${f.ids.kitchen} | ${f.ids.season} | ${ctx.orderA}`, 'Draft, KitchenExtra, the kitchen, its season, the order');
+    eq(sql1(`select "Quantity" from inv."PurchaseOrderLines" where "PurchaseOrderId"='${po}' and "ProductId"='${ctx.ghee}'`), '2.000', 'ghee 2');
+    eq(sql1(`select count(*) from kit."ProductionOrderLines" where "ExtraId"='${ctx.ghee1}' and "IsExtra"`), '1', 'an Extra order line');
+    eq(sql1(`select coalesce("PurchaseOrderId"::text,'-') from kit."ProductionOrders" where "Id"='${ctx.orderA}'`), '-', 'the order never takes the extra\'s PO (X-D12)');
+  });
+
+  await s.proof(14, 'Receive the ghee PO (valued) → one Extra request for 2 (C3); replay with processed_utc reset AND the inbox row deleted → still one, no 23505; R7: a Kitchen-fund Draft expense with the kitchen and season', async () => {
+    await f.readyPo(ctx.gheePo);
+    const receipt = await f.receipt(f.ids.store, [[ctx.ghee, 2, 260]], { purchaseOrderId: ctx.gheePo, token: km });
+    const row = await poProcessed(ctx.gheePo);
+    await waitFor(() => extraRequests(ctx.ghee1, ctx.gheePo) === 1, 'extra request');
+    log(`kx 14: outbox ${row}; requests for (extra, PO): ${extraRequests(ctx.ghee1, ctx.gheePo)}; line ${sql1(`select "RequestedQty" from kit."MaterialRequestLines" l join kit."MaterialRequests" r on r."Id"=l."RequestId" where r."SourceExtraId"='${ctx.ghee1}' and r."SourcePurchaseOrderId"='${ctx.gheePo}'`)}`);
+    const eventId = row.split(' | ')[0];
+    sql(`delete from shared.inbox_messages where event_id = '${eventId}'`);
+    sql(`update shared.outbox_messages set processed_utc = null where id = '${eventId}'`);
+    await poProcessed(ctx.gheePo);
+    eq(extraRequests(ctx.ghee1, ctx.gheePo), 1, 'still one request after the replay past the inbox');
+    const err = sql1(`select coalesce(error,'-') from shared.outbox_messages where id = '${eventId}'`);
+    log(`kx 14: after replay ${extraRequests(ctx.ghee1, ctx.gheePo)} request, outbox error ${err}`);
+    ok(!err.includes('23505'), 'no 23505');
+    const draft = await waitFor(() => sql1(`select t."Status"||' | '||t."Amount"||' | fund '||t."FundKind"||' | kitchen '||coalesce(t."KitchenId"::text,'-')||' | season '||coalesce(t."SeasonId"::text,'-') from fin."FinancialTransactions" t where t."SourceReceiptId"='${receipt}'`), 'finance draft');
+    log(`kx 14 R7: finance draft ${draft}`);
+    eq(draft, `1 | 520.00 | fund 2 | kitchen ${f.ids.kitchen} | season ${f.ids.season}`, 'Draft 2 × 260, Kitchen fund, kitchen + season');
+  });
+
+  await s.proof(15, 'Reject: no note → 400 Extra.RejectNoteRequired; with a note → Rejected, nothing created (FR-017.13)', async () => {
+    const created = await create(km, ctx.orderA, ctx.ghee, 3);
+    const a = await attempt('PUT', `/api/kitchen/extras/${created.id}/reject`, fm, { note: '' });
+    eq(a.status, 400, 'no note'); eq(a.code, 'Extra.RejectNoteRequired', 'no note code');
+    await api('PUT', `/api/kitchen/extras/${created.id}/reject`, fm, { note: 'غير ضروري لهذا الطلب' }, [204]);
+    eq(extraStatus(created.id), EXTRA.Rejected, 'rejected');
+    const [, , , , req, po, line] = extraRow(created.id);
+    ok(req === '' && po === '' && line === '', 'nothing created');
+  });
+
+  await s.proof(16, 'R1 races (no 40P01 in the API log): approve ∥ reject and approve ∥ approve → exactly one wins, the other 409 Extra.NotPending; approve ∥ cancel → serialized: either cancel first (approve 409) or approve then cancel of the approved, unused extra (C9 allows it) - never both on a stale state', async () => {
+    const logPath = process.env.AMS_API_LOG;
+    ok(logPath, 'AMS_API_LOG set');
+    const { readFileSync, existsSync } = await import('node:fs');
+    const before = existsSync(logPath) ? readFileSync(logPath, 'utf8').length : 0;
+    const pending = async () => (await create(km, ctx.orderA, ctx.ghee, 2.5)).id;
+
+    const e1 = await pending();
+    const [ap1, rj1] = await Promise.all([
+      attempt('PUT', `/api/kitchen/extras/${e1}/approve`, fm, {}),
+      attempt('PUT', `/api/kitchen/extras/${e1}/reject`, fm, { note: 'سباق الرفض والاعتماد' }),
+    ]);
+    log(`kx 16 approve∥reject: ${ap1.status} ${ap1.code ?? ''} / ${rj1.status} ${rj1.code ?? ''} -> status ${extraStatus(e1)}`);
+    eq([ap1.status === 200, rj1.status === 204].filter(Boolean).length, 1, 'approve ∥ reject: exactly one wins');
+    ok([ap1, rj1].some((r) => r.status === 409 && r.code === 'Extra.NotPending'), 'the other: 409 Extra.NotPending');
+
+    const e2 = await pending();
+    const [a, b] = await Promise.all([
+      attempt('PUT', `/api/kitchen/extras/${e2}/approve`, fm, {}),
+      attempt('PUT', `/api/kitchen/extras/${e2}/approve`, fm, {}),
+    ]);
+    log(`kx 16 approve∥approve: ${a.status} ${a.code ?? ''} / ${b.status} ${b.code ?? ''}; purchase orders on it: ${sql1(`select count(*) from inv."PurchaseOrders" where "SourceProductionOrderId"='${ctx.orderA}' and "Id"='${extraPo(e2)}'`)}`);
+    eq([a.status, b.status].sort().join(','), '200,409', 'approve ∥ approve: one 200, one 409');
+    eq(sql1(`select count(*) from kit."ProductionOrderLines" where "ExtraId"='${e2}'`), '1', 'one order line, not two');
+
+    const e3 = await pending();
+    const [ap3, ca3] = await Promise.all([
+      attempt('PUT', `/api/kitchen/extras/${e3}/approve`, fm, {}),
+      attempt('PUT', `/api/kitchen/extras/${e3}/cancel`, km, { reason: 'سباق الإلغاء والاعتماد' }),
+    ]);
+    const final = extraStatus(e3);
+    log(`kx 16 approve∥cancel: approve ${ap3.status} ${ap3.code ?? ''} / cancel ${ca3.status} ${ca3.code ?? ''} -> status ${final}, lines ${sql1(`select count(*) from kit."ProductionOrderLines" where "ExtraId"='${e3}'`)}, live requests ${sql1(`select count(*) from kit."MaterialRequests" where "SourceExtraId"='${e3}' and "Status" in (1,2,3)`)}`);
+    eq(ca3.status, 204, 'cancel always wins in the end (pending, or approved and unused)');
+    ok(ap3.status === 200 || (ap3.status === 409 && ap3.code === 'Extra.NotPending'), 'approve: 200 before the cancel, or 409 after it');
+    eq(final, EXTRA.Cancelled, 'final status Cancelled');
+    eq(sql1(`select count(*) from kit."ProductionOrderLines" where "ExtraId"='${e3}'`), '0', 'no order line left (C9)');
+
+    const tail = existsSync(logPath) ? readFileSync(logPath, 'utf8').slice(before) : '';
+    eq((tail.match(/40P01/g) ?? []).length, 0, '40P01 in the API log since the races');
+    for (const id of [e1, e2]) if (extraStatus(id) === EXTRA.Approved) await api('PUT', `/api/kitchen/extras/${id}/cancel`, km, { reason: 'تنظيف بعد السباق' }, [204]);
+  });
+
+  await s.proof(17, 'X-D12 + C5 (PO cancelled): a Ready order gets 3 ghee (1 from the kitchen, 2 to buy, 780 > 300) → FM approves → order AwaitingMaterials (system note); Inventory cancels the PO → SourceStatus PurchaseCancelled; reduce to 0.5 → 409 ReduceInvalid (min 1); reduce to 1 → the order is Ready again', async () => {
+    await f.storeReceipt([[ctx.ghee, 1, 260]]);
+    await f.toKitchen([[ctx.ghee, 1]]);
+    const { order } = await readyOrder('جاهز C5');
+    const created = await create(km, order, ctx.ghee, 3);
+    const [, fk, fs, tp] = extraRow(created.id);
+    log(`kx 17: split kitchen ${fk} store ${fs} purchase ${tp}`);
+    eq(Number(fk), 1, 'kitchen part 1'); eq(Number(tp), 2, 'purchase 2');
+    await api('PUT', `/api/kitchen/extras/${created.id}/approve`, fm, {});
+    eq(f.status(order), ORDER.AwaitingMaterials, 'Ready → AwaitingMaterials');
+    const note = sql1(`select coalesce("Note",'-')||' | '||coalesce("EmployeeId"::text,'system') from kit."ProductionOrderStatusHistory" where "OrderId"='${order}' order by "AtUtc" desc limit 1`);
+    log(`kx 17: order history last row: ${note}`);
+    ok(note.startsWith('extra KXR_') && note.endsWith('| system'), 'a system row «extra KXR_…»');
+    const po = extraPo(created.id);
+    await waitFor(() => sql1(`select 1 from inv."PurchaseOrders" where "Id"='${po}'`), 'PO');
+    await api('PUT', `/api/inventory/purchase-orders/${po}/cancel`, km, { reason: 'KPROOF KX إلغاء أمر الشراء' }, [204]);
+    await waitFor(() => sql1(`select "SourceStatus" from kit."ProductionExtras" where "Id"='${created.id}'`) === '1', 'PurchaseCancelled');
+    eq(extraPo(created.id), '', 'the PO cleared'); eq(extraStatus(created.id), EXTRA.Approved, 'the extra is NOT cancelled');
+    eq(f.status(order), ORDER.AwaitingMaterials, 'still waiting (the line needs 3)');
+    const a = await attempt('PUT', `/api/kitchen/extras/${created.id}/reduce`, km, { quantity: 0.5, note: 'تخفيض أقل من الحد' });
+    eq(a.status, 409, 'below the minimum'); eq(a.code, 'Extra.ReduceInvalid', 'code');
+    log(`kx 17: reduce 0.5 detail: ${a.data?.detail}`);
+    await api('PUT', `/api/kitchen/extras/${created.id}/reduce`, km, { quantity: 1, note: 'أُلغي الشراء؛ نكتفي بما في المطبخ' }, [204]);
+    eq(sql1(`select "Quantity"||' | '||"FromKitchenQty"||' | '||"ToPurchaseQty" from kit."ProductionExtras" where "Id"='${created.id}'`), '1.000 | 1.000 | 0.000', 'extra 1 = kitchen 1');
+    eq(sql1(`select "PlannedQty"||' | '||"ActualQty" from kit."ProductionOrderLines" where "ExtraId"='${created.id}'`), '1.000 | 1.000', 'line 1');
+    await f.waitStatus(order, ORDER.Ready, 'Ready again');
+  });
+
+  await s.proof(18, 'R3 closed short: a Ready order gets 2 lemons to buy (0 left in the store) → approved → PO receives 1 and is closed short → extra 2 → 1 (purchase 1), line 1, an Extra request for 1; issued and received → Ready', async () => {
+    ctx.basil = await f.product('ريحان KX');
+    await f.receipt(f.ids.main, [[ctx.basil, 1, 400]]);
+    const { order } = await readyOrder('جاهز R3');
+    const created = await create(km, order, ctx.basil, 2);
+    await api('PUT', `/api/kitchen/extras/${created.id}/approve`, fm, {});
+    const po = extraPo(created.id);
+    await f.readyPo(po);
+    await f.receipt(f.ids.store, [[ctx.basil, 1, 400]], { purchaseOrderId: po, token: km });
+    await poProcessed(po);
+    await api('POST', `/api/inventory/purchase-orders/${po}/close-short`, km, { reason: 'KPROOF KX إغلاق ناقص' }, [204]);
+    await waitFor(() => sql1(`select "SourceStatus" from kit."ProductionExtras" where "Id"='${created.id}'`) === '2', 'ClosedShort');
+    const row = sql1(`select "Quantity"||' | '||"ToPurchaseQty" from kit."ProductionExtras" where "Id"='${created.id}'`);
+    const line = sql1(`select "PlannedQty"||' | '||"ActualQty" from kit."ProductionOrderLines" where "ExtraId"='${created.id}'`);
+    const hist = sql1(`select "Note" from kit."ProductionExtraStatusHistory" where "ExtraId"='${created.id}' and "Note" like 'أُغلق أمر الشراء ناقصًا%' order by "AtUtc" desc limit 1`);
+    log(`kx 18: extra ${row}; line ${line}; history «${hist}»`);
+    eq(row, '1.000 | 1.000', 'extra 1, purchase 1'); eq(line, '1.000 | 1.000', 'line 1');
+    const req = await waitFor(() => sql1(`select "Id" from kit."MaterialRequests" where "SourceExtraId"='${created.id}' and "SourcePurchaseOrderId"='${po}'`), 'request for the received 1');
+    eq(sql1(`select "RequestedQty" from kit."MaterialRequestLines" where "RequestId"='${req}'`), '1.000', 'request 1');
+    await f.issueAndReceive(req);
+    await f.waitStatus(order, ORDER.Ready, 'Ready');
+  });
+
+  await s.proof(19, 'C7: an extra\'s PO received after its order was cancelled → no request; SourceStatus ReceivedAfterClose; the goods stay in the store', async () => {
+    const { order } = await readyOrder('ملغى C7');
+    const created = await create(km, order, ctx.ghee, 2);
+    await api('PUT', `/api/kitchen/extras/${created.id}/approve`, fm, {});
+    const po = extraPo(created.id);
+    await f.readyPo(po);
+    await api('PUT', `/api/production-orders/${order}/cancel`, km, undefined, [204]);
+    await f.receipt(f.ids.store, [[ctx.ghee, 2, 260]], { purchaseOrderId: po, token: km });
+    await poProcessed(po);
+    await waitFor(() => sql1(`select "SourceStatus" from kit."ProductionExtras" where "Id"='${created.id}'`) === '3', 'ReceivedAfterClose');
+    eq(extraRequests(created.id, po), 0, 'no request');
+    log(`kx 19: ${sql1(`select "Note" from kit."ProductionExtraStatusHistory" where "ExtraId"='${created.id}' order by "AtUtc" desc limit 1`)}`);
+  });
+
+  await s.proof(20, 'C6: Inventory rejects an Extra request → the order is MaterialsRejected; re-request by that request id → a new Extra request (same SourceExtraId), the order AwaitingMaterials', async () => {
+    const { order } = await readyOrder('مرفوض C6');
+    await f.storeReceipt([[ctx.spice, 3, 40]]);
+    const created = await create(km, order, ctx.spice, 2);
+    // 2 × 40 = 80 > 10% of this order's planned 1 rice × 100 = 100 → over the percentage (X-D2): the FM approves
+    if (extraStatus(created.id) !== EXTRA.Approved) await api('PUT', `/api/kitchen/extras/${created.id}/approve`, fm, {});
+    const req = extraRow(created.id)[4];
+    eq(f.status(order), ORDER.AwaitingMaterials, 'waiting for the Extra request');
+    await api('PUT', `/api/material-requests/${req}/reject`, admin, { reason: 'KPROOF KX رفض من المخزن' }, [204]);
+    await f.waitStatus(order, ORDER.MaterialsRejected, 'MaterialsRejected');
+    const res = await api('POST', `/api/production-orders/re-request?materialRequestId=${req}`, km, undefined);
+    log(`kx 20: ${JSON.stringify(res)}`);
+    eq(sql1(`select "Purpose"||' | '||"Status"||' | '||"SourceExtraId" from kit."MaterialRequests" where "Id"='${res.materialRequestId}'`), `5 | ${REQ.Submitted} | ${created.id}`, 'new Extra request');
+    eq(f.status(order), ORDER.AwaitingMaterials, 'AwaitingMaterials');
+    eq(sql1(`select count(*) from kit."ProductionOrderRequests" where "MaterialRequestId"='${req}' and "IsActive"`), '0', 'old link superseded');
+  });
+
+  await s.proof(21, 'R2: reduce an approved extra whose store request is still Submitted (5 spices → 2) → RequestedQty 5 → 2, and the store reservation falls by 3', async () => {
+    await f.storeReceipt([[ctx.spice, 10, 40]]);
+    const { order } = await readyOrder('تخفيض R2');
+    const created = await create(km, order, ctx.spice, 5, { reasonCategory: 'MoreBeneficiaries' }, [201]);
+    if (extraStatus(created.id) !== EXTRA.Approved) await api('PUT', `/api/kitchen/extras/${created.id}/approve`, fm, {});
+    const req = extraRow(created.id)[4];
+    const probe = async () => (await api('POST', '/api/kitchen/extras/preview', km, { productionOrderId: order, productId: ctx.spice, quantity: 1000, charge: null })).fromStore;
+    const before = await probe();
+    await api('PUT', `/api/kitchen/extras/${created.id}/reduce`, km, { quantity: 2, note: 'عدد مستفيدين أقل' }, [204]);
+    const after = await probe();
+    const requested = sql1(`select "RequestedQty" from kit."MaterialRequestLines" where "RequestId"='${req}'`);
+    log(`kx 21: request line ${requested}; store available to a new extra ${before} → ${after}`);
+    eq(requested, '2.000', 'RequestedQty 2'); eq(after - before, 3, 'reservation down by 3');
+  });
+
   ctx.fm = fm;
   f.kx = ctx; // the later KX sessions continue from here
   return s.results;

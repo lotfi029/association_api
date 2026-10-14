@@ -25,7 +25,9 @@ const LOCK = 'KitchenReadinessLock.AcquireAsync(';
 const ALSO = ['ProduceProductionOrder.cs', 'ConfirmMaterialWriteOff.cs', 'ConfirmMaterialReturn.cs'];
 // RV4 (N12): the kitchen ROW lock (FOR SHARE in EnsureKitchenWritableAsync, FOR UPDATE in CloseSeason) comes BEFORE the
 // readiness advisory lock - kitchen row -> readiness advisory -> document rows, never the other way round.
-const ROW_LOCKS = ['EnsureKitchenWritableAsync(', 'KitchenRowLock.'];
+// KX (C1): KitchenApprovalScope.EnsureKitchenApprovalScopeAsync takes the same kitchen row FOR SHARE (or falls through to
+// EnsureKitchenWritableAsync) - the approver's gate.
+const ROW_LOCKS = ['EnsureKitchenWritableAsync(', 'KitchenRowLock.', 'EnsureKitchenApprovalScopeAsync('];
 
 function* walk(dir) {
   for (const name of readdirSync(dir)) {

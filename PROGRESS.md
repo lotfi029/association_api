@@ -12983,3 +12983,118 @@ Both were restored and the full build was green again.
 4. **The kitchen part of the split counts free stock beyond what the order's own lines already need of that product.** This is conservative: the extra never takes stock its own recipe will consume. Plan §3.1 didn't say how the two interact.
 5. **Extra purchases need a store choice when the kitchen has several stores.** `storeWarehouseId` is accepted on create (and on approve, KX-A3), and the release's rule was extracted as `KitchenPurchaseStore.ResolveAsync` and shared. Otherwise the result is 400 `Production.StoreRequired`.
 6. **`TopUpService` no longer subtracts Extra-purpose requests' unissued remainder** from the recipe need (it covers the extra, not the recipe). Pending deliveries of an Extra request still count as in transit there. This is a small overestimate of what has arrived, accepted and recorded.
+
+## KX-A3 — approval, purchase, PO inbox, reduce, re-request (cloud, kitchen-extras)
+
+KRF had not merged to master (`git log 1a642bd..origin/master` was empty), so there was no rebase.
+
+### What landed
+
+All new handlers are in `Kitchen.Application/Features/Extras/`, one verb per file, per this repo's `Features/<Noun>/<Verb>.cs` convention. KX-A2's two bundled files were split too; `check-readiness-lock.mjs` reads one handler per file.
+
+**Approve** (`PUT /api/kitchen/extras/{id}/approve {note?, storeWarehouseId?}`, `Kitchen.Extras.Approve`). R1 lock order:
+1. read the extra with no tracking, through `ApplyKitchenApprovalScope` (only its kitchen);
+2. `EnsureKitchenApprovalScopeAsync` (kitchen row FOR SHARE; organisation-wide for approvers, C1);
+3. `KitchenReadinessLock`;
+4. `ExtraLock.LockAsync` (`SELECT … FOR UPDATE`, then a fresh tracked read) and the status re-check;
+5. the order still open → the split recomputed (`ExtraCalculator`) → `Approve` (SoD) → §3.4 (`ExtraApplication`) → save → readiness refresh.
+
+**Reject** (`PUT …/reject {note}`, `Kitchen.Extras.Approve`): the same order; the note is required (400 `Extra.RejectNoteRequired`).
+
+**Cancel** (`PUT …/cancel {reason}`, `Kitchen.Extras.Cancel`, writable kitchen scope): the same order.
+- A pending extra is simply cancelled.
+- An approved one needs C9 (`ExtraUse.EnsureUnusedAsync`: order not Produced, nothing issued, nothing received on its PO; else 409 `Extra.AlreadyInUse`). Then:
+  - its Draft/Submitted requests are cancelled, links superseded first (R2), so the order isn't flagged MaterialsRejected;
+  - its order line is deleted (C9), after a history row with the line's last quantities;
+  - an open PO stays in Inventory, with a history note;
+  - readiness is refreshed.
+
+**Reduce** (`PUT …/reduce {quantity, note}`, `Kitchen.Extras.Cancel`, approved only):
+- minimum = issued + kitchen part (R2); otherwise 409 `Extra.ReduceInvalid`, with the minimum in Args;
+- the kitchen part stays; store part = min(old store part, what is left); the rest is purchase;
+- the store request asks for max(issued, new store part): closed when fully issued, cancelled when nothing is left;
+- the order line: planned down, actual = min (R3's rule).
+
+**Purchase part:** `KitchenPurchaseRequested{Source:"KitchenExtra"}` with a pre-assigned PO id (KX-A2's `ExtraApplication`). Inventory needed **no change** besides `PurchaseOrderSource.KitchenExtra = 4` (KX-A1).
+- `Enum.TryParse` maps the string.
+- **R7: the handler already sets the kitchen and the season for every source**:
+  ```
+  Inventory.Infrastructure/IntegrationEvents/KitchenPurchaseRequestedHandler.cs:32-36
+      var order = PurchaseOrder.Create(
+          @event.PurchaseOrderId, number, @event.StoreWarehouseId, null, source, @event.KitchenId,      <- SourceKitchenId
+          @event.ProductionOrderId, @event.PlanId, @event.MealId, @event.Servings, null, null);
+      // SE-A1 (N4): the kitchen's Active season - system caller, so none means null, never a failure.
+      order.StampSeason(await seasons.GetActiveSeasonIdAsync(@event.KitchenId, ct));                 <- SeasonId
+  ```
+  `UpdatePurchaseOrder` (`PurchaseOrders.cs:240`) keeps a non-Manual PO's warehouse, so a KitchenExtra PO is protected like the other kitchen-raised ones.
+
+**PO inbox** (`Kitchen.Infrastructure/Extras/ExtraPurchaseInbox.cs`). The extra branch runs FIRST in `PurchaseOrderReceivedHandler` and `PurchaseOrderCancelledHandler`: the extra is found by its PO id, the kitchen comes from it, the readiness lock is taken, then `ExtraLock`. It never throws for a business reason.
+- **Received in full:** an Extra request for min(received, the extra's purchase part), Submitted, `SourcePurchaseOrderId` = the PO, linked to the order. It checks for an existing (extra, PO) request first (C3), with `UX_MaterialRequests_SourceExtra_Live` as the backstop.
+- **Closed short (R3):** `PlannedQty -= missing`, `ActualQty = min`, `Quantity -= missing`, `ToPurchaseQty = received`, plus a history row with the old and new values. The line is deleted (and the extra cancelled) only when nothing would be left.
+- **Order not open / extra not approved (C7):** no request; `SourceStatus = ReceivedAfterClose`.
+- **Cancelled (C5):** the PO is cleared and `SourceStatus = PurchaseCancelled`; the extra stays Approved.
+
+**C6:**
+- `POST /api/production-orders/re-request?materialRequestId=<an Extra request>` → `ExtraDocuments.ReRequestAsync`:
+  - a new Extra request (same `SourceExtraId` and source PO) for the unissued remainder;
+  - the old link is superseded; the order re-awaits.
+- Plan-level re-request no longer supersedes links to rejected **Extra** requests (X-D15): an extra's rejection is handled per request.
+
+**Lock checker:** `check-readiness-lock.mjs` now knows `EnsureKitchenApprovalScopeAsync` takes the kitchen row (N12 order). That gives **21 handlers** checked.
+
+**Kitchen AMS0002: 31 → 38** pragma lines. The handler-class count is unchanged (**4/8**). Kitchen's non-handler list (per-method) adds:
+- `ExtraLock.LockAsync`;
+- `ExtraDocuments.CancelOpenRequestsAsync`, `.LowerStoreRequestAsync`, `.RemoveOrShrinkLineAsync`, `.ReRequestAsync`;
+- `ExtraPurchaseInbox.ReceivedAsync`, `.CancelledAsync`.
+
+All are called under the extra's lock, after a kitchen scope gate, or from a system inbox reaction.
+
+### Proofs (`kx` 10-21; quoted from `ams_kx_fresh`; `ams_kx_upgrade` and dev gave the same 22/22)
+```
+kx 11 preview: from kitchen 0, store 0, purchase 2, value 520, OverLimit
+kx 11: {"id":"01a13c6a-6983-7833-80fa-7c143299f0c4","number":"KXR_000031","status":"PendingApproval"}     (no request, no PO, no line)
+  PUT /api/kitchen/extras/…/approve -> 409 Extra.SelfApproval        (Admin approving his own)
+  PUT /api/kitchen/extras/…/approve -> 403                          (Cook)
+kx 13: FM inbox 4 pending, ghee row canApprove=true kitchen=KPROOF-مطبخ MV8NFTCE      (FM has 0 KitchenStaff rows - asserted)
+kx 13: PO 01a13c6a-6b40-…: 1 | 4 | <kitchen> | <season> | <order A>; lines <ghee> x 2.000     (Draft, KitchenExtra, kitchen, season, order)
+kx 14: outbox 01a13c6a-71b0-… | 2026-10-14 21:56:11.460104+00; requests for (extra, PO): 1; line 2.000
+kx 14: after replay 1 request, outbox error -          (processed_utc reset AND the inbox row deleted; no 23505)
+kx 14 R7: finance draft 1 | 520.00 | fund 2 | kitchen <kitchen> | season <season>
+  PUT …/reject -> 400 Extra.RejectNoteRequired
+kx 16 approve∥reject: 200  / 409 Extra.NotPending -> status 2
+kx 16 approve∥approve: 409 Extra.NotPending / 200 ; purchase orders on it: 1        (one order line)
+kx 16 approve∥cancel: approve 200  / cancel 204  -> status 4, lines 0, live requests 0
+      (and 0 occurrences of 40P01 in the API log since the races - asserted)
+kx 17: split kitchen 1.000 store 0.000 purchase 2.000
+kx 17: order history last row: extra KXR_000037 | system          (Ready -> AwaitingMaterials, X-D12)
+  PUT …/reduce -> 409 Extra.ReduceInvalid
+kx 17: reduce 0.5 detail: يجب ألا تقل الكمية الجديدة عن 1 وأن تكون أقل من الكمية الحالية.
+      (after the PO was cancelled: SourceStatus 1, PO cleared, extra still Approved; reduce to 1 → extra 1 = kitchen 1, line 1|1 → order Ready)
+kx 18: extra 1.000 | 1.000; line 1.000 | 1.000; history «أُغلق أمر الشراء ناقصًا: الكمية 2 ← 1، الشراء 2 ← 1»
+      (an Extra request for the received 1; issued and received → the order Ready)
+kx 19: استُلم أمر الشراء (2) بعد إغلاق أمر الإنتاج أو المادة الإضافية؛ البضاعة باقية في المخزن      (SourceStatus 3, 0 requests)
+kx 20: {"orderIds":["…"],"materialRequestId":"01a13c6b-7c83-…","materialRequestNumber":"KMR_000035","purchaseOrderId":null}
+      (Purpose 5, Submitted, same SourceExtraId; order MaterialsRejected → AwaitingMaterials; old link inactive)
+kx 21: request line 2.000; store available to a new extra 14 → 17        (reduce 5 → 2: reservation down by 3)
+| kx | 22 | 22 | 0 |      <- ams_kx_fresh, ams_kx_upgrade and ams_modular
+```
+
+**Regression on dev:**
+```
+| kw | 13 | 13 | 0 | | ks2 | 6 | 6 | 0 | | se2 | 5 | 5 | 0 | | fix1 | 9 | 9 | 0 | | fix4 | 5 | 5 | 0 |
+| fix6 | 8 | 8 | 0 | | fin6 | 9 | 9 | 0 | | rv4 | 11 | 11 | 0 | | kx | 22 | 22 | 0 |
+```
+`fix6` 0 first failed: `ProductionExtraDecisions.cs: the kitchen row lock comes after KitchenReadinessLock.AcquireAsync( (N12 order)`. That was the bundled multi-handler file plus the approval gate unknown to the checker. After the split and the checker update:
+```
+check-readiness-lock: 21 handlers take the readiness lock first; 6 finance lock-order checks pass
+```
+
+**Checks:** build `-warnaserror` 0 warnings; `format-check.sh` exit 0; `check-resx` `Kitchen: 108 codes, 0 missing` (KX-A3 added no code).
+
+### Deviations
+
+1. **The R1 race proof.** The exec review asked for "approve ∥ cancel: exactly one succeeds, the other 409". Under C9 an approved, unused extra may be cancelled, so approve-then-cancel both succeeding is correct business behaviour: observed twice (`200 / 204 → status 4, lines 0, live requests 0`). The "exactly one wins" property is proved instead with **approve ∥ reject** and **approve ∥ approve** (both act only on PendingApproval). approve ∥ cancel is still run, asserting a serialized, consistent end state (Cancelled, no line, no live request). All three assert zero `40P01` in the API log. The 1-wins invariant can't hold for approve ∥ cancel without dropping C9's "cancel an approved, unused extra".
+2. **An open PO of a cancelled extra stays in Inventory** (Kitchen has no cancel-PO event, finding 14). When it is received later, the C7 branch records `ReceivedAfterClose` and creates no request.
+3. **A closed-short purchase that delivered nothing to an extra with no kitchen or store part cancels the extra (system)**, instead of setting `Quantity` to 0 (which the CHECK forbids and Produce would choke on, C9).
+4. **The extra's history notes are Arabic text**, the review's own wording for them («ضمن صلاحية مدير المطبخ (≤ الحد)», «أمر الشراء أُلغي…»). The ORDER history keeps stable keys (`extra KXR_…`) mapped on read by `KitchenSystemNotes`, per the API-POLISH rule.
+5. **Reduce's minimum follows R2 literally** (issued + kitchen part). A purchased quantity that arrived but isn't issued yet is not in the minimum; its request is capped at what the extra still needs.
