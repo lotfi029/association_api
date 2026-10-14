@@ -137,7 +137,15 @@ internal static partial class ProductionReadinessService
             .ToListAsync(ct)];
         ILookup<Guid, Guid> linksByOrder = links.ToLookup(l => l.ProductionOrderId, l => l.MaterialRequestId);
 
-        Guid[] purchaseOrderIds = [.. waitingAll.Where(o => o.PurchaseOrderId is not null).Select(o => o.PurchaseOrderId!.Value).Distinct()];
+        // KX (X-D12): an approved extra's purchase order is waited on like the order's own - the order never takes it into
+        // its single PurchaseOrderId (that stays for the plan's PO).
+        ILookup<Guid, Guid> extraPurchaseOrders = (await db.ProductionExtras
+                .Where(e => waitingIds.Contains(e.ProductionOrderId) && e.Status == ExtraStatus.Approved && e.PurchaseOrderId != null)
+                .Select(e => new { e.ProductionOrderId, PurchaseOrderId = e.PurchaseOrderId!.Value })
+                .ToListAsync(ct))
+            .ToLookup(e => e.ProductionOrderId, e => e.PurchaseOrderId);
+        Guid[] purchaseOrderIds = [.. waitingAll.Where(o => o.PurchaseOrderId is not null).Select(o => o.PurchaseOrderId!.Value)
+            .Concat(extraPurchaseOrders.SelectMany(g => g)).Distinct()];
         HashSet<Guid> openPurchaseOrders = purchaseOrderIds.Length == 0
             ? []
             : [.. (await purchaseOrders.GetAsync(purchaseOrderIds, ct)).Where(p => OpenPurchaseOrderStatuses.Contains(p.Status)).Select(p => p.Id)];
@@ -154,7 +162,8 @@ internal static partial class ProductionReadinessService
             bool materialsIn = linksByOrder[order.Id].All(r =>
                 requestStatus.GetValueOrDefault(r) is MaterialRequestStatus.Issued or MaterialRequestStatus.Closed
                 && !requestsWithPendingDelivery.Contains(r));
-            bool purchaseOpen = order.PurchaseOrderId is { } po && openPurchaseOrders.Contains(po);
+            bool purchaseOpen = order.PurchaseOrderId is { } po && openPurchaseOrders.Contains(po)
+                || extraPurchaseOrders[order.Id].Any(openPurchaseOrders.Contains);
             if (materialsIn && !purchaseOpen)
             {
                 waiting.Add(order);

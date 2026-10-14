@@ -38,6 +38,21 @@ internal static class InventorySettingsSeeder
                 "Which module operates the kitchen stores: Kitchen, Inventory or Both (KS-A1/D2)."));
         }
 
+        // KX (X-D14): the extra-material approval limits, in the same "Kitchen" category.
+        foreach ((string key, string value, string description) in new[]
+        {
+            (SettingKeys.KitchenExtraApprovalLimit, "300",
+                "Kitchen extra materials: an extra worth more than this (EGP) needs approval by Kitchen.Extras.Approve (FR-017.7)."),
+            (SettingKeys.KitchenExtraApprovalPercent, "10",
+                "Kitchen extra materials: an extra worth more than this percentage of the order's planned material cost needs approval (FR-017.7)."),
+        })
+        {
+            if (!await db.Settings.AnyAsync(s => s.Key == key, ct))
+            {
+                db.Settings.Add(Setting.Seed(key, value, "Kitchen", description));
+            }
+        }
+
         await db.SaveChangesAsync(ct);
     }
 }

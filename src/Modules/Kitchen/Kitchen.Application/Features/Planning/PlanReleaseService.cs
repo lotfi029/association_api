@@ -24,6 +24,9 @@ internal static class PurchaseSources
 {
     public const string KitchenMealCheck = "KitchenMealCheck";
     public const string KitchenPlanRelease = "KitchenPlanRelease";
+
+    /// <summary>KX (FR-017.8): an approved extra's purchase part - Inventory's <c>PurchaseOrderSource.KitchenExtra</c>.</summary>
+    public const string KitchenExtra = "KitchenExtra";
 }
 
 /// <summary>What a release did: the target orders, the Initial request (reused or new), the purchase order
@@ -135,7 +138,7 @@ internal sealed class PlanReleaseService(
             if (missing.Count > 0)
             {
                 // Resolve the store before anything is written, so a StoreRequired 400 leaves nothing behind.
-                Result<Guid> resolved = await ResolveStoreAsync(plan.KitchenId, storeWarehouseId, ct);
+                Result<Guid> resolved = await KitchenPurchaseStore.ResolveAsync(stores, warehouses, plan.KitchenId, storeWarehouseId, ct);
                 if (resolved.IsFailure)
                 {
                     return Result.Failure<ReleaseOutcome>(resolved.Error);
@@ -230,7 +233,8 @@ internal sealed class PlanReleaseService(
         List<ProductionOrderLine> lines = [.. newLines];
         if (existingIds.Length > 0)
         {
-            lines.AddRange(await db.ProductionOrderLines.Where(l => existingIds.Contains(l.OrderId)).ToListAsync(ct));
+            // KX (X-D15): an adopted order's extra lines are not part of the plan's purchase.
+            lines.AddRange(await db.ProductionOrderLines.Where(l => existingIds.Contains(l.OrderId) && !l.IsExtra).ToListAsync(ct));
         }
 
         List<ProductionOrder> ordered = [.. targets.OrderBy(o => o.Number, StringComparer.Ordinal)];
@@ -259,11 +263,15 @@ internal sealed class PlanReleaseService(
             [.. missing.Select(l => new KitchenPurchaseRequestedLine(l.ProductId, l.Missing))]));
         return purchaseOrderId;
     }
+}
 
-    /// <summary>P13: the chosen store must be one of the kitchen's active stores; with none chosen, the
-    /// kitchen's only store. Legacy mode (the kitchen has no store): the PO warehouse must be given and be
-    /// an active main warehouse. Otherwise <c>Production.StoreRequired</c> (400).</summary>
-    private async Task<Result<Guid>> ResolveStoreAsync(Guid kitchenId, Guid? storeWarehouseId, CancellationToken ct)
+/// <summary>P13 (KS-A2), shared by the release and KX's extra purchases: the chosen store must be one of the kitchen's
+/// active stores; with none chosen, the kitchen's only store. Legacy mode (the kitchen has no store): the PO warehouse must
+/// be given and be an active main warehouse. Otherwise <c>Production.StoreRequired</c> (400).</summary>
+internal static class KitchenPurchaseStore
+{
+    public static async Task<Result<Guid>> ResolveAsync(
+        IKitchenStoreStockReader stores, IWarehouseDirectory warehouses, Guid kitchenId, Guid? storeWarehouseId, CancellationToken ct)
     {
         IReadOnlyList<KitchenStoreRef> kitchenStores = await stores.GetStoresAsync(kitchenId, ct);
         if (kitchenStores.Count > 0)

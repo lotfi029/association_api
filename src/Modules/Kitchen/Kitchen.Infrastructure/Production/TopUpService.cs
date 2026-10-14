@@ -28,7 +28,8 @@ internal static class TopUpService
     public static async Task<Dictionary<Guid, decimal>> StillNeededAsync(
         KitchenDbContext db, Guid kitchenId, IReadOnlyCollection<Guid> orderIds, DateOnly today, CancellationToken ct)
     {
-        List<ProductionOrderLine> lines = await db.ProductionOrderLines.Where(l => orderIds.Contains(l.OrderId)).ToListAsync(ct);
+        // KX (X-D15): extra lines have their own Extra request / purchase order - never topped up again here.
+        List<ProductionOrderLine> lines = await db.ProductionOrderLines.Where(l => orderIds.Contains(l.OrderId) && !l.IsExtra).ToListAsync(ct);
         var need = lines.GroupBy(l => l.ProductId).ToDictionary(g => g.Key, g => g.Sum(l => l.ActualQty));
         Guid[] productIds = [.. need.Keys];
 
@@ -53,6 +54,7 @@ internal static class TopUpService
             .Where(l => orderIds.Contains(l.ProductionOrderId) && l.IsActive)
             .Join(db.MaterialRequests, l => l.MaterialRequestId, r => r.Id, (l, r) => r)
             .Where(r => r.Status == MaterialRequestStatus.Draft || r.Status == MaterialRequestStatus.Submitted || r.Status == MaterialRequestStatus.PartiallyIssued)
+            .Where(r => r.Purpose != MaterialRequestPurpose.Extra) // KX (X-D15): an extra's request covers the extra, not the recipe
             .Select(r => r.Id)
             .Distinct();
         var unissued = (await db.MaterialRequestLines

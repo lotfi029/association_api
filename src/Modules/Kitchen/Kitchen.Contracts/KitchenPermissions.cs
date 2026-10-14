@@ -3,8 +3,8 @@ namespace Kitchen.Contracts;
 /// <summary>
 /// Permission constants the Kitchen module owns, referenced by symbol - never as a bare string
 /// (matching every other module's own convention). Plan §4's own 39, plus K0 disagreement 10's
-/// <see cref="MaterialReturns"/> group (4, D-KIT-17/18's returns-in-v1 amendment) = 43 total,
-/// matched exactly by <c>KitchenPermissionSource.ExpectedCount</c>. Every non-View action is
+/// <see cref="MaterialReturns"/> group (4, D-KIT-17/18's returns-in-v1 amendment) = 43, then KS/SE/FIX-5 (49) and KX's
+/// <see cref="Extras"/> (4) = 53 total, matched exactly by <c>KitchenPermissionSource.ExpectedCount</c>. Every non-View action is
 /// <c>ImpliedBy</c> its own entity's <c>View</c>; <see cref="Kitchens.OperateAll"/> is
 /// <c>ImpliedBy</c> <see cref="Kitchens.ViewAll"/>, itself <c>ImpliedBy</c>
 /// <see cref="Kitchens.View"/> - the identical two-level chain Inventory's own
@@ -145,6 +145,17 @@ public static class KitchenPermissions
     {
         public const string View = "Kitchen.Costing.View";
         public const string Manage = "Kitchen.Costing.Manage";
+    }
+
+    /// <summary>KX (FR-017, plan §3.8): extra materials on a production order. <c>Create</c>/<c>Cancel</c> = the kitchen
+    /// manager (X-D1); <c>Approve</c> (dangerous) = above the limit, organisation-wide (X-D16/C1) - FinanceManager and Admin;
+    /// <c>View</c> = everyone working with extras, including the Cook. Every action is implied by <c>View</c>.</summary>
+    public static class Extras
+    {
+        public const string View = "Kitchen.Extras.View";
+        public const string Create = "Kitchen.Extras.Create";
+        public const string Approve = "Kitchen.Extras.Approve";
+        public const string Cancel = "Kitchen.Extras.Cancel";
     }
 
 }

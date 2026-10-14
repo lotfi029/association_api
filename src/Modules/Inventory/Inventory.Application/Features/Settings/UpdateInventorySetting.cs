@@ -71,6 +71,13 @@ internal sealed class UpdateInventorySettingHandler(InventoryDbContext db, ICurr
             SettingKeys.KitchenStoreManagedFrom => EnumInput.TryParseDefined(command.Value, out KitchenStoreManagedFrom managedFrom)
                 ? (Result.Success(), managedFrom.ToString())
                 : (Result.Failure(SettingErrors.InvalidValue), null),
+            // KX (C11): the extra-material limits - a decimal ≥ 0, and a percentage 0..100.
+            SettingKeys.KitchenExtraApprovalLimit => decimal.TryParse(command.Value, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal limit) && limit >= 0
+                ? (Result.Success(), limit.ToString(CultureInfo.InvariantCulture))
+                : (Result.Failure(SettingErrors.InvalidValue), null),
+            SettingKeys.KitchenExtraApprovalPercent => decimal.TryParse(command.Value, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal percent) && percent is >= 0 and <= 100
+                ? (Result.Success(), percent.ToString(CultureInfo.InvariantCulture))
+                : (Result.Failure(SettingErrors.InvalidValue), null),
             SettingKeys.DefaultWarehouseId => command.Value == "(none)"
                 ? (Result.Success(), "(none)")
                 : Guid.TryParse(command.Value, out Guid warehouseId)

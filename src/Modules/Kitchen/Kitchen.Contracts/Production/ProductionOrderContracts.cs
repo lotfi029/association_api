@@ -2,7 +2,10 @@ using BuildingBlocks.Messaging;
 
 namespace Kitchen.Contracts.Production;
 
-public sealed record ProductionOrderLineDetail(Guid Id, Guid ProductId, decimal PlannedQty, decimal ActualQty);
+/// <summary>KX (FR-017.9): <see cref="IsExtra"/>/<see cref="ExtraId"/>/<see cref="ChargeToOverhead"/> appended - an approved
+/// extra's own line («إضافي»), never from the recipe.</summary>
+public sealed record ProductionOrderLineDetail(
+    Guid Id, Guid ProductId, decimal PlannedQty, decimal ActualQty, bool IsExtra = false, Guid? ExtraId = null, bool ChargeToOverhead = false);
 
 /// <summary>SE-A2 (F2): one material request an order is linked to. <see cref="Purpose"/> is Manual | Initial |
 /// TopUp | ReRequest; <see cref="IsActive"/> is false for a link superseded by a re-request.</summary>

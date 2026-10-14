@@ -30,6 +30,10 @@ internal static class KitchenSystemNotes
     /// <summary><c>TopUpService</c>: <c>top-up {request number}</c>.</summary>
     private const string TopUpPrefix = "top-up ";
 
+    /// <summary>KX (X-D12): <c>ProductionOrder.ReopenForExtra</c> - <c>extra {KXR_ number}</c> when an approved extra moves a
+    /// Ready order back to AwaitingMaterials.</summary>
+    public const string ExtraPrefix = "extra ";
+
     /// <summary>Every fixed note, with where it is written.</summary>
     private static readonly FrozenDictionary<string, string> Notes = new Dictionary<string, string>(StringComparer.Ordinal)
     {
@@ -55,6 +59,11 @@ internal static class KitchenSystemNotes
         if (Notes.TryGetValue(note, out string? arabic))
         {
             return arabic;
+        }
+
+        if (note.StartsWith(ExtraPrefix, StringComparison.Ordinal))
+        {
+            return $"مادة إضافية {note[ExtraPrefix.Length..]}";
         }
 
         return note.StartsWith(TopUpPrefix, StringComparison.Ordinal) ? $"طلب استكمال {note[TopUpPrefix.Length..]}" : note;

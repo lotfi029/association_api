@@ -97,6 +97,13 @@ internal static class KitchenScopeExtensions
             : query.Where(t => db.MealBatches.Any(b => b.Id == t.MealBatchId && kitchenContext.StaffedKitchenIds.Contains(b.KitchenId)));
 #pragma warning restore AMS0002
 
+    /// <summary>KX: extra materials are kitchen-scoped like every kitchen document (the kitchen side). An approver's reads
+    /// go through <see cref="KitchenApprovalScope.ApplyKitchenApprovalScope"/> instead (C1).</summary>
+    public static IQueryable<ProductionExtra> ApplyKitchenScope(this IQueryable<ProductionExtra> query, IKitchenContext kitchenContext) =>
+        kitchenContext.HasAllKitchens
+            ? query
+            : query.Where(e => kitchenContext.StaffedKitchenIds.Contains(e.KitchenId));
+
     /// <summary>SE-A1: seasons are kitchen-scoped like every kitchen document.</summary>
     public static IQueryable<Season> ApplyKitchenScope(this IQueryable<Season> query, IKitchenContext kitchenContext) =>
         kitchenContext.HasAllKitchens

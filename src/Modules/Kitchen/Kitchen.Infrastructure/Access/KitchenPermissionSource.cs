@@ -4,13 +4,13 @@ using Kitchen.Contracts;
 namespace Kitchen.Infrastructure.Access;
 
 /// <summary>Declares every permission the Kitchen module owns - plan §4 plus K0 disagreement 10's
-/// <c>MaterialReturns</c> group (D-KIT-17/18) = 43. <c>Module: "Kitchen"</c> throughout. Every
+/// <c>MaterialReturns</c> group (D-KIT-17/18) = 43; with KS/SE/FIX-5 49, and KX's <c>Extras</c> (4) 53. <c>Module: "Kitchen"</c> throughout. Every
 /// non-View action is <c>ImpliedBy</c> its own entity's <c>View</c>, no exceptions - matching
 /// Inventory's own FR-PER-INV-001 rule, applied here as this module's own convention since there
 /// is no WBF source to cite.</summary>
 internal sealed class KitchenPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 49;
+    public int ExpectedCount => 53;
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -30,6 +30,7 @@ internal sealed class KitchenPermissionSource : IPermissionSource
         .. DeclareStore(),
         .. DeclareSeasons(),
         .. DeclareCosting(),
+        .. DeclareExtras(),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareKitchens() =>
@@ -144,6 +145,15 @@ internal sealed class KitchenPermissionSource : IPermissionSource
         // FIX-5: the donation-quote pair is removed; Costing now means "the cost of one meal in a batch".
         Def(KitchenPermissions.Costing.View, "Costing", "View", "عرض تكلفة الوجبات", "View meal cost"),
         Def(KitchenPermissions.Costing.Manage, "Costing", "Manage", "تعديل تكلفة الدفعة", "Edit batch money", impliedBy: KitchenPermissions.Costing.View),
+    ];
+
+    private static IReadOnlyList<PermissionDefinition> DeclareExtras() =>
+    [
+        Def(KitchenPermissions.Extras.View, "Extras", "View", "عرض المواد الإضافية", "View extra materials"),
+        Def(KitchenPermissions.Extras.Create, "Extras", "Create", "طلب مادة إضافية", "Request extra materials", impliedBy: KitchenPermissions.Extras.View),
+        Def(KitchenPermissions.Extras.Approve, "Extras", "Approve", "اعتماد المواد الإضافية فوق الحد", "Approve extra materials above the limit",
+            isDangerous: true, impliedBy: KitchenPermissions.Extras.View),
+        Def(KitchenPermissions.Extras.Cancel, "Extras", "Cancel", "إلغاء أو تخفيض مادة إضافية", "Cancel or reduce extra materials", impliedBy: KitchenPermissions.Extras.View),
     ];
 
     private static PermissionDefinition Def(

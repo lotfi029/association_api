@@ -2,7 +2,6 @@ using BuildingBlocks;
 using Kitchen.Domain.Meals;
 using Kitchen.Domain.Planning;
 using Kitchen.Domain.Production;
-using Kitchen.Domain.Requests;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -54,7 +53,10 @@ internal sealed class ProductionExtraConfiguration : IEntityTypeConfiguration<Pr
         builder.HasIndex(e => e.PlanId);
         builder.HasOne<Meal>().WithMany().HasForeignKey(e => e.MealId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(e => new { e.MealId, e.ProductId });
-        builder.HasOne<MaterialRequest>().WithMany().HasForeignKey(e => e.MaterialRequestId).OnDelete(DeleteBehavior.Restrict);
+        // KX-A2: MaterialRequestId is a POINTER to the extra's live request, not a foreign key - the request already points
+        // back with MaterialRequests.SourceExtraId (C3), and two FKs between the same new rows made EF refuse to order the
+        // inserts (a circular dependency). The index stays.
+        builder.HasIndex(e => e.MaterialRequestId);
         builder.HasIndex(e => e.KitchenId);
         builder.HasIndex(e => e.Status);
         builder.HasIndex(e => e.PurchaseOrderId);

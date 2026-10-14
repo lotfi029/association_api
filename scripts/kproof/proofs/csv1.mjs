@@ -40,6 +40,8 @@ const R1_SECTIONS = ['quantities', 'ingredients', 'cost', 'money', 'timeline', '
 export const SYSTEM_LATIN = new RegExp([
   'created', 'materials in', 'migrated', '\\(none\\)', 'released', 'purchase requested', 'request rejected', 're-requested',
   'purchase order cancelled', 'nothing to request', 'top-up',
+  // KX (X-D12): ProductionOrder.ReopenForExtra writes `extra KXR_…`.
+  'extra KXR_',
 ].join('|'));
 /** The web's `arabicNote` test: a note with no Arabic letter is hidden there - here it is a missed literal. */
 const ARABIC = /[؀-ۿ]/;
@@ -268,7 +270,7 @@ export default async function csv1(f) {
 
   await s.proof(7, '(b) R-1: every stored note kind (psql), one order each, through the R1 JSON (admin); a lone SE-A2 `migrated` row reads «منقول من النظام السابق» and stays timelineIncomplete', async () => {
     const kinds = sql(`select k, (array_agg("OrderId"::text order by "AtUtc" desc))[1] from (
-        select case when "Note" like 'top-up %' then 'top-up …' else "Note" end k, "OrderId", "AtUtc"
+        select case when "Note" like 'top-up %' then 'top-up …' when "Note" like 'extra %' then 'extra …' else "Note" end k, "OrderId", "AtUtc"
         from kit."ProductionOrderStatusHistory" where "Note" is not null) x group by k order by k`)
       .split('\n').filter(Boolean).map((l) => l.split(' | '));
     log(`  ${kinds.length} stored note kinds: ${kinds.map(([k]) => k).join(', ')}`);
