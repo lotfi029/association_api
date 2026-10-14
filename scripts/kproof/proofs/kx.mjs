@@ -375,6 +375,100 @@ export default async function kx(f) {
     eq(requested, '2.000', 'RequestedQty 2'); eq(after - before, 3, 'reservation down by 3');
   });
 
+
+  // ---------------- KX-A4: production, cost, cancellation, close ----------------
+  await s.proof(22, 'FR-017.11: a pending extra blocks Produce → 409 Production.ExtrasPending naming its KXR_ number; rejected → Produce passes', async () => {
+    const { order } = await readyOrder('محجوز A4');
+    const pending = await create(km, order, ctx.ghee, 2);
+    eq(extraStatus(pending.id), EXTRA.PendingApproval, 'pending');
+    const a = await attempt('PUT', `/api/production-orders/${order}/produce`, km);
+    log(`kx 22: ${a.status} ${a.code} «${a.data?.detail}»`);
+    eq(a.status, 409, 'blocked'); eq(a.code, 'Production.ExtrasPending', 'code');
+    ok(String(a.data?.detail).includes(pending.number), 'the detail names the extra');
+    ok(String(a.data?.detail).includes('بانتظار الاعتماد'), 'the detail is Arabic (no Accept-Language)');
+    await api('PUT', `/api/kitchen/extras/${pending.id}/reject`, fm, { note: 'لا حاجة' }, [204]);
+    await f.produce(order);
+    eq(f.status(order), ORDER.Produced, 'produced');
+  });
+
+  await s.proof(23, 'C4/R9: an order with a charged extra (1 spice @ 40) and an overhead extra (2 lemons @ 5, Packaging) → TotalCost 100 + 40 = 140, OverheadCost 10 outside it, MealBatch.UnitCost 140 ÷ 10 = 14; meal-cost = R1 = the season report delta', async () => {
+    const season = f.ids.season;
+    const seasonSummary = async () => (await api('GET', `/api/kitchen/reports/season/${season}`, km)).summary;
+    const { order } = await readyOrder('تكلفة A4');
+    await f.storeReceipt([[ctx.spice, 2, 40], [ctx.lemon, 4, 5]]);
+    const charged = await create(km, order, ctx.spice, 1);
+    if (extraStatus(charged.id) === EXTRA.PendingApproval) await api('PUT', `/api/kitchen/extras/${charged.id}/approve`, fm, {});
+    const overhead = await create(km, order, ctx.lemon, 2, { reasonCategory: 'Packaging' });
+    if (extraStatus(overhead.id) === EXTRA.PendingApproval) await api('PUT', `/api/kitchen/extras/${overhead.id}/approve`, fm, {});
+    eq(sql1(`select "Charge" from kit."ProductionExtras" where "Id"='${overhead.id}'`), '2', 'Packaging defaults to kitchen overhead (X-D6)');
+    for (const id of [charged.id, overhead.id]) await f.issueAndReceive(extraRow(id)[4]);
+    await f.waitStatus(order, ORDER.Ready, 'Ready with both extras in the kitchen');
+    const before = await seasonSummary();
+    await f.produce(order);
+    const after = await seasonSummary();
+    const o = sql1(`select "TotalCost"||' | '||"ExtrasChargedCost"||' | '||"OverheadCost"||' | '||"EstimatedFullCost" from kit."ProductionOrders" where "Id"='${order}'`);
+    const unit = sql1(`select "UnitCost" from kit."MealBatches" where "ProductionOrderId"='${order}'`);
+    const cons = sql(`select "ProductId"='${ctx.lemon}' as lemon, "Quantity", "UnitValue", "ChargeToOverhead" from kit."ProductionConsumption" where "OrderId"='${order}' order by 1, 2`);
+    log(`kx 23: order ${o}; MealBatch.UnitCost ${unit}; consumption ${cons.replace(/\n/g, ' // ')}`);
+    eq(o, '140.0000 | 40.0000 | 10.0000 | 140.0000', 'TotalCost 140, charged 40, overhead 10, full 140');
+    eq(Number(unit), 14, 'UnitCost 140 ÷ 10');
+    ok(cons.includes('t | 2.000 | 5.0000 | t'), 'the lemons consumed, flagged overhead');
+    const mc = await api('GET', `/api/production-orders/${order}/meal-cost`, km);
+    const r1 = await api('GET', `/api/kitchen/reports/production/${order}`, km);
+    log(`kx 23 meal-cost: batch ${mc.batchMoney}, computed ${mc.computedBatchMoney}, per meal ${mc.moneyPerMeal}, recipe ${mc.recipeMaterialsCost}, charged ${mc.extrasChargedCost}, overhead ${mc.extrasOverheadCost}, lines ${mc.lines.map((l) => `${l.batchQuantity}@${l.unitValue}`).join(',')}`);
+    log(`kx 23 R1: full ${r1.cost.estimatedFullCost}, valued ${r1.cost.valuedCost}, recipe ${r1.cost.recipeMaterialsCost}, charged ${r1.cost.extrasChargedCost}, overhead ${r1.cost.extrasOverheadCost}; R1.mealCost.batchMoney ${r1.mealCost.batchMoney}`);
+    log(`kx 23 season: actualCost ${before.actualCost} → ${after.actualCost}, estimatedFullCost ${before.estimatedFullCost} → ${after.estimatedFullCost}`);
+    eq(mc.computedBatchMoney, 140, 'meal-cost batch money'); eq(mc.moneyPerMeal, 14, 'per meal (overhead excluded)');
+    eq(mc.recipeMaterialsCost, 100, 'recipe'); eq(mc.extrasChargedCost, 40, 'charged'); eq(mc.extrasOverheadCost, 10, 'overhead');
+    ok(!mc.lines.some((l) => l.productId === ctx.lemon), 'the overhead lemons are not a meal-cost line');
+    eq(r1.cost.estimatedFullCost, 140, 'R1 full'); eq(r1.cost.recipeMaterialsCost, 100, 'R1 recipe'); eq(r1.cost.extrasChargedCost, 40, 'R1 charged');
+    eq(r1.cost.extrasOverheadCost, 10, 'R1 overhead'); eq(r1.mealCost.batchMoney, 140, 'R1 meal cost');
+    eq(Math.round((after.actualCost - before.actualCost) * 100) / 100, 140, 'season actual cost moved by the order\'s 140');
+    eq(Math.round((after.estimatedFullCost - before.estimatedFullCost) * 100) / 100, 140, 'season full cost moved by 140, not 150');
+    ctx.costOrder = order;
+  });
+
+  await s.proof(24, 'Redaction: the Cook gets 403 on meal-cost and sees the extras without their value', async () => {
+    eq((await attempt('GET', `/api/production-orders/${ctx.costOrder}/meal-cost`, cook)).status, 403, 'cook meal-cost');
+    const list = await api('GET', `/api/kitchen/extras?productionOrderId=${ctx.costOrder}&status=all`, cook);
+    log(`kx 24: cook sees ${list.length} extras, estimatedValue ${list.map((e) => e.estimatedValue).join(',')}`);
+    ok(list.length === 2 && list.every((e) => e.estimatedValue === null), 'values hidden');
+    const kmList = await api('GET', `/api/kitchen/extras?productionOrderId=${ctx.costOrder}&status=all`, km);
+    ok(kmList.every((e) => e.estimatedValue !== null), 'the KitchenManager sees them');
+  });
+
+  await s.proof(25, 'Cancel an order → its pending and approved extras Cancelled (system), the approved one\'s Submitted request Cancelled', async () => {
+    const { order } = await readyOrder('إلغاء A4');
+    await f.storeReceipt([[ctx.lemon, 2, 5]]);
+    const approved = await create(km, order, ctx.lemon, 1, { reasonCategory: 'Packaging' });
+    if (extraStatus(approved.id) === EXTRA.PendingApproval) await api('PUT', `/api/kitchen/extras/${approved.id}/approve`, fm, {});
+    const pending = await create(km, order, ctx.ghee, 2);
+    const req = extraRow(approved.id)[4];
+    await api('PUT', `/api/production-orders/${order}/cancel`, km, undefined, [204]);
+    const rows = sql(`select "Number"||' '||"Status"||' '||coalesce((select "Note" from kit."ProductionExtraStatusHistory" h where h."ExtraId"=e."Id" order by "AtUtc" desc limit 1),'')||' '||coalesce((select coalesce("EmployeeId"::text,'system') from kit."ProductionExtraStatusHistory" h where h."ExtraId"=e."Id" order by "AtUtc" desc limit 1),'')
+      from kit."ProductionExtras" e where "ProductionOrderId"='${order}' order by "Number"`);
+    log(`kx 25: ${rows.replace(/\n/g, ' // ')}; request ${sql1(`select "Status" from kit."MaterialRequests" where "Id"='${req}'`)}`);
+    eq(extraStatus(approved.id), EXTRA.Cancelled, 'approved → cancelled'); eq(extraStatus(pending.id), EXTRA.Cancelled, 'pending → cancelled');
+    eq(sql1(`select "Status" from kit."MaterialRequests" where "Id"='${req}'`), String(REQ.Cancelled), 'its request cancelled');
+    ok(rows.split('\n').every((r) => r.includes('أُلغي أمر الإنتاج system')), 'system rows with the note');
+  });
+
+  await s.proof(26, 'Close: a plan with a pending extra → 409 Extra.PendingOnPlan; the season close-check lists it (PendingExtra) and an extra\'s open PO (OpenPurchaseOrder, C8)', async () => {
+    const pending = await create(km, ctx.orderB, ctx.ghee, 2);
+    const a = await attempt('PUT', `/api/production-plans/${ctx.plan}/close`, km);
+    eq(a.status, 409, 'plan close'); eq(a.code, 'Extra.PendingOnPlan', 'code');
+    const check = await api('GET', `/api/kitchen/seasons/${f.ids.season}/close-check`, km);
+    const blockers = check.blockers ?? check;
+    const kinds = blockers.filter((b) => b.kind === 'PendingExtra' || (b.kind === 'OpenPurchaseOrder' && b.documentId === ctx.gheePo));
+    log(`kx 26: ${kinds.map((b) => `${b.kind}/${b.action} ${b.number}`).join(' // ')}`);
+    ok(blockers.some((b) => b.kind === 'PendingExtra' && b.documentId === pending.id), 'the pending extra is a blocker');
+    const openExtraPo = sql1(`select e."PurchaseOrderId" from kit."ProductionExtras" e join inv."PurchaseOrders" p on p."Id"=e."PurchaseOrderId"
+      where e."KitchenId"='${f.ids.kitchen}' and p."Status" in (1,2,3) limit 1`);
+    ok(openExtraPo, 'an extra with an open purchase order exists in this run');
+    ok(blockers.some((b) => b.kind === 'OpenPurchaseOrder' && b.documentId === openExtraPo), 'the extra\'s open PO is listed (C8)');
+    await api('PUT', `/api/kitchen/extras/${pending.id}/reject`, fm, { note: 'تنظيف' }, [204]);
+  });
+
   ctx.fm = fm;
   f.kx = ctx; // the later KX sessions continue from here
   return s.results;

@@ -4123,3 +4123,15 @@ Runbook `docs/DEPLOY-HOSTINGER.md`; plan `docs/DEPLOY-HOSTINGER-PLAN.md`; full p
 - Format check: `dotnet format Ams.Modular.slnx --verify-no-changes` (Linux cloud: `bash scripts/format-check.sh`, on a CRLF copy)
 - Resx coverage: `node scripts/kproof/check-resx.mjs`
 - Database: `docker compose up -d`
+
+### KX corrections (FR-017 extra materials), made while building it
+
+Run on `kitchen-extras` from master @ `1a642bd`. The specification is `docs/KITCHEN-EXTRAS-PLAN.md`; the corrections that take precedence are `docs/KITCHEN-EXTRAS-PLAN-REVIEW.md` (C1–C12) and `docs/KITCHEN-EXTRAS-EXEC-PLAN-REVIEW.md` (R1–R9). Full proofs are in PROGRESS `## KX-A0` … `## KX-A6`.
+
+- **TotalCost = recipe + charged extras; overhead is outside it; BatchMoney is unchanged** (R9 as decided at KX-A4; C4/X-D19).
+  - Produce writes `ProductionOrder.TotalCost`, `ValuedQty`, `UnvaluedQty`, `EstimatedUnvaluedValue` and `EstimatedFullCost` from the non-overhead consumption only, so `MealBatch.UnitCost = TotalCost ÷ ProducedQty`.
+  - `ExtrasChargedCost` (inside `TotalCost`) and `OverheadCost` (outside it, reported only) are frozen at produce, valued like `EstimatedFullCost` (actual, else the frozen estimate).
+  - Both are null on an order with no extra line (R4: read as 0, never backfilled).
+  - `BatchMoneyOverride` keeps its FIX-5 meaning: it never changes `TotalCost` or `UnitCost`.
+- **The meal-cost split fields are omitted when null.** `MealCost.RecipeMaterialsCost/ExtrasChargedCost/ExtrasOverheadCost` and `ProductionReportCost`'s three are `[JsonIgnore(WhenWritingNull)]`, and null on an order with no extras, so R1 for an older order stays byte-identical (proved with `scripts/kproof/kx-r1-capture.mjs --compare`).
+  - **A new money field on these contracts follows the same rule, or older reports change.**

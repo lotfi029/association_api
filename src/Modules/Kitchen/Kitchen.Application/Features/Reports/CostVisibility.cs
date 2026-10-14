@@ -37,6 +37,9 @@ internal sealed record CostVisibility(bool Money)
                 EstimatedFullCost = null,
                 CostPerServingActual = null,
                 CostPerServingFull = null,
+                RecipeMaterialsCost = null, // KX (C4): the extras split is money too
+                ExtrasChargedCost = null,
+                ExtrasOverheadCost = null,
             },
             Money = r.Money with
             {

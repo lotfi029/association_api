@@ -44,6 +44,19 @@ internal static class ProductionErrors
     /// <summary>K7 exit criterion: names the products that came up short, all-or-nothing - no
     /// consumption or ledger row is written for ANY line when even one line is insufficient.
     /// RV6 (INV-F12): an Error.Args template with a resx entry.
+    /// <summary>KX: the same error, each short line named as text - an extra line carries its <c>KXR_</c> number
+    /// (<c>{productId} (KXR_000001)</c>) so the cook sees which shortage comes from an extra.</summary>
+    public static Error InsufficientStockNamed(IReadOnlyList<string> lines) => Error.Conflict(
+        "Production.InsufficientStock", "Insufficient stock for product(s): {0}.")
+        with
+    { Args = [string.Join(", ", lines)] };
+
+    /// <summary>KX (FR-017.11, plan §3.5a): the order has extras still pending approval - their numbers in Args.</summary>
+    public static Error ExtrasPending(IReadOnlyList<string> numbers) => Error.Conflict(
+        "Production.ExtrasPending", "The order has extra materials still pending approval: {0}.")
+        with
+    { Args = [string.Join("، ", numbers)] };
+
     public static Error InsufficientStock(IReadOnlyList<Guid> productIds) => Error.Conflict(
         "Production.InsufficientStock", "Insufficient stock for product(s): {0}.")
         with

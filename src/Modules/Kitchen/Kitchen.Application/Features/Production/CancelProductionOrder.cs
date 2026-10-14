@@ -4,10 +4,12 @@ using FluentValidation;
 using Inventory.Contracts;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Production;
+using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
 using Kitchen.Domain.Production;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Extras;
 using Kitchen.Infrastructure.Production;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -51,6 +53,29 @@ internal sealed class CancelProductionOrderHandler(
         // FIX-6 (n2, W2): the readiness lock is this handler's first write, so it and Produce always take it in the same order.
         await KitchenReadinessLock.AcquireAsync(db, order.KitchenId, ct);
         order.Cancel();
+
+        // KX (plan §3.5, R2): the order's open extras go with it - a system cancellation with a note, together with their
+        // requests that have nothing issued (links superseded first). Their purchase orders stay in Inventory (Kitchen has no
+        // cancel-PO event); a later receipt is recorded as «مستلم بعد الإغلاق» (C7). Each extra is locked after the readiness
+        // lock (R1).
+        Guid[] extraIds = await db.ProductionExtras.ApplyKitchenScope(kitchenContext).AsNoTracking()
+            .Where(e => e.ProductionOrderId == order.Id && (e.Status == ExtraStatus.PendingApproval || e.Status == ExtraStatus.Approved))
+            .OrderBy(e => e.Id).Select(e => e.Id).ToArrayAsync(ct);
+        foreach (Guid extraId in extraIds)
+        {
+            ProductionExtra? extra = await ExtraLock.LockAsync(db, extraId, ct);
+            if (extra is null || !extra.IsOpen)
+            {
+                continue;
+            }
+
+            if (extra.Status == ExtraStatus.Approved)
+            {
+                await ExtraDocuments.CancelOpenRequestsAsync(db, extra, ct);
+            }
+
+            extra.Cancel("أُلغي أمر الإنتاج", bySystem: true);
+        }
         await db.SaveChangesAsync(ct);
 
         await ProductionReadinessService.RefreshForKitchenAsync(db, purchaseOrders, order.KitchenId, OrganizationCalendar.Today(timeProvider), ct);

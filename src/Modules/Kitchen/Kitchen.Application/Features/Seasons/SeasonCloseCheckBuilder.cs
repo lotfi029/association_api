@@ -29,6 +29,13 @@ internal static class SeasonCloseCheckBuilder
             .OrderBy(o => o.Number).Select(o => new { o.Id, o.Number, o.Status }).ToListAsync(ct);
         blockers.AddRange(orders.Select(o => Doc("OpenProductionOrder", "Cancel", o.Id, o.Number, o.Status.ToString())));
 
+        // KX (plan §3.5): an extra pending approval blocks the close - the approver decides first. (An extra's open purchase
+        // order is already listed below under OpenPurchaseOrder: it carries the kitchen as SourceKitchenId, C8.)
+        var pendingExtras = await db.ProductionExtras.ApplyKitchenScope(kitchenContext)
+            .Where(e => e.KitchenId == kitchenId && e.Status == ExtraStatus.PendingApproval)
+            .OrderBy(e => e.Number).Select(e => new { e.Id, e.Number, e.Status }).ToListAsync(ct);
+        blockers.AddRange(pendingExtras.Select(e => Doc("PendingExtra", "ApproveOrReject", e.Id, e.Number, e.Status.ToString())));
+
         // FIX-4 (m3): since FIX-1 (D1) an Approved plan can outlive its orders; once the season (and the kitchen) closes its
         // own Close returns Kitchen.Inactive - so it must be closed first.
         var plans = await db.ProductionPlans.ApplyKitchenScope(kitchenContext)

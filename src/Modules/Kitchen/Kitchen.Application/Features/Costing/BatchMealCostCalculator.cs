@@ -84,11 +84,19 @@ internal sealed class BatchMealCostCalculator(
                 .ToListAsync(ct))
             .ToLookup(c => c.OrderId);
         Guid[] plannedIds = [.. orders.Where(o => !producedIds.Contains(o.Id)).Select(o => o.Id)];
-        ILookup<Guid, (Guid ProductId, decimal Qty)> plannedLines = (await db.ProductionOrderLines.AsNoTracking()
-                .Where(l => plannedIds.Contains(l.OrderId))
-                .Select(l => new { l.OrderId, l.ProductId, l.ActualQty })
-                .ToListAsync(ct))
+        // KX (C4): an overhead extra's line is valued apart - never in the batch money; a charged extra is, and is split out.
+        var plannedRows = await db.ProductionOrderLines.AsNoTracking()
+            .Where(l => plannedIds.Contains(l.OrderId))
+            .Select(l => new { l.OrderId, l.ProductId, l.ActualQty, l.IsExtra, l.ChargeToOverhead })
+            .ToListAsync(ct);
+        ILookup<Guid, (Guid ProductId, decimal Qty)> plannedLines = plannedRows.Where(l => !l.ChargeToOverhead)
             .ToLookup(l => l.OrderId, l => (l.ProductId, l.ActualQty));
+        ILookup<Guid, (Guid ProductId, decimal Qty)> plannedCharged = plannedRows.Where(l => l.IsExtra && !l.ChargeToOverhead)
+            .ToLookup(l => l.OrderId, l => (l.ProductId, l.ActualQty));
+        ILookup<Guid, (Guid ProductId, decimal Qty)> plannedOverhead = plannedRows.Where(l => l.ChargeToOverhead)
+            .ToLookup(l => l.OrderId, l => (l.ProductId, l.ActualQty));
+        HashSet<Guid> withExtras = [.. await db.ProductionOrderLines.AsNoTracking()
+            .Where(l => ids.Contains(l.OrderId) && l.IsExtra).Select(l => l.OrderId).Distinct().ToListAsync(ct)];
 
         // FIX-4 (M2) cut-off for the planned orders: max(today, plan date), today for a manual order.
         DateOnly today = OrganizationCalendar.Today(timeProvider);
@@ -105,7 +113,7 @@ internal sealed class BatchMealCostCalculator(
         Dictionary<(Guid KitchenId, DateOnly AsOf), IReadOnlyDictionary<Guid, IngredientUnitValue>> valuesByKey = [];
         foreach (IGrouping<(Guid KitchenId, DateOnly AsOf), ProductionOrder> group in orders.Where(o => plannedIds.Contains(o.Id)).GroupBy(o => (o.KitchenId, AsOf: AsOf(o))))
         {
-            Guid[] groupProducts = [.. group.SelectMany(o => plannedLines[o.Id].Select(l => l.ProductId)).Distinct()];
+            Guid[] groupProducts = [.. group.SelectMany(o => plannedLines[o.Id].Concat(plannedOverhead[o.Id]).Select(l => l.ProductId)).Distinct()];
             valuesByKey[group.Key] = await values.GetUnitValuesAsync(group.Key.KitchenId, groupProducts, group.Key.AsOf, ct);
         }
 
@@ -139,8 +147,28 @@ internal sealed class BatchMealCostCalculator(
             }
 
             List<(Guid ProductId, decimal Qty, decimal Money, decimal? UnitValue, string Source)> raw = produced
-                ? ProducedLines(consumption[order.Id], order.UnpricedCount is null, liveEstimates)
+                ? ProducedLines(consumption[order.Id].Where(c => !c.ChargeToOverhead), order.UnpricedCount is null, liveEstimates)
                 : PlannedLines(plannedLines[order.Id], valuesByKey[(order.KitchenId, AsOf(order))]);
+
+            // KX (C4/X-D19, R4): the split, only on an order with extras (null otherwise - an older order reads as before).
+            // Produced: the charged and overhead money frozen at produce (null read as 0); planned: valued now, like the lines.
+            decimal? recipe = null, extrasCharged = null, overheadMoney = null;
+            if (withExtras.Contains(order.Id))
+            {
+                if (produced)
+                {
+                    extrasCharged = order.ExtrasChargedCost ?? 0;
+                    overheadMoney = order.OverheadCost ?? 0;
+                }
+                else
+                {
+                    IReadOnlyDictionary<Guid, IngredientUnitValue> unitValues = valuesByKey[(order.KitchenId, AsOf(order))];
+                    extrasCharged = PlannedLines(plannedCharged[order.Id], unitValues).Sum(l => l.Money);
+                    overheadMoney = PlannedLines(plannedOverhead[order.Id], unitValues).Sum(l => l.Money);
+                }
+
+                recipe = raw.Sum(l => l.Money) - extrasCharged;
+            }
 
             decimal computed = raw.Sum(l => l.Money);
             decimal used = order.BatchMoneyOverride ?? computed;
@@ -165,7 +193,9 @@ internal sealed class BatchMealCostCalculator(
                 order.Id, order.Number, meals.GetValueOrDefault(order.MealId)?.NameAr ?? string.Empty, order.Status.ToString(),
                 produced ? Produced : Planned, estimatesLive, servings, lines, Math.Round(computed, 2), overrideBlock, setBeforeProduce,
                 Math.Round(used, 2), Math.Round(used / servings, 2), Math.Round(computed / servings, 2),
-                lines.Count(l => l.ValueSource == IngredientValueSources.None), order.Servings);
+                lines.Count(l => l.ValueSource == IngredientValueSources.None), order.Servings,
+                recipe is { } r ? Math.Round(r, 2) : null, extrasCharged is { } x ? Math.Round(x, 2) : null,
+                overheadMoney is { } h ? Math.Round(h, 2) : null);
         }
 
         return result;

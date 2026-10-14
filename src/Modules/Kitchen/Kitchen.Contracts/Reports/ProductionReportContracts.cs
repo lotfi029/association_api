@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using BuildingBlocks.Messaging;
 using Kitchen.Contracts.Costing;
 
@@ -37,9 +38,16 @@ public sealed record ProductionReportCostLine(
 
 /// <summary>§4. <see cref="IsSnapshot"/>: the totals are the F7 values taken at produce (a produced order); otherwise
 /// they are computed now.</summary>
+/// <summary>KX (FR-017.10, C4): <see cref="RecipeMaterialsCost"/> + <see cref="ExtrasChargedCost"/> =
+/// <see cref="EstimatedFullCost"/> on an order produced with extras; <see cref="ExtrasOverheadCost"/> is outside it (and outside
+/// every line). All three are null and omitted from the JSON on an order without extras, so an older R1 reads byte for byte as
+/// before (R4).</summary>
 public sealed record ProductionReportCost(
     IReadOnlyList<ProductionReportCostLine> Lines, decimal? ValuedCost, decimal UnvaluedQty, decimal? EstimatedUnvaluedValue, decimal? EstimatedFullCost,
-    decimal? CostPerServingActual, decimal? CostPerServingFull, int NoPriceCount, bool IsSnapshot);
+    decimal? CostPerServingActual, decimal? CostPerServingFull, int NoPriceCount, bool IsSnapshot,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? RecipeMaterialsCost = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? ExtrasChargedCost = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? ExtrasOverheadCost = null);
 
 /// <summary>§5: one purchase-order line - FIX-2 (B1/B2), for THIS order's share of the line
 /// (<see cref="ShareQuantity"/> of <see cref="Quantity"/>; the whole line only when the purchase order has no share rows at

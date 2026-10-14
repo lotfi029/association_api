@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using BuildingBlocks.Messaging;
 
 namespace Kitchen.Contracts.Costing;
@@ -26,11 +27,18 @@ public sealed record MealCostOverride(decimal Amount, string Note, Guid? ById, s
 /// (<c>ceil(RequestedServings ÷ yield) × yield</c>); produced: the batch's produced quantity. <see cref="RequestedServings"/>
 /// is the order's own requested servings («طُلب 100 — يُنتج 118»). <see cref="MealCostLine.UnitValue"/> is rounded to 4 dp
 /// (a rate); null when the line's source is «بلا سعر».
+/// <para>KX (FR-017.10, C4/X-D19): an order with extras also carries the split - <see cref="RecipeMaterialsCost"/> +
+/// <see cref="ExtrasChargedCost"/> = <see cref="ComputedBatchMoney"/> (the lines, which never include an overhead extra), and
+/// <see cref="ExtrasOverheadCost"/> beside it, OUTSIDE the batch money and the per-meal figure. The three are null (and
+/// omitted from the JSON) on an order with no extra, so an order from before KX reads exactly as it did (R4).</para>
 /// </summary>
 public sealed record MealCost(
     Guid OrderId, string OrderNumber, string MealNameAr, string Status, string Basis, bool EstimatesLive, decimal Servings,
     IReadOnlyList<MealCostLine> Lines, decimal ComputedBatchMoney, MealCostOverride? Override, bool OverrideSetBeforeProduce,
-    decimal BatchMoney, decimal MoneyPerMeal, decimal ComputedMoneyPerMeal, int UnpricedLines, int RequestedServings);
+    decimal BatchMoney, decimal MoneyPerMeal, decimal ComputedMoneyPerMeal, int UnpricedLines, int RequestedServings,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? RecipeMaterialsCost = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? ExtrasChargedCost = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? ExtrasOverheadCost = null);
 
 /// <summary><c>GET /api/production-orders/{id}/meal-cost</c> - <c>Kitchen.Costing.View</c> + kitchen scope.</summary>
 public sealed record GetMealCostQuery(Guid OrderId) : IQuery<MealCost>;

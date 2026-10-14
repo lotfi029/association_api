@@ -13098,3 +13098,88 @@ check-readiness-lock: 21 handlers take the readiness lock first; 6 finance lock-
 3. **A closed-short purchase that delivered nothing to an extra with no kitchen or store part cancels the extra (system)**, instead of setting `Quantity` to 0 (which the CHECK forbids and Produce would choke on, C9).
 4. **The extra's history notes are Arabic text**, the review's own wording for them («ضمن صلاحية مدير المطبخ (≤ الحد)», «أمر الشراء أُلغي…»). The ORDER history keeps stable keys (`extra KXR_…`) mapped on read by `KitchenSystemNotes`, per the API-POLISH rule.
 5. **Reduce's minimum follows R2 literally** (issued + kitchen part). A purchased quantity that arrived but isn't issued yet is not in the minimum; its request is capped at what the extra still needs.
+
+## KX-A4 — production, cost split, cancellation, close (cloud, kitchen-extras)
+
+KRF had still not merged (`git log 1a642bd..origin/master` empty), so there was no rebase.
+
+### Stop and answer (R9)
+
+R9's `UnitCost = (RecipeMaterialsCost + ExtrasChargedCost + BatchMoney) / ProducedQty` contradicted the code:
+- `BatchMealCostCalculator.cs:145-146`: `decimal computed = raw.Sum(l => l.Money); decimal used = order.BatchMoneyOverride ?? computed;`. BatchMoney already IS the line money.
+- `ProduceProductionOrder.cs:179,211`: `MealBatch.UnitCost = TotalCost ÷ producedQty`.
+- FIX-5: the override never changes `UnitCost`.
+
+Adding BatchMoney would count every material twice. **The owner answered: no BatchMoney term.** `UnitCost = TotalCost ÷ ProducedQty`, with `TotalCost` = recipe + charged extras (valued), overhead outside, and the FIX-5 override rule unchanged. Recorded in CLAUDE.md `### KX corrections`.
+
+### What landed
+
+**Produce** (`ProduceProductionOrder.cs`):
+1. after the readiness lock: an extra still PendingApproval → 409 `Production.ExtrasPending`, numbers in Args (resx ar + en);
+2. **per-lot remainder across lines**: a RecipeIncrease extra is a second line of the same product, and the old code allocated each line against the same snapshot (double-drawing a lot). Now a `left` map is decremented after each line, the KFIX-1/F1 shape;
+3. a short extra line is named with its `KXR_` number (`InsufficientStockNamed`);
+4. overhead lines' consumption is `MarkOverhead()`;
+5. `TotalCost`, `ValuedQty`, `UnvaluedQty`, the frozen estimate and `UnpricedCount` cover the non-overhead rows only;
+6. `ExtrasChargedCost` / `OverheadCost` are set only when the order has an extra line.
+
+**Meal cost** (`BatchMealCostCalculator`): overhead lines are left out of the lines, the batch money and the per-meal figure.
+- New `MealCost.RecipeMaterialsCost/ExtrasChargedCost/ExtrasOverheadCost`, null (omitted) without extras.
+- For a produced order they come from the frozen order fields (null → 0); for a planned order they are valued now.
+
+**R1** (`ProductionReportMath.Cost`): overhead consumption is excluded from every line and total; the same three split fields; `CostVisibility` redacts them.
+
+**Extras reads:** `estimatedValue` / `estimatedUnitValue` are hidden without `Kitchen.Costing.View`.
+
+**Cancel cascade** (`CancelProductionOrder`, R2): each open extra, locked after the readiness lock (R1), is cancelled by the system («أُلغي أمر الإنتاج»), and an approved one's Draft/Submitted requests are cancelled with links superseded first. Its PO stays in Inventory (C7 records a later receipt).
+
+**Close:**
+- `CloseProductionPlan`: 409 `Extra.PendingOnPlan` for a pending extra on a live order of the plan; the extras' POs are added to `openPurchaseOrderIds` (C8).
+- `SeasonCloseCheckBuilder`: new blocker `PendingExtra` / `ApproveOrReject`. An extra's open PO was **already** listed under `OpenPurchaseOrder`: Inventory's close state includes POs with `SourceKitchenId == kitchen` (`KitchenStoreStockReader.cs:80-81`), which an extra's PO carries. Proved, not assumed.
+
+**Readiness, Ready → Awaiting** (X-D12) was landed in KX-A2/A3 and proved in kx 17.
+
+### Proofs (`kx` 22-26; quoted from `ams_kx_fresh`; `ams_kx_upgrade` and dev the same)
+```
+kx 22: 409 Production.ExtrasPending «في أمر الإنتاج مواد إضافية ما زالت بانتظار الاعتماد: KXR_000074.»   (no Accept-Language)
+      (rejected → produce 204)
+kx 23: order 140.0000 | 40.0000 | 10.0000 | 140.0000; MealBatch.UnitCost 14.0000;
+       consumption f | 1.000 | 40.0000 | f // f | 1.000 | 100.0000 | f // t | 2.000 | 5.0000 | t
+       (TotalCost | ExtrasChargedCost | OverheadCost | EstimatedFullCost; the lemons consumed and flagged overhead)
+kx 23 meal-cost: batch 140, computed 140, per meal 14, recipe 100, charged 40, overhead 10, lines 1@100,1@40
+kx 23 R1: full 140, valued 140, recipe 100, charged 40, overhead 10; R1.mealCost.batchMoney 140
+kx 23 season: actualCost 100 → 240, estimatedFullCost 100 → 240          (moved by 140, not 150)
+kx 24: cook sees 2 extras, estimatedValue ,                            (null; the Cook's meal-cost call → 403)
+kx 25: KXR_000058 4 أُلغي أمر الإنتاج system // KXR_000059 4 أُلغي أمر الإنتاج system; request 6
+kx 26: PendingExtra/ApproveOrReject KXR_000045 // PendingExtra/ApproveOrReject KXR_000060
+      (plan close → 409 Extra.PendingOnPlan; an extra's open PO is in the OpenPurchaseOrder blockers - asserted)
+| kx | 27 | 27 | 0 |      <- ams_kx_fresh, ams_kx_upgrade, dev
+```
+
+**The three-way agreement, on one order** (C4): meal-cost `computedBatchMoney` 140 = R1 `cost.estimatedFullCost` 140 = R1 `mealCost.batchMoney` 140 = the season report's `estimatedFullCost` delta 140 (and `actualCost` delta 140). `MealBatch.UnitCost` = 14 = 140 ÷ 10 = meal-cost `moneyPerMeal`. The 10 of overhead is in none of them.
+
+**R4, pre-KX R1 byte-identical** (dev; the 4 orders produced on master in KX-A0, JSON + 7 CSV sections each):
+```
+[22:09:27] captured 4 produced orders (32 files) from ams_modular into /tmp/claude-0/r1-post
+[22:09:27] compare with docs/kx-baseline/r1-pre: 32 byte-identical, 0 different, 0 missing
+```
+
+**Regression on dev:**
+```
+| kw | 13 | 13 | 0 | | ks2 | 6 | 6 | 0 | | se2 | 5 | 5 | 0 | | se3 | 4 | 4 | 0 | | fix1 | 9 | 9 | 0 | | fix2 | 5 | 5 | 0 |
+| fix4 | 5 | 5 | 0 | | fix5 | 7 | 7 | 0 | | fix6 | 8 | 8 | 0 | | csv1 | 8 | 8 | 0 | | rv4 | 11 | 11 | 0 | | kx | 27 | 27 | 0 |
+| **total** | **108** | **108** | **0** |
+```
+
+**Checks:**
+- build `-warnaserror`: 0 warnings.
+- `format-check.sh`: exit 0, after `dotnet format` fixed an import order in `CancelProductionOrder.cs` (the first run reported `IMPORTS`).
+- `check-resx`: `Kitchen: 109 codes, 0 missing`.
+- `check-readiness-lock`: `21 handlers`.
+- Kitchen AMS0002 pragmas: 38 (no change in KX-A4; handler-class 4/8).
+
+### Deviations
+
+1. **R9's formula without the BatchMoney term** (the owner's answer above).
+2. **The split fields are null on an order without an extra line**, not 0 (R4 says "NULL read as 0"). Every reader treats null as 0. In the JSON they are omitted, so a pre-KX R1 stays byte-identical, which a 0 would break.
+3. **Produce's per-lot remainder is a fix KX needed, not one the plan named.** A RecipeIncrease extra is the first case of two lines for one product on one order.
+4. **The first run quoted an English `Production.ExtrasPending`.** The APIs had been restarted with `--no-build` before the resx edit (the CLAUDE.md F2 note). After a rebuild the message is Arabic, and proof 22 now asserts it.

@@ -105,6 +105,8 @@ internal static class ExtraSummaries
         Dictionary<Guid, string> orderNumbers = await ProductionOrderNumbers.GetAsync(db, orderIds, ct);
         var productRefs = (await products.GetAsync([.. extras.Select(e => e.ProductId).Distinct()], ct)).ToDictionary(p => p.Id);
         bool approver = KitchenApprovalScope.IsApprover(currentUser);
+        // KX (plan §3.5, D2): the extra's value is money - hidden from a caller without Kitchen.Costing.View (the Cook).
+        bool money = currentUser.HasPermission(KitchenPermissions.Costing.View);
         Guid? me = Guid.TryParse(currentUser.UserId, out Guid id) ? id : null;
 
         return
@@ -114,7 +116,7 @@ internal static class ExtraSummaries
                 orderNumbers.GetValueOrDefault(e.ProductionOrderId, string.Empty), e.MealId, meals.GetValueOrDefault(e.MealId, string.Empty),
                 e.ProductId, productRefs.GetValueOrDefault(e.ProductId)?.NameAr ?? string.Empty, productRefs.GetValueOrDefault(e.ProductId)?.UnitNameAr,
                 e.Kind.ToString(), e.Quantity, e.ReasonCategory.ToString(), e.ReasonText, e.Charge.ToString(),
-                e.FromKitchenQty, e.FromStoreQty, e.ToPurchaseQty, e.EstimatedValue, e.ApprovalRequired, e.Status.ToString(),
+                e.FromKitchenQty, e.FromStoreQty, e.ToPurchaseQty, money ? e.EstimatedValue : null, e.ApprovalRequired, e.Status.ToString(),
                 e.SourceStatus?.ToString(), e.RequestedByEmployeeId, e.RequestedAtUtc,
                 approver && e.Status == ExtraStatus.PendingApproval && e.RequestedByEmployeeId != me)),
         ];
@@ -168,7 +170,7 @@ internal sealed class GetProductionExtraHandler(
         var names = (await employees.GetAsync(employeeIds, ct)).ToDictionary(e => e.Id, e => e.FullNameAr);
 
         return Result.Success(new ProductionExtraDetail(
-            summary, extra.EstimatedUnitValue, extra.DecidedByEmployeeId,
+            summary, currentUser.HasPermission(KitchenPermissions.Costing.View) ? extra.EstimatedUnitValue : null, extra.DecidedByEmployeeId,
             extra.DecidedByEmployeeId is { } decidedBy ? names.GetValueOrDefault(decidedBy) : null, extra.DecidedAtUtc, extra.DecisionNote,
             names.GetValueOrDefault(extra.RequestedByEmployeeId),
             current?.Id, current?.Number, current?.Status.ToString(), po?.Id, po?.Number, po?.Status, extra.ProductionOrderLineId,

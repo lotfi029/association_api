@@ -1612,4 +1612,7 @@
   <data name="Extra.ReduceInvalid" xml:space="preserve">
     <value>يجب ألا تقل الكمية الجديدة عن {0} وأن تكون أقل من الكمية الحالية.</value>
   </data>
+  <data name="Production.ExtrasPending" xml:space="preserve">
+    <value>في أمر الإنتاج مواد إضافية ما زالت بانتظار الاعتماد: {0}.</value>
+  </data>
 </root>

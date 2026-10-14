@@ -51,6 +51,14 @@ internal sealed class CloseProductionPlanHandler(
             return Result.Failure<ClosePlanResult>(PlanErrors.NotApproved);
         }
 
+        // KX (plan §3.5, finding 15): an extra still pending approval on one of the plan's live orders - approve or reject it
+        // first.
+        if (await db.ProductionExtras.ApplyKitchenScope(kitchenContext).AnyAsync(e => e.PlanId == plan.Id && e.Status == ExtraStatus.PendingApproval
+                && db.ProductionOrders.Any(o => o.Id == e.ProductionOrderId && o.Status != ProductionOrderStatus.Cancelled), ct))
+        {
+            return Result.Failure<ClosePlanResult>(ExtraErrors.PendingOnPlan);
+        }
+
         // FIX-6 (n2, W2): the readiness lock is this handler's first write, so it and Produce always take it in the same order.
         await KitchenReadinessLock.AcquireAsync(db, plan.KitchenId, ct);
         plan.Close();
@@ -80,6 +88,10 @@ internal sealed class CloseProductionPlanHandler(
         {
             poIds.Add(planPo);
         }
+
+        // KX (C8): the plan's extras' purchase orders are reported too (not cancelled - Inventory's).
+        poIds.AddRange(await db.ProductionExtras.ApplyKitchenScope(kitchenContext)
+            .Where(e => e.PlanId == plan.Id && e.PurchaseOrderId != null).Select(e => e.PurchaseOrderId!.Value).ToListAsync(ct));
 
         Guid[] distinct = [.. poIds.Distinct()];
         List<Guid> openPurchaseOrders = distinct.Length == 0

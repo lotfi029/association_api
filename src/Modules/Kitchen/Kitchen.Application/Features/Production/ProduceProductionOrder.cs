@@ -95,6 +95,21 @@ internal sealed class ProduceProductionOrderHandler(
         // (which reserves this same stock for other orders); PlanCompletion's later lock is re-entrant.
         await KitchenReadinessLock.AcquireAsync(db, order.KitchenId, ct);
 
+        // KX (plan §3.5a, FR-017.11): an extra still waiting for approval blocks Produce - after the readiness lock, so an
+        // extra created or approved concurrently is either seen here or waits for this produce to finish.
+        List<string> pendingExtras = await db.ProductionExtras
+            .Where(e => e.ProductionOrderId == order.Id && e.Status == ExtraStatus.PendingApproval)
+            .OrderBy(e => e.Number).Select(e => e.Number).ToListAsync(ct);
+        if (pendingExtras.Count > 0)
+        {
+            return Result.Failure(ProductionErrors.ExtrasPending(pendingExtras));
+        }
+
+        // KX: the extra lines' numbers, so a FEFO shortage names them (review note).
+        Dictionary<Guid, string> extraNumbers = await db.ProductionExtras
+            .Where(e => e.ProductionOrderId == order.Id && e.Status == ExtraStatus.Approved)
+            .ToDictionaryAsync(e => e.Id, e => e.Number, ct);
+
         // Step 2: lock the kitchen's own stock rows for every ingredient product, in key order -
         // a real SELECT ... FOR UPDATE, not just the conditional-decrement's own implicit row
         // lock, since the allocation DECISION below reads a snapshot before any write happens.
@@ -114,33 +129,49 @@ internal sealed class ProduceProductionOrderHandler(
             .ToListAsync(ct);
 
         List<ProductionConsumption> consumptions = [];
-        List<Guid> shortProducts = [];
+        List<(ProductionConsumption Consumption, ProductionOrderLine Line)> byLine = [];
+        List<string> shortProducts = [];
+        // KX: what is left of each lot after the lines allocated so far - an extra that increases a recipe ingredient is a
+        // SECOND line of the same product, and both must not draw the same units (the KFIX-1/F1 shape).
+        var left = stockRows
+            .ToDictionary(s => (s.ProductId, s.SourceBatchId, s.WarehouseId), s => s.Quantity);
 
         foreach (ProductionOrderLine line in lines)
         {
             List<BatchAllocationCandidate> candidates =
             [
-                .. stockRows.Where(s => s.ProductId == line.ProductId)
-                    .Select(s => new BatchAllocationCandidate(s.SourceBatchId, s.ExpiryDate, s.FirstReceivedOn, s.Quantity)),
+                .. stockRows.Where(s => s.ProductId == line.ProductId && left[(s.ProductId, s.SourceBatchId, s.WarehouseId)] > 0)
+                    .Select(s => new BatchAllocationCandidate(s.SourceBatchId, s.ExpiryDate, s.FirstReceivedOn, left[(s.ProductId, s.SourceBatchId, s.WarehouseId)])),
             ];
 
             AllocationResult allocation = BatchAllocator.Allocate(candidates, line.ActualQty, productionDate);
             if (!allocation.IsSufficient)
             {
-                shortProducts.Add(line.ProductId);
+                shortProducts.Add(line.ExtraId is { } extraId && extraNumbers.TryGetValue(extraId, out string? number)
+                    ? $"{line.ProductId} ({number})"
+                    : line.ProductId.ToString());
                 continue;
             }
 
             foreach (BatchAllocationLine allocatedLine in allocation.Lines)
             {
-                var row = stockRows.First(s => s.ProductId == line.ProductId && s.SourceBatchId == allocatedLine.BatchId);
-                consumptions.Add(ProductionConsumption.Create(order.Id, line.ProductId, allocatedLine.BatchId, row.WarehouseId, allocatedLine.Quantity, row.UnitValue));
+                var row = stockRows.First(s => s.ProductId == line.ProductId && s.SourceBatchId == allocatedLine.BatchId
+                    && left[(s.ProductId, s.SourceBatchId, s.WarehouseId)] >= allocatedLine.Quantity);
+                left[(row.ProductId, row.SourceBatchId, row.WarehouseId)] -= allocatedLine.Quantity;
+                var consumption = ProductionConsumption.Create(order.Id, line.ProductId, allocatedLine.BatchId, row.WarehouseId, allocatedLine.Quantity, row.UnitValue);
+                if (line.ChargeToOverhead)
+                {
+                    consumption.MarkOverhead(); // KX (X-D19): consumed, kept out of the meal cost
+                }
+
+                consumptions.Add(consumption);
+                byLine.Add((consumption, line));
             }
         }
 
         if (shortProducts.Count > 0)
         {
-            return Result.Failure(ProductionErrors.InsufficientStock(shortProducts));
+            return Result.Failure(ProductionErrors.InsufficientStockNamed(shortProducts));
         }
 
         // RV4 (KIT-M1): the stock is physically there, but part of it is reserved for OTHER Ready orders
@@ -176,9 +207,12 @@ internal sealed class ProduceProductionOrderHandler(
                 KitchenStockTransactionType.Consumed, now, nameof(ProductionOrder), order.Id, employeeId);
         }
 
-        decimal totalCost = consumptions.Where(c => c.UnitValue is not null).Sum(c => c.Quantity * c.UnitValue!.Value);
-        decimal valuedQty = consumptions.Where(c => c.UnitValue is not null).Sum(c => c.Quantity);
-        decimal unvaluedQty = consumptions.Where(c => c.UnitValue is null).Sum(c => c.Quantity);
+        // KX (C4/X-D19): TotalCost, ValuedQty and UnvaluedQty cover only what counts toward the meal - recipe lines and
+        // extras charged to the production; overhead extras are consumed but reported only (OverheadCost).
+        List<ProductionConsumption> mealRows = [.. consumptions.Where(c => !c.ChargeToOverhead)];
+        decimal totalCost = mealRows.Where(c => c.UnitValue is not null).Sum(c => c.Quantity * c.UnitValue!.Value);
+        decimal valuedQty = mealRows.Where(c => c.UnitValue is not null).Sum(c => c.Quantity);
+        decimal unvaluedQty = mealRows.Where(c => c.UnitValue is null).Sum(c => c.Quantity);
 
         order.Produce(productionDate, totalCost, valuedQty, unvaluedQty);
 
@@ -198,11 +232,21 @@ internal sealed class ProduceProductionOrderHandler(
                 : estimate.Source == UnitCostSources.Catalogue ? ConsumptionEstimateSource.Catalogue : ConsumptionEstimateSource.LastReceipt);
         }
 
-        decimal estimatedUnvalued = consumptions
+        decimal estimatedUnvalued = mealRows
             .Where(c => c.UnitValue is null)
             .Sum(c => c.Quantity * (c.EstimatedUnitValue ?? 0));
-        int unpricedCount = consumptions.Where(c => c.UnitValue is null && c.EstimatedUnitValue is null).Select(c => c.ProductId).Distinct().Count();
+        int unpricedCount = mealRows.Where(c => c.UnitValue is null && c.EstimatedUnitValue is null).Select(c => c.ProductId).Distinct().Count();
         order.SnapshotEstimates(estimatedUnvalued, unpricedCount);
+
+        // KX (C4): the extras' share, at the same values as EstimatedFullCost (actual, else the frozen estimate) - the charged
+        // ones are INSIDE TotalCost/EstimatedFullCost, the overhead ones outside both.
+        static decimal Full(ProductionConsumption c) => c.Quantity * (c.UnitValue ?? c.EstimatedUnitValue ?? 0);
+        decimal extrasCharged = byLine.Where(x => x.Line.IsExtra && !x.Line.ChargeToOverhead).Sum(x => Full(x.Consumption));
+        decimal overhead = byLine.Where(x => x.Line.ChargeToOverhead).Sum(x => Full(x.Consumption));
+        if (lines.Any(l => l.IsExtra))
+        {
+            order.SetExtrasCost(Math.Round(extrasCharged, 4), Math.Round(overhead, 4)); // null on an order with no extra (R4)
+        }
 
         // D-KIT-15: full batches, not the raw ordered Servings.
         decimal scale = Math.Ceiling((decimal)order.Servings / meal.YieldServings);
