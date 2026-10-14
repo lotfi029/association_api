@@ -54,8 +54,9 @@ if (MODE === 'CLOUD') {
 // The suite writes KPROOF data and changes a global setting: it refuses to start unless the database is an ams_modular
 // dev/copy database AND the operator confirmed that exact name (AMS_KPROOF_CONFIRM=<db>). Checked at import, before any
 // API call or login. A UAT/production copy is restored as ams_modular_<name> first (docs/KITCHEN-DEPLOY.md §4).
+// KX (FR-017, review C12/R8): the two KX proof databases, ams_kx_fresh and ams_kx_upgrade, are copies too.
 export const DB = process.env.AMS_KPROOF_DB || 'ams_modular';
-if (!/^ams_modular(_\w+)?$/.test(DB)) {
+if (!/^ams_modular(_\w+)?$/.test(DB) && !/^ams_kx_(fresh|upgrade)$/.test(DB)) {
   throw new Error(`kproof target guard: database "${DB}" is not an ams_modular dev/copy database - refusing to run`);
 }
 if (process.env.AMS_KPROOF_CONFIRM !== DB) {

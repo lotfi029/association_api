@@ -382,3 +382,6 @@ docs/kitchen-baseline/*.dump
 # finance (F0 onward): pg_dump snapshots of the dev database, taken before every migrating
 # session per FINANCE-MODULE-PLAN.md's hygiene rule. Same reasoning as the two folders above.
 docs/finance-baseline/*.dump
+
+# KX (FR-017): pre-migration database dumps and the pre-KX R1 capture - local only
+docs/kx-baseline/

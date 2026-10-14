@@ -1,0 +1,843 @@
+<title>المطبخ والتوريد — نموذج تفاعلي</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: dark fixed sidebar (RTL right) + topbar + scrolling content; design v2 tokens of جمعية الأمل, light-only by design (D-6) */
+:root{
+  --canvas:#F5F3EE; --card:#FFFFFF; --line:#ECE8DF; --line2:#E7E3DA; --soft:#F7F5F0; --soft2:#F0EDE6;
+  --ink:#1C2422; --muted:#5E6966; --muted2:#45514E; --ph:#6E7773;
+  --primary:#0E7C86; --primary-h:#0B626B; --navy:#0B3F52; --tint:#E6F4F3; --tint-bd:#B5DEDA; --gold:#F2C14E;
+  --ok-bg:#F0FDF4; --ok:#15803D; --ok-bd:#BBF7D0;
+  --warn-bg:#FFFBEB; --warn:#B45309; --warn-bd:#FDE68A;
+  --bad-bg:#FEF2F2; --bad:#B91C1C; --bad-bd:#FECACA;
+  --info-bg:#ECFEFF; --info:#0E7490; --info-bd:#A5F3FC;
+  --side-fg:#D8E6E9; --side-mute:#7FA6AE;
+  --f-ar:'Tajawal',system-ui,'Segoe UI',Tahoma,sans-serif; --f-num:'Inter',system-ui,'Segoe UI',sans-serif;
+  --shadow:0 1px 2px rgba(28,36,34,.04),0 4px 16px rgba(28,36,34,.05);
+  color-scheme:light;
+}
+html,body{height:100%}
+body{background:var(--canvas);color:var(--ink);font-family:var(--f-ar);font-size:14px;line-height:1.55}
+*{box-sizing:border-box}
+a{color:var(--primary);text-decoration:none}a:hover{color:var(--primary-h)}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+button{font:inherit;cursor:pointer}
+input,select,textarea{font:inherit;color:var(--ink)}
+input::placeholder,textarea::placeholder{color:var(--ph)}
+.num{font-family:var(--f-num);font-variant-numeric:tabular-nums}
+.app{display:flex;height:100%;min-height:0}
+/* sidebar */
+.side{width:256px;flex:none;background:var(--navy);color:var(--side-fg);display:flex;flex-direction:column;height:100%}
+.brand{display:flex;align-items:center;gap:12px;padding:20px 20px 14px}
+.logo{width:36px;height:36px;border-radius:10px;background:var(--gold);color:var(--navy);display:grid;place-items:center;font-weight:800;font-size:16px}
+.brand b{color:#fff;font-size:15px;display:block}.brand span{font-size:12px;color:#9FC0C6}
+.nav{flex:1;min-height:0;overflow-y:auto;padding:4px 12px 12px;display:flex;flex-direction:column;gap:14px}
+.grp{display:flex;flex-direction:column;gap:2px}
+.grp>span{padding:0 10px 4px;font-size:11.5px;font-weight:700;color:var(--side-mute);letter-spacing:.02em}
+.nav a{display:flex;align-items:center;gap:10px;height:38px;padding:0 10px;border-radius:10px;color:var(--side-fg);font-weight:500}
+.nav a:hover{background:rgba(255,255,255,.08);color:#fff}
+.nav a .dot{width:6px;height:6px;border-radius:99px;background:rgba(216,230,233,.35);flex:none}
+.nav a[aria-current="page"]{background:rgba(255,255,255,.13);color:#fff;font-weight:700}
+.nav a[aria-current="page"] .dot{background:var(--gold)}
+.nav a .lbl{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge{font-family:var(--f-num);font-size:11.5px;font-weight:700;line-height:20px;padding:0 7px;border-radius:99px;background:var(--gold);color:var(--navy)}
+.who{display:flex;align-items:center;gap:10px;padding:14px 20px;border-top:1px solid rgba(255,255,255,.1)}
+.av{width:34px;height:34px;border-radius:99px;background:var(--tint);color:var(--primary-h);display:grid;place-items:center;font-size:12px;font-weight:700;flex:none}
+.who b{color:#fff;font-weight:500;display:block}.who span{font-size:12px;color:#9FC0C6}
+/* main */
+.mainwrap{flex:1;min-width:0;display:flex;flex-direction:column;height:100%}
+.top{height:64px;flex:none;background:var(--card);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.menu-btn{display:none;width:38px;height:38px;border:1px solid var(--line2);border-radius:10px;background:var(--card);color:var(--muted2);place-items:center}
+.top .sp{flex:1}
+.chip{height:32px;display:inline-flex;align-items:center;padding:0 12px;border-radius:99px;background:var(--soft2);color:var(--muted2);font-size:13px;white-space:nowrap}
+.persona{height:38px;display:inline-flex;align-items:center;gap:8px;padding:0 10px;border:1px solid #D6D1C6;border-radius:10px;font-size:13px;background:var(--card)}
+.persona select{border:0;background:transparent;font-weight:700;color:var(--navy)}
+.bell{position:relative;width:38px;height:38px;border-radius:10px;border:1px solid var(--line2);display:grid;place-items:center;color:var(--muted2);background:var(--card)}
+.bell .cnt{position:absolute;top:-6px;left:-6px;min-width:18px;height:18px;padding:0 4px;border-radius:99px;background:var(--bad);color:#fff;font:700 11px var(--f-num);display:grid;place-items:center}
+main{flex:1;min-height:0;overflow-y:auto;padding-block:24px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.page{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+@media (min-width:900px){main{padding-left:32px;padding-right:32px}}
+/* bits */
+.crumb{font-size:13px;color:var(--muted)}
+.head{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap}
+.head .t{flex:1;min-width:240px;display:flex;flex-direction:column;gap:4px}
+h1{margin:0;font-size:26px;font-weight:800;color:var(--navy);letter-spacing:-.01em;text-wrap:balance}
+h1 .code{font:600 17px var(--f-num);color:var(--muted)}
+h2{margin:0;font-size:17px;font-weight:700;color:var(--navy)}
+.sub{font-size:13.5px;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);min-width:0}
+.card.pad{padding:18px 20px;display:flex;flex-direction:column;gap:10px}
+.card .ch{padding:18px 22px 10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.card .ch h2{flex:1}
+.card .cf{padding:12px 22px;border-top:1px solid var(--line2);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.hint{font-size:12.5px;color:var(--muted)}
+.grid{display:grid;gap:18px}
+.g2{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
+.g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.g5{grid-template-columns:repeat(5,minmax(0,1fr))}
+.g6{grid-template-columns:repeat(6,minmax(0,1fr))}
+@media (max-width:1100px){.g2{grid-template-columns:minmax(0,1fr)}.g5,.g6{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:700px){.g3,.g4,.g5,.g6{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:440px){.g3,.g4{grid-template-columns:minmax(0,1fr)}}
+.kpi{padding:14px 18px;display:flex;flex-direction:column;gap:4px}
+.kpi span{font-size:13px;color:var(--muted)}
+.kpi b{font:700 25px var(--f-num);line-height:1.2}
+.kpi i{font-style:normal;font-size:12px;color:var(--muted)}
+.meta{padding:14px 20px;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px 16px}
+@media (max-width:1100px){.meta{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:520px){.meta{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.meta div{display:flex;flex-direction:column;gap:2px;min-width:0}.meta span{font-size:12px;color:var(--muted)}.meta b{font-weight:700}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{background:var(--soft);color:var(--muted2);text-align:right;font-size:12px;font-weight:700;padding:10px 8px;white-space:nowrap}
+td{padding:10px 8px;border-top:1px solid var(--line2);vertical-align:middle}
+th:first-child,td:first-child{padding-right:22px}th:last-child,td:last-child{padding-left:22px}
+td .u{font-size:12px;color:var(--muted)}
+.pill{display:inline-flex;align-items:center;gap:6px;border-radius:99px;padding:0 9px;font-size:12px;font-weight:500;line-height:22px;white-space:nowrap;border:1px solid}
+.pill::before{content:"";width:6px;height:6px;border-radius:99px;background:currentColor}
+.pill.plain::before{display:none}
+.ok{background:var(--ok-bg);color:var(--ok);border-color:var(--ok-bd)}
+.warn{background:var(--warn-bg);color:var(--warn);border-color:var(--warn-bd)}
+.bad{background:var(--bad-bg);color:var(--bad);border-color:var(--bad-bd)}
+.info{background:var(--info-bg);color:var(--info);border-color:var(--info-bd)}
+.neu{background:var(--soft2);color:var(--muted2);border-color:var(--line2)}
+.acc{background:var(--tint);color:var(--primary-h);border-color:var(--tint-bd)}
+.btn{height:38px;padding:0 16px;border-radius:10px;border:1px solid #D6D1C6;background:var(--card);color:var(--ink);font-weight:500;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.btn:hover{background:var(--soft2)}
+.btn.pri{background:var(--primary);border-color:var(--primary);color:#fff;box-shadow:0 2px 6px rgba(14,124,134,.28)}
+.btn.pri:hover{background:var(--primary-h)}
+.btn.dng{color:var(--bad);border-color:var(--bad-bd)}
+.btn.gh{border-color:transparent;background:transparent;color:var(--muted2)}
+.btn.sm{height:32px;padding:0 12px;font-size:13px}
+.btn[disabled]{background:var(--line2);border-color:var(--line2);color:var(--ph);box-shadow:none;cursor:not-allowed}
+.why{font-size:12px;color:var(--warn)}
+.in{height:32px;border:1px solid #D6D1C6;border-radius:8px;padding:0 8px;background:var(--card);width:84px;font-family:var(--f-num)}
+.in.wide{width:100%;font-family:var(--f-ar)}
+.in.err{border-color:#FCA5A5;background:var(--bad-bg)}
+.in.okc{border-color:var(--ok-bd);background:var(--ok-bg);font-weight:700}
+.errt{display:block;font-size:11.5px;color:var(--bad);margin-top:3px}
+.fld{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted2)}
+.fld select,.fld input,.fld textarea{height:38px;border:1px solid #D6D1C6;border-radius:10px;padding:0 10px;background:var(--card);font-size:14px}
+.fld textarea{height:auto;padding:8px 10px;resize:vertical}
+.bar{flex:1;height:7px;border-radius:99px;background:var(--soft2);overflow:hidden;display:flex}
+.bar i{display:block;height:100%}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.list a.it,.list div.it{display:flex;gap:12px;align-items:flex-start;padding:12px 22px;border-top:1px solid var(--line2);color:var(--ink)}
+.list a.it:hover{background:var(--soft)}
+.ldot{width:8px;height:8px;border-radius:99px;margin-top:7px;flex:none}
+.it .tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.it .tx b{font-weight:700;font-size:13.5px}.it .tx span{font-size:12.5px;color:var(--muted)}
+.steps{list-style:none;margin:0;padding:14px 18px;display:flex;overflow-x:auto;gap:0}
+.steps li{flex:1;min-width:120px;display:flex;align-items:center;gap:8px}
+.steps .n{width:26px;height:26px;border-radius:99px;display:grid;place-items:center;flex:none;font:700 12px var(--f-num);border:1px solid #D6D1C6;background:var(--card);color:var(--muted)}
+.steps .done .n{background:var(--primary);border-color:var(--primary);color:#fff}
+.steps .cur .n{background:var(--warn-bg);border-color:#F59E0B;color:var(--warn)}
+.steps .l{font-size:12.5px;white-space:nowrap;color:var(--muted)}
+.steps .cur .l{color:var(--warn);font-weight:700}.steps .done .l{color:var(--ink)}
+.steps .ln{flex:1;height:2px;background:var(--line2);margin:0 6px;min-width:8px}
+.steps .done .ln{background:var(--primary)}
+.steps li:last-child .ln{display:none}
+.seg{display:inline-flex;border:1px solid #D6D1C6;border-radius:10px;overflow:hidden}
+.seg button{height:34px;padding:0 12px;border:0;background:var(--card);font-size:13px}
+.seg button+button{border-right:1px solid #D6D1C6}
+.seg button[aria-pressed="true"]{background:var(--primary);color:#fff}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line2);overflow-x:auto}
+.tabs button{height:42px;padding:0 14px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--muted);font-weight:500;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.tabs button[aria-selected="true"]{color:var(--navy);font-weight:700;border-bottom-color:var(--primary)}
+.cnt2{font:700 11.5px var(--f-num);line-height:20px;padding:0 7px;border-radius:99px;background:var(--soft2);color:var(--muted2)}
+.stepper{width:120px;display:flex;align-items:center;height:38px;border:1px solid #D6D1C6;border-radius:10px;overflow:hidden}
+.stepper button{width:36px;height:100%;border:0;background:var(--soft);font-size:18px;color:var(--navy)}
+.stepper b{flex:1;text-align:center;font:700 16px var(--f-num)}
+.note{border-radius:10px;padding:10px 14px;font-size:13px;display:flex;gap:10px;align-items:flex-start;border:1px solid}
+.kv{display:grid;grid-template-columns:1fr auto;gap:6px 16px;font-size:13.5px}
+.kv span{color:var(--muted)}
+.ap{display:flex;gap:10px;align-items:flex-start;font-size:13px}
+.ap .n{width:22px;height:22px;border-radius:99px;display:grid;place-items:center;flex:none;font:700 11px var(--f-num);border:1px solid #D6D1C6;color:var(--muted);background:var(--card)}
+.ap.done .n{background:var(--primary);border-color:var(--primary);color:#fff}
+.ap.cur .n{background:var(--warn-bg);border-color:#F59E0B;color:var(--warn)}
+.ap .tx{display:flex;flex-direction:column}.ap .tx span{font-size:12.5px;color:var(--muted)}
+.toast{position:fixed;bottom:calc(20px + env(safe-area-inset-bottom,0px));left:calc(20px + env(safe-area-inset-left,0px));max-width:min(420px,calc(100vw - 40px));background:var(--navy);color:#fff;border-radius:12px;padding:12px 16px;font-size:13.5px;box-shadow:0 8px 24px rgba(11,63,82,.3);z-index:50}
+.scrim{display:none}
+@media (max-width:900px){
+  .side{position:fixed;top:0;bottom:0;right:0;z-index:40;transform:translateX(100%);transition:transform .2s;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+  .app.open .side{transform:none}
+  .app.open .scrim{display:block;position:fixed;inset:0;background:rgba(11,63,82,.35);z-index:30}
+  .menu-btn{display:grid}
+  .chip{display:none}
+}
+@media (max-width:560px){.persona>span{display:none}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<div class="app" id="app" dir="rtl">
+  <aside class="side" id="side" aria-label="القائمة الرئيسية">
+    <div class="brand"><div class="logo">أ</div><div><b>جمعية الأمل</b><span>المطبخ والتوريد</span></div></div>
+    <nav class="nav" id="nav"></nav>
+    <div class="who"><div class="av" id="whoIni">أم</div><div><b id="whoName">أحمد محمود</b><span id="whoRole">مدير المطبخ</span></div></div>
+  </aside>
+  <div class="scrim" data-act="closeMenu"></div>
+  <div class="mainwrap">
+    <header class="top">
+      <button class="menu-btn" data-act="openMenu" aria-label="فتح القائمة"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+      <span class="chip">الأربعاء 14 أكتوبر 2026 · مطبخ المقر الرئيسي</span>
+      <span class="sp"></span>
+      <label class="persona"><span>تجربة بدور:</span>
+        <select id="persona" aria-label="الدور الحالي">
+          <option value="kitchen">مدير المطبخ</option>
+          <option value="store">أمين المخزن</option>
+          <option value="proc">المشتريات</option>
+          <option value="acct">المحاسب</option>
+          <option value="fin">مدير المالية</option>
+        </select>
+      </label>
+      <a class="bell" href="#approvals" aria-label="التنبيهات"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="cnt" id="bellCnt">0</span></a>
+    </header>
+    <main id="main" tabindex="-1"></main>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+(function(){
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const f=(n,d)=>{if(n===null||n===undefined||n==='')return '—';const r=Math.round(n*100)/100;return r.toLocaleString('en-US',d===2?{minimumFractionDigits:2,maximumFractionDigits:2}:{maximumFractionDigits:2});};
+const pill=(cls,t)=>`<span class="pill ${cls}">${t}</span>`;
+const PEOPLE={kitchen:['أحمد محمود','مدير المطبخ','أم'],store:['سامي فؤاد','أمين المخزن','سف'],proc:['منى عادل','المشتريات','مع'],acct:['كريم سعيد','المحاسب','كس'],fin:['هالة يوسف','مدير المالية','هي']};
+const ROLE_NAME={kitchen:'مدير المطبخ',store:'أمين المخزن',proc:'المشتريات',acct:'المحاسب',fin:'مدير المالية'};
+
+/* ---------------- state ---------------- */
+const S={
+  role:'kitchen', route:'main',
+  // new request
+  nr:{servings:200,both:false,edit:null,adj:{onion:{q:7,why:'زيادة للتتبيلة حسب تجربة الأسبوع الماضي'}}},
+  createdReqs:[],
+  // receipt GRN_000064 against PO_000027
+  rc:{confirmed:false,lines:{ch:{d:30,a:25,r:3,dm:2},ol:{d:10,a:10,r:0,dm:0},ts:{d:0,a:0,r:0,dm:0}},treat:'إرجاع للمورد + طلب إشعار دائن'},
+  // issue KIS_000058
+  is:{lines:{ri:{n:'أرز مصري',u:'كجم',app:20,iss:20,iss0:20,base:0,now:0},ch:{n:'دجاج',u:'قطعة',app:100,iss:60,iss0:60,base:0,now:0},ol:{n:'زيت طعام',u:'لتر',app:10,iss:0,iss0:0,base:0,now:0},on:{n:'بصل',u:'كجم',app:7,iss:7,iss0:7,base:0,now:0},ts:{n:'صلصة طماطم',u:'كجم',app:4,iss:1.5,iss0:1.5,base:0,now:0}},txs:[
+    {code:'KIT_000211',when:'13/10 11:02',items:'أرز 20 · دجاج 60 · بصل 7 · صلصة 1.5',by:'سامي فؤاد',rcv:'أحمد محمود 13/10 11:40',disc:'بصل مستلم 6.8 من 7 كجم — «تلف أثناء النقل» · بانتظار التسوية'}],seq:212},
+  // procurement KPQ_000019
+  pq:{step:1,status:'pending',reason:'',hist:[{who:'أحمد محمود',what:'أرسل الطلب',at:'13/10 09:15'},{who:'منى عادل',what:'استبدال فول معلب ← فول جاف، وخبز 600 ← 650',at:'13/10 10:02'}]},
+  // invoice
+  iv:{posted:false,paid:false},
+  // produce KPR_000039
+  pr:{lines:[{n:'مكرونة',u:'كجم',pl:15,is:15,co:14.6,why:'',price:29},{n:'عدس أسود',u:'كجم',pl:9,is:10,co:9.9,why:'',price:55},{n:'أرز مصري',u:'كجم',pl:12,is:12,co:12,why:'',price:32},{n:'بصل',u:'كجم',pl:6,is:6,co:5.8,why:'',price:14},{n:'صلصة طماطم',u:'كجم',pl:3,is:3.5,co:3.2,why:'إضافة للصلصة بطلب المشرف',price:45}],made:148,rej:2,rejWhy:'احتراق قاع القدر الثاني',done:false},
+  // distribution
+  ds:{produced:148,waste:3,events:[{code:'KMD_000046',loc:'دار الرعاية — الحي العاشر',who:'مجموعة: نزلاء الدار',q:60,at:'13:05',by:'أحمد محمود'},{code:'KMD_000047',loc:'مقر الجمعية',who:'18 مستفيدًا بالاسم',q:50,at:'13:40',by:'نورهان طارق'}],form:{loc:'مسجد النور — مائدة عشاء',grp:'مجموعة: أسر منطقة النور (42 أسرة)',q:35},seq:48},
+  // FR-017 extra materials on a production request
+  ex:[
+    {id:'1',code:'KXR_000005',req:'r39',k:'spice',n:'بهارات مشكلة',u:'كجم',q:0.5,iss:0.5,buy:0,p:120,meal:'m3',reason:'تعديل الطعم بطلب الكافل',why:'الكافل طلب طعمًا أقوى للعدس',charge:true,status:'approved',co:0.5,cwhy:'',by:'أحمد محمود',at:'14/10 08:40'},
+    {id:'2',code:'KXR_000006',req:'r39',k:'box',n:'علب تغليف فردية',u:'علبة',q:150,iss:150,buy:0,p:1.2,meal:'m3',reason:'تعبئة وتغليف',why:'توزيع خارجي لدار الرعاية',charge:true,status:'approved',co:150,cwhy:'',by:'أحمد محمود',at:'14/10 08:45'}
+  ],
+  exSeq:7, xf:{open:false,req:'r41',k:'spice',q:'',meal:'',reason:'',why:'',charge:true},
+  approvalsTab:'a',
+  approvals:[
+    {id:'a1',t:'أمر شراء — شركة النيل للخضروات',code:'PO_000029',why:'> 2,000',meta:'منى عادل · 4 أصناف لـ KPR_000043',amt:'2,840.50',role:'fin',href:'#po'},
+    {id:'a2',t:'إعفاء من مطابقة الاستهلاك',code:'KPR_000036',why:'استثناء',meta:'أحمد محمود · فرق زيت +12%',amt:'—',role:'fin',href:'#produce'},
+    {id:'a3',t:'طلب صرف — مطبخ فرع الحي العاشر',code:'KIS_000062',why:'أمين المخزن',meta:'أحمد محمود · 6 أصناف',amt:'—',role:'store',href:'#issue'}
+  ],
+  notes:[
+    {t:'PO_000025 متأخر 3 أيام',m:'إلى: المشتريات والمطبخ',at:'اليوم 08:00',c:'var(--bad)',href:'#po',unread:true},
+    {t:'صلصة طماطم تنتهي خلال 5 أيام',m:'خطر انتهاء صلاحية · 1.5 كجم',at:'اليوم 07:00',c:'var(--warn)',href:'#new',unread:true},
+    {t:'KPR_000040 جاهز للإنتاج',m:'كل المواد استُلمت في المطبخ',at:'أمس',c:'var(--ok)',href:'#req',unread:false}
+  ],
+  log:[
+    {at:'13/10 16:20',who:'هالة يوسف',what:'اعتماد PO_000027 (3,767.76 > حد 2,000)'},
+    {at:'13/10 11:02',who:'سامي فؤاد',what:'صرف جزئي KIT_000211'},
+    {at:'12/10 10:42',who:'أحمد محمود',what:'تعديل بصل 6 ← 7 كجم (سبب مسجّل) وتأكيد التخصيص'},
+    {at:'12/10 10:30',who:'أحمد محمود',what:'إنشاء الطلب KPR_000041 وإرساله'}
+  ]
+};
+const now=()=>{const d=new Date();return '14/10 '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');};
+const me=()=>PEOPLE[S.role][0];
+function addLog(what){S.log.unshift({at:now(),who:me(),what});}
+function notify(t,m,c,href){S.notes.unshift({t,m,at:'الآن',c:c||'var(--info)',href:href||'#main',unread:true});}
+function toast(msg){const t=$('#toast');t.textContent=msg;t.hidden=false;clearTimeout(toast._t);toast._t=setTimeout(()=>t.hidden=true,3600);}
+function can(role){return S.role===role;}
+function gate(role,label){return can(role)?'':` disabled title="يتطلب دور: ${ROLE_NAME[role]}"`;}
+function gateNote(role){return can(role)?'':`<span class="why">يتطلب دور «${ROLE_NAME[role]}» — بدّل الدور من الأعلى</span>`;}
+
+/* ---------------- derived: chain of KPR_000041 ---------------- */
+const PO={ch:{n:'دجاج',u:'قطعة',o:40,p:62},ol:{n:'زيت طعام',u:'لتر',o:10,p:78},ts:{n:'صلصة طماطم',u:'كجم',o:2.5,p:45}};
+function received(k){return S.rc.confirmed&&S.rc.lines[k]?S.rc.lines[k].a:0;}
+function chain(){
+  const L=S.is.lines;
+  const rows=[
+    {k:'ri',n:'أرز مصري',u:'كجم',req:20,ord:0},
+    {k:'ch',n:'دجاج',u:'قطعة',req:100,ord:40},
+    {k:'ol',n:'زيت طعام',u:'لتر',req:10,ord:10},
+    {k:'on',n:'بصل',u:'كجم',req:7,ord:0},
+    {k:'ts',n:'صلصة طماطم',u:'كجم',req:4,ord:2.5}
+  ].map(r=>{const iss=L[r.k].iss;return Object.assign(r,{app:r.req,iss,rec:r.ord?received(r.k):null,out:Math.max(0,r.req-iss)});});
+  S.ex.filter(x=>x.req==='r41'&&x.status==='approved').forEach(x=>{const ln=L['x'+x.id];const iss=ln?ln.iss:0;
+    rows.push({k:'x'+x.id,n:x.n,u:x.u,req:x.q,ord:x.buy,app:x.q,iss,rec:x.buy?0:null,out:Math.max(0,x.q-iss),extra:true,code:x.code});});
+  const reqT=rows.reduce((a,r)=>a+r.req,0), issT=rows.reduce((a,r)=>a+Math.min(r.iss,r.req),0);
+  const pct=Math.round(issT/reqT*100);
+  const allIn=rows.every(r=>r.out===0);
+  return {rows,pct,allIn};
+}
+function storeAvail(k){ // available in kitchen store for issue
+  const L=S.is.lines[k];
+  return Math.max(0, L.base + received(k) - (L.iss - L.iss0));
+}
+/* ---------------- FR-017 extra materials ---------------- */
+const EXC=[
+  {k:'spice',n:'بهارات مشكلة',u:'كجم',av:3,p:120},
+  {k:'lemon',n:'ليمون',u:'كجم',av:2,p:30},
+  {k:'ghee',n:'سمن بلدي',u:'كجم',av:0,p:260},
+  {k:'box',n:'علب تغليف فردية',u:'علبة',av:400,p:1.2},
+  {k:'ri+',n:'أرز مصري — زيادة على الوصفة',u:'كجم',av:8,p:32,rec:true},
+  {k:'ch+',n:'دجاج — زيادة على الوصفة',u:'قطعة',av:0,p:62,rec:true}
+];
+const EX_REASONS=['تعديل الطعم بطلب الكافل','عدد مستفيدين أكبر من المخطط','نقص في الوصفة','تعبئة وتغليف','أخرى'];
+const EX_LIMIT=300; // ج.م — above this the extra needs finance approval
+const REQ_NAME={r41:'KPR_000041',r39:'KPR_000039'};
+const REQ_MEALS={r41:[{id:'m1',n:'أرز بالدجاج',s:200},{id:'m2',n:'سلطة خضراء (طبق جانبي)',s:200}],r39:[{id:'m3',n:'كشري',s:148}]};
+const mealOf=x=>{for(const r in REQ_MEALS){const m=REQ_MEALS[r].find(m=>m.id===x.meal);if(m)return m;}return {n:'—',s:1};};
+function exAvail(k){const c=EXC.find(e=>e.k===k);const used=S.ex.filter(x=>x.k===k&&x.status==='approved').reduce((s,x)=>s+x.iss,0);return Math.max(0,c.av-used);}
+function exPreview(){const F=S.xf,c=EXC.find(e=>e.k===F.k),q=Number(F.q),av=exAvail(F.k);
+  const okQ=q>0, iss=okQ?Math.min(q,av):0, buy=okQ?Math.max(0,q-av):0, val=okQ?q*c.p:0;
+  const errs=[];if(!F.meal)errs.push('اختر الوجبة');if(!okQ)errs.push('أدخل كمية أكبر من صفر');if(!F.reason)errs.push('اختر سبب الطلب');if(!F.why.trim())errs.push('اكتب تفاصيل السبب');
+  return {c,q,av,iss,buy,val,needAppr:val>EX_LIMIT,errs};}
+function applyExtra(x){
+  x.status='approved';
+  if(x.req==='r41'&&x.iss>0)S.is.lines['x'+x.id]={n:x.n+' (إضافي · '+mealOf(x).n+')',u:x.u,app:x.iss,iss:0,iss0:0,base:x.iss,now:0,extra:true};
+  if(x.req==='r39'){x.co=x.iss;}
+  if(x.buy>0)x.pq='KPQ_000020';
+}
+function exTable(req){
+  const L=S.ex.filter(x=>x.req===req);
+  if(!L.length)return '<div class="cf"><span class="hint">لا توجد مواد إضافية على هذا الطلب.</span></div>';
+  const st=x=>x.status==='pending'?pill('warn','بانتظار الاعتماد'):x.status==='rejected'?pill('bad','مرفوض'):x.buy>0?pill('info','معتمد · جزء للشراء'):pill('ok','معتمد');
+  return `<div class="tw"><table><thead><tr><th>المستند</th><th>الوجبة</th><th>الصنف</th><th>الكمية</th><th>السبب</th><th>صرف / شراء</th><th>القيمة</th><th>التحميل</th><th>الحالة</th></tr></thead><tbody>
+  ${L.map(x=>`<tr><td class="num" dir="ltr" style="text-align:right">${x.code}</td><td>${pill('acc plain',mealOf(x).n)}</td><td><b>${x.n}</b> <span class="u">${x.u}</span></td><td class="num"><b>${f(x.q)}</b></td><td style="font-size:12.5px">${x.reason}<div class="u">${esc(x.why)} · ${x.by}</div></td><td class="num"><span style="color:var(--primary-h)">${f(x.iss)}</span> / <span style="color:var(--warn)">${f(x.buy)}</span>${x.pq?`<div class="u">${x.pq}</div>`:''}</td><td class="num">${f(x.q*x.p,2)}</td><td>${x.charge?pill('acc plain','على تكلفة الإنتاج'):pill('neu plain','مصروف عام للمطبخ')}</td><td>${st(x)}</td></tr>`).join('')}
+  </tbody></table></div>`;
+}
+function exForm(req){
+  if(!(S.xf.open&&S.xf.req===req))return '';
+  const F=S.xf,pv=exPreview();
+  return `<div style="border-top:1px solid var(--line2);padding:16px 22px;display:flex;flex-direction:column;gap:12px;background:var(--soft)">
+    <b style="color:var(--navy)">طلب مادة إضافية على ${REQ_NAME[req]}</b>
+    <label class="fld" style="max-width:420px">الوجبة في هذا الإنتاج (إلزامي)<select id="xf-m" data-in="xfm" style="${F.meal?'':'border-color:#FCA5A5;background:var(--bad-bg)'}">${REQ_MEALS[req].length>1?`<option value=""${F.meal?'':' selected'}>— اختر الوجبة —</option>`:''}${REQ_MEALS[req].map(m=>`<option value="${m.id}"${m.id===F.meal?' selected':''}>${m.n} · ${m.s} وجبة</option>`).join('')}</select></label>
+    <div class="grid g4" style="gap:12px;align-items:end">
+      <label class="fld" style="grid-column:span 2">الصنف<select id="xf-k" data-in="xfk">
+        <optgroup label="أصناف خارج الوصفة">${EXC.filter(e=>!e.rec).map(e=>`<option value="${e.k}"${e.k===F.k?' selected':''}>${e.n} (${e.u})</option>`).join('')}</optgroup>
+        <optgroup label="زيادة على مكوّن في الوصفة">${EXC.filter(e=>e.rec).map(e=>`<option value="${e.k}"${e.k===F.k?' selected':''}>${e.n} (${e.u})</option>`).join('')}</optgroup></select></label>
+      <label class="fld">الكمية (${pv.c.u})<input class="in${F.q!==''&&!(pv.q>0)?' err':''}" style="width:100%" id="xf-q" data-in="xfq" value="${esc(F.q)}" inputmode="decimal" placeholder="0"></label>
+      <label class="fld">السبب (إلزامي)<select id="xf-r" data-in="xfr" class="${F.reason?'':'err'}" style="${F.reason?'':'border-color:#FCA5A5;background:var(--bad-bg)'}"><option value=""${F.reason?'':' selected'}>— اختر السبب —</option>${EX_REASONS.map(r=>`<option${r===F.reason?' selected':''}>${r}</option>`).join('')}</select></label>
+    </div>
+    <label class="fld">تفاصيل السبب (إلزامي)<input class="in wide${F.why.trim()?'':' err'}" id="xf-why" data-in="xfwhy" value="${esc(F.why)}" placeholder="مثال: الكافل طلب إضافة ليمون للشوربة"></label>
+    <div class="row"><span style="font-size:13px;color:var(--muted2)">التحميل:</span><div class="seg" role="group" aria-label="التحميل"><button data-act="xfCharge" data-v="1" aria-pressed="${F.charge}">على تكلفة هذا الإنتاج</button><button data-act="xfCharge" data-v="0" aria-pressed="${!F.charge}">مصروف عام للمطبخ</button></div></div>
+    <div class="grid g4" style="gap:10px">
+      <div class="card kpi" style="box-shadow:none"><span>المتاح بالمخزن</span><b class="num" style="font-size:19px">${f(pv.av)}</b></div>
+      <div class="card kpi" style="box-shadow:none"><span>→ صرف مخزني</span><b class="num" style="font-size:19px;color:var(--primary-h)">${f(pv.iss)}</b></div>
+      <div class="card kpi" style="box-shadow:none"><span>→ طلب شراء</span><b class="num" style="font-size:19px;color:var(--warn)">${f(pv.buy)}</b></div>
+      <div class="card kpi" style="box-shadow:none"><span>القيمة التقديرية</span><b class="num" style="font-size:19px;color:${pv.needAppr?'var(--warn)':'var(--navy)'}">${f(pv.val,2)}</b><i>${pv.needAppr?'تتجاوز '+EX_LIMIT+' — تحتاج اعتماد مدير المالية':'ضمن صلاحية مدير المطبخ'}</i></div>
+    </div>
+    ${F.charge?`<span class="hint">تُضاف لتكلفة الإنتاج وتظهر كسطر «إضافي» في الاستهلاك: تكلفة وجبة «${F.meal?REQ_MEALS[req].find(m=>m.id===F.meal).n:'…'}» +${F.meal?f(pv.val/REQ_MEALS[req].find(m=>m.id===F.meal).s,2):'—'} ج.م تقريبًا.</span>`:'<span class="hint">لا تدخل تكلفة الوجبة؛ تُحمَّل على مصروفات المطبخ العامة (KIT-01).</span>'}
+    <div class="row"><button class="btn pri" data-act="xfSubmit"${pv.errs.length||!can('kitchen')?' disabled':''}>إرسال الطلب الإضافي</button><button class="btn gh" data-act="xfClose">إلغاء</button>${pv.errs.length?`<span class="why">مطلوب: ${pv.errs.join(' · ')}</span>`:''}${gateNote('kitchen')}</div>
+  </div>`;
+}
+
+/* ---------------- nav ---------------- */
+const NAV=[
+  {g:'المطبخ',items:[['main','لوحة المطبخ'],['new','طلب إنتاج جديد'],['req','ملف طلب الإنتاج'],['issue','طلب الصرف المخزني'],['produce','الإنتاج والاستهلاك'],['dist','الوجبات والتوزيع']]},
+  {g:'التوريد',items:[['procure','طلب الشراء'],['po','أمر الشراء'],['receipt','استلام البضاعة']]},
+  {g:'المالية',items:[['invoice','فاتورة المورد والدفع'],['budget','ميزانية المطبخ']]},
+  {g:'الرقابة',items:[['approvals','الاعتمادات والتنبيهات']]}
+];
+function badges(){
+  const b={};
+  const L=S.is.lines; const issuable=['ch','ol','ts'].some(k=>storeAvail(k)>0&&L[k].iss<L[k].app);
+  if(issuable)b.issue=1;
+  if(S.pq.status==='pending')b.procure=1;
+  if(!S.rc.confirmed)b.receipt=1;
+  if(S.rc.confirmed&&!S.iv.paid)b.invoice=1;
+  const ap=S.approvals.length+(S.pq.status==='pending'?1:0)+S.ex.filter(x=>x.status==='pending').length; if(ap)b.approvals=ap;
+  return b;
+}
+function renderNav(){
+  const b=badges();
+  $('#nav').innerHTML=NAV.map(g=>`<div class="grp"><span>${g.g}</span>${g.items.map(([k,l])=>`<a href="#${k}" ${S.route===k?'aria-current="page"':''}><span class="dot"></span><span class="lbl">${l}</span>${b[k]?`<span class="badge">${b[k]}</span>`:''}</a>`).join('')}</div>`).join('');
+  $('#bellCnt').textContent=S.notes.filter(n=>n.unread).length;
+  $('#bellCnt').hidden=!S.notes.some(n=>n.unread);
+  const p=PEOPLE[S.role];$('#whoName').textContent=p[0];$('#whoRole').textContent=p[1];$('#whoIni').textContent=p[2];
+}
+
+/* ---------------- views ---------------- */
+const V={};
+
+V.main=()=>{
+  const c=chain();
+  const reqs=[
+    ...S.createdReqs.map(r=>({code:r.code,meal:r.meal,q:r.q,date:'الثلاثاء 21 أكتوبر',pct:r.pct,st:pill('warn','بانتظار الصرف والتوريد'),href:'#main'})),
+    {code:'KPR_000041',meal:'أرز بالدجاج',q:200,date:'السبت 18 أكتوبر',pct:c.pct,st:c.allIn?pill('info','جاهز للإنتاج'):pill('warn','توفير جزئي'),href:'#req'},
+    {code:'KPR_000040',meal:'شوربة عدس',q:180,date:'الخميس 16 أكتوبر',pct:100,st:pill('info','جاهز للإنتاج'),href:'#req'},
+    {code:'KPR_000039',meal:'كشري',q:150,date:'اليوم',pct:100,st:S.pr.done?pill('ok','مكتمل'):pill('acc','قيد المطابقة'),href:'#produce'},
+    {code:'KPR_000042',meal:'فول وطعمية',q:300,date:'الأحد 19 أكتوبر',pct:35,st:pill('warn','بانتظار طلب الشراء'),href:'#procure'}
+  ];
+  const barc=n=>n>=100?'var(--ok)':n>=60?'var(--primary)':'#D97706';
+  const alerts=[];
+  if(!S.rc.confirmed)alerts.push(['PO_000027 — توريد اليوم بانتظار الاستلام','30 دجاج و10 زيت وصلت المخزن','var(--warn)','#receipt']);
+  if(S.rc.confirmed&&!S.iv.posted)alerts.push(['فاتورة VW-88213 غير مطابقة','المفوتر 30 دجاج > المقبول 25','var(--bad)','#invoice']);
+  if(!S.pr.done)alerts.push(['فرق استهلاك عدس +10% في KPR_000039','يتجاوز حد 5% · مطلوب سبب','#D97706','#produce']);
+  alerts.push(['PO_000025 متأخر 3 أيام','شركة النيل للخضروات · KPR_000042','var(--bad)','#po']);
+  return `<div class="page">
+  <div class="head"><div class="t"><h1>لوحة المطبخ</h1><span class="sub">الإنتاج المخطط وتوفّر المواد والعجز وحالة التوريد والجاهزية</span></div><a class="btn pri" href="#new">+ طلب إنتاج جديد</a></div>
+  <div class="grid g5">
+    ${[['وجبات مخططة هذا الأسبوع',f(1240+S.createdReqs.reduce((a,r)=>a+r.q,0)),'طلبات مفتوحة','var(--navy)'],['جاهزية KPR_000041',c.pct+'%','من الكميات المطلوبة','var(--primary)'],['أصناف بها عجز',String(c.rows.filter(r=>r.out>0).length+4),'في 3 طلبات','var(--warn)'],['توريدات متأخرة','1','تجاوزت الموعد','var(--bad)'],['استخدام الميزانية','68%','فعلي + ارتباطات','var(--navy)']].map(k=>`<div class="card kpi"><span>${k[0]}</span><b class="num" style="color:${k[3]}">${k[1]}</b><i>${k[2]}</i></div>`).join('')}
+  </div>
+  <div class="grid g2">
+    <section class="card"><div class="ch"><h2>طلبات الإنتاج المفتوحة</h2></div><div class="tw"><table>
+      <thead><tr><th>الطلب</th><th>الوجبة</th><th>موعد الإنتاج</th><th style="min-width:170px">جاهزية المواد</th><th>الحالة</th></tr></thead>
+      <tbody>${reqs.map(r=>`<tr><td><a href="${r.href}" class="num" dir="ltr">${r.code}</a></td><td><b>${r.meal}</b> <span class="u">· <span class="num">${r.q}</span> وجبة</span></td><td>${r.date}</td><td><div class="row" style="flex-wrap:nowrap"><div class="bar"><i style="width:${r.pct}%;background:${barc(r.pct)}"></i></div><span class="num" style="font-size:12px;width:36px">${r.pct}%</span></div></td><td>${r.st}</td></tr>`).join('')}</tbody></table></div></section>
+    <div class="grid" style="align-content:start">
+      <section class="card list"><div class="ch"><h2>تحتاج متابعة</h2>${pill('bad plain',alerts.length)}</div>${alerts.map(a=>`<a class="it" href="${a[3]}"><span class="ldot" style="background:${a[2]}"></span><span class="tx"><b>${a[0]}</b><span>${a[1]}</span></span></a>`).join('')}</section>
+      <section class="card pad"><div class="row"><h2 style="flex:1">ميزانية مواد أكتوبر</h2><a href="#budget" style="font-size:13px">التفاصيل</a></div>
+        <div class="bar" style="height:12px;flex:none"><i style="width:52%;background:var(--primary)"></i><i style="width:16.4%;background:var(--gold)"></i></div>
+        <span class="hint">فعلي <b class="num">31,250</b> · ارتباطات <b class="num">9,840</b> · متاح <b class="num" style="color:var(--ok)">18,910</b> من 60,000</span></section>
+    </div>
+  </div>
+  <section class="card pad"><h2>مسار التوريد</h2><div class="grid g6" style="gap:12px">
+    ${[['طلبات شراء بانتظار الاعتماد',S.pq.status==='pending'?1:0,'#procure'],['أوامر شراء مفتوحة',4,'#po'],['استلامات اليوم',S.rc.confirmed?'تمت':'1','#receipt'],['فواتير بانتظار المطابقة',S.rc.confirmed&&!S.iv.posted?1:0,'#invoice'],['مستحقات الموردين',S.iv.posted&&!S.iv.paid?'15,105':'12,480','#invoice'],['طلبات صرف قابلة للتنفيذ',badges().issue?1:0,'#issue']].map(s=>`<a href="${s[2]}" style="display:flex;flex-direction:column;gap:4px;padding:12px 14px;border:1px solid var(--line2);border-radius:10px;background:var(--soft);color:var(--ink)"><span class="hint">${s[0]}</span><b class="num" style="font-size:21px;color:var(--navy)">${s[1]}</b></a>`).join('')}
+  </div></section></div>`;
+};
+
+/* new request */
+const NM=[
+  {k:'ri',name:'أرز مصري',unit:'كجم',per:0.1,on:34,res:8,blk:0,main:50,price:32},
+  {k:'ch',name:'دجاج',unit:'قطعة',per:0.5,on:75,res:10,blk:5,main:0,price:62},
+  {k:'ol',name:'زيت طعام',unit:'لتر',per:0.05,on:2,res:0,blk:2,main:6,price:78},
+  {k:'onion',name:'بصل',unit:'كجم',per:0.03,on:15,res:0,blk:0,main:20,price:14},
+  {k:'ts',name:'صلصة طماطم',unit:'كجم',per:0.02,on:3,res:1.5,blk:0,main:0,price:45}
+];
+function nrCalc(){
+  const s=S.nr.servings,both=S.nr.both;let issN=0,proN=0,cost=0,missingWhy=false;
+  const rows=NM.map(m=>{
+    const base=m.per*s, adj=S.nr.adj[m.k];
+    const req=adj?adj.q:base;
+    if(adj&&!adj.why.trim())missingWhy=true;
+    const on=m.on+(both?m.main:0), av=Math.max(0,on-m.res-m.blk), iss=Math.min(req,av), sh=Math.max(0,req-av);
+    if(iss>0)issN++; if(sh>0){proN++;cost+=sh*m.price;}
+    return Object.assign({},m,{base,req,on,av,iss,sh,adj,cls:sh<=0?['ok','متوفر كليًا']:iss>0?['warn','متوفر جزئيًا']:['bad','غير متوفر']});
+  });
+  return {rows,issN,proN,cost,missingWhy};
+}
+V.new=()=>{
+  const c=nrCalc(),ed=S.nr.edit;
+  return `<div class="page">
+  <div class="head"><div class="t"><span class="crumb"><a href="#main">لوحة المطبخ</a> / طلب إنتاج جديد</span><h1>طلب إنتاج جديد <span class="code" dir="ltr">KPR_000044</span></h1></div>${pill('neu','مسودة')}</div>
+  <section class="card" style="padding:16px 20px"><div class="grid g5" style="align-items:end;gap:14px">
+    <label class="fld" style="grid-column:span 2">الوجبة (الوصفة)<select id="nr-meal"><option>أرز بالدجاج — وصفة v3</option></select></label>
+    <label class="fld">نوع الوجبة<select id="nr-type"><option>غداء</option><option>إفطار</option><option>عشاء</option></select></label>
+    <div class="fld">عدد الوجبات<div class="stepper"><button data-act="nrInc" aria-label="زيادة 10">+</button><b>${S.nr.servings}</b><button data-act="nrDec" aria-label="إنقاص 10">−</button></div></div>
+    <label class="fld">تاريخ الإنتاج<input id="nr-date" value="الثلاثاء 21 أكتوبر 2026"></label>
+  </div></section>
+  <section class="card">
+    <div class="ch"><div style="flex:1;min-width:220px"><h2>فحص التوفّر والتخصيص المقترح</h2><span class="hint">المتاح للصرف = الرصيد − المحجوز − غير القابل للصرف (منتهي/تالف/محجور)</span></div>
+      <div class="seg" role="group" aria-label="مصادر الصرف"><button data-act="nrSrc" data-v="0" aria-pressed="${!S.nr.both}">مخزن المطبخ فقط</button><button data-act="nrSrc" data-v="1" aria-pressed="${S.nr.both}">+ المخزن الرئيسي</button></div></div>
+    <div class="tw"><table><thead><tr><th>الصنف</th><th>المطلوب</th><th>الرصيد</th><th>محجوز</th><th>غير قابل للصرف</th><th>المتاح</th><th>العجز</th><th>التصنيف</th><th style="background:var(--tint);color:var(--primary-h)">→ صرف</th><th style="background:var(--warn-bg);color:var(--warn)">→ شراء</th><th></th></tr></thead><tbody>
+    ${c.rows.map(r=>`<tr><td><b>${r.name}</b> <span class="u">${r.unit}</span></td>
+      <td class="num">${ed===r.k?`<input class="in" id="nr-q-${r.k}" data-in="nrq" data-k="${r.k}" value="${f(r.req)}">`:`<b>${f(r.req)}</b>${r.adj?` <span class="u">(وصفة ${f(r.base)})</span>`:''}`}</td>
+      <td class="num">${f(r.on)}</td><td class="num" style="color:var(--muted)">${f(r.res)}</td><td class="num" style="color:${r.blk?'var(--bad)':'var(--muted)'}">${f(r.blk)}</td>
+      <td class="num"><b>${f(r.av)}</b></td><td class="num" style="color:${r.sh?'var(--bad)':'var(--muted)'};font-weight:700">${r.sh?f(r.sh):'—'}</td>
+      <td>${pill(r.cls[0],r.cls[1])}</td>
+      <td class="num" style="background:#F3F9F8;color:var(--primary-h);font-weight:700">${r.iss?f(r.iss):'—'}</td>
+      <td class="num" style="background:#FFFDF5;color:var(--warn);font-weight:700">${r.sh?f(r.sh):'—'}</td>
+      <td>${ed===r.k?`<button class="btn sm" data-act="nrEditDone">تم</button>`:`<button class="btn sm gh" data-act="nrEdit" data-k="${r.k}">تعديل</button>`}</td></tr>
+      ${(ed===r.k||(r.adj&&!r.adj.why.trim()))?`<tr><td colspan="11" style="border-top:0;padding-top:0"><label class="fld" style="max-width:560px">سبب تعديل كمية ${r.name} (إلزامي)<input id="nr-why-${r.k}" data-in="nrwhy" data-k="${r.k}" class="${r.adj&&!r.adj.why.trim()?'in wide err':'in wide'}" value="${esc(r.adj?r.adj.why:'')}" placeholder="مثال: زيادة للتتبيلة"></label></td></tr>`:''}
+      ${r.adj&&ed!==r.k&&r.adj.why.trim()?`<tr><td colspan="11" style="border-top:0;padding-top:0"><span class="hint">تعديل يدوي: ${f(r.base)} ← <b class="num">${f(r.req)}</b> · «${esc(r.adj.why)}» — يُسجَّل في سجل التدقيق</span></td></tr>`:''}`).join('')}
+    </tbody></table></div>
+  </section>
+  <div class="grid g3">
+    <div class="card pad" style="border-color:var(--tint-bd)"><b style="color:var(--primary-h)">طلب صرف مخزني سيُنشأ</b><span class="hint"><b class="num">${c.issN}</b> أصناف من مخزن المطبخ${S.nr.both?' والمخزن الرئيسي':''}. لا سطر بكمية صفر.</span></div>
+    <div class="card pad" style="border-color:var(--warn-bd)"><b style="color:var(--warn)">${c.proN?'طلب شراء واحد سيُنشأ':'لا حاجة لشراء'}</b><span class="hint"><b class="num">${c.proN}</b> أصناف مجمّعة · تقديري <b class="num">${f(c.cost,2)}</b> ج.م</span></div>
+    <div class="card pad"><b style="color:var(--navy)">أثر الميزانية</b><span class="hint">متاح 18,910 ← بعد الطلب <b class="num" style="color:${18910-c.cost<6000?'var(--warn)':'var(--ok)'}">${f(18910-c.cost,2)}</b></span></div>
+  </div>
+  <div class="row"><button class="btn pri" data-act="nrConfirm"${c.missingWhy||!can('kitchen')?' disabled':''}>تأكيد التخصيص وإرسال الطلب</button><button class="btn" data-act="toastMsg" data-msg="حُفظ الطلب كمسودة">حفظ كمسودة</button>${c.missingWhy?'<span class="why">اكتب سبب التعديل اليدوي قبل الإرسال</span>':''}${gateNote('kitchen')}</div>
+  </div>`;
+};
+
+/* request detail */
+V.req=()=>{
+  const c=chain();
+  const S7=['مسودة','مُرسل','تخصيص مؤكد','توفير جزئي','جاهز للإنتاج','تم الإنتاج','مطابقة وإغلاق'];
+  const cur=c.allIn?4:3;
+  const docs=[
+    ['طلب صرف مخزني','KIS_000058',c.allIn?pill('ok','مصروف بالكامل'):pill('warn','مصروف جزئيًا'),'#issue',0],
+    ['طلب شراء','KPQ_000018',pill('ok','تحوّل لأمر شراء'),'#procure',0],
+    ['أمر شراء — شركة الوادي','PO_000027',S.rc.confirmed?pill('warn','مستلم جزئيًا'):pill('info','معتمد — بانتظار التوريد'),'#po',1],
+    ['استلام بضاعة','GRN_000064',S.rc.confirmed?pill('ok','مؤكد'):pill('neu','مسودة'),'#receipt',2],
+    ['فاتورة مورد','VW-88213',S.iv.paid?pill('ok','مدفوعة'):S.iv.posted?pill('info','مرحّلة جزئيًا'):pill('bad','فرق مطابقة'),'#invoice',2],
+    ['ارتباط ميزانية','BC_000112',pill('acc','3,767.76'),'#budget',1]
+  ];
+  return `<div class="page">
+  <div class="head"><div class="t"><span class="crumb"><a href="#main">لوحة المطبخ</a> / طلبات الإنتاج</span><h1>أرز بالدجاج — 200 وجبة <span class="code" dir="ltr">KPR_000041</span></h1><span class="sub">الوجبات: أرز بالدجاج 200 + سلطة خضراء 200 · الإنتاج السبت 18 أكتوبر · المسؤول أحمد محمود · موسم المولد النبوي 1448</span></div>
+  <a class="btn ${c.allIn?'pri':''}" href="#produce" ${c.allIn?'':'aria-disabled="true" style="pointer-events:none;opacity:.6"'}>${c.allIn?'بدء الإنتاج':'بدء الإنتاج (بانتظار المواد)'}</a></div>
+  <ol class="card steps" aria-label="مراحل الطلب">${S7.map((t,i)=>`<li class="${i<cur?'done':i===cur?'cur':''}"><span class="n">${i<cur?'✓':i+1}</span><span class="l">${t}</span><span class="ln"></span></li>`).join('')}</ol>
+  <div class="grid g2">
+    <section class="card"><div class="ch"><div style="flex:1"><h2>مطابقة الكميات لكل صنف</h2><span class="hint">المطلوب ← المعتمد ← المصروف ← المطلوب شراؤه ← المستلم ← المستهلك ← المرتجع</span></div></div>
+    <div class="tw"><table><thead><tr><th>الصنف</th><th>مطلوب</th><th>معتمد</th><th>مصروف</th><th>للشراء</th><th>مستلم مقبول</th><th>مستهلك</th><th>مرتجع</th><th>متبقٍ</th></tr></thead><tbody>
+    ${c.rows.map(r=>`<tr class="num"${r.extra?' style="background:#FFFDF5"':''}><td style="font-family:var(--f-ar)"><b>${r.n}</b> <span class="u">${r.u}</span>${r.extra?` ${pill('warn plain','إضافي')}`:''}</td><td><b>${f(r.req)}</b></td><td>${f(r.app)}</td><td style="color:var(--primary-h)">${f(r.iss)}</td><td style="color:var(--warn)">${r.ord?f(r.ord):'—'}</td><td>${r.rec===null?'—':f(r.rec)}</td><td style="color:var(--muted)">—</td><td style="color:var(--muted)">—</td><td style="font-weight:700;color:${r.out?'var(--bad)':'var(--ok)'}">${f(r.out)}</td></tr>`).join('')}
+    </tbody></table></div><div class="cf"><span class="hint">جرّب: «استلام البضاعة» بدور أمين المخزن ← ثم «طلب الصرف» ← يتحدث هذا الجدول.</span></div></section>
+    <div class="grid" style="align-content:start">
+      <section class="card list"><div class="ch"><h2>المستندات المرتبطة</h2></div>${docs.map(d=>`<a class="it" href="${d[3]}" style="padding-right:${22+d[4]*16}px"><span class="tx"><b style="font-weight:500">${d[0]}</b><span class="num" dir="ltr" style="text-align:right">${d[1]}</span></span>${d[2]}</a>`).join('')}</section>
+      <section class="card pad"><h2>سجل التدقيق</h2>${S.log.slice(0,7).map(l=>`<div class="row" style="flex-wrap:nowrap;font-size:12.5px;align-items:flex-start"><span class="num" style="color:var(--muted);width:78px;flex:none" dir="ltr">${l.at}</span><span><b>${l.who}</b> · ${esc(l.what)}</span></div>`).join('')}</section>
+    </div>
+  </div>
+  ${exSection('r41')}</div>`;
+};
+function exSection(req){
+  return `<section class="card" id="extras"><div class="ch"><div style="flex:1;min-width:220px"><h2>مواد إضافية على الطلب</h2><span class="hint">أصناف خارج الوصفة أو زيادة على مكوّن فيها — تمر بفحص التوفّر نفسه وتُحسب على هذا الإنتاج (FR-017)</span></div>${S.xf.open&&S.xf.req===req?'':`<button class="btn pri sm" data-act="xfOpen" data-r="${req}">+ طلب مادة إضافية</button>`}</div>${exForm(req)}${exTable(req)}</section>`;
+}
+
+/* issue */
+const ISN={ri:['أرز مصري','كجم'],ch:['دجاج','قطعة'],ol:['زيت طعام','لتر'],on:['بصل','كجم'],ts:['صلصة طماطم','كجم']};
+function isCalc(){
+  let errs=0,any=false;
+  const rows=Object.keys(S.is.lines).map(k=>{const L=S.is.lines[k],out=L.app-L.iss,av=storeAvail(k),now=Number(L.now)||0;let err='';
+    if(now<0)err='كمية غير صحيحة';else if(now>out)err=`يتجاوز المتبقي المعتمد (${f(out)})`;else if(now>av)err=`يتجاوز المتاح في المخزن (${f(av)})`;
+    if(err)errs++; if(now>0)any=true; return {k,n:L.n,u:L.u,extra:L.extra,app:L.app,iss:L.iss,out,av,now:L.now,err};});
+  return {rows,errs,any};
+}
+V.issue=()=>{
+  const c=isCalc(),full=c.rows.every(r=>r.out===0);
+  return `<div class="page">
+  <div class="head"><div class="t"><span class="crumb">طلبات الصرف · مرتبط بـ <a href="#req" class="num">KPR_000041</a></span><h1>طلب صرف <span class="code" dir="ltr">KIS_000058</span></h1></div>${full?pill('ok','مصروف بالكامل'):pill('warn','مصروف جزئيًا')}</div>
+  <section class="card meta">${[['من مخزن','مخزن المطبخ — المقر'],['إلى','مطبخ المقر الرئيسي'],['الطالب','أحمد محمود'],['تاريخ الإنشاء','12 أكتوبر 2026'],['التسليم المطلوب','17 أكتوبر 2026'],['المعتمد','سامي فؤاد · 12/10']].map(m=>`<div><span>${m[0]}</span><b>${m[1]}</b></div>`).join('')}</section>
+  <div class="grid g2">
+    <section class="card"><div class="ch"><h2>دفعة الصرف الحالية</h2><span class="hint">الصرف ≤ المتبقي المعتمد وَ ≤ المتاح · يُخصم الرصيد عند التأكيد فقط</span></div>
+    <div class="tw"><table><thead><tr><th>الصنف</th><th>معتمد</th><th>مصروف</th><th>متبقٍ</th><th>متاح بالمخزن</th><th>يُصرف الآن</th></tr></thead><tbody>
+    ${c.rows.map(r=>`<tr><td><b>${r.n}</b> <span class="u">${r.u}</span></td><td class="num">${f(r.app)}</td><td class="num" style="color:var(--primary-h)">${f(r.iss)}</td><td class="num"><b>${f(r.out)}</b></td><td class="num" style="color:${r.av?'var(--ok)':'var(--muted)'}">${f(r.av)}</td>
+      <td>${r.out===0?'<span class="u">مكتمل</span>':`<input class="in${r.err?' err':''}" id="is-${r.k}" data-in="isnow" data-k="${r.k}" value="${esc(r.now)}" inputmode="decimal" aria-label="الكمية المصروفة الآن لـ ${r.n}">${r.err?`<span class="errt">${r.err}</span>`:''}`}</td></tr>`).join('')}
+    </tbody></table></div>
+    <div class="cf"><button class="btn sm" data-act="isFill">تعبئة المتاح</button><span style="flex:1"></span>${gateNote('store')}<button class="btn pri sm" data-act="isConfirm"${c.errs||!c.any||!can('store')?' disabled':''}>تأكيد الصرف</button></div></section>
+    <div class="grid" style="align-content:start">
+      <section class="card list"><div class="ch"><h2>حركات الصرف واستلام المطبخ</h2></div>${S.is.txs.map(t=>`<div class="it" style="flex-direction:column;gap:4px"><div class="row" style="width:100%"><b class="num" dir="ltr">${t.code}</b><span class="hint">${t.when}</span><span style="flex:1"></span>${t.disc?pill('warn','مستلم بفرق'):pill('ok','مستلم')}</div><span style="font-size:12.5px;color:var(--muted2)">${t.items}</span><span class="hint">صرف: ${t.by} · استلام المطبخ: ${t.rcv}</span>${t.disc?`<span class="note bad" style="padding:6px 10px;font-size:12px">${t.disc}</span>`:''}</div>`).join('')}</section>
+      <section class="card pad"><h2>مرتجعات للمخزن</h2><span class="hint">المواد غير المستخدمة بعد الإنتاج تُرتجع بمستند مرتبط بهذا الطلب.</span></section>
+    </div>
+  </div></div>`;
+};
+
+/* procurement */
+const PQL=[['فول جاف','كجم','KPR_000042',45,45,38,'بديل عن فول مدمس معلب — سبب مسجّل'],['خبز بلدي','رغيف','KPR_000042',600,650,1.5,'كمية معدّلة 600 ← 650'],['زيت طعام','لتر','KPR_000042',15,5,78,'10 لتر مغطاة بـ PO_000027 — منع تكرار'],['مكرونة','كجم','KPR_000043',42,42,29,''],['صلصة طماطم','كجم','KPR_000043',6,6,45,''],['جبن رومي','كجم','KPR_000043',12,12,201.4167,'']];
+const PQ_FLOW=[['proc','مراجعة المشتريات','منى عادل'],['acct','اعتماد الميزانية','المحاسب — الإجمالي > 1,000'],['fin','اعتماد مدير المالية','فئة الخبز > 90% من ميزانيتها']];
+V.procure=()=>{
+  const st=S.pq.status,step=S.pq.step;
+  const statuses=['مسودة','مُرسل','بانتظار الاعتماد','معتمد','مرفوض','مُعاد للاستيضاح','تحوّل لأمر شراء','منفّذ جزئيًا','منفّذ','ملغى'];
+  const curS={pending:2,approved:3,rejected:4,returned:5,converted:6}[st];
+  const need=PQ_FLOW[step-1];
+  return `<div class="page">
+  <div class="head"><div class="t"><span class="crumb">طلبات الشراء · مجمّع من <a href="#main" class="num">KPR_000042</a> و<a href="#main" class="num">KPR_000043</a></span><h1>طلب شراء <span class="code" dir="ltr">KPQ_000019</span></h1></div>${pill(st==='pending'?'info':st==='rejected'?'bad':st==='returned'?'warn':'ok',statuses[curS])}</div>
+  <div class="row" aria-label="الحالات">${statuses.map((t,i)=>`<span class="pill plain ${i===curS?'acc':'neu'}" style="${i===curS?'font-weight:700':''}">${t}</span>`).join('')}</div>
+  <div class="grid g2">
+    <div class="grid" style="align-content:start">
+      <section class="card"><div class="ch"><h2>الأصناف المطلوب شراؤها</h2><span class="hint">التسليم قبل 18 أكتوبر · الجهة: المطبخ KIT-01</span></div><div class="tw"><table><thead><tr><th>الصنف</th><th>طلب الإنتاج</th><th>العجز</th><th>مطلوب</th><th>سعر تقديري</th><th>الإجمالي</th></tr></thead><tbody>
+      ${PQL.map(l=>`<tr><td><b>${l[0]}</b> <span class="u">${l[1]}</span>${l[6]?`<div class="why" style="color:${l[6].includes('مغطاة')?'var(--info)':'var(--warn)'}">${l[6]}</div>`:''}</td><td class="num" dir="ltr" style="text-align:right">${l[2]}</td><td class="num" style="color:var(--muted)">${l[3]}</td><td class="num"><b>${l[4]}</b></td><td class="num">${f(l[5],2)}</td><td class="num"><b>${f(l[4]*l[5],2)}</b></td></tr>`).join('')}
+      <tr><td colspan="5" style="background:var(--soft)"><b>الإجمالي التقديري</b></td><td class="num" style="background:var(--soft);font-weight:800;color:var(--navy)">6,980.00</td></tr></tbody></table></div></section>
+      <section class="card pad"><h2>القرار</h2>
+        ${st==='pending'?`<p class="hint" style="margin:0">المرحلة الحالية: <b>${need[1]}</b> — بدور «${ROLE_NAME[need[0]]}»</p>
+        <label class="fld">ملاحظات / سبب (إلزامي عند الرفض أو الإرجاع)<textarea id="pq-reason" data-in="pqreason" rows="2" placeholder="مثال: يرجى توضيح سبب زيادة الخبز">${esc(S.pq.reason)}</textarea></label>
+        <div class="row"><button class="btn pri" data-act="pqApprove"${gate(need[0])}>اعتماد</button><button class="btn" data-act="pqReturn"${gate(need[0])}>إرجاع للاستيضاح</button><button class="btn dng" data-act="pqReject"${gate(need[0])}>رفض</button>${gateNote(need[0])}</div>`:
+        st==='approved'?`<p class="hint" style="margin:0">اعتُمد الطلب بكل مراحله. يمكن للمشتريات تحويله لأمر شراء.</p><div class="row"><button class="btn pri" data-act="pqConvert"${gate('proc')}>تحويل لأمر شراء</button>${gateNote('proc')}</div>`:
+        st==='converted'?`<p class="hint" style="margin:0">تحوّل إلى أمر الشراء <b class="num">PO_000030</b> (مسودة لدى المشتريات). المراجع لطلبات الإنتاج محفوظة لكل سطر.</p>`:
+        `<p class="hint" style="margin:0">${st==='rejected'?'رُفض الطلب':'أُعيد للمطبخ للاستيضاح'} — السبب: «${esc(S.pq.reason)}»</p><div class="row"><button class="btn" data-act="pqResubmit"${gate('kitchen')}>إعادة الإرسال بعد التصحيح</button>${gateNote('kitchen')}</div>`}
+      </section>
+    </div>
+    <div class="grid" style="align-content:start">
+      <section class="card pad" style="border-color:var(--warn-bd)"><div class="row"><h2 style="flex:1">فحص الميزانية</h2>${pill('warn','تحذير')}</div>
+        <div class="bar" style="height:10px;flex:none"><i style="width:52%;background:var(--primary)"></i><i style="width:16.4%;background:var(--gold)"></i><i style="width:11.6%;background:#F59E0B"></i></div>
+        <span class="hint">فعلي 31,250 + ارتباطات 9,840 + هذا الطلب <b class="num">6,980</b> = <b>80%</b> من 60,000</span>
+        <span class="why">فئة «خبز ومخبوزات» ستصل 96% — يتطلب اعتماد مدير المالية</span></section>
+      <section class="card pad"><h2>مسار الاعتماد</h2>
+        <div class="ap done"><span class="n">✓</span><span class="tx"><b>أُرسل — أحمد محمود</b><span>13/10 09:15</span></span></div>
+        ${PQ_FLOW.map((p,i)=>{const s=i+1;const cls=(st!=='pending'&&st!=='rejected'&&st!=='returned')||s<step?'done':(s===step&&st==='pending')?'cur':'';return `<div class="ap ${cls}"><span class="n">${cls==='done'?'✓':s+1}</span><span class="tx"><b>${p[1]}</b><span>${p[2]} · دور ${ROLE_NAME[p[0]]}</span></span></div>`;}).join('')}
+        <span class="hint" style="border-top:1px solid var(--soft2);padding-top:8px">فصل المهام: صاحب الطلب لا يعتمده.</span></section>
+      <section class="card pad"><h2>السجل</h2>${S.pq.hist.map(h=>`<span class="hint"><b style="color:var(--ink)">${h.who}</b> · ${esc(h.what)} · <span class="num">${h.at}</span></span>`).join('')}</section>
+    </div>
+  </div></div>`;
+};
+
+/* PO */
+V.po=()=>{
+  const lines=Object.keys(PO).map(k=>{const p=PO[k],r=received(k),inv=S.iv.posted?Math.min(r,k==='ch'?30:k==='ol'?10:0):0;return {k,...p,r,inv,out:p.o-r,v:p.o*p.p};});
+  const st=!S.rc.confirmed?pill('info','معتمد — بانتظار التوريد'):pill('warn','مستلم جزئيًا');
+  return `<div class="page">
+  <div class="head"><div class="t"><span class="crumb">أوامر الشراء · من <a href="#procure" class="num">KPQ_000018</a> ← <a href="#req" class="num">KPR_000041</a></span><h1>أمر شراء <span class="code" dir="ltr">PO_000027</span></h1></div>${st}<button class="btn" data-act="toastMsg" data-msg="أُنشئ الإصدار 2 كمسودة تعديل — يحتاج اعتمادًا جديدًا">تعديل (إصدار 2)</button><a class="btn pri" href="#receipt">تسجيل استلام</a></div>
+  <section class="card meta">${[['المورد','شركة الوادي للأغذية'],['التسليم إلى','مخزن المطبخ — المقر'],['موعد التسليم','16 أكتوبر 2026'],['شروط التسليم','تسليم الموقع، تبريد للدواجن'],['شروط الدفع','آجل 30 يومًا'],['الصندوق / المركز','صندوق المطبخ · KIT-01']].map(m=>`<div><span>${m[0]}</span><b>${m[1]}</b></div>`).join('')}</section>
+  <div class="grid g2">
+    <section class="card"><div class="ch"><h2>بنود الأمر</h2></div><div class="tw"><table><thead><tr><th>الصنف</th><th>سعر الوحدة</th><th>مطلوب</th><th>مستلم</th><th>مفوتر</th><th>ملغى</th><th>متبقٍ</th><th>القيمة</th></tr></thead><tbody>
+    ${lines.map(l=>`<tr class="num"><td style="font-family:var(--f-ar)"><b>${l.n}</b> <span class="u">${l.u}</span></td><td>${f(l.p,2)}</td><td><b>${f(l.o)}</b></td><td style="color:var(--ok)">${f(l.r)}</td><td>${f(l.inv)}</td><td style="color:var(--muted)">0</td><td style="font-weight:700;color:${l.out?'var(--warn)':'var(--ok)'}">${f(l.out)}</td><td>${f(l.v,2)}</td></tr>`).join('')}
+    </tbody></table></div>
+    <div class="cf" style="justify-content:flex-end"><div class="kv" style="min-width:260px"><span>قبل الخصم</span><b class="num">3,372.50</b><span>خصم 2%</span><b class="num" style="color:var(--bad)">−67.45</b><span>ضريبة 14%</span><b class="num">462.71</b><span style="color:var(--navy);font-weight:700">الإجمالي (ج.م)</span><b class="num" style="font-size:18px;color:var(--navy)">3,767.76</b></div></div></section>
+    <div class="grid" style="align-content:start">
+      <section class="card pad"><h2>الاعتماد</h2><span class="hint">القاعدة: أوامر الشراء &gt; 2,000 تحتاج مدير المالية · ارتباط ميزانية <b class="num">BC_000112</b> عند الاعتماد (ليس مصروفًا)</span>
+        ${[['منى عادل','أنشأت الأمر','13/10 12:30'],['كريم سعيد','اعتماد الميزانية','13/10 14:05'],['هالة يوسف','اعتماد مدير المالية','13/10 16:20']].map(a=>`<div class="ap done"><span class="n">✓</span><span class="tx"><b>${a[0]} · ${a[1]}</b><span class="num">${a[2]}</span></span></div>`).join('')}
+        <span class="note ok" style="font-size:12px;padding:6px 10px">فصل المهام: المنشئ ≠ المعتمد ≠ المستلم</span></section>
+      <section class="card"><div class="ch"><h2>عروض الأسعار</h2><span class="hint">3 عروض مطلوبة فوق 2,000</span></div><div class="tw"><table><thead><tr><th>المورد</th><th>الإجمالي</th><th>التسليم</th><th>التقييم</th></tr></thead><tbody>
+        <tr style="background:#F3F9F8"><td><b>شركة الوادي ✓</b></td><td class="num">3,767.76</td><td>3 أيام</td><td style="color:var(--ok)">الأقل · مختار</td></tr>
+        <tr><td>مؤسسة النجمة</td><td class="num">3,958.20</td><td>يومان</td><td class="u">+5.1%</td></tr>
+        <tr><td>دواجن الريف</td><td class="num">4,104.00</td><td>4 أيام</td><td class="u">+8.9%</td></tr></tbody></table></div></section>
+    </div>
+  </div></div>`;
+};
+
+/* receipt */
+const RCN={ch:'دجاج',ol:'زيت طعام',ts:'صلصة طماطم'};
+function rcCalc(){
+  let errs=0;
+  const rows=Object.keys(S.rc.lines).map(k=>{const L=S.rc.lines[k],rem=PO[k].o,d=+L.d||0,a=+L.a||0,r=+L.r||0,dm=+L.dm||0;let err='';
+    if(a+r+dm!==d)err='المقبول + المرفوض + التالف يجب أن يساوي المسلّم';
+    else if(d>rem*1.05)err=`يتجاوز المتبقي مع التفاوت 5% (${f(rem*1.05)})`;
+    if(err)errs++; return {k,n:RCN[k],u:PO[k].u,rem,d,a,r,dm,short:Math.max(0,rem-d),L,err};});
+  const val=rows.reduce((s,r)=>s+r.a*PO[r.k].p,0);
+  return {rows,errs,val};
+}
+V.receipt=()=>{
+  const c=rcCalc(),done=S.rc.confirmed,dis=done?' disabled':'';
+  const q=c.rows.reduce((s,r)=>s+r.r+r.dm,0);
+  return `<div class="page">
+  <div class="head"><div class="t"><span class="crumb">استلام البضاعة · مقابل <a href="#po" class="num">PO_000027</a> — شركة الوادي</span><h1>إذن استلام <span class="code" dir="ltr">GRN_000064</span></h1></div>${done?pill('ok','مؤكد'):pill('neu','مسودة — قيد الفحص')}</div>
+  <section class="card meta">${[['تاريخ الاستلام','14 أكتوبر 2026'],['مكان الاستلام','مخزن المطبخ — المقر'],['إذن تسليم المورد','DN-55120'],['المستلم',done?'سامي فؤاد':me()],['حرارة الدواجن','6°م (الحد 4°م)'],['طلب الإنتاج','KPR_000041']].map(m=>`<div><span>${m[0]}</span><b>${m[1]}</b></div>`).join('')}</section>
+  <section class="card"><div class="ch"><h2>فحص البنود</h2><span class="hint">المتاح للإنتاج = المقبول فقط · تفاوت الاستلام الزائد 5%</span></div><div class="tw"><table><thead><tr><th>الصنف</th><th>متبقٍ في الأمر</th><th>مُسلّم</th><th style="color:var(--ok)">مقبول</th><th style="color:var(--bad)">مرفوض</th><th style="color:var(--warn)">تالف</th><th>لم يُسلَّم</th><th>الدفعة / الصلاحية</th></tr></thead><tbody>
+  ${c.rows.map(r=>`<tr><td><b>${r.n}</b> <span class="u">${r.u}</span>${r.err?`<span class="errt">${r.err}</span>`:''}</td><td class="num" style="color:var(--muted)">${f(r.rem)}</td>
+    ${['d','a','r','dm'].map(fk=>`<td><input class="in${fk==='a'?' okc':''}${r.err?' err':''}" style="width:64px" id="rc-${r.k}-${fk}" data-in="rc" data-k="${r.k}" data-f="${fk}" value="${esc(r.L[fk])}" inputmode="decimal"${dis} aria-label="${r.n}"></td>`).join('')}
+    <td class="num" style="font-weight:700;color:${r.short?'var(--warn)':'var(--ok)'}">${f(r.short)}</td><td class="num" style="font-size:12.5px">${r.k==='ch'?'GRN64-CH · 20/10/2026':r.k==='ol'?'GRN64-OL · 03/2027':'—'}</td></tr>`).join('')}
+  </tbody></table></div></section>
+  <div class="grid g3">
+    <div class="card pad" style="border-color:var(--ok-bd)"><b style="color:var(--ok)">يدخل المخزون (المقبول فقط)</b><span class="hint">${c.rows.filter(r=>r.a).map(r=>`${r.n} ${f(r.a)}`).join(' · ')||'لا شيء'} ← مخزن المطبخ</span><span class="hint">القيمة <b class="num">${f(c.val,2)}</b> ج.م قبل الضريبة</span></div>
+    <div class="card pad" style="border-color:var(--bad-bd)"><b style="color:var(--bad)">منطقة الحجر</b><span class="hint">مرفوض وتالف: <b class="num">${f(q)}</b> — غير متاح للإنتاج</span><label class="fld">المعالجة<select id="rc-treat" data-in="rctreat"${dis}>${['إرجاع للمورد + طلب إشعار دائن','قبول بعد إعادة الفحص','إعدام بمحضر'].map(o=>`<option${o===S.rc.treat?' selected':''}>${o}</option>`).join('')}</select></label></div>
+    <div class="card pad"><b style="color:var(--navy)">أثر الاستلام على الأمر</b>${c.rows.map(r=>`<span class="hint">${r.n}: متبقٍ <b class="num">${f(r.rem-r.a)}</b></span>`).join('')}<span class="why">الأمر يبقى «مستلم جزئيًا» حتى اكتمال الكميات أو إغلاقه بالمتبقي</span></div>
+  </div>
+  <div class="row">${done?'<span class="note ok">تم التأكيد · أُشعر المطبخ بالمتاح للصرف · قيد JE_000903 مرحّل</span>':`<button class="btn pri" data-act="rcConfirm"${c.errs||!can('store')?' disabled':''}>تأكيد الاستلام</button>${gateNote('store')}<span class="hint">المستلم ليس من أنشأ أو اعتمد الأمر</span>`}</div>
+  </div>`;
+};
+
+/* invoice */
+V.invoice=()=>{
+  const ok=S.rc.confirmed, aCh=received('ch'), aOl=received('ol');
+  const matched=aCh*62+aOl*80, disc=matched*0.02, vat=(matched-disc)*0.14, pay=matched-disc+vat, held=2971.75-pay;
+  const st=!ok?pill('neu','بانتظار الاستلام'):S.iv.paid?pill('ok','مدفوعة'):S.iv.posted?pill('info','مرحّلة جزئيًا'):pill('bad','موقوفة — فرق مطابقة');
+  return `<div class="page">
+  <div class="head"><div class="t"><span class="crumb">فواتير الموردين · شركة الوادي · <a href="#po" class="num">PO_000027</a> · <a href="#receipt" class="num">GRN_000064</a></span><h1>فاتورة مورد <span class="code" dir="ltr">VW-88213</span></h1></div>${st}</div>
+  <section class="card meta">${[['تاريخ الفاتورة','14 أكتوبر 2026'],['قيمة الفاتورة','2,971.75 ج.م'],['الضريبة','364.95 (14%)'],['شروط الدفع','آجل 30 يومًا'],['المرفقات','فاتورة.pdf · إذن تسليم'],['المحاسب','كريم سعيد']].map(m=>`<div><span>${m[0]}</span><b>${m[1]}</b></div>`).join('')}</section>
+  ${!ok?`<div class="note warn">لا يمكن مطابقة الفاتورة قبل تأكيد الاستلام. <a href="#receipt">اذهب إلى الاستلام</a></div>`:''}
+  <section class="card"><div class="ch"><h2>المطابقة الثلاثية: أمر الشراء ↔ الاستلام ↔ الفاتورة</h2><span class="hint">التفاوت: كمية 0% · سعر ±3%</span></div><div class="tw"><table><thead><tr><th>الصنف</th><th>أمر الشراء</th><th>مستلم مقبول</th><th>مفوتر</th><th>فرق الكمية</th><th>فرق السعر</th><th>النتيجة</th></tr></thead><tbody>
+    <tr><td><b>دجاج</b></td><td class="num">40 × 62.00</td><td class="num">${f(aCh)}</td><td class="num"><b>30 × 62.00</b></td><td class="num" style="color:${30-aCh?'var(--bad)':'var(--muted)'}">${30-aCh>0?'+':''}${f(30-aCh)}</td><td class="num">0%</td><td>${30-aCh?pill('bad','غير مطابق — كمية'):pill('ok','مطابق')}</td></tr>
+    <tr><td><b>زيت طعام</b></td><td class="num">10 × 78.00</td><td class="num">${f(aOl)}</td><td class="num"><b>10 × 80.00</b></td><td class="num" style="color:${10-aOl?'var(--bad)':'var(--muted)'}">${f(10-aOl)}</td><td class="num" style="color:var(--warn)">+2.56%</td><td>${10-aOl?pill('bad','غير مطابق — كمية'):pill('warn','ضمن التفاوت')}</td></tr>
+  </tbody></table></div><div class="cf"><span class="hint">✓ لا يوجد رقم فاتورة مكرر · ✓ كل البنود مرتبطة بأمر شراء</span></div></section>
+  <div class="grid g2">
+    <section class="card"><div class="ch"><h2>القيود المحاسبية</h2><span class="hint">مركز التكلفة KIT-01 · صندوق المطبخ · أكتوبر 2026</span></div><div class="tw"><table><thead><tr><th>القيد</th><th>الحساب</th><th>مدين</th><th>دائن</th></tr></thead><tbody>
+      <tr><td class="u">JE_000903 · ${ok?'مرحّل':'عند الاستلام'}</td><td>مخزون المطبخ</td><td class="num">${f(aCh*62+aOl*78,2)}</td><td></td></tr>
+      <tr><td></td><td style="padding-right:28px">استلامات غير مفوترة</td><td></td><td class="num">${f(aCh*62+aOl*78,2)}</td></tr>
+      <tr><td class="u">JE_000904 · ${S.iv.posted?'مرحّل':'مقترح'}</td><td>استلامات غير مفوترة</td><td class="num">${f(aCh*62+aOl*78,2)}</td><td></td></tr>
+      <tr><td></td><td>فروق أسعار الشراء</td><td class="num">${f(aOl*2,2)}</td><td></td></tr>
+      <tr><td></td><td>ضريبة مدخلات</td><td class="num">${f(vat,2)}</td><td></td></tr>
+      <tr><td></td><td style="padding-right:28px">خصم مكتسب</td><td></td><td class="num">${f(disc,2)}</td></tr>
+      <tr><td></td><td style="padding-right:28px">الموردون — شركة الوادي</td><td></td><td class="num">${f(pay,2)}</td></tr>
+      ${S.iv.paid?`<tr><td class="u">JE_000910 · مرحّل</td><td>الموردون — شركة الوادي</td><td class="num">${f(pay,2)}</td><td></td></tr><tr><td></td><td style="padding-right:28px">بنك المطبخ — بنك مصر</td><td></td><td class="num">${f(pay,2)}</td></tr>`:''}
+      <tr><td class="u">لاحقًا</td><td colspan="3">مصروف مواد المطبخ ← مخزون المطبخ عند الاستهلاك في الإنتاج</td></tr>
+    </tbody></table></div><div class="cf"><span class="hint">لا يُعدّل قيد مرحّل؛ التصحيح بقيد عكسي.</span></div></section>
+    <section class="card pad"><h2>المستحق والدفع</h2>
+      <div class="kv"><span>الجزء المطابق</span><b class="num">${f(pay,2)}</b><span>موقوف حتى إشعار دائن</span><b class="num" style="color:var(--bad)">${f(Math.max(0,held),2)}</b><span>الاستحقاق</span><b>13 نوفمبر 2026</b></div>
+      <label class="fld">الدفع من<select id="iv-acc"><option>بنك المطبخ — بنك مصر …4471</option><option>خزينة المطبخ</option></select></label>
+      <div class="row">
+        ${!S.iv.posted?`<button class="btn pri" data-act="ivPost"${!ok||!can('acct')?' disabled':''}>ترحيل الجزء المطابق</button><button class="btn" data-act="toastMsg" data-msg="أُرسل طلب إشعار دائن بـ 5 قطع دجاج للمورد"${!ok?' disabled':''}>طلب إشعار دائن</button>${ok?gateNote('acct'):''}`:
+          !S.iv.paid?`<button class="btn pri" data-act="ivPay"${gate('fin')}>اعتماد الدفع</button>${gateNote('fin')}`:`<span class="note ok">دُفع ${f(pay,2)} ج.م · لم يُنشأ مصروف ثانٍ</span>`}
+      </div>
+      <span class="hint">مُدخل الفاتورة (المحاسب) ≠ معتمد الدفع (مدير المالية)</span>
+    </section>
+  </div></div>`;
+};
+
+/* produce */
+function prCalc(){
+  let blockers=[];
+  const line=(l,i,x)=>{const co=Number(x?x.co:l.co);const pct=Math.round((co-l.pl)/l.pl*1000)/10;const over=Math.abs(pct)>5;const ret=Math.max(0,l.is-co);let err='';const why=x?x.cwhy:l.why;
+    if(isNaN(co)||co<0)err='كمية غير صحيحة';else if(co>l.is)err=`أكبر من المصروف (${f(l.is)})`;
+    if(err)blockers.push(`${l.n}: ${err}`);if(over&&!why.trim())blockers.push(`فرق ${l.n} ${pct>0?'+':''}${pct}% بلا سبب`);
+    return {...l,i,co,pct,over,ret,err,why,raw:x?x.co:l.co};};
+  const rows=S.pr.lines.map((l,i)=>line(l,i,null));
+  const xrows=S.ex.filter(x=>x.req==='r39'&&x.status==='approved').map(x=>line({n:x.n,u:x.u,pl:x.q,is:x.iss,price:x.p,charge:x.charge,extra:true,xid:x.id,code:x.code,meal:mealOf(x).n,reason:x.reason,buy:x.buy},'x'+x.id,x));
+  S.ex.filter(x=>x.req==='r39').forEach(x=>{if(x.status==='pending')blockers.push(`مادة إضافية ${x.code} بانتظار الاعتماد`);if(x.status==='approved'&&x.buy>0)blockers.push(`${x.n}: ${f(x.buy)} بانتظار الشراء (${x.pq})`);});
+  const cost=r=>(isNaN(r.co)?0:r.co)*r.price;
+  const mat=rows.reduce((s,r)=>s+cost(r),0), xc=xrows.filter(r=>r.charge).reduce((s,r)=>s+cost(r),0), xo=xrows.filter(r=>!r.charge).reduce((s,r)=>s+cost(r),0);
+  const total=mat+xc+400, made=Number(S.pr.made)||0;
+  if(!(made>0))blockers.push('أدخل عدد الوجبات المنتجة');
+  if(Number(S.pr.rej)>0&&!S.pr.rejWhy.trim())blockers.push('اكتب سبب الوجبات المرفوضة');
+  return {rows,xrows,blockers,mat,xc,xo,total,per:made?total/made:0,xper:made?xc/made:0,ret:rows.concat(xrows.filter(r=>r.u==='كجم')).reduce((s,r)=>s+r.ret,0)};
+}
+function prRow(r,dis){const x=r.extra,ci=x?`data-in="prxco" data-id="${r.xid}"`:`data-in="prco" data-i="${r.i}"`,wi=x?`data-in="prxwhy" data-id="${r.xid}"`:`data-in="prwhy" data-i="${r.i}"`;
+  return `<tr${x?' style="background:#FFFDF5"':''}><td><b>${r.n}</b> <span class="u">${r.u}</span>${x?` ${pill('warn plain','إضافي')}<div class="u">${r.code} · ${r.meal} · ${r.reason} · ${r.charge?'على تكلفة الإنتاج':'مصروف عام'}</div>`:''}</td><td class="num" style="color:var(--muted)">${f(r.pl)}</td><td class="num">${f(r.is)}</td><td><input class="in${r.err?' err':''}" id="pr-co-${r.i}" ${ci} value="${esc(r.raw)}" inputmode="decimal"${dis} aria-label="المستهلك من ${r.n}">${r.err?`<span class="errt">${r.err}</span>`:''}</td><td class="num" style="color:var(--primary-h)">${r.ret?f(r.ret):'—'}</td><td><span class="pill plain ${r.over?'bad':'neu'} num">${r.pct>0?'+':''}${isNaN(r.pct)?'—':r.pct}%</span></td>
+    <td><input class="in wide${r.over&&!r.why.trim()?' err':''}" id="pr-why-${r.i}" ${wi} value="${esc(r.why)}" placeholder="${r.over?'مطلوب — الفرق يتجاوز 5%':'اختياري'}"${dis}></td></tr>`;}
+V.produce=()=>{
+  const c=prCalc(),done=S.pr.done,dis=done?' disabled':'';
+  return `<div class="page">
+  <div class="head"><div class="t"><span class="crumb">الإنتاج والاستهلاك · <a href="#main" class="num">KPR_000039</a> · أمر <span class="num">KPO_000039</span></span><h1>كشري — 150 وجبة</h1></div>${done?pill('ok','مكتمل'):pill('info','تم الإنتاج — قيد المطابقة')}</div>
+  <section class="card"><div class="ch"><h2>الاستهلاك الفعلي مقابل الوصفة</h2><span class="hint">حد الفرق ±5% · المرتجع = المصروف − المستهلك ولا يُحتسب مستهلكًا</span></div><div class="tw"><table><thead><tr><th>الصنف</th><th>مخطط</th><th>مصروف</th><th>مستهلك فعلي</th><th>مرتجع</th><th>الفرق</th><th style="min-width:220px">سبب الفرق</th></tr></thead><tbody>
+  ${c.rows.map(r=>prRow(r,dis)).join('')}
+  ${c.xrows.length?`<tr><td colspan="7" style="background:var(--soft);font-size:12.5px;font-weight:700;color:var(--warn)">مواد إضافية معتمدة على هذا الإنتاج — المخطط = الكمية الإضافية المعتمدة</td></tr>${c.xrows.map(r=>prRow(r,dis)).join('')}`:''}
+  </tbody></table></div></section>
+  ${done?'':exSection('r39')}
+  <div class="grid g3">
+    <section class="card pad"><h2>المخرجات</h2><div class="grid g3" style="gap:8px">
+      <label class="fld">منتج فعليًا<input class="in okc" style="width:100%" id="pr-made" data-in="prmade" value="${esc(S.pr.made)}" inputmode="numeric"${dis}></label>
+      <label class="fld">مرفوض<input class="in" style="width:100%" id="pr-rej" data-in="prrej" value="${esc(S.pr.rej)}" inputmode="numeric"${dis}></label>
+      <label class="fld">مخطط<input class="in" style="width:100%" value="150" disabled></label></div>
+      <label class="fld">سبب الرفض<input class="in wide" id="pr-rejwhy" data-in="prrejwhy" value="${esc(S.pr.rejWhy)}"${dis}></label>
+      <span class="hint">منتج ثانوي: مرق عدس 5 لتر — قابل لإعادة الاستخدام</span></section>
+    <section class="card pad"><h2>تكلفة الإنتاج</h2><div class="kv"><span>مواد الوصفة المستهلكة</span><b class="num">${f(c.mat,2)}</b><span>مواد إضافية على الإنتاج</span><b class="num" style="color:var(--warn)">${f(c.xc,2)}</b><span>غاز وتشغيل</span><b class="num">400.00</b><span style="font-weight:700;color:var(--ink)">الإجمالي</span><b class="num">${f(c.total,2)}</b><span style="font-weight:700;color:var(--ink)">تكلفة الوجبة</span><b class="num" style="font-size:18px;color:var(--navy)">${f(c.per,2)}</b></div><span class="hint">منها إضافات <b class="num">${f(c.xper,2)}</b> للوجبة · المخطط بالوصفة 12.84</span>${c.xo?`<span class="hint">إضافات محمّلة على مصروف المطبخ العام (خارج تكلفة الوجبة): <b class="num">${f(c.xo,2)}</b></span>`:''}</section>
+    <section class="card pad" style="border-color:${c.blockers.length?'var(--warn-bd)':'var(--ok-bd)'}"><h2>شروط الإكمال</h2>
+      <div class="ap done"><span class="n">✓</span><span class="tx"><b>المرتجعات مسجلة: ${f(c.ret)} كجم</b></span></div>
+      ${c.blockers.length?c.blockers.map(b=>`<div class="ap cur"><span class="n">!</span><span class="tx"><b style="color:var(--bad)">${b}</b></span></div>`).join(''):'<div class="ap done"><span class="n">✓</span><span class="tx"><b>كل الفروق مبررة والمخرجات مسجلة</b></span></div>'}
+      <div class="row">${done?'<span class="note ok">اكتمل الطلب · قيد استهلاك JE_000912 مرحّل</span>':`<button class="btn pri" data-act="prDone"${c.blockers.length||!can('kitchen')?' disabled':''}>إكمال الطلب</button>${gateNote('kitchen')}`}</div></section>
+  </div></div>`;
+};
+
+/* distribution */
+V.dist=()=>{
+  const D=S.ds,dist=D.events.reduce((s,e)=>s+e.q,0),avail=D.produced-dist-D.waste,q=Number(D.form.q);
+  const err=!(q>0)?'أدخل كمية صحيحة':q>avail?`لا يمكن توزيع أكثر من المتاح (${avail})`:'';
+  return `<div class="page">
+  <div class="head"><div class="t"><span class="crumb">الوجبات والتوزيع · دفعة <span class="num">MB-0391</span> ← <a href="#produce" class="num">KPO_000039</a></span><h1>كشري — دفعة 14 أكتوبر</h1></div>${pill('warn','صالحة حتى 18:30')}</div>
+  <div class="grid g5">${[['منتج',D.produced,'var(--navy)'],['موزع',dist,'var(--primary)'],['هدر',D.waste,'var(--bad)'],['تالف',0,'var(--muted)'],['متاح للتوزيع',avail,'var(--ok)']].map(k=>`<div class="card kpi"><span>${k[0]}</span><b class="num" style="color:${k[2]}">${k[1]}</b></div>`).join('')}</div>
+  <div class="grid g2">
+    <section class="card"><div class="ch"><h2>عمليات التوزيع من هذه الدفعة</h2></div><div class="tw"><table><thead><tr><th>المستند</th><th>الموقع</th><th>المستفيدون</th><th>الكمية</th><th>الوقت</th><th>المسؤول</th></tr></thead><tbody>
+    ${D.events.map(e=>`<tr><td class="num" dir="ltr" style="text-align:right">${e.code}</td><td>${esc(e.loc)}</td><td style="color:var(--muted2)">${esc(e.who)}</td><td class="num"><b>${e.q}</b></td><td class="num" style="color:var(--muted)">${e.at}</td><td>${e.by}</td></tr>`).join('')}
+    <tr><td class="num" style="color:var(--bad)">KMX_000012</td><td>مقر الجمعية</td><td style="color:var(--bad)">هدر — سقوط صينية</td><td class="num" style="color:var(--bad)"><b>3</b></td><td class="num" style="color:var(--muted)">13:42</td><td>نورهان طارق</td></tr>
+    </tbody></table></div></section>
+    <div class="grid" style="align-content:start">
+      <section class="card pad"><h2>توزيع جديد</h2>
+        <label class="fld">الموقع<select id="ds-loc" data-in="dsloc">${['مسجد النور — مائدة عشاء','مقر الجمعية','دار الرعاية — الحي العاشر'].map(o=>`<option${o===D.form.loc?' selected':''}>${o}</option>`).join('')}</select></label>
+        <label class="fld">المستفيدون<select id="ds-grp" data-in="dsgrp">${['مجموعة: أسر منطقة النور (42 أسرة)','مستفيدون بالاسم','عدد إجمالي مع ملاحظة'].map(o=>`<option${o===D.form.grp?' selected':''}>${o}</option>`).join('')}</select></label>
+        <label class="fld">الكمية<input class="in${err?' err':''}" style="width:100%" id="ds-q" data-in="dsq" value="${esc(D.form.q)}" inputmode="numeric"></label>
+        ${err?`<span class="errt">${err}</span>`:''}
+        <div class="row"><button class="btn pri" data-act="dsConfirm"${err||!can('kitchen')||avail<=0?' disabled':''}>تأكيد التوزيع</button>${gateNote('kitchen')}</div></section>
+      <section class="card pad"><h2>تتبّع المصدر</h2><span class="hint">MB-0391 ← KPO_000039 ← KPR_000039</span><span class="hint">مكرونة B-2201 · عدس B-2234 · أرز B-2240 · بصل B-2250 · صلصة B-2291</span></section>
+    </div>
+  </div></div>`;
+};
+
+/* budget */
+V.budget=()=>{
+  const L=[['مواد غذائية',60000,31250,9840],['خبز ومخبوزات',6000,4780,975],['غاز ووقود',5000,2100,0],['أدوات ومستهلكات',3000,900,450],['نقل وتوزيع',2500,1200,0]];
+  if(S.iv.posted){L[0][2]+=2330;L[0][3]=Math.max(0,L[0][3]-2330);}
+  const tb=L.reduce((s,l)=>s+l[1],0),ta=L.reduce((s,l)=>s+l[2],0),tc=L.reduce((s,l)=>s+l[3],0);
+  return `<div class="page">
+  <div class="head"><div class="t"><h1>ميزانية المطبخ</h1><span class="sub">مركز التكلفة KIT-01 · صندوق المطبخ · منفصل عن عمليات الجمعية العامة</span></div><label class="persona">الفترة <select id="bd-period"><option>أكتوبر 2026</option><option>الربع الرابع 2026</option></select></label><button class="btn" data-act="toastMsg" data-msg="نموذج التحويل: من الصندوق العام إلى صندوق المطبخ — يُسجَّل في الجهتين">تحويل من الصندوق العام</button></div>
+  <div class="grid g4">${[['الميزانية',tb,'var(--navy)','5 فئات'],['الفعلي المرحّل',ta,'var(--primary)',Math.round(ta/tb*100)+'%'],['ارتباطات مفتوحة',tc,'var(--warn)','أوامر شراء معتمدة'],['المتاح',tb-ta-tc,'var(--ok)','بعد الفعلي والارتباطات']].map(k=>`<div class="card kpi"><span>${k[0]}</span><b class="num" style="color:${k[2]}">${f(k[1])}</b><i>${k[3]}</i></div>`).join('')}</div>
+  <section class="card"><div class="ch"><h2>الميزانية مقابل الفعلي</h2><span class="hint">ترحيل الفاتورة يحوّل الارتباط إلى فعلي — لا ازدواج</span></div><div class="tw"><table><thead><tr><th>الفئة</th><th>الميزانية</th><th>الفعلي</th><th>ارتباطات</th><th>المتاح</th><th style="min-width:200px">الاستخدام</th><th>السياسة</th></tr></thead><tbody>
+  ${L.map(l=>{const u=Math.round((l[2]+l[3])/l[1]*100);return `<tr><td><b>${l[0]}</b></td><td class="num">${f(l[1])}</td><td class="num">${f(l[2])}</td><td class="num" style="color:var(--warn)">${l[3]?f(l[3]):'—'}</td><td class="num" style="font-weight:700;color:${u>=90?'var(--warn)':'var(--ok)'}">${f(l[1]-l[2]-l[3])}</td><td><div class="row" style="flex-wrap:nowrap"><div class="bar"><i style="width:${l[2]/l[1]*100}%;background:var(--primary)"></i><i style="width:${l[3]/l[1]*100}%;background:var(--gold)"></i></div><span class="num" style="font-size:12px;width:38px;font-weight:700">${u}%</span></div></td><td>${u>=90?pill('warn','تحذير ≥ 90%'):pill('ok','ضمن الحد')}</td></tr>`;}).join('')}
+  </tbody></table></div></section>
+  <div class="grid g3">
+    <section class="card pad"><h2>مصادر التمويل</h2><div class="kv"><span>تبرعات مخصصة للمطبخ</span><b class="num">40,000.00</b><span>تحويل من الصندوق العام</span><b class="num">25,000.00</b><span>كفالات وجبات</span><b class="num">12,500.00</b></div></section>
+    <section class="card pad"><h2>حسابات المطبخ</h2><div class="kv"><span>بنك مصر …4471</span><b class="num">${S.iv.paid?'35,794.73':'38,420.15'}</b><span>خزينة المطبخ</span><b class="num">2,150.00</b><span>مستحقات الموردين</span><b class="num" style="color:var(--bad)">${S.iv.posted&&!S.iv.paid?'15,105.42':'12,480.00'}</b></div></section>
+    <section class="card pad"><h2>سياسة الضبط</h2><span class="hint">90% تحذير · 100% اعتماد مدير المالية · فوق 110% منع</span><span class="hint">الارتباط عند اعتماد أمر الشراء، والفعلي عند ترحيل الفاتورة</span></section>
+  </div></div>`;
+};
+
+/* approvals */
+V.approvals=()=>{
+  const pq=S.pq.status==='pending'?[{id:'pq',t:'طلب شراء — فول وخبز ومكرونة',code:'KPQ_000019',why:'استثناء ميزانية',meta:'المرحلة: '+PQ_FLOW[S.pq.step-1][1],amt:'6,980.00',role:PQ_FLOW[S.pq.step-1][0],href:'#procure'}]:[];
+  const xs=S.ex.filter(x=>x.status==='pending').map(x=>({id:'x'+x.id,t:'مادة إضافية — '+x.n,code:x.code,why:'> '+EX_LIMIT+' ج.م',meta:REQ_NAME[x.req]+' · وجبة '+mealOf(x).n+' · '+x.reason+' · '+x.by,amt:f(x.q*x.p,2),role:'fin',href:x.req==='r41'?'#req':'#produce'}));
+  const list=[...pq,...xs,...S.approvals];
+  const T=[['a','بانتظار الاعتماد',list.length],['n','التنبيهات',S.notes.length],['r','قواعد الاعتماد',6],['p','تفضيلات الإشعار',6]];
+  const tab=S.approvalsTab;
+  let body='';
+  if(tab==='a')body=`<section class="card list">${list.length?list.map(a=>`<div class="it" style="align-items:center;flex-wrap:wrap"><span class="tx" style="min-width:220px"><span class="row"><b>${a.t}</b><span class="num u" dir="ltr">${a.code}</span>${pill('warn plain',a.why)}</span><span>${a.meta} · يعتمده: ${ROLE_NAME[a.role]}</span></span><b class="num" style="color:var(--navy)">${a.amt}</b><a class="btn sm" href="${a.href}">فتح</a>${a.id==='pq'?'':`<button class="btn sm dng" data-act="apReject" data-id="${a.id}"${gate(a.role)}>رفض</button><button class="btn sm pri" data-act="apApprove" data-id="${a.id}"${gate(a.role)}>اعتماد</button>`}</div>`).join(''):'<div class="it"><span class="tx"><b>لا شيء ينتظر الاعتماد</b><span>كل الطلبات معالجة.</span></span></div>'}<div class="cf"><span class="hint">الأزرار مفعّلة فقط للدور المسؤول — بدّل الدور من الأعلى لتجربة فصل المهام.</span></div></section>`;
+  if(tab==='n')body=`<section class="card list">${S.notes.map((n,i)=>`<a class="it" href="${n.href}" data-act="readNote" data-i="${i}" style="${n.unread?'background:#F3F9F8':''}"><span class="ldot" style="background:${n.c}"></span><span class="tx"><b style="font-weight:${n.unread?700:500}">${esc(n.t)}</b><span>${esc(n.m)}</span></span><span class="hint" style="white-space:nowrap">${n.at}</span></a>`).join('')}<div class="cf"><button class="btn sm" data-act="readAll">تعليم الكل كمقروء</button><span class="hint">تنبيه واحد لكل حدث — بلا تكرار</span></div></section>`;
+  if(tab==='r')body=`<section class="card"><div class="tw"><table><thead><tr><th>المستند</th><th>الشرط</th><th>المعتمدون بالترتيب</th><th>فصل المهام</th></tr></thead><tbody>${[['طلب صرف مخزني','دائمًا','أمين المخزن','الطالب ≠ المعتمد'],['طلب شراء','> 1,000 ج.م','المشتريات ← المحاسب','الطالب ≠ المعتمد'],['طلب شراء','فئة ≥ 90%','+ مدير المالية','—'],['أمر شراء','> 2,000 ج.م','المحاسب ← مدير المالية','المنشئ ≠ المعتمد ≠ المستلم'],['فاتورة مورد','خارج التفاوت','مدير المالية','المُدخل ≠ معتمد الدفع'],['دفع','دائمًا','مدير المالية','معتمد الدفع ≠ المستلم']].map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td><td class="u">${r[3]}</td></tr>`).join('')}</tbody></table></div><div class="cf"><span class="hint">لا تجاوز لمرحلة إلزامية إلا بمسار استثناء معتمد.</span></div></section>`;
+  if(tab==='p')body=`<section class="card"><div class="tw"><table><thead><tr><th>الحدث</th><th>داخل النظام</th><th>البريد</th><th>واتساب</th></tr></thead><tbody>${[['إرسال طلب إنتاج',1,0,0],['طلب صرف ينتظر المخزن',1,1,0],['طلب/أمر شراء ينتظر اعتمادي',1,1,1],['وصول مواد / جاهزية الإنتاج',1,0,1],['تأخر توريد · عجز · خطر صلاحية',1,1,1],['استلام أو فاتورة تنتظر المحاسب',1,1,0]].map((p,i)=>`<tr><td>${p[0]}</td>${[1,2,3].map(j=>`<td><input type="checkbox" id="pf-${i}-${j}" ${p[j]?'checked':''} aria-label="${p[0]}"></td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`;
+  return `<div class="page"><div class="head"><div class="t"><h1>الاعتمادات والتنبيهات</h1><span class="sub">ما ينتظر القرار، والتنبيهات، وقواعد الاعتماد وفصل المهام</span></div></div>
+  <div class="tabs" role="tablist">${T.map(t=>`<button role="tab" aria-selected="${tab===t[0]}" data-act="apTab" data-v="${t[0]}">${t[1]}<span class="cnt2">${t[2]}</span></button>`).join('')}</div>${body}</div>`;
+};
+
+/* ---------------- actions ---------------- */
+const A={
+  openMenu(){$('#app').classList.add('open');},
+  closeMenu(){$('#app').classList.remove('open');},
+  toastMsg(d){toast(d.msg);},
+  nrInc(){S.nr.servings+=10;delete S.nr.adj.onion;},
+  nrDec(){S.nr.servings=Math.max(10,S.nr.servings-10);delete S.nr.adj.onion;},
+  nrSrc(d){S.nr.both=d.v==='1';},
+  nrEdit(d){S.nr.edit=d.k;const m=NM.find(x=>x.k===d.k);if(!S.nr.adj[d.k])S.nr.adj[d.k]={q:Math.round(m.per*S.nr.servings*100)/100,why:''};setTimeout(()=>{const e=$('#nr-q-'+d.k);e&&e.focus();});},
+  nrEditDone(){const k=S.nr.edit;S.nr.edit=null;const m=NM.find(x=>x.k===k);const a=S.nr.adj[k];if(a&&Math.abs(a.q-m.per*S.nr.servings)<1e-9&&!a.why)delete S.nr.adj[k];},
+  nrConfirm(){const c=nrCalc();const n=44+S.createdReqs.length;const code='KPR_0000'+n;
+    S.createdReqs.unshift({code,meal:'أرز بالدجاج',q:S.nr.servings,pct:Math.round(c.rows.reduce((s,r)=>s+r.iss,0)/c.rows.reduce((s,r)=>s+r.req,0)*100)});
+    addLog(`إنشاء ${code} (${S.nr.servings} وجبة) وتأكيد التخصيص`);
+    notify(`طلب إنتاج جديد ${code}`,`طلب صرف بـ ${c.issN} أصناف${c.proN?` وطلب شراء بـ ${c.proN} أصناف`:''}`,'var(--info)','#main');
+    toast(`أُرسل ${code}: طلب صرف (${c.issN})${c.proN?` + طلب شراء (${c.proN})`:''}`);go('main');},
+  isFill(){Object.keys(S.is.lines).forEach(k=>{const L=S.is.lines[k];const out=L.app-L.iss;L.now=String(Math.max(0,Math.min(out,storeAvail(k))));if(L.now==='0')L.now='0';});},
+  isConfirm(){const parts=[];Object.keys(S.is.lines).forEach(k=>{const L=S.is.lines[k],q=Number(L.now)||0;if(q>0){L.iss+=q;parts.push(`${L.n} ${f(q)}`);}L.now=0;});
+    const code='KIT_000'+(S.is.seq++);S.is.txs.unshift({code,when:now(),items:parts.join(' · '),by:me(),rcv:'بانتظار تأكيد المطبخ',disc:''});
+    addLog(`صرف ${code}: ${parts.join('، ')}`);const c=chain();
+    notify(c.allIn?'KPR_000041 جاهز للإنتاج':'صرف جزئي لـ KPR_000041',parts.join(' · '),c.allIn?'var(--ok)':'var(--info)','#req');
+    toast(`تم الصرف ${code} — ${c.allIn?'الطلب جاهز للإنتاج':'متبقٍ أصناف بانتظار التوريد'}`);},
+  rcConfirm(){S.rc.confirmed=true;S.rc.lines=Object.fromEntries(Object.entries(S.rc.lines).map(([k,v])=>[k,{d:+v.d,a:+v.a,r:+v.r,dm:+v.dm}]));
+    addLog(`استلام GRN_000064: دجاج ${received('ch')} مقبول، زيت ${received('ol')}`);
+    notify(`وصل ${received('ch')} دجاج و${received('ol')} زيت — جاهزة للصرف`,'إلى: المطبخ والمخزن · KPR_000041','var(--info)','#issue');
+    notify('فاتورة VW-88213 تحتاج مطابقة','إلى: المحاسب','var(--bad)','#invoice');
+    toast('تم تأكيد الاستلام — أُشعر المطبخ، والمقبول متاح للصرف');},
+  pqApprove(){const p=S.pq,role=PQ_FLOW[p.step-1];p.hist.push({who:me(),what:'اعتماد: '+role[1]+(p.reason?` — «${p.reason}»`:''),at:now()});p.reason='';
+    if(p.step<3){p.step++;toast('اعتُمد — انتقل إلى: '+PQ_FLOW[p.step-1][1]);}else{p.status='approved';toast('اعتُمد طلب الشراء بالكامل');addLog('اعتماد KPQ_000019');}},
+  pqReturn(){if(!S.pq.reason.trim()){toast('اكتب سبب الإرجاع أولًا');const e=$('#pq-reason');e&&e.focus();return;}S.pq.status='returned';S.pq.hist.push({who:me(),what:'إرجاع للاستيضاح — «'+S.pq.reason+'»',at:now()});notify('KPQ_000019 أُعيد للاستيضاح',S.pq.reason,'var(--warn)','#procure');toast('أُعيد الطلب للمطبخ');},
+  pqReject(){if(!S.pq.reason.trim()){toast('اكتب سبب الرفض أولًا');const e=$('#pq-reason');e&&e.focus();return;}S.pq.status='rejected';S.pq.hist.push({who:me(),what:'رفض — «'+S.pq.reason+'»',at:now()});notify('KPQ_000019 مرفوض',S.pq.reason,'var(--bad)','#procure');toast('رُفض الطلب');},
+  pqResubmit(){S.pq.status='pending';S.pq.step=1;S.pq.hist.push({who:me(),what:'إعادة إرسال بعد التصحيح (سجل الاعتماد السابق محفوظ)',at:now()});S.pq.reason='';toast('أُعيد الإرسال إلى المشتريات');},
+  pqConvert(){S.pq.status='converted';S.pq.hist.push({who:me(),what:'تحويل إلى PO_000030',at:now()});toast('أُنشئ أمر الشراء PO_000030 (مسودة)');},
+  ivPost(){S.iv.posted=true;addLog('ترحيل الجزء المطابق من VW-88213 — JE_000904');toast('رُحّل الجزء المطابق وتحوّل الارتباط إلى فعلي');notify('أمر دفع ينتظر الاعتماد','VW-88213 · شركة الوادي','var(--warn)','#invoice');},
+  ivPay(){S.iv.paid=true;addLog('دفع مستحق شركة الوادي من بنك المطبخ');toast('تم الدفع — سُدّد المستحق دون مصروف ثانٍ');},
+  prDone(){S.pr.done=true;addLog('إكمال KPR_000039 بعد مطابقة الاستهلاك');toast('اكتمل الطلب وأُرسل قيد الاستهلاك');},
+  dsConfirm(){const D=S.ds;const code='KMD_0000'+(D.seq++);D.events.push({code,loc:D.form.loc,who:D.form.grp,q:Number(D.form.q),at:now().slice(6),by:me()});toast(`سُجّل التوزيع ${code}`);const left=D.produced-D.events.reduce((s,e)=>s+e.q,0)-D.waste;D.form.q=left>0?left:0;},
+  apTab(d){S.approvalsTab=d.v;},
+  xfOpen(d){const ms=REQ_MEALS[d.r];S.xf={open:true,req:d.r,k:'spice',q:'',meal:ms.length===1?ms[0].id:'',reason:'',why:'',charge:true};setTimeout(()=>{const e=$('#xf-q');e&&e.focus();});},
+  xfClose(){S.xf.open=false;},
+  xfCharge(d){S.xf.charge=d.v==='1';},
+  xfSubmit(){const pv=exPreview(),F=S.xf;if(pv.errs.length)return;
+    const x={id:String(S.exSeq),code:'KXR_'+String(S.exSeq).padStart(6,'0'),req:F.req,meal:F.meal,k:F.k,n:pv.c.n.replace(' — زيادة على الوصفة',' (زيادة)'),u:pv.c.u,q:pv.q,iss:pv.iss,buy:pv.buy,p:pv.c.p,reason:F.reason,why:F.why,charge:F.charge,status:'pending',co:0,cwhy:'',by:me(),at:now()};
+    S.exSeq++;S.ex.push(x);S.xf.open=false;
+    if(pv.needAppr){addLog(`طلب مادة إضافية ${x.code}: ${x.n} ${f(x.q)} — بانتظار اعتماد المالية`);notify('مادة إضافية تنتظر الاعتماد '+x.code,REQ_NAME[x.req]+' · '+f(pv.val,2)+' ج.م','var(--warn)','#approvals');toast(`أُرسل ${x.code} — القيمة ${f(pv.val,2)} تتجاوز ${EX_LIMIT}، بانتظار مدير المالية`);}
+    else{applyExtra(x);addLog(`مادة إضافية ${x.code}: ${x.n} ${f(x.q)} (صرف ${f(x.iss)}${x.buy?`، شراء ${f(x.buy)}`:''})`);notify('مادة إضافية معتمدة '+x.code,x.n+' · '+(x.iss?'تنتظر الصرف من المخزن':'')+(x.buy?' · أُضيفت لطلب شراء':''),'var(--info)',x.req==='r41'?'#issue':'#produce');toast(`اعتُمد ${x.code}${x.iss?` — ${f(x.iss)} للصرف`:''}${x.buy?` و${f(x.buy)} للشراء`:''}`);}
+  },
+  apApprove(d){if(d.id[0]==='x'){const x=S.ex.find(e=>'x'+e.id===d.id);applyExtra(x);addLog('اعتماد مادة إضافية '+x.code);notify('اعتُمدت المادة الإضافية '+x.code,x.n+' · '+REQ_NAME[x.req],'var(--ok)',x.req==='r41'?'#req':'#produce');toast('اعتُمد '+x.code+(x.iss?' — أُضيف للصرف':'')+(x.buy?' وجزء للشراء':''));return;}const i=S.approvals.findIndex(a=>a.id===d.id);const a=S.approvals[i];S.approvals.splice(i,1);addLog('اعتماد '+a.code);toast('اعتُمد '+a.code);},
+  apReject(d){if(d.id[0]==='x'){const x=S.ex.find(e=>'x'+e.id===d.id);x.status='rejected';addLog('رفض مادة إضافية '+x.code);notify('رُفضت المادة الإضافية '+x.code,x.n,'var(--bad)',x.req==='r41'?'#req':'#produce');toast('رُفض '+x.code);return;}const i=S.approvals.findIndex(a=>a.id===d.id);const a=S.approvals[i];S.approvals.splice(i,1);addLog('رفض '+a.code);toast('رُفض '+a.code+' — يُطلب السبب في صفحة المستند');},
+  readNote(d){S.notes[+d.i].unread=false;return 'nav';},
+  readAll(){S.notes.forEach(n=>n.unread=false);}
+};
+const INP={
+  nrq(e){const a=S.nr.adj[e.dataset.k];a.q=Number(e.value)||0;},
+  nrwhy(e){S.nr.adj[e.dataset.k].why=e.value;},
+  isnow(e){S.is.lines[e.dataset.k].now=e.value;},
+  rc(e){S.rc.lines[e.dataset.k][e.dataset.f]=e.value;},
+  rctreat(e){S.rc.treat=e.value;},
+  pqreason(e){S.pq.reason=e.value;},
+  prco(e){S.pr.lines[+e.dataset.i].co=e.value;},
+  prwhy(e){S.pr.lines[+e.dataset.i].why=e.value;},
+  prxco(e){S.ex.find(x=>x.id===e.dataset.id).co=e.value;}, prxwhy(e){S.ex.find(x=>x.id===e.dataset.id).cwhy=e.value;},
+  xfk(e){S.xf.k=e.value;}, xfq(e){S.xf.q=e.value;}, xfr(e){S.xf.reason=e.value;}, xfm(e){S.xf.meal=e.value;}, xfwhy(e){S.xf.why=e.value;},
+  prmade(e){S.pr.made=e.value;}, prrej(e){S.pr.rej=e.value;}, prrejwhy(e){S.pr.rejWhy=e.value;},
+  dsq(e){S.ds.form.q=e.value;}, dsloc(e){S.ds.form.loc=e.value;}, dsgrp(e){S.ds.form.grp=e.value;}
+};
+
+/* ---------------- render / routing ---------------- */
+function render(keepFocus){
+  const ae=document.activeElement, id=ae&&ae.id, sel=ae&&('selectionStart' in ae)?[ae.selectionStart,ae.selectionEnd]:null;
+  const m=$('#main');const st=m.scrollTop;
+  m.innerHTML=(V[S.route]||V.main)();
+  renderNav();
+  if(keepFocus){m.scrollTop=st;if(id){const n=document.getElementById(id);if(n){n.focus();if(sel&&n.setSelectionRange)try{n.setSelectionRange(sel[0],sel[1]);}catch(_){}}}}
+}
+function go(r){if(location.hash!=='#'+r)location.hash=r;else route();}
+function route(){const r=(location.hash||'#main').slice(1);S.route=V[r]?r:'main';$('#app').classList.remove('open');render(false);$('#main').scrollTop=0;}
+window.addEventListener('hashchange',route);
+document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(!el||el.disabled)return;const fn=A[el.dataset.act];if(!fn)return;
+  const r=fn(el.dataset);if(r!=='nav'){e.preventDefault();}render(true);});
+document.addEventListener('input',e=>{const el=e.target;if(!el.dataset||!el.dataset.in)return;const fn=INP[el.dataset.in];if(fn){fn(el);render(true);}});
+document.addEventListener('change',e=>{if(e.target.id==='persona'){S.role=e.target.value;try{localStorage.setItem('kfrs-role',S.role);}catch(_){}toast('الدور الحالي: '+ROLE_NAME[S.role]);render(true);}});
+try{const r=localStorage.getItem('kfrs-role');if(r&&PEOPLE[r]){S.role=r;}}catch(_){}
+$('#persona').value=S.role;
+route();
+})();
+</script>

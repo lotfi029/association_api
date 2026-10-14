@@ -12575,3 +12575,111 @@ proxy recipe): a clean build, then a `src/` change with the restore layer CACHED
   it was not provable over HTTP.
 - **The web half** (W-4, W-6, the «ابدأ هنا» panel and the empty states) is the web session's job, from
   `docs/LOAN-READINESS-CONTRACT.md`.
+
+## KX-A0 — FR-017 extra materials: verify and decide (cloud, kitchen-extras)
+
+**Sources**, in order of precedence (all copied into `docs/` in this commit):
+1. `KITCHEN-EXTRAS-EXEC-PLAN-REVIEW.md` (R1–R9);
+2. `KITCHEN-EXTRAS-PLAN-REVIEW.md` (C1–C12, X-D16…X-D23);
+3. the approved execution plan and the owner's Q1–Q4 answers (X-D12…X-D15);
+4. `KITCHEN-EXTRAS-PLAN.md` (X-D1…X-D11);
+5. `KITCHEN-FRS-FR017-EXTRA-MATERIALS.md` and the prototype.
+
+**Branch:** `kitchen-extras`, from `origin/master` @ `1a642bd`. Read-only session, apart from tooling and the baseline.
+
+### Findings (file:line; paths under `src/Modules/`)
+
+| # | Question | Finding | Effect |
+|---|---|---|---|
+| 1 | How `MaterialRequestPurpose` is stored | `byte`, `HasConversion<byte>()` → smallint, no CHECK (`Kitchen.Infrastructure/Configurations/MaterialRequestConfiguration.cs:45`). Values: Manual 1, Initial 2, TopUp 3, ReRequest 4 (`Kitchen.Domain/Enums/MaterialRequestPurpose.cs:6-12`) | Append `Extra = 5` |
+| 2 | How `PurchaseOrderSource` is stored | `byte` → smallint, no CHECK (`Inventory.Infrastructure/Configurations/PurchaseOrderConfiguration.cs:23`). Values: Manual 1, KitchenMealCheck 2, KitchenPlanRelease 3. The handler maps with `Enum.TryParse(@event.Source, …)` (`Inventory.Infrastructure/IntegrationEvents/KitchenPurchaseRequestedHandler.cs:30`) | Append `KitchenExtra = 4`. The event shape is unchanged (`Kitchen.Contracts/Events/KitchenIntegrationEvents.cs:52-56`) |
+| 3 | The unique index on (plan, purpose, PO) | `IX_MaterialRequests_SourcePlanId_Live` on (SourcePlanId, Purpose, SourcePurchaseOrderId), unique, NULLS NOT DISTINCT, filter `"SourcePlanId" IS NOT NULL AND "Status" IN (1,2,3)` (`MaterialRequestConfiguration.cs:40-43`). Last changed in `20260928003353_SESplitRelease.cs:91-98`. It is caught by name in RequestProductionMaterials:104, ReRequestMaterials:199, GenerateShortageRequest:101 and PlanReleaseService:205 | Add `AND "Purpose" <> 5` and keep the name |
+| 4 | Whether readiness counts linked requests | It counts every **active** `ProductionOrderRequests` link, whatever the request's purpose (`Kitchen.Infrastructure/ProductionReadinessService.cs:125-132`). A link to a Rejected or Cancelled request gives MaterialsRejected (:148-151). Ready needs all links Issued/Closed, no Pending delivery, the order's own PO not open, and coverage of the plan group's summed `ActualQty` (:154-203) | An Extra link blocks Ready on its own. Extra lines are counted in coverage |
+| 5 | Whether `UpdateServings` rebuilds lines | No. `ProductionOrder.UpdateServings` (:110-118) has no callers, and nothing removes or rebuilds `ProductionOrderLines`; lines are only added (CreateProductionOrder:78, PlanOrderFactory:52, GenerateProductionOrders:78, PlanReleaseService:101) | Extra lines are safe. The C9 delete is the first line delete: a BR-007 exception |
+| 6 | Ready → Awaiting* | `ChangeStatus` is private (`Kitchen.Domain/Production/ProductionOrder.cs:256-261`), and no method leaves Ready. `AwaitPurchase(po)` needs Draft and sets the single `PurchaseOrderId` (:71). Both PO inbox handlers find orders by that column (`PurchaseOrderReceivedHandler.cs:42,72`, `PurchaseOrderCancelledHandler.cs:141`) | Q1 → X-D12 |
+| 7 | V1's dynamic grant | `KitchenManagerPermissions` = every Kitchen permission in the registry minus 4 (`Hr.Infrastructure/Seeding/KitchenRoleSeeder.cs:201-208`). On a fresh database it would give KitchenManager `Kitchen.Extras.Approve` | Q2 → X-D13 |
+| 8 | Where the settings live | Kitchen has no settings table (`Kitchen.Infrastructure/Jobs/MealExpiryWriteOffJob.cs:18`). `KitchenStoreManagedFrom` lives in `inv.Settings` (`Inventory.Domain/SettingKeys.cs:17`; seeded at `Inventory.Infrastructure/Seeding/InventorySettingsSeeder.cs:33-39`; `PUT /api/inventory/settings/{key}` under `Settings.Update`, with a per-key validation switch at `Inventory.Application/Features/Settings/UpdateInventorySetting.cs:49-80`) | Q3 → X-D14 |
+| 9 | The FinanceManager role name | `"FinanceManager"` (`Hr.Contracts/FinanceRoleNames.cs:8-13`), created by `FinanceRoleSeeder.cs:87-90` | As planned |
+| 10 | Permission counts | Kitchen `ExpectedCount` = 49 (`Kitchen.Infrastructure/Access/KitchenPermissionSource.cs:13`). The catalog is 200 (fix5 6 on this branch: `catalog 200`) | The new totals are 53 / 204. The stale "43" comments are at KitchenPermissionSource.cs:7, KitchenPermissions.cs:6 and KitchenRoleSeeder.cs:200 |
+| 11 | The history trigger | Function `kit.production_order_status_history_immutable()` with a row trigger and a no-truncate trigger (`Kitchen.Infrastructure/Persistence/Migrations/20260928003353_SESplitRelease.cs:168-175`). There is no REVOKE | Copy it exactly, with no REVOKE |
+| 12 | Extra lines and release/top-up | `PlanReleaseService` adopts the plan's Draft orders (R3), and its shortfall, `TopUpService` and plan re-request all sum `ActualQty` | Q4 → X-D15 |
+| 13 | The PO inbox handlers | Received: orders found by `o.PurchaseOrderId`; replay check = a TopUp with `SourcePurchaseOrderId` (`PurchaseOrderReceivedHandler.cs:66,72-75`). Cancelled: `DetachPurchase` / `UnlinkPurchaseOrder` (:141-157) | An extra branch runs first in each |
+| 14 | `CancelProductionOrder` and "M4" | The handler touches no request or PO; it only refreshes readiness (`Kitchen.Application/Features/Production/CancelProductionOrder.cs:32-59`). There is no "M4" rule in the code. Kitchen has no event to cancel an Inventory PO | Cancel the extras and their requests with nothing issued. Leave open POs alone (C8 lists them) |
+| 15 | Plan close | `CloseProductionPlan` has no blocker list; it only requires `Approved` (`Kitchen.Application/Features/Planning/CloseProductionPlan.cs:49`) and returns the open PO ids (:74-89) | New 409 `Extra.PendingOnPlan`; the extras' POs are added to the returned list |
+| 16 | Helpers to reuse | `KitchenFreeStock.ReadAsync(db, kitchenId, exclude, asOf, ct)` + `AsOfFor` (`Kitchen.Infrastructure/Production/KitchenFreeStock.cs:35-36`); `IKitchenStoreStockReader.GetAsync` (`Inventory.Contracts/IKitchenStoreStockReader.cs:7-23`); `IIngredientValueSource` (`Kitchen.Contracts/Costing/IIngredientValueSource.cs:24-30`); `IUnitCostEstimator` (`Inventory.Contracts/IKitchenCostingReaders.cs:10-13`); `KitchenReadinessLock.AcquireAsync`; `DocumentNumbering.NextAsync` (`Kitchen.Infrastructure/DocumentNumbering.cs:15-32`) | No second availability or price rule |
+| 17 | Environment | The cloud container started empty. `scripts/cloud-setup.sh` brought up Postgres 17 (Docker) and the API on master | See the baseline below |
+
+### Answers the plan review asked for (C2, C9, C10, C11)
+
+- **C2, seeder boot order:** `Hr.Infrastructure/HrModule.cs:130` runs `KitchenRoleSeeder`, then `:132` runs `FinanceRoleSeeder`. Modules seed in the assembly order of `Api/Program.cs:26-34`, through `ModuleDiscovery`, which does not sort.
+  - FinanceRoleSeeder has markers `Seed.FinanceRolesV1/V2` (`FinanceRoleSeeder.cs:20-29`) and no GrantOnce helper.
+  - This confirms the C2 trap. FinanceManager's grant goes in a new `Seed.FinanceRolesV3`.
+- **C9, a line with `ActualQty` 0:** it cannot exist. It is refused by `UpdateProductionOrderLineQuantity.cs:24` (`GreaterThan(0)`), and the domain throws (`Kitchen.Domain/Production/ProductionOrderLine.cs:48-53`).
+  - Produce does not skip lines, and `BuildingBlocks/Allocation/BatchAllocator.cs` (the top of `Allocate`) throws `ArgumentOutOfRangeException` on ≤ 0, so a 0 line would be a 500.
+  - There is no DB CHECK (`ProductionOrderLineConfiguration.cs:15-16`).
+  - ⇒ A line that would reach 0 is deleted (C9 conditions), never set to 0.
+- **C10, grants:** `deploy/migrate/00-bootstrap.sql:25-29` sets `ALTER DEFAULT PRIVILEGES` (tables, sequences, functions), and `99-grants.sql:37-52` grants on every table and sequence in each schema.
+  - New `kit` tables and the `kxr` sequence need no explicit grant.
+  - Only a migration with `REVOKE … FROM PUBLIC` must be mirrored in `99-grants.sql:59-64` (`check-ledgers.sh:10-18`). The extras history copies `ProductionOrderStatusHistory` (no REVOKE), so it gets no line.
+- **C11, settings cache:** `Inventory.Infrastructure/Settings/InventorySettingsReader.cs:27` is a static class with no fields, and every method reads the DB (:31, :39, :47, :55). There is nothing to invalidate.
+
+None of the five answers contradicts a correction, so there is no stop.
+
+### Decisions (owner answers and the reviews)
+
+| # | Decision |
+|---|---|
+| X-D12 (Q1) | An extra approved on a Ready order moves it to AwaitingMaterials through a new `ProductionOrder.ReopenForExtra` (ChangeStatus, bySystem, note «مادة إضافية KXR_…»). The order never takes the extra's PO into its single `PurchaseOrderId`. Readiness also waits while an approved extra of the order has an open PO |
+| X-D13 (Q2) | `Seed.KitchenRolesV5` grants KitchenManager and Cook, and removes `Kitchen.Extras.Approve` from KitchenManager's role claims, once |
+| X-D14 (Q3) | The two limits live in `inv.Settings` (category Kitchen), editable through `PUT /api/inventory/settings/{key}` under `Settings.Update`. Kitchen reads them through `Inventory.Contracts.IKitchenExtraSettingsReader` |
+| X-D15 (Q4) | `IsExtra` lines are left out of `PlanShortageCalculator`, `TopUpService` and plan-level re-request. They stay in readiness coverage, Produce and costing |
+| X-D16 (C1) | `KitchenApprovalScope` is organisation-wide for holders of `Kitchen.Extras.Approve` (no KitchenStaff requirement), with the same lock order. It is used by approve, reject and the approver's reads |
+| X-D17 (C2) | FinanceManager's grant goes in a new `FinanceRoleSeeder` step. `KitchenRoleSeeder` V5 = KitchenManager and Cook grants plus the KitchenManager cleanup |
+| X-D18 (C3) | `MaterialRequests.SourceExtraId`, plus a unique index on (SourceExtraId, SourcePurchaseOrderId), NULLS NOT DISTINCT, on live statuses |
+| X-D19 (C4/R9) | `TotalCost` = recipe + charged extras. Overhead is outside it. `BatchMoneyOverride` is unchanged. New fields `ExtrasChargedCost` and `OverheadCost`; NULL is read as 0 (R4) |
+| X-D20 (C5/C7) | `ProductionExtra.SourceStatus` (PurchaseCancelled, ClosedShort, ReceivedAfterClose), plus `PUT /api/kitchen/extras/{id}/reduce` |
+| X-D21 (C6) | An Extra request can be re-requested one request at a time, keeping `SourceExtraId` |
+| X-D22 (C10) | Grants: default privileges cover the new tables (above), proved as `ams_app` in KX-A1 |
+| X-D23 (C12/R8) | Every seeding change is proved on `ams_kx_fresh` and `ams_kx_upgrade` |
+
+### Baseline (C12)
+
+**`ams_kx_upgrade` was built on master `1a642bd`.**
+- **Setup:** created UTF8 from `template0`, the 7 migration sets applied with `apply_migrations`, then master's API booted on :5281 (`scripts/kproof/restart-api.sh`).
+- **Markers after boot** (`hr.settings`):
+  ```
+  Seed.CostingCleanupV1, Seed.FinanceRolesV1, Seed.FinanceRolesV2, Seed.InventoryRolesV1…V6, Seed.KitchenRolesV1…V4
+  ```
+- **Role claims after boot:**
+  ```
+       Name      | claims |                   watched
+  ----------------+--------+---------------------------------------------
+   Admin          |    200 | Kitchen.Costing.Manage,Kitchen.Costing.View
+   Cook           |     25 |
+   FinanceManager |     39 |
+   KitchenManager |     45 | Kitchen.Costing.Manage,Kitchen.Costing.View
+  ```
+
+**kproof users and data** were seeded on both the dev DB `ams_modular` (:5280) and `ams_kx_upgrade` (:5281), through `seed-users.mjs` and `kproof-data.mjs`.
+- `cloud-common.sh` pins `AMS_API_URL` to :5280, so the :5281 run calls node directly.
+- `kw` + `fix5` ran on master as a baseline:
+  ```
+  | kw | 13 | 13 | 0 |
+  | fix5 | 7 | 7 | 0 |
+  | **total** | **20** | **20** | **0** |
+  ```
+
+**R4 baseline:** the new `scripts/kproof/kx-r1-capture.mjs` saves the raw R1 bytes (JSON + 7 CSV sections) of every Produced order.
+```
+[20:46:26] captured 4 produced orders (32 files) from ams_modular into docs/kx-baseline/r1-pre
+[20:46:28] compare with docs/kx-baseline/r1-pre: 32 byte-identical, 0 different, 0 missing
+```
+The second line is a re-capture compared with the first, which shows the output is stable. KX-A4 compares against this capture.
+
+**Dumps** (`docs/kx-baseline/`, git-ignored): `ams_kx_upgrade.pre-kx.dump` (427130 bytes) and `ams_modular.pre-kx.dump` (498805 bytes). They were taken with the container's `pg_dump` 17.11, because the host's `pg_dump` 16 refuses a 17 server.
+
+### Tooling deviations
+
+1. **The kproof target guard** (`scripts/kproof/proofs/lib.mjs`) also accepts `ams_kx_fresh` and `ams_kx_upgrade`. The two names were set by the owner and don't match `^ams_modular(_\w+)?$`. `AMS_KPROOF_CONFIRM` is still required.
+2. **The environment's `AMS_TEST_PASSWORD` has no digit**, so the password policy refuses it (seen again here: `400 Auth.PasswordRequiresDigit`). A throwaway test password is kept in `~/.kx-test-pw` (mode 600, outside the repo) and exported per shell. It is never printed or committed.
+3. **`dotnet tool restore`** was needed before `cloud-setup.sh` could run dotnet-ef from the root tool manifest.
