@@ -5,7 +5,7 @@
 //   AMS_API_URL=http://localhost:5282 AMS_KPROOF_CONFIRM=ams_kx_fresh   node scripts/kproof/proofs/run.mjs kx --db=ams_kx_fresh
 //   AMS_API_URL=http://localhost:5281 AMS_KPROOF_CONFIRM=ams_kx_upgrade node scripts/kproof/proofs/run.mjs kx --db=ams_kx_upgrade
 // (and on the dev database as part of the whole suite). Every figure asserted is hand-computed in the comments.
-import { api, dayOffset, DB, eq, fail, log, ok, ORDER, roleUser, sql, sql1, suite, today, userToken, waitFor } from './lib.mjs';
+import { api, dayOffset, DB, eq, fail, log, ok, ORDER, request, roleUser, sql, sql1, suite, today, userToken, waitFor } from './lib.mjs';
 import { attempt } from './rvlib.mjs';
 
 const EXTRA = { PendingApproval: 1, Approved: 2, Rejected: 3, Cancelled: 4 };
@@ -466,6 +466,100 @@ export default async function kx(f) {
       where e."KitchenId"='${f.ids.kitchen}' and p."Status" in (1,2,3) limit 1`);
     ok(openExtraPo, 'an extra with an open purchase order exists in this run');
     ok(blockers.some((b) => b.kind === 'OpenPurchaseOrder' && b.documentId === openExtraPo), 'the extra\'s open PO is listed (C8)');
+    await api('PUT', `/api/kitchen/extras/${pending.id}/reject`, fm, { note: 'تنظيف' }, [204]);
+  });
+
+  // ---------------- KX-A5: reports and badges ----------------
+  const report = (q, token = km) => api('GET', `/api/kitchen-reports/extras?${q}`, token);
+  const row = (r, meal, product) => r.items.find((x) => x.mealId === meal && x.productId === product);
+
+  await s.proof(27, 'X-D11: three approved extras of the same material on one meal within 30 days → «اقتراح تحديث الوصفة» (report row + the meal\'s frequentExtras); two are not enough', async () => {
+    await f.storeReceipt([[ctx.lemon, 10, 5]]);
+    const { order, meal } = await readyOrder('تكرار A5');
+    ctx.repeatMeal = meal; ctx.repeatOrder = order;
+    // 1 lemon × 5 = 5 ≤ 300 and ≤ 10% of 1 rice × 100 → each is approved by the system (Packaging → kitchen overhead)
+    for (let i = 0; i < 2; i += 1) await create(km, order, ctx.lemon, 1, { reasonCategory: 'Packaging' });
+    const two = row(await report(`mealId=${meal}`), meal, ctx.lemon);
+    log(`kx 27 after 2: ${JSON.stringify(two)}`);
+    eq(two.extras, 2, 'two approved'); eq(two.suggestRecipeUpdate, false, 'two are not a repeat');
+    await create(km, order, ctx.lemon, 1, { reasonCategory: 'Packaging' });
+    const three = row(await report(`mealId=${meal}`), meal, ctx.lemon);
+    log(`kx 27 after 3: ${JSON.stringify(three)}`);
+    eq(three.extras, 3, 'three approved'); eq(three.quantity, 3, 'quantity 3'); eq(three.value, 15, 'value 3 × 5');
+    eq(three.reason, 'Packaging', 'reason'); eq(three.charge, 'KitchenOverhead', 'charge'); eq(three.suggestRecipeUpdate, true, 'flagged');
+    const detail = await api('GET', `/api/meals/${meal}`, km);
+    log(`kx 27 meal: ${JSON.stringify(detail.frequentExtras)}`);
+    ok(detail.frequentExtras.some((x) => x.productId === ctx.lemon && x.count === 3), 'the meal suggests the lemons');
+    const other = await api('GET', `/api/meals/${ctx.mealB}`, km);
+    ok(!other.frequentExtras.some((x) => x.productId === ctx.lemon), 'not on a meal with fewer extras');
+  });
+
+  await s.proof(28, 'FR-017.15: the report totals for this kitchen = a SQL sum over its approved extras; the source-status columns = SQL counts; the Cook sees no value', async () => {
+    const r = await report(`kitchenId=${f.ids.kitchen}&pageSize=200`);
+    const [n, qty, value] = sql1(`select count(*), coalesce(sum("Quantity"),0), coalesce(sum(coalesce("EstimatedValue",0)),0) from kit."ProductionExtras"
+      where "KitchenId"='${f.ids.kitchen}' and "Status"=2`).split(' | ');
+    const src = sql1(`select count(*) filter (where "SourceStatus"=3)||' | '||count(*) filter (where "SourceStatus"=2)||' | '||count(*) filter (where "SourceStatus"=1)
+      from kit."ProductionExtras" where "KitchenId"='${f.ids.kitchen}'`);
+    const sum = (k) => r.items.reduce((a, x) => a + x[k], 0);
+    log(`kx 28: report ${r.totalCount} rows, extras ${r.totalExtras}, quantity ${r.totalQuantity}, value ${r.totalValue}; SQL ${n} / ${qty} / ${value}; source ${sum('receivedAfterClose')} | ${sum('closedShort')} | ${sum('purchaseCancelled')} vs SQL ${src}`);
+    eq(r.totalExtras, Number(n), 'count'); eq(r.totalQuantity, Number(qty), 'quantity'); eq(r.totalValue, Number(value), 'value');
+    eq(r.items.length, r.totalCount, 'one page holds every row');
+    eq(`${sum('receivedAfterClose')} | ${sum('closedShort')} | ${sum('purchaseCancelled')}`, src, 'source-status counts');
+    const c = await report(`kitchenId=${f.ids.kitchen}&pageSize=200`, cook);
+    ok(c.totalValue === null && c.items.every((x) => x.value === null), 'the Cook sees no value');
+    eq(c.totalExtras, r.totalExtras, 'same rows for the Cook');
+  });
+
+  await s.proof(29, 'Export: format=csv → Arabic labels (no Latin enum word), «نعم» on the flagged row; the Cook (no Reports.Export) → 403; format=xml → 400 Report.FormatInvalid', async () => {
+    const r = await request('GET', `/api/kitchen-reports/extras?mealId=${ctx.repeatMeal}&format=csv`, { token: km });
+    const text = String(r.data);
+    log(`kx 29: ${r.status} ${text.replace(/\r?\n/g, ' // ')}`);
+    eq(r.status, 200, 'csv');
+    ok(text.includes('تغليف') && text.includes('مصروفات المطبخ العامة') && text.includes('نعم'), 'Arabic labels + flag');
+    ok(!/Packaging|KitchenOverhead|SponsorTaste|True|False/.test(text), 'no Latin enum word');
+    eq((await attempt('GET', `/api/kitchen-reports/extras?format=csv`, cook)).status, 403, 'cook export');
+    eq((await attempt('GET', `/api/kitchen-reports/extras?export=true`, cook)).code, 'Report.ExportNotPermitted', 'cook export=true');
+    const x = await attempt('GET', `/api/kitchen-reports/extras?format=xml`, km);
+    eq(x.status, 400, 'xml'); eq(x.code, 'Report.FormatInvalid', 'xml code');
+  });
+
+  await s.proof(30, 'R1: the order\'s extras section (3 lemons, by number) and its CSV section; an order without extras has no "extras" key (R4)', async () => {
+    const r1 = await api('GET', `/api/kitchen/reports/production/${ctx.repeatOrder}`, km);
+    log(`kx 30: ${r1.extras.map((e) => `${e.number} ${e.quantity} ${e.reason}/${e.charge} ${e.status} ${e.estimatedValue}`).join(' // ')}`);
+    eq(r1.extras.length, 3, 'three extras'); ok(r1.extras.every((e) => e.status === 'Approved' && e.estimatedValue === 5), 'approved, value 5 each');
+    const csv = await request('GET', `/api/kitchen/reports/production/${ctx.repeatOrder}/csv?section=extras`, { token: km });
+    const lines = String(csv.data).replace(/^\uFEFF/, '').trim().split(/\r?\n/);
+    log(`kx 30 csv: ${lines.join(' // ')}`);
+    eq(lines.length, 4, 'header + 3'); ok(r1.extras.every((e) => lines.some((l) => l.startsWith(e.number))), 'every KXR_ number');
+    ok(lines.slice(1).every((l) => l.includes('تغليف') && l.includes('معتمدة')), 'Arabic reason and status');
+    const plain = ctx.kitchenBOrder; // kitchen B's order (proof 8) has no extra
+    eq(sql1(`select count(*) from kit."ProductionExtras" where "ProductionOrderId"='${plain}'`), '0', 'kitchen B order has no extra');
+    const raw = await request('GET', `/api/kitchen/reports/production/${plain}`, { token: admin });
+    ok(raw.status === 200 && !('extras' in raw.data), `order ${plain} without extras: no "extras" key`);
+  });
+
+  await s.proof(31, 'Dashboard + badge + search: counts = SQL; the PurchaseCancelled extras in "needs action"; the FinanceManager\'s badge counts every kitchen\'s pending (C1), the KitchenManager\'s 0; KXR_ found by number', async () => {
+    const pending = await create(km, ctx.repeatOrder, ctx.ghee, 2); // 520 > 300 → pending
+    eq(extraStatus(pending.id), EXTRA.PendingApproval, 'pending');
+    const d = await api('GET', `/api/kitchen-dashboard?kitchenId=${f.ids.kitchen}`, km);
+    const [p, pc] = sql1(`select count(*) filter (where "Status"=1), count(*) filter (where "Status"=2 and "SourceStatus"=1) from kit."ProductionExtras" where "KitchenId"='${f.ids.kitchen}'`).split(' | ');
+    log(`kx 31 dashboard: pending ${d.extrasPendingApproval}, purchase cancelled ${d.extrasPurchaseCancelled}, needs action ${d.extrasNeedingAction.map((x) => `${x.number}/${x.productionOrderNumber}`).join(',')}; SQL ${p} / ${pc}`);
+    eq(d.extrasPendingApproval, Number(p), 'pending'); eq(d.extrasPurchaseCancelled, Number(pc), 'purchase cancelled');
+    eq(d.extrasNeedingAction.length, Math.min(Number(pc), 20), 'needs-action list');
+    ok(d.extrasNeedingAction.every((x) => x.sourceStatus === 'PurchaseCancelled'), 'every row is a cancelled purchase');
+    const fmBadge = await api('GET', '/api/kitchen/extras/badge', fm);
+    const kmBadge = await api('GET', '/api/kitchen/extras/badge', km);
+    const allPending = Number(sql1(`select count(*) from kit."ProductionExtras" where "Status"=1`));
+    log(`kx 31 badge: FM ${JSON.stringify(fmBadge)} (SQL pending everywhere ${allPending}); KM ${JSON.stringify(kmBadge)}`);
+    eq(fmBadge.pendingApproval, allPending, 'FM pending = every kitchen'); eq(kmBadge.pendingApproval, 0, 'KM is not an approver');
+    const kmAll = await api('GET', '/api/kitchen-dashboard', km);
+    eq(kmBadge.needsAction, kmAll.extrasPurchaseCancelled, 'KM needs action = its kitchens');
+    const hit = await api('GET', `/api/search?q=${encodeURIComponent(pending.number)}`, fm);
+    const docs = hit.groups.find((g) => g.key === 'documents');
+    log(`kx 31 search: ${JSON.stringify(docs?.items)}`);
+    ok(docs?.items.some((i) => i.id === pending.id && i.kind === 'production-extra' && i.labelAr === pending.number), 'the FM finds the extra by number');
+    const cookHit = await api('GET', `/api/search?q=${encodeURIComponent(pending.number)}`, cook);
+    ok((cookHit.groups.find((g) => g.key === 'documents')?.items ?? []).some((i) => i.id === pending.id), 'the Cook (View, staffed) finds it too');
     await api('PUT', `/api/kitchen/extras/${pending.id}/reject`, fm, { note: 'تنظيف' }, [204]);
   });
 

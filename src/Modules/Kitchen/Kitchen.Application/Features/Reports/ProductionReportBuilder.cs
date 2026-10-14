@@ -241,7 +241,25 @@ internal sealed class ProductionReportBuilder(
         MealCost? mealCost = (await new Costing.BatchMealCostCalculator(db, kitchenContext, values, estimator, products, employees, timeProvider)
             .ComputeManyAsync([order.Id], ct)).GetValueOrDefault(order.Id);
 
-        return new ProductionReport(header, quantities, ingredients, cost, money, time, people, documents, mealCost);
+        // KX (FR-017.15): the extras section - null when the order has none (R4: a pre-KX order's JSON is unchanged).
+        List<ProductionExtra> extras = await db.ProductionExtras.AsNoTracking()
+            .Where(e => e.ProductionOrderId == order.Id).OrderBy(e => e.Number).ToListAsync(ct);
+        List<ProductionReportExtra>? extraRows = null;
+        if (extras.Count > 0)
+        {
+            Guid[] extraPoIds = [.. extras.Where(e => e.PurchaseOrderId is not null).Select(e => e.PurchaseOrderId!.Value).Distinct()];
+            Dictionary<Guid, string> extraPoNumbers = extraPoIds.Length == 0
+                ? []
+                : (await purchaseOrders.GetAsync(extraPoIds, ct)).ToDictionary(p => p.Id, p => p.Number);
+            var extraProducts = (await products.GetAsync([.. extras.Select(e => e.ProductId).Distinct()], ct)).ToDictionary(p => p.Id);
+            extraRows = [.. extras.Select(e => new ProductionReportExtra(
+                e.Id, e.Number, e.ProductId, extraProducts.GetValueOrDefault(e.ProductId)?.NameAr ?? string.Empty,
+                extraProducts.GetValueOrDefault(e.ProductId)?.UnitNameAr, e.Kind.ToString(), e.Quantity, e.ReasonCategory.ToString(),
+                e.ReasonText, e.Charge.ToString(), e.FromKitchenQty, e.FromStoreQty, e.ToPurchaseQty, e.EstimatedValue, e.Status.ToString(),
+                e.SourceStatus?.ToString(), e.PurchaseOrderId is { } xp ? extraPoNumbers.GetValueOrDefault(xp) : null))];
+        }
+
+        return new ProductionReport(header, quantities, ingredients, cost, money, time, people, documents, mealCost, extraRows);
     }
 
     private static decimal? Hours(DateTime? from, DateTime? to) =>

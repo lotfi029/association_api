@@ -54,6 +54,7 @@ internal sealed record CostVisibility(bool Money)
                 MoneyStillNeeded = null,
             },
             MealCost = null,
+            Extras = r.Extras is null ? null : [.. r.Extras.Select(e => e with { EstimatedValue = null })],
         };
 
     public ProductionPlanReport Apply(ProductionPlanReport p) => Money

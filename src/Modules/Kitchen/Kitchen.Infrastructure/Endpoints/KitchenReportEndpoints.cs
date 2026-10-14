@@ -172,6 +172,18 @@ internal static class ProductionReportCsv
                 }
 
                 break;
+            case "extras":
+                // KX (FR-017.15): every extra on the order; the value is already redacted without Kitchen.Costing.View.
+                Row("الرقم", "الصنف", "الوحدة", "النوع", "الكمية", "السبب", "التفاصيل", "التحميل", "من المطبخ", "من المخزن", "للشراء",
+                    "قيمة تقديرية", "الحالة", "حالة المصدر", "أمر الشراء");
+                foreach (ProductionReportExtra x in report.Extras ?? [])
+                {
+                    Row(x.Number, x.ProductNameAr, x.UnitNameAr, KitchenCsvLabels.ExtraKind(x.Kind), x.Quantity, KitchenCsvLabels.ExtraReason(x.Reason),
+                        x.ReasonText, KitchenCsvLabels.ExtraCharge(x.Charge), x.FromKitchenQty, x.FromStoreQty, x.ToPurchaseQty, x.EstimatedValue,
+                        KitchenCsvLabels.Status(x.Status), KitchenCsvLabels.ExtraSourceStatus(x.SourceStatus), x.PurchaseOrderNumber);
+                }
+
+                break;
             default:
                 return null;
         }

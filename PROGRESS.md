@@ -13183,3 +13183,67 @@ kx 26: PendingExtra/ApproveOrReject KXR_000045 // PendingExtra/ApproveOrReject K
 2. **The split fields are null on an order without an extra line**, not 0 (R4 says "NULL read as 0"). Every reader treats null as 0. In the JSON they are omitted, so a pre-KX R1 stays byte-identical, which a 0 would break.
 3. **Produce's per-lot remainder is a fix KX needed, not one the plan named.** A RecipeIncrease extra is the first case of two lines for one product on one order.
 4. **The first run quoted an English `Production.ExtrasPending`.** The APIs had been restarted with `--no-build` before the resx edit (the CLAUDE.md F2 note). After a rebuild the message is Arabic, and proof 22 now asserts it.
+
+## KX-A5 — reports, R1 section, frequent extras, dashboard, badge, search (cloud, kitchen-extras)
+
+**KRF check:** `git fetch origin master` — KRF still not on master; no rebase.
+
+### What landed
+- **`GET /api/kitchen-reports/extras`** (`Kitchen.Reports.View`; `export=true` or `format=csv` → `Kitchen.Reports.Export`, 403
+  `Report.ExportNotPermitted`; any format other than json/csv → 400 `Report.FormatInvalid`, new code, both resx).
+  - One row per (meal, material, reason, charge) over the extras requested in the period (Cairo days through
+    `OrganizationCalendar.LocalDayStartUtc`); filters kitchen, meal, sponsor (the order's), reason, charge, dates.
+  - `extras`/`quantity`/`value` count the APPROVED extras; `receivedAfterClose` («مستلم بعد الإغلاق», C7), `closedShort`,
+    `purchaseCancelled` count the row's extras with that `SourceStatus`.
+  - `suggestRecipeUpdate` (X-D11): one rule, `ExtraRepeats.CountsAsync` - 3+ approved extras of the material on the meal in
+    the 30 days before the period's end.
+  - `value`/`totalValue` null without `Kitchen.Costing.View`. Scope `ApplyKitchenScope` (the caller's kitchens).
+  - CSV through `CsvFormat`; enum words through `KitchenCsvLabels` (new tables: extra kind, reason, charge, source status;
+    purpose `Extra` «إضافي»). **The words are set here first - KX-W copies them into the web registry.**
+- **R1:** `ProductionReport.Extras` (appended, `WhenWritingNull` → absent for an order with none, R4) - every extra on the
+  order by number, value redacted by `CostVisibility`; CSV section `extras`.
+- **`GET /api/meals/{id}`:** `frequentExtras` (the same `ExtraRepeats` rule, the caller's kitchens, as of now).
+- **Dashboard** (`KitchenDashboard`, appended): `extrasPendingApproval`, `extrasPurchaseCancelled`, `extrasNeedingAction`
+  (approved extras whose PO was cancelled, oldest 20 - the R-review "needs action" list).
+- **`GET /api/kitchen/extras/badge`** (`Kitchen.Extras.View`): `pendingApproval` through `ApplyKitchenApprovalScope`, only for
+  an approver (an FM with no staff row counts every kitchen, C1); `needsAction` through `ApplyKitchenScope`.
+- **Global search:** `KXR_` numbers, `Kitchen.Extras.View`, `ApplyKitchenApprovalScope`, kind `production-extra`.
+
+### Proofs (`kx` 27-31; quoted from `ams_kx_fresh`)
+```
+kx 27 after 2: {... "reason":"Packaging","charge":"KitchenOverhead","extras":2,"quantity":2,"value":10,... "suggestRecipeUpdate":false}
+kx 27 after 3: {... "extras":3,"quantity":3,"value":15,"receivedAfterClose":0,"closedShort":0,"purchaseCancelled":0,"suggestRecipeUpdate":true}
+kx 27 meal: [{"productId":"01a13c92-98e7-...","productNameAr":"KPROOF-مكوّن ليمون KX MV8P0EKJ-3","count":3}]
+kx 28: report 11 rows, extras 12, quantity 18, value 1895; SQL 12 / 18.000 / 1895.00; source 1 | 1 | 1 vs SQL 1 | 1 | 1
+kx 29: 200 الوجبة,الصنف,الوحدة,السبب,التحميل,عدد المعتمد,الكمية,القيمة التقديرية,مستلم بعد الإغلاق,أُغلق الشراء ناقصًا,أُلغي الشراء,اقتراح تحديث الوصفة
+        // KPROOF-وجبة تكرار A5 KX ...,KPROOF-مكوّن ليمون KX ...,KPROOF-كيلوجرام,تغليف,مصروفات المطبخ العامة,3,3.000,15.00,0,0,0,نعم
+        // الإجمالي,,,,,3,3.000,15.00,,,,
+       (Cook format=csv → 403; Cook export=true → Report.ExportNotPermitted; format=xml → 400 Report.FormatInvalid)
+kx 30: KXR_000122 1 Packaging/KitchenOverhead Approved 5 // KXR_000123 ... // KXR_000124 ...
+kx 30 csv: الرقم,الصنف,الوحدة,النوع,الكمية,السبب,التفاصيل,التحميل,من المطبخ,من المخزن,للشراء,قيمة تقديرية,الحالة,حالة المصدر,أمر الشراء
+        // KXR_000122,KPROOF-مكوّن ليمون KX ...,KPROOF-كيلوجرام,خارج الوصفة,1.000,تغليف,طلب الراعي طعمًا أقوى,مصروفات المطبخ العامة,0.000,1.000,0.000,5.00,معتمدة,, ...
+       (kitchen B's order, no extra: R1 JSON has no "extras" key)
+kx 31 dashboard: pending 2, purchase cancelled 1, needs action KXR_000111/KPO_000068; SQL 2 / 1
+kx 31 badge: FM {"pendingApproval":8,"needsAction":0} (SQL pending everywhere 8); KM {"pendingApproval":0,"needsAction":7}
+kx 31 search: [{"id":"01a13c93-b3c0-...","labelAr":"KXR_000125","detailAr":"مادة إضافية","kind":"production-extra"}]
+| kx | 32 | 32 | 0 |      <- ams_kx_fresh and ams_kx_upgrade
+```
+
+**R4 (dev, the 4 orders produced on master):** `compare with docs/kx-baseline/r1-pre: 32 byte-identical, 0 different, 0 missing`.
+
+**Regression on dev:** kw 13, ks2 6, se2 5, se3 4, fix1 9, fix2 5, fix4 5, fix5 7, fix6 8, csv1 8, rv4 11, kx 32 -
+**113 / 113**.
+
+**Checks:** build `-warnaserror` 0 warnings; `format-check.sh` exit 0 (after fixing one import order in `GetMeal.cs`);
+`check-resx`: `Kitchen: 110 codes, 0 missing`; `check-readiness-lock`: 21 handlers; Kitchen AMS0002 pragmas 38 (no new
+pragma - every new read names `ApplyKitchenScope`/`ApplyKitchenApprovalScope`; handler-class 4/8).
+
+### Deviations
+1. **The badge is its own endpoint** (`/api/kitchen/extras/badge`), not a field on the dashboard: the dashboard is gated on
+   `Kitchen.Dashboard.View` and kitchen-scoped, while an approver (FinanceManager) holds neither the permission nor a staff
+   row - the badge must reach them (C1).
+2. **The Arabic words for reason / charge / kind / source status were not in the FRS or the plan** (only «إضافي» and
+   «اقتراح تحديث الوصفة» are). Chosen here: ذوق الراعي، زيادة المستفيدين، نقص في الوصفة، تغليف، أخرى / على تكلفة الوجبة،
+   مصروفات المطبخ العامة / خارج الوصفة، زيادة على الوصفة / أُلغي الشراء، أُغلق الشراء ناقصًا، مستلم بعد الإغلاق. KX-W copies them.
+3. **The report's period filters the extra's `RequestedAtUtc`**; the repeat window ends at the period's end (or now) - the
+   meal page always uses now.

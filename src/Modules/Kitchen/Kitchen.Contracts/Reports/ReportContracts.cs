@@ -74,7 +74,19 @@ public sealed record GetMaterialReturnReportQuery(Guid? KitchenId, DateOnly? Fro
 /// no kitchen of its own; nothing here has that shape).</summary>
 public sealed record KitchenDashboard(
     int PendingDeliveries, int MealsExpiringSoon, int ExpiredMealsNotWrittenOff, int OpenRequests, int ExpiredRawMaterialLots,
-    IReadOnlyList<ExpiredMaterialQty> ExpiredRawMaterials, int ProductionOrdersReady = 0, int ProductionOrdersAwaitingMaterials = 0);
+    IReadOnlyList<ExpiredMaterialQty> ExpiredRawMaterials, int ProductionOrdersReady = 0, int ProductionOrdersAwaitingMaterials = 0,
+    int ExtrasPendingApproval = 0, int ExtrasPurchaseCancelled = 0, IReadOnlyList<ExtraActionItem>? ExtrasNeedingAction = null);
+
+/// <summary>KX (C5): an approved extra whose purchase order was cancelled - the kitchen cancels or reduces it (the
+/// dashboard's "needs action" list, oldest first, at most 20).</summary>
+public sealed record ExtraActionItem(Guid Id, string Number, Guid ProductionOrderId, string ProductionOrderNumber, string SourceStatus);
+
+/// <summary>KX: the nav badge - the extras waiting on the caller. <see cref="PendingApproval"/> counts PendingApproval
+/// extras the caller may decide (approver: every kitchen, C1), zero without <c>Kitchen.Extras.Approve</c>;
+/// <see cref="NeedsAction"/> counts the approved extras with a cancelled purchase in the caller's kitchens.</summary>
+public sealed record ExtrasBadge(int PendingApproval, int NeedsAction);
+
+public sealed record GetExtrasBadgeQuery : IQuery<ExtrasBadge>;
 
 /// <summary>KFIX-1/F9 - the review's own gap: the dashboard named a LOT count
 /// (<see cref="KitchenDashboard.ExpiredRawMaterialLots"/>) where R7 asked for quantities per

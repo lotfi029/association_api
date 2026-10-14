@@ -1603,4 +1603,7 @@
   <data name="Production.ExtrasPending" xml:space="preserve">
     <value>The order has extra materials still pending approval: {0}.</value>
   </data>
+  <data name="Report.FormatInvalid" xml:space="preserve">
+    <value>The format must be json or csv.</value>
+  </data>
 </root>

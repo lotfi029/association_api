@@ -101,7 +101,16 @@ public sealed record ProductionReportDocuments(
 public sealed record ProductionReport(
     ProductionReportHeader Header, ProductionReportQuantities Quantities, IReadOnlyList<ProductionReportIngredient> Ingredients,
     ProductionReportCost Cost, ProductionReportMoney Money, ProductionReportTime Time, ProductionReportPeople People,
-    ProductionReportDocuments Documents, MealCost? MealCost = null);
+    ProductionReportDocuments Documents, MealCost? MealCost = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ProductionReportExtra>? Extras = null);
+
+/// <summary>KX (FR-017.15): R1's extras section - every extra on the order, any status, by number. Null (and absent from
+/// the JSON, R4) when the order has none. <see cref="EstimatedValue"/> is null without <c>Kitchen.Costing.View</c>.
+/// Enum values travel as names (Kind, Reason, Charge, Status, SourceStatus).</summary>
+public sealed record ProductionReportExtra(
+    Guid Id, string Number, Guid ProductId, string ProductNameAr, string? UnitNameAr, string Kind, decimal Quantity,
+    string Reason, string ReasonText, string Charge, decimal FromKitchenQty, decimal FromStoreQty, decimal ToPurchaseQty,
+    decimal? EstimatedValue, string Status, string? SourceStatus, string? PurchaseOrderNumber);
 
 public sealed record GetProductionReportQuery(Guid OrderId) : IQuery<ProductionReport>;
 

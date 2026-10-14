@@ -1,0 +1,29 @@
+using BuildingBlocks;
+using BuildingBlocks.Messaging;
+using Kitchen.Contracts;
+using Kitchen.Contracts.Reports;
+using Kitchen.Domain.Enums;
+using Kitchen.Infrastructure;
+using Kitchen.Infrastructure.Access;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Kitchen.Application.Features.Extras;
+
+/// <summary>KX: the nav badge. Pending approval through <c>ApplyKitchenApprovalScope</c> (an approver sees every kitchen,
+/// C1) and only for an approver - nobody else can act on it; needs action (C5: approved, purchase cancelled) through
+/// <c>ApplyKitchenScope</c> - the kitchen's own staff act on it. Two counts, two queries.</summary>
+internal sealed class GetExtrasBadgeHandler(KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser)
+    : IQueryHandler<GetExtrasBadgeQuery, ExtrasBadge>
+{
+    public async Task<Result<ExtrasBadge>> HandleAsync(GetExtrasBadgeQuery query, CancellationToken ct = default)
+    {
+        int pending = KitchenApprovalScope.IsApprover(currentUser)
+            ? await db.ProductionExtras.AsNoTracking().ApplyKitchenApprovalScope(kitchenContext, currentUser)
+                .CountAsync(e => e.Status == ExtraStatus.PendingApproval, ct)
+            : 0;
+        int needsAction = await db.ProductionExtras.AsNoTracking().ApplyKitchenScope(kitchenContext)
+            .CountAsync(e => e.Status == ExtraStatus.Approved && e.SourceStatus == ExtraSourceStatus.PurchaseCancelled, ct);
+        return Result.Success(new ExtrasBadge(pending, needsAction));
+    }
+}

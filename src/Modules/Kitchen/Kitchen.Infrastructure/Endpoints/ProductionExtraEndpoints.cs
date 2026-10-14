@@ -4,6 +4,7 @@ using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Production;
+using Kitchen.Contracts.Reports;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -42,6 +43,13 @@ internal sealed class ProductionExtraEndpoints : IEndpoint
             Result<IReadOnlyList<ProductionExtraSummary>> result = await handler.HandleAsync(
                 new GetProductionExtrasQuery(status, kitchenId, planId, productionOrderId, mealId, from, to, page, pageSize), ct);
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Extras.View);
+
+        // KX: the nav badge (pending approval for an approver, needs action for the kitchen).
+        extras.MapGet("/badge", async (IQueryHandler<GetExtrasBadgeQuery, ExtrasBadge> handler, CancellationToken ct) =>
+        {
+            Result<ExtrasBadge> result = await handler.HandleAsync(new GetExtrasBadgeQuery(), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Extras.View);
 
         extras.MapGet("/{id:guid}", async (

@@ -1615,4 +1615,7 @@
   <data name="Production.ExtrasPending" xml:space="preserve">
     <value>في أمر الإنتاج مواد إضافية ما زالت بانتظار الاعتماد: {0}.</value>
   </data>
+  <data name="Report.FormatInvalid" xml:space="preserve">
+    <value>صيغة التقرير يجب أن تكون json أو csv.</value>
+  </data>
 </root>
