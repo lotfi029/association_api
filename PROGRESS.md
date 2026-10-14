@@ -13247,3 +13247,85 @@ pragma - every new read names `ApplyKitchenScope`/`ApplyKitchenApprovalScope`; h
    مصروفات المطبخ العامة / خارج الوصفة، زيادة على الوصفة / أُلغي الشراء، أُغلق الشراء ناقصًا، مستلم بعد الإغلاق. KX-W copies them.
 3. **The report's period filters the extra's `RequestedAtUtc`**; the repeat window ends at the period's end (or now) - the
    meal page always uses now.
+
+## KX-A6 — close-out: CLAUDE.md, scenario H, full suite, draft PR (cloud, kitchen-extras)
+
+**KRF check:** not on master (`origin/master` @ `1a642bd` + deploy commits only); no rebase.
+
+### Done
+- CLAUDE.md `### KX corrections` (commit `550bb84`):
+  - C1 approver org-wide scope;
+  - the V5/FinanceRolesV3 seeder split (C2);
+  - the C11 settings;
+  - `SourceExtraId` and the Extra purpose with both indexes (C3);
+  - the extra's own PO and the inbox extra branches - **KRF and any later rework of the PO handlers, readiness, TopUp or
+    release must keep them**;
+  - `ReopenForExtra`, the R1 lock order, the C9 BR-007 line delete and reduce (R2);
+  - the history table, the A5 reports and labels;
+  - the AMS0002 lists: 9 non-handler pragmas added, handler-class unchanged at 4/8;
+  - the R9 TotalCost wording, kept from A4.
+- **Scenario H end to end - `kx 32`** (FRS «سيناريو H»; on both proof DBs):
+```
+kx 32 empty submit (no meal, no reason): 400 Validation.General {"ProductionOrderId":["اختر الوجبة (أمر الإنتاج)."]}
+      (no reason → 400 Extra.ReasonRequired; nothing written)
+      2 kg spices → Approved at once; an Extra issue line «5 | spice | 2.000 | KXR_…»
+      2 kg ghee (0 in the kitchen or its store, 2 × 260 = 520) → PendingApproval → FinanceManager approves → PO line 2
+      both are IsExtra lines of «أرز بالدجاج»; «سلطة خضراء» has none
+kx 32 produce before the ghee: 409 Production.MaterialsNotReceived (order 4 = AwaitingPurchase)
+      PO received → ghee Extra request → issued and received → both orders Ready → produced
+kx 32 rice: consumption rice 10.000, spice 2.000, ghee 2.000; TotalCost | charged | overhead 1600.0000 | 600.0000 | 0.0000;
+      per meal 160 (recipe 1000, extras 600)
+kx 32 salad: consumption rice 1.000; 100.0000 | null | null; per meal 10; no split fields
+| kx | 33 | 33 | 0 |      <- ams_kx_fresh and ams_kx_upgrade
+```
+- **Full kproof suite on dev (`run.mjs`, every runner): 377 / 378.**
+```
+kw 13 ds 11 ks1 8 ks2 6 se1 5 se2 5 se3 4 fix1 9 fix2 5 fix4 5 fix5 7 fix6 8 fin1 7 fin2 10 fin3 12 fin4 7 fin5 12
+fin6 9 fin7 9 fin8 9 fin9 9 fin10 16 fin11 11/12 fin12 14 fin13 15 fin14 13 fin15 23 wa 3 csv1 8 rv1 7 rv2 6 rv3 11
+rv4 11 rv5 5 rv6 15 da1 7 ld1 9 kx 33
+FAIL fin11 8 - ... loan 3 flips Regular → Late
+fin11 8: g=0 changes: loan 1: V 6→7, W 2→3, Late→Late
+```
+  **`fin11 8` is a dated proof, not a KX regression.**
+  - Every assertion in it that compares the API with the formula passed for all 10 loans: late, due-to-date and status
+    at grace 0, against the JS mirror.
+  - Only its last line hard-codes "loan 3 flips Regular → Late". That is true on 2026-10-04/05, the §3.2 table's date
+    (CLAUDE.md, Finance rev. 2 L0 note 13). Today, 2026-10-14, the flip moves to loan 1, as the mirror says.
+  - KX changes no Finance code; its only Hr change is the role seeders.
+  - Left as is: changing a Finance proof is outside FR-017. The fix is to assert the mirror's own set of changes instead
+    of a fixed loan.
+
+### KX-W pickups (for the web sessions)
+- **The non-staff approver inbox.** A FinanceManager has no `KitchenStaff` row:
+  - the approval list is `GET /api/kitchen/extras?status=PendingApproval`, every kitchen;
+  - the nav badge is `GET /api/kitchen/extras/badge` (`pendingApproval`);
+  - the web must not route an approver through a kitchen picker first.
+- **Reduce with its minimum:** the detail's `reduceMinimum` (= issued + the kitchen part); below it the API answers 409
+  `Extra.ReduceInvalid` with the minimum in its message.
+- **`SourceStatus` pills** - PurchaseCancelled «أُلغي الشراء» (needs action: cancel or reduce; on the dashboard's
+  `extrasNeedingAction`), ClosedShort «أُغلق الشراء ناقصًا», ReceivedAfterClose «مستلم بعد الإغلاق». The words, and those
+  for reason / charge / kind, are `KitchenCsvLabels`' - copy them into `enum-labels.ts`.
+- **Settings under Inventory → Kitchen:** `Kitchen.ExtraApprovalLimit` / `Kitchen.ExtraApprovalPercent` in
+  `/api/inventory/settings` (category `Kitchen`, `Settings.Update`).
+- **NULL cost shown as 0:** `extrasChargedCost` / `extrasOverheadCost` / `recipeMaterialsCost` are absent on an order
+  without extras (R4). Show 0, or hide the split.
+- **The missing fields on submit:**
+  - the API lists the meal/product field errors together;
+  - a missing reason comes as its own code (`Extra.ReasonRequired`, a handler check so its resx text is reachable);
+  - the form must list all three on the client (KX-W1).
+
+### Honest status
+- **KX-A0 … KX-A6: done.**
+  - kx 33/33 on `ams_kx_fresh` and `ams_kx_upgrade`;
+  - the dev suite 377/378, the one failure dated and unrelated;
+  - R4 32/32 byte-identical;
+  - build, format, resx (Kitchen 110 codes, 0 missing) and lock checks (21 handlers) clean.
+- **Not done (out of the API plan):**
+  - the KX-W web sessions;
+  - merging an extra into an existing open PO (X-D9);
+  - notifications (X-D10).
+- **Carried deviations (see each session):**
+  - R1's approve ∥ cancel can both succeed when serialized (C9 allows cancelling an approved, unused extra) - proved as
+    "never both on a stale state";
+  - R9 has no BatchMoney term (the owner's answer);
+  - the badge is its own endpoint.
