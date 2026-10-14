@@ -563,6 +563,71 @@ export default async function kx(f) {
     await api('PUT', `/api/kitchen/extras/${pending.id}/reject`, fm, { note: 'تنظيف' }, [204]);
   });
 
+  // ---------------- KX-A6: scenario H (FRS), end to end ----------------
+  await s.proof(32, 'Scenario H: «أرز بالدجاج» + «سلطة خضراء» released; empty submit → 400; 2 kg spices approved at once (an Extra request line); 2 kg ghee (0 available, 520) → FM → a PO of 2; both Extra order lines; no produce until the ghee is received and issued; then produce → both consumed under the rice meal, its per-meal cost includes them, the salad unaffected', async () => {
+    const gheeH = await f.product('سمن سيناريو H');
+    await f.receipt(f.ids.main, [[gheeH, 1, 260]]); // priced 260, nothing in the kitchen or its store
+    await f.storeReceipt([[ctx.rice, 30, 100], [ctx.spice, 2, 40]]);
+    const rice = await f.meal('أرز بالدجاج H', [[ctx.rice, 10]]);
+    const salad = await f.meal('سلطة خضراء H', [[ctx.rice, 1]]);
+    const plan = await f.plan([[rice, 10], [salad, 10]]);
+    await f.release(plan);
+    const orderOf = (meal) => sql1(`select o."Id" from kit."ProductionOrders" o join kit."ProductionPlanLines" l on l."Id"=o."PlanLineId" where l."PlanId"='${plan}' and o."MealId"='${meal}'`);
+    const [orderRice, orderSalad] = [orderOf(rice), orderOf(salad)];
+    const meals = await api('GET', `/api/kitchen/lookups/production-meals?planId=${plan}`, km);
+    eq(meals.length, 2, 'the request\'s two meals');
+
+    const before = sql1(`select count(*) from kit."ProductionExtras"`);
+    const zero = '00000000-0000-0000-0000-000000000000';
+    const empty = await attempt('POST', '/api/kitchen/extras', km, { productionOrderId: zero, productId: ctx.spice, quantity: 2, reasonCategory: null, reasonText: null, charge: null, planId: plan });
+    log(`kx 32 empty submit (no meal, no reason): ${empty.status} ${empty.code} ${JSON.stringify(empty.data?.errors)}`);
+    eq(empty.status, 400, 'blocked'); ok(empty.data?.errors?.ProductionOrderId?.[0] === 'اختر الوجبة (أمر الإنتاج).', 'the missing meal is named');
+    const noReason = await attempt('POST', '/api/kitchen/extras', km, body(orderRice, ctx.spice, 2, { reasonCategory: null, reasonText: '' }));
+    eq(noReason.status, 400, 'no reason'); eq(noReason.code, 'Extra.ReasonRequired', 'the missing reason is named');
+    eq(sql1(`select count(*) from kit."ProductionExtras"`), before, 'nothing written');
+
+    const spice = await create(km, orderRice, ctx.spice, 2, { planId: plan, charge: 'Production' });
+    eq(spice.status, 'Approved', 'spices approved at once');
+    const spiceReq = extraRow(spice.id)[4];
+    eq(sql1(`select r."Purpose"||' | '||l."ProductId"||' | '||l."RequestedQty"||' | '||l."ExtraId" from kit."MaterialRequestLines" l join kit."MaterialRequests" r on r."Id"=l."RequestId" where r."Id"='${spiceReq}'`),
+      `5 | ${ctx.spice} | 2.000 | ${spice.id}`, 'an Extra issue line for 2 spices');
+    const ghee = await create(km, orderRice, gheeH, 2, { planId: plan, charge: 'Production' });
+    eq(ghee.status, 'PendingApproval', 'the ghee goes to the finance manager');
+    eq(Number(extraRow(ghee.id)[3]), 2, 'all 2 kg to purchase'); eq(Number(extraRow(ghee.id)[8]), 520, 'value 520');
+    await api('PUT', `/api/kitchen/extras/${ghee.id}/approve`, fm, { note: 'سيناريو H' });
+    const po = extraPo(ghee.id);
+    await waitFor(() => sql1(`select "Quantity" from inv."PurchaseOrderLines" where "PurchaseOrderId"='${po}' and "ProductId"='${gheeH}'`) === '2.000', 'PO line 2 ghee');
+    eq(sql(`select "ProductId" from kit."ProductionOrderLines" where "OrderId"='${orderRice}' and "IsExtra" order by 1`).split('\n').sort().join(','),
+      [ctx.spice, gheeH].sort().join(','), 'both are Extra lines of the rice order');
+    eq(sql1(`select count(*) from kit."ProductionOrderLines" where "OrderId"='${orderSalad}' and "IsExtra"`), '0', 'the salad has none');
+
+    const blocked = await attempt('PUT', `/api/production-orders/${orderRice}/produce`, km);
+    log(`kx 32 produce before the ghee: ${blocked.status} ${blocked.code} (order ${f.status(orderRice)})`);
+    eq(blocked.status, 409, 'cannot complete before the ghee is received and issued');
+
+    await f.readyPo(po);
+    await f.receipt(f.ids.store, [[gheeH, 2, 260]], { purchaseOrderId: po, token: km });
+    await waitFor(() => extraRequests(ghee.id, po) === 1, 'ghee Extra request');
+    const open = () => sql(`select distinct r."Id" from kit."MaterialRequests" r join kit."ProductionOrderRequests" x on x."MaterialRequestId"=r."Id" and x."IsActive"
+      where x."ProductionOrderId" in ('${orderRice}','${orderSalad}') and r."Status" in (2,3)`).split('\n').filter(Boolean);
+    for (const req of open()) await f.issueAndReceive(req);
+    await f.waitStatus(orderRice, ORDER.Ready, 'rice Ready'); await f.waitStatus(orderSalad, ORDER.Ready, 'salad Ready');
+
+    await f.produce(orderRice); await f.produce(orderSalad);
+    const cons = (o) => sql(`select "ProductId"||':'||sum("Quantity") from kit."ProductionConsumption" where "OrderId"='${o}' group by "ProductId" order by 1`).replace(/\n/g, ', ');
+    const costRow = (o) => sql1(`select "TotalCost"||' | '||coalesce("ExtrasChargedCost"::text,'null')||' | '||coalesce("OverheadCost"::text,'null') from kit."ProductionOrders" where "Id"='${o}'`);
+    const mcRice = await api('GET', `/api/production-orders/${orderRice}/meal-cost`, km);
+    const mcSalad = await api('GET', `/api/production-orders/${orderSalad}/meal-cost`, km);
+    log(`kx 32 rice: consumption ${cons(orderRice)}; TotalCost | charged | overhead ${costRow(orderRice)}; per meal ${mcRice.moneyPerMeal} (recipe ${mcRice.recipeMaterialsCost}, extras ${mcRice.extrasChargedCost})`);
+    log(`kx 32 salad: consumption ${cons(orderSalad)}; ${costRow(orderSalad)}; per meal ${mcSalad.moneyPerMeal}; split fields ${JSON.stringify([mcSalad.recipeMaterialsCost, mcSalad.extrasChargedCost])}`);
+    ok(cons(orderRice).includes(`${ctx.spice}:2.000`) && cons(orderRice).includes(`${gheeH}:2.000`), 'spices and ghee consumed under the rice meal');
+    eq(costRow(orderRice), '1600.0000 | 600.0000 | 0.0000', 'rice: 10 × 100 + 2 × 40 + 2 × 260');
+    eq(mcRice.moneyPerMeal, 160, 'per meal 1600 ÷ 10'); eq(mcRice.extrasChargedCost, 600, 'extras 600');
+    eq(cons(orderSalad), `${ctx.rice}:1.000`, 'the salad consumed only its rice');
+    ok(costRow(orderSalad).endsWith('| null | null') && mcSalad.extrasChargedCost === undefined, 'the salad carries no extras split');
+    eq(mcSalad.moneyPerMeal, 10, 'salad per meal 1 × 100 ÷ 10');
+  });
+
   ctx.fm = fm;
   f.kx = ctx; // the later KX sessions continue from here
   return s.results;

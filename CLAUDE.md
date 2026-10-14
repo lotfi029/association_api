@@ -4135,3 +4135,77 @@ Run on `kitchen-extras` from master @ `1a642bd`. The specification is `docs/KITC
   - `BatchMoneyOverride` keeps its FIX-5 meaning: it never changes `TotalCost` or `UnitCost`.
 - **The meal-cost split fields are omitted when null.** `MealCost.RecipeMaterialsCost/ExtrasChargedCost/ExtrasOverheadCost` and `ProductionReportCost`'s three are `[JsonIgnore(WhenWritingNull)]`, and null on an order with no extras, so R1 for an older order stays byte-identical (proved with `scripts/kproof/kx-r1-capture.mjs --compare`).
   - **A new money field on these contracts follows the same rule, or older reports change.**
+- **An extra is a line on ONE open production order** (`ProductionExtra`, `KXR_`, `kit.kxr_number_seq`). Its meal is that
+  order's meal, and its plan is the order's plan (R6: a `planId` that isn't → 409 `Extra.MealNotInProduction`). Once
+  approved, it becomes an `IsExtra` `ProductionOrderLine` (`ExtraId`, `ChargeToOverhead`). Produce, FEFO, consumption and
+  costing then treat it with no second engine.
+- **Approval is org-wide (C1).** `Kitchen.Extras.Approve` (dangerous; FinanceManager + Admin, never KitchenManager) skips the
+  staff check:
+  - **writes:** `KitchenApprovalScope.EnsureKitchenApprovalScopeAsync` - the kitchen must exist; its row is taken `FOR SHARE`;
+    an inactive kitchen → 409;
+  - **reads:** `ApplyKitchenApprovalScope` covers every kitchen for an approver and is `ApplyKitchenScope` otherwise.
+
+  Both are AMS0002 gates, and `ProductionExtra` is on the watched set (positive control run). Self-approval → 409
+  `Extra.SelfApproval` (the extra's requester), whatever the role.
+- **The seeder split (C2): extras grants come from two one-time marker steps, never a V1-V4 edit.**
+  - `KitchenRoleSeeder` `Seed.KitchenRolesV5` grants KitchenManager View/Create/Cancel and Cook View, and deletes
+    `Kitchen.Extras.Approve` from KitchenManager (its dynamic V1 "all Kitchen" filter grants it on a fresh DB).
+  - `FinanceRoleSeeder` `Seed.FinanceRolesV3` grants FinanceManager View + Approve. It runs in the Finance seeder because
+    `KitchenRoleSeeder` boots BEFORE `FinanceRoleSeeder` (`HrModule.cs`), so the role may not exist yet.
+
+  Catalog 204; Kitchen `ExpectedCount` 53.
+- **The approval limits are inventory settings (C11):** `Kitchen.ExtraApprovalLimit` (300) and `Kitchen.ExtraApprovalPercent`
+  (10) in `inv.Settings`, category Kitchen, `Settings.Update`. Kitchen reads them through
+  `Inventory.Contracts.IKitchenExtraSettingsReader` (no cache). An extra needs approval above the limit, above the percent
+  of the order's planned material cost, or when its value is unknown (X-D2/X-D3).
+- **Extra requests are their own purpose (`MaterialRequestPurpose.Extra = 5`), pointed at the extra by
+  `MaterialRequest.SourceExtraId` (C3).**
+  - `IX_MaterialRequests_SourcePlanId_Live` excludes purpose 5 (so one plan can carry many extras).
+  - `UX_MaterialRequests_SourceExtra_Live` (SourceExtraId, SourcePurchaseOrderId, NULLS NOT DISTINCT, live statuses) is
+    the inbox's idempotency backstop.
+  - The extra → request pointer has no FK (the circular FK was a 500; `KXExtraRequestPointer`).
+  - Shortage, TopUp, the release share split and plan-level re-request skip `IsExtra` lines and Extra requests (Q4/X-D15).
+    Re-request by an Extra request's id makes a new Extra request (C6).
+- **An extra's purchase is its OWN PO** (`KitchenPurchaseRequested`, `Source = "KitchenExtra"`, `PurchaseOrderSource.KitchenExtra = 4`;
+  the event shape is unchanged). The order never takes that PO (X-D12). Readiness also waits while any approved extra on the
+  order has an open PO.
+  - **The PO inbox handlers run the extra branch FIRST** (`ExtraPurchaseInbox`):
+    - received → an Extra request, idempotent per (extra, PO);
+    - closed short → R3: the extra, its line and its purchase part come down by the missing quantity;
+    - order not open → `SourceStatus = ReceivedAfterClose` and no request (C7);
+    - cancelled → `SourceStatus = PurchaseCancelled`; the extra stays Approved and is listed in the dashboard's "needs
+      action" for the kitchen to cancel or `reduce` (C5).
+  - **KRF (and any later rework of `PurchaseOrderReceivedHandler` / `PurchaseOrderCancelledHandler`, readiness, TopUp or
+    release) must keep these extra branches and exclusions.**
+- **Ready → AwaitingMaterials (X-D12):** `ProductionOrder.ReopenForExtra` through `ChangeStatus`, bySystem, with the note
+  «مادة إضافية KXR_…» (`KitchenSystemNotes` maps the `extra ` prefix). A pending extra blocks Produce (409
+  `Production.ExtrasPending`, Args = the numbers); a plan with one can't be closed (`Extra.PendingOnPlan`); a season close
+  lists it (`PendingExtra`).
+- **Lock order (R1), every extra write: load the extra unlocked → kitchen scope gate (kitchen row `FOR SHARE`) →
+  `KitchenReadinessLock` → the extra row `FOR UPDATE` (`ExtraLock`) + re-read its status → apply.** The PO inbox branches
+  take the readiness lock in their handler first, then `ExtraLock`. Approve ∥ reject and approve ∥ approve: exactly one
+  wins (409 `Extra.NotPending`), and the API log shows no 40P01 (kx 16).
+- **BR-007 exception, recorded (C9):** an extra's order line is DELETED, never left at 0 (a 0 line fails Produce), when:
+  - a cancel finds nothing issued, received or consumed and the order not Produced (otherwise 409 `Extra.AlreadyInUse`);
+  - or closed short / reduce takes it to 0.
+
+  The extra's history row records the line's last planned/actual quantities first. `reduce` (R2) needs
+  `issued + kitchen part ≤ quantity < current` (409 `Extra.ReduceInvalid`, Args = the minimum). It lowers the store
+  request to max(issued, new store part); a fully issued request is Closed, an empty one Cancelled (its order links
+  superseded first).
+- **`ProductionExtraStatusHistory` is insert-only** (copy of the order history trigger, row + truncate, no REVOKE); one writer,
+  `ProductionExtraStatusHistoryHandler`, from the `ProductionExtraStatusChanged` domain event.
+- **Reports (KX-A5):**
+  - **one repeat rule**, `ExtraRepeats` (3+ approved extras of a material on a meal in 30 days), used by the extras report
+    and `GET /api/meals/{id}` `frequentExtras`;
+  - **R1** gets an `extras` section (`WhenWritingNull`), plus a CSV section;
+  - **labels:** the Arabic words for extra kind, reason, charge and source status live in `KitchenCsvLabels` and were set
+    there first - the web registry copies them;
+  - **badge:** `GET /api/kitchen/extras/badge` is approver-scoped for pending, kitchen-scoped for needs action.
+- **AMS0002 (KX):**
+  - handler-class pragmas unchanged (Kitchen 4/8);
+  - Kitchen non-handler list + `ExtraApplication.ApplyAsync`, `ProductionOrderNumbers.GetAsync`, `ExtraLock.LockAsync`,
+    `ExtraDocuments` (four per-method: `CancelOpenRequestsAsync`, `LowerStoreRequestAsync`, `RemoveOrShrinkLineAsync`,
+    `ReRequestAsync`), `ExtraPurchaseInbox` (`ReceivedAsync`, `CancelledAsync`).
+
+  Each runs only after its caller's kitchen scope gate (or approval gate), or is a system-authored inbox reaction.
