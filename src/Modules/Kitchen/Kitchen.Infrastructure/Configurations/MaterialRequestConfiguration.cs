@@ -1,6 +1,7 @@
 using BuildingBlocks;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Kitchens;
+using Kitchen.Domain.Production;
 using Kitchen.Domain.Requests;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -40,7 +41,17 @@ internal sealed class MaterialRequestConfiguration : IEntityTypeConfiguration<Ma
         builder.HasIndex(r => new { r.SourcePlanId, r.Purpose, r.SourcePurchaseOrderId }, "IX_MaterialRequests_SourcePlanId_Live")
             .IsUnique()
             .AreNullsDistinct(false)
-            .HasFilter("\"SourcePlanId\" IS NOT NULL AND \"Status\" IN (1,2,3)");
+            .HasFilter("\"SourcePlanId\" IS NOT NULL AND \"Status\" IN (1,2,3) AND \"Purpose\" <> 5");
+        // KX (FR-017, review finding 3): ... and Purpose 5 (Extra) is outside it - every extra has its own request, so
+        // a plan can carry several live Extra requests. Their own uniqueness is the index below (C3).
+
+        // KX (C3, X-D18): one live request per (extra, source PO) - the approval-time request (no PO) and one per
+        // received purchase order. The PO-received inbox handler checks for an existing row first and relies on this.
+        builder.HasIndex(r => new { r.SourceExtraId, r.SourcePurchaseOrderId }, "UX_MaterialRequests_SourceExtra_Live")
+            .IsUnique()
+            .AreNullsDistinct(false)
+            .HasFilter("\"SourceExtraId\" IS NOT NULL AND \"Status\" IN (1,2,3)");
+        builder.HasOne<ProductionExtra>().WithMany().HasForeignKey(r => r.SourceExtraId).OnDelete(DeleteBehavior.Restrict);
 
         builder.Property(r => r.Purpose).HasConversion<byte>().HasDefaultValue(MaterialRequestPurpose.Manual).HasSentinel(MaterialRequestPurpose.Manual);
         builder.HasIndex(r => r.SourcePurchaseOrderId);

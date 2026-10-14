@@ -46,6 +46,18 @@ internal sealed class MaterialRequest : Entity, IAuditable, ISeasonStamped
     /// <summary>SE-A2 (F1): the purchase order a TopUp request delivers (bare Guid into inv).</summary>
     public Guid? SourcePurchaseOrderId { get; private set; }
 
+    /// <summary>KX (C3, X-D18): the extra whose store part this request carries (purpose Extra). Unique among live
+    /// requests per (extra, source PO) - the approval-time request has no PO, a received purchase's has its PO.</summary>
+    public Guid? SourceExtraId { get; private set; }
+
+    public static MaterialRequest CreateForExtra(
+        string number, Guid kitchenId, DateOnly neededBy, Guid? planId, Guid extraId, Guid? sourcePurchaseOrderId)
+    {
+        MaterialRequest request = Create(number, kitchenId, neededBy, planId, MaterialRequestPurpose.Extra, sourcePurchaseOrderId);
+        request.SourceExtraId = extraId;
+        return request;
+    }
+
     public static MaterialRequest Create(
         string number, Guid kitchenId, DateOnly neededBy, Guid? sourcePlanId,
         MaterialRequestPurpose purpose = MaterialRequestPurpose.Manual, Guid? sourcePurchaseOrderId = null)

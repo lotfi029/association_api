@@ -24,6 +24,16 @@ internal sealed class ProductionOrderLine : Entity
     public decimal PlannedQty { get; private set; }
     public decimal ActualQty { get; private set; }
 
+    /// <summary>KX (FR-017.9): a line created by an approved extra, not from the recipe. Left out of the plan
+    /// shortfall, top-up and plan re-request (X-D15); kept in readiness coverage, Produce and costing.</summary>
+    public bool IsExtra { get; private set; }
+
+    /// <summary>KX: the <see cref="ProductionExtra"/> that created this line; null on a recipe line.</summary>
+    public Guid? ExtraId { get; private set; }
+
+    /// <summary>KX (X-D19): consumed, but kept out of the meal cost (the extra is charged to kitchen overhead).</summary>
+    public bool ChargeToOverhead { get; private set; }
+
     public static ProductionOrderLine Create(Guid orderId, Guid productId, decimal plannedQty)
     {
         if (orderId == Guid.Empty)
@@ -42,6 +52,30 @@ internal sealed class ProductionOrderLine : Entity
         }
 
         return new ProductionOrderLine(orderId, productId, plannedQty, plannedQty);
+    }
+
+    /// <summary>KX (§3.4): the order line of an approved extra - planned = actual = the extra's quantity.</summary>
+    public static ProductionOrderLine CreateExtra(Guid orderId, Guid productId, decimal quantity, Guid extraId, bool chargeToOverhead)
+    {
+        ProductionOrderLine line = Create(orderId, productId, quantity);
+        line.IsExtra = true;
+        line.ExtraId = extraId;
+        line.ChargeToOverhead = chargeToOverhead;
+        return line;
+    }
+
+    /// <summary>KX (R3/R2): an extra line shrinks - planned to <paramref name="plannedQty"/>, actual never above it.
+    /// The caller deletes the line instead when nothing would be left (C9: a 0 line would fail Produce).</summary>
+    public void ReduceExtra(decimal plannedQty)
+    {
+        if (!IsExtra)
+        {
+            throw new InvalidOperationException("Only an extra line is reduced this way.");
+        }
+
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(plannedQty);
+        PlannedQty = plannedQty;
+        ActualQty = Math.Min(ActualQty, plannedQty);
     }
 
     /// <summary>Draft-only - the caller checks the order's own status before calling.</summary>

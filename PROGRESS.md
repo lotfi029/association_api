@@ -12683,3 +12683,141 @@ The second line is a re-capture compared with the first, which shows the output 
 1. **The kproof target guard** (`scripts/kproof/proofs/lib.mjs`) also accepts `ams_kx_fresh` and `ams_kx_upgrade`. The two names were set by the owner and don't match `^ams_modular(_\w+)?$`. `AMS_KPROOF_CONFIRM` is still required.
 2. **The environment's `AMS_TEST_PASSWORD` has no digit**, so the password policy refuses it (seen again here: `400 Auth.PasswordRequiresDigit`). A throwaway test password is kept in `~/.kx-test-pw` (mode 600, outside the repo) and exported per shell. It is never printed or committed.
 3. **`dotnet tool restore`** was needed before `cloud-setup.sh` could run dotnet-ef from the root tool manifest.
+
+## KX-A1 — domain and migration `KXExtras` (cloud, kitchen-extras)
+
+### What landed
+
+**Domain** (`src/Modules/Kitchen/Kitchen.Domain`):
+- `Enums/ExtraEnums.cs`: `ExtraKind`, `ExtraReason`, `ExtraCharge`, `ExtraStatus` and `ExtraSourceStatus`, all bytes, append only.
+- `MaterialRequestPurpose.Extra = 5`, appended.
+- `Production/ProductionExtra.cs`:
+  - the aggregate, which is `ISeasonStamped`, `IAuditable` and has an `xmin` row version;
+  - the domain event `ProductionExtraStatusChanged`;
+  - the insert-only `ProductionExtraStatusHistory`.
+  - Methods:
+    - `ApproveWithinLimit`: a system row with «ضمن صلاحية مدير المطبخ (≤ الحد)» and no deciding employee;
+    - `Approve`: SoD, returns `Extra.SelfApproval`;
+    - `Reject`: the note is required;
+    - `Cancel`, `SetSplit`, and the attach/detach methods;
+    - `MarkPurchaseCancelled`, `MarkClosedShort` (R3), `MarkReceivedAfterClose` (C7), `Reduce` (C5);
+    - `Note`, which writes a same-status history row.
+- **Changed entities:**
+  - `ProductionOrderLine`: `IsExtra`, `ExtraId`, `ChargeToOverhead`, `CreateExtra`, `ReduceExtra` (R3: PlannedQty down, ActualQty = min).
+  - `ProductionConsumption`: `ChargeToOverhead`.
+  - `MaterialRequestLine`: `ExtraId`, `CreateForExtra`, `LowerRequested` (R2).
+  - `MaterialRequest`: `SourceExtraId` (C3), `CreateForExtra`.
+  - `ProductionOrder`: `ExtrasChargedCost` and `OverheadCost` (C4, nullable), `ReopenForExtra` (X-D12: Ready → AwaitingMaterials, bySystem, through `ChangeStatus`).
+- `Errors/ExtraErrors.cs`: 15 codes. `Extra.ReduceInvalid` carries the minimum in `Args` (a `{0}` template, RV6).
+- `Inventory.Domain/Enums/PurchaseOrderSource.KitchenExtra = 4`, appended. No migration is needed (it is a byte with no CHECK).
+
+**Infrastructure:**
+- `ProductionExtraConfiguration` and `ProductionExtraStatusHistoryConfiguration`.
+- The column configurations.
+- Two DbSets.
+- **`IX_MaterialRequests_SourcePlanId_Live`** gains `AND "Purpose" <> 5` and keeps its name.
+- **New** `UX_MaterialRequests_SourceExtra_Live` (C3).
+- **New** `IX_ProductionOrderLines_ExtraId`, unique on non-null values: one line per extra.
+
+**Application:** `ProductionExtraStatusHistoryHandler` is the one writer of the history table, with the same shape as the order's.
+
+**Migration `20261014205325_KXExtras`:**
+- the scaffolded tables, columns and indexes;
+- the hand-added `kit.kxr_number_seq`;
+- the trigger function and the two triggers, copied from `SESplitRelease` (row + no-truncate, no REVOKE).
+- `Down()` drops the triggers, the function and the sequence.
+
+**Tooling:**
+- `scripts/kproof/resx-add.mjs`: adds both resx entries from a UTF-8 JSON file.
+- `fix5` 6 now counts **kit = 33 tables** (was 31).
+
+### Proofs (quoted)
+
+**Pre-migration dump:** `docs/kx-baseline/ams_modular.pre-kx.dump` (KX-A0).
+
+**The model is clean** after `migrations add` + `dotnet format`:
+```
+$ dotnet ef migrations has-pending-model-changes --context KitchenDbContext …
+No changes have been made to the model since the last migration.
+$ dotnet ef migrations has-pending-model-changes --context InventoryDbContext …
+No changes have been made to the model since the last migration.
+```
+
+**Applied to the dev database** `ams_modular` (`apply_migrations`, all seven sets, idempotent).
+
+**`\d kit."ProductionExtras"`**, abridged: 32 columns, every enum a smallint, quantities numeric(18,3).
+```
+Check constraints:
+    "CK_ProductionExtras_Charge" CHECK ("Charge" >= 1 AND "Charge" <= 2)
+    "CK_ProductionExtras_Kind" CHECK ("Kind" >= 1 AND "Kind" <= 2)
+    "CK_ProductionExtras_Quantity" CHECK ("Quantity" > 0::numeric)
+    "CK_ProductionExtras_ReasonCategory" CHECK ("ReasonCategory" >= 1 AND "ReasonCategory" <= 5)
+    "CK_ProductionExtras_ReasonText" CHECK (char_length(btrim("ReasonText"::text)) >= 3 AND char_length(btrim("ReasonText"::text)) <= 500)
+    "CK_ProductionExtras_SourceStatus" CHECK ("SourceStatus" IS NULL OR "SourceStatus" >= 1 AND "SourceStatus" <= 3)
+    "CK_ProductionExtras_Split" CHECK ("FromKitchenQty" >= 0::numeric AND "FromStoreQty" >= 0::numeric AND "ToPurchaseQty" >= 0::numeric AND ("FromKitchenQty" + "FromStoreQty" + "ToPurchaseQty") = "Quantity")
+    "CK_ProductionExtras_Status" CHECK ("Status" >= 1 AND "Status" <= 4)
+Referenced by:
+    TABLE "kit."MaterialRequests"" CONSTRAINT "FK_MaterialRequests_ProductionExtras_SourceExtraId" …
+    TABLE "kit."ProductionExtraStatusHistory"" CONSTRAINT "FK_ProductionExtraStatusHistory_ProductionExtras_ExtraId" …
+    TABLE "kit."ProductionOrderLines"" CONSTRAINT "FK_ProductionOrderLines_ProductionExtras_ExtraId" …
+```
+
+**Indexes** (`pg_indexes`):
+```
+CREATE UNIQUE INDEX "IX_MaterialRequests_SourcePlanId_Live" ON kit."MaterialRequests" USING btree ("SourcePlanId", "Purpose", "SourcePurchaseOrderId") NULLS NOT DISTINCT WHERE (("SourcePlanId" IS NOT NULL) AND ("Status" = ANY (ARRAY[1, 2, 3])) AND ("Purpose" <> 5))
+CREATE UNIQUE INDEX "UX_MaterialRequests_SourceExtra_Live" ON kit."MaterialRequests" USING btree ("SourceExtraId", "SourcePurchaseOrderId") NULLS NOT DISTINCT WHERE (("SourceExtraId" IS NOT NULL) AND ("Status" = ANY (ARRAY[1, 2, 3])))
+CREATE UNIQUE INDEX "IX_ProductionOrderLines_ExtraId" ON kit."ProductionOrderLines" USING btree ("ExtraId") WHERE ("ExtraId" IS NOT NULL)
+```
+`kxr_number_seq` exists, and `kit` now has 33 tables.
+
+**The history table is insert-only, as postgres on the dev database.** A real extra and a history row were inserted in a transaction that was rolled back:
+```
+INSERT 0 1
+INSERT 0 1
+ERROR:  kit.ProductionExtraStatusHistory is insert-only (KX)          <- UPDATE
+ERROR:  kit.ProductionExtraStatusHistory is insert-only (KX)          <- DELETE
+ERROR:  new row for relation "ProductionExtras" violates check constraint "CK_ProductionExtras_ReasonText"   <- 'ab'
+ERROR:  new row for relation "ProductionExtras" violates check constraint "CK_ProductionExtras_Split"        <- split ≠ quantity
+```
+On the empty table: `TRUNCATE` → `ERROR:  kit.ProductionExtraStatusHistory is insert-only (KX)`.
+
+**C10, as the production app role.** Setup:
+- a scratch copy `ams_kx_grants` (`pg_restore` of the migrated dev database);
+- `deploy/migrate/00-bootstrap.sql` (`-v app_password=…`), then `99-grants.sql`;
+- `psql -U ams_app`.
+
+Output:
+```
+ current_user
+ ams_app
+INSERT 0 1                                    <- ProductionExtras, Number from nextval('kit.kxr_number_seq') = KXR_000001
+INSERT 0 1                                    <- ProductionExtraStatusHistory
+UPDATE 1                                      <- ProductionExtras (the app updates its rows)
+ERROR:  kit.ProductionExtraStatusHistory is insert-only (KX)      <- UPDATE history
+ERROR:  kit.ProductionExtraStatusHistory is insert-only (KX)      <- DELETE history
+ERROR:  permission denied for table ProductionExtraStatusHistory  <- TRUNCATE (ams_app has no TRUNCATE)
+ERROR:  permission denied for schema kit                          <- CREATE TABLE (no DDL)
+```
+The default privileges and the `99-grants.sql` loop covered the new tables and the sequence with no edit. The scratch database was dropped afterwards.
+
+**No regression** (dev database, new build):
+```
+| kw | 13 | 13 | 0 |
+| fix5 | 7 | 7 | 0 |
+| fix6 | 8 | 8 | 0 |
+| se2 | 5 | 5 | 0 |
+| **total** | **33** | **33** | **0** |
+```
+
+**Checks:**
+- `dotnet build -warnaserror`: 0 warnings.
+- `format-check.sh`: exit 0.
+- `check-resx`: `Kitchen: 108 codes, 0 exempt (parameterized), 0 missing`.
+- `check-readiness-lock`: `17 handlers take the readiness lock first; 6 finance lock-order checks pass`.
+
+### Deviations
+
+1. **History notes are up to 500 characters**, not 200 like the order history. R3's closed-short row carries the old and the new quantities. The trigger itself is copied exactly.
+2. **Extra CHECKs** beyond the plan's "range CHECKs": positive quantity, the split adds up to the quantity, and the reason length 3..500. These are database backstops for the domain rules.
+3. **Three new codes** beyond the plan's list: `Extra.NotFound`, `Extra.NotOpen`, `Extra.ProductInactive`, `Extra.NotApproved`. They are needed by the handlers, and each has Arabic and English entries. (That is four codes; `Extra.NotFound` is plan §3.9's implied 404.)
+4. **`kx.mjs` starts in KX-A2.** It is the first session with endpoints. KX-A1's proofs are the SQL above.

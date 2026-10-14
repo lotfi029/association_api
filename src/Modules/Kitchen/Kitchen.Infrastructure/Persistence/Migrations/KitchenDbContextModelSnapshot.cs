@@ -888,6 +888,11 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("ChargeToOverhead")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -937,6 +942,193 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.ToTable("ProductionConsumption", "kit");
                 });
 
+            modelBuilder.Entity("Kitchen.Domain.Production.ProductionExtra", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("ApprovalRequired")
+                        .HasColumnType("boolean");
+
+                    b.Property<byte>("Charge")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DecidedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("DecidedByEmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DecisionNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<decimal?>("EstimatedUnitValue")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<decimal?>("EstimatedValue")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("FromKitchenQty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)");
+
+                    b.Property<decimal>("FromStoreQty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<byte>("Kind")
+                        .HasColumnType("smallint");
+
+                    b.Property<Guid>("KitchenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("MaterialRequestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MealId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid?>("PlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ProductionOrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ProductionOrderLineId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("PurchaseOrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)");
+
+                    b.Property<byte>("ReasonCategory")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("ReasonText")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime>("RequestedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RequestedByEmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("SeasonId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte?>("SourceStatus")
+                        .HasColumnType("smallint");
+
+                    b.Property<byte>("Status")
+                        .HasColumnType("smallint");
+
+                    b.Property<decimal>("ToPurchaseQty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("KitchenId");
+
+                    b.HasIndex("MaterialRequestId");
+
+                    b.HasIndex("Number")
+                        .IsUnique();
+
+                    b.HasIndex("PlanId");
+
+                    b.HasIndex("ProductionOrderId");
+
+                    b.HasIndex("PurchaseOrderId");
+
+                    b.HasIndex("SeasonId");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("MealId", "ProductId");
+
+                    b.ToTable("ProductionExtras", "kit", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProductionExtras_Charge", "\"Charge\" BETWEEN 1 AND 2");
+
+                            t.HasCheckConstraint("CK_ProductionExtras_Kind", "\"Kind\" BETWEEN 1 AND 2");
+
+                            t.HasCheckConstraint("CK_ProductionExtras_Quantity", "\"Quantity\" > 0");
+
+                            t.HasCheckConstraint("CK_ProductionExtras_ReasonCategory", "\"ReasonCategory\" BETWEEN 1 AND 5");
+
+                            t.HasCheckConstraint("CK_ProductionExtras_ReasonText", "char_length(btrim(\"ReasonText\")) BETWEEN 3 AND 500");
+
+                            t.HasCheckConstraint("CK_ProductionExtras_SourceStatus", "\"SourceStatus\" IS NULL OR \"SourceStatus\" BETWEEN 1 AND 3");
+
+                            t.HasCheckConstraint("CK_ProductionExtras_Split", "\"FromKitchenQty\" >= 0 AND \"FromStoreQty\" >= 0 AND \"ToPurchaseQty\" >= 0 AND \"FromKitchenQty\" + \"FromStoreQty\" + \"ToPurchaseQty\" = \"Quantity\"");
+
+                            t.HasCheckConstraint("CK_ProductionExtras_Status", "\"Status\" BETWEEN 1 AND 4");
+                        });
+                });
+
+            modelBuilder.Entity("Kitchen.Domain.Production.ProductionExtraStatusHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("EmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ExtraId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte?>("FromStatus")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<byte>("ToStatus")
+                        .HasColumnType("smallint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExtraId", "AtUtc");
+
+                    b.ToTable("ProductionExtraStatusHistory", "kit");
+                });
+
             modelBuilder.Entity("Kitchen.Domain.Production.ProductionOrder", b =>
                 {
                     b.Property<Guid>("Id")
@@ -967,6 +1159,10 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 4)
                         .HasColumnType("numeric(18,4)");
 
+                    b.Property<decimal?>("ExtrasChargedCost")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
@@ -980,6 +1176,10 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
+
+                    b.Property<decimal?>("OverheadCost")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
 
                     b.Property<Guid?>("PlanLineId")
                         .HasColumnType("uuid");
@@ -1061,11 +1261,24 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 3)
                         .HasColumnType("numeric(18,3)");
 
+                    b.Property<bool>("ChargeToOverhead")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("ExtraId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
+
+                    b.Property<bool>("IsExtra")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<Guid>("OrderId")
                         .HasColumnType("uuid");
@@ -1087,6 +1300,10 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                         .HasColumnName("xmin");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ExtraId")
+                        .IsUnique()
+                        .HasFilter("\"ExtraId\" IS NOT NULL");
 
                     b.HasIndex("OrderId");
 
@@ -1240,6 +1457,9 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("SeasonId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("SourceExtraId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("SourcePlanId")
                         .HasColumnType("uuid");
 
@@ -1273,9 +1493,15 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.HasIndex(new[] { "SourcePlanId", "Purpose", "SourcePurchaseOrderId" }, "IX_MaterialRequests_SourcePlanId_Live")
                         .IsUnique()
-                        .HasFilter("\"SourcePlanId\" IS NOT NULL AND \"Status\" IN (1,2,3)");
+                        .HasFilter("\"SourcePlanId\" IS NOT NULL AND \"Status\" IN (1,2,3) AND \"Purpose\" <> 5");
 
                     NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex(new[] { "SourcePlanId", "Purpose", "SourcePurchaseOrderId" }, "IX_MaterialRequests_SourcePlanId_Live"), false);
+
+                    b.HasIndex(new[] { "SourceExtraId", "SourcePurchaseOrderId" }, "UX_MaterialRequests_SourceExtra_Live")
+                        .IsUnique()
+                        .HasFilter("\"SourceExtraId\" IS NOT NULL AND \"Status\" IN (1,2,3)");
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex(new[] { "SourceExtraId", "SourcePurchaseOrderId" }, "UX_MaterialRequests_SourceExtra_Live"), false);
 
                     b.ToTable("MaterialRequests", "kit");
                 });
@@ -1287,6 +1513,9 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ExtraId")
+                        .HasColumnType("uuid");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
@@ -1315,6 +1544,8 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                         .HasColumnName("xmin");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ExtraId");
 
                     b.HasIndex("RequestId");
 
@@ -1944,6 +2175,45 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Kitchen.Domain.Production.ProductionExtra", b =>
+                {
+                    b.HasOne("Kitchen.Domain.Requests.MaterialRequest", null)
+                        .WithMany()
+                        .HasForeignKey("MaterialRequestId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Kitchen.Domain.Meals.Meal", null)
+                        .WithMany()
+                        .HasForeignKey("MealId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Kitchen.Domain.Planning.ProductionPlan", null)
+                        .WithMany()
+                        .HasForeignKey("PlanId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Kitchen.Domain.Production.ProductionOrder", null)
+                        .WithMany()
+                        .HasForeignKey("ProductionOrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Kitchen.Domain.Seasons.Season", null)
+                        .WithMany()
+                        .HasForeignKey("SeasonId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Kitchen.Domain.Production.ProductionExtraStatusHistory", b =>
+                {
+                    b.HasOne("Kitchen.Domain.Production.ProductionExtra", null)
+                        .WithMany()
+                        .HasForeignKey("ExtraId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Kitchen.Domain.Production.ProductionOrder", b =>
                 {
                     b.HasOne("Kitchen.Domain.Kitchens.KitchenSite", null)
@@ -1971,6 +2241,11 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Kitchen.Domain.Production.ProductionOrderLine", b =>
                 {
+                    b.HasOne("Kitchen.Domain.Production.ProductionExtra", null)
+                        .WithMany()
+                        .HasForeignKey("ExtraId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Kitchen.Domain.Production.ProductionOrder", null)
                         .WithMany()
                         .HasForeignKey("OrderId")
@@ -2022,6 +2297,11 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.HasOne("Kitchen.Domain.Seasons.Season", null)
                         .WithMany()
                         .HasForeignKey("SeasonId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Kitchen.Domain.Production.ProductionExtra", null)
+                        .WithMany()
+                        .HasForeignKey("SourceExtraId")
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 

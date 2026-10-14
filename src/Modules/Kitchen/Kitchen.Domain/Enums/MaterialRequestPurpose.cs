@@ -9,4 +9,8 @@ internal enum MaterialRequestPurpose : byte
     Initial = 2,
     TopUp = 3,
     ReRequest = 4,
+
+    /// <summary>KX (FR-017.8): the store part of one approved extra - one request per extra (and one more per
+    /// purchase order it receives); <c>MaterialRequest.SourceExtraId</c> names it. Outside the plan index.</summary>
+    Extra = 5,
 }

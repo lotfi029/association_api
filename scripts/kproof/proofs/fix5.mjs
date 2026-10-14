@@ -125,7 +125,7 @@ export default async function fix5(f) {
     await setMoney(P2, 900, 'KPROOF FIX-5 قبل الإنتاج'); // leave P2 edited, as proof 2 left it
   });
 
-  await s.proof(6, 'Removed routes → 404; catalog 200 (F1: +23 Finance, R2: +16); role counts; kit 31 / inv 28', async () => {
+  await s.proof(6, 'Removed routes → 404; catalog 200 (F1: +23 Finance, R2: +16); role counts; kit 33 (KX +2) / inv 28', async () => {
     const M = MEAL;
     for (const [m, path] of [['GET', '/api/kitchen/ingredient-prices'], ['POST', '/api/kitchen/ingredient-prices'], ['GET', `/api/kitchen/meals/${M}/cost-extras`],
       ['GET', `/api/kitchen/meals/${M}/standard-cost`], ['GET', `/api/kitchen/meals/${M}/standard-costs`], ['GET', '/api/kitchen/costing/meals'],
@@ -140,7 +140,7 @@ export default async function fix5(f) {
       eq(Number(roles[role]), n, `${role} claims`);
     }
     eq(sql1(`select count(*) from hr."AspNetRoleClaims" where "ClaimValue" like 'Kitchen.DonationQuotes.%'`), '0', 'no stale quote claims');
-    eq(sql1(`select count(*) from pg_tables where schemaname='kit'`), '31', 'kit tables');
+    eq(sql1(`select count(*) from pg_tables where schemaname='kit'`), '33', 'kit tables (KX-A1: + ProductionExtras, ProductionExtraStatusHistory)');
     eq(sql1(`select count(*) from pg_tables where schemaname='inv'`), '28', 'inv tables');
     eq(sql1(`select count(*) from information_schema.sequences where sequence_name='dq_number_seq'`), '0', 'dq sequence dropped');
   });

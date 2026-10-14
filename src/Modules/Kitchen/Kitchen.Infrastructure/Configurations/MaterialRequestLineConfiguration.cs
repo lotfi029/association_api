@@ -18,6 +18,9 @@ internal sealed class MaterialRequestLineConfiguration : IEntityTypeConfiguratio
         builder.HasOne<MaterialRequest>().WithMany().HasForeignKey(l => l.RequestId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(l => l.RequestId);
 
+        // KX (FR-017.8): the extra a line carries (reporting).
+        builder.HasIndex(l => l.ExtraId);
+
         builder.Property<uint>("xmin").IsRowVersion();
     }
 }

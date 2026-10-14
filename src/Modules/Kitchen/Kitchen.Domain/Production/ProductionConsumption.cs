@@ -35,6 +35,12 @@ internal sealed class ProductionConsumption : Entity
     /// <summary>FIX-2 (B3): where <see cref="EstimatedUnitValue"/> came from; null on a valued row (actual).</summary>
     public ConsumptionEstimateSource? EstimateSource { get; private set; }
 
+    /// <summary>KX (X-D19): copied from the order line at Produce - an overhead extra's consumption stays out of the
+    /// order's <c>TotalCost</c> and is reported only through <c>OverheadCost</c>.</summary>
+    public bool ChargeToOverhead { get; private set; }
+
+    public void MarkOverhead() => ChargeToOverhead = true;
+
     public void FreezeEstimate(decimal? estimatedUnitValue, ConsumptionEstimateSource source)
     {
         EstimatedUnitValue = estimatedUnitValue;

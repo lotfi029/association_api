@@ -16,6 +16,7 @@ internal sealed class ProductionConsumptionConfiguration : IEntityTypeConfigurat
         builder.Property(c => c.UnitValue).HasPrecision(18, 4);
         builder.Property(c => c.EstimatedUnitValue).HasPrecision(18, 4);
         builder.Property(c => c.EstimateSource).HasConversion<byte?>();
+        builder.Property(c => c.ChargeToOverhead).HasDefaultValue(false); // KX (X-D19): false on every pre-KX row
 
         builder.HasOne<ProductionOrder>().WithMany().HasForeignKey(c => c.OrderId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(c => c.OrderId);

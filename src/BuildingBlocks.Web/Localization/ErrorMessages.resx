@@ -1567,4 +1567,49 @@
   <data name="Payroll.LineNotFound" xml:space="preserve">
     <value>قسم في القائمة غير موجود في هذا المسير.</value>
   </data>
+  <data name="Extra.NotFound" xml:space="preserve">
+    <value>طلب المادة الإضافية غير موجود.</value>
+  </data>
+  <data name="Extra.ReasonRequired" xml:space="preserve">
+    <value>اختر سبب المادة الإضافية.</value>
+  </data>
+  <data name="Extra.ReasonTextRequired" xml:space="preserve">
+    <value>اكتب شرحًا للمادة الإضافية (من 3 إلى 500 حرف).</value>
+  </data>
+  <data name="Extra.OrderNotOpen" xml:space="preserve">
+    <value>لا تُضاف المواد الإضافية إلا على أمر إنتاج مفتوح.</value>
+  </data>
+  <data name="Extra.MealNotInProduction" xml:space="preserve">
+    <value>هذه الوجبة ليست ضمن الإنتاج الحالي.</value>
+  </data>
+  <data name="Extra.FractionNotAllowed" xml:space="preserve">
+    <value>وحدة هذه المادة لا تقبل الكسور.</value>
+  </data>
+  <data name="Extra.ProductInactive" xml:space="preserve">
+    <value>هذه المادة غير مفعّلة ولا يمكن طلبها.</value>
+  </data>
+  <data name="Extra.NotPending" xml:space="preserve">
+    <value>هذه المادة الإضافية ليست بانتظار الاعتماد.</value>
+  </data>
+  <data name="Extra.NotOpen" xml:space="preserve">
+    <value>هذه المادة الإضافية مرفوضة أو ملغاة.</value>
+  </data>
+  <data name="Extra.SelfApproval" xml:space="preserve">
+    <value>لا يمكن لطالب المادة الإضافية اعتمادها بنفسه.</value>
+  </data>
+  <data name="Extra.RejectNoteRequired" xml:space="preserve">
+    <value>اكتب سبب رفض المادة الإضافية.</value>
+  </data>
+  <data name="Extra.AlreadyInUse" xml:space="preserve">
+    <value>صُرف أو استُلم أو استُهلك جزء من هذه المادة الإضافية؛ لا يمكن إلغاؤها.</value>
+  </data>
+  <data name="Extra.PendingOnPlan" xml:space="preserve">
+    <value>في الخطة مواد إضافية ما زالت بانتظار الاعتماد.</value>
+  </data>
+  <data name="Extra.NotApproved" xml:space="preserve">
+    <value>هذا الإجراء يحتاج مادة إضافية معتمدة.</value>
+  </data>
+  <data name="Extra.ReduceInvalid" xml:space="preserve">
+    <value>يجب ألا تقل الكمية الجديدة عن {0} وأن تكون أقل من الكمية الحالية.</value>
+  </data>
 </root>
