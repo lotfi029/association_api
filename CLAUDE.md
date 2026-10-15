@@ -4294,3 +4294,26 @@ PROGRESS `## KXF-1` … `## KXF-3`.
 - **`ProductionExtraSummary` appends `RequestedByNameAr` and `SourceResolvedAtUtc` (KXF-5, W9).** The requester name
   comes from one `IEmployeeDirectory` read per page in `ExtraSummaries.BuildAsync`, a fixed command count whatever the
   page size (kx 51). The extras roles hold no employee lookup of their own.
+
+### KXF-6 corrections (the KXW final review's API follow-ups P4-P7), made while building it
+
+Run on `kxf6-followups`, stacked on `kitchen-extras` (`f646be4`, KXF-5), from the review's P4-P7 with the plan-review
+revisions F1-F9 (`KXF6-PLAN-REVIEW.md`). Full proofs are in PROGRESS `## KXF-6`.
+
+- **P4 - the seeded loan-fund account's note is Arabic** (`LoanFundAccountSeeder.SeededNoteAr`; the D-LD-1 id is a code
+  comment only). The seeder's idempotency never reads the note (`LoanFundAccountSeeder.cs:35`: skip once the loan fund has
+  any account). The data-only migration `KXF6LoanAccountNoteAr` corrects stored rows with an UPDATE matched on the exact
+  old English text (never a delete, BR-007; its SQL literals are copied, not referenced, so it never changes). Like every
+  migration UPDATE it writes no `shared.audit_logs` row - a disclosed gap.
+- **P5 - the extras history stores Arabic.** `ProductionExtra.CreatedNote` «أُنشئ الطلب» replaces the key `"created"`;
+  older rows are mapped on read by `KitchenSystemNotes.ExtraNote` (owner decision). It is deliberately separate from
+  `KitchenSystemNotes.Note`, where an order's `"created"` stays «أُنشئ» (R1, csv1 7 and the R4 baseline): one key can't
+  carry two words. A new extras history note is written in Arabic; a new history read of extras uses `ExtraNote`.
+- **P6 - ProblemDetails carries `"args"`** (`ResultHttpExtensions.ToProblem`): the raw `Error.Args`, appended after
+  `errors`/`Extensions`, only when there are any; `detail` is unchanged. **`args` is machine data: the web never renders
+  it, it only reads values it knows** (a reduce range). Some args are ids (PROGRESS KXF-6 lists them).
+  `scripts/kproof/kxf6-problem-capture.mjs` is the byte-for-byte check of error payloads between builds.
+- **P7 - `GET /api/inventory/kitchen-requests/{id}`**: the list's gate (`Inventory.KitchenIssues.View` or
+  `Kitchen.Store.View`) and scope (org-wide, K0 disagreement 7), the list's shape through one mapping helper,
+  `KitchenRequestItems.From`; any status except Draft (Draft and unknown → 404 `KitchenRequest.NotFound`).
+- **Proof runner `kxf6`** (`scripts/kproof/proofs/kxf6.mjs`, 4 proofs, registered in `run.mjs`).
