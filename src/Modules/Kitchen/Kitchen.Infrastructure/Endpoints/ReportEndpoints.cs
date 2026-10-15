@@ -176,7 +176,8 @@ internal sealed class ReportEndpoints : IEndpoint
 }
 
 /// <summary>KX: the extras report as CSV - every value through <see cref="KitchenCsvLabels"/>, cells through
-/// <see cref="CsvFormat"/>. The value column is empty without <c>Kitchen.Costing.View</c> (redacted by the handler).</summary>
+/// <see cref="CsvFormat"/>. The value column is empty without <c>Kitchen.Costing.View</c> (redacted by the handler). At the
+/// 5,000-row cap a last «تم اقتطاع النتائج» row says how many rows were left out (KXF-3/L8).</summary>
 internal static class ExtrasReportCsv
 {
     public static string Render(ExtrasReportPage page)
@@ -191,6 +192,13 @@ internal static class ExtrasReportCsv
         }
 
         sb.AppendLine(CsvFormat.Row("الإجمالي", null, null, null, null, page.TotalExtras, page.TotalQuantity, page.TotalValue, null, null, null, null));
+        // KXF-3 (L8): the export stops at 5,000 rows (the totals above still cover every row) - say so in the file.
+        if (page.TotalCount > page.Items.Count)
+        {
+            sb.AppendLine(CsvFormat.Row(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"تم اقتطاع النتائج: {page.Items.Count} من {page.TotalCount} صف"), null, null, null, null, null, null, null, null, null, null, null));
+        }
+
         return sb.ToString();
     }
 }

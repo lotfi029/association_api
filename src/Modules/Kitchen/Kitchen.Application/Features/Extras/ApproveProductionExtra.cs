@@ -18,6 +18,13 @@ using SharedKernel;
 
 namespace Kitchen.Application.Features.Extras;
 
+/// <summary>KXF-3 (M5): the approval note is stored on the extra (<c>DecisionNote</c>) - capped like every other note.</summary>
+internal sealed class ApproveProductionExtraValidator : AbstractValidator<ApproveProductionExtraCommand>
+{
+    public ApproveProductionExtraValidator() =>
+        RuleFor(c => c.Note).MaximumLength(500).WithMessage("ملاحظة الاعتماد بحد أقصى 500 حرف.");
+}
+
 /// <summary>
 /// KX (plan §3.3, C1, R1): <c>Kitchen.Extras.Approve</c> - organisation-wide (<see cref="KitchenApprovalScope"/>). Lock
 /// order (R1): the extra unlocked (only its kitchen) → the approval scope (kitchen row FOR SHARE) →

@@ -32,7 +32,7 @@ internal sealed class ProduceProductionOrderValidator : AbstractValidator<Produc
 /// product that was short, not just the first.</summary>
 internal sealed class ProduceProductionOrderHandler(
     KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, TimeProvider timeProvider, IUnitCostEstimator estimator,
-    IPurchaseOrderDirectory purchaseOrders)
+    IPurchaseOrderDirectory purchaseOrders, IProductDirectory products)
     : ICommandHandler<ProduceProductionOrderCommand>
 {
     public async Task<Result> HandleAsync(ProduceProductionOrderCommand command, CancellationToken ct = default)
@@ -77,7 +77,9 @@ internal sealed class ProduceProductionOrderHandler(
             return Result.Failure(ProductionErrors.MaterialsNotReceived);
         }
 
-        List<ProductionOrderLine> lines = await db.ProductionOrderLines.Where(l => l.OrderId == order.Id).ToListAsync(ct);
+        // KXF-3 (L3): recipe lines first, then the extra lines - FEFO serves the recipe before any extra draws on the same lots.
+        List<ProductionOrderLine> lines = await db.ProductionOrderLines.Where(l => l.OrderId == order.Id)
+            .OrderBy(l => l.IsExtra).ThenBy(l => l.Id).ToListAsync(ct);
         if (lines.Count == 0)
         {
             return Result.Failure(ProductionErrors.NoItems);
@@ -161,7 +163,7 @@ internal sealed class ProduceProductionOrderHandler(
 
         List<ProductionConsumption> consumptions = [];
         List<(ProductionConsumption Consumption, ProductionOrderLine Line)> byLine = [];
-        List<string> shortProducts = [];
+        List<ProductionOrderLine> shortLines = [];
         // KX: what is left of each lot after the lines allocated so far - an extra that increases a recipe ingredient is a
         // SECOND line of the same product, and both must not draw the same units (the KFIX-1/F1 shape).
         var left = stockRows
@@ -178,9 +180,7 @@ internal sealed class ProduceProductionOrderHandler(
             AllocationResult allocation = BatchAllocator.Allocate(candidates, line.ActualQty, productionDate);
             if (!allocation.IsSufficient)
             {
-                shortProducts.Add(line.ExtraId is { } extraId && extraNumbers.TryGetValue(extraId, out string? number)
-                    ? $"{line.ProductId} ({number})"
-                    : line.ProductId.ToString());
+                shortLines.Add(line);
                 continue;
             }
 
@@ -200,8 +200,15 @@ internal sealed class ProduceProductionOrderHandler(
             }
         }
 
-        if (shortProducts.Count > 0)
+        if (shortLines.Count > 0)
         {
+            var names = (await products.GetAsync([.. shortLines.Select(l => l.ProductId).Distinct()], ct))
+                .ToDictionary(p => p.Id, p => p.NameAr);
+            List<string> shortProducts = [.. shortLines.Select(l =>
+            {
+                string name = $"«{names.GetValueOrDefault(l.ProductId, l.ProductId.ToString())}»";
+                return l.ExtraId is { } extraId && extraNumbers.TryGetValue(extraId, out string? number) ? $"{name} ({number})" : name;
+            })];
             return Result.Failure(ProductionErrors.InsufficientStockNamed(shortProducts));
         }
 

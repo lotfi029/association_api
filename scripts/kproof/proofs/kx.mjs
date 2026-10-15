@@ -878,6 +878,68 @@ export default async function kx(f) {
     eq(extraStatus(approved.id), EXTRA.Cancelled, 'approved extra cancelled'); eq(extraStatus(pending.id), EXTRA.Cancelled, 'pending extra cancelled');
   });
 
+  // ---------------- KXF-3: the approver's view and hygiene (H3, M5, L3, L6) ----------------
+  await s.proof(43, 'kxf3 a (H3): the FinanceManager (an approver, WITHOUT Kitchen.Costing.View) sees estimatedValue on the inbox (list ?status=PendingApproval) and the detail; the Cook does not', async () => {
+    const fmCosting = sql1(`select count(*) from hr."AspNetRoleClaims" c join hr."AspNetRoles" r on r."Id"=c."RoleId" where r."Name"='FinanceManager' and c."ClaimValue"='Kitchen.Costing.View'`);
+    eq(fmCosting, '0', 'FinanceManager holds no Kitchen.Costing.View');
+    const { order } = await readyOrder('KXF3-a');
+    const e = await create(km, order, ctx.ghee, 2); // 2 × 260 = 520 > 300
+    eq(e.status, 'PendingApproval', 'pending');
+    const inbox = (await api('GET', '/api/kitchen/extras?status=PendingApproval', fm)).find((x) => x.id === e.id);
+    const listAll = (await api('GET', `/api/kitchen/extras?productionOrderId=${order}`, fm)).find((x) => x.id === e.id);
+    const detail = await api('GET', `/api/kitchen/extras/${e.id}`, fm);
+    const cookRow = (await api('GET', `/api/kitchen/extras?productionOrderId=${order}`, cook)).find((x) => x.id === e.id);
+    const cookDetail = await api('GET', `/api/kitchen/extras/${e.id}`, cook);
+    log(`kxf3 a: FM inbox ${inbox?.estimatedValue}, FM list ${listAll?.estimatedValue}, FM detail ${detail.extra.estimatedValue} (unit ${detail.estimatedUnitValue}); Cook list ${cookRow?.estimatedValue}, Cook detail ${cookDetail.extra.estimatedValue} (unit ${cookDetail.estimatedUnitValue})`);
+    eq(inbox?.estimatedValue, 520, 'FM inbox value'); eq(detail.extra.estimatedValue, 520, 'FM detail value'); eq(detail.estimatedUnitValue, 260, 'FM unit value');
+    ok(cookRow && cookRow.estimatedValue == null && cookDetail.extra.estimatedValue == null && cookDetail.estimatedUnitValue == null, 'the Cook sees no value');
+    ctx.kxf3Pending = e.id;
+  });
+
+  await s.proof(44, 'kxf3 b (M5): approving with a 600-character note → 400 (validation); the extra stays PendingApproval', async () => {
+    const a = await attempt('PUT', `/api/kitchen/extras/${ctx.kxf3Pending}/approve`, fm, { note: 'م'.repeat(600) });
+    log(`kxf3 b: ${a.status} ${a.code} ${JSON.stringify(a.data?.errors ?? a.data?.detail)}`);
+    eq(a.status, 400, '600 characters refused'); eq(extraStatus(ctx.kxf3Pending), EXTRA.PendingApproval, 'still pending');
+    await api('PUT', `/api/kitchen/extras/${ctx.kxf3Pending}/reject`, fm, { note: 'تنظيف KXF-3' }, [204]);
+  });
+
+  await s.proof(45, 'kxf3 c (L6): an approver\'s badge leaves out its own requests - Admin creates a pending extra: the Admin\'s pendingApproval = SQL pending minus its own; the FinanceManager\'s counts it', async () => {
+    const { order } = await readyOrder('KXF3-c');
+    const own = await create(admin, order, ctx.ghee, 2);
+    eq(own.status, 'PendingApproval', 'pending');
+    const adminId = sql1(`select "RequestedByEmployeeId" from kit."ProductionExtras" where "Id"='${own.id}'`);
+    const all = Number(sql1(`select count(*) from kit."ProductionExtras" where "Status"=1`));
+    const notMine = Number(sql1(`select count(*) from kit."ProductionExtras" where "Status"=1 and "RequestedByEmployeeId" <> '${adminId}'`));
+    const adminBadge = await api('GET', '/api/kitchen/extras/badge', admin);
+    const fmBadge = await api('GET', '/api/kitchen/extras/badge', fm);
+    log(`kxf3 c: SQL pending ${all}, not the admin's ${notMine}; badge admin ${adminBadge.pendingApproval}, FM ${fmBadge.pendingApproval}`);
+    eq(adminBadge.pendingApproval, notMine, 'admin badge = pending minus its own');
+    eq(fmBadge.pendingApproval, all, 'FM badge = every pending (the FM requested none)');
+    ok(all > notMine, 'the admin\'s own pending extra exists');
+    await api('PUT', `/api/kitchen/extras/${own.id}/reject`, fm, { note: 'تنظيف KXF-3' }, [204]);
+  });
+
+  await s.proof(46, 'kxf3 (L3): a shortage names products by their Arabic name and an extra line by its KXR_ number, recipe first - never a GUID', async () => {
+    const rec = await f.product('فول KXF3');
+    const add = await f.product('شطة KXF3');
+    await f.storeReceipt([[add, 2, 5]]);
+    const meal = await f.meal('KXF3-L3', [[rec, 1]]);
+    const order = await f.manualOrder(meal, 10);
+    const e = await create(km, order, add, 2);
+    await approveIfPending(e.id);
+    const delivery = await f.issue(extraRow(e.id)[4]);
+    await f.receivePart(delivery, 0.5, 'KPROOF KXF3 وصل النصف');
+    const number = sql1(`select "Number" from kit."ProductionExtras" where "Id"='${e.id}'`);
+    const p = await attempt('PUT', `/api/production-orders/${order}/produce`, km);
+    const names = sql(`select "NameAr" from inv."Products" where "Id" in ('${rec}','${add}') order by "Id"='${add}'`).split('\n');
+    log(`kxf3 L3: ${p.status} ${p.code} «${p.data?.detail}»`);
+    eq(p.status, 409, 'short'); eq(p.code, 'Production.InsufficientStock', 'code');
+    const detail = String(p.data?.detail);
+    ok(detail.includes(`«${names[0]}»`) && detail.includes(`«${names[1]}» (${number})`), 'Arabic names and the KXR_ number');
+    ok(detail.indexOf(names[0]) < detail.indexOf(names[1]), 'the recipe line first');
+    ok(!/[0-9a-f]{8}-[0-9a-f]{4}-/.test(detail), 'no GUID');
+  });
+
   ctx.fm = fm;
   f.kx = ctx; // the later KX sessions continue from here
   return s.results;

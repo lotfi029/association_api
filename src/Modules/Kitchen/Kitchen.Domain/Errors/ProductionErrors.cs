@@ -41,11 +41,10 @@ internal static class ProductionErrors
     public static readonly Error MealNotFound = Error.BadRequest("Production.MealNotFound", "Meal was not found.");
     public static readonly Error MealInactive = Error.Conflict("Production.MealInactive", "This meal is inactive.");
 
-    /// <summary>K7 exit criterion: names the products that came up short, all-or-nothing - no
-    /// consumption or ledger row is written for ANY line when even one line is insufficient.
-    /// RV6 (INV-F12): an Error.Args template with a resx entry.
-    /// <summary>KX: the same error, each short line named as text - an extra line carries its <c>KXR_</c> number
-    /// (<c>{productId} (KXR_000001)</c>) so the cook sees which shortage comes from an extra.</summary>
+    /// <summary>K7 exit criterion: names the products that came up short, all-or-nothing - no consumption or ledger row is
+    /// written for ANY line when even one line is insufficient. RV6 (INV-F12): an Error.Args template with a resx entry.
+    /// KX + KXF-3 (L3): each short line named as text - the product's Arabic name, and for an extra line its <c>KXR_</c>
+    /// number (<c>«سمن» (KXR_000001)</c>) - so the cook sees which shortage comes from an extra; never a GUID.</summary>
     public static Error InsufficientStockNamed(IReadOnlyList<string> lines) => Error.Conflict(
         "Production.InsufficientStock", "Insufficient stock for product(s): {0}.")
         with

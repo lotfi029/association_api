@@ -1,4 +1,5 @@
 using BuildingBlocks;
+using Kitchen.Domain.Kitchens;
 using Kitchen.Domain.Meals;
 using Kitchen.Domain.Planning;
 using Kitchen.Domain.Production;
@@ -57,6 +58,8 @@ internal sealed class ProductionExtraConfiguration : IEntityTypeConfiguration<Pr
         // back with MaterialRequests.SourceExtraId (C3), and two FKs between the same new rows made EF refuse to order the
         // inserts (a circular dependency). The index stays.
         builder.HasIndex(e => e.MaterialRequestId);
+        // KXF-3 (L9): the extra's kitchen is a real FK (migration KXFExtrasFollowUp), like its order, plan and meal.
+        builder.HasOne<KitchenSite>().WithMany().HasForeignKey(e => e.KitchenId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(e => e.KitchenId);
         builder.HasIndex(e => e.Status);
         builder.HasIndex(e => e.PurchaseOrderId);

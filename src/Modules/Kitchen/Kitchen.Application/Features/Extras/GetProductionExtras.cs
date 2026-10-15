@@ -87,6 +87,16 @@ internal sealed class GetProductionExtrasHandler(
     }
 }
 
+/// <summary>KX (plan §3.5, D2) + KXF-3 (H3): who sees an extra's value on the extras endpoints (list, the approver inbox,
+/// detail) - <c>Kitchen.Costing.View</c> as everywhere else, OR <c>Kitchen.Extras.Approve</c>: an approver decides on the
+/// value (X-D2/X-D3), so it must see it. Local to the extras reads on purpose - <c>CostVisibility</c> and every other money
+/// read are unchanged, and the FinanceManager is not granted <c>Costing.View</c>. The Cook (neither) sees no value.</summary>
+internal static class ExtraMoney
+{
+    public static bool Visible(ICurrentUser currentUser) =>
+        currentUser.HasPermission(KitchenPermissions.Costing.View) || KitchenApprovalScope.IsApprover(currentUser);
+}
+
 /// <summary>KX: the summary rows, names resolved in a fixed number of queries whatever the page size (no N+1).</summary>
 internal static class ExtraSummaries
 {
@@ -106,8 +116,7 @@ internal static class ExtraSummaries
         Dictionary<Guid, string> orderNumbers = await ProductionOrderNumbers.GetAsync(db, orderIds, ct);
         var productRefs = (await products.GetAsync([.. extras.Select(e => e.ProductId).Distinct()], ct)).ToDictionary(p => p.Id);
         bool approver = KitchenApprovalScope.IsApprover(currentUser);
-        // KX (plan §3.5, D2): the extra's value is money - hidden from a caller without Kitchen.Costing.View (the Cook).
-        bool money = currentUser.HasPermission(KitchenPermissions.Costing.View);
+        bool money = ExtraMoney.Visible(currentUser);
         Guid? me = Guid.TryParse(currentUser.UserId, out Guid id) ? id : null;
 
         return
@@ -174,7 +183,7 @@ internal sealed class GetProductionExtraHandler(
         var names = (await employees.GetAsync(employeeIds, ct)).ToDictionary(e => e.Id, e => e.FullNameAr);
 
         return Result.Success(new ProductionExtraDetail(
-            summary, currentUser.HasPermission(KitchenPermissions.Costing.View) ? extra.EstimatedUnitValue : null, extra.DecidedByEmployeeId,
+            summary, ExtraMoney.Visible(currentUser) ? extra.EstimatedUnitValue : null, extra.DecidedByEmployeeId,
             extra.DecidedByEmployeeId is { } decidedBy ? names.GetValueOrDefault(decidedBy) : null, extra.DecidedAtUtc, extra.DecisionNote,
             names.GetValueOrDefault(extra.RequestedByEmployeeId),
             current?.RequestId, current?.Number, current?.Status.ToString(), po?.Id, po?.Number, po?.Status, extra.ProductionOrderLineId,

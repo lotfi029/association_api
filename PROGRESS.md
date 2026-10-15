@@ -13455,3 +13455,102 @@ R4: 32 byte-identical, 0 different, 0 missing; sha256 c2b6d4a7ffd36b1f63ea5dd9d9
 ### Deviations
 - The first kxf2 b run had create win all 20 races (Produce does more work before the lock); the proof now starts the
   create late on odd rounds and asserts both orders happened.
+
+## KXF-3 — approver view and hygiene: H3, M5, L3, L4, L6-L9, F2, F7 (cloud, kitchen-extras)
+
+### Done
+- **H3** - `ExtraMoney.Visible` (`GetProductionExtras.cs`): the extras list, the approver inbox (list
+  `?status=PendingApproval`) and the detail show `estimatedValue` / `estimatedUnitValue` to `Kitchen.Costing.View` OR
+  `Kitchen.Extras.Approve`. `CostVisibility` unchanged; the FinanceManager still has no `Costing.View` (kx 43 checks the role
+  claims). The badge carries no money.
+- **M5** - `ApproveProductionExtraValidator`: `Note` ≤ 500 («ملاحظة الاعتماد بحد أقصى 500 حرف.»; the column is 500).
+- **L3** - the shortage Args carry «the Arabic product name» and, for an extra line, its `(KXR_…)`; never a GUID. Produce reads
+  its lines `IsExtra` last (recipe first). The doubled `<summary>` in `ProductionErrors.cs` merged into one.
+- **L4** - `check-readiness-lock.mjs` scans every Kitchen `.cs` file: each `ExtraLock.LockAsync(` (or
+  `ExtraDocuments.ReRequestAsync(` / `ExtraPurchaseInbox.*`) needs `KitchenReadinessLock.AcquireAsync(` earlier in the same
+  member (member = the last line with an access modifier and a parameter list - a local function never counts; the first cut
+  matched `async Task RefreshAsync()` inside `PurchaseOrderReceivedHandler` and was corrected). Positive control:
+  commenting out `RejectProductionExtra`'s readiness lock →
+  `FAIL …/RejectProductionExtra.cs: ExtraLock.LockAsync( without KitchenReadinessLock.AcquireAsync( before it in the same method (R1)`,
+  exit 1; restored with `git checkout` (not committed). Now: «8 files take the extra lock after it».
+- **L6** - the badge's `pendingApproval` leaves out the caller's own requests.
+- **L7** - CLAUDE.md: "charged extras are inside `EstimatedFullCost`, and inside `TotalCost` only where valued; overhead is
+  outside both; batch money affects only the meal-cost endpoint".
+- **L8** - the extras CSV ends with «تم اقتطاع النتائج: n من N صف» when the 5,000-row cap cut it (`TotalCount > Items.Count`).
+  Not proved live (needs > 5,000 extras); the totals row already covers every row.
+- **L9 + F2** - `KXExtras.Down` ONLY: recreates `IX_MaterialRequests_SourcePlanId_Live` with `"Purpose" <> 5` (a named
+  exception, CLAUDE.md). `Up` byte-identical: sha256 of the Up block, CR stripped, HEAD vs working tree =
+  `d0e61ec7…f3fda9876` both. `KXExtraRequestPointer` untouched. New `KXFExtrasFollowUp`: orphan guard (`RAISE EXCEPTION` if a
+  `KitchenId` is not in `kit.Kitchens`) + `FK_ProductionExtras_Kitchens_KitchenId` (Restrict); Down drops the FK only.
+  `has-pending-model-changes`: «No changes have been made to the model since the last migration.»
+- **F7** - fin11 8: the flip is proved on a loan seeded from the RUN date (executed one month before today − k, k = 2..4 so
+  the day is ≤ 28 and inside the grace), with literal expectations; its own loan-fund account (a first cut paid out from the
+  §3.2 account and moved fin11 11's payout total 140,000 → 141,200; fixed). The 10 §3.2 loans still equal the mirror at g=0;
+  which of them flips is logged, not asserted.
+  - **Before** (KX-A6, dated): `FAIL fin11 8 - ... loan 3 flips Regular → Late` / `fin11 8: g=0 changes: loan 1: V 6→7, W 2→3, Late→Late`
+  - **After**: `fin11 8 F7: executed 2026-09-13, first due 2026-10-13 (2 days ago); grace 5 → V 0, W 0, Regular` /
+    `fin11 8 F7: grace 0 → V 1, W 1, Late` / `PASS fin11 8`; fin11 12/12.
+
+### Migration on all three databases (quoted)
+```
+ams_kx_fresh:   20261014205325_KXExtras, 20261014211808_KXExtraRequestPointer, 20261015040956_KXFExtrasFollowUp
+ams_kx_fresh FK:   FOREIGN KEY ("KitchenId") REFERENCES kit."Kitchens"("Id") ON DELETE RESTRICT
+ams_kx_upgrade: 20261014205325_KXExtras, 20261014211808_KXExtraRequestPointer, 20261015040956_KXFExtrasFollowUp
+ams_kx_upgrade FK: FOREIGN KEY ("KitchenId") REFERENCES kit."Kitchens"("Id") ON DELETE RESTRICT
+ams_modular:    20261014205325_KXExtras, 20261014211808_KXExtraRequestPointer, 20261015040956_KXFExtrasFollowUp
+ams_modular FK:    FOREIGN KEY ("KitchenId") REFERENCES kit."Kitchens"("Id") ON DELETE RESTRICT
+(orphan check before: 0 / 0 / 0 rows)
+```
+**F2 Down → Up on a COPY of `ams_kx_upgrade`** (`docker exec … pg_dump | psql` into `ams_kx_upgrade_copy`; 21 plans hold two
+or more live Extra requests):
+```
+$ dotnet ef migrations script KXFExtrasFollowUp FIX5MealCost --context KitchenDbContext ... -o kx-down.sql
+$ dotnet ef migrations script FIX5MealCost KXFExtrasFollowUp --context KitchenDbContext ... -o kx-up.sql
+control (the OLD Down filter, rolled back):
+  ERROR: could not create unique index "kxf_control_strict"
+  DETAIL: Key ("SourcePlanId", "Purpose", "SourcePurchaseOrderId")=(01a13c4b-…, 5, null) is duplicated.
+$ psql -d ams_kx_upgrade_copy -v ON_ERROR_STOP=1 -1 -f kx-down.sql → exit 0; kit 31 tables; the KX migrations gone;
+  IX_MaterialRequests_SourcePlanId_Live ... WHERE (("SourcePlanId" IS NOT NULL) AND ("Status" = ANY (ARRAY[1, 2, 3])) AND ("Purpose" <> 5))
+$ psql -d ams_kx_upgrade_copy -v ON_ERROR_STOP=1 -1 -f kx-up.sql   → exit 0; kit 33 tables; KXExtras, KXExtraRequestPointer,
+  KXFExtrasFollowUp back; FOREIGN KEY ("KitchenId") REFERENCES kit."Kitchens"("Id") ON DELETE RESTRICT
+(copy dropped afterwards)
+```
+- Migration bundle: the Kitchen idempotent script (the one `deploy/migrate/build-scripts.sh` runs per context) contains
+  `20261014205325_KXExtras`, `20261014211808_KXExtraRequestPointer`, `20261015040956_KXFExtrasFollowUp`.
+
+### Proofs (quoted)
+```
+kxf3 a: FM inbox 520, FM list 520, FM detail 520 (unit 260); Cook list null, Cook detail null (unit null)
+kxf3 b: 400 Validation.General {"Note":["ملاحظة الاعتماد بحد أقصى 500 حرف."]}
+kxf3 c: SQL pending 55, not the admin's 40; badge admin 40, FM 55
+kxf3 L3: 409 Production.InsufficientStock «الرصيد غير كافٍ للأصناف: «KPROOF-مكوّن فول KXF3 …», «KPROOF-مكوّن شطة KXF3 …» (KXR_000377).»
+| kx | 47 | 47 | 0 |   <- ams_kx_fresh and ams_kx_upgrade (kx-both.sh --tag kxf3)
+```
+- **Full kproof suite on dev: 392 / 392, 0 failures** (F9: 378 + the 14 new kx cases 33-46). The one background run was
+  stopped at its 30-minute limit inside `kx 15`, after every other runner had finished: 345 non-kx proofs, 0 failed
+  (csv1 8, da1 7, ds 8, fin1-fin15 = 7+10+12+7+12+9+9+9+9+16+12+14+15+13+23, fix1 9, fix2 5, fix4 5, fix5 7, fix6 8, ks1 8,
+  ks2 6, kw 13, ld1 9, rv1 7, rv2 6, rv3 11, rv4 11, rv5 5, rv6 15, se1 5, se2 5, se3 4, wa 3); `kx` re-run alone on dev:
+  `| kx | 47 | 47 | 0 |`. (The log's one FAIL line is check-readiness-lock's own positive control, exit 1 as intended.)
+- R4: `32 byte-identical, 0 different, 0 missing`; sha256 `c2b6d4a7ffd36b1f63ea5dd9d9d19fe0b6f8896a60b2b4ccd2f4202856ae7da4`.
+- build 0 warnings; format-check exit 0; check-resx Kitchen 111 codes, 0 missing (Finance 159); check-readiness-lock 21 handlers
+  + 8 extra-lock files + 6 finance checks.
+- AMS0002: no new pragma (KXF-3 touches reads that already name their gate).
+
+### Deviations
+- **L9's "never edit KXExtras"** is overridden by F2 (owner's fix-plan revision): only `KXExtras.Down` changed, recorded as a
+  named exception in CLAUDE.md.
+- **`MaterialRequestId` was not dropped** (KXF-1's decision), so the KXF-3 migration has no column drop.
+- **L8** proved by reading only (see above).
+
+### KX-W list (for the web sessions, updated)
+- the approver inbox for non-staff approvers (`GET /api/kitchen/extras?status=PendingApproval`, every kitchen; money shown);
+- reduce with its range: `reduceMinimum` on the detail; a 409 `Extra.ReduceInvalid` carries minimum AND maximum («بين {0}
+  و{1}»);
+- `SourceStatus` pills (PurchaseCancelled / ClosedShort / ReceivedAfterClose);
+- the badge endpoint `GET /api/kitchen/extras/badge` (own requests excluded);
+- settings under Inventory → Kitchen (`Kitchen.ExtraApprovalLimit`, `Kitchen.ExtraApprovalPercent`);
+- a missing or NULL cost shown as 0;
+- the 409 `Production.ExtrasOutstanding` message on Produce («في أمر الإنتاج مواد إضافية معتمدة لم تصل إلى المطبخ بعد: …»);
+- **surplus received**: `receivedSurplusQty` on the detail - goods the PO delivered beyond what the extra still asks for; they
+  stay in the store's stock (and in the receipt's Kitchen-fund Draft expense);
+- the exact Arabic labels (`KitchenCsvLabels`).

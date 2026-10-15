@@ -4128,11 +4128,17 @@ Runbook `docs/DEPLOY-HOSTINGER.md`; plan `docs/DEPLOY-HOSTINGER-PLAN.md`; full p
 
 Run on `kitchen-extras` from master @ `1a642bd`. The specification is `docs/KITCHEN-EXTRAS-PLAN.md`; the corrections that take precedence are `docs/KITCHEN-EXTRAS-PLAN-REVIEW.md` (C1–C12) and `docs/KITCHEN-EXTRAS-EXEC-PLAN-REVIEW.md` (R1–R9). Full proofs are in PROGRESS `## KX-A0` … `## KX-A6`.
 
-- **TotalCost = recipe + charged extras; overhead is outside it; BatchMoney is unchanged** (R9 as decided at KX-A4; C4/X-D19).
-  - Produce writes `ProductionOrder.TotalCost`, `ValuedQty`, `UnvaluedQty`, `EstimatedUnvaluedValue` and `EstimatedFullCost` from the non-overhead consumption only, so `MealBatch.UnitCost = TotalCost ÷ ProducedQty`.
-  - `ExtrasChargedCost` (inside `TotalCost`) and `OverheadCost` (outside it, reported only) are frozen at produce, valued like `EstimatedFullCost` (actual, else the frozen estimate).
+- **Charged extras are inside `EstimatedFullCost`, and inside `TotalCost` only where valued; overhead is outside both; batch
+  money affects only the meal-cost endpoint** (R9 as decided at KX-A4; C4/X-D19; wording corrected at KXF-3/L7).
+  - Produce writes `ProductionOrder.TotalCost` (the VALUED consumption only - receipt unit values), `ValuedQty`,
+    `UnvaluedQty`, `EstimatedUnvaluedValue` and `EstimatedFullCost` (valued + the frozen estimate for the rest) from the
+    non-overhead consumption only, so `MealBatch.UnitCost = TotalCost ÷ ProducedQty`.
+  - `ExtrasChargedCost` and `OverheadCost` are frozen at produce, valued like `EstimatedFullCost` (actual, else the frozen
+    estimate): the charged part is inside `EstimatedFullCost` (and inside `TotalCost` only for its valued rows); overhead is
+    outside both and reported only.
   - Both are null on an order with no extra line (R4: read as 0, never backfilled).
-  - `BatchMoneyOverride` keeps its FIX-5 meaning: it never changes `TotalCost` or `UnitCost`.
+  - `BatchMoneyOverride` keeps its FIX-5 meaning: it never changes `TotalCost` or `UnitCost` - batch money is read only by the
+    meal-cost endpoint (and the reports that reuse its calculator).
 - **The meal-cost split fields are omitted when null.** `MealCost.RecipeMaterialsCost/ExtrasChargedCost/ExtrasOverheadCost` and `ProductionReportCost`'s three are `[JsonIgnore(WhenWritingNull)]`, and null on an order with no extras, so R1 for an older order stays byte-identical (proved with `scripts/kproof/kx-r1-capture.mjs --compare`).
   - **A new money field on these contracts follows the same rule, or older reports change.**
 - **An extra is a line on ONE open production order** (`ProductionExtra`, `KXR_`, `kit.kxr_number_seq`). Its meal is that
@@ -4244,3 +4250,19 @@ PROGRESS `## KXF-1` … `## KXF-3`.
   order status is not changed (a manual Draft order stays Draft).
 - **The order-cancel cascade reads the order's extras unscoped (L2)** - the handler already passed
   `EnsureKitchenWritableAsync` on the order's kitchen.
+- **An approver sees the extra's money on the extras endpoints (KXF-3, H3):** list, the approver inbox (list
+  `?status=PendingApproval`) and detail show `estimatedValue`/`estimatedUnitValue` to `Kitchen.Costing.View` OR
+  `Kitchen.Extras.Approve` (`ExtraMoney.Visible`, local to the extras reads). `CostVisibility` is unchanged, and the
+  FinanceManager is NOT granted `Costing.View`. The badge leaves out the caller's own requests (L6, SoD). Approve's note is
+  ≤ 500 (M5).
+- **A shortage names products by Arabic name, an extra line by its `KXR_` number, recipe lines first (L3)** - Produce orders
+  its lines `IsExtra` last.
+- **`check-readiness-lock.mjs` also checks every Kitchen `.cs` file (L4):** a call to `ExtraLock.LockAsync(` - or to
+  `ExtraDocuments.ReRequestAsync(` / `ExtraPurchaseInbox.*` - needs `KitchenReadinessLock.AcquireAsync(` earlier in the same
+  member. A new extra write path that skips it fails the check.
+- **Named exception to "never edit a shipped migration" (KXF-3/F2): `KXExtras.Down` only.** Its `Down` recreates
+  `IX_MaterialRequests_SourcePlanId_Live` WITH `"Purpose" <> 5` - Extra requests outlive the Down and a plan may hold several
+  live ones, so the pre-KX strict filter cannot be built on them (proved on a copy of `ams_kx_upgrade`: 21 such plans; the
+  strict index fails «duplicated», the new Down → Up both succeed). Its `Up` is byte-identical. `KXExtraRequestPointer` is
+  untouched. **`KXFExtrasFollowUp`** adds `FK_ProductionExtras_Kitchens_KitchenId` (Restrict, with an orphan guard); its
+  `Down` drops only that FK.

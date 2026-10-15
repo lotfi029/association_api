@@ -18,9 +18,11 @@ internal sealed class GetExtrasBadgeHandler(KitchenDbContext db, IKitchenContext
 {
     public async Task<Result<ExtrasBadge>> HandleAsync(GetExtrasBadgeQuery query, CancellationToken ct = default)
     {
+        // KXF-3 (L6): the approver's own requests are left out - SoD forbids approving them, so they are not "to act on".
+        Guid? me = Guid.TryParse(currentUser.UserId, out Guid id) ? id : null;
         int pending = KitchenApprovalScope.IsApprover(currentUser)
             ? await db.ProductionExtras.AsNoTracking().ApplyKitchenApprovalScope(kitchenContext, currentUser)
-                .CountAsync(e => e.Status == ExtraStatus.PendingApproval, ct)
+                .CountAsync(e => e.Status == ExtraStatus.PendingApproval && e.RequestedByEmployeeId != me, ct)
             : 0;
         int needsAction = await db.ProductionExtras.AsNoTracking().ApplyKitchenScope(kitchenContext)
             .CountAsync(e => e.Status == ExtraStatus.Approved && e.SourceStatus == ExtraSourceStatus.PurchaseCancelled, ct);

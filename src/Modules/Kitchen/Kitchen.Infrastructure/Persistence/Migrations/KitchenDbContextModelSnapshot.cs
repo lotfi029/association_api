@@ -2177,6 +2177,12 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Kitchen.Domain.Production.ProductionExtra", b =>
                 {
+                    b.HasOne("Kitchen.Domain.Kitchens.KitchenSite", null)
+                        .WithMany()
+                        .HasForeignKey("KitchenId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("Kitchen.Domain.Meals.Meal", null)
                         .WithMany()
                         .HasForeignKey("MealId")

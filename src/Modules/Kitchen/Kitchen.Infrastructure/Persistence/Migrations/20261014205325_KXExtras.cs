@@ -412,7 +412,10 @@ public partial class KXExtras : Migration
             table: "MaterialRequests",
             columns: new[] { "SourcePlanId", "Purpose", "SourcePurchaseOrderId" },
             unique: true,
-            filter: "\"SourcePlanId\" IS NOT NULL AND \"Status\" IN (1,2,3)")
+            // KXF-3 (F2, a named exception to "never edit a shipped migration"): Down keeps "Purpose <> 5". Extra requests
+            // (purpose 5) outlive this Down - a plan may hold several live ones - and the pre-KX strict filter would fail to
+            // build on them. Up is byte-identical to the shipped KXExtras.
+            filter: "\"SourcePlanId\" IS NOT NULL AND \"Status\" IN (1,2,3) AND \"Purpose\" <> 5")
             .Annotation("Npgsql:NullsDistinct", false);
     }
 }
