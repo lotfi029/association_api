@@ -58,7 +58,9 @@ internal sealed class CancelProductionOrderHandler(
         // requests that have nothing issued (links superseded first). Their purchase orders stay in Inventory (Kitchen has no
         // cancel-PO event); a later receipt is recorded as «مستلم بعد الإغلاق» (C7). Each extra is locked after the readiness
         // lock (R1).
-        Guid[] extraIds = await db.ProductionExtras.ApplyKitchenScope(kitchenContext).AsNoTracking()
+        // KXF-2 (L2): the order's own extras, unscoped - the order already passed EnsureKitchenWritableAsync above, and a
+        // caller who can operate the kitchen without viewing it (Kitchens.OperateAll without ViewAll) must not leave them open.
+        Guid[] extraIds = await db.ProductionExtras.AsNoTracking()
             .Where(e => e.ProductionOrderId == order.Id && (e.Status == ExtraStatus.PendingApproval || e.Status == ExtraStatus.Approved))
             .OrderBy(e => e.Id).Select(e => e.Id).ToArrayAsync(ct);
         foreach (Guid extraId in extraIds)

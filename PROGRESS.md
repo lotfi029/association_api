@@ -13406,3 +13406,52 @@ R4: compare with docs/kx-baseline/r1-pre: 32 byte-identical, 0 different, 0 miss
   quantity minus one step (1 for a whole-unit product, 0.001 otherwise), so the maximum is inclusive.
 - Mid-session the Postgres container had stopped (dockerd down); restarted with `docker compose up -d`, all three databases
   intact. Not a code issue.
+
+## KXF-2 — stuck states and stale reads: H2, M1, M2, L1, L2 + F4, F5 (cloud, kitchen-extras)
+
+### Done
+- **H2** (`ExtraDocuments.CancelOpenRequestsAsync`): supersedes the active order links of every request with the extra's
+  `SourceExtraId` - Rejected and Cancelled included - then cancels its Draft/Submitted ones. Reduce: a side that needs
+  nothing more (`store ≤ store committed`, `purchase ≤ purchase committed`) supersedes its Rejected/Cancelled links
+  (`SupersedeDeadLinksAsync`, under the same per-method pragma).
+- **M1** (`CreateProductionExtra`): `db.Entry(order).ReloadAsync` right after `KitchenReadinessLock`; `IsOpen` and the R6
+  plan check run on the fresh copy.
+- **M2 / F5** (`ProduceProductionOrder`): after the readiness lock, beside `ExtrasPending` - 409
+  `Production.ExtrasOutstanding` (Args = the KXR_ numbers; resx ar «في أمر الإنتاج مواد إضافية معتمدة لم تصل إلى المطبخ بعد:
+  {0}.» / en) while an Approved, not PurchaseCancelled extra has a live request with `RequestedQty > IssuedQty`, or its PO is
+  Draft/Sent/PartiallyReceived. The PO status is read through Inventory's contract: `IPurchaseOrderDirectory.GetAsync(ids)`
+  (`Inventory.Contracts/IKitchenStoreStockReader.cs:44`), the same open-status set as `ProductionReadinessService`. The
+  order status is untouched.
+- **L1** (`CloseProductionPlan`): the pending-extras check moved below `KitchenReadinessLock.AcquireAsync`.
+- **L2** (`CancelProductionOrder`): the cascade's extras query no longer applies `ApplyKitchenScope`.
+- **F4**: plan-level re-request already excluded Extra requests (purpose 5); the single re-request of an extra that is not
+  Approved returns 409 `Extra.NotApproved` (`ExtraDocuments.ReRequestAsync`) - proved in kx 39.
+- R1 lock order unchanged everywhere (kitchen FOR SHARE → readiness → `ExtraLock` + status re-read).
+
+### L2 - not reachable through permissions today
+`Kitchen.Kitchens.OperateAll` implies `Kitchen.Kitchens.ViewAll` in the token (kx 42 logs «token has OperateAll true,
+ViewAll true (implied)»), so an OperateAll caller already sees every kitchen and the old scoped query found the extras. The
+fix removes the dependency anyway; kx 42 proves the cascade for an OperateAll user with no `KitchenStaff` row.
+
+### Proofs (quoted)
+```
+kxf2 a: after the cancel the extra request's active links 0; order 6
+kxf2 a F4: re-request of the cancelled extra's request → 409 Extra.NotApproved
+kxf2 a: plan re-request KMR_000250: <recipe product>:1.000            (nothing for the cancelled extra) → issued → Ready
+kxf2 b: {"produced":10,"pending":10,"bad":0}; 40P01 in the log 0 → 0  (create ∥ produce × 20; odd rounds start the create late)
+kxf2 c: produce → 409 Production.ExtrasOutstanding «في أمر الإنتاج مواد إضافية معتمدة لم تصل إلى المطبخ بعد: KXR_000327.»
+        (manual order stays Draft; issued and received → produced)
+kxf2 d: token has OperateAll true, ViewAll true (implied); extras 4 / 4 (both Cancelled)
+| kx | 43 | 43 | 0 |   <- ams_kx_fresh, ams_kx_upgrade (kx-both.sh --tag kxf2b) and dev (ams_modular)
+dev regression kw ks2 se2 se3 fix1 fix2 fix4 fix5 fix6 csv1 rv4: all green (13+6+5+4+9+5+5+7+8+8+11 = 81/81);
+  the same run's kx 42 failed only on a missing proof label («kxf2op», added to rvlib's EMPLOYEE_NAME_AR) - kx re-run on dev 43/43
+R4: 32 byte-identical, 0 different, 0 missing; sha256 c2b6d4a7ffd36b1f63ea5dd9d9d19fe0b6f8896a60b2b4ccd2f4202856ae7da4
+```
+- build 0 warnings; format-check exit 0; check-resx Kitchen 111 codes, 0 missing; check-readiness-lock 21 handlers.
+- AMS0002: no new pragma (the new `SupersedeLinksAsync` helpers sit inside `CancelOpenRequestsAsync`'s existing per-method
+  pragma; Produce and the cascade name their kitchen gate).
+- CI `release` green on the KXF-1 head `0edac2e`.
+
+### Deviations
+- The first kxf2 b run had create win all 20 races (Produce does more work before the lock); the proof now starts the
+  create late on odd rounds and asserts both orders happened.

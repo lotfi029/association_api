@@ -51,16 +51,17 @@ internal sealed class CloseProductionPlanHandler(
             return Result.Failure<ClosePlanResult>(PlanErrors.NotApproved);
         }
 
+        // FIX-6 (n2, W2): the readiness lock is this handler's first write, so it and Produce always take it in the same order.
+        await KitchenReadinessLock.AcquireAsync(db, plan.KitchenId, ct);
+
         // KX (plan §3.5, finding 15): an extra still pending approval on one of the plan's live orders - approve or reject it
-        // first.
+        // first. KXF-2 (L1): checked AFTER the readiness lock, so an extra created concurrently is seen or waits.
         if (await db.ProductionExtras.ApplyKitchenScope(kitchenContext).AnyAsync(e => e.PlanId == plan.Id && e.Status == ExtraStatus.PendingApproval
                 && db.ProductionOrders.Any(o => o.Id == e.ProductionOrderId && o.Status != ProductionOrderStatus.Cancelled), ct))
         {
             return Result.Failure<ClosePlanResult>(ExtraErrors.PendingOnPlan);
         }
 
-        // FIX-6 (n2, W2): the readiness lock is this handler's first write, so it and Produce always take it in the same order.
-        await KitchenReadinessLock.AcquireAsync(db, plan.KitchenId, ct);
         plan.Close();
         List<MaterialRequest> open = await db.MaterialRequests.ApplyKitchenScope(kitchenContext)
             .Where(r => r.SourcePlanId == plan.Id && (r.Status == MaterialRequestStatus.Draft || r.Status == MaterialRequestStatus.Submitted))

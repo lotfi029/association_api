@@ -1618,4 +1618,7 @@
   <data name="Report.FormatInvalid" xml:space="preserve">
     <value>صيغة التقرير يجب أن تكون json أو csv.</value>
   </data>
+  <data name="Production.ExtrasOutstanding" xml:space="preserve">
+    <value>في أمر الإنتاج مواد إضافية معتمدة لم تصل إلى المطبخ بعد: {0}.</value>
+  </data>
 </root>

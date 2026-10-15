@@ -57,6 +57,13 @@ internal static class ProductionErrors
         with
     { Args = [string.Join("، ", numbers)] };
 
+    /// <summary>KXF-2 (M2): the order has APPROVED extras whose materials have not reached the kitchen yet - a request with
+    /// something still to issue, or an open purchase order. Their numbers in Args.</summary>
+    public static Error ExtrasOutstanding(IReadOnlyList<string> numbers) => Error.Conflict(
+        "Production.ExtrasOutstanding", "The order has approved extra materials that have not reached the kitchen yet: {0}.")
+        with
+    { Args = [string.Join("، ", numbers)] };
+
     public static Error InsufficientStock(IReadOnlyList<Guid> productIds) => Error.Conflict(
         "Production.InsufficientStock", "Insufficient stock for product(s): {0}.")
         with

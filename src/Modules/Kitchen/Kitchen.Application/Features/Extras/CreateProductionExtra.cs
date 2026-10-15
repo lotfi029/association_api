@@ -71,6 +71,10 @@ internal sealed class CreateProductionExtraHandler(
 
         await KitchenReadinessLock.AcquireAsync(db, order.KitchenId, ct);
 
+        // KXF-2 (M1): the order read above can be stale - a Produce or a Cancel that held the readiness lock may have
+        // committed in between. Re-read it now, under the lock, and decide IsOpen and the R6 plan check on the fresh copy.
+        await db.Entry(order).ReloadAsync(ct);
+
         ProductionPlan? plan = order.PlanLineId is { } planLineId
             ? await db.ProductionPlanLines.Where(l => l.Id == planLineId).Join(db.ProductionPlans, l => l.PlanId, p => p.Id, (l, p) => p).FirstOrDefaultAsync(ct)
             : null;

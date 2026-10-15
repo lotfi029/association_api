@@ -1606,4 +1606,7 @@
   <data name="Report.FormatInvalid" xml:space="preserve">
     <value>The format must be json or csv.</value>
   </data>
+  <data name="Production.ExtrasOutstanding" xml:space="preserve">
+    <value>The order has approved extra materials that have not reached the kitchen yet: {0}.</value>
+  </data>
 </root>

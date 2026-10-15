@@ -5,8 +5,10 @@
 //   AMS_API_URL=http://localhost:5282 AMS_KPROOF_CONFIRM=ams_kx_fresh   node scripts/kproof/proofs/run.mjs kx --db=ams_kx_fresh
 //   AMS_API_URL=http://localhost:5281 AMS_KPROOF_CONFIRM=ams_kx_upgrade node scripts/kproof/proofs/run.mjs kx --db=ams_kx_upgrade
 // (and on the dev database as part of the whole suite). Every figure asserted is hand-computed in the comments.
+import { execSync } from 'node:child_process';
 import { api, dayOffset, DB, eq, fail, log, ok, ORDER, request, roleUser, sql, sql1, suite, today, userToken, waitFor } from './lib.mjs';
-import { attempt } from './rvlib.mjs';
+import { attempt, newUser } from './rvlib.mjs';
+import { grantPermission } from './finlib.mjs';
 
 const EXTRA = { PendingApproval: 1, Approved: 2, Rejected: 3, Cancelled: 4 };
 const REQ = { Draft: 1, Submitted: 2, PartiallyIssued: 3, Issued: 4, Rejected: 5, Cancelled: 6, Closed: 7 };
@@ -778,6 +780,102 @@ export default async function kx(f) {
     const c = await attempt('PUT', `/api/kitchen/extras/${e.id}/cancel`, km, { reason: 'لم نعد نحتاجها' });
     log(`kxf1 e2: cancel → ${c.status} ${c.code}`);
     eq(c.status, 409, 'in use'); eq(c.code, 'Extra.AlreadyInUse', 'code'); eq(extraStatus(e.id), EXTRA.Approved, 'still Approved');
+  });
+
+  // ---------------- KXF-2: stuck states and stale reads (H2, M1, M2, L1, L2, F4, F5) ----------------
+  const initialRequestOf = (order) => sql1(`select r."Id" from kit."MaterialRequests" r join kit."ProductionOrderRequests" x on x."MaterialRequestId"=r."Id"
+    where x."ProductionOrderId"='${order}' and x."IsActive" and r."Purpose" <> 5 order by r."Number" desc limit 1`);
+
+  await s.proof(39, 'kxf2 a (H2, F4): a plan order waits on its Initial request AND an extra\'s store request; Inventory rejects both → MaterialsRejected; cancel the extra → its rejected link superseded; plan re-request → a request with the recipe product only (none for the cancelled extra); issued → the order reaches Ready', async () => {
+    const rec = await f.product('عدس KXF2-a');
+    const add = await f.product('كزبرة KXF2-a');
+    await f.storeReceipt([[rec, 10, 20], [add, 5, 20]]);
+    const meal = await f.meal('KXF2-a', [[rec, 1]]);
+    const plan = await f.plan([[meal, 10]]);
+    await f.release(plan);
+    const order = sql1(`select o."Id" from kit."ProductionOrders" o join kit."ProductionPlanLines" l on l."Id"=o."PlanLineId" where l."PlanId"='${plan}'`);
+    const initial = initialRequestOf(order);
+    const e = await create(km, order, add, 2, { planId: plan });
+    await approveIfPending(e.id);
+    const extraReq = extraRow(e.id)[4];
+    await api('PUT', `/api/material-requests/${initial}/reject`, admin, { reason: 'KPROOF KXF2 رفض' }, [204]);
+    await api('PUT', `/api/material-requests/${extraReq}/reject`, admin, { reason: 'KPROOF KXF2 رفض' }, [204]);
+    await f.waitStatus(order, ORDER.MaterialsRejected, 'MaterialsRejected');
+    await api('PUT', `/api/kitchen/extras/${e.id}/cancel`, km, { reason: 'لم يعد مطلوبًا' }, [204]);
+    const extraLinks = sql1(`select count(*) from kit."ProductionOrderRequests" where "MaterialRequestId"='${extraReq}' and "IsActive"`);
+    log(`kxf2 a: after the cancel the extra request's active links ${extraLinks}; order ${f.status(order)}`);
+    eq(extraLinks, '0', 'H2: the rejected extra request no longer holds the order');
+    const single = await attempt('POST', `/api/production-orders/re-request?materialRequestId=${extraReq}`, km);
+    log(`kxf2 a F4: re-request of the cancelled extra's request → ${single.status} ${single.code}`);
+    eq(single.status, 409, 'F4: a cancelled extra is not re-requested');
+    const rr = await api('POST', `/api/production-orders/re-request?planId=${plan}`, km, undefined);
+    const lines = sql(`select "ProductId"||':'||"RequestedQty" from kit."MaterialRequestLines" where "RequestId"='${rr.materialRequestId}'`).split('\n').filter(Boolean);
+    log(`kxf2 a: plan re-request ${rr.materialRequestNumber}: ${lines.join(', ')}`);
+    eq(lines.join(','), `${rec}:1.000`, 'F4: the recipe product only - nothing for the cancelled extra');
+    await f.issueAndReceive(rr.materialRequestId);
+    await f.waitStatus(order, ORDER.Ready, 'Ready');
+  });
+
+  await s.proof(40, 'kxf2 b (M1): create an over-limit extra (approval path) ∥ Produce on a Ready order, 20 times → never a pending extra on a Produced order; no 40P01 in the API log', async () => {
+    const logPath = process.env.AMS_API_LOG;
+    const deadlocks = () => (logPath ? Number(execSync(`grep -c '40P01' ${logPath} || true`, { encoding: 'utf8' }).trim()) : 0);
+    const before = deadlocks();
+    await f.storeReceipt([[ctx.rice, 25, 100]]);
+    await f.toKitchen([[ctx.rice, 22]]);
+    const tally = { produced: 0, pending: 0, bad: 0 };
+    for (let i = 0; i < 20; i += 1) {
+      const { order } = await readyOrder(`KXF2-b${i}`);
+      // Odd iterations start the create a little late, so Produce wins some races (both orders are exercised).
+      const delay = i % 2 === 0 ? 0 : 20 + 15 * i;
+      const [c, p] = await Promise.all([
+        new Promise((r) => { setTimeout(r, delay); }).then(() => attempt('POST', '/api/kitchen/extras', km, body(order, ctx.ghee, 2))),
+        attempt('PUT', `/api/production-orders/${order}/produce`, km),
+      ]);
+      const produced = f.status(order) === ORDER.Produced;
+      const pendingOnIt = Number(sql1(`select count(*) from kit."ProductionExtras" where "ProductionOrderId"='${order}' and "Status"=${EXTRA.PendingApproval}`));
+      if (produced && pendingOnIt > 0) tally.bad += 1;
+      if (produced) tally.produced += 1; else tally.pending += 1;
+      log(`kxf2 b ${i}: create ${c.status}${c.code ? ` ${c.code}` : ''}, produce ${p.status}${p.code ? ` ${p.code}` : ''} → order ${f.status(order)}, pending extras on it ${pendingOnIt}`);
+    }
+    const after = deadlocks();
+    log(`kxf2 b: ${JSON.stringify(tally)}; 40P01 in the log ${before} → ${after}`);
+    eq(tally.bad, 0, 'never a pending extra on a Produced order');
+    ok(tally.produced > 0 && tally.pending > 0, 'both orders of the race happened');
+    eq(after, before, 'no 40P01');
+  });
+
+  await s.proof(41, 'kxf2 c (M2): a manual Draft order gets an approved extra (1 spice, within the limit) whose request is open → Produce 409 Production.ExtrasOutstanding naming it; the order stays Draft; issued and received → Produce passes', async () => {
+    await f.storeReceipt([[ctx.spice, 2, 40]]);
+    await f.toKitchen([[ctx.rice, 10]]);
+    const meal = await f.meal('KXF2-c', [[ctx.rice, 1]]);
+    const order = await f.manualOrder(meal, 100);
+    const e = await create(km, order, ctx.spice, 1);
+    await approveIfPending(e.id);
+    eq(f.status(order), ORDER.Draft, 'the manual order stays Draft');
+    const number = sql1(`select "Number" from kit."ProductionExtras" where "Id"='${e.id}'`);
+    const p = await attempt('PUT', `/api/production-orders/${order}/produce`, km);
+    log(`kxf2 c: produce → ${p.status} ${p.code} «${p.data?.detail}»`);
+    eq(p.status, 409, 'blocked'); eq(p.code, 'Production.ExtrasOutstanding', 'code'); ok(String(p.data?.detail).includes(number), 'names the KXR_ number');
+    await f.issueAndReceive(extraRow(e.id)[4]);
+    await f.produce(order);
+    eq(f.status(order), ORDER.Produced, 'produced once the extra arrived');
+  });
+
+  await s.proof(42, 'kxf2 d (L2): a user with Kitchen.Kitchens.OperateAll (no KitchenStaff row) cancels an order → its pending and approved extras are cancelled', async () => {
+    const op = await newUser(admin, 'kxf2op', ['Employee']);
+    for (const perm of ['Kitchen.Kitchens.OperateAll', 'Kitchen.Production.View', 'Kitchen.Production.Cancel']) await grantPermission(admin, op, perm);
+    const token = await userToken(admin, op);
+    eq(sql1(`select count(*) from kit."KitchenStaff" where "EmployeeId"='${op.id}'`), '0', 'not kitchen staff');
+    const { order } = await readyOrder('KXF2-d');
+    const approved = await create(km, order, ctx.spice, 1);
+    await approveIfPending(approved.id);
+    const pending = await create(km, order, ctx.ghee, 2);
+    eq(pending.status, 'PendingApproval', 'one pending');
+    const perms = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).permissions ?? [];
+    log(`kxf2 d: token has OperateAll ${perms.includes('Kitchen.Kitchens.OperateAll')}, ViewAll ${perms.includes('Kitchen.Kitchens.ViewAll')} (implied)`);
+    await api('PUT', `/api/production-orders/${order}/cancel`, token, undefined, [204]);
+    log(`kxf2 d: extras ${extraStatus(approved.id)} / ${extraStatus(pending.id)}`);
+    eq(extraStatus(approved.id), EXTRA.Cancelled, 'approved extra cancelled'); eq(extraStatus(pending.id), EXTRA.Cancelled, 'pending extra cancelled');
   });
 
   ctx.fm = fm;

@@ -13,8 +13,9 @@ namespace Kitchen.Infrastructure.Extras;
 /// <list type="bullet">
 /// <item>what the extra's requests hold comes from <see cref="ExtraRequests.OutstandingAsync"/> (KXF-1) - never from
 /// <c>ProductionExtra.MaterialRequestId</c>, which is only "the request raised at approval", kept for display;</item>
-/// <item><see cref="CancelOpenRequestsAsync"/>: the extra's Draft/Submitted requests with nothing issued are cancelled -
-/// their order links superseded FIRST, so the order is not marked MaterialsRejected by a request nobody needs (R2);</item>
+/// <item><see cref="CancelOpenRequestsAsync"/>: the extra's Draft/Submitted requests with nothing issued are cancelled, and
+/// the order links of ALL its requests (Rejected and Cancelled included, KXF-2/H2) superseded FIRST, so the order is not
+/// held in MaterialsRejected by a request nobody needs (R2);</item>
 /// <item><see cref="LowerSideAsync"/> (KXF-1): one side's live requests are lowered to a target (never raised, never below
 /// what was issued - the oldest request keeps its quantity first); a request left fully issued → Closed; one left with
 /// nothing → cancelled like above (R2);</item>
@@ -29,8 +30,13 @@ namespace Kitchen.Infrastructure.Extras;
 internal static class ExtraDocuments
 {
 #pragma warning disable AMS0002 // the caller holds the extra's lock after its kitchen scope gate, or is system-authored - see class doc comment
+    /// <summary>KXF-2 (H2): the extra is going away (cancel, order-cancel cascade) - its Draft/Submitted requests with
+    /// nothing issued are cancelled, and the active order links of EVERY request with its <c>SourceExtraId</c> -
+    /// Rejected and Cancelled ones included - are superseded first, so a rejection nobody will re-request no longer holds
+    /// the order in MaterialsRejected.</summary>
     public static async Task<int> CancelOpenRequestsAsync(KitchenDbContext db, ProductionExtra extra, CancellationToken ct)
     {
+        await SupersedeLinksAsync(db, extra.Id, null, ct);
         List<MaterialRequest> open = await db.MaterialRequests
             .Where(r => r.SourceExtraId == extra.Id && (r.Status == MaterialRequestStatus.Draft || r.Status == MaterialRequestStatus.Submitted))
             .ToListAsync(ct);
@@ -40,6 +46,34 @@ internal static class ExtraDocuments
         }
 
         return open.Count;
+    }
+
+    /// <summary>KXF-2 (H2): after a reduce, a side that needs nothing more no longer waits on its Rejected or Cancelled
+    /// requests - their active order links are superseded (the links stay, inactive, as history). Covered by
+    /// <see cref="CancelOpenRequestsAsync"/>'s pragma: same callers, same extra.</summary>
+    public static async Task SupersedeDeadLinksAsync(KitchenDbContext db, Guid extraId, bool purchaseSide, CancellationToken ct) =>
+        await SupersedeLinksAsync(db, extraId, purchaseSide, ct, deadOnly: true);
+
+    private static async Task SupersedeLinksAsync(KitchenDbContext db, Guid extraId, bool? purchaseSide, CancellationToken ct, bool deadOnly = false)
+    {
+        IQueryable<MaterialRequest> requests = db.MaterialRequests.Where(r => r.SourceExtraId == extraId);
+        if (purchaseSide is { } purchase)
+        {
+            requests = purchase ? requests.Where(r => r.SourcePurchaseOrderId != null) : requests.Where(r => r.SourcePurchaseOrderId == null);
+        }
+
+        if (deadOnly)
+        {
+            requests = requests.Where(r => r.Status == MaterialRequestStatus.Rejected || r.Status == MaterialRequestStatus.Cancelled);
+        }
+
+        List<ProductionOrderRequest> links = await db.ProductionOrderRequests
+            .Where(l => l.IsActive && requests.Any(r => r.Id == l.MaterialRequestId))
+            .ToListAsync(ct);
+        foreach (ProductionOrderRequest link in links)
+        {
+            link.Supersede();
+        }
     }
 #pragma warning restore AMS0002
 

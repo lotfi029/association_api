@@ -4232,3 +4232,15 @@ PROGRESS `## KXF-1` … `## KXF-3`.
   `ToPurchaseQty` without subtracting what the purchase side already holds. What the PO received beyond that is
   `ReceivedSurplusQty` on the detail (F10) - it stays in the store's stock.
 - **Cancel's "already received"** is the purchase-side request history (L5), so a cleared PO pointer can't hide it.
+- **An extra that goes away releases its order (KXF-2, H2):** cancel and the order-cancel cascade supersede the active links
+  of EVERY request with the extra's `SourceExtraId`, Rejected and Cancelled included; a reduce does the same for a side that
+  needs nothing more. A rejection nobody will re-request must never hold an order in MaterialsRejected.
+- **Read the order again after the readiness lock (M1):** extra create reloads the tracked order after
+  `KitchenReadinessLock` and decides `IsOpen` and the R6 plan check on it. Plan close checks pending extras after the lock
+  (L1).
+- **Produce waits for approved extras too (M2, F5):** 409 `Production.ExtrasOutstanding` (the numbers in Args) while an
+  Approved extra - not PurchaseCancelled - has a live request with `RequestedQty > IssuedQty` or its PO is still
+  Draft/Sent/PartiallyReceived (`IPurchaseOrderDirectory`). Checked after the readiness lock, beside `ExtrasPending`; the
+  order status is not changed (a manual Draft order stays Draft).
+- **The order-cancel cascade reads the order's extras unscoped (L2)** - the handler already passed
+  `EnsureKitchenWritableAsync` on the order's kitchen.

@@ -41,6 +41,7 @@ const EMPLOYEE_NAME_AR = {
   'rv6-events': 'أحداث', 'rv6-implied': 'ضمني', 'rv6-suspended': 'موقوف', 'rv6-active': 'نشط', 'rv6-leave': 'إجازة',
   'rv6-nopass': 'بلا كلمة مرور',
   'ld1-custom': 'دور مخصص',
+  kxf2op: 'مشغّل المطابخ',
 };
 
 /** A fresh employee; `departmentId` defaults to any active department. Returns { id, userName, email }. */

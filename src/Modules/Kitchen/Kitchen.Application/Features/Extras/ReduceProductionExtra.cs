@@ -119,6 +119,17 @@ internal sealed class ReduceProductionExtraHandler(
         decimal old = extra.Quantity;
         IReadOnlyList<string> storeTouched = await ExtraDocuments.LowerSideAsync(db, outstanding.Store, store, ct);
         IReadOnlyList<string> purchaseTouched = await ExtraDocuments.LowerSideAsync(db, outstanding.Purchase, purchaseHeld, ct);
+        // KXF-2 (H2): a side that now needs nothing more stops waiting on its Rejected/Cancelled requests.
+        if (store <= outstanding.Store.Committed)
+        {
+            await ExtraDocuments.SupersedeDeadLinksAsync(db, extra.Id, purchaseSide: false, ct);
+        }
+
+        if (purchase <= outstanding.Purchase.Committed)
+        {
+            await ExtraDocuments.SupersedeDeadLinksAsync(db, extra.Id, purchaseSide: true, ct);
+        }
+
         await ExtraDocuments.RemoveOrShrinkLineAsync(db, extra, command.Quantity, "خُفّضت المادة الإضافية", ct);
         string touched = storeTouched.Count + purchaseTouched.Count == 0 ? "" : $" (الطلبات: {string.Join("، ", storeTouched.Concat(purchaseTouched))})";
         extra.Reduce(command.Quantity, extra.FromKitchenQty, store, purchase,

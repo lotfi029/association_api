@@ -31,7 +31,8 @@ internal sealed class ProduceProductionOrderValidator : AbstractValidator<Produc
 /// short, nothing is consumed and no ledger row is written for ANY line - the shortfall names every
 /// product that was short, not just the first.</summary>
 internal sealed class ProduceProductionOrderHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, TimeProvider timeProvider, IUnitCostEstimator estimator)
+    KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, TimeProvider timeProvider, IUnitCostEstimator estimator,
+    IPurchaseOrderDirectory purchaseOrders)
     : ICommandHandler<ProduceProductionOrderCommand>
 {
     public async Task<Result> HandleAsync(ProduceProductionOrderCommand command, CancellationToken ct = default)
@@ -103,6 +104,36 @@ internal sealed class ProduceProductionOrderHandler(
         if (pendingExtras.Count > 0)
         {
             return Result.Failure(ProductionErrors.ExtrasPending(pendingExtras));
+        }
+
+        // KXF-2 (M2, F5): an APPROVED extra whose materials are still on their way blocks Produce too - otherwise a manual
+        // Draft order (no readiness wait) would produce without it. On its way = a live Extra request with something still
+        // to issue, or the extra's purchase order still open (read through Inventory's contract). A PurchaseCancelled extra
+        // does not block (nothing more is coming; the kitchen reduces or cancels it). Read after the readiness lock, beside
+        // the pending check.
+        List<(Guid Id, string Number, Guid? PurchaseOrderId)> approvedExtras = [.. (await db.ProductionExtras
+            .Where(e => e.ProductionOrderId == order.Id && e.Status == ExtraStatus.Approved && e.SourceStatus != ExtraSourceStatus.PurchaseCancelled)
+            .Select(e => new { e.Id, e.Number, e.PurchaseOrderId }).ToListAsync(ct))
+            .Select(e => (e.Id, e.Number, e.PurchaseOrderId))];
+        if (approvedExtras.Count > 0)
+        {
+            Guid[] approvedIds = [.. approvedExtras.Select(e => e.Id)];
+            HashSet<Guid> withOpenRequest = [.. await db.MaterialRequests
+                .Where(r => r.SourceExtraId != null && approvedIds.Contains(r.SourceExtraId.Value)
+                    && (r.Status == MaterialRequestStatus.Draft || r.Status == MaterialRequestStatus.Submitted || r.Status == MaterialRequestStatus.PartiallyIssued)
+                    && db.MaterialRequestLines.Any(l => l.RequestId == r.Id && l.RequestedQty > l.IssuedQty))
+                .Select(r => r.SourceExtraId!.Value).ToListAsync(ct)];
+            Guid[] extraPos = [.. approvedExtras.Where(e => e.PurchaseOrderId != null).Select(e => e.PurchaseOrderId!.Value).Distinct()];
+            HashSet<Guid> openPos = extraPos.Length == 0
+                ? []
+                : [.. (await purchaseOrders.GetAsync(extraPos, ct)).Where(p => p.Status is "Draft" or "Sent" or "PartiallyReceived").Select(p => p.Id)];
+            List<string> outstanding = [.. approvedExtras
+                .Where(e => withOpenRequest.Contains(e.Id) || e.PurchaseOrderId is { } po && openPos.Contains(po))
+                .Select(e => e.Number).Order()];
+            if (outstanding.Count > 0)
+            {
+                return Result.Failure(ProductionErrors.ExtrasOutstanding(outstanding));
+            }
         }
 
         // KX: the extra lines' numbers, so a FEFO shortage names them (review note).
