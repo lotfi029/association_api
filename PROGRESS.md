@@ -13605,3 +13605,79 @@ R4: compare with docs/kx-baseline/r1-pre: 32 byte-identical, 0 different, 0 miss
 - **Note for the next cloud session:** the dev database's admin uses `~/.kx-test-pw` as well, not the `.ams-env`
   `AMS_TEST_PASSWORD`. Running `kx-r1-capture.mjs` with the latter locked `admin` for 30 minutes; I cleared the lockout by SQL
   on dev (`LockoutEnd = null`). Pass `AMS_TEST_PASSWORD="$(cat ~/.kx-test-pw)"` to the dev regression and to R4.
+
+## KXF-5 — needs action resolved by a reduce (W1), one server filter (W2), the requester name (W9) (cloud, kitchen-extras)
+
+Input: `KITCHEN-EXTRAS-WEB-EXEC-PLAN-REVIEW.md` (the KXW-0…5 web exec-plan review), W1, W2, W9. One commit on
+`kitchen-extras`, on top of `6f7c854` (KXF-4).
+
+### What landed
+- **W1:** `ProductionExtra.SourceResolvedAtUtc` (nullable, migration `KXF5ExtraSourceResolved`, no backfill).
+  - `Reduce(..., nowUtc)` sets it while `SourceStatus = PurchaseCancelled` and writes the history row «عولج إلغاء الشراء
+    بالتخفيض».
+  - `MarkPurchaseCancelled` clears it, so a new cancellation needs action again.
+  - `SourceStatus` keeps `PurchaseCancelled` as history.
+- **One predicate:** `Kitchen.Infrastructure/Extras/ExtraNeedsAction` (Approved && PurchaseCancelled && not resolved,
+  narrowed by `ApplyKitchenScope`). It is used by:
+  - the badge's `needsAction`;
+  - the dashboard's `extrasPurchaseCancelled` / `extrasNeedingAction`;
+  - the new list filter.
+
+  It reads no `DbSet` itself (it takes the caller's query), so it needs no AMS0002 pragma; the build is clean.
+- **W2:** `GET /api/kitchen/extras?status=needsAction` (validator updated).
+  - **Decision:** the list's approval scope is org-wide for an approver, but this filter still narrows to the staff
+    kitchens, like the badge. The total therefore equals `badge.needsAction` for every role, and the FinanceManager gets 0
+    on both: acting on it is the kitchen's job (cancel or reduce are `Extras.Cancel`, which the FinanceManager doesn't
+    hold).
+- **W9 and the summary:** `ProductionExtraSummary` appends `RequestedByNameAr` and `SourceResolvedAtUtc`. The name comes
+  from one `IEmployeeDirectory.GetAsync` per page in `ExtraSummaries.BuildAsync`.
+- **Unchanged:**
+  - the extras report's `PurchaseCancelled` column (history, "whatever their own status");
+  - the R1 and dashboard JSON shapes;
+  - no new error code, so no resx change.
+
+### Deviations
+- **Proof kx 31's SQL "purchase cancelled" count gained `and "SourceResolvedAtUtc" is null`.** That is the new definition
+  (W1). Without it, the count still included an extra that kx 47 reduces after its PO cancel.
+- **No backfill.** Each proof database holds 4 extras that were reduced after a PO cancel before KXF-5, all KPROOF rows
+  from earlier proof runs. They stay "needs action" (null resolved), and the proofs compare against the same SQL rule.
+  KX isn't on master or in production, so no real row is affected. (Query: Approved, PurchaseCancelled, resolved null,
+  with a «خُفّضت من…» history note after the latest «أمر الشراء أُلغي…» note → 4 on `ams_modular`, `ams_kx_upgrade` and
+  `ams_kx_fresh`.)
+- **Environment rebuilt** (a fresh container), using the KX-A0 recipe:
+  - `cloud-setup.sh` from a worktree of master `1a642bd`, then users and kproof data on dev;
+  - `ams_kx_upgrade` = `CREATE DATABASE … TEMPLATE ams_modular` (the master-built, seeded dev), instead of its own master
+    boot;
+  - `ams_kx_fresh` from template0, with all migrations at `6f7c854`;
+  - all three migrated at `6f7c854`, kx run as a baseline (49/49 on each), and R1 captured; then KXF-5 migrated and run.
+  - `~/.kx-test-pw` doesn't exist in this container: `AMS_TEST_PASSWORD` has a digit and was used for every seed.
+
+### Proofs (`kx` 49-52; quoted from `ams_kx_fresh`, the same on `ams_kx_upgrade` and dev)
+```
+kxf5 49: before {"badge":5,"dashboard":5,"list":5}; after PO cancel {"badge":6,"dashboard":6,"list":6}; SQL 6
+kxf5 49: after reduce {"badge":5,"dashboard":5,"list":5}; SQL 5; row 1 | true; summary sourceStatus PurchaseCancelled, sourceResolvedAtUtc 2026-10-15T07:37:11.234355Z; last history «عولج إلغاء الشراء بالتخفيض»
+kxf5 50: {"KitchenManager":"badge 6 / list 6 / dashboard 6","Cook":"badge 6 / list 6 / dashboard 6","FinanceManager":"badge 0 / list 0 / dashboard (no Dashboard.View)","Admin":"badge 6 / list 6 / dashboard 6"}
+kxf5 51: 50 rows, 2 requesters: KPROOF مدير المطبخ / مدير النظام
+kxf5 51: commands per list call (auth baseline included) - pageSize 1: 16, pageSize 50: 16
+kxf5 52: unknown → 400 {"Status":["الحالة غير صحيحة."]}
+| kx | 53 | 53 | 0 |   <- ams_kx_fresh AND ams_kx_upgrade (kx-both.sh --tag kxf5b) AND ams_modular
+```
+R4 (R1 JSON + 7 CSV sections of every Produced order, captured at `6f7c854` and again after KXF-5):
+```
+compare with /tmp/claude-0/r4/pre-ams_modular: 128 byte-identical, 0 different, 0 missing
+compare with /tmp/claude-0/r4/pre-ams_kx_upgrade: 128 byte-identical, 0 different, 0 missing
+compare with /tmp/claude-0/r4/pre-ams_kx_fresh: 144 byte-identical, 0 different, 0 missing
+```
+Migration `20261015071921_KXF5ExtraSourceResolved` is in `__EFMigrationsHistory` on all three databases, and
+`kit.ProductionExtras.SourceResolvedAtUtc` is `timestamp with time zone`.
+Dev regression (`ams_modular`, kw ks2 se2 se3 fix1 fix2 fix4 fix5 fix6 csv1 rv4 kx):
+```
+| kw | 13 | 13 | 0 |  | ks2 | 6 | 6 | 0 |  | se2 | 5 | 5 | 0 |  | se3 | 4 | 4 | 0 |  | fix1 | 9 | 9 | 0 |  | fix2 | 5 | 5 | 0 |
+| fix4 | 5 | 5 | 0 |  | fix5 | 7 | 7 | 0 |  | fix6 | 8 | 8 | 0 |  | csv1 | 8 | 8 | 0 |  | rv4 | 11 | 11 | 0 |  | kx | 53 | 53 | 0 |
+| **total** | **134** | **134** | **0** |
+```
+Checks:
+- build `-warnaserror`: 0 warnings, 0 errors;
+- `format-check.sh`: exit 0;
+- `check-resx`: Kitchen 111 codes, 0 missing (Finance 159, 0 missing);
+- `check-readiness-lock`: 21 handlers lock first, 8 extra-lock files, 6 finance lock-order checks pass.

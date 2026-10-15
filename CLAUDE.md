@@ -4277,3 +4277,20 @@ PROGRESS `## KXF-1` … `## KXF-3`.
   strict index fails «duplicated», the new Down → Up both succeed). Its `Up` is byte-identical. `KXExtraRequestPointer` is
   untouched. **`KXFExtrasFollowUp`** adds `FK_ProductionExtras_Kitchens_KitchenId` (Restrict, with an orphan guard); its
   `Down` drops only that FK.
+- **"Needs action" has one definition, and a reduce resolves it (KXF-5, web exec review W1/W2).**
+  `Kitchen.Infrastructure/Extras/ExtraNeedsAction` = Approved && `SourceStatus = PurchaseCancelled` &&
+  `SourceResolvedAtUtc IS NULL`, narrowed by the staff kitchen scope (`ApplyKitchenScope`).
+  - Its callers: `badge.needsAction`, the dashboard's `extrasPurchaseCancelled` / `extrasNeedingAction`, and the list's
+    `status=needsAction`.
+  - The list's approval scope is org-wide for an approver, but this filter still narrows to the staff kitchens. So its
+    total equals the badge for every caller, and the FinanceManager gets 0 on both: acting on it is the kitchen's job.
+  - Never re-spell the predicate elsewhere.
+  - `ProductionExtra.Reduce` sets `SourceResolvedAtUtc` while `SourceStatus = PurchaseCancelled`, which is safe because
+    nothing more can arrive (F6), and writes the history row «عولج إلغاء الشراء بالتخفيض». A new purchase cancellation
+    clears it.
+  - `SourceStatus` keeps saying `PurchaseCancelled` (history).
+  - The extras report's `PurchaseCancelled` column is history too ("whatever their own status") and is unchanged.
+  - Migration `KXF5ExtraSourceResolved` (a nullable column, no backfill).
+- **`ProductionExtraSummary` appends `RequestedByNameAr` and `SourceResolvedAtUtc` (KXF-5, W9).** The requester name
+  comes from one `IEmployeeDirectory` read per page in `ExtraSummaries.BuildAsync`, a fixed command count whatever the
+  page size (kx 51). The extras roles hold no employee lookup of their own.

@@ -8,7 +8,8 @@
 import { execSync } from 'node:child_process';
 import { api, dayOffset, DB, eq, fail, log, ok, ORDER, request, roleUser, sql, sql1, suite, today, userToken, waitFor } from './lib.mjs';
 import { attempt, newUser } from './rvlib.mjs';
-import { grantPermission } from './finlib.mjs';
+import { apiLogCount, grantPermission } from './finlib.mjs';
+import { API_URL } from '../../lib/ams-client.mjs';
 
 const EXTRA = { PendingApproval: 1, Approved: 2, Rejected: 3, Cancelled: 4 };
 const REQ = { Draft: 1, Submitted: 2, PartiallyIssued: 3, Issued: 4, Rejected: 5, Cancelled: 6, Closed: 7 };
@@ -544,7 +545,7 @@ export default async function kx(f) {
     const pending = await create(km, ctx.repeatOrder, ctx.ghee, 2); // 520 > 300 → pending
     eq(extraStatus(pending.id), EXTRA.PendingApproval, 'pending');
     const d = await api('GET', `/api/kitchen-dashboard?kitchenId=${f.ids.kitchen}`, km);
-    const [p, pc] = sql1(`select count(*) filter (where "Status"=1), count(*) filter (where "Status"=2 and "SourceStatus"=1) from kit."ProductionExtras" where "KitchenId"='${f.ids.kitchen}'`).split(' | ');
+    const [p, pc] = sql1(`select count(*) filter (where "Status"=1), count(*) filter (where "Status"=2 and "SourceStatus"=1 and "SourceResolvedAtUtc" is null) from kit."ProductionExtras" where "KitchenId"='${f.ids.kitchen}'`).split(' | ');
     log(`kx 31 dashboard: pending ${d.extrasPendingApproval}, purchase cancelled ${d.extrasPurchaseCancelled}, needs action ${d.extrasNeedingAction.map((x) => `${x.number}/${x.productionOrderNumber}`).join(',')}; SQL ${p} / ${pc}`);
     eq(d.extrasPendingApproval, Number(p), 'pending'); eq(d.extrasPurchaseCancelled, Number(pc), 'purchase cancelled');
     eq(d.extrasNeedingAction.length, Math.min(Number(pc), 20), 'needs-action list');
@@ -1001,6 +1002,106 @@ export default async function kx(f) {
     eq(recipe.list, 'id,number,kitchenId,neededBy,status', 'recipe summary keys');
     eq(recipe.detail, 'id,number,kitchenId,neededBy,status,rejectReason,sourcePlanId,lines', 'recipe detail keys');
     eq(recipe.inventory, 'id,number,kitchenId,neededBy,status,lines', 'recipe Inventory keys');
+  });
+
+  // ---------------- KXF-5: needs action is resolved by a reduce (W1), one server filter (W2), the requester name (W9) ----------------
+  /** The list's total (`X-Total-Count`) and rows for one query - `request` drops the headers. */
+  const listWithTotal = async (token, query) => {
+    const res = await fetch(`${API_URL}/api/kitchen/extras?${query}`, { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } });
+    if (res.status !== 200) fail(`GET /api/kitchen/extras?${query} -> ${res.status}`);
+    return { total: Number(res.headers.get('x-total-count')), rows: await res.json() };
+  };
+  /** The four needs-action reads of one caller: badge, dashboard count, dashboard list, list total (page 0). */
+  const needsActionReads = async (token) => {
+    const badge = await api('GET', '/api/kitchen/extras/badge', token);
+    // The dashboard needs Kitchen.Dashboard.View (the FinanceManager has none): null there, never a 403 asserted away.
+    const dashRes = await request('GET', '/api/kitchen-dashboard', { token });
+    const dash = dashRes.status === 200 ? dashRes.data : null;
+    const list = await listWithTotal(token, 'status=needsAction&page=0&pageSize=500');
+    return { badge: badge.needsAction, dashboard: dash?.extrasPurchaseCancelled ?? null, dashboardIds: (dash?.extrasNeedingAction ?? []).map((a) => a.id), list: list.total, listIds: list.rows.map((r) => r.id) };
+  };
+  /** SQL: approved, purchase cancelled, not resolved, in the kitchens the KitchenManager staffs. */
+  const kmEmployee = f.users.km.id;
+  const sqlNeedsAction = () => Number(sql1(`select count(*) from kit."ProductionExtras" e where e."Status"=2 and e."SourceStatus"=1 and e."SourceResolvedAtUtc" is null
+    and e."KitchenId" in (select "KitchenId" from kit."KitchenStaff" where "EmployeeId"='${kmEmployee}')`));
+
+  await s.proof(49, 'kxf5 W1/W2: store 2 + purchase 3, approved; the PO cancelled → the extra needs action on the badge, the dashboard and ?status=needsAction (all = SQL); reduce to 2 → it leaves all three, SourceResolvedAtUtc set, SourceStatus still PurchaseCancelled, a history row says so', async () => {
+    const p = await f.product('هيل KXF5');
+    await f.storeReceipt([[p, 2, 30]]);
+    const { order } = await readyOrder('KXF5-W1');
+    const e = await create(km, order, p, 5);
+    await approveIfPending(e.id);
+    eq(qty(e.id), '5.000 | 0.000 | 2.000 | 3.000', 'store 2 + purchase 3');
+    const before = await needsActionReads(km);
+    await cancelPo(e.id, extraPo(e.id));
+    const after = await needsActionReads(km);
+    const want = sqlNeedsAction();
+    log(`kxf5 49: before ${JSON.stringify({ ...before, dashboardIds: undefined, listIds: undefined })}; after PO cancel ${JSON.stringify({ ...after, dashboardIds: undefined, listIds: undefined })}; SQL ${want}`);
+    eq(after.badge, before.badge + 1, 'badge +1'); eq(after.badge, want, 'badge = SQL');
+    eq(after.dashboard, want, 'dashboard extrasPurchaseCancelled = SQL'); eq(after.list, want, 'list total = SQL');
+    ok(after.listIds.includes(e.id), 'in the needsAction list'); ok(after.dashboardIds.includes(e.id), 'in extrasNeedingAction');
+    await api('PUT', `/api/kitchen/extras/${e.id}/reduce`, km, { quantity: 2, note: 'أُلغي الشراء؛ نكتفي بالمخزن' }, [204]);
+    const resolved = await needsActionReads(km);
+    const d = await detailOf(e.id);
+    const row = sql1(`select coalesce("SourceStatus"::text,'')||' | '||("SourceResolvedAtUtc" is not null) from kit."ProductionExtras" where "Id"='${e.id}'`);
+    const lastNote = d.history.at(-1)?.note;
+    log(`kxf5 49: after reduce ${JSON.stringify({ ...resolved, dashboardIds: undefined, listIds: undefined })}; SQL ${sqlNeedsAction()}; row ${row}; summary sourceStatus ${d.extra.sourceStatus}, sourceResolvedAtUtc ${d.extra.sourceResolvedAtUtc}; last history «${lastNote}»`);
+    eq(resolved.badge, before.badge, 'badge back'); eq(resolved.badge, sqlNeedsAction(), 'badge = SQL');
+    eq(resolved.dashboard, resolved.badge, 'dashboard = badge'); eq(resolved.list, resolved.badge, 'list = badge');
+    ok(!resolved.listIds.includes(e.id) && !resolved.dashboardIds.includes(e.id), 'gone from the list and the dashboard');
+    eq(row, '1 | true', 'PurchaseCancelled kept, resolved set');
+    eq(d.extra.sourceStatus, 'PurchaseCancelled', 'summary keeps the history'); ok(d.extra.sourceResolvedAtUtc, 'summary carries sourceResolvedAtUtc');
+    eq(lastNote, 'عولج إلغاء الشراء بالتخفيض', 'the resolved history row');
+    ctx.kxf5Resolved = e.id;
+  });
+
+  await s.proof(50, 'kxf5 W2: for every role the list\'s needsAction total = badge.needsAction (an unresolved extra exists: PO cancelled, not reduced); the FinanceManager - org-wide approver, no staff row - sees 0 on both', async () => {
+    const p = await f.product('كمون KXF5');
+    const { order } = await readyOrder('KXF5-W2');
+    const e = await create(km, order, p, 3);
+    await approveIfPending(e.id);
+    await cancelPo(e.id, extraPo(e.id));
+    const roles = { KitchenManager: km, Cook: cook, FinanceManager: fm, Admin: admin };
+    const seen = {};
+    for (const [role, token] of Object.entries(roles)) {
+      const r = await needsActionReads(token);
+      seen[role] = `badge ${r.badge} / list ${r.list} / dashboard ${r.dashboard ?? '(no Dashboard.View)'}`;
+      eq(r.list, r.badge, `${role}: list = badge`);
+      if (r.dashboard !== null) eq(r.dashboard, r.badge, `${role}: dashboard = badge`);
+    }
+    log(`kxf5 50: ${JSON.stringify(seen)}`);
+    ok((await needsActionReads(km)).badge >= 1, 'the KitchenManager has one to act on');
+    eq((await needsActionReads(fm)).badge, 0, 'the FinanceManager acts on none');
+    await api('PUT', `/api/kitchen/extras/${e.id}/cancel`, km, { reason: 'تنظيف KXF-5' }, [204]);
+  });
+
+  await s.proof(51, 'kxf5 W9: GET /api/kitchen/extras as the FinanceManager - every row\'s requestedByNameAr = the HR name of requestedByEmployeeId; the command count does not grow with the page size', async () => {
+    const page = await listWithTotal(fm, 'status=all&page=0&pageSize=50');
+    const ids = [...new Set(page.rows.map((r) => r.requestedByEmployeeId))];
+    const hr = Object.fromEntries(sql(`select "Id", "FirstNameAr"||' '||"LastNameAr" from hr."AspNetUsers" where "Id" in (${ids.map((i) => `'${i}'`).join(',')})`)
+      .split('\n').map((l) => l.split(' | ')));
+    log(`kxf5 51: ${page.rows.length} rows, ${ids.length} requesters: ${ids.map((i) => hr[i]).join(' / ')}`);
+    ok(page.rows.length >= 2, 'rows to check');
+    for (const r of page.rows) eq(r.requestedByNameAr, hr[r.requestedByEmployeeId], `${r.number}: requester name`);
+    const counts = {};
+    for (const size of [1, 50]) {
+      const runs = [];
+      for (let i = 0; i < 3; i += 1) {
+        const before = apiLogCount('Executed DbCommand');
+        await listWithTotal(fm, `status=all&page=0&pageSize=${size}`);
+        runs.push(apiLogCount('Executed DbCommand') - before);
+      }
+      counts[size] = Math.min(...runs);
+    }
+    log(`kxf5 51: commands per list call (auth baseline included) - pageSize 1: ${counts[1]}, pageSize 50: ${counts[50]}`);
+    eq(counts[50], counts[1], 'no N+1');
+  });
+
+  await s.proof(52, 'kxf5 W2: status=needsAction → 200; an unknown status → 400', async () => {
+    eq((await attempt('GET', '/api/kitchen/extras?status=needsAction', km)).status, 200, 'needsAction accepted');
+    const bad = await attempt('GET', '/api/kitchen/extras?status=needsActionX', km);
+    log(`kxf5 52: unknown → ${bad.status} ${JSON.stringify(bad.data?.errors ?? bad.data?.detail)}`);
+    eq(bad.status, 400, 'unknown refused');
   });
 
   ctx.fm = fm;

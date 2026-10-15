@@ -1038,6 +1038,9 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("SeasonId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("SourceResolvedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<byte?>("SourceStatus")
                         .HasColumnType("smallint");
 

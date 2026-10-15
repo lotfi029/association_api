@@ -81,7 +81,8 @@ internal sealed class GetKitchenDashboardHandler(KitchenDbContext db, IKitchenCo
         }
 
         int extrasPending = await extras.CountAsync(e => e.Status == ExtraStatus.PendingApproval, ct);
-        IQueryable<Domain.Production.ProductionExtra> purchaseCancelled = extras.Where(e => e.Status == ExtraStatus.Approved && e.SourceStatus == ExtraSourceStatus.PurchaseCancelled);
+        // KXF-5 (W1): the badge's needs-action definition (a reduce resolves it); `extras` is already kitchen-scoped.
+        IQueryable<Domain.Production.ProductionExtra> purchaseCancelled = Kitchen.Infrastructure.Extras.ExtraNeedsAction.Apply(extras, kitchenContext);
         int extrasPurchaseCancelled = await purchaseCancelled.CountAsync(ct);
         var action = await purchaseCancelled.OrderBy(e => e.RequestedAtUtc).ThenBy(e => e.Id).Take(20)
             .Select(e => new { e.Id, e.Number, e.ProductionOrderId })

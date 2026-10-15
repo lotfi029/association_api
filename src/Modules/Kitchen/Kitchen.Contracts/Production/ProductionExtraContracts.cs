@@ -47,7 +47,7 @@ public sealed record CancelProductionExtraRequest(string? Reason);
 public sealed record ReduceProductionExtraRequest(decimal Quantity, string? Note);
 
 /// <summary>KX (plan §3.7): the list. <see cref="Status"/> filters one status, or "open" (PendingApproval + Approved, the
-/// default), or "all". An approver (<c>Kitchen.Extras.Approve</c>) sees every kitchen (C1).</summary>
+/// default), or "all", or "needsAction" (KXF-5: approved, purchase cancelled, not resolved - the badge's count). An approver (<c>Kitchen.Extras.Approve</c>) sees every kitchen (C1).</summary>
 public sealed record GetProductionExtrasQuery(
     string? Status, Guid? KitchenId, Guid? PlanId, Guid? ProductionOrderId, Guid? MealId, DateOnly? From, DateOnly? To,
     int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<ProductionExtraSummary>>;
@@ -57,7 +57,7 @@ public sealed record ProductionExtraSummary(
     Guid MealId, string MealNameAr, Guid ProductId, string ProductNameAr, string? UnitNameAr, string Kind, decimal Quantity,
     string ReasonCategory, string ReasonText, string Charge, decimal FromKitchenQty, decimal FromStoreQty, decimal ToPurchaseQty,
     decimal? EstimatedValue, bool ApprovalRequired, string Status, string? SourceStatus, Guid RequestedByEmployeeId,
-    DateTime RequestedAtUtc, bool CanApprove);
+    DateTime RequestedAtUtc, bool CanApprove, string? RequestedByNameAr = null, DateTime? SourceResolvedAtUtc = null);
 
 public sealed record GetProductionExtraQuery(Guid Id) : IQuery<ProductionExtraDetail>;
 

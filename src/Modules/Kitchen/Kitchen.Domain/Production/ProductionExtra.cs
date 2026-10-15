@@ -80,6 +80,11 @@ internal sealed class ProductionExtra : Entity, IAuditable, ISeasonStamped
 
     public ExtraSourceStatus? SourceStatus { get; private set; }
 
+    /// <summary>KXF-5 (W1): when the kitchen dealt with a <see cref="ExtraSourceStatus.PurchaseCancelled"/> by reducing the
+    /// extra - set by <see cref="Reduce"/>, cleared by a new purchase cancellation. <see cref="SourceStatus"/> keeps saying
+    /// what happened (history); this says it needs nothing more. Null = not resolved (or nothing to resolve).</summary>
+    public DateTime? SourceResolvedAtUtc { get; private set; }
+
     public bool IsOpen => Status is ExtraStatus.PendingApproval or ExtraStatus.Approved;
 
     public bool ChargeToOverhead => Charge == ExtraCharge.KitchenOverhead;
@@ -226,6 +231,7 @@ internal sealed class ProductionExtra : Entity, IAuditable, ISeasonStamped
     {
         PurchaseOrderId = null;
         SourceStatus = ExtraSourceStatus.PurchaseCancelled;
+        SourceResolvedAtUtc = null;
         Note(note, bySystem: true);
     }
 
@@ -250,8 +256,9 @@ internal sealed class ProductionExtra : Entity, IAuditable, ISeasonStamped
     }
 
     /// <summary>C5/R2: the kitchen lowers an approved extra. The caller has checked the minimum (issued + kitchen
-    /// part) and adjusted the line and the request.</summary>
-    public void Reduce(decimal quantity, decimal fromKitchen, decimal fromStore, decimal toPurchase, string note)
+    /// part) and adjusted the line and the request. KXF-5 (W1): after a purchase cancellation nothing more can arrive (F6),
+    /// so a reduce is the kitchen's answer to it - <see cref="SourceResolvedAtUtc"/> is set and a history row says so.</summary>
+    public void Reduce(decimal quantity, decimal fromKitchen, decimal fromStore, decimal toPurchase, string note, DateTime nowUtc)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(quantity);
         if (fromKitchen + fromStore + toPurchase != quantity || fromKitchen < 0 || fromStore < 0 || toPurchase < 0)
@@ -269,6 +276,11 @@ internal sealed class ProductionExtra : Entity, IAuditable, ISeasonStamped
         }
 
         Note(note, bySystem: false);
+        if (SourceStatus == ExtraSourceStatus.PurchaseCancelled && SourceResolvedAtUtc is null)
+        {
+            SourceResolvedAtUtc = nowUtc;
+            Note("عولج إلغاء الشراء بالتخفيض", bySystem: false);
+        }
     }
 
     /// <summary>A same-status history row (a quantity or source change after approval).</summary>

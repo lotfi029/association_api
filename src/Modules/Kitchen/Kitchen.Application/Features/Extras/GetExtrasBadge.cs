@@ -5,6 +5,7 @@ using Kitchen.Contracts.Reports;
 using Kitchen.Domain.Enums;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Extras;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -24,8 +25,8 @@ internal sealed class GetExtrasBadgeHandler(KitchenDbContext db, IKitchenContext
             ? await db.ProductionExtras.AsNoTracking().ApplyKitchenApprovalScope(kitchenContext, currentUser)
                 .CountAsync(e => e.Status == ExtraStatus.PendingApproval && e.RequestedByEmployeeId != me, ct)
             : 0;
-        int needsAction = await db.ProductionExtras.AsNoTracking().ApplyKitchenScope(kitchenContext)
-            .CountAsync(e => e.Status == ExtraStatus.Approved && e.SourceStatus == ExtraSourceStatus.PurchaseCancelled, ct);
+        // KXF-5 (W1): one definition - approved, purchase cancelled, not resolved by a reduce; kitchen-scoped.
+        int needsAction = await ExtraNeedsAction.Apply(db.ProductionExtras.AsNoTracking(), kitchenContext).CountAsync(ct);
         return Result.Success(new ExtrasBadge(pending, needsAction));
     }
 }

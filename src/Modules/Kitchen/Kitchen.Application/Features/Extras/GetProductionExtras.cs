@@ -26,7 +26,7 @@ internal sealed class GetProductionExtrasValidator : AbstractValidator<GetProduc
 {
     public GetProductionExtrasValidator()
     {
-        RuleFor(q => q.Status).Must(s => s is null or "open" or "all" || EnumInput.TryParseDefined<ExtraStatus>(s, out _))
+        RuleFor(q => q.Status).Must(s => s is null or "open" or "all" or "needsAction" || EnumInput.TryParseDefined<ExtraStatus>(s, out _))
             .WithMessage("الحالة غير صحيحة.");
         RuleFor(q => q).Must(q => q.From is null || q.To is null || q.From <= q.To).WithMessage("تاريخ البداية بعد تاريخ النهاية.");
         this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
@@ -34,9 +34,11 @@ internal sealed class GetProductionExtrasValidator : AbstractValidator<GetProduc
 }
 
 /// <summary>KX (plan §3.7): the extras list - an approver sees every kitchen (C1), everyone else their kitchens. Ordered
-/// newest first, ending on the id (a unique key, RV6).</summary>
+/// newest first, ending on the id (a unique key, RV6). KXF-5 (W2): <c>status=needsAction</c> is the badge's own definition
+/// (<see cref="ExtraNeedsAction"/>, staff kitchen scope on top of the approval scope), so its total equals
+/// <c>badge.needsAction</c> for every caller.</summary>
 internal sealed class GetProductionExtrasHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, IProductDirectory products)
+    KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, IProductDirectory products, IEmployeeDirectory employees)
     : IQueryHandler<GetProductionExtrasQuery, IReadOnlyList<ProductionExtraSummary>>
 {
     public async Task<Result<IReadOnlyList<ProductionExtraSummary>>> HandleAsync(GetProductionExtrasQuery query, CancellationToken ct = default)
@@ -46,6 +48,7 @@ internal sealed class GetProductionExtrasHandler(
         {
             null or "open" => extras.Where(e => e.Status == ExtraStatus.PendingApproval || e.Status == ExtraStatus.Approved),
             "all" => extras,
+            "needsAction" => ExtraNeedsAction.Apply(extras, kitchenContext),
             _ => EnumInput.TryParseDefined(query.Status, out ExtraStatus status) ? extras.Where(e => e.Status == status) : extras,
         };
         if (query.KitchenId is { } kitchenId)
@@ -82,7 +85,7 @@ internal sealed class GetProductionExtrasHandler(
 
         PagedList<ProductionExtra> page = await extras.OrderByDescending(e => e.RequestedAtUtc).ThenBy(e => e.Id)
             .ToPagedListAsync(query.Page, query.PageSize, ct);
-        IReadOnlyList<ProductionExtraSummary> rows = await ExtraSummaries.BuildAsync(db, products, currentUser, page, ct);
+        IReadOnlyList<ProductionExtraSummary> rows = await ExtraSummaries.BuildAsync(db, products, employees, currentUser, page, ct);
         return Result.Success<IReadOnlyList<ProductionExtraSummary>>(new PagedList<ProductionExtraSummary>([.. rows], page.TotalCount));
     }
 }
@@ -97,11 +100,14 @@ internal static class ExtraMoney
         currentUser.HasPermission(KitchenPermissions.Costing.View) || KitchenApprovalScope.IsApprover(currentUser);
 }
 
-/// <summary>KX: the summary rows, names resolved in a fixed number of queries whatever the page size (no N+1).</summary>
+/// <summary>KX: the summary rows, names resolved in a fixed number of queries whatever the page size (no N+1). KXF-5 (W9):
+/// the requester's name too, one directory read for the page's distinct requesters - the extras' readers (the approver
+/// included) hold no employee lookup of their own.</summary>
 internal static class ExtraSummaries
 {
     public static async Task<IReadOnlyList<ProductionExtraSummary>> BuildAsync(
-        KitchenDbContext db, IProductDirectory products, ICurrentUser currentUser, IReadOnlyList<ProductionExtra> extras, CancellationToken ct)
+        KitchenDbContext db, IProductDirectory products, IEmployeeDirectory employees, ICurrentUser currentUser,
+        IReadOnlyList<ProductionExtra> extras, CancellationToken ct)
     {
         if (extras.Count == 0)
         {
@@ -115,6 +121,8 @@ internal static class ExtraSummaries
         Dictionary<Guid, string> meals = await db.Meals.Where(m => mealIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.NameAr, ct);
         Dictionary<Guid, string> orderNumbers = await ProductionOrderNumbers.GetAsync(db, orderIds, ct);
         var productRefs = (await products.GetAsync([.. extras.Select(e => e.ProductId).Distinct()], ct)).ToDictionary(p => p.Id);
+        var requesters = (await employees.GetAsync([.. extras.Select(e => e.RequestedByEmployeeId).Distinct()], ct))
+            .ToDictionary(e => e.Id, e => e.FullNameAr);
         bool approver = KitchenApprovalScope.IsApprover(currentUser);
         bool money = ExtraMoney.Visible(currentUser);
         Guid? me = Guid.TryParse(currentUser.UserId, out Guid id) ? id : null;
@@ -128,7 +136,8 @@ internal static class ExtraSummaries
                 e.Kind.ToString(), e.Quantity, e.ReasonCategory.ToString(), e.ReasonText, e.Charge.ToString(),
                 e.FromKitchenQty, e.FromStoreQty, e.ToPurchaseQty, money ? e.EstimatedValue : null, e.ApprovalRequired, e.Status.ToString(),
                 e.SourceStatus?.ToString(), e.RequestedByEmployeeId, e.RequestedAtUtc,
-                approver && e.Status == ExtraStatus.PendingApproval && e.RequestedByEmployeeId != me)),
+                approver && e.Status == ExtraStatus.PendingApproval && e.RequestedByEmployeeId != me,
+                requesters.GetValueOrDefault(e.RequestedByEmployeeId), e.SourceResolvedAtUtc)),
         ];
     }
 }
@@ -158,7 +167,7 @@ internal sealed class GetProductionExtraHandler(
             return Result.Failure<ProductionExtraDetail>(ExtraErrors.NotFound);
         }
 
-        ProductionExtraSummary summary = (await ExtraSummaries.BuildAsync(db, products, currentUser, [extra], ct))[0];
+        ProductionExtraSummary summary = (await ExtraSummaries.BuildAsync(db, products, employees, currentUser, [extra], ct))[0];
         List<ProductionExtraStatusHistory> history = await db.ProductionExtraStatusHistory.Where(h => h.ExtraId == extra.Id).OrderBy(h => h.AtUtc).ThenBy(h => h.Id).ToListAsync(ct);
 
         // KXF-1: what the extra's requests hold comes from the requests (any status for issued, F3); MaterialRequestId is
