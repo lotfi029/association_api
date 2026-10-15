@@ -20,6 +20,13 @@ internal static class LoanFundAccountSeeder
 {
     public const string AccountNameAr = "خزينة القرض الحسن";
 
+    /// <summary>KXF-6 (P4): the seeded account's note - Arabic only (the decision is D-LD-1; its id stays here, never in the
+    /// stored text the web shows). Idempotency never reads it: the skip test is "the loan fund has any account".</summary>
+    public const string SeededNoteAr = "أُنشئ تلقائيًا مرة واحدة لأن صندوق القرض الحسن لم يكن له حساب.";
+
+    /// <summary>The English note written before KXF-6; the <c>KXF6LoanAccountNoteAr</c> migration corrects stored rows.</summary>
+    public const string LegacyNoteEn = "D-LD-1: seeded once because the loan fund had no account.";
+
 #pragma warning disable AMS0002 // system-authored startup seed of the loan fund's first account - see class doc comment
     public static async Task SeedAsync(FinanceDbContext db, TimeProvider timeProvider, ILogger logger, CancellationToken ct)
     {
@@ -40,7 +47,7 @@ internal static class LoanFundAccountSeeder
         string number = await DocumentNumbering.NextAsync(db, "fac", "FAC", ct);
         var account = FinancialAccount.Create(
             number, AccountNameAr, AccountType.Cash, loanFundId, null, null, null, null, null, 0m,
-            OrganizationCalendar.Today(timeProvider), "D-LD-1: seeded once because the loan fund had no account.");
+            OrganizationCalendar.Today(timeProvider), SeededNoteAr);
         db.FinancialAccounts.Add(account);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
