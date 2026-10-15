@@ -64,14 +64,16 @@ public sealed record GetProductionExtraQuery(Guid Id) : IQuery<ProductionExtraDe
 public sealed record ProductionExtraHistoryItem(string? FromStatus, string ToStatus, DateTime AtUtc, Guid? EmployeeId, string? EmployeeNameAr, string? Note);
 
 /// <summary>The extra with its links and how far it got: issued on its requests, received on its PO, consumed at produce.
-/// <see cref="ReduceMinimum"/> = issued + the kitchen part (R2) - the smallest quantity <c>reduce</c> accepts.</summary>
+/// <see cref="ReduceMinimum"/> = issued + the kitchen part (R2) - the smallest quantity <c>reduce</c> accepts.
+/// <see cref="ReceivedSurplusQty"/> (KXF-1/F10) = what the purchase order received beyond what the extra's purchase-side
+/// requests hold (after a reduce, or a receipt after the order closed) - it stays in the store's stock; 0 when nothing.</summary>
 public sealed record ProductionExtraDetail(
     ProductionExtraSummary Extra, decimal? EstimatedUnitValue, Guid? DecidedByEmployeeId, string? DecidedByNameAr,
     DateTime? DecidedAtUtc, string? DecisionNote, string? RequestedByNameAr,
     Guid? MaterialRequestId, string? MaterialRequestNumber, string? MaterialRequestStatus,
     Guid? PurchaseOrderId, string? PurchaseOrderNumber, string? PurchaseOrderStatus, Guid? ProductionOrderLineId,
     decimal IssuedQty, decimal ReceivedQty, decimal ConsumedQty, decimal ReduceMinimum,
-    IReadOnlyList<ProductionExtraHistoryItem> History);
+    IReadOnlyList<ProductionExtraHistoryItem> History, decimal ReceivedSurplusQty);
 
 /// <summary>KX (FR-017.2a): the "meals of the current production" - the open orders of a plan (or the one order).</summary>
 public sealed record GetProductionMealsQuery(Guid? PlanId, Guid? ProductionOrderId) : IQuery<IReadOnlyList<ProductionMealItem>>;

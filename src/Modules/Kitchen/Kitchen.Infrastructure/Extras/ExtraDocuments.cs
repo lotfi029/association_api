@@ -1,4 +1,5 @@
 using System.Globalization;
+using Inventory.Contracts;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Production;
 using Kitchen.Domain.Requests;
@@ -10,12 +11,13 @@ namespace Kitchen.Infrastructure.Extras;
 /// KX: the documents an approved extra owns, kept in step with it - one place for the C9 conditions and the R2/R3
 /// adjustments, shared by cancel, reduce, the order-cancel cascade and the PO inbox handlers:
 /// <list type="bullet">
-/// <item><see cref="IssuedAsync"/>: what was issued on ANY of the extra's requests (its store request and the requests
-/// raised when its purchase arrived);</item>
+/// <item>what the extra's requests hold comes from <see cref="ExtraRequests.OutstandingAsync"/> (KXF-1) - never from
+/// <c>ProductionExtra.MaterialRequestId</c>, which is only "the request raised at approval", kept for display;</item>
 /// <item><see cref="CancelOpenRequestsAsync"/>: the extra's Draft/Submitted requests with nothing issued are cancelled -
 /// their order links superseded FIRST, so the order is not marked MaterialsRejected by a request nobody needs (R2);</item>
-/// <item><see cref="LowerStoreRequestAsync"/>: the store request asks for <c>max(issued, new store part)</c>; fully issued →
-/// Closed; nothing left and nothing issued → cancelled like above (R2);</item>
+/// <item><see cref="LowerSideAsync"/> (KXF-1): one side's live requests are lowered to a target (never raised, never below
+/// what was issued - the oldest request keeps its quantity first); a request left fully issued → Closed; one left with
+/// nothing → cancelled like above (R2);</item>
 /// <item><see cref="RemoveOrShrinkLineAsync"/>: the order line follows the extra (R3: planned down, actual = min); a line
 /// that would reach 0 is DELETED (C9 - a 0 line fails Produce), after the extra's history row records its last quantities.
 /// A recorded BR-007 exception, like a Draft receipt line: the line moved no stock, the extra and its history keep the
@@ -26,11 +28,6 @@ namespace Kitchen.Infrastructure.Extras;
 /// </summary>
 internal static class ExtraDocuments
 {
-    private static readonly MaterialRequestStatus[] Open = [MaterialRequestStatus.Draft, MaterialRequestStatus.Submitted, MaterialRequestStatus.PartiallyIssued];
-
-    public static async Task<decimal> IssuedAsync(KitchenDbContext db, Guid extraId, CancellationToken ct) =>
-        await db.MaterialRequestLines.Where(l => l.ExtraId == extraId).SumAsync(l => l.IssuedQty, ct);
-
 #pragma warning disable AMS0002 // the caller holds the extra's lock after its kitchen scope gate, or is system-authored - see class doc comment
     public static async Task<int> CancelOpenRequestsAsync(KitchenDbContext db, ProductionExtra extra, CancellationToken ct)
     {
@@ -47,40 +44,60 @@ internal static class ExtraDocuments
 #pragma warning restore AMS0002
 
 #pragma warning disable AMS0002 // the caller holds the extra's lock after its kitchen scope gate - see class doc comment
-    public static async Task LowerStoreRequestAsync(KitchenDbContext db, ProductionExtra extra, decimal newStorePart, CancellationToken ct)
+    /// <summary>KXF-1: lowers one side's LIVE requests so the side holds <paramref name="target"/> (issued over every request
+    /// + the live open remainder). Never raises a line and never goes below its issued quantity; the oldest request keeps its
+    /// quantity first. A request whose lines are then fully issued is Closed; one left with nothing (nothing issued) is
+    /// cancelled, its order links superseded first. Returns the requests touched, for the extra's history note.</summary>
+    public static async Task<IReadOnlyList<string>> LowerSideAsync(KitchenDbContext db, ExtraRequests.Side side, decimal target, CancellationToken ct)
     {
-        if (extra.MaterialRequestId is not { } requestId)
+        decimal keep = Math.Max(0, target - side.Issued);
+        List<string> touched = [];
+        foreach (IGrouping<Guid, ExtraRequests.RequestRow> group in side.Rows.Where(r => r.IsLive).GroupBy(r => r.RequestId))
         {
-            return;
-        }
-
-        MaterialRequest? request = await db.MaterialRequests.FirstOrDefaultAsync(r => r.Id == requestId, ct);
-        if (request is null || !Open.Contains(request.Status))
-        {
-            return;
-        }
-
-        List<MaterialRequestLine> lines = await db.MaterialRequestLines.Where(l => l.RequestId == requestId && l.ExtraId == extra.Id).ToListAsync(ct);
-        foreach (MaterialRequestLine line in lines)
-        {
-            decimal requested = Math.Max(line.IssuedQty, newStorePart);
-            if (requested > 0 && requested != line.RequestedQty)
+            MaterialRequest request = await db.MaterialRequests.FirstAsync(r => r.Id == group.Key, ct);
+            List<MaterialRequestLine> lines = await db.MaterialRequestLines.Where(l => l.RequestId == group.Key).ToListAsync(ct);
+            bool changed = false;
+            bool anyLeft = false;
+            foreach (MaterialRequestLine line in lines.Where(l => group.Any(g => g.LineId == l.Id)))
             {
-                line.LowerRequested(requested);
+                decimal open = Math.Max(0, line.RequestedQty - line.IssuedQty);
+                decimal kept = Math.Min(open, keep);
+                keep -= kept;
+                decimal requested = line.IssuedQty + kept;
+                if (requested < line.RequestedQty && requested > 0)
+                {
+                    line.LowerRequested(requested);
+                    changed = true;
+                }
+                else if (requested < line.RequestedQty)
+                {
+                    changed = true;
+                    continue;
+                }
+
+                anyLeft = true;
             }
+
+            if (!changed)
+            {
+                continue;
+            }
+
+            touched.Add(request.Number);
+            decimal issued = lines.Sum(l => l.IssuedQty);
+            if (!anyLeft && issued == 0)
+            {
+                await CancelRequestAsync(db, request, ct);
+            }
+            else if (issued > 0 && lines.All(l => l.IssuedQty >= l.RequestedQty))
+            {
+                request.Close();
+            }
+
+            request.MarkLinesChanged();
         }
 
-        decimal issued = lines.Sum(l => l.IssuedQty);
-        if (issued == 0 && newStorePart == 0)
-        {
-            await CancelRequestAsync(db, request, ct);
-        }
-        else if (issued > 0 && lines.All(l => l.IssuedQty >= l.RequestedQty))
-        {
-            request.Close();
-        }
-
-        request.MarkLinesChanged();
+        return touched;
     }
 #pragma warning restore AMS0002
 
@@ -114,12 +131,17 @@ internal static class ExtraDocuments
 #pragma warning restore AMS0002
 
 #pragma warning disable AMS0002 // the caller passed the request's kitchen scope gate and holds the readiness lock - see class doc comment
-    /// <summary>KX (C6, X-D21): re-requests ONE rejected (or cancelled) Extra request - a new Extra request for its unissued
-    /// remainder, the same <c>SourceExtraId</c> and source PO, Submitted; the order's link to the old request is superseded
-    /// and the order linked to the new one and re-awaits materials. The caller holds <c>KitchenReadinessLock</c>; the extra
-    /// row is locked here (R1). Plan-level re-request never touches Extra requests (X-D15).</summary>
+    /// <summary>KX (C6, X-D21) + KXF-1 (M3, M4): re-requests ONE rejected (or cancelled) Extra request - a new Extra request
+    /// on the same side (same <c>SourceExtraId</c> and source PO), Submitted, sized from what that side is STILL short of
+    /// (<see cref="ExtraRequests.OutstandingAsync"/>): store side = the extra's store part, purchase side = its purchase
+    /// part capped at what the purchase order actually received, minus what the side already holds (issued on any request +
+    /// the live open remainder) - never the old request's own remainder (it may have been reduced since). Nothing short → 409
+    /// <c>Production.NotRejected</c>. The order's link to the old request is superseded and the order linked to the new one
+    /// and re-awaits materials. <c>ProductionExtra.MaterialRequestId</c> is NOT moved (it stays "the approval request"). The
+    /// caller holds <c>KitchenReadinessLock</c>; the extra row is locked here (R1). Plan-level re-request never touches Extra
+    /// requests (X-D15).</summary>
     public static async Task<SharedKernel.Result<(Guid OrderId, MaterialRequest Request)>> ReRequestAsync(
-        KitchenDbContext db, MaterialRequest rejected, CancellationToken ct)
+        KitchenDbContext db, IPurchaseOrderDirectory purchaseOrders, MaterialRequest rejected, CancellationToken ct)
     {
         ProductionExtra? extra = rejected.SourceExtraId is { } extraId ? await ExtraLock.LockAsync(db, extraId, ct) : null;
         if (extra is null)
@@ -132,15 +154,24 @@ internal static class ExtraDocuments
             return SharedKernel.Result.Failure<(Guid, MaterialRequest)>(Domain.Errors.ExtraErrors.NotApproved);
         }
 
-        if (await db.MaterialRequests.AnyAsync(r => r.SourceExtraId == extra.Id && r.SourcePurchaseOrderId == rejected.SourcePurchaseOrderId
-                && (r.Status == MaterialRequestStatus.Draft || r.Status == MaterialRequestStatus.Submitted || r.Status == MaterialRequestStatus.PartiallyIssued), ct))
+        ExtraRequests.Outstanding outstanding = await ExtraRequests.OutstandingAsync(db, extra.Id, ct);
+        bool purchaseSide = rejected.SourcePurchaseOrderId is not null;
+        ExtraRequests.Side side = purchaseSide ? outstanding.Purchase : outstanding.Store;
+        if (side.Rows.Any(r => r.IsLive && r.SourcePurchaseOrderId == rejected.SourcePurchaseOrderId))
         {
             return SharedKernel.Result.Failure<(Guid, MaterialRequest)>(Domain.Errors.PlanErrors.ShortageRequestExists);
         }
 
-        List<MaterialRequestLine> oldLines = await db.MaterialRequestLines.Where(l => l.RequestId == rejected.Id).ToListAsync(ct);
-        List<(Guid ProductId, decimal Qty)> remaining = [.. oldLines.Select(l => (l.ProductId, Qty: l.RequestedQty - l.IssuedQty)).Where(x => x.Qty > 0)];
-        if (remaining.Count == 0)
+        decimal target = extra.FromStoreQty;
+        if (purchaseSide)
+        {
+            decimal received = (await purchaseOrders.GetLinesAsync(rejected.SourcePurchaseOrderId!.Value, ct))
+                .Where(l => l.ProductId == extra.ProductId).Sum(l => l.ReceivedQuantity);
+            target = Math.Min(extra.ToPurchaseQty, received);
+        }
+
+        decimal quantity = target - side.Committed;
+        if (quantity <= 0)
         {
             return SharedKernel.Result.Failure<(Guid, MaterialRequest)>(Domain.Errors.ProductionErrors.NotRejected);
         }
@@ -155,7 +186,7 @@ internal static class ExtraDocuments
         var request = MaterialRequest.CreateForExtra(number, rejected.KitchenId, rejected.NeededBy, extra.PlanId, extra.Id, rejected.SourcePurchaseOrderId);
         request.Submit();
         db.MaterialRequests.Add(request);
-        db.MaterialRequestLines.AddRange(remaining.Select(r => MaterialRequestLine.CreateForExtra(request.Id, r.ProductId, r.Qty, extra.Id)));
+        db.MaterialRequestLines.Add(MaterialRequestLine.CreateForExtra(request.Id, extra.ProductId, quantity, extra.Id));
 
         List<ProductionOrderRequest> links = await db.ProductionOrderRequests
             .Where(l => l.MaterialRequestId == rejected.Id && l.ProductionOrderId == order.Id && l.IsActive).ToListAsync(ct);
@@ -170,12 +201,7 @@ internal static class ExtraDocuments
             order.ReawaitMaterials();
         }
 
-        if (extra.MaterialRequestId == rejected.Id)
-        {
-            extra.AttachRequest(request.Id);
-        }
-
-        extra.Note($"أُعيد طلب المادة الإضافية ({rejected.Number} ← {number})", bySystem: false);
+        extra.Note(string.Create(CultureInfo.InvariantCulture, $"أُعيد طلب المادة الإضافية ({rejected.Number} ← {number}، {quantity:0.###})"), bySystem: false);
         return SharedKernel.Result.Success((order.Id, request));
     }
 #pragma warning restore AMS0002
@@ -193,7 +219,7 @@ internal static class ExtraDocuments
         request.Cancel();
     }
 
-    public static bool IsOpen(MaterialRequestStatus status) => Open.Contains(status);
+    public static bool IsOpen(MaterialRequestStatus status) => ExtraRequests.LiveStatuses.Contains(status);
 
     public static ExtraStatus[] Live => [ExtraStatus.PendingApproval, ExtraStatus.Approved];
 }

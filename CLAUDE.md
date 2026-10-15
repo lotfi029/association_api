@@ -4205,7 +4205,30 @@ Run on `kitchen-extras` from master @ `1a642bd`. The specification is `docs/KITC
 - **AMS0002 (KX):**
   - handler-class pragmas unchanged (Kitchen 4/8);
   - Kitchen non-handler list + `ExtraApplication.ApplyAsync`, `ProductionOrderNumbers.GetAsync`, `ExtraLock.LockAsync`,
-    `ExtraDocuments` (four per-method: `CancelOpenRequestsAsync`, `LowerStoreRequestAsync`, `RemoveOrShrinkLineAsync`,
-    `ReRequestAsync`), `ExtraPurchaseInbox` (`ReceivedAsync`, `CancelledAsync`).
+    `ExtraDocuments` (four per-method: `CancelOpenRequestsAsync`, `LowerSideAsync` (KXF-1, replaced
+    `LowerStoreRequestAsync`), `RemoveOrShrinkLineAsync`, `ReRequestAsync`), `ExtraPurchaseInbox` (`ReceivedAsync`,
+    `CancelledAsync`), and (KXF-1) `ExtraRequests.OutstandingAsync` (one per-method pragma: reads one extra's own requests
+    for reduce, cancel, re-request, the extra detail and the PO inbox - each already past the extra's kitchen scope or
+    approval gate, or system-authored).
 
   Each runs only after its caller's kitchen scope gate (or approval gate), or is a system-authored inbox reaction.
+
+### KXF corrections (the FR-017 implementation review), made while fixing it
+
+Run on `kitchen-extras` from `docs/KITCHEN-EXTRAS-IMPLEMENTATION-REVIEW.md` with the fix-plan revisions F1-F10
+(`docs/KITCHEN-EXTRAS-FIX-PLAN-REVIEW.md`). Owner decision: the reduce minimum = issued + kitchen part. Full proofs in
+PROGRESS `## KXF-1` … `## KXF-3`.
+
+- **An extra's requests are read from the requests, one place: `ExtraRequests.OutstandingAsync` (KXF-1, H1).** Store side
+  = `SourceExtraId` = the extra and `SourcePurchaseOrderId IS NULL`; purchase side = `SourcePurchaseOrderId` set. Issued
+  counts every request, any status (F3); the open remainder counts live (Draft/Submitted/PartiallyIssued) only.
+  **`ProductionExtra.MaterialRequestId` is "the request raised at approval" - written once, shown on the detail, never read
+  for logic**; neither the PO inbox nor a re-request moves it. Kept rather than dropped: the contract and the web read it.
+- **Reduce:** minimum = issued + kitchen; maximum = below the current quantity and, after a cancelled PO, kitchen + store
+  part + what the purchase side holds (F6; `Extra.ReduceInvalid` Args = minimum, maximum). Received goods are kept first,
+  then the store part, then the purchase still to arrive. Both sides' live requests are lowered (`LowerSideAsync`) - never
+  raised (`MaterialRequestLine.LowerRequested` throws), never below issued.
+- **Re-request and the PO receipt are sized from outstanding** (M3/M4, F1): never the old request's remainder, never
+  `ToPurchaseQty` without subtracting what the purchase side already holds. What the PO received beyond that is
+  `ReceivedSurplusQty` on the detail (F10) - it stays in the store's stock.
+- **Cancel's "already received"** is the purchase-side request history (L5), so a cleared PO pointer can't hide it.

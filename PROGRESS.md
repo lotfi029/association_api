@@ -13329,3 +13329,80 @@ fin11 8: g=0 changes: loan 1: V 6→7, W 2→3, Late→Late
     "never both on a stale state";
   - R9 has no BatchMoney term (the owner's answer);
   - the badge is its own endpoint.
+
+## KXF-1 — one source of truth for an extra's requests: H1, M3, M4, L5 + F1, F3, F6, F8, F10 (cloud, kitchen-extras)
+
+Sources: `docs/KITCHEN-EXTRAS-IMPLEMENTATION-REVIEW.md` (copied into `docs/` this session) and the fix-plan revisions
+F1-F10 as given in the owner's message (`KITCHEN-EXTRAS-FIX-PLAN-REVIEW.md` itself was not attached and is not in `docs/`).
+Owner decision: **proof (a) wins - the reduce minimum = issued + kitchen part**; received-but-unissued goods are reported
+(`receivedSurplusQty`), not part of the minimum. **KRF check:** not on master; no rebase.
+
+### Decision: `ProductionExtra.MaterialRequestId` is KEPT, as "the approval request" only
+Written once at approval (`ExtraApplication.cs:67`), shown on the detail, never read for logic. Removed both other writers
+(`ExtraPurchaseInbox.ReceivedAsync`'s `AttachRequest`, `ExtraDocuments.ReRequestAsync`'s). Not dropped in the KXF-3
+migration: `ProductionExtraDetail` and the web read it, and nothing is gained by breaking them.
+
+### Done
+- **`Kitchen.Infrastructure/Extras/ExtraRequests.OutstandingAsync`** - the extra's requests, two sides (store:
+  `SourcePurchaseOrderId IS NULL`; purchase: set). Issued over EVERY request, any status (F3); open remainder over the
+  named live statuses (`LiveStatuses` = Draft, Submitted, PartiallyIssued); `Committed` = issued + open. One per-method
+  AMS0002 pragma, named in CLAUDE.md (callers are past the extra's kitchen scope/approval gate, or system-authored).
+- **Reduce (`ReduceProductionExtra.cs`)** - minimum = issued + kitchen; maximum = below the current quantity and, once the PO
+  is cancelled, ≤ kitchen + store part + purchase-side committed (F6). `Extra.ReduceInvalid` Args = (minimum, maximum),
+  ar «يجب أن تكون الكمية الجديدة بين {0} و{1}.» / en "The new quantity must be between {0} and {1}.". Allocation: received
+  goods (purchase-side committed) kept first, then the store part, then the purchase still to arrive. Both sides' live
+  requests lowered by `ExtraDocuments.LowerSideAsync` (replaces `LowerStoreRequestAsync`): never raised, never below
+  issued; fully issued → Closed; nothing left → cancelled, links superseded first.
+- **Re-request (`ExtraDocuments.ReRequestAsync`)** - sized from outstanding on that side: store = `FromStoreQty`, purchase =
+  min(`ToPurchaseQty`, received on that PO), minus the side's committed; ≤ 0 → 409 `Production.NotRejected`.
+- **PO receipt (F1, `ExtraPurchaseInbox.ReceivedAsync`)** - `min(received, ToPurchaseQty − purchase-side committed)`,
+  nothing when ≤ 0; the (extra, PO) replay guard (C3) unchanged.
+- **Domain** - `MaterialRequestLine.LowerRequested` throws when the new quantity > `RequestedQty`.
+- **Cancel (L5, `ExtraUse.EnsureUnusedAsync`)** - "in use" also when any purchase-side request exists (its history survives
+  a cleared PO pointer), and issued counts every request.
+- **Detail (F10)** - `ProductionExtraDetail.ReceivedSurplusQty` (appended) = max(0, received on the PO − purchase-side
+  committed). The PO is the extra's own or, after a cancel cleared it, the one the purchase-side requests name. Issued on
+  the detail now counts cancelled requests too (F3). **The surplus stays in the store's stock**, and the Kitchen-fund Draft
+  expense the receipt created (R7) covers the full receipt, surplus included - Finance is not changed by a reduce.
+- **F8** - `scripts/kproof/kx-both.sh --tag <label> [runner...]` (committed; replaces the scratch script). It uses
+  `~/.kx-test-pw` over an environment `AMS_TEST_PASSWORD`, which belongs to the dev database.
+- **Proofs** `kx 33`-`kx 38` (kx.mjs). Before them the section tops up the kitchen's rice (scenario H in kx 32 uses it up).
+
+### M4 was real; F3 was not a defect
+- **M4 (a reduce after a re-request can RAISE a request)** - real in the old code, by reading it: the old re-request asked
+  for the old line's `RequestedQty − IssuedQty` (e.g. 3 of a store part of 5, 2 issued) and moved `MaterialRequestId` to the
+  new request; the old reduce then set `max(issued, min(FromStoreQty, remaining))` on it - a reduce to 4 gives 4 > 3, a
+  raise. Fixed: the new reduce lowers from outstanding (`LowerSideAsync` only ever lowers) and `LowerRequested` throws on a
+  raise. kx 35 (d): after the re-request (3) a reduce to 2 lowers 3 → 2; no line ever exceeds its first quantity.
+- **F3 (issued on a Closed request forgotten)** - not a defect: the old `IssuedAsync` already summed every line by `ExtraId`,
+  any status. kx 36 proves the rule, now held by `OutstandingAsync` (the detail's issued did exclude cancelled requests -
+  fixed with it).
+
+### Proofs (quoted)
+```
+kxf1 a before: [{"side":"purchase","status":2,"requested":6,"issued":0}]; extra 6.000 | 0.000 | 0.000 | 6.000
+kxf1 a after: [{"side":"purchase","status":2,"requested":4,"issued":0}]; extra 4.000 | 0.000 | 0.000 | 4.000; detail surplus 2, minimum 0, received 6
+kxf1 b after reduce: [{"side":"store","status":2,"requested":4,"issued":0}]; extra 5.000 | 0.000 | 4.000 | 1.000
+kxf1 f after receipt: [{"side":"store",...,"requested":4},{"side":"purchase","status":2,"requested":1,"issued":0}]; line 5.000 | 5.000; surplus 5
+kxf1 c: after reduce + re-request [{"side":"store","status":5,"requested":5},{"side":"store","status":2,"requested":3}]; extra 3.000 | 0.000 | 3.000 | 0.000
+kxf1 d: after reduce to 2 [{"side":"store","status":5,"requested":5},{"side":"store","status":2,"requested":2}]; live requested 2
+kxf1 F3: 409 Extra.ReduceInvalid «يجب أن تكون الكمية الجديدة بين 3 و4.999.»
+kxf1 e: reduce 3 → 409 Extra.ReduceInvalid «يجب أن تكون الكمية الجديدة بين 0 و2.»   (partial receipt 1 of 3 cancelled, PO cancelled)
+kxf1 e: after reduce 2 2.000 | 0.000 | 2.000 | 0.000
+kxf1 e2: after reduce 4.000 | 0.000 | 0.000 | 4.000; [{"side":"purchase","status":2,"requested":4,"issued":0}]   (receipt + PO cancelled, pointer cleared)
+kxf1 e2: cancel → 409 Extra.AlreadyInUse
+| kx | 39 | 39 | 0 |      <- ams_kx_fresh AND ams_kx_upgrade (bash scripts/kproof/kx-both.sh --tag kxf1b)
+dev regression (kw ks2 se2 se3 fix1 fix2 fix4 fix5 fix6 csv1 rv4 kx): | **total** | **120** | **120** | **0** |
+R4: compare with docs/kx-baseline/r1-pre: 32 byte-identical, 0 different, 0 missing
+    sha256(cat of the 32 baseline files) = sha256(cat of the 32 new) = c2b6d4a7ffd36b1f63ea5dd9d9d19fe0b6f8896a60b2b4ccd2f4202856ae7da4
+```
+- build `-warnaserror` 0 warnings; `format-check` exit 0; `check-resx` Kitchen 110 codes, 0 missing; `check-readiness-lock`
+  21 handlers, 6 finance checks pass.
+- AMS0002: handler-class unchanged (Kitchen 4/8); non-handler list + `ExtraRequests.OutstandingAsync` (named in CLAUDE.md);
+  `ExtraDocuments.LowerStoreRequestAsync` → `LowerSideAsync` (same pragma, renamed).
+
+### Deviations
+- `Extra.ReduceInvalid` now has TWO Args (minimum, maximum) - "below the current quantity" is shown as the current
+  quantity minus one step (1 for a whole-unit product, 0.001 otherwise), so the maximum is inclusive.
+- Mid-session the Postgres container had stopped (dockerd down); restarted with `docker compose up -d`, all three databases
+  intact. Not a code issue.

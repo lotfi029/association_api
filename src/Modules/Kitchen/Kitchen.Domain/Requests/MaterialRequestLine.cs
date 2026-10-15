@@ -34,12 +34,18 @@ internal sealed class MaterialRequestLine : Entity, IAuditable
         return line;
     }
 
-    /// <summary>KX (R2): a reduced extra asks for less - never below what was already issued.</summary>
+    /// <summary>KX (R2) + KXF-1: a reduced extra asks for less - never below what was already issued, never more than it
+    /// asked for (lowering only).</summary>
     public void LowerRequested(decimal requestedQty)
     {
         if (requestedQty < IssuedQty || requestedQty <= 0)
         {
             throw new ArgumentOutOfRangeException(nameof(requestedQty), "A request line can't go below its issued quantity or to zero.");
+        }
+
+        if (requestedQty > RequestedQty)
+        {
+            throw new ArgumentOutOfRangeException(nameof(requestedQty), "A request line can only be lowered.");
         }
 
         RequestedQty = requestedQty;

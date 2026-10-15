@@ -628,6 +628,158 @@ export default async function kx(f) {
     eq(mcSalad.moneyPerMeal, 10, 'salad per meal 1 × 100 ÷ 10');
   });
 
+  // ---------------- KXF-1: one source of truth for an extra's requests (H1, M3, M4, L5, F1, F3, F6, F10) ----------------
+  const approveIfPending = async (id) => { if (extraStatus(id) !== EXTRA.Approved) await api('PUT', `/api/kitchen/extras/${id}/approve`, fm, {}); };
+  /** The extra's requests as «side | status | requested | issued» rows, oldest first. */
+  const sides = (id) => sql(`select coalesce(r."SourcePurchaseOrderId"::text,'store')||' | '||r."Status"||' | '||l."RequestedQty"||' | '||l."IssuedQty"
+    from kit."MaterialRequests" r join kit."MaterialRequestLines" l on l."RequestId"=r."Id" where r."SourceExtraId"='${id}' order by r."Number"`).split('\n').filter(Boolean)
+    .map((l) => l.split(' | ')).map(([side, status, req, iss]) => ({ side: side === 'store' ? 'store' : 'purchase', status: Number(status), requested: Number(req), issued: Number(iss) }));
+  const liveRequested = (id) => sides(id).filter((r) => [REQ.Draft, REQ.Submitted, REQ.PartiallyIssued].includes(r.status)).reduce((a, r) => a + r.requested, 0);
+  const qty = (id) => sql1(`select "Quantity"||' | '||"FromKitchenQty"||' | '||"FromStoreQty"||' | '||"ToPurchaseQty" from kit."ProductionExtras" where "Id"='${id}'`);
+  const detailOf = (id) => api('GET', `/api/kitchen/extras/${id}`, km);
+  const cancelPo = async (id, po) => {
+    await api('PUT', `/api/inventory/purchase-orders/${po}/cancel`, km, { reason: 'KPROOF KXF إلغاء أمر الشراء' }, [204]);
+    await waitFor(() => sql1(`select coalesce("SourceStatus"::text,'') from kit."ProductionExtras" where "Id"='${id}'`) === '1', 'PurchaseCancelled');
+  };
+
+  // Scenario H (32) used up the kitchen's rice; every KXF order below is a readyOrder (1 rice from the kitchen).
+  await f.storeReceipt([[ctx.rice, 20, 100]]);
+  await f.toKitchen([[ctx.rice, 12]]);
+
+  await s.proof(33, 'kxf1 a (H1): an all-purchase extra of 6, received in full → a purchase-side request for 6; reduce to 4 → that request is LOWERED to 4 (Submitted), not cancelled; ToPurchase 4; detail receivedSurplusQty 2 (F10), reduceMinimum 0', async () => {
+    const p = await f.product('زعفران KXF-a');
+    await f.receipt(f.ids.main, [[p, 1, 50]]);
+    const { order } = await readyOrder('KXF-a');
+    const e = await create(km, order, p, 6);
+    await approveIfPending(e.id);
+    const po = extraPo(e.id);
+    await f.readyPo(po);
+    await f.receipt(f.ids.store, [[p, 6, 50]], { purchaseOrderId: po, token: km });
+    await poProcessed(po);
+    await waitFor(() => extraRequests(e.id, po) === 1, 'purchase-side request');
+    log(`kxf1 a before: ${JSON.stringify(sides(e.id))}; extra ${qty(e.id)}`);
+    await api('PUT', `/api/kitchen/extras/${e.id}/reduce`, km, { quantity: 4, note: 'خفّض الراعي الكمية' }, [204]);
+    const after = sides(e.id); const d = await detailOf(e.id);
+    log(`kxf1 a after: ${JSON.stringify(after)}; extra ${qty(e.id)}; detail surplus ${d.receivedSurplusQty}, minimum ${d.reduceMinimum}, received ${d.receivedQty}`);
+    eq(after.length, 1, 'one request'); eq(after[0].side, 'purchase', 'purchase side');
+    eq(after[0].status, REQ.Submitted, 'still Submitted - lowered, not cancelled'); eq(after[0].requested, 4, 'requested 4');
+    eq(qty(e.id), '4.000 | 0.000 | 0.000 | 4.000', 'extra 4 = purchase 4');
+    eq(d.receivedSurplusQty, 2, 'surplus 6 − 4 stays in the store'); eq(d.reduceMinimum, 0, 'minimum = issued 0 + kitchen 0');
+  });
+
+  await s.proof(34, 'kxf1 b + f (F1): store 4 + purchase 6 (not received); reduce to 5 → store request 4, ToPurchase 1 (total 5); receive the 6 → the purchase-side request = 1, the order line 5; surplus 5', async () => {
+    const p = await f.product('هيل KXF-b');
+    await f.storeReceipt([[p, 4, 30]]);
+    const { order } = await readyOrder('KXF-b');
+    const e = await create(km, order, p, 10);
+    await approveIfPending(e.id);
+    eq(qty(e.id), '10.000 | 0.000 | 4.000 | 6.000', 'split store 4 + purchase 6');
+    await api('PUT', `/api/kitchen/extras/${e.id}/reduce`, km, { quantity: 5, note: 'عدد أقل' }, [204]);
+    const mid = sides(e.id);
+    log(`kxf1 b after reduce: ${JSON.stringify(mid)}; extra ${qty(e.id)}`);
+    eq(qty(e.id), '5.000 | 0.000 | 4.000 | 1.000', 'extra 5 = store 4 + purchase 1');
+    eq(liveRequested(e.id) + 1, 5, 'requested 4 + still to buy 1 = 5');
+    const po = extraPo(e.id);
+    await f.readyPo(po);
+    await f.receipt(f.ids.store, [[p, 6, 30]], { purchaseOrderId: po, token: km });
+    await poProcessed(po);
+    await waitFor(() => extraRequests(e.id, po) === 1, 'purchase-side request');
+    const after = sides(e.id); const d = await detailOf(e.id);
+    const line = sql1(`select "PlannedQty"||' | '||"ActualQty" from kit."ProductionOrderLines" where "ExtraId"='${e.id}'`);
+    log(`kxf1 f after receipt: ${JSON.stringify(after)}; line ${line}; surplus ${d.receivedSurplusQty}`);
+    eq(after.find((r) => r.side === 'purchase').requested, 1, 'F1: purchase-side request 1, not 6');
+    eq(liveRequested(e.id), 5, 'requested in total 5'); eq(line, '5.000 | 5.000', 'line 5');
+    eq(d.receivedSurplusQty, 5, 'surplus 6 − 1');
+  });
+
+  await s.proof(35, 'kxf1 c + d (M3, M4): store-only extra of 5, rejected by Inventory; reduce to 3; re-request → the new request = 3 (the new outstanding, not the old remainder 5); reduce to 2 → lowered 3 → 2, nothing ever raised', async () => {
+    const p = await f.product('قرفة KXF-c');
+    await f.storeReceipt([[p, 5, 30]]);
+    const { order } = await readyOrder('KXF-c');
+    const e = await create(km, order, p, 5);
+    await approveIfPending(e.id);
+    const req = extraRow(e.id)[4];
+    await api('PUT', `/api/material-requests/${req}/reject`, admin, { reason: 'KPROOF KXF رفض' }, [204]);
+    await f.waitStatus(order, ORDER.MaterialsRejected, 'MaterialsRejected');
+    await api('PUT', `/api/kitchen/extras/${e.id}/reduce`, km, { quantity: 3, note: 'عدد أقل' }, [204]);
+    const rr = await api('POST', `/api/production-orders/re-request?materialRequestId=${req}`, km, undefined);
+    const newLine = Number(sql1(`select "RequestedQty" from kit."MaterialRequestLines" where "RequestId"='${rr.materialRequestId}'`));
+    log(`kxf1 c: after reduce + re-request ${JSON.stringify(sides(e.id))}; extra ${qty(e.id)}`);
+    eq(newLine, 3, 'c: re-request sized from the new outstanding (3)');
+    eq(extraRow(e.id)[4], req, 'MaterialRequestId stays the approval request (H1)');
+    const history = [];
+    await api('PUT', `/api/kitchen/extras/${e.id}/reduce`, km, { quantity: 2, note: 'أقل أيضًا' }, [204]);
+    history.push(liveRequested(e.id));
+    log(`kxf1 d: after reduce to 2 ${JSON.stringify(sides(e.id))}; live requested ${history}`);
+    eq(Number(sql1(`select "RequestedQty" from kit."MaterialRequestLines" where "RequestId"='${rr.materialRequestId}'`)), 2, 'd: lowered 3 → 2');
+    ok(sides(e.id).every((r) => r.requested <= 5), 'd: no line was ever raised above its original quantity');
+    eq(liveRequested(e.id), 2, 'live requested = the extra (2)');
+  });
+
+  await s.proof(36, 'F3: store 5, 3 issued, the request closed; reduce to 2 → 409 Extra.ReduceInvalid with minimum 3 (issued on a Closed request still counts)', async () => {
+    const p = await f.product('كمون KXF-g');
+    await f.storeReceipt([[p, 5, 30]]);
+    const { order } = await readyOrder('KXF-g');
+    const e = await create(km, order, p, 5);
+    await approveIfPending(e.id);
+    const req = extraRow(e.id)[4];
+    const issueId = (await api('POST', '/api/inventory/kitchen-issues', km, { warehouseId: f.ids.store, kitchenId: f.ids.kitchen, requestId: req })).id;
+    await api('POST', `/api/inventory/kitchen-issues/${issueId}/items`, km, { productId: p, quantity: 3, overrideBatchId: null });
+    await api('PUT', `/api/inventory/kitchen-issues/${issueId}/confirm`, km, undefined, [204]);
+    await waitFor(() => sql1(`select "IssuedQty" from kit."MaterialRequestLines" where "RequestId"='${req}'`) === '3.000', 'issued 3');
+    await api('PUT', `/api/material-requests/${req}/close`, km, undefined, [204]);
+    eq(sides(e.id)[0].status, REQ.Closed, 'request Closed');
+    const a = await attempt('PUT', `/api/kitchen/extras/${e.id}/reduce`, km, { quantity: 2, note: 'تخفيض' });
+    log(`kxf1 F3: ${a.status} ${a.code} «${a.data?.detail}»`);
+    eq(a.status, 409, 'refused'); eq(a.code, 'Extra.ReduceInvalid', 'code');
+    ok(String(a.data?.detail).includes('3'), 'minimum 3 in the message');
+    eq((await detailOf(e.id)).reduceMinimum, 3, 'detail minimum 3');
+  });
+
+  await s.proof(37, 'kxf1 e + F6: store 2 + purchase 3; a PARTIAL receipt (1 of 3) is cancelled, then the PO → PurchaseCancelled; reduce to 3 → 409 (maximum = kitchen 0 + store 2 + purchase held 0); reduce to 2 → ToPurchase 0', async () => {
+    const p = await f.product('زنجبيل KXF-e');
+    await f.storeReceipt([[p, 2, 30]]);
+    const { order } = await readyOrder('KXF-e');
+    const e = await create(km, order, p, 5);
+    await approveIfPending(e.id);
+    eq(qty(e.id), '5.000 | 0.000 | 2.000 | 3.000', 'store 2 + purchase 3');
+    const po = extraPo(e.id);
+    await f.readyPo(po);
+    const partial = await f.receipt(f.ids.store, [[p, 1, 30]], { purchaseOrderId: po, token: km });
+    await api('PUT', `/api/inventory/receipts/${partial}/cancel`, km, { reason: 'KPROOF KXF إلغاء الاستلام الجزئي' }, [204]);
+    await cancelPo(e.id, po);
+    eq(extraRequests(e.id, po), 0, 'no purchase-side request (never fully received)');
+    const a = await attempt('PUT', `/api/kitchen/extras/${e.id}/reduce`, km, { quantity: 3, note: 'أُلغي الشراء' });
+    log(`kxf1 e: reduce 3 → ${a.status} ${a.code} «${a.data?.detail}»`);
+    eq(a.status, 409, 'above the maximum'); eq(a.code, 'Extra.ReduceInvalid', 'code'); ok(String(a.data?.detail).includes('2'), 'maximum 2 in the message');
+    await api('PUT', `/api/kitchen/extras/${e.id}/reduce`, km, { quantity: 2, note: 'أُلغي الشراء؛ نكتفي بالمخزن' }, [204]);
+    log(`kxf1 e: after reduce 2 ${qty(e.id)}; ${JSON.stringify(sides(e.id))}`);
+    eq(qty(e.id), '2.000 | 0.000 | 2.000 | 0.000', 'ToPurchase 0');
+  });
+
+  await s.proof(38, 'kxf1 e (L5): a purchase of 6 received in full (request 6), the receipt cancelled and the PO cancelled (pointer cleared); reduce to 4 → the purchase-side request 4, ToPurchase 4; cancel the extra → 409 Extra.AlreadyInUse (the receipt is in the request history)', async () => {
+    const p = await f.product('كركم KXF-e2');
+    await f.receipt(f.ids.main, [[p, 1, 30]]);
+    const { order } = await readyOrder('KXF-e2');
+    const e = await create(km, order, p, 6);
+    await approveIfPending(e.id);
+    const po = extraPo(e.id);
+    await f.readyPo(po);
+    const rcpt = await f.receipt(f.ids.store, [[p, 6, 30]], { purchaseOrderId: po, token: km });
+    await poProcessed(po);
+    await waitFor(() => extraRequests(e.id, po) === 1, 'purchase-side request');
+    await api('PUT', `/api/inventory/receipts/${rcpt}/cancel`, km, { reason: 'KPROOF KXF إلغاء الاستلام' }, [204]);
+    await cancelPo(e.id, po);
+    eq(extraPo(e.id), '', 'pointer cleared');
+    await api('PUT', `/api/kitchen/extras/${e.id}/reduce`, km, { quantity: 4, note: 'أقل' }, [204]);
+    log(`kxf1 e2: after reduce ${qty(e.id)}; ${JSON.stringify(sides(e.id))}`);
+    eq(qty(e.id), '4.000 | 0.000 | 0.000 | 4.000', 'purchase held 4');
+    eq(sides(e.id)[0].requested, 4, 'request lowered to 4');
+    const c = await attempt('PUT', `/api/kitchen/extras/${e.id}/cancel`, km, { reason: 'لم نعد نحتاجها' });
+    log(`kxf1 e2: cancel → ${c.status} ${c.code}`);
+    eq(c.status, 409, 'in use'); eq(c.code, 'Extra.AlreadyInUse', 'code'); eq(extraStatus(e.id), EXTRA.Approved, 'still Approved');
+  });
+
   ctx.fm = fm;
   f.kx = ctx; // the later KX sessions continue from here
   return s.results;

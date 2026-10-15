@@ -48,10 +48,11 @@ internal static class ExtraErrors
     public static readonly Error NotApproved = Error.Conflict(
         "Extra.NotApproved", "This action needs an approved extra.");
 
-    /// <summary>R2: the new quantity must be at least what was already issued plus the part taken from the kitchen's own
-    /// stock, and below the current quantity.</summary>
-    public static Error ReduceInvalid(decimal minimum) =>
-        Error.Conflict("Extra.ReduceInvalid", "The new quantity must be at least {0} and less than the current quantity.")
+    /// <summary>R2 + KXF-1 (F6): the new quantity must be at least what was issued plus the part taken from the kitchen's
+    /// own stock ({0}), and at most {1} - below the current quantity, and after a cancelled purchase order no more than the
+    /// kitchen part + the store part + what the purchase side already holds.</summary>
+    public static Error ReduceInvalid(decimal minimum, decimal maximum) =>
+        Error.Conflict("Extra.ReduceInvalid", "The new quantity must be between {0} and {1}.")
         with
-        { Args = [minimum.ToString("0.###", CultureInfo.InvariantCulture)] };
+        { Args = [minimum.ToString("0.###", CultureInfo.InvariantCulture), maximum.ToString("0.###", CultureInfo.InvariantCulture)] };
 }

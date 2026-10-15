@@ -13,7 +13,8 @@ namespace Kitchen.Infrastructure.Extras;
 /// retry forever), and run after the handler took <c>KitchenReadinessLock</c>; the extra row is then locked
 /// (<see cref="ExtraLock"/>, R1).
 /// <list type="bullet">
-/// <item><b>Received in full</b>: an Extra-purpose request for what arrived (capped at the extra's purchase part), Submitted,
+/// <item><b>Received in full</b>: an Extra-purpose request for what arrived (capped at the extra's purchase part minus what
+/// the purchase side already holds - KXF-1/F1), Submitted,
 /// <c>SourcePurchaseOrderId</c> = the PO, linked to the order. <b>Idempotent (C3)</b>: an existing request for
 /// (extra, PO) - any status - makes a replay a no-op, and <c>UX_MaterialRequests_SourceExtra_Live</c> backs it.</item>
 /// <item><b>Closed short (R3)</b>: the missing quantity comes off the extra (<c>Quantity</c>, <c>ToPurchaseQty</c> = what was
@@ -72,8 +73,17 @@ internal static class ExtraPurchaseInbox
             order.MarkLinesChanged();
         }
 
-        decimal toRequest = Math.Min(received, extra.ToPurchaseQty);
-        if (toRequest <= 0 || await db.MaterialRequests.AnyAsync(r => r.SourceExtraId == extra.Id && r.SourcePurchaseOrderId == purchaseOrderId, ct))
+        // KXF-1 (F1): sized from what the purchase side still lacks - a reduce before the receipt lowered ToPurchaseQty,
+        // and anything the purchase side already holds (issued on any request + the live open remainder) is not asked
+        // twice. A replay finds the (extra, PO) request it already raised (C3) and does nothing.
+        if (await db.MaterialRequests.AnyAsync(r => r.SourceExtraId == extra.Id && r.SourcePurchaseOrderId == purchaseOrderId, ct))
+        {
+            return;
+        }
+
+        ExtraRequests.Outstanding outstanding = await ExtraRequests.OutstandingAsync(db, extra.Id, ct);
+        decimal toRequest = Math.Min(received, extra.ToPurchaseQty - outstanding.Purchase.Committed);
+        if (toRequest <= 0)
         {
             return;
         }
@@ -87,11 +97,6 @@ internal static class ExtraPurchaseInbox
         db.MaterialRequests.Add(request);
         db.MaterialRequestLines.Add(MaterialRequestLine.CreateForExtra(request.Id, extra.ProductId, toRequest, extra.Id));
         db.ProductionOrderRequests.Add(ProductionOrderRequest.Create(order.Id, request.Id));
-        if (extra.MaterialRequestId is null)
-        {
-            extra.AttachRequest(request.Id);
-        }
-
         extra.Note(string.Create(CultureInfo.InvariantCulture, $"استُلم أمر الشراء؛ طُلب {toRequest:0.###} من المخزن ({number})"), bySystem: true);
     }
 #pragma warning restore AMS0002

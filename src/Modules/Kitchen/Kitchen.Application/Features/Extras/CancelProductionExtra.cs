@@ -95,8 +95,10 @@ internal sealed class CancelProductionExtraHandler(
     }
 }
 
-/// <summary>KX (C9): an approved extra is "in use" once anything was issued on its requests, received on its purchase order
-/// or consumed (its order Produced).</summary>
+/// <summary>KX (C9) + KXF-1 (L5): an approved extra is "in use" once anything was issued on its requests (any status, F3),
+/// its purchase was received, or it was consumed (its order Produced). "Received" is read from the purchase-side requests'
+/// history (<c>SourcePurchaseOrderId</c>) as well as the PO's received lines - a cancelled PO clears the extra's pointer, the
+/// history stays.</summary>
 internal static class ExtraUse
 {
     public static async Task<Result> EnsureUnusedAsync(
@@ -107,7 +109,8 @@ internal static class ExtraUse
             return Result.Failure(ExtraErrors.AlreadyInUse);
         }
 
-        if (await ExtraDocuments.IssuedAsync(db, extra.Id, ct) > 0)
+        ExtraRequests.Outstanding outstanding = await ExtraRequests.OutstandingAsync(db, extra.Id, ct);
+        if (outstanding.Issued > 0 || outstanding.Purchase.Rows.Count > 0)
         {
             return Result.Failure(ExtraErrors.AlreadyInUse);
         }

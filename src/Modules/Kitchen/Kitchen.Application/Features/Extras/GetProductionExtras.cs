@@ -14,6 +14,7 @@ using Kitchen.Domain.Planning;
 using Kitchen.Domain.Production;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Extras;
 using Kitchen.Infrastructure.Production;
 using Kitchen.Infrastructure.Seasons;
 using Microsoft.EntityFrameworkCore;
@@ -151,14 +152,17 @@ internal sealed class GetProductionExtraHandler(
         ProductionExtraSummary summary = (await ExtraSummaries.BuildAsync(db, products, currentUser, [extra], ct))[0];
         List<ProductionExtraStatusHistory> history = await db.ProductionExtraStatusHistory.Where(h => h.ExtraId == extra.Id).OrderBy(h => h.AtUtc).ThenBy(h => h.Id).ToListAsync(ct);
 
-        var requestRows = await db.MaterialRequestLines.Where(l => l.ExtraId == extra.Id)
-            .Join(db.MaterialRequests, l => l.RequestId, r => r.Id, (l, r) => new { r.Id, r.Number, r.Status, l.IssuedQty })
-            .ToListAsync(ct);
-        decimal issued = requestRows.Where(r => r.Status != MaterialRequestStatus.Cancelled).Sum(r => r.IssuedQty);
-        var current = extra.MaterialRequestId is { } requestId ? requestRows.FirstOrDefault(r => r.Id == requestId) : null;
+        // KXF-1: what the extra's requests hold comes from the requests (any status for issued, F3); MaterialRequestId is
+        // shown as "the approval request" only. The PO is the extra's own, or - once a cancel cleared the pointer - the one
+        // its purchase-side requests were raised for.
+        ExtraRequests.Outstanding outstanding = await ExtraRequests.OutstandingAsync(db, extra.Id, ct);
+        decimal issued = outstanding.Issued;
+        ExtraRequests.RequestRow? current = extra.MaterialRequestId is { } requestId ? outstanding.Store.Rows.FirstOrDefault(r => r.RequestId == requestId) : null;
 
-        PurchaseOrderRef? po = extra.PurchaseOrderId is { } poId ? (await purchaseOrders.GetAsync([poId], ct)).FirstOrDefault() : null;
+        Guid? poId = extra.PurchaseOrderId ?? (outstanding.PurchaseOrderIds.Count > 0 ? outstanding.PurchaseOrderIds[0] : null);
+        PurchaseOrderRef? po = poId is { } purchaseOrderId ? (await purchaseOrders.GetAsync([purchaseOrderId], ct)).FirstOrDefault() : null;
         decimal received = po is null ? 0 : (await purchaseOrders.GetLinesAsync(po.Id, ct)).Where(l => l.ProductId == extra.ProductId).Sum(l => l.ReceivedQuantity);
+        decimal surplus = Math.Max(0, received - outstanding.Purchase.Committed);
 
         bool produced = await db.ProductionOrders.Where(o => o.Id == extra.ProductionOrderId).AnyAsync(o => o.Status == ProductionOrderStatus.Produced, ct);
         decimal consumed = produced && extra.ProductionOrderLineId is { } lineId
@@ -173,10 +177,10 @@ internal sealed class GetProductionExtraHandler(
             summary, currentUser.HasPermission(KitchenPermissions.Costing.View) ? extra.EstimatedUnitValue : null, extra.DecidedByEmployeeId,
             extra.DecidedByEmployeeId is { } decidedBy ? names.GetValueOrDefault(decidedBy) : null, extra.DecidedAtUtc, extra.DecisionNote,
             names.GetValueOrDefault(extra.RequestedByEmployeeId),
-            current?.Id, current?.Number, current?.Status.ToString(), po?.Id, po?.Number, po?.Status, extra.ProductionOrderLineId,
+            current?.RequestId, current?.Number, current?.Status.ToString(), po?.Id, po?.Number, po?.Status, extra.ProductionOrderLineId,
             issued, received, consumed, issued + extra.FromKitchenQty,
             [.. history.Select(h => new ProductionExtraHistoryItem(
                 h.FromStatus?.ToString(), h.ToStatus.ToString(), h.AtUtc, h.EmployeeId,
-                h.EmployeeId is { } e ? names.GetValueOrDefault(e) : null, h.Note))]));
+                h.EmployeeId is { } e ? names.GetValueOrDefault(e) : null, h.Note))], surplus));
     }
 }

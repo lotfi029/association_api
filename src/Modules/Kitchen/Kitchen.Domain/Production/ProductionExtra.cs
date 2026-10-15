@@ -10,8 +10,8 @@ namespace Kitchen.Domain.Production;
 /// recipe, or more of one in it. The order is the meal (FR-017.2a): <see cref="MealId"/> is a copy of the order's.
 /// <para>The split (<see cref="FromKitchenQty"/> / <see cref="FromStoreQty"/> / <see cref="ToPurchaseQty"/>) and the
 /// value are computed by the handler at create and again at approval (X-D5); what this entity holds is the last
-/// computed figure. Once Approved, the extra owns one <see cref="ProductionOrderLine"/> (<c>IsExtra</c>), at most one
-/// live store request (<see cref="MaterialRequestId"/>, purpose Extra) and at most one purchase order
+/// computed figure. Once Approved, the extra owns one <see cref="ProductionOrderLine"/> (<c>IsExtra</c>), its Extra-purpose
+/// requests (found by their <c>SourceExtraId</c> - store side and purchase side, KXF-1) and at most one purchase order
 /// (<see cref="PurchaseOrderId"/>, pre-assigned).</para>
 /// <para>Every status change - and every quantity change after approval (reduce, closed short), as a same-status row -
 /// raises <see cref="ProductionExtraStatusChanged"/>; one handler writes <see cref="ProductionExtraStatusHistory"/>.
@@ -66,7 +66,9 @@ internal sealed class ProductionExtra : Entity, IAuditable, ISeasonStamped
     public DateTime? DecidedAtUtc { get; private set; }
     public string? DecisionNote { get; private set; }
 
-    /// <summary>The live Extra-purpose store request (the last one, after a re-request).</summary>
+    /// <summary>KXF-1 (H1): the store request raised AT APPROVAL - written once, shown on the detail, never read for logic.
+    /// The extra's requests are found by <c>MaterialRequest.SourceExtraId</c> (<c>ExtraRequests.OutstandingAsync</c>);
+    /// neither a re-request nor the purchase receipt moves this pointer.</summary>
     public Guid? MaterialRequestId { get; private set; }
 
     /// <summary>The pre-assigned purchase order (a bare Guid into <c>inv.PurchaseOrders</c>); cleared when it is

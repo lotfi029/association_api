@@ -1598,7 +1598,7 @@
     <value>This action needs an approved extra.</value>
   </data>
   <data name="Extra.ReduceInvalid" xml:space="preserve">
-    <value>The new quantity must be at least {0} and less than the current quantity.</value>
+    <value>The new quantity must be between {0} and {1}.</value>
   </data>
   <data name="Production.ExtrasPending" xml:space="preserve">
     <value>The order has extra materials still pending approval: {0}.</value>

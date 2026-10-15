@@ -85,7 +85,7 @@ internal sealed class ReRequestMaterialsHandler(
                 }
 
                 await KitchenReadinessLock.AcquireAsync(db, rejected.KitchenId, ct);
-                Result<(Guid OrderId, MaterialRequest Request)> extraRequest = await ExtraDocuments.ReRequestAsync(db, rejected, ct);
+                Result<(Guid OrderId, MaterialRequest Request)> extraRequest = await ExtraDocuments.ReRequestAsync(db, purchaseOrders, rejected, ct);
                 if (extraRequest.IsFailure)
                 {
                     return Result.Failure<ReleasePlanResult>(extraRequest.Error);
