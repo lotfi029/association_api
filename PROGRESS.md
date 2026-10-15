@@ -12575,3 +12575,1109 @@ proxy recipe): a clean build, then a `src/` change with the restore layer CACHED
   it was not provable over HTTP.
 - **The web half** (W-4, W-6, the «ابدأ هنا» panel and the empty states) is the web session's job, from
   `docs/LOAN-READINESS-CONTRACT.md`.
+
+## KX-A0 — FR-017 extra materials: verify and decide (cloud, kitchen-extras)
+
+**Sources**, in order of precedence (all copied into `docs/` in this commit):
+1. `KITCHEN-EXTRAS-EXEC-PLAN-REVIEW.md` (R1–R9);
+2. `KITCHEN-EXTRAS-PLAN-REVIEW.md` (C1–C12, X-D16…X-D23);
+3. the approved execution plan and the owner's Q1–Q4 answers (X-D12…X-D15);
+4. `KITCHEN-EXTRAS-PLAN.md` (X-D1…X-D11);
+5. `KITCHEN-FRS-FR017-EXTRA-MATERIALS.md` and the prototype.
+
+**Branch:** `kitchen-extras`, from `origin/master` @ `1a642bd`. Read-only session, apart from tooling and the baseline.
+
+### Findings (file:line; paths under `src/Modules/`)
+
+| # | Question | Finding | Effect |
+|---|---|---|---|
+| 1 | How `MaterialRequestPurpose` is stored | `byte`, `HasConversion<byte>()` → smallint, no CHECK (`Kitchen.Infrastructure/Configurations/MaterialRequestConfiguration.cs:45`). Values: Manual 1, Initial 2, TopUp 3, ReRequest 4 (`Kitchen.Domain/Enums/MaterialRequestPurpose.cs:6-12`) | Append `Extra = 5` |
+| 2 | How `PurchaseOrderSource` is stored | `byte` → smallint, no CHECK (`Inventory.Infrastructure/Configurations/PurchaseOrderConfiguration.cs:23`). Values: Manual 1, KitchenMealCheck 2, KitchenPlanRelease 3. The handler maps with `Enum.TryParse(@event.Source, …)` (`Inventory.Infrastructure/IntegrationEvents/KitchenPurchaseRequestedHandler.cs:30`) | Append `KitchenExtra = 4`. The event shape is unchanged (`Kitchen.Contracts/Events/KitchenIntegrationEvents.cs:52-56`) |
+| 3 | The unique index on (plan, purpose, PO) | `IX_MaterialRequests_SourcePlanId_Live` on (SourcePlanId, Purpose, SourcePurchaseOrderId), unique, NULLS NOT DISTINCT, filter `"SourcePlanId" IS NOT NULL AND "Status" IN (1,2,3)` (`MaterialRequestConfiguration.cs:40-43`). Last changed in `20260928003353_SESplitRelease.cs:91-98`. It is caught by name in RequestProductionMaterials:104, ReRequestMaterials:199, GenerateShortageRequest:101 and PlanReleaseService:205 | Add `AND "Purpose" <> 5` and keep the name |
+| 4 | Whether readiness counts linked requests | It counts every **active** `ProductionOrderRequests` link, whatever the request's purpose (`Kitchen.Infrastructure/ProductionReadinessService.cs:125-132`). A link to a Rejected or Cancelled request gives MaterialsRejected (:148-151). Ready needs all links Issued/Closed, no Pending delivery, the order's own PO not open, and coverage of the plan group's summed `ActualQty` (:154-203) | An Extra link blocks Ready on its own. Extra lines are counted in coverage |
+| 5 | Whether `UpdateServings` rebuilds lines | No. `ProductionOrder.UpdateServings` (:110-118) has no callers, and nothing removes or rebuilds `ProductionOrderLines`; lines are only added (CreateProductionOrder:78, PlanOrderFactory:52, GenerateProductionOrders:78, PlanReleaseService:101) | Extra lines are safe. The C9 delete is the first line delete: a BR-007 exception |
+| 6 | Ready → Awaiting* | `ChangeStatus` is private (`Kitchen.Domain/Production/ProductionOrder.cs:256-261`), and no method leaves Ready. `AwaitPurchase(po)` needs Draft and sets the single `PurchaseOrderId` (:71). Both PO inbox handlers find orders by that column (`PurchaseOrderReceivedHandler.cs:42,72`, `PurchaseOrderCancelledHandler.cs:141`) | Q1 → X-D12 |
+| 7 | V1's dynamic grant | `KitchenManagerPermissions` = every Kitchen permission in the registry minus 4 (`Hr.Infrastructure/Seeding/KitchenRoleSeeder.cs:201-208`). On a fresh database it would give KitchenManager `Kitchen.Extras.Approve` | Q2 → X-D13 |
+| 8 | Where the settings live | Kitchen has no settings table (`Kitchen.Infrastructure/Jobs/MealExpiryWriteOffJob.cs:18`). `KitchenStoreManagedFrom` lives in `inv.Settings` (`Inventory.Domain/SettingKeys.cs:17`; seeded at `Inventory.Infrastructure/Seeding/InventorySettingsSeeder.cs:33-39`; `PUT /api/inventory/settings/{key}` under `Settings.Update`, with a per-key validation switch at `Inventory.Application/Features/Settings/UpdateInventorySetting.cs:49-80`) | Q3 → X-D14 |
+| 9 | The FinanceManager role name | `"FinanceManager"` (`Hr.Contracts/FinanceRoleNames.cs:8-13`), created by `FinanceRoleSeeder.cs:87-90` | As planned |
+| 10 | Permission counts | Kitchen `ExpectedCount` = 49 (`Kitchen.Infrastructure/Access/KitchenPermissionSource.cs:13`). The catalog is 200 (fix5 6 on this branch: `catalog 200`) | The new totals are 53 / 204. The stale "43" comments are at KitchenPermissionSource.cs:7, KitchenPermissions.cs:6 and KitchenRoleSeeder.cs:200 |
+| 11 | The history trigger | Function `kit.production_order_status_history_immutable()` with a row trigger and a no-truncate trigger (`Kitchen.Infrastructure/Persistence/Migrations/20260928003353_SESplitRelease.cs:168-175`). There is no REVOKE | Copy it exactly, with no REVOKE |
+| 12 | Extra lines and release/top-up | `PlanReleaseService` adopts the plan's Draft orders (R3), and its shortfall, `TopUpService` and plan re-request all sum `ActualQty` | Q4 → X-D15 |
+| 13 | The PO inbox handlers | Received: orders found by `o.PurchaseOrderId`; replay check = a TopUp with `SourcePurchaseOrderId` (`PurchaseOrderReceivedHandler.cs:66,72-75`). Cancelled: `DetachPurchase` / `UnlinkPurchaseOrder` (:141-157) | An extra branch runs first in each |
+| 14 | `CancelProductionOrder` and "M4" | The handler touches no request or PO; it only refreshes readiness (`Kitchen.Application/Features/Production/CancelProductionOrder.cs:32-59`). There is no "M4" rule in the code. Kitchen has no event to cancel an Inventory PO | Cancel the extras and their requests with nothing issued. Leave open POs alone (C8 lists them) |
+| 15 | Plan close | `CloseProductionPlan` has no blocker list; it only requires `Approved` (`Kitchen.Application/Features/Planning/CloseProductionPlan.cs:49`) and returns the open PO ids (:74-89) | New 409 `Extra.PendingOnPlan`; the extras' POs are added to the returned list |
+| 16 | Helpers to reuse | `KitchenFreeStock.ReadAsync(db, kitchenId, exclude, asOf, ct)` + `AsOfFor` (`Kitchen.Infrastructure/Production/KitchenFreeStock.cs:35-36`); `IKitchenStoreStockReader.GetAsync` (`Inventory.Contracts/IKitchenStoreStockReader.cs:7-23`); `IIngredientValueSource` (`Kitchen.Contracts/Costing/IIngredientValueSource.cs:24-30`); `IUnitCostEstimator` (`Inventory.Contracts/IKitchenCostingReaders.cs:10-13`); `KitchenReadinessLock.AcquireAsync`; `DocumentNumbering.NextAsync` (`Kitchen.Infrastructure/DocumentNumbering.cs:15-32`) | No second availability or price rule |
+| 17 | Environment | The cloud container started empty. `scripts/cloud-setup.sh` brought up Postgres 17 (Docker) and the API on master | See the baseline below |
+
+### Answers the plan review asked for (C2, C9, C10, C11)
+
+- **C2, seeder boot order:** `Hr.Infrastructure/HrModule.cs:130` runs `KitchenRoleSeeder`, then `:132` runs `FinanceRoleSeeder`. Modules seed in the assembly order of `Api/Program.cs:26-34`, through `ModuleDiscovery`, which does not sort.
+  - FinanceRoleSeeder has markers `Seed.FinanceRolesV1/V2` (`FinanceRoleSeeder.cs:20-29`) and no GrantOnce helper.
+  - This confirms the C2 trap. FinanceManager's grant goes in a new `Seed.FinanceRolesV3`.
+- **C9, a line with `ActualQty` 0:** it cannot exist. It is refused by `UpdateProductionOrderLineQuantity.cs:24` (`GreaterThan(0)`), and the domain throws (`Kitchen.Domain/Production/ProductionOrderLine.cs:48-53`).
+  - Produce does not skip lines, and `BuildingBlocks/Allocation/BatchAllocator.cs` (the top of `Allocate`) throws `ArgumentOutOfRangeException` on ≤ 0, so a 0 line would be a 500.
+  - There is no DB CHECK (`ProductionOrderLineConfiguration.cs:15-16`).
+  - ⇒ A line that would reach 0 is deleted (C9 conditions), never set to 0.
+- **C10, grants:** `deploy/migrate/00-bootstrap.sql:25-29` sets `ALTER DEFAULT PRIVILEGES` (tables, sequences, functions), and `99-grants.sql:37-52` grants on every table and sequence in each schema.
+  - New `kit` tables and the `kxr` sequence need no explicit grant.
+  - Only a migration with `REVOKE … FROM PUBLIC` must be mirrored in `99-grants.sql:59-64` (`check-ledgers.sh:10-18`). The extras history copies `ProductionOrderStatusHistory` (no REVOKE), so it gets no line.
+- **C11, settings cache:** `Inventory.Infrastructure/Settings/InventorySettingsReader.cs:27` is a static class with no fields, and every method reads the DB (:31, :39, :47, :55). There is nothing to invalidate.
+
+None of the five answers contradicts a correction, so there is no stop.
+
+### Decisions (owner answers and the reviews)
+
+| # | Decision |
+|---|---|
+| X-D12 (Q1) | An extra approved on a Ready order moves it to AwaitingMaterials through a new `ProductionOrder.ReopenForExtra` (ChangeStatus, bySystem, note «مادة إضافية KXR_…»). The order never takes the extra's PO into its single `PurchaseOrderId`. Readiness also waits while an approved extra of the order has an open PO |
+| X-D13 (Q2) | `Seed.KitchenRolesV5` grants KitchenManager and Cook, and removes `Kitchen.Extras.Approve` from KitchenManager's role claims, once |
+| X-D14 (Q3) | The two limits live in `inv.Settings` (category Kitchen), editable through `PUT /api/inventory/settings/{key}` under `Settings.Update`. Kitchen reads them through `Inventory.Contracts.IKitchenExtraSettingsReader` |
+| X-D15 (Q4) | `IsExtra` lines are left out of `PlanShortageCalculator`, `TopUpService` and plan-level re-request. They stay in readiness coverage, Produce and costing |
+| X-D16 (C1) | `KitchenApprovalScope` is organisation-wide for holders of `Kitchen.Extras.Approve` (no KitchenStaff requirement), with the same lock order. It is used by approve, reject and the approver's reads |
+| X-D17 (C2) | FinanceManager's grant goes in a new `FinanceRoleSeeder` step. `KitchenRoleSeeder` V5 = KitchenManager and Cook grants plus the KitchenManager cleanup |
+| X-D18 (C3) | `MaterialRequests.SourceExtraId`, plus a unique index on (SourceExtraId, SourcePurchaseOrderId), NULLS NOT DISTINCT, on live statuses |
+| X-D19 (C4/R9) | `TotalCost` = recipe + charged extras. Overhead is outside it. `BatchMoneyOverride` is unchanged. New fields `ExtrasChargedCost` and `OverheadCost`; NULL is read as 0 (R4) |
+| X-D20 (C5/C7) | `ProductionExtra.SourceStatus` (PurchaseCancelled, ClosedShort, ReceivedAfterClose), plus `PUT /api/kitchen/extras/{id}/reduce` |
+| X-D21 (C6) | An Extra request can be re-requested one request at a time, keeping `SourceExtraId` |
+| X-D22 (C10) | Grants: default privileges cover the new tables (above), proved as `ams_app` in KX-A1 |
+| X-D23 (C12/R8) | Every seeding change is proved on `ams_kx_fresh` and `ams_kx_upgrade` |
+
+### Baseline (C12)
+
+**`ams_kx_upgrade` was built on master `1a642bd`.**
+- **Setup:** created UTF8 from `template0`, the 7 migration sets applied with `apply_migrations`, then master's API booted on :5281 (`scripts/kproof/restart-api.sh`).
+- **Markers after boot** (`hr.settings`):
+  ```
+  Seed.CostingCleanupV1, Seed.FinanceRolesV1, Seed.FinanceRolesV2, Seed.InventoryRolesV1…V6, Seed.KitchenRolesV1…V4
+  ```
+- **Role claims after boot:**
+  ```
+       Name      | claims |                   watched
+  ----------------+--------+---------------------------------------------
+   Admin          |    200 | Kitchen.Costing.Manage,Kitchen.Costing.View
+   Cook           |     25 |
+   FinanceManager |     39 |
+   KitchenManager |     45 | Kitchen.Costing.Manage,Kitchen.Costing.View
+  ```
+
+**kproof users and data** were seeded on both the dev DB `ams_modular` (:5280) and `ams_kx_upgrade` (:5281), through `seed-users.mjs` and `kproof-data.mjs`.
+- `cloud-common.sh` pins `AMS_API_URL` to :5280, so the :5281 run calls node directly.
+- `kw` + `fix5` ran on master as a baseline:
+  ```
+  | kw | 13 | 13 | 0 |
+  | fix5 | 7 | 7 | 0 |
+  | **total** | **20** | **20** | **0** |
+  ```
+
+**R4 baseline:** the new `scripts/kproof/kx-r1-capture.mjs` saves the raw R1 bytes (JSON + 7 CSV sections) of every Produced order.
+```
+[20:46:26] captured 4 produced orders (32 files) from ams_modular into docs/kx-baseline/r1-pre
+[20:46:28] compare with docs/kx-baseline/r1-pre: 32 byte-identical, 0 different, 0 missing
+```
+The second line is a re-capture compared with the first, which shows the output is stable. KX-A4 compares against this capture.
+
+**Dumps** (`docs/kx-baseline/`, git-ignored): `ams_kx_upgrade.pre-kx.dump` (427130 bytes) and `ams_modular.pre-kx.dump` (498805 bytes). They were taken with the container's `pg_dump` 17.11, because the host's `pg_dump` 16 refuses a 17 server.
+
+### Tooling deviations
+
+1. **The kproof target guard** (`scripts/kproof/proofs/lib.mjs`) also accepts `ams_kx_fresh` and `ams_kx_upgrade`. The two names were set by the owner and don't match `^ams_modular(_\w+)?$`. `AMS_KPROOF_CONFIRM` is still required.
+2. **The environment's `AMS_TEST_PASSWORD` has no digit**, so the password policy refuses it (seen again here: `400 Auth.PasswordRequiresDigit`). A throwaway test password is kept in `~/.kx-test-pw` (mode 600, outside the repo) and exported per shell. It is never printed or committed.
+3. **`dotnet tool restore`** was needed before `cloud-setup.sh` could run dotnet-ef from the root tool manifest.
+
+## KX-A1 — domain and migration `KXExtras` (cloud, kitchen-extras)
+
+### What landed
+
+**Domain** (`src/Modules/Kitchen/Kitchen.Domain`):
+- `Enums/ExtraEnums.cs`: `ExtraKind`, `ExtraReason`, `ExtraCharge`, `ExtraStatus` and `ExtraSourceStatus`, all bytes, append only.
+- `MaterialRequestPurpose.Extra = 5`, appended.
+- `Production/ProductionExtra.cs`:
+  - the aggregate, which is `ISeasonStamped`, `IAuditable` and has an `xmin` row version;
+  - the domain event `ProductionExtraStatusChanged`;
+  - the insert-only `ProductionExtraStatusHistory`.
+  - Methods:
+    - `ApproveWithinLimit`: a system row with «ضمن صلاحية مدير المطبخ (≤ الحد)» and no deciding employee;
+    - `Approve`: SoD, returns `Extra.SelfApproval`;
+    - `Reject`: the note is required;
+    - `Cancel`, `SetSplit`, and the attach/detach methods;
+    - `MarkPurchaseCancelled`, `MarkClosedShort` (R3), `MarkReceivedAfterClose` (C7), `Reduce` (C5);
+    - `Note`, which writes a same-status history row.
+- **Changed entities:**
+  - `ProductionOrderLine`: `IsExtra`, `ExtraId`, `ChargeToOverhead`, `CreateExtra`, `ReduceExtra` (R3: PlannedQty down, ActualQty = min).
+  - `ProductionConsumption`: `ChargeToOverhead`.
+  - `MaterialRequestLine`: `ExtraId`, `CreateForExtra`, `LowerRequested` (R2).
+  - `MaterialRequest`: `SourceExtraId` (C3), `CreateForExtra`.
+  - `ProductionOrder`: `ExtrasChargedCost` and `OverheadCost` (C4, nullable), `ReopenForExtra` (X-D12: Ready → AwaitingMaterials, bySystem, through `ChangeStatus`).
+- `Errors/ExtraErrors.cs`: 15 codes. `Extra.ReduceInvalid` carries the minimum in `Args` (a `{0}` template, RV6).
+- `Inventory.Domain/Enums/PurchaseOrderSource.KitchenExtra = 4`, appended. No migration is needed (it is a byte with no CHECK).
+
+**Infrastructure:**
+- `ProductionExtraConfiguration` and `ProductionExtraStatusHistoryConfiguration`.
+- The column configurations.
+- Two DbSets.
+- **`IX_MaterialRequests_SourcePlanId_Live`** gains `AND "Purpose" <> 5` and keeps its name.
+- **New** `UX_MaterialRequests_SourceExtra_Live` (C3).
+- **New** `IX_ProductionOrderLines_ExtraId`, unique on non-null values: one line per extra.
+
+**Application:** `ProductionExtraStatusHistoryHandler` is the one writer of the history table, with the same shape as the order's.
+
+**Migration `20261014205325_KXExtras`:**
+- the scaffolded tables, columns and indexes;
+- the hand-added `kit.kxr_number_seq`;
+- the trigger function and the two triggers, copied from `SESplitRelease` (row + no-truncate, no REVOKE).
+- `Down()` drops the triggers, the function and the sequence.
+
+**Tooling:**
+- `scripts/kproof/resx-add.mjs`: adds both resx entries from a UTF-8 JSON file.
+- `fix5` 6 now counts **kit = 33 tables** (was 31).
+
+### Proofs (quoted)
+
+**Pre-migration dump:** `docs/kx-baseline/ams_modular.pre-kx.dump` (KX-A0).
+
+**The model is clean** after `migrations add` + `dotnet format`:
+```
+$ dotnet ef migrations has-pending-model-changes --context KitchenDbContext …
+No changes have been made to the model since the last migration.
+$ dotnet ef migrations has-pending-model-changes --context InventoryDbContext …
+No changes have been made to the model since the last migration.
+```
+
+**Applied to the dev database** `ams_modular` (`apply_migrations`, all seven sets, idempotent).
+
+**`\d kit."ProductionExtras"`**, abridged: 32 columns, every enum a smallint, quantities numeric(18,3).
+```
+Check constraints:
+    "CK_ProductionExtras_Charge" CHECK ("Charge" >= 1 AND "Charge" <= 2)
+    "CK_ProductionExtras_Kind" CHECK ("Kind" >= 1 AND "Kind" <= 2)
+    "CK_ProductionExtras_Quantity" CHECK ("Quantity" > 0::numeric)
+    "CK_ProductionExtras_ReasonCategory" CHECK ("ReasonCategory" >= 1 AND "ReasonCategory" <= 5)
+    "CK_ProductionExtras_ReasonText" CHECK (char_length(btrim("ReasonText"::text)) >= 3 AND char_length(btrim("ReasonText"::text)) <= 500)
+    "CK_ProductionExtras_SourceStatus" CHECK ("SourceStatus" IS NULL OR "SourceStatus" >= 1 AND "SourceStatus" <= 3)
+    "CK_ProductionExtras_Split" CHECK ("FromKitchenQty" >= 0::numeric AND "FromStoreQty" >= 0::numeric AND "ToPurchaseQty" >= 0::numeric AND ("FromKitchenQty" + "FromStoreQty" + "ToPurchaseQty") = "Quantity")
+    "CK_ProductionExtras_Status" CHECK ("Status" >= 1 AND "Status" <= 4)
+Referenced by:
+    TABLE "kit."MaterialRequests"" CONSTRAINT "FK_MaterialRequests_ProductionExtras_SourceExtraId" …
+    TABLE "kit."ProductionExtraStatusHistory"" CONSTRAINT "FK_ProductionExtraStatusHistory_ProductionExtras_ExtraId" …
+    TABLE "kit."ProductionOrderLines"" CONSTRAINT "FK_ProductionOrderLines_ProductionExtras_ExtraId" …
+```
+
+**Indexes** (`pg_indexes`):
+```
+CREATE UNIQUE INDEX "IX_MaterialRequests_SourcePlanId_Live" ON kit."MaterialRequests" USING btree ("SourcePlanId", "Purpose", "SourcePurchaseOrderId") NULLS NOT DISTINCT WHERE (("SourcePlanId" IS NOT NULL) AND ("Status" = ANY (ARRAY[1, 2, 3])) AND ("Purpose" <> 5))
+CREATE UNIQUE INDEX "UX_MaterialRequests_SourceExtra_Live" ON kit."MaterialRequests" USING btree ("SourceExtraId", "SourcePurchaseOrderId") NULLS NOT DISTINCT WHERE (("SourceExtraId" IS NOT NULL) AND ("Status" = ANY (ARRAY[1, 2, 3])))
+CREATE UNIQUE INDEX "IX_ProductionOrderLines_ExtraId" ON kit."ProductionOrderLines" USING btree ("ExtraId") WHERE ("ExtraId" IS NOT NULL)
+```
+`kxr_number_seq` exists, and `kit` now has 33 tables.
+
+**The history table is insert-only, as postgres on the dev database.** A real extra and a history row were inserted in a transaction that was rolled back:
+```
+INSERT 0 1
+INSERT 0 1
+ERROR:  kit.ProductionExtraStatusHistory is insert-only (KX)          <- UPDATE
+ERROR:  kit.ProductionExtraStatusHistory is insert-only (KX)          <- DELETE
+ERROR:  new row for relation "ProductionExtras" violates check constraint "CK_ProductionExtras_ReasonText"   <- 'ab'
+ERROR:  new row for relation "ProductionExtras" violates check constraint "CK_ProductionExtras_Split"        <- split ≠ quantity
+```
+On the empty table: `TRUNCATE` → `ERROR:  kit.ProductionExtraStatusHistory is insert-only (KX)`.
+
+**C10, as the production app role.** Setup:
+- a scratch copy `ams_kx_grants` (`pg_restore` of the migrated dev database);
+- `deploy/migrate/00-bootstrap.sql` (`-v app_password=…`), then `99-grants.sql`;
+- `psql -U ams_app`.
+
+Output:
+```
+ current_user
+ ams_app
+INSERT 0 1                                    <- ProductionExtras, Number from nextval('kit.kxr_number_seq') = KXR_000001
+INSERT 0 1                                    <- ProductionExtraStatusHistory
+UPDATE 1                                      <- ProductionExtras (the app updates its rows)
+ERROR:  kit.ProductionExtraStatusHistory is insert-only (KX)      <- UPDATE history
+ERROR:  kit.ProductionExtraStatusHistory is insert-only (KX)      <- DELETE history
+ERROR:  permission denied for table ProductionExtraStatusHistory  <- TRUNCATE (ams_app has no TRUNCATE)
+ERROR:  permission denied for schema kit                          <- CREATE TABLE (no DDL)
+```
+The default privileges and the `99-grants.sql` loop covered the new tables and the sequence with no edit. The scratch database was dropped afterwards.
+
+**No regression** (dev database, new build):
+```
+| kw | 13 | 13 | 0 |
+| fix5 | 7 | 7 | 0 |
+| fix6 | 8 | 8 | 0 |
+| se2 | 5 | 5 | 0 |
+| **total** | **33** | **33** | **0** |
+```
+
+**Checks:**
+- `dotnet build -warnaserror`: 0 warnings.
+- `format-check.sh`: exit 0.
+- `check-resx`: `Kitchen: 108 codes, 0 exempt (parameterized), 0 missing`.
+- `check-readiness-lock`: `17 handlers take the readiness lock first; 6 finance lock-order checks pass`.
+
+### Deviations
+
+1. **History notes are up to 500 characters**, not 200 like the order history. R3's closed-short row carries the old and the new quantities. The trigger itself is copied exactly.
+2. **Extra CHECKs** beyond the plan's "range CHECKs": positive quantity, the split adds up to the quantity, and the reason length 3..500. These are database backstops for the domain rules.
+3. **Four new codes** beyond the plan's list: `Extra.NotFound`, `Extra.NotOpen`, `Extra.ProductInactive` and `Extra.NotApproved`. The handlers need them, and each has Arabic and English entries.
+4. **`kx.mjs` starts in KX-A2.** It is the first session with endpoints. KX-A1's proofs are the SQL above.
+
+## KX-A2 — preview, create, reads, permissions, seeding, settings (cloud, kitchen-extras)
+
+### What landed
+
+**Permissions** (`Kitchen.Contracts.KitchenPermissions.Extras`):
+- `Kitchen.Extras.View/Create/Approve/Cancel`. `Approve` is dangerous; each action is implied by `View`.
+- `ExpectedCount` 49 → **53**, catalog **204**. The stale "43" comments are fixed.
+
+**Seeding:**
+- **`Seed.KitchenRolesV5`** (`KitchenRoleSeeder`, one transaction, once):
+  - KitchenManager gets View/Create/Cancel; the Cook gets View;
+  - then `Kitchen.Extras.Approve` is **deleted from KitchenManager's role claims**. V1's "every Kitchen permission" filter grants it on a fresh database, and V1 is never edited (X-D13).
+- **`Seed.FinanceRolesV3`** (`FinanceRoleSeeder`): FinanceManager gets View + Approve. It lives here, not in V5, because the Kitchen seeder runs first (`HrModule.cs:130` before `:132`, C2/X-D17).
+
+**Settings** (X-D14, C11):
+- `Kitchen.ExtraApprovalLimit` (300) and `Kitchen.ExtraApprovalPercent` (10) in `inv.Settings`, category Kitchen, seeded.
+- Validation cases in `UpdateInventorySetting`: the limit is a decimal ≥ 0; the percent is 0..100.
+- Read through the new `Inventory.Contracts.IKitchenExtraSettingsReader`, implemented over the uncached `InventorySettingsReader`.
+
+**Approver scope** (C1, X-D16): `Kitchen.Infrastructure/Access/KitchenApprovalScope.cs`.
+- A holder of `Extras.Approve` acts on extras organisation-wide: the kitchen must exist, its row is taken FOR SHARE, an inactive kitchen gives 409, and no staff row is needed.
+- Everyone else falls through to `EnsureKitchenWritableAsync` / `ApplyKitchenScope`.
+- There is also a new `ApplyKitchenScope(IQueryable<ProductionExtra>)` overload.
+
+**AMS0002** (R5):
+- `"ProductionExtra"` is in `ScopedSetTypeNames`.
+- `ApplyKitchenApprovalScope` and `EnsureKitchenApprovalScopeAsync` are gate names.
+
+**Calculator** (`Kitchen.Application/Features/Extras/ExtraCalculator.cs`): the one split/value/approval computation, used by preview, create and (KX-A3) approval.
+- The X-D5 split:
+  - from the kitchen = `KitchenFreeStock` (this order's reservation excluded) beyond the order's own lines' need of the product;
+  - from the store = the kitchen store net of open requests, or the main inventory for a kitchen with no store;
+  - the rest = purchase.
+- The value comes from `IIngredientValueSource`.
+- Approval when the value is unknown, above the limit, or above the percentage of the planned material cost of the order's recipe lines.
+- Warning codes: `DuplicateExtra`, `OpenPurchaseOrder`, `InRecipe`, `UnknownValue`.
+
+**Apply** (`ExtraApplication.cs`, §3.4):
+- the IsExtra order line;
+- the Extra request: Submitted, `SourceExtraId`, one line with `ExtraId`, linked to the order;
+- the purchase part: a pre-assigned PO id, `KitchenPurchaseRequested{Source:"KitchenExtra"}` on the outbox, kept on the extra only;
+- a Ready order goes to AwaitingMaterials through `ReopenForExtra` (note `extra KXR_…`, mapped to «مادة إضافية KXR_…» in `KitchenSystemNotes`).
+- **Readiness** also waits while an approved extra of the order has an open PO (X-D12).
+
+**Routes** (`ProductionExtraEndpoints.cs`):
+- `POST /api/kitchen/extras/preview` (Create): an `IQuery`, so no transaction and no lock.
+- `POST /api/kitchen/extras` (Create).
+- `GET /api/kitchen/extras` (View): optional paging, `X-Total-Count`, `status=open|all|<status>`.
+- `GET /api/kitchen/extras/{id}` (View): history, links, issued/received/consumed, `reduceMinimum`.
+- `GET /api/kitchen/lookups/production-meals?planId=|productionOrderId=` (View).
+
+**Create, in order:**
+1. reason and text: 400 `Extra.ReasonRequired` / `Extra.ReasonTextRequired`;
+2. order kitchen scope: 404, inactive 409;
+3. `KitchenReadinessLock`;
+4. R6 (`planId` not the order's plan, or the order cancelled → 409 `Extra.MealNotInProduction`);
+5. order open, season active, product active, fractions;
+6. recompute, take the `KXR_` number;
+7. Approved by the system (§3.4 in the same transaction) or PendingApproval.
+
+**Q4 (X-D15):**
+- `PlanShortageCalculator` already sums recipes × plan lines, not order lines, so extras were never in it (checked).
+- `TopUpService.StillNeededAsync` now skips `IsExtra` lines and Extra-purpose requests.
+- The release's PO-share split skips `IsExtra` lines.
+
+`ProductionOrderLineDetail` gained `IsExtra`, `ExtraId` and `ChargeToOverhead`, appended.
+
+**Migration `KXExtraRequestPointer`** (found by proof 4): `KXExtras`' FK on `ProductionExtras.MaterialRequestId` together with `MaterialRequests.SourceExtraId` formed a cycle that EF can't order:
+```
+System.InvalidOperationException: Unable to save changes because a circular dependency was detected in the data to be saved: 'ProductionExtra [Added] <-
+ForeignKeyConstraint { 'SourceExtraId' } MaterialRequest [Added] <-
+ForeignKeyConstraint { 'MaterialRequestId' } ProductionExtra [Added]
+```
+`MaterialRequestId` is now an indexed pointer (`SourceExtraId` is the real link, C3). A new migration drops the FK, because `KXExtras` had already run on the three databases.
+
+**Suite counts moved** (KX +4 permissions):
+- catalog 200 → 204;
+- Admin 204, KitchenManager 48, Cook 26, FinanceManager 41;
+- updated in `fix5` 6, `fin1` 1/2, `cloud-verify.sh` (also kit = 33), `cloud-fresh-check.sh` and `deploy/checks.sh`.
+
+The suite takes `--db=<name>` (R8). `csv1` 7 knows the `extra …` note kind.
+
+### R8: the two proof databases
+- `ams_kx_upgrade` (built in KX-A0 on master): the branch's migrations applied, booted on :5281. V5 log: `Seed.KitchenRolesV5: … Kitchen.Extras.Approve removed from KitchenManager (0 role claim(s)).`
+- `ams_kx_fresh`: created from this branch, all migrations applied, booted once on :5282, then kproof users and data seeded. V5 log: `… removed from KitchenManager (1 role claim(s)).` (V1 had granted it).
+
+**Role claims** (`count(*)` | extras claims), **identical on fresh, upgrade and dev:**
+```
+Admin|204|Kitchen.Extras.Approve,Kitchen.Extras.Cancel,Kitchen.Extras.Create,Kitchen.Extras.View
+Cook|26|Kitchen.Extras.View
+FinanceManager|41|Kitchen.Extras.Approve,Kitchen.Extras.View
+KitchenManager|48|Kitchen.Extras.Cancel,Kitchen.Extras.Create,Kitchen.Extras.View
+```
+
+### Proofs (`kx`, quoted from `ams_kx_fresh`; `ams_kx_upgrade` gave the same results)
+```
+kx 0 [ams_kx_fresh]: {"Admin":"Kitchen.Extras.Approve,Kitchen.Extras.Cancel,Kitchen.Extras.Create,Kitchen.Extras.View","Cook":"Kitchen.Extras.View","FinanceManager":"Kitchen.Extras.Approve,Kitchen.Extras.View","KitchenManager":"Kitchen.Extras.Cancel,Kitchen.Extras.Create,Kitchen.Extras.View"}
+kx 0 [ams_kx_upgrade]: (the same)
+kx 2: KPO_000004 KPROOF-وجبة أرز بالدجاج KX MV8M826V-5 10 / KPO_000005 KPROOF-وجبة سلطة خضراء KX MV8M826V-6 10
+kx 3: {"meal":{…,"servings":10},"kind":"OutsideRecipe",…,"fromKitchen":0,"fromStore":2,"toPurchase":0,"estimatedUnitValue":40,"estimatedValue":80,"perMealImpact":8,"approvalRequired":false,"approvalReason":"WithinLimit","approvalLimit":300,"approvalPercent":10,"plannedMaterialCost":1000,"warnings":[]}
+kx 4: {"id":"01a13c4b-3b37-7324-b48a-ac7a546111be","number":"KXR_000003","status":"Approved"}
+kx 4 history: ->1 01a13c43-… created // 1>2 system ضمن صلاحية مدير المطبخ (≤ الحد)
+kx 5: {"id":"01a13c4b-3d26-7161-ac31-55b52d7f5ddb","number":"KXR_000004","status":"Approved"}   (two live Extra requests on one plan)
+  POST /api/kitchen/extras -> 400 Extra.ReasonRequired
+  POST /api/kitchen/extras -> 400 Extra.ReasonTextRequired
+  POST /api/kitchen/extras -> 403                         (Cook)
+  POST /api/kitchen/extras -> 404 Kitchen.NotFound        (kitchen-B order, kitchen-A manager)
+  POST /api/kitchen/extras -> 409 Extra.MealNotInProduction (R6)
+kx 9: [{"key":"Kitchen.ExtraApprovalLimit","value":"300","category":"Kitchen"},{"key":"Kitchen.ExtraApprovalPercent","value":"10","category":"Kitchen"}]
+  PUT /api/inventory/settings/Kitchen.ExtraApprovalPercent -> 400 Setting.InvalidValue   (150)
+  PUT /api/inventory/settings/Kitchen.ExtraApprovalLimit -> 400 Setting.InvalidValue     (-1)
+| kx | 10 | 10 | 0 |      <- on ams_kx_fresh AND on ams_kx_upgrade
+```
+
+**What proof 4 checks in psql:**
+- the order line `true|<extra>|2.000|2.000|false` (IsExtra, ExtraId, Planned, Actual, ChargeToOverhead);
+- the request `5|2|<extra>|<plan>` (Purpose Extra, Submitted, SourceExtraId, SourcePlanId);
+- an active `ProductionOrderRequests` link.
+
+Proof 5 counts **2** live (status 1..3) Extra-purpose requests sharing one `SourcePlanId`. Before KX-A1's filter this would have been 23505 on `IX_MaterialRequests_SourcePlanId_Live`.
+
+**R5, AMS0002 positive controls** (neither change committed):
+1. An unscoped `await db.ProductionExtras.CountAsync(ct)` in `ExtraSummaries.BuildAsync`:
+   ```
+   ProductionExtraFeatures.cs(308,27): error AMS0002: Method 'BuildAsync' reads DbSet<ProductionExtra>, but no reachable call to a scope gate …
+   ```
+2. Removing `"ApplyKitchenApprovalScope"` from the gate names:
+   ```
+   ExtraCalculator.cs(108,36): error AMS0002: Method 'HasOpenPurchaseOrderAsync' reads DbSet<ProductionExtra> …
+   ExtraCalculator.cs(78,32): error AMS0002: Method 'EstimateAsync' reads DbSet<ProductionExtra> …
+   ProductionExtraFeatures.cs(251,46): error AMS0002: Method 'HandleAsync' reads DbSet<ProductionExtra> …
+   ```
+Both were restored and the full build was green again.
+
+**Kitchen AMS0002 suppressions: 29 → 31** `#pragma warning disable` lines.
+- Handler-class count is unchanged: **4/8**.
+- Non-handler list, two per-method additions:
+  - `ExtraApplication.ApplyAsync`: adds the rows of an extra whose kitchen the caller already passed;
+  - `ProductionOrderNumbers.GetAsync`: order numbers for the ids of extras the caller already scoped.
+
+**No regression on dev** (`ams_modular`, new build):
+```
+| kw | 13 | 13 | 0 |  | fix5 | 7 | 7 | 0 |  | fix6 | 8 | 8 | 0 |  | se2 | 5 | 5 | 0 |  | ks2 | 6 | 6 | 0 |
+| csv1 | 8 | 8 | 0 |  | fin1 | 7 | 7 | 0 |  | fin10 | 16 | 16 | 0 |  | rv4 | 11 | 11 | 0 |  | kx | 10 | 10 | 0 |
+```
+`fin1` 2 first failed on the stale count (`Admin claims: got 204, expected 200`). The count was corrected and the proof then passed.
+
+**Checks:**
+- build `-warnaserror`: 0 warnings.
+- `format-check.sh`: exit 0.
+- `check-resx`: `Kitchen: 108 codes, 0 exempt (parameterized), 0 missing`.
+- `check-readiness-lock`: `18 handlers take the readiness lock first`. The new create handler is counted.
+
+### Deviations
+
+1. **`approvalReason` and the warnings are codes, not Arabic text.** Plan §3.1 said `approvalReasonAr` and Arabic warnings. Following this repo's Arabic-first rule (no hardcoded user-facing strings), the web maps them like every other enum label. The codes: `WithinLimit | OverLimit | OverPercent | UnknownValue` and `DuplicateExtra | OpenPurchaseOrder | InRecipe | UnknownValue`.
+2. **The reason checks run in the handler, not FluentValidation**, so the 400 carries `Extra.ReasonRequired` / `Extra.ReasonTextRequired`. A validator's code would be the property name (the KFIX-1/F5 lesson). The other input rules are Arabic FluentValidation messages.
+3. **A null `charge` takes the X-D6 default** (Packaging → overhead, else production) rather than failing. An undefined value is a 400.
+4. **The kitchen part of the split counts free stock beyond what the order's own lines already need of that product.** This is conservative: the extra never takes stock its own recipe will consume. Plan §3.1 didn't say how the two interact.
+5. **Extra purchases need a store choice when the kitchen has several stores.** `storeWarehouseId` is accepted on create (and on approve, KX-A3), and the release's rule was extracted as `KitchenPurchaseStore.ResolveAsync` and shared. Otherwise the result is 400 `Production.StoreRequired`.
+6. **`TopUpService` no longer subtracts Extra-purpose requests' unissued remainder** from the recipe need (it covers the extra, not the recipe). Pending deliveries of an Extra request still count as in transit there. This is a small overestimate of what has arrived, accepted and recorded.
+
+## KX-A3 — approval, purchase, PO inbox, reduce, re-request (cloud, kitchen-extras)
+
+KRF had not merged to master (`git log 1a642bd..origin/master` was empty), so there was no rebase.
+
+### What landed
+
+All new handlers are in `Kitchen.Application/Features/Extras/`, one verb per file, per this repo's `Features/<Noun>/<Verb>.cs` convention. KX-A2's two bundled files were split too; `check-readiness-lock.mjs` reads one handler per file.
+
+**Approve** (`PUT /api/kitchen/extras/{id}/approve {note?, storeWarehouseId?}`, `Kitchen.Extras.Approve`). R1 lock order:
+1. read the extra with no tracking, through `ApplyKitchenApprovalScope` (only its kitchen);
+2. `EnsureKitchenApprovalScopeAsync` (kitchen row FOR SHARE; organisation-wide for approvers, C1);
+3. `KitchenReadinessLock`;
+4. `ExtraLock.LockAsync` (`SELECT … FOR UPDATE`, then a fresh tracked read) and the status re-check;
+5. the order still open → the split recomputed (`ExtraCalculator`) → `Approve` (SoD) → §3.4 (`ExtraApplication`) → save → readiness refresh.
+
+**Reject** (`PUT …/reject {note}`, `Kitchen.Extras.Approve`): the same order; the note is required (400 `Extra.RejectNoteRequired`).
+
+**Cancel** (`PUT …/cancel {reason}`, `Kitchen.Extras.Cancel`, writable kitchen scope): the same order.
+- A pending extra is simply cancelled.
+- An approved one needs C9 (`ExtraUse.EnsureUnusedAsync`: order not Produced, nothing issued, nothing received on its PO; else 409 `Extra.AlreadyInUse`). Then:
+  - its Draft/Submitted requests are cancelled, links superseded first (R2), so the order isn't flagged MaterialsRejected;
+  - its order line is deleted (C9), after a history row with the line's last quantities;
+  - an open PO stays in Inventory, with a history note;
+  - readiness is refreshed.
+
+**Reduce** (`PUT …/reduce {quantity, note}`, `Kitchen.Extras.Cancel`, approved only):
+- minimum = issued + kitchen part (R2); otherwise 409 `Extra.ReduceInvalid`, with the minimum in Args;
+- the kitchen part stays; store part = min(old store part, what is left); the rest is purchase;
+- the store request asks for max(issued, new store part): closed when fully issued, cancelled when nothing is left;
+- the order line: planned down, actual = min (R3's rule).
+
+**Purchase part:** `KitchenPurchaseRequested{Source:"KitchenExtra"}` with a pre-assigned PO id (KX-A2's `ExtraApplication`). Inventory needed **no change** besides `PurchaseOrderSource.KitchenExtra = 4` (KX-A1).
+- `Enum.TryParse` maps the string.
+- **R7: the handler already sets the kitchen and the season for every source**:
+  ```
+  Inventory.Infrastructure/IntegrationEvents/KitchenPurchaseRequestedHandler.cs:32-36
+      var order = PurchaseOrder.Create(
+          @event.PurchaseOrderId, number, @event.StoreWarehouseId, null, source, @event.KitchenId,      <- SourceKitchenId
+          @event.ProductionOrderId, @event.PlanId, @event.MealId, @event.Servings, null, null);
+      // SE-A1 (N4): the kitchen's Active season - system caller, so none means null, never a failure.
+      order.StampSeason(await seasons.GetActiveSeasonIdAsync(@event.KitchenId, ct));                 <- SeasonId
+  ```
+  `UpdatePurchaseOrder` (`PurchaseOrders.cs:240`) keeps a non-Manual PO's warehouse, so a KitchenExtra PO is protected like the other kitchen-raised ones.
+
+**PO inbox** (`Kitchen.Infrastructure/Extras/ExtraPurchaseInbox.cs`). The extra branch runs FIRST in `PurchaseOrderReceivedHandler` and `PurchaseOrderCancelledHandler`: the extra is found by its PO id, the kitchen comes from it, the readiness lock is taken, then `ExtraLock`. It never throws for a business reason.
+- **Received in full:** an Extra request for min(received, the extra's purchase part), Submitted, `SourcePurchaseOrderId` = the PO, linked to the order. It checks for an existing (extra, PO) request first (C3), with `UX_MaterialRequests_SourceExtra_Live` as the backstop.
+- **Closed short (R3):** `PlannedQty -= missing`, `ActualQty = min`, `Quantity -= missing`, `ToPurchaseQty = received`, plus a history row with the old and new values. The line is deleted (and the extra cancelled) only when nothing would be left.
+- **Order not open / extra not approved (C7):** no request; `SourceStatus = ReceivedAfterClose`.
+- **Cancelled (C5):** the PO is cleared and `SourceStatus = PurchaseCancelled`; the extra stays Approved.
+
+**C6:**
+- `POST /api/production-orders/re-request?materialRequestId=<an Extra request>` → `ExtraDocuments.ReRequestAsync`:
+  - a new Extra request (same `SourceExtraId` and source PO) for the unissued remainder;
+  - the old link is superseded; the order re-awaits.
+- Plan-level re-request no longer supersedes links to rejected **Extra** requests (X-D15): an extra's rejection is handled per request.
+
+**Lock checker:** `check-readiness-lock.mjs` now knows `EnsureKitchenApprovalScopeAsync` takes the kitchen row (N12 order). That gives **21 handlers** checked.
+
+**Kitchen AMS0002: 31 → 38** pragma lines. The handler-class count is unchanged (**4/8**). Kitchen's non-handler list (per-method) adds:
+- `ExtraLock.LockAsync`;
+- `ExtraDocuments.CancelOpenRequestsAsync`, `.LowerStoreRequestAsync`, `.RemoveOrShrinkLineAsync`, `.ReRequestAsync`;
+- `ExtraPurchaseInbox.ReceivedAsync`, `.CancelledAsync`.
+
+All are called under the extra's lock, after a kitchen scope gate, or from a system inbox reaction.
+
+### Proofs (`kx` 10-21; quoted from `ams_kx_fresh`; `ams_kx_upgrade` and dev gave the same 22/22)
+```
+kx 11 preview: from kitchen 0, store 0, purchase 2, value 520, OverLimit
+kx 11: {"id":"01a13c6a-6983-7833-80fa-7c143299f0c4","number":"KXR_000031","status":"PendingApproval"}     (no request, no PO, no line)
+  PUT /api/kitchen/extras/…/approve -> 409 Extra.SelfApproval        (Admin approving his own)
+  PUT /api/kitchen/extras/…/approve -> 403                          (Cook)
+kx 13: FM inbox 4 pending, ghee row canApprove=true kitchen=KPROOF-مطبخ MV8NFTCE      (FM has 0 KitchenStaff rows - asserted)
+kx 13: PO 01a13c6a-6b40-…: 1 | 4 | <kitchen> | <season> | <order A>; lines <ghee> x 2.000     (Draft, KitchenExtra, kitchen, season, order)
+kx 14: outbox 01a13c6a-71b0-… | 2026-10-14 21:56:11.460104+00; requests for (extra, PO): 1; line 2.000
+kx 14: after replay 1 request, outbox error -          (processed_utc reset AND the inbox row deleted; no 23505)
+kx 14 R7: finance draft 1 | 520.00 | fund 2 | kitchen <kitchen> | season <season>
+  PUT …/reject -> 400 Extra.RejectNoteRequired
+kx 16 approve∥reject: 200  / 409 Extra.NotPending -> status 2
+kx 16 approve∥approve: 409 Extra.NotPending / 200 ; purchase orders on it: 1        (one order line)
+kx 16 approve∥cancel: approve 200  / cancel 204  -> status 4, lines 0, live requests 0
+      (and 0 occurrences of 40P01 in the API log since the races - asserted)
+kx 17: split kitchen 1.000 store 0.000 purchase 2.000
+kx 17: order history last row: extra KXR_000037 | system          (Ready -> AwaitingMaterials, X-D12)
+  PUT …/reduce -> 409 Extra.ReduceInvalid
+kx 17: reduce 0.5 detail: يجب ألا تقل الكمية الجديدة عن 1 وأن تكون أقل من الكمية الحالية.
+      (after the PO was cancelled: SourceStatus 1, PO cleared, extra still Approved; reduce to 1 → extra 1 = kitchen 1, line 1|1 → order Ready)
+kx 18: extra 1.000 | 1.000; line 1.000 | 1.000; history «أُغلق أمر الشراء ناقصًا: الكمية 2 ← 1، الشراء 2 ← 1»
+      (an Extra request for the received 1; issued and received → the order Ready)
+kx 19: استُلم أمر الشراء (2) بعد إغلاق أمر الإنتاج أو المادة الإضافية؛ البضاعة باقية في المخزن      (SourceStatus 3, 0 requests)
+kx 20: {"orderIds":["…"],"materialRequestId":"01a13c6b-7c83-…","materialRequestNumber":"KMR_000035","purchaseOrderId":null}
+      (Purpose 5, Submitted, same SourceExtraId; order MaterialsRejected → AwaitingMaterials; old link inactive)
+kx 21: request line 2.000; store available to a new extra 14 → 17        (reduce 5 → 2: reservation down by 3)
+| kx | 22 | 22 | 0 |      <- ams_kx_fresh, ams_kx_upgrade and ams_modular
+```
+
+**Regression on dev:**
+```
+| kw | 13 | 13 | 0 | | ks2 | 6 | 6 | 0 | | se2 | 5 | 5 | 0 | | fix1 | 9 | 9 | 0 | | fix4 | 5 | 5 | 0 |
+| fix6 | 8 | 8 | 0 | | fin6 | 9 | 9 | 0 | | rv4 | 11 | 11 | 0 | | kx | 22 | 22 | 0 |
+```
+`fix6` 0 first failed: `ProductionExtraDecisions.cs: the kitchen row lock comes after KitchenReadinessLock.AcquireAsync( (N12 order)`. That was the bundled multi-handler file plus the approval gate unknown to the checker. After the split and the checker update:
+```
+check-readiness-lock: 21 handlers take the readiness lock first; 6 finance lock-order checks pass
+```
+
+**Checks:** build `-warnaserror` 0 warnings; `format-check.sh` exit 0; `check-resx` `Kitchen: 108 codes, 0 missing` (KX-A3 added no code).
+
+### Deviations
+
+1. **The R1 race proof.** The exec review asked for "approve ∥ cancel: exactly one succeeds, the other 409". Under C9 an approved, unused extra may be cancelled, so approve-then-cancel both succeeding is correct business behaviour: observed twice (`200 / 204 → status 4, lines 0, live requests 0`). The "exactly one wins" property is proved instead with **approve ∥ reject** and **approve ∥ approve** (both act only on PendingApproval). approve ∥ cancel is still run, asserting a serialized, consistent end state (Cancelled, no line, no live request). All three assert zero `40P01` in the API log. The 1-wins invariant can't hold for approve ∥ cancel without dropping C9's "cancel an approved, unused extra".
+2. **An open PO of a cancelled extra stays in Inventory** (Kitchen has no cancel-PO event, finding 14). When it is received later, the C7 branch records `ReceivedAfterClose` and creates no request.
+3. **A closed-short purchase that delivered nothing to an extra with no kitchen or store part cancels the extra (system)**, instead of setting `Quantity` to 0 (which the CHECK forbids and Produce would choke on, C9).
+4. **The extra's history notes are Arabic text**, the review's own wording for them («ضمن صلاحية مدير المطبخ (≤ الحد)», «أمر الشراء أُلغي…»). The ORDER history keeps stable keys (`extra KXR_…`) mapped on read by `KitchenSystemNotes`, per the API-POLISH rule.
+5. **Reduce's minimum follows R2 literally** (issued + kitchen part). A purchased quantity that arrived but isn't issued yet is not in the minimum; its request is capped at what the extra still needs.
+
+## KX-A4 — production, cost split, cancellation, close (cloud, kitchen-extras)
+
+KRF had still not merged (`git log 1a642bd..origin/master` empty), so there was no rebase.
+
+### Stop and answer (R9)
+
+R9's `UnitCost = (RecipeMaterialsCost + ExtrasChargedCost + BatchMoney) / ProducedQty` contradicted the code:
+- `BatchMealCostCalculator.cs:145-146`: `decimal computed = raw.Sum(l => l.Money); decimal used = order.BatchMoneyOverride ?? computed;`. BatchMoney already IS the line money.
+- `ProduceProductionOrder.cs:179,211`: `MealBatch.UnitCost = TotalCost ÷ producedQty`.
+- FIX-5: the override never changes `UnitCost`.
+
+Adding BatchMoney would count every material twice. **The owner answered: no BatchMoney term.** `UnitCost = TotalCost ÷ ProducedQty`, with `TotalCost` = recipe + charged extras (valued), overhead outside, and the FIX-5 override rule unchanged. Recorded in CLAUDE.md `### KX corrections`.
+
+### What landed
+
+**Produce** (`ProduceProductionOrder.cs`):
+1. after the readiness lock: an extra still PendingApproval → 409 `Production.ExtrasPending`, numbers in Args (resx ar + en);
+2. **per-lot remainder across lines**: a RecipeIncrease extra is a second line of the same product, and the old code allocated each line against the same snapshot (double-drawing a lot). Now a `left` map is decremented after each line, the KFIX-1/F1 shape;
+3. a short extra line is named with its `KXR_` number (`InsufficientStockNamed`);
+4. overhead lines' consumption is `MarkOverhead()`;
+5. `TotalCost`, `ValuedQty`, `UnvaluedQty`, the frozen estimate and `UnpricedCount` cover the non-overhead rows only;
+6. `ExtrasChargedCost` / `OverheadCost` are set only when the order has an extra line.
+
+**Meal cost** (`BatchMealCostCalculator`): overhead lines are left out of the lines, the batch money and the per-meal figure.
+- New `MealCost.RecipeMaterialsCost/ExtrasChargedCost/ExtrasOverheadCost`, null (omitted) without extras.
+- For a produced order they come from the frozen order fields (null → 0); for a planned order they are valued now.
+
+**R1** (`ProductionReportMath.Cost`): overhead consumption is excluded from every line and total; the same three split fields; `CostVisibility` redacts them.
+
+**Extras reads:** `estimatedValue` / `estimatedUnitValue` are hidden without `Kitchen.Costing.View`.
+
+**Cancel cascade** (`CancelProductionOrder`, R2): each open extra, locked after the readiness lock (R1), is cancelled by the system («أُلغي أمر الإنتاج»), and an approved one's Draft/Submitted requests are cancelled with links superseded first. Its PO stays in Inventory (C7 records a later receipt).
+
+**Close:**
+- `CloseProductionPlan`: 409 `Extra.PendingOnPlan` for a pending extra on a live order of the plan; the extras' POs are added to `openPurchaseOrderIds` (C8).
+- `SeasonCloseCheckBuilder`: new blocker `PendingExtra` / `ApproveOrReject`. An extra's open PO was **already** listed under `OpenPurchaseOrder`: Inventory's close state includes POs with `SourceKitchenId == kitchen` (`KitchenStoreStockReader.cs:80-81`), which an extra's PO carries. Proved, not assumed.
+
+**Readiness, Ready → Awaiting** (X-D12) was landed in KX-A2/A3 and proved in kx 17.
+
+### Proofs (`kx` 22-26; quoted from `ams_kx_fresh`; `ams_kx_upgrade` and dev the same)
+```
+kx 22: 409 Production.ExtrasPending «في أمر الإنتاج مواد إضافية ما زالت بانتظار الاعتماد: KXR_000074.»   (no Accept-Language)
+      (rejected → produce 204)
+kx 23: order 140.0000 | 40.0000 | 10.0000 | 140.0000; MealBatch.UnitCost 14.0000;
+       consumption f | 1.000 | 40.0000 | f // f | 1.000 | 100.0000 | f // t | 2.000 | 5.0000 | t
+       (TotalCost | ExtrasChargedCost | OverheadCost | EstimatedFullCost; the lemons consumed and flagged overhead)
+kx 23 meal-cost: batch 140, computed 140, per meal 14, recipe 100, charged 40, overhead 10, lines 1@100,1@40
+kx 23 R1: full 140, valued 140, recipe 100, charged 40, overhead 10; R1.mealCost.batchMoney 140
+kx 23 season: actualCost 100 → 240, estimatedFullCost 100 → 240          (moved by 140, not 150)
+kx 24: cook sees 2 extras, estimatedValue ,                            (null; the Cook's meal-cost call → 403)
+kx 25: KXR_000058 4 أُلغي أمر الإنتاج system // KXR_000059 4 أُلغي أمر الإنتاج system; request 6
+kx 26: PendingExtra/ApproveOrReject KXR_000045 // PendingExtra/ApproveOrReject KXR_000060
+      (plan close → 409 Extra.PendingOnPlan; an extra's open PO is in the OpenPurchaseOrder blockers - asserted)
+| kx | 27 | 27 | 0 |      <- ams_kx_fresh, ams_kx_upgrade, dev
+```
+
+**The three-way agreement, on one order** (C4): meal-cost `computedBatchMoney` 140 = R1 `cost.estimatedFullCost` 140 = R1 `mealCost.batchMoney` 140 = the season report's `estimatedFullCost` delta 140 (and `actualCost` delta 140). `MealBatch.UnitCost` = 14 = 140 ÷ 10 = meal-cost `moneyPerMeal`. The 10 of overhead is in none of them.
+
+**R4, pre-KX R1 byte-identical** (dev; the 4 orders produced on master in KX-A0, JSON + 7 CSV sections each):
+```
+[22:09:27] captured 4 produced orders (32 files) from ams_modular into /tmp/claude-0/r1-post
+[22:09:27] compare with docs/kx-baseline/r1-pre: 32 byte-identical, 0 different, 0 missing
+```
+
+**Regression on dev:**
+```
+| kw | 13 | 13 | 0 | | ks2 | 6 | 6 | 0 | | se2 | 5 | 5 | 0 | | se3 | 4 | 4 | 0 | | fix1 | 9 | 9 | 0 | | fix2 | 5 | 5 | 0 |
+| fix4 | 5 | 5 | 0 | | fix5 | 7 | 7 | 0 | | fix6 | 8 | 8 | 0 | | csv1 | 8 | 8 | 0 | | rv4 | 11 | 11 | 0 | | kx | 27 | 27 | 0 |
+| **total** | **108** | **108** | **0** |
+```
+
+**Checks:**
+- build `-warnaserror`: 0 warnings.
+- `format-check.sh`: exit 0, after `dotnet format` fixed an import order in `CancelProductionOrder.cs` (the first run reported `IMPORTS`).
+- `check-resx`: `Kitchen: 109 codes, 0 missing`.
+- `check-readiness-lock`: `21 handlers`.
+- Kitchen AMS0002 pragmas: 38 (no change in KX-A4; handler-class 4/8).
+
+### Deviations
+
+1. **R9's formula without the BatchMoney term** (the owner's answer above).
+2. **The split fields are null on an order without an extra line**, not 0 (R4 says "NULL read as 0"). Every reader treats null as 0. In the JSON they are omitted, so a pre-KX R1 stays byte-identical, which a 0 would break.
+3. **Produce's per-lot remainder is a fix KX needed, not one the plan named.** A RecipeIncrease extra is the first case of two lines for one product on one order.
+4. **The first run quoted an English `Production.ExtrasPending`.** The APIs had been restarted with `--no-build` before the resx edit (the CLAUDE.md F2 note). After a rebuild the message is Arabic, and proof 22 now asserts it.
+
+## KX-A5 — reports, R1 section, frequent extras, dashboard, badge, search (cloud, kitchen-extras)
+
+**KRF check:** `git fetch origin master` — KRF still not on master; no rebase.
+
+### What landed
+- **`GET /api/kitchen-reports/extras`** (`Kitchen.Reports.View`; `export=true` or `format=csv` → `Kitchen.Reports.Export`, 403
+  `Report.ExportNotPermitted`; any format other than json/csv → 400 `Report.FormatInvalid`, new code, both resx).
+  - One row per (meal, material, reason, charge) over the extras requested in the period (Cairo days through
+    `OrganizationCalendar.LocalDayStartUtc`); filters kitchen, meal, sponsor (the order's), reason, charge, dates.
+  - `extras`/`quantity`/`value` count the APPROVED extras; `receivedAfterClose` («مستلم بعد الإغلاق», C7), `closedShort`,
+    `purchaseCancelled` count the row's extras with that `SourceStatus`.
+  - `suggestRecipeUpdate` (X-D11): one rule, `ExtraRepeats.CountsAsync` - 3+ approved extras of the material on the meal in
+    the 30 days before the period's end.
+  - `value`/`totalValue` null without `Kitchen.Costing.View`. Scope `ApplyKitchenScope` (the caller's kitchens).
+  - CSV through `CsvFormat`; enum words through `KitchenCsvLabels` (new tables: extra kind, reason, charge, source status;
+    purpose `Extra` «إضافي»). **The words are set here first - KX-W copies them into the web registry.**
+- **R1:** `ProductionReport.Extras` (appended, `WhenWritingNull` → absent for an order with none, R4) - every extra on the
+  order by number, value redacted by `CostVisibility`; CSV section `extras`.
+- **`GET /api/meals/{id}`:** `frequentExtras` (the same `ExtraRepeats` rule, the caller's kitchens, as of now).
+- **Dashboard** (`KitchenDashboard`, appended): `extrasPendingApproval`, `extrasPurchaseCancelled`, `extrasNeedingAction`
+  (approved extras whose PO was cancelled, oldest 20 - the R-review "needs action" list).
+- **`GET /api/kitchen/extras/badge`** (`Kitchen.Extras.View`): `pendingApproval` through `ApplyKitchenApprovalScope`, only for
+  an approver (an FM with no staff row counts every kitchen, C1); `needsAction` through `ApplyKitchenScope`.
+- **Global search:** `KXR_` numbers, `Kitchen.Extras.View`, `ApplyKitchenApprovalScope`, kind `production-extra`.
+
+### Proofs (`kx` 27-31; quoted from `ams_kx_fresh`)
+```
+kx 27 after 2: {... "reason":"Packaging","charge":"KitchenOverhead","extras":2,"quantity":2,"value":10,... "suggestRecipeUpdate":false}
+kx 27 after 3: {... "extras":3,"quantity":3,"value":15,"receivedAfterClose":0,"closedShort":0,"purchaseCancelled":0,"suggestRecipeUpdate":true}
+kx 27 meal: [{"productId":"01a13c92-98e7-...","productNameAr":"KPROOF-مكوّن ليمون KX MV8P0EKJ-3","count":3}]
+kx 28: report 11 rows, extras 12, quantity 18, value 1895; SQL 12 / 18.000 / 1895.00; source 1 | 1 | 1 vs SQL 1 | 1 | 1
+kx 29: 200 الوجبة,الصنف,الوحدة,السبب,التحميل,عدد المعتمد,الكمية,القيمة التقديرية,مستلم بعد الإغلاق,أُغلق الشراء ناقصًا,أُلغي الشراء,اقتراح تحديث الوصفة
+        // KPROOF-وجبة تكرار A5 KX ...,KPROOF-مكوّن ليمون KX ...,KPROOF-كيلوجرام,تغليف,مصروفات المطبخ العامة,3,3.000,15.00,0,0,0,نعم
+        // الإجمالي,,,,,3,3.000,15.00,,,,
+       (Cook format=csv → 403; Cook export=true → Report.ExportNotPermitted; format=xml → 400 Report.FormatInvalid)
+kx 30: KXR_000122 1 Packaging/KitchenOverhead Approved 5 // KXR_000123 ... // KXR_000124 ...
+kx 30 csv: الرقم,الصنف,الوحدة,النوع,الكمية,السبب,التفاصيل,التحميل,من المطبخ,من المخزن,للشراء,قيمة تقديرية,الحالة,حالة المصدر,أمر الشراء
+        // KXR_000122,KPROOF-مكوّن ليمون KX ...,KPROOF-كيلوجرام,خارج الوصفة,1.000,تغليف,طلب الراعي طعمًا أقوى,مصروفات المطبخ العامة,0.000,1.000,0.000,5.00,معتمدة,, ...
+       (kitchen B's order, no extra: R1 JSON has no "extras" key)
+kx 31 dashboard: pending 2, purchase cancelled 1, needs action KXR_000111/KPO_000068; SQL 2 / 1
+kx 31 badge: FM {"pendingApproval":8,"needsAction":0} (SQL pending everywhere 8); KM {"pendingApproval":0,"needsAction":7}
+kx 31 search: [{"id":"01a13c93-b3c0-...","labelAr":"KXR_000125","detailAr":"مادة إضافية","kind":"production-extra"}]
+| kx | 32 | 32 | 0 |      <- ams_kx_fresh and ams_kx_upgrade
+```
+
+**R4 (dev, the 4 orders produced on master):** `compare with docs/kx-baseline/r1-pre: 32 byte-identical, 0 different, 0 missing`.
+
+**Regression on dev:** kw 13, ks2 6, se2 5, se3 4, fix1 9, fix2 5, fix4 5, fix5 7, fix6 8, csv1 8, rv4 11, kx 32 -
+**113 / 113**.
+
+**Checks:** build `-warnaserror` 0 warnings; `format-check.sh` exit 0 (after fixing one import order in `GetMeal.cs`);
+`check-resx`: `Kitchen: 110 codes, 0 missing`; `check-readiness-lock`: 21 handlers; Kitchen AMS0002 pragmas 38 (no new
+pragma - every new read names `ApplyKitchenScope`/`ApplyKitchenApprovalScope`; handler-class 4/8).
+
+### Deviations
+1. **The badge is its own endpoint** (`/api/kitchen/extras/badge`), not a field on the dashboard: the dashboard is gated on
+   `Kitchen.Dashboard.View` and kitchen-scoped, while an approver (FinanceManager) holds neither the permission nor a staff
+   row - the badge must reach them (C1).
+2. **The Arabic words for reason / charge / kind / source status were not in the FRS or the plan** (only «إضافي» and
+   «اقتراح تحديث الوصفة» are). Chosen here: ذوق الراعي، زيادة المستفيدين، نقص في الوصفة، تغليف، أخرى / على تكلفة الوجبة،
+   مصروفات المطبخ العامة / خارج الوصفة، زيادة على الوصفة / أُلغي الشراء، أُغلق الشراء ناقصًا، مستلم بعد الإغلاق. KX-W copies them.
+3. **The report's period filters the extra's `RequestedAtUtc`**; the repeat window ends at the period's end (or now) - the
+   meal page always uses now.
+
+## KX-A6 — close-out: CLAUDE.md, scenario H, full suite, draft PR (cloud, kitchen-extras)
+
+**KRF check:** not on master (`origin/master` @ `1a642bd` + deploy commits only); no rebase.
+
+### Done
+- CLAUDE.md `### KX corrections` (commit `550bb84`):
+  - C1 approver org-wide scope;
+  - the V5/FinanceRolesV3 seeder split (C2);
+  - the C11 settings;
+  - `SourceExtraId` and the Extra purpose with both indexes (C3);
+  - the extra's own PO and the inbox extra branches - **KRF and any later rework of the PO handlers, readiness, TopUp or
+    release must keep them**;
+  - `ReopenForExtra`, the R1 lock order, the C9 BR-007 line delete and reduce (R2);
+  - the history table, the A5 reports and labels;
+  - the AMS0002 lists: 9 non-handler pragmas added, handler-class unchanged at 4/8;
+  - the R9 TotalCost wording, kept from A4.
+- **Scenario H end to end - `kx 32`** (FRS «سيناريو H»; on both proof DBs):
+```
+kx 32 empty submit (no meal, no reason): 400 Validation.General {"ProductionOrderId":["اختر الوجبة (أمر الإنتاج)."]}
+      (no reason → 400 Extra.ReasonRequired; nothing written)
+      2 kg spices → Approved at once; an Extra issue line «5 | spice | 2.000 | KXR_…»
+      2 kg ghee (0 in the kitchen or its store, 2 × 260 = 520) → PendingApproval → FinanceManager approves → PO line 2
+      both are IsExtra lines of «أرز بالدجاج»; «سلطة خضراء» has none
+kx 32 produce before the ghee: 409 Production.MaterialsNotReceived (order 4 = AwaitingPurchase)
+      PO received → ghee Extra request → issued and received → both orders Ready → produced
+kx 32 rice: consumption rice 10.000, spice 2.000, ghee 2.000; TotalCost | charged | overhead 1600.0000 | 600.0000 | 0.0000;
+      per meal 160 (recipe 1000, extras 600)
+kx 32 salad: consumption rice 1.000; 100.0000 | null | null; per meal 10; no split fields
+| kx | 33 | 33 | 0 |      <- ams_kx_fresh and ams_kx_upgrade
+```
+- **Full kproof suite on dev (`run.mjs`, every runner): 377 / 378.**
+```
+kw 13 ds 11 ks1 8 ks2 6 se1 5 se2 5 se3 4 fix1 9 fix2 5 fix4 5 fix5 7 fix6 8 fin1 7 fin2 10 fin3 12 fin4 7 fin5 12
+fin6 9 fin7 9 fin8 9 fin9 9 fin10 16 fin11 11/12 fin12 14 fin13 15 fin14 13 fin15 23 wa 3 csv1 8 rv1 7 rv2 6 rv3 11
+rv4 11 rv5 5 rv6 15 da1 7 ld1 9 kx 33
+FAIL fin11 8 - ... loan 3 flips Regular → Late
+fin11 8: g=0 changes: loan 1: V 6→7, W 2→3, Late→Late
+```
+  **`fin11 8` is a dated proof, not a KX regression.**
+  - Every assertion in it that compares the API with the formula passed for all 10 loans: late, due-to-date and status
+    at grace 0, against the JS mirror.
+  - Only its last line hard-codes "loan 3 flips Regular → Late". That is true on 2026-10-04/05, the §3.2 table's date
+    (CLAUDE.md, Finance rev. 2 L0 note 13). Today, 2026-10-14, the flip moves to loan 1, as the mirror says.
+  - KX changes no Finance code; its only Hr change is the role seeders.
+  - Left as is: changing a Finance proof is outside FR-017. The fix is to assert the mirror's own set of changes instead
+    of a fixed loan.
+
+### KX-W pickups (for the web sessions)
+- **The non-staff approver inbox.** A FinanceManager has no `KitchenStaff` row:
+  - the approval list is `GET /api/kitchen/extras?status=PendingApproval`, every kitchen;
+  - the nav badge is `GET /api/kitchen/extras/badge` (`pendingApproval`);
+  - the web must not route an approver through a kitchen picker first.
+- **Reduce with its minimum:** the detail's `reduceMinimum` (= issued + the kitchen part); below it the API answers 409
+  `Extra.ReduceInvalid` with the minimum in its message.
+- **`SourceStatus` pills** - PurchaseCancelled «أُلغي الشراء» (needs action: cancel or reduce; on the dashboard's
+  `extrasNeedingAction`), ClosedShort «أُغلق الشراء ناقصًا», ReceivedAfterClose «مستلم بعد الإغلاق». The words, and those
+  for reason / charge / kind, are `KitchenCsvLabels`' - copy them into `enum-labels.ts`.
+- **Settings under Inventory → Kitchen:** `Kitchen.ExtraApprovalLimit` / `Kitchen.ExtraApprovalPercent` in
+  `/api/inventory/settings` (category `Kitchen`, `Settings.Update`).
+- **NULL cost shown as 0:** `extrasChargedCost` / `extrasOverheadCost` / `recipeMaterialsCost` are absent on an order
+  without extras (R4). Show 0, or hide the split.
+- **The missing fields on submit:**
+  - the API lists the meal/product field errors together;
+  - a missing reason comes as its own code (`Extra.ReasonRequired`, a handler check so its resx text is reachable);
+  - the form must list all three on the client (KX-W1).
+
+### Honest status
+- **KX-A0 … KX-A6: done.**
+  - kx 33/33 on `ams_kx_fresh` and `ams_kx_upgrade`;
+  - the dev suite 377/378, the one failure dated and unrelated;
+  - R4 32/32 byte-identical;
+  - build, format, resx (Kitchen 110 codes, 0 missing) and lock checks (21 handlers) clean.
+- **Not done (out of the API plan):**
+  - the KX-W web sessions;
+  - merging an extra into an existing open PO (X-D9);
+  - notifications (X-D10).
+- **Carried deviations (see each session):**
+  - R1's approve ∥ cancel can both succeed when serialized (C9 allows cancelling an approved, unused extra) - proved as
+    "never both on a stale state";
+  - R9 has no BatchMoney term (the owner's answer);
+  - the badge is its own endpoint.
+
+## KXF-1 — one source of truth for an extra's requests: H1, M3, M4, L5 + F1, F3, F6, F8, F10 (cloud, kitchen-extras)
+
+Sources: `docs/KITCHEN-EXTRAS-IMPLEMENTATION-REVIEW.md` (copied into `docs/` this session) and the fix-plan revisions
+F1-F10 as given in the owner's message (`KITCHEN-EXTRAS-FIX-PLAN-REVIEW.md` itself was not attached and is not in `docs/`).
+Owner decision: **proof (a) wins - the reduce minimum = issued + kitchen part**; received-but-unissued goods are reported
+(`receivedSurplusQty`), not part of the minimum. **KRF check:** not on master; no rebase.
+
+### Decision: `ProductionExtra.MaterialRequestId` is KEPT, as "the approval request" only
+Written once at approval (`ExtraApplication.cs:67`), shown on the detail, never read for logic. Removed both other writers
+(`ExtraPurchaseInbox.ReceivedAsync`'s `AttachRequest`, `ExtraDocuments.ReRequestAsync`'s). Not dropped in the KXF-3
+migration: `ProductionExtraDetail` and the web read it, and nothing is gained by breaking them.
+
+### Done
+- **`Kitchen.Infrastructure/Extras/ExtraRequests.OutstandingAsync`** - the extra's requests, two sides (store:
+  `SourcePurchaseOrderId IS NULL`; purchase: set). Issued over EVERY request, any status (F3); open remainder over the
+  named live statuses (`LiveStatuses` = Draft, Submitted, PartiallyIssued); `Committed` = issued + open. One per-method
+  AMS0002 pragma, named in CLAUDE.md (callers are past the extra's kitchen scope/approval gate, or system-authored).
+- **Reduce (`ReduceProductionExtra.cs`)** - minimum = issued + kitchen; maximum = below the current quantity and, once the PO
+  is cancelled, ≤ kitchen + store part + purchase-side committed (F6). `Extra.ReduceInvalid` Args = (minimum, maximum),
+  ar «يجب أن تكون الكمية الجديدة بين {0} و{1}.» / en "The new quantity must be between {0} and {1}.". Allocation: received
+  goods (purchase-side committed) kept first, then the store part, then the purchase still to arrive. Both sides' live
+  requests lowered by `ExtraDocuments.LowerSideAsync` (replaces `LowerStoreRequestAsync`): never raised, never below
+  issued; fully issued → Closed; nothing left → cancelled, links superseded first.
+- **Re-request (`ExtraDocuments.ReRequestAsync`)** - sized from outstanding on that side: store = `FromStoreQty`, purchase =
+  min(`ToPurchaseQty`, received on that PO), minus the side's committed; ≤ 0 → 409 `Production.NotRejected`.
+- **PO receipt (F1, `ExtraPurchaseInbox.ReceivedAsync`)** - `min(received, ToPurchaseQty − purchase-side committed)`,
+  nothing when ≤ 0; the (extra, PO) replay guard (C3) unchanged.
+- **Domain** - `MaterialRequestLine.LowerRequested` throws when the new quantity > `RequestedQty`.
+- **Cancel (L5, `ExtraUse.EnsureUnusedAsync`)** - "in use" also when any purchase-side request exists (its history survives
+  a cleared PO pointer), and issued counts every request.
+- **Detail (F10)** - `ProductionExtraDetail.ReceivedSurplusQty` (appended) = max(0, received on the PO − purchase-side
+  committed). The PO is the extra's own or, after a cancel cleared it, the one the purchase-side requests name. Issued on
+  the detail now counts cancelled requests too (F3). **The surplus stays in the store's stock**, and the Kitchen-fund Draft
+  expense the receipt created (R7) covers the full receipt, surplus included - Finance is not changed by a reduce.
+- **F8** - `scripts/kproof/kx-both.sh --tag <label> [runner...]` (committed; replaces the scratch script). It uses
+  `~/.kx-test-pw` over an environment `AMS_TEST_PASSWORD`, which belongs to the dev database.
+- **Proofs** `kx 33`-`kx 38` (kx.mjs). Before them the section tops up the kitchen's rice (scenario H in kx 32 uses it up).
+
+### M4 was real; F3 was not a defect
+- **M4 (a reduce after a re-request can RAISE a request)** - real in the old code, by reading it: the old re-request asked
+  for the old line's `RequestedQty − IssuedQty` (e.g. 3 of a store part of 5, 2 issued) and moved `MaterialRequestId` to the
+  new request; the old reduce then set `max(issued, min(FromStoreQty, remaining))` on it - a reduce to 4 gives 4 > 3, a
+  raise. Fixed: the new reduce lowers from outstanding (`LowerSideAsync` only ever lowers) and `LowerRequested` throws on a
+  raise. kx 35 (d): after the re-request (3) a reduce to 2 lowers 3 → 2; no line ever exceeds its first quantity.
+- **F3 (issued on a Closed request forgotten)** - not a defect: the old `IssuedAsync` already summed every line by `ExtraId`,
+  any status. kx 36 proves the rule, now held by `OutstandingAsync` (the detail's issued did exclude cancelled requests -
+  fixed with it).
+
+### Proofs (quoted)
+```
+kxf1 a before: [{"side":"purchase","status":2,"requested":6,"issued":0}]; extra 6.000 | 0.000 | 0.000 | 6.000
+kxf1 a after: [{"side":"purchase","status":2,"requested":4,"issued":0}]; extra 4.000 | 0.000 | 0.000 | 4.000; detail surplus 2, minimum 0, received 6
+kxf1 b after reduce: [{"side":"store","status":2,"requested":4,"issued":0}]; extra 5.000 | 0.000 | 4.000 | 1.000
+kxf1 f after receipt: [{"side":"store",...,"requested":4},{"side":"purchase","status":2,"requested":1,"issued":0}]; line 5.000 | 5.000; surplus 5
+kxf1 c: after reduce + re-request [{"side":"store","status":5,"requested":5},{"side":"store","status":2,"requested":3}]; extra 3.000 | 0.000 | 3.000 | 0.000
+kxf1 d: after reduce to 2 [{"side":"store","status":5,"requested":5},{"side":"store","status":2,"requested":2}]; live requested 2
+kxf1 F3: 409 Extra.ReduceInvalid «يجب أن تكون الكمية الجديدة بين 3 و4.999.»
+kxf1 e: reduce 3 → 409 Extra.ReduceInvalid «يجب أن تكون الكمية الجديدة بين 0 و2.»   (partial receipt 1 of 3 cancelled, PO cancelled)
+kxf1 e: after reduce 2 2.000 | 0.000 | 2.000 | 0.000
+kxf1 e2: after reduce 4.000 | 0.000 | 0.000 | 4.000; [{"side":"purchase","status":2,"requested":4,"issued":0}]   (receipt + PO cancelled, pointer cleared)
+kxf1 e2: cancel → 409 Extra.AlreadyInUse
+| kx | 39 | 39 | 0 |      <- ams_kx_fresh AND ams_kx_upgrade (bash scripts/kproof/kx-both.sh --tag kxf1b)
+dev regression (kw ks2 se2 se3 fix1 fix2 fix4 fix5 fix6 csv1 rv4 kx): | **total** | **120** | **120** | **0** |
+R4: compare with docs/kx-baseline/r1-pre: 32 byte-identical, 0 different, 0 missing
+    sha256(cat of the 32 baseline files) = sha256(cat of the 32 new) = c2b6d4a7ffd36b1f63ea5dd9d9d19fe0b6f8896a60b2b4ccd2f4202856ae7da4
+```
+- build `-warnaserror` 0 warnings; `format-check` exit 0; `check-resx` Kitchen 110 codes, 0 missing; `check-readiness-lock`
+  21 handlers, 6 finance checks pass.
+- AMS0002: handler-class unchanged (Kitchen 4/8); non-handler list + `ExtraRequests.OutstandingAsync` (named in CLAUDE.md);
+  `ExtraDocuments.LowerStoreRequestAsync` → `LowerSideAsync` (same pragma, renamed).
+
+### Deviations
+- `Extra.ReduceInvalid` now has TWO Args (minimum, maximum) - "below the current quantity" is shown as the current
+  quantity minus one step (1 for a whole-unit product, 0.001 otherwise), so the maximum is inclusive.
+- Mid-session the Postgres container had stopped (dockerd down); restarted with `docker compose up -d`, all three databases
+  intact. Not a code issue.
+
+## KXF-2 — stuck states and stale reads: H2, M1, M2, L1, L2 + F4, F5 (cloud, kitchen-extras)
+
+### Done
+- **H2** (`ExtraDocuments.CancelOpenRequestsAsync`): supersedes the active order links of every request with the extra's
+  `SourceExtraId` - Rejected and Cancelled included - then cancels its Draft/Submitted ones. Reduce: a side that needs
+  nothing more (`store ≤ store committed`, `purchase ≤ purchase committed`) supersedes its Rejected/Cancelled links
+  (`SupersedeDeadLinksAsync`, under the same per-method pragma).
+- **M1** (`CreateProductionExtra`): `db.Entry(order).ReloadAsync` right after `KitchenReadinessLock`; `IsOpen` and the R6
+  plan check run on the fresh copy.
+- **M2 / F5** (`ProduceProductionOrder`): after the readiness lock, beside `ExtrasPending` - 409
+  `Production.ExtrasOutstanding` (Args = the KXR_ numbers; resx ar «في أمر الإنتاج مواد إضافية معتمدة لم تصل إلى المطبخ بعد:
+  {0}.» / en) while an Approved, not PurchaseCancelled extra has a live request with `RequestedQty > IssuedQty`, or its PO is
+  Draft/Sent/PartiallyReceived. The PO status is read through Inventory's contract: `IPurchaseOrderDirectory.GetAsync(ids)`
+  (`Inventory.Contracts/IKitchenStoreStockReader.cs:44`), the same open-status set as `ProductionReadinessService`. The
+  order status is untouched.
+- **L1** (`CloseProductionPlan`): the pending-extras check moved below `KitchenReadinessLock.AcquireAsync`.
+- **L2** (`CancelProductionOrder`): the cascade's extras query no longer applies `ApplyKitchenScope`.
+- **F4**: plan-level re-request already excluded Extra requests (purpose 5); the single re-request of an extra that is not
+  Approved returns 409 `Extra.NotApproved` (`ExtraDocuments.ReRequestAsync`) - proved in kx 39.
+- R1 lock order unchanged everywhere (kitchen FOR SHARE → readiness → `ExtraLock` + status re-read).
+
+### L2 - not reachable through permissions today
+`Kitchen.Kitchens.OperateAll` implies `Kitchen.Kitchens.ViewAll` in the token (kx 42 logs «token has OperateAll true,
+ViewAll true (implied)»), so an OperateAll caller already sees every kitchen and the old scoped query found the extras. The
+fix removes the dependency anyway; kx 42 proves the cascade for an OperateAll user with no `KitchenStaff` row.
+
+### Proofs (quoted)
+```
+kxf2 a: after the cancel the extra request's active links 0; order 6
+kxf2 a F4: re-request of the cancelled extra's request → 409 Extra.NotApproved
+kxf2 a: plan re-request KMR_000250: <recipe product>:1.000            (nothing for the cancelled extra) → issued → Ready
+kxf2 b: {"produced":10,"pending":10,"bad":0}; 40P01 in the log 0 → 0  (create ∥ produce × 20; odd rounds start the create late)
+kxf2 c: produce → 409 Production.ExtrasOutstanding «في أمر الإنتاج مواد إضافية معتمدة لم تصل إلى المطبخ بعد: KXR_000327.»
+        (manual order stays Draft; issued and received → produced)
+kxf2 d: token has OperateAll true, ViewAll true (implied); extras 4 / 4 (both Cancelled)
+| kx | 43 | 43 | 0 |   <- ams_kx_fresh, ams_kx_upgrade (kx-both.sh --tag kxf2b) and dev (ams_modular)
+dev regression kw ks2 se2 se3 fix1 fix2 fix4 fix5 fix6 csv1 rv4: all green (13+6+5+4+9+5+5+7+8+8+11 = 81/81);
+  the same run's kx 42 failed only on a missing proof label («kxf2op», added to rvlib's EMPLOYEE_NAME_AR) - kx re-run on dev 43/43
+R4: 32 byte-identical, 0 different, 0 missing; sha256 c2b6d4a7ffd36b1f63ea5dd9d9d19fe0b6f8896a60b2b4ccd2f4202856ae7da4
+```
+- build 0 warnings; format-check exit 0; check-resx Kitchen 111 codes, 0 missing; check-readiness-lock 21 handlers.
+- AMS0002: no new pragma (the new `SupersedeLinksAsync` helpers sit inside `CancelOpenRequestsAsync`'s existing per-method
+  pragma; Produce and the cascade name their kitchen gate).
+- CI `release` green on the KXF-1 head `0edac2e`.
+
+### Deviations
+- The first kxf2 b run had create win all 20 races (Produce does more work before the lock); the proof now starts the
+  create late on odd rounds and asserts both orders happened.
+
+## KXF-3 — approver view and hygiene: H3, M5, L3, L4, L6-L9, F2, F7 (cloud, kitchen-extras)
+
+### Done
+- **H3** - `ExtraMoney.Visible` (`GetProductionExtras.cs`): the extras list, the approver inbox (list
+  `?status=PendingApproval`) and the detail show `estimatedValue` / `estimatedUnitValue` to `Kitchen.Costing.View` OR
+  `Kitchen.Extras.Approve`. `CostVisibility` unchanged; the FinanceManager still has no `Costing.View` (kx 43 checks the role
+  claims). The badge carries no money.
+- **M5** - `ApproveProductionExtraValidator`: `Note` ≤ 500 («ملاحظة الاعتماد بحد أقصى 500 حرف.»; the column is 500).
+- **L3** - the shortage Args carry «the Arabic product name» and, for an extra line, its `(KXR_…)`; never a GUID. Produce reads
+  its lines `IsExtra` last (recipe first). The doubled `<summary>` in `ProductionErrors.cs` merged into one.
+- **L4** - `check-readiness-lock.mjs` scans every Kitchen `.cs` file: each `ExtraLock.LockAsync(` (or
+  `ExtraDocuments.ReRequestAsync(` / `ExtraPurchaseInbox.*`) needs `KitchenReadinessLock.AcquireAsync(` earlier in the same
+  member (member = the last line with an access modifier and a parameter list - a local function never counts; the first cut
+  matched `async Task RefreshAsync()` inside `PurchaseOrderReceivedHandler` and was corrected). Positive control:
+  commenting out `RejectProductionExtra`'s readiness lock →
+  `FAIL …/RejectProductionExtra.cs: ExtraLock.LockAsync( without KitchenReadinessLock.AcquireAsync( before it in the same method (R1)`,
+  exit 1; restored with `git checkout` (not committed). Now: «8 files take the extra lock after it».
+- **L6** - the badge's `pendingApproval` leaves out the caller's own requests.
+- **L7** - CLAUDE.md: "charged extras are inside `EstimatedFullCost`, and inside `TotalCost` only where valued; overhead is
+  outside both; batch money affects only the meal-cost endpoint".
+- **L8** - the extras CSV ends with «تم اقتطاع النتائج: n من N صف» when the 5,000-row cap cut it (`TotalCount > Items.Count`).
+  Not proved live (needs > 5,000 extras); the totals row already covers every row.
+- **L9 + F2** - `KXExtras.Down` ONLY: recreates `IX_MaterialRequests_SourcePlanId_Live` with `"Purpose" <> 5` (a named
+  exception, CLAUDE.md). `Up` byte-identical: sha256 of the Up block, CR stripped, HEAD vs working tree =
+  `d0e61ec7…f3fda9876` both. `KXExtraRequestPointer` untouched. New `KXFExtrasFollowUp`: orphan guard (`RAISE EXCEPTION` if a
+  `KitchenId` is not in `kit.Kitchens`) + `FK_ProductionExtras_Kitchens_KitchenId` (Restrict); Down drops the FK only.
+  `has-pending-model-changes`: «No changes have been made to the model since the last migration.»
+- **F7** - fin11 8: the flip is proved on a loan seeded from the RUN date (executed one month before today − k, k = 2..4 so
+  the day is ≤ 28 and inside the grace), with literal expectations; its own loan-fund account (a first cut paid out from the
+  §3.2 account and moved fin11 11's payout total 140,000 → 141,200; fixed). The 10 §3.2 loans still equal the mirror at g=0;
+  which of them flips is logged, not asserted.
+  - **Before** (KX-A6, dated): `FAIL fin11 8 - ... loan 3 flips Regular → Late` / `fin11 8: g=0 changes: loan 1: V 6→7, W 2→3, Late→Late`
+  - **After**: `fin11 8 F7: executed 2026-09-13, first due 2026-10-13 (2 days ago); grace 5 → V 0, W 0, Regular` /
+    `fin11 8 F7: grace 0 → V 1, W 1, Late` / `PASS fin11 8`; fin11 12/12.
+
+### Migration on all three databases (quoted)
+```
+ams_kx_fresh:   20261014205325_KXExtras, 20261014211808_KXExtraRequestPointer, 20261015040956_KXFExtrasFollowUp
+ams_kx_fresh FK:   FOREIGN KEY ("KitchenId") REFERENCES kit."Kitchens"("Id") ON DELETE RESTRICT
+ams_kx_upgrade: 20261014205325_KXExtras, 20261014211808_KXExtraRequestPointer, 20261015040956_KXFExtrasFollowUp
+ams_kx_upgrade FK: FOREIGN KEY ("KitchenId") REFERENCES kit."Kitchens"("Id") ON DELETE RESTRICT
+ams_modular:    20261014205325_KXExtras, 20261014211808_KXExtraRequestPointer, 20261015040956_KXFExtrasFollowUp
+ams_modular FK:    FOREIGN KEY ("KitchenId") REFERENCES kit."Kitchens"("Id") ON DELETE RESTRICT
+(orphan check before: 0 / 0 / 0 rows)
+```
+**F2 Down → Up on a COPY of `ams_kx_upgrade`** (`docker exec … pg_dump | psql` into `ams_kx_upgrade_copy`; 21 plans hold two
+or more live Extra requests):
+```
+$ dotnet ef migrations script KXFExtrasFollowUp FIX5MealCost --context KitchenDbContext ... -o kx-down.sql
+$ dotnet ef migrations script FIX5MealCost KXFExtrasFollowUp --context KitchenDbContext ... -o kx-up.sql
+control (the OLD Down filter, rolled back):
+  ERROR: could not create unique index "kxf_control_strict"
+  DETAIL: Key ("SourcePlanId", "Purpose", "SourcePurchaseOrderId")=(01a13c4b-…, 5, null) is duplicated.
+$ psql -d ams_kx_upgrade_copy -v ON_ERROR_STOP=1 -1 -f kx-down.sql → exit 0; kit 31 tables; the KX migrations gone;
+  IX_MaterialRequests_SourcePlanId_Live ... WHERE (("SourcePlanId" IS NOT NULL) AND ("Status" = ANY (ARRAY[1, 2, 3])) AND ("Purpose" <> 5))
+$ psql -d ams_kx_upgrade_copy -v ON_ERROR_STOP=1 -1 -f kx-up.sql   → exit 0; kit 33 tables; KXExtras, KXExtraRequestPointer,
+  KXFExtrasFollowUp back; FOREIGN KEY ("KitchenId") REFERENCES kit."Kitchens"("Id") ON DELETE RESTRICT
+(copy dropped afterwards)
+```
+- Migration bundle: the Kitchen idempotent script (the one `deploy/migrate/build-scripts.sh` runs per context) contains
+  `20261014205325_KXExtras`, `20261014211808_KXExtraRequestPointer`, `20261015040956_KXFExtrasFollowUp`.
+
+### Proofs (quoted)
+```
+kxf3 a: FM inbox 520, FM list 520, FM detail 520 (unit 260); Cook list null, Cook detail null (unit null)
+kxf3 b: 400 Validation.General {"Note":["ملاحظة الاعتماد بحد أقصى 500 حرف."]}
+kxf3 c: SQL pending 55, not the admin's 40; badge admin 40, FM 55
+kxf3 L3: 409 Production.InsufficientStock «الرصيد غير كافٍ للأصناف: «KPROOF-مكوّن فول KXF3 …», «KPROOF-مكوّن شطة KXF3 …» (KXR_000377).»
+| kx | 47 | 47 | 0 |   <- ams_kx_fresh and ams_kx_upgrade (kx-both.sh --tag kxf3)
+```
+- **Full kproof suite on dev: 392 / 392, 0 failures** (F9: 378 + the 14 new kx cases 33-46). The one background run was
+  stopped at its 30-minute limit inside `kx 15`, after every other runner had finished: 345 non-kx proofs, 0 failed
+  (csv1 8, da1 7, ds 8, fin1-fin15 = 7+10+12+7+12+9+9+9+9+16+12+14+15+13+23, fix1 9, fix2 5, fix4 5, fix5 7, fix6 8, ks1 8,
+  ks2 6, kw 13, ld1 9, rv1 7, rv2 6, rv3 11, rv4 11, rv5 5, rv6 15, se1 5, se2 5, se3 4, wa 3); `kx` re-run alone on dev:
+  `| kx | 47 | 47 | 0 |`. (The log's one FAIL line is check-readiness-lock's own positive control, exit 1 as intended.)
+- R4: `32 byte-identical, 0 different, 0 missing`; sha256 `c2b6d4a7ffd36b1f63ea5dd9d9d19fe0b6f8896a60b2b4ccd2f4202856ae7da4`.
+- build 0 warnings; format-check exit 0; check-resx Kitchen 111 codes, 0 missing (Finance 159); check-readiness-lock 21 handlers
+  + 8 extra-lock files + 6 finance checks.
+- AMS0002: no new pragma (KXF-3 touches reads that already name their gate).
+
+### Deviations
+- **L9's "never edit KXExtras"** is overridden by F2 (owner's fix-plan revision): only `KXExtras.Down` changed, recorded as a
+  named exception in CLAUDE.md.
+- **`MaterialRequestId` was not dropped** (KXF-1's decision), so the KXF-3 migration has no column drop.
+- **L8** proved by reading only (see above).
+
+### KX-W list (for the web sessions, updated)
+- the approver inbox for non-staff approvers (`GET /api/kitchen/extras?status=PendingApproval`, every kitchen; money shown);
+- reduce with its range: `reduceMinimum` on the detail; a 409 `Extra.ReduceInvalid` carries minimum AND maximum («بين {0}
+  و{1}»);
+- `SourceStatus` pills (PurchaseCancelled / ClosedShort / ReceivedAfterClose);
+- the badge endpoint `GET /api/kitchen/extras/badge` (own requests excluded);
+- settings under Inventory → Kitchen (`Kitchen.ExtraApprovalLimit`, `Kitchen.ExtraApprovalPercent`);
+- a missing or NULL cost shown as 0;
+- the 409 `Production.ExtrasOutstanding` message on Produce («في أمر الإنتاج مواد إضافية معتمدة لم تصل إلى المطبخ بعد: …»);
+- **surplus received**: `receivedSurplusQty` on the detail - goods the PO delivered beyond what the extra still asks for; they
+  stay in the store's stock (and in the receipt's Kitchen-fund Draft expense);
+- the exact Arabic labels (`KitchenCsvLabels`).
+
+## KXF-4 — the KXF review follow-ups: N1, N2, N3, N5 (cloud, kitchen-extras)
+
+Input: the owner's KXF-4 message, which names N1, N2, N3 and N5. `KITCHEN-EXTRAS-KXF-REVIEW.md` itself was not in this cloud
+container (not uploaded, not in `docs/`), so the work follows the message text alone. **N4 was not touched**: the message
+gives no instruction for it.
+
+### Done
+- **N1** - `ProduceProductionOrder`: the `Production.ExtrasOutstanding` check keeps PurchaseCancelled extras. Only their PO
+  condition is skipped: the PO id is nulled in the tuple, and `MarkPurchaseCancelled` had already cleared the pointer. An open
+  request on such an extra (its store part) now blocks Produce. Before this fix, a PurchaseCancelled extra was filtered out
+  entirely, so a manual Draft order produced without its store part.
+- **N2** - `Purpose` and `Extra { Number, MealNameAr, ReasonCategory, ReasonText }` were added to three reads:
+  - `MaterialRequestSummary` / `MaterialRequestDetail` (Kitchen);
+  - `OpenKitchenRequestItem` (`/api/inventory/kitchen-requests`).
+
+  Both fields are `WhenWritingNull` and are set only on purpose Extra. One lookup provides them:
+  `Kitchen.Infrastructure/Extras/ExtraRequestLabels` (`ProductionExtras` ⋈ `Meals`). Inventory receives them on
+  `IKitchenRequestReader`'s `MaterialRequestSnapshot` (two optional fields at the end of that record), and never reads
+  Kitchen's tables. `ReasonCategory` is the enum name.
+
+  AMS0002: one new per-method pragma (`ExtraRequestLabels.GetAsync`), named on Kitchen's non-handler list in CLAUDE.md.
+  Handler pragmas are unchanged (4/8).
+- **N3** - `Inventory.Contracts.PurchaseOrderStatuses.Open` / `IsOpen` replaces the 5 Kitchen copies:
+  - `ProduceProductionOrder`;
+  - `ProductionReportMath`;
+  - `ExtraCalculator`;
+  - `CloseProductionPlan`;
+  - `ProductionReadinessService`.
+
+  `SeasonCloseCheckBuilder`'s `== "PartiallyReceived"` is not an open-list test (it picks CloseShort or Cancel), so it stays.
+- **N5** - `KitchenCsvLabels` is unchanged.
+
+### Proofs
+```
+kxf4 N1: after the PO cancel [{"side":"store","status":2,"requested":2,"issued":0}]; extra 5.000 | 0.000 | 2.000 | 3.000
+kxf4 N1: produce → 409 Production.ExtrasOutstanding «في أمر الإنتاج مواد إضافية معتمدة لم تصل إلى المطبخ بعد: KXR_000426.»
+         (manual Draft order stays Draft; reduce to 2, issued and received → produced)
+kxf4 N2 list:      purpose Extra, extra {"number":"KXR_000427","mealNameAr":"KPROOF-وجبة KXF4-N2 KX MV95FIWV-64","reasonCategory":"SponsorTaste","reasonText":"طلب الراعي طعمًا أقوى"}
+kxf4 N2 detail:    (the same)
+kxf4 N2 inventory: (the same)
+kxf4 N2 recipe keys: {"list":"id,number,kitchenId,neededBy,status","detail":"id,number,kitchenId,neededBy,status,rejectReason,sourcePlanId,lines","inventory":"id,number,kitchenId,neededBy,status,lines"}
+| kx | 49 | 49 | 0 |   <- ams_kx_fresh AND ams_kx_upgrade (kx-both.sh --tag kxf4)
+dev regression (kw ks2 se2 se3 fix1 fix2 fix4 fix5 fix6 csv1 rv4 kx): | **total** | **130** | **130** | **0** |
+R4: compare with docs/kx-baseline/r1-pre: 32 byte-identical, 0 different, 0 missing
+    sha256 of the 32 = c2b6d4a7ffd36b1f63ea5dd9d9d19fe0b6f8896a60b2b4ccd2f4202856ae7da4 (baseline and new)
+```
+- build 0 warnings; format-check exit 0; check-resx 0 missing (no new codes); check-readiness-lock 21 handlers, 8 extra-lock files.
+- **Note for the next cloud session:** the dev database's admin uses `~/.kx-test-pw` as well, not the `.ams-env`
+  `AMS_TEST_PASSWORD`. Running `kx-r1-capture.mjs` with the latter locked `admin` for 30 minutes; I cleared the lockout by SQL
+  on dev (`LockoutEnd = null`). Pass `AMS_TEST_PASSWORD="$(cat ~/.kx-test-pw)"` to the dev regression and to R4.
+
+## KXF-5 — needs action resolved by a reduce (W1), one server filter (W2), the requester name (W9) (cloud, kitchen-extras)
+
+Input: `KITCHEN-EXTRAS-WEB-EXEC-PLAN-REVIEW.md` (the KXW-0…5 web exec-plan review), W1, W2, W9. One commit on
+`kitchen-extras`, on top of `6f7c854` (KXF-4).
+
+### What landed
+- **W1:** `ProductionExtra.SourceResolvedAtUtc` (nullable, migration `KXF5ExtraSourceResolved`, no backfill).
+  - `Reduce(..., nowUtc)` sets it while `SourceStatus = PurchaseCancelled` and writes the history row «عولج إلغاء الشراء
+    بالتخفيض».
+  - `MarkPurchaseCancelled` clears it, so a new cancellation needs action again.
+  - `SourceStatus` keeps `PurchaseCancelled` as history.
+- **One predicate:** `Kitchen.Infrastructure/Extras/ExtraNeedsAction` (Approved && PurchaseCancelled && not resolved,
+  narrowed by `ApplyKitchenScope`). It is used by:
+  - the badge's `needsAction`;
+  - the dashboard's `extrasPurchaseCancelled` / `extrasNeedingAction`;
+  - the new list filter.
+
+  It reads no `DbSet` itself (it takes the caller's query), so it needs no AMS0002 pragma; the build is clean.
+- **W2:** `GET /api/kitchen/extras?status=needsAction` (validator updated).
+  - **Decision:** the list's approval scope is org-wide for an approver, but this filter still narrows to the staff
+    kitchens, like the badge. The total therefore equals `badge.needsAction` for every role, and the FinanceManager gets 0
+    on both: acting on it is the kitchen's job (cancel or reduce are `Extras.Cancel`, which the FinanceManager doesn't
+    hold).
+- **W9 and the summary:** `ProductionExtraSummary` appends `RequestedByNameAr` and `SourceResolvedAtUtc`. The name comes
+  from one `IEmployeeDirectory.GetAsync` per page in `ExtraSummaries.BuildAsync`.
+- **Unchanged:**
+  - the extras report's `PurchaseCancelled` column (history, "whatever their own status");
+  - the R1 and dashboard JSON shapes;
+  - no new error code, so no resx change.
+
+### Deviations
+- **Proof kx 31's SQL "purchase cancelled" count gained `and "SourceResolvedAtUtc" is null`.** That is the new definition
+  (W1). Without it, the count still included an extra that kx 47 reduces after its PO cancel.
+- **No backfill.** Each proof database holds 4 extras that were reduced after a PO cancel before KXF-5, all KPROOF rows
+  from earlier proof runs. They stay "needs action" (null resolved), and the proofs compare against the same SQL rule.
+  KX isn't on master or in production, so no real row is affected. (Query: Approved, PurchaseCancelled, resolved null,
+  with a «خُفّضت من…» history note after the latest «أمر الشراء أُلغي…» note → 4 on `ams_modular`, `ams_kx_upgrade` and
+  `ams_kx_fresh`.)
+- **Environment rebuilt** (a fresh container), using the KX-A0 recipe:
+  - `cloud-setup.sh` from a worktree of master `1a642bd`, then users and kproof data on dev;
+  - `ams_kx_upgrade` = `CREATE DATABASE … TEMPLATE ams_modular` (the master-built, seeded dev), instead of its own master
+    boot;
+  - `ams_kx_fresh` from template0, with all migrations at `6f7c854`;
+  - all three migrated at `6f7c854`, kx run as a baseline (49/49 on each), and R1 captured; then KXF-5 migrated and run.
+  - `~/.kx-test-pw` doesn't exist in this container: `AMS_TEST_PASSWORD` has a digit and was used for every seed.
+
+### Proofs (`kx` 49-52; quoted from `ams_kx_fresh`, the same on `ams_kx_upgrade` and dev)
+```
+kxf5 49: before {"badge":5,"dashboard":5,"list":5}; after PO cancel {"badge":6,"dashboard":6,"list":6}; SQL 6
+kxf5 49: after reduce {"badge":5,"dashboard":5,"list":5}; SQL 5; row 1 | true; summary sourceStatus PurchaseCancelled, sourceResolvedAtUtc 2026-10-15T07:37:11.234355Z; last history «عولج إلغاء الشراء بالتخفيض»
+kxf5 50: {"KitchenManager":"badge 6 / list 6 / dashboard 6","Cook":"badge 6 / list 6 / dashboard 6","FinanceManager":"badge 0 / list 0 / dashboard (no Dashboard.View)","Admin":"badge 6 / list 6 / dashboard 6"}
+kxf5 51: 50 rows, 2 requesters: KPROOF مدير المطبخ / مدير النظام
+kxf5 51: commands per list call (auth baseline included) - pageSize 1: 16, pageSize 50: 16
+kxf5 52: unknown → 400 {"Status":["الحالة غير صحيحة."]}
+| kx | 53 | 53 | 0 |   <- ams_kx_fresh AND ams_kx_upgrade (kx-both.sh --tag kxf5b) AND ams_modular
+```
+R4 (R1 JSON + 7 CSV sections of every Produced order, captured at `6f7c854` and again after KXF-5):
+```
+compare with /tmp/claude-0/r4/pre-ams_modular: 128 byte-identical, 0 different, 0 missing
+compare with /tmp/claude-0/r4/pre-ams_kx_upgrade: 128 byte-identical, 0 different, 0 missing
+compare with /tmp/claude-0/r4/pre-ams_kx_fresh: 144 byte-identical, 0 different, 0 missing
+```
+Migration `20261015071921_KXF5ExtraSourceResolved` is in `__EFMigrationsHistory` on all three databases, and
+`kit.ProductionExtras.SourceResolvedAtUtc` is `timestamp with time zone`.
+Dev regression (`ams_modular`, kw ks2 se2 se3 fix1 fix2 fix4 fix5 fix6 csv1 rv4 kx):
+```
+| kw | 13 | 13 | 0 |  | ks2 | 6 | 6 | 0 |  | se2 | 5 | 5 | 0 |  | se3 | 4 | 4 | 0 |  | fix1 | 9 | 9 | 0 |  | fix2 | 5 | 5 | 0 |
+| fix4 | 5 | 5 | 0 |  | fix5 | 7 | 7 | 0 |  | fix6 | 8 | 8 | 0 |  | csv1 | 8 | 8 | 0 |  | rv4 | 11 | 11 | 0 |  | kx | 53 | 53 | 0 |
+| **total** | **134** | **134** | **0** |
+```
+Checks:
+- build `-warnaserror`: 0 warnings, 0 errors;
+- `format-check.sh`: exit 0;
+- `check-resx`: Kitchen 111 codes, 0 missing (Finance 159, 0 missing);
+- `check-readiness-lock`: 21 handlers lock first, 8 extra-lock files, 6 finance lock-order checks pass.

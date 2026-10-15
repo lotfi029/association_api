@@ -118,7 +118,10 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
         // Finance rev. 2: the loan, entry, asset and payroll sets - fund-scoped through their own FundId or their loan /
         // asset / posting. Checked for a simple-name collision before adding (grep over src/): none.
         "Loan", "LoanInstallment", "LoanAllocation", "ContactLog", "SimpleEntry", "FixedAsset", "AssetDepreciation",
-        "PayrollPosting", "PayrollPostingLine");
+        "PayrollPosting", "PayrollPostingLine",
+        // KX (FR-017, exec review R5): extra materials are kitchen-scoped (by KitchenId), with the approver's org-wide
+        // read through KitchenApprovalScope. Checked for a simple-name collision before adding (grep over src/): none.
+        "ProductionExtra");
 
     // EnsureInScopeAsync added at H8: a write-path handler that needs a second, separately-
     // tracked fetch calls ScopeGuard.EnsureInScopeAsync (which itself calls ApplyScope, just in a
@@ -143,7 +146,10 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
         // is the write-side gate, mirroring EnsureWarehouseWritableAsync).
         "ApplyKitchenScope", "EnsureKitchenInScopeAsync", "EnsureKitchenWritableAsync",
         // Finance F2: the fund-scope pair (read-side list narrowing, by-id membership check).
-        "ApplyFundScope", "EnsureFundInScopeAsync");
+        "ApplyFundScope", "EnsureFundInScopeAsync",
+        // KX (C1/R5): KitchenApprovalScope - an Extras.Approve holder acts on extras org-wide (no staff row); everyone else
+        // falls through to ApplyKitchenScope / EnsureKitchenWritableAsync inside these two.
+        "ApplyKitchenApprovalScope", "EnsureKitchenApprovalScopeAsync");
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,

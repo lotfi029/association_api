@@ -19,6 +19,7 @@ internal static class FinanceRoleSeeder
 {
     private const string SeedMarkerV1 = "Seed.FinanceRolesV1";
     private const string SeedMarkerV2 = "Seed.FinanceRolesV2";
+    private const string SeedMarkerV3 = "Seed.FinanceRolesV3";
     private const string MarkerCategory = "Seed";
 
     public static async Task SeedAsync(
@@ -26,6 +27,36 @@ internal static class FinanceRoleSeeder
     {
         await SeedV1Async(db, roleManager, registry, timeProvider, ct);
         await SeedV2Async(db, roleManager, registry, timeProvider, ct);
+        await SeedV3Async(db, roleManager, registry, timeProvider, ct);
+    }
+
+    /// <summary>
+    /// KX (FR-017.7, X-D4/X-D17, review C2): marker <c>Seed.FinanceRolesV3</c>, once: FinanceManager approves extra
+    /// materials above the kitchen manager's limit - <c>Kitchen.Extras.View</c> + <c>Kitchen.Extras.Approve</c>. Here and
+    /// not in <c>KitchenRoleSeeder</c> V5: that seeder runs first (<c>HrModule</c>), before this one has created the role on
+    /// a fresh database. A renamed or deleted FinanceManager is skipped. Bare strings - the documented exception
+    /// (<c>Hr.Infrastructure</c> cannot reference <c>Kitchen.Contracts</c>); <c>registry.Exists</c> catches a typo.
+    /// </summary>
+    private static async Task SeedV3Async(
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, CancellationToken ct)
+    {
+        if (await db.Settings.AnyAsync(s => s.Key == SeedMarkerV3, ct))
+        {
+            return;
+        }
+
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await roleManager.FindByNameAsync(FinanceRoleNames.FinanceManager) is not null)
+        {
+            await RoleClaimSeeder.SeedRoleAsync(
+                db, roleManager, ["Kitchen.Extras.View", "Kitchen.Extras.Approve"], FinanceRoleNames.FinanceManager, registry, ct);
+        }
+
+        db.Settings.Add(Setting.Seed(
+            SeedMarkerV3, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
+            "KX: present means FinanceManager was granted Kitchen.Extras.View/Approve once."));
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
     }
 
     /// <summary>

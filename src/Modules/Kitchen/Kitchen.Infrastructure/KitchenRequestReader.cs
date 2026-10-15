@@ -1,5 +1,6 @@
 using Kitchen.Contracts;
 using Kitchen.Domain.Enums;
+using Kitchen.Infrastructure.Extras;
 using Microsoft.EntityFrameworkCore;
 
 namespace Kitchen.Infrastructure;
@@ -21,7 +22,7 @@ internal sealed class KitchenRequestReader(KitchenDbContext db) : IKitchenReques
     {
         List<HeaderRow> headers = await db.MaterialRequests.AsNoTracking()
             .Where(r => requestIds.Contains(r.Id))
-            .Select(r => new HeaderRow(r.Id, r.Number, r.KitchenId, r.NeededBy, r.Status))
+            .Select(r => new HeaderRow(r.Id, r.Number, r.KitchenId, r.NeededBy, r.Status, r.Purpose, r.SourceExtraId))
             .ToListAsync(ct);
 
         List<LineRow> lines = await db.MaterialRequestLines.AsNoTracking()
@@ -30,8 +31,10 @@ internal sealed class KitchenRequestReader(KitchenDbContext db) : IKitchenReques
             .ToListAsync(ct);
 
         ILookup<Guid, LineRow> linesByRequest = lines.ToLookup(l => l.RequestId);
+        IReadOnlyDictionary<Guid, Contracts.Requests.MaterialRequestExtraInfo> labels =
+            await ExtraRequestLabels.GetAsync(db, headers.Select(h => h.SourceExtraId), ct);
 
-        return [.. headers.Select(h => ToSnapshot(h, linesByRequest[h.Id]))];
+        return [.. headers.Select(h => ToSnapshot(h, linesByRequest[h.Id], labels))];
     }
 #pragma warning restore AMS0002
 
@@ -50,7 +53,7 @@ internal sealed class KitchenRequestReader(KitchenDbContext db) : IKitchenReques
         List<HeaderRow> headers = await open
             .OrderBy(r => r.NeededBy).ThenBy(r => r.Id)
             .Skip(page * pageSize).Take(pageSize)
-            .Select(r => new HeaderRow(r.Id, r.Number, r.KitchenId, r.NeededBy, r.Status))
+            .Select(r => new HeaderRow(r.Id, r.Number, r.KitchenId, r.NeededBy, r.Status, r.Purpose, r.SourceExtraId))
             .ToListAsync(ct);
 
         Guid[] ids = [.. headers.Select(h => h.Id)];
@@ -60,7 +63,10 @@ internal sealed class KitchenRequestReader(KitchenDbContext db) : IKitchenReques
             .ToListAsync(ct);
         ILookup<Guid, LineRow> linesByRequest = lines.ToLookup(l => l.RequestId);
 
-        List<MaterialRequestSnapshot> items = [.. headers.Select(h => ToSnapshot(h, linesByRequest[h.Id]))];
+        IReadOnlyDictionary<Guid, Contracts.Requests.MaterialRequestExtraInfo> labels =
+            await ExtraRequestLabels.GetAsync(db, headers.Select(h => h.SourceExtraId), ct);
+
+        List<MaterialRequestSnapshot> items = [.. headers.Select(h => ToSnapshot(h, linesByRequest[h.Id], labels))];
         return new MaterialRequestPage(items, totalCount);
     }
 #pragma warning restore AMS0002
@@ -77,12 +83,15 @@ internal sealed class KitchenRequestReader(KitchenDbContext db) : IKitchenReques
                 .ToDictionaryAsync(x => x.Key, x => x.Count, ct);
 #pragma warning restore AMS0002
 
-    private static MaterialRequestSnapshot ToSnapshot(HeaderRow header, IEnumerable<LineRow> lines) =>
+    private static MaterialRequestSnapshot ToSnapshot(
+        HeaderRow header, IEnumerable<LineRow> lines, IReadOnlyDictionary<Guid, Contracts.Requests.MaterialRequestExtraInfo> labels) =>
         new(
             header.Id, header.Number, header.KitchenId, header.NeededBy, header.Status.ToString(),
-            [.. lines.Select(l => new MaterialRequestLineSnapshot(l.Id, l.ProductId, l.RequestedQty, l.IssuedQty))]);
+            [.. lines.Select(l => new MaterialRequestLineSnapshot(l.Id, l.ProductId, l.RequestedQty, l.IssuedQty))],
+            ExtraRequestLabels.Purpose(header.Purpose), ExtraRequestLabels.For(labels, header.Purpose, header.SourceExtraId));
 
-    private sealed record HeaderRow(Guid Id, string Number, Guid KitchenId, DateOnly NeededBy, MaterialRequestStatus Status);
+    private sealed record HeaderRow(
+        Guid Id, string Number, Guid KitchenId, DateOnly NeededBy, MaterialRequestStatus Status, MaterialRequestPurpose Purpose, Guid? SourceExtraId);
 
     private sealed record LineRow(Guid Id, Guid RequestId, Guid ProductId, decimal RequestedQty, decimal IssuedQty);
 }

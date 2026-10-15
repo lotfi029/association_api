@@ -25,6 +25,9 @@ internal static class ProductionReportMath
         IReadOnlyDictionary<Guid, UnitCostEstimate> liveEstimates, decimal? producedQty, Func<Guid, string> name)
     {
         bool frozen = order.Status == ProductionOrderStatus.Produced && order.UnpricedCount is not null;
+        // KX (C4/X-D19): an overhead extra's consumption is outside the meal - left out of every line and total here, and
+        // reported only as ExtrasOverheadCost.
+        consumption = [.. consumption.Where(c => !c.ChargeToOverhead)];
         List<ProductionReportCostLine> lines = [.. productIds.Select(p =>
         {
             List<ProductionConsumption> used = [.. consumption.Where(c => c.ProductId == p)];
@@ -61,7 +64,11 @@ internal static class ProductionReportMath
             lines, valuedTotal, lines.Sum(c => c.UnvaluedQty), estimatedUnvalued, full,
             producedQty is > 0 ? Math.Round(valuedTotal / producedQty.Value, 4) : null,
             producedQty is > 0 ? Math.Round(full / producedQty.Value, 4) : null,
-            frozen ? order.UnpricedCount!.Value : lines.Count(c => c.UnvaluedQty > 0 && c.EstimateSource == UnitCostSources.None), snapshot);
+            frozen ? order.UnpricedCount!.Value : lines.Count(c => c.UnvaluedQty > 0 && c.EstimateSource == UnitCostSources.None), snapshot,
+            // KX (FR-017.10): the split, only on an order produced with extras (null - and omitted - otherwise, R4).
+            order.ExtrasChargedCost is { } charged ? Math.Round(full - charged, 2) : null,
+            order.ExtrasChargedCost is { } c2 ? Math.Round(c2, 2) : null,
+            order.ExtrasChargedCost is not null ? Math.Round(order.OverheadCost ?? 0, 2) : null);
     }
 
     public static ProductionReportMoney Money(
@@ -76,7 +83,7 @@ internal static class ProductionReportMath
         // FIX-4 (M3): the whole PO only when the PO has no share rows at all (pre-FIX-2 data); an order with a 0 share
         // (or none of its own on a shared PO) gets nothing, so the plan counts the PO once.
         bool wholePo = !poHasShares;
-        bool poOpen = po.Status is "Draft" or "Sent" or "PartiallyReceived";
+        bool poOpen = PurchaseOrderStatuses.IsOpen(po.Status);
         List<PurchaseOrderLineRef> mine = [.. poLines.Where(l => wholePo || shares.GetValueOrDefault(l.ProductId) > 0)];
         decimal Share(PurchaseOrderLineRef l) => wholePo ? l.Quantity : shares.GetValueOrDefault(l.ProductId);
         decimal Factor(PurchaseOrderLineRef l) => l.Quantity > 0 ? Share(l) / l.Quantity : 0;

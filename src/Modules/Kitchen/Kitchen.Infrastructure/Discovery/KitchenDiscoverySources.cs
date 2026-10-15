@@ -9,7 +9,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Kitchen.Infrastructure.Discovery;
 
 /// <summary>DA-2: Kitchen's document numbers — production orders (<c>Kitchen.Production.View</c>) and production plans
-/// (<c>Kitchen.Plans.View</c>), each only in the caller's kitchens (<c>ApplyKitchenScope</c>).</summary>
+/// (<c>Kitchen.Plans.View</c>), each only in the caller's kitchens (<c>ApplyKitchenScope</c>); KX: extras
+/// (<c>Kitchen.Extras.View</c>, kind <c>production-extra</c>) through <c>ApplyKitchenApprovalScope</c>.</summary>
 internal sealed class KitchenSearchSource(KitchenDbContext db, ICurrentUser currentUser, IKitchenContext kitchenContext) : IGlobalSearchSource
 {
     public async Task<IReadOnlyList<SearchGroup>> SearchAsync(string text, int take, CancellationToken ct = default)
@@ -35,6 +36,17 @@ internal sealed class KitchenSearchSource(KitchenDbContext db, ICurrentUser curr
                 .Select(p => new { p.Id, p.Number, p.CreatedAtUtc })
                 .ToListAsync(ct);
             docs.AddRange(plans.Select(p => (p.CreatedAtUtc, new SearchHit(p.Id, p.Number, "خطة إنتاج", "production-plan"))));
+        }
+
+        // KX: extras (KXR_) with Kitchen.Extras.View - an approver finds any kitchen's (C1), others their own.
+        if (currentUser.HasPermission(KitchenPermissions.Extras.View))
+        {
+            var extras = await db.ProductionExtras.ApplyKitchenApprovalScope(kitchenContext, currentUser)
+                .Where(e => EF.Functions.ILike(e.Number, pattern, LikePattern.EscapeChar))
+                .OrderByDescending(e => e.RequestedAtUtc).Take(take)
+                .Select(e => new { e.Id, e.Number, e.RequestedAtUtc })
+                .ToListAsync(ct);
+            docs.AddRange(extras.Select(e => (e.RequestedAtUtc, new SearchHit(e.Id, e.Number, "مادة إضافية", "production-extra"))));
         }
 
         return docs.Count == 0

@@ -53,6 +53,8 @@ internal sealed class KitchenDbContext(DbContextOptions<KitchenDbContext> option
     public DbSet<ProductionOrderRequest> ProductionOrderRequests => Set<ProductionOrderRequest>();
     public DbSet<ProductionOrderPurchaseShare> ProductionOrderPurchaseShares => Set<ProductionOrderPurchaseShare>();
     public DbSet<ProductionOrderStatusHistory> ProductionOrderStatusHistory => Set<ProductionOrderStatusHistory>();
+    public DbSet<ProductionExtra> ProductionExtras => Set<ProductionExtra>();
+    public DbSet<ProductionExtraStatusHistory> ProductionExtraStatusHistory => Set<ProductionExtraStatusHistory>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

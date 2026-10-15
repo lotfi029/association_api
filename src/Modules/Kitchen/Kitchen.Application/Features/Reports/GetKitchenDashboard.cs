@@ -73,8 +73,26 @@ internal sealed class GetKitchenDashboardHandler(KitchenDbContext db, IKitchenCo
         int ordersReady = await productionOrders.CountAsync(o => o.Status == ProductionOrderStatus.Ready, ct);
         int ordersAwaitingMaterials = await productionOrders.CountAsync(o => o.Status == ProductionOrderStatus.AwaitingMaterials, ct);
 
+        // KX: extras waiting for a decision, and approved extras whose purchase was cancelled (C5 - needs action).
+        IQueryable<Domain.Production.ProductionExtra> extras = db.ProductionExtras.AsNoTracking().ApplyKitchenScope(kitchenContext);
+        if (query.KitchenId is { } extraKitchenId)
+        {
+            extras = extras.Where(e => e.KitchenId == extraKitchenId);
+        }
+
+        int extrasPending = await extras.CountAsync(e => e.Status == ExtraStatus.PendingApproval, ct);
+        // KXF-5 (W1): the badge's needs-action definition (a reduce resolves it); `extras` is already kitchen-scoped.
+        IQueryable<Domain.Production.ProductionExtra> purchaseCancelled = Kitchen.Infrastructure.Extras.ExtraNeedsAction.Apply(extras, kitchenContext);
+        int extrasPurchaseCancelled = await purchaseCancelled.CountAsync(ct);
+        var action = await purchaseCancelled.OrderBy(e => e.RequestedAtUtc).ThenBy(e => e.Id).Take(20)
+            .Select(e => new { e.Id, e.Number, e.ProductionOrderId })
+            .ToListAsync(ct);
+        Dictionary<Guid, string> orderNumbers = await Extras.ProductionOrderNumbers.GetAsync(db, [.. action.Select(a => a.ProductionOrderId).Distinct()], ct);
+
         return Result.Success(new KitchenDashboard(
             pendingDeliveries, mealsExpiringSoon, expiredMealsNotWrittenOff, openRequests, expiredRawMaterialLots, expiredRawMaterials,
-            ordersReady, ordersAwaitingMaterials));
+            ordersReady, ordersAwaitingMaterials, extrasPending, extrasPurchaseCancelled,
+            [.. action.Select(a => new ExtraActionItem(a.Id, a.Number, a.ProductionOrderId, orderNumbers.GetValueOrDefault(a.ProductionOrderId, string.Empty),
+                nameof(ExtraSourceStatus.PurchaseCancelled)))]));
     }
 }

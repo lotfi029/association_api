@@ -200,6 +200,34 @@ internal sealed class ProductionOrder : Entity, IAuditable, ISeasonStamped
         UnvaluedQty = unvaluedQty;
     }
 
+    /// <summary>KX (X-D19/C4): the cost of the consumed extras charged to the production - inside
+    /// <see cref="TotalCost"/>. Null on an order produced before KX (read as 0, R4).</summary>
+    public decimal? ExtrasChargedCost { get; private set; }
+
+    /// <summary>KX (X-D19/C4): the cost of the consumed overhead extras - OUTSIDE <see cref="TotalCost"/>, reported
+    /// only. Null on an order produced before KX (read as 0, R4).</summary>
+    public decimal? OverheadCost { get; private set; }
+
+    public void SetExtrasCost(decimal extrasChargedCost, decimal overheadCost)
+    {
+        ExtrasChargedCost = extrasChargedCost;
+        OverheadCost = overheadCost;
+    }
+
+    /// <summary>KX (X-D12): an extra approved on a Ready order needs a store issue or a purchase - the order waits for
+    /// materials again. A system change, so the history says why. The order never takes the extra's PO into
+    /// <see cref="PurchaseOrderId"/> (that stays for the plan's own PO); readiness waits on the extra's PO itself.</summary>
+    public Result ReopenForExtra(string note)
+    {
+        if (Status != ProductionOrderStatus.Ready)
+        {
+            return Result.Failure(ProductionErrors.NotDraft);
+        }
+
+        ChangeStatus(ProductionOrderStatus.AwaitingMaterials, bySystem: true, note);
+        return Result.Success();
+    }
+
     public void MarkLinesChanged() => Touch();
 
     /// <summary>SE-A3 (F7): the E4 estimate of the unvalued consumption, taken at produce.</summary>

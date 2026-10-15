@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # DEPLOY-API: post-deploy checks, read-only, run in the db container.
 #   ./checks.sh [database]     (default: POSTGRES_DB from .env)
-#   - catalog: the Admin role holds every permission (200 claims = GET /api/permissions/catalog)
+#   - catalog: the Admin role holds every permission (204 claims = GET /api/permissions/catalog; KX +4)
 #   - fin: 30 tables, 12 sequences
 #   - the three money checks (fin_balance / fin_sponsorship / fin_loan): 0 rows each
 # Exits 1 on any mismatch.
@@ -12,7 +12,7 @@ require_env_file
 
 DB="${1:-$(pg_db)}"
 [[ "$DB" =~ ^[A-Za-z0-9_]+$ ]] || die "bad database name '$DB'"
-EXPECT_CATALOG="${EXPECT_CATALOG:-200}" EXPECT_FIN_TABLES="${EXPECT_FIN_TABLES:-30}" EXPECT_FIN_SEQUENCES="${EXPECT_FIN_SEQUENCES:-12}"
+EXPECT_CATALOG="${EXPECT_CATALOG:-204}" EXPECT_FIN_TABLES="${EXPECT_FIN_TABLES:-30}" EXPECT_FIN_SEQUENCES="${EXPECT_FIN_SEQUENCES:-12}"
 failed=0
 
 check() { # check <name> <expected> <actual>

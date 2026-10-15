@@ -89,7 +89,7 @@ internal sealed class GetProductionOrderHandler(
 
         List<ProductionOrderLineDetail> lines = await db.ProductionOrderLines
             .Where(l => l.OrderId == order.Id)
-            .Select(l => new ProductionOrderLineDetail(l.Id, l.ProductId, l.PlannedQty, l.ActualQty))
+            .Select(l => new ProductionOrderLineDetail(l.Id, l.ProductId, l.PlannedQty, l.ActualQty, l.IsExtra, l.ExtraId, l.ChargeToOverhead))
             .ToListAsync(ct);
 
         // KFIX-1/F2: at most one row - MealBatches.ProductionOrderId is unique (K1).

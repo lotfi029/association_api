@@ -41,9 +41,28 @@ internal static class ProductionErrors
     public static readonly Error MealNotFound = Error.BadRequest("Production.MealNotFound", "Meal was not found.");
     public static readonly Error MealInactive = Error.Conflict("Production.MealInactive", "This meal is inactive.");
 
-    /// <summary>K7 exit criterion: names the products that came up short, all-or-nothing - no
-    /// consumption or ledger row is written for ANY line when even one line is insufficient.
-    /// RV6 (INV-F12): an Error.Args template with a resx entry.
+    /// <summary>K7 exit criterion: names the products that came up short, all-or-nothing - no consumption or ledger row is
+    /// written for ANY line when even one line is insufficient. RV6 (INV-F12): an Error.Args template with a resx entry.
+    /// KX + KXF-3 (L3): each short line named as text - the product's Arabic name, and for an extra line its <c>KXR_</c>
+    /// number (<c>«سمن» (KXR_000001)</c>) - so the cook sees which shortage comes from an extra; never a GUID.</summary>
+    public static Error InsufficientStockNamed(IReadOnlyList<string> lines) => Error.Conflict(
+        "Production.InsufficientStock", "Insufficient stock for product(s): {0}.")
+        with
+    { Args = [string.Join(", ", lines)] };
+
+    /// <summary>KX (FR-017.11, plan §3.5a): the order has extras still pending approval - their numbers in Args.</summary>
+    public static Error ExtrasPending(IReadOnlyList<string> numbers) => Error.Conflict(
+        "Production.ExtrasPending", "The order has extra materials still pending approval: {0}.")
+        with
+    { Args = [string.Join("، ", numbers)] };
+
+    /// <summary>KXF-2 (M2): the order has APPROVED extras whose materials have not reached the kitchen yet - a request with
+    /// something still to issue, or an open purchase order. Their numbers in Args.</summary>
+    public static Error ExtrasOutstanding(IReadOnlyList<string> numbers) => Error.Conflict(
+        "Production.ExtrasOutstanding", "The order has approved extra materials that have not reached the kitchen yet: {0}.")
+        with
+    { Args = [string.Join("، ", numbers)] };
+
     public static Error InsufficientStock(IReadOnlyList<Guid> productIds) => Error.Conflict(
         "Production.InsufficientStock", "Insufficient stock for product(s): {0}.")
         with

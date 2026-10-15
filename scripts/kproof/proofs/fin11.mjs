@@ -4,7 +4,7 @@
 // mirror (loanmath.mjs) - anchored first to the literal §3.2 table - and with the literal table itself while today's
 // expected row equals it. Users: kproof.financemanager (setup, approvals, AllFunds), kproof.accountant (loans, collections),
 // kproof.loansofficer (FundAccess proof). Every money proof ends with fin_balance_check.sql AND fin_loan_check.sql.
-import { api, eq, log, ok, request, sql, sql1, suite, today } from './lib.mjs';
+import { api, dayOffset, eq, log, ok, request, sql, sql1, suite, today } from './lib.mjs';
 import { apiLogCount, approve, assertLoanConsistent, expectError, financeFixture, FUND, reverse, setFundAccess, sqlScript } from './finlib.mjs';
 import { checkAgainstTable, LOANS, row, TABLE_3_2, TABLE_COLUMNS, TYPES } from './loanmath.mjs';
 import { borrower, collect, loanAccount, LOAN, loanRow, product, registerLoan } from './loanlib.mjs';
@@ -72,10 +72,37 @@ export default async function fin11(f) {
     log(`| # | N | O | S | T | Q | V | W | X | Y | Z | AA | status |\n${lines.join('\n')}`);
   });
 
-  await s.proof(8, 'Grace 5 → 0 changes the statuses exactly as the formula says (loan 3 → متأخر; W of 5 and 8 per the mirror); restored', async () => {
+  await s.proof(8, 'Grace 5 → 0 changes the statuses exactly as the formula says (the 10 loans = the mirror at g=0); a loan dated from the run date, its first installment due 2-4 days ago, reads V 0 / W 0 / Regular at grace 5 and V 1 / W 1 / Late at grace 0 (literals); restored', async () => {
     const was = (await api('GET', '/api/finance/loans/settings', fm));
+    // KXF-3 (F7): the flip is proved on a loan seeded from the RUN date, so the expected figures are literals that hold on
+    // any day (the §3.2 loans flip on different loans on different days - that part stays a mirror comparison). Executed
+    // one month before (today − k): its first installment fell due k days ago, k in 2..4 so the day is ≤ 28 (no EDATE
+    // clamp) and k < 5 (inside the grace).
+    let k = 2;
+    while (Number(dayOffset(-k).slice(8, 10)) > 28) k += 1;
+    const due = dayOffset(-k);
+    const [dy, dm] = [Number(due.slice(0, 4)), Number(due.slice(5, 7))];
+    const executed = `${dm === 1 ? dy - 1 : dy}-${String(dm === 1 ? 12 : dm - 1).padStart(2, '0')}-${due.slice(8, 10)}`;
+    const center = (await api('POST', '/api/finance/loans/centers', fm, { nameAr: `KPROOF-مركز F7 ${f.tag}` })).id;
+    const village = (await api('POST', '/api/finance/loans/villages', fm, { centerId: center, nameAr: `KPROOF-قرية F7 ${f.tag}` })).id;
+    const project = (await api('POST', '/api/finance/loans/projects', fm, { nameAr: `KPROOF-مشروع F7 ${f.tag}` })).id;
+    const prod = await product(f, fm, { name: 'F7 بتاريخ التشغيل', amount: 1200, rate: 0, months: 12 });
+    const b = await borrower(f, acc, { center, village, name: 'مستفيد F7' });
+    const dated = await registerLoan(acc, { borrowerId: b.id, productId: prod, projectId: project, registrationDate: executed, executionDateOverride: executed });
+    // Its own loan-fund account, so proof 11's §3.2 account totals are not touched.
+    const ownAccount = await loanAccount(f, fm, { label: 'خزينة F7', fund: 2000, date: executed });
+    const payout = await api('POST', `/api/finance/loans/${dated}/payout`, acc, { accountId: ownAccount, date: executed, method: null, reference: null }, [201]);
+    await approve(fm, payout.transactionId);
+    const datedFigures = async () => (await api('GET', `/api/finance/loans?search=${encodeURIComponent(`مستفيد F7 ${f.tag}`)}`, fm)).find((x) => x.id === dated).figures;
+    await api('PUT', '/api/finance/loans/settings', fm, { daysToExecution: was.daysToExecution, lateGraceDays: 5 }, [204]);
+    const g5 = await datedFigures();
+    log(`fin11 8 F7: executed ${executed}, first due ${due} (${k} days ago); grace 5 → V ${g5.dueToDate}, W ${g5.late}, ${g5.displayStatus}`);
+    eq([g5.dueToDate, g5.late, g5.displayStatus].join(' | '), '0 | 0 | Regular', 'the dated loan at grace 5');
     await api('PUT', '/api/finance/loans/settings', fm, { daysToExecution: was.daysToExecution, lateGraceDays: 0 }, [204]);
     try {
+      const g0 = await datedFigures();
+      log(`fin11 8 F7: grace 0 → V ${g0.dueToDate}, W ${g0.late}, ${g0.displayStatus}`);
+      eq([g0.dueToDate, g0.late, g0.displayStatus].join(' | '), '1 | 1 | Late', 'the dated loan at grace 0');
       const all = await api('GET', `/api/finance/loans?search=${encodeURIComponent(f.tag)}`, fm);
       const byId = Object.fromEntries(all.map((x) => [x.id, x]));
       const changed = [];
@@ -88,8 +115,8 @@ export default async function fin11(f) {
         eq(fg.displayStatus, exp0[12], `loan ${l.no} status at g=0`);
         if (exp0[12] !== exp5[12] || exp0[7] !== exp5[7]) changed.push(`loan ${l.no}: V ${exp5[6]}→${exp0[6]}, W ${exp5[7]}→${exp0[7]}, ${exp5[12]}→${exp0[12]}`);
       }
-      log(`fin11 8: g=0 changes: ${changed.join('; ')}`);
-      ok(changed.some((c) => c.startsWith('loan 3:') && c.endsWith('Regular→Late')), 'loan 3 flips Regular → Late');
+      // Which §3.2 loan flips depends on the day (loan 3 on 2026-10-04/05) - logged, not asserted (F7).
+      log(`fin11 8: g=0 changes among the §3.2 loans today: ${changed.join('; ') || 'none'}`);
     } finally {
       await api('PUT', '/api/finance/loans/settings', fm, { daysToExecution: was.daysToExecution, lateGraceDays: was.lateGraceDays }, [204]);
     }

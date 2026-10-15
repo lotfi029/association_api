@@ -54,6 +54,16 @@ public interface IPurchaseOrderDirectory
     Task<IReadOnlyList<PurchaseOrderReceiptRef>> GetReceiptsAsync(Guid purchaseOrderId, CancellationToken ct = default);
 }
 
+/// <summary>KXF-4 (N3): the ONE list of open purchase-order statuses (<see cref="PurchaseOrderRef.Status"/> names) -
+/// still to be received, so something is still coming. Received, ClosedShort and Cancelled are not open. Kitchen reads it
+/// for readiness, Produce, plan close, the extras and the R1 money.</summary>
+public static class PurchaseOrderStatuses
+{
+    public static readonly IReadOnlyList<string> Open = ["Draft", "Sent", "PartiallyReceived"];
+
+    public static bool IsOpen(string status) => Open.Contains(status);
+}
+
 /// <summary>SE-A3 appended <see cref="SupplierId"/>, <see cref="SentAtUtc"/> and <see cref="ReceivedAtUtc"/> (the last
 /// change once Received) for R1's purchase lead time.</summary>
 public sealed record PurchaseOrderRef(

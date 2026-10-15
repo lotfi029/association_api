@@ -1555,4 +1555,58 @@
   <data name="Payroll.LineNotFound" xml:space="preserve">
     <value>A department in the list is not on this sheet.</value>
   </data>
+  <data name="Extra.NotFound" xml:space="preserve">
+    <value>The extra material request was not found.</value>
+  </data>
+  <data name="Extra.ReasonRequired" xml:space="preserve">
+    <value>Choose the reason for the extra material.</value>
+  </data>
+  <data name="Extra.ReasonTextRequired" xml:space="preserve">
+    <value>Write an explanation for the extra material (3 to 500 characters).</value>
+  </data>
+  <data name="Extra.OrderNotOpen" xml:space="preserve">
+    <value>Extras can be added only to an open production order.</value>
+  </data>
+  <data name="Extra.MealNotInProduction" xml:space="preserve">
+    <value>This meal is not part of the current production.</value>
+  </data>
+  <data name="Extra.FractionNotAllowed" xml:space="preserve">
+    <value>This material's unit does not allow fractions.</value>
+  </data>
+  <data name="Extra.ProductInactive" xml:space="preserve">
+    <value>This material is inactive and can't be requested.</value>
+  </data>
+  <data name="Extra.NotPending" xml:space="preserve">
+    <value>This extra is not pending approval.</value>
+  </data>
+  <data name="Extra.NotOpen" xml:space="preserve">
+    <value>This extra is already rejected or cancelled.</value>
+  </data>
+  <data name="Extra.SelfApproval" xml:space="preserve">
+    <value>The requester of an extra can't approve it.</value>
+  </data>
+  <data name="Extra.RejectNoteRequired" xml:space="preserve">
+    <value>Write the reason for rejecting the extra.</value>
+  </data>
+  <data name="Extra.AlreadyInUse" xml:space="preserve">
+    <value>Part of this extra has already been issued, received or consumed; it can't be cancelled.</value>
+  </data>
+  <data name="Extra.PendingOnPlan" xml:space="preserve">
+    <value>The plan has extras still pending approval.</value>
+  </data>
+  <data name="Extra.NotApproved" xml:space="preserve">
+    <value>This action needs an approved extra.</value>
+  </data>
+  <data name="Extra.ReduceInvalid" xml:space="preserve">
+    <value>The new quantity must be between {0} and {1}.</value>
+  </data>
+  <data name="Production.ExtrasPending" xml:space="preserve">
+    <value>The order has extra materials still pending approval: {0}.</value>
+  </data>
+  <data name="Report.FormatInvalid" xml:space="preserve">
+    <value>The format must be json or csv.</value>
+  </data>
+  <data name="Production.ExtrasOutstanding" xml:space="preserve">
+    <value>The order has approved extra materials that have not reached the kitchen yet: {0}.</value>
+  </data>
 </root>

@@ -24,7 +24,9 @@ internal sealed class GetOpenKitchenRequestsHandler(IKitchenRequestReader reques
 
         List<OpenKitchenRequestItem> items = [.. page.Items.Select(r => new OpenKitchenRequestItem(
             r.Id, r.Number, r.KitchenId, r.NeededBy, r.Status,
-            [.. r.Lines.Select(l => new OpenKitchenRequestLine(l.ProductId, l.RequestedQty, l.IssuedQty))]))];
+            [.. r.Lines.Select(l => new OpenKitchenRequestLine(l.ProductId, l.RequestedQty, l.IssuedQty))],
+            r.Purpose,
+            r.Extra is { } x ? new OpenKitchenRequestExtra(x.Number, x.MealNameAr, x.ReasonCategory, x.ReasonText) : null))];
 
         return Result.Success(new OpenKitchenRequestPage(items, page.TotalCount));
     }

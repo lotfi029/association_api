@@ -33,6 +33,8 @@ internal sealed class ProductionOrderConfiguration : IEntityTypeConfiguration<Pr
         builder.Property(o => o.ValuedQty).HasPrecision(18, 3);
         builder.Property(o => o.UnvaluedQty).HasPrecision(18, 3);
         builder.Property(o => o.BatchMoneyOverride).HasPrecision(18, 2);
+        builder.Property(o => o.ExtrasChargedCost).HasPrecision(18, 4); // KX (C4): null before KX - read as 0 (R4)
+        builder.Property(o => o.OverheadCost).HasPrecision(18, 4);
         builder.Property(o => o.BatchMoneyOverrideNote).HasMaxLength(500);
 
         builder.HasOne<KitchenSite>().WithMany().HasForeignKey(o => o.KitchenId).OnDelete(DeleteBehavior.Restrict);

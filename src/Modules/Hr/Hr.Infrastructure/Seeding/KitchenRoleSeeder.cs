@@ -32,6 +32,8 @@ internal static partial class KitchenRoleSeeder
     private const string SeedMarkerV3 = "Seed.KitchenRolesV3";
     private const string SeedMarkerV4 = "Seed.KitchenRolesV4";
     private const string CostingCleanupMarkerV1 = "Seed.CostingCleanupV1";
+    private const string SeedMarkerV5 = "Seed.KitchenRolesV5";
+    private const string ExtrasApprove = "Kitchen.Extras.Approve";
 
     /// <summary>FIX-5: the donation-quote permissions, removed from the registry (the quote service is gone).</summary>
     private static readonly string[] RemovedPermissions = ["Kitchen.DonationQuotes.View", "Kitchen.DonationQuotes.Manage"];
@@ -81,7 +83,59 @@ internal static partial class KitchenRoleSeeder
             ct);
 
         await CleanupRemovedPermissionsAsync(db, timeProvider, logger, ct);
+
+        await SeedV5ExtrasAsync(db, roleManager, registry, timeProvider, logger, ct);
     }
+
+    /// <summary>
+    /// KX (FR-017, X-D13/X-D17, review C2): <c>Seed.KitchenRolesV5</c>, once, one transaction. KitchenManager gets
+    /// <c>Kitchen.Extras.View/Create/Cancel</c> and the Cook <c>Kitchen.Extras.View</c> (X-D1). Then the cleanup: the
+    /// dangerous <c>Kitchen.Extras.Approve</c> is deleted from KitchenManager's role claims - on a fresh database V1's
+    /// dynamic "every Kitchen permission" filter granted it (V1 is never edited), on an upgraded one it is absent, so both
+    /// end the same. FinanceManager's grant is NOT here: this seeder runs before <see cref="FinanceRoleSeeder"/>
+    /// (<c>HrModule</c>), so on a fresh database the role wouldn't exist yet and the grant would be lost for good -
+    /// it is <c>Seed.FinanceRolesV3</c>. A renamed or deleted role is skipped (the R1 guard).
+    /// </summary>
+    private static async Task SeedV5ExtrasAsync(
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, ILogger logger, CancellationToken ct)
+    {
+        if (await db.Settings.AnyAsync(s => s.Key == SeedMarkerV5, ct))
+        {
+            return;
+        }
+
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await roleManager.FindByNameAsync(KitchenRoleNames.KitchenManager) is not null)
+        {
+            await RoleClaimSeeder.SeedRoleAsync(
+                db, roleManager, ["Kitchen.Extras.View", "Kitchen.Extras.Create", "Kitchen.Extras.Cancel"], KitchenRoleNames.KitchenManager, registry, ct);
+        }
+
+        if (await roleManager.FindByNameAsync(KitchenRoleNames.Cook) is not null)
+        {
+            await RoleClaimSeeder.SeedRoleAsync(db, roleManager, ["Kitchen.Extras.View"], KitchenRoleNames.Cook, registry, ct);
+        }
+
+        int removed = 0;
+        if (await roleManager.FindByNameAsync(KitchenRoleNames.KitchenManager) is { } manager)
+        {
+            removed = await db.RoleClaims
+                .Where(c => c.RoleId == manager.Id && c.ClaimType == PermissionClaim.Type && c.ClaimValue == ExtrasApprove)
+                .ExecuteDeleteAsync(ct);
+        }
+
+        db.Settings.Add(Setting.Seed(
+            SeedMarkerV5, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
+            $"KX: present means KitchenManager (Kitchen.Extras.View/Create/Cancel) and Cook (Kitchen.Extras.View) were granted " +
+            $"once, and Kitchen.Extras.Approve was removed from KitchenManager ({removed} role claim(s))."));
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        LogExtrasSeed(logger, removed);
+    }
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Seed.KitchenRolesV5: extras granted to KitchenManager/Cook; Kitchen.Extras.Approve removed from KitchenManager ({Removed} role claim(s)).")]
+    private static partial void LogExtrasSeed(ILogger logger, int removed);
 
     /// <summary>
     /// FIX-5 (V7): <c>Seed.CostingCleanupV1</c>. The registry is in-memory and <see cref="RoleClaimSeeder"/> only ever adds, so
@@ -197,7 +251,8 @@ internal static partial class KitchenRoleSeeder
     /// <c>AssignStaff</c> (staff visibility itself), <c>ViewAll</c>/<c>OperateAll</c> (the
     /// cross-kitchen escalation pair - a manager sees and operates only the kitchens they staff,
     /// matching D-KIT-3), and <c>MaterialRequests.Reject</c> (an Inventory-staff action, K0
-    /// disagreement 7). 43 - 4 = 39.</summary>
+    /// disagreement 7). 43 - 4 = 39 at K1; 49 - 4 = 45 since FIX-5 (KX: the V5 step then removes
+    /// <c>Kitchen.Extras.Approve</c> again - see <see cref="SeedV5ExtrasAsync"/>).</summary>
     private static IEnumerable<string> KitchenManagerPermissions(IPermissionRegistry registry) =>
         registry.All
             .Where(p => p.Module == "Kitchen"

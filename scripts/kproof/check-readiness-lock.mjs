@@ -25,7 +25,9 @@ const LOCK = 'KitchenReadinessLock.AcquireAsync(';
 const ALSO = ['ProduceProductionOrder.cs', 'ConfirmMaterialWriteOff.cs', 'ConfirmMaterialReturn.cs'];
 // RV4 (N12): the kitchen ROW lock (FOR SHARE in EnsureKitchenWritableAsync, FOR UPDATE in CloseSeason) comes BEFORE the
 // readiness advisory lock - kitchen row -> readiness advisory -> document rows, never the other way round.
-const ROW_LOCKS = ['EnsureKitchenWritableAsync(', 'KitchenRowLock.'];
+// KX (C1): KitchenApprovalScope.EnsureKitchenApprovalScopeAsync takes the same kitchen row FOR SHARE (or falls through to
+// EnsureKitchenWritableAsync) - the approver's gate.
+const ROW_LOCKS = ['EnsureKitchenWritableAsync(', 'KitchenRowLock.', 'EnsureKitchenApprovalScopeAsync('];
 
 function* walk(dir) {
   for (const name of readdirSync(dir)) {
@@ -60,6 +62,42 @@ for (const file of walk(KITCHEN)) {
   else if (lock > write) failures.push(`${rel}: a write or refresh comes before ${LOCK}`);
   else checked.push(rel);
 }
+
+// ---------------- KXF-3 (L4): the extra lock comes after the readiness lock, in EVERY Kitchen file ----------------
+// R1: every extra write takes kitchen row → KitchenReadinessLock → ExtraLock (FOR UPDATE + status re-read). Every call to
+// ExtraLock.LockAsync( - or to a helper that takes it without the readiness lock itself (EXTRA_LOCK_HELPERS) - must have
+// KitchenReadinessLock.AcquireAsync( earlier in the same method (the text from its enclosing HandleAsync( / method start).
+// Scans every .cs under src/Modules/Kitchen, not only command handlers.
+const EXTRA_LOCK = 'ExtraLock.LockAsync(';
+const EXTRA_LOCK_HELPERS = ['ExtraDocuments.ReRequestAsync(', 'ExtraPurchaseInbox.ReceivedAsync(', 'ExtraPurchaseInbox.CancelledAsync('];
+// The helpers themselves: ExtraLock defines the lock; the two helpers run only under a caller that holds the readiness lock
+// (their callers are checked through EXTRA_LOCK_HELPERS).
+const EXTRA_LOCK_DEFINERS = new Set(['ExtraLock.cs', 'ExtraDocuments.cs', 'ExtraPurchaseInbox.cs']);
+// The start of the member declaration enclosing position i: the last line before it that declares a method (an access
+// modifier and a parameter list) - a local function inside a handler has no access modifier, so it never counts.
+const memberStart = (src, i) => {
+  let start = 0;
+  for (const m of src.slice(0, i).matchAll(/\n[ \t]*(?:public|internal|private|protected)\b[^\n;=]*\(/g)) start = m.index;
+  return start;
+};
+const extraChecked = [];
+for (const file of walk(KITCHEN)) {
+  const name = file.split(/[\\/]/).pop();
+  if (EXTRA_LOCK_DEFINERS.has(name)) continue;
+  const src = code(readFileSync(file, 'utf8'));
+  const rel = relative(ROOT, file).replaceAll('\\', '/');
+  let calls = 0;
+  for (const needle of [EXTRA_LOCK, ...EXTRA_LOCK_HELPERS]) {
+    for (let i = src.indexOf(needle); i >= 0; i = src.indexOf(needle, i + 1)) {
+      calls += 1;
+      const methodStart = memberStart(src, i);
+      const lock = src.lastIndexOf(LOCK, i);
+      if (lock < 0 || lock < methodStart) failures.push(`${rel}: ${needle} without ${LOCK} before it in the same method (R1)`);
+    }
+  }
+  if (calls > 0) extraChecked.push(`${rel} (${calls})`);
+}
+for (const c of extraChecked) console.log(`  extra lock after readiness: ${c}`);
 
 // ---------------- Finance rev. 2 (plan §6): the money-approval lock order ----------------
 // Rule: payroll posting (PayrollLock) → document row (TransactionLock) → sponsorship (SponsorshipLedger.LockAsync) →
@@ -117,4 +155,4 @@ if (failures.length > 0) {
   console.error(`check-readiness-lock: ${failures.length} violation(s)`);
   process.exit(1);
 }
-console.log(`check-readiness-lock: ${checked.length} handlers take the readiness lock first; ${financeChecked.length} finance lock-order checks pass`);
+console.log(`check-readiness-lock: ${checked.length} handlers take the readiness lock first; ${extraChecked.length} files take the extra lock after it; ${financeChecked.length} finance lock-order checks pass`);

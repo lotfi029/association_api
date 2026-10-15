@@ -69,6 +69,7 @@ internal static class KitchenCsvLabels
         ["Initial"] = "أولي",
         ["TopUp"] = "استكمال",
         ["ReRequest"] = "إعادة طلب",
+        ["Extra"] = "إضافي",
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
     /// <summary><c>productionDocumentKind</c>.</summary>
@@ -82,7 +83,47 @@ internal static class KitchenCsvLabels
         ["MealDistribution"] = "صرف وجبات",
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
+    /// <summary>KX: <c>extraKind</c>. The KX labels below are set here first; KX-W copies them into the web registry.</summary>
+    private static readonly FrozenDictionary<string, string> ExtraKinds = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["OutsideRecipe"] = "خارج الوصفة",
+        ["RecipeIncrease"] = "زيادة على الوصفة",
+    }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    /// <summary>KX: <c>extraReason</c>.</summary>
+    private static readonly FrozenDictionary<string, string> ExtraReasons = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["SponsorTaste"] = "ذوق الراعي",
+        ["MoreBeneficiaries"] = "زيادة المستفيدين",
+        ["RecipeShortfall"] = "نقص في الوصفة",
+        ["Packaging"] = "تغليف",
+        ["Other"] = "أخرى",
+    }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    /// <summary>KX: <c>extraCharge</c>.</summary>
+    private static readonly FrozenDictionary<string, string> ExtraCharges = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["Production"] = "على تكلفة الوجبة",
+        ["KitchenOverhead"] = "مصروفات المطبخ العامة",
+    }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    /// <summary>KX: <c>extraSourceStatus</c> (C5/C7).</summary>
+    private static readonly FrozenDictionary<string, string> ExtraSourceStatuses = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["PurchaseCancelled"] = "أُلغي الشراء",
+        ["ClosedShort"] = "أُغلق الشراء ناقصًا",
+        ["ReceivedAfterClose"] = "مستلم بعد الإغلاق",
+    }.ToFrozenDictionary(StringComparer.Ordinal);
+
     public static string? Status(string? name) => Label(Statuses, name);
+
+    public static string? ExtraKind(string? name) => Label(ExtraKinds, name);
+
+    public static string? ExtraReason(string? name) => Label(ExtraReasons, name);
+
+    public static string? ExtraCharge(string? name) => Label(ExtraCharges, name);
+
+    public static string? ExtraSourceStatus(string? name) => Label(ExtraSourceStatuses, name);
 
     public static string? EstimateSource(string? name) => Label(EstimateSources, name);
 

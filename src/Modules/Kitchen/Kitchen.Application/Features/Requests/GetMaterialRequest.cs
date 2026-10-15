@@ -6,6 +6,7 @@ using Kitchen.Domain.Errors;
 using Kitchen.Domain.Requests;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Extras;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -38,8 +39,11 @@ internal sealed class GetMaterialRequestHandler(KitchenDbContext db, IKitchenCon
             .Select(l => new MaterialRequestLineItem(l.Id, l.ProductId, l.RequestedQty, l.IssuedQty))
             .ToListAsync(ct);
 
+        // KXF-4 (N2): an extra's request carries its purpose and the extra's number, meal and reason.
+        IReadOnlyDictionary<Guid, MaterialRequestExtraInfo> labels = await ExtraRequestLabels.GetAsync(db, [request.SourceExtraId], ct);
         return Result.Success(new MaterialRequestDetail(
             request.Id, request.Number, request.KitchenId, request.NeededBy, request.Status.ToString(),
-            request.RejectReason, request.SourcePlanId, lines));
+            request.RejectReason, request.SourcePlanId, lines,
+            ExtraRequestLabels.Purpose(request.Purpose), ExtraRequestLabels.For(labels, request.Purpose, request.SourceExtraId)));
     }
 }

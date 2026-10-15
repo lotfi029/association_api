@@ -23,6 +23,34 @@ internal sealed class MaterialRequestLine : Entity, IAuditable
     public decimal RequestedQty { get; private set; }
     public decimal IssuedQty { get; private set; }
 
+    /// <summary>KX (FR-017.8): the extra this line is for (reporting; the request-level link is
+    /// <c>MaterialRequest.SourceExtraId</c>).</summary>
+    public Guid? ExtraId { get; private set; }
+
+    public static MaterialRequestLine CreateForExtra(Guid requestId, Guid productId, decimal requestedQty, Guid extraId)
+    {
+        MaterialRequestLine line = Create(requestId, productId, requestedQty);
+        line.ExtraId = extraId;
+        return line;
+    }
+
+    /// <summary>KX (R2) + KXF-1: a reduced extra asks for less - never below what was already issued, never more than it
+    /// asked for (lowering only).</summary>
+    public void LowerRequested(decimal requestedQty)
+    {
+        if (requestedQty < IssuedQty || requestedQty <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(requestedQty), "A request line can't go below its issued quantity or to zero.");
+        }
+
+        if (requestedQty > RequestedQty)
+        {
+            throw new ArgumentOutOfRangeException(nameof(requestedQty), "A request line can only be lowered.");
+        }
+
+        RequestedQty = requestedQty;
+    }
+
     public static MaterialRequestLine Create(Guid requestId, Guid productId, decimal requestedQty)
     {
         if (requestId == Guid.Empty)

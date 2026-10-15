@@ -15,13 +15,13 @@ source "$(dirname "${BASH_SOURCE[0]}")/cloud-common.sh"
 cd "$REPO_ROOT"
 require_secret_vars
 
-EXPECTED_CATALOG=200
+EXPECTED_CATALOG=204
 declare -A EXPECTED_CLAIMS=(
-  [Admin]=200 [Storekeeper]=39 [InventoryManager]=78 [KitchenManager]=45
-  [Cook]=25 [HR]=27 [Manager]=7 [Employee]=3
-  [FinanceManager]=39 [Accountant]=25 [LoansOfficer]=3
+  [Admin]=204 [Storekeeper]=39 [InventoryManager]=78 [KitchenManager]=48
+  [Cook]=26 [HR]=27 [Manager]=7 [Employee]=3
+  [FinanceManager]=41 [Accountant]=25 [LoansOfficer]=3
 )
-EXPECTED_KIT_TABLES=31
+EXPECTED_KIT_TABLES=33
 EXPECTED_INV_TABLES=28
 EXPECTED_FIN_TABLES=30
 

@@ -10,9 +10,12 @@ public sealed record MealSummary(
 
 public sealed record RecipeIngredientItem(Guid Id, Guid ProductId, decimal QuantityPerYield);
 
+/// <summary>KX (X-D11): <see cref="FrequentExtras"/> - the materials asked for as an approved extra on this meal 3+ times
+/// in the last 30 days (in the caller's kitchens): «اقتراح تحديث الوصفة». Never applied automatically (BR-018).</summary>
 public sealed record MealDetail(
     Guid Id, string Code, string NameAr, string? NameEn, int YieldServings, int ShelfLifeHours, bool IsActive,
-    IReadOnlyList<RecipeIngredientItem> Ingredients, Guid? SponsorSupplierId = null, string? SponsorNameAr = null);
+    IReadOnlyList<RecipeIngredientItem> Ingredients, Guid? SponsorSupplierId = null, string? SponsorNameAr = null,
+    IReadOnlyList<Reports.FrequentExtraItem>? FrequentExtras = null);
 
 /// <summary>KS-A2 (P1): <paramref name="SponsorId"/> narrows to one sponsor's meals.</summary>
 public sealed record GetMealsQuery(bool IncludeInactive, Guid? SponsorId = null) : IQuery<IReadOnlyList<MealSummary>>;

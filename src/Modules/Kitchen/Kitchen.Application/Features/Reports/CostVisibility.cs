@@ -37,6 +37,9 @@ internal sealed record CostVisibility(bool Money)
                 EstimatedFullCost = null,
                 CostPerServingActual = null,
                 CostPerServingFull = null,
+                RecipeMaterialsCost = null, // KX (C4): the extras split is money too
+                ExtrasChargedCost = null,
+                ExtrasOverheadCost = null,
             },
             Money = r.Money with
             {
@@ -51,6 +54,7 @@ internal sealed record CostVisibility(bool Money)
                 MoneyStillNeeded = null,
             },
             MealCost = null,
+            Extras = r.Extras is null ? null : [.. r.Extras.Select(e => e with { EstimatedValue = null })],
         };
 
     public ProductionPlanReport Apply(ProductionPlanReport p) => Money
