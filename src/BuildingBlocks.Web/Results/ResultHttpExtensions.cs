@@ -49,6 +49,14 @@ public static class ResultHttpExtensions
             extensions[key] = value;
         }
 
+        // KXF-6 (P6): the error's Args as machine data, appended last and only when there are any - the raw strings the
+        // handler set (numbers, dates, keys; some older errors pass ids), never localized. The web reads values it knows
+        // (e.g. a reduce range) and never renders this array; `detail` stays the one display text.
+        if (result.Error.Args is { Count: > 0 } args)
+        {
+            extensions["args"] = args;
+        }
+
         return Microsoft.AspNetCore.Http.Results.Problem(
             statusCode: result.Error.Status ?? StatusCodes.Status400BadRequest,
             title: result.Error.Code,
