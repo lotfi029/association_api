@@ -14,6 +14,7 @@ using Kitchen.Domain.Planning;
 using Kitchen.Domain.Production;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Endpoints;
 using Kitchen.Infrastructure.Extras;
 using Kitchen.Infrastructure.Production;
 using Kitchen.Infrastructure.Seasons;
@@ -199,6 +200,6 @@ internal sealed class GetProductionExtraHandler(
             issued, received, consumed, issued + extra.FromKitchenQty,
             [.. history.Select(h => new ProductionExtraHistoryItem(
                 h.FromStatus?.ToString(), h.ToStatus.ToString(), h.AtUtc, h.EmployeeId,
-                h.EmployeeId is { } e ? names.GetValueOrDefault(e) : null, h.Note))], surplus));
+                h.EmployeeId is { } e ? names.GetValueOrDefault(e) : null, KitchenSystemNotes.ExtraNote(h.Note)))], surplus));
     }
 }
