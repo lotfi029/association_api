@@ -1621,4 +1621,7 @@
   <data name="Production.ExtrasOutstanding" xml:space="preserve">
     <value>في أمر الإنتاج مواد إضافية معتمدة لم تصل إلى المطبخ بعد: {0}.</value>
   </data>
+  <data name="KitchenRequest.NotFound" xml:space="preserve">
+    <value>لم يتم العثور على طلب مواد المطبخ.</value>
+  </data>
 </root>

@@ -1039,7 +1039,11 @@ export default async function kx(f) {
     log(`kxf5 49: before ${JSON.stringify({ ...before, dashboardIds: undefined, listIds: undefined })}; after PO cancel ${JSON.stringify({ ...after, dashboardIds: undefined, listIds: undefined })}; SQL ${want}`);
     eq(after.badge, before.badge + 1, 'badge +1'); eq(after.badge, want, 'badge = SQL');
     eq(after.dashboard, want, 'dashboard extrasPurchaseCancelled = SQL'); eq(after.list, want, 'list total = SQL');
-    ok(after.listIds.includes(e.id), 'in the needsAction list'); ok(after.dashboardIds.includes(e.id), 'in extrasNeedingAction');
+    ok(after.listIds.includes(e.id), 'in the needsAction list');
+    // The dashboard lists the OLDEST 20 only (GetKitchenDashboard: OrderBy RequestedAtUtc, Take(20)); once a proof database
+    // holds more than 20 unresolved extras in these kitchens, the newest one is (correctly) past the cut (KXF-6 fix).
+    if (want <= 20) ok(after.dashboardIds.includes(e.id), 'in extrasNeedingAction');
+    else ok(after.dashboardIds.length === 20 && !after.dashboardIds.includes(e.id), 'extrasNeedingAction capped at the oldest 20');
     await api('PUT', `/api/kitchen/extras/${e.id}/reduce`, km, { quantity: 2, note: 'أُلغي الشراء؛ نكتفي بالمخزن' }, [204]);
     const resolved = await needsActionReads(km);
     const d = await detailOf(e.id);

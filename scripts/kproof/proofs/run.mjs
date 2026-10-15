@@ -50,9 +50,10 @@ import rv6 from './rv6.mjs';
 import da1 from './da1.mjs';
 import ld1 from './ld1.mjs';
 import kx from './kx.mjs';
+import kxf6 from './kxf6.mjs';
 import { refreshTokens } from './rvlib.mjs';
 
-const RUNNERS = { kw, ds, ks1, ks2, se1, se2, se3, fix1, fix2, fix4, fix5, fix6, fin1, fin2, fin3, fin4, fin5, fin6, fin7, fin8, fin9, fin10, fin11, fin12, fin13, fin14, fin15, wa, csv1, rv1, rv2, rv3, rv4, rv5, rv6, da1, ld1, kx };
+const RUNNERS = { kw, ds, ks1, ks2, se1, se2, se3, fix1, fix2, fix4, fix5, fix6, fin1, fin2, fin3, fin4, fin5, fin6, fin7, fin8, fin9, fin10, fin11, fin12, fin13, fin14, fin15, wa, csv1, rv1, rv2, rv3, rv4, rv5, rv6, da1, ld1, kx, kxf6 };
 const chosen = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const names = chosen.length ? chosen : Object.keys(RUNNERS);
 for (const n of names) if (!RUNNERS[n]) throw new Error(`unknown runner ${n} (known: ${Object.keys(RUNNERS).join(', ')})`);

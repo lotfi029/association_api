@@ -22,12 +22,20 @@ internal sealed class GetOpenKitchenRequestsHandler(IKitchenRequestReader reques
     {
         MaterialRequestPage page = await requestReader.GetOpenPageAsync(query.KitchenId, query.Page, query.PageSize, ct);
 
-        List<OpenKitchenRequestItem> items = [.. page.Items.Select(r => new OpenKitchenRequestItem(
-            r.Id, r.Number, r.KitchenId, r.NeededBy, r.Status,
-            [.. r.Lines.Select(l => new OpenKitchenRequestLine(l.ProductId, l.RequestedQty, l.IssuedQty))],
-            r.Purpose,
-            r.Extra is { } x ? new OpenKitchenRequestExtra(x.Number, x.MealNameAr, x.ReasonCategory, x.ReasonText) : null))];
+        List<OpenKitchenRequestItem> items = [.. page.Items.Select(KitchenRequestItems.From)];
 
         return Result.Success(new OpenKitchenRequestPage(items, page.TotalCount));
     }
+}
+
+/// <summary>KXF-6 (P7, review F4): the ONE mapping from Kitchen's request snapshot to Inventory's item - used by the list and
+/// the by-id read, so both answer the same shape. Neither narrows by kitchen: both are org-wide by design (K0 disagreement
+/// 7; a kitchen user holding <c>Kitchen.Store.View</c> already sees every kitchen's open requests on the list).</summary>
+internal static class KitchenRequestItems
+{
+    public static OpenKitchenRequestItem From(MaterialRequestSnapshot r) => new(
+        r.Id, r.Number, r.KitchenId, r.NeededBy, r.Status,
+        [.. r.Lines.Select(l => new OpenKitchenRequestLine(l.ProductId, l.RequestedQty, l.IssuedQty))],
+        r.Purpose,
+        r.Extra is { } x ? new OpenKitchenRequestExtra(x.Number, x.MealNameAr, x.ReasonCategory, x.ReasonText) : null);
 }

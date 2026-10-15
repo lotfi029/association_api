@@ -13681,3 +13681,126 @@ Checks:
 - `format-check.sh`: exit 0;
 - `check-resx`: Kitchen 111 codes, 0 missing (Finance 159, 0 missing);
 - `check-readiness-lock`: 21 handlers lock first, 8 extra-lock files, 6 finance lock-order checks pass.
+
+## KXF-6 — the KXW final review's API follow-ups P4–P7 (cloud, kxf6-followups)
+
+**Inputs.**
+- `KITCHEN-EXTRAS-KXW-FINAL-REVIEW.md` §"API follow-ups" (P4–P7).
+- The plan-review revisions F1–F9 (`KXF6-PLAN-REVIEW.md`), which take precedence.
+
+**Base and PR.**
+- F1: the branch `kxf6-followups` starts from `origin/kitchen-extras` HEAD `f646be4` (KXF-5).
+- It is a stacked draft PR against `kitchen-extras`.
+- F8: it is retargeted to master after #28 merges, and stays a draft until then.
+
+**F7:** `ams_kx_fresh` and `ams_kx_upgrade` were both still present, so no rebuild was needed.
+
+### Done
+- **P4** - the seeded loan-fund account's note is Arabic.
+  - `LoanFundAccountSeeder.SeededNoteAr` = «أُنشئ تلقائيًا مرة واحدة لأن صندوق القرض الحسن لم يكن له حساب.» (F2). D-LD-1 appears in a code comment only.
+  - **F3, read first:** the seeder decides "already ran" at `LoanFundAccountSeeder.cs:35` - `if (await db.FinancialAccounts.AnyAsync(a => a.FundId == loanFundId, ct)) return;`. That is "the loan fund has any account", never the note, so the change is safe and no marker was needed.
+  - Data-only migration `KXF6LoanAccountNoteAr`:
+    - `UPDATE fin."FinancialAccounts" SET "Notes" = '<ar>' WHERE "Notes" = '<old en>'`; `Down` reverses it;
+    - never a delete (BR-007);
+    - the literals are copied into the migration, not referenced, so the migration never changes if the seeder's text does.
+- **P5** - extras write `ProductionExtra.CreatedNote` «أُنشئ الطلب» instead of the key `"created"`.
+  - Older rows are mapped on read by `KitchenSystemNotes.ExtraNote` (used by `GET /api/kitchen/extras/{id}`).
+  - **Deviation from F5, owner decision this session:** `KitchenSystemNotes.cs:40` already maps `"created"` → «أُنشئ» for production orders (`ProductionOrder.cs:106`). Remapping that one key would change every order's R1 timeline, R4's baseline and `csv1` 7 (`csv1.mjs:249,265`). The extras map is therefore a separate method in the same class, and orders keep «أُنشئ».
+  - Every other extras note was already Arabic (checked: approve, reject, cancel, reduce, re-request, the PO inbox, closed short).
+  - No kx proof and no web proof asserted `"created"`: grep over `kx.mjs`, `kxw*.mjs` and `w*.mjs` in association_web `kitchen-extras-web`.
+- **P6** - `ToProblem` appends `"args"`, the raw `Error.Args` (owner decision).
+  - It goes after `errors` and `Error.Extensions`, and only when the error has args.
+  - `detail` is unchanged.
+  - F6: CLAUDE.md records that `args` is machine data - the web never renders it.
+- **P7** - `GET /api/inventory/kitchen-requests/{id}`.
+  - It uses the list's gate (`Inventory.KitchenIssues.View` or `Kitchen.Store.View`), the list's org-wide scope, and the list's shape through ONE mapping helper, `KitchenRequestItems.From` (`GetOpenKitchenRequests.cs`), used by both reads (F4).
+  - It returns any status except Draft. Draft and an unknown id get 404 `KitchenRequest.NotFound` (new; resx ar + en).
+  - **F4, checked:** the list is NOT kitchen-scoped. `GetOpenKitchenRequestsHandler` passes no scope to `IKitchenRequestReader.GetOpenPageAsync`, by design (K0 disagreement 7). So the "KitchenManager reads another kitchen's request → 404" case does not apply. The by-id read mirrors the list: a KitchenManager gets 200, as on the list.
+  - **F4's 403 user:** the Cook holds `Kitchen.Store.View` (`KitchenRoleSeeder.cs:59`), so the Cook gets 200 as on the list. HR is the 403 proof.
+- **kx 49 (KXF-5 proof) made robust - not a KXF-6 behaviour change.**
+  - The dashboard's `extrasNeedingAction` is the oldest 20 only (`GetKitchenDashboard.cs:87`, `Take(20)`).
+  - The proof databases had built up 27 unresolved extras in the kproof KitchenManager's kitchens, so the new one was past the cut and the proof failed on both databases.
+  - The proof now expects the cap when the SQL count is above 20.
+
+### Error args that carry ids (F6, so the web's "no visible GUID" rule can be audited)
+
+| Code | Args |
+|---|---|
+| `Adjustment.DuplicateLine` | `[productId, batchId or "-"]` |
+| `Adjustment.StockChangedSinceCount` | `[productId]` |
+| `Distribution.InsufficientStockForReallocation` | `[productId, shortfall]` |
+| `KitchenIssue.InsufficientStockForReallocation` | `[productId, shortfall]` |
+| `MealDistribution.InsufficientStock` | `[meal ids, comma-joined]` |
+| `Production.InsufficientStock` | `[product ids, comma-joined]` |
+
+The other args are values or keys:
+
+| Code | Args |
+|---|---|
+| `Extra.ReduceInvalid` | min, max |
+| `Distribution.EntitlementExceeded` | remaining |
+| `Loan.Overpaid` | remaining |
+| `Loan.CollectionBeforeOpening` | date |
+| `Production.InsufficientStockNamed` | Arabic names / KXR_ |
+| `Production.ExtrasPending` / `ExtrasOutstanding` | KXR_ numbers |
+| `Warehouse.ManagedFromOtherModule` | module key |
+
+### Proofs
+```
+P4 F3 double boot (dev, after the migration):
+  before: 1 seeded / 18 in the loan fund
+  after boot 1: 1 seeded / 18 in the loan fund
+  after boot 2: 1 seeded / 18 in the loan fund
+P4 migration: __EFMigrationsHistory has 20261015180539_KXF6LoanAccountNoteAr on ams_modular, ams_kx_upgrade, ams_kx_fresh
+  and a brand-new scratch DB (48 migrations); FAC_000001's note before (all three):
+  "D-LD-1: seeded once because the loan fund had no account." - after: «أُنشئ تلقائيًا مرة واحدة لأن صندوق القرض الحسن لم يكن له حساب.»
+P4 scratch boot (fresh seed): FAC_000001 | خزينة القرض الحسن | أُنشئ تلقائيًا مرة واحدة لأن صندوق القرض الحسن لم يكن له حساب.
+P4 web (association_web kitchen-extras-web 21e703b, ng serve :4200 -> dev :5280):
+  w12 Accountant FinanceManager:
+    Accountant: landing /home, 20 pages, 9 drawers, 403 0, GUIDs 0, failures 0
+    FinanceManager: landing /home, 23 pages, 11 drawers, 403 0, GUIDs 0, failures 0
+    w12: 136 steps, 0 failures
+  the seeded account's own drawer (/finance/accounts?open=<FAC_000001>), w12's latinWords:
+    Accountant: drawer FAC_000001 shows the Arabic note true; Latin words: Bank; English note shown false
+    FinanceManager: drawer FAC_000001 shows the Arabic note true; Latin words: Bank; English note shown false
+    («Bank» = the KPROOF bank name in the list behind the drawer - on w12's ALLOW list)
+kxf6 0: seeded rows ["01a13c42-… | أُنشئ تلقائيًا مرة واحدة لأن صندوق القرض الحسن لم يكن له حساب."]; API notes the same
+kxf6 1: create row stored «أُنشئ الطلب»; detail notes ["أُنشئ الطلب","أُنشئ الطلب"] (the second is an inserted pre-KXF-6 "created" row)
+kxf6 2: reduce → 409 args ["0","0.999"] «يجب أن تكون الكمية الجديدة بين 0 و0.999.»
+        duplicate line → 409 Adjustment.DuplicateLine args ["01a140e7-680f-…","-"]; a no-args 404 has no "args"
+P6 byte check (scripts/kproof/kxf6-problem-capture.mjs, dev, before = the P5 build, after = the P6 build):
+  fin-404-account, inv-404-receipt, kit-400-validation, kit-404-extra, kit-409-not-pending: byte-identical
+  inv-409-duplicate-line-args: identical apart from "args":["01a13c9e-f5d8-…","01a13c9e-f61e-…"]
+  kit-409-reduce-args (ar) and -en: identical apart from "args":["0","1.999"]
+  compare: 5 byte-identical, 3 identical apart from "args", 0 different
+kxf6 3: by id {"id":"…","number":"KMR_000422",…,"status":"Submitted",…,"purpose":"Extra","extra":{"number":"KXR_000532",
+        "mealNameAr":"KPROOF-وجبة KXF6 …","reasonCategory":"SponsorTaste","reasonText":"طلب الراعي طعمًا أقوى"}} = the list item byte for byte;
+        recipe keys id,number,kitchenId,neededBy,status,lines; after the full issue: status Issued, purpose Extra, extra KXR_000532;
+        Draft → 404 KitchenRequest.NotFound; unknown → 404; HR → 403; KitchenManager → 200
+kx-both (kx kxf6):
+  ams_kx_fresh  | **total** | **57** | **57** | **0** |
+  ams_kx_upgrade | **total** | **57** | **57** | **0** |
+dev regression (kw ks2 se2 se3 fix1 fix2 fix4 fix5 fix6 csv1 rv4 ld1 kx kxf6): 141/147 first run - the 6 failures:
+  fix6 7, fix6 8, ld1 5, kx 16, kx 51: "Cannot create a string longer than 0x1fffffe8 characters" (proofs that read
+    /root/ams-api.log whole, which had grown to 644 MB)
+  kx 26: its open-PO precondition came from kx 16, which had aborted on that error
+  log archived to /root/ams-api.log.kxf6-archived (moved, not deleted), API restarted, those runners re-run:
+  | fix6 | 8 | 8 | 0 | ld1 | 9 | 9 | 0 | kx | 53 | 53 | 0 | kxf6 | 4 | 4 | 0 | **total** | **74** | **74** | **0** |
+R4: compare with docs/kx-baseline/r1-pre: 32 byte-identical, 0 different, 0 missing;
+    sha256 c2b6d4a7ffd36b1f63ea5dd9d9d19fe0b6f8896a60b2b4ccd2f4202856ae7da4
+```
+**Checks:**
+- build `-warnaserror`: 0 warnings;
+- `format-check.sh`: exit 0;
+- `check-resx`: Inventory 154 codes, Kitchen 111, Finance 159, Hr 90, all 0 missing;
+- `check-readiness-lock`: 21 handlers, 8 extra-lock files, 6 finance lock-order checks pass.
+
+### Disclosed
+- **The P4 migration bypasses the audit interceptor.** It is a migration UPDATE, so no `shared.audit_logs` row is written; the old value stays in `KXF6LoanAccountNoteAr`'s own SQL. No hand-written audit row was added: a migration can't name an acting employee, and the Finance migration set must not write into `shared`.
+- **The P6 capture created one KPROOF Draft adjustment** on dev (`01a140c9-8b72-…`, reason «KPROOF KXF6 args»), left as the fixture for later byte checks.
+- **This container's Node is 22.22.0, and the Angular CLI needs ≥ 22.22.3.** The web was served with Node v22.23.3 (nodejs.org tarball, SHA-256 checked), kept in the scratchpad only.
+
+### Web pickup (KXW-7, F9 - for the web repo, not done here)
+- `reduceRange()` reads `args` first (`[min, max]`), with `detail` only as a fallback.
+- The Inventory issue drawer reads `GET /api/inventory/kitchen-requests/{id}`, so the «إضافي» pill persists after the request is fully issued.
+- The w12 Arabic failures from P4 are gone: w12 Accountant/FinanceManager, 0 failures above.

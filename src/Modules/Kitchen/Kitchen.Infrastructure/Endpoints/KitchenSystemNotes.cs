@@ -69,6 +69,13 @@ internal static class KitchenSystemNotes
         return note.StartsWith(TopUpPrefix, StringComparison.Ordinal) ? $"طلب استكمال {note[TopUpPrefix.Length..]}" : note;
     }
 
+    /// <summary>KXF-6 (P5): an extras-history note in Arabic. Extras store Arabic notes (every writer, and since KXF-6 the
+    /// create row too, <c>ProductionExtra.CreatedNote</c>); the one key left in stored rows is the create row's
+    /// <c>"created"</c> from before KXF-6, read as «أُنشئ الطلب». Kept apart from <see cref="Note"/> on purpose: an order's
+    /// <c>"created"</c> reads «أُنشئ» (R1, csv1, the R4 baseline), and one key can't carry two words. Anything else passes
+    /// through unchanged.</summary>
+    public static string? ExtraNote(string? note) => note == "created" ? "أُنشئ الطلب" : note;
+
     /// <summary>A batch number for display: <c>(none)</c> → «بدون دفعة»; a real batch number unchanged.</summary>
     public static string? Batch(string? batchNumber) => batchNumber == UntrackedBatchNumber ? "بدون دفعة" : batchNumber;
 }

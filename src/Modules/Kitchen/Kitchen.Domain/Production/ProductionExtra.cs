@@ -24,6 +24,10 @@ internal sealed class ProductionExtra : Entity, IAuditable, ISeasonStamped
     public const int ReasonTextMax = 500;
     public const string WithinLimitNote = "ضمن صلاحية مدير المطبخ (≤ الحد)";
 
+    /// <summary>KXF-6 (P5): the create row's note, stored in Arabic. Rows written before KXF-6 hold the key
+    /// <c>"created"</c>; the extras history read maps them through <c>KitchenSystemNotes.ExtraNote</c>.</summary>
+    public const string CreatedNote = "أُنشئ الطلب";
+
     private ProductionExtra()
     {
     }
@@ -124,7 +128,7 @@ internal sealed class ProductionExtra : Entity, IAuditable, ISeasonStamped
             RequestedByEmployeeId = requestedBy,
             RequestedAtUtc = nowUtc,
         };
-        extra.AddDomainEvent(new ProductionExtraStatusChanged(extra.Id, null, ExtraStatus.PendingApproval, BySystem: false, "created"));
+        extra.AddDomainEvent(new ProductionExtraStatusChanged(extra.Id, null, ExtraStatus.PendingApproval, BySystem: false, CreatedNote));
         return extra;
     }
 
