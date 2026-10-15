@@ -35,7 +35,6 @@ internal sealed class ExtraCalculator(
     KitchenDbContext db, IKitchenContext kitchenContext, BuildingBlocks.ICurrentUser currentUser, IKitchenStoreStockReader stores,
     IIngredientValueSource values, IKitchenExtraSettingsReader settings, IPurchaseOrderDirectory purchaseOrders, TimeProvider timeProvider)
 {
-    private static readonly string[] OpenPurchaseOrderStatuses = ["Draft", "Sent", "PartiallyReceived"];
 
     public async Task<ExtraEstimate> EstimateAsync(
         ProductionOrder order, ProductionPlan? plan, Guid productId, decimal quantity, Guid? excludeExtraId, CancellationToken ct)
@@ -125,7 +124,7 @@ internal sealed class ExtraCalculator(
         }
 
         Guid[] distinct = [.. ids.Distinct()];
-        HashSet<Guid> open = [.. (await purchaseOrders.GetAsync(distinct, ct)).Where(p => OpenPurchaseOrderStatuses.Contains(p.Status)).Select(p => p.Id)];
+        HashSet<Guid> open = [.. (await purchaseOrders.GetAsync(distinct, ct)).Where(p => PurchaseOrderStatuses.IsOpen(p.Status)).Select(p => p.Id)];
         if (open.Count == 0)
         {
             return false;

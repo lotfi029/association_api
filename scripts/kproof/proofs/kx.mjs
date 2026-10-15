@@ -940,6 +940,69 @@ export default async function kx(f) {
     ok(!/[0-9a-f]{8}-[0-9a-f]{4}-/.test(detail), 'no GUID');
   });
 
+  // ---------------- KXF-4: the KXF review follow-ups (N1, N2) ----------------
+  await s.proof(47, 'kxf4 N1: store 2 + purchase 3 on a manual Draft order, approved; the PO cancelled (PurchaseCancelled) while the store request is still open → Produce 409 Production.ExtrasOutstanding naming it; reduce to 2, issued and received → Produce passes', async () => {
+    const p = await f.product('قرفة KXF4');
+    await f.storeReceipt([[p, 2, 30], [ctx.rice, 10, 100]]);
+    await f.toKitchen([[ctx.rice, 10]]);
+    const meal = await f.meal('KXF4-N1', [[ctx.rice, 1]]);
+    const order = await f.manualOrder(meal, 10);
+    const e = await create(km, order, p, 5);
+    await approveIfPending(e.id);
+    eq(qty(e.id), '5.000 | 0.000 | 2.000 | 3.000', 'store 2 + purchase 3');
+    await cancelPo(e.id, extraPo(e.id));
+    const store = sides(e.id);
+    log(`kxf4 N1: after the PO cancel ${JSON.stringify(store)}; extra ${qty(e.id)}`);
+    eq(store.length, 1, 'one request'); eq(store[0].side, 'store', 'the store request'); eq(store[0].status, REQ.Submitted, 'still open');
+    const number = sql1(`select "Number" from kit."ProductionExtras" where "Id"='${e.id}'`);
+    const a = await attempt('PUT', `/api/production-orders/${order}/produce`, km);
+    log(`kxf4 N1: produce → ${a.status} ${a.code} «${a.data?.detail}»`);
+    eq(a.status, 409, 'blocked'); eq(a.code, 'Production.ExtrasOutstanding', 'code'); ok(String(a.data?.detail).includes(number), 'names the KXR_ number');
+    eq(f.status(order), ORDER.Draft, 'the order stays Draft');
+    await api('PUT', `/api/kitchen/extras/${e.id}/reduce`, km, { quantity: 2, note: 'أُلغي الشراء؛ نكتفي بالمخزن' }, [204]);
+    await f.issueAndReceive(extraRow(e.id)[4]);
+    await f.produce(order);
+    eq(f.status(order), ORDER.Produced, 'produced once the store part arrived');
+  });
+
+  await s.proof(48, 'kxf4 N2: an Extra request shows purpose "Extra" and extra {number, mealNameAr, reasonCategory, reasonText} on the Kitchen list, the Kitchen detail and Inventory\'s open kitchen requests; a recipe request keeps exactly its old keys', async () => {
+    await f.storeReceipt([[ctx.spice, 1, 40]]);
+    const { order, meal } = await readyOrder('KXF4-N2');
+    const e = await create(km, order, ctx.spice, 1);
+    await approveIfPending(e.id);
+    const requestId = extraRow(e.id)[4];
+    const recipeId = await f.manualRequest([[ctx.rice, 1]]);
+    const want = {
+      number: sql1(`select "Number" from kit."ProductionExtras" where "Id"='${e.id}'`),
+      mealNameAr: sql1(`select "NameAr" from kit."Meals" where "Id"='${meal}'`),
+      reasonCategory: { 1: 'SponsorTaste', 2: 'MoreBeneficiaries', 3: 'RecipeShortfall', 4: 'Packaging', 5: 'Other' }[sql1(`select "ReasonCategory" from kit."ProductionExtras" where "Id"='${e.id}'`)],
+      reasonText: sql1(`select "ReasonText" from kit."ProductionExtras" where "Id"='${e.id}'`),
+    };
+    const kitchen = f.ids.kitchen;
+    const list = await api('GET', `/api/material-requests?kitchenId=${kitchen}`, km);
+    const detail = await api('GET', `/api/material-requests/${requestId}`, km);
+    const recipeDetail = await api('GET', `/api/material-requests/${recipeId}`, km);
+    const open = [];
+    for (let page = 0; ; page += 1) {
+      const r = await api('GET', `/api/inventory/kitchen-requests?kitchenId=${kitchen}&page=${page}&pageSize=200`, f.tokens.sk);
+      open.push(...r.items);
+      if (open.length >= r.totalCount || r.items.length === 0) break;
+    }
+    const pick = (arr, id) => arr.find((r) => r.id === id) ?? fail(`request ${id} not in the list`);
+    const reads = { list: pick(list, requestId), detail, inventory: pick(open, requestId) };
+    for (const [name, r] of Object.entries(reads)) {
+      log(`kxf4 N2 ${name}: purpose ${r.purpose}, extra ${JSON.stringify(r.extra)}`);
+      eq(r.purpose, 'Extra', `${name}: purpose`);
+      eq(JSON.stringify(r.extra), JSON.stringify(want), `${name}: extra`);
+    }
+    const keys = (o) => Object.keys(o).join(',');
+    const recipe = { list: keys(pick(list, recipeId)), detail: keys(recipeDetail), inventory: keys(pick(open, recipeId)) };
+    log(`kxf4 N2 recipe keys: ${JSON.stringify(recipe)}`);
+    eq(recipe.list, 'id,number,kitchenId,neededBy,status', 'recipe summary keys');
+    eq(recipe.detail, 'id,number,kitchenId,neededBy,status,rejectReason,sourcePlanId,lines', 'recipe detail keys');
+    eq(recipe.inventory, 'id,number,kitchenId,neededBy,status,lines', 'recipe Inventory keys');
+  });
+
   ctx.fm = fm;
   f.kx = ctx; // the later KX sessions continue from here
   return s.results;

@@ -1,3 +1,5 @@
+using Kitchen.Contracts.Requests;
+
 namespace Kitchen.Contracts;
 
 /// <summary>
@@ -24,7 +26,9 @@ public interface IKitchenRequestReader
 
 public sealed record MaterialRequestLineSnapshot(Guid Id, Guid ProductId, decimal RequestedQty, decimal IssuedQty);
 
+/// <summary>KXF-4 (N2): <see cref="Purpose"/> and <see cref="Extra"/> are set only on an extra's request (null otherwise).</summary>
 public sealed record MaterialRequestSnapshot(
-    Guid Id, string Number, Guid KitchenId, DateOnly NeededBy, string Status, IReadOnlyList<MaterialRequestLineSnapshot> Lines);
+    Guid Id, string Number, Guid KitchenId, DateOnly NeededBy, string Status, IReadOnlyList<MaterialRequestLineSnapshot> Lines,
+    string? Purpose = null, MaterialRequestExtraInfo? Extra = null);
 
 public sealed record MaterialRequestPage(IReadOnlyList<MaterialRequestSnapshot> Items, int TotalCount);

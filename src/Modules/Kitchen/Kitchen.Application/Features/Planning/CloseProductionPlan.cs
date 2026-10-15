@@ -30,7 +30,6 @@ internal sealed class CloseProductionPlanHandler(
     KitchenDbContext db, IKitchenContext kitchenContext, IPurchaseOrderDirectory purchaseOrders, TimeProvider timeProvider)
     : ICommandHandler<CloseProductionPlanCommand, ClosePlanResult>
 {
-    private static readonly string[] OpenPurchaseOrderStatuses = ["Draft", "Sent", "PartiallyReceived"];
 
     public async Task<Result<ClosePlanResult>> HandleAsync(CloseProductionPlanCommand command, CancellationToken ct = default)
     {
@@ -97,7 +96,7 @@ internal sealed class CloseProductionPlanHandler(
         Guid[] distinct = [.. poIds.Distinct()];
         List<Guid> openPurchaseOrders = distinct.Length == 0
             ? []
-            : [.. (await purchaseOrders.GetAsync(distinct, ct)).Where(p => OpenPurchaseOrderStatuses.Contains(p.Status)).Select(p => p.Id)];
+            : [.. (await purchaseOrders.GetAsync(distinct, ct)).Where(p => PurchaseOrderStatuses.IsOpen(p.Status)).Select(p => p.Id)];
 
         return Result.Success(new ClosePlanResult([.. open.Select(r => r.Id)], openPurchaseOrders));
     }

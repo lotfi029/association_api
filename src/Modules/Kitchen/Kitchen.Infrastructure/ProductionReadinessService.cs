@@ -62,7 +62,6 @@ namespace Kitchen.Infrastructure;
 /// </summary>
 internal static partial class ProductionReadinessService
 {
-    private static readonly string[] OpenPurchaseOrderStatuses = ["Draft", "Sent", "PartiallyReceived"];
     private static readonly TimeSpan WarnedFor = TimeSpan.FromHours(24);
     private static readonly ConcurrentDictionary<(Guid OrderId, Guid SourceBatchId, Guid WarehouseId), DateTimeOffset> Warned = new();
 
@@ -148,7 +147,7 @@ internal static partial class ProductionReadinessService
             .Concat(extraPurchaseOrders.SelectMany(g => g)).Distinct()];
         HashSet<Guid> openPurchaseOrders = purchaseOrderIds.Length == 0
             ? []
-            : [.. (await purchaseOrders.GetAsync(purchaseOrderIds, ct)).Where(p => OpenPurchaseOrderStatuses.Contains(p.Status)).Select(p => p.Id)];
+            : [.. (await purchaseOrders.GetAsync(purchaseOrderIds, ct)).Where(p => PurchaseOrderStatuses.IsOpen(p.Status)).Select(p => p.Id)];
 
         List<ProductionOrder> waiting = [];
         foreach (ProductionOrder order in waitingAll)

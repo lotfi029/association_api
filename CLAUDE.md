@@ -4244,9 +4244,10 @@ PROGRESS `## KXF-1` … `## KXF-3`.
 - **Read the order again after the readiness lock (M1):** extra create reloads the tracked order after
   `KitchenReadinessLock` and decides `IsOpen` and the R6 plan check on it. Plan close checks pending extras after the lock
   (L1).
-- **Produce waits for approved extras too (M2, F5):** 409 `Production.ExtrasOutstanding` (the numbers in Args) while an
-  Approved extra - not PurchaseCancelled - has a live request with `RequestedQty > IssuedQty` or its PO is still
-  Draft/Sent/PartiallyReceived (`IPurchaseOrderDirectory`). Checked after the readiness lock, beside `ExtrasPending`; the
+- **Produce waits for approved extras too (M2, F5; KXF-4 N1):** 409 `Production.ExtrasOutstanding` (the numbers in Args)
+  while an Approved extra has a live request with `RequestedQty > IssuedQty`, or its PO is still open
+  (`PurchaseOrderStatuses.IsOpen`, through `IPurchaseOrderDirectory`). A PurchaseCancelled extra skips only the PO condition -
+  its open store request still blocks (kx 47). Checked after the readiness lock, beside `ExtrasPending`; the
   order status is not changed (a manual Draft order stays Draft).
 - **The order-cancel cascade reads the order's extras unscoped (L2)** - the handler already passed
   `EnsureKitchenWritableAsync` on the order's kitchen.
@@ -4260,6 +4261,16 @@ PROGRESS `## KXF-1` … `## KXF-3`.
 - **`check-readiness-lock.mjs` also checks every Kitchen `.cs` file (L4):** a call to `ExtraLock.LockAsync(` - or to
   `ExtraDocuments.ReRequestAsync(` / `ExtraPurchaseInbox.*` - needs `KitchenReadinessLock.AcquireAsync(` earlier in the same
   member. A new extra write path that skips it fails the check.
+- **One open-PO status list (KXF-4 N3):** `Inventory.Contracts.PurchaseOrderStatuses.Open` / `IsOpen` (Draft, Sent,
+  PartiallyReceived). Produce, readiness, plan close, `ExtraCalculator` and the R1 money all use it - never a local copy.
+- **A material request read says when it is an extra's (KXF-4 N2):** `Purpose` (`"Extra"`) and `Extra { Number, MealNameAr,
+  ReasonCategory, ReasonText }` on `MaterialRequestSummary` / `MaterialRequestDetail` (Kitchen) and `OpenKitchenRequestItem`
+  (`/api/inventory/kitchen-requests`), `WhenWritingNull` and set ONLY for purpose Extra - any other request's JSON has no new
+  key (kx 48). One lookup, `Kitchen.Infrastructure/Extras/ExtraRequestLabels`; Inventory gets it through
+  `IKitchenRequestReader`'s `MaterialRequestSnapshot` (never Kitchen's tables). `ReasonCategory` is the enum name; the web maps
+  it to Arabic. AMS0002: Kitchen non-handler list + `ExtraRequestLabels.GetAsync` (one per-method pragma - the extra ids come
+  from requests the caller already read in scope, or org-wide for Inventory; labels only, no money or quantities).
+- **`KitchenCsvLabels` words unchanged (KXF-4 N5).**
 - **Named exception to "never edit a shipped migration" (KXF-3/F2): `KXExtras.Down` only.** Its `Down` recreates
   `IX_MaterialRequests_SourcePlanId_Live` WITH `"Purpose" <> 5` - Extra requests outlive the Down and a plan may hold several
   live ones, so the pre-KX strict filter cannot be built on them (proved on a copy of `ams_kx_upgrade`: 21 such plans; the

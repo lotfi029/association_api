@@ -110,13 +110,14 @@ internal sealed class ProduceProductionOrderHandler(
 
         // KXF-2 (M2, F5): an APPROVED extra whose materials are still on their way blocks Produce too - otherwise a manual
         // Draft order (no readiness wait) would produce without it. On its way = a live Extra request with something still
-        // to issue, or the extra's purchase order still open (read through Inventory's contract). A PurchaseCancelled extra
-        // does not block (nothing more is coming; the kitchen reduces or cancels it). Read after the readiness lock, beside
-        // the pending check.
+        // to issue, or the extra's purchase order still open (read through Inventory's contract). KXF-4 (N1): a
+        // PurchaseCancelled extra still blocks on an open request (its store part is still coming); only its PO condition is
+        // skipped (nothing more comes from the cancelled PO - the kitchen reduces or cancels it). Read after the readiness
+        // lock, beside the pending check.
         List<(Guid Id, string Number, Guid? PurchaseOrderId)> approvedExtras = [.. (await db.ProductionExtras
-            .Where(e => e.ProductionOrderId == order.Id && e.Status == ExtraStatus.Approved && e.SourceStatus != ExtraSourceStatus.PurchaseCancelled)
-            .Select(e => new { e.Id, e.Number, e.PurchaseOrderId }).ToListAsync(ct))
-            .Select(e => (e.Id, e.Number, e.PurchaseOrderId))];
+            .Where(e => e.ProductionOrderId == order.Id && e.Status == ExtraStatus.Approved)
+            .Select(e => new { e.Id, e.Number, e.PurchaseOrderId, e.SourceStatus }).ToListAsync(ct))
+            .Select(e => (e.Id, e.Number, e.SourceStatus == ExtraSourceStatus.PurchaseCancelled ? null : e.PurchaseOrderId))];
         if (approvedExtras.Count > 0)
         {
             Guid[] approvedIds = [.. approvedExtras.Select(e => e.Id)];
@@ -128,7 +129,7 @@ internal sealed class ProduceProductionOrderHandler(
             Guid[] extraPos = [.. approvedExtras.Where(e => e.PurchaseOrderId != null).Select(e => e.PurchaseOrderId!.Value).Distinct()];
             HashSet<Guid> openPos = extraPos.Length == 0
                 ? []
-                : [.. (await purchaseOrders.GetAsync(extraPos, ct)).Where(p => p.Status is "Draft" or "Sent" or "PartiallyReceived").Select(p => p.Id)];
+                : [.. (await purchaseOrders.GetAsync(extraPos, ct)).Where(p => PurchaseOrderStatuses.IsOpen(p.Status)).Select(p => p.Id)];
             List<string> outstanding = [.. approvedExtras
                 .Where(e => withOpenRequest.Contains(e.Id) || e.PurchaseOrderId is { } po && openPos.Contains(po))
                 .Select(e => e.Number).Order()];

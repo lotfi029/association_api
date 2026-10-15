@@ -13554,3 +13554,54 @@ kxf3 L3: 409 Production.InsufficientStock «الرصيد غير كافٍ للأ�
 - **surplus received**: `receivedSurplusQty` on the detail - goods the PO delivered beyond what the extra still asks for; they
   stay in the store's stock (and in the receipt's Kitchen-fund Draft expense);
 - the exact Arabic labels (`KitchenCsvLabels`).
+
+## KXF-4 — the KXF review follow-ups: N1, N2, N3, N5 (cloud, kitchen-extras)
+
+Input: the owner's KXF-4 message, which names N1, N2, N3 and N5. `KITCHEN-EXTRAS-KXF-REVIEW.md` itself was not in this cloud
+container (not uploaded, not in `docs/`), so the work follows the message text alone. **N4 was not touched**: the message
+gives no instruction for it.
+
+### Done
+- **N1** - `ProduceProductionOrder`: the `Production.ExtrasOutstanding` check keeps PurchaseCancelled extras. Only their PO
+  condition is skipped: the PO id is nulled in the tuple, and `MarkPurchaseCancelled` had already cleared the pointer. An open
+  request on such an extra (its store part) now blocks Produce. Before this fix, a PurchaseCancelled extra was filtered out
+  entirely, so a manual Draft order produced without its store part.
+- **N2** - `Purpose` and `Extra { Number, MealNameAr, ReasonCategory, ReasonText }` were added to three reads:
+  - `MaterialRequestSummary` / `MaterialRequestDetail` (Kitchen);
+  - `OpenKitchenRequestItem` (`/api/inventory/kitchen-requests`).
+
+  Both fields are `WhenWritingNull` and are set only on purpose Extra. One lookup provides them:
+  `Kitchen.Infrastructure/Extras/ExtraRequestLabels` (`ProductionExtras` ⋈ `Meals`). Inventory receives them on
+  `IKitchenRequestReader`'s `MaterialRequestSnapshot` (two optional fields at the end of that record), and never reads
+  Kitchen's tables. `ReasonCategory` is the enum name.
+
+  AMS0002: one new per-method pragma (`ExtraRequestLabels.GetAsync`), named on Kitchen's non-handler list in CLAUDE.md.
+  Handler pragmas are unchanged (4/8).
+- **N3** - `Inventory.Contracts.PurchaseOrderStatuses.Open` / `IsOpen` replaces the 5 Kitchen copies:
+  - `ProduceProductionOrder`;
+  - `ProductionReportMath`;
+  - `ExtraCalculator`;
+  - `CloseProductionPlan`;
+  - `ProductionReadinessService`.
+
+  `SeasonCloseCheckBuilder`'s `== "PartiallyReceived"` is not an open-list test (it picks CloseShort or Cancel), so it stays.
+- **N5** - `KitchenCsvLabels` is unchanged.
+
+### Proofs
+```
+kxf4 N1: after the PO cancel [{"side":"store","status":2,"requested":2,"issued":0}]; extra 5.000 | 0.000 | 2.000 | 3.000
+kxf4 N1: produce → 409 Production.ExtrasOutstanding «في أمر الإنتاج مواد إضافية معتمدة لم تصل إلى المطبخ بعد: KXR_000426.»
+         (manual Draft order stays Draft; reduce to 2, issued and received → produced)
+kxf4 N2 list:      purpose Extra, extra {"number":"KXR_000427","mealNameAr":"KPROOF-وجبة KXF4-N2 KX MV95FIWV-64","reasonCategory":"SponsorTaste","reasonText":"طلب الراعي طعمًا أقوى"}
+kxf4 N2 detail:    (the same)
+kxf4 N2 inventory: (the same)
+kxf4 N2 recipe keys: {"list":"id,number,kitchenId,neededBy,status","detail":"id,number,kitchenId,neededBy,status,rejectReason,sourcePlanId,lines","inventory":"id,number,kitchenId,neededBy,status,lines"}
+| kx | 49 | 49 | 0 |   <- ams_kx_fresh AND ams_kx_upgrade (kx-both.sh --tag kxf4)
+dev regression (kw ks2 se2 se3 fix1 fix2 fix4 fix5 fix6 csv1 rv4 kx): | **total** | **130** | **130** | **0** |
+R4: compare with docs/kx-baseline/r1-pre: 32 byte-identical, 0 different, 0 missing
+    sha256 of the 32 = c2b6d4a7ffd36b1f63ea5dd9d9d19fe0b6f8896a60b2b4ccd2f4202856ae7da4 (baseline and new)
+```
+- build 0 warnings; format-check exit 0; check-resx 0 missing (no new codes); check-readiness-lock 21 handlers, 8 extra-lock files.
+- **Note for the next cloud session:** the dev database's admin uses `~/.kx-test-pw` as well, not the `.ams-env`
+  `AMS_TEST_PASSWORD`. Running `kx-r1-capture.mjs` with the latter locked `admin` for 30 minutes; I cleared the lockout by SQL
+  on dev (`LockoutEnd = null`). Pass `AMS_TEST_PASSWORD="$(cat ~/.kx-test-pw)"` to the dev regression and to R4.

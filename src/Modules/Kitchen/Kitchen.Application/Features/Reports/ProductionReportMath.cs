@@ -83,7 +83,7 @@ internal static class ProductionReportMath
         // FIX-4 (M3): the whole PO only when the PO has no share rows at all (pre-FIX-2 data); an order with a 0 share
         // (or none of its own on a shared PO) gets nothing, so the plan counts the PO once.
         bool wholePo = !poHasShares;
-        bool poOpen = po.Status is "Draft" or "Sent" or "PartiallyReceived";
+        bool poOpen = PurchaseOrderStatuses.IsOpen(po.Status);
         List<PurchaseOrderLineRef> mine = [.. poLines.Where(l => wholePo || shares.GetValueOrDefault(l.ProductId) > 0)];
         decimal Share(PurchaseOrderLineRef l) => wholePo ? l.Quantity : shares.GetValueOrDefault(l.ProductId);
         decimal Factor(PurchaseOrderLineRef l) => l.Quantity > 0 ? Share(l) / l.Quantity : 0;
