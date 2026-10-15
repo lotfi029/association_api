@@ -16,6 +16,10 @@ internal static class KitchenIssueErrors
         "KitchenIssue.WarehouseNotKitchenStore", "This kitchen has its own store; issue from the kitchen's store.");
     public static readonly Error WarehouseInactive = Error.Conflict("KitchenIssue.WarehouseInactive", "This warehouse is inactive.");
 
+    /// <summary>KXF-6 (P7): <c>GET /api/inventory/kitchen-requests/{id}</c> - an unknown id or a Kitchen Draft (Inventory
+    /// sees a request only once it is submitted).</summary>
+    public static readonly Error KitchenRequestNotFound = Error.NotFound("KitchenRequest.NotFound", "Kitchen material request was not found.");
+
     public static readonly Error RequestNotFound = Error.BadRequest("KitchenIssue.RequestNotFound", "Material request was not found.");
     public static readonly Error RequestKitchenMismatch = Error.BadRequest(
         "KitchenIssue.RequestKitchenMismatch", "This request does not belong to the issue's kitchen.");

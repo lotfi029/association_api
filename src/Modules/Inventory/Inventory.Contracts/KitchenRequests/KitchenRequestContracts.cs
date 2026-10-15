@@ -21,3 +21,8 @@ public sealed record OpenKitchenRequestExtra(string Number, string MealNameAr, s
 public sealed record OpenKitchenRequestPage(IReadOnlyList<OpenKitchenRequestItem> Items, int TotalCount);
 
 public sealed record GetOpenKitchenRequestsQuery(Guid? KitchenId, int Page, int PageSize) : IQuery<OpenKitchenRequestPage>;
+
+/// <summary>KXF-6 (P7): one request by id, any status except Draft (Submitted, PartiallyIssued, Issued, Rejected, Cancelled,
+/// Closed), in the list's own <see cref="OpenKitchenRequestItem"/> shape - so an issue or a history link opens a finished
+/// request and the «إضافي» pill survives a full issue. Org-wide, the same scope as the list.</summary>
+public sealed record GetKitchenRequestQuery(Guid Id) : IQuery<OpenKitchenRequestItem>;

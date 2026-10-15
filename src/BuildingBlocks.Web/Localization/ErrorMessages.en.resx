@@ -1609,4 +1609,7 @@
   <data name="Production.ExtrasOutstanding" xml:space="preserve">
     <value>The order has approved extra materials that have not reached the kitchen yet: {0}.</value>
   </data>
+  <data name="KitchenRequest.NotFound" xml:space="preserve">
+    <value>Kitchen material request was not found.</value>
+  </data>
 </root>
