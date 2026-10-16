@@ -18,4 +18,4 @@ public interface ISupplierDirectory
     Task<IReadOnlyList<Guid>> GetIdsByTypeAsync(string supplierType, CancellationToken ct = default);
 }
 
-public sealed record SupplierRef(Guid Id, string NameAr, string? NameEn, string SupplierType, bool IsActive);
+public sealed record SupplierRef(Guid Id, string NameAr, string SupplierType, bool IsActive);

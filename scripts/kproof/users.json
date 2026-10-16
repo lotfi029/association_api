@@ -8,9 +8,7 @@
       "email": "kproof.admin@local",
       "nationalId": "29001010199011",
       "firstNameAr": "KPROOF",
-      "lastNameAr": "مدير النظام",
-      "firstNameEn": "KPROOF",
-      "lastNameEn": "Admin"
+      "lastNameAr": "مدير النظام"
     },
     {
       "role": "HR",
@@ -18,9 +16,7 @@
       "email": "kproof.hr@local",
       "nationalId": "29001010199021",
       "firstNameAr": "KPROOF",
-      "lastNameAr": "الموارد البشرية",
-      "firstNameEn": "KPROOF",
-      "lastNameEn": "HR"
+      "lastNameAr": "الموارد البشرية"
     },
     {
       "role": "InventoryManager",
@@ -28,9 +24,7 @@
       "email": "kproof.inventorymanager@local",
       "nationalId": "29001010199031",
       "firstNameAr": "KPROOF",
-      "lastNameAr": "مدير المخزون",
-      "firstNameEn": "KPROOF",
-      "lastNameEn": "InventoryManager"
+      "lastNameAr": "مدير المخزون"
     },
     {
       "role": "Storekeeper",
@@ -38,9 +32,7 @@
       "email": "kproof.storekeeper@local",
       "nationalId": "29001010199041",
       "firstNameAr": "KPROOF",
-      "lastNameAr": "أمين المخزن",
-      "firstNameEn": "KPROOF",
-      "lastNameEn": "Storekeeper"
+      "lastNameAr": "أمين المخزن"
     },
     {
       "role": "KitchenManager",
@@ -48,9 +40,7 @@
       "email": "kproof.kitchenmanager@local",
       "nationalId": "29001010199051",
       "firstNameAr": "KPROOF",
-      "lastNameAr": "مدير المطبخ",
-      "firstNameEn": "KPROOF",
-      "lastNameEn": "KitchenManager"
+      "lastNameAr": "مدير المطبخ"
     },
     {
       "role": "Cook",
@@ -58,9 +48,7 @@
       "email": "kproof.cook@local",
       "nationalId": "29001010199061",
       "firstNameAr": "KPROOF",
-      "lastNameAr": "الطاهي",
-      "firstNameEn": "KPROOF",
-      "lastNameEn": "Cook"
+      "lastNameAr": "الطاهي"
     },
     {
       "role": "Manager",
@@ -68,9 +56,7 @@
       "email": "kproof.manager@local",
       "nationalId": "29001010199071",
       "firstNameAr": "KPROOF",
-      "lastNameAr": "مدير القسم",
-      "firstNameEn": "KPROOF",
-      "lastNameEn": "Manager"
+      "lastNameAr": "مدير القسم"
     },
     {
       "role": "Employee",
@@ -78,9 +64,7 @@
       "email": "kproof.employee@local",
       "nationalId": "29001010199081",
       "firstNameAr": "KPROOF",
-      "lastNameAr": "الموظف",
-      "firstNameEn": "KPROOF",
-      "lastNameEn": "Employee"
+      "lastNameAr": "الموظف"
     },
     {
       "role": "Accountant",
@@ -88,9 +72,7 @@
       "email": "kproof.accountant@local",
       "nationalId": "29001010199091",
       "firstNameAr": "KPROOF",
-      "lastNameAr": "محاسب",
-      "firstNameEn": "KPROOF",
-      "lastNameEn": "Accountant"
+      "lastNameAr": "محاسب"
     },
     {
       "role": "FinanceManager",
@@ -98,9 +80,7 @@
       "email": "kproof.financemanager@local",
       "nationalId": "29001010199101",
       "firstNameAr": "KPROOF",
-      "lastNameAr": "مدير مالي",
-      "firstNameEn": "KPROOF",
-      "lastNameEn": "FinanceManager"
+      "lastNameAr": "مدير مالي"
     },
     {
       "role": "Accountant",
@@ -108,9 +88,7 @@
       "email": "kproof.kitchenaccountant@local",
       "nationalId": "29001010199111",
       "firstNameAr": "KPROOF",
-      "lastNameAr": "محاسب المطبخ",
-      "firstNameEn": "KPROOF",
-      "lastNameEn": "KitchenAccountant"
+      "lastNameAr": "محاسب المطبخ"
     },
     {
       "role": "LoansOfficer",
@@ -118,9 +96,7 @@
       "email": "kproof.loansofficer@local",
       "nationalId": "29001010199121",
       "firstNameAr": "KPROOF",
-      "lastNameAr": "مسؤول القروض",
-      "firstNameEn": "KPROOF",
-      "lastNameEn": "LoansOfficer"
+      "lastNameAr": "مسؤول القروض"
     }
   ]
 }

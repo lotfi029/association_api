@@ -19,8 +19,6 @@ internal sealed class CreateEmployeeValidator : AbstractValidator<CreateEmployee
     {
         RuleFor(c => c.FirstNameAr).NotEmpty().MaximumLength(150);
         RuleFor(c => c.LastNameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.FirstNameEn).MaximumLength(150);
-        RuleFor(c => c.LastNameEn).MaximumLength(150);
         RuleFor(c => c.NationalId).NotEmpty().MaximumLength(14);
         RuleFor(c => c.JobTitleId).GreaterThan(0);
         RuleFor(c => c.DepartmentId).NotEmpty();
@@ -82,7 +80,7 @@ internal sealed class CreateEmployeeHandler(HrDbContext db, TimeProvider timePro
             string employeeNumber = await GenerateEmployeeNumberAsync(ct);
 
             var employee = Employee.Create(
-                employeeNumber, command.FirstNameAr, command.LastNameAr, command.FirstNameEn, command.LastNameEn,
+                employeeNumber, command.FirstNameAr, command.LastNameAr,
                 command.NationalId, command.JobTitleId, command.DepartmentId, command.ContractTypeId, command.HireDate,
                 command.Notes, command.Email, command.PhoneNumber, dateOfBirth, command.Address, userNameRetrySuffix);
 

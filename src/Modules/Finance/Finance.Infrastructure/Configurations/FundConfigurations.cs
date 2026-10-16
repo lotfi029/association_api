@@ -15,7 +15,6 @@ internal sealed class FundConfiguration : IEntityTypeConfiguration<Fund>
         builder.Property(f => f.Code).HasMaxLength(20).IsRequired();
         builder.HasIndex(f => f.Code).IsUnique();
         builder.Property(f => f.NameAr).HasMaxLength(150).IsRequired().UseCollation("ar_eg_icu");
-        builder.Property(f => f.NameEn).HasMaxLength(150);
         builder.Property(f => f.Notes).HasMaxLength(500);
         builder.Property(f => f.Kind).HasConversion<byte>();
 

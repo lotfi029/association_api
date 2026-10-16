@@ -37,8 +37,7 @@ internal sealed class SupplierSearchSource(SuppliersDbContext db, ICurrentUser c
 
         string pattern = LikePattern.Contains(text)!;
         var rows = await db.Suppliers.AsNoTracking()
-            .Where(s => EF.Functions.ILike(s.NameAr, pattern, LikePattern.EscapeChar)
-                || s.NameEn != null && EF.Functions.ILike(s.NameEn, pattern, LikePattern.EscapeChar))
+            .Where(s => EF.Functions.ILike(s.NameAr, pattern, LikePattern.EscapeChar))
             .OrderBy(s => s.NameAr).ThenBy(s => s.Id)
             .Take(take)
             .Select(s => new { s.Id, s.NameAr, s.SupplierType })

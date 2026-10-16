@@ -15,7 +15,7 @@ internal sealed class GetJobTitlesHandler(HrDbContext db) : IQueryHandler<GetJob
     {
         List<JobTitleSummary> jobTitles = await db.JobTitles
             .OrderBy(j => j.NameAr)
-            .Select(j => new JobTitleSummary(j.Id, j.NameAr, j.NameEn, j.IsActive))
+            .Select(j => new JobTitleSummary(j.Id, j.NameAr, j.IsActive))
             .ToListAsync(ct);
 
         return Result.Success<IReadOnlyList<JobTitleSummary>>(jobTitles);
@@ -34,7 +34,7 @@ internal sealed class GetJobTitleHandler(HrDbContext db) : IQueryHandler<GetJobT
     {
         JobTitleSummary? jobTitle = await db.JobTitles
             .Where(j => j.Id == query.Id)
-            .Select(j => new JobTitleSummary(j.Id, j.NameAr, j.NameEn, j.IsActive))
+            .Select(j => new JobTitleSummary(j.Id, j.NameAr, j.IsActive))
             .FirstOrDefaultAsync(ct);
 
         return jobTitle is null

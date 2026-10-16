@@ -1,13 +1,11 @@
 [
   {
     "nameAr": "KPROOF-DON-A",
-    "nameEn": "KPROOF-DON-A",
     "supplierType": "DonorOrganisation",
     "notes": "CLOUD-0A test donor"
   },
   {
     "nameAr": "KPROOF-VEN-B",
-    "nameEn": "KPROOF-VEN-B",
     "supplierType": "Vendor",
     "notes": "CLOUD-0A test vendor"
   }

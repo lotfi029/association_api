@@ -14352,3 +14352,135 @@ PASS bs A1.4 - Schema: ben.BeneficiaryNeeds, inv.DistributionItems.NeedId, inv.D
    `SetRolePermissions` reject the role. The live counts were role claims 13, user claims 0, overrides 0.
 2. **A1.2's proof has no "before" catalog quote in this run,** because the API was rebuilt before the proof. The 204 is
    the baseline's own proof (fin1 1 / kx 0 / fix5 6, all PASS on master).
+
+## BS-A1b — remove the English name columns (cloud, ben-sponsor-changes)
+
+**Sources:**
+- `REMOVE-NAMEEN-PLAN.md` §4 (NE-A0…A3), folded into BS as its §2 allows;
+- BS-API-PLAN-REVIEW **R8** (English text outside the columns);
+- BS-A0-DECISIONS #5 (`LabelEn`), with the plan-mode answer "remove it anyway". It is not a column.
+
+### What changed
+- **Code:** the 18 columns (PROGRESS BS-A0 §4) are gone from:
+  - domain entities and their `Create`/`Update` signatures;
+  - EF configurations;
+  - contracts, request records, validators, handlers and projections;
+  - the directories `ProductRef`, `SupplierRef`, `KitchenRef` and `BeneficiaryRef` (positional records, re-shaped);
+  - the English search predicates: `GetEmployees`, `HrDiscoverySources`, `GetBeneficiaries`, `GetSupplierLookup`,
+    `SupplierSearchSource`, `InventoryDiscoverySources` and `KitchenDirectory`;
+  - the computed `EmployeeListItem.FullNameEn`;
+  - the seeders: `LookupSeeder` (now plain Arabic string lists), `AdminSeeder`, `InventoryLookupSeeder` (`"Goods"`/`"Money"`),
+    and `FinanceSeeder` (fund names, 18 category tuples).
+- **R8 (English outside the columns):**
+  - `PermissionDefinition.LabelEn` and `PermissionCatalogEntry.LabelEn` are removed, together with the English label
+    argument in all six permission sources (Kitchen 53, Inventory 56, Finance 39, Suppliers 8, Beneficiaries 4, plus Hr's
+    named `labelEn`), so the catalog no longer has a `labelEn` key.
+  - Nothing else carried English: the JWT `name` claim (`DisplayName` = Arabic), `MyProfile`, the PDF/letter text and
+    the audit displays were already Arabic-only (BS-A0 §4).
+  - Comments that said "Arabic and English names" are corrected.
+- **Event contracts:** none carried an English name (`Hr.Contracts.Events`, `Finance`, `Inventory`, `Kitchen` events),
+  so REMOVE-NAMEEN §4's "keep the shape, send null" had nothing to apply to.
+- **kproof:**
+  - the English-name fields are gone from the 8 JSON data files, `kproof-data.mjs`, `seed-users.mjs`, `finlib.mjs` and the
+    proofs (the API ignored them anyway);
+  - `rv6.mjs:269`'s raw SQL no longer reads `FirstNameEn`/`LastNameEn`;
+  - ks1 7's title is now "Arabic names only".
+- **Guard:** `scripts/check-nameen.sh`, run by `scripts/format-check.sh` and so by CI, fails on
+  `(Name|FullName|FirstName|LastName|Label)En` in `src/**` outside `Migrations/`. It is clean on the tree, and its
+  positive control (`NAMEEN_CHECK_BREAK=1` plants one hit in a temp file) prints the hit and exits 1.
+
+### Order (REMOVE-NAMEEN §4)
+1. **Code first, full suite against the OLD schema** (the columns still there, the code ignoring them): **406/407**. The one
+   failure is `bs A1b.1`, which asserts the post-migration state and lists the exact 18 columns:
+   `ben.Beneficiaries.FullNameEn, ben.CaseTypes.NameEn, ben.SocialStatuses.NameEn, fin.Funds.NameEn, fin.TransactionCategories.NameEn, hr.AspNetUsers.FirstNameEn, hr.AspNetUsers.LastNameEn, hr.contract_types.NameEn, hr.departments.NameEn, hr.job_titles.NameEn, inv.ContributionKinds.NameEn, inv.ProductCategories.NameEn, inv.Products.NameEn, inv.UnitsOfMeasure.NameEn, inv.Warehouses.NameEn, kit.Kitchens.NameEn, kit.Meals.NameEn, sup.Suppliers.NameEn`.
+   Every other runner is green.
+2. **`FullNameEn` exported before the drop:** `\copy` of `(Id, BeneficiaryNumber, FullNameEn)` →
+   `scratchpad/beneficiaries_fullnameen_backup.csv`, **13 rows**. All 13 values are NULL
+   (`count(*) 13, count("FullNameEn") 0`), so no beneficiary had an English name on dev.
+3. **`pg_dump -Fc`** → `scratchpad/ams_modular_pre_a1b.dump` (2,759,044 bytes).
+4. **The 17 table counts, and 7 Arabic searches captured** (`scripts/kproof/bs-search-capture.mjs --out`).
+5. **`RemoveEnglishNames` × 6:** Hr `20261016234828`, Inventory `…234836`, Suppliers `…234843`, Beneficiaries `…234850`,
+   Kitchen `…234858`, Finance `…234905`.
+   - Up `DropColumn` exactly the 18 columns; Down `AddColumn` nullable `character varying(150)`.
+   - `dotnet format` after.
+6. Applied on dev (`cloud-setup.sh`), then the API booted, so every seeder ran on the dropped columns with no error.
+
+### Proofs
+**The 17 tables, row counts unchanged** (`diff` → identical):
+
+| Table | Before | After |
+|---|---|---|
+| `hr.departments` | 42 | 42 |
+| `hr.job_titles` | 5 | 5 |
+| `hr.contract_types` | 4 | 4 |
+| `hr.AspNetUsers` | 88 | 88 |
+| `inv.ContributionKinds` | 2 | 2 |
+| `inv.ProductCategories` | 5 | 5 |
+| `inv.UnitsOfMeasure` | 15 | 15 |
+| `inv.Products` | 320 | 320 |
+| `inv.Warehouses` | 42 | 42 |
+| `sup.Suppliers` | 61 | 61 |
+| `ben.Beneficiaries` | 13 | 13 |
+| `ben.CaseTypes` | 4 | 4 |
+| `ben.SocialStatuses` | 4 | 4 |
+| `kit.Kitchens` | 41 | 41 |
+| `kit.Meals` | 316 | 316 |
+| `fin.TransactionCategories` | 26 | 26 |
+| `fin.Funds` | 36 | 36 |
+
+**Columns:**
+- `select count(*) from information_schema.columns where (column_name ilike '%nameen%' or column_name ilike '%labelen%') and table_schema <> 'bs_snap'`
+  → **0**.
+- The only `*NameEn` columns left in the dev database are the three in `bs_snap` (the pre-BS copy, dev only):
+  `bs_snap.Beneficiaries.FullNameEn`, `bs_snap.CaseTypes.NameEn`, `bs_snap.SocialStatuses.NameEn`.
+- On the fresh database the count is 0 with no exception.
+
+**The Arabic search returns the same rows** (`bs-search-capture.mjs --compare`):
+```
+beneficiaries: identical (7 → 7)
+employees: identical (12 → 12)
+products: identical (50 → 50)
+kitchens: identical (35 → 35)
+suppliers: identical (13 → 13)
+globalBeneficiary: identical (5 → 5)
+globalEmployee: identical (5 → 5)
+every Arabic search returns the same rows
+```
+
+**`bs` runner (dev, after the migration):** 7/7.
+```
+bs ben: Beneficiaries {"snap":4,"present":4,"onlyInBen":0,"onlyInSnap":0,"cols":15}
+bs ben: CaseTypes {"snap":1,"present":1,"onlyInBen":0,"onlyInSnap":0,"cols":5}
+bs ben: SocialStatuses {"snap":1,"present":1,"onlyInBen":0,"onlyInSnap":0,"cols":5}
+bs A1b.1: (none)
+bs A1b.2: /api/permissions/catalog -> 36287 bytes, English field absent
+bs A1b.2: /api/employees?page=0&pageSize=5 -> 1172 bytes, English field absent
+bs A1b.2: /api/finance/funds, /api/finance/categories, /api/inventory/products, /api/inventory/warehouses, /api/kitchens,
+          /api/suppliers, /api/case-types, /api/beneficiaries/{id} -> English field absent
+```
+The beneficiary snapshot compare uses the kept columns: 16 → 15 on `Beneficiaries` and 6 → 5 on the two lookups, because
+`FullNameEn`/`NameEn` are gone. Every kept column is unchanged (`EXCEPT` both ways = 0); the dropped one is covered by
+the CSV export.
+
+**Full suites:**
+- dev: **407 / 407** (1891 s);
+- fresh `ams_modular_bs_fresh`: **407 / 407** (1808 s). Set up with all migrations, a second API on :5281,
+  `seed-users.mjs` and `kproof-data.mjs` through the API, then `run.mjs`. There, `bs ben` reports "no bs_snap (a fresh
+  database)" and `bs A1b.1` "(none)".
+
+### Checks
+- `dotnet build -warnaserror`: success.
+- `format-check.sh`: exit 0, incl. `[nameen-check] … ok`.
+- `check-resx`: 0 missing in all six modules.
+- `check-readiness-lock`: pass.
+
+### Release note (REMOVE-NAMEEN §4 NE-A3, R1)
+- The web's BS-W0b (NE-W1) merges **before or with** this API PR.
+- Take a production `pg_dump` before deploying.
+- A search that matched only an English name now finds nothing (expected); Arabic name, number and code still match.
+
+### Deviations
+1. **The `bs_snap` copies keep three `*NameEn` columns on dev** until the PR merges, so the information_schema check excludes
+   `bs_snap` on dev. It is literally 0 on the fresh database.
+2. **`LabelEn` is not a column.** The owner chose to remove it as an R8 code removal, so the column inventory stays 18
+   (decision #5's "19" applied only if it were a column).

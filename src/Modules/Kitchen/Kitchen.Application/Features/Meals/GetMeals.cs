@@ -28,7 +28,7 @@ internal sealed class GetMealsHandler(KitchenDbContext db, Suppliers.Contracts.I
 
         List<MealSummary> summaries = await meals
             .OrderBy(m => m.Code).ThenBy(m => m.Id)
-            .Select(m => new MealSummary(m.Id, m.Code, m.NameAr, m.NameEn, m.YieldServings, m.ShelfLifeHours, m.IsActive, m.SponsorSupplierId, null))
+            .Select(m => new MealSummary(m.Id, m.Code, m.NameAr, m.YieldServings, m.ShelfLifeHours, m.IsActive, m.SponsorSupplierId, null))
             .ToListAsync(ct);
 
         Dictionary<Guid, string> names = await Sponsors.NamesAsync(suppliers, summaries.Select(s => s.SponsorSupplierId), ct);

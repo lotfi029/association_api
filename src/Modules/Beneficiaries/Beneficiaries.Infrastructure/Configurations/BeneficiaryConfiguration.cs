@@ -25,7 +25,6 @@ internal sealed class BeneficiaryConfiguration : IEntityTypeConfiguration<Benefi
         builder.HasIndex(b => b.BeneficiaryNumber).IsUnique().HasDatabaseName("UX_Beneficiaries_Number");
 
         builder.Property(b => b.FullNameAr).HasMaxLength(150).IsRequired().UseCollation("ar_eg_icu");
-        builder.Property(b => b.FullNameEn).HasMaxLength(150);
         builder.Property(b => b.NationalId).HasMaxLength(30);
         builder.Property(b => b.Phone).HasMaxLength(30);
         builder.Property(b => b.Address).HasMaxLength(300);

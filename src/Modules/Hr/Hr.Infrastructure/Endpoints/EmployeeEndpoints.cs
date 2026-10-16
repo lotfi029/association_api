@@ -59,7 +59,7 @@ internal sealed class EmployeeEndpoints : IEndpoint
             Guid id, UpdateEmployeeRequest request, ICommandHandler<UpdateEmployeeCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(new UpdateEmployeeCommand(
-                id, request.FirstNameAr, request.LastNameAr, request.FirstNameEn, request.LastNameEn,
+                id, request.FirstNameAr, request.LastNameAr,
                 request.JobTitleId, request.DepartmentId, request.ContractTypeId, request.HireDate,
                 request.Notes, request.Email, request.PhoneNumber, request.DateOfBirth, request.Address), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
@@ -77,7 +77,7 @@ internal sealed class EmployeeEndpoints : IEndpoint
     }
 
     private sealed record UpdateEmployeeRequest(
-        string FirstNameAr, string LastNameAr, string? FirstNameEn, string? LastNameEn,
+        string FirstNameAr, string LastNameAr,
         int JobTitleId, Guid DepartmentId, int ContractTypeId, DateOnly HireDate,
         string? Notes, string? Email, string? PhoneNumber, DateOnly? DateOfBirth, string? Address);
 

@@ -24,21 +24,19 @@ internal sealed class ContributionKind : Entity, IAuditable
     {
     }
 
-    private ContributionKind(string nameAr, string? nameEn, bool routesToInventory)
+    private ContributionKind(string nameAr, bool routesToInventory)
     {
         NameAr = nameAr;
-        NameEn = nameEn;
         RoutesToInventory = routesToInventory;
     }
 
     public string NameAr { get; private set; } = null!;
-    public string? NameEn { get; private set; }
     public bool RoutesToInventory { get; private set; }
 
-    public static ContributionKind Create(string nameAr, string? nameEn, bool routesToInventory)
+    public static ContributionKind Create(string nameAr, bool routesToInventory)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
-        return new ContributionKind(nameAr, nameEn, routesToInventory);
+        return new ContributionKind(nameAr, routesToInventory);
     }
 
     public void Deactivate() => SetActive(false);

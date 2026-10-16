@@ -432,7 +432,7 @@ export default async function fin15(f) {
 
   // ---------------- A-4 ----------------
   await s.proof(15, 'A-4: an unlinked asset purchase is listed (with meetsMinValue); after an asset is built on it, it is not', async () => {
-    const fund = (await api('POST', '/api/finance/funds', fm, { code: `F15${f.tag}`.slice(0, 20), nameAr: `KPROOF-صندوق F15 ${f.tag}`, nameEn: null, notes: null })).id;
+    const fund = (await api('POST', '/api/finance/funds', fm, { code: `F15${f.tag}`.slice(0, 20), nameAr: `KPROOF-صندوق F15 ${f.tag}`, notes: null })).id;
     const cash = await createAccount(fm, { nameAr: `KPROOF-خزينة F15 ${f.tag}`, fundId: fund, opening: 100000, date: '2026-01-01' });
     const buy = async (amount) => { const id = await expense(acc, { accountId: cash, amount, date: day, category: 'ASSET-PURCH' }); await submit(acc, id); await approve(fm, id); return id; };
     const big = await buy(20000);
@@ -455,10 +455,10 @@ export default async function fin15(f) {
 
   // ---------------- A-5 ----------------
   await s.proof(16, 'A-5: a two-fund sheet → two groups; available = /accounts balance − the pending outflow', async () => {
-    const fundB = (await api('POST', '/api/finance/funds', fm, { code: `F15B${f.tag}`.slice(0, 20), nameAr: `KPROOF-صندوق F15B ${f.tag}`, nameEn: null, notes: null })).id;
+    const fundB = (await api('POST', '/api/finance/funds', fm, { code: `F15B${f.tag}`.slice(0, 20), nameAr: `KPROOF-صندوق F15B ${f.tag}`, notes: null })).id;
     const cashB = await createAccount(fm, { nameAr: `KPROOF-خزينة F15B ${f.tag}`, fundId: fundB, opening: 50000, date: '2026-01-01' });
     const deps = [];
-    for (const i of [1, 2]) deps.push((await api('POST', '/api/departments', admin, { code: `F15${f.tag}${i}`.slice(0, 20), nameAr: `KPROOF-قسم F15 ${i} ${f.tag}`, nameEn: null })).id);
+    for (const i of [1, 2]) deps.push((await api('POST', '/api/departments', admin, { code: `F15${f.tag}${i}`.slice(0, 20), nameAr: `KPROOF-قسم F15 ${i} ${f.tag}` })).id);
     let slot = null;
     for (let n = 0; n < 120 && !slot; n += 1) {
       const year = 2090 + Math.floor(n / 12);

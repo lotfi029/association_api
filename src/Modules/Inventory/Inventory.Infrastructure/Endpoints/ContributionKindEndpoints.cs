@@ -37,10 +37,10 @@ internal sealed class ContributionKindEndpoints : IEndpoint
         kinds.MapPut("/{id:guid}", async (
             Guid id, UpdateContributionKindRequest request, ICommandHandler<UpdateContributionKindCommand> handler, CancellationToken ct) =>
         {
-            Result result = await handler.HandleAsync(new UpdateContributionKindCommand(id, request.NameAr, request.NameEn, request.IsActive), ct);
+            Result result = await handler.HandleAsync(new UpdateContributionKindCommand(id, request.NameAr, request.IsActive), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(BorrowedSettingsPermissions.Update);
     }
 
-    private sealed record UpdateContributionKindRequest(string NameAr, string? NameEn, bool IsActive);
+    private sealed record UpdateContributionKindRequest(string NameAr, bool IsActive);
 }

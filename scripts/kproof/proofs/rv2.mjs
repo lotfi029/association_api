@@ -34,7 +34,7 @@ export default async function rv2(f) {
   const nudgeDept = await newDepartment(admin, 'RV2 تنبيه');
   const nudgeCode = sql1(`select "Code" from hr.departments where "Id"='${nudgeDept}'`);
   // Any committed command nudges the outbox (DomainEventDispatchDecorator); this one changes nothing.
-  const nudge = () => api('PUT', `/api/departments/${nudgeDept}`, admin, { code: nudgeCode, nameAr: `KPROOF-RV قسم RV2 تنبيه`, nameEn: null }, [204]);
+  const nudge = () => api('PUT', `/api/departments/${nudgeDept}`, admin, { code: nudgeCode, nameAr: `KPROOF-RV قسم RV2 تنبيه` }, [204]);
   let poison;
 
   await s.proof(1, 'X-H1 an unresolvable outbox row is recorded as failed (attempts, error) and later events still deliver', async () => {

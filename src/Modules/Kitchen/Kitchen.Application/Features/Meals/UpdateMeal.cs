@@ -15,7 +15,6 @@ internal sealed class UpdateMealValidator : AbstractValidator<UpdateMealCommand>
     {
         RuleFor(c => c.Id).NotEmpty();
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NameEn).MaximumLength(150);
         RuleFor(c => c.YieldServings).GreaterThan(0);
         RuleFor(c => c.ShelfLifeHours).GreaterThan(0);
     }
@@ -39,7 +38,7 @@ internal sealed class UpdateMealHandler(
             return Result.Failure(MealErrors.SponsorNotFound);
         }
 
-        meal.Update(command.NameAr, command.NameEn, command.YieldServings, command.ShelfLifeHours);
+        meal.Update(command.NameAr, command.YieldServings, command.ShelfLifeHours);
         meal.SetSponsor(command.SponsorSupplierId);
 
         await db.SaveChangesAsync(ct);

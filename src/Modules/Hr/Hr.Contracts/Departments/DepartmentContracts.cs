@@ -3,15 +3,15 @@ using BuildingBlocks.Messaging;
 namespace Hr.Contracts.Departments;
 
 public sealed record DepartmentSummary(
-    Guid Id, string Code, string NameAr, string? NameEn, Guid? ManagerId, string? ManagerName, bool IsActive);
+    Guid Id, string Code, string NameAr, Guid? ManagerId, string? ManagerName, bool IsActive);
 
 public sealed record EmployeeRef(Guid Id, string Name, string EmployeeNumber);
 
 public sealed record GetDepartmentsQuery(bool IncludeInactive) : IQuery<IReadOnlyList<DepartmentSummary>>;
 
-public sealed record CreateDepartmentCommand(string Code, string NameAr, string? NameEn) : ICommand<Guid>;
+public sealed record CreateDepartmentCommand(string Code, string NameAr) : ICommand<Guid>;
 
-public sealed record UpdateDepartmentCommand(Guid Id, string Code, string NameAr, string? NameEn) : ICommand;
+public sealed record UpdateDepartmentCommand(Guid Id, string Code, string NameAr) : ICommand;
 
 /// <summary>FR-SCP-001: bumps both the previous and the new manager's security stamp in the same
 /// call - either's <c>ManagedDepartmentIds</c> would otherwise be stale for up to the token's own

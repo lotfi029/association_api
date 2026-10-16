@@ -56,7 +56,6 @@ internal sealed class TransactionCategoryConfiguration : IEntityTypeConfiguratio
         builder.Property(c => c.Code).HasMaxLength(30).IsRequired();
         builder.HasIndex(c => c.Code).IsUnique();
         builder.Property(c => c.NameAr).HasMaxLength(150).IsRequired().UseCollation("ar_eg_icu");
-        builder.Property(c => c.NameEn).HasMaxLength(150);
         builder.Property(c => c.Direction).HasConversion<byte>();
         builder.Property(c => c.AppliesTo).HasConversion<byte>();
         builder.Property(c => c.Kind).HasConversion<byte>().HasDefaultValue(Finance.Domain.Enums.CategoryKind.Normal);

@@ -14,7 +14,6 @@ internal sealed class CreateSupplierValidator : AbstractValidator<CreateSupplier
     public CreateSupplierValidator()
     {
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NameEn).MaximumLength(150);
         RuleFor(c => c.SupplierType).Must(s => EnumInput.TryParseDefined<SupplierType>(s, out _))
             .WithMessage("SupplierType must be a valid supplier type.");
         RuleFor(c => c.Phone).MaximumLength(30);
@@ -42,7 +41,7 @@ internal sealed class CreateSupplierHandler(SuppliersDbContext db) : ICommandHan
         }
 
         var supplier = Supplier.Create(
-            command.NameAr, command.NameEn, supplierType, command.Phone, command.Email,
+            command.NameAr, supplierType, command.Phone, command.Email,
             command.Address, command.ContactPerson, command.TaxNumber, command.Notes);
 
         db.Suppliers.Add(supplier);

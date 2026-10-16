@@ -51,9 +51,9 @@ export default async function se3(f) {
   });
 
   // A season to close: its own kitchen + store, a donor's in-kind receipt, one sponsored order, leftovers wasted.
-  const K = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ التقارير ${f.tag}`, nameEn: null, location: null })).id;
+  const K = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ التقارير ${f.tag}`, location: null })).id;
   await api('POST', `/api/kitchens/${K}/staff`, admin, { employeeId: f.users.km.id });
-  const W = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPR-RPT-${f.tag}`, nameAr: `KPROOF-مخزن التقارير ${f.tag}`, nameEn: null, warehouseType: 'Main', address: null, notes: null, kitchenId: K })).id;
+  const W = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPR-RPT-${f.tag}`, nameAr: `KPROOF-مخزن التقارير ${f.tag}`, warehouseType: 'Main', address: null, notes: null, kitchenId: K })).id;
   km = await userToken(admin, f.users.km);
   const S3 = (await api('POST', '/api/kitchen/seasons', km, { kitchenId: K, nameAr: `KPROOF-موسم التقارير ${f.tag}`, startDate: today(), endDate: dayOffset(30) })).id;
   await api('POST', `/api/kitchen/seasons/${S3}/activate`, km, undefined, [204]);
@@ -93,10 +93,10 @@ export default async function se3(f) {
     await api('GET', `/api/kitchen/reports/season/${S3}/sponsor/${f.ids.donor}`, km, undefined, [200]);
     await api('GET', `/api/kitchen/reports/season/${S3}/sponsor/${f.ids.vendor}`, km, undefined, [404]);
     const name = donorBlock.nameAr;
-    await api('PUT', `/api/suppliers/${f.ids.donor}`, admin, { nameAr: `${name} (معدّل)`, nameEn: null, supplierType: 'DonorIndividual', phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: null }, [204]);
+    await api('PUT', `/api/suppliers/${f.ids.donor}`, admin, { nameAr: `${name} (معدّل)`, supplierType: 'DonorIndividual', phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: null }, [204]);
     const again = await api('GET', `/api/kitchen/reports/season/${S3}`, km);
     eq(again.sponsors.find((b) => b.supplierId === f.ids.donor).nameAr, name, 'frozen name');
-    await api('PUT', `/api/suppliers/${f.ids.donor}`, admin, { nameAr: name, nameEn: null, supplierType: 'DonorIndividual', phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: null }, [204]);
+    await api('PUT', `/api/suppliers/${f.ids.donor}`, admin, { nameAr: name, supplierType: 'DonorIndividual', phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: null }, [204]);
     await api('GET', `/api/kitchen/reports/season/${S3}?live=true`, km, undefined, [403]);
     const live = await api('GET', `/api/kitchen/reports/season/${S3}?live=true`, admin);
     ok(!live.isFrozen, 'live for Admin');

@@ -5,9 +5,9 @@ import { api, dayOffset, eq, ok, sql1, suite, today, userToken, waitFor } from '
 export default async function se1(f) {
   const s = suite('se1');
   const { admin } = f.tokens;
-  const K = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ الموسم ${f.tag}`, nameEn: null, location: null })).id;
+  const K = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ الموسم ${f.tag}`, location: null })).id;
   await api('POST', `/api/kitchens/${K}/staff`, admin, { employeeId: f.users.km.id });
-  const W = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPR-SEA-${f.tag}`, nameAr: `KPROOF-مخزن الموسم ${f.tag}`, nameEn: null, warehouseType: 'Main', address: null, notes: null, kitchenId: K })).id;
+  const W = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPR-SEA-${f.tag}`, nameAr: `KPROOF-مخزن الموسم ${f.tag}`, warehouseType: 'Main', address: null, notes: null, kitchenId: K })).id;
   const km = await userToken(admin, f.users.km); // scope change: staffed on K
   let S1;
 

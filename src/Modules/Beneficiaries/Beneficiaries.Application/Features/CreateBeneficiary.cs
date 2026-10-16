@@ -15,7 +15,6 @@ internal sealed class CreateBeneficiaryValidator : AbstractValidator<CreateBenef
     public CreateBeneficiaryValidator()
     {
         RuleFor(c => c.FullNameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.FullNameEn).MaximumLength(150);
         RuleFor(c => c.NationalId).MaximumLength(30);
         RuleFor(c => c.Phone).MaximumLength(30);
         RuleFor(c => c.SocialStatusId).NotEmpty();
@@ -59,7 +58,7 @@ internal sealed class CreateBeneficiaryHandler(BeneficiariesDbContext db, TimePr
         string number = await DocumentNumbering.NextAsync(db, "ben_number_seq", "BEN", 4, ct);
 
         var beneficiary = Beneficiary.Create(
-            number, command.FullNameAr, command.FullNameEn, nationalId, command.DateOfBirth, command.Phone,
+            number, command.FullNameAr, nationalId, command.DateOfBirth, command.Phone,
             command.SocialStatusId, command.CaseTypeId, command.HouseholdSize, command.Address, command.Notes, today, today);
 
         db.Beneficiaries.Add(beneficiary);

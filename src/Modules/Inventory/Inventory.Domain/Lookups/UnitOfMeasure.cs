@@ -10,29 +10,26 @@ internal sealed class UnitOfMeasure : Entity, IAuditable
     {
     }
 
-    private UnitOfMeasure(string nameAr, string? nameEn, string? symbol, bool allowsFractions)
+    private UnitOfMeasure(string nameAr, string? symbol, bool allowsFractions)
     {
         NameAr = nameAr;
-        NameEn = nameEn;
         Symbol = symbol;
         AllowsFractions = allowsFractions;
     }
 
     public string NameAr { get; private set; } = null!;
-    public string? NameEn { get; private set; }
     public string? Symbol { get; private set; }
     public bool AllowsFractions { get; private set; } = true;
 
-    public static UnitOfMeasure Create(string nameAr, string? nameEn, string? symbol, bool allowsFractions) =>
+    public static UnitOfMeasure Create(string nameAr, string? symbol, bool allowsFractions) =>
         !string.IsNullOrWhiteSpace(nameAr)
-            ? new UnitOfMeasure(nameAr, nameEn, symbol, allowsFractions)
+            ? new UnitOfMeasure(nameAr, symbol, allowsFractions)
             : throw new ArgumentException("Unit of measure name (Arabic) is required.", nameof(nameAr));
 
-    public void Update(string nameAr, string? nameEn, string? symbol, bool allowsFractions)
+    public void Update(string nameAr, string? symbol, bool allowsFractions)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
         NameAr = nameAr;
-        NameEn = nameEn;
         Symbol = symbol;
         AllowsFractions = allowsFractions;
     }

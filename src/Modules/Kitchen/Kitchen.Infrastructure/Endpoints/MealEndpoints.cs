@@ -44,7 +44,7 @@ internal sealed class MealEndpoints : IEndpoint
             Guid id, UpdateMealRequest request, ICommandHandler<UpdateMealCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(
-                new UpdateMealCommand(id, request.NameAr, request.NameEn, request.YieldServings, request.ShelfLifeHours, request.SponsorSupplierId), ct);
+                new UpdateMealCommand(id, request.NameAr, request.YieldServings, request.ShelfLifeHours, request.SponsorSupplierId), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Meals.Update);
 
@@ -78,7 +78,7 @@ internal sealed class MealEndpoints : IEndpoint
         }).RequirePermission(KitchenPermissions.Meals.Update);
     }
 
-    private sealed record UpdateMealRequest(string NameAr, string? NameEn, int YieldServings, int ShelfLifeHours, Guid? SponsorSupplierId = null);
+    private sealed record UpdateMealRequest(string NameAr, int YieldServings, int ShelfLifeHours, Guid? SponsorSupplierId = null);
 
     private sealed record SetActiveRequest(bool IsActive);
 

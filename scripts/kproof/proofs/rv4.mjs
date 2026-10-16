@@ -111,7 +111,7 @@ export default async function rv4(f) {
   });
 
   // A fresh kitchen with an Active season for the season cases (admin: Kitchens.OperateAll).
-  const k2 = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-RV4 مطبخ ${f.tag}`, nameEn: null, location: null })).id;
+  const k2 = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-RV4 مطبخ ${f.tag}`, location: null })).id;
   const newSeason = async (kitchenId) => {
     const id = (await api('POST', '/api/kitchen/seasons', admin, { kitchenId, nameAr: `KPROOF-RV4 موسم ${f.tag}-${Date.now()}`, startDate: today(), endDate: dayOffset(30) })).id;
     await api('POST', `/api/kitchen/seasons/${id}/activate`, admin, undefined, [204]);

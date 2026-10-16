@@ -10,26 +10,20 @@ internal sealed class CaseType : Entity, IAuditable
     {
     }
 
-    private CaseType(string nameAr, string? nameEn)
-    {
-        NameAr = nameAr;
-        NameEn = nameEn;
-    }
+    private CaseType(string nameAr) => NameAr = nameAr;
 
     public string NameAr { get; private set; } = null!;
-    public string? NameEn { get; private set; }
 
-    public static CaseType Create(string nameAr, string? nameEn)
+    public static CaseType Create(string nameAr)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
-        return new CaseType(nameAr, nameEn);
+        return new CaseType(nameAr);
     }
 
-    public void Update(string nameAr, string? nameEn)
+    public void Update(string nameAr)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
         NameAr = nameAr;
-        NameEn = nameEn;
     }
 
     public void Deactivate() => SetActive(false);

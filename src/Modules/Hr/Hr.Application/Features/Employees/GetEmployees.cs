@@ -43,8 +43,6 @@ internal sealed class GetEmployeesHandler(HrDbContext db, ICurrentUser currentUs
             const string esc = LikePattern.EscapeChar;
             scoped = scoped.Where(e =>
                 EF.Functions.ILike(e.FirstNameAr, search, esc) || EF.Functions.ILike(e.LastNameAr, search, esc)
-                || e.FirstNameEn != null && EF.Functions.ILike(e.FirstNameEn, search, esc)
-                || e.LastNameEn != null && EF.Functions.ILike(e.LastNameEn, search, esc)
                 || EF.Functions.ILike(e.EmployeeNumber, search, esc)
                 || EF.Functions.ILike(e.NationalId, search, esc));
         }
@@ -82,7 +80,6 @@ internal sealed class GetEmployeesHandler(HrDbContext db, ICurrentUser currentUs
             .Take(query.PageSize)
             .Select(e => new EmployeeListItem(
                 e.Id, e.EmployeeNumber, e.FirstNameAr + " " + e.LastNameAr,
-                e.FirstNameEn != null && e.LastNameEn != null ? e.FirstNameEn + " " + e.LastNameEn : null,
                 e.Department.NameAr, e.JobTitle.NameAr, e.EmploymentStatus.ToString(), e.HasSystemAccess))
             .ToListAsync(ct);
 

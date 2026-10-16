@@ -87,7 +87,7 @@ export default async function fix6(f) {
 
   await s.proof(6, 'n5: a produced line of a valued lot (5 @ 3, its vendor then inactive → no E4) + an unvalued donor lot (5, no estimate) → «بلا سعر», unitValue null, money 15', async () => {
     const Q = await f.product('مختلط FIX6');
-    const V = (await api('POST', '/api/suppliers', f.tokens.admin, { nameAr: `KPROOF-مورد FIX6 ${f.tag}`, nameEn: null, supplierType: 'Vendor', phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF FIX-6' })).id;
+    const V = (await api('POST', '/api/suppliers', f.tokens.admin, { nameAr: `KPROOF-مورد FIX6 ${f.tag}`, supplierType: 'Vendor', phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF FIX-6' })).id;
     await f.storeReceipt([[Q, 5, 3]], { supplierId: V });
     await f.storeReceipt([[Q, 5, null]], { supplierId: donor });
     await f.toKitchen([[Q, 10]]);

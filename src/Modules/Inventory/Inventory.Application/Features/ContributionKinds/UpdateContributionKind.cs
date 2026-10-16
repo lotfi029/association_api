@@ -15,7 +15,6 @@ internal sealed class UpdateContributionKindValidator : AbstractValidator<Update
     {
         RuleFor(c => c.Id).NotEmpty();
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NameEn).MaximumLength(150);
     }
 }
 

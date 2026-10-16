@@ -202,11 +202,11 @@ export async function fixture() {
   const mode = sql1(`select "Value" from inv."Settings" where "Key"='Inventory.KitchenStoreManagedFrom'`);
   if (mode === 'Inventory') await api('PUT', '/api/inventory/settings/Inventory.KitchenStoreManagedFrom', admin, { value: 'Both' }, [204]);
 
-  const main = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPR-M-${tag}`, nameAr: `KPROOF-مخزن رئيسي ${tag}`, nameEn: null, warehouseType: 'Main', address: null, notes: 'KPROOF suite' })).id;
-  const kitchen = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ ${tag}`, nameEn: null, location: null })).id;
-  const store = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPR-S-${tag}`, nameAr: `KPROOF-مخزن المطبخ ${tag}`, nameEn: null, warehouseType: 'Main', address: null, notes: 'KPROOF suite', kitchenId: kitchen })).id;
-  const vendor = (await api('POST', '/api/suppliers', admin, { nameAr: `KPROOF-مورد ${tag}`, nameEn: null, supplierType: 'Vendor', phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF suite' })).id;
-  const donor = (await api('POST', '/api/suppliers', admin, { nameAr: `KPROOF-متبرع ${tag}`, nameEn: null, supplierType: 'DonorIndividual', phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF suite' })).id;
+  const main = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPR-M-${tag}`, nameAr: `KPROOF-مخزن رئيسي ${tag}`, warehouseType: 'Main', address: null, notes: 'KPROOF suite' })).id;
+  const kitchen = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ ${tag}`, location: null })).id;
+  const store = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPR-S-${tag}`, nameAr: `KPROOF-مخزن المطبخ ${tag}`, warehouseType: 'Main', address: null, notes: 'KPROOF suite', kitchenId: kitchen })).id;
+  const vendor = (await api('POST', '/api/suppliers', admin, { nameAr: `KPROOF-مورد ${tag}`, supplierType: 'Vendor', phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF suite' })).id;
+  const donor = (await api('POST', '/api/suppliers', admin, { nameAr: `KPROOF-متبرع ${tag}`, supplierType: 'DonorIndividual', phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF suite' })).id;
   for (const u of [km, cook]) await api('POST', `/api/kitchens/${kitchen}/staff`, admin, { employeeId: u.id });
   for (const w of [main, store]) await api('POST', `/api/inventory/warehouses/${w}/keepers`, admin, { employeeId: sk.id });
 
@@ -231,7 +231,7 @@ function helpers(f) {
     async product(label, { tracked = false } = {}) {
       n += 1;
       return (await api('POST', '/api/inventory/products', t.admin, {
-        sku: null, nameAr: `KPROOF-مكوّن ${label} ${f.tag}-${n}`, nameEn: null, categoryId: ids.category, unitOfMeasureId: ids.unit,
+        sku: null, nameAr: `KPROOF-مكوّن ${label} ${f.tag}-${n}`, categoryId: ids.category, unitOfMeasureId: ids.unit,
         isBatchTracked: tracked, shelfLifeDays: null, description: null,
       })).id;
     },
@@ -270,7 +270,7 @@ function helpers(f) {
     async toKitchen(lines) { await h.issueAndReceive(await h.manualRequest(lines)); },
     async meal(label, ingredients, { sponsor = null, yieldServings = 10 } = {}) {
       n += 1;
-      const id = (await api('POST', '/api/meals', t.km, { nameAr: `KPROOF-وجبة ${label} ${f.tag}-${n}`, nameEn: null, yieldServings, shelfLifeHours: 48, sponsorSupplierId: sponsor })).id;
+      const id = (await api('POST', '/api/meals', t.km, { nameAr: `KPROOF-وجبة ${label} ${f.tag}-${n}`, yieldServings, shelfLifeHours: 48, sponsorSupplierId: sponsor })).id;
       for (const [productId, q] of ingredients) await api('POST', `/api/meals/${id}/ingredients`, t.km, { productId, quantityPerYield: q });
       return id;
     },

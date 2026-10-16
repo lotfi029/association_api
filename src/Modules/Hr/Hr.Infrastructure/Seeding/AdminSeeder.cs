@@ -71,8 +71,6 @@ internal static class AdminSeeder
             employeeNumber: EmployeeNumber,
             firstNameAr: "مدير",
             lastNameAr: "النظام",
-            firstNameEn: "System",
-            lastNameEn: "Administrator",
             nationalId: "00000000000000",
             jobTitleId: jobTitle.Id,
             departmentId: department.Id,

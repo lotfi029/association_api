@@ -16,7 +16,6 @@ internal sealed class UpdateDepartmentValidator : AbstractValidator<UpdateDepart
         RuleFor(c => c.Id).NotEmpty();
         RuleFor(c => c.Code).NotEmpty().MaximumLength(20);
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NameEn).MaximumLength(150);
     }
 }
 
@@ -36,7 +35,7 @@ internal sealed class UpdateDepartmentHandler(HrDbContext db) : ICommandHandler<
             return Result.Failure(DepartmentErrors.CodeTaken(command.Code));
         }
 
-        department.Update(command.Code, command.NameAr, command.NameEn);
+        department.Update(command.Code, command.NameAr);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

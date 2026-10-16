@@ -5,6 +5,8 @@
 //        On a database without bs_snap (a fresh one) the proof says so and checks nothing else.
 //   A1   Needs removed: routes 404, a two-line same-product distribution confirms, catalog 198, no stored claim for a
 //        removed permission, the dropped table / columns / setting are gone, the reads no longer carry the fields.
+//   A1b  English names removed: no *NameEn column in any schema (bs_snap aside - it is the pre-BS copy), and no English
+//        field in the reads (catalog labelEn, employee list fullNameEn, every lookup's nameEn).
 import { api, eq, EXPECTED_CATALOG, log, ok, request, sql, sql1, suite, today } from './lib.mjs';
 
 const BEN_TABLES = ['Beneficiaries', 'CaseTypes', 'SocialStatuses'];
@@ -105,6 +107,33 @@ export default async function bs(f) {
     const dash = await api('GET', '/api/inventory/dashboard', admin);
     log(`bs A1.4: dashboard keys ${Object.keys(dash).join(',')}`);
     ok(!('needsDueThisPeriod' in dash), 'no needsDueThisPeriod');
+  });
+
+  await s.proof('A1b.1', 'No English-name column left: information_schema has 0 columns ILIKE %nameen% / %labelen% outside bs_snap', async () => {
+    const left = sql(`select table_schema||'.'||table_name||'.'||column_name from information_schema.columns
+      where (column_name ilike '%nameen%' or column_name ilike '%labelen%') and table_schema <> 'bs_snap' order by 1`);
+    log(`bs A1b.1: ${left || '(none)'}`);
+    eq(left, '', 'English-name columns');
+  });
+
+  await s.proof('A1b.2', 'The reads carry no English field: the catalog (labelEn), employees (fullNameEn/firstNameEn), funds, categories, products, warehouses, kitchens, suppliers, case types', async () => {
+    const reads = [
+      ['/api/permissions/catalog', /labelEn/i],
+      ['/api/employees?page=0&pageSize=5', /NameEn/i],
+      ['/api/finance/funds', /nameEn/i],
+      ['/api/finance/categories', /nameEn/i],
+      ['/api/inventory/products', /nameEn/i],
+      ['/api/inventory/warehouses', /nameEn/i],
+      ['/api/kitchens', /nameEn/i],
+      ['/api/suppliers', /nameEn/i],
+      ['/api/case-types', /nameEn/i],
+      [`/api/beneficiaries/${f.ids.beneficiary}`, /NameEn/i],
+    ];
+    for (const [path, re] of reads) {
+      const text = JSON.stringify(await api('GET', path, admin));
+      log(`bs A1b.2: ${path} -> ${text.length} bytes, English field ${re.test(text) ? 'PRESENT' : 'absent'}`);
+      ok(!re.test(text), `${path} carries no English field`);
+    }
   });
 
   return s.results;

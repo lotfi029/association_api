@@ -35,7 +35,7 @@ internal static class InventoryDocumentText
     };
 }
 
-/// <summary>DA-2: Inventory's groups — products (<c>Inventory.Products.View</c>; SKU, Arabic and English names) and
+/// <summary>DA-2: Inventory's groups — products (<c>Inventory.Products.View</c>; SKU and the Arabic name) and
 /// document numbers of each kind the caller may read (<see cref="InventoryDocumentKinds.CanRead"/>), narrowed by the
 /// warehouse scope exactly as each kind's own list.</summary>
 internal sealed class InventorySearchSource(InventoryDbContext db, ICurrentUser currentUser, IWarehouseContext warehouseContext) : IGlobalSearchSource
@@ -49,8 +49,7 @@ internal sealed class InventorySearchSource(InventoryDbContext db, ICurrentUser 
         {
             List<SearchHit> products = await db.Products.AsNoTracking()
                 .Where(p => EF.Functions.ILike(p.NameAr, pattern, LikePattern.EscapeChar)
-                    || EF.Functions.ILike(p.Sku, pattern, LikePattern.EscapeChar)
-                    || p.NameEn != null && EF.Functions.ILike(p.NameEn, pattern, LikePattern.EscapeChar))
+                    || EF.Functions.ILike(p.Sku, pattern, LikePattern.EscapeChar))
                 .OrderBy(p => p.NameAr).ThenBy(p => p.Id)
                 .Take(take)
                 .Select(p => new SearchHit(p.Id, p.NameAr, p.Sku, "product"))

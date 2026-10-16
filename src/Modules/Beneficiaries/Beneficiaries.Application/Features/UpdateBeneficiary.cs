@@ -16,7 +16,6 @@ internal sealed class UpdateBeneficiaryValidator : AbstractValidator<UpdateBenef
     {
         RuleFor(c => c.Id).NotEmpty();
         RuleFor(c => c.FullNameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.FullNameEn).MaximumLength(150);
         RuleFor(c => c.NationalId).MaximumLength(30);
         RuleFor(c => c.Phone).MaximumLength(30);
         RuleFor(c => c.SocialStatusId).NotEmpty();
@@ -61,7 +60,7 @@ internal sealed class UpdateBeneficiaryHandler(BeneficiariesDbContext db, TimePr
 
         DateOnly today = OrganizationCalendar.Today(timeProvider);
         beneficiary.Update(
-            command.FullNameAr, command.FullNameEn, nationalId, command.DateOfBirth, command.Phone,
+            command.FullNameAr, nationalId, command.DateOfBirth, command.Phone,
             command.SocialStatusId, command.CaseTypeId, command.HouseholdSize, command.Address, command.Notes, today);
 
         await db.SaveChangesAsync(ct);

@@ -131,7 +131,7 @@ export async function ensureUser(admin, userName) {
   if (!row) {
     const refs = await employeeRefs(admin);
     await api('POST', '/api/employees', admin, {
-      firstNameAr: u.firstNameAr, lastNameAr: u.lastNameAr, firstNameEn: u.firstNameEn, lastNameEn: u.lastNameEn,
+      firstNameAr: u.firstNameAr, lastNameAr: u.lastNameAr,
       nationalId: u.nationalId, jobTitleId: refs.jobTitle.id, departmentId: refs.department.id, contractTypeId: refs.contractType.id,
       hireDate: USERS.hireDate, notes: 'KPROOF finance user', email: u.email,
     }, [201]);

@@ -9,7 +9,7 @@ internal sealed class BeneficiaryDirectory(BeneficiariesDbContext db) : IBenefic
     public async Task<IReadOnlyList<BeneficiaryRef>> GetAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default) =>
         await db.Beneficiaries.AsNoTracking()
             .Where(b => ids.Contains(b.Id))
-            .Select(b => new BeneficiaryRef(b.Id, b.BeneficiaryNumber, b.FullNameAr, b.FullNameEn, b.CaseTypeId, b.IsActive))
+            .Select(b => new BeneficiaryRef(b.Id, b.BeneficiaryNumber, b.FullNameAr, b.CaseTypeId, b.IsActive))
             .ToListAsync(ct);
 
     public async Task<IReadOnlyList<Guid>> GetIdsByCaseTypeAsync(Guid caseTypeId, CancellationToken ct = default) =>
@@ -37,7 +37,7 @@ internal sealed class BeneficiaryDirectory(BeneficiariesDbContext db) : IBenefic
         return await beneficiaries
             .OrderBy(b => b.FullNameAr).ThenBy(b => b.Id)
             .Take(take)
-            .Select(b => new BeneficiaryRef(b.Id, b.BeneficiaryNumber, b.FullNameAr, b.FullNameEn, b.CaseTypeId, b.IsActive))
+            .Select(b => new BeneficiaryRef(b.Id, b.BeneficiaryNumber, b.FullNameAr, b.CaseTypeId, b.IsActive))
             .ToListAsync(ct);
     }
 }

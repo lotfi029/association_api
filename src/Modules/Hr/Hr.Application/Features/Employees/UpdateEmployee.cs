@@ -20,8 +20,6 @@ internal sealed class UpdateEmployeeValidator : AbstractValidator<UpdateEmployee
         RuleFor(c => c.Id).NotEmpty();
         RuleFor(c => c.FirstNameAr).NotEmpty().MaximumLength(150);
         RuleFor(c => c.LastNameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.FirstNameEn).MaximumLength(150);
-        RuleFor(c => c.LastNameEn).MaximumLength(150);
         RuleFor(c => c.JobTitleId).GreaterThan(0);
         RuleFor(c => c.DepartmentId).NotEmpty();
         RuleFor(c => c.ContractTypeId).GreaterThan(0);
@@ -82,7 +80,7 @@ internal sealed class UpdateEmployeeHandler(HrDbContext db, ICurrentUser current
         for (int attempt = 1; attempt <= MaxAttempts; attempt++)
         {
             employee.Update(
-                command.FirstNameAr, command.LastNameAr, command.FirstNameEn, command.LastNameEn,
+                command.FirstNameAr, command.LastNameAr,
                 command.JobTitleId, command.DepartmentId, command.ContractTypeId, command.HireDate,
                 command.Notes, command.Email, command.PhoneNumber, command.DateOfBirth, command.Address,
                 regenerateUserName, userNameRetrySuffix);

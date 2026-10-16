@@ -35,7 +35,7 @@ export default async function fin8(f) {
   };
 
   // ---- the known history of a fresh fund ----
-  const fund = (await api('POST', '/api/finance/funds', fm, { code: `F8${f.tag}`.slice(0, 20), nameAr: `KPROOF-صندوق التقارير ${f.tag}`, nameEn: null, notes: null }, [201])).id;
+  const fund = (await api('POST', '/api/finance/funds', fm, { code: `F8${f.tag}`.slice(0, 20), nameAr: `KPROOF-صندوق التقارير ${f.tag}`, notes: null }, [201])).id;
   const cash = await createAccount(fm, { nameAr: `KPROOF-F8 خزينة ${f.tag}`, fundId: fund, opening: 1000, date: dayOffset(-20) });
   const bank = await createAccount(fm, { nameAr: `KPROOF-F8 بنك ${f.tag}`, type: 'Bank', fundId: fund, opening: 500, date: dayOffset(-12), accountNumber: `F8-${f.tag}` });
   const genCash = await createAccount(fm, { nameAr: `KPROOF-F8 خزينة عامة ${f.tag}`, fundId: GEN, opening: 0, date: dayOffset(-20) });

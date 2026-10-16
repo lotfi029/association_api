@@ -35,9 +35,9 @@ export default async function fin12(f) {
   };
 
   await s.proof(0, 'Setup: a tagged Other fund with a cash account (50,000), an expense category, a loan-fund account', async () => {
-    ctx.fund = (await api('POST', '/api/finance/funds', fm, { code: `F12${f.tag}`.slice(0, 20), nameAr: `KPROOF-صندوق التسويات ${f.tag}`, nameEn: null, notes: null })).id;
+    ctx.fund = (await api('POST', '/api/finance/funds', fm, { code: `F12${f.tag}`.slice(0, 20), nameAr: `KPROOF-صندوق التسويات ${f.tag}`, notes: null })).id;
     ctx.cash = await createAccount(fm, { nameAr: `KPROOF-خزينة التسويات ${f.tag}`, fundId: ctx.fund, opening: 50000 });
-    ctx.newCategory = (await api('POST', '/api/finance/categories', fm, { code: `F12E${f.tag}`.slice(0, 30), nameAr: `KPROOF-كهرباء ومياه ${f.tag}`, nameEn: null, direction: 'Expense', appliesTo: 'AnyFund', parentId: null })).id;
+    ctx.newCategory = (await api('POST', '/api/finance/categories', fm, { code: `F12E${f.tag}`.slice(0, 30), nameAr: `KPROOF-كهرباء ومياه ${f.tag}`, direction: 'Expense', appliesTo: 'AnyFund', parentId: null })).id;
     ctx.ledgerBefore = ledgerCount();
     log(`fin12 0: fund ${ctx.fund}, MoneyLedger rows before the entry proofs ${ctx.ledgerBefore}`);
   });
@@ -95,7 +95,7 @@ export default async function fin12(f) {
     await expectError('POST', '/api/finance/entries', acc, entry({ template: 'Retype', amount: 100, relatedTransactionId: col, toCategoryId: categoryId('DONATIONS') }), 409, 'Finance.SystemCategory');
     ctx.loan = { id: loan, setup: st, product: p, borrower: b };
     // a sponsorship payment (category «كفالات», reserved)
-    const donor = (await api('POST', '/api/suppliers', admin, { nameAr: `KPROOF-كافل F12 ${f.tag}`, nameEn: null, supplierType: 'DonorIndividual', phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF' })).id;
+    const donor = (await api('POST', '/api/suppliers', admin, { nameAr: `KPROOF-كافل F12 ${f.tag}`, supplierType: 'DonorIndividual', phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF' })).id;
     const sp = (await api('POST', '/api/finance/sponsorships', acc, {
       sponsorSupplierId: donor, beneficiaryId: f.ids.beneficiary, fundId: ctx.fund, categoryId: null, amount: 500, preset: 'Monthly', intervalUnit: null,
       intervalCount: null, startDate: day, endDate: day, purpose: `KPROOF F12 ${f.tag}`, notes: null }, [201])).id;

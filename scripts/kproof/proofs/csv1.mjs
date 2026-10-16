@@ -106,7 +106,7 @@ export default async function csv1(f) {
   const num = (x) => Number(x);
 
   // ---- (a) data: a fresh fund, a cash box whose name looks like a formula, an approved income and a Draft expense ----
-  const fund = (await api('POST', '/api/finance/funds', fm, { code: `CSV1${f.tag}`.slice(0, 20), nameAr: `KPROOF-صندوق CSV1 ${f.tag}`, nameEn: null, notes: null }, [201])).id;
+  const fund = (await api('POST', '/api/finance/funds', fm, { code: `CSV1${f.tag}`.slice(0, 20), nameAr: `KPROOF-صندوق CSV1 ${f.tag}`, notes: null }, [201])).id;
   const formulaName = `=KPROOF-CSV1 خزينة ${f.tag}`;
   const cash = await createAccount(fm, { nameAr: formulaName, fundId: fund, opening: 500, date: dayOffset(-5) });
   const inc = await income(acc, { accountId: cash, amount: 120, date: dayOffset(-2) });
@@ -199,7 +199,7 @@ export default async function csv1(f) {
 
   await s.proof(5, '(c) Sponsorship list totals: 3 sponsorships, size=1 -> 1 item, totalCount 3; totals = psql over all 3 (received, count, active, remaining, overdue)', async () => {
     const sponsor = (await api('POST', '/api/suppliers', admin, {
-      nameAr: `KPROOF-كافل CSV1 ${f.tag}`, nameEn: null, supplierType: 'DonorIndividual', phone: null, email: null, address: null,
+      nameAr: `KPROOF-كافل CSV1 ${f.tag}`, supplierType: 'DonorIndividual', phone: null, email: null, address: null,
       contactPerson: null, taxNumber: null, notes: 'KPROOF CSV-1' })).id;
     const box = await createAccount(fm, { nameAr: `KPROOF-CSV1 خزينة الكفالات ${f.tag}`, fundId: FUND.general(), opening: 0 });
     let n = 0;

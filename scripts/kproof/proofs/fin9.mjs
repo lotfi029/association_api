@@ -24,7 +24,7 @@ export default async function fin9(f) {
   // ---------------- sponsorship helpers (fin5's shapes) ----------------
   const cash = await createAccount(fm, { nameAr: `KPROOF-F9 خزينة ${f.tag}`, fundId: GEN, opening: 0 });
   const donor = async (label) => (await api('POST', '/api/suppliers', admin, {
-    nameAr: `KPROOF-كافل ${label} ${f.tag}`, nameEn: null, supplierType: 'DonorIndividual', phone: null, email: null, address: null,
+    nameAr: `KPROOF-كافل ${label} ${f.tag}`, supplierType: 'DonorIndividual', phone: null, email: null, address: null,
     contactPerson: null, taxNumber: null, notes: 'KPROOF finance' })).id;
   const create = async (token, { sponsor, fundId = null, amount = 1000, start, end }) =>
     (await api('POST', '/api/finance/sponsorships', token, {

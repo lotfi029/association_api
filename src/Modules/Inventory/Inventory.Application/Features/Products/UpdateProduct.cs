@@ -15,7 +15,6 @@ internal sealed class UpdateProductValidator : AbstractValidator<UpdateProductCo
     {
         RuleFor(c => c.Id).NotEmpty();
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NameEn).MaximumLength(150);
         RuleFor(c => c.CategoryId).NotEmpty();
         RuleFor(c => c.UnitOfMeasureId).NotEmpty();
         RuleFor(c => c.Description).MaximumLength(500);
@@ -57,7 +56,7 @@ internal sealed class UpdateProductHandler(InventoryDbContext db) : ICommandHand
             return Result.Failure(ProductErrors.UnitLocked);
         }
 
-        product.Update(command.NameAr, command.NameEn, command.CategoryId, command.UnitOfMeasureId, command.ShelfLifeDays, command.Description);
+        product.Update(command.NameAr, command.CategoryId, command.UnitOfMeasureId, command.ShelfLifeDays, command.Description);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

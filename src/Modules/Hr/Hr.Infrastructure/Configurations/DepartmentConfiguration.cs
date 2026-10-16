@@ -19,7 +19,6 @@ internal sealed class DepartmentConfiguration : IEntityTypeConfiguration<Departm
         // ICU ar-EG, so FR-EMP-009's department-name search and ORDER BY sort Arabic correctly
         // while LIKE/pattern-op indexes still work.
         builder.Property(d => d.NameAr).HasMaxLength(150).IsRequired().UseCollation("ar_eg_icu");
-        builder.Property(d => d.NameEn).HasMaxLength(150);
 
         // Bare Guid, no navigation to Employee (this file's own class-level reasoning in
         // Hr.Domain) - H8's scope narrowing and H10's assign/unassign read the id directly.

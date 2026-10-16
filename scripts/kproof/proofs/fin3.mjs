@@ -198,7 +198,7 @@ export default async function fin3(f) {
 
   await s.proof(10, 'Kitchen dimension on a Kitchen-fund document: a season of another kitchen 409; the right kitchen + season 201', async () => {
     const k = await account(0, KIT);
-    const other = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ آخر ${f.tag}`, nameEn: null, location: null })).id;
+    const other = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ آخر ${f.tag}`, location: null })).id;
     await expectError('POST', '/api/finance/incomes', acc, incomeBody(k, 'DONATIONS', { kitchenId: other, seasonId: f.ids.season }), 409, 'Finance.SeasonNotOfKitchen');
     await expectError('POST', '/api/finance/incomes', acc, incomeBody(k, 'DONATIONS', { kitchenId: '00000000-0000-0000-0000-00000000000a' }), 404, 'Finance.KitchenNotFound');
     const ok1 = await income(acc, { accountId: k, amount: 3, kitchenId: f.ids.kitchen, seasonId: f.ids.season });

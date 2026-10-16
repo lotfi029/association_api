@@ -46,7 +46,7 @@ internal sealed class BeneficiaryEndpoints : IEndpoint
             Guid id, UpdateBeneficiaryRequest request, ICommandHandler<UpdateBeneficiaryCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(new UpdateBeneficiaryCommand(
-                id, request.FullNameAr, request.FullNameEn, request.NationalId, request.DateOfBirth, request.Phone,
+                id, request.FullNameAr, request.NationalId, request.DateOfBirth, request.Phone,
                 request.SocialStatusId, request.CaseTypeId, request.HouseholdSize, request.Address, request.Notes), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
@@ -60,7 +60,7 @@ internal sealed class BeneficiaryEndpoints : IEndpoint
     }
 
     private sealed record UpdateBeneficiaryRequest(
-        string FullNameAr, string? FullNameEn, string? NationalId, DateOnly? DateOfBirth, string? Phone,
+        string FullNameAr, string? NationalId, DateOnly? DateOfBirth, string? Phone,
         Guid SocialStatusId, Guid CaseTypeId, int? HouseholdSize, string? Address, string? Notes);
 
     private sealed record SetActiveRequest(bool IsActive);

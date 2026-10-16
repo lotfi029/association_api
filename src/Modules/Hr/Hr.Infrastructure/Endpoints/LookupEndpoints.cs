@@ -52,7 +52,7 @@ internal sealed class LookupEndpoints : IEndpoint
             int id, UpdateJobTitleRequest request, ICommandHandler<UpdateJobTitleCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(
-                new UpdateJobTitleCommand(id, request.NameAr, request.NameEn, request.IsActive), ct);
+                new UpdateJobTitleCommand(id, request.NameAr, request.IsActive), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(SettingsPermissions.Update);
 
@@ -83,12 +83,12 @@ internal sealed class LookupEndpoints : IEndpoint
             int id, UpdateContractTypeRequest request, ICommandHandler<UpdateContractTypeCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(
-                new UpdateContractTypeCommand(id, request.NameAr, request.NameEn, request.IsActive), ct);
+                new UpdateContractTypeCommand(id, request.NameAr, request.IsActive), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(SettingsPermissions.Update);
     }
 
-    private sealed record UpdateJobTitleRequest(string NameAr, string? NameEn, bool IsActive);
+    private sealed record UpdateJobTitleRequest(string NameAr, bool IsActive);
 
-    private sealed record UpdateContractTypeRequest(string NameAr, string? NameEn, bool IsActive);
+    private sealed record UpdateContractTypeRequest(string NameAr, bool IsActive);
 }

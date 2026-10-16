@@ -15,11 +15,10 @@ internal sealed class TransactionCategory : Entity, IAuditable
     }
 
     private TransactionCategory(
-        string code, string nameAr, string? nameEn, CategoryDirection direction, CategoryAppliesTo appliesTo, Guid? parentId, bool isSystem)
+        string code, string nameAr, CategoryDirection direction, CategoryAppliesTo appliesTo, Guid? parentId, bool isSystem)
     {
         Code = code;
         NameAr = nameAr;
-        NameEn = nameEn;
         Direction = direction;
         AppliesTo = appliesTo;
         ParentId = parentId;
@@ -28,7 +27,6 @@ internal sealed class TransactionCategory : Entity, IAuditable
 
     public string Code { get; private set; } = null!;
     public string NameAr { get; private set; } = null!;
-    public string? NameEn { get; private set; }
     public CategoryDirection Direction { get; private set; }
     public CategoryAppliesTo AppliesTo { get; private set; }
     public Guid? ParentId { get; private set; }
@@ -38,15 +36,15 @@ internal sealed class TransactionCategory : Entity, IAuditable
     public CategoryKind Kind { get; private set; }
 
     public static TransactionCategory Create(
-        string code, string nameAr, string? nameEn, CategoryDirection direction, CategoryAppliesTo appliesTo, Guid? parentId) =>
-        New(code, nameAr, nameEn, direction, appliesTo, parentId, isSystem: false);
+        string code, string nameAr, CategoryDirection direction, CategoryAppliesTo appliesTo, Guid? parentId) =>
+        New(code, nameAr, direction, appliesTo, parentId, isSystem: false);
 
     /// <summary>Seeding only (<c>FinanceSeeder</c>).</summary>
     public static TransactionCategory Seed(
-        string code, string nameAr, string? nameEn, CategoryDirection direction, CategoryAppliesTo appliesTo, bool isSystem,
+        string code, string nameAr, CategoryDirection direction, CategoryAppliesTo appliesTo, bool isSystem,
         CategoryKind kind = CategoryKind.Normal)
     {
-        TransactionCategory category = New(code, nameAr, nameEn, direction, appliesTo, parentId: null, isSystem);
+        TransactionCategory category = New(code, nameAr, direction, appliesTo, parentId: null, isSystem);
         category.Kind = kind;
         return category;
     }
@@ -69,20 +67,19 @@ internal sealed class TransactionCategory : Entity, IAuditable
     public void SetKind(CategoryKind kind) => Kind = kind;
 
     private static TransactionCategory New(
-        string code, string nameAr, string? nameEn, CategoryDirection direction, CategoryAppliesTo appliesTo, Guid? parentId, bool isSystem)
+        string code, string nameAr, CategoryDirection direction, CategoryAppliesTo appliesTo, Guid? parentId, bool isSystem)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
-        return new TransactionCategory(code, nameAr, nameEn, direction, appliesTo, parentId, isSystem);
+        return new TransactionCategory(code, nameAr, direction, appliesTo, parentId, isSystem);
     }
 
     /// <summary>Names can change on any category. A system category keeps its <see cref="AppliesTo"/> and has no
     /// parent - the caller refuses a change to either (409).</summary>
-    public void Update(string nameAr, string? nameEn, CategoryAppliesTo appliesTo, Guid? parentId)
+    public void Update(string nameAr, CategoryAppliesTo appliesTo, Guid? parentId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
         NameAr = nameAr;
-        NameEn = nameEn;
         AppliesTo = appliesTo;
         ParentId = parentId;
     }

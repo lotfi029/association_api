@@ -150,7 +150,7 @@ export default async function fin6(f) {
     await expectError('POST', '/api/finance/expenses', acc, {
       date: today(), amount: 5, accountId: cash, categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null,
       payeeBeneficiaryId: null, payeeText: 'KPROOF', reference: null, notes: null, kitchenId: f.ids.kitchen, seasonId: null }, 400, 'Finance.KitchenOnlyOnKitchenFund');
-    const k2 = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ آخر ${f.tag}`, nameEn: null, location: null })).id;
+    const k2 = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ آخر ${f.tag}`, location: null })).id;
     const s2 = (await api('POST', '/api/kitchen/seasons', admin, { kitchenId: k2, nameAr: `KPROOF-موسم آخر ${f.tag}`, startDate: today(), endDate: dayOffset(30) })).id;
     await expectError('POST', '/api/finance/expenses', acc, {
       date: today(), amount: 5, accountId: kitchenCash, categoryId: categoryId('KITCHEN-PURCH'), paymentMethod: null, payeeSupplierId: null,

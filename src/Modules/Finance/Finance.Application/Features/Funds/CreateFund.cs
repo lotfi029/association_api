@@ -15,7 +15,6 @@ internal sealed class CreateFundValidator : AbstractValidator<CreateFundCommand>
     {
         RuleFor(c => c.Code).NotEmpty().MaximumLength(20);
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NameEn).MaximumLength(150);
         RuleFor(c => c.Notes).MaximumLength(500);
     }
 }
@@ -32,7 +31,7 @@ internal sealed class CreateFundHandler(FinanceDbContext db) : ICommandHandler<C
             return Result.Failure<Guid>(FinanceErrors.FundCodeTaken);
         }
 
-        var fund = Fund.Create(code, command.NameAr.Trim(), command.NameEn?.Trim(), command.Notes);
+        var fund = Fund.Create(code, command.NameAr.Trim(), command.Notes);
         db.Funds.Add(fund);
         await db.SaveChangesAsync(ct);
         return Result.Success(fund.Id);

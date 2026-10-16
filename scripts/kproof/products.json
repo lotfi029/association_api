@@ -2,7 +2,6 @@
   {
     "sku": "KPROOF-P01",
     "nameAr": "KPROOF-أرز",
-    "nameEn": "KPROOF Rice",
     "category": "dry",
     "unit": "kg",
     "isBatchTracked": true,
@@ -11,7 +10,6 @@
   {
     "sku": "KPROOF-P02",
     "nameAr": "KPROOF-عدس",
-    "nameEn": "KPROOF Lentils",
     "category": "dry",
     "unit": "kg",
     "isBatchTracked": true,
@@ -20,7 +18,6 @@
   {
     "sku": "KPROOF-P03",
     "nameAr": "KPROOF-زيت",
-    "nameEn": "KPROOF Cooking Oil",
     "category": "dry",
     "unit": "l",
     "isBatchTracked": true,
@@ -29,7 +26,6 @@
   {
     "sku": "KPROOF-P04",
     "nameAr": "KPROOF-طماطم",
-    "nameEn": "KPROOF Tomato",
     "category": "fresh",
     "unit": "kg",
     "isBatchTracked": true,
@@ -38,7 +34,6 @@
   {
     "sku": "KPROOF-P05",
     "nameAr": "KPROOF-بصل",
-    "nameEn": "KPROOF Onion",
     "category": "fresh",
     "unit": "kg",
     "isBatchTracked": false,
@@ -47,7 +42,6 @@
   {
     "sku": "KPROOF-P06",
     "nameAr": "KPROOF-خبز",
-    "nameEn": "KPROOF Bread",
     "category": "dry",
     "unit": "pc",
     "isBatchTracked": false,

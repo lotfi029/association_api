@@ -17,7 +17,7 @@ internal sealed class GetPermissionCatalogHandler(IPermissionRegistry registry)
         List<PermissionCatalogEntry> entries = [.. registry.All
             .OrderBy(p => p.Permission)
             .Select(p => new PermissionCatalogEntry(
-                p.Permission, p.Module, p.Entity, p.Action, p.LabelAr, p.LabelEn, p.IsDangerous, p.ImpliedBy))];
+                p.Permission, p.Module, p.Entity, p.Action, p.LabelAr, p.IsDangerous, p.ImpliedBy))];
 
         return Task.FromResult(Result.Success<IReadOnlyList<PermissionCatalogEntry>>(entries));
     }

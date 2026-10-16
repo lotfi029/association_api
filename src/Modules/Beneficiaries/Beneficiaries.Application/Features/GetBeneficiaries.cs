@@ -28,7 +28,6 @@ internal sealed class GetBeneficiariesHandler(BeneficiariesDbContext db) : IQuer
             string search = LikePattern.Contains(query.SearchText)!;
             beneficiaries = beneficiaries.Where(b =>
                 EF.Functions.ILike(b.FullNameAr, search, LikePattern.EscapeChar)
-                || b.FullNameEn != null && EF.Functions.ILike(b.FullNameEn, search, LikePattern.EscapeChar)
                 || EF.Functions.ILike(b.BeneficiaryNumber, search, LikePattern.EscapeChar)
                 || b.NationalId != null && EF.Functions.ILike(b.NationalId, search, LikePattern.EscapeChar));
         }
@@ -36,7 +35,7 @@ internal sealed class GetBeneficiariesHandler(BeneficiariesDbContext db) : IQuer
         PagedList<BeneficiarySummary> summaries = await beneficiaries
             .OrderBy(b => b.BeneficiaryNumber)
             .Select(b => new BeneficiarySummary(
-                b.Id, b.BeneficiaryNumber, b.FullNameAr, b.FullNameEn, b.NationalId, b.DateOfBirth, b.Phone,
+                b.Id, b.BeneficiaryNumber, b.FullNameAr, b.NationalId, b.DateOfBirth, b.Phone,
                 b.SocialStatusId, b.CaseTypeId, b.HouseholdSize, b.Address, b.Notes, b.IsActive, b.RegisteredOn))
             .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging (review decision 5)
 
@@ -51,7 +50,7 @@ internal sealed class GetBeneficiaryHandler(BeneficiariesDbContext db) : IQueryH
         BeneficiarySummary? summary = await db.Beneficiaries
             .Where(b => b.Id == query.Id)
             .Select(b => new BeneficiarySummary(
-                b.Id, b.BeneficiaryNumber, b.FullNameAr, b.FullNameEn, b.NationalId, b.DateOfBirth, b.Phone,
+                b.Id, b.BeneficiaryNumber, b.FullNameAr, b.NationalId, b.DateOfBirth, b.Phone,
                 b.SocialStatusId, b.CaseTypeId, b.HouseholdSize, b.Address, b.Notes, b.IsActive, b.RegisteredOn))
             .FirstOrDefaultAsync(ct);
 

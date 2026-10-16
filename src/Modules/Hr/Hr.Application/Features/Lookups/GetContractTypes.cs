@@ -16,7 +16,7 @@ internal sealed class GetContractTypesHandler(HrDbContext db)
     {
         List<ContractTypeSummary> contractTypes = await db.ContractTypes
             .OrderBy(c => c.NameAr)
-            .Select(c => new ContractTypeSummary(c.Id, c.NameAr, c.NameEn, c.IsActive))
+            .Select(c => new ContractTypeSummary(c.Id, c.NameAr, c.IsActive))
             .ToListAsync(ct);
 
         return Result.Success<IReadOnlyList<ContractTypeSummary>>(contractTypes);
@@ -35,7 +35,7 @@ internal sealed class GetContractTypeHandler(HrDbContext db) : IQueryHandler<Get
     {
         ContractTypeSummary? contractType = await db.ContractTypes
             .Where(c => c.Id == query.Id)
-            .Select(c => new ContractTypeSummary(c.Id, c.NameAr, c.NameEn, c.IsActive))
+            .Select(c => new ContractTypeSummary(c.Id, c.NameAr, c.IsActive))
             .FirstOrDefaultAsync(ct);
 
         return contractType is null

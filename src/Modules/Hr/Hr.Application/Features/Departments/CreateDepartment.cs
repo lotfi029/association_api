@@ -15,7 +15,6 @@ internal sealed class CreateDepartmentValidator : AbstractValidator<CreateDepart
     {
         RuleFor(c => c.Code).NotEmpty().MaximumLength(20);
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NameEn).MaximumLength(150);
     }
 }
 
@@ -29,7 +28,7 @@ internal sealed class CreateDepartmentHandler(HrDbContext db) : ICommandHandler<
             return Result.Failure<Guid>(DepartmentErrors.CodeTaken(command.Code));
         }
 
-        var department = Department.Create(command.Code, command.NameAr, command.NameEn);
+        var department = Department.Create(command.Code, command.NameAr);
         db.Departments.Add(department);
         await db.SaveChangesAsync(ct);
         return Result.Success(department.Id);

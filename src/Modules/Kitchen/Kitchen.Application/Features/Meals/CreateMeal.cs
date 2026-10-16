@@ -14,7 +14,6 @@ internal sealed class CreateMealValidator : AbstractValidator<CreateMealCommand>
     public CreateMealValidator()
     {
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NameEn).MaximumLength(150);
         RuleFor(c => c.YieldServings).GreaterThan(0);
         RuleFor(c => c.ShelfLifeHours).GreaterThan(0);
     }
@@ -33,7 +32,7 @@ internal sealed class CreateMealHandler(KitchenDbContext db, ISupplierDirectory 
         }
 
         string code = await DocumentNumbering.NextAsync(db, "meal_code_seq", "MEAL", 4, ct);
-        var meal = Meal.Create(code, command.NameAr, command.NameEn, command.YieldServings, command.ShelfLifeHours);
+        var meal = Meal.Create(code, command.NameAr, command.YieldServings, command.ShelfLifeHours);
         meal.SetSponsor(command.SponsorSupplierId);
 
         db.Meals.Add(meal);

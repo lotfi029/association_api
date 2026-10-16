@@ -18,10 +18,10 @@ export default async function rv3(f) {
   const product = async (label, unitId = f.ids.unit) => {
     n += 1;
     const nameAr = `KPROOF-RV3 ${label} ${f.tag}-${n}`;
-    const id = (await api('POST', '/api/inventory/products', admin, { sku: null, nameAr, nameEn: null, categoryId: category, unitOfMeasureId: unitId, isBatchTracked: false, shelfLifeDays: null, description: null })).id;
+    const id = (await api('POST', '/api/inventory/products', admin, { sku: null, nameAr, categoryId: category, unitOfMeasureId: unitId, isBatchTracked: false, shelfLifeDays: null, description: null })).id;
     return { id, nameAr, unitId };
   };
-  const warehouse = async (label) => (await api('POST', '/api/inventory/warehouses', admin, { code: `RV3-${label}-${f.tag}`.slice(0, 30), nameAr: `KPROOF-RV3 مخزن ${label} ${f.tag}`, nameEn: null, warehouseType: 'Main', address: null, notes: 'KPROOF RV3' })).id;
+  const warehouse = async (label) => (await api('POST', '/api/inventory/warehouses', admin, { code: `RV3-${label}-${f.tag}`.slice(0, 30), nameAr: `KPROOF-RV3 مخزن ${label} ${f.tag}`, warehouseType: 'Main', address: null, notes: 'KPROOF RV3' })).id;
   const distribute = async (productId, quantity, { confirm = true, token = admin } = {}) => {
     const d = (await api('POST', '/api/inventory/distributions', admin, { beneficiaryId: beneficiary, warehouseId: main, distributionDate: today(), notes: 'KPROOF RV3', source: 'Any', supplierId: null })).id;
     await api('POST', `/api/inventory/distributions/${d}/items`, admin, { productId, quantity, overrideBatchId: null });
@@ -66,13 +66,13 @@ export default async function rv3(f) {
   });
 
   await s.proof(3, 'INV-F2 a unit change after stock gets 409 (product and unit fractions); a product with no stock can change unit', async () => {
-    const fracUnit = (await api('POST', '/api/inventory/units-of-measure', admin, { nameAr: `KPROOF-RV3 كجم ${f.tag}`, nameEn: null, symbol: null, allowsFractions: true }, [201])).id;
-    const otherUnit = (await api('POST', '/api/inventory/units-of-measure', admin, { nameAr: `KPROOF-RV3 كرتونة ${f.tag}`, nameEn: null, symbol: null, allowsFractions: false }, [201])).id;
+    const fracUnit = (await api('POST', '/api/inventory/units-of-measure', admin, { nameAr: `KPROOF-RV3 كجم ${f.tag}`, symbol: null, allowsFractions: true }, [201])).id;
+    const otherUnit = (await api('POST', '/api/inventory/units-of-measure', admin, { nameAr: `KPROOF-RV3 كرتونة ${f.tag}`, symbol: null, allowsFractions: false }, [201])).id;
     const stocked = await product('F2', fracUnit);
     await f.receipt(main, [[stocked.id, 12.5, 5]]);
-    const body = (p, unitOfMeasureId) => ({ nameAr: p.nameAr, nameEn: null, categoryId: category, unitOfMeasureId, shelfLifeDays: null, description: null });
+    const body = (p, unitOfMeasureId) => ({ nameAr: p.nameAr, categoryId: category, unitOfMeasureId, shelfLifeDays: null, description: null });
     await expectError('PUT', `/api/inventory/products/${stocked.id}`, admin, body(stocked, otherUnit), 409, 'Product.UnitLocked');
-    await expectError('PUT', `/api/inventory/units-of-measure/${fracUnit}`, admin, { nameAr: `KPROOF-RV3 كجم ${f.tag}`, nameEn: null, symbol: null, allowsFractions: false }, 409, 'UnitOfMeasure.FractionsLocked');
+    await expectError('PUT', `/api/inventory/units-of-measure/${fracUnit}`, admin, { nameAr: `KPROOF-RV3 كجم ${f.tag}`, symbol: null, allowsFractions: false }, 409, 'UnitOfMeasure.FractionsLocked');
     const fresh = await product('F2b', fracUnit);
     await api('PUT', `/api/inventory/products/${fresh.id}`, admin, body(fresh, otherUnit), [204]);
     eq(sql1(`select "UnitOfMeasureId" from inv."Products" where "Id"='${fresh.id}'`), otherUnit, 'unit changed for a product with no stock');
@@ -81,7 +81,7 @@ export default async function rv3(f) {
   // Proof 4 retired in BS-A1: the Needs feature (and its entitlement guard) was removed.
 
   await s.proof(5, 'INV-F5 2.5 pieces on a transfer, return, adjustment or PO line gets 400; whole quantities pass', async () => {
-    const pieceUnit = (await api('POST', '/api/inventory/units-of-measure', admin, { nameAr: `KPROOF-RV3 قطعة ${f.tag}`, nameEn: null, symbol: null, allowsFractions: false }, [201])).id;
+    const pieceUnit = (await api('POST', '/api/inventory/units-of-measure', admin, { nameAr: `KPROOF-RV3 قطعة ${f.tag}`, symbol: null, allowsFractions: false }, [201])).id;
     const p = await product('F5', pieceUnit);
     await f.receipt(main, [[p.id, 10, 5]]);
     const w2 = await warehouse('F5');
@@ -124,10 +124,10 @@ export default async function rv3(f) {
   });
 
   await s.proof(7, 'INV-F6 discarding a Draft unblocks the warehouse\'s kitchen link', async () => {
-    const k2 = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-RV3 مطبخ ${f.tag}`, nameEn: null, location: null })).id;
+    const k2 = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-RV3 مطبخ ${f.tag}`, location: null })).id;
     const w = await warehouse('F6');
     const code = `RV3-F6-${f.tag}`.slice(0, 30);
-    const update = (kitchenId) => ({ code, nameAr: `KPROOF-RV3 مخزن F6 ${f.tag}`, nameEn: null, warehouseType: 'Main', address: null, notes: 'KPROOF RV3', kitchenId });
+    const update = (kitchenId) => ({ code, nameAr: `KPROOF-RV3 مخزن F6 ${f.tag}`, warehouseType: 'Main', address: null, notes: 'KPROOF RV3', kitchenId });
     const adj = (await api('POST', '/api/inventory/adjustments', admin, { warehouseId: w, adjustmentDate: today(), reason: 'PhysicalCountDifference', reasonText: null })).id;
     await expectError('PUT', `/api/inventory/warehouses/${w}`, admin, update(k2), 409, 'Warehouse.KitchenLinkLocked');
     await api('PUT', `/api/inventory/adjustments/${adj}/cancel`, admin, undefined, [204]);

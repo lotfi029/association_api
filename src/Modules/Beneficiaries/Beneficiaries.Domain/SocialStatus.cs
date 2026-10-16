@@ -11,26 +11,20 @@ internal sealed class SocialStatus : Entity, IAuditable
     {
     }
 
-    private SocialStatus(string nameAr, string? nameEn)
-    {
-        NameAr = nameAr;
-        NameEn = nameEn;
-    }
+    private SocialStatus(string nameAr) => NameAr = nameAr;
 
     public string NameAr { get; private set; } = null!;
-    public string? NameEn { get; private set; }
 
-    public static SocialStatus Create(string nameAr, string? nameEn)
+    public static SocialStatus Create(string nameAr)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
-        return new SocialStatus(nameAr, nameEn);
+        return new SocialStatus(nameAr);
     }
 
-    public void Update(string nameAr, string? nameEn)
+    public void Update(string nameAr)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
         NameAr = nameAr;
-        NameEn = nameEn;
     }
 
     public void Deactivate() => SetActive(false);

@@ -13,7 +13,6 @@ internal sealed class ContributionKindConfiguration : IEntityTypeConfiguration<C
         builder.ConfigureEntityConventions();
 
         builder.Property(c => c.NameAr).HasMaxLength(150).IsRequired().UseCollation("ar_eg_icu");
-        builder.Property(c => c.NameEn).HasMaxLength(150);
 
         builder.Property<uint>("xmin").IsRowVersion();
     }

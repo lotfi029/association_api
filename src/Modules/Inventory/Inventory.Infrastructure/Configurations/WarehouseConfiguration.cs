@@ -16,7 +16,6 @@ internal sealed class WarehouseConfiguration : IEntityTypeConfiguration<Warehous
         builder.HasIndex(w => w.Code).IsUnique();
 
         builder.Property(w => w.NameAr).HasMaxLength(150).IsRequired().UseCollation("ar_eg_icu");
-        builder.Property(w => w.NameEn).HasMaxLength(150);
         builder.Property(w => w.WarehouseType).HasConversion<byte>();
         builder.Property(w => w.Address).HasMaxLength(300);
         builder.Property(w => w.Notes).HasMaxLength(500);

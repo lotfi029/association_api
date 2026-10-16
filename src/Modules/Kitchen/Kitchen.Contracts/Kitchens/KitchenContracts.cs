@@ -2,7 +2,7 @@ using BuildingBlocks.Messaging;
 
 namespace Kitchen.Contracts.Kitchens;
 
-public sealed record KitchenSummary(Guid Id, string NameAr, string? NameEn, string? Location, bool IsActive);
+public sealed record KitchenSummary(Guid Id, string NameAr, string? Location, bool IsActive);
 
 /// <summary>B1: <see cref="EmployeeNumber"/>/<see cref="FullNameAr"/> appended at the end (never
 /// inserted), resolved through <c>Hr.Contracts.IEmployeeDirectory</c> in one batch call per
@@ -25,9 +25,9 @@ public sealed record MyKitchenScope(bool HasAll, bool CanOperateAll, IReadOnlyLi
 
 public sealed record GetMyKitchenScopeQuery : IQuery<MyKitchenScope>;
 
-public sealed record CreateKitchenCommand(string NameAr, string? NameEn, string? Location) : ICommand<Guid>;
+public sealed record CreateKitchenCommand(string NameAr, string? Location) : ICommand<Guid>;
 
-public sealed record UpdateKitchenCommand(Guid Id, string NameAr, string? NameEn, string? Location) : ICommand;
+public sealed record UpdateKitchenCommand(Guid Id, string NameAr, string? Location) : ICommand;
 
 public sealed record SetKitchenActiveCommand(Guid Id, bool IsActive) : ICommand;
 

@@ -11,7 +11,7 @@ internal sealed class SupplierDirectory(SuppliersDbContext db) : ISupplierDirect
     public async Task<IReadOnlyList<SupplierRef>> GetAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default) =>
         await db.Suppliers.AsNoTracking()
             .Where(s => ids.Contains(s.Id))
-            .Select(s => new SupplierRef(s.Id, s.NameAr, s.NameEn, s.SupplierType.ToString(), s.IsActive))
+            .Select(s => new SupplierRef(s.Id, s.NameAr, s.SupplierType.ToString(), s.IsActive))
             .ToListAsync(ct);
 
     public async Task<IReadOnlyList<Guid>> GetIdsByTypeAsync(string supplierType, CancellationToken ct = default)

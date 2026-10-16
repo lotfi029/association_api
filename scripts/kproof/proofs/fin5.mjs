@@ -20,7 +20,7 @@ export default async function fin5(f) {
   let n = 0;
   const cash = await createAccount(fm, { nameAr: `KPROOF-F5 خزينة ${f.tag}`, fundId: GEN, opening: 5000 });
   const donor = async (label) => (await api('POST', '/api/suppliers', admin, {
-    nameAr: `KPROOF-كافل ${label} ${f.tag}`, nameEn: null, supplierType: 'DonorIndividual', phone: null, email: null, address: null,
+    nameAr: `KPROOF-كافل ${label} ${f.tag}`, supplierType: 'DonorIndividual', phone: null, email: null, address: null,
     contactPerson: null, taxNumber: null, notes: 'KPROOF finance' })).id;
   const create = async (token, { sponsor = f.ids.donor, beneficiary = f.ids.beneficiary, amount = 100, preset = 'Monthly', unit = null, count = null, start, end, expected = [201] }) =>
     (await api('POST', '/api/finance/sponsorships', token, {

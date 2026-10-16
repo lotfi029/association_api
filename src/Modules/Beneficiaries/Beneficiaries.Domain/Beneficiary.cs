@@ -19,13 +19,12 @@ internal sealed class Beneficiary : Entity, IAuditable
     }
 
     private Beneficiary(
-        string beneficiaryNumber, string fullNameAr, string? fullNameEn, string? nationalId,
+        string beneficiaryNumber, string fullNameAr, string? nationalId,
         DateOnly? dateOfBirth, string? phone, Guid socialStatusId, Guid caseTypeId, int? householdSize,
         string? address, string? notes, DateOnly registeredOn)
     {
         BeneficiaryNumber = beneficiaryNumber;
         FullNameAr = fullNameAr;
-        FullNameEn = fullNameEn;
         NationalId = nationalId;
         DateOfBirth = dateOfBirth;
         Phone = phone;
@@ -39,7 +38,6 @@ internal sealed class Beneficiary : Entity, IAuditable
 
     public string BeneficiaryNumber { get; private set; } = null!;
     public string FullNameAr { get; private set; } = null!;
-    public string? FullNameEn { get; private set; }
     public string? NationalId { get; private set; }
     public DateOnly? DateOfBirth { get; private set; }
     public string? Phone { get; private set; }
@@ -57,7 +55,7 @@ internal sealed class Beneficiary : Entity, IAuditable
     /// structurally invalid id is a warning, not a rejection - the beneficiary is still
     /// created.</summary>
     public static Beneficiary Create(
-        string beneficiaryNumber, string fullNameAr, string? fullNameEn, string? nationalId,
+        string beneficiaryNumber, string fullNameAr, string? nationalId,
         DateOnly? dateOfBirth, string? phone, Guid socialStatusId, Guid caseTypeId, int? householdSize,
         string? address, string? notes, DateOnly registeredOn, DateOnly today)
     {
@@ -71,7 +69,7 @@ internal sealed class Beneficiary : Entity, IAuditable
         }
 
         return new Beneficiary(
-            beneficiaryNumber, fullNameAr, fullNameEn, nationalId, effectiveDateOfBirth, phone, socialStatusId,
+            beneficiaryNumber, fullNameAr, nationalId, effectiveDateOfBirth, phone, socialStatusId,
             caseTypeId, householdSize, address, notes, registeredOn);
     }
 
@@ -88,7 +86,7 @@ internal sealed class Beneficiary : Entity, IAuditable
     /// from the OLD id (or absent), leaving a genuinely hand-typed value alone even though the id
     /// changed, and leaving an unparseable new id's target value exactly as it was.</summary>
     public void Update(
-        string fullNameAr, string? fullNameEn, string? nationalId, DateOnly? dateOfBirth, string? phone,
+        string fullNameAr, string? nationalId, DateOnly? dateOfBirth, string? phone,
         Guid socialStatusId, Guid caseTypeId, int? householdSize, string? address, string? notes, DateOnly today)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fullNameAr);
@@ -114,7 +112,6 @@ internal sealed class Beneficiary : Entity, IAuditable
         }
 
         FullNameAr = fullNameAr;
-        FullNameEn = fullNameEn;
         Phone = phone;
         SocialStatusId = socialStatusId;
         CaseTypeId = caseTypeId;

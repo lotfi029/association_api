@@ -8,7 +8,6 @@ public sealed record PermissionCatalogEntry(
     string Entity,
     string Action,
     string LabelAr,
-    string? LabelEn,
     bool IsDangerous,
     string? ImpliedBy);
 
@@ -42,7 +41,7 @@ public sealed record PermissionExplanation(
     string ExplanationKey);
 
 public sealed record EmployeePickerEntry(
-    Guid EmployeeId, string EmployeeNumber, string FirstNameAr, string LastNameAr, string? FirstNameEn, string? LastNameEn);
+    Guid EmployeeId, string EmployeeNumber, string FirstNameAr, string LastNameAr);
 
 public sealed record ExpiringOverride(Guid EmployeeId, string Permission, bool IsGranted, DateTimeOffset ExpiresAt);
 

@@ -13,6 +13,5 @@ internal sealed class JobTitleConfiguration : IEntityTypeConfiguration<JobTitle>
         builder.Property(j => j.Id).ValueGeneratedOnAdd();
 
         builder.Property(j => j.NameAr).HasMaxLength(150).IsRequired().UseCollation("ar_eg_icu");
-        builder.Property(j => j.NameEn).HasMaxLength(150);
     }
 }

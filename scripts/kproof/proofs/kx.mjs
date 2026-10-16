@@ -116,7 +116,7 @@ export default async function kx(f) {
   });
 
   await s.proof(8, 'Scope: an order in kitchen B, as the kitchen-A manager → 404; R6: a planId that is not the order\'s plan → 409 Extra.MealNotInProduction', async () => {
-    const kitchenB = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ ب ${f.tag}`, nameEn: null, location: null })).id;
+    const kitchenB = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ ب ${f.tag}`, location: null })).id;
     const seasonB = (await api('POST', '/api/kitchen/seasons', admin, { kitchenId: kitchenB, nameAr: `KPROOF-موسم ب ${f.tag}`, startDate: today(), endDate: dayOffset(30) })).id;
     await api('POST', `/api/kitchen/seasons/${seasonB}/activate`, admin, undefined, [204]);
     const orderB = (await api('POST', '/api/production-orders', admin, { kitchenId: kitchenB, mealId: ctx.mealA, servings: 10 })).id;

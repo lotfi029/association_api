@@ -35,7 +35,7 @@ export default async function fin13(f) {
   const run = (year, month, expected = [200]) => api('POST', `${A}/depreciation`, fm, { year, month }, expected);
 
   await s.proof(0, 'Setup: a tagged Other fund, a cash account (500,000 opening on 2024-01-01), a category with life 3', async () => {
-    ctx.fund = (await api('POST', '/api/finance/funds', fm, { code: `F13${f.tag}`.slice(0, 20), nameAr: `KPROOF-صندوق الأصول ${f.tag}`, nameEn: null, notes: null })).id;
+    ctx.fund = (await api('POST', '/api/finance/funds', fm, { code: `F13${f.tag}`.slice(0, 20), nameAr: `KPROOF-صندوق الأصول ${f.tag}`, notes: null })).id;
     ctx.cash = await createAccount(fm, { nameAr: `KPROOF-خزينة الأصول ${f.tag}`, fundId: ctx.fund, opening: 500000, date: '2024-01-01' });
     ctx.category = (await api('POST', `${A}/categories`, fm, { nameAr: `KPROOF-أجهزة ${f.tag}`, defaultLifeYears: 3 })).id;
     ctx.ledgerBefore = ledgerCount();

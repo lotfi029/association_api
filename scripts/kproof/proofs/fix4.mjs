@@ -15,8 +15,8 @@ export default async function fix4(f) {
 
   await s.proof(1, 'M1: Draft receipt on a PO → close-short 409 HasDraftReceipts → cancel the Draft → close-short 204 → the store link is free', async () => {
     // Its own kitchen and store, so the link lock is only about this proof's documents.
-    const own = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ M1 ${f.tag}`, nameEn: null, location: null })).id;
-    const storeBody = (kitchenId) => ({ code: `KPR-M1-${f.tag}`, nameAr: `KPROOF-مخزن M1 ${f.tag}`, nameEn: null, warehouseType: 'Main', address: null, notes: null, kitchenId });
+    const own = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ M1 ${f.tag}`, location: null })).id;
+    const storeBody = (kitchenId) => ({ code: `KPR-M1-${f.tag}`, nameAr: `KPROOF-مخزن M1 ${f.tag}`, warehouseType: 'Main', address: null, notes: null, kitchenId });
     const W = (await api('POST', '/api/inventory/warehouses', admin, storeBody(own))).id;
     const S = (await api('POST', '/api/kitchen/seasons', admin, { kitchenId: own, nameAr: `KPROOF-موسم M1 ${f.tag}`, startDate: today(), endDate: dayOffset(10) })).id;
     await api('POST', `/api/kitchen/seasons/${S}/activate`, admin, undefined, [204]);

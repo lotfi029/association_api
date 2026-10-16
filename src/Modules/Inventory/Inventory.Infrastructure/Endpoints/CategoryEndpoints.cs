@@ -34,7 +34,7 @@ internal sealed class CategoryEndpoints : IEndpoint
         categories.MapPut("/{id:guid}", async (
             Guid id, UpdateCategoryRequest request, ICommandHandler<UpdateCategoryCommand> handler, CancellationToken ct) =>
         {
-            Result result = await handler.HandleAsync(new UpdateCategoryCommand(id, request.NameAr, request.NameEn, request.ParentCategoryId), ct);
+            Result result = await handler.HandleAsync(new UpdateCategoryCommand(id, request.NameAr, request.ParentCategoryId), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Categories.Update);
 
@@ -46,7 +46,7 @@ internal sealed class CategoryEndpoints : IEndpoint
         }).RequirePermission(InventoryPermissions.Categories.Update);
     }
 
-    private sealed record UpdateCategoryRequest(string NameAr, string? NameEn, Guid? ParentCategoryId);
+    private sealed record UpdateCategoryRequest(string NameAr, Guid? ParentCategoryId);
 
     private sealed record SetActiveRequest(bool IsActive);
 }

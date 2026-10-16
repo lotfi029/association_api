@@ -15,11 +15,10 @@ internal sealed class Fund : Entity, IAuditable
     {
     }
 
-    private Fund(string code, string nameAr, string? nameEn, FundKind kind, bool isSystem, string? notes)
+    private Fund(string code, string nameAr, FundKind kind, bool isSystem, string? notes)
     {
         Code = code;
         NameAr = nameAr;
-        NameEn = nameEn;
         Kind = kind;
         IsSystem = isSystem;
         Notes = notes;
@@ -27,21 +26,20 @@ internal sealed class Fund : Entity, IAuditable
 
     public string Code { get; private set; } = null!;
     public string NameAr { get; private set; } = null!;
-    public string? NameEn { get; private set; }
     public FundKind Kind { get; private set; }
     public bool IsSystem { get; private set; }
     public string? Notes { get; private set; }
 
     /// <summary>A user-created fund - always <see cref="FundKind.Other"/>, never a system fund.</summary>
-    public static Fund Create(string code, string nameAr, string? nameEn, string? notes)
+    public static Fund Create(string code, string nameAr, string? notes)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
-        return new Fund(code, nameAr, nameEn, FundKind.Other, isSystem: false, notes);
+        return new Fund(code, nameAr, FundKind.Other, isSystem: false, notes);
     }
 
     /// <summary>Seeding only (<c>FinanceSeeder</c>): the General, Kitchen and (rev. 2) Loan system funds.</summary>
-    public static Fund SeedSystem(FundKind kind, string code, string nameAr, string? nameEn)
+    public static Fund SeedSystem(FundKind kind, string code, string nameAr)
     {
         if (kind == FundKind.Other)
         {
@@ -50,15 +48,14 @@ internal sealed class Fund : Entity, IAuditable
 
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
-        return new Fund(code, nameAr, nameEn, kind, isSystem: true, notes: null);
+        return new Fund(code, nameAr, kind, isSystem: true, notes: null);
     }
 
     /// <summary>The code is immutable; names and notes can change on any fund, system ones included.</summary>
-    public void Update(string nameAr, string? nameEn, string? notes)
+    public void Update(string nameAr, string? notes)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
         NameAr = nameAr;
-        NameEn = nameEn;
         Notes = notes;
     }
 

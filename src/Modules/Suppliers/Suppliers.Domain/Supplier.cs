@@ -12,11 +12,10 @@ internal sealed class Supplier : Entity, IAuditable
     }
 
     private Supplier(
-        string nameAr, string? nameEn, SupplierType supplierType, string? phone, string? email,
+        string nameAr, SupplierType supplierType, string? phone, string? email,
         string? address, string? contactPerson, string? taxNumber, string? notes)
     {
         NameAr = nameAr;
-        NameEn = nameEn;
         SupplierType = supplierType;
         Phone = phone;
         Email = email;
@@ -27,7 +26,6 @@ internal sealed class Supplier : Entity, IAuditable
     }
 
     public string NameAr { get; private set; } = null!;
-    public string? NameEn { get; private set; }
     public SupplierType SupplierType { get; private set; }
     public string? Phone { get; private set; }
     public string? Email { get; private set; }
@@ -37,20 +35,19 @@ internal sealed class Supplier : Entity, IAuditable
     public string? Notes { get; private set; }
 
     public static Supplier Create(
-        string nameAr, string? nameEn, SupplierType supplierType, string? phone, string? email,
+        string nameAr, SupplierType supplierType, string? phone, string? email,
         string? address, string? contactPerson, string? taxNumber, string? notes)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
-        return new Supplier(nameAr, nameEn, supplierType, phone, email, address, contactPerson, taxNumber, notes);
+        return new Supplier(nameAr, supplierType, phone, email, address, contactPerson, taxNumber, notes);
     }
 
     public void Update(
-        string nameAr, string? nameEn, SupplierType supplierType, string? phone, string? email,
+        string nameAr, SupplierType supplierType, string? phone, string? email,
         string? address, string? contactPerson, string? taxNumber, string? notes)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
         NameAr = nameAr;
-        NameEn = nameEn;
         SupplierType = supplierType;
         Phone = phone;
         Email = email;

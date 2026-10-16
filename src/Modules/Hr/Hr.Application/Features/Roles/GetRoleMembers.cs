@@ -29,7 +29,7 @@ internal sealed class GetRoleMembersHandler(RoleManager<AppRole> roleManager, Us
         List<RoleMember> result = [.. members
             .OrderBy(e => e.EmployeeNumber)
             .Select(e => new RoleMember(
-                e.Id, e.EmployeeNumber, e.FirstNameAr, e.LastNameAr, e.FirstNameEn, e.LastNameEn,
+                e.Id, e.EmployeeNumber, e.FirstNameAr, e.LastNameAr,
                 e.EmploymentStatus.ToString(), e.HasSystemAccess))];
 
         return Result.Success<IReadOnlyList<RoleMember>>(result);

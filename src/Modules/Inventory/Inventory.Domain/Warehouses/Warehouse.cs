@@ -10,11 +10,10 @@ internal sealed class Warehouse : Entity, IAuditable
     {
     }
 
-    private Warehouse(string code, string nameAr, string? nameEn, WarehouseType warehouseType, string? address, string? notes)
+    private Warehouse(string code, string nameAr, WarehouseType warehouseType, string? address, string? notes)
     {
         Code = code;
         NameAr = nameAr;
-        NameEn = nameEn;
         WarehouseType = warehouseType;
         Address = address;
         Notes = notes;
@@ -22,7 +21,6 @@ internal sealed class Warehouse : Entity, IAuditable
 
     public string Code { get; private set; } = null!;
     public string NameAr { get; private set; } = null!;
-    public string? NameEn { get; private set; }
     public WarehouseType WarehouseType { get; private set; }
     public string? Address { get; private set; }
     public string? Notes { get; private set; }
@@ -38,20 +36,19 @@ internal sealed class Warehouse : Entity, IAuditable
     public void LinkToKitchen(Guid? kitchenId) => KitchenId = kitchenId;
 
     public static Warehouse Create(
-        string code, string nameAr, string? nameEn, WarehouseType warehouseType, string? address, string? notes)
+        string code, string nameAr, WarehouseType warehouseType, string? address, string? notes)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
-        return new Warehouse(code, nameAr, nameEn, warehouseType, address, notes);
+        return new Warehouse(code, nameAr, warehouseType, address, notes);
     }
 
-    public void Update(string code, string nameAr, string? nameEn, WarehouseType warehouseType, string? address, string? notes)
+    public void Update(string code, string nameAr, WarehouseType warehouseType, string? address, string? notes)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
         Code = code;
         NameAr = nameAr;
-        NameEn = nameEn;
         WarehouseType = warehouseType;
         Address = address;
         Notes = notes;

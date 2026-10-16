@@ -26,4 +26,4 @@ public interface IBeneficiaryDirectory
     Task<IReadOnlyList<BeneficiaryRef>> SearchAsync(string? search, int take, bool activeOnly, CancellationToken ct = default);
 }
 
-public sealed record BeneficiaryRef(Guid Id, string Number, string FullNameAr, string? FullNameEn, Guid CaseTypeId, bool IsActive);
+public sealed record BeneficiaryRef(Guid Id, string Number, string FullNameAr, Guid CaseTypeId, bool IsActive);

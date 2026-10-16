@@ -10,18 +10,16 @@ internal sealed class Meal : Entity, IAuditable
     {
     }
 
-    private Meal(string code, string nameAr, string? nameEn, int yieldServings, int shelfLifeHours)
+    private Meal(string code, string nameAr, int yieldServings, int shelfLifeHours)
     {
         Code = code;
         NameAr = nameAr;
-        NameEn = nameEn;
         YieldServings = yieldServings;
         ShelfLifeHours = shelfLifeHours;
     }
 
     public string Code { get; private set; } = null!;
     public string NameAr { get; private set; } = null!;
-    public string? NameEn { get; private set; }
     public int YieldServings { get; private set; }
     public int ShelfLifeHours { get; private set; }
 
@@ -31,7 +29,7 @@ internal sealed class Meal : Entity, IAuditable
 
     public void SetSponsor(Guid? sponsorSupplierId) => SponsorSupplierId = sponsorSupplierId;
 
-    public static Meal Create(string code, string nameAr, string? nameEn, int yieldServings, int shelfLifeHours)
+    public static Meal Create(string code, string nameAr, int yieldServings, int shelfLifeHours)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
@@ -46,10 +44,10 @@ internal sealed class Meal : Entity, IAuditable
             throw new ArgumentOutOfRangeException(nameof(shelfLifeHours), "Shelf life hours must be positive.");
         }
 
-        return new Meal(code, nameAr, nameEn, yieldServings, shelfLifeHours);
+        return new Meal(code, nameAr, yieldServings, shelfLifeHours);
     }
 
-    public void Update(string nameAr, string? nameEn, int yieldServings, int shelfLifeHours)
+    public void Update(string nameAr, int yieldServings, int shelfLifeHours)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
 
@@ -64,7 +62,6 @@ internal sealed class Meal : Entity, IAuditable
         }
 
         NameAr = nameAr;
-        NameEn = nameEn;
         YieldServings = yieldServings;
         ShelfLifeHours = shelfLifeHours;
     }

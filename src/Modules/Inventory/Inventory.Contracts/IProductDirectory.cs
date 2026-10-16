@@ -30,5 +30,5 @@ public interface IProductDirectory
 /// <c>Inventory.Domain.Lookups.UnitOfMeasure</c> read (a read Kitchen cannot make itself, since
 /// only <c>Inventory.Contracts</c> types are public).</summary>
 public sealed record ProductRef(
-    Guid Id, string Sku, string NameAr, string? NameEn, bool IsActive,
+    Guid Id, string Sku, string NameAr, bool IsActive,
     Guid UnitOfMeasureId, string UnitNameAr, bool AllowsFractions);

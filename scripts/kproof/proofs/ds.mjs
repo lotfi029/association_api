@@ -72,7 +72,7 @@ export default async function ds(f) {
   });
 
   await s.proof(8, 'validation: Supplier without supplierId, Any with a supplier, an inactive supplier, an unknown source → 400', async () => {
-    const inactive = (await api('POST', '/api/suppliers', admin, { nameAr: `KPROOF-مورد موقوف ${f.tag}`, nameEn: null, supplierType: 'Vendor', phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: null })).id;
+    const inactive = (await api('POST', '/api/suppliers', admin, { nameAr: `KPROOF-مورد موقوف ${f.tag}`, supplierType: 'Vendor', phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: null })).id;
     await api('PUT', `/api/suppliers/${inactive}/active`, admin, { isActive: false }, [204]);
     await create('Supplier', null, [400]);
     await create('Any', A, [400]);
@@ -81,7 +81,7 @@ export default async function ds(f) {
   });
 
   await s.proof(10, 'Storekeeper: sources of a kept warehouse 200, of another 404', async () => {
-    const other = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPR-O-${f.tag}`, nameAr: `KPROOF-مخزن آخر ${f.tag}`, nameEn: null, warehouseType: 'Main', address: null, notes: null })).id;
+    const other = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPR-O-${f.tag}`, nameAr: `KPROOF-مخزن آخر ${f.tag}`, warehouseType: 'Main', address: null, notes: null })).id;
     await api('GET', `/api/inventory/distributions/sources?warehouseId=${W}`, sk, undefined, [200]);
     await api('GET', `/api/inventory/distributions/sources?warehouseId=${other}`, sk, undefined, [404]);
   });
@@ -98,7 +98,7 @@ export default async function ds(f) {
   });
 
   await s.proof('C2', 'FIX-3: a Draft with an overridden batch moved to a warehouse without it → 409 OverrideBatchNotInWarehouse', async () => {
-    const other = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPR-C2-${f.tag}`, nameAr: `KPROOF-مخزن ثانٍ ${f.tag}`, nameEn: null, warehouseType: 'Main', address: null, notes: null })).id;
+    const other = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPR-C2-${f.tag}`, nameAr: `KPROOF-مخزن ثانٍ ${f.tag}`, warehouseType: 'Main', address: null, notes: null })).id;
     await f.receipt(other, [[ONI, 5, 5]], { supplierId: A });
     const d = await create('Any', null);
     await addLine(d, TOM, 1, BB);

@@ -44,7 +44,7 @@ export default async function ks1(f) {
   await s.proof(4, 'the kitchen request is issued from its store; from main → 400; a kitchen without a store issues from main', async () => {
     await f.toKitchen([[ONI, 5]]);
     await api('POST', '/api/inventory/kitchen-issues', admin, { warehouseId: main, kitchenId: kitchen, requestId: null }, [400]);
-    const bare = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ بلا مخزن ${f.tag}`, nameEn: null, location: null })).id;
+    const bare = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ بلا مخزن ${f.tag}`, location: null })).id;
     await api('POST', '/api/inventory/kitchen-issues', admin, { warehouseId: main, kitchenId: bare, requestId: null }, [201]);
   });
 
@@ -66,7 +66,7 @@ export default async function ks1(f) {
     ok(h.rows.some((r) => r.employeeId === f.users.cook.id && r.kitchenId === kitchen), 'the cook row is there');
   });
 
-  await s.proof(7, 'Arabic-only: create with no nameEn → 201', async () => {
+  await s.proof(7, 'Arabic-only: create with Arabic names only → 201', async () => {
     await api('POST', '/api/inventory/categories', admin, { nameAr: `KPROOF-فئة ${f.tag}`, parentCategoryId: null }, [201]);
     await api('POST', '/api/inventory/units-of-measure', admin, { nameAr: `KPROOF-وحدة ${f.tag}`, symbol: null, allowsFractions: true }, [201]);
     await api('POST', '/api/meals', km, { nameAr: `KPROOF-وجبة عربي ${f.tag}`, yieldServings: 10, shelfLifeHours: 24 }, [201]);
@@ -75,12 +75,12 @@ export default async function ks1(f) {
 
   await s.proof('C3', 'FIX-3: an open purchase order on a store locks its kitchen link (409 Warehouse.KitchenLinkLocked)', async () => {
     // Its own kitchen: a second store on the fixture kitchen would make every later release ask which store.
-    const own = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ القفل ${f.tag}`, nameEn: null, location: null })).id;
-    const second = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPR-S2-${f.tag}`, nameAr: `KPROOF-مخزن مطبخ ثانٍ ${f.tag}`, nameEn: null, warehouseType: 'Main', address: null, notes: null, kitchenId: own })).id;
+    const own = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ القفل ${f.tag}`, location: null })).id;
+    const second = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPR-S2-${f.tag}`, nameAr: `KPROOF-مخزن مطبخ ثانٍ ${f.tag}`, warehouseType: 'Main', address: null, notes: null, kitchenId: own })).id;
     const season = (await api('POST', '/api/kitchen/seasons', admin, { kitchenId: own, nameAr: `KPROOF-موسم القفل ${f.tag}`, startDate: today(), endDate: today() })).id;
     await api('POST', `/api/kitchen/seasons/${season}/activate`, admin, undefined, [204]);
     await api('POST', '/api/inventory/purchase-orders', admin, { warehouseId: second, supplierId: f.ids.vendor, notes: 'KPROOF C3' });
-    const r = await api('PUT', `/api/inventory/warehouses/${second}`, admin, { code: `KPR-S2-${f.tag}`, nameAr: `KPROOF-مخزن مطبخ ثانٍ ${f.tag}`, nameEn: null, warehouseType: 'Main', address: null, notes: null, kitchenId: null }, [409]);
+    const r = await api('PUT', `/api/inventory/warehouses/${second}`, admin, { code: `KPR-S2-${f.tag}`, nameAr: `KPROOF-مخزن مطبخ ثانٍ ${f.tag}`, warehouseType: 'Main', address: null, notes: null, kitchenId: null }, [409]);
     eq(r.title, 'Warehouse.KitchenLinkLocked', 'error code');
   });
 
