@@ -2,15 +2,11 @@ using Beneficiaries.Contracts;
 using BuildingBlocks;
 using BuildingBlocks.Allocation;
 using BuildingBlocks.Messaging;
-using BuildingBlocks.Outbox;
-using BuildingBlocks.Persistence;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Distribution;
-using Inventory.Contracts.Events;
 using Inventory.Domain;
 using Inventory.Domain.Batches;
-using Inventory.Domain.Beneficiaries;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
 using Inventory.Domain.Warehouses;
@@ -24,12 +20,7 @@ namespace Inventory.Application.Features.Distribution;
 
 internal sealed class ConfirmDistributionValidator : AbstractValidator<ConfirmDistributionCommand>
 {
-    public ConfirmDistributionValidator()
-    {
-        RuleFor(c => c.Id).NotEmpty();
-        // INV-FIX-3/M14: matches Distribution.EntitlementOverrideReason's own column length.
-        RuleFor(c => c.EntitlementOverrideReason).MaximumLength(500);
-    }
+    public ConfirmDistributionValidator() => RuleFor(c => c.Id).NotEmpty();
 }
 
 /// <summary>Inventory.Distributions.Confirm. FR-DST-004's nine gates, all re-verified fresh here
@@ -38,16 +29,14 @@ internal sealed class ConfirmDistributionValidator : AbstractValidator<ConfirmDi
 /// stock decremented, one <see cref="Domain.Stock.StockTransaction"/> per line, header moved to
 /// Confirmed.
 /// <para>
-/// <b>N9 update:</b> item 8 (proof required) and the entitlement guard's anchor mode now read the
-/// real <c>Inventory.RequireDistributionProof</c>/<c>Inventory.NeedPeriodAnchor</c> settings
-/// (<see cref="InventorySettingsReader"/>) - N7's own session had no <c>inv.Settings</c> table yet
-/// (settings were explicitly N9's own session) and used hardcoded FR-stated defaults instead; this
-/// is the session that closes that recorded gap.
+/// <b>N9 update:</b> item 8 (proof required) reads the real <c>Inventory.RequireDistributionProof</c>
+/// setting (<see cref="InventorySettingsReader"/>). BS-A1: item 9 (the need entitlement guard), the
+/// need attach, the need locks and the override path went with the Needs feature.
 /// </para>
 /// </summary>
 internal sealed class ConfirmDistributionHandler(
     InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider,
-    IBeneficiaryDirectory beneficiaryDirectory, IBeneficiaryNeedReader needReader)
+    IBeneficiaryDirectory beneficiaryDirectory)
     : ICommandHandler<ConfirmDistributionCommand>
 {
     public async Task<Result> HandleAsync(ConfirmDistributionCommand command, CancellationToken ct = default)
@@ -119,89 +108,6 @@ internal sealed class ConfirmDistributionHandler(
             return Result.Failure(DistributionErrors.ProofRequired);
         }
 
-        // INV-FIX-7/R10, split-sup-ben Phase 1/D-SPL-11: lock the distinct needs BEFORE the first
-        // tracked load of ANY need - moved up from just before the entitlement guard (B4/C3's
-        // original placement). The ownership-check loop right below this ALSO tracked-loads each
-        // need via FirstOrDefaultAsync; EF Core's identity map then returns that SAME tracked
-        // instance, unrefreshed, to every later read in this method (the reallocation loop's own
-        // need lookups included) - so locking any later than here left a window where an
-        // UpdateNeed/ChangeNeedStatus commit landing between the ownership check and the OLD lock
-        // position would have its change invisible to the entitlement guard, which evaluated stale
-        // RequiredQuantity/Status. A Postgres advisory lock, not `SELECT ... FOR UPDATE` against
-        // `inv."BeneficiaryNeeds"` directly (INV-FIX-1/B4/C3's original mechanism) - the need row
-        // moves to another module's own schema and DbContext from Phase 4 onward, and Inventory
-        // must not query another module's tables; `AdvisoryLock.AcquireXactAsync` serialises on the
-        // SAME Postgres-wide lock namespace regardless of which DbContext calls it, which is exactly
-        // what lets Beneficiaries' own need-mutation handlers (UpdateNeed, Pause, Resume, Complete,
-        // Cancel) take the identical lock from their own module and still block a concurrent
-        // confirm. Phase 1 lands this swap while the tables are still in `inv`, so the new lock is
-        // proven on its own before anything moves.
-        // RV3 (INV-F4): a line added without a NeedId used to skip the entitlement guard and the override
-        // permission entirely. A line whose product has an Active need of this beneficiary covering the
-        // distribution date is attached to it now, so the guard (and the locks/ownership checks below) apply.
-        // Two such needs would be an FR-NED-006 overlap (refused at create since INV-F9's lock) - refused
-        // here rather than guessed. A product with no Active covering need stays an ad-hoc line.
-        Guid[] untaggedProducts = [.. items.Where(i => i.NeedId is null).Select(i => i.ProductId).Distinct()];
-        if (untaggedProducts.Length > 0)
-        {
-            IReadOnlyList<NeedSnapshot> activeNeeds = await needReader.GetActiveForBeneficiaryAsync(distribution.BeneficiaryId, untaggedProducts, ct);
-            foreach (Domain.Distribution.DistributionItem item in items.Where(i => i.NeedId is null))
-            {
-                NeedSnapshot[] covering = [.. activeNeeds.Where(n => n.ProductId == item.ProductId
-                    && n.StartDate <= distribution.DistributionDate
-                    && (n.EndDate is null || n.EndDate >= distribution.DistributionDate))];
-                if (covering.Length > 1)
-                {
-                    return Result.Failure(DistributionErrors.NeedAmbiguous);
-                }
-
-                if (covering.Length == 1)
-                {
-                    item.AttachNeed(covering[0].Id);
-                }
-            }
-        }
-
-        Guid[] distinctNeedIds = [.. items.Where(i => i.NeedId is not null).Select(i => i.NeedId!.Value).Distinct()];
-        long[] needLockKeys = [.. distinctNeedIds.Select(BeneficiaryNeedLock.KeyFor)];
-        if (needLockKeys.Length > 0)
-        {
-            await AdvisoryLock.AcquireXactAsync(db, needLockKeys, ct);
-        }
-
-        // split-sup-ben Phase 4: BeneficiaryNeed now lives in its own module/schema. One batch
-        // read through IBeneficiaryNeedReader, right after the lock (not before - C5's own "read
-        // after lock" requirement) and reused below by both the ownership-check loop and the
-        // entitlement guard - IBeneficiaryNeedReader is AsNoTracking, so unlike the old
-        // db.BeneficiaryNeeds identity-map reasoning (R10's own comment above), there is no
-        // caching to reason about: nothing can change any of these needs while this transaction
-        // holds their locks, so one fresh read serves both loops identically to two independent
-        // ones would.
-        var needsById = (await needReader.GetAsync(distinctNeedIds, ct)).ToDictionary(n => n.Id);
-
-        // INV-FIX-1/H9/C11: re-check need ownership BEFORE re-allocating or re-verifying stock -
-        // UpdateDistributionHeader can change BeneficiaryId after lines (and their NeedId) were
-        // added, which previously went completely unchecked at confirm. Every item carrying a
-        // NeedId, overridden or not, is covered (the override permission bypasses FEFO, never
-        // need ownership).
-        foreach (IGrouping<Guid, Domain.Distribution.DistributionItem> needGroup in items.Where(i => i.NeedId is not null).GroupBy(i => i.NeedId!.Value))
-        {
-            if (!needsById.TryGetValue(needGroup.Key, out NeedSnapshot? need))
-            {
-                return Result.Failure(DistributionErrors.NeedNotFound);
-            }
-
-            if (need.BeneficiaryId != distribution.BeneficiaryId)
-            {
-                return Result.Failure(DistributionErrors.NeedBeneficiaryMismatch);
-            }
-
-            if (needGroup.Any(i => i.ProductId != need.ProductId))
-            {
-                return Result.Failure(DistributionErrors.NeedProductMismatch);
-            }
-        }
-
         // INV-FIX-7/R2, extracted by DS-A into DistributionReallocator (shared with the header-change
         // path): FEFO re-run against CURRENT stock per product, now through the distribution's source
         // (A10) - an overridden line from another source, or too little from the source, fails here.
@@ -213,8 +119,7 @@ internal sealed class ConfirmDistributionHandler(
 
         // #4/#5: sufficient stock and no expired batch, re-verified fresh, aggregated per
         // (ProductId, BatchId) rather than per line (INV-FIX-7/R2) - more than one line can now
-        // draw from the same batch (an overridden line alongside a reallocated one, or two needs
-        // whose FEFO split shared a batch), and checking each line against available stock in
+        // draw from the same batch (an overridden line alongside a reallocated one), and checking each line against available stock in
         // isolation could let two lines that individually fit but together exceed it pass
         // silently.
         foreach (IGrouping<(Guid ProductId, Guid BatchId), Domain.Distribution.DistributionItem> batchGroup in
@@ -243,96 +148,6 @@ internal sealed class ConfirmDistributionHandler(
             }
         }
 
-        // #9 Entitlement guard, aggregated per Need across this distribution's own lines.
-        NeedPeriodAnchor anchorMode = await InventorySettingsReader.GetEnumAsync(db, SettingKeys.NeedPeriodAnchor, NeedPeriodAnchor.Calendar, ct);
-        bool overrideExercised = false;
-
-        // INV-FIX-3/B6/D3: one DistributionEntitlementOverridden event per (Product, Need) group
-        // whose guard was actually bypassed - a multi-need distribution can override some groups
-        // and not others, so this is populated inside the loop below, never assumed from
-        // overrideExercised alone.
-        List<DistributionEntitlementOverridden> overriddenEvents = [];
-
-        // INV-FIX-7/R10: the lock itself now runs much earlier - see the comment at this method's
-        // own first need read, right after the proof-of-receipt check. split-sup-ben Phase 4:
-        // reuses the SAME needsById batch the ownership-check loop above already read (see that
-        // loop's own comment for why a second, independent read is not needed for freshness).
-        foreach (IGrouping<Guid, Domain.Distribution.DistributionItem> group in items.Where(i => i.NeedId is not null).GroupBy(i => i.NeedId!.Value))
-        {
-            if (!needsById.TryGetValue(group.Key, out NeedSnapshot? need))
-            {
-                return Result.Failure(DistributionErrors.NeedNotFound);
-            }
-
-            // NeedSnapshot carries Frequency/Status as strings (the contract's own shape - see
-            // IBeneficiaryNeedReader's doc comment) - parsed back into Inventory's own internal
-            // NeedFrequency/NeedStatus enum copies (unchanged, still used solely by
-            // NeedDueEvaluator's own signature, D-SPL-10). A parse failure means the contract has
-            // drifted from what Beneficiaries actually stores - not a user error.
-            if (!EnumInput.TryParseDefined(need.Frequency, out NeedFrequency frequency))
-            {
-                throw new InvalidOperationException($"NeedSnapshot.Frequency '{need.Frequency}' is not a valid NeedFrequency - contract drift.");
-            }
-
-            if (!EnumInput.TryParseDefined(need.Status, out NeedStatus status))
-            {
-                throw new InvalidOperationException($"NeedSnapshot.Status '{need.Status}' is not a valid NeedStatus - contract drift.");
-            }
-
-            // RV3 (INV-F4): the history also counts confirmed lines of this beneficiary and product that were
-            // never tagged (before RV3 a line without a NeedId skipped the guard) within the need's dates -
-            // so an ad-hoc distribution can't free up entitlement it already consumed.
-            Guid needId = need.Id;
-            Guid needProductId = need.ProductId;
-            Guid needBeneficiaryId = need.BeneficiaryId;
-            DateOnly needStart = need.StartDate;
-            DateOnly needEnd = need.EndDate ?? DateOnly.MaxValue;
-            List<ConfirmedDistributionRecord> history = await db.DistributionItems
-                .Where(i => i.NeedId == needId || i.NeedId == null && i.ProductId == needProductId)
-                .Join(db.Distributions.Where(d => d.Status == DistributionStatus.Confirmed), i => i.DistributionId, d => d.Id,
-                    (i, d) => new { i.NeedId, d.BeneficiaryId, d.DistributionDate, i.Quantity })
-                .Where(x => x.NeedId == needId
-                    || x.BeneficiaryId == needBeneficiaryId && x.DistributionDate >= needStart && x.DistributionDate <= needEnd)
-                .Select(x => new ConfirmedDistributionRecord(x.DistributionDate, x.Quantity))
-                .ToListAsync(ct);
-
-            NeedDueResult? due = NeedDueEvaluator.Evaluate(
-                frequency, need.StartDate, need.EndDate, need.RequiredQuantity, status,
-                anchorMode, distribution.DistributionDate, history);
-
-            decimal remaining = due?.Remaining ?? 0;
-            decimal requested = group.Sum(i => i.Quantity);
-
-            if (requested > remaining)
-            {
-                // INV-FIX-3/M14: three distinct failure shapes, not one collapsed
-                // EntitlementExceeded - a caller who supplied a reason clearly tried to override
-                // and is told SPECIFICALLY that they lack the permission, never just "exceeded";
-                // a caller who holds the permission but forgot the reason is told to supply one;
-                // only a caller with neither a reason nor an override intention sees the plain
-                // "exceeded, N remaining" rejection.
-                bool reasonGiven = !string.IsNullOrWhiteSpace(command.EntitlementOverrideReason);
-                bool hasOverridePermission = currentUser.HasPermission(InventoryPermissions.Distributions.OverrideEntitlement);
-
-                if (!hasOverridePermission)
-                {
-                    return Result.Failure(reasonGiven
-                        ? DistributionErrors.OverrideEntitlementNotPermitted
-                        : DistributionErrors.EntitlementExceeded(remaining));
-                }
-
-                if (!reasonGiven)
-                {
-                    return Result.Failure(DistributionErrors.OverrideReasonRequired);
-                }
-
-                overrideExercised = true;
-                overriddenEvents.Add(new DistributionEntitlementOverridden(
-                    Guid.CreateVersion7(), timeProvider.GetUtcNow(), distribution.Id, distribution.BeneficiaryId, need.Id,
-                    requested, remaining, Guid.Parse(currentUser.UserId!)));
-            }
-        }
-
         var employeeId = Guid.Parse(currentUser.UserId!);
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
 
@@ -349,13 +164,7 @@ internal sealed class ConfirmDistributionHandler(
                 now, nameof(Domain.Distribution.Distribution), distribution.Id, employeeId);
         }
 
-        distribution.Confirm(overrideExercised ? command.EntitlementOverrideReason : null);
-
-        // INV-FIX-3/B6/D3: same transaction as the confirm itself.
-        foreach (DistributionEntitlementOverridden overridden in overriddenEvents)
-        {
-            db.Outbox().Enqueue(overridden);
-        }
+        distribution.Confirm();
 
         await db.SaveChangesAsync(ct);
         return Result.Success();

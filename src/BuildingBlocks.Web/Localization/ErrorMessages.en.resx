@@ -115,30 +115,6 @@
   <data name="Beneficiary.Inactive" xml:space="preserve">
     <value>This beneficiary is inactive; new distributions are not permitted.</value>
   </data>
-  <data name="Need.NotFound" xml:space="preserve">
-    <value>Need was not found.</value>
-  </data>
-  <data name="Need.BeneficiaryNotFound" xml:space="preserve">
-    <value>Beneficiary was not found.</value>
-  </data>
-  <data name="Need.ProductNotFound" xml:space="preserve">
-    <value>Product was not found.</value>
-  </data>
-  <data name="Need.InvalidDateRange" xml:space="preserve">
-    <value>End date must be on or after start date.</value>
-  </data>
-  <data name="Need.Overlap" xml:space="preserve">
-    <value>An active need already exists for this beneficiary and product with an overlapping date range.</value>
-  </data>
-  <data name="Need.NotActive" xml:space="preserve">
-    <value>This need is not active.</value>
-  </data>
-  <data name="Need.NotPaused" xml:space="preserve">
-    <value>This need is not paused.</value>
-  </data>
-  <data name="Need.AlreadyTerminal" xml:space="preserve">
-    <value>This need is already Completed or Cancelled.</value>
-  </data>
   <data name="SocialStatus.NotFound" xml:space="preserve">
     <value>Social status was not found.</value>
   </data>
@@ -211,15 +187,6 @@
   <data name="Distribution.WarehouseInactive" xml:space="preserve">
     <value>This warehouse is inactive.</value>
   </data>
-  <data name="Distribution.NeedNotFound" xml:space="preserve">
-    <value>Need was not found.</value>
-  </data>
-  <data name="Distribution.NeedBeneficiaryMismatch" xml:space="preserve">
-    <value>This need does not belong to the distribution's beneficiary.</value>
-  </data>
-  <data name="Distribution.NeedProductMismatch" xml:space="preserve">
-    <value>This need is for a different product.</value>
-  </data>
   <data name="Distribution.InsufficientStock" xml:space="preserve">
     <value>Insufficient stock is available in this warehouse.</value>
   </data>
@@ -234,12 +201,6 @@
   </data>
   <data name="Distribution.ProofRequired" xml:space="preserve">
     <value>Proof of receipt is required before this distribution can be confirmed.</value>
-  </data>
-  <data name="Distribution.OverrideEntitlementNotPermitted" xml:space="preserve">
-    <value>You do not hold permission to override the entitlement guard.</value>
-  </data>
-  <data name="Distribution.OverrideReasonRequired" xml:space="preserve">
-    <value>A reason is required to override the entitlement guard.</value>
   </data>
   <data name="Distribution.OverrideAllocationNotPermitted" xml:space="preserve">
     <value>You do not hold permission to override batch allocation.</value>
@@ -1087,9 +1048,6 @@
   <data name="Distribution.HasReturns" xml:space="preserve">
     <value>Goods were returned against this distribution; it can no longer be cancelled.</value>
   </data>
-  <data name="Distribution.NeedAmbiguous" xml:space="preserve">
-    <value>More than one active need covers this product on this date; pick the need on the line.</value>
-  </data>
   <data name="Return.SourceNotConfirmed" xml:space="preserve">
     <value>The source distribution is not confirmed (it was cancelled); nothing can be returned against it.</value>
   </data>
@@ -1314,9 +1272,6 @@
   </data>
   <data name="Adjustment.StockChangedSinceCount" xml:space="preserve">
     <value>Stock for product {0} has changed since this line's count was taken - re-count and resubmit.</value>
-  </data>
-  <data name="Distribution.EntitlementExceeded" xml:space="preserve">
-    <value>This line exceeds the need's remaining entitlement for the current period ({0} remaining).</value>
   </data>
   <data name="Distribution.InsufficientStockForReallocation" xml:space="preserve">
     <value>Re-allocating product {0} at confirmation came up {1} short of what this distribution's lines request.</value>

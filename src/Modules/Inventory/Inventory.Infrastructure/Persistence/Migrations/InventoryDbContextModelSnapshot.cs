@@ -379,10 +379,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
-                    b.Property<string>("EntitlementOverrideReason")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
@@ -451,9 +447,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsBatchOverridden")
                         .HasColumnType("boolean");
 
-                    b.Property<Guid?>("NeedId")
-                        .HasColumnType("uuid");
-
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uuid");
 
@@ -475,8 +468,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.HasIndex("BatchId");
 
                     b.HasIndex("DistributionId");
-
-                    b.HasIndex("NeedId");
 
                     b.HasIndex("ProductId");
 

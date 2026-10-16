@@ -22,12 +22,12 @@ export default async function rv3(f) {
     return { id, nameAr, unitId };
   };
   const warehouse = async (label) => (await api('POST', '/api/inventory/warehouses', admin, { code: `RV3-${label}-${f.tag}`.slice(0, 30), nameAr: `KPROOF-RV3 مخزن ${label} ${f.tag}`, nameEn: null, warehouseType: 'Main', address: null, notes: 'KPROOF RV3' })).id;
-  const distribute = async (productId, quantity, { confirm = true, token = admin, needId = null } = {}) => {
+  const distribute = async (productId, quantity, { confirm = true, token = admin } = {}) => {
     const d = (await api('POST', '/api/inventory/distributions', admin, { beneficiaryId: beneficiary, warehouseId: main, distributionDate: today(), notes: 'KPROOF RV3', source: 'Any', supplierId: null })).id;
-    await api('POST', `/api/inventory/distributions/${d}/items`, admin, { productId, quantity, needId, overrideBatchId: null });
+    await api('POST', `/api/inventory/distributions/${d}/items`, admin, { productId, quantity, overrideBatchId: null });
     // The dev DB may require a proof of receipt (Inventory.RequireDistributionProof) - attach one, as ds.mjs does.
     if (sql1(`select "Value" from inv."Settings" where "Key"='Inventory.RequireDistributionProof'`).toLowerCase() === 'true') await f.distributionProof(d);
-    if (confirm) await api('PUT', `/api/inventory/distributions/${d}/confirm`, token, { entitlementOverrideReason: null }, [204]);
+    if (confirm) await api('PUT', `/api/inventory/distributions/${d}/confirm`, token, undefined, [204]);
     return d;
   };
   const beneficiaryReturn = async (sourceDistributionId) => (await api('POST', '/api/inventory/returns', admin, {
@@ -78,20 +78,7 @@ export default async function rv3(f) {
     eq(sql1(`select "UnitOfMeasureId" from inv."Products" where "Id"='${fresh.id}'`), otherUnit, 'unit changed for a product with no stock');
   });
 
-  await s.proof(4, 'INV-F4 a line without NeedId on a need-tracked product is guarded (409); within the need it confirms and is attached', async () => {
-    const p = await product('F4');
-    await f.receipt(main, [[p.id, 20, 5]]);
-    const need = (await api('POST', '/api/needs', admin, { beneficiaryId: beneficiary, productId: p.id, requiredQuantity: 5, frequency: 'Monthly', startDate: today(), endDate: null, notes: 'KPROOF RV3' })).id;
-    const sk = await userToken(admin, f.users.sk); // keeps main; holds Distributions.Confirm but not OverrideEntitlement
-    const over = await distribute(p.id, 8, { confirm: false });
-    const r = await attempt('PUT', `/api/inventory/distributions/${over}/confirm`, sk, { entitlementOverrideReason: null });
-    eq(r.status, 409, 'over-entitlement without NeedId');
-    eq(r.code, 'Distribution.EntitlementExceeded', 'code');
-    eq(stockOf(p.id, main), 20, 'no stock moved');
-    await api('PUT', `/api/inventory/distributions/${over}/cancel`, admin, { reason: 'RV3 discard draft' }, [204]);
-    const within = await distribute(p.id, 4, { token: sk });
-    eq(sql1(`select "NeedId" from inv."DistributionItems" where "DistributionId"='${within}'`), need, 'the line was attached to the need');
-  });
+  // Proof 4 retired in BS-A1: the Needs feature (and its entitlement guard) was removed.
 
   await s.proof(5, 'INV-F5 2.5 pieces on a transfer, return, adjustment or PO line gets 400; whole quantities pass', async () => {
     const pieceUnit = (await api('POST', '/api/inventory/units-of-measure', admin, { nameAr: `KPROOF-RV3 قطعة ${f.tag}`, nameEn: null, symbol: null, allowsFractions: false }, [201])).id;
@@ -150,14 +137,7 @@ export default async function rv3(f) {
     eq(sql1(`select "KitchenId" from inv."Warehouses" where "Id"='${w}'`), k2, 'linked after the discard');
   });
 
-  await s.proof(8, 'INV-F9 two concurrent need creates for the same beneficiary and product: one 201, one 409 Need.Overlap', async () => {
-    const p = await product('F9');
-    const body = { beneficiaryId: beneficiary, productId: p.id, requiredQuantity: 3, frequency: 'Monthly', startDate: today(), endDate: null, notes: 'KPROOF RV3 race' };
-    const [a, b] = await Promise.all([attempt('POST', '/api/needs', admin, body), attempt('POST', '/api/needs', admin, body)]);
-    eq([a.status, b.status].sort().join(','), '201,409', 'statuses');
-    eq([a, b].find((x) => x.status === 409).code, 'Need.Overlap', 'code');
-    eq(sql1(`select count(*) from ben."BeneficiaryNeeds" where "BeneficiaryId"='${beneficiary}' and "ProductId"='${p.id}' and "Status"=1`), 1, 'one Active need');
-  });
+  // Proof 8 retired in BS-A1: the Needs feature (and its entitlement guard) was removed.
 
   await s.proof(9, 'INV-F11 setting an unlinked (inactive) link preferred gets 409 and keeps the real preferred supplier', async () => {
     const p = await product('F11');

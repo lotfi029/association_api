@@ -43,12 +43,6 @@ public sealed record DistributionReportRow(Guid DistributionId, string Distribut
 public sealed record DistributionReportListPage(IReadOnlyList<DistributionReportRow> Items, int TotalCount);
 public sealed record GetDistributionReportQuery(DateOnly? FromDate, DateOnly? ToDate, Guid? WarehouseId, Guid? SupplierId, Guid? ProductId, Guid? BeneficiaryId, int Page, int PageSize, bool Export = false) : IQuery<DistributionReportListPage>;
 
-// No warehouseId/supplierId - a Need carries neither (BeneficiaryNeed has no WarehouseId column
-// at all, N1's own shape), so this report's subject has no filter to apply.
-public sealed record NeedsFulfilmentRow(Guid NeedId, Guid BeneficiaryId, Guid ProductId, DateOnly PeriodStart, DateOnly? PeriodEnd, decimal Entitlement, decimal Issued, decimal Shortfall);
-public sealed record NeedsFulfilmentListPage(IReadOnlyList<NeedsFulfilmentRow> Items, int TotalCount);
-public sealed record GetNeedsFulfilmentReportQuery(DateOnly? EvaluatedAt, Guid? CaseTypeId, Guid? ProductId, int Page, int PageSize, bool Export = false) : IQuery<NeedsFulfilmentListPage>;
-
 public sealed record BeneficiaryAssistanceRow(Guid DistributionId, string DistributionNumber, DateOnly DistributionDate, Guid WarehouseId, Guid ProductId, decimal Quantity);
 public sealed record BeneficiaryAssistanceListPage(IReadOnlyList<BeneficiaryAssistanceRow> Items, int TotalCount);
 public sealed record GetBeneficiaryAssistanceReportQuery(Guid BeneficiaryId, Guid? WarehouseId, Guid? SupplierId, DateOnly? FromDate, DateOnly? ToDate, int Page, int PageSize, bool Export = false) : IQuery<BeneficiaryAssistanceListPage>;
@@ -91,14 +85,11 @@ public sealed record SupplierCatalogueListPage(IReadOnlyList<SupplierCatalogueRo
 public sealed record GetSupplierCatalogueReportQuery(Guid? SupplierId, string? SupplierType, Guid? CategoryId, Guid? ProductId, int Page, int PageSize, bool Export = false) : IQuery<SupplierCatalogueListPage>;
 
 /// <summary>FR-DSH-001. Scope-respecting: every count/value is narrowed to the caller's own
-/// warehouse scope, matching every list endpoint elsewhere - EXCEPT <c>NeedsDueThisPeriod</c>,
-/// which is org-wide by decision (INV-FIX-7/R15: this doc comment previously said "every" with no
-/// exception). A <c>BeneficiaryNeed</c> has no <c>WarehouseId</c> of its own, so its history spans
-/// every warehouse that ever served the beneficiary - see
-/// <c>GetInventoryDashboardHandler</c>'s own doc comment.</summary>
+/// warehouse scope, matching every list endpoint elsewhere (BS-A1: <c>NeedsDueThisPeriod</c>, the one
+/// org-wide exception, went with the Needs feature).</summary>
 public sealed record InventoryDashboard(
     decimal TotalStockValue, int ProductsBelowMinimum, int BatchesExpiringSoon, int DistributionsThisMonth,
-    int BeneficiariesServedThisMonth, int NeedsDueThisPeriod);
+    int BeneficiariesServedThisMonth);
 
 /// <summary>KS-A1 (S3): <paramref name="Kind"/> - Main (default), Kitchen or All.</summary>
 public sealed record GetInventoryDashboardQuery(string? Kind = null) : IQuery<InventoryDashboard>;

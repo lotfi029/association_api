@@ -17,7 +17,6 @@ internal sealed class DistributionConfiguration : IEntityTypeConfiguration<Distr
         builder.HasIndex(d => d.DistributionNumber).IsUnique();
 
         builder.Property(d => d.Status).HasConversion<byte>();
-        builder.Property(d => d.EntitlementOverrideReason).HasMaxLength(500);
         builder.Property(d => d.CancelReason).HasMaxLength(500);
         builder.Property(d => d.Notes).HasMaxLength(500);
 

@@ -13,7 +13,6 @@ internal static class InventorySettingsSeeder
     {
         (string Key, string Value, string Description)[] defaults =
         [
-            (SettingKeys.NeedPeriodAnchor, "Calendar", "How a recurring Need's period is anchored: Calendar or Rolling (FR-NED-004)."),
             (SettingKeys.ExpiryWarningDays, "30", "Days ahead of expiry a batch is flagged by the expiry alert job (FR-BAT-005)."),
             (SettingKeys.RequireDistributionProof, "false", "Whether proof of receipt is mandatory before confirming a distribution (FR-DST-005)."),
             (SettingKeys.AdjustmentApprovalThreshold, "0", "Absolute value above which a second confirmer is required for an adjustment; 0 = off (FR-ADJ-003)."),

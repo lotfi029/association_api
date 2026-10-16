@@ -14030,10 +14030,12 @@ does not trigger.
   - The interceptor serializes properties dynamically, so new rows simply stop carrying the keys.
 - **Permission labels.** `PermissionDefinition.LabelEn` (`PermissionDefinition.cs:16,28`;
   `PermissionCatalogEntry.LabelEn`, `PermissionContracts.cs:11`).
-  - It is a permission label, not a name column. No module sets it (0 `LabelEn:` arguments), so the catalog always
-    returns `null`.
-  - **Proposed for A1b:** remove the property from `PermissionDefinition` and the catalog DTO. It is never populated and
-    would trip the NameEn guard's spirit. Recorded as an R8 removal; the web drops `labelEn` from its catalog model.
+  - It is a permission label, not a name column. **Correction (BS-A1):** the claim "no module sets it" was wrong - the
+    grep looked for named `LabelEn:` arguments only. Every permission source passes it positionally through its `Def(...)`
+    helper (e.g. `"عرض المستفيدين", "View beneficiaries"`), so the catalog does return English labels today.
+  - **Proposed for A1b (approved, decision #5 + plan-mode answer):** remove the property from `PermissionDefinition`, the
+    six `Def(...)` helpers' English argument and the catalog DTO - an R8 code removal (no column). The web drops `labelEn`
+    from its catalog model.
 - **Comments only:** `HrDiscoverySources.cs:15`, `GetSupplierLookup.cs:31`, `InventoryDiscoverySources.cs:38` ("Arabic
   and English names"). They are updated with the code.
 
@@ -14215,3 +14217,138 @@ Each count is projected from the permission sources and `ExpectedCount` values. 
    `Sponsorship.PaymentInFuture` (R5).
 
 **STOP — awaiting owner approval before BS-A1.**
+
+## BS-A1 — remove Needs (cloud, ben-sponsor-changes)
+
+**Precedence:** BS-API-PLAN-REVIEW (R1–R12) → BS-A0-DECISIONS → BS-API-PLAN-V2-REVIEW → the session plan → BEN-SPONSOR-CHANGES-PLAN.
+
+### Environment (cloud)
+- Set up with `scripts/cloud-setup.sh`, `cloud-seed-users.sh` and `cloud-kproof-data.sh`.
+- **The container secret `AMS_TEST_PASSWORD` has no digit**, while the seeded password policy requires one (the seed failed
+  with `400 Auth.PasswordRequiresDigit`). For this session only, the shells append one digit in memory. Nothing is
+  written to a file or the repo.
+- `pg_dump` 16 on the host refuses the 17.11 server, so the dumps are taken inside the server container
+  (`docker exec ams-modular-postgres pg_dump`).
+
+### Baseline (master `eb767d1`, before any BS change)
+`node scripts/kproof/proofs/run.mjs` on dev passed: **402 / 402**, 39 runners, 0 failed (1813 s).
+
+### Beneficiary data snapshot (the owner rule, before the first BS migration)
+- `pg_dump -Fc ams_modular` → `scratchpad/ams_modular_pre_bs.dump` (1,216,750 bytes, 121 table-data entries).
+- `bs_snap."Beneficiaries"`, `bs_snap."CaseTypes"` and `bs_snap."SocialStatuses"` are full copies of the three `ben` tables.
+  **`bs_snap` is dev only:** never in a migration, never on a fresh or production database. It is dropped on dev after
+  the PR merges.
+- Count and md5 (`md5(string_agg(t::text,'' ORDER BY "Id"))`), before and after the A1 migrations:
+
+  | Table | Before | After A1 |
+  |---|---|---|
+  | `ben.Beneficiaries` | 4 `87ec8cb3a1f40b53d6cb3a38385855f1` | 4 `87ec8cb3a1f40b53d6cb3a38385855f1` |
+  | `ben.CaseTypes` | 1 `c4002dc9964c6e296c95f4ed2efc612e` | 1 `c4002dc9964c6e296c95f4ed2efc612e` |
+  | `ben.SocialStatuses` | 1 `4db1bcc247ce643b2c7c2ab4a13a01ce` | 1 `4db1bcc247ce643b2c7c2ab4a13a01ce` |
+
+  `diff` → identical.
+
+### What changed
+- **Beneficiaries, deleted:**
+  - domain: `BeneficiaryNeed`, `NeedFrequency`/`NeedStatus`, `NeedErrors`;
+  - handlers: `CreateNeed`, `UpdateNeed`, `ChangeNeedStatus`, `GetNeeds`, `NeedPairLock`;
+  - contracts: `NeedContracts`, `IBeneficiaryNeedReader` (+ its implementation and registration), `BeneficiaryNeedLock`;
+  - persistence: `BeneficiaryNeedConfiguration`, the `BeneficiaryNeeds` DbSet;
+  - routes: `/api/beneficiaries/{id}/needs` and `/api/needs*`;
+  - the five `Inventory.Needs.*` permissions (`ExpectedCount` 9 → 4);
+  - the now-unused `Beneficiaries.Application` → `Inventory.Contracts` project reference (only `CreateNeed` used it).
+- **Inventory, deleted:** `NeedDueEvaluator`/`NeedDueResult` and the three need enums; `SettingKeys.NeedPeriodAnchor`, its
+  seed and its validator case; `DistributionItem.NeedId`/`AttachNeed` and its index; the add-line need checks; the confirm
+  attach, need locks, ownership check and entitlement guard; `Inventory.Distributions.OverrideEntitlement`
+  (`ExpectedCount` 57 → 56); the needs-fulfilment report (query, handler, validator, route); `NeedsDueThisPeriod`; the
+  seven need/entitlement error codes (both resx files, 15 entries each with the 8 `Need.*`).
+- **Decision #2:** `Distribution.EntitlementOverrideReason` is dropped: the column, `Confirm(...)`'s parameter, the
+  `DistributionDetail` field and the confirm request/validator. `ConfirmDistributionCommand(Guid Id)`; the confirm route
+  takes no body.
+- **`DistributionReallocator`** re-runs FEFO per product and writes one line per allocation line (no need split).
+- **`DistributionEntitlementOverridden`** stays in `StockAlertEvents.cs`, unchanged in shape, `[Obsolete]`, never
+  enqueued.
+- **`InventoryRoleSeeder`:**
+  - the Storekeeper literal `"Inventory.Needs.View"` is removed;
+  - new one-time step **`Seed.NeedsCleanupV1`** deletes the six names from role claims, user claims and user permission
+    overrides, logs the counts and keeps them in the marker;
+  - the seeder became `partial` with an `ILogger` (from `HrModule.SeedAsync`).
+- **AMS0002:** Inventory handler-class pragmas **6 → 5**. `GetNeedsFulfilmentReportHandler`'s pragma went with the report.
+  Its non-handler list is unchanged.
+- **kproof:**
+  - `lib.mjs` now holds `EXPECTED_CATALOG` / `EXPECTED_ROLE_CLAIMS`, used by fin1, kx and fix5, so each BS session edits one
+    place;
+  - `cloud-verify.sh` and `cloud-fresh-check.sh` expect 198;
+  - rv3 proofs 4 and 8 are retired (comments left in place); `ds.mjs` stops sending `needId` / `entitlementOverrideReason`;
+  - new runner **`bs`** is registered in `run.mjs`.
+
+### Migrations
+- **Inventory `20261016221427_BSRemoveNeeds`:**
+  - Up: `DELETE` the `Inventory.NeedPeriodAnchor` setting row; drop `IX_DistributionItems_NeedId`,
+    `Distributions.EntitlementOverrideReason` and `DistributionItems.NeedId`.
+  - Down: the columns (nullable) and the index, empty; the setting is not re-seeded.
+- **Beneficiaries `20261016221434_BSRemoveNeeds`:** Up drops `ben.BeneficiaryNeeds`; Down recreates it empty.
+- Applied on **dev** through `cloud-setup.sh`'s idempotent scripts, and on **fresh** through `cloud-fresh-check.sh`:
+
+  ```
+  [22:43:21] fresh /health = 200
+  [22:43:22] fresh catalog count = 198
+  [22:43:22] fresh-database bring-up OK
+  ```
+
+- The boot after the migration logged:
+
+  ```
+  [22:42:19 INF] Seed.NeedsCleanupV1: removed the Needs permissions - role claims 13, user claims 0, overrides 0.
+  ```
+
+  The 13 are Admin 6, InventoryManager 6 and Storekeeper 1.
+
+### Permission counts (R3), live
+| | Catalog | Beneficiaries | Inventory | Admin | InventoryManager | Storekeeper |
+|---|---|---|---|---|---|---|
+| master | 204 | 9 | 57 | 204 | 78 | 39 |
+| **BS-A1** | **198** | **4** | **56** | **198** | **72** | **38** |
+
+### Proofs: `node scripts/kproof/proofs/run.mjs bs` (dev)
+```
+bs ben: Beneficiaries {"snap":4,"present":4,"onlyInBen":0,"onlyInSnap":0,"cols":16}
+bs ben: CaseTypes {"snap":1,"present":1,"onlyInBen":0,"onlyInSnap":0,"cols":6}
+bs ben: SocialStatuses {"snap":1,"present":1,"onlyInBen":0,"onlyInSnap":0,"cols":6}
+PASS bs ben - Beneficiary data: every bs_snap row of the 3 ben tables is still there and every kept column is unchanged (EXCEPT both ways = 0)
+bs A1.1: GET /api/needs -> 404
+bs A1.1: POST /api/needs -> 404
+bs A1.1: GET /api/needs/00000000-0000-0000-0000-000000000001 -> 404
+bs A1.1: PUT /api/needs/00000000-0000-0000-0000-000000000001/pause -> 404
+bs A1.1: GET /api/beneficiaries/01a146e1-a50c-7fef-971d-e88338113e3a/needs -> 404
+bs A1.1: GET /api/inventory/reports/needs-fulfilment -> 404
+PASS bs A1.1 - Needs routes are gone
+bs A1.2: status Confirmed, lines 7, keys id,distributionNumber,beneficiaryId,warehouseId,distributionDate,status,issuedByEmployeeId,proofFileId,cancelReason,notes,items,requiresProof,source,sourceSupplierId
+PASS bs A1.2 - A distribution with two lines of the same product confirms with no entitlement check (stock −7, both lines kept, no needId/entitlementOverrideReason in the read)
+bs A1.3: catalog 198; Beneficiaries 4
+bs A1.3: role/user claims/overrides of the removed names: 0 0 0; marker: BS-A1: removed Inventory.Needs.* and Inventory.Distributions.OverrideEntitlement - role claims 13, user claims 0, user permission overrides 0.
+PASS bs A1.3 - Catalog 198; Beneficiaries 4; no removed permission in the catalog, the role claims, the user claims or the overrides; Seed.NeedsCleanupV1 present
+bs A1.4: table/NeedId/EntitlementOverrideReason/setting = 0 0 0 0
+bs A1.4: dashboard keys totalStockValue,productsBelowMinimum,batchesExpiringSoon,distributionsThisMonth,beneficiariesServedThisMonth
+PASS bs A1.4 - Schema: ben.BeneficiaryNeeds, inv.DistributionItems.NeedId, inv.Distributions.EntitlementOverrideReason and the NeedPeriodAnchor setting are gone; the dashboard has no needsDueThisPeriod
+| bs | 5 | 5 | 0 |
+```
+
+### Checks
+- `dotnet build Ams.Modular.slnx -warnaserror`: success.
+- `bash scripts/format-check.sh`: exit 0.
+- `check-resx` across all six modules: 0 missing (Beneficiaries 7 codes, Inventory 147).
+- `check-readiness-lock`: pass.
+
+### Dev regression (after the migration)
+`node scripts/kproof/proofs/run.mjs` on dev passed: **405 / 405**, 40 runners incl. `bs`, 0 failed (1885 s).
+
+- 405 = the baseline's 402, minus rv3's 2 retired need proofs, plus `bs`'s 5.
+- fin1 1/2, kx 0 and fix5 6 assert the catalog of 198 and the new role counts through `lib.mjs`.
+
+### Deviations
+1. **`Seed.NeedsCleanupV1` also cleans user claims and overrides, not only role claims** (the brief said role claims).
+   This follows the FIX-5 `Seed.CostingCleanupV1` precedent: a stored permission name the registry no longer knows makes
+   `SetRolePermissions` reject the role. The live counts were role claims 13, user claims 0, overrides 0.
+2. **A1.2's proof has no "before" catalog quote in this run,** because the API was rebuilt before the proof. The 204 is
+   the baseline's own proof (fin1 1 / kx 0 / fix5 6, all PASS on master).

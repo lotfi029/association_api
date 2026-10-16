@@ -24,7 +24,7 @@ export default async function ds(f) {
   const create = async (source, supplierId, expected = [201], warehouseId = W) =>
     (await api('POST', '/api/inventory/distributions', admin, { beneficiaryId: BEN, warehouseId, distributionDate: today(), notes: 'KPROOF DS', source, supplierId }, expected))?.id;
   const addLine = (d, productId, quantity, overrideBatchId = null, expected = [200, 201]) =>
-    api('POST', `/api/inventory/distributions/${d}/items`, admin, { productId, quantity, needId: null, overrideBatchId }, expected);
+    api('POST', `/api/inventory/distributions/${d}/items`, admin, { productId, quantity, overrideBatchId }, expected);
   const lineBatches = (d) => sql(`select b."BatchNumber" from inv."DistributionItems" i join inv."ProductBatches" b on b."Id"=i."BatchId" where i."DistributionId"='${d}' order by 1`);
 
   await s.proof(1, 'sources: A, B and the association, with quantities', async () => {
@@ -38,7 +38,7 @@ export default async function ds(f) {
     eq(lineBatches(d), batchB, 'line batch');
     const aBefore = sql1(`select "Quantity" from inv."Stock" where "BatchId"='${BA}' and "WarehouseId"='${W}'`);
     if (sql1(`select "Value" from inv."Settings" where "Key"='Inventory.RequireDistributionProof'`).toLowerCase() === 'true') await f.distributionProof(d);
-    await api('PUT', `/api/inventory/distributions/${d}/confirm`, admin, { entitlementOverrideReason: null }, [204]);
+    await api('PUT', `/api/inventory/distributions/${d}/confirm`, admin, undefined, [204]);
     eq(sql1(`select "Quantity" from inv."Stock" where "BatchId"='${BA}' and "WarehouseId"='${W}'`), aBefore, 'A unchanged');
   });
 
@@ -118,8 +118,8 @@ export default async function ds(f) {
     await addLine(d2, P, 3, PB);
     const proof = sql1(`select "Value" from inv."Settings" where "Key"='Inventory.RequireDistributionProof'`).toLowerCase() === 'true';
     if (proof) { await f.distributionProof(d2); await f.distributionProof(d1); }
-    await api('PUT', `/api/inventory/distributions/${d2}/confirm`, admin, { entitlementOverrideReason: null }, [204]);
-    const r = await api('PUT', `/api/inventory/distributions/${d1}/confirm`, admin, { entitlementOverrideReason: null }, [409]);
+    await api('PUT', `/api/inventory/distributions/${d2}/confirm`, admin, undefined, [204]);
+    const r = await api('PUT', `/api/inventory/distributions/${d1}/confirm`, admin, undefined, [409]);
     eq(r.title, 'Distribution.OverrideBatchInsufficient', 'error code');
     eq(sql1(`select "Quantity" from inv."Stock" where "BatchId"='${PB}' and "WarehouseId"='${W}'`), 2, 'batch left at 5 − 3');
   });

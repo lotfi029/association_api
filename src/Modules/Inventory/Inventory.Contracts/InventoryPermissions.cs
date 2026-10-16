@@ -80,7 +80,6 @@ public static class InventoryPermissions
         public const string Update = "Inventory.Distributions.Update";
         public const string Confirm = "Inventory.Distributions.Confirm";
         public const string Cancel = "Inventory.Distributions.Cancel";
-        public const string OverrideEntitlement = "Inventory.Distributions.OverrideEntitlement";
         public const string AttachProof = "Inventory.Distributions.AttachProof";
     }
 

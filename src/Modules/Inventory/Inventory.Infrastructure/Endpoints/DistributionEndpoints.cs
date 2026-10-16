@@ -77,7 +77,7 @@ internal sealed class DistributionEndpoints : IEndpoint
             Guid id, AddDistributionItemRequest request, ICommandHandler<AddDistributionItemCommand, IReadOnlyList<Guid>> handler, CancellationToken ct) =>
         {
             Result<IReadOnlyList<Guid>> result = await handler.HandleAsync(new AddDistributionItemCommand(
-                id, request.ProductId, request.Quantity, request.NeedId, request.OverrideBatchId), ct);
+                id, request.ProductId, request.Quantity, request.OverrideBatchId), ct);
             return result.Match(ids => Results.Ok(new { itemIds = ids }), r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Distributions.Update);
 
@@ -89,9 +89,9 @@ internal sealed class DistributionEndpoints : IEndpoint
         }).RequirePermission(InventoryPermissions.Distributions.Update);
 
         distributions.MapPut("/{id:guid}/confirm", async (
-            Guid id, ConfirmDistributionRequest? request, ICommandHandler<ConfirmDistributionCommand> handler, CancellationToken ct) =>
+            Guid id, ICommandHandler<ConfirmDistributionCommand> handler, CancellationToken ct) =>
         {
-            Result result = await handler.HandleAsync(new ConfirmDistributionCommand(id, request?.EntitlementOverrideReason), ct);
+            Result result = await handler.HandleAsync(new ConfirmDistributionCommand(id), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Distributions.Confirm);
 
@@ -127,9 +127,7 @@ internal sealed class DistributionEndpoints : IEndpoint
     private sealed record UpdateDistributionHeaderRequest(
         Guid BeneficiaryId, Guid WarehouseId, DateOnly DistributionDate, string? Notes, string? Source = "Any", Guid? SupplierId = null);
 
-    private sealed record AddDistributionItemRequest(Guid ProductId, decimal Quantity, Guid? NeedId, Guid? OverrideBatchId);
-
-    private sealed record ConfirmDistributionRequest(string? EntitlementOverrideReason);
+    private sealed record AddDistributionItemRequest(Guid ProductId, decimal Quantity, Guid? OverrideBatchId);
 
     private sealed record CancelDistributionRequest(string Reason);
 }

@@ -127,30 +127,6 @@
   <data name="Beneficiary.Inactive" xml:space="preserve">
     <value>هذا المستفيد غير نشط؛ لا يُسمح بصرف جديد له.</value>
   </data>
-  <data name="Need.NotFound" xml:space="preserve">
-    <value>لم يتم العثور على الاحتياج.</value>
-  </data>
-  <data name="Need.BeneficiaryNotFound" xml:space="preserve">
-    <value>لم يتم العثور على المستفيد.</value>
-  </data>
-  <data name="Need.ProductNotFound" xml:space="preserve">
-    <value>لم يتم العثور على المنتج.</value>
-  </data>
-  <data name="Need.InvalidDateRange" xml:space="preserve">
-    <value>يجب أن يكون تاريخ الانتهاء بعد تاريخ البداية أو مساويًا له.</value>
-  </data>
-  <data name="Need.Overlap" xml:space="preserve">
-    <value>يوجد بالفعل احتياج نشط لهذا المستفيد وهذا المنتج بفترة زمنية متداخلة.</value>
-  </data>
-  <data name="Need.NotActive" xml:space="preserve">
-    <value>هذا الاحتياج غير نشط.</value>
-  </data>
-  <data name="Need.NotPaused" xml:space="preserve">
-    <value>هذا الاحتياج غير متوقف مؤقتًا.</value>
-  </data>
-  <data name="Need.AlreadyTerminal" xml:space="preserve">
-    <value>هذا الاحتياج مكتمل أو ملغى بالفعل.</value>
-  </data>
   <data name="SocialStatus.NotFound" xml:space="preserve">
     <value>لم يتم العثور على الحالة الاجتماعية.</value>
   </data>
@@ -223,15 +199,6 @@
   <data name="Distribution.WarehouseInactive" xml:space="preserve">
     <value>هذا المخزن غير نشط.</value>
   </data>
-  <data name="Distribution.NeedNotFound" xml:space="preserve">
-    <value>لم يتم العثور على الاحتياج.</value>
-  </data>
-  <data name="Distribution.NeedBeneficiaryMismatch" xml:space="preserve">
-    <value>هذا الاحتياج لا يخص مستفيد إذن الصرف.</value>
-  </data>
-  <data name="Distribution.NeedProductMismatch" xml:space="preserve">
-    <value>هذا الاحتياج خاص بمنتج مختلف.</value>
-  </data>
   <data name="Distribution.InsufficientStock" xml:space="preserve">
     <value>المخزون المتاح في هذا المخزن غير كافٍ.</value>
   </data>
@@ -246,12 +213,6 @@
   </data>
   <data name="Distribution.ProofRequired" xml:space="preserve">
     <value>إثبات الاستلام مطلوب قبل تأكيد إذن الصرف هذا.</value>
-  </data>
-  <data name="Distribution.OverrideEntitlementNotPermitted" xml:space="preserve">
-    <value>لا تملك صلاحية تجاوز ضابط الاستحقاق.</value>
-  </data>
-  <data name="Distribution.OverrideReasonRequired" xml:space="preserve">
-    <value>السبب مطلوب لتجاوز ضابط الاستحقاق.</value>
   </data>
   <data name="Distribution.OverrideAllocationNotPermitted" xml:space="preserve">
     <value>لا تملك صلاحية تجاوز تخصيص الدفعات.</value>
@@ -1099,9 +1060,6 @@
   <data name="Distribution.HasReturns" xml:space="preserve">
     <value>أُعيدت بضائع مقابل هذا الصرف؛ لم يعد من الممكن إلغاؤه.</value>
   </data>
-  <data name="Distribution.NeedAmbiguous" xml:space="preserve">
-    <value>أكثر من احتياج نشط يغطي هذا الصنف في هذا التاريخ؛ حدّد الاحتياج على البند.</value>
-  </data>
   <data name="Return.SourceNotConfirmed" xml:space="preserve">
     <value>الصرف المصدر غير معتمد (أُلغي)؛ لا يمكن الإرجاع مقابله.</value>
   </data>
@@ -1326,9 +1284,6 @@
   </data>
   <data name="Adjustment.StockChangedSinceCount" xml:space="preserve">
     <value>تغيّر رصيد الصنف {0} منذ أُخذ جرد هذا السطر - أعد الجرد ثم أعد الإرسال.</value>
-  </data>
-  <data name="Distribution.EntitlementExceeded" xml:space="preserve">
-    <value>هذا السطر يتجاوز المتبقي من استحقاق الاحتياج في الفترة الحالية (المتبقي {0}).</value>
   </data>
   <data name="Distribution.InsufficientStockForReallocation" xml:space="preserve">
     <value>عند إعادة التخصيص وقت الاعتماد نقص الصنف {0} بمقدار {1} عما تطلبه سطور هذا الصرف.</value>

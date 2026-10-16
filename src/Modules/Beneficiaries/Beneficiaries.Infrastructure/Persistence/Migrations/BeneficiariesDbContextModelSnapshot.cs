@@ -108,65 +108,6 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
                     b.ToTable("Beneficiaries", "ben");
                 });
 
-            modelBuilder.Entity("Beneficiaries.Domain.BeneficiaryNeed", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("BeneficiaryId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("CancellationReason")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateOnly?>("EndDate")
-                        .HasColumnType("date");
-
-                    b.Property<byte>("Frequency")
-                        .HasColumnType("smallint");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("boolean");
-
-                    b.Property<string>("Notes")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
-                    b.Property<Guid>("ProductId")
-                        .HasColumnType("uuid");
-
-                    b.Property<decimal>("RequiredQuantity")
-                        .HasPrecision(18, 3)
-                        .HasColumnType("numeric(18,3)");
-
-                    b.Property<DateOnly>("StartDate")
-                        .HasColumnType("date");
-
-                    b.Property<byte>("Status")
-                        .HasColumnType("smallint");
-
-                    b.Property<DateTime?>("UpdatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<uint>("xmin")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("xid")
-                        .HasColumnName("xmin");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ProductId");
-
-                    b.HasIndex("BeneficiaryId", "ProductId");
-
-                    b.ToTable("BeneficiaryNeeds", "ben");
-                });
-
             modelBuilder.Entity("Beneficiaries.Domain.CaseType", b =>
                 {
                     b.Property<Guid>("Id")
@@ -407,15 +348,6 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
                     b.HasOne("Beneficiaries.Domain.SocialStatus", null)
                         .WithMany()
                         .HasForeignKey("SocialStatusId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Beneficiaries.Domain.BeneficiaryNeed", b =>
-                {
-                    b.HasOne("Beneficiaries.Domain.Beneficiary", null)
-                        .WithMany()
-                        .HasForeignKey("BeneficiaryId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

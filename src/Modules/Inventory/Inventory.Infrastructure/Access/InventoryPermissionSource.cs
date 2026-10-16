@@ -29,7 +29,7 @@ internal sealed class InventoryPermissionSource : IPermissionSource
 {
     /// <summary>Kitchen K1: 49 (split-sup-ben's own count) + 4 (<see cref="InventoryPermissions.KitchenIssues"/>)
     /// + 2 (<see cref="InventoryPermissions.KitchenReturns"/>) = 55.</summary>
-    public int ExpectedCount => 57;
+    public int ExpectedCount => 56;
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -101,7 +101,6 @@ internal sealed class InventoryPermissionSource : IPermissionSource
         Def(InventoryPermissions.Distributions.Update, "Distributions", "Update", "تعديل إذن الصرف", "Edit distribution", impliedBy: InventoryPermissions.Distributions.View),
         Def(InventoryPermissions.Distributions.Confirm, "Distributions", "Confirm", "اعتماد إذن الصرف", "Confirm distribution", impliedBy: InventoryPermissions.Distributions.View),
         Def(InventoryPermissions.Distributions.Cancel, "Distributions", "Cancel", "إلغاء إذن الصرف المعتمد", "Cancel confirmed distribution", isDangerous: true, impliedBy: InventoryPermissions.Distributions.View),
-        Def(InventoryPermissions.Distributions.OverrideEntitlement, "Distributions", "OverrideEntitlement", "تجاوز حد الاستحقاق", "Override entitlement limit", isDangerous: true, impliedBy: InventoryPermissions.Distributions.View),
         Def(InventoryPermissions.Distributions.AttachProof, "Distributions", "AttachProof", "إرفاق إثبات الاستلام", "Attach proof of receipt", impliedBy: InventoryPermissions.Distributions.View),
     ];
 

@@ -21,17 +21,3 @@ internal static class BeneficiaryErrors
         Error.Conflict("Beneficiary.Inactive", "This beneficiary is inactive; new distributions are not permitted.");
 }
 
-internal static class NeedErrors
-{
-    public static readonly Error NotFound = Error.NotFound("Need.NotFound", "Need was not found.");
-    public static readonly Error BeneficiaryNotFound = Error.BadRequest("Need.BeneficiaryNotFound", "Beneficiary was not found.");
-    public static readonly Error ProductNotFound = Error.BadRequest("Need.ProductNotFound", "Product was not found.");
-    public static readonly Error InvalidDateRange = Error.BadRequest("Need.InvalidDateRange", "End date must be on or after start date.");
-
-    public static readonly Error Overlap = Error.Conflict(
-        "Need.Overlap", "An active need already exists for this beneficiary and product with an overlapping date range.");
-
-    public static readonly Error NotActive = Error.Conflict("Need.NotActive", "This need is not active.");
-    public static readonly Error NotPaused = Error.Conflict("Need.NotPaused", "This need is not paused.");
-    public static readonly Error AlreadyTerminal = Error.Conflict("Need.AlreadyTerminal", "This need is already Completed or Cancelled.");
-}

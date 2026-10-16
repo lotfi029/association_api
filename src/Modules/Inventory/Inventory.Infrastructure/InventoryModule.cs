@@ -32,8 +32,7 @@ internal sealed class InventoryModule : IModule
         services.AddScoped<IWarehouseContext, WarehouseContext>();
 
         // split-sup-ben Phase 3, plan §2: a read-only view of Products for another module's own
-        // write-time existence checks (Suppliers' LinkSupplierProductHandler; Beneficiaries'
-        // CreateNeedHandler from Phase 4).
+        // write-time existence checks (Suppliers' LinkSupplierProductHandler; Kitchen's readers).
         services.AddScoped<IProductDirectory, ProductDirectory>();
 
         // B1 (G1): a read-only, whole-catalogue view of warehouses for Kitchen's own reference

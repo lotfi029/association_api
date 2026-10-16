@@ -73,7 +73,7 @@ internal sealed class GetDistributionHandler(InventoryDbContext db, IWarehouseCo
 
         List<DistributionItemDetail> items = await db.DistributionItems
             .Where(i => i.DistributionId == distribution.Id)
-            .Select(i => new DistributionItemDetail(i.Id, i.ProductId, i.BatchId, i.Quantity, i.NeedId))
+            .Select(i => new DistributionItemDetail(i.Id, i.ProductId, i.BatchId, i.Quantity))
             .ToListAsync(ct);
 
         // B1.2-3: the live Inventory.RequireDistributionProof setting - GetBoolAsync's own
@@ -82,7 +82,7 @@ internal sealed class GetDistributionHandler(InventoryDbContext db, IWarehouseCo
 
         return Result.Success(new DistributionDetail(
             distribution.Id, distribution.DistributionNumber, distribution.BeneficiaryId, distribution.WarehouseId, distribution.DistributionDate,
-            distribution.Status.ToString(), distribution.IssuedByEmployeeId, distribution.ProofFileId, distribution.EntitlementOverrideReason,
+            distribution.Status.ToString(), distribution.IssuedByEmployeeId, distribution.ProofFileId,
             distribution.CancelReason, distribution.Notes, items, requiresProof, distribution.Source.ToString(), distribution.SourceSupplierId));
     }
 }

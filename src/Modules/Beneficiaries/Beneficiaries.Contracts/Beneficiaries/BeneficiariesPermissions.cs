@@ -16,13 +16,4 @@ public static class BeneficiariesPermissions
         public const string Update = "Inventory.Beneficiaries.Update";
         public const string ChangeStatus = "Inventory.Beneficiaries.ChangeStatus";
     }
-
-    public static class Needs
-    {
-        public const string View = "Inventory.Needs.View";
-        public const string Create = "Inventory.Needs.Create";
-        public const string Update = "Inventory.Needs.Update";
-        public const string ChangeStatus = "Inventory.Needs.ChangeStatus";
-        public const string Cancel = "Inventory.Needs.Cancel";
-    }
 }

@@ -2,7 +2,7 @@ using BuildingBlocks.Messaging;
 
 namespace Inventory.Contracts.Distribution;
 
-public sealed record DistributionItemDetail(Guid Id, Guid ProductId, Guid BatchId, decimal Quantity, Guid? NeedId);
+public sealed record DistributionItemDetail(Guid Id, Guid ProductId, Guid BatchId, decimal Quantity);
 
 /// <summary>DS-A (A4): <see cref="Source"/> (<c>Any</c>/<c>Supplier</c>/<c>Association</c>) and
 /// <see cref="SourceSupplierId"/> appended.</summary>
@@ -15,7 +15,7 @@ public sealed record DistributionSummary(
 /// before confirming a Draft with no proof attached.</summary>
 public sealed record DistributionDetail(
     Guid Id, string DistributionNumber, Guid BeneficiaryId, Guid WarehouseId, DateOnly DistributionDate,
-    string Status, Guid IssuedByEmployeeId, Guid? ProofFileId, string? EntitlementOverrideReason, string? CancelReason,
+    string Status, Guid IssuedByEmployeeId, Guid? ProofFileId, string? CancelReason,
     string? Notes, IReadOnlyList<DistributionItemDetail> Items, bool RequiresProof, string Source = "Any", Guid? SourceSupplierId = null);
 
 public sealed record GetDistributionsQuery(Guid? WarehouseId, Guid? SupplierId, Guid? BeneficiaryId, string? Status, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<DistributionSummary>>;
@@ -54,13 +54,12 @@ public sealed record GetDistributionAvailableStockQuery(Guid WarehouseId, string
 
 /// <summary><paramref name="OverrideBatchId"/> requires <c>Inventory.Batches.OverrideAllocation</c> -
 /// when set, FEFO is bypassed entirely and the line draws from exactly that batch.</summary>
-public sealed record AddDistributionItemCommand(Guid DistributionId, Guid ProductId, decimal Quantity, Guid? NeedId, Guid? OverrideBatchId) : ICommand<IReadOnlyList<Guid>>;
+public sealed record AddDistributionItemCommand(Guid DistributionId, Guid ProductId, decimal Quantity, Guid? OverrideBatchId) : ICommand<IReadOnlyList<Guid>>;
 
 public sealed record RemoveDistributionItemCommand(Guid Id) : ICommand;
 
-/// <summary><paramref name="EntitlementOverrideReason"/> is required only when FR-DST-007's guard
-/// would otherwise reject - supplying it when unneeded has no effect.</summary>
-public sealed record ConfirmDistributionCommand(Guid Id, string? EntitlementOverrideReason) : ICommand;
+/// <summary>BS-A1: no entitlement override any more (the Needs feature is gone).</summary>
+public sealed record ConfirmDistributionCommand(Guid Id) : ICommand;
 
 public sealed record CancelDistributionCommand(Guid Id, string Reason) : ICommand;
 
