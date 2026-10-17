@@ -15170,3 +15170,61 @@ fresh (ams_modular_bs_fresh, CLOUD, 1784 s): | **total** | **433** | **433** | *
    code is checked like any other: Finance's exemptions drop from 2 to 1 (`Loan.Overpaid`).
 2. **The A6.1 R1 call names a section** (`?section=timeline`). Without one, the route answers 400; the plan's route list
    didn't show the parameter.
+
+## BS-A7 — close-out and the web hand-off (cloud, ben-sponsor-changes)
+
+**Changes:** documentation only. CLAUDE.md gains `## BS` (the rules listed below); PROGRESS gains this hand-off. No code,
+migration or proof changed after BS-A6 `88a2768`.
+
+### CLAUDE.md `## BS`
+- **Removed or replaced:** Needs; Arabic-only data and its guard script.
+- **R12:** BR-007 has exactly two BS exceptions: the guarded beneficiary delete, and removing an attachment. The schema
+  drops were approved schema changes.
+- **Delete:** keeps the audit history and writes the `deleteSnapshot`.
+- **New rules:** the probe rule, the link-guard rule, the allocation rule, the open-ended rule (with its lock order), the
+  `totalPaidOut` definition, and the dd/MM/yyyy rule.
+- **Coupling and counts:** R1 release coupling; the counts; `bs_snap` is dev only.
+
+### The web hand-off
+
+**Permission catalog: 201** (live, admin token, `GET /api/permissions/catalog`):
+```
+catalog 201 labelEn keys 0
+{"Finance":39,"HR":27,"Identity":9,"Inventory":71,"Kitchen":53,"Settings":2}
+Inventory.Beneficiaries.Attachments.Manage «إدارة مرفقات المستفيد» dangerous=false
+Inventory.Beneficiaries.Attachments.View «عرض مرفقات المستفيد» dangerous=false
+Inventory.Beneficiaries.Delete «حذف مستفيد غير نشط» dangerous=true
+Admin|201   InventoryManager|74   Storekeeper|39      (hr.AspNetRoleClaims, psql)
+```
+- **Removed:** `Inventory.Needs.View/Create/Update/ChangeStatus/Cancel` and `Inventory.Distributions.OverrideEntitlement`.
+- **Added:** the three permissions above.
+- **Who holds them:**
+  - Attachments.View goes to every role holding `Inventory.Beneficiaries.View`;
+  - Attachments.Manage goes to every role holding `.Update`;
+  - Delete is Admin only.
+
+**The full contract diff.** Breaking changes are marked ✗; everything else is additive.
+
+| Area | Change |
+|---|---|
+| Needs (A1) | ✗ `GET/POST /api/beneficiaries/{id}/needs`, `/api/needs*` and `GET /api/inventory/reports/needs-fulfilment` **removed** (404). |
+| Distribution (A1) | ✗ `needId` removed from the add-line request and `DistributionItemDetail`. ✗ `entitlementOverrideReason` removed from `DistributionDetail` and the confirm request. Confirm takes no body. ✗ The dashboard's `needsDueThisPeriod` is removed. |
+| Inventory settings (A1) | ✗ `Inventory.NeedPeriodAnchor` removed. |
+| English names (A1b) | ✗ `nameEn` removed from departments, job titles, contract types, contribution kinds, categories, units, products, warehouses, suppliers, case types, social statuses, kitchens, meals, funds and transaction categories. ✗ `fullNameEn` removed from beneficiaries and `EmployeeListItem`. ✗ `firstNameEn`/`lastNameEn` removed from employees and the role-member and permission-picker rows. All are removed from requests too; a client that still sends them has them ignored. ✗ `labelEn` removed from the permission catalog. |
+| Beneficiary (A2) | ✗ `caseTypeId` → `caseTypes: [{id, nameAr}]`, plus `priority: {id, nameAr, rank, colorToken} \| null`. In requests: `caseTypeIds: guid[]` (1..10) and `priorityId?`. The list adds the filters `caseTypeId` and `priorityId` and `sort=priorityRank`. New `/api/beneficiary-priorities` (CRUD) and `/api/beneficiaries/lookups/priorities`. 409 `CaseType.Inactive` / `Priority.Inactive`. |
+| Attachments (A3) | New `GET/POST /api/beneficiaries/{id}/attachments`, `GET …/{attachmentId}/content`, `DELETE …/{attachmentId}` → `BeneficiaryAttachmentItem {id, title, originalName, contentType, sizeBytes, isImage, uploadedByEmployeeId, uploadedByNameAr, uploadedAtUtc}`. Limits: ≤ 50 per beneficiary (409), 10 MB (413), title ≤ 150; allowlist jpg/jpeg/png/webp/pdf/doc/docx/xls/xlsx with a content check (400). |
+| Delete (A4) | New `DELETE /api/beneficiaries/{id}` → 204. 409 `Beneficiary.Active`; 409 `Beneficiary.InUse` with `usages: [{moduleAr, kindAr, count}]`. New 409s on link paths: `Return.BeneficiaryInactive`, `Finance.BeneficiaryInactive`, `MealDistribution.BeneficiaryInactive` at line add; 404 `Finance.BeneficiaryNotFound` on a borrower. |
+| Sponsorships (A5) | `endDate: date \| null`; `isOpenEnded` appended. ✗ `overpaymentPolicy` removed from the detail and the sponsor settings (now `{ graceDays }`). ✗ Amend takes `{ amount, effectiveDate, makeOpenEnded? }` (no `endDate`). ✗ The `Finance.SponsorshipOverpaymentPolicy` setting is removed. ✗ The codes `Sponsorship.Overpaid`/`HasCredit`/`PaidBeyondEnd` are removed. ✗ The `overpaymentPolicy` label group is removed. New `GET /api/finance/sponsorships/dashboard?from&to&fundId`. A payment no longer pre-pays future periods; the rest is plain income. |
+| Dates (A6) | JSON is unchanged (ISO). Every CSV cell and server-built text line uses `dd/MM/yyyy` (`dd/MM/yyyy HH:mm` Cairo). A ProblemDetails `detail` shows a date argument as `dd/MM/yyyy`, while `args` stays ISO. |
+
+Full per-session tables: `## BS-A2` (case types), `## BS-A3` (attachments) and `## BS-A5` (sponsorships). The column list
+is in BS-A0 §4.
+
+### Full suite
+- The last code commit, BS-A6 `88a2768`, ran **433/433 on dev and fresh** (`## BS-A6`).
+- A7 changes only CLAUDE.md and PROGRESS.md, so the same build was not re-run.
+- CI on the pushed head: see the PR.
+
+### After the PR merges
+- Run `DROP SCHEMA bs_snap CASCADE` on dev.
+- Delete the scratchpad dumps (`ams_modular_pre_bs.dump`, `…_pre_a3/a5.dump`) and `beneficiaries_fullnameen_backup.csv`.

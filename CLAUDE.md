@@ -4317,3 +4317,78 @@ revisions F1-F9 (`KXF6-PLAN-REVIEW.md`). Full proofs are in PROGRESS `## KXF-6`.
   `Kitchen.Store.View`) and scope (org-wide, K0 disagreement 7), the list's shape through one mapping helper,
   `KitchenRequestItems.From`; any status except Draft (Draft and unknown → 404 `KitchenRequest.NotFound`).
 - **Proof runner `kxf6`** (`scripts/kproof/proofs/kxf6.mjs`, 4 proofs, registered in `run.mjs`).
+
+## BS (beneficiary and sponsorship changes)
+
+Run on `ben-sponsor-changes` from master @ `eb767d1`. The sources:
+- the specification, `BEN-SPONSOR-CHANGES-PLAN.md` (owner changes 1–10, defaults A1–A8), and `REMOVE-NAMEEN-PLAN.md`;
+- the revisions that take precedence, `BS-API-PLAN-REVIEW.md` (R1–R12), `BS-A0-DECISIONS.md` and `BS-API-PLAN-V2-REVIEW.md`.
+
+One commit per session (BS-A0…A7, A1b). Full proofs in PROGRESS `## BS-A0` … `## BS-A7`; runner `bs`.
+
+- **Needs are removed (change #1).**
+  - Gone: `ben.BeneficiaryNeeds`, `inv.DistributionItems.NeedId`, `inv.Distributions.EntitlementOverrideReason`, the
+    `Inventory.NeedPeriodAnchor` setting, the routes `/api/needs*` and `/api/beneficiaries/{id}/needs`, the needs-fulfilment
+    report and the entitlement guard.
+  - Permissions removed: `Inventory.Needs.*` (5) and `Inventory.Distributions.OverrideEntitlement`. The one-time step
+    `Seed.NeedsCleanupV1` deleted them from role claims, user claims and overrides (the FIX-5 rule for a removed permission).
+  - `DistributionEntitlementOverridden` stays compiled, `[Obsolete]`, never enqueued and never renamed (K0).
+  - The CLAUDE.md text above that still describes needs, entitlement, `BeneficiaryNeedLock`, `NeedPairLock` or
+    `IBeneficiaryNeedReader` is history.
+- **Data is Arabic-only (change #10).**
+  - No table has an English name column: the 18 were dropped in A1b.
+  - `PermissionDefinition.LabelEn` and `PermissionCatalogEntry.LabelEn` are gone.
+  - **A new table never gets one.** `scripts/check-nameen.sh` (run by `format-check.sh`, so by CI) fails on
+    `(Name|FullName|FirstName|LastName|Label)En` in `src/**` outside `Migrations/`.
+  - The English `Error.Description` and the `.en.resx` file are UI language, not data, and stay.
+- **R12: BR-007 has exactly two BS exceptions**:
+  1. the guarded delete of an inactive, unlinked beneficiary, together with its attachments and case-type links (A4,
+     `DELETE /api/beneficiaries/{id}`, `Inventory.Beneficiaries.Delete`, Admin only);
+  2. removing a beneficiary attachment (A3, `Inventory.Beneficiaries.Attachments.Manage`).
+
+  Dropping Needs and the English columns were owner-approved **schema** changes, not a licence to delete business rows.
+- **A delete keeps the audit history.** Earlier `shared.audit_logs` rows about the beneficiary stay. The Delete row carries
+  `old_values.deleteSnapshot` (`AuditSnapshots.AttachToDelete`, R9): the case-type and priority names, each attachment's
+  title, name and size, and the probe counts (all 0). `AuditLog.Record` stays internal.
+- **The probe rule:** a module that stores a beneficiary id registers a scoped `IBeneficiaryUsageProbe`
+  (`Beneficiaries.Contracts`) that counts every status. Delete refuses with 409 `Beneficiary.InUse` while any probe counts
+  above 0. Today there are six: sponsorships, expense payees, borrowers, distributions, returns and meal lines.
+  **A new beneficiary link column without a probe makes delete unsafe.**
+- **The link-guard rule:** every path that WRITES a new beneficiary link calls `BeneficiaryLinkGuard.CheckAsync`, which
+  takes the shared advisory lock `BeneficiaryLinkLock`, then reads → Ok / NotFound / Inactive. Delete takes the same key
+  exclusively. An unchanged link on an edit is not re-checked. The key is taken after any row lock the path already holds;
+  nothing waits on the key while holding a lock the delete needs.
+- **Case types and priority (A2):**
+  - `ben.BeneficiaryCaseTypes` (1..10 per beneficiary) replaced `CaseTypeId`;
+  - `BeneficiarySummary` carries `caseTypes[]` and `priority`;
+  - `ben.BeneficiaryPriorities` is managed like case types (`Settings.View`/`Update`), deactivated and never deleted;
+  - existing beneficiaries have no priority (null, never guessed).
+- **The sponsorship allocation rule (change #6):** a payment pays only Open installments whose period has started by **the
+  payment document's date**, oldest due first, then `SeqNo`. The rest stays plain income: no credit row, no flag.
+  - A payment dated after today is 400 `Finance.FutureDate`.
+  - Old credit rows are history: `Unallocate` still reverses them, and no new code creates one.
+- **Open-ended sponsorships (change #4):**
+  - `EndDate` null, with `IsOpenEnded` a stored generated column.
+  - `SponsorshipScheduleExtender` is the **one place** that grows a schedule to `PeriodStart ≤ today + 12 months`. It is
+    called by Activate, Resume, Amend and `SponsorshipScheduleJob`.
+  - The job's lock order is the payment approval's: sponsorship row → installments by Id, with no document or account lock.
+  - An open-ended sponsorship never auto-completes; Amend can make one open-ended (R4), never the reverse.
+  - Its totals count started periods only.
+- **`totalPaidOut` (dashboard):** approved expenses whose payee is a beneficiary with ≥ 1 non-Draft sponsorship (any fund,
+  any category), minus their approved reversals, each by its document date. `totalCollected` is approved sponsorship
+  incomes minus their approved reversals.
+- **Dates in server text are `dd/MM/yyyy`; instants are `dd/MM/yyyy HH:mm`, Cairo local time (change #9, R11).**
+  - This covers CSV cells (`CsvFormat`), server-built text lines and an ISO-date argument in a ProblemDetails `detail`.
+  - `args`, every JSON field, export file names (`yyyyMMdd`), markers and stored settings stay ISO.
+  - A new server-built date string uses `CsvFormat.Date`.
+  - The CSV-1 / API-POLISH notes above that say `yyyy-MM-dd` are history.
+- **R1, release coupling:**
+  - This API release removes routes and fields the current web reads.
+  - It merges and deploys together with web BS-W1…W5, and BS-W0b merges no later than it.
+  - Take a production `pg_dump` before deploying: it drops Needs, the English columns, `CaseTypeId` (copied first) and
+    `OverpaymentPolicy`.
+  - The web hand-off (catalog, full contract diff) is in PROGRESS `## BS-A7`.
+- **Counts:** catalog **201**; Beneficiaries 7, Inventory 56; Admin 201, InventoryManager 74, Storekeeper 39 (`lib.mjs`
+  `EXPECTED_CATALOG`/`EXPECTED_ROLE_CLAIMS`, `cloud-verify.sh`, `cloud-fresh-check.sh`).
+- **`bs_snap` is dev only:** the copy of the three `ben` tables taken before the first BS migration. It is never in a
+  migration and never on fresh or production; drop it on dev after the PR merges (`DROP SCHEMA bs_snap CASCADE`).
