@@ -262,6 +262,12 @@ Repeat it once there is real data, and after any change to `backup/backup.sh`.
 
 ## 5. Updates
 
+**Automatic (default):** a merge to `master` in either repo deploys itself. The `release` workflow pushes the images,
+then its `deploy` job runs `deploy.sh` on the VPS for that sha (§9). So merge out of hours. Step 3 below still applies:
+CI deploys images, not the `deploy/` folder.
+
+**Manual** (a re-run, a specific sha, or CI is down):
+
 1. Merge to `master`. The `release` workflow pushes `ams-api:<sha>` and `ams-migrate:<sha>`; its summary prints the deploy
    command.
 2. On the VPS, deploy out of hours:
@@ -413,3 +419,47 @@ dc cp web:/data/caddy/pki/authorities/local/root.crt ./ams-root.crt
 5. Tell users to use the new address and **sign in again**: sessions and preferences live in the browser per origin.
 6. Remove `ams-root.crt` from every device (option B only).
 
+
+## 9. Auto-deploy from CI
+
+Each repo's `release` workflow has a `deploy` job. It runs after the images are pushed from `master`, never on a pull
+request. It SSHes to the VPS as `deploy` and sends one line: `api <sha>` or `web <sha>`.
+
+- **The CI key can run one thing.** In `/home/deploy/.ssh/authorized_keys` it carries a forced command,
+  `/opt/ams/ci-deploy.sh`, plus `restrict`. No shell, no port forwarding, no other script.
+- **`ci-deploy.sh` checks the line and calls `deploy.sh`.** It accepts only `api|web` followed by a 40-char sha.
+  - `api <sha>` runs `./deploy.sh <sha>`. The web keeps its tag.
+  - `web <sha>` runs `./deploy.sh <current IMAGE_TAG> <sha>`. The api keeps its tag.
+  - A web-only release therefore still takes the pre-migration dump and re-runs the idempotent migrate.
+- **Two merges never race.** `flock` on `/opt/ams/.deploy.lock` makes the second deploy wait, for up to 30 minutes.
+  The jobs also share the `deploy-production` concurrency group.
+- **A failed deploy fails the job.** Read the job log, then fix and re-run the job, or `./rollback.sh` on the VPS (§6).
+
+### One-time setup
+
+1. **On the laptop**, make the CI key. It has no passphrase, because GitHub has to use it unattended.
+
+   ```powershell
+   ssh-keygen -t ed25519 -N '""' -C ams-ci-deploy -f $HOME\.ssh\ams_ci
+   ```
+
+2. **On the VPS**, as `deploy`, copy in `ci-deploy.sh` from the repo and authorize the key for that one command:
+
+   ```bash
+   install -m 755 ci-deploy.sh /opt/ams/ci-deploy.sh      # from deploy/ at the sha you run
+   echo "command=\"/opt/ams/ci-deploy.sh\",restrict $(cat ams_ci.pub)" >> ~/.ssh/authorized_keys
+   ```
+
+3. **In GitHub**, in each repo (`association_api` and `association_web`), go to Settings → Environments, create
+   `production`, and add 3 secrets:
+
+   | Secret | Value |
+   |---|---|
+   | `VPS_HOST` | the server IP (`187.7.69.243`) |
+   | `VPS_SSH_KEY` | the whole private key file, `~/.ssh/ams_ci` |
+   | `VPS_KNOWN_HOSTS` | the output of `ssh-keyscan -t ed25519 <vps-ip>` (check it against the key you already trust) |
+
+   To approve each deploy by hand, add yourself as a required reviewer on the environment.
+
+**To turn auto-deploy off**, delete the key's line from `authorized_keys`. Deploys then fail at SSH, and `deploy.sh`
+still works by hand.
