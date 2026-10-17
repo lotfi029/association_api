@@ -53,7 +53,7 @@ internal sealed class GetCategoriesHandler(FinanceDbContext db) : IQueryHandler<
 internal static class CategoryMap
 {
     public static CategorySummary ToSummary(TransactionCategory c) =>
-        new(c.Id, c.Code, c.NameAr, c.NameEn, c.Direction.ToString(), c.AppliesTo.ToString(), c.ParentId, c.IsSystem, c.IsActive, c.Kind.ToString());
+        new(c.Id, c.Code, c.NameAr, c.Direction.ToString(), c.AppliesTo.ToString(), c.ParentId, c.IsSystem, c.IsActive, c.Kind.ToString());
 
     /// <summary>A parent must be an active top-level category of the same direction (one level of nesting, plan §1).</summary>
     public static async Task<bool> ParentIsValidAsync(FinanceDbContext db, Guid? parentId, CategoryDirection direction, Guid? selfId, CancellationToken ct) =>
@@ -68,7 +68,6 @@ internal sealed class CreateCategoryValidator : AbstractValidator<CreateCategory
     {
         RuleFor(c => c.Code).NotEmpty().MaximumLength(30);
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NameEn).MaximumLength(150);
         RuleFor(c => c.Direction).Must(d => EnumInput.TryParseDefined(d, out CategoryDirection _)).WithMessage("الاتجاه يجب أن يكون إيراد (Income) أو مصروف (Expense).");
         RuleFor(c => c.AppliesTo).Must(a => EnumInput.TryParseDefined(a, out CategoryAppliesTo _)).WithMessage("نطاق البند يجب أن يكون AnyFund أو General أو Kitchen أو Loan.");
     }
@@ -99,7 +98,7 @@ internal sealed class CreateCategoryHandler(FinanceDbContext db) : ICommandHandl
             return Result.Failure<Guid>(FinanceErrors.CategoryParentInvalid);
         }
 
-        var category = TransactionCategory.Create(code, nameAr, command.NameEn?.Trim(), direction, appliesTo, command.ParentId);
+        var category = TransactionCategory.Create(code, nameAr, direction, appliesTo, command.ParentId);
         db.TransactionCategories.Add(category);
         await db.SaveChangesAsync(ct);
         return Result.Success(category.Id);
@@ -111,7 +110,6 @@ internal sealed class UpdateCategoryValidator : AbstractValidator<UpdateCategory
     public UpdateCategoryValidator()
     {
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NameEn).MaximumLength(150);
         RuleFor(c => c.AppliesTo).Must(a => EnumInput.TryParseDefined(a, out CategoryAppliesTo _)).WithMessage("نطاق البند يجب أن يكون AnyFund أو General أو Kitchen أو Loan.");
     }
 }
@@ -146,7 +144,7 @@ internal sealed class UpdateCategoryHandler(FinanceDbContext db) : ICommandHandl
             return Result.Failure(FinanceErrors.CategoryParentInvalid);
         }
 
-        category.Update(nameAr, command.NameEn?.Trim(), appliesTo, command.ParentId);
+        category.Update(nameAr, appliesTo, command.ParentId);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

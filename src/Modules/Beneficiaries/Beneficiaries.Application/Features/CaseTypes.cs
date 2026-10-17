@@ -11,11 +11,7 @@ namespace Beneficiaries.Application.Features;
 
 internal sealed class CreateCaseTypeValidator : AbstractValidator<CreateCaseTypeCommand>
 {
-    public CreateCaseTypeValidator()
-    {
-        RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NameEn).MaximumLength(150);
-    }
+    public CreateCaseTypeValidator() => RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
 }
 
 /// <summary>Settings.Update. FR-BEN-001's own fixed initial set (Food Aid, Medical, Housing,
@@ -25,7 +21,7 @@ internal sealed class CreateCaseTypeHandler(BeneficiariesDbContext db) : IComman
 {
     public async Task<Result<Guid>> HandleAsync(CreateCaseTypeCommand command, CancellationToken ct = default)
     {
-        var caseType = CaseType.Create(command.NameAr, command.NameEn);
+        var caseType = CaseType.Create(command.NameAr);
         db.CaseTypes.Add(caseType);
         await db.SaveChangesAsync(ct);
         return Result.Success(caseType.Id);
@@ -38,7 +34,6 @@ internal sealed class UpdateCaseTypeValidator : AbstractValidator<UpdateCaseType
     {
         RuleFor(c => c.Id).NotEmpty();
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NameEn).MaximumLength(150);
     }
 }
 
@@ -52,7 +47,7 @@ internal sealed class UpdateCaseTypeHandler(BeneficiariesDbContext db) : IComman
             return Result.Failure(LookupErrors.CaseTypeNotFound);
         }
 
-        caseType.Update(command.NameAr, command.NameEn);
+        caseType.Update(command.NameAr);
 
         if (command.IsActive)
         {
@@ -80,7 +75,7 @@ internal sealed class GetCaseTypesHandler(BeneficiariesDbContext db) : IQueryHan
 
         List<CaseTypeSummary> summaries = await caseTypes
             .OrderBy(c => c.NameAr).ThenBy(c => c.Id)
-            .Select(c => new CaseTypeSummary(c.Id, c.NameAr, c.NameEn, c.IsActive))
+            .Select(c => new CaseTypeSummary(c.Id, c.NameAr, c.IsActive))
             .ToListAsync(ct);
 
         return Result.Success<IReadOnlyList<CaseTypeSummary>>(summaries);

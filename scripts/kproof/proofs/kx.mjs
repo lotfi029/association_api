@@ -6,7 +6,7 @@
 //   AMS_API_URL=http://localhost:5281 AMS_KPROOF_CONFIRM=ams_kx_upgrade node scripts/kproof/proofs/run.mjs kx --db=ams_kx_upgrade
 // (and on the dev database as part of the whole suite). Every figure asserted is hand-computed in the comments.
 import { execSync } from 'node:child_process';
-import { api, dayOffset, DB, eq, fail, log, ok, ORDER, request, roleUser, sql, sql1, suite, today, userToken, waitFor } from './lib.mjs';
+import { api, dayOffset, DB, eq, EXPECTED_CATALOG, fail, log, ok, ORDER, request, roleUser, sql, sql1, suite, today, userToken, waitFor } from './lib.mjs';
 import { attempt, newUser } from './rvlib.mjs';
 import { apiLogCount, grantPermission } from './finlib.mjs';
 import { API_URL } from '../../lib/ams-client.mjs';
@@ -27,7 +27,7 @@ export default async function kx(f) {
   const extraRow = (id) => sql1(`select "Status","FromKitchenQty","FromStoreQty","ToPurchaseQty","MaterialRequestId","PurchaseOrderId","ProductionOrderLineId","ApprovalRequired","EstimatedValue"
     from kit."ProductionExtras" where "Id"='${id}'`).split(' | ');
 
-  await s.proof(0, `C2/C12/R8 (${DB}): seeds - KitchenManager has Extras View/Create/Cancel and NOT Approve; FinanceManager View/Approve; Cook View; catalog 204`, async () => {
+  await s.proof(0, `C2/C12/R8 (${DB}): seeds - KitchenManager has Extras View/Create/Cancel and NOT Approve; FinanceManager View/Approve; Cook View; catalog ${EXPECTED_CATALOG}`, async () => {
     const roles = Object.fromEntries(sql(`select r."Name", coalesce(string_agg(c."ClaimValue", ',' order by c."ClaimValue") filter (where c."ClaimValue" like 'Kitchen.Extras.%'), '-')
       from hr."AspNetRoles" r left join hr."AspNetRoleClaims" c on c."RoleId"=r."Id" where r."Name" in ('KitchenManager','Cook','FinanceManager','Admin') group by 1`)
       .split('\n').map((l) => l.split(' | ')));
@@ -37,7 +37,7 @@ export default async function kx(f) {
     eq(roles.FinanceManager, 'Kitchen.Extras.Approve,Kitchen.Extras.View', 'FinanceManager extras');
     eq(roles.Admin, 'Kitchen.Extras.Approve,Kitchen.Extras.Cancel,Kitchen.Extras.Create,Kitchen.Extras.View', 'Admin extras');
     eq(sql1(`select count(*) from hr.settings where "Key" in ('Seed.KitchenRolesV5','Seed.FinanceRolesV3')`), '2', 'both markers');
-    eq((await api('GET', '/api/permissions/catalog', admin)).length, 204, 'catalog');
+    eq((await api('GET', '/api/permissions/catalog', admin)).length, EXPECTED_CATALOG, 'catalog');
   });
 
   await s.proof(1, 'Setup: rice (100 @ 100) and spices (10 @ 40) in the store; a plan with two meals released (orders AwaitingMaterials on their Initial request)', async () => {
@@ -116,7 +116,7 @@ export default async function kx(f) {
   });
 
   await s.proof(8, 'Scope: an order in kitchen B, as the kitchen-A manager → 404; R6: a planId that is not the order\'s plan → 409 Extra.MealNotInProduction', async () => {
-    const kitchenB = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ ب ${f.tag}`, nameEn: null, location: null })).id;
+    const kitchenB = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ ب ${f.tag}`, location: null })).id;
     const seasonB = (await api('POST', '/api/kitchen/seasons', admin, { kitchenId: kitchenB, nameAr: `KPROOF-موسم ب ${f.tag}`, startDate: today(), endDate: dayOffset(30) })).id;
     await api('POST', `/api/kitchen/seasons/${seasonB}/activate`, admin, undefined, [204]);
     const orderB = (await api('POST', '/api/production-orders', admin, { kitchenId: kitchenB, mealId: ctx.mealA, servings: 10 })).id;

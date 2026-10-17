@@ -21,7 +21,7 @@ internal sealed class GetEmployeePermissionPickerHandler(UserManager<Employee> u
     {
         List<EmployeePickerEntry> entries = await userManager.Users
             .OrderBy(e => e.EmployeeNumber)
-            .Select(e => new EmployeePickerEntry(e.Id, e.EmployeeNumber, e.FirstNameAr, e.LastNameAr, e.FirstNameEn, e.LastNameEn))
+            .Select(e => new EmployeePickerEntry(e.Id, e.EmployeeNumber, e.FirstNameAr, e.LastNameAr))
             .ToListAsync(ct);
 
         return Result.Success<IReadOnlyList<EmployeePickerEntry>>(entries);

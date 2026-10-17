@@ -13804,3 +13804,1656 @@ R4: compare with docs/kx-baseline/r1-pre: 32 byte-identical, 0 different, 0 miss
 - `reduceRange()` reads `args` first (`[min, max]`), with `detail` only as a fallback.
 - The Inventory issue drawer reads `GET /api/inventory/kitchen-requests/{id}`, so the «إضافي» pill persists after the request is fully issued.
 - The w12 Arabic failures from P4 are gone: w12 Accountant/FinanceManager, 0 failures above.
+
+## BS-A0 — beneficiary and sponsorship changes: reconnaissance (cloud, ben-sponsor-changes)
+
+**Inputs** (precedence in this order):
+1. `BS-API-PLAN-REVIEW.md` (R1–R12). The file did not reach the session's upload folder, so it is applied from the owner's
+   summary of R1–R12.
+2. The approved session plan.
+3. `BEN-SPONSOR-CHANGES-PLAN.md` (changes 1–10, defaults A1–A8, sessions BS-A0…A7 incl. A1b).
+4. `REMOVE-NAMEEN-PLAN.md` (§4, folded into BS-A1b as its §2 allows).
+
+**Base:** branch `ben-sponsor-changes` from `origin/master` @ `eb767d1`. PR #28 (`b406adb`) and PR #29 are both merged.
+No code changed in this session.
+
+### Owner decisions taken while planning
+- **Open-ended totals.** For an open-ended sponsorship, Expected and Remaining count only installments with
+  `PeriodStart ≤ today`. Closed-ended sponsorships are unchanged.
+- **`totalPaidOut`.** Approved expenses whose `PayeeBeneficiaryId` is a beneficiary with at least one non-Draft
+  sponsorship. Any category counts. The figure is limited to the caller's fund scope and the date range, and is net of
+  approved reversals.
+- **The delete race is closed with an advisory lock.** Every link path takes a shared advisory lock on the beneficiary
+  before it reads `IsActive`. The delete takes the same key exclusively.
+- **The three recon corrections are accepted:**
+  - `totalPaidOut` is defined through the payee;
+  - no Inventory case-type filter remains after A1;
+  - the borrower link gets its missing check.
+
+### 1. Needs — every touch point (all removed in A1)
+
+**Beneficiaries module**
+
+| What | file:line |
+|---|---|
+| Entity `BeneficiaryNeed : Entity, IAuditable` | `Beneficiaries.Domain/BeneficiaryNeed.cs:9` (Create `:39-59`, Update `:61`, Pause/Resume/Complete `:73-77`, Cancel `:80-86`) |
+| Enums | `Beneficiaries.Domain/Enums/NeedFrequency.cs:3-9`, `Enums/NeedStatus.cs:3-9` |
+| `NeedErrors` | `Beneficiaries.Domain/Errors/BeneficiaryErrors.cs:24-37`. Its 8 codes `Need.*` are at `ErrorMessages.resx:130-151` and `ErrorMessages.en.resx:118-139`. |
+| EF config | `Beneficiaries.Infrastructure/Configurations/BeneficiaryNeedConfiguration.cs:12` (table), `:21` (FK Restrict), `:30`, `:34` (indexes) |
+| DbSet | `BeneficiariesDbContext.cs:19` |
+| Handlers | `Features/CreateNeed.cs` (existence-only beneficiary check `:45`, `HasOverlapAsync` `:85-102`); `UpdateNeed.cs:28-61`; `ChangeNeedStatus.cs:23,53,91,127`; `GetNeeds.cs:14,31,49,66`; `NeedPairLock.cs:10` |
+| Contracts | `Beneficiaries.Contracts/Beneficiaries/NeedContracts.cs:5-37` |
+| Reader | `IBeneficiaryNeedReader.cs:15-33`; `BeneficiaryNeedReader.cs:7`; registered at `BeneficiariesModule.cs:33` |
+| Lock | `BeneficiaryNeedLock.cs:13` (tag `0x4245`, `KeyFor` `:30`) |
+| Routes | `BeneficiaryEndpoints.cs:61-66` (`/api/beneficiaries/{id}/needs`); `:68-128` (`/api/needs*`); request records `:137`, `:139` |
+
+**Inventory module**
+
+| What | file:line |
+|---|---|
+| Evaluator | `Inventory.Domain/Beneficiaries/NeedDueEvaluator.cs:8,27-55`; `NeedDueResult.cs:6` |
+| Own copies of the enums | `Inventory.Domain/Enums/NeedFrequency.cs:4`, `NeedStatus.cs:5`, `NeedPeriodAnchor.cs:7-17` |
+| Setting | `Inventory.Domain/SettingKeys.cs:7`; seeded at `InventorySettingsSeeder.cs:16`; validated at `UpdateInventorySetting.cs:51` |
+| `DistributionItem.NeedId` | `Inventory.Domain/Distribution/DistributionItem.cs:27` (`AttachNeed` `:39-47`, `Create` `:49`); index `DistributionItemConfiguration.cs:28`; the FK was already dropped at `SPLITBEN.cs:27` |
+| Contracts | `Inventory.Contracts/Distribution/DistributionContracts.cs:5` (`DistributionItemDetail.NeedId`), `:18` (`DistributionDetail.EntitlementOverrideReason`), `:57` (`AddDistributionItemCommand.NeedId`), `:63` (`ConfirmDistributionCommand.EntitlementOverrideReason`); request records `DistributionEndpoints.cs:130,132`; projection `GetDistributions.cs:76` |
+| Add-line need checks | `AddDistributionItem.cs:78-98`, `:125`, `:146` |
+| Confirm | attach untagged lines `ConfirmDistribution.cs:144-163`; need locks `:165-170`; snapshot read `:180`; ownership `:187-203`; entitlement guard `:246-334` (override permission check `:315`); `distribution.Confirm(reason)` `:352`; outbox `:355-358` |
+| Per-need split | `DistributionReallocator.cs:81-82`, `:114-126` |
+| Override permission | `InventoryPermissions.cs:83`, declared at `InventoryPermissionSource.cs:104` |
+| Column | `Distribution.cs:40`, `:116-119`; `DistributionConfiguration.cs:20` |
+| Event | `Inventory.Contracts/Events/StockAlertEvents.cs:26-28` `DistributionEntitlementOverridden`. It is published only at `ConfirmDistribution.cs:330`/`:357` and has no consumer. |
+| Needs report (JSON only, no CSV) | `ReportContracts.cs:48-50`; `BeneficiaryReports.cs:30-38` (validator), `:117-184` (handler); `ReportEndpoints.cs:108-119` |
+| Dashboard | `ReportContracts.cs:99-101` `NeedsDueThisPeriod`; `GetInventoryDashboard.cs:70-113` |
+| Errors | `DistributionErrors.cs:22` NeedAmbiguous, `:32-34` Need*Mismatch/NotFound, `:46-49` EntitlementExceeded, `:53` OverrideEntitlementNotPermitted, `:60` OverrideReasonRequired (resx `:226-253`, `:1102`, `:1330`; en `:214-241`, `:1090`, `:1318`) |
+
+**Other modules.** Kitchen and Finance have nothing functional that uses needs. Comment mentions only:
+- `KitchenFreeStock.cs:74`;
+- `IKitchenRequestReader.cs:9`;
+- `GetKitchenDashboard.cs:15`;
+- `LeaveEmployeeLock.cs:9`.
+
+**Permissions and their grants**
+- `Inventory.Needs.{View,Create,Update,ChangeStatus,Cancel}` are at `BeneficiariesPermissions.cs:20-27` and declared at
+  `BeneficiariesPermissionSource.cs:32-39` (Module "Inventory", `ExpectedCount 9` at `:16`).
+- They are granted by:
+  - Admin, which holds every permission (`RoleClaimSeeder.cs:36`);
+  - InventoryManager, which gets every Module=="Inventory" permission (`InventoryRoleSeeder.cs:346-349`);
+  - Storekeeper, as a bare literal (`InventoryRoleSeeder.cs:310`).
+- Storekeeper does not hold `OverrideEntitlement` (comment at `InventoryRoleSeeder.cs:305`).
+
+**kproof**
+- `rv3.mjs:25-30`: a distribute helper sending `needId` and `entitlementOverrideReason`.
+- `rv3.mjs`: proof 4 at `:81-94` and proof 8 at `:153-159`.
+- `ds.mjs:27,41,121,122`.
+
+### 2. Every place that links a beneficiary, and whether it refuses an inactive one
+
+How each module reads beneficiaries: `IBeneficiaryDirectory.GetAsync` (`IBeneficiaryDirectory.cs:12`) does not filter on
+active, and returns `BeneficiaryRef(..., bool IsActive)` (`:29`).
+
+| Link (column) | Write path | Refuses inactive today? |
+|---|---|---|
+| `inv.Distributions.BeneficiaryId` | create `CreateDistribution.cs:61` | **no** (existence only) → add |
+| | header update `UpdateDistributionHeader.cs:87` | **no** → add |
+| | confirm | **yes** `ConfirmDistribution.cs:88-91` |
+| `inv.StockReturns.BeneficiaryId` | create `CreateReturn.cs:82-84` | **no** (existence only, `Return.BeneficiaryNotFound`) → add (new `Return.BeneficiaryInactive`) |
+| | confirm `ConfirmReturn.cs` | **no** (the link is made at create) |
+| `kit.MealDistributionLines.BeneficiaryId` | add line `AddMealDistributionLine.cs:62-78` | **no** (no existence check either) → add |
+| | confirm | **yes** `ConfirmMealDistribution.cs:87-90` |
+| `fin.Sponsorships.BeneficiaryId` | create `:137`, update `:203`, activate `:249` (`SponsorshipCommands.cs`, via `SponsorshipChecks.PartiesAsync`) | **yes** `SponsorshipCommands.cs:81` |
+| | Resume `:395`, Amend `:289` | not checked; they create no new link |
+| `fin.FinancialTransactions.PayeeBeneficiaryId` | create `CreateIncomeExpense.cs:166`, update `UpdateTransaction.cs:69`, submit `TransactionWorkflow.cs:67`, loan payout `LoanLifecycle.cs:571`, all through `TransactionRules.CheckIncomeOrExpenseAsync` | **no** `TransactionRules.cs:142-145` (existence only) → add (new `Finance.BeneficiaryInactive`) |
+| `fin.Borrowers.BeneficiaryId` (optional) | `BorrowerRules.CreateAsync` `BorrowerFeatures.cs:64-83`, update `:127-128`, inline new borrower `LoanLifecycle.cs:191-192` | **no — not even an existence check** → add both |
+| `ben.BeneficiaryNeeds` | `CreateNeed.cs:45` | removed in A1 |
+
+`Loan.BorrowerInactive` (`LoanLifecycle.cs:208-211`) is about the Finance borrower's own flag, not the linked
+beneficiary.
+
+### 3. `CaseTypeId` — every use, and the beneficiary DTOs the case-type change touches (R6)
+
+**Every use**
+- Entity: `Beneficiary.cs:33,47,61,92,120`.
+- FK: `BeneficiaryConfiguration.cs:45`.
+- Validators: `CreateBeneficiary.cs:22`, `UpdateBeneficiary.cs:23`.
+- Existence checks: `CreateBeneficiary.cs:40-43`, `UpdateBeneficiary.cs:44-47`. Whether the case type is active is not
+  checked.
+- List: `GetBeneficiaries.cs` has no case-type filter; it only projects the field (`:40`, `:55`).
+- `GetIdsByCaseTypeAsync`: `BeneficiaryDirectory.cs:15-19`.
+- The only Inventory consumer is the needs report: `BeneficiaryReports.cs:136-140`, its query
+  `ReportContracts.cs:50` and endpoint `ReportEndpoints.cs:110,117`. **A1 deletes it**, so the plan's "update Inventory's
+  report filter to any-match" has nothing left to update (accepted).
+- kproof: `lib.mjs:218-219`, `rv3.mjs:190-192`, `fin5.mjs:74`.
+- There are no seeded case types; the comment at `CaseTypes.cs:21-23` claiming a seeded set is stale.
+
+**DTOs changed in A2** (R6). `caseTypeNameAr` does not exist anywhere in the API; the web derives it.
+
+| DTO | file:line | A2 change |
+|---|---|---|
+| `BeneficiarySummary` (list and detail) | `BeneficiaryContracts.cs:5-8` | `Guid CaseTypeId` → `IReadOnlyList<CaseTypeRef> CaseTypes` + `PriorityRef? Priority` |
+| `CreateBeneficiaryCommand` | `BeneficiaryContracts.cs:16-18` | `Guid CaseTypeId` → `IReadOnlyList<Guid> CaseTypeIds` + `Guid? PriorityId` |
+| `UpdateBeneficiaryCommand` | `BeneficiaryContracts.cs:20-22` | same as create |
+| request records | `BeneficiaryEndpoints.cs:~49` (create), `:131-133` (update) | same |
+| `BeneficiaryRef` (directory, cross-module) | `IBeneficiaryDirectory.cs:29` | `Guid CaseTypeId` → `IReadOnlyList<Guid> CaseTypeIds`; no consumer reads it |
+| `GetBeneficiariesQuery` | `BeneficiaryContracts.cs:10` | appends `CaseTypeId?`, `PriorityId?`, `Sort?` |
+
+Not affected, because they carry no case type: `BeneficiaryLookupItem` (`KitchenLookupContracts.cs:14`),
+`FinanceBeneficiaryLookupItem` (`FinanceLookupContracts.cs:17`), `BeneficiaryAssistanceRow` (`ReportContracts.cs:52`) and
+the search source (`BeneficiarySearchSource.cs:23-26`).
+
+### 4. English names: the 18 columns, any index, and every reference
+
+**The columns.** All 18 are nullable `varchar(150)`. They have no collation, and none is in any index or unique
+constraint, as checked in every model snapshot. REMOVE-NAMEEN-PLAN's stop condition ("a unique index includes one")
+does not trigger.
+
+| Module | Table | Column | Entity | Config | Created by |
+|---|---|---|---|---|---|
+| Hr | `hr.departments` | NameEn | `Department.cs:34` | `DepartmentConfiguration.cs:22` | `InitialHr.cs` |
+| Hr | `hr.job_titles` | NameEn | `JobTitle.cs:22` | `JobTitleConfiguration.cs:16` | `InitialHr.cs` |
+| Hr | `hr.contract_types` | NameEn | `ContractType.cs:19` | `ContractTypeConfiguration.cs:16` | `InitialHr.cs` |
+| Hr | `hr.AspNetUsers` | FirstNameEn, LastNameEn | `Employee.cs:238-239` | `EmployeeConfiguration.cs:24-25` | `InitialHr.cs:152-153` |
+| Inventory | `inv.ContributionKinds` | NameEn | `ContributionKind.cs:35` | `ContributionKindConfiguration.cs:16` | `InitialInv` |
+| Inventory | `inv.ProductCategories` | NameEn | `ProductCategory.cs:23` | `ProductCategoryConfiguration.cs:16` | `InitialInv` |
+| Inventory | `inv.UnitsOfMeasure` | NameEn | `UnitOfMeasure.cs:22` | `UnitOfMeasureConfiguration.cs:16` | `InitialInv` |
+| Inventory | `inv.Products` | NameEn | `Product.cs:30` | `ProductConfiguration.cs:20` | `InitialInv` |
+| Inventory | `inv.Warehouses` | NameEn | `Warehouse.cs:25` | `WarehouseConfiguration.cs:19` | `InitialInv` |
+| Suppliers | `sup.Suppliers` | NameEn | `Supplier.cs:30` | `SupplierConfiguration.cs:16` | `InitialInv`, moved by `InitialSup` |
+| Beneficiaries | `ben.Beneficiaries` | FullNameEn | `Beneficiary.cs:42` | `BeneficiaryConfiguration.cs:28` | `InitialInv`, moved by `InitialBen` |
+| Beneficiaries | `ben.CaseTypes` | NameEn | `CaseType.cs:20` | `CaseTypeConfiguration.cs:16` | `InitialInv`, moved by `InitialBen` |
+| Beneficiaries | `ben.SocialStatuses` | NameEn | `SocialStatus.cs:21` | `SocialStatusConfiguration.cs:16` | `InitialInv`, moved by `InitialBen` |
+| Kitchen | `kit.Kitchens` | NameEn | `KitchenSite.cs:26` | `KitchenSiteConfiguration.cs:16` | `InitialKit` |
+| Kitchen | `kit.Meals` | NameEn | `Meal.cs:24` | `MealConfiguration.cs:19` | `InitialKit` |
+| Finance | `fin.TransactionCategories` | NameEn | `TransactionCategory.cs:31` | `AccountAndCategoryConfigurations.cs:59` | `InitialFin` |
+| Finance | `fin.Funds` | NameEn | `Fund.cs:30` | `FundConfigurations.cs:18` | `InitialFin` |
+
+**References outside `Migrations/`, by kind**
+
+- **Domain factories and `Update` methods:** every entity file above.
+- **Contracts:**
+  - Hr: `DepartmentContracts.cs:6,12,14`; `LookupContracts.cs:5,7,13,15,21,23`; `EmployeeContracts.cs:9` (the computed
+    `EmployeeListItem.FullNameEn`), `:28-29`, `:97-98`, `:117-118`; `PermissionContracts.cs:45`; `RoleContracts.cs:22-23`.
+  - Inventory: `CategoryContracts.cs:5,9,11`; `ContributionKindContracts.cs:5,9,11`; `ProductContracts.cs:6,16,20`;
+    `UnitOfMeasureContracts.cs:5,9,11`; `WarehouseContracts.cs:8,44,49`; `IProductDirectory.cs:33` (`ProductRef`).
+  - Suppliers: `SupplierContracts.cs:6,19,23`; `ISupplierDirectory.cs:21` (`SupplierRef`).
+  - Beneficiaries: `BeneficiaryContracts.cs:6,17,21`; `IBeneficiaryDirectory.cs:29` (`BeneficiaryRef`);
+    `BeneficiaryLookupContracts.cs:5,9,11,13,17,19`.
+  - Kitchen: `IKitchenDirectory.cs:22` (`KitchenRef`); `KitchenContracts.cs:5,28,30`; `MealContracts.cs:8,16,26,29`.
+  - Finance: `CategoryContracts.cs:9,14,16`; `FundContracts.cs:7,16,18`.
+- **Validators and handlers:** the Create/Update/Get handler for each entity, about 45 files. `UpdateContributionKind.cs:18`
+  is validator-only, the known N3 gap.
+- **Search predicates** (Arabic and number/code search remains after the drop):
+  - `GetEmployees.cs:46-47`;
+  - `HrDiscoverySources.cs:29`;
+  - `GetBeneficiaries.cs:31`;
+  - `GetSupplierLookup.cs:53`;
+  - `SupplierSearchSource.cs:41`;
+  - `InventoryDiscoverySources.cs:53`;
+  - `KitchenDirectory.cs:21`.
+- **Directories:** `ProductDirectory.cs:14,37`, `SupplierDirectory.cs:14`, `BeneficiaryDirectory.cs:12,40`,
+  `KitchenDirectory.cs:12,24`.
+- **Seeders:**
+  - `LookupSeeder.cs:35-85` (departments, job titles, contract types);
+  - `AdminSeeder.cs:74-75`;
+  - `InventoryLookupSeeder.cs:19-20` (positional `"Goods"`/`"Money"`);
+  - `FinanceSeeder.cs:23,28,34` (positional fund names) and `:37-77` (18 category tuples).
+- **Endpoints and request records:** Department, Employee and Lookup endpoints (Hr); Category, ContributionKind, Product,
+  UnitOfMeasure and Warehouse endpoints (Inventory); `SupplierEndpoints.cs:56,107`; `BeneficiaryEndpoints.cs:49,132`;
+  `BeneficiaryLookupEndpoints.cs:39,62,67,69`; Kitchen and Meal endpoints; `FundAccountCategoryEndpoints.cs:42,98,106,116`.
+- **CSV, label tables, sort orders:** none use an English name.
+- **Raw SQL in C#** outside migrations: none.
+- **kproof data:** `warehouses.json`, `kitchens.json`, `meals.json`, `suppliers.json`, `categories.json`, `units.json`,
+  `products.json`, `users.json` (`firstNameEn`/`lastNameEn` × 12 users).
+- **kproof scripts:** `kproof-data.mjs:40,46,56,69`; `seed-users.mjs:38-39`.
+- **kproof proofs:**
+  - `lib.mjs:205-209,234,273`; `rvlib.mjs:33,54`; `finlib.mjs:134`;
+  - `fin2.mjs:54-102`; `fin3`, `fin5`, `fin6`, `fin8`, `fin9`, `fin12`–`fin15`;
+  - `fix1`, `fix2`, `fix4`, `fix5`, `fix6`;
+  - `ks1.mjs:47-83`, `kx.mjs:119`, `rv2.mjs:37`, `rv3.mjs`, `rv4.mjs:114`;
+  - `rv6.mjs:65,71` and **`rv6.mjs:269`, raw SQL** `coalesce("FirstNameEn",'')||coalesce("LastNameEn",'')`, which breaks
+    once the columns are dropped;
+  - `csv1.mjs:109,202`, `ds.mjs:75,84,101`, `se1.mjs:8,10`, `se3.mjs`.
+  - The API ignores unknown JSON properties, so only `rv6.mjs:269` would actually break.
+- **Integration events:** none carries an English name (`EmployeeEvents.cs:18-25`, `LeaveEvents.cs:23-27`, and Finance,
+  Inventory and Kitchen events). REMOVE-NAMEEN's "events keep their shape" has nothing to apply to.
+
+**English-name use beyond the columns (R8)**
+- **JWT claims.** The `name` claim is `Employee.DisplayName` = `$"{FirstNameAr} {LastNameAr}"` (`Employee.cs:260`,
+  `JwtProvider.cs:42`). It is Arabic only, so no change.
+- **Identity "me"/profile.** `MyProfile` (`EmployeeContracts.cs:61-72`) carries `DisplayName` only, Arabic, so no change.
+  The English-name fields on `EmployeeDetail` (`:28-29`) and `EmployeeListItem.FullNameEn` (`:9`) are removed with the
+  columns.
+- **PDF and receipt text.** There is no PDF or receipt generator in the API. The Kitchen season sponsor letter
+  (`SeasonReportBuilder.cs:214-240`) is Arabic paragraphs only, so no change.
+- **Audit display.** Two readers render audit history: `GetTransactions.cs:159` and `AssetFeatures.cs:687`. They read
+  transactions and assets, which never had an English column.
+  - Historical `shared.audit_logs` jsonb rows still contain `NameEn` keys. They are history (BR-007) and left untouched.
+  - The interceptor serializes properties dynamically, so new rows simply stop carrying the keys.
+- **Permission labels.** `PermissionDefinition.LabelEn` (`PermissionDefinition.cs:16,28`;
+  `PermissionCatalogEntry.LabelEn`, `PermissionContracts.cs:11`).
+  - It is a permission label, not a name column. **Correction (BS-A1):** the claim "no module sets it" was wrong - the
+    grep looked for named `LabelEn:` arguments only. Every permission source passes it positionally through its `Def(...)`
+    helper (e.g. `"عرض المستفيدين", "View beneficiaries"`), so the catalog does return English labels today.
+  - **Proposed for A1b (approved, decision #5 + plan-mode answer):** remove the property from `PermissionDefinition`, the
+    six `Def(...)` helpers' English argument and the catalog DTO - an R8 code removal (no column). The web drops `labelEn`
+    from its catalog model.
+- **Comments only:** `HrDiscoverySources.cs:15`, `GetSupplierLookup.cs:31`, `InventoryDiscoverySources.cs:38` ("Arabic
+  and English names"). They are updated with the code.
+
+### 5. Sponsorships
+
+- **Entity.** `Sponsorship.cs`:
+  - fields `:34-35` (`EndDate` is not nullable);
+  - checks in `Set` `:85-88`;
+  - `Amend(amount, endDate)` `:114-129`;
+  - `Suspend` `:131`, `Resume` `:139`, `Cancel` `:147`, `Complete` `:160`, `Reopen` `:174`.
+- **Constraints.** `CK_Sponsorships_Dates` (`SponsorshipConfigurations.cs:15`; `InitialFin.cs:181`, `:202`).
+- **Schedule.**
+  - `SponsorshipScheduleBuilder.Interval` `:25-33`, `StartOf` `:36-43`, `Build` `:48-71` (stops after `endDate`, cap 600 at
+    `Sponsorship.cs:19`).
+  - Generated at activation: `SponsorshipCommands.cs:255-266`.
+  - Extended by Amend: `:346-359`.
+- **Allocator (FIFO).** `SponsorshipMath.cs:14-33` (by due date, then SeqNo).
+- **Overpayment and credit.**
+  - `SponsorshipLedger.SettingsForAsync` `:71-81` reads the policy.
+  - `PlanPayment` `:85-94`: Reject → `Overpaid` `:88-91`; Credit → `plan.Credit`.
+  - `ApplyPayment` `:96-116`: credit row written `:105-108`.
+  - `ApplyCredit` `:182-206` (called by Amend `:362` and Resume).
+  - Record-time early Reject: `SponsorshipPayments.cs:86-99`.
+  - `SponsorSettings` entity `SponsorSettings.cs:17-46`; enum `OverpaymentPolicy.cs`; global key
+    `FinanceSettingKeys.cs:14`, seeded `FinanceSeeder.cs:100`, validated `FinanceSettingFeatures.cs:58`.
+- **Auto-complete.** `SponsorshipLedger.cs:110-115`: `EndDate < today && OpenRemaining == 0 && Credit == 0`.
+- **Totals and read model.**
+  - `SponsorshipTotalsCalculator` `SponsorshipMath.cs:54-80`;
+  - `SponsorshipReadModel.SummariesAsync` `GetSponsorships.cs:133-175`;
+  - `SponsorshipListTotals` `SponsorshipContracts.cs:38`.
+- **Reports.**
+  - Sponsorship report `OperationalReports.cs:120-160`;
+  - aging `:196-221`;
+  - the Finance dashboard `:281-337` (`OverdueInstallments`, `OverdueAmount`, `ReportContracts.cs:117-120`).
+- **The payment approval lock order (R2).** `TransactionApproval.ApproveAsync`:
+  1. the document (`FOR UPDATE`);
+  2. `SponsorshipLedger.LockAsync` `:51-68`: the sponsorship row `FOR UPDATE`, then its installments `FOR UPDATE` ordered by Id;
+  3. the accounts (by Id) through `MoneyLedgerEngine`.
+
+  The A5 extender job takes sponsorship row → installments (by Id), the same order, and touches no document or account.
+- **Expenses and sponsorships.** No expense ever carries a `SponsorshipId`. The only manual path passes `null`
+  (`CreateIncomeExpense.cs:183-187`), and `TransactionRules.UsesSystemPath` (`:49-51`) treats a `SponsorshipId` as a
+  system link. Hence the payee-based `totalPaidOut`.
+- **Payment in the future (R5).** No sponsorship-specific code exists. The generic future-date rule is
+  `TransactionRules`' date check, quoted live in A5; if it doesn't cover a sponsorship payment, add
+  `Sponsorship.PaymentInFuture`.
+- **Background jobs to copy.**
+  - `MealExpiryWriteOffJob.cs:36-149` (registered `KitchenModule.cs:49`) and `LowStockJob.cs`.
+  - The `BackgroundLoops` gate is `BuildingBlocks/BackgroundLoops.cs:27-33`.
+  - Finance has no hosted service yet. `FinanceModule.cs:25-42` is where it goes.
+  - There is no system `IFundContext`, so the extender does not use `SponsorshipLedger.LockAsync`. It takes the same
+    `FOR UPDATE` statements directly, with a per-method AMS0002 pragma.
+
+### 6. Dates in server-built text, and every text/csv endpoint (R11)
+
+**`CsvFormat`.** `CsvFormat.cs:28` (`DateOnly` → `yyyy-MM-dd`), `:29-30`, `:43-44` (instant → Cairo `yyyy-MM-dd HH:mm`).
+
+**Other server-built text containing a date**
+- `LoanErrors.cs:76-79`: `Loan.CollectionBeforeOpening`, Args = ISO date (the only date in any `Error.Args`).
+- `LoanReads.cs:178-180`: `openingLine`, a display string in the `LoanDetail` JSON.
+- `PositionEndpoints.cs:41`: the CSV total cell `الإجمالي في {AsOf:yyyy-MM-dd}`, in the current culture.
+- `LeaveErrors.cs:16-17`: `RangeInvalid`, English-only description, current culture.
+- Not display text, so they stay ISO: CSV file names (`yyyyMMdd`), seeder markers (`"O"`), and stored setting values
+  (`FinanceSettingFeatures.cs:89-95`).
+
+**Every endpoint returning `text/csv` (16)**
+
+| Route | Renderer | Date cells |
+|---|---|---|
+| `GET /api/kitchen/reports/production/{orderId}/csv` | `KitchenReportEndpoints.cs:34-47` | timeline `AtUtc` (`:141`) |
+| `GET /api/kitchen-reports/extras?format=csv` | `ReportEndpoints.cs:148-166`, `ExtrasReportCsv` | none |
+| `GET /api/finance/assets?format=csv` | `AssetCsv.Register` | `AcquiredOn`, `DisposedOn` |
+| `GET /api/finance/entries?format=csv` | `EntryCsv.List` | `Date` |
+| `GET /api/finance/loans?format=csv` | `LoanCsv.List` | `RegistrationDate`, `ExecutionDate`, `FirstUnpaid`, `LastInstallmentDate` |
+| `GET /api/finance/reports/fund-statement?format=csv` | `FinanceReportCsv.FundStatement` | `From`, `To`, row dates |
+| `GET /api/finance/reports/account-statement?format=csv` | `AccountStatement` | `From`, `To`, `x.Date` |
+| `GET /api/finance/reports/balances?format=csv` | `Balances` | `AsOf` |
+| `GET /api/finance/reports/cash-movement?format=csv` | `Movement` | `From`, `To`, `x.Date` |
+| `GET /api/finance/reports/bank-movement?format=csv` | `Movement` | `From`, `To`, `x.Date` |
+| `GET /api/finance/reports/income-expense?format=csv` | `IncomeExpense` | `From`, `To` |
+| `GET /api/finance/reports/kitchen?format=csv` | `Kitchen` | `From`, `To` |
+| `GET /api/finance/reports/sponsorships?format=csv` | `Sponsorships` | none |
+| `GET /api/finance/reports/overdue-aging?format=csv` | `OverdueAging` | `DueDate` |
+| `GET /api/finance/reports/register?format=csv` | `Register` | `Date` + 5 `*AtUtc` |
+| `GET /api/finance/reports/position?format=csv` | `PositionEndpoints.Report` | the total-cell text `{AsOf}` |
+
+Inventory, HR, Suppliers and Beneficiaries return no CSV; their exports are JSON. **A6 proves dd/MM/yyyy on the 14
+endpoints with a date cell**, and shows the other 2 have none.
+
+**csv1 proof:** the regexes `DATE`/`STAMP` at `csv1.mjs:35-36` and their uses `:119-189`.
+
+### 7. File storage, audit, and the Beneficiaries module (inputs for A3 and A4)
+
+- **Storage.**
+  - `IFileStorage.cs:20-33` (`WriteTempAsync`, `Commit`, `DeleteAsync`, which only removes the temp file, and `ResolveFullPath`);
+  - `FileStorage.cs:82-140`;
+  - `FileSignatures.cs:14-30` (pdf, jpg, png only);
+  - `BoundedStreamReader.cs:13-29`;
+  - `FileStorageOptions.MaxUploadBytes` (10 MB).
+- **Templates.**
+  - The upload pattern is `DistributionProof.cs:36-112` (sniff `:77-80`, commit after save `:92-108`) with the endpoint at
+    `DistributionEndpoints.cs:105-117`.
+  - The download pattern is `EmployeeFileEndpoints.cs:90-108`. It is always an attachment; the comment at `:84-89` says
+    why inline is avoided.
+- **There is no committed-file delete anywhere.** Bytes are never deleted today (`FileStorage.cs:71-77`). A3 adds one,
+  for the two named BR-007 exceptions.
+- **Audit.**
+  - `AuditSaveChangesInterceptor.cs:133-137` records a tracked hard delete with a full `old_values` snapshot
+    (`Action = 3`).
+  - A set-based delete is not audited (`IAuditable.cs:3-20`).
+  - Precedent for a hard delete: `ResetOverride.cs:85` and `RemoveWarehouseKeeper.cs:39`.
+- **Beneficiaries module.**
+  - It has no `SeedAsync` (`BeneficiariesModule.cs:20-45`), so priorities are seeded by the migration.
+  - It references `BuildingBlocks.Web`, so `IFileStorage` is reachable.
+- **Advisory locks.** `AdvisoryLock.cs:25-38`, exclusive only; A4 adds a shared variant.
+
+### 8. Migration order
+
+`ModuleDependencyOrder.SchemaOrder` is shared, hr, inventory, suppliers, beneficiaries, kitchen, finance.
+
+| Session | Migration(s) | Notes |
+|---|---|---|
+| A1 | Inventory `BSRemoveNeeds`; Beneficiaries `BSRemoveNeeds` | Inventory: drop `DistributionItems.NeedId` and its index; delete the `Inventory.NeedPeriodAnchor` setting row. Beneficiaries: drop `ben.BeneficiaryNeeds`. Each Down recreates the empty structure. |
+| A1b | `RemoveEnglishNames` × 6: Hr, Inventory, Suppliers, Beneficiaries, Kitchen, Finance | Up `DropColumn`; Down `AddColumn` nullable `varchar(150)`. `pg_dump -Fc` of dev first. |
+| A2 | Beneficiaries `BSPriorityAndCaseTypes` | Create `BeneficiaryPriorities` and seed 3 rows; add `PriorityId`; create `BeneficiaryCaseTypes`; copy every `CaseTypeId`; drop the column. |
+| A3 | Beneficiaries `BSAttachments` | `BeneficiaryAttachments` |
+| A4 | none | |
+| A5 | Finance `BSOpenEndedSponsorships` | `EndDate` nullable; `IsOpenEnded`; new date check; drop `SponsorSettings.OverpaymentPolicy`; delete the global policy setting row |
+| A6 | none | |
+
+The last migrations on master are:
+- Hr `RV6UniqueNormalizedEmail`;
+- Inventory `SEEstimatedUnitCost`;
+- Suppliers `InitialSup`;
+- Beneficiaries `InitialBen`;
+- Kitchen `KXF5ExtraSourceResolved`;
+- Finance `KXF6LoanAccountNoteAr`.
+
+### 9. Permission count table (R3)
+
+Each count is projected from the permission sources and `ExpectedCount` values. Each session quotes its live values.
+
+| After | Catalog | Beneficiaries | Inventory | Admin | InventoryManager | Storekeeper | Change |
+|---|---|---|---|---|---|---|---|
+| master (`eb767d1`) | 204 | 9 | 57 | 204 | 78 | 39 | — |
+| A1 | **198** | 4 | 56 | 198 | 72 | 38 | −5 `Inventory.Needs.*`, −1 `Inventory.Distributions.OverrideEntitlement` |
+| A3 | **200** | 6 | 56 | 200 | 74 | 39 | +`Inventory.Beneficiaries.Attachments.View` (roles holding Beneficiaries.View), +`.Manage` (roles holding `.Update`) |
+| A4 | **201** | 7 | 56 | 201 | 74 | 39 | +`Inventory.Beneficiaries.Delete`, Admin only (removed from InventoryManager by the grant step) |
+
+**Other modules (unchanged):** Kitchen 53, Hr 38, Finance 39, Suppliers 8.
+
+**Count assertions to update:**
+- `scripts/cloud-fresh-check.sh:55`;
+- `scripts/cloud-verify.sh:18` (and its stale "184" comment at `:7`);
+- `check-logins.mjs:23` (through `EXPECTED_CATALOG`);
+- `fin1.mjs:9,17,34`;
+- `kx.mjs:40`;
+- `fix5.mjs:136,139`.
+
+**Role grants.**
+- `Inventory.Beneficiaries.View` is held today only by Admin, InventoryManager and Storekeeper; no Kitchen or Finance
+  role holds it.
+- The new permission strings keep the `Inventory.` prefix and Module "Inventory", like the existing beneficiary
+  permissions: `Inventory.Beneficiaries.Attachments.View`/`.Manage` and `Inventory.Beneficiaries.Delete`.
+
+### 10. Contradictions and deviations, for approval
+1. **No case-type filter is left in Inventory after A1.** "Update Inventory's report filter to any-match" has nothing to
+   update (accepted). `GetIdsByCaseTypeAsync` is kept, as any-match on the join table.
+2. **`DistributionDetail.EntitlementOverrideReason` and its column are kept** as read-only history. Dropping them would
+   be data loss the owner has not approved. Only the confirm-time input goes.
+3. **Storage path.** It follows FR §21 (`Beneficiaries/Beneficiary/{id}/<guid>.<ext>`), not the plan's literal
+   `beneficiaries/{id}/`. The file name on disk is always a fresh Guid (R7).
+4. **Permission strings carry the `Inventory.` prefix** (see the counts table).
+5. **`PermissionDefinition.LabelEn` and `PermissionCatalogEntry.LabelEn` are removed in A1b (R8).** They are never
+   populated.
+6. **The `HasCredit` gate on Complete is dropped in A5.** No new credit is ever written. Existing credit rows stay as
+   history, and `Unallocate` still reverses them.
+7. **There is no generic future-date rule for a sponsorship payment yet.** A5 quotes the existing date rule, or adds
+   `Sponsorship.PaymentInFuture` (R5).
+
+**STOP — awaiting owner approval before BS-A1.**
+
+## BS-A1 — remove Needs (cloud, ben-sponsor-changes)
+
+**Precedence:** BS-API-PLAN-REVIEW (R1–R12) → BS-A0-DECISIONS → BS-API-PLAN-V2-REVIEW → the session plan → BEN-SPONSOR-CHANGES-PLAN.
+
+### Environment (cloud)
+- Set up with `scripts/cloud-setup.sh`, `cloud-seed-users.sh` and `cloud-kproof-data.sh`.
+- **The container secret `AMS_TEST_PASSWORD` has no digit**, while the seeded password policy requires one (the seed failed
+  with `400 Auth.PasswordRequiresDigit`). For this session only, the shells append one digit in memory. Nothing is
+  written to a file or the repo.
+- `pg_dump` 16 on the host refuses the 17.11 server, so the dumps are taken inside the server container
+  (`docker exec ams-modular-postgres pg_dump`).
+
+### Baseline (master `eb767d1`, before any BS change)
+`node scripts/kproof/proofs/run.mjs` on dev passed: **402 / 402**, 39 runners, 0 failed (1813 s).
+
+### Beneficiary data snapshot (the owner rule, before the first BS migration)
+- `pg_dump -Fc ams_modular` → `scratchpad/ams_modular_pre_bs.dump` (1,216,750 bytes, 121 table-data entries).
+- `bs_snap."Beneficiaries"`, `bs_snap."CaseTypes"` and `bs_snap."SocialStatuses"` are full copies of the three `ben` tables.
+  **`bs_snap` is dev only:** never in a migration, never on a fresh or production database. It is dropped on dev after
+  the PR merges.
+- Count and md5 (`md5(string_agg(t::text,'' ORDER BY "Id"))`), before and after the A1 migrations:
+
+  | Table | Before | After A1 |
+  |---|---|---|
+  | `ben.Beneficiaries` | 4 `87ec8cb3a1f40b53d6cb3a38385855f1` | 4 `87ec8cb3a1f40b53d6cb3a38385855f1` |
+  | `ben.CaseTypes` | 1 `c4002dc9964c6e296c95f4ed2efc612e` | 1 `c4002dc9964c6e296c95f4ed2efc612e` |
+  | `ben.SocialStatuses` | 1 `4db1bcc247ce643b2c7c2ab4a13a01ce` | 1 `4db1bcc247ce643b2c7c2ab4a13a01ce` |
+
+  `diff` → identical.
+
+### What changed
+- **Beneficiaries, deleted:**
+  - domain: `BeneficiaryNeed`, `NeedFrequency`/`NeedStatus`, `NeedErrors`;
+  - handlers: `CreateNeed`, `UpdateNeed`, `ChangeNeedStatus`, `GetNeeds`, `NeedPairLock`;
+  - contracts: `NeedContracts`, `IBeneficiaryNeedReader` (+ its implementation and registration), `BeneficiaryNeedLock`;
+  - persistence: `BeneficiaryNeedConfiguration`, the `BeneficiaryNeeds` DbSet;
+  - routes: `/api/beneficiaries/{id}/needs` and `/api/needs*`;
+  - the five `Inventory.Needs.*` permissions (`ExpectedCount` 9 → 4);
+  - the now-unused `Beneficiaries.Application` → `Inventory.Contracts` project reference (only `CreateNeed` used it).
+- **Inventory, deleted:** `NeedDueEvaluator`/`NeedDueResult` and the three need enums; `SettingKeys.NeedPeriodAnchor`, its
+  seed and its validator case; `DistributionItem.NeedId`/`AttachNeed` and its index; the add-line need checks; the confirm
+  attach, need locks, ownership check and entitlement guard; `Inventory.Distributions.OverrideEntitlement`
+  (`ExpectedCount` 57 → 56); the needs-fulfilment report (query, handler, validator, route); `NeedsDueThisPeriod`; the
+  seven need/entitlement error codes (both resx files, 15 entries each with the 8 `Need.*`).
+- **Decision #2:** `Distribution.EntitlementOverrideReason` is dropped: the column, `Confirm(...)`'s parameter, the
+  `DistributionDetail` field and the confirm request/validator. `ConfirmDistributionCommand(Guid Id)`; the confirm route
+  takes no body.
+- **`DistributionReallocator`** re-runs FEFO per product and writes one line per allocation line (no need split).
+- **`DistributionEntitlementOverridden`** stays in `StockAlertEvents.cs`, unchanged in shape, `[Obsolete]`, never
+  enqueued.
+- **`InventoryRoleSeeder`:**
+  - the Storekeeper literal `"Inventory.Needs.View"` is removed;
+  - new one-time step **`Seed.NeedsCleanupV1`** deletes the six names from role claims, user claims and user permission
+    overrides, logs the counts and keeps them in the marker;
+  - the seeder became `partial` with an `ILogger` (from `HrModule.SeedAsync`).
+- **AMS0002:** Inventory handler-class pragmas **6 → 5**. `GetNeedsFulfilmentReportHandler`'s pragma went with the report.
+  Its non-handler list is unchanged.
+- **kproof:**
+  - `lib.mjs` now holds `EXPECTED_CATALOG` / `EXPECTED_ROLE_CLAIMS`, used by fin1, kx and fix5, so each BS session edits one
+    place;
+  - `cloud-verify.sh` and `cloud-fresh-check.sh` expect 198;
+  - rv3 proofs 4 and 8 are retired (comments left in place); `ds.mjs` stops sending `needId` / `entitlementOverrideReason`;
+  - new runner **`bs`** is registered in `run.mjs`.
+
+### Migrations
+- **Inventory `20261016221427_BSRemoveNeeds`:**
+  - Up: `DELETE` the `Inventory.NeedPeriodAnchor` setting row; drop `IX_DistributionItems_NeedId`,
+    `Distributions.EntitlementOverrideReason` and `DistributionItems.NeedId`.
+  - Down: the columns (nullable) and the index, empty; the setting is not re-seeded.
+- **Beneficiaries `20261016221434_BSRemoveNeeds`:** Up drops `ben.BeneficiaryNeeds`; Down recreates it empty.
+- Applied on **dev** through `cloud-setup.sh`'s idempotent scripts, and on **fresh** through `cloud-fresh-check.sh`:
+
+  ```
+  [22:43:21] fresh /health = 200
+  [22:43:22] fresh catalog count = 198
+  [22:43:22] fresh-database bring-up OK
+  ```
+
+- The boot after the migration logged:
+
+  ```
+  [22:42:19 INF] Seed.NeedsCleanupV1: removed the Needs permissions - role claims 13, user claims 0, overrides 0.
+  ```
+
+  The 13 are Admin 6, InventoryManager 6 and Storekeeper 1.
+
+### Permission counts (R3), live
+| | Catalog | Beneficiaries | Inventory | Admin | InventoryManager | Storekeeper |
+|---|---|---|---|---|---|---|
+| master | 204 | 9 | 57 | 204 | 78 | 39 |
+| **BS-A1** | **198** | **4** | **56** | **198** | **72** | **38** |
+
+### Proofs: `node scripts/kproof/proofs/run.mjs bs` (dev)
+```
+bs ben: Beneficiaries {"snap":4,"present":4,"onlyInBen":0,"onlyInSnap":0,"cols":16}
+bs ben: CaseTypes {"snap":1,"present":1,"onlyInBen":0,"onlyInSnap":0,"cols":6}
+bs ben: SocialStatuses {"snap":1,"present":1,"onlyInBen":0,"onlyInSnap":0,"cols":6}
+PASS bs ben - Beneficiary data: every bs_snap row of the 3 ben tables is still there and every kept column is unchanged (EXCEPT both ways = 0)
+bs A1.1: GET /api/needs -> 404
+bs A1.1: POST /api/needs -> 404
+bs A1.1: GET /api/needs/00000000-0000-0000-0000-000000000001 -> 404
+bs A1.1: PUT /api/needs/00000000-0000-0000-0000-000000000001/pause -> 404
+bs A1.1: GET /api/beneficiaries/01a146e1-a50c-7fef-971d-e88338113e3a/needs -> 404
+bs A1.1: GET /api/inventory/reports/needs-fulfilment -> 404
+PASS bs A1.1 - Needs routes are gone
+bs A1.2: status Confirmed, lines 7, keys id,distributionNumber,beneficiaryId,warehouseId,distributionDate,status,issuedByEmployeeId,proofFileId,cancelReason,notes,items,requiresProof,source,sourceSupplierId
+PASS bs A1.2 - A distribution with two lines of the same product confirms with no entitlement check (stock −7, both lines kept, no needId/entitlementOverrideReason in the read)
+bs A1.3: catalog 198; Beneficiaries 4
+bs A1.3: role/user claims/overrides of the removed names: 0 0 0; marker: BS-A1: removed Inventory.Needs.* and Inventory.Distributions.OverrideEntitlement - role claims 13, user claims 0, user permission overrides 0.
+PASS bs A1.3 - Catalog 198; Beneficiaries 4; no removed permission in the catalog, the role claims, the user claims or the overrides; Seed.NeedsCleanupV1 present
+bs A1.4: table/NeedId/EntitlementOverrideReason/setting = 0 0 0 0
+bs A1.4: dashboard keys totalStockValue,productsBelowMinimum,batchesExpiringSoon,distributionsThisMonth,beneficiariesServedThisMonth
+PASS bs A1.4 - Schema: ben.BeneficiaryNeeds, inv.DistributionItems.NeedId, inv.Distributions.EntitlementOverrideReason and the NeedPeriodAnchor setting are gone; the dashboard has no needsDueThisPeriod
+| bs | 5 | 5 | 0 |
+```
+
+### Checks
+- `dotnet build Ams.Modular.slnx -warnaserror`: success.
+- `bash scripts/format-check.sh`: exit 0.
+- `check-resx` across all six modules: 0 missing (Beneficiaries 7 codes, Inventory 147).
+- `check-readiness-lock`: pass.
+
+### Dev regression (after the migration)
+`node scripts/kproof/proofs/run.mjs` on dev passed: **405 / 405**, 40 runners incl. `bs`, 0 failed (1885 s).
+
+- 405 = the baseline's 402, minus rv3's 2 retired need proofs, plus `bs`'s 5.
+- fin1 1/2, kx 0 and fix5 6 assert the catalog of 198 and the new role counts through `lib.mjs`.
+
+### Deviations
+1. **`Seed.NeedsCleanupV1` also cleans user claims and overrides, not only role claims** (the brief said role claims).
+   This follows the FIX-5 `Seed.CostingCleanupV1` precedent: a stored permission name the registry no longer knows makes
+   `SetRolePermissions` reject the role. The live counts were role claims 13, user claims 0, overrides 0.
+2. **A1.2's proof has no "before" catalog quote in this run,** because the API was rebuilt before the proof. The 204 is
+   the baseline's own proof (fin1 1 / kx 0 / fix5 6, all PASS on master).
+
+## BS-A1b — remove the English name columns (cloud, ben-sponsor-changes)
+
+**Sources:**
+- `REMOVE-NAMEEN-PLAN.md` §4 (NE-A0…A3), folded into BS as its §2 allows;
+- BS-API-PLAN-REVIEW **R8** (English text outside the columns);
+- BS-A0-DECISIONS #5 (`LabelEn`), with the plan-mode answer "remove it anyway". It is not a column.
+
+### What changed
+- **Code:** the 18 columns (PROGRESS BS-A0 §4) are gone from:
+  - domain entities and their `Create`/`Update` signatures;
+  - EF configurations;
+  - contracts, request records, validators, handlers and projections;
+  - the directories `ProductRef`, `SupplierRef`, `KitchenRef` and `BeneficiaryRef` (positional records, re-shaped);
+  - the English search predicates: `GetEmployees`, `HrDiscoverySources`, `GetBeneficiaries`, `GetSupplierLookup`,
+    `SupplierSearchSource`, `InventoryDiscoverySources` and `KitchenDirectory`;
+  - the computed `EmployeeListItem.FullNameEn`;
+  - the seeders: `LookupSeeder` (now plain Arabic string lists), `AdminSeeder`, `InventoryLookupSeeder` (`"Goods"`/`"Money"`),
+    and `FinanceSeeder` (fund names, 18 category tuples).
+- **R8 (English outside the columns):**
+  - `PermissionDefinition.LabelEn` and `PermissionCatalogEntry.LabelEn` are removed, together with the English label
+    argument in all six permission sources (Kitchen 53, Inventory 56, Finance 39, Suppliers 8, Beneficiaries 4, plus Hr's
+    named `labelEn`), so the catalog no longer has a `labelEn` key.
+  - Nothing else carried English: the JWT `name` claim (`DisplayName` = Arabic), `MyProfile`, the PDF/letter text and
+    the audit displays were already Arabic-only (BS-A0 §4).
+  - Comments that said "Arabic and English names" are corrected.
+- **Event contracts:** none carried an English name (`Hr.Contracts.Events`, `Finance`, `Inventory`, `Kitchen` events),
+  so REMOVE-NAMEEN §4's "keep the shape, send null" had nothing to apply to.
+- **kproof:**
+  - the English-name fields are gone from the 8 JSON data files, `kproof-data.mjs`, `seed-users.mjs`, `finlib.mjs` and the
+    proofs (the API ignored them anyway);
+  - `rv6.mjs:269`'s raw SQL no longer reads `FirstNameEn`/`LastNameEn`;
+  - ks1 7's title is now "Arabic names only".
+- **Guard:** `scripts/check-nameen.sh`, run by `scripts/format-check.sh` and so by CI, fails on
+  `(Name|FullName|FirstName|LastName|Label)En` in `src/**` outside `Migrations/`. It is clean on the tree, and its
+  positive control (`NAMEEN_CHECK_BREAK=1` plants one hit in a temp file) prints the hit and exits 1.
+
+### Order (REMOVE-NAMEEN §4)
+1. **Code first, full suite against the OLD schema** (the columns still there, the code ignoring them): **406/407**. The one
+   failure is `bs A1b.1`, which asserts the post-migration state and lists the exact 18 columns:
+   `ben.Beneficiaries.FullNameEn, ben.CaseTypes.NameEn, ben.SocialStatuses.NameEn, fin.Funds.NameEn, fin.TransactionCategories.NameEn, hr.AspNetUsers.FirstNameEn, hr.AspNetUsers.LastNameEn, hr.contract_types.NameEn, hr.departments.NameEn, hr.job_titles.NameEn, inv.ContributionKinds.NameEn, inv.ProductCategories.NameEn, inv.Products.NameEn, inv.UnitsOfMeasure.NameEn, inv.Warehouses.NameEn, kit.Kitchens.NameEn, kit.Meals.NameEn, sup.Suppliers.NameEn`.
+   Every other runner is green.
+2. **`FullNameEn` exported before the drop:** `\copy` of `(Id, BeneficiaryNumber, FullNameEn)` →
+   `scratchpad/beneficiaries_fullnameen_backup.csv`, **13 rows**. All 13 values are NULL
+   (`count(*) 13, count("FullNameEn") 0`), so no beneficiary had an English name on dev.
+3. **`pg_dump -Fc`** → `scratchpad/ams_modular_pre_a1b.dump` (2,759,044 bytes).
+4. **The 17 table counts, and 7 Arabic searches captured** (`scripts/kproof/bs-search-capture.mjs --out`).
+5. **`RemoveEnglishNames` × 6:** Hr `20261016234828`, Inventory `…234836`, Suppliers `…234843`, Beneficiaries `…234850`,
+   Kitchen `…234858`, Finance `…234905`.
+   - Up `DropColumn` exactly the 18 columns; Down `AddColumn` nullable `character varying(150)`.
+   - `dotnet format` after.
+6. Applied on dev (`cloud-setup.sh`), then the API booted, so every seeder ran on the dropped columns with no error.
+
+### Proofs
+**The 17 tables, row counts unchanged** (`diff` → identical):
+
+| Table | Before | After |
+|---|---|---|
+| `hr.departments` | 42 | 42 |
+| `hr.job_titles` | 5 | 5 |
+| `hr.contract_types` | 4 | 4 |
+| `hr.AspNetUsers` | 88 | 88 |
+| `inv.ContributionKinds` | 2 | 2 |
+| `inv.ProductCategories` | 5 | 5 |
+| `inv.UnitsOfMeasure` | 15 | 15 |
+| `inv.Products` | 320 | 320 |
+| `inv.Warehouses` | 42 | 42 |
+| `sup.Suppliers` | 61 | 61 |
+| `ben.Beneficiaries` | 13 | 13 |
+| `ben.CaseTypes` | 4 | 4 |
+| `ben.SocialStatuses` | 4 | 4 |
+| `kit.Kitchens` | 41 | 41 |
+| `kit.Meals` | 316 | 316 |
+| `fin.TransactionCategories` | 26 | 26 |
+| `fin.Funds` | 36 | 36 |
+
+**Columns:**
+- `select count(*) from information_schema.columns where (column_name ilike '%nameen%' or column_name ilike '%labelen%') and table_schema <> 'bs_snap'`
+  → **0**.
+- The only `*NameEn` columns left in the dev database are the three in `bs_snap` (the pre-BS copy, dev only):
+  `bs_snap.Beneficiaries.FullNameEn`, `bs_snap.CaseTypes.NameEn`, `bs_snap.SocialStatuses.NameEn`.
+- On the fresh database the count is 0 with no exception.
+
+**The Arabic search returns the same rows** (`bs-search-capture.mjs --compare`):
+```
+beneficiaries: identical (7 → 7)
+employees: identical (12 → 12)
+products: identical (50 → 50)
+kitchens: identical (35 → 35)
+suppliers: identical (13 → 13)
+globalBeneficiary: identical (5 → 5)
+globalEmployee: identical (5 → 5)
+every Arabic search returns the same rows
+```
+
+**`bs` runner (dev, after the migration):** 7/7.
+```
+bs ben: Beneficiaries {"snap":4,"present":4,"onlyInBen":0,"onlyInSnap":0,"cols":15}
+bs ben: CaseTypes {"snap":1,"present":1,"onlyInBen":0,"onlyInSnap":0,"cols":5}
+bs ben: SocialStatuses {"snap":1,"present":1,"onlyInBen":0,"onlyInSnap":0,"cols":5}
+bs A1b.1: (none)
+bs A1b.2: /api/permissions/catalog -> 36287 bytes, English field absent
+bs A1b.2: /api/employees?page=0&pageSize=5 -> 1172 bytes, English field absent
+bs A1b.2: /api/finance/funds, /api/finance/categories, /api/inventory/products, /api/inventory/warehouses, /api/kitchens,
+          /api/suppliers, /api/case-types, /api/beneficiaries/{id} -> English field absent
+```
+The beneficiary snapshot compare uses the kept columns: 16 → 15 on `Beneficiaries` and 6 → 5 on the two lookups, because
+`FullNameEn`/`NameEn` are gone. Every kept column is unchanged (`EXCEPT` both ways = 0); the dropped one is covered by
+the CSV export.
+
+**Full suites:**
+- dev: **407 / 407** (1891 s);
+- fresh `ams_modular_bs_fresh`: **407 / 407** (1808 s). Set up with all migrations, a second API on :5281,
+  `seed-users.mjs` and `kproof-data.mjs` through the API, then `run.mjs`. There, `bs ben` reports "no bs_snap (a fresh
+  database)" and `bs A1b.1` "(none)".
+
+### Checks
+- `dotnet build -warnaserror`: success.
+- `format-check.sh`: exit 0, incl. `[nameen-check] … ok`.
+- `check-resx`: 0 missing in all six modules.
+- `check-readiness-lock`: pass.
+
+### Release note (REMOVE-NAMEEN §4 NE-A3, R1)
+- The web's BS-W0b (NE-W1) merges **before or with** this API PR.
+- Take a production `pg_dump` before deploying.
+- A search that matched only an English name now finds nothing (expected); Arabic name, number and code still match.
+
+### Deviations
+1. **The `bs_snap` copies keep three `*NameEn` columns on dev** until the PR merges, so the information_schema check excludes
+   `bs_snap` on dev. It is literally 0 on the fresh database.
+2. **`LabelEn` is not a column.** The owner chose to remove it as an R8 code removal, so the column inventory stays 18
+   (decision #5's "19" applied only if it were a column).
+
+## BS-A2 — priority and many case types (cloud, ben-sponsor-changes)
+
+### What changed
+- **Priority (change #7, default A1):**
+  - new `ben.BeneficiaryPriorities`: Id; NameAr `varchar(150)` `ar_eg_icu`; Rank `int` unique (`UX_BeneficiaryPriorities_Rank`);
+    ColorToken `varchar(32)`, a design-token name; IsActive; CreatedAtUtc / UpdatedAtUtc; xmin; `IAuditable`. **No English
+    column.**
+  - The migration seeds «عالية 1 danger / متوسطة 2 warning / منخفضة 3 success» with fixed ids
+    `01a14800-0000-7000-8000-00000000000{1,2,3}`.
+  - Admin CRUD: `GET/POST /api/beneficiary-priorities`, `PUT /api/beneficiary-priorities/{id}`, gated on `Settings.View`/`Update`
+    like case types. Deactivating is `isActive: false`; there is no delete (BR-007).
+  - Picker: `GET /api/beneficiaries/lookups/priorities` (`Inventory.Beneficiaries.View`).
+  - A rank already in use → 409 `Priority.RankTaken`.
+- **Beneficiary:** `PriorityId` (nullable FK Restrict) is added as **NULL for every existing row**; nothing is guessed.
+- **Case types (change #8):**
+  - new link table `ben.BeneficiaryCaseTypes` (PK `BeneficiaryId, CaseTypeId`; both FKs Restrict; index on `CaseTypeId`;
+    `IAuditable`), replacing `Beneficiaries.CaseTypeId`.
+  - **One rule set, `BeneficiaryClassification`:**
+    - 1..10 distinct case types (validator, Arabic messages);
+    - every id exists (400 `Beneficiary.CaseTypeNotFound`);
+    - a case type the beneficiary does not already hold must be active (409 `CaseType.Inactive`), while one it holds may stay
+      after being deactivated;
+    - same for the priority (400 `Beneficiary.PriorityNotFound`, 409 `Priority.Inactive`, an unchanged inactive priority
+      stays).
+    - The link rows are replaced as a set.
+- **Reads (`BeneficiaryReadModel`):** the page rows (priority via a left join) are read, then the page's case types in ONE
+  query. Ordering is done on the raw join before the projection (see Deviations).
+- **List:**
+  - `caseTypeId` (any match among the beneficiary's case types) and `priorityId` filters;
+  - `sort=priorityRank` (rank ascending, no priority last, then number); any other `sort` → 400.
+- **`IBeneficiaryDirectory`:**
+  - `BeneficiaryRef.CaseTypeId` → `CaseTypeIds` (no consumer read it);
+  - `GetIdsByCaseTypeAsync` is any-match on the link table (decision #1).
+- **New error codes** (both resx files): `Priority.NotFound`, `Priority.RankTaken`, `Priority.Inactive`,
+  `Beneficiary.PriorityNotFound`, `CaseType.Inactive`.
+- **kproof:** the fixture, rv3 and fin5 send `caseTypeIds: [..]`.
+
+### Contract diff for the web (R6 - `caseTypeId` REMOVED, the release is coupled)
+| Endpoint / DTO | Before | After |
+|---|---|---|
+| `GET /api/beneficiaries`, `GET /api/beneficiaries/{id}` (`BeneficiarySummary`) | `…, socialStatusId, caseTypeId, householdSize, address, notes, isActive, registeredOn` | `…, socialStatusId, householdSize, address, notes, isActive, registeredOn, caseTypes: [{id, nameAr}], priority: {id, nameAr, rank, colorToken} \| null` |
+| `POST /api/beneficiaries` (`CreateBeneficiaryCommand`) | `caseTypeId: guid` | `caseTypeIds: guid[]` (1..10, distinct), `priorityId: guid \| null` |
+| `PUT /api/beneficiaries/{id}` | `caseTypeId: guid` | `caseTypeIds: guid[]`, `priorityId: guid \| null` |
+| `GET /api/beneficiaries` query | `includeInactive, searchText, page, pageSize` | + `caseTypeId`, `priorityId`, `sort=priorityRank` |
+| new | — | `GET/POST /api/beneficiary-priorities`, `PUT /api/beneficiary-priorities/{id}` (`{nameAr, rank, colorToken, isActive}`), `GET /api/beneficiaries/lookups/priorities` |
+| `caseTypeNameAr` | not an API field (the web derived it) | the web reads `caseTypes[].nameAr` |
+
+The Kitchen and Finance beneficiary lookups (`BeneficiaryLookupItem`, `FinanceBeneficiaryLookupItem`) never carried a case
+type and are unchanged.
+
+### Migration `20261017000000_BSPriorityAndCaseTypes` (Beneficiaries), hand-ordered
+- **Up:**
+  1. create `BeneficiaryCaseTypes`;
+  2. `INSERT … SELECT "Id","CaseTypeId" FROM ben."Beneficiaries"`;
+  3. only then drop the FK, the index and the column `CaseTypeId`;
+  4. create and seed `BeneficiaryPriorities`;
+  5. add `PriorityId` (NULL), its index and FK.
+- **Down:**
+  1. drop `PriorityId` and the priorities;
+  2. re-add `CaseTypeId` nullable and fill it with each beneficiary's lowest case-type id;
+  3. `SET NOT NULL`, index, FK;
+  4. drop the link table.
+
+### Proofs
+**On a copy of dev** (`ams_modular_bs_copy`, restored from a dump of dev, then dropped):
+- `bs_snap.ben_casetype_pre_a2` captured 16 rows; after the A2 migration:
+
+  ```
+  16 16 0 0 0 1:عالية,2:متوسطة,3:منخفضة
+  ```
+
+  That is: pre rows / link rows / pre EXCEPT links / links EXCEPT pre / beneficiaries with a priority / the seeded priorities.
+- **Down** on the same copy (`migrations script BSPriorityAndCaseTypes RemoveEnglishNames`):
+
+  ```
+  0 0 0
+  ```
+
+  That is: pre EXCEPT restored `CaseTypeId` / restored EXCEPT pre / the two new tables left. Every case type came back
+  exactly.
+
+**On dev:**
+- Before the migration: `bs_snap.ben_casetype_pre_a2` = 18 rows, and a `pg_dump -Fc` → `scratchpad/ams_modular_pre_a2.dump`.
+- `node scripts/kproof/proofs/run.mjs bs`: **11/11**.
+
+```
+bs ben: Beneficiaries {"snap":4,"present":4,"onlyInBen":0,"onlyInSnap":0,"cols":14}
+bs ben: CaseTypes {"snap":1,"present":1,"onlyInBen":0,"onlyInSnap":0,"cols":5}
+bs ben: SocialStatuses {"snap":1,"present":1,"onlyInBen":0,"onlyInSnap":0,"cols":5}
+bs A2.0: seeded priorities 1:عالية,2:متوسطة,3:منخفضة
+bs A2.0: pre-A2 rows / their links / pre EXCEPT join / join EXCEPT pre / with a priority = 18 18 0 0 0
+bs A2.1: caseTypes [{"id":"01a14747-6acb-…","nameAr":"KPROOF-BS نوع أ MVBNY6UW"},{"id":"01a14747-6ae1-…","nameAr":"KPROOF-BS نوع ب MVBNY6UW"}], priority {"id":"01a14800-0000-7000-8000-000000000001","nameAr":"عالية","rank":1,"colorToken":"danger"}, keys id,beneficiaryNumber,fullNameAr,nationalId,dateOfBirth,phone,socialStatusId,householdSize,address,notes,isActive,registeredOn,caseTypes,priority
+bs A2.1: filter 01a14747-6acb-… -> 1 row(s)
+bs A2.1: filter 01a14747-6ae1-… -> 1 row(s)
+bs A2.2: BEN_0030:1 BEN_0029:3 BEN_0028:-
+  POST /api/beneficiary-priorities -> 409 Priority.RankTaken «يوجد أولوية أخرى بنفس الترتيب.»
+  POST /api/beneficiaries -> 409 CaseType.Inactive «نوع الحالة غير مفعّل.»
+  POST /api/beneficiaries -> 409 Priority.Inactive «هذه الأولوية غير مفعّلة.»
+  PUT /api/beneficiaries/… -> 409 CaseType.Inactive «نوع الحالة غير مفعّل.»   (adding an inactive one to a set)
+  POST /api/beneficiaries -> 400 (no case type) / 400 (repeated) / 400 (11 case types)
+bs A2.3: kept inactive case type and priority on unchanged edits; links of …: 2
+```
+
+- The beneficiary snapshot compare passes on the kept columns: `Beneficiaries` 15 → 14, because `CaseTypeId` is gone. Its
+  values are covered by A2.0's link compare.
+
+### Checks
+- `dotnet build -warnaserror`: success.
+- `format-check.sh`: exit 0, NameEn guard ok.
+- `check-resx`: Beneficiaries 12 codes, 0 missing (all six modules 0 missing).
+- `check-readiness-lock`: pass.
+
+### Full suite (A2 build)
+```
+dev   (ams_modular,          CLOUD, 411 proofs): 410 passed, 1 failed - rv3 11
+fresh (ams_modular_bs_fresh, CLOUD, 411 proofs): 410 passed, 1 failed - rv3 11
+rv3 11: ERROR: column "CaseTypeId" does not exist  (select "CaseTypeId" from ben."Beneficiaries" …, rv3.mjs:170)
+```
+- `rv3.mjs:170` read the case type from the dropped column. It now reads `ben."BeneficiaryCaseTypes"`, the same fix as the
+  `caseTypeIds` request bodies A2 already changed. The proof has no other dependency on the column.
+- Re-run on dev after the fix: `rv3 9/9`, including `PASS rv3 11` (`search "%": 0 rows (all 38, literal matches 0)`).
+- Every other runner was green on both databases.
+
+### Deviations
+1. **Found and fixed during the proof:** the first list implementation ordered an `IQueryable<Row>` (a record) after the
+   projection, which gave 500 `could not be translated`. This is the same EF trap CLAUDE.md records for H17/N9. The ordering
+   now runs on the raw `{ b, p }` join before the `Select`, and both list calls in A2.1/A2.2 then pass.
+2. **IDE0031 is suppressed around the EF projection** (`p != null ? p.NameAr : null`), because the `?.` it suggests is not
+   allowed in an expression tree.
+
+## BS-A3 — beneficiary attachments (cloud, ben-sponsor-changes)
+
+### What changed
+- **New table `ben.BeneficiaryAttachments`** (migration `BSAttachments`). **No English column.**
+  - Columns: Id; BeneficiaryId (FK Restrict, indexed); Title `varchar(150)` `ar_eg_icu`; OriginalName `varchar(260)`;
+    ContentType; SizeBytes; StoragePath `varchar(500)`; Sha256; IsImage; UploadedByEmployeeId (bare Guid, no FK to hr);
+    UploadedAtUtc; IsActive / CreatedAtUtc / UpdatedAtUtc; xmin.
+  - `IAuditable`, so an upload and a removal each write an audit row.
+- **Routes**, all under `/api/beneficiaries/{id}/attachments`:
+
+  | Route | Gate | What it does |
+  |---|---|---|
+  | `GET /` | `Inventory.Beneficiaries.Attachments.View` | newest first, `uploadedByNameAr` resolved through `IEmployeeDirectory` (Hr.Contracts) |
+  | `POST /` | `.Manage` | multipart `file` + `title`; returns `{ id }` |
+  | `GET /{attachmentId}/content` | `.View` | streams the file |
+  | `DELETE /{attachmentId}` | `.Manage` | 204 |
+
+  - The list is not paged: it can hold at most 50 rows (the cap below).
+  - An inactive beneficiary may still receive attachments, because attaching moves nothing.
+- **Upload checks, in order:**
+  1. the beneficiary exists (404);
+  2. the extension is in the allowlist (jpg, jpeg, png, webp, pdf, doc, docx, xls, xlsx) → else 400
+     `Beneficiary.AttachmentTypeNotAllowed`;
+  3. the content matches the extension (`FileSignatures`) → else 400 `Beneficiary.AttachmentContentMismatch`;
+  4. under an advisory lock per beneficiary (`AttachmentLock`, tag `0x4241` «BA»), the count is below 50 → else 409
+     `Beneficiary.AttachmentLimit`;
+  5. temp write, save, commit (the DistributionProof shape).
+
+  Other limits: Title 1..150 and OriginalName ≤ 260 are validator rules (Arabic messages). Over 10 MB → 413
+  `Beneficiary.AttachmentTooLarge`; a form with no file → 400 `Beneficiary.AttachmentFileRequired`.
+- **Storage (decision 3):** the path is `Beneficiaries/Beneficiary/<beneficiaryId>/<guid>.<ext>`. The client's name is
+  kept only in `OriginalName` and in `Content-Disposition`.
+- **Content:**
+  - the stored content type;
+  - `X-Content-Type-Options: nosniff`;
+  - `inline` for images, `attachment` otherwise;
+  - `filename*=UTF-8''…` (RFC 5987) carries the Arabic name. The ASCII `filename=` fallback has `_` in place of non-ASCII
+    characters (ASP.NET's own encoding).
+- **Remove (BR-007 exception #2, owner-approved):**
+  - the command deletes the row (a tracked delete, so the audit interceptor writes a Delete row with the old values) and
+    returns the stored path;
+  - after the command's transaction has committed, the endpoint calls the new `IFileStorage.DeleteCommittedAsync`: 3 tries,
+    then a warning log;
+  - a missing file is not an error.
+- **`FileSignatures` (BuildingBlocks.Web)** gains:
+  - `.webp`: `RIFF` … `WEBP`;
+  - `.doc` / `.xls`: the OLE header `D0 CF 11 E0 A1 B1 1A E1`;
+  - `.docx` / `.xlsx`: a ZIP holding `word/document.xml` / `xl/workbook.xml`, read with `ZipArchive`;
+  - and their content types.
+
+  The four existing cases are unchanged; Hr, Inventory and Finance keep their own allowlists.
+- **Permissions (decision 4):**
+  - new: `Inventory.Beneficiaries.Attachments.View` «عرض مرفقات المستفيد» (implied by `Beneficiaries.View`) and `.Manage`
+    «إدارة مرفقات المستفيد» (implied by `.Attachments.View`);
+  - `BeneficiariesPermissionSource.ExpectedCount` 4 → 6;
+  - one-time step `Seed.BeneficiaryAttachmentsV1` (InventoryRoleSeeder): grants View to every role holding
+    `Beneficiaries.View` and Manage to every role holding `.Update`. On dev it made 3 grants (InventoryManager ×2,
+    Storekeeper ×1; Admin already holds everything through `RoleClaimSeeder`).
+  - **Counts (R3):** catalog 198 → **200**; Admin 200, InventoryManager 74, Storekeeper 39. Updated in `lib.mjs`
+    (`EXPECTED_CATALOG` / `EXPECTED_ROLE_CLAIMS`), `cloud-verify.sh` and `cloud-fresh-check.sh`.
+- **New error codes** (both resx files): `Beneficiary.AttachmentNotFound`, `.AttachmentLimit`, `.AttachmentTypeNotAllowed`,
+  `.AttachmentContentMismatch`, `.AttachmentTooLarge` (413), `.AttachmentFileRequired`, `.AttachmentFileMissing`.
+
+### Contract additions for the web
+```
+BeneficiaryAttachmentItem { id, title, originalName, contentType, sizeBytes, isImage, uploadedByEmployeeId,
+                            uploadedByNameAr | null, uploadedAtUtc }
+GET    /api/beneficiaries/{id}/attachments                          -> BeneficiaryAttachmentItem[]
+POST   /api/beneficiaries/{id}/attachments   multipart: file, title -> { id }
+GET    /api/beneficiaries/{id}/attachments/{attachmentId}/content   -> the file
+DELETE /api/beneficiaries/{id}/attachments/{attachmentId}           -> 204
+```
+
+### Proofs (`run.mjs bs`, dev, 17/17)
+```
+bs ben: Beneficiaries {"snap":4,"present":4,"onlyInBen":0,"onlyInSnap":0,"cols":14}
+bs ben: CaseTypes {"snap":1,"present":1,"onlyInBen":0,"onlyInSnap":0,"cols":5}
+bs ben: SocialStatuses {"snap":1,"present":1,"onlyInBen":0,"onlyInSnap":0,"cols":5}
+bs A3.1: list [{"title":"بحث الحالة","originalName":"بحث الحالة.pdf","isImage":false,"contentType":"application/pdf","size":116,"by":"مدير النظام"},
+               {"title":"صورة البطاقة","originalName":"صورة البطاقة.png","isImage":true,"contentType":"image/png","size":24,"by":"مدير النظام"}]
+bs A3.1: content … -> 200 image/png | inline; filename="____ _______.png"; filename*=UTF-8''%D8%B5%D9%88%D8%B1%D8%A9%20%D8%A7%D9%84%D8%A8%D8%B7%D8%A7%D9%82%D8%A9.png | nosniff=nosniff | 24 B
+bs A3.1: content … -> 200 application/pdf | attachment; filename="___ ______.pdf"; filename*=UTF-8''%D8%A8%D8%AD%D8%AB%20%D8%A7%D9%84%D8%AD%D8%A7%D9%84%D8%A9.pdf | nosniff=nosniff | 116 B
+bs A3.1: stored paths Beneficiaries/Beneficiary/01a14771-c747-…/6f8aeef0-da29-49cd-8232-287f12ecb771.png ; …/f9081fad-f591-4c21-a762-0866122895bd.pdf
+bs A3.2: row count after 0; file /root/ams-uploads/Beneficiaries/Beneficiary/01a14771-c8a1-…/17b92b20-….pdf exists after: false; audit Delete: 3 | ملف للحذف | ملف.pdf | 116
+bs A3.2: a second delete -> 404 Beneficiary.AttachmentNotFound
+  (fake.pdf = MZ bytes)  -> 400 Beneficiary.AttachmentContentMismatch
+  (tool.exe)             -> 400 Beneficiary.AttachmentTypeNotAllowed
+  (big.pdf, 11534452 B)  -> 413 Beneficiary.AttachmentTooLarge
+  (حد الحجم.pdf, 10485760 B) -> 200
+bs A3.3: no file -> 400 Beneficiary.AttachmentFileRequired «اختر ملفًا لرفعه.»
+  (title 151 chars) -> 400 Validation.General ; (title 150 chars) -> 200
+  Storekeeper upload -> 403 ; Storekeeper list -> 200 (2 attachments)
+bs A3.4: count 50; 51st -> 409 Beneficiary.AttachmentLimit
+bs A3.6: صورة.webp -> image/webp isImage=true ; تقرير.doc -> application/msword ; جدول.xls -> application/vnd.ms-excel
+         تقرير.docx -> …wordprocessingml.document ; جدول.xlsx -> …spreadsheetml.sheet
+         zip.docx / sheet.docx (an xlsx) / word.xlsx (a docx) / ole.pdf -> 400 Beneficiary.AttachmentContentMismatch
+bs A3.5: catalog 200; Inventory.Beneficiaries.Attachments.Manage:إدارة مرفقات المستفيد ; Inventory.Beneficiaries.Attachments.View:عرض مرفقات المستفيد;
+         marker: BS-A3: granted the beneficiary attachment permissions to the roles holding Beneficiaries.View/.Update - 3 grant(s).
+bs A3.5: roles with View/Update but missing the matching attachment permission: 0
+```
+**One-off concurrency check (not in the suite):** a beneficiary with 45 attachments, then 12 parallel uploads →
+`{"200":5,"409":7}`, 50 rows. `40P01` in the API log: 0.
+
+### Full suite (A3 build)
+```
+dev   (ams_modular,          CLOUD, 1901 s): | **total** | **417** | **417** | **0** |
+fresh (ams_modular_bs_fresh, CLOUD, 1813 s): | **total** | **417** | **417** | **0** |
+fresh: bs A3.5: catalog 200; … marker: BS-A3: granted … - 1 grant(s).
+fresh: bs A3.2: row count after 0; file /root/ams-uploads/Beneficiaries/Beneficiary/01a14791-…/0bf4e810-….pdf exists after: false; audit Delete: 3 | ملف للحذف | ملف.pdf | 116
+```
+- On fresh, the grant step made 1 grant: Storekeeper View. On a fresh database, InventoryManager's V1 "all Inventory"
+  filter already included both new permissions.
+
+### Checks
+- `dotnet build -warnaserror`: success.
+- `format-check.sh`: exit 0, NameEn guard ok.
+- `check-resx`: Beneficiaries 17 codes, 0 missing; all six modules 0 missing.
+- `check-readiness-lock`: pass.
+- Migration `BSAttachments` applied on dev by `cloud-setup.sh`, with a `pg_dump -Fc` taken first
+  (`ams_modular_pre_a3.dump`, scratchpad). It is applied on fresh by the fresh-suite bring-up.
+
+### Deviations
+1. **The 11 MB upload first returned a bare 400, not 413.** `FileStorage:MaxUploadBytes` (10 MiB) is also the per-section
+   multipart limit. The minimal-API binder catches the reader's `InvalidDataException` («Multipart body length limit
+   10485760 exceeded», API log) and answers 400 with no code, before `BoundedStreamReader` runs.
+   - The attachment route therefore reads the form itself (`ReadFormAsync`, `InvalidDataException` → 413
+     `Beneficiary.AttachmentTooLarge`); a form with no file gets its own code.
+   - Exactly 10 MiB still uploads (proved).
+   - The other upload routes (Hr, Inventory proof, Finance) keep the old bare-400 behaviour. That is outside this change and
+     unchanged.
+2. **The list is not paged** (RV6's optional paging): it is bounded at 50 rows by the cap.
+3. **A3.6 is an extra proof**, beyond the plan's list, for the five new content signatures.
+
+## BS-A4 — delete a beneficiary (cloud, ben-sponsor-changes)
+
+### What changed
+- **`DELETE /api/beneficiaries/{id}`**: gated on the new `Inventory.Beneficiaries.Delete` «حذف مستفيد غير نشط»
+  (`IsDangerous`, implied by `Beneficiaries.View`). It is **Admin only**.
+  - InventoryManager's V1 "all Inventory" list would grant it on a fresh database, so the one-time step
+    `Seed.BeneficiaryDeleteV1` (InventoryRoleSeeder) removes it from InventoryManager. On dev it removed 0, because V1 ran
+    there before the permission existed.
+  - **Counts (R3):** catalog **201**; Admin 201, InventoryManager 74, Storekeeper 39 (`lib.mjs`, `cloud-verify.sh`,
+    `cloud-fresh-check.sh`).
+- **`DeleteBeneficiaryHandler` - BR-007 exception #1 (owner-approved, change #3).** The order:
+  1. the **exclusive** advisory lock `BeneficiaryLinkLock.KeyFor(id)` (tag `0x424C` «BL»);
+  2. 404 `Beneficiary.NotFound` when missing;
+  3. 409 `Beneficiary.Active` «أوقف تفعيل المستفيد قبل حذفه.» when active;
+  4. every registered `IBeneficiaryUsageProbe`. Any count above 0 gives 409 `Beneficiary.InUse` «لا يمكن حذف المستفيد لأنه
+     مرتبط بسجلات أخرى ({0}).», with Args = «كفالات: 2، توزيعات: 5» and the ProblemDetails `usages` extension carrying the
+     rows (`moduleAr`, `kindAr`, `count`);
+  5. **R9 snapshot:** `AuditSnapshots.AttachToDelete(beneficiary, …)`;
+  6. tracked deletes of the attachment rows, the case-type links and the row, then save. The endpoint deletes the files
+     after commit (A3's `DeleteFileAsync`).
+
+  The audit rows already written about the beneficiary stay.
+- **Contracts (`Beneficiaries.Contracts/Beneficiaries/BeneficiaryLinks.cs`):**
+  - `IBeneficiaryUsageProbe` with `BeneficiaryUsage(ModuleAr, KindAr, Count)`;
+  - `BeneficiaryLinkLock`;
+  - `BeneficiaryLinkGuard.CheckAsync(db, directory, id)`: the **shared** lock on the caller's own connection, then the
+    directory read → `Ok` / `NotFound` / `Inactive`;
+  - `DeleteBeneficiaryCommand`.
+- **`AdvisoryLock.AcquireSharedXactAsync`** (BuildingBlocks): `pg_advisory_xact_lock_shared`. Links don't block each
+  other; a delete waits for every link in flight, and a link waits for a delete in flight.
+- **Probes** (scoped, one per module, counting every status):
+
+  | Module | Kinds counted | Pragma |
+  |---|---|---|
+  | Inventory | `inv.Distributions` «توزيعات», `inv.StockReturns` «مرتجعات» | per-method AMS0002 |
+  | Kitchen | `kit.MealDistributionLines` «وجبات موزعة» | none: not a watched set |
+  | Finance | `fin.Sponsorships` «كفالات», `fin.FinancialTransactions.PayeeBeneficiaryId` «مصروفات للمستفيد», `fin.Borrowers` «مقترضون» | per-method AMS0002 |
+
+  These six are exactly the six beneficiary columns outside `ben` (`information_schema`, quoted below).
+  `Inventory.Infrastructure` and `Finance.Infrastructure` gain a `ProjectReference` to `Beneficiaries.Contracts`
+  (Contracts only).
+- **Link guard at every path that writes a new link:**
+  - **Inventory:**
+    - distribution create, and header update when the beneficiary changes (409 `Distribution.BeneficiaryInactive`);
+    - return create (new 409 `Return.BeneficiaryInactive`).
+  - **Kitchen:** meal-line add (409 `MealDistribution.BeneficiaryInactive`). Before this it was checked only at confirm.
+  - **Finance:**
+    - the expense payee in `TransactionRules.CheckIncomeOrExpenseAsync`, i.e. create, edit and submit (new 409
+      `Finance.BeneficiaryInactive`);
+    - borrower create (`/borrowers` and inline at loan registration), and update when the link changes (404
+      `Finance.BeneficiaryNotFound` — there was no check at all before — and 409 `Finance.BeneficiaryInactive`);
+    - sponsorship create/update/activate (`SponsorshipChecks.PartiesAsync`, unchanged codes).
+- **Lock order.** The delete takes only the advisory key on the ben connection. Its probes are plain reads on the other
+  modules' connections and take no row lock. A link path takes the shared key after any row locks it already holds (for
+  example, submit after `TransactionLock`). Nothing takes a row lock while waiting on the beneficiary key in the other
+  direction, so no cycle is possible.
+- **`AuditSnapshots` (BuildingBlocks.Auditing).** A handler attaches a snapshot object to a tracked entity before removing
+  it. `AuditSaveChangesInterceptor` adds it to that entity's Delete row under `old_values.deleteSnapshot` and takes it
+  once. The audit row itself is still built only from EF metadata: `AuditLog.Record` stays internal (B18).
+- **New error codes** (both resx files): `Beneficiary.Active`, `Beneficiary.InUse` (a `{0}` template with Args, per RV6),
+  `Return.BeneficiaryInactive`, `Finance.BeneficiaryInactive`.
+
+### The six link columns
+```
+$ psql … "select table_schema||'.'||table_name||'.'||column_name from information_schema.columns where column_name ilike '%beneficiar%' …"
+ben.BeneficiaryAttachments.BeneficiaryId      (deleted with the beneficiary)
+ben.BeneficiaryCaseTypes.BeneficiaryId        (deleted with the beneficiary)
+fin.Borrowers.BeneficiaryId                   probe
+fin.FinancialTransactions.PayeeBeneficiaryId  probe
+fin.Sponsorships.BeneficiaryId                probe
+inv.Distributions.BeneficiaryId               probe
+inv.StockReturns.BeneficiaryId                probe
+kit.MealDistributionLines.BeneficiaryId       probe
+```
+
+### Proofs (`run.mjs bs`, dev, 23/23)
+```
+bs A4.1: unknown -> 404 Beneficiary.NotFound ; active -> 409 Beneficiary.Active ; InventoryManager -> 403
+bs A4.2: sponsorship   -> «لا يمكن حذف المستفيد لأنه مرتبط بسجلات أخرى (كفالات: 1).» usages [{"moduleAr":"المالية","kindAr":"كفالات","count":1}]
+bs A4.2: expensePayee  -> «… (مصروفات للمستفيد: 1).» usages [{"moduleAr":"المالية","kindAr":"مصروفات للمستفيد","count":1}]
+bs A4.2: borrower      -> «… (مقترضون: 1).»          usages [{"moduleAr":"المالية","kindAr":"مقترضون","count":1}]
+bs A4.2: distribution  -> «… (توزيعات: 1).»          usages [{"moduleAr":"المخزون","kindAr":"توزيعات","count":1}]
+bs A4.2: return        -> «… (مرتجعات: 1).»          usages [{"moduleAr":"المخزون","kindAr":"مرتجعات","count":1}]
+bs A4.2: mealLine      -> «… (وجبات موزعة: 1).»      usages [{"moduleAr":"المطبخ","kindAr":"وجبات موزعة","count":1}]
+bs A4.3: row/links/attachments left = 0 0 0; file /root/ams-uploads/Beneficiaries/Beneficiary/01a147a2-…/669cf13d-….pdf exists: false
+bs A4.3: audit Delete rows Beneficiary:3,BeneficiaryAttachment:3,BeneficiaryCaseType:3,BeneficiaryCaseType:3
+bs A4.3: snapshot {"usages":[{"count":0,"kindAr":"توزيعات","moduleAr":"المخزون"},{"count":0,"kindAr":"مرتجعات","moduleAr":"المخزون"},
+  {"count":0,"kindAr":"وجبات موزعة","moduleAr":"المطبخ"},{"count":0,"kindAr":"كفالات","moduleAr":"المالية"},
+  {"count":0,"kindAr":"مصروفات للمستفيد","moduleAr":"المالية"},{"count":0,"kindAr":"مقترضون","moduleAr":"المالية"}],
+  "fullNameAr":"KPROOF-BS مستفيد MVBRHR6O-19","priorityAr":"عالية",
+  "attachments":[{"title":"وثيقة الحذف","sizeBytes":116,"contentType":"application/pdf","originalName":"وثيقة.pdf"}],
+  "caseTypesAr":["KPROOF-BS نوع حذف أ MVBRHR6O","KPROOF-BS نوع حذف ب MVBRHR6O"],"socialStatusAr":"KPROOF-حالة MVBITAOP","beneficiaryNumber":"BEN_0103"}
+bs A4.3: earlier audit rows about the beneficiary kept: 2
+bs A4.4: distribution -> 409 Distribution.BeneficiaryInactive ; distribution header change -> 409 Distribution.BeneficiaryInactive
+bs A4.4: return -> 409 Return.BeneficiaryInactive ; meal line -> 409 MealDistribution.BeneficiaryInactive
+bs A4.4: expense payee -> 409 Finance.BeneficiaryInactive ; borrower -> 409 Finance.BeneficiaryInactive ; borrower update -> 409 Finance.BeneficiaryInactive
+bs A4.4: borrower with an unknown beneficiary -> 404 Finance.BeneficiaryNotFound ; sponsorship -> 409 Sponsorship.BeneficiaryInactive
+bs A4.5: key 4777228265679687498; distribution create -> 201 after 3016 ms (the holder slept 3000 ms)
+bs A4.6: catalog 201; Inventory.Beneficiaries.Delete «حذف مستفيد غير نشط» dangerous=true; held by Admin;
+         marker: BS-A4: Inventory.Beneficiaries.Delete kept Admin only - removed from InventoryManager: 0.
+```
+- **A4.5 is the race proof.** A psql session holds the exclusive key that the C# delete takes; the key is computed in JS
+  from the beneficiary id. A distribution create for that beneficiary blocks until the session commits (3016 ms against a
+  3000 ms sleep), then succeeds. This shows the shared/exclusive pair works across connections and modules, and that the
+  JS and C# keys are the same.
+
+### AMS0002 positive control
+Removing the probes' pragmas fails the build on exactly the four watched reads, as expected:
+```
+FinanceBeneficiaryUsageProbe.cs(12,40): error AMS0002: Method 'CountAsync' reads DbSet<Sponsorship>, but no reachable call to a scope gate …
+FinanceBeneficiaryUsageProbe.cs(13,50): error AMS0002: Method 'CountAsync' reads DbSet<FinancialTransaction>, …
+InventoryBeneficiaryUsageProbe.cs(12,41): error AMS0002: Method 'CountAsync' reads DbSet<Distribution>, …
+InventoryBeneficiaryUsageProbe.cs(13,41): error AMS0002: Method 'CountAsync' reads DbSet<StockReturn>, …
+```
+- **Non-handler AMS0002 list:** Finance + `FinanceBeneficiaryUsageProbe.CountAsync`; Inventory +
+  `InventoryBeneficiaryUsageProbe.CountAsync`.
+- No handler-class pragma was added.
+
+### Full suite (A4 build)
+```
+dev   (ams_modular,          CLOUD, 1840 s): | **total** | **423** | **423** | **0** |
+fresh (ams_modular_bs_fresh, CLOUD, 1795 s): | **total** | **423** | **423** | **0** |
+fin15 12: approvals row loanId 01a14927-… loanNumber LN_000255 borrower «KPROOF-باقي القسط MVC66OAT»; detail LN_000255 «KPROOF-باقي القسط MVC66OAT»
+```
+- **The first A4 run on dev failed `fin15 12`, and the cause was the proof, not the API.**
+  - The proof sent `?page=1&pageSize=200` to `/api/finance/approvals`, but that route's page-size parameter is `size`
+    (default 50), and the queue is ordered oldest first.
+  - Once dev held 50 pending documents, the run's new collection fell off page 1. A fresh database never holds that many,
+    so it passed there.
+  - The proof now sends `size=200` and reads the last page (`fin15.mjs`).
+  - This run: 423/423 on both databases.
+- A container restart killed the first run; the run above is the complete re-run.
+
+### Checks
+- `dotnet build -warnaserror`: success.
+- `format-check.sh`: exit 0, NameEn guard ok.
+- `check-resx`: all six modules 0 missing.
+- `check-readiness-lock`: pass.
+- No migration in A4. The dev boot ran `Seed.BeneficiaryDeleteV1`.
+
+### Deviations
+1. **R9's snapshot extends the beneficiary's own Delete audit row** (`old_values.deleteSnapshot`) instead of adding a
+   separate hand-written audit row. `AuditLog.Record` is internal on purpose (B18: no caller hand-passes an entity name,
+   action or id), and `AuditSnapshots` keeps that rule. The snapshot holds everything R9 asks for: the case-type and
+   priority names, each attachment's title, name and size, and the probe results, all six of them 0.
+2. **Sponsorships also go through the link guard.** The plan listed six paths "that lack the check", and sponsorships
+   already refused an inactive beneficiary. Without the shared lock, though, a sponsorship could still race a delete.
+   Their codes are unchanged.
+3. **Borrowers had no beneficiary check at all.** An unknown id now gives 404 `Finance.BeneficiaryNotFound`, as well as
+   the inactive check.
+4. **An unchanged link is kept on edit** (distribution header, borrower): only a changed beneficiary is guarded, matching
+   A2's rule for case types and priority. The expense payee is checked on every create, edit and submit, because submit
+   must refuse an inactive payee anyway.
+
+## BS-A5 — sponsorships: open-ended, started-periods payments, dashboard (cloud, ben-sponsor-changes)
+
+### What changed
+- **Open-ended sponsorships (change #4, A4)**, migration `BSOpenEndedSponsorships` (Finance):
+  - `Sponsorships.EndDate` nullable;
+  - `IsOpenEnded` a **stored generated column** (`"EndDate" IS NULL`), mapped with `HasComputedColumnSql(stored: true)`;
+  - `CK_Sponsorships_Dates` = `"EndDate" IS NULL OR "EndDate" >= "StartDate"`;
+  - `SponsorSettings.OverpaymentPolicy` dropped;
+  - the `Finance.SponsorshipOverpaymentPolicy` setting row deleted (and removed from the seeder, the setting validator and
+    `FinanceSettingKeys`).
+  - `Down` refuses while any open-ended sponsorship exists (it can't invent an end date) and otherwise restores everything,
+    including the setting row.
+  - Existing rows are unchanged; see the proof below.
+- **The rolling schedule.**
+  - `SponsorshipScheduleBuilder.BuildRolling` builds every period whose start is ≤ today + 12 months (`RollingHorizon`).
+    For a monthly sponsorship that is **13 periods**, months 0..12, because the 13th starts exactly at the horizon (plan
+    v3's `PeriodStart ≤ Today + 12 months`). Periods have no end date to clamp to.
+  - `Finance.Infrastructure/Sponsorships/SponsorshipScheduleExtender` is the **one place** that grows an open-ended
+    schedule. It continues the anchor index and `SeqNo`, at the current amount, is idempotent, and never touches a
+    closed-ended sponsorship.
+  - Called, in the caller's transaction, by: Activate, **Resume**, **Amend** (R2) and the job.
+  - Create, update and activate refuse an open-ended sponsorship whose first window would exceed 600 rows (one that starts
+    far in the past) with the existing 400 `Sponsorship.TooManyInstallments`. The 600 cap otherwise applies to
+    closed-ended sponsorships only.
+- **`SponsorshipScheduleJob`** (Finance.Infrastructure, registered in `FinanceModule`; the `MealExpiryWriteOffJob` shape;
+  `BackgroundLoops`-gated):
+  - It ticks every `Finance:SponsorshipScheduleJobTickSeconds` (default 60) and runs once per
+    `Finance:SponsorshipScheduleJobIntervalMinutes` (default 1440, i.e. daily; the first tick after boot always runs).
+  - Candidates are Active open-ended sponsorships whose last period starts before the horizon.
+  - Per sponsorship it takes its own scope and transaction, and **the payment approval's lock order (R2): the sponsorship
+    row `FOR UPDATE`, then its installments `FOR UPDATE` by Id** (`SponsorshipLedger.LockAsync`, called by
+    `TransactionApproval` after the document lock and before the accounts). It re-reads, extends and commits. It takes no
+    document or account lock.
+  - A Suspended sponsorship is skipped (Resume extends it). An open-ended sponsorship is **never auto-completed**.
+  - One log line per run.
+  - Per-method AMS0002 pragma, Finance non-handler list. **Positive control:** removing it fails the build with
+    `SponsorshipScheduleJob.cs(78,32): error AMS0002: Method 'CheckAsync' reads DbSet<Sponsorship>` and
+    `(112,42) … 'ExtendOneAsync' reads DbSet<Sponsorship>`.
+- **Payments (A5, A6, R5).**
+  - `SponsorshipAllocator.Allocate(open, amount, asOf)` pays only Open installments whose period has started by `asOf`,
+    oldest due first and then by `SeqNo`, so a partly paid one is filled first.
+  - `asOf` is **the payment document's date** (`TransactionApproval` passes `doc.Date`).
+  - The rest stays plain income on the account: **no credit row, no flag, no message**.
+  - Removed:
+    - the Reject path at record and at approval;
+    - `ApplyCredit` (Amend and Resume no longer apply credit);
+    - the `HasCredit` gate on Complete;
+    - `SponsorSettings.OverpaymentPolicy` and the `OverpaymentPolicy` enum and labels;
+    - the codes `Sponsorship.Overpaid`, `Sponsorship.HasCredit` and `Sponsorship.PaidBeyondEnd` (no longer reachable),
+      with their resx entries.
+  - Old credit rows stay as history (decision 6). `Unallocate` still reverses them, and `SponsorshipTotals.Credit` and
+    `SponsorshipPaymentItem.Credit` still report them; the web doesn't show them.
+  - **Auto-complete:** closed-ended only, and old credit no longer blocks it.
+- **Amend (BS-A5 + R4).** It changes only the amount: `AmendSponsorshipCommand(Id, Amount, EffectiveDate, MakeOpenEnded?)`,
+  so the end date can no longer be moved through Amend.
+  - `makeOpenEnded: true` removes a closed-ended sponsorship's end date, re-opens periods an end-date cut had cancelled,
+    un-clamps the last period, and extends. It never goes the other way: a stop is Complete or Cancel.
+- **Totals (owner decision).** For an open-ended sponsorship, `SponsorshipTotalsCalculator` counts only installments with
+  `PeriodStart ≤ today`. Closed-ended sponsorships are unchanged.
+- **The dashboard** `GET /api/finance/sponsorships/dashboard?from&to&fundId` (`Finance.Sponsorships.View`, fund scope).
+  `SponsorshipDashboard.cs` makes a fixed number of queries.
+  - **`totalCollected`:** approved incomes carrying a sponsorship, minus approved reversals of such incomes, each by its
+    own document date in the range.
+  - **`totalPaidOut` (the owner's definition):** approved expenses whose `PayeeBeneficiaryId` is a beneficiary with ≥ 1
+    non-Draft sponsorship (any fund), minus their approved reversals; any category. No expense ever carries a sponsorship
+    id (BS-A0 §5), so the payee is the link.
+  - **Defaults (R10):** with no range the totals are all-time. A `fundId` out of scope gives 404 `Finance.FundNotFound`
+    (the `FundScopeGuard` rule). `from > to` gives 400.
+  - **`currentPeriods[]`:** one card per preset present among the **Active** sponsorships in scope, Custom included
+    («الدورة الحالية»). Labels: «هذا الأسبوع» / «هذا الشهر» / «هذا الربع» / «هذا النصف» / «هذه السنة».
+    - `required` = Σ expected and `collected` = Σ paid of the Open installments whose period contains today; `remaining` is
+      the difference.
+    - `sponsorships` counts every Active sponsorship of the preset; one in a suspended gap adds 0 to the money.
+    - `periodStart`/`periodEnd` span those installments, since each sponsorship keeps its own anchor; null when there are
+      none.
+    - The range doesn't affect the cards.
+  - An empty scope gives zeros and `[]`.
+- **`fin_sponsorship_check.sql` (both copies, CI-diffed):** an approved payment's live allocations may now be LESS than
+  its amount. The check flags only more than the amount, or anything left after its reversal.
+
+### Contract diff for the web (the release is coupled, R1)
+| DTO / route | Before | After |
+|---|---|---|
+| `SponsorshipSummary`, `SponsorshipDetail` | `endDate: date` | `endDate: date \| null`, `isOpenEnded: bool` (appended) |
+| `SponsorshipDetail` | `overpaymentPolicy` | **removed** |
+| `POST /api/finance/sponsorships`, `PUT …/{id}` | `endDate` required | `endDate` optional (none = open-ended) |
+| `POST …/{id}/amend` | `{ amount, effectiveDate, endDate? }` | `{ amount, effectiveDate, makeOpenEnded? }`. `endDate` is ignored if still sent. |
+| `GET/PUT /api/finance/sponsors/{id}/settings` | `{ graceDays, overpaymentPolicy }` | `{ graceDays }` (+ `isDefault` on GET) |
+| `GET /api/finance/settings` | has `Finance.SponsorshipOverpaymentPolicy` | gone (PUT → 404 `Finance.SettingNotFound`) |
+| new | — | `GET /api/finance/sponsorships/dashboard` → `{ totalCollected, totalPaidOut, currentPeriods: [{ preset, labelAr, periodStart, periodEnd, sponsorships, required, collected, remaining }] }` |
+| error codes | `Sponsorship.Overpaid`, `.HasCredit`, `.PaidBeyondEnd` | **removed** |
+| `FinanceEnumLabels` | `overpaymentPolicy` group | **removed** (the web's `enum-labels.ts` twin should drop it too) |
+
+### Existing data is untouched
+Before the migration, dev's 234 sponsorships and 552 installments were copied to `bs_snap.sponsorships_pre_a5` and
+`bs_snap.installments_pre_a5` (dev only, dropped with `bs_snap`). After it:
+```
+sponsorships  new EXCEPT old / old EXCEPT new  = 0 0
+installments  new EXCEPT old / old EXCEPT new  = 0 0
+open-ended rows after the migration             = 0
+fin_sponsorship_check.sql                        -> 0 rows
+fin."Settings" 'Finance.SponsorshipOverpaymentPolicy' -> 0 rows ; fin."SponsorSettings" columns: SupplierId, GraceDays, ModifiedBy, ModifiedAtUtc
+```
+
+### Proofs (`run.mjs bs`, dev, 32/32; A5.9 with the fast job)
+```
+bs A5.1: rows 13 (2026-10-17 … 2027-10-17, horizon 2027-10-17); endDate null; isOpenEnded true;
+         totals {"expected":1000,"dueToDate":1000,"received":0,"pending":0,"remaining":1000,…}
+bs A5.2: rows 6, endDate 2027-03-17, isOpenEnded false, last period 2027-03-17, expected 1800
+bs A5.3: rows 13, endDate null, isOpenEnded true, expected 500.00,600.00,600.00,…,600.00      (MakeOpenEnded, 3 months left)
+bs A5.4: rows 53 → 55; last period 2027-10-16 (horizon 2027-10-17)                              (weekly, Resume after 2 weeks)
+bs A5.5: paid 1000.00,0.00,0.00…; allocated 1000.00; credit rows 0; payment {…"amount":1500,…"allocatedToInstallments":1000,"credit":0}
+bs A5.6: paid 1000.00,600.00,0.00…                                                              (600 then 1,000)
+bs A5.7: POST …/payments (tomorrow) -> 400 Finance.FutureDate
+bs A5.8: dashboard all-time 25420 / 40; SQL 25420 / 40
+bs A5.8: range 2026-09-17..2026-10-17: 25420 / 40; SQL 25420 / 40
+bs A5.8: cards ["Weekly:هذا الأسبوع:9:100/0","Monthly:هذا الشهر:151:26410/11780","Quarterly:هذا الربع:8:0/0","Yearly:هذه السنة:8:9600/0","Custom:الدورة الحالية:8:0/0"]; Monthly SQL 151 26410 11780
+bs A5.8: loan fund -> {"totalCollected":0,"totalPaidOut":0,"currentPeriods":[]} ; unknown fundId -> 404 Finance.FundNotFound ; from > to -> 400
+bs A5.9: rows 53 → 53 across 6 job runs          (6 log lines = 3 runs; each line is logged twice, Serilog + console)
+bs A5.9: after one week shifted back: rows 54
+bs A5.9: 20 rounds: approvals 200; rows 74 (expected 74); 40P01 0 → 0
+```
+- **A5.9** ran with the dev API restarted through `scripts/kproof/restart-api.sh` with
+  `Finance__SponsorshipScheduleJobTickSeconds=1` and `Finance__SponsorshipScheduleJobIntervalMinutes=0`, then
+  `AMS_BS_FAST_JOB=1 run.mjs bs`. The API was then restarted normally.
+  - During the 20 rounds, every payment approval and the job's extension worked the same sponsorship. The log shows the
+    job extending it on most ticks (`extended 1 sponsorship(s) by 2 installment(s)` when two shifts landed between
+    ticks).
+  - No `Sponsorship schedule extension cycle failed` line appears. Without `AMS_BS_FAST_JOB` the proof logs that it was
+    skipped.
+- **The 1,500 / 1,000 case:** the dev month is the current one (October), not January. The plan's "Jan / Feb" is "this
+  period / the next".
+
+### Runners changed for the new rules (the API behaves as specified; the proofs had assumed pre-paying)
+- `fin5`:
+  - 5/6/7 are rewritten: no overpayment refusal; Amend is amount-only; Suspend with no credit;
+  - 4/10/11 use sponsorships whose periods have all started;
+  - the policy helper became a grace-days helper.
+- `fin9`:
+  - 2 recreates a partly paid FUTURE installment (now possible only in pre-A5 data) by paying two started periods and
+    shifting the schedule 41 days forward by SQL;
+  - 9 uses three started periods with the end still ahead, so it does not auto-complete;
+  - 6 sends `{ graceDays }` only.
+- `fin1`: 9 settings, and the policy key is absent. `fin2`: 9 settings, and the policy key → 404.
+- After the changes, on dev: `fin1 7/7, fin2 10/10, fin5 12/12, fin8 9/9, fin9 9/9, fin12 14/14, csv1 8/8, da1 7/7,
+  rv6 15/15`.
+
+### Full suite (A5 build)
+```
+dev   (ams_modular,          CLOUD, 1841 s): | **total** | **432** | **432** | **0** |
+fresh (ams_modular_bs_fresh, CLOUD, 1790 s): | **total** | **432** | **432** | **0** |
+bs: 32/32 on both
+```
+- The suite grew from 423 to 432: the nine `bs` A5 proofs.
+
+### Checks
+- `dotnet build -warnaserror`: success.
+- `format-check.sh`: exit 0, NameEn guard ok.
+- `check-resx`: all six modules 0 missing.
+- `check-readiness-lock`: pass (6 finance lock-order checks).
+- The two `fin_sponsorship_check.sql` copies are identical.
+- `pg_dump -Fc` of dev before the migration: `ams_modular_pre_a5.dump` (scratchpad).
+
+### Deviations
+1. **A future-dated payment is 400 `Finance.FutureDate`, not R5's 409.** Decision 7 says to quote the existing rule when it
+   covers sponsorship payments, and it does: `RecordSponsorshipPaymentHandler` refuses `Date > today` before anything
+   else. No new code was added.
+2. **Amend loses `endDate`.** The BS plan says "amend only changes the amount", and R4 says "never a new end date through
+   Amend". Moving a closed-ended end date (extending or shortening) is therefore gone, so `PaidBeyondEnd` is unreachable
+   and removed. A client that still sends `endDate` has it ignored.
+3. **A monthly window is 13 rows, not 12.** Plan v3 states the rule as `PeriodStart ≤ today + 12 months`, so the period
+   starting exactly 12 months ahead is included.
+4. **The open-ended 600-row guard** refuses a far-past start with the existing `TooManyInstallments`; this guard is not in
+   the plan.
+5. **`SponsorshipTotals.Credit` and `SponsorshipPaymentItem.Credit` are kept** (fields are appended only; decision 6:
+   history). The web stops showing them.
+
+## BS-A6 — dates in server text: dd/MM/yyyy (cloud, ben-sponsor-changes)
+
+The owner's change 9 (A8), with review R11: text the server writes shows dates as `dd/MM/yyyy` (instants
+`dd/MM/yyyy HH:mm`, Cairo local time). JSON keeps ISO everywhere. No migration, and no contract change.
+
+### Files
+- `BuildingBlocks.Web/Csv/CsvFormat.cs`:
+  - a `DateOnly` cell → `dd/MM/yyyy`;
+  - an instant → `dd/MM/yyyy HH:mm` through `OrganizationCalendar`;
+  - a new `CsvFormat.Date(DateOnly)` is the one display format, used by the next three files.
+- `BuildingBlocks.Web/Results/ResultHttpExtensions.cs`: `Localize` formats an argument that parses exactly as
+  `yyyy-MM-dd` as `dd/MM/yyyy` in `detail`. The `args` member is unchanged (ISO, machine data - KXF-6).
+- `Finance.Domain/Errors/LoanErrors.cs`:
+  - `Loan.CollectionBeforeOpening` is now a fixed `{0}` template, so `detail` is built from the resx entry and its args.
+  - Its resx entries (ar/en, `{0}`) already existed from R2-FIX-2; only the date argument's display changes.
+  - It is the only error in `src/**` whose `Args` hold a date (grep).
+- `Finance.Application/Features/Loans/LoanReads.cs`: the opening-loan line «محصّل قبل البدء — … حتى dd/MM/yyyy».
+- `Finance.Infrastructure/Endpoints/PositionEndpoints.cs`: the CSV total line «الإجمالي في dd/MM/yyyy».
+- `Hr.Domain/Errors/LeaveErrors.cs`: the `Leave.RangeInvalid` description (a parameterized code, no resx entry) uses
+  `dd/MM/yyyy`, invariant culture.
+- **Unchanged:**
+  - export file names stay `yyyyMMdd`;
+  - seeding markers, stored settings and every JSON field stay ISO.
+- **kproof:**
+  - `csv1`: its `DATE`/`STAMP` patterns, the `dmy()` helper and the psql `to_char` now use `DD/MM/YYYY HH24:MI`;
+  - `fin15`: proofs 1 and 19 expect `dd/MM/yyyy` and log the detail;
+  - `bs`: new proof A6.1.
+
+### Proofs (dev, `run.mjs bs csv1 fin15 fin14 fin13 fin11 fin8 rv6`: all pass)
+**A6.1: all 16 text/csv endpoints (PROGRESS BS-A0 §6), as Admin.** Each returned `200 text/csv; charset=utf-8`.
+```
+/api/kitchen/reports/production/{id}/csv?section=timeline - ISO 0, dd/MM/yyyy 5 (17/10/2026 17/10/2026; stamp 17/10/2026 13:31)
+/api/kitchen-reports/extras            - ISO 0, dd/MM/yyyy 0 ()
+/api/finance/assets                    - ISO 0, dd/MM/yyyy 80 (01/06/2024 15/10/2025)
+/api/finance/entries                   - ISO 0, dd/MM/yyyy 200 (17/10/2026 17/10/2026)
+/api/finance/loans                     - ISO 0, dd/MM/yyyy 1276 (17/10/2026 17/10/2026)
+/api/finance/reports/fund-statement    - ISO 0, dd/MM/yyyy 2 (17/09/2026 17/10/2026)
+/api/finance/reports/account-statement - ISO 0, dd/MM/yyyy 7 (17/09/2026 17/10/2026)
+/api/finance/reports/balances          - ISO 0, dd/MM/yyyy 1 (17/10/2026)
+/api/finance/reports/cash-movement     - ISO 0, dd/MM/yyyy 2 (17/09/2026 17/10/2026)
+/api/finance/reports/bank-movement     - ISO 0, dd/MM/yyyy 2 (17/09/2026 17/10/2026)
+/api/finance/reports/income-expense    - ISO 0, dd/MM/yyyy 2 (17/09/2026 17/10/2026)
+/api/finance/reports/kitchen           - ISO 0, dd/MM/yyyy 2 (17/09/2026 17/10/2026)
+/api/finance/reports/sponsorships      - ISO 0, dd/MM/yyyy 0 ()
+/api/finance/reports/overdue-aging     - ISO 0, dd/MM/yyyy 357 (29/02/2024 29/02/2024)
+/api/finance/reports/register          - ISO 0, dd/MM/yyyy 194 (17/10/2026 17/10/2026; stamp 17/10/2026 13:09)
+/api/finance/reports/position          - ISO 0, dd/MM/yyyy 1 (17/10/2026)
+R1 sections quantities/ingredients/cost/money/people/documents - 200, ISO 0 each
+JSON sponsorship startDate 2026-10-17, installments[0].dueDate 2026-10-17
+```
+- That is 14 endpoints with dates, and 2 with none (extras and sponsorships, which have no date column).
+- The R1 route takes `?section=`. The timeline section carries the dated rows; the other six sections are checked for
+  "no ISO" as well.
+
+**Error detail vs. args:**
+```
+fin15 19: detail «تاريخ التحصيل قبل تاريخ إدخال القرض القائم (17/10/2026).», args ["2026-10-17"]
+```
+
+**csv1 4:** the timeline's first status event matches psql
+`to_char("AtUtc" at time zone 'Africa/Cairo', 'DD/MM/YYYY HH24:MI')`.
+
+**The R1 captures (`kx-r1-capture.mjs`):** I captured before the change (A5 build) and after it (A6 build), on the same
+328 produced orders, 2624 files.
+```
+compare: 328 different (the *.timeline.csv files), 2296 byte-identical
+2624 files identical once dd/MM/yyyy is read back as ISO; 328 files changed at all; other differences: 0
+```
+- So the only change in R1 is the date format of the timeline time.
+- The normalising compare is `<scratchpad>/r1norm.mjs`; the captures are dev only.
+
+### Full suite (A6 build)
+```
+dev   (ams_modular,          CLOUD, 1815 s): | **total** | **433** | **433** | **0** |
+fresh (ams_modular_bs_fresh, CLOUD, 1784 s): | **total** | **433** | **433** | **0** |
+```
+- The suite has 433 proofs, one more than A5's 432: the new `bs` A6.1.
+
+### Checks
+- `dotnet build -warnaserror`: success.
+- `format-check.sh`: exit 0; the NameEn guard reports ok.
+- `check-resx`: all six modules have 0 missing. Finance now exempts only `Loan.Overpaid`.
+- `check-readiness-lock`: pass.
+
+### Deviations
+1. **No new resx entry.** `Loan.CollectionBeforeOpening`'s ar/en entries with `{0}` were already in both files
+   (R2-FIX-2), and `ToProblem` already used them, with the date argument shown as ISO. The description was an interpolated
+   `$"..."` string, which `check-resx` treated as parameterized and exempted. It is now the fixed English template, so the
+   code is checked like any other: Finance's exemptions drop from 2 to 1 (`Loan.Overpaid`).
+2. **The A6.1 R1 call names a section** (`?section=timeline`). Without one, the route answers 400; the plan's route list
+   didn't show the parameter.
+
+## BS-A7 — close-out and the web hand-off (cloud, ben-sponsor-changes)
+
+**Changes:** documentation only. CLAUDE.md gains `## BS` (the rules listed below); PROGRESS gains this hand-off. No code,
+migration or proof changed after BS-A6 `88a2768`.
+
+### CLAUDE.md `## BS`
+- **Removed or replaced:** Needs; Arabic-only data and its guard script.
+- **R12:** BR-007 has exactly two BS exceptions: the guarded beneficiary delete, and removing an attachment. The schema
+  drops were approved schema changes.
+- **Delete:** keeps the audit history and writes the `deleteSnapshot`.
+- **New rules:** the probe rule, the link-guard rule, the allocation rule, the open-ended rule (with its lock order), the
+  `totalPaidOut` definition, and the dd/MM/yyyy rule.
+- **Coupling and counts:** R1 release coupling; the counts; `bs_snap` is dev only.
+
+### The web hand-off
+
+**Permission catalog: 201** (live, admin token, `GET /api/permissions/catalog`):
+```
+catalog 201 labelEn keys 0
+{"Finance":39,"HR":27,"Identity":9,"Inventory":71,"Kitchen":53,"Settings":2}
+Inventory.Beneficiaries.Attachments.Manage «إدارة مرفقات المستفيد» dangerous=false
+Inventory.Beneficiaries.Attachments.View «عرض مرفقات المستفيد» dangerous=false
+Inventory.Beneficiaries.Delete «حذف مستفيد غير نشط» dangerous=true
+Admin|201   InventoryManager|74   Storekeeper|39      (hr.AspNetRoleClaims, psql)
+```
+- **Removed:** `Inventory.Needs.View/Create/Update/ChangeStatus/Cancel` and `Inventory.Distributions.OverrideEntitlement`.
+- **Added:** the three permissions above.
+- **Who holds them:**
+  - Attachments.View goes to every role holding `Inventory.Beneficiaries.View`;
+  - Attachments.Manage goes to every role holding `.Update`;
+  - Delete is Admin only.
+
+**The full contract diff.** Breaking changes are marked ✗; everything else is additive.
+
+| Area | Change |
+|---|---|
+| Needs (A1) | ✗ `GET/POST /api/beneficiaries/{id}/needs`, `/api/needs*` and `GET /api/inventory/reports/needs-fulfilment` **removed** (404). |
+| Distribution (A1) | ✗ `needId` removed from the add-line request and `DistributionItemDetail`. ✗ `entitlementOverrideReason` removed from `DistributionDetail` and the confirm request. Confirm takes no body. ✗ The dashboard's `needsDueThisPeriod` is removed. |
+| Inventory settings (A1) | ✗ `Inventory.NeedPeriodAnchor` removed. |
+| English names (A1b) | ✗ `nameEn` removed from departments, job titles, contract types, contribution kinds, categories, units, products, warehouses, suppliers, case types, social statuses, kitchens, meals, funds and transaction categories. ✗ `fullNameEn` removed from beneficiaries and `EmployeeListItem`. ✗ `firstNameEn`/`lastNameEn` removed from employees and the role-member and permission-picker rows. All are removed from requests too; a client that still sends them has them ignored. ✗ `labelEn` removed from the permission catalog. |
+| Beneficiary (A2) | ✗ `caseTypeId` → `caseTypes: [{id, nameAr}]`, plus `priority: {id, nameAr, rank, colorToken} \| null`. In requests: `caseTypeIds: guid[]` (1..10) and `priorityId?`. The list adds the filters `caseTypeId` and `priorityId` and `sort=priorityRank`. New `/api/beneficiary-priorities` (CRUD) and `/api/beneficiaries/lookups/priorities`. 409 `CaseType.Inactive` / `Priority.Inactive`. |
+| Attachments (A3) | New `GET/POST /api/beneficiaries/{id}/attachments`, `GET …/{attachmentId}/content`, `DELETE …/{attachmentId}` → `BeneficiaryAttachmentItem {id, title, originalName, contentType, sizeBytes, isImage, uploadedByEmployeeId, uploadedByNameAr, uploadedAtUtc}`. Limits: ≤ 50 per beneficiary (409), 10 MB (413), title ≤ 150; allowlist jpg/jpeg/png/webp/pdf/doc/docx/xls/xlsx with a content check (400). |
+| Delete (A4) | New `DELETE /api/beneficiaries/{id}` → 204. 409 `Beneficiary.Active`; 409 `Beneficiary.InUse` with `usages: [{moduleAr, kindAr, count}]`. New 409s on link paths: `Return.BeneficiaryInactive`, `Finance.BeneficiaryInactive`, `MealDistribution.BeneficiaryInactive` at line add; 404 `Finance.BeneficiaryNotFound` on a borrower. |
+| Sponsorships (A5) | `endDate: date \| null`; `isOpenEnded` appended. ✗ `overpaymentPolicy` removed from the detail and the sponsor settings (now `{ graceDays }`). ✗ Amend takes `{ amount, effectiveDate, makeOpenEnded? }` (no `endDate`). ✗ The `Finance.SponsorshipOverpaymentPolicy` setting is removed. ✗ The codes `Sponsorship.Overpaid`/`HasCredit`/`PaidBeyondEnd` are removed. ✗ The `overpaymentPolicy` label group is removed. New `GET /api/finance/sponsorships/dashboard?from&to&fundId`. A payment no longer pre-pays future periods; the rest is plain income. |
+| Dates (A6) | JSON is unchanged (ISO). Every CSV cell and server-built text line uses `dd/MM/yyyy` (`dd/MM/yyyy HH:mm` Cairo). A ProblemDetails `detail` shows a date argument as `dd/MM/yyyy`, while `args` stays ISO. |
+
+Full per-session tables: `## BS-A2` (case types), `## BS-A3` (attachments) and `## BS-A5` (sponsorships). The column list
+is in BS-A0 §4.
+
+### Full suite
+- The last code commit, BS-A6 `88a2768`, ran **433/433 on dev and fresh** (`## BS-A6`).
+- A7 changes only CLAUDE.md and PROGRESS.md, so the same build was not re-run.
+- CI on the pushed head: see the PR.
+
+### After the PR merges
+- Run `DROP SCHEMA bs_snap CASCADE` on dev.
+- Delete the scratchpad dumps (`ams_modular_pre_bs.dump`, `…_pre_a3/a5.dump`) and `beneficiaries_fullnameen_backup.csv`.
+
+## BS-A8/A9 — review fixes, late rule, sponsorship dashboard and reports (cloud, ben-sponsor-changes)
+
+**Sources:**
+- the specification, `SPONSOR-DASHBOARD-LATE-PLAN.md` (§0 owner decisions D1–D7, §2.0 review fixes, §2.1–2.4);
+- `BS-A8A9-PLAN-REVIEW.md` (P1–P8, binding);
+- `BS-A8A9-PLAN-REVIEW-2.md` (N1–N4).
+
+Precedence: §0 → plan → reviews → BS-A5. One commit.
+
+### STEP 0 recon (quoted at HEAD `ben-sponsor-changes` before the change)
+
+- **Allocator:** `SponsorshipMath.cs:15-36`.
+  - Before: `open.Where(i => i.Remaining > 0 && i.PeriodStart <= asOf).OrderBy(i => i.DueDate).ThenBy(i => i.SeqNo)`.
+- **Totals:** `Compute` at `:60-73`. An open-ended sponsorship filtered to `PeriodStart <= today` before summing, which
+  would hide advance money. `IsOverdue` at `:75-76` was `DueDate.AddDays(grace) < today` (strict).
+- **Approval:** `TransactionApproval.cs`. It locked the sponsorship at `:104` and called `PlanPayment(sponsorship,
+  doc.Amount, doc.Date)` at `:114`. Then came the loan (`:121-145`), the entry (`:149-167`) and the accounts
+  (`:169-171`); `ApplyPayment` is at `:234`.
+- **SponsorshipLedger:** `LockAsync` `:54-71`, `PlanPayment` `:82-86`, `GraceDaysForAsync` `:74-78` (fallback **7**).
+- **The schedule job:** `SponsorshipScheduleJob.cs:60-99`. It had no per-sponsorship catch, and `_lastRunAt` was set
+  before the work (`:64-69`), so one exception ended the run and nothing retried for 24 h.
+- **The BS-A5 dashboard:** `SponsorshipDashboard.cs:36-123`, 6 queries (7 with `fundId`).
+- **Aging:** `OverdueInstallments.LoadAsync` (`OperationalReports.cs:165-184`) prefiltered `DueDate < today`.
+- **Grace:** seeded `"7"` (`FinanceSeeder.cs:98-99`); the setting validator allows 0..365.
+- **Upload:** `Attachments.cs:106-163` took only `AttachmentLock` (`:128`), and ran `fileStorage.Commit` in a `finally`
+  after `SaveChangesAsync` (`:141-159`) - that is, before the decorator committed.
+- **The sponsorships CSV** (`FinanceReportEndpoints.cs:270-281`) had no date columns.
+- **Facts the plan didn't state:**
+  - `SupplierRef` carries no phone or email;
+  - there is no API reports catalog;
+  - Amend re-prices only `PaidAmount == 0` installments (`SponsorshipCommands.cs:357`), so a month already paid in
+    advance keeps its old price (P7; kept, and recorded in CLAUDE.md).
+
+### P3 — the one status predicate (`SponsorshipReporting.cs`, `SponsorshipOwed`)
+
+```csharp
+db.Sponsorships.AsNoTracking().ApplyFundScope(fundContext)
+    .Where(s => s.Status == SponsorshipStatus.Active || s.Status == SponsorshipStatus.Suspended || s.Status == SponsorshipStatus.Cancelled)
+    .Where(s => fundId == null || s.FundId == fundId);
+```
+
+**Owed** (required, collected, late) means Open installments of those sponsorships. **Advance** means the paid amount on
+Open rows with `PeriodStart > today` of **Active** sponsorships only. The counts are distinct sponsorships and sponsors
+with at least one counted row due in the month.
+
+`SponsorDueBuilder` (dashboard and R-S2), `OverdueInstallments` (R-S4 and the late part) and R-S1 all use it.
+
+**Deviation from P3's text ("Active and Cancelled"): Suspended is included.**
+- A Suspended sponsorship keeps its pre-suspension rows Open, and they are still owed.
+- Leaving it out would hide real arrears from the dashboard and aging, while the sponsorship detail (`IsOverdue`) still
+  shows them late.
+- Its suspended rows are out by their own installment state.
+
+**Disclosed:** a fully prepaid future row on a Cancelled sponsorship stays Open. It counts as required (and paid) in the
+month it falls due, and never counts as advance.
+
+### P8 — one `IsOverdue`
+
+`SponsorshipMath.cs:91-92`:
+```csharp
+public static bool IsOverdue(SponsorshipInstallment i, int graceDays, DateOnly today) =>
+    i.State == InstallmentState.Open && i.PeriodStart <= today && i.DueDate.AddDays(graceDays) <= today && i.PaidAmount < i.ExpectedAmount;
+```
+
+`grep -rn "AddDays(grace…" src/Modules/Finance`:
+- The only sponsorship comparison is that line.
+- Its callers are `Compute` `:76`, `GetSponsorships.cs:124` and `OperationalReports.cs:188`.
+- `OperationalReports` only computes the days count.
+- `LoanMath.cs:113` is the separate loan rule.
+
+**Zero copies.**
+
+### Part A — the review fixes
+
+| # | Change |
+|---|---|
+| M5 | `SponsorshipScheduleJob`: a per-sponsorship try/catch logs «Sponsorship schedule extension failed for sponsorship {Id}; it is retried on the next run.» and counts the failure. `_nextRunAt` replaces `_lastRunAt`: after a run it is `now + Interval`, or `now + Finance:SponsorshipScheduleJobRetryMinutes` (default 5) when anything failed. `LogRun` adds `{Failures} failure(s)`. |
+| M3 | `BeneficiaryUsage` gains `int Cancelled = 0`, appended. Each probe counts its cancelled share in the same pass: Sponsorship `Cancelled`; payee transaction `Cancelled`/`Rejected`; Distribution and Return `Cancelled`; a meal line whose header is `Cancelled`; borrowers 0. The delete text becomes «كفالات: 2 (منها 1 ملغاة)» only when the share is above 0. `usages[]` and the audit `deleteSnapshot` gain `cancelled`. Blocking is unchanged. |
+| L-A | The upload handler takes the shared `BeneficiaryLinkLock` key, then `AttachmentLock`, then checks existence (now after the locks). A delete that went first → 404, never an FK 500. The handler only stages the file (scoped `AttachmentUploadState.Pending`) and deletes the temp file if its own save fails. The endpoint calls `fileStorage.Commit` **after** the decorator has committed, and deletes the temp file on a failure result or an exception. |
+| L6 | `SponsorshipReportRow` appends `StartDate?`, `EndDate?`, `IsOpenEnded?` (`WhenWritingNull`), filled for `groupBy=sponsorship` only. The CSV adds «تاريخ البدء», «تاريخ الانتهاء» (dd/MM/yyyy) and «مفتوحة» (نعم/لا). |
+| L3 | **Not done.** Five `IFormFile` routes would have to move to a manual `ReadFormAsync` to catch `InvalidDataException`, which is not "small". Recorded; the 413 path is unchanged. |
+| M1 | `deploy/BS-RELEASE-CHECKLIST.md`: (1) a production `pg_dump -Fc`, the `FullNameEn` CSV with its row count, and the grace value, all before migrating; (2) deploy with web BS-W0b and W1…W6; (3) after the merge, `DROP SCHEMA bs_snap CASCADE` on dev and delete the scratchpad dumps. |
+
+**P6 residual (upload ∥ delete).** The delete holds the exclusive key, so the race window is now only "upload committed,
+then the delete commits before the endpoint's `Commit`". The endpoint checks the row after committing the file and
+removes the file if the row is gone. The remaining cost is at most one orphan file on disk, never a 500 and never a row
+without a file.
+
+**AMS0002.** No handler-class pragma. One new per-method pragma, on `KitchenBeneficiaryUsageProbe.CountAsync`:
+```
+#pragma warning disable AMS0002 // BS-A8 (M3): the cancelled share joins the line's header (a watched set) - org-wide by design, counts only.
+```
+Its positive control was run (the diagnostic fired at line 16 without the pragma). Kitchen's non-handler list gains it.
+
+### Part B — §2.1–2.4
+
+- **FIFO with advance (D1).**
+  - `SponsorshipAllocator.Allocate(open, amount)`: every Open row with something left, by `DueDate`, then `SeqNo`. The
+    `asOf` parameter is gone, and `PlanPayment` lost it too.
+  - A payment dated after today is still 400 `Finance.FutureDate`.
+- **ExtendToAbsorb (D1b + P2).**
+  - `SponsorshipScheduleExtender.ExtendToAbsorb` runs only for an **Active, open-ended** sponsorship with a leftover. It
+    appends rows through `BuildRolling` until the leftover is covered, 60 not-started periods exist, or 600 rows exist.
+  - It is called in `TransactionApproval` right after `PlanPayment`, under the sponsorship and installment locks already
+    held and before the account lock, then the payment is re-planned. No new lock; a failed approval rolls the rows back.
+  - **Interpretation:** "60 periods ahead" means at most 60 not-started periods (A9.3: 70 months paid → 61 rows, 60 ahead,
+    9,000 income).
+  - On a Suspended sponsorship the leftover stays income, and Resume never re-applies it (A9.3b).
+- **Totals (P1).**
+  - `Received` = Σ Paid over all rows.
+  - `Expected` and `DueToDate` are unchanged (open-ended: started rows only).
+  - `Remaining` = Σ (Expected − Paid) over the counted rows.
+  - **new** `Advance` = Σ Paid with `PeriodStart > today` (this sponsorship's own rows, whatever its status).
+  - **new** `PaidToDate` = Σ Paid on counted rows due by today.
+  - `CollectionRate` = `PaidToDate ÷ DueToDate`, so it never passes 100 %.
+- **Late rule (D1).** `IsOverdue` as quoted above. Grace 0, `<=`. `OverdueInstallments` prefilters `DueDate <= today`.
+- **Grace (D1a).**
+  - Migration `BSA9SponsorGraceZero`: `UPDATE fin."Settings" SET "Value" = '0', "Description" = … WHERE "Key" =
+    'Finance.SponsorshipGraceDays' AND "Value" = '7'`. Its `Down` is a no-op: it can't tell a seeded 0 from an admin's 0.
+  - The seeder writes "0", and `GraceDaysForAsync` falls back to 0.
+  - **Disclosed gap** (as in KXF-6): a migration UPDATE writes no `shared.audit_logs` row.
+  - Dev: 7 before (psql, 13:10), 0 after.
+- **P7, a new `SponsorSettings` row.**
+  - `SponsorSettings.Create(supplierId, graceDays, …)` has **no code default**: the caller (the web form) sends the value.
+  - `GET /sponsors/{id}/settings` for a sponsor with no row returns the global value, now 0. So the form opens at 0.
+  - Existing rows are untouched.
+- **P7, a pending payment.** A payment that is still PendingApproval allocates nothing until it is approved, so it does
+  **not** clear a late month.
+- **The dashboard (§2.2)** and the shared `SponsorDueBuilder` (both in `SponsorshipReporting.cs`).
+  - `from` and `to` default to 1 Jan and today; `from > to` → 400; more than 120 months → 400 (P4: one cap, shared with
+    R-S1).
+  - **P4 quote:** `DateRangeRules` caps nothing by length (it checks only `to < from` and a year ≤ 2100), so the explicit
+    120-month cap is `SponsorshipRanges.MaxMonths`.
+  - The money (`SponsorshipMoney`): four grouped-by-date queries over (the range ∪ last month).
+  - `Sponsors` = the owing sponsors (`TotalDue > 0`), the first 20, with no email. `SponsorsTotal` = the owing count.
+  - **Deviation:** "sponsors listed" is "owing", not "anything due or late". A sponsor who has paid this month in full has
+    nothing to chase.
+- **The reports (§2.3).** Every report is `Finance.Reports.View`, fund-scoped (an out-of-scope `fundId` → 404), set-based,
+  CSV dd/MM/yyyy, with `export` checked against `Finance.Reports.Export`.
+
+  | Report | Route and contents |
+  |---|---|
+  | R-S1 | `GET /api/finance/reports/sponsorships/monthly?from&to&fundId` → `{range, months[], total, noteAr}`. Columns `required`, `collectedForMonth` «المحصّل عن الشهر», `remaining`, `unpaidNow` «غير المسدد حتى اليوم», `paidOut`, `cashReceived` «المقبوض فعليًا في الشهر». The note «الأرقام محسوبة حتى اليوم وليست لقطة تاريخية…» is in the JSON and the CSV (P5). A month uses its whole installments, and its money is clipped to the range. |
+  | R-S2 | `GET …/sponsorships/sponsors-due?month=yyyy-MM&fundId&onlyWithDue=true&page&pageSize` → `{monthStart, monthEnd, rows[], totals}`. `X-Total-Count`. A row is `SponsorDueRow` with email. N3: `month` is `yyyy-MM` only (400), between the earliest sponsorship start (or the current month) and the current month + 12 (400 `Finance.ReportMonthOutOfRange`). |
+  | R-S3 | `GET …/sponsorships/paid-out?from&to&fundId&beneficiaryId&page&pageSize` → rows (expense, and reversals as negative rows on their own date) with `byMonth[]`, `byBeneficiary[]` and `total`. Two queries (expenses, reversals). |
+  | R-S4 | `GET /api/finance/reports/overdue-aging` gains `fundId`. Its row appends `SponsorSupplierId` and `SponsorPhone`; the CSV adds «هاتف الكافل». It is recomputed under the D1 rule; a 0-day lateness falls in «1-30». |
+
+  **No API catalog exists**, so the "reports catalog" entry is the web's reports hub (BS-W5b). Recorded as a deviation.
+- **New error codes**, in both resx files via `resx-add`: `Finance.ReportRangeInvalid`, `Finance.ReportRangeTooLong`,
+  `Finance.ReportMonthOutOfRange`.
+- **Suppliers Contracts:** `ISupplierDirectory.GetContactsAsync(ids)` → `SupplierContactRef(Id, NameAr, Phone, Email,
+  IsActive)`. It is a new method, so `SupplierRef`'s other users are unchanged.
+
+### Query count (C10 method, `BackgroundLoops__Enabled=false`)
+
+Measured as `INF] Executed DbCommand` per call, 3 runs each, dev data (371 sponsorships this month, 121 sponsors). The
+count is constant, and it includes the token-session baseline:
+
+```
+dashboard 12,12,12   dashboard+fund 13,13,13   R-S1 10,10,10   R-S2 9,9,9   R-S3 7,7,7   R-S4 8,8,8
+```
+
+### Contract diff for web BS-W5b (✗ = breaking)
+
+| Area | Change |
+|---|---|
+| Dashboard | ✗ The BS-A5 shape is **replaced**. Removed: `totalCollected`, `totalPaidOut`, `currentPeriods[]`. The new shape is `{range{from,to}, paidOutInRange, collectedInRange, lastMonth{monthStart,monthEnd,paidOut,collected}, currentMonth{monthStart,monthEnd,required,collected,remaining,sponsorships,sponsors}, lateEarlierMonths, sponsors[SponsorDueRow], sponsorsTotal}`. `SponsorDueRow` is `{sponsorSupplierId, sponsorNameAr, phone, sponsorships, requiredThisMonth, paidThisMonth, remainingThisMonth, lateEarlierMonths, totalDue, advance, lastPaymentDate, email?}`; `email` is omitted on the dashboard. ✗ No `from`/`to` now means 1 Jan → today, not all time. 400 on `from > to` or more than 120 months. |
+| Totals | `SponsorshipTotals` appends `advance` and `paidToDate`. `remaining` and `collectionRate` change meaning (P1). |
+| N2 — two `advance`s | `SponsorshipTotals.advance` covers **one sponsorship**, its own rows, **whatever its status**. `SponsorDueRow.advance` (dashboard, R-S2) covers **Active sponsorships only** (P3). A sponsor's row is therefore **not** Σ of their detail screens when one of their sponsorships is Cancelled or Suspended. |
+| Allocation | ✗ A payment now fills future installments too (an advance), oldest due first. On an open-ended sponsorship it can add up to 60 periods ahead. Only what is beyond that is plain income. |
+| Late | ✗ Grace 0, and `dueDate + grace <= today` (was `<`). An installment is late from its first day, but never before its period starts. |
+| Aging | Appends `sponsorSupplierId` and `sponsorPhone`; new `fundId` query parameter. |
+| Sponsorships report | `groupBy=sponsorship` rows append `startDate`, `endDate`, `isOpenEnded` (omitted otherwise). The CSV adds three columns. |
+| New reports | `/api/finance/reports/sponsorships/monthly`, `…/sponsors-due`, `…/paid-out`. Shapes as above; `Finance.Reports.View` (and Export with `format=csv`). |
+| Delete usages | `usages[]` items append `cancelled`. The message gains «(منها N ملغاة)» when N > 0. |
+| Upload | Unchanged shape (200). A delete that won the race now gives 404 `Beneficiary.NotFound`, never 500. |
+| Errors | New: `Finance.ReportRangeInvalid`, `Finance.ReportRangeTooLong`, `Finance.ReportMonthOutOfRange`. |
+
+### Proofs (`bs` runner; each quotes its SQL comparison)
+
+```
+bs A8.1: x 01a14a0f-13f0-… rows 53 (+1 injected); y 01a14a0f-1430-… rows 53 → 54; failure lines 4 → 12 in 4 s; runs with failures 12
+bs A8.1: after removing the injected row: x rows 55; failure lines 12 → 12
+   log: «Sponsorship schedule extension failed for sponsorship 01a14a0f-13f0-7b38-8de1-452d1e72ec86; it is retried on the next run.»
+        «SponsorshipScheduleJob: 73 candidate(s), extended 1 sponsorship(s) by 1 installment(s), 1 failure(s).»
+bs A8.2: 409 Beneficiary.InUse «لا يمكن حذف المستفيد لأنه مرتبط بسجلات أخرى (كفالات: 1 (منها 1 ملغاة)).» usages [{"moduleAr":"المالية","kindAr":"كفالات","count":1,"cancelled":1}]
+bs A8.3: upload under the held key -> 200 after 3017 ms; file on disk true
+bs A8.3: upload after the delete -> 404 Beneficiary.NotFound
+bs A8.4: header «الاسم,عدد الكفالات,المتوقع,المستحق حتى اليوم,المحصّل,المتبقي,المتأخر,أقساط متأخرة,رصيد دائن,نسبة التحصيل %,تاريخ البدء,تاريخ الانتهاء,مفتوحة»
+bs A9.1: closed totals {"expected":12000,"dueToDate":1000,"received":6000,"remaining":6000,"collectionRate":100,"advance":5000,"paidToDate":1000}; SQL late 0 0      (P1)
+bs A9.1: open   totals {"expected":1000,"dueToDate":1000,"received":6000,"remaining":0,"collectionRate":100,"advance":5000,"paidToDate":1000}                        (P1)
+bs A9.1: two months on: started 3; late 0; SQL 0 0  |  month 7 started: late 1 / 1000; SQL 1 1000.00
+bs A9.2: paid 600.00,0.00,0.00; late 1 / 400; SQL 1 400.00
+bs A9.3: 18 months: rows 18, allocated 18000.00 | 70 months: rows 61, ahead 60, allocated 61000.00 → income left 9000 | suspended: rows 13 → 13, allocated 0   (P2)
+bs A9.4: reversal → paid all 0.00; fin_sponsorship_check 0 rows
+bs A9.5: range paidOut 440 (SQL 440) collected 589020 (SQL 589020); lastMonth SQL 0/0; currentMonth required 134460 collected 48280 sponsorships 371 sponsors 121 = SQL; lateEarlier 133610 = SQL
+bs A9.5: sponsor (3 sponsorships) required 900 paid 300 lateEarlier 900 totalDue 1500 advance 600 = SQL; sorted by totalDue
+bs A9.6: R-S1 this month = currentMonth; total = range totals; R-S2 total = Σ rows; R-S3 11 rows, total 440 (SQL 440); every CSV dd/MM/yyyy; out-of-scope fund 404; bad month / range 400   (P3)
+bs A9.7: global 0; migration statement on a copy: 7 → 0, 5 → 5
+bs A9.8: closed-ended 6 monthly rows to the end date as before; FIFO stays within the schedule (allocated 1800.00)
+```
+
+- A8.1 needs a boot with `TickSeconds=1, IntervalMinutes=2, RetryMinutes=0` (`AMS_BS_JOB_RETRY=1`). The injected row's
+  `PeriodStart` is ≤ the horizon (P7).
+- A5.9 needs `AMS_BS_FAST_JOB=1`. Re-run on this build: 20 rounds, approvals 200, rows 74 = expected, `40P01` 0 → 0.
+- Both skip in the full suite, like A5.9 always has.
+
+**Changed existing proofs:**
+- **bs A5.5:** rewritten to D1 (1,500 → 1,000 + 500 advance).
+- **bs A5.8:** the new dashboard shape.
+- **bs A6.1:** the sponsorships CSV now has dates.
+- **bs A2.3:** the rank is the next free one (was random, and collided on accumulated dev rows).
+- **fin5 5:** the new rule.
+- **fin1 6:** grace '0'.
+- **fin9 2 (N4):** a real advance payment replaces the BS-A5 SQL date shift.
+
+**Regression.** Closed-ended schedules are unchanged against the pre-A9 dump: the installment `md5` over all closed-ended
+rows was `825 f0696bb8c6b99ed7bb41fa16ea70fcf3` before and after.
+
+### Suites
+- **dev:** `KITCHEN REGRESSION SUITE - mode CLOUD, db ams_modular, fixture MVCG7AFC, 1798 s | **total** | **446** | **446** | **0** |`
+- **fresh** (`ams_modular_bs_fresh`, rebuilt, so the grace migration ran): `KITCHEN REGRESSION SUITE - mode CLOUD, db ams_modular_bs_fresh, fixture MVCGC5XE, 1779 s | **total** | **446** | **446** | **0** |`
+
+**Gates:**
+- build `-warnaserror` OK;
+- `format-check.sh` (with the NameEn guard) OK;
+- `check-resx` for all six modules: 0 missing;
+- `check-readiness-lock`: «21 handlers… 6 finance lock-order checks pass».

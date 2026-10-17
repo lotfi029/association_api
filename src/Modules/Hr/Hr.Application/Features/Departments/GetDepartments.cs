@@ -27,7 +27,7 @@ internal sealed class GetDepartmentsHandler(HrDbContext db, UserManager<Employee
 
         var rows = await departments
             .OrderBy(d => d.Code)
-            .Select(d => new { d.Id, d.Code, d.NameAr, d.NameEn, d.ManagerId, d.IsActive })
+            .Select(d => new { d.Id, d.Code, d.NameAr, d.ManagerId, d.IsActive })
             .ToListAsync(ct);
 
         List<Guid> managerIds = [.. rows.Where(d => d.ManagerId.HasValue).Select(d => d.ManagerId!.Value).Distinct()];
@@ -37,7 +37,7 @@ internal sealed class GetDepartmentsHandler(HrDbContext db, UserManager<Employee
             .ToDictionaryAsync(u => u.Id, u => $"{u.FirstNameAr} {u.LastNameAr}", ct);
 
         List<DepartmentSummary> summaries = [.. rows.Select(d => new DepartmentSummary(
-            d.Id, d.Code, d.NameAr, d.NameEn, d.ManagerId,
+            d.Id, d.Code, d.NameAr, d.ManagerId,
             d.ManagerId.HasValue && managerNames.TryGetValue(d.ManagerId.Value, out string? name) ? name : null,
             d.IsActive))];
 
@@ -55,7 +55,7 @@ internal sealed class GetDepartmentLookupHandler(HrDbContext db)
         List<DepartmentSummary> departments = await db.Departments
             .Where(d => d.IsActive)
             .OrderBy(d => d.Code)
-            .Select(d => new DepartmentSummary(d.Id, d.Code, d.NameAr, d.NameEn, d.ManagerId, null, d.IsActive))
+            .Select(d => new DepartmentSummary(d.Id, d.Code, d.NameAr, d.ManagerId, null, d.IsActive))
             .ToListAsync(ct);
 
         return Result.Success<IReadOnlyList<DepartmentSummary>>(departments);

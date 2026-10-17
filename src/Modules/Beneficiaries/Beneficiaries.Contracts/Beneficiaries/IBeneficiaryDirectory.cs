@@ -5,12 +5,13 @@ namespace Beneficiaries.Contracts;
 /// module's own write-time existence checks and filters (CLAUDE.md's own rule: "every contract
 /// that returns one thing also returns many"). Implemented <c>internal</c> in
 /// <c>Beneficiaries.Infrastructure</c>, queried <c>AsNoTracking</c>. Used by Inventory's own
-/// Distributions, Returns, and the needs-fulfilment report's <c>CaseTypeId</c> filter.
+/// Distributions and Returns, Kitchen's meal lines and Finance's sponsorships and payees.
 /// </summary>
 public interface IBeneficiaryDirectory
 {
     Task<IReadOnlyList<BeneficiaryRef>> GetAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 
+    /// <summary>BS-A2: the beneficiaries holding <paramref name="caseTypeId"/> among their case types (any match).</summary>
     Task<IReadOnlyList<Guid>> GetIdsByCaseTypeAsync(Guid caseTypeId, CancellationToken ct = default);
 
     /// <summary>
@@ -26,4 +27,5 @@ public interface IBeneficiaryDirectory
     Task<IReadOnlyList<BeneficiaryRef>> SearchAsync(string? search, int take, bool activeOnly, CancellationToken ct = default);
 }
 
-public sealed record BeneficiaryRef(Guid Id, string Number, string FullNameAr, string? FullNameEn, Guid CaseTypeId, bool IsActive);
+/// <summary>BS-A2: <see cref="CaseTypeIds"/> replaces the single <c>CaseTypeId</c> (no consumer read it).</summary>
+public sealed record BeneficiaryRef(Guid Id, string Number, string FullNameAr, bool IsActive, IReadOnlyList<Guid> CaseTypeIds);

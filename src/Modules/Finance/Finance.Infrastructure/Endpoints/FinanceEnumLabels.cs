@@ -50,9 +50,6 @@ internal static class FinanceEnumLabels
         [ReconciliationStatus.PendingApproval] = "بانتظار الاعتماد",
         [ReconciliationStatus.Approved] = "معتمدة",
         [ReconciliationStatus.Cancelled] = "ملغاة",
-        // overpaymentPolicy
-        [OverpaymentPolicy.Reject] = "رفض الزيادة",
-        [OverpaymentPolicy.Credit] = "رصيد دائن للكافل",
         // ledgerEntryType
         [LedgerEntryType.Opening] = "رصيد افتتاحي",
         [LedgerEntryType.Income] = "إيراد",

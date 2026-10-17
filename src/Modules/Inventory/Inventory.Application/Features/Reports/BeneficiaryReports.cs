@@ -5,7 +5,6 @@ using BuildingBlocks.Validation;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Reports;
-using Inventory.Domain.Beneficiaries;
 using Inventory.Domain.Distribution;
 using Inventory.Domain.Enums;
 using Inventory.Infrastructure;
@@ -24,16 +23,6 @@ internal sealed class GetDistributionReportValidator : AbstractValidator<GetDist
     {
         this.ApplyExportAwarePagingRules(q => q.Page, q => q.PageSize, q => q.Export);
         this.ApplyDateRangeRules(q => q.FromDate, q => q.ToDate);
-    }
-}
-
-internal sealed class GetNeedsFulfilmentReportValidator : AbstractValidator<GetNeedsFulfilmentReportQuery>
-{
-    public GetNeedsFulfilmentReportValidator()
-    {
-        this.ApplyExportAwarePagingRules(q => q.Page, q => q.PageSize, q => q.Export);
-        RuleFor(q => q.EvaluatedAt).Must(d => d is not { Year: > BuildingBlocks.Validation.DateRangeRules.MaxYear }).When(q => q.EvaluatedAt is not null)
-            .WithMessage($"'Evaluated At' must not be after year {BuildingBlocks.Validation.DateRangeRules.MaxYear}.");
     }
 }
 
@@ -104,85 +93,6 @@ internal sealed class GetDistributionReportHandler(InventoryDbContext db, IWareh
         return Result.Success(new DistributionReportListPage(items, totalCount));
     }
 }
-
-/// <summary>FR-RPT-007. Runs the same <see cref="NeedDueEvaluator"/> N7's own confirmation gate
-/// uses, read-only, over every Active Need matching the filters - the report's own "gap" column is
-/// <c>Entitlement - Issued</c>, the same shortfall FR-NED-005 records but never carries forward.
-/// "Period" is <paramref name="GetNeedsFulfilmentReportQuery.EvaluatedAt"/> - the instant to
-/// evaluate each Need's own current period at, defaulting to today.</summary>
-#pragma warning disable AMS0002 // Org-wide by design - a Need has no WarehouseId of its own
-// (BeneficiaryNeed carries no warehouse column), so its confirmed-distribution history
-// necessarily spans every warehouse that ever served the beneficiary; never narrowed by the
-// caller's own kept warehouses, the same reasoning as GetBeneficiaryDistributionHistoryHandler.
-internal sealed class GetNeedsFulfilmentReportHandler(InventoryDbContext db, TimeProvider timeProvider, IBeneficiaryNeedReader needReader, IBeneficiaryDirectory beneficiaryDirectory)
-    : IQueryHandler<GetNeedsFulfilmentReportQuery, NeedsFulfilmentListPage>
-{
-    public async Task<Result<NeedsFulfilmentListPage>> HandleAsync(GetNeedsFulfilmentReportQuery query, CancellationToken ct = default)
-    {
-        DateOnly evaluatedAt = query.EvaluatedAt ?? OrganizationCalendar.Today(timeProvider);
-        NeedPeriodAnchor anchor = await InventorySettingsReader.GetEnumAsync(db, Domain.SettingKeys.NeedPeriodAnchor, NeedPeriodAnchor.Calendar, ct);
-
-        // split-sup-ben Phase 4: BeneficiaryNeed/Beneficiary now live in their own module/schema.
-        // GetActiveAllAsync() already filters to Active, matching this handler's own former
-        // `Where(n => n.Status == NeedStatus.Active)`; the ProductId filter stays a plain
-        // in-memory filter (already a bare Guid); the CaseTypeId filter resolves matching
-        // beneficiary ids through IBeneficiaryDirectory first, then filters in memory too.
-        IEnumerable<NeedSnapshot> needs = await needReader.GetActiveAllAsync(ct);
-        if (query.ProductId is { } productId)
-        {
-            needs = needs.Where(n => n.ProductId == productId);
-        }
-
-        if (query.CaseTypeId is { } caseTypeId)
-        {
-            IReadOnlyList<Guid> matchingBeneficiaryIds = await beneficiaryDirectory.GetIdsByCaseTypeAsync(caseTypeId, ct);
-            needs = needs.Where(n => matchingBeneficiaryIds.Contains(n.BeneficiaryId));
-        }
-
-        List<NeedSnapshot> candidates = [.. needs];
-
-        // INV-FIX-5/M7: one grouped query for every candidate need's own confirmed-distribution
-        // history, replacing the previous per-need query inside this loop (N+1). Stays org-wide -
-        // a Need carries no WarehouseId of its own (N1's own shape).
-        Guid[] candidateNeedIds = [.. candidates.Select(n => n.Id)];
-        ILookup<Guid, ConfirmedDistributionRecord> historyByNeed = (await db.DistributionItems.AsNoTracking()
-            .Where(i => i.NeedId != null && candidateNeedIds.Contains(i.NeedId.Value))
-            .Join(db.Distributions.AsNoTracking().Where(d => d.Status == DistributionStatus.Confirmed), i => i.DistributionId, d => d.Id,
-                (i, d) => new { NeedId = i.NeedId!.Value, d.DistributionDate, i.Quantity })
-            .ToListAsync(ct))
-            .ToLookup(x => x.NeedId, x => new ConfirmedDistributionRecord(x.DistributionDate, x.Quantity));
-
-        List<NeedsFulfilmentRow> rows = [];
-        foreach (NeedSnapshot need in candidates)
-        {
-            List<ConfirmedDistributionRecord> history = [.. historyByNeed[need.Id]];
-
-            // NeedSnapshot carries Frequency/Status as strings - parsed back into Inventory's own
-            // internal enum copies (see ConfirmDistributionHandler's own identical comment).
-            if (!EnumInput.TryParseDefined(need.Frequency, out NeedFrequency frequency))
-            {
-                throw new InvalidOperationException($"NeedSnapshot.Frequency '{need.Frequency}' is not a valid NeedFrequency - contract drift.");
-            }
-
-            if (!EnumInput.TryParseDefined(need.Status, out NeedStatus status))
-            {
-                throw new InvalidOperationException($"NeedSnapshot.Status '{need.Status}' is not a valid NeedStatus - contract drift.");
-            }
-
-            NeedDueResult? due = NeedDueEvaluator.Evaluate(frequency, need.StartDate, need.EndDate, need.RequiredQuantity, status, anchor, evaluatedAt, history);
-            if (due is not null && due.Remaining > 0)
-            {
-                rows.Add(new NeedsFulfilmentRow(need.Id, need.BeneficiaryId, need.ProductId, due.PeriodStart, due.PeriodEnd, due.Entitlement, due.Issued, due.Remaining));
-            }
-        }
-
-        int totalCount = rows.Count;
-        List<NeedsFulfilmentRow> page = [.. rows.OrderByDescending(r => r.Shortfall).ThenBy(r => r.NeedId).Skip(query.Page * query.PageSize).Take(query.PageSize)];
-
-        return Result.Success(new NeedsFulfilmentListPage(page, totalCount));
-    }
-}
-#pragma warning restore AMS0002
 
 /// <summary>FR-RPT-008. A single beneficiary's own history, date-bounded - the report-shaped
 /// sibling of N7's <c>GetBeneficiaryDistributionHistoryQuery</c> (unbounded, no paging).</summary>

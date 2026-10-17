@@ -17,6 +17,9 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 cd "$REPO_ROOT"
+# BS-A1b: the Arabic-only guard runs with the format gate (CI calls this script).
+bash "$REPO_ROOT/scripts/check-nameen.sh"
+
 git ls-files -z --cached --others --exclude-standard \
   | while IFS= read -r -d '' f; do [ -f "$f" ] && printf '%s\0' "$f"; done \
   | tar --null -T - -cf - | tar -xf - -C "$work"

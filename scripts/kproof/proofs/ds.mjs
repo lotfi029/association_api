@@ -24,7 +24,7 @@ export default async function ds(f) {
   const create = async (source, supplierId, expected = [201], warehouseId = W) =>
     (await api('POST', '/api/inventory/distributions', admin, { beneficiaryId: BEN, warehouseId, distributionDate: today(), notes: 'KPROOF DS', source, supplierId }, expected))?.id;
   const addLine = (d, productId, quantity, overrideBatchId = null, expected = [200, 201]) =>
-    api('POST', `/api/inventory/distributions/${d}/items`, admin, { productId, quantity, needId: null, overrideBatchId }, expected);
+    api('POST', `/api/inventory/distributions/${d}/items`, admin, { productId, quantity, overrideBatchId }, expected);
   const lineBatches = (d) => sql(`select b."BatchNumber" from inv."DistributionItems" i join inv."ProductBatches" b on b."Id"=i."BatchId" where i."DistributionId"='${d}' order by 1`);
 
   await s.proof(1, 'sources: A, B and the association, with quantities', async () => {
@@ -38,7 +38,7 @@ export default async function ds(f) {
     eq(lineBatches(d), batchB, 'line batch');
     const aBefore = sql1(`select "Quantity" from inv."Stock" where "BatchId"='${BA}' and "WarehouseId"='${W}'`);
     if (sql1(`select "Value" from inv."Settings" where "Key"='Inventory.RequireDistributionProof'`).toLowerCase() === 'true') await f.distributionProof(d);
-    await api('PUT', `/api/inventory/distributions/${d}/confirm`, admin, { entitlementOverrideReason: null }, [204]);
+    await api('PUT', `/api/inventory/distributions/${d}/confirm`, admin, undefined, [204]);
     eq(sql1(`select "Quantity" from inv."Stock" where "BatchId"='${BA}' and "WarehouseId"='${W}'`), aBefore, 'A unchanged');
   });
 
@@ -72,7 +72,7 @@ export default async function ds(f) {
   });
 
   await s.proof(8, 'validation: Supplier without supplierId, Any with a supplier, an inactive supplier, an unknown source → 400', async () => {
-    const inactive = (await api('POST', '/api/suppliers', admin, { nameAr: `KPROOF-مورد موقوف ${f.tag}`, nameEn: null, supplierType: 'Vendor', phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: null })).id;
+    const inactive = (await api('POST', '/api/suppliers', admin, { nameAr: `KPROOF-مورد موقوف ${f.tag}`, supplierType: 'Vendor', phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: null })).id;
     await api('PUT', `/api/suppliers/${inactive}/active`, admin, { isActive: false }, [204]);
     await create('Supplier', null, [400]);
     await create('Any', A, [400]);
@@ -81,7 +81,7 @@ export default async function ds(f) {
   });
 
   await s.proof(10, 'Storekeeper: sources of a kept warehouse 200, of another 404', async () => {
-    const other = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPR-O-${f.tag}`, nameAr: `KPROOF-مخزن آخر ${f.tag}`, nameEn: null, warehouseType: 'Main', address: null, notes: null })).id;
+    const other = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPR-O-${f.tag}`, nameAr: `KPROOF-مخزن آخر ${f.tag}`, warehouseType: 'Main', address: null, notes: null })).id;
     await api('GET', `/api/inventory/distributions/sources?warehouseId=${W}`, sk, undefined, [200]);
     await api('GET', `/api/inventory/distributions/sources?warehouseId=${other}`, sk, undefined, [404]);
   });
@@ -98,7 +98,7 @@ export default async function ds(f) {
   });
 
   await s.proof('C2', 'FIX-3: a Draft with an overridden batch moved to a warehouse without it → 409 OverrideBatchNotInWarehouse', async () => {
-    const other = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPR-C2-${f.tag}`, nameAr: `KPROOF-مخزن ثانٍ ${f.tag}`, nameEn: null, warehouseType: 'Main', address: null, notes: null })).id;
+    const other = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPR-C2-${f.tag}`, nameAr: `KPROOF-مخزن ثانٍ ${f.tag}`, warehouseType: 'Main', address: null, notes: null })).id;
     await f.receipt(other, [[ONI, 5, 5]], { supplierId: A });
     const d = await create('Any', null);
     await addLine(d, TOM, 1, BB);
@@ -118,8 +118,8 @@ export default async function ds(f) {
     await addLine(d2, P, 3, PB);
     const proof = sql1(`select "Value" from inv."Settings" where "Key"='Inventory.RequireDistributionProof'`).toLowerCase() === 'true';
     if (proof) { await f.distributionProof(d2); await f.distributionProof(d1); }
-    await api('PUT', `/api/inventory/distributions/${d2}/confirm`, admin, { entitlementOverrideReason: null }, [204]);
-    const r = await api('PUT', `/api/inventory/distributions/${d1}/confirm`, admin, { entitlementOverrideReason: null }, [409]);
+    await api('PUT', `/api/inventory/distributions/${d2}/confirm`, admin, undefined, [204]);
+    const r = await api('PUT', `/api/inventory/distributions/${d1}/confirm`, admin, undefined, [409]);
     eq(r.title, 'Distribution.OverrideBatchInsufficient', 'error code');
     eq(sql1(`select "Quantity" from inv."Stock" where "BatchId"='${PB}' and "WarehouseId"='${W}'`), 2, 'batch left at 5 − 3');
   });

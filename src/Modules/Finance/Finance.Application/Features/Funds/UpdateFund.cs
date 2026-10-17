@@ -16,7 +16,6 @@ internal sealed class UpdateFundValidator : AbstractValidator<UpdateFundCommand>
     public UpdateFundValidator()
     {
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NameEn).MaximumLength(150);
         RuleFor(c => c.Notes).MaximumLength(500);
     }
 }
@@ -32,7 +31,7 @@ internal sealed class UpdateFundHandler(FinanceDbContext db, IFundContext fundCo
             return Result.Failure(FinanceErrors.FundNotFound);
         }
 
-        fund.Update(command.NameAr.Trim(), command.NameEn?.Trim(), command.Notes);
+        fund.Update(command.NameAr.Trim(), command.Notes);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

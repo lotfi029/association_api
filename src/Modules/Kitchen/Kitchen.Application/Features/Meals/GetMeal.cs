@@ -53,7 +53,7 @@ internal sealed class GetMealHandler(
             .OrderByDescending(f => f.Count).ThenBy(f => f.ProductNameAr, StringComparer.Ordinal).ThenBy(f => f.ProductId)];
 
         return Result.Success(new MealDetail(
-            meal.Id, meal.Code, meal.NameAr, meal.NameEn, meal.YieldServings, meal.ShelfLifeHours, meal.IsActive, ingredients,
+            meal.Id, meal.Code, meal.NameAr, meal.YieldServings, meal.ShelfLifeHours, meal.IsActive, ingredients,
             meal.SponsorSupplierId, Sponsors.Name(names, meal.SponsorSupplierId), frequentExtras));
     }
 }

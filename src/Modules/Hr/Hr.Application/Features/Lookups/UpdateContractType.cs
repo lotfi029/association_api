@@ -14,7 +14,6 @@ internal sealed class UpdateContractTypeValidator : AbstractValidator<UpdateCont
     {
         RuleFor(c => c.Id).GreaterThan(0);
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NameEn).MaximumLength(150);
     }
 }
 
@@ -30,7 +29,7 @@ internal sealed class UpdateContractTypeHandler(HrDbContext db) : ICommandHandle
             return Result.Failure(LookupErrors.ContractTypeNotFound);
         }
 
-        contractType.Update(command.NameAr, command.NameEn);
+        contractType.Update(command.NameAr);
         if (command.IsActive)
         {
             contractType.Activate();

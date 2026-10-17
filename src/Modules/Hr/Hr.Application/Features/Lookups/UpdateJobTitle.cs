@@ -14,7 +14,6 @@ internal sealed class UpdateJobTitleValidator : AbstractValidator<UpdateJobTitle
     {
         RuleFor(c => c.Id).GreaterThan(0);
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NameEn).MaximumLength(150);
     }
 }
 
@@ -32,7 +31,7 @@ internal sealed class UpdateJobTitleHandler(HrDbContext db) : ICommandHandler<Up
             return Result.Failure(LookupErrors.JobTitleNotFound);
         }
 
-        jobTitle.Update(command.NameAr, command.NameEn);
+        jobTitle.Update(command.NameAr);
         if (command.IsActive)
         {
             jobTitle.Activate();

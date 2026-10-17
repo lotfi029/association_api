@@ -18,9 +18,6 @@ internal static class DistributionErrors
     public static readonly Error HasReturns = Error.Conflict(
         "Distribution.HasReturns", "Goods were returned against this distribution; it can no longer be cancelled.");
 
-    /// <summary>RV3 (INV-F4): two Active needs of the beneficiary cover this product on the distribution date.</summary>
-    public static readonly Error NeedAmbiguous = Error.Conflict(
-        "Distribution.NeedAmbiguous", "More than one active need covers this product on this date; pick the need on the line.");
     public static readonly Error NoItems = Error.Conflict("Distribution.NoItems", "A distribution needs at least one line before it can be confirmed.");
 
     public static readonly Error BeneficiaryNotFound = Error.BadRequest("Distribution.BeneficiaryNotFound", "Beneficiary was not found.");
@@ -29,36 +26,11 @@ internal static class DistributionErrors
     public static readonly Error ProductInactive = Error.Conflict("Distribution.ProductInactive", "One or more products on this distribution are inactive.");
     public static readonly Error WarehouseInactive = Error.Conflict("Distribution.WarehouseInactive", "This warehouse is inactive.");
 
-    public static readonly Error NeedNotFound = Error.BadRequest("Distribution.NeedNotFound", "Need was not found.");
-    public static readonly Error NeedBeneficiaryMismatch = Error.BadRequest("Distribution.NeedBeneficiaryMismatch", "This need does not belong to the distribution's beneficiary.");
-    public static readonly Error NeedProductMismatch = Error.BadRequest("Distribution.NeedProductMismatch", "This need is for a different product.");
-
     public static readonly Error InsufficientStock = Error.Conflict("Distribution.InsufficientStock", "Insufficient stock is available in this warehouse.");
     public static readonly Error BatchExpired = Error.Conflict("Distribution.BatchExpired", "An allocated batch is expired as of the distribution date.");
     public static readonly Error QuantityMustBeInteger = Error.BadRequest("Distribution.QuantityMustBeInteger", "This product's unit does not allow fractional quantities.");
     public static readonly Error DateInFuture = Error.BadRequest("Distribution.DateInFuture", "The distribution date cannot be in the future.");
     public static readonly Error ProofRequired = Error.Conflict("Distribution.ProofRequired", "Proof of receipt is required before this distribution can be confirmed.");
-
-    /// <summary>INV-FIX-3/M14. Parameterized - names the remaining quantity - so a rejected
-    /// caller knows exactly how far over they are, not just that they are. RV6 (INV-F12): an
-    /// Error.Args template - the resx text carries the number as {0}. Used only when no override was even attempted (see <see cref="OverrideEntitlementNotPermitted"/>/
-    /// <see cref="OverrideReasonRequired"/> for the two override-attempted shapes).</summary>
-    public static Error EntitlementExceeded(decimal remaining) => Error.Conflict(
-        "Distribution.EntitlementExceeded", "This line exceeds the need's remaining entitlement for the current period ({0} remaining).")
-        with
-    { Args = [remaining.ToString(System.Globalization.CultureInfo.InvariantCulture)] }; // RV6 (INV-F12)
-
-    /// <summary>Fires when the caller supplied an <c>EntitlementOverrideReason</c> - a clear
-    /// override attempt - but does not hold <c>Inventory.Distributions.OverrideEntitlement</c>.</summary>
-    public static readonly Error OverrideEntitlementNotPermitted = Error.Forbidden(
-        "Distribution.OverrideEntitlementNotPermitted", "You do not hold permission to override the entitlement guard.");
-
-    /// <summary>INV-FIX-3/M14. The caller holds the override permission but supplied no reason -
-    /// its own code, distinct from <see cref="EntitlementExceeded"/> (no override attempted at
-    /// all) and <see cref="OverrideEntitlementNotPermitted"/> (attempted without the
-    /// permission).</summary>
-    public static readonly Error OverrideReasonRequired = Error.BadRequest(
-        "Distribution.OverrideReasonRequired", "A reason is required to override the entitlement guard.");
 
     public static readonly Error OverrideAllocationNotPermitted = Error.Forbidden(
         "Distribution.OverrideAllocationNotPermitted", "You do not hold permission to override batch allocation.");

@@ -13,7 +13,6 @@ namespace BuildingBlocks.Access;
 /// <param name="Entity">Second segment; the middle level of an admin tree, e.g. "Employees".</param>
 /// <param name="Action">Single verb: "View", "Create", "Approve", ...</param>
 /// <param name="LabelAr">Arabic label. Required - the UI is Arabic-first.</param>
-/// <param name="LabelEn">Optional English label.</param>
 /// <param name="IsDangerous">For actions a careless tick should not grant quietly - status
 /// changes, access revocation, permission assignment.</param>
 /// <param name="ImpliedBy">A prerequisite this permission adds at evaluation time, e.g.
@@ -25,7 +24,6 @@ public sealed record PermissionDefinition(
     string Entity,
     string Action,
     string LabelAr,
-    string? LabelEn = null,
     bool IsDangerous = false,
     string? ImpliedBy = null)
 {

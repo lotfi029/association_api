@@ -3,10 +3,11 @@
 // status trail (UPDATE / DELETE / TRUNCATE each raise), the no-overdraft CHECK, zero cross-schema foreign keys, the
 // idempotent seed (Arabic round-trip, L1) and the finance users' logins (L2). Nothing here writes a lasting row: the
 // immutability proofs run inside a transaction that is rolled back.
-import { api, eq, log, ok, sql, sql1, suite } from './lib.mjs';
+import { api, eq, EXPECTED_CATALOG, EXPECTED_ROLE_CLAIMS, log, ok, sql, sql1, suite } from './lib.mjs';
 import { financeFixture, sqlScript } from './finlib.mjs';
 
-const OTHER_ROLES = { KitchenManager: 48, InventoryManager: 78, Cook: 26, Storekeeper: 39, HR: 27, Manager: 7, Employee: 3 };
+const { KitchenManager, InventoryManager, Cook, Storekeeper, HR, Manager, Employee } = EXPECTED_ROLE_CLAIMS;
+const OTHER_ROLES = { KitchenManager, InventoryManager, Cook, Storekeeper, HR, Manager, Employee };
 
 export default async function fin1(f) {
   const s = suite('fin1');
@@ -14,7 +15,7 @@ export default async function fin1(f) {
 
   await s.proof(1, 'Catalog 200: 39 Finance permissions (rev. 2 +16), every non-View implied by its View, 4 dangerous', async () => {
     const catalog = await api('GET', '/api/permissions/catalog', admin);
-    eq(catalog.length, 204, 'catalog'); // KX: + Kitchen.Extras.View/Create/Approve/Cancel
+    eq(catalog.length, EXPECTED_CATALOG, 'catalog'); // KX: + Kitchen.Extras.*; BS: lib.mjs EXPECTED_CATALOG
     const fin = catalog.filter((p) => p.module === 'Finance');
     eq(fin.length, 39, 'Finance permissions');
     for (const p of fin) {
@@ -27,11 +28,11 @@ export default async function fin1(f) {
     log(`fin1 1: catalog ${catalog.length}, Finance ${fin.length}`);
   });
 
-  await s.proof(2, 'Role claims: Admin 204, FinanceManager 41 (KX +2 Kitchen.Extras), Accountant 25, LoansOfficer 3; every other role unchanged', async () => {
+  await s.proof(2, `Role claims: Admin ${EXPECTED_ROLE_CLAIMS.Admin}, FinanceManager 41 (KX +2 Kitchen.Extras), Accountant 25, LoansOfficer 3; every other role unchanged`, async () => {
     const roles = Object.fromEntries(sql(`select r."Name", count(c."Id") from hr."AspNetRoles" r left join hr."AspNetRoleClaims" c on c."RoleId" = r."Id" group by 1`)
       .split('\n').map((l) => l.split(' | ')));
     log(`fin1 2: ${JSON.stringify(roles)}`);
-    for (const [role, n] of Object.entries({ Admin: 204, FinanceManager: 41, Accountant: 25, LoansOfficer: 3, ...OTHER_ROLES })) eq(Number(roles[role]), n, `${role} claims`);
+    for (const [role, n] of Object.entries({ Admin: EXPECTED_ROLE_CLAIMS.Admin, FinanceManager: 41, Accountant: 25, LoansOfficer: 3, ...OTHER_ROLES })) eq(Number(roles[role]), n, `${role} claims`);
     const accountant = sql(`select c."ClaimValue" from hr."AspNetRoleClaims" c join hr."AspNetRoles" r on r."Id" = c."RoleId" where r."Name" = 'Accountant' order by 1`).split('\n');
     for (const forbidden of ['Finance.Transactions.Approve', 'Finance.Reconciliation.Approve', 'Finance.Accounts.Manage', 'Finance.Funds.Manage', 'Finance.Funds.AssignAccess', 'Finance.Categories.Manage']) {
       ok(!accountant.includes(forbidden), `Accountant must not hold ${forbidden}`);
@@ -114,14 +115,14 @@ ROLLBACK;
     eq(sql1(`select string_agg("NameAr" || ' ' || "DefaultLifeYears", ',' order by "NameAr") from fin."AssetCategories" where "NameAr" in ('أجهزة كمبيوتر','أراضٍ','مبانٍ')`),
       'أجهزة كمبيوتر 3,أراضٍ 0,مبانٍ 20', 'asset categories (ar_eg_icu order)');
     const settings = Object.fromEntries(sql(`select "Key", "Value" from fin."Settings"`).split('\n').map((l) => l.split(' | ')));
-    eq(Object.keys(settings).length, 10, 'settings');
+    eq(Object.keys(settings).length, 9, 'settings (BS-A5: the overpayment policy row is gone)');
     eq(settings['Finance.Loans.LateGraceDays'], '5', 'loan grace');
     eq(settings['Finance.Loans.DaysToExecution'], '0', 'days to execution');
     eq(settings['Finance.Assets.MinValue'], '5000', 'asset min value');
     eq(settings['Finance.Entries.OpeningBalancesUntil'], '(none)', 'opening balances until');
     eq(settings['Finance.RequireDifferentApprover'], 'false', 'O3 default');
-    eq(settings['Finance.SponsorshipGraceDays'], '7', 'grace');
-    eq(settings['Finance.SponsorshipOverpaymentPolicy'], 'Reject', 'overpayment');
+    eq(settings['Finance.SponsorshipGraceDays'], '0', 'grace (BS-A9 D1a: 0 - late from the first day)');
+    eq(settings['Finance.SponsorshipOverpaymentPolicy'], undefined, 'BS-A5: the overpayment policy setting is gone');
   });
 
   await s.proof(7, 'The finance users exist with their roles and log in (L2)', async () => {

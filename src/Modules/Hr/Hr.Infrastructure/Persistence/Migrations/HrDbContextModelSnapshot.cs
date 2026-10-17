@@ -199,10 +199,6 @@ namespace Hr.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(150)")
                         .UseCollation("ar_eg_icu");
 
-                    b.Property<string>("NameEn")
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
-
                     b.HasKey("Id");
 
                     b.ToTable("contract_types", "hr");
@@ -232,10 +228,6 @@ namespace Hr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)")
                         .UseCollation("ar_eg_icu");
-
-                    b.Property<string>("NameEn")
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
 
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -436,10 +428,6 @@ namespace Hr.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(150)")
                         .UseCollation("ar_eg_icu");
 
-                    b.Property<string>("FirstNameEn")
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
-
                     b.Property<bool>("HasSystemAccess")
                         .HasColumnType("boolean");
 
@@ -457,10 +445,6 @@ namespace Hr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)")
                         .UseCollation("ar_eg_icu");
-
-                    b.Property<string>("LastNameEn")
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
 
                     b.Property<bool>("LockoutEnabled")
                         .HasColumnType("boolean");
@@ -687,10 +671,6 @@ namespace Hr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)")
                         .UseCollation("ar_eg_icu");
-
-                    b.Property<string>("NameEn")
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
 
                     b.HasKey("Id");
 

@@ -12,7 +12,6 @@ internal sealed class CreateUnitOfMeasureValidator : AbstractValidator<CreateUni
     public CreateUnitOfMeasureValidator()
     {
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NameEn).MaximumLength(150);
         RuleFor(c => c.Symbol).MaximumLength(10);
     }
 }
@@ -21,7 +20,7 @@ internal sealed class CreateUnitOfMeasureHandler(InventoryDbContext db) : IComma
 {
     public async Task<Result<Guid>> HandleAsync(CreateUnitOfMeasureCommand command, CancellationToken ct = default)
     {
-        var unit = UnitOfMeasure.Create(command.NameAr, command.NameEn, command.Symbol, command.AllowsFractions);
+        var unit = UnitOfMeasure.Create(command.NameAr, command.Symbol, command.AllowsFractions);
         db.UnitsOfMeasure.Add(unit);
         await db.SaveChangesAsync(ct);
         return Result.Success(unit.Id);

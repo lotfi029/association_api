@@ -6,6 +6,7 @@ using Hr.Domain.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging;
 
 namespace Hr.Infrastructure.Seeding;
 
@@ -44,7 +45,7 @@ namespace Hr.Infrastructure.Seeding;
 /// before this session, the exact regression D2 was meant to avoid introducing.
 /// </para>
 /// </summary>
-internal static class InventoryRoleSeeder
+internal static partial class InventoryRoleSeeder
 {
     private const string SeedMarkerV1 = "Seed.InventoryRolesV1";
     private const string SeedMarkerV2 = "Seed.InventoryRolesV2";
@@ -52,10 +53,20 @@ internal static class InventoryRoleSeeder
     private const string SeedMarkerV4 = "Seed.InventoryRolesV4";
     private const string SeedMarkerV5 = "Seed.InventoryRolesV5";
     private const string SeedMarkerV6 = "Seed.InventoryRolesV6";
+    private const string NeedsCleanupMarkerV1 = "Seed.NeedsCleanupV1";
+    private const string BeneficiaryAttachmentsMarkerV1 = "Seed.BeneficiaryAttachmentsV1";
+    private const string BeneficiaryDeleteMarkerV1 = "Seed.BeneficiaryDeleteV1";
+
+    /// <summary>BS-A1: the permissions that went with the Needs feature.</summary>
+    private static readonly string[] RemovedNeedsPermissions =
+    [
+        "Inventory.Needs.View", "Inventory.Needs.Create", "Inventory.Needs.Update", "Inventory.Needs.ChangeStatus",
+        "Inventory.Needs.Cancel", "Inventory.Distributions.OverrideEntitlement",
+    ];
     private const string MarkerCategory = "Seed";
 
     public static async Task SeedAsync(
-        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, CancellationToken ct)
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, ILogger logger, CancellationToken ct)
     {
         // INV-FIX-7/R5: each marker step is one atomic unit - role creation (via roleManager,
         // which auto-saves on the SAME HrDbContext/connection), its claims, and the marker itself
@@ -180,6 +191,10 @@ internal static class InventoryRoleSeeder
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
         }
+
+        await CleanupNeedsPermissionsAsync(db, timeProvider, logger, ct);
+        await GrantBeneficiaryAttachmentsAsync(db, roleManager, registry, timeProvider, logger, ct);
+        await KeepBeneficiaryDeleteAdminOnlyAsync(db, roleManager, timeProvider, logger, ct);
     }
 
     private static async Task SeedRolesOnceAsync(HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, CancellationToken ct)
@@ -293,6 +308,133 @@ internal static class InventoryRoleSeeder
         "Kitchen.Kitchens.View",
     ];
 
+    /// <summary>
+    /// BS-A1: <c>Seed.NeedsCleanupV1</c>. The Needs feature is removed (owner-approved), and with it the five
+    /// <c>Inventory.Needs.*</c> permissions and <c>Inventory.Distributions.OverrideEntitlement</c>. The registry is in-memory
+    /// and <see cref="RoleClaimSeeder"/> only adds, so the names would stay behind in every table that stores a permission
+    /// name - and <c>SetRolePermissions</c> rejects a role whose current list carries an unknown name. Deletes them, once,
+    /// from role claims (every role), user claims and user permission overrides - the FIX-5 <c>Seed.CostingCleanupV1</c>
+    /// shape - and logs the count per table, also kept in the marker's description.
+    /// </summary>
+    private static async Task CleanupNeedsPermissionsAsync(HrDbContext db, TimeProvider timeProvider, ILogger logger, CancellationToken ct)
+    {
+        if (await db.Settings.AnyAsync(s => s.Key == NeedsCleanupMarkerV1, ct))
+        {
+            return;
+        }
+
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+        int roleClaims = await db.RoleClaims
+            .Where(c => c.ClaimType == PermissionClaim.Type && RemovedNeedsPermissions.Contains(c.ClaimValue!))
+            .ExecuteDeleteAsync(ct);
+        int userClaims = await db.UserClaims
+            .Where(c => c.ClaimType == PermissionClaim.Type && RemovedNeedsPermissions.Contains(c.ClaimValue!))
+            .ExecuteDeleteAsync(ct);
+        int overrides = await db.UserPermissionOverrides.Where(o => RemovedNeedsPermissions.Contains(o.Permission)).ExecuteDeleteAsync(ct);
+
+        db.Settings.Add(Setting.Seed(
+            NeedsCleanupMarkerV1, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
+            $"BS-A1: removed Inventory.Needs.* and Inventory.Distributions.OverrideEntitlement - role claims {roleClaims}, " +
+            $"user claims {userClaims}, user permission overrides {overrides}."));
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        LogNeedsCleanup(logger, roleClaims, userClaims, overrides);
+    }
+
+    /// <summary>
+    /// BS-A3: <c>Seed.BeneficiaryAttachmentsV1</c>. Every role holding <c>Inventory.Beneficiaries.View</c> gets
+    /// <c>Inventory.Beneficiaries.Attachments.View</c>, and every role holding <c>.Update</c> gets <c>.Attachments.Manage</c> -
+    /// once, by what each role holds at that moment (a role's later edits are the admin's own). On a fresh database the
+    /// InventoryManager V1 "all Inventory" filter already includes both (the step adds nothing there); the dev database's
+    /// roles are older than the permissions. Bare strings, like the other steps here (Hr has no reference to
+    /// Beneficiaries.Contracts).
+    /// </summary>
+    private static async Task GrantBeneficiaryAttachmentsAsync(
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, ILogger logger, CancellationToken ct)
+    {
+        if (await db.Settings.AnyAsync(s => s.Key == BeneficiaryAttachmentsMarkerV1, ct))
+        {
+            return;
+        }
+
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+        (string Holds, string Grant)[] pairs =
+        [
+            ("Inventory.Beneficiaries.View", "Inventory.Beneficiaries.Attachments.View"),
+            ("Inventory.Beneficiaries.Update", "Inventory.Beneficiaries.Attachments.Manage"),
+        ];
+
+        int granted = 0;
+        foreach ((string holds, string grant) in pairs)
+        {
+            List<string> roleNames = await db.RoleClaims
+                .Where(c => c.ClaimType == PermissionClaim.Type && c.ClaimValue == holds)
+                .Join(db.Roles, c => c.RoleId, r => r.Id, (c, r) => r.Name!)
+                .Distinct()
+                .OrderBy(n => n)
+                .ToListAsync(ct);
+
+            foreach (string roleName in roleNames)
+            {
+                Guid roleId = (await roleManager.FindByNameAsync(roleName))!.Id;
+                if (!await db.RoleClaims.AnyAsync(c => c.RoleId == roleId && c.ClaimType == PermissionClaim.Type && c.ClaimValue == grant, ct))
+                {
+                    await RoleClaimSeeder.SeedRoleAsync(db, roleManager, [grant], roleName, registry, ct);
+                    granted++;
+                }
+            }
+        }
+
+        db.Settings.Add(Setting.Seed(
+            BeneficiaryAttachmentsMarkerV1, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
+            $"BS-A3: granted the beneficiary attachment permissions to the roles holding Beneficiaries.View/.Update - {granted} grant(s)."));
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        LogBeneficiaryAttachments(logger, granted);
+    }
+
+    /// <summary>
+    /// BS-A4: <c>Seed.BeneficiaryDeleteV1</c>. <c>Inventory.Beneficiaries.Delete</c> is Admin only (the owner's rule), but
+    /// InventoryManager's V1 list is "every Inventory-module permission", so on a fresh database V1 grants it. This step
+    /// removes it from InventoryManager, once - the dev database's InventoryManager never had it (V1 ran before it
+    /// existed), so there it removes nothing. Admin keeps it through <see cref="RoleClaimSeeder"/>. Marker-gated like the
+    /// other steps, so a later deliberate grant by an administrator is never undone.
+    /// </summary>
+    private static async Task KeepBeneficiaryDeleteAdminOnlyAsync(
+        HrDbContext db, RoleManager<AppRole> roleManager, TimeProvider timeProvider, ILogger logger, CancellationToken ct)
+    {
+        if (await db.Settings.AnyAsync(s => s.Key == BeneficiaryDeleteMarkerV1, ct))
+        {
+            return;
+        }
+
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+        int removed = 0;
+        if (await roleManager.FindByNameAsync(InventoryRoleNames.InventoryManager) is AppRole manager)
+        {
+            removed = await db.RoleClaims
+                .Where(c => c.RoleId == manager.Id && c.ClaimType == PermissionClaim.Type && c.ClaimValue == "Inventory.Beneficiaries.Delete")
+                .ExecuteDeleteAsync(ct);
+        }
+
+        db.Settings.Add(Setting.Seed(
+            BeneficiaryDeleteMarkerV1, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
+            $"BS-A4: Inventory.Beneficiaries.Delete kept Admin only - removed from InventoryManager: {removed}."));
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        LogBeneficiaryDelete(logger, removed);
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Seed.BeneficiaryDeleteV1: removed from InventoryManager: {Removed}.")]
+    private static partial void LogBeneficiaryDelete(ILogger logger, int removed);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Seed.BeneficiaryAttachmentsV1: {Granted} role grant(s).")]
+    private static partial void LogBeneficiaryAttachments(ILogger logger, int granted);
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Seed.NeedsCleanupV1: removed the Needs permissions - role claims {RoleClaims}, user claims {UserClaims}, overrides {Overrides}.")]
+    private static partial void LogNeedsCleanup(ILogger logger, int roleClaims, int userClaims, int overrides);
+
     /// <summary>FR-PER-INV-003: "receive, distribute, transfer, return, view; no adjustments, no
     /// master data." Bare permission strings, not symbols - the one deliberate exception to this
     /// codebase's own "never a bare string" convention: <c>Hr.Infrastructure</c> cannot reference
@@ -302,12 +444,11 @@ internal static class InventoryRoleSeeder
     /// <c>registry.Exists</c> check is what catches a typo here, since nothing else can. No
     /// <c>Adjustments.*</c> and no create/update on any master-data entity (Products, Categories,
     /// Units, Warehouses, Suppliers, SupplierProducts) - view-only there, matching "no master
-    /// data" - and no <c>OverrideEntitlement</c>/<c>OverrideAllocation</c>/<c>ViewAllWarehouses</c>/
+    /// data" - and no <c>OverrideAllocation</c>/<c>ViewAllWarehouses</c>/
     /// <c>OperateAll</c>, each its own manager-level escalation.</summary>
     private static IEnumerable<string> StorekeeperPermissions() =>
     [
         "Inventory.Beneficiaries.View",
-        "Inventory.Needs.View",
         "Inventory.Products.View",
         "Inventory.Categories.View",
         "Inventory.Units.View",

@@ -28,7 +28,7 @@ internal sealed class GetSupplierLookupValidator : AbstractValidator<GetSupplier
 /// name, type and active flag only, never phones, emails, addresses or tax numbers. Gated
 /// <c>Inventory.Suppliers.View</c> OR <c>Kitchen.Store.View</c> at the route; <c>GET /api/suppliers</c> (the full record)
 /// is back to <c>Inventory.Suppliers.View</c> only. <c>ids</c> resolves exactly those suppliers (active or not - an old
-/// document's sponsor still needs its name); otherwise <c>search</c> (Arabic/English name, LIKE-escaped), <c>type</c>
+/// document's sponsor still needs its name); otherwise <c>search</c> (Arabic name, LIKE-escaped), <c>type</c>
 /// (Donor = both donor types, Vendor, or one supplier type) and <c>activeOnly</c> (default true), 200 at most.
 /// </summary>
 internal sealed class GetSupplierLookupHandler(SuppliersDbContext db) : IQueryHandler<GetSupplierLookupQuery, IReadOnlyList<SupplierLookupItem>>
@@ -49,8 +49,7 @@ internal sealed class GetSupplierLookupHandler(SuppliersDbContext db) : IQueryHa
 
             if (LikePattern.Contains(query.Search) is { } pattern)
             {
-                suppliers = suppliers.Where(s => EF.Functions.ILike(s.NameAr, pattern, LikePattern.EscapeChar)
-                    || s.NameEn != null && EF.Functions.ILike(s.NameEn, pattern, LikePattern.EscapeChar));
+                suppliers = suppliers.Where(s => EF.Functions.ILike(s.NameAr, pattern, LikePattern.EscapeChar));
             }
         }
 

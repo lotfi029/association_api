@@ -19,10 +19,10 @@ public sealed record StockExpiringSoon(Guid EventId, DateTimeOffset OccurredAtUt
 /// <c>LeaveBalanceRecalculated</c> precedent already argued against.</summary>
 public sealed record StockReceived(Guid EventId, DateTimeOffset OccurredAtUtc, Guid ReceiptId, Guid WarehouseId, Guid SupplierId, Guid ContributionKindId) : IIntegrationEvent;
 
-/// <summary>INV-FIX-3/B6/D3. Enqueued by <c>ConfirmDistributionHandler</c> once per (Product,
-/// Need) group whose entitlement guard was actually bypassed at this confirmation - never once
-/// per distribution, since a multi-need distribution can override some groups and not
-/// others.</summary>
+/// <summary>INV-FIX-3/B6/D3. BS-A1: never enqueued any more - the Needs feature (and its entitlement
+/// guard) is gone. Kept compiled, unchanged, so outbox/inbox rows already stored still deserialize
+/// (the outbox stores the assembly-qualified name, K0). Never rename, move or shrink it.</summary>
+[Obsolete("BS-A1: the Needs feature is removed; never enqueued. Kept so stored outbox rows still deserialize.")]
 public sealed record DistributionEntitlementOverridden(
     Guid EventId, DateTimeOffset OccurredAtUtc, Guid DistributionId, Guid BeneficiaryId, Guid NeedId,
     decimal RequestedQuantity, decimal RemainingQuantity, Guid OverriddenByEmployeeId) : IIntegrationEvent;

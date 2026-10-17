@@ -36,7 +36,7 @@ internal sealed class UnitOfMeasureEndpoints : IEndpoint
             Guid id, UpdateUnitRequest request, ICommandHandler<UpdateUnitOfMeasureCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(
-                new UpdateUnitOfMeasureCommand(id, request.NameAr, request.NameEn, request.Symbol, request.AllowsFractions), ct);
+                new UpdateUnitOfMeasureCommand(id, request.NameAr, request.Symbol, request.AllowsFractions), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Units.Update);
 
@@ -48,7 +48,7 @@ internal sealed class UnitOfMeasureEndpoints : IEndpoint
         }).RequirePermission(InventoryPermissions.Units.Update);
     }
 
-    private sealed record UpdateUnitRequest(string NameAr, string? NameEn, string? Symbol, bool AllowsFractions);
+    private sealed record UpdateUnitRequest(string NameAr, string? Symbol, bool AllowsFractions);
 
     private sealed record SetActiveRequest(bool IsActive);
 }

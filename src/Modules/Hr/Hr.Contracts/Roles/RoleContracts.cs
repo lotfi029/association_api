@@ -19,8 +19,6 @@ public sealed record RoleMember(
     string EmployeeNumber,
     string FirstNameAr,
     string LastNameAr,
-    string? FirstNameEn,
-    string? LastNameEn,
     string EmploymentStatus,
     bool HasSystemAccess);
 

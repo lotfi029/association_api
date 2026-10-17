@@ -39,7 +39,7 @@ internal sealed class FundAccountCategoryEndpoints : IEndpoint
             .RequirePermission(FinancePermissions.Funds.Manage);
 
         funds.MapPut("/{id:guid}", async (Guid id, FundRequest request, ICommandHandler<UpdateFundCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new UpdateFundCommand(id, request.NameAr, request.NameEn, request.Notes), ct)).Match(Results.NoContent, r => r.ToProblem()))
+            (await handler.HandleAsync(new UpdateFundCommand(id, request.NameAr, request.Notes), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Funds.Manage);
 
         funds.MapPost("/{id:guid}/status", async (Guid id, StatusRequest request, ICommandHandler<SetFundActiveCommand> handler, CancellationToken ct) =>
@@ -95,7 +95,7 @@ internal sealed class FundAccountCategoryEndpoints : IEndpoint
             .RequirePermission(FinancePermissions.Categories.Manage);
 
         categories.MapPut("/{id:guid}", async (Guid id, CategoryRequest request, ICommandHandler<UpdateCategoryCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new UpdateCategoryCommand(id, request.NameAr, request.NameEn, request.AppliesTo, request.ParentId), ct)).Match(Results.NoContent, r => r.ToProblem()))
+            (await handler.HandleAsync(new UpdateCategoryCommand(id, request.NameAr, request.AppliesTo, request.ParentId), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Categories.Manage);
 
         categories.MapPost("/{id:guid}/status", async (Guid id, StatusRequest request, ICommandHandler<SetCategoryActiveCommand> handler, CancellationToken ct) =>
@@ -103,7 +103,7 @@ internal sealed class FundAccountCategoryEndpoints : IEndpoint
             .RequirePermission(FinancePermissions.Categories.Manage);
     }
 
-    private sealed record FundRequest(string NameAr, string? NameEn, string? Notes);
+    private sealed record FundRequest(string NameAr, string? Notes);
 
     private sealed record StatusRequest(bool IsActive);
 
@@ -113,5 +113,5 @@ internal sealed class FundAccountCategoryEndpoints : IEndpoint
         string NameAr, Guid FundId, string? BankName, string? BankBranch, string? AccountNumber, string? Iban,
         Guid? CustodianEmployeeId, decimal OpeningBalance, DateOnly OpeningDate, string? Notes);
 
-    private sealed record CategoryRequest(string NameAr, string? NameEn, string AppliesTo, Guid? ParentId);
+    private sealed record CategoryRequest(string NameAr, string AppliesTo, Guid? ParentId);
 }

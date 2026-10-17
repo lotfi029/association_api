@@ -23,7 +23,7 @@ internal sealed class GetKitchensHandler(KitchenDbContext db) : IQueryHandler<Ge
 
         List<KitchenSummary> summaries = await kitchens
             .OrderBy(k => k.NameAr).ThenBy(k => k.Id)
-            .Select(k => new KitchenSummary(k.Id, k.NameAr, k.NameEn, k.Location, k.IsActive))
+            .Select(k => new KitchenSummary(k.Id, k.NameAr, k.Location, k.IsActive))
             .ToListAsync(ct);
 
         return Result.Success<IReadOnlyList<KitchenSummary>>(summaries);

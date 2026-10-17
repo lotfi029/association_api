@@ -139,9 +139,17 @@ internal static class TransactionRules
             return Result.Failure<ResolvedAccount>(TransactionErrors.SupplierNotFound);
         }
 
-        if (payeeBeneficiaryId is Guid beneficiary && (await refs.Beneficiaries.GetAsync([beneficiary], ct)).Count == 0)
+        // BS-A4: a payee beneficiary goes through the link guard - it exists (404), it is active (409
+        // Finance.BeneficiaryInactive, at create, edit and submit alike), and a concurrent delete can't slip in.
+        if (payeeBeneficiaryId is Guid beneficiary)
         {
-            return Result.Failure<ResolvedAccount>(TransactionErrors.BeneficiaryNotFound);
+            switch (await BeneficiaryLinkGuard.CheckAsync(db, refs.Beneficiaries, beneficiary, ct))
+            {
+                case BeneficiaryLinkState.NotFound:
+                    return Result.Failure<ResolvedAccount>(TransactionErrors.BeneficiaryNotFound);
+                case BeneficiaryLinkState.Inactive:
+                    return Result.Failure<ResolvedAccount>(TransactionErrors.BeneficiaryInactive);
+            }
         }
 
         return resolved;

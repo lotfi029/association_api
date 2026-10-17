@@ -1,4 +1,3 @@
-using Beneficiaries.Contracts;
 using BuildingBlocks;
 using BuildingBlocks.Allocation;
 using BuildingBlocks.Messaging;
@@ -32,12 +31,11 @@ internal sealed class AddDistributionItemValidator : AbstractValidator<AddDistri
 /// <see cref="AddDistributionItemCommand.OverrideBatchId"/> (<c>Inventory.Batches.OverrideAllocation</c>).
 /// One user-facing line can become several <c>DistributionItem</c> rows when FEFO must split
 /// across batches - all created here, none deferred to confirmation. FR-DST-004's own checks
-/// (active beneficiary/product/warehouse, no future date, proof, entitlement) are confirmation-time
+/// (active beneficiary/product/warehouse, no future date, proof) are confirmation-time
 /// gates (the FR's own framing) and are re-verified fresh in <c>ConfirmDistributionHandler</c>,
 /// not here - state can drift between adding a draft line and confirming.</summary>
 internal sealed class AddDistributionItemHandler(
-    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider,
-    IBeneficiaryNeedReader needReader)
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider)
     : ICommandHandler<AddDistributionItemCommand, IReadOnlyList<Guid>>
 {
     public async Task<Result<IReadOnlyList<Guid>>> HandleAsync(AddDistributionItemCommand command, CancellationToken ct = default)
@@ -75,28 +73,6 @@ internal sealed class AddDistributionItemHandler(
             return Result.Failure<IReadOnlyList<Guid>>(DistributionErrors.QuantityMustBeInteger);
         }
 
-        if (command.NeedId is { } needId)
-        {
-            // split-sup-ben Phase 4: BeneficiaryNeed now lives in its own module/schema - read
-            // through IBeneficiaryNeedReader rather than a direct db.BeneficiaryNeeds query.
-            IReadOnlyList<NeedSnapshot> needs = await needReader.GetAsync([needId], ct);
-            NeedSnapshot? need = needs.Count > 0 ? needs[0] : null;
-            if (need is null)
-            {
-                return Result.Failure<IReadOnlyList<Guid>>(DistributionErrors.NeedNotFound);
-            }
-
-            if (need.BeneficiaryId != distribution.BeneficiaryId)
-            {
-                return Result.Failure<IReadOnlyList<Guid>>(DistributionErrors.NeedBeneficiaryMismatch);
-            }
-
-            if (need.ProductId != command.ProductId)
-            {
-                return Result.Failure<IReadOnlyList<Guid>>(DistributionErrors.NeedProductMismatch);
-            }
-        }
-
         DateOnly asOf = OrganizationCalendar.Today(timeProvider);
         List<DistributionItem> created;
 
@@ -122,7 +98,7 @@ internal sealed class AddDistributionItemHandler(
                 return Result.Failure<IReadOnlyList<Guid>>(DistributionErrors.OverrideBatchNotFromSource);
             }
 
-            var line = DistributionItem.Create(distribution.Id, command.ProductId, overrideBatchId, command.Quantity, command.NeedId, isBatchOverridden: true);
+            var line = DistributionItem.Create(distribution.Id, command.ProductId, overrideBatchId, command.Quantity, isBatchOverridden: true);
             db.DistributionItems.Add(line);
             created = [line];
         }
@@ -143,7 +119,7 @@ internal sealed class AddDistributionItemHandler(
                     : DistributionErrors.InsufficientStockFromSource);
             }
 
-            created = [.. allocation.Lines.Select(line => DistributionItem.Create(distribution.Id, command.ProductId, line.BatchId, line.Quantity, command.NeedId))];
+            created = [.. allocation.Lines.Select(line => DistributionItem.Create(distribution.Id, command.ProductId, line.BatchId, line.Quantity))];
             db.DistributionItems.AddRange(created);
         }
 

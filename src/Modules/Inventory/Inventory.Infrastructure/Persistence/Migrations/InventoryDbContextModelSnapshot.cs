@@ -379,10 +379,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
-                    b.Property<string>("EntitlementOverrideReason")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
@@ -451,9 +447,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsBatchOverridden")
                         .HasColumnType("boolean");
 
-                    b.Property<Guid?>("NeedId")
-                        .HasColumnType("uuid");
-
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uuid");
 
@@ -475,8 +468,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.HasIndex("BatchId");
 
                     b.HasIndex("DistributionId");
-
-                    b.HasIndex("NeedId");
 
                     b.HasIndex("ProductId");
 
@@ -770,10 +761,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(150)")
                         .UseCollation("ar_eg_icu");
 
-                    b.Property<string>("NameEn")
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
-
                     b.Property<bool>("RoutesToInventory")
                         .HasColumnType("boolean");
 
@@ -807,10 +794,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)")
                         .UseCollation("ar_eg_icu");
-
-                    b.Property<string>("NameEn")
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
 
                     b.Property<Guid?>("ParentCategoryId")
                         .HasColumnType("uuid");
@@ -850,10 +833,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)")
                         .UseCollation("ar_eg_icu");
-
-                    b.Property<string>("NameEn")
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
 
                     b.Property<string>("Symbol")
                         .HasMaxLength(10)
@@ -899,10 +878,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)")
                         .UseCollation("ar_eg_icu");
-
-                    b.Property<string>("NameEn")
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
 
                     b.Property<int?>("ShelfLifeDays")
                         .HasColumnType("integer");
@@ -1658,10 +1633,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)")
                         .UseCollation("ar_eg_icu");
-
-                    b.Property<string>("NameEn")
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
 
                     b.Property<string>("Notes")
                         .HasMaxLength(500)

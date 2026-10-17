@@ -143,7 +143,11 @@ internal sealed class GetSponsorshipReportHandler(
             "beneficiary" => summaries.GroupBy(s => (s.BeneficiaryId, s.BeneficiaryNameAr)),
             _ => summaries.GroupBy(s => (s.Id, $"{s.Number} - {s.SponsorNameAr} / {s.BeneficiaryNameAr}")),
         };
-        List<SponsorshipReportRow> result = [.. groups.Select(g => Row(g.Key.Id, g.Key.Name, [.. g])).OrderBy(r => r.NameAr).ThenBy(r => r.Id)];
+        List<SponsorshipReportRow> result = [.. groups
+            .Select(g => groupBy == "sponsorship" && g.Count() == 1
+                ? Row(g.Key.Id, g.Key.Name, [.. g]) with { StartDate = g.First().StartDate, EndDate = g.First().EndDate, IsOpenEnded = g.First().IsOpenEnded }
+                : Row(g.Key.Id, g.Key.Name, [.. g]))
+            .OrderBy(r => r.NameAr).ThenBy(r => r.Id)];
         // RV6 (FIN-F6): the total row covers every group; only the rows are paged (optional - absent means all).
         return Result.Success(new SponsorshipReport(groupBy, Row(Guid.Empty, "الإجمالي", summaries), result.ToPagedList(query.Page, query.PageSize)));
     }
@@ -155,34 +159,37 @@ internal sealed class GetSponsorshipReportHandler(
         return new SponsorshipReportRow(
             id, name, members.Count, members.Sum(m => m.Totals.Expected), due, received, members.Sum(m => m.Totals.Remaining),
             members.Sum(m => m.Totals.Overdue), members.Sum(m => m.Totals.OverdueCount), members.Sum(m => m.Totals.Credit),
-            due == 0 ? 0 : Math.Round(received * 100 / due, 2));
+            SponsorshipTotalsCalculator.Rate(members.Sum(m => m.Totals.PaidToDate), due));
     }
 }
 
-/// <summary>The overdue installments, one place for the report and the dashboard: open, not fully paid, past due + the
-/// sponsor's own grace days (<c>SponsorshipTotalsCalculator.IsOverdue</c>). One read for the candidates, one for the
-/// sponsors' settings.</summary>
+/// <summary>The late installments, ONE place for the finance dashboard, the sponsorship dashboard and reports R-S1, R-S2 and
+/// R-S4: the owed set (<see cref="SponsorshipOwed"/>, P3) filtered by THE late rule
+/// (<c>SponsorshipTotalsCalculator.IsOverdue</c> - started, due + the sponsor's grace on or before today, not fully paid;
+/// BS-A9 D1). Three reads: the candidates (prefiltered on <c>DueDate ≤ today</c>, never a grace comparison of its own), the
+/// sponsors' settings and the default grace.</summary>
 internal static class OverdueInstallments
 {
     public static async Task<List<(Sponsorship Sponsorship, SponsorshipInstallment Installment, int Grace, int Days)>> LoadAsync(
-        FinanceDbContext db, IFundContext fundContext, DateOnly today, Guid? sponsorId, CancellationToken ct)
+        FinanceDbContext db, IFundContext fundContext, DateOnly today, Guid? sponsorId, Guid? fundId, CancellationToken ct)
     {
         var candidates = await (
                 from i in db.SponsorshipInstallments.AsNoTracking()
-                where i.State == InstallmentState.Open && i.PaidAmount < i.ExpectedAmount && i.DueDate < today
-                join s in db.Sponsorships.AsNoTracking().ApplyFundScope(fundContext) on i.SponsorshipId equals s.Id
+                where i.State == InstallmentState.Open && i.PaidAmount < i.ExpectedAmount && i.DueDate <= today
+                join s in SponsorshipOwed.Query(db, fundContext, fundId) on i.SponsorshipId equals s.Id
                 where sponsorId == null || s.SponsorSupplierId == sponsorId
                 select new { s, i })
             .ToListAsync(ct);
         Guid[] sponsorIds = [.. candidates.Select(x => x.s.SponsorSupplierId).Distinct()];
         Dictionary<Guid, int> own = await db.SponsorSettings.AsNoTracking().Where(x => sponsorIds.Contains(x.SupplierId)).ToDictionaryAsync(x => x.SupplierId, x => x.GraceDays, ct);
-        (int defaultGrace, _) = await SponsorshipLedger.SettingsForAsync(db, Guid.Empty, ct);
+        int defaultGrace = await SponsorshipLedger.GraceDaysForAsync(db, Guid.Empty, ct);
         return [.. candidates
             .Select(x => (x.s, x.i, Grace: own.GetValueOrDefault(x.s.SponsorSupplierId, defaultGrace)))
             .Where(x => SponsorshipTotalsCalculator.IsOverdue(x.i, x.Grace, today))
             .Select(x => (x.s, x.i, x.Grace, today.DayNumber - x.i.DueDate.AddDays(x.Grace).DayNumber))];
     }
 
+    /// <summary>Days past due + grace; 0 (late from today, grace 0) falls in «1-30».</summary>
     public static string Bucket(int days) => days switch
     {
         <= 30 => "1-30",
@@ -200,18 +207,30 @@ internal sealed class GetOverdueAgingHandler(
 {
     public async Task<Result<OverdueAgingReport>> HandleAsync(GetOverdueAgingQuery query, CancellationToken ct = default)
     {
+        if (query.FundId is Guid fundId)
+        {
+            Result scope = await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, fundId, ct);
+            if (scope.IsFailure)
+            {
+                return Result.Failure<OverdueAgingReport>(scope.Error);
+            }
+        }
+
         DateOnly today = OrganizationCalendar.Today(timeProvider);
-        List<(Sponsorship Sponsorship, SponsorshipInstallment Installment, int Grace, int Days)> overdue = await OverdueInstallments.LoadAsync(db, fundContext, today, query.SponsorId, ct);
+        List<(Sponsorship Sponsorship, SponsorshipInstallment Installment, int Grace, int Days)> overdue =
+            await OverdueInstallments.LoadAsync(db, fundContext, today, query.SponsorId, query.FundId, ct);
         Guid[] sponsorIds = [.. overdue.Select(x => x.Sponsorship.SponsorSupplierId).Distinct()];
         Guid[] beneficiaryIds = [.. overdue.Select(x => x.Sponsorship.BeneficiaryId).Distinct()];
-        Dictionary<Guid, string> sponsorNames = sponsorIds.Length == 0 ? [] : (await suppliers.GetAsync(sponsorIds, ct)).ToDictionary(x => x.Id, x => x.NameAr);
+        // BS-A9 (R-S4): the sponsor's name and phone in one batch call.
+        var sponsors = (await suppliers.GetContactsAsync(sponsorIds, ct)).ToDictionary(x => x.Id);
         Dictionary<Guid, string> beneficiaryNames = beneficiaryIds.Length == 0 ? [] : (await beneficiaries.GetAsync(beneficiaryIds, ct)).ToDictionary(x => x.Id, x => x.FullNameAr);
 
         List<OverdueInstallmentRow> rows = [.. overdue
             .Select(x => new OverdueInstallmentRow(
-                x.Sponsorship.Id, x.Sponsorship.Number, sponsorNames.GetValueOrDefault(x.Sponsorship.SponsorSupplierId, string.Empty),
+                x.Sponsorship.Id, x.Sponsorship.Number, sponsors.GetValueOrDefault(x.Sponsorship.SponsorSupplierId)?.NameAr ?? string.Empty,
                 beneficiaryNames.GetValueOrDefault(x.Sponsorship.BeneficiaryId, string.Empty), x.Installment.SeqNo, x.Installment.DueDate, x.Grace,
-                x.Days, OverdueInstallments.Bucket(x.Days), x.Installment.ExpectedAmount - x.Installment.PaidAmount))
+                x.Days, OverdueInstallments.Bucket(x.Days), x.Installment.ExpectedAmount - x.Installment.PaidAmount,
+                x.Sponsorship.SponsorSupplierId, sponsors.GetValueOrDefault(x.Sponsorship.SponsorSupplierId)?.Phone))
             .OrderByDescending(r => r.DaysOverdue).ThenBy(r => r.SponsorshipNumber).ThenBy(r => r.SeqNo)];
         List<AgingBucket> buckets = [.. new[] { "1-30", "31-60", "61-90", "90+" }.Select(b =>
             new AgingBucket(b, rows.Count(r => r.Bucket == b), rows.Where(r => r.Bucket == b).Sum(r => r.Outstanding)))];
@@ -323,7 +342,7 @@ internal sealed class GetFinanceDashboardHandler(FinanceDbContext db, IFundConte
                 Review = g.Count(t => t.NeedsReview && t.Status != TransactionStatus.Rejected && t.Status != TransactionStatus.Cancelled),
             })
             .FirstOrDefaultAsync(ct);
-        List<(Sponsorship Sponsorship, SponsorshipInstallment Installment, int Grace, int Days)> overdue = await OverdueInstallments.LoadAsync(db, fundContext, today, null, ct);
+        List<(Sponsorship Sponsorship, SponsorshipInstallment Installment, int Grace, int Days)> overdue = await OverdueInstallments.LoadAsync(db, fundContext, today, null, null, ct);
         DateOnly staleBefore = today.AddDays(-30);
 
         return Result.Success(new FinanceDashboard(

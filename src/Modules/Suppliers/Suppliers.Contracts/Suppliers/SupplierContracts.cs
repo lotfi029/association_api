@@ -3,7 +3,7 @@ using BuildingBlocks.Messaging;
 namespace Suppliers.Contracts;
 
 public sealed record SupplierSummary(
-    Guid Id, string NameAr, string? NameEn, string SupplierType, string? Phone, string? Email,
+    Guid Id, string NameAr, string SupplierType, string? Phone, string? Email,
     string? Address, string? ContactPerson, string? TaxNumber, string? Notes, bool IsActive);
 
 public sealed record GetSuppliersQuery(bool IncludeInactive, string? SupplierType, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<SupplierSummary>>;
@@ -16,11 +16,11 @@ public sealed record SupplierLookupItem(Guid Id, string NameAr, string SupplierT
 public sealed record GetSupplierLookupQuery(string? Search, IReadOnlyList<Guid>? Ids, string? Type, bool ActiveOnly) : IQuery<IReadOnlyList<SupplierLookupItem>>;
 
 public sealed record CreateSupplierCommand(
-    string NameAr, string? NameEn, string SupplierType, string? Phone, string? Email,
+    string NameAr, string SupplierType, string? Phone, string? Email,
     string? Address, string? ContactPerson, string? TaxNumber, string? Notes) : ICommand<Guid>;
 
 public sealed record UpdateSupplierCommand(
-    Guid Id, string NameAr, string? NameEn, string SupplierType, string? Phone, string? Email,
+    Guid Id, string NameAr, string SupplierType, string? Phone, string? Email,
     string? Address, string? ContactPerson, string? TaxNumber, string? Notes) : ICommand;
 
 public sealed record SetSupplierActiveCommand(Guid Id, bool IsActive) : ICommand;

@@ -16,8 +16,8 @@ internal static class InventoryLookupSeeder
         if (!await db.ContributionKinds.AnyAsync(ct))
         {
             db.ContributionKinds.AddRange(
-                ContributionKind.Create("سلع", "Goods", routesToInventory: true),
-                ContributionKind.Create("نقدي", "Money", routesToInventory: false));
+                ContributionKind.Create("سلع", routesToInventory: true),
+                ContributionKind.Create("نقدي", routesToInventory: false));
 
             await db.SaveChangesAsync(ct);
         }

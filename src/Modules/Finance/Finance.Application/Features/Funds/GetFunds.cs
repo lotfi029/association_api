@@ -59,7 +59,7 @@ internal static class FundBalances
             decimal cash = sums.Where(s => s.FundId == f.Id && s.Type == AccountType.Cash).Sum(s => s.Balance);
             decimal bank = sums.Where(s => s.FundId == f.Id && s.Type == AccountType.Bank).Sum(s => s.Balance);
             int count = sums.Where(s => s.FundId == f.Id).Sum(s => s.Count);
-            return new FundSummary(f.Id, f.Code, f.NameAr, f.NameEn, f.Kind.ToString(), f.IsSystem, f.IsActive, f.Notes, cash + bank, cash, bank, count);
+            return new FundSummary(f.Id, f.Code, f.NameAr, f.Kind.ToString(), f.IsSystem, f.IsActive, f.Notes, cash + bank, cash, bank, count);
         })];
     }
 }

@@ -36,7 +36,7 @@ internal sealed class BeneficiaryLookupEndpoints : IEndpoint
         socialStatuses.MapPut("/{id:guid}", async (
             Guid id, UpdateSocialStatusRequest request, ICommandHandler<UpdateSocialStatusCommand> handler, CancellationToken ct) =>
         {
-            Result result = await handler.HandleAsync(new UpdateSocialStatusCommand(id, request.NameAr, request.NameEn, request.IsActive), ct);
+            Result result = await handler.HandleAsync(new UpdateSocialStatusCommand(id, request.NameAr, request.IsActive), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(BorrowedSettingsPermissions.Update);
 
@@ -59,12 +59,38 @@ internal sealed class BeneficiaryLookupEndpoints : IEndpoint
         caseTypes.MapPut("/{id:guid}", async (
             Guid id, UpdateCaseTypeRequest request, ICommandHandler<UpdateCaseTypeCommand> handler, CancellationToken ct) =>
         {
-            Result result = await handler.HandleAsync(new UpdateCaseTypeCommand(id, request.NameAr, request.NameEn, request.IsActive), ct);
+            Result result = await handler.HandleAsync(new UpdateCaseTypeCommand(id, request.NameAr, request.IsActive), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(BorrowedSettingsPermissions.Update);
+
+        // BS-A2 (change #7): the priority list - gated like case types; deactivate via isActive, never delete.
+        RouteGroupBuilder priorities = app.MapGroup("/api/beneficiary-priorities").WithTags("Beneficiaries");
+
+        priorities.MapGet("/", async (
+            IQueryHandler<GetPrioritiesQuery, IReadOnlyList<PrioritySummary>> handler, CancellationToken ct, bool includeInactive = false) =>
+        {
+            Result<IReadOnlyList<PrioritySummary>> result = await handler.HandleAsync(new GetPrioritiesQuery(includeInactive), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(BorrowedSettingsPermissions.View);
+
+        priorities.MapPost("/", async (
+            CreatePriorityCommand command, ICommandHandler<CreatePriorityCommand, Guid> handler, CancellationToken ct) =>
+        {
+            Result<Guid> result = await handler.HandleAsync(command, ct);
+            return result.Match(id => Results.Created($"/api/beneficiary-priorities/{id}", new { id }), r => r.ToProblem());
+        }).RequirePermission(BorrowedSettingsPermissions.Update);
+
+        priorities.MapPut("/{id:guid}", async (
+            Guid id, UpdatePriorityRequest request, ICommandHandler<UpdatePriorityCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new UpdatePriorityCommand(id, request.NameAr, request.Rank, request.ColorToken, request.IsActive), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(BorrowedSettingsPermissions.Update);
     }
 
-    private sealed record UpdateSocialStatusRequest(string NameAr, string? NameEn, bool IsActive);
+    private sealed record UpdateSocialStatusRequest(string NameAr, bool IsActive);
 
-    private sealed record UpdateCaseTypeRequest(string NameAr, string? NameEn, bool IsActive);
+    private sealed record UpdateCaseTypeRequest(string NameAr, bool IsActive);
+
+    private sealed record UpdatePriorityRequest(string NameAr, int Rank, string ColorToken, bool IsActive);
 }

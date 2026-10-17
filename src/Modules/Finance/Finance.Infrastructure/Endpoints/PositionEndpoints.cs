@@ -38,7 +38,7 @@ internal static class PositionCsv
             lines.Add(CsvFormat.Row(f.FundNameAr, FinanceEnumLabels.Ar<FundKind>(f.FundKind), f.Cash, f.Loans, f.Assets, f.OwedToUs, f.WeOwe, f.Net, f.OpeningLoans));
         }
 
-        lines.Add(CsvFormat.Row($"الإجمالي في {r.AsOf:yyyy-MM-dd}", null, r.Cash, r.Loans, r.Assets, r.OwedToUs, r.WeOwe, r.Net, r.OpeningLoans));
+        lines.Add(CsvFormat.Row($"الإجمالي في {CsvFormat.Date(r.AsOf)}", null, r.Cash, r.Loans, r.Assets, r.OwedToUs, r.WeOwe, r.Net, r.OpeningLoans));
         return string.Join(Environment.NewLine, lines) + Environment.NewLine;
     }
 }

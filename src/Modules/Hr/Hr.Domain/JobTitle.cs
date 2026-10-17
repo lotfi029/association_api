@@ -10,29 +10,26 @@ internal sealed class JobTitle
     {
     }
 
-    private JobTitle(string nameAr, string? nameEn)
+    private JobTitle(string nameAr)
     {
         NameAr = nameAr;
-        NameEn = nameEn;
         IsActive = true;
     }
 
     public int Id { get; private set; }
     public string NameAr { get; private set; } = null!;
-    public string? NameEn { get; private set; }
     public bool IsActive { get; private set; }
 
-    public static JobTitle Create(string nameAr, string? nameEn)
+    public static JobTitle Create(string nameAr)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
-        return new JobTitle(nameAr, nameEn);
+        return new JobTitle(nameAr);
     }
 
-    public void Update(string nameAr, string? nameEn)
+    public void Update(string nameAr)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
         NameAr = nameAr;
-        NameEn = nameEn;
     }
 
     /// <summary>BR-007: soft delete only, never a hard delete.</summary>

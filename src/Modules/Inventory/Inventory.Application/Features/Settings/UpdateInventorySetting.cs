@@ -48,9 +48,6 @@ internal sealed class UpdateInventorySettingHandler(InventoryDbContext db, ICurr
 
         (Result Result, string? Normalized) validated = command.Key switch
         {
-            SettingKeys.NeedPeriodAnchor => EnumInput.TryParseDefined(command.Value, out NeedPeriodAnchor anchor)
-                ? (Result.Success(), anchor.ToString())
-                : (Result.Failure(SettingErrors.InvalidValue), null),
             SettingKeys.RequireDistributionProof => bool.TryParse(command.Value, out bool flag)
                 ? (Result.Success(), flag.ToString(CultureInfo.InvariantCulture))
                 : (Result.Failure(SettingErrors.InvalidValue), null),

@@ -12,7 +12,7 @@ namespace Hr.Infrastructure.Discovery;
 
 /// <summary>DA-2: HR's search group — employees, only with <c>HR.Employees.View</c> and only those
 /// <see cref="ScopeExtensions.ApplyScope(IQueryable{Employee}, ICurrentUser, IEmployeeContext, string)"/> leaves the caller
-/// (org-wide / managed departments / self), matched on the Arabic and English names and the employee number.</summary>
+/// (org-wide / managed departments / self), matched on the Arabic name and the employee number (BS-A1b: no English names).</summary>
 internal sealed class HrSearchSource(HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext) : IGlobalSearchSource
 {
     public async Task<IReadOnlyList<SearchGroup>> SearchAsync(string text, int take, CancellationToken ct = default)
@@ -25,8 +25,7 @@ internal sealed class HrSearchSource(HrDbContext db, ICurrentUser currentUser, I
         string pattern = LikePattern.Contains(text)!;
         List<SearchHit> hits = await db.Users.ApplyScope(currentUser, employeeContext, HrPermissions.Employees.View)
             .Where(e => EF.Functions.ILike(e.FirstNameAr + " " + e.LastNameAr, pattern, LikePattern.EscapeChar)
-                || EF.Functions.ILike(e.EmployeeNumber, pattern, LikePattern.EscapeChar)
-                || e.FirstNameEn != null && EF.Functions.ILike(e.FirstNameEn + " " + e.LastNameEn, pattern, LikePattern.EscapeChar))
+                || EF.Functions.ILike(e.EmployeeNumber, pattern, LikePattern.EscapeChar))
             .OrderBy(e => e.FirstNameAr).ThenBy(e => e.LastNameAr)
             .Take(take)
             .Select(e => new SearchHit(e.Id, e.FirstNameAr + " " + e.LastNameAr, e.EmployeeNumber, "employee"))

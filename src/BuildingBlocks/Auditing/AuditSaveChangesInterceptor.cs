@@ -130,16 +130,26 @@ internal sealed class AuditSaveChangesInterceptor(
                     p => p.Metadata.Name, p => AuditRedaction.Redact(p.Metadata, p.CurrentValue))),
                 null),
 
-            EntityState.Deleted => (
-                Serialize(entry.Properties.ToDictionary(
-                    p => p.Metadata.Name, p => AuditRedaction.Redact(p.Metadata, p.OriginalValue))),
-                null,
-                null),
+            EntityState.Deleted => (Serialize(DeletedValues(entry)), null, null),
 
             EntityState.Modified => BuildModifiedChangeSet(entry),
 
             _ => (null, null, null),
         };
+
+    /// <summary>The deleted row's original values, plus a BS-A4 snapshot attached through
+    /// <see cref="AuditSnapshots.AttachToDelete"/> (under <c>deleteSnapshot</c>), when there is one.</summary>
+    private static Dictionary<string, object?> DeletedValues(EntityEntry entry)
+    {
+        var values = entry.Properties.ToDictionary(
+            p => p.Metadata.Name, p => AuditRedaction.Redact(p.Metadata, p.OriginalValue));
+        if (AuditSnapshots.TryTake(entry.Entity, out object? snapshot))
+        {
+            values["deleteSnapshot"] = snapshot;
+        }
+
+        return values;
+    }
 
     private static (string? Old, string? New, string? Changed) BuildModifiedChangeSet(EntityEntry entry)
     {

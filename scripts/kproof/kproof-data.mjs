@@ -22,38 +22,37 @@ run(async () => {
   }
   const kitchenIds = {};
   for (const k of readKproof('kitchens.json')) {
-    kitchenIds[k.nameAr] = await getOrCreate(token, `kitchen ${k.nameEn}`,
+    kitchenIds[k.nameAr] = await getOrCreate(token, `kitchen ${k.nameAr}`,
       `/api/kitchens${all}`, (x) => x.nameAr === k.nameAr, '/api/kitchens', k);
   }
 
   // Suppliers
   for (const s of readKproof('suppliers.json')) {
-    await getOrCreate(token, `supplier ${s.nameEn} (${s.supplierType})`,
+    await getOrCreate(token, `supplier ${s.nameAr} (${s.supplierType})`,
       `/api/suppliers${all}`, (x) => x.nameAr === s.nameAr, '/api/suppliers', s);
   }
 
   // Categories + units
   const categoryIds = {};
   for (const c of readKproof('categories.json')) {
-    categoryIds[c.key] = await getOrCreate(token, `category ${c.nameEn}`,
+    categoryIds[c.key] = await getOrCreate(token, `category ${c.nameAr}`,
       `/api/inventory/categories${all}`, (x) => x.nameAr === c.nameAr, '/api/inventory/categories',
-      { nameAr: c.nameAr, nameEn: c.nameEn, parentCategoryId: null });
+      { nameAr: c.nameAr, parentCategoryId: null });
   }
   const unitIds = {};
   for (const u of readKproof('units.json')) {
-    unitIds[u.key] = await getOrCreate(token, `unit ${u.nameEn}`,
+    unitIds[u.key] = await getOrCreate(token, `unit ${u.nameAr}`,
       `/api/inventory/units-of-measure${all}`, (x) => x.nameAr === u.nameAr, '/api/inventory/units-of-measure',
-      { nameAr: u.nameAr, nameEn: u.nameEn, symbol: u.symbol, allowsFractions: u.allowsFractions });
+      { nameAr: u.nameAr, symbol: u.symbol, allowsFractions: u.allowsFractions });
   }
 
   // Products
   const productIds = {};
   for (const p of readKproof('products.json')) {
-    productIds[p.sku] = await getOrCreate(token, `product ${p.sku} ${p.nameEn}`,
+    productIds[p.sku] = await getOrCreate(token, `product ${p.sku} ${p.nameAr}`,
       `/api/inventory/products${all}`, (x) => x.sku === p.sku, '/api/inventory/products', {
         sku: p.sku,
         nameAr: p.nameAr,
-        nameEn: p.nameEn,
         categoryId: categoryIds[p.category] ?? fail(`unknown category key ${p.category}`),
         unitOfMeasureId: unitIds[p.unit] ?? fail(`unknown unit key ${p.unit}`),
         isBatchTracked: p.isBatchTracked,
@@ -64,19 +63,19 @@ run(async () => {
 
   // Meal + recipe
   for (const m of readKproof('meals.json')) {
-    const mealId = await getOrCreate(token, `meal ${m.nameEn}`,
+    const mealId = await getOrCreate(token, `meal ${m.nameAr}`,
       `/api/meals${all}`, (x) => x.nameAr === m.nameAr, '/api/meals',
-      { nameAr: m.nameAr, nameEn: m.nameEn, yieldServings: m.yieldServings, shelfLifeHours: m.shelfLifeHours });
+      { nameAr: m.nameAr, yieldServings: m.yieldServings, shelfLifeHours: m.shelfLifeHours });
     const detail = await call('GET', `/api/meals/${mealId}`, { token });
     for (const ing of m.ingredients) {
       const productId = productIds[ing.sku] ?? fail(`unknown ingredient sku ${ing.sku}`);
       if (detail.ingredients.some((i) => i.productId === productId)) {
-        log(`exists  ingredient ${ing.sku} in ${m.nameEn}`);
+        log(`exists  ingredient ${ing.sku} in ${m.nameAr}`);
       } else {
         await call('POST', `/api/meals/${mealId}/ingredients`, {
           token, body: { productId, quantityPerYield: ing.quantityPerYield },
         });
-        log(`created ingredient ${ing.sku} in ${m.nameEn}`);
+        log(`created ingredient ${ing.sku} in ${m.nameAr}`);
       }
     }
   }

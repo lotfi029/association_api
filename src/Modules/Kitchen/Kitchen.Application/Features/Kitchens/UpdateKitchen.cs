@@ -15,7 +15,6 @@ internal sealed class UpdateKitchenValidator : AbstractValidator<UpdateKitchenCo
     {
         RuleFor(c => c.Id).NotEmpty();
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NameEn).MaximumLength(150);
         RuleFor(c => c.Location).MaximumLength(300);
     }
 }
@@ -32,7 +31,7 @@ internal sealed class UpdateKitchenHandler(KitchenDbContext db) : ICommandHandle
             return Result.Failure(KitchenErrors.NotFound);
         }
 
-        kitchen.Update(command.NameAr, command.NameEn, command.Location);
+        kitchen.Update(command.NameAr, command.Location);
 
         await db.SaveChangesAsync(ct);
         return Result.Success();

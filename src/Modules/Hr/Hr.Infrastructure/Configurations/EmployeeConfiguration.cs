@@ -21,8 +21,6 @@ internal sealed class EmployeeConfiguration : IEntityTypeConfiguration<Employee>
         // indexes still work. Created by H2's migration (CREATE COLLATION ar_eg_icu ...).
         builder.Property(e => e.FirstNameAr).HasMaxLength(150).IsRequired().UseCollation("ar_eg_icu");
         builder.Property(e => e.LastNameAr).HasMaxLength(150).IsRequired().UseCollation("ar_eg_icu");
-        builder.Property(e => e.FirstNameEn).HasMaxLength(150);
-        builder.Property(e => e.LastNameEn).HasMaxLength(150);
 
         builder.Property(e => e.NationalId).HasMaxLength(14).IsRequired();
         builder.HasIndex(e => e.NationalId).IsUnique();

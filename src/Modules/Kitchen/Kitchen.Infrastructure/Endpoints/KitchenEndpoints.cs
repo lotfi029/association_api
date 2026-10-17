@@ -59,7 +59,7 @@ internal sealed class KitchenEndpoints : IEndpoint
         kitchens.MapPut("/{id:guid}", async (
             Guid id, UpdateKitchenRequest request, ICommandHandler<UpdateKitchenCommand> handler, CancellationToken ct) =>
         {
-            Result result = await handler.HandleAsync(new UpdateKitchenCommand(id, request.NameAr, request.NameEn, request.Location), ct);
+            Result result = await handler.HandleAsync(new UpdateKitchenCommand(id, request.NameAr, request.Location), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Kitchens.Update);
 
@@ -92,7 +92,7 @@ internal sealed class KitchenEndpoints : IEndpoint
         }).RequirePermission(KitchenPermissions.Kitchens.AssignStaff);
     }
 
-    private sealed record UpdateKitchenRequest(string NameAr, string? NameEn, string? Location);
+    private sealed record UpdateKitchenRequest(string NameAr, string? Location);
 
     private sealed record SetActiveRequest(bool IsActive);
 

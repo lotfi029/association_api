@@ -12,7 +12,6 @@ internal sealed class CreateKitchenValidator : AbstractValidator<CreateKitchenCo
     public CreateKitchenValidator()
     {
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NameEn).MaximumLength(150);
         RuleFor(c => c.Location).MaximumLength(300);
     }
 }
@@ -23,7 +22,7 @@ internal sealed class CreateKitchenHandler(KitchenDbContext db) : ICommandHandle
 {
     public async Task<Result<Guid>> HandleAsync(CreateKitchenCommand command, CancellationToken ct = default)
     {
-        var kitchen = KitchenSite.Create(command.NameAr, command.NameEn, command.Location);
+        var kitchen = KitchenSite.Create(command.NameAr, command.Location);
 
         db.Kitchens.Add(kitchen);
         await db.SaveChangesAsync(ct);

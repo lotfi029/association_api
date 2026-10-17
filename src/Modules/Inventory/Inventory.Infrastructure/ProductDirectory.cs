@@ -11,7 +11,7 @@ internal sealed class ProductDirectory(InventoryDbContext db) : IProductDirector
         await db.Products.AsNoTracking()
             .Where(p => ids.Contains(p.Id))
             .Join(db.UnitsOfMeasure, p => p.UnitOfMeasureId, u => u.Id, (p, u) => new ProductRef(
-                p.Id, p.Sku, p.NameAr, p.NameEn, p.IsActive, u.Id, u.NameAr, u.AllowsFractions))
+                p.Id, p.Sku, p.NameAr, p.IsActive, u.Id, u.NameAr, u.AllowsFractions))
             .ToListAsync(ct);
 
     public async Task<IReadOnlyList<ProductRef>> SearchAsync(string? search, int take, bool activeOnly, CancellationToken ct = default)
@@ -34,7 +34,7 @@ internal sealed class ProductDirectory(InventoryDbContext db) : IProductDirector
             .OrderBy(p => p.NameAr).ThenBy(p => p.Id)
             .Take(take)
             .Join(db.UnitsOfMeasure, p => p.UnitOfMeasureId, u => u.Id, (p, u) => new ProductRef(
-                p.Id, p.Sku, p.NameAr, p.NameEn, p.IsActive, u.Id, u.NameAr, u.AllowsFractions))
+                p.Id, p.Sku, p.NameAr, p.IsActive, u.Id, u.NameAr, u.AllowsFractions))
             .ToListAsync(ct);
     }
 }

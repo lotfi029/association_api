@@ -12,28 +12,25 @@ internal sealed class ProductCategory : Entity, IAuditable
     {
     }
 
-    private ProductCategory(string nameAr, string? nameEn, Guid? parentCategoryId)
+    private ProductCategory(string nameAr, Guid? parentCategoryId)
     {
         NameAr = nameAr;
-        NameEn = nameEn;
         ParentCategoryId = parentCategoryId;
     }
 
     public string NameAr { get; private set; } = null!;
-    public string? NameEn { get; private set; }
     public Guid? ParentCategoryId { get; private set; }
 
-    public static ProductCategory Create(string nameAr, string? nameEn, Guid? parentCategoryId)
+    public static ProductCategory Create(string nameAr, Guid? parentCategoryId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
-        return new ProductCategory(nameAr, nameEn, parentCategoryId);
+        return new ProductCategory(nameAr, parentCategoryId);
     }
 
-    public void Update(string nameAr, string? nameEn, Guid? parentCategoryId)
+    public void Update(string nameAr, Guid? parentCategoryId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
         NameAr = nameAr;
-        NameEn = nameEn;
         ParentCategoryId = parentCategoryId;
     }
 

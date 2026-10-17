@@ -16,6 +16,13 @@ public interface ISupplierDirectory
     /// string means no match" shape <c>EnumInput.TryParseDefined</c> already gives every other
     /// enum-string filter in this codebase (INV-FIX-4/M4).</summary>
     Task<IReadOnlyList<Guid>> GetIdsByTypeAsync(string supplierType, CancellationToken ct = default);
+
+    /// <summary>BS-A9: name, phone and email for a batch of suppliers, in one call (the sponsorship dashboard and its
+    /// reports show a sponsor's contact; no GUID is shown without a name). A separate method, so <see cref="SupplierRef"/>'s
+    /// other users are unchanged. Inactive suppliers are returned too (a sponsor's history keeps its name).</summary>
+    Task<IReadOnlyList<SupplierContactRef>> GetContactsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 }
 
-public sealed record SupplierRef(Guid Id, string NameAr, string? NameEn, string SupplierType, bool IsActive);
+public sealed record SupplierRef(Guid Id, string NameAr, string SupplierType, bool IsActive);
+
+public sealed record SupplierContactRef(Guid Id, string NameAr, string? Phone, string? Email, bool IsActive);

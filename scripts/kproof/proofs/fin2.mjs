@@ -51,12 +51,12 @@ export default async function fin2(f) {
   await s.proof(3, 'A system fund cannot be deactivated (409 Finance.SystemFund); nor a fund with active accounts', async () => {
     await expectError('POST', `/api/finance/funds/${GEN}/status`, fm, { isActive: false }, 409, 'Finance.SystemFund');
     await expectError('POST', `/api/finance/funds/${KIT}/status`, fm, { isActive: false }, 409, 'Finance.SystemFund');
-    const zakat = (await api('POST', '/api/finance/funds', fm, { code: `Z${tag}`.slice(0, 20), nameAr: `KPROOF-زكاة ${tag}`, nameEn: null, notes: null }, [201])).id;
+    const zakat = (await api('POST', '/api/finance/funds', fm, { code: `Z${tag}`.slice(0, 20), nameAr: `KPROOF-زكاة ${tag}`, notes: null }, [201])).id;
     const zakatCash = await createAccount(fm, { nameAr: `KPROOF-خزينة الزكاة ${tag}`, fundId: zakat });
     await expectError('POST', `/api/finance/funds/${zakat}/status`, fm, { isActive: false }, 409, 'Finance.FundNotEmpty');
     await api('POST', `/api/finance/accounts/${zakatCash}/status`, fm, { isActive: false }, [204]);
     await api('POST', `/api/finance/funds/${zakat}/status`, fm, { isActive: false }, [204]);
-    await expectError('POST', '/api/finance/funds', fm, { code: `Z${tag}`.slice(0, 20), nameAr: 'KPROOF-مكرر', nameEn: null, notes: null }, 409, 'Finance.FundCodeTaken');
+    await expectError('POST', '/api/finance/funds', fm, { code: `Z${tag}`.slice(0, 20), nameAr: 'KPROOF-مكرر', notes: null }, 409, 'Finance.FundCodeTaken');
   });
 
   await s.proof(4, "An account's fund cannot change once it has movements (409); an untouched one can", async () => {
@@ -86,20 +86,20 @@ export default async function fin2(f) {
     await expectError('GET', '/api/finance/funds', cook, undefined, 403);
     await expectError('GET', '/api/finance/lookups/accounts', cook, undefined, 403);
     await expectError('POST', '/api/finance/accounts', acc, { ...accountBody('KPROOF-x', GEN, 0), type: 'Cash' }, 403);
-    await expectError('POST', '/api/finance/funds', acc, { code: 'X', nameAr: 'x', nameEn: null, notes: null }, 403);
-    await expectError('POST', '/api/finance/categories', acc, { code: 'X', nameAr: 'x', nameEn: null, direction: 'Income', appliesTo: 'AnyFund', parentId: null }, 403);
+    await expectError('POST', '/api/finance/funds', acc, { code: 'X', nameAr: 'x', notes: null }, 403);
+    await expectError('POST', '/api/finance/categories', acc, { code: 'X', nameAr: 'x', direction: 'Income', appliesTo: 'AnyFund', parentId: null }, 403);
     await expectError('PUT', `/api/finance/funds/${KIT}/access`, acc, { employeeIds: [] }, 403);
   });
 
   await s.proof(8, 'Categories: a system category cannot be deactivated or moved; codes unique; one level of nesting; unknown filters 400', async () => {
     const sponsor = sql1(`select "Id" from fin."TransactionCategories" where "Code" = 'SPONSOR'`);
     await expectError('POST', `/api/finance/categories/${sponsor}/status`, fm, { isActive: false }, 409, 'Finance.SystemCategory');
-    await expectError('PUT', `/api/finance/categories/${sponsor}`, fm, { nameAr: 'كفالات', nameEn: 'Sponsorships', appliesTo: 'General', parentId: null }, 409, 'Finance.SystemCategory');
-    const parent = (await api('POST', '/api/finance/categories', fm, { code: `P${tag}`, nameAr: `KPROOF-رئيسي ${tag}`, nameEn: null, direction: 'Expense', appliesTo: 'AnyFund', parentId: null }, [201])).id;
-    const child = (await api('POST', '/api/finance/categories', fm, { code: `C${tag}`, nameAr: `KPROOF-فرعي ${tag}`, nameEn: null, direction: 'Expense', appliesTo: 'AnyFund', parentId: parent }, [201])).id;
-    await expectError('POST', '/api/finance/categories', fm, { code: `G${tag}`, nameAr: `KPROOF-حفيد ${tag}`, nameEn: null, direction: 'Expense', appliesTo: 'AnyFund', parentId: child }, 409, 'Finance.CategoryParentInvalid');
-    await expectError('POST', '/api/finance/categories', fm, { code: `X${tag}`, nameAr: `KPROOF-عكس ${tag}`, nameEn: null, direction: 'Income', appliesTo: 'AnyFund', parentId: parent }, 409, 'Finance.CategoryParentInvalid');
-    await expectError('POST', '/api/finance/categories', fm, { code: `P${tag}`, nameAr: `KPROOF-مكرر ${tag}`, nameEn: null, direction: 'Expense', appliesTo: 'AnyFund', parentId: null }, 409, 'Finance.CategoryCodeTaken');
+    await expectError('PUT', `/api/finance/categories/${sponsor}`, fm, { nameAr: 'كفالات', appliesTo: 'General', parentId: null }, 409, 'Finance.SystemCategory');
+    const parent = (await api('POST', '/api/finance/categories', fm, { code: `P${tag}`, nameAr: `KPROOF-رئيسي ${tag}`, direction: 'Expense', appliesTo: 'AnyFund', parentId: null }, [201])).id;
+    const child = (await api('POST', '/api/finance/categories', fm, { code: `C${tag}`, nameAr: `KPROOF-فرعي ${tag}`, direction: 'Expense', appliesTo: 'AnyFund', parentId: parent }, [201])).id;
+    await expectError('POST', '/api/finance/categories', fm, { code: `G${tag}`, nameAr: `KPROOF-حفيد ${tag}`, direction: 'Expense', appliesTo: 'AnyFund', parentId: child }, 409, 'Finance.CategoryParentInvalid');
+    await expectError('POST', '/api/finance/categories', fm, { code: `X${tag}`, nameAr: `KPROOF-عكس ${tag}`, direction: 'Income', appliesTo: 'AnyFund', parentId: parent }, 409, 'Finance.CategoryParentInvalid');
+    await expectError('POST', '/api/finance/categories', fm, { code: `P${tag}`, nameAr: `KPROOF-مكرر ${tag}`, direction: 'Expense', appliesTo: 'AnyFund', parentId: null }, 409, 'Finance.CategoryCodeTaken');
     await expectError('GET', '/api/finance/categories?direction=Sideways', fm, undefined, 400, 'Finance.CategoryDirectionInvalid');
     const kitchenOnly = await api('GET', `/api/finance/lookups/categories?direction=Expense&fundId=${GEN}`, fm);
     ok(!kitchenOnly.some((c) => c.code === 'KITCHEN-PURCH'), 'a Kitchen-only category is not offered on the General fund');
@@ -109,13 +109,13 @@ export default async function fin2(f) {
   await s.proof(9, 'Settings: borrowed Settings.View/Update (FinanceManager 403); invalid values 400; a valid change round-trips', async () => {
     await expectError('GET', '/api/finance/settings', fm, undefined, 403);
     await expectError('PUT', '/api/finance/settings/Finance.SponsorshipGraceDays', admin, { value: '-1' }, 400, 'Finance.SettingInvalid');
-    await expectError('PUT', '/api/finance/settings/Finance.SponsorshipOverpaymentPolicy', admin, { value: 'Maybe' }, 400, 'Finance.SettingInvalid');
+    await expectError('PUT', '/api/finance/settings/Finance.SponsorshipOverpaymentPolicy', admin, { value: 'Reject' }, 404, 'Finance.SettingNotFound'); // BS-A5: removed
     await expectError('PUT', '/api/finance/settings/Finance.AttachmentAllowedExtensions', admin, { value: '.exe' }, 400, 'Finance.SettingInvalid');
     await expectError('PUT', '/api/finance/settings/Finance.Nope', admin, { value: '1' }, 404, 'Finance.SettingNotFound');
     await api('PUT', '/api/finance/settings/Finance.CashDenominations', admin, { value: '0.25, 200,100,50,20,10,5,1,0.5' }, [204]);
     eq(sql1(`select "Value" from fin."Settings" where "Key" = 'Finance.CashDenominations'`), '200,100,50,20,10,5,1,0.5,0.25', 'normalized, largest first');
     const all = await api('GET', '/api/finance/settings', admin);
-    eq(all.length, 10, 'settings (rev. 2: +4 loan, asset and entry keys)');
+    eq(all.length, 9, 'settings (rev. 2: +4 loan, asset and entry keys; BS-A5: −1 overpayment policy)');
   });
 
   await s.proof(10, 'Fund access: the Kitchen fund lists the kitchen accountant; an unknown employee → 404', async () => {

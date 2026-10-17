@@ -12,12 +12,11 @@ internal sealed class Product : Entity, IAuditable
     }
 
     private Product(
-        string sku, string nameAr, string? nameEn, Guid categoryId, Guid unitOfMeasureId,
+        string sku, string nameAr, Guid categoryId, Guid unitOfMeasureId,
         bool isBatchTracked, int? shelfLifeDays, string? description)
     {
         Sku = sku;
         NameAr = nameAr;
-        NameEn = nameEn;
         CategoryId = categoryId;
         UnitOfMeasureId = unitOfMeasureId;
         IsBatchTracked = isBatchTracked;
@@ -27,7 +26,6 @@ internal sealed class Product : Entity, IAuditable
 
     public string Sku { get; private set; } = null!;
     public string NameAr { get; private set; } = null!;
-    public string? NameEn { get; private set; }
     public Guid CategoryId { get; private set; }
     public Guid UnitOfMeasureId { get; private set; }
     public bool IsBatchTracked { get; private set; } = true;
@@ -35,19 +33,18 @@ internal sealed class Product : Entity, IAuditable
     public string? Description { get; private set; }
 
     public static Product Create(
-        string sku, string nameAr, string? nameEn, Guid categoryId, Guid unitOfMeasureId,
+        string sku, string nameAr, Guid categoryId, Guid unitOfMeasureId,
         bool isBatchTracked, int? shelfLifeDays, string? description)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sku);
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
-        return new Product(sku, nameAr, nameEn, categoryId, unitOfMeasureId, isBatchTracked, shelfLifeDays, description);
+        return new Product(sku, nameAr, categoryId, unitOfMeasureId, isBatchTracked, shelfLifeDays, description);
     }
 
-    public void Update(string nameAr, string? nameEn, Guid categoryId, Guid unitOfMeasureId, int? shelfLifeDays, string? description)
+    public void Update(string nameAr, Guid categoryId, Guid unitOfMeasureId, int? shelfLifeDays, string? description)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
         NameAr = nameAr;
-        NameEn = nameEn;
         CategoryId = categoryId;
         UnitOfMeasureId = unitOfMeasureId;
         ShelfLifeDays = shelfLifeDays;

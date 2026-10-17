@@ -2,21 +2,18 @@
   {
     "key": "kg",
     "nameAr": "KPROOF-كيلوجرام",
-    "nameEn": "KPROOF Kilogram",
     "symbol": "kg",
     "allowsFractions": true
   },
   {
     "key": "l",
     "nameAr": "KPROOF-لتر",
-    "nameEn": "KPROOF Litre",
     "symbol": "L",
     "allowsFractions": true
   },
   {
     "key": "pc",
     "nameAr": "KPROOF-قطعة",
-    "nameEn": "KPROOF Piece",
     "symbol": "pc",
     "allowsFractions": false
   }

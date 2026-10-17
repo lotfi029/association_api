@@ -19,7 +19,6 @@ internal sealed class UpdateWarehouseValidator : AbstractValidator<UpdateWarehou
         RuleFor(c => c.Id).NotEmpty();
         RuleFor(c => c.Code).NotEmpty().MaximumLength(50);
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NameEn).MaximumLength(150);
         RuleFor(c => c.WarehouseType).Must(s => EnumInput.TryParseDefined<WarehouseType>(s, out _))
             .WithMessage("WarehouseType must be a valid warehouse type.");
         RuleFor(c => c.Address).MaximumLength(300);
@@ -67,7 +66,7 @@ internal sealed class UpdateWarehouseHandler(InventoryDbContext db, IKitchenDire
             warehouse.LinkToKitchen(command.KitchenId);
         }
 
-        warehouse.Update(command.Code, command.NameAr, command.NameEn, warehouseType, command.Address, command.Notes);
+        warehouse.Update(command.Code, command.NameAr, warehouseType, command.Address, command.Notes);
 
         await db.SaveChangesAsync(ct);
         return Result.Success();

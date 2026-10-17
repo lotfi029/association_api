@@ -1,3 +1,4 @@
+using Beneficiaries.Contracts;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Pagination;
@@ -62,8 +63,8 @@ internal sealed class GetBorrowersPagingValidator : AbstractValidator<GetBorrowe
 internal static class BorrowerRules
 {
     public static async Task<Result<Borrower>> CreateAsync(
-        FinanceDbContext db, string fullName, string nationalId, string? phone, Guid centerId, Guid villageId, Guid? beneficiaryId,
-        string? notes, CancellationToken ct)
+        FinanceDbContext db, IBeneficiaryDirectory beneficiaries, string fullName, string nationalId, string? phone, Guid centerId,
+        Guid villageId, Guid? beneficiaryId, string? notes, CancellationToken ct)
     {
         Guid? existing = await db.Borrowers.Where(b => b.NationalId == nationalId).Select(b => (Guid?)b.Id).FirstOrDefaultAsync(ct);
         if (existing is Guid id)
@@ -77,18 +78,43 @@ internal static class BorrowerRules
             return Result.Failure<Borrower>(village.Error);
         }
 
+        Result linked = await LinkedBeneficiaryAsync(db, beneficiaries, beneficiaryId, ct);
+        if (linked.IsFailure)
+        {
+            return Result.Failure<Borrower>(linked.Error);
+        }
+
         var borrower = Borrower.Create(fullName.Trim(), nationalId, phone?.Trim(), centerId, villageId, beneficiaryId, notes?.Trim());
         db.Borrowers.Add(borrower);
         return Result.Success(borrower);
     }
+
+    /// <summary>BS-A4: a borrower's linked beneficiary (optional) goes through the link guard - it exists (404
+    /// <c>Finance.BeneficiaryNotFound</c>; there was no check at all before), it is active (409
+    /// <c>Finance.BeneficiaryInactive</c>), and a concurrent delete can't slip in.</summary>
+    public static async Task<Result> LinkedBeneficiaryAsync(FinanceDbContext db, IBeneficiaryDirectory beneficiaries, Guid? beneficiaryId, CancellationToken ct)
+    {
+        if (beneficiaryId is not Guid id)
+        {
+            return Result.Success();
+        }
+
+        return await BeneficiaryLinkGuard.CheckAsync(db, beneficiaries, id, ct) switch
+        {
+            BeneficiaryLinkState.NotFound => Result.Failure(TransactionErrors.BeneficiaryNotFound),
+            BeneficiaryLinkState.Inactive => Result.Failure(TransactionErrors.BeneficiaryInactive),
+            _ => Result.Success(),
+        };
+    }
 }
 
-internal sealed class CreateBorrowerHandler(FinanceDbContext db) : ICommandHandler<CreateBorrowerCommand, Guid>
+internal sealed class CreateBorrowerHandler(FinanceDbContext db, IBeneficiaryDirectory beneficiaries) : ICommandHandler<CreateBorrowerCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateBorrowerCommand command, CancellationToken ct = default)
     {
         Result<Borrower> created = await BorrowerRules.CreateAsync(
-            db, command.FullName, command.NationalId, command.Phone, command.CenterId, command.VillageId, command.BeneficiaryId, command.Notes, ct);
+            db, beneficiaries, command.FullName, command.NationalId, command.Phone, command.CenterId, command.VillageId, command.BeneficiaryId,
+            command.Notes, ct);
         if (created.IsFailure)
         {
             return Result.Failure<Guid>(created.Error);
@@ -99,7 +125,7 @@ internal sealed class CreateBorrowerHandler(FinanceDbContext db) : ICommandHandl
     }
 }
 
-internal sealed class UpdateBorrowerHandler(FinanceDbContext db) : ICommandHandler<UpdateBorrowerCommand>
+internal sealed class UpdateBorrowerHandler(FinanceDbContext db, IBeneficiaryDirectory beneficiaries) : ICommandHandler<UpdateBorrowerCommand>
 {
     public async Task<Result> HandleAsync(UpdateBorrowerCommand command, CancellationToken ct = default)
     {
@@ -121,6 +147,16 @@ internal sealed class UpdateBorrowerHandler(FinanceDbContext db) : ICommandHandl
             if (village.IsFailure)
             {
                 return village;
+            }
+        }
+
+        // BS-A4: a CHANGED linked beneficiary goes through the link guard; an unchanged one stays as it is.
+        if (command.BeneficiaryId != borrower.BeneficiaryId)
+        {
+            Result linked = await BorrowerRules.LinkedBeneficiaryAsync(db, beneficiaries, command.BeneficiaryId, ct);
+            if (linked.IsFailure)
+            {
+                return linked;
             }
         }
 

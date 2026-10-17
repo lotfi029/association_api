@@ -7,29 +7,26 @@ internal sealed class ContractType
     {
     }
 
-    private ContractType(string nameAr, string? nameEn)
+    private ContractType(string nameAr)
     {
         NameAr = nameAr;
-        NameEn = nameEn;
         IsActive = true;
     }
 
     public int Id { get; private set; }
     public string NameAr { get; private set; } = null!;
-    public string? NameEn { get; private set; }
     public bool IsActive { get; private set; }
 
-    public static ContractType Create(string nameAr, string? nameEn)
+    public static ContractType Create(string nameAr)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
-        return new ContractType(nameAr, nameEn);
+        return new ContractType(nameAr);
     }
 
-    public void Update(string nameAr, string? nameEn)
+    public void Update(string nameAr)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
         NameAr = nameAr;
-        NameEn = nameEn;
     }
 
     /// <summary>BR-007: soft delete only, never a hard delete.</summary>

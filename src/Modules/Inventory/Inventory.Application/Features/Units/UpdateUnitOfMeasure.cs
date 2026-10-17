@@ -15,7 +15,6 @@ internal sealed class UpdateUnitOfMeasureValidator : AbstractValidator<UpdateUni
     {
         RuleFor(c => c.Id).NotEmpty();
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NameEn).MaximumLength(150);
         RuleFor(c => c.Symbol).MaximumLength(10);
     }
 }
@@ -40,7 +39,7 @@ internal sealed class UpdateUnitOfMeasureHandler(InventoryDbContext db) : IComma
             return Result.Failure(UnitOfMeasureErrors.FractionsLocked);
         }
 
-        unit.Update(command.NameAr, command.NameEn, command.Symbol, command.AllowsFractions);
+        unit.Update(command.NameAr, command.Symbol, command.AllowsFractions);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

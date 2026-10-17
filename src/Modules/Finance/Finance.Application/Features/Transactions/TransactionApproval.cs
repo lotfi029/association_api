@@ -11,6 +11,7 @@ using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
 using Finance.Infrastructure.Ledger;
 using Finance.Infrastructure.Settings;
+using Finance.Infrastructure.Sponsorships;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -109,13 +110,15 @@ internal static class TransactionApproval
 
             if (doc.Type == TransactionType.Income)
             {
-                Result<PaymentPlan> planned = SponsorshipLedger.PlanPayment(sponsorship, doc.Amount);
-                if (planned.IsFailure)
+                // BS-A9 (D1): FIFO over every open row - started months first, then the coming ones (an advance). D1b/P2:
+                // an Active open-ended sponsorship grows its schedule ahead to absorb a leftover (60 ahead, 600 rows),
+                // here under the locks already held; then it is planned again. The rest stays plain income.
+                plan = SponsorshipLedger.PlanPayment(sponsorship, doc.Amount);
+                if (plan.Unallocated > 0 && SponsorshipScheduleExtender.ExtendToAbsorb(
+                        db, sponsorship.Sponsorship, sponsorship.Installments, plan.Unallocated, OrganizationCalendar.ToLocalDate(new DateTimeOffset(nowUtc, TimeSpan.Zero))) > 0)
                 {
-                    return Result.Failure<FinancialTransaction>(planned.Error);
+                    plan = SponsorshipLedger.PlanPayment(sponsorship, doc.Amount);
                 }
-
-                plan = planned.Value;
             }
         }
 

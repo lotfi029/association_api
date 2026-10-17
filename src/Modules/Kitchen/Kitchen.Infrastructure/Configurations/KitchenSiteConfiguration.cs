@@ -13,7 +13,6 @@ internal sealed class KitchenSiteConfiguration : IEntityTypeConfiguration<Kitche
         builder.ConfigureEntityConventions();
 
         builder.Property(k => k.NameAr).HasMaxLength(150).IsRequired().UseCollation("ar_eg_icu");
-        builder.Property(k => k.NameEn).HasMaxLength(150);
         builder.Property(k => k.Location).HasMaxLength(300);
 
         builder.Property<uint>("xmin").IsRowVersion();

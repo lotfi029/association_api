@@ -18,7 +18,6 @@ internal sealed class CreateWarehouseValidator : AbstractValidator<CreateWarehou
     {
         RuleFor(c => c.Code).NotEmpty().MaximumLength(50);
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NameEn).MaximumLength(150);
         RuleFor(c => c.WarehouseType).Must(s => EnumInput.TryParseDefined<WarehouseType>(s, out _))
             .WithMessage("WarehouseType must be a valid warehouse type.");
         RuleFor(c => c.Address).MaximumLength(300);
@@ -51,7 +50,7 @@ internal sealed class CreateWarehouseHandler(InventoryDbContext db, IKitchenDire
             return Result.Failure<Guid>(WarehouseErrors.KitchenNotFound);
         }
 
-        var warehouse = Warehouse.Create(command.Code, command.NameAr, command.NameEn, warehouseType, command.Address, command.Notes);
+        var warehouse = Warehouse.Create(command.Code, command.NameAr, warehouseType, command.Address, command.Notes);
         warehouse.LinkToKitchen(command.KitchenId);
 
         db.Warehouses.Add(warehouse);

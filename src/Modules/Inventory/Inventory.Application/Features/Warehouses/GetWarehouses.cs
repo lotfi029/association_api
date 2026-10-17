@@ -39,7 +39,7 @@ internal sealed class GetWarehousesHandler(InventoryDbContext db, IKitchenDirect
 
         var rows = await warehouses
             .OrderBy(w => w.Code).ThenBy(w => w.Id)
-            .Select(w => new { w.Id, w.Code, w.NameAr, w.NameEn, WarehouseType = w.WarehouseType.ToString(), w.Address, w.Notes, w.IsActive, w.KitchenId })
+            .Select(w => new { w.Id, w.Code, w.NameAr, WarehouseType = w.WarehouseType.ToString(), w.Address, w.Notes, w.IsActive, w.KitchenId })
             .ToListAsync(ct);
 
         Guid[] kitchenIds = [.. rows.Where(r => r.KitchenId is not null).Select(r => r.KitchenId!.Value).Distinct()];
@@ -50,7 +50,7 @@ internal sealed class GetWarehousesHandler(InventoryDbContext db, IKitchenDirect
         List<WarehouseSummary> summaries =
         [
             .. rows.Select(r => new WarehouseSummary(
-                r.Id, r.Code, r.NameAr, r.NameEn, r.WarehouseType, r.Address, r.Notes, r.IsActive,
+                r.Id, r.Code, r.NameAr, r.WarehouseType, r.Address, r.Notes, r.IsActive,
                 r.KitchenId, r.KitchenId is { } k ? kitchenNames.GetValueOrDefault(k) : null, r.KitchenId is not null)),
         ];
 

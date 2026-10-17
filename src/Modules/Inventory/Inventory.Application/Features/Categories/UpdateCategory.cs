@@ -15,7 +15,6 @@ internal sealed class UpdateCategoryValidator : AbstractValidator<UpdateCategory
     {
         RuleFor(c => c.Id).NotEmpty();
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NameEn).MaximumLength(150);
     }
 }
 
@@ -48,7 +47,7 @@ internal sealed class UpdateCategoryHandler(InventoryDbContext db) : ICommandHan
             }
         }
 
-        category.Update(command.NameAr, command.NameEn, command.ParentCategoryId);
+        category.Update(command.NameAr, command.ParentCategoryId);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

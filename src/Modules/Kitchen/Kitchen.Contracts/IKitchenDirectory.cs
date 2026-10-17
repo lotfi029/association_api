@@ -19,4 +19,4 @@ public interface IKitchenDirectory
     Task<IReadOnlyList<KitchenRef>> SearchAsync(string? search, int take, bool activeOnly, CancellationToken ct = default);
 }
 
-public sealed record KitchenRef(Guid Id, string NameAr, string? NameEn, bool IsActive);
+public sealed record KitchenRef(Guid Id, string NameAr, bool IsActive);

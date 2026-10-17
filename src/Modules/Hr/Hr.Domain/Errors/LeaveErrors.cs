@@ -14,7 +14,8 @@ internal static class LeaveErrors
     public static readonly Error NotFound = Error.NotFound("Leave.NotFound", "Leave request was not found.");
 
     public static Error RangeInvalid(DateOnly startDate, DateOnly endDate) => Error.BadRequest(
-        "Leave.RangeInvalid", $"End date {endDate} must not be before start date {startDate}.");
+        "Leave.RangeInvalid",
+        $"End date {endDate.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)} must not be before start date {startDate.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)}."); // BS-A6
 
     public static readonly Error NotPending = Error.Conflict("Leave.NotPending", "Only a Pending leave can be approved or rejected.");
 

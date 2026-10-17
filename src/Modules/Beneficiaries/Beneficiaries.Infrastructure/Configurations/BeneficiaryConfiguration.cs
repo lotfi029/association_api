@@ -25,7 +25,6 @@ internal sealed class BeneficiaryConfiguration : IEntityTypeConfiguration<Benefi
         builder.HasIndex(b => b.BeneficiaryNumber).IsUnique().HasDatabaseName("UX_Beneficiaries_Number");
 
         builder.Property(b => b.FullNameAr).HasMaxLength(150).IsRequired().UseCollation("ar_eg_icu");
-        builder.Property(b => b.FullNameEn).HasMaxLength(150);
         builder.Property(b => b.NationalId).HasMaxLength(30);
         builder.Property(b => b.Phone).HasMaxLength(30);
         builder.Property(b => b.Address).HasMaxLength(300);
@@ -42,7 +41,7 @@ internal sealed class BeneficiaryConfiguration : IEntityTypeConfiguration<Benefi
         builder.HasIndex(b => b.NationalId, "IX_Beneficiaries_NationalId_Search");
 
         builder.HasOne<SocialStatus>().WithMany().HasForeignKey(b => b.SocialStatusId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<CaseType>().WithMany().HasForeignKey(b => b.CaseTypeId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<BeneficiaryPriority>().WithMany().HasForeignKey(b => b.PriorityId).OnDelete(DeleteBehavior.Restrict);
 
         builder.Property<uint>("xmin").IsRowVersion();
     }

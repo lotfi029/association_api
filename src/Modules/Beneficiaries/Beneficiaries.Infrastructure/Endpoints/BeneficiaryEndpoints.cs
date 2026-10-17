@@ -2,10 +2,12 @@ using Beneficiaries.Contracts;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
+using BuildingBlocks.Web.Files;
 using BuildingBlocks.Web.Results;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Logging;
 using SharedKernel;
 
 namespace Beneficiaries.Infrastructure.Endpoints;
@@ -21,10 +23,11 @@ internal sealed class BeneficiaryEndpoints : IEndpoint
 
         beneficiaries.MapGet("/", async (
             IQueryHandler<GetBeneficiariesQuery, IReadOnlyList<BeneficiarySummary>> handler, HttpContext http, CancellationToken ct,
-            bool includeInactive = false, string? searchText = null, int? page = null, int? pageSize = null) =>
+            bool includeInactive = false, string? searchText = null, int? page = null, int? pageSize = null,
+            Guid? caseTypeId = null, Guid? priorityId = null, string? sort = null) =>
         {
-            Result<IReadOnlyList<BeneficiarySummary>> result =
-                await handler.HandleAsync(new GetBeneficiariesQuery(includeInactive, searchText, page, pageSize), ct);
+            Result<IReadOnlyList<BeneficiarySummary>> result = await handler.HandleAsync(
+                new GetBeneficiariesQuery(includeInactive, searchText, page, pageSize, caseTypeId, priorityId, sort), ct);
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
 
@@ -46,8 +49,8 @@ internal sealed class BeneficiaryEndpoints : IEndpoint
             Guid id, UpdateBeneficiaryRequest request, ICommandHandler<UpdateBeneficiaryCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(new UpdateBeneficiaryCommand(
-                id, request.FullNameAr, request.FullNameEn, request.NationalId, request.DateOfBirth, request.Phone,
-                request.SocialStatusId, request.CaseTypeId, request.HouseholdSize, request.Address, request.Notes), ct);
+                id, request.FullNameAr, request.NationalId, request.DateOfBirth, request.Phone,
+                request.SocialStatusId, request.HouseholdSize, request.Address, request.Notes, request.CaseTypeIds ?? [], request.PriorityId), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
 
@@ -58,83 +61,30 @@ internal sealed class BeneficiaryEndpoints : IEndpoint
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.ChangeStatus);
 
-        beneficiaries.MapGet("/{beneficiaryId:guid}/needs", async (
-            Guid beneficiaryId, IQueryHandler<GetNeedsByBeneficiaryQuery, IReadOnlyList<NeedSummary>> handler, CancellationToken ct) =>
+        // BS-A4: the command deletes the rows (inactive + unlinked only); the attachment files go after it committed.
+        beneficiaries.MapDelete("/{id:guid}", async (
+            Guid id, IFileStorage fileStorage, ILoggerFactory loggers,
+            ICommandHandler<DeleteBeneficiaryCommand, IReadOnlyList<string>> handler, CancellationToken ct) =>
         {
-            Result<IReadOnlyList<NeedSummary>> result = await handler.HandleAsync(new GetNeedsByBeneficiaryQuery(beneficiaryId), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(BeneficiariesPermissions.Needs.View);
+            Result<IReadOnlyList<string>> result = await handler.HandleAsync(new DeleteBeneficiaryCommand(id), ct);
+            if (result.IsFailure)
+            {
+                return result.ToProblem();
+            }
 
-        RouteGroupBuilder needs = app.MapGroup("/api/needs").WithTags("Beneficiaries");
+            ILogger logger = loggers.CreateLogger<BeneficiaryEndpoints>();
+            foreach (string path in result.Value!)
+            {
+                await BeneficiaryAttachmentEndpoints.DeleteFileAsync(fileStorage, logger, path);
+            }
 
-        // B1.2-4: the flat, paged needs list - a "/" route added before "/{id:guid}" so a caller
-        // never needs a beneficiary id up front.
-        needs.MapGet("/", async (
-            IQueryHandler<GetNeedsListQuery, NeedListPage> handler, CancellationToken ct,
-            string? status = null, Guid? beneficiaryId = null, Guid? productId = null, int page = 0, int pageSize = 50) =>
-        {
-            Result<NeedListPage> result = await handler.HandleAsync(
-                new GetNeedsListQuery(status, beneficiaryId, productId, page, pageSize), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(BeneficiariesPermissions.Needs.View);
-
-        needs.MapGet("/{id:guid}", async (
-            Guid id, IQueryHandler<GetNeedQuery, NeedSummary> handler, CancellationToken ct) =>
-        {
-            Result<NeedSummary> result = await handler.HandleAsync(new GetNeedQuery(id), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(BeneficiariesPermissions.Needs.View);
-
-        needs.MapPost("/", async (
-            CreateNeedCommand command, ICommandHandler<CreateNeedCommand, Guid> handler, CancellationToken ct) =>
-        {
-            Result<Guid> result = await handler.HandleAsync(command, ct);
-            return result.Match(id => Results.Created($"/api/needs/{id}", new { id }), r => r.ToProblem());
-        }).RequirePermission(BeneficiariesPermissions.Needs.Create);
-
-        needs.MapPut("/{id:guid}", async (
-            Guid id, UpdateNeedRequest request, ICommandHandler<UpdateNeedCommand> handler, CancellationToken ct) =>
-        {
-            Result result = await handler.HandleAsync(new UpdateNeedCommand(id, request.RequiredQuantity, request.EndDate, request.Notes), ct);
-            return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(BeneficiariesPermissions.Needs.Update);
-
-        needs.MapPut("/{id:guid}/pause", async (
-            Guid id, ICommandHandler<PauseNeedCommand> handler, CancellationToken ct) =>
-        {
-            Result result = await handler.HandleAsync(new PauseNeedCommand(id), ct);
-            return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(BeneficiariesPermissions.Needs.ChangeStatus);
-
-        needs.MapPut("/{id:guid}/resume", async (
-            Guid id, ICommandHandler<ResumeNeedCommand> handler, CancellationToken ct) =>
-        {
-            Result result = await handler.HandleAsync(new ResumeNeedCommand(id), ct);
-            return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(BeneficiariesPermissions.Needs.ChangeStatus);
-
-        needs.MapPut("/{id:guid}/complete", async (
-            Guid id, ICommandHandler<CompleteNeedCommand> handler, CancellationToken ct) =>
-        {
-            Result result = await handler.HandleAsync(new CompleteNeedCommand(id), ct);
-            return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(BeneficiariesPermissions.Needs.ChangeStatus);
-
-        needs.MapPut("/{id:guid}/cancel", async (
-            Guid id, CancelNeedRequest request, ICommandHandler<CancelNeedCommand> handler, CancellationToken ct) =>
-        {
-            Result result = await handler.HandleAsync(new CancelNeedCommand(id, request.Reason), ct);
-            return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(BeneficiariesPermissions.Needs.Cancel);
+            return Results.NoContent();
+        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Delete);
     }
 
     private sealed record UpdateBeneficiaryRequest(
-        string FullNameAr, string? FullNameEn, string? NationalId, DateOnly? DateOfBirth, string? Phone,
-        Guid SocialStatusId, Guid CaseTypeId, int? HouseholdSize, string? Address, string? Notes);
+        string FullNameAr, string? NationalId, DateOnly? DateOfBirth, string? Phone,
+        Guid SocialStatusId, int? HouseholdSize, string? Address, string? Notes, IReadOnlyList<Guid>? CaseTypeIds, Guid? PriorityId);
 
     private sealed record SetActiveRequest(bool IsActive);
-
-    private sealed record UpdateNeedRequest(decimal RequiredQuantity, DateOnly? EndDate, string? Notes);
-
-    private sealed record CancelNeedRequest(string Reason);
 }

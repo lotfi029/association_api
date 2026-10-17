@@ -1,12 +1,10 @@
 [
   {
     "key": "dry",
-    "nameAr": "KPROOF-مواد غذائية جافة",
-    "nameEn": "KPROOF Dry Food"
+    "nameAr": "KPROOF-مواد غذائية جافة"
   },
   {
     "key": "fresh",
-    "nameAr": "KPROOF-خضروات وطازج",
-    "nameEn": "KPROOF Fresh Produce"
+    "nameAr": "KPROOF-خضروات وطازج"
   }
 ]

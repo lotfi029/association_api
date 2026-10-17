@@ -38,7 +38,7 @@ internal sealed class GetSuppliersHandler(SuppliersDbContext db) : IQueryHandler
         PagedList<SupplierSummary> summaries = await suppliers
             .OrderBy(s => s.NameAr).ThenBy(s => s.Id)
             .Select(s => new SupplierSummary(
-                s.Id, s.NameAr, s.NameEn, s.SupplierType.ToString(), s.Phone, s.Email,
+                s.Id, s.NameAr, s.SupplierType.ToString(), s.Phone, s.Email,
                 s.Address, s.ContactPerson, s.TaxNumber, s.Notes, s.IsActive))
             .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging (review decision 5)
 

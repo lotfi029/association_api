@@ -115,30 +115,6 @@
   <data name="Beneficiary.Inactive" xml:space="preserve">
     <value>This beneficiary is inactive; new distributions are not permitted.</value>
   </data>
-  <data name="Need.NotFound" xml:space="preserve">
-    <value>Need was not found.</value>
-  </data>
-  <data name="Need.BeneficiaryNotFound" xml:space="preserve">
-    <value>Beneficiary was not found.</value>
-  </data>
-  <data name="Need.ProductNotFound" xml:space="preserve">
-    <value>Product was not found.</value>
-  </data>
-  <data name="Need.InvalidDateRange" xml:space="preserve">
-    <value>End date must be on or after start date.</value>
-  </data>
-  <data name="Need.Overlap" xml:space="preserve">
-    <value>An active need already exists for this beneficiary and product with an overlapping date range.</value>
-  </data>
-  <data name="Need.NotActive" xml:space="preserve">
-    <value>This need is not active.</value>
-  </data>
-  <data name="Need.NotPaused" xml:space="preserve">
-    <value>This need is not paused.</value>
-  </data>
-  <data name="Need.AlreadyTerminal" xml:space="preserve">
-    <value>This need is already Completed or Cancelled.</value>
-  </data>
   <data name="SocialStatus.NotFound" xml:space="preserve">
     <value>Social status was not found.</value>
   </data>
@@ -211,15 +187,6 @@
   <data name="Distribution.WarehouseInactive" xml:space="preserve">
     <value>This warehouse is inactive.</value>
   </data>
-  <data name="Distribution.NeedNotFound" xml:space="preserve">
-    <value>Need was not found.</value>
-  </data>
-  <data name="Distribution.NeedBeneficiaryMismatch" xml:space="preserve">
-    <value>This need does not belong to the distribution's beneficiary.</value>
-  </data>
-  <data name="Distribution.NeedProductMismatch" xml:space="preserve">
-    <value>This need is for a different product.</value>
-  </data>
   <data name="Distribution.InsufficientStock" xml:space="preserve">
     <value>Insufficient stock is available in this warehouse.</value>
   </data>
@@ -234,12 +201,6 @@
   </data>
   <data name="Distribution.ProofRequired" xml:space="preserve">
     <value>Proof of receipt is required before this distribution can be confirmed.</value>
-  </data>
-  <data name="Distribution.OverrideEntitlementNotPermitted" xml:space="preserve">
-    <value>You do not hold permission to override the entitlement guard.</value>
-  </data>
-  <data name="Distribution.OverrideReasonRequired" xml:space="preserve">
-    <value>A reason is required to override the entitlement guard.</value>
   </data>
   <data name="Distribution.OverrideAllocationNotPermitted" xml:space="preserve">
     <value>You do not hold permission to override batch allocation.</value>
@@ -1000,14 +961,8 @@
   <data name="Sponsorship.InvalidTransition" xml:space="preserve">
     <value>The sponsorship is not in a status that allows this action.</value>
   </data>
-  <data name="Sponsorship.Overpaid" xml:space="preserve">
-    <value>The payment is more than the sponsorship's remaining total.</value>
-  </data>
   <data name="Sponsorship.HasPendingPayments" xml:space="preserve">
     <value>The sponsorship has a payment waiting for approval.</value>
-  </data>
-  <data name="Sponsorship.HasCredit" xml:space="preserve">
-    <value>The sponsorship still has credit; confirm waiving the remaining installments to complete it.</value>
   </data>
   <data name="Sponsorship.HasUnpaid" xml:space="preserve">
     <value>The sponsorship still has unpaid installments; confirm waiving them to complete it.</value>
@@ -1017,9 +972,6 @@
   </data>
   <data name="Sponsorship.AccountFundMismatch" xml:space="preserve">
     <value>The payment account must belong to the sponsorship's fund.</value>
-  </data>
-  <data name="Sponsorship.PaidBeyondEnd" xml:space="preserve">
-    <value>An installment after the new end date is already paid.</value>
   </data>
   <data name="Sponsorship.EffectiveDateInvalid" xml:space="preserve">
     <value>The effective date must be within the sponsorship's dates.</value>
@@ -1086,9 +1038,6 @@
   </data>
   <data name="Distribution.HasReturns" xml:space="preserve">
     <value>Goods were returned against this distribution; it can no longer be cancelled.</value>
-  </data>
-  <data name="Distribution.NeedAmbiguous" xml:space="preserve">
-    <value>More than one active need covers this product on this date; pick the need on the line.</value>
   </data>
   <data name="Return.SourceNotConfirmed" xml:space="preserve">
     <value>The source distribution is not confirmed (it was cancelled); nothing can be returned against it.</value>
@@ -1314,9 +1263,6 @@
   </data>
   <data name="Adjustment.StockChangedSinceCount" xml:space="preserve">
     <value>Stock for product {0} has changed since this line's count was taken - re-count and resubmit.</value>
-  </data>
-  <data name="Distribution.EntitlementExceeded" xml:space="preserve">
-    <value>This line exceeds the need's remaining entitlement for the current period ({0} remaining).</value>
   </data>
   <data name="Distribution.InsufficientStockForReallocation" xml:space="preserve">
     <value>Re-allocating product {0} at confirmation came up {1} short of what this distribution's lines request.</value>
@@ -1611,5 +1557,62 @@
   </data>
   <data name="KitchenRequest.NotFound" xml:space="preserve">
     <value>Kitchen material request was not found.</value>
+  </data>
+  <data name="Priority.NotFound" xml:space="preserve">
+    <value>Priority was not found.</value>
+  </data>
+  <data name="Priority.RankTaken" xml:space="preserve">
+    <value>Another priority already has this rank.</value>
+  </data>
+  <data name="Priority.Inactive" xml:space="preserve">
+    <value>This priority is inactive.</value>
+  </data>
+  <data name="Beneficiary.PriorityNotFound" xml:space="preserve">
+    <value>Priority was not found.</value>
+  </data>
+  <data name="CaseType.Inactive" xml:space="preserve">
+    <value>This case type is inactive.</value>
+  </data>
+  <data name="Beneficiary.AttachmentNotFound" xml:space="preserve">
+    <value>Attachment was not found.</value>
+  </data>
+  <data name="Beneficiary.AttachmentLimit" xml:space="preserve">
+    <value>This beneficiary already has the maximum number of attachments (50).</value>
+  </data>
+  <data name="Beneficiary.AttachmentTypeNotAllowed" xml:space="preserve">
+    <value>Only jpg, jpeg, png, webp, pdf, doc, docx, xls or xlsx files are accepted.</value>
+  </data>
+  <data name="Beneficiary.AttachmentContentMismatch" xml:space="preserve">
+    <value>The file's content does not match its extension.</value>
+  </data>
+  <data name="Beneficiary.AttachmentTooLarge" xml:space="preserve">
+    <value>The file is larger than 10 MB.</value>
+  </data>
+  <data name="Beneficiary.AttachmentFileMissing" xml:space="preserve">
+    <value>The attachment's file was not found.</value>
+  </data>
+  <data name="Beneficiary.AttachmentFileRequired" xml:space="preserve">
+    <value>Choose a file to upload.</value>
+  </data>
+  <data name="Beneficiary.Active" xml:space="preserve">
+    <value>Deactivate the beneficiary before deleting it.</value>
+  </data>
+  <data name="Beneficiary.InUse" xml:space="preserve">
+    <value>The beneficiary is linked to other records ({0}).</value>
+  </data>
+  <data name="Return.BeneficiaryInactive" xml:space="preserve">
+    <value>This beneficiary is inactive.</value>
+  </data>
+  <data name="Finance.BeneficiaryInactive" xml:space="preserve">
+    <value>The beneficiary is inactive.</value>
+  </data>
+  <data name="Finance.ReportRangeInvalid" xml:space="preserve">
+    <value>The start date must be on or before the end date.</value>
+  </data>
+  <data name="Finance.ReportRangeTooLong" xml:space="preserve">
+    <value>The range may cover at most 120 months.</value>
+  </data>
+  <data name="Finance.ReportMonthOutOfRange" xml:space="preserve">
+    <value>The month is outside the sponsorships' months (from the earliest sponsorship start to 12 months after the current month).</value>
   </data>
 </root>

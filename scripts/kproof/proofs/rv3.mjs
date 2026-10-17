@@ -18,16 +18,16 @@ export default async function rv3(f) {
   const product = async (label, unitId = f.ids.unit) => {
     n += 1;
     const nameAr = `KPROOF-RV3 ${label} ${f.tag}-${n}`;
-    const id = (await api('POST', '/api/inventory/products', admin, { sku: null, nameAr, nameEn: null, categoryId: category, unitOfMeasureId: unitId, isBatchTracked: false, shelfLifeDays: null, description: null })).id;
+    const id = (await api('POST', '/api/inventory/products', admin, { sku: null, nameAr, categoryId: category, unitOfMeasureId: unitId, isBatchTracked: false, shelfLifeDays: null, description: null })).id;
     return { id, nameAr, unitId };
   };
-  const warehouse = async (label) => (await api('POST', '/api/inventory/warehouses', admin, { code: `RV3-${label}-${f.tag}`.slice(0, 30), nameAr: `KPROOF-RV3 مخزن ${label} ${f.tag}`, nameEn: null, warehouseType: 'Main', address: null, notes: 'KPROOF RV3' })).id;
-  const distribute = async (productId, quantity, { confirm = true, token = admin, needId = null } = {}) => {
+  const warehouse = async (label) => (await api('POST', '/api/inventory/warehouses', admin, { code: `RV3-${label}-${f.tag}`.slice(0, 30), nameAr: `KPROOF-RV3 مخزن ${label} ${f.tag}`, warehouseType: 'Main', address: null, notes: 'KPROOF RV3' })).id;
+  const distribute = async (productId, quantity, { confirm = true, token = admin } = {}) => {
     const d = (await api('POST', '/api/inventory/distributions', admin, { beneficiaryId: beneficiary, warehouseId: main, distributionDate: today(), notes: 'KPROOF RV3', source: 'Any', supplierId: null })).id;
-    await api('POST', `/api/inventory/distributions/${d}/items`, admin, { productId, quantity, needId, overrideBatchId: null });
+    await api('POST', `/api/inventory/distributions/${d}/items`, admin, { productId, quantity, overrideBatchId: null });
     // The dev DB may require a proof of receipt (Inventory.RequireDistributionProof) - attach one, as ds.mjs does.
     if (sql1(`select "Value" from inv."Settings" where "Key"='Inventory.RequireDistributionProof'`).toLowerCase() === 'true') await f.distributionProof(d);
-    if (confirm) await api('PUT', `/api/inventory/distributions/${d}/confirm`, token, { entitlementOverrideReason: null }, [204]);
+    if (confirm) await api('PUT', `/api/inventory/distributions/${d}/confirm`, token, undefined, [204]);
     return d;
   };
   const beneficiaryReturn = async (sourceDistributionId) => (await api('POST', '/api/inventory/returns', admin, {
@@ -66,35 +66,22 @@ export default async function rv3(f) {
   });
 
   await s.proof(3, 'INV-F2 a unit change after stock gets 409 (product and unit fractions); a product with no stock can change unit', async () => {
-    const fracUnit = (await api('POST', '/api/inventory/units-of-measure', admin, { nameAr: `KPROOF-RV3 كجم ${f.tag}`, nameEn: null, symbol: null, allowsFractions: true }, [201])).id;
-    const otherUnit = (await api('POST', '/api/inventory/units-of-measure', admin, { nameAr: `KPROOF-RV3 كرتونة ${f.tag}`, nameEn: null, symbol: null, allowsFractions: false }, [201])).id;
+    const fracUnit = (await api('POST', '/api/inventory/units-of-measure', admin, { nameAr: `KPROOF-RV3 كجم ${f.tag}`, symbol: null, allowsFractions: true }, [201])).id;
+    const otherUnit = (await api('POST', '/api/inventory/units-of-measure', admin, { nameAr: `KPROOF-RV3 كرتونة ${f.tag}`, symbol: null, allowsFractions: false }, [201])).id;
     const stocked = await product('F2', fracUnit);
     await f.receipt(main, [[stocked.id, 12.5, 5]]);
-    const body = (p, unitOfMeasureId) => ({ nameAr: p.nameAr, nameEn: null, categoryId: category, unitOfMeasureId, shelfLifeDays: null, description: null });
+    const body = (p, unitOfMeasureId) => ({ nameAr: p.nameAr, categoryId: category, unitOfMeasureId, shelfLifeDays: null, description: null });
     await expectError('PUT', `/api/inventory/products/${stocked.id}`, admin, body(stocked, otherUnit), 409, 'Product.UnitLocked');
-    await expectError('PUT', `/api/inventory/units-of-measure/${fracUnit}`, admin, { nameAr: `KPROOF-RV3 كجم ${f.tag}`, nameEn: null, symbol: null, allowsFractions: false }, 409, 'UnitOfMeasure.FractionsLocked');
+    await expectError('PUT', `/api/inventory/units-of-measure/${fracUnit}`, admin, { nameAr: `KPROOF-RV3 كجم ${f.tag}`, symbol: null, allowsFractions: false }, 409, 'UnitOfMeasure.FractionsLocked');
     const fresh = await product('F2b', fracUnit);
     await api('PUT', `/api/inventory/products/${fresh.id}`, admin, body(fresh, otherUnit), [204]);
     eq(sql1(`select "UnitOfMeasureId" from inv."Products" where "Id"='${fresh.id}'`), otherUnit, 'unit changed for a product with no stock');
   });
 
-  await s.proof(4, 'INV-F4 a line without NeedId on a need-tracked product is guarded (409); within the need it confirms and is attached', async () => {
-    const p = await product('F4');
-    await f.receipt(main, [[p.id, 20, 5]]);
-    const need = (await api('POST', '/api/needs', admin, { beneficiaryId: beneficiary, productId: p.id, requiredQuantity: 5, frequency: 'Monthly', startDate: today(), endDate: null, notes: 'KPROOF RV3' })).id;
-    const sk = await userToken(admin, f.users.sk); // keeps main; holds Distributions.Confirm but not OverrideEntitlement
-    const over = await distribute(p.id, 8, { confirm: false });
-    const r = await attempt('PUT', `/api/inventory/distributions/${over}/confirm`, sk, { entitlementOverrideReason: null });
-    eq(r.status, 409, 'over-entitlement without NeedId');
-    eq(r.code, 'Distribution.EntitlementExceeded', 'code');
-    eq(stockOf(p.id, main), 20, 'no stock moved');
-    await api('PUT', `/api/inventory/distributions/${over}/cancel`, admin, { reason: 'RV3 discard draft' }, [204]);
-    const within = await distribute(p.id, 4, { token: sk });
-    eq(sql1(`select "NeedId" from inv."DistributionItems" where "DistributionId"='${within}'`), need, 'the line was attached to the need');
-  });
+  // Proof 4 retired in BS-A1: the Needs feature (and its entitlement guard) was removed.
 
   await s.proof(5, 'INV-F5 2.5 pieces on a transfer, return, adjustment or PO line gets 400; whole quantities pass', async () => {
-    const pieceUnit = (await api('POST', '/api/inventory/units-of-measure', admin, { nameAr: `KPROOF-RV3 قطعة ${f.tag}`, nameEn: null, symbol: null, allowsFractions: false }, [201])).id;
+    const pieceUnit = (await api('POST', '/api/inventory/units-of-measure', admin, { nameAr: `KPROOF-RV3 قطعة ${f.tag}`, symbol: null, allowsFractions: false }, [201])).id;
     const p = await product('F5', pieceUnit);
     await f.receipt(main, [[p.id, 10, 5]]);
     const w2 = await warehouse('F5');
@@ -137,10 +124,10 @@ export default async function rv3(f) {
   });
 
   await s.proof(7, 'INV-F6 discarding a Draft unblocks the warehouse\'s kitchen link', async () => {
-    const k2 = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-RV3 مطبخ ${f.tag}`, nameEn: null, location: null })).id;
+    const k2 = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-RV3 مطبخ ${f.tag}`, location: null })).id;
     const w = await warehouse('F6');
     const code = `RV3-F6-${f.tag}`.slice(0, 30);
-    const update = (kitchenId) => ({ code, nameAr: `KPROOF-RV3 مخزن F6 ${f.tag}`, nameEn: null, warehouseType: 'Main', address: null, notes: 'KPROOF RV3', kitchenId });
+    const update = (kitchenId) => ({ code, nameAr: `KPROOF-RV3 مخزن F6 ${f.tag}`, warehouseType: 'Main', address: null, notes: 'KPROOF RV3', kitchenId });
     const adj = (await api('POST', '/api/inventory/adjustments', admin, { warehouseId: w, adjustmentDate: today(), reason: 'PhysicalCountDifference', reasonText: null })).id;
     await expectError('PUT', `/api/inventory/warehouses/${w}`, admin, update(k2), 409, 'Warehouse.KitchenLinkLocked');
     await api('PUT', `/api/inventory/adjustments/${adj}/cancel`, admin, undefined, [204]);
@@ -150,14 +137,7 @@ export default async function rv3(f) {
     eq(sql1(`select "KitchenId" from inv."Warehouses" where "Id"='${w}'`), k2, 'linked after the discard');
   });
 
-  await s.proof(8, 'INV-F9 two concurrent need creates for the same beneficiary and product: one 201, one 409 Need.Overlap', async () => {
-    const p = await product('F9');
-    const body = { beneficiaryId: beneficiary, productId: p.id, requiredQuantity: 3, frequency: 'Monthly', startDate: today(), endDate: null, notes: 'KPROOF RV3 race' };
-    const [a, b] = await Promise.all([attempt('POST', '/api/needs', admin, body), attempt('POST', '/api/needs', admin, body)]);
-    eq([a.status, b.status].sort().join(','), '201,409', 'statuses');
-    eq([a, b].find((x) => x.status === 409).code, 'Need.Overlap', 'code');
-    eq(sql1(`select count(*) from ben."BeneficiaryNeeds" where "BeneficiaryId"='${beneficiary}' and "ProductId"='${p.id}' and "Status"=1`), 1, 'one Active need');
-  });
+  // Proof 8 retired in BS-A1: the Needs feature (and its entitlement guard) was removed.
 
   await s.proof(9, 'INV-F11 setting an unlinked (inactive) link preferred gets 409 and keeps the real preferred supplier', async () => {
     const p = await product('F11');
@@ -187,9 +167,9 @@ export default async function rv3(f) {
   await s.proof(11, 'INV-F14 same-warehouse transfer 400; two blank national ids both register; a % search is literal', async () => {
     await expectError('POST', '/api/inventory/transfers', admin, { sourceWarehouseId: main, destinationWarehouseId: main, notes: null }, 400, 'Transfer.SameWarehouse');
     const social = sql1(`select "SocialStatusId" from ben."Beneficiaries" where "Id"='${beneficiary}'`);
-    const caseType = sql1(`select "CaseTypeId" from ben."Beneficiaries" where "Id"='${beneficiary}'`);
-    const b1 = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-RV3 بلا رقم ${f.tag}-1`, nationalId: '  ', socialStatusId: social, caseTypeId: caseType })).id;
-    const b2 = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-RV3 بلا رقم ${f.tag}-2`, nationalId: ' ', socialStatusId: social, caseTypeId: caseType })).id;
+    const caseType = sql1(`select "CaseTypeId" from ben."BeneficiaryCaseTypes" where "BeneficiaryId"='${beneficiary}' order by "CaseTypeId" limit 1`); // BS-A2: the join table
+    const b1 = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-RV3 بلا رقم ${f.tag}-1`, nationalId: '  ', socialStatusId: social, caseTypeIds: [caseType] })).id;
+    const b2 = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-RV3 بلا رقم ${f.tag}-2`, nationalId: ' ', socialStatusId: social, caseTypeIds: [caseType] })).id;
     eq(sql1(`select count(*) from ben."Beneficiaries" where "Id" in ('${b1}','${b2}') and "NationalId" is null`), 2, 'blank ids stored as null');
     const all = (await api('GET', '/api/beneficiaries', admin)).length;
     const pct = (await api('GET', '/api/beneficiaries?searchText=%25', admin)).length;

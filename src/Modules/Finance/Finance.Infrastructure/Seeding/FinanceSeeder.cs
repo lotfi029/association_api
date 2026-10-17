@@ -20,44 +20,44 @@ internal static class FinanceSeeder
     {
         if (!await db.Funds.AnyAsync(f => f.Kind == FundKind.General, ct))
         {
-            db.Funds.Add(Fund.SeedSystem(FundKind.General, "GEN", "صندوق الخير العام", "General Charity Fund"));
+            db.Funds.Add(Fund.SeedSystem(FundKind.General, "GEN", "صندوق الخير العام"));
         }
 
         if (!await db.Funds.AnyAsync(f => f.Kind == FundKind.Kitchen, ct))
         {
-            db.Funds.Add(Fund.SeedSystem(FundKind.Kitchen, "KIT", "صندوق المطبخ", "Kitchen Fund"));
+            db.Funds.Add(Fund.SeedSystem(FundKind.Kitchen, "KIT", "صندوق المطبخ"));
         }
 
         // Rev. 2 (D-R2-8): the one interest-free loan fund.
         if (!await db.Funds.AnyAsync(f => f.Kind == FundKind.Loan, ct))
         {
-            db.Funds.Add(Fund.SeedSystem(FundKind.Loan, "LOAN", "صندوق القرض الحسن", "Interest-free Loan Fund"));
+            db.Funds.Add(Fund.SeedSystem(FundKind.Loan, "LOAN", "صندوق القرض الحسن"));
         }
 
-        (string Code, string NameAr, string NameEn, CategoryDirection Direction, CategoryAppliesTo AppliesTo, bool IsSystem, CategoryKind Kind)[] categories =
+        (string Code, string NameAr, CategoryDirection Direction, CategoryAppliesTo AppliesTo, bool IsSystem, CategoryKind Kind)[] categories =
         [
-            (TransactionCategory.SystemCodes.Sponsorships, "كفالات", "Sponsorships", CategoryDirection.Income, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
-            (TransactionCategory.SystemCodes.KitchenPurchases, "مشتريات المطبخ", "Kitchen purchases", CategoryDirection.Expense, CategoryAppliesTo.Kitchen, true, CategoryKind.Normal),
-            (TransactionCategory.SystemCodes.StorePurchases, "مشتريات المخزن", "Warehouse purchases", CategoryDirection.Expense, CategoryAppliesTo.General, true, CategoryKind.Normal),
-            (TransactionCategory.SystemCodes.ReconciliationGain, "فروق تسوية", "Reconciliation differences", CategoryDirection.Income, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
-            (TransactionCategory.SystemCodes.ReconciliationLoss, "فروق تسوية", "Reconciliation differences", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
-            ("DONATIONS", "تبرعات نقدية", "Money donations", CategoryDirection.Income, CategoryAppliesTo.AnyFund, false, CategoryKind.Normal),
-            ("GENERAL-EXP", "مصروفات عامة", "General expenses", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, false, CategoryKind.Normal),
+            (TransactionCategory.SystemCodes.Sponsorships, "كفالات", CategoryDirection.Income, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
+            (TransactionCategory.SystemCodes.KitchenPurchases, "مشتريات المطبخ", CategoryDirection.Expense, CategoryAppliesTo.Kitchen, true, CategoryKind.Normal),
+            (TransactionCategory.SystemCodes.StorePurchases, "مشتريات المخزن", CategoryDirection.Expense, CategoryAppliesTo.General, true, CategoryKind.Normal),
+            (TransactionCategory.SystemCodes.ReconciliationGain, "فروق تسوية", CategoryDirection.Income, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
+            (TransactionCategory.SystemCodes.ReconciliationLoss, "فروق تسوية", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
+            ("DONATIONS", "تبرعات نقدية", CategoryDirection.Income, CategoryAppliesTo.AnyFund, false, CategoryKind.Normal),
+            ("GENERAL-EXP", "مصروفات عامة", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, false, CategoryKind.Normal),
 
             // Rev. 2 (D-R2-9).
-            (TransactionCategory.SystemCodes.LoanPayout, "صرف قرض حسن", "Interest-free loan payout", CategoryDirection.Expense, CategoryAppliesTo.Loan, true, CategoryKind.LoanPayout),
-            (TransactionCategory.SystemCodes.LoanRepayment, "سداد قرض حسن", "Interest-free loan repayment", CategoryDirection.Income, CategoryAppliesTo.Loan, true, CategoryKind.LoanRepayment),
-            (TransactionCategory.SystemCodes.LoanDonations, "تبرعات للقرض الحسن", "Donations to the loan fund", CategoryDirection.Income, CategoryAppliesTo.Loan, true, CategoryKind.Normal),
-            (TransactionCategory.SystemCodes.AssetPurchase, "شراء أصل", "Asset purchase", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.AssetPurchase),
-            (TransactionCategory.SystemCodes.AssetSale, "بيع أصول", "Asset sale", CategoryDirection.Income, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
-            (TransactionCategory.SystemCodes.Payroll, "الرواتب والأجور", "Salaries and wages", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.Payroll),
-            (TransactionCategory.SystemCodes.PayrollInsurance, "حصة الجمعية في التأمينات", "Employer insurance share", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.Payroll),
-            (TransactionCategory.SystemCodes.SettlePay, "سداد مستحقات", "Payment of amounts owed", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.Settlement),
-            (TransactionCategory.SystemCodes.SettleCollect, "تحصيل مستحقات", "Collection of amounts owed to us", CategoryDirection.Income, CategoryAppliesTo.AnyFund, true, CategoryKind.Settlement),
-            (TransactionCategory.SystemCodes.WriteOff, "إعفاءات وديون معدومة", "Write-offs and bad debts", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
+            (TransactionCategory.SystemCodes.LoanPayout, "صرف قرض حسن", CategoryDirection.Expense, CategoryAppliesTo.Loan, true, CategoryKind.LoanPayout),
+            (TransactionCategory.SystemCodes.LoanRepayment, "سداد قرض حسن", CategoryDirection.Income, CategoryAppliesTo.Loan, true, CategoryKind.LoanRepayment),
+            (TransactionCategory.SystemCodes.LoanDonations, "تبرعات للقرض الحسن", CategoryDirection.Income, CategoryAppliesTo.Loan, true, CategoryKind.Normal),
+            (TransactionCategory.SystemCodes.AssetPurchase, "شراء أصل", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.AssetPurchase),
+            (TransactionCategory.SystemCodes.AssetSale, "بيع أصول", CategoryDirection.Income, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
+            (TransactionCategory.SystemCodes.Payroll, "الرواتب والأجور", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.Payroll),
+            (TransactionCategory.SystemCodes.PayrollInsurance, "حصة الجمعية في التأمينات", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.Payroll),
+            (TransactionCategory.SystemCodes.SettlePay, "سداد مستحقات", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.Settlement),
+            (TransactionCategory.SystemCodes.SettleCollect, "تحصيل مستحقات", CategoryDirection.Income, CategoryAppliesTo.AnyFund, true, CategoryKind.Settlement),
+            (TransactionCategory.SystemCodes.WriteOff, "إعفاءات وديون معدومة", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
         ];
 
-        foreach ((string code, string nameAr, string nameEn, CategoryDirection direction, CategoryAppliesTo appliesTo, bool isSystem, CategoryKind kind) in categories)
+        foreach ((string code, string nameAr, CategoryDirection direction, CategoryAppliesTo appliesTo, bool isSystem, CategoryKind kind) in categories)
         {
             if (await db.TransactionCategories.AnyAsync(c => c.Code == code, ct))
             {
@@ -74,7 +74,7 @@ internal static class FinanceSeeder
                 continue;
             }
 
-            db.TransactionCategories.Add(TransactionCategory.Seed(code, nameAr, nameEn, direction, appliesTo, isSystem, kind));
+            db.TransactionCategories.Add(TransactionCategory.Seed(code, nameAr, direction, appliesTo, isSystem, kind));
         }
 
         // Rev. 2 (SR-7.1, Q-A1): asset categories with their default useful life (0 = never depreciated).
@@ -95,10 +95,8 @@ internal static class FinanceSeeder
         [
             (FinanceSettingKeys.RequireDifferentApprover, "false",
                 "O3: false lets a creator who holds the approve permission approve their own document; true requires a different approver."),
-            (FinanceSettingKeys.SponsorshipGraceDays, "7",
-                "D-FIN-17: days after the due date before an unpaid installment is overdue (a sponsor can override it)."),
-            (FinanceSettingKeys.SponsorshipOverpaymentPolicy, "Reject",
-                "O4: Reject or Credit - what happens to a payment above the remaining total (a sponsor can override it)."),
+            (FinanceSettingKeys.SponsorshipGraceDays, "0",
+                "D-FIN-17 + BS-A9 (D1a): days after the due date before an unpaid, started installment is late - 0 means late from the first day (a sponsor can override it)."),
             (FinanceSettingKeys.CashDenominations, "200,100,50,20,10,5,1,0.5,0.25",
                 "Cash-count denominations, comma-separated."),
             (FinanceSettingKeys.AttachmentMaxMb, "10",

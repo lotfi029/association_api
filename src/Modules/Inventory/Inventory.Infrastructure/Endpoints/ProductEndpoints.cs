@@ -37,7 +37,7 @@ internal sealed class ProductEndpoints : IEndpoint
             Guid id, UpdateProductRequest request, ICommandHandler<UpdateProductCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(
-                new UpdateProductCommand(id, request.NameAr, request.NameEn, request.CategoryId, request.UnitOfMeasureId, request.ShelfLifeDays, request.Description), ct);
+                new UpdateProductCommand(id, request.NameAr, request.CategoryId, request.UnitOfMeasureId, request.ShelfLifeDays, request.Description), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Products.Update);
 
@@ -63,7 +63,7 @@ internal sealed class ProductEndpoints : IEndpoint
         }).RequirePermission(InventoryPermissions.Products.SetStockLevel);
     }
 
-    private sealed record UpdateProductRequest(string NameAr, string? NameEn, Guid CategoryId, Guid UnitOfMeasureId, int? ShelfLifeDays, string? Description);
+    private sealed record UpdateProductRequest(string NameAr, Guid CategoryId, Guid UnitOfMeasureId, int? ShelfLifeDays, string? Description);
 
     private sealed record SetActiveRequest(bool IsActive);
 

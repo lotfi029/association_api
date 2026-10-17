@@ -5,7 +5,7 @@ namespace Inventory.Contracts.Warehouses;
 /// <summary>KS-A1 (S2): <see cref="KitchenId"/>/<see cref="KitchenNameAr"/>/<see cref="IsKitchenStore"/>
 /// appended - a kitchen store (مخزن المطبخ) is a warehouse linked to a kitchen.</summary>
 public sealed record WarehouseSummary(
-    Guid Id, string Code, string NameAr, string? NameEn, string WarehouseType, string? Address, string? Notes, bool IsActive,
+    Guid Id, string Code, string NameAr, string WarehouseType, string? Address, string? Notes, bool IsActive,
     Guid? KitchenId = null, string? KitchenNameAr = null, bool IsKitchenStore = false);
 
 /// <summary>B1: <see cref="EmployeeNumber"/>/<see cref="FullNameAr"/> appended at the end (never
@@ -41,12 +41,12 @@ public sealed record GetMyWarehouseScopeQuery(string? Kind = null) : IQuery<MyWa
 
 /// <summary>KS-A1 (S1): <paramref name="KitchenId"/> makes the warehouse a kitchen store.</summary>
 public sealed record CreateWarehouseCommand(
-    string Code, string NameAr, string? NameEn, string WarehouseType, string? Address, string? Notes, Guid? KitchenId = null) : ICommand<Guid>;
+    string Code, string NameAr, string WarehouseType, string? Address, string? Notes, Guid? KitchenId = null) : ICommand<Guid>;
 
 /// <summary>KS-A1 (S1): the kitchen link changes only while the warehouse holds no stock and no open
 /// document (409 <c>Warehouse.KitchenLinkLocked</c>).</summary>
 public sealed record UpdateWarehouseCommand(
-    Guid Id, string Code, string NameAr, string? NameEn, string WarehouseType, string? Address, string? Notes, Guid? KitchenId = null) : ICommand;
+    Guid Id, string Code, string NameAr, string WarehouseType, string? Address, string? Notes, Guid? KitchenId = null) : ICommand;
 
 public sealed record SetWarehouseActiveCommand(Guid Id, bool IsActive) : ICommand;
 

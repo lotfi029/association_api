@@ -1,6 +1,6 @@
 // FINANCE F5 (docs/FINANCE-EXEC-PLAN.md §6): sponsorships. The schedule table (hand-calculated in the comments and in
-// PROGRESS), the sponsor/beneficiary checks, payments allocated FIFO at approval, both overpayment policies and the credit
-// (O4/R7: applied on Amend and Resume, kept when the policy turns to Reject, blocking a plain Complete), suspension (O6),
+// PROGRESS), the sponsor/beneficiary checks, payments allocated FIFO at approval (BS-A5: only periods started by the
+// payment date; the rest stays income - no overpayment policy, no credit), Amend (amount only), suspension (O6),
 // overdue by each sponsor's grace days, and the two races: R7 (two half-remaining payments approved concurrently) and S2
 // (a payment approved while another payment's reversal is approved). Every money proof ends with fin_balance_check.sql
 // AND fin_sponsorship_check.sql. Non-admin users: kproof.accountant (manages, records), kproof.financemanager (approves).
@@ -20,7 +20,7 @@ export default async function fin5(f) {
   let n = 0;
   const cash = await createAccount(fm, { nameAr: `KPROOF-F5 خزينة ${f.tag}`, fundId: GEN, opening: 5000 });
   const donor = async (label) => (await api('POST', '/api/suppliers', admin, {
-    nameAr: `KPROOF-كافل ${label} ${f.tag}`, nameEn: null, supplierType: 'DonorIndividual', phone: null, email: null, address: null,
+    nameAr: `KPROOF-كافل ${label} ${f.tag}`, supplierType: 'DonorIndividual', phone: null, email: null, address: null,
     contactPerson: null, taxNumber: null, notes: 'KPROOF finance' })).id;
   const create = async (token, { sponsor = f.ids.donor, beneficiary = f.ids.beneficiary, amount = 100, preset = 'Monthly', unit = null, count = null, start, end, expected = [201] }) =>
     (await api('POST', '/api/finance/sponsorships', token, {
@@ -34,8 +34,7 @@ export default async function fin5(f) {
   const pay = async (id, amount, expected = [201]) =>
     (await api('POST', `/api/finance/sponsorships/${id}/payments`, acc, { amount, date: today(), accountId: cash, paymentMethod: null, reference: null, notes: null }, expected))?.id;
   const detail = (id, token = acc) => api('GET', `/api/finance/sponsorships/${id}`, token);
-  const policy = (supplierId, overpaymentPolicy, graceDays = 7) =>
-    api('PUT', `/api/finance/sponsors/${supplierId}/settings`, acc, { graceDays, overpaymentPolicy }, [204]);
+  const graceDays = (supplierId, days) => api('PUT', `/api/finance/sponsors/${supplierId}/settings`, acc, { graceDays: days }, [204]);
 
   await s.proof(1, 'Schedule table (D-FIN-15), hand-calculated: monthly from 31 Jan, yearly from 29 Feb, quarterly across a year, custom 10 days, weekly', async () => {
     const cases = [
@@ -71,7 +70,7 @@ export default async function fin5(f) {
 
   await s.proof(2, 'A vendor as sponsor 409 Sponsorship.SponsorNotDonor; an inactive beneficiary 409 at create and at activate', async () => {
     await expectError('POST', '/api/finance/sponsorships', acc, body({ sponsor: f.ids.vendor }), 409, 'Sponsorship.SponsorNotDonor');
-    const b = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-مستفيد كفالة ${f.tag}`, socialStatusId: sql1('select "Id" from ben."SocialStatuses" where "IsActive" limit 1'), caseTypeId: sql1('select "Id" from ben."CaseTypes" where "IsActive" limit 1') })).id;
+    const b = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-مستفيد كفالة ${f.tag}`, socialStatusId: sql1('select "Id" from ben."SocialStatuses" where "IsActive" limit 1'), caseTypeIds: [sql1('select "Id" from ben."CaseTypes" where "IsActive" limit 1')] })).id;
     const draft = await create(acc, { beneficiary: b, start: today(), end: dayOffset(60) });
     await api('PUT', `/api/beneficiaries/${b}/active`, admin, { isActive: false }, [204]);
     await expectError('POST', '/api/finance/sponsorships', acc, body({ beneficiary: b }), 409, 'Sponsorship.BeneficiaryInactive');
@@ -96,7 +95,7 @@ export default async function fin5(f) {
   });
 
   await s.proof(4, 'A rejected payment leaves the installments unpaid; a reversed payment gives its PaidAmount back', async () => {
-    const id = await sponsorship({ amount: 100, start: today(), end: dayOffset(40) });
+    const id = await sponsorship({ amount: 100, start: dayOffset(-35), end: today() }); // both periods started (BS-A5)
     const rejected = await pay(id, 100);
     await api('POST', `/api/finance/transactions/${rejected}/reject`, fm, { reason: 'KPROOF: wrong sponsor' }, [204]);
     eq(paid(id), '0.00,0.00', 'unpaid after the rejection');
@@ -110,49 +109,32 @@ export default async function fin5(f) {
     assertConsistent('fin5 4');
   });
 
-  await s.proof(5, 'Reject policy: overpaying 409 at record; a payment recorded under Credit then 409 at approval once the policy is Reject', async () => {
-    const id = await sponsorship({ amount: 100, start: today(), end: dayOffset(40) }); // 200 expected, default policy Reject
-    await expectError('POST', `/api/finance/sponsorships/${id}/payments`, acc, paymentBody(201), 409, 'Sponsorship.Overpaid');
-    const first = await pay(id, 150);
-    await expectError('POST', `/api/finance/sponsorships/${id}/payments`, acc, paymentBody(51), 409, 'Sponsorship.Overpaid'); // 200 − 150 pending
-    await api('POST', `/api/finance/transactions/${first}/cancel`, acc, { reason: null }, [204]);
-
-    const d3 = await donor('D3');
-    await policy(d3, 'Credit');
-    const s3 = await sponsorship({ sponsor: d3, amount: 100, start: today(), end: dayOffset(10) }); // one installment
-    const big = await pay(s3, 170); // allowed under Credit
-    await policy(d3, 'Reject');
-    await expectError('POST', `/api/finance/transactions/${big}/approve`, fm, undefined, 409, 'Sponsorship.Overpaid'); // re-checked under the locks
-    eq(paid(s3), '0.00', 'nothing allocated');
-    await api('POST', `/api/finance/transactions/${big}/reject`, fm, { reason: 'KPROOF: overpaid' }, [204]);
+  await s.proof(5, 'BS-A5 (A6) + BS-A9 (D1): no overpayment refusal - a payment above what is due is accepted; it pays the started period, then the coming one in advance, and only what is beyond the whole schedule stays income (no credit row)', async () => {
+    const id = await sponsorship({ amount: 100, start: today(), end: dayOffset(40) }); // due today and +30
+    const p = await pay(id, 250);
+    await approve(fm, p);
+    eq(paid(id), '100.00,100.00', 'BS-A9: the started period, then +30 paid in advance');
+    eq(sql1(`select count(*) from fin."SponsorshipAllocations" where "TransactionId" = '${p}' and "InstallmentId" is null`), '0', 'no credit row');
+    const d = await detail(id);
+    eq(d.payments[0].allocatedToInstallments, 200, 'allocated 200 (the 50 beyond the schedule stays income)');
+    eq(d.payments[0].credit, 0, 'no credit');
     assertConsistent('fin5 5');
   });
 
-  await s.proof(6, 'Credit policy (O4/R7): the excess is «رصيد دائن»; Amend applies it FIFO; Credit → Reject keeps it; Complete refuses it unless waived', async () => {
-    const d2 = await donor('D2');
-    await policy(d2, 'Credit');
-    const id = await sponsorship({ sponsor: d2, amount: 50, start: today(), end: dayOffset(20) }); // 1 installment of 50
-    const p = await pay(id, 130);
+  await s.proof(6, 'BS-A5: Amend changes only the amount (an endDate in the body is ignored); unpaid, unstarted installments take it; Complete is no longer blocked by credit', async () => {
+    const id = await sponsorship({ amount: 50, start: today(), end: dayOffset(40) }); // due today and +30
+    const p = await pay(id, 50);
     await approve(fm, p);
-    eq(paid(id), '50.00', 'installment paid');
-    let d = await detail(id);
-    eq(d.totals.credit, 80, 'credit 80');
-    eq(d.payments[0].credit, 80, 'the payment shows its credit');
-    await policy(d2, 'Reject');
-    eq((await detail(id)).totals.credit, 80, 'Credit → Reject keeps the existing credit');
-    await expectError('POST', `/api/finance/sponsorships/${id}/complete`, acc, { reason: 'KPROOF', waiveRemaining: false }, 409, 'Sponsorship.HasCredit');
-    await api('POST', `/api/finance/sponsorships/${id}/amend`, acc, { amount: 50, effectiveDate: today(), endDate: dayOffset(75) }, [204]); // +2 installments
-    eq(paid(id), '50.00,50.00,30.00', 'Amend applied the 80 credit FIFO: 50 then 30');
-    d = await detail(id);
-    eq(d.totals.credit, 0, 'credit used up');
-    eq(sql1(`select count(*) from fin."SponsorshipAllocations" where "TransactionId" = '${p}' and not "IsReversed"`), '3', 'the payment\'s live rows: 50 + 50 + 30');
+    await api('POST', `/api/finance/sponsorships/${id}/amend`, acc, { amount: 80, effectiveDate: dayOffset(1), endDate: dayOffset(400) }, [204]);
+    eq(sql(`select string_agg("ExpectedAmount"::text, ',' order by "SeqNo") from fin."SponsorshipInstallments" where "SponsorshipId" = '${id}'`),
+      '50.00,80.00', 'the paid one keeps 50, the unstarted one expects 80, no row added');
+    eq((await detail(id)).endDate, dayOffset(40), 'the end date is unchanged');
+    await api('POST', `/api/finance/sponsorships/${id}/complete`, acc, { reason: 'KPROOF', waiveRemaining: true }, [204]);
     assertConsistent('fin5 6');
   });
 
-  await s.proof(7, 'Suspend (O6): suspended installments are not expected or overdue; a payment then becomes credit; Resume applies it (R7)', async () => {
-    const d4 = await donor('D4');
-    await policy(d4, 'Credit');
-    const id = await sponsorship({ sponsor: d4, amount: 100, start: dayOffset(-40), end: dayOffset(40) }); // due −40, −10, +20 (3 × 100)
+  await s.proof(7, 'Suspend (O6): suspended installments are not expected or overdue; a payment then pays only the open started one and the rest stays income; Resume reopens them (BS-A5: no credit to apply)', async () => {
+    const id = await sponsorship({ amount: 100, start: dayOffset(-40), end: dayOffset(40) }); // due −40, −10, +20 (3 × 100)
     const before = (await detail(id)).totals;
     await api('POST', `/api/finance/sponsorships/${id}/suspend`, acc, { fromDate: dayOffset(-15) }, [204]); // the −10 and +20 ones
     const during = (await detail(id)).totals;
@@ -163,10 +145,10 @@ export default async function fin5(f) {
     const p = await pay(id, 150);
     await approve(fm, p);
     eq(paid(id), '100.00,0.00,0.00', 'the open one is paid, the suspended ones are not');
-    eq((await detail(id)).totals.credit, 50, 'the rest is credit');
+    eq((await detail(id)).totals.credit, 0, 'no credit');
     await api('POST', `/api/finance/sponsorships/${id}/resume`, acc, undefined, [204]);
-    eq(paid(id), '100.00,50.00,0.00', 'Resume applied the credit to the reopened installment');
-    eq((await detail(id)).totals.credit, 0, 'credit used');
+    eq(paid(id), '100.00,0.00,0.00', 'Resume reopens them; nothing is applied');
+    eq((await detail(id)).totals.expected, 300, 'expected again');
     assertConsistent('fin5 7');
   });
 
@@ -182,8 +164,8 @@ export default async function fin5(f) {
   await s.proof(9, 'Overdue only after each sponsor\'s own grace days (two sponsors, 3 and 30 days, both due 10 days ago)', async () => {
     const a = await donor('GA');
     const b = await donor('GB');
-    await policy(a, 'Reject', 3);
-    await policy(b, 'Reject', 30);
+    await graceDays(a, 3);
+    await graceDays(b, 30);
     const sa = await sponsorship({ sponsor: a, amount: 70, start: dayOffset(-10), end: dayOffset(10) });
     const sb = await sponsorship({ sponsor: b, amount: 70, start: dayOffset(-10), end: dayOffset(10) });
     const da = await detail(sa);
@@ -198,9 +180,10 @@ export default async function fin5(f) {
   });
 
   await s.proof(10, 'R7 race: two payments of remaining ÷ 2 approved concurrently → both 200, no lost update', async () => {
-    const id = await sponsorship({ amount: 100, start: today(), end: dayOffset(40) }); // 200
+    // BS-A5: both periods must have started (a payment pays only started ones).
+    const id = await sponsorship({ amount: 100, start: dayOffset(-35), end: today() }); // 200: due −35 and −5
     const p1 = await pay(id, 100);
-    const p2 = await pay(id, 100); // 100 ≤ 200 − 100 pending
+    const p2 = await pay(id, 100);
     const [r1, r2] = await concurrently(
       () => request('POST', `/api/finance/transactions/${p1}/approve`, { token: fm }),
       () => request('POST', `/api/finance/transactions/${p2}/approve`, { token: fm }));
@@ -212,7 +195,7 @@ export default async function fin5(f) {
 
   await s.proof(11, 'S2 race: approving payment Y while approving the reversal of payment X (same sponsorship, same account) → both 200, zero 40P01', async () => {
     const before = apiLogCount('40P01');
-    const id = await sponsorship({ amount: 100, start: today(), end: dayOffset(70) }); // 3 × 100
+    const id = await sponsorship({ amount: 100, start: dayOffset(-65), end: today() }); // 3 × 100, all started (BS-A5)
     const x = await pay(id, 100);
     await approve(fm, x);
     const revX = await reverse(acc, x);

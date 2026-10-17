@@ -1,3 +1,4 @@
+using Beneficiaries.Contracts;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Kitchen.Contracts;
@@ -36,8 +37,10 @@ internal sealed class AddMealDistributionLineValidator : AbstractValidator<AddMe
 /// (<c>AddProductionPlanLine</c>, <c>GenerateProductionOrders</c>, <c>CreateProductionOrder</c>),
 /// never at the point an already-produced batch is handed out.
 /// </para>
+/// <para>BS-A4: the line's beneficiary is checked here too (it used to be checked only at confirm), through
+/// <c>BeneficiaryLinkGuard</c>.</para>
 /// </summary>
-internal sealed class AddMealDistributionLineHandler(KitchenDbContext db, IKitchenContext kitchenContext)
+internal sealed class AddMealDistributionLineHandler(KitchenDbContext db, IKitchenContext kitchenContext, IBeneficiaryDirectory beneficiaryDirectory)
     : ICommandHandler<AddMealDistributionLineCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(AddMealDistributionLineCommand command, CancellationToken ct = default)
@@ -67,6 +70,19 @@ internal sealed class AddMealDistributionLineHandler(KitchenDbContext db, IKitch
         if (distribution.Mode == MealDistributionMode.Bulk && command.BeneficiaryId is not null)
         {
             return Result.Failure<Guid>(MealDistributionErrors.BeneficiaryNotAllowed);
+        }
+
+        // BS-A4: a line naming a beneficiary goes through the link guard - it exists, it is active, and a concurrent
+        // delete can't slip between this check and the insert (confirm still re-checks every line's beneficiary).
+        if (command.BeneficiaryId is Guid beneficiaryId)
+        {
+            switch (await BeneficiaryLinkGuard.CheckAsync(db, beneficiaryDirectory, beneficiaryId, ct))
+            {
+                case BeneficiaryLinkState.NotFound:
+                    return Result.Failure<Guid>(MealDistributionErrors.BeneficiaryNotFound);
+                case BeneficiaryLinkState.Inactive:
+                    return Result.Failure<Guid>(MealDistributionErrors.BeneficiaryInactive);
+            }
         }
 
         bool mealExists = await db.Meals.AnyAsync(m => m.Id == command.MealId, ct);

@@ -25,6 +25,13 @@ internal sealed class SponsorshipEndpoints : IEndpoint
             (await handler.HandleAsync(new GetSponsorshipsQuery(status, sponsorId, beneficiaryId, overdueOnly, page, size), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Sponsorships.View);
 
+        // BS-A5 (change #5): totals all-time by default (A7), ?from&to on the document date, ?fundId (404 out of scope - R10).
+        finance.MapGet("/sponsorships/dashboard", async (
+            IQueryHandler<GetSponsorshipDashboardQuery, SponsorshipDashboard> handler, CancellationToken ct,
+            DateOnly? from = null, DateOnly? to = null, Guid? fundId = null) =>
+            (await handler.HandleAsync(new GetSponsorshipDashboardQuery(from, to, fundId), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Sponsorships.View);
+
         finance.MapGet("/sponsorships/{id:guid}", async (Guid id, IQueryHandler<GetSponsorshipQuery, SponsorshipDetail> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetSponsorshipQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Sponsorships.View);
@@ -44,7 +51,7 @@ internal sealed class SponsorshipEndpoints : IEndpoint
             .RequirePermission(FinancePermissions.Sponsorships.Manage);
 
         finance.MapPost("/sponsorships/{id:guid}/amend", async (Guid id, AmendRequest r, ICommandHandler<AmendSponsorshipCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new AmendSponsorshipCommand(id, r.Amount, r.EffectiveDate, r.EndDate), ct)).Match(Results.NoContent, x => x.ToProblem()))
+            (await handler.HandleAsync(new AmendSponsorshipCommand(id, r.Amount, r.EffectiveDate, r.MakeOpenEnded), ct)).Match(Results.NoContent, x => x.ToProblem()))
             .RequirePermission(FinancePermissions.Sponsorships.Manage);
 
         finance.MapPost("/sponsorships/{id:guid}/suspend", async (Guid id, SuspendRequest r, ICommandHandler<SuspendSponsorshipCommand> handler, CancellationToken ct) =>
@@ -85,15 +92,16 @@ internal sealed class SponsorshipEndpoints : IEndpoint
 
         finance.MapPut("/sponsors/{supplierId:guid}/settings", async (
             Guid supplierId, SponsorSettingsRequest r, ICommandHandler<SetSponsorSettingsCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new SetSponsorSettingsCommand(supplierId, r.GraceDays, r.OverpaymentPolicy), ct)).Match(Results.NoContent, x => x.ToProblem()))
+            (await handler.HandleAsync(new SetSponsorSettingsCommand(supplierId, r.GraceDays), ct)).Match(Results.NoContent, x => x.ToProblem()))
             .RequirePermission(FinancePermissions.Sponsorships.Manage);
     }
 
     private sealed record SponsorshipRequest(
         Guid SponsorSupplierId, Guid BeneficiaryId, Guid? FundId, Guid? CategoryId, decimal Amount, string Preset, string? IntervalUnit,
-        int? IntervalCount, DateOnly StartDate, DateOnly EndDate, string? Purpose, string? Notes);
+        int? IntervalCount, DateOnly StartDate, DateOnly? EndDate, string? Purpose, string? Notes);
 
-    private sealed record AmendRequest(decimal Amount, DateOnly EffectiveDate, DateOnly? EndDate);
+    /// <summary>BS-A5: no end date any more; <c>makeOpenEnded</c> (R4) removes a closed-ended sponsorship's end date.</summary>
+    private sealed record AmendRequest(decimal Amount, DateOnly EffectiveDate, bool? MakeOpenEnded);
 
     private sealed record SuspendRequest(DateOnly FromDate);
 
@@ -103,5 +111,5 @@ internal sealed class SponsorshipEndpoints : IEndpoint
 
     private sealed record PaymentRequest(decimal Amount, DateOnly Date, Guid AccountId, string? PaymentMethod, string? Reference, string? Notes);
 
-    private sealed record SponsorSettingsRequest(int GraceDays, string OverpaymentPolicy);
+    private sealed record SponsorSettingsRequest(int GraceDays);
 }

@@ -29,9 +29,9 @@ internal sealed class RecordSponsorshipPaymentValidator : AbstractValidator<Reco
 /// Finance.Sponsorships.RecordPayment (plan §2 "Sponsorship payment", D-FIN-16). Creates an Income - the sponsorship's fund
 /// and category («كفالات» by default), the sponsor as source, <c>SponsorshipId</c> set - straight into PendingApproval
 /// (the recorder is its creator and submitter). The sponsorship must be Active or Suspended; the account must be in scope,
-/// active and of the sponsorship's fund (409 <c>Sponsorship.AccountFundMismatch</c>). Under the Reject policy the amount
-/// must fit the remaining total minus live credit and other pending payments (409 <c>Sponsorship.Overpaid</c>) - an early
-/// warning; the approval re-checks it under the installment locks and allocates FIFO (<see cref="SponsorshipLedger"/>).
+/// active and of the sponsorship's fund (409 <c>Sponsorship.AccountFundMismatch</c>). The date can't be after today (400
+/// <c>Finance.FutureDate</c> - BS-A5/R5: it is the allocation's as-of date). BS-A5: never refused for its size; the approval
+/// allocates it FIFO over the periods started by its date (<see cref="SponsorshipLedger"/>) and the rest stays income.
 /// </summary>
 internal sealed class RecordSponsorshipPaymentHandler(FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider)
     : ICommandHandler<RecordSponsorshipPaymentCommand, Guid>
@@ -83,21 +83,6 @@ internal sealed class RecordSponsorshipPaymentHandler(FinanceDbContext db, IFund
             return Result.Failure<Guid>(methodCheck.Error);
         }
 
-        (_, OverpaymentPolicy policy) = await SponsorshipLedger.SettingsForAsync(db, s.SponsorSupplierId, ct);
-        if (policy == OverpaymentPolicy.Reject)
-        {
-            decimal remaining = await db.SponsorshipInstallments.AsNoTracking()
-                .Where(i => i.SponsorshipId == s.Id && i.State == InstallmentState.Open)
-                .SumAsync(i => i.ExpectedAmount - i.PaidAmount, ct);
-            decimal credit = await db.SponsorshipAllocations.AsNoTracking()
-                .Where(x => x.SponsorshipId == s.Id && !x.IsReversed && x.InstallmentId == null).SumAsync(x => x.Amount, ct);
-            decimal pending = await SponsorshipQueries.PendingPaymentsAsync(db, fundContext, s.Id, ct);
-            if (command.Amount > remaining - credit - pending)
-            {
-                return Result.Failure<Guid>(SponsorshipErrors.Overpaid);
-            }
-        }
-
         var recorder = Guid.Parse(currentUser.UserId!);
         string number = await DocumentNumbering.NextAsync(db, "inc", "INC", ct);
         var payment = FinancialTransaction.NewIncome(
@@ -113,11 +98,6 @@ internal sealed class RecordSponsorshipPaymentHandler(FinanceDbContext db, IFund
 /// <summary>Shared reads over a sponsorship's payments.</summary>
 internal static class SponsorshipQueries
 {
-    public static Task<decimal> PendingPaymentsAsync(FinanceDbContext db, IFundContext fundContext, Guid sponsorshipId, CancellationToken ct) =>
-        db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext)
-            .Where(t => t.SponsorshipId == sponsorshipId && t.Type == TransactionType.Income && t.Status == TransactionStatus.PendingApproval)
-            .SumAsync(t => t.Amount, ct);
-
     public static Task<bool> HasPendingPaymentAsync(FinanceDbContext db, IFundContext fundContext, Guid sponsorshipId, CancellationToken ct) =>
         db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext)
             .AnyAsync(t => t.SponsorshipId == sponsorshipId && t.Type == TransactionType.Income && t.Status == TransactionStatus.PendingApproval, ct);

@@ -15,14 +15,16 @@ public static class BeneficiariesPermissions
         public const string Create = "Inventory.Beneficiaries.Create";
         public const string Update = "Inventory.Beneficiaries.Update";
         public const string ChangeStatus = "Inventory.Beneficiaries.ChangeStatus";
+
+        /// <summary>BS-A4: delete an inactive, unlinked beneficiary. Dangerous; Admin only (InventoryRoleSeeder's
+        /// <c>Seed.BeneficiaryDeleteV1</c> keeps it off InventoryManager).</summary>
+        public const string Delete = "Inventory.Beneficiaries.Delete";
     }
 
-    public static class Needs
+    /// <summary>BS-A3: a beneficiary's documents and photos (decision 4: the <c>Inventory.</c> prefix, like the rest).</summary>
+    public static class Attachments
     {
-        public const string View = "Inventory.Needs.View";
-        public const string Create = "Inventory.Needs.Create";
-        public const string Update = "Inventory.Needs.Update";
-        public const string ChangeStatus = "Inventory.Needs.ChangeStatus";
-        public const string Cancel = "Inventory.Needs.Cancel";
+        public const string View = "Inventory.Beneficiaries.Attachments.View";
+        public const string Manage = "Inventory.Beneficiaries.Attachments.Manage";
     }
 }

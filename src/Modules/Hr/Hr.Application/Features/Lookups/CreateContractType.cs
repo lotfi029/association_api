@@ -9,11 +9,7 @@ namespace Hr.Application.Features.Lookups;
 
 internal sealed class CreateContractTypeValidator : AbstractValidator<CreateContractTypeCommand>
 {
-    public CreateContractTypeValidator()
-    {
-        RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NameEn).MaximumLength(150);
-    }
+    public CreateContractTypeValidator() => RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
 }
 
 /// <summary>Settings.Update.</summary>
@@ -21,7 +17,7 @@ internal sealed class CreateContractTypeHandler(HrDbContext db) : ICommandHandle
 {
     public async Task<Result<int>> HandleAsync(CreateContractTypeCommand command, CancellationToken ct = default)
     {
-        var contractType = ContractType.Create(command.NameAr, command.NameEn);
+        var contractType = ContractType.Create(command.NameAr);
         db.ContractTypes.Add(contractType);
         await db.SaveChangesAsync(ct);
         return Result.Success(contractType.Id);

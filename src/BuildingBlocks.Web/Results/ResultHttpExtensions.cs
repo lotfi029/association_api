@@ -75,7 +75,8 @@ public static class ResultHttpExtensions
             return text;
         }
 
-        object[] values = [.. args.Select(a => (object)(ErrorMessages.TryGet(a) ?? a))];
+        // BS-A6: an ISO date argument (yyyy-MM-dd) reads as dd/MM/yyyy in the detail; the "args" member keeps it ISO.
+        object[] values = [.. args.Select(a => (object)(ErrorMessages.TryGet(a) ?? DisplayDate(a) ?? a))];
         try
         {
             return string.Format(System.Globalization.CultureInfo.CurrentCulture, text, values);
@@ -85,6 +86,11 @@ public static class ResultHttpExtensions
             return text;
         }
     }
+
+    private static string? DisplayDate(string arg) =>
+        DateOnly.TryParseExact(arg, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out DateOnly d)
+            ? Csv.CsvFormat.Date(d)
+            : null;
 
     /// <summary>Localized text for <paramref name="code"/> if a resource entry exists for the
     /// current request's negotiated culture (or the Arabic neutral fallback); otherwise the

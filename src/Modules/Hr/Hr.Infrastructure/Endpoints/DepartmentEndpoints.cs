@@ -59,7 +59,7 @@ internal sealed class DepartmentEndpoints : IEndpoint
         departments.MapPut("/{id:guid}", async (
             Guid id, UpdateDepartmentRequest request, ICommandHandler<UpdateDepartmentCommand> handler, CancellationToken ct) =>
         {
-            Result result = await handler.HandleAsync(new UpdateDepartmentCommand(id, request.Code, request.NameAr, request.NameEn), ct);
+            Result result = await handler.HandleAsync(new UpdateDepartmentCommand(id, request.Code, request.NameAr), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(HrPermissions.Departments.Update);
 
@@ -78,7 +78,7 @@ internal sealed class DepartmentEndpoints : IEndpoint
         }).RequirePermission(HrPermissions.Departments.Update);
     }
 
-    private sealed record UpdateDepartmentRequest(string Code, string NameAr, string? NameEn);
+    private sealed record UpdateDepartmentRequest(string Code, string NameAr);
 
     private sealed record AssignManagerRequest(Guid? ManagerId);
 

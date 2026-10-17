@@ -82,11 +82,17 @@ internal sealed class UpdateDistributionHeaderHandler(
             return Result.Failure(DistributionErrors.WarehouseIsKitchenStore);
         }
 
-        // split-sup-ben Phase 4: Beneficiary now lives in its own module/schema - existence is
-        // checked through IBeneficiaryDirectory rather than a direct db.Beneficiaries query.
-        if ((await beneficiaryDirectory.GetAsync([command.BeneficiaryId], ct)).Count == 0)
+        // BS-A4: a CHANGED beneficiary goes through the link guard (exists, active, no concurrent delete); an unchanged
+        // one is already linked (confirm still refuses it if it became inactive).
+        if (command.BeneficiaryId != distribution.BeneficiaryId)
         {
-            return Result.Failure(DistributionErrors.BeneficiaryNotFound);
+            switch (await BeneficiaryLinkGuard.CheckAsync(db, beneficiaryDirectory, command.BeneficiaryId, ct))
+            {
+                case BeneficiaryLinkState.NotFound:
+                    return Result.Failure(DistributionErrors.BeneficiaryNotFound);
+                case BeneficiaryLinkState.Inactive:
+                    return Result.Failure(DistributionErrors.BeneficiaryInactive);
+            }
         }
 
         DistributionSource source = DistributionSourceRules.Parse(command.Source);

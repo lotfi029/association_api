@@ -4,42 +4,41 @@ using BuildingBlocks.Access;
 namespace Beneficiaries.Infrastructure.Access;
 
 /// <summary>
-/// split-sup-ben Phase 2/D-SPL-5. Declares the 9 permission strings that used to be declared by
+/// split-sup-ben Phase 2/D-SPL-5. Declares the permission strings that used to be declared by
 /// <c>Inventory.Infrastructure.Access.InventoryPermissionSource</c>'s own
-/// <c>DeclareBeneficiaries</c>/<c>DeclareNeeds</c> methods (now removed from there) - byte-
-/// identical <c>Permission</c>/<c>LabelAr</c>/<c>LabelEn</c>/<c>IsDangerous</c>/<c>ImpliedBy</c>
-/// values. <b><c>Module</c> stays <c>"Inventory"</c></b>, per the plan's own C10 "Already
+/// <c>DeclareBeneficiaries</c> method (now removed from there) - byte-
+/// identical <c>Permission</c>/<c>LabelAr</c>/<c>IsDangerous</c>/<c>ImpliedBy</c>
+/// values (BS-A1: the five <c>Inventory.Needs.*</c> went with the Needs feature). <b><c>Module</c> stays <c>"Inventory"</c></b>, per the plan's own C10 "Already
 /// established" note.
 /// </summary>
 internal sealed class BeneficiariesPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 9;
+    public int ExpectedCount => 7;
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
         .. DeclareBeneficiaries(),
-        .. DeclareNeeds(),
+        .. DeclareAttachments(),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareBeneficiaries() =>
     [
-        Def(BeneficiariesPermissions.Beneficiaries.View, "Beneficiaries", "View", "عرض المستفيدين", "View beneficiaries"),
-        Def(BeneficiariesPermissions.Beneficiaries.Create, "Beneficiaries", "Create", "إضافة مستفيد", "Add beneficiary", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
-        Def(BeneficiariesPermissions.Beneficiaries.Update, "Beneficiaries", "Update", "تعديل بيانات المستفيد", "Edit beneficiary data", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
-        Def(BeneficiariesPermissions.Beneficiaries.ChangeStatus, "Beneficiaries", "ChangeStatus", "تغيير حالة المستفيد", "Change beneficiary status", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
+        Def(BeneficiariesPermissions.Beneficiaries.View, "Beneficiaries", "View", "عرض المستفيدين"),
+        Def(BeneficiariesPermissions.Beneficiaries.Create, "Beneficiaries", "Create", "إضافة مستفيد", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
+        Def(BeneficiariesPermissions.Beneficiaries.Update, "Beneficiaries", "Update", "تعديل بيانات المستفيد", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
+        Def(BeneficiariesPermissions.Beneficiaries.ChangeStatus, "Beneficiaries", "ChangeStatus", "تغيير حالة المستفيد", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
+        Def(BeneficiariesPermissions.Beneficiaries.Delete, "Beneficiaries", "Delete", "حذف مستفيد غير نشط", isDangerous: true, impliedBy: BeneficiariesPermissions.Beneficiaries.View),
     ];
 
-    private static IReadOnlyList<PermissionDefinition> DeclareNeeds() =>
+    // BS-A3: granted by InventoryRoleSeeder's Seed.BeneficiaryAttachmentsV1 to every role holding Beneficiaries.View / .Update.
+    private static IReadOnlyList<PermissionDefinition> DeclareAttachments() =>
     [
-        Def(BeneficiariesPermissions.Needs.View, "Needs", "View", "عرض الاحتياجات", "View needs"),
-        Def(BeneficiariesPermissions.Needs.Create, "Needs", "Create", "إضافة احتياج", "Add need", impliedBy: BeneficiariesPermissions.Needs.View),
-        Def(BeneficiariesPermissions.Needs.Update, "Needs", "Update", "تعديل الاحتياج", "Edit need", impliedBy: BeneficiariesPermissions.Needs.View),
-        Def(BeneficiariesPermissions.Needs.ChangeStatus, "Needs", "ChangeStatus", "تغيير حالة الاحتياج", "Change need status", impliedBy: BeneficiariesPermissions.Needs.View),
-        Def(BeneficiariesPermissions.Needs.Cancel, "Needs", "Cancel", "إلغاء الاحتياج", "Cancel need", impliedBy: BeneficiariesPermissions.Needs.View),
+        Def(BeneficiariesPermissions.Attachments.View, "BeneficiaryAttachments", "View", "عرض مرفقات المستفيد", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
+        Def(BeneficiariesPermissions.Attachments.Manage, "BeneficiaryAttachments", "Manage", "إدارة مرفقات المستفيد", impliedBy: BeneficiariesPermissions.Attachments.View),
     ];
 
     private static PermissionDefinition Def(
-        string permission, string entity, string action, string labelAr, string? labelEn = null,
+        string permission, string entity, string action, string labelAr,
         bool isDangerous = false, string? impliedBy = null) =>
-        new(permission, "Inventory", entity, action, labelAr, labelEn, IsDangerous: isDangerous, ImpliedBy: impliedBy);
+        new(permission, "Inventory", entity, action, labelAr, IsDangerous: isDangerous, ImpliedBy: impliedBy);
 }

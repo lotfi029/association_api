@@ -7,9 +7,9 @@ namespace BuildingBlocks.Web.Csv;
 /// <summary>
 /// The one CSV cell format and file shape (Finance F8, R12): promoted unchanged from Kitchen's
 /// <c>KitchenReportEndpoints.Cell</c> (FIX-2 B5), which now delegates here - its CSV was proved byte-identical before and
-/// after the move. Numbers are written with the invariant culture. <b>CSV-1:</b> a <see cref="DateOnly"/> is
-/// <c>yyyy-MM-dd</c>; a <see cref="DateTime"/> / <see cref="DateTimeOffset"/> is an instant (UTC - an unspecified kind is
-/// read as UTC, every stored stamp is) written as the organisation's local time <c>yyyy-MM-dd HH:mm</c> through
+/// after the move. Numbers are written with the invariant culture. <b>BS-A6 (A8, was CSV-1's ISO):</b> a
+/// <see cref="DateOnly"/> is <c>dd/MM/yyyy</c>; a <see cref="DateTime"/> / <see cref="DateTimeOffset"/> is an instant (UTC - an
+/// unspecified kind is read as UTC, every stored stamp is) written as the organisation's local time <c>dd/MM/yyyy HH:mm</c> through
 /// <see cref="OrganizationCalendar"/>, the zone the reports use; a <see cref="bool"/> is «نعم» / «لا». An enum is the
 /// writer's job: each module maps its values through its own Arabic label table before the cell (Finance
 /// <c>FinanceEnumLabels</c>, Kitchen <c>KitchenCsvLabels</c>). <b>The formula-injection guard:</b> a TEXT
@@ -25,7 +25,7 @@ public static class CsvFormat
         {
             null => string.Empty,
             decimal d => d.ToString(CultureInfo.InvariantCulture),
-            DateOnly d => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            DateOnly d => Date(d),
             DateTime t => Local(t.Kind == DateTimeKind.Local ? new DateTimeOffset(t) : new DateTimeOffset(DateTime.SpecifyKind(t, DateTimeKind.Utc))),
             DateTimeOffset t => Local(t),
             bool b => b ? "نعم" : "لا",
@@ -40,8 +40,12 @@ public static class CsvFormat
         return text.IndexOfAny([',', '"', '\n', '\r']) >= 0 ? $"\"{text.Replace("\"", "\"\"", StringComparison.Ordinal)}\"" : text;
     }
 
+    /// <summary>BS-A6: the one display format for a date in server-built text - CSV cells, the position report's total
+    /// line, an error's detail - <c>dd/MM/yyyy</c> with Latin digits. JSON keeps ISO.</summary>
+    public static string Date(DateOnly date) => date.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+
     private static string Local(DateTimeOffset instant) =>
-        OrganizationCalendar.ToLocalTime(instant).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+        OrganizationCalendar.ToLocalTime(instant).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
 
     /// <summary>One CSV line (no line break) from its cells.</summary>
     public static string Row(params object?[] cells) => string.Join(',', cells.Select(Cell));

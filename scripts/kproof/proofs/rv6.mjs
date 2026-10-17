@@ -62,13 +62,12 @@ export default async function rv6(f) {
   const employeeBody = (over = {}) => {
     n += 1;
     return {
-      firstNameAr: 'KPROOF-RV6', lastNameAr: `موظف ${f.tag}-${n}`, firstNameEn: 'KPROOF-RV6', lastNameEn: `E ${f.tag}-${n}`,
-      nationalId: freshNationalId(), jobTitleId: refs.jobTitle, departmentId: refs.department, contractTypeId: refs.contractType,
+      firstNameAr: 'KPROOF-RV6', lastNameAr: `موظف ${f.tag}-${n}`, nationalId: freshNationalId(), jobTitleId: refs.jobTitle, departmentId: refs.department, contractTypeId: refs.contractType,
       hireDate: '2026-01-01', notes: 'KPROOF RV6', email: null, phoneNumber: null, dateOfBirth: null, address: null, ...over,
     };
   };
   const updateBody = (body, over = {}) => ({
-    firstNameAr: body.firstNameAr, lastNameAr: body.lastNameAr, firstNameEn: body.firstNameEn, lastNameEn: body.lastNameEn,
+    firstNameAr: body.firstNameAr, lastNameAr: body.lastNameAr,
     jobTitleId: body.jobTitleId, departmentId: body.departmentId, contractTypeId: body.contractTypeId, hireDate: body.hireDate,
     notes: body.notes, email: body.email, phoneNumber: null, dateOfBirth: null, address: null, ...over,
   });
@@ -266,7 +265,7 @@ export default async function rv6(f) {
   await s.proof(14, 'HR-L8: employee search escapes LIKE wildcards and pages on a unique tie-break', async () => {
     const all = await api('GET', '/api/employees?pageSize=200', admin);
     const pct = await api('GET', `/api/employees?searchText=${encodeURIComponent('%')}&pageSize=200`, admin);
-    const literal = Number(sql1(`select count(*) from hr."AspNetUsers" where position('%' in coalesce("FirstNameAr",'')||coalesce("LastNameAr",'')||coalesce("FirstNameEn",'')||coalesce("LastNameEn",'')||coalesce("EmployeeNumber",'')||coalesce("Email",'')) > 0`));
+    const literal = Number(sql1(`select count(*) from hr."AspNetUsers" where position('%' in coalesce("FirstNameAr",'')||coalesce("LastNameAr",'')||coalesce("EmployeeNumber",'')||coalesce("Email",'')) > 0`));
     log(`  all ${all.totalCount}, search '%' ${pct.totalCount}, rows with a literal % ${literal}`);
     ok(pct.totalCount <= literal, "'%' matches only rows containing a literal %, not everything");
     ok(all.totalCount > literal, 'the employee list itself is not empty');

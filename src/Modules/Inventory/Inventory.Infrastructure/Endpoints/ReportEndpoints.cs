@@ -105,19 +105,6 @@ internal sealed class ReportEndpoints : IEndpoint
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Reports.View);
 
-        reports.MapGet("/needs-fulfilment", async (
-            IQueryHandler<GetNeedsFulfilmentReportQuery, NeedsFulfilmentListPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            DateOnly? evaluatedAt = null, Guid? caseTypeId = null, Guid? productId = null, int page = 0, int pageSize = 50, bool export = false) =>
-        {
-            if (export && !currentUser.HasPermission(InventoryPermissions.Reports.Export))
-            {
-                return Result.Failure<NeedsFulfilmentListPage>(ReportErrors.ExportNotPermitted).ToProblem();
-            }
-
-            Result<NeedsFulfilmentListPage> result = await handler.HandleAsync(new GetNeedsFulfilmentReportQuery(evaluatedAt, caseTypeId, productId, page, pageSize, export), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.Reports.View);
-
         reports.MapGet("/beneficiary-assistance", async (
             IQueryHandler<GetBeneficiaryAssistanceReportQuery, BeneficiaryAssistanceListPage> handler, ICurrentUser currentUser, CancellationToken ct,
             Guid beneficiaryId, Guid? warehouseId = null, Guid? supplierId = null, DateOnly? fromDate = null, DateOnly? toDate = null, int page = 0, int pageSize = 50, bool export = false) =>

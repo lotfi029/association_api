@@ -11,11 +11,7 @@ namespace Beneficiaries.Application.Features;
 
 internal sealed class CreateSocialStatusValidator : AbstractValidator<CreateSocialStatusCommand>
 {
-    public CreateSocialStatusValidator()
-    {
-        RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NameEn).MaximumLength(150);
-    }
+    public CreateSocialStatusValidator() => RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
 }
 
 /// <summary>Settings.Update. FR-BEN-001's own fixed initial set (Widowed, Divorced, Married,
@@ -25,7 +21,7 @@ internal sealed class CreateSocialStatusHandler(BeneficiariesDbContext db) : ICo
 {
     public async Task<Result<Guid>> HandleAsync(CreateSocialStatusCommand command, CancellationToken ct = default)
     {
-        var status = SocialStatus.Create(command.NameAr, command.NameEn);
+        var status = SocialStatus.Create(command.NameAr);
         db.SocialStatuses.Add(status);
         await db.SaveChangesAsync(ct);
         return Result.Success(status.Id);
@@ -38,7 +34,6 @@ internal sealed class UpdateSocialStatusValidator : AbstractValidator<UpdateSoci
     {
         RuleFor(c => c.Id).NotEmpty();
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NameEn).MaximumLength(150);
     }
 }
 
@@ -52,7 +47,7 @@ internal sealed class UpdateSocialStatusHandler(BeneficiariesDbContext db) : ICo
             return Result.Failure(LookupErrors.SocialStatusNotFound);
         }
 
-        status.Update(command.NameAr, command.NameEn);
+        status.Update(command.NameAr);
 
         if (command.IsActive)
         {
@@ -80,7 +75,7 @@ internal sealed class GetSocialStatusesHandler(BeneficiariesDbContext db) : IQue
 
         List<SocialStatusSummary> summaries = await statuses
             .OrderBy(s => s.NameAr).ThenBy(s => s.Id)
-            .Select(s => new SocialStatusSummary(s.Id, s.NameAr, s.NameEn, s.IsActive))
+            .Select(s => new SocialStatusSummary(s.Id, s.NameAr, s.IsActive))
             .ToListAsync(ct);
 
         return Result.Success<IReadOnlyList<SocialStatusSummary>>(summaries);

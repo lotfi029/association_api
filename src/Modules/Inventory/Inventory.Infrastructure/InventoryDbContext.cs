@@ -31,11 +31,8 @@ namespace Inventory.Infrastructure;
 /// <para>
 /// <b>split-sup-ben Phase 4:</b> <c>Beneficiaries</c>/<c>BeneficiaryNeeds</c>/<c>SocialStatuses</c>/
 /// <c>CaseTypes</c> moved out the same way, to schema <c>ben</c> (<c>SPLITBEN</c>). Cross-module
-/// reads go through <c>Beneficiaries.Contracts.IBeneficiaryDirectory</c>/
-/// <c>IBeneficiaryNeedReader</c> now. <c>NeedDueEvaluator</c>/<c>NeedDueResult</c>/
-/// <c>ConfirmedDistributionRecord</c>, and Inventory's own internal <c>NeedFrequency</c>/
-/// <c>NeedStatus</c> enum copies, all stay in Inventory unchanged (D-SPL-10 - the entitlement
-/// calculation is Inventory's own domain logic).
+/// reads go through <c>Beneficiaries.Contracts.IBeneficiaryDirectory</c> now. BS-A1: the Needs
+/// feature (the need reader, the entitlement evaluator and its enums) was removed.
 /// </para>
 /// </summary>
 internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> options) : DbContext(options)

@@ -211,10 +211,6 @@ namespace Suppliers.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(150)")
                         .UseCollation("ar_eg_icu");
 
-                    b.Property<string>("NameEn")
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
-
                     b.Property<string>("Notes")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");

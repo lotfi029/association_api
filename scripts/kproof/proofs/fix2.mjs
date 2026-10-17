@@ -68,7 +68,7 @@ export default async function fix2(f) {
   });
 
   await s.proof(8, 'B5: a CSV cell with a donor named =1+1 starts with an apostrophe', async () => {
-    const evil = (await api('POST', '/api/suppliers', admin, { nameAr: '=1+1', nameEn: null, supplierType: 'DonorIndividual', phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: `KPROOF ${f.tag}` })).id;
+    const evil = (await api('POST', '/api/suppliers', admin, { nameAr: '=1+1', supplierType: 'DonorIndividual', phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: `KPROOF ${f.tag}` })).id;
     const o = await f.manualOrder(await f.meal('CSV', [[await f.product('CSV'), 1]]), 10);
     await api('PUT', `/api/production-orders/${o}/sponsor`, km, { sponsorSupplierId: evil }, [204]);
     const res = await fetch(`${API_URL}/api/kitchen/reports/production/${o}/csv?section=quantities`, { headers: { Authorization: `Bearer ${km}` } });

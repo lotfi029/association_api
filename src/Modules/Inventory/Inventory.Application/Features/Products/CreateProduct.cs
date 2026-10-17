@@ -15,7 +15,6 @@ internal sealed class CreateProductValidator : AbstractValidator<CreateProductCo
     {
         RuleFor(c => c.Sku).MaximumLength(50);
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NameEn).MaximumLength(150);
         RuleFor(c => c.CategoryId).NotEmpty();
         RuleFor(c => c.UnitOfMeasureId).NotEmpty();
         RuleFor(c => c.Description).MaximumLength(500);
@@ -47,7 +46,7 @@ internal sealed class CreateProductHandler(InventoryDbContext db) : ICommandHand
         }
 
         var product = Product.Create(
-            sku, command.NameAr, command.NameEn, command.CategoryId, command.UnitOfMeasureId,
+            sku, command.NameAr, command.CategoryId, command.UnitOfMeasureId,
             command.IsBatchTracked, command.ShelfLifeDays, command.Description);
 
         db.Products.Add(product);

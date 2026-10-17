@@ -13,7 +13,6 @@ internal sealed class SocialStatusConfiguration : IEntityTypeConfiguration<Socia
         builder.ConfigureEntityConventions();
 
         builder.Property(s => s.NameAr).HasMaxLength(150).IsRequired().UseCollation("ar_eg_icu");
-        builder.Property(s => s.NameEn).HasMaxLength(150);
 
         builder.Property<uint>("xmin").IsRowVersion();
     }

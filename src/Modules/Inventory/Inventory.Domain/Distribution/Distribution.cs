@@ -37,7 +37,6 @@ internal sealed class Distribution : Entity, IAuditable
     public DistributionStatus Status { get; private set; }
     public Guid IssuedByEmployeeId { get; private set; }
     public Guid? ProofFileId { get; private set; }
-    public string? EntitlementOverrideReason { get; private set; }
     public string? CancelReason { get; private set; }
     public string? Notes { get; private set; }
 
@@ -110,14 +109,8 @@ internal sealed class Distribution : Entity, IAuditable
         }
     }
 
-    /// <summary>FR-DST-009. <paramref name="entitlementOverrideReason"/> is non-null only when
-    /// FR-DST-007's guard was bypassed via <c>Inventory.Distributions.OverrideEntitlement</c> -
-    /// <see langword="null"/> is the ordinary, non-overridden path.</summary>
-    public void Confirm(string? entitlementOverrideReason)
-    {
-        Status = DistributionStatus.Confirmed;
-        EntitlementOverrideReason = entitlementOverrideReason;
-    }
+    /// <summary>FR-DST-009. BS-A1: no entitlement override any more (the Needs feature is gone).</summary>
+    public void Confirm() => Status = DistributionStatus.Confirmed;
 
     /// <summary>FR-DST-010: mandatory reason, terminal. No separate "cancelled by" column - N1's
     /// own schema (unlike <c>StockReceipt</c>) left this to the audit trail, matching H4's

@@ -32,57 +32,57 @@ internal static class LookupSeeder
 
     private static async Task SeedDepartmentsAsync(HrDbContext db, CancellationToken ct)
     {
-        (string Code, string NameAr, string NameEn)[] defaults =
+        (string Code, string NameAr)[] defaults =
         [
-            ("ADM", "الإدارة العامة", "Administration"),
-            ("HR", "الموارد البشرية", "Human Resources"),
-            ("IT", "تقنية المعلومات", "Information Technology"),
+            ("ADM", "الإدارة العامة"),
+            ("HR", "الموارد البشرية"),
+            ("IT", "تقنية المعلومات"),
         ];
 
-        foreach ((string code, string nameAr, string nameEn) in defaults)
+        foreach ((string code, string nameAr) in defaults)
         {
             if (!await db.Departments.AnyAsync(d => d.NameAr == nameAr, ct))
             {
-                db.Departments.Add(Department.Create(code, nameAr, nameEn));
+                db.Departments.Add(Department.Create(code, nameAr));
             }
         }
     }
 
     private static async Task SeedJobTitlesAsync(HrDbContext db, CancellationToken ct)
     {
-        (string NameAr, string NameEn)[] defaults =
+        string[] defaults =
         [
-            ("مدير النظام", "System Administrator"),
-            ("مدير موارد بشرية", "HR Manager"),
-            ("أخصائي موارد بشرية", "HR Specialist"),
-            ("مدير إدارة", "Department Manager"),
-            ("موظف", "Employee"),
+            "مدير النظام",
+            "مدير موارد بشرية",
+            "أخصائي موارد بشرية",
+            "مدير إدارة",
+            "موظف",
         ];
 
-        foreach ((string nameAr, string nameEn) in defaults)
+        foreach (string nameAr in defaults)
         {
             if (!await db.JobTitles.AnyAsync(j => j.NameAr == nameAr, ct))
             {
-                db.JobTitles.Add(JobTitle.Create(nameAr, nameEn));
+                db.JobTitles.Add(JobTitle.Create(nameAr));
             }
         }
     }
 
     private static async Task SeedContractTypesAsync(HrDbContext db, CancellationToken ct)
     {
-        (string NameAr, string NameEn)[] defaults =
+        string[] defaults =
         [
-            ("دوام كامل", "Full Time"),
-            ("دوام جزئي", "Part Time"),
-            ("عقد مؤقت", "Temporary"),
-            ("تدريب", "Internship"),
+            "دوام كامل",
+            "دوام جزئي",
+            "عقد مؤقت",
+            "تدريب",
         ];
 
-        foreach ((string nameAr, string nameEn) in defaults)
+        foreach (string nameAr in defaults)
         {
             if (!await db.ContractTypes.AnyAsync(c => c.NameAr == nameAr, ct))
             {
-                db.ContractTypes.Add(ContractType.Create(nameAr, nameEn));
+                db.ContractTypes.Add(ContractType.Create(nameAr));
             }
         }
     }

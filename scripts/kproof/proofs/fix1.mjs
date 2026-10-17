@@ -107,7 +107,7 @@ export default async function fix1(f) {
 
   await s.proof(7, 'A6: a department-scoped Manager sees only their department + own kitchens; HR sees all', async () => {
     const mgr = roleUser('Manager');
-    const dept = (await api('POST', '/api/departments', admin, { code: `KP7${f.tag}`.slice(0, 20), nameAr: `KPROOF-قسم ${f.tag}`, nameEn: null }, [201])).id;
+    const dept = (await api('POST', '/api/departments', admin, { code: `KP7${f.tag}`.slice(0, 20), nameAr: `KPROOF-قسم ${f.tag}` }, [201])).id;
     await api('PUT', `/api/departments/${dept}/manager`, admin, { managerId: mgr.id }, [204]);
     const jobTitle = (await api('GET', '/api/job-titles', admin)).find((j) => j.isActive);
     const contractType = (await api('GET', '/api/contract-types', admin)).find((c) => c.isActive);
@@ -141,7 +141,7 @@ export default async function fix1(f) {
   });
 
   await s.proof(9, 'A8: a closed-season kitchen refuses edit plan / generate / cancel / produce (409 Kitchen.Inactive); a new season → 200', async () => {
-    const K = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ مغلق ${f.tag}`, nameEn: null, location: null })).id;
+    const K = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ مغلق ${f.tag}`, location: null })).id;
     await api('POST', `/api/kitchens/${K}/staff`, admin, { employeeId: f.users.km.id });
     const k2 = await userToken(admin, f.users.km);
     const S = (await api('POST', '/api/kitchen/seasons', k2, { kitchenId: K, nameAr: `KPROOF-موسم ${f.tag}`, startDate: today(), endDate: dayOffset(10) })).id;

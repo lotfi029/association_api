@@ -55,7 +55,6 @@ internal sealed class UpdateFinanceSettingHandler(FinanceDbContext db, ICurrentU
             FinanceSettingKeys.RequireDifferentApprover => bool.TryParse(command.Value, out bool flag) ? flag.ToString(CultureInfo.InvariantCulture).ToLowerInvariant() : null,
             FinanceSettingKeys.SponsorshipGraceDays => Int(command.Value, 0, 365),
             FinanceSettingKeys.AttachmentMaxMb => Int(command.Value, 1, 50),
-            FinanceSettingKeys.SponsorshipOverpaymentPolicy => EnumInput.TryParseDefined(command.Value, out OverpaymentPolicy policy) ? policy.ToString() : null,
             FinanceSettingKeys.CashDenominations => Denominations(command.Value),
             FinanceSettingKeys.AttachmentAllowedExtensions => Extensions(command.Value),
             FinanceSettingKeys.LoansDaysToExecution => Int(command.Value, 0, 365),

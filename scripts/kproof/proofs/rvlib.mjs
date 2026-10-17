@@ -30,7 +30,7 @@ async function employeeRefs(admin) {
 /** A fresh department (KPROOF-RV). Returns its id. */
 export async function newDepartment(admin, label) {
   const tag = tagOf();
-  return (await api('POST', '/api/departments', admin, { code: `RV${tag}`.slice(0, 20), nameAr: `KPROOF-RV قسم ${label} ${tag}`, nameEn: null }, [201])).id;
+  return (await api('POST', '/api/departments', admin, { code: `RV${tag}`.slice(0, 20), nameAr: `KPROOF-RV قسم ${label} ${tag}` }, [201])).id;
 }
 
 /** The Arabic name each employee label carries: the label itself stays ASCII (it builds the e-mail and the English name),
@@ -51,8 +51,7 @@ export async function newEmployee(admin, label, { departmentId, email = true } =
   const tag = tagOf();
   const mail = email ? `kproof.rv.${label}.${tag}@local`.toLowerCase() : null;
   const id = (await api('POST', '/api/employees', admin, {
-    firstNameAr: 'KPROOF-RV', lastNameAr: `${nameAr} ${tag}`, firstNameEn: 'KPROOF-RV', lastNameEn: `${label} ${tag}`,
-    nationalId: freshNationalId(), jobTitleId: r.jobTitle.id, departmentId: departmentId ?? r.department.id,
+    firstNameAr: 'KPROOF-RV', lastNameAr: `${nameAr} ${tag}`, nationalId: freshNationalId(), jobTitleId: r.jobTitle.id, departmentId: departmentId ?? r.department.id,
     contractTypeId: r.contractType.id, hireDate: '2026-01-01', notes: 'KPROOF RV', email: mail, phoneNumber: null,
     dateOfBirth: null, address: null,
   }, [201])).id;

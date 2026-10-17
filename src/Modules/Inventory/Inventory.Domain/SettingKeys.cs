@@ -4,7 +4,6 @@ namespace Inventory.Domain;
 /// <c>SettingKeys</c> convention.</summary>
 internal static class SettingKeys
 {
-    public const string NeedPeriodAnchor = "Inventory.NeedPeriodAnchor";
     public const string ExpiryWarningDays = "Inventory.ExpiryWarningDays";
     public const string RequireDistributionProof = "Inventory.RequireDistributionProof";
     public const string AdjustmentApprovalThreshold = "Inventory.AdjustmentApprovalThreshold";

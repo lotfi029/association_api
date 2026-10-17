@@ -15,28 +15,25 @@ internal sealed class KitchenSite : Entity, IAuditable
     {
     }
 
-    private KitchenSite(string nameAr, string? nameEn, string? location)
+    private KitchenSite(string nameAr, string? location)
     {
         NameAr = nameAr;
-        NameEn = nameEn;
         Location = location;
     }
 
     public string NameAr { get; private set; } = null!;
-    public string? NameEn { get; private set; }
     public string? Location { get; private set; }
 
-    public static KitchenSite Create(string nameAr, string? nameEn, string? location)
+    public static KitchenSite Create(string nameAr, string? location)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
-        return new KitchenSite(nameAr, nameEn, location);
+        return new KitchenSite(nameAr, location);
     }
 
-    public void Update(string nameAr, string? nameEn, string? location)
+    public void Update(string nameAr, string? location)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
         NameAr = nameAr;
-        NameEn = nameEn;
         Location = location;
     }
 

@@ -92,7 +92,7 @@ export default async function fin15(f) {
     log(`fin15 1: statement openingCollected ${st.openingCollected}, openingAsOfDate ${st.openingAsOfDate}, line «${st.openingLine}», payments ${st.payments.length}`);
     eq(st.openingCollected, 3600, 'openingCollected');
     eq(st.openingAsOfDate, day, 'openingAsOfDate');
-    ok(st.openingLine === `محصّل قبل البدء — 3600 حتى ${day}`, 'statement line «محصّل قبل البدء — 3600 حتى …»');
+    ok(st.openingLine === `محصّل قبل البدء — 3600 حتى ${day.split('-').reverse().join('/')}`, 'statement line «محصّل قبل البدء — 3600 حتى dd/MM/yyyy» (BS-A6)');
     eq(st.openingCollected + st.payments.filter((p) => p.documentStatus === 'Approved' && !p.reversed).reduce((a, p) => a + p.amount, 0), 3600, 'statement total = 3,600');
     // B2 / B3: the position report and the fund summary.
     const posAfter = await position(day);
@@ -326,7 +326,10 @@ export default async function fin15(f) {
   // ---------------- A-1, A-2 ----------------
   await s.proof(12, 'A-1: the approvals list shows a pending collection with its loan number and borrower; command count of a page with a loan document = without + 1', async () => {
     ctx.pendingAcc = (await api('POST', `${L}/${ctx.i5}/collections`, acc, { date: day, amount: 600, accountId: ctx.account, method: null, notes: 'KPROOF A-1' }, [201])).transactionId;
-    const list = await api('GET', '/api/finance/approvals?page=1&pageSize=200', fm);
+    // The route's page-size parameter is `size` (default 50) and the queue is oldest first: read the LAST page of 200, where
+    // this run's newest pending document is (BS-A4: `pageSize` was ignored, which only showed once dev held 50 pending).
+    const first = await api('GET', '/api/finance/approvals?page=1&size=200', fm);
+    const list = first.totalCount > 200 ? await api('GET', `/api/finance/approvals?page=${Math.ceil(first.totalCount / 200)}&size=200`, fm) : first;
     const row1 = list.items.find((x) => x.id === ctx.pendingAcc);
     const d = await api('GET', `/api/finance/transactions/${ctx.pendingAcc}`, fm);
     log(`fin15 12: approvals row loanId ${row1?.loanId} loanNumber ${row1?.loanNumber} borrower «${row1?.borrowerName}»; detail ${d.loanNumber} «${d.borrowerName}»`);
@@ -432,7 +435,7 @@ export default async function fin15(f) {
 
   // ---------------- A-4 ----------------
   await s.proof(15, 'A-4: an unlinked asset purchase is listed (with meetsMinValue); after an asset is built on it, it is not', async () => {
-    const fund = (await api('POST', '/api/finance/funds', fm, { code: `F15${f.tag}`.slice(0, 20), nameAr: `KPROOF-صندوق F15 ${f.tag}`, nameEn: null, notes: null })).id;
+    const fund = (await api('POST', '/api/finance/funds', fm, { code: `F15${f.tag}`.slice(0, 20), nameAr: `KPROOF-صندوق F15 ${f.tag}`, notes: null })).id;
     const cash = await createAccount(fm, { nameAr: `KPROOF-خزينة F15 ${f.tag}`, fundId: fund, opening: 100000, date: '2026-01-01' });
     const buy = async (amount) => { const id = await expense(acc, { accountId: cash, amount, date: day, category: 'ASSET-PURCH' }); await submit(acc, id); await approve(fm, id); return id; };
     const big = await buy(20000);
@@ -455,10 +458,10 @@ export default async function fin15(f) {
 
   // ---------------- A-5 ----------------
   await s.proof(16, 'A-5: a two-fund sheet → two groups; available = /accounts balance − the pending outflow', async () => {
-    const fundB = (await api('POST', '/api/finance/funds', fm, { code: `F15B${f.tag}`.slice(0, 20), nameAr: `KPROOF-صندوق F15B ${f.tag}`, nameEn: null, notes: null })).id;
+    const fundB = (await api('POST', '/api/finance/funds', fm, { code: `F15B${f.tag}`.slice(0, 20), nameAr: `KPROOF-صندوق F15B ${f.tag}`, notes: null })).id;
     const cashB = await createAccount(fm, { nameAr: `KPROOF-خزينة F15B ${f.tag}`, fundId: fundB, opening: 50000, date: '2026-01-01' });
     const deps = [];
-    for (const i of [1, 2]) deps.push((await api('POST', '/api/departments', admin, { code: `F15${f.tag}${i}`.slice(0, 20), nameAr: `KPROOF-قسم F15 ${i} ${f.tag}`, nameEn: null })).id);
+    for (const i of [1, 2]) deps.push((await api('POST', '/api/departments', admin, { code: `F15${f.tag}${i}`.slice(0, 20), nameAr: `KPROOF-قسم F15 ${i} ${f.tag}` })).id);
     let slot = null;
     for (let n = 0; n < 120 && !slot; n += 1) {
       const year = 2090 + Math.floor(n / 12);
@@ -511,7 +514,9 @@ export default async function fin15(f) {
     const before = dayOffset(-4);
     log(`fin15 19: as-of ${day}, refused date ${before}, accepted date ${day}`);
     const body = await expectError('POST', `${L}/${ctx.f2}/collections`, acc, { date: before, amount: 900, accountId: ctx.account, method: null, notes: null }, 400, 'Loan.CollectionBeforeOpening');
-    ok(body.detail.includes(day), 'the detail names the as-of date');
+    log(`fin15 19: detail «${body.detail}», args ${JSON.stringify(body.args)}`);
+    ok(body.detail.includes(day.split('-').reverse().join('/')), 'the detail names the as-of date as dd/MM/yyyy (BS-A6)');
+    eq(body.args?.[0], day, 'args keeps it ISO (BS-A6)');
     eq(sql1(`select count(*) from fin."FinancialTransactions" where "LoanId"='${ctx.f2}' and "Type" = 1`), '0', 'psql: nothing saved');
     const okDoc = await api('POST', `${L}/${ctx.f2}/collections`, acc, { date: day, amount: 900, accountId: ctx.account, method: null, notes: null }, [201, 200]);
     eq(sql1(`select count(*) from fin."FinancialTransactions" where "LoanId"='${ctx.f2}' and "Type" = 1`), '1', 'psql: one collection');

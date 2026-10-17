@@ -44,8 +44,6 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
         string employeeNumber,
         string firstNameAr,
         string lastNameAr,
-        string? firstNameEn,
-        string? lastNameEn,
         string nationalId,
         int jobTitleId,
         Guid departmentId,
@@ -75,8 +73,6 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
             NormalizedUserName = resolvedUserName.ToUpperInvariant(),
             FirstNameAr = firstNameAr,
             LastNameAr = lastNameAr,
-            FirstNameEn = firstNameEn,
-            LastNameEn = lastNameEn,
             NationalId = nationalId,
             JobTitleId = jobTitleId,
             DepartmentId = departmentId,
@@ -121,8 +117,6 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
     public void Update(
         string firstNameAr,
         string lastNameAr,
-        string? firstNameEn,
-        string? lastNameEn,
         int jobTitleId,
         Guid departmentId,
         int contractTypeId,
@@ -144,8 +138,6 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
 
         FirstNameAr = firstNameAr;
         LastNameAr = lastNameAr;
-        FirstNameEn = firstNameEn;
-        LastNameEn = lastNameEn;
         JobTitleId = jobTitleId;
         DepartmentId = departmentId;
         ContractTypeId = contractTypeId;
@@ -235,8 +227,6 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
     public string EmployeeNumber { get; private set; } = null!;
     public string FirstNameAr { get; private set; } = null!;
     public string LastNameAr { get; private set; } = null!;
-    public string? FirstNameEn { get; private set; }
-    public string? LastNameEn { get; private set; }
     public string NationalId { get; private set; } = null!;
     public int JobTitleId { get; private set; }
     public Guid DepartmentId { get; private set; }

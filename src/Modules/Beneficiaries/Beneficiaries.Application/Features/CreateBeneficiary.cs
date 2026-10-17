@@ -15,11 +15,10 @@ internal sealed class CreateBeneficiaryValidator : AbstractValidator<CreateBenef
     public CreateBeneficiaryValidator()
     {
         RuleFor(c => c.FullNameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.FullNameEn).MaximumLength(150);
         RuleFor(c => c.NationalId).MaximumLength(30);
         RuleFor(c => c.Phone).MaximumLength(30);
         RuleFor(c => c.SocialStatusId).NotEmpty();
-        RuleFor(c => c.CaseTypeId).NotEmpty();
+        BeneficiaryClassification.CaseTypeRules(this, c => c.CaseTypeIds);
         RuleFor(c => c.Address).MaximumLength(300);
         RuleFor(c => c.Notes).MaximumLength(500);
     }
@@ -37,9 +36,10 @@ internal sealed class CreateBeneficiaryHandler(BeneficiariesDbContext db, TimePr
             return Result.Failure<Guid>(BeneficiaryErrors.SocialStatusNotFound);
         }
 
-        if (!await db.CaseTypes.AnyAsync(c => c.Id == command.CaseTypeId, ct))
+        Result classification = await BeneficiaryClassification.CheckAsync(db, command.CaseTypeIds, command.PriorityId, null, null, ct);
+        if (classification.IsFailure)
         {
-            return Result.Failure<Guid>(BeneficiaryErrors.CaseTypeNotFound);
+            return Result.Failure<Guid>(classification.Error);
         }
 
         DateOnly today = OrganizationCalendar.Today(timeProvider);
@@ -59,10 +59,11 @@ internal sealed class CreateBeneficiaryHandler(BeneficiariesDbContext db, TimePr
         string number = await DocumentNumbering.NextAsync(db, "ben_number_seq", "BEN", 4, ct);
 
         var beneficiary = Beneficiary.Create(
-            number, command.FullNameAr, command.FullNameEn, nationalId, command.DateOfBirth, command.Phone,
-            command.SocialStatusId, command.CaseTypeId, command.HouseholdSize, command.Address, command.Notes, today, today);
+            number, command.FullNameAr, nationalId, command.DateOfBirth, command.Phone,
+            command.SocialStatusId, command.PriorityId, command.HouseholdSize, command.Address, command.Notes, today, today);
 
         db.Beneficiaries.Add(beneficiary);
+        await BeneficiaryClassification.SetCaseTypesAsync(db, beneficiary.Id, command.CaseTypeIds, ct);
         await db.SaveChangesAsync(ct);
         return Result.Success(beneficiary.Id);
     }

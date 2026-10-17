@@ -35,7 +35,7 @@ export default async function fin14(f) {
     throw new Error('no free payroll slot in 2090-2099');
   };
   const fund = async (code, name, opening) => {
-    const id = (await api('POST', '/api/finance/funds', fm, { code: `${code}${f.tag}`.slice(0, 20), nameAr: `KPROOF-${name} ${f.tag}`, nameEn: null, notes: null })).id;
+    const id = (await api('POST', '/api/finance/funds', fm, { code: `${code}${f.tag}`.slice(0, 20), nameAr: `KPROOF-${name} ${f.tag}`, notes: null })).id;
     const account = await createAccount(fm, { nameAr: `KPROOF-خزينة ${name} ${f.tag}`, fundId: id, opening, date: '2026-01-01' });
     return { id, account, name: `KPROOF-${name} ${f.tag}` };
   };
@@ -45,7 +45,7 @@ export default async function fin14(f) {
 
   await s.proof(0, 'Setup: five tagged HR departments, tagged funds A/B (the prototype\'s General/Kitchen), C (reconciled today), D (short)', async () => {
     for (const [i, r] of SHEET.entries()) {
-      ctx.deps.push((await api('POST', '/api/departments', admin, { code: `F14${f.tag}${i}`.slice(0, 20), nameAr: `KPROOF-${r.dep} ${f.tag}`, nameEn: null })).id);
+      ctx.deps.push((await api('POST', '/api/departments', admin, { code: `F14${f.tag}${i}`.slice(0, 20), nameAr: `KPROOF-${r.dep} ${f.tag}` })).id);
     }
     ctx.A = await fund('F14A', 'رواتب عام', 100000);
     ctx.B = await fund('F14B', 'رواتب مطبخ', 100000);

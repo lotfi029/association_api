@@ -16,9 +16,11 @@ namespace Beneficiaries.Infrastructure;
 internal sealed class BeneficiariesDbContext(DbContextOptions<BeneficiariesDbContext> options) : DbContext(options)
 {
     public DbSet<Beneficiary> Beneficiaries => Set<Beneficiary>();
-    public DbSet<BeneficiaryNeed> BeneficiaryNeeds => Set<BeneficiaryNeed>();
     public DbSet<SocialStatus> SocialStatuses => Set<SocialStatus>();
     public DbSet<CaseType> CaseTypes => Set<CaseType>();
+    public DbSet<BeneficiaryPriority> BeneficiaryPriorities => Set<BeneficiaryPriority>();
+    public DbSet<BeneficiaryCaseType> BeneficiaryCaseTypes => Set<BeneficiaryCaseType>();
+    public DbSet<BeneficiaryAttachment> BeneficiaryAttachments => Set<BeneficiaryAttachment>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

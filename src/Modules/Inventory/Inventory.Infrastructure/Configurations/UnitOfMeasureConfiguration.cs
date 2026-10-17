@@ -13,7 +13,6 @@ internal sealed class UnitOfMeasureConfiguration : IEntityTypeConfiguration<Unit
         builder.ConfigureEntityConventions();
 
         builder.Property(u => u.NameAr).HasMaxLength(150).IsRequired().UseCollation("ar_eg_icu");
-        builder.Property(u => u.NameEn).HasMaxLength(150);
         builder.Property(u => u.Symbol).HasMaxLength(10);
 
         builder.Property<uint>("xmin").IsRowVersion();

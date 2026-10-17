@@ -21,33 +21,30 @@ internal sealed class Department : Entity, IAuditable
     {
     }
 
-    private Department(string code, string nameAr, string? nameEn)
+    private Department(string code, string nameAr)
     {
         Code = code;
         NameAr = nameAr;
-        NameEn = nameEn;
         // IsActive already defaults true from Entity's own constructor - nothing to set here.
     }
 
     public string Code { get; private set; } = null!;
     public string NameAr { get; private set; } = null!;
-    public string? NameEn { get; private set; }
     public Guid? ManagerId { get; private set; }
 
-    public static Department Create(string code, string nameAr, string? nameEn)
+    public static Department Create(string code, string nameAr)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
-        return new Department(code, nameAr, nameEn);
+        return new Department(code, nameAr);
     }
 
-    public void Update(string code, string nameAr, string? nameEn)
+    public void Update(string code, string nameAr)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
         ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
         Code = code;
         NameAr = nameAr;
-        NameEn = nameEn;
     }
 
     /// <summary>FR-SCP-001: this is what gives a Manager scope. The caller is responsible for

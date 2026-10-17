@@ -53,7 +53,7 @@ internal sealed class SupplierEndpoints : IEndpoint
             Guid id, UpdateSupplierRequest request, ICommandHandler<UpdateSupplierCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(new UpdateSupplierCommand(
-                id, request.NameAr, request.NameEn, request.SupplierType, request.Phone, request.Email,
+                id, request.NameAr, request.SupplierType, request.Phone, request.Email,
                 request.Address, request.ContactPerson, request.TaxNumber, request.Notes), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(SuppliersPermissions.Suppliers.Update);
@@ -104,7 +104,7 @@ internal sealed class SupplierEndpoints : IEndpoint
     }
 
     private sealed record UpdateSupplierRequest(
-        string NameAr, string? NameEn, string SupplierType, string? Phone, string? Email,
+        string NameAr, string SupplierType, string? Phone, string? Email,
         string? Address, string? ContactPerson, string? TaxNumber, string? Notes);
 
     private sealed record SetActiveRequest(bool IsActive);

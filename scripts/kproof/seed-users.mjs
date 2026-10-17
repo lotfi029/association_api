@@ -35,8 +35,6 @@ run(async () => {
         body: {
           firstNameAr: user.firstNameAr,
           lastNameAr: user.lastNameAr,
-          firstNameEn: user.firstNameEn,
-          lastNameEn: user.lastNameEn,
           nationalId: user.nationalId,
           jobTitleId: jobTitle.id,
           departmentId: department.id,

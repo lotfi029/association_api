@@ -13,6 +13,5 @@ internal sealed class ContractTypeConfiguration : IEntityTypeConfiguration<Contr
         builder.Property(c => c.Id).ValueGeneratedOnAdd();
 
         builder.Property(c => c.NameAr).HasMaxLength(150).IsRequired().UseCollation("ar_eg_icu");
-        builder.Property(c => c.NameEn).HasMaxLength(150);
     }
 }

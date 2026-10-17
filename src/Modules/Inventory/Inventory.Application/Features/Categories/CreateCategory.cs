@@ -11,11 +11,7 @@ namespace Inventory.Application.Features.Categories;
 
 internal sealed class CreateCategoryValidator : AbstractValidator<CreateCategoryCommand>
 {
-    public CreateCategoryValidator()
-    {
-        RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NameEn).MaximumLength(150);
-    }
+    public CreateCategoryValidator() => RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
 }
 
 /// <summary>Inventory.Categories.Create. FR-CAT-001: one level of nesting - a category whose
@@ -38,7 +34,7 @@ internal sealed class CreateCategoryHandler(InventoryDbContext db) : ICommandHan
             }
         }
 
-        var category = ProductCategory.Create(command.NameAr, command.NameEn, command.ParentCategoryId);
+        var category = ProductCategory.Create(command.NameAr, command.ParentCategoryId);
         db.ProductCategories.Add(category);
         await db.SaveChangesAsync(ct);
         return Result.Success(category.Id);

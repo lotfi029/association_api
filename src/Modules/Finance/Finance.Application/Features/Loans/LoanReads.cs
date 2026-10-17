@@ -176,7 +176,7 @@ internal sealed class GetLoanHandler(FinanceDbContext db, IFundContext fundConte
             ? await db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext).Where(t => t.Id == pid).Select(t => t.Number).FirstOrDefaultAsync(ct)
             : null;
         string? openingLine = r.Loan.IsOpeningBalance && r.Loan.OpeningAsOfDate is DateOnly asOf
-            ? $"محصّل قبل البدء — {openingCollected.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} حتى {asOf.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}"
+            ? $"محصّل قبل البدء — {openingCollected.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} حتى {asOf.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)}"
             : null;
         return Result.Success(new LoanDetail(
             r.Item, payoutNumber, r.Loan.CancelReason, r.Loan.Notes, schedule, payments, contacts,

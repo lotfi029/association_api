@@ -69,6 +69,9 @@ internal static class TransactionErrors
 
     public static readonly Error BeneficiaryNotFound = Error.NotFound("Finance.BeneficiaryNotFound", "The beneficiary was not found.");
 
+    /// <summary>BS-A4: an expense's payee beneficiary, and a borrower's linked beneficiary, must be active.</summary>
+    public static readonly Error BeneficiaryInactive = Error.Conflict("Finance.BeneficiaryInactive", "The beneficiary is inactive.");
+
     // ---------------- attachment (D-FIN-23) ----------------
     public static readonly Error AttachmentNotFound = Error.NotFound("Finance.AttachmentNotFound", "The transaction has no attachment.");
 
