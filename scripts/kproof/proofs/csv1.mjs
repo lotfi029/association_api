@@ -1,4 +1,4 @@
-// CSV-1: the CSV format (ISO dates, local time stamps, Arabic enums and booleans, the formula guard unchanged) and the
+// CSV-1 (BS-A6: dd/MM/yyyy dates): the CSV format (dd/MM/yyyy dates, local time stamps, Arabic enums and booleans, the formula guard unchanged) and the
 // sponsorship list's totals over the whole filter.
 //   (a) Finance: the register, the fund statement and the sponsorships report CSV - BOM, date cells ^\d{4}-\d{2}-\d{2},
 //       no Latin enum / boolean word, the register's stamps in Cairo local time (psql), a text cell starting with = still
@@ -32,8 +32,11 @@ const KITCHEN_WORDS = [
   'KitchenDelivery', 'PurchaseOrder', 'StockReceipt', 'MealBatch', 'MealDistribution',
 ];
 export const KITCHEN_LATIN = new RegExp(`\\b(${[...new Set([...KITCHEN_WORDS, ...FINANCE_WORDS])].join('|')})\\b`);
-const DATE = /^\d{4}-\d{2}-\d{2}/;
-const STAMP = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
+// BS-A6 (A8): CSV dates are dd/MM/yyyy and stamps dd/MM/yyyy HH:mm (were ISO under CSV-1).
+const DATE = /^\d{2}\/\d{2}\/\d{4}$/;
+const STAMP = /^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/;
+/** ISO yyyy-MM-dd → dd/MM/yyyy (the CSV display form). */
+export const dmy = (iso) => iso.split('-').reverse().join('/');
 const R1_SECTIONS = ['quantities', 'ingredients', 'cost', 'money', 'timeline', 'people', 'documents'];
 /** API-POLISH (R-1): the prompt's four literals, plus every other note the code writes into the order status history
  *  (ProductionOrder, PlanReleaseService, TopUpService, PurchaseOrderCancelledHandler). */
@@ -116,7 +119,7 @@ export default async function csv1(f) {
   const numberOf = (id) => sql1(`select "Number" from fin."FinancialTransactions" where "Id" = '${id}'`);
   log(`  fund ${fund}: cash «${formulaName}» opening 500, income ${numberOf(inc)} Approved, expense ${numberOf(exp)} Draft`);
 
-  await s.proof(1, '(a) Register CSV: BOM, ISO dates, Cairo-local stamps (psql), Arabic type/status/booleans, no Latin word, the = cell prefixed', async () => {
+  await s.proof(1, '(a) Register CSV: BOM, dd/MM/yyyy dates, Cairo-local dd/MM/yyyy HH:mm stamps (psql), Arabic type/status/booleans, no Latin word, the = cell prefixed', async () => {
     const { text, rows } = await csv(`${Rp}/register?fundId=${fund}&format=csv`, acc);
     log(`  register: ${rows.length - 1} rows; header ${rows[0].join(' | ')}`);
     noLatin(text, FINANCE_LATIN, 'register');
@@ -125,8 +128,8 @@ export default async function csv1(f) {
     const stampCols = rows[0].map((h, i) => (h === 'في' ? i : -1)).filter((i) => i >= 0);
     eq(stampCols.length, 5, 'five «في» stamp columns');
     for (const r of body) {
-      ok(DATE.test(r[3]), `date cell «${r[3]}» is ISO`);
-      for (const i of stampCols) if (r[i]) ok(STAMP.test(r[i]), `stamp cell «${r[i]}» is yyyy-MM-dd HH:mm`);
+      ok(DATE.test(r[3]), `date cell «${r[3]}» is dd/MM/yyyy`);
+      for (const i of stampCols) if (r[i]) ok(STAMP.test(r[i]), `stamp cell «${r[i]}» is dd/MM/yyyy HH:mm`);
       ok(['نعم', 'لا'].includes(r[8]) && ['نعم', 'لا'].includes(r[9]), `booleans «${r[8]}» «${r[9]}»`);
       ok(r[6].startsWith(`'=KPROOF-CSV1`), `the account cell «${r[6]}» starts with an apostrophe`);
     }
@@ -136,19 +139,19 @@ export default async function csv1(f) {
     log(`  expense row: ${expRow.join(' | ')}`);
     eq(`${incRow[1]} ${incRow[2]}`, 'إيراد معتمد', 'income type and status in Arabic');
     eq(`${expRow[1]} ${expRow[2]}`, 'مصروف مسودة', 'expense type and status in Arabic');
-    eq(incRow[3], dayOffset(-2), 'income date');
-    const local = sql1(`select to_char("CreatedAtUtc" at time zone 'Africa/Cairo', 'YYYY-MM-DD HH24:MI') || '|' ||
-      to_char("ApprovedAtUtc" at time zone 'Africa/Cairo', 'YYYY-MM-DD HH24:MI') from fin."FinancialTransactions" where "Id" = '${inc}'`);
+    eq(incRow[3], dmy(dayOffset(-2)), 'income date');
+    const local = sql1(`select to_char("CreatedAtUtc" at time zone 'Africa/Cairo', 'DD/MM/YYYY HH24:MI') || '|' ||
+      to_char("ApprovedAtUtc" at time zone 'Africa/Cairo', 'DD/MM/YYYY HH24:MI') from fin."FinancialTransactions" where "Id" = '${inc}'`);
     eq(`${incRow[stampCols[0]]}|${incRow[stampCols[2]]}`, local, 'created / approved stamps = psql Cairo local time');
   });
 
-  await s.proof(2, '(a) Fund statement CSV: BOM, ISO from/to, the = account name prefixed, the account type in Arabic, no Latin word', async () => {
+  await s.proof(2, '(a) Fund statement CSV: BOM, dd/MM/yyyy from/to, the = account name prefixed, the account type in Arabic, no Latin word', async () => {
     const from = dayOffset(-7);
     const { text, rows } = await csv(`${Rp}/fund-statement?fundId=${fund}&from=${from}&to=${today()}&format=csv`, acc);
     log(`  first row: ${rows[0].join(' | ')}`);
     noLatin(text, FINANCE_LATIN, 'fund statement');
-    ok(DATE.test(rows[0][3]) && DATE.test(rows[0][5]), `from/to cells «${rows[0][3]}» «${rows[0][5]}» are ISO`);
-    eq(`${rows[0][3]}..${rows[0][5]}`, `${from}..${today()}`, 'the period');
+    ok(DATE.test(rows[0][3]) && DATE.test(rows[0][5]), `from/to cells «${rows[0][3]}» «${rows[0][5]}» are dd/MM/yyyy`);
+    eq(`${rows[0][3]}..${rows[0][5]}`, `${dmy(from)}..${dmy(today())}`, 'the period');
     const account = rows.find((r) => r[1]?.includes('KPROOF-CSV1'));
     log(`  account row: ${account?.join(' | ')}`);
     ok(account && account[1].startsWith(`'=KPROOF-CSV1`), 'the formula-looking account name starts with an apostrophe');
@@ -184,10 +187,10 @@ export default async function csv1(f) {
     const timeline = texts.timeline;
     eq(timeline[0][0], 'الوقت', 'timeline time header (local, no «(UTC)»)');
     const events = timeline.slice(1).filter((r) => r.length > 1);
-    ok(events.length >= 4 && events.every((r) => STAMP.test(r[0])), `${events.length} events, every time yyyy-MM-dd HH:mm`);
+    ok(events.length >= 4 && events.every((r) => STAMP.test(r[0])), `${events.length} events, every time dd/MM/yyyy HH:mm`);
     ok(events.some((r) => r[1] === 'تغيير الحالة') && events.some((r) => r[1] === 'طلب مواد' && r[4] === 'أولي'), 'timeline kinds and the request purpose in Arabic');
     ok(events.some((r) => r[1] === 'تغيير الحالة' && r[4] === 'تم الإنتاج'), 'a status change to «تم الإنتاج»');
-    const first = sql1(`select to_char("AtUtc" at time zone 'Africa/Cairo', 'YYYY-MM-DD HH24:MI') from kit."ProductionOrderStatusHistory" where "OrderId" = '${o}' order by "AtUtc", "Id" limit 1`);
+    const first = sql1(`select to_char("AtUtc" at time zone 'Africa/Cairo', 'DD/MM/YYYY HH24:MI') from kit."ProductionOrderStatusHistory" where "OrderId" = '${o}' order by "AtUtc", "Id" limit 1`);
     ok(events.some((r) => r[1] === 'تغيير الحالة' && r[0] === first), `the order's first status event at ${first} (psql, Cairo local time)`);
     const docs = texts.documents.slice(1).filter((r) => r.length > 1);
     ok(docs.some((r) => r[0] === 'طلب مواد (أولي)') && docs.some((r) => r[0] === 'استلام من المخزن' && r[2] === 'مستلم'), `documents in Arabic: ${docs.map((r) => `${r[0]}/${r[2]}`).join(', ')}`);

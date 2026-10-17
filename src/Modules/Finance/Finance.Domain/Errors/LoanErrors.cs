@@ -71,9 +71,10 @@ internal static class LoanErrors
         };
 
     /// <summary>R2-FIX-2 (F-2): a collection of an opening loan dated before the loan was entered (its
-    /// <c>OpeningAsOfDate</c>, the argument) - the collected-so-far already covers that period.</summary>
+    /// <c>OpeningAsOfDate</c>, the argument) - the collected-so-far already covers that period. BS-A6 (R11): a fixed
+    /// <c>{0}</c> template with a resx entry - the detail shows the date as dd/MM/yyyy, the <c>args</c> member keeps it ISO.</summary>
     public static Error CollectionBeforeOpening(DateOnly asOf) =>
-        Error.BadRequest("Loan.CollectionBeforeOpening", $"The collection date is before the opening loan's entry date ({asOf:yyyy-MM-dd}).") with
+        Error.BadRequest("Loan.CollectionBeforeOpening", "The collection date is before the opening loan's entry date ({0}).") with
         {
             Args = [asOf.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)],
         };

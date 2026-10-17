@@ -15078,3 +15078,95 @@ bs: 32/32 on both
    the plan.
 5. **`SponsorshipTotals.Credit` and `SponsorshipPaymentItem.Credit` are kept** (fields are appended only; decision 6:
    history). The web stops showing them.
+
+## BS-A6 — dates in server text: dd/MM/yyyy (cloud, ben-sponsor-changes)
+
+The owner's change 9 (A8), with review R11: text the server writes shows dates as `dd/MM/yyyy` (instants
+`dd/MM/yyyy HH:mm`, Cairo local time). JSON keeps ISO everywhere. No migration, and no contract change.
+
+### Files
+- `BuildingBlocks.Web/Csv/CsvFormat.cs`:
+  - a `DateOnly` cell → `dd/MM/yyyy`;
+  - an instant → `dd/MM/yyyy HH:mm` through `OrganizationCalendar`;
+  - a new `CsvFormat.Date(DateOnly)` is the one display format, used by the next three files.
+- `BuildingBlocks.Web/Results/ResultHttpExtensions.cs`: `Localize` formats an argument that parses exactly as
+  `yyyy-MM-dd` as `dd/MM/yyyy` in `detail`. The `args` member is unchanged (ISO, machine data - KXF-6).
+- `Finance.Domain/Errors/LoanErrors.cs`:
+  - `Loan.CollectionBeforeOpening` is now a fixed `{0}` template, so `detail` is built from the resx entry and its args.
+  - Its resx entries (ar/en, `{0}`) already existed from R2-FIX-2; only the date argument's display changes.
+  - It is the only error in `src/**` whose `Args` hold a date (grep).
+- `Finance.Application/Features/Loans/LoanReads.cs`: the opening-loan line «محصّل قبل البدء — … حتى dd/MM/yyyy».
+- `Finance.Infrastructure/Endpoints/PositionEndpoints.cs`: the CSV total line «الإجمالي في dd/MM/yyyy».
+- `Hr.Domain/Errors/LeaveErrors.cs`: the `Leave.RangeInvalid` description (a parameterized code, no resx entry) uses
+  `dd/MM/yyyy`, invariant culture.
+- **Unchanged:**
+  - export file names stay `yyyyMMdd`;
+  - seeding markers, stored settings and every JSON field stay ISO.
+- **kproof:**
+  - `csv1`: its `DATE`/`STAMP` patterns, the `dmy()` helper and the psql `to_char` now use `DD/MM/YYYY HH24:MI`;
+  - `fin15`: proofs 1 and 19 expect `dd/MM/yyyy` and log the detail;
+  - `bs`: new proof A6.1.
+
+### Proofs (dev, `run.mjs bs csv1 fin15 fin14 fin13 fin11 fin8 rv6`: all pass)
+**A6.1: all 16 text/csv endpoints (PROGRESS BS-A0 §6), as Admin.** Each returned `200 text/csv; charset=utf-8`.
+```
+/api/kitchen/reports/production/{id}/csv?section=timeline - ISO 0, dd/MM/yyyy 5 (17/10/2026 17/10/2026; stamp 17/10/2026 13:31)
+/api/kitchen-reports/extras            - ISO 0, dd/MM/yyyy 0 ()
+/api/finance/assets                    - ISO 0, dd/MM/yyyy 80 (01/06/2024 15/10/2025)
+/api/finance/entries                   - ISO 0, dd/MM/yyyy 200 (17/10/2026 17/10/2026)
+/api/finance/loans                     - ISO 0, dd/MM/yyyy 1276 (17/10/2026 17/10/2026)
+/api/finance/reports/fund-statement    - ISO 0, dd/MM/yyyy 2 (17/09/2026 17/10/2026)
+/api/finance/reports/account-statement - ISO 0, dd/MM/yyyy 7 (17/09/2026 17/10/2026)
+/api/finance/reports/balances          - ISO 0, dd/MM/yyyy 1 (17/10/2026)
+/api/finance/reports/cash-movement     - ISO 0, dd/MM/yyyy 2 (17/09/2026 17/10/2026)
+/api/finance/reports/bank-movement     - ISO 0, dd/MM/yyyy 2 (17/09/2026 17/10/2026)
+/api/finance/reports/income-expense    - ISO 0, dd/MM/yyyy 2 (17/09/2026 17/10/2026)
+/api/finance/reports/kitchen           - ISO 0, dd/MM/yyyy 2 (17/09/2026 17/10/2026)
+/api/finance/reports/sponsorships      - ISO 0, dd/MM/yyyy 0 ()
+/api/finance/reports/overdue-aging     - ISO 0, dd/MM/yyyy 357 (29/02/2024 29/02/2024)
+/api/finance/reports/register          - ISO 0, dd/MM/yyyy 194 (17/10/2026 17/10/2026; stamp 17/10/2026 13:09)
+/api/finance/reports/position          - ISO 0, dd/MM/yyyy 1 (17/10/2026)
+R1 sections quantities/ingredients/cost/money/people/documents - 200, ISO 0 each
+JSON sponsorship startDate 2026-10-17, installments[0].dueDate 2026-10-17
+```
+- That is 14 endpoints with dates, and 2 with none (extras and sponsorships, which have no date column).
+- The R1 route takes `?section=`. The timeline section carries the dated rows; the other six sections are checked for
+  "no ISO" as well.
+
+**Error detail vs. args:**
+```
+fin15 19: detail «تاريخ التحصيل قبل تاريخ إدخال القرض القائم (17/10/2026).», args ["2026-10-17"]
+```
+
+**csv1 4:** the timeline's first status event matches psql
+`to_char("AtUtc" at time zone 'Africa/Cairo', 'DD/MM/YYYY HH24:MI')`.
+
+**The R1 captures (`kx-r1-capture.mjs`):** I captured before the change (A5 build) and after it (A6 build), on the same
+328 produced orders, 2624 files.
+```
+compare: 328 different (the *.timeline.csv files), 2296 byte-identical
+2624 files identical once dd/MM/yyyy is read back as ISO; 328 files changed at all; other differences: 0
+```
+- So the only change in R1 is the date format of the timeline time.
+- The normalising compare is `<scratchpad>/r1norm.mjs`; the captures are dev only.
+
+### Full suite (A6 build)
+```
+dev   (ams_modular,          CLOUD, 1815 s): | **total** | **433** | **433** | **0** |
+fresh (ams_modular_bs_fresh, CLOUD, 1784 s): | **total** | **433** | **433** | **0** |
+```
+- The suite has 433 proofs, one more than A5's 432: the new `bs` A6.1.
+
+### Checks
+- `dotnet build -warnaserror`: success.
+- `format-check.sh`: exit 0; the NameEn guard reports ok.
+- `check-resx`: all six modules have 0 missing. Finance now exempts only `Loan.Overpaid`.
+- `check-readiness-lock`: pass.
+
+### Deviations
+1. **No new resx entry.** `Loan.CollectionBeforeOpening`'s ar/en entries with `{0}` were already in both files
+   (R2-FIX-2), and `ToProblem` already used them, with the date argument shown as ISO. The description was an interpolated
+   `$"..."` string, which `check-resx` treated as parameterized and exempted. It is now the fixed English template, so the
+   code is checked like any other: Finance's exemptions drop from 2 to 1 (`Loan.Overpaid`).
+2. **The A6.1 R1 call names a section** (`?section=timeline`). Without one, the route answers 400; the plan's route list
+   didn't show the parameter.

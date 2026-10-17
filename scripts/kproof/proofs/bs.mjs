@@ -23,6 +23,8 @@
 //        installments, an empty fund → zeros; a closed-ended sponsorship as before. With AMS_BS_FAST_JOB=1 (the API booted
 //        with Finance__SponsorshipScheduleJobTickSeconds=1 and ...IntervalMinutes=0): the job twice adds 0, a week shifted
 //        back adds 1, and 20 shifts raced against payment approvals give zero 40P01.
+//   A6   Dates in server text: every one of the 16 text/csv endpoints has no ISO date (yyyy-MM-dd) and shows its dates as
+//        dd/MM/yyyy (stamps dd/MM/yyyy HH:mm); JSON keeps ISO.
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -744,6 +746,59 @@ export default async function bs(f) {
     eq(rowCount(id), rows0 + 21, 'every shifted week added');
     eq(apiLogCount('40P01') - deadlocks, 0, 'zero 40P01');
     consistent('A5.9');
+  });
+
+  // ---------------- A6 ----------------
+  await s.proof('A6.1', 'R11: all 16 text/csv endpoints - no ISO yyyy-MM-dd anywhere in the body; the 14 with a date show dd/MM/yyyy (stamps dd/MM/yyyy HH:mm), the 2 without show none; a JSON read keeps ISO', async () => {
+    const from = addDays(today(), -30);
+    const to = today();
+    const order = sql1(`select "Id" from kit."ProductionOrders" where "Status" = 4 order by "CreatedAtUtc" desc limit 1`)
+      || sql1(`select "Id" from kit."ProductionOrders" order by "CreatedAtUtc" desc limit 1`);
+    const F = '/api/finance';
+    const routes = [
+      [`/api/kitchen/reports/production/${order}/csv?section=timeline`, true],
+      ['/api/kitchen-reports/extras?format=csv', false],
+      [`${F}/assets?format=csv`, true],
+      [`${F}/entries?format=csv`, true],
+      [`${F}/loans?format=csv`, true],
+      [`${F}/reports/fund-statement?fundId=${GEN}&from=${from}&to=${to}&format=csv`, true],
+      [`${F}/reports/account-statement?accountId=${cash}&from=${from}&to=${to}&format=csv`, true],
+      [`${F}/reports/balances?format=csv`, true],
+      [`${F}/reports/cash-movement?from=${from}&to=${to}&format=csv`, true],
+      [`${F}/reports/bank-movement?from=${from}&to=${to}&format=csv`, true],
+      [`${F}/reports/income-expense?from=${from}&to=${to}&format=csv`, true],
+      [`${F}/reports/kitchen?from=${from}&to=${to}&format=csv`, true],
+      [`${F}/reports/sponsorships?format=csv`, false],
+      [`${F}/reports/overdue-aging?format=csv`, true],
+      [`${F}/reports/register?from=${from}&to=${to}&format=csv`, true],
+      [`${F}/reports/position?format=csv`, true],
+    ];
+    const ISO = /\b\d{4}-\d{2}-\d{2}\b/g;
+    const DMY = /\b\d{2}\/\d{2}\/\d{4}\b/g;
+    for (const [path, hasDates] of routes) {
+      const res = await fetch(`${API_URL}${path}`, { headers: { Authorization: `Bearer ${admin}` } });
+      const text = (await res.text()).replace(/^﻿/, '');
+      const iso = text.match(ISO) ?? [];
+      const dmy = text.match(DMY) ?? [];
+      const sample = dmy.slice(0, 2).join(' ');
+      const stamp = (text.match(/\b\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}\b/) ?? [''])[0];
+      log(`bs A6.1: ${res.status} ${res.headers.get('content-type')} ${path.split('?')[0]} - ISO ${iso.length}, dd/MM/yyyy ${dmy.length} (${sample}${stamp ? `; stamp ${stamp}` : ''})`);
+      eq(res.status, 200, `${path} 200`);
+      ok((res.headers.get('content-type') ?? '').startsWith('text/csv'), `${path} text/csv`);
+      eq(iso.length, 0, `${path}: no ISO date`);
+      if (hasDates) ok(dmy.length > 0, `${path}: dd/MM/yyyy dates`);
+      else eq(dmy.length, 0, `${path}: no date cell`);
+    }
+    for (const section of ['quantities', 'ingredients', 'cost', 'money', 'people', 'documents']) {
+      const res = await fetch(`${API_URL}/api/kitchen/reports/production/${order}/csv?section=${section}`, { headers: { Authorization: `Bearer ${admin}` } });
+      const iso = (await res.text()).match(ISO) ?? [];
+      log(`bs A6.1: R1 section ${section} ${res.status} - ISO ${iso.length}`);
+      eq(res.status, 200, `R1 ${section} 200`);
+      eq(iso.length, 0, `R1 ${section}: no ISO date`);
+    }
+    const json = await sdetail(await sponsorship({ amount: 10 }));
+    log(`bs A6.1: JSON sponsorship startDate ${json.startDate}, installments[0].dueDate ${json.installments[0].dueDate}`);
+    ok(/^\d{4}-\d{2}-\d{2}$/.test(json.startDate), 'JSON stays ISO');
   });
 
   return s.results;
