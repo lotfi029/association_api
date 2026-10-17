@@ -41,7 +41,7 @@ internal sealed class BeneficiaryConfiguration : IEntityTypeConfiguration<Benefi
         builder.HasIndex(b => b.NationalId, "IX_Beneficiaries_NationalId_Search");
 
         builder.HasOne<SocialStatus>().WithMany().HasForeignKey(b => b.SocialStatusId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<CaseType>().WithMany().HasForeignKey(b => b.CaseTypeId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<BeneficiaryPriority>().WithMany().HasForeignKey(b => b.PriorityId).OnDelete(DeleteBehavior.Restrict);
 
         builder.Property<uint>("xmin").IsRowVersion();
     }

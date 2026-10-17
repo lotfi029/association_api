@@ -26,3 +26,17 @@ public sealed record UpdateCaseTypeCommand(Guid Id, string NameAr, bool IsActive
 public sealed record SocialStatusLookupItem(Guid Id, string NameAr, bool IsActive);
 
 public sealed record CaseTypeLookupItem(Guid Id, string NameAr, bool IsActive);
+
+/// <summary>BS-A2 (change #7): the admin-managed priority list (<c>Settings.View</c>/<c>Settings.Update</c>, like case types).
+/// <see cref="PrioritySummary.Rank"/> is unique (1 = most urgent); <see cref="PrioritySummary.ColorToken"/> is a design-token
+/// name. Deactivate through <c>IsActive</c> on update, never delete.</summary>
+public sealed record PrioritySummary(Guid Id, string NameAr, int Rank, string ColorToken, bool IsActive);
+
+public sealed record GetPrioritiesQuery(bool IncludeInactive) : IQuery<IReadOnlyList<PrioritySummary>>;
+
+public sealed record CreatePriorityCommand(string NameAr, int Rank, string ColorToken) : ICommand<Guid>;
+
+public sealed record UpdatePriorityCommand(Guid Id, string NameAr, int Rank, string ColorToken, bool IsActive) : ICommand;
+
+/// <summary>BS-A2: the role-safe picker echo of <see cref="PrioritySummary"/> (<c>Inventory.Beneficiaries.View</c>).</summary>
+public sealed record PriorityLookupItem(Guid Id, string NameAr, int Rank, string ColorToken, bool IsActive);

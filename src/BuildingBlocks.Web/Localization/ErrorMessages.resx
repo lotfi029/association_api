@@ -1579,4 +1579,19 @@
   <data name="KitchenRequest.NotFound" xml:space="preserve">
     <value>لم يتم العثور على طلب مواد المطبخ.</value>
   </data>
+  <data name="Priority.NotFound" xml:space="preserve">
+    <value>الأولوية غير موجودة.</value>
+  </data>
+  <data name="Priority.RankTaken" xml:space="preserve">
+    <value>يوجد أولوية أخرى بنفس الترتيب.</value>
+  </data>
+  <data name="Priority.Inactive" xml:space="preserve">
+    <value>هذه الأولوية غير مفعّلة.</value>
+  </data>
+  <data name="Beneficiary.PriorityNotFound" xml:space="preserve">
+    <value>الأولوية غير موجودة.</value>
+  </data>
+  <data name="CaseType.Inactive" xml:space="preserve">
+    <value>نوع الحالة غير مفعّل.</value>
+  </data>
 </root>

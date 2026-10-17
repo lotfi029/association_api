@@ -14484,3 +14484,133 @@ the CSV export.
    `bs_snap` on dev. It is literally 0 on the fresh database.
 2. **`LabelEn` is not a column.** The owner chose to remove it as an R8 code removal, so the column inventory stays 18
    (decision #5's "19" applied only if it were a column).
+
+## BS-A2 — priority and many case types (cloud, ben-sponsor-changes)
+
+### What changed
+- **Priority (change #7, default A1):**
+  - new `ben.BeneficiaryPriorities`: Id; NameAr `varchar(150)` `ar_eg_icu`; Rank `int` unique (`UX_BeneficiaryPriorities_Rank`);
+    ColorToken `varchar(32)`, a design-token name; IsActive; CreatedAtUtc / UpdatedAtUtc; xmin; `IAuditable`. **No English
+    column.**
+  - The migration seeds «عالية 1 danger / متوسطة 2 warning / منخفضة 3 success» with fixed ids
+    `01a14800-0000-7000-8000-00000000000{1,2,3}`.
+  - Admin CRUD: `GET/POST /api/beneficiary-priorities`, `PUT /api/beneficiary-priorities/{id}`, gated on `Settings.View`/`Update`
+    like case types. Deactivating is `isActive: false`; there is no delete (BR-007).
+  - Picker: `GET /api/beneficiaries/lookups/priorities` (`Inventory.Beneficiaries.View`).
+  - A rank already in use → 409 `Priority.RankTaken`.
+- **Beneficiary:** `PriorityId` (nullable FK Restrict) is added as **NULL for every existing row**; nothing is guessed.
+- **Case types (change #8):**
+  - new link table `ben.BeneficiaryCaseTypes` (PK `BeneficiaryId, CaseTypeId`; both FKs Restrict; index on `CaseTypeId`;
+    `IAuditable`), replacing `Beneficiaries.CaseTypeId`.
+  - **One rule set, `BeneficiaryClassification`:**
+    - 1..10 distinct case types (validator, Arabic messages);
+    - every id exists (400 `Beneficiary.CaseTypeNotFound`);
+    - a case type the beneficiary does not already hold must be active (409 `CaseType.Inactive`), while one it holds may stay
+      after being deactivated;
+    - same for the priority (400 `Beneficiary.PriorityNotFound`, 409 `Priority.Inactive`, an unchanged inactive priority
+      stays).
+    - The link rows are replaced as a set.
+- **Reads (`BeneficiaryReadModel`):** the page rows (priority via a left join) are read, then the page's case types in ONE
+  query. Ordering is done on the raw join before the projection (see Deviations).
+- **List:**
+  - `caseTypeId` (any match among the beneficiary's case types) and `priorityId` filters;
+  - `sort=priorityRank` (rank ascending, no priority last, then number); any other `sort` → 400.
+- **`IBeneficiaryDirectory`:**
+  - `BeneficiaryRef.CaseTypeId` → `CaseTypeIds` (no consumer read it);
+  - `GetIdsByCaseTypeAsync` is any-match on the link table (decision #1).
+- **New error codes** (both resx files): `Priority.NotFound`, `Priority.RankTaken`, `Priority.Inactive`,
+  `Beneficiary.PriorityNotFound`, `CaseType.Inactive`.
+- **kproof:** the fixture, rv3 and fin5 send `caseTypeIds: [..]`.
+
+### Contract diff for the web (R6 - `caseTypeId` REMOVED, the release is coupled)
+| Endpoint / DTO | Before | After |
+|---|---|---|
+| `GET /api/beneficiaries`, `GET /api/beneficiaries/{id}` (`BeneficiarySummary`) | `…, socialStatusId, caseTypeId, householdSize, address, notes, isActive, registeredOn` | `…, socialStatusId, householdSize, address, notes, isActive, registeredOn, caseTypes: [{id, nameAr}], priority: {id, nameAr, rank, colorToken} \| null` |
+| `POST /api/beneficiaries` (`CreateBeneficiaryCommand`) | `caseTypeId: guid` | `caseTypeIds: guid[]` (1..10, distinct), `priorityId: guid \| null` |
+| `PUT /api/beneficiaries/{id}` | `caseTypeId: guid` | `caseTypeIds: guid[]`, `priorityId: guid \| null` |
+| `GET /api/beneficiaries` query | `includeInactive, searchText, page, pageSize` | + `caseTypeId`, `priorityId`, `sort=priorityRank` |
+| new | — | `GET/POST /api/beneficiary-priorities`, `PUT /api/beneficiary-priorities/{id}` (`{nameAr, rank, colorToken, isActive}`), `GET /api/beneficiaries/lookups/priorities` |
+| `caseTypeNameAr` | not an API field (the web derived it) | the web reads `caseTypes[].nameAr` |
+
+The Kitchen and Finance beneficiary lookups (`BeneficiaryLookupItem`, `FinanceBeneficiaryLookupItem`) never carried a case
+type and are unchanged.
+
+### Migration `20261017000000_BSPriorityAndCaseTypes` (Beneficiaries), hand-ordered
+- **Up:**
+  1. create `BeneficiaryCaseTypes`;
+  2. `INSERT … SELECT "Id","CaseTypeId" FROM ben."Beneficiaries"`;
+  3. only then drop the FK, the index and the column `CaseTypeId`;
+  4. create and seed `BeneficiaryPriorities`;
+  5. add `PriorityId` (NULL), its index and FK.
+- **Down:**
+  1. drop `PriorityId` and the priorities;
+  2. re-add `CaseTypeId` nullable and fill it with each beneficiary's lowest case-type id;
+  3. `SET NOT NULL`, index, FK;
+  4. drop the link table.
+
+### Proofs
+**On a copy of dev** (`ams_modular_bs_copy`, restored from a dump of dev, then dropped):
+- `bs_snap.ben_casetype_pre_a2` captured 16 rows; after the A2 migration:
+
+  ```
+  16 16 0 0 0 1:عالية,2:متوسطة,3:منخفضة
+  ```
+
+  That is: pre rows / link rows / pre EXCEPT links / links EXCEPT pre / beneficiaries with a priority / the seeded priorities.
+- **Down** on the same copy (`migrations script BSPriorityAndCaseTypes RemoveEnglishNames`):
+
+  ```
+  0 0 0
+  ```
+
+  That is: pre EXCEPT restored `CaseTypeId` / restored EXCEPT pre / the two new tables left. Every case type came back
+  exactly.
+
+**On dev:**
+- Before the migration: `bs_snap.ben_casetype_pre_a2` = 18 rows, and a `pg_dump -Fc` → `scratchpad/ams_modular_pre_a2.dump`.
+- `node scripts/kproof/proofs/run.mjs bs`: **11/11**.
+
+```
+bs ben: Beneficiaries {"snap":4,"present":4,"onlyInBen":0,"onlyInSnap":0,"cols":14}
+bs ben: CaseTypes {"snap":1,"present":1,"onlyInBen":0,"onlyInSnap":0,"cols":5}
+bs ben: SocialStatuses {"snap":1,"present":1,"onlyInBen":0,"onlyInSnap":0,"cols":5}
+bs A2.0: seeded priorities 1:عالية,2:متوسطة,3:منخفضة
+bs A2.0: pre-A2 rows / their links / pre EXCEPT join / join EXCEPT pre / with a priority = 18 18 0 0 0
+bs A2.1: caseTypes [{"id":"01a14747-6acb-…","nameAr":"KPROOF-BS نوع أ MVBNY6UW"},{"id":"01a14747-6ae1-…","nameAr":"KPROOF-BS نوع ب MVBNY6UW"}], priority {"id":"01a14800-0000-7000-8000-000000000001","nameAr":"عالية","rank":1,"colorToken":"danger"}, keys id,beneficiaryNumber,fullNameAr,nationalId,dateOfBirth,phone,socialStatusId,householdSize,address,notes,isActive,registeredOn,caseTypes,priority
+bs A2.1: filter 01a14747-6acb-… -> 1 row(s)
+bs A2.1: filter 01a14747-6ae1-… -> 1 row(s)
+bs A2.2: BEN_0030:1 BEN_0029:3 BEN_0028:-
+  POST /api/beneficiary-priorities -> 409 Priority.RankTaken «يوجد أولوية أخرى بنفس الترتيب.»
+  POST /api/beneficiaries -> 409 CaseType.Inactive «نوع الحالة غير مفعّل.»
+  POST /api/beneficiaries -> 409 Priority.Inactive «هذه الأولوية غير مفعّلة.»
+  PUT /api/beneficiaries/… -> 409 CaseType.Inactive «نوع الحالة غير مفعّل.»   (adding an inactive one to a set)
+  POST /api/beneficiaries -> 400 (no case type) / 400 (repeated) / 400 (11 case types)
+bs A2.3: kept inactive case type and priority on unchanged edits; links of …: 2
+```
+
+- The beneficiary snapshot compare passes on the kept columns: `Beneficiaries` 15 → 14, because `CaseTypeId` is gone. Its
+  values are covered by A2.0's link compare.
+
+### Checks
+- `dotnet build -warnaserror`: success.
+- `format-check.sh`: exit 0, NameEn guard ok.
+- `check-resx`: Beneficiaries 12 codes, 0 missing (all six modules 0 missing).
+- `check-readiness-lock`: pass.
+
+### Full suite (A2 build)
+```
+dev   (ams_modular,          CLOUD, 411 proofs): 410 passed, 1 failed - rv3 11
+fresh (ams_modular_bs_fresh, CLOUD, 411 proofs): 410 passed, 1 failed - rv3 11
+rv3 11: ERROR: column "CaseTypeId" does not exist  (select "CaseTypeId" from ben."Beneficiaries" …, rv3.mjs:170)
+```
+- `rv3.mjs:170` read the case type from the dropped column. It now reads `ben."BeneficiaryCaseTypes"`, the same fix as the
+  `caseTypeIds` request bodies A2 already changed. The proof has no other dependency on the column.
+- Re-run on dev after the fix: `rv3 9/9`, including `PASS rv3 11` (`search "%": 0 rows (all 38, literal matches 0)`).
+- Every other runner was green on both databases.
+
+### Deviations
+1. **Found and fixed during the proof:** the first list implementation ordered an `IQueryable<Row>` (a record) after the
+   projection, which gave 500 `could not be translated`. This is the same EF trap CLAUDE.md records for H17/N9. The ordering
+   now runs on the raw `{ b, p }` join before the `Select`, and both list calls in A2.1/A2.2 then pass.
+2. **IDE0031 is suppressed around the EF projection** (`p != null ? p.NameAr : null`), because the `?.` it suggests is not
+   allowed in an expression tree.

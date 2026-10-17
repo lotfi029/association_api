@@ -21,10 +21,11 @@ internal sealed class BeneficiaryEndpoints : IEndpoint
 
         beneficiaries.MapGet("/", async (
             IQueryHandler<GetBeneficiariesQuery, IReadOnlyList<BeneficiarySummary>> handler, HttpContext http, CancellationToken ct,
-            bool includeInactive = false, string? searchText = null, int? page = null, int? pageSize = null) =>
+            bool includeInactive = false, string? searchText = null, int? page = null, int? pageSize = null,
+            Guid? caseTypeId = null, Guid? priorityId = null, string? sort = null) =>
         {
-            Result<IReadOnlyList<BeneficiarySummary>> result =
-                await handler.HandleAsync(new GetBeneficiariesQuery(includeInactive, searchText, page, pageSize), ct);
+            Result<IReadOnlyList<BeneficiarySummary>> result = await handler.HandleAsync(
+                new GetBeneficiariesQuery(includeInactive, searchText, page, pageSize, caseTypeId, priorityId, sort), ct);
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
 
@@ -47,7 +48,7 @@ internal sealed class BeneficiaryEndpoints : IEndpoint
         {
             Result result = await handler.HandleAsync(new UpdateBeneficiaryCommand(
                 id, request.FullNameAr, request.NationalId, request.DateOfBirth, request.Phone,
-                request.SocialStatusId, request.CaseTypeId, request.HouseholdSize, request.Address, request.Notes), ct);
+                request.SocialStatusId, request.HouseholdSize, request.Address, request.Notes, request.CaseTypeIds ?? [], request.PriorityId), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
 
@@ -61,7 +62,7 @@ internal sealed class BeneficiaryEndpoints : IEndpoint
 
     private sealed record UpdateBeneficiaryRequest(
         string FullNameAr, string? NationalId, DateOnly? DateOfBirth, string? Phone,
-        Guid SocialStatusId, Guid CaseTypeId, int? HouseholdSize, string? Address, string? Notes);
+        Guid SocialStatusId, int? HouseholdSize, string? Address, string? Notes, IReadOnlyList<Guid>? CaseTypeIds, Guid? PriorityId);
 
     private sealed record SetActiveRequest(bool IsActive);
 }

@@ -13,6 +13,11 @@ internal static class BeneficiaryErrors
 
     public static readonly Error CaseTypeNotFound = Error.BadRequest("Beneficiary.CaseTypeNotFound", "Case type was not found.");
 
+    // BS-A2: a case type or a priority newly given to a beneficiary must be active (one it already has may stay).
+    public static readonly Error CaseTypeInactive = Error.Conflict("CaseType.Inactive", "This case type is inactive.");
+    public static readonly Error PriorityNotFound = Error.BadRequest("Beneficiary.PriorityNotFound", "Priority was not found.");
+    public static readonly Error PriorityInactive = Error.Conflict("Priority.Inactive", "This priority is inactive.");
+
     // Beneficiary.Inactive - genuinely unused throughout this codebase, confirmed by grep before
     // the move (Distribution.BeneficiaryInactive, a distribution-owned code, is what Inventory's
     // own ConfirmDistribution actually raises). Moved unchanged - not this move's job to delete

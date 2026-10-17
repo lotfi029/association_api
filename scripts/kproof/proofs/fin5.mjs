@@ -71,7 +71,7 @@ export default async function fin5(f) {
 
   await s.proof(2, 'A vendor as sponsor 409 Sponsorship.SponsorNotDonor; an inactive beneficiary 409 at create and at activate', async () => {
     await expectError('POST', '/api/finance/sponsorships', acc, body({ sponsor: f.ids.vendor }), 409, 'Sponsorship.SponsorNotDonor');
-    const b = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-مستفيد كفالة ${f.tag}`, socialStatusId: sql1('select "Id" from ben."SocialStatuses" where "IsActive" limit 1'), caseTypeId: sql1('select "Id" from ben."CaseTypes" where "IsActive" limit 1') })).id;
+    const b = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-مستفيد كفالة ${f.tag}`, socialStatusId: sql1('select "Id" from ben."SocialStatuses" where "IsActive" limit 1'), caseTypeIds: [sql1('select "Id" from ben."CaseTypes" where "IsActive" limit 1')] })).id;
     const draft = await create(acc, { beneficiary: b, start: today(), end: dayOffset(60) });
     await api('PUT', `/api/beneficiaries/${b}/active`, admin, { isActive: false }, [204]);
     await expectError('POST', '/api/finance/sponsorships', acc, body({ beneficiary: b }), 409, 'Sponsorship.BeneficiaryInactive');

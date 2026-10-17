@@ -1567,4 +1567,19 @@
   <data name="KitchenRequest.NotFound" xml:space="preserve">
     <value>Kitchen material request was not found.</value>
   </data>
+  <data name="Priority.NotFound" xml:space="preserve">
+    <value>Priority was not found.</value>
+  </data>
+  <data name="Priority.RankTaken" xml:space="preserve">
+    <value>Another priority already has this rank.</value>
+  </data>
+  <data name="Priority.Inactive" xml:space="preserve">
+    <value>This priority is inactive.</value>
+  </data>
+  <data name="Beneficiary.PriorityNotFound" xml:space="preserve">
+    <value>Priority was not found.</value>
+  </data>
+  <data name="CaseType.Inactive" xml:space="preserve">
+    <value>This case type is inactive.</value>
+  </data>
 </root>

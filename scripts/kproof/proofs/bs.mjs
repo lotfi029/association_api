@@ -7,7 +7,11 @@
 //        removed permission, the dropped table / columns / setting are gone, the reads no longer carry the fields.
 //   A1b  English names removed: no *NameEn column in any schema (bs_snap aside - it is the pre-BS copy), and no English
 //        field in the reads (catalog labelEn, employee list fullNameEn, every lookup's nameEn).
+//   A2   Priority and many case types: the migration kept every beneficiary's case type (join EXCEPT the pre-A2 copy
+//        = 0 both ways, dev only) with PriorityId null; create with 2 case types, filter each; sort by priority rank;
+//        an inactive case type / priority is refused as a new choice (409) but kept when unchanged; 1..10 distinct.
 import { api, eq, EXPECTED_CATALOG, log, ok, request, sql, sql1, suite, today } from './lib.mjs';
+import { expectError } from './finlib.mjs';
 
 const BEN_TABLES = ['Beneficiaries', 'CaseTypes', 'SocialStatuses'];
 const REMOVED_PERMISSIONS = [
@@ -134,6 +138,90 @@ export default async function bs(f) {
       log(`bs A1b.2: ${path} -> ${text.length} bytes, English field ${re.test(text) ? 'PRESENT' : 'absent'}`);
       ok(!re.test(text), `${path} carries no English field`);
     }
+  });
+
+  // ---------------- A2 ----------------
+  const priorities = await api('GET', '/api/beneficiary-priorities?includeInactive=true', admin);
+  const high = priorities.find((p) => p.rank === 1);
+  const low = priorities.find((p) => p.rank === 3);
+  const social = sql1('select "Id" from ben."SocialStatuses" where "IsActive" order by "CreatedAtUtc" limit 1');
+  let n = 0;
+  const caseType = async (label) => (await api('POST', '/api/case-types', admin, { nameAr: `KPROOF-BS نوع ${label} ${f.tag}` }, [201])).id;
+  const beneficiary = async (caseTypeIds, priorityId = null) => {
+    n += 1;
+    return (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-BS مستفيد ${f.tag}-${n}`, socialStatusId: social, caseTypeIds, priorityId }, [201])).id;
+  };
+
+  await s.proof('A2.0', 'Migration: every pre-A2 beneficiary has exactly its old case type in BeneficiaryCaseTypes (EXCEPT both ways = 0) and a null PriorityId; the 3 priorities are seeded', async () => {
+    const seeded = priorities.filter((p) => ['عالية', 'متوسطة', 'منخفضة'].includes(p.nameAr)).map((p) => `${p.rank}:${p.nameAr}`).sort().join(',');
+    log(`bs A2.0: seeded priorities ${seeded}`);
+    eq(seeded, '1:عالية,2:متوسطة,3:منخفضة', 'seeded priorities');
+    if (sql1(`select count(*) from information_schema.tables where table_schema='bs_snap' and table_name='ben_casetype_pre_a2'`) !== '1') {
+      log('bs A2.0: no bs_snap.ben_casetype_pre_a2 on this database (a fresh one) - the copy is proved on dev');
+      return;
+    }
+    const r = sql1(`select (select count(*) from bs_snap.ben_casetype_pre_a2) || ' ' ||
+      (select count(*) from ben."BeneficiaryCaseTypes" l where l."BeneficiaryId" in (select "Id" from bs_snap.ben_casetype_pre_a2)) || ' ' ||
+      (select count(*) from (select "Id","CaseTypeId" from bs_snap.ben_casetype_pre_a2 except select "BeneficiaryId","CaseTypeId" from ben."BeneficiaryCaseTypes") x) || ' ' ||
+      (select count(*) from (select "BeneficiaryId","CaseTypeId" from ben."BeneficiaryCaseTypes" where "BeneficiaryId" in (select "Id" from bs_snap.ben_casetype_pre_a2)
+         except select "Id","CaseTypeId" from bs_snap.ben_casetype_pre_a2) x) || ' ' ||
+      (select count(*) from ben."Beneficiaries" where "Id" in (select "Id" from bs_snap.ben_casetype_pre_a2) and "PriorityId" is not null)`);
+    log(`bs A2.0: pre-A2 rows / their links / pre EXCEPT join / join EXCEPT pre / with a priority = ${r}`);
+    const [pre, links, a, b, prio] = r.split(' ').map(Number);
+    eq(links, pre, 'one link per pre-A2 beneficiary');
+    eq(a, 0, 'pre EXCEPT join');
+    eq(b, 0, 'join EXCEPT pre');
+    eq(prio, 0, 'PriorityId null for every pre-A2 beneficiary');
+  });
+
+  await s.proof('A2.1', 'Create with 2 case types and priority «عالية»: the read has both (Arabic names) and the priority; filtering by each case type finds it', async () => {
+    const [t1, t2] = [await caseType('أ'), await caseType('ب')];
+    const id = await beneficiary([t1, t2], high.id);
+    const d = await api('GET', `/api/beneficiaries/${id}`, admin);
+    log(`bs A2.1: caseTypes ${JSON.stringify(d.caseTypes)}, priority ${JSON.stringify(d.priority)}, keys ${Object.keys(d).join(',')}`);
+    eq(d.caseTypes.map((c) => c.id).sort().join(','), [t1, t2].sort().join(','), 'two case types');
+    eq(d.priority?.nameAr, 'عالية', 'priority');
+    ok(!('caseTypeId' in d), 'no caseTypeId (R6)');
+    for (const t of [t1, t2]) {
+      const list = await api('GET', `/api/beneficiaries?includeInactive=true&caseTypeId=${t}`, admin);
+      log(`bs A2.1: filter ${t} -> ${list.length} row(s)`);
+      ok(list.some((b) => b.id === id), `filter by ${t} finds it`);
+    }
+  });
+
+  await s.proof('A2.2', 'Sort by priorityRank: «عالية» before «منخفضة» before no priority', async () => {
+    const t = await caseType('ترتيب');
+    const none = await beneficiary([t]);
+    const lo = await beneficiary([t], low.id);
+    const hi = await beneficiary([t], high.id);
+    const list = await api('GET', `/api/beneficiaries?includeInactive=true&caseTypeId=${t}&sort=priorityRank`, admin);
+    log(`bs A2.2: ${list.map((b) => `${b.beneficiaryNumber}:${b.priority?.rank ?? '-'}`).join(' ')}`);
+    eq(list.map((b) => b.id).join(','), [hi, lo, none].join(','), 'order');
+    await expectError('GET', '/api/beneficiaries?sort=name', admin, undefined, 400);
+  });
+
+  await s.proof('A2.3', 'An inactive case type or priority is refused as a new choice (409 CaseType.Inactive / Priority.Inactive) and kept when unchanged; 0, 11 or repeated case types → 400; a taken rank → 409 Priority.RankTaken', async () => {
+    const t = await caseType('نشط');
+    const dead = await caseType('معطل');
+    const keep = await beneficiary([t, dead]);
+    await api('PUT', `/api/case-types/${dead}`, admin, { nameAr: `KPROOF-BS نوع معطل ${f.tag}`, isActive: false }, [204]);
+    const rank = 900 + (Date.now() % 90);
+    const pid = (await api('POST', '/api/beneficiary-priorities', admin, { nameAr: `KPROOF-BS أولوية ${f.tag}`, rank, colorToken: 'neutral' }, [201])).id;
+    await expectError('POST', '/api/beneficiary-priorities', admin, { nameAr: `KPROOF-BS مكرر ${f.tag}`, rank, colorToken: 'neutral' }, 409, 'Priority.RankTaken');
+    const withPrio = await beneficiary([t], pid);
+    await api('PUT', `/api/beneficiary-priorities/${pid}`, admin, { nameAr: `KPROOF-BS أولوية ${f.tag}`, rank, colorToken: 'neutral', isActive: false }, [204]);
+    const body = (caseTypeIds, priorityId) => ({ fullNameAr: `KPROOF-BS مستفيد ${f.tag}-x`, socialStatusId: social, caseTypeIds, priorityId });
+    await expectError('POST', '/api/beneficiaries', admin, body([dead], null), 409, 'CaseType.Inactive');
+    await expectError('POST', '/api/beneficiaries', admin, body([t], pid), 409, 'Priority.Inactive');
+    await api('PUT', `/api/beneficiaries/${keep}`, admin, body([t, dead], null), [204]);
+    await api('PUT', `/api/beneficiaries/${withPrio}`, admin, body([t], pid), [204]);
+    await expectError('PUT', `/api/beneficiaries/${withPrio}`, admin, body([t, dead], pid), 409, 'CaseType.Inactive');
+    await expectError('POST', '/api/beneficiaries', admin, body([], null), 400);
+    await expectError('POST', '/api/beneficiaries', admin, body([t, t], null), 400);
+    const eleven = [];
+    for (let i = 0; i < 11; i += 1) eleven.push(await caseType(`عدد ${i}`));
+    await expectError('POST', '/api/beneficiaries', admin, body(eleven, null), 400);
+    log(`bs A2.3: kept inactive case type and priority on unchanged edits; links of ${keep}: ${sql1(`select count(*) from ben."BeneficiaryCaseTypes" where "BeneficiaryId"='${keep}'`)}`);
   });
 
   return s.results;

@@ -19,7 +19,7 @@ internal sealed class UpdateBeneficiaryValidator : AbstractValidator<UpdateBenef
         RuleFor(c => c.NationalId).MaximumLength(30);
         RuleFor(c => c.Phone).MaximumLength(30);
         RuleFor(c => c.SocialStatusId).NotEmpty();
-        RuleFor(c => c.CaseTypeId).NotEmpty();
+        BeneficiaryClassification.CaseTypeRules(this, c => c.CaseTypeIds);
         RuleFor(c => c.Address).MaximumLength(300);
         RuleFor(c => c.Notes).MaximumLength(500);
     }
@@ -40,9 +40,11 @@ internal sealed class UpdateBeneficiaryHandler(BeneficiariesDbContext db, TimePr
             return Result.Failure(BeneficiaryErrors.SocialStatusNotFound);
         }
 
-        if (!await db.CaseTypes.AnyAsync(c => c.Id == command.CaseTypeId, ct))
+        Result classification = await BeneficiaryClassification.CheckAsync(
+            db, command.CaseTypeIds, command.PriorityId, beneficiary.Id, beneficiary.PriorityId, ct);
+        if (classification.IsFailure)
         {
-            return Result.Failure(BeneficiaryErrors.CaseTypeNotFound);
+            return classification;
         }
 
         // RV3 (INV-F14): a blank national id is "none" (null) - stored as "" it collided with the next
@@ -61,7 +63,8 @@ internal sealed class UpdateBeneficiaryHandler(BeneficiariesDbContext db, TimePr
         DateOnly today = OrganizationCalendar.Today(timeProvider);
         beneficiary.Update(
             command.FullNameAr, nationalId, command.DateOfBirth, command.Phone,
-            command.SocialStatusId, command.CaseTypeId, command.HouseholdSize, command.Address, command.Notes, today);
+            command.SocialStatusId, command.PriorityId, command.HouseholdSize, command.Address, command.Notes, today);
+        await BeneficiaryClassification.SetCaseTypesAsync(db, beneficiary.Id, command.CaseTypeIds, ct);
 
         await db.SaveChangesAsync(ct);
         return Result.Success();

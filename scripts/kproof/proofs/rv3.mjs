@@ -167,9 +167,9 @@ export default async function rv3(f) {
   await s.proof(11, 'INV-F14 same-warehouse transfer 400; two blank national ids both register; a % search is literal', async () => {
     await expectError('POST', '/api/inventory/transfers', admin, { sourceWarehouseId: main, destinationWarehouseId: main, notes: null }, 400, 'Transfer.SameWarehouse');
     const social = sql1(`select "SocialStatusId" from ben."Beneficiaries" where "Id"='${beneficiary}'`);
-    const caseType = sql1(`select "CaseTypeId" from ben."Beneficiaries" where "Id"='${beneficiary}'`);
-    const b1 = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-RV3 بلا رقم ${f.tag}-1`, nationalId: '  ', socialStatusId: social, caseTypeId: caseType })).id;
-    const b2 = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-RV3 بلا رقم ${f.tag}-2`, nationalId: ' ', socialStatusId: social, caseTypeId: caseType })).id;
+    const caseType = sql1(`select "CaseTypeId" from ben."BeneficiaryCaseTypes" where "BeneficiaryId"='${beneficiary}' order by "CaseTypeId" limit 1`); // BS-A2: the join table
+    const b1 = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-RV3 بلا رقم ${f.tag}-1`, nationalId: '  ', socialStatusId: social, caseTypeIds: [caseType] })).id;
+    const b2 = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-RV3 بلا رقم ${f.tag}-2`, nationalId: ' ', socialStatusId: social, caseTypeIds: [caseType] })).id;
     eq(sql1(`select count(*) from ben."Beneficiaries" where "Id" in ('${b1}','${b2}') and "NationalId" is null`), 2, 'blank ids stored as null');
     const all = (await api('GET', '/api/beneficiaries', admin)).length;
     const pct = (await api('GET', '/api/beneficiaries?searchText=%25', admin)).length;

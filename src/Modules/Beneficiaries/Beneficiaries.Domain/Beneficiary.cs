@@ -20,7 +20,7 @@ internal sealed class Beneficiary : Entity, IAuditable
 
     private Beneficiary(
         string beneficiaryNumber, string fullNameAr, string? nationalId,
-        DateOnly? dateOfBirth, string? phone, Guid socialStatusId, Guid caseTypeId, int? householdSize,
+        DateOnly? dateOfBirth, string? phone, Guid socialStatusId, Guid? priorityId, int? householdSize,
         string? address, string? notes, DateOnly registeredOn)
     {
         BeneficiaryNumber = beneficiaryNumber;
@@ -29,7 +29,7 @@ internal sealed class Beneficiary : Entity, IAuditable
         DateOfBirth = dateOfBirth;
         Phone = phone;
         SocialStatusId = socialStatusId;
-        CaseTypeId = caseTypeId;
+        PriorityId = priorityId;
         HouseholdSize = householdSize;
         Address = address;
         Notes = notes;
@@ -42,7 +42,9 @@ internal sealed class Beneficiary : Entity, IAuditable
     public DateOnly? DateOfBirth { get; private set; }
     public string? Phone { get; private set; }
     public Guid SocialStatusId { get; private set; }
-    public Guid CaseTypeId { get; private set; }
+    /// <summary>BS-A2 (change #7): optional; <see cref="BeneficiaryPriority"/>. The case types (change #8, many) are
+    /// <see cref="BeneficiaryCaseType"/> link rows, not a column here.</summary>
+    public Guid? PriorityId { get; private set; }
     public int? HouseholdSize { get; private set; }
     public string? Address { get; private set; }
     public string? Notes { get; private set; }
@@ -56,7 +58,7 @@ internal sealed class Beneficiary : Entity, IAuditable
     /// created.</summary>
     public static Beneficiary Create(
         string beneficiaryNumber, string fullNameAr, string? nationalId,
-        DateOnly? dateOfBirth, string? phone, Guid socialStatusId, Guid caseTypeId, int? householdSize,
+        DateOnly? dateOfBirth, string? phone, Guid socialStatusId, Guid? priorityId, int? householdSize,
         string? address, string? notes, DateOnly registeredOn, DateOnly today)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(beneficiaryNumber);
@@ -70,7 +72,7 @@ internal sealed class Beneficiary : Entity, IAuditable
 
         return new Beneficiary(
             beneficiaryNumber, fullNameAr, nationalId, effectiveDateOfBirth, phone, socialStatusId,
-            caseTypeId, householdSize, address, notes, registeredOn);
+            priorityId, householdSize, address, notes, registeredOn);
     }
 
     /// <summary>FR-BEN-005's own re-derivation rule, matching <c>Employee</c>'s actual split
@@ -87,7 +89,7 @@ internal sealed class Beneficiary : Entity, IAuditable
     /// changed, and leaving an unparseable new id's target value exactly as it was.</summary>
     public void Update(
         string fullNameAr, string? nationalId, DateOnly? dateOfBirth, string? phone,
-        Guid socialStatusId, Guid caseTypeId, int? householdSize, string? address, string? notes, DateOnly today)
+        Guid socialStatusId, Guid? priorityId, int? householdSize, string? address, string? notes, DateOnly today)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fullNameAr);
 
@@ -114,7 +116,7 @@ internal sealed class Beneficiary : Entity, IAuditable
         FullNameAr = fullNameAr;
         Phone = phone;
         SocialStatusId = socialStatusId;
-        CaseTypeId = caseTypeId;
+        PriorityId = priorityId;
         HouseholdSize = householdSize;
         Address = address;
         Notes = notes;

@@ -37,9 +37,6 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
-                    b.Property<Guid>("CaseTypeId")
-                        .HasColumnType("uuid");
-
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -70,6 +67,9 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
 
+                    b.Property<Guid?>("PriorityId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateOnly>("RegisteredOn")
                         .HasColumnType("date");
 
@@ -91,7 +91,7 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("UX_Beneficiaries_Number");
 
-                    b.HasIndex("CaseTypeId");
+                    b.HasIndex("PriorityId");
 
                     b.HasIndex("SocialStatusId");
 
@@ -102,6 +102,64 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
                         .HasFilter("\"NationalId\" IS NOT NULL AND \"IsActive\"");
 
                     b.ToTable("Beneficiaries", "ben");
+                });
+
+            modelBuilder.Entity("Beneficiaries.Domain.BeneficiaryCaseType", b =>
+                {
+                    b.Property<Guid>("BeneficiaryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CaseTypeId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("BeneficiaryId", "CaseTypeId");
+
+                    b.HasIndex("CaseTypeId");
+
+                    b.ToTable("BeneficiaryCaseTypes", "ben");
+                });
+
+            modelBuilder.Entity("Beneficiaries.Domain.BeneficiaryPriority", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ColorToken")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .UseCollation("ar_eg_icu");
+
+                    b.Property<int>("Rank")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Rank")
+                        .IsUnique()
+                        .HasDatabaseName("UX_BeneficiaryPriorities_Rank");
+
+                    b.ToTable("BeneficiaryPriorities", "ben");
                 });
 
             modelBuilder.Entity("Beneficiaries.Domain.CaseType", b =>
@@ -327,15 +385,29 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Beneficiaries.Domain.Beneficiary", b =>
                 {
-                    b.HasOne("Beneficiaries.Domain.CaseType", null)
+                    b.HasOne("Beneficiaries.Domain.BeneficiaryPriority", null)
                         .WithMany()
-                        .HasForeignKey("CaseTypeId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .HasForeignKey("PriorityId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Beneficiaries.Domain.SocialStatus", null)
                         .WithMany()
                         .HasForeignKey("SocialStatusId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Beneficiaries.Domain.BeneficiaryCaseType", b =>
+                {
+                    b.HasOne("Beneficiaries.Domain.Beneficiary", null)
+                        .WithMany()
+                        .HasForeignKey("BeneficiaryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Beneficiaries.Domain.CaseType", null)
+                        .WithMany()
+                        .HasForeignKey("CaseTypeId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

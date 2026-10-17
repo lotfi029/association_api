@@ -41,5 +41,16 @@ internal sealed class BeneficiaryReferenceLookupEndpoints : IEndpoint
                 summaries => Results.Ok(summaries.Select(c => new CaseTypeLookupItem(c.Id, c.NameAr, c.IsActive)).ToList()),
                 r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
+
+        // BS-A2: the priority picker (role-safe echo of the admin list).
+        lookups.MapGet("/priorities", async (
+            IQueryHandler<GetPrioritiesQuery, IReadOnlyList<PrioritySummary>> handler, CancellationToken ct,
+            bool includeInactive = false) =>
+        {
+            Result<IReadOnlyList<PrioritySummary>> result = await handler.HandleAsync(new GetPrioritiesQuery(includeInactive), ct);
+            return result.Match(
+                items => Results.Ok(items.Select(p => new PriorityLookupItem(p.Id, p.NameAr, p.Rank, p.ColorToken, p.IsActive)).ToList()),
+                r => r.ToProblem());
+        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
     }
 }

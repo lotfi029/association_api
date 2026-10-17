@@ -216,7 +216,7 @@ export async function fixture() {
   await waitFor(() => sql1(`select 1 from inv."Warehouses" where "Id"='${store}' and "IsActive"`), 'store active');
   const social = (await api('POST', '/api/social-statuses', admin, { nameAr: `KPROOF-حالة ${tag}` })).id;
   const caseType = (await api('POST', '/api/case-types', admin, { nameAr: `KPROOF-نوع ${tag}` })).id;
-  const beneficiary = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-مستفيد ${tag}`, socialStatusId: social, caseTypeId: caseType })).id;
+  const beneficiary = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-مستفيد ${tag}`, socialStatusId: social, caseTypeIds: [caseType] })).id;
   log(`fixture ${tag}: kitchen ${kitchen}, store ${store}, main ${main}, season ${season} (mode ${MODE})`);
 
   const f = { tag, tokens, users: { km, cook, sk, hr, im }, ids: { main, kitchen, store, vendor, donor, season, beneficiary, unit, category, goods } };
