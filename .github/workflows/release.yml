@@ -1,8 +1,10 @@
 # DEPLOY-API: gates, the 7 idempotent migration scripts, and the two production images.
 #   push to master / workflow_dispatch: gates, then build AND push ghcr.io/lotfi029/ams-api and ams-migrate
 #                                        tagged <sha> + latest
+#                                        then deploy that sha to the VPS (job `deploy`)
 #   pull_request into master:           gates, then build both images with push: false (nothing published)
-# The VPS only pulls (docs/DEPLOY-HOSTINGER.md). GHCR auth is the workflow's own GITHUB_TOKEN - no repo secrets.
+# The VPS only pulls (docs/DEPLOY-HOSTINGER.md). GHCR auth is the workflow's own GITHUB_TOKEN; the deploy job's
+# SSH secrets are in the `production` environment.
 name: release
 
 on:
@@ -116,3 +118,29 @@ jobs:
             echo "- \`${{ env.MIGRATE_IMAGE }}:${{ github.sha }}\`"
             echo "Deploy on the VPS: \`./deploy.sh ${{ github.sha }} <web-sha>\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # Auto-deploy: after the images are pushed from master, run deploy.sh on the VPS for this sha (web keeps its tag).
+  # The CI key can only run /opt/ams/ci-deploy.sh (forced command), which takes the shared lock with the web repo.
+  # Secrets live in the `production` environment: VPS_HOST, VPS_SSH_KEY, VPS_KNOWN_HOSTS (docs/DEPLOY-HOSTINGER.md §9).
+  deploy:
+    needs: release
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - name: Deploy to the VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 \
+            "deploy@$VPS_HOST" "api ${{ github.sha }}"
