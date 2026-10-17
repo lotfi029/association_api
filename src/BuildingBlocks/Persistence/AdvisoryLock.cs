@@ -36,4 +36,26 @@ public static class AdvisoryLock
             await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({key})", ct);
         }
     }
+
+    /// <summary>
+    /// BS-A4: the SHARED form (<c>pg_advisory_xact_lock_shared</c>) - any number of holders at once, but
+    /// none while someone holds the exclusive lock on the same key (<see cref="AcquireXactAsync"/>), and
+    /// the exclusive one waits for every shared holder. Used to make "link to this beneficiary" and
+    /// "delete this beneficiary" mutually exclusive without serialising two links against each other.
+    /// Same ordering and transaction rules as <see cref="AcquireXactAsync"/>.
+    /// </summary>
+    public static async Task AcquireSharedXactAsync(DbContext db, IEnumerable<long> keys, CancellationToken ct = default)
+    {
+        if (db.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException(
+                "AdvisoryLock.AcquireSharedXactAsync requires an ambient transaction - pg_advisory_xact_lock_shared releases " +
+                "on commit/rollback, and with no transaction it would never release.");
+        }
+
+        foreach (long key in keys.Distinct().Order())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock_shared({key})", ct);
+        }
+    }
 }

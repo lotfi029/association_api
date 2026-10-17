@@ -54,7 +54,10 @@ internal static class SponsorshipChecks
 {
     /// <summary>D-FIN-2: the sponsor is a supplier row that exists, is active and is not a Vendor (409
     /// <c>Sponsorship.SponsorNotDonor</c>); the beneficiary exists and is active (409 <c>Sponsorship.BeneficiaryInactive</c>).</summary>
-    public static async Task<Result> PartiesAsync(ISupplierDirectory suppliers, IBeneficiaryDirectory beneficiaries, Guid sponsorId, Guid beneficiaryId, CancellationToken ct)
+    /// <remarks>BS-A4: the beneficiary goes through <see cref="BeneficiaryLinkGuard"/> on <paramref name="db"/> (the shared
+    /// lock a beneficiary delete waits for).</remarks>
+    public static async Task<Result> PartiesAsync(
+        FinanceDbContext db, ISupplierDirectory suppliers, IBeneficiaryDirectory beneficiaries, Guid sponsorId, Guid beneficiaryId, CancellationToken ct)
     {
         SupplierRef? sponsor = (await suppliers.GetAsync([sponsorId], ct)).FirstOrDefault();
         if (sponsor is null)
@@ -72,13 +75,12 @@ internal static class SponsorshipChecks
             return Result.Failure(SponsorshipErrors.SponsorInactive);
         }
 
-        BeneficiaryRef? beneficiary = (await beneficiaries.GetAsync([beneficiaryId], ct)).FirstOrDefault();
-        if (beneficiary is null)
+        return await BeneficiaryLinkGuard.CheckAsync(db, beneficiaries, beneficiaryId, ct) switch
         {
-            return Result.Failure(TransactionErrors.BeneficiaryNotFound);
-        }
-
-        return beneficiary.IsActive ? Result.Success() : Result.Failure(SponsorshipErrors.BeneficiaryInactive);
+            BeneficiaryLinkState.NotFound => Result.Failure(TransactionErrors.BeneficiaryNotFound),
+            BeneficiaryLinkState.Inactive => Result.Failure(SponsorshipErrors.BeneficiaryInactive),
+            _ => Result.Success(),
+        };
     }
 
     /// <summary>The fund (default: General) in scope and active, and the income category (default: «كفالات») that fits it.</summary>
@@ -134,7 +136,7 @@ internal sealed class CreateSponsorshipHandler(
 {
     public async Task<Result<Guid>> HandleAsync(CreateSponsorshipCommand command, CancellationToken ct = default)
     {
-        Result parties = await SponsorshipChecks.PartiesAsync(suppliers, beneficiaries, command.SponsorSupplierId, command.BeneficiaryId, ct);
+        Result parties = await SponsorshipChecks.PartiesAsync(db, suppliers, beneficiaries, command.SponsorSupplierId, command.BeneficiaryId, ct);
         if (parties.IsFailure)
         {
             return Result.Failure<Guid>(parties.Error);
@@ -200,7 +202,7 @@ internal sealed class UpdateSponsorshipHandler(
             return Result.Failure(SponsorshipErrors.InvalidTransition);
         }
 
-        Result parties = await SponsorshipChecks.PartiesAsync(suppliers, beneficiaries, command.SponsorSupplierId, command.BeneficiaryId, ct);
+        Result parties = await SponsorshipChecks.PartiesAsync(db, suppliers, beneficiaries, command.SponsorSupplierId, command.BeneficiaryId, ct);
         if (parties.IsFailure)
         {
             return parties;
@@ -246,7 +248,7 @@ internal sealed class ActivateSponsorshipHandler(
             return Result.Failure(SponsorshipErrors.InvalidTransition);
         }
 
-        Result parties = await SponsorshipChecks.PartiesAsync(suppliers, beneficiaries, s.SponsorSupplierId, s.BeneficiaryId, ct);
+        Result parties = await SponsorshipChecks.PartiesAsync(db, suppliers, beneficiaries, s.SponsorSupplierId, s.BeneficiaryId, ct);
         if (parties.IsFailure)
         {
             return parties;

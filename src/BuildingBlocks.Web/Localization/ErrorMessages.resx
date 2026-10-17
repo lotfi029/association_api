@@ -1615,4 +1615,16 @@
   <data name="Beneficiary.AttachmentFileRequired" xml:space="preserve">
     <value>اختر ملفًا لرفعه.</value>
   </data>
+  <data name="Beneficiary.Active" xml:space="preserve">
+    <value>أوقف تفعيل المستفيد قبل حذفه.</value>
+  </data>
+  <data name="Beneficiary.InUse" xml:space="preserve">
+    <value>لا يمكن حذف المستفيد لأنه مرتبط بسجلات أخرى ({0}).</value>
+  </data>
+  <data name="Return.BeneficiaryInactive" xml:space="preserve">
+    <value>هذا المستفيد غير نشط.</value>
+  </data>
+  <data name="Finance.BeneficiaryInactive" xml:space="preserve">
+    <value>المستفيد غير نشط.</value>
+  </data>
 </root>

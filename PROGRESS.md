@@ -14747,3 +14747,157 @@ fresh: bs A3.2: row count after 0; file /root/ams-uploads/Beneficiaries/Benefici
      unchanged.
 2. **The list is not paged** (RV6's optional paging): it is bounded at 50 rows by the cap.
 3. **A3.6 is an extra proof**, beyond the plan's list, for the five new content signatures.
+
+## BS-A4 — delete a beneficiary (cloud, ben-sponsor-changes)
+
+### What changed
+- **`DELETE /api/beneficiaries/{id}`**: gated on the new `Inventory.Beneficiaries.Delete` «حذف مستفيد غير نشط»
+  (`IsDangerous`, implied by `Beneficiaries.View`). It is **Admin only**.
+  - InventoryManager's V1 "all Inventory" list would grant it on a fresh database, so the one-time step
+    `Seed.BeneficiaryDeleteV1` (InventoryRoleSeeder) removes it from InventoryManager. On dev it removed 0, because V1 ran
+    there before the permission existed.
+  - **Counts (R3):** catalog **201**; Admin 201, InventoryManager 74, Storekeeper 39 (`lib.mjs`, `cloud-verify.sh`,
+    `cloud-fresh-check.sh`).
+- **`DeleteBeneficiaryHandler` - BR-007 exception #1 (owner-approved, change #3).** The order:
+  1. the **exclusive** advisory lock `BeneficiaryLinkLock.KeyFor(id)` (tag `0x424C` «BL»);
+  2. 404 `Beneficiary.NotFound` when missing;
+  3. 409 `Beneficiary.Active` «أوقف تفعيل المستفيد قبل حذفه.» when active;
+  4. every registered `IBeneficiaryUsageProbe`. Any count above 0 gives 409 `Beneficiary.InUse` «لا يمكن حذف المستفيد لأنه
+     مرتبط بسجلات أخرى ({0}).», with Args = «كفالات: 2، توزيعات: 5» and the ProblemDetails `usages` extension carrying the
+     rows (`moduleAr`, `kindAr`, `count`);
+  5. **R9 snapshot:** `AuditSnapshots.AttachToDelete(beneficiary, …)`;
+  6. tracked deletes of the attachment rows, the case-type links and the row, then save. The endpoint deletes the files
+     after commit (A3's `DeleteFileAsync`).
+
+  The audit rows already written about the beneficiary stay.
+- **Contracts (`Beneficiaries.Contracts/Beneficiaries/BeneficiaryLinks.cs`):**
+  - `IBeneficiaryUsageProbe` with `BeneficiaryUsage(ModuleAr, KindAr, Count)`;
+  - `BeneficiaryLinkLock`;
+  - `BeneficiaryLinkGuard.CheckAsync(db, directory, id)`: the **shared** lock on the caller's own connection, then the
+    directory read → `Ok` / `NotFound` / `Inactive`;
+  - `DeleteBeneficiaryCommand`.
+- **`AdvisoryLock.AcquireSharedXactAsync`** (BuildingBlocks): `pg_advisory_xact_lock_shared`. Links don't block each
+  other; a delete waits for every link in flight, and a link waits for a delete in flight.
+- **Probes** (scoped, one per module, counting every status):
+
+  | Module | Kinds counted | Pragma |
+  |---|---|---|
+  | Inventory | `inv.Distributions` «توزيعات», `inv.StockReturns` «مرتجعات» | per-method AMS0002 |
+  | Kitchen | `kit.MealDistributionLines` «وجبات موزعة» | none: not a watched set |
+  | Finance | `fin.Sponsorships` «كفالات», `fin.FinancialTransactions.PayeeBeneficiaryId` «مصروفات للمستفيد», `fin.Borrowers` «مقترضون» | per-method AMS0002 |
+
+  These six are exactly the six beneficiary columns outside `ben` (`information_schema`, quoted below).
+  `Inventory.Infrastructure` and `Finance.Infrastructure` gain a `ProjectReference` to `Beneficiaries.Contracts`
+  (Contracts only).
+- **Link guard at every path that writes a new link:**
+  - **Inventory:**
+    - distribution create, and header update when the beneficiary changes (409 `Distribution.BeneficiaryInactive`);
+    - return create (new 409 `Return.BeneficiaryInactive`).
+  - **Kitchen:** meal-line add (409 `MealDistribution.BeneficiaryInactive`). Before this it was checked only at confirm.
+  - **Finance:**
+    - the expense payee in `TransactionRules.CheckIncomeOrExpenseAsync`, i.e. create, edit and submit (new 409
+      `Finance.BeneficiaryInactive`);
+    - borrower create (`/borrowers` and inline at loan registration), and update when the link changes (404
+      `Finance.BeneficiaryNotFound` — there was no check at all before — and 409 `Finance.BeneficiaryInactive`);
+    - sponsorship create/update/activate (`SponsorshipChecks.PartiesAsync`, unchanged codes).
+- **Lock order.** The delete takes only the advisory key on the ben connection. Its probes are plain reads on the other
+  modules' connections and take no row lock. A link path takes the shared key after any row locks it already holds (for
+  example, submit after `TransactionLock`). Nothing takes a row lock while waiting on the beneficiary key in the other
+  direction, so no cycle is possible.
+- **`AuditSnapshots` (BuildingBlocks.Auditing).** A handler attaches a snapshot object to a tracked entity before removing
+  it. `AuditSaveChangesInterceptor` adds it to that entity's Delete row under `old_values.deleteSnapshot` and takes it
+  once. The audit row itself is still built only from EF metadata: `AuditLog.Record` stays internal (B18).
+- **New error codes** (both resx files): `Beneficiary.Active`, `Beneficiary.InUse` (a `{0}` template with Args, per RV6),
+  `Return.BeneficiaryInactive`, `Finance.BeneficiaryInactive`.
+
+### The six link columns
+```
+$ psql … "select table_schema||'.'||table_name||'.'||column_name from information_schema.columns where column_name ilike '%beneficiar%' …"
+ben.BeneficiaryAttachments.BeneficiaryId      (deleted with the beneficiary)
+ben.BeneficiaryCaseTypes.BeneficiaryId        (deleted with the beneficiary)
+fin.Borrowers.BeneficiaryId                   probe
+fin.FinancialTransactions.PayeeBeneficiaryId  probe
+fin.Sponsorships.BeneficiaryId                probe
+inv.Distributions.BeneficiaryId               probe
+inv.StockReturns.BeneficiaryId                probe
+kit.MealDistributionLines.BeneficiaryId       probe
+```
+
+### Proofs (`run.mjs bs`, dev, 23/23)
+```
+bs A4.1: unknown -> 404 Beneficiary.NotFound ; active -> 409 Beneficiary.Active ; InventoryManager -> 403
+bs A4.2: sponsorship   -> «لا يمكن حذف المستفيد لأنه مرتبط بسجلات أخرى (كفالات: 1).» usages [{"moduleAr":"المالية","kindAr":"كفالات","count":1}]
+bs A4.2: expensePayee  -> «… (مصروفات للمستفيد: 1).» usages [{"moduleAr":"المالية","kindAr":"مصروفات للمستفيد","count":1}]
+bs A4.2: borrower      -> «… (مقترضون: 1).»          usages [{"moduleAr":"المالية","kindAr":"مقترضون","count":1}]
+bs A4.2: distribution  -> «… (توزيعات: 1).»          usages [{"moduleAr":"المخزون","kindAr":"توزيعات","count":1}]
+bs A4.2: return        -> «… (مرتجعات: 1).»          usages [{"moduleAr":"المخزون","kindAr":"مرتجعات","count":1}]
+bs A4.2: mealLine      -> «… (وجبات موزعة: 1).»      usages [{"moduleAr":"المطبخ","kindAr":"وجبات موزعة","count":1}]
+bs A4.3: row/links/attachments left = 0 0 0; file /root/ams-uploads/Beneficiaries/Beneficiary/01a147a2-…/669cf13d-….pdf exists: false
+bs A4.3: audit Delete rows Beneficiary:3,BeneficiaryAttachment:3,BeneficiaryCaseType:3,BeneficiaryCaseType:3
+bs A4.3: snapshot {"usages":[{"count":0,"kindAr":"توزيعات","moduleAr":"المخزون"},{"count":0,"kindAr":"مرتجعات","moduleAr":"المخزون"},
+  {"count":0,"kindAr":"وجبات موزعة","moduleAr":"المطبخ"},{"count":0,"kindAr":"كفالات","moduleAr":"المالية"},
+  {"count":0,"kindAr":"مصروفات للمستفيد","moduleAr":"المالية"},{"count":0,"kindAr":"مقترضون","moduleAr":"المالية"}],
+  "fullNameAr":"KPROOF-BS مستفيد MVBRHR6O-19","priorityAr":"عالية",
+  "attachments":[{"title":"وثيقة الحذف","sizeBytes":116,"contentType":"application/pdf","originalName":"وثيقة.pdf"}],
+  "caseTypesAr":["KPROOF-BS نوع حذف أ MVBRHR6O","KPROOF-BS نوع حذف ب MVBRHR6O"],"socialStatusAr":"KPROOF-حالة MVBITAOP","beneficiaryNumber":"BEN_0103"}
+bs A4.3: earlier audit rows about the beneficiary kept: 2
+bs A4.4: distribution -> 409 Distribution.BeneficiaryInactive ; distribution header change -> 409 Distribution.BeneficiaryInactive
+bs A4.4: return -> 409 Return.BeneficiaryInactive ; meal line -> 409 MealDistribution.BeneficiaryInactive
+bs A4.4: expense payee -> 409 Finance.BeneficiaryInactive ; borrower -> 409 Finance.BeneficiaryInactive ; borrower update -> 409 Finance.BeneficiaryInactive
+bs A4.4: borrower with an unknown beneficiary -> 404 Finance.BeneficiaryNotFound ; sponsorship -> 409 Sponsorship.BeneficiaryInactive
+bs A4.5: key 4777228265679687498; distribution create -> 201 after 3016 ms (the holder slept 3000 ms)
+bs A4.6: catalog 201; Inventory.Beneficiaries.Delete «حذف مستفيد غير نشط» dangerous=true; held by Admin;
+         marker: BS-A4: Inventory.Beneficiaries.Delete kept Admin only - removed from InventoryManager: 0.
+```
+- **A4.5 is the race proof.** A psql session holds the exclusive key that the C# delete takes; the key is computed in JS
+  from the beneficiary id. A distribution create for that beneficiary blocks until the session commits (3016 ms against a
+  3000 ms sleep), then succeeds. This shows the shared/exclusive pair works across connections and modules, and that the
+  JS and C# keys are the same.
+
+### AMS0002 positive control
+Removing the probes' pragmas fails the build on exactly the four watched reads, as expected:
+```
+FinanceBeneficiaryUsageProbe.cs(12,40): error AMS0002: Method 'CountAsync' reads DbSet<Sponsorship>, but no reachable call to a scope gate …
+FinanceBeneficiaryUsageProbe.cs(13,50): error AMS0002: Method 'CountAsync' reads DbSet<FinancialTransaction>, …
+InventoryBeneficiaryUsageProbe.cs(12,41): error AMS0002: Method 'CountAsync' reads DbSet<Distribution>, …
+InventoryBeneficiaryUsageProbe.cs(13,41): error AMS0002: Method 'CountAsync' reads DbSet<StockReturn>, …
+```
+- **Non-handler AMS0002 list:** Finance + `FinanceBeneficiaryUsageProbe.CountAsync`; Inventory +
+  `InventoryBeneficiaryUsageProbe.CountAsync`.
+- No handler-class pragma was added.
+
+### Full suite (A4 build)
+```
+dev   (ams_modular,          CLOUD, 1840 s): | **total** | **423** | **423** | **0** |
+fresh (ams_modular_bs_fresh, CLOUD, 1795 s): | **total** | **423** | **423** | **0** |
+fin15 12: approvals row loanId 01a14927-… loanNumber LN_000255 borrower «KPROOF-باقي القسط MVC66OAT»; detail LN_000255 «KPROOF-باقي القسط MVC66OAT»
+```
+- **The first A4 run on dev failed `fin15 12`, and the cause was the proof, not the API.**
+  - The proof sent `?page=1&pageSize=200` to `/api/finance/approvals`, but that route's page-size parameter is `size`
+    (default 50), and the queue is ordered oldest first.
+  - Once dev held 50 pending documents, the run's new collection fell off page 1. A fresh database never holds that many,
+    so it passed there.
+  - The proof now sends `size=200` and reads the last page (`fin15.mjs`).
+  - This run: 423/423 on both databases.
+- A container restart killed the first run; the run above is the complete re-run.
+
+### Checks
+- `dotnet build -warnaserror`: success.
+- `format-check.sh`: exit 0, NameEn guard ok.
+- `check-resx`: all six modules 0 missing.
+- `check-readiness-lock`: pass.
+- No migration in A4. The dev boot ran `Seed.BeneficiaryDeleteV1`.
+
+### Deviations
+1. **R9's snapshot extends the beneficiary's own Delete audit row** (`old_values.deleteSnapshot`) instead of adding a
+   separate hand-written audit row. `AuditLog.Record` is internal on purpose (B18: no caller hand-passes an entity name,
+   action or id), and `AuditSnapshots` keeps that rule. The snapshot holds everything R9 asks for: the case-type and
+   priority names, each attachment's title, name and size, and the probe results, all six of them 0.
+2. **Sponsorships also go through the link guard.** The plan listed six paths "that lack the check", and sponsorships
+   already refused an inactive beneficiary. Without the shared lock, though, a sponsorship could still race a delete.
+   Their codes are unchanged.
+3. **Borrowers had no beneficiary check at all.** An unknown id now gives 404 `Finance.BeneficiaryNotFound`, as well as
+   the inactive check.
+4. **An unchanged link is kept on edit** (distribution header, borrower): only a changed beneficiary is guarded, matching
+   A2's rule for case types and priority. The expense payee is checked on every create, edit and submit, because submit
+   must refuse an inactive payee anyway.

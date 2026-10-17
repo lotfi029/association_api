@@ -30,6 +30,19 @@ internal static class BeneficiaryErrors
     public static readonly Error AttachmentFileRequired = Error.BadRequest("Beneficiary.AttachmentFileRequired", "Choose a file to upload.");
     public static readonly Error AttachmentFileMissing = Error.NotFound("Beneficiary.AttachmentFileMissing", "The attachment's file was not found.");
 
+    // BS-A4: delete.
+    public static readonly Error ActiveCannotDelete =
+        Error.Conflict("Beneficiary.Active", "Deactivate the beneficiary before deleting it.");
+
+    /// <summary>BS-A4: Args[0] is the Arabic usage list («كفالات: 2، توزيعات: 5»); the problem's <c>usages</c> extension
+    /// carries every probe's rows.</summary>
+    public static Error InUse(string usageAr, IReadOnlyList<object> usages) =>
+        Error.Conflict("Beneficiary.InUse", "The beneficiary is linked to other records ({0}).") with
+        {
+            Args = [usageAr],
+            Extensions = new Dictionary<string, object?> { ["usages"] = usages },
+        };
+
     // Beneficiary.Inactive - genuinely unused throughout this codebase, confirmed by grep before
     // the move (Distribution.BeneficiaryInactive, a distribution-owned code, is what Inventory's
     // own ConfirmDistribution actually raises). Moved unchanged - not this move's job to delete

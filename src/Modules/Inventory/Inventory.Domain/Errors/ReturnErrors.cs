@@ -16,6 +16,9 @@ internal static class ReturnErrors
     public static readonly Error NotConfirmed = Error.Conflict("Return.NotConfirmed", "This return is not confirmed.");
     public static readonly Error NoItems = Error.Conflict("Return.NoItems", "A return needs at least one line before it can be confirmed.");
     public static readonly Error BeneficiaryNotFound = Error.BadRequest("Return.BeneficiaryNotFound", "Beneficiary was not found.");
+
+    /// <summary>BS-A4: a new return must name an active beneficiary.</summary>
+    public static readonly Error BeneficiaryInactive = Error.Conflict("Return.BeneficiaryInactive", "This beneficiary is inactive.");
     public static readonly Error SupplierNotFound = Error.BadRequest("Return.SupplierNotFound", "Supplier was not found.");
     public static readonly Error ProductNotFound = Error.BadRequest("Return.ProductNotFound", "Product was not found.");
     public static readonly Error BatchNotFound = Error.BadRequest("Return.BatchNotFound", "Batch was not found for this product.");

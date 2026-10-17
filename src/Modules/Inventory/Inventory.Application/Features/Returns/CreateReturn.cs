@@ -77,11 +77,19 @@ internal sealed class CreateReturnHandler(
                 return Result.Failure<Guid>(ReturnErrors.PartyMismatch);
             }
 
-            // split-sup-ben Phase 4: Beneficiary now lives in its own module/schema - existence is
-            // checked through IBeneficiaryDirectory rather than a direct db.Beneficiaries query.
-            if (command.BeneficiaryId is not { } beneficiaryId || (await beneficiaryDirectory.GetAsync([beneficiaryId], ct)).Count == 0)
+            // BS-A4: the link guard - the beneficiary exists, is active (409 Return.BeneficiaryInactive), and no concurrent
+            // delete can slip between this check and the insert.
+            if (command.BeneficiaryId is not { } beneficiaryId)
             {
                 return Result.Failure<Guid>(ReturnErrors.BeneficiaryNotFound);
+            }
+
+            switch (await BeneficiaryLinkGuard.CheckAsync(db, beneficiaryDirectory, beneficiaryId, ct))
+            {
+                case BeneficiaryLinkState.NotFound:
+                    return Result.Failure<Guid>(ReturnErrors.BeneficiaryNotFound);
+                case BeneficiaryLinkState.Inactive:
+                    return Result.Failure<Guid>(ReturnErrors.BeneficiaryInactive);
             }
         }
         else

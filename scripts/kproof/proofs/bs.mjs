@@ -13,11 +13,17 @@
 //   A3   Attachments: png + pdf round-trip (list isImage, inline vs attachment, an Arabic name in filename*), the stored
 //        path is a guid, remove deletes the row + the file and leaves an audit Delete row; .exe-as-.pdf 400, 11 MB 413,
 //        the 51st 409, a 151-character title 400, Storekeeper (View, no Manage) 403 on upload; catalog 200.
+//   A4   Delete a beneficiary: active 409, InventoryManager 403, one 409 Beneficiary.InUse per probe (sponsorship, expense
+//        payee, borrower, distribution, return, meal line); inactive + unlinked 204 - the row, links, attachments and file
+//        gone, the audit Delete row carries the snapshot (names, sizes, six zero probe counts); every new link path
+//        refuses an inactive beneficiary; a link waits for a held delete lock; catalog 201, Delete Admin only.
+import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { API_URL } from '../../lib/ams-client.mjs';
-import { api, eq, EXPECTED_CATALOG, log, ok, request, roleUser, sql, sql1, suite, today, userToken } from './lib.mjs';
-import { expectError } from './finlib.mjs';
+import { api, DB, eq, EXPECTED_CATALOG, log, MODE, ok, request, roleUser, sql, sql1, suite, today, userToken } from './lib.mjs';
+import { categoryId, createAccount, expectError, FUND } from './finlib.mjs';
+import { setup as loanSetup } from './loanlib.mjs';
 
 const BEN_TABLES = ['Beneficiaries', 'CaseTypes', 'SocialStatuses'];
 const REMOVED_PERMISSIONS = [
@@ -97,8 +103,8 @@ export default async function bs(f) {
     log(`bs A1.3: catalog ${catalog.length}; Beneficiaries ${catalog.filter((p) => p.permission.startsWith('Inventory.Beneficiaries.')).length}`);
     eq(catalog.length, EXPECTED_CATALOG, 'catalog');
     // BS-A3 added the two Attachments permissions; the four base ones are what A1 kept.
-    eq(catalog.filter((p) => p.permission.startsWith('Inventory.Beneficiaries.') && !p.permission.startsWith('Inventory.Beneficiaries.Attachments.')).length,
-      4, 'Beneficiaries permissions');
+    eq(catalog.filter((p) => p.permission.startsWith('Inventory.Beneficiaries.') && !p.permission.startsWith('Inventory.Beneficiaries.Attachments.')
+      && p.permission !== 'Inventory.Beneficiaries.Delete').length, 4, 'Beneficiaries permissions');
     for (const p of REMOVED_PERMISSIONS) ok(!names.has(p), `${p} not in the catalog`);
     const list = REMOVED_PERMISSIONS.map((p) => `'${p}'`).join(',');
     const counts = sql1(`select (select count(*) from hr."AspNetRoleClaims" where "ClaimValue" in (${list})) || ' ' ||
@@ -388,6 +394,158 @@ export default async function bs(f) {
                                                    else 'Inventory.Beneficiaries.Attachments.Manage' end)`);
     log(`bs A3.5: roles with View/Update but missing the matching attachment permission: ${missing}`);
     eq(missing, '0', 'every holder granted');
+  });
+
+  // ---------------- A4 ----------------
+  const del = (id, token = admin) => request('DELETE', `/api/beneficiaries/${id}`, { token });
+  const deactivate = (id) => api('PUT', `/api/beneficiaries/${id}/active`, admin, { isActive: false }, [204]);
+  const GEN = FUND.general();
+  const cash = await createAccount(admin, { nameAr: `KPROOF-BS خزينة ${f.tag}`, fundId: GEN, opening: 1000 });
+  const loanPlaces = await loanSetup(f, admin, 'BS');
+  let nid = 0;
+  const nationalId = () => `2${String(parseInt(f.tag, 36) % 1e9).padStart(9, '0')}${String(7000 + (++nid)).padStart(4, '0')}`;
+  const A4P = await f.product('BS-A4');
+  const meal = await f.meal('BS-A4', [[A4P, 1]]);
+  const links = {
+    sponsorship: async (ben) => api('POST', '/api/finance/sponsorships', admin, {
+      sponsorSupplierId: f.ids.donor, beneficiaryId: ben, fundId: null, categoryId: null, amount: 100, preset: 'Monthly', intervalUnit: null,
+      intervalCount: null, startDate: today(), endDate: today(), purpose: `KPROOF-BS ${f.tag}`, notes: null }, [201]),
+    expensePayee: async (ben, expected = [201]) => request('POST', '/api/finance/expenses', { token: admin, body: {
+      date: today(), amount: 10, accountId: cash, categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null, payeeBeneficiaryId: ben,
+      payeeText: null, reference: null, notes: 'KPROOF-BS', kitchenId: null, seasonId: null, productionOrderId: null } }),
+    borrower: async (ben) => request('POST', '/api/finance/borrowers', { token: admin, body: {
+      fullName: `KPROOF-BS مقترض ${f.tag}-${nid}`, nationalId: nationalId(), phone: null, centerId: loanPlaces.center, villageId: loanPlaces.village, beneficiaryId: ben, notes: null } }),
+    distribution: async (ben) => request('POST', '/api/inventory/distributions', { token: admin, body: {
+      beneficiaryId: ben, warehouseId: f.ids.main, distributionDate: today(), notes: 'KPROOF-BS', source: 'Any', supplierId: null } }),
+    return: async (ben) => request('POST', '/api/inventory/returns', { token: admin, body: {
+      direction: 'FromBeneficiary', beneficiaryId: ben, supplierId: null, warehouseId: f.ids.main, returnDate: today(), reason: 'KPROOF-BS', sourceDistributionId: null, notes: null } }),
+    mealLine: async (ben) => {
+      const d = (await api('POST', '/api/meal-distributions', f.tokens.km, { kitchenId: f.ids.kitchen, date: today(), mode: 'Beneficiaries', recipientNote: 'KPROOF-BS' })).id;
+      return request('POST', `/api/meal-distributions/${d}/lines`, { token: f.tokens.km, body: { mealId: meal, qty: 1, beneficiaryId: ben } });
+    },
+  };
+  const kindOf = { sponsorship: 'كفالات', expensePayee: 'مصروفات للمستفيد', borrower: 'مقترضون', distribution: 'توزيعات', return: 'مرتجعات', mealLine: 'وجبات موزعة' };
+
+  await s.proof('A4.1', 'Refusals before any probe: an unknown id 404, an active beneficiary 409 Beneficiary.Active, InventoryManager (no Delete) 403', async () => {
+    const t = await caseType('حذف نشط');
+    const ben = await beneficiary([t]);
+    const missing = await del('01a14800-0000-7000-8000-0000000000ff');
+    log(`bs A4.1: unknown -> ${missing.status} ${missing.data?.title}`);
+    eq(missing.status, 404, 'unknown');
+    await expectError('DELETE', `/api/beneficiaries/${ben}`, admin, undefined, 409, 'Beneficiary.Active');
+    await deactivate(ben);
+    const im = await userToken(admin, roleUser('InventoryManager'));
+    const denied = await del(ben, im);
+    log(`bs A4.1: InventoryManager -> ${denied.status}`);
+    eq(denied.status, 403, 'InventoryManager');
+  });
+
+  await s.proof('A4.2', 'One 409 Beneficiary.InUse per probe: a beneficiary linked once by each path (sponsorship, expense payee, borrower, distribution, return, meal line), then deactivated, cannot be deleted - the Arabic list names that link', async () => {
+    const t = await caseType('حذف مرتبط');
+    for (const [name, link] of Object.entries(links)) {
+      const ben = await beneficiary([t]);
+      const r = await link(ben);
+      eq([200, 201].includes(r.status ?? 201), true, `${name} link created (${r.status ?? 201} ${r.data?.title ?? ''})`);
+      await deactivate(ben);
+      const body = await expectError('DELETE', `/api/beneficiaries/${ben}`, admin, undefined, 409, 'Beneficiary.InUse');
+      log(`bs A4.2: ${name} -> «${body.detail}» usages ${JSON.stringify(body.usages)}`);
+      ok(body.detail.includes(`${kindOf[name]}: 1`), `${name}: «${kindOf[name]}: 1» in the message`);
+      eq(body.usages.length, 1, `${name}: one usage row`);
+      eq(sql1(`select count(*) from ben."Beneficiaries" where "Id"='${ben}'`), '1', `${name}: still there`);
+    }
+  });
+
+  await s.proof('A4.3', 'Inactive and unlinked: 204 - the row, its 2 case-type links, its attachment row and file are gone; the Delete audit row holds the snapshot (case-type and priority names, the attachment\'s title/name/size, six zero probe counts)', async () => {
+    const [t1, t2] = [await caseType('حذف أ'), await caseType('حذف ب')];
+    const ben = await beneficiary([t1, t2], high.id);
+    const up = await upload(admin, ben, 'وثيقة.pdf', PDF, 'وثيقة الحذف');
+    eq(up.status, 200, 'attachment');
+    const path = sql1(`select "StoragePath" from ben."BeneficiaryAttachments" where "Id"='${up.data.id}'`);
+    await deactivate(ben);
+    const r = await del(ben);
+    eq(r.status, 204, 'delete');
+    const left = sql1(`select (select count(*) from ben."Beneficiaries" where "Id"='${ben}') || ' ' ||
+      (select count(*) from ben."BeneficiaryCaseTypes" where "BeneficiaryId"='${ben}') || ' ' ||
+      (select count(*) from ben."BeneficiaryAttachments" where "BeneficiaryId"='${ben}')`);
+    const full = root ? join(root, path) : null;
+    log(`bs A4.3: row/links/attachments left = ${left}; file ${full ?? '(root not set)'} exists: ${full ? existsSync(full) : '-'}`);
+    eq(left, '0 0 0', 'all rows gone');
+    if (full) ok(!existsSync(full), 'file gone');
+    const snap = JSON.parse(sql1(`select old_values->'deleteSnapshot' from shared.audit_logs where entity_name='Beneficiary' and entity_id='${ben}' and action=3`));
+    const deletes = sql1(`select string_agg(entity_name || ':' || action, ',' order by entity_name) from shared.audit_logs
+      where action=3 and (entity_id='${ben}' or entity_id like '${ben},%' or entity_id='${up.data.id}')`);
+    log(`bs A4.3: audit Delete rows ${deletes}`);
+    log(`bs A4.3: snapshot ${JSON.stringify(snap)}`);
+    eq(snap.caseTypesAr.length, 2, 'two case-type names');
+    eq(snap.priorityAr, 'عالية', 'priority name');
+    eq(snap.attachments[0].title, 'وثيقة الحذف', 'attachment title');
+    eq(snap.attachments[0].sizeBytes, PDF.length, 'attachment size');
+    eq(snap.usages.length, 6, 'six probe counts');
+    ok(snap.usages.every((u) => u.count === 0), 'every probe count is 0');
+    ok(deletes.includes('BeneficiaryAttachment:3') && deletes.includes('BeneficiaryCaseType:3'), 'each removed row has its own Delete row');
+    const history = sql1(`select count(*) from shared.audit_logs where entity_id='${ben}' and action in (1,2)`);
+    log(`bs A4.3: earlier audit rows about the beneficiary kept: ${history}`);
+    ok(Number(history) >= 2, 'history kept');
+  });
+
+  await s.proof('A4.4', 'Every new link to an INACTIVE beneficiary is refused: distribution create and header change (Distribution.BeneficiaryInactive), return (Return.BeneficiaryInactive), meal line (MealDistribution.BeneficiaryInactive), expense payee (Finance.BeneficiaryInactive), borrower create and update (Finance.BeneficiaryInactive), sponsorship (Sponsorship.BeneficiaryInactive); an unknown beneficiary on a borrower 404', async () => {
+    const t = await caseType('ربط غير نشط');
+    const ben = await beneficiary([t]);
+    const live = await beneficiary([t]);
+    await deactivate(ben);
+    const expect409 = (r, code, what) => { log(`bs A4.4: ${what} -> ${r.status} ${r.data?.title}`); eq(r.status, 409, what); eq(r.data?.title, code, `${what} code`); };
+    expect409(await links.distribution(ben), 'Distribution.BeneficiaryInactive', 'distribution');
+    const d = (await links.distribution(live)).data.id;
+    expect409(await request('PUT', `/api/inventory/distributions/${d}`, { token: admin, body: { beneficiaryId: ben, warehouseId: f.ids.main, distributionDate: today(), notes: null, source: 'Any', supplierId: null } }),
+      'Distribution.BeneficiaryInactive', 'distribution header change');
+    expect409(await links.return(ben), 'Return.BeneficiaryInactive', 'return');
+    expect409(await links.mealLine(ben), 'MealDistribution.BeneficiaryInactive', 'meal line');
+    expect409(await links.expensePayee(ben), 'Finance.BeneficiaryInactive', 'expense payee');
+    expect409(await links.borrower(ben), 'Finance.BeneficiaryInactive', 'borrower');
+    const b = (await links.borrower(null)).data.id;
+    const upd = await request('PUT', `/api/finance/borrowers/${b}`, { token: admin, body: {
+      fullName: `KPROOF-BS مقترض ${f.tag}-u`, nationalId: sql1(`select "NationalId" from fin."Borrowers" where "Id"='${b}'`), phone: null,
+      centerId: loanPlaces.center, villageId: loanPlaces.village, beneficiaryId: ben, notes: null } });
+    expect409(upd, 'Finance.BeneficiaryInactive', 'borrower update');
+    const unknown = await links.borrower('01a14800-0000-7000-8000-0000000000fe');
+    log(`bs A4.4: borrower with an unknown beneficiary -> ${unknown.status} ${unknown.data?.title}`);
+    eq(unknown.status, 404, 'borrower unknown beneficiary');
+    expect409(await request('POST', '/api/finance/sponsorships', { token: admin, body: {
+      sponsorSupplierId: f.ids.donor, beneficiaryId: ben, fundId: null, categoryId: null, amount: 100, preset: 'Monthly', intervalUnit: null,
+      intervalCount: null, startDate: today(), endDate: today(), purpose: `KPROOF-BS ${f.tag}`, notes: null } }), 'Sponsorship.BeneficiaryInactive', 'sponsorship');
+  });
+
+  await s.proof('A4.5', 'The race guard: while a session holds the delete lock (exclusive advisory key of the beneficiary) a distribution create for it waits, and goes through once the lock is released', async () => {
+    const t = await caseType('قفل');
+    const ben = await beneficiary([t]);
+    const hex = ben.replace(/-/g, '').slice(20);
+    const key = (0x424Cn << 48n) | BigInt(`0x${hex}`);
+    const args = ['-U', 'postgres', '-d', DB, '-Atc', `begin; select pg_advisory_xact_lock(${key}); select pg_sleep(3); commit;`];
+    const holder = MODE === 'LOCAL'
+      ? spawn('docker', ['exec', 'ams-modular-postgres', 'psql', ...args])
+      : spawn('psql', ['-h', 'localhost', '-p', '5544', ...args], { env: process.env });
+    const held = new Promise((resolve) => holder.on('exit', resolve));
+    for (let i = 0; i < 40 && sql1(`select count(*) from pg_locks where locktype='advisory' and granted and ((classid::bigint << 32) | objid::bigint) = ${key}`) === '0'; i += 1) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    const started = Date.now();
+    const r = await links.distribution(ben);
+    const waited = Date.now() - started;
+    await held;
+    log(`bs A4.5: key ${key}; distribution create -> ${r.status} after ${waited} ms (the holder slept 3000 ms)`);
+    eq(r.status, 201, 'create went through');
+    ok(waited >= 1500, 'it waited for the delete lock');
+  });
+
+  await s.proof('A4.6', `Catalog ${EXPECTED_CATALOG}; Inventory.Beneficiaries.Delete is held by Admin only; Seed.BeneficiaryDeleteV1 present`, async () => {
+    const catalog = await api('GET', '/api/permissions/catalog', admin);
+    const p = catalog.find((x) => x.permission === 'Inventory.Beneficiaries.Delete');
+    const holders = sql1(`select string_agg(r."Name", ',' order by r."Name") from hr."AspNetRoleClaims" c join hr."AspNetRoles" r on r."Id"=c."RoleId"
+      where c."ClaimType"='permissions' and c."ClaimValue"='Inventory.Beneficiaries.Delete'`);
+    log(`bs A4.6: catalog ${catalog.length}; ${p?.permission} «${p?.labelAr}» dangerous=${p?.isDangerous}; held by ${holders}; marker: ${sql1(`select "Description" from hr.settings where "Key"='Seed.BeneficiaryDeleteV1'`)}`);
+    eq(catalog.length, EXPECTED_CATALOG, 'catalog');
+    eq(p?.isDangerous, true, 'dangerous');
+    eq(holders, 'Admin', 'Admin only');
   });
 
   return s.results;

@@ -39,3 +39,8 @@ public sealed record UpdateBeneficiaryCommand(
 /// override at the distribution screen (N7 enforces this against a real
 /// <c>Beneficiary.IsActive</c> read, via <c>IBeneficiaryDirectory</c> since Phase 4).</summary>
 public sealed record SetBeneficiaryActiveCommand(Guid Id, bool IsActive) : ICommand;
+
+/// <summary>BS-A4: deletes an inactive beneficiary that nothing links to (409 otherwise) - one of the two owner-approved
+/// BR-007 exceptions. The result is the stored paths of its attachments, whose files the endpoint deletes after
+/// commit.</summary>
+public sealed record DeleteBeneficiaryCommand(Guid Id) : ICommand<IReadOnlyList<string>>;

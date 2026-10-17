@@ -15,6 +15,10 @@ public static class BeneficiariesPermissions
         public const string Create = "Inventory.Beneficiaries.Create";
         public const string Update = "Inventory.Beneficiaries.Update";
         public const string ChangeStatus = "Inventory.Beneficiaries.ChangeStatus";
+
+        /// <summary>BS-A4: delete an inactive, unlinked beneficiary. Dangerous; Admin only (InventoryRoleSeeder's
+        /// <c>Seed.BeneficiaryDeleteV1</c> keeps it off InventoryManager).</summary>
+        public const string Delete = "Inventory.Beneficiaries.Delete";
     }
 
     /// <summary>BS-A3: a beneficiary's documents and photos (decision 4: the <c>Inventory.</c> prefix, like the rest).</summary>

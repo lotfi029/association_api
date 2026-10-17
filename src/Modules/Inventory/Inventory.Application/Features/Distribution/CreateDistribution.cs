@@ -56,11 +56,14 @@ internal sealed class CreateDistributionHandler(
             return Result.Failure<Guid>(DistributionErrors.WarehouseIsKitchenStore);
         }
 
-        // split-sup-ben Phase 4: Beneficiary now lives in its own module/schema - existence is
-        // checked through IBeneficiaryDirectory rather than a direct db.Beneficiaries query.
-        if ((await beneficiaryDirectory.GetAsync([command.BeneficiaryId], ct)).Count == 0)
+        // BS-A4: the link guard (shared lock, then the directory read) - a new distribution needs an existing, active
+        // beneficiary, and a concurrent delete can't slip between this check and the insert.
+        switch (await BeneficiaryLinkGuard.CheckAsync(db, beneficiaryDirectory, command.BeneficiaryId, ct))
         {
-            return Result.Failure<Guid>(DistributionErrors.BeneficiaryNotFound);
+            case BeneficiaryLinkState.NotFound:
+                return Result.Failure<Guid>(DistributionErrors.BeneficiaryNotFound);
+            case BeneficiaryLinkState.Inactive:
+                return Result.Failure<Guid>(DistributionErrors.BeneficiaryInactive);
         }
 
         string number = await DocumentNumbering.NextAsync(db, "dst_number_seq", "DST", 6, ct);

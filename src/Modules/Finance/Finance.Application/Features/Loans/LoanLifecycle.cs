@@ -119,12 +119,12 @@ internal static class LoanRules
 
 /// <summary>Finance.Loans.Manage. §3.1 Register: the borrower (existing and active, or new inline), the active product
 /// (then locked, SR-5.5), the active project, the dates, the copied terms and the concurrent rule.</summary>
-internal sealed class RegisterLoanHandler(FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider)
+internal sealed class RegisterLoanHandler(FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider, IBeneficiaryDirectory beneficiaries)
     : ICommandHandler<RegisterLoanCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(RegisterLoanCommand command, CancellationToken ct = default)
     {
-        Result<LoanRegistration> prepared = await LoanRegistration.PrepareAsync(db, fundContext, timeProvider, command, ct);
+        Result<LoanRegistration> prepared = await LoanRegistration.PrepareAsync(db, fundContext, timeProvider, beneficiaries, command, ct);
         if (prepared.IsFailure)
         {
             return Result.Failure<Guid>(prepared.Error);
@@ -148,7 +148,8 @@ internal sealed class RegisterLoanHandler(FinanceDbContext db, IFundContext fund
 internal sealed record LoanRegistration(Guid FundId, LoanProduct Product, Guid BorrowerId, bool Concurrent, DateOnly ExecutionDate)
 {
     public static async Task<Result<LoanRegistration>> PrepareAsync(
-        FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, RegisterLoanCommand command, CancellationToken ct)
+        FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, IBeneficiaryDirectory beneficiaries, RegisterLoanCommand command,
+        CancellationToken ct)
     {
         if (command.RegistrationDate > OrganizationCalendar.Today(timeProvider))
         {
@@ -189,7 +190,7 @@ internal sealed record LoanRegistration(Guid FundId, LoanProduct Product, Guid B
         if (command.NewBorrower is NewBorrowerInput nb)
         {
             Result<Borrower> created = await BorrowerRules.CreateAsync(
-                db, nb.FullName, nb.NationalId, nb.Phone, nb.CenterId, nb.VillageId, nb.BeneficiaryId, nb.Notes, ct);
+                db, beneficiaries, nb.FullName, nb.NationalId, nb.Phone, nb.CenterId, nb.VillageId, nb.BeneficiaryId, nb.Notes, ct);
             if (created.IsFailure)
             {
                 return Result.Failure<LoanRegistration>(created.Error);
@@ -274,12 +275,12 @@ internal static class LoanOpeningRules
 /// execution date and the collected-so-far laid oldest first as opening allocations. No document and no ledger row: the
 /// loan fund's cash already reflects the past payout and collections. From then on its collections are normal documents.
 /// </summary>
-internal sealed class RegisterOpeningLoanHandler(FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider)
+internal sealed class RegisterOpeningLoanHandler(FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider, IBeneficiaryDirectory beneficiaries)
     : ICommandHandler<RegisterOpeningLoanCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(RegisterOpeningLoanCommand command, CancellationToken ct = default)
     {
-        Result<LoanRegistration> prepared = await LoanRegistration.PrepareAsync(db, fundContext, timeProvider, command.ToRegister(), ct);
+        Result<LoanRegistration> prepared = await LoanRegistration.PrepareAsync(db, fundContext, timeProvider, beneficiaries, command.ToRegister(), ct);
         if (prepared.IsFailure)
         {
             return Result.Failure<Guid>(prepared.Error);

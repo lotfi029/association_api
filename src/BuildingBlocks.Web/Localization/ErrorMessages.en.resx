@@ -1603,4 +1603,16 @@
   <data name="Beneficiary.AttachmentFileRequired" xml:space="preserve">
     <value>Choose a file to upload.</value>
   </data>
+  <data name="Beneficiary.Active" xml:space="preserve">
+    <value>Deactivate the beneficiary before deleting it.</value>
+  </data>
+  <data name="Beneficiary.InUse" xml:space="preserve">
+    <value>The beneficiary is linked to other records ({0}).</value>
+  </data>
+  <data name="Return.BeneficiaryInactive" xml:space="preserve">
+    <value>This beneficiary is inactive.</value>
+  </data>
+  <data name="Finance.BeneficiaryInactive" xml:space="preserve">
+    <value>The beneficiary is inactive.</value>
+  </data>
 </root>

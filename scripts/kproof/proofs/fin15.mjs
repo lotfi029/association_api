@@ -326,7 +326,10 @@ export default async function fin15(f) {
   // ---------------- A-1, A-2 ----------------
   await s.proof(12, 'A-1: the approvals list shows a pending collection with its loan number and borrower; command count of a page with a loan document = without + 1', async () => {
     ctx.pendingAcc = (await api('POST', `${L}/${ctx.i5}/collections`, acc, { date: day, amount: 600, accountId: ctx.account, method: null, notes: 'KPROOF A-1' }, [201])).transactionId;
-    const list = await api('GET', '/api/finance/approvals?page=1&pageSize=200', fm);
+    // The route's page-size parameter is `size` (default 50) and the queue is oldest first: read the LAST page of 200, where
+    // this run's newest pending document is (BS-A4: `pageSize` was ignored, which only showed once dev held 50 pending).
+    const first = await api('GET', '/api/finance/approvals?page=1&size=200', fm);
+    const list = first.totalCount > 200 ? await api('GET', `/api/finance/approvals?page=${Math.ceil(first.totalCount / 200)}&size=200`, fm) : first;
     const row1 = list.items.find((x) => x.id === ctx.pendingAcc);
     const d = await api('GET', `/api/finance/transactions/${ctx.pendingAcc}`, fm);
     log(`fin15 12: approvals row loanId ${row1?.loanId} loanNumber ${row1?.loanNumber} borrower «${row1?.borrowerName}»; detail ${d.loanNumber} «${d.borrowerName}»`);

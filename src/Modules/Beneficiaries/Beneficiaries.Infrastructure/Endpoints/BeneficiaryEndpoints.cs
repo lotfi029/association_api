@@ -2,10 +2,12 @@ using Beneficiaries.Contracts;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
+using BuildingBlocks.Web.Files;
 using BuildingBlocks.Web.Results;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Logging;
 using SharedKernel;
 
 namespace Beneficiaries.Infrastructure.Endpoints;
@@ -58,6 +60,26 @@ internal sealed class BeneficiaryEndpoints : IEndpoint
             Result result = await handler.HandleAsync(new SetBeneficiaryActiveCommand(id, request.IsActive), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.ChangeStatus);
+
+        // BS-A4: the command deletes the rows (inactive + unlinked only); the attachment files go after it committed.
+        beneficiaries.MapDelete("/{id:guid}", async (
+            Guid id, IFileStorage fileStorage, ILoggerFactory loggers,
+            ICommandHandler<DeleteBeneficiaryCommand, IReadOnlyList<string>> handler, CancellationToken ct) =>
+        {
+            Result<IReadOnlyList<string>> result = await handler.HandleAsync(new DeleteBeneficiaryCommand(id), ct);
+            if (result.IsFailure)
+            {
+                return result.ToProblem();
+            }
+
+            ILogger logger = loggers.CreateLogger<BeneficiaryEndpoints>();
+            foreach (string path in result.Value!)
+            {
+                await BeneficiaryAttachmentEndpoints.DeleteFileAsync(fileStorage, logger, path);
+            }
+
+            return Results.NoContent();
+        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Delete);
     }
 
     private sealed record UpdateBeneficiaryRequest(
