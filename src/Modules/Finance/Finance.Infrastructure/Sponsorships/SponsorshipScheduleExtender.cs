@@ -38,4 +38,47 @@ internal static class SponsorshipScheduleExtender
 
         return periods.Count;
     }
+
+    /// <summary>BS-A9 (owner decision D1b): how far ahead a payment may grow an open-ended schedule - at most this many
+    /// periods that have not started yet.</summary>
+    public const int MaxAheadToAbsorb = 60;
+
+    /// <summary>
+    /// BS-A9 (D1b, P2): a payment on an ACTIVE open-ended sponsorship that is larger than every open row generates more
+    /// periods ahead to absorb it - one at a time, at the current amount, continuing the index and <c>SeqNo</c> - until the
+    /// <paramref name="leftover"/> is covered, or the schedule holds <see cref="MaxAheadToAbsorb"/> periods that haven't
+    /// started yet, or <see cref="Sponsorship.MaxInstallments"/> rows. What remains after that stays plain income. A
+    /// suspended, cancelled or closed-ended sponsorship is never grown (the job's rule): its leftover stays income, and Resume
+    /// never re-applies it (D7). Called by the payment approval under the sponsorship and installment locks it already
+    /// holds (no new lock); the caller re-plans afterwards. Returns the rows added.
+    /// </summary>
+    public static int ExtendToAbsorb(
+        FinanceDbContext db, Sponsorship sponsorship, List<SponsorshipInstallment> installments, decimal leftover, DateOnly today)
+    {
+        if (sponsorship.EndDate is not null || sponsorship.Status != Domain.Enums.SponsorshipStatus.Active || leftover <= 0)
+        {
+            return 0;
+        }
+
+        int ahead = installments.Count(i => i.PeriodStart > today);
+        int added = 0;
+        while (leftover > 0 && ahead < MaxAheadToAbsorb && installments.Count < Sponsorship.MaxInstallments)
+        {
+            int index = installments.Count;
+            DateOnly start = SponsorshipScheduleBuilder.StartOf(sponsorship.StartDate, sponsorship.IntervalUnit, sponsorship.IntervalCount, index);
+            SchedulePeriod p = SponsorshipScheduleBuilder.BuildRolling(
+                sponsorship.StartDate, start, sponsorship.IntervalUnit, sponsorship.IntervalCount, sponsorship.Amount, firstIndex: index, firstSeqNo: index + 1)[0];
+            var installment = SponsorshipInstallment.Create(sponsorship.Id, p.SeqNo, p.PeriodStart, p.PeriodEnd, p.DueDate, p.ExpectedAmount);
+            db.SponsorshipInstallments.Add(installment);
+            installments.Add(installment);
+            leftover -= p.ExpectedAmount;
+            added++;
+            if (p.PeriodStart > today)
+            {
+                ahead++;
+            }
+        }
+
+        return added;
+    }
 }

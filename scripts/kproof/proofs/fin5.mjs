@@ -109,14 +109,14 @@ export default async function fin5(f) {
     assertConsistent('fin5 4');
   });
 
-  await s.proof(5, 'BS-A5 (A5/A6): no overpayment refusal - a payment above what is due is accepted at record and approval; it pays only the started period, the rest stays income (no credit row)', async () => {
+  await s.proof(5, 'BS-A5 (A6) + BS-A9 (D1): no overpayment refusal - a payment above what is due is accepted; it pays the started period, then the coming one in advance, and only what is beyond the whole schedule stays income (no credit row)', async () => {
     const id = await sponsorship({ amount: 100, start: today(), end: dayOffset(40) }); // due today and +30
     const p = await pay(id, 250);
     await approve(fm, p);
-    eq(paid(id), '100.00,0.00', 'only the started period is paid; +30 is not pre-paid');
+    eq(paid(id), '100.00,100.00', 'BS-A9: the started period, then +30 paid in advance');
     eq(sql1(`select count(*) from fin."SponsorshipAllocations" where "TransactionId" = '${p}' and "InstallmentId" is null`), '0', 'no credit row');
     const d = await detail(id);
-    eq(d.payments[0].allocatedToInstallments, 100, 'allocated 100');
+    eq(d.payments[0].allocatedToInstallments, 200, 'allocated 200 (the 50 beyond the schedule stays income)');
     eq(d.payments[0].credit, 0, 'no credit');
     assertConsistent('fin5 5');
   });

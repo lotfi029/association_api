@@ -5,8 +5,9 @@ namespace Finance.Domain.Sponsorships;
 /// <summary>
 /// O4 (owner decision): grace days per sponsor. The primary key is the sponsor's <see cref="SupplierId"/> (a bare Guid into
 /// <c>sup</c>, no foreign key). A sponsor with no row uses the global default in <c>fin.Settings</c>
-/// (<c>Finance.SponsorshipGraceDays</c> 7). BS-A5 (A6): the overpayment policy is removed - a payment pays the started
-/// periods and any rest simply stays income.
+/// (<c>Finance.SponsorshipGraceDays</c>, 0 since BS-A9 D1a). There is no default for a new row: the caller sends the
+/// value (the web pre-fills it from the GET, which returns the global default with <c>IsDefault</c>). BS-A5 (A6): the
+/// overpayment policy is removed.
 /// </summary>
 internal sealed class SponsorSettings : IAuditable
 {

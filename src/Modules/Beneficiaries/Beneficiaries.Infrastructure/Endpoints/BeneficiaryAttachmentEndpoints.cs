@@ -1,5 +1,6 @@
 using Beneficiaries.Contracts;
 using Beneficiaries.Domain.Errors;
+using Beneficiaries.Infrastructure.Attachments;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
@@ -8,6 +9,7 @@ using BuildingBlocks.Web.Results;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Net.Http.Headers;
 using SharedKernel;
@@ -38,7 +40,8 @@ internal sealed class BeneficiaryAttachmentEndpoints : IEndpoint
         // The form is read here, not bound as an IFormFile: the binder turns the multipart limit's InvalidDataException
         // (FileStorage:MaxUploadBytes per section) into a bare 400 with no code, and the owner's rule is 413.
         attachments.MapPost("/", async (
-            Guid id, HttpRequest request, ICommandHandler<UploadBeneficiaryAttachmentCommand, Guid> handler, CancellationToken ct) =>
+            Guid id, HttpRequest request, ICommandHandler<UploadBeneficiaryAttachmentCommand, Guid> handler, AttachmentUploadState uploadState,
+            IFileStorage fileStorage, BeneficiariesDbContext db, CancellationToken ct) =>
         {
             IFormCollection form;
             try
@@ -62,9 +65,38 @@ internal sealed class BeneficiaryAttachmentEndpoints : IEndpoint
                 return Result.Failure(BeneficiaryErrors.AttachmentTooLarge).ToProblem();
             }
 
-            Result<Guid> result = await handler.HandleAsync(
-                new UploadBeneficiaryAttachmentCommand(id, form["title"].ToString(), file.FileName, content), ct);
-            return result.Match(attachmentId => Results.Ok(new { id = attachmentId }), r => r.ToProblem());
+            Result<Guid> result;
+            try
+            {
+                result = await handler.HandleAsync(
+                    new UploadBeneficiaryAttachmentCommand(id, form["title"].ToString(), file.FileName, content), ct);
+            }
+            catch
+            {
+                // The command rolled back after its save (the decorator) - its temp file is not referenced by any row.
+                await DeleteTempAsync(fileStorage, uploadState);
+                throw;
+            }
+
+            if (result.IsFailure)
+            {
+                await DeleteTempAsync(fileStorage, uploadState);
+                return result.ToProblem();
+            }
+
+            // BS-A8 (L-A): the transaction has committed - only now is the file moved into place. P6: a beneficiary delete
+            // that committed in between removed the row; then the file is removed too (the only residual is a file the
+            // delete's own cleanup already missed - disk space, nothing else).
+            if (uploadState.Pending is PendingFileWrite pending)
+            {
+                fileStorage.Commit(pending);
+                if (!await db.BeneficiaryAttachments.AnyAsync(a => a.Id == result.Value, CancellationToken.None))
+                {
+                    await fileStorage.DeleteCommittedAsync(pending.RelativePath, CancellationToken.None);
+                }
+            }
+
+            return Results.Ok(new { id = result.Value });
         }).Accepts<IFormFile>("multipart/form-data").RequirePermission(BeneficiariesPermissions.Attachments.Manage).DisableAntiforgery();
 
         attachments.MapGet("/{attachmentId:guid}/content", async (
@@ -104,6 +136,15 @@ internal sealed class BeneficiaryAttachmentEndpoints : IEndpoint
             await DeleteFileAsync(fileStorage, loggers.CreateLogger<BeneficiaryAttachmentEndpoints>(), result.Value!);
             return Results.NoContent();
         }).RequirePermission(BeneficiariesPermissions.Attachments.Manage);
+    }
+
+    private static async Task DeleteTempAsync(IFileStorage fileStorage, AttachmentUploadState uploadState)
+    {
+        if (uploadState.Pending is PendingFileWrite pending)
+        {
+            await fileStorage.DeleteAsync(pending, CancellationToken.None);
+            uploadState.Pending = null;
+        }
     }
 
     /// <summary>After the row's removal committed. Not cancellable by the request (the row is already gone).</summary>

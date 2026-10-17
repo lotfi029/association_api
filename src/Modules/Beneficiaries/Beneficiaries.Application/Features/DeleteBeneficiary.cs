@@ -60,9 +60,10 @@ internal sealed class DeleteBeneficiaryHandler(BeneficiariesDbContext db, IEnume
         List<BeneficiaryUsage> used = [.. usages.Where(u => u.Count > 0)];
         if (used.Count > 0)
         {
-            string usageAr = string.Join("، ", used.Select(u => $"{u.KindAr}: {u.Count}"));
+            // BS-A8 (M3): «كفالات: 2 (منها 1 ملغاة)» - the cancelled share is shown, and still blocks.
+            string usageAr = string.Join("، ", used.Select(u => u.Cancelled > 0 ? $"{u.KindAr}: {u.Count} (منها {u.Cancelled} ملغاة)" : $"{u.KindAr}: {u.Count}"));
             return Result.Failure<IReadOnlyList<string>>(BeneficiaryErrors.InUse(
-                usageAr, [.. used.Select(u => (object)new { moduleAr = u.ModuleAr, kindAr = u.KindAr, count = u.Count })]));
+                usageAr, [.. used.Select(u => (object)new { moduleAr = u.ModuleAr, kindAr = u.KindAr, count = u.Count, cancelled = u.Cancelled })]));
         }
 
         List<BeneficiaryCaseType> links = await db.BeneficiaryCaseTypes.Where(l => l.BeneficiaryId == command.Id).ToListAsync(ct);
@@ -82,7 +83,7 @@ internal sealed class DeleteBeneficiaryHandler(BeneficiariesDbContext db, IEnume
             caseTypesAr = caseTypeNames,
             priorityAr = priorityName,
             attachments = attachments.Select(a => new { a.Title, a.OriginalName, a.ContentType, a.SizeBytes }).ToList(),
-            usages = usages.Select(u => new { moduleAr = u.ModuleAr, kindAr = u.KindAr, count = u.Count }).ToList(),
+            usages = usages.Select(u => new { moduleAr = u.ModuleAr, kindAr = u.KindAr, count = u.Count, cancelled = u.Cancelled }).ToList(),
         });
 
         db.BeneficiaryAttachments.RemoveRange(attachments);

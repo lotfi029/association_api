@@ -170,7 +170,7 @@ internal static class SponsorshipReadModel
                 s.Id, s.Number, s.SponsorSupplierId, sponsorNames.GetValueOrDefault(s.SponsorSupplierId, string.Empty),
                 s.BeneficiaryId, beneficiaryNames.GetValueOrDefault(s.BeneficiaryId, string.Empty), s.FundId, s.Amount,
                 s.Preset.ToString(), s.IntervalUnit.ToString(), s.IntervalCount, s.StartDate, s.EndDate, s.Status.ToString(),
-                new SponsorshipTotals(f.Expected, f.DueToDate, f.Received, f.Pending, f.Remaining, f.Overdue, f.OverdueCount, f.Credit, f.CollectionRate),
+                new SponsorshipTotals(f.Expected, f.DueToDate, f.Received, f.Pending, f.Remaining, f.Overdue, f.OverdueCount, f.Credit, f.CollectionRate, f.Advance, f.PaidToDate),
                 s.EndDate is null);
         })];
     }

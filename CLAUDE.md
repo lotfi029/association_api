@@ -4363,20 +4363,74 @@ One commit per session (BS-A0…A7, A1b). Full proofs in PROGRESS `## BS-A0` …
   - `BeneficiarySummary` carries `caseTypes[]` and `priority`;
   - `ben.BeneficiaryPriorities` is managed like case types (`Settings.View`/`Update`), deactivated and never deleted;
   - existing beneficiaries have no priority (null, never guessed).
-- **The sponsorship allocation rule (change #6):** a payment pays only Open installments whose period has started by **the
-  payment document's date**, oldest due first, then `SeqNo`. The rest stays plain income: no credit row, no flag.
+- **The sponsorship allocation rule (BS-A9 owner decision D1, replacing BS-A5's "started periods only"):** a payment pays
+  the oldest unpaid installments first (FIFO by `DueDate`, then `SeqNo`) over EVERY Open installment: the started months
+  first, then the coming months (an advance payment). Only what is beyond the whole generated schedule stays plain income
+  (no credit row, no flag). One place: `SponsorshipAllocator.Allocate` through `SponsorshipLedger.PlanPayment`, at approval.
+  - **Allocation is bookkeeping only (D7):** the money always stays in the account; nothing is ever paid to a beneficiary
+    automatically.
+  - **D1b:** an **Active** open-ended sponsorship grows its schedule to absorb a leftover
+    (`SponsorshipScheduleExtender.ExtendToAbsorb`). It adds up to 60 periods that haven't started and no more than the
+    600-row cap, inside the approval, under the sponsorship → installments locks it already holds (no new lock), then
+    plans again.
+  - **P2:** a Suspended (or closed-ended) sponsorship never grows: its leftover is income, and Resume never re-applies it.
   - A payment dated after today is 400 `Finance.FutureDate`.
   - Old credit rows are history: `Unallocate` still reverses them, and no new code creates one.
+  - **Amend keeps the old price on a month already paid in advance:** it re-prices only rows with `PaidAmount == 0`.
+  - **A pending payment does not clear a late month:** allocation happens at approval (D-FIN-16).
+- **The late rule (D1), one copy:** `SponsorshipTotalsCalculator.IsOverdue` = Open, `PeriodStart ≤ today`,
+  `DueDate + grace ≤ today` and `Paid < Expected`.
+  - A future month is never late, and neither is one paid in advance.
+  - **Grace (D1a):** the global default is **0** (late from the first day). Migration `BSA9SponsorGraceZero` changed it from
+    7 only where it was still 7. A sponsor's own `SponsorSettings` row can still give that sponsor grace.
+  - **No second copy of the rule:** `OverdueInstallments.LoadAsync` prefilters on `DueDate ≤ today` and then calls
+    `IsOverdue`.
+- **Totals (`SponsorshipTotalsCalculator.Compute`, P1):**
+  - Expected counts every row of a closed-ended sponsorship, and only the started rows of an open-ended one.
+  - **Remaining** = Σ (Expected − Paid) over those same rows.
+  - **Received** counts every `PaidAmount`, advance included.
+  - **Advance** («مدفوع مقدمًا») = paid on this sponsorship's own rows that haven't started.
+  - **CollectionRate** = `PaidToDate` (paid on rows due by today) ÷ `DueToDate`, never above 100 %.
 - **Open-ended sponsorships (change #4):**
   - `EndDate` null, with `IsOpenEnded` a stored generated column.
-  - `SponsorshipScheduleExtender` is the **one place** that grows a schedule to `PeriodStart ≤ today + 12 months`. It is
-    called by Activate, Resume, Amend and `SponsorshipScheduleJob`.
+  - `SponsorshipScheduleExtender` is the **one place** that grows a schedule:
+    - to `PeriodStart ≤ today + 12 months`, called by Activate, Resume, Amend and `SponsorshipScheduleJob`;
+    - plus `ExtendToAbsorb` (above).
   - The job's lock order is the payment approval's: sponsorship row → installments by Id, with no document or account lock.
   - An open-ended sponsorship never auto-completes; Amend can make one open-ended (R4), never the reverse.
   - Its totals count started periods only.
-- **`totalPaidOut` (dashboard):** approved expenses whose payee is a beneficiary with ≥ 1 non-Draft sponsorship (any fund,
-  any category), minus their approved reversals, each by its document date. `totalCollected` is approved sponsorship
-  incomes minus their approved reversals.
+  - **M5:** the job tries each sponsorship on its own. A failure is logged with the id and counted in `LogRun`, and the run
+    goes on. After any failure the next run is due within `Finance:SponsorshipScheduleJobRetryMinutes` (default 5), not the
+    24 h interval.
+- **The sponsorship dashboard and reports, one definition each (BS-A9 §1; plan `SPONSOR-DASHBOARD-LATE-PLAN.md`).**
+  - **The status predicate (P3), `SponsorshipOwed`:**
+    - required, collected and late count Open installments of **Active, Suspended and Cancelled** sponsorships, in fund
+      scope. Suspended is included: its pre-suspension rows stay Open and owed (a recorded deviation from P3's "Active +
+      Cancelled");
+    - advance counts paid on not-started Open rows of **Active** sponsorships only.
+  - **Due in a month:** Open installments with `DueDate` in that calendar month. Required = Σ Expected; collected = Σ Paid
+    (advance included); remaining = the difference.
+  - **Late:** `IsOverdue` over the same set. "Earlier months" means `DueDate` before the month's start.
+  - **Paid out:** approved expenses whose payee beneficiary has ≥ 1 non-Draft sponsorship (any fund, any category), minus
+    their approved reversals.
+  - **Collected (range):** approved incomes carrying a sponsorship, minus their approved reversals.
+  - Both are by document date; each reversal counts on its own date (`SponsorshipMoney`).
+  - **One builder:** `SponsorDueBuilder` builds the sponsor rows. The dashboard shows the first 20 owing ones, and report R-S2
+    pages them all, so the two can't disagree. Names and phones come from one `ISupplierDirectory.GetContactsAsync` call.
+  - **Range:** defaults to 1 January → today; at most 120 months on both the dashboard and R-S1 (`SponsorshipRanges`, P4).
+  - **The reports** live under `/api/finance/reports`:
+    - `sponsorships/monthly` (R-S1; as of today, not a historical snapshot - its `note`);
+    - `sponsorships/sponsors-due` (R-S2; `month` is `yyyy-MM`, from the earliest sponsorship start to the current month +
+      12);
+    - `sponsorships/paid-out` (R-S3);
+    - `overdue-aging` (R-S4).
+  - There is no API reports catalog; the web's reports hub lists them.
+- **M3, the delete message:** a probe's `BeneficiaryUsage.Cancelled` is the cancelled (or rejected) share. The refusal reads
+  «كفالات: 2 (منها 1 ملغاة)». A cancelled row still blocks the delete.
+- **L-A, attachment upload against delete:** the upload takes the beneficiary's link key SHARED before `AttachmentLock` and
+  checks the beneficiary after it, so a delete that went first gives 404. The file is moved into place by the endpoint
+  after the transaction commits (`AttachmentUploadState`), never inside the handler. If the row is gone by then, the file
+  is removed (P6).
 - **Dates in server text are `dd/MM/yyyy`; instants are `dd/MM/yyyy HH:mm`, Cairo local time (change #9, R11).**
   - This covers CSV cells (`CsvFormat`), server-built text lines and an ISO-date argument in a ProblemDetails `detail`.
   - `args`, every JSON field, export file names (`yyyyMMdd`), markers and stored settings stay ISO.

@@ -1606,4 +1606,13 @@
   <data name="Finance.BeneficiaryInactive" xml:space="preserve">
     <value>The beneficiary is inactive.</value>
   </data>
+  <data name="Finance.ReportRangeInvalid" xml:space="preserve">
+    <value>The start date must be on or before the end date.</value>
+  </data>
+  <data name="Finance.ReportRangeTooLong" xml:space="preserve">
+    <value>The range may cover at most 120 months.</value>
+  </data>
+  <data name="Finance.ReportMonthOutOfRange" xml:space="preserve">
+    <value>The month is outside the sponsorships' months (from the earliest sponsorship start to 12 months after the current month).</value>
+  </data>
 </root>

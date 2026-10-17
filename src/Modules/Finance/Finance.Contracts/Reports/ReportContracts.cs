@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using BuildingBlocks.Messaging;
 
 namespace Finance.Contracts.Reports;
@@ -78,9 +79,14 @@ public sealed record GetKitchenReportQuery(DateOnly From, DateOnly To, Guid? Kit
 
 /// <summary>Sponsorships report (FR-46), per sponsorship / sponsor / beneficiary. Every figure comes from
 /// <c>SponsorshipTotalsCalculator</c>; a group sums its sponsorships and recomputes the rate the same way.</summary>
+/// <summary>BS-A8 (review L6): <see cref="StartDate"/>, <see cref="EndDate"/> and <see cref="IsOpenEnded"/> are filled only when
+/// the report is grouped by sponsorship (omitted from the JSON otherwise); the CSV adds them in that grouping.</summary>
 public sealed record SponsorshipReportRow(
     Guid Id, string NameAr, int Sponsorships, decimal Expected, decimal DueToDate, decimal Received, decimal Remaining, decimal Overdue,
-    int OverdueCount, decimal Credit, decimal CollectionRate);
+    int OverdueCount, decimal Credit, decimal CollectionRate,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? StartDate = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? EndDate = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? IsOpenEnded = null);
 
 public sealed record SponsorshipReport(string GroupBy, SponsorshipReportRow Total, IReadOnlyList<SponsorshipReportRow> Rows);
 
@@ -88,15 +94,17 @@ public sealed record GetSponsorshipReportQuery(string? GroupBy, string? Status, 
 
 /// <summary>Overdue aging: open, not fully paid installments past due + the sponsor's grace days, bucketed by days past
 /// that point (1-30 / 31-60 / 61-90 / 90+).</summary>
+/// <summary>One late installment (R-S4). BS-A9: <see cref="SponsorSupplierId"/> and <see cref="SponsorPhone"/> are appended;
+/// <see cref="DueDate"/> is the late month.</summary>
 public sealed record OverdueInstallmentRow(
     Guid SponsorshipId, string SponsorshipNumber, string SponsorNameAr, string BeneficiaryNameAr, int SeqNo, DateOnly DueDate, int GraceDays,
-    int DaysOverdue, string Bucket, decimal Outstanding);
+    int DaysOverdue, string Bucket, decimal Outstanding, Guid SponsorSupplierId, string? SponsorPhone);
 
 public sealed record AgingBucket(string Bucket, int Count, decimal Amount);
 
 public sealed record OverdueAgingReport(DateOnly AsOf, IReadOnlyList<AgingBucket> Buckets, int Count, decimal Amount, IReadOnlyList<OverdueInstallmentRow> Rows);
 
-public sealed record GetOverdueAgingQuery(Guid? SponsorId, int? Page = null, int? PageSize = null) : IQuery<OverdueAgingReport>;
+public sealed record GetOverdueAgingQuery(Guid? SponsorId, int? Page = null, int? PageSize = null, Guid? FundId = null) : IQuery<OverdueAgingReport>;
 
 /// <summary>The register: every document in any status, with who did what and when.</summary>
 public sealed record RegisterRow(

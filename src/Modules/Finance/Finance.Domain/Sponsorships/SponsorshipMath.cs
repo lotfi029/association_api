@@ -6,20 +6,21 @@ namespace Finance.Domain.Sponsorships;
 internal sealed record OpenInstallment(Guid Id, DateOnly PeriodStart, DateOnly DueDate, int SeqNo, decimal Remaining);
 
 /// <summary>
-/// D-FIN-16 + BS-A5 (A5): FIFO allocation of a payment over the open installments whose period has STARTED by
-/// <paramref name="asOf"/> (the payment's date) - oldest due first (<c>DueDate</c>, then <c>SeqNo</c>), so a partly paid one
-/// is filled before the next; partial allowed (FR-35). A future period is never pre-paid. Pure. Returns the parts per
-/// installment and what is left over - BS-A5: the rest simply stays income on the account, linked to no period (no credit
-/// row, no flag, no message).
+/// D-FIN-16 + BS-A9 (owner decision D1, replacing BS-A5's "started periods only"): FIFO allocation of a payment over EVERY
+/// open installment with something left to pay - oldest due first (<c>DueDate</c>, then <c>SeqNo</c>), so the started
+/// months are filled first and the coming months after them (an advance payment); partial allowed (FR-35). Pure. Returns the
+/// parts per installment and what is left over beyond the whole generated schedule - it stays plain income on the account,
+/// linked to no period (no credit row, no flag). Allocation is bookkeeping for the month status only: the money never moves
+/// (D7). The future-date rule (a payment dated after today) lives in the record handler, not here.
 /// </summary>
 internal static class SponsorshipAllocator
 {
     public static (IReadOnlyList<(Guid InstallmentId, decimal Amount)> Parts, decimal Left) Allocate(
-        IEnumerable<OpenInstallment> open, decimal amount, DateOnly asOf)
+        IEnumerable<OpenInstallment> open, decimal amount)
     {
         List<(Guid, decimal)> parts = [];
         decimal left = amount;
-        foreach (OpenInstallment i in open.Where(i => i.Remaining > 0 && i.PeriodStart <= asOf).OrderBy(i => i.DueDate).ThenBy(i => i.SeqNo))
+        foreach (OpenInstallment i in open.Where(i => i.Remaining > 0).OrderBy(i => i.DueDate).ThenBy(i => i.SeqNo))
         {
             if (left <= 0)
             {
@@ -38,21 +39,24 @@ internal static class SponsorshipAllocator
 /// <summary>The totals of one sponsorship (FR-34), before they are a contract.</summary>
 internal sealed record SponsorshipFigures(
     decimal Expected, decimal DueToDate, decimal Received, decimal Pending, decimal Remaining, decimal Overdue, int OverdueCount,
-    decimal Credit, decimal CollectionRate);
+    decimal Credit, decimal CollectionRate, decimal Advance, decimal PaidToDate);
 
 /// <summary>
 /// FR-34, one function for the detail, the list and the reports - never recomputed elsewhere. Suspended, cancelled and
-/// waived installments are not expected (O6); what they already received still counts as received, and as expected-and-met,
-/// so <c>Remaining = Expected − Received</c> is exactly the unpaid part of the open installments. BS-A5 (owner decision): for
-/// an OPEN-ended sponsorship only the installments whose period has started (<c>PeriodStart ≤ today</c>) count at all - the
-/// rolling window ahead is not yet owed; a closed-ended one is unchanged.
+/// waived installments are not expected (O6); what they already received still counts as expected-and-met. The COUNTED rows
+/// are every installment of a closed-ended sponsorship, and only the started ones (<c>PeriodStart ≤ today</c>) of an
+/// open-ended one (BS-A5: the rolling window ahead is not yet owed).
 /// <list type="bullet">
-/// <item>Expected: open installments' expected amounts + the paid part of the others.</item>
-/// <item>DueToDate: the same, for installments due on or before today.</item>
-/// <item>Received: Σ PaidAmount. Pending: Σ pending payments. Credit: Σ live credit allocations («رصيد دائن»).</item>
-/// <item>Overdue (D-FIN-17): open installments with <c>DueDate + graceDays &lt; today</c> and <c>Paid &lt; Expected</c>, by the
-/// sponsor's own grace days (O4).</item>
-/// <item>Collection rate: Received ÷ DueToDate (0 when nothing is due yet), as a percentage with 2 decimals.</item>
+/// <item>Expected: Σ over the counted rows (an open row's expected amount, another row's paid part).</item>
+/// <item>DueToDate: the same, for counted rows due on or before today.</item>
+/// <item>Received: Σ PaidAmount of EVERY row, advance included (BS-A9). Pending: Σ pending payments. Credit: Σ live credit
+/// allocations (history, BS-A5).</item>
+/// <item>Remaining (BS-A9/P1): Σ (Expected − Paid) over the same counted rows - an advance never makes it negative, and a
+/// closed-ended sponsorship's prepaid future months are not "remaining".</item>
+/// <item>Advance (BS-A9): Σ PaidAmount on this sponsorship's own rows whose period has not started («مدفوع مقدمًا»).</item>
+/// <item>Overdue: <see cref="IsOverdue"/> - the ONE late rule (D1).</item>
+/// <item>PaidToDate / Collection rate (P1): Σ Paid on counted rows due on or before today, and that ÷ DueToDate - never
+/// above 100 %.</item>
 /// </list>
 /// </summary>
 internal static class SponsorshipTotalsCalculator
@@ -60,20 +64,32 @@ internal static class SponsorshipTotalsCalculator
     public static SponsorshipFigures Compute(
         IReadOnlyCollection<SponsorshipInstallment> all, bool openEnded, decimal pending, decimal credit, int graceDays, DateOnly today)
     {
-        IReadOnlyCollection<SponsorshipInstallment> installments = openEnded ? [.. all.Where(i => i.PeriodStart <= today)] : all;
+        IReadOnlyCollection<SponsorshipInstallment> counted = openEnded ? [.. all.Where(i => i.PeriodStart <= today)] : all;
         static decimal Counted(SponsorshipInstallment i) => i.State == InstallmentState.Open ? i.ExpectedAmount : i.PaidAmount;
 
-        decimal expected = installments.Sum(Counted);
-        decimal dueToDate = installments.Where(i => i.DueDate <= today).Sum(Counted);
-        decimal received = installments.Sum(i => i.PaidAmount);
-        List<SponsorshipInstallment> overdue = [.. installments.Where(i => IsOverdue(i, graceDays, today))];
-        decimal rate = dueToDate == 0 ? 0 : Math.Round(received * 100 / dueToDate, 2);
+        decimal expected = counted.Sum(Counted);
+        List<SponsorshipInstallment> due = [.. counted.Where(i => i.DueDate <= today)];
+        decimal dueToDate = due.Sum(Counted);
+        decimal received = all.Sum(i => i.PaidAmount);
+        decimal remaining = counted.Sum(i => Counted(i) - i.PaidAmount);
+        decimal advance = all.Where(i => i.PeriodStart > today).Sum(i => i.PaidAmount);
+        List<SponsorshipInstallment> overdue = [.. counted.Where(i => IsOverdue(i, graceDays, today))];
+        decimal paidToDate = due.Sum(i => i.PaidAmount);
+        decimal rate = Rate(paidToDate, dueToDate);
         return new SponsorshipFigures(
-            expected, dueToDate, received, pending, expected - received, overdue.Sum(i => i.ExpectedAmount - i.PaidAmount), overdue.Count, credit, rate);
+            expected, dueToDate, received, pending, remaining, overdue.Sum(i => i.ExpectedAmount - i.PaidAmount), overdue.Count, credit, rate, advance,
+            paidToDate);
     }
 
+    /// <summary>The collection rate (P1): paid on the rows due so far ÷ what was due so far, a percentage with 2 decimals
+    /// (0 when nothing is due yet). A group of sponsorships sums both sides first.</summary>
+    public static decimal Rate(decimal paidToDate, decimal dueToDate) => dueToDate == 0 ? 0 : Math.Round(paidToDate * 100 / dueToDate, 2);
+
+    /// <summary>BS-A9 (owner decision D1, P8): THE late rule, the only copy. An installment is late only when its period
+    /// has started, its due date plus the sponsor's grace days (default 0 - late from day 1) is today or earlier, and it is
+    /// not fully paid. A future month - or one paid in advance - is never late.</summary>
     public static bool IsOverdue(SponsorshipInstallment i, int graceDays, DateOnly today) =>
-        i.State == InstallmentState.Open && i.PaidAmount < i.ExpectedAmount && i.DueDate.AddDays(graceDays) < today;
+        i.State == InstallmentState.Open && i.PeriodStart <= today && i.DueDate.AddDays(graceDays) <= today && i.PaidAmount < i.ExpectedAmount;
 
     /// <summary>Paid / PartiallyPaid / Unpaid (derived, F0 #6) - or the stored state when it is not Open.</summary>
     public static string PaymentStatus(SponsorshipInstallment i) => i.State switch

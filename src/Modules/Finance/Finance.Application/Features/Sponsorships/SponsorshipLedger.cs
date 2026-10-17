@@ -70,18 +70,20 @@ internal static class SponsorshipLedger
         return new SponsorshipState(sponsorship, installments, live, grace);
     }
 
-    /// <summary>O4: the sponsor's own grace days, else the global default in <c>fin.Settings</c>.</summary>
+    /// <summary>O4: the sponsor's own grace days, else the global default in <c>fin.Settings</c> (BS-A9 D1a: 0 - late
+    /// from the first day).</summary>
     public static async Task<int> GraceDaysForAsync(FinanceDbContext db, Guid supplierId, CancellationToken ct)
     {
         SponsorSettings? own = await db.SponsorSettings.AsNoTracking().FirstOrDefaultAsync(s => s.SupplierId == supplierId, ct);
-        return own?.GraceDays ?? await FinanceSettingsReader.GetIntAsync(db, FinanceSettingKeys.SponsorshipGraceDays, 7, ct);
+        return own?.GraceDays ?? await FinanceSettingsReader.GetIntAsync(db, FinanceSettingKeys.SponsorshipGraceDays, 0, ct);
     }
 
-    /// <summary>BS-A5 (A5): FIFO over the open installments whose period has started by <paramref name="asOf"/> - the
-    /// payment's own date. Never refused for its size: what is left over stays plain income.</summary>
-    public static PaymentPlan PlanPayment(SponsorshipState state, decimal amount, DateOnly asOf)
+    /// <summary>BS-A9 (D1): FIFO over every open installment - the started months first, then the coming ones (an advance).
+    /// Never refused for its size: what is left beyond the generated schedule stays plain income (an open-ended, Active
+    /// sponsorship first grows its schedule to absorb it - <c>SponsorshipScheduleExtender.ExtendToAbsorb</c>, D1b).</summary>
+    public static PaymentPlan PlanPayment(SponsorshipState state, decimal amount)
     {
-        (IReadOnlyList<(Guid InstallmentId, decimal Amount)> parts, decimal left) = SponsorshipAllocator.Allocate(state.Open, amount, asOf);
+        (IReadOnlyList<(Guid InstallmentId, decimal Amount)> parts, decimal left) = SponsorshipAllocator.Allocate(state.Open, amount);
         return new PaymentPlan(parts, left);
     }
 

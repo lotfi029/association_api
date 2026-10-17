@@ -76,14 +76,11 @@ export default async function fin9(f) {
 
   await s.proof(2, 'C1 Cancel: the partly-paid future installment is Cancelled keeping its 500, the fully paid one stays Open; C1b: reversing the payment afterwards cancels both', async () => {
     const d = await donor('F9-2');
-    // BS-A5: a payment no longer pays a period that hasn't started, so a partly paid FUTURE installment exists only in
-    // pre-BS-A5 data. Pay two started periods, then move the whole schedule 41 days forward (dues +1, ≈ +31) to recreate it.
-    const id = await sponsorship({ sponsor: d, start: dayOffset(-40), end: dayOffset(5) }); // dues −40, ≈ −10
+    // BS-A9 (N4): a payment pays ahead again (FIFO over every open installment, D1), so a real payment makes the partly paid
+    // FUTURE installment - no SQL date shift. Both periods start after today (dues +1, ≈ +32).
+    const id = await sponsorship({ sponsor: d, start: dayOffset(1), end: dayOffset(40) });
     const p = await pay(id, 1500);
-    eq(inst(id), '1:1000.00,1:500.00', 'FIFO');
-    sql(`update fin."Sponsorships" set "StartDate" = "StartDate" + 41, "EndDate" = "EndDate" + 41 where "Id" = '${id}';
-      update fin."SponsorshipInstallments" set "PeriodStart" = "PeriodStart" + 41, "PeriodEnd" = "PeriodEnd" + 41, "DueDate" = "DueDate" + 41
-      where "SponsorshipId" = '${id}'`);
+    eq(inst(id), '1:1000.00,1:500.00', 'FIFO, paid in advance');
     await api('POST', `/api/finance/sponsorships/${id}/cancel`, acc, { reason: 'KPROOF F9: الكافل انسحب' }, [204]);
     log(`  POST /cancel -> 204; installments ${inst(id)}`);
     eq(inst(id), '1:1000.00,3:500.00', 'month 1 (fully paid) Open, month 2 Cancelled keeping its 500');

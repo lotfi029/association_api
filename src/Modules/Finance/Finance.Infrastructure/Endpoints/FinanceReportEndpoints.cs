@@ -89,9 +89,35 @@ internal sealed class FinanceReportEndpoints : IEndpoint
 
         reports.MapGet("/overdue-aging", async (
             ICurrentUser user, IQueryHandler<GetOverdueAgingQuery, OverdueAgingReport> handler, HttpContext http, CancellationToken ct,
-            Guid? sponsorId = null, string? format = null, int? page = null, int? pageSize = null) =>
-            await Respond(user, format, export => handler.HandleAsync(new GetOverdueAgingQuery(sponsorId, export ? null : page, pageSize), ct),
+            Guid? sponsorId = null, string? format = null, int? page = null, int? pageSize = null, Guid? fundId = null) =>
+            await Respond(user, format, export => handler.HandleAsync(new GetOverdueAgingQuery(sponsorId, export ? null : page, pageSize, fundId), ct),
                 FinanceReportCsv.OverdueAging, r => $"overdue-aging-{r.AsOf:yyyyMMdd}.csv", r => ListResults.WriteTotal(r.Rows, http)))
+            .RequirePermission(FinancePermissions.Reports.View);
+
+        // BS-A9 (D5): the sponsorship reports R-S1..R-S3 (R-S4 is /overdue-aging above). Fund-scoped; ?fundId out of scope is 404.
+        reports.MapGet("/sponsorships/monthly", async (
+            ICurrentUser user, IQueryHandler<GetMonthlySponsorshipReportQuery, MonthlySponsorshipReport> handler, CancellationToken ct,
+            DateOnly? from = null, DateOnly? to = null, Guid? fundId = null, string? format = null) =>
+            await Respond(user, format, _ => handler.HandleAsync(new GetMonthlySponsorshipReportQuery(from, to, fundId), ct),
+                FinanceReportCsv.SponsorshipsMonthly, r => $"sponsorships-monthly-{r.Range.From:yyyyMMdd}-{r.Range.To:yyyyMMdd}.csv"))
+            .RequirePermission(FinancePermissions.Reports.View);
+
+        reports.MapGet("/sponsorships/sponsors-due", async (
+            ICurrentUser user, IQueryHandler<GetSponsorsDueReportQuery, SponsorsDueReport> handler, HttpContext http, CancellationToken ct,
+            string? month = null, Guid? fundId = null, bool onlyWithDue = true, string? format = null, int? page = null, int? pageSize = null) =>
+            await Respond(user, format, export => handler.HandleAsync(
+                    new GetSponsorsDueReportQuery(month, fundId, onlyWithDue, export ? null : page, pageSize), ct),
+                FinanceReportCsv.SponsorsDue, r => $"sponsors-due-{r.MonthStart:yyyyMM}.csv", r => ListResults.WriteTotal(r.Rows, http)))
+            .RequirePermission(FinancePermissions.Reports.View);
+
+        reports.MapGet("/sponsorships/paid-out", async (
+            ICurrentUser user, IQueryHandler<GetSponsorshipPaidOutReportQuery, SponsorshipPaidOutReport> handler, HttpContext http, CancellationToken ct,
+            DateOnly? from = null, DateOnly? to = null, Guid? fundId = null, Guid? beneficiaryId = null, string? format = null,
+            int? page = null, int? pageSize = null) =>
+            await Respond(user, format, export => handler.HandleAsync(
+                    new GetSponsorshipPaidOutReportQuery(from, to, fundId, beneficiaryId, export ? null : page, pageSize), ct),
+                FinanceReportCsv.SponsorshipsPaidOut, r => $"sponsorships-paid-out-{r.Range.From:yyyyMMdd}-{r.Range.To:yyyyMMdd}.csv",
+                r => ListResults.WriteTotal(r.Rows, http)))
             .RequirePermission(FinancePermissions.Reports.View);
 
         reports.MapGet("/register", async (
@@ -143,7 +169,7 @@ internal sealed class FinanceReportEndpoints : IEndpoint
 
 /// <summary>The CSV shape of each report: Arabic headers, one section per block, cells through <see cref="CsvFormat"/>.
 /// CSV-1: every enum value goes through <see cref="FinanceEnumLabels"/>; dates, UTC stamps and booleans are formatted by
-/// <see cref="CsvFormat"/> (ISO dates, local <c>yyyy-MM-dd HH:mm</c>, «نعم»/«لا»).</summary>
+/// <see cref="CsvFormat"/> (BS-A6: <c>dd/MM/yyyy</c> dates, local <c>dd/MM/yyyy HH:mm</c>, «نعم»/«لا»).</summary>
 internal static class FinanceReportCsv
 {
     public static string FundStatement(FundStatement r)
@@ -271,12 +297,78 @@ internal static class FinanceReportCsv
     {
         var sb = new StringBuilder();
         void Row(params object?[] cells) => sb.AppendLine(CsvFormat.Row(cells));
-        Row("الاسم", "عدد الكفالات", "المتوقع", "المستحق حتى اليوم", "المحصّل", "المتبقي", "المتأخر", "أقساط متأخرة", "رصيد دائن", "نسبة التحصيل %");
+        // BS-A8 (review L6): grouped by sponsorship, each row also carries its start and end dates and whether it is open-ended.
+        bool dated = r.GroupBy == "sponsorship";
+        object?[] header = ["الاسم", "عدد الكفالات", "المتوقع", "المستحق حتى اليوم", "المحصّل", "المتبقي", "المتأخر", "أقساط متأخرة", "رصيد دائن", "نسبة التحصيل %"];
+        Row(dated ? [.. header, "تاريخ البدء", "تاريخ الانتهاء", "مفتوحة"] : header);
         foreach (SponsorshipReportRow x in r.Rows.Append(r.Total))
         {
-            Row(x.NameAr, x.Sponsorships, x.Expected, x.DueToDate, x.Received, x.Remaining, x.Overdue, x.OverdueCount, x.Credit, x.CollectionRate);
+            object?[] cells = [x.NameAr, x.Sponsorships, x.Expected, x.DueToDate, x.Received, x.Remaining, x.Overdue, x.OverdueCount, x.Credit, x.CollectionRate];
+            Row(dated ? [.. cells, x.StartDate, x.EndDate, x.IsOpenEnded] : cells);
         }
 
+        return sb.ToString();
+    }
+
+    /// <summary>BS-A9 R-S1, with the P5 note as the last line.</summary>
+    public static string SponsorshipsMonthly(MonthlySponsorshipReport r)
+    {
+        var sb = new StringBuilder();
+        void Row(params object?[] cells) => sb.AppendLine(CsvFormat.Row(cells));
+        Row("من", r.Range.From, "إلى", r.Range.To);
+        Row("الشهر", "المطلوب", "المحصّل عن الشهر", "المتبقي", "غير المسدد حتى اليوم", "المصروف للمستفيدين", "المقبوض فعليًا في الشهر");
+        foreach (MonthlySponsorshipRow x in r.Rows)
+        {
+            Row(x.MonthStart, x.Required, x.CollectedForMonth, x.Remaining, x.UnpaidNow, x.PaidOut, x.CashReceived);
+        }
+
+        Row("الإجمالي", r.Total.Required, r.Total.CollectedForMonth, r.Total.Remaining, r.Total.UnpaidNow, r.Total.PaidOut, r.Total.CashReceived);
+        Row("ملاحظة", r.Note);
+        return sb.ToString();
+    }
+
+    /// <summary>BS-A9 R-S2.</summary>
+    public static string SponsorsDue(SponsorsDueReport r)
+    {
+        var sb = new StringBuilder();
+        void Row(params object?[] cells) => sb.AppendLine(CsvFormat.Row(cells));
+        Row("الشهر", r.MonthStart, "إلى", r.MonthEnd);
+        Row("الكافل", "الهاتف", "البريد", "عدد الكفالات", "المطلوب هذا الشهر", "المدفوع", "المتبقي", "المتأخر من الشهور السابقة", "إجمالي المستحق",
+            "مدفوع مقدمًا", "آخر دفعة");
+        foreach (Contracts.Sponsorships.SponsorDueRow x in r.Rows.Append(r.Total))
+        {
+            Row(x.SponsorNameAr, x.Phone, x.Email, x.Sponsorships, x.RequiredThisMonth, x.PaidThisMonth, x.RemainingThisMonth, x.LateEarlierMonths,
+                x.TotalDue, x.Advance, x.LastPaymentDate);
+        }
+
+        return sb.ToString();
+    }
+
+    /// <summary>BS-A9 R-S3: the rows, then the subtotals per month and per beneficiary, then the total.</summary>
+    public static string SponsorshipsPaidOut(SponsorshipPaidOutReport r)
+    {
+        var sb = new StringBuilder();
+        void Row(params object?[] cells) => sb.AppendLine(CsvFormat.Row(cells));
+        Row("من", r.Range.From, "إلى", r.Range.To);
+        Row("التاريخ", "الرقم", "عكس", "المستفيد", "المبلغ", "التصنيف", "الحساب");
+        foreach (SponsorshipPaidOutRow x in r.Rows)
+        {
+            Row(x.Date, x.Number, x.IsReversal, x.BeneficiaryNameAr, x.Amount, x.CategoryNameAr, x.AccountNameAr);
+        }
+
+        Row("حسب الشهر");
+        foreach (PaidOutMonthTotal x in r.ByMonth)
+        {
+            Row(x.MonthStart, x.Amount);
+        }
+
+        Row("حسب المستفيد");
+        foreach (PaidOutBeneficiaryTotal x in r.ByBeneficiary)
+        {
+            Row(x.BeneficiaryNameAr, x.Amount);
+        }
+
+        Row("الإجمالي", r.Total);
         return sb.ToString();
     }
 
@@ -284,10 +376,10 @@ internal static class FinanceReportCsv
     {
         var sb = new StringBuilder();
         void Row(params object?[] cells) => sb.AppendLine(CsvFormat.Row(cells));
-        Row("الكفالة", "الكافل", "المستفيد", "القسط", "تاريخ الاستحقاق", "أيام السماح", "أيام التأخير", "الفئة", "المتبقي");
+        Row("الكفالة", "الكافل", "المستفيد", "القسط", "تاريخ الاستحقاق", "أيام السماح", "أيام التأخير", "الفئة", "المتبقي", "هاتف الكافل");
         foreach (OverdueInstallmentRow x in r.Rows)
         {
-            Row(x.SponsorshipNumber, x.SponsorNameAr, x.BeneficiaryNameAr, x.SeqNo, x.DueDate, x.GraceDays, x.DaysOverdue, x.Bucket, x.Outstanding);
+            Row(x.SponsorshipNumber, x.SponsorNameAr, x.BeneficiaryNameAr, x.SeqNo, x.DueDate, x.GraceDays, x.DaysOverdue, x.Bucket, x.Outstanding, x.SponsorPhone);
         }
 
         foreach (AgingBucket b in r.Buckets)

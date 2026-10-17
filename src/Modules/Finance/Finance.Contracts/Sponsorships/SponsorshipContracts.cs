@@ -4,11 +4,14 @@ namespace Finance.Contracts.Sponsorships;
 
 /// <summary>FR-34, the same numbers everywhere (one calculator). <see cref="Credit"/> is «رصيد دائن» (O4/R7) - BS-A5: no credit
 /// is written any more; it reports only rows from before (decision 6: history, not shown by the web);
-/// <see cref="CollectionRate"/> is Received ÷ DueToDate, a percentage. BS-A5: for an open-ended sponsorship only the periods
-/// already started count.</summary>
+/// <see cref="CollectionRate"/> is paid-on-due-rows ÷ DueToDate, a percentage (never above 100 %). BS-A5: for an open-ended
+/// sponsorship only the periods already started are expected. BS-A9: <see cref="Received"/> includes money paid in advance;
+/// <see cref="Advance"/> («مدفوع مقدمًا») is the part paid on THIS sponsorship's periods that have not started, whatever its
+/// status - not the dashboard's sponsor <c>advance</c>, which counts Active sponsorships only. <see cref="PaidToDate"/> is
+/// what was paid on the periods due so far (the rate's numerator).</summary>
 public sealed record SponsorshipTotals(
     decimal Expected, decimal DueToDate, decimal Received, decimal Pending, decimal Remaining, decimal Overdue, int OverdueCount,
-    decimal Credit, decimal CollectionRate);
+    decimal Credit, decimal CollectionRate, decimal Advance, decimal PaidToDate);
 
 /// <summary><see cref="State"/> Open/Suspended/Cancelled/Waived (stored); <see cref="PaymentStatus"/> Paid/PartiallyPaid/Unpaid
 /// or the stored state (derived).</summary>
@@ -16,8 +19,8 @@ public sealed record InstallmentItem(
     Guid Id, int SeqNo, DateOnly PeriodStart, DateOnly PeriodEnd, DateOnly DueDate, decimal ExpectedAmount, decimal PaidAmount,
     string State, string PaymentStatus, bool IsOverdue);
 
-/// <summary>A payment (an income with this sponsorship) and how its money was allocated. BS-A5: the part not allocated to a
-/// started period is plain income (Amount − AllocatedToInstallments); <see cref="Credit"/> is only pre-BS-A5 credit.</summary>
+/// <summary>A payment (an income with this sponsorship) and how its money was allocated. BS-A9: the part beyond the whole
+/// generated schedule is plain income (Amount − AllocatedToInstallments); <see cref="Credit"/> is only pre-BS-A5 credit.</summary>
 public sealed record SponsorshipPaymentItem(
     Guid TransactionId, string Number, DateOnly Date, decimal Amount, string Status, Guid? ReversedByTransactionId,
     decimal AllocatedToInstallments, decimal Credit);
@@ -91,21 +94,44 @@ public sealed record GetSponsorSettingsQuery(Guid SupplierId) : IQuery<SponsorSe
 public sealed record SetSponsorSettingsCommand(Guid SupplierId, int GraceDays) : ICommand;
 
 /// <summary>
-/// BS-A5 (change #5): the sponsorships dashboard. <see cref="TotalCollected"/> = approved sponsorship payments (incomes with a
-/// sponsorship) minus their approved reversals; <see cref="TotalPaidOut"/> = approved expenses whose payee is a beneficiary
-/// with at least one non-Draft sponsorship, minus their approved reversals - both by document date in the range (all-time
-/// when none is given) and in the caller's fund scope (or the one fund asked for). <see cref="CurrentPeriods"/>: one card per
-/// preset present among the Active sponsorships in scope (today, not the range).
+/// BS-A9 (owner decisions D2, D3, D4, D6; replaces BS-A5's cards). Every figure is in the caller's fund scope (or the one
+/// fund asked for). The definitions are one place (CLAUDE.md `## BS`, plan §1):
+/// <list type="bullet">
+/// <item><see cref="PaidOutInRange"/> / <see cref="CollectedInRange"/>: approved expenses to a sponsored beneficiary, and approved
+/// sponsorship incomes - each minus its approved reversals, by document date in <see cref="Range"/> (default 1 January of
+/// this year → today).</item>
+/// <item><see cref="LastMonth"/>: the same two figures for the previous calendar month (D2).</item>
+/// <item><see cref="CurrentMonth"/>: installments due this calendar month - required, collected (advance included) and
+/// remaining (D3).</item>
+/// <item><see cref="LateEarlierMonths"/>: what is still unpaid on late installments due before this month.</item>
+/// <item><see cref="Sponsors"/>: the 20 sponsors with the most due (this month's remaining + late earlier), of
+/// <see cref="SponsorsTotal"/>; the full list is report R-S2 (D6).</item>
+/// </list>
 /// </summary>
-public sealed record SponsorshipDashboard(decimal TotalCollected, decimal TotalPaidOut, IReadOnlyList<SponsorshipPeriodCard> CurrentPeriods);
+public sealed record SponsorshipDashboard(
+    DateRange Range, decimal PaidOutInRange, decimal CollectedInRange, MonthMoney LastMonth, CurrentMonthFigures CurrentMonth,
+    decimal LateEarlierMonths, IReadOnlyList<SponsorDueRow> Sponsors, int SponsorsTotal);
 
-/// <summary>BS-A5: one preset's "this period". <see cref="Required"/> = Σ expected of the open installments whose period
-/// contains today, <see cref="Collected"/> = Σ paid on them, <see cref="Remaining"/> = the difference;
-/// <see cref="Sponsorships"/> counts every Active sponsorship of the preset - one in a suspended gap (no such installment)
-/// adds 0 to the money (R10). <see cref="PeriodStart"/>/<see cref="PeriodEnd"/> span those installments (each sponsorship
-/// keeps its own anchor), null when there is none. <see cref="LabelAr"/>: «هذا الأسبوع» / «هذا الشهر» / «هذا الربع» /
-/// «هذا النصف» / «هذه السنة» / «الدورة الحالية» (Custom).</summary>
-public sealed record SponsorshipPeriodCard(
-    string Preset, string LabelAr, DateOnly? PeriodStart, DateOnly? PeriodEnd, int Sponsorships, decimal Required, decimal Collected, decimal Remaining);
+public sealed record DateRange(DateOnly From, DateOnly To);
 
+/// <summary>D2: a past month's money - paid out to sponsored beneficiaries and collected from sponsors.</summary>
+public sealed record MonthMoney(DateOnly MonthStart, DateOnly MonthEnd, decimal PaidOut, decimal Collected);
+
+/// <summary>D3: the installments due in the month. <see cref="Sponsorships"/> / <see cref="Sponsors"/> count those with at
+/// least one counted installment due in it.</summary>
+public sealed record CurrentMonthFigures(
+    DateOnly MonthStart, DateOnly MonthEnd, decimal Required, decimal Collected, decimal Remaining, int Sponsorships, int Sponsors);
+
+/// <summary>
+/// D6: one sponsor. <see cref="TotalDue"/> = <see cref="RemainingThisMonth"/> + <see cref="LateEarlierMonths"/>.
+/// <see cref="Advance"/> is paid ahead on the sponsor's ACTIVE sponsorships' periods that have not started - not the sum of
+/// the sponsorship detail screens' <c>Advance</c>, which also counts a cancelled sponsorship's prepaid rows (N2).
+/// <see cref="Email"/> is filled by report R-S2 only (omitted on the dashboard).
+/// </summary>
+public sealed record SponsorDueRow(
+    Guid SponsorSupplierId, string SponsorNameAr, string? Phone, int Sponsorships, decimal RequiredThisMonth, decimal PaidThisMonth,
+    decimal RemainingThisMonth, decimal LateEarlierMonths, decimal TotalDue, decimal Advance, DateOnly? LastPaymentDate,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Email = null);
+
+/// <summary>BS-A9: <c>From</c> defaults to 1 January of this year and <c>To</c> to today; a range is at most 120 months.</summary>
 public sealed record GetSponsorshipDashboardQuery(DateOnly? From, DateOnly? To, Guid? FundId) : IQuery<SponsorshipDashboard>;

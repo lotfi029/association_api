@@ -121,7 +121,7 @@ ROLLBACK;
     eq(settings['Finance.Assets.MinValue'], '5000', 'asset min value');
     eq(settings['Finance.Entries.OpeningBalancesUntil'], '(none)', 'opening balances until');
     eq(settings['Finance.RequireDifferentApprover'], 'false', 'O3 default');
-    eq(settings['Finance.SponsorshipGraceDays'], '7', 'grace');
+    eq(settings['Finance.SponsorshipGraceDays'], '0', 'grace (BS-A9 D1a: 0 - late from the first day)');
     eq(settings['Finance.SponsorshipOverpaymentPolicy'], undefined, 'BS-A5: the overpayment policy setting is gone');
   });
 

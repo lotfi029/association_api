@@ -2,6 +2,7 @@ using Beneficiaries.Contracts;
 using Beneficiaries.Domain;
 using Beneficiaries.Domain.Errors;
 using Beneficiaries.Infrastructure;
+using Beneficiaries.Infrastructure.Attachments;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Persistence;
@@ -101,19 +102,18 @@ internal sealed class UploadBeneficiaryAttachmentValidator : AbstractValidator<U
 /// <summary>Inventory.Beneficiaries.Attachments.Manage. The type is checked on the extension AND the content (one shared
 /// magic-byte test, <see cref="FileSignatures"/>); the stored path is a fresh guid under
 /// <c>Beneficiaries/Beneficiary/&lt;id&gt;/</c>, never the client's name. The cap is counted under
-/// <see cref="AttachmentLock"/>. Temp file first, committed once the save returned (the DistributionProof shape).
-/// An inactive beneficiary may still receive documents - attaching moves nothing.</summary>
+/// <see cref="AttachmentLock"/>. An inactive beneficiary may still receive documents - attaching moves nothing.
+/// <para><b>BS-A8 (review L-A).</b> It takes the beneficiary's link key SHARED (<see cref="BeneficiaryLinkLock"/>, no active
+/// check) before <see cref="AttachmentLock"/>, and only then checks the beneficiary exists - so a delete that went first gives
+/// 404 here, never a foreign-key 500, and a delete can't remove the beneficiary while this upload is in flight. The handler
+/// writes the temp file and saves the row; the file is moved into place by the endpoint AFTER the transaction commits
+/// (<see cref="AttachmentUploadState"/>), never inside it.</para></summary>
 internal sealed class UploadBeneficiaryAttachmentHandler(
-    BeneficiariesDbContext db, ICurrentUser currentUser, IFileStorage fileStorage, TimeProvider timeProvider)
+    BeneficiariesDbContext db, ICurrentUser currentUser, IFileStorage fileStorage, TimeProvider timeProvider, AttachmentUploadState uploadState)
     : ICommandHandler<UploadBeneficiaryAttachmentCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(UploadBeneficiaryAttachmentCommand command, CancellationToken ct = default)
     {
-        if (!await db.Beneficiaries.AnyAsync(b => b.Id == command.BeneficiaryId, ct))
-        {
-            return Result.Failure<Guid>(BeneficiaryErrors.NotFound);
-        }
-
         string extension = Path.GetExtension(command.OriginalFileName).ToLowerInvariant();
         if (!AttachmentRules.Allowed.Contains(extension))
         {
@@ -125,7 +125,13 @@ internal sealed class UploadBeneficiaryAttachmentHandler(
             return Result.Failure<Guid>(BeneficiaryErrors.AttachmentContentMismatch);
         }
 
+        await AdvisoryLock.AcquireSharedXactAsync(db, [BeneficiaryLinkLock.KeyFor(command.BeneficiaryId)], ct);
         await AdvisoryLock.AcquireXactAsync(db, [AttachmentLock.KeyFor(command.BeneficiaryId)], ct);
+        if (!await db.Beneficiaries.AnyAsync(b => b.Id == command.BeneficiaryId, ct))
+        {
+            return Result.Failure<Guid>(BeneficiaryErrors.NotFound);
+        }
+
         int count = await db.BeneficiaryAttachments.CountAsync(a => a.BeneficiaryId == command.BeneficiaryId, ct);
         if (count >= BeneficiaryAttachment.MaxPerBeneficiary)
         {
@@ -140,24 +146,17 @@ internal sealed class UploadBeneficiaryAttachmentHandler(
             Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime);
         db.BeneficiaryAttachments.Add(attachment);
 
-        bool saved = false;
         try
         {
             await db.SaveChangesAsync(ct);
-            saved = true;
         }
-        finally
+        catch
         {
-            if (saved)
-            {
-                fileStorage.Commit(pending);
-            }
-            else
-            {
-                await fileStorage.DeleteAsync(pending, ct);
-            }
+            await fileStorage.DeleteAsync(pending, ct);
+            throw;
         }
 
+        uploadState.Pending = pending;
         return Result.Success(attachment.Id);
     }
 }

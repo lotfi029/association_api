@@ -56,8 +56,10 @@ public static class BeneficiaryLinkGuard
 }
 
 /// <summary>BS-A4: how many rows of one kind in one module point at a beneficiary. <see cref="ModuleAr"/> and
-/// <see cref="KindAr"/> are Arabic display words (e.g. «المالية» / «كفالات»).</summary>
-public sealed record BeneficiaryUsage(string ModuleAr, string KindAr, int Count);
+/// <see cref="KindAr"/> are Arabic display words (e.g. «المالية» / «كفالات»). BS-A8 (review M3): <see cref="Cancelled"/> is
+/// the part of <see cref="Count"/> that is cancelled (or rejected), so the refusal can say «كفالات: 2 (منها 1 ملغاة)» - a
+/// cancelled row still blocks the delete (the rule is unchanged).</summary>
+public sealed record BeneficiaryUsage(string ModuleAr, string KindAr, int Count, int Cancelled = 0);
 
 /// <summary>
 /// BS-A4: a module that stores beneficiary ids registers one of these (scoped). Before a beneficiary is deleted every

@@ -24,11 +24,14 @@ namespace Finance.Infrastructure.Sponsorships;
 /// </para>
 /// <para><b>AMS0002-exempt, per-method</b> - system-wide background work with no caller to scope by (the
 /// <c>LoanRepackSeeder</c> shape); on Finance's non-handler list.</para>
+/// <para><b>BS-A8 (review M5): one failure never stops the run.</b> Each sponsorship is tried on its own: an exception is
+/// logged with the sponsorship id and counted, and the run goes on to the next. When any failed, the next run is due within
+/// <c>Finance:SponsorshipScheduleJobRetryMinutes</c> (default 5) instead of the full interval.</para>
 /// </summary>
 internal sealed partial class SponsorshipScheduleJob(
     IServiceScopeFactory scopeFactory, TimeProvider timeProvider, IConfiguration configuration, ILogger<SponsorshipScheduleJob> logger) : BackgroundService
 {
-    private DateTimeOffset _lastRunAt = DateTimeOffset.MinValue;
+    private DateTimeOffset _nextRunAt = DateTimeOffset.MinValue;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -60,13 +63,14 @@ internal sealed partial class SponsorshipScheduleJob(
     public async Task CheckAsync(CancellationToken ct)
     {
         DateTimeOffset now = timeProvider.GetUtcNow();
-        int intervalMinutes = configuration.GetValue("Finance:SponsorshipScheduleJobIntervalMinutes", 1440);
-        if (now - _lastRunAt < TimeSpan.FromMinutes(intervalMinutes))
+        if (now < _nextRunAt)
         {
             return;
         }
 
-        _lastRunAt = now;
+        int intervalMinutes = configuration.GetValue("Finance:SponsorshipScheduleJobIntervalMinutes", 1440);
+        int retryMinutes = configuration.GetValue("Finance:SponsorshipScheduleJobRetryMinutes", 5);
+        _nextRunAt = now + TimeSpan.FromMinutes(intervalMinutes);
         DateOnly today = OrganizationCalendar.Today(timeProvider);
         DateOnly horizon = SponsorshipScheduleBuilder.RollingHorizon(today);
 
@@ -84,18 +88,40 @@ internal sealed partial class SponsorshipScheduleJob(
                 .ToListAsync(ct);
         }
 
-        int sponsorships = 0, rows = 0;
+        int sponsorships = 0, rows = 0, failures = 0;
         foreach (Guid id in candidates)
         {
-            int added = await ExtendOneAsync(id, today, ct);
-            if (added > 0)
+            try
             {
-                sponsorships++;
-                rows += added;
+                int added = await ExtendOneAsync(id, today, ct);
+                if (added > 0)
+                {
+                    sponsorships++;
+                    rows += added;
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                // M5: log it and go on - every other candidate is still extended this run.
+                failures++;
+                LogFailure(logger, ex, id);
             }
         }
 
-        LogRun(logger, candidates.Count, sponsorships, rows);
+        if (failures > 0)
+        {
+            DateTimeOffset retryAt = now + TimeSpan.FromMinutes(retryMinutes);
+            if (retryAt < _nextRunAt)
+            {
+                _nextRunAt = retryAt;
+            }
+        }
+
+        LogRun(logger, candidates.Count, sponsorships, rows, failures);
     }
 
     private async Task<int> ExtendOneAsync(Guid sponsorshipId, DateOnly today, CancellationToken ct)
@@ -132,6 +158,9 @@ internal sealed partial class SponsorshipScheduleJob(
 #pragma warning restore AMS0002
 
     [LoggerMessage(Level = LogLevel.Information,
-        Message = "SponsorshipScheduleJob: {Candidates} candidate(s), extended {Sponsorships} sponsorship(s) by {Rows} installment(s).")]
-    private static partial void LogRun(ILogger logger, int candidates, int sponsorships, int rows);
+        Message = "SponsorshipScheduleJob: {Candidates} candidate(s), extended {Sponsorships} sponsorship(s) by {Rows} installment(s), {Failures} failure(s).")]
+    private static partial void LogRun(ILogger logger, int candidates, int sponsorships, int rows, int failures);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Sponsorship schedule extension failed for sponsorship {SponsorshipId}; it is retried on the next run.")]
+    private static partial void LogFailure(ILogger logger, Exception ex, Guid sponsorshipId);
 }

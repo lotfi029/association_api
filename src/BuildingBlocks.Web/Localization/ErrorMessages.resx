@@ -1618,4 +1618,13 @@
   <data name="Finance.BeneficiaryInactive" xml:space="preserve">
     <value>المستفيد غير نشط.</value>
   </data>
+  <data name="Finance.ReportRangeInvalid" xml:space="preserve">
+    <value>تاريخ البداية يجب أن يسبق تاريخ النهاية أو يساويه.</value>
+  </data>
+  <data name="Finance.ReportRangeTooLong" xml:space="preserve">
+    <value>الفترة لا تزيد على 120 شهرًا.</value>
+  </data>
+  <data name="Finance.ReportMonthOutOfRange" xml:space="preserve">
+    <value>الشهر خارج شهور الكفالات (من بداية أقدم كفالة حتى 12 شهرًا بعد الشهر الحالي).</value>
+  </data>
 </root>

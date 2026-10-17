@@ -15228,3 +15228,232 @@ is in BS-A0 §4.
 ### After the PR merges
 - Run `DROP SCHEMA bs_snap CASCADE` on dev.
 - Delete the scratchpad dumps (`ams_modular_pre_bs.dump`, `…_pre_a3/a5.dump`) and `beneficiaries_fullnameen_backup.csv`.
+
+## BS-A8/A9 — review fixes, late rule, sponsorship dashboard and reports (cloud, ben-sponsor-changes)
+
+**Sources:**
+- the specification, `SPONSOR-DASHBOARD-LATE-PLAN.md` (§0 owner decisions D1–D7, §2.0 review fixes, §2.1–2.4);
+- `BS-A8A9-PLAN-REVIEW.md` (P1–P8, binding);
+- `BS-A8A9-PLAN-REVIEW-2.md` (N1–N4).
+
+Precedence: §0 → plan → reviews → BS-A5. One commit.
+
+### STEP 0 recon (quoted at HEAD `ben-sponsor-changes` before the change)
+
+- **Allocator:** `SponsorshipMath.cs:15-36`.
+  - Before: `open.Where(i => i.Remaining > 0 && i.PeriodStart <= asOf).OrderBy(i => i.DueDate).ThenBy(i => i.SeqNo)`.
+- **Totals:** `Compute` at `:60-73`. An open-ended sponsorship filtered to `PeriodStart <= today` before summing, which
+  would hide advance money. `IsOverdue` at `:75-76` was `DueDate.AddDays(grace) < today` (strict).
+- **Approval:** `TransactionApproval.cs`. It locked the sponsorship at `:104` and called `PlanPayment(sponsorship,
+  doc.Amount, doc.Date)` at `:114`. Then came the loan (`:121-145`), the entry (`:149-167`) and the accounts
+  (`:169-171`); `ApplyPayment` is at `:234`.
+- **SponsorshipLedger:** `LockAsync` `:54-71`, `PlanPayment` `:82-86`, `GraceDaysForAsync` `:74-78` (fallback **7**).
+- **The schedule job:** `SponsorshipScheduleJob.cs:60-99`. It had no per-sponsorship catch, and `_lastRunAt` was set
+  before the work (`:64-69`), so one exception ended the run and nothing retried for 24 h.
+- **The BS-A5 dashboard:** `SponsorshipDashboard.cs:36-123`, 6 queries (7 with `fundId`).
+- **Aging:** `OverdueInstallments.LoadAsync` (`OperationalReports.cs:165-184`) prefiltered `DueDate < today`.
+- **Grace:** seeded `"7"` (`FinanceSeeder.cs:98-99`); the setting validator allows 0..365.
+- **Upload:** `Attachments.cs:106-163` took only `AttachmentLock` (`:128`), and ran `fileStorage.Commit` in a `finally`
+  after `SaveChangesAsync` (`:141-159`) - that is, before the decorator committed.
+- **The sponsorships CSV** (`FinanceReportEndpoints.cs:270-281`) had no date columns.
+- **Facts the plan didn't state:**
+  - `SupplierRef` carries no phone or email;
+  - there is no API reports catalog;
+  - Amend re-prices only `PaidAmount == 0` installments (`SponsorshipCommands.cs:357`), so a month already paid in
+    advance keeps its old price (P7; kept, and recorded in CLAUDE.md).
+
+### P3 — the one status predicate (`SponsorshipReporting.cs`, `SponsorshipOwed`)
+
+```csharp
+db.Sponsorships.AsNoTracking().ApplyFundScope(fundContext)
+    .Where(s => s.Status == SponsorshipStatus.Active || s.Status == SponsorshipStatus.Suspended || s.Status == SponsorshipStatus.Cancelled)
+    .Where(s => fundId == null || s.FundId == fundId);
+```
+
+**Owed** (required, collected, late) means Open installments of those sponsorships. **Advance** means the paid amount on
+Open rows with `PeriodStart > today` of **Active** sponsorships only. The counts are distinct sponsorships and sponsors
+with at least one counted row due in the month.
+
+`SponsorDueBuilder` (dashboard and R-S2), `OverdueInstallments` (R-S4 and the late part) and R-S1 all use it.
+
+**Deviation from P3's text ("Active and Cancelled"): Suspended is included.**
+- A Suspended sponsorship keeps its pre-suspension rows Open, and they are still owed.
+- Leaving it out would hide real arrears from the dashboard and aging, while the sponsorship detail (`IsOverdue`) still
+  shows them late.
+- Its suspended rows are out by their own installment state.
+
+**Disclosed:** a fully prepaid future row on a Cancelled sponsorship stays Open. It counts as required (and paid) in the
+month it falls due, and never counts as advance.
+
+### P8 — one `IsOverdue`
+
+`SponsorshipMath.cs:91-92`:
+```csharp
+public static bool IsOverdue(SponsorshipInstallment i, int graceDays, DateOnly today) =>
+    i.State == InstallmentState.Open && i.PeriodStart <= today && i.DueDate.AddDays(graceDays) <= today && i.PaidAmount < i.ExpectedAmount;
+```
+
+`grep -rn "AddDays(grace…" src/Modules/Finance`:
+- The only sponsorship comparison is that line.
+- Its callers are `Compute` `:76`, `GetSponsorships.cs:124` and `OperationalReports.cs:188`.
+- `OperationalReports` only computes the days count.
+- `LoanMath.cs:113` is the separate loan rule.
+
+**Zero copies.**
+
+### Part A — the review fixes
+
+| # | Change |
+|---|---|
+| M5 | `SponsorshipScheduleJob`: a per-sponsorship try/catch logs «Sponsorship schedule extension failed for sponsorship {Id}; it is retried on the next run.» and counts the failure. `_nextRunAt` replaces `_lastRunAt`: after a run it is `now + Interval`, or `now + Finance:SponsorshipScheduleJobRetryMinutes` (default 5) when anything failed. `LogRun` adds `{Failures} failure(s)`. |
+| M3 | `BeneficiaryUsage` gains `int Cancelled = 0`, appended. Each probe counts its cancelled share in the same pass: Sponsorship `Cancelled`; payee transaction `Cancelled`/`Rejected`; Distribution and Return `Cancelled`; a meal line whose header is `Cancelled`; borrowers 0. The delete text becomes «كفالات: 2 (منها 1 ملغاة)» only when the share is above 0. `usages[]` and the audit `deleteSnapshot` gain `cancelled`. Blocking is unchanged. |
+| L-A | The upload handler takes the shared `BeneficiaryLinkLock` key, then `AttachmentLock`, then checks existence (now after the locks). A delete that went first → 404, never an FK 500. The handler only stages the file (scoped `AttachmentUploadState.Pending`) and deletes the temp file if its own save fails. The endpoint calls `fileStorage.Commit` **after** the decorator has committed, and deletes the temp file on a failure result or an exception. |
+| L6 | `SponsorshipReportRow` appends `StartDate?`, `EndDate?`, `IsOpenEnded?` (`WhenWritingNull`), filled for `groupBy=sponsorship` only. The CSV adds «تاريخ البدء», «تاريخ الانتهاء» (dd/MM/yyyy) and «مفتوحة» (نعم/لا). |
+| L3 | **Not done.** Five `IFormFile` routes would have to move to a manual `ReadFormAsync` to catch `InvalidDataException`, which is not "small". Recorded; the 413 path is unchanged. |
+| M1 | `deploy/BS-RELEASE-CHECKLIST.md`: (1) a production `pg_dump -Fc`, the `FullNameEn` CSV with its row count, and the grace value, all before migrating; (2) deploy with web BS-W0b and W1…W6; (3) after the merge, `DROP SCHEMA bs_snap CASCADE` on dev and delete the scratchpad dumps. |
+
+**P6 residual (upload ∥ delete).** The delete holds the exclusive key, so the race window is now only "upload committed,
+then the delete commits before the endpoint's `Commit`". The endpoint checks the row after committing the file and
+removes the file if the row is gone. The remaining cost is at most one orphan file on disk, never a 500 and never a row
+without a file.
+
+**AMS0002.** No handler-class pragma. One new per-method pragma, on `KitchenBeneficiaryUsageProbe.CountAsync`:
+```
+#pragma warning disable AMS0002 // BS-A8 (M3): the cancelled share joins the line's header (a watched set) - org-wide by design, counts only.
+```
+Its positive control was run (the diagnostic fired at line 16 without the pragma). Kitchen's non-handler list gains it.
+
+### Part B — §2.1–2.4
+
+- **FIFO with advance (D1).**
+  - `SponsorshipAllocator.Allocate(open, amount)`: every Open row with something left, by `DueDate`, then `SeqNo`. The
+    `asOf` parameter is gone, and `PlanPayment` lost it too.
+  - A payment dated after today is still 400 `Finance.FutureDate`.
+- **ExtendToAbsorb (D1b + P2).**
+  - `SponsorshipScheduleExtender.ExtendToAbsorb` runs only for an **Active, open-ended** sponsorship with a leftover. It
+    appends rows through `BuildRolling` until the leftover is covered, 60 not-started periods exist, or 600 rows exist.
+  - It is called in `TransactionApproval` right after `PlanPayment`, under the sponsorship and installment locks already
+    held and before the account lock, then the payment is re-planned. No new lock; a failed approval rolls the rows back.
+  - **Interpretation:** "60 periods ahead" means at most 60 not-started periods (A9.3: 70 months paid → 61 rows, 60 ahead,
+    9,000 income).
+  - On a Suspended sponsorship the leftover stays income, and Resume never re-applies it (A9.3b).
+- **Totals (P1).**
+  - `Received` = Σ Paid over all rows.
+  - `Expected` and `DueToDate` are unchanged (open-ended: started rows only).
+  - `Remaining` = Σ (Expected − Paid) over the counted rows.
+  - **new** `Advance` = Σ Paid with `PeriodStart > today` (this sponsorship's own rows, whatever its status).
+  - **new** `PaidToDate` = Σ Paid on counted rows due by today.
+  - `CollectionRate` = `PaidToDate ÷ DueToDate`, so it never passes 100 %.
+- **Late rule (D1).** `IsOverdue` as quoted above. Grace 0, `<=`. `OverdueInstallments` prefilters `DueDate <= today`.
+- **Grace (D1a).**
+  - Migration `BSA9SponsorGraceZero`: `UPDATE fin."Settings" SET "Value" = '0', "Description" = … WHERE "Key" =
+    'Finance.SponsorshipGraceDays' AND "Value" = '7'`. Its `Down` is a no-op: it can't tell a seeded 0 from an admin's 0.
+  - The seeder writes "0", and `GraceDaysForAsync` falls back to 0.
+  - **Disclosed gap** (as in KXF-6): a migration UPDATE writes no `shared.audit_logs` row.
+  - Dev: 7 before (psql, 13:10), 0 after.
+- **P7, a new `SponsorSettings` row.**
+  - `SponsorSettings.Create(supplierId, graceDays, …)` has **no code default**: the caller (the web form) sends the value.
+  - `GET /sponsors/{id}/settings` for a sponsor with no row returns the global value, now 0. So the form opens at 0.
+  - Existing rows are untouched.
+- **P7, a pending payment.** A payment that is still PendingApproval allocates nothing until it is approved, so it does
+  **not** clear a late month.
+- **The dashboard (§2.2)** and the shared `SponsorDueBuilder` (both in `SponsorshipReporting.cs`).
+  - `from` and `to` default to 1 Jan and today; `from > to` → 400; more than 120 months → 400 (P4: one cap, shared with
+    R-S1).
+  - **P4 quote:** `DateRangeRules` caps nothing by length (it checks only `to < from` and a year ≤ 2100), so the explicit
+    120-month cap is `SponsorshipRanges.MaxMonths`.
+  - The money (`SponsorshipMoney`): four grouped-by-date queries over (the range ∪ last month).
+  - `Sponsors` = the owing sponsors (`TotalDue > 0`), the first 20, with no email. `SponsorsTotal` = the owing count.
+  - **Deviation:** "sponsors listed" is "owing", not "anything due or late". A sponsor who has paid this month in full has
+    nothing to chase.
+- **The reports (§2.3).** Every report is `Finance.Reports.View`, fund-scoped (an out-of-scope `fundId` → 404), set-based,
+  CSV dd/MM/yyyy, with `export` checked against `Finance.Reports.Export`.
+
+  | Report | Route and contents |
+  |---|---|
+  | R-S1 | `GET /api/finance/reports/sponsorships/monthly?from&to&fundId` → `{range, months[], total, noteAr}`. Columns `required`, `collectedForMonth` «المحصّل عن الشهر», `remaining`, `unpaidNow` «غير المسدد حتى اليوم», `paidOut`, `cashReceived` «المقبوض فعليًا في الشهر». The note «الأرقام محسوبة حتى اليوم وليست لقطة تاريخية…» is in the JSON and the CSV (P5). A month uses its whole installments, and its money is clipped to the range. |
+  | R-S2 | `GET …/sponsorships/sponsors-due?month=yyyy-MM&fundId&onlyWithDue=true&page&pageSize` → `{monthStart, monthEnd, rows[], totals}`. `X-Total-Count`. A row is `SponsorDueRow` with email. N3: `month` is `yyyy-MM` only (400), between the earliest sponsorship start (or the current month) and the current month + 12 (400 `Finance.ReportMonthOutOfRange`). |
+  | R-S3 | `GET …/sponsorships/paid-out?from&to&fundId&beneficiaryId&page&pageSize` → rows (expense, and reversals as negative rows on their own date) with `byMonth[]`, `byBeneficiary[]` and `total`. Two queries (expenses, reversals). |
+  | R-S4 | `GET /api/finance/reports/overdue-aging` gains `fundId`. Its row appends `SponsorSupplierId` and `SponsorPhone`; the CSV adds «هاتف الكافل». It is recomputed under the D1 rule; a 0-day lateness falls in «1-30». |
+
+  **No API catalog exists**, so the "reports catalog" entry is the web's reports hub (BS-W5b). Recorded as a deviation.
+- **New error codes**, in both resx files via `resx-add`: `Finance.ReportRangeInvalid`, `Finance.ReportRangeTooLong`,
+  `Finance.ReportMonthOutOfRange`.
+- **Suppliers Contracts:** `ISupplierDirectory.GetContactsAsync(ids)` → `SupplierContactRef(Id, NameAr, Phone, Email,
+  IsActive)`. It is a new method, so `SupplierRef`'s other users are unchanged.
+
+### Query count (C10 method, `BackgroundLoops__Enabled=false`)
+
+Measured as `INF] Executed DbCommand` per call, 3 runs each, dev data (371 sponsorships this month, 121 sponsors). The
+count is constant, and it includes the token-session baseline:
+
+```
+dashboard 12,12,12   dashboard+fund 13,13,13   R-S1 10,10,10   R-S2 9,9,9   R-S3 7,7,7   R-S4 8,8,8
+```
+
+### Contract diff for web BS-W5b (✗ = breaking)
+
+| Area | Change |
+|---|---|
+| Dashboard | ✗ The BS-A5 shape is **replaced**. Removed: `totalCollected`, `totalPaidOut`, `currentPeriods[]`. The new shape is `{range{from,to}, paidOutInRange, collectedInRange, lastMonth{monthStart,monthEnd,paidOut,collected}, currentMonth{monthStart,monthEnd,required,collected,remaining,sponsorships,sponsors}, lateEarlierMonths, sponsors[SponsorDueRow], sponsorsTotal}`. `SponsorDueRow` is `{sponsorSupplierId, sponsorNameAr, phone, sponsorships, requiredThisMonth, paidThisMonth, remainingThisMonth, lateEarlierMonths, totalDue, advance, lastPaymentDate, email?}`; `email` is omitted on the dashboard. ✗ No `from`/`to` now means 1 Jan → today, not all time. 400 on `from > to` or more than 120 months. |
+| Totals | `SponsorshipTotals` appends `advance` and `paidToDate`. `remaining` and `collectionRate` change meaning (P1). |
+| N2 — two `advance`s | `SponsorshipTotals.advance` covers **one sponsorship**, its own rows, **whatever its status**. `SponsorDueRow.advance` (dashboard, R-S2) covers **Active sponsorships only** (P3). A sponsor's row is therefore **not** Σ of their detail screens when one of their sponsorships is Cancelled or Suspended. |
+| Allocation | ✗ A payment now fills future installments too (an advance), oldest due first. On an open-ended sponsorship it can add up to 60 periods ahead. Only what is beyond that is plain income. |
+| Late | ✗ Grace 0, and `dueDate + grace <= today` (was `<`). An installment is late from its first day, but never before its period starts. |
+| Aging | Appends `sponsorSupplierId` and `sponsorPhone`; new `fundId` query parameter. |
+| Sponsorships report | `groupBy=sponsorship` rows append `startDate`, `endDate`, `isOpenEnded` (omitted otherwise). The CSV adds three columns. |
+| New reports | `/api/finance/reports/sponsorships/monthly`, `…/sponsors-due`, `…/paid-out`. Shapes as above; `Finance.Reports.View` (and Export with `format=csv`). |
+| Delete usages | `usages[]` items append `cancelled`. The message gains «(منها N ملغاة)» when N > 0. |
+| Upload | Unchanged shape (200). A delete that won the race now gives 404 `Beneficiary.NotFound`, never 500. |
+| Errors | New: `Finance.ReportRangeInvalid`, `Finance.ReportRangeTooLong`, `Finance.ReportMonthOutOfRange`. |
+
+### Proofs (`bs` runner; each quotes its SQL comparison)
+
+```
+bs A8.1: x 01a14a0f-13f0-… rows 53 (+1 injected); y 01a14a0f-1430-… rows 53 → 54; failure lines 4 → 12 in 4 s; runs with failures 12
+bs A8.1: after removing the injected row: x rows 55; failure lines 12 → 12
+   log: «Sponsorship schedule extension failed for sponsorship 01a14a0f-13f0-7b38-8de1-452d1e72ec86; it is retried on the next run.»
+        «SponsorshipScheduleJob: 73 candidate(s), extended 1 sponsorship(s) by 1 installment(s), 1 failure(s).»
+bs A8.2: 409 Beneficiary.InUse «لا يمكن حذف المستفيد لأنه مرتبط بسجلات أخرى (كفالات: 1 (منها 1 ملغاة)).» usages [{"moduleAr":"المالية","kindAr":"كفالات","count":1,"cancelled":1}]
+bs A8.3: upload under the held key -> 200 after 3017 ms; file on disk true
+bs A8.3: upload after the delete -> 404 Beneficiary.NotFound
+bs A8.4: header «الاسم,عدد الكفالات,المتوقع,المستحق حتى اليوم,المحصّل,المتبقي,المتأخر,أقساط متأخرة,رصيد دائن,نسبة التحصيل %,تاريخ البدء,تاريخ الانتهاء,مفتوحة»
+bs A9.1: closed totals {"expected":12000,"dueToDate":1000,"received":6000,"remaining":6000,"collectionRate":100,"advance":5000,"paidToDate":1000}; SQL late 0 0      (P1)
+bs A9.1: open   totals {"expected":1000,"dueToDate":1000,"received":6000,"remaining":0,"collectionRate":100,"advance":5000,"paidToDate":1000}                        (P1)
+bs A9.1: two months on: started 3; late 0; SQL 0 0  |  month 7 started: late 1 / 1000; SQL 1 1000.00
+bs A9.2: paid 600.00,0.00,0.00; late 1 / 400; SQL 1 400.00
+bs A9.3: 18 months: rows 18, allocated 18000.00 | 70 months: rows 61, ahead 60, allocated 61000.00 → income left 9000 | suspended: rows 13 → 13, allocated 0   (P2)
+bs A9.4: reversal → paid all 0.00; fin_sponsorship_check 0 rows
+bs A9.5: range paidOut 440 (SQL 440) collected 589020 (SQL 589020); lastMonth SQL 0/0; currentMonth required 134460 collected 48280 sponsorships 371 sponsors 121 = SQL; lateEarlier 133610 = SQL
+bs A9.5: sponsor (3 sponsorships) required 900 paid 300 lateEarlier 900 totalDue 1500 advance 600 = SQL; sorted by totalDue
+bs A9.6: R-S1 this month = currentMonth; total = range totals; R-S2 total = Σ rows; R-S3 11 rows, total 440 (SQL 440); every CSV dd/MM/yyyy; out-of-scope fund 404; bad month / range 400   (P3)
+bs A9.7: global 0; migration statement on a copy: 7 → 0, 5 → 5
+bs A9.8: closed-ended 6 monthly rows to the end date as before; FIFO stays within the schedule (allocated 1800.00)
+```
+
+- A8.1 needs a boot with `TickSeconds=1, IntervalMinutes=2, RetryMinutes=0` (`AMS_BS_JOB_RETRY=1`). The injected row's
+  `PeriodStart` is ≤ the horizon (P7).
+- A5.9 needs `AMS_BS_FAST_JOB=1`. Re-run on this build: 20 rounds, approvals 200, rows 74 = expected, `40P01` 0 → 0.
+- Both skip in the full suite, like A5.9 always has.
+
+**Changed existing proofs:**
+- **bs A5.5:** rewritten to D1 (1,500 → 1,000 + 500 advance).
+- **bs A5.8:** the new dashboard shape.
+- **bs A6.1:** the sponsorships CSV now has dates.
+- **bs A2.3:** the rank is the next free one (was random, and collided on accumulated dev rows).
+- **fin5 5:** the new rule.
+- **fin1 6:** grace '0'.
+- **fin9 2 (N4):** a real advance payment replaces the BS-A5 SQL date shift.
+
+**Regression.** Closed-ended schedules are unchanged against the pre-A9 dump: the installment `md5` over all closed-ended
+rows was `825 f0696bb8c6b99ed7bb41fa16ea70fcf3` before and after.
+
+### Suites
+- **dev:** `KITCHEN REGRESSION SUITE - mode CLOUD, db ams_modular, fixture MVCG7AFC, 1798 s | **total** | **446** | **446** | **0** |`
+- **fresh** (`ams_modular_bs_fresh`, rebuilt, so the grace migration ran): `KITCHEN REGRESSION SUITE - mode CLOUD, db ams_modular_bs_fresh, fixture MVCGC5XE, 1779 s | **total** | **446** | **446** | **0** |`
+
+**Gates:**
+- build `-warnaserror` OK;
+- `format-check.sh` (with the NameEn guard) OK;
+- `check-resx` for all six modules: 0 missing;
+- `check-readiness-lock`: «21 handlers… 6 finance lock-order checks pass».
