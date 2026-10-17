@@ -3,20 +3,23 @@ using Finance.Domain.Enums;
 namespace Finance.Domain.Sponsorships;
 
 /// <summary>An installment as the FIFO allocation sees it.</summary>
-internal sealed record OpenInstallment(Guid Id, DateOnly DueDate, int SeqNo, decimal Remaining);
+internal sealed record OpenInstallment(Guid Id, DateOnly PeriodStart, DateOnly DueDate, int SeqNo, decimal Remaining);
 
 /// <summary>
-/// D-FIN-16: FIFO allocation of an amount over the open installments - oldest due first (<c>DueDate</c>, then <c>SeqNo</c>),
-/// partial allowed (FR-35). Pure. Returns the parts per installment and what is left over (credit or an overpayment,
-/// the caller's policy decides).
+/// D-FIN-16 + BS-A5 (A5): FIFO allocation of a payment over the open installments whose period has STARTED by
+/// <paramref name="asOf"/> (the payment's date) - oldest due first (<c>DueDate</c>, then <c>SeqNo</c>), so a partly paid one
+/// is filled before the next; partial allowed (FR-35). A future period is never pre-paid. Pure. Returns the parts per
+/// installment and what is left over - BS-A5: the rest simply stays income on the account, linked to no period (no credit
+/// row, no flag, no message).
 /// </summary>
 internal static class SponsorshipAllocator
 {
-    public static (IReadOnlyList<(Guid InstallmentId, decimal Amount)> Parts, decimal Left) Allocate(IEnumerable<OpenInstallment> open, decimal amount)
+    public static (IReadOnlyList<(Guid InstallmentId, decimal Amount)> Parts, decimal Left) Allocate(
+        IEnumerable<OpenInstallment> open, decimal amount, DateOnly asOf)
     {
         List<(Guid, decimal)> parts = [];
         decimal left = amount;
-        foreach (OpenInstallment i in open.Where(i => i.Remaining > 0).OrderBy(i => i.DueDate).ThenBy(i => i.SeqNo))
+        foreach (OpenInstallment i in open.Where(i => i.Remaining > 0 && i.PeriodStart <= asOf).OrderBy(i => i.DueDate).ThenBy(i => i.SeqNo))
         {
             if (left <= 0)
             {
@@ -40,7 +43,9 @@ internal sealed record SponsorshipFigures(
 /// <summary>
 /// FR-34, one function for the detail, the list and the reports - never recomputed elsewhere. Suspended, cancelled and
 /// waived installments are not expected (O6); what they already received still counts as received, and as expected-and-met,
-/// so <c>Remaining = Expected − Received</c> is exactly the unpaid part of the open installments.
+/// so <c>Remaining = Expected − Received</c> is exactly the unpaid part of the open installments. BS-A5 (owner decision): for
+/// an OPEN-ended sponsorship only the installments whose period has started (<c>PeriodStart ≤ today</c>) count at all - the
+/// rolling window ahead is not yet owed; a closed-ended one is unchanged.
 /// <list type="bullet">
 /// <item>Expected: open installments' expected amounts + the paid part of the others.</item>
 /// <item>DueToDate: the same, for installments due on or before today.</item>
@@ -53,8 +58,9 @@ internal sealed record SponsorshipFigures(
 internal static class SponsorshipTotalsCalculator
 {
     public static SponsorshipFigures Compute(
-        IReadOnlyCollection<SponsorshipInstallment> installments, decimal pending, decimal credit, int graceDays, DateOnly today)
+        IReadOnlyCollection<SponsorshipInstallment> all, bool openEnded, decimal pending, decimal credit, int graceDays, DateOnly today)
     {
+        IReadOnlyCollection<SponsorshipInstallment> installments = openEnded ? [.. all.Where(i => i.PeriodStart <= today)] : all;
         static decimal Counted(SponsorshipInstallment i) => i.State == InstallmentState.Open ? i.ExpectedAmount : i.PaidAmount;
 
         decimal expected = installments.Sum(Counted);

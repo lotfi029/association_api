@@ -109,13 +109,13 @@ export default async function fin2(f) {
   await s.proof(9, 'Settings: borrowed Settings.View/Update (FinanceManager 403); invalid values 400; a valid change round-trips', async () => {
     await expectError('GET', '/api/finance/settings', fm, undefined, 403);
     await expectError('PUT', '/api/finance/settings/Finance.SponsorshipGraceDays', admin, { value: '-1' }, 400, 'Finance.SettingInvalid');
-    await expectError('PUT', '/api/finance/settings/Finance.SponsorshipOverpaymentPolicy', admin, { value: 'Maybe' }, 400, 'Finance.SettingInvalid');
+    await expectError('PUT', '/api/finance/settings/Finance.SponsorshipOverpaymentPolicy', admin, { value: 'Reject' }, 404, 'Finance.SettingNotFound'); // BS-A5: removed
     await expectError('PUT', '/api/finance/settings/Finance.AttachmentAllowedExtensions', admin, { value: '.exe' }, 400, 'Finance.SettingInvalid');
     await expectError('PUT', '/api/finance/settings/Finance.Nope', admin, { value: '1' }, 404, 'Finance.SettingNotFound');
     await api('PUT', '/api/finance/settings/Finance.CashDenominations', admin, { value: '0.25, 200,100,50,20,10,5,1,0.5' }, [204]);
     eq(sql1(`select "Value" from fin."Settings" where "Key" = 'Finance.CashDenominations'`), '200,100,50,20,10,5,1,0.5,0.25', 'normalized, largest first');
     const all = await api('GET', '/api/finance/settings', admin);
-    eq(all.length, 10, 'settings (rev. 2: +4 loan, asset and entry keys)');
+    eq(all.length, 9, 'settings (rev. 2: +4 loan, asset and entry keys; BS-A5: −1 overpayment policy)');
   });
 
   await s.proof(10, 'Fund access: the Kitchen fund lists the kitchen accountant; an unknown employee → 404', async () => {

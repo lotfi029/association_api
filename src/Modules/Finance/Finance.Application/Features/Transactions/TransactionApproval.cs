@@ -109,13 +109,9 @@ internal static class TransactionApproval
 
             if (doc.Type == TransactionType.Income)
             {
-                Result<PaymentPlan> planned = SponsorshipLedger.PlanPayment(sponsorship, doc.Amount);
-                if (planned.IsFailure)
-                {
-                    return Result.Failure<FinancialTransaction>(planned.Error);
-                }
-
-                plan = planned.Value;
+                // BS-A5 (A5): only periods started by the payment's own date (R5: asOf = the document date, which can't be
+                // in the future); the rest stays plain income.
+                plan = SponsorshipLedger.PlanPayment(sponsorship, doc.Amount, doc.Date);
             }
         }
 

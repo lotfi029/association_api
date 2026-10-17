@@ -14901,3 +14901,180 @@ fin15 12: approvals row loanId 01a14927-… loanNumber LN_000255 borrower «KPRO
 4. **An unchanged link is kept on edit** (distribution header, borrower): only a changed beneficiary is guarded, matching
    A2's rule for case types and priority. The expense payee is checked on every create, edit and submit, because submit
    must refuse an inactive payee anyway.
+
+## BS-A5 — sponsorships: open-ended, started-periods payments, dashboard (cloud, ben-sponsor-changes)
+
+### What changed
+- **Open-ended sponsorships (change #4, A4)**, migration `BSOpenEndedSponsorships` (Finance):
+  - `Sponsorships.EndDate` nullable;
+  - `IsOpenEnded` a **stored generated column** (`"EndDate" IS NULL`), mapped with `HasComputedColumnSql(stored: true)`;
+  - `CK_Sponsorships_Dates` = `"EndDate" IS NULL OR "EndDate" >= "StartDate"`;
+  - `SponsorSettings.OverpaymentPolicy` dropped;
+  - the `Finance.SponsorshipOverpaymentPolicy` setting row deleted (and removed from the seeder, the setting validator and
+    `FinanceSettingKeys`).
+  - `Down` refuses while any open-ended sponsorship exists (it can't invent an end date) and otherwise restores everything,
+    including the setting row.
+  - Existing rows are unchanged; see the proof below.
+- **The rolling schedule.**
+  - `SponsorshipScheduleBuilder.BuildRolling` builds every period whose start is ≤ today + 12 months (`RollingHorizon`).
+    For a monthly sponsorship that is **13 periods**, months 0..12, because the 13th starts exactly at the horizon (plan
+    v3's `PeriodStart ≤ Today + 12 months`). Periods have no end date to clamp to.
+  - `Finance.Infrastructure/Sponsorships/SponsorshipScheduleExtender` is the **one place** that grows an open-ended
+    schedule. It continues the anchor index and `SeqNo`, at the current amount, is idempotent, and never touches a
+    closed-ended sponsorship.
+  - Called, in the caller's transaction, by: Activate, **Resume**, **Amend** (R2) and the job.
+  - Create, update and activate refuse an open-ended sponsorship whose first window would exceed 600 rows (one that starts
+    far in the past) with the existing 400 `Sponsorship.TooManyInstallments`. The 600 cap otherwise applies to
+    closed-ended sponsorships only.
+- **`SponsorshipScheduleJob`** (Finance.Infrastructure, registered in `FinanceModule`; the `MealExpiryWriteOffJob` shape;
+  `BackgroundLoops`-gated):
+  - It ticks every `Finance:SponsorshipScheduleJobTickSeconds` (default 60) and runs once per
+    `Finance:SponsorshipScheduleJobIntervalMinutes` (default 1440, i.e. daily; the first tick after boot always runs).
+  - Candidates are Active open-ended sponsorships whose last period starts before the horizon.
+  - Per sponsorship it takes its own scope and transaction, and **the payment approval's lock order (R2): the sponsorship
+    row `FOR UPDATE`, then its installments `FOR UPDATE` by Id** (`SponsorshipLedger.LockAsync`, called by
+    `TransactionApproval` after the document lock and before the accounts). It re-reads, extends and commits. It takes no
+    document or account lock.
+  - A Suspended sponsorship is skipped (Resume extends it). An open-ended sponsorship is **never auto-completed**.
+  - One log line per run.
+  - Per-method AMS0002 pragma, Finance non-handler list. **Positive control:** removing it fails the build with
+    `SponsorshipScheduleJob.cs(78,32): error AMS0002: Method 'CheckAsync' reads DbSet<Sponsorship>` and
+    `(112,42) … 'ExtendOneAsync' reads DbSet<Sponsorship>`.
+- **Payments (A5, A6, R5).**
+  - `SponsorshipAllocator.Allocate(open, amount, asOf)` pays only Open installments whose period has started by `asOf`,
+    oldest due first and then by `SeqNo`, so a partly paid one is filled first.
+  - `asOf` is **the payment document's date** (`TransactionApproval` passes `doc.Date`).
+  - The rest stays plain income on the account: **no credit row, no flag, no message**.
+  - Removed:
+    - the Reject path at record and at approval;
+    - `ApplyCredit` (Amend and Resume no longer apply credit);
+    - the `HasCredit` gate on Complete;
+    - `SponsorSettings.OverpaymentPolicy` and the `OverpaymentPolicy` enum and labels;
+    - the codes `Sponsorship.Overpaid`, `Sponsorship.HasCredit` and `Sponsorship.PaidBeyondEnd` (no longer reachable),
+      with their resx entries.
+  - Old credit rows stay as history (decision 6). `Unallocate` still reverses them, and `SponsorshipTotals.Credit` and
+    `SponsorshipPaymentItem.Credit` still report them; the web doesn't show them.
+  - **Auto-complete:** closed-ended only, and old credit no longer blocks it.
+- **Amend (BS-A5 + R4).** It changes only the amount: `AmendSponsorshipCommand(Id, Amount, EffectiveDate, MakeOpenEnded?)`,
+  so the end date can no longer be moved through Amend.
+  - `makeOpenEnded: true` removes a closed-ended sponsorship's end date, re-opens periods an end-date cut had cancelled,
+    un-clamps the last period, and extends. It never goes the other way: a stop is Complete or Cancel.
+- **Totals (owner decision).** For an open-ended sponsorship, `SponsorshipTotalsCalculator` counts only installments with
+  `PeriodStart ≤ today`. Closed-ended sponsorships are unchanged.
+- **The dashboard** `GET /api/finance/sponsorships/dashboard?from&to&fundId` (`Finance.Sponsorships.View`, fund scope).
+  `SponsorshipDashboard.cs` makes a fixed number of queries.
+  - **`totalCollected`:** approved incomes carrying a sponsorship, minus approved reversals of such incomes, each by its
+    own document date in the range.
+  - **`totalPaidOut` (the owner's definition):** approved expenses whose `PayeeBeneficiaryId` is a beneficiary with ≥ 1
+    non-Draft sponsorship (any fund), minus their approved reversals; any category. No expense ever carries a sponsorship
+    id (BS-A0 §5), so the payee is the link.
+  - **Defaults (R10):** with no range the totals are all-time. A `fundId` out of scope gives 404 `Finance.FundNotFound`
+    (the `FundScopeGuard` rule). `from > to` gives 400.
+  - **`currentPeriods[]`:** one card per preset present among the **Active** sponsorships in scope, Custom included
+    («الدورة الحالية»). Labels: «هذا الأسبوع» / «هذا الشهر» / «هذا الربع» / «هذا النصف» / «هذه السنة».
+    - `required` = Σ expected and `collected` = Σ paid of the Open installments whose period contains today; `remaining` is
+      the difference.
+    - `sponsorships` counts every Active sponsorship of the preset; one in a suspended gap adds 0 to the money.
+    - `periodStart`/`periodEnd` span those installments, since each sponsorship keeps its own anchor; null when there are
+      none.
+    - The range doesn't affect the cards.
+  - An empty scope gives zeros and `[]`.
+- **`fin_sponsorship_check.sql` (both copies, CI-diffed):** an approved payment's live allocations may now be LESS than
+  its amount. The check flags only more than the amount, or anything left after its reversal.
+
+### Contract diff for the web (the release is coupled, R1)
+| DTO / route | Before | After |
+|---|---|---|
+| `SponsorshipSummary`, `SponsorshipDetail` | `endDate: date` | `endDate: date \| null`, `isOpenEnded: bool` (appended) |
+| `SponsorshipDetail` | `overpaymentPolicy` | **removed** |
+| `POST /api/finance/sponsorships`, `PUT …/{id}` | `endDate` required | `endDate` optional (none = open-ended) |
+| `POST …/{id}/amend` | `{ amount, effectiveDate, endDate? }` | `{ amount, effectiveDate, makeOpenEnded? }`. `endDate` is ignored if still sent. |
+| `GET/PUT /api/finance/sponsors/{id}/settings` | `{ graceDays, overpaymentPolicy }` | `{ graceDays }` (+ `isDefault` on GET) |
+| `GET /api/finance/settings` | has `Finance.SponsorshipOverpaymentPolicy` | gone (PUT → 404 `Finance.SettingNotFound`) |
+| new | — | `GET /api/finance/sponsorships/dashboard` → `{ totalCollected, totalPaidOut, currentPeriods: [{ preset, labelAr, periodStart, periodEnd, sponsorships, required, collected, remaining }] }` |
+| error codes | `Sponsorship.Overpaid`, `.HasCredit`, `.PaidBeyondEnd` | **removed** |
+| `FinanceEnumLabels` | `overpaymentPolicy` group | **removed** (the web's `enum-labels.ts` twin should drop it too) |
+
+### Existing data is untouched
+Before the migration, dev's 234 sponsorships and 552 installments were copied to `bs_snap.sponsorships_pre_a5` and
+`bs_snap.installments_pre_a5` (dev only, dropped with `bs_snap`). After it:
+```
+sponsorships  new EXCEPT old / old EXCEPT new  = 0 0
+installments  new EXCEPT old / old EXCEPT new  = 0 0
+open-ended rows after the migration             = 0
+fin_sponsorship_check.sql                        -> 0 rows
+fin."Settings" 'Finance.SponsorshipOverpaymentPolicy' -> 0 rows ; fin."SponsorSettings" columns: SupplierId, GraceDays, ModifiedBy, ModifiedAtUtc
+```
+
+### Proofs (`run.mjs bs`, dev, 32/32; A5.9 with the fast job)
+```
+bs A5.1: rows 13 (2026-10-17 … 2027-10-17, horizon 2027-10-17); endDate null; isOpenEnded true;
+         totals {"expected":1000,"dueToDate":1000,"received":0,"pending":0,"remaining":1000,…}
+bs A5.2: rows 6, endDate 2027-03-17, isOpenEnded false, last period 2027-03-17, expected 1800
+bs A5.3: rows 13, endDate null, isOpenEnded true, expected 500.00,600.00,600.00,…,600.00      (MakeOpenEnded, 3 months left)
+bs A5.4: rows 53 → 55; last period 2027-10-16 (horizon 2027-10-17)                              (weekly, Resume after 2 weeks)
+bs A5.5: paid 1000.00,0.00,0.00…; allocated 1000.00; credit rows 0; payment {…"amount":1500,…"allocatedToInstallments":1000,"credit":0}
+bs A5.6: paid 1000.00,600.00,0.00…                                                              (600 then 1,000)
+bs A5.7: POST …/payments (tomorrow) -> 400 Finance.FutureDate
+bs A5.8: dashboard all-time 25420 / 40; SQL 25420 / 40
+bs A5.8: range 2026-09-17..2026-10-17: 25420 / 40; SQL 25420 / 40
+bs A5.8: cards ["Weekly:هذا الأسبوع:9:100/0","Monthly:هذا الشهر:151:26410/11780","Quarterly:هذا الربع:8:0/0","Yearly:هذه السنة:8:9600/0","Custom:الدورة الحالية:8:0/0"]; Monthly SQL 151 26410 11780
+bs A5.8: loan fund -> {"totalCollected":0,"totalPaidOut":0,"currentPeriods":[]} ; unknown fundId -> 404 Finance.FundNotFound ; from > to -> 400
+bs A5.9: rows 53 → 53 across 6 job runs          (6 log lines = 3 runs; each line is logged twice, Serilog + console)
+bs A5.9: after one week shifted back: rows 54
+bs A5.9: 20 rounds: approvals 200; rows 74 (expected 74); 40P01 0 → 0
+```
+- **A5.9** ran with the dev API restarted through `scripts/kproof/restart-api.sh` with
+  `Finance__SponsorshipScheduleJobTickSeconds=1` and `Finance__SponsorshipScheduleJobIntervalMinutes=0`, then
+  `AMS_BS_FAST_JOB=1 run.mjs bs`. The API was then restarted normally.
+  - During the 20 rounds, every payment approval and the job's extension worked the same sponsorship. The log shows the
+    job extending it on most ticks (`extended 1 sponsorship(s) by 2 installment(s)` when two shifts landed between
+    ticks).
+  - No `Sponsorship schedule extension cycle failed` line appears. Without `AMS_BS_FAST_JOB` the proof logs that it was
+    skipped.
+- **The 1,500 / 1,000 case:** the dev month is the current one (October), not January. The plan's "Jan / Feb" is "this
+  period / the next".
+
+### Runners changed for the new rules (the API behaves as specified; the proofs had assumed pre-paying)
+- `fin5`:
+  - 5/6/7 are rewritten: no overpayment refusal; Amend is amount-only; Suspend with no credit;
+  - 4/10/11 use sponsorships whose periods have all started;
+  - the policy helper became a grace-days helper.
+- `fin9`:
+  - 2 recreates a partly paid FUTURE installment (now possible only in pre-A5 data) by paying two started periods and
+    shifting the schedule 41 days forward by SQL;
+  - 9 uses three started periods with the end still ahead, so it does not auto-complete;
+  - 6 sends `{ graceDays }` only.
+- `fin1`: 9 settings, and the policy key is absent. `fin2`: 9 settings, and the policy key → 404.
+- After the changes, on dev: `fin1 7/7, fin2 10/10, fin5 12/12, fin8 9/9, fin9 9/9, fin12 14/14, csv1 8/8, da1 7/7,
+  rv6 15/15`.
+
+### Full suite (A5 build)
+```
+dev   (ams_modular,          CLOUD, 1841 s): | **total** | **432** | **432** | **0** |
+fresh (ams_modular_bs_fresh, CLOUD, 1790 s): | **total** | **432** | **432** | **0** |
+bs: 32/32 on both
+```
+- The suite grew from 423 to 432: the nine `bs` A5 proofs.
+
+### Checks
+- `dotnet build -warnaserror`: success.
+- `format-check.sh`: exit 0, NameEn guard ok.
+- `check-resx`: all six modules 0 missing.
+- `check-readiness-lock`: pass (6 finance lock-order checks).
+- The two `fin_sponsorship_check.sql` copies are identical.
+- `pg_dump -Fc` of dev before the migration: `ams_modular_pre_a5.dump` (scratchpad).
+
+### Deviations
+1. **A future-dated payment is 400 `Finance.FutureDate`, not R5's 409.** Decision 7 says to quote the existing rule when it
+   covers sponsorship payments, and it does: `RecordSponsorshipPaymentHandler` refuses `Date > today` before anything
+   else. No new code was added.
+2. **Amend loses `endDate`.** The BS plan says "amend only changes the amount", and R4 says "never a new end date through
+   Amend". Moving a closed-ended end date (extending or shortening) is therefore gone, so `PaidBeyondEnd` is unreachable
+   and removed. A client that still sends `endDate` has it ignored.
+3. **A monthly window is 13 rows, not 12.** Plan v3 states the rule as `PeriodStart ≤ today + 12 months`, so the period
+   starting exactly 12 months ahead is included.
+4. **The open-ended 600-row guard** refuses a far-past start with the existing `TooManyInstallments`; this guard is not in
+   the plan.
+5. **`SponsorshipTotals.Credit` and `SponsorshipPaymentItem.Credit` are kept** (fields are appended only; decision 6:
+   history). The web stops showing them.

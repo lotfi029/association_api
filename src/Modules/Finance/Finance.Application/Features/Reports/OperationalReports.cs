@@ -176,7 +176,7 @@ internal static class OverdueInstallments
             .ToListAsync(ct);
         Guid[] sponsorIds = [.. candidates.Select(x => x.s.SponsorSupplierId).Distinct()];
         Dictionary<Guid, int> own = await db.SponsorSettings.AsNoTracking().Where(x => sponsorIds.Contains(x.SupplierId)).ToDictionaryAsync(x => x.SupplierId, x => x.GraceDays, ct);
-        (int defaultGrace, _) = await SponsorshipLedger.SettingsForAsync(db, Guid.Empty, ct);
+        int defaultGrace = await SponsorshipLedger.GraceDaysForAsync(db, Guid.Empty, ct);
         return [.. candidates
             .Select(x => (x.s, x.i, Grace: own.GetValueOrDefault(x.s.SponsorSupplierId, defaultGrace)))
             .Where(x => SponsorshipTotalsCalculator.IsOverdue(x.i, x.Grace, today))

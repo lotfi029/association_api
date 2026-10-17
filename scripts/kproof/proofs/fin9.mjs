@@ -44,7 +44,7 @@ export default async function fin9(f) {
     await approve(fm, p);
     return p;
   };
-  const graceZero = (supplierId) => api('PUT', `/api/finance/sponsors/${supplierId}/settings`, acc, { graceDays: 0, overpaymentPolicy: 'Reject' }, [204]);
+  const graceZero = (supplierId) => api('PUT', `/api/finance/sponsors/${supplierId}/settings`, acc, { graceDays: 0 }, [204]);
   const show = (label, t) => log(`  ${label}: expected ${t.expected}, received ${t.received}, remaining ${t.remaining}, overdue ${t.overdue} (${t.overdueCount})`);
 
   // State: 1 Open, 2 Suspended, 3 Cancelled.
@@ -76,9 +76,14 @@ export default async function fin9(f) {
 
   await s.proof(2, 'C1 Cancel: the partly-paid future installment is Cancelled keeping its 500, the fully paid one stays Open; C1b: reversing the payment afterwards cancels both', async () => {
     const d = await donor('F9-2');
-    const id = await sponsorship({ sponsor: d, start: dayOffset(1), end: dayOffset(45) }); // dues +1, ≈ +31
+    // BS-A5: a payment no longer pays a period that hasn't started, so a partly paid FUTURE installment exists only in
+    // pre-BS-A5 data. Pay two started periods, then move the whole schedule 41 days forward (dues +1, ≈ +31) to recreate it.
+    const id = await sponsorship({ sponsor: d, start: dayOffset(-40), end: dayOffset(5) }); // dues −40, ≈ −10
     const p = await pay(id, 1500);
     eq(inst(id), '1:1000.00,1:500.00', 'FIFO');
+    sql(`update fin."Sponsorships" set "StartDate" = "StartDate" + 41, "EndDate" = "EndDate" + 41 where "Id" = '${id}';
+      update fin."SponsorshipInstallments" set "PeriodStart" = "PeriodStart" + 41, "PeriodEnd" = "PeriodEnd" + 41, "DueDate" = "DueDate" + 41
+      where "SponsorshipId" = '${id}'`);
     await api('POST', `/api/finance/sponsorships/${id}/cancel`, acc, { reason: 'KPROOF F9: الكافل انسحب' }, [204]);
     log(`  POST /cancel -> 204; installments ${inst(id)}`);
     eq(inst(id), '1:1000.00,3:500.00', 'month 1 (fully paid) Open, month 2 Cancelled keeping its 500');
@@ -103,7 +108,7 @@ export default async function fin9(f) {
     const dN = await donor('F9-N');
     await create(acc, { sponsor: dG, start: today(), end: dayOffset(20) });
     await create(kacc, { sponsor: dK, fundId: KIT, start: today(), end: dayOffset(20) });
-    const body = { graceDays: 5, overpaymentPolicy: 'Credit' };
+    const body = { graceDays: 5 };
     await expectError('GET', `/api/finance/sponsors/${dG}/settings`, kacc, undefined, 404, 'Sponsorship.NotFound');
     await expectError('PUT', `/api/finance/sponsors/${dG}/settings`, kacc, body, 404, 'Sponsorship.NotFound');
     await expectError('GET', `/api/finance/sponsors/${dN}/settings`, kacc, undefined, 404, 'Sponsorship.NotFound');
@@ -113,7 +118,7 @@ export default async function fin9(f) {
     log(`  GET /sponsors/{Kitchen-only}/settings (kitchen accountant) -> 200 ${JSON.stringify(k)}`);
     await api('PUT', `/api/finance/sponsors/${dK}/settings`, kacc, body, [204]);
     log('  PUT /sponsors/{Kitchen-only}/settings (kitchen accountant) -> 204');
-    eq(sql1(`select "GraceDays" || ' ' || "OverpaymentPolicy" from fin."SponsorSettings" where "SupplierId" = '${dK}'`), '5 2', 'written');
+    eq(sql1(`select "GraceDays" from fin."SponsorSettings" where "SupplierId" = '${dK}'`), '5', 'written'); // BS-A5: no policy column
     const nAll = await api('GET', `/api/finance/sponsors/${dN}/settings`, acc, undefined, [200]);
     log(`  GET /sponsors/{no sponsorships}/settings (accountant, AllFunds) -> 200 ${JSON.stringify(nAll)}`);
   });
@@ -250,7 +255,7 @@ export default async function fin9(f) {
   await s.proof(9, 'C1b Suspend then reverse: fully paid months stay Open on Suspend; reversing the payment suspends months 2-3 (overdue 1000, not 2000)', async () => {
     const d = await donor('F9-9');
     await graceZero(d);
-    const id = await sponsorship({ sponsor: d, start: dayOffset(-50), end: dayOffset(30) });
+    const id = await sponsorship({ sponsor: d, start: dayOffset(-80), end: dayOffset(5) }); // dues −80, ≈ −50, ≈ −20: all started (BS-A5); the end is still ahead, so no auto-complete
     const p = await pay(id, 3000);
     eq(inst(id), '1:1000.00,1:1000.00,1:1000.00', 'all three paid');
     await api('POST', `/api/finance/sponsorships/${id}/suspend`, acc, { fromDate: startOf(id, 2) }, [204]);

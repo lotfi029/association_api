@@ -35,23 +35,18 @@ internal sealed class GetSponsorSettingsHandler(FinanceDbContext db, IFundContex
         }
 
         bool isDefault = !await db.SponsorSettings.AnyAsync(s => s.SupplierId == query.SupplierId, ct);
-        (int grace, OverpaymentPolicy policy) = await SponsorshipLedger.SettingsForAsync(db, query.SupplierId, ct);
-        return Result.Success(new SponsorSettingsItem(query.SupplierId, grace, policy.ToString(), isDefault));
+        int grace = await SponsorshipLedger.GraceDaysForAsync(db, query.SupplierId, ct);
+        return Result.Success(new SponsorSettingsItem(query.SupplierId, grace, isDefault));
     }
 }
 
 internal sealed class SetSponsorSettingsValidator : AbstractValidator<SetSponsorSettingsCommand>
 {
-    public SetSponsorSettingsValidator()
-    {
-        RuleFor(c => c.GraceDays).InclusiveBetween(0, 365).WithMessage("أيام السماح بين 0 و365.");
-        RuleFor(c => c.OverpaymentPolicy).Must(p => EnumInput.TryParseDefined(p, out OverpaymentPolicy _))
-            .WithMessage("سياسة الزيادة يجب أن تكون Reject أو Credit.");
-    }
+    public SetSponsorSettingsValidator() => RuleFor(c => c.GraceDays).InclusiveBetween(0, 365).WithMessage("أيام السماح بين 0 و365.");
 }
 
-/// <summary>Finance.Sponsorships.Manage (O4). Upserts the sponsor's grace days and overpayment policy. Changing Credit →
-/// Reject keeps existing credit (R7): only new overpayments follow the new policy. Fund-scoped like the read (FIN-FIX-1 C2).</summary>
+/// <summary>Finance.Sponsorships.Manage (O4). Upserts the sponsor's grace days (BS-A5: the overpayment policy is removed).
+/// Fund-scoped like the read (FIN-FIX-1 C2).</summary>
 internal sealed class SetSponsorSettingsHandler(
     FinanceDbContext db, IFundContext fundContext, ISupplierDirectory suppliers, ICurrentUser currentUser, TimeProvider timeProvider)
     : ICommandHandler<SetSponsorSettingsCommand>
@@ -70,17 +65,16 @@ internal sealed class SetSponsorSettingsHandler(
             return sponsor;
         }
 
-        OverpaymentPolicy policy = EnumInput.TryParseDefined(command.OverpaymentPolicy, out OverpaymentPolicy p) ? p : OverpaymentPolicy.Reject;
         var by = Guid.Parse(currentUser.UserId!);
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
         SponsorSettings? row = await db.SponsorSettings.FirstOrDefaultAsync(s => s.SupplierId == command.SupplierId, ct);
         if (row is null)
         {
-            db.SponsorSettings.Add(SponsorSettings.Create(command.SupplierId, command.GraceDays, policy, by, now));
+            db.SponsorSettings.Add(SponsorSettings.Create(command.SupplierId, command.GraceDays, by, now));
         }
         else
         {
-            row.Set(command.GraceDays, policy, by, now);
+            row.Set(command.GraceDays, by, now);
         }
 
         await db.SaveChangesAsync(ct);
@@ -91,7 +85,7 @@ internal sealed class SetSponsorSettingsHandler(
 internal static class SponsorSettingsRules
 {
     /// <summary>
-    /// FIN-FIX-1 (C2): a sponsor's settings change the grace days and overpayment policy of EVERY sponsorship it has, so
+    /// FIN-FIX-1 (C2): a sponsor's settings change the grace days of EVERY sponsorship it has, so
     /// only a caller who can reach all of them may read or change them: <c>Finance.Funds.AllFunds</c>, or every
     /// sponsorship of that sponsor (any status) in the caller's fund scope. A sponsor with no sponsorships needs
     /// <c>AllFunds</c>. Otherwise 404 <c>Sponsorship.NotFound</c> - never 403, like any out-of-scope sponsorship. The

@@ -39,6 +39,9 @@ internal sealed class FinanceModule : IModule
 
         services.AddModuleIntegrationEvents<FinanceDbContext>(typeof(FinanceModule).Assembly);
 
+        // BS-A5: keeps open-ended sponsorships' rolling schedule 12 months ahead (daily; gated by BackgroundLoops).
+        services.AddHostedService<Sponsorships.SponsorshipScheduleJob>();
+
         return services;
     }
 

@@ -14,35 +14,38 @@ namespace Finance.Application.Features.Sponsorships;
 
 /// <summary>A sponsorship, its installments and its live allocations, loaded under its row locks.</summary>
 internal sealed class SponsorshipState(
-    Sponsorship sponsorship, List<SponsorshipInstallment> installments, List<SponsorshipAllocation> live, OverpaymentPolicy policy, int graceDays)
+    Sponsorship sponsorship, List<SponsorshipInstallment> installments, List<SponsorshipAllocation> live, int graceDays)
 {
     public Sponsorship Sponsorship { get; } = sponsorship;
     public List<SponsorshipInstallment> Installments { get; } = installments;
     public List<SponsorshipAllocation> Live { get; } = live;
-    public OverpaymentPolicy Policy { get; } = policy;
     public int GraceDays { get; } = graceDays;
 
     public IEnumerable<OpenInstallment> Open =>
-        Installments.Where(i => i.State == InstallmentState.Open && i.Remaining > 0).Select(i => new OpenInstallment(i.Id, i.DueDate, i.SeqNo, i.Remaining));
+        Installments.Where(i => i.State == InstallmentState.Open && i.Remaining > 0)
+            .Select(i => new OpenInstallment(i.Id, i.PeriodStart, i.DueDate, i.SeqNo, i.Remaining));
 
-    /// <summary>«رصيد دائن» - the live credit rows (O4).</summary>
+    /// <summary>«رصيد دائن» - live credit rows written before BS-A5 (O4). None is written any more (A6); old ones stay as
+    /// history (decision 6), never applied again.</summary>
     public decimal Credit => Live.Where(a => a.IsCredit).Sum(a => a.Amount);
 
     public decimal OpenRemaining => Open.Sum(i => i.Remaining);
 }
 
-/// <summary>A payment's FIFO parts and its leftover (credit).</summary>
-internal sealed record PaymentPlan(IReadOnlyList<(Guid InstallmentId, decimal Amount)> Parts, decimal Credit);
+/// <summary>A payment's FIFO parts; <see cref="Unallocated"/> is what stays plain income (BS-A5).</summary>
+internal sealed record PaymentPlan(IReadOnlyList<(Guid InstallmentId, decimal Amount)> Parts, decimal Unallocated);
 
 /// <summary>
-/// The money side of a sponsorship, in one place (D-FIN-16, O4, O6, R7): the row locks, FIFO allocation of an approved
-/// payment, un-allocation on its reversal, and applying credit when installments open (Amend, Resume).
+/// The money side of a sponsorship, in one place (D-FIN-16, O6, BS-A5): the row locks, FIFO allocation of an approved
+/// payment over the periods that have started by its date, and un-allocation on its reversal. BS-A5 removed the
+/// overpayment policy and the credit path: no credit row is written and none is applied.
 /// <para>
 /// <b>Lock order (S2, extended): document row → the sponsorship row → its installments → accounts.</b>
 /// <see cref="LockAsync"/> takes the sponsorship row and then every installment row (by id) <c>FOR UPDATE</c>, and only then
 /// reads them - the "reader after lock" rule, so a concurrent approval never works on a stale <c>PaidAmount</c>. The
 /// payment approval (<c>TransactionApproval</c>) calls it after locking the document and before the account lock; Amend
-/// and Resume (which have no document) start at the sponsorship row. Every path therefore takes the locks in the same
+/// and Resume (which have no document) start at the sponsorship row, and so does BS-A5's <c>SponsorshipScheduleJob</c>
+/// (sponsorship row → installments by id, no document or account). Every path therefore takes the locks in the same
 /// order, and none can wait on another in reverse.
 /// </para>
 /// </summary>
@@ -63,34 +66,23 @@ internal static class SponsorshipLedger
 
         List<SponsorshipInstallment> installments = await db.SponsorshipInstallments.Where(i => i.SponsorshipId == sponsorshipId).ToListAsync(ct);
         List<SponsorshipAllocation> live = await db.SponsorshipAllocations.Where(a => a.SponsorshipId == sponsorshipId && !a.IsReversed).ToListAsync(ct);
-        (int grace, OverpaymentPolicy policy) = await SettingsForAsync(db, sponsorship.SponsorSupplierId, ct);
-        return new SponsorshipState(sponsorship, installments, live, policy, grace);
+        int grace = await GraceDaysForAsync(db, sponsorship.SponsorSupplierId, ct);
+        return new SponsorshipState(sponsorship, installments, live, grace);
     }
 
-    /// <summary>O4: the sponsor's own grace days and overpayment policy, else the global defaults in <c>fin.Settings</c>.</summary>
-    public static async Task<(int GraceDays, OverpaymentPolicy Policy)> SettingsForAsync(FinanceDbContext db, Guid supplierId, CancellationToken ct)
+    /// <summary>O4: the sponsor's own grace days, else the global default in <c>fin.Settings</c>.</summary>
+    public static async Task<int> GraceDaysForAsync(FinanceDbContext db, Guid supplierId, CancellationToken ct)
     {
         SponsorSettings? own = await db.SponsorSettings.AsNoTracking().FirstOrDefaultAsync(s => s.SupplierId == supplierId, ct);
-        if (own is not null)
-        {
-            return (own.GraceDays, own.OverpaymentPolicy);
-        }
-
-        return (await FinanceSettingsReader.GetIntAsync(db, FinanceSettingKeys.SponsorshipGraceDays, 7, ct),
-            await FinanceSettingsReader.GetEnumAsync(db, FinanceSettingKeys.SponsorshipOverpaymentPolicy, OverpaymentPolicy.Reject, ct));
+        return own?.GraceDays ?? await FinanceSettingsReader.GetIntAsync(db, FinanceSettingKeys.SponsorshipGraceDays, 7, ct);
     }
 
-    /// <summary>FIFO over the open installments. Under Reject, a leftover is 409 <c>Sponsorship.Overpaid</c> (re-checked here
-    /// at approval, under the locks); under Credit it becomes a credit row.</summary>
-    public static Result<PaymentPlan> PlanPayment(SponsorshipState state, decimal amount)
+    /// <summary>BS-A5 (A5): FIFO over the open installments whose period has started by <paramref name="asOf"/> - the
+    /// payment's own date. Never refused for its size: what is left over stays plain income.</summary>
+    public static PaymentPlan PlanPayment(SponsorshipState state, decimal amount, DateOnly asOf)
     {
-        (IReadOnlyList<(Guid InstallmentId, decimal Amount)> parts, decimal left) = SponsorshipAllocator.Allocate(state.Open, amount);
-        if (left > 0 && state.Policy == OverpaymentPolicy.Reject)
-        {
-            return Result.Failure<PaymentPlan>(SponsorshipErrors.Overpaid);
-        }
-
-        return Result.Success(new PaymentPlan(parts, left));
+        (IReadOnlyList<(Guid InstallmentId, decimal Amount)> parts, decimal left) = SponsorshipAllocator.Allocate(state.Open, amount, asOf);
+        return new PaymentPlan(parts, left);
     }
 
     public static void ApplyPayment(FinanceDbContext db, SponsorshipState state, Guid paymentId, PaymentPlan plan, DateOnly today, DateTime nowUtc)
@@ -102,14 +94,9 @@ internal static class SponsorshipLedger
             installment.SetPaid(installment.PaidAmount + amount);
         }
 
-        if (plan.Credit > 0)
-        {
-            Add(db, state, SponsorshipAllocation.Allocate(paymentId, state.Sponsorship.Id, null, plan.Credit, nowUtc));
-        }
-
-        // "Complete: automatic when every non-cancelled installment is paid and EndDate has passed" - not while credit
-        // remains (R7 default: completion with credit is a manual, explicit waiver).
-        if (state.Sponsorship.Status == SponsorshipStatus.Active && state.Sponsorship.EndDate < today && state.OpenRemaining == 0 && state.Credit == 0)
+        // "Complete: automatic when every non-cancelled installment is paid and EndDate has passed". BS-A5: closed-ended
+        // only - an open-ended sponsorship is completed by hand; and old credit no longer blocks it (no credit is applied).
+        if (state.Sponsorship.Status == SponsorshipStatus.Active && state.Sponsorship.EndDate is DateOnly end && end < today && state.OpenRemaining == 0)
         {
             state.Sponsorship.Complete(null, nowUtc);
         }
@@ -169,38 +156,6 @@ internal static class SponsorshipLedger
                          i.State is InstallmentState.Open or InstallmentState.Suspended && i.PaidAmount < i.ExpectedAmount && i.DueDate > cutOff))
             {
                 i.Cancel();
-            }
-        }
-    }
-
-    /// <summary>
-    /// O4/R7: applies the live credit, oldest first, FIFO over the open installments - after an Amend adds or raises
-    /// installments and after a Resume reopens them. A credit row that is (partly) used stops counting; its used parts become
-    /// installment rows and its rest a new credit row, all with the SAME payment id, so each payment's live rows still add
-    /// up to its amount (<c>fin_sponsorship_check.sql</c>).
-    /// </summary>
-    public static void ApplyCredit(FinanceDbContext db, SponsorshipState state, DateTime nowUtc)
-    {
-        foreach (SponsorshipAllocation credit in state.Live.Where(a => a.IsCredit).OrderBy(a => a.AllocatedAtUtc).ThenBy(a => a.Id).ToList())
-        {
-            (IReadOnlyList<(Guid InstallmentId, decimal Amount)> parts, decimal left) = SponsorshipAllocator.Allocate(state.Open, credit.Amount);
-            if (parts.Count == 0)
-            {
-                break;
-            }
-
-            credit.Reverse(null, nowUtc);
-            state.Live.Remove(credit);
-            foreach ((Guid installmentId, decimal amount) in parts)
-            {
-                Add(db, state, SponsorshipAllocation.Allocate(credit.TransactionId, state.Sponsorship.Id, installmentId, amount, nowUtc));
-                SponsorshipInstallment installment = state.Installments.Single(i => i.Id == installmentId);
-                installment.SetPaid(installment.PaidAmount + amount);
-            }
-
-            if (left > 0)
-            {
-                Add(db, state, SponsorshipAllocation.Allocate(credit.TransactionId, state.Sponsorship.Id, null, left, nowUtc));
             }
         }
     }

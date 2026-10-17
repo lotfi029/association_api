@@ -102,7 +102,7 @@ internal sealed class GetSponsorshipHandler(
 
         DateOnly today = OrganizationCalendar.Today(timeProvider);
         SponsorshipSummary summary = (await SponsorshipReadModel.SummariesAsync(db, fundContext, [s], today, suppliers, beneficiaries, ct))[0];
-        (int grace, OverpaymentPolicy policy) = await SponsorshipLedger.SettingsForAsync(db, s.SponsorSupplierId, ct);
+        int grace = await SponsorshipLedger.GraceDaysForAsync(db, s.SponsorSupplierId, ct);
 
         List<SponsorshipInstallment> installments = await db.SponsorshipInstallments.AsNoTracking()
             .Where(i => i.SponsorshipId == s.Id).OrderBy(i => i.SeqNo).ToListAsync(ct);
@@ -118,14 +118,15 @@ internal sealed class GetSponsorshipHandler(
             s.Id, s.Number, s.SponsorSupplierId, summary.SponsorNameAr, s.BeneficiaryId, summary.BeneficiaryNameAr,
             s.FundId, fundName, s.CategoryId, categoryName, s.Amount, s.Preset.ToString(), s.IntervalUnit.ToString(), s.IntervalCount,
             s.StartDate, s.EndDate, s.Status.ToString(), s.Purpose, s.Notes, s.SuspendedFrom, s.CancelReason, s.CompleteReason,
-            grace, policy.ToString(), summary.Totals,
+            grace, summary.Totals,
             [.. installments.Select(i => new InstallmentItem(
                 i.Id, i.SeqNo, i.PeriodStart, i.PeriodEnd, i.DueDate, i.ExpectedAmount, i.PaidAmount, i.State.ToString(),
                 SponsorshipTotalsCalculator.PaymentStatus(i), SponsorshipTotalsCalculator.IsOverdue(i, grace, today)))],
             [.. payments.Select(p => new SponsorshipPaymentItem(
                 p.Id, p.Number, p.Date, p.Amount, p.Status.ToString(), p.ReversedByTransactionId,
                 live.Where(a => a.TransactionId == p.Id && !a.IsCredit).Sum(a => a.Amount),
-                live.Where(a => a.TransactionId == p.Id && a.IsCredit).Sum(a => a.Amount)))]));
+                live.Where(a => a.TransactionId == p.Id && a.IsCredit).Sum(a => a.Amount)))],
+            s.EndDate is null));
     }
 }
 
@@ -155,7 +156,7 @@ internal static class SponsorshipReadModel
 
         Guid[] sponsorIds = [.. rows.Select(s => s.SponsorSupplierId).Distinct()];
         Dictionary<Guid, SponsorSettings> own = await db.SponsorSettings.AsNoTracking().Where(x => sponsorIds.Contains(x.SupplierId)).ToDictionaryAsync(x => x.SupplierId, ct);
-        (int defaultGrace, _) = await SponsorshipLedger.SettingsForAsync(db, Guid.Empty, ct);
+        int defaultGrace = await SponsorshipLedger.GraceDaysForAsync(db, Guid.Empty, ct);
         var sponsorNames = (await suppliers.GetAsync(sponsorIds, ct)).ToDictionary(x => x.Id, x => x.NameAr);
         var beneficiaryNames = (await beneficiaries.GetAsync([.. rows.Select(s => s.BeneficiaryId).Distinct()], ct))
             .ToDictionary(x => x.Id, x => x.FullNameAr);
@@ -164,12 +165,13 @@ internal static class SponsorshipReadModel
         {
             int grace = own.TryGetValue(s.SponsorSupplierId, out SponsorSettings? o) ? o.GraceDays : defaultGrace;
             SponsorshipFigures f = SponsorshipTotalsCalculator.Compute(
-                [.. installments[s.Id]], pending.GetValueOrDefault(s.Id), credit.GetValueOrDefault(s.Id), grace, today);
+                [.. installments[s.Id]], s.EndDate is null, pending.GetValueOrDefault(s.Id), credit.GetValueOrDefault(s.Id), grace, today);
             return new SponsorshipSummary(
                 s.Id, s.Number, s.SponsorSupplierId, sponsorNames.GetValueOrDefault(s.SponsorSupplierId, string.Empty),
                 s.BeneficiaryId, beneficiaryNames.GetValueOrDefault(s.BeneficiaryId, string.Empty), s.FundId, s.Amount,
                 s.Preset.ToString(), s.IntervalUnit.ToString(), s.IntervalCount, s.StartDate, s.EndDate, s.Status.ToString(),
-                new SponsorshipTotals(f.Expected, f.DueToDate, f.Received, f.Pending, f.Remaining, f.Overdue, f.OverdueCount, f.Credit, f.CollectionRate));
+                new SponsorshipTotals(f.Expected, f.DueToDate, f.Received, f.Pending, f.Remaining, f.Overdue, f.OverdueCount, f.Credit, f.CollectionRate),
+                s.EndDate is null);
         })];
     }
 }

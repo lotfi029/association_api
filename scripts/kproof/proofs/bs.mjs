@@ -17,12 +17,18 @@
 //        payee, borrower, distribution, return, meal line); inactive + unlinked 204 - the row, links, attachments and file
 //        gone, the audit Delete row carries the snapshot (names, sizes, six zero probe counts); every new link path
 //        refuses an inactive beneficiary; a link waits for a held delete lock; catalog 201, Delete Admin only.
+//   A5   Sponsorships: an open-ended one gets the rolling window (periods starting up to today + 12 months) and counts only
+//        started periods; MakeOpenEnded; Resume extends; a payment pays only started periods (1,500 on 1,000 → 1,000 + 500
+//        income, no credit row; 600 + 1,000 → 1,000 / 600); a future date 400; the dashboard = SQL, its cards = Σ
+//        installments, an empty fund → zeros; a closed-ended sponsorship as before. With AMS_BS_FAST_JOB=1 (the API booted
+//        with Finance__SponsorshipScheduleJobTickSeconds=1 and ...IntervalMinutes=0): the job twice adds 0, a week shifted
+//        back adds 1, and 20 shifts raced against payment approvals give zero 40P01.
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { API_URL } from '../../lib/ams-client.mjs';
-import { api, DB, eq, EXPECTED_CATALOG, log, MODE, ok, request, roleUser, sql, sql1, suite, today, userToken } from './lib.mjs';
-import { categoryId, createAccount, expectError, FUND } from './finlib.mjs';
+import { api, DB, eq, EXPECTED_CATALOG, log, MODE, ok, REPO, request, roleUser, sql, sql1, suite, today, userToken } from './lib.mjs';
+import { apiLogCount, approve, categoryId, createAccount, expectError, FUND } from './finlib.mjs';
 import { setup as loanSetup } from './loanlib.mjs';
 
 const BEN_TABLES = ['Beneficiaries', 'CaseTypes', 'SocialStatuses'];
@@ -546,6 +552,198 @@ export default async function bs(f) {
     eq(catalog.length, EXPECTED_CATALOG, 'catalog');
     eq(p?.isDangerous, true, 'dangerous');
     eq(holders, 'Admin', 'Admin only');
+  });
+
+  // ---------------- A5 ----------------
+  const addMonths = (iso, n) => {
+    const [y, m, d] = iso.split('-').map(Number);
+    const first = new Date(Date.UTC(y, m - 1 + n, 1));
+    const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+    return `${first.getUTCFullYear()}-${String(first.getUTCMonth() + 1).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`;
+  };
+  const addDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+  const spT = await caseType('كفالة');
+  const sponsorship = async ({ amount = 1000, preset = 'Monthly', start = today(), end = null, activate = true } = {}) => {
+    const ben = await beneficiary([spT]);
+    const id = (await api('POST', '/api/finance/sponsorships', admin, {
+      sponsorSupplierId: f.ids.donor, beneficiaryId: ben, fundId: null, categoryId: null, amount, preset, intervalUnit: null, intervalCount: null,
+      startDate: start, endDate: end, purpose: `KPROOF-BS كفالة ${f.tag}`, notes: null }, [201])).id;
+    if (activate) await api('POST', `/api/finance/sponsorships/${id}/activate`, admin, undefined, [204]);
+    return id;
+  };
+  const sdetail = (id) => api('GET', `/api/finance/sponsorships/${id}`, admin);
+  const rowCount = (id) => Number(sql1(`select count(*) from fin."SponsorshipInstallments" where "SponsorshipId" = '${id}'`));
+  const lastStart = (id) => sql1(`select max("PeriodStart") from fin."SponsorshipInstallments" where "SponsorshipId" = '${id}'`);
+  const paidList = (id) => sql1(`select string_agg("PaidAmount"::text, ',' order by "SeqNo") from fin."SponsorshipInstallments" where "SponsorshipId" = '${id}'`);
+  const spPay = async (id, amount, date = today()) =>
+    (await api('POST', `/api/finance/sponsorships/${id}/payments`, admin, { amount, date, accountId: cash, paymentMethod: null, reference: null, notes: null }, [201])).id;
+  const consistent = (label) => {
+    const problems = sql(`${readFileSync(join(REPO, 'scripts/kproof/sql/fin_sponsorship_check.sql'), 'utf8')}`);
+    eq(problems, '', `${label}: fin_sponsorship_check.sql`);
+  };
+  // A shift of every date of one sponsorship back by n days (simulates n days passing; dev data only, tagged).
+  const shiftBack = (id, n) => sql(`update fin."Sponsorships" set "StartDate" = "StartDate" - ${n} where "Id" = '${id}';
+    update fin."SponsorshipInstallments" set "PeriodStart" = "PeriodStart" - ${n}, "PeriodEnd" = "PeriodEnd" - ${n}, "DueDate" = "DueDate" - ${n}
+    where "SponsorshipId" = '${id}'`);
+
+  await s.proof('A5.1', 'An open-ended monthly sponsorship (no endDate) gets the rolling window: every period starting up to today + 12 months; isOpenEnded; only the started period counts in the totals', async () => {
+    const id = await sponsorship({ amount: 1000 });
+    const d = await sdetail(id);
+    const horizon = addMonths(today(), 12);
+    log(`bs A5.1: rows ${rowCount(id)} (${d.installments[0].periodStart} … ${lastStart(id)}, horizon ${horizon}); endDate ${d.endDate}; isOpenEnded ${d.isOpenEnded}; totals ${JSON.stringify(d.totals)}`);
+    eq(d.endDate, null, 'no end date');
+    eq(d.isOpenEnded, true, 'isOpenEnded');
+    eq(rowCount(id), 13, 'periods 0..12 (the 13th starts exactly at today + 12 months)');
+    eq(lastStart(id), horizon, 'the last period starts at the horizon');
+    eq(d.totals.expected, 1000, 'expected: the started period only');
+    eq(d.totals.remaining, 1000, 'remaining: the started period only');
+    eq(sql1(`select "IsOpenEnded" from fin."Sponsorships" where "Id" = '${id}'`), 't', 'stored generated column');
+  });
+
+  await s.proof('A5.2', 'A closed-ended sponsorship behaves as before: the whole schedule to its end date, isOpenEnded false, nothing past the end', async () => {
+    const end = addMonths(today(), 5);
+    const id = await sponsorship({ amount: 300, end });
+    const d = await sdetail(id);
+    log(`bs A5.2: rows ${rowCount(id)}, endDate ${d.endDate}, isOpenEnded ${d.isOpenEnded}, last period ${lastStart(id)}, expected ${d.totals.expected}`);
+    eq(d.endDate, end, 'end date kept');
+    eq(d.isOpenEnded, false, 'not open-ended');
+    eq(rowCount(id), 6, 'months 0..5');
+    eq(d.totals.expected, 1800, 'every period counts (6 × 300)');
+  });
+
+  await s.proof('A5.3', 'R4 MakeOpenEnded: a closed-ended sponsorship with 3 months left becomes open-ended - the end date goes and the schedule reaches 12 months ahead; amend changes only the amount', async () => {
+    const id = await sponsorship({ amount: 500, end: addMonths(today(), 2) });
+    eq(rowCount(id), 3, '3 months before');
+    await api('POST', `/api/finance/sponsorships/${id}/amend`, admin, { amount: 600, effectiveDate: addDays(today(), 1), makeOpenEnded: true }, [204]);
+    const d = await sdetail(id);
+    log(`bs A5.3: rows ${rowCount(id)}, endDate ${d.endDate}, isOpenEnded ${d.isOpenEnded}, expected ${sql1(`select string_agg("ExpectedAmount"::text, ',' order by "SeqNo") from fin."SponsorshipInstallments" where "SponsorshipId" = '${id}'`)}`);
+    eq(d.endDate, null, 'end date removed');
+    eq(d.isOpenEnded, true, 'open-ended');
+    eq(rowCount(id), 13, '12 months ahead');
+    eq(lastStart(id), addMonths(today(), 12), 'to the horizon');
+    eq(d.installments[0].expectedAmount, 500, 'the started period keeps 500');
+    ok(d.installments.slice(1).every((i) => i.expectedAmount === 600), 'every later period expects the new 600');
+  });
+
+  await s.proof('A5.4', 'R2 Resume extends: a weekly open-ended sponsorship suspended while two weeks pass (dates shifted back) gains exactly two weeks on Resume', async () => {
+    const id = await sponsorship({ amount: 100, preset: 'Weekly' });
+    const before = rowCount(id);
+    await api('POST', `/api/finance/sponsorships/${id}/suspend`, admin, { fromDate: today() }, [204]);
+    shiftBack(id, 14);
+    await api('POST', `/api/finance/sponsorships/${id}/resume`, admin, undefined, [204]);
+    const after = rowCount(id);
+    log(`bs A5.4: rows ${before} → ${after}; last period ${lastStart(id)} (horizon ${addMonths(today(), 12)})`);
+    eq(after - before, 2, 'two weeks added');
+    ok(lastStart(id) <= addMonths(today(), 12) && addDays(lastStart(id), 7) > addMonths(today(), 12), 'the window ends at the horizon');
+  });
+
+  await s.proof('A5.5', 'A5 payment rule: 1,500 on 1,000/month with only this month started → this month 1,000, next month 0, 500 stays income (no credit row, nothing allocated for it)', async () => {
+    const id = await sponsorship({ amount: 1000 });
+    const p = await spPay(id, 1500);
+    await approve(admin, p, [200]);
+    const credit = sql1(`select count(*) from fin."SponsorshipAllocations" where "TransactionId" = '${p}' and "InstallmentId" is null`);
+    const allocated = sql1(`select coalesce(sum("Amount"), 0) from fin."SponsorshipAllocations" where "TransactionId" = '${p}' and not "IsReversed"`);
+    log(`bs A5.5: paid ${paidList(id).split(',').slice(0, 3).join(',')}…; allocated ${allocated}; credit rows ${credit}; payment ${JSON.stringify((await sdetail(id)).payments[0])}`);
+    eq(paidList(id).split(',').slice(0, 2).join(','), '1000.00,0.00', 'this month paid, next month not pre-paid');
+    eq(allocated, '1000.00', '1,000 allocated');
+    eq(credit, '0', 'no credit row');
+    consistent('A5.5');
+  });
+
+  await s.proof('A5.6', 'R5 partly paid first: started a month ago, 600 then 1,000 → last month 1,000 (400 topped up), this month 600', async () => {
+    const id = await sponsorship({ amount: 1000, start: addMonths(today(), -1) });
+    await approve(admin, await spPay(id, 600), [200]);
+    eq(paidList(id).split(',').slice(0, 2).join(','), '600.00,0.00', 'after 600');
+    await approve(admin, await spPay(id, 1000), [200]);
+    log(`bs A5.6: paid ${paidList(id).split(',').slice(0, 3).join(',')}…`);
+    eq(paidList(id).split(',').slice(0, 2).join(','), '1000.00,600.00', 'after 1,000: 400 to the partly paid one, 600 to this month');
+    consistent('A5.6');
+  });
+
+  await s.proof('A5.7', 'R5 a payment dated in the future → 400 Finance.FutureDate (the existing rule; it is the allocation’s as-of date)', async () => {
+    const id = await sponsorship({ amount: 1000 });
+    await expectError('POST', `/api/finance/sponsorships/${id}/payments`, admin,
+      { amount: 1000, date: addDays(today(), 1), accountId: cash, paymentMethod: null, reference: null, notes: null }, 400, 'Finance.FutureDate');
+  });
+
+  await s.proof('A5.8', 'Dashboard: totalCollected and totalPaidOut = SQL (all-time, and a range); the Monthly card = Σ this period’s installments; an out-of-scope fund 404; a fund with nothing → zeros and []', async () => {
+    // A sponsored beneficiary paid out to (an expense with that payee), so totalPaidOut has something.
+    const sid = await sponsorship({ amount: 250 });
+    const ben = sql1(`select "BeneficiaryId" from fin."Sponsorships" where "Id" = '${sid}'`);
+    const exp = (await api('POST', '/api/finance/expenses', admin, {
+      date: today(), amount: 40, accountId: cash, categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null, payeeBeneficiaryId: ben,
+      payeeText: null, reference: null, notes: 'KPROOF-BS', kitchenId: null, seasonId: null, productionOrderId: null }, [201])).id;
+    await api('POST', `/api/finance/transactions/${exp}/submit`, admin, undefined, [204]);
+    await approve(admin, exp, [200]);
+    const sqlTotals = (where) => sql1(`select
+      coalesce(sum(case when t."Type" = 1 and t."SponsorshipId" is not null then t."Amount"
+                        when t."Type" = 5 and o."Type" = 1 and o."SponsorshipId" is not null then -t."Amount" else 0 end), 0) || ' ' ||
+      coalesce(sum(case when t."Type" = 2 and t."PayeeBeneficiaryId" in (select "BeneficiaryId" from fin."Sponsorships" where "Status" <> 1) then t."Amount"
+                        when t."Type" = 5 and o."Type" = 2 and o."PayeeBeneficiaryId" in (select "BeneficiaryId" from fin."Sponsorships" where "Status" <> 1) then -t."Amount" else 0 end), 0)
+      from fin."FinancialTransactions" t left join fin."FinancialTransactions" o on o."Id" = t."ReversesTransactionId"
+      where t."Status" = 3 ${where}`);
+    const dash = await api('GET', '/api/finance/sponsorships/dashboard', admin);
+    const [c, p] = sqlTotals('').split(' ').map(Number);
+    log(`bs A5.8: dashboard all-time ${dash.totalCollected} / ${dash.totalPaidOut}; SQL ${c} / ${p}`);
+    eq(dash.totalCollected, c, 'totalCollected = SQL');
+    eq(dash.totalPaidOut, p, 'totalPaidOut = SQL');
+    ok(dash.totalPaidOut >= 40, 'the sponsored payee expense counts');
+    const from = addDays(today(), -30);
+    const ranged = await api('GET', `/api/finance/sponsorships/dashboard?from=${from}&to=${today()}`, admin);
+    const [rc, rp] = sqlTotals(`and t."Date" between '${from}' and '${today()}'`).split(' ').map(Number);
+    log(`bs A5.8: range ${from}..${today()}: ${ranged.totalCollected} / ${ranged.totalPaidOut}; SQL ${rc} / ${rp}`);
+    eq(ranged.totalCollected, rc, 'ranged collected = SQL');
+    eq(ranged.totalPaidOut, rp, 'ranged paid out = SQL');
+    const monthly = dash.currentPeriods.find((x) => x.preset === 'Monthly');
+    const card = sql1(`select count(distinct s."Id") || ' ' || coalesce(sum(i."ExpectedAmount"), 0) || ' ' || coalesce(sum(i."PaidAmount"), 0)
+      from fin."Sponsorships" s left join fin."SponsorshipInstallments" i on i."SponsorshipId" = s."Id" and i."State" = 1
+        and i."PeriodStart" <= '${today()}' and i."PeriodEnd" >= '${today()}'
+      where s."Status" = 2 and s."Preset" = 2`).split(' ').map(Number);
+    log(`bs A5.8: cards ${JSON.stringify(dash.currentPeriods.map((x) => `${x.preset}:${x.labelAr}:${x.sponsorships}:${x.required}/${x.collected}`))}; Monthly SQL ${card.join(' ')}`);
+    eq(monthly.labelAr, 'هذا الشهر', 'label');
+    eq(monthly.sponsorships, card[0], 'Monthly count');
+    eq(monthly.required, card[1], 'Monthly required = Σ expected');
+    eq(monthly.collected, card[2], 'Monthly collected = Σ paid');
+    eq(monthly.remaining, card[1] - card[2], 'remaining');
+    await expectError('GET', '/api/finance/sponsorships/dashboard?fundId=01a14800-0000-7000-8000-0000000000fd', admin, undefined, 404, 'Finance.FundNotFound');
+    const empty = await api('GET', `/api/finance/sponsorships/dashboard?fundId=${FUND.loan()}`, admin);
+    log(`bs A5.8: loan fund -> ${JSON.stringify(empty)}`);
+    eq(JSON.stringify(empty), '{"totalCollected":0,"totalPaidOut":0,"currentPeriods":[]}', 'an empty fund: zeros and []');
+    await expectError('GET', `/api/finance/sponsorships/dashboard?from=${today()}&to=${from}`, admin, undefined, 400);
+  });
+
+  await s.proof('A5.9', 'The daily job (AMS_BS_FAST_JOB=1 only): two runs add nothing; a week shifted back adds exactly one row; 20 shifts raced against payment approvals - every approval 200, every row added, zero 40P01', async () => {
+    if (process.env.AMS_BS_FAST_JOB !== '1') {
+      log('bs A5.9: skipped - set AMS_BS_FAST_JOB=1 with the API booted with Finance__SponsorshipScheduleJobTickSeconds=1 and Finance__SponsorshipScheduleJobIntervalMinutes=0');
+      return;
+    }
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const runs = () => apiLogCount('SponsorshipScheduleJob:');
+    const id = await sponsorship({ amount: 100, preset: 'Weekly' });
+    const rows0 = rowCount(id);
+    const r0 = runs();
+    await wait(3500);
+    log(`bs A5.9: rows ${rows0} → ${rowCount(id)} across ${runs() - r0} job runs`);
+    ok(runs() - r0 >= 2, 'the job ran at least twice');
+    eq(rowCount(id), rows0, 'two runs add nothing');
+    shiftBack(id, 7);
+    await wait(2500);
+    log(`bs A5.9: after one week shifted back: rows ${rowCount(id)}`);
+    eq(rowCount(id), rows0 + 1, 'exactly one week added');
+    const deadlocks = apiLogCount('40P01');
+    const statuses = [];
+    for (let i = 0; i < 20; i += 1) {
+      const p = await spPay(id, 10);
+      shiftBack(id, 7);
+      statuses.push((await request('POST', `/api/finance/transactions/${p}/approve`, { token: admin })).status);
+      await wait(400);
+    }
+    await wait(2500);
+    log(`bs A5.9: 20 rounds: approvals ${[...new Set(statuses)].join(',')}; rows ${rowCount(id)} (expected ${rows0 + 21}); 40P01 ${deadlocks} → ${apiLogCount('40P01')}`);
+    ok(statuses.every((x) => x === 200), 'every approval 200');
+    eq(rowCount(id), rows0 + 21, 'every shifted week added');
+    eq(apiLogCount('40P01') - deadlocks, 0, 'zero 40P01');
+    consistent('A5.9');
   });
 
   return s.results;

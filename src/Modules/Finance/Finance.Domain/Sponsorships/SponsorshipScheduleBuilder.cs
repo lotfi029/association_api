@@ -69,4 +69,35 @@ internal static class SponsorshipScheduleBuilder
 
         return periods;
     }
+
+    /// <summary>BS-A5 (A4): the rolling window of an OPEN-ended sponsorship - every period from <paramref name="firstIndex"/> on
+    /// whose start is on or before <paramref name="horizon"/> (the caller passes today + 12 months). Same anchor arithmetic
+    /// and due date as <see cref="Build"/>; a period ends the day before the next one starts (there is no end date to clamp
+    /// to). No 600 cap - the window bounds it (at most 366 periods ahead for a daily one).</summary>
+    public static IReadOnlyList<SchedulePeriod> BuildRolling(
+        DateOnly anchor, DateOnly horizon, IntervalUnit unit, int count, decimal amount, int firstIndex, int firstSeqNo)
+    {
+        if (count < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(count));
+        }
+
+        List<SchedulePeriod> periods = [];
+        for (int i = firstIndex; ; i++)
+        {
+            DateOnly start = StartOf(anchor, unit, count, i);
+            if (start > horizon)
+            {
+                break;
+            }
+
+            DateOnly end = StartOf(anchor, unit, count, i + 1).AddDays(-1);
+            periods.Add(new SchedulePeriod(firstSeqNo + periods.Count, start, end, start, amount));
+        }
+
+        return periods;
+    }
+
+    /// <summary>BS-A5: how far ahead an open-ended schedule reaches - periods starting on or before today + 12 months.</summary>
+    public static DateOnly RollingHorizon(DateOnly today) => today.AddMonths(12);
 }

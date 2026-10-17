@@ -97,8 +97,6 @@ internal static class FinanceSeeder
                 "O3: false lets a creator who holds the approve permission approve their own document; true requires a different approver."),
             (FinanceSettingKeys.SponsorshipGraceDays, "7",
                 "D-FIN-17: days after the due date before an unpaid installment is overdue (a sponsor can override it)."),
-            (FinanceSettingKeys.SponsorshipOverpaymentPolicy, "Reject",
-                "O4: Reject or Credit - what happens to a payment above the remaining total (a sponsor can override it)."),
             (FinanceSettingKeys.CashDenominations, "200,100,50,20,10,5,1,0.5,0.25",
                 "Cash-count denominations, comma-separated."),
             (FinanceSettingKeys.AttachmentMaxMb, "10",

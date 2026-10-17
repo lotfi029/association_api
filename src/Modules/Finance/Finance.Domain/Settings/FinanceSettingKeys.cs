@@ -10,9 +10,6 @@ internal static class FinanceSettingKeys
     /// <summary>D-FIN-17 / O4: the global grace days before an installment is overdue (a sponsor can override it).</summary>
     public const string SponsorshipGraceDays = "Finance.SponsorshipGraceDays";
 
-    /// <summary>O4: the global overpayment policy, Reject or Credit (a sponsor can override it).</summary>
-    public const string SponsorshipOverpaymentPolicy = "Finance.SponsorshipOverpaymentPolicy";
-
     /// <summary>The cash-count denominations, comma-separated, invariant culture.</summary>
     public const string CashDenominations = "Finance.CashDenominations";
 

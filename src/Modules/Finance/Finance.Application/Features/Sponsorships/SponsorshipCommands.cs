@@ -11,6 +11,7 @@ using Finance.Domain.Funds;
 using Finance.Domain.Sponsorships;
 using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
+using Finance.Infrastructure.Sponsorships;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -24,6 +25,15 @@ internal static class SponsorshipInput
 {
     public static bool PresetIsValid(string? preset) => EnumInput.TryParseDefined(preset, out SponsorshipPreset _);
 
+    /// <summary>BS-A5: a schedule bigger than <see cref="Sponsorship.MaxInstallments"/> is refused - a closed-ended one in
+    /// full, an open-ended one up to its first rolling horizon (an open-ended sponsorship that starts far in the past would
+    /// otherwise generate every period since).</summary>
+    public static bool TooLarge(DateOnly start, DateOnly? end, IntervalUnit unit, int count, decimal amount, DateOnly today) =>
+        (end is DateOnly e
+            ? SponsorshipScheduleBuilder.Build(start, e, unit, count, amount).Count
+            : SponsorshipScheduleBuilder.BuildRolling(start, SponsorshipScheduleBuilder.RollingHorizon(today), unit, count, amount, 0, 1).Count)
+        > Sponsorship.MaxInstallments;
+
     public static (IntervalUnit Unit, int Count) Interval(string preset, string? unit, int? count)
     {
         SponsorshipPreset p = EnumInput.TryParseDefined(preset, out SponsorshipPreset parsed) ? parsed : SponsorshipPreset.Monthly;
@@ -33,7 +43,7 @@ internal static class SponsorshipInput
 
     public static void Rules<T>(
         AbstractValidator<T> v, System.Linq.Expressions.Expression<Func<T, decimal>> amount, System.Linq.Expressions.Expression<Func<T, string>> preset,
-        Func<T, string> presetOf, Func<T, string?> unitOf, Func<T, int?> countOf, Func<T, DateOnly> startOf, Func<T, DateOnly> endOf,
+        Func<T, string> presetOf, Func<T, string?> unitOf, Func<T, int?> countOf, Func<T, DateOnly> startOf, Func<T, DateOnly?> endOf,
         System.Linq.Expressions.Expression<Func<T, string?>> purpose, System.Linq.Expressions.Expression<Func<T, string?>> notes)
     {
         v.RuleFor(amount).GreaterThan(0).WithMessage("مبلغ الكفالة يجب أن يكون أكبر من صفر.");
@@ -43,7 +53,8 @@ internal static class SponsorshipInput
         v.RuleFor(x => x).Must(x => presetOf(x) != nameof(SponsorshipPreset.Custom)
                 || unitOf(x) is not null && EnumInput.TryParseDefined(unitOf(x), out IntervalUnit _) && countOf(x) is >= 1 and <= 366)
             .WithMessage("الدورة المخصصة تحتاج وحدة (Day/Week/Month/Year) وعددًا بين 1 و366.");
-        v.RuleFor(x => x).Must(x => endOf(x) >= startOf(x)).WithMessage("تاريخ النهاية يجب أن يكون في تاريخ البداية أو بعده.");
+        // BS-A5 (change #4): the end date is optional (none = open-ended); when given it is on or after the start.
+        v.RuleFor(x => x).Must(x => endOf(x) is not DateOnly end || end >= startOf(x)).WithMessage("تاريخ النهاية يجب أن يكون في تاريخ البداية أو بعده.");
         v.RuleFor(purpose).MaximumLength(500);
         v.RuleFor(notes).MaximumLength(1000);
     }
@@ -128,10 +139,11 @@ internal sealed class CreateSponsorshipValidator : AbstractValidator<CreateSpons
     }
 }
 
-/// <summary>Finance.Sponsorships.Manage. A Draft sponsorship (<c>SPN_</c>). The schedule is generated at activation; its
-/// size is checked now (≤ 600 installments, 400 otherwise).</summary>
+/// <summary>Finance.Sponsorships.Manage. A Draft sponsorship (<c>SPN_</c>). The schedule is generated at activation; a
+/// closed-ended one's size is checked now (≤ 600 installments, 400 otherwise). BS-A5: no end date = open-ended.</summary>
 internal sealed class CreateSponsorshipHandler(
-    FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, ISupplierDirectory suppliers, IBeneficiaryDirectory beneficiaries)
+    FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, ISupplierDirectory suppliers, IBeneficiaryDirectory beneficiaries,
+    TimeProvider timeProvider)
     : ICommandHandler<CreateSponsorshipCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateSponsorshipCommand command, CancellationToken ct = default)
@@ -149,7 +161,7 @@ internal sealed class CreateSponsorshipHandler(
         }
 
         (IntervalUnit unit, int count) = SponsorshipInput.Interval(command.Preset, command.IntervalUnit, command.IntervalCount);
-        if (SponsorshipScheduleBuilder.Build(command.StartDate, command.EndDate, unit, count, command.Amount).Count > Sponsorship.MaxInstallments)
+        if (SponsorshipInput.TooLarge(command.StartDate, command.EndDate, unit, count, command.Amount, OrganizationCalendar.Today(timeProvider)))
         {
             return Result.Failure<Guid>(SponsorshipErrors.TooManyInstallments);
         }
@@ -186,7 +198,7 @@ internal sealed class UpdateSponsorshipValidator : AbstractValidator<UpdateSpons
 /// <summary>Finance.Sponsorships.Manage. A Draft is editable (409 <c>Sponsorship.InvalidTransition</c> otherwise), with the
 /// same checks as create.</summary>
 internal sealed class UpdateSponsorshipHandler(
-    FinanceDbContext db, IFundContext fundContext, ISupplierDirectory suppliers, IBeneficiaryDirectory beneficiaries)
+    FinanceDbContext db, IFundContext fundContext, ISupplierDirectory suppliers, IBeneficiaryDirectory beneficiaries, TimeProvider timeProvider)
     : ICommandHandler<UpdateSponsorshipCommand>
 {
     public async Task<Result> HandleAsync(UpdateSponsorshipCommand command, CancellationToken ct = default)
@@ -215,7 +227,7 @@ internal sealed class UpdateSponsorshipHandler(
         }
 
         (IntervalUnit unit, int count) = SponsorshipInput.Interval(command.Preset, command.IntervalUnit, command.IntervalCount);
-        if (SponsorshipScheduleBuilder.Build(command.StartDate, command.EndDate, unit, count, command.Amount).Count > Sponsorship.MaxInstallments)
+        if (SponsorshipInput.TooLarge(command.StartDate, command.EndDate, unit, count, command.Amount, OrganizationCalendar.Today(timeProvider)))
         {
             return Result.Failure(SponsorshipErrors.TooManyInstallments);
         }
@@ -229,7 +241,8 @@ internal sealed class UpdateSponsorshipHandler(
 }
 
 /// <summary>Finance.Sponsorships.Manage. Draft → Active: the sponsor and the beneficiary are checked again (both must still be
-/// active), and the whole schedule is generated (<see cref="SponsorshipScheduleBuilder"/>).</summary>
+/// active), and the schedule is generated - the whole one for a closed-ended sponsorship (<see cref="SponsorshipScheduleBuilder"/>),
+/// the rolling 12 months ahead for an open-ended one (<see cref="SponsorshipScheduleExtender"/>, BS-A5).</summary>
 internal sealed class ActivateSponsorshipHandler(
     FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider, ISupplierDirectory suppliers,
     IBeneficiaryDirectory beneficiaries) : ICommandHandler<ActivateSponsorshipCommand>
@@ -254,15 +267,28 @@ internal sealed class ActivateSponsorshipHandler(
             return parties;
         }
 
-        IReadOnlyList<SchedulePeriod> periods = SponsorshipScheduleBuilder.Build(s.StartDate, s.EndDate, s.IntervalUnit, s.IntervalCount, s.Amount);
-        if (periods.Count > Sponsorship.MaxInstallments)
+        if (s.EndDate is DateOnly end)
         {
-            return Result.Failure(SponsorshipErrors.TooManyInstallments);
-        }
+            IReadOnlyList<SchedulePeriod> periods = SponsorshipScheduleBuilder.Build(s.StartDate, end, s.IntervalUnit, s.IntervalCount, s.Amount);
+            if (periods.Count > Sponsorship.MaxInstallments)
+            {
+                return Result.Failure(SponsorshipErrors.TooManyInstallments);
+            }
 
-        foreach (SchedulePeriod p in periods)
+            foreach (SchedulePeriod p in periods)
+            {
+                db.SponsorshipInstallments.Add(SponsorshipInstallment.Create(s.Id, p.SeqNo, p.PeriodStart, p.PeriodEnd, p.DueDate, p.ExpectedAmount));
+            }
+        }
+        else
         {
-            db.SponsorshipInstallments.Add(SponsorshipInstallment.Create(s.Id, p.SeqNo, p.PeriodStart, p.PeriodEnd, p.DueDate, p.ExpectedAmount));
+            DateOnly today = OrganizationCalendar.Today(timeProvider);
+            if (SponsorshipInput.TooLarge(s.StartDate, null, s.IntervalUnit, s.IntervalCount, s.Amount, today))
+            {
+                return Result.Failure(SponsorshipErrors.TooManyInstallments);
+            }
+
+            SponsorshipScheduleExtender.Extend(db, s, [], today);
         }
 
         s.Activate(Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime);
@@ -282,11 +308,13 @@ internal sealed class AmendSponsorshipValidator : AbstractValidator<AmendSponsor
 }
 
 /// <summary>
-/// Finance.Sponsorships.Manage (plan §2 Amend, O4/R7). Active only. A new amount from the effective date: every unpaid,
+/// Finance.Sponsorships.Manage (plan §2 Amend; BS-A5 + R4). Active only. A new amount from the effective date: every unpaid,
 /// unstarted Open installment (<c>PaidAmount = 0</c>, <c>PeriodStart ≥ effectiveDate</c>) expects it; paid ones never change.
-/// A later end date adds installments (continuing the schedule from its anchor); an earlier one cancels the unpaid
-/// installments that start after it (409 <c>Sponsorship.PaidBeyondEnd</c> if any of those is paid). Then the live credit is
-/// applied FIFO (O4). Locks: the sponsorship row, then its installments (S2).
+/// The end date is not set through Amend any more (BS-A5: "amend only changes the amount"); <c>MakeOpenEnded</c> (R4) turns
+/// a closed-ended sponsorship into an open-ended one - its end date goes, periods the end date had cut are open again, and
+/// the rolling schedule is extended. Never the reverse: a stop is Complete or Cancel. An open-ended sponsorship's rolling
+/// schedule is extended in the same transaction (R2), so the new amount reaches the rows it generates. Locks: the
+/// sponsorship row, then its installments (S2).
 /// </summary>
 internal sealed class AmendSponsorshipHandler(FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider) : ICommandHandler<AmendSponsorshipCommand>
 {
@@ -304,64 +332,34 @@ internal sealed class AmendSponsorshipHandler(FinanceDbContext db, IFundContext 
             return Result.Failure(SponsorshipErrors.InvalidTransition);
         }
 
-        DateOnly endDate = command.EndDate ?? s.EndDate;
-        if (command.EffectiveDate < s.StartDate || command.EffectiveDate > endDate)
+        if (command.EffectiveDate < s.StartDate || s.EndDate is DateOnly end && command.EffectiveDate > end)
         {
             return Result.Failure(SponsorshipErrors.EffectiveDateInvalid);
         }
 
-        foreach (SponsorshipInstallment i in state.Installments.OrderBy(i => i.SeqNo))
+        if (command.MakeOpenEnded == true && s.EndDate is not null)
         {
-            if (i.PeriodStart > endDate)
+            s.MakeOpenEnded();
+            foreach (SponsorshipInstallment i in state.Installments)
             {
-                // Beyond the new end: cancelled, unless money was already allocated to it.
-                if (i.PaidAmount > 0)
+                // A period an earlier shortening cancelled is open again, and the last one is no longer clamped to the old
+                // end date - every period ends the day before the next starts.
+                if (i.State == InstallmentState.Cancelled)
                 {
-                    return Result.Failure(SponsorshipErrors.PaidBeyondEnd);
+                    i.Reopen();
                 }
 
-                if (i.State != InstallmentState.Cancelled)
-                {
-                    i.Cancel();
-                }
-
-                continue;
-            }
-
-            // Within the (possibly extended) dates: a period an earlier shortening cancelled is open again, and every period
-            // ends where the schedule says - the day before the next start, never after the end date.
-            if (i.State == InstallmentState.Cancelled)
-            {
-                i.Reopen();
-            }
-
-            DateOnly naturalEnd = SponsorshipScheduleBuilder.StartOf(s.StartDate, s.IntervalUnit, s.IntervalCount, i.SeqNo).AddDays(-1);
-            i.SetPeriodEnd(naturalEnd < endDate ? naturalEnd : endDate);
-
-            if (i.State == InstallmentState.Open && i.PaidAmount == 0 && i.PeriodStart >= command.EffectiveDate)
-            {
-                i.SetExpected(command.Amount);
+                i.SetPeriodEnd(SponsorshipScheduleBuilder.StartOf(s.StartDate, s.IntervalUnit, s.IntervalCount, i.SeqNo).AddDays(-1));
             }
         }
 
-        // A later end date: continue the schedule from its anchor, after the last period ever generated.
-        int generated = state.Installments.Count;
-        IReadOnlyList<SchedulePeriod> extra = SponsorshipScheduleBuilder.Build(
-            s.StartDate, endDate, s.IntervalUnit, s.IntervalCount, command.Amount, firstIndex: generated, firstSeqNo: generated + 1);
-        if (generated + extra.Count > Sponsorship.MaxInstallments)
+        foreach (SponsorshipInstallment i in state.Installments.Where(i => i.State == InstallmentState.Open && i.PaidAmount == 0 && i.PeriodStart >= command.EffectiveDate))
         {
-            return Result.Failure(SponsorshipErrors.TooManyInstallments);
+            i.SetExpected(command.Amount);
         }
 
-        foreach (SchedulePeriod p in extra)
-        {
-            var installment = SponsorshipInstallment.Create(s.Id, p.SeqNo, p.PeriodStart, p.PeriodEnd, p.DueDate, p.ExpectedAmount);
-            db.SponsorshipInstallments.Add(installment);
-            state.Installments.Add(installment);
-        }
-
-        s.Amend(command.Amount, endDate);
-        SponsorshipLedger.ApplyCredit(db, state, timeProvider.GetUtcNow().UtcDateTime);
+        s.Amend(command.Amount);
+        SponsorshipScheduleExtender.Extend(db, s, state.Installments, OrganizationCalendar.Today(timeProvider));
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -392,8 +390,9 @@ internal sealed class SuspendSponsorshipHandler(FinanceDbContext db, IFundContex
     }
 }
 
-/// <summary>Finance.Sponsorships.Manage. Suspended → Active: the suspended installments are Open again, and the live credit
-/// is applied to them FIFO (R7).</summary>
+/// <summary>Finance.Sponsorships.Manage. Suspended → Active: the suspended installments are Open again, and an open-ended
+/// sponsorship's rolling schedule is extended in the same transaction (BS-A5, R2 - the job skips a suspended one, so a long
+/// suspension leaves it behind). No credit is applied any more (BS-A5).</summary>
 internal sealed class ResumeSponsorshipHandler(FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider) : ICommandHandler<ResumeSponsorshipCommand>
 {
     public async Task<Result> HandleAsync(ResumeSponsorshipCommand command, CancellationToken ct = default)
@@ -415,7 +414,7 @@ internal sealed class ResumeSponsorshipHandler(FinanceDbContext db, IFundContext
         }
 
         state.Sponsorship.Resume();
-        SponsorshipLedger.ApplyCredit(db, state, timeProvider.GetUtcNow().UtcDateTime);
+        SponsorshipScheduleExtender.Extend(db, state.Sponsorship, state.Installments, OrganizationCalendar.Today(timeProvider));
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -463,8 +462,9 @@ internal sealed class CompleteSponsorshipValidator : AbstractValidator<CompleteS
 }
 
 /// <summary>Finance.Sponsorships.Manage. Manual completion (plan §2): the remaining unpaid installments are Waived, with a
-/// reason. R7 default: refused while credit remains or installments are unpaid unless <c>WaiveRemaining</c> is true (409
-/// <c>Sponsorship.HasCredit</c> / <c>HasUnpaid</c>); refused while a payment is pending.</summary>
+/// reason; refused while installments are unpaid unless <c>WaiveRemaining</c> is true (409 <c>Sponsorship.HasUnpaid</c>), and
+/// while a payment is pending. BS-A5: old credit no longer blocks it (decision 6 - it stays as history). The only way an
+/// open-ended sponsorship ends besides Cancel.</summary>
 internal sealed class CompleteSponsorshipHandler(FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider) : ICommandHandler<CompleteSponsorshipCommand>
 {
     public async Task<Result> HandleAsync(CompleteSponsorshipCommand command, CancellationToken ct = default)
@@ -486,11 +486,6 @@ internal sealed class CompleteSponsorshipHandler(FinanceDbContext db, IFundConte
         }
 
         bool unpaid = state.Installments.Any(i => i.State is InstallmentState.Open or InstallmentState.Suspended && i.PaidAmount < i.ExpectedAmount);
-        if (!command.WaiveRemaining && state.Credit > 0)
-        {
-            return Result.Failure(SponsorshipErrors.HasCredit);
-        }
-
         if (!command.WaiveRemaining && unpaid)
         {
             return Result.Failure(SponsorshipErrors.HasUnpaid);

@@ -115,14 +115,14 @@ ROLLBACK;
     eq(sql1(`select string_agg("NameAr" || ' ' || "DefaultLifeYears", ',' order by "NameAr") from fin."AssetCategories" where "NameAr" in ('أجهزة كمبيوتر','أراضٍ','مبانٍ')`),
       'أجهزة كمبيوتر 3,أراضٍ 0,مبانٍ 20', 'asset categories (ar_eg_icu order)');
     const settings = Object.fromEntries(sql(`select "Key", "Value" from fin."Settings"`).split('\n').map((l) => l.split(' | ')));
-    eq(Object.keys(settings).length, 10, 'settings');
+    eq(Object.keys(settings).length, 9, 'settings (BS-A5: the overpayment policy row is gone)');
     eq(settings['Finance.Loans.LateGraceDays'], '5', 'loan grace');
     eq(settings['Finance.Loans.DaysToExecution'], '0', 'days to execution');
     eq(settings['Finance.Assets.MinValue'], '5000', 'asset min value');
     eq(settings['Finance.Entries.OpeningBalancesUntil'], '(none)', 'opening balances until');
     eq(settings['Finance.RequireDifferentApprover'], 'false', 'O3 default');
     eq(settings['Finance.SponsorshipGraceDays'], '7', 'grace');
-    eq(settings['Finance.SponsorshipOverpaymentPolicy'], 'Reject', 'overpayment');
+    eq(settings['Finance.SponsorshipOverpaymentPolicy'], undefined, 'BS-A5: the overpayment policy setting is gone');
   });
 
   await s.proof(7, 'The finance users exist with their roles and log in (L2)', async () => {

@@ -1773,9 +1773,6 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("ModifiedBy")
                         .HasColumnType("uuid");
 
-                    b.Property<byte>("OverpaymentPolicy")
-                        .HasColumnType("smallint");
-
                     b.Property<uint>("xmin")
                         .IsConcurrencyToken()
                         .ValueGeneratedOnAddOrUpdate()
@@ -1831,7 +1828,7 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("CreatedBy")
                         .HasColumnType("uuid");
 
-                    b.Property<DateOnly>("EndDate")
+                    b.Property<DateOnly?>("EndDate")
                         .HasColumnType("date");
 
                     b.Property<Guid>("FundId")
@@ -1845,6 +1842,11 @@ namespace Finance.Infrastructure.Persistence.Migrations
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
+
+                    b.Property<bool>("IsOpenEnded")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("boolean")
+                        .HasComputedColumnSql("\"EndDate\" IS NULL", true);
 
                     b.Property<string>("Notes")
                         .HasMaxLength(1000)
@@ -1905,7 +1907,7 @@ namespace Finance.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_Sponsorships_Amount", "\"Amount\" > 0");
 
-                            t.HasCheckConstraint("CK_Sponsorships_Dates", "\"EndDate\" >= \"StartDate\"");
+                            t.HasCheckConstraint("CK_Sponsorships_Dates", "\"EndDate\" IS NULL OR \"EndDate\" >= \"StartDate\"");
 
                             t.HasCheckConstraint("CK_Sponsorships_IntervalCount", "\"IntervalCount\" BETWEEN 1 AND 366");
                         });

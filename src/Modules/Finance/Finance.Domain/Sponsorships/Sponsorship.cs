@@ -6,9 +6,10 @@ namespace Finance.Domain.Sponsorships;
 /// <summary>
 /// Plan §1, table 8 - «الكفالات». A sponsor (a <c>sup.Suppliers</c> donor, D-FIN-2 - a bare Guid) funds a beneficiary
 /// (a bare Guid into <c>ben</c>) with <see cref="Amount"/> per period of <see cref="IntervalCount"/> ×
-/// <see cref="IntervalUnit"/> (D-FIN-15), from <see cref="StartDate"/> to the required <see cref="EndDate"/>. The whole
-/// schedule (<see cref="SponsorshipInstallment"/> rows) is generated at <see cref="Activate"/> by the pure
-/// <c>SponsorshipScheduleBuilder</c>.
+/// <see cref="IntervalUnit"/> (D-FIN-15), from <see cref="StartDate"/> to an optional <see cref="EndDate"/>. The schedule
+/// (<see cref="SponsorshipInstallment"/> rows) is generated at <see cref="Activate"/> by the pure
+/// <c>SponsorshipScheduleBuilder</c>: the whole schedule for a closed-ended sponsorship; for an open-ended one (BS-A5, no
+/// <see cref="EndDate"/>) a rolling schedule up to today + 12 months, kept ahead by <c>SponsorshipScheduleExtender</c>.
 /// <para>
 /// Money never lives here: a payment is an Income <c>FinancialTransaction</c> with <c>SponsorshipId</c> set, allocated to
 /// installments only when it is approved (D-FIN-16).
@@ -16,6 +17,7 @@ namespace Finance.Domain.Sponsorships;
 /// </summary>
 internal sealed class Sponsorship : Entity, IAuditable
 {
+    /// <summary>The cap on a CLOSED-ended schedule (an open-ended one grows by the rolling window instead).</summary>
     public const int MaxInstallments = 600;
 
     private Sponsorship()
@@ -32,7 +34,12 @@ internal sealed class Sponsorship : Entity, IAuditable
     public int IntervalCount { get; private set; }
     public SponsorshipPreset Preset { get; private set; }
     public DateOnly StartDate { get; private set; }
-    public DateOnly EndDate { get; private set; }
+    /// <summary>BS-A5 (change #4): null = open-ended - it runs until cancelled or completed by hand.</summary>
+    public DateOnly? EndDate { get; private set; }
+
+    /// <summary>BS-A5: the stored generated column <c>"EndDate" IS NULL</c>, read back by EF after each save - for queries and
+    /// reads. Domain logic tests <c>EndDate is null</c> directly (this value is stale between a change and the save).</summary>
+    public bool IsOpenEnded { get; private set; }
     public SponsorshipStatus Status { get; private set; }
     public string? Purpose { get; private set; }
     public string? Notes { get; private set; }
@@ -51,7 +58,7 @@ internal sealed class Sponsorship : Entity, IAuditable
 
     public static Sponsorship Create(
         string number, Guid sponsorSupplierId, Guid beneficiaryId, Guid fundId, Guid categoryId, decimal amount,
-        IntervalUnit intervalUnit, int intervalCount, SponsorshipPreset preset, DateOnly startDate, DateOnly endDate,
+        IntervalUnit intervalUnit, int intervalCount, SponsorshipPreset preset, DateOnly startDate, DateOnly? endDate,
         string? purpose, string? notes, Guid createdBy)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(number);
@@ -62,7 +69,7 @@ internal sealed class Sponsorship : Entity, IAuditable
 
     public void UpdateDraft(
         Guid sponsorSupplierId, Guid beneficiaryId, Guid fundId, Guid categoryId, decimal amount, IntervalUnit intervalUnit,
-        int intervalCount, SponsorshipPreset preset, DateOnly startDate, DateOnly endDate, string? purpose, string? notes)
+        int intervalCount, SponsorshipPreset preset, DateOnly startDate, DateOnly? endDate, string? purpose, string? notes)
     {
         Expect(SponsorshipStatus.Draft);
         Set(sponsorSupplierId, beneficiaryId, fundId, categoryId, amount, intervalUnit, intervalCount, preset, startDate, endDate, purpose, notes);
@@ -70,7 +77,7 @@ internal sealed class Sponsorship : Entity, IAuditable
 
     private void Set(
         Guid sponsorSupplierId, Guid beneficiaryId, Guid fundId, Guid categoryId, decimal amount, IntervalUnit intervalUnit,
-        int intervalCount, SponsorshipPreset preset, DateOnly startDate, DateOnly endDate, string? purpose, string? notes)
+        int intervalCount, SponsorshipPreset preset, DateOnly startDate, DateOnly? endDate, string? purpose, string? notes)
     {
         if (amount <= 0)
         {
@@ -82,7 +89,7 @@ internal sealed class Sponsorship : Entity, IAuditable
             throw new ArgumentOutOfRangeException(nameof(intervalCount), "The interval count is between 1 and 366.");
         }
 
-        if (endDate < startDate)
+        if (endDate is DateOnly end && end < startDate)
         {
             throw new ArgumentException("The end date is on or after the start date.", nameof(endDate));
         }
@@ -109,9 +116,9 @@ internal sealed class Sponsorship : Entity, IAuditable
         ActivatedAtUtc = nowUtc;
     }
 
-    /// <summary>A new amount from an effective date and optionally a new end date; the caller regenerates the unpaid,
-    /// unstarted installments.</summary>
-    public void Amend(decimal amount, DateOnly endDate)
+    /// <summary>BS-A5: Amend changes only the amount (from an effective date - the caller re-prices the unpaid, unstarted
+    /// installments); the end date is never set through Amend.</summary>
+    public void Amend(decimal amount)
     {
         Expect(SponsorshipStatus.Active);
         if (amount <= 0)
@@ -119,13 +126,15 @@ internal sealed class Sponsorship : Entity, IAuditable
             throw new ArgumentOutOfRangeException(nameof(amount), "A sponsorship amount is positive.");
         }
 
-        if (endDate < StartDate)
-        {
-            throw new ArgumentException("The end date is on or after the start date.", nameof(endDate));
-        }
-
         Amount = amount;
-        EndDate = endDate;
+    }
+
+    /// <summary>BS-A5 (R4): a closed-ended sponsorship loses its end date and becomes open-ended - never the reverse (a stop
+    /// is Complete or Cancel). The caller re-opens the periods the end date had cut and extends the schedule.</summary>
+    public void MakeOpenEnded()
+    {
+        Expect(SponsorshipStatus.Active);
+        EndDate = null;
     }
 
     public void Suspend(DateOnly from, DateTime nowUtc)

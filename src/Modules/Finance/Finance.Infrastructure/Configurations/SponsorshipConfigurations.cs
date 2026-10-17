@@ -14,7 +14,8 @@ internal sealed class SponsorshipConfiguration : IEntityTypeConfiguration<Sponso
     {
         builder.ToTable("Sponsorships", t =>
         {
-            t.HasCheckConstraint("CK_Sponsorships_Dates", "\"EndDate\" >= \"StartDate\"");
+            // BS-A5: an open-ended sponsorship has no end date.
+            t.HasCheckConstraint("CK_Sponsorships_Dates", "\"EndDate\" IS NULL OR \"EndDate\" >= \"StartDate\"");
             t.HasCheckConstraint("CK_Sponsorships_IntervalCount", "\"IntervalCount\" BETWEEN 1 AND 366");
             t.HasCheckConstraint("CK_Sponsorships_Amount", "\"Amount\" > 0");
         });
@@ -30,6 +31,9 @@ internal sealed class SponsorshipConfiguration : IEntityTypeConfiguration<Sponso
         builder.Property(s => s.Notes).HasMaxLength(1000);
         builder.Property(s => s.CancelReason).HasMaxLength(500);
         builder.Property(s => s.CompleteReason).HasMaxLength(500);
+
+        // BS-A5: a stored generated column, read back after each save (never written by EF).
+        builder.Property(s => s.IsOpenEnded).HasComputedColumnSql("\"EndDate\" IS NULL", stored: true);
 
         builder.HasOne<Fund>().WithMany().HasForeignKey(s => s.FundId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<TransactionCategory>().WithMany().HasForeignKey(s => s.CategoryId).OnDelete(DeleteBehavior.Restrict);
@@ -94,7 +98,6 @@ internal sealed class SponsorSettingsConfiguration : IEntityTypeConfiguration<Sp
         builder.ToTable("SponsorSettings", t => t.HasCheckConstraint("CK_SponsorSettings_GraceDays", "\"GraceDays\" BETWEEN 0 AND 365"));
         builder.HasKey(s => s.SupplierId);
         builder.Property(s => s.SupplierId).ValueGeneratedNever();
-        builder.Property(s => s.OverpaymentPolicy).HasConversion<byte>();
 
         builder.Property<uint>("xmin").IsRowVersion();
     }

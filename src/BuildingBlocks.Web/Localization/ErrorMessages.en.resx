@@ -961,14 +961,8 @@
   <data name="Sponsorship.InvalidTransition" xml:space="preserve">
     <value>The sponsorship is not in a status that allows this action.</value>
   </data>
-  <data name="Sponsorship.Overpaid" xml:space="preserve">
-    <value>The payment is more than the sponsorship's remaining total.</value>
-  </data>
   <data name="Sponsorship.HasPendingPayments" xml:space="preserve">
     <value>The sponsorship has a payment waiting for approval.</value>
-  </data>
-  <data name="Sponsorship.HasCredit" xml:space="preserve">
-    <value>The sponsorship still has credit; confirm waiving the remaining installments to complete it.</value>
   </data>
   <data name="Sponsorship.HasUnpaid" xml:space="preserve">
     <value>The sponsorship still has unpaid installments; confirm waiving them to complete it.</value>
@@ -978,9 +972,6 @@
   </data>
   <data name="Sponsorship.AccountFundMismatch" xml:space="preserve">
     <value>The payment account must belong to the sponsorship's fund.</value>
-  </data>
-  <data name="Sponsorship.PaidBeyondEnd" xml:space="preserve">
-    <value>An installment after the new end date is already paid.</value>
   </data>
   <data name="Sponsorship.EffectiveDateInvalid" xml:space="preserve">
     <value>The effective date must be within the sponsorship's dates.</value>

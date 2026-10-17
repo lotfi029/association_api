@@ -1,12 +1,12 @@
-using Finance.Domain.Enums;
 using SharedKernel;
 
 namespace Finance.Domain.Sponsorships;
 
 /// <summary>
-/// O4 (owner decision): grace days and the overpayment policy per sponsor. The primary key is the sponsor's
-/// <see cref="SupplierId"/> (a bare Guid into <c>sup</c>, no foreign key). A sponsor with no row uses the global defaults in
-/// <c>fin.Settings</c> (<c>Finance.SponsorshipGraceDays</c> 7, <c>Finance.SponsorshipOverpaymentPolicy</c> Reject).
+/// O4 (owner decision): grace days per sponsor. The primary key is the sponsor's <see cref="SupplierId"/> (a bare Guid into
+/// <c>sup</c>, no foreign key). A sponsor with no row uses the global default in <c>fin.Settings</c>
+/// (<c>Finance.SponsorshipGraceDays</c> 7). BS-A5 (A6): the overpayment policy is removed - a payment pays the started
+/// periods and any rest simply stays income.
 /// </summary>
 internal sealed class SponsorSettings : IAuditable
 {
@@ -16,11 +16,10 @@ internal sealed class SponsorSettings : IAuditable
 
     public Guid SupplierId { get; private set; }
     public int GraceDays { get; private set; }
-    public OverpaymentPolicy OverpaymentPolicy { get; private set; }
     public Guid ModifiedBy { get; private set; }
     public DateTime ModifiedAtUtc { get; private set; }
 
-    public static SponsorSettings Create(Guid supplierId, int graceDays, OverpaymentPolicy policy, Guid modifiedBy, DateTime nowUtc)
+    public static SponsorSettings Create(Guid supplierId, int graceDays, Guid modifiedBy, DateTime nowUtc)
     {
         if (supplierId == Guid.Empty)
         {
@@ -28,11 +27,11 @@ internal sealed class SponsorSettings : IAuditable
         }
 
         SponsorSettings s = new() { SupplierId = supplierId };
-        s.Set(graceDays, policy, modifiedBy, nowUtc);
+        s.Set(graceDays, modifiedBy, nowUtc);
         return s;
     }
 
-    public void Set(int graceDays, OverpaymentPolicy policy, Guid modifiedBy, DateTime nowUtc)
+    public void Set(int graceDays, Guid modifiedBy, DateTime nowUtc)
     {
         if (graceDays is < 0 or > 365)
         {
@@ -40,7 +39,6 @@ internal sealed class SponsorSettings : IAuditable
         }
 
         GraceDays = graceDays;
-        OverpaymentPolicy = policy;
         ModifiedBy = modifiedBy;
         ModifiedAtUtc = nowUtc;
     }
