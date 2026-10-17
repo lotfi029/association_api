@@ -10,7 +10,13 @@
 //   A2   Priority and many case types: the migration kept every beneficiary's case type (join EXCEPT the pre-A2 copy
 //        = 0 both ways, dev only) with PriorityId null; create with 2 case types, filter each; sort by priority rank;
 //        an inactive case type / priority is refused as a new choice (409) but kept when unchanged; 1..10 distinct.
-import { api, eq, EXPECTED_CATALOG, log, ok, request, sql, sql1, suite, today } from './lib.mjs';
+//   A3   Attachments: png + pdf round-trip (list isImage, inline vs attachment, an Arabic name in filename*), the stored
+//        path is a guid, remove deletes the row + the file and leaves an audit Delete row; .exe-as-.pdf 400, 11 MB 413,
+//        the 51st 409, a 151-character title 400, Storekeeper (View, no Manage) 403 on upload; catalog 200.
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { API_URL } from '../../lib/ams-client.mjs';
+import { api, eq, EXPECTED_CATALOG, log, ok, request, roleUser, sql, sql1, suite, today, userToken } from './lib.mjs';
 import { expectError } from './finlib.mjs';
 
 const BEN_TABLES = ['Beneficiaries', 'CaseTypes', 'SocialStatuses'];
@@ -90,7 +96,9 @@ export default async function bs(f) {
     const names = new Set(catalog.map((p) => p.permission));
     log(`bs A1.3: catalog ${catalog.length}; Beneficiaries ${catalog.filter((p) => p.permission.startsWith('Inventory.Beneficiaries.')).length}`);
     eq(catalog.length, EXPECTED_CATALOG, 'catalog');
-    eq(catalog.filter((p) => p.permission.startsWith('Inventory.Beneficiaries.')).length, 4, 'Beneficiaries permissions');
+    // BS-A3 added the two Attachments permissions; the four base ones are what A1 kept.
+    eq(catalog.filter((p) => p.permission.startsWith('Inventory.Beneficiaries.') && !p.permission.startsWith('Inventory.Beneficiaries.Attachments.')).length,
+      4, 'Beneficiaries permissions');
     for (const p of REMOVED_PERMISSIONS) ok(!names.has(p), `${p} not in the catalog`);
     const list = REMOVED_PERMISSIONS.map((p) => `'${p}'`).join(',');
     const counts = sql1(`select (select count(*) from hr."AspNetRoleClaims" where "ClaimValue" in (${list})) || ' ' ||
@@ -222,6 +230,164 @@ export default async function bs(f) {
     for (let i = 0; i < 11; i += 1) eleven.push(await caseType(`عدد ${i}`));
     await expectError('POST', '/api/beneficiaries', admin, body(eleven, null), 400);
     log(`bs A2.3: kept inactive case type and priority on unchanged edits; links of ${keep}: ${sql1(`select count(*) from ben."BeneficiaryCaseTypes" where "BeneficiaryId"='${keep}'`)}`);
+  });
+
+  // ---------------- A3 ----------------
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1]);
+  const PDF = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(100, 0x20), Buffer.from('\n%%EOF\n')]);
+  const EXE = Buffer.concat([Buffer.from('MZ'), Buffer.alloc(200, 0x90)]);
+  const root = process.env.FileStorage__RootPath;
+  const upload = async (token, benId, name, bytes, title = `مرفق ${f.tag}`) => {
+    const form = new FormData();
+    form.append('file', new Blob([bytes]), name);
+    form.append('title', title);
+    const res = await fetch(`${API_URL}/api/beneficiaries/${benId}/attachments`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+    log(`  POST /api/beneficiaries/${benId}/attachments (${name}, ${bytes.length} B) -> ${res.status} ${data?.title ?? ''}`);
+    return { status: res.status, data };
+  };
+  const content = async (benId, attId) => fetch(`${API_URL}/api/beneficiaries/${benId}/attachments/${attId}/content`, { headers: { Authorization: `Bearer ${admin}` } });
+
+  await s.proof('A3.1', 'A png and a pdf with Arabic names upload; the list says isImage; the png is inline, the pdf an attachment, both nosniff with the Arabic name in filename*; the stored path is a guid', async () => {
+    const t = await caseType('مرفقات');
+    const ben = await beneficiary([t]);
+    const png = await upload(admin, ben, 'صورة البطاقة.png', PNG, 'صورة البطاقة');
+    const pdf = await upload(admin, ben, 'بحث الحالة.pdf', PDF, 'بحث الحالة');
+    eq(png.status, 200, 'png upload');
+    eq(pdf.status, 200, 'pdf upload');
+    const list = await api('GET', `/api/beneficiaries/${ben}/attachments`, admin);
+    log(`bs A3.1: list ${JSON.stringify(list.map((a) => ({ title: a.title, originalName: a.originalName, isImage: a.isImage, contentType: a.contentType, size: a.sizeBytes, by: a.uploadedByNameAr })))}`);
+    eq(list.length, 2, 'two attachments');
+    eq(list.find((a) => a.id === png.data.id).isImage, true, 'png isImage');
+    eq(list.find((a) => a.id === pdf.data.id).isImage, false, 'pdf not an image');
+    for (const [att, kind, bytes] of [[png.data.id, 'inline', PNG], [pdf.data.id, 'attachment', PDF]]) {
+      const res = await content(ben, att);
+      const cd = res.headers.get('content-disposition');
+      const body = Buffer.from(await res.arrayBuffer());
+      log(`bs A3.1: content ${att} -> ${res.status} ${res.headers.get('content-type')} | ${cd} | nosniff=${res.headers.get('x-content-type-options')} | ${body.length} B`);
+      eq(res.status, 200, 'content');
+      ok(cd.startsWith(kind), `${kind} disposition`);
+      ok(/filename\*=UTF-8''/i.test(cd), 'RFC 5987 filename*');
+      ok(decodeURIComponent(cd.split("UTF-8''")[1]).match(/صورة البطاقة\.png|بحث الحالة\.pdf/), 'the Arabic name in filename*');
+      eq(res.headers.get('x-content-type-options'), 'nosniff', 'nosniff');
+      ok(body.equals(bytes), 'bytes round-trip');
+    }
+    const paths = sql(`select "StoragePath" from ben."BeneficiaryAttachments" where "BeneficiaryId"='${ben}' order by "StoragePath"`).split('\n').filter(Boolean);
+    log(`bs A3.1: stored paths ${paths.join(' ; ')}`);
+    for (const p of paths) {
+      ok(new RegExp(`^Beneficiaries/Beneficiary/${ben}/[0-9a-f-]{36}\\.(png|pdf)$`).test(p), `guid path ${p}`);
+    }
+  });
+
+  await s.proof('A3.2', 'Remove: 204, the row is gone, the file is gone from disk, and the audit log has a Delete row for it with the old values', async () => {
+    const t = await caseType('حذف مرفق');
+    const ben = await beneficiary([t]);
+    const up = await upload(admin, ben, 'ملف.pdf', PDF, 'ملف للحذف');
+    eq(up.status, 200, 'upload');
+    const path = sql1(`select "StoragePath" from ben."BeneficiaryAttachments" where "Id"='${up.data.id}'`);
+    const full = root ? join(root, path) : null;
+    if (full) ok(existsSync(full), 'file on disk before');
+    await api('DELETE', `/api/beneficiaries/${ben}/attachments/${up.data.id}`, admin, undefined, [204]);
+    const rows = sql1(`select count(*) from ben."BeneficiaryAttachments" where "Id"='${up.data.id}'`);
+    const audit = sql1(`select action || ' | ' || (old_values->>'Title') || ' | ' || (old_values->>'OriginalName') || ' | ' || (old_values->>'SizeBytes')
+      from shared.audit_logs where entity_name='BeneficiaryAttachment' and entity_id='${up.data.id}' and action=3`);
+    log(`bs A3.2: row count after ${rows}; file ${full ?? '(FileStorage__RootPath not set - disk not checked)'} exists after: ${full ? existsSync(full) : '-'}; audit Delete: ${audit}`);
+    eq(rows, '0', 'row gone');
+    if (full) ok(!existsSync(full), 'file gone');
+    ok(audit.startsWith('3 | ملف للحذف | ملف.pdf | '), 'audit Delete row with the old values');
+    const again = await request('DELETE', `/api/beneficiaries/${ben}/attachments/${up.data.id}`, { token: admin });
+    log(`bs A3.2: a second delete -> ${again.status} ${again.data?.title ?? ''}`);
+    eq(again.status, 404, 'second delete 404');
+  });
+
+  await s.proof('A3.3', 'Refusals: .exe renamed .pdf 400 AttachmentContentMismatch; .exe 400 AttachmentTypeNotAllowed; 11 MB 413 AttachmentTooLarge (exactly 10 MB uploads); no file 400; a 151-character title 400; Storekeeper (View, no Manage) 403 on upload but 200 on the list', async () => {
+    const t = await caseType('رفض');
+    const ben = await beneficiary([t]);
+    const fake = await upload(admin, ben, 'fake.pdf', EXE);
+    eq(fake.status, 400, 'exe as pdf');
+    eq(fake.data?.title, 'Beneficiary.AttachmentContentMismatch', 'mismatch code');
+    const exe = await upload(admin, ben, 'tool.exe', EXE);
+    eq(exe.status, 400, 'exe');
+    eq(exe.data?.title, 'Beneficiary.AttachmentTypeNotAllowed', 'type code');
+    const big = await upload(admin, ben, 'big.pdf', Buffer.concat([PDF, Buffer.alloc(11 * 1024 * 1024, 0x20)]));
+    eq(big.status, 413, '11 MB');
+    eq(big.data?.title, 'Beneficiary.AttachmentTooLarge', '11 MB code');
+    const edge = Buffer.concat([PDF, Buffer.alloc(10 * 1024 * 1024 - PDF.length, 0x20)]);
+    eq((await upload(admin, ben, 'حد الحجم.pdf', edge)).status, 200, 'exactly 10 MB');
+    const noFile = new FormData();
+    noFile.append('title', 'بلا ملف');
+    const nf = await fetch(`${API_URL}/api/beneficiaries/${ben}/attachments`, { method: 'POST', headers: { Authorization: `Bearer ${admin}` }, body: noFile });
+    const nfBody = await nf.json();
+    log(`bs A3.3: no file -> ${nf.status} ${nfBody.title} «${nfBody.detail}»`);
+    eq(nf.status, 400, 'no file');
+    eq(nfBody.title, 'Beneficiary.AttachmentFileRequired', 'no file code');
+    const long = await upload(admin, ben, 'طويل.png', PNG, 'ع'.repeat(151));
+    eq(long.status, 400, '151-character title');
+    const ok150 = await upload(admin, ben, 'حد.png', PNG, 'ع'.repeat(150));
+    eq(ok150.status, 200, '150-character title');
+    const keeper = await userToken(admin, roleUser('Storekeeper'));
+    const denied = await upload(keeper, ben, 'x.png', PNG);
+    eq(denied.status, 403, 'Storekeeper upload');
+    const seen = await api('GET', `/api/beneficiaries/${ben}/attachments`, keeper);
+    log(`bs A3.3: Storekeeper sees ${seen.length} attachment(s)`);
+    eq(seen.length, 2, 'Storekeeper reads the list');
+  });
+
+  await s.proof('A3.4', 'The cap: 50 attachments upload, the 51st is 409 Beneficiary.AttachmentLimit', async () => {
+    const t = await caseType('حد المرفقات');
+    const ben = await beneficiary([t]);
+    for (let i = 1; i <= 50; i += 1) {
+      const r = await upload(admin, ben, `${i}.png`, PNG, `مرفق ${i}`);
+      if (r.status !== 200) eq(r.status, 200, `upload ${i}`);
+    }
+    const over = await upload(admin, ben, '51.png', PNG, 'مرفق 51');
+    log(`bs A3.4: count ${sql1(`select count(*) from ben."BeneficiaryAttachments" where "BeneficiaryId"='${ben}'`)}; 51st -> ${over.status} ${over.data?.title}`);
+    eq(over.status, 409, '51st');
+    eq(over.data?.title, 'Beneficiary.AttachmentLimit', 'limit code');
+  });
+
+  await s.proof('A3.6', 'The new file types: webp, doc, xls, docx (a ZIP with word/document.xml), xlsx (xl/workbook.xml) upload with their content types; a bare ZIP named .docx and an xlsx named .docx are 400 AttachmentContentMismatch', async () => {
+    const t = await caseType('أنواع');
+    const ben = await beneficiary([t]);
+    const b64 = (x) => Buffer.from(x, 'base64');
+    const DOCX = b64('UEsDBBQAAAAAAIIFUV0rhCYSBAAAAAQAAAARAAAAd29yZC9kb2N1bWVudC54bWw8eC8+UEsDBBQAAAAAAIIFUV3HHBc8CAAAAAgAAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbDxUeXBlcy8+UEsBAhQDFAAAAAAAggVRXSuEJhIEAAAABAAAABEAAAAAAAAAAAAAAIABAAAAAHdvcmQvZG9jdW1lbnQueG1sUEsBAhQDFAAAAAAAggVRXcccFzwIAAAACAAAABMAAAAAAAAAAAAAAIABMwAAAFtDb250ZW50X1R5cGVzXS54bWxQSwUGAAAAAAIAAgCAAAAAbAAAAAAA');
+    const XLSX = b64('UEsDBBQAAAAAAIIFUV0rhCYSBAAAAAQAAAAPAAAAeGwvd29ya2Jvb2sueG1sPHgvPlBLAwQUAAAAAACCBVFdxxwXPAgAAAAIAAAAEwAAAFtDb250ZW50X1R5cGVzXS54bWw8VHlwZXMvPlBLAQIUAxQAAAAAAIIFUV0rhCYSBAAAAAQAAAAPAAAAAAAAAAAAAACAAQAAAAB4bC93b3JrYm9vay54bWxQSwECFAMUAAAAAACCBVFdxxwXPAgAAAAIAAAAEwAAAAAAAAAAAAAAgAExAAAAW0NvbnRlbnRfVHlwZXNdLnhtbFBLBQYAAAAAAgACAH4AAABqAAAAAAA=');
+    const BARE = b64('UEsDBBQAAAAAAIIFUV0rhCYSBAAAAAQAAAAJAAAAb3RoZXIueG1sPHgvPlBLAwQUAAAAAACCBVFdxxwXPAgAAAAIAAAAEwAAAFtDb250ZW50X1R5cGVzXS54bWw8VHlwZXMvPlBLAQIUAxQAAAAAAIIFUV0rhCYSBAAAAAQAAAAJAAAAAAAAAAAAAACAAQAAAABvdGhlci54bWxQSwECFAMUAAAAAACCBVFdxxwXPAgAAAAIAAAAEwAAAAAAAAAAAAAAgAErAAAAW0NvbnRlbnRfVHlwZXNdLnhtbFBLBQYAAAAAAgACAHgAAABkAAAAAAA=');
+    const OLE = Buffer.concat([Buffer.from('D0CF11E0A1B11AE1', 'hex'), Buffer.alloc(100)]);
+    const WEBP = Buffer.concat([Buffer.from('RIFF'), Buffer.from([0x24, 0, 0, 0]), Buffer.from('WEBPVP8 '), Buffer.alloc(20)]);
+    const good = [['صورة.webp', WEBP, 'image/webp', true], ['تقرير.doc', OLE, 'application/msword', false], ['جدول.xls', OLE, 'application/vnd.ms-excel', false],
+      ['تقرير.docx', DOCX, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', false],
+      ['جدول.xlsx', XLSX, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', false]];
+    for (const [name, bytes] of good) eq((await upload(admin, ben, name, bytes)).status, 200, name);
+    const list = await api('GET', `/api/beneficiaries/${ben}/attachments`, admin);
+    for (const [name, , type, image] of good) {
+      const a = list.find((x) => x.originalName === name);
+      log(`bs A3.6: ${name} -> ${a.contentType} isImage=${a.isImage}`);
+      eq(a.contentType, type, `${name} content type`);
+      eq(a.isImage, image, `${name} isImage`);
+    }
+    for (const [name, bytes] of [['zip.docx', BARE], ['sheet.docx', XLSX], ['word.xlsx', DOCX], ['ole.pdf', OLE]]) {
+      const r = await upload(admin, ben, name, bytes);
+      eq(r.status, 400, name);
+      eq(r.data?.title, 'Beneficiary.AttachmentContentMismatch', `${name} code`);
+    }
+  });
+
+  await s.proof('A3.5', `Catalog ${EXPECTED_CATALOG} with the two attachment permissions; Seed.BeneficiaryAttachmentsV1 present; every role holding Beneficiaries.View holds Attachments.View, every role holding .Update holds .Manage`, async () => {
+    const catalog = await api('GET', '/api/permissions/catalog', admin);
+    const att = catalog.filter((p) => p.permission.startsWith('Inventory.Beneficiaries.Attachments.')).map((p) => `${p.permission}:${p.labelAr}`);
+    log(`bs A3.5: catalog ${catalog.length}; ${att.join(' ; ')}; marker: ${sql1(`select "Description" from hr.settings where "Key"='Seed.BeneficiaryAttachmentsV1'`)}`);
+    eq(catalog.length, EXPECTED_CATALOG, 'catalog');
+    eq(att.length, 2, 'two attachment permissions');
+    const missing = sql1(`select count(*) from hr."AspNetRoleClaims" h
+      where h."ClaimType"='permissions' and h."ClaimValue" in ('Inventory.Beneficiaries.View','Inventory.Beneficiaries.Update')
+        and not exists (select 1 from hr."AspNetRoleClaims" g where g."RoleId"=h."RoleId" and g."ClaimType"='permissions'
+          and g."ClaimValue" = case h."ClaimValue" when 'Inventory.Beneficiaries.View' then 'Inventory.Beneficiaries.Attachments.View'
+                                                   else 'Inventory.Beneficiaries.Attachments.Manage' end)`);
+    log(`bs A3.5: roles with View/Update but missing the matching attachment permission: ${missing}`);
+    eq(missing, '0', 'every holder granted');
   });
 
   return s.results;

@@ -16,4 +16,11 @@ public static class BeneficiariesPermissions
         public const string Update = "Inventory.Beneficiaries.Update";
         public const string ChangeStatus = "Inventory.Beneficiaries.ChangeStatus";
     }
+
+    /// <summary>BS-A3: a beneficiary's documents and photos (decision 4: the <c>Inventory.</c> prefix, like the rest).</summary>
+    public static class Attachments
+    {
+        public const string View = "Inventory.Beneficiaries.Attachments.View";
+        public const string Manage = "Inventory.Beneficiaries.Attachments.Manage";
+    }
 }

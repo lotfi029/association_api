@@ -1582,4 +1582,25 @@
   <data name="CaseType.Inactive" xml:space="preserve">
     <value>This case type is inactive.</value>
   </data>
+  <data name="Beneficiary.AttachmentNotFound" xml:space="preserve">
+    <value>Attachment was not found.</value>
+  </data>
+  <data name="Beneficiary.AttachmentLimit" xml:space="preserve">
+    <value>This beneficiary already has the maximum number of attachments (50).</value>
+  </data>
+  <data name="Beneficiary.AttachmentTypeNotAllowed" xml:space="preserve">
+    <value>Only jpg, jpeg, png, webp, pdf, doc, docx, xls or xlsx files are accepted.</value>
+  </data>
+  <data name="Beneficiary.AttachmentContentMismatch" xml:space="preserve">
+    <value>The file's content does not match its extension.</value>
+  </data>
+  <data name="Beneficiary.AttachmentTooLarge" xml:space="preserve">
+    <value>The file is larger than 10 MB.</value>
+  </data>
+  <data name="Beneficiary.AttachmentFileMissing" xml:space="preserve">
+    <value>The attachment's file was not found.</value>
+  </data>
+  <data name="Beneficiary.AttachmentFileRequired" xml:space="preserve">
+    <value>Choose a file to upload.</value>
+  </data>
 </root>

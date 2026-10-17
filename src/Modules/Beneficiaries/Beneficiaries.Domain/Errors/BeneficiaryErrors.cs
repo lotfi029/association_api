@@ -18,6 +18,18 @@ internal static class BeneficiaryErrors
     public static readonly Error PriorityNotFound = Error.BadRequest("Beneficiary.PriorityNotFound", "Priority was not found.");
     public static readonly Error PriorityInactive = Error.Conflict("Priority.Inactive", "This priority is inactive.");
 
+    // BS-A3: attachments.
+    public static readonly Error AttachmentNotFound = Error.NotFound("Beneficiary.AttachmentNotFound", "Attachment was not found.");
+    public static readonly Error AttachmentLimit =
+        Error.Conflict("Beneficiary.AttachmentLimit", "This beneficiary already has the maximum number of attachments (50).");
+    public static readonly Error AttachmentTypeNotAllowed = Error.BadRequest(
+        "Beneficiary.AttachmentTypeNotAllowed", "Only jpg, jpeg, png, webp, pdf, doc, docx, xls or xlsx files are accepted.");
+    public static readonly Error AttachmentContentMismatch =
+        Error.BadRequest("Beneficiary.AttachmentContentMismatch", "The file's content does not match its extension.");
+    public static readonly Error AttachmentTooLarge = new("Beneficiary.AttachmentTooLarge", "The file is larger than 10 MB.", 413);
+    public static readonly Error AttachmentFileRequired = Error.BadRequest("Beneficiary.AttachmentFileRequired", "Choose a file to upload.");
+    public static readonly Error AttachmentFileMissing = Error.NotFound("Beneficiary.AttachmentFileMissing", "The attachment's file was not found.");
+
     // Beneficiary.Inactive - genuinely unused throughout this codebase, confirmed by grep before
     // the move (Distribution.BeneficiaryInactive, a distribution-owned code, is what Inventory's
     // own ConfirmDistribution actually raises). Moved unchanged - not this move's job to delete

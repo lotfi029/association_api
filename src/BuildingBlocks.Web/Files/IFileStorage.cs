@@ -28,6 +28,11 @@ public interface IFileStorage
     /// failed to save.</summary>
     Task DeleteAsync(PendingFileWrite pending, CancellationToken ct);
 
+    /// <summary>BS-A3/A4: deletes a COMMITTED file - only for the two owner-approved BR-007 exceptions (removing a beneficiary
+    /// attachment, deleting an inactive unlinked beneficiary). Call it after the transaction that removed the row has
+    /// committed; a missing file is not an error. Returns whether a file was there.</summary>
+    Task<bool> DeleteCommittedAsync(string relativePath, CancellationToken ct);
+
     /// <summary>Resolves a stored <c>RelativePath</c> (or a freshly generated one) to an absolute
     /// path, refusing one that would resolve outside the configured storage root.</summary>
     string ResolveFullPath(string relativePath);

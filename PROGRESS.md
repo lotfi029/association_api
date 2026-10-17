@@ -14614,3 +14614,136 @@ rv3 11: ERROR: column "CaseTypeId" does not exist  (select "CaseTypeId" from ben
    now runs on the raw `{ b, p }` join before the `Select`, and both list calls in A2.1/A2.2 then pass.
 2. **IDE0031 is suppressed around the EF projection** (`p != null ? p.NameAr : null`), because the `?.` it suggests is not
    allowed in an expression tree.
+
+## BS-A3 — beneficiary attachments (cloud, ben-sponsor-changes)
+
+### What changed
+- **New table `ben.BeneficiaryAttachments`** (migration `BSAttachments`). **No English column.**
+  - Columns: Id; BeneficiaryId (FK Restrict, indexed); Title `varchar(150)` `ar_eg_icu`; OriginalName `varchar(260)`;
+    ContentType; SizeBytes; StoragePath `varchar(500)`; Sha256; IsImage; UploadedByEmployeeId (bare Guid, no FK to hr);
+    UploadedAtUtc; IsActive / CreatedAtUtc / UpdatedAtUtc; xmin.
+  - `IAuditable`, so an upload and a removal each write an audit row.
+- **Routes**, all under `/api/beneficiaries/{id}/attachments`:
+
+  | Route | Gate | What it does |
+  |---|---|---|
+  | `GET /` | `Inventory.Beneficiaries.Attachments.View` | newest first, `uploadedByNameAr` resolved through `IEmployeeDirectory` (Hr.Contracts) |
+  | `POST /` | `.Manage` | multipart `file` + `title`; returns `{ id }` |
+  | `GET /{attachmentId}/content` | `.View` | streams the file |
+  | `DELETE /{attachmentId}` | `.Manage` | 204 |
+
+  - The list is not paged: it can hold at most 50 rows (the cap below).
+  - An inactive beneficiary may still receive attachments, because attaching moves nothing.
+- **Upload checks, in order:**
+  1. the beneficiary exists (404);
+  2. the extension is in the allowlist (jpg, jpeg, png, webp, pdf, doc, docx, xls, xlsx) → else 400
+     `Beneficiary.AttachmentTypeNotAllowed`;
+  3. the content matches the extension (`FileSignatures`) → else 400 `Beneficiary.AttachmentContentMismatch`;
+  4. under an advisory lock per beneficiary (`AttachmentLock`, tag `0x4241` «BA»), the count is below 50 → else 409
+     `Beneficiary.AttachmentLimit`;
+  5. temp write, save, commit (the DistributionProof shape).
+
+  Other limits: Title 1..150 and OriginalName ≤ 260 are validator rules (Arabic messages). Over 10 MB → 413
+  `Beneficiary.AttachmentTooLarge`; a form with no file → 400 `Beneficiary.AttachmentFileRequired`.
+- **Storage (decision 3):** the path is `Beneficiaries/Beneficiary/<beneficiaryId>/<guid>.<ext>`. The client's name is
+  kept only in `OriginalName` and in `Content-Disposition`.
+- **Content:**
+  - the stored content type;
+  - `X-Content-Type-Options: nosniff`;
+  - `inline` for images, `attachment` otherwise;
+  - `filename*=UTF-8''…` (RFC 5987) carries the Arabic name. The ASCII `filename=` fallback has `_` in place of non-ASCII
+    characters (ASP.NET's own encoding).
+- **Remove (BR-007 exception #2, owner-approved):**
+  - the command deletes the row (a tracked delete, so the audit interceptor writes a Delete row with the old values) and
+    returns the stored path;
+  - after the command's transaction has committed, the endpoint calls the new `IFileStorage.DeleteCommittedAsync`: 3 tries,
+    then a warning log;
+  - a missing file is not an error.
+- **`FileSignatures` (BuildingBlocks.Web)** gains:
+  - `.webp`: `RIFF` … `WEBP`;
+  - `.doc` / `.xls`: the OLE header `D0 CF 11 E0 A1 B1 1A E1`;
+  - `.docx` / `.xlsx`: a ZIP holding `word/document.xml` / `xl/workbook.xml`, read with `ZipArchive`;
+  - and their content types.
+
+  The four existing cases are unchanged; Hr, Inventory and Finance keep their own allowlists.
+- **Permissions (decision 4):**
+  - new: `Inventory.Beneficiaries.Attachments.View` «عرض مرفقات المستفيد» (implied by `Beneficiaries.View`) and `.Manage`
+    «إدارة مرفقات المستفيد» (implied by `.Attachments.View`);
+  - `BeneficiariesPermissionSource.ExpectedCount` 4 → 6;
+  - one-time step `Seed.BeneficiaryAttachmentsV1` (InventoryRoleSeeder): grants View to every role holding
+    `Beneficiaries.View` and Manage to every role holding `.Update`. On dev it made 3 grants (InventoryManager ×2,
+    Storekeeper ×1; Admin already holds everything through `RoleClaimSeeder`).
+  - **Counts (R3):** catalog 198 → **200**; Admin 200, InventoryManager 74, Storekeeper 39. Updated in `lib.mjs`
+    (`EXPECTED_CATALOG` / `EXPECTED_ROLE_CLAIMS`), `cloud-verify.sh` and `cloud-fresh-check.sh`.
+- **New error codes** (both resx files): `Beneficiary.AttachmentNotFound`, `.AttachmentLimit`, `.AttachmentTypeNotAllowed`,
+  `.AttachmentContentMismatch`, `.AttachmentTooLarge` (413), `.AttachmentFileRequired`, `.AttachmentFileMissing`.
+
+### Contract additions for the web
+```
+BeneficiaryAttachmentItem { id, title, originalName, contentType, sizeBytes, isImage, uploadedByEmployeeId,
+                            uploadedByNameAr | null, uploadedAtUtc }
+GET    /api/beneficiaries/{id}/attachments                          -> BeneficiaryAttachmentItem[]
+POST   /api/beneficiaries/{id}/attachments   multipart: file, title -> { id }
+GET    /api/beneficiaries/{id}/attachments/{attachmentId}/content   -> the file
+DELETE /api/beneficiaries/{id}/attachments/{attachmentId}           -> 204
+```
+
+### Proofs (`run.mjs bs`, dev, 17/17)
+```
+bs ben: Beneficiaries {"snap":4,"present":4,"onlyInBen":0,"onlyInSnap":0,"cols":14}
+bs ben: CaseTypes {"snap":1,"present":1,"onlyInBen":0,"onlyInSnap":0,"cols":5}
+bs ben: SocialStatuses {"snap":1,"present":1,"onlyInBen":0,"onlyInSnap":0,"cols":5}
+bs A3.1: list [{"title":"بحث الحالة","originalName":"بحث الحالة.pdf","isImage":false,"contentType":"application/pdf","size":116,"by":"مدير النظام"},
+               {"title":"صورة البطاقة","originalName":"صورة البطاقة.png","isImage":true,"contentType":"image/png","size":24,"by":"مدير النظام"}]
+bs A3.1: content … -> 200 image/png | inline; filename="____ _______.png"; filename*=UTF-8''%D8%B5%D9%88%D8%B1%D8%A9%20%D8%A7%D9%84%D8%A8%D8%B7%D8%A7%D9%82%D8%A9.png | nosniff=nosniff | 24 B
+bs A3.1: content … -> 200 application/pdf | attachment; filename="___ ______.pdf"; filename*=UTF-8''%D8%A8%D8%AD%D8%AB%20%D8%A7%D9%84%D8%AD%D8%A7%D9%84%D8%A9.pdf | nosniff=nosniff | 116 B
+bs A3.1: stored paths Beneficiaries/Beneficiary/01a14771-c747-…/6f8aeef0-da29-49cd-8232-287f12ecb771.png ; …/f9081fad-f591-4c21-a762-0866122895bd.pdf
+bs A3.2: row count after 0; file /root/ams-uploads/Beneficiaries/Beneficiary/01a14771-c8a1-…/17b92b20-….pdf exists after: false; audit Delete: 3 | ملف للحذف | ملف.pdf | 116
+bs A3.2: a second delete -> 404 Beneficiary.AttachmentNotFound
+  (fake.pdf = MZ bytes)  -> 400 Beneficiary.AttachmentContentMismatch
+  (tool.exe)             -> 400 Beneficiary.AttachmentTypeNotAllowed
+  (big.pdf, 11534452 B)  -> 413 Beneficiary.AttachmentTooLarge
+  (حد الحجم.pdf, 10485760 B) -> 200
+bs A3.3: no file -> 400 Beneficiary.AttachmentFileRequired «اختر ملفًا لرفعه.»
+  (title 151 chars) -> 400 Validation.General ; (title 150 chars) -> 200
+  Storekeeper upload -> 403 ; Storekeeper list -> 200 (2 attachments)
+bs A3.4: count 50; 51st -> 409 Beneficiary.AttachmentLimit
+bs A3.6: صورة.webp -> image/webp isImage=true ; تقرير.doc -> application/msword ; جدول.xls -> application/vnd.ms-excel
+         تقرير.docx -> …wordprocessingml.document ; جدول.xlsx -> …spreadsheetml.sheet
+         zip.docx / sheet.docx (an xlsx) / word.xlsx (a docx) / ole.pdf -> 400 Beneficiary.AttachmentContentMismatch
+bs A3.5: catalog 200; Inventory.Beneficiaries.Attachments.Manage:إدارة مرفقات المستفيد ; Inventory.Beneficiaries.Attachments.View:عرض مرفقات المستفيد;
+         marker: BS-A3: granted the beneficiary attachment permissions to the roles holding Beneficiaries.View/.Update - 3 grant(s).
+bs A3.5: roles with View/Update but missing the matching attachment permission: 0
+```
+**One-off concurrency check (not in the suite):** a beneficiary with 45 attachments, then 12 parallel uploads →
+`{"200":5,"409":7}`, 50 rows. `40P01` in the API log: 0.
+
+### Full suite (A3 build)
+```
+dev   (ams_modular,          CLOUD, 1901 s): | **total** | **417** | **417** | **0** |
+fresh (ams_modular_bs_fresh, CLOUD, 1813 s): | **total** | **417** | **417** | **0** |
+fresh: bs A3.5: catalog 200; … marker: BS-A3: granted … - 1 grant(s).
+fresh: bs A3.2: row count after 0; file /root/ams-uploads/Beneficiaries/Beneficiary/01a14791-…/0bf4e810-….pdf exists after: false; audit Delete: 3 | ملف للحذف | ملف.pdf | 116
+```
+- On fresh, the grant step made 1 grant: Storekeeper View. On a fresh database, InventoryManager's V1 "all Inventory"
+  filter already included both new permissions.
+
+### Checks
+- `dotnet build -warnaserror`: success.
+- `format-check.sh`: exit 0, NameEn guard ok.
+- `check-resx`: Beneficiaries 17 codes, 0 missing; all six modules 0 missing.
+- `check-readiness-lock`: pass.
+- Migration `BSAttachments` applied on dev by `cloud-setup.sh`, with a `pg_dump -Fc` taken first
+  (`ams_modular_pre_a3.dump`, scratchpad). It is applied on fresh by the fresh-suite bring-up.
+
+### Deviations
+1. **The 11 MB upload first returned a bare 400, not 413.** `FileStorage:MaxUploadBytes` (10 MiB) is also the per-section
+   multipart limit. The minimal-API binder catches the reader's `InvalidDataException` («Multipart body length limit
+   10485760 exceeded», API log) and answers 400 with no code, before `BoundedStreamReader` runs.
+   - The attachment route therefore reads the form itself (`ReadFormAsync`, `InvalidDataException` → 413
+     `Beneficiary.AttachmentTooLarge`); a form with no file gets its own code.
+   - Exactly 10 MiB still uploads (proved).
+   - The other upload routes (Hr, Inventory proof, Finance) keep the old bare-400 behaviour. That is outside this change and
+     unchanged.
+2. **The list is not paged** (RV6's optional paging): it is bounded at 50 rows by the cap.
+3. **A3.6 is an extra proof**, beyond the plan's list, for the five new content signatures.

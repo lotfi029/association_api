@@ -4,7 +4,7 @@
 # CLOUD-0A exit checks, and the first thing every cloud API session runs. Exits non-zero on the
 # first failure; if it fails, fix the environment before writing any feature code.
 #   1. setup -> seed-users -> kproof-data, TWICE (the second pass must succeed as a no-op)
-#   2. every kproof.<role>@local logs in (200); GET /api/permissions/catalog = EXPECTED_CATALOG below (BS-A1: 198)
+#   2. every kproof.<role>@local logs in (200); GET /api/permissions/catalog = EXPECTED_CATALOG below (BS-A3: 200)
 #   3. role-claim counts; \dt kit.* = 31 tables (FIX-5 dropped the 6 costing tables), inv.* = 28 (rev R16)
 #   4. scripts/cloud-fresh-check.sh (scratch database bring-up, then dropped)
 #   5. scripts/format-check.sh (the format gate on a CRLF copy of the tree, untracked files included)
@@ -15,9 +15,9 @@ source "$(dirname "${BASH_SOURCE[0]}")/cloud-common.sh"
 cd "$REPO_ROOT"
 require_secret_vars
 
-EXPECTED_CATALOG=198  # BS-A1: −5 Inventory.Needs.*, −1 Inventory.Distributions.OverrideEntitlement
+EXPECTED_CATALOG=200  # BS-A1: −6 (Needs); BS-A3: +2 Inventory.Beneficiaries.Attachments.View/.Manage
 declare -A EXPECTED_CLAIMS=(
-  [Admin]=198 [Storekeeper]=38 [InventoryManager]=72 [KitchenManager]=48
+  [Admin]=200 [Storekeeper]=39 [InventoryManager]=74 [KitchenManager]=48
   [Cook]=26 [HR]=27 [Manager]=7 [Employee]=3
   [FinanceManager]=41 [Accountant]=25 [LoansOfficer]=3
 )

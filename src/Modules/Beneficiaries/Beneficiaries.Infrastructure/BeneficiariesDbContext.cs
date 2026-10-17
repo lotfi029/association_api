@@ -20,6 +20,7 @@ internal sealed class BeneficiariesDbContext(DbContextOptions<BeneficiariesDbCon
     public DbSet<CaseType> CaseTypes => Set<CaseType>();
     public DbSet<BeneficiaryPriority> BeneficiaryPriorities => Set<BeneficiaryPriority>();
     public DbSet<BeneficiaryCaseType> BeneficiaryCaseTypes => Set<BeneficiaryCaseType>();
+    public DbSet<BeneficiaryAttachment> BeneficiaryAttachments => Set<BeneficiaryAttachment>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

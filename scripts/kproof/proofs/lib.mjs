@@ -305,10 +305,10 @@ function helpers(f) {
 
 // Order statuses (kit.ProductionOrders.Status)
 // BS-A1 (R3): the permission catalog and the role claim counts, in one place - each BS session that changes them edits
-// these lines only. master 204 → BS-A1 198 (−5 Inventory.Needs.*, −1 Inventory.Distributions.OverrideEntitlement).
-export const EXPECTED_CATALOG = 198;
+// these lines only. master 204 → BS-A1 198 (−5 Inventory.Needs.*, −1 Inventory.Distributions.OverrideEntitlement). BS-A3 200 (+2 Inventory.Beneficiaries.Attachments.View/.Manage).
+export const EXPECTED_CATALOG = 200;
 export const EXPECTED_ROLE_CLAIMS = {
-  Admin: 198, KitchenManager: 48, InventoryManager: 72, Cook: 26, Storekeeper: 38, HR: 27, Manager: 7, Employee: 3,
+  Admin: 200, KitchenManager: 48, InventoryManager: 74, Cook: 26, Storekeeper: 39, HR: 27, Manager: 7, Employee: 3,
   FinanceManager: 41, Accountant: 25, LoansOfficer: 3,
 };
 

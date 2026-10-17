@@ -1594,4 +1594,25 @@
   <data name="CaseType.Inactive" xml:space="preserve">
     <value>نوع الحالة غير مفعّل.</value>
   </data>
+  <data name="Beneficiary.AttachmentNotFound" xml:space="preserve">
+    <value>المرفق غير موجود.</value>
+  </data>
+  <data name="Beneficiary.AttachmentLimit" xml:space="preserve">
+    <value>وصل المستفيد إلى الحد الأقصى للمرفقات (50 مرفقًا).</value>
+  </data>
+  <data name="Beneficiary.AttachmentTypeNotAllowed" xml:space="preserve">
+    <value>يُقبل فقط ملفات jpg أو jpeg أو png أو webp أو pdf أو doc أو docx أو xls أو xlsx.</value>
+  </data>
+  <data name="Beneficiary.AttachmentContentMismatch" xml:space="preserve">
+    <value>محتوى الملف لا يطابق امتداده.</value>
+  </data>
+  <data name="Beneficiary.AttachmentTooLarge" xml:space="preserve">
+    <value>حجم الملف أكبر من 10 ميجابايت.</value>
+  </data>
+  <data name="Beneficiary.AttachmentFileMissing" xml:space="preserve">
+    <value>ملف المرفق غير موجود على الخادم.</value>
+  </data>
+  <data name="Beneficiary.AttachmentFileRequired" xml:space="preserve">
+    <value>اختر ملفًا لرفعه.</value>
+  </data>
 </root>

@@ -9,6 +9,7 @@
     <ProjectReference Include="..\..\..\BuildingBlocks\BuildingBlocks.csproj" />
     <ProjectReference Include="..\Beneficiaries.Contracts\Beneficiaries.Contracts.csproj" />
     <ProjectReference Include="..\Beneficiaries.Domain\Beneficiaries.Domain.csproj" />
+    <ProjectReference Include="..\..\Hr\Hr.Contracts\Hr.Contracts.csproj" />
     <!-- Own Infrastructure - handlers use BeneficiariesDbContext directly, no repository pattern. -->
     <ProjectReference Include="..\Beneficiaries.Infrastructure\Beneficiaries.Infrastructure.csproj" />
     <ProjectReference Include="..\..\..\Ams.Analyzers\Ams.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />

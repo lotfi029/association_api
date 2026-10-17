@@ -13,11 +13,12 @@ namespace Beneficiaries.Infrastructure.Access;
 /// </summary>
 internal sealed class BeneficiariesPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 4;
+    public int ExpectedCount => 6;
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
         .. DeclareBeneficiaries(),
+        .. DeclareAttachments(),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareBeneficiaries() =>
@@ -26,6 +27,13 @@ internal sealed class BeneficiariesPermissionSource : IPermissionSource
         Def(BeneficiariesPermissions.Beneficiaries.Create, "Beneficiaries", "Create", "إضافة مستفيد", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
         Def(BeneficiariesPermissions.Beneficiaries.Update, "Beneficiaries", "Update", "تعديل بيانات المستفيد", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
         Def(BeneficiariesPermissions.Beneficiaries.ChangeStatus, "Beneficiaries", "ChangeStatus", "تغيير حالة المستفيد", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
+    ];
+
+    // BS-A3: granted by InventoryRoleSeeder's Seed.BeneficiaryAttachmentsV1 to every role holding Beneficiaries.View / .Update.
+    private static IReadOnlyList<PermissionDefinition> DeclareAttachments() =>
+    [
+        Def(BeneficiariesPermissions.Attachments.View, "BeneficiaryAttachments", "View", "عرض مرفقات المستفيد", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
+        Def(BeneficiariesPermissions.Attachments.Manage, "BeneficiaryAttachments", "Manage", "إدارة مرفقات المستفيد", impliedBy: BeneficiariesPermissions.Attachments.View),
     ];
 
     private static PermissionDefinition Def(

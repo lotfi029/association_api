@@ -54,6 +54,7 @@ internal static partial class InventoryRoleSeeder
     private const string SeedMarkerV5 = "Seed.InventoryRolesV5";
     private const string SeedMarkerV6 = "Seed.InventoryRolesV6";
     private const string NeedsCleanupMarkerV1 = "Seed.NeedsCleanupV1";
+    private const string BeneficiaryAttachmentsMarkerV1 = "Seed.BeneficiaryAttachmentsV1";
 
     /// <summary>BS-A1: the permissions that went with the Needs feature.</summary>
     private static readonly string[] RemovedNeedsPermissions =
@@ -191,6 +192,7 @@ internal static partial class InventoryRoleSeeder
         }
 
         await CleanupNeedsPermissionsAsync(db, timeProvider, logger, ct);
+        await GrantBeneficiaryAttachmentsAsync(db, roleManager, registry, timeProvider, logger, ct);
     }
 
     private static async Task SeedRolesOnceAsync(HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, CancellationToken ct)
@@ -336,6 +338,61 @@ internal static partial class InventoryRoleSeeder
         await transaction.CommitAsync(ct);
         LogNeedsCleanup(logger, roleClaims, userClaims, overrides);
     }
+
+    /// <summary>
+    /// BS-A3: <c>Seed.BeneficiaryAttachmentsV1</c>. Every role holding <c>Inventory.Beneficiaries.View</c> gets
+    /// <c>Inventory.Beneficiaries.Attachments.View</c>, and every role holding <c>.Update</c> gets <c>.Attachments.Manage</c> -
+    /// once, by what each role holds at that moment (a role's later edits are the admin's own). On a fresh database the
+    /// InventoryManager V1 "all Inventory" filter already includes both (the step adds nothing there); the dev database's
+    /// roles are older than the permissions. Bare strings, like the other steps here (Hr has no reference to
+    /// Beneficiaries.Contracts).
+    /// </summary>
+    private static async Task GrantBeneficiaryAttachmentsAsync(
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, ILogger logger, CancellationToken ct)
+    {
+        if (await db.Settings.AnyAsync(s => s.Key == BeneficiaryAttachmentsMarkerV1, ct))
+        {
+            return;
+        }
+
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+        (string Holds, string Grant)[] pairs =
+        [
+            ("Inventory.Beneficiaries.View", "Inventory.Beneficiaries.Attachments.View"),
+            ("Inventory.Beneficiaries.Update", "Inventory.Beneficiaries.Attachments.Manage"),
+        ];
+
+        int granted = 0;
+        foreach ((string holds, string grant) in pairs)
+        {
+            List<string> roleNames = await db.RoleClaims
+                .Where(c => c.ClaimType == PermissionClaim.Type && c.ClaimValue == holds)
+                .Join(db.Roles, c => c.RoleId, r => r.Id, (c, r) => r.Name!)
+                .Distinct()
+                .OrderBy(n => n)
+                .ToListAsync(ct);
+
+            foreach (string roleName in roleNames)
+            {
+                Guid roleId = (await roleManager.FindByNameAsync(roleName))!.Id;
+                if (!await db.RoleClaims.AnyAsync(c => c.RoleId == roleId && c.ClaimType == PermissionClaim.Type && c.ClaimValue == grant, ct))
+                {
+                    await RoleClaimSeeder.SeedRoleAsync(db, roleManager, [grant], roleName, registry, ct);
+                    granted++;
+                }
+            }
+        }
+
+        db.Settings.Add(Setting.Seed(
+            BeneficiaryAttachmentsMarkerV1, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
+            $"BS-A3: granted the beneficiary attachment permissions to the roles holding Beneficiaries.View/.Update - {granted} grant(s)."));
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        LogBeneficiaryAttachments(logger, granted);
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Seed.BeneficiaryAttachmentsV1: {Granted} role grant(s).")]
+    private static partial void LogBeneficiaryAttachments(ILogger logger, int granted);
 
     [LoggerMessage(Level = LogLevel.Information,
         Message = "Seed.NeedsCleanupV1: removed the Needs permissions - role claims {RoleClaims}, user claims {UserClaims}, overrides {Overrides}.")]

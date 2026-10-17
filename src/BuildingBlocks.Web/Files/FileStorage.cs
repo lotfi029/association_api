@@ -76,6 +76,23 @@ public sealed class FileStorage(IOptions<FileStorageOptions> options, IHostEnvir
         return Task.CompletedTask;
     }
 
+    /// <summary>BS-A3/A4: the committed-file delete, for the two named BR-007 exceptions only (see
+    /// <see cref="IFileStorage.DeleteCommittedAsync"/>). The path is resolved through <see cref="ResolveFullPath"/>, so it can
+    /// never escape the root.</summary>
+#pragma warning disable IDE0060 // ct: a post-commit cleanup must still run when the request is being torn down
+    public Task<bool> DeleteCommittedAsync(string relativePath, CancellationToken ct)
+#pragma warning restore IDE0060
+    {
+        string fullPath = ResolveFullPath(relativePath);
+        if (!File.Exists(fullPath))
+        {
+            return Task.FromResult(false);
+        }
+
+        File.Delete(fullPath);
+        return Task.FromResult(true);
+    }
+
     /// <summary>
     /// FIX-2 (Part E): a relative <c>RootPath</c> resolves against
     /// <see cref="IHostEnvironment.ContentRootPath"/> explicitly, not the ambient working
