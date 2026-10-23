@@ -4510,6 +4510,12 @@ the session branch only (M1). Full proofs in PROGRESS `## FAM-A0` … `## FAM-A4
   read (fam A1.1 asserts it).
 - **`ben."FamilyEvents"` loses UPDATE (not DELETE) for `ams_app`** in `99-grants.sql`; `check-ledgers.sh` keeps a second,
   "UPDATE only" list (migrations' `REVOKE UPDATE ON … FROM PUBLIC` = the grants file's `REVOKE UPDATE ON … FROM ams_app`).
+- **Finance reads a family's members only through `GET /api/finance/lookups/beneficiaries/{familyId}/members` (FAM-A6)**,
+  gated `Finance.Sponsorships.Manage` alone (the sponsorship form's gate; never `Transactions.View`/`Sponsorships.View`,
+  and `/api/beneficiaries/*` stays unwidened): active members only, `{id, number, fullNameAr, relationAr, isOrphan}`, no
+  identity or health data, via `IBeneficiaryDirectory.GetFamilyMembersAsync` (one projection shared with
+  `GetMembersAsync`). `SponsorshipSummary`/`SponsorshipDetail` append `BeneficiaryNumber`. The catalog's family labels say
+  «الأسرة/الأسر»; the API sends no entity heading - the web's `enum-labels.ts` owns those.
 - **Counts:** catalog **203** (Beneficiaries 9: + `Members.Health`, `Restructure`, granted once by `Seed.FamiliesV1` to
   every role holding `Inventory.Beneficiaries.Update`); Admin 203, InventoryManager 76.
 - **AMS0002 (FAM):** no handler-class pragma. Non-handler lists + Finance `FinanceFamilyMemberUsageProbe.CountAsync`,

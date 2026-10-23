@@ -43,6 +43,7 @@ const EMPLOYEE_NAME_AR = {
   'ld1-custom': 'دور مخصص',
   kxf2op: 'مشغّل المطابخ',
   famhealth: 'بلا صلاحية صحية',
+  fama6view: 'عارض الكفالات',
 };
 
 /** A fresh employee; `departmentId` defaults to any active department. Returns { id, userName, email }. */

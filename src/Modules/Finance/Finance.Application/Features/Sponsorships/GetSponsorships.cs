@@ -136,7 +136,8 @@ internal sealed class GetSponsorshipHandler(
             [.. events.Select(e => new SponsorshipHistoryItem(
                 e.Kind.ToString(), e.Kind == SponsorshipEventKind.MemberMoved ? "نقل فرد" : "دمج أسرة", e.Outcome.ToString(),
                 e.FromBeneficiaryId, familyNames.GetValueOrDefault(e.FromBeneficiaryId, "—"),
-                e.ToBeneficiaryId, familyNames.GetValueOrDefault(e.ToBeneficiaryId, "—"), e.MemberId, e.Note, e.AtUtc))]));
+                e.ToBeneficiaryId, familyNames.GetValueOrDefault(e.ToBeneficiaryId, "—"), e.MemberId, e.Note, e.AtUtc))],
+            summary.BeneficiaryNumber));
     }
 }
 
@@ -168,8 +169,9 @@ internal static class SponsorshipReadModel
         Dictionary<Guid, SponsorSettings> own = await db.SponsorSettings.AsNoTracking().Where(x => sponsorIds.Contains(x.SupplierId)).ToDictionaryAsync(x => x.SupplierId, ct);
         int defaultGrace = await SponsorshipLedger.GraceDaysForAsync(db, Guid.Empty, ct);
         var sponsorNames = (await suppliers.GetAsync(sponsorIds, ct)).ToDictionary(x => x.Id, x => x.NameAr);
-        var beneficiaryNames = (await beneficiaries.GetAsync([.. rows.Select(s => s.BeneficiaryId).Distinct()], ct))
-            .ToDictionary(x => x.Id, x => x.FullNameAr);
+        // FAM-A6: the family's name and BEN_ number come from the same batch.
+        var beneficiaryRefs = (await beneficiaries.GetAsync([.. rows.Select(s => s.BeneficiaryId).Distinct()], ct))
+            .ToDictionary(x => x.Id);
         // FAM-A3: the named members, in one call; any status (an existing sponsorship keeps its member's name).
         Guid[] memberIds = [.. rows.Select(s => s.MemberId).OfType<Guid>().Distinct()];
         Dictionary<Guid, SponsorshipMemberRef> members = memberIds.Length == 0
@@ -184,10 +186,11 @@ internal static class SponsorshipReadModel
                 [.. installments[s.Id]], s.EndDate is null, pending.GetValueOrDefault(s.Id), credit.GetValueOrDefault(s.Id), grace, today);
             return new SponsorshipSummary(
                 s.Id, s.Number, s.SponsorSupplierId, sponsorNames.GetValueOrDefault(s.SponsorSupplierId, string.Empty),
-                s.BeneficiaryId, beneficiaryNames.GetValueOrDefault(s.BeneficiaryId, string.Empty), s.FundId, s.Amount,
+                s.BeneficiaryId, beneficiaryRefs.GetValueOrDefault(s.BeneficiaryId)?.FullNameAr ?? string.Empty, s.FundId, s.Amount,
                 s.Preset.ToString(), s.IntervalUnit.ToString(), s.IntervalCount, s.StartDate, s.EndDate, s.Status.ToString(),
                 new SponsorshipTotals(f.Expected, f.DueToDate, f.Received, f.Pending, f.Remaining, f.Overdue, f.OverdueCount, f.Credit, f.CollectionRate, f.Advance, f.PaidToDate),
-                s.EndDate is null, s.MemberId is Guid m ? members.GetValueOrDefault(m) : null);
+                s.EndDate is null, s.MemberId is Guid m ? members.GetValueOrDefault(m) : null,
+                beneficiaryRefs.GetValueOrDefault(s.BeneficiaryId)?.Number ?? string.Empty);
         })];
     }
 }

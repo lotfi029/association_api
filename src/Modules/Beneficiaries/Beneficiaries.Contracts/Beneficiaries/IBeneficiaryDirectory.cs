@@ -30,6 +30,10 @@ public interface IBeneficiaryDirectory
     /// in the sponsorship's family and active) and shows the member's name. Never filtered; no health data.</summary>
     Task<IReadOnlyList<FamilyMemberRef>> GetMembersAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 
+    /// <summary>FAM-A6: one family's members for Finance's sponsorship form. <paramref name="activeOnly"/> = <c>Status ==
+    /// Active</c>. No health data. Org-wide (the caller gates the route).</summary>
+    Task<IReadOnlyList<FamilyMemberRef>> GetFamilyMembersAsync(Guid familyId, bool activeOnly, CancellationToken ct = default);
+
     /// <summary>FAM-A4 (FAM-A0 R3): the family <paramref name="familyId"/> lives on as - itself, or the end of its
     /// <c>MergedIntoId</c> chain. Finance's move handler retargets to this, so a move processed after the target was merged
     /// still lands on the surviving family, never on an inactive merged one.</summary>

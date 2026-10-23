@@ -43,7 +43,7 @@
 //       them; a raw DELETE of the events is still refused by the trigger.
 import { api, eq, familyHead, log, ok, request, sql, sql1, suite, today, userToken, waitFor, EXPECTED_CATALOG } from './lib.mjs';
 import { setup as loanSetup } from './loanlib.mjs';
-import { expectError, grantPermission } from './finlib.mjs';
+import { expectError, financeFixture, grantPermission } from './finlib.mjs';
 import { newUser } from './rvlib.mjs';
 
 const GOV = ['01', '02', '12', '21', '88'];
@@ -670,6 +670,102 @@ export default async function fam(f) {
     const catalog = await api('GET', '/api/permissions/catalog', admin);
     log(`fam A5.4: InventoryManager 403, Admin 204; catalog ${catalog.length}`);
     eq(catalog.length, EXPECTED_CATALOG, 'catalog');
+  });
+
+  // ---------------- A6: the Finance members lookup, beneficiaryNumber, the family catalog labels ----------------
+  const fin = await financeFixture(f);
+  const { accountant, financemanager } = fin.tokens;
+  const membersLookup = (familyId) => `/api/finance/lookups/beneficiaries/${familyId}/members`;
+  let a6;
+  let a6Orphan;
+
+  await s.proof('A6.1', 'The Accountant reads a family\'s ACTIVE members through the Finance lookup: the deceased one is absent, the orphan first, exactly the 5 keys', async () => {
+    a6 = await makeFamily('مكفولة بأيتام', [['ابن', 'Son', 'Male']]);
+    a6Orphan = (await api('POST', `/api/beneficiaries/${a6.id}/members`, admin, { fullNameAr: `KPROOF-FAM ابنة يتيمة ${f.tag}`, relation: 'Daughter', gender: 'Female', isOrphan: true }, [201])).id;
+    const gone = (await api('POST', `/api/beneficiaries/${a6.id}/members`, admin, { fullNameAr: `KPROOF-FAM متوفى ${f.tag}`, relation: 'Son', gender: 'Male' }, [201])).id;
+    await api('POST', `/api/beneficiaries/${a6.id}/members/${gone}/status`, admin, { status: 'Deceased', date: null, reason: 'وفاة الابن', reasonKind: 'Death' }, [204]);
+    const rows = await api('GET', membersLookup(a6.id), accountant);
+    log(`fam A6.1: ${JSON.stringify(rows)}`);
+    eq(rows.length, 3, 'head, son and the orphan daughter - not the deceased son');
+    ok(!rows.some((r) => r.id === gone), 'the deceased member is absent');
+    eq(rows[0].id, a6Orphan, 'the orphan first');
+    const rest = rows.slice(1).map((r) => r.number);
+    eq(JSON.stringify(rest), JSON.stringify([...rest].sort()), 'then by number');
+    for (const r of rows) eq(Object.keys(r).sort().join(','), 'fullNameAr,id,isOrphan,number,relationAr', 'exactly the 5 keys');
+    eq(rows[0].relationAr, 'ابنة', 'relationAr');
+  });
+
+  await s.proof('A6.2', 'The FinanceManager reads the same rows', async () => {
+    const a = await api('GET', membersLookup(a6.id), accountant);
+    const b = await api('GET', membersLookup(a6.id), financemanager);
+    eq(JSON.stringify(b), JSON.stringify(a), 'same rows');
+  });
+
+  await s.proof('A6.3', 'The same Accountant still gets 403 on /api/beneficiaries/{id}/members (no widening)', async () => {
+    await expectError('GET', `/api/beneficiaries/${a6.id}/members`, accountant, undefined, 403);
+  });
+
+  await s.proof('A6.4', 'Without Finance.Sponsorships.Manage: the Storekeeper and a Sponsorships.View-only user both 403', async () => {
+    await expectError('GET', membersLookup(a6.id), sk, undefined, 403);
+    const viewer = await newUser(admin, 'fama6view');
+    await grantPermission(admin, viewer, 'Finance.Sponsorships.View');
+    const viewerToken = await userToken(admin, viewer);
+    await api('GET', '/api/finance/sponsorships?size=1', viewerToken);
+    log('fam A6.4: the View-only user lists sponsorships (200) but not members');
+    await expectError('GET', membersLookup(a6.id), viewerToken, undefined, 403);
+  });
+
+  await s.proof('A6.5', 'A merged family and an inactive family -> []', async () => {
+    const merged = await api('GET', membersLookup(mergeB.id), accountant);
+    const off = await makeFamily('غير نشطة للبحث');
+    await api('PUT', `/api/beneficiaries/${off.id}/active`, admin, { isActive: false }, [204]);
+    const inactive = await api('GET', membersLookup(off.id), accountant);
+    log(`fam A6.5: merged ${JSON.stringify(merged)}; inactive ${JSON.stringify(inactive)}`);
+    eq(merged.length, 0, 'merged -> []');
+    eq(inactive.length, 0, 'inactive -> []');
+  });
+
+  await s.proof('A6.6', 'An unknown family -> 404 Finance.BeneficiaryNotFound (the sponsorship create\'s code)', async () => {
+    await expectError('GET', membersLookup('00000000-0000-0000-0000-00000000a6a6'), accountant, undefined, 404, 'Finance.BeneficiaryNotFound');
+    await expectError('POST', '/api/finance/sponsorships', admin, sponsorshipBody('00000000-0000-0000-0000-00000000a6a6', null, 'مجهولة'), 404, 'Finance.BeneficiaryNotFound');
+  });
+
+  let a6Sponsorship;
+  await s.proof('A6.9', 'The Accountant creates a sponsorship with the memberId from A6.1 -> 201; the detail carries member and beneficiaryNumber', async () => {
+    a6Sponsorship = (await api('POST', '/api/finance/sponsorships', accountant, sponsorshipBody(a6.id, a6Orphan, 'يتيمة عبر المالية'), [201])).id;
+    const d = await api('GET', `/api/finance/sponsorships/${a6Sponsorship}`, accountant);
+    log(`fam A6.9: member ${JSON.stringify(d.member)}; beneficiaryNumber ${d.beneficiaryNumber}`);
+    eq(d.member?.id, a6Orphan, 'member');
+    eq(d.beneficiaryNumber, sql1(`select "BeneficiaryNumber" from ben."Beneficiaries" where "Id"='${a6.id}'`), 'beneficiaryNumber');
+  });
+
+  await s.proof('A6.7', 'GET /api/finance/sponsorships row and GET /{id} both carry beneficiaryNumber = the family\'s BEN_ number', async () => {
+    const number = sql1(`select "BeneficiaryNumber" from ben."Beneficiaries" where "Id"='${a6.id}'`);
+    const row = (await api('GET', `/api/finance/sponsorships?beneficiaryId=${a6.id}&size=50`, accountant)).items.find((x) => x.id === a6Sponsorship);
+    const d = await api('GET', `/api/finance/sponsorships/${a6Sponsorship}`, accountant);
+    log(`fam A6.7: list ${row?.beneficiaryNumber} | detail ${d.beneficiaryNumber} | db ${number}`);
+    ok(/^BEN_\d+$/.test(number), 'a BEN_ number');
+    eq(row?.beneficiaryNumber, number, 'list row');
+    eq(d.beneficiaryNumber, number, 'detail');
+    ok(Object.keys(row).indexOf('beneficiaryNumber') > Object.keys(row).indexOf('member'), 'appended after member');
+  });
+
+  await s.proof('A6.8', `Catalog ${EXPECTED_CATALOG}; the family labels (strings unchanged)`, async () => {
+    const catalog = await api('GET', '/api/permissions/catalog', admin);
+    const fam = catalog.filter((p) => p.permission.startsWith('Inventory.Beneficiaries.')).map((p) => `${p.permission} [${p.entity}] «${p.labelAr}»`);
+    log(`fam A6.8: catalog ${catalog.length}\n  ${fam.join('\n  ')}`);
+    eq(catalog.length, EXPECTED_CATALOG, 'catalog count');
+    const label = (perm) => catalog.find((p) => p.permission === perm)?.labelAr;
+    eq(label('Inventory.Beneficiaries.View'), 'عرض الأسر', 'View');
+    eq(label('Inventory.Beneficiaries.Create'), 'إضافة أسرة', 'Create');
+    eq(label('Inventory.Beneficiaries.Update'), 'تعديل بيانات الأسرة', 'Update');
+    eq(label('Inventory.Beneficiaries.ChangeStatus'), 'تغيير حالة الأسرة', 'ChangeStatus');
+    eq(label('Inventory.Beneficiaries.Delete'), 'حذف أسرة غير نشطة', 'Delete');
+    eq(label('Inventory.Beneficiaries.Attachments.View'), 'عرض مرفقات الأسرة', 'Attachments.View');
+    eq(label('Inventory.Beneficiaries.Attachments.Manage'), 'إدارة مرفقات الأسرة', 'Attachments.Manage');
+    ok(label('Inventory.Beneficiaries.Members.Health').includes('أفراد الأسرة'), 'Members.Health already family wording');
+    ok(!catalog.some((p) => p.permission.startsWith('Inventory.Beneficiaries.') && p.labelAr.includes('مستفيد')), 'no «مستفيد» left in the family permissions');
+    eq(label('Finance.Loans.Manage'), 'تسجيل القروض والمستفيدين وطلب الصرف', 'the loans label (borrowers) is kept');
   });
 
   return s.results;

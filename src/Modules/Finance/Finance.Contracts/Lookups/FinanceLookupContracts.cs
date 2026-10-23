@@ -24,6 +24,14 @@ public sealed record FinanceSeasonLookupItem(Guid Id, string Code, string NameAr
 
 public sealed record GetFinanceBeneficiaryLookupQuery(string? Search, IReadOnlyList<Guid>? Ids, int Take) : IQuery<IReadOnlyList<FinanceBeneficiaryLookupItem>>;
 
+/// <summary>FAM-A6 (A6-3): a family member for the sponsorship form's «الفرد المكفول» select - the minimum it needs. No
+/// national id, gender, age or health data.</summary>
+public sealed record FinanceFamilyMemberLookupItem(Guid Id, string Number, string FullNameAr, string RelationAr, bool IsOrphan);
+
+/// <summary>FAM-A6: the ACTIVE members of <paramref name="FamilyId"/>, orphans first, then by number. An unknown family is
+/// 404 <c>Finance.BeneficiaryNotFound</c>; an inactive (or merged) family gives an empty list.</summary>
+public sealed record GetFinanceFamilyMembersLookupQuery(Guid FamilyId) : IQuery<IReadOnlyList<FinanceFamilyMemberLookupItem>>;
+
 public sealed record GetFinanceKitchenLookupQuery(string? Search, IReadOnlyList<Guid>? Ids, int Take) : IQuery<IReadOnlyList<FinanceKitchenLookupItem>>;
 
 public sealed record GetFinanceSeasonLookupQuery(Guid? KitchenId, string? Search, IReadOnlyList<Guid>? Ids, int Take) : IQuery<IReadOnlyList<FinanceSeasonLookupItem>>;

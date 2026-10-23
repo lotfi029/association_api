@@ -41,9 +41,18 @@ internal sealed class BeneficiaryDirectory(BeneficiariesDbContext db) : IBenefic
     }
 
     /// <summary>FAM-A2: any status, never filtered; no health data leaves.</summary>
-    public async Task<IReadOnlyList<FamilyMemberRef>> GetMembersAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default) =>
-        [.. (await db.FamilyMembers.AsNoTracking()
-                .Where(m => ids.Contains(m.Id))
+    public Task<IReadOnlyList<FamilyMemberRef>> GetMembersAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default) =>
+        ToMemberRefsAsync(db.FamilyMembers.AsNoTracking().Where(m => ids.Contains(m.Id)), ct);
+
+    /// <summary>FAM-A6: the members of one family (only <c>Status == Active</c> when <paramref name="activeOnly"/>); the same
+    /// projection as <see cref="GetMembersAsync"/> - no health data leaves.</summary>
+    public Task<IReadOnlyList<FamilyMemberRef>> GetFamilyMembersAsync(Guid familyId, bool activeOnly, CancellationToken ct = default) =>
+        ToMemberRefsAsync(
+            db.FamilyMembers.AsNoTracking().Where(m => m.FamilyId == familyId && (!activeOnly || m.Status == Domain.MemberStatus.Active)), ct);
+
+    /// <summary>The one member projection both member reads share: only the <see cref="FamilyMemberRef"/> columns.</summary>
+    private static async Task<IReadOnlyList<FamilyMemberRef>> ToMemberRefsAsync(IQueryable<Domain.FamilyMember> members, CancellationToken ct) =>
+        [.. (await members
                 .Select(m => new { m.Id, m.MemberNumber, m.FullNameAr, m.FamilyId, m.Relation, m.RelationOther, m.Status, m.IsOrphan })
                 .ToListAsync(ct))
             .Select(m => new FamilyMemberRef(

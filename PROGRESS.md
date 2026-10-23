@@ -16405,3 +16405,92 @@ In `## FAM-A4` «Hand-off to the web», under «FAM-A5 additions»:
 - the new 409 `FamilyMember.HasLiveSponsorship` and its `liveUsages`;
 - `Family.AlreadyMerged` on member add and on a status change back to Active;
 - member DELETE needs `Inventory.Beneficiaries.Delete`.
+
+## FAM-A6 — the Finance members lookup, `beneficiaryNumber` on sponsorships, the family catalog labels (cloud, claude/relaxed-gates-rnwsiy)
+
+**Inputs:** `docs/FAM-A6-PLAN.md` (copied in; A6-1 … A6-7), from the web review's D1-D3 (`FAM-W-IMPLEMENTATION-REVIEW.md`).
+It unblocks web FAM-W4. One commit, no migration.
+
+### Step 0 — reconnaissance (read before any code)
+- **Gates (quoted):**
+  - `POST /api/finance/sponsorships` and `PUT /api/finance/sponsorships/{id:guid}` → `.RequirePermission(FinancePermissions.Sponsorships.Manage)` (`SponsorshipEndpoints.cs:42,48`);
+  - `GET /api/finance/lookups/beneficiaries` → `.RequireAnyPermission(FinancePermissions.Transactions.View, FinancePermissions.Sponsorships.View)` (`FinanceLookupAndSettingEndpoints.cs:45`).
+- **Who holds `Finance.Sponsorships.Manage`** (live `hr."AspNetRoleClaims"`): `Accountant`, `Admin`, `FinanceManager`, each with `Manage, RecordPayment, View`. The Accountant and the FinanceManager hold it, so the session goes on.
+- **`IBeneficiaryDirectory`'s member reads:** `GetMembersAsync(IReadOnlyCollection<Guid> ids)` → `FamilyMemberRef(Id, Number, FullNameAr, FamilyId, RelationAr, IsActive, IsOrphan)`, any status, no health data. **The plan's "AMS0002 pragma and allow-list entry for `GetMembersAsync`" don't exist:** `FamilyMember` and `Beneficiary` are not in `ScopeAnalyzer.ScopedSetTypeNames`, and nothing in Beneficiaries carries an AMS0002 pragma. So the new read carries none either, which is what the plan's own "exactly as `GetMembersAsync` has them" gives. It's a plan-vs-code difference that changes no decision.
+- **The unknown-family error of the sponsorship create:** `TransactionErrors.BeneficiaryNotFound` = **`Finance.BeneficiaryNotFound`** (404), returned through `BeneficiaryLinkGuard` → `BeneficiaryLinkState.NotFound` in `SponsorshipChecks.PartiesAsync`.
+- **The catalog's label source:** `PermissionDefinition(Permission, Module, Entity, Action, LabelAr, …)`. `Entity` is an English key, and **there is no Arabic entity label anywhere in the API.** The two family permissions sit under *different* keys (`Restructure` → `Beneficiaries`, `Members.Health` → `FamilyMembers`), and their own `labelAr` were already family wording. The «مستفيد» heading the web shows comes from the web's own `util/enum-labels.ts` (`'Inventory.Beneficiaries': 'المستفيدون'`, and nothing yet for `Inventory.FamilyMembers`). **This changed A6-7, so I asked the owner. Answer: rename the per-permission `labelAr` only; no contract change; the headings stay the web's job (W4).**
+- **Every «مستفيد/المستفيدين» label in the API catalog, classified:**
+
+| Permission | Old | New | Why |
+|---|---|---|---|
+| `Inventory.Beneficiaries.View` | عرض المستفيدين | **عرض الأسر** | family |
+| `Inventory.Beneficiaries.Create` | إضافة مستفيد | **إضافة أسرة** | family |
+| `Inventory.Beneficiaries.Update` | تعديل بيانات المستفيد | **تعديل بيانات الأسرة** | family |
+| `Inventory.Beneficiaries.ChangeStatus` | تغيير حالة المستفيد | **تغيير حالة الأسرة** | family |
+| `Inventory.Beneficiaries.Delete` | حذف مستفيد غير نشط | **حذف أسرة غير نشطة** | family |
+| `Inventory.Beneficiaries.Attachments.View` | عرض مرفقات المستفيد | **عرض مرفقات الأسرة** | family |
+| `Inventory.Beneficiaries.Attachments.Manage` | إدارة مرفقات المستفيد | **إدارة مرفقات الأسرة** | family |
+| `Finance.Loans.Manage` | تسجيل القروض والمستفيدين وطلب الصرف | *(kept)* | the loan's borrowers, a person in another sense |
+| `Inventory.Beneficiaries.Restructure` / `.Members.Health` | «إعادة هيكلة الأسر…» / «…لأفراد الأسرة» | *(unchanged)* | already family wording |
+
+  The labels live in `BeneficiariesPermissionSource.cs`, not resx, so no resx change. The permission strings, entity keys and the count (203) are unchanged.
+
+### What changed
+- **`IBeneficiaryDirectory.GetFamilyMembersAsync(Guid familyId, bool activeOnly, CancellationToken)`**, in `BeneficiaryDirectory`. It shares one private projection, `ToMemberRefsAsync`, with `GetMembersAsync`; only the `FamilyMemberRef` columns, no health data. No pragma (see Step 0).
+- **`GET /api/finance/lookups/beneficiaries/{familyId:guid}/members`** (`FinanceLookupAndSettingEndpoints.cs`): `.RequirePermission(FinancePermissions.Sponsorships.Manage)` only (A6-1).
+  - `GetFinanceFamilyMembersLookupHandler` (`DimensionLookups.cs`): unknown → 404 `Finance.BeneficiaryNotFound`; inactive or merged (a merged family is always inactive) → `[]`; otherwise the ACTIVE members, `IsOrphan` desc, then `Number` (ordinal).
+  - Contracts: `GetFinanceFamilyMembersLookupQuery(Guid FamilyId)` and `FinanceFamilyMemberLookupItem(Id, Number, FullNameAr, RelationAr, IsOrphan)`.
+- **`SponsorshipSummary.BeneficiaryNumber`** (string, appended after `Member`) and **`SponsorshipDetail.BeneficiaryNumber`** (string?, appended after `History`, default null).
+  - Filled in `SponsorshipReadModel` from the same `beneficiaries.GetAsync` batch as the name: `beneficiaryNames` became `beneficiaryRefs` (`Id → BeneficiaryRef`); the empty string when the family can't be read, like the name.
+  - The detail takes it through `summary`. These are the only two constructors.
+- **A6-6, skipped on purpose** (they don't build from `SponsorshipSummary`, or don't show a family label):
+  - overdue-aging (`OperationalReports.cs:226`, its own name dictionary);
+  - R-S3 paid-out (`SponsorshipReports.cs`);
+  - the ledger reports (`LedgerReports.cs:177`);
+  - the dashboard / R-S2 sponsor rows (sponsor-level, no family);
+  - the R-S report grouping in `OperationalReports.cs:143`, which does use `SponsorshipSummary` but groups by name and adds no number to its row type.
+- **Not changed (recorded):** the error text of `Finance.BeneficiaryNotFound` is still «المستفيد غير موجود.» (resx). It's an error message, not a catalog label, so it's outside D3. A wording sweep can take it.
+
+### Proofs (cloud dev; the API restarted on the new build)
+`run.mjs fam bs fin5 fin1 rv3`:
+```
+| fam | 36 | 36 | 0 |   | bs | 46 | 46 | 0 |   | fin5 | 12 | 12 | 0 |   | fin1 | 7 | 7 | 0 |   | rv3 | 9 | 9 | 0 |   total 110/110
+```
+- **A6.1** (Accountant): `[{"id":"…","number":"BEN_FAM_000623","fullNameAr":"KPROOF-FAM ابنة يتيمة …","relationAr":"ابنة","isOrphan":true},{"…000621","relationAr":"رب الأسرة","isOrphan":false},{"…000622","relationAr":"ابن","isOrphan":false}]`.
+  - The deceased son is absent, and the orphan comes first, then by number.
+  - Every row has exactly `fullNameAr,id,isOrphan,number,relationAr`.
+- **A6.2:** the FinanceManager gets byte-identical rows.
+- **A6.3:** the Accountant's `GET /api/beneficiaries/{id}/members` → **403** (no widening).
+- **A6.4:** the Storekeeper → 403. A fresh user holding only `Finance.Sponsorships.View` (a grant override; no seeded role holds View alone) lists sponsorships (200) but gets 403 on the lookup.
+- **A6.5:** merged family B → `[]`; a deactivated family → `[]`.
+- **A6.6:** an unknown guid → **404 `Finance.BeneficiaryNotFound`** «المستفيد غير موجود.». The same code comes from `POST /api/finance/sponsorships` with that guid.
+- **A6.9:** the Accountant creates a sponsorship with the A6.1 orphan's `memberId` → 201; the detail has `member` = that orphan and `beneficiaryNumber` `BEN_0450`.
+- **A6.7:** list row `BEN_0450` | detail `BEN_0450` | db `BEN_0450`; in the list row's JSON, `beneficiaryNumber` comes after `member`.
+- **A6.8:** catalog 203; the nine `Inventory.Beneficiaries.*` labels as in the table above (quoted from the live catalog); no «مستفيد» left on them; the loans label kept.
+
+**Gates:**
+- build `-warnaserror` 0 warnings;
+- `format-check` exit 0;
+- `check-resx` Beneficiaries 50, Finance 162, 0 missing;
+- `check-ledgers` OK (7 + 1 UPDATE-only);
+- `check-readiness-lock` passes;
+- `has-pending-model-changes` "No changes" for Beneficiaries and Finance (no migration).
+
+### Hand-off to the web (FAM-W4)
+- **`GET /api/finance/lookups/beneficiaries/{familyId}/members`**: `Finance.Sponsorships.Manage` only (gate the «الفرد المكفول» select on it, the create/edit form's own gate).
+  - 200, ACTIVE members, orphans first, then by number:
+    ```json
+    [
+      { "id": "01a16a98-b4b3-758f-89b1-f1d117353a2c", "number": "BEN_FAM_000623", "fullNameAr": "…", "relationAr": "ابنة", "isOrphan": true },
+      { "id": "01a16a98-b4a3-7bfe-b356-d25535639526", "number": "BEN_FAM_000621", "fullNameAr": "…", "relationAr": "رب الأسرة", "isOrphan": false }
+    ]
+    ```
+  - Unknown family → 404 `Finance.BeneficiaryNotFound`; inactive or merged family → `[]`.
+  - No national id, gender, age or health. The W3 read-only fallback can go.
+- **`beneficiaryNumber`**: on each `GET /api/finance/sponsorships` item (string, after `member`) and on `GET /api/finance/sponsorships/{id}` (string, last field, after `history`). Use it for «أسرة BEN_x — …».
+- **Labels:** the seven renames in the Step 0 table arrive through `labelAr`. The API sends no entity heading, so W4 must:
+  - change `enum-labels.ts` `'Inventory.Beneficiaries'` to «الأسر»;
+  - change `'Inventory.BeneficiaryAttachments'` to «مرفقات الأسر»;
+  - add `'Inventory.FamilyMembers'` → «أفراد الأسرة» (the entity key of `Members.Health`);
+  - drop its local per-permission override.
+
