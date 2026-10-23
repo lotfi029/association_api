@@ -1,0 +1,62 @@
+using Beneficiaries.Domain;
+using BuildingBlocks.Persistence;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Beneficiaries.Infrastructure;
+
+/// <summary>
+/// FAM-A2 (plan §6): the ONE family search rule - the list, <see cref="BeneficiaryDirectory.SearchAsync"/> and the global
+/// search all use it. A family matches on its own name or <c>BEN_</c> number, or when ANY of its members (any status)
+/// matches on name, <c>BEN_FAM_</c> number or national id. The national id is compared NORMALISED
+/// (<see cref="EgyptianNationalId.Normalize"/>), and only when the text is a number (digits in any script, spaces and
+/// dashes) - so «BEN_0001» never matches every id containing 0001. Escaped like every search (B1's
+/// <see cref="LikePattern"/>).
+/// </summary>
+internal static class FamilySearch
+{
+    public sealed record Pattern(string Like, string? NationalIdLike);
+
+    public static Pattern? For(string? text)
+    {
+        string? like = LikePattern.Contains(text);
+        if (like is null)
+        {
+            return null;
+        }
+
+        string? digits = IsNumber(text!) ? EgyptianNationalId.Normalize(text) : null;
+        return new Pattern(like, digits is null ? null : $"%{digits}%");
+    }
+
+    public static IQueryable<Beneficiary> Apply(BeneficiariesDbContext db, IQueryable<Beneficiary> families, Pattern pattern) =>
+        families.Where(b =>
+            EF.Functions.ILike(b.FullNameAr, pattern.Like, LikePattern.EscapeChar)
+            || EF.Functions.ILike(b.BeneficiaryNumber, pattern.Like, LikePattern.EscapeChar)
+            || db.FamilyMembers.Any(m => m.FamilyId == b.Id
+                && (EF.Functions.ILike(m.FullNameAr, pattern.Like, LikePattern.EscapeChar)
+                    || EF.Functions.ILike(m.MemberNumber, pattern.Like, LikePattern.EscapeChar)
+                    || pattern.NationalIdLike != null && m.NationalId != null && EF.Functions.Like(m.NationalId, pattern.NationalIdLike))));
+
+    /// <summary>The member each family matched on - only for families whose own name and number did NOT match; the first
+    /// match by member number. One query for the whole page.</summary>
+    public static async Task<Dictionary<Guid, (Guid Id, string Number, string FullNameAr)>> MatchedMembersAsync(
+        BeneficiariesDbContext db, IReadOnlyCollection<Guid> familyIds, Pattern pattern, CancellationToken ct)
+    {
+        var rows = await db.FamilyMembers.AsNoTracking()
+            .Where(m => familyIds.Contains(m.FamilyId)
+                && (EF.Functions.ILike(m.FullNameAr, pattern.Like, LikePattern.EscapeChar)
+                    || EF.Functions.ILike(m.MemberNumber, pattern.Like, LikePattern.EscapeChar)
+                    || pattern.NationalIdLike != null && m.NationalId != null && EF.Functions.Like(m.NationalId, pattern.NationalIdLike))
+                && !db.Beneficiaries.Any(b => b.Id == m.FamilyId
+                    && (EF.Functions.ILike(b.FullNameAr, pattern.Like, LikePattern.EscapeChar)
+                        || EF.Functions.ILike(b.BeneficiaryNumber, pattern.Like, LikePattern.EscapeChar))))
+            .OrderBy(m => m.MemberNumber)
+            .Select(m => new { m.FamilyId, m.Id, m.MemberNumber, m.FullNameAr })
+            .ToListAsync(ct);
+        return rows.GroupBy(r => r.FamilyId).ToDictionary(g => g.Key, g => (g.First().Id, g.First().MemberNumber, g.First().FullNameAr));
+    }
+
+    private static bool IsNumber(string text) =>
+        text.Any(char.IsDigit) && text.All(c => char.IsDigit(c) || c is ' ' or '-');
+}

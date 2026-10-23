@@ -17,15 +17,22 @@ internal sealed class BeneficiarySearchSource(BeneficiariesDbContext db, ICurren
             return [];
         }
 
-        string pattern = LikePattern.Contains(text)!;
-        List<SearchHit> hits = await db.Beneficiaries.AsNoTracking()
-            .Where(b => EF.Functions.ILike(b.BeneficiaryNumber, pattern, LikePattern.EscapeChar)
-                || EF.Functions.ILike(b.FullNameAr, pattern, LikePattern.EscapeChar))
+        // FAM-A2: the family search - a member's name, BEN_FAM_ number or national id finds the family; the matched member
+        // is named in the hit's subtitle.
+        if (FamilySearch.For(text) is not FamilySearch.Pattern pattern)
+        {
+            return [];
+        }
+
+        List<SearchHit> hits = await FamilySearch.Apply(db, db.Beneficiaries.AsNoTracking(), pattern)
             .OrderBy(b => b.FullNameAr).ThenBy(b => b.Id)
             .Take(take)
             .Select(b => new SearchHit(b.Id, b.FullNameAr, b.BeneficiaryNumber, "beneficiary"))
             .ToListAsync(ct);
+        Dictionary<Guid, (Guid Id, string Number, string FullNameAr)> matched =
+            await FamilySearch.MatchedMembersAsync(db, [.. hits.Select(h => h.Id)], pattern, ct);
+        hits = [.. hits.Select(h => matched.TryGetValue(h.Id, out (Guid Id, string Number, string FullNameAr) m) ? h with { DetailAr = $"{h.DetailAr} · {m.FullNameAr} ({m.Number})" } : h)];
 
-        return hits.Count == 0 ? [] : [new SearchGroup("beneficiaries", "المستفيدون", hits)];
+        return hits.Count == 0 ? [] : [new SearchGroup("beneficiaries", "الأسر", hits)];
     }
 }

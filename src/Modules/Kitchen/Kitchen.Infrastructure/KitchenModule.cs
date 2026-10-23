@@ -32,6 +32,7 @@ internal sealed class KitchenModule : IModule
         // another module's own write-time checks (mirrors Inventory's ProductDirectory).
         services.AddScoped<IKitchenContext, KitchenContext>();
         services.AddScoped<global::Beneficiaries.Contracts.IBeneficiaryUsageProbe, Beneficiaries.KitchenBeneficiaryUsageProbe>(); // BS-A4
+        services.AddScoped<global::Beneficiaries.Contracts.IFamilyRestructureBlockerProbe, Beneficiaries.KitchenFamilyRestructureBlockerProbe>(); // FAM-A4
         services.AddScoped<IKitchenDirectory, KitchenDirectory>();
         services.AddScoped<IKitchenRequestReader, KitchenRequestReader>();
         // DA-2 / DA-3 (association_web design v2): Kitchen's part of the global search and the recent activity feed.

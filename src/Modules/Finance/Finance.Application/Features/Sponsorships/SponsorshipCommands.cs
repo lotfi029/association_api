@@ -67,8 +67,11 @@ internal static class SponsorshipChecks
     /// <c>Sponsorship.SponsorNotDonor</c>); the beneficiary exists and is active (409 <c>Sponsorship.BeneficiaryInactive</c>).</summary>
     /// <remarks>BS-A4: the beneficiary goes through <see cref="BeneficiaryLinkGuard"/> on <paramref name="db"/> (the shared
     /// lock a beneficiary delete waits for).</remarks>
+    /// <remarks>FAM-A3: <paramref name="memberId"/>, when given, goes through <see cref="FamilyMemberLinkGuard"/>: a member of
+    /// the family (409 <c>Sponsorship.MemberNotInFamily</c>) and Active (409 <c>Sponsorship.MemberInactive</c>).</remarks>
     public static async Task<Result> PartiesAsync(
-        FinanceDbContext db, ISupplierDirectory suppliers, IBeneficiaryDirectory beneficiaries, Guid sponsorId, Guid beneficiaryId, CancellationToken ct)
+        FinanceDbContext db, ISupplierDirectory suppliers, IBeneficiaryDirectory beneficiaries, Guid sponsorId, Guid beneficiaryId,
+        Guid? memberId, CancellationToken ct)
     {
         SupplierRef? sponsor = (await suppliers.GetAsync([sponsorId], ct)).FirstOrDefault();
         if (sponsor is null)
@@ -86,10 +89,21 @@ internal static class SponsorshipChecks
             return Result.Failure(SponsorshipErrors.SponsorInactive);
         }
 
-        return await BeneficiaryLinkGuard.CheckAsync(db, beneficiaries, beneficiaryId, ct) switch
+        Result family = await BeneficiaryLinkGuard.CheckAsync(db, beneficiaries, beneficiaryId, ct) switch
         {
             BeneficiaryLinkState.NotFound => Result.Failure(TransactionErrors.BeneficiaryNotFound),
             BeneficiaryLinkState.Inactive => Result.Failure(SponsorshipErrors.BeneficiaryInactive),
+            _ => Result.Success(),
+        };
+        if (family.IsFailure || memberId is not Guid member)
+        {
+            return family;
+        }
+
+        return await FamilyMemberLinkGuard.CheckAsync(db, beneficiaries, member, beneficiaryId, ct) switch
+        {
+            FamilyMemberLinkState.NotInFamily => Result.Failure(SponsorshipErrors.MemberNotInFamily),
+            FamilyMemberLinkState.Inactive => Result.Failure(SponsorshipErrors.MemberInactive),
             _ => Result.Success(),
         };
     }
@@ -148,7 +162,7 @@ internal sealed class CreateSponsorshipHandler(
 {
     public async Task<Result<Guid>> HandleAsync(CreateSponsorshipCommand command, CancellationToken ct = default)
     {
-        Result parties = await SponsorshipChecks.PartiesAsync(db, suppliers, beneficiaries, command.SponsorSupplierId, command.BeneficiaryId, ct);
+        Result parties = await SponsorshipChecks.PartiesAsync(db, suppliers, beneficiaries, command.SponsorSupplierId, command.BeneficiaryId, command.MemberId, ct);
         if (parties.IsFailure)
         {
             return Result.Failure<Guid>(parties.Error);
@@ -177,7 +191,7 @@ internal sealed class CreateSponsorshipHandler(
         var sponsorship = Sponsorship.Create(
             number, command.SponsorSupplierId, command.BeneficiaryId, fc.Value.FundId, fc.Value.CategoryId, command.Amount, unit, count,
             EnumInput.TryParseDefined(command.Preset, out SponsorshipPreset p) ? p : SponsorshipPreset.Custom,
-            command.StartDate, command.EndDate, command.Purpose, command.Notes, Guid.Parse(currentUser.UserId!));
+            command.StartDate, command.EndDate, command.Purpose, command.Notes, Guid.Parse(currentUser.UserId!), command.MemberId);
         db.Sponsorships.Add(sponsorship);
         await db.SaveChangesAsync(ct);
         return Result.Success(sponsorship.Id);
@@ -214,7 +228,7 @@ internal sealed class UpdateSponsorshipHandler(
             return Result.Failure(SponsorshipErrors.InvalidTransition);
         }
 
-        Result parties = await SponsorshipChecks.PartiesAsync(db, suppliers, beneficiaries, command.SponsorSupplierId, command.BeneficiaryId, ct);
+        Result parties = await SponsorshipChecks.PartiesAsync(db, suppliers, beneficiaries, command.SponsorSupplierId, command.BeneficiaryId, command.MemberId, ct);
         if (parties.IsFailure)
         {
             return parties;
@@ -234,7 +248,7 @@ internal sealed class UpdateSponsorshipHandler(
 
         s.UpdateDraft(command.SponsorSupplierId, command.BeneficiaryId, fc.Value.FundId, fc.Value.CategoryId, command.Amount, unit, count,
             EnumInput.TryParseDefined(command.Preset, out SponsorshipPreset p) ? p : SponsorshipPreset.Custom,
-            command.StartDate, command.EndDate, command.Purpose, command.Notes);
+            command.StartDate, command.EndDate, command.Purpose, command.Notes, command.MemberId);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -261,7 +275,7 @@ internal sealed class ActivateSponsorshipHandler(
             return Result.Failure(SponsorshipErrors.InvalidTransition);
         }
 
-        Result parties = await SponsorshipChecks.PartiesAsync(db, suppliers, beneficiaries, s.SponsorSupplierId, s.BeneficiaryId, ct);
+        Result parties = await SponsorshipChecks.PartiesAsync(db, suppliers, beneficiaries, s.SponsorSupplierId, s.BeneficiaryId, s.MemberId, ct);
         if (parties.IsFailure)
         {
             return parties;

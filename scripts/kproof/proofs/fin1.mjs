@@ -44,8 +44,8 @@ export default async function fin1(f) {
     eq(officer.join(','), 'Finance.Loans.Collect,Finance.Loans.Manage,Finance.Loans.View', 'LoansOfficer claims');
   });
 
-  await s.proof(3, 'Schema: 30 fin tables, 12 document sequences (rev. 2: +15 tables, ln/stl/fa/prl)', async () => {
-    eq(sql1(`select count(*) from pg_tables where schemaname = 'fin'`), '30', 'fin tables');
+  await s.proof(3, 'Schema: 31 fin tables (FAM-A4: + SponsorshipEvents), 12 document sequences (rev. 2: +15 tables, ln/stl/fa/prl)', async () => {
+    eq(sql1(`select count(*) from pg_tables where schemaname = 'fin'`), '31', 'fin tables');
     const seqs = sql(`select sequence_name from information_schema.sequences where sequence_schema = 'fin' order by 1`);
     eq(seqs.split('\n').join(','), 'adj_number_seq,exp_number_seq,fa_number_seq,fac_number_seq,inc_number_seq,ln_number_seq,prl_number_seq,rec_number_seq,rev_number_seq,spn_number_seq,stl_number_seq,trf_number_seq', 'sequences');
   });

@@ -40,3 +40,45 @@ public sealed record UpdatePriorityCommand(Guid Id, string NameAr, int Rank, str
 
 /// <summary>BS-A2: the role-safe picker echo of <see cref="PrioritySummary"/> (<c>Inventory.Beneficiaries.View</c>).</summary>
 public sealed record PriorityLookupItem(Guid Id, string NameAr, int Rank, string ColorToken, bool IsActive);
+
+// FAM-A2 (plan §2.3): the member and family lookups - the SocialStatus shape, managed in Settings.
+
+public sealed record EducationStatusSummary(Guid Id, string NameAr, bool IsActive);
+
+public sealed record GetEducationStatusesQuery(bool IncludeInactive) : IQuery<IReadOnlyList<EducationStatusSummary>>;
+
+public sealed record CreateEducationStatusCommand(string NameAr) : ICommand<Guid>;
+
+public sealed record UpdateEducationStatusCommand(Guid Id, string NameAr, bool IsActive) : ICommand;
+
+public sealed record EducationStatusLookupItem(Guid Id, string NameAr, bool IsActive);
+
+public sealed record WorkStatusSummary(Guid Id, string NameAr, bool IsActive);
+
+public sealed record GetWorkStatusesQuery(bool IncludeInactive) : IQuery<IReadOnlyList<WorkStatusSummary>>;
+
+public sealed record CreateWorkStatusCommand(string NameAr) : ICommand<Guid>;
+
+public sealed record UpdateWorkStatusCommand(Guid Id, string NameAr, bool IsActive) : ICommand;
+
+public sealed record WorkStatusLookupItem(Guid Id, string NameAr, bool IsActive);
+
+public sealed record HealthStatusSummary(Guid Id, string NameAr, bool IsActive);
+
+public sealed record GetHealthStatusesQuery(bool IncludeInactive) : IQuery<IReadOnlyList<HealthStatusSummary>>;
+
+public sealed record CreateHealthStatusCommand(string NameAr) : ICommand<Guid>;
+
+public sealed record UpdateHealthStatusCommand(Guid Id, string NameAr, bool IsActive) : ICommand;
+
+public sealed record HealthStatusLookupItem(Guid Id, string NameAr, bool IsActive);
+
+public sealed record IncomeStatusSummary(Guid Id, string NameAr, bool IsActive);
+
+public sealed record GetIncomeStatusesQuery(bool IncludeInactive) : IQuery<IReadOnlyList<IncomeStatusSummary>>;
+
+public sealed record CreateIncomeStatusCommand(string NameAr) : ICommand<Guid>;
+
+public sealed record UpdateIncomeStatusCommand(Guid Id, string NameAr, bool IsActive) : ICommand;
+
+public sealed record IncomeStatusLookupItem(Guid Id, string NameAr, bool IsActive);

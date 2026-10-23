@@ -44,6 +44,14 @@ internal sealed class FinanceLookupAndSettingEndpoints : IEndpoint
             (await handler.HandleAsync(new GetFinanceBeneficiaryLookupQuery(search, ids, take), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequireAnyPermission(FinancePermissions.Transactions.View, FinancePermissions.Sponsorships.View);
 
+        // FAM-A6 (A6-1): one family's active members for the sponsorship form's «الفرد المكفول» select. Gated on the form's
+        // own gate, Finance.Sponsorships.Manage, ONLY - member names (orphans' above all) are more personal than the family
+        // picker, so it is not opened to Transactions.View or Sponsorships.View. /api/beneficiaries/* is not widened.
+        lookups.MapGet("/beneficiaries/{familyId:guid}/members", async (
+            Guid familyId, IQueryHandler<GetFinanceFamilyMembersLookupQuery, IReadOnlyList<FinanceFamilyMemberLookupItem>> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetFinanceFamilyMembersLookupQuery(familyId), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Sponsorships.Manage);
+
         lookups.MapGet("/kitchens", async (
             IQueryHandler<GetFinanceKitchenLookupQuery, IReadOnlyList<FinanceKitchenLookupItem>> handler, CancellationToken ct,
             string? search = null, Guid[]? ids = null, int take = 20) =>

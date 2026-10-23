@@ -25,17 +25,23 @@ public sealed record SponsorshipPaymentItem(
     Guid TransactionId, string Number, DateOnly Date, decimal Amount, string Status, Guid? ReversedByTransactionId,
     decimal AllocatedToInstallments, decimal Credit);
 
+/// <remarks>FAM-A6 (A6-5): <see cref="BeneficiaryNumber"/> - the family's <c>BEN_</c> number, from the same directory batch
+/// as <see cref="BeneficiaryNameAr"/> (empty when the family can't be read, like the name) - is appended after
+/// <see cref="Member"/>.</remarks>
 public sealed record SponsorshipSummary(
     Guid Id, string Number, Guid SponsorSupplierId, string SponsorNameAr, Guid BeneficiaryId, string BeneficiaryNameAr, Guid FundId,
     decimal Amount, string Preset, string IntervalUnit, int IntervalCount, DateOnly StartDate, DateOnly? EndDate, string Status,
-    SponsorshipTotals Totals, bool IsOpenEnded);
+    SponsorshipTotals Totals, bool IsOpenEnded, SponsorshipMemberRef? Member, string BeneficiaryNumber);
 
+/// <remarks>FAM-A6 (A6-5): <see cref="BeneficiaryNumber"/> (the family's <c>BEN_</c> number) is appended after
+/// <see cref="History"/>.</remarks>
 public sealed record SponsorshipDetail(
     Guid Id, string Number, Guid SponsorSupplierId, string SponsorNameAr, Guid BeneficiaryId, string BeneficiaryNameAr,
     Guid FundId, string FundNameAr, Guid CategoryId, string CategoryNameAr, decimal Amount, string Preset, string IntervalUnit, int IntervalCount,
     DateOnly StartDate, DateOnly? EndDate, string Status, string? Purpose, string? Notes, DateOnly? SuspendedFrom, string? CancelReason,
     string? CompleteReason, int GraceDays, SponsorshipTotals Totals,
-    IReadOnlyList<InstallmentItem> Installments, IReadOnlyList<SponsorshipPaymentItem> Payments, bool IsOpenEnded);
+    IReadOnlyList<InstallmentItem> Installments, IReadOnlyList<SponsorshipPaymentItem> Payments, bool IsOpenEnded, SponsorshipMemberRef? Member,
+    IReadOnlyList<SponsorshipHistoryItem>? History = null, string? BeneficiaryNumber = null);
 
 /// <summary>CSV-1 (A-2). The list's figures over the whole filter, not the page: <see cref="Count"/> sponsorships, the
 /// <see cref="Active"/> ones, the sums of each row's <see cref="SponsorshipTotals"/> (one calculator,
@@ -46,7 +52,8 @@ public sealed record SponsorshipListTotals(int Count, int Active, decimal Receiv
 /// <summary>CSV-1: <see cref="Totals"/> is appended last (additive).</summary>
 public sealed record SponsorshipPage(IReadOnlyList<SponsorshipSummary> Items, int TotalCount, int Page, int PageSize, SponsorshipListTotals Totals);
 
-public sealed record GetSponsorshipsQuery(string? Status, Guid? SponsorId, Guid? BeneficiaryId, bool OverdueOnly, int Page, int PageSize)
+public sealed record GetSponsorshipsQuery(
+    string? Status, Guid? SponsorId, Guid? BeneficiaryId, bool OverdueOnly, int Page, int PageSize, Guid? MemberId = null)
     : IQuery<SponsorshipPage>;
 
 public sealed record GetSponsorshipQuery(Guid Id) : IQuery<SponsorshipDetail>;
@@ -56,11 +63,11 @@ public sealed record GetSponsorshipQuery(Guid Id) : IQuery<SponsorshipDetail>;
 /// General fund, <see cref="CategoryId"/> to «كفالات». BS-A5: <see cref="EndDate"/> is optional - none = open-ended.</summary>
 public sealed record CreateSponsorshipCommand(
     Guid SponsorSupplierId, Guid BeneficiaryId, Guid? FundId, Guid? CategoryId, decimal Amount, string Preset, string? IntervalUnit,
-    int? IntervalCount, DateOnly StartDate, DateOnly? EndDate, string? Purpose, string? Notes) : ICommand<Guid>;
+    int? IntervalCount, DateOnly StartDate, DateOnly? EndDate, string? Purpose, string? Notes, Guid? MemberId = null) : ICommand<Guid>;
 
 public sealed record UpdateSponsorshipCommand(
     Guid Id, Guid SponsorSupplierId, Guid BeneficiaryId, Guid? FundId, Guid? CategoryId, decimal Amount, string Preset, string? IntervalUnit,
-    int? IntervalCount, DateOnly StartDate, DateOnly? EndDate, string? Purpose, string? Notes) : ICommand;
+    int? IntervalCount, DateOnly StartDate, DateOnly? EndDate, string? Purpose, string? Notes, Guid? MemberId = null) : ICommand;
 
 public sealed record ActivateSponsorshipCommand(Guid Id) : ICommand;
 
@@ -135,3 +142,15 @@ public sealed record SponsorDueRow(
 
 /// <summary>BS-A9: <c>From</c> defaults to 1 January of this year and <c>To</c> to today; a range is at most 120 months.</summary>
 public sealed record GetSponsorshipDashboardQuery(DateOnly? From, DateOnly? To, Guid? FundId) : IQuery<SponsorshipDashboard>;
+
+/// <summary>FAM-A3 (plan §6): the named family member a sponsorship is for (an orphan, say), as Beneficiaries resolves it
+/// now - any status, so an existing sponsorship keeps showing the name. Null = a whole-family sponsorship.</summary>
+/// <summary>FAM-A4: one family change that reached this sponsorship (<c>fin.SponsorshipEvents</c>), oldest first.
+/// <see cref="Kind"/> is <c>MemberMoved</c> or <c>FamilyMerged</c>; <see cref="Outcome"/> is <c>Applied</c> (the sponsorship
+/// moved from <see cref="FromBeneficiaryId"/> to <see cref="ToBeneficiaryId"/>) or <c>Skipped</c> (<see cref="Note"/> says
+/// why; From = To).</summary>
+public sealed record SponsorshipHistoryItem(
+    string Kind, string KindAr, string Outcome, Guid FromBeneficiaryId, string FromNameAr, Guid ToBeneficiaryId, string ToNameAr,
+    Guid? MemberId, string? Note, DateTime AtUtc);
+
+public sealed record SponsorshipMemberRef(Guid Id, string Number, string FullNameAr, string RelationAr, bool IsOrphan);

@@ -56,6 +56,7 @@ internal static partial class InventoryRoleSeeder
     private const string NeedsCleanupMarkerV1 = "Seed.NeedsCleanupV1";
     private const string BeneficiaryAttachmentsMarkerV1 = "Seed.BeneficiaryAttachmentsV1";
     private const string BeneficiaryDeleteMarkerV1 = "Seed.BeneficiaryDeleteV1";
+    private const string FamiliesMarkerV1 = "Seed.FamiliesV1";
 
     /// <summary>BS-A1: the permissions that went with the Needs feature.</summary>
     private static readonly string[] RemovedNeedsPermissions =
@@ -195,6 +196,7 @@ internal static partial class InventoryRoleSeeder
         await CleanupNeedsPermissionsAsync(db, timeProvider, logger, ct);
         await GrantBeneficiaryAttachmentsAsync(db, roleManager, registry, timeProvider, logger, ct);
         await KeepBeneficiaryDeleteAdminOnlyAsync(db, roleManager, timeProvider, logger, ct);
+        await GrantFamiliesAsync(db, roleManager, registry, timeProvider, logger, ct);
     }
 
     private static async Task SeedRolesOnceAsync(HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, CancellationToken ct)
@@ -424,6 +426,61 @@ internal static partial class InventoryRoleSeeder
         await transaction.CommitAsync(ct);
         LogBeneficiaryDelete(logger, removed);
     }
+
+    /// <summary>
+    /// FAM-A2 (plan §6): <c>Seed.FamiliesV1</c>. Every role holding <c>Inventory.Beneficiaries.Update</c> gets
+    /// <c>Inventory.Beneficiaries.Members.Health</c> and <c>Inventory.Beneficiaries.Restructure</c> - once, by what each
+    /// role holds at that moment (the <see cref="GrantBeneficiaryAttachmentsAsync"/> shape). On a fresh database the
+    /// InventoryManager V1 "all Inventory" filter already includes both; Admin gets them through
+    /// <see cref="RoleClaimSeeder"/>'s <c>registry.All</c>. Bare strings, like the other steps here.
+    /// </summary>
+    private static async Task GrantFamiliesAsync(
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, ILogger logger, CancellationToken ct)
+    {
+        if (await db.Settings.AnyAsync(s => s.Key == FamiliesMarkerV1, ct))
+        {
+            return;
+        }
+
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+        string[] grants = ["Inventory.Beneficiaries.Members.Health", "Inventory.Beneficiaries.Restructure"];
+        List<string> roleNames = await db.RoleClaims
+            .Where(c => c.ClaimType == PermissionClaim.Type && c.ClaimValue == "Inventory.Beneficiaries.Update")
+            .Join(db.Roles, c => c.RoleId, r => r.Id, (c, r) => r.Name!)
+            .Distinct()
+            .OrderBy(n => n)
+            .ToListAsync(ct);
+
+        int granted = 0;
+        foreach (string roleName in roleNames)
+        {
+            Guid roleId = (await roleManager.FindByNameAsync(roleName))!.Id;
+            List<string> missing = [];
+            foreach (string grant in grants)
+            {
+                if (!await db.RoleClaims.AnyAsync(c => c.RoleId == roleId && c.ClaimType == PermissionClaim.Type && c.ClaimValue == grant, ct))
+                {
+                    missing.Add(grant);
+                }
+            }
+
+            if (missing.Count > 0)
+            {
+                await RoleClaimSeeder.SeedRoleAsync(db, roleManager, missing, roleName, registry, ct);
+                granted += missing.Count;
+            }
+        }
+
+        db.Settings.Add(Setting.Seed(
+            FamiliesMarkerV1, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
+            $"FAM-A2: granted Members.Health and Restructure to the roles holding Beneficiaries.Update - {granted} grant(s)."));
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        LogFamilies(logger, granted);
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Seed.FamiliesV1: {Granted} role grant(s).")]
+    private static partial void LogFamilies(ILogger logger, int granted);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Seed.BeneficiaryDeleteV1: removed from InventoryManager: {Removed}.")]
     private static partial void LogBeneficiaryDelete(ILogger logger, int removed);
