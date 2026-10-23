@@ -15990,3 +15990,149 @@ stored gender with C# `TryParse`:
 
 **Dev writes left in place** (`KPROOF-` named, BR-007): 13 `KPROOF-FAM-A1` families with their members, 1 social
 status, 2 case types and 2 attachments.
+
+## FAM-A2 — members, contracts, search, permissions (cloud, claude/relaxed-gates-rnwsiy)
+
+**Inputs:** `docs/FAMILIES-PLAN.md` §3, §4.1, §4.2 and §6.
+
+### What changed
+- **Permissions (+2):** `Inventory.Beneficiaries.Members.Health` («عرض وتعديل البيانات الصحية لأفراد الأسرة») and
+  `Inventory.Beneficiaries.Restructure` («إعادة هيكلة الأسر …»). Both are Module "Inventory" and `ImpliedBy` View.
+  `BeneficiariesPermissionSource.ExpectedCount` goes 7 → 9.
+  - The one-time marker step `Seed.FamiliesV1` in `InventoryRoleSeeder` (the `BeneficiaryAttachmentsV1` shape) grants
+    both to every role holding `Inventory.Beneficiaries.Update`. Boot log: `Seed.FamiliesV1: 2 role grant(s).`
+- **Family create** (`CreateBeneficiaryCommand`): the family fields, the income fields, a required `head`, and
+  `members[]` (up to 30), all in one transaction, with `BEN_` and `BEN_FAM_` numbers.
+  - The head is «رب الأسرة» whatever relation is sent.
+  - A second head → 400 `FamilyMember.RelationHeadNotAllowed`.
+  - The same national ID twice in one request → 400 `FamilyMember.NationalIdRepeated`.
+- **Family update:** family-level fields plus income only.
+- **Members**, `/api/beneficiaries/{familyId}/members`:
+  - `GET` (View) — the order is active first, head, orphans, then by number;
+  - `POST`, `PUT /{memberId}`, `POST /{memberId}/status` (Update).
+  - The status change takes a reason of 3..500 characters and an optional `reasonKind`, and writes a
+    `MemberStatusChanged` event. A head leaving or dying → 409 `FamilyMember.HeadMustBeReplaced`.
+  - Member DELETE comes in A3, with the usage probe.
+- **The national-ID rule** (`FamilyMemberWriter.CheckNationalIdAsync`) is the one check for create, member add and
+  member edit:
+  - IDs are normalised, and a match against ANY member of ANY family, whatever the status, → 409
+    `FamilyMember.NationalIdTaken`;
+  - `args` = `[memberNumber, memberName, relationAr, familyNumber, familyName, headName]`, plus an `existingMember`
+    extension carrying the same values by name;
+  - the check-then-insert is serialised per ID by an advisory lock (`NationalIdLock`, tag `0x464E`, FNV-1a), and
+    `UX_FamilyMembers_NationalId` stays the backstop.
+- **Health** (plan §6): without `Members.Health`, `healthStatus` / `hasDisability` / `healthNotes` are null and omitted,
+  and ignored on write (the stored values stay). The family's `hasDisabledMember` is omitted, and the
+  `hasDisabledMember` filter → 403 `Family.HealthFilterForbidden`.
+- **The four lookups:**
+  - admin CRUD at `/api/education-statuses`, `/api/work-statuses`, `/api/health-statuses` and
+    `/api/income-statuses` (`Settings.View` / `Settings.Update`);
+  - pickers at `/api/beneficiaries/lookups/{same}` (Beneficiaries.View).
+- **Search** (`FamilySearch`, the one rule): the list, `IBeneficiaryDirectory.SearchAsync` and the global search match:
+  - the family's name or number;
+  - ANY member's name or `BEN_FAM_` number;
+  - a member's national ID, normalised — only when the text is a number, so «BEN_0001» never matches ID digits.
+
+  The list returns `matchedMember` when a member matched. The global search names the member in `detailAr`, and its
+  group label is now «الأسر».
+- **Directory:** `IBeneficiaryDirectory.GetMembersAsync(ids)` → `FamilyMemberRef(Id, Number, FullNameAr, FamilyId,
+  RelationAr, IsActive, IsOrphan)`, any status, with no health data.
+- **List** (`BeneficiaryReadModel`):
+  - head, `membersCount`, `hasOrphans` and `hasDisabledMember` are correlated subqueries in the page query; income and
+    `mergedInto` are left joins; case types and matched members are one query each;
+  - new filters: `incomeStatusId`, `hasOrphans`, `hasDisabledMember`, `educationStatusId` (any ACTIVE member);
+  - new sort: `membersCount` (most active members first, then the number).
+- **`SetBeneficiaryActive`:** reactivation needs an active head → 409 `Family.NoActiveHead`.
+- **Removed:** `Beneficiary.NationalIdTaken` (code and both resx entries), replaced by `FamilyMember.NationalIdTaken`.
+- **resx:** 17 codes in ar + en. `check-resx Beneficiaries`: 36 codes, 0 missing.
+
+### Decisions taken
+- **`hasDisabledMember` is health data** (plan §6, "health data is sensitive"). It is null on the family and a 403 as a
+  filter without the health permission — the conservative choice where the plan is silent.
+- **`membersCount` counts ACTIVE members** («المسجّلون»). Deceased and departed members still appear in `GET members`.
+- **Gender** is required for every new member. On an edit, an empty gender keeps the stored value, because a migrated
+  member may have none.
+- **The two validator classes** (`NewFamilyMemberInputValidator` / `EditedFamilyMemberInputValidator`) are parameterless
+  because the module's validator scan registers every concrete validator in DI. The first try, a constructor parameter,
+  stopped the API from booting: «Unable to resolve service for type 'System.Boolean'».
+
+### Contract diff for the web (coupled release, like BS)
+| Area | Change |
+|---|---|
+| `BeneficiarySummary` (list and `GET /{id}`) | ✗ `nationalId`, `dateOfBirth` removed. ✗ `householdSize` renamed `declaredHouseholdSize`. Appended, in this order: `head {memberId, memberNumber, fullNameAr, nationalId} \| null`, `membersCount`, `incomeStatus {id, nameAr} \| null`, `monthlyIncome`, `incomeSources`, `mergedInto {id, number} \| null`, `hasOrphans`, `hasDisabledMember` (only with Members.Health), `matchedMember {id, number, fullNameAr}` (only on a search that matched a member) |
+| `POST /api/beneficiaries` | ✗ `nationalId`, `dateOfBirth`, `householdSize` removed. Body: `{fullNameAr, phone, socialStatusId, declaredHouseholdSize, address, notes, caseTypeIds, priorityId, incomeStatusId, monthlyIncome, incomeSources, head: FamilyMemberInput (required), members: FamilyMemberInput[]?}` |
+| `PUT /api/beneficiaries/{id}` | ✗ `nationalId`, `dateOfBirth`, `householdSize`. Body: `{fullNameAr, phone, socialStatusId, declaredHouseholdSize, address, notes, caseTypeIds, priorityId, incomeStatusId, monthlyIncome, incomeSources}` |
+| `GET /api/beneficiaries` | adds `incomeStatusId`, `hasOrphans`, `hasDisabledMember` (403 without Members.Health), `educationStatusId`; `sort=membersCount` |
+| `FamilyMemberInput` | `{fullNameAr, relation (Head\|Husband\|Wife\|Son\|Daughter\|Father\|Mother\|Brother\|Sister\|Grandson\|Granddaughter\|Other), relationOther, gender (Male\|Female, required on add), nationalId, dateOfBirth, phone, isOrphan, educationStatusId, educationDetail, workStatusId, occupation, healthStatusId, hasDisability, healthNotes, notes}` |
+| `FamilyMemberDto` | `{id, familyId, memberNumber, fullNameAr, relation, relationAr, relationOther, isHead, gender, nationalId, nationalIdValid, dateOfBirth, age, phone, isOrphan, educationStatus {id,nameAr}?, educationDetail, workStatus?, occupation, healthStatus?, hasDisability, healthNotes (the last three only with Members.Health), status, statusAr, statusDate, statusReason, notes}` |
+| New routes | `GET/POST /api/beneficiaries/{familyId}/members`, `PUT /{memberId}`, `POST /{memberId}/status {status, date, reason, reasonKind?}`; the 4 admin lookups + 4 pickers |
+| New errors | `FamilyMember.NotFound` 404, `.NationalIdTaken` 409 (args + `existingMember`), `.HeadMustBeReplaced` 409, `.RelationHeadNotAllowed` 400, `.NationalIdRepeated` 400, `.EducationStatusNotFound`/`.WorkStatusNotFound`/`.HealthStatusNotFound` 400, `.LookupInactive` 409, `Family.NoActiveHead` 409, `Family.HealthFilterForbidden` 403, `Beneficiary.IncomeStatusNotFound` 400, `IncomeStatus.Inactive` 409, `EducationStatus/WorkStatus/HealthStatus/IncomeStatus.NotFound` 404. ✗ `Beneficiary.NationalIdTaken` removed |
+| Catalog | **203**. New `Inventory.Beneficiaries.Members.Health`, `Inventory.Beneficiaries.Restructure` → the web's `permissions.ts` |
+| Global search | the group `beneficiaries` label is «الأسر»; a member match shows «BEN_x · {member} (BEN_FAM_…)» in `detailAr` |
+
+**Web e2e creators to update in FAM-W1** (FAM-A0 §1b): `bsw1.mjs:56`, `bsw3.mjs:88`, `bsw4.mjs:51`, `uia-seed.mjs:21`,
+`cr1.mjs:151` and the `bsw2` UI form. Every one must send a real `head`.
+
+### Proofs (cloud dev, `node scripts/kproof/proofs/run.mjs fam rv3 bs fin5`)
+```
+| fam | 10 | 10 | 0 |   | rv3 | 9 | 9 | 0 |   | bs | 46 | 45 | 1 |   | fin5 | 12 | 12 | 0 |
+```
+bs A6.1 is the A1-recorded kitchen-data dependency: an empty order id until the kitchen runners have run.
+
+Quoted from `fam`:
+- **A1.1:**
+  `families | members | without one active head | old columns | old indexes | lookups | seq ok = 105 | 105 | 0 | 0 | 0 | 11/8/5/5 | t`
+- **A1.2:** 0 duplicate national IDs; 0 non-normalised; `CREATE UNIQUE INDEX "UX_FamilyMembers_NationalId" … WHERE
+  ("NationalId" IS NOT NULL)`, with no status in the filter.
+- **A2.1:** catalog 203, the two permissions, the marker «… 2 grant(s)»; `Admin | 203 ; InventoryManager | 76`.
+- **A2.2:** `BEN_0108` with head `BEN_FAM_000108 رب الأسرة*` (sent as `Son` — forced to Head), plus `BEN_FAM_000110 ابن`,
+  `000111 ابنة`, `000109 زوجة`. Members 4 of 5 declared; `incomeStatus` «بلا دخل»; `monthlyIncome` 1500.5;
+  `hasOrphans`; `hasDisabledMember`. The family has no `nationalId` / `dateOfBirth` / `householdSize` key.
+- **A2.3 (plan §9)**, adding the son's ID to family B:
+  ```
+  409 FamilyMember.NationalIdTaken «هذا الرقم القومي مسجَّل بالفعل لـ «KPROOF-FAM ابن MVKSO671» (ابن) في أسرة BEN_0108 — رب الأسرة: KPROOF-FAM أب MVKSO671. لنقله إلى هذه الأسرة استخدم «نقل أفراد».»
+  args ["BEN_FAM_000110","KPROOF-FAM ابن MVKSO671","ابن","BEN_0108","KPROOF-FAM أسرة أ MVKSO671","KPROOF-FAM أب MVKSO671"]
+  ```
+  The same 409 comes back for the ID with spaces and a dash, for the ID in Arabic-Indic digits, with family A
+  **inactive**, and on a family create.
+- **A2.4:**
+  - a second head → 400 `RelationHeadNotAllowed`;
+  - no gender → 400;
+  - head Deceased → 409 `HeadMustBeReplaced`;
+  - the wife Left → 204, event `7 4 سفر للعمل بالخارج Left`, `membersCount` 3, then back to Active;
+  - a malformed ID → 201 with `nationalIdValid=false`.
+- **A2.5 (plan §9 health):** a fresh Storekeeper with an `Update` override (no Health):
+  - its member keys have no `healthStatus` / `hasDisability` / `healthNotes`, and the family has no
+    `hasDisabledMember`;
+  - `?hasDisabledMember=true` → 403;
+  - its PUT sending `healthStatusId:null, hasDisability:false, healthNotes:'تغيير'` left the row at
+    `…030003 true KPROOF`, with the education detail updated;
+  - Admin sees all three fields.
+- **A2.6:** a search by the son's name, by `BEN_FAM_000110`, and by `٠٣١٥٠٢٤١` (part of the ID, in Arabic digits) each
+  return family A with `matchedMember` = the son. A search on the family's own name has no `matchedMember`. Global
+  search returns `{"key":"beneficiaries","labelAr":"الأسر",…"detailAr":"BEN_0108 · KPROOF-FAM ابن MVKSO671 (BEN_FAM_000110)"}`.
+- **A2.7:** every filter is right; `sort=membersCount` → `BEN_0108:4, BEN_0109:2, BEN_0001:1`; `sort=bogus` → 400.
+- **A2.8:** each lookup was created, deactivated and listed in its picker; Storekeeper POST → 403. Deleting an inactive
+  family with 2 members → 204: 0 members left, and the `deleteSnapshot.members` holds both, the head «رب الأسرة».
+
+**Dev write reverted:** the first A2.5 version granted the shared kproof storekeeper an `Inventory.Beneficiaries.Update`
+override. It was removed through `DELETE /api/employees/{id}/permissions/Inventory.Beneficiaries.Update` (override rows
+1 → 0), and the proof now uses a fresh user.
+
+**Gates:**
+- build `-warnaserror` 0/0;
+- `format-check.sh` exit 0;
+- `check-resx`: 0 missing;
+- `check-ledgers`: OK, 6;
+- no pending model changes.
+
+**Assertions changed:**
+- `lib.mjs` `EXPECTED_CATALOG` 201 → 203; `EXPECTED_ROLE_CLAIMS` Admin 201 → 203, InventoryManager 74 → 76;
+- `cloud-verify.sh` (catalog and the role table);
+- `cloud-fresh-check.sh` (201 → 203);
+- `deploy/checks.sh` (`EXPECT_CATALOG` 203);
+- `bs.mjs` A1.3, whose "4 base Beneficiaries permissions" filter now also excludes Restructure and Members.*;
+- the creators in `lib.mjs:219`, `fin5.mjs:73`, `rv3.mjs:171-172` and `bs.mjs:174, 237-246`, which now send
+  `head: familyHead(…)` (the rv3 blank IDs moved onto the head);
+- `rvlib.mjs` gains the `famhealth` label;
+- new runner `fam`, registered in `run.mjs`.

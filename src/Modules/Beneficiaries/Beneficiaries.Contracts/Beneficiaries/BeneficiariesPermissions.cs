@@ -19,6 +19,18 @@ public static class BeneficiariesPermissions
         /// <summary>BS-A4: delete an inactive, unlinked beneficiary. Dangerous; Admin only (InventoryRoleSeeder's
         /// <c>Seed.BeneficiaryDeleteV1</c> keeps it off InventoryManager).</summary>
         public const string Delete = "Inventory.Beneficiaries.Delete";
+
+        /// <summary>FAM-A2 (plan §6): change the head, move or split members, merge families. Seeded to every role
+        /// holding <see cref="Update"/> (InventoryRoleSeeder's <c>Seed.FamiliesV1</c>).</summary>
+        public const string Restructure = "Inventory.Beneficiaries.Restructure";
+    }
+
+    /// <summary>FAM-A2 (plan §6): a family member's health data is sensitive - <c>HealthStatusId</c>,
+    /// <c>HasDisability</c> and <c>HealthNotes</c> are read and written only with this; without it they are absent from
+    /// every response and ignored on write. Seeded like <see cref="Beneficiaries.Restructure"/>.</summary>
+    public static class Members
+    {
+        public const string Health = "Inventory.Beneficiaries.Members.Health";
     }
 
     /// <summary>BS-A3: a beneficiary's documents and photos (decision 4: the <c>Inventory.</c> prefix, like the rest).</summary>

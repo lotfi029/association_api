@@ -216,7 +216,7 @@ export async function fixture() {
   await waitFor(() => sql1(`select 1 from inv."Warehouses" where "Id"='${store}' and "IsActive"`), 'store active');
   const social = (await api('POST', '/api/social-statuses', admin, { nameAr: `KPROOF-حالة ${tag}` })).id;
   const caseType = (await api('POST', '/api/case-types', admin, { nameAr: `KPROOF-نوع ${tag}` })).id;
-  const beneficiary = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-مستفيد ${tag}`, socialStatusId: social, caseTypeIds: [caseType] })).id;
+  const beneficiary = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-مستفيد ${tag}`, socialStatusId: social, caseTypeIds: [caseType], head: familyHead(`KPROOF-مستفيد ${tag}`) })).id;
   log(`fixture ${tag}: kitchen ${kitchen}, store ${store}, main ${main}, season ${season} (mode ${MODE})`);
 
   const f = { tag, tokens, users: { km, cook, sk, hr, im }, ids: { main, kitchen, store, vendor, donor, season, beneficiary, unit, category, goods } };
@@ -307,9 +307,13 @@ function helpers(f) {
 // BS-A1 (R3): the permission catalog and the role claim counts, in one place - each BS session that changes them edits
 // these lines only. master 204 → BS-A1 198 (−5 Inventory.Needs.*, −1 Inventory.Distributions.OverrideEntitlement). BS-A3 200 (+2 Inventory.Beneficiaries.Attachments.View/.Manage).
 // BS-A4 201 (+1 Inventory.Beneficiaries.Delete, Admin only).
-export const EXPECTED_CATALOG = 201;
+// FAM-A2 203 (+2 Inventory.Beneficiaries.Members.Health and .Restructure, to every role holding Beneficiaries.Update).
+/** FAM-A2: a family is created WITH its head (plan §4.1) - every proof that creates a beneficiary sends one. */
+export const familyHead = (fullNameAr, extra = {}) => ({ fullNameAr, relation: 'Head', gender: 'Male', ...extra });
+
+export const EXPECTED_CATALOG = 203;
 export const EXPECTED_ROLE_CLAIMS = {
-  Admin: 201, KitchenManager: 48, InventoryManager: 74, Cook: 26, Storekeeper: 39, HR: 27, Manager: 7, Employee: 3,
+  Admin: 203, KitchenManager: 48, InventoryManager: 76, Cook: 26, Storekeeper: 39, HR: 27, Manager: 7, Employee: 3,
   FinanceManager: 41, Accountant: 25, LoansOfficer: 3,
 };
 

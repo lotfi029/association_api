@@ -16,16 +16,16 @@ internal sealed class UpdateBeneficiaryValidator : AbstractValidator<UpdateBenef
     {
         RuleFor(c => c.Id).NotEmpty();
         RuleFor(c => c.FullNameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NationalId).MaximumLength(30);
         RuleFor(c => c.Phone).MaximumLength(30);
         RuleFor(c => c.SocialStatusId).NotEmpty();
         BeneficiaryClassification.CaseTypeRules(this, c => c.CaseTypeIds);
         RuleFor(c => c.Address).MaximumLength(300);
         RuleFor(c => c.Notes).MaximumLength(500);
+        FamilyIncome.Rules(this, c => c.MonthlyIncome, c => c.IncomeSources);
     }
 }
 
-internal sealed class UpdateBeneficiaryHandler(BeneficiariesDbContext db, TimeProvider timeProvider) : ICommandHandler<UpdateBeneficiaryCommand>
+internal sealed class UpdateBeneficiaryHandler(BeneficiariesDbContext db) : ICommandHandler<UpdateBeneficiaryCommand>
 {
     public async Task<Result> HandleAsync(UpdateBeneficiaryCommand command, CancellationToken ct = default)
     {
@@ -47,21 +47,16 @@ internal sealed class UpdateBeneficiaryHandler(BeneficiariesDbContext db, TimePr
             return classification;
         }
 
-        // FAM-A1: the identity is the active head member's (the A2 contract moves it to the member endpoints).
-        FamilyMember? head = await db.FamilyMembers.FirstOrDefaultAsync(m => m.FamilyId == beneficiary.Id && m.IsHead && m.Status == MemberStatus.Active, ct);
-        string? nationalId = EgyptianNationalId.Normalize(command.NationalId);
-        if (nationalId is not null && await db.FamilyMembers.AnyAsync(m => m.NationalId == nationalId && (head == null || m.Id != head.Id), ct))
+        Result income = await FamilyIncome.CheckAsync(db, command.IncomeStatusId, beneficiary.IncomeStatusId, ct);
+        if (income.IsFailure)
         {
-            return Result.Failure(BeneficiaryErrors.NationalIdTaken);
+            return income;
         }
 
-        DateOnly today = OrganizationCalendar.Today(timeProvider);
+        // FAM-A2 (plan §4.1): the family-level fields only; the members (identity included) have their own endpoints.
         beneficiary.Update(
-            command.FullNameAr, command.Phone, command.SocialStatusId, command.PriorityId, command.HouseholdSize, command.Address,
-            command.Notes, beneficiary.IncomeStatusId, beneficiary.MonthlyIncome, beneficiary.IncomeSources);
-        head?.UpdateDetails(
-            head.FullNameAr, head.Relation, head.RelationOther, head.Gender, nationalId, command.DateOfBirth, head.Phone, head.IsOrphan,
-            head.EducationStatusId, head.EducationDetail, head.WorkStatusId, head.Occupation, head.Notes, today);
+            command.FullNameAr, command.Phone, command.SocialStatusId, command.PriorityId, command.DeclaredHouseholdSize, command.Address,
+            command.Notes, command.IncomeStatusId, command.MonthlyIncome, command.IncomeSources);
         await BeneficiaryClassification.SetCaseTypesAsync(db, beneficiary.Id, command.CaseTypeIds, ct);
 
         await db.SaveChangesAsync(ct);

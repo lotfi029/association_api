@@ -42,6 +42,7 @@ const EMPLOYEE_NAME_AR = {
   'rv6-nopass': 'بلا كلمة مرور',
   'ld1-custom': 'دور مخصص',
   kxf2op: 'مشغّل المطابخ',
+  famhealth: 'بلا صلاحية صحية',
 };
 
 /** A fresh employee; `departmentId` defaults to any active department. Returns { id, userName, email }. */

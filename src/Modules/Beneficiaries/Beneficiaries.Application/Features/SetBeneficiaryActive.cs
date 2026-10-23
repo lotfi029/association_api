@@ -16,7 +16,7 @@ internal sealed class SetBeneficiaryActiveValidator : AbstractValidator<SetBenef
 
 /// <summary>Inventory.Beneficiaries.ChangeStatus. FAM-A1 (FAM-A0 R8): the INV-FIX-4/M9 national-id check on reactivation and
 /// its 23505 mapping are gone - national ids live on the family members, unique across every status, so reactivating a
-/// family can no longer clash on one.</summary>
+/// family can no longer clash on one. FAM-A2: reactivating needs an active head (409 <c>Family.NoActiveHead</c>).</summary>
 internal sealed class SetBeneficiaryActiveHandler(BeneficiariesDbContext db) : ICommandHandler<SetBeneficiaryActiveCommand>
 {
     public async Task<Result> HandleAsync(SetBeneficiaryActiveCommand command, CancellationToken ct = default)
@@ -29,6 +29,12 @@ internal sealed class SetBeneficiaryActiveHandler(BeneficiariesDbContext db) : I
 
         if (command.IsActive)
         {
+            // FAM-A2 (plan §3 rule 2): a family can't become active without an active head.
+            if (!await db.FamilyMembers.AnyAsync(m => m.FamilyId == beneficiary.Id && m.IsHead && m.Status == MemberStatus.Active, ct))
+            {
+                return Result.Failure(FamilyErrors.NoActiveHead);
+            }
+
             beneficiary.Activate();
         }
         else

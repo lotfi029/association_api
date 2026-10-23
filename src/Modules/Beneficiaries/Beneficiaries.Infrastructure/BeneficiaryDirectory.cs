@@ -27,12 +27,10 @@ internal sealed class BeneficiaryDirectory(BeneficiariesDbContext db) : IBenefic
             beneficiaries = beneficiaries.Where(b => b.IsActive);
         }
 
-        string? pattern = LikePattern.Contains(search);
-        if (pattern is not null)
+        // FAM-A2: the family search (its own name/number, or any member's name, number or national id).
+        if (FamilySearch.For(search) is FamilySearch.Pattern pattern)
         {
-            beneficiaries = beneficiaries.Where(b =>
-                EF.Functions.ILike(b.BeneficiaryNumber, pattern, LikePattern.EscapeChar)
-                || EF.Functions.ILike(b.FullNameAr, pattern, LikePattern.EscapeChar));
+            beneficiaries = FamilySearch.Apply(db, beneficiaries, pattern);
         }
 
         return await WithCaseTypesAsync(await beneficiaries
@@ -41,6 +39,16 @@ internal sealed class BeneficiaryDirectory(BeneficiariesDbContext db) : IBenefic
             .Select(b => new Row(b.Id, b.BeneficiaryNumber, b.FullNameAr, b.IsActive))
             .ToListAsync(ct), ct);
     }
+
+    /// <summary>FAM-A2: any status, never filtered; no health data leaves.</summary>
+    public async Task<IReadOnlyList<FamilyMemberRef>> GetMembersAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default) =>
+        [.. (await db.FamilyMembers.AsNoTracking()
+                .Where(m => ids.Contains(m.Id))
+                .Select(m => new { m.Id, m.MemberNumber, m.FullNameAr, m.FamilyId, m.Relation, m.RelationOther, m.Status, m.IsOrphan })
+                .ToListAsync(ct))
+            .Select(m => new FamilyMemberRef(
+                m.Id, m.MemberNumber, m.FullNameAr, m.FamilyId, Domain.FamilyLabels.RelationAr(m.Relation, m.RelationOther),
+                m.Status == Domain.MemberStatus.Active, m.IsOrphan))];
 
     private sealed record Row(Guid Id, string Number, string FullNameAr, bool IsActive);
 

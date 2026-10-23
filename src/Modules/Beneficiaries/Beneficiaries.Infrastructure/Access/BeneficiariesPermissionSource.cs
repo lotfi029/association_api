@@ -13,12 +13,13 @@ namespace Beneficiaries.Infrastructure.Access;
 /// </summary>
 internal sealed class BeneficiariesPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 7;
+    public int ExpectedCount => 9;
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
         .. DeclareBeneficiaries(),
         .. DeclareAttachments(),
+        .. DeclareFamilies(),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareBeneficiaries() =>
@@ -35,6 +36,13 @@ internal sealed class BeneficiariesPermissionSource : IPermissionSource
     [
         Def(BeneficiariesPermissions.Attachments.View, "BeneficiaryAttachments", "View", "عرض مرفقات المستفيد", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
         Def(BeneficiariesPermissions.Attachments.Manage, "BeneficiaryAttachments", "Manage", "إدارة مرفقات المستفيد", impliedBy: BeneficiariesPermissions.Attachments.View),
+    ];
+
+    // FAM-A2: granted by InventoryRoleSeeder's Seed.FamiliesV1 to every role holding Beneficiaries.Update.
+    private static IReadOnlyList<PermissionDefinition> DeclareFamilies() =>
+    [
+        Def(BeneficiariesPermissions.Beneficiaries.Restructure, "Beneficiaries", "Restructure", "إعادة هيكلة الأسر (تغيير رب الأسرة، النقل، الدمج)", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
+        Def(BeneficiariesPermissions.Members.Health, "FamilyMembers", "Health", "عرض وتعديل البيانات الصحية لأفراد الأسرة", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
     ];
 
     private static PermissionDefinition Def(

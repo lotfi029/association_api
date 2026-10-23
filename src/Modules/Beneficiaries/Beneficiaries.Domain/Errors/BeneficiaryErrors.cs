@@ -6,9 +6,6 @@ internal static class BeneficiaryErrors
 {
     public static readonly Error NotFound = Error.NotFound("Beneficiary.NotFound", "Beneficiary was not found.");
 
-    public static readonly Error NationalIdTaken =
-        Error.Conflict("Beneficiary.NationalIdTaken", "This national ID is already in use by another active beneficiary.");
-
     public static readonly Error SocialStatusNotFound = Error.BadRequest("Beneficiary.SocialStatusNotFound", "Social status was not found.");
 
     public static readonly Error CaseTypeNotFound = Error.BadRequest("Beneficiary.CaseTypeNotFound", "Case type was not found.");

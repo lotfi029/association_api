@@ -1,0 +1,56 @@
+using SharedKernel;
+
+namespace Beneficiaries.Domain.Errors;
+
+/// <summary>FAM-A2: the family-member codes. Every code has an entry in both resx files; the parameterized one is a
+/// <c>{n}</c> template plus <see cref="Error.Args"/> (the RV6 rule).</summary>
+internal static class FamilyMemberErrors
+{
+    public static readonly Error NotFound = Error.NotFound("FamilyMember.NotFound", "Family member was not found.");
+
+    /// <summary>Plan §3.1 (O3): the national id belongs to someone already registered - in any family, whatever their
+    /// status. Args (in order) are memberNumber, memberName, relationAr, familyNumber, familyName, headName; the same
+    /// values travel as the <c>existingMember</c> extension so a client never parses the sentence.</summary>
+    public static Error NationalIdTaken(
+        string memberNumber, string memberName, string relationAr, string familyNumber, string familyName, string headName) =>
+        Error.Conflict(
+            "FamilyMember.NationalIdTaken",
+            "This national ID is already registered to «{1}» ({2}) in family {3} - head of the family: {5}. To move them to this family, use «Move members».") with
+        {
+            Args = [memberNumber, memberName, relationAr, familyNumber, familyName, headName],
+            Extensions = new Dictionary<string, object?>
+            {
+                ["existingMember"] = new { memberNumber, memberName, relationAr, familyNumber, familyName, headName },
+            },
+        };
+
+    public static readonly Error HeadMustBeReplaced = Error.Conflict(
+        "FamilyMember.HeadMustBeReplaced", "The head of the family cannot leave or be recorded as deceased until another member is made head.");
+
+    public static readonly Error EducationStatusNotFound = Error.BadRequest("FamilyMember.EducationStatusNotFound", "Education status was not found.");
+    public static readonly Error WorkStatusNotFound = Error.BadRequest("FamilyMember.WorkStatusNotFound", "Work status was not found.");
+    public static readonly Error HealthStatusNotFound = Error.BadRequest("FamilyMember.HealthStatusNotFound", "Health status was not found.");
+
+    /// <summary>The head is made (and replaced) only by the head change (plan §4.3, A4) - never by adding or editing a member.</summary>
+    public static readonly Error RelationHeadNotAllowed = Error.BadRequest(
+        "FamilyMember.RelationHeadNotAllowed", "A member cannot be given the relation «head» here; use «Change the head».");
+
+    /// <summary>The same national id twice in one create request.</summary>
+    public static readonly Error NationalIdRepeated = Error.BadRequest(
+        "FamilyMember.NationalIdRepeated", "The same national ID is given to more than one member in this request.");
+
+    /// <summary>A lookup newly given to a member must be active (one it already has may stay) - the BS-A2 rule.</summary>
+    public static readonly Error LookupInactive = Error.Conflict("FamilyMember.LookupInactive", "This education, work or health status is inactive.");
+}
+
+/// <summary>FAM-A2: the family-level codes.</summary>
+internal static class FamilyErrors
+{
+    public static readonly Error NoActiveHead = Error.Conflict("Family.NoActiveHead", "The family has no active head; it cannot be activated.");
+    public static readonly Error IncomeStatusNotFound = Error.BadRequest("Beneficiary.IncomeStatusNotFound", "Income status was not found.");
+    public static readonly Error IncomeStatusInactive = Error.Conflict("IncomeStatus.Inactive", "This income status is inactive.");
+
+    /// <summary>Plan §6: disability is health data - filtering by it needs the health permission too.</summary>
+    public static readonly Error HealthFilterForbidden = Error.Forbidden(
+        "Family.HealthFilterForbidden", "Filtering by disability needs the members' health permission.");
+}

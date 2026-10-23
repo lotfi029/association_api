@@ -2,7 +2,7 @@
 // exploit or bug refused with its status and code, and the legitimate path still working. Fresh KPROOF products and
 // warehouses per run; drafts left by a case are discarded (status Cancelled - BR-007).
 
-import { api, eq, log, ok, sql1, suite, today, userToken } from './lib.mjs';
+import { api, eq, familyHead, log, ok, sql1, suite, today, userToken } from './lib.mjs';
 import { expectError, grantPermission } from './finlib.mjs';
 import { attempt, newUser, refreshTokens } from './rvlib.mjs';
 
@@ -168,8 +168,8 @@ export default async function rv3(f) {
     await expectError('POST', '/api/inventory/transfers', admin, { sourceWarehouseId: main, destinationWarehouseId: main, notes: null }, 400, 'Transfer.SameWarehouse');
     const social = sql1(`select "SocialStatusId" from ben."Beneficiaries" where "Id"='${beneficiary}'`);
     const caseType = sql1(`select "CaseTypeId" from ben."BeneficiaryCaseTypes" where "BeneficiaryId"='${beneficiary}' order by "CaseTypeId" limit 1`); // BS-A2: the join table
-    const b1 = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-RV3 بلا رقم ${f.tag}-1`, nationalId: '  ', socialStatusId: social, caseTypeIds: [caseType] })).id;
-    const b2 = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-RV3 بلا رقم ${f.tag}-2`, nationalId: ' ', socialStatusId: social, caseTypeIds: [caseType] })).id;
+    const b1 = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-RV3 بلا رقم ${f.tag}-1`, head: familyHead(`KPROOF-RV3 بلا رقم ${f.tag}-1`, { nationalId: '  ' }), socialStatusId: social, caseTypeIds: [caseType] })).id;
+    const b2 = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-RV3 بلا رقم ${f.tag}-2`, head: familyHead(`KPROOF-RV3 بلا رقم ${f.tag}-2`, { nationalId: ' ' }), socialStatusId: social, caseTypeIds: [caseType] })).id;
     // FAM-A1: the national id is the head member's now (ben."Beneficiaries"."NationalId" was dropped by FamiliesV1).
     eq(sql1(`select count(*) from ben."FamilyMembers" where "FamilyId" in ('${b1}','${b2}') and "IsHead" and "NationalId" is null`), 2, 'blank ids stored as null');
     const all = (await api('GET', '/api/beneficiaries', admin)).length;
