@@ -23,7 +23,7 @@ declare -A EXPECTED_CLAIMS=(
 )
 EXPECTED_KIT_TABLES=33
 EXPECTED_INV_TABLES=28
-EXPECTED_FIN_TABLES=30
+EXPECTED_FIN_TABLES=31
 
 for pass in 1 2; do
   log "=== pass $pass: cloud-setup.sh"

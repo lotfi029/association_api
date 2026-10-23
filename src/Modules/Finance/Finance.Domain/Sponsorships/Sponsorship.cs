@@ -195,6 +195,27 @@ internal sealed class Sponsorship : Entity, IAuditable
         CompletedAtUtc = null;
     }
 
+    /// <summary>FAM-A4 (plan §4.4/§4.5): the sponsored family changed - a member moved to another family, or the family was
+    /// merged. Draft, Active and Suspended only; a Completed or Cancelled sponsorship stays on the family it was paid to
+    /// (history). The member, if any, is unchanged - it is the same person in another family.</summary>
+    public static bool CanRetarget(SponsorshipStatus status) =>
+        status is SponsorshipStatus.Draft or SponsorshipStatus.Active or SponsorshipStatus.Suspended;
+
+    public void Retarget(Guid beneficiaryId)
+    {
+        if (!CanRetarget(Status))
+        {
+            throw new InvalidOperationException($"A {Status} sponsorship is not retargeted.");
+        }
+
+        if (beneficiaryId == Guid.Empty)
+        {
+            throw new ArgumentException("A beneficiary is required.", nameof(beneficiaryId));
+        }
+
+        BeneficiaryId = beneficiaryId;
+    }
+
     private void Expect(SponsorshipStatus status)
     {
         if (Status != status)

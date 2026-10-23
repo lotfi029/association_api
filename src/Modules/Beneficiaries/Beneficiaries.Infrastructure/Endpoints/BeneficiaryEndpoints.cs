@@ -25,12 +25,13 @@ internal sealed class BeneficiaryEndpoints : IEndpoint
             IQueryHandler<GetBeneficiariesQuery, IReadOnlyList<BeneficiarySummary>> handler, HttpContext http, CancellationToken ct,
             bool includeInactive = false, string? searchText = null, int? page = null, int? pageSize = null,
             Guid? caseTypeId = null, Guid? priorityId = null, string? sort = null,
-            Guid? incomeStatusId = null, bool? hasOrphans = null, bool? hasDisabledMember = null, Guid? educationStatusId = null) =>
+            Guid? incomeStatusId = null, bool? hasOrphans = null, bool? hasDisabledMember = null, Guid? educationStatusId = null,
+            Guid? mergedIntoId = null) =>
         {
             Result<IReadOnlyList<BeneficiarySummary>> result = await handler.HandleAsync(
                 new GetBeneficiariesQuery(
                     includeInactive, searchText, page, pageSize, caseTypeId, priorityId, sort,
-                    incomeStatusId, hasOrphans, hasDisabledMember, educationStatusId), ct);
+                    incomeStatusId, hasOrphans, hasDisabledMember, educationStatusId, mergedIntoId), ct);
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
 

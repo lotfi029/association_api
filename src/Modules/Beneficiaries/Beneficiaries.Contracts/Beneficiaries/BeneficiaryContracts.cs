@@ -44,12 +44,13 @@ public sealed record MatchedMemberRef(Guid Id, string Number, string FullNameAr)
 /// <see cref="EducationStatusId"/> (any active member). <see cref="Sort"/>: <c>priorityRank</c> (rank, no priority last,
 /// then the number) or <c>membersCount</c> (most active members first, then the number); the default is the number.
 /// <see cref="SearchText"/> matches the family name and number and ANY member's name, national id (normalised) or
-/// <c>BEN_FAM_</c> number.</summary>
+/// <c>BEN_FAM_</c> number. FAM-A4: <see cref="MergedIntoId"/> lists the families merged into that one («أسر مدمجة» - they
+/// are inactive, so pass <c>includeInactive</c>).</summary>
 public sealed record GetBeneficiariesQuery(
     bool IncludeInactive, string? SearchText, int? Page = null, int? PageSize = null,
     Guid? CaseTypeId = null, Guid? PriorityId = null, string? Sort = null,
-    Guid? IncomeStatusId = null, bool? HasOrphans = null, bool? HasDisabledMember = null, Guid? EducationStatusId = null)
-    : IQuery<IReadOnlyList<BeneficiarySummary>>;
+    Guid? IncomeStatusId = null, bool? HasOrphans = null, bool? HasDisabledMember = null, Guid? EducationStatusId = null,
+    Guid? MergedIntoId = null) : IQuery<IReadOnlyList<BeneficiarySummary>>;
 
 public sealed record GetBeneficiaryQuery(Guid Id) : IQuery<BeneficiarySummary>;
 

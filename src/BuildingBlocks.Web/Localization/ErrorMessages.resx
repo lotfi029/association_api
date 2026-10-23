@@ -1687,4 +1687,37 @@
   <data name="FamilyMember.InUse" xml:space="preserve">
     <value>الفرد مرتبط بسجلات أخرى ({0})؛ سجّل حالة له بدل الحذف.</value>
   </data>
+  <data name="Family.SameFamily" xml:space="preserve">
+    <value>الأسرة الهدف هي نفس الأسرة.</value>
+  </data>
+  <data name="Family.TargetInactive" xml:space="preserve">
+    <value>الأسرة الهدف غير نشطة.</value>
+  </data>
+  <data name="Family.AlreadyMerged" xml:space="preserve">
+    <value>هذه الأسرة دُمجت في أسرة أخرى.</value>
+  </data>
+  <data name="Family.MergedCannotActivate" xml:space="preserve">
+    <value>لا يمكن تنشيط أسرة دُمجت في أسرة أخرى.</value>
+  </data>
+  <data name="Family.MembersInvalid" xml:space="preserve">
+    <value>يجب أن يكون كل فرد فردًا نشطًا في هذه الأسرة، ومذكورًا مرة واحدة.</value>
+  </data>
+  <data name="Family.NewHeadInvalid" xml:space="preserve">
+    <value>رب الأسرة الجديد يجب أن يكون فردًا نشطًا في الأسرة وليس رب الأسرة الحالي.</value>
+  </data>
+  <data name="Family.RelationsIncomplete" xml:space="preserve">
+    <value>حدّد صلة قرابة واحدة لكل فرد متأثر، بالنسبة إلى رب الأسرة الجديد.</value>
+  </data>
+  <data name="Family.HeadMoveNeedsReplacement" xml:space="preserve">
+    <value>رب الأسرة ضمن الأفراد المنقولين؛ اختر رب أسرة جديدًا للأسرة الأصلية من الأفراد الباقين.</value>
+  </data>
+  <data name="Family.MemberHasOpenLoan" xml:space="preserve">
+    <value>لا يمكن نقل رب الأسرة: على الأسرة قرض مفتوح، والمقترض هو الأسرة.</value>
+  </data>
+  <data name="Family.MergeOpenLoan" xml:space="preserve">
+    <value>على الأسرة قرض مفتوح؛ لا يمكن دمجها.</value>
+  </data>
+  <data name="Family.MergePendingDocuments" xml:space="preserve">
+    <value>على الأسرة مستندات لم تكتمل ({0})؛ أكملها أو ألغها أولًا.</value>
+  </data>
 </root>

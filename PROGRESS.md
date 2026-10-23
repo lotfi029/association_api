@@ -16195,3 +16195,104 @@ earlier.
 `check-ledgers` OK 6; no pending model changes in either context.
 
 **Assertions changed:** none in existing runners. `fam` gains A3.1–A3.4.
+
+## FAM-A4 — restructure, events, Finance handler, blockers (cloud, claude/relaxed-gates-rnwsiy)
+
+**Inputs:** `docs/FAMILIES-PLAN.md` §4.3-4.6 and §6, with FAM-A0 review R3 (state guard), R4 (Inventory/Kitchen
+blockers), R6 (events declared by the consumer); owner decisions: sponsorship history in a new `fin.SponsorshipEvents`
+table, and an open loan = LoanStatus 1-4 (Draft → Active).
+
+### What changed
+- **Restructure** (`Beneficiaries.Application/Features/Restructure.cs`, routes in `FamilyRestructureEndpoints.cs`, all
+  `Inventory.Beneficiaries.Restructure` except `GET /events`, which is `View`):
+  - `POST /api/beneficiaries/{familyId}/head` `{newHeadMemberId, oldHeadStatus: StaysMember|Deceased|Left, reasonKind,
+    reasonText, relations[{memberId, relation, relationOther}], updateFamilyName (default true), statusDate?}` → 204. The
+    relations must name every other active member exactly once (400 `Family.RelationsIncomplete`); the new head must be
+    another active member (409 `Family.NewHeadInvalid` - so a lone member can never be replaced, and the status route still
+    gives `FamilyMember.HeadMustBeReplaced`). One `HeadChanged` event.
+  - `POST /members/move` `{memberIds, target: {existingFamilyId} | {newFamily: {…family fields…, headMemberId}},
+    relations, sourceNewHeadId?, sourceRelations?, reasonKind, reasonText}` → 200 `{targetFamilyId, targetFamilyNumber}`.
+    A split creates a new `BEN_` family; members keep their `BEN_FAM_` numbers. Moving the source's head needs
+    `sourceNewHeadId` (409 `Family.HeadMoveNeedsReplacement`) and no open loan (409 `Family.MemberHasOpenLoan`). Events:
+    `Split` or `MembersMovedOut` on the source (+ `HeadChanged` when its head moved), `MembersMovedIn` on the target.
+  - `POST /merge` `{intoFamilyId, relations, reasonKind, reasonText}` → 204. Every active member of the source moves (its
+    head becomes an ordinary member); the source becomes inactive with `MergedIntoId`; `MergedInto` / `MergedFrom`
+    events. Refused while a blocker exists (below), for the same family (400 `Family.SameFamily`), an inactive target
+    (409 `Family.TargetInactive`) or an already-merged one (409 `Family.AlreadyMerged`).
+  - `GET /restructure-blockers` → `[{code, moduleAr, kindAr, count}]`; `GET /events` → «سجل الأسرة», newest first,
+    `{id, kind, kindAr, reasonKind, reasonAr, reasonText, payload, actorId, actorNameAr, atUtc}`.
+  - Two saves per restructure (the old head steps down, then the new one takes over) - `UX_FamilyMembers_ActiveHead`
+    never sees two heads. Lock order in CLAUDE.md `## FAM`.
+- **A merged family** can't be reactivated (409 `Family.MergedCannotActivate`); the list takes `?mergedIntoId=`; delete
+  stays refused either side («دمج أسر», A1).
+- **Blockers** (`IFamilyRestructureBlockerProbe`, `Beneficiaries.Contracts`): Finance `openLoan`, `pendingPayee`;
+  Inventory `draftDistribution`, `draftReturn`; Kitchen `draftMealLine`. An open loan → 409 `Family.MergeOpenLoan`,
+  anything else → 409 `Family.MergePendingDocuments` (Args = the Arabic list), both with a `blockers[]` extension.
+- **Events** `FamilyMembersMoved` / `FamilyMerged` (`Finance.Contracts/Events/FamilyEvents.cs`, ids only), enqueued in the
+  restructure's transaction. `Beneficiaries.Application` references `Finance.Contracts` (R6 graph check: Finance.Contracts
+  references only SharedKernel/BuildingBlocks - no cycle).
+- **Finance:**
+  - `fin.SponsorshipEvents` (migration `FAMSponsorshipEvents`): insert-only (row + no-truncate trigger, REVOKE, and the
+    `99-grants.sql` line - `check-ledgers` OK 7), unique `(SponsorshipId, SourceEventId)`, CHECKs on Kind/Outcome; Down
+    refuses while it holds rows.
+  - `Sponsorship.Retarget` (Draft / Active / Suspended only).
+  - `FamilyMembersMovedHandler` / `FamilyMergedHandler` → one rule, `FamilySponsorshipRetarget.ApplyAsync`: candidates
+    `FOR UPDATE` in id order, Applied only when still on the event's source family (R3), else Skipped with a note; an
+    applied move lands on `IBeneficiaryDirectory.ResolveSurvivingFamilyAsync(to)` (new Contracts method - follows
+    `MergedIntoId`).
+  - `SponsorshipDetail.history[]` (appended, `SponsorshipHistoryItem {kind, kindAr, outcome, fromBeneficiaryId,
+    fromNameAr, toBeneficiaryId, toNameAr, memberId, note, atUtc}`).
+- **Errors:** 11 new `Family.*` codes, resx ar + en.
+
+### Decisions taken (the plan was silent)
+- **R3 went one step further than the review asked:** the guard alone leaves a move that is processed AFTER its target
+  was merged on the merged (inactive) family. The handler resolves the surviving family instead. Proved with a synthetic
+  out-of-order event (A4.8); the synthetic sponsorship was then cancelled through the API (BR-007).
+- A Cancelled or Completed sponsorship never moves (paid history stays where it was paid) - recorded as Skipped.
+- A split's new head is placed through the same two-save shape as a head change.
+
+### Proofs (cloud dev, the full suite)
+The whole suite in two passes (the first stopped at the 30-minute background limit inside `kx`):
+- pass 1, `run.mjs` (all): every runner `kw` … `ld1` complete - **336/336** outside `fin1`, plus `fin1` 6/7 (proof 3
+  counted 30 `fin` tables; `SponsorshipEvents` makes 31 - assertion updated, below);
+- pass 2, `run.mjs fin1 kx kxf6 bs fam`:
+```
+| fin1 | 7 | 7 | 0 |   | kx | 53 | 53 | 0 |   | kxf6 | 4 | 4 | 0 |   | bs | 46 | 46 | 0 |   | fam | 23 | 23 | 0 |   total 133/133
+```
+  `bs` A6.1 passes now that a kitchen production order exists (the FAM-A2/A3 note: environmental, confirmed).
+- **A4.1** head change on a death: old head `f | 2 (Husband) | 2 (Deceased)`, wife `t | 1 (Head) | 1`; the family took her
+  name; one `HeadChanged`, read back by the storekeeper (View) as «تغيير رب الأسرة … by مدير النظام»; a 1-letter reason
+  400; `Family.RelationsIncomplete` 400; the storekeeper's POST 403.
+- **A4.2** a lone head: status route 409 `FamilyMember.HeadMustBeReplaced`, head route 409 `Family.NewHeadInvalid`.
+- **A4.3** split → `BEN_0268`, the son `t | 1` with his number kept (`BEN_FAM_000348`); the outbox row processed; the
+  Active sponsorship moved (`1:1` Applied), the Cancelled one stayed (`1:2` Skipped «كفالة منتهية أو ملغاة — تبقى على
+  أسرتها»); detail `history[0]` `MemberMoved / Applied / … (BEN_0267) → … (BEN_0268)`.
+- **A4.4** head move without a replacement 409; same family 400; with one, the old head is a Brother (8) in the target and
+  the wife heads the source.
+- **A4.5** merge B → A: B `f | <A>`, B's head `f | 8` in A, B's son in A, A keeps one head; both sponsorships in A after
+  the outbox; the cancelled distribution still on B; `?mergedIntoId=` lists B; reactivation 409; delete 409 «… دمج أسر:
+  1»; a second merge 409 `Family.AlreadyMerged`.
+- **A4.6** blockers listed `draftDistribution/draftReturn/draftMealLine: 1` → 409 «على الأسرة مستندات لم تكتمل (توزيعات
+  مسودة: 1، مرتجعات مسودة: 1، وجبات في توزيع مسودة: 1)…»; cancelled → none. A Draft loan (status 1) → 409
+  `Family.MergeOpenLoan` and 409 `Family.MemberHasOpenLoan`; the loan cancelled → none.
+- **A4.7** the merge event replayed after `processed_utc` reset, then again with its inbox row deleted
+  (`FamilyMergedHandler, DELETE 1`): history unchanged, 2 rows for 2 sponsorships, still in A.
+- **A4.8** a late move from merged B: Skipped «الكفالة على أسرة أخرى بالفعل — لم تُنقل», stays in A; a move whose target is
+  merged B lands on A (`1:1` Applied).
+- **A4.9** an inactive unlinked family with a head-change event: a raw `DELETE` of its events is refused by the trigger;
+  the API delete → 204, `0/0` members/events left, snapshot `eventCount 1 | 2 members`.
+- **Fresh database** (`cloud-fresh-check.sh`): every migration applies clean («FamiliesV1 proof: 0 beneficiaries → 0
+  head members …»), catalog **203**.
+
+**Gates:** build `-warnaserror` 0/0; `format-check` exit 0; `check-resx` (Beneficiaries 49, Finance 162, Kitchen 111) 0
+missing; `check-ledgers` OK 7; `check-readiness-lock` 6 finance checks pass; no pending model changes.
+
+**Assertions changed:**
+- `fam` A1.1 now skips merged sources (a merged family has no active member by design);
+- `fin1` 3: 31 `fin` tables (was 30), and the same count in `scripts/cloud-verify.sh` (`EXPECTED_FIN_TABLES`) and
+  `deploy/checks.sh` (`EXPECT_FIN_TABLES`).
+
+### Hand-off to the web (FAM-W1 … W3)
+- New routes above; new `Family.*` codes (resx'd); `BeneficiarySummary.mergedInto {id, number}` is now filled; list
+  `?mergedIntoId=`; `SponsorshipDetail.history[]` appended; the restructure 409s carry `blockers[]`.
+- Show «سجل الأسرة» from `GET /events` (View), the blockers before offering «دمج», and the server's Arabic `detail`.

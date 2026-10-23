@@ -63,6 +63,33 @@ internal static class FamilyErrors
     public static readonly Error IncomeStatusNotFound = Error.BadRequest("Beneficiary.IncomeStatusNotFound", "Income status was not found.");
     public static readonly Error IncomeStatusInactive = Error.Conflict("IncomeStatus.Inactive", "This income status is inactive.");
 
+    // FAM-A4 (plan §4.3-4.5): restructuring.
+    public static readonly Error SameFamily = Error.BadRequest("Family.SameFamily", "The target family is the same family.");
+    public static readonly Error TargetInactive = Error.Conflict("Family.TargetInactive", "The target family is inactive.");
+    public static readonly Error AlreadyMerged = Error.Conflict("Family.AlreadyMerged", "This family was merged into another family.");
+    public static readonly Error MergedCannotActivate = Error.Conflict(
+        "Family.MergedCannotActivate", "A family merged into another family cannot be activated.");
+    public static readonly Error MembersInvalid = Error.BadRequest(
+        "Family.MembersInvalid", "Every member must be an active member of this family, listed once.");
+    public static readonly Error NewHeadInvalid = Error.Conflict(
+        "Family.NewHeadInvalid", "The new head must be an active member of the family who is not already its head.");
+    public static readonly Error RelationsIncomplete = Error.BadRequest(
+        "Family.RelationsIncomplete", "Give exactly one relation for every affected member, relative to the new head.");
+    public static readonly Error HeadMoveNeedsReplacement = Error.Conflict(
+        "Family.HeadMoveNeedsReplacement", "The head is among the moved members; choose the source family's new head from the members who stay.");
+    public static readonly Error MemberHasOpenLoan = Error.Conflict(
+        "Family.MemberHasOpenLoan", "The head cannot move: the family has an open loan, and the borrower is the family.");
+    public static readonly Error MergeOpenLoan = Error.Conflict(
+        "Family.MergeOpenLoan", "The family has an open loan; it cannot be merged.");
+
+    /// <summary>FAM-A0 R4: drafts that a merge would strand. Args[0] is the Arabic list; <c>blockers</c> carries every row.</summary>
+    public static Error MergePendingDocuments(string blockersAr, IReadOnlyList<object> blockers) =>
+        Error.Conflict("Family.MergePendingDocuments", "The family has pending documents ({0}); finish or cancel them first.") with
+        {
+            Args = [blockersAr],
+            Extensions = new Dictionary<string, object?> { ["blockers"] = blockers },
+        };
+
     /// <summary>Plan §6: disability is health data - filtering by it needs the health permission too.</summary>
     public static readonly Error HealthFilterForbidden = Error.Forbidden(
         "Family.HealthFilterForbidden", "Filtering by disability needs the members' health permission.");

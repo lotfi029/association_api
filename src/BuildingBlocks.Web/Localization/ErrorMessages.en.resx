@@ -1675,4 +1675,37 @@
   <data name="FamilyMember.InUse" xml:space="preserve">
     <value>The member is linked to other records ({0}); record a status instead.</value>
   </data>
+  <data name="Family.SameFamily" xml:space="preserve">
+    <value>The target family is the same family.</value>
+  </data>
+  <data name="Family.TargetInactive" xml:space="preserve">
+    <value>The target family is inactive.</value>
+  </data>
+  <data name="Family.AlreadyMerged" xml:space="preserve">
+    <value>This family was merged into another family.</value>
+  </data>
+  <data name="Family.MergedCannotActivate" xml:space="preserve">
+    <value>A family merged into another family cannot be activated.</value>
+  </data>
+  <data name="Family.MembersInvalid" xml:space="preserve">
+    <value>Every member must be an active member of this family, listed once.</value>
+  </data>
+  <data name="Family.NewHeadInvalid" xml:space="preserve">
+    <value>The new head must be an active member of the family who is not already its head.</value>
+  </data>
+  <data name="Family.RelationsIncomplete" xml:space="preserve">
+    <value>Give exactly one relation for every affected member, relative to the new head.</value>
+  </data>
+  <data name="Family.HeadMoveNeedsReplacement" xml:space="preserve">
+    <value>The head is among the moved members; choose the source family's new head from the members who stay.</value>
+  </data>
+  <data name="Family.MemberHasOpenLoan" xml:space="preserve">
+    <value>The head cannot move: the family has an open loan, and the borrower is the family.</value>
+  </data>
+  <data name="Family.MergeOpenLoan" xml:space="preserve">
+    <value>The family has an open loan; it cannot be merged.</value>
+  </data>
+  <data name="Family.MergePendingDocuments" xml:space="preserve">
+    <value>The family has pending documents ({0}); finish or cancel them first.</value>
+  </data>
 </root>

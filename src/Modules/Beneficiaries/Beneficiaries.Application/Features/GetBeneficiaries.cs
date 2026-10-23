@@ -157,6 +157,11 @@ internal sealed class GetBeneficiariesHandler(BeneficiariesDbContext db, ICurren
             beneficiaries = beneficiaries.Where(b => db.FamilyMembers.Any(m => m.FamilyId == b.Id && m.Status == MemberStatus.Active && m.EducationStatusId == educationStatusId));
         }
 
+        if (query.MergedIntoId is Guid mergedIntoId)
+        {
+            beneficiaries = beneficiaries.Where(b => b.MergedIntoId == mergedIntoId);
+        }
+
         IQueryable<BeneficiaryReadModel.Row> rows = BeneficiaryReadModel.Rows(db, beneficiaries, query.Sort);
 
         PagedList<BeneficiaryReadModel.Row> page = await rows.ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging

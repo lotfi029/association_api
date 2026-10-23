@@ -50,6 +50,25 @@ internal sealed class BeneficiaryDirectory(BeneficiariesDbContext db) : IBenefic
                 m.Id, m.MemberNumber, m.FullNameAr, m.FamilyId, Domain.FamilyLabels.RelationAr(m.Relation, m.RelationOther),
                 m.Status == Domain.MemberStatus.Active, m.IsOrphan))];
 
+    /// <summary>FAM-A4: follows <c>MergedIntoId</c> (a merge never targets a merged family, so a chain is short; the cap is a
+    /// guard against a corrupted cycle, never a real case).</summary>
+    public async Task<Guid> ResolveSurvivingFamilyAsync(Guid familyId, CancellationToken ct = default)
+    {
+        Guid current = familyId;
+        for (int hop = 0; hop < 16; hop++)
+        {
+            Guid? next = await db.Beneficiaries.AsNoTracking().Where(b => b.Id == current).Select(b => b.MergedIntoId).FirstOrDefaultAsync(ct);
+            if (next is not Guid into)
+            {
+                return current;
+            }
+
+            current = into;
+        }
+
+        return current;
+    }
+
     private sealed record Row(Guid Id, string Number, string FullNameAr, bool IsActive);
 
     /// <summary>One query for the rows' case-type ids (BS-A2), whatever the row count.</summary>

@@ -29,6 +29,12 @@ internal sealed class SetBeneficiaryActiveHandler(BeneficiariesDbContext db) : I
 
         if (command.IsActive)
         {
+            // FAM-A4 (plan §4.5): a merged family stays inactive - its members live in the family it was merged into.
+            if (beneficiary.MergedIntoId is not null)
+            {
+                return Result.Failure(FamilyErrors.MergedCannotActivate);
+            }
+
             // FAM-A2 (plan §3 rule 2): a family can't become active without an active head.
             if (!await db.FamilyMembers.AnyAsync(m => m.FamilyId == beneficiary.Id && m.IsHead && m.Status == MemberStatus.Active, ct))
             {

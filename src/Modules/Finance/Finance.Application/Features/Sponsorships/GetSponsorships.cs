@@ -114,6 +114,11 @@ internal sealed class GetSponsorshipHandler(
             .Where(a => a.SponsorshipId == s.Id && !a.IsReversed).ToListAsync(ct);
         string fundName = await db.Funds.AsNoTracking().Where(f => f.Id == s.FundId).Select(f => f.NameAr).FirstAsync(ct);
         string categoryName = await db.TransactionCategories.AsNoTracking().Where(c => c.Id == s.CategoryId).Select(c => c.NameAr).FirstAsync(ct);
+        List<SponsorshipEvent> events = await db.SponsorshipEvents.AsNoTracking()
+            .Where(e => e.SponsorshipId == s.Id).OrderBy(e => e.AtUtc).ThenBy(e => e.Id).ToListAsync(ct);
+        Guid[] familyIds = [.. events.SelectMany(e => new[] { e.FromBeneficiaryId, e.ToBeneficiaryId }).Distinct()];
+        Dictionary<Guid, string> familyNames = familyIds.Length == 0
+            ? [] : (await beneficiaries.GetAsync(familyIds, ct)).ToDictionary(b => b.Id, b => $"{b.FullNameAr} ({b.Number})");
 
         return Result.Success(new SponsorshipDetail(
             s.Id, s.Number, s.SponsorSupplierId, summary.SponsorNameAr, s.BeneficiaryId, summary.BeneficiaryNameAr,
@@ -127,7 +132,11 @@ internal sealed class GetSponsorshipHandler(
                 p.Id, p.Number, p.Date, p.Amount, p.Status.ToString(), p.ReversedByTransactionId,
                 live.Where(a => a.TransactionId == p.Id && !a.IsCredit).Sum(a => a.Amount),
                 live.Where(a => a.TransactionId == p.Id && a.IsCredit).Sum(a => a.Amount)))],
-            s.EndDate is null, summary.Member));
+            s.EndDate is null, summary.Member,
+            [.. events.Select(e => new SponsorshipHistoryItem(
+                e.Kind.ToString(), e.Kind == SponsorshipEventKind.MemberMoved ? "نقل فرد" : "دمج أسرة", e.Outcome.ToString(),
+                e.FromBeneficiaryId, familyNames.GetValueOrDefault(e.FromBeneficiaryId, "—"),
+                e.ToBeneficiaryId, familyNames.GetValueOrDefault(e.ToBeneficiaryId, "—"), e.MemberId, e.Note, e.AtUtc))]));
     }
 }
 

@@ -4446,3 +4446,58 @@ One commit per session (BS-A0…A7, A1b). Full proofs in PROGRESS `## BS-A0` …
   `EXPECTED_CATALOG`/`EXPECTED_ROLE_CLAIMS`, `cloud-verify.sh`, `cloud-fresh-check.sh`).
 - **`bs_snap` is dev only:** the copy of the three `ben` tables taken before the first BS migration. It is never in a
   migration and never on fresh or production; drop it on dev after the PR merges (`DROP SCHEMA bs_snap CASCADE`).
+
+## FAM (beneficiaries become families, FAM-A0 … FAM-A4)
+
+Run on `claude/relaxed-gates-rnwsiy` (cloud) from `docs/FAMILIES-PLAN.md` (option C) with the revisions
+`docs/FAM-A0-PLAN-REVIEW.md` (R1-R8) and `docs/FAM-A0-PLAN-REVIEW-2.md` (M1-M6). One commit per session, each pushed to
+the session branch only (M1). Full proofs in PROGRESS `## FAM-A0` … `## FAM-A4`; runner `fam`.
+
+- **A family is the same row and Id as the old beneficiary** (`ben.Beneficiaries`): Inventory, Kitchen, loans and payee
+  links are unchanged. Its people are `ben.FamilyMembers` (`BEN_FAM_` + 6 digits, `ben.ben_fam_number_seq`): exactly one
+  active head (`UX_FamilyMembers_ActiveHead`), statuses Active / Deceased / Left (a member is never deleted for leaving).
+  The beneficiary's own `NationalId` / `DateOfBirth` columns are gone - they are the head's (`FamiliesV1`).
+- **One national-id rule:** `EgyptianNationalId.Normalize` (trim, Arabic-Indic and Persian digits → 0-9, strip the rest,
+  empty → null) on every write; unique across ALL members of all families, whatever their status
+  (`UX_FamilyMembers_NationalId`). A clash is 409 `FamilyMember.NationalIdTaken` naming the other member, relation,
+  family and head; a malformed value is still only a warning. The `FamiliesV1` SQL applies the identical rule and kept
+  the duplicate rule's losers' raw values in the member notes (no character lost).
+- **Health fields need `Inventory.Beneficiaries.Members.Health`:** null and omitted on read, kept on write, the
+  `hasDisabledMember` filter 403 without it.
+- **Restructure (`Inventory.Beneficiaries.Restructure`, `Features/Restructure.cs`): head change, move/split, merge.** One
+  transaction, a reason (kind + 3..500), every affected member's relation re-set relative to the new head, a
+  `ben.FamilyEvents` row on every family involved. A family's old head steps down in a first save and the new one takes
+  over in a second - one save would make the database see two active heads.
+- **Lock order (restructure):** the families' rows `FOR UPDATE` in id order → the EXCLUSIVE `BeneficiaryLinkLock` of a
+  family that becomes inactive (a merge's source) → the EXCLUSIVE `FamilyMemberLinkLock` (tag `0x464D`) of every moved
+  member. Every sponsorship member check takes that member key SHARED (`FamilyMemberLinkGuard`). National-id writes take
+  `NationalIdLock` (tag `0x464E`).
+- **A merge never deletes the source:** inactive, `MergedIntoId` set, its history stays on it; it can't be reactivated
+  (409 `Family.MergedCannotActivate`), restructured again (`Family.AlreadyMerged`) or deleted (`Beneficiary.InUse` «دمج
+  أسر», either side). **Blockers** (`IFamilyRestructureBlockerProbe`, one per module, scoped): Finance `openLoan` (loan
+  status Draft through Active, by the borrower's `BeneficiaryId`) → 409 `Family.MergeOpenLoan` (and a head can't move
+  out: `Family.MemberHasOpenLoan`) and `pendingPayee` (Draft / PendingApproval expenses); Inventory `draftDistribution`,
+  `draftReturn`; Kitchen `draftMealLine` → 409 `Family.MergePendingDocuments` with `blockers[]`. **A new module that
+  stores a beneficiary id on a document that can sit in a draft adds a blocker probe**, or a merge strands it.
+- **Sponsorships follow members** (`fin.Sponsorships.MemberId`, optional, no FK; set only on a Draft - the source rule).
+  The events `FamilyMembersMoved` / `FamilyMerged` (`Finance.Contracts/Events`, declared by the consumer; never renamed,
+  moved or shrunk - K0) are enqueued in the restructure's transaction. **One retarget rule,
+  `FamilySponsorshipRetarget`** (Finance.Infrastructure): candidates locked `FOR UPDATE` in id order (the sponsorship row
+  only - the global document → sponsorship → installments → accounts order holds); Applied only for Draft / Active /
+  Suspended AND still on the event's source family (R3), else a Skipped row; an applied move lands on the target's
+  surviving family (`IBeneficiaryDirectory.ResolveSurvivingFamilyAsync`), so an out-of-order move never ends on a merged
+  family. Idempotent: the inbox, plus the unique `(SponsorshipId, SourceEventId)` history row.
+- **`fin.SponsorshipEvents` is insert-only** (row + no-truncate triggers, `REVOKE` in the migration and in
+  `99-grants.sql`); `SponsorshipDetail.history[]` reads it. Its Down refuses while it holds rows.
+- **`ben.FamilyEvents` is insert-only too, with one exception:** its trigger lets a DELETE through only for the family
+  named by the transaction-local setting `ben.family_delete`, which only `DeleteBeneficiaryHandler` sets. Only
+  `REVOKE UPDATE` (not DELETE) - so it is deliberately not a `check-ledgers` ledger.
+- **BR-007 exceptions added (recorded):** (1) member DELETE (`Inventory.Beneficiaries.Update`) - a non-head member that
+  no `IFamilyMemberUsageProbe` counts, for a data-entry mistake only, with an audit snapshot; (2) the family delete
+  (BS-A4's exception) now also removes its members and events, the snapshot listing them.
+- **Counts:** catalog **203** (Beneficiaries 9: + `Members.Health`, `Restructure`, granted once by `Seed.FamiliesV1` to
+  every role holding `Inventory.Beneficiaries.Update`); Admin 203, InventoryManager 76.
+- **AMS0002 (FAM):** no handler-class pragma. Non-handler lists + Finance `FinanceFamilyMemberUsageProbe.CountAsync`,
+  `FinanceFamilyRestructureBlockerProbe.CountAsync`, `FamilySponsorshipRetarget.ApplyAsync` (system inbox reaction);
+  Inventory `InventoryFamilyRestructureBlockerProbe.CountAsync`; Kitchen `KitchenFamilyRestructureBlockerProbe.CountAsync`
+  (org-wide counts, the BS-A4 probe shape).

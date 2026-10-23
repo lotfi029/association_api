@@ -35,7 +35,8 @@ public sealed record SponsorshipDetail(
     Guid FundId, string FundNameAr, Guid CategoryId, string CategoryNameAr, decimal Amount, string Preset, string IntervalUnit, int IntervalCount,
     DateOnly StartDate, DateOnly? EndDate, string Status, string? Purpose, string? Notes, DateOnly? SuspendedFrom, string? CancelReason,
     string? CompleteReason, int GraceDays, SponsorshipTotals Totals,
-    IReadOnlyList<InstallmentItem> Installments, IReadOnlyList<SponsorshipPaymentItem> Payments, bool IsOpenEnded, SponsorshipMemberRef? Member);
+    IReadOnlyList<InstallmentItem> Installments, IReadOnlyList<SponsorshipPaymentItem> Payments, bool IsOpenEnded, SponsorshipMemberRef? Member,
+    IReadOnlyList<SponsorshipHistoryItem>? History = null);
 
 /// <summary>CSV-1 (A-2). The list's figures over the whole filter, not the page: <see cref="Count"/> sponsorships, the
 /// <see cref="Active"/> ones, the sums of each row's <see cref="SponsorshipTotals"/> (one calculator,
@@ -139,4 +140,12 @@ public sealed record GetSponsorshipDashboardQuery(DateOnly? From, DateOnly? To, 
 
 /// <summary>FAM-A3 (plan §6): the named family member a sponsorship is for (an orphan, say), as Beneficiaries resolves it
 /// now - any status, so an existing sponsorship keeps showing the name. Null = a whole-family sponsorship.</summary>
+/// <summary>FAM-A4: one family change that reached this sponsorship (<c>fin.SponsorshipEvents</c>), oldest first.
+/// <see cref="Kind"/> is <c>MemberMoved</c> or <c>FamilyMerged</c>; <see cref="Outcome"/> is <c>Applied</c> (the sponsorship
+/// moved from <see cref="FromBeneficiaryId"/> to <see cref="ToBeneficiaryId"/>) or <c>Skipped</c> (<see cref="Note"/> says
+/// why; From = To).</summary>
+public sealed record SponsorshipHistoryItem(
+    string Kind, string KindAr, string Outcome, Guid FromBeneficiaryId, string FromNameAr, Guid ToBeneficiaryId, string ToNameAr,
+    Guid? MemberId, string? Note, DateTime AtUtc);
+
 public sealed record SponsorshipMemberRef(Guid Id, string Number, string FullNameAr, string RelationAr, bool IsOrphan);

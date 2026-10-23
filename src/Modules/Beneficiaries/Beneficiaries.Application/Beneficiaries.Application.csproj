@@ -10,6 +10,8 @@
     <ProjectReference Include="..\Beneficiaries.Contracts\Beneficiaries.Contracts.csproj" />
     <ProjectReference Include="..\Beneficiaries.Domain\Beneficiaries.Domain.csproj" />
     <ProjectReference Include="..\..\Hr\Hr.Contracts\Hr.Contracts.csproj" />
+    <!-- FAM-A4: publishes FamilyMembersMoved / FamilyMerged, declared by their consumer (Contracts-only; FAM-A0 R6: no cycle). -->
+    <ProjectReference Include="..\..\Finance\Finance.Contracts\Finance.Contracts.csproj" />
     <!-- Own Infrastructure - handlers use BeneficiariesDbContext directly, no repository pattern. -->
     <ProjectReference Include="..\Beneficiaries.Infrastructure\Beneficiaries.Infrastructure.csproj" />
     <ProjectReference Include="..\..\..\Ams.Analyzers\Ams.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />

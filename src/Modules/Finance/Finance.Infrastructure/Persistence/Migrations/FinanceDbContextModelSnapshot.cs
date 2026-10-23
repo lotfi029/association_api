@@ -1979,6 +1979,52 @@ namespace Finance.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Finance.Domain.Sponsorships.SponsorshipEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("FromBeneficiaryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte>("Kind")
+                        .HasColumnType("smallint");
+
+                    b.Property<Guid?>("MemberId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<byte>("Outcome")
+                        .HasColumnType("smallint");
+
+                    b.Property<Guid>("SourceEventId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SponsorshipId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ToBeneficiaryId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SponsorshipId", "SourceEventId")
+                        .IsUnique();
+
+                    b.ToTable("SponsorshipEvents", "fin", t =>
+                        {
+                            t.HasCheckConstraint("CK_SponsorshipEvents_Kind", "\"Kind\" BETWEEN 1 AND 2");
+
+                            t.HasCheckConstraint("CK_SponsorshipEvents_Outcome", "\"Outcome\" BETWEEN 1 AND 2");
+                        });
+                });
+
             modelBuilder.Entity("Finance.Domain.Sponsorships.SponsorshipInstallment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2679,6 +2725,15 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.HasOne("Finance.Domain.Transactions.FinancialTransaction", null)
                         .WithMany()
                         .HasForeignKey("TransactionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Finance.Domain.Sponsorships.SponsorshipEvent", b =>
+                {
+                    b.HasOne("Finance.Domain.Sponsorships.Sponsorship", null)
+                        .WithMany()
+                        .HasForeignKey("SponsorshipId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

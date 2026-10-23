@@ -31,6 +31,7 @@ internal sealed class InventoryModule : IModule
         // lifetime.
         services.AddScoped<IWarehouseContext, WarehouseContext>();
         services.AddScoped<global::Beneficiaries.Contracts.IBeneficiaryUsageProbe, Beneficiaries.InventoryBeneficiaryUsageProbe>(); // BS-A4
+        services.AddScoped<global::Beneficiaries.Contracts.IFamilyRestructureBlockerProbe, Beneficiaries.InventoryFamilyRestructureBlockerProbe>(); // FAM-A4
 
         // split-sup-ben Phase 3, plan §2: a read-only view of Products for another module's own
         // write-time existence checks (Suppliers' LinkSupplierProductHandler; Kitchen's readers).

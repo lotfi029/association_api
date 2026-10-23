@@ -29,6 +29,11 @@ public interface IBeneficiaryDirectory
     /// <summary>FAM-A2 (plan §6): members by id, any status - Finance validates a sponsorship's <c>MemberId</c> (it must be
     /// in the sponsorship's family and active) and shows the member's name. Never filtered; no health data.</summary>
     Task<IReadOnlyList<FamilyMemberRef>> GetMembersAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
+
+    /// <summary>FAM-A4 (FAM-A0 R3): the family <paramref name="familyId"/> lives on as - itself, or the end of its
+    /// <c>MergedIntoId</c> chain. Finance's move handler retargets to this, so a move processed after the target was merged
+    /// still lands on the surviving family, never on an inactive merged one.</summary>
+    Task<Guid> ResolveSurvivingFamilyAsync(Guid familyId, CancellationToken ct = default);
 }
 
 /// <summary>BS-A2: <see cref="CaseTypeIds"/> replaces the single <c>CaseTypeId</c> (no consumer read it).</summary>

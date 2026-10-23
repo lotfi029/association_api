@@ -1,6 +1,6 @@
 // FAM (FAMILIES-PLAN §9): beneficiaries become families. One proof group per session, appended as each session lands.
 //
-// A1.1  Every family has exactly one active head; members >= families; no ben."Beneficiaries"."NationalId"/"DateOfBirth"
+// A1.1  Every family (except a merged source - FAM-A4: its members all left) has exactly one active head; members >= families; no ben."Beneficiaries"."NationalId"/"DateOfBirth"
 //       column and neither old national-id index; the 4 lookups seeded; ben_fam_number_seq at least the member count.
 // A1.2  No national id repeats across ALL members (any status) - UX_FamilyMembers_NationalId; every stored id is normalised.
 // A2.1  Catalog 203 with Members.Health and Restructure; Seed.FamiliesV1 present; every role holding Beneficiaries.Update
@@ -26,7 +26,23 @@
 // A3.3  A Draft's memberId changes and clears through PUT.
 // A3.4  Member DELETE: the head 409 HeadCannotBeDeleted; a sponsored member 409 FamilyMember.InUse «كفالات: 1»; an
 //       unlinked member 204 - gone, with a Delete audit row holding its snapshot.
-import { api, eq, familyHead, log, ok, request, sql, sql1, suite, userToken, EXPECTED_CATALOG } from './lib.mjs';
+// A4.1  Plan §9 head change on a death: relations re-set, the old head Deceased, the family renamed, one HeadChanged event
+//       (and its «سجل الأسرة» row through GET /events with View only); a short reason 400; no Restructure 403.
+// A4.2  A sole active member dying: 409 HeadMustBeReplaced (status route) and 409 NewHeadInvalid (head route).
+// A4.3  Plan §9 split: a new BEN_, the moved member's BEN_FAM_ kept, Split/MembersMovedIn events; through the outbox the
+//       Active sponsorship naming him follows (Applied history row, detail history[]), a Cancelled one stays (Skipped).
+// A4.4  Moving the head without a replacement 409 HeadMoveNeedsReplacement; same family 400; with a replacement the
+//       source gets its new head (HeadChanged) and the target keeps one head.
+// A4.5  Plan §9 merge B → A: B inactive + mergedInto, members in A (B's head an ordinary member), both sponsorships
+//       retargeted, the distribution history stays on B; ?mergedIntoId=; reactivation 409; delete 409 «دمج أسر».
+// A4.6  Blockers: draft distribution, return and meal line -> 409 MergePendingDocuments (blockers[]); an open loan -> 409
+//       MergeOpenLoan and the head can't move (MemberHasOpenLoan); each cleared by cancelling (BR-007, no delete).
+// A4.7  Idempotency: the merge event replayed twice (processed_utc reset; then with its inbox rows deleted) - no change.
+// A4.8  R3: a late move from an already-merged family is Skipped; a move whose target was merged lands on the survivor.
+// A4.9  Delete of an inactive unlinked family that has its own events: 204, members and events gone, the snapshot keeps
+//       them; a raw DELETE of the events is still refused by the trigger.
+import { api, eq, familyHead, log, ok, request, sql, sql1, suite, today, userToken, waitFor, EXPECTED_CATALOG } from './lib.mjs';
+import { setup as loanSetup } from './loanlib.mjs';
 import { expectError, grantPermission } from './finlib.mjs';
 import { newUser } from './rvlib.mjs';
 
@@ -53,7 +69,7 @@ export default async function fam(f) {
     const r = sql1(`select
         (select count(*) from ben."Beneficiaries"),
         (select count(*) from ben."FamilyMembers"),
-        (select count(*) from ben."Beneficiaries" b where (select count(*) from ben."FamilyMembers" m where m."FamilyId"=b."Id" and m."IsHead" and m."Status"=1) <> 1),
+        (select count(*) from ben."Beneficiaries" b where b."MergedIntoId" is null and (select count(*) from ben."FamilyMembers" m where m."FamilyId"=b."Id" and m."IsHead" and m."Status"=1) <> 1),
         (select count(*) from information_schema.columns where table_schema='ben' and table_name='Beneficiaries' and column_name in ('NationalId','DateOfBirth')),
         (select count(*) from pg_indexes where schemaname='ben' and indexname in ('UX_Beneficiaries_NationalId','IX_Beneficiaries_NationalId_Search')),
         (select count(*) from ben."EducationStatuses") || '/' || (select count(*) from ben."WorkStatuses") || '/' || (select count(*) from ben."HealthStatuses") || '/' || (select count(*) from ben."IncomeStatuses"),
@@ -327,6 +343,264 @@ export default async function fam(f) {
     log(`fam A3.4: rows left ${left}; snapshot ${snap}`);
     eq(left, '0', 'deleted');
     ok(snap.includes(`KPROOF-FAM خطأ إدخال ${f.tag}`) && snap.includes('ابن عم'), 'snapshot');
+  });
+
+  // ---------------- A4: restructure, the Finance handlers, blockers ----------------
+  const makeFamily = async (label, members = []) => {
+    const id = (await api('POST', '/api/beneficiaries', admin, {
+      fullNameAr: `KPROOF-FAM ${label} ${f.tag}`, socialStatusId: social, caseTypeIds: [caseType],
+      head: familyHead(`KPROOF-FAM رب ${label} ${f.tag}`),
+      members: members.map(([name, relation, gender]) => ({ fullNameAr: `KPROOF-FAM ${name} ${label} ${f.tag}`, relation, gender })),
+    }, [201])).id;
+    const rows = await api('GET', `/api/beneficiaries/${id}/members`, admin);
+    const by = (rel) => rows.find((m) => m.relation === rel);
+    return { id, rows, head: rows.find((m) => m.isHead), by };
+  };
+  const reason = (kind = 'Other', text = 'KPROOF-FAM إعادة هيكلة') => ({ reasonKind: kind, reasonText: text });
+  const memberRow = (id) => sql1(`select "FamilyId" || ' | ' || case when "IsHead" then 't' else 'f' end || ' | ' || "Relation" || ' | ' || "Status" || ' | ' || "MemberNumber" from ben."FamilyMembers" where "Id"='${id}'`);
+  const sponsorshipFamily = (id) => sql1(`select "BeneficiaryId" from fin."Sponsorships" where "Id"='${id}'`);
+  const historyRows = (id) => sql(`select "Kind" || ':' || "Outcome" || ':' || "SourceEventId" || ':' || coalesce("Note", '') from fin."SponsorshipEvents" where "SponsorshipId"='${id}' order by "AtUtc", "Id"`);
+  const lastEvent = (familyId, kind) => sql1(`select "Id" from ben."FamilyEvents" where "FamilyId"='${familyId}' and "Kind"=${kind} order by "AtUtc" desc, "Id" desc limit 1`);
+  const outboxOf = (familyEventId) => sql1(`select id || ' | ' || coalesce(processed_utc::text, 'null') || ' | ' || attempts || ' | ' || coalesce(error, '') from shared.outbox_messages where type like 'Finance.Contracts.Events.Family%' and content->>'familyEventId' = '${familyEventId}'`);
+  const processed = (familyEventId, label) => waitFor(() => { const r = outboxOf(familyEventId); return r && !r.split(' | ')[1].includes('null') ? r : null; }, `outbox ${label} processed`);
+  const activeSponsorship = async (beneficiaryId, memberId, label) => {
+    const id = (await api('POST', '/api/finance/sponsorships', admin, sponsorshipBody(beneficiaryId, memberId, label), [201])).id;
+    await api('POST', `/api/finance/sponsorships/${id}/activate`, admin, undefined, [204]);
+    return id;
+  };
+
+  let headFamily;
+  await s.proof('A4.1', 'Plan §9 head change on a death: the wife becomes head, the old head Deceased, relations re-set, the family renamed, one HeadChanged event', async () => {
+    headFamily = await makeFamily('وفاة', [['زوجة', 'Wife', 'Female'], ['ابن', 'Son', 'Male']]);
+    const { head, by } = headFamily;
+    const wife = by('Wife');
+    const son = by('Son');
+    await expectError('POST', `/api/beneficiaries/${headFamily.id}/head`, admin, {
+      newHeadMemberId: wife.id, oldHeadStatus: 'Deceased', ...reason('Death', 'و'), relations: [],
+    }, 400);
+    await expectError('POST', `/api/beneficiaries/${headFamily.id}/head`, admin, {
+      newHeadMemberId: wife.id, oldHeadStatus: 'Deceased', ...reason('Death', 'وفاة رب الأسرة'), relations: [{ memberId: son.id, relation: 'Son' }],
+    }, 400, 'Family.RelationsIncomplete');
+    await expectError('POST', `/api/beneficiaries/${headFamily.id}/head`, sk, {
+      newHeadMemberId: wife.id, oldHeadStatus: 'Deceased', ...reason('Death', 'وفاة رب الأسرة'), relations: [],
+    }, 403);
+    await api('POST', `/api/beneficiaries/${headFamily.id}/head`, admin, {
+      newHeadMemberId: wife.id, oldHeadStatus: 'Deceased', ...reason('Death', 'وفاة رب الأسرة'),
+      relations: [{ memberId: head.id, relation: 'Husband' }, { memberId: son.id, relation: 'Son' }], updateFamilyName: true,
+    }, [204]);
+    log(`fam A4.1: old head ${memberRow(head.id)} | wife ${memberRow(wife.id)} | son ${memberRow(son.id)}`);
+    eq(memberRow(head.id).split(' | ').slice(1, 4).join('/'), 'f/2/2', 'old head: not head, Husband, Deceased');
+    eq(memberRow(wife.id).split(' | ').slice(1, 4).join('/'), 't/1/1', 'wife: head, Head, Active');
+    const family = await api('GET', `/api/beneficiaries/${headFamily.id}`, admin);
+    eq(family.fullNameAr, wife.fullNameAr, 'the family took the new head\'s name');
+    eq(family.head.memberId, wife.id, 'summary head');
+    eq(sql1(`select count(*) from ben."FamilyEvents" where "FamilyId"='${headFamily.id}' and "Kind"=1`), '1', 'one HeadChanged event');
+    const ev = (await api('GET', `/api/beneficiaries/${headFamily.id}/events`, sk))[0];
+    log(`fam A4.1: events[0] ${ev.kind} ${ev.kindAr} ${ev.reasonAr} «${ev.reasonText}» by ${ev.actorNameAr}; toHead ${ev.payload.toHead.fullNameAr}`);
+    eq(ev.kind, 'HeadChanged', 'event kind');
+    eq(ev.payload.toHead.id, wife.id, 'payload toHead');
+    eq(ev.payload.oldHeadStatus, 'Deceased', 'payload old head status');
+  });
+
+  await s.proof('A4.2', 'A family whose only active member dies with no replacement: the status route 409 HeadMustBeReplaced, the head route 409 NewHeadInvalid', async () => {
+    const lone = await makeFamily('وحيد');
+    await expectError('POST', `/api/beneficiaries/${lone.id}/members/${lone.head.id}/status`, admin, { status: 'Deceased', date: null, reason: 'وفاة', reasonKind: 'Death' }, 409, 'FamilyMember.HeadMustBeReplaced');
+    await expectError('POST', `/api/beneficiaries/${lone.id}/head`, admin, { newHeadMemberId: lone.head.id, oldHeadStatus: 'Deceased', ...reason('Death', 'وفاة رب الأسرة'), relations: [] }, 409, 'Family.NewHeadInvalid');
+    eq(memberRow(lone.head.id).split(' | ').slice(1, 4).join('/'), 't/1/1', 'the head is unchanged');
+  });
+
+  let split;
+  let splitSponsorship;
+  let splitSkipped;
+  await s.proof('A4.3', 'Plan §9 split: the married son leaves for a new family (new BEN_, his BEN_FAM_ kept); his Active sponsorship follows (outbox → Finance), a Cancelled one stays (Skipped)', async () => {
+    split = await makeFamily('فصل', [['زوجة', 'Wife', 'Female'], ['ابن متزوج', 'Son', 'Male'], ['ابنة', 'Daughter', 'Female']]);
+    const son = split.by('Son');
+    splitSponsorship = await activeSponsorship(split.id, son.id, 'ابن متزوج');
+    splitSkipped = (await api('POST', '/api/finance/sponsorships', admin, sponsorshipBody(split.id, son.id, 'ملغاة'), [201])).id;
+    await api('POST', `/api/finance/sponsorships/${splitSkipped}/cancel`, admin, { reason: 'KPROOF FAM-A4' }, [204]);
+    const numberBefore = son.memberNumber;
+    const r = await api('POST', `/api/beneficiaries/${split.id}/members/move`, admin, {
+      memberIds: [son.id], ...reason('Marriage', 'زواج الابن واستقلاله'), relations: [],
+      target: { existingFamilyId: null, newFamily: { fullNameAr: `KPROOF-FAM أسرة الابن ${f.tag}`, phone: null, socialStatusId: social, declaredHouseholdSize: 1,
+        address: null, notes: null, caseTypeIds: [caseType], priorityId: null, incomeStatusId: null, monthlyIncome: null, incomeSources: null, headMemberId: son.id } },
+    });
+    log(`fam A4.3: move -> ${JSON.stringify(r)}; son now ${memberRow(son.id)}`);
+    ok(/^BEN_\d+$/.test(r.targetFamilyNumber), 'a new BEN_ number');
+    const [fam, isHead, rel, , number] = memberRow(son.id).split(' | ');
+    eq(fam, r.targetFamilyId, 'the son is in the new family');
+    eq(`${isHead}/${rel}`, 't/1', 'he heads it');
+    eq(number, numberBefore, 'his BEN_FAM_ number is kept');
+    eq(sql1(`select count(*) from ben."FamilyMembers" where "FamilyId"='${split.id}' and "IsHead" and "Status"=1`), '1', 'the source keeps one active head');
+    const splitEvent = lastEvent(split.id, 4);
+    ok(splitEvent && lastEvent(r.targetFamilyId, 3), 'Split on the source, MembersMovedIn on the target');
+    log(`fam A4.3: outbox ${await processed(splitEvent, 'FamilyMembersMoved')}`);
+    eq(sponsorshipFamily(splitSponsorship), r.targetFamilyId, 'the Active sponsorship followed the son');
+    eq(sponsorshipFamily(splitSkipped), split.id, 'the Cancelled one stayed');
+    log(`fam A4.3: history active ${historyRows(splitSponsorship).replace(/\n/g, ' ; ')} | cancelled ${historyRows(splitSkipped).replace(/\n/g, ' ; ')}`);
+    ok(historyRows(splitSponsorship).startsWith(`1:1:${splitEvent}`), 'an Applied history row');
+    ok(historyRows(splitSkipped).startsWith(`1:2:${splitEvent}`), 'a Skipped history row');
+    const detail = await api('GET', `/api/finance/sponsorships/${splitSponsorship}`, admin);
+    log(`fam A4.3: detail history ${JSON.stringify(detail.history)}`);
+    eq(detail.history?.length, 1, 'detail history');
+    eq(detail.history[0].outcome, 'Applied', 'history outcome');
+    eq(detail.history[0].toBeneficiaryId, r.targetFamilyId, 'history target');
+    eq(detail.beneficiaryId, r.targetFamilyId, 'detail beneficiary');
+  });
+
+  await s.proof('A4.4', 'Moving the head needs a replacement (409 HeadMoveNeedsReplacement); with one, the source gets its new head and a HeadChanged event', async () => {
+    const src = await makeFamily('نقل رب', [['زوجة', 'Wife', 'Female'], ['ابن', 'Son', 'Male']]);
+    const dest = await makeFamily('أسرة مستقبلة');
+    await expectError('POST', `/api/beneficiaries/${src.id}/members/move`, admin, {
+      memberIds: [src.head.id], target: { existingFamilyId: dest.id, newFamily: null }, relations: [{ memberId: src.head.id, relation: 'Brother' }], ...reason('Divorce', 'انفصال'),
+    }, 409, 'Family.HeadMoveNeedsReplacement');
+    await expectError('POST', `/api/beneficiaries/${src.id}/members/move`, admin, {
+      memberIds: [src.head.id], target: { existingFamilyId: src.id, newFamily: null }, relations: [{ memberId: src.head.id, relation: 'Brother' }], ...reason('Divorce', 'انفصال'),
+    }, 400, 'Family.SameFamily');
+    const wife = src.by('Wife');
+    await api('POST', `/api/beneficiaries/${src.id}/members/move`, admin, {
+      memberIds: [src.head.id], target: { existingFamilyId: dest.id, newFamily: null }, relations: [{ memberId: src.head.id, relation: 'Brother' }],
+      sourceNewHeadId: wife.id, sourceRelations: [{ memberId: src.by('Son').id, relation: 'Son' }], ...reason('Divorce', 'انفصال'),
+    });
+    log(`fam A4.4: moved head ${memberRow(src.head.id)} | new source head ${memberRow(wife.id)}`);
+    eq(memberRow(src.head.id).split(' | ').slice(0, 3).join('/'), `${dest.id}/f/8`, 'the old head is a Brother in the target');
+    eq(memberRow(wife.id).split(' | ').slice(1, 3).join('/'), 't/1', 'the wife heads the source');
+    ok(lastEvent(src.id, 1) && lastEvent(src.id, 2) && lastEvent(dest.id, 3), 'HeadChanged + MembersMovedOut on the source, MembersMovedIn on the target');
+    eq(sql1(`select count(*) from ben."FamilyMembers" where "FamilyId"='${dest.id}' and "IsHead" and "Status"=1`), '1', 'the target keeps its one head');
+  });
+
+  let mergeA;
+  let mergeB;
+  let mergeFamilySponsorship;
+  let mergeMemberSponsorship;
+  let mergeEvent;
+  await s.proof('A4.5', 'Plan §9 merge B → A: B inactive with mergedInto, its members in A, its sponsorships retargeted (outbox), its distribution history kept on B; B can\'t be reactivated or deleted', async () => {
+    mergeA = await makeFamily('دمج هدف', [['زوجة', 'Wife', 'Female']]);
+    mergeB = await makeFamily('دمج مصدر', [['ابن', 'Son', 'Male']]);
+    const bSon = mergeB.by('Son');
+    mergeFamilySponsorship = await activeSponsorship(mergeB.id, null, 'أسرة مدمجة');
+    mergeMemberSponsorship = await activeSponsorship(mergeB.id, bSon.id, 'ابن مدمج');
+    const dist = (await api('POST', '/api/inventory/distributions', admin, { beneficiaryId: mergeB.id, warehouseId: f.ids.main, distributionDate: today(), notes: 'KPROOF-FAM', source: 'Any', supplierId: null })).id;
+    await api('PUT', `/api/inventory/distributions/${dist}/cancel`, admin, { reason: 'KPROOF-FAM history' }, [204]);
+    await expectError('POST', `/api/beneficiaries/${mergeB.id}/merge`, admin, { intoFamilyId: mergeB.id, relations: [], ...reason() }, 400, 'Family.SameFamily');
+    await expectError('POST', `/api/beneficiaries/${mergeB.id}/merge`, admin, { intoFamilyId: mergeA.id, relations: [{ memberId: bSon.id, relation: 'Grandson' }], ...reason() }, 400, 'Family.RelationsIncomplete');
+    await api('POST', `/api/beneficiaries/${mergeB.id}/merge`, admin, {
+      intoFamilyId: mergeA.id, relations: [{ memberId: mergeB.head.id, relation: 'Brother' }, { memberId: bSon.id, relation: 'Other', relationOther: 'ابن أخ' }], ...reason('Other', 'تسجيل مكرر لنفس الأسرة'),
+    }, [204]);
+    const b = sql1(`select case when "IsActive" then 't' else 'f' end || ' | ' || coalesce("MergedIntoId"::text, '∅') from ben."Beneficiaries" where "Id"='${mergeB.id}'`);
+    log(`fam A4.5: B ${b}; B head ${memberRow(mergeB.head.id)}; B son ${memberRow(bSon.id)}`);
+    eq(b, `f | ${mergeA.id}`, 'B inactive, merged into A');
+    eq(memberRow(mergeB.head.id).split(' | ').slice(0, 3).join('/'), `${mergeA.id}/f/8`, 'B\'s head is an ordinary member of A');
+    eq(memberRow(bSon.id).split(' | ')[0], mergeA.id, 'B\'s son is in A');
+    eq(sql1(`select count(*) from ben."FamilyMembers" where "FamilyId"='${mergeA.id}' and "IsHead" and "Status"=1`), '1', 'A keeps one head');
+    mergeEvent = lastEvent(mergeB.id, 5);
+    ok(mergeEvent && lastEvent(mergeA.id, 6), 'MergedInto on B, MergedFrom on A');
+    log(`fam A4.5: outbox ${await processed(mergeEvent, 'FamilyMerged')}`);
+    eq(sponsorshipFamily(mergeFamilySponsorship), mergeA.id, 'the family sponsorship moved to A');
+    eq(sponsorshipFamily(mergeMemberSponsorship), mergeA.id, 'the member sponsorship moved to A');
+    eq(sql1(`select "BeneficiaryId" from inv."Distributions" where "Id"='${dist}'`), mergeB.id, 'the distribution history stays on B');
+    const summary = await api('GET', `/api/beneficiaries/${mergeB.id}`, admin);
+    eq(summary.mergedInto?.id, mergeA.id, 'summary mergedInto');
+    const list = await api('GET', `/api/beneficiaries?includeInactive=true&mergedIntoId=${mergeA.id}`, admin);
+    ok(list.some((x) => x.id === mergeB.id), 'the mergedIntoId filter');
+    await expectError('PUT', `/api/beneficiaries/${mergeB.id}/active`, admin, { isActive: true }, 409, 'Family.MergedCannotActivate');
+    const del = await expectError('DELETE', `/api/beneficiaries/${mergeB.id}`, admin, undefined, 409, 'Beneficiary.InUse');
+    log(`fam A4.5: delete of the merged family -> ${del.detail}`);
+    ok(del.detail.includes('دمج أسر'), 'the merge is named');
+    await expectError('POST', `/api/beneficiaries/${mergeB.id}/merge`, admin, { intoFamilyId: mergeA.id, relations: [], ...reason() }, 409, 'Family.AlreadyMerged');
+  });
+
+  await s.proof('A4.6', 'Merge blockers: draft distribution / return / meal line -> 409 MergePendingDocuments naming each; an open loan -> 409 MergeOpenLoan, and the head can\'t move (MemberHasOpenLoan)', async () => {
+    const c = await makeFamily('عوائق', [['ابن', 'Son', 'Male']]);
+    const dest = await makeFamily('عوائق هدف');
+    const dist = (await api('POST', '/api/inventory/distributions', admin, { beneficiaryId: c.id, warehouseId: f.ids.main, distributionDate: today(), notes: 'KPROOF-FAM', source: 'Any', supplierId: null })).id;
+    const ret = (await api('POST', '/api/inventory/returns', admin, { direction: 'FromBeneficiary', beneficiaryId: c.id, supplierId: null, warehouseId: f.ids.main, returnDate: today(), reason: 'KPROOF-FAM', sourceDistributionId: null, notes: null })).id;
+    const P = await f.product('FAM-A4');
+    const meal = await f.meal('FAM-A4', [[P, 1]]);
+    const md = (await api('POST', '/api/meal-distributions', f.tokens.km, { kitchenId: f.ids.kitchen, date: today(), mode: 'Beneficiaries', recipientNote: 'KPROOF-FAM' })).id;
+    await api('POST', `/api/meal-distributions/${md}/lines`, f.tokens.km, { mealId: meal, qty: 1, beneficiaryId: c.id });
+    const body = { intoFamilyId: dest.id, relations: c.rows.map((m) => ({ memberId: m.id, relation: 'Other', relationOther: 'قريب' })), ...reason() };
+    const blockers = await api('GET', `/api/beneficiaries/${c.id}/restructure-blockers`, admin);
+    log(`fam A4.6: blockers ${JSON.stringify(blockers.filter((b) => b.count > 0))}`);
+    const pending = await expectError('POST', `/api/beneficiaries/${c.id}/merge`, admin, body, 409, 'Family.MergePendingDocuments');
+    log(`fam A4.6: merge -> ${pending.detail}`);
+    for (const code of ['draftDistribution', 'draftReturn', 'draftMealLine']) ok(pending.blockers?.some((b) => b.code === code && b.count === 1), `blocker ${code}`);
+    await api('PUT', `/api/inventory/distributions/${dist}/cancel`, admin, { reason: 'KPROOF-FAM' }, [204]);
+    await api('PUT', `/api/inventory/returns/${ret}/cancel`, admin, { reason: 'KPROOF-FAM' }, [204]);
+    await api('PUT', `/api/meal-distributions/${md}/cancel`, f.tokens.km, undefined, [204]);
+    eq((await api('GET', `/api/beneficiaries/${c.id}/restructure-blockers`, admin)).filter((b) => b.count > 0).length, 0, 'no blocker once cancelled');
+
+    const places = await loanSetup(f, admin, 'FAM');
+    const product = (await api('POST', '/api/finance/loans/products', admin, { nameAr: `KPROOF-FAM منتج ${f.tag}`, amount: 1000, discountRate: 0, months: 10, notes: null })).id;
+    const borrower = (await api('POST', '/api/finance/borrowers', admin, {
+      fullName: `KPROOF-FAM مقترض ${f.tag}`, nationalId: freshMemberNid(3), phone: null, centerId: places.center, villageId: places.village, beneficiaryId: c.id, notes: null,
+    })).id;
+    const loan = (await api('POST', '/api/finance/loans', admin, { borrowerId: borrower, newBorrower: null, productId: product, projectId: places.project, registrationDate: today(), executionDateOverride: null, guarantor: null, notes: null }, [201])).id;
+    log(`fam A4.6: loan status ${sql1(`select "Status" from fin."Loans" where "Id"='${loan}'`)}`);
+    const loanErr = await expectError('POST', `/api/beneficiaries/${c.id}/merge`, admin, body, 409, 'Family.MergeOpenLoan');
+    ok(loanErr.blockers?.some((b) => b.code === 'openLoan' && b.count === 1), 'openLoan in the blockers');
+    await expectError('POST', `/api/beneficiaries/${c.id}/members/move`, admin, {
+      memberIds: [c.head.id], target: { existingFamilyId: dest.id, newFamily: null }, relations: [{ memberId: c.head.id, relation: 'Brother' }],
+      sourceNewHeadId: c.by('Son').id, sourceRelations: [], ...reason(),
+    }, 409, 'Family.MemberHasOpenLoan');
+    await api('POST', `/api/finance/loans/${loan}/cancel`, admin, { reason: 'KPROOF-FAM' }, [204]);
+    eq((await api('GET', `/api/beneficiaries/${c.id}/restructure-blockers`, admin)).filter((b) => b.count > 0).length, 0, 'no blocker once the loan is cancelled');
+    eq(sql1(`select "IsActive" from ben."Beneficiaries" where "Id"='${c.id}'`), 't', 'nothing merged');
+  });
+
+  await s.proof('A4.7', 'Idempotency: the merge event replayed (processed_utc reset), then replayed with its inbox rows deleted - no second change, one history row per sponsorship', async () => {
+    const id = outboxOf(mergeEvent).split(' | ')[0];
+    const before = `${historyRows(mergeFamilySponsorship)} / ${historyRows(mergeMemberSponsorship)}`;
+    sql(`update shared.outbox_messages set processed_utc = null where id = '${id}'`);
+    log(`fam A4.7: replay 1 ${await processed(mergeEvent, 'replay')}`);
+    const deleted = sql(`delete from shared.inbox_messages where event_id = '${id}' returning handler_name`);
+    sql(`update shared.outbox_messages set processed_utc = null where id = '${id}'`);
+    log(`fam A4.7: inbox rows deleted ${deleted.replace(/\n/g, ', ')}; replay 2 ${await processed(mergeEvent, 'replay 2')}`);
+    eq(`${historyRows(mergeFamilySponsorship)} / ${historyRows(mergeMemberSponsorship)}`, before, 'history unchanged');
+    eq(sql1(`select count(*) from fin."SponsorshipEvents" where "SourceEventId"='${mergeEvent}'`), '2', 'one row per sponsorship');
+    eq(sponsorshipFamily(mergeFamilySponsorship), mergeA.id, 'still in A');
+  });
+
+  await s.proof('A4.8', 'R3: a late FamilyMembersMoved from B (already merged) leaves the sponsorship in A (Skipped); a move landing on merged B lands on A', async () => {
+    const type = sql1(`select type from shared.outbox_messages where type like 'Finance.Contracts.Events.FamilyMembersMoved,%' limit 1`);
+    const inject = (familyEventId, memberIds, from, to) => {
+      const eventId = sql1('select gen_random_uuid()');
+      const content = JSON.stringify({ eventId, occurredAtUtc: new Date().toISOString(), familyEventId, memberIds, fromFamilyId: from, toFamilyId: to });
+      sql(`insert into shared.outbox_messages (id, type, content, occurred_utc, attempts) values ('${eventId}', '${type}', '${content}'::jsonb, now(), 0)`);
+    };
+    const stale = sql1('select gen_random_uuid()');
+    inject(stale, [mergeB.by('Son').id], mergeB.id, split.id);
+    log(`fam A4.8: stale move ${await processed(stale, 'stale move')}`);
+    eq(sponsorshipFamily(mergeMemberSponsorship), mergeA.id, 'the sponsorship stays in A');
+    log(`fam A4.8: history ${historyRows(mergeMemberSponsorship).replace(/\n/g, ' ; ')}`);
+    ok(historyRows(mergeMemberSponsorship).includes(`1:2:${stale}:`), 'a Skipped row for the late event');
+
+    // Out of order: a move whose target was merged before Finance saw it (B → A here) lands on the surviving family A.
+    const g = await makeFamily('ترتيب', [['ابن', 'Son', 'Male']]);
+    const gSon = g.by('Son');
+    const sp = await activeSponsorship(g.id, gSon.id, 'ترتيب');
+    const late = sql1('select gen_random_uuid()');
+    inject(late, [gSon.id], g.id, mergeB.id);
+    log(`fam A4.8: move to merged B ${await processed(late, 'move to merged')}`);
+    eq(sponsorshipFamily(sp), mergeA.id, 'landed on A, never on the inactive B');
+    log(`fam A4.8: history ${historyRows(sp)}`);
+    // the synthetic event moved no member: put the dev data back the API way (cancel the sponsorship - BR-007, no delete)
+    await api('POST', `/api/finance/sponsorships/${sp}/cancel`, admin, { reason: 'KPROOF FAM-A4 R3 synthetic' }, [204]);
+  });
+
+  await s.proof('A4.9', 'Delete of an inactive unlinked family with its own events: 204 - the members and events go (the FamiliesV1 trigger exception), the snapshot holds them', async () => {
+    const d = await makeFamily('حذف بأحداث', [['زوجة', 'Wife', 'Female']]);
+    await api('POST', `/api/beneficiaries/${d.id}/head`, admin, { newHeadMemberId: d.by('Wife').id, oldHeadStatus: 'Left', ...reason('Travel', 'سفر رب الأسرة'), relations: [{ memberId: d.head.id, relation: 'Husband' }] }, [204]);
+    let refused = '';
+    try { sql(`delete from ben."FamilyEvents" where "FamilyId"='${d.id}'`); } catch (e) { refused = String(e.message ?? e).split('\n').find((l) => l.includes('ERROR')) ?? 'refused'; }
+    log(`fam A4.9: a raw delete of the events outside the family delete -> ${refused}`);
+    ok(refused.length > 0, 'the trigger refuses a raw delete');
+    await api('PUT', `/api/beneficiaries/${d.id}/active`, admin, { isActive: false }, [204]);
+    await api('DELETE', `/api/beneficiaries/${d.id}`, admin, undefined, [204]);
+    const left = sql1(`select (select count(*) from ben."FamilyMembers" where "FamilyId"='${d.id}') || '/' || (select count(*) from ben."FamilyEvents" where "FamilyId"='${d.id}')`);
+    const snap = sql1(`select old_values->'deleteSnapshot'->>'eventCount' || ' | ' || jsonb_array_length(old_values->'deleteSnapshot'->'members') from shared.audit_logs where entity_name='Beneficiary' and entity_id='${d.id}' and action=3`);
+    log(`fam A4.9: members/events left ${left}; snapshot eventCount | members ${snap}`);
+    eq(left, '0/0', 'members and events gone');
+    eq(snap, '1 | 2', 'the snapshot counts the event and lists both members');
   });
 
   return s.results;
