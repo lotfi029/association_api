@@ -15457,3 +15457,358 @@ rows was `825 f0696bb8c6b99ed7bb41fa16ea70fcf3` before and after.
 - `format-check.sh` (with the NameEn guard) OK;
 - `check-resx` for all six modules: 0 missing;
 - `check-readiness-lock`: «21 handlers… 6 finance lock-order checks pass».
+
+## FAM-A0 — families: reconnaissance (cloud, claude/relaxed-gates-rnwsiy)
+
+**Inputs** (precedence in this order):
+1. `docs/FAM-A0-PLAN-REVIEW-2.md` (M1–M6);
+2. `docs/FAM-A0-PLAN-REVIEW.md` (R1–R8);
+3. the approved session plan;
+4. `docs/FAMILIES-PLAN.md` (revised after the review; owner decisions O1–O7);
+5. `docs/BENEFICIARY-TO-FAMILY-OPTIONS.md`.
+
+`docs/FAMILIES-PROMPT.md` and `docs/FAM-A0-RUN-PROMPT.md` are copied in as well.
+
+**Base:** branch `claude/relaxed-gates-rnwsiy`, from master `c84de2b` (PR #33).
+
+**Changes:** no code and no migration. This session adds the six docs, this entry, and
+`scripts/fam/a0-duplicate-nid.sql`.
+
+**Owner decisions taken while planning:**
+- Sponsorship history gets a new insert-only `fin.SponsorshipEvents` table. Finance has no sponsorship history table today.
+- An **open loan** is `LoanStatus` 1–4: Draft, AwaitingApproval, PayoutPending, Active.
+
+### R1 — session order (the plan §8 is revised)
+A1 schema + `FamiliesV1` → A2 members, contracts, search → **A3 `Sponsorships.MemberId` + `IFamilyMemberUsageProbe`** →
+**A4** restructure (head, move/split, merge) + `FamilyEvents` + the outbox events + the Finance handler +
+`fin.SponsorshipEvents` + the blockers + the extended delete.
+
+The prompt file's old `FAM-A3:`/`FAM-A4:` blocks are superseded by the plan §8. The handler and sponsorship-history notes
+(§5 below) belong to **A4**.
+
+**M1:** every FAM session pushes its session branch only (`git push -u origin claude/relaxed-gates-rnwsiy`). It never
+pushes master, opens a PR, or merges.
+
+### §1 Readers and writers of `Beneficiary.NationalId` / `DateOfBirth`
+Neither field leaves the Beneficiaries module. `BeneficiaryRef`, `IBeneficiaryDirectory` and both searches expose
+neither.
+
+**API**
+
+| What | file:line |
+|---|---|
+| Domain | `Beneficiaries.Domain/Beneficiary.cs`: ctor `:21-29`, properties `:41-42`, `Create` `:59-76`, `Update` `:90-124` |
+| SharedKernel parser | `EgyptianNationalId.TryParse` `:43`. Its other callers are HR only: `Employee.cs:184,199`, `CreateEmployee.cs:60`, `UpdateEmployeeIdentity.cs:67`. |
+| Error | `Beneficiary.NationalIdTaken`, `BeneficiaryErrors.cs:9-10`; `ErrorMessages.resx:118`, `ErrorMessages.en.resx:106` |
+| EF | `BeneficiaryConfiguration.cs:28` (max 30), `:38-40` `UX_Beneficiaries_NationalId` (filtered on `"NationalId" IS NOT NULL AND "IsActive"`), `:41` `IX_Beneficiaries_NationalId_Search` |
+| Migrations | The columns and both indexes were created by **Inventory's** `20260922100016_InitialInv.cs:156-157,923-940`. `InitialBen.cs:30` only ran `SET SCHEMA ben`. No later Beneficiaries migration touches them, and A1 drops them by name in a new migration. |
+| Handlers | `CreateBeneficiary.cs:18` (max 30), `:49` (blank → null), `:52` (active-duplicate check), `:62` (Create)<br>`UpdateBeneficiary.cs:19,52,56,65`<br>`SetBeneficiaryActive.cs:41-47` (reactivation check), `:63-64` (23505 → `NationalIdTaken`)<br>`GetBeneficiaries.cs:20,39,55` (projection), `:80` (list search matches NationalId), `:106` (by id) |
+| Endpoints | `BeneficiaryEndpoints.cs:24-39` (GET list and by id), `:41-46` (POST), `:48-53,85-87` (PUT, `UpdateBeneficiaryRequest`) |
+| Not present | no CSV or export, no seeder, nothing in `deploy/checks`, `scripts/kproof/sql/*` or `kproof-data.mjs` |
+| kproof | `rv3.mjs:171-173`: a blank `nationalId` is stored as null. In A2 this assertion moves to the head member. |
+| Separate data, untouched | Finance `Borrower.NationalId` / `Loan.GuarantorNationalId`: `char(14)`, `LoanMath.IsNationalId`, `IX_Borrowers_NationalId`; `LoanConfigurations.cs:76-80,104,123`. Never compared with beneficiaries. |
+
+`Update`'s date-of-birth rule moves to `FamilyMember` unchanged in A1:
+- with an unchanged ID, the date of birth is applied as sent, and null clears it;
+- with a changed ID, it is re-derived only when the old value was derived or absent, and the date of birth that was sent
+  is ignored.
+
+**Web** (for FAM-W):
+- `src/app/data/reference/models/master-data.model.ts:111-112`
+- `src/app/data/beneficiaries/models/beneficiary.model.ts:13-14,28`
+- `features/beneficiaries/list/beneficiaries-list.ts:42,50,60,67,232,239` and `.html:4,19,54-58`
+- `features/beneficiaries/drawer/beneficiary-drawer.ts:47,54,143,150,164,171,198,205-207` and `.html:12-15,68,103-107`
+- `e2e/cloud/bsw2.mjs:182-185`
+
+### §1b Every creator of beneficiaries (R5)
+Searched for `POST /api/beneficiaries` and for direct `ben."Beneficiaries"` inserts in `scripts/**`, `deploy/**`, the
+seeders, `src/**` and `../association_web/e2e/**`:
+- no seeder, `cloud-*.sh`, `deploy/**` file or `kproof-data.mjs` creates one;
+- no SQL insert exists anywhere.
+
+From A2 the create body requires `head`. **There is no headless-create fallback.**
+
+| Repo | file:line | Notes |
+|---|---|---|
+| api | `scripts/kproof/proofs/lib.mjs:219` | shared fixture used by most runners |
+| api | `scripts/kproof/proofs/fin5.mjs:73` | |
+| api | `scripts/kproof/proofs/rv3.mjs:171-172` | blank national ID cases |
+| api | `scripts/kproof/proofs/bs.mjs:174`; error cases `:237-238,242-243,246` (the `body()` helper) | |
+| web | `e2e/cloud/bsw1.mjs:56`, `bsw3.mjs:88`, `bsw4.mjs:51`, `uia-seed.mjs:21` | |
+| web | `e2e/cloud/cr1.mjs:151` | already stale: it sends `caseTypeId`, which predates BS |
+| web | `e2e/cloud/bsw2.mjs:62,95` | creates through the UI form |
+
+The API rows change in A2's commit. **The web rows can't share an API commit** (other repo). A2 hands the list to the
+web; FAM-W1 updates them, and both ship in the coupled release.
+
+### §2 Contracts the plan §6 changes (before → after; the exact order is fixed in A2 and handed to the web)
+
+**`BeneficiarySummary`** (`BeneficiaryContracts.cs:7`; serves the list and the detail; nothing outside Beneficiaries
+uses it):
+- Before: `(Id, BeneficiaryNumber, FullNameAr, NationalId?, DateOfBirth?, Phone?, SocialStatusId, HouseholdSize?,
+  Address?, Notes?, IsActive, RegisteredOn, CaseTypes, Priority?)`
+- After: ✗ `NationalId` and `DateOfBirth` are removed; `HouseholdSize` is renamed `DeclaredHouseholdSize`; added:
+  - `Head{MemberId, MemberNumber, FullNameAr, NationalId?}?`
+  - `MembersCount`
+  - `IncomeStatus{Id, NameAr}?`, `MonthlyIncome?`, `IncomeSources?`
+  - `MergedInto{Id, Number}?`
+  - `HasOrphans`, `HasDisabledMember`
+
+**Commands and queries:**
+- `CreateBeneficiaryCommand` (`:28`):
+  - Before: `(FullNameAr, NationalId?, DateOfBirth?, Phone?, SocialStatusId, HouseholdSize?, Address?, Notes?,
+    CaseTypeIds, PriorityId?)`
+  - After: the family fields + the income fields + `Head: FamilyMemberInput` (required) + `Members?`
+- `UpdateBeneficiaryCommand` (`:33`) and `UpdateBeneficiaryRequest`: the family and income fields only.
+- `GetBeneficiariesQuery` (`:20`):
+  - adds `IncomeStatusId?`, `HasOrphans?`, `HasDisabledMember?`, `EducationStatusId?`;
+  - `Sort` adds `membersCount`; today only `priorityRank` is valid (`GetBeneficiaries.cs:63,119-120`).
+
+**New types:**
+- `FamilyMemberDto` (plan §2.2), whose health fields appear only with `Inventory.Beneficiaries.Members.Health`.
+- `IBeneficiaryDirectory.GetMembersAsync(ids)` → `FamilyMemberRef(Id, Number, FullNameAr, FamilyId, RelationAr,
+  IsActive, IsOrphan)`. `BeneficiaryRef` (`IBeneficiaryDirectory.cs:31`) is unchanged.
+
+**Search:**
+- Today:
+  - the list matches name, number and national ID;
+  - `SearchAsync` (`BeneficiaryDirectory.cs:22-43`) and `BeneficiarySearchSource.cs:20-23` match number and name only.
+- After: all three also match a member's name, national ID (normalised input) and `BEN_FAM_` number, and return the
+  family.
+
+**Finance (A3):** sponsorship create and update gain `MemberId?`, the read gains `member{…}?`, and the list gains
+`memberId` (`SponsorshipCommands.cs`, `GetSponsorships.cs:40-50`, `SponsorshipEndpoints.cs:22,39,43`).
+
+**Probes:**
+- `IBeneficiaryUsageProbe` (`BeneficiaryLinks.cs:70`) is unchanged.
+- New `IFamilyMemberUsageProbe` (A3).
+- New `IFamilyRestructureBlockerProbe` (A4, §6).
+
+### §3 Duplicate national IDs (R2, M2, M6)
+
+`scripts/fam/a0-duplicate-nid.sql` is read-only:
+- `SET default_transaction_read_only = on`, then `BEGIN … ROLLBACK`;
+- CTEs only, because a read-only transaction refuses even a TEMP view (found when running it).
+
+It runs:
+- **Q1:** duplicates as stored;
+- **Q2:** duplicates after normalisation;
+- the M2 self-check;
+- 14 counts.
+
+**Normalisation:** `btrim`, then `translate('٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹','01234567890123456789')` (20 → 20), then strip
+`[^0-9]`, then `'' → null`.
+
+**`EgyptianNationalId.TryParse`'s exact rules** (`src/SharedKernel/EgyptianNationalId.cs:43-108`):
+1. Not null or whitespace, and `Length == 14`. **There is no trim**: a value with a leading space fails.
+2. Every character is ASCII `'0'..'9'`. `char.IsDigit` is deliberately not used, so Arabic-Indic digits fail.
+3. The century digit is `'2'` (1900) or `'3'` (2000).
+4. The month (characters 4-5) is 1..12.
+5. The day (characters 6-7) is 1..`DaysInMonth(year, month)`.
+6. The date of birth is ≤ `today`.
+7. The governorate (characters 8-9) is in {01-04, 11-19, 21-29, 31-35, 88}.
+8. **The check digit is never enforced.**
+9. Gender is digit 13 (index 12): odd is male, even is female.
+
+**The SQL "parses" mirrors these exactly** (nested `CASE`, so no cast sees a non-digit). Its "today" is
+`now() AT TIME ZONE 'Africa/Cairo'` (the organisation calendar). The count is therefore labelled **parses**, not
+"plausible". Checked against 11 cases, all `t`:
+- valid; Feb 30; leap 1996-02-29 valid; 1997-02-29 invalid;
+- century 1; governorate 05; governorate 88; the future year 2099;
+- 13 characters; a leading space; month 13.
+
+**Cloud dev result (real run, quoted):**
+```
+ self-check translate | t  |       20 |     20
+ Q1 as stored   (0 rows)
+ Q2 normalised  (0 rows)
+ total beneficiaries 0 · active 0 · with a national id 0 · blank 0 · parses as stored 0 · malformed as stored 0
+ parses after normalisation 0 · malformed after normalisation 0 · changed by normalisation 0
+ non-digits left after btrim 0 · normalised to null 0 · duplicate groups as stored 0 · normalised 0 · rows in them 0
+```
+
+**Caveat:** the cloud dev database is migrations + kproof data, and contains **no beneficiaries at all**. These zeros
+prove nothing about production or local dev. They only prove the script runs.
+
+**Script exercised on synthetic rows (nothing persisted).** Nine `KPROOF-A0-*` rows and one `KPROOF-FAM-A0` social
+status were inserted in a transaction. The script's own `ROLLBACK` undid them, and afterwards `count(*)` was 0 and 0:
+```
+Q1 as stored   (0 rows)
+Q2 normalised | 29001011234567 | 4 | KPROOF-A0-1 (نشط) [29001011234567] | KPROOF-A0-2 (غير نشط) [ 29001011234567] | KPROOF-A0-3 (غير نشط) [٢٩٠٠١٠١١٢٣٤٥٦٧] | KPROOF-A0-4 (نشط) [2900101-1234567]
+Q2 normalised | 30502290123456 | 2 | KPROOF-A0-5 (نشط) [۳۰۵۰۲۲۹۰۱۲۳۴۵۶] | KPROOF-A0-6 (غير نشط) [30502290123456]
+total 9 · active 6 · with an id 8 · blank 0 · parses as stored 1 · malformed as stored 7 · parses normalised 4
+malformed normalised 3 · changed by normalisation 5 · non-digits left 4 · normalised to null 1
+duplicate groups as stored 0 · normalised 2 · rows in them 6
+```
+Every number was checked by hand. Q1 misses all six duplicate rows and Q2 finds them. Note that two **active** rows
+(`KPROOF-A0-1` and `-4`) collide only after normalisation, so today's filtered index allows them.
+
+**Recorded for A1 (M5):**
+- `FamilyMember.NationalId` is stored **normalised**.
+- The rule is one static `EgyptianNationalId.Normalize`, added to the existing SharedKernel type. **No new SharedKernel
+  file.**
+- `FamiliesV1` uses the identical SQL, and its proof compares the C# output with the SQL on every migrated row.
+- Search input is normalised the same way.
+
+### §4 Permission catalog
+- **Live now**, admin token on `GET /api/permissions/catalog`: **201** =
+  `{"Finance":39,"HR":27,"Identity":9,"Inventory":71,"Kitchen":53,"Settings":2}`.
+  - Inventory 71 = Inventory 56 + Beneficiaries 7 + Suppliers 8.
+  - The Beneficiaries permissions: `View`, `Create`, `Update`, `ChangeStatus`, `Delete`, `Attachments.View`,
+    `Attachments.Manage`.
+- **Role claims**, `hr.AspNetRoleClaims` via psql: Admin 201 · InventoryManager 74 · KitchenManager 48 · FinanceManager
+  41 · Storekeeper 39 · HR 27 · Cook 26 · Accountant 25 · Manager 7 · LoansOfficer 3 · Employee 3.
+- **After A2: 203.**
+  - New: `Inventory.Beneficiaries.Members.Health` and `Inventory.Beneficiaries.Restructure`, Module "Inventory";
+    `BeneficiariesPermissionSource.ExpectedCount` goes 7 → 9.
+  - Seeding is a one-time marker step, `Seed.FamiliesV1`, in `InventoryRoleSeeder`. It has the shape of
+    `Seed.BeneficiaryAttachmentsV1` (`:352-394`): every role holding `Inventory.Beneficiaries.Update` gets both.
+  - Expected: **Admin 203, InventoryManager 76, every other role unchanged.** `InventoryManager`'s dynamic V1 runs once,
+    so the marker is needed.
+- **Assertions that move in A2:**
+  - `scripts/kproof/proofs/lib.mjs:310-314`
+  - `scripts/cloud-verify.sh:18-23`
+  - `scripts/cloud-fresh-check.sh:55`
+  - `deploy/checks.sh:15`
+  - `bs.mjs:112-115,397-398` (its "4 base Beneficiaries permissions" filter must keep excluding the new ones)
+  - CLAUDE.md's counts
+  - the web's `core/permissions/permissions.ts` (W1)
+
+### §5 Outbox and events (A4)
+**Today:**
+- Beneficiaries maps the outbox (`BeneficiariesDbContext.cs:31`, `ConfigureOutbox(ownsMigration: false)`) and calls
+  `AddModuleIntegrationEvents` (`BeneficiariesModule.cs:38`), but registers zero handlers.
+- It **publishes nothing**, and Finance consumes no Beneficiaries event. Finance's only handlers are the vendor-receipt
+  handlers (`VendorReceiptHandlers.cs`).
+
+**R6, the reference graph (quoted from the csproj files):**
+
+| Project | ProjectReferences |
+|---|---|
+| `Finance.Contracts` | SharedKernel, BuildingBlocks |
+| `Beneficiaries.Contracts` | SharedKernel, BuildingBlocks |
+| `Beneficiaries.Application` | SharedKernel, BuildingBlocks, Beneficiaries.Contracts, Beneficiaries.Domain, Hr.Contracts, Beneficiaries.Infrastructure, Ams.Analyzers |
+| `Finance.Infrastructure` | SharedKernel, BuildingBlocks, BuildingBlocks.Web, Finance.Contracts, Finance.Domain, Kitchen.Contracts, Beneficiaries.Contracts, Ams.Analyzers |
+
+Adding `Beneficiaries.Application → Finance.Contracts` creates **no cycle**, because `Finance.Contracts` references no
+module. The events therefore keep the consumer-declared convention: `FamilyMembersMoved` and `FamilyMerged` go in
+`Finance.Contracts/Events`, beside `VendorReceiptConfirmed` (`FinanceIntegrationEvents.cs:19-30`). Never rename them.
+
+**Event payloads:** ids and primitives only (`EventId`, `OccurredAtUtc`, member ids, `FromFamilyId`, `ToFamilyId`,
+`FamilyEventId`). They are enqueued with `db.Outbox().Enqueue` in the restructure transaction.
+
+**A4 handler** (`Finance.Infrastructure/IntegrationEvents`):
+- Idempotency:
+  - `InboxDedupeDecorator` dedupes on `(EventId, HandlerName)` (`InboxDedupeDecorator.cs:145-172`);
+  - a new insert-only `fin.SponsorshipEvents` row, unique on `(SponsorshipId, SourceEventId)`, with the row trigger and
+    the no-truncate trigger (the `MoneyLedger` shape).
+- **R3 guard:**
+  - `FamilyMembersMoved` retargets only where `Status ∈ {Draft 1, Active 2, Suspended 3}`, `MemberId ∈ ids` and
+    `BeneficiaryId = fromFamilyId`.
+  - `FamilyMerged` retargets only where `Status ∈ {1, 2, 3}` and `BeneficiaryId = fromFamilyId`.
+  - Anything else is a recorded no-op.
+- The handler locks with `FOR UPDATE` and never throws for a business reason.
+- It gets a per-method AMS0002 pragma, named in Finance's non-handler list.
+- **Planned proof:** process `FamilyMerged` and then `FamilyMembersMoved`. The sponsorship must stay in the merge target.
+
+### §6 Restructure blockers (R4) — a read probe in many modules, never a cross-module write
+`Beneficiaries.Contracts` gets `IFamilyRestructureBlockerProbe.CountAsync(familyId) → [{code, moduleAr, kindAr,
+count}]`. It is registered scoped in each module, like `IBeneficiaryUsageProbe`. Each implementation counts org-wide,
+counts only, and carries a per-method AMS0002 pragma.
+
+| Module | Rows and exact status values | Error |
+|---|---|---|
+| Finance | `Loans` ⋈ `Borrowers` where `Borrower.BeneficiaryId = familyId` and `LoanStatus IN (Draft 1, AwaitingApproval 2, PayoutPending 3, Active 4)` (`LoanStatus.cs`) | `Family.MergeOpenLoan`; on a head move, `Family.MemberHasOpenLoan` |
+| Finance | `FinancialTransactions` where `PayeeBeneficiaryId = familyId` and `TransactionStatus IN (Draft 1, PendingApproval 2)` (`TransactionStatus.cs`) | `Family.MergePendingDocuments` |
+| Inventory | `Distributions` where `DistributionStatus = Draft 1`; `StockReturns` where `ReturnStatus = Draft 1` (`DistributionStatus.cs`, `ReturnStatus.cs`; Confirmed 2, Cancelled 3) | `Family.MergePendingDocuments` |
+| Kitchen | `MealDistributionLines` whose header `MealDistributions."Status"` is `DocumentStatus.Draft 1` (`DocumentStatus.cs`) | `Family.MergePendingDocuments` |
+
+Split and move are not blocked by drafts, because the source stays active.
+
+`Loan` has only `BorrowerId` (`Loan.cs:26`), and `Borrower.BeneficiaryId` is optional (`LoanSetup.cs:154`). The head-move
+rule is kept as written: the moved member is the source's head, and the source has an open loan. It does not compare the
+borrower's own national ID.
+
+### §7 The owner's duplicate check — commands to run (R7, M3, M4)
+
+**Local dev (Windows).** The container name is `ams-modular-postgres` (`docker-compose.yml:4`,
+`container_name: ams-modular-postgres`). Run from the repo root.
+```powershell
+# PowerShell
+Get-Content -Raw -Encoding utf8 scripts\fam\a0-duplicate-nid.sql | docker exec -i ams-modular-postgres psql -U postgres -d ams_modular -v ON_ERROR_STOP=1 -f -
+```
+```bash
+# Git Bash / WSL
+docker exec -i ams-modular-postgres psql -U postgres -d ams_modular -v ON_ERROR_STOP=1 -f - < scripts/fam/a0-duplicate-nid.sql
+```
+
+**Production (VPS).**
+- The stack lives in `/opt/ams` (`deploy/compose.prod.yml:1`): compose project `name: ams` (`:4`), service `db`
+  (`:20`).
+- `POSTGRES_USER` and `POSTGRES_DB` default to `postgres` and `ams_modular` (`:24-26`, `deploy/lib.sh:55-56`). If `.env`
+  overrides them, use its values.
+
+Stream the local file over ssh. Nothing is stored on the VPS, and no credential is typed or written:
+```bash
+ssh <user>@<vps> 'cd /opt/ams && docker compose -f compose.prod.yml --env-file .env exec -T db psql -U postgres -d ams_modular -v ON_ERROR_STOP=1 -f -' < scripts/fam/a0-duplicate-nid.sql
+```
+
+Alternatively, copy the file first with `scp scripts/fam/a0-duplicate-nid.sql <user>@<vps>:/opt/ams/`, then run on the
+VPS:
+```bash
+docker compose -f compose.prod.yml --env-file .env exec -T db psql -U postgres -d ams_modular -v ON_ERROR_STOP=1 -f - < a0-duplicate-nid.sql
+```
+and then `rm a0-duplicate-nid.sql`.
+
+The script is read-only by itself: `SET default_transaction_read_only = on`, then `BEGIN … ROLLBACK`, with no DDL. The
+superuser password never leaves the container's environment.
+
+**What A1 needs from the owner:**
+- the output from local dev **and** production;
+- if Q2 returns any group, either approval of the plan §5 default rule or a per-row decision.
+
+The default rule: the national ID stays on the active row, or on the most recently registered row if none is active.
+Every other copy's head member gets `NationalId = null` and the note «رقم قومي مكرر مع BEN_x: …».
+
+### §8 Notes for later sessions (R8)
+
+**`DeleteBeneficiary.cs:91-109`.** The `deleteSnapshot` is
+`{beneficiaryNumber, fullNameAr, socialStatusAr, caseTypesAr, priorityAr, attachments[{title, originalName, contentType,
+sizeBytes}], usages[{moduleAr, kindAr, count, cancelled}]}`. The interceptor's `old_values` also hold the row itself,
+which today includes `NationalId` and `DateOfBirth`. A4 adds `members[{number, fullNameAr, relation, gender, nationalId,
+dateOfBirth, status}]`, plus the events count.
+
+**`SetBeneficiaryActive.cs:41-47,63-64`.** The national-ID reactivation check and the 23505 → `NationalIdTaken` mapping
+are removed in A1/A2. Uniqueness moves to members, across every status, so reactivating a family can no longer clash.
+
+**`GetBeneficiaries.cs`.** `Head`, `MembersCount`, `HasOrphans` and `HasDisabledMember` are built with correlated
+subqueries, or one grouped join on `IX_FamilyMembers_FamilyId`. **Never one query per row.** Paging stays server-side.
+
+**Web `householdSize` → `declaredHouseholdSize`:**
+- `features/beneficiaries/drawer/beneficiary-drawer.html:31,98-99`
+- `beneficiary-drawer.ts:52,148,169,203`
+- `profile/beneficiary-profile-page.ts:54`
+- `list/beneficiaries-list.html:49-50`
+- `beneficiaries-list.ts:35,48,65,184-185,237`
+- `data/reference/models/master-data.model.ts:115`
+- `data/beneficiaries/models/beneficiary.model.ts:21`
+- `e2e/cloud/bsw2.mjs:184`
+
+**Source vs. plan (A1):**
+- `BEN_` stays width 4 (`CreateBeneficiary.cs:59`, `DocumentNumbering.NextAsync(db, "ben_number_seq", "BEN", 4, ct)`).
+  `BEN_FAM_` is width 6, from the new `ben.ben_fam_number_seq`.
+- The migrated head's `Gender` is derived in SQL from digit 13 of a normalised ID that parses under the §3 rules. It is
+  cross-checked against `EgyptianNationalId.TryParse` on every row.
+
+### Environment (cloud)
+- `scripts/cloud-setup.sh` stopped once at the migration step with «Run "dotnet tool restore"». After `dotnet tool
+  restore` (the root `dotnet-tools.json`), a re-run finished: the API was healthy on :5280. The script was not changed.
+- `AMS_TEST_PASSWORD` has no digit (the BS-A0 note), so one digit was appended **in memory** for this shell only.
+  Nothing was written to a file.
+
+### Gates
+- `dotnet build Ams.Modular.slnx -warnaserror`: green, no code changed.
+- `git diff --stat` shows only `docs/*` (6 files), `PROGRESS.md` and `scripts/fam/a0-duplicate-nid.sql`.
+
+**STOP.** A1 waits for "go" **and** for the owner's local and production duplicate results, or for the owner's approval
+of the plan §5 default rule.
