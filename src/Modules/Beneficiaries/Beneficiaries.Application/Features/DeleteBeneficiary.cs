@@ -29,7 +29,10 @@ internal sealed class DeleteBeneficiaryValidator : AbstractValidator<DeleteBenef
 /// <item>R9: the audit snapshot - the row's own values are in its Delete audit row anyway; the snapshot adds the
 /// case-type and priority NAMES, each attachment's title, file name and size, and the probe results (all zero) under
 /// <c>old_values.deleteSnapshot</c>;</item>
-/// <item>tracked deletes (attachments, links, the row), so each writes its own Delete audit row too.</item>
+/// <item>tracked deletes (attachments, links, the family's members, the row), so each writes its own Delete audit row
+/// too; the family's events go through the one trigger exception <c>FamiliesV1</c> made for this delete.</item>
+/// <item>FAM-A1 (plan §4.6): the family (this row) goes with its members, and the snapshot lists them; a family that took
+/// part in a merge (either side) is linked - 409 <c>Beneficiary.InUse</c> «دمج أسر».</item>
 /// </list>
 /// The audit rows already written about the beneficiary stay (history). Returns the attachments' stored paths.
 /// </summary>
@@ -57,7 +60,17 @@ internal sealed class DeleteBeneficiaryHandler(BeneficiariesDbContext db, IEnume
             usages.AddRange(await probe.CountAsync(command.Id, ct));
         }
 
+        // FAM-A1/A4 (plan §4.6): a family that was the source or the target of a merge is linked - its history explains
+        // another family's.
+        // Kept out of the probes' list (it is this module's own fact), so the snapshot's probe rows stay the BS-A4 six.
+        int merges = await db.Beneficiaries.CountAsync(b => b.MergedIntoId == command.Id, ct) + (beneficiary.MergedIntoId is null ? 0 : 1);
+
         List<BeneficiaryUsage> used = [.. usages.Where(u => u.Count > 0)];
+        if (merges > 0)
+        {
+            used.Add(new BeneficiaryUsage("المستفيدون", "دمج أسر", merges));
+        }
+
         if (used.Count > 0)
         {
             // BS-A8 (M3): «كفالات: 2 (منها 1 ملغاة)» - the cancelled share is shown, and still blocks.
@@ -74,6 +87,8 @@ internal sealed class DeleteBeneficiaryHandler(BeneficiariesDbContext db, IEnume
             ? await db.BeneficiaryPriorities.Where(p => p.Id == priorityId).Select(p => p.NameAr).FirstOrDefaultAsync(ct)
             : null;
         string? socialStatusName = await db.SocialStatuses.Where(s => s.Id == beneficiary.SocialStatusId).Select(s => s.NameAr).FirstOrDefaultAsync(ct);
+        List<FamilyMember> members = await db.FamilyMembers.Where(m => m.FamilyId == command.Id).OrderBy(m => m.MemberNumber).ToListAsync(ct);
+        int eventCount = await db.FamilyEvents.CountAsync(e => e.FamilyId == command.Id, ct);
 
         AuditSnapshots.AttachToDelete(beneficiary, new
         {
@@ -83,11 +98,35 @@ internal sealed class DeleteBeneficiaryHandler(BeneficiariesDbContext db, IEnume
             caseTypesAr = caseTypeNames,
             priorityAr = priorityName,
             attachments = attachments.Select(a => new { a.Title, a.OriginalName, a.ContentType, a.SizeBytes }).ToList(),
+            // FAM-A1 (plan §4.6): the members go with the family, so the snapshot keeps them (and the events' count).
+            members = members.Select(m => new
+            {
+                number = m.MemberNumber,
+                fullNameAr = m.FullNameAr,
+                relationAr = m.RelationAr,
+                isHead = m.IsHead,
+                gender = m.Gender?.ToString(),
+                nationalId = m.NationalId,
+                dateOfBirth = m.DateOfBirth,
+                status = m.Status.ToString(),
+                notes = m.Notes,
+            }).ToList(),
+            eventCount,
             usages = usages.Select(u => new { moduleAr = u.ModuleAr, kindAr = u.KindAr, count = u.Count, cancelled = u.Cancelled }).ToList(),
         });
 
         db.BeneficiaryAttachments.RemoveRange(attachments);
         db.BeneficiaryCaseTypes.RemoveRange(links);
+        db.FamilyMembers.RemoveRange(members);
+        if (eventCount > 0)
+        {
+            // FamilyEvents is insert-only; its trigger lets exactly this family's rows go for this transaction (R12 - the
+            // family delete is the one exception, FamiliesV1). Set-based on purpose: FamilyEvent is not IAuditable - the
+            // event count is in the family's Delete snapshot above.
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT set_config('ben.family_delete', {command.Id.ToString()}, true)", ct);
+            await db.FamilyEvents.Where(e => e.FamilyId == command.Id).ExecuteDeleteAsync(ct);
+        }
+
         db.Beneficiaries.Remove(beneficiary);
         await db.SaveChangesAsync(ct);
 

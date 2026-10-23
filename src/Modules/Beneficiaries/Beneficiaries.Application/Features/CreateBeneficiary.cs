@@ -44,25 +44,26 @@ internal sealed class CreateBeneficiaryHandler(BeneficiariesDbContext db, TimePr
 
         DateOnly today = OrganizationCalendar.Today(timeProvider);
 
-        // RV3 (INV-F14): a blank national id is "none" (null) - stored as "" it collided with the next
-        // blank one on UX_Beneficiaries_NationalId (filter: NationalId IS NOT NULL) as a generic 409.
-        string? nationalId = string.IsNullOrWhiteSpace(command.NationalId) ? null : command.NationalId;
-        if (nationalId is not null)
+        // FAM-A1: the person's identity goes on the head member (normalised); uniqueness is across every member of every
+        // family, whatever their status (O3). The A2 contract takes the head explicitly.
+        string? nationalId = EgyptianNationalId.Normalize(command.NationalId);
+        if (nationalId is not null && await db.FamilyMembers.AnyAsync(m => m.NationalId == nationalId, ct))
         {
-            bool taken = await db.Beneficiaries.AnyAsync(b => b.NationalId == nationalId && b.IsActive, ct);
-            if (taken)
-            {
-                return Result.Failure<Guid>(BeneficiaryErrors.NationalIdTaken);
-            }
+            return Result.Failure<Guid>(BeneficiaryErrors.NationalIdTaken);
         }
 
         string number = await DocumentNumbering.NextAsync(db, "ben_number_seq", "BEN", 4, ct);
-
         var beneficiary = Beneficiary.Create(
-            number, command.FullNameAr, nationalId, command.DateOfBirth, command.Phone,
-            command.SocialStatusId, command.PriorityId, command.HouseholdSize, command.Address, command.Notes, today, today);
-
+            number, command.FullNameAr, command.Phone, command.SocialStatusId, command.PriorityId, command.HouseholdSize,
+            command.Address, command.Notes, today, null, null, null);
         db.Beneficiaries.Add(beneficiary);
+
+        string memberNumber = await DocumentNumbering.NextAsync(db, "ben_fam_number_seq", FamilyMember.NumberPrefix, FamilyMember.NumberWidth, ct);
+        Gender? gender = EgyptianNationalId.TryParse(nationalId, today, out NationalIdInfo parsed) ? parsed.Gender : null;
+        db.FamilyMembers.Add(FamilyMember.Create(
+            beneficiary.Id, memberNumber, command.FullNameAr, FamilyRelation.Head, null, true, gender, nationalId,
+            command.DateOfBirth, command.Phone, false, null, today));
+
         await BeneficiaryClassification.SetCaseTypesAsync(db, beneficiary.Id, command.CaseTypeIds, ct);
         await db.SaveChangesAsync(ct);
         return Result.Success(beneficiary.Id);

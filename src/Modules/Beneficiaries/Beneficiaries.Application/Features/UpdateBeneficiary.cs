@@ -47,23 +47,21 @@ internal sealed class UpdateBeneficiaryHandler(BeneficiariesDbContext db, TimePr
             return classification;
         }
 
-        // RV3 (INV-F14): a blank national id is "none" (null) - stored as "" it collided with the next
-        // blank one on UX_Beneficiaries_NationalId (filter: NationalId IS NOT NULL) as a generic 409.
-        string? nationalId = string.IsNullOrWhiteSpace(command.NationalId) ? null : command.NationalId;
-        if (nationalId is not null)
+        // FAM-A1: the identity is the active head member's (the A2 contract moves it to the member endpoints).
+        FamilyMember? head = await db.FamilyMembers.FirstOrDefaultAsync(m => m.FamilyId == beneficiary.Id && m.IsHead && m.Status == MemberStatus.Active, ct);
+        string? nationalId = EgyptianNationalId.Normalize(command.NationalId);
+        if (nationalId is not null && await db.FamilyMembers.AnyAsync(m => m.NationalId == nationalId && (head == null || m.Id != head.Id), ct))
         {
-            bool taken = await db.Beneficiaries
-                .AnyAsync(b => b.NationalId == nationalId && b.IsActive && b.Id != command.Id, ct);
-            if (taken)
-            {
-                return Result.Failure(BeneficiaryErrors.NationalIdTaken);
-            }
+            return Result.Failure(BeneficiaryErrors.NationalIdTaken);
         }
 
         DateOnly today = OrganizationCalendar.Today(timeProvider);
         beneficiary.Update(
-            command.FullNameAr, nationalId, command.DateOfBirth, command.Phone,
-            command.SocialStatusId, command.PriorityId, command.HouseholdSize, command.Address, command.Notes, today);
+            command.FullNameAr, command.Phone, command.SocialStatusId, command.PriorityId, command.HouseholdSize, command.Address,
+            command.Notes, beneficiary.IncomeStatusId, beneficiary.MonthlyIncome, beneficiary.IncomeSources);
+        head?.UpdateDetails(
+            head.FullNameAr, head.Relation, head.RelationOther, head.Gender, nationalId, command.DateOfBirth, head.Phone, head.IsOrphan,
+            head.EducationStatusId, head.EducationDetail, head.WorkStatusId, head.Occupation, head.Notes, today);
         await BeneficiaryClassification.SetCaseTypesAsync(db, beneficiary.Id, command.CaseTypeIds, ct);
 
         await db.SaveChangesAsync(ct);

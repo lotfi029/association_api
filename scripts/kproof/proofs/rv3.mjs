@@ -170,7 +170,8 @@ export default async function rv3(f) {
     const caseType = sql1(`select "CaseTypeId" from ben."BeneficiaryCaseTypes" where "BeneficiaryId"='${beneficiary}' order by "CaseTypeId" limit 1`); // BS-A2: the join table
     const b1 = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-RV3 بلا رقم ${f.tag}-1`, nationalId: '  ', socialStatusId: social, caseTypeIds: [caseType] })).id;
     const b2 = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-RV3 بلا رقم ${f.tag}-2`, nationalId: ' ', socialStatusId: social, caseTypeIds: [caseType] })).id;
-    eq(sql1(`select count(*) from ben."Beneficiaries" where "Id" in ('${b1}','${b2}') and "NationalId" is null`), 2, 'blank ids stored as null');
+    // FAM-A1: the national id is the head member's now (ben."Beneficiaries"."NationalId" was dropped by FamiliesV1).
+    eq(sql1(`select count(*) from ben."FamilyMembers" where "FamilyId" in ('${b1}','${b2}') and "IsHead" and "NationalId" is null`), 2, 'blank ids stored as null');
     const all = (await api('GET', '/api/beneficiaries', admin)).length;
     const pct = (await api('GET', '/api/beneficiaries?searchText=%25', admin)).length;
     const literal = Number(sql1(`select count(*) from ben."Beneficiaries" where "IsActive" and ("FullNameAr" like '%\\%%' or "BeneficiaryNumber" like '%\\%%')`));

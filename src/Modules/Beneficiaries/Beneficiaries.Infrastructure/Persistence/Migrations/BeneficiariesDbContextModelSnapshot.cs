@@ -40,9 +40,6 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<DateOnly?>("DateOfBirth")
-                        .HasColumnType("date");
-
                     b.Property<string>("FullNameAr")
                         .IsRequired()
                         .HasMaxLength(150)
@@ -52,12 +49,22 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
                     b.Property<int?>("HouseholdSize")
                         .HasColumnType("integer");
 
+                    b.Property<string>("IncomeSources")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<Guid?>("IncomeStatusId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
-                    b.Property<string>("NationalId")
-                        .HasMaxLength(30)
-                        .HasColumnType("character varying(30)");
+                    b.Property<Guid?>("MergedIntoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal?>("MonthlyIncome")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
 
                     b.Property<string>("Notes")
                         .HasMaxLength(500)
@@ -91,17 +98,18 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("UX_Beneficiaries_Number");
 
+                    b.HasIndex("IncomeStatusId");
+
+                    b.HasIndex("MergedIntoId");
+
                     b.HasIndex("PriorityId");
 
                     b.HasIndex("SocialStatusId");
 
-                    b.HasIndex(new[] { "NationalId" }, "IX_Beneficiaries_NationalId_Search");
-
-                    b.HasIndex(new[] { "NationalId" }, "UX_Beneficiaries_NationalId")
-                        .IsUnique()
-                        .HasFilter("\"NationalId\" IS NOT NULL AND \"IsActive\"");
-
-                    b.ToTable("Beneficiaries", "ben");
+                    b.ToTable("Beneficiaries", "ben", t =>
+                        {
+                            t.HasCheckConstraint("CK_Beneficiaries_MonthlyIncome", "\"MonthlyIncome\" IS NULL OR \"MonthlyIncome\" >= 0");
+                        });
                 });
 
             modelBuilder.Entity("Beneficiaries.Domain.BeneficiaryAttachment", b =>
@@ -261,6 +269,278 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
                     b.ToTable("CaseTypes", "ben");
                 });
 
+            modelBuilder.Entity("Beneficiaries.Domain.EducationStatus", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .UseCollation("ar_eg_icu");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("EducationStatuses", "ben");
+                });
+
+            modelBuilder.Entity("Beneficiaries.Domain.FamilyEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ActorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("FamilyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte>("Kind")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<byte>("ReasonKind")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("ReasonText")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "FamilyId", "AtUtc" }, "IX_FamilyEvents_FamilyId_AtUtc");
+
+                    b.ToTable("FamilyEvents", "ben", t =>
+                        {
+                            t.HasCheckConstraint("CK_FamilyEvents_Kind", "\"Kind\" BETWEEN 1 AND 7");
+
+                            t.HasCheckConstraint("CK_FamilyEvents_ReasonKind", "\"ReasonKind\" BETWEEN 1 AND 7");
+
+                            t.HasCheckConstraint("CK_FamilyEvents_ReasonText", "char_length(\"ReasonText\") BETWEEN 3 AND 500");
+                        });
+                });
+
+            modelBuilder.Entity("Beneficiaries.Domain.FamilyMember", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly?>("DateOfBirth")
+                        .HasColumnType("date");
+
+                    b.Property<string>("EducationDetail")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<Guid?>("EducationStatusId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("FamilyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("FullNameAr")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .UseCollation("ar_eg_icu");
+
+                    b.Property<byte?>("Gender")
+                        .HasColumnType("smallint");
+
+                    b.Property<bool>("HasDisability")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("HealthNotes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid?>("HealthStatusId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsHead")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsOrphan")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("MemberNumber")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("NationalId")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Occupation")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<byte>("Relation")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("RelationOther")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<byte>("Status")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateOnly?>("StatusDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("StatusReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("WorkStatusId")
+                        .HasColumnType("uuid");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EducationStatusId");
+
+                    b.HasIndex("HealthStatusId");
+
+                    b.HasIndex("WorkStatusId");
+
+                    b.HasIndex(new[] { "FamilyId" }, "IX_FamilyMembers_FamilyId");
+
+                    b.HasIndex(new[] { "FamilyId" }, "UX_FamilyMembers_ActiveHead")
+                        .IsUnique()
+                        .HasFilter("\"IsHead\" AND \"Status\" = 1");
+
+                    b.HasIndex(new[] { "NationalId" }, "UX_FamilyMembers_NationalId")
+                        .IsUnique()
+                        .HasFilter("\"NationalId\" IS NOT NULL");
+
+                    b.HasIndex(new[] { "MemberNumber" }, "UX_FamilyMembers_Number")
+                        .IsUnique();
+
+                    b.ToTable("FamilyMembers", "ben", t =>
+                        {
+                            t.HasCheckConstraint("CK_FamilyMembers_Gender", "\"Gender\" IS NULL OR \"Gender\" IN (1, 2)");
+
+                            t.HasCheckConstraint("CK_FamilyMembers_Head", "NOT \"IsHead\" OR \"Relation\" = 1");
+
+                            t.HasCheckConstraint("CK_FamilyMembers_HeadActive", "NOT \"IsHead\" OR \"Status\" = 1");
+
+                            t.HasCheckConstraint("CK_FamilyMembers_Relation", "\"Relation\" BETWEEN 1 AND 12");
+
+                            t.HasCheckConstraint("CK_FamilyMembers_RelationOther", "\"Relation\" <> 12 OR \"RelationOther\" IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_FamilyMembers_Status", "\"Status\" BETWEEN 1 AND 3");
+                        });
+                });
+
+            modelBuilder.Entity("Beneficiaries.Domain.HealthStatus", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .UseCollation("ar_eg_icu");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("HealthStatuses", "ben");
+                });
+
+            modelBuilder.Entity("Beneficiaries.Domain.IncomeStatus", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .UseCollation("ar_eg_icu");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("IncomeStatuses", "ben");
+                });
+
             modelBuilder.Entity("Beneficiaries.Domain.SocialStatus", b =>
                 {
                     b.Property<Guid>("Id")
@@ -290,6 +570,37 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("SocialStatuses", "ben");
+                });
+
+            modelBuilder.Entity("Beneficiaries.Domain.WorkStatus", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .UseCollation("ar_eg_icu");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("WorkStatuses", "ben");
                 });
 
             modelBuilder.Entity("BuildingBlocks.Auditing.AuditLog", b =>
@@ -453,6 +764,16 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Beneficiaries.Domain.Beneficiary", b =>
                 {
+                    b.HasOne("Beneficiaries.Domain.IncomeStatus", null)
+                        .WithMany()
+                        .HasForeignKey("IncomeStatusId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Beneficiaries.Domain.Beneficiary", null)
+                        .WithMany()
+                        .HasForeignKey("MergedIntoId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Beneficiaries.Domain.BeneficiaryPriority", null)
                         .WithMany()
                         .HasForeignKey("PriorityId")
@@ -487,6 +808,39 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
                         .HasForeignKey("CaseTypeId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Beneficiaries.Domain.FamilyEvent", b =>
+                {
+                    b.HasOne("Beneficiaries.Domain.Beneficiary", null)
+                        .WithMany()
+                        .HasForeignKey("FamilyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Beneficiaries.Domain.FamilyMember", b =>
+                {
+                    b.HasOne("Beneficiaries.Domain.EducationStatus", null)
+                        .WithMany()
+                        .HasForeignKey("EducationStatusId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Beneficiaries.Domain.Beneficiary", null)
+                        .WithMany()
+                        .HasForeignKey("FamilyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Beneficiaries.Domain.HealthStatus", null)
+                        .WithMany()
+                        .HasForeignKey("HealthStatusId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Beneficiaries.Domain.WorkStatus", null)
+                        .WithMany()
+                        .HasForeignKey("WorkStatusId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 #pragma warning restore 612, 618
         }

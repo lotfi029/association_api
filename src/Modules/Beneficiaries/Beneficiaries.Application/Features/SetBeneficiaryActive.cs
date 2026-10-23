@@ -5,7 +5,6 @@ using Beneficiaries.Infrastructure;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 using SharedKernel;
 
 namespace Beneficiaries.Application.Features;
@@ -15,17 +14,9 @@ internal sealed class SetBeneficiaryActiveValidator : AbstractValidator<SetBenef
     public SetBeneficiaryActiveValidator() => RuleFor(c => c.Id).NotEmpty();
 }
 
-/// <summary>Inventory.Beneficiaries.ChangeStatus.
-/// <para>
-/// <b>INV-FIX-4/M9:</b> reactivating a beneficiary re-enters `UX_Beneficiaries_NationalId`'s own
-/// filtered scope (`IsActive`), so a national id that was free while this row was inactive can by
-/// now belong to a different active beneficiary - checked up front, with a caught 23505 as a race
-/// backstop (two concurrent reactivations of rows that happen to share a national id), rather than
-/// leaving a real 23505 to surface as a generic `Database.UniqueViolation` (the global exception
-/// handler still catches it, but this is a codeable, expected business failure, not a coincidence
-/// worth treating as a database anomaly).
-/// </para>
-/// </summary>
+/// <summary>Inventory.Beneficiaries.ChangeStatus. FAM-A1 (FAM-A0 R8): the INV-FIX-4/M9 national-id check on reactivation and
+/// its 23505 mapping are gone - national ids live on the family members, unique across every status, so reactivating a
+/// family can no longer clash on one.</summary>
 internal sealed class SetBeneficiaryActiveHandler(BeneficiariesDbContext db) : ICommandHandler<SetBeneficiaryActiveCommand>
 {
     public async Task<Result> HandleAsync(SetBeneficiaryActiveCommand command, CancellationToken ct = default)
@@ -38,16 +29,6 @@ internal sealed class SetBeneficiaryActiveHandler(BeneficiariesDbContext db) : I
 
         if (command.IsActive)
         {
-            if (!string.IsNullOrWhiteSpace(beneficiary.NationalId))
-            {
-                bool taken = await db.Beneficiaries
-                    .AnyAsync(b => b.NationalId == beneficiary.NationalId && b.IsActive && b.Id != beneficiary.Id, ct);
-                if (taken)
-                {
-                    return Result.Failure(BeneficiaryErrors.NationalIdTaken);
-                }
-            }
-
             beneficiary.Activate();
         }
         else
@@ -55,15 +36,7 @@ internal sealed class SetBeneficiaryActiveHandler(BeneficiariesDbContext db) : I
             beneficiary.Deactivate();
         }
 
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: "23505" })
-        {
-            return Result.Failure(BeneficiaryErrors.NationalIdTaken);
-        }
-
+        await db.SaveChangesAsync(ct);
         return Result.Success();
     }
 }

@@ -35,8 +35,12 @@ internal static class BeneficiaryReadModel
         joined = byPriorityRank
             ? joined.OrderBy(x => x.p == null).ThenBy(x => x.p.Rank).ThenBy(x => x.b.BeneficiaryNumber)
             : joined.OrderBy(x => x.b.BeneficiaryNumber);
+        // FAM-A1: the national id and date of birth are the active head member's now (the A2 contract replaces them).
         return joined.Select(x => new Row(
-            x.b.Id, x.b.BeneficiaryNumber, x.b.FullNameAr, x.b.NationalId, x.b.DateOfBirth, x.b.Phone, x.b.SocialStatusId, x.b.HouseholdSize,
+            x.b.Id, x.b.BeneficiaryNumber, x.b.FullNameAr,
+            db.FamilyMembers.Where(m => m.FamilyId == x.b.Id && m.IsHead && m.Status == MemberStatus.Active).Select(m => m.NationalId).FirstOrDefault(),
+            db.FamilyMembers.Where(m => m.FamilyId == x.b.Id && m.IsHead && m.Status == MemberStatus.Active).Select(m => m.DateOfBirth).FirstOrDefault(),
+            x.b.Phone, x.b.SocialStatusId, x.b.HouseholdSize,
             x.b.Address, x.b.Notes, x.b.IsActive, x.b.RegisteredOn, x.b.PriorityId, x.p != null ? x.p.NameAr : null,
             x.p != null ? (int?)x.p.Rank : null, x.p != null ? x.p.ColorToken : null));
     }
@@ -77,7 +81,7 @@ internal sealed class GetBeneficiariesHandler(BeneficiariesDbContext db) : IQuer
             beneficiaries = beneficiaries.Where(b =>
                 EF.Functions.ILike(b.FullNameAr, search, LikePattern.EscapeChar)
                 || EF.Functions.ILike(b.BeneficiaryNumber, search, LikePattern.EscapeChar)
-                || b.NationalId != null && EF.Functions.ILike(b.NationalId, search, LikePattern.EscapeChar));
+                || db.FamilyMembers.Any(m => m.FamilyId == b.Id && m.NationalId != null && EF.Functions.ILike(m.NationalId, search, LikePattern.EscapeChar)));
         }
 
         // BS-A2: any match among the beneficiary's case types; the priority filter.

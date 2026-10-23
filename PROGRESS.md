@@ -15812,3 +15812,181 @@ subqueries, or one grouped join on `IX_FamilyMembers_FamilyId`. **Never one quer
 
 **STOP.** A1 waits for "go" **and** for the owner's local and production duplicate results, or for the owner's approval
 of the plan §5 default rule.
+
+## FAM-A1 — schema, members domain, `FamiliesV1` (cloud, claude/relaxed-gates-rnwsiy)
+
+**Inputs:** `docs/FAMILIES-PLAN.md` §2 and §5, plus FAM-A0 R2/M5/M6. **Owner decision this round:** the plan §5 duplicate
+default rule is approved, and the migration applies it.
+
+### What changed
+- **SharedKernel:** `EgyptianNationalId.Normalize(string?)`, added to the existing type (M5, no new file). It maps
+  Arabic-Indic and Persian digits to 0-9, removes every other non-digit, and returns null for an empty result. Trimming
+  first doesn't change the result.
+- **Domain:**
+  - four lookups: `EducationStatus`, `WorkStatus`, `HealthStatus`, `IncomeStatus` (the `SocialStatus` shape);
+  - `FamilyMember`, holding the full plan §2.2 shape. FR-BEN-005's date-of-birth rule moved here unchanged, and the
+    national ID is stored normalised. It already carries the A4 methods `MakeHead`, `StepDown`, `SetRelation`,
+    `MoveTo`;
+  - `FamilyEvent`, insert-only and not an `Entity`;
+  - `FamilyEnums.cs`: relation, member status, event kind, reason kind, and their Arabic labels;
+  - `Beneficiary`, now the family: `NationalId` and `DateOfBirth` removed; `IncomeStatusId`, `MonthlyIncome`
+    (numeric(12,2), ≥ 0), `IncomeSources` (300) and `MergedIntoId` (self-FK) added; `Rename` and `MarkMergedInto`
+    added.
+- **EF:**
+  - `FamilyMemberConfiguration`: `UX_FamilyMembers_NationalId`, filtered `"NationalId" IS NOT NULL` (all statuses);
+    `UX_FamilyMembers_ActiveHead`, filtered `"IsHead" AND "Status" = 1`; `IX_FamilyMembers_FamilyId`;
+    `UX_FamilyMembers_Number`; and six CHECKs: relation range, «أخرى» needs text, head ⇒ relation Head, gender,
+    status, head ⇒ Active.
+  - `FamilyEventConfiguration`: kind, reason and text CHECKs, and the jsonb payload.
+  - Four lookup configurations.
+  - The beneficiary configuration loses both national-ID indexes, and gains the income and merge FKs and
+    `CK_Beneficiaries_MonthlyIncome`.
+- **Migration `20261023092256_FamiliesV1`**, hand-ordered:
+  1. the tables and columns, then the four lookups seeded with fixed ids (11, 8, 5 and 5 rows, plan §2.3);
+  2. the `FamilyEvents` insert-only function, row trigger and no-truncate trigger, plus `REVOKE UPDATE … FROM PUBLIC`;
+  3. `ben.ben_fam_number_seq`;
+  4. **one head member per beneficiary**, numbered by `BeneficiaryNumber` order, with:
+     - the national ID normalised;
+     - the duplicate rule applied;
+     - gender taken from digit 13 when the normalised ID parses under `TryParse`'s exact rules;
+     - a note keeping the as-typed value wherever normalisation changed it;
+  5. **the proof inside the migration** (a `DO $$ … RAISE EXCEPTION` block): member count = beneficiary count; exactly
+     one active head per family; `EXCEPT` both ways = 0 over (id, name, expected ID, date of birth, phone, note); the
+     duplicate notes match;
+  6. **only then** drop `Beneficiaries.NationalId`, `DateOfBirth`, `UX_Beneficiaries_NationalId` and
+     `IX_Beneficiaries_NationalId_Search`.
+- **The A1 shim** keeps the old contract working until A2 replaces it:
+  - create writes the family and its head member;
+  - update edits the head's ID and date of birth;
+  - the read model takes the ID and date of birth from the active head;
+  - the list search also matches any member's ID.
+  - Uniqueness is now across every member of every status.
+- **`SetBeneficiaryActive`** (FAM-A0 R8): the national-ID check on reactivation and the 23505 mapping are removed.
+- **Delete (from A4, brought forward):** `FamiliesV1` makes a delete impossible unless the members go too, so the BS-A4
+  delete now:
+  - removes the family's members;
+  - removes its events, through the one trigger exception (`SET LOCAL ben.family_delete`, below);
+  - adds `members[]` and `eventCount` to the snapshot;
+  - refuses a family that took part in a merge, on either side (409 «دمج أسر»). The probe rows in the snapshot stay the
+    BS-A4 six.
+- **kproof:** `rv3.mjs:173` now asserts the blank ID on the head member, because the column is gone. `scripts/fam/seed-pre-a1.mjs`
+  (new) creates the realistic pre-FAM rows the proofs use.
+
+### Decisions taken
+- **`FamilyEvents` is insert-only, with one exception:** the family delete (R12's family-delete case, plan §4.6).
+  - The trigger lets a DELETE through only when `current_setting('ben.family_delete', true)` equals that row's
+    `FamilyId`. The delete handler sets it with `set_config(…, true)`, which scopes it to the transaction.
+  - It is therefore `REVOKE UPDATE` only, not `UPDATE, DELETE`: the application role needs DELETE for that one path.
+    So it is deliberately not one of `check-ledgers`' "UPDATE, DELETE" ledgers (`check-ledgers` still OK: 6).
+- **Down protects data:** it refuses (`RAISE`) whenever the database holds anything it can't return losslessly —
+  non-head members, any member note (including the duplicate and as-typed notes FamiliesV1 writes), events, or merges.
+  The full way back is the pre-FAM dump plus `ben_identity_backup.csv`.
+- **Duplicate rule** (plan §5, owner-approved): within a normalised ID, the keeper is the active row, else the latest
+  `RegisteredOn`, then the latest number by length and then text. Every other copy's head gets `NationalId = null` and
+  «رقم قومي مكرر مع BEN_x: <as typed>».
+- **Member number order** is by `length(BeneficiaryNumber), BeneficiaryNumber`, so `BEN_10000` sorts after `BEN_9999`.
+- **Found while proving:** a bare `SELECT setval(…)` is fine in the plain script but fails inside the idempotent script's
+  PL/pgSQL wrapper («query has no destination»). It is wrapped in its own `DO $seq$`. Found by `cloud-fresh-check.sh`.
+
+### Proofs (cloud dev, real runs)
+**Data before the migration.** `seed-pre-a1.mjs` ran at HEAD `25b84cf` (pre-FAM API). It created 12 `KPROOF-FAM-A1`
+beneficiaries covering: a valid ID; an active/inactive pair with the same ID; a padded ID; Arabic-Indic digits; a dash;
+a dash-twin in Arabic digits, inactive; a malformed `12345`; a hand-typed date of birth; no ID; Persian digits; and a
+blank. Two have attachments, and there are 13 case-type links.
+
+The duplicate script on that data:
+```
+Q1 as stored  | 28501011234561 | 2 | BEN_0002 … (غير نشط) | BEN_0003 … (نشط)
+Q2 normalised | 28501011234561 | 2 | BEN_0002 [28501011234561] | BEN_0003 [28501011234561]
+Q2 normalised | 29907071234564 | 2 | BEN_0006 (نشط) [2990707-1234564] | BEN_0007 (غير نشط) [٢٩٩٠٧٠٧١٢٣٤٥٦٤]
+total 12 · active 9 · with an id 10 · parses as stored 4 · malformed as stored 6 · parses normalised 9 · malformed normalised 1
+changed by normalisation 5 · non-digits left 4 · duplicate groups as stored 1 · normalised 2 · rows in them 4
+```
+
+**Protection before the migration:**
+- `pg_dump -Fc` → `scratchpad/ams_modular_pre_fam.dump` (452,318 bytes);
+- `fam_snap` copies of `Beneficiaries`, `BeneficiaryCaseTypes`, `SocialStatuses` and `BeneficiaryAttachments` (dev
+  only, like `bs_snap`);
+- `scratchpad/ben_identity_backup.csv`: **12 rows** plus the header.
+
+**The migration** (`dotnet ef migrations script BSAttachments FamiliesV1` | psql):
+```
+NOTICE:  FamiliesV1 proof: 12 beneficiaries -> 12 head members, one active head each, EXCEPT both ways 0, 2 duplicate notes
+```
+
+**After the migration, kept columns** (13 kept `Beneficiaries` columns vs `fam_snap`): `EXCEPT` both ways = **0 | 0**.
+Checksums before and after, `diff` identical:
+```
+Beneficiaries(kept cols) | 12 | f30b7bc1aa656d290293c389e8e87737
+BeneficiaryCaseTypes     | 13 | 307c0601bc68fae940a51a09b9cd94f3
+SocialStatuses           |  1 | 80e0083f8b83f9b4532183b4ec5eb604
+BeneficiaryAttachments   |  2 | b3619b53ecac891c51247ee357d40620
+```
+
+**Identity, snapshot → head member** (as typed | stored | DOB before | DOB after | gender | note):
+```
+BEN_0001 BEN_FAM_000001 29001011234567 | 29001011234567 | 1990-01-01 | 1990-01-01 | 2 |
+BEN_0002 BEN_FAM_000002 28501011234561 | ∅ | 1985-01-01 | 1985-01-01 | ∅ | رقم قومي مكرر مع BEN_0003: 28501011234561
+BEN_0003 BEN_FAM_000003 28501011234561 | 28501011234561 | 1985-01-01 | 1985-01-01 | 2 |
+BEN_0004 BEN_FAM_000004  29505051234562  | 29505051234562 | ∅ | ∅ | 2 | الرقم القومي كما سُجّل:  29505051234562
+BEN_0005 BEN_FAM_000005 ٢٩٨٠٣٠٣١٢٣٤٥٦٣ | 29803031234563 | ∅ | ∅ | 2 | الرقم القومي كما سُجّل: ٢٩٨٠٣٠٣١٢٣٤٥٦٣
+BEN_0006 BEN_FAM_000006 2990707-1234564 | 29907071234564 | ∅ | ∅ | 2 | الرقم القومي كما سُجّل: 2990707-1234564
+BEN_0007 BEN_FAM_000007 ٢٩٩٠٧٠٧١٢٣٤٥٦٤ | ∅ | ∅ | ∅ | ∅ | رقم قومي مكرر مع BEN_0006: ٢٩٩٠٧٠٧١٢٣٤٥٦٤؛ الرقم القومي كما سُجّل: ٢٩٩٠٧٠٧١٢٣٤٥٦٤
+BEN_0008 BEN_FAM_000008 12345 | 12345 | ∅ | ∅ | ∅ |
+BEN_0009 BEN_FAM_000009 30001011234565 | 30001011234565 | 2000-02-02 | 2000-02-02 | 2 |      (hand-typed DOB kept)
+BEN_0010 BEN_FAM_000010 ∅ | ∅ | 1975-06-15 | 1975-06-15 | ∅ |
+BEN_0011 BEN_FAM_000011 ۲۹۶۱۲۱۲۱۲۳۴۵۶۶ | 29612121234566 | ∅ | ∅ | 2 | الرقم القومي كما سُجّل: ۲۹۶۱۲۱۲۱۲۳۴۵۶۶
+BEN_0012 BEN_FAM_000012 ∅ | ∅ | ∅ | ∅ | ∅ |
+```
+Every typed value survives, either stored normalised or kept in the note.
+
+Afterwards:
+- 0 dropped columns and 0 old indexes remain;
+- the lookups are Education 11, Work 8, Health 5, Income 5;
+- `ben_fam_number_seq` stands at 12.
+
+**C# = SQL cross-check** (a temporary anonymous route, removed before commit; it now returns 404). On every
+`fam_snap` row it compared C# `Normalize` with the migration's SQL, the stored member ID with C# `Normalize`, and the
+stored gender with C# `TryParse`:
+```
+{"rows":12,"normMismatch":0,"storedMismatch":0,"genderMismatch":0,"details":[]}
+```
+
+**API smoke test (A1 shim):**
+- a search for `2990707` finds `BEN_0006 29907071234564` (the member ID, normalised);
+- creating a family with `٢٩٠٠١٠١١٢٣٤٥٦٧` (BEN_0001's ID in Arabic digits) → 409 `Beneficiary.NationalIdTaken`;
+- `2 9 1 0 1 0 1 1 2 3 4 5 6 8` → 201, member `BEN_FAM_000013 29101011234568 1991-01-01 2` (derived DOB and gender).
+
+**Down, on a scratch copy of dev** (`ams_fam_scratch`, restored from a dump of the migrated dev DB, then dropped):
+- dev's real shape has notes, so Down refuses:
+  `ERROR: FamiliesV1.Down: families have members, notes, events or merges - restore the pre-FAM dump instead`;
+  the 13 members are untouched.
+- An earlier run with the first, weaker guard did Down: the tables were gone, the two indexes were back, and 13 rows had
+  their ID and DOB restored. Two rows differed: the duplicate losers, whose typed value lived only in the note that
+  Down drops. Then Up again gave `13 -> 13 … EXCEPT both ways 0`. **That is why the guard was tightened to refuse on any
+  note.**
+
+**Fresh database** (`cloud-fresh-check.sh`): all seven contexts migrate clean, including
+`NOTICE: FamiliesV1 proof: 0 beneficiaries -> 0 head members…`; `/health` = 200; catalog = 201.
+
+**Runners** (dev, after the migration):
+```
+| rv3 | 9 | 9 | 0 |   | fin5 | 12 | 12 | 0 |   | bs | 46 | 45 | 1 |
+```
+- bs A4.3 and A8.3 (the delete) failed on the first run with 409, because of the `FamilyMembers` FK. They pass after the
+  delete change above.
+- **bs A6.1 still fails** for a reason unrelated to FAM: the URL has an empty order id
+  (`/api/kitchen/reports/production//csv`), because a production order exists only after the kitchen runners have run.
+  It is proved in the full suite at A4.
+
+**Gates:**
+- `dotnet build -warnaserror` 0/0;
+- `format-check.sh` exit 0 (with the NameEn guard);
+- `check-resx`: 0 missing;
+- `check-ledgers`: OK, 6.
+- `has-pending-model-changes`: none.
+
+**Assertions changed:** `rv3.mjs:173`, which now reads the head member instead of the dropped column.
+
+**Dev writes left in place** (`KPROOF-` named, BR-007): 13 `KPROOF-FAM-A1` families with their members, 1 social
+status, 2 case types and 2 attachments.
