@@ -14,5 +14,18 @@ internal sealed class FinanceFamilyMemberUsageProbe(FinanceDbContext db) : IFami
         new("المالية", "كفالات", await db.Sponsorships.CountAsync(s => s.MemberId == memberId, ct),
             await db.Sponsorships.CountAsync(s => s.MemberId == memberId && s.Status == SponsorshipStatus.Cancelled, ct)),
     ];
+
+    /// <summary>FAM-A5 (F1): Draft, Active and Suspended sponsorships naming the member (they keep generating installments
+    /// and taking payments) - every fund, numbers only.</summary>
+    public async Task<IReadOnlyList<LiveMemberUsage>> LiveAsync(Guid memberId, CancellationToken ct = default)
+    {
+        List<string> numbers = await db.Sponsorships.AsNoTracking()
+            .Where(s => s.MemberId == memberId
+                && (s.Status == SponsorshipStatus.Draft || s.Status == SponsorshipStatus.Active || s.Status == SponsorshipStatus.Suspended))
+            .OrderBy(s => s.Number)
+            .Select(s => s.Number)
+            .ToListAsync(ct);
+        return numbers.Count == 0 ? [] : [new("المالية", "كفالات نشطة", numbers)];
+    }
 #pragma warning restore AMS0002
 }

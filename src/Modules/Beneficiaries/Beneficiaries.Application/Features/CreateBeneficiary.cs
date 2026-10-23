@@ -4,6 +4,7 @@ using Beneficiaries.Domain.Errors;
 using Beneficiaries.Infrastructure;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -59,6 +60,14 @@ internal sealed class CreateBeneficiaryHandler(BeneficiariesDbContext db, ICurre
         if (check.IsSuccess && ids.Distinct().Count() != ids.Count)
         {
             check = Result.Failure(FamilyMemberErrors.NationalIdRepeated);
+        }
+
+        // FAM-A5 (F5): every member's national-id lock at once, sorted (AcquireXactAsync orders the keys), BEFORE any check -
+        // two creates sharing two ids in opposite request order would otherwise deadlock. The per-member check below
+        // re-takes its own key, already held (a no-op wait).
+        if (check.IsSuccess && ids.Count > 0)
+        {
+            await AdvisoryLock.AcquireXactAsync(db, ids.Select(NationalIdLock.KeyFor), ct);
         }
 
         bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);

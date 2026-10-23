@@ -116,8 +116,11 @@ internal sealed class ChangeFamilyHeadValidator : AbstractValidator<ChangeFamily
     }
 }
 
-/// <summary>Inventory.Beneficiaries.Restructure (plan §4.3) - one call, one transaction, one <c>HeadChanged</c> event.</summary>
-internal sealed class ChangeFamilyHeadHandler(BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
+/// <summary>Inventory.Beneficiaries.Restructure (plan §4.3) - one call, one transaction, one <c>HeadChanged</c> event.
+/// FAM-A5 (F1): an old head recorded Deceased or Left is checked like a member status change (409
+/// <c>FamilyMember.HasLiveSponsorship</c>).</summary>
+internal sealed class ChangeFamilyHeadHandler(
+    BeneficiariesDbContext db, IEnumerable<IFamilyMemberUsageProbe> probes, ICurrentUser currentUser, TimeProvider timeProvider)
     : ICommandHandler<ChangeFamilyHeadCommand>
 {
     public async Task<Result> HandleAsync(ChangeFamilyHeadCommand command, CancellationToken ct = default)
@@ -151,6 +154,17 @@ internal sealed class ChangeFamilyHeadHandler(BeneficiariesDbContext db, ICurren
 
         DateOnly today = OrganizationCalendar.Today(timeProvider);
         EnumInput.TryParseDefined(command.OldHeadStatus, out OldHeadOutcome outcome);
+
+        // FAM-A5 (F1): an old head who dies or leaves must not stay named by a live sponsorship.
+        if (oldHead is not null && outcome is OldHeadOutcome.Deceased or OldHeadOutcome.Left)
+        {
+            Result live = await FamilyMemberWriter.CheckNoLiveUsageAsync(db, probes, oldHead.Id, ct);
+            if (live.IsFailure)
+            {
+                return live;
+            }
+        }
+
         var before = active.Select(m => new { m.Id, m.MemberNumber, relation = m.Relation.ToString() }).ToList();
         string familyNameBefore = family.FullNameAr;
 

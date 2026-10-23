@@ -4491,10 +4491,25 @@ the session branch only (M1). Full proofs in PROGRESS `## FAM-A0` … `## FAM-A4
   `99-grants.sql`); `SponsorshipDetail.history[]` reads it. Its Down refuses while it holds rows.
 - **`ben.FamilyEvents` is insert-only too, with one exception:** its trigger lets a DELETE through only for the family
   named by the transaction-local setting `ben.family_delete`, which only `DeleteBeneficiaryHandler` sets. Only
-  `REVOKE UPDATE` (not DELETE) - so it is deliberately not a `check-ledgers` ledger.
-- **BR-007 exceptions added (recorded):** (1) member DELETE (`Inventory.Beneficiaries.Update`) - a non-head member that
-  no `IFamilyMemberUsageProbe` counts, for a data-entry mistake only, with an audit snapshot; (2) the family delete
+  `REVOKE UPDATE` (not DELETE) - so it is not on `check-ledgers`' insert-only list but on its "UPDATE only" list (FAM-A5/F4).
+- **BR-007 exceptions added (recorded):** (1) member DELETE (`Inventory.Beneficiaries.Delete`, Admin only - the family
+  delete's gate since FAM-A5/F3; add, edit and status stay `Update`) - a non-head member that no `IFamilyMemberUsageProbe`
+  counts, for a data-entry mistake only, with an audit snapshot; (2) the family delete
   (BS-A4's exception) now also removes its members and events, the snapshot listing them.
+- **A member named by a live document can't die or leave (FAM-A5/F1):** `IFamilyMemberUsageProbe.LiveAsync` (Finance:
+  Draft / Active / Suspended sponsorships with their numbers) through ONE check, `FamilyMemberWriter.CheckNoLiveUsageAsync`
+  (member link key EXCLUSIVE first, then the probes), called by the member status change (Deceased / Left) and by the head
+  change for the old head (`oldHeadStatus` Deceased / Left) → 409 `FamilyMember.HasLiveSponsorship` («كفالات نشطة: 1
+  (SPN_…)», `liveUsages[]`). **A new module storing member ids implements `LiveAsync` too**, or a death leaves its document
+  running.
+- **A merged family is history (FAM-A5/F2):** no member is added to it and none of its remaining members returns to Active
+  (409 `Family.AlreadyMerged`); their details stay editable (data correction).
+- **Family create takes every national-id lock at once (FAM-A5/F5):** normalise all ids, one sorted
+  `AdvisoryLock.AcquireXactAsync`, then the per-member checks - never one lock per member in request order.
+- **`FamilyMember.Status` is the member's state (FAM-A5/F6);** the convention `IsActive` column is always true and never
+  read (fam A1.1 asserts it).
+- **`ben."FamilyEvents"` loses UPDATE (not DELETE) for `ams_app`** in `99-grants.sql`; `check-ledgers.sh` keeps a second,
+  "UPDATE only" list (migrations' `REVOKE UPDATE ON … FROM PUBLIC` = the grants file's `REVOKE UPDATE ON … FROM ams_app`).
 - **Counts:** catalog **203** (Beneficiaries 9: + `Members.Health`, `Restructure`, granted once by `Seed.FamiliesV1` to
   every role holding `Inventory.Beneficiaries.Update`); Admin 203, InventoryManager 76.
 - **AMS0002 (FAM):** no handler-class pragma. Non-handler lists + Finance `FinanceFamilyMemberUsageProbe.CountAsync`,

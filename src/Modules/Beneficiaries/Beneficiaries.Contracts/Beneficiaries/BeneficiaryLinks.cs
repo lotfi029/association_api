@@ -129,4 +129,12 @@ public static class FamilyMemberLinkGuard
 public interface IFamilyMemberUsageProbe
 {
     Task<IReadOnlyList<BeneficiaryUsage>> CountAsync(Guid memberId, CancellationToken ct = default);
+
+    /// <summary>FAM-A5 (F1): the LIVE documents naming the member - ones that would keep running for someone who died or
+    /// left (Finance: Draft, Active and Suspended sponsorships). Empty when there are none. A member is recorded Deceased
+    /// or Left only when every probe returns nothing.</summary>
+    Task<IReadOnlyList<LiveMemberUsage>> LiveAsync(Guid memberId, CancellationToken ct = default);
 }
+
+/// <summary>FAM-A5 (F1): one kind of live document naming a member, with its document numbers (ordered).</summary>
+public sealed record LiveMemberUsage(string ModuleAr, string KindAr, IReadOnlyList<string> Numbers);

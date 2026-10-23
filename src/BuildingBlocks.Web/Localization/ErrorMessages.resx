@@ -1720,4 +1720,7 @@
   <data name="Family.MergePendingDocuments" xml:space="preserve">
     <value>على الأسرة مستندات لم تكتمل ({0})؛ أكملها أو ألغها أولًا.</value>
   </data>
+  <data name="FamilyMember.HasLiveSponsorship" xml:space="preserve">
+    <value>هذا الفرد مذكور في كفالات قائمة ({0})؛ علّق أو أنهِ أو ألغِ الكفالة، أو احذف الفرد منها إن كانت مسودة.</value>
+  </data>
 </root>

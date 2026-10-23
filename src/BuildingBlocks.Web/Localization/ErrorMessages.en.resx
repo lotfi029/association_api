@@ -1708,4 +1708,7 @@
   <data name="Family.MergePendingDocuments" xml:space="preserve">
     <value>The family has pending documents ({0}); finish or cancel them first.</value>
   </data>
+  <data name="FamilyMember.HasLiveSponsorship" xml:space="preserve">
+    <value>The member is named by live sponsorships ({0}); suspend, complete or cancel the sponsorship, or remove the member from it if it is a draft.</value>
+  </data>
 </root>

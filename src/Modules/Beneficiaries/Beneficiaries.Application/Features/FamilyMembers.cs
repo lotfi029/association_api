@@ -197,6 +197,31 @@ internal static class FamilyMemberWriter
     }
 
     public static Gender? ParseGender(string? value) => EnumInput.TryParseDefined(value, out Gender g) ? g : null;
+
+    /// <summary>FAM-A5 (F1): the one check before a member is recorded Deceased or Left (the member status change and the
+    /// old head in a head change) - 409 <c>FamilyMember.HasLiveSponsorship</c> while any
+    /// <see cref="IFamilyMemberUsageProbe.LiveAsync"/> returns a document. Takes the member's link key EXCLUSIVELY first (the
+    /// member delete's order): a sponsorship being linked to the member holds it shared until it commits, so it either
+    /// lands before this read or its <see cref="FamilyMemberLinkGuard"/> waits and then sees the new status.</summary>
+    public static async Task<Result> CheckNoLiveUsageAsync(
+        BeneficiariesDbContext db, IEnumerable<IFamilyMemberUsageProbe> probes, Guid memberId, CancellationToken ct)
+    {
+        await AdvisoryLock.AcquireXactAsync(db, [FamilyMemberLinkLock.KeyFor(memberId)], ct);
+        List<LiveMemberUsage> live = [];
+        foreach (IFamilyMemberUsageProbe probe in probes)
+        {
+            live.AddRange(await probe.LiveAsync(memberId, ct));
+        }
+
+        if (live.Count == 0)
+        {
+            return Result.Success();
+        }
+
+        string usageAr = string.Join("، ", live.Select(u => $"{u.KindAr}: {u.Numbers.Count} ({string.Join("، ", u.Numbers)})"));
+        return Result.Failure(FamilyMemberErrors.HasLiveSponsorship(
+            usageAr, [.. live.Select(u => (object)new { moduleAr = u.ModuleAr, kindAr = u.KindAr, count = u.Numbers.Count, numbers = u.Numbers })]));
+    }
 }
 
 /// <summary>FAM-A2: the one member read shape (plan §6). Health fields only when <paramref name="health"/>.</summary>
@@ -263,15 +288,22 @@ internal sealed class AddFamilyMemberValidator : AbstractValidator<AddFamilyMemb
 }
 
 /// <summary>Inventory.Beneficiaries.Update - a new non-head member (a second head is never added here: 400
-/// <c>FamilyMember.RelationHeadNotAllowed</c>).</summary>
+/// <c>FamilyMember.RelationHeadNotAllowed</c>). FAM-A5 (F2): never to a merged family (409 <c>Family.AlreadyMerged</c>).</summary>
 internal sealed class AddFamilyMemberHandler(BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
     : ICommandHandler<AddFamilyMemberCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(AddFamilyMemberCommand command, CancellationToken ct = default)
     {
-        if (!await db.Beneficiaries.AnyAsync(b => b.Id == command.FamilyId, ct))
+        var family = await db.Beneficiaries.Where(b => b.Id == command.FamilyId).Select(b => new { b.MergedIntoId }).FirstOrDefaultAsync(ct);
+        if (family is null)
         {
             return Result.Failure<Guid>(BeneficiaryErrors.NotFound);
+        }
+
+        // FAM-A5 (F2): a merged family is inactive for good - a member added to it would be stranded.
+        if (family.MergedIntoId is not null)
+        {
+            return Result.Failure<Guid>(FamilyErrors.AlreadyMerged);
         }
 
         FamilyMemberInputs.TryRelation(command.Member.Relation, out FamilyRelation relation);
@@ -373,8 +405,11 @@ internal sealed class ChangeFamilyMemberStatusValidator : AbstractValidator<Chan
 
 /// <summary>Inventory.Beneficiaries.Update (plan §4.2): Active, Deceased or Left with a date (default today) and a reason.
 /// A head can't leave or die here - 409 <c>FamilyMember.HeadMustBeReplaced</c> (the head change comes first). Writes a
-/// <c>MemberStatusChanged</c> event on the family's history.</summary>
-internal sealed class ChangeFamilyMemberStatusHandler(BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
+/// <c>MemberStatusChanged</c> event on the family's history. FAM-A5: Deceased or Left while a live sponsorship names the
+/// member is 409 <c>FamilyMember.HasLiveSponsorship</c> (F1); back to Active on a merged family is 409
+/// <c>Family.AlreadyMerged</c> (F2 - its remaining members are history; their details stay editable).</summary>
+internal sealed class ChangeFamilyMemberStatusHandler(
+    BeneficiariesDbContext db, IEnumerable<IFamilyMemberUsageProbe> probes, ICurrentUser currentUser, TimeProvider timeProvider)
     : ICommandHandler<ChangeFamilyMemberStatusCommand>
 {
     public async Task<Result> HandleAsync(ChangeFamilyMemberStatusCommand command, CancellationToken ct = default)
@@ -389,6 +424,21 @@ internal sealed class ChangeFamilyMemberStatusHandler(BeneficiariesDbContext db,
         if (member.IsHead && status != MemberStatus.Active)
         {
             return Result.Failure(FamilyMemberErrors.HeadMustBeReplaced);
+        }
+
+        if (status == MemberStatus.Active
+            && await db.Beneficiaries.AnyAsync(b => b.Id == member.FamilyId && b.MergedIntoId != null, ct))
+        {
+            return Result.Failure(FamilyErrors.AlreadyMerged);
+        }
+
+        if (status != MemberStatus.Active)
+        {
+            Result live = await FamilyMemberWriter.CheckNoLiveUsageAsync(db, probes, member.Id, ct);
+            if (live.IsFailure)
+            {
+                return live;
+            }
         }
 
         DateOnly today = OrganizationCalendar.Today(timeProvider);
@@ -424,7 +474,7 @@ internal sealed class DeleteFamilyMemberValidator : AbstractValidator<DeleteFami
 }
 
 /// <summary>
-/// Inventory.Beneficiaries.Update (plan §4.2, member CRUD). <b>A recorded BR-007 exception</b> (FAM-A3): a member entered
+/// Inventory.Beneficiaries.Delete (FAM-A5/F3 - Admin only, the BS-A4 family delete's gate; was Update). <b>A recorded BR-007 exception</b> (FAM-A3): a member entered
 /// by mistake is deleted - only a non-head (409 <c>FamilyMember.HeadCannotBeDeleted</c>) that nothing names (every
 /// <see cref="IFamilyMemberUsageProbe"/> zero; 409 <c>FamilyMember.InUse</c> otherwise - record a status instead). The order
 /// is the BS-A4 delete's: the EXCLUSIVE <see cref="FamilyMemberLinkLock"/> first (a sponsorship naming the member holds

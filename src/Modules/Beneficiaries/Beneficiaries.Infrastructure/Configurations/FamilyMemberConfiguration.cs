@@ -12,7 +12,12 @@ namespace Beneficiaries.Infrastructure.Configurations;
 /// <item><c>UX_FamilyMembers_ActiveHead</c> - at most one active head per family (rule 2; "at least one" is the handlers'
 /// and the migration's job);</item>
 /// <item><c>IX_FamilyMembers_FamilyId</c> - the list's per-family subqueries (FAM-A0 R8).</item>
-/// </list></summary>
+/// </list>
+/// FAM-A5 (F6): <b><c>Status</c> (Active / Deceased / Left) is the member's state.</b> The <c>IsActive</c> column comes only
+/// from the shared <c>ConfigureEntityConventions</c> convention: every member is
+/// created with it true and nothing ever changes it - never read it (or filter on it) for a member; read <c>Status</c>.
+/// It is kept, not dropped, because the convention is shared by every entity (proof fam A1.1 asserts no member has it
+/// false).</summary>
 internal sealed class FamilyMemberConfiguration : IEntityTypeConfiguration<FamilyMember>
 {
     public void Configure(EntityTypeBuilder<FamilyMember> builder)

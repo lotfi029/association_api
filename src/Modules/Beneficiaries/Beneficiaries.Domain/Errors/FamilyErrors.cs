@@ -48,6 +48,18 @@ internal static class FamilyMemberErrors
             Extensions = new Dictionary<string, object?> { ["usages"] = usages },
         };
 
+    /// <summary>FAM-A5 (F1): a member a live document names (a Draft, Active or Suspended sponsorship) can't be recorded
+    /// Deceased or Left - suspend, complete or cancel it, or (a Draft) remove the member from it. Args[0] is the Arabic list («كفالات نشطة: 1 (SPN_000041)»);
+    /// the <c>liveUsages</c> extension carries each kind with its document numbers.</summary>
+    public static Error HasLiveSponsorship(string usageAr, IReadOnlyList<object> usages) =>
+        Error.Conflict(
+            "FamilyMember.HasLiveSponsorship",
+            "The member is named by live sponsorships ({0}); suspend, complete or cancel the sponsorship, or remove the member from it if it is a draft.") with
+        {
+            Args = [usageAr],
+            Extensions = new Dictionary<string, object?> { ["liveUsages"] = usages },
+        };
+
     /// <summary>The same national id twice in one create request.</summary>
     public static readonly Error NationalIdRepeated = Error.BadRequest(
         "FamilyMember.NationalIdRepeated", "The same national ID is given to more than one member in this request.");

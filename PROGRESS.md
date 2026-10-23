@@ -16296,3 +16296,112 @@ missing; `check-ledgers` OK 7; `check-readiness-lock` 6 finance checks pass; no 
 - New routes above; new `Family.*` codes (resx'd); `BeneficiarySummary.mergedInto {id, number}` is now filled; list
   `?mergedIntoId=`; `SponsorshipDetail.history[]` appended; the restructure 409s carry `blockers[]`.
 - Show «سجل الأسرة» from `GET /events` (View), the blockers before offering «دمج», and the server's Arabic `detail`.
+- **FAM-A5 additions (the implementation review's F1-F3):**
+  - **409 `FamilyMember.HasLiveSponsorship`** on `POST /members/{id}/status` (Deceased / Left) and on `POST /head` with
+    `oldHeadStatus` Deceased / Left, while a Draft, Active or Suspended sponsorship names that member. `detail` «هذا الفرد
+    مذكور في كفالات قائمة (كفالات نشطة: 1 (SPN_000251))؛ علّق أو أنهِ أو ألغِ الكفالة، أو احذف الفرد منها إن كانت مسودة.»;
+    `args[0]` = the list; extension `liveUsages[{moduleAr, kindAr, count, numbers[]}]` - link each `SPN_` number to its
+    sponsorship (and, for a Draft, offer removing the member from it). Nothing changes on the 409.
+  - **409 `Family.AlreadyMerged`** on `POST /members` for a merged family, and on a status change back to `Active` for a
+    member left on one. Editing those members (`PUT /members/{id}`) stays allowed - hide «إضافة فرد» and «إعادة لنشط» on
+    a merged family.
+  - **Member `DELETE /members/{id}` now needs `Inventory.Beneficiaries.Delete`** (Admin), not `Update` - gate the «حذف»
+    button on it (InventoryManager gets 403). Add, edit and status keep `Update`. Catalog stays 203.
+
+## FAM-A5 — the implementation review's fix round, F1–F6 (cloud, claude/relaxed-gates-rnwsiy)
+
+**Inputs:**
+- `docs/FAM-API-IMPLEMENTATION-REVIEW.md` (copied in; F1–F8). The owner approved FAM-A0…A4 with this fix round.
+- The owner's decisions: the R3 merge-chain resolution is kept. The F1 message also tells the user to remove the member from a Draft.
+
+### What changed
+- **F1: a member named by a live sponsorship can't be recorded Deceased or Left.**
+  - `IFamilyMemberUsageProbe.LiveAsync` + `LiveMemberUsage(ModuleAr, KindAr, Numbers)` (`Beneficiaries.Contracts`).
+    Finance implements it in `FinanceFamilyMemberUsageProbe.LiveAsync`: Draft, Active and Suspended sponsorships by
+    `MemberId`, their `SPN_` numbers ordered, every fund, inside the existing per-method AMS0002 pragma.
+  - One check, `FamilyMemberWriter.CheckNoLiveUsageAsync`. It takes the member's `FamilyMemberLinkLock` EXCLUSIVELY (the
+    member delete's order, so a sponsorship linking the member concurrently either lands first or then sees the new
+    status), then reads the probes. Callers:
+    - `ChangeFamilyMemberStatusHandler`, for Deceased or Left;
+    - `ChangeFamilyHeadHandler`, for the old head when `oldHeadStatus` is Deceased or Left.
+  - **409 `FamilyMember.HasLiveSponsorship`.** `args[0]` = «كفالات نشطة: 1 (SPN_…)»; extension
+    `liveUsages[{moduleAr, kindAr, count, numbers}]`. Resx ar «هذا الفرد مذكور في كفالات قائمة ({0})؛ علّق أو أنهِ أو ألغِ
+    الكفالة، أو احذف الفرد منها إن كانت مسودة.» / en «… suspend, complete or cancel the sponsorship, or remove the
+    member from it if it is a draft.»
+- **F2: a merged family is history.**
+  - `AddFamilyMemberHandler` → 409 `Family.AlreadyMerged` when `MergedIntoId` is set.
+  - A status change back to Active for a member left on a merged family → the same 409.
+  - Editing those members (`PUT`) stays allowed.
+- **F3: member DELETE is gated `Inventory.Beneficiaries.Delete`** (`FamilyMemberEndpoints.cs`; Admin only, the BS-A4
+  rule). Add, edit and status keep `Update`. No new permission: the catalog stays 203.
+- **F4:**
+  - `99-grants.sql` gains `REVOKE UPDATE ON ben."FamilyEvents" FROM ams_app;` (UPDATE only; the family delete needs
+    DELETE).
+  - `check-ledgers.sh` gains a second, "UPDATE only" list: the migrations' `REVOKE UPDATE ON … FROM PUBLIC` must equal
+    the grants file's `REVOKE UPDATE ON … FROM ams_app`. Positive control: removing the new line → exit 1; restored → «OK:
+    7 insert-only ledgers + 1 UPDATE-only».
+- **F5:** `CreateBeneficiaryHandler` normalises every national ID first, then takes ALL the `NationalIdLock` keys in one
+  `AdvisoryLock.AcquireXactAsync` (which sorts them), and only then runs the per-member checks. Each check re-takes its
+  own key, already held, so the re-take never waits.
+- **F6:**
+  - A doc comment on `FamilyMemberConfiguration`: `Status` is the member's state; the convention `IsActive` is always true
+    and never read. The column is kept (shared convention).
+  - fam A1.1 asserts 0 members with `IsActive = false`.
+
+### Decisions taken
+- **The status route returns 204 (no content), not the review's "200"** (it has always been `Results.NoContent`). The
+  proofs expect 204.
+- **A3.2 reworked.** A Draft now blocks the Left status (F1), so "a member who left" for an existing draft is proved
+  through a draft PUT: 409 `Sponsorship.MemberInactive`; back to Active → PUT 204 → activate 204. The activate re-check
+  stays in the code as defence in depth.
+- **The live check also takes Draft sponsorships**, as the review asked. A Draft is the case the new message's «احذف الفرد
+  منها» covers.
+- **F7 (process, not done here):** before deploying, run `scripts/fam/a0-duplicate-nid.sql` read-only on production (see
+  FAM-A0 §7). It tells you how many «رقم قومي مكرر» / «كما سُجِّل» notes `FamiliesV1` will write, and which families to
+  check by hand afterwards.
+- **F8:** PR lotfi029/association_api#34 stays a draft. It merges and deploys only together with the web FAM-W1…W3, with a
+  production `pg_dump` first.
+
+### Proofs (cloud dev; the API restarted on the new build)
+`run.mjs fam bs fin5 rv3 fin1`:
+```
+| fam | 27 | 27 | 0 |   | bs | 46 | 46 | 0 |   | fin5 | 12 | 12 | 0 |   | rv3 | 9 | 9 | 0 |   | fin1 | 7 | 7 | 0 |   total 101/101
+```
+- **A1.1 (F6):** `337 | 438 | 0 | 0 | 0 | 23/20/17/17 | t | 0` (… `IsActive=false` = 0).
+- **A5.1 (F1, member):**
+  - the son of a family with an Active sponsorship → `status Deceased` → 409 `FamilyMember.HasLiveSponsorship` «هذا الفرد
+    مذكور في كفالات قائمة (كفالات نشطة: 1 (SPN_000262))؛ علّق أو أنهِ أو ألغِ الكفالة، أو احذف الفرد منها إن كانت مسودة.»;
+  - `liveUsages [{"moduleAr":"المالية","kindAr":"كفالات نشطة","count":1,"numbers":["SPN_000262"]}]`, `args ["كفالات نشطة: 1
+    (SPN_000262)"]`; the son still Active;
+  - the sponsorship cancelled through the API → the same call 204, son `… | 2 (Deceased) | BEN_FAM_000523`.
+- **A5.2 (F1, head change):**
+  - an Active sponsorship naming the head → `POST /head` with `oldHeadStatus` Deceased → 409 (SPN_000263), Left → 409;
+  - the head unchanged, no `HeadChanged` event;
+  - cancelled → 204, old head `f | 2 (Husband) | 2 (Deceased)`, wife `t | 1 | 1`.
+- **A5.3 (F2):**
+  - `POST /members` on merged B → 409 `Family.AlreadyMerged` «هذه الأسرة دُمجت في أسرة أخرى.»; on A → 201
+    (`BEN_FAM_000526`);
+  - a family C with a son recorded Left, merged into A: the son stays on C; his status → Active 409 `Family.AlreadyMerged`;
+    his `PUT` → 204 («… (تصحيح) | 3», still Left).
+- **A5.4 (F3):**
+  - a member added by the InventoryManager (Update) → 201;
+  - their DELETE → 403, row still there;
+  - Admin's DELETE → 204, row gone; catalog 203.
+- `rv3` (beneficiary creation paths, F5) and `fin1` (31 `fin` tables, ledgers/grants, F4) pass unchanged; `bs` 46/46,
+  `fin5` 12/12.
+- **A proof title corrected after the run:** A5.2's title had claimed "StaysMember allowed", which the proof doesn't test.
+  It now says what it proves ("Left too (nothing changed)"); the title is the only change, so no re-run was needed.
+
+**Gates:**
+- build `-warnaserror` 0 warnings;
+- `format-check` exit 0 (and nameen ok);
+- `check-resx` Beneficiaries 50, Finance 162, 0 missing;
+- `check-ledgers` «OK: 7 insert-only ledgers + 1 UPDATE-only»;
+- `check-readiness-lock` 21 / 8 / 6 checks pass;
+- no pending model changes (Beneficiaries, Finance).
+
+### Web hand-off additions
+In `## FAM-A4` «Hand-off to the web», under «FAM-A5 additions»:
+- the new 409 `FamilyMember.HasLiveSponsorship` and its `liveUsages`;
+- `Family.AlreadyMerged` on member add and on a status change back to Active;
+- member DELETE needs `Inventory.Beneficiaries.Delete`.
