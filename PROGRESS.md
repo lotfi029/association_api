@@ -16136,3 +16136,62 @@ override. It was removed through `DELETE /api/employees/{id}/permissions/Invento
   `head: familyHead(…)` (the rv3 blank IDs moved onto the head);
 - `rvlib.mjs` gains the `famhealth` label;
 - new runner `fam`, registered in `run.mjs`.
+
+## FAM-A3 — `Sponsorships.MemberId` + `IFamilyMemberUsageProbe` (cloud, claude/relaxed-gates-rnwsiy)
+
+**Inputs:** `docs/FAMILIES-PLAN.md` §2.5 and §6. This session was A4 in the plan's first order; FAM-A0's R1 moved it
+earlier.
+
+### What changed
+- **Migration `FAMSponsorshipMember`** (Finance):
+  - adds `fin.Sponsorships.MemberId uuid NULL` with no FK (the cross-module convention), plus `IX_Sponsorships_MemberId`;
+  - its Down refuses while any sponsorship names a member.
+  - On dev: 99 sponsorships before and after, and `count("MemberId")` = 0 after.
+- **`Sponsorship.MemberId`**, set by `Create` and `UpdateDraft`.
+  - **Source wins over the prompt:** `UpdateSponsorshipHandler` edits only a Draft (`Sponsorship.InvalidTransition`
+    otherwise), so the member, like every other field, changes only on a Draft. Activate re-checks it.
+- **`FamilyMemberLinkGuard`** (`Beneficiaries.Contracts`, the `BeneficiaryLinkGuard` shape):
+  - it takes the SHARED `FamilyMemberLinkLock` (tag `0x464D`), then reads the member through
+    `IBeneficiaryDirectory.GetMembersAsync`;
+  - a member of another family, or no such member → `NotInFamily`; not Active → `Inactive`.
+  - `SponsorshipChecks.PartiesAsync` calls it after the family check on create, edit and activate:
+    409 `Sponsorship.MemberNotInFamily` and 409 `Sponsorship.MemberInactive` (resx ar + en).
+- **Contracts** (additive, appended):
+  - `CreateSponsorshipCommand`, `UpdateSponsorshipCommand` and the endpoint's `SponsorshipRequest` take `memberId?`;
+  - `GetSponsorshipsQuery` / `GET /api/finance/sponsorships` take `memberId`;
+  - `SponsorshipSummary` and `SponsorshipDetail` gain
+    `member: SponsorshipMemberRef {id, number, fullNameAr, relationAr, isOrphan} | null`, resolved in ONE
+    `GetMembersAsync` call for the whole page.
+- **`IFamilyMemberUsageProbe`** (`Beneficiaries.Contracts`) → `FinanceFamilyMemberUsageProbe`, which counts
+  sponsorships by `MemberId` with the cancelled share. It is registered scoped in `FinanceModule` and carries a
+  per-method AMS0002 pragma (org-wide counts, the BS-A4 shape).
+- **Member DELETE** (`DELETE /api/beneficiaries/{familyId}/members/{memberId}`, `Inventory.Beneficiaries.Update` — plan
+  §6: "member CRUD uses Update"):
+  - order: EXCLUSIVE `FamilyMemberLinkLock` → 404 → head → 409 `FamilyMember.HeadCannotBeDeleted` → every probe → 409
+    `FamilyMember.InUse` («كفالات: 1», with a `usages` extension) → audit snapshot → tracked delete.
+  - **A recorded BR-007 exception** (plan §4.2: "only for a data-entry mistake").
+
+### Proofs (cloud dev, `run.mjs fam fin5 fin9 bs`)
+```
+| fam | 14 | 14 | 0 |   | fin5 | 12 | 12 | 0 |   | fin9 | 9 | 9 | 0 |   | bs | 46 | 45 | 1 (A6.1, the recorded kitchen-data dependency) |
+```
+- **A3.1:** a sponsorship naming the orphan son → detail
+  `member {"number":"BEN_FAM_000194","fullNameAr":"KPROOF-FAM ابن …","relationAr":"ابن","isOrphan":true}`.
+  `?memberId=` returns exactly that one sponsorship (`SPN_000100`); a whole-family sponsorship has `member: null`.
+- **A3.2 (plan §9):**
+  - a member of family B → `409 Sponsorship.MemberNotInFamily «الفرد المختار ليس من أفراد الأسرة المكفولة.»`;
+  - a nonexistent member id → the same;
+  - the daughter Left → create `409 Sponsorship.MemberInactive «الفرد المختار غير نشط في الأسرة (متوفى أو ترك الأسرة).»`,
+    and activating a Draft that named her while she was active → the same 409;
+  - once she is Active again, the Draft activates (status 2).
+- **A3.3:** a Draft's `memberId` is changed through PUT and cleared to null.
+- **A3.4:**
+  - DELETE the head → 409 `FamilyMember.HeadCannotBeDeleted`;
+  - DELETE the sponsored son → 409 `FamilyMember.InUse` «… (كفالات: 1) …», `usages[0].count = 1`;
+  - a member added by mistake → 204: the row is gone, and the Delete audit row's `deleteSnapshot` holds
+    `{familyNumber, memberNumber, fullNameAr, relationAr "ابن عم", …, usages}`.
+
+**Gates:** build `-warnaserror` 0/0; `format-check` exit 0; `check-resx` (Beneficiaries 38, Finance 162) 0 missing;
+`check-ledgers` OK 6; no pending model changes in either context.
+
+**Assertions changed:** none in existing runners. `fam` gains A3.1–A3.4.

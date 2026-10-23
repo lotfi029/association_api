@@ -1663,4 +1663,16 @@
   <data name="IncomeStatus.NotFound" xml:space="preserve">
     <value>Income status was not found.</value>
   </data>
+  <data name="Sponsorship.MemberNotInFamily" xml:space="preserve">
+    <value>The chosen member is not a member of the sponsored family.</value>
+  </data>
+  <data name="Sponsorship.MemberInactive" xml:space="preserve">
+    <value>The chosen member is not active in the family (deceased or left).</value>
+  </data>
+  <data name="FamilyMember.HeadCannotBeDeleted" xml:space="preserve">
+    <value>The head of the family cannot be deleted; change the head first or record a status.</value>
+  </data>
+  <data name="FamilyMember.InUse" xml:space="preserve">
+    <value>The member is linked to other records ({0}); record a status instead.</value>
+  </data>
 </root>

@@ -42,3 +42,7 @@ public sealed record UpdateFamilyMemberCommand(Guid FamilyId, Guid MemberId, Fam
 /// <c>FamilyMember.HeadMustBeReplaced</c>).</summary>
 public sealed record ChangeFamilyMemberStatusCommand(
     Guid FamilyId, Guid MemberId, string Status, DateOnly? Date, string Reason, string? ReasonKind) : ICommand;
+
+/// <summary>FAM-A3 (plan §4.2): deletes a member entered by mistake - only a non-head that nothing links to (every
+/// <see cref="IFamilyMemberUsageProbe"/> counts zero; otherwise record a status). A Delete audit row with a snapshot.</summary>
+public sealed record DeleteFamilyMemberCommand(Guid FamilyId, Guid MemberId) : ICommand;

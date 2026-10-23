@@ -71,3 +71,62 @@ public interface IBeneficiaryUsageProbe
 {
     Task<IReadOnlyList<BeneficiaryUsage>> CountAsync(Guid beneficiaryId, CancellationToken ct = default);
 }
+
+/// <summary>FAM-A3: the advisory-lock key for "a link to this family MEMBER is being written" (shared) versus "this member
+/// is being deleted" (exclusive) - the <see cref="BeneficiaryLinkLock"/> shape under tag <c>0x464D</c> ("FM").</summary>
+public static class FamilyMemberLinkLock
+{
+    private const long NamespaceTag = 0x464D;
+
+    public static long KeyFor(Guid memberId)
+    {
+        Span<byte> bytes = stackalloc byte[16];
+        memberId.TryWriteBytes(bytes);
+
+        long tail = 0;
+        for (int i = 10; i < 16; i++)
+        {
+            tail = (tail << 8) | bytes[i];
+        }
+
+        return (NamespaceTag << 48) | tail;
+    }
+}
+
+/// <summary>FAM-A3: the answer of <see cref="FamilyMemberLinkGuard.CheckAsync"/>.</summary>
+public enum FamilyMemberLinkState
+{
+    Ok = 0,
+    NotInFamily = 1,
+    Inactive = 2,
+}
+
+/// <summary>
+/// FAM-A3 (plan §2.5): the one check a path that WRITES a link to a named member makes (today: a sponsorship's
+/// <c>MemberId</c>, at create, edit and activate). It takes the SHARED <see cref="FamilyMemberLinkLock"/> - the member
+/// delete holds it exclusively - then reads the member: it must belong to <c>familyId</c> (a member of another family, or
+/// none, is <see cref="FamilyMemberLinkState.NotInFamily"/>) and be Active.
+/// </summary>
+public static class FamilyMemberLinkGuard
+{
+    /// <remarks>Requires an ambient transaction on <paramref name="db"/> (every command handler has one).</remarks>
+    public static async Task<FamilyMemberLinkState> CheckAsync(
+        DbContext db, IBeneficiaryDirectory directory, Guid memberId, Guid familyId, CancellationToken ct = default)
+    {
+        await AdvisoryLock.AcquireSharedXactAsync(db, [FamilyMemberLinkLock.KeyFor(memberId)], ct);
+        FamilyMemberRef? member = (await directory.GetMembersAsync([memberId], ct)).FirstOrDefault();
+        return member is null || member.FamilyId != familyId ? FamilyMemberLinkState.NotInFamily
+            : member.IsActive ? FamilyMemberLinkState.Ok
+            : FamilyMemberLinkState.Inactive;
+    }
+}
+
+/// <summary>
+/// FAM-A3: a module that stores family-member ids registers one of these (scoped) - today Finance (sponsorships naming the
+/// member). A member is deleted (a data-entry mistake only, plan §4.2) only when every probe counts zero; otherwise the
+/// member gets a status instead. Same rules as <see cref="IBeneficiaryUsageProbe"/>: every status counts, org-wide.
+/// </summary>
+public interface IFamilyMemberUsageProbe
+{
+    Task<IReadOnlyList<BeneficiaryUsage>> CountAsync(Guid memberId, CancellationToken ct = default);
+}

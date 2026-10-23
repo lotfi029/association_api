@@ -3,6 +3,7 @@ using Beneficiaries.Domain;
 using Beneficiaries.Domain.Errors;
 using Beneficiaries.Infrastructure;
 using BuildingBlocks;
+using BuildingBlocks.Auditing;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Persistence;
 using FluentValidation;
@@ -408,6 +409,72 @@ internal sealed class ChangeFamilyMemberStatusHandler(BeneficiariesDbContext db,
                 date = command.Date ?? today,
             }),
             Guid.TryParse(currentUser.UserId, out Guid actor) ? actor : null, timeProvider.GetUtcNow().UtcDateTime));
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}
+
+internal sealed class DeleteFamilyMemberValidator : AbstractValidator<DeleteFamilyMemberCommand>
+{
+    public DeleteFamilyMemberValidator()
+    {
+        RuleFor(c => c.FamilyId).NotEmpty();
+        RuleFor(c => c.MemberId).NotEmpty();
+    }
+}
+
+/// <summary>
+/// Inventory.Beneficiaries.Update (plan §4.2, member CRUD). <b>A recorded BR-007 exception</b> (FAM-A3): a member entered
+/// by mistake is deleted - only a non-head (409 <c>FamilyMember.HeadCannotBeDeleted</c>) that nothing names (every
+/// <see cref="IFamilyMemberUsageProbe"/> zero; 409 <c>FamilyMember.InUse</c> otherwise - record a status instead). The order
+/// is the BS-A4 delete's: the EXCLUSIVE <see cref="FamilyMemberLinkLock"/> first (a sponsorship naming the member holds
+/// it shared while it checks), then the probes, then the audit snapshot and the tracked delete. The family's events that
+/// mention the member stay (history).
+/// </summary>
+internal sealed class DeleteFamilyMemberHandler(BeneficiariesDbContext db, IEnumerable<IFamilyMemberUsageProbe> probes)
+    : ICommandHandler<DeleteFamilyMemberCommand>
+{
+    public async Task<Result> HandleAsync(DeleteFamilyMemberCommand command, CancellationToken ct = default)
+    {
+        await AdvisoryLock.AcquireXactAsync(db, [FamilyMemberLinkLock.KeyFor(command.MemberId)], ct);
+        FamilyMember? member = await db.FamilyMembers.FirstOrDefaultAsync(m => m.Id == command.MemberId && m.FamilyId == command.FamilyId, ct);
+        if (member is null)
+        {
+            return Result.Failure(FamilyMemberErrors.NotFound);
+        }
+
+        if (member.IsHead)
+        {
+            return Result.Failure(FamilyMemberErrors.HeadCannotBeDeleted);
+        }
+
+        List<BeneficiaryUsage> usages = [];
+        foreach (IFamilyMemberUsageProbe probe in probes)
+        {
+            usages.AddRange(await probe.CountAsync(command.MemberId, ct));
+        }
+
+        List<BeneficiaryUsage> used = [.. usages.Where(u => u.Count > 0)];
+        if (used.Count > 0)
+        {
+            string usageAr = string.Join("، ", used.Select(u => u.Cancelled > 0 ? $"{u.KindAr}: {u.Count} (منها {u.Cancelled} ملغاة)" : $"{u.KindAr}: {u.Count}"));
+            return Result.Failure(FamilyMemberErrors.InUse(
+                usageAr, [.. used.Select(u => (object)new { moduleAr = u.ModuleAr, kindAr = u.KindAr, count = u.Count, cancelled = u.Cancelled })]));
+        }
+
+        string familyNumber = await db.Beneficiaries.Where(b => b.Id == member.FamilyId).Select(b => b.BeneficiaryNumber).FirstAsync(ct);
+        AuditSnapshots.AttachToDelete(member, new
+        {
+            familyNumber,
+            memberNumber = member.MemberNumber,
+            fullNameAr = member.FullNameAr,
+            relationAr = member.RelationAr,
+            nationalId = member.NationalId,
+            dateOfBirth = member.DateOfBirth,
+            status = member.Status.ToString(),
+            usages = usages.Select(u => new { moduleAr = u.ModuleAr, kindAr = u.KindAr, count = u.Count, cancelled = u.Cancelled }).ToList(),
+        });
+        db.FamilyMembers.Remove(member);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

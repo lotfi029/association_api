@@ -42,6 +42,7 @@ internal sealed class GetSponsorshipsHandler(
             .Where(s => status == null || s.Status == status)
             .Where(s => query.SponsorId == null || s.SponsorSupplierId == query.SponsorId)
             .Where(s => query.BeneficiaryId == null || s.BeneficiaryId == query.BeneficiaryId)
+            .Where(s => query.MemberId == null || s.MemberId == query.MemberId) // FAM-A3
             .OrderByDescending(s => s.CreatedAtUtc).ThenBy(s => s.Id)
             .ToListAsync(ct);
 
@@ -126,7 +127,7 @@ internal sealed class GetSponsorshipHandler(
                 p.Id, p.Number, p.Date, p.Amount, p.Status.ToString(), p.ReversedByTransactionId,
                 live.Where(a => a.TransactionId == p.Id && !a.IsCredit).Sum(a => a.Amount),
                 live.Where(a => a.TransactionId == p.Id && a.IsCredit).Sum(a => a.Amount)))],
-            s.EndDate is null));
+            s.EndDate is null, summary.Member));
     }
 }
 
@@ -160,6 +161,12 @@ internal static class SponsorshipReadModel
         var sponsorNames = (await suppliers.GetAsync(sponsorIds, ct)).ToDictionary(x => x.Id, x => x.NameAr);
         var beneficiaryNames = (await beneficiaries.GetAsync([.. rows.Select(s => s.BeneficiaryId).Distinct()], ct))
             .ToDictionary(x => x.Id, x => x.FullNameAr);
+        // FAM-A3: the named members, in one call; any status (an existing sponsorship keeps its member's name).
+        Guid[] memberIds = [.. rows.Select(s => s.MemberId).OfType<Guid>().Distinct()];
+        Dictionary<Guid, SponsorshipMemberRef> members = memberIds.Length == 0
+            ? []
+            : (await beneficiaries.GetMembersAsync(memberIds, ct))
+                .ToDictionary(m => m.Id, m => new SponsorshipMemberRef(m.Id, m.Number, m.FullNameAr, m.RelationAr, m.IsOrphan));
 
         return [.. rows.Select(s =>
         {
@@ -171,7 +178,7 @@ internal static class SponsorshipReadModel
                 s.BeneficiaryId, beneficiaryNames.GetValueOrDefault(s.BeneficiaryId, string.Empty), s.FundId, s.Amount,
                 s.Preset.ToString(), s.IntervalUnit.ToString(), s.IntervalCount, s.StartDate, s.EndDate, s.Status.ToString(),
                 new SponsorshipTotals(f.Expected, f.DueToDate, f.Received, f.Pending, f.Remaining, f.Overdue, f.OverdueCount, f.Credit, f.CollectionRate, f.Advance, f.PaidToDate),
-                s.EndDate is null);
+                s.EndDate is null, s.MemberId is Guid m ? members.GetValueOrDefault(m) : null);
         })];
     }
 }

@@ -47,6 +47,14 @@ internal sealed class FamilyMemberEndpoints : IEndpoint
                 new ChangeFamilyMemberStatusCommand(familyId, memberId, request.Status, request.Date, request.Reason ?? string.Empty, request.ReasonKind), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
+
+        // FAM-A3 (plan §4.2): a data-entry mistake only - a non-head that nothing names.
+        members.MapDelete("/{memberId:guid}", async (
+            Guid familyId, Guid memberId, ICommandHandler<DeleteFamilyMemberCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new DeleteFamilyMemberCommand(familyId, memberId), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
     }
 
     private sealed record MemberStatusRequest(string Status, DateOnly? Date, string? Reason, string? ReasonKind);

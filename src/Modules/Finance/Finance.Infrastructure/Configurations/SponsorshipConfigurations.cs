@@ -41,6 +41,7 @@ internal sealed class SponsorshipConfiguration : IEntityTypeConfiguration<Sponso
         // SponsorSupplierId / BeneficiaryId are bare Guids into sup / ben - no foreign key across schemas.
         builder.HasIndex(s => s.SponsorSupplierId);
         builder.HasIndex(s => s.BeneficiaryId);
+        builder.HasIndex(s => s.MemberId); // FAM-A3: a bare Guid into ben.FamilyMembers, no FK (the cross-module convention)
         builder.HasIndex(s => s.Status);
 
         builder.Property<uint>("xmin").IsRowVersion();

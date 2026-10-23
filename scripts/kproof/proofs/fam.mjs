@@ -19,6 +19,13 @@
 //       carries head, membersCount, incomeStatus, hasOrphans.
 // A2.8  The 4 lookups: admin CRUD (Settings) and the pickers; delete of an inactive unlinked family removes its members
 //       and its Delete snapshot lists them.
+// A3.1  A sponsorship naming the orphan son: 201; list and detail carry member {id, number, fullNameAr, relationAr,
+//       isOrphan}; ?memberId= filters to it; a whole-family sponsorship has member null.
+// A3.2  Plan §9: a member of ANOTHER family (or no member) -> 409 Sponsorship.MemberNotInFamily; a member who LEFT -> 409
+//       Sponsorship.MemberInactive, on create and on activating a Draft that named him while active.
+// A3.3  A Draft's memberId changes and clears through PUT.
+// A3.4  Member DELETE: the head 409 HeadCannotBeDeleted; a sponsored member 409 FamilyMember.InUse «كفالات: 1»; an
+//       unlinked member 204 - gone, with a Delete audit row holding its snapshot.
 import { api, eq, familyHead, log, ok, request, sql, sql1, suite, userToken, EXPECTED_CATALOG } from './lib.mjs';
 import { expectError, grantPermission } from './finlib.mjs';
 import { newUser } from './rvlib.mjs';
@@ -255,6 +262,71 @@ export default async function fam(f) {
     log(`fam A2.8: members left ${left}; snapshot members ${snap}`);
     eq(left, '0', 'members deleted with the family');
     ok(snap.includes(`KPROOF-FAM فرد للحذف ${f.tag}`) && snap.includes('رب الأسرة'), 'the snapshot lists both members');
+  });
+
+  // ---------------- A3: Sponsorships.MemberId + IFamilyMemberUsageProbe ----------------
+  const sponsorshipBody = (beneficiaryId, memberId, label) => ({
+    sponsorSupplierId: f.ids.donor, beneficiaryId, fundId: null, categoryId: null, amount: 500, preset: 'Monthly', intervalUnit: null,
+    intervalCount: null, startDate: sql1('select current_date'), endDate: null, purpose: `KPROOF-FAM كفالة ${label} ${f.tag}`, notes: null, memberId,
+  });
+  let sonId;
+  let sponsored;
+
+  await s.proof('A3.1', 'A sponsorship naming the orphan son: list and detail carry member; ?memberId= filters; a family sponsorship has member null', async () => {
+    const members = await api('GET', `/api/beneficiaries/${familyA}/members`, admin);
+    sonId = members.find((m) => m.fullNameAr === sonName).id;
+    sponsored = (await api('POST', '/api/finance/sponsorships', admin, sponsorshipBody(familyA, sonId, 'يتيم'), [201])).id;
+    await api('POST', `/api/finance/sponsorships/${sponsored}/activate`, admin, undefined, [204]);
+    const whole = (await api('POST', '/api/finance/sponsorships', admin, sponsorshipBody(familyA, null, 'أسرة'), [201])).id;
+    const detail = await api('GET', `/api/finance/sponsorships/${sponsored}`, admin);
+    log(`fam A3.1: detail member ${JSON.stringify(detail.member)}; db MemberId ${sql1(`select "MemberId" from fin."Sponsorships" where "Id"='${sponsored}'`)}`);
+    eq(detail.member?.id, sonId, 'detail member');
+    eq(detail.member?.relationAr, 'ابن', 'relation');
+    eq(detail.member?.isOrphan, true, 'orphan');
+    ok(/^BEN_FAM_\d{6}$/.test(detail.member?.number ?? ''), 'member number');
+    const page = await api('GET', `/api/finance/sponsorships?memberId=${sonId}&size=200`, admin);
+    log(`fam A3.1: ?memberId -> ${page.totalCount} row(s): ${page.items.map((x) => `${x.number}:${x.member?.fullNameAr}`).join(', ')}`);
+    ok(page.items.length >= 1 && page.items.every((x) => x.member?.id === sonId), 'memberId filter');
+    const family = (await api('GET', `/api/finance/sponsorships?beneficiaryId=${familyA}&size=200`, admin)).items;
+    eq(family.find((x) => x.id === whole)?.member, null, 'a whole-family sponsorship has member null');
+  });
+
+  await s.proof('A3.2', 'Plan §9: a member of another family 409 MemberNotInFamily; a member who left 409 MemberInactive (create, and activate)', async () => {
+    const otherMember = (await api('GET', `/api/beneficiaries/${familyB}/members`, admin))[0].id;
+    await expectError('POST', '/api/finance/sponsorships', admin, sponsorshipBody(familyA, otherMember, 'غريب'), 409, 'Sponsorship.MemberNotInFamily');
+    await expectError('POST', '/api/finance/sponsorships', admin, sponsorshipBody(familyA, '00000000-0000-0000-0000-00000000f001', 'مجهول'), 409, 'Sponsorship.MemberNotInFamily');
+    const daughter = (await api('GET', `/api/beneficiaries/${familyA}/members`, admin)).find((m) => m.relation === 'Daughter');
+    const draft = (await api('POST', '/api/finance/sponsorships', admin, sponsorshipBody(familyA, daughter.id, 'ابنة'), [201])).id;
+    await api('POST', `/api/beneficiaries/${familyA}/members/${daughter.id}/status`, admin, { status: 'Left', date: null, reason: 'انتقلت للإقامة مع الجدة', reasonKind: 'Other' }, [204]);
+    await expectError('POST', '/api/finance/sponsorships', admin, sponsorshipBody(familyA, daughter.id, 'ابنة 2'), 409, 'Sponsorship.MemberInactive');
+    await expectError('POST', `/api/finance/sponsorships/${draft}/activate`, admin, undefined, 409, 'Sponsorship.MemberInactive');
+    await api('POST', `/api/beneficiaries/${familyA}/members/${daughter.id}/status`, admin, { status: 'Active', date: null, reason: 'عادت إلى الأسرة', reasonKind: 'Other' }, [204]);
+    await api('POST', `/api/finance/sponsorships/${draft}/activate`, admin, undefined, [204]);
+    log(`fam A3.2: the draft activated once the member was active again: ${sql1(`select "Status" from fin."Sponsorships" where "Id"='${draft}'`)}`);
+  });
+
+  await s.proof('A3.3', 'A Draft\'s memberId changes and clears through PUT', async () => {
+    const draft = (await api('POST', '/api/finance/sponsorships', admin, sponsorshipBody(familyA, sonId, 'تعديل'), [201])).id;
+    const mother = (await api('GET', `/api/beneficiaries/${familyA}/members`, admin)).find((m) => m.relation === 'Wife').id;
+    await api('PUT', `/api/finance/sponsorships/${draft}`, admin, sponsorshipBody(familyA, mother, 'تعديل'), [204]);
+    eq(sql1(`select "MemberId" from fin."Sponsorships" where "Id"='${draft}'`), mother, 'changed');
+    await api('PUT', `/api/finance/sponsorships/${draft}`, admin, sponsorshipBody(familyA, null, 'تعديل'), [204]);
+    eq(sql1(`select coalesce("MemberId"::text,'∅') from fin."Sponsorships" where "Id"='${draft}'`), '∅', 'cleared');
+    await api('POST', `/api/finance/sponsorships/${draft}/cancel`, admin, { reason: 'KPROOF FAM-A3' }, [204]);
+  });
+
+  await s.proof('A3.4', 'Member DELETE: the head 409; a sponsored member 409 FamilyMember.InUse; an unlinked member 204 with a Delete snapshot', async () => {
+    const members = await api('GET', `/api/beneficiaries/${familyA}/members`, admin);
+    await expectError('DELETE', `/api/beneficiaries/${familyA}/members/${members.find((m) => m.isHead).id}`, admin, undefined, 409, 'FamilyMember.HeadCannotBeDeleted');
+    const inUse = await expectError('DELETE', `/api/beneficiaries/${familyA}/members/${sonId}`, admin, undefined, 409, 'FamilyMember.InUse');
+    ok(inUse.detail.includes('كفالات: 1') && inUse.usages?.[0]?.count === 1, 'the sponsorship is named');
+    const mistake = (await api('POST', `/api/beneficiaries/${familyA}/members`, admin, { fullNameAr: `KPROOF-FAM خطأ إدخال ${f.tag}`, relation: 'Other', relationOther: 'ابن عم', gender: 'Male' }, [201])).id;
+    await api('DELETE', `/api/beneficiaries/${familyA}/members/${mistake}`, admin, undefined, [204]);
+    const left = sql1(`select count(*) from ben."FamilyMembers" where "Id"='${mistake}'`);
+    const snap = sql1(`select old_values->'deleteSnapshot' from shared.audit_logs where entity_name='FamilyMember' and entity_id='${mistake}' and action=3`);
+    log(`fam A3.4: rows left ${left}; snapshot ${snap}`);
+    eq(left, '0', 'deleted');
+    ok(snap.includes(`KPROOF-FAM خطأ إدخال ${f.tag}`) && snap.includes('ابن عم'), 'snapshot');
   });
 
   return s.results;

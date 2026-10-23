@@ -1848,6 +1848,9 @@ namespace Finance.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasComputedColumnSql("\"EndDate\" IS NULL", true);
 
+                    b.Property<Guid?>("MemberId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Notes")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
@@ -1895,6 +1898,8 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.HasIndex("CategoryId");
 
                     b.HasIndex("FundId");
+
+                    b.HasIndex("MemberId");
 
                     b.HasIndex("Number")
                         .IsUnique();

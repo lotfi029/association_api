@@ -35,6 +35,19 @@ internal static class FamilyMemberErrors
     public static readonly Error RelationHeadNotAllowed = Error.BadRequest(
         "FamilyMember.RelationHeadNotAllowed", "A member cannot be given the relation «head» here; use «Change the head».");
 
+    /// <summary>FAM-A3 (plan §4.2): a member is deleted only for a data-entry mistake - never the head.</summary>
+    public static readonly Error HeadCannotBeDeleted = Error.Conflict(
+        "FamilyMember.HeadCannotBeDeleted", "The head of the family cannot be deleted; change the head first or record a status.");
+
+    /// <summary>FAM-A3: a member something else names (a sponsorship) is not deleted - record a status instead. Args[0] is the
+    /// Arabic usage list; the <c>usages</c> extension carries every probe's rows (the <c>Beneficiary.InUse</c> shape).</summary>
+    public static Error InUse(string usageAr, IReadOnlyList<object> usages) =>
+        Error.Conflict("FamilyMember.InUse", "The member is linked to other records ({0}); record a status instead.") with
+        {
+            Args = [usageAr],
+            Extensions = new Dictionary<string, object?> { ["usages"] = usages },
+        };
+
     /// <summary>The same national id twice in one create request.</summary>
     public static readonly Error NationalIdRepeated = Error.BadRequest(
         "FamilyMember.NationalIdRepeated", "The same national ID is given to more than one member in this request.");

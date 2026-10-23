@@ -1675,4 +1675,16 @@
   <data name="IncomeStatus.NotFound" xml:space="preserve">
     <value>حالة الدخل غير موجودة.</value>
   </data>
+  <data name="Sponsorship.MemberNotInFamily" xml:space="preserve">
+    <value>الفرد المختار ليس من أفراد الأسرة المكفولة.</value>
+  </data>
+  <data name="Sponsorship.MemberInactive" xml:space="preserve">
+    <value>الفرد المختار غير نشط في الأسرة (متوفى أو ترك الأسرة).</value>
+  </data>
+  <data name="FamilyMember.HeadCannotBeDeleted" xml:space="preserve">
+    <value>لا يمكن حذف رب الأسرة؛ غيّر رب الأسرة أولًا أو سجّل حالة له.</value>
+  </data>
+  <data name="FamilyMember.InUse" xml:space="preserve">
+    <value>الفرد مرتبط بسجلات أخرى ({0})؛ سجّل حالة له بدل الحذف.</value>
+  </data>
 </root>

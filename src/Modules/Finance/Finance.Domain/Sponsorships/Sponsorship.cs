@@ -27,6 +27,11 @@ internal sealed class Sponsorship : Entity, IAuditable
     public string Number { get; private set; } = null!;
     public Guid SponsorSupplierId { get; private set; }
     public Guid BeneficiaryId { get; private set; }
+
+    /// <summary>FAM-A3 (plan §2.5): the optional named family member (e.g. «كفالة يتيم: أحمد (ابن)») - a bare Guid into
+    /// <c>ben.FamilyMembers</c>, no FK (the cross-module convention). Must be a member of <see cref="BeneficiaryId"/> (the
+    /// family) and Active when the sponsorship is created, edited or activated; empty = the whole family.</summary>
+    public Guid? MemberId { get; private set; }
     public Guid FundId { get; private set; }
     public Guid CategoryId { get; private set; }
     public decimal Amount { get; private set; }
@@ -59,20 +64,23 @@ internal sealed class Sponsorship : Entity, IAuditable
     public static Sponsorship Create(
         string number, Guid sponsorSupplierId, Guid beneficiaryId, Guid fundId, Guid categoryId, decimal amount,
         IntervalUnit intervalUnit, int intervalCount, SponsorshipPreset preset, DateOnly startDate, DateOnly? endDate,
-        string? purpose, string? notes, Guid createdBy)
+        string? purpose, string? notes, Guid createdBy, Guid? memberId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(number);
         Sponsorship s = new() { Number = number, CreatedBy = createdBy, Status = SponsorshipStatus.Draft };
         s.Set(sponsorSupplierId, beneficiaryId, fundId, categoryId, amount, intervalUnit, intervalCount, preset, startDate, endDate, purpose, notes);
+        s.MemberId = memberId;
         return s;
     }
 
     public void UpdateDraft(
         Guid sponsorSupplierId, Guid beneficiaryId, Guid fundId, Guid categoryId, decimal amount, IntervalUnit intervalUnit,
-        int intervalCount, SponsorshipPreset preset, DateOnly startDate, DateOnly? endDate, string? purpose, string? notes)
+        int intervalCount, SponsorshipPreset preset, DateOnly startDate, DateOnly? endDate, string? purpose, string? notes,
+        Guid? memberId = null)
     {
         Expect(SponsorshipStatus.Draft);
         Set(sponsorSupplierId, beneficiaryId, fundId, categoryId, amount, intervalUnit, intervalCount, preset, startDate, endDate, purpose, notes);
+        MemberId = memberId;
     }
 
     private void Set(
