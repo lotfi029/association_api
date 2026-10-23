@@ -16245,7 +16245,7 @@ table, and an open loan = LoanStatus 1-4 (Draft → Active).
 - **Errors:** 11 new `Family.*` codes, resx ar + en.
 
 ### Decisions taken (the plan was silent)
-- **R3 went one step further than the review asked:** the guard alone leaves a move that is processed AFTER its target
+- **R3 went one step further than the review asked (owner confirmed 2026-10-23: keep):** the guard alone leaves a move that is processed AFTER its target
   was merged on the merged (inactive) family. The handler resolves the surviving family instead. Proved with a synthetic
   out-of-order event (A4.8); the synthetic sponsorship was then cancelled through the API (BR-007).
 - A Cancelled or Completed sponsorship never moves (paid history stays where it was paid) - recorded as Skipped.

@@ -4486,7 +4486,7 @@ the session branch only (M1). Full proofs in PROGRESS `## FAM-A0` … `## FAM-A4
   only - the global document → sponsorship → installments → accounts order holds); Applied only for Draft / Active /
   Suspended AND still on the event's source family (R3), else a Skipped row; an applied move lands on the target's
   surviving family (`IBeneficiaryDirectory.ResolveSurvivingFamilyAsync`), so an out-of-order move never ends on a merged
-  family. Idempotent: the inbox, plus the unique `(SponsorshipId, SourceEventId)` history row.
+  family (owner-confirmed). Idempotent: the inbox, plus the unique `(SponsorshipId, SourceEventId)` history row.
 - **`fin.SponsorshipEvents` is insert-only** (row + no-truncate triggers, `REVOKE` in the migration and in
   `99-grants.sql`); `SponsorshipDetail.history[]` reads it. Its Down refuses while it holds rows.
 - **`ben.FamilyEvents` is insert-only too, with one exception:** its trigger lets a DELETE through only for the family
