@@ -16494,3 +16494,68 @@ It unblocks web FAM-W4. One commit, no migration.
   - add `'Inventory.FamilyMembers'` → «أفراد الأسرة» (the entity key of `Members.Health`);
   - drop its local per-permission override.
 
+
+## DEPLOY-FIX-1 — post-deploy checks read their counts from the migrate image (cloud, claude/relaxed-gates-rnwsiy)
+
+**The failure.** The master run for #34's merge (`cf5c1fc`, run 40034182684) had `release` green and `deploy` red on
+both attempts. The deploy itself worked:
+- the pre-migration dump was taken;
+- `migrations applied 60 -> 63 (3 new)`;
+- the API was recreated on `cf5c1fc` and passed `/health/ready`;
+- `fin_balance_check` / `fin_sponsorship_check` / `fin_loan_check` returned 0 rows each.
+
+Only step 6/6 failed:
+```
+FAIL catalog (Admin role claims) = 203 (expected 201)
+FAIL fin tables = 31 (expected 30)
+ERROR: checks failed on ams_modular
+```
+**The cause.** The VPS runs its own copy, `/opt/ams/checks.sh`. That copy still expected the BS-era counts, while the
+repo's `deploy/checks.sh` already expected 203/31 (FAM-A2/A4). The runbook (§5 step 3) makes copying `deploy/` a
+manual step, and the copy wasn't made. This was the same failure as #31/#32.
+
+**The fix (owner's choice: the durable fix plus one manual copy).**
+- `deploy/migrate/expect.env` (new) holds `EXPECT_CATALOG=203`, `EXPECT_FIN_TABLES=31` and `EXPECT_FIN_SEQUENCES=12`.
+- The three money checks moved from `deploy/checks/` to `deploy/migrate/checks/`.
+- The migrate image ships both, as `/migrate/expect.env` and `/migrate/checks/*.sql`. The Dockerfile asserts they are
+  present.
+- `deploy/checks.sh` reads them from the migrate image of `IMAGE_TAG` (`dc run --rm --no-deps -T --entrypoint cat
+  migrate …`):
+  - only lines matching `EXPECT_<NAME>=<digits>` are read, and the file is never sourced;
+  - the order per count is: an `EXPECT_*` environment variable, then the image, then the script's defaults (203/31/12);
+  - a check SQL missing from the image falls back to `$DEPLOY_DIR/checks/`, then `$DEPLOY_DIR/migrate/checks/`;
+  - every value logs where it came from.
+- The CI "Deploy consistency" step:
+  - diffs the kproof originals against `deploy/migrate/checks/`;
+  - fails unless `expect.env`'s `EXPECT_CATALOG` / `EXPECT_FIN_TABLES` equal `scripts/cloud-verify.sh`'s
+    `EXPECTED_CATALOG` / `EXPECTED_FIN_TABLES`. Positive control: catalog 201 in a copy → "mismatch detected (201 vs
+    203)".
+- `deploy.sh`, `rollback.sh`, `lib.sh`, `ci-deploy.sh` and `compose.prod.yml` are unchanged.
+
+**Proofs (cloud, local dockerd).**
+- The migrate image was built from `deploy/migrate` after `build-scripts.sh`. `cat /migrate/expect.env` shows the 3
+  counts; `/migrate/checks` holds the 3 files.
+- `checks.sh` was run from a scratch copy. Its `lib.sh` overrides only `dc` (→ `docker run` of the image) and
+  `db_psql` (→ the local `ams_modular`):
+
+  | Case | Result |
+  |---|---|
+  | 1. new image | the 3 counts `(image)`, all 6 OK, exit 0 |
+  | 2. `EXPECT_CATALOG=1` | `(environment)`, `FAIL catalog … = 203 (expected 1)`, exit 1 |
+  | 3. an image without the files (`postgres:17-alpine`), no local `checks/` | counts `(default)` OK, then `ERROR: fin_balance_check.sql is neither in ams-migrate:oldtest nor in …`, exit 1 |
+  | 4. the same image with a local `checks/` folder (= the VPS today) | `fin_* from …/checks/… (not in the image)`, all OK, exit 0 |
+
+- The real compose form, against `deploy/compose.prod.yml` with a dummy `.env`: `run --rm --no-deps -T --entrypoint cat
+  migrate /migrate/expect.env` printed the 3 counts (rc 0). The old image gave rc 1, which is the fallback path. The test
+  project was removed afterwards.
+- `shellcheck -x deploy/checks.sh deploy/lib.sh` is clean, `bash -n` is OK, and secret-scan is clean.
+
+**One-time VPS step (owner, as `deploy`; the CI key can't do it).** Copy the new `checks.sh` into `/opt/ams`. Keep
+`.env`, `backups/` and `.deploy-history`, and keep the old `/opt/ams/checks/` folder: it is the SQL fallback for the
+current `cf5c1fc` image. Then run `cd /opt/ams && ./checks.sh`. Expect `(default)` counts 203/31/12 and every line OK.
+Then re-run the failed `deploy` job of run 40034182684, or merge this PR (its own image carries `expect.env`). **The copy
+must come before this PR's merge**, or its deploy fails the same way.
+
+**Still open (not changed here):** production runs the FAM API (`cf5c1fc`) with the old web (`df3793e`). FAM moved the
+beneficiary national id and date of birth to the head member, and the plan was a coupled release with web #21 /
+FAM-W4.

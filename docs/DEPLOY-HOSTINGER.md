@@ -23,11 +23,14 @@ Network `ams_net`, fixed subnet `172.30.0.0/24` - the API trusts `X-Forwarded-Fo
 
 ```
 /opt/ams/compose.prod.yml   deploy.sh  rollback.sh  checks.sh  lib.sh  secret-scan.sh
-/opt/ams/backup/backup.sh   /opt/ams/checks/fin_*_check.sql   /opt/ams/.env (chmod 600)
+/opt/ams/backup/backup.sh   /opt/ams/.env (chmod 600)
 /opt/ams/backups/           (dumps + upload archives; owned by deploy)
 ```
 
-`deploy/migrate/` is not needed on the VPS (it is baked into the migrate image).
+`deploy/migrate/` is not needed on the VPS (it is baked into the migrate image). That includes, since DEPLOY-FIX-1, the
+post-deploy check inputs: `checks.sh` reads the expected counts (`/migrate/expect.env`) and the three money checks
+(`/migrate/checks/fin_*_check.sql`) from the migrate image of the sha it checks. An older `/opt/ams/checks/` folder is
+only a fallback for a rollback to an image built before DEPLOY-FIX-1.
 
 ### Database roles
 
@@ -279,7 +282,8 @@ CI deploys images, not the `deploy/` folder.
    It always takes the pre-migration dump first. If only the web changed, pass the current API sha, shown by
    `grep IMAGE_TAG .env`.
 3. If `deploy/` itself changed in the release (compose file, scripts), copy the new `deploy/` files from that SHA into
-   `/opt/ams` first. Keep `.env`, `backups/` and `.deploy-history`.
+   `/opt/ams` first. Keep `.env`, `backups/` and `.deploy-history`. A change to the expected counts or the money checks
+   does NOT need a copy: they live in `deploy/migrate/` and ship in the migrate image (DEPLOY-FIX-1).
 
 A migrate failure leaves the database as it was before the failing context: each context is one transaction, and the
 earlier contexts that succeeded are idempotent. The API is not restarted. Fix the cause and re-run `deploy.sh`, or roll

@@ -52,9 +52,16 @@ jobs:
           set -euo pipefail
           # D1: 99-grants.sql's insert-only ledgers = the migrations' REVOKE ... FROM PUBLIC tables
           bash deploy/migrate/check-ledgers.sh
-          # checks.sh ships copies of the money checks; the kproof originals are the source of truth
+          # the migrate image ships copies of the money checks; the kproof originals are the source of truth
           for f in fin_balance_check fin_sponsorship_check fin_loan_check; do
-            diff -u "scripts/kproof/sql/$f.sql" "deploy/checks/$f.sql"
+            diff -u "scripts/kproof/sql/$f.sql" "deploy/migrate/checks/$f.sql"
+          done
+          # DEPLOY-FIX-1: the counts checks.sh reads from the image = the counts cloud-verify.sh proves
+          for pair in EXPECT_CATALOG:EXPECTED_CATALOG EXPECT_FIN_TABLES:EXPECTED_FIN_TABLES; do
+            deploy_value="$(grep -oP "^${pair%%:*}=\K[0-9]+$" deploy/migrate/expect.env)"
+            verify_value="$(grep -oP "^${pair##*:}=\K[0-9]+" scripts/cloud-verify.sh)"
+            [ -n "$deploy_value" ] && [ "$deploy_value" = "$verify_value" ] \
+              || { echo "deploy/migrate/expect.env ${pair%%:*}=$deploy_value != cloud-verify.sh ${pair##*:}=$verify_value"; exit 1; }
           done
           # the dotnet-ef tool manifest pins the EF Core version the app builds against
           ef_pkg="$(grep -oP 'Include="Microsoft.EntityFrameworkCore.Design" Version="\K[^"]+' Directory.Packages.props)"
