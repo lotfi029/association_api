@@ -4112,7 +4112,12 @@ Runbook `docs/DEPLOY-HOSTINGER.md`; plan `docs/DEPLOY-HOSTINGER-PLAN.md`; full p
 - **Data Protection: not used** (no token generation, cookies or antiforgery). If that changes, persist keys to a volume.
 - `appsettings.Production.json` holds non-secret values only. Secrets are env vars from `/opt/ams/.env`; the deploy
   scripts run compose with a clean environment, so `.env` is the only source.
-- `deploy/checks/fin_*_check.sql` are copies of `scripts/kproof/sql/` (CI diffs them) - change the original, then copy.
+- `deploy/migrate/checks/fin_*_check.sql` are copies of `scripts/kproof/sql/` (CI diffs them) - change the original, then copy.
+- **The post-deploy counts live in `deploy/migrate/expect.env` (DEPLOY-FIX-1)**, shipped in the migrate image with the
+  three money checks; `checks.sh` reads both from the image of the sha it checks, so a count change never needs a copy
+  into `/opt/ams` (the cause of the #31/#32 and #34 deploy failures). A change to the catalog or the `fin` table count
+  edits `expect.env` AND `scripts/cloud-verify.sh` - CI fails when they differ. Order per count: an `EXPECT_*`
+  environment variable, then the image, then `checks.sh`'s defaults (an image built before DEPLOY-FIX-1).
 - Building the API image behind a TLS-inspecting proxy (this cloud sandbox): `docker build --network host
   --build-arg HTTPS_PROXY="$HTTPS_PROXY" --secret id=extra_ca,src=<ca bundle> -f src/Api/Dockerfile .` - the CA is a
   BuildKit secret, never in a layer.
