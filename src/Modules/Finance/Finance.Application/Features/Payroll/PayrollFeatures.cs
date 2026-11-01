@@ -263,7 +263,7 @@ internal sealed class PostPayrollValidator : AbstractValidator<PostPayrollComman
 /// </summary>
 internal sealed class PostPayrollHandler(
     FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider,
-    ISupplierDirectory suppliers, IBeneficiaryDirectory beneficiaries, IKitchenDirectory kitchens, IKitchenSeasonReader seasons)
+    ISupplierDirectory suppliers, IFamilyDirectory beneficiaries, IKitchenDirectory kitchens, IKitchenSeasonReader seasons)
     : ICommandHandler<PostPayrollCommand, PayrollPostResult>
 {
     public const string SocialInsurance = "التأمينات الاجتماعية";

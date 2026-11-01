@@ -22,7 +22,7 @@ internal sealed class ConfirmMealDistributionValidator : AbstractValidator<Confi
 }
 
 /// <summary>Kitchen.MealDistributions.Confirm. Checks every Beneficiaries-mode line's own
-/// beneficiary through <see cref="IBeneficiaryDirectory"/>, locks the kitchen's own
+/// beneficiary through <see cref="IFamilyDirectory"/>, locks the kitchen's own
 /// <c>MealBatches</c> (raw SQL <c>FOR UPDATE</c>, in id order - the same real check-then-act shape
 /// K7's own Produce needs, for the identical reason: the allocation DECISION reads current
 /// <c>RemainingQty</c> before any write happens - held for the whole ambient transaction
@@ -43,7 +43,7 @@ internal sealed class ConfirmMealDistributionValidator : AbstractValidator<Confi
 /// </para>
 /// </summary>
 internal sealed class ConfirmMealDistributionHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, TimeProvider timeProvider, IBeneficiaryDirectory beneficiaryDirectory)
+    KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, TimeProvider timeProvider, IFamilyDirectory beneficiaryDirectory)
     : ICommandHandler<ConfirmMealDistributionCommand>
 {
     public async Task<Result> HandleAsync(ConfirmMealDistributionCommand command, CancellationToken ct = default)
@@ -72,14 +72,14 @@ internal sealed class ConfirmMealDistributionHandler(
         }
 
         // #1 Beneficiaries active, re-verified fresh (Beneficiaries mode only).
-        Guid[] beneficiaryIds = [.. lines.Where(l => l.BeneficiaryId is not null).Select(l => l.BeneficiaryId!.Value).Distinct()];
+        Guid[] beneficiaryIds = [.. lines.Where(l => l.FamilyId is not null).Select(l => l.FamilyId!.Value).Distinct()];
         if (beneficiaryIds.Length > 0)
         {
-            IReadOnlyList<BeneficiaryRef> beneficiaries = await beneficiaryDirectory.GetAsync(beneficiaryIds, ct);
+            IReadOnlyList<FamilyRef> beneficiaries = await beneficiaryDirectory.GetAsync(beneficiaryIds, ct);
             var byId = beneficiaries.ToDictionary(b => b.Id);
             foreach (Guid beneficiaryId in beneficiaryIds)
             {
-                if (!byId.TryGetValue(beneficiaryId, out BeneficiaryRef? beneficiary))
+                if (!byId.TryGetValue(beneficiaryId, out FamilyRef? beneficiary))
                 {
                     return Result.Failure(MealDistributionErrors.BeneficiaryNotFound);
                 }

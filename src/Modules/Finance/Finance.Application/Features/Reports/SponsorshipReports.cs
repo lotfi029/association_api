@@ -166,7 +166,7 @@ internal sealed class GetSponsorshipPaidOutReportValidator : AbstractValidator<G
 /// rows (expenses, reversals), one each for category and account names, one beneficiary directory call.
 /// </summary>
 internal sealed class GetSponsorshipPaidOutReportHandler(
-    FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, IBeneficiaryDirectory beneficiaries)
+    FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, IFamilyDirectory beneficiaries)
     : IQueryHandler<GetSponsorshipPaidOutReportQuery, SponsorshipPaidOutReport>
 {
     public async Task<Result<SponsorshipPaidOutReport>> HandleAsync(GetSponsorshipPaidOutReportQuery query, CancellationToken ct = default)
@@ -189,28 +189,28 @@ internal sealed class GetSponsorshipPaidOutReportHandler(
 
         DateRange range = resolved.Value!;
         IQueryable<FinancialTransaction> all = db.FinancialTransactions.AsNoTracking();
-        IQueryable<Guid> sponsored = db.Sponsorships.AsNoTracking().Where(s => s.Status != SponsorshipStatus.Draft).Select(s => s.BeneficiaryId);
+        IQueryable<Guid> sponsored = db.Sponsorships.AsNoTracking().Where(s => s.Status != SponsorshipStatus.Draft).Select(s => s.FamilyId);
         IQueryable<FinancialTransaction> approved = all.ApplyFundScope(fundContext)
             .Where(t => t.Status == TransactionStatus.Approved && t.Date >= range.From && t.Date <= range.To)
             .Where(t => query.FundId == null || t.FundId == query.FundId);
         var expenses = await approved
-            .Where(t => t.Type == TransactionType.Expense && t.PayeeBeneficiaryId != null && sponsored.Contains(t.PayeeBeneficiaryId.Value)
-                && (query.BeneficiaryId == null || t.PayeeBeneficiaryId == query.BeneficiaryId))
-            .Select(t => new { t.Id, t.Date, t.Number, IsReversal = false, BeneficiaryId = t.PayeeBeneficiaryId!.Value, t.Amount, t.CategoryId, t.AccountId })
+            .Where(t => t.Type == TransactionType.Expense && t.PayeeFamilyId != null && sponsored.Contains(t.PayeeFamilyId.Value)
+                && (query.FamilyId == null || t.PayeeFamilyId == query.FamilyId))
+            .Select(t => new { t.Id, t.Date, t.Number, IsReversal = false, FamilyId = t.PayeeFamilyId!.Value, t.Amount, t.CategoryId, t.AccountId })
             .ToListAsync(ct);
         var reversals = await (
                 from t in approved
                 where t.Type == TransactionType.Reversal
                 join o in all on t.ReversesTransactionId equals o.Id
-                where o.Type == TransactionType.Expense && o.PayeeBeneficiaryId != null && sponsored.Contains(o.PayeeBeneficiaryId.Value)
-                    && (query.BeneficiaryId == null || o.PayeeBeneficiaryId == query.BeneficiaryId)
-                select new { t.Id, t.Date, t.Number, IsReversal = true, BeneficiaryId = o.PayeeBeneficiaryId!.Value, t.Amount, o.CategoryId, o.AccountId })
+                where o.Type == TransactionType.Expense && o.PayeeFamilyId != null && sponsored.Contains(o.PayeeFamilyId.Value)
+                    && (query.FamilyId == null || o.PayeeFamilyId == query.FamilyId)
+                select new { t.Id, t.Date, t.Number, IsReversal = true, FamilyId = o.PayeeFamilyId!.Value, t.Amount, o.CategoryId, o.AccountId })
             .ToListAsync(ct);
         var docs = expenses.Concat(reversals).ToList();
 
         Guid[] categoryIds = [.. docs.Where(x => x.CategoryId != null).Select(x => x.CategoryId!.Value).Distinct()];
         Guid[] accountIds = [.. docs.Where(x => x.AccountId != null).Select(x => x.AccountId!.Value).Distinct()];
-        Guid[] beneficiaryIds = [.. docs.Select(x => x.BeneficiaryId).Distinct()];
+        Guid[] beneficiaryIds = [.. docs.Select(x => x.FamilyId).Distinct()];
         Dictionary<Guid, string> categories = categoryIds.Length == 0 ? [] : await db.TransactionCategories.AsNoTracking()
             .Where(c => categoryIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.NameAr, ct);
         Dictionary<Guid, string> accounts = accountIds.Length == 0 ? [] : await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext)
@@ -219,15 +219,15 @@ internal sealed class GetSponsorshipPaidOutReportHandler(
 
         List<SponsorshipPaidOutRow> rows = [.. docs
             .Select(x => new SponsorshipPaidOutRow(
-                x.Id, x.Date, x.Number, x.IsReversal, x.BeneficiaryId, names.GetValueOrDefault(x.BeneficiaryId, string.Empty),
+                x.Id, x.Date, x.Number, x.IsReversal, x.FamilyId, names.GetValueOrDefault(x.FamilyId, string.Empty),
                 x.IsReversal ? -x.Amount : x.Amount,
                 x.CategoryId is Guid c ? categories.GetValueOrDefault(c) : null, x.AccountId is Guid a ? accounts.GetValueOrDefault(a) : null))
             .OrderBy(r => r.Date).ThenBy(r => r.Number).ThenBy(r => r.TransactionId)];
         List<PaidOutMonthTotal> byMonth = [.. rows.GroupBy(r => SponsorshipRanges.MonthStart(r.Date)).OrderBy(g => g.Key)
             .Select(g => new PaidOutMonthTotal(g.Key, g.Sum(r => r.Amount)))];
-        List<PaidOutBeneficiaryTotal> byBeneficiary = [.. rows.GroupBy(r => (r.BeneficiaryId, r.BeneficiaryNameAr))
-            .Select(g => new PaidOutBeneficiaryTotal(g.Key.BeneficiaryId, g.Key.BeneficiaryNameAr, g.Sum(r => r.Amount)))
-            .OrderByDescending(x => x.Amount).ThenBy(x => x.BeneficiaryNameAr).ThenBy(x => x.BeneficiaryId)];
+        List<PaidOutBeneficiaryTotal> byBeneficiary = [.. rows.GroupBy(r => (r.FamilyId, r.FamilyNameAr))
+            .Select(g => new PaidOutBeneficiaryTotal(g.Key.FamilyId, g.Key.FamilyNameAr, g.Sum(r => r.Amount)))
+            .OrderByDescending(x => x.Amount).ThenBy(x => x.FamilyNameAr).ThenBy(x => x.FamilyId)];
         return Result.Success(new SponsorshipPaidOutReport(range, rows.Sum(r => r.Amount), byMonth, byBeneficiary, rows.ToPagedList(query.Page, query.PageSize)));
     }
 }

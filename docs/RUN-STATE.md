@@ -13,8 +13,8 @@
 
 | Phase | Repo | Status | Commit | Start | End |
 |---|---|---|---|---|---|
-| A0 | both (docs) | in progress | | 2026-11-01 | |
-| A1 | api | | | | |
+| A0 | both (docs) | done | ec1fc0a | 2026-11-01 15:45 | 16:06 |
+| A1 | api | in progress | | 16:06 | |
 | W1 | web | | | | |
 | A2 | api | | | | |
 | A3 | api | | | | |
@@ -29,7 +29,7 @@
 
 ## Current step
 
-A0 done (commit pending push); next A1 step 1 (FamilyRenameV1 + code rename).
+A1: code rename done; FamilyRenameV1 written; applying on dev (dump /home/user/backups/A1-20261101-1622.dump).
 
 ## DECISIONS
 

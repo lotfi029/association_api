@@ -11,55 +11,65 @@ using SharedKernel;
 
 namespace Beneficiaries.Application.Features;
 
-internal sealed class CreateBeneficiaryValidator : AbstractValidator<CreateBeneficiaryCommand>
+internal sealed class CreateFamilyValidator : AbstractValidator<CreateFamilyCommand>
 {
-    public CreateBeneficiaryValidator()
+    public CreateFamilyValidator()
     {
-        RuleFor(c => c.FullNameAr).NotEmpty().MaximumLength(150);
+        RuleFor(c => c.NameAr).NotEmpty().WithMessage("اسم الأسرة مطلوب.").MaximumLength(150);
         RuleFor(c => c.Phone).MaximumLength(30);
-        RuleFor(c => c.SocialStatusId).NotEmpty();
-        BeneficiaryClassification.CaseTypeRules(this, c => c.CaseTypeIds);
+        FamilyClassification.CaseTypeRules(this, c => c.CaseTypeIds);
         RuleFor(c => c.Address).MaximumLength(300);
         RuleFor(c => c.Notes).MaximumLength(500);
         FamilyIncome.Rules(this, c => c.MonthlyIncome, c => c.IncomeSources);
-        FamilyMemberInputs.Rules(this, c => c.Head, genderRequired: true);
-        RuleFor(c => c.Members).Must(m => m is null || m.Count <= FamilyMemberInputs.MaxMembersPerRequest)
-            .WithMessage($"عدد الأفراد في الطلب الواحد حتى {FamilyMemberInputs.MaxMembersPerRequest}.");
-        RuleForEach(c => c.Members).SetValidator(new NewFamilyMemberInputValidator());
+        BeneficiaryInputs.Rules(this, c => c.Head, genderRequired: true);
+        RuleFor(c => c.Members).Must(m => m is null || m.Count <= BeneficiaryInputs.MaxMembersPerRequest)
+            .WithMessage($"عدد الأفراد في الطلب الواحد حتى {BeneficiaryInputs.MaxMembersPerRequest}.");
+        RuleForEach(c => c.Members).SetValidator(new NewBeneficiaryInputValidator());
     }
 }
 
-/// <summary>Inventory.Beneficiaries.Create. FAM-A2 (plan §4.1): the family is created WITH its head (required) and the
+/// <summary>Inventory.Families.Create. FAM-A2 (plan §4.1): the family is created WITH its head (required) and the
 /// optional other members, in one transaction; the <c>BEN_</c> number (FR-BEN-001, never typed) and the members'
 /// <c>BEN_FAM_</c> numbers are assigned together. Every national id is checked across every member of every family
 /// (plan §3.1) and must not repeat inside the request; the head is «رب الأسرة» whatever relation is sent, and no other
 /// member may be sent as a second head.</summary>
-internal sealed class CreateBeneficiaryHandler(BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
-    : ICommandHandler<CreateBeneficiaryCommand, Guid>
+/// <remarks>FC A1 (ERD rule 1): the head and every person go through <see cref="BeneficiaryWriter.ResolveIdentity"/> (ID
+/// type + a required, valid number; date of birth and gender derived from an Egyptian national id) BEFORE anything is
+/// written; any person's error fails the whole request, so the family is never created without its head.</remarks>
+internal sealed class CreateFamilyHandler(BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
+    : ICommandHandler<CreateFamilyCommand, Guid>
 {
-    public async Task<Result<Guid>> HandleAsync(CreateBeneficiaryCommand command, CancellationToken ct = default)
+    public async Task<Result<Guid>> HandleAsync(CreateFamilyCommand command, CancellationToken ct = default)
     {
-        if (!await db.SocialStatuses.AnyAsync(s => s.Id == command.SocialStatusId, ct))
-        {
-            return Result.Failure<Guid>(BeneficiaryErrors.SocialStatusNotFound);
-        }
-
-        Result check = await BeneficiaryClassification.CheckAsync(db, command.CaseTypeIds, command.PriorityId, null, null, ct);
+        Result check = await FamilyClassification.CheckAsync(db, command.CaseTypeIds, command.PriorityId, null, null, ct);
         if (check.IsSuccess)
         {
             check = await FamilyIncome.CheckAsync(db, command.IncomeStatusId, null, ct);
         }
 
-        IReadOnlyList<FamilyMemberInput> others = command.Members ?? [];
-        if (check.IsSuccess && others.Any(m => FamilyMemberInputs.TryRelation(m.Relation, out FamilyRelation r) && r == FamilyRelation.Head))
+        IReadOnlyList<BeneficiaryInput> others = command.Members ?? [];
+        if (check.IsSuccess && others.Any(m => BeneficiaryInputs.TryRelation(m.Relation, out FamilyRelation r) && r == FamilyRelation.Head))
         {
-            check = Result.Failure(FamilyMemberErrors.RelationHeadNotAllowed);
+            check = Result.Failure(BeneficiaryErrors.RelationHeadNotAllowed);
         }
 
-        List<string> ids = [.. new[] { command.Head }.Concat(others).Select(m => EgyptianNationalId.Normalize(m.NationalId)).OfType<string>()];
+        DateOnly today = OrganizationCalendar.Today(timeProvider);
+        BeneficiaryInput[] people = [command.Head, .. others];
+        var identities = new ResolvedIdentity[people.Length];
+        for (int i = 0; i < people.Length && check.IsSuccess; i++)
+        {
+            Result<ResolvedIdentity> resolved = BeneficiaryWriter.ResolveIdentity(people[i], today);
+            check = resolved.IsSuccess ? Result.Success() : Result.Failure(resolved.Error);
+            if (resolved.IsSuccess)
+            {
+                identities[i] = resolved.Value;
+            }
+        }
+
+        List<string> ids = check.IsFailure ? [] : [.. identities.Select(x => x.Number)];
         if (check.IsSuccess && ids.Distinct().Count() != ids.Count)
         {
-            check = Result.Failure(FamilyMemberErrors.NationalIdRepeated);
+            check = Result.Failure(BeneficiaryErrors.NationalIdRepeated);
         }
 
         // FAM-A5 (F5): every member's national-id lock at once, sorted (AcquireXactAsync orders the keys), BEFORE any check -
@@ -71,17 +81,12 @@ internal sealed class CreateBeneficiaryHandler(BeneficiariesDbContext db, ICurre
         }
 
         bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
-        foreach (FamilyMemberInput member in new[] { command.Head }.Concat(others))
+        for (int i = 0; i < people.Length && check.IsSuccess; i++)
         {
-            if (check.IsFailure)
-            {
-                break;
-            }
-
-            check = await FamilyMemberWriter.CheckNationalIdAsync(db, EgyptianNationalId.Normalize(member.NationalId), null, ct);
+            check = await BeneficiaryWriter.CheckIdNumberAsync(db, identities[i], null, ct);
             if (check.IsSuccess)
             {
-                check = await FamilyMemberWriter.CheckLookupsAsync(db, member, null, health, ct);
+                check = await BeneficiaryWriter.CheckLookupsAsync(db, people[i], null, health, ct);
             }
         }
 
@@ -90,20 +95,18 @@ internal sealed class CreateBeneficiaryHandler(BeneficiariesDbContext db, ICurre
             return Result.Failure<Guid>(check.Error);
         }
 
-        DateOnly today = OrganizationCalendar.Today(timeProvider);
         string number = await DocumentNumbering.NextAsync(db, "ben_number_seq", "BEN", 4, ct);
-        var family = Beneficiary.Create(
-            number, command.FullNameAr, command.Phone, command.SocialStatusId, command.PriorityId, command.DeclaredHouseholdSize,
+        var family = Family.Create(
+            number, command.NameAr, command.Phone, command.PriorityId, command.DeclaredHouseholdSize,
             command.Address, command.Notes, today, command.IncomeStatusId, command.MonthlyIncome, command.IncomeSources);
-        db.Beneficiaries.Add(family);
+        db.Families.Add(family);
 
-        await FamilyMemberWriter.AddAsync(db, family.Id, command.Head, isHead: true, health, today, ct);
-        foreach (FamilyMemberInput member in others)
+        for (int i = 0; i < people.Length; i++)
         {
-            await FamilyMemberWriter.AddAsync(db, family.Id, member, isHead: false, health, today, ct);
+            await BeneficiaryWriter.AddAsync(db, family.Id, people[i], identities[i], isHead: i == 0, health, ct);
         }
 
-        await BeneficiaryClassification.SetCaseTypesAsync(db, family.Id, command.CaseTypeIds, ct);
+        await FamilyClassification.SetCaseTypesAsync(db, family.Id, command.CaseTypeIds, ct);
         await db.SaveChangesAsync(ct);
         return Result.Success(family.Id);
     }
@@ -119,7 +122,7 @@ internal static class FamilyIncome
     {
         v.RuleFor(monthlyIncome).GreaterThanOrEqualTo(0).WithMessage("الدخل الشهري لا يكون سالبًا.")
             .PrecisionScale(12, 2, true).WithMessage("الدخل الشهري: رقم بخانتين عشريتين على الأكثر.");
-        v.RuleFor(incomeSources).MaximumLength(Beneficiary.IncomeSourcesMax);
+        v.RuleFor(incomeSources).MaximumLength(Family.IncomeSourcesMax);
     }
 
     public static async Task<Result> CheckAsync(BeneficiariesDbContext db, Guid? incomeStatusId, Guid? current, CancellationToken ct)

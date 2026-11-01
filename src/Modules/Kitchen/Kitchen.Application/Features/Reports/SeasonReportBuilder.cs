@@ -71,9 +71,9 @@ internal sealed class SeasonReportBuilder(
         bool Edited(Guid orderId) => mealCosts.GetValueOrDefault(orderId)?.Override is not null;
         var allocations = await db.MealDistributionAllocations
             .Where(a => batchIds.Contains(a.MealBatchId))
-            .Join(db.MealDistributionLines, a => a.LineId, l => l.Id, (a, l) => new { a.MealBatchId, a.Qty, l.DistributionId, l.BeneficiaryId })
+            .Join(db.MealDistributionLines, a => a.LineId, l => l.Id, (a, l) => new { a.MealBatchId, a.Qty, l.DistributionId, l.FamilyId })
             .Join(db.MealDistributions.ApplyKitchenScope(kitchenContext).Where(d => d.Status == DocumentStatus.Confirmed), x => x.DistributionId, d => d.Id,
-                (x, d) => new { x.MealBatchId, x.Qty, x.BeneficiaryId, d.Id, d.Mode, d.Date })
+                (x, d) => new { x.MealBatchId, x.Qty, x.FamilyId, d.Id, d.Mode, d.Date })
             .ToListAsync(ct);
         var waste = await db.MealWaste.ApplyKitchenScope(kitchenContext).AsNoTracking()
             .Where(w => w.SeasonId == seasonId)
@@ -138,7 +138,7 @@ internal sealed class SeasonReportBuilder(
             produced, toBeneficiaries, bulk, waste.Sum(w => w.Quantity),
             [.. waste.GroupBy(w => w.Reason).OrderBy(g => g.Key).Select(g => new WasteByReason(g.Key.ToString(), g.Sum(w => w.Quantity)))],
             seasonBatches.Sum(b => b.RemainingQty),
-            allocations.Where(a => a.BeneficiaryId is not null).Select(a => a.BeneficiaryId).Distinct().Count(), bulkEvents, meals,
+            allocations.Where(a => a.FamilyId is not null).Select(a => a.FamilyId).Distinct().Count(), bulkEvents, meals,
             receipts.Count, receipts.SelectMany(r => r.Lines).Sum(l => l.Quantity), receipts.SelectMany(r => r.Lines).Sum(l => l.Quantity * (l.UnitValue ?? 0)),
             receipts.Count(r => r.PurchaseOrderId is null), receipts.Count(r => r.PurchaseOrderId is not null),
             purchaseOrders.Count, estTotal, actTotal, actualCost, fullCost,
@@ -153,7 +153,7 @@ internal sealed class SeasonReportBuilder(
             var mineAllocations = allocations.Where(a => mineIds.Contains(a.MealBatchId)).ToList();
             return new SeasonSponsorMeals(
                 mine.Select(b => b.ProductionOrderId).Distinct().Count(), mine.Sum(b => b.ProducedQty), mineAllocations.Sum(a => (decimal)a.Qty),
-                mineAllocations.Where(a => a.BeneficiaryId is not null).Select(a => a.BeneficiaryId).Distinct().Count(),
+                mineAllocations.Where(a => a.FamilyId is not null).Select(a => a.FamilyId).Distinct().Count(),
                 mine.Sum(b => orders.GetValueOrDefault(b.ProductionOrderId)?.TotalCost ?? 0),
                 mine.Sum(b => orders.ContainsKey(b.ProductionOrderId) ? FullOf(b.ProductionOrderId) : 0),
                 [.. mine.GroupBy(b => b.MealId)

@@ -152,7 +152,7 @@ export default async function fin14(f) {
     const tax = r.owed.find((o) => o.partyText === 'مصلحة الضرائب');
     const pay = (await api('POST', '/api/finance/expenses', acc, {
       date: today(), amount: 100, accountId: ctx.A.account, categoryId: '00000000-0000-0000-0000-000000000000', paymentMethod: null, payeeSupplierId: null,
-      payeeBeneficiaryId: null, payeeText: null, reference: null, notes: 'KPROOF', kitchenId: null, seasonId: null, productionOrderId: null, settlesEntryId: tax.entryId,
+      payeeFamilyId: null, payeeText: null, reference: null, notes: 'KPROOF', kitchenId: null, seasonId: null, productionOrderId: null, settlesEntryId: tax.entryId,
     }, [201])).id;
     await submit(acc, pay);
     await approve(admin, pay);
@@ -192,7 +192,7 @@ export default async function fin14(f) {
     const entry = async (body) => { const id = (await api('POST', '/api/finance/entries', acc, { date: '2026-09-01', fromCategoryId: null, toCategoryId: null, partySupplierId: null, relatedTransactionId: null, sourceEntryId: null, reason: null, reference: null, description: 'KPROOF position', fromPlace: null, toPlace: null, ...body })).id; await api('POST', `/api/finance/entries/${id}/submit`, acc, undefined, [204]); await api('POST', `/api/finance/entries/${id}/approve`, fm, undefined, [204]); return id; };
     ctx.bill = await entry({ template: 'Bill', amount: 500, fundId: ctx.A.id, toCategoryId: sql1(`select "Id" from fin."TransactionCategories" where "Code" = 'GENERAL-EXP'`), partyText: 'KPROOF مورد' });
     await entry({ template: 'OwedToUs', amount: 400, fundId: ctx.B.id, fromCategoryId: sql1(`select "Id" from fin."TransactionCategories" where "Code" = 'DONATIONS'`), partyText: 'KPROOF متبرع' });
-    const settle = (await api('POST', '/api/finance/expenses', acc, { date: today(), amount: 200, accountId: ctx.A.account, categoryId: '00000000-0000-0000-0000-000000000000', paymentMethod: null, payeeSupplierId: null, payeeBeneficiaryId: null, payeeText: null, reference: null, notes: 'KPROOF', kitchenId: null, seasonId: null, productionOrderId: null, settlesEntryId: ctx.bill }, [201])).id;
+    const settle = (await api('POST', '/api/finance/expenses', acc, { date: today(), amount: 200, accountId: ctx.A.account, categoryId: '00000000-0000-0000-0000-000000000000', paymentMethod: null, payeeSupplierId: null, payeeFamilyId: null, payeeText: null, reference: null, notes: 'KPROOF', kitchenId: null, seasonId: null, productionOrderId: null, settlesEntryId: ctx.bill }, [201])).id;
     await submit(acc, settle);
     await approve(fm, settle);
     const p = await api('GET', POS, fm);

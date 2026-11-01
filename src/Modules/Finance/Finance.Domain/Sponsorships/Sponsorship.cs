@@ -26,12 +26,12 @@ internal sealed class Sponsorship : Entity, IAuditable
 
     public string Number { get; private set; } = null!;
     public Guid SponsorSupplierId { get; private set; }
-    public Guid BeneficiaryId { get; private set; }
+    public Guid FamilyId { get; private set; }
 
     /// <summary>FAM-A3 (plan §2.5): the optional named family member (e.g. «كفالة يتيم: أحمد (ابن)») - a bare Guid into
-    /// <c>ben.FamilyMembers</c>, no FK (the cross-module convention). Must be a member of <see cref="BeneficiaryId"/> (the
+    /// <c>ben.Beneficiaries</c>, no FK (the cross-module convention). Must be a member of <see cref="FamilyId"/> (the
     /// family) and Active when the sponsorship is created, edited or activated; empty = the whole family.</summary>
-    public Guid? MemberId { get; private set; }
+    public Guid? BeneficiaryId { get; private set; }
     public Guid FundId { get; private set; }
     public Guid CategoryId { get; private set; }
     public decimal Amount { get; private set; }
@@ -69,7 +69,7 @@ internal sealed class Sponsorship : Entity, IAuditable
         ArgumentException.ThrowIfNullOrWhiteSpace(number);
         Sponsorship s = new() { Number = number, CreatedBy = createdBy, Status = SponsorshipStatus.Draft };
         s.Set(sponsorSupplierId, beneficiaryId, fundId, categoryId, amount, intervalUnit, intervalCount, preset, startDate, endDate, purpose, notes);
-        s.MemberId = memberId;
+        s.BeneficiaryId = memberId;
         return s;
     }
 
@@ -80,7 +80,7 @@ internal sealed class Sponsorship : Entity, IAuditable
     {
         Expect(SponsorshipStatus.Draft);
         Set(sponsorSupplierId, beneficiaryId, fundId, categoryId, amount, intervalUnit, intervalCount, preset, startDate, endDate, purpose, notes);
-        MemberId = memberId;
+        BeneficiaryId = memberId;
     }
 
     private void Set(
@@ -103,7 +103,7 @@ internal sealed class Sponsorship : Entity, IAuditable
         }
 
         SponsorSupplierId = sponsorSupplierId;
-        BeneficiaryId = beneficiaryId;
+        FamilyId = beneficiaryId;
         FundId = fundId;
         CategoryId = categoryId;
         Amount = amount;
@@ -213,7 +213,7 @@ internal sealed class Sponsorship : Entity, IAuditable
             throw new ArgumentException("A beneficiary is required.", nameof(beneficiaryId));
         }
 
-        BeneficiaryId = beneficiaryId;
+        FamilyId = beneficiaryId;
     }
 
     private void Expect(SponsorshipStatus status)

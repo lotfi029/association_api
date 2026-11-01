@@ -21,9 +21,9 @@ internal sealed class SponsorshipEndpoints : IEndpoint
 
         finance.MapGet("/sponsorships", async (
             IQueryHandler<GetSponsorshipsQuery, SponsorshipPage> handler, CancellationToken ct,
-            string? status = null, Guid? sponsorId = null, Guid? beneficiaryId = null, bool overdueOnly = false, int page = 1, int size = 50,
-            Guid? memberId = null) =>
-            (await handler.HandleAsync(new GetSponsorshipsQuery(status, sponsorId, beneficiaryId, overdueOnly, page, size, memberId), ct)).Match(Results.Ok, r => r.ToProblem()))
+            string? status = null, Guid? sponsorId = null, Guid? familyId = null, bool overdueOnly = false, int page = 1, int size = 50,
+            Guid? beneficiaryId = null) =>
+            (await handler.HandleAsync(new GetSponsorshipsQuery(status, sponsorId, familyId, overdueOnly, page, size, beneficiaryId), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Sponsorships.View);
 
         // BS-A5 (change #5): totals all-time by default (A7), ?from&to on the document date, ?fundId (404 out of scope - R10).
@@ -43,8 +43,8 @@ internal sealed class SponsorshipEndpoints : IEndpoint
 
         finance.MapPut("/sponsorships/{id:guid}", async (Guid id, SponsorshipRequest r, ICommandHandler<UpdateSponsorshipCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new UpdateSponsorshipCommand(
-                id, r.SponsorSupplierId, r.BeneficiaryId, r.FundId, r.CategoryId, r.Amount, r.Preset, r.IntervalUnit, r.IntervalCount,
-                r.StartDate, r.EndDate, r.Purpose, r.Notes, r.MemberId), ct)).Match(Results.NoContent, x => x.ToProblem()))
+                id, r.SponsorSupplierId, r.FamilyId, r.FundId, r.CategoryId, r.Amount, r.Preset, r.IntervalUnit, r.IntervalCount,
+                r.StartDate, r.EndDate, r.Purpose, r.Notes, r.BeneficiaryId), ct)).Match(Results.NoContent, x => x.ToProblem()))
             .RequirePermission(FinancePermissions.Sponsorships.Manage);
 
         finance.MapPost("/sponsorships/{id:guid}/activate", async (Guid id, ICommandHandler<ActivateSponsorshipCommand> handler, CancellationToken ct) =>
@@ -76,10 +76,14 @@ internal sealed class SponsorshipEndpoints : IEndpoint
                 .Match(paymentId => Results.Created($"/api/finance/transactions/{paymentId}", new { id = paymentId }), x => x.ToProblem()))
             .RequirePermission(FinancePermissions.Sponsorships.RecordPayment);
 
-        finance.MapGet("/beneficiaries/{beneficiaryId:guid}/sponsorships", async (
-            Guid beneficiaryId, IQueryHandler<GetBeneficiarySponsorshipsQuery, IReadOnlyList<SponsorshipSummary>> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new GetBeneficiarySponsorshipsQuery(beneficiaryId), ct)).Match(Results.Ok, r => r.ToProblem()))
-            .RequirePermission(FinancePermissions.Sponsorships.View);
+        // FC A1 (F3): a family's sponsorships - canonical /families/{familyId}/..., the FAM route kept as an alias.
+        foreach (string path in new[] { "/families/{familyId:guid}/sponsorships", "/beneficiaries/{familyId:guid}/sponsorships" })
+        {
+            finance.MapGet(path, async (
+                Guid familyId, IQueryHandler<GetBeneficiarySponsorshipsQuery, IReadOnlyList<SponsorshipSummary>> handler, CancellationToken ct) =>
+                (await handler.HandleAsync(new GetBeneficiarySponsorshipsQuery(familyId), ct)).Match(Results.Ok, r => r.ToProblem()))
+                .RequirePermission(FinancePermissions.Sponsorships.View);
+        }
 
         finance.MapGet("/sponsors/{supplierId:guid}/sponsorships", async (
             Guid supplierId, IQueryHandler<GetSponsorSponsorshipsQuery, IReadOnlyList<SponsorshipSummary>> handler, CancellationToken ct) =>
@@ -98,8 +102,8 @@ internal sealed class SponsorshipEndpoints : IEndpoint
     }
 
     private sealed record SponsorshipRequest(
-        Guid SponsorSupplierId, Guid BeneficiaryId, Guid? FundId, Guid? CategoryId, decimal Amount, string Preset, string? IntervalUnit,
-        int? IntervalCount, DateOnly StartDate, DateOnly? EndDate, string? Purpose, string? Notes, Guid? MemberId = null);
+        Guid SponsorSupplierId, Guid FamilyId, Guid? FundId, Guid? CategoryId, decimal Amount, string Preset, string? IntervalUnit,
+        int? IntervalCount, DateOnly StartDate, DateOnly? EndDate, string? Purpose, string? Notes, Guid? BeneficiaryId = null);
 
     /// <summary>BS-A5: no end date any more; <c>makeOpenEnded</c> (R4) removes a closed-ended sponsorship's end date.</summary>
     private sealed record AmendRequest(decimal Amount, DateOnly EffectiveDate, bool? MakeOpenEnded);

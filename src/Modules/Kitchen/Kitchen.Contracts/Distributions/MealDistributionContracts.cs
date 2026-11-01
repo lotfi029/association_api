@@ -4,7 +4,7 @@ namespace Kitchen.Contracts.Distributions;
 
 /// <summary>KS-A2 (P2): <see cref="SponsorNameAr"/> appended - the sponsor(s) of the batches this line was
 /// allocated from once confirmed (joined with «، » when several), the meal's sponsor before that.</summary>
-public sealed record MealDistributionLineDetail(Guid Id, Guid MealId, int Qty, Guid? BeneficiaryId, string? SponsorNameAr = null);
+public sealed record MealDistributionLineDetail(Guid Id, Guid MealId, int Qty, Guid? FamilyId, string? SponsorNameAr = null);
 
 public sealed record MealDistributionSummary(Guid Id, string Number, Guid KitchenId, DateOnly Date, string Mode, string Status);
 
@@ -20,9 +20,9 @@ public sealed record GetMealDistributionQuery(Guid Id) : IQuery<MealDistribution
 /// (the domain's own invariant).</summary>
 public sealed record CreateMealDistributionCommand(Guid KitchenId, DateOnly Date, string Mode, string? RecipientNote) : ICommand<Guid>;
 
-/// <summary><paramref name="BeneficiaryId"/> is required in Beneficiaries mode and forbidden in
+/// <summary><paramref name="FamilyId"/> is required in Beneficiaries mode and forbidden in
 /// Bulk mode - checked against the header's own Mode (never asserted by the caller).</summary>
-public sealed record AddMealDistributionLineCommand(Guid DistributionId, Guid MealId, int Qty, Guid? BeneficiaryId) : ICommand<Guid>;
+public sealed record AddMealDistributionLineCommand(Guid DistributionId, Guid MealId, int Qty, Guid? FamilyId) : ICommand<Guid>;
 
 public sealed record RemoveMealDistributionLineCommand(Guid Id) : ICommand;
 

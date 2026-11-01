@@ -26,7 +26,7 @@ namespace Finance.Application.Features.Transactions;
 /// </summary>
 internal sealed class SubmitTransactionHandler(
     FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider,
-    ISupplierDirectory suppliers, IBeneficiaryDirectory beneficiaries, IKitchenDirectory kitchens, IKitchenSeasonReader seasons)
+    ISupplierDirectory suppliers, IFamilyDirectory beneficiaries, IKitchenDirectory kitchens, IKitchenSeasonReader seasons)
     : ICommandHandler<SubmitTransactionCommand>
 {
     public async Task<Result> HandleAsync(SubmitTransactionCommand command, CancellationToken ct = default)
@@ -66,7 +66,7 @@ internal sealed class SubmitTransactionHandler(
         {
             Result<ResolvedAccount> checkd = await TransactionRules.CheckIncomeOrExpenseAsync(
                 db, fundContext, timeProvider, new TransactionRefs(suppliers, beneficiaries, kitchens, seasons), doc.Type,
-                doc.Date, doc.AccountId, doc.CategoryId, doc.PaymentMethod, doc.SourceSupplierId, doc.PayeeSupplierId, doc.PayeeBeneficiaryId,
+                doc.Date, doc.AccountId, doc.CategoryId, doc.PaymentMethod, doc.SourceSupplierId, doc.PayeeSupplierId, doc.PayeeFamilyId,
                 doc.KitchenId, doc.SeasonId, allowReservedCategory: TransactionRules.UsesSystemPath(doc), ct);
             if (checkd.IsFailure)
             {

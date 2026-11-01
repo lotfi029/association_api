@@ -11,7 +11,8 @@ public sealed record ProductLookupItem(Guid Id, string Sku, string NameAr, strin
 /// <summary>KS-A1: <see cref="KitchenId"/> appended - set for a kitchen store.</summary>
 public sealed record WarehouseLookupItem(Guid Id, string Code, string NameAr, bool IsActive, Guid? KitchenId = null);
 
-public sealed record BeneficiaryLookupItem(Guid Id, string Number, string FullNameAr, bool IsActive);
+/// <summary>FC A1: <see cref="IsSuspended"/> = the family is «موقوفة» (allowed, with a warning).</summary>
+public sealed record BeneficiaryLookupItem(Guid Id, string Number, string FullNameAr, bool IsActive, bool IsSuspended = false);
 
 /// <summary>
 /// Dual mode: when <see cref="Ids"/> is non-empty, resolves those exact products (active AND

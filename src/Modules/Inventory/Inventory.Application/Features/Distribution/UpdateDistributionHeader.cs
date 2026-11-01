@@ -20,7 +20,7 @@ internal sealed class UpdateDistributionHeaderValidator : AbstractValidator<Upda
     public UpdateDistributionHeaderValidator(ISupplierDirectory suppliers)
     {
         RuleFor(c => c.Id).NotEmpty();
-        RuleFor(c => c.BeneficiaryId).NotEmpty();
+        RuleFor(c => c.FamilyId).NotEmpty();
         RuleFor(c => c.WarehouseId).NotEmpty();
         RuleFor(c => c.Notes).MaximumLength(500);
 
@@ -45,7 +45,7 @@ internal sealed class UpdateDistributionHeaderValidator : AbstractValidator<Upda
 /// <c>Distribution.InsufficientStockFromSource</c>. Either way nothing is saved - the header stays as it
 /// was (one transaction; the decorator rolls back on the failure).</summary>
 internal sealed class UpdateDistributionHeaderHandler(
-    InventoryDbContext db, IWarehouseContext warehouseContext, IBeneficiaryDirectory beneficiaryDirectory, TimeProvider timeProvider)
+    InventoryDbContext db, IWarehouseContext warehouseContext, IFamilyDirectory beneficiaryDirectory, TimeProvider timeProvider)
     : ICommandHandler<UpdateDistributionHeaderCommand>
 {
     public async Task<Result> HandleAsync(UpdateDistributionHeaderCommand command, CancellationToken ct = default)
@@ -84,13 +84,13 @@ internal sealed class UpdateDistributionHeaderHandler(
 
         // BS-A4: a CHANGED beneficiary goes through the link guard (exists, active, no concurrent delete); an unchanged
         // one is already linked (confirm still refuses it if it became inactive).
-        if (command.BeneficiaryId != distribution.BeneficiaryId)
+        if (command.FamilyId != distribution.FamilyId)
         {
-            switch (await BeneficiaryLinkGuard.CheckAsync(db, beneficiaryDirectory, command.BeneficiaryId, ct))
+            switch (await FamilyLinkGuard.CheckAsync(db, beneficiaryDirectory, command.FamilyId, ct))
             {
-                case BeneficiaryLinkState.NotFound:
+                case FamilyLinkState.NotFound:
                     return Result.Failure(DistributionErrors.BeneficiaryNotFound);
-                case BeneficiaryLinkState.Inactive:
+                case FamilyLinkState.Inactive:
                     return Result.Failure(DistributionErrors.BeneficiaryInactive);
             }
         }
@@ -101,7 +101,7 @@ internal sealed class UpdateDistributionHeaderHandler(
             || source != distribution.Source
             || supplierId != distribution.SourceSupplierId;
 
-        distribution.UpdateHeader(command.BeneficiaryId, command.WarehouseId, command.DistributionDate, command.Notes, source, supplierId);
+        distribution.UpdateHeader(command.FamilyId, command.WarehouseId, command.DistributionDate, command.Notes, source, supplierId);
 
         if (reallocate)
         {

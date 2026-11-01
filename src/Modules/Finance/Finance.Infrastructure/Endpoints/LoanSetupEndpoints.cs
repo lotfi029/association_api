@@ -158,13 +158,13 @@ internal sealed class LoanSetupEndpoints : IEndpoint
 
         g.MapPost("/", async (BorrowerRequest request, ICommandHandler<CreateBorrowerCommand, Guid> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new CreateBorrowerCommand(
-                request.FullName, request.NationalId, request.Phone, request.CenterId, request.VillageId, request.BeneficiaryId, request.Notes), ct))
+                request.FullName, request.NationalId, request.Phone, request.CenterId, request.VillageId, request.FamilyId, request.Notes), ct))
                 .Match(id => Results.Created($"/api/finance/borrowers/{id}", new { id }), r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Loans.Manage);
 
         g.MapPut("/{id:guid}", async (Guid id, BorrowerRequest request, ICommandHandler<UpdateBorrowerCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new UpdateBorrowerCommand(
-                id, request.FullName, request.NationalId, request.Phone, request.CenterId, request.VillageId, request.BeneficiaryId, request.Notes), ct))
+                id, request.FullName, request.NationalId, request.Phone, request.CenterId, request.VillageId, request.FamilyId, request.Notes), ct))
                 .Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Loans.Manage);
 
@@ -182,5 +182,5 @@ internal sealed class LoanSetupEndpoints : IEndpoint
     private sealed record ProductRequest(string NameAr, decimal Amount, decimal DiscountRate, int Months, string? Notes);
 
     private sealed record BorrowerRequest(
-        string FullName, string NationalId, string? Phone, Guid CenterId, Guid VillageId, Guid? BeneficiaryId, string? Notes);
+        string FullName, string NationalId, string? Phone, Guid CenterId, Guid VillageId, Guid? FamilyId, string? Notes);
 }

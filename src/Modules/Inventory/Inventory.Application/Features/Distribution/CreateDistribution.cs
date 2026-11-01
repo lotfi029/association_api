@@ -18,7 +18,7 @@ internal sealed class CreateDistributionValidator : AbstractValidator<CreateDist
 {
     public CreateDistributionValidator(ISupplierDirectory suppliers)
     {
-        RuleFor(c => c.BeneficiaryId).NotEmpty();
+        RuleFor(c => c.FamilyId).NotEmpty();
         RuleFor(c => c.WarehouseId).NotEmpty();
         RuleFor(c => c.Notes).MaximumLength(500);
 
@@ -39,7 +39,7 @@ internal sealed class CreateDistributionValidator : AbstractValidator<CreateDist
 /// separately. <c>IssuedByEmployeeId</c> is the caller, never a request field. DS-A: the header
 /// carries its stock source (<c>Any</c> by default).</summary>
 internal sealed class CreateDistributionHandler(
-    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, IBeneficiaryDirectory beneficiaryDirectory)
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, IFamilyDirectory beneficiaryDirectory)
     : ICommandHandler<CreateDistributionCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateDistributionCommand command, CancellationToken ct = default)
@@ -58,11 +58,11 @@ internal sealed class CreateDistributionHandler(
 
         // BS-A4: the link guard (shared lock, then the directory read) - a new distribution needs an existing, active
         // beneficiary, and a concurrent delete can't slip between this check and the insert.
-        switch (await BeneficiaryLinkGuard.CheckAsync(db, beneficiaryDirectory, command.BeneficiaryId, ct))
+        switch (await FamilyLinkGuard.CheckAsync(db, beneficiaryDirectory, command.FamilyId, ct))
         {
-            case BeneficiaryLinkState.NotFound:
+            case FamilyLinkState.NotFound:
                 return Result.Failure<Guid>(DistributionErrors.BeneficiaryNotFound);
-            case BeneficiaryLinkState.Inactive:
+            case FamilyLinkState.Inactive:
                 return Result.Failure<Guid>(DistributionErrors.BeneficiaryInactive);
         }
 
@@ -71,7 +71,7 @@ internal sealed class CreateDistributionHandler(
         DistributionSource source = DistributionSourceRules.Parse(command.Source);
 
         var distribution = Domain.Distribution.Distribution.Create(
-            number, command.BeneficiaryId, command.WarehouseId, command.DistributionDate, issuedByEmployeeId, command.Notes,
+            number, command.FamilyId, command.WarehouseId, command.DistributionDate, issuedByEmployeeId, command.Notes,
             source, source == DistributionSource.Supplier ? command.SupplierId : null);
 
         db.Distributions.Add(distribution);

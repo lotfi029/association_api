@@ -91,7 +91,7 @@ export default async function bs(f) {
   await s.proof('A1.2', 'A distribution with two lines of the same product confirms with no entitlement check (stock −7, both lines kept, no needId/entitlementOverrideReason in the read)', async () => {
     const p = await f.product('BS-A1');
     await f.receipt(f.ids.main, [[p, 20, 5]]);
-    const d = (await api('POST', '/api/inventory/distributions', admin, { beneficiaryId: f.ids.beneficiary, warehouseId: f.ids.main, distributionDate: today(), notes: 'KPROOF BS-A1', source: 'Any', supplierId: null })).id;
+    const d = (await api('POST', '/api/inventory/distributions', admin, { familyId: f.ids.beneficiary, warehouseId: f.ids.main, distributionDate: today(), notes: 'KPROOF BS-A1', source: 'Any', supplierId: null })).id;
     await api('POST', `/api/inventory/distributions/${d}/items`, admin, { productId: p, quantity: 3, overrideBatchId: null });
     await api('POST', `/api/inventory/distributions/${d}/items`, admin, { productId: p, quantity: 4, overrideBatchId: null });
     if (sql1(`select "Value" from inv."Settings" where "Key"='Inventory.RequireDistributionProof'`).toLowerCase() === 'true') await f.distributionProof(d);
@@ -184,11 +184,11 @@ export default async function bs(f) {
       return;
     }
     const r = sql1(`select (select count(*) from bs_snap.ben_casetype_pre_a2) || ' ' ||
-      (select count(*) from ben."BeneficiaryCaseTypes" l where l."BeneficiaryId" in (select "Id" from bs_snap.ben_casetype_pre_a2)) || ' ' ||
-      (select count(*) from (select "Id","CaseTypeId" from bs_snap.ben_casetype_pre_a2 except select "BeneficiaryId","CaseTypeId" from ben."BeneficiaryCaseTypes") x) || ' ' ||
-      (select count(*) from (select "BeneficiaryId","CaseTypeId" from ben."BeneficiaryCaseTypes" where "BeneficiaryId" in (select "Id" from bs_snap.ben_casetype_pre_a2)
+      (select count(*) from ben."FamilyCaseTypes" l where l."FamilyId" in (select "Id" from bs_snap.ben_casetype_pre_a2)) || ' ' ||
+      (select count(*) from (select "Id","CaseTypeId" from bs_snap.ben_casetype_pre_a2 except select "FamilyId","CaseTypeId" from ben."FamilyCaseTypes") x) || ' ' ||
+      (select count(*) from (select "FamilyId","CaseTypeId" from ben."FamilyCaseTypes" where "FamilyId" in (select "Id" from bs_snap.ben_casetype_pre_a2)
          except select "Id","CaseTypeId" from bs_snap.ben_casetype_pre_a2) x) || ' ' ||
-      (select count(*) from ben."Beneficiaries" where "Id" in (select "Id" from bs_snap.ben_casetype_pre_a2) and "PriorityId" is not null)`);
+      (select count(*) from ben."Families" where "Id" in (select "Id" from bs_snap.ben_casetype_pre_a2) and "PriorityId" is not null)`);
     log(`bs A2.0: pre-A2 rows / their links / pre EXCEPT join / join EXCEPT pre / with a priority = ${r}`);
     const [pre, links, a, b, prio] = r.split(' ').map(Number);
     eq(links, pre, 'one link per pre-A2 beneficiary');
@@ -245,7 +245,7 @@ export default async function bs(f) {
     const eleven = [];
     for (let i = 0; i < 11; i += 1) eleven.push(await caseType(`عدد ${i}`));
     await expectError('POST', '/api/beneficiaries', admin, body(eleven, null), 400);
-    log(`bs A2.3: kept inactive case type and priority on unchanged edits; links of ${keep}: ${sql1(`select count(*) from ben."BeneficiaryCaseTypes" where "BeneficiaryId"='${keep}'`)}`);
+    log(`bs A2.3: kept inactive case type and priority on unchanged edits; links of ${keep}: ${sql1(`select count(*) from ben."FamilyCaseTypes" where "FamilyId"='${keep}'`)}`);
   });
 
   // ---------------- A3 ----------------
@@ -290,7 +290,7 @@ export default async function bs(f) {
       eq(res.headers.get('x-content-type-options'), 'nosniff', 'nosniff');
       ok(body.equals(bytes), 'bytes round-trip');
     }
-    const paths = sql(`select "StoragePath" from ben."BeneficiaryAttachments" where "BeneficiaryId"='${ben}' order by "StoragePath"`).split('\n').filter(Boolean);
+    const paths = sql(`select "StoragePath" from ben."Attachments" where "FamilyId"='${ben}' order by "StoragePath"`).split('\n').filter(Boolean);
     log(`bs A3.1: stored paths ${paths.join(' ; ')}`);
     for (const p of paths) {
       ok(new RegExp(`^Beneficiaries/Beneficiary/${ben}/[0-9a-f-]{36}\\.(png|pdf)$`).test(p), `guid path ${p}`);
@@ -302,13 +302,13 @@ export default async function bs(f) {
     const ben = await beneficiary([t]);
     const up = await upload(admin, ben, 'ملف.pdf', PDF, 'ملف للحذف');
     eq(up.status, 200, 'upload');
-    const path = sql1(`select "StoragePath" from ben."BeneficiaryAttachments" where "Id"='${up.data.id}'`);
+    const path = sql1(`select "StoragePath" from ben."Attachments" where "Id"='${up.data.id}'`);
     const full = root ? join(root, path) : null;
     if (full) ok(existsSync(full), 'file on disk before');
     await api('DELETE', `/api/beneficiaries/${ben}/attachments/${up.data.id}`, admin, undefined, [204]);
-    const rows = sql1(`select count(*) from ben."BeneficiaryAttachments" where "Id"='${up.data.id}'`);
+    const rows = sql1(`select count(*) from ben."Attachments" where "Id"='${up.data.id}'`);
     const audit = sql1(`select action || ' | ' || (old_values->>'Title') || ' | ' || (old_values->>'OriginalName') || ' | ' || (old_values->>'SizeBytes')
-      from shared.audit_logs where entity_name='BeneficiaryAttachment' and entity_id='${up.data.id}' and action=3`);
+      from shared.audit_logs where entity_name in ('Attachment','BeneficiaryAttachment') and entity_id='${up.data.id}' and action=3`);
     log(`bs A3.2: row count after ${rows}; file ${full ?? '(FileStorage__RootPath not set - disk not checked)'} exists after: ${full ? existsSync(full) : '-'}; audit Delete: ${audit}`);
     eq(rows, '0', 'row gone');
     if (full) ok(!existsSync(full), 'file gone');
@@ -359,7 +359,7 @@ export default async function bs(f) {
       if (r.status !== 200) eq(r.status, 200, `upload ${i}`);
     }
     const over = await upload(admin, ben, '51.png', PNG, 'مرفق 51');
-    log(`bs A3.4: count ${sql1(`select count(*) from ben."BeneficiaryAttachments" where "BeneficiaryId"='${ben}'`)}; 51st -> ${over.status} ${over.data?.title}`);
+    log(`bs A3.4: count ${sql1(`select count(*) from ben."Attachments" where "FamilyId"='${ben}'`)}; 51st -> ${over.status} ${over.data?.title}`);
     eq(over.status, 409, '51st');
     eq(over.data?.title, 'Beneficiary.AttachmentLimit', 'limit code');
   });
@@ -418,20 +418,20 @@ export default async function bs(f) {
   const meal = await f.meal('BS-A4', [[A4P, 1]]);
   const links = {
     sponsorship: async (ben) => api('POST', '/api/finance/sponsorships', admin, {
-      sponsorSupplierId: f.ids.donor, beneficiaryId: ben, fundId: null, categoryId: null, amount: 100, preset: 'Monthly', intervalUnit: null,
+      sponsorSupplierId: f.ids.donor, familyId: ben, fundId: null, categoryId: null, amount: 100, preset: 'Monthly', intervalUnit: null,
       intervalCount: null, startDate: today(), endDate: today(), purpose: `KPROOF-BS ${f.tag}`, notes: null }, [201]),
     expensePayee: async (ben, expected = [201]) => request('POST', '/api/finance/expenses', { token: admin, body: {
-      date: today(), amount: 10, accountId: cash, categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null, payeeBeneficiaryId: ben,
+      date: today(), amount: 10, accountId: cash, categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null, payeeFamilyId: ben,
       payeeText: null, reference: null, notes: 'KPROOF-BS', kitchenId: null, seasonId: null, productionOrderId: null } }),
     borrower: async (ben) => request('POST', '/api/finance/borrowers', { token: admin, body: {
-      fullName: `KPROOF-BS مقترض ${f.tag}-${nid}`, nationalId: nationalId(), phone: null, centerId: loanPlaces.center, villageId: loanPlaces.village, beneficiaryId: ben, notes: null } }),
+      fullName: `KPROOF-BS مقترض ${f.tag}-${nid}`, nationalId: nationalId(), phone: null, centerId: loanPlaces.center, villageId: loanPlaces.village, familyId: ben, notes: null } }),
     distribution: async (ben) => request('POST', '/api/inventory/distributions', { token: admin, body: {
-      beneficiaryId: ben, warehouseId: f.ids.main, distributionDate: today(), notes: 'KPROOF-BS', source: 'Any', supplierId: null } }),
+      familyId: ben, warehouseId: f.ids.main, distributionDate: today(), notes: 'KPROOF-BS', source: 'Any', supplierId: null } }),
     return: async (ben) => request('POST', '/api/inventory/returns', { token: admin, body: {
-      direction: 'FromBeneficiary', beneficiaryId: ben, supplierId: null, warehouseId: f.ids.main, returnDate: today(), reason: 'KPROOF-BS', sourceDistributionId: null, notes: null } }),
+      direction: 'FromBeneficiary', familyId: ben, supplierId: null, warehouseId: f.ids.main, returnDate: today(), reason: 'KPROOF-BS', sourceDistributionId: null, notes: null } }),
     mealLine: async (ben) => {
       const d = (await api('POST', '/api/meal-distributions', f.tokens.km, { kitchenId: f.ids.kitchen, date: today(), mode: 'Beneficiaries', recipientNote: 'KPROOF-BS' })).id;
-      return request('POST', `/api/meal-distributions/${d}/lines`, { token: f.tokens.km, body: { mealId: meal, qty: 1, beneficiaryId: ben } });
+      return request('POST', `/api/meal-distributions/${d}/lines`, { token: f.tokens.km, body: { mealId: meal, qty: 1, familyId: ben } });
     },
   };
   const kindOf = { sponsorship: 'كفالات', expensePayee: 'مصروفات للمستفيد', borrower: 'مقترضون', distribution: 'توزيعات', return: 'مرتجعات', mealLine: 'وجبات موزعة' };
@@ -461,7 +461,7 @@ export default async function bs(f) {
       log(`bs A4.2: ${name} -> «${body.detail}» usages ${JSON.stringify(body.usages)}`);
       ok(body.detail.includes(`${kindOf[name]}: 1`), `${name}: «${kindOf[name]}: 1» in the message`);
       eq(body.usages.length, 1, `${name}: one usage row`);
-      eq(sql1(`select count(*) from ben."Beneficiaries" where "Id"='${ben}'`), '1', `${name}: still there`);
+      eq(sql1(`select count(*) from ben."Families" where "Id"='${ben}'`), '1', `${name}: still there`);
     }
   });
 
@@ -470,18 +470,18 @@ export default async function bs(f) {
     const ben = await beneficiary([t1, t2], high.id);
     const up = await upload(admin, ben, 'وثيقة.pdf', PDF, 'وثيقة الحذف');
     eq(up.status, 200, 'attachment');
-    const path = sql1(`select "StoragePath" from ben."BeneficiaryAttachments" where "Id"='${up.data.id}'`);
+    const path = sql1(`select "StoragePath" from ben."Attachments" where "Id"='${up.data.id}'`);
     await deactivate(ben);
     const r = await del(ben);
     eq(r.status, 204, 'delete');
-    const left = sql1(`select (select count(*) from ben."Beneficiaries" where "Id"='${ben}') || ' ' ||
-      (select count(*) from ben."BeneficiaryCaseTypes" where "BeneficiaryId"='${ben}') || ' ' ||
-      (select count(*) from ben."BeneficiaryAttachments" where "BeneficiaryId"='${ben}')`);
+    const left = sql1(`select (select count(*) from ben."Families" where "Id"='${ben}') || ' ' ||
+      (select count(*) from ben."FamilyCaseTypes" where "FamilyId"='${ben}') || ' ' ||
+      (select count(*) from ben."Attachments" where "FamilyId"='${ben}')`);
     const full = root ? join(root, path) : null;
     log(`bs A4.3: row/links/attachments left = ${left}; file ${full ?? '(root not set)'} exists: ${full ? existsSync(full) : '-'}`);
     eq(left, '0 0 0', 'all rows gone');
     if (full) ok(!existsSync(full), 'file gone');
-    const snap = JSON.parse(sql1(`select old_values->'deleteSnapshot' from shared.audit_logs where entity_name='Beneficiary' and entity_id='${ben}' and action=3`));
+    const snap = JSON.parse(sql1(`select old_values->'deleteSnapshot' from shared.audit_logs where entity_name in ('Family','Beneficiary') and entity_id='${ben}' and action=3`));
     const deletes = sql1(`select string_agg(entity_name || ':' || action, ',' order by entity_name) from shared.audit_logs
       where action=3 and (entity_id='${ben}' or entity_id like '${ben},%' or entity_id='${up.data.id}')`);
     log(`bs A4.3: audit Delete rows ${deletes}`);
@@ -492,7 +492,7 @@ export default async function bs(f) {
     eq(snap.attachments[0].sizeBytes, PDF.length, 'attachment size');
     eq(snap.usages.length, 6, 'six probe counts');
     ok(snap.usages.every((u) => u.count === 0), 'every probe count is 0');
-    ok(deletes.includes('BeneficiaryAttachment:3') && deletes.includes('BeneficiaryCaseType:3'), 'each removed row has its own Delete row');
+    ok(deletes.includes('Attachment:3') && deletes.includes('FamilyCaseType:3'), 'each removed row has its own Delete row'); // FC A1: the renamed entities
     const history = sql1(`select count(*) from shared.audit_logs where entity_id='${ben}' and action in (1,2)`);
     log(`bs A4.3: earlier audit rows about the beneficiary kept: ${history}`);
     ok(Number(history) >= 2, 'history kept');
@@ -506,7 +506,7 @@ export default async function bs(f) {
     const expect409 = (r, code, what) => { log(`bs A4.4: ${what} -> ${r.status} ${r.data?.title}`); eq(r.status, 409, what); eq(r.data?.title, code, `${what} code`); };
     expect409(await links.distribution(ben), 'Distribution.BeneficiaryInactive', 'distribution');
     const d = (await links.distribution(live)).data.id;
-    expect409(await request('PUT', `/api/inventory/distributions/${d}`, { token: admin, body: { beneficiaryId: ben, warehouseId: f.ids.main, distributionDate: today(), notes: null, source: 'Any', supplierId: null } }),
+    expect409(await request('PUT', `/api/inventory/distributions/${d}`, { token: admin, body: { familyId: ben, warehouseId: f.ids.main, distributionDate: today(), notes: null, source: 'Any', supplierId: null } }),
       'Distribution.BeneficiaryInactive', 'distribution header change');
     expect409(await links.return(ben), 'Return.BeneficiaryInactive', 'return');
     expect409(await links.mealLine(ben), 'MealDistribution.BeneficiaryInactive', 'meal line');
@@ -515,13 +515,13 @@ export default async function bs(f) {
     const b = (await links.borrower(null)).data.id;
     const upd = await request('PUT', `/api/finance/borrowers/${b}`, { token: admin, body: {
       fullName: `KPROOF-BS مقترض ${f.tag}-u`, nationalId: sql1(`select "NationalId" from fin."Borrowers" where "Id"='${b}'`), phone: null,
-      centerId: loanPlaces.center, villageId: loanPlaces.village, beneficiaryId: ben, notes: null } });
+      centerId: loanPlaces.center, villageId: loanPlaces.village, familyId: ben, notes: null } });
     expect409(upd, 'Finance.BeneficiaryInactive', 'borrower update');
     const unknown = await links.borrower('01a14800-0000-7000-8000-0000000000fe');
     log(`bs A4.4: borrower with an unknown beneficiary -> ${unknown.status} ${unknown.data?.title}`);
     eq(unknown.status, 404, 'borrower unknown beneficiary');
     expect409(await request('POST', '/api/finance/sponsorships', { token: admin, body: {
-      sponsorSupplierId: f.ids.donor, beneficiaryId: ben, fundId: null, categoryId: null, amount: 100, preset: 'Monthly', intervalUnit: null,
+      sponsorSupplierId: f.ids.donor, familyId: ben, fundId: null, categoryId: null, amount: 100, preset: 'Monthly', intervalUnit: null,
       intervalCount: null, startDate: today(), endDate: today(), purpose: `KPROOF-BS ${f.tag}`, notes: null } }), 'Sponsorship.BeneficiaryInactive', 'sponsorship');
   });
 
@@ -570,7 +570,7 @@ export default async function bs(f) {
   const sponsorship = async ({ amount = 1000, preset = 'Monthly', start = today(), end = null, activate = true } = {}) => {
     const ben = await beneficiary([spT]);
     const id = (await api('POST', '/api/finance/sponsorships', admin, {
-      sponsorSupplierId: f.ids.donor, beneficiaryId: ben, fundId: null, categoryId: null, amount, preset, intervalUnit: null, intervalCount: null,
+      sponsorSupplierId: f.ids.donor, familyId: ben, fundId: null, categoryId: null, amount, preset, intervalUnit: null, intervalCount: null,
       startDate: start, endDate: end, purpose: `KPROOF-BS كفالة ${f.tag}`, notes: null }, [201])).id;
     if (activate) await api('POST', `/api/finance/sponsorships/${id}/activate`, admin, undefined, [204]);
     return id;
@@ -674,16 +674,16 @@ export default async function bs(f) {
   const sqlTotals = (where) => sql1(`select
       coalesce(sum(case when t."Type" = 1 and t."SponsorshipId" is not null then t."Amount"
                         when t."Type" = 5 and o."Type" = 1 and o."SponsorshipId" is not null then -t."Amount" else 0 end), 0) || ' ' ||
-      coalesce(sum(case when t."Type" = 2 and t."PayeeBeneficiaryId" in (select "BeneficiaryId" from fin."Sponsorships" where "Status" <> 1) then t."Amount"
-                        when t."Type" = 5 and o."Type" = 2 and o."PayeeBeneficiaryId" in (select "BeneficiaryId" from fin."Sponsorships" where "Status" <> 1) then -t."Amount" else 0 end), 0)
+      coalesce(sum(case when t."Type" = 2 and t."PayeeFamilyId" in (select "FamilyId" from fin."Sponsorships" where "Status" <> 1) then t."Amount"
+                        when t."Type" = 5 and o."Type" = 2 and o."PayeeFamilyId" in (select "FamilyId" from fin."Sponsorships" where "Status" <> 1) then -t."Amount" else 0 end), 0)
       from fin."FinancialTransactions" t left join fin."FinancialTransactions" o on o."Id" = t."ReversesTransactionId"
       where t."Status" = 3 ${where}`).split(' ').map(Number);
 
   await s.proof('A5.8', 'Dashboard money (BS-A9 shape): collectedInRange and paidOutInRange = SQL for a given range; an out-of-scope fund 404; a fund with nothing → zeros and []; from > to → 400', async () => {
     const sid = await sponsorship({ amount: 250 });
-    const ben = sql1(`select "BeneficiaryId" from fin."Sponsorships" where "Id" = '${sid}'`);
+    const ben = sql1(`select "FamilyId" from fin."Sponsorships" where "Id" = '${sid}'`);
     const exp = (await api('POST', '/api/finance/expenses', admin, {
-      date: today(), amount: 40, accountId: cash, categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null, payeeBeneficiaryId: ben,
+      date: today(), amount: 40, accountId: cash, categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null, payeeFamilyId: ben,
       payeeText: null, reference: null, notes: 'KPROOF-BS', kitchenId: null, seasonId: null, productionOrderId: null }, [201])).id;
     await api('POST', `/api/finance/transactions/${exp}/submit`, admin, undefined, [204]);
     await approve(admin, exp, [200]);
@@ -786,7 +786,7 @@ export default async function bs(f) {
 
   await s.proof('A8.2', 'M3: an inactive beneficiary whose only link is a cancelled sponsorship → 409 Beneficiary.InUse «كفالات: 1 (منها 1 ملغاة)»; the usages extension carries cancelled 1', async () => {
     const sid = await sponsorship({ amount: 100 });
-    const ben = sql1(`select "BeneficiaryId" from fin."Sponsorships" where "Id" = '${sid}'`);
+    const ben = sql1(`select "FamilyId" from fin."Sponsorships" where "Id" = '${sid}'`);
     await api('POST', `/api/finance/sponsorships/${sid}/cancel`, admin, { reason: 'KPROOF-BS إلغاء' }, [204]);
     await deactivate(ben);
     const r = await del(ben);
@@ -814,7 +814,7 @@ export default async function bs(f) {
     const r = await upload(admin, ben, 'قفل.png', PNG);
     const waited = Date.now() - started;
     await held;
-    log(`bs A8.3: upload under the held key -> ${r.status} after ${waited} ms; file on disk ${r.data?.id ? existsSync(join(root, sql1(`select "StoragePath" from ben."BeneficiaryAttachments" where "Id" = '${r.data.id}'`))) : '-'}`);
+    log(`bs A8.3: upload under the held key -> ${r.status} after ${waited} ms; file on disk ${r.data?.id ? existsSync(join(root, sql1(`select "StoragePath" from ben."Attachments" where "Id" = '${r.data.id}'`))) : '-'}`);
     eq(r.status, 200, 'the upload went through');
     ok(waited >= 1500, 'it waited for the delete key');
     const gone = await beneficiary([t]);
@@ -945,7 +945,7 @@ export default async function bs(f) {
     const mk = async (amount) => {
       const ben = await beneficiary([spT]);
       const id = (await api('POST', '/api/finance/sponsorships', admin, {
-        sponsorSupplierId: donor2, beneficiaryId: ben, fundId: null, categoryId: null, amount, preset: 'Monthly', intervalUnit: null, intervalCount: null,
+        sponsorSupplierId: donor2, familyId: ben, fundId: null, categoryId: null, amount, preset: 'Monthly', intervalUnit: null, intervalCount: null,
         startDate: addMonths(today(), -2), endDate: addMonths(today(), 3), purpose: `KPROOF-BS ثلاثي ${f.tag}`, notes: null }, [201])).id;
       await api('POST', `/api/finance/sponsorships/${id}/activate`, admin, undefined, [204]);
       return id;

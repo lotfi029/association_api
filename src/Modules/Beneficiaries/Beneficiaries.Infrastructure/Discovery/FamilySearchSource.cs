@@ -6,9 +6,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Beneficiaries.Infrastructure.Discovery;
 
-/// <summary>DA-2: the beneficiaries group — only with <c>Inventory.Beneficiaries.View</c> (beneficiaries carry no scope),
+/// <summary>DA-2: the beneficiaries group — only with <c>Inventory.Families.View</c> (beneficiaries carry no scope),
 /// matched on the number and the Arabic name, active and inactive alike (the list shows both).</summary>
-internal sealed class BeneficiarySearchSource(BeneficiariesDbContext db, ICurrentUser currentUser) : IGlobalSearchSource
+internal sealed class FamilySearchSource(BeneficiariesDbContext db, ICurrentUser currentUser) : IGlobalSearchSource
 {
     public async Task<IReadOnlyList<SearchGroup>> SearchAsync(string text, int take, CancellationToken ct = default)
     {
@@ -24,13 +24,13 @@ internal sealed class BeneficiarySearchSource(BeneficiariesDbContext db, ICurren
             return [];
         }
 
-        List<SearchHit> hits = await FamilySearch.Apply(db, db.Beneficiaries.AsNoTracking(), pattern)
-            .OrderBy(b => b.FullNameAr).ThenBy(b => b.Id)
+        List<SearchHit> hits = await FamilySearch.Apply(db, db.Families.AsNoTracking(), pattern)
+            .OrderBy(b => b.NameAr).ThenBy(b => b.Id)
             .Take(take)
-            .Select(b => new SearchHit(b.Id, b.FullNameAr, b.BeneficiaryNumber, "beneficiary"))
+            .Select(b => new SearchHit(b.Id, b.NameAr, b.FamilyNumber, "family"))
             .ToListAsync(ct);
         Dictionary<Guid, (Guid Id, string Number, string FullNameAr)> matched =
-            await FamilySearch.MatchedMembersAsync(db, [.. hits.Select(h => h.Id)], pattern, ct);
+            await FamilySearch.MatchedBeneficiariesAsync(db, [.. hits.Select(h => h.Id)], pattern, ct);
         hits = [.. hits.Select(h => matched.TryGetValue(h.Id, out (Guid Id, string Number, string FullNameAr) m) ? h with { DetailAr = $"{h.DetailAr} · {m.FullNameAr} ({m.Number})" } : h)];
 
         return hits.Count == 0 ? [] : [new SearchGroup("beneficiaries", "الأسر", hits)];

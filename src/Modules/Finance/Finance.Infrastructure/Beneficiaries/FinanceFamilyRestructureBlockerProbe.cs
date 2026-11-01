@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Finance.Infrastructure.Beneficiaries;
 
 /// <summary>FAM-A4 (FAM-A0 R4/§6): what a merge would strand on the (then inactive) source family - an open loan (status
-/// Draft through Active, owner decision; through the borrower's <c>BeneficiaryId</c>) and payee documents still waiting
+/// Draft through Active, owner decision; through the borrower's <c>FamilyId</c>) and payee documents still waiting
 /// (Draft / PendingApproval). Org-wide by design: a merge must see every fund.</summary>
 internal sealed class FinanceFamilyRestructureBlockerProbe(FinanceDbContext db) : IFamilyRestructureBlockerProbe
 {
@@ -13,9 +13,9 @@ internal sealed class FinanceFamilyRestructureBlockerProbe(FinanceDbContext db) 
     public async Task<IReadOnlyList<FamilyRestructureBlocker>> CountAsync(Guid familyId, CancellationToken ct = default) =>
     [
         new("openLoan", "المالية", "قروض مفتوحة", await db.Loans.CountAsync(
-            l => l.Status <= LoanStatus.Active && db.Borrowers.Any(b => b.Id == l.BorrowerId && b.BeneficiaryId == familyId), ct)),
+            l => l.Status <= LoanStatus.Active && db.Borrowers.Any(b => b.Id == l.BorrowerId && b.FamilyId == familyId), ct)),
         new("pendingPayee", "المالية", "مصروفات للمستفيد لم تُعتمد", await db.FinancialTransactions.CountAsync(
-            t => t.PayeeBeneficiaryId == familyId && (t.Status == TransactionStatus.Draft || t.Status == TransactionStatus.PendingApproval), ct)),
+            t => t.PayeeFamilyId == familyId && (t.Status == TransactionStatus.Draft || t.Status == TransactionStatus.PendingApproval), ct)),
     ];
 #pragma warning restore AMS0002
 }

@@ -863,14 +863,14 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid?>("BeneficiaryId")
-                        .HasColumnType("uuid");
-
                     b.Property<Guid>("CenterId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("FamilyId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("FullName")
                         .IsRequired()
@@ -907,9 +907,9 @@ namespace Finance.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("BeneficiaryId");
-
                     b.HasIndex("CenterId");
+
+                    b.HasIndex("FamilyId");
 
                     b.HasIndex("NationalId")
                         .IsUnique();
@@ -1802,7 +1802,7 @@ namespace Finance.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
 
-                    b.Property<Guid>("BeneficiaryId")
+                    b.Property<Guid?>("BeneficiaryId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("CancelReason")
@@ -1831,6 +1831,9 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.Property<DateOnly?>("EndDate")
                         .HasColumnType("date");
 
+                    b.Property<Guid>("FamilyId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("FundId")
                         .HasColumnType("uuid");
 
@@ -1847,9 +1850,6 @@ namespace Finance.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("boolean")
                         .HasComputedColumnSql("\"EndDate\" IS NULL", true);
-
-                    b.Property<Guid?>("MemberId")
-                        .HasColumnType("uuid");
 
                     b.Property<string>("Notes")
                         .HasMaxLength(1000)
@@ -1897,9 +1897,9 @@ namespace Finance.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("CategoryId");
 
-                    b.HasIndex("FundId");
+                    b.HasIndex("FamilyId");
 
-                    b.HasIndex("MemberId");
+                    b.HasIndex("FundId");
 
                     b.HasIndex("Number")
                         .IsUnique();
@@ -1987,14 +1987,14 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("AtUtc")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<Guid>("FromBeneficiaryId")
+                    b.Property<Guid?>("BeneficiaryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("FromFamilyId")
                         .HasColumnType("uuid");
 
                     b.Property<byte>("Kind")
                         .HasColumnType("smallint");
-
-                    b.Property<Guid?>("MemberId")
-                        .HasColumnType("uuid");
 
                     b.Property<string>("Note")
                         .HasMaxLength(300)
@@ -2009,7 +2009,7 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("SponsorshipId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("ToBeneficiaryId")
+                    b.Property<Guid>("ToFamilyId")
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
@@ -2181,7 +2181,7 @@ namespace Finance.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
-                    b.Property<Guid?>("PayeeBeneficiaryId")
+                    b.Property<Guid?>("PayeeFamilyId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid?>("PayeeSupplierId")

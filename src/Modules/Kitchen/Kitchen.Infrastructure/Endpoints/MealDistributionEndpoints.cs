@@ -57,7 +57,7 @@ internal sealed class MealDistributionEndpoints : IEndpoint
             Guid id, AddMealDistributionLineRequest request, ICommandHandler<AddMealDistributionLineCommand, Guid> handler, CancellationToken ct) =>
         {
             Result<Guid> result = await handler.HandleAsync(
-                new AddMealDistributionLineCommand(id, request.MealId, request.Qty, request.BeneficiaryId), ct);
+                new AddMealDistributionLineCommand(id, request.MealId, request.Qty, request.FamilyId), ct);
             return result.Match(lineId => Results.Created($"/api/meal-distributions/{id}/lines/{lineId}", new { id = lineId }), r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.MealDistributions.Create);
 
@@ -83,5 +83,5 @@ internal sealed class MealDistributionEndpoints : IEndpoint
         }).RequirePermission(KitchenPermissions.MealDistributions.Cancel);
     }
 
-    private sealed record AddMealDistributionLineRequest(Guid MealId, int Qty, Guid? BeneficiaryId);
+    private sealed record AddMealDistributionLineRequest(Guid MealId, int Qty, Guid? FamilyId);
 }

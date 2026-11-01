@@ -22,7 +22,7 @@ internal sealed class Distribution : Entity, IAuditable
         Source = source;
         SourceSupplierId = sourceSupplierId;
         DistributionNumber = distributionNumber;
-        BeneficiaryId = beneficiaryId;
+        FamilyId = beneficiaryId;
         WarehouseId = warehouseId;
         DistributionDate = distributionDate;
         Status = DistributionStatus.Draft;
@@ -31,7 +31,7 @@ internal sealed class Distribution : Entity, IAuditable
     }
 
     public string DistributionNumber { get; private set; } = null!;
-    public Guid BeneficiaryId { get; private set; }
+    public Guid FamilyId { get; private set; }
     public Guid WarehouseId { get; private set; }
     public DateOnly DistributionDate { get; private set; }
     public DistributionStatus Status { get; private set; }
@@ -89,7 +89,7 @@ internal sealed class Distribution : Entity, IAuditable
             throw new ArgumentException("Warehouse id is required.", nameof(warehouseId));
         }
 
-        BeneficiaryId = beneficiaryId;
+        FamilyId = beneficiaryId;
         WarehouseId = warehouseId;
         DistributionDate = distributionDate;
         Notes = notes;

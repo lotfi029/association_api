@@ -24,7 +24,7 @@ export default async function fin5(f) {
     contactPerson: null, taxNumber: null, notes: 'KPROOF finance' })).id;
   const create = async (token, { sponsor = f.ids.donor, beneficiary = f.ids.beneficiary, amount = 100, preset = 'Monthly', unit = null, count = null, start, end, expected = [201] }) =>
     (await api('POST', '/api/finance/sponsorships', token, {
-      sponsorSupplierId: sponsor, beneficiaryId: beneficiary, fundId: null, categoryId: null, amount, preset, intervalUnit: unit,
+      sponsorSupplierId: sponsor, familyId: beneficiary, fundId: null, categoryId: null, amount, preset, intervalUnit: unit,
       intervalCount: count, startDate: start, endDate: end, purpose: `KPROOF ${f.tag}-${++n}`, notes: null }, expected))?.id;
   const activate = (id, expected = [204]) => api('POST', `/api/finance/sponsorships/${id}/activate`, acc, undefined, expected);
   const sponsorship = async (opts) => { const id = await create(acc, opts); await activate(id); return id; };
@@ -223,7 +223,7 @@ export default async function fin5(f) {
   return s.results;
 
   function body({ sponsor = f.ids.donor, beneficiary = f.ids.beneficiary } = {}) {
-    return { sponsorSupplierId: sponsor, beneficiaryId: beneficiary, fundId: null, categoryId: null, amount: 10, preset: 'Monthly',
+    return { sponsorSupplierId: sponsor, familyId: beneficiary, fundId: null, categoryId: null, amount: 10, preset: 'Monthly',
       intervalUnit: null, intervalCount: null, startDate: today(), endDate: dayOffset(30), purpose: null, notes: null };
   }
 

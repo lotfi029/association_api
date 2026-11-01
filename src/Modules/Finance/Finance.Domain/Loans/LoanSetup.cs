@@ -138,7 +138,7 @@ internal sealed class LoanProduct : Entity, IAuditable
 /// <summary>
 /// Rev. 2 table 5 - «المستفيدون» of the loan sheet. The national ID is 14 digits and unique per person (one borrower,
 /// many loans over time). The village must belong to the center (checked by the caller: 400
-/// <c>Loan.VillageNotInCenter</c>). <see cref="BeneficiaryId"/> is an optional bare Guid into <c>ben</c> (Q-L9).
+/// <c>Loan.VillageNotInCenter</c>). <see cref="FamilyId"/> is an optional bare Guid into <c>ben</c> (Q-L9).
 /// </summary>
 internal sealed class Borrower : Entity, IAuditable
 {
@@ -151,7 +151,7 @@ internal sealed class Borrower : Entity, IAuditable
     public string? Phone { get; private set; }
     public Guid CenterId { get; private set; }
     public Guid VillageId { get; private set; }
-    public Guid? BeneficiaryId { get; private set; }
+    public Guid? FamilyId { get; private set; }
     public string? Notes { get; private set; }
 
     public static Borrower Create(
@@ -175,7 +175,7 @@ internal sealed class Borrower : Entity, IAuditable
         Phone = phone;
         CenterId = centerId;
         VillageId = villageId;
-        BeneficiaryId = beneficiaryId;
+        FamilyId = beneficiaryId;
         Notes = notes;
     }
 

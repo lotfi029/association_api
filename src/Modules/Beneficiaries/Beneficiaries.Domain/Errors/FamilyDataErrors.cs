@@ -2,7 +2,7 @@ using SharedKernel;
 
 namespace Beneficiaries.Domain.Errors;
 
-internal static class BeneficiaryErrors
+internal static partial class FamilyErrors
 {
     public static readonly Error NotFound = Error.NotFound("Beneficiary.NotFound", "Beneficiary was not found.");
 
@@ -40,8 +40,8 @@ internal static class BeneficiaryErrors
             Extensions = new Dictionary<string, object?> { ["usages"] = usages },
         };
 
-    // Beneficiary.Inactive - genuinely unused throughout this codebase, confirmed by grep before
-    // the move (Distribution.BeneficiaryInactive, a distribution-owned code, is what Inventory's
+    // Family.Inactive - genuinely unused throughout this codebase, confirmed by grep before
+    // the move (Distribution.FamilyInactive, a distribution-owned code, is what Inventory's
     // own ConfirmDistribution actually raises). Moved unchanged - not this move's job to delete
     // dead code that predates it.
     public static readonly Error Inactive =

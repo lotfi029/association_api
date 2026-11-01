@@ -90,14 +90,14 @@ public sealed record SponsorshipReportRow(
 
 public sealed record SponsorshipReport(string GroupBy, SponsorshipReportRow Total, IReadOnlyList<SponsorshipReportRow> Rows);
 
-public sealed record GetSponsorshipReportQuery(string? GroupBy, string? Status, Guid? SponsorId, Guid? BeneficiaryId, int? Page = null, int? PageSize = null) : IQuery<SponsorshipReport>;
+public sealed record GetSponsorshipReportQuery(string? GroupBy, string? Status, Guid? SponsorId, Guid? FamilyId, int? Page = null, int? PageSize = null) : IQuery<SponsorshipReport>;
 
 /// <summary>Overdue aging: open, not fully paid installments past due + the sponsor's grace days, bucketed by days past
 /// that point (1-30 / 31-60 / 61-90 / 90+).</summary>
 /// <summary>One late installment (R-S4). BS-A9: <see cref="SponsorSupplierId"/> and <see cref="SponsorPhone"/> are appended;
 /// <see cref="DueDate"/> is the late month.</summary>
 public sealed record OverdueInstallmentRow(
-    Guid SponsorshipId, string SponsorshipNumber, string SponsorNameAr, string BeneficiaryNameAr, int SeqNo, DateOnly DueDate, int GraceDays,
+    Guid SponsorshipId, string SponsorshipNumber, string SponsorNameAr, string FamilyNameAr, int SeqNo, DateOnly DueDate, int GraceDays,
     int DaysOverdue, string Bucket, decimal Outstanding, Guid SponsorSupplierId, string? SponsorPhone);
 
 public sealed record AgingBucket(string Bucket, int Count, decimal Amount);

@@ -50,24 +50,24 @@ internal static class AttachmentLock
     }
 }
 
-internal sealed class GetBeneficiaryAttachmentsValidator : AbstractValidator<GetBeneficiaryAttachmentsQuery>
+internal sealed class GetAttachmentsValidator : AbstractValidator<GetAttachmentsQuery>
 {
-    public GetBeneficiaryAttachmentsValidator() => RuleFor(q => q.BeneficiaryId).NotEmpty();
+    public GetAttachmentsValidator() => RuleFor(q => q.FamilyId).NotEmpty();
 }
 
-/// <summary>Inventory.Beneficiaries.Attachments.View. Newest first; the uploader's Arabic name through Hr's directory.</summary>
-internal sealed class GetBeneficiaryAttachmentsHandler(BeneficiariesDbContext db, IEmployeeDirectory employees)
-    : IQueryHandler<GetBeneficiaryAttachmentsQuery, IReadOnlyList<BeneficiaryAttachmentItem>>
+/// <summary>Inventory.Families.Attachments.View. Newest first; the uploader's Arabic name through Hr's directory.</summary>
+internal sealed class GetAttachmentsHandler(BeneficiariesDbContext db, IEmployeeDirectory employees)
+    : IQueryHandler<GetAttachmentsQuery, IReadOnlyList<AttachmentItem>>
 {
-    public async Task<Result<IReadOnlyList<BeneficiaryAttachmentItem>>> HandleAsync(GetBeneficiaryAttachmentsQuery query, CancellationToken ct = default)
+    public async Task<Result<IReadOnlyList<AttachmentItem>>> HandleAsync(GetAttachmentsQuery query, CancellationToken ct = default)
     {
-        if (!await db.Beneficiaries.AnyAsync(b => b.Id == query.BeneficiaryId, ct))
+        if (!await db.Families.AnyAsync(b => b.Id == query.FamilyId, ct))
         {
-            return Result.Failure<IReadOnlyList<BeneficiaryAttachmentItem>>(BeneficiaryErrors.NotFound);
+            return Result.Failure<IReadOnlyList<AttachmentItem>>(FamilyErrors.NotFound);
         }
 
-        List<BeneficiaryAttachment> rows = await db.BeneficiaryAttachments.AsNoTracking()
-            .Where(a => a.BeneficiaryId == query.BeneficiaryId)
+        List<Attachment> rows = await db.Attachments.AsNoTracking()
+            .Where(a => a.FamilyId == query.FamilyId)
             .OrderByDescending(a => a.UploadedAtUtc).ThenByDescending(a => a.Id)
             .ToListAsync(ct);
 
@@ -76,9 +76,9 @@ internal sealed class GetBeneficiaryAttachmentsHandler(BeneficiariesDbContext db
             ? []
             : (await employees.GetAsync(uploaderIds, ct)).ToDictionary(e => e.Id, e => e.FullNameAr);
 
-        IReadOnlyList<BeneficiaryAttachmentItem> items =
+        IReadOnlyList<AttachmentItem> items =
         [
-            .. rows.Select(r => new BeneficiaryAttachmentItem(
+            .. rows.Select(r => new AttachmentItem(
                 r.Id, r.Title, r.OriginalName, r.ContentType, r.SizeBytes, r.IsImage, r.UploadedByEmployeeId,
                 names.GetValueOrDefault(r.UploadedByEmployeeId), r.UploadedAtUtc)),
         ];
@@ -86,65 +86,65 @@ internal sealed class GetBeneficiaryAttachmentsHandler(BeneficiariesDbContext db
     }
 }
 
-internal sealed class UploadBeneficiaryAttachmentValidator : AbstractValidator<UploadBeneficiaryAttachmentCommand>
+internal sealed class UploadAttachmentValidator : AbstractValidator<UploadAttachmentCommand>
 {
-    public UploadBeneficiaryAttachmentValidator()
+    public UploadAttachmentValidator()
     {
-        RuleFor(c => c.BeneficiaryId).NotEmpty();
+        RuleFor(c => c.FamilyId).NotEmpty();
         RuleFor(c => c.Title).NotEmpty().WithMessage("عنوان المرفق مطلوب.")
-            .MaximumLength(BeneficiaryAttachment.MaxTitleLength).WithMessage("عنوان المرفق لا يزيد على 150 حرفًا.");
+            .MaximumLength(Attachment.MaxTitleLength).WithMessage("عنوان المرفق لا يزيد على 150 حرفًا.");
         RuleFor(c => c.OriginalFileName).NotEmpty().WithMessage("اسم الملف مطلوب.")
-            .MaximumLength(BeneficiaryAttachment.MaxOriginalNameLength).WithMessage("اسم الملف لا يزيد على 260 حرفًا.");
+            .MaximumLength(Attachment.MaxOriginalNameLength).WithMessage("اسم الملف لا يزيد على 260 حرفًا.");
         RuleFor(c => c.Content).NotEmpty().WithMessage("الملف فارغ.");
     }
 }
 
-/// <summary>Inventory.Beneficiaries.Attachments.Manage. The type is checked on the extension AND the content (one shared
+/// <summary>Inventory.Families.Attachments.Manage. The type is checked on the extension AND the content (one shared
 /// magic-byte test, <see cref="FileSignatures"/>); the stored path is a fresh guid under
-/// <c>Beneficiaries/Beneficiary/&lt;id&gt;/</c>, never the client's name. The cap is counted under
+/// <c>Families/Family/&lt;id&gt;/</c>, never the client's name. The cap is counted under
 /// <see cref="AttachmentLock"/>. An inactive beneficiary may still receive documents - attaching moves nothing.
-/// <para><b>BS-A8 (review L-A).</b> It takes the beneficiary's link key SHARED (<see cref="BeneficiaryLinkLock"/>, no active
+/// <para><b>BS-A8 (review L-A).</b> It takes the beneficiary's link key SHARED (<see cref="FamilyLinkLock"/>, no active
 /// check) before <see cref="AttachmentLock"/>, and only then checks the beneficiary exists - so a delete that went first gives
 /// 404 here, never a foreign-key 500, and a delete can't remove the beneficiary while this upload is in flight. The handler
 /// writes the temp file and saves the row; the file is moved into place by the endpoint AFTER the transaction commits
 /// (<see cref="AttachmentUploadState"/>), never inside it.</para></summary>
-internal sealed class UploadBeneficiaryAttachmentHandler(
+internal sealed class UploadAttachmentHandler(
     BeneficiariesDbContext db, ICurrentUser currentUser, IFileStorage fileStorage, TimeProvider timeProvider, AttachmentUploadState uploadState)
-    : ICommandHandler<UploadBeneficiaryAttachmentCommand, Guid>
+    : ICommandHandler<UploadAttachmentCommand, Guid>
 {
-    public async Task<Result<Guid>> HandleAsync(UploadBeneficiaryAttachmentCommand command, CancellationToken ct = default)
+    public async Task<Result<Guid>> HandleAsync(UploadAttachmentCommand command, CancellationToken ct = default)
     {
         string extension = Path.GetExtension(command.OriginalFileName).ToLowerInvariant();
         if (!AttachmentRules.Allowed.Contains(extension))
         {
-            return Result.Failure<Guid>(BeneficiaryErrors.AttachmentTypeNotAllowed);
+            return Result.Failure<Guid>(FamilyErrors.AttachmentTypeNotAllowed);
         }
 
         if (!FileSignatures.Matches(extension, command.Content))
         {
-            return Result.Failure<Guid>(BeneficiaryErrors.AttachmentContentMismatch);
+            return Result.Failure<Guid>(FamilyErrors.AttachmentContentMismatch);
         }
 
-        await AdvisoryLock.AcquireSharedXactAsync(db, [BeneficiaryLinkLock.KeyFor(command.BeneficiaryId)], ct);
-        await AdvisoryLock.AcquireXactAsync(db, [AttachmentLock.KeyFor(command.BeneficiaryId)], ct);
-        if (!await db.Beneficiaries.AnyAsync(b => b.Id == command.BeneficiaryId, ct))
+        await AdvisoryLock.AcquireSharedXactAsync(db, [FamilyLinkLock.KeyFor(command.FamilyId)], ct);
+        await AdvisoryLock.AcquireXactAsync(db, [AttachmentLock.KeyFor(command.FamilyId)], ct);
+        if (!await db.Families.AnyAsync(b => b.Id == command.FamilyId, ct))
         {
-            return Result.Failure<Guid>(BeneficiaryErrors.NotFound);
+            return Result.Failure<Guid>(FamilyErrors.NotFound);
         }
 
-        int count = await db.BeneficiaryAttachments.CountAsync(a => a.BeneficiaryId == command.BeneficiaryId, ct);
-        if (count >= BeneficiaryAttachment.MaxPerBeneficiary)
+        int count = await db.Attachments.CountAsync(a => a.FamilyId == command.FamilyId, ct);
+        if (count >= Attachment.MaxPerFamily)
         {
-            return Result.Failure<Guid>(BeneficiaryErrors.AttachmentLimit);
+            return Result.Failure<Guid>(FamilyErrors.AttachmentLimit);
         }
 
-        PendingFileWrite pending = await fileStorage.WriteTempAsync("Beneficiaries", "Beneficiary", command.BeneficiaryId, extension, command.Content, ct);
+        PendingFileWrite pending = await fileStorage.WriteTempAsync("Beneficiaries", "Beneficiary", command.FamilyId, extension, command.Content, ct);
 
-        var attachment = BeneficiaryAttachment.Create(
-            command.BeneficiaryId, command.Title, Path.GetFileName(command.OriginalFileName), FileSignatures.ContentTypeFor(extension),
+        var attachment = Attachment.Create(
+            command.FamilyId, command.Title, Path.GetFileName(command.OriginalFileName), FileSignatures.ContentTypeFor(extension),
             command.Content.LongLength, pending.RelativePath, pending.Sha256, AttachmentRules.IsImage(extension),
             Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime);
-        db.BeneficiaryAttachments.Add(attachment);
+        db.Attachments.Add(attachment);
 
         try
         {
@@ -161,57 +161,57 @@ internal sealed class UploadBeneficiaryAttachmentHandler(
     }
 }
 
-internal sealed class GetBeneficiaryAttachmentContentValidator : AbstractValidator<GetBeneficiaryAttachmentContentQuery>
+internal sealed class GetAttachmentContentValidator : AbstractValidator<GetAttachmentContentQuery>
 {
-    public GetBeneficiaryAttachmentContentValidator()
+    public GetAttachmentContentValidator()
     {
-        RuleFor(q => q.BeneficiaryId).NotEmpty();
+        RuleFor(q => q.FamilyId).NotEmpty();
         RuleFor(q => q.AttachmentId).NotEmpty();
     }
 }
 
-/// <summary>Inventory.Beneficiaries.Attachments.View. The attachment must belong to the named beneficiary (404
+/// <summary>Inventory.Families.Attachments.View. The attachment must belong to the named beneficiary (404
 /// otherwise).</summary>
-internal sealed class GetBeneficiaryAttachmentContentHandler(BeneficiariesDbContext db)
-    : IQueryHandler<GetBeneficiaryAttachmentContentQuery, BeneficiaryAttachmentContent>
+internal sealed class GetAttachmentContentHandler(BeneficiariesDbContext db)
+    : IQueryHandler<GetAttachmentContentQuery, AttachmentContent>
 {
-    public async Task<Result<BeneficiaryAttachmentContent>> HandleAsync(GetBeneficiaryAttachmentContentQuery query, CancellationToken ct = default)
+    public async Task<Result<AttachmentContent>> HandleAsync(GetAttachmentContentQuery query, CancellationToken ct = default)
     {
-        BeneficiaryAttachmentContent? content = await db.BeneficiaryAttachments.AsNoTracking()
-            .Where(a => a.Id == query.AttachmentId && a.BeneficiaryId == query.BeneficiaryId)
-            .Select(a => new BeneficiaryAttachmentContent(a.StoragePath, a.ContentType, a.OriginalName, a.IsImage))
+        AttachmentContent? content = await db.Attachments.AsNoTracking()
+            .Where(a => a.Id == query.AttachmentId && a.FamilyId == query.FamilyId)
+            .Select(a => new AttachmentContent(a.StoragePath, a.ContentType, a.OriginalName, a.IsImage))
             .FirstOrDefaultAsync(ct);
 
         return content is null
-            ? Result.Failure<BeneficiaryAttachmentContent>(BeneficiaryErrors.AttachmentNotFound)
+            ? Result.Failure<AttachmentContent>(FamilyErrors.AttachmentNotFound)
             : Result.Success(content);
     }
 }
 
-internal sealed class RemoveBeneficiaryAttachmentValidator : AbstractValidator<RemoveBeneficiaryAttachmentCommand>
+internal sealed class RemoveAttachmentValidator : AbstractValidator<RemoveAttachmentCommand>
 {
-    public RemoveBeneficiaryAttachmentValidator()
+    public RemoveAttachmentValidator()
     {
-        RuleFor(c => c.BeneficiaryId).NotEmpty();
+        RuleFor(c => c.FamilyId).NotEmpty();
         RuleFor(c => c.AttachmentId).NotEmpty();
     }
 }
 
-/// <summary>Inventory.Beneficiaries.Attachments.Manage. <b>BR-007 exception (owner-approved, change #2):</b> the row is
+/// <summary>Inventory.Families.Attachments.Manage. <b>BR-007 exception (owner-approved, change #2):</b> the row is
 /// deleted - a tracked delete, so the audit interceptor records it with the row's values - and the stored path is
 /// returned; the endpoint deletes the file only after this command's transaction has committed.</summary>
-internal sealed class RemoveBeneficiaryAttachmentHandler(BeneficiariesDbContext db) : ICommandHandler<RemoveBeneficiaryAttachmentCommand, string>
+internal sealed class RemoveAttachmentHandler(BeneficiariesDbContext db) : ICommandHandler<RemoveAttachmentCommand, string>
 {
-    public async Task<Result<string>> HandleAsync(RemoveBeneficiaryAttachmentCommand command, CancellationToken ct = default)
+    public async Task<Result<string>> HandleAsync(RemoveAttachmentCommand command, CancellationToken ct = default)
     {
-        BeneficiaryAttachment? attachment = await db.BeneficiaryAttachments
-            .FirstOrDefaultAsync(a => a.Id == command.AttachmentId && a.BeneficiaryId == command.BeneficiaryId, ct);
+        Attachment? attachment = await db.Attachments
+            .FirstOrDefaultAsync(a => a.Id == command.AttachmentId && a.FamilyId == command.FamilyId, ct);
         if (attachment is null)
         {
-            return Result.Failure<string>(BeneficiaryErrors.AttachmentNotFound);
+            return Result.Failure<string>(FamilyErrors.AttachmentNotFound);
         }
 
-        db.BeneficiaryAttachments.Remove(attachment);
+        db.Attachments.Remove(attachment);
         await db.SaveChangesAsync(ct);
         return Result.Success(attachment.StoragePath);
     }

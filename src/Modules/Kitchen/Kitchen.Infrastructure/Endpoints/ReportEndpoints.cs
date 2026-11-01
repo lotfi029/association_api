@@ -66,7 +66,7 @@ internal sealed class ReportEndpoints : IEndpoint
 
         reports.MapGet("/meal-distributions", async (
             IQueryHandler<GetMealDistributionReportQuery, MealDistributionReportPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            Guid? kitchenId = null, string? mode = null, Guid? beneficiaryId = null, DateOnly? fromDate = null, DateOnly? toDate = null,
+            Guid? kitchenId = null, string? mode = null, Guid? familyId = null, DateOnly? fromDate = null, DateOnly? toDate = null,
             int page = 0, int pageSize = 50, bool export = false) =>
         {
             if (export && !currentUser.HasPermission(KitchenPermissions.Reports.Export))
@@ -75,7 +75,7 @@ internal sealed class ReportEndpoints : IEndpoint
             }
 
             Result<MealDistributionReportPage> result = await handler.HandleAsync(
-                new GetMealDistributionReportQuery(kitchenId, mode, beneficiaryId, fromDate, toDate, page, pageSize, export), ct);
+                new GetMealDistributionReportQuery(kitchenId, mode, familyId, fromDate, toDate, page, pageSize, export), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Reports.View);
 

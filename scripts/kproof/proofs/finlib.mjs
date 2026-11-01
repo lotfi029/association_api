@@ -71,7 +71,7 @@ export async function income(token, { accountId, amount, date = today(), categor
 
 export async function expense(token, { accountId, amount, date = today(), category = 'GENERAL-EXP', method = null, kitchenId = null, seasonId = null, expected = [201] }) {
   const r = await api('POST', '/api/finance/expenses', token, {
-    date, amount, accountId, categoryId: categoryId(category), paymentMethod: method, payeeSupplierId: null, payeeBeneficiaryId: null,
+    date, amount, accountId, categoryId: categoryId(category), paymentMethod: method, payeeSupplierId: null, payeeFamilyId: null,
     payeeText: 'KPROOF', reference: null, notes: 'KPROOF', kitchenId, seasonId, productionOrderId: null,
   }, expected);
   return r?.id;

@@ -12,7 +12,7 @@ internal sealed class KitchenFamilyRestructureBlockerProbe(KitchenDbContext db) 
     public async Task<IReadOnlyList<FamilyRestructureBlocker>> CountAsync(Guid familyId, CancellationToken ct = default) =>
     [
         new("draftMealLine", "المطبخ", "وجبات في توزيع مسودة", await db.MealDistributionLines.CountAsync(
-            l => l.BeneficiaryId == familyId && db.MealDistributions.Any(d => d.Id == l.DistributionId && d.Status == DocumentStatus.Draft), ct)),
+            l => l.FamilyId == familyId && db.MealDistributions.Any(d => d.Id == l.DistributionId && d.Status == DocumentStatus.Draft), ct)),
     ];
 #pragma warning restore AMS0002
 }

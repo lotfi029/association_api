@@ -36,7 +36,7 @@ internal sealed class ConfirmDistributionValidator : AbstractValidator<ConfirmDi
 /// </summary>
 internal sealed class ConfirmDistributionHandler(
     InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider,
-    IBeneficiaryDirectory beneficiaryDirectory)
+    IFamilyDirectory beneficiaryDirectory)
     : ICommandHandler<ConfirmDistributionCommand>
 {
     public async Task<Result> HandleAsync(ConfirmDistributionCommand command, CancellationToken ct = default)
@@ -65,10 +65,10 @@ internal sealed class ConfirmDistributionHandler(
         }
 
         // #1 Beneficiary Active. split-sup-ben Phase 4: Beneficiary now lives in its own
-        // module/schema - read through IBeneficiaryDirectory rather than a direct
+        // module/schema - read through IFamilyDirectory rather than a direct
         // db.Beneficiaries query.
-        IReadOnlyList<BeneficiaryRef> beneficiaries = await beneficiaryDirectory.GetAsync([distribution.BeneficiaryId], ct);
-        BeneficiaryRef? beneficiary = beneficiaries.Count > 0 ? beneficiaries[0] : null;
+        IReadOnlyList<FamilyRef> beneficiaries = await beneficiaryDirectory.GetAsync([distribution.FamilyId], ct);
+        FamilyRef? beneficiary = beneficiaries.Count > 0 ? beneficiaries[0] : null;
         if (beneficiary is null)
         {
             return Result.Failure(DistributionErrors.BeneficiaryNotFound);

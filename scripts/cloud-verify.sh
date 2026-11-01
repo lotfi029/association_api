@@ -15,7 +15,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/cloud-common.sh"
 cd "$REPO_ROOT"
 require_secret_vars
 
-EXPECTED_CATALOG=203  # BS-A1: −6 (Needs); BS-A3: +2 Attachments.View/.Manage; BS-A4: +1 Inventory.Beneficiaries.Delete; FAM-A2: +2 Members.Health, Restructure
+EXPECTED_CATALOG=203  # FC A1 (release 1): unchanged. BS-A1: −6 (Needs); BS-A3: +2 Attachments.View/.Manage; BS-A4: +1 Inventory.Beneficiaries.Delete; FAM-A2: +2 Members.Health, Restructure
 declare -A EXPECTED_CLAIMS=(
   [Admin]=203 [Storekeeper]=39 [InventoryManager]=76 [KitchenManager]=48
   [Cook]=26 [HR]=27 [Manager]=7 [Employee]=3

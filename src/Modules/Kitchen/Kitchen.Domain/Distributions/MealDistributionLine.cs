@@ -6,7 +6,7 @@ namespace Kitchen.Domain.Distributions;
 /// <summary>Plan §1. <see cref="Mode"/> is copied from the header at create time (never set
 /// independently) and forms half of the composite FK to <c>MealDistributions(Id, Mode)</c> - the
 /// mechanism that enforces "every line's Mode matches its header's Mode" at the database layer,
-/// alongside the CHECK constraints below. Beneficiaries mode requires <see cref="BeneficiaryId"/>
+/// alongside the CHECK constraints below. Beneficiaries mode requires <see cref="FamilyId"/>
 /// non-null; Bulk mode requires it null (K1's migration CHECK).</summary>
 internal sealed class MealDistributionLine : Entity
 {
@@ -20,14 +20,14 @@ internal sealed class MealDistributionLine : Entity
         Mode = mode;
         MealId = mealId;
         Qty = qty;
-        BeneficiaryId = beneficiaryId;
+        FamilyId = beneficiaryId;
     }
 
     public Guid DistributionId { get; private set; }
     public MealDistributionMode Mode { get; private set; }
     public Guid MealId { get; private set; }
     public int Qty { get; private set; }
-    public Guid? BeneficiaryId { get; private set; }
+    public Guid? FamilyId { get; private set; }
 
     public static MealDistributionLine Create(Guid distributionId, MealDistributionMode mode, Guid mealId, int qty, Guid? beneficiaryId)
     {

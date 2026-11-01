@@ -3,7 +3,7 @@ using SharedKernel;
 
 namespace Inventory.Domain.Returns;
 
-/// <summary>FR-RET-001 (D-INV-003d). Exactly one of <see cref="BeneficiaryId"/>/
+/// <summary>FR-RET-001 (D-INV-003d). Exactly one of <see cref="FamilyId"/>/
 /// <see cref="SupplierId"/> is set, matching <see cref="Direction"/> - enforced here at
 /// construction and again by this session's own database CHECK constraint (belt and suspenders,
 /// matching the source's own <c>CK_Ret_DirectionParty</c>). <see cref="PerformedByEmployeeId"/> is
@@ -20,7 +20,7 @@ internal sealed class StockReturn : Entity, IAuditable
     {
         ReturnNumber = returnNumber;
         Direction = direction;
-        BeneficiaryId = beneficiaryId;
+        FamilyId = beneficiaryId;
         SupplierId = supplierId;
         WarehouseId = warehouseId;
         ReturnDate = returnDate;
@@ -33,7 +33,7 @@ internal sealed class StockReturn : Entity, IAuditable
 
     public string ReturnNumber { get; private set; } = null!;
     public ReturnDirection Direction { get; private set; }
-    public Guid? BeneficiaryId { get; private set; }
+    public Guid? FamilyId { get; private set; }
     public Guid? SupplierId { get; private set; }
     public Guid WarehouseId { get; private set; }
     public DateOnly ReturnDate { get; private set; }

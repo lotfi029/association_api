@@ -20,11 +20,30 @@ internal enum FamilyRelation : byte
 
 /// <summary>FAM-A1: a member is never deleted in normal use (plan §4.6); death or leaving is a status with a date and a
 /// reason. The family's own <c>IsActive</c> carries the family's state.</summary>
-internal enum MemberStatus : byte
+internal enum BeneficiaryStatus : byte
 {
     Active = 1,
     Deceased = 2,
     Left = 3,
+}
+
+/// <summary>FC A1 (schema v5 §6): the family's state. Waiting doesn't block aid (W2); Suspended warns in the aid pickers;
+/// Inactive refuses new links. Append only.</summary>
+internal enum FamilyStatus : byte
+{
+    Active = 1,
+    Waiting = 2,
+    Suspended = 3,
+    Inactive = 4,
+}
+
+/// <summary>FC A1 (decision E1, schema v5 §6): how a person is identified. <see cref="NationalId"/> (Egyptian, 14 digits)
+/// derives the date of birth and gender; the other two need them typed. Append only.</summary>
+internal enum IdType : byte
+{
+    NationalId = 1,
+    Passport = 2,
+    RefugeeCard = 3,
 }
 
 /// <summary>FAM-A1 (plan §2.4): what a <see cref="FamilyEvent"/> records.</summary>
@@ -72,11 +91,26 @@ internal static class FamilyLabels
         _ => string.IsNullOrWhiteSpace(other) ? "أخرى" : other!,
     };
 
-    public static string StatusAr(MemberStatus status) => status switch
+    public static string StatusAr(BeneficiaryStatus status) => status switch
     {
-        MemberStatus.Active => "نشط",
-        MemberStatus.Deceased => "متوفى",
+        BeneficiaryStatus.Active => "نشط",
+        BeneficiaryStatus.Deceased => "متوفى",
         _ => "ترك الأسرة",
+    };
+
+    public static string FamilyStatusAr(FamilyStatus status) => status switch
+    {
+        FamilyStatus.Active => "نشطة",
+        FamilyStatus.Waiting => "قائمة انتظار",
+        FamilyStatus.Suspended => "موقوفة",
+        _ => "غير نشطة",
+    };
+
+    public static string IdTypeAr(IdType type) => type switch
+    {
+        IdType.NationalId => "رقم قومي",
+        IdType.Passport => "جواز سفر",
+        _ => "بطاقة لاجئ",
     };
 
     public static string ReasonAr(FamilyReasonKind reason) => reason switch

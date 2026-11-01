@@ -129,7 +129,7 @@ internal sealed class GetAccountStatementValidator : AbstractValidator<GetAccoun
 /// from one batch per directory.
 /// </summary>
 internal sealed class GetAccountStatementHandler(
-    FinanceDbContext db, IFundContext fundContext, ISupplierDirectory suppliers, IBeneficiaryDirectory beneficiaries)
+    FinanceDbContext db, IFundContext fundContext, ISupplierDirectory suppliers, IFamilyDirectory beneficiaries)
     : IQueryHandler<GetAccountStatementQuery, AccountStatement>
 {
     public async Task<Result<AccountStatement>> HandleAsync(GetAccountStatementQuery query, CancellationToken ct = default)
@@ -163,7 +163,7 @@ internal sealed class GetAccountStatementHandler(
                 Type = t == null ? (TransactionType?)null : t.Type,
                 Reference = t == null ? null : t.Reference,
                 Supplier = t == null ? null : t.PayeeSupplierId ?? t.SourceSupplierId,
-                Beneficiary = t == null ? null : t.PayeeBeneficiaryId,
+                Beneficiary = t == null ? null : t.PayeeFamilyId,
                 Text = t == null ? null : t.PayeeText ?? t.SourceText,
                 Other = t == null ? null : t.FromAccountId == account.Id ? t.ToAccountId : t.ToAccountId == account.Id ? t.FromAccountId : null,
             })

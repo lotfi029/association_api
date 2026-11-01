@@ -18,7 +18,7 @@ namespace Finance.Application.Features.Transactions;
 
 /// <summary>The other modules' directories a money document's references are checked through (plan §3, Contracts only).</summary>
 internal sealed record TransactionRefs(
-    ISupplierDirectory Suppliers, IBeneficiaryDirectory Beneficiaries, IKitchenDirectory Kitchens, IKitchenSeasonReader Seasons);
+    ISupplierDirectory Suppliers, IFamilyDirectory Beneficiaries, IKitchenDirectory Kitchens, IKitchenSeasonReader Seasons);
 
 /// <summary>An account in scope with what the rules need to know about it and its fund.</summary>
 internal sealed record ResolvedAccount(Guid Id, Guid FundId, FundKind FundKind, AccountType Type, bool IsActive, bool FundIsActive);
@@ -64,7 +64,7 @@ internal static class TransactionRules
     public static async Task<Result<ResolvedAccount>> CheckIncomeOrExpenseAsync(
         FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, TransactionRefs refs,
         TransactionType type, DateOnly date, Guid? accountId, Guid? categoryId, PaymentMethod? method,
-        Guid? sourceSupplierId, Guid? payeeSupplierId, Guid? payeeBeneficiaryId, Guid? kitchenId, Guid? seasonId,
+        Guid? sourceSupplierId, Guid? payeeSupplierId, Guid? payeeFamilyId, Guid? kitchenId, Guid? seasonId,
         bool allowReservedCategory, CancellationToken ct)
     {
         if (date > OrganizationCalendar.Today(timeProvider))
@@ -141,13 +141,13 @@ internal static class TransactionRules
 
         // BS-A4: a payee beneficiary goes through the link guard - it exists (404), it is active (409
         // Finance.BeneficiaryInactive, at create, edit and submit alike), and a concurrent delete can't slip in.
-        if (payeeBeneficiaryId is Guid beneficiary)
+        if (payeeFamilyId is Guid beneficiary)
         {
-            switch (await BeneficiaryLinkGuard.CheckAsync(db, refs.Beneficiaries, beneficiary, ct))
+            switch (await FamilyLinkGuard.CheckAsync(db, refs.Beneficiaries, beneficiary, ct))
             {
-                case BeneficiaryLinkState.NotFound:
+                case FamilyLinkState.NotFound:
                     return Result.Failure<ResolvedAccount>(TransactionErrors.BeneficiaryNotFound);
-                case BeneficiaryLinkState.Inactive:
+                case FamilyLinkState.Inactive:
                     return Result.Failure<ResolvedAccount>(TransactionErrors.BeneficiaryInactive);
             }
         }

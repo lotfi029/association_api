@@ -21,7 +21,7 @@ export default async function ks2(f) {
     const report = await api('GET', `/api/kitchen/reports/meals-by-sponsor?kitchenId=${kitchen}`, km);
     ok(report.items.some((r) => r.sponsorSupplierId === donor && r.ordersProduced >= 1), 'meals-by-sponsor row');
     const d = (await api('POST', '/api/meal-distributions', km, { kitchenId: kitchen, date: today(), mode: 'Bulk', recipientNote: 'KPROOF' })).id;
-    await api('POST', `/api/meal-distributions/${d}/lines`, km, { mealId: M, qty: 2, beneficiaryId: null });
+    await api('POST', `/api/meal-distributions/${d}/lines`, km, { mealId: M, qty: 2, familyId: null });
     const detail = await api('GET', `/api/meal-distributions/${d}`, km);
     ok(detail.lines[0].sponsorNameAr, 'sponsorNameAr on the line');
   });

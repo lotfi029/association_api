@@ -398,13 +398,13 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid?>("BeneficiaryId")
-                        .HasColumnType("uuid");
-
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("DistributionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("FamilyId")
                         .HasColumnType("uuid");
 
                     b.Property<bool>("IsActive")
@@ -430,15 +430,15 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("BeneficiaryId");
-
                     b.HasIndex("DistributionId");
+
+                    b.HasIndex("FamilyId");
 
                     b.HasIndex("DistributionId", "Mode");
 
                     b.ToTable("MealDistributionLines", "kit", t =>
                         {
-                            t.HasCheckConstraint("CK_MealDistributionLines_BeneficiaryId", "(\"Mode\" = 1 AND \"BeneficiaryId\" IS NOT NULL) OR (\"Mode\" = 2 AND \"BeneficiaryId\" IS NULL)");
+                            t.HasCheckConstraint("CK_MealDistributionLines_BeneficiaryId", "(\"Mode\" = 1 AND \"FamilyId\" IS NOT NULL) OR (\"Mode\" = 2 AND \"FamilyId\" IS NULL)");
                         });
                 });
 

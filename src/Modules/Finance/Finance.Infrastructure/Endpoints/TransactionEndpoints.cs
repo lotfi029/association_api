@@ -59,7 +59,7 @@ internal sealed class TransactionEndpoints : IEndpoint
         finance.MapPut("/transactions/{id:guid}", async (Guid id, UpdateRequest r, ICommandHandler<UpdateTransactionCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new UpdateTransactionCommand(
                 id, r.Date, r.Amount, r.AccountId, r.CategoryId, r.PaymentMethod, r.SourceSupplierId, r.SourceText, r.PayeeSupplierId,
-                r.PayeeBeneficiaryId, r.PayeeText, r.Reference, r.Notes, r.KitchenId, r.SeasonId, r.FromAccountId, r.ToAccountId), ct))
+                r.PayeeFamilyId, r.PayeeText, r.Reference, r.Notes, r.KitchenId, r.SeasonId, r.FromAccountId, r.ToAccountId), ct))
                 .Match(Results.NoContent, x => x.ToProblem()))
             .RequirePermission(FinancePermissions.Transactions.Create);
 
@@ -112,6 +112,6 @@ internal sealed class TransactionEndpoints : IEndpoint
 
     private sealed record UpdateRequest(
         DateOnly Date, decimal Amount, Guid? AccountId, Guid? CategoryId, string? PaymentMethod, Guid? SourceSupplierId, string? SourceText,
-        Guid? PayeeSupplierId, Guid? PayeeBeneficiaryId, string? PayeeText, string? Reference, string? Notes, Guid? KitchenId, Guid? SeasonId,
+        Guid? PayeeSupplierId, Guid? PayeeFamilyId, string? PayeeText, string? Reference, string? Notes, Guid? KitchenId, Guid? SeasonId,
         Guid? FromAccountId, Guid? ToAccountId);
 }

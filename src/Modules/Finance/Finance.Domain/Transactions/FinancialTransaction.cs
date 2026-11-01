@@ -57,7 +57,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     public Guid? SourceSupplierId { get; private set; }
     public string? SourceText { get; private set; }
     public Guid? PayeeSupplierId { get; private set; }
-    public Guid? PayeeBeneficiaryId { get; private set; }
+    public Guid? PayeeFamilyId { get; private set; }
     public string? PayeeText { get; private set; }
     public string? Reference { get; private set; }
     public string? Notes { get; private set; }
@@ -134,7 +134,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
 
     public static FinancialTransaction NewExpense(
         string number, DateOnly date, decimal amount, Guid accountId, Guid fundId, FundKind fundKind, Guid categoryId,
-        PaymentMethod? paymentMethod, Guid? payeeSupplierId, Guid? payeeBeneficiaryId, string? payeeText, string? reference,
+        PaymentMethod? paymentMethod, Guid? payeeSupplierId, Guid? payeeFamilyId, string? payeeText, string? reference,
         string? notes, Guid? kitchenId, Guid? seasonId, Guid? sponsorshipId, Guid? productionOrderId, Guid createdBy,
         Guid? loanId = null, Guid? settlesEntryId = null, Guid? payrollPostingId = null)
     {
@@ -143,7 +143,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         t.CategoryId = categoryId;
         t.PaymentMethod = paymentMethod;
         t.PayeeSupplierId = payeeSupplierId;
-        t.PayeeBeneficiaryId = payeeBeneficiaryId;
+        t.PayeeFamilyId = payeeFamilyId;
         t.PayeeText = payeeText;
         t.Reference = reference;
         t.Notes = notes;
@@ -298,7 +298,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
 
     public void UpdateIncomeOrExpenseDraft(
         DateOnly date, decimal amount, Guid? accountId, Guid fundId, FundKind fundKind, Guid? categoryId, PaymentMethod? paymentMethod,
-        Guid? sourceSupplierId, string? sourceText, Guid? payeeSupplierId, Guid? payeeBeneficiaryId, string? payeeText,
+        Guid? sourceSupplierId, string? sourceText, Guid? payeeSupplierId, Guid? payeeFamilyId, string? payeeText,
         string? reference, string? notes, Guid? kitchenId, Guid? seasonId)
     {
         EnsureDraft();
@@ -317,7 +317,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         SourceSupplierId = Type == TransactionType.Income ? sourceSupplierId : null;
         SourceText = Type == TransactionType.Income ? sourceText : null;
         PayeeSupplierId = Type == TransactionType.Expense ? payeeSupplierId : null;
-        PayeeBeneficiaryId = Type == TransactionType.Expense ? payeeBeneficiaryId : null;
+        PayeeFamilyId = Type == TransactionType.Expense ? payeeFamilyId : null;
         PayeeText = Type == TransactionType.Expense ? payeeText : null;
         Reference = reference;
         Notes = notes;

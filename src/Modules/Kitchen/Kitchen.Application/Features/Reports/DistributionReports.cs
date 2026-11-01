@@ -24,7 +24,7 @@ internal sealed class GetMealDistributionReportValidator : AbstractValidator<Get
 }
 
 /// <summary>Kitchen.Reports.View/.Export. Every line of a Confirmed distribution, filterable by
-/// Mode and/or BeneficiaryId - the plan's own "by mode and by beneficiary" reads as filters on one
+/// Mode and/or FamilyId - the plan's own "by mode and by beneficiary" reads as filters on one
 /// unified report, not two separate ones.</summary>
 internal sealed class GetMealDistributionReportHandler(KitchenDbContext db, IKitchenContext kitchenContext)
     : IQueryHandler<GetMealDistributionReportQuery, MealDistributionReportPage>
@@ -56,7 +56,7 @@ internal sealed class GetMealDistributionReportHandler(KitchenDbContext db, IKit
 
         IQueryable<Domain.Distributions.MealDistributionLine> lines = db.MealDistributionLines
             .Join(distributions, l => l.DistributionId, d => d.Id, (l, d) => new { Line = l, Distribution = d })
-            .Where(x => query.BeneficiaryId == null || x.Line.BeneficiaryId == query.BeneficiaryId)
+            .Where(x => query.FamilyId == null || x.Line.FamilyId == query.FamilyId)
             .Select(x => x.Line);
 
         int totalCount = await lines.CountAsync(ct);
@@ -75,7 +75,7 @@ internal sealed class GetMealDistributionReportHandler(KitchenDbContext db, IKit
         List<MealDistributionReportRow> items = [.. pageLines.Select(l =>
         {
             (string number, Guid kitchenId, DateOnly date) = headers[l.DistributionId];
-            return new MealDistributionReportRow(l.DistributionId, number, kitchenId, date, l.Mode.ToString(), l.MealId, l.Qty, l.BeneficiaryId);
+            return new MealDistributionReportRow(l.DistributionId, number, kitchenId, date, l.Mode.ToString(), l.MealId, l.Qty, l.FamilyId);
         })];
 
         return Result.Success(new MealDistributionReportPage(items, totalCount));

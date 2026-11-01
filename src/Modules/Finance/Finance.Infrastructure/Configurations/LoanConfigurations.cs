@@ -83,8 +83,8 @@ internal sealed class BorrowerConfiguration : IEntityTypeConfiguration<Borrower>
         builder.HasOne<LoanCenter>().WithMany().HasForeignKey(b => b.CenterId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<LoanVillage>().WithMany().HasForeignKey(b => b.VillageId).OnDelete(DeleteBehavior.Restrict);
 
-        // BeneficiaryId is a bare Guid into ben - no foreign key across schemas.
-        builder.HasIndex(b => b.BeneficiaryId);
+        // FamilyId is a bare Guid into ben - no foreign key across schemas.
+        builder.HasIndex(b => b.FamilyId);
         builder.HasIndex(b => b.Phone);
         builder.Property<uint>("xmin").IsRowVersion();
     }

@@ -16699,3 +16699,230 @@ kit.MealDistributionLines|2|c10aad163258125e8b8e74a79e57e3f1
 | Docker Hub rate-limited | P7 / F12: the runtime proof uses `dotnet publish linux-x64`; `docker build` becomes a runbook check if the pull stays blocked |
 
 **Dump:** `/home/user/backups/A0-20261101-1603.dump`, 619,348 bytes (outside both repos).
+
+## A1 — families run: rename, registration, identity, statuses (cloud, claude/zen-tesla-fhzde4)
+
+`FamilyRenameV1` turns FAM's "the family is called Beneficiary" into the ERD v4 names, everywhere:
+- `ben."Beneficiaries"` (the family) → `ben."Families"`;
+- `ben."FamilyMembers"` (the person) → `ben."Beneficiaries"`;
+- C# `Beneficiary` (the family) → `Family`, and `FamilyMember` (the person) → `Beneficiary`.
+
+On top of the rename, A1 adds: registration of a family and its head in one request, the identity rules, the family
+status, and the person's waiting flag.
+
+**The rename, mechanically.**
+- A C#-aware token script (strings and char literals are never touched) swapped the names in 115 files across 4 modules.
+  The person went through a placeholder (`FamilyMember` → ⓟ → `Beneficiary`) so the family could take `Family` first.
+- Files were renamed to match their classes.
+- String literals were fixed by hand: `ToTable` names, check-constraint SQL (`"BeneficiaryId"` → `"FamilyId"` in
+  `CK_Returns_DirectionParty` and `CK_MealDistributionLines_BeneficiaryId`), and the raw SQL `FROM ben."Families"`
+  (`Restructure.cs:59`).
+- The lowercase query-string names in the endpoint lambdas were renamed too (`beneficiaryId` → `familyId`,
+  `memberId` → `beneficiaryId`): Finance sponsorships list and reports, Inventory distributions and assistance report, the
+  Kitchen meal report.
+- **Not renamed** (`docs/RENAME-IMPACT.md`):
+  - `FamilyMembersMoved` / `FamilyMerged` and their JSON (`memberIds`) - K0: the outbox stores the type and the payload;
+  - `StockAlertEvents.BeneficiaryId`;
+  - the lock tags: 0x424C = `FamilyLinkLock`, 0x464D = `BeneficiaryLinkLock`;
+  - `ben."FamilyEvents"`, the permission codes, the sequence names, the stored `StoragePath` values and the error codes.
+
+**Migrations: one `FamilyRenameV1` per DbContext, all HAND-WRITTEN** (the scaffolder dropped and re-created the swapped
+tables and columns).
+- **Beneficiaries:**
+  - renames: tables, columns (`FamilyNumber`, `NameAr`, `DeclaredHouseholdSize`, `BeneficiaryNumber`), and every PK, FK,
+    check and index name;
+  - new person columns: `IdType` (=1 for every existing row), `Nickname`, `SocialStatusId`, `IsWaiting` / `WaitingSince` /
+    `WaitingReason`, with `CK_Beneficiaries_IdType`, `CK_Beneficiaries_Waiting` and `IX_Beneficiaries_Waiting`;
+  - **F7:** a `DO` block aborts on duplicate national ids, then `UX_Beneficiaries_IdNumber` (IdType, NationalId) WHERE
+    `NationalId IS NOT NULL` replaces the FAM index;
+  - **F6:** every family's social status goes to `ben."FamilySocialStatusBackup"` first, then to the active `IsHead`
+    person, else to the earliest active «رب الأسرة» (a non-null person value is never overwritten); then the family
+    column is dropped;
+  - `IsActive` false → `Status` 4 (Inactive), true → 1; `IsActive` is then re-added as a STORED GENERATED column
+    (`"Status" <> 4`, RUN-STATE D-3);
+  - `Status` / `StatusSince` / `StatusReason`, with `CK_Families_Status` and `IX_Families_Status`;
+  - `FamilyCaseTypes`, and `Attachments` with a nullable `BeneficiaryId` FK;
+  - **P3 / F9:** the 5 marital social statuses and 7 case types are inserted by name with fixed GUIDs
+    (`0f1c0001-…`, `0f1c0002-…`), and only where missing.
+- **Finance, Inventory, Kitchen:** `RenameColumn` + `RENAME INDEX` only. Order matters: `BeneficiaryId` → `FamilyId`
+  first, then `MemberId` → `BeneficiaryId`.
+- **`Down`** reverses only its own changes:
+  - the family social status comes back exactly from the backup;
+  - `IsActive` comes back from `Status`;
+  - the seeded lookups stay (BR-007).
+
+**Data protection (procedure a-d).**
+- a) Dump `/home/user/backups/A1-20261101-1622.dump`, 619,348 bytes.
+- b) `tools/proofs/A1-snapshot.sql` (read-only; detects the names with psql `\if`) before the migration was identical to
+  A0's. `tools/proofs/A1-capture.sql` copied the kept columns to `fc_snap` (dev only, the `bs_snap` precedent). The family
+  social status was exported to `/home/user/backups/A1-family-social-status.csv` (66 rows).
+- c) Applied on dev. The post snapshot is **byte-identical to the pre snapshot (all 11 count|md5 lines)**.
+  `A1-compare.sql` gave:
+
+| Check | Result |
+|---|---|
+| EXCEPT both ways (family, person, casetype, attachment, the 7 cross-module tables) | 0 on each |
+| attachments that name a person | 0 |
+| `IsActive`=false ≠ `Status`=4 | 0 |
+| generated `IsActive` ≠ the old `IsActive` | 0 |
+| backup ≠ the old family column (EXCEPT both ways) | 0 |
+| social status copied | **63** |
+| social status, no head | **3** (A0's deliberate no-head edge families; the value stays in the backup) |
+| social status, conflict | 0 |
+| copied value ≠ the head's | 0 |
+| persons holding a non-copied status | 0 |
+| `IdType` ≠ 1 | 0 |
+
+- d) `ams_scratch` was restored from the dump, then the capture ran.
+  - Up: compare all 0 (63 / 3 as on dev).
+  - Down (Finance → Kitchen → Beneficiaries → Inventory): snapshot = pre; the restored family `SocialStatusId` and
+    `IsActive` have **0 mismatches** against the pre values; no new-name table left.
+  - Up again: snapshot = pre, compare all 0.
+  - `ams_scratch` was dropped.
+- Model vs database: `has-pending-model-changes` reports "No changes" for all 4 contexts. Every constraint and index name
+  in `dotnet ef dbcontext script` equals the database's; the only extra is `FamilySocialStatusBackup_pkey` (the
+  intentional unmapped backup table).
+
+**Behaviour.**
+- **Registration:** `POST /api/families {family, head, beneficiaries?}` is one transaction. Every person's identity is
+  resolved before anything is written, so a head error leaves no family behind (fc1 1.2).
+- **Identity (ERD rule 3, `IdentityRules`):**
+  - IdType 1 (national id): normalised; 14 digits, century 2 or 3, a real date that isn't in the future, a known
+    governorate. Otherwise 400 `Beneficiary.NationalIdInvalid`, naming the part («يجب أن يتكون من 14 رقمًا» / «الرقم
+    الأول (القرن)…» / «تاريخ الميلاد داخل الرقم غير صحيح» / «…في المستقبل» / «كود المحافظة…»).
+  - The date of birth and gender are DERIVED (sent values are ignored); `ageYears` is computed on read.
+  - IdType 2/3 (passport, refugee card): the number, the date of birth and the gender are typed, else 400
+    `Beneficiary.IdentityFieldsRequired`.
+  - The uniqueness key is (IdType, number), and a clash returns the FAM 409 text.
+  - An old incomplete row stays readable (`identityComplete:false`). Any edit that doesn't complete it gets 400
+    `Beneficiary.IdentityIncomplete`.
+  - **Behaviour change:** FAM's "a malformed id is a warning" is now a refusal (ERD rule 3: "invalid = error").
+- **Status (rule 12):**
+  - `POST /api/families/{id}/status {status, reason}` sets Active, Waiting, Suspended or Inactive. A reason is required
+    except for Active. Going back to anything but Inactive keeps FAM's rules (no merged family, an active head needed).
+  - `POST /api/families/{f}/beneficiaries/{id}/waiting {isWaiting, reason}` sets the person's flag (Active persons only).
+    Deceased or Left clears it.
+  - The pickers in other modules (`FinanceFamilyLookupItem`, the Kitchen `BeneficiaryLookupItem`) gained `isSuspended`.
+    Inactive is refused through the generated `IsActive`, exactly as before.
+- **History (F2):** `GET /api/families/{id}/history` and `GET /api/families/{f}/beneficiaries/{id}/history` read
+  `shared.audit_logs` through `AuditEntityNames`.
+  - A stored "Beneficiary" row is the FAMILY when its entity id is a family id (pre-release), and the person otherwise.
+    `FamilyMember`, `BeneficiaryCaseType` and `BeneficiaryAttachment` map to their new names. Rows are never rewritten.
+  - The health fields are removed without `Members.Health`.
+- **Aliases (F3):**
+  - `/api/beneficiaries/*` is family-only for one release. Its family GET/PUT/POST keep the FAM JSON: `fullNameAr`,
+    `beneficiaryNumber`, `socialStatusId` (= the head's; a PUT applies it to the head), and `head.memberId`.
+  - `/members`, the restructure routes, attachments, events and the lookup pickers are served under both prefixes.
+  - `/api/finance/beneficiaries/{id}/sponsorships` and `/api/inventory/distributions/by-beneficiary/{id}` stay beside
+    `…/families/{id}/…` and `…/by-family/{id}`.
+- **Labels:** permission labels «عرض الأسر والمستفيدين», «تعديل بيانات الأسرة والمستفيدين», «…للمستفيدين» (Health); codes
+  unchanged. The Finance CSV headers that meant the family say «الأسرة» (paid-out, overdue aging); column order is
+  unchanged.
+- **resx:** 8 new codes, in both files. `check-resx`: Beneficiaries 58, Finance 162, Inventory 148, Kitchen 111, Hr 90,
+  Suppliers 5 — **0 missing**.
+
+**Proofs.**
+- **`fc1` (new): 9/9 PASS:**
+
+| Proof | What |
+|---|---|
+| 1.1 | renamed tables, histories, the backup's shape, generated `IsActive`, the cross-module columns |
+| 1.2 | registration and rollback |
+| 1.3 | the 4 national-id failures, naming each part; duplicate 409; date of birth and gender derived |
+| 1.4 | passport |
+| 1.5 | an old incomplete row: read, then 400, then completed |
+| 1.6 | waiting, cleared by Deceased |
+| 1.7 | Suspended flags both pickers, Inactive gives `IsActive` false |
+| 1.8 | the alias GET/PUT in the FAM shape; `/members` = `/beneficiaries` |
+| 1.9 | pre-migration audit rows show as Family / Beneficiary; no health field leaks |
+
+- **Re-runs against A1**, with the suites updated to the new names (`scripts/kproof/proofs/*.mjs`): SQL table and column
+  names; JSON `beneficiaryId` → `familyId`, `memberId` → `beneficiaryId`; `familyHead()` now sends a fresh valid national
+  id (the id is required); the event injection keeps `memberIds`; label expectations; the malformed-id case is now a 400.
+  - **bs 45/46.** The one failure is A6.1, pre-existing (no production order on this database).
+  - **fin5 12/12.**
+  - **fam 36/36** (final run, together with rv3).
+  - **Wider set (`run.mjs rv3 ds csv1 fin3 fin6 fin8 fin9 fin10 fin12 fin14 ks1 ks2 rv2`): 128/130.**
+    - rv3 11 needed the new rule: two blank ids are now 400 `Beneficiary.IdNumberRequired`. After that fix, **rv3 9/9**.
+    - ds C1 counts the vendor's stock in the run's shared main warehouse, which rv3 had received into first. It is
+      ordering data, not A1: **`ds` alone 11/11**.
+    - Every other runner was all green: csv1 8, fin3 12, fin6 9, fin8 9, fin9 9, fin10 16, fin12 14, fin14 13, ks1 8,
+      ks2 6, rv2 6.
+- **Gates:**
+  - `dotnet build -warnaserror` green;
+  - `scripts/format-check.sh` exit 0;
+  - `check-ledgers` OK (7 insert-only + 1 UPDATE-only);
+  - `has-pending-model-changes` clean (4 contexts).
+- **Pins (F10, release 1):** catalog 203 / fin tables 31 / fin sequences 12 are UNCHANGED by A1. `expect.env` and
+  `cloud-verify.sh` carry a note.
+- **Sample family (F11):** `scripts/fc/seed-sample-family.mjs` (people part) created «KPROOF-FC أسرة العينة» BEN_0213 with
+  5 people through `POST /api/families`; a rerun is a no-op.
+
+### Web hand-off (A1 → W1): every changed route and shape
+
+**Canonical routes (use these).**
+
+| Route | Shape |
+|---|---|
+| `GET /api/families?…&status=&missingIdentity=` (`X-Total-Count`) | `FamilySummary` |
+| `GET /api/families/{id}` | `FamilySummary` |
+| `POST /api/families` | `{family: FamilyInput, head: BeneficiaryInput, beneficiaries?: BeneficiaryInput[]}` → `{id}` |
+| `PUT /api/families/{id}` | `FamilyInput` |
+| `POST /api/families/{id}/status` | `{status, reason}` |
+| `PUT /api/families/{id}/active` | kept; maps to Active / Inactive |
+| `DELETE /api/families/{id}` | — |
+| `GET` / `POST /api/families/{id}/beneficiaries` | `BeneficiaryDto` list / `BeneficiaryInput` |
+| `GET` / `PUT /api/families/{f}/beneficiaries/{id}` | `BeneficiaryDto` / `BeneficiaryInput` |
+| `POST …/{id}/status` | `{status, date, reason, reasonKind}` |
+| `POST …/{id}/waiting` | `{isWaiting, reason}` |
+| `DELETE …/{id}` | — |
+| `GET /api/families/{id}/history` | `FamilyHistoryItem[]` |
+| `GET …/beneficiaries/{id}/history` | `FamilyHistoryItem[]` |
+| `/api/families/{id}/head` (POST), `/members/move` (POST), `/merge` (POST), `/restructure-blockers` (GET), `/events` (GET) | the restructure routes |
+| `/api/families/{id}/attachments…` | attachments |
+| `/api/families/lookups/{social-statuses,case-types,priorities,education-statuses,work-statuses,health-statuses,income-statuses}` | pickers |
+
+**DTO shapes.**
+- **`FamilySummary`:**
+  - `id, familyNumber, nameAr, phone, declaredHouseholdSize, address, notes, isActive, status, statusAr, statusSince,
+    statusReason, registeredOn, caseTypes[], priority, head {beneficiaryId, beneficiaryNumber, fullNameAr, nationalId,
+    socialStatusId, socialStatusAr}, membersCount, incomeStatus, monthlyIncome, incomeSources, mergedInto, hasOrphans,
+    waitingBeneficiariesCount, incompleteIdentityCount, hasDisabledMember?, matchedBeneficiary?`;
+  - ✗ `fullNameAr`, `beneficiaryNumber`, `socialStatusId`, `matchedMember`.
+- **`FamilyInput`:** `nameAr, phone, declaredHouseholdSize, address, notes, caseTypeIds, priorityId, incomeStatusId,
+  monthlyIncome, incomeSources`. There is no social status: it is personal.
+- **`BeneficiaryInput`:** FAM's fields + `idType` ("NationalId" | "Passport" | "RefugeeCard", default NationalId),
+  `nickname`, `socialStatusId`. For a national id, `dateOfBirth` and `gender` are ignored (derived).
+- **`BeneficiaryDto`:**
+  - `id, familyId, beneficiaryNumber, fullNameAr, nickname, relation, relationAr, relationOther, isHead, idType, idTypeAr,
+    nationalId, identityComplete, gender, dateOfBirth, ageYears, socialStatus{id,nameAr}, phone, isOrphan,
+    educationStatus, educationDetail, workStatus, occupation, healthStatus?, hasDisability?, healthNotes?, status,
+    statusAr, statusDate, statusReason, isWaiting, waitingSince, waitingReason, notes`;
+  - ✗ `memberNumber`, `nationalIdValid`, `age`.
+- **Restructure bodies:**
+  - `relations[].beneficiaryId` (was `memberId`);
+  - move: `beneficiaryIds` (was `memberIds`);
+  - split: `newFamily {nameAr, …, headMemberId}` — ✗ `fullNameAr`, `socialStatusId`;
+  - `newHeadMemberId`, `headMemberId`, `sourceNewHeadId` are unchanged.
+- **Global search:** a hit's kind is `family` (was `beneficiary`).
+
+**Other modules (JSON keys and query parameters).**
+- **Finance sponsorships:**
+  - body and DTO: `familyId` (was `beneficiaryId`), `beneficiaryId` (was `memberId`), `familyNameAr`, `familyNumber`;
+  - `member {id, number, fullNameAr, relationAr, isOrphan}` is unchanged;
+  - list `?familyId=&beneficiaryId=`;
+  - `GET /api/finance/families/{id}/sponsorships` (+ the old `/beneficiaries/{id}/…`);
+  - history items: `fromFamilyId`, `toFamilyId`, `beneficiaryId`.
+- **Finance elsewhere:**
+  - transactions: `payeeFamilyId` (was `payeeBeneficiaryId`) and `payeeFamilyNameAr` (renamed with the token);
+  - borrowers: `familyId`;
+  - reports `?familyId=` (sponsorships, paid-out);
+  - `/api/finance/lookups/beneficiaries` items + `isSuspended`.
+- **Inventory:**
+  - distributions and returns: `familyId` in bodies and DTOs; list `?familyId=`;
+  - `GET /api/inventory/distributions/by-family/{id}` (+ `/by-beneficiary/{id}`);
+  - `beneficiary-assistance?familyId=`.
+- **Kitchen:**
+  - meal lines `familyId`;
+  - `/api/kitchen/reports/meal-distributions?familyId=`;
+  - `/api/kitchen/lookups/beneficiaries` items + `isSuspended`.

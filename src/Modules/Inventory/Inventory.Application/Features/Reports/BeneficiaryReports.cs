@@ -30,7 +30,7 @@ internal sealed class GetBeneficiaryAssistanceReportValidator : AbstractValidato
 {
     public GetBeneficiaryAssistanceReportValidator()
     {
-        RuleFor(q => q.BeneficiaryId).NotEmpty();
+        RuleFor(q => q.FamilyId).NotEmpty();
         this.ApplyExportAwarePagingRules(q => q.Page, q => q.PageSize, q => q.Export);
         this.ApplyDateRangeRules(q => q.FromDate, q => q.ToDate);
     }
@@ -69,9 +69,9 @@ internal sealed class GetDistributionReportHandler(InventoryDbContext db, IWareh
             distributions = distributions.Where(d => d.DistributionDate <= toDate);
         }
 
-        if (query.BeneficiaryId is { } beneficiaryId)
+        if (query.FamilyId is { } beneficiaryId)
         {
-            distributions = distributions.Where(d => d.BeneficiaryId == beneficiaryId);
+            distributions = distributions.Where(d => d.FamilyId == beneficiaryId);
         }
 
         // Order on the raw joined tuple before the final Select - EF Core cannot translate an
@@ -87,7 +87,7 @@ internal sealed class GetDistributionReportHandler(InventoryDbContext db, IWareh
         List<DistributionReportRow> items = await joined
             .OrderByDescending(x => x.d.DistributionNumber).ThenBy(x => x.i.Id)
             .Skip(query.Page * query.PageSize).Take(query.PageSize)
-            .Select(x => new DistributionReportRow(x.d.Id, x.d.DistributionNumber, x.d.WarehouseId, x.d.BeneficiaryId, x.d.DistributionDate, x.i.ProductId, x.i.Quantity))
+            .Select(x => new DistributionReportRow(x.d.Id, x.d.DistributionNumber, x.d.WarehouseId, x.d.FamilyId, x.d.DistributionDate, x.i.ProductId, x.i.Quantity))
             .ToListAsync(ct);
 
         return Result.Success(new DistributionReportListPage(items, totalCount));
@@ -106,7 +106,7 @@ internal sealed class GetBeneficiaryAssistanceReportHandler(InventoryDbContext d
         // INV-FIX-2/M1: SupplierId filters per LINE below, not the whole document - same
         // reasoning as GetDistributionReportHandler's own correction above.
         IQueryable<Domain.Distribution.Distribution> distributions = db.Distributions.AsNoTracking()
-            .Where(d => d.BeneficiaryId == query.BeneficiaryId && d.Status == DistributionStatus.Confirmed)
+            .Where(d => d.FamilyId == query.FamilyId && d.Status == DistributionStatus.Confirmed)
             .ApplyWarehouseFilter(query.WarehouseId);
 
         if (query.FromDate is { } fromDate)

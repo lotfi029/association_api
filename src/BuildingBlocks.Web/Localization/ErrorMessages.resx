@@ -1723,4 +1723,28 @@
   <data name="FamilyMember.HasLiveSponsorship" xml:space="preserve">
     <value>هذا الفرد مذكور في كفالات قائمة ({0})؛ علّق أو أنهِ أو ألغِ الكفالة، أو احذف الفرد منها إن كانت مسودة.</value>
   </data>
+  <data name="Beneficiary.IdNumberRequired" xml:space="preserve">
+    <value>رقم الهوية مطلوب.</value>
+  </data>
+  <data name="Beneficiary.NationalIdInvalid" xml:space="preserve">
+    <value>الرقم القومي غير صحيح: {0}.</value>
+  </data>
+  <data name="Beneficiary.IdentityFieldsRequired" xml:space="preserve">
+    <value>لجواز السفر أو بطاقة اللاجئ يلزم إدخال تاريخ الميلاد والنوع.</value>
+  </data>
+  <data name="Beneficiary.IdentityIncomplete" xml:space="preserve">
+    <value>أكمل بيانات الهوية (نوع الهوية ورقم صحيح وتاريخ الميلاد والنوع) لحفظ التعديل.</value>
+  </data>
+  <data name="Beneficiary.NotActiveForWaiting" xml:space="preserve">
+    <value>لا يُضاف إلى قائمة الانتظار إلا مستفيد نشط.</value>
+  </data>
+  <data name="Beneficiary.WaitingReasonRequired" xml:space="preserve">
+    <value>اكتب سبب الإضافة إلى قائمة الانتظار.</value>
+  </data>
+  <data name="Family.StatusReasonRequired" xml:space="preserve">
+    <value>اكتب سبب تغيير حالة الأسرة.</value>
+  </data>
+  <data name="Family.StatusInvalid" xml:space="preserve">
+    <value>حالة الأسرة غير معروفة (نشطة، قائمة انتظار، موقوفة، غير نشطة).</value>
+  </data>
 </root>

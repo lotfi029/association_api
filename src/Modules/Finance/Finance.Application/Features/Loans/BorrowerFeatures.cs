@@ -63,7 +63,7 @@ internal sealed class GetBorrowersPagingValidator : AbstractValidator<GetBorrowe
 internal static class BorrowerRules
 {
     public static async Task<Result<Borrower>> CreateAsync(
-        FinanceDbContext db, IBeneficiaryDirectory beneficiaries, string fullName, string nationalId, string? phone, Guid centerId,
+        FinanceDbContext db, IFamilyDirectory beneficiaries, string fullName, string nationalId, string? phone, Guid centerId,
         Guid villageId, Guid? beneficiaryId, string? notes, CancellationToken ct)
     {
         Guid? existing = await db.Borrowers.Where(b => b.NationalId == nationalId).Select(b => (Guid?)b.Id).FirstOrDefaultAsync(ct);
@@ -92,28 +92,28 @@ internal static class BorrowerRules
     /// <summary>BS-A4: a borrower's linked beneficiary (optional) goes through the link guard - it exists (404
     /// <c>Finance.BeneficiaryNotFound</c>; there was no check at all before), it is active (409
     /// <c>Finance.BeneficiaryInactive</c>), and a concurrent delete can't slip in.</summary>
-    public static async Task<Result> LinkedBeneficiaryAsync(FinanceDbContext db, IBeneficiaryDirectory beneficiaries, Guid? beneficiaryId, CancellationToken ct)
+    public static async Task<Result> LinkedBeneficiaryAsync(FinanceDbContext db, IFamilyDirectory beneficiaries, Guid? beneficiaryId, CancellationToken ct)
     {
         if (beneficiaryId is not Guid id)
         {
             return Result.Success();
         }
 
-        return await BeneficiaryLinkGuard.CheckAsync(db, beneficiaries, id, ct) switch
+        return await FamilyLinkGuard.CheckAsync(db, beneficiaries, id, ct) switch
         {
-            BeneficiaryLinkState.NotFound => Result.Failure(TransactionErrors.BeneficiaryNotFound),
-            BeneficiaryLinkState.Inactive => Result.Failure(TransactionErrors.BeneficiaryInactive),
+            FamilyLinkState.NotFound => Result.Failure(TransactionErrors.BeneficiaryNotFound),
+            FamilyLinkState.Inactive => Result.Failure(TransactionErrors.BeneficiaryInactive),
             _ => Result.Success(),
         };
     }
 }
 
-internal sealed class CreateBorrowerHandler(FinanceDbContext db, IBeneficiaryDirectory beneficiaries) : ICommandHandler<CreateBorrowerCommand, Guid>
+internal sealed class CreateBorrowerHandler(FinanceDbContext db, IFamilyDirectory beneficiaries) : ICommandHandler<CreateBorrowerCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateBorrowerCommand command, CancellationToken ct = default)
     {
         Result<Borrower> created = await BorrowerRules.CreateAsync(
-            db, beneficiaries, command.FullName, command.NationalId, command.Phone, command.CenterId, command.VillageId, command.BeneficiaryId,
+            db, beneficiaries, command.FullName, command.NationalId, command.Phone, command.CenterId, command.VillageId, command.FamilyId,
             command.Notes, ct);
         if (created.IsFailure)
         {
@@ -125,7 +125,7 @@ internal sealed class CreateBorrowerHandler(FinanceDbContext db, IBeneficiaryDir
     }
 }
 
-internal sealed class UpdateBorrowerHandler(FinanceDbContext db, IBeneficiaryDirectory beneficiaries) : ICommandHandler<UpdateBorrowerCommand>
+internal sealed class UpdateBorrowerHandler(FinanceDbContext db, IFamilyDirectory beneficiaries) : ICommandHandler<UpdateBorrowerCommand>
 {
     public async Task<Result> HandleAsync(UpdateBorrowerCommand command, CancellationToken ct = default)
     {
@@ -151,9 +151,9 @@ internal sealed class UpdateBorrowerHandler(FinanceDbContext db, IBeneficiaryDir
         }
 
         // BS-A4: a CHANGED linked beneficiary goes through the link guard; an unchanged one stays as it is.
-        if (command.BeneficiaryId != borrower.BeneficiaryId)
+        if (command.FamilyId != borrower.FamilyId)
         {
-            Result linked = await BorrowerRules.LinkedBeneficiaryAsync(db, beneficiaries, command.BeneficiaryId, ct);
+            Result linked = await BorrowerRules.LinkedBeneficiaryAsync(db, beneficiaries, command.FamilyId, ct);
             if (linked.IsFailure)
             {
                 return linked;
@@ -161,7 +161,7 @@ internal sealed class UpdateBorrowerHandler(FinanceDbContext db, IBeneficiaryDir
         }
 
         borrower.Update(command.FullName.Trim(), command.NationalId, command.Phone?.Trim(), command.CenterId, command.VillageId,
-            command.BeneficiaryId, command.Notes?.Trim());
+            command.FamilyId, command.Notes?.Trim());
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -211,7 +211,7 @@ internal static class BorrowerReads
             .Join(db.LoanVillages, x => x.b.VillageId, v => v.Id, (x, v) => new { x.b, x.Center, Village = v.NameAr })
             .OrderBy(x => x.b.FullName).ThenBy(x => x.b.Id)
             .Select(x => new BorrowerItem(
-                x.b.Id, x.b.FullName, x.b.NationalId, x.b.Phone, x.b.CenterId, x.Center, x.b.VillageId, x.Village, x.b.BeneficiaryId,
+                x.b.Id, x.b.FullName, x.b.NationalId, x.b.Phone, x.b.CenterId, x.Center, x.b.VillageId, x.Village, x.b.FamilyId,
                 x.b.Notes, x.b.IsActive,
                 loans.Count(l => l.BorrowerId == x.b.Id),
                 loans.Count(l => l.BorrowerId == x.b.Id && (l.Status == LoanStatus.Active || l.Status == LoanStatus.PayoutPending))));

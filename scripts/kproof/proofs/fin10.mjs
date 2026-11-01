@@ -55,18 +55,18 @@ export default async function fin10(f) {
     const other = await setup(f, fm, 'B');
     ctx.setupB = other;
     await expectError('POST', '/api/finance/borrowers', fm, {
-      fullName: `KPROOF-مستفيد خطأ ${f.tag}`, nationalId: '29912319999991', phone: null, centerId: ctx.setup.center, villageId: other.village, beneficiaryId: null, notes: null,
+      fullName: `KPROOF-مستفيد خطأ ${f.tag}`, nationalId: '29912319999991', phone: null, centerId: ctx.setup.center, villageId: other.village, familyId: null, notes: null,
     }, 400, 'Loan.VillageNotInCenter');
   });
 
   await s.proof(6, 'National ID of 13 digits → 400; a duplicate → 409 Loan.NationalIdTaken naming the existing borrower', async () => {
     const body = await expectError('POST', '/api/finance/borrowers', fm, {
-      fullName: `KPROOF-مستفيد 13 ${f.tag}`, nationalId: '2991231999999', phone: null, centerId: ctx.setup.center, villageId: ctx.setup.village, beneficiaryId: null, notes: null,
+      fullName: `KPROOF-مستفيد 13 ${f.tag}`, nationalId: '2991231999999', phone: null, centerId: ctx.setup.center, villageId: ctx.setup.village, familyId: null, notes: null,
     }, 400);
     ok(body.errors && Object.keys(body.errors).some((k) => k.toLowerCase() === 'nationalid'), 'a NationalId field error');
     const first = await borrower(f, fm, ctx.setup);
     const dup = await expectError('POST', '/api/finance/borrowers', fm, {
-      fullName: `KPROOF-مستفيد مكرر ${f.tag}`, nationalId: first.nid, phone: null, centerId: ctx.setup.center, villageId: ctx.setup.village, beneficiaryId: null, notes: null,
+      fullName: `KPROOF-مستفيد مكرر ${f.tag}`, nationalId: first.nid, phone: null, centerId: ctx.setup.center, villageId: ctx.setup.village, familyId: null, notes: null,
     }, 409, 'Loan.NationalIdTaken');
     eq(dup.borrowerId, first.id, 'the problem names the existing borrower');
     ctx.borrower1 = first;

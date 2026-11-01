@@ -308,8 +308,25 @@ function helpers(f) {
 // these lines only. master 204 → BS-A1 198 (−5 Inventory.Needs.*, −1 Inventory.Distributions.OverrideEntitlement). BS-A3 200 (+2 Inventory.Beneficiaries.Attachments.View/.Manage).
 // BS-A4 201 (+1 Inventory.Beneficiaries.Delete, Admin only).
 // FAM-A2 203 (+2 Inventory.Beneficiaries.Members.Health and .Restructure, to every role holding Beneficiaries.Update).
-/** FAM-A2: a family is created WITH its head (plan §4.1) - every proof that creates a beneficiary sends one. */
-export const familyHead = (fullNameAr, extra = {}) => ({ fullNameAr, relation: 'Head', gender: 'Male', ...extra });
+/** FC A1 (ERD rule 3): a structurally valid Egyptian national id (male, governorate 01) no person holds yet - the national id is
+ *  required now. Random serial; checked against ben."Beneficiaries" (the persons, after FamilyRenameV1). */
+export function freshNationalId(gender = 'Male') {
+  for (let i = 0; i < 300; i++) {
+    const yy = String(60 + Math.floor(Math.random() * 40)).padStart(2, '0');
+    const mm = String(1 + Math.floor(Math.random() * 12)).padStart(2, '0');
+    const dd = String(1 + Math.floor(Math.random() * 28)).padStart(2, '0');
+    const serial = String(Math.floor(Math.random() * 1000)).padStart(3, '0');
+    const g = gender === 'Female' ? String(2 * Math.floor(Math.random() * 5)) : String(2 * Math.floor(Math.random() * 5) + 1);
+    const nid = `2${yy}${mm}${dd}01${serial}${g}${Math.floor(Math.random() * 10)}`;
+    if (nid.length === 14 && sql1(`select count(*) from ben."Beneficiaries" where "NationalId" = '${nid}'`) === '0') return nid;
+  }
+  throw new Error('no free national id');
+}
+
+/** FAM-A2: a family is created WITH its head (plan §4.1) - every proof that creates a beneficiary sends one.
+ *  FC A1: with a fresh valid national id unless the caller gives one (the id is required; gender is derived from it). */
+export const familyHead = (fullNameAr, extra = {}) =>
+  ({ fullNameAr, relation: 'Head', gender: 'Male', ...extra, nationalId: 'nationalId' in extra ? extra.nationalId : freshNationalId(extra.gender ?? 'Male') });
 
 export const EXPECTED_CATALOG = 203;
 export const EXPECTED_ROLE_CLAIMS = {

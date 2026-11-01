@@ -28,7 +28,7 @@ export default async function fin9(f) {
     contactPerson: null, taxNumber: null, notes: 'KPROOF finance' })).id;
   const create = async (token, { sponsor, fundId = null, amount = 1000, start, end }) =>
     (await api('POST', '/api/finance/sponsorships', token, {
-      sponsorSupplierId: sponsor, beneficiaryId: f.ids.beneficiary, fundId, categoryId: null, amount, preset: 'Monthly', intervalUnit: null,
+      sponsorSupplierId: sponsor, familyId: f.ids.beneficiary, fundId, categoryId: null, amount, preset: 'Monthly', intervalUnit: null,
       intervalCount: null, startDate: start, endDate: end, purpose: `KPROOF F9 ${f.tag}-${++n}`, notes: null }, [201])).id;
   const sponsorship = async (opts) => {
     const id = await create(acc, opts);
@@ -151,7 +151,7 @@ export default async function fin9(f) {
     ok(first.startsWith('true | بنود بلا سعر في إيصال الاستلام: 1 |'), 'flagged «بنود بلا سعر…: 1»');
     await api('PUT', `/api/finance/transactions/${id}`, acc, {
       date: today(), amount: 40, accountId: general, categoryId: categoryId('STORE-PURCH'), paymentMethod: null, sourceSupplierId: null, sourceText: null,
-      payeeSupplierId: f.ids.vendor, payeeBeneficiaryId: null, payeeText: null, reference: `KPROOF-F9 ${f.tag}`, notes: null, kitchenId: null,
+      payeeSupplierId: f.ids.vendor, payeeFamilyId: null, payeeText: null, reference: `KPROOF-F9 ${f.tag}`, notes: null, kitchenId: null,
       seasonId: null, fromAccountId: null, toAccountId: null }, [204]);
     await submit(acc, id);
     await approve(fm, id);

@@ -1711,4 +1711,28 @@
   <data name="FamilyMember.HasLiveSponsorship" xml:space="preserve">
     <value>The member is named by live sponsorships ({0}); suspend, complete or cancel the sponsorship, or remove the member from it if it is a draft.</value>
   </data>
+  <data name="Beneficiary.IdNumberRequired" xml:space="preserve">
+    <value>The ID number is required.</value>
+  </data>
+  <data name="Beneficiary.NationalIdInvalid" xml:space="preserve">
+    <value>The national ID is invalid: {0}.</value>
+  </data>
+  <data name="Beneficiary.IdentityFieldsRequired" xml:space="preserve">
+    <value>For a passport or refugee card, the date of birth and the gender are required.</value>
+  </data>
+  <data name="Beneficiary.IdentityIncomplete" xml:space="preserve">
+    <value>Complete the identity data (ID type, a valid number, date of birth and gender) to save.</value>
+  </data>
+  <data name="Beneficiary.NotActiveForWaiting" xml:space="preserve">
+    <value>Only an active person can be put on the waiting list.</value>
+  </data>
+  <data name="Beneficiary.WaitingReasonRequired" xml:space="preserve">
+    <value>A reason is required to put the person on the waiting list.</value>
+  </data>
+  <data name="Family.StatusReasonRequired" xml:space="preserve">
+    <value>A reason is required for this family status.</value>
+  </data>
+  <data name="Family.StatusInvalid" xml:space="preserve">
+    <value>Unknown family status (Active, Waiting, Suspended, Inactive).</value>
+  </data>
 </root>

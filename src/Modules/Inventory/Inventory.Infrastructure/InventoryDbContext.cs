@@ -31,7 +31,7 @@ namespace Inventory.Infrastructure;
 /// <para>
 /// <b>split-sup-ben Phase 4:</b> <c>Beneficiaries</c>/<c>BeneficiaryNeeds</c>/<c>SocialStatuses</c>/
 /// <c>CaseTypes</c> moved out the same way, to schema <c>ben</c> (<c>SPLITBEN</c>). Cross-module
-/// reads go through <c>Beneficiaries.Contracts.IBeneficiaryDirectory</c> now. BS-A1: the Needs
+/// reads go through <c>Beneficiaries.Contracts.IFamilyDirectory</c> now. BS-A1: the Needs
 /// feature (the need reader, the entitlement evaluator and its enums) was removed.
 /// </para>
 /// </summary>

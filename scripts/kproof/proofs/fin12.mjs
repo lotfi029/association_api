@@ -29,7 +29,7 @@ export default async function fin12(f) {
   const settle = async (entryId, amount, expected = [201]) => {
     const r = await api('POST', '/api/finance/expenses', acc, {
       date: day, amount, accountId: ctx.cash, categoryId: '00000000-0000-0000-0000-000000000000', paymentMethod: null, payeeSupplierId: null,
-      payeeBeneficiaryId: null, payeeText: null, reference: null, notes: 'KPROOF settle', kitchenId: null, seasonId: null, productionOrderId: null, settlesEntryId: entryId,
+      payeeFamilyId: null, payeeText: null, reference: null, notes: 'KPROOF settle', kitchenId: null, seasonId: null, productionOrderId: null, settlesEntryId: entryId,
     }, expected);
     return r?.id;
   };
@@ -57,7 +57,7 @@ export default async function fin12(f) {
     eq(openOf(e1), 1250, 'open after settling 2,000');
     await expectError('POST', '/api/finance/expenses', acc, {
       date: day, amount: 1500, accountId: ctx.cash, categoryId: '00000000-0000-0000-0000-000000000000', paymentMethod: null, payeeSupplierId: null,
-      payeeBeneficiaryId: null, payeeText: null, reference: null, notes: null, kitchenId: null, seasonId: null, productionOrderId: null, settlesEntryId: e1,
+      payeeFamilyId: null, payeeText: null, reference: null, notes: null, kitchenId: null, seasonId: null, productionOrderId: null, settlesEntryId: e1,
     }, 409, 'Entry.OverSettled');
     ctx.e1 = e1;
     ctx.s1 = s1;
@@ -75,7 +75,7 @@ export default async function fin12(f) {
 
   await s.proof(3, 'E3: more than the original → 409 Entry.RetypeExceedsOriginal; on a loan collection (Kind 2) → 409 Finance.SystemCategory; on a sponsorship income → 409 Finance.CategoryReserved (R8)', async () => {
     const exp = (await api('POST', '/api/finance/expenses', acc, {
-      date: day, amount: 1000, accountId: ctx.cash, categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null, payeeBeneficiaryId: null,
+      date: day, amount: 1000, accountId: ctx.cash, categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null, payeeFamilyId: null,
       payeeText: 'KPROOF', reference: null, notes: null, kitchenId: null, seasonId: null, productionOrderId: null,
     }, [201])).id;
     await submit(acc, exp);
@@ -97,7 +97,7 @@ export default async function fin12(f) {
     // a sponsorship payment (category «كفالات», reserved)
     const donor = (await api('POST', '/api/suppliers', admin, { nameAr: `KPROOF-كافل F12 ${f.tag}`, supplierType: 'DonorIndividual', phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF' })).id;
     const sp = (await api('POST', '/api/finance/sponsorships', acc, {
-      sponsorSupplierId: donor, beneficiaryId: f.ids.beneficiary, fundId: ctx.fund, categoryId: null, amount: 500, preset: 'Monthly', intervalUnit: null,
+      sponsorSupplierId: donor, familyId: f.ids.beneficiary, fundId: ctx.fund, categoryId: null, amount: 500, preset: 'Monthly', intervalUnit: null,
       intervalCount: null, startDate: day, endDate: day, purpose: `KPROOF F12 ${f.tag}`, notes: null }, [201])).id;
     await api('POST', `/api/finance/sponsorships/${sp}/activate`, acc, undefined, [204]);
     const pay = (await api('POST', `/api/finance/sponsorships/${sp}/payments`, acc, { amount: 500, date: day, accountId: ctx.cash, paymentMethod: null, reference: null, notes: null }, [201])).id;
@@ -107,7 +107,7 @@ export default async function fin12(f) {
 
   await s.proof(13, 'R8: POST /expenses with LOAN-PAYOUT and no LoanId → 409 Finance.SystemCategory; POST /incomes with SETTLE-COLLECT and no SettlesEntryId → 409', async () => {
     await expectError('POST', '/api/finance/expenses', acc, {
-      date: day, amount: 100, accountId: ctx.loanAccount, categoryId: categoryId('LOAN-PAYOUT'), paymentMethod: null, payeeSupplierId: null, payeeBeneficiaryId: null,
+      date: day, amount: 100, accountId: ctx.loanAccount, categoryId: categoryId('LOAN-PAYOUT'), paymentMethod: null, payeeSupplierId: null, payeeFamilyId: null,
       payeeText: 'KPROOF', reference: null, notes: null, kitchenId: null, seasonId: null, productionOrderId: null,
     }, 409, 'Finance.SystemCategory');
     await expectError('POST', '/api/finance/incomes', acc, {

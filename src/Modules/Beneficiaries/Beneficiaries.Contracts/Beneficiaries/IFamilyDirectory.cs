@@ -7,32 +7,32 @@ namespace Beneficiaries.Contracts;
 /// <c>Beneficiaries.Infrastructure</c>, queried <c>AsNoTracking</c>. Used by Inventory's own
 /// Distributions and Returns, Kitchen's meal lines and Finance's sponsorships and payees.
 /// </summary>
-public interface IBeneficiaryDirectory
+public interface IFamilyDirectory
 {
-    Task<IReadOnlyList<BeneficiaryRef>> GetAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
+    Task<IReadOnlyList<FamilyRef>> GetAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 
     /// <summary>BS-A2: the beneficiaries holding <paramref name="caseTypeId"/> among their case types (any match).</summary>
     Task<IReadOnlyList<Guid>> GetIdsByCaseTypeAsync(Guid caseTypeId, CancellationToken ct = default);
 
     /// <summary>
-    /// B1 (G1) - free-text search (matches <see cref="BeneficiaryRef.Number"/> or
-    /// <see cref="BeneficiaryRef.FullNameAr"/>) for Kitchen's own meal-distribution beneficiary
+    /// B1 (G1) - free-text search (matches <see cref="FamilyRef.Number"/> or
+    /// <see cref="FamilyRef.FullNameAr"/>) for Kitchen's own meal-distribution beneficiary
     /// picker. <paramref name="activeOnly"/> is the only place this method filters on
-    /// <see cref="BeneficiaryRef.IsActive"/> - search always passes <c>true</c>, since an inactive
+    /// <see cref="FamilyRef.IsActive"/> - search always passes <c>true</c>, since an inactive
     /// beneficiary is refused at meal-distribution confirm with a 409, so offering one in search
     /// would just produce an error later. Ids-mode callers use <see cref="GetAsync"/> instead, which
     /// never filters, so an inactive beneficiary's name still resolves on an existing distribution
     /// row.
     /// </summary>
-    Task<IReadOnlyList<BeneficiaryRef>> SearchAsync(string? search, int take, bool activeOnly, CancellationToken ct = default);
+    Task<IReadOnlyList<FamilyRef>> SearchAsync(string? search, int take, bool activeOnly, CancellationToken ct = default);
 
-    /// <summary>FAM-A2 (plan §6): members by id, any status - Finance validates a sponsorship's <c>MemberId</c> (it must be
+    /// <summary>FAM-A2 (plan §6): members by id, any status - Finance validates a sponsorship's <c>BeneficiaryId</c> (it must be
     /// in the sponsorship's family and active) and shows the member's name. Never filtered; no health data.</summary>
-    Task<IReadOnlyList<FamilyMemberRef>> GetMembersAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
+    Task<IReadOnlyList<BeneficiaryRef>> GetBeneficiariesByIdAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 
     /// <summary>FAM-A6: one family's members for Finance's sponsorship form. <paramref name="activeOnly"/> = <c>Status ==
     /// Active</c>. No health data. Org-wide (the caller gates the route).</summary>
-    Task<IReadOnlyList<FamilyMemberRef>> GetFamilyMembersAsync(Guid familyId, bool activeOnly, CancellationToken ct = default);
+    Task<IReadOnlyList<BeneficiaryRef>> GetBeneficiariesAsync(Guid familyId, bool activeOnly, CancellationToken ct = default);
 
     /// <summary>FAM-A4 (FAM-A0 R3): the family <paramref name="familyId"/> lives on as - itself, or the end of its
     /// <c>MergedIntoId</c> chain. Finance's move handler retargets to this, so a move processed after the target was merged
@@ -41,8 +41,10 @@ public interface IBeneficiaryDirectory
 }
 
 /// <summary>BS-A2: <see cref="CaseTypeIds"/> replaces the single <c>CaseTypeId</c> (no consumer read it).</summary>
-public sealed record BeneficiaryRef(Guid Id, string Number, string FullNameAr, bool IsActive, IReadOnlyList<Guid> CaseTypeIds);
+/// <summary>FC A1: <see cref="IsActive"/> is false only for an Inactive family (refused for new links); <see cref="IsSuspended"/>
+/// is the pickers' warning flag («موقوفة» - still allowed).</summary>
+public sealed record FamilyRef(Guid Id, string Number, string FullNameAr, bool IsActive, IReadOnlyList<Guid> CaseTypeIds, bool IsSuspended = false);
 
 /// <summary>FAM-A2: a member as another module sees it. <see cref="FamilyId"/> is the member's CURRENT family (members
 /// move - plan §4.4); <see cref="IsActive"/> is the member's own status (Active), not the family's.</summary>
-public sealed record FamilyMemberRef(Guid Id, string Number, string FullNameAr, Guid FamilyId, string RelationAr, bool IsActive, bool IsOrphan);
+public sealed record BeneficiaryRef(Guid Id, string Number, string FullNameAr, Guid FamilyId, string RelationAr, bool IsActive, bool IsOrphan);

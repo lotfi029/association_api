@@ -20,47 +20,47 @@ internal static class DimensionLookup
     public static int Take(int take) => Math.Clamp(take <= 0 ? 20 : take, 1, 50);
 }
 
-internal sealed class GetFinanceBeneficiaryLookupValidator : AbstractValidator<GetFinanceBeneficiaryLookupQuery>
+internal sealed class GetFinanceFamilyLookupValidator : AbstractValidator<GetFinanceFamilyLookupQuery>
 {
-    public GetFinanceBeneficiaryLookupValidator() =>
+    public GetFinanceFamilyLookupValidator() =>
         RuleFor(q => q.Ids).Must(ids => ids is null || ids.Count <= DimensionLookup.MaxIds).WithMessage("لا يجوز أن تتجاوز المعرّفات 200 معرّفًا.");
 }
 
-internal sealed class GetFinanceBeneficiaryLookupHandler(IBeneficiaryDirectory beneficiaries)
-    : IQueryHandler<GetFinanceBeneficiaryLookupQuery, IReadOnlyList<FinanceBeneficiaryLookupItem>>
+internal sealed class GetFinanceFamilyLookupHandler(IFamilyDirectory beneficiaries)
+    : IQueryHandler<GetFinanceFamilyLookupQuery, IReadOnlyList<FinanceFamilyLookupItem>>
 {
-    public async Task<Result<IReadOnlyList<FinanceBeneficiaryLookupItem>>> HandleAsync(GetFinanceBeneficiaryLookupQuery query, CancellationToken ct = default)
+    public async Task<Result<IReadOnlyList<FinanceFamilyLookupItem>>> HandleAsync(GetFinanceFamilyLookupQuery query, CancellationToken ct = default)
     {
-        IReadOnlyList<BeneficiaryRef> found = query.Ids is { Count: > 0 }
+        IReadOnlyList<FamilyRef> found = query.Ids is { Count: > 0 }
             ? await beneficiaries.GetAsync(query.Ids, ct)
             : await beneficiaries.SearchAsync(query.Search, DimensionLookup.Take(query.Take), activeOnly: true, ct);
-        return Result.Success<IReadOnlyList<FinanceBeneficiaryLookupItem>>([.. found.Select(b => new FinanceBeneficiaryLookupItem(b.Id, b.Number, b.FullNameAr, b.IsActive))]);
+        return Result.Success<IReadOnlyList<FinanceFamilyLookupItem>>([.. found.Select(b => new FinanceFamilyLookupItem(b.Id, b.Number, b.FullNameAr, b.IsActive, b.IsSuspended))]);
     }
 }
 
 /// <summary>FAM-A6: the sponsorship form's member select. The family is read first through the same directory: unknown → 404
 /// <c>Finance.BeneficiaryNotFound</c> (the code the sponsorship create returns, A6-4); inactive or merged (a merged family
 /// is always inactive) → <c>[]</c>, so a stale id never breaks the form.</summary>
-internal sealed class GetFinanceFamilyMembersLookupHandler(IBeneficiaryDirectory beneficiaries)
-    : IQueryHandler<GetFinanceFamilyMembersLookupQuery, IReadOnlyList<FinanceFamilyMemberLookupItem>>
+internal sealed class GetFinanceBeneficiariesLookupHandler(IFamilyDirectory beneficiaries)
+    : IQueryHandler<GetFinanceBeneficiariesLookupQuery, IReadOnlyList<FinanceBeneficiaryLookupItem>>
 {
-    public async Task<Result<IReadOnlyList<FinanceFamilyMemberLookupItem>>> HandleAsync(GetFinanceFamilyMembersLookupQuery query, CancellationToken ct = default)
+    public async Task<Result<IReadOnlyList<FinanceBeneficiaryLookupItem>>> HandleAsync(GetFinanceBeneficiariesLookupQuery query, CancellationToken ct = default)
     {
-        BeneficiaryRef? family = (await beneficiaries.GetAsync([query.FamilyId], ct)).FirstOrDefault();
+        FamilyRef? family = (await beneficiaries.GetAsync([query.FamilyId], ct)).FirstOrDefault();
         if (family is null)
         {
-            return Result.Failure<IReadOnlyList<FinanceFamilyMemberLookupItem>>(TransactionErrors.BeneficiaryNotFound);
+            return Result.Failure<IReadOnlyList<FinanceBeneficiaryLookupItem>>(TransactionErrors.BeneficiaryNotFound);
         }
 
         if (!family.IsActive)
         {
-            return Result.Success<IReadOnlyList<FinanceFamilyMemberLookupItem>>([]);
+            return Result.Success<IReadOnlyList<FinanceBeneficiaryLookupItem>>([]);
         }
 
-        IReadOnlyList<FamilyMemberRef> members = await beneficiaries.GetFamilyMembersAsync(query.FamilyId, activeOnly: true, ct);
-        return Result.Success<IReadOnlyList<FinanceFamilyMemberLookupItem>>([.. members
+        IReadOnlyList<BeneficiaryRef> members = await beneficiaries.GetBeneficiariesAsync(query.FamilyId, activeOnly: true, ct);
+        return Result.Success<IReadOnlyList<FinanceBeneficiaryLookupItem>>([.. members
             .OrderByDescending(m => m.IsOrphan).ThenBy(m => m.Number, StringComparer.Ordinal)
-            .Select(m => new FinanceFamilyMemberLookupItem(m.Id, m.Number, m.FullNameAr, m.RelationAr, m.IsOrphan))]);
+            .Select(m => new FinanceBeneficiaryLookupItem(m.Id, m.Number, m.FullNameAr, m.RelationAr, m.IsOrphan))]);
     }
 }
 

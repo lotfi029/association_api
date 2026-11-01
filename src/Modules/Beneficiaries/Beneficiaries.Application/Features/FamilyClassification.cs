@@ -11,14 +11,14 @@ namespace Beneficiaries.Application.Features;
 /// BS-A2: the one place a beneficiary's case types (change #8, many) and priority (change #7) are checked and written.
 /// <list type="bullet">
 /// <item>Case types: 1..10, distinct (the validators, <see cref="CaseTypeRules"/>); every id exists (400
-/// <c>Beneficiary.CaseTypeNotFound</c>); a case type the beneficiary does not already hold must be active (409
+/// <c>Family.CaseTypeNotFound</c>); a case type the beneficiary does not already hold must be active (409
 /// <c>CaseType.Inactive</c>) - one it already holds may stay after being deactivated (the RV6 HR-M6 rule).</item>
-/// <item>Priority: optional; exists (400 <c>Beneficiary.PriorityNotFound</c>); a new one must be active (409
+/// <item>Priority: optional; exists (400 <c>Family.PriorityNotFound</c>); a new one must be active (409
 /// <c>Priority.Inactive</c>), an unchanged one may stay inactive.</item>
 /// </list>
 /// The link rows are replaced as a set (removed ones deleted, new ones added) - assignment rows, audited.
 /// </summary>
-internal static class BeneficiaryClassification
+internal static class FamilyClassification
 {
     public const int MaxCaseTypes = 10;
 
@@ -37,15 +37,15 @@ internal static class BeneficiaryClassification
         var found = await db.CaseTypes.Where(c => caseTypeIds.Contains(c.Id)).Select(c => new { c.Id, c.IsActive }).ToListAsync(ct);
         if (found.Count != caseTypeIds.Count)
         {
-            return Result.Failure(BeneficiaryErrors.CaseTypeNotFound);
+            return Result.Failure(FamilyErrors.CaseTypeNotFound);
         }
 
         List<Guid> held = beneficiaryId is Guid id
-            ? await db.BeneficiaryCaseTypes.Where(l => l.BeneficiaryId == id).Select(l => l.CaseTypeId).ToListAsync(ct)
+            ? await db.FamilyCaseTypes.Where(l => l.FamilyId == id).Select(l => l.CaseTypeId).ToListAsync(ct)
             : [];
         if (found.Any(c => !c.IsActive && !held.Contains(c.Id)))
         {
-            return Result.Failure(BeneficiaryErrors.CaseTypeInactive);
+            return Result.Failure(FamilyErrors.CaseTypeInactive);
         }
 
         if (priorityId is Guid p)
@@ -53,12 +53,12 @@ internal static class BeneficiaryClassification
             bool? active = await db.BeneficiaryPriorities.Where(x => x.Id == p).Select(x => (bool?)x.IsActive).FirstOrDefaultAsync(ct);
             if (active is null)
             {
-                return Result.Failure(BeneficiaryErrors.PriorityNotFound);
+                return Result.Failure(FamilyErrors.PriorityNotFound);
             }
 
             if (active == false && p != currentPriorityId)
             {
-                return Result.Failure(BeneficiaryErrors.PriorityInactive);
+                return Result.Failure(FamilyErrors.PriorityInactive);
             }
         }
 
@@ -68,11 +68,11 @@ internal static class BeneficiaryClassification
     /// <summary>Makes the beneficiary's link rows exactly <paramref name="caseTypeIds"/>.</summary>
     public static async Task SetCaseTypesAsync(BeneficiariesDbContext db, Guid beneficiaryId, IReadOnlyList<Guid> caseTypeIds, CancellationToken ct)
     {
-        List<BeneficiaryCaseType> current = await db.BeneficiaryCaseTypes.Where(l => l.BeneficiaryId == beneficiaryId).ToListAsync(ct);
-        db.BeneficiaryCaseTypes.RemoveRange(current.Where(l => !caseTypeIds.Contains(l.CaseTypeId)));
+        List<FamilyCaseType> current = await db.FamilyCaseTypes.Where(l => l.FamilyId == beneficiaryId).ToListAsync(ct);
+        db.FamilyCaseTypes.RemoveRange(current.Where(l => !caseTypeIds.Contains(l.CaseTypeId)));
         foreach (Guid caseTypeId in caseTypeIds.Where(c => current.All(l => l.CaseTypeId != c)))
         {
-            db.BeneficiaryCaseTypes.Add(BeneficiaryCaseType.Create(beneficiaryId, caseTypeId));
+            db.FamilyCaseTypes.Add(FamilyCaseType.Create(beneficiaryId, caseTypeId));
         }
     }
 }

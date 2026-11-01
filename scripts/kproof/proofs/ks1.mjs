@@ -20,7 +20,7 @@ export default async function ks1(f) {
     const kitchenList = await api('GET', '/api/inventory/warehouses?kind=Kitchen', admin);
     ok(!mainList.some((w) => w.id === store), 'not in the default (Main) list');
     ok(kitchenList.some((w) => w.id === store && w.isKitchenStore), 'in kind=Kitchen');
-    await api('POST', '/api/inventory/distributions', admin, { beneficiaryId: beneficiary, warehouseId: store, distributionDate: today(), notes: 'KPROOF', source: 'Any', supplierId: null }, [400]);
+    await api('POST', '/api/inventory/distributions', admin, { familyId: beneficiary, warehouseId: store, distributionDate: today(), notes: 'KPROOF', source: 'Any', supplierId: null }, [400]);
     await api('GET', `/api/inventory/distributions/sources?warehouseId=${store}`, admin, undefined, [400]);
   });
 

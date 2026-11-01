@@ -3,76 +3,59 @@ using BuildingBlocks.Messaging;
 
 namespace Beneficiaries.Contracts;
 
-/// <summary>The family (FAM-A2, plan §6) - one read shape for the list and the detail. BS-A2: 1..10 case types (Arabic
-/// names, ordered by name) and an optional priority. FAM-A2 (coupled with the web release, like BS):
-/// <list type="bullet">
-/// <item>✗ <c>NationalId</c> and <c>DateOfBirth</c> are removed - they are the members' (<see cref="Head"/> carries the
-/// head's national id);</item>
-/// <item>✗ <c>HouseholdSize</c> is renamed <see cref="DeclaredHouseholdSize"/> (the declared size; the registered members
-/// are <see cref="MembersCount"/>, active ones);</item>
-/// <item><see cref="HasDisabledMember"/> is health data: null (absent from the JSON) without
-/// <c>Inventory.Beneficiaries.Members.Health</c>;</item>
-/// <item><see cref="MatchedMember"/> is set only by a list search that matched a member rather than the family itself.</item>
-/// </list></summary>
-public sealed record BeneficiarySummary(
-    Guid Id, string BeneficiaryNumber, string FullNameAr, string? Phone, Guid SocialStatusId, int? DeclaredHouseholdSize,
-    string? Address, string? Notes, bool IsActive, DateOnly RegisteredOn,
-    IReadOnlyList<CaseTypeRef> CaseTypes, PriorityRef? Priority,
-    FamilyHeadRef? Head, int MembersCount, IncomeStatusRef? IncomeStatus, decimal? MonthlyIncome, string? IncomeSources,
-    MergedIntoRef? MergedInto, bool HasOrphans,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? HasDisabledMember,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MatchedMemberRef? MatchedMember);
+/// <summary>FAM-A2 (plan §2.2, §4.2): one member to add or edit. <see cref="Relation"/> is the enum name
+/// (<c>Head, Husband, Wife, Son, Daughter, Father, Mother, Brother, Sister, Grandson, Granddaughter, Other</c>) relative to
+/// the CURRENT head; <c>Other</c> needs <see cref="RelationOther"/>. <see cref="Gender"/> is <c>Male</c>/<c>Female</c>,
+/// required. The national id is stored normalised; a malformed one is a warning, never a rejection. The three health fields
+/// are applied only with <c>Inventory.Families.Members.Health</c> - without it they are ignored (the stored values
+/// stay).</summary>
+public sealed record BeneficiaryInput(
+    string FullNameAr, string Relation, string? RelationOther, string? Gender, string? NationalId, DateOnly? DateOfBirth,
+    string? Phone, bool IsOrphan, Guid? EducationStatusId, string? EducationDetail, Guid? WorkStatusId, string? Occupation,
+    Guid? HealthStatusId, bool? HasDisability, string? HealthNotes, string? Notes,
+    string? IdType = null, string? Nickname = null, Guid? SocialStatusId = null);
 
-public sealed record CaseTypeRef(Guid Id, string NameAr);
+public sealed record LookupRef(Guid Id, string NameAr);
 
-public sealed record PriorityRef(Guid Id, string NameAr, int Rank, string ColorToken);
+/// <summary>FAM-A2 (plan §6): a member, everything in plan §2.2. <see cref="NationalIdValid"/> is FR-BEN-005's warning
+/// (the id doesn't parse); <see cref="Age"/> is whole years at today. The health fields are present only for a caller
+/// holding <c>Inventory.Families.Members.Health</c> - otherwise null and absent from the JSON.</summary>
+public sealed record BeneficiaryDto(
+    Guid Id, Guid FamilyId, string BeneficiaryNumber, string FullNameAr, string? Nickname, string Relation, string RelationAr,
+    string? RelationOther, bool IsHead, string IdType, string IdTypeAr, string? NationalId, bool IdentityComplete,
+    string? Gender, DateOnly? DateOfBirth, int? AgeYears, LookupRef? SocialStatus, string? Phone, bool IsOrphan,
+    LookupRef? EducationStatus, string? EducationDetail, LookupRef? WorkStatus, string? Occupation,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LookupRef? HealthStatus,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? HasDisability,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? HealthNotes,
+    string Status, string StatusAr, DateOnly? StatusDate, string? StatusReason,
+    bool IsWaiting, DateOnly? WaitingSince, string? WaitingReason, string? Notes);
 
-/// <summary>FAM-A2: the family's active head.</summary>
-public sealed record FamilyHeadRef(Guid MemberId, string MemberNumber, string FullNameAr, string? NationalId);
+/// <summary>The family's members: active first (head first, then orphans, then by number), then the others.</summary>
+public sealed record GetBeneficiariesQuery(Guid FamilyId) : IQuery<IReadOnlyList<BeneficiaryDto>>;
 
-public sealed record IncomeStatusRef(Guid Id, string NameAr);
+public sealed record AddBeneficiaryCommand(Guid FamilyId, BeneficiaryInput Member) : ICommand<Guid>;
 
-/// <summary>FAM-A2 (plan §4.5): the family this one was merged into («مدمجة في BEN_x»).</summary>
-public sealed record MergedIntoRef(Guid Id, string Number);
+/// <summary>The head's relation stays «رب الأسرة» here; the head changes only through <c>POST /head</c> (A4).</summary>
+public sealed record UpdateBeneficiaryCommand(Guid FamilyId, Guid BeneficiaryId, BeneficiaryInput Member) : ICommand;
 
-/// <summary>FAM-A2 (plan §6): the member a search matched (name, national id or <c>BEN_FAM_</c> number).</summary>
-public sealed record MatchedMemberRef(Guid Id, string Number, string FullNameAr);
+/// <summary>Plan §4.2: <see cref="Status"/> is <c>Active</c>, <c>Deceased</c> or <c>Left</c>, with a date and a reason
+/// (3..500); <see cref="ReasonKind"/> (the plan §2.4 enum name, optional - <c>Death</c> for Deceased, <c>Other</c>
+/// otherwise) goes on the family's history event. A deceased or departed HEAD must be replaced first (409
+/// <c>Beneficiary.HeadMustBeReplaced</c>). FAM-A5: Deceased/Left while a live sponsorship names the member is 409
+/// <c>Beneficiary.HasLiveSponsorship</c>; Active on a merged family is 409 <c>Family.AlreadyMerged</c>.</summary>
+public sealed record ChangeBeneficiaryStatusCommand(
+    Guid FamilyId, Guid BeneficiaryId, string Status, DateOnly? Date, string Reason, string? ReasonKind) : ICommand;
 
-/// <summary>BS-A2: <see cref="CaseTypeId"/> matches a family holding that case type among its own (any match);
-/// <see cref="PriorityId"/> filters by priority. FAM-A2 adds <see cref="IncomeStatusId"/>, <see cref="HasOrphans"/>,
-/// <see cref="HasDisabledMember"/> (health data: needs the health permission, 403 otherwise) and
-/// <see cref="EducationStatusId"/> (any active member). <see cref="Sort"/>: <c>priorityRank</c> (rank, no priority last,
-/// then the number) or <c>membersCount</c> (most active members first, then the number); the default is the number.
-/// <see cref="SearchText"/> matches the family name and number and ANY member's name, national id (normalised) or
-/// <c>BEN_FAM_</c> number. FAM-A4: <see cref="MergedIntoId"/> lists the families merged into that one («أسر مدمجة» - they
-/// are inactive, so pass <c>includeInactive</c>).</summary>
-public sealed record GetBeneficiariesQuery(
-    bool IncludeInactive, string? SearchText, int? Page = null, int? PageSize = null,
-    Guid? CaseTypeId = null, Guid? PriorityId = null, string? Sort = null,
-    Guid? IncomeStatusId = null, bool? HasOrphans = null, bool? HasDisabledMember = null, Guid? EducationStatusId = null,
-    Guid? MergedIntoId = null) : IQuery<IReadOnlyList<BeneficiarySummary>>;
+/// <summary>FAM-A3 (plan §4.2): deletes a member entered by mistake - only a non-head that nothing links to (every
+/// <see cref="IBeneficiaryUsageProbe"/> counts zero; otherwise record a status). A Delete audit row with a snapshot. Gated <c>Inventory.Families.Delete</c> (FAM-A5/F3).</summary>
+public sealed record DeleteBeneficiaryCommand(Guid FamilyId, Guid BeneficiaryId) : ICommand;
 
-public sealed record GetBeneficiaryQuery(Guid Id) : IQuery<BeneficiarySummary>;
+/// <summary>FC A1 (ERD rule 12, R7): <c>POST /api/families/{familyId}/beneficiaries/{id}/waiting {isWaiting, reason}</c> -
+/// set or clear the person's waiting flag; only an Active person waits, and setting it needs a reason (3..300).</summary>
+public sealed record SetBeneficiaryWaitingCommand(Guid FamilyId, Guid BeneficiaryId, bool IsWaiting, string? Reason) : ICommand;
 
-/// <summary>FAM-A2 (plan §4.1): a family is created WITH its head (required) and, optionally, other members - one
-/// transaction; the <c>BEN_</c> and <c>BEN_FAM_</c> numbers are assigned together. The head's relation is «رب الأسرة»
-/// whatever is sent. A structurally invalid national id is accepted (a warning, FR-BEN-005).</summary>
-public sealed record CreateBeneficiaryCommand(
-    string FullNameAr, string? Phone, Guid SocialStatusId, int? DeclaredHouseholdSize, string? Address, string? Notes,
-    IReadOnlyList<Guid> CaseTypeIds, Guid? PriorityId, Guid? IncomeStatusId, decimal? MonthlyIncome, string? IncomeSources,
-    FamilyMemberInput Head, IReadOnlyList<FamilyMemberInput>? Members) : ICommand<Guid>;
+public sealed record WaitingRequest(bool IsWaiting, string? Reason);
 
-/// <summary>FAM-A2 (plan §4.1): the family-level fields only - members have their own endpoints.</summary>
-public sealed record UpdateBeneficiaryCommand(
-    Guid Id, string FullNameAr, string? Phone, Guid SocialStatusId, int? DeclaredHouseholdSize, string? Address, string? Notes,
-    IReadOnlyList<Guid> CaseTypeIds, Guid? PriorityId, Guid? IncomeStatusId, decimal? MonthlyIncome, string? IncomeSources) : ICommand;
-
-/// <summary>FR-BEN §19: an inactive beneficiary blocks new distributions absolutely, with no
-/// override at the distribution screen (N7 enforces this against a real
-/// <c>Beneficiary.IsActive</c> read, via <c>IBeneficiaryDirectory</c> since Phase 4).</summary>
-public sealed record SetBeneficiaryActiveCommand(Guid Id, bool IsActive) : ICommand;
-
-/// <summary>BS-A4: deletes an inactive beneficiary that nothing links to (409 otherwise) - one of the two owner-approved
-/// BR-007 exceptions. The result is the stored paths of its attachments, whose files the endpoint deletes after
-/// commit.</summary>
-public sealed record DeleteBeneficiaryCommand(Guid Id) : ICommand<IReadOnlyList<string>>;
+/// <summary>FC A1: one person by id (any status), with the family number for a direct link.</summary>
+public sealed record GetBeneficiaryQuery(Guid FamilyId, Guid BeneficiaryId) : IQuery<BeneficiaryDto>;

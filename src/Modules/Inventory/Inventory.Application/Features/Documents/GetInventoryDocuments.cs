@@ -46,7 +46,7 @@ internal sealed class GetInventoryDocumentsHandler(
     IWarehouseContext warehouseContext,
     ICurrentUser currentUser,
     ISupplierDirectory suppliers,
-    IBeneficiaryDirectory beneficiaries,
+    IFamilyDirectory beneficiaries,
     IKitchenDirectory kitchens)
     : IQueryHandler<GetInventoryDocumentsQuery, InventoryDocumentPage>
 {
@@ -179,7 +179,7 @@ internal sealed class GetInventoryDocumentsHandler(
                         StatusCode = (byte)d.Status,
                         Date = d.DistributionDate,
                         WarehouseId = d.WarehouseId,
-                        CounterpartyId = d.BeneficiaryId,
+                        CounterpartyId = d.FamilyId,
                         CounterpartyKind = CounterpartyBeneficiary,
                         LineCount = db.DistributionItems.Count(i => i.DistributionId == d.Id),
                         TotalQuantity = db.DistributionItems.Where(i => i.DistributionId == d.Id).Sum(i => (decimal?)i.Quantity) ?? 0,
@@ -311,7 +311,7 @@ internal sealed class GetInventoryDocumentsHandler(
                         StatusCode = (byte)r.Status,
                         Date = r.ReturnDate,
                         WarehouseId = r.WarehouseId,
-                        CounterpartyId = r.SupplierId ?? r.BeneficiaryId,
+                        CounterpartyId = r.SupplierId ?? r.FamilyId,
                         CounterpartyKind = r.SupplierId != null ? CounterpartySupplier : CounterpartyBeneficiary,
                         LineCount = db.StockReturnItems.Count(i => i.ReturnId == r.Id),
                         TotalQuantity = db.StockReturnItems.Where(i => i.ReturnId == r.Id).Sum(i => (decimal?)i.Quantity) ?? 0,

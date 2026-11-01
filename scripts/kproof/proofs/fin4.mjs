@@ -75,7 +75,7 @@ export default async function fin4(f) {
     await expectError('POST', '/api/finance/transfers', acc, { date: today(), amount: 1, fromAccountId: a, toAccountId: a, paymentMethod: null, reference: null, notes: null }, 400, 'Finance.SameAccount');
     const t = await transfer(acc, a, b, 5);
     const edit = { date: today(), amount: 6, accountId: null, categoryId: null, paymentMethod: null, sourceSupplierId: null, sourceText: null,
-      payeeSupplierId: null, payeeBeneficiaryId: null, payeeText: null, reference: null, notes: null, kitchenId: null, seasonId: null };
+      payeeSupplierId: null, payeeFamilyId: null, payeeText: null, reference: null, notes: null, kitchenId: null, seasonId: null };
     await api('PUT', `/api/finance/transactions/${t}`, acc, { ...edit, fromAccountId: b, toAccountId: a }, [204]);
     eq(sql1(`select "FromAccountId" || ' ' || "Amount" from fin."FinancialTransactions" where "Id" = '${t}'`), `${b} 6.00`, 'edited');
     await expectError('PUT', `/api/finance/transactions/${t}`, acc, { ...edit, fromAccountId: b, toAccountId: b }, 400, 'Finance.SameAccount');

@@ -77,7 +77,7 @@ internal sealed class SponsorshipMoney(Dictionary<DateOnly, decimal> collected, 
         IQueryable<FinancialTransaction> approved = all.ApplyFundScope(fundContext)
             .Where(t => t.Status == TransactionStatus.Approved && t.Date >= from && t.Date <= to)
             .Where(t => fundId == null || t.FundId == fundId);
-        IQueryable<Guid> sponsored = db.Sponsorships.AsNoTracking().Where(s => s.Status != SponsorshipStatus.Draft).Select(s => s.BeneficiaryId);
+        IQueryable<Guid> sponsored = db.Sponsorships.AsNoTracking().Where(s => s.Status != SponsorshipStatus.Draft).Select(s => s.FamilyId);
 
         Dictionary<DateOnly, decimal> income = await ByDateAsync(
             approved.Where(t => t.Type == TransactionType.Income && t.SponsorshipId != null), ct);
@@ -85,11 +85,11 @@ internal sealed class SponsorshipMoney(Dictionary<DateOnly, decimal> collected, 
             approved.Where(t => t.Type == TransactionType.Reversal
                 && all.Any(o => o.Id == t.ReversesTransactionId && o.Type == TransactionType.Income && o.SponsorshipId != null)), ct);
         Dictionary<DateOnly, decimal> expense = await ByDateAsync(
-            approved.Where(t => t.Type == TransactionType.Expense && t.PayeeBeneficiaryId != null && sponsored.Contains(t.PayeeBeneficiaryId.Value)), ct);
+            approved.Where(t => t.Type == TransactionType.Expense && t.PayeeFamilyId != null && sponsored.Contains(t.PayeeFamilyId.Value)), ct);
         Dictionary<DateOnly, decimal> expenseReversed = await ByDateAsync(
             approved.Where(t => t.Type == TransactionType.Reversal
-                && all.Any(o => o.Id == t.ReversesTransactionId && o.Type == TransactionType.Expense && o.PayeeBeneficiaryId != null
-                    && sponsored.Contains(o.PayeeBeneficiaryId.Value))), ct);
+                && all.Any(o => o.Id == t.ReversesTransactionId && o.Type == TransactionType.Expense && o.PayeeFamilyId != null
+                    && sponsored.Contains(o.PayeeFamilyId.Value))), ct);
         return new SponsorshipMoney(Net(income, incomeReversed), Net(expense, expenseReversed));
     }
 

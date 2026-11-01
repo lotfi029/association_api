@@ -80,10 +80,10 @@ internal sealed class FinanceReportEndpoints : IEndpoint
 
         reports.MapGet("/sponsorships", async (
             ICurrentUser user, IQueryHandler<GetSponsorshipReportQuery, SponsorshipReport> handler, HttpContext http, CancellationToken ct,
-            string? groupBy = null, string? status = null, Guid? sponsorId = null, Guid? beneficiaryId = null, string? format = null,
+            string? groupBy = null, string? status = null, Guid? sponsorId = null, Guid? familyId = null, string? format = null,
             int? page = null, int? pageSize = null) =>
             await Respond(user, format, export => handler.HandleAsync(
-                    new GetSponsorshipReportQuery(groupBy, status, sponsorId, beneficiaryId, export ? null : page, pageSize), ct),
+                    new GetSponsorshipReportQuery(groupBy, status, sponsorId, familyId, export ? null : page, pageSize), ct),
                 FinanceReportCsv.Sponsorships, r => $"sponsorships-{r.GroupBy}.csv", r => ListResults.WriteTotal(r.Rows, http)))
             .RequirePermission(FinancePermissions.Reports.View);
 
@@ -112,10 +112,10 @@ internal sealed class FinanceReportEndpoints : IEndpoint
 
         reports.MapGet("/sponsorships/paid-out", async (
             ICurrentUser user, IQueryHandler<GetSponsorshipPaidOutReportQuery, SponsorshipPaidOutReport> handler, HttpContext http, CancellationToken ct,
-            DateOnly? from = null, DateOnly? to = null, Guid? fundId = null, Guid? beneficiaryId = null, string? format = null,
+            DateOnly? from = null, DateOnly? to = null, Guid? fundId = null, Guid? familyId = null, string? format = null,
             int? page = null, int? pageSize = null) =>
             await Respond(user, format, export => handler.HandleAsync(
-                    new GetSponsorshipPaidOutReportQuery(from, to, fundId, beneficiaryId, export ? null : page, pageSize), ct),
+                    new GetSponsorshipPaidOutReportQuery(from, to, fundId, familyId, export ? null : page, pageSize), ct),
                 FinanceReportCsv.SponsorshipsPaidOut, r => $"sponsorships-paid-out-{r.Range.From:yyyyMMdd}-{r.Range.To:yyyyMMdd}.csv",
                 r => ListResults.WriteTotal(r.Rows, http)))
             .RequirePermission(FinancePermissions.Reports.View);
@@ -350,10 +350,10 @@ internal static class FinanceReportCsv
         var sb = new StringBuilder();
         void Row(params object?[] cells) => sb.AppendLine(CsvFormat.Row(cells));
         Row("من", r.Range.From, "إلى", r.Range.To);
-        Row("التاريخ", "الرقم", "عكس", "المستفيد", "المبلغ", "التصنيف", "الحساب");
+        Row("التاريخ", "الرقم", "عكس", "الأسرة", "المبلغ", "التصنيف", "الحساب");
         foreach (SponsorshipPaidOutRow x in r.Rows)
         {
-            Row(x.Date, x.Number, x.IsReversal, x.BeneficiaryNameAr, x.Amount, x.CategoryNameAr, x.AccountNameAr);
+            Row(x.Date, x.Number, x.IsReversal, x.FamilyNameAr, x.Amount, x.CategoryNameAr, x.AccountNameAr);
         }
 
         Row("حسب الشهر");
@@ -365,7 +365,7 @@ internal static class FinanceReportCsv
         Row("حسب المستفيد");
         foreach (PaidOutBeneficiaryTotal x in r.ByBeneficiary)
         {
-            Row(x.BeneficiaryNameAr, x.Amount);
+            Row(x.FamilyNameAr, x.Amount);
         }
 
         Row("الإجمالي", r.Total);
@@ -376,10 +376,10 @@ internal static class FinanceReportCsv
     {
         var sb = new StringBuilder();
         void Row(params object?[] cells) => sb.AppendLine(CsvFormat.Row(cells));
-        Row("الكفالة", "الكافل", "المستفيد", "القسط", "تاريخ الاستحقاق", "أيام السماح", "أيام التأخير", "الفئة", "المتبقي", "هاتف الكافل");
+        Row("الكفالة", "الكافل", "الأسرة", "القسط", "تاريخ الاستحقاق", "أيام السماح", "أيام التأخير", "الفئة", "المتبقي", "هاتف الكافل");
         foreach (OverdueInstallmentRow x in r.Rows)
         {
-            Row(x.SponsorshipNumber, x.SponsorNameAr, x.BeneficiaryNameAr, x.SeqNo, x.DueDate, x.GraceDays, x.DaysOverdue, x.Bucket, x.Outstanding, x.SponsorPhone);
+            Row(x.SponsorshipNumber, x.SponsorNameAr, x.FamilyNameAr, x.SeqNo, x.DueDate, x.GraceDays, x.DaysOverdue, x.Bucket, x.Outstanding, x.SponsorPhone);
         }
 
         foreach (AgingBucket b in r.Buckets)

@@ -36,15 +36,15 @@ internal sealed class SponsorshipEvent
     public Guid SourceEventId { get; private set; }
 
     public SponsorshipEventKind Kind { get; private set; }
-    public Guid FromBeneficiaryId { get; private set; }
-    public Guid ToBeneficiaryId { get; private set; }
-    public Guid? MemberId { get; private set; }
+    public Guid FromFamilyId { get; private set; }
+    public Guid ToFamilyId { get; private set; }
+    public Guid? BeneficiaryId { get; private set; }
     public SponsorshipEventOutcome Outcome { get; private set; }
     public string? Note { get; private set; }
     public DateTime AtUtc { get; private set; }
 
     public static SponsorshipEvent Record(
-        Guid sponsorshipId, Guid sourceEventId, SponsorshipEventKind kind, Guid fromBeneficiaryId, Guid toBeneficiaryId, Guid? memberId,
+        Guid sponsorshipId, Guid sourceEventId, SponsorshipEventKind kind, Guid fromFamilyId, Guid toFamilyId, Guid? memberId,
         SponsorshipEventOutcome outcome, string? note, DateTime atUtc) =>
         new()
         {
@@ -52,9 +52,9 @@ internal sealed class SponsorshipEvent
             SponsorshipId = sponsorshipId,
             SourceEventId = sourceEventId,
             Kind = kind,
-            FromBeneficiaryId = fromBeneficiaryId,
-            ToBeneficiaryId = toBeneficiaryId,
-            MemberId = memberId,
+            FromFamilyId = fromFamilyId,
+            ToFamilyId = toFamilyId,
+            BeneficiaryId = memberId,
             Outcome = outcome,
             Note = note is { Length: > NoteMax } ? note[..NoteMax] : note,
             AtUtc = atUtc,

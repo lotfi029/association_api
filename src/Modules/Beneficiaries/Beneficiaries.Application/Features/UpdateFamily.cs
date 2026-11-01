@@ -1,0 +1,72 @@
+using Beneficiaries.Contracts;
+using Beneficiaries.Domain;
+using Beneficiaries.Domain.Errors;
+using Beneficiaries.Infrastructure;
+using BuildingBlocks;
+using BuildingBlocks.Messaging;
+using FluentValidation;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Beneficiaries.Application.Features;
+
+internal sealed class UpdateFamilyValidator : AbstractValidator<UpdateFamilyCommand>
+{
+    public UpdateFamilyValidator()
+    {
+        RuleFor(c => c.Id).NotEmpty();
+        RuleFor(c => c.NameAr).NotEmpty().WithMessage("اسم الأسرة مطلوب.").MaximumLength(150);
+        RuleFor(c => c.Phone).MaximumLength(30);
+        FamilyClassification.CaseTypeRules(this, c => c.CaseTypeIds);
+        RuleFor(c => c.Address).MaximumLength(300);
+        RuleFor(c => c.Notes).MaximumLength(500);
+        FamilyIncome.Rules(this, c => c.MonthlyIncome, c => c.IncomeSources);
+    }
+}
+
+internal sealed class UpdateFamilyHandler(BeneficiariesDbContext db) : ICommandHandler<UpdateFamilyCommand>
+{
+    public async Task<Result> HandleAsync(UpdateFamilyCommand command, CancellationToken ct = default)
+    {
+        Family? beneficiary = await db.Families.FirstOrDefaultAsync(b => b.Id == command.Id, ct);
+        if (beneficiary is null)
+        {
+            return Result.Failure(FamilyErrors.NotFound);
+        }
+
+        // FC A1 (F3): the alias PUT's family socialStatusId belongs to the head now (S1) - applied there.
+        Beneficiary? head = null;
+        if (command.LegacyHeadSocialStatusId is Guid legacySocial)
+        {
+            if (!await db.SocialStatuses.AnyAsync(s => s.Id == legacySocial, ct))
+            {
+                return Result.Failure(FamilyErrors.SocialStatusNotFound);
+            }
+
+            head = await db.Beneficiaries.FirstOrDefaultAsync(m => m.FamilyId == beneficiary.Id && m.IsHead && m.Status == BeneficiaryStatus.Active, ct);
+        }
+
+        Result classification = await FamilyClassification.CheckAsync(
+            db, command.CaseTypeIds, command.PriorityId, beneficiary.Id, beneficiary.PriorityId, ct);
+        if (classification.IsFailure)
+        {
+            return classification;
+        }
+
+        Result income = await FamilyIncome.CheckAsync(db, command.IncomeStatusId, beneficiary.IncomeStatusId, ct);
+        if (income.IsFailure)
+        {
+            return income;
+        }
+
+        // FAM-A2 (plan §4.1): the family-level fields only; the members (identity included) have their own endpoints.
+        beneficiary.Update(
+            command.NameAr, command.Phone, command.PriorityId, command.DeclaredHouseholdSize, command.Address,
+            command.Notes, command.IncomeStatusId, command.MonthlyIncome, command.IncomeSources);
+        head?.SetSocialStatus(command.LegacyHeadSocialStatusId);
+        await FamilyClassification.SetCaseTypesAsync(db, beneficiary.Id, command.CaseTypeIds, ct);
+
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}
