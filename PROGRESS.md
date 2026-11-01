@@ -16926,3 +16926,117 @@ tables and columns).
   - meal lines `familyId`;
   - `/api/kitchen/reports/meal-distributions?familyId=`;
   - `/api/kitchen/lookups/beneficiaries` items + `isSuspended`.
+
+## A2 — FamilyCaseDataV1: lookups, address, money, housing, research, stored totals (cloud, claude/zen-tesla-fhzde4)
+
+Families run, phase A2 (schema v5 §1-§5; review F8, F9, F11). Additive only: every existing column is kept.
+
+### Migration `FamilyCaseDataV1` (Beneficiaries)
+- **14 new tables:** `Governorates` (with the 2-digit national-id `Code`), `Centers`, `Villages`, `IncomeTypes`,
+  `ExpenseTypes`, `DocumentTypes`, `FamilyIncomes`, `FamilyExpenses`, `FamilyHousing`, `FamilyResearch` (PK = the family
+  id, column `FamilyId`), and the needs tables `NeedCategories`, `Needs`, `NeedLines`, `NeedDocuments` (their logic is A3),
+  plus `ben.need_number_seq`.
+- **15 family columns:** `GovernorateId`/`CenterId`/`VillageId` (`CK_Families_AddressChain`), `BenefitsFromFoodBank`,
+  `HasRationCard`, and the stored totals (`MembersCount`, `TotalIncome`, `TotalExpenses`, `NetIncome`, `IncomePerCapita`,
+  `TotalNeedsCount`, `OpenNeedsCount`, `WaitingLinesCount`, `OpenNeedsOneTimeCost`, `OpenNeedsMonthlyCost`).
+- **Constraints:** every CHECK from schema v5 (enum ranges; `CK_NeedLines_Total = round(Quantity × UnitCost, 2)`;
+  `CK_NeedCategories_RootRules`/`_Parent`). Plus:
+  - `UX_Needs_OneOpenPerRoot` (partial, `NULLS NOT DISTINCT`, PG 16);
+  - `UX_FamilyIncomes_Line` / `UX_FamilyExpenses_Line` (`NULLS NOT DISTINCT`).
+- **Seeds (F9):** fixed ids `0f1c02xx-…`, inserted by SQL with `ON CONFLICT DO NOTHING`:
+  - 27 governorates, each with its national-id code (01…35);
+  - 7 income types, 6 expense types and 8 document types (schema §2);
+  - 100 need-category nodes, with 6 roots:
+    - طبي: sensitive, for a beneficiary;
+    - زواج: from age 16, singles only (the social status is looked up by name);
+    - أجهزة / نجارة / أثاث / صيانة: for the family.
+
+    Under them: the 11 medical specialties × 6 items, and the selectable items with placeholder default costs.
+- **Backfill:** `MembersCount` = active people per family; `IncomePerCapita` = 0 where there are people. `MonthlyIncome` is
+  NOT touched: no income lines exist yet, and D4 applies from the first line.
+
+### Data-protection procedure (prompt a–d) — observed
+- **a) Dump:** `pg_dump -Fc` → `/home/user/backups/A2-20261101-180630.dump` (outside both repos).
+- **b) Snapshot:** `tools/proofs/A2-snapshot.sql` (read-only, no hard-coded numbers).
+  - It records the count + md5 of every kept column of `Families`, with `MonthlyIncome` on its own line as well.
+  - Likewise for `Beneficiaries`, `FamilyCaseTypes`, `Attachments`, `FamilyEvents` and `SocialStatuses`, plus the
+    cross-module counts.
+  - Before:
+```
+family|389|21241495b5ae1a0dc9c87054d609b56e
+family.MonthlyIncome|7|5185e8b046748246fb8403297dd2417a
+person|601|d712d27bc25022b18b4f9704653a5ee9
+casetype|399|ee7facd12865db6a67c7a7c569177158
+attachment|240|c7477dac9d31c89a416ee43d17bfc480
+events|142|457f0ec3df105c4d77ba193979fb24d7
+socialstatus|17|5dfb52aa6bcd4169688862291aa478f1
+fin.Sponsorships|248
+inv.Distributions|58
+kit.MealDistributionLines|11
+```
+  - After `dotnet ef database update`: **identical** (`diff` empty).
+- **c) EXCEPT:** `tools/proofs/A2-capture.sql` → `fc_snap_a2`, then `A2-compare.sql`, EXCEPT both ways:
+  - families −0 +0;
+  - people −0 +0;
+  - case types ±0;
+  - attachments ±0.
+- **d) Up/Down/Up on scratch:** `ams_scratch` was restored from the A2 dump; then Up (idempotent script), Down, Up again —
+  the final version, which includes `need_number_seq`.
+  - The snapshot after Up, after Down and after the second Up all equal the pre-Up snapshot.
+  - Down removes the tables, the columns and the sequence.
+  - **The seed md5s are identical after the first and the second Up** (governorates `3eaeb4d8…`, need tree
+    `99288966…`) — F9.
+- `has-pending-model-changes`: none.
+
+### API
+- **Lookups** (Settings.View / Settings.Update — the plan's lookup permission):
+  - routes: `/api/governorates`, `/api/centers?governorateId=`, `/api/villages?centerId=`, `/api/income-types`,
+    `/api/expense-types`, `/api/document-types`;
+  - list, create and update (rename, reorder, deactivate); nothing is ever deleted;
+  - names are unique per list, and per parent for centres and villages → 409 `CaseLookup.NameTaken`;
+  - pickers: `GET /api/families/lookups/case/{kind}?parentId=` (Beneficiaries.View, active rows only).
+- **Address:**
+  - `FamilyInput` and the create command gain `governorateId`, `centerId`, `villageId`, `benefitsFromFoodBank`,
+    `hasRationCard`;
+  - the governorate → centre → village chain is checked → 400 `Family.AddressChainInvalid`;
+  - choosing an inactive place → 409;
+  - **D6:** the governorate is required on the canonical `POST /api/families` → 400 `Family.GovernorateRequired`;
+  - the FAM alias create needs no governorate, and the alias PUT keeps the stored address and flags (RUN-STATE D-8).
+- **Family read:** `standardAddress` (ids, names and the detail line), the two flags, `totals` (the stored totals), and
+  `researcherOpinion` / `researcherOpinionAr`.
+- **Money:** `GET/PUT /api/families/{id}/incomes|expenses`.
+  - PUT replaces the list: the old rows are deleted (a recorded BR-007 exception), and it returns the new totals.
+  - A person must be in the family. A need line must belong to the family, and it sets the person.
+  - The same (person, type, need line) twice → 400. Using an inactive type that the family doesn't already have → 409.
+  - **Health (F4):** a line tied to a sensitive need line is `isRestricted` without `Members.Health` (its note and need
+    line are hidden), and a PUT keeps that line as stored.
+- **Housing / research:** `GET/PUT /api/families/{id}/housing|research` (enum names, with the Arabic label beside each).
+- **Totals (F8):** `FamilyTotalsService.RecomputeAsync` takes the family key `0x424C` exclusively, flushes, then recomputes
+  from the source rows.
+  - It runs after: family create; person add, status change and delete; a money PUT; move / split / merge (both families);
+    and, from A3, every need-line change.
+  - Lock order (no inversion): every writer takes the family key before any person key. Person status and delete, and
+    move and merge, now lock the family keys before the people's.
+- **Lifecycle:** people who move take their own needs and money lines with them; family-level rows stay where they are
+  (RUN-STATE D-9).
+- **Filters:** `governorateId`, `centerId`, `villageId`, `noStandardAddress`, `netIncomeMin/Max`,
+  `incomePerCapitaMin/Max`, `researcherOpinion`. Sorts: `netIncome`, `openNeedsCost`. The A3 needs filters are wired
+  through `NeedFilters`: a sensitive root or category → 403 without Health.
+- **resx:** 36 new codes (A2 + A3) in both files; `check-resx` reports 0 missing in all six modules.
+
+### Proofs
+- **fc2 7/7** (`scripts/kproof/proofs/fc2.mjs`):
+  - **2.1:** the 14 tables and 15 columns; the seeds by fixed id (27 governorates with unique codes, 7/6/8 types, 100
+    nodes, the six roots' target and sensitivity, زواج `16:1`); the MembersCount backfill.
+  - **2.2:** lookups — the chain, duplicate names, deactivation, the picker, 403.
+  - **2.3:** address names; chain 400; D6 400; the alias create and the alias PUT keep the address.
+  - **2.4: the sample family — income 3000, expenses 3500, net −500, per person −100 (5 people).** D4: MonthlyIncome =
+    TotalIncome. The 400 / 400 / 409 refusals.
+  - **2.5:** housing and research labels (شقة, أملاك دولة, جيد, تحتاج استكمال), and the 400s.
+  - **2.6: F8 — 10 parallel income PUTs + 5 parallel person adds → all 200/201, and the stored totals equal a fresh
+    SUM/COUNT.**
+  - **2.7:** filters and sort.
+- `scripts/fc/seed-sample-family.mjs` (F11) now also sets the address, money, housing and research (`money` part,
+  idempotent).
+- **Regression:** fc1 9/9, fam 36/36, bs 45/46 (A6.1 pre-existing), fin5 12/12, rv3 9/9, csv1 8/8 → **119/120**.
+- **Gates:** build `-warnaserror` (0 warnings), format-check, check-resx, check-ledgers.

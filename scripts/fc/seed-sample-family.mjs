@@ -42,7 +42,7 @@ export async function ensurePeople(admin) {
   const r = await api('POST', '/api/families', admin, {
     family: { nameAr: SAMPLE_NAME, phone: '01000000000', declaredHouseholdSize: 5, address: 'KPROOF عنوان العينة', notes: null,
       caseTypeIds: [sql1(`select "Id" from ben."CaseTypes" where "NameAr"='كفالات أسر'`)], priorityId: null, incomeStatusId: null,
-      monthlyIncome: null, incomeSources: null },
+      monthlyIncome: null, incomeSources: null, governorateId: sql1(`select "Id" from ben."Governorates" where "Code"='01'`) || null },
     head: person('KPROOF-FC الأب', 'Head', 'Male', 50, married, { nickname: 'أبو محمد', occupation: 'عامل' }),
     beneficiaries: [
       person('KPROOF-FC الأم', 'Wife', 'Female', 45, married),
@@ -56,9 +56,42 @@ export async function ensurePeople(admin) {
   return id;
 }
 
+const typeId = (table, name) => sql1(`select "Id" from ben."${table}" where "NameAr"='${name}'`);
+
+/** A2: the standard address, money (net −500, per person −100 for 5 people: income 3000, expenses 3500), housing,
+ * research. PUTs replace, so a rerun leaves the same state. */
+export async function ensureMoney(admin, id) {
+  const f = await api('GET', `/api/families/${id}`, admin);
+  const gov = sql1(`select "Id" from ben."Governorates" where "Code"='01'`);
+  await api('PUT', `/api/families/${id}`, admin, {
+    nameAr: f.nameAr, phone: f.phone, declaredHouseholdSize: f.declaredHouseholdSize, address: f.standardAddress?.detail ?? f.address,
+    notes: f.notes, caseTypeIds: f.caseTypes.map((c) => c.id), priorityId: f.priority?.id ?? null, incomeStatusId: f.incomeStatus?.id ?? null,
+    monthlyIncome: f.monthlyIncome, incomeSources: f.incomeSources, governorateId: gov, centerId: null, villageId: null,
+    benefitsFromFoodBank: false, hasRationCard: true,
+  }, [204]);
+  const people = await api('GET', `/api/families/${id}/beneficiaries`, admin);
+  const who = (name) => people.find((p) => p.fullNameAr === name)?.id ?? null;
+  await api('PUT', `/api/families/${id}/incomes`, admin, { lines: [
+    { beneficiaryId: who('KPROOF-FC الأب'), typeId: typeId('IncomeTypes', 'عمل الأب (الزوج)'), needLineId: null, amount: 2000, note: null },
+    { beneficiaryId: who('KPROOF-FC الابن المتزوج'), typeId: typeId('IncomeTypes', 'عمل الأبناء'), needLineId: null, amount: 1000, note: null },
+  ] }, [200]);
+  const totals = await api('PUT', `/api/families/${id}/expenses`, admin, { lines: [
+    { beneficiaryId: null, typeId: typeId('ExpenseTypes', 'إيجار / كهرباء / مياه / غاز / صرف'), needLineId: null, amount: 2000, note: null },
+    { beneficiaryId: who('KPROOF-FC الأم'), typeId: typeId('ExpenseTypes', 'كشف طبي / علاج / تحاليل / أشعة'), needLineId: null, amount: 1500, note: null },
+  ] }, [200]);
+  await api('PUT', `/api/families/${id}/housing`, admin, { dwellingType: 'House', tenure: 'Rented', floorsCount: 1, roomsCount: 2,
+    bathroom: 'Shared', roof: 'Wood', walls: 'RedBrick', flooring: 'Cement', paint: 'PlasterOnly', overallCondition: 'Modest', notes: null }, [204]);
+  await api('PUT', `/api/families/${id}/research`, admin, { researcherName: 'KPROOF باحث', researchDate: null, researcherOpinion: 'Deserving',
+    aidInKind: true, aidCash: true, researcherNotes: 'KPROOF ملاحظات الباحث', reviewerName: null, reviewDate: null, reviewerNotes: null }, [204]);
+  log(`sample family money: income ${totals.totalIncome} expenses ${totals.totalExpenses} net ${totals.netIncome} per person ${totals.incomePerCapita} (members ${totals.membersCount})`);
+  return totals;
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const admin = await adminToken();
-  await ensurePeople(admin);
+  const id = await ensurePeople(admin);
+  const parts = process.argv.slice(2);
+  if ((parts.length === 0 || parts.includes('money')) && sql1(`select to_regclass('ben."FamilyIncomes"') is not null`) === 't') await ensureMoney(admin, id);
   const n = sql1(`select count(*) from ben."Beneficiaries" b join ben."Families" f on f."Id"=b."FamilyId" where f."NameAr"='${SAMPLE_NAME}'`);
   log(`sample family people: ${n}`);
 }

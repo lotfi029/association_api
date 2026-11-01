@@ -381,6 +381,7 @@ internal sealed class AddBeneficiaryHandler(BeneficiariesDbContext db, ICurrentU
 
         Beneficiary member = await BeneficiaryWriter.AddAsync(db, command.FamilyId, command.Member, identity.Value, false, health, ct);
         await db.SaveChangesAsync(ct);
+        await FamilyTotalsService.RecomputeAsync(db, command.FamilyId, ct); // FC A2 (F8): the active-members count
         return Result.Success(member.Id);
     }
 }
@@ -547,6 +548,8 @@ internal sealed class ChangeBeneficiaryStatusHandler(
             return Result.Failure(FamilyErrors.AlreadyMerged);
         }
 
+        // FC A2 (F8): the family key before the person key (the recompute below takes it; family → person everywhere).
+        await AdvisoryLock.AcquireXactAsync(db, [FamilyLinkLock.KeyFor(member.FamilyId)], ct);
         if (status != BeneficiaryStatus.Active)
         {
             Result live = await BeneficiaryWriter.CheckNoLiveUsageAsync(db, probes, member.Id, ct);
@@ -575,6 +578,7 @@ internal sealed class ChangeBeneficiaryStatusHandler(
             }),
             Guid.TryParse(currentUser.UserId, out Guid actor) ? actor : null, timeProvider.GetUtcNow().UtcDateTime));
         await db.SaveChangesAsync(ct);
+        await FamilyTotalsService.RecomputeAsync(db, member.FamilyId, ct); // FC A2 (F8): the active-members count
         return Result.Success();
     }
 }
@@ -601,6 +605,7 @@ internal sealed class DeleteBeneficiaryHandler(BeneficiariesDbContext db, IEnume
 {
     public async Task<Result> HandleAsync(DeleteBeneficiaryCommand command, CancellationToken ct = default)
     {
+        await AdvisoryLock.AcquireXactAsync(db, [FamilyLinkLock.KeyFor(command.FamilyId)], ct); // FC A2: family → person
         await AdvisoryLock.AcquireXactAsync(db, [BeneficiaryLinkLock.KeyFor(command.BeneficiaryId)], ct);
         Beneficiary? member = await db.Beneficiaries.FirstOrDefaultAsync(m => m.Id == command.BeneficiaryId && m.FamilyId == command.FamilyId, ct);
         if (member is null)
@@ -641,6 +646,7 @@ internal sealed class DeleteBeneficiaryHandler(BeneficiariesDbContext db, IEnume
         });
         db.Beneficiaries.Remove(member);
         await db.SaveChangesAsync(ct);
+        await FamilyTotalsService.RecomputeAsync(db, member.FamilyId, ct); // FC A2 (F8): the active-members count
         return Result.Success();
     }
 }

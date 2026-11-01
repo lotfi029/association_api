@@ -1,4 +1,6 @@
 using Beneficiaries.Domain;
+using Beneficiaries.Domain.CaseData;
+using Beneficiaries.Domain.Needs;
 using BuildingBlocks.Auditing;
 using BuildingBlocks.Outbox;
 using Microsoft.EntityFrameworkCore;
@@ -29,6 +31,22 @@ internal sealed class BeneficiariesDbContext(DbContextOptions<BeneficiariesDbCon
     public DbSet<WorkStatus> WorkStatuses => Set<WorkStatus>();
     public DbSet<HealthStatus> HealthStatuses => Set<HealthStatus>();
     public DbSet<IncomeStatus> IncomeStatuses => Set<IncomeStatus>();
+
+    // FC A2: the case-study data and the needs tables (A3's logic).
+    public DbSet<Governorate> Governorates => Set<Governorate>();
+    public DbSet<Center> Centers => Set<Center>();
+    public DbSet<Village> Villages => Set<Village>();
+    public DbSet<IncomeType> IncomeTypes => Set<IncomeType>();
+    public DbSet<ExpenseType> ExpenseTypes => Set<ExpenseType>();
+    public DbSet<DocumentType> DocumentTypes => Set<DocumentType>();
+    public DbSet<FamilyIncome> FamilyIncomes => Set<FamilyIncome>();
+    public DbSet<FamilyExpense> FamilyExpenses => Set<FamilyExpense>();
+    public DbSet<FamilyHousing> FamilyHousing => Set<FamilyHousing>();
+    public DbSet<FamilyResearch> FamilyResearch => Set<FamilyResearch>();
+    public DbSet<NeedCategory> NeedCategories => Set<NeedCategory>();
+    public DbSet<Need> Needs => Set<Need>();
+    public DbSet<NeedLine> NeedLines => Set<NeedLine>();
+    public DbSet<NeedDocument> NeedDocuments => Set<NeedDocument>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

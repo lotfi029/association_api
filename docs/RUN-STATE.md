@@ -15,8 +15,8 @@
 |---|---|---|---|---|---|
 | A0 | both (docs) | done | ec1fc0a | 2026-11-01 15:45 | 16:06 |
 | A1 | api | done | 6c4bf2c | 16:06 | 17:20 |
-| W1 | web | in progress | | 17:20 | |
-| A2 | api | | | | |
+| W1 | web | done | f246246 (web) | 17:20 | 18:18 |
+| A2 | api | done | (this commit) | 18:00 | 18:45 |
 | A3 | api | | | | |
 | A4 | api | | | | |
 | A5 | api | | | | |
@@ -25,11 +25,11 @@
 | W4 | web | | | | |
 | Z | both | | | | |
 
-**RELEASE-1:** API A1 SHA = `6c4bf2c` · web W1 SHA = _pending_
+**RELEASE-1:** API `809361e` (A1 `6c4bf2c` + the `beneficiaryNumber` extension key) · web W1 `f246246` — recorded in both PR bodies (API #36, web #22).
 
 ## Current step
 
-W1 step 0: read the A1 hand-off (PROGRESS ## A1), branch claude/zen-tesla-fhzde4 in association_web; API PR #36 open (draft).
+A3: needs (tree CRUD, lines, status/waiting, documents, health on every path, waiting list).
 
 ## DECISIONS
 
@@ -68,11 +68,24 @@ W1 step 0: read the A1 hand-off (PROGRESS ## A1), branch claude/zen-tesla-fhzde4
 - **D-6 (A1):** a malformed national id is now a 400 (ERD rule 3), no longer a FAM warning; proofs fam A2.4 and rv3 11 updated.
 - **D-2:** `case-study-form.docx` is missing, so the form wording comes from ERD §2 and the prototype tab.
 
+- **D-7 (W1):** the web keeps its internal TS folder and class names from the FAM era (`features/beneficiaries`,
+  `BeneficiariesApiService`, …); every route, body key and label a user or the API sees is the families naming. Renaming the
+  folders buys nothing and would double the review diff.
+- **D-8 (A2):** D6 (governorate required on create) is enforced on the canonical `POST /api/families` only; the one-release
+  FAM alias `POST /api/beneficiaries` and its PUT keep working without the address (the alias PUT keeps the stored address).
+- **D-9 (A2/A3):** when people move (move / split / merge) their own needs and money lines follow them; family-level ones stay
+  where they were recorded (a merge's inactive source keeps them as history). Aggregate counts/costs of sensitive needs are
+  part of the family totals (numbers only, never the text) — F4's list (attachments, download, history, search, CSV,
+  notifications) is applied in full.
+
 ## PRE-EXISTING (red on master too)
 
 - `bs A6.1`: `/api/kitchen/reports/production//csv` returns 404 on a fresh database with no production order (data-dependent). Master `964f60a`: 93/94.
 
 ## PRE-EXISTING (continued)
+
+- **w12 (W1):** 3 «Arabic-only» failures on one purchase-order drawer (PO_000007): its stored cancel reason is proof text
+  («RV3 legit», «discard, draft») written by the rv3 runner without a KPROOF prefix — stored data, not the families change.
 
 - `ds C1` fails only when another runner first receives vendor stock into the same fixture warehouse (rv3 before ds); `ds` alone 11/11. Ordering data, not code.
 

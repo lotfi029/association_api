@@ -1,6 +1,8 @@
 using Beneficiaries.Contracts;
 using Beneficiaries.Domain;
+using Beneficiaries.Domain.CaseData;
 using Beneficiaries.Domain.Errors;
+using Beneficiaries.Domain.Needs;
 using Beneficiaries.Infrastructure;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
@@ -26,7 +28,10 @@ internal static class FamilyReadModel
         Guid? PriorityId, string? PriorityNameAr, int? PriorityRank, string? PriorityColorToken,
         Guid? HeadId, string? HeadNumber, string? HeadName, string? HeadNationalId, Guid? HeadSocialStatusId, int MembersCount,
         Guid? IncomeStatusId, string? IncomeStatusNameAr, decimal? MonthlyIncome, string? IncomeSources,
-        Guid? MergedIntoId, string? MergedIntoNumber, bool HasOrphans, bool HasDisabledMember, int WaitingCount, int IncompleteIdentityCount);
+        Guid? MergedIntoId, string? MergedIntoNumber, bool HasOrphans, bool HasDisabledMember, int WaitingCount, int IncompleteIdentityCount,
+        Guid? GovernorateId, Guid? CenterId, Guid? VillageId, bool? BenefitsFromFoodBank, bool? HasRationCard,
+        int StoredMembers, decimal TotalIncome, decimal TotalExpenses, decimal NetIncome, decimal? IncomePerCapita,
+        int TotalNeeds, int OpenNeeds, int WaitingLines, decimal OneTimeCost, decimal MonthlyCost, ResearcherOpinion? Opinion);
 
     /// <summary>FC A1 (rule 3): an ACTIVE person whose stored identity is incomplete - no number, no date of birth, no gender,
     /// or an Egyptian national id that isn't 14 digits (rows from before A1; completed on their next edit). The century and
@@ -39,6 +44,8 @@ internal static class FamilyReadModel
 
     public const string SortByPriorityRank = "priorityRank";
     public const string SortByMembersCount = "membersCount";
+    public const string SortByNetIncome = "netIncome";
+    public const string SortByOpenNeedsCost = "openNeedsCost";
 
     /// <summary>The page rows, ordered on the raw join BEFORE the projection - ordering a <see cref="Row"/> record does not
     /// translate (the H17/N9 trap). <c>priorityRank</c>: rank ascending, no priority last; <c>membersCount</c>: most active
@@ -62,6 +69,8 @@ internal static class FamilyReadModel
             SortByMembersCount => joined
                 .OrderByDescending(x => db.Beneficiaries.Count(m => m.FamilyId == x.b.Id && m.Status == BeneficiaryStatus.Active))
                 .ThenBy(x => x.b.FamilyNumber),
+            SortByNetIncome => joined.OrderBy(x => x.b.NetIncome).ThenBy(x => x.b.FamilyNumber),
+            SortByOpenNeedsCost => joined.OrderByDescending(x => x.b.OpenNeedsOneTimeCost + x.b.OpenNeedsMonthlyCost * 12).ThenBy(x => x.b.FamilyNumber),
             _ => joined.OrderBy(x => x.b.FamilyNumber),
         };
         return joined.Select(x => new Row(
@@ -79,7 +88,11 @@ internal static class FamilyReadModel
             db.Beneficiaries.Any(m => m.FamilyId == x.b.Id && m.Status == BeneficiaryStatus.Active && m.IsOrphan),
             db.Beneficiaries.Any(m => m.FamilyId == x.b.Id && m.Status == BeneficiaryStatus.Active && m.HasDisability),
             db.Beneficiaries.Count(m => m.FamilyId == x.b.Id && m.IsWaiting),
-            db.Beneficiaries.Where(m => m.FamilyId == x.b.Id).Count(IdentityIncomplete)));
+            db.Beneficiaries.Where(m => m.FamilyId == x.b.Id).Count(IdentityIncomplete),
+            x.b.GovernorateId, x.b.CenterId, x.b.VillageId, x.b.BenefitsFromFoodBank, x.b.HasRationCard,
+            x.b.MembersCount, x.b.TotalIncome, x.b.TotalExpenses, x.b.NetIncome, x.b.IncomePerCapita,
+            x.b.TotalNeedsCount, x.b.OpenNeedsCount, x.b.WaitingLinesCount, x.b.OpenNeedsOneTimeCost, x.b.OpenNeedsMonthlyCost,
+            db.FamilyResearch.Where(r => r.Id == x.b.Id).Select(r => r.ResearcherOpinion).FirstOrDefault()));
     }
 #pragma warning restore IDE0031
 
@@ -102,6 +115,12 @@ internal static class FamilyReadModel
             : await FamilySearch.MatchedBeneficiariesAsync(db, ids, search, ct);
         Guid[] socialIds = [.. rows.Select(r => r.HeadSocialStatusId).OfType<Guid>().Distinct()];
         Dictionary<Guid, string> socialNames = await db.SocialStatuses.Where(x => socialIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.NameAr, ct);
+        Guid[] placeIds = [.. rows.SelectMany(r => new[] { r.GovernorateId, r.CenterId, r.VillageId }).OfType<Guid>().Distinct()];
+        Dictionary<Guid, string> places = placeIds.Length == 0 ? [] : (await db.Governorates.Where(x => placeIds.Contains(x.Id)).Select(x => new { x.Id, x.NameAr })
+            .Concat(db.Centers.Where(x => placeIds.Contains(x.Id)).Select(x => new { x.Id, x.NameAr }))
+            .Concat(db.Villages.Where(x => placeIds.Contains(x.Id)).Select(x => new { x.Id, x.NameAr }))
+            .ToListAsync(ct)).ToDictionary(x => x.Id, x => x.NameAr);
+        string? Place(Guid? id) => id is Guid g && places.TryGetValue(g, out string? n) ? n : null;
         return [.. rows.Select(r => new FamilySummary(
             r.Id, r.FamilyNumber, r.NameAr, r.Phone, r.DeclaredHouseholdSize, r.Address, r.Notes, r.IsActive,
             r.Status.ToString(), FamilyLabels.FamilyStatusAr(r.Status), r.StatusSince, r.StatusReason,
@@ -116,7 +135,12 @@ internal static class FamilyReadModel
             r.MonthlyIncome, r.IncomeSources,
             r.MergedIntoId is Guid mid ? new MergedIntoRef(mid, r.MergedIntoNumber!) : null,
             r.HasOrphans, r.WaitingCount, r.IncompleteIdentityCount, health ? r.HasDisabledMember : null,
-            matched.TryGetValue(r.Id, out (Guid Id, string Number, string FullNameAr) m) ? new MatchedBeneficiaryRef(m.Id, m.Number, m.FullNameAr) : null))];
+            matched.TryGetValue(r.Id, out (Guid Id, string Number, string FullNameAr) m) ? new MatchedBeneficiaryRef(m.Id, m.Number, m.FullNameAr) : null,
+            new FamilyAddressRef(r.GovernorateId, Place(r.GovernorateId), r.CenterId, Place(r.CenterId), r.VillageId, Place(r.VillageId), r.Address),
+            r.BenefitsFromFoodBank, r.HasRationCard,
+            new FamilyTotals(r.StoredMembers, r.TotalIncome, r.TotalExpenses, r.NetIncome, r.IncomePerCapita, r.TotalNeeds, r.OpenNeeds,
+                r.WaitingLines, r.OneTimeCost, r.MonthlyCost),
+            r.Opinion?.ToString(), r.Opinion is ResearcherOpinion op ? CaseDataLabels.Ar(op) : null))];
     }
 }
 
@@ -126,7 +150,7 @@ internal sealed class GetFamiliesHandler(BeneficiariesDbContext db, ICurrentUser
     public async Task<Result<IReadOnlyList<FamilySummary>>> HandleAsync(GetFamiliesQuery query, CancellationToken ct = default)
     {
         bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
-        if (query.HasDisabledMember is not null && !health)
+        if ((query.HasDisabledMember is not null || await NeedFilters.IsSensitiveAsync(db, query, ct)) && !health)
         {
             return Result.Failure<IReadOnlyList<FamilySummary>>(FamilyErrors.HealthFilterForbidden);
         }
@@ -192,6 +216,55 @@ internal sealed class GetFamiliesHandler(BeneficiariesDbContext db, ICurrentUser
             beneficiaries = beneficiaries.Where(b => db.Beneficiaries.Where(m => m.FamilyId == b.Id).Any(FamilyReadModel.IdentityIncomplete) == missing);
         }
 
+        // FC A2 (plan §4): the address, money and research filters.
+        if (query.GovernorateId is Guid governorateId)
+        {
+            beneficiaries = beneficiaries.Where(b => b.GovernorateId == governorateId);
+        }
+
+        if (query.CenterId is Guid centerId)
+        {
+            beneficiaries = beneficiaries.Where(b => b.CenterId == centerId);
+        }
+
+        if (query.VillageId is Guid villageId)
+        {
+            beneficiaries = beneficiaries.Where(b => b.VillageId == villageId);
+        }
+
+        if (query.NoStandardAddress is bool noAddress)
+        {
+            beneficiaries = beneficiaries.Where(b => b.GovernorateId == null == noAddress);
+        }
+
+        if (query.NetIncomeMin is decimal netMin)
+        {
+            beneficiaries = beneficiaries.Where(b => b.NetIncome >= netMin);
+        }
+
+        if (query.NetIncomeMax is decimal netMax)
+        {
+            beneficiaries = beneficiaries.Where(b => b.NetIncome <= netMax);
+        }
+
+        if (query.IncomePerCapitaMin is decimal pcMin)
+        {
+            beneficiaries = beneficiaries.Where(b => b.IncomePerCapita >= pcMin);
+        }
+
+        if (query.IncomePerCapitaMax is decimal pcMax)
+        {
+            beneficiaries = beneficiaries.Where(b => b.IncomePerCapita <= pcMax);
+        }
+
+        if (EnumInput.TryParseDefined(query.ResearcherOpinion, out ResearcherOpinion opinion))
+        {
+            beneficiaries = beneficiaries.Where(b => db.FamilyResearch.Any(r => r.Id == b.Id && r.ResearcherOpinion == opinion));
+        }
+
+        // FC A3 (plan §4): the needs filters. A sensitive root/category is a health filter (403 without the permission).
+        beneficiaries = NeedFilters.Apply(db, beneficiaries, query, health);
+
         IQueryable<FamilyReadModel.Row> rows = FamilyReadModel.Rows(db, beneficiaries, query.Sort);
 
         PagedList<FamilyReadModel.Row> page = await rows.ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging
@@ -220,7 +293,10 @@ internal sealed class GetFamiliesPagingValidator : AbstractValidator<GetFamilies
         this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
         RuleFor(q => q.Status).Must(s => s is null || EnumInput.TryParseDefined(s, out FamilyStatus _))
             .WithMessage("الحالة: Active أو Waiting أو Suspended أو Inactive.");
-        RuleFor(q => q.Sort).Must(s => s is null or FamilyReadModel.SortByPriorityRank or FamilyReadModel.SortByMembersCount)
-            .WithMessage("الترتيب المتاح: priorityRank أو membersCount.");
+        RuleFor(q => q.Sort).Must(s => s is null or FamilyReadModel.SortByPriorityRank or FamilyReadModel.SortByMembersCount
+                or FamilyReadModel.SortByNetIncome or FamilyReadModel.SortByOpenNeedsCost)
+            .WithMessage("الترتيب المتاح: priorityRank أو membersCount أو netIncome أو openNeedsCost.");
+        RuleFor(q => q.ResearcherOpinion).Must(s => s is null || EnumInput.TryParseDefined(s, out ResearcherOpinion _))
+            .WithMessage("رأي الباحث: Deserving أو NotDeserving أو NeedsCompletion.");
     }
 }

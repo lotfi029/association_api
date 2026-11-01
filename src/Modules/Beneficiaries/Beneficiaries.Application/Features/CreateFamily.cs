@@ -20,7 +20,7 @@ internal sealed class CreateFamilyValidator : AbstractValidator<CreateFamilyComm
         FamilyClassification.CaseTypeRules(this, c => c.CaseTypeIds);
         RuleFor(c => c.Address).MaximumLength(300);
         RuleFor(c => c.Notes).MaximumLength(500);
-        FamilyIncome.Rules(this, c => c.MonthlyIncome, c => c.IncomeSources);
+        FamilyIncomeRules.Rules(this, c => c.MonthlyIncome, c => c.IncomeSources);
         BeneficiaryInputs.Rules(this, c => c.Head, genderRequired: true);
         RuleFor(c => c.Members).Must(m => m is null || m.Count <= BeneficiaryInputs.MaxMembersPerRequest)
             .WithMessage($"عدد الأفراد في الطلب الواحد حتى {BeneficiaryInputs.MaxMembersPerRequest}.");
@@ -44,7 +44,18 @@ internal sealed class CreateFamilyHandler(BeneficiariesDbContext db, ICurrentUse
         Result check = await FamilyClassification.CheckAsync(db, command.CaseTypeIds, command.PriorityId, null, null, ct);
         if (check.IsSuccess)
         {
-            check = await FamilyIncome.CheckAsync(db, command.IncomeStatusId, null, ct);
+            check = await FamilyIncomeRules.CheckAsync(db, command.IncomeStatusId, null, ct);
+        }
+
+        // FC A2 (D6): the governorate is required on the canonical create; the address chain is checked either way.
+        if (check.IsSuccess && command.RequireGovernorate && command.GovernorateId is null)
+        {
+            check = Result.Failure(CaseDataErrors.GovernorateRequired);
+        }
+
+        if (check.IsSuccess)
+        {
+            check = await FamilyAddress.CheckAsync(db, command.GovernorateId, command.CenterId, command.VillageId, null, ct);
         }
 
         IReadOnlyList<BeneficiaryInput> others = command.Members ?? [];
@@ -99,6 +110,8 @@ internal sealed class CreateFamilyHandler(BeneficiariesDbContext db, ICurrentUse
         var family = Family.Create(
             number, command.NameAr, command.Phone, command.PriorityId, command.DeclaredHouseholdSize,
             command.Address, command.Notes, today, command.IncomeStatusId, command.MonthlyIncome, command.IncomeSources);
+        family.SetAddress(command.GovernorateId, command.CenterId, command.VillageId);
+        family.SetCaseFlags(command.BenefitsFromFoodBank, command.HasRationCard);
         db.Families.Add(family);
 
         for (int i = 0; i < people.Length; i++)
@@ -108,13 +121,14 @@ internal sealed class CreateFamilyHandler(BeneficiariesDbContext db, ICurrentUse
 
         await FamilyClassification.SetCaseTypesAsync(db, family.Id, command.CaseTypeIds, ct);
         await db.SaveChangesAsync(ct);
+        await FamilyTotalsService.RecomputeAsync(db, family.Id, ct);
         return Result.Success(family.Id);
     }
 }
 
 /// <summary>FAM-A2 (O2): the family's income - per family. The status exists (400) and a newly given one is active (409);
 /// the amount is ≥ 0 with at most 2 decimals.</summary>
-internal static class FamilyIncome
+internal static class FamilyIncomeRules
 {
     public static void Rules<T>(
         AbstractValidator<T> v, System.Linq.Expressions.Expression<Func<T, decimal?>> monthlyIncome,

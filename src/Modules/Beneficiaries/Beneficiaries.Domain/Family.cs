@@ -52,6 +52,63 @@ internal sealed class Family : Entity, IAuditable
     public DateOnly? StatusSince { get; private set; }
     public string? StatusReason { get; private set; }
 
+    // FC A2 (schema v5 §1): the standard address (D6: the governorate is required on create only - the handler's rule),
+    // the two case flags, and the stored totals (always recomputed from the source rows, F8 - FamilyTotals).
+    public Guid? GovernorateId { get; private set; }
+    public Guid? CenterId { get; private set; }
+    public Guid? VillageId { get; private set; }
+    public bool? BenefitsFromFoodBank { get; private set; }
+    public bool? HasRationCard { get; private set; }
+
+    public int MembersCount { get; private set; }
+    public decimal TotalIncome { get; private set; }
+    public decimal TotalExpenses { get; private set; }
+    public decimal NetIncome { get; private set; }
+    public decimal? IncomePerCapita { get; private set; }
+    public int TotalNeedsCount { get; private set; }
+    public int OpenNeedsCount { get; private set; }
+    public int WaitingLinesCount { get; private set; }
+    public decimal OpenNeedsOneTimeCost { get; private set; }
+    public decimal OpenNeedsMonthlyCost { get; private set; }
+
+    /// <summary>FC A2: the address chain (a centre needs its governorate, a village its centre - CK_Families_AddressChain;
+    /// the handler checks the parents match).</summary>
+    public void SetAddress(Guid? governorateId, Guid? centerId, Guid? villageId)
+    {
+        GovernorateId = governorateId;
+        CenterId = governorateId is null ? null : centerId;
+        VillageId = CenterId is null ? null : villageId;
+    }
+
+    public void SetCaseFlags(bool? benefitsFromFoodBank, bool? hasRationCard)
+    {
+        BenefitsFromFoodBank = benefitsFromFoodBank;
+        HasRationCard = hasRationCard;
+    }
+
+    /// <summary>FC A2 (F8, D4): the stored totals, from a fresh read of the source rows. <c>MonthlyIncome</c> = the total
+    /// income once any income line exists (D4); otherwise the legacy typed value is kept untouched.</summary>
+    public void ApplyTotals(
+        int membersCount, decimal totalIncome, decimal totalExpenses, bool hasIncomeLines, int totalNeeds, int openNeeds,
+        int waitingLines, decimal oneTimeCost, decimal monthlyCost)
+    {
+        MembersCount = membersCount;
+        TotalIncome = totalIncome;
+        TotalExpenses = totalExpenses;
+        NetIncome = totalIncome - totalExpenses;
+        IncomePerCapita = membersCount > 0 ? Math.Round(NetIncome / membersCount, 2, MidpointRounding.AwayFromZero) : null;
+        if (hasIncomeLines)
+        {
+            MonthlyIncome = totalIncome;
+        }
+
+        TotalNeedsCount = totalNeeds;
+        OpenNeedsCount = openNeeds;
+        WaitingLinesCount = waitingLines;
+        OpenNeedsOneTimeCost = oneTimeCost;
+        OpenNeedsMonthlyCost = monthlyCost;
+    }
+
     public static Family Create(
         string familyNumber, string nameAr, string? phone, Guid? priorityId, int? declaredHouseholdSize,
         string? address, string? notes, DateOnly registeredOn, Guid? incomeStatusId, decimal? monthlyIncome, string? incomeSources)

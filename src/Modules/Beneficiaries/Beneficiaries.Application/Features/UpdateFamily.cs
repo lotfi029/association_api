@@ -20,7 +20,7 @@ internal sealed class UpdateFamilyValidator : AbstractValidator<UpdateFamilyComm
         FamilyClassification.CaseTypeRules(this, c => c.CaseTypeIds);
         RuleFor(c => c.Address).MaximumLength(300);
         RuleFor(c => c.Notes).MaximumLength(500);
-        FamilyIncome.Rules(this, c => c.MonthlyIncome, c => c.IncomeSources);
+        FamilyIncomeRules.Rules(this, c => c.MonthlyIncome, c => c.IncomeSources);
     }
 }
 
@@ -53,10 +53,23 @@ internal sealed class UpdateFamilyHandler(BeneficiariesDbContext db) : ICommandH
             return classification;
         }
 
-        Result income = await FamilyIncome.CheckAsync(db, command.IncomeStatusId, beneficiary.IncomeStatusId, ct);
+        Result income = await FamilyIncomeRules.CheckAsync(db, command.IncomeStatusId, beneficiary.IncomeStatusId, ct);
         if (income.IsFailure)
         {
             return income;
+        }
+
+        // FC A2: the address chain and the case flags - kept as stored by the FAM alias PUT (its body has neither).
+        if (!command.KeepCaseData)
+        {
+            Result address = await FamilyAddress.CheckAsync(db, command.GovernorateId, command.CenterId, command.VillageId, beneficiary, ct);
+            if (address.IsFailure)
+            {
+                return address;
+            }
+
+            beneficiary.SetAddress(command.GovernorateId, command.CenterId, command.VillageId);
+            beneficiary.SetCaseFlags(command.BenefitsFromFoodBank, command.HasRationCard);
         }
 
         // FAM-A2 (plan §4.1): the family-level fields only; the members (identity included) have their own endpoints.

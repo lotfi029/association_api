@@ -1735,4 +1735,112 @@
   <data name="Family.StatusInvalid" xml:space="preserve">
     <value>Unknown family status (Active, Waiting, Suspended, Inactive).</value>
   </data>
+  <data name="CaseLookup.KindUnknown" xml:space="preserve">
+    <value>Unknown lookup list.</value>
+  </data>
+  <data name="CaseLookup.NotFound" xml:space="preserve">
+    <value>The list item was not found.</value>
+  </data>
+  <data name="CaseLookup.NameTaken" xml:space="preserve">
+    <value>An item with this name already exists in this list.</value>
+  </data>
+  <data name="CaseLookup.ParentRequired" xml:space="preserve">
+    <value>Choose the parent item (governorate or centre).</value>
+  </data>
+  <data name="CaseLookup.ParentNotFound" xml:space="preserve">
+    <value>The parent item was not found.</value>
+  </data>
+  <data name="Family.GovernorateRequired" xml:space="preserve">
+    <value>Choose the governorate.</value>
+  </data>
+  <data name="Family.AddressNotFound" xml:space="preserve">
+    <value>The governorate, centre or village was not found.</value>
+  </data>
+  <data name="Family.AddressChainInvalid" xml:space="preserve">
+    <value>The centre must belong to the governorate and the village to the centre.</value>
+  </data>
+  <data name="Family.AddressInactive" xml:space="preserve">
+    <value>This governorate, centre or village is inactive.</value>
+  </data>
+  <data name="FamilyMoney.KindUnknown" xml:space="preserve">
+    <value>Use incomes or expenses.</value>
+  </data>
+  <data name="FamilyMoney.TypeNotFound" xml:space="preserve">
+    <value>The income or expense type was not found.</value>
+  </data>
+  <data name="FamilyMoney.TypeInactive" xml:space="preserve">
+    <value>This income or expense type is inactive.</value>
+  </data>
+  <data name="FamilyMoney.BeneficiaryNotInFamily" xml:space="preserve">
+    <value>The person is not in this family.</value>
+  </data>
+  <data name="FamilyMoney.NeedLineNotInFamily" xml:space="preserve">
+    <value>The need line is not in this family.</value>
+  </data>
+  <data name="FamilyMoney.LineDuplicate" xml:space="preserve">
+    <value>The same type is entered twice for the same person and need line.</value>
+  </data>
+  <data name="FamilyCaseData.ValueInvalid" xml:space="preserve">
+    <value>A value is not one of the allowed choices.</value>
+  </data>
+  <data name="NeedCategory.NotFound" xml:space="preserve">
+    <value>The need category was not found.</value>
+  </data>
+  <data name="NeedCategory.TooDeep" xml:space="preserve">
+    <value>The needs tree is at most three levels deep.</value>
+  </data>
+  <data name="NeedCategory.NameTaken" xml:space="preserve">
+    <value>A category with this name already exists under the same parent.</value>
+  </data>
+  <data name="NeedCategory.RootRulesOnly" xml:space="preserve">
+    <value>Target, sensitivity, minimum age and social status are set on a root only.</value>
+  </data>
+  <data name="NeedCategory.TargetRequired" xml:space="preserve">
+    <value>Choose whom the root's needs are for.</value>
+  </data>
+  <data name="Need.NotFound" xml:space="preserve">
+    <value>The need was not found.</value>
+  </data>
+  <data name="NeedLine.NotFound" xml:space="preserve">
+    <value>The need line was not found.</value>
+  </data>
+  <data name="Need.RootRequired" xml:space="preserve">
+    <value>Choose a root category of the needs tree.</value>
+  </data>
+  <data name="Need.CategoryNotSelectable" xml:space="preserve">
+    <value>Choose a selectable item under the chosen root.</value>
+  </data>
+  <data name="Need.CategoryInactive" xml:space="preserve">
+    <value>This need category is inactive.</value>
+  </data>
+  <data name="Need.TargetFamilyOnly" xml:space="preserve">
+    <value>This need is for the whole family - do not choose a person.</value>
+  </data>
+  <data name="Need.TargetBeneficiaryOnly" xml:space="preserve">
+    <value>This need is for one person - choose the person.</value>
+  </data>
+  <data name="Need.BeneficiaryNotInFamily" xml:space="preserve">
+    <value>The person is not an active member of this family.</value>
+  </data>
+  <data name="Need.MinAge" xml:space="preserve">
+    <value>The person is younger than this need's minimum age.</value>
+  </data>
+  <data name="Need.SocialStatus" xml:space="preserve">
+    <value>The person's social status does not fit this need.</value>
+  </data>
+  <data name="NeedLine.StatusInvalid" xml:space="preserve">
+    <value>The status is not one of the allowed choices.</value>
+  </data>
+  <data name="NeedLine.InUse" xml:space="preserve">
+    <value>This line has income, expense lines or documents tied to it - cancel it instead.</value>
+  </data>
+  <data name="NeedLine.Closed" xml:space="preserve">
+    <value>A fulfilled or cancelled line cannot be edited - change its status first.</value>
+  </data>
+  <data name="NeedDocument.TypeNotFound" xml:space="preserve">
+    <value>The document type was not found.</value>
+  </data>
+  <data name="NeedDocument.NotFound" xml:space="preserve">
+    <value>The document was not found.</value>
+  </data>
 </root>

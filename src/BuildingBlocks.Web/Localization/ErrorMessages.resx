@@ -1747,4 +1747,112 @@
   <data name="Family.StatusInvalid" xml:space="preserve">
     <value>حالة الأسرة غير معروفة (نشطة، قائمة انتظار، موقوفة، غير نشطة).</value>
   </data>
+  <data name="CaseLookup.KindUnknown" xml:space="preserve">
+    <value>قائمة غير معروفة.</value>
+  </data>
+  <data name="CaseLookup.NotFound" xml:space="preserve">
+    <value>العنصر غير موجود.</value>
+  </data>
+  <data name="CaseLookup.NameTaken" xml:space="preserve">
+    <value>يوجد عنصر بهذا الاسم في القائمة نفسها.</value>
+  </data>
+  <data name="CaseLookup.ParentRequired" xml:space="preserve">
+    <value>اختر العنصر الأعلى (المحافظة أو المركز).</value>
+  </data>
+  <data name="CaseLookup.ParentNotFound" xml:space="preserve">
+    <value>العنصر الأعلى غير موجود.</value>
+  </data>
+  <data name="Family.GovernorateRequired" xml:space="preserve">
+    <value>اختر المحافظة.</value>
+  </data>
+  <data name="Family.AddressNotFound" xml:space="preserve">
+    <value>المحافظة أو المركز أو القرية غير موجودة.</value>
+  </data>
+  <data name="Family.AddressChainInvalid" xml:space="preserve">
+    <value>يجب أن يتبع المركز المحافظة المختارة، وأن تتبع القرية المركز المختار.</value>
+  </data>
+  <data name="Family.AddressInactive" xml:space="preserve">
+    <value>هذه المحافظة أو المركز أو القرية غير مفعّلة.</value>
+  </data>
+  <data name="FamilyMoney.KindUnknown" xml:space="preserve">
+    <value>استخدم الدخل أو المصروفات.</value>
+  </data>
+  <data name="FamilyMoney.TypeNotFound" xml:space="preserve">
+    <value>نوع الدخل أو المصروف غير موجود.</value>
+  </data>
+  <data name="FamilyMoney.TypeInactive" xml:space="preserve">
+    <value>نوع الدخل أو المصروف غير مفعّل.</value>
+  </data>
+  <data name="FamilyMoney.BeneficiaryNotInFamily" xml:space="preserve">
+    <value>هذا الشخص ليس من أفراد الأسرة.</value>
+  </data>
+  <data name="FamilyMoney.NeedLineNotInFamily" xml:space="preserve">
+    <value>بند الاحتياج ليس من احتياجات هذه الأسرة.</value>
+  </data>
+  <data name="FamilyMoney.LineDuplicate" xml:space="preserve">
+    <value>النوع نفسه مُدخل مرتين لنفس الشخص ونفس بند الاحتياج.</value>
+  </data>
+  <data name="FamilyCaseData.ValueInvalid" xml:space="preserve">
+    <value>إحدى القيم ليست من الاختيارات المتاحة.</value>
+  </data>
+  <data name="NeedCategory.NotFound" xml:space="preserve">
+    <value>تصنيف الاحتياج غير موجود.</value>
+  </data>
+  <data name="NeedCategory.TooDeep" xml:space="preserve">
+    <value>شجرة الاحتياجات ثلاثة مستويات على الأكثر.</value>
+  </data>
+  <data name="NeedCategory.NameTaken" xml:space="preserve">
+    <value>يوجد تصنيف بهذا الاسم تحت نفس الأصل.</value>
+  </data>
+  <data name="NeedCategory.RootRulesOnly" xml:space="preserve">
+    <value>الفئة المستهدفة والحساسية والسن الأدنى والحالة الاجتماعية تُحدد على التصنيف الرئيسي فقط.</value>
+  </data>
+  <data name="NeedCategory.TargetRequired" xml:space="preserve">
+    <value>حدد لمن تكون احتياجات هذا التصنيف الرئيسي.</value>
+  </data>
+  <data name="Need.NotFound" xml:space="preserve">
+    <value>الاحتياج غير موجود.</value>
+  </data>
+  <data name="NeedLine.NotFound" xml:space="preserve">
+    <value>بند الاحتياج غير موجود.</value>
+  </data>
+  <data name="Need.RootRequired" xml:space="preserve">
+    <value>اختر تصنيفًا رئيسيًا من شجرة الاحتياجات.</value>
+  </data>
+  <data name="Need.CategoryNotSelectable" xml:space="preserve">
+    <value>اختر بندًا قابلاً للاختيار تحت التصنيف الرئيسي المختار.</value>
+  </data>
+  <data name="Need.CategoryInactive" xml:space="preserve">
+    <value>تصنيف الاحتياج هذا غير مفعّل.</value>
+  </data>
+  <data name="Need.TargetFamilyOnly" xml:space="preserve">
+    <value>هذا الاحتياج للأسرة كلها — لا تختر شخصًا.</value>
+  </data>
+  <data name="Need.TargetBeneficiaryOnly" xml:space="preserve">
+    <value>هذا الاحتياج لشخص واحد — اختر الشخص.</value>
+  </data>
+  <data name="Need.BeneficiaryNotInFamily" xml:space="preserve">
+    <value>هذا الشخص ليس من أفراد الأسرة النشطين.</value>
+  </data>
+  <data name="Need.MinAge" xml:space="preserve">
+    <value>سن الشخص أقل من الحد الأدنى لهذا الاحتياج.</value>
+  </data>
+  <data name="Need.SocialStatus" xml:space="preserve">
+    <value>الحالة الاجتماعية للشخص لا تناسب هذا الاحتياج.</value>
+  </data>
+  <data name="NeedLine.StatusInvalid" xml:space="preserve">
+    <value>الحالة ليست من الاختيارات المتاحة.</value>
+  </data>
+  <data name="NeedLine.InUse" xml:space="preserve">
+    <value>هذا البند مرتبط بدخل أو مصروفات أو مستندات — ألغِه بدلاً من حذفه.</value>
+  </data>
+  <data name="NeedLine.Closed" xml:space="preserve">
+    <value>لا يُعدّل بند تم أو أُلغي — غيّر حالته أولاً.</value>
+  </data>
+  <data name="NeedDocument.TypeNotFound" xml:space="preserve">
+    <value>نوع المستند غير موجود.</value>
+  </data>
+  <data name="NeedDocument.NotFound" xml:space="preserve">
+    <value>المستند غير موجود.</value>
+  </data>
 </root>

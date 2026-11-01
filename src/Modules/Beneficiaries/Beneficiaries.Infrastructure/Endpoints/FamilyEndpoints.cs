@@ -30,12 +30,18 @@ internal sealed class FamilyEndpoints : IEndpoint
             bool includeInactive = false, string? searchText = null, int? page = null, int? pageSize = null,
             Guid? caseTypeId = null, Guid? priorityId = null, string? sort = null,
             Guid? incomeStatusId = null, bool? hasOrphans = null, bool? hasDisabledMember = null, Guid? educationStatusId = null,
-            Guid? mergedIntoId = null, string? status = null, bool? missingIdentity = null) =>
+            Guid? mergedIntoId = null, string? status = null, bool? missingIdentity = null,
+            Guid? governorateId = null, Guid? centerId = null, Guid? villageId = null, bool? noStandardAddress = null,
+            decimal? netIncomeMin = null, decimal? netIncomeMax = null, decimal? incomePerCapitaMin = null, decimal? incomePerCapitaMax = null,
+            string? researcherOpinion = null, Guid? needRootId = null, Guid? needCategoryId = null, bool? hasOpenNeeds = null,
+            bool? hasWaitingLines = null, bool? hasOpenMarriageNeed = null) =>
         {
             Result<IReadOnlyList<FamilySummary>> result = await handler.HandleAsync(
                 new GetFamiliesQuery(
                     includeInactive, searchText, page, pageSize, caseTypeId, priorityId, sort,
-                    incomeStatusId, hasOrphans, hasDisabledMember, educationStatusId, mergedIntoId, status, missingIdentity), ct);
+                    incomeStatusId, hasOrphans, hasDisabledMember, educationStatusId, mergedIntoId, status, missingIdentity,
+                    governorateId, centerId, villageId, noStandardAddress, netIncomeMin, netIncomeMax, incomePerCapitaMin,
+                    incomePerCapitaMax, researcherOpinion, needRootId, needCategoryId, hasOpenNeeds, hasWaitingLines, hasOpenMarriageNeed), ct);
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
 
@@ -79,7 +85,8 @@ internal sealed class FamilyEndpoints : IEndpoint
             FamilyInput f = request.Family ?? new FamilyInput(string.Empty, null, null, null, null, [], null, null, null, null);
             Result<Guid> result = await handler.HandleAsync(new CreateFamilyCommand(
                 f.NameAr, f.Phone, f.DeclaredHouseholdSize, f.Address, f.Notes, f.CaseTypeIds ?? [], f.PriorityId, f.IncomeStatusId,
-                f.MonthlyIncome, f.IncomeSources, request.Head!, request.Beneficiaries), ct);
+                f.MonthlyIncome, f.IncomeSources, request.Head!, request.Beneficiaries,
+                f.GovernorateId, f.CenterId, f.VillageId, f.BenefitsFromFoodBank, f.HasRationCard, RequireGovernorate: true), ct);
             return result.Match(id => Results.Created($"/api/families/{id}", new { id }), r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Create);
 
@@ -98,7 +105,8 @@ internal sealed class FamilyEndpoints : IEndpoint
         {
             Result result = await handler.HandleAsync(new UpdateFamilyCommand(
                 id, f.NameAr, f.Phone, f.DeclaredHouseholdSize, f.Address, f.Notes, f.CaseTypeIds ?? [], f.PriorityId,
-                f.IncomeStatusId, f.MonthlyIncome, f.IncomeSources), ct);
+                f.IncomeStatusId, f.MonthlyIncome, f.IncomeSources, null,
+                f.GovernorateId, f.CenterId, f.VillageId, f.BenefitsFromFoodBank, f.HasRationCard), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
 
@@ -108,7 +116,7 @@ internal sealed class FamilyEndpoints : IEndpoint
         {
             Result result = await handler.HandleAsync(new UpdateFamilyCommand(
                 id, r.FullNameAr, r.Phone, r.DeclaredHouseholdSize, r.Address, r.Notes, r.CaseTypeIds ?? [], r.PriorityId,
-                r.IncomeStatusId, r.MonthlyIncome, r.IncomeSources, r.SocialStatusId), ct);
+                r.IncomeStatusId, r.MonthlyIncome, r.IncomeSources, r.SocialStatusId, KeepCaseData: true), ct);
             return result.Match(Results.NoContent, p => p.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
 

@@ -361,7 +361,7 @@ internal sealed class MoveBeneficiariesHandler(
             Result check = await FamilyClassification.CheckAsync(db, nf.CaseTypeIds, nf.PriorityId, null, null, ct);
             if (check.IsSuccess)
             {
-                check = await FamilyIncome.CheckAsync(db, nf.IncomeStatusId, null, ct);
+                check = await FamilyIncomeRules.CheckAsync(db, nf.IncomeStatusId, null, ct);
             }
 
             if (check.IsFailure)
@@ -378,6 +378,8 @@ internal sealed class MoveBeneficiariesHandler(
             await db.SaveChangesAsync(ct);
         }
 
+        // FC A2 (F8): both families' keys (0x424C) BEFORE the person keys - the order every writer uses (family → person).
+        await AdvisoryLock.AcquireXactAsync(db, [FamilyLinkLock.KeyFor(source.Id), FamilyLinkLock.KeyFor(target!.Id)], ct);
         await AdvisoryLock.AcquireXactAsync(db, [.. moved.Select(m => BeneficiaryLinkLock.KeyFor(m.Id))], ct);
         var before = moved.Select(m => new { m.Id, m.BeneficiaryNumber, relation = m.Relation.ToString() }).ToList();
 
@@ -437,6 +439,7 @@ internal sealed class MoveBeneficiariesHandler(
         db.Outbox().Enqueue(new FamilyMembersMoved(
             Guid.CreateVersion7(), timeProvider.GetUtcNow(), sourceEvent.Id, [.. moved.Select(m => m.Id)], source.Id, target.Id));
         await db.SaveChangesAsync(ct);
+        await CaseDataLifecycle.FollowPeopleAsync(db, [.. moved.Select(m => m.Id)], source.Id, target.Id, ct); // FC A3
         return Result.Success(new MoveResult(target.Id, target.FamilyNumber));
     }
 }
@@ -511,6 +514,7 @@ internal sealed class MergeFamilyHandler(
             return Result.Failure(FamilyErrors.RelationsIncomplete);
         }
 
+        await AdvisoryLock.AcquireXactAsync(db, [FamilyLinkLock.KeyFor(source.Id), FamilyLinkLock.KeyFor(target.Id)], ct); // FC A2 (F8)
         await AdvisoryLock.AcquireXactAsync(db, [.. moved.Select(m => BeneficiaryLinkLock.KeyFor(m.Id))], ct);
         var before = moved.Select(m => new { m.Id, m.BeneficiaryNumber, m.FullNameAr, relation = m.Relation.ToString(), m.IsHead }).ToList();
         foreach (Beneficiary m in moved)
@@ -535,6 +539,7 @@ internal sealed class MergeFamilyHandler(
             actor, now));
         db.Outbox().Enqueue(new FamilyMerged(Guid.CreateVersion7(), timeProvider.GetUtcNow(), sourceEvent.Id, source.Id, target.Id));
         await db.SaveChangesAsync(ct);
+        await CaseDataLifecycle.FollowPeopleAsync(db, [.. moved.Select(m => m.Id)], source.Id, target.Id, ct); // FC A3
         return Result.Success();
     }
 }

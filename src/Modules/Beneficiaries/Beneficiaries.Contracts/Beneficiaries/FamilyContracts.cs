@@ -21,7 +21,9 @@ public sealed record FamilySummary(
     FamilyHeadRef? Head, int MembersCount, IncomeStatusRef? IncomeStatus, decimal? MonthlyIncome, string? IncomeSources,
     MergedIntoRef? MergedInto, bool HasOrphans, int WaitingBeneficiariesCount, int IncompleteIdentityCount,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? HasDisabledMember,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MatchedBeneficiaryRef? MatchedBeneficiary);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MatchedBeneficiaryRef? MatchedBeneficiary,
+    FamilyAddressRef StandardAddress, bool? BenefitsFromFoodBank, bool? HasRationCard, FamilyTotals Totals,
+    string? ResearcherOpinion, string? ResearcherOpinionAr);
 
 public sealed record CaseTypeRef(Guid Id, string NameAr);
 
@@ -51,7 +53,11 @@ public sealed record GetFamiliesQuery(
     bool IncludeInactive, string? SearchText, int? Page = null, int? PageSize = null,
     Guid? CaseTypeId = null, Guid? PriorityId = null, string? Sort = null,
     Guid? IncomeStatusId = null, bool? HasOrphans = null, bool? HasDisabledMember = null, Guid? EducationStatusId = null,
-    Guid? MergedIntoId = null, string? Status = null, bool? MissingIdentity = null) : IQuery<IReadOnlyList<FamilySummary>>;
+    Guid? MergedIntoId = null, string? Status = null, bool? MissingIdentity = null,
+    Guid? GovernorateId = null, Guid? CenterId = null, Guid? VillageId = null, bool? NoStandardAddress = null,
+    decimal? NetIncomeMin = null, decimal? NetIncomeMax = null, decimal? IncomePerCapitaMin = null, decimal? IncomePerCapitaMax = null,
+    string? ResearcherOpinion = null, Guid? NeedRootId = null, Guid? NeedCategoryId = null, bool? HasOpenNeeds = null,
+    bool? HasWaitingLines = null, bool? HasOpenMarriageNeed = null) : IQuery<IReadOnlyList<FamilySummary>>;
 
 public sealed record GetFamilyQuery(Guid Id) : IQuery<FamilySummary>;
 
@@ -61,7 +67,9 @@ public sealed record GetFamilyQuery(Guid Id) : IQuery<FamilySummary>;
 public sealed record CreateFamilyCommand(
     string NameAr, string? Phone, int? DeclaredHouseholdSize, string? Address, string? Notes,
     IReadOnlyList<Guid> CaseTypeIds, Guid? PriorityId, Guid? IncomeStatusId, decimal? MonthlyIncome, string? IncomeSources,
-    BeneficiaryInput Head, IReadOnlyList<BeneficiaryInput>? Members) : ICommand<Guid>;
+    BeneficiaryInput Head, IReadOnlyList<BeneficiaryInput>? Members,
+    Guid? GovernorateId = null, Guid? CenterId = null, Guid? VillageId = null, bool? BenefitsFromFoodBank = null,
+    bool? HasRationCard = null, bool RequireGovernorate = false) : ICommand<Guid>;
 
 /// <summary>FC A1 (ERD rule 1, R12): <c>POST /api/families {family, head, beneficiaries?}</c> - the family part and its head
 /// in ONE request and ONE transaction (a head error rolls the family back). The head is «رب الأسرة» whatever is sent.</summary>
@@ -70,13 +78,16 @@ public sealed record RegisterFamilyRequest(FamilyInput Family, BeneficiaryInput 
 /// <summary>FC A1: the family part of the registration and of an edit.</summary>
 public sealed record FamilyInput(
     string NameAr, string? Phone, int? DeclaredHouseholdSize, string? Address, string? Notes,
-    IReadOnlyList<Guid> CaseTypeIds, Guid? PriorityId, Guid? IncomeStatusId, decimal? MonthlyIncome, string? IncomeSources);
+    IReadOnlyList<Guid> CaseTypeIds, Guid? PriorityId, Guid? IncomeStatusId, decimal? MonthlyIncome, string? IncomeSources,
+    Guid? GovernorateId = null, Guid? CenterId = null, Guid? VillageId = null, bool? BenefitsFromFoodBank = null, bool? HasRationCard = null);
 
 /// <summary>The family-level fields only - people have their own endpoints. The social status is personal now (S1).</summary>
 public sealed record UpdateFamilyCommand(
     Guid Id, string NameAr, string? Phone, int? DeclaredHouseholdSize, string? Address, string? Notes,
     IReadOnlyList<Guid> CaseTypeIds, Guid? PriorityId, Guid? IncomeStatusId, decimal? MonthlyIncome, string? IncomeSources,
-    Guid? LegacyHeadSocialStatusId = null) : ICommand;
+    Guid? LegacyHeadSocialStatusId = null,
+    Guid? GovernorateId = null, Guid? CenterId = null, Guid? VillageId = null, bool? BenefitsFromFoodBank = null,
+    bool? HasRationCard = null, bool KeepCaseData = false) : ICommand;
 
 /// <summary>FC A1 (ERD rule 12): <c>POST /api/families/{id}/status {status, reason}</c> - Active, Waiting, Suspended or
 /// Inactive; the reason (3..300) is required for every state but Active. Inactive refuses new aid links; Suspended warns.</summary>

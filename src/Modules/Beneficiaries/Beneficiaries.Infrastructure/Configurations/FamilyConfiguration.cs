@@ -1,4 +1,5 @@
 using Beneficiaries.Domain;
+using Beneficiaries.Domain.CaseData;
 using BuildingBlocks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -17,6 +18,9 @@ internal sealed class FamilyConfiguration : IEntityTypeConfiguration<Family>
         {
             t.HasCheckConstraint("CK_Families_MonthlyIncome", "\"MonthlyIncome\" IS NULL OR \"MonthlyIncome\" >= 0");
             t.HasCheckConstraint("CK_Families_Status", "\"Status\" BETWEEN 1 AND 4");
+            t.HasCheckConstraint("CK_Families_AddressChain", "(\"CenterId\" IS NULL OR \"GovernorateId\" IS NOT NULL) AND (\"VillageId\" IS NULL OR \"CenterId\" IS NOT NULL)");
+            t.HasCheckConstraint("CK_Families_Totals", "\"TotalIncome\" >= 0 AND \"TotalExpenses\" >= 0");
+            t.HasCheckConstraint("CK_Families_HouseholdSize", "\"DeclaredHouseholdSize\" IS NULL OR \"DeclaredHouseholdSize\" BETWEEN 1 AND 50");
         });
         builder.ConfigureEntityConventions();
 
@@ -43,6 +47,20 @@ internal sealed class FamilyConfiguration : IEntityTypeConfiguration<Family>
         PropertyBuilder<bool> isActive = builder.Property(f => f.IsActive).HasComputedColumnSql("\"Status\" <> 4", stored: true);
         isActive.Metadata.SetBeforeSaveBehavior(PropertySaveBehavior.Ignore);
         isActive.Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
+
+        // FC A2: the address chain, the flags, the stored totals.
+        builder.HasOne<Governorate>().WithMany().HasForeignKey(f => f.GovernorateId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<Center>().WithMany().HasForeignKey(f => f.CenterId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<Village>().WithMany().HasForeignKey(f => f.VillageId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(f => f.GovernorateId, "IX_Families_GovernorateId");
+        builder.HasIndex(f => f.CenterId, "IX_Families_CenterId");
+        builder.HasIndex(f => f.VillageId, "IX_Families_VillageId");
+        builder.Property(f => f.TotalIncome).HasPrecision(12, 2);
+        builder.Property(f => f.TotalExpenses).HasPrecision(12, 2);
+        builder.Property(f => f.NetIncome).HasPrecision(12, 2);
+        builder.Property(f => f.IncomePerCapita).HasPrecision(12, 2);
+        builder.Property(f => f.OpenNeedsOneTimeCost).HasPrecision(12, 2);
+        builder.Property(f => f.OpenNeedsMonthlyCost).HasPrecision(12, 2);
 
         builder.Property<uint>("xmin").IsRowVersion();
     }

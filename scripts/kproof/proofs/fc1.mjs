@@ -31,7 +31,8 @@ export default async function fc1(f) {
   const married = sql1(`select "Id" from ben."SocialStatuses" where "NameAr"='متزوج/ة'`);
   const caseType = sql1(`select "Id" from ben."CaseTypes" where "IsActive" order by "CreatedAtUtc" limit 1`);
   const familyBody = (name) => ({ nameAr: name, phone: null, declaredHouseholdSize: null, address: null, notes: null, caseTypeIds: [caseType],
-    priorityId: null, incomeStatusId: null, monthlyIncome: null, incomeSources: null });
+    priorityId: null, incomeStatusId: null, monthlyIncome: null, incomeSources: null,
+    governorateId: sql1(`select "Id" from ben."Governorates" where "Code"='01'`) || null }); // FC A2 (D6): required on create
   const register = async (name, head, beneficiaries = []) => (await api('POST', '/api/families', admin, { family: familyBody(name), head, beneficiaries }, [201])).id;
 
   await s.proof('1.1', 'Rename + moves: new table names, FamilyRenameV1 in 4 histories, the social-status counts, IdType, generated IsActive', async () => {
