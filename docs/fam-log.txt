@@ -1,0 +1,7 @@
+48d1c31 (origin/claude/relaxed-gates-rnwsiy) FAM-A5: live-sponsorship guard on death/departure, merged-family rules, member delete gate, grants, lock order
+289f130 FAM-A4: record the owner's decision to keep the surviving-family resolution
+842af1e FAM-A4: family restructure, sponsorship retarget events, merge blockers
+54107c7 FAM-A3: Sponsorships.MemberId, the member link guard and member delete
+d00ddf6 FAM-A2: family members, contracts, search and the two family permissions
+0028d27 FAM-A1: families schema, members domain and the FamiliesV1 migration
+25b84cf FAM-A0: families reconnaissance and the duplicate national-ID check
