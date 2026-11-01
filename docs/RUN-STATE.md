@@ -19,9 +19,9 @@
 | A2 | api | done | 562be44 | 18:00 | 18:45 |
 | A3 | api | done | 14904d7 | 18:46 | 19:15 |
 | A4 | api | done | 570c5ca | 19:16 | 19:55 |
-| A5 | api | done | (this commit) | 19:56 | 20:15 |
-| W2 | web | | | | |
-| W3 | web | | | | |
+| A5 | api | done | 7f00945 | 19:56 | 20:15 |
+| W2 | web | done | 2dd8e80 (web) | 20:16 | 20:40 |
+| W3 | web | in progress | | 20:40 | |
 | W4 | web | | | | |
 | Z | both | | | | |
 
@@ -29,7 +29,7 @@
 
 ## Current step
 
-W2: web Settings «الأسر» (lookups + needs tree), the address block, income/expenses, housing, research, stat cards.
+W3: web needs tab (cards, lines, line drawer, documents), the waiting prompt, the waiting-list page + nav badge, the list filters and stat cards; the Health e2e (no medical docs in Attachments, history redaction label).
 
 ## DECISIONS
 
