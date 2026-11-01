@@ -20,7 +20,9 @@ internal static class BeneficiaryErrors
             Args = [memberNumber, memberName, relationAr, familyNumber, familyName, headName],
             Extensions = new Dictionary<string, object?>
             {
-                ["existingMember"] = new { memberNumber, memberName, relationAr, familyNumber, familyName, headName },
+                // FC A1: `beneficiaryNumber` is the person's number under its new name; `memberNumber` stays beside it for
+                // the FAM-era web (one release, like the route aliases).
+                ["existingMember"] = new { beneficiaryNumber = memberNumber, memberNumber, memberName, relationAr, familyNumber, familyName, headName },
             },
         };
 
