@@ -17328,3 +17328,50 @@ data fields are dotted lines.
   cards, key/value grid, people table.
 - **Gates:** build `-warnaserror`, format-check, check-resx (Beneficiaries 99 codes, 0 missing — `Export.NotAvailable`
   removed now that every format exists), check-ledgers.
+
+## Z — families run: final verification and release pack (cloud, claude/zen-tesla-fhzde4)
+
+API `66d05db` + this commit, web `aab088e` + its Z commit. The API restarted from the latest build before every web e2e.
+
+### 1. Full regression (from a clean build)
+- **API gates:** `dotnet build -warnaserror` pass; `format-check.sh` exit 0; resx 0 missing in all six modules
+  (Beneficiaries 99, Inventory 148, Hr 90, Finance 162, Kitchen 111, Suppliers 5 codes); `check-ledgers.sh` OK (7
+  insert-only + 1 UPDATE-only); `has-pending-model-changes` clean for Hr, Inventory, Suppliers, Beneficiaries, Kitchen,
+  Finance.
+- **API suites, every runner** (`node scripts/kproof/proofs/run.mjs`, 2,344 s): **521 proofs, 519 passed, 2 failed** —
+  - `bs A1.3`: counted the Beneficiaries permissions without A4's `Export` → proof updated in this commit; **bs 46/46** on the
+    re-run;
+  - `fin11 8`: date-dependent, recorded in RUN-STATE PRE-EXISTING (the run crossed midnight Cairo; on the 2nd of a month after
+    a 31-day month its k reaches the grace) — the loans proofs, not touched by this work.
+  So **520/521** with the one date-dependent loans proof; kw, ds, ks1/2, se1–3, fix1–6, fin1–15 (but 11·8), wa, csv1, rv1–6,
+  da1, ld1, kx, kxf6, bs, fam, fc1 9/9, fc2 8/8, fc3 9/9, ex1 7/7, ex2 6/6 all green.
+- **Web:** `ng lint` pass; `ng test` 531/531; production build pass; hex / date / nameen 0; e2e listed in web PROGRESS
+  `## W4` (fcw0–2, exw1, famw1–3, bsw1–5b green; w12 0 × 403 and 0 GUIDs with its 3 pre-existing stored-text failures;
+  bsw0's pre-existing DF-W1 calendar step).
+
+### 2. Acceptance dry run — plan §9 on dev, through the web (`association_web/e2e/cloud/fcz.mjs`, **24 steps, 0 failures**)
+The sample family «KPROOF-FC أسرة العينة» (`BEN_0213`, seeded through the API by `scripts/fc/seed-sample-family.mjs`).
+Screenshots: `docs/proof-shots/Z-*.png` (synthetic KPROOF data only).
+
+| §9 | Result |
+|---|---|
+| 1 | listed with its head; the five people on «أفراد الأسرة»; the kept-data snapshots identical across every migration (§3.2 of the report) |
+| 2 | one-step registration, live identity, an invalid id refused: `fcw0` 40/0 |
+| 3 | address «القاهرة — KPROOF عنوان العينة»; housing «منزل · إيجار …»; research «تستحق»; net **−500.00**, per person **−100.00**, red |
+| 4 | the medical need's second line joins it (`created=false`, NED_000002) + a «تقرير طبي» document (200); «زواج» does not offer the married son or the 12-year-old («مستبعَد 4: … — الحالة الاجتماعية «متزوج/ة» غير مستحقة …»); the fridge line → «انتظار» with «نقل الأسرة» → the family `Waiting` and on «قائمة الانتظار»; a second appliance line joins NED_000001 |
+| 5 | Storekeeper (no Health): no medical card or text, no medical document in «المرفقات», «بيانات صحية مخفية» in the history, no request for the medical need, zero 403; with a temporary Export grant (reset after) the exported PDF has no medical section, line or place — and the control: the InventoryManager's (Health) PDF has both |
+| 6 | `ملف-أسرة-BEN_0213.pdf` 77,814 B, 4 pages, an image (the logo) on 4/4 pages; `ملف-أسرة-BEN_0213.docx` 70,277 B; both export numbers (`EXP-2026-000120`, `-000121`) in `ben."FamilyExports"` with their `shared.audit_logs` Create rows. The A4/A5 visual comparison with `docs/export-samples` stands (PROGRESS `## A4`, `## A5`) |
+| 7 | Accountant and Storekeeper: zero 403 on their family screens; w12 walks every page of every role (0 × 403) |
+
+### 3. Requirements R1–R15
+In `docs/FAMILY-RUN-REPORT.md` §3.4 — every row delivered, with its commit and proof.
+
+### 4. Release pack
+- `docs/FAMILY-RELEASE-RUNBOOK.md` — two releases (RELEASE 1 = the rename, API `809361e` + web `f246246`, through
+  `family-release-1` branches; RELEASE 2 = the PR heads), the read-only pre-checks, the off-server dump, the kept-data
+  snapshots before/after, the social-status outcomes, the `Organization__*` settings, custom-role grants, the export check,
+  the CI image check, rollback.
+- `docs/FAMILY-RUN-REPORT.md` — phases, what was built, verification, decisions, open questions.
+- `CLAUDE.md` `## FC` — the rules a later session must keep (the naming map, aliases, F2/F4/F8, rule 6, lock order,
+  Needs v2, `BuildingBlocks.Documents`, export).
+- Dev cleanup: the proof copies `fc_snap` / `fc_snap_a2` (15 tables, A1/A2 capture schemas) dropped; never on production.

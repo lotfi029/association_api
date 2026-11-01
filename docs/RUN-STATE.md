@@ -21,15 +21,16 @@
 | A4 | api | done | 570c5ca | 19:16 | 19:55 |
 | A5 | api | done | 7f00945 | 19:56 | 20:15 |
 | W2 | web | done | 2dd8e80 (web) | 20:16 | 20:40 |
-| W3 | web | in progress | | 20:40 | |
-| W4 | web | | | | |
-| Z | both | | | | |
+| W3 | web | done | a5cd50c (web) + API fix 66d05db | 20:40 | 21:55 |
+| W4 | web | done | aab088e (web) | 20:55 | 21:56 |
+| Z | both | done | (the Z commits) | 21:56 | 22:50 |
 
 **RELEASE-1:** API `809361e` (A1 `6c4bf2c` + the `beneficiaryNumber` extension key) · web W1 `f246246` — recorded in both PR bodies (API #36, web #22).
 
 ## Current step
 
-W3: web needs tab (cards, lines, line drawer, documents), the waiting prompt, the waiting-list page + nav badge, the list filters and stat cards; the Health e2e (no medical docs in Attachments, history redaction label).
+**RUN COMPLETE** (2026-11-01). Both PRs stay draft: API #36, web #22. Next: the owner reads `docs/FAMILY-RUN-REPORT.md` and
+follows `docs/FAMILY-RELEASE-RUNBOOK.md`.
 
 ## DECISIONS
 
@@ -90,6 +91,16 @@ W3: web needs tab (cards, lines, line drawer, documents), the waiting prompt, th
   `BuildingBlocks.Documents`) instead of four template-specific renderers - the "same strings" requirement holds by
   construction.
 
+- **D-14 (Z, a fix):** ERD rule 6 was not applied by A2's totals (a Deceased / Left person's money lines and needs were
+  counted). Fixed in `66d05db` (`FamilyTotalsService`), proof `fc2 2.8`.
+- **D-15 (W3):** «قائمة الانتظار» is a tab of «الأسر والمستفيدون» (`/families?tab=waiting`, with the bell badge), not a
+  `/waiting-list` page — the web's IA rule: a new screen is a tab, never a new top-level route.
+- **D-16 (W4):** the export format names are written «بي دي إف» / «وورد» so the Arabic-only rule holds with no exception.
+- **D-17 (W2):** the needs-tree card shows each node's rules and children but not «مستخدمة في بنود» (a usage count): the
+  tree contract has no such field.
+- **D-18 (W3):** a line's status is changed from a «الحالة» button that opens the need drawer (with the waiting prompt),
+  not an inline select in the table — the prompt needs a reason and the two marks.
+
 ## PRE-EXISTING (red on master too)
 
 - `bs A6.1`: `/api/kitchen/reports/production//csv` returns 404 on a fresh database with no production order (data-dependent). Master `964f60a`: 93/94.
@@ -100,6 +111,11 @@ W3: web needs tab (cards, lines, line drawer, documents), the waiting prompt, th
   («RV3 legit», «discard, draft») written by the rv3 runner without a KPROOF prefix — stored data, not the families change.
 
 - `ds C1` fails only when another runner first receives vendor stock into the same fixture warehouse (rv3 before ds); `ds` alone 11/11. Ordering data, not code.
+
+- **fin11 8 (Z), date-dependent:** the proof picks k ≥ 2 days back with a day ≤ 28 and assumes k < 5 (the grace). On the
+  2nd of a month after a 31-day month (Cairo date — the run crossed midnight Cairo at 22:00 UTC) the loop reaches k = 5,
+  so the «grace 5 → Regular» literal reads Late. A test-design edge in the loans proofs, not touched by the families work.
+- **bsw0 (web):** the calendar dialog on `/finance/transactions` — pre-existing since DF-W1 (recorded at FAM-W4).
 
 ## BLOCKERS
 

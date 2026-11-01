@@ -4527,3 +4527,45 @@ the session branch only (M1). Full proofs in PROGRESS `## FAM-A0` … `## FAM-A4
   `FinanceFamilyRestructureBlockerProbe.CountAsync`, `FamilySponsorshipRetarget.ApplyAsync` (system inbox reaction);
   Inventory `InventoryFamilyRestructureBlockerProbe.CountAsync`; Kitchen `KitchenFamilyRestructureBlockerProbe.CountAsync`
   (org-wide counts, the BS-A4 probe shape).
+
+## FC (families: rename, case study, needs, export — FC A0 … A5, Z)
+
+Run on `claude/zen-tesla-fhzde4` (cloud) from `docs/FAMILY-MODULE-PLAN.md`, `docs/FAMILY-FINAL-ERD.md` v4 and
+`CASE-STUDY-DB-SCHEMA.md` v5, executed by `docs/FAMILY-MODULE-ONE-SESSION-PLAN.md` with the owner's review F1–F12. Full
+proofs in PROGRESS `## A0` … `## A5`, `## Z`; state, decisions and deviations in `docs/RUN-STATE.md`; the release in
+`docs/FAMILY-RELEASE-RUNBOOK.md` (two releases: RELEASE 1 = the rename, RELEASE 2 = the rest). Runners `fc1`, `fc2`,
+`fc3`, `ex1`, `ex2`.
+
+- **The rename (A1, `FamilyRenameV1` ×4):** the family table is `ben."Families"` (`Family`, `FamilyNumber`, `NameAr`) and
+  the person table `ben."Beneficiaries"` (`Beneficiary`, `BeneficiaryNumber`). Cross-module columns renamed in place:
+  `FamilyId` = the family, `BeneficiaryId` = the person, `PayeeFamilyId` on Finance documents. **The CLAUDE.md text above
+  that says "beneficiary" for the family (BS, FAM) is history** — read it with this mapping. Not renamed: the events
+  `FamilyMembersMoved`/`FamilyMerged` (K0 — new fields beside the old ones), the advisory tags (0x424C = family key
+  `FamilyLinkLock`, 0x464D = person key), `ben."FamilyEvents"`, the sequences, stored `StoragePath`s, permission codes.
+- **Routes (F3):** `/api/families/*` is canonical; people are `/api/families/{familyId}/beneficiaries[/{id}[/status|/waiting]]`.
+  `/api/beneficiaries/*` and `/members` are family-only aliases for ONE release — remove them in the release after RELEASE 2.
+- **Audit names (F2):** `AuditEntityNames` maps stored names on read (`Beneficiary` written before the release = the
+  family when its id is the family's, `FamilyMember` = a person). Never rewrite stored audit rows.
+- **One family-totals writer (F8):** `FamilyTotalsService.RecomputeAsync` — under the family key (0x424C, exclusive),
+  flush first, then a fresh SUM in the caller's transaction. Every handler that changes money lines, needs, need lines,
+  a person's status or membership calls it. **ERD rule 6 (Z fix):** Deceased and Left people's own lines and needs are
+  kept but never counted (`fc2 2.8`).
+- **Lock order:** the family key (0x424C) before any person key (0x464D) — status, delete, move, merge, head change.
+- **Health on every path (F4, rule 13):** a need under a sensitive root (and its lines, documents, linked money lines)
+  needs `Inventory.Beneficiaries.Members.Health` — lists drop it, by-id is 404, the attachment list and download hide its
+  documents, the history shows only «بيانات صحية مخفية» (`AuditEntityNames.HealthRedacted`), search / CSV / notifications
+  never carry its text, the export leaves out section 5. Aggregate counts and costs stay in the family totals (D-9).
+- **Needs v2 (A3):** `NeedCategories` is a tree ≤ 3 levels; the rules (target, sensitive, min age, social statuses) live on
+  the root only. A line joins the open need of (family, person, root) or opens a `NED_` one, under the family key. The
+  need status is derived from its lines. These are NOT the BS-era Needs (removed in BS-A1); `bsw0`/`bsw1` record that.
+- **`BuildingBlocks.Documents` (A4/A5):** ONE format-neutral `DocumentModel`, two renderers (`PdfDocumentRenderer` —
+  QuestPDF Community licence, `DocxDocumentRenderer` — OpenXml, Arial). Fonts (Tajawal + Inter TTF, OFL) and the Rowad logo
+  are embedded resources (logo SHA-256 in PROGRESS `## A4`). QuestPDF refuses a missing glyph — use only characters the
+  embedded subsets have (D-12: «[×]»/«[  ]», «•»). OpenXml elements must follow schema order (`tblPr`, `pPr`, `rPr` …);
+  validate with `tools/DocxValidate`. Money text carries LRM marks (`ArabicFormat`), instants an LTR isolate.
+- **Export (A4):** `GET /api/families/{id}/export?format=pdf|docx&template=dossier|form&sections=1,…,10`
+  (`Inventory.Beneficiaries.Export`, the only new permission — catalog 204) and `/api/families/export/blank-form`
+  (`View`); rate limit `family-export` (20/min/IP); `no-store`; RFC 5987 file name; `X-Export-Number` `EXP-yyyy-nnnnnn`;
+  each export is a `ben."FamilyExports"` row (`IAuditable`, D-10). The organisation block comes from `Organization__*`.
+- **Settings for the case study:** `Settings.View`/`Update` (borrowed) gate the six case lookups and the needs tree.
+- **AMS0002 (FC):** no new pragma in any module.

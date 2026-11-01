@@ -113,7 +113,8 @@ export default async function bs(f) {
     // BS-A3 added the two Attachments permissions; the four base ones are what A1 kept.
     eq(catalog.filter((p) => p.permission.startsWith('Inventory.Beneficiaries.') && !p.permission.startsWith('Inventory.Beneficiaries.Attachments.')
       && p.permission !== 'Inventory.Beneficiaries.Delete' && p.permission !== 'Inventory.Beneficiaries.Restructure'
-      && !p.permission.startsWith('Inventory.Beneficiaries.Members.')).length, 4, 'Beneficiaries permissions'); // FAM-A2 added Restructure + Members.Health
+      && p.permission !== 'Inventory.Beneficiaries.Export'
+      && !p.permission.startsWith('Inventory.Beneficiaries.Members.')).length, 4, 'Beneficiaries permissions'); // FAM-A2 added Restructure + Members.Health; FC A4 Export
     for (const p of REMOVED_PERMISSIONS) ok(!names.has(p), `${p} not in the catalog`);
     const list = REMOVED_PERMISSIONS.map((p) => `'${p}'`).join(',');
     const counts = sql1(`select (select count(*) from hr."AspNetRoleClaims" where "ClaimValue" in (${list})) || ' ' ||
