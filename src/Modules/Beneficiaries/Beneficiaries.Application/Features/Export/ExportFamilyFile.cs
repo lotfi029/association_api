@@ -13,10 +13,11 @@ using SharedKernel;
 
 namespace Beneficiaries.Application.Features.Export;
 
-/// <summary>FC A4 (plan §6): one family export. The route already checked <c>Inventory.Beneficiaries.Export</c> (or View for
-/// the blank form); health comes from <c>Members.Health</c>. It numbers the export (<c>EXP-YYYY-NNNNNN</c> from
-/// <c>ben.export_number_seq</c>), renders, and writes a <see cref="FamilyExport"/> row - the audit row (D-10). Nothing is
-/// stored but that row.</summary>
+/// <summary>FC A4/A5 (plan §6): one family export - the dossier or the case-study form (filled, or blank with no family),
+/// as PDF or DOCX, both drawn from the same <see cref="DocumentModel"/>. The route already checked
+/// <c>Inventory.Beneficiaries.Export</c> (or View for the blank form); health comes from <c>Members.Health</c>. It numbers the
+/// export (<c>EXP-YYYY-NNNNNN</c> from <c>ben.export_number_seq</c>), renders, and writes a <see cref="FamilyExport"/> row -
+/// the audit row (D-10). Nothing is stored but that row.</summary>
 internal sealed class ExportFamilyFileHandler(
     BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, IEmployeeDirectory employees,
     IEnumerable<IFamilyUsageProbe> probes, IConfiguration configuration) : ICommandHandler<ExportFamilyFileCommand, ExportedFile>
@@ -35,29 +36,36 @@ internal sealed class ExportFamilyFileHandler(
             return Result.Failure<ExportedFile>(ExportErrors.InvalidSections);
         }
 
-        if (format != "pdf" || template != "dossier")
-        {
-            return Result.Failure<ExportedFile>(ExportErrors.NotAvailable); // A5 adds docx and the form
-        }
-
         bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
         DateOnly today = OrganizationCalendar.Today(timeProvider);
-        FamilyDossier? dossier = await FamilyDossierReader.ReadAsync(db, employees, probes, command.FamilyId!.Value, health, today, ct);
-        if (dossier is null)
+        FamilyDossier? dossier = null;
+        if (command.FamilyId is Guid familyId)
         {
-            return Result.Failure<ExportedFile>(FamilyErrors.NotFound);
+            dossier = await FamilyDossierReader.ReadAsync(db, employees, probes, familyId, health, today, ct);
+            if (dossier is null)
+            {
+                return Result.Failure<ExportedFile>(FamilyErrors.NotFound);
+            }
         }
 
         Guid? actor = Guid.TryParse(currentUser.UserId, out Guid a) ? a : null;
         string issuedBy = actor is Guid id ? (await employees.GetAsync([id], ct)).FirstOrDefault()?.FullNameAr ?? ArabicFormat.Dash : ArabicFormat.Dash;
         string number = await NextNumberAsync(today, ct);
         var stamp = new ExportStamp(number, issuedBy, now);
-        byte[] content = FamilyDossierPdf.Render(dossier, OrganizationBranding.From(configuration), stamp, sections);
+        var branding = OrganizationBranding.From(configuration);
+        DocumentModel model = template == "dossier"
+            ? FamilyDossierModel.Build(dossier!, branding, stamp, sections)
+            : CaseStudyFormModel.Build(await CaseStudyFormReader.ReadAsync(db, dossier, health, ct), stamp);
+        byte[] content = format == "pdf" ? PdfDocumentRenderer.Render(model, branding) : DocxDocumentRenderer.Render(model, branding);
 
-        db.FamilyExports.Add(FamilyExport.Record(number, command.FamilyId, template, format, ExportSections.Format(sections), health, actor, now));
+        db.FamilyExports.Add(FamilyExport.Record(
+            number, command.FamilyId, template, format, template == "dossier" ? ExportSections.Format(sections) : "form", health, actor, now));
         await db.SaveChangesAsync(ct);
-        return new ExportedFile(content, "application/pdf", $"ملف-أسرة-{dossier.Family.FamilyNumber}.pdf", number);
+        string name = template == "dossier" ? "ملف-أسرة" : dossier is null ? "استمارة-بحث-حالة-فارغة" : "استمارة-بحث-حالة";
+        string file = dossier is null ? $"{name}.{format}" : $"{name}-{dossier.Family.FamilyNumber}.{format}";
+        return new ExportedFile(
+            content, format == "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document", file, number);
     }
 
     private async Task<string> NextNumberAsync(DateOnly today, CancellationToken ct)

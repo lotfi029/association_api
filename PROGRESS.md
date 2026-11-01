@@ -17235,3 +17235,96 @@ Families run, phase A4 (plan §6; prompt A4). The only new permission of the who
   - The sample's aid summary uses fixed tiles; ours is the probes' table («الوحدة / النوع / العدد / منها ملغاة»).
 - **Regression:** fc1 9/9, fc2 7/7, fc3 9/9, fam 36/36 (A2.1 reads the pinned role counts now).
 - **Gates:** build `-warnaserror`, format-check, check-resx (Beneficiaries 100 codes, 0 missing).
+
+## A5 — DOCX, the case-study form (filled and blank), sections, the production image (cloud, claude/zen-tesla-fhzde4)
+
+Families run, phase A5 (plan §6; prompt A5; review F12).
+
+### One document model, two renderers
+`BuildingBlocks.Documents` gains a format-neutral `DocumentModel`:
+- sections, title + badges, key/values, tables, cards, text, boxes, side-by-side columns;
+- `PdfDocumentRenderer` (QuestPDF, the A4 blocks) and `DocxDocumentRenderer` (OpenXML).
+
+The dossier (`FamilyDossierModel`, the A4 renderer turned into a model builder) and the case-study form
+(`CaseStudyFormModel`) each build the model ONCE. So the PDF and the DOCX carry the same strings in the same order by
+construction — the prompt's "DOCX has the same strings as the PDF" is a property of the code, and ex2 1 checks it.
+- **DOCX (D3):**
+  - one right-to-left section (`w:bidi`), A4, margins 14 / 12 / 18 mm;
+  - the header: the Rowad mark (an embedded PNG part, 18 mm), the name, the contact line, the title and the reference;
+  - the footer: «سري — … · BEN · EXP · صفحة PAGE من NUMPAGES» (fields);
+  - tables with `w:bidiVisual`, `w:tblHeader` on the header row, `w:cantSplit` on every row, fixed widths;
+  - Arial throughout.
+- **`BidiRuns`:** an Arabic run is `w:rtl`, a Latin/digit run is not; neutral characters join the run before them; line
+  breaks become `w:br`. Every property list is written in the schema's order (tblPr, tblBorders, tblCellMar, pPr, rPr) —
+  the first validator run caught 36 order errors, all fixed at the source.
+- **QuestPDF refuses text with a glyph missing from the embedded fonts** (2026.9 behaviour). The form's «■» and «☑/☐»
+  are not in the OFL subsets, so the form uses «•» and «[×]» / «[  ]» (RUN-STATE D-12).
+
+### The case-study form (`template=form`)
+`case-study-form.docx` was not provided (RUN-STATE D-2), so the form follows the prototype's «طباعة الاستمارة» tab. Its
+7 sections in the paper order and wording, with the logo header:
+1. initial data (case name, nickname, phone, governorate, centre, village / address);
+2. members (active), name / relation / social status / education / occupation / national id;
+3. the income and expense budget by EVERY active type (members summed), the totals, then food bank / ration card / members
+   / net income;
+4. the medical table from the طبي lines (name, disease, since, specialty, «تقرير طبي؟»), only with Health — otherwise
+   «(الجدول الطبي يتطلب صلاحية البيانات الصحية)»; the marriage table from the زواج need (age, social status, date, aid);
+5. housing: every enum as a «[×]/[  ]» row;
+6. needs: a box per item of أجهزة / نجارة / أثاث / صيانة, ticked from the family's OPEN lines; «تصنيف الخدمة» from the case
+   types;
+7. the researcher's opinion and the aid type, both sides' notes, and the signature and date lines.
+
+**Blank mode** (no family): the lists are printed whole with nothing ticked; the member and medical rows are empty; the
+data fields are dotted lines.
+
+### Endpoints (web hand-off)
+| Route | Gate | Answers |
+|---|---|---|
+| `GET /api/families/{id}/export?format=pdf\|docx&template=dossier\|form&sections=1,2,…` | `Inventory.Beneficiaries.Export` | the file; `sections` applies to the dossier (1–10, default all); 400 `Export.InvalidFormat`, `Export.InvalidSections`; 404 family |
+| `GET /api/families/export/blank-form?format=pdf\|docx` | `Inventory.Beneficiaries.View` | the blank form |
+
+- **Headers:** `Content-Disposition: attachment; filename=…; filename*=UTF-8''<Arabic name>`, `Cache-Control: no-store`,
+  `X-Export-Number: EXP-YYYY-NNNNNN`. Content-Disposition and X-Export-Number are exposed through CORS.
+- **File names:** `ملف-أسرة-BEN_….pdf|docx`, `استمارة-بحث-حالة-BEN_….pdf|docx`, `استمارة-بحث-حالة-فارغة.pdf|docx`.
+- **Rate limit:** 20 per minute per IP (429 above it).
+- **Health:** decided server-side from `Members.Health` — the web passes nothing.
+
+### The production image (F12) — observed
+- `docker build -f src/Api/Dockerfile .` → `ams-api:fc-a5` (532 MB, exit 0). The build took the proxy CA as a BuildKit
+  secret, the way CLAUDE.md says.
+- `docker run --network host` against the dev database (`ASPNETCORE_ENVIRONMENT=Production`,
+  `Organization__Address=KPROOF عنوان المؤسسة`) → `/health/ready` 200. All six exports returned 200 FROM THE CONTAINER:
+  dossier PDF / DOCX, form PDF / DOCX, blank PDF / DOCX.
+  - The PDFs embed Tajawal (pdffonts); the DOCX files pass the OpenXML validator with 0 errors each.
+  - The configured address is printed in the header.
+  - No error-level log line.
+  - No native-asset addition was needed for QuestPDF on the Debian `aspnet:10.0` base.
+- `Organization__Name/Address/Phone/RegistrationNo` were added to `deploy/compose.prod.yml` (from optional
+  `ORGANIZATION_*` keys) and to `deploy/.env.example` (empty = not printed; the name has its default).
+
+### Proofs — `ex2` 6/6 (`scripts/kproof/proofs/ex2.mjs`), plus ex1 7/7 re-run
+- **1 — DOCX dossier:**
+  - `tools/DocxValidate` (an OpenXML SDK validator, outside the solution) reports **0 errors**;
+  - the family, every person, every `NED_`, «3,000 ج.م», «-500 ج.م», «الاحتياجات الطبية» and «سجل الأسرة» are in the DOCX
+    AND in the PDF;
+  - the header text (organisation, title, number) is there, and the header rels reference an image (the PNG part);
+  - the XML has `w:bidi` on the section, `w:bidiVisual`, `w:tblHeader` + `w:cantSplit`, Arial, and `w:rtl` runs.
+- **2:** LibreOffice renders the DOCX dossier (5 pages).
+- **3 — the filled form:**
+  - the seven sections are in order (DOCX) and present (PDF), with every active member;
+  - the boxes come from the data: «[×] منزل», «[×] إيجار», «[×] ثلاجة» (open line), «[×] كفالات أسر», «[×] تستحق»;
+  - the budget is by type, with the totals;
+  - the DOCX validates with 0 errors.
+- **4 — the blank form, as a Storekeeper (View only), PDF and DOCX:**
+  - the file name «استمارة-بحث-حالة-فارغة.docx»;
+  - «رقم الأسرة: ............», no family name, nothing ticked;
+  - the DOCX validates with 0 errors;
+  - audited with a null family.
+- **5 — the health matrix:** admin's form has «متابعة قلب» in both formats. The Storekeeper, given Export but no Health,
+  gets only the notice, in both.
+- **6:** `format=docx&sections=2,6` → only those sections; the sections are audited as `2,6`.
+- **Renders** in `docs/proof-shots/`: `A5-dossier-docx-libreoffice-p1/p2`, `A5-form-filled-pdf-p1`,
+  `A5-form-filled-docx-libreoffice-p1`, `A5-form-blank-pdf-p1`. The DOCX render matches the PDF's layout and order: header,
+  cards, key/value grid, people table.
+- **Gates:** build `-warnaserror`, format-check, check-resx (Beneficiaries 99 codes, 0 missing — `Export.NotAvailable`
+  removed now that every format exists), check-ledgers.

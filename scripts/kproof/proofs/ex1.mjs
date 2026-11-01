@@ -9,7 +9,7 @@
 //    includeHealth false in the audit row. Without Export: 403.
 // 5  A family with only its head: «لا توجد بيانات» in the empty sections.
 // 6  20 people + 50 lines: under 2 s (warm).
-// 7  sections=4,9 → only those; sections=0/11 → 400 Export.InvalidSections; docx / form → 400 Export.NotAvailable (until A5).
+// 7  sections=4,9 → only those; sections=0/11 → 400 Export.InvalidSections; format=xlsx → 400 Export.InvalidFormat.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { api, eq, familyHead, freshNationalId, log, ok, sql1, suite, userToken } from './lib.mjs';
@@ -133,7 +133,7 @@ export default async function ex1(f) {
     ok(r.ms < 2000, `${r.ms} ms < 2000`);
   });
 
-  await s.proof('7', 'sections=4,9 only those; invalid sections 400; docx/form 400 until A5', async () => {
+  await s.proof('7', 'sections=4,9 only those; invalid sections 400; an unknown format 400', async () => {
     const r = await download(admin, `/api/families/${sample}/export?sections=4,9`);
     writeFileSync(`${OUT}/dossier-4-9.pdf`, r.body);
     const t = pdfText(`${OUT}/dossier-4-9.pdf`);

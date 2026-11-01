@@ -1858,7 +1858,4 @@
   <data name="Export.InvalidSections" xml:space="preserve">
     <value>Sections are numbers from 1 to 10, separated by commas.</value>
   </data>
-  <data name="Export.NotAvailable" xml:space="preserve">
-    <value>This export format is not available yet.</value>
-  </data>
 </root>

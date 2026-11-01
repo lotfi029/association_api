@@ -18,8 +18,8 @@
 | W1 | web | done | f246246 (web) | 17:20 | 18:18 |
 | A2 | api | done | 562be44 | 18:00 | 18:45 |
 | A3 | api | done | 14904d7 | 18:46 | 19:15 |
-| A4 | api | done | (this commit) | 19:16 | 19:55 |
-| A5 | api | | | | |
+| A4 | api | done | 570c5ca | 19:16 | 19:55 |
+| A5 | api | done | (this commit) | 19:56 | 20:15 |
 | W2 | web | | | | |
 | W3 | web | | | | |
 | W4 | web | | | | |
@@ -29,7 +29,7 @@
 
 ## Current step
 
-A5: DOCX (OpenXml, Arial, BidiRuns), the case-study form (filled + blank, PDF + DOCX), the runtime proof (F12).
+W2: web Settings «الأسر» (lookups + needs tree), the address block, income/expenses, housing, research, stat cards.
 
 ## DECISIONS
 
@@ -83,6 +83,12 @@ A5: DOCX (OpenXml, Arial, BidiRuns), the case-study form (filled + blank, PDF + 
   "sequence only", but the audit trail records entity changes only (B18: `AuditLog.Record` is internal by design).
 - **D-11 (A4, P6):** fonts from `@fontsource` woff2 → TTF (fonttools), Arabic + Latin subsets merged; the Google Fonts
   repository was blocked (403) from this environment.
+
+- **D-12 (A5):** the case-study form marks a box with «[×]» / «[  ]» and a plain section with «•»: the embedded OFL font
+  subsets have no ☑/☐/■ glyph, and QuestPDF (2026.9) refuses text with a missing glyph rather than substituting.
+- **D-13 (A5):** the PDF and the DOCX are drawn from ONE format-neutral `DocumentModel` (two renderers in
+  `BuildingBlocks.Documents`) instead of four template-specific renderers - the "same strings" requirement holds by
+  construction.
 
 ## PRE-EXISTING (red on master too)
 

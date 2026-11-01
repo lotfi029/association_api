@@ -1870,7 +1870,4 @@
   <data name="Export.InvalidSections" xml:space="preserve">
     <value>الأقسام أرقام من 1 إلى 10 مفصولة بفواصل.</value>
   </data>
-  <data name="Export.NotAvailable" xml:space="preserve">
-    <value>هذه الصيغة غير متاحة بعد.</value>
-  </data>
 </root>
