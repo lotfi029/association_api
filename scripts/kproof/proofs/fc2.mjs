@@ -11,6 +11,7 @@
 //      TotalIncome (D4); a person of another family 400; a duplicate line 400; an inactive type newly used 409.
 // 2.5  Housing and research: PUT/GET with Arabic labels; an unknown value 400; floors 51 400.
 // 2.6  F8: 10 parallel income PUTs + 5 parallel member adds on one family -> no 5xx, and the stored totals equal a fresh SUM.
+// 2.8  ERD rule 6: a Left person's lines are kept but excluded from the totals; back to Active counts again.
 // 2.7  Filters and sort: governorateId, noStandardAddress, netIncomeMax, researcherOpinion, sort=netIncome.
 import { api, eq, familyHead, log, ok, request, sql, sql1, suite } from './lib.mjs';
 import { expectError } from './finlib.mjs';
@@ -132,6 +133,24 @@ export default async function fc2(f) {
       and f."NetIncome" = f."TotalIncome" - f."TotalExpenses"
       and f."IncomePerCapita" = round(f."NetIncome" / f."MembersCount", 2) from ben."Families" f where f."Id"='${id}'`), 't', 'stored totals = fresh SUM / COUNT');
     eq(sql1(`select "MembersCount" from ben."Families" where "Id"='${id}'`), '6', 'head + 5 sons');
+  });
+
+  await s.proof('2.8', 'ERD rule 6 (Z fix): a Left person\'s income line is kept but not counted; back to Active counts again', async () => {
+    const id = await register(`KPROOF-FC2 مغادر ${f.tag}`);
+    const son = (await api('POST', `/api/families/${id}/beneficiaries`, admin, familyHead(`KPROOF-FC2 ابن مغادر ${f.tag}`, { relation: 'Son' }), [201])).id;
+    const work = typeOf('IncomeTypes', 'عمل الأب (الزوج)');
+    const kids = typeOf('IncomeTypes', 'عمل الأبناء');
+    await api('PUT', `/api/families/${id}/incomes`, admin, { lines: [{ typeId: work, amount: 1000 }, { beneficiaryId: son, typeId: kids, amount: 600 }] }, [200]);
+    let t = await api('GET', `/api/families/${id}`, admin);
+    eq(`${t.totals.totalIncome}|${t.totals.membersCount}`, '1600|2', 'both lines count while the son is Active');
+    await api('POST', `/api/families/${id}/beneficiaries/${son}/status`, admin, { status: 'Left', date: null, reason: 'KPROOF غادر الأسرة', reasonKind: 'Other' }, [204]);
+    t = await api('GET', `/api/families/${id}`, admin);
+    eq(`${t.totals.totalIncome}|${t.totals.membersCount}|${t.totals.incomePerCapita}`, '1000|1|1000', 'Left: his 600 is excluded, members 1');
+    const read = await api('GET', `/api/families/${id}/incomes`, admin);
+    eq(read.lines.length, 2, 'the line is kept (history)');
+    await api('POST', `/api/families/${id}/beneficiaries/${son}/status`, admin, { status: 'Active', date: null, reason: 'KPROOF عاد', reasonKind: 'Other' }, [204]);
+    t = await api('GET', `/api/families/${id}`, admin);
+    eq(`${t.totals.totalIncome}|${t.totals.membersCount}`, '1600|2', 'back to Active: counted again');
   });
 
   await s.proof('2.7', 'Filters: governorate, no standard address, net income max, researcher opinion, sort=netIncome', async () => {

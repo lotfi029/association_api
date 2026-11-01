@@ -32,13 +32,19 @@ internal static class FamilyTotalsService
         }
 
         int members = await db.Beneficiaries.CountAsync(b => b.FamilyId == familyId && b.Status == BeneficiaryStatus.Active, ct);
-        decimal income = await db.FamilyIncomes.Where(l => l.FamilyId == familyId).SumAsync(l => (decimal?)l.Amount, ct) ?? 0m;
-        bool hasIncome = await db.FamilyIncomes.AnyAsync(l => l.FamilyId == familyId, ct);
-        decimal expenses = await db.FamilyExpenses.Where(l => l.FamilyId == familyId).SumAsync(l => (decimal?)l.Amount, ct) ?? 0m;
-        var needs = await db.Needs.Where(n => n.FamilyId == familyId)
-            .Select(n => new { n.Status, n.OneTimeCost, n.MonthlyCost }).ToListAsync(ct);
-        int waitingLines = await db.NeedLines.CountAsync(
-            l => l.Status == NeedLineStatus.Waiting && db.Needs.Any(n => n.Id == l.NeedId && n.FamilyId == familyId), ct);
+
+        // ERD rule 6 (Z fix): Deceased and Left people are excluded - their own income / expense lines and needs stay as
+        // history (the web greys them «لا تُحتسب») but never count. Family-level rows (no person) always count.
+        IQueryable<Guid> gone = db.Beneficiaries.Where(b => b.FamilyId == familyId && b.Status != BeneficiaryStatus.Active).Select(b => b.Id);
+        IQueryable<IncomeLine> incomes = db.FamilyIncomes.Where(l => l.FamilyId == familyId && (l.BeneficiaryId == null || !gone.Contains(l.BeneficiaryId.Value)));
+        IQueryable<ExpenseLine> expenseLines = db.FamilyExpenses.Where(l => l.FamilyId == familyId && (l.BeneficiaryId == null || !gone.Contains(l.BeneficiaryId.Value)));
+        IQueryable<Need> counted = db.Needs.Where(n => n.FamilyId == familyId && (n.BeneficiaryId == null || !gone.Contains(n.BeneficiaryId.Value)));
+
+        decimal income = await incomes.SumAsync(l => (decimal?)l.Amount, ct) ?? 0m;
+        bool hasIncome = await incomes.AnyAsync(ct);
+        decimal expenses = await expenseLines.SumAsync(l => (decimal?)l.Amount, ct) ?? 0m;
+        var needs = await counted.Select(n => new { n.Status, n.OneTimeCost, n.MonthlyCost }).ToListAsync(ct);
+        int waitingLines = await db.NeedLines.CountAsync(l => l.Status == NeedLineStatus.Waiting && counted.Any(n => n.Id == l.NeedId), ct);
         var open = needs.Where(n => n.Status is NeedLineStatus.Open or NeedLineStatus.Waiting or NeedLineStatus.InProgress).ToList();
         family.ApplyTotals(
             members, income, expenses, hasIncome, needs.Count(n => n.Status != NeedLineStatus.Cancelled), open.Count, waitingLines,
