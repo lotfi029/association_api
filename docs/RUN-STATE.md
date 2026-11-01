@@ -1,0 +1,83 @@
+# Families module — one-session run state
+
+> Re-read this file and `docs/FAMILY-RUN-CLOUD-PLAN.md` after any context compaction before doing anything else.
+> Never redo a phase listed as done; check its commit exists (`git log --oneline`).
+
+- **Run started:** 2026-11-01 (cloud session, Linux container)
+- **Repos / branch:** `association_api` and `association_web`, both on `claude/zen-tesla-fhzde4` (owner override of
+  `claude/family-module`)
+- **Database:** "dev" = Postgres on localhost:5544 in this container (`scripts/cloud-setup.sh`), database `ams_modular`
+- **Dumps:** `/home/user/backups/` (outside both repos, never committed)
+
+## Phases
+
+| Phase | Repo | Status | Commit | Start | End |
+|---|---|---|---|---|---|
+| A0 | both (docs) | in progress | | 2026-11-01 | |
+| A1 | api | | | | |
+| W1 | web | | | | |
+| A2 | api | | | | |
+| A3 | api | | | | |
+| A4 | api | | | | |
+| A5 | api | | | | |
+| W2 | web | | | | |
+| W3 | web | | | | |
+| W4 | web | | | | |
+| Z | both | | | | |
+
+**RELEASE-1:** API A1 SHA = _pending_ · web W1 SHA = _pending_
+
+## Current step
+
+A0 done (commit pending push); next A1 step 1 (FamilyRenameV1 + code rename).
+
+## DECISIONS
+
+- **F1** (review): the order is A0 → A1 → W1 → A2 → A3 → A4 → A5 → W2 → W3 → W4 → Z. RELEASE-1 = the API A1 SHA plus the
+  web W1 SHA.
+- **F2** (review): history reads map audit entity names through `AuditEntityNames`. Audit rows written before the release
+  with `EntityName='Beneficiary'` mean the family, and `'FamilyMember'` the person. Stored rows are never rewritten.
+- **F3** (review, P8 deviation from plan §4): `/api/families/*` is canonical. Persons are nested under
+  `/api/families/{familyId}/beneficiaries[/{id}[/status|/waiting]]`. `/api/beneficiaries/*` and `/members` remain as
+  family-only aliases for one release.
+- **F6** (review): a family's `SocialStatusId` is copied to its active `IsHead` person; failing that, to the earliest
+  active «رب الأسرة»; failing that, it stays only in the backup and is counted. A person's non-null value is never
+  overwritten. `Down` restores the family column.
+- **F7** (review): `UX_Beneficiaries_IdNumber` is a partial index on (`IdType`, `NationalId`) WHERE
+  `"NationalId" IS NOT NULL`, with a duplicate check before it is created.
+- **F9** (review): seeds use fixed GUIDs and are inserted by SQL with `ON CONFLICT DO NOTHING`. Governorates carry the
+  NID governorate code.
+- **F10** (review): pins are set per release. After A1, `expect.env` and `cloud-verify.sh` hold the release-1 values;
+  A4 sets the final ones (catalog 204, plus `FamilyCaseDataV1` and `ExportNumberSeqV1`).
+- **Lookup permission:** `Settings.View` / `Settings.Update` (`BorrowedSettingsPermissions`) is the plan's "lookup
+  permission" for Settings CRUD, including the needs tree.
+- **case-study-form.docx:** not provided by the owner (not in uploads, not in the repo). The form template follows
+  ERD §2 and the prototype's «طباعة الاستمارة» tab (see DEVIATIONS).
+- **Review file:** `docs/FAMILY-RUN-CLOUD-PLAN-REVIEW.md` is not in the repo or the uploads. F1–F12 are applied from the
+  owner's approval message, as recorded in `docs/FAMILY-RUN-CLOUD-PLAN.md`.
+- **P1:** FAM is in production (PR #34 `cf5c1fc` deployed; PROGRESS DEPLOY-FIX-1). The runbook therefore splits the
+  release in two: RELEASE 1 (rename = A1 + W1), then RELEASE 2 (everything else).
+
+## DEVIATIONS
+
+- **D-3 (P8):** the family `IsActive` becomes a stored generated column (`"Status" <> 4`), read-only, instead of being dropped. Every existing reader (other modules' link guards, filters) keeps working, and `Status` is the only thing written.
+- **D-4:** this container's `AMS_TEST_PASSWORD` has no digit (the policy refuses it). It is derived in memory (the value plus a digit) by `/home/user/runenv.sh`, outside both repos; no value is stored.
+
+- **D-1** (F3): person routes are nested under the family, not `/api/beneficiaries/{id}` as plan §4 has them.
+- **D-2:** `case-study-form.docx` is missing, so the form wording comes from ERD §2 and the prototype tab.
+
+## PRE-EXISTING (red on master too)
+
+- `bs A6.1`: `/api/kitchen/reports/production//csv` returns 404 on a fresh database with no production order (data-dependent). Master `964f60a`: 93/94.
+
+## BLOCKERS
+
+_none yet_
+
+## SKIPPED PROOFS
+
+_none yet_
+
+## OPEN QUESTIONS FOR THE OWNER
+
+- Approve `docs/ADDRESS-SEED-PROPOSAL.csv` (centres and villages), written in A0.

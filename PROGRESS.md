@@ -16559,3 +16559,143 @@ must come before this PR's merge**, or its deploy fails the same way.
 **Still open (not changed here):** production runs the FAM API (`cf5c1fc`) with the old web (`df3793e`). FAM moved the
 beneficiary national id and date of birth to the head member, and the plan was a coupled release with web #21 /
 FAM-W4.
+
+## A0 — families run: reconnaissance (cloud, claude/zen-tesla-fhzde4)
+
+The one-session families run (`docs/FAMILY-MODULE-ONE-SESSION-PLAN.md`, `docs/FAMILY-RUN-CLOUD-PLAN.md`, the owner's
+review F1–F12). Its state is in `docs/RUN-STATE.md`. A0 is reconnaissance only: docs, scripts and SQL, no product code
+and no migration.
+
+**Environment (this container).**
+- `scripts/cloud-setup.sh` installed .NET SDK 10.0.403 and dotnet-ef 10.0.11.
+- Postgres 16.15 runs as the apt fallback on :5544: Docker Hub answered `429 Too Many Requests` for `postgres:17`.
+- The first run stopped at `Run "dotnet tool restore"`: the repo's tool manifest needs it on a fresh container. After the
+  restore, all 7 migration sets applied and the API was healthy on :5280.
+- `cloud-seed-users.sh` refused the environment's `AMS_TEST_PASSWORD` (`400 Auth.PasswordRequiresDigit`: the value has no
+  digit). The run derives a compliant value in memory (the env value plus one digit) in `/home/user/runenv.sh`, outside
+  both repos. No value is written anywhere.
+- `cloud-kproof-data.sh` then passed (`scope ok` for the storekeeper, the kitchen manager and the cook).
+
+**Baseline suites on master `964f60a`** (`run.mjs fam bs fin5`): **93/94 PASS**.
+- The one failure is `bs A6.1`: `/api/kitchen/reports/production//csv?section=timeline` returned 404 because this fresh
+  database has no production order to name (`production//`).
+- This is data-dependent and **pre-existing**, not caused by this run. It is recorded under RUN-STATE "pre-existing".
+
+**R1 (P1) — FAM IS in production.**
+- PR #34 (`cf5c1fc`) was merged and deployed. The PROGRESS DEPLOY-FIX-1 section says the deploy applied migrations
+  "60 -> 63" and that "production runs the FAM API (`cf5c1fc`) with the old web (`df3793e`)".
+- `release.yml` deploys on every push to master; the repo has no tags.
+- Decision P1: the runbook splits the release. RELEASE 1 is the rename (A1 + W1); RELEASE 2 is everything else.
+
+**Rename impact:** `docs/RENAME-IMPACT.md`.
+- The Beneficiaries module has 70 files (5,585 lines). Cross-module, 68 files: Finance 34, Inventory 21, Kitchen 12, Hr 1
+  (a doc comment). Each file is listed with its tokens.
+- Deliberately NOT renamed:
+  - the integration events `FamilyMembersMoved` / `FamilyMerged` (`Finance.Contracts/Events/FamilyEvents.cs`) and
+    `StockAlertEvents.BeneficiaryId`;
+  - the lock tags: 0x424C stays the family key, 0x464D the person key;
+  - `ben."FamilyEvents"` (named in `99-grants.sql:40`);
+  - the permission codes, the sequence names, the stored `StoragePath` values and the error codes.
+
+**Conventions (file:line).**
+- **Enums:** stored as `byte` via `HasConversion<byte>()` (`FamilyMemberConfiguration.cs:40-49`), smallint in Postgres.
+- **Numbers:** read by raw ADO.NET `nextval('ben.{name}')` (`DocumentNumbering.cs:26`):
+  - `ben_number_seq` is `BEN_` and 4 digits (`CreateBeneficiary.cs:94`);
+  - `ben_fam_number_seq` is `BEN_FAM_` and 6 digits (`FamilyMember.cs:23-24`).
+- **Audit:** `AuditSaveChangesInterceptor` records `EntityName = ClrType.Name`, never a literal (`AuditLog.cs:38`). A
+  module reads its own trail with `db.Set<AuditLog>()` (the precedent is `GetTransactions.cs:159`).
+- **Current user:** `ICurrentUser` has `UserId`, `IsAuthenticated` and `HasPermission` (`BuildingBlocks/ICurrentUser.cs:7`).
+  Names come from `IEmployeeDirectory`.
+- **Attachments:** `POST /api/beneficiaries/{id}/attachments` (`BeneficiaryAttachmentEndpoints.cs:42-100`).
+  - Limits: 10 MB, 50 per family under `AttachmentLock` 0x4241, 9 extensions.
+  - `FileSignatures.Matches` checks the content (`Attachments.cs:123,144`).
+  - The file goes to a temporary path first, and the endpoint moves it into place after commit (`AttachmentUploadState`).
+    The path is `Beneficiaries/Beneficiary/<familyId>/<guid><ext>`.
+- **Rate limiter:** named policies in `BuildingBlocks.Web/RateLimitPolicies.cs`, registered at `Api/DI.cs:172`.
+- **Dockerfile:** `sdk:10.0` builds and `aspnet:10.0` runs (Debian, glibc) (`src/Api/Dockerfile:7,28`).
+- **Web e2e:** starts the API on :5280 (`cloud-setup.sh`) and `ng serve` on :4200. The test users are
+  `kproof.<role>@local`.
+
+**Dev data** (counts only; tagged KPROOF fixtures from the fam/bs suites plus `scripts/fc/seed-edge-pre-a1.mjs`).
+- **Lookups:** `SocialStatuses` and `CaseTypes` hold no real values, only `KPROOF-*` rows. So A1 seeds all 5 marital
+  values and all 7 case types (P3: insert the missing ones only). The education lookup holds FAM's 11 seeded values.
+- **National id quality:** of 91 persons, 82 have no national id; 2 are not 14 digits; 2 are 14 digits that fail the
+  century or date rule; 1 has a typed date of birth that differs from the one derived from the id.
+- **Families:** 14 have IsActive=false and 3 have no active head.
+- **Addresses:** the only free-text address is `KPROOF` (no place). So `docs/ADDRESS-SEED-PROPOSAL.csv` holds one
+  placeless row, and the real proposal comes from running `tools/proofs/address-seed-proposal.sql` on production (owner
+  question).
+
+**Edge seed (F5a)** (`scripts/fc/seed-edge-pre-a1.mjs`): a count of at least 1 for every case.
+
+| Case | Count |
+|---|---|
+| family without an active head | 3 |
+| family with IsActive=false | 14 |
+| no national id | 82 |
+| national id not 14 digits | 2 |
+| 14 digits, bad century or date | 2 |
+| typed date of birth ≠ derived | 1 |
+| case-type links | 67 |
+| attachments | 60 |
+| fin.Sponsorships | 51 |
+| fin.Sponsorships with MemberId | 9 |
+| fin.SponsorshipEvents | 6 |
+| fin.Borrowers with a beneficiary | 2 |
+| fin.FinancialTransactions payee | 2 |
+| inv.Distributions | 6 |
+| inv.StockReturns with a beneficiary | 2 |
+| kit.MealDistributionLines with a beneficiary | 2 |
+
+Two active heads in one family is **impossible by constraint** (`UX_FamilyMembers_ActiveHead`,
+`CK_FamilyMembers_HeadActive`).
+
+**Snapshot (F5b)** (`tools/proofs/A1-snapshot.sql`): read-only, no hard-coded numbers. It detects which names exist with
+psql `\if`. The pre-A1 output:
+
+```
+family|66|1c2c8f12860684258b0f0cb49394597b
+person|91|8c445e489ebe5055e90753ba6365f0c7
+casetype|67|1cd0fb6c5ebf93ce44f5294a39c7ee28
+attachment|60|dfc592bd8f1801aa7a6b647e44a06aa1
+fin.Sponsorships family/person|51|9dab6dd0f655fab8116510a1441e352e
+fin.SponsorshipEvents|6|e049691b209e508f769254d0ee1a9563
+fin.Borrowers|3|9ccac0227e8870a4a108515b4e7761a2
+fin.FinancialTransactions payee|29|6e2303eb19a5bda05122363f028e969d
+inv.Distributions|6|d9e0d7f5e29253ccbef6243212bf8bd1
+inv.StockReturns|2|8e45ecc14faacc392c72b6f905d2493e
+kit.MealDistributionLines|2|c10aad163258125e8b8e74a79e57e3f1
+```
+
+**Pre-release-1 checks (F5c)** (`tools/proofs/pre-release-1-checks.sql`, to run on production before release 1). On dev:
+
+| Check | Result |
+|---|---|
+| families by number of active heads | 1 head: 63; 0 heads: 3 |
+| no IsHead but an active «رب الأسرة» | 0 |
+| duplicate (IdType 1, NationalId) groups | 0 |
+| IsActive | true 52, false 14 |
+| persons already holding a SocialStatusId | 0 |
+
+**Packages and tools.**
+- QuestPDF and DocumentFormat.OpenXml are not referenced (P5: added in A4/A5 through central package management,
+  `Directory.Packages.props`).
+- Present: docker (the daemon runs, but Hub pulls are rate-limited), LibreOffice 24.2.7.2, pdftotext 24.02.0 (poppler
+  pdfimages and pdftoppm), psql and pg_dump 16.15, node 22, Python 3.
+
+**Permissions.**
+- The catalog has 203 entries (`lib.mjs:314`, `cloud-verify.sh`, `deploy/migrate/expect.env`).
+- `Inventory.Beneficiaries.Update` and `.Members.Health` are held by Admin and InventoryManager (role claims, dev).
+- `BeneficiariesPermissionSource.ExpectedCount` is 9 (`Access/BeneficiariesPermissionSource.cs:16`).
+
+**Risks and the decision taken for each.**
+
+| Risk | Decision |
+|---|---|
+| The audit name becomes ambiguous (`Beneficiary` meant the family before the release and the person after it) | F2: `AuditEntityNames` resolves names on read by entity id; stored rows are never rewritten |
+| The old web keeps calling `/api/beneficiaries/*` | F3: family-only aliases for one release |
+| The family `IsActive` is the base `Entity` convention, so many readers filter on it | `Status` becomes the stored state, and `IsActive` becomes a STORED GENERATED column (`"Status" <> 4`), read-only. This is the smallest change (P8), and it is recorded in RUN-STATE DEVIATIONS. |
+| The `CaseTypes` / `SocialStatuses` seeds are empty | P3: insert the missing values only |
+| Docker Hub rate-limited | P7 / F12: the runtime proof uses `dotnet publish linux-x64`; `docker build` becomes a runbook check if the pull stays blocked |
+
+**Dump:** `/home/user/backups/A0-20261101-1603.dump`, 619,348 bytes (outside both repos).
