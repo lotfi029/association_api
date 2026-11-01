@@ -221,9 +221,12 @@ internal sealed class RemoveAttachmentHandler(BeneficiariesDbContext db, ICurren
 /// <c>Members.Health</c> it is absent from the list, and the download and the remove answer 404 as if it did not exist.</summary>
 internal static class SensitiveAttachments
 {
-    public static IQueryable<Attachment> Visible(BeneficiariesDbContext db, IQueryable<Attachment> attachments, ICurrentUser currentUser)
+    public static IQueryable<Attachment> Visible(BeneficiariesDbContext db, IQueryable<Attachment> attachments, ICurrentUser currentUser) =>
+        Visible(db, attachments, currentUser.HasPermission(BeneficiariesPermissions.Members.Health));
+
+    public static IQueryable<Attachment> Visible(BeneficiariesDbContext db, IQueryable<Attachment> attachments, bool health)
     {
-        if (currentUser.HasPermission(BeneficiariesPermissions.Members.Health))
+        if (health)
         {
             return attachments;
         }

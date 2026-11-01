@@ -47,6 +47,7 @@ internal sealed class BeneficiariesDbContext(DbContextOptions<BeneficiariesDbCon
     public DbSet<Need> Needs => Set<Need>();
     public DbSet<NeedLine> NeedLines => Set<NeedLine>();
     public DbSet<NeedDocument> NeedDocuments => Set<NeedDocument>();
+    public DbSet<FamilyExport> FamilyExports => Set<FamilyExport>(); // FC A4
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

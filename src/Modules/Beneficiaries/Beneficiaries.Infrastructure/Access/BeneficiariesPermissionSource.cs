@@ -13,7 +13,7 @@ namespace Beneficiaries.Infrastructure.Access;
 /// </summary>
 internal sealed class BeneficiariesPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 9;
+    public int ExpectedCount => 10; // FC A4: + Export
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -46,6 +46,7 @@ internal sealed class BeneficiariesPermissionSource : IPermissionSource
     private static IReadOnlyList<PermissionDefinition> DeclareFamilies() =>
     [
         Def(BeneficiariesPermissions.Beneficiaries.Restructure, "Beneficiaries", "Restructure", "إعادة هيكلة الأسر (تغيير رب الأسرة، النقل، الدمج)", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
+        Def(BeneficiariesPermissions.Beneficiaries.Export, "Beneficiaries", "Export", "تصدير ملف الأسرة", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
         Def(BeneficiariesPermissions.Members.Health, "FamilyMembers", "Health", "عرض وتعديل البيانات الصحية للمستفيدين", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
     ];
 

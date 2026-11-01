@@ -7,6 +7,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\SharedKernel\SharedKernel.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\BuildingBlocks.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks.Documents\BuildingBlocks.Documents.csproj" />
     <ProjectReference Include="..\Beneficiaries.Contracts\Beneficiaries.Contracts.csproj" />
     <ProjectReference Include="..\Beneficiaries.Domain\Beneficiaries.Domain.csproj" />
     <ProjectReference Include="..\..\Hr\Hr.Contracts\Hr.Contracts.csproj" />

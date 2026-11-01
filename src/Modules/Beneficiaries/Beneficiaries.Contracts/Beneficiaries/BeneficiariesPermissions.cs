@@ -23,6 +23,11 @@ public static class BeneficiariesPermissions
         /// <summary>FAM-A2 (plan §6): change the head, move or split members, merge families. Seeded to every role
         /// holding <see cref="Update"/> (InventoryRoleSeeder's <c>Seed.FamiliesV1</c>).</summary>
         public const string Restructure = "Inventory.Beneficiaries.Restructure";
+
+        /// <summary>FC A4 (plan §6): export a family's dossier or case-study form (PDF/DOCX). The only new permission of
+        /// the families run; seeded once to every role holding <see cref="Update"/> (InventoryRoleSeeder's
+        /// <c>Seed.FamilyExportV1</c>) - Admin through the registry. Health sections still need <see cref="Members.Health"/>.</summary>
+        public const string Export = "Inventory.Beneficiaries.Export";
     }
 
     /// <summary>FAM-A2 (plan §6): a family member's health data is sensitive - <c>HealthStatusId</c>,

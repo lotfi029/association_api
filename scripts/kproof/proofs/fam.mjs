@@ -42,7 +42,7 @@
 // A4.8  R3: a late move from an already-merged family is Skipped; a move whose target was merged lands on the survivor.
 // A4.9  Delete of an inactive unlinked family that has its own events: 204, members and events gone, the snapshot keeps
 //       them; a raw DELETE of the events is still refused by the trigger.
-import { api, eq, familyHead, freshNationalId, log, ok, request, sql, sql1, suite, today, userToken, waitFor, EXPECTED_CATALOG } from './lib.mjs';
+import { api, eq, familyHead, freshNationalId, log, ok, request, sql, sql1, suite, today, userToken, waitFor, EXPECTED_CATALOG, EXPECTED_ROLE_CLAIMS } from './lib.mjs';
 import { setup as loanSetup } from './loanlib.mjs';
 import { expectError, financeFixture, grantPermission } from './finlib.mjs';
 import { newUser } from './rvlib.mjs';
@@ -114,7 +114,7 @@ export default async function fam(f) {
     const counts = sql(`select r."Name", count(*) from hr."AspNetRoleClaims" c join hr."AspNetRoles" r on r."Id"=c."RoleId"
       where r."Name" in ('Admin','InventoryManager') group by 1 order by 1`);
     log(`fam A2.1: ${counts.replace(/\n/g, ' ; ')}`);
-    ok(counts.includes(`Admin | ${EXPECTED_CATALOG}`) && counts.includes('InventoryManager | 76'), 'Admin 203, InventoryManager 76');
+    ok(counts.includes(`Admin | ${EXPECTED_CATALOG}`) && counts.includes(`InventoryManager | ${EXPECTED_ROLE_CLAIMS.InventoryManager}`), 'Admin and InventoryManager = the pinned counts (FC A4: 204 / 77)');
   });
 
   const social = sql1(`select "SocialStatusId" from ben."Beneficiaries" where "FamilyId"='${f.ids.beneficiary}' and "IsHead"`); // FC A1: the head's (S1)

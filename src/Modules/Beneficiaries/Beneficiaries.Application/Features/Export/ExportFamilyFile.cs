@@ -1,0 +1,98 @@
+using System.Globalization;
+using Beneficiaries.Contracts;
+using Beneficiaries.Domain;
+using Beneficiaries.Domain.Errors;
+using Beneficiaries.Infrastructure;
+using BuildingBlocks;
+using BuildingBlocks.Documents;
+using BuildingBlocks.Messaging;
+using Hr.Contracts;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using SharedKernel;
+
+namespace Beneficiaries.Application.Features.Export;
+
+/// <summary>FC A4 (plan §6): one family export. The route already checked <c>Inventory.Beneficiaries.Export</c> (or View for
+/// the blank form); health comes from <c>Members.Health</c>. It numbers the export (<c>EXP-YYYY-NNNNNN</c> from
+/// <c>ben.export_number_seq</c>), renders, and writes a <see cref="FamilyExport"/> row - the audit row (D-10). Nothing is
+/// stored but that row.</summary>
+internal sealed class ExportFamilyFileHandler(
+    BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, IEmployeeDirectory employees,
+    IEnumerable<IFamilyUsageProbe> probes, IConfiguration configuration) : ICommandHandler<ExportFamilyFileCommand, ExportedFile>
+{
+    public async Task<Result<ExportedFile>> HandleAsync(ExportFamilyFileCommand command, CancellationToken ct = default)
+    {
+        string format = (command.Format ?? "pdf").Trim().ToLowerInvariant();
+        string template = (command.Template ?? "dossier").Trim().ToLowerInvariant();
+        if (format is not ("pdf" or "docx") || template is not ("dossier" or "form") || command.FamilyId is null && template != "form")
+        {
+            return Result.Failure<ExportedFile>(ExportErrors.InvalidFormat);
+        }
+
+        if (!ExportSections.TryParse(command.Sections, out IReadOnlySet<int> sections))
+        {
+            return Result.Failure<ExportedFile>(ExportErrors.InvalidSections);
+        }
+
+        if (format != "pdf" || template != "dossier")
+        {
+            return Result.Failure<ExportedFile>(ExportErrors.NotAvailable); // A5 adds docx and the form
+        }
+
+        bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
+        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
+        DateOnly today = OrganizationCalendar.Today(timeProvider);
+        FamilyDossier? dossier = await FamilyDossierReader.ReadAsync(db, employees, probes, command.FamilyId!.Value, health, today, ct);
+        if (dossier is null)
+        {
+            return Result.Failure<ExportedFile>(FamilyErrors.NotFound);
+        }
+
+        Guid? actor = Guid.TryParse(currentUser.UserId, out Guid a) ? a : null;
+        string issuedBy = actor is Guid id ? (await employees.GetAsync([id], ct)).FirstOrDefault()?.FullNameAr ?? ArabicFormat.Dash : ArabicFormat.Dash;
+        string number = await NextNumberAsync(today, ct);
+        var stamp = new ExportStamp(number, issuedBy, now);
+        byte[] content = FamilyDossierPdf.Render(dossier, OrganizationBranding.From(configuration), stamp, sections);
+
+        db.FamilyExports.Add(FamilyExport.Record(number, command.FamilyId, template, format, ExportSections.Format(sections), health, actor, now));
+        await db.SaveChangesAsync(ct);
+        return new ExportedFile(content, "application/pdf", $"ملف-أسرة-{dossier.Family.FamilyNumber}.pdf", number);
+    }
+
+    private async Task<string> NextNumberAsync(DateOnly today, CancellationToken ct)
+    {
+        string raw = await DocumentNumbering.NextAsync(db, "export_number_seq", "EXP", 6, ct);
+        return $"EXP-{today.Year.ToString(CultureInfo.InvariantCulture)}-{raw[4..]}";
+    }
+}
+
+/// <summary>The <c>sections=</c> parameter: absent = all ten; otherwise distinct numbers 1..10 separated by commas.</summary>
+internal static class ExportSections
+{
+    public static bool TryParse(string? text, out IReadOnlySet<int> sections)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            sections = Enumerable.Range(1, DossierSections.Count).ToHashSet();
+            return true;
+        }
+
+        var set = new HashSet<int>();
+        foreach (string part in text.Split(',', StringSplitOptions.TrimEntries))
+        {
+            if (!int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out int n) || n < 1 || n > DossierSections.Count)
+            {
+                sections = set;
+                return false;
+            }
+
+            set.Add(n);
+        }
+
+        sections = set;
+        return set.Count > 0;
+    }
+
+    public static string Format(IReadOnlySet<int> sections) => string.Join(",", sections.Order());
+}

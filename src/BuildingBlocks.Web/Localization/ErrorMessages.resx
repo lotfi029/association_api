@@ -1864,4 +1864,13 @@
   <data name="NeedLine.BeneficiaryNotWaitable" xml:space="preserve">
     <value>لا يوجد مستفيد نشط في هذا الاحتياج لنقله إلى قائمة الانتظار.</value>
   </data>
+  <data name="Export.InvalidFormat" xml:space="preserve">
+    <value>اختر صيغة pdf أو docx، وقالب ملف الأسرة أو الاستمارة.</value>
+  </data>
+  <data name="Export.InvalidSections" xml:space="preserve">
+    <value>الأقسام أرقام من 1 إلى 10 مفصولة بفواصل.</value>
+  </data>
+  <data name="Export.NotAvailable" xml:space="preserve">
+    <value>هذه الصيغة غير متاحة بعد.</value>
+  </data>
 </root>

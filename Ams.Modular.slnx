@@ -8,6 +8,7 @@
     <Project Path="src/Api/Api.csproj" />
     <Project Path="src/SharedKernel/SharedKernel.csproj" />
     <Project Path="src/BuildingBlocks/BuildingBlocks.csproj" />
+    <Project Path="src/BuildingBlocks.Documents/BuildingBlocks.Documents.csproj" />
     <Project Path="src/BuildingBlocks.Web/BuildingBlocks.Web.csproj" />
     <Project Path="src/Ams.Analyzers/Ams.Analyzers.csproj" />
   </Folder>
@@ -29,6 +30,7 @@
     <Project Path="src/Modules/Suppliers/Suppliers.Infrastructure/Suppliers.Infrastructure.csproj" />
     <Project Path="src/Modules/Suppliers/Suppliers.Application/Suppliers.Application.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/" />
   <Folder Name="/src/Modules/Beneficiaries/">
     <Project Path="src/Modules/Beneficiaries/Beneficiaries.Contracts/Beneficiaries.Contracts.csproj" />
     <Project Path="src/Modules/Beneficiaries/Beneficiaries.Domain/Beneficiaries.Domain.csproj" />

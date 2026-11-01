@@ -100,7 +100,7 @@ public static class DI
             string[] allowedOrigins = cfg.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
             corsOptions.AddPolicy(CorsPolicies.Default, policy =>
                 // RV6: the optional-paging total is readable by the browser (ListResults.TotalCountHeader).
-                policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod().WithExposedHeaders(BuildingBlocks.Web.Results.ListResults.TotalCountHeader));
+                policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod().WithExposedHeaders(BuildingBlocks.Web.Results.ListResults.TotalCountHeader, "Content-Disposition", "X-Export-Number")); // FC A4: the export file name and number
         });
 
         // RV2 (X-L8): /health stays liveness only; /health/ready also checks the database.
@@ -129,6 +129,7 @@ public static class DI
             AddIpPolicy(options, RateLimitPolicies.HrLogin, permitsPerMinute: 10);
             AddIpPolicy(options, RateLimitPolicies.HrRefresh, permitsPerMinute: 60);
             AddIpPolicy(options, RateLimitPolicies.HrAccount, permitsPerMinute: 20);
+            AddIpPolicy(options, RateLimitPolicies.FamilyExport, permitsPerMinute: 20);
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
         });
 

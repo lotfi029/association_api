@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- Runtime -->
+    <PackageVersion Include="DocumentFormat.OpenXml" Version="3.5.1" />
     <PackageVersion Include="FluentValidation" Version="12.1.1" />
     <PackageVersion Include="FluentValidation.DependencyInjectionExtensions" Version="12.1.1" />
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.11" />
@@ -17,6 +18,8 @@
     <!-- Holds IdentityUser<TKey>/IdentityRole<TKey> — lets Employee : IdentityUser<Guid> compile in
          Hr.Domain while EF Core stays in Hr.Infrastructure. Association's own Hr.Domain.csproj
          carries this reference for the same reason (see its own comment). -->
+    <!-- FC A4/A5 (P5): the family export - QuestPDF (Community licence, D2) and OpenXML. -->
+    <PackageVersion Include="QuestPDF" Version="2026.9.1" />
     <PackageVersion Include="Microsoft.Extensions.Identity.Stores" Version="10.0.11" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.11" />
     <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.11" />

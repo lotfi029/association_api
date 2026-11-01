@@ -57,6 +57,7 @@ internal static partial class InventoryRoleSeeder
     private const string BeneficiaryAttachmentsMarkerV1 = "Seed.BeneficiaryAttachmentsV1";
     private const string BeneficiaryDeleteMarkerV1 = "Seed.BeneficiaryDeleteV1";
     private const string FamiliesMarkerV1 = "Seed.FamiliesV1";
+    private const string FamilyExportMarkerV1 = "Seed.FamilyExportV1";
 
     /// <summary>BS-A1: the permissions that went with the Needs feature.</summary>
     private static readonly string[] RemovedNeedsPermissions =
@@ -197,6 +198,9 @@ internal static partial class InventoryRoleSeeder
         await GrantBeneficiaryAttachmentsAsync(db, roleManager, registry, timeProvider, logger, ct);
         await KeepBeneficiaryDeleteAdminOnlyAsync(db, roleManager, timeProvider, logger, ct);
         await GrantFamiliesAsync(db, roleManager, registry, timeProvider, logger, ct);
+        await GrantToUpdateHoldersOnceAsync(
+            db, roleManager, registry, timeProvider, logger, FamilyExportMarkerV1, ["Inventory.Beneficiaries.Export"],
+            "FC A4: granted Beneficiaries.Export to the roles holding Beneficiaries.Update", ct);
     }
 
     private static async Task SeedRolesOnceAsync(HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, CancellationToken ct)
@@ -478,6 +482,55 @@ internal static partial class InventoryRoleSeeder
         await transaction.CommitAsync(ct);
         LogFamilies(logger, granted);
     }
+
+    /// <summary>FC A4: the <see cref="GrantFamiliesAsync"/> shape for any later one-time grant - every role holding
+    /// <c>Inventory.Beneficiaries.Update</c> at that moment gets <paramref name="grants"/>, once (the marker). A fresh
+    /// database's InventoryManager V1 filter and Admin's registry list already include them.</summary>
+    private static async Task GrantToUpdateHoldersOnceAsync(
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, ILogger logger,
+        string marker, string[] grants, string description, CancellationToken ct)
+    {
+        if (await db.Settings.AnyAsync(s => s.Key == marker, ct))
+        {
+            return;
+        }
+
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+        List<string> roleNames = await db.RoleClaims
+            .Where(c => c.ClaimType == PermissionClaim.Type && c.ClaimValue == "Inventory.Beneficiaries.Update")
+            .Join(db.Roles, c => c.RoleId, r => r.Id, (c, r) => r.Name!)
+            .Distinct()
+            .OrderBy(n => n)
+            .ToListAsync(ct);
+
+        int granted = 0;
+        foreach (string roleName in roleNames)
+        {
+            Guid roleId = (await roleManager.FindByNameAsync(roleName))!.Id;
+            List<string> missing = [];
+            foreach (string grant in grants)
+            {
+                if (!await db.RoleClaims.AnyAsync(c => c.RoleId == roleId && c.ClaimType == PermissionClaim.Type && c.ClaimValue == grant, ct))
+                {
+                    missing.Add(grant);
+                }
+            }
+
+            if (missing.Count > 0)
+            {
+                await RoleClaimSeeder.SeedRoleAsync(db, roleManager, missing, roleName, registry, ct);
+                granted += missing.Count;
+            }
+        }
+
+        db.Settings.Add(Setting.Seed(marker, timeProvider.GetUtcNow().ToString("O"), MarkerCategory, $"{description} - {granted} grant(s)."));
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        LogOnceGrant(logger, marker, granted);
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Marker}: {Granted} role grant(s).")]
+    private static partial void LogOnceGrant(ILogger logger, string marker, int granted);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Seed.FamiliesV1: {Granted} role grant(s).")]
     private static partial void LogFamilies(ILogger logger, int granted);

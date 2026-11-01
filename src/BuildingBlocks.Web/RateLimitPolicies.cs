@@ -25,4 +25,7 @@ public static class RateLimitPolicies
 
     /// <summary>/change-password and /revoke: authenticated self-service (20 per minute per IP).</summary>
     public const string HrAccount = "hr-account";
+
+    /// <summary>FC A4: the family export renders a whole file per call - 20 per minute per IP.</summary>
+    public const string FamilyExport = "family-export";
 }

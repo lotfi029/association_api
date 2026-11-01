@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- FC A4 (plan §6): the export building block - the Rowad logo (copied byte-for-byte from association_web/public/brand),
+       Tajawal + Inter (OFL), branding, Arabic formatting, the PDF blocks (QuestPDF) and the DOCX builder (OpenXML, A5).
+       Referenced by a module's Application/Infrastructure only. -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="QuestPDF" />
+    <PackageReference Include="DocumentFormat.OpenXml" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BuildingBlocks\BuildingBlocks.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\brand\*.png" LogicalName="brand/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Assets\fonts\*.ttf" LogicalName="fonts/%(Filename)%(Extension)" />
+    <None Include="Assets\fonts\OFL-*.txt" />
+  </ItemGroup>
+
+</Project>

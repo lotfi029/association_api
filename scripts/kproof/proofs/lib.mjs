@@ -328,9 +328,9 @@ export function freshNationalId(gender = 'Male') {
 export const familyHead = (fullNameAr, extra = {}) =>
   ({ fullNameAr, relation: 'Head', gender: 'Male', ...extra, nationalId: 'nationalId' in extra ? extra.nationalId : freshNationalId(extra.gender ?? 'Male') });
 
-export const EXPECTED_CATALOG = 203;
+export const EXPECTED_CATALOG = 204; // FC A4: + Inventory.Beneficiaries.Export
 export const EXPECTED_ROLE_CLAIMS = {
-  Admin: 203, KitchenManager: 48, InventoryManager: 76, Cook: 26, Storekeeper: 39, HR: 27, Manager: 7, Employee: 3,
+  Admin: 204, KitchenManager: 48, InventoryManager: 77, Cook: 26, Storekeeper: 39, HR: 27, Manager: 7, Employee: 3,
   FinanceManager: 41, Accountant: 25, LoansOfficer: 3,
 };
 

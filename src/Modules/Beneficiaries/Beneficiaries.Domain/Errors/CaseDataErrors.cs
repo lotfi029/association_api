@@ -52,3 +52,11 @@ internal static class CaseDataErrors
     public static readonly Error NeedBeneficiaryNotWaitable = Error.Conflict("NeedLine.BeneficiaryNotWaitable", "This need has no active person to put on the waiting list.");
     public static readonly Error NeedDocumentNotFound = Error.NotFound("NeedDocument.NotFound", "The document was not found.");
 }
+
+/// <summary>FC A4/A5: the family export.</summary>
+internal static class ExportErrors
+{
+    public static readonly Error InvalidFormat = Error.BadRequest("Export.InvalidFormat", "Choose pdf or docx, and dossier or form.");
+    public static readonly Error InvalidSections = Error.BadRequest("Export.InvalidSections", "Sections are numbers from 1 to 10, separated by commas.");
+    public static readonly Error NotAvailable = Error.BadRequest("Export.NotAvailable", "This export format is not available yet.");
+}

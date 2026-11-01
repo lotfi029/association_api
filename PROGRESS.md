@@ -17133,3 +17133,105 @@ the needs tables and `need_number_seq`.
 - **Regression:** fc1 9/9, fc2 7/7 (after the repair), fam 36/36, bs 45/46 (A6.1 pre-existing), fin5 12/12, rv3 9/9,
   ds 11/11 run alone (its C1 depends on order in combined runs — recorded as pre-existing in RUN-STATE).
 - **Gates:** build `-warnaserror`, format-check, check-resx (Beneficiaries 0 missing), `has-pending-model-changes` none.
+
+## A4 — BuildingBlocks.Documents, the PDF dossier, the export endpoint, `ExportNumberSeqV1` (cloud, claude/zen-tesla-fhzde4)
+
+Families run, phase A4 (plan §6; prompt A4). The only new permission of the whole run is `Inventory.Beneficiaries.Export`.
+
+### `src/BuildingBlocks.Documents` (new project in the solution)
+- **Brand assets** (embedded resources), copied byte-for-byte from `association_web/public/brand`:
+
+  | File | SHA-256 (original = copy) |
+  |---|---|
+  | `rowad-mark.png` | `dd90338ba5de74caa0328849003829d6e6aad650261ee5c70cb8782dde7dc936` |
+  | `rowad-logo.png` | `af400406ad70193aa755eac955420bb9250d0d43821c75ef9b24c715e25a0cc1` |
+
+  QuestPDF re-encodes the image inside the PDF; `pdfimages` lists it as a 204×204 JPEG on every page.
+- **Fonts (P6):** the Google Fonts repository returned 403 from this environment. Instead, `@fontsource/tajawal@5.3.0` and
+  `@fontsource/inter@5.3.0` (npm) woff2 files were converted to TTF with fonttools 4.68.0, and the Arabic + Latin subsets
+  were merged per weight:
+  - Tajawal 400/500/700/800;
+  - Inter 400/600/700;
+  - `OFL-Tajawal.txt` and `OFL-Inter.txt` sit beside them.
+
+  They are registered once (`DocumentFonts.EnsureRegistered`, system fonts off), and `pdffonts` shows Tajawal embedded.
+- **QuestPDF 2026.9.1** (Community licence, D2) and **DocumentFormat.OpenXml 3.5.1** (for A5), both through
+  `Directory.Packages.props` (P5).
+- **`OrganizationBranding`:** `Organization:Name` defaults to «رواد للأعمال الخيرية»; `Address`, `Phone` and
+  `RegistrationNo` are printed only when set.
+- **`ArabicFormat`:**
+  - money «3,000 ج.م» / «-500 ج.م», with left-to-right marks around the signed number. This gives the sample's look
+    («500- ج.م» on paper, the same as the Chromium sample) and extracts as «-500». An LRI isolate was tried first and
+    rejected.
+  - dates dd/MM/yyyy; instants dd/MM/yyyy HH:mm in Cairo time, as an LTR isolate;
+  - age «41 سنة».
+- **`PdfLayout`:** A4; margins 14 / 12 / 18 mm; right to left. The header holds the mark (18 mm), the name in #0B3F52, the
+  contact line, «ملف الأسرة» and the family number in #0E7C86, and a 2 pt navy rule. The footer reads «سري — للاستخدام
+  الداخلي · BEN · EXP · صفحة X من Y».
+- **`PdfBlocks`:** section title (kept with its content: EnsureSpace), key/value grid, data table (the header repeats, a
+  row is never split, an empty table shows «لا توجد بيانات»), stat cards, badge, note.
+
+### The dossier
+- **Reading (`FamilyDossierReader`):** one read per section, through the SAME reads the API screens use: the family
+  read, the people read, `FamilyMoney`, `NeedRead`, housing / research, the `IFamilyUsageProbe`s, the health-filtered
+  attachments, and `FamilyHistory` (newest 50). The file can't disagree with the screens, and health is applied
+  once, by the same rules.
+- **Rendering (`FamilyDossierPdf`)** follows the sample section by section:
+  - the issue line (date, issuer, EXP number), then the title, the status and «يتضمن بيانات صحية» badges, and six stat
+    cards;
+  - sections 1–10 (any subset via `sections=`). Deceased and Left people are marked (D5); cancelled lines come last (D6);
+    section 5 exists only with Health.
+- **Endpoint:** `GET /api/families/{id}/export?format=pdf&template=dossier&sections=` (Inventory.Beneficiaries.Export).
+  - Response: `Content-Disposition` with `filename*=UTF-8''ملف-أسرة-BEN_….pdf` (RFC 5987) plus an ASCII fallback;
+    `Cache-Control: no-store`; `X-Export-Number`. Both headers are added to CORS `ExposedHeaders`.
+  - Rate limit: 20 per minute per IP (`family-export`).
+  - docx and the form → 400 `Export.NotAvailable` until A5. An invalid format → 400 `Export.InvalidFormat`; invalid
+    sections → 400 `Export.InvalidSections`.
+- **Numbering and audit:**
+  - The number is `EXP-YYYY-NNNNNN`, from `ben.export_number_seq` (migration `ExportNumberSeqV1`).
+  - The audit is a `ben.FamilyExports` row (number, family, template, format, sections, includeHealth, by, at). It is
+    `IAuditable`, so its insert writes the `shared.audit_logs` row. Deviation D-10: the audit trail records entity
+    changes only — `AuditLog.Record` is internal by design (B18) — so the same migration adds this table.
+  - Nothing else is stored.
+- **Permission:** catalog **203 → 204** (`Inventory.Beneficiaries.Export`, «تصدير ملف الأسرة», implied by View).
+  - Seeded once by `Seed.FamilyExportV1` to every role holding Beneficiaries.Update (log: «Seed.FamilyExportV1: 1 role
+    grant(s)» → InventoryManager); Admin gets it through the registry.
+  - Role claims are now Admin 204, InventoryManager 77; the others are unchanged.
+  - **F10 pins moved to the final values:** `deploy/migrate/expect.env` (204), `scripts/cloud-verify.sh` (204,
+    Admin 204, InventoryManager 77), `scripts/cloud-fresh-check.sh`, `lib.mjs` (`EXPECTED_CATALOG` / role claims),
+    `BeneficiariesPermissionSource.ExpectedCount` 10. The web's `permissions.ts` follows in W4.
+
+### Migration `ExportNumberSeqV1` — data protection (a–d), observed
+- a) The dump was written to `/home/user/backups/A4-20261101-192115.dump`.
+- b) `A2-snapshot.sql` before and after `database update`: **identical**. Both `ben.export_number_seq` and
+  `ben."FamilyExports"` exist.
+- d) On `ams_scratch` (from the A4 dump): Up, then Down, then Up. Every snapshot equals the pre-Up one, and Down removes
+  both the sequence and the table. `has-pending-model-changes`: none.
+
+### Proofs — `ex1` 7/7 (`scripts/kproof/proofs/ex1.mjs`)
+- **1:** 200; the RFC 5987 name decodes to `ملف-أسرة-BEN_0213.pdf`; `no-store`; `EXP-2026-NNNNNN`. The FamilyExports row
+  reads `…|dossier|pdf|true|1,2,3,4,5,6,7,8,9,10`, and its audit row names the number.
+- **2:** pdftotext contains:
+  - the family, every person, «رواد للأعمال الخيرية», «ملف الأسرة», the number and the researcher;
+  - the head's national id;
+  - 3,000 / 3,500 / -500 / -100;
+  - every `NED_`, and section 5 with «متابعة قلب».
+
+  It also contains the export number. pdftotext reverses the lam-alef ligature (as in the reference sample) and moves
+  whitespace at Latin/Arabic boundaries; the comparison takes both into account.
+- **3:** 4 pages, the logo on pages 1, 2, 3, 4; «صفحة X من Y» and the family number on every page.
+- **4:** a Storekeeper without Export → 403. With an Export grant (still no Health):
+  - no «الاحتياجات الطبية», no «متابعة قلب», no health badge;
+  - the medical `NED_` appears nowhere;
+  - the audit row has `IncludeHealth = f`.
+- **5:** a family with only its head prints «لا توجد بيانات».
+- **6:** 20 people + 50 need lines exported in **149 ms / 217 ms** (two runs; warm; under 2 s).
+- **7:** `sections=4,9` prints only those sections; `sections=0` and `4,11` → `Export.InvalidSections`; `format=xlsx` →
+  `Export.InvalidFormat`.
+- **Page 1 renders:** `docs/proof-shots/A4-dossier-sample-family-1.png`, `A4-dossier-no-health-1.png` and the reference
+  `A4-reference-sample-1.png`. Compared with the reference, the layout, header, cards and tables match.
+  - The family number is `BEN_0213`, because the dev sequence is 4-digit; the sample shows `BEN_000101`.
+  - The issuer has no role suffix (the API has no role on the employee read).
+  - The sample's aid summary uses fixed tiles; ours is the probes' table («الوحدة / النوع / العدد / منها ملغاة»).
+- **Regression:** fc1 9/9, fc2 7/7, fc3 9/9, fam 36/36 (A2.1 reads the pinned role counts now).
+- **Gates:** build `-warnaserror`, format-check, check-resx (Beneficiaries 100 codes, 0 missing).

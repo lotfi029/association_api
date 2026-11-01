@@ -17,8 +17,8 @@
 | A1 | api | done | 6c4bf2c | 16:06 | 17:20 |
 | W1 | web | done | f246246 (web) | 17:20 | 18:18 |
 | A2 | api | done | 562be44 | 18:00 | 18:45 |
-| A3 | api | done | (this commit) | 18:46 | 19:15 |
-| A4 | api | | | | |
+| A3 | api | done | 14904d7 | 18:46 | 19:15 |
+| A4 | api | done | (this commit) | 19:16 | 19:55 |
 | A5 | api | | | | |
 | W2 | web | | | | |
 | W3 | web | | | | |
@@ -29,7 +29,7 @@
 
 ## Current step
 
-A4: BuildingBlocks.Documents, the dossier PDF, ExportNumberSeqV1, the export endpoint, Inventory.Beneficiaries.Export.
+A5: DOCX (OpenXml, Arial, BidiRuns), the case-study form (filled + blank, PDF + DOCX), the runtime proof (F12).
 
 ## DECISIONS
 
@@ -77,6 +77,12 @@ A4: BuildingBlocks.Documents, the dossier PDF, ExportNumberSeqV1, the export end
   where they were recorded (a merge's inactive source keeps them as history). Aggregate counts/costs of sensitive needs are
   part of the family totals (numbers only, never the text) — F4's list (attachments, download, history, search, CSV,
   notifications) is applied in full.
+
+- **D-10 (A4):** the export is audited by a `ben."FamilyExports"` row (`IAuditable`, its insert writes the
+  `shared.audit_logs` row), created by `ExportNumberSeqV1` together with the sequence. The plan names the migration
+  "sequence only", but the audit trail records entity changes only (B18: `AuditLog.Record` is internal by design).
+- **D-11 (A4, P6):** fonts from `@fontsource` woff2 → TTF (fonttools), Arabic + Latin subsets merged; the Google Fonts
+  repository was blocked (403) from this environment.
 
 ## PRE-EXISTING (red on master too)
 
