@@ -103,9 +103,6 @@
   <data name="Beneficiary.NotFound" xml:space="preserve">
     <value>Beneficiary was not found.</value>
   </data>
-  <data name="Beneficiary.NationalIdTaken" xml:space="preserve">
-    <value>This national ID is already in use by another active beneficiary.</value>
-  </data>
   <data name="Beneficiary.SocialStatusNotFound" xml:space="preserve">
     <value>Social status was not found.</value>
   </data>
@@ -1614,5 +1611,104 @@
   </data>
   <data name="Finance.ReportMonthOutOfRange" xml:space="preserve">
     <value>The month is outside the sponsorships' months (from the earliest sponsorship start to 12 months after the current month).</value>
+  </data>
+  <data name="FamilyMember.NotFound" xml:space="preserve">
+    <value>Family member was not found.</value>
+  </data>
+  <data name="FamilyMember.NationalIdTaken" xml:space="preserve">
+    <value>This national ID is already registered to «{1}» ({2}) in family {3} - head of the family: {5}. To move them to this family, use «Move members».</value>
+  </data>
+  <data name="FamilyMember.HeadMustBeReplaced" xml:space="preserve">
+    <value>The head of the family cannot leave or be recorded as deceased until another member is made head.</value>
+  </data>
+  <data name="FamilyMember.EducationStatusNotFound" xml:space="preserve">
+    <value>Education status was not found.</value>
+  </data>
+  <data name="FamilyMember.WorkStatusNotFound" xml:space="preserve">
+    <value>Work status was not found.</value>
+  </data>
+  <data name="FamilyMember.HealthStatusNotFound" xml:space="preserve">
+    <value>Health status was not found.</value>
+  </data>
+  <data name="FamilyMember.LookupInactive" xml:space="preserve">
+    <value>This education, work or health status is inactive.</value>
+  </data>
+  <data name="FamilyMember.RelationHeadNotAllowed" xml:space="preserve">
+    <value>A member cannot be given the relation «head» here; use «Change the head».</value>
+  </data>
+  <data name="FamilyMember.NationalIdRepeated" xml:space="preserve">
+    <value>The same national ID is given to more than one member in this request.</value>
+  </data>
+  <data name="Family.NoActiveHead" xml:space="preserve">
+    <value>The family has no active head; it cannot be activated.</value>
+  </data>
+  <data name="Family.HealthFilterForbidden" xml:space="preserve">
+    <value>Filtering by disability needs the members' health permission.</value>
+  </data>
+  <data name="Beneficiary.IncomeStatusNotFound" xml:space="preserve">
+    <value>Income status was not found.</value>
+  </data>
+  <data name="IncomeStatus.Inactive" xml:space="preserve">
+    <value>This income status is inactive.</value>
+  </data>
+  <data name="EducationStatus.NotFound" xml:space="preserve">
+    <value>Education status was not found.</value>
+  </data>
+  <data name="WorkStatus.NotFound" xml:space="preserve">
+    <value>Work status was not found.</value>
+  </data>
+  <data name="HealthStatus.NotFound" xml:space="preserve">
+    <value>Health status was not found.</value>
+  </data>
+  <data name="IncomeStatus.NotFound" xml:space="preserve">
+    <value>Income status was not found.</value>
+  </data>
+  <data name="Sponsorship.MemberNotInFamily" xml:space="preserve">
+    <value>The chosen member is not a member of the sponsored family.</value>
+  </data>
+  <data name="Sponsorship.MemberInactive" xml:space="preserve">
+    <value>The chosen member is not active in the family (deceased or left).</value>
+  </data>
+  <data name="FamilyMember.HeadCannotBeDeleted" xml:space="preserve">
+    <value>The head of the family cannot be deleted; change the head first or record a status.</value>
+  </data>
+  <data name="FamilyMember.InUse" xml:space="preserve">
+    <value>The member is linked to other records ({0}); record a status instead.</value>
+  </data>
+  <data name="Family.SameFamily" xml:space="preserve">
+    <value>The target family is the same family.</value>
+  </data>
+  <data name="Family.TargetInactive" xml:space="preserve">
+    <value>The target family is inactive.</value>
+  </data>
+  <data name="Family.AlreadyMerged" xml:space="preserve">
+    <value>This family was merged into another family.</value>
+  </data>
+  <data name="Family.MergedCannotActivate" xml:space="preserve">
+    <value>A family merged into another family cannot be activated.</value>
+  </data>
+  <data name="Family.MembersInvalid" xml:space="preserve">
+    <value>Every member must be an active member of this family, listed once.</value>
+  </data>
+  <data name="Family.NewHeadInvalid" xml:space="preserve">
+    <value>The new head must be an active member of the family who is not already its head.</value>
+  </data>
+  <data name="Family.RelationsIncomplete" xml:space="preserve">
+    <value>Give exactly one relation for every affected member, relative to the new head.</value>
+  </data>
+  <data name="Family.HeadMoveNeedsReplacement" xml:space="preserve">
+    <value>The head is among the moved members; choose the source family's new head from the members who stay.</value>
+  </data>
+  <data name="Family.MemberHasOpenLoan" xml:space="preserve">
+    <value>The head cannot move: the family has an open loan, and the borrower is the family.</value>
+  </data>
+  <data name="Family.MergeOpenLoan" xml:space="preserve">
+    <value>The family has an open loan; it cannot be merged.</value>
+  </data>
+  <data name="Family.MergePendingDocuments" xml:space="preserve">
+    <value>The family has pending documents ({0}); finish or cancel them first.</value>
+  </data>
+  <data name="FamilyMember.HasLiveSponsorship" xml:space="preserve">
+    <value>The member is named by live sponsorships ({0}); suspend, complete or cancel the sponsorship, or remove the member from it if it is a draft.</value>
   </data>
 </root>

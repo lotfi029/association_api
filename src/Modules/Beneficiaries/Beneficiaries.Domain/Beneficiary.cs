@@ -2,44 +2,23 @@ using SharedKernel;
 
 namespace Beneficiaries.Domain;
 
-/// <summary>FR-BEN-001. <see cref="BeneficiaryNumber"/> is server-generated (<c>BEN_0001</c>,
-/// N9's sequence), never entered by hand. <see cref="NationalId"/> is optional; structural
-/// validation (<see cref="EgyptianNationalId"/>) is a warning, never a rejection here - unlike
-/// Hr's Employee, a malformed national id must not block registering someone who needs
-/// assistance. FR-BEN-005's derived-date-of-birth rule mirrors <c>Hr.Domain.Identity.Employee</c>'s
-/// own mechanism in substance (re-derive only when the current value is itself derived from the
-/// OLD id, or absent; never overwrite a hand-typed value; a parse failure of the new id changes
-/// nothing) but not in method shape - see <see cref="Update"/>'s own doc comment for why Employee's
-/// split between a plain <c>Update</c> and a separate <c>UpdateIdentity</c> does not carry over
-/// unchanged.</summary>
+/// <summary>FR-BEN-001; FAM-A1 (FAMILIES-PLAN, option C): this row is now the FAMILY - the unit of aid - with the same table
+/// and id as before, so every <c>BeneficiaryId</c> in Inventory, Kitchen and Finance keeps its meaning (now the family).
+/// <see cref="BeneficiaryNumber"/> stays server-generated (<c>BEN_0001</c>). <see cref="FullNameAr"/> is the family name
+/// («اسم الأسرة»). Personal identity (national id, date of birth) moved to the head <see cref="FamilyMember"/> in
+/// <c>FamiliesV1</c>, together with FR-BEN-005's date-of-birth rule. <see cref="HouseholdSize"/> is the DECLARED size;
+/// the registered members are counted from <see cref="FamilyMember"/>. <see cref="MergedIntoId"/> is set when this family
+/// is merged into another (plan §4.5) - the family then stays inactive with its history.</summary>
 internal sealed class Beneficiary : Entity, IAuditable
 {
+    public const int IncomeSourcesMax = 300;
+
     private Beneficiary()
     {
     }
 
-    private Beneficiary(
-        string beneficiaryNumber, string fullNameAr, string? nationalId,
-        DateOnly? dateOfBirth, string? phone, Guid socialStatusId, Guid? priorityId, int? householdSize,
-        string? address, string? notes, DateOnly registeredOn)
-    {
-        BeneficiaryNumber = beneficiaryNumber;
-        FullNameAr = fullNameAr;
-        NationalId = nationalId;
-        DateOfBirth = dateOfBirth;
-        Phone = phone;
-        SocialStatusId = socialStatusId;
-        PriorityId = priorityId;
-        HouseholdSize = householdSize;
-        Address = address;
-        Notes = notes;
-        RegisteredOn = registeredOn;
-    }
-
     public string BeneficiaryNumber { get; private set; } = null!;
     public string FullNameAr { get; private set; } = null!;
-    public string? NationalId { get; private set; }
-    public DateOnly? DateOfBirth { get; private set; }
     public string? Phone { get; private set; }
     public Guid SocialStatusId { get; private set; }
     /// <summary>BS-A2 (change #7): optional; <see cref="BeneficiaryPriority"/>. The case types (change #8, many) are
@@ -50,67 +29,33 @@ internal sealed class Beneficiary : Entity, IAuditable
     public string? Notes { get; private set; }
     public DateOnly RegisteredOn { get; private set; }
 
-    /// <summary>FR-BEN-005: <paramref name="dateOfBirth"/> is used only when explicitly given and
-    /// no derivation is possible/given - an explicit value at creation is treated as hand-typed
-    /// (never later silently overwritten by a re-derivation, per <see cref="Update"/>'s own
-    /// logic). When absent, derived from <paramref name="nationalId"/> if it parses; a
-    /// structurally invalid id is a warning, not a rejection - the beneficiary is still
-    /// created.</summary>
+    /// <summary>FAM-A1 (O2): the family's income - per family, never per member.</summary>
+    public Guid? IncomeStatusId { get; private set; }
+    public decimal? MonthlyIncome { get; private set; }
+    public string? IncomeSources { get; private set; }
+
+    /// <summary>FAM-A1 (plan §4.5): the family this one was merged into; null otherwise.</summary>
+    public Guid? MergedIntoId { get; private set; }
+
     public static Beneficiary Create(
-        string beneficiaryNumber, string fullNameAr, string? nationalId,
-        DateOnly? dateOfBirth, string? phone, Guid socialStatusId, Guid? priorityId, int? householdSize,
-        string? address, string? notes, DateOnly registeredOn, DateOnly today)
+        string beneficiaryNumber, string fullNameAr, string? phone, Guid socialStatusId, Guid? priorityId, int? householdSize,
+        string? address, string? notes, DateOnly registeredOn, Guid? incomeStatusId, decimal? monthlyIncome, string? incomeSources)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(beneficiaryNumber);
-        ArgumentException.ThrowIfNullOrWhiteSpace(fullNameAr);
-
-        DateOnly? effectiveDateOfBirth = dateOfBirth;
-        if (effectiveDateOfBirth is null && nationalId is not null && EgyptianNationalId.TryParse(nationalId, today, out NationalIdInfo parsed))
-        {
-            effectiveDateOfBirth = parsed.DateOfBirth;
-        }
-
-        return new Beneficiary(
-            beneficiaryNumber, fullNameAr, nationalId, effectiveDateOfBirth, phone, socialStatusId,
-            priorityId, householdSize, address, notes, registeredOn);
+        var family = new Beneficiary { BeneficiaryNumber = beneficiaryNumber, RegisteredOn = registeredOn };
+        family.Update(fullNameAr, phone, socialStatusId, priorityId, householdSize, address, notes, incomeStatusId, monthlyIncome, incomeSources);
+        return family;
     }
 
-    /// <summary>FR-BEN-005's own re-derivation rule, matching <c>Employee</c>'s actual split
-    /// between its plain <c>Update</c> (sets <c>DateOfBirth</c> from whatever the caller sends,
-    /// unconditionally) and its separate <c>UpdateIdentity</c> (re-derives only when the OLD value
-    /// was itself derived or absent, and never takes a <c>dateOfBirth</c> parameter at all) - see
-    /// this project's own N5 correction note. Beneficiary has no such split method, so the single
-    /// re-derivation check below is keyed on whether <paramref name="nationalId"/> is actually
-    /// CHANGING, not on whether this call touches any field at all: an edit that leaves
-    /// <see cref="NationalId"/> unchanged applies <paramref name="dateOfBirth"/> directly (an
-    /// unrelated edit survives, and this is also how a hand-typed override is set in the first
-    /// place); an edit that changes it re-derives only when the current value was itself derived
-    /// from the OLD id (or absent), leaving a genuinely hand-typed value alone even though the id
-    /// changed, and leaving an unparseable new id's target value exactly as it was.</summary>
+    /// <summary>The family-level fields only (plan §4.1) - members have their own endpoints.</summary>
     public void Update(
-        string fullNameAr, string? nationalId, DateOnly? dateOfBirth, string? phone,
-        Guid socialStatusId, Guid? priorityId, int? householdSize, string? address, string? notes, DateOnly today)
+        string fullNameAr, string? phone, Guid socialStatusId, Guid? priorityId, int? householdSize, string? address,
+        string? notes, Guid? incomeStatusId, decimal? monthlyIncome, string? incomeSources)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fullNameAr);
-
-        bool nationalIdChanging = !string.Equals(NationalId, nationalId, StringComparison.Ordinal);
-
-        if (nationalIdChanging)
+        if (monthlyIncome is < 0)
         {
-            bool wasDerivedOrAbsent = DateOfBirth is null
-                || NationalId is not null && EgyptianNationalId.TryParse(NationalId, today, out NationalIdInfo old) && DateOfBirth == old.DateOfBirth;
-
-            if (wasDerivedOrAbsent && nationalId is not null && EgyptianNationalId.TryParse(nationalId, today, out NationalIdInfo parsed))
-            {
-                DateOfBirth = parsed.DateOfBirth;
-            }
-
-            // else: either a hand-typed value survives an identity edit it didn't ask for, or the
-            // new id failed to parse - DateOfBirth is left exactly as it was either way.
-        }
-        else
-        {
-            DateOfBirth = dateOfBirth;
+            throw new ArgumentOutOfRangeException(nameof(monthlyIncome), "The monthly income cannot be negative.");
         }
 
         FullNameAr = fullNameAr;
@@ -120,7 +65,28 @@ internal sealed class Beneficiary : Entity, IAuditable
         HouseholdSize = householdSize;
         Address = address;
         Notes = notes;
-        NationalId = nationalId;
+        IncomeStatusId = incomeStatusId;
+        MonthlyIncome = monthlyIncome;
+        IncomeSources = incomeSources;
+    }
+
+    /// <summary>A4 (plan §4.3): «تحديث اسم الأسرة إلى اسم رب الأسرة الجديد».</summary>
+    public void Rename(string fullNameAr)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(fullNameAr);
+        FullNameAr = fullNameAr;
+    }
+
+    /// <summary>A4 (plan §4.5): the source of a merge - inactive, pointing at the target, never deleted.</summary>
+    public void MarkMergedInto(Guid intoFamilyId)
+    {
+        if (intoFamilyId == Guid.Empty || intoFamilyId == Id)
+        {
+            throw new ArgumentException("A different family is required.", nameof(intoFamilyId));
+        }
+
+        MergedIntoId = intoFamilyId;
+        SetActive(false);
     }
 
     public void Deactivate() => SetActive(false);

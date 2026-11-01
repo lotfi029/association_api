@@ -27,6 +27,11 @@ internal sealed class Sponsorship : Entity, IAuditable
     public string Number { get; private set; } = null!;
     public Guid SponsorSupplierId { get; private set; }
     public Guid BeneficiaryId { get; private set; }
+
+    /// <summary>FAM-A3 (plan §2.5): the optional named family member (e.g. «كفالة يتيم: أحمد (ابن)») - a bare Guid into
+    /// <c>ben.FamilyMembers</c>, no FK (the cross-module convention). Must be a member of <see cref="BeneficiaryId"/> (the
+    /// family) and Active when the sponsorship is created, edited or activated; empty = the whole family.</summary>
+    public Guid? MemberId { get; private set; }
     public Guid FundId { get; private set; }
     public Guid CategoryId { get; private set; }
     public decimal Amount { get; private set; }
@@ -59,20 +64,23 @@ internal sealed class Sponsorship : Entity, IAuditable
     public static Sponsorship Create(
         string number, Guid sponsorSupplierId, Guid beneficiaryId, Guid fundId, Guid categoryId, decimal amount,
         IntervalUnit intervalUnit, int intervalCount, SponsorshipPreset preset, DateOnly startDate, DateOnly? endDate,
-        string? purpose, string? notes, Guid createdBy)
+        string? purpose, string? notes, Guid createdBy, Guid? memberId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(number);
         Sponsorship s = new() { Number = number, CreatedBy = createdBy, Status = SponsorshipStatus.Draft };
         s.Set(sponsorSupplierId, beneficiaryId, fundId, categoryId, amount, intervalUnit, intervalCount, preset, startDate, endDate, purpose, notes);
+        s.MemberId = memberId;
         return s;
     }
 
     public void UpdateDraft(
         Guid sponsorSupplierId, Guid beneficiaryId, Guid fundId, Guid categoryId, decimal amount, IntervalUnit intervalUnit,
-        int intervalCount, SponsorshipPreset preset, DateOnly startDate, DateOnly? endDate, string? purpose, string? notes)
+        int intervalCount, SponsorshipPreset preset, DateOnly startDate, DateOnly? endDate, string? purpose, string? notes,
+        Guid? memberId = null)
     {
         Expect(SponsorshipStatus.Draft);
         Set(sponsorSupplierId, beneficiaryId, fundId, categoryId, amount, intervalUnit, intervalCount, preset, startDate, endDate, purpose, notes);
+        MemberId = memberId;
     }
 
     private void Set(
@@ -185,6 +193,27 @@ internal sealed class Sponsorship : Entity, IAuditable
         Expect(SponsorshipStatus.Completed);
         Status = SponsorshipStatus.Active;
         CompletedAtUtc = null;
+    }
+
+    /// <summary>FAM-A4 (plan §4.4/§4.5): the sponsored family changed - a member moved to another family, or the family was
+    /// merged. Draft, Active and Suspended only; a Completed or Cancelled sponsorship stays on the family it was paid to
+    /// (history). The member, if any, is unchanged - it is the same person in another family.</summary>
+    public static bool CanRetarget(SponsorshipStatus status) =>
+        status is SponsorshipStatus.Draft or SponsorshipStatus.Active or SponsorshipStatus.Suspended;
+
+    public void Retarget(Guid beneficiaryId)
+    {
+        if (!CanRetarget(Status))
+        {
+            throw new InvalidOperationException($"A {Status} sponsorship is not retargeted.");
+        }
+
+        if (beneficiaryId == Guid.Empty)
+        {
+            throw new ArgumentException("A beneficiary is required.", nameof(beneficiaryId));
+        }
+
+        BeneficiaryId = beneficiaryId;
     }
 
     private void Expect(SponsorshipStatus status)

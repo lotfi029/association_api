@@ -4,7 +4,7 @@
 // overdue by each sponsor's grace days, and the two races: R7 (two half-remaining payments approved concurrently) and S2
 // (a payment approved while another payment's reversal is approved). Every money proof ends with fin_balance_check.sql
 // AND fin_sponsorship_check.sql. Non-admin users: kproof.accountant (manages, records), kproof.financemanager (approves).
-import { api, dayOffset, eq, log, ok, request, sql, sql1, suite, today } from './lib.mjs';
+import { api, dayOffset, eq, familyHead, log, ok, request, sql, sql1, suite, today } from './lib.mjs';
 import {
   apiLogCount, approve, assertConsistent, concurrently, createAccount, expectError, financeFixture, FUND, reverse,
 } from './finlib.mjs';
@@ -70,7 +70,7 @@ export default async function fin5(f) {
 
   await s.proof(2, 'A vendor as sponsor 409 Sponsorship.SponsorNotDonor; an inactive beneficiary 409 at create and at activate', async () => {
     await expectError('POST', '/api/finance/sponsorships', acc, body({ sponsor: f.ids.vendor }), 409, 'Sponsorship.SponsorNotDonor');
-    const b = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-مستفيد كفالة ${f.tag}`, socialStatusId: sql1('select "Id" from ben."SocialStatuses" where "IsActive" limit 1'), caseTypeIds: [sql1('select "Id" from ben."CaseTypes" where "IsActive" limit 1')] })).id;
+    const b = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-مستفيد كفالة ${f.tag}`, head: familyHead(`KPROOF-مستفيد كفالة ${f.tag}`), socialStatusId: sql1('select "Id" from ben."SocialStatuses" where "IsActive" limit 1'), caseTypeIds: [sql1('select "Id" from ben."CaseTypes" where "IsActive" limit 1')] })).id;
     const draft = await create(acc, { beneficiary: b, start: today(), end: dayOffset(60) });
     await api('PUT', `/api/beneficiaries/${b}/active`, admin, { isActive: false }, [204]);
     await expectError('POST', '/api/finance/sponsorships', acc, body({ beneficiary: b }), 409, 'Sponsorship.BeneficiaryInactive');

@@ -17,4 +17,16 @@ if [ -z "$from_migrations" ] || [ "$from_migrations" != "$from_grants" ]; then
   diff <(printf '%s\n' "$from_migrations") <(printf '%s\n' "$from_grants") >&2 || true
   exit 1
 fi
-echo "[check-ledgers] OK: $(printf '%s\n' "$from_grants" | wc -l | tr -d ' ') insert-only ledgers, migrations = 99-grants.sql"
+
+# FAM-A5 (F4): the "UPDATE only" list - tables a migration revokes UPDATE (not DELETE) on, because one guarded path may
+# still delete (ben."FamilyEvents": the family delete). Same rule: 99-grants.sql revokes UPDATE from ams_app on exactly those.
+update_migrations="$(grep -rhoE 'REVOKE UPDATE ON [a-z_]+\.\\?"[A-Za-z_]+\\?" FROM PUBLIC' "${dirs[@]}" \
+  | sed -E 's/\\//g; s/REVOKE UPDATE ON (.*) FROM PUBLIC/\1/' | sort -u)"
+update_grants="$(grep -oE '^REVOKE UPDATE ON [a-z_]+\."[A-Za-z_]+" FROM ams_app;' "$HERE/99-grants.sql" \
+  | sed -E 's/REVOKE UPDATE ON (.*) FROM ams_app;/\1/' | sort -u)"
+if [ "$update_migrations" != "$update_grants" ]; then
+  echo "[check-ledgers] MISMATCH in the UPDATE-only list between the migrations and deploy/migrate/99-grants.sql:" >&2
+  diff <(printf '%s\n' "$update_migrations") <(printf '%s\n' "$update_grants") >&2 || true
+  exit 1
+fi
+echo "[check-ledgers] OK: $(printf '%s\n' "$from_grants" | wc -l | tr -d ' ') insert-only ledgers + $(printf '%s\n' "$update_grants" | grep -c . || true) UPDATE-only, migrations = 99-grants.sql"

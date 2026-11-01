@@ -29,7 +29,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { API_URL } from '../../lib/ams-client.mjs';
-import { api, DB, eq, EXPECTED_CATALOG, log, MODE, ok, REPO, request, roleUser, sql, sql1, suite, today, userToken } from './lib.mjs';
+import { api, DB, eq, EXPECTED_CATALOG, familyHead, log, MODE, ok, REPO, request, roleUser, sql, sql1, suite, today, userToken } from './lib.mjs';
 import { apiLogCount, approve, categoryId, createAccount, expectError, FUND, reverse } from './finlib.mjs';
 import { setup as loanSetup } from './loanlib.mjs';
 
@@ -112,7 +112,8 @@ export default async function bs(f) {
     eq(catalog.length, EXPECTED_CATALOG, 'catalog');
     // BS-A3 added the two Attachments permissions; the four base ones are what A1 kept.
     eq(catalog.filter((p) => p.permission.startsWith('Inventory.Beneficiaries.') && !p.permission.startsWith('Inventory.Beneficiaries.Attachments.')
-      && p.permission !== 'Inventory.Beneficiaries.Delete').length, 4, 'Beneficiaries permissions');
+      && p.permission !== 'Inventory.Beneficiaries.Delete' && p.permission !== 'Inventory.Beneficiaries.Restructure'
+      && !p.permission.startsWith('Inventory.Beneficiaries.Members.')).length, 4, 'Beneficiaries permissions'); // FAM-A2 added Restructure + Members.Health
     for (const p of REMOVED_PERMISSIONS) ok(!names.has(p), `${p} not in the catalog`);
     const list = REMOVED_PERMISSIONS.map((p) => `'${p}'`).join(',');
     const counts = sql1(`select (select count(*) from hr."AspNetRoleClaims" where "ClaimValue" in (${list})) || ' ' ||
@@ -171,7 +172,7 @@ export default async function bs(f) {
   const caseType = async (label) => (await api('POST', '/api/case-types', admin, { nameAr: `KPROOF-BS نوع ${label} ${f.tag}` }, [201])).id;
   const beneficiary = async (caseTypeIds, priorityId = null) => {
     n += 1;
-    return (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-BS مستفيد ${f.tag}-${n}`, socialStatusId: social, caseTypeIds, priorityId }, [201])).id;
+    return (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-BS مستفيد ${f.tag}-${n}`, head: familyHead(`KPROOF-BS مستفيد ${f.tag}-${n}`), socialStatusId: social, caseTypeIds, priorityId }, [201])).id;
   };
 
   await s.proof('A2.0', 'Migration: every pre-A2 beneficiary has exactly its old case type in BeneficiaryCaseTypes (EXCEPT both ways = 0) and a null PriorityId; the 3 priorities are seeded', async () => {
@@ -233,7 +234,7 @@ export default async function bs(f) {
     await expectError('POST', '/api/beneficiary-priorities', admin, { nameAr: `KPROOF-BS مكرر ${f.tag}`, rank, colorToken: 'neutral' }, 409, 'Priority.RankTaken');
     const withPrio = await beneficiary([t], pid);
     await api('PUT', `/api/beneficiary-priorities/${pid}`, admin, { nameAr: `KPROOF-BS أولوية ${f.tag}`, rank, colorToken: 'neutral', isActive: false }, [204]);
-    const body = (caseTypeIds, priorityId) => ({ fullNameAr: `KPROOF-BS مستفيد ${f.tag}-x`, socialStatusId: social, caseTypeIds, priorityId });
+    const body = (caseTypeIds, priorityId) => ({ fullNameAr: `KPROOF-BS مستفيد ${f.tag}-x`, head: familyHead(`KPROOF-BS مستفيد ${f.tag}-x`), socialStatusId: social, caseTypeIds, priorityId });
     await expectError('POST', '/api/beneficiaries', admin, body([dead], null), 409, 'CaseType.Inactive');
     await expectError('POST', '/api/beneficiaries', admin, body([t], pid), 409, 'Priority.Inactive');
     await api('PUT', `/api/beneficiaries/${keep}`, admin, body([t, dead], null), [204]);

@@ -115,9 +115,6 @@
   <data name="Beneficiary.NotFound" xml:space="preserve">
     <value>لم يتم العثور على المستفيد.</value>
   </data>
-  <data name="Beneficiary.NationalIdTaken" xml:space="preserve">
-    <value>الرقم القومي مستخدم بالفعل من قبل مستفيد نشط آخر.</value>
-  </data>
   <data name="Beneficiary.SocialStatusNotFound" xml:space="preserve">
     <value>لم يتم العثور على الحالة الاجتماعية.</value>
   </data>
@@ -1626,5 +1623,104 @@
   </data>
   <data name="Finance.ReportMonthOutOfRange" xml:space="preserve">
     <value>الشهر خارج شهور الكفالات (من بداية أقدم كفالة حتى 12 شهرًا بعد الشهر الحالي).</value>
+  </data>
+  <data name="FamilyMember.NotFound" xml:space="preserve">
+    <value>فرد الأسرة غير موجود.</value>
+  </data>
+  <data name="FamilyMember.NationalIdTaken" xml:space="preserve">
+    <value>هذا الرقم القومي مسجَّل بالفعل لـ «{1}» ({2}) في أسرة {3} — رب الأسرة: {5}. لنقله إلى هذه الأسرة استخدم «نقل أفراد».</value>
+  </data>
+  <data name="FamilyMember.HeadMustBeReplaced" xml:space="preserve">
+    <value>لا يمكن تسجيل وفاة رب الأسرة أو تركه لها قبل تعيين رب أسرة آخر.</value>
+  </data>
+  <data name="FamilyMember.EducationStatusNotFound" xml:space="preserve">
+    <value>الحالة التعليمية غير موجودة.</value>
+  </data>
+  <data name="FamilyMember.WorkStatusNotFound" xml:space="preserve">
+    <value>حالة العمل غير موجودة.</value>
+  </data>
+  <data name="FamilyMember.HealthStatusNotFound" xml:space="preserve">
+    <value>الحالة الصحية غير موجودة.</value>
+  </data>
+  <data name="FamilyMember.LookupInactive" xml:space="preserve">
+    <value>الحالة التعليمية أو العملية أو الصحية المختارة غير نشطة.</value>
+  </data>
+  <data name="FamilyMember.RelationHeadNotAllowed" xml:space="preserve">
+    <value>لا يمكن جعل الفرد رب الأسرة من هنا؛ استخدم «تغيير رب الأسرة».</value>
+  </data>
+  <data name="FamilyMember.NationalIdRepeated" xml:space="preserve">
+    <value>الرقم القومي نفسه مكرر لأكثر من فرد في هذا الطلب.</value>
+  </data>
+  <data name="Family.NoActiveHead" xml:space="preserve">
+    <value>لا يوجد رب أسرة نشط؛ لا يمكن تفعيل الأسرة.</value>
+  </data>
+  <data name="Family.HealthFilterForbidden" xml:space="preserve">
+    <value>التصفية حسب الإعاقة تتطلب صلاحية البيانات الصحية لأفراد الأسرة.</value>
+  </data>
+  <data name="Beneficiary.IncomeStatusNotFound" xml:space="preserve">
+    <value>حالة الدخل غير موجودة.</value>
+  </data>
+  <data name="IncomeStatus.Inactive" xml:space="preserve">
+    <value>حالة الدخل المختارة غير نشطة.</value>
+  </data>
+  <data name="EducationStatus.NotFound" xml:space="preserve">
+    <value>الحالة التعليمية غير موجودة.</value>
+  </data>
+  <data name="WorkStatus.NotFound" xml:space="preserve">
+    <value>حالة العمل غير موجودة.</value>
+  </data>
+  <data name="HealthStatus.NotFound" xml:space="preserve">
+    <value>الحالة الصحية غير موجودة.</value>
+  </data>
+  <data name="IncomeStatus.NotFound" xml:space="preserve">
+    <value>حالة الدخل غير موجودة.</value>
+  </data>
+  <data name="Sponsorship.MemberNotInFamily" xml:space="preserve">
+    <value>الفرد المختار ليس من أفراد الأسرة المكفولة.</value>
+  </data>
+  <data name="Sponsorship.MemberInactive" xml:space="preserve">
+    <value>الفرد المختار غير نشط في الأسرة (متوفى أو ترك الأسرة).</value>
+  </data>
+  <data name="FamilyMember.HeadCannotBeDeleted" xml:space="preserve">
+    <value>لا يمكن حذف رب الأسرة؛ غيّر رب الأسرة أولًا أو سجّل حالة له.</value>
+  </data>
+  <data name="FamilyMember.InUse" xml:space="preserve">
+    <value>الفرد مرتبط بسجلات أخرى ({0})؛ سجّل حالة له بدل الحذف.</value>
+  </data>
+  <data name="Family.SameFamily" xml:space="preserve">
+    <value>الأسرة الهدف هي نفس الأسرة.</value>
+  </data>
+  <data name="Family.TargetInactive" xml:space="preserve">
+    <value>الأسرة الهدف غير نشطة.</value>
+  </data>
+  <data name="Family.AlreadyMerged" xml:space="preserve">
+    <value>هذه الأسرة دُمجت في أسرة أخرى.</value>
+  </data>
+  <data name="Family.MergedCannotActivate" xml:space="preserve">
+    <value>لا يمكن تنشيط أسرة دُمجت في أسرة أخرى.</value>
+  </data>
+  <data name="Family.MembersInvalid" xml:space="preserve">
+    <value>يجب أن يكون كل فرد فردًا نشطًا في هذه الأسرة، ومذكورًا مرة واحدة.</value>
+  </data>
+  <data name="Family.NewHeadInvalid" xml:space="preserve">
+    <value>رب الأسرة الجديد يجب أن يكون فردًا نشطًا في الأسرة وليس رب الأسرة الحالي.</value>
+  </data>
+  <data name="Family.RelationsIncomplete" xml:space="preserve">
+    <value>حدّد صلة قرابة واحدة لكل فرد متأثر، بالنسبة إلى رب الأسرة الجديد.</value>
+  </data>
+  <data name="Family.HeadMoveNeedsReplacement" xml:space="preserve">
+    <value>رب الأسرة ضمن الأفراد المنقولين؛ اختر رب أسرة جديدًا للأسرة الأصلية من الأفراد الباقين.</value>
+  </data>
+  <data name="Family.MemberHasOpenLoan" xml:space="preserve">
+    <value>لا يمكن نقل رب الأسرة: على الأسرة قرض مفتوح، والمقترض هو الأسرة.</value>
+  </data>
+  <data name="Family.MergeOpenLoan" xml:space="preserve">
+    <value>على الأسرة قرض مفتوح؛ لا يمكن دمجها.</value>
+  </data>
+  <data name="Family.MergePendingDocuments" xml:space="preserve">
+    <value>على الأسرة مستندات لم تكتمل ({0})؛ أكملها أو ألغها أولًا.</value>
+  </data>
+  <data name="FamilyMember.HasLiveSponsorship" xml:space="preserve">
+    <value>هذا الفرد مذكور في كفالات قائمة ({0})؛ علّق أو أنهِ أو ألغِ الكفالة، أو احذف الفرد منها إن كانت مسودة.</value>
   </data>
 </root>

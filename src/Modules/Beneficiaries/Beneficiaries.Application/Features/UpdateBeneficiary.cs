@@ -16,16 +16,16 @@ internal sealed class UpdateBeneficiaryValidator : AbstractValidator<UpdateBenef
     {
         RuleFor(c => c.Id).NotEmpty();
         RuleFor(c => c.FullNameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.NationalId).MaximumLength(30);
         RuleFor(c => c.Phone).MaximumLength(30);
         RuleFor(c => c.SocialStatusId).NotEmpty();
         BeneficiaryClassification.CaseTypeRules(this, c => c.CaseTypeIds);
         RuleFor(c => c.Address).MaximumLength(300);
         RuleFor(c => c.Notes).MaximumLength(500);
+        FamilyIncome.Rules(this, c => c.MonthlyIncome, c => c.IncomeSources);
     }
 }
 
-internal sealed class UpdateBeneficiaryHandler(BeneficiariesDbContext db, TimeProvider timeProvider) : ICommandHandler<UpdateBeneficiaryCommand>
+internal sealed class UpdateBeneficiaryHandler(BeneficiariesDbContext db) : ICommandHandler<UpdateBeneficiaryCommand>
 {
     public async Task<Result> HandleAsync(UpdateBeneficiaryCommand command, CancellationToken ct = default)
     {
@@ -47,23 +47,16 @@ internal sealed class UpdateBeneficiaryHandler(BeneficiariesDbContext db, TimePr
             return classification;
         }
 
-        // RV3 (INV-F14): a blank national id is "none" (null) - stored as "" it collided with the next
-        // blank one on UX_Beneficiaries_NationalId (filter: NationalId IS NOT NULL) as a generic 409.
-        string? nationalId = string.IsNullOrWhiteSpace(command.NationalId) ? null : command.NationalId;
-        if (nationalId is not null)
+        Result income = await FamilyIncome.CheckAsync(db, command.IncomeStatusId, beneficiary.IncomeStatusId, ct);
+        if (income.IsFailure)
         {
-            bool taken = await db.Beneficiaries
-                .AnyAsync(b => b.NationalId == nationalId && b.IsActive && b.Id != command.Id, ct);
-            if (taken)
-            {
-                return Result.Failure(BeneficiaryErrors.NationalIdTaken);
-            }
+            return income;
         }
 
-        DateOnly today = OrganizationCalendar.Today(timeProvider);
+        // FAM-A2 (plan §4.1): the family-level fields only; the members (identity included) have their own endpoints.
         beneficiary.Update(
-            command.FullNameAr, nationalId, command.DateOfBirth, command.Phone,
-            command.SocialStatusId, command.PriorityId, command.HouseholdSize, command.Address, command.Notes, today);
+            command.FullNameAr, command.Phone, command.SocialStatusId, command.PriorityId, command.DeclaredHouseholdSize, command.Address,
+            command.Notes, command.IncomeStatusId, command.MonthlyIncome, command.IncomeSources);
         await BeneficiaryClassification.SetCaseTypesAsync(db, beneficiary.Id, command.CaseTypeIds, ct);
 
         await db.SaveChangesAsync(ct);

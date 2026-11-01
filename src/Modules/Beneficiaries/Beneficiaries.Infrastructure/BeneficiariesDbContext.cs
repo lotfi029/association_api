@@ -22,6 +22,14 @@ internal sealed class BeneficiariesDbContext(DbContextOptions<BeneficiariesDbCon
     public DbSet<BeneficiaryCaseType> BeneficiaryCaseTypes => Set<BeneficiaryCaseType>();
     public DbSet<BeneficiaryAttachment> BeneficiaryAttachments => Set<BeneficiaryAttachment>();
 
+    // FAM-A1: the members, the family history and the four member/family lookups.
+    public DbSet<FamilyMember> FamilyMembers => Set<FamilyMember>();
+    public DbSet<FamilyEvent> FamilyEvents => Set<FamilyEvent>();
+    public DbSet<EducationStatus> EducationStatuses => Set<EducationStatus>();
+    public DbSet<WorkStatus> WorkStatuses => Set<WorkStatus>();
+    public DbSet<HealthStatus> HealthStatuses => Set<HealthStatus>();
+    public DbSet<IncomeStatus> IncomeStatuses => Set<IncomeStatus>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

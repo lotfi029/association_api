@@ -15,6 +15,12 @@ internal static class SponsorshipErrors
 
     public static readonly Error BeneficiaryInactive = Error.Conflict("Sponsorship.BeneficiaryInactive", "The beneficiary is inactive.");
 
+    // FAM-A3 (plan §6): the named member must be a member of the sponsorship's family, and Active.
+    public static readonly Error MemberNotInFamily = Error.Conflict(
+        "Sponsorship.MemberNotInFamily", "The chosen member is not a member of the sponsored family.");
+    public static readonly Error MemberInactive = Error.Conflict(
+        "Sponsorship.MemberInactive", "The chosen member is not active in the family (deceased or left).");
+
     public static readonly Error InvalidTransition = Error.Conflict(
         "Sponsorship.InvalidTransition", "The sponsorship is not in a status that allows this action.");
 

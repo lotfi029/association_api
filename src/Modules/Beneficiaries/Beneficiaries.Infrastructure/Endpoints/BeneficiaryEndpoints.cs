@@ -24,10 +24,14 @@ internal sealed class BeneficiaryEndpoints : IEndpoint
         beneficiaries.MapGet("/", async (
             IQueryHandler<GetBeneficiariesQuery, IReadOnlyList<BeneficiarySummary>> handler, HttpContext http, CancellationToken ct,
             bool includeInactive = false, string? searchText = null, int? page = null, int? pageSize = null,
-            Guid? caseTypeId = null, Guid? priorityId = null, string? sort = null) =>
+            Guid? caseTypeId = null, Guid? priorityId = null, string? sort = null,
+            Guid? incomeStatusId = null, bool? hasOrphans = null, bool? hasDisabledMember = null, Guid? educationStatusId = null,
+            Guid? mergedIntoId = null) =>
         {
             Result<IReadOnlyList<BeneficiarySummary>> result = await handler.HandleAsync(
-                new GetBeneficiariesQuery(includeInactive, searchText, page, pageSize, caseTypeId, priorityId, sort), ct);
+                new GetBeneficiariesQuery(
+                    includeInactive, searchText, page, pageSize, caseTypeId, priorityId, sort,
+                    incomeStatusId, hasOrphans, hasDisabledMember, educationStatusId, mergedIntoId), ct);
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
 
@@ -49,8 +53,8 @@ internal sealed class BeneficiaryEndpoints : IEndpoint
             Guid id, UpdateBeneficiaryRequest request, ICommandHandler<UpdateBeneficiaryCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(new UpdateBeneficiaryCommand(
-                id, request.FullNameAr, request.NationalId, request.DateOfBirth, request.Phone,
-                request.SocialStatusId, request.HouseholdSize, request.Address, request.Notes, request.CaseTypeIds ?? [], request.PriorityId), ct);
+                id, request.FullNameAr, request.Phone, request.SocialStatusId, request.DeclaredHouseholdSize, request.Address, request.Notes,
+                request.CaseTypeIds ?? [], request.PriorityId, request.IncomeStatusId, request.MonthlyIncome, request.IncomeSources), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
 
@@ -82,9 +86,10 @@ internal sealed class BeneficiaryEndpoints : IEndpoint
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Delete);
     }
 
+    /// <summary>FAM-A2 (plan §4.1): the family-level fields only - the national id and date of birth are the members'.</summary>
     private sealed record UpdateBeneficiaryRequest(
-        string FullNameAr, string? NationalId, DateOnly? DateOfBirth, string? Phone,
-        Guid SocialStatusId, int? HouseholdSize, string? Address, string? Notes, IReadOnlyList<Guid>? CaseTypeIds, Guid? PriorityId);
+        string FullNameAr, string? Phone, Guid SocialStatusId, int? DeclaredHouseholdSize, string? Address, string? Notes,
+        IReadOnlyList<Guid>? CaseTypeIds, Guid? PriorityId, Guid? IncomeStatusId, decimal? MonthlyIncome, string? IncomeSources);
 
     private sealed record SetActiveRequest(bool IsActive);
 }

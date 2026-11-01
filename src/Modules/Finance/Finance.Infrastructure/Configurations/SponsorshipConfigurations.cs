@@ -41,6 +41,7 @@ internal sealed class SponsorshipConfiguration : IEntityTypeConfiguration<Sponso
         // SponsorSupplierId / BeneficiaryId are bare Guids into sup / ben - no foreign key across schemas.
         builder.HasIndex(s => s.SponsorSupplierId);
         builder.HasIndex(s => s.BeneficiaryId);
+        builder.HasIndex(s => s.MemberId); // FAM-A3: a bare Guid into ben.FamilyMembers, no FK (the cross-module convention)
         builder.HasIndex(s => s.Status);
 
         builder.Property<uint>("xmin").IsRowVersion();
@@ -100,5 +101,29 @@ internal sealed class SponsorSettingsConfiguration : IEntityTypeConfiguration<Sp
         builder.Property(s => s.SupplierId).ValueGeneratedNever();
 
         builder.Property<uint>("xmin").IsRowVersion();
+    }
+}
+
+/// <summary>FAM-A4: insert-only (the migration adds the triggers and the REVOKE) - no <c>xmin</c>. One row per
+/// (sponsorship, source family event): the handlers' idempotency backstop.</summary>
+internal sealed class SponsorshipEventConfiguration : IEntityTypeConfiguration<SponsorshipEvent>
+{
+    public void Configure(EntityTypeBuilder<SponsorshipEvent> builder)
+    {
+        builder.ToTable("SponsorshipEvents", t =>
+        {
+            t.HasCheckConstraint("CK_SponsorshipEvents_Kind", "\"Kind\" BETWEEN 1 AND 2");
+            t.HasCheckConstraint("CK_SponsorshipEvents_Outcome", "\"Outcome\" BETWEEN 1 AND 2");
+        });
+        builder.HasKey(e => e.Id);
+        builder.Property(e => e.Id).ValueGeneratedNever();
+        builder.Property(e => e.Kind).HasConversion<byte>();
+        builder.Property(e => e.Outcome).HasConversion<byte>();
+        builder.Property(e => e.Note).HasMaxLength(SponsorshipEvent.NoteMax);
+
+        builder.HasOne<Sponsorship>().WithMany().HasForeignKey(e => e.SponsorshipId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(e => new { e.SponsorshipId, e.SourceEventId }).IsUnique();
+
+        // From/To/MemberId are bare Guids into ben - no foreign key across schemas.
     }
 }

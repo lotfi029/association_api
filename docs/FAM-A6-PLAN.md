@@ -1,8 +1,13 @@
 # FAM-A6 plan: the Finance members lookup, the family number on sponsorships, and the catalog label
 
-**Repo:** `accosiation_api` · **Branch:** `claude/relaxed-gates-rnwsiy` · **PR:** #34 (stays a draft)
+**Repo:** `association_api` · **Branch:** `claude/relaxed-gates-rnwsiy` · **PR:** #34 (stays a draft)
 **Base:** `48d1c31` (FAM-A5) · **One session, one commit**
 **Unblocks:** web FAM-W4 (D1–D3). Then the coupled release of API #34 + web #21.
+
+> Copied in at FAM-A6 from the owner's plan. Two corrections from the Step 0 reconnaissance (PROGRESS `## FAM-A6`):
+> the AMS0002 pragma and allow-list entry the plan names don't exist for `GetMembersAsync` (`FamilyMember` is not a
+> watched type), so the new read carries none either; and the catalog has no Arabic **entity** label - D3 was applied
+> as per-permission `labelAr` renames only (owner's answer).
 
 ## 1. Why
 

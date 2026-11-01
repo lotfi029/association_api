@@ -38,6 +38,39 @@ public static class EgyptianNationalId
         88,
     ]);
 
+    /// <summary>FAM-A1 (FAM-A0 R2/M5): the one normalisation rule for a typed national id - trimmed, Arabic-Indic
+    /// (U+0660-0669) and Persian (U+06F0-06F9) digits mapped to 0-9, every other non-digit removed, and an empty result
+    /// becomes null. Family members store this form, so spacing, dashes or Arabic digits never hide a duplicate. The
+    /// <c>FamiliesV1</c> migration's SQL applies the identical rule (<c>btrim</c> → <c>translate</c> → strip
+    /// <c>[^0-9]</c> → <c>nullif ''</c>), and its proof compares the two on every row. Structural validity is still
+    /// <see cref="TryParse"/>'s job: a normalised value may be malformed (a warning, FR-BEN-005).</summary>
+    public static string? Normalize(string? value)
+    {
+        if (value is null)
+        {
+            return null;
+        }
+
+        var digits = new System.Text.StringBuilder(value.Length);
+        foreach (char c in value.Trim())
+        {
+            if (c is >= '0' and <= '9')
+            {
+                digits.Append(c);
+            }
+            else if (c is >= '٠' and <= '٩')
+            {
+                digits.Append((char)('0' + (c - '٠')));
+            }
+            else if (c is >= '۰' and <= '۹')
+            {
+                digits.Append((char)('0' + (c - '۰')));
+            }
+        }
+
+        return digits.Length == 0 ? null : digits.ToString();
+    }
+
     /// <summary><paramref name="today"/> is a parameter, never <c>DateTime.Now</c> (CLAUDE.md:
     /// no clock in domain code) - callers pass <c>DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime)</c>.</summary>
     public static bool TryParse(string? value, DateOnly today, out NationalIdInfo info)

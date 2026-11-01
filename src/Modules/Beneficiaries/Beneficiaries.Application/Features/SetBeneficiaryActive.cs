@@ -5,7 +5,6 @@ using Beneficiaries.Infrastructure;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 using SharedKernel;
 
 namespace Beneficiaries.Application.Features;
@@ -15,17 +14,9 @@ internal sealed class SetBeneficiaryActiveValidator : AbstractValidator<SetBenef
     public SetBeneficiaryActiveValidator() => RuleFor(c => c.Id).NotEmpty();
 }
 
-/// <summary>Inventory.Beneficiaries.ChangeStatus.
-/// <para>
-/// <b>INV-FIX-4/M9:</b> reactivating a beneficiary re-enters `UX_Beneficiaries_NationalId`'s own
-/// filtered scope (`IsActive`), so a national id that was free while this row was inactive can by
-/// now belong to a different active beneficiary - checked up front, with a caught 23505 as a race
-/// backstop (two concurrent reactivations of rows that happen to share a national id), rather than
-/// leaving a real 23505 to surface as a generic `Database.UniqueViolation` (the global exception
-/// handler still catches it, but this is a codeable, expected business failure, not a coincidence
-/// worth treating as a database anomaly).
-/// </para>
-/// </summary>
+/// <summary>Inventory.Beneficiaries.ChangeStatus. FAM-A1 (FAM-A0 R8): the INV-FIX-4/M9 national-id check on reactivation and
+/// its 23505 mapping are gone - national ids live on the family members, unique across every status, so reactivating a
+/// family can no longer clash on one. FAM-A2: reactivating needs an active head (409 <c>Family.NoActiveHead</c>).</summary>
 internal sealed class SetBeneficiaryActiveHandler(BeneficiariesDbContext db) : ICommandHandler<SetBeneficiaryActiveCommand>
 {
     public async Task<Result> HandleAsync(SetBeneficiaryActiveCommand command, CancellationToken ct = default)
@@ -38,14 +29,16 @@ internal sealed class SetBeneficiaryActiveHandler(BeneficiariesDbContext db) : I
 
         if (command.IsActive)
         {
-            if (!string.IsNullOrWhiteSpace(beneficiary.NationalId))
+            // FAM-A4 (plan §4.5): a merged family stays inactive - its members live in the family it was merged into.
+            if (beneficiary.MergedIntoId is not null)
             {
-                bool taken = await db.Beneficiaries
-                    .AnyAsync(b => b.NationalId == beneficiary.NationalId && b.IsActive && b.Id != beneficiary.Id, ct);
-                if (taken)
-                {
-                    return Result.Failure(BeneficiaryErrors.NationalIdTaken);
-                }
+                return Result.Failure(FamilyErrors.MergedCannotActivate);
+            }
+
+            // FAM-A2 (plan §3 rule 2): a family can't become active without an active head.
+            if (!await db.FamilyMembers.AnyAsync(m => m.FamilyId == beneficiary.Id && m.IsHead && m.Status == MemberStatus.Active, ct))
+            {
+                return Result.Failure(FamilyErrors.NoActiveHead);
             }
 
             beneficiary.Activate();
@@ -55,15 +48,7 @@ internal sealed class SetBeneficiaryActiveHandler(BeneficiariesDbContext db) : I
             beneficiary.Deactivate();
         }
 
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: "23505" })
-        {
-            return Result.Failure(BeneficiaryErrors.NationalIdTaken);
-        }
-
+        await db.SaveChangesAsync(ct);
         return Result.Success();
     }
 }
