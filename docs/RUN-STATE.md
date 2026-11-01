@@ -14,8 +14,8 @@
 | Phase | Repo | Status | Commit | Start | End |
 |---|---|---|---|---|---|
 | A0 | both (docs) | done | ec1fc0a | 2026-11-01 15:45 | 16:06 |
-| A1 | api | in progress | | 16:06 | |
-| W1 | web | | | | |
+| A1 | api | done | 6c4bf2c | 16:06 | 17:20 |
+| W1 | web | in progress | | 17:20 | |
 | A2 | api | | | | |
 | A3 | api | | | | |
 | A4 | api | | | | |
@@ -25,11 +25,11 @@
 | W4 | web | | | | |
 | Z | both | | | | |
 
-**RELEASE-1:** API A1 SHA = _pending_ · web W1 SHA = _pending_
+**RELEASE-1:** API A1 SHA = `6c4bf2c` · web W1 SHA = _pending_
 
 ## Current step
 
-A1: code rename done; FamilyRenameV1 written; applying on dev (dump /home/user/backups/A1-20261101-1622.dump).
+W1 step 0: read the A1 hand-off (PROGRESS ## A1), branch claude/zen-tesla-fhzde4 in association_web; API PR #36 open (draft).
 
 ## DECISIONS
 
@@ -64,11 +64,17 @@ A1: code rename done; FamilyRenameV1 written; applying on dev (dump /home/user/b
 - **D-4:** this container's `AMS_TEST_PASSWORD` has no digit (the policy refuses it). It is derived in memory (the value plus a digit) by `/home/user/runenv.sh`, outside both repos; no value is stored.
 
 - **D-1** (F3): person routes are nested under the family, not `/api/beneficiaries/{id}` as plan §4 has them.
+- **D-5 (A1):** the alias routes keep the FAM JSON only on the family GET/PUT/POST (what F3 names); `/members`, restructure, attachments and lookups under `/api/beneficiaries/*` serve the NEW person shapes (RELEASE 1 ships API and web together).
+- **D-6 (A1):** a malformed national id is now a 400 (ERD rule 3), no longer a FAM warning; proofs fam A2.4 and rv3 11 updated.
 - **D-2:** `case-study-form.docx` is missing, so the form wording comes from ERD §2 and the prototype tab.
 
 ## PRE-EXISTING (red on master too)
 
 - `bs A6.1`: `/api/kitchen/reports/production//csv` returns 404 on a fresh database with no production order (data-dependent). Master `964f60a`: 93/94.
+
+## PRE-EXISTING (continued)
+
+- `ds C1` fails only when another runner first receives vendor stock into the same fixture warehouse (rv3 before ds); `ds` alone 11/11. Ordering data, not code.
 
 ## BLOCKERS
 
