@@ -47,5 +47,8 @@ internal static class CaseDataErrors
     public static readonly Error NeedLineInUse = Error.Conflict("NeedLine.InUse", "This line has income, expense lines or documents tied to it - cancel it instead.");
     public static readonly Error NeedLineClosed = Error.Conflict("NeedLine.Closed", "A fulfilled or cancelled line cannot be edited - change its status first.");
     public static readonly Error DocumentTypeNotFound = Error.BadRequest("NeedDocument.TypeNotFound", "The document type was not found.");
+    public static readonly Error NeedHealthRequired = Error.Forbidden("Need.HealthRequired", "Medical (sensitive) needs need the members' health permission.");
+    public static readonly Error NeedNoteRequired = Error.BadRequest("NeedLine.NoteRequired", "Write the reason (3 characters at least) for a waiting or cancelled line.");
+    public static readonly Error NeedBeneficiaryNotWaitable = Error.Conflict("NeedLine.BeneficiaryNotWaitable", "This need has no active person to put on the waiting list.");
     public static readonly Error NeedDocumentNotFound = Error.NotFound("NeedDocument.NotFound", "The document was not found.");
 }

@@ -68,6 +68,13 @@ internal sealed class NeedLine : Entity, IAuditable
         Touch();
     }
 
+    /// <summary>ERD rule 10: a Fulfilled or Cancelled line keeps everything but its notes.</summary>
+    public void SetNotes(string? notes)
+    {
+        Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
+        Touch();
+    }
+
     public void ChangeStatus(NeedLineStatus status, DateOnly date, string? note)
     {
         Status = status;

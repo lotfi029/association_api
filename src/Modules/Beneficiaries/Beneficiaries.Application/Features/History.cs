@@ -35,6 +35,12 @@ internal static class AuditEntityNames
     public static readonly string[] CaseTypeNames = [FamilyCaseType, "BeneficiaryCaseType"];
     public static readonly string[] AttachmentNames = [Attachment, "BeneficiaryAttachment"];
 
+    /// <summary>FC A2/A3: the case-study rows of a family (new in this release - one name each).</summary>
+    public static readonly string[] CaseDataNames = ["FamilyHousing", "FamilyResearch", "FamilyIncome", "FamilyExpense", "Need", "NeedLine", "NeedDocument"];
+
+    /// <summary>F4: the label that replaces a sensitive need row's values without the health permission.</summary>
+    public const string HealthRedacted = "بيانات صحية مخفية";
+
     /// <summary>The canonical (post-release) name of a stored row, given the family it was read for.</summary>
     public static string Canonical(string storedName, string? entityId, Guid familyId) => storedName switch
     {
@@ -61,16 +67,33 @@ internal static class FamilyHistory
         string[] attachmentIds = onlyBeneficiaryId is null
             ? [.. (await db.Attachments.AsNoTracking().Where(a => a.FamilyId == familyId).Select(a => a.Id).ToListAsync(ct)).Select(g => g.ToString())]
             : [];
+        bool familyRows = onlyBeneficiaryId is null;
+
+        // FC A2/A3: the family's case-study rows (housing and research are keyed by the family id; the rest by their own).
+        List<Guid> needIds = familyRows ? await db.Needs.AsNoTracking().Where(n => n.FamilyId == familyId).Select(n => n.Id).ToListAsync(ct) : [];
+        List<Guid> lineIds = needIds.Count == 0 ? [] : await db.NeedLines.AsNoTracking().Where(l => needIds.Contains(l.NeedId)).Select(l => l.Id).ToListAsync(ct);
+        var docs = needIds.Count == 0 ? [] : await db.NeedDocuments.AsNoTracking().Where(d => needIds.Contains(d.NeedId)).Select(d => new { d.Id, d.NeedId }).ToListAsync(ct);
+        var money = familyRows
+            ? await db.FamilyIncomes.AsNoTracking().Where(m => m.FamilyId == familyId).Select(m => new { m.Id, m.NeedLineId })
+                .Concat(db.FamilyExpenses.AsNoTracking().Where(m => m.FamilyId == familyId).Select(m => new { m.Id, m.NeedLineId })).ToListAsync(ct)
+            : [];
+        HashSet<Guid> sensitiveNeeds = health || needIds.Count == 0 ? [] : [.. await SensitiveNeeds.NeedIds(db).Where(id => needIds.Contains(id)).ToListAsync(ct)];
+        HashSet<Guid> sensitiveLines = sensitiveNeeds.Count == 0 ? [] : [.. await db.NeedLines.AsNoTracking().Where(l => sensitiveNeeds.Contains(l.NeedId)).Select(l => l.Id).ToListAsync(ct)];
+        HashSet<string> redactedIds = [.. sensitiveNeeds.Select(g => g.ToString()), .. sensitiveLines.Select(g => g.ToString()),
+            .. docs.Where(d => sensitiveNeeds.Contains(d.NeedId)).Select(d => d.Id.ToString()),
+            .. money.Where(m => m.NeedLineId is Guid l && sensitiveLines.Contains(l)).Select(m => m.Id.ToString())];
+        string[] caseIds = [familyId.ToString(), .. needIds.Select(g => g.ToString()), .. lineIds.Select(g => g.ToString()),
+            .. docs.Select(d => d.Id.ToString()), .. money.Select(m => m.Id.ToString())];
         string family = familyId.ToString();
         string caseTypePrefix = family + ",";
-        bool familyRows = onlyBeneficiaryId is null;
 
         List<AuditLog> rows = await db.Set<AuditLog>().AsNoTracking()
             .Where(a => a.Module == "ben" && (
                 familyRows && AuditEntityNames.FamilyNames.Contains(a.EntityName) && a.EntityId == family
                 || AuditEntityNames.BeneficiaryNames.Contains(a.EntityName) && personIds.Contains(a.EntityId!)
                 || familyRows && AuditEntityNames.CaseTypeNames.Contains(a.EntityName) && a.EntityId!.StartsWith(caseTypePrefix)
-                || familyRows && AuditEntityNames.AttachmentNames.Contains(a.EntityName) && attachmentIds.Contains(a.EntityId!)))
+                || familyRows && AuditEntityNames.AttachmentNames.Contains(a.EntityName) && attachmentIds.Contains(a.EntityId!)
+                || familyRows && AuditEntityNames.CaseDataNames.Contains(a.EntityName) && caseIds.Contains(a.EntityId!)))
             .OrderByDescending(a => a.Timestamp).ThenBy(a => a.Id)
             .Take(500)
             .ToListAsync(ct);
@@ -84,6 +107,14 @@ internal static class FamilyHistory
             string entity = AuditEntityNames.Canonical(r.EntityName, r.EntityId, familyId);
             bool redact = entity == AuditEntityNames.Beneficiary && !health;
             Guid? user = Guid.TryParse(r.UserId, out Guid u) ? u : null;
+            if (r.EntityId is not null && redactedIds.Contains(r.EntityId))
+            {
+                // F4: a sensitive need's row - no column, no value, only the redaction label.
+                JsonElement label = JsonSerializer.SerializeToElement(new Dictionary<string, string> { ["redacted"] = AuditEntityNames.HealthRedacted });
+                return new FamilyHistoryItem(r.Timestamp.UtcDateTime, r.Action.ToString(), entity, r.EntityId, AuditEntityNames.HealthRedacted, [],
+                    null, label, user, user is Guid rid && names.TryGetValue(rid, out string? rn) ? rn : null);
+            }
+
             return new FamilyHistoryItem(
                 r.Timestamp.UtcDateTime, r.Action.ToString(), entity, r.EntityId,
                 r.EntityId is not null && numbers.TryGetValue(r.EntityId, out string? n) ? n : null,

@@ -1855,4 +1855,13 @@
   <data name="NeedDocument.NotFound" xml:space="preserve">
     <value>المستند غير موجود.</value>
   </data>
+  <data name="Need.HealthRequired" xml:space="preserve">
+    <value>الاحتياجات الطبية (الحساسة) تحتاج صلاحية البيانات الصحية للمستفيدين.</value>
+  </data>
+  <data name="NeedLine.NoteRequired" xml:space="preserve">
+    <value>اكتب السبب (3 أحرف على الأقل) لبند في الانتظار أو ملغى.</value>
+  </data>
+  <data name="NeedLine.BeneficiaryNotWaitable" xml:space="preserve">
+    <value>لا يوجد مستفيد نشط في هذا الاحتياج لنقله إلى قائمة الانتظار.</value>
+  </data>
 </root>

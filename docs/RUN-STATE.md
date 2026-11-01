@@ -16,8 +16,8 @@
 | A0 | both (docs) | done | ec1fc0a | 2026-11-01 15:45 | 16:06 |
 | A1 | api | done | 6c4bf2c | 16:06 | 17:20 |
 | W1 | web | done | f246246 (web) | 17:20 | 18:18 |
-| A2 | api | done | (this commit) | 18:00 | 18:45 |
-| A3 | api | | | | |
+| A2 | api | done | 562be44 | 18:00 | 18:45 |
+| A3 | api | done | (this commit) | 18:46 | 19:15 |
 | A4 | api | | | | |
 | A5 | api | | | | |
 | W2 | web | | | | |
@@ -29,7 +29,7 @@
 
 ## Current step
 
-A3: needs (tree CRUD, lines, status/waiting, documents, health on every path, waiting list).
+A4: BuildingBlocks.Documents, the dossier PDF, ExportNumberSeqV1, the export endpoint, Inventory.Beneficiaries.Export.
 
 ## DECISIONS
 

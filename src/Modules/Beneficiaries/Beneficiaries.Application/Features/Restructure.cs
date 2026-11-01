@@ -137,6 +137,7 @@ internal sealed class ChangeFamilyHeadHandler(
             return Result.Failure(FamilyErrors.AlreadyMerged);
         }
 
+        await AdvisoryLock.AcquireXactAsync(db, [FamilyLinkLock.KeyFor(family.Id)], ct); // FC A2 (F8): family key before person keys
         List<Beneficiary> active = await db.Beneficiaries.Where(m => m.FamilyId == family.Id && m.Status == BeneficiaryStatus.Active).ToListAsync(ct);
         Beneficiary? newHead = active.FirstOrDefault(m => m.Id == command.NewHeadMemberId);
         if (newHead is null || newHead.IsHead)
@@ -180,6 +181,7 @@ internal sealed class ChangeFamilyHeadHandler(
             };
             oldHead.StepDown(relation, other, status, command.StatusDate ?? today, status == BeneficiaryStatus.Active ? null : command.ReasonText);
             await db.SaveChangesAsync(ct);
+            await NeedLifecycle.CancelOpenLinesAsync(db, oldHead.Id, status, command.StatusDate ?? today, ct); // ERD rule 15
         }
 
         // 2nd save: the new head, everyone's relation to them, the family name, the event.
@@ -210,6 +212,7 @@ internal sealed class ChangeFamilyHeadHandler(
             }),
             RestructureRules.Actor(currentUser), timeProvider.GetUtcNow().UtcDateTime));
         await db.SaveChangesAsync(ct);
+        await FamilyTotalsService.RecomputeAsync(db, family.Id, ct); // an old head who died or left leaves the count
         return Result.Success();
     }
 }

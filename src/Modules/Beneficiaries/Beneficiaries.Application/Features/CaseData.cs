@@ -52,8 +52,8 @@ internal static class FamilyTotalsService
         f.WaitingLinesCount, f.OpenNeedsOneTimeCost, f.OpenNeedsMonthlyCost);
 }
 
-/// <summary>FC A2/A3 (lifecycle, ERD rules): when people move to another family (move, split or merge), THEIR needs (with
-/// the needs' lines and documents) and THEIR income/expense lines follow them; the family-level ones stay with the family
+/// <summary>FC A2/A3 (lifecycle, ERD rule 15): when people move to another family (move, split or merge), THEIR open needs
+/// (with the needs' lines and documents), THEIR attachments and THEIR income/expense lines follow them; the family-level ones stay with the family
 /// they were recorded on (on a merge, the inactive source keeps them as history). Tracked updates - audited (no set-based
 /// write on an <c>IAuditable</c>). Both families' totals are recomputed.</summary>
 internal static class CaseDataLifecycle
@@ -63,9 +63,21 @@ internal static class CaseDataLifecycle
     {
         if (people.Count > 0)
         {
-            foreach (Need need in await db.Needs.Where(n => n.FamilyId == fromFamilyId && n.BeneficiaryId != null && people.Contains(n.BeneficiaryId.Value)).ToListAsync(ct))
+            // ERD rule 15: the person's OPEN needs (with their lines and documents) and their attachments move; a closed need
+            // stays as history on the family it was recorded on.
+            List<Need> moving = await db.Needs.Where(n => n.FamilyId == fromFamilyId && n.BeneficiaryId != null && people.Contains(n.BeneficiaryId.Value)
+                && (n.Status == NeedLineStatus.Open || n.Status == NeedLineStatus.Waiting || n.Status == NeedLineStatus.InProgress)).ToListAsync(ct);
+            Guid[] movingIds = [.. moving.Select(n => n.Id)];
+            foreach (Need need in moving)
             {
                 need.MoveToFamily(toFamilyId);
+            }
+
+            List<Guid> docAttachments = await db.NeedDocuments.Where(d => movingIds.Contains(d.NeedId)).Select(d => d.AttachmentId).ToListAsync(ct);
+            foreach (Attachment a in await db.Attachments.Where(a => a.FamilyId == fromFamilyId
+                && (a.BeneficiaryId != null && people.Contains(a.BeneficiaryId.Value) || docAttachments.Contains(a.Id))).ToListAsync(ct))
+            {
+                a.MoveToFamily(toFamilyId);
             }
 
             foreach (IncomeLine line in await db.FamilyIncomes.Where(l => l.FamilyId == fromFamilyId && l.BeneficiaryId != null && people.Contains(l.BeneficiaryId.Value)).ToListAsync(ct))

@@ -56,7 +56,7 @@ internal sealed class GetAttachmentsValidator : AbstractValidator<GetAttachments
 }
 
 /// <summary>Inventory.Families.Attachments.View. Newest first; the uploader's Arabic name through Hr's directory.</summary>
-internal sealed class GetAttachmentsHandler(BeneficiariesDbContext db, IEmployeeDirectory employees)
+internal sealed class GetAttachmentsHandler(BeneficiariesDbContext db, IEmployeeDirectory employees, ICurrentUser currentUser)
     : IQueryHandler<GetAttachmentsQuery, IReadOnlyList<AttachmentItem>>
 {
     public async Task<Result<IReadOnlyList<AttachmentItem>>> HandleAsync(GetAttachmentsQuery query, CancellationToken ct = default)
@@ -66,7 +66,7 @@ internal sealed class GetAttachmentsHandler(BeneficiariesDbContext db, IEmployee
             return Result.Failure<IReadOnlyList<AttachmentItem>>(FamilyErrors.NotFound);
         }
 
-        List<Attachment> rows = await db.Attachments.AsNoTracking()
+        List<Attachment> rows = await SensitiveAttachments.Visible(db, db.Attachments.AsNoTracking(), currentUser)
             .Where(a => a.FamilyId == query.FamilyId)
             .OrderByDescending(a => a.UploadedAtUtc).ThenByDescending(a => a.Id)
             .ToListAsync(ct);
@@ -172,12 +172,12 @@ internal sealed class GetAttachmentContentValidator : AbstractValidator<GetAttac
 
 /// <summary>Inventory.Families.Attachments.View. The attachment must belong to the named beneficiary (404
 /// otherwise).</summary>
-internal sealed class GetAttachmentContentHandler(BeneficiariesDbContext db)
+internal sealed class GetAttachmentContentHandler(BeneficiariesDbContext db, ICurrentUser currentUser)
     : IQueryHandler<GetAttachmentContentQuery, AttachmentContent>
 {
     public async Task<Result<AttachmentContent>> HandleAsync(GetAttachmentContentQuery query, CancellationToken ct = default)
     {
-        AttachmentContent? content = await db.Attachments.AsNoTracking()
+        AttachmentContent? content = await SensitiveAttachments.Visible(db, db.Attachments.AsNoTracking(), currentUser)
             .Where(a => a.Id == query.AttachmentId && a.FamilyId == query.FamilyId)
             .Select(a => new AttachmentContent(a.StoragePath, a.ContentType, a.OriginalName, a.IsImage))
             .FirstOrDefaultAsync(ct);
@@ -200,11 +200,11 @@ internal sealed class RemoveAttachmentValidator : AbstractValidator<RemoveAttach
 /// <summary>Inventory.Families.Attachments.Manage. <b>BR-007 exception (owner-approved, change #2):</b> the row is
 /// deleted - a tracked delete, so the audit interceptor records it with the row's values - and the stored path is
 /// returned; the endpoint deletes the file only after this command's transaction has committed.</summary>
-internal sealed class RemoveAttachmentHandler(BeneficiariesDbContext db) : ICommandHandler<RemoveAttachmentCommand, string>
+internal sealed class RemoveAttachmentHandler(BeneficiariesDbContext db, ICurrentUser currentUser) : ICommandHandler<RemoveAttachmentCommand, string>
 {
     public async Task<Result<string>> HandleAsync(RemoveAttachmentCommand command, CancellationToken ct = default)
     {
-        Attachment? attachment = await db.Attachments
+        Attachment? attachment = await SensitiveAttachments.Visible(db, db.Attachments, currentUser)
             .FirstOrDefaultAsync(a => a.Id == command.AttachmentId && a.FamilyId == command.FamilyId, ct);
         if (attachment is null)
         {
@@ -214,5 +214,21 @@ internal sealed class RemoveAttachmentHandler(BeneficiariesDbContext db) : IComm
         db.Attachments.Remove(attachment);
         await db.SaveChangesAsync(ct);
         return Result.Success(attachment.StoragePath);
+    }
+}
+
+/// <summary>FC A3 (F4): an attachment linked (<c>NeedDocuments</c>) to a SENSITIVE need is health data - without
+/// <c>Members.Health</c> it is absent from the list, and the download and the remove answer 404 as if it did not exist.</summary>
+internal static class SensitiveAttachments
+{
+    public static IQueryable<Attachment> Visible(BeneficiariesDbContext db, IQueryable<Attachment> attachments, ICurrentUser currentUser)
+    {
+        if (currentUser.HasPermission(BeneficiariesPermissions.Members.Health))
+        {
+            return attachments;
+        }
+
+        IQueryable<Guid> sensitiveNeeds = SensitiveNeeds.NeedIds(db);
+        return attachments.Where(a => !db.NeedDocuments.Any(d => d.AttachmentId == a.Id && sensitiveNeeds.Contains(d.NeedId)));
     }
 }

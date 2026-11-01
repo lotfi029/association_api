@@ -44,9 +44,9 @@ internal sealed class Need : Entity, IAuditable
         Touch();
     }
 
-    /// <summary>H3: the need's status from its lines - any Open → Open; else any Waiting → Waiting; else any InProgress →
-    /// InProgress; else any Fulfilled → Fulfilled; else (all cancelled, or none) Cancelled. Costs count the open lines
-    /// (Open/Waiting/InProgress) only; a yearly line counts as a twelfth of its total per month.</summary>
+    /// <summary>ERD rule 10: the need's status from its lines - any Open or InProgress line → Open; otherwise any Waiting →
+    /// Waiting; all Cancelled (or none) → Cancelled; otherwise Fulfilled. Costs count the open lines (Open/Waiting/InProgress)
+    /// only; a yearly line counts as a twelfth of its total per month (rule 11).</summary>
     public void Recompute(IReadOnlyCollection<NeedLine> lines)
     {
         LinesCount = lines.Count;
@@ -63,15 +63,10 @@ internal sealed class Need : Entity, IAuditable
     public static NeedLineStatus DeriveStatus(IEnumerable<NeedLineStatus> statuses)
     {
         var set = statuses.ToHashSet();
-        foreach (NeedLineStatus s in new[] { NeedLineStatus.Open, NeedLineStatus.Waiting, NeedLineStatus.InProgress, NeedLineStatus.Fulfilled })
-        {
-            if (set.Contains(s))
-            {
-                return s;
-            }
-        }
-
-        return NeedLineStatus.Cancelled;
+        return set.Contains(NeedLineStatus.Open) || set.Contains(NeedLineStatus.InProgress) ? NeedLineStatus.Open
+            : set.Contains(NeedLineStatus.Waiting) ? NeedLineStatus.Waiting
+            : set.Count == 0 || set.All(s => s == NeedLineStatus.Cancelled) ? NeedLineStatus.Cancelled
+            : NeedLineStatus.Fulfilled;
     }
 
     public bool IsOpen => Status is NeedLineStatus.Open or NeedLineStatus.Waiting or NeedLineStatus.InProgress;

@@ -1843,4 +1843,13 @@
   <data name="NeedDocument.NotFound" xml:space="preserve">
     <value>The document was not found.</value>
   </data>
+  <data name="Need.HealthRequired" xml:space="preserve">
+    <value>Medical (sensitive) needs need the members' health permission.</value>
+  </data>
+  <data name="NeedLine.NoteRequired" xml:space="preserve">
+    <value>Write the reason (3 characters at least) for a waiting or cancelled line.</value>
+  </data>
+  <data name="NeedLine.BeneficiaryNotWaitable" xml:space="preserve">
+    <value>This need has no active person to put on the waiting list.</value>
+  </data>
 </root>

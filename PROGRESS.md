@@ -17040,3 +17040,96 @@ kit.MealDistributionLines|11
   idempotent).
 - **Regression:** fc1 9/9, fam 36/36, bs 45/46 (A6.1 pre-existing), fin5 12/12, rv3 9/9, csv1 8/8 → **119/120**.
 - **Gates:** build `-warnaserror` (0 warnings), format-check, check-resx, check-ledgers.
+
+## A3 — needs: tree, needs, lines, status and waiting, documents, health on every path, lifecycle (cloud, claude/zen-tesla-fhzde4)
+
+Families run, phase A3 (ERD v4 §4 rules 7–16, H1–H6, review F4). No migration: `FamilyCaseDataV1` (A2) already created
+the needs tables and `need_number_seq`.
+
+### API
+- **Tree (rule 7, H1):**
+  - `GET /api/need-categories/tree` (Settings.View, includes inactive nodes); `POST /api/need-categories`, `PUT /{id}`,
+    `POST /{id}/active` (Settings.Update).
+  - Picker: `GET /api/families/lookups/need-tree` (Beneficiaries.View, active nodes only).
+  - Rules: at most 3 levels (400 `NeedCategory.TooDeep`). Target, sensitivity, minimum age and social statuses are set on
+    a root only (400 `RootRulesOnly`); a root needs a target (400). Names are unique among siblings (409). The parent
+    never changes. Nodes are deactivated, never deleted.
+  - A sensitive root and its branch are absent without Members.Health, in Settings too.
+- **Needs (rule 8, H2/H4):** `POST /api/families/{id}/need-lines` → `{needId, needNumber, created, lineId}`.
+  - The root must be level 1 and active; the category a selectable, active node under it (400).
+  - Target: Family → no person (400); Beneficiary → a person (400); Either → optional. The person must be an active member.
+  - The root's minimum age and social statuses are checked (N5: زواج from 16, singles only → 409 `Need.MinAge` /
+    `Need.SocialStatus`).
+  - The line joins the open need of (family, person, root) or opens one (`NED_000001`). This runs under the family key,
+    with `UX_Needs_OneOpenPerRoot` as the backstop.
+  - Unit and unit cost default from the node.
+- **Reads:** `GET /api/families/{id}/needs?rootId&beneficiaryId&status`, `GET /api/needs/{id}`. Needs and their lines come
+  open first and cancelled last (D6), with the category path («أجهزة › ثلاجة») and the documents.
+- **Status (rules 10–12):** `POST /api/need-lines/{id}/status {status, note, markBeneficiaryWaiting, markFamilyWaiting}`.
+  - The need's status is derived: Open/InProgress → Open; otherwise Waiting; all Cancelled → Cancelled; otherwise
+    Fulfilled.
+  - Waiting and Cancelled need a reason (400 `NeedLine.NoteRequired`).
+  - W3: the person and/or the family are marked waiting **only when asked**.
+  - Costs: one-time = open one-time lines; monthly = open monthly lines + yearly ÷ 12.
+  - A Fulfilled or Cancelled line is locked except its notes (409 `NeedLine.Closed`).
+- **Edit / delete (rule 16):**
+  - `PUT /api/need-lines/{id}`, `PUT /api/needs/{id}` (priority, notes).
+  - `DELETE /api/need-lines/{id}` deletes only an OPEN line that nothing links to (409 `NeedLine.InUse` otherwise). The
+    need goes with its last line. This is a recorded BR-007 exception (a data-entry fix).
+- **Documents (rule 14, H5):**
+  - `POST /api/needs/{id}/documents` (multipart: file, documentTypeId, needLineId?, documentDate?, note?, title?) and
+    `DELETE …/documents/{docId}` (Attachments.Manage).
+  - These go through the attachment pipeline: the same type and content check, the same 50-file cap, the file moved into
+    place after commit. The attachment carries the need's person.
+  - Delete removes the link and the attachment row (the BS-A3 exception); the file is deleted after commit.
+- **Waiting list (rule 12):** `GET /api/waiting-list?kind=family|beneficiary|line` (priority, then longest waiting) and
+  `/counts` for the badge.
+- **Family list filters:** `needRootId`, `needCategoryId`, `hasOpenNeeds`, `hasWaitingLines`, `hasOpenMarriageNeed`. A
+  sensitive root or category → 403 without Health.
+- **Lifecycle (rule 15):**
+  - A moved person's OPEN needs (with their lines and documents), their attachments and their money lines follow them;
+    closed needs stay where they were recorded. Both families are recomputed.
+  - Death or leaving (a person status change, or the old head in a head change) cancels the person's open lines («وفاة» /
+    «ترك الأسرة») and clears waiting.
+  - Fixed while proving it: the head change now recomputes the family totals. In A2, an old head who died stayed counted
+    in `MembersCount` — 4 dev families written by the A2 run were stale. That derived column was repaired by one guarded
+    SQL `UPDATE` with the same formula (BEN_0435, 0448, 0508, 0521).
+- **F4 health on every path** (`SensitiveNeeds`, `SensitiveAttachments`). Without Members.Health:
+  - **Lists:** sensitive needs are absent from the list.
+  - **Writes and reads by id:** 404 on GET, PUT, status, delete and the document routes. The route's own Update claim may
+    answer 403 first.
+  - **Filters:** a sensitive one → 403.
+  - **Waiting list:** absent there too, as well as from the tree and the Settings tree.
+  - **Attachments:** a sensitive need's document is absent from the attachments list, and its download and remove give
+    404.
+  - **Money:** a line tied to a sensitive line is `isRestricted` (its note and need line hidden); its amount still counts
+    (rule 13).
+  - **History:** the family history includes the case-study rows (housing, research, money, needs, lines, documents); a
+    sensitive one shows no columns or values, only «بيانات صحية مخفية».
+  - **Search and CSV:** no family search or CSV reads need text, and no notification is sent.
+- **resx:** 3 more codes (`Need.HealthRequired`, `NeedLine.NoteRequired`, `NeedLine.BeneficiaryNotWaitable`); Beneficiaries
+  97 codes, 0 missing.
+- `scripts/fc/seed-sample-family.mjs` gains `needs` (F11): a fridge for the family, a monthly heart follow-up for the
+  mother (طبي), and the daughter's bride's equipment (زواج).
+
+### Proofs
+- **fc3 9/9:**
+  - **3.1** the tree: six roots; طبي is 11 × 6 and sensitive; three levels; root rules; sibling names; deactivate; the
+    picker hides طبي without Health.
+  - **3.2** lines: target rule both ways; N5 on the sample family — the 12-year-old gets 409 MinAge, the married son 409
+    SocialStatus, the daughter is allowed; node outside the root 400; the second line joins the need; node defaults
+    («قطعة», 9000, «أجهزة › ثلاجة»); 2 × 8000 = 16000.
+  - **3.3** status: Open + Waiting → Open; all Waiting → Waiting; the family is marked only when asked; Fulfilled +
+    Cancelled → Fulfilled; a closed line is locked except its notes; delete refused for a non-Open line; the need is
+    removed with its last line.
+  - **3.4** costs: monthly 300 + yearly 1200/12 = 400; the family's stored 4500 / 400 / 2 / 2 equals a fresh SUM.
+  - **3.5** F4: every path listed above, checked as a Storekeeper (with Attachments.View, without Health); admin sees all
+    of it.
+  - **3.6** documents: type, line, the mother on the attachment, unknown type 400, delete removes link and row.
+  - **3.7** lifecycle: the person marked waiting when asked; death → line `5|وفاة`, waiting cleared, need Cancelled; a
+    split moves the son's open need, the closed need stays, the target is recomputed.
+  - **3.8** waiting-list counts = list lengths; the four list filters.
+  - **3.9** 6 parallel first lines for one (family, root) → all 201, exactly one need with 6 lines.
+- **Regression:** fc1 9/9, fc2 7/7 (after the repair), fam 36/36, bs 45/46 (A6.1 pre-existing), fin5 12/12, rv3 9/9,
+  ds 11/11 run alone (its C1 depends on order in combined runs — recorded as pre-existing in RUN-STATE).
+- **Gates:** build `-warnaserror`, format-check, check-resx (Beneficiaries 0 missing), `has-pending-model-changes` none.

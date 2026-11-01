@@ -87,11 +87,29 @@ export async function ensureMoney(admin, id) {
   return totals;
 }
 
+const ROOT = { medical: '0f1c0205-0000-7000-8000-000001000000', marriage: '0f1c0205-0000-7000-8000-000002000000', appliances: '0f1c0205-0000-7000-8000-000003000000' };
+const node = (r, i = 0, j = 0) => `0f1c0205-0000-7000-8000-0000${r.toString(16).padStart(2, '0')}${i.toString(16).padStart(2, '0')}${j.toString(16).padStart(2, '0')}00`;
+
+/** A3: the sample family's needs - a fridge for the family (أجهزة), a chronic heart follow-up for the mother (طبي, monthly),
+ * a bride's equipment for the 19-year-old daughter (زواج). Added only when the family has no needs yet. */
+export async function ensureNeeds(admin, id) {
+  if (sql1(`select count(*) from ben."Needs" where "FamilyId"='${id}'`) !== '0') { log('sample family needs exist'); return; }
+  const people = await api('GET', `/api/families/${id}/beneficiaries`, admin);
+  const who = (name) => people.find((p) => p.fullNameAr === name)?.id ?? null;
+  await api('POST', `/api/families/${id}/need-lines`, admin, { rootId: ROOT.appliances, categoryId: node(3, 1), quantity: 1 }, [201]);
+  await api('POST', `/api/families/${id}/need-lines`, admin, { rootId: ROOT.medical, beneficiaryId: who('KPROOF-FC الأم'), categoryId: node(1, 2, 2),
+    description: 'KPROOF متابعة قلب', quantity: 1, unitCost: 600, frequency: 'Monthly', providerOrPlace: 'KPROOF مستشفى' }, [201]);
+  await api('POST', `/api/families/${id}/need-lines`, admin, { rootId: ROOT.marriage, beneficiaryId: who('KPROOF-FC الابنة'), categoryId: node(2, 1),
+    description: 'KPROOF تجهيز', quantity: 1, unitCost: 15000, neededBy: null }, [201]);
+  log('sample family needs added (أجهزة, طبي, زواج)');
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const admin = await adminToken();
   const id = await ensurePeople(admin);
   const parts = process.argv.slice(2);
   if ((parts.length === 0 || parts.includes('money')) && sql1(`select to_regclass('ben."FamilyIncomes"') is not null`) === 't') await ensureMoney(admin, id);
+  if ((parts.length === 0 || parts.includes('needs')) && sql1(`select count(*) from information_schema.tables where table_schema='ben' and table_name='NeedLines'`) === '1') await ensureNeeds(admin, id);
   const n = sql1(`select count(*) from ben."Beneficiaries" b join ben."Families" f on f."Id"=b."FamilyId" where f."NameAr"='${SAMPLE_NAME}'`);
   log(`sample family people: ${n}`);
 }

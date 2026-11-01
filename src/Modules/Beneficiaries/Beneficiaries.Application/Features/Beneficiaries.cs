@@ -562,6 +562,7 @@ internal sealed class ChangeBeneficiaryStatusHandler(
         DateOnly today = OrganizationCalendar.Today(timeProvider);
         BeneficiaryStatus from = member.Status;
         member.ChangeStatus(status, command.Date ?? today, command.Reason);
+        await NeedLifecycle.CancelOpenLinesAsync(db, member.Id, status, command.Date ?? today, ct); // ERD rule 15
         FamilyReasonKind reasonKind = EnumInput.TryParseDefined(command.ReasonKind, out FamilyReasonKind k)
             ? k
             : status == BeneficiaryStatus.Deceased ? FamilyReasonKind.Death : FamilyReasonKind.Other;
