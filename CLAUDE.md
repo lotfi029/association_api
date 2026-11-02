@@ -4638,3 +4638,7 @@ decisions D-19 … D-21 in `docs/RUN-STATE.md`.
   `0`, so the totals JSON keeps its shape). `scripts/kproof/fc2-capture.mjs --compare` is the byte-for-byte check of the
   families reads between two builds (its output holds real data - write it outside the repo). `pg_trgm` and a new audit
   index were measured and not added (RUN-STATE D-22, D-23).
+- **Quality rules (FC-FIX-2e):** the open test is `NeedStatuses.Open` / `IsOpen`; the health test is `currentUser.HasHealth()`;
+  the seeded roots are `NeedRoots`; numbers come from `Family.Number*` / `Beneficiary.NumberSequence`; a reason minimum is
+  `ReasonRules.TooShort`; a blocker code another module sets is a `FamilyRestructureBlockerCodes` constant. The error codes
+  keep their pre-rename strings (`Beneficiary.*` = family, `FamilyMember.*` = person) - never rename a code.

@@ -117,6 +117,12 @@ PRE-EXISTING). Z adds:
   tree contract has no such field; deactivation is the safe action either way.
 - **D-18 (W3):** a line's status is changed from a «الحالة» button opening the need drawer (the waiting prompt needs a
   reason and the two marks), not an inline select.
+- **D-19 (FC-FIX-2):** reopening a closed line moves it into the person's open need of the same root when one exists.
+- **D-20 (FC-FIX-2):** the case-data FKs stay RESTRICT (schema v5 says NO ACTION); the family delete removes its case data
+  first, in order.
+- **D-21 (FC-FIX-2):** list and family-page layout follow the hub IA rule, not the prototype pixel for pixel (recorded).
+- **D-22 / D-23 (FC-FIX-2d):** `pg_trgm` and a new audit-log index were measured and not added - the planner keeps the 3 ms
+  scan, and the existing index already serves every history branch (0.9 ms).
 - **Blockers:** none. **Skipped proofs:** none — Docker ran in this environment (A5 built the image and exported six files
   inside the container); the runbook keeps the CI image build as a release check.
 
@@ -139,3 +145,25 @@ pre-check (M1), a need line added straight as Waiting (M2), a moved money line p
 web money total counting «لا تُحتسب» lines (M6), plus smaller items. Every API finding was proved failing on the unfixed
 API first (`fcfix1`, 8/8 failed → 8/8 passed). M3 (counts reveal a hidden medical need) is kept by owner decision (D-9).
 Before RELEASE 2 the runbook now also runs `tools/proofs/pre-release-2-checks.sql`. Details: PROGRESS `## FC-FIX-1`.
+
+## 7. FC-FIX-2 — the final requirements review, domain Result, performance, quality (2026-11-02)
+
+A last read-only review against the plan, ERD v4 (R1–R15), schema v5 and the prototype found real mismatches; the owner
+decided three (reopen moves into the open need; a per-person `RegisteredOn`; add-as-Waiting restored). Five API commits and
+two web commits, each built, gated and proved:
+
+- **2a / 2b (requirements):** the family delete removes its case data first (it failed on RESTRICT FKs); a person with their
+  own case data can't be deleted (409, not a raw FK error); reopening a line; add as Waiting with the prompt;
+  `MonthlyIncome` follows the income lines; `Beneficiaries.RegisteredOn` (migration `FCFix2PersonRegisteredOn`, RELEASE 2);
+  a need goes with its last line and documents; sensitive roots answer like unknown ones; web: the four-state status pill,
+  guarded reads, the hidden-medical hint, the API's list filters and sorts, prototype labels. `fcfix2` 9/9 failed before,
+  9/9 after.
+- **2c (domain Result):** `Beneficiaries.Domain` has no throw left (46 converted, 13 new codes), guarded by
+  `scripts/check-domain-throws.sh` in CI.
+- **2d (performance):** families list 171 → 47 ms (whole list), totals recompute 18 → 13 commands, waiting list paged in SQL
+  with a priority column; reads byte-identical (`fc2-capture`).
+- **2e (quality):** one helper per repeated rule, dead code out, `Needs.cs` split (a pure move).
+
+Regression on every API commit: fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, fam, bs = 138/138. Web: lint, 531/531 unit tests,
+production build, gates, fcw2 55/0. Details: PROGRESS `## FC-FIX-2a` … `## FC-FIX-2e` (both repos).
+
