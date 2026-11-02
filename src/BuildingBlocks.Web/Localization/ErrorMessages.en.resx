@@ -1906,4 +1906,13 @@
   <data name="Priority.ColorRequired" xml:space="preserve">
     <value>A colour is required.</value>
   </data>
+  <data name="Domain.ValueRequired" xml:space="preserve">
+    <value>A required value is missing.</value>
+  </data>
+  <data name="Domain.ValueOutOfRange" xml:space="preserve">
+    <value>A value is outside its allowed range.</value>
+  </data>
+  <data name="Domain.ValueInvalid" xml:space="preserve">
+    <value>A value is not valid here.</value>
+  </data>
 </root>

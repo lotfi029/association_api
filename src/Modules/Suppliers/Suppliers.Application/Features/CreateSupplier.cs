@@ -40,9 +40,15 @@ internal sealed class CreateSupplierHandler(SuppliersDbContext db) : ICommandHan
             return Result.Failure<Guid>(Error.Unexpected($"'{command.SupplierType}' is not a valid SupplierType despite validation."));
         }
 
-        var supplier = Supplier.Create(
+        Result<Supplier> supplierResult = Supplier.Create(
             command.NameAr, supplierType, command.Phone, command.Email,
             command.Address, command.ContactPerson, command.TaxNumber, command.Notes);
+        if (supplierResult.IsFailure)
+        {
+            return supplierResult.Error;
+        }
+
+        Supplier supplier = supplierResult.Value!;
 
         db.Suppliers.Add(supplier);
         await db.SaveChangesAsync(ct);

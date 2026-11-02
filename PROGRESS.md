@@ -17516,3 +17516,23 @@ projects referenced at least twice (only migration `Up`/`Down` are single); ever
   `NeedDocuments.cs` (upload / delete), `WaitingList.cs` (waiting list and counts). Same namespace; checked as a move - the
   sorted lines of the five files equal the old file's plus only the repeated `using`/`namespace` header; build 0 errors,
   format exit 0, `fc2-capture` 95/95 identical between `d245c0e` and the split build.
+
+## DR — every module's domain returns Result (branch claude/domain-result, stacked on claude/zen-tesla-fhzde4)
+
+Owner request after FC-FIX-2c: convert the other five domains the same way (every throw, guards and invariants included;
+new branch and draft PR). Counted at `e1dba56`: Finance 133, Kitchen 126, Inventory 123, Hr 39 (one more hit is a doc
+comment), Suppliers 4. One commit per module, smallest first.
+
+### DR-1 — shared helper + Suppliers
+- `DomainResults` moved from `Beneficiaries.Application` to `BuildingBlocks/Persistence/DomainResults.cs` (one copy for every
+  module): `AddTo(DbSet<T>)`, plus `ValueOrThrow()` / `ThrowIfFailed()` for system callers with no request to answer
+  (seeders, inbox handlers, jobs, auth infrastructure) - a domain refusal there stays an exception, exactly as when the
+  domain threw.
+- Every module's `Errors/DomainErrors.cs` uses the same code strings: `Domain.NameRequired`, `Domain.IdRequired`,
+  `Domain.NumberRequired` (resx since FC-FIX-2c) and three new generic codes, both resx: `Domain.ValueRequired`,
+  `Domain.ValueOutOfRange`, `Domain.ValueInvalid`.
+- Suppliers: `Supplier.Create`/`Update` and `SupplierProduct.Create` return `Result` (4 throws). `check-domain-throws.sh`'s
+  default list is now `Beneficiaries Suppliers`, and `format-check.sh` calls it with no argument (the list grows per commit).
+- Control: the gate's pattern finds the 4 throws in `HEAD`'s Suppliers domain; 0 after.
+- Gates: build `-warnaserror` 0, `format-check.sh` exit 0, proofs ds 11/11, fin6 9/9 (the shared fixture creates
+  suppliers through `Supplier.Create`).
