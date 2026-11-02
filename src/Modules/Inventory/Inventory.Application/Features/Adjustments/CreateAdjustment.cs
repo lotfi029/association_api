@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Adjustments;
@@ -56,10 +57,15 @@ internal sealed class CreateAdjustmentHandler(InventoryDbContext db, IWarehouseC
         string number = await DocumentNumbering.NextAsync(db, "adj_number_seq", "ADJ", 6, ct);
         var createdByEmployeeId = Guid.Parse(currentUser.UserId!);
 
-        var adjustment = Domain.Adjustments.StockAdjustment.Create(
-            number, command.WarehouseId, command.AdjustmentDate, reason, command.ReasonText, createdByEmployeeId);
+        Result<Domain.Adjustments.StockAdjustment> adjustmentResult = Domain.Adjustments.StockAdjustment.Create(
+            number, command.WarehouseId, command.AdjustmentDate, reason, command.ReasonText, createdByEmployeeId).AddTo(db.StockAdjustments);
+        if (adjustmentResult.IsFailure)
+        {
+            return adjustmentResult.Error;
+        }
 
-        db.StockAdjustments.Add(adjustment);
+        Domain.Adjustments.StockAdjustment adjustment = adjustmentResult.Value!;
+
         await db.SaveChangesAsync(ct);
         return Result.Success(adjustment.Id);
     }

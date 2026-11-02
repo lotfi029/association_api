@@ -1,3 +1,4 @@
+using Inventory.Domain.Errors;
 using SharedKernel;
 
 namespace Inventory.Domain.Adjustments;
@@ -35,26 +36,26 @@ internal sealed class StockAdjustmentItem : Entity, IAuditable
     public decimal SystemQuantity { get; private set; }
     public decimal CountedQuantity { get; private set; }
 
-    public static StockAdjustmentItem Create(Guid adjustmentId, Guid productId, Guid? batchId, decimal systemQuantity, decimal countedQuantity)
+    public static Result<StockAdjustmentItem> Create(Guid adjustmentId, Guid productId, Guid? batchId, decimal systemQuantity, decimal countedQuantity)
     {
         if (adjustmentId == Guid.Empty)
         {
-            throw new ArgumentException("Adjustment id is required.", nameof(adjustmentId));
+            return DomainErrors.IdRequired;
         }
 
         if (productId == Guid.Empty)
         {
-            throw new ArgumentException("Product id is required.", nameof(productId));
+            return DomainErrors.IdRequired;
         }
 
         if (batchId == Guid.Empty)
         {
-            throw new ArgumentException("Batch id, when given, must not be empty.", nameof(batchId));
+            return DomainErrors.IdRequired;
         }
 
         if (systemQuantity < 0 || countedQuantity < 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(countedQuantity), "Quantities cannot be negative.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new StockAdjustmentItem(adjustmentId, productId, batchId, systemQuantity, countedQuantity);

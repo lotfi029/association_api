@@ -34,4 +34,21 @@ public static class DomainResults
             throw new InvalidOperationException($"{result.Error.Code}: {result.Error.Description}");
         }
     }
+
+    /// <summary>Collects several domain results: the first failure, or every value in order.</summary>
+    public static Result<List<T>> Collect<T>(this IEnumerable<Result<T>> results)
+    {
+        List<T> values = [];
+        foreach (Result<T> result in results)
+        {
+            if (result.IsFailure)
+            {
+                return result.Error;
+            }
+
+            values.Add(result.Value!);
+        }
+
+        return values;
+    }
 }

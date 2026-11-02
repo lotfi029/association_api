@@ -1,3 +1,4 @@
+using Inventory.Domain.Errors;
 using SharedKernel;
 
 namespace Inventory.Domain.Lookups;
@@ -33,9 +34,13 @@ internal sealed class ContributionKind : Entity, IAuditable
     public string NameAr { get; private set; } = null!;
     public bool RoutesToInventory { get; private set; }
 
-    public static ContributionKind Create(string nameAr, bool routesToInventory)
+    public static Result<ContributionKind> Create(string nameAr, bool routesToInventory)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         return new ContributionKind(nameAr, routesToInventory);
     }
 

@@ -1,4 +1,5 @@
 using BuildingBlocks.Events;
+using BuildingBlocks.Persistence;
 using Inventory.Contracts;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Purchasing;
@@ -29,9 +30,9 @@ internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, IKi
 
         PurchaseOrderSource source = Enum.TryParse(@event.Source, out PurchaseOrderSource parsed) ? parsed : PurchaseOrderSource.KitchenMealCheck;
         string number = await DocumentNumbering.NextAsync(db, "po_number_seq", "PO", 6, ct);
-        var order = PurchaseOrder.Create(
+        PurchaseOrder order = PurchaseOrder.Create(
             @event.PurchaseOrderId, number, @event.StoreWarehouseId, null, source, @event.KitchenId,
-            @event.ProductionOrderId, @event.PlanId, @event.MealId, @event.Servings, null, null);
+            @event.ProductionOrderId, @event.PlanId, @event.MealId, @event.Servings, null, null).ValueOrThrow();
         // SE-A1 (N4): the kitchen's Active season - system caller, so none means null, never a failure.
         order.StampSeason(await seasons.GetActiveSeasonIdAsync(@event.KitchenId, ct));
         db.PurchaseOrders.Add(order);
@@ -43,7 +44,7 @@ internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, IKi
         IReadOnlyDictionary<Guid, UnitCostEstimate> estimates = await estimator.EstimateAsync([.. lines.Select(l => l.ProductId)], ct);
         foreach (KitchenPurchaseRequestedLine line in lines)
         {
-            var poLine = PurchaseOrderLine.Create(order.Id, line.ProductId, line.Quantity, null);
+            PurchaseOrderLine poLine = PurchaseOrderLine.Create(order.Id, line.ProductId, line.Quantity, null).ValueOrThrow();
             poLine.SetEstimate(estimates.GetValueOrDefault(line.ProductId)?.UnitCost);
             db.PurchaseOrderLines.Add(poLine);
         }

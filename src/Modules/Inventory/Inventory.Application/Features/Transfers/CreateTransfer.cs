@@ -46,7 +46,13 @@ internal sealed class CreateTransferHandler(InventoryDbContext db, IWarehouseCon
         }
 
         string number = await DocumentNumbering.NextAsync(db, "trf_number_seq", "TRF", 6, ct);
-        var transfer = StockTransfer.Create(number, command.SourceWarehouseId, command.DestinationWarehouseId, command.Notes);
+        Result<StockTransfer> transferResult = StockTransfer.Create(number, command.SourceWarehouseId, command.DestinationWarehouseId, command.Notes);
+        if (transferResult.IsFailure)
+        {
+            return transferResult.Error;
+        }
+
+        StockTransfer transfer = transferResult.Value!;
 
         db.StockTransfers.Add(transfer);
         await db.SaveChangesAsync(ct);

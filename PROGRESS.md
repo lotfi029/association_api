@@ -17551,3 +17551,21 @@ comment), Suppliers 4. One commit per module, smallest first.
 - No answer changed: the validators already refuse every blank, and the role state checks were already mapped to 409.
 - Gates: build `-warnaserror` 0, `format-check.sh` exit 0 (Hr added to the throw gate), `check-resx` 0 missing. Proofs rv1
   rv6, rv2: 28/28 (7 + 15 + 6).
+
+### DR-3 — Inventory
+- 123 throws became `Result` across 27 files: every `Create`/`Record`/`Seed` factory and the mutators that could fail
+  (`StockAdjustment.CancelDraft`/`Confirm`, `Distribution.UpdateHeader`/`EnsureSourceInvariant`/`Cancel`,
+  `KitchenIssue.Cancel`, `ProductCategory`/`UnitOfMeasure`/`Product`/`Warehouse`/`PurchaseOrder`/`StockReceiptItem` `Update`,
+  `ProductStockLevel.SetMinimumQuantity`, `PurchaseOrder.Cancel`, `StockReceipt.UpdateHeader`/`Confirm`/`Cancel`,
+  `StockReturn.Confirm`/`Cancel`, `StockTransfer.Dispatch`/`Receive`, `StockTransferItem.RecordReceivedQuantity`,
+  `Setting.SetValue`).
+- State checks reuse existing codes (`Adjustment.NotDraft`); guards use `Inventory.Domain/Errors/DomainErrors.cs`.
+- `DomainResults.Collect()` (BuildingBlocks) turns a FEFO allocation's per-line results into one: the first failure or
+  every line - used by add-item and the confirm-time re-allocation of distributions, kitchen issues, returns, transfers.
+- System callers throw through `ValueOrThrow`: `BatchResolver`, `StockTransactionWriter`, the two inbox handlers
+  (`KitchenPurchaseRequested`, `MaterialsReturnedFromKitchen`) and both seeders - their failure path is unchanged
+  (exception → outbox retry / boot failure).
+- No answer changed that the validators did not already refuse.
+- Gates: build `-warnaserror` 0, `format-check.sh` exit 0 (Inventory added to the throw gate), `check-resx` 0 missing.
+  Proofs: rv3, ds, ks1, ks2 in one run 33/34 - ds C1 counted 71.5 available instead of 28: rv3 ran first and left stock on
+  the shared fixture; ds alone right after: 11/11 (order-dependent fixture, not this change).

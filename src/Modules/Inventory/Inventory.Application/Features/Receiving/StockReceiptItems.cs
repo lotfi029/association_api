@@ -99,8 +99,14 @@ internal sealed class AddStockReceiptItemHandler(InventoryDbContext db, IWarehou
             }
         }
 
-        var item = StockReceiptItem.Create(
+        Result<StockReceiptItem> itemResult = StockReceiptItem.Create(
             receipt.Id, command.ProductId, command.Quantity, command.BatchNumber, command.ExpiryDate, command.UnitValue, command.Notes);
+        if (itemResult.IsFailure)
+        {
+            return itemResult.Error;
+        }
+
+        StockReceiptItem item = itemResult.Value!;
 
         db.StockReceiptItems.Add(item);
         // INV-FIX-1/H9: bump the header's own xmin so a Confirm/Cancel racing this line edit sees a concurrency conflict.
@@ -183,7 +189,12 @@ internal sealed class UpdateStockReceiptItemHandler(InventoryDbContext db, IWare
             }
         }
 
-        item.Update(command.Quantity, command.BatchNumber, command.ExpiryDate, command.UnitValue, command.Notes);
+        Result updateResult = item.Update(command.Quantity, command.BatchNumber, command.ExpiryDate, command.UnitValue, command.Notes);
+        if (updateResult.IsFailure)
+        {
+            return updateResult.Error;
+        }
+
         // INV-FIX-1/H9: bump the header's own xmin so a Confirm/Cancel racing this line edit sees a concurrency conflict.
         receipt.MarkLinesChanged();
         await db.SaveChangesAsync(ct);

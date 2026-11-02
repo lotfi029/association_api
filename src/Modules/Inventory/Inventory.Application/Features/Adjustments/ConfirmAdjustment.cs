@@ -129,7 +129,12 @@ internal sealed class ConfirmAdjustmentHandler(InventoryDbContext db, IWarehouse
             }
         }
 
-        adjustment.Confirm(confirmingEmployeeId);
+        Result confirmResult = adjustment.Confirm(confirmingEmployeeId);
+        if (confirmResult.IsFailure)
+        {
+            return confirmResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

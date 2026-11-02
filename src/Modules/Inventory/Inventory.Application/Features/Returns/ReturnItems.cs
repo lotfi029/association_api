@@ -1,6 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Allocation;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Inventory.Application.Features.Products;
 using Inventory.Contracts;
@@ -85,8 +86,13 @@ internal sealed class AddReturnItemHandler(InventoryDbContext db, IWarehouseCont
                     return Result.Failure<IReadOnlyList<Guid>>(ReturnErrors.ExceedsDistributedQuantity);
                 }
 
-                var explicitLine = StockReturnItem.Create(stockReturn.Id, command.ProductId, explicitBatchId, command.Quantity);
-                db.StockReturnItems.Add(explicitLine);
+                Result<StockReturnItem> explicitLineResult = StockReturnItem.Create(stockReturn.Id, command.ProductId, explicitBatchId, command.Quantity).AddTo(db.StockReturnItems);
+                if (explicitLineResult.IsFailure)
+                {
+                    return explicitLineResult.Error;
+                }
+
+                StockReturnItem explicitLine = explicitLineResult.Value!;
                 // INV-FIX-1/H9: bump the header's own xmin so a Confirm racing this line edit sees a concurrency conflict.
                 stockReturn.MarkLinesChanged();
                 await db.SaveChangesAsync(ct);
@@ -111,7 +117,13 @@ internal sealed class AddReturnItemHandler(InventoryDbContext db, IWarehouseCont
                 }
 
                 decimal take = Math.Min(batch.Remaining, remainingToReturn);
-                autoLines.Add(StockReturnItem.Create(stockReturn.Id, command.ProductId, batch.BatchId, take));
+                Result<StockReturnItem> autoLine = StockReturnItem.Create(stockReturn.Id, command.ProductId, batch.BatchId, take);
+                if (autoLine.IsFailure)
+                {
+                    return autoLine.Error;
+                }
+
+                autoLines.Add(autoLine.Value!);
                 remainingToReturn -= take;
             }
 
@@ -140,8 +152,13 @@ internal sealed class AddReturnItemHandler(InventoryDbContext db, IWarehouseCont
                 return Result.Failure<IReadOnlyList<Guid>>(ReturnErrors.BatchNotFound);
             }
 
-            var explicitLine = StockReturnItem.Create(stockReturn.Id, command.ProductId, explicitToSupplierBatchId, command.Quantity);
-            db.StockReturnItems.Add(explicitLine);
+            Result<StockReturnItem> explicitLineResult = StockReturnItem.Create(stockReturn.Id, command.ProductId, explicitToSupplierBatchId, command.Quantity).AddTo(db.StockReturnItems);
+            if (explicitLineResult.IsFailure)
+            {
+                return explicitLineResult.Error;
+            }
+
+            StockReturnItem explicitLine = explicitLineResult.Value!;
             // INV-FIX-1/H9: bump the header's own xmin so a Confirm racing this line edit sees a concurrency conflict.
             stockReturn.MarkLinesChanged();
             await db.SaveChangesAsync(ct);
@@ -165,7 +182,13 @@ internal sealed class AddReturnItemHandler(InventoryDbContext db, IWarehouseCont
             return Result.Failure<IReadOnlyList<Guid>>(ReturnErrors.InsufficientStock);
         }
 
-        List<StockReturnItem> created = [.. allocation.Lines.Select(line => StockReturnItem.Create(stockReturn.Id, command.ProductId, line.BatchId, line.Quantity))];
+        Result<List<StockReturnItem>> createdResult = allocation.Lines.Select(line => StockReturnItem.Create(stockReturn.Id, command.ProductId, line.BatchId, line.Quantity)).Collect();
+        if (createdResult.IsFailure)
+        {
+            return createdResult.Error;
+        }
+
+        List<StockReturnItem> created = createdResult.Value!;
         db.StockReturnItems.AddRange(created);
         // INV-FIX-1/H9: bump the header's own xmin so a Confirm racing this line edit sees a concurrency conflict.
         stockReturn.MarkLinesChanged();

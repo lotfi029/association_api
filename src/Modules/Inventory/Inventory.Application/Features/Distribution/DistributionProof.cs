@@ -83,8 +83,14 @@ internal sealed class UploadDistributionProofHandler(InventoryDbContext db, IWar
 
         PendingFileWrite pending = await fileStorage.WriteTempAsync("Inventory", "Distribution", distribution.Id, extension, command.Content, ct);
 
-        var file = DistributionProofFile.Create(
+        Result<DistributionProofFile> fileResult = DistributionProofFile.Create(
             distribution.Id, command.OriginalFileName, pending.RelativePath, contentType, command.Content.LongLength, pending.Sha256, Guid.Parse(currentUser.UserId!));
+        if (fileResult.IsFailure)
+        {
+            return fileResult.Error;
+        }
+
+        DistributionProofFile file = fileResult.Value!;
 
         db.DistributionProofFiles.Add(file);
         distribution.AttachProof(file.Id);

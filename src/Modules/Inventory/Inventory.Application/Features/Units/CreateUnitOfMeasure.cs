@@ -1,4 +1,5 @@
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Inventory.Contracts.Units;
 using Inventory.Domain.Lookups;
@@ -20,8 +21,13 @@ internal sealed class CreateUnitOfMeasureHandler(InventoryDbContext db) : IComma
 {
     public async Task<Result<Guid>> HandleAsync(CreateUnitOfMeasureCommand command, CancellationToken ct = default)
     {
-        var unit = UnitOfMeasure.Create(command.NameAr, command.Symbol, command.AllowsFractions);
-        db.UnitsOfMeasure.Add(unit);
+        Result<UnitOfMeasure> unitResult = UnitOfMeasure.Create(command.NameAr, command.Symbol, command.AllowsFractions).AddTo(db.UnitsOfMeasure);
+        if (unitResult.IsFailure)
+        {
+            return unitResult.Error;
+        }
+
+        UnitOfMeasure unit = unitResult.Value!;
         await db.SaveChangesAsync(ct);
         return Result.Success(unit.Id);
     }

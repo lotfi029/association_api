@@ -1,4 +1,5 @@
 using Inventory.Domain.Enums;
+using Inventory.Domain.Errors;
 using SharedKernel;
 
 namespace Inventory.Domain.KitchenIssues;
@@ -33,23 +34,26 @@ internal sealed class KitchenIssue : Entity, IAuditable
     public Guid IssuedByEmployeeId { get; private set; }
     public string? CancelReason { get; private set; }
 
-    public static KitchenIssue Create(string number, Guid warehouseId, Guid kitchenId, Guid? requestId, Guid issuedByEmployeeId)
+    public static Result<KitchenIssue> Create(string number, Guid warehouseId, Guid kitchenId, Guid? requestId, Guid issuedByEmployeeId)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        if (DomainErrors.Blank(number))
+        {
+            return DomainErrors.NumberRequired;
+        }
 
         if (warehouseId == Guid.Empty)
         {
-            throw new ArgumentException("Warehouse id is required.", nameof(warehouseId));
+            return DomainErrors.IdRequired;
         }
 
         if (kitchenId == Guid.Empty)
         {
-            throw new ArgumentException("Kitchen id is required.", nameof(kitchenId));
+            return DomainErrors.IdRequired;
         }
 
         if (issuedByEmployeeId == Guid.Empty)
         {
-            throw new ArgumentException("Issued-by employee id is required.", nameof(issuedByEmployeeId));
+            return DomainErrors.IdRequired;
         }
 
         return new KitchenIssue(number, warehouseId, kitchenId, requestId, issuedByEmployeeId);
@@ -57,11 +61,17 @@ internal sealed class KitchenIssue : Entity, IAuditable
 
     public void Confirm() => Status = KitchenIssueStatus.Confirmed;
 
-    public void Cancel(string reason)
+    public Result Cancel(string reason)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        if (DomainErrors.Blank(reason))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
         Status = KitchenIssueStatus.Cancelled;
         CancelReason = reason;
+
+        return Result.Success();
     }
 
     /// <summary>INV-FIX-1/H9's own header-touch mechanism, ported: bumps this header's own xmin

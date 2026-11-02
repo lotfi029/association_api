@@ -119,9 +119,15 @@ internal sealed class CreateReturnHandler(
         string number = await DocumentNumbering.NextAsync(db, "ret_number_seq", "RET", 6, ct);
         var performedByEmployeeId = Guid.Parse(currentUser.UserId!);
 
-        var stockReturn = StockReturn.Create(
+        Result<StockReturn> stockReturnResult = StockReturn.Create(
             number, direction, command.FamilyId, command.SupplierId, command.WarehouseId, command.ReturnDate,
             command.Reason, performedByEmployeeId, command.SourceDistributionId, command.Notes);
+        if (stockReturnResult.IsFailure)
+        {
+            return stockReturnResult.Error;
+        }
+
+        StockReturn stockReturn = stockReturnResult.Value!;
 
         db.StockReturns.Add(stockReturn);
         await db.SaveChangesAsync(ct);

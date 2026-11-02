@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Inventory.Application.Features.Products;
 using Inventory.Contracts;
@@ -120,8 +121,13 @@ internal sealed class AddAdjustmentItemHandler(InventoryDbContext db, IWarehouse
             return Result.Failure<Guid>(AdjustmentErrors.DuplicateLine(command.ProductId, batchId));
         }
 
-        var item = StockAdjustmentItem.Create(adjustment.Id, command.ProductId, batchId, systemQuantity, command.CountedQuantity);
-        db.StockAdjustmentItems.Add(item);
+        Result<StockAdjustmentItem> itemResult = StockAdjustmentItem.Create(adjustment.Id, command.ProductId, batchId, systemQuantity, command.CountedQuantity).AddTo(db.StockAdjustmentItems);
+        if (itemResult.IsFailure)
+        {
+            return itemResult.Error;
+        }
+
+        StockAdjustmentItem item = itemResult.Value!;
         // INV-FIX-1/H9: bump the header's own xmin so a Confirm racing this line edit sees a concurrency conflict.
         adjustment.MarkLinesChanged();
         await db.SaveChangesAsync(ct);

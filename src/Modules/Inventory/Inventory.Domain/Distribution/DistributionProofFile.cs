@@ -1,3 +1,4 @@
+using Inventory.Domain.Errors;
 using SharedKernel;
 
 namespace Inventory.Domain.Distribution;
@@ -41,18 +42,33 @@ internal sealed class DistributionProofFile : Entity, IAuditable
     public string Sha256 { get; private set; } = null!;
     public Guid UploadedByEmployeeId { get; private set; }
 
-    public static DistributionProofFile Create(
+    public static Result<DistributionProofFile> Create(
         Guid distributionId, string originalName, string relativePath, string contentType, long sizeBytes, string sha256, Guid uploadedByEmployeeId)
     {
         if (distributionId == Guid.Empty)
         {
-            throw new ArgumentException("Distribution id is required.", nameof(distributionId));
+            return DomainErrors.IdRequired;
         }
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(originalName);
-        ArgumentException.ThrowIfNullOrWhiteSpace(relativePath);
-        ArgumentException.ThrowIfNullOrWhiteSpace(contentType);
-        ArgumentException.ThrowIfNullOrWhiteSpace(sha256);
+        if (DomainErrors.Blank(originalName))
+        {
+            return DomainErrors.NameRequired;
+        }
+
+        if (DomainErrors.Blank(relativePath))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
+        if (DomainErrors.Blank(contentType))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
+        if (DomainErrors.Blank(sha256))
+        {
+            return DomainErrors.ValueRequired;
+        }
 
         return new DistributionProofFile(distributionId, originalName, relativePath, contentType, sizeBytes, sha256, uploadedByEmployeeId);
     }

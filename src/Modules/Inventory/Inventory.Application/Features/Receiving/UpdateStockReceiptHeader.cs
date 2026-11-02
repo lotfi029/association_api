@@ -107,7 +107,12 @@ internal sealed class UpdateStockReceiptHeaderHandler(
             receipt.StampSeason(season.Value);
         }
 
-        receipt.UpdateHeader(command.SupplierId, command.WarehouseId, command.ContributionKindId, command.ReceiptDate, command.ReferenceNumber, command.Notes);
+        Result updateHeaderResult = receipt.UpdateHeader(command.SupplierId, command.WarehouseId, command.ContributionKindId, command.ReceiptDate, command.ReferenceNumber, command.Notes);
+        if (updateHeaderResult.IsFailure)
+        {
+            return updateHeaderResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

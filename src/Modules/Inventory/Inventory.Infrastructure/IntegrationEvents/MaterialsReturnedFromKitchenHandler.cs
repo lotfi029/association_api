@@ -1,4 +1,5 @@
 using BuildingBlocks.Events;
+using BuildingBlocks.Persistence;
 using Inventory.Domain.KitchenIssues;
 using Kitchen.Contracts.Events;
 using Microsoft.EntityFrameworkCore;
@@ -38,12 +39,12 @@ internal sealed class MaterialsReturnedFromKitchenHandler(InventoryDbContext db)
             }
 
             string number = await DocumentNumbering.NextAsync(db, "krr_number_seq", "KRR", 6, ct);
-            var receipt = KitchenReturnReceipt.Create(number, warehouseId, @event.KitchenId, @event.ReturnId, @event.ReturnNumber);
+            KitchenReturnReceipt receipt = KitchenReturnReceipt.Create(number, warehouseId, @event.KitchenId, @event.ReturnId, @event.ReturnNumber).ValueOrThrow();
             db.KitchenReturnReceipts.Add(receipt);
 
             foreach (MaterialsReturnedFromKitchenLine line in warehouseGroup)
             {
-                db.KitchenReturnReceiptItems.Add(KitchenReturnReceiptItem.Create(receipt.Id, line.ProductId, line.BatchId, line.Quantity));
+                db.KitchenReturnReceiptItems.Add(KitchenReturnReceiptItem.Create(receipt.Id, line.ProductId, line.BatchId, line.Quantity).ValueOrThrow());
             }
         }
     }

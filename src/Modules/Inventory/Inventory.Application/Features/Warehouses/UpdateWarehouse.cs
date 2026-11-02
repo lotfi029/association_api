@@ -66,7 +66,12 @@ internal sealed class UpdateWarehouseHandler(InventoryDbContext db, IKitchenDire
             warehouse.LinkToKitchen(command.KitchenId);
         }
 
-        warehouse.Update(command.Code, command.NameAr, warehouseType, command.Address, command.Notes);
+        Result updateResult = warehouse.Update(command.Code, command.NameAr, warehouseType, command.Address, command.Notes);
+        if (updateResult.IsFailure)
+        {
+            return updateResult.Error;
+        }
+
 
         await db.SaveChangesAsync(ct);
         return Result.Success();

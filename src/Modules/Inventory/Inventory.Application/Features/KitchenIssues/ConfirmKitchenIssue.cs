@@ -2,6 +2,7 @@ using BuildingBlocks;
 using BuildingBlocks.Allocation;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Outbox;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.KitchenIssues;
@@ -144,7 +145,13 @@ internal sealed class ConfirmKitchenIssueHandler(
                 return Result.Failure(KitchenIssueErrors.InsufficientStockForReallocation(productId, allocation.ShortfallQuantity));
             }
 
-            List<KitchenIssueItem> reallocated = [.. allocation.Lines.Select(line => KitchenIssueItem.Create(issue.Id, productId, line.BatchId, line.Quantity))];
+            Result<List<KitchenIssueItem>> reallocatedResult = allocation.Lines.Select(line => KitchenIssueItem.Create(issue.Id, productId, line.BatchId, line.Quantity)).Collect();
+            if (reallocatedResult.IsFailure)
+            {
+                return reallocatedResult.Error;
+            }
+
+            List<KitchenIssueItem> reallocated = reallocatedResult.Value!;
 
             db.KitchenIssueItems.RemoveRange(productGroup);
             db.KitchenIssueItems.AddRange(reallocated);

@@ -1,4 +1,5 @@
 using Inventory.Domain.Enums;
+using Inventory.Domain.Errors;
 using SharedKernel;
 
 namespace Inventory.Domain.Returns;
@@ -46,21 +47,28 @@ internal sealed class StockReturn : Entity, IAuditable
     public Guid? CancelledByEmployeeId { get; private set; }
     public string? CancelReason { get; private set; }
 
-    public static StockReturn Create(
+    public static Result<StockReturn> Create(
         string returnNumber, ReturnDirection direction, Guid? beneficiaryId, Guid? supplierId, Guid warehouseId,
         DateOnly returnDate, string reason, Guid performedByEmployeeId, Guid? sourceDistributionId, string? notes)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(returnNumber);
-        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        if (DomainErrors.Blank(returnNumber))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
+        if (DomainErrors.Blank(reason))
+        {
+            return DomainErrors.ValueRequired;
+        }
 
         if (warehouseId == Guid.Empty)
         {
-            throw new ArgumentException("Warehouse id is required.", nameof(warehouseId));
+            return DomainErrors.IdRequired;
         }
 
         if (performedByEmployeeId == Guid.Empty)
         {
-            throw new ArgumentException("Performed-by employee id is required.", nameof(performedByEmployeeId));
+            return DomainErrors.IdRequired;
         }
 
         bool directionMatchesParty = direction switch
@@ -72,7 +80,7 @@ internal sealed class StockReturn : Entity, IAuditable
 
         if (!directionMatchesParty)
         {
-            throw new ArgumentException("Exactly one of beneficiary or supplier must be set, matching the direction.", nameof(direction));
+            return DomainErrors.ValueInvalid;
         }
 
         return new StockReturn(returnNumber, direction, beneficiaryId, supplierId, warehouseId, returnDate, reason, performedByEmployeeId, sourceDistributionId, notes);
@@ -80,15 +88,17 @@ internal sealed class StockReturn : Entity, IAuditable
 
     /// <summary>FR-RET-003: confirmation is otherwise identical in shape to a receipt or
     /// distribution confirmation.</summary>
-    public void Confirm(Guid confirmedByEmployeeId)
+    public Result Confirm(Guid confirmedByEmployeeId)
     {
         if (confirmedByEmployeeId == Guid.Empty)
         {
-            throw new ArgumentException("Confirming employee id is required.", nameof(confirmedByEmployeeId));
+            return DomainErrors.IdRequired;
         }
 
         Status = ReturnStatus.Confirmed;
         ConfirmedByEmployeeId = confirmedByEmployeeId;
+
+        return Result.Success();
     }
 
     /// <summary>Mandatory reason, matching Receipt's own cancel shape (N6) - Returns' own FR text
@@ -96,18 +106,23 @@ internal sealed class StockReturn : Entity, IAuditable
     /// permission and the <c>StockReturnCancelled</c> audit event, so this follows the module's
     /// established every-other-confirmable-document convention rather than inventing a
     /// reason-less shape.</summary>
-    public void Cancel(Guid cancelledByEmployeeId, string reason)
+    public Result Cancel(Guid cancelledByEmployeeId, string reason)
     {
         if (cancelledByEmployeeId == Guid.Empty)
         {
-            throw new ArgumentException("Cancelling employee id is required.", nameof(cancelledByEmployeeId));
+            return DomainErrors.IdRequired;
         }
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        if (DomainErrors.Blank(reason))
+        {
+            return DomainErrors.ValueRequired;
+        }
 
         Status = ReturnStatus.Cancelled;
         CancelledByEmployeeId = cancelledByEmployeeId;
         CancelReason = reason;
+
+        return Result.Success();
     }
     /// <summary>INV-FIX-1/H9. Called by every add/update/remove of a Draft line - bumps this
     /// header's own xmin (via SharedKernel.Entity.Touch) with no other state change, so a

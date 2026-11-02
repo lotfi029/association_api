@@ -61,6 +61,7 @@ internal sealed class CancelTransferHandler(InventoryDbContext db, IWarehouseCon
         }
 
         transfer.Cancel();
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

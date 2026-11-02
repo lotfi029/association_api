@@ -48,7 +48,12 @@ internal sealed class CancelReturnHandler(InventoryDbContext db, IWarehouseConte
         // what unblocks a source distribution's cancel (INV-F1) and the warehouse's kitchen link.
         if (stockReturn.Status == ReturnStatus.Draft)
         {
-            stockReturn.Cancel(Guid.Parse(currentUser.UserId!), command.Reason);
+            Result cancelResult2 = stockReturn.Cancel(Guid.Parse(currentUser.UserId!), command.Reason);
+            if (cancelResult2.IsFailure)
+            {
+                return cancelResult2.Error;
+            }
+
             await db.SaveChangesAsync(ct);
             return Result.Success();
         }
@@ -97,7 +102,12 @@ internal sealed class CancelReturnHandler(InventoryDbContext db, IWarehouseConte
             StockTransactionWriter.Reverse(db, transaction, now, employeeId);
         }
 
-        stockReturn.Cancel(employeeId, command.Reason);
+        Result cancelResult = stockReturn.Cancel(employeeId, command.Reason);
+        if (cancelResult.IsFailure)
+        {
+            return cancelResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
