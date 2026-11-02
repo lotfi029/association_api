@@ -131,7 +131,24 @@ internal sealed class Beneficiary : Entity, IAuditable
         WorkStatusId = workStatusId;
         Occupation = occupation;
         Notes = notes;
+<<<<<<< Updated upstream
         if (!IsHead)
+=======
+        IncomeStatusId = incomeStatusId;
+        MonthlyIncome = monthlyIncome;
+        IncomeSources = incomeSources;
+    }
+
+    public void Rename(string fullNameAr)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(fullNameAr);
+        FullNameAr = fullNameAr;
+    }
+
+    public void MarkMergedInto(Guid intoFamilyId)
+    {
+        if (intoFamilyId == Guid.Empty || intoFamilyId == Id)
+>>>>>>> Stashed changes
         {
             SetRelationCore(relation, relationOther);
         }

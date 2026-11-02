@@ -3,8 +3,6 @@ using SharedKernel;
 
 namespace Beneficiaries.Domain;
 
-/// <summary>FAM-A1 (plan §2.3): a family member's work status («لا يعمل», «عمل حر», …), shown with the member's own
-/// <c>Occupation</c> text. Managed like <see cref="SocialStatus"/>; deactivated, never deleted.</summary>
 internal sealed class WorkStatus : Entity, IAuditable
 {
     private WorkStatus()
