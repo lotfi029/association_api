@@ -47,6 +47,10 @@ public partial class ExportNumberSeqV1 : Migration
             table: "FamilyExports",
             column: "ExportNumber",
             unique: true);
+
+        // FC-FIX-1: the export audit row (D-10) is insert-only, like every other audit ledger (99-grants.sql mirrors it).
+        // Edited in place: ExportNumberSeqV1 had not been deployed (release 2 unreleased).
+        migrationBuilder.Sql("""REVOKE UPDATE, DELETE ON ben."FamilyExports" FROM PUBLIC;""");
     }
 
     /// <inheritdoc />

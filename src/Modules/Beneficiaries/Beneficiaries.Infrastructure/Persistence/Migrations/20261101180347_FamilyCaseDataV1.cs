@@ -918,6 +918,19 @@ WHERE c."Id" = f."Id";
             table: "Families",
             sql: "(\"CenterId\" IS NULL OR \"GovernorateId\" IS NOT NULL) AND (\"VillageId\" IS NULL OR \"CenterId\" IS NOT NULL)");
 
+        // FC-FIX-1 (M1): nothing limited the declared size before this release - stop with a clear message rather than a
+        // bare constraint failure (correct the rows with PUT first; pre-release-2-checks.sql counts them). Edited in
+        // place: FamilyCaseDataV1 had not been deployed (release 2 unreleased).
+        migrationBuilder.Sql("""
+        DO $$
+        BEGIN
+          IF EXISTS (SELECT 1 FROM ben."Families" WHERE "DeclaredHouseholdSize" IS NOT NULL AND "DeclaredHouseholdSize" NOT BETWEEN 1 AND 50) THEN
+            RAISE EXCEPTION 'FamilyCaseDataV1: % families have a declared household size outside 1..50 - correct them before the migration (pre-release-2-checks.sql)',
+              (SELECT count(*) FROM ben."Families" WHERE "DeclaredHouseholdSize" IS NOT NULL AND "DeclaredHouseholdSize" NOT BETWEEN 1 AND 50);
+          END IF;
+        END $$;
+        """);
+
         migrationBuilder.AddCheckConstraint(
             name: "CK_Families_HouseholdSize",
             schema: "ben",

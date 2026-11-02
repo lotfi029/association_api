@@ -34,8 +34,8 @@ internal sealed class RelationInputValidator : AbstractValidator<RelationInput>
 /// <list type="bullet">
 /// <item><b>One transaction</b> (the command decorator's), a reason (kind + 3..500 text), relations re-set relative to the
 /// new head (rule 3), and a <see cref="FamilyEvent"/> on every family involved (rule 5).</item>
-/// <item><b>Lock order:</b> the families' rows <c>FOR UPDATE</c> in id order → the EXCLUSIVE
-/// <see cref="FamilyLinkLock"/> of a family that becomes inactive (a merge's source) → the EXCLUSIVE
+/// <item><b>Lock order (FC-FIX-1/H1):</b> the EXCLUSIVE <see cref="FamilyLinkLock"/> of every family involved (ascending)
+/// → the families' rows <c>FOR UPDATE</c> in id order → the EXCLUSIVE
 /// <see cref="BeneficiaryLinkLock"/> of every moved member (a sponsorship naming one holds it shared while it checks, so it
 /// commits before the move - and is then retargeted by the event - or sees the member in its new family).</item>
 /// <item><b>The one active head</b> (<c>UX_Beneficiaries_ActiveHead</c>): a family's old head steps down in a first save, and
@@ -52,10 +52,14 @@ internal static class RestructureRules
             .Length(FamilyEvent.ReasonTextMin, FamilyEvent.ReasonTextMax).WithMessage("السبب من 3 إلى 500 حرف.");
     }
 
-    /// <summary>The families' rows <c>FOR UPDATE</c>, in id order (the first lock of every restructure).</summary>
+    /// <summary>FC-FIX-1 (H1): the families' EXCLUSIVE <see cref="FamilyLinkLock"/> keys first (ascending), then their rows
+    /// <c>FOR UPDATE</c> in id order - the first locks of every restructure. Every need, money and member writer takes the
+    /// key and then updates the family row (the stored totals), so taking the row before the key here deadlocked (40P01).
+    /// The later key calls in each handler are re-entrant no-ops.</summary>
     public static async Task LockFamiliesAsync(BeneficiariesDbContext db, IEnumerable<Guid> familyIds, CancellationToken ct)
     {
         Guid[] ids = [.. familyIds.Distinct().Order()];
+        await AdvisoryLock.AcquireXactAsync(db, [.. ids.Select(FamilyLinkLock.KeyFor)], ct);
         await db.Database.SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM ben.\"Families\" WHERE \"Id\" = ANY({ids}) ORDER BY \"Id\" FOR UPDATE")
             .ToListAsync(ct);
     }
@@ -232,6 +236,7 @@ internal sealed class MoveBeneficiariesValidator : AbstractValidator<MoveBenefic
             RuleFor(c => c.Target.NewFamily!.NameAr).NotEmpty().MaximumLength(150);
             RuleFor(c => c.Target.NewFamily!.Phone).MaximumLength(30);
             RuleFor(c => c.Target.NewFamily!.Address).MaximumLength(300);
+            RuleFor(c => c.Target.NewFamily!.DeclaredHouseholdSize).InclusiveBetween(1, 50).When(c => c.Target.NewFamily!.DeclaredHouseholdSize is not null).WithMessage("عدد الأفراد المُعلن من 1 إلى 50."); // FC-FIX-1 (M1)
             RuleFor(c => c.Target.NewFamily!.Notes).MaximumLength(500);
             RuleFor(c => c.Target.NewFamily!.IncomeSources).MaximumLength(Family.IncomeSourcesMax);
             RuleFor(c => c.Target.NewFamily!.MonthlyIncome).GreaterThanOrEqualTo(0).PrecisionScale(12, 2, true);

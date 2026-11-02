@@ -365,6 +365,14 @@ internal static class NeedWrites
         await AdvisoryLock.AcquireXactAsync(db, [FamilyLinkLock.KeyFor(familyId.Value)], ct);
         NeedLine? line = await db.NeedLines.FirstOrDefaultAsync(l => l.Id == lineId, ct);
         Need? need = line is null ? null : await db.Needs.FirstOrDefaultAsync(n => n.Id == line.NeedId, ct);
+        if (need is not null && need.FamilyId != familyId)
+        {
+            // FC-FIX-1: a move committed between the unlocked read and the key - take the new family's key too.
+            await AdvisoryLock.AcquireXactAsync(db, [FamilyLinkLock.KeyFor(need.FamilyId)], ct);
+            await db.Entry(need).ReloadAsync(ct);
+            await db.Entry(line!).ReloadAsync(ct);
+        }
+
         if (line is null || need is null || !health && await SensitiveNeeds.NeedIds(db).ContainsAsync(need.Id, ct))
         {
             return Result.Failure<(NeedLine, Need)>(CaseDataErrors.NeedLineNotFound);
@@ -383,6 +391,13 @@ internal static class NeedWrites
 
         await AdvisoryLock.AcquireXactAsync(db, [FamilyLinkLock.KeyFor(familyId.Value)], ct);
         Need? need = await db.Needs.FirstOrDefaultAsync(n => n.Id == needId, ct);
+        if (need is not null && need.FamilyId != familyId)
+        {
+            // FC-FIX-1: moved between the unlocked read and the key.
+            await AdvisoryLock.AcquireXactAsync(db, [FamilyLinkLock.KeyFor(need.FamilyId)], ct);
+            await db.Entry(need).ReloadAsync(ct);
+        }
+
         return need is null || !health && await SensitiveNeeds.NeedIds(db).ContainsAsync(need.Id, ct)
             ? Result.Failure<Need>(CaseDataErrors.NeedNotFound)
             : need;
@@ -488,6 +503,12 @@ internal sealed class AddNeedLineHandler(BeneficiariesDbContext db, ICurrentUser
             return Result.Failure<AddNeedLineResult>(CaseDataErrors.EnumInvalid);
         }
 
+        if (status != NeedLineStatus.Open)
+        {
+            // FC-FIX-1 (M2): Waiting/Cancelled need a reason and the waiting prompt - the status change does both.
+            return Result.Failure<AddNeedLineResult>(CaseDataErrors.NeedLineMustStartOpen);
+        }
+
         Need? need = await db.Needs.FirstOrDefaultAsync(
             n => n.FamilyId == command.FamilyId && n.BeneficiaryId == input.BeneficiaryId && n.CategoryId == root.Id
                 && (n.Status == NeedLineStatus.Open || n.Status == NeedLineStatus.Waiting || n.Status == NeedLineStatus.InProgress), ct);
@@ -502,11 +523,6 @@ internal sealed class AddNeedLineHandler(BeneficiariesDbContext db, ICurrentUser
         var line = NeedLine.Create(need.Id, input.CategoryId, today);
         line.Update(input.CategoryId, input.Description, values.Value.Qty, input.Unit ?? tree.ById[input.CategoryId].DefaultUnit, values.Value.Cost,
             values.Value.Freq, input.StartDate, input.NeededBy, input.ProviderOrPlace, values.Value.Prio, input.Notes);
-        if (status != NeedLineStatus.Open)
-        {
-            line.ChangeStatus(status, today, null);
-        }
-
         db.NeedLines.Add(line);
         await NeedWrites.RecomputeAsync(db, need, ct);
         return new AddNeedLineResult(need.Id, need.NeedNumber, created, line.Id);
@@ -654,6 +670,17 @@ internal sealed class ChangeNeedLineStatusHandler(BeneficiariesDbContext db, ICu
 
         (NeedLine line, Need need) = loaded.Value;
         DateOnly today = OrganizationCalendar.Today(timeProvider);
+        if (status is not (NeedLineStatus.Cancelled or NeedLineStatus.Fulfilled) && line.Status is NeedLineStatus.Cancelled or NeedLineStatus.Fulfilled
+            && need.BeneficiaryId is Guid owner
+            && !await db.Beneficiaries.AnyAsync(b => b.Id == owner && b.Status == BeneficiaryStatus.Active, ct))
+        {
+            // FC-FIX-1: a line closed because its person died or left stays closed.
+            return Result.Failure(CaseDataErrors.NeedBeneficiaryNotActive);
+        }
+
+        // FC-FIX-1 (H2, owner decision): a medical line's reason never leaves the line - the person / family waiting
+        // reason, read with View alone, gets a fixed text instead.
+        string? copied = await SensitiveNeeds.NeedIds(db).ContainsAsync(need.Id, ct) ? SensitiveWaitingReason : note;
         if (status == NeedLineStatus.Waiting && r.MarkBeneficiaryWaiting)
         {
             Beneficiary? person = need.BeneficiaryId is Guid pid
@@ -664,7 +691,7 @@ internal sealed class ChangeNeedLineStatusHandler(BeneficiariesDbContext db, ICu
                 return Result.Failure(CaseDataErrors.NeedBeneficiaryNotWaitable);
             }
 
-            person.SetWaiting(true, today, note);
+            person.SetWaiting(true, today, copied);
         }
 
         if (status == NeedLineStatus.Waiting && r.MarkFamilyWaiting)
@@ -672,7 +699,7 @@ internal sealed class ChangeNeedLineStatusHandler(BeneficiariesDbContext db, ICu
             Family family = await db.Families.FirstAsync(f => f.Id == need.FamilyId, ct);
             if (family.Status == FamilyStatus.Active)
             {
-                family.ChangeStatus(FamilyStatus.Waiting, today, note);
+                family.ChangeStatus(FamilyStatus.Waiting, today, copied);
             }
         }
 
@@ -680,6 +707,9 @@ internal sealed class ChangeNeedLineStatusHandler(BeneficiariesDbContext db, ICu
         await NeedWrites.RecomputeAsync(db, need, ct);
         return Result.Success();
     }
+
+    /// <summary>FC-FIX-1 (H2): the person/family waiting reason when the line is medical.</summary>
+    public const string SensitiveWaitingReason = "انتظار بند احتياج";
 }
 
 /// <summary>Inventory.Beneficiaries.Update. A data-entry fix (recorded BR-007 exception, ERD rule 16): only an OPEN line nothing refers to;
@@ -723,9 +753,14 @@ internal sealed class UpdateNeedHandler(BeneficiariesDbContext db, ICurrentUser 
 {
     public async Task<Result> HandleAsync(UpdateNeedCommand command, CancellationToken ct = default)
     {
-        if (!EnumInput.TryParseDefined(command.Request.Priority, out NeedPriority priority) || command.Request.Notes is { Length: > Need.NotesMax })
+        if (!EnumInput.TryParseDefined(command.Request.Priority, out NeedPriority priority))
         {
             return Result.Failure(CaseDataErrors.EnumInvalid);
+        }
+
+        if (command.Request.Notes is { Length: > Need.NotesMax })
+        {
+            return Result.Failure(CaseDataErrors.NeedNotesTooLong);
         }
 
         Result<Need> need = await NeedWrites.LoadNeedAsync(db, command.NeedId, currentUser.HasPermission(BeneficiariesPermissions.Members.Health), ct);
@@ -946,9 +981,11 @@ internal static class NeedLifecycle
 
         string note = status == BeneficiaryStatus.Deceased ? "وفاة" : "ترك الأسرة";
         List<Need> needs = await db.Needs.Where(n => n.BeneficiaryId == personId).ToListAsync(ct);
+        Guid[] needIds = [.. needs.Select(n => n.Id)];
+        ILookup<Guid, NeedLine> byNeed = (await db.NeedLines.Where(l => needIds.Contains(l.NeedId)).ToListAsync(ct)).ToLookup(l => l.NeedId);
         foreach (Need need in needs)
         {
-            List<NeedLine> lines = await db.NeedLines.Where(l => l.NeedId == need.Id).ToListAsync(ct);
+            List<NeedLine> lines = [.. byNeed[need.Id]];
             List<NeedLine> open = [.. lines.Where(l => l.IsOpen)];
             if (open.Count == 0)
             {

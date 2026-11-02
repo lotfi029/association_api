@@ -72,7 +72,7 @@ internal static class FamilyHistory
         // FC A2/A3: the family's case-study rows (housing and research are keyed by the family id; the rest by their own).
         List<Guid> needIds = familyRows ? await db.Needs.AsNoTracking().Where(n => n.FamilyId == familyId).Select(n => n.Id).ToListAsync(ct) : [];
         List<Guid> lineIds = needIds.Count == 0 ? [] : await db.NeedLines.AsNoTracking().Where(l => needIds.Contains(l.NeedId)).Select(l => l.Id).ToListAsync(ct);
-        var docs = needIds.Count == 0 ? [] : await db.NeedDocuments.AsNoTracking().Where(d => needIds.Contains(d.NeedId)).Select(d => new { d.Id, d.NeedId }).ToListAsync(ct);
+        var docs = needIds.Count == 0 ? [] : await db.NeedDocuments.AsNoTracking().Where(d => needIds.Contains(d.NeedId)).Select(d => new { d.Id, d.NeedId, d.AttachmentId }).ToListAsync(ct);
         var money = familyRows
             ? await db.FamilyIncomes.AsNoTracking().Where(m => m.FamilyId == familyId).Select(m => new { m.Id, m.NeedLineId })
                 .Concat(db.FamilyExpenses.AsNoTracking().Where(m => m.FamilyId == familyId).Select(m => new { m.Id, m.NeedLineId })).ToListAsync(ct)
@@ -81,6 +81,8 @@ internal static class FamilyHistory
         HashSet<Guid> sensitiveLines = sensitiveNeeds.Count == 0 ? [] : [.. await db.NeedLines.AsNoTracking().Where(l => sensitiveNeeds.Contains(l.NeedId)).Select(l => l.Id).ToListAsync(ct)];
         HashSet<string> redactedIds = [.. sensitiveNeeds.Select(g => g.ToString()), .. sensitiveLines.Select(g => g.ToString()),
             .. docs.Where(d => sensitiveNeeds.Contains(d.NeedId)).Select(d => d.Id.ToString()),
+            // FC-FIX-1 (H3): the attachment behind a sensitive need's document (its title and file name).
+            .. docs.Where(d => sensitiveNeeds.Contains(d.NeedId)).Select(d => d.AttachmentId.ToString()),
             .. money.Where(m => m.NeedLineId is Guid l && sensitiveLines.Contains(l)).Select(m => m.Id.ToString())];
         string[] caseIds = [familyId.ToString(), .. needIds.Select(g => g.ToString()), .. lineIds.Select(g => g.ToString()),
             .. docs.Select(d => d.Id.ToString()), .. money.Select(m => m.Id.ToString())];

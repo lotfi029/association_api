@@ -17375,3 +17375,38 @@ In `docs/FAMILY-RUN-REPORT.md` §3.4 — every row delivered, with its commit an
 - `CLAUDE.md` `## FC` — the rules a later session must keep (the naming map, aliases, F2/F4/F8, rule 6, lock order,
   Needs v2, `BuildingBlocks.Documents`, export).
 - Dev cleanup: the proof copies `fc_snap` / `fc_snap_a2` (15 tables, A1/A2 capture schemas) dropped; never on production.
+
+## FC-FIX-1 — the families-run review: H1–H4, M1–M6, lows (cloud, claude/zen-tesla-fhzde4)
+
+A read-only review of the whole run (three review passes plus spot checks; the plan file lists every finding with
+file:line) found two health leaks, a deadlock, an export 500 and a migration that could stop release 2. Owner decisions:
+**M3 keep D-9** (record only), **H2 a fixed reason for sensitive lines only**. Full rules in `CLAUDE.md` `### FC-FIX-1`.
+
+**Method.** `scripts/kproof/proofs/fcfix1.mjs` (8 proofs) was written first and run against the UNFIXED API (`bc9946b`,
+built in a worktree outside the repo, `/home/user/backups/api-before`), then against the fix:
+
+| # | Finding | Unfixed API | Fixed |
+|---|---|---|---|
+| 1 | H1 merge ∥ need-line adds (3 rounds, 30 requests) | **40 × `40P01`** in the API log (clients saw 409) | 0 × `40P01`; no 5xx |
+| 2 | H2 medical note copied to person/family reason | reason = «KPROOF-FCFIX سر غسيل كلوي» on both | «انتظار بند احتياج» on both; the note stays on the line; an ordinary line still copies |
+| 3 | H3 attachment row of a medical document in the history | failed (its setup is in proof 2 — a cascade, not an independent observation) | file name and title absent without Health; admin sees them |
+| 4 | H4 emoji / CJK family export | PDF **500** | PDF dossier, PDF form, DOCX all 200 |
+| 5 | M1 household size 60 | create → **500** (the CHECK with no validator) | 400 on create and edit; the migration pre-check raises «FamilyCaseDataV1: 1 families have a declared household size outside 1..50 …» (rolled-back transaction on dev) |
+| 6 | M2 add a line as Waiting | 201 | 400 `NeedLine.MustStartOpen` (Waiting / Cancelled / Fulfilled) |
+| 7 | M4 move with a money line tied to a closed need | the link kept (pointing into the old family) | link cleared; the target's money saves back |
+| 8 | lows | reopen after death 204 | 409 `NeedLine.BeneficiaryNotActive`; sensitive filter → `200 []`; `Sections` = `1` for `?sections=1,5` without Health; notes 1200 → 400 `Need.NotesTooLong` |
+
+**Regression (fixed API, restarted from the build):** fcfix1 8/8 · fc1 9/9 · fc2 8/8 · fc3 9/9 (3.5 now expects the empty
+list) · ex1 7/7 · ex2 6/6 · fam 36/36 · bs 46/46 (A8.3 first failed only because that run did not load `~/.ams-env`, so
+`FileStorage__RootPath` was unset in the proof process; re-run with it: 46/46). Gates: build `-warnaserror` 0/0, format
+(CRLF copy) 0, resx 0 missing (Beneficiaries 102, Finance 162, Kitchen 111 …), `check-ledgers` 8 insert-only + 1
+UPDATE-only, no pending model changes.
+
+**Existing data (H2).** `tools/proofs/fcfix1-h2-existing.sql` (read-only counts) on dev: persons 1, families 1 — both the
+unfixed run's own KPROOF test family. Production has no release 2 yet, so nothing there.
+
+**Release.** `tools/proofs/pre-release-2-checks.sql` (new) must print 0 before release 2 (runbook §2.2).
+`FamilyCaseDataV1` / `ExportNumberSeqV1` were edited in place (release 2 never deployed — a named exception in CLAUDE.md);
+on dev they had already run, so the REVOKE and the pre-check apply to fresh / production databases only.
+
+**Not fixed, recorded:** need-document metadata visible with View (the existing attachments rule); M3 (owner decision).

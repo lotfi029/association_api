@@ -142,6 +142,16 @@ The four `ORGANIZATION_*` keys are in `/opt/ams/.env` (§0.4).
 
 ### 2.2 The dump and the snapshot, before
 
+**First, the read-only release-2 check (FC-FIX-1, M1).** From the PR #36 head, copy `tools/proofs/pre-release-2-checks.sql`:
+
+```bash
+source ./lib.sh && db_psql ams_modular -X -A -t -v ON_ERROR_STOP=1 -f pre-release-2-checks.sql > pre-release-2-checks.txt
+```
+
+It must print `families with DeclaredHouseholdSize outside 1..50|0`. `FamilyCaseDataV1` adds `CK_Families_HouseholdSize`
+and stops with «FamilyCaseDataV1: N families have a declared household size outside 1..50 …» on any such row (nothing
+limited the size before). Correct each one with `PUT /api/families/{id}` first (BR-007: never delete, never null it by SQL).
+
 ```bash
 docker compose -f compose.prod.yml exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > backups/pre-family-r2-$(date +%Y%m%d_%H%M).dump
 ```
@@ -152,7 +162,8 @@ From the PR #36 head, copy `tools/proofs/A2-snapshot.sql`:
 source ./lib.sh && db_psql ams_modular -X -A -t -v ON_ERROR_STOP=1 -f A2-snapshot.sql > a2-before.txt
 ```
 
-`FamilyCaseDataV1` is additive (14 new tables, the governorate / income / expense / document-type / need-tree seeds with
+`ben."FamilyExports"` (the export audit) is insert-only for `ams_app`: `99-grants.sql` revokes UPDATE and DELETE, like
+the other ledgers (FC-FIX-1). `FamilyCaseDataV1` is additive (14 new tables, the governorate / income / expense / document-type / need-tree seeds with
 fixed ids, `ON CONFLICT DO NOTHING`); `ExportNumberSeqV1` adds `ben.export_number_seq` and `ben."FamilyExports"`. Neither
 rewrites an existing column — except the stored `MembersCount` backfill on `Families`, which the snapshot does not cover.
 

@@ -4551,6 +4551,9 @@ proofs in PROGRESS `## A0` … `## A5`, `## Z`; state, decisions and deviations 
   a person's status or membership calls it. **ERD rule 6 (Z fix):** Deceased and Left people's own lines and needs are
   kept but never counted (`fc2 2.8`).
 - **Lock order:** the family key (0x424C) before any person key (0x464D) — status, delete, move, merge, head change.
+  **FC-FIX-1 (H1): a restructure takes every involved family's key BEFORE the family rows `FOR UPDATE`**
+  (`RestructureRules.LockFamiliesAsync`): every need/money/member writer takes the key and then updates the family row
+  (the stored totals), so the reverse order deadlocked (40P01). Order: family keys (ascending) → family rows → person keys.
 - **Health on every path (F4, rule 13):** a need under a sensitive root (and its lines, documents, linked money lines)
   needs `Inventory.Beneficiaries.Members.Health` — lists drop it, by-id is 404, the attachment list and download hide its
   documents, the history shows only «بيانات صحية مخفية» (`AuditEntityNames.HealthRedacted`), search / CSV / notifications
@@ -4569,3 +4572,39 @@ proofs in PROGRESS `## A0` … `## A5`, `## Z`; state, decisions and deviations 
   each export is a `ben."FamilyExports"` row (`IAuditable`, D-10). The organisation block comes from `Organization__*`.
 - **Settings for the case study:** `Settings.View`/`Update` (borrowed) gate the six case lookups and the needs tree.
 - **AMS0002 (FC):** no new pragma in any module.
+
+### FC-FIX-1 corrections (the families-run review)
+
+Run on `claude/zen-tesla-fhzde4` after Z, from the review in the plan file (H1–H4, M1–M6, lows). Proofs: runner `fcfix1`
+(8 proofs, each first run against the unfixed API — all 8 failed, PROGRESS `## FC-FIX-1`).
+- **A medical line's reason never leaves the line (H2, owner decision):** marking a sensitive line Waiting with
+  `markBeneficiaryWaiting` / `markFamilyWaiting` writes the fixed text «انتظار بند احتياج» as the person's / family's
+  reason (`ChangeNeedLineStatusHandler.SensitiveWaitingReason`); an ordinary line still copies its note. Those reasons are
+  read with View alone (waiting list, person read, family list, export, history). `tools/proofs/fcfix1-h2-existing.sql`
+  counts rows copied before the fix.
+- **The history redacts a sensitive need's document attachment row too (H3)**, not only the need, its lines, documents and
+  linked money lines.
+- **The PDF never draws a glyph the embedded fonts lack (H4):** `BuildingBlocks.Documents.PdfText.Clean` drops characters
+  outside Latin / Latin-1 / Latin Extended-A/B / Arabic (+ supplement, presentation forms) / General Punctuation from the
+  whole model before drawing (emoji, CJK, …); `ThrowOnMissingTextGlyphs = false` is only the backstop. The DOCX keeps the
+  original text. A new PDF text source goes through the model, never straight to QuestPDF.
+- **A need line is added Open only (M2):** other statuses → 400 `NeedLine.MustStartOpen`; the status change (with its
+  reason and the waiting prompt) is the only way to Waiting / Cancelled / Fulfilled.
+- **Accepted, not fixed (M3, owner decision — D-9 kept):** the stored totals and the `hasOpenNeeds` / `hasWaitingLines`
+  filters count sensitive needs, so a non-Health reader can infer that a hidden medical need exists. Counts and costs
+  include them; their text never reaches that reader.
+- **A moved person's money line drops a link to a need line that stays behind (M4)** — a closed need is history on the
+  old family (`FamilyMoneyLine.MoveToFamily(familyId, needLineMoves)`).
+- **Declared household size 1..50 is validated (M1)** on create, edit and the restructure's new family; `FamilyCaseDataV1`
+  pre-checks existing rows and stops with a named message — `tools/proofs/pre-release-2-checks.sql` before release 2.
+- **`ben."FamilyExports"` is insert-only for `ams_app`** (`REVOKE UPDATE, DELETE`, on `check-ledgers`' list); its
+  `Sections` records what was printed (no 5 without Health).
+- **Smaller rules:** a line cancelled because its person died or left is not reopened (409 `NeedLine.BeneficiaryNotActive`);
+  a sensitive need / category filter without Health answers an empty list (never 403 — the answer must not say which
+  category is medical; `hasDisabledMember` keeps its FAM 403); need notes over 1000 → 400 `Need.NotesTooLong`; a line or
+  need read moved between the unlocked read and the key re-takes the new family's key; the form's year is the
+  organisation's local year.
+- **Named exception: `FamilyCaseDataV1` and `ExportNumberSeqV1` were edited in place** (M1's pre-check, the REVOKE) —
+  allowed only because release 2 had not been deployed anywhere; after a deploy a change is a new migration.
+- **Recorded, not changed:** need-document metadata (title, file name, size) is visible with View on the needs tab and with
+  Export in the export's attachments section — the existing attachments rule.

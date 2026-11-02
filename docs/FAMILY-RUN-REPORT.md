@@ -129,3 +129,13 @@ PRE-EXISTING). Z adds:
 3. **The aliases** (`/api/beneficiaries/*`, `/members`) are kept for one release: remove them in the release after RELEASE 2.
 4. **Custom roles** that should export need `Inventory.Beneficiaries.Export` by hand (the seed grants it to the roles that
    already update families).
+
+## 6. FC-FIX-1 — after the review (2026-11-02)
+
+A review of the finished run found and this commit fixed: a deadlock between restructures and need/money writes (H1), a
+medical line's note copied into the person / family waiting reason (H2), a medical document's attachment row in the
+history (H3), a PDF 500 on an emoji or other unsupported character (H4), the household-size CHECK with no validator or
+pre-check (M1), a need line added straight as Waiting (M2), a moved money line pointing into another family (M4), and the
+web money total counting «لا تُحتسب» lines (M6), plus smaller items. Every API finding was proved failing on the unfixed
+API first (`fcfix1`, 8/8 failed → 8/8 passed). M3 (counts reveal a hidden medical need) is kept by owner decision (D-9).
+Before RELEASE 2 the runbook now also runs `tools/proofs/pre-release-2-checks.sql`. Details: PROGRESS `## FC-FIX-1`.

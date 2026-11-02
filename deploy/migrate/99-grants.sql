@@ -26,6 +26,7 @@ $grants$;
 -- BEFORE UPDATE OR DELETE / BEFORE TRUNCATE triggers stay the guard for the owner; this makes the app role refused at
 -- the privilege check first. No runtime path locks a ledger (no SELECT ... FOR UPDATE/SHARE on one - DEPLOY-API grep),
 -- so none needs UPDATE kept.
+REVOKE UPDATE, DELETE ON ben."FamilyExports" FROM ams_app;
 REVOKE UPDATE, DELETE ON fin."ContactLog" FROM ams_app;
 REVOKE UPDATE, DELETE ON fin."MoneyLedger" FROM ams_app;
 REVOKE UPDATE, DELETE ON fin."TransactionStatusHistory" FROM ams_app;

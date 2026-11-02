@@ -29,7 +29,7 @@
 
 ## Current step
 
-**RUN COMPLETE** (2026-11-01). Both PRs stay draft: API #36, web #22. Next: the owner reads `docs/FAMILY-RUN-REPORT.md` and
+**RUN COMPLETE** (2026-11-01), **then FC-FIX-1** (2026-11-02, the review's fixes - PROGRESS `## FC-FIX-1`; owner decisions: M3 keep D-9, H2 fixed reason for sensitive lines). Both PRs stay draft: API #36, web #22. Next: the owner reads `docs/FAMILY-RUN-REPORT.md` and
 follows `docs/FAMILY-RELEASE-RUNBOOK.md`.
 
 ## DECISIONS

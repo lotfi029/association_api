@@ -3,6 +3,7 @@ using Beneficiaries.Contracts;
 using Beneficiaries.Domain.CaseData;
 using Beneficiaries.Domain.Needs;
 using Beneficiaries.Infrastructure;
+using BuildingBlocks;
 using BuildingBlocks.Documents;
 using Microsoft.EntityFrameworkCore;
 using static BuildingBlocks.Documents.ArabicFormat;
@@ -174,7 +175,7 @@ internal static class CaseStudyFormModel
         blocks.Add(new DocKeyValues(needRows, Columns: 1));
 
         ResearchDto? r = d?.Research;
-        string year = DateTime.UtcNow.Year.ToString(CultureInfo.InvariantCulture);
+        string year = OrganizationCalendar.ToLocalDate(stamp.IssuedAtUtc).Year.ToString(CultureInfo.InvariantCulture); // FC-FIX-1: the organisation's year, not UTC's
         blocks.Add(new DocSection(null, "توصية المراجع ورأي الباحث الاجتماعي"));
         blocks.Add(new DocColumns(
         [

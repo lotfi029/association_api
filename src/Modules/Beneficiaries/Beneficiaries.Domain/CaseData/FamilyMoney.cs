@@ -20,7 +20,16 @@ internal abstract class FamilyMoneyLine : Entity, IAuditable
     public string? Note { get; protected set; }
 
     /// <summary>A3 (lifecycle): a person's line follows them to another family (a tracked update - audited).</summary>
-    public void MoveToFamily(Guid familyId) => FamilyId = familyId;
+    /// <remarks>FC-FIX-1 (M4): a link to a need line that stays behind (a closed need is history on the old family) is
+    /// cleared, so the line never points into another family.</remarks>
+    public void MoveToFamily(Guid familyId, bool needLineMoves)
+    {
+        FamilyId = familyId;
+        if (!needLineMoves)
+        {
+            NeedLineId = null;
+        }
+    }
 
     protected void Set(Guid familyId, Guid? beneficiaryId, Guid? needLineId, decimal amount, string? note)
     {

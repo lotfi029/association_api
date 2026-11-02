@@ -10,7 +10,7 @@
 //      an Open unlinked line, the need goes with its last line.
 // 3.4  Costs: one-time, monthly + yearly ÷ 12 on the need; the family totals = a fresh SUM.
 // 3.5  F4 health: without Members.Health - no sensitive need in the list, 404 by id and on writes, a sensitive filter
-//      403, no sensitive waiting line, the medical document absent from the attachments list and its download 404, a
+//      answers an empty list (FC-FIX-1; was 403), no sensitive waiting line, the medical document absent from the attachments list and its download 404, a
 //      money line tied to it restricted, the history rows redacted («بيانات صحية مخفية»).
 // 3.6  Documents: upload through the attachment pipeline (type, line, the person on the attachment), delete removes link +
 //      row.
@@ -153,7 +153,8 @@ export default async function fc3(f) {
     eq((await request('GET', `/api/needs/${medicalNeed.id}`, { token: nh })).status, 404, 'GET need by id 404');
     const put = (await request('PUT', `/api/need-lines/${medLine}`, { token: nh, body: { categoryId: medicalNeed.lines[0].categoryId } })).status;
     ok(put === 403 || put === 404, `PUT line refused (${put}: the route's Update claim first, else 404)`);
-    eq((await request('GET', `/api/families?needRootId=${ROOT.medical}&page=0&pageSize=5`, { token: nh })).status, 403, 'sensitive filter 403');
+    const filtered = await request('GET', `/api/families?needRootId=${ROOT.medical}&page=0&pageSize=5`, { token: nh });
+    eq(`${filtered.status}|${filtered.data?.length}`, '200|0', 'sensitive filter: an empty list, like an unknown id (FC-FIX-1)');
     await api('POST', `/api/need-lines/${medLine}/status`, admin, { status: 'Waiting', note: 'KPROOF انتظار علاج' }, [204]);
     const lines = await api('GET', '/api/waiting-list?kind=line', nh);
     ok(!lines.some((l) => l.needId === medicalNeed.id), 'no medical line in the waiting list');

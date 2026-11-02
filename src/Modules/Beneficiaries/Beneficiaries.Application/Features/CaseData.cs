@@ -79,6 +79,7 @@ internal static class CaseDataLifecycle
                 need.MoveToFamily(toFamilyId);
             }
 
+            HashSet<Guid> movingLines = [.. await db.NeedLines.Where(l => movingIds.Contains(l.NeedId)).Select(l => l.Id).ToListAsync(ct)];
             List<Guid> docAttachments = await db.NeedDocuments.Where(d => movingIds.Contains(d.NeedId)).Select(d => d.AttachmentId).ToListAsync(ct);
             foreach (Attachment a in await db.Attachments.Where(a => a.FamilyId == fromFamilyId
                 && (a.BeneficiaryId != null && people.Contains(a.BeneficiaryId.Value) || docAttachments.Contains(a.Id))).ToListAsync(ct))
@@ -88,12 +89,12 @@ internal static class CaseDataLifecycle
 
             foreach (IncomeLine line in await db.FamilyIncomes.Where(l => l.FamilyId == fromFamilyId && l.BeneficiaryId != null && people.Contains(l.BeneficiaryId.Value)).ToListAsync(ct))
             {
-                line.MoveToFamily(toFamilyId);
+                line.MoveToFamily(toFamilyId, line.NeedLineId is not Guid nl || movingLines.Contains(nl)); // FC-FIX-1 (M4)
             }
 
             foreach (ExpenseLine line in await db.FamilyExpenses.Where(l => l.FamilyId == fromFamilyId && l.BeneficiaryId != null && people.Contains(l.BeneficiaryId.Value)).ToListAsync(ct))
             {
-                line.MoveToFamily(toFamilyId);
+                line.MoveToFamily(toFamilyId, line.NeedLineId is not Guid nl || movingLines.Contains(nl)); // FC-FIX-1 (M4)
             }
         }
 

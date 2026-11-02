@@ -51,6 +51,14 @@ internal static class CaseDataErrors
     public static readonly Error NeedNoteRequired = Error.BadRequest("NeedLine.NoteRequired", "Write the reason (3 characters at least) for a waiting or cancelled line.");
     public static readonly Error NeedBeneficiaryNotWaitable = Error.Conflict("NeedLine.BeneficiaryNotWaitable", "This need has no active person to put on the waiting list.");
     public static readonly Error NeedDocumentNotFound = Error.NotFound("NeedDocument.NotFound", "The document was not found.");
+
+    /// <summary>FC-FIX-1 (M2): a line starts Open; its status changes afterwards, with its reason.</summary>
+    public static readonly Error NeedLineMustStartOpen = Error.BadRequest("NeedLine.MustStartOpen", "A new line starts open - change its status afterwards.");
+
+    /// <summary>FC-FIX-1: a line whose person died or left is not reopened.</summary>
+    public static readonly Error NeedBeneficiaryNotActive = Error.Conflict("NeedLine.BeneficiaryNotActive", "This line's person is no longer an active member - it cannot be reopened.");
+
+    public static readonly Error NeedNotesTooLong = Error.BadRequest("Need.NotesTooLong", "The notes are too long.");
 }
 
 /// <summary>FC A4/A5: the family export.</summary>

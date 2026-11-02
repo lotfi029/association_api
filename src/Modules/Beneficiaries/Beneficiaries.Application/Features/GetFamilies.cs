@@ -150,9 +150,16 @@ internal sealed class GetFamiliesHandler(BeneficiariesDbContext db, ICurrentUser
     public async Task<Result<IReadOnlyList<FamilySummary>>> HandleAsync(GetFamiliesQuery query, CancellationToken ct = default)
     {
         bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
-        if ((query.HasDisabledMember is not null || await NeedFilters.IsSensitiveAsync(db, query, ct)) && !health)
+        if (query.HasDisabledMember is not null && !health)
         {
             return Result.Failure<IReadOnlyList<FamilySummary>>(FamilyErrors.HealthFilterForbidden);
+        }
+
+        if (!health && await NeedFilters.IsSensitiveAsync(db, query, ct))
+        {
+            // FC-FIX-1: a sensitive need/category filter answers like an unknown id (an empty list), so the answer never
+            // says which category is medical.
+            return Result.Success<IReadOnlyList<FamilySummary>>(new PagedList<FamilySummary>([], 0));
         }
 
         IQueryable<Family> beneficiaries = db.Families;

@@ -19,6 +19,7 @@ internal sealed class CreateFamilyValidator : AbstractValidator<CreateFamilyComm
         RuleFor(c => c.Phone).MaximumLength(30);
         FamilyClassification.CaseTypeRules(this, c => c.CaseTypeIds);
         RuleFor(c => c.Address).MaximumLength(300);
+        RuleFor(c => c.DeclaredHouseholdSize).InclusiveBetween(1, 50).When(c => c.DeclaredHouseholdSize is not null).WithMessage("عدد الأفراد المُعلن من 1 إلى 50."); // FC-FIX-1 (M1)
         RuleFor(c => c.Notes).MaximumLength(500);
         FamilyIncomeRules.Rules(this, c => c.MonthlyIncome, c => c.IncomeSources);
         BeneficiaryInputs.Rules(this, c => c.Head, genderRequired: true);

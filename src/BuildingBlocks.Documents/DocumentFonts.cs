@@ -15,6 +15,7 @@ public static class DocumentFonts
     {
         QuestPDF.Settings.License = LicenseType.Community;
         QuestPDF.Settings.UseSystemFonts = false;
+        QuestPDF.Settings.ThrowOnMissingTextGlyphs = false; // FC-FIX-1 (H4): the backstop - PdfText.Clean is the rule
         foreach (string name in DocumentAssets.FontResources)
         {
             using Stream stream = DocumentAssets.Open(name);

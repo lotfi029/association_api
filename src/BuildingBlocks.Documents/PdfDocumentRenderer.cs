@@ -9,6 +9,14 @@ public static class PdfDocumentRenderer
     public static byte[] Render(DocumentModel model, OrganizationBranding branding)
     {
         DocumentFonts.EnsureRegistered();
+        model = PdfText.Clean(model); // FC-FIX-1 (H4)
+        branding = branding with
+        {
+            Name = PdfText.Clean(branding.Name),
+            Address = branding.Address is null ? null : PdfText.Clean(branding.Address),
+            Phone = branding.Phone is null ? null : PdfText.Clean(branding.Phone),
+            RegistrationNo = branding.RegistrationNo is null ? null : PdfText.Clean(branding.RegistrationNo),
+        };
         return Document.Create(doc => doc.Page(page =>
         {
             PdfLayout.Page(page, branding, model.Page);
