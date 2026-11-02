@@ -1,3 +1,5 @@
+using Kitchen.Domain.Errors;
+using SharedKernel;
 namespace Kitchen.Domain.Stock;
 
 /// <summary>
@@ -44,33 +46,33 @@ internal sealed class KitchenStock
     /// <summary>Only <c>KitchenStockEngine</c> (a raw-SQL upsert, K6) ever creates a row - this
     /// factory exists for that engine's own <c>ExecuteSqlInterpolatedAsync</c> parameter shaping
     /// and for read-side materialization, never for a handler to <c>Add</c> directly.</summary>
-    public static KitchenStock Create(
+    public static Result<KitchenStock> Create(
         Guid kitchenId, Guid productId, Guid sourceBatchId, Guid warehouseId,
         string? batchNumber, DateOnly? expiryDate, decimal? unitValue, decimal quantity, DateOnly firstReceivedOn)
     {
         if (kitchenId == Guid.Empty)
         {
-            throw new ArgumentException("Kitchen id is required.", nameof(kitchenId));
+            return DomainErrors.IdRequired;
         }
 
         if (productId == Guid.Empty)
         {
-            throw new ArgumentException("Product id is required.", nameof(productId));
+            return DomainErrors.IdRequired;
         }
 
         if (sourceBatchId == Guid.Empty)
         {
-            throw new ArgumentException("Source batch id is required.", nameof(sourceBatchId));
+            return DomainErrors.IdRequired;
         }
 
         if (warehouseId == Guid.Empty)
         {
-            throw new ArgumentException("Warehouse id is required.", nameof(warehouseId));
+            return DomainErrors.IdRequired;
         }
 
         if (quantity < 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity cannot be negative.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new KitchenStock(kitchenId, productId, sourceBatchId, warehouseId, batchNumber, expiryDate, unitValue, quantity, firstReceivedOn);

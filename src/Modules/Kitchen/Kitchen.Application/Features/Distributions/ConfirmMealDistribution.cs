@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Beneficiaries.Contracts;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Distributions;
@@ -127,7 +128,13 @@ internal sealed class ConfirmMealDistributionHandler(
                     .Select(b => new MealBatchCandidate(b.Id, b.UseByUtc, b.ProducedAtUtc, remaining[b.Id])),
             ];
 
-            MealAllocationResult allocation = MealBatchAllocator.Allocate(candidates, line.Qty, now);
+            Result<MealAllocationResult> allocated = MealBatchAllocator.Allocate(candidates, line.Qty, now);
+            if (allocated.IsFailure)
+            {
+                return allocated.Error;
+            }
+
+            MealAllocationResult allocation = allocated.Value!;
             if (!allocation.IsSufficient)
             {
                 shortMeals.Add(line.MealId);
@@ -137,7 +144,13 @@ internal sealed class ConfirmMealDistributionHandler(
             foreach (MealAllocationLine allocatedLine in allocation.Lines)
             {
                 Debug.Assert(allocatedLine.Qty == Math.Floor(allocatedLine.Qty), "Allocated quantity must be whole - candidates are built from a floored remaining dictionary.");
-                allocations.Add(MealDistributionAllocation.Create(line.Id, allocatedLine.MealBatchId, decimal.ToInt32(allocatedLine.Qty)));
+                Result<MealDistributionAllocation> allocationRow = MealDistributionAllocation.Create(line.Id, allocatedLine.MealBatchId, decimal.ToInt32(allocatedLine.Qty));
+                if (allocationRow.IsFailure)
+                {
+                    return allocationRow.Error;
+                }
+
+                allocations.Add(allocationRow.Value!);
                 remaining[allocatedLine.MealBatchId] -= allocatedLine.Qty;
             }
         }
@@ -170,6 +183,7 @@ internal sealed class ConfirmMealDistributionHandler(
         }
 
         distribution.Confirm();
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

@@ -1,4 +1,5 @@
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Inventory.Contracts;
 using Kitchen.Contracts.Meals;
@@ -64,8 +65,13 @@ internal sealed class AddRecipeIngredientHandler(
             return Result.Failure<Guid>(MealErrors.DuplicateIngredient);
         }
 
-        var ingredient = RecipeIngredient.Create(command.MealId, command.ProductId, command.QuantityPerYield);
-        db.RecipeIngredients.Add(ingredient);
+        Result<RecipeIngredient> ingredientResult = RecipeIngredient.Create(command.MealId, command.ProductId, command.QuantityPerYield).AddTo(db.RecipeIngredients);
+        if (ingredientResult.IsFailure)
+        {
+            return ingredientResult.Error;
+        }
+
+        RecipeIngredient ingredient = ingredientResult.Value!;
 
         await db.SaveChangesAsync(ct);
 

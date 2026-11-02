@@ -1,4 +1,5 @@
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Planning;
@@ -59,8 +60,13 @@ internal sealed class AddProductionPlanLineHandler(KitchenDbContext db, IKitchen
             return Result.Failure<Guid>(ProductionErrors.MealInactive);
         }
 
-        var line = ProductionPlanLine.Create(plan.Id, command.MealId, command.PlannedServings);
-        db.ProductionPlanLines.Add(line);
+        Result<ProductionPlanLine> lineResult = ProductionPlanLine.Create(plan.Id, command.MealId, command.PlannedServings).AddTo(db.ProductionPlanLines);
+        if (lineResult.IsFailure)
+        {
+            return lineResult.Error;
+        }
+
+        ProductionPlanLine line = lineResult.Value!;
 
         plan.MarkLinesChanged();
         await db.SaveChangesAsync(ct);

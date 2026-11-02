@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Outbox;
+using BuildingBlocks.Persistence;
 using Inventory.Contracts;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Events;
@@ -152,8 +153,14 @@ internal sealed class PlanReleaseService(
                 .Where(x => x.Qty > 0)];
             if (fromStore.Count > 0)
             {
-                ShortageRequest created = await ShortageRequestFactory.CreateAsync(
+                Result<ShortageRequest> createdResult = await ShortageRequestFactory.CreateAsync(
                     db, plan, fromStore, submit: true, MaterialRequestPurpose.Initial, sourcePurchaseOrderId: null, ct);
+                if (createdResult.IsFailure)
+                {
+                    return createdResult.Error;
+                }
+
+                ShortageRequest created = createdResult.Value!;
                 db.MaterialRequests.Add(created.Request);
                 db.MaterialRequestLines.AddRange(created.Lines);
                 request = created.Request;
@@ -162,7 +169,11 @@ internal sealed class PlanReleaseService(
             if (store is { } storeId)
             {
                 purchaseOrderId = RaisePurchase(plan, targets, missing, storeId, purchaseSource);
-                await AddPurchaseSharesAsync(targets, newLines, missing, purchaseOrderId.Value, ct);
+                Result shares = await AddPurchaseSharesAsync(targets, newLines, missing, purchaseOrderId.Value, ct);
+                if (shares.IsFailure)
+                {
+                    return shares.Error;
+                }
             }
         }
 
@@ -198,7 +209,13 @@ internal sealed class PlanReleaseService(
     {
         if (request is not null)
         {
-            db.ProductionOrderRequests.AddRange(targets.Select(o => ProductionOrderRequest.Create(o.Id, request.Id)));
+            Result<List<ProductionOrderRequest>> links = targets.Select(o => ProductionOrderRequest.Create(o.Id, request.Id)).Collect();
+            if (links.IsFailure)
+            {
+                return links.Error;
+            }
+
+            db.ProductionOrderRequests.AddRange(links.Value!);
         }
 
         try
@@ -225,7 +242,7 @@ internal sealed class PlanReleaseService(
     /// own requirement of that product (its lines' <c>ActualQty</c>), the remainder on the last order
     /// (<see cref="ProductionOrderPurchaseShare.Split"/>, the same rule the FIX2Costing backfill used). A single-order
     /// release (the quick production request) gets the whole quantity.</summary>
-    private async Task AddPurchaseSharesAsync(
+    private async Task<Result> AddPurchaseSharesAsync(
         IReadOnlyList<ProductionOrder> targets, IReadOnlyList<ProductionOrderLine> newLines, IReadOnlyList<IngredientAvailability> missing,
         Guid purchaseOrderId, CancellationToken ct)
     {
@@ -246,9 +263,15 @@ internal sealed class PlanReleaseService(
             // "this order needs none of it" (that order's report used to show the whole PO).
             foreach ((Guid orderId, decimal share) in ProductionOrderPurchaseShare.Split(line.Missing, requirements))
             {
-                db.ProductionOrderPurchaseShares.Add(ProductionOrderPurchaseShare.Create(orderId, purchaseOrderId, line.ProductId, share));
+                Result<ProductionOrderPurchaseShare> shareRow = ProductionOrderPurchaseShare.Create(orderId, purchaseOrderId, line.ProductId, share).AddTo(db.ProductionOrderPurchaseShares);
+                if (shareRow.IsFailure)
+                {
+                    return shareRow.Error;
+                }
             }
         }
+
+        return Result.Success();
     }
 
     private Guid RaisePurchase(

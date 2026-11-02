@@ -31,7 +31,12 @@ internal sealed class UpdateKitchenHandler(KitchenDbContext db) : ICommandHandle
             return Result.Failure(KitchenErrors.NotFound);
         }
 
-        kitchen.Update(command.NameAr, command.Location);
+        Result updateResult = kitchen.Update(command.NameAr, command.Location);
+        if (updateResult.IsFailure)
+        {
+            return updateResult.Error;
+        }
+
 
         await db.SaveChangesAsync(ct);
         return Result.Success();

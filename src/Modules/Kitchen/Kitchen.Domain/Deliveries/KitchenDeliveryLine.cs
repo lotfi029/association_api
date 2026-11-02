@@ -1,3 +1,4 @@
+using Kitchen.Domain.Errors;
 using SharedKernel;
 
 namespace Kitchen.Domain.Deliveries;
@@ -31,27 +32,27 @@ internal sealed class KitchenDeliveryLine : Entity
     public decimal IssuedQty { get; private set; }
     public decimal? ReceivedQty { get; private set; }
 
-    public static KitchenDeliveryLine Create(
+    public static Result<KitchenDeliveryLine> Create(
         Guid deliveryId, Guid productId, Guid sourceBatchId, string? batchNumber, DateOnly? expiryDate, decimal? unitValue, decimal issuedQty)
     {
         if (deliveryId == Guid.Empty)
         {
-            throw new ArgumentException("Delivery id is required.", nameof(deliveryId));
+            return DomainErrors.IdRequired;
         }
 
         if (productId == Guid.Empty)
         {
-            throw new ArgumentException("Product id is required.", nameof(productId));
+            return DomainErrors.IdRequired;
         }
 
         if (sourceBatchId == Guid.Empty)
         {
-            throw new ArgumentException("Source batch id is required.", nameof(sourceBatchId));
+            return DomainErrors.IdRequired;
         }
 
         if (issuedQty <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(issuedQty), "Issued quantity must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new KitchenDeliveryLine(deliveryId, productId, sourceBatchId, batchNumber, expiryDate, unitValue, issuedQty);

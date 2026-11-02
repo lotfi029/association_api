@@ -1,4 +1,5 @@
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Inventory.Contracts;
 using Kitchen.Contracts;
@@ -70,8 +71,13 @@ internal sealed class AddMaterialRequestLineHandler(KitchenDbContext db, IKitche
             return Result.Failure<Guid>(RequestErrors.DuplicateProduct);
         }
 
-        var line = MaterialRequestLine.Create(command.RequestId, command.ProductId, command.RequestedQty);
-        db.MaterialRequestLines.Add(line);
+        Result<MaterialRequestLine> lineResult = MaterialRequestLine.Create(command.RequestId, command.ProductId, command.RequestedQty).AddTo(db.MaterialRequestLines);
+        if (lineResult.IsFailure)
+        {
+            return lineResult.Error;
+        }
+
+        MaterialRequestLine line = lineResult.Value!;
         request.MarkLinesChanged();
 
         await db.SaveChangesAsync(ct);

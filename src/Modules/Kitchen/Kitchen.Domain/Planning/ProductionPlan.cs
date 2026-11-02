@@ -1,4 +1,5 @@
 using Kitchen.Domain.Enums;
+using Kitchen.Domain.Errors;
 using Kitchen.Domain.Seasons;
 using SharedKernel;
 
@@ -46,13 +47,16 @@ internal sealed class ProductionPlan : Entity, IAuditable, ISeasonStamped
     /// <summary>FIX-1 (A2): the plan's purchase order was cancelled.</summary>
     public void UnlinkPurchaseOrder() => PurchaseOrderId = null;
 
-    public static ProductionPlan Create(string number, Guid kitchenId, DateOnly planDate)
+    public static Result<ProductionPlan> Create(string number, Guid kitchenId, DateOnly planDate)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        if (DomainErrors.Blank(number))
+        {
+            return DomainErrors.NumberRequired;
+        }
 
         if (kitchenId == Guid.Empty)
         {
-            throw new ArgumentException("Kitchen id is required.", nameof(kitchenId));
+            return DomainErrors.IdRequired;
         }
 
         return new ProductionPlan(number, kitchenId, planDate);

@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Planning;
@@ -86,12 +87,22 @@ internal sealed class GenerateShortageRequestHandler(KitchenDbContext db, IKitch
         }
 
         string number = await DocumentNumbering.NextAsync(db, "kmr_number_seq", "KMR", 6, ct);
-        var request = MaterialRequest.Create(number, plan.KitchenId, plan.PlanDate, plan.Id, MaterialRequestPurpose.Initial);
-        db.MaterialRequests.Add(request);
+        Result<MaterialRequest> requestResult = MaterialRequest.Create(number, plan.KitchenId, plan.PlanDate, plan.Id, MaterialRequestPurpose.Initial).AddTo(db.MaterialRequests);
+        if (requestResult.IsFailure)
+        {
+            return requestResult.Error;
+        }
+
+        MaterialRequest request = requestResult.Value!;
 
         foreach ((Guid productId, decimal qty) in adjustedShortages)
         {
-            db.MaterialRequestLines.Add(MaterialRequestLine.Create(request.Id, productId, qty));
+            Result<MaterialRequestLine> materialRequestLine1 = MaterialRequestLine.Create(request.Id, productId, qty).AddTo(db.MaterialRequestLines);
+            if (materialRequestLine1.IsFailure)
+            {
+                return materialRequestLine1.Error;
+            }
+
         }
 
         try

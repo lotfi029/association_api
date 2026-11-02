@@ -34,7 +34,13 @@ internal sealed class CreateProductionPlanHandler(KitchenDbContext db, IKitchenC
         }
 
         string number = await DocumentNumbering.NextAsync(db, "kpl_number_seq", "KPL", 6, ct);
-        var plan = ProductionPlan.Create(number, command.KitchenId, command.PlanDate);
+        Result<ProductionPlan> planResult = ProductionPlan.Create(number, command.KitchenId, command.PlanDate);
+        if (planResult.IsFailure)
+        {
+            return planResult.Error;
+        }
+
+        ProductionPlan plan = planResult.Value!;
 
         db.ProductionPlans.Add(plan);
         await db.SaveChangesAsync(ct);

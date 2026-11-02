@@ -93,22 +93,34 @@ internal sealed class ProductionExtra : Entity, IAuditable, ISeasonStamped
 
     public bool ChargeToOverhead => Charge == ExtraCharge.KitchenOverhead;
 
-    public static ProductionExtra Create(
+    public static Result<ProductionExtra> Create(
         string number, Guid kitchenId, Guid? planId, Guid productionOrderId, Guid mealId, Guid productId, ExtraKind kind,
         decimal quantity, ExtraReason reasonCategory, string reasonText, ExtraCharge charge, Guid requestedBy, DateTime nowUtc)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(number);
-        ArgumentException.ThrowIfNullOrWhiteSpace(reasonText);
+        if (DomainErrors.Blank(number))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
+        if (DomainErrors.Blank(reasonText))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
         if (kitchenId == Guid.Empty || productionOrderId == Guid.Empty || mealId == Guid.Empty || productId == Guid.Empty
             || requestedBy == Guid.Empty)
         {
-            throw new ArgumentException("Kitchen, order, meal, product and requester are required.");
+            return DomainErrors.IdRequired;
         }
 
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(quantity);
+        if (quantity <= 0)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
         if (!Enum.IsDefined(kind) || !Enum.IsDefined(reasonCategory) || !Enum.IsDefined(charge))
         {
-            throw new ArgumentOutOfRangeException(nameof(reasonCategory), "Undefined extra kind, reason or charge.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         var extra = new ProductionExtra
@@ -133,11 +145,11 @@ internal sealed class ProductionExtra : Entity, IAuditable, ISeasonStamped
     }
 
     /// <summary>The split and value the handler just computed (X-D5); frozen on the row until the next computation.</summary>
-    public void SetSplit(decimal fromKitchen, decimal fromStore, decimal toPurchase, decimal? unitValue, decimal? value, bool approvalRequired)
+    public Result SetSplit(decimal fromKitchen, decimal fromStore, decimal toPurchase, decimal? unitValue, decimal? value, bool approvalRequired)
     {
         if (fromKitchen < 0 || fromStore < 0 || toPurchase < 0 || fromKitchen + fromStore + toPurchase != Quantity)
         {
-            throw new ArgumentOutOfRangeException(nameof(fromKitchen), "The split must be non-negative and add up to the quantity.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         FromKitchenQty = fromKitchen;
@@ -146,6 +158,8 @@ internal sealed class ProductionExtra : Entity, IAuditable, ISeasonStamped
         EstimatedUnitValue = unitValue;
         EstimatedValue = value;
         ApprovalRequired = approvalRequired;
+
+        return Result.Success();
     }
 
     /// <summary>X-D2: within the kitchen manager's limit - approved by the system on submit (a system history row).</summary>
@@ -210,7 +224,11 @@ internal sealed class ProductionExtra : Entity, IAuditable, ISeasonStamped
             return Result.Failure(ExtraErrors.NotOpen);
         }
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        if (DomainErrors.Blank(reason))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
         ChangeStatus(ExtraStatus.Cancelled, bySystem, reason.Trim());
         return Result.Success();
     }
@@ -241,14 +259,24 @@ internal sealed class ProductionExtra : Entity, IAuditable, ISeasonStamped
 
     /// <summary>R3: the purchase order was closed short - only the received part comes; the extra shrinks by the
     /// missing part.</summary>
-    public void MarkClosedShort(decimal missing, decimal received, string note)
+    public Result MarkClosedShort(decimal missing, decimal received, string note)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(missing);
-        ArgumentOutOfRangeException.ThrowIfNegative(received);
+        if (missing < 0)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        if (received < 0)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
         Quantity -= missing;
         ToPurchaseQty = received;
         SourceStatus = ExtraSourceStatus.ClosedShort;
         Note(note, bySystem: true);
+
+        return Result.Success();
     }
 
     /// <summary>C7: the purchase arrived after the order was produced or cancelled - no request is created; the goods
@@ -262,12 +290,16 @@ internal sealed class ProductionExtra : Entity, IAuditable, ISeasonStamped
     /// <summary>C5/R2: the kitchen lowers an approved extra. The caller has checked the minimum (issued + kitchen
     /// part) and adjusted the line and the request. KXF-5 (W1): after a purchase cancellation nothing more can arrive (F6),
     /// so a reduce is the kitchen's answer to it - <see cref="SourceResolvedAtUtc"/> is set and a history row says so.</summary>
-    public void Reduce(decimal quantity, decimal fromKitchen, decimal fromStore, decimal toPurchase, string note, DateTime nowUtc)
+    public Result Reduce(decimal quantity, decimal fromKitchen, decimal fromStore, decimal toPurchase, string note, DateTime nowUtc)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(quantity);
+        if (quantity <= 0)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
         if (fromKitchen + fromStore + toPurchase != quantity || fromKitchen < 0 || fromStore < 0 || toPurchase < 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(quantity), "The split must add up to the new quantity.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         Quantity = quantity;
@@ -285,6 +317,8 @@ internal sealed class ProductionExtra : Entity, IAuditable, ISeasonStamped
             SourceResolvedAtUtc = nowUtc;
             Note("عولج إلغاء الشراء بالتخفيض", bySystem: false);
         }
+
+        return Result.Success();
     }
 
     /// <summary>A same-status history row (a quantity or source change after approval).</summary>

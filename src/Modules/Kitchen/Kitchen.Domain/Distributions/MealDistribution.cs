@@ -1,4 +1,5 @@
 using Kitchen.Domain.Enums;
+using Kitchen.Domain.Errors;
 using Kitchen.Domain.Seasons;
 using SharedKernel;
 
@@ -38,32 +39,45 @@ internal sealed class MealDistribution : Entity, IAuditable, ISeasonStamped
     public string? RecipientNote { get; private set; }
     public DocumentStatus Status { get; private set; }
 
-    public static MealDistribution Create(string number, Guid kitchenId, DateOnly date, MealDistributionMode mode, string? recipientNote)
+    public static Result<MealDistribution> Create(string number, Guid kitchenId, DateOnly date, MealDistributionMode mode, string? recipientNote)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        if (DomainErrors.Blank(number))
+        {
+            return DomainErrors.NumberRequired;
+        }
 
         if (kitchenId == Guid.Empty)
         {
-            throw new ArgumentException("Kitchen id is required.", nameof(kitchenId));
+            return DomainErrors.IdRequired;
         }
 
         if (mode == MealDistributionMode.Bulk)
         {
-            ArgumentException.ThrowIfNullOrWhiteSpace(recipientNote);
+            if (DomainErrors.Blank(recipientNote))
+            {
+                return DomainErrors.ValueRequired;
+            }
+
         }
 
         return new MealDistribution(number, kitchenId, date, mode, recipientNote);
     }
 
-    public void UpdateHeader(DateOnly date, string? recipientNote)
+    public Result UpdateHeader(DateOnly date, string? recipientNote)
     {
         if (Mode == MealDistributionMode.Bulk)
         {
-            ArgumentException.ThrowIfNullOrWhiteSpace(recipientNote);
+            if (DomainErrors.Blank(recipientNote))
+            {
+                return DomainErrors.ValueRequired;
+            }
+
         }
 
         Date = date;
         RecipientNote = recipientNote;
+
+        return Result.Success();
     }
 
     public void Confirm() => Status = DocumentStatus.Confirmed;

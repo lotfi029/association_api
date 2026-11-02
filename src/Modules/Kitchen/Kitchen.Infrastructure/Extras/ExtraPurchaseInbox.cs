@@ -1,4 +1,5 @@
 using System.Globalization;
+using BuildingBlocks.Persistence;
 using Inventory.Contracts;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Production;
@@ -69,7 +70,7 @@ internal static class ExtraPurchaseInbox
             }
 
             extra.MarkClosedShort(missing, received, string.Create(CultureInfo.InvariantCulture,
-                $"أُغلق أمر الشراء ناقصًا: الكمية {oldQuantity:0.###} ← {oldQuantity - missing:0.###}، الشراء {oldPurchase:0.###} ← {received:0.###}"));
+                $"أُغلق أمر الشراء ناقصًا: الكمية {oldQuantity:0.###} ← {oldQuantity - missing:0.###}، الشراء {oldPurchase:0.###} ← {received:0.###}")).ThrowIfFailed();
             order.MarkLinesChanged();
         }
 
@@ -92,11 +93,11 @@ internal static class ExtraPurchaseInbox
         DateOnly neededBy = order.ProductionDate
             ?? await db.ProductionPlans.Where(p => p.Id == extra.PlanId).Select(p => (DateOnly?)p.PlanDate).FirstOrDefaultAsync(ct)
             ?? today;
-        var request = MaterialRequest.CreateForExtra(number, order.KitchenId, neededBy, extra.PlanId, extra.Id, purchaseOrderId);
+        MaterialRequest request = MaterialRequest.CreateForExtra(number, order.KitchenId, neededBy, extra.PlanId, extra.Id, purchaseOrderId).ValueOrThrow();
         request.Submit();
         db.MaterialRequests.Add(request);
-        db.MaterialRequestLines.Add(MaterialRequestLine.CreateForExtra(request.Id, extra.ProductId, toRequest, extra.Id));
-        db.ProductionOrderRequests.Add(ProductionOrderRequest.Create(order.Id, request.Id));
+        db.MaterialRequestLines.Add(MaterialRequestLine.CreateForExtra(request.Id, extra.ProductId, toRequest, extra.Id).ValueOrThrow());
+        db.ProductionOrderRequests.Add(ProductionOrderRequest.Create(order.Id, request.Id).ValueOrThrow());
         extra.Note(string.Create(CultureInfo.InvariantCulture, $"استُلم أمر الشراء؛ طُلب {toRequest:0.###} من المخزن ({number})"), bySystem: true);
     }
 #pragma warning restore AMS0002

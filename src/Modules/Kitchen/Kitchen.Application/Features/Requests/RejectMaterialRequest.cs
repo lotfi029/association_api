@@ -48,7 +48,12 @@ internal sealed class RejectMaterialRequestHandler(KitchenDbContext db, TimeProv
 
         // FIX-6 (n2, W2): the readiness lock is this handler's first write, so it and Produce always take it in the same order.
         await KitchenReadinessLock.AcquireAsync(db, request.KitchenId, ct);
-        request.Reject(command.Reason);
+        Result rejectResult = request.Reject(command.Reason);
+        if (rejectResult.IsFailure)
+        {
+            return rejectResult.Error;
+        }
+
 
         // KW-A (K5): the request's AwaitingMaterials orders become MaterialsRejected.
         await ProductionReadinessService.RefreshForRequestAsync(db, purchaseOrders, request.Id, OrganizationCalendar.Today(timeProvider), ct);

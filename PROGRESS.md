@@ -17569,3 +17569,17 @@ comment), Suppliers 4. One commit per module, smallest first.
 - Gates: build `-warnaserror` 0, `format-check.sh` exit 0 (Inventory added to the throw gate), `check-resx` 0 missing.
   Proofs: rv3, ds, ks1, ks2 in one run 33/34 - ds C1 counted 71.5 available instead of 28: rv3 ran first and left stock on
   the shared fixture; ds alone right after: 11/11 (order-dependent fixture, not this change).
+
+### DR-4 — Kitchen
+- 126 throws became `Result` across 31 files: every factory (`Create`, `CreateExtra`, `CreateForExtra`, `Record`),
+  `MealBatchAllocator.Allocate`, and the mutators that could fail (stock, delivery, request, write-off, return, production
+  order/line, extra, plan, season, sponsor, meal batch and distribution).
+- The one state throw («Only a Wasted transaction may be system-authored») and the guards use
+  `Kitchen.Domain/Errors/DomainErrors.cs`. `DomainErrors.Blank` carries `[NotNullWhen(false)]`, so a checked note needs no `!`.
+- Handlers return the error; a FEFO allocation's per-line results go through `DomainResults.Collect()`.
+  `ShortageRequestFactory.CreateAsync` and `PlanReleaseService.AddPurchaseSharesAsync` now return `Result` and their callers
+  check it. System callers keep throwing (`ValueOrThrow` / `ThrowIfFailed`): `KitchenLedgerWriter`, `MealLedgerWriter`,
+  `TopUpService`, `ExtraDocuments`, `ExtraPurchaseInbox`, `MaterialsIssuedToKitchenHandler`, `MealExpiryWriteOffJob`.
+- No answer changed that the validators or the handlers' own checks did not already refuse.
+- Gates: build `-warnaserror` 0, `format-check.sh` exit 0 (Kitchen added to the throw gate), `check-resx` 0 missing.
+  Proofs kw, fix1, fix2, fix4, fix5, fix6, se1, se2, se3, kx, kxf6: 118/118.

@@ -69,7 +69,12 @@ internal sealed class SetBatchMoneyHandler(
             return Result.Failure<MealCost>(CostingErrors.SeasonClosed);
         }
 
-        order.SetBatchMoneyOverride(command.Amount, command.Note, Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime);
+        Result setBatchMoneyOverrideResult = order.SetBatchMoneyOverride(command.Amount, command.Note, Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime);
+        if (setBatchMoneyOverrideResult.IsFailure)
+        {
+            return setBatchMoneyOverrideResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
 
         return await new BatchMealCostCalculator(db, kitchenContext, values, estimator, products, employees, timeProvider)

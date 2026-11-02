@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Waste;
@@ -72,8 +73,13 @@ internal sealed class CreateMealWasteHandler(KitchenDbContext db, IKitchenContex
         }
 
         string number = await DocumentNumbering.NextAsync(db, "kmx_number_seq", "KMX", 6, ct);
-        var waste = MealWaste.Create(number, batch.KitchenId, batch.Id, command.Quantity, reason, command.Notes, employeeId);
-        db.MealWaste.Add(waste);
+        Result<MealWaste> wasteResult = MealWaste.Create(number, batch.KitchenId, batch.Id, command.Quantity, reason, command.Notes, employeeId).AddTo(db.MealWaste);
+        if (wasteResult.IsFailure)
+        {
+            return wasteResult.Error;
+        }
+
+        MealWaste waste = wasteResult.Value!;
 
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
         MealLedgerWriter.Record(db, batch.Id, -command.Quantity, MealTransactionType.Wasted, now, nameof(MealWaste), waste.Id, employeeId);

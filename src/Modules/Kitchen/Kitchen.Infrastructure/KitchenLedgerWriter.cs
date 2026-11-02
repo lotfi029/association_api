@@ -1,3 +1,4 @@
+using BuildingBlocks.Persistence;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Stock;
 
@@ -20,9 +21,9 @@ internal static class KitchenLedgerWriter
         KitchenDbContext db, Guid kitchenId, Guid productId, Guid sourceBatchId, Guid warehouseId, decimal signedQuantity,
         KitchenStockTransactionType transactionType, DateTime transactionDate, string sourceDocumentType, Guid sourceDocumentId, Guid employeeId)
     {
-        var transaction = KitchenStockTransaction.Record(
+        KitchenStockTransaction transaction = KitchenStockTransaction.Record(
             kitchenId, productId, sourceBatchId, warehouseId, signedQuantity, transactionType, transactionDate,
-            sourceDocumentType, sourceDocumentId, employeeId);
+            sourceDocumentType, sourceDocumentId, employeeId).ValueOrThrow();
 
         db.KitchenStockTransactions.Add(transaction);
         return transaction;

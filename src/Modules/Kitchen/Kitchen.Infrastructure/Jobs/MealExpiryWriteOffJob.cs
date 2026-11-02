@@ -1,4 +1,5 @@
 using BuildingBlocks;
+using BuildingBlocks.Persistence;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Meals;
 using Microsoft.EntityFrameworkCore;
@@ -138,7 +139,7 @@ internal sealed class MealExpiryWriteOffJob(
         }
 
         string number = await DocumentNumbering.NextAsync(db, "kmx_number_seq", "KMX", 6, ct);
-        var waste = MealWaste.Create(number, batch.KitchenId, batch.Id, quantity, MealWasteReason.Expired, "Automatic expiry write-off.", employeeId: null);
+        MealWaste waste = MealWaste.Create(number, batch.KitchenId, batch.Id, quantity, MealWasteReason.Expired, "Automatic expiry write-off.", employeeId: null).ValueOrThrow();
         db.MealWaste.Add(waste);
 
         MealLedgerWriter.Record(db, batch.Id, -quantity, MealTransactionType.Wasted, nowUtc, nameof(MealWaste), waste.Id, employeeId: null);

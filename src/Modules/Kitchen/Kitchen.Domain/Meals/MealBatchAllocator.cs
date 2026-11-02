@@ -1,3 +1,5 @@
+using Kitchen.Domain.Errors;
+using SharedKernel;
 namespace Kitchen.Domain.Meals;
 
 /// <summary>
@@ -11,11 +13,11 @@ namespace Kitchen.Domain.Meals;
 /// </summary>
 internal static class MealBatchAllocator
 {
-    public static MealAllocationResult Allocate(IReadOnlyList<MealBatchCandidate> availableBatches, decimal requestedQty, DateTime now)
+    public static Result<MealAllocationResult> Allocate(IReadOnlyList<MealBatchCandidate> availableBatches, decimal requestedQty, DateTime now)
     {
         if (requestedQty <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(requestedQty), "Requested quantity must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         List<MealBatchCandidate> eligible =

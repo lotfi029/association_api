@@ -44,7 +44,13 @@ internal sealed class CreateMaterialWriteOffHandler(KitchenDbContext db, IKitche
         EnumInput.TryParseDefined(command.Reason, out MaterialWriteOffReason reason);
         string number = await DocumentNumbering.NextAsync(db, "kmw_number_seq", "KMW", 6, ct);
 
-        var writeOff = MaterialWriteOff.Create(number, command.KitchenId, reason);
+        Result<MaterialWriteOff> writeOffResult = MaterialWriteOff.Create(number, command.KitchenId, reason);
+        if (writeOffResult.IsFailure)
+        {
+            return writeOffResult.Error;
+        }
+
+        MaterialWriteOff writeOff = writeOffResult.Value!;
 
         db.MaterialWriteOffs.Add(writeOff);
         await db.SaveChangesAsync(ct);

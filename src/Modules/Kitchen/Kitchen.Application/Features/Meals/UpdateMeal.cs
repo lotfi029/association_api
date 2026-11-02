@@ -38,7 +38,12 @@ internal sealed class UpdateMealHandler(
             return Result.Failure(MealErrors.SponsorNotFound);
         }
 
-        meal.Update(command.NameAr, command.YieldServings, command.ShelfLifeHours);
+        Result updateResult = meal.Update(command.NameAr, command.YieldServings, command.ShelfLifeHours);
+        if (updateResult.IsFailure)
+        {
+            return updateResult.Error;
+        }
+
         meal.SetSponsor(command.SponsorSupplierId);
 
         await db.SaveChangesAsync(ct);

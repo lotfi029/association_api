@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Events;
+using BuildingBlocks.Persistence;
 using Inventory.Contracts;
 using Kitchen.Contracts.Events;
 using Kitchen.Domain.Deliveries;
@@ -74,13 +75,13 @@ internal sealed class MaterialsIssuedToKitchenHandler(KitchenDbContext db, TimeP
             }
         }
 
-        var delivery = KitchenDelivery.Create(number, @event.KitchenId, @event.IssueId, @event.IssueNumber, @event.WarehouseId, @event.RequestId, handlerNote);
+        KitchenDelivery delivery = KitchenDelivery.Create(number, @event.KitchenId, @event.IssueId, @event.IssueNumber, @event.WarehouseId, @event.RequestId, handlerNote).ValueOrThrow();
         db.KitchenDeliveries.Add(delivery);
 
         foreach (MaterialsIssuedToKitchenLine line in @event.Lines)
         {
             db.KitchenDeliveryLines.Add(KitchenDeliveryLine.Create(
-                delivery.Id, line.ProductId, line.BatchId, line.BatchNumber, line.ExpiryDate, line.UnitValue, line.Quantity));
+                delivery.Id, line.ProductId, line.BatchId, line.BatchNumber, line.ExpiryDate, line.UnitValue, line.Quantity).ValueOrThrow());
         }
 
         // D-KIT-21: IssuedQty grows on matching lines regardless of the block above (the physical

@@ -1,4 +1,5 @@
 using Kitchen.Domain.Enums;
+using Kitchen.Domain.Errors;
 using Kitchen.Domain.Seasons;
 using SharedKernel;
 
@@ -30,13 +31,16 @@ internal sealed class KitchenMaterialReturn : Entity, IAuditable, ISeasonStamped
     public void StampSeason(Guid seasonId) => SeasonId = seasonId;
     public DocumentStatus Status { get; private set; }
 
-    public static KitchenMaterialReturn Create(string number, Guid kitchenId)
+    public static Result<KitchenMaterialReturn> Create(string number, Guid kitchenId)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        if (DomainErrors.Blank(number))
+        {
+            return DomainErrors.NumberRequired;
+        }
 
         if (kitchenId == Guid.Empty)
         {
-            throw new ArgumentException("Kitchen id is required.", nameof(kitchenId));
+            return DomainErrors.IdRequired;
         }
 
         return new KitchenMaterialReturn(number, kitchenId);

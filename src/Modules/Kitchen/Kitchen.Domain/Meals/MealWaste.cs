@@ -1,4 +1,5 @@
 using Kitchen.Domain.Enums;
+using Kitchen.Domain.Errors;
 using Kitchen.Domain.Seasons;
 using SharedKernel;
 
@@ -43,23 +44,26 @@ internal sealed class MealWaste : Entity, IAuditable, ISeasonStamped
     public string? Notes { get; private set; }
     public Guid? EmployeeId { get; private set; }
 
-    public static MealWaste Create(string number, Guid kitchenId, Guid mealBatchId, decimal quantity, MealWasteReason reason, string? notes, Guid? employeeId)
+    public static Result<MealWaste> Create(string number, Guid kitchenId, Guid mealBatchId, decimal quantity, MealWasteReason reason, string? notes, Guid? employeeId)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        if (DomainErrors.Blank(number))
+        {
+            return DomainErrors.NumberRequired;
+        }
 
         if (kitchenId == Guid.Empty)
         {
-            throw new ArgumentException("Kitchen id is required.", nameof(kitchenId));
+            return DomainErrors.IdRequired;
         }
 
         if (mealBatchId == Guid.Empty)
         {
-            throw new ArgumentException("Meal batch id is required.", nameof(mealBatchId));
+            return DomainErrors.IdRequired;
         }
 
         if (quantity <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new MealWaste(number, kitchenId, mealBatchId, quantity, reason, notes, employeeId);

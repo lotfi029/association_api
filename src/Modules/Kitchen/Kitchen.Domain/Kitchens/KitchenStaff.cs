@@ -1,3 +1,4 @@
+using Kitchen.Domain.Errors;
 using SharedKernel;
 
 namespace Kitchen.Domain.Kitchens;
@@ -22,16 +23,16 @@ internal sealed class KitchenStaff : IAuditable
     public Guid EmployeeId { get; private set; }
     public DateOnly AssignedOn { get; private set; }
 
-    public static KitchenStaff Create(Guid kitchenId, Guid employeeId, DateOnly assignedOn)
+    public static Result<KitchenStaff> Create(Guid kitchenId, Guid employeeId, DateOnly assignedOn)
     {
         if (kitchenId == Guid.Empty)
         {
-            throw new ArgumentException("Kitchen id is required.", nameof(kitchenId));
+            return DomainErrors.IdRequired;
         }
 
         if (employeeId == Guid.Empty)
         {
-            throw new ArgumentException("Employee id is required.", nameof(employeeId));
+            return DomainErrors.IdRequired;
         }
 
         return new KitchenStaff(kitchenId, employeeId, assignedOn);

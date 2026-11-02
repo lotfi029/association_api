@@ -1,3 +1,4 @@
+using Kitchen.Domain.Errors;
 using SharedKernel;
 
 namespace Kitchen.Domain.WriteOffs;
@@ -25,31 +26,31 @@ internal sealed class MaterialWriteOffLine : Entity
     public Guid WarehouseId { get; private set; }
     public decimal Quantity { get; private set; }
 
-    public static MaterialWriteOffLine Create(Guid writeOffId, Guid productId, Guid sourceBatchId, Guid warehouseId, decimal quantity)
+    public static Result<MaterialWriteOffLine> Create(Guid writeOffId, Guid productId, Guid sourceBatchId, Guid warehouseId, decimal quantity)
     {
         if (writeOffId == Guid.Empty)
         {
-            throw new ArgumentException("Write-off id is required.", nameof(writeOffId));
+            return DomainErrors.IdRequired;
         }
 
         if (productId == Guid.Empty)
         {
-            throw new ArgumentException("Product id is required.", nameof(productId));
+            return DomainErrors.IdRequired;
         }
 
         if (sourceBatchId == Guid.Empty)
         {
-            throw new ArgumentException("Source batch id is required.", nameof(sourceBatchId));
+            return DomainErrors.IdRequired;
         }
 
         if (warehouseId == Guid.Empty)
         {
-            throw new ArgumentException("Warehouse id is required.", nameof(warehouseId));
+            return DomainErrors.IdRequired;
         }
 
         if (quantity <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new MaterialWriteOffLine(writeOffId, productId, sourceBatchId, warehouseId, quantity);

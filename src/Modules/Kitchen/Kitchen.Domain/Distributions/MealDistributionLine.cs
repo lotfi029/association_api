@@ -1,4 +1,5 @@
 using Kitchen.Domain.Enums;
+using Kitchen.Domain.Errors;
 using SharedKernel;
 
 namespace Kitchen.Domain.Distributions;
@@ -29,31 +30,31 @@ internal sealed class MealDistributionLine : Entity
     public int Qty { get; private set; }
     public Guid? FamilyId { get; private set; }
 
-    public static MealDistributionLine Create(Guid distributionId, MealDistributionMode mode, Guid mealId, int qty, Guid? beneficiaryId)
+    public static Result<MealDistributionLine> Create(Guid distributionId, MealDistributionMode mode, Guid mealId, int qty, Guid? beneficiaryId)
     {
         if (distributionId == Guid.Empty)
         {
-            throw new ArgumentException("Distribution id is required.", nameof(distributionId));
+            return DomainErrors.IdRequired;
         }
 
         if (mealId == Guid.Empty)
         {
-            throw new ArgumentException("Meal id is required.", nameof(mealId));
+            return DomainErrors.IdRequired;
         }
 
         if (qty <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(qty), "Quantity must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         if (mode == MealDistributionMode.Beneficiaries && beneficiaryId is null)
         {
-            throw new ArgumentException("Beneficiary id is required in Beneficiaries mode.", nameof(beneficiaryId));
+            return DomainErrors.IdRequired;
         }
 
         if (mode == MealDistributionMode.Bulk && beneficiaryId is not null)
         {
-            throw new ArgumentException("Beneficiary id must be null in Bulk mode.", nameof(beneficiaryId));
+            return DomainErrors.IdRequired;
         }
 
         return new MealDistributionLine(distributionId, mode, mealId, qty, beneficiaryId);

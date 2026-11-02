@@ -1,4 +1,5 @@
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Returns;
@@ -60,8 +61,13 @@ internal sealed class AddMaterialReturnLineHandler(KitchenDbContext db, IKitchen
             return Result.Failure<Guid>(MaterialReturnErrors.StockRowNotFound);
         }
 
-        var line = KitchenMaterialReturnLine.Create(materialReturn.Id, command.ProductId, command.SourceBatchId, command.WarehouseId, command.Quantity);
-        db.KitchenMaterialReturnLines.Add(line);
+        Result<KitchenMaterialReturnLine> lineResult = KitchenMaterialReturnLine.Create(materialReturn.Id, command.ProductId, command.SourceBatchId, command.WarehouseId, command.Quantity).AddTo(db.KitchenMaterialReturnLines);
+        if (lineResult.IsFailure)
+        {
+            return lineResult.Error;
+        }
+
+        KitchenMaterialReturnLine line = lineResult.Value!;
 
         materialReturn.MarkLinesChanged();
         await db.SaveChangesAsync(ct);
