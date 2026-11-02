@@ -17605,3 +17605,11 @@ comment), Suppliers 4. One commit per module, smallest first.
 - Gates: build `-warnaserror` 0, `format-check.sh` exit 0 (Finance added - the throw gate now covers all six domains),
   `check-resx` 0 missing. Proofs fin1-fin15, ld1, rv5, csv1: 198/199 after the fix (fin13 12/12); the one failure is fin11 8,
   the known date-dependent proof (RUN-STATE).
+
+### DR-6 — docs and the full suite
+- CLAUDE.md `## DR`; H1's "guards stay thrown" and FC-FIX-2's "the other modules keep H1" marked superseded (kept as history).
+- Before/after against the pre-DR build (`e1dba56`, a worktree on :5281) with no write in between: `fc2-capture` 95/95
+  identical, `kxf6-problem-capture` 8/8 byte-identical, and 29 further list/report reads across Finance, Inventory, Kitchen,
+  Hr and Suppliers identical (status, `X-Total-Count`, body).
+- Full `run.mjs` on the final build: **537/538**. The one failure is fin11 8, the known date-dependent proof (RUN-STATE). The
+  API log has no `GlobalExceptionHandler` failure (no 500) for the whole run.
