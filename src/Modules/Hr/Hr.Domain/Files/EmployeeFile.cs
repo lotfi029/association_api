@@ -1,4 +1,5 @@
 using Hr.Domain.Enums;
+using Hr.Domain.Errors;
 using SharedKernel;
 
 namespace Hr.Domain.Files;
@@ -68,19 +69,35 @@ internal sealed class EmployeeFile : Entity, IAuditable
 
     public Guid UploadedBy { get; private set; }
 
-    public static EmployeeFile Create(
+    public static Result<EmployeeFile> Create(
         Guid employeeId, FilePurpose purpose, string originalName, string relativePath,
         string contentType, long sizeBytes, string sha256, int version, Guid uploadedBy)
     {
         if (employeeId == Guid.Empty)
         {
-            throw new ArgumentException("Employee id cannot be empty.", nameof(employeeId));
+            return DomainErrors.IdRequired;
         }
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(originalName);
-        ArgumentException.ThrowIfNullOrWhiteSpace(relativePath);
-        ArgumentException.ThrowIfNullOrWhiteSpace(contentType);
-        ArgumentException.ThrowIfNullOrWhiteSpace(sha256);
+        if (DomainErrors.Blank(originalName))
+        {
+            return DomainErrors.NameRequired;
+        }
+
+        if (DomainErrors.Blank(relativePath))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
+        if (DomainErrors.Blank(contentType))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
+        if (DomainErrors.Blank(sha256))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
         return new EmployeeFile(employeeId, purpose, originalName, relativePath, contentType, sizeBytes, sha256, version, uploadedBy);
     }
 

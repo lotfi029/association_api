@@ -1,3 +1,4 @@
+using Hr.Domain.Errors;
 using SharedKernel;
 
 namespace Hr.Domain;
@@ -32,19 +33,37 @@ internal sealed class Department : Entity, IAuditable
     public string NameAr { get; private set; } = null!;
     public Guid? ManagerId { get; private set; }
 
-    public static Department Create(string code, string nameAr)
+    public static Result<Department> Create(string code, string nameAr)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(code);
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(code))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         return new Department(code, nameAr);
     }
 
-    public void Update(string code, string nameAr)
+    public Result Update(string code, string nameAr)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(code);
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(code))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         Code = code;
         NameAr = nameAr;
+
+        return Result.Success();
     }
 
     /// <summary>FR-SCP-001: this is what gives a Manager scope. The caller is responsible for

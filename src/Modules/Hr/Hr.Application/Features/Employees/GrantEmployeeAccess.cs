@@ -1,6 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Outbox;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Hr.Contracts;
 using Hr.Contracts.Employees;
@@ -82,7 +83,12 @@ internal sealed class GrantEmployeeAccessHandler(
         DateTimeOffset now = timeProvider.GetUtcNow();
         employee.GrantAccess(now);
         db.Outbox().Enqueue(new IntegrationEvents.EmployeeAccessGranted(Guid.NewGuid(), now, employee.Id)); // RV6 (HR-L1)
-        db.PasswordHistory.Add(PasswordHistoryEntry.Record(employee.Id, employee.PasswordHash!, now));
+        Result<PasswordHistoryEntry> passwordHistoryEntry1 = PasswordHistoryEntry.Record(employee.Id, employee.PasswordHash!, now).AddTo(db.PasswordHistory);
+        if (passwordHistoryEntry1.IsFailure)
+        {
+            return passwordHistoryEntry1.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -171,7 +177,12 @@ internal sealed class GrantEmployeeAccessWithGeneratedPasswordHandler(
         DateTimeOffset now = timeProvider.GetUtcNow();
         employee.GrantAccess(now);
         db.Outbox().Enqueue(new IntegrationEvents.EmployeeAccessGranted(Guid.NewGuid(), now, employee.Id)); // RV6 (HR-L1)
-        db.PasswordHistory.Add(PasswordHistoryEntry.Record(employee.Id, employee.PasswordHash!, now));
+        Result<PasswordHistoryEntry> passwordHistoryEntry2 = PasswordHistoryEntry.Record(employee.Id, employee.PasswordHash!, now).AddTo(db.PasswordHistory);
+        if (passwordHistoryEntry2.IsFailure)
+        {
+            return passwordHistoryEntry2.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success(password);
     }

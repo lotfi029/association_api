@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Access;
+using BuildingBlocks.Persistence;
 using Hr.Contracts;
 using Hr.Domain;
 using Hr.Domain.Identity;
@@ -127,7 +128,7 @@ internal static partial class KitchenRoleSeeder
         db.Settings.Add(Setting.Seed(
             SeedMarkerV5, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
             $"KX: present means KitchenManager (Kitchen.Extras.View/Create/Cancel) and Cook (Kitchen.Extras.View) were granted " +
-            $"once, and Kitchen.Extras.Approve was removed from KitchenManager ({removed} role claim(s))."));
+            $"once, and Kitchen.Extras.Approve was removed from KitchenManager ({removed} role claim(s)).").ValueOrThrow());
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         LogExtrasSeed(logger, removed);
@@ -166,7 +167,7 @@ internal static partial class KitchenRoleSeeder
         db.Settings.Add(Setting.Seed(
             CostingCleanupMarkerV1, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
             $"FIX-5: removed Kitchen.DonationQuotes.View/Manage - role claims {roleClaims}, user claims {userClaims}, " +
-            $"user permission overrides {overrides}."));
+            $"user permission overrides {overrides}.").ValueOrThrow());
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         LogCostingCleanup(logger, roleClaims, userClaims, overrides);
@@ -197,7 +198,7 @@ internal static partial class KitchenRoleSeeder
             }
         }
 
-        db.Settings.Add(Setting.Seed(marker, timeProvider.GetUtcNow().ToString("O"), MarkerCategory, description));
+        db.Settings.Add(Setting.Seed(marker, timeProvider.GetUtcNow().ToString("O"), MarkerCategory, description).ValueOrThrow());
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
@@ -210,7 +211,7 @@ internal static partial class KitchenRoleSeeder
         if (!await roleManager.RoleExistsAsync(KitchenRoleNames.KitchenManager))
         {
             IdentityResult created = await roleManager.CreateAsync(AppRole.CreateCustom(
-                KitchenRoleNames.KitchenManager, "كل صلاحيات المطبخ فيما عدا تعيين الطاقم والصلاحيات المشتركة بين المطابخ", "مدير المطبخ"));
+                KitchenRoleNames.KitchenManager, "كل صلاحيات المطبخ فيما عدا تعيين الطاقم والصلاحيات المشتركة بين المطابخ", "مدير المطبخ").ValueOrThrow());
             ThrowIfFailed(created, KitchenRoleNames.KitchenManager);
 
             await RoleClaimSeeder.SeedRoleAsync(db, roleManager, KitchenManagerPermissions(registry), KitchenRoleNames.KitchenManager, registry, ct);
@@ -219,7 +220,7 @@ internal static partial class KitchenRoleSeeder
         if (!await roleManager.RoleExistsAsync(KitchenRoleNames.Cook))
         {
             IdentityResult created = await roleManager.CreateAsync(AppRole.CreateCustom(
-                KitchenRoleNames.Cook, "تحضير الوجبات وتوزيعها - بدون إدارة المطبخ أو طاقمه", "طاهي"));
+                KitchenRoleNames.Cook, "تحضير الوجبات وتوزيعها - بدون إدارة المطبخ أو طاقمه", "طاهي").ValueOrThrow());
             ThrowIfFailed(created, KitchenRoleNames.Cook);
 
             await RoleClaimSeeder.SeedRoleAsync(db, roleManager, CookPermissions(), KitchenRoleNames.Cook, registry, ct);
@@ -231,7 +232,7 @@ internal static partial class KitchenRoleSeeder
             MarkerCategory,
             "Kitchen K1: present means KitchenManager/Cook and their default claims were seeded " +
             "once. Never re-read after this - a revoked claim, a deleted role, or a renamed role " +
-            "all stay that way across every future restart."));
+            "all stay that way across every future restart.").ValueOrThrow());
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }

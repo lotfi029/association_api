@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Access;
+using BuildingBlocks.Persistence;
 using Hr.Contracts;
 using Hr.Domain;
 using Hr.Domain.Identity;
@@ -67,7 +68,7 @@ internal static class AdminSeeder
         // AddToRoleAsync (its result ignored) left EMP-0001 without the role, and the next boot saw EMP-0001 and returned.
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
 
-        var admin = Employee.Create(
+        Employee admin = Employee.Create(
             employeeNumber: EmployeeNumber,
             firstNameAr: "مدير",
             lastNameAr: "النظام",
@@ -78,7 +79,7 @@ internal static class AdminSeeder
             hireDate: OrganizationCalendar.ToLocalDate(now),
             notes: null,
             email: "admin@local",
-            phoneNumber: null);
+            phoneNumber: null).ValueOrThrow();
 
         Throw(await userManager.CreateAsync(admin, password), "Seeding the admin user");
         admin.GrantAccess(now);

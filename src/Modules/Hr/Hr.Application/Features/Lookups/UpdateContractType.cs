@@ -29,7 +29,12 @@ internal sealed class UpdateContractTypeHandler(HrDbContext db) : ICommandHandle
             return Result.Failure(LookupErrors.ContractTypeNotFound);
         }
 
-        contractType.Update(command.NameAr);
+        Result updateResult = contractType.Update(command.NameAr);
+        if (updateResult.IsFailure)
+        {
+            return updateResult.Error;
+        }
+
         if (command.IsActive)
         {
             contractType.Activate();

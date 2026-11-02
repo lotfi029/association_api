@@ -13,7 +13,7 @@ cd "$REPO_ROOT"
 
 modules=("$@")
 if [ ${#modules[@]} -eq 0 ]; then
-  modules=(Beneficiaries Suppliers)
+  modules=(Beneficiaries Suppliers Hr)
 fi
 
 planted=""

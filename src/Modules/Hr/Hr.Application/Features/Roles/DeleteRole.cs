@@ -31,13 +31,10 @@ internal sealed class DeleteRoleHandler(RoleManager<AppRole> roleManager, HrDbCo
             return Result.Failure(RoleErrors.NotFound);
         }
 
-        try
+        Result deletable = role.EnsureDeletable(); // G2 - RoleErrors.SystemRoleCannotBeDeleted
+        if (deletable.IsFailure)
         {
-            role.EnsureDeletable();
-        }
-        catch (InvalidOperationException)
-        {
-            return Result.Failure(RoleErrors.SystemRoleCannotBeDeleted);
+            return deletable.Error;
         }
 
         int memberCount = await db.UserRoles.CountAsync(ur => ur.RoleId == command.RoleId, ct);

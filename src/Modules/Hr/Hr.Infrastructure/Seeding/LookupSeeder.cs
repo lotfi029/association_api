@@ -1,3 +1,4 @@
+using BuildingBlocks.Persistence;
 using Hr.Domain;
 using Microsoft.EntityFrameworkCore;
 
@@ -43,7 +44,7 @@ internal static class LookupSeeder
         {
             if (!await db.Departments.AnyAsync(d => d.NameAr == nameAr, ct))
             {
-                db.Departments.Add(Department.Create(code, nameAr));
+                db.Departments.Add(Department.Create(code, nameAr).ValueOrThrow());
             }
         }
     }
@@ -63,7 +64,7 @@ internal static class LookupSeeder
         {
             if (!await db.JobTitles.AnyAsync(j => j.NameAr == nameAr, ct))
             {
-                db.JobTitles.Add(JobTitle.Create(nameAr));
+                db.JobTitles.Add(JobTitle.Create(nameAr).ValueOrThrow());
             }
         }
     }
@@ -82,7 +83,7 @@ internal static class LookupSeeder
         {
             if (!await db.ContractTypes.AnyAsync(c => c.NameAr == nameAr, ct))
             {
-                db.ContractTypes.Add(ContractType.Create(nameAr));
+                db.ContractTypes.Add(ContractType.Create(nameAr).ValueOrThrow());
             }
         }
     }

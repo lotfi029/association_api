@@ -17536,3 +17536,18 @@ comment), Suppliers 4. One commit per module, smallest first.
 - Control: the gate's pattern finds the 4 throws in `HEAD`'s Suppliers domain; 0 after.
 - Gates: build `-warnaserror` 0, `format-check.sh` exit 0, proofs ds 11/11, fin6 9/9 (the shared fixture creates
   suppliers through `Supplier.Create`).
+
+### DR-2 — Hr
+- 38 throws (the 39th hit is a doc comment) became `Result`: `Setting.Seed`/`SetValue`, `RefreshToken.Issue`,
+  `PasswordHistoryEntry.Record`, `AppRole.CreateCustom`/`Rename`/`EnsureDeletable`, `Employee.Create`/`Update`/
+  `UpdateIdentity`, `JobTitle`/`ContractType`/`Department` `Create`/`Update`, `EmployeeFile.Create`, and
+  `PermissionSet.Create` (the constructor is private now; `PermissionEvaluator.Evaluate` returns `Result<PermissionSet>`).
+- State checks reuse the existing codes: renaming / deleting a system role → `Role.SystemRoleCannotBeRenamed` /
+  `Role.SystemRoleCannotBeDeleted` (G2). `DeleteRole`/`UpdateRole` lose their `try/catch (InvalidOperationException)` - the
+  same answer now comes from the `Result`. Guards use `Hr.Domain/Errors/DomainErrors.cs` (the shared generic codes).
+- `Employee.Update`/`UpdateIdentity` check every blank before changing anything (the throwing version could fail half-way).
+- System callers keep throwing on a refusal: every seeder, `RefreshTokenIssuer`, `EffectivePermissionService`
+  (`ValueOrThrow`). Handlers return the error.
+- No answer changed: the validators already refuse every blank, and the role state checks were already mapped to 409.
+- Gates: build `-warnaserror` 0, `format-check.sh` exit 0 (Hr added to the throw gate), `check-resx` 0 missing. Proofs rv1
+  rv6, rv2: 28/28 (7 + 15 + 6).

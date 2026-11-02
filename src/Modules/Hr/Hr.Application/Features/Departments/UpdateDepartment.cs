@@ -35,7 +35,12 @@ internal sealed class UpdateDepartmentHandler(HrDbContext db) : ICommandHandler<
             return Result.Failure(DepartmentErrors.CodeTaken(command.Code));
         }
 
-        department.Update(command.Code, command.NameAr);
+        Result updateResult = department.Update(command.Code, command.NameAr);
+        if (updateResult.IsFailure)
+        {
+            return updateResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

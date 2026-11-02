@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Hr.Contracts.Policy;
 using Hr.Domain;
@@ -55,13 +56,23 @@ internal sealed class UpdatePasswordPolicyHandler(HrDbContext db, ICurrentUser c
         {
             if (existing.TryGetValue(key, out Setting? row))
             {
-                row.SetValue(value, actorId, now);
+                Result setValueResult = row.SetValue(value, actorId, now);
+                if (setValueResult.IsFailure)
+                {
+                    return setValueResult.Error;
+                }
+
             }
             else
             {
                 // Tolerates a database that hasn't run H6's SettingsSeeder yet - same resilience
                 // GetPasswordPolicyHandler's own fallback-defaults give the read side.
-                db.Settings.Add(Setting.Seed(key, value, "Security"));
+                Result<Setting> setting1 = Setting.Seed(key, value, "Security").AddTo(db.Settings);
+                if (setting1.IsFailure)
+                {
+                    return setting1.Error;
+                }
+
             }
         }
 

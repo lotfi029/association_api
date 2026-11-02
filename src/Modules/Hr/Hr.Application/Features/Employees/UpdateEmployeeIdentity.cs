@@ -74,7 +74,12 @@ internal sealed class UpdateEmployeeIdentityHandler(
         int userNameRetrySuffix = 0;
         for (int attempt = 1; attempt <= MaxAttempts; attempt++)
         {
-            employee.UpdateIdentity(command.EmployeeNumber, command.NationalId, today, regenerateUserName, userNameRetrySuffix);
+            Result updateIdentityResult = employee.UpdateIdentity(command.EmployeeNumber, command.NationalId, today, regenerateUserName, userNameRetrySuffix);
+            if (updateIdentityResult.IsFailure)
+            {
+                return updateIdentityResult.Error;
+            }
+
 
             try
             {

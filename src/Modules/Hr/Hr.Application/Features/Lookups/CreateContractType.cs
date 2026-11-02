@@ -1,4 +1,5 @@
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Hr.Contracts.Lookups;
 using Hr.Domain;
@@ -17,8 +18,13 @@ internal sealed class CreateContractTypeHandler(HrDbContext db) : ICommandHandle
 {
     public async Task<Result<int>> HandleAsync(CreateContractTypeCommand command, CancellationToken ct = default)
     {
-        var contractType = ContractType.Create(command.NameAr);
-        db.ContractTypes.Add(contractType);
+        Result<ContractType> contractTypeResult = ContractType.Create(command.NameAr).AddTo(db.ContractTypes);
+        if (contractTypeResult.IsFailure)
+        {
+            return contractTypeResult.Error;
+        }
+
+        ContractType contractType = contractTypeResult.Value!;
         await db.SaveChangesAsync(ct);
         return Result.Success(contractType.Id);
     }

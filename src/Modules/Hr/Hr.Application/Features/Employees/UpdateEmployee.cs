@@ -79,11 +79,16 @@ internal sealed class UpdateEmployeeHandler(HrDbContext db, ICurrentUser current
         int userNameRetrySuffix = 0;
         for (int attempt = 1; attempt <= MaxAttempts; attempt++)
         {
-            employee.Update(
+            Result updateResult = employee.Update(
                 command.FirstNameAr, command.LastNameAr,
                 command.JobTitleId, command.DepartmentId, command.ContractTypeId, command.HireDate,
                 command.Notes, command.Email, command.PhoneNumber, command.DateOfBirth, command.Address,
                 regenerateUserName, userNameRetrySuffix);
+            if (updateResult.IsFailure)
+            {
+                return updateResult.Error;
+            }
+
 
             try
             {

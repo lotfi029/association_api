@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using BuildingBlocks.Persistence;
 using Hr.Domain.Identity;
 using Microsoft.Extensions.Options;
 
@@ -23,7 +24,7 @@ internal static class RefreshTokenIssuer
     {
         string rawToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(RawTokenBytes));
         string hash = Hash(rawToken);
-        var entity = RefreshToken.Issue(employeeId, hash, now.AddDays(expiryDays), securityStampSnapshot);
+        RefreshToken entity = RefreshToken.Issue(employeeId, hash, now.AddDays(expiryDays), securityStampSnapshot).ValueOrThrow();
         return (rawToken, entity);
     }
 

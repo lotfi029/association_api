@@ -1,4 +1,5 @@
 using BuildingBlocks.Access;
+using BuildingBlocks.Persistence;
 using Hr.Contracts;
 using Hr.Domain;
 using Hr.Domain.Identity;
@@ -54,7 +55,7 @@ internal static class FinanceRoleSeeder
 
         db.Settings.Add(Setting.Seed(
             SeedMarkerV3, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
-            "KX: present means FinanceManager was granted Kitchen.Extras.View/Approve once."));
+            "KX: present means FinanceManager was granted Kitchen.Extras.View/Approve once.").ValueOrThrow());
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
@@ -89,7 +90,7 @@ internal static class FinanceRoleSeeder
         if (!await roleManager.RoleExistsAsync(FinanceRoleNames.LoansOfficer))
         {
             IdentityResult created = await roleManager.CreateAsync(AppRole.CreateCustom(
-                FinanceRoleNames.LoansOfficer, "تسجيل القروض الحسنة والمستفيدين وتحصيل الأقساط - بدون اعتماد", "مسؤول القروض"));
+                FinanceRoleNames.LoansOfficer, "تسجيل القروض الحسنة والمستفيدين وتحصيل الأقساط - بدون اعتماد", "مسؤول القروض").ValueOrThrow());
             ThrowIfFailed(created, FinanceRoleNames.LoansOfficer);
 
             await RoleClaimSeeder.SeedRoleAsync(db, roleManager, LoansOfficerPermissions(), FinanceRoleNames.LoansOfficer, registry, ct);
@@ -100,7 +101,7 @@ internal static class FinanceRoleSeeder
             timeProvider.GetUtcNow().ToString("O"),
             MarkerCategory,
             "Finance rev. 2: present means FinanceManager (+16), Accountant (+8) and LoansOfficer (3) were seeded once. " +
-            "Never re-read - a revoked claim, a deleted role or a renamed role stays that way."));
+            "Never re-read - a revoked claim, a deleted role or a renamed role stays that way.").ValueOrThrow());
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
@@ -118,7 +119,7 @@ internal static class FinanceRoleSeeder
         if (!await roleManager.RoleExistsAsync(FinanceRoleNames.FinanceManager))
         {
             IdentityResult created = await roleManager.CreateAsync(AppRole.CreateCustom(
-                FinanceRoleNames.FinanceManager, "كل صلاحيات المالية بما فيها الاعتماد وإدارة الحسابات والصناديق", "مدير مالي"));
+                FinanceRoleNames.FinanceManager, "كل صلاحيات المالية بما فيها الاعتماد وإدارة الحسابات والصناديق", "مدير مالي").ValueOrThrow());
             ThrowIfFailed(created, FinanceRoleNames.FinanceManager);
 
             await RoleClaimSeeder.SeedRoleAsync(db, roleManager, FinanceManagerPermissions(registry), FinanceRoleNames.FinanceManager, registry, ct);
@@ -127,7 +128,7 @@ internal static class FinanceRoleSeeder
         if (!await roleManager.RoleExistsAsync(FinanceRoleNames.Accountant))
         {
             IdentityResult created = await roleManager.CreateAsync(AppRole.CreateCustom(
-                FinanceRoleNames.Accountant, "تسجيل الإيرادات والمصروفات والتحويلات والكفالات وإعداد التسويات - بدون اعتماد", "محاسب"));
+                FinanceRoleNames.Accountant, "تسجيل الإيرادات والمصروفات والتحويلات والكفالات وإعداد التسويات - بدون اعتماد", "محاسب").ValueOrThrow());
             ThrowIfFailed(created, FinanceRoleNames.Accountant);
 
             await RoleClaimSeeder.SeedRoleAsync(db, roleManager, AccountantPermissions(), FinanceRoleNames.Accountant, registry, ct);
@@ -138,7 +139,7 @@ internal static class FinanceRoleSeeder
             timeProvider.GetUtcNow().ToString("O"),
             MarkerCategory,
             "Finance F1: present means Accountant/FinanceManager and their default claims were seeded once. Never re-read " +
-            "after this - a revoked claim, a deleted role, or a renamed role all stay that way across every future restart."));
+            "after this - a revoked claim, a deleted role, or a renamed role all stay that way across every future restart.").ValueOrThrow());
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
