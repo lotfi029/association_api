@@ -1,3 +1,4 @@
+using BuildingBlocks.Persistence;
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
 using Finance.Domain.Transactions;
@@ -99,7 +100,7 @@ internal static class MoneyLedgerEngine
         foreach (Posting p in postings)
         {
             db.MoneyLedger.Add(MoneyLedgerEntry.Record(
-                p.AccountId, fundOf[p.AccountId], p.TransactionId, p.Amount, p.EntryType, p.Date, p.CategoryId, p.KitchenId, nowUtc, postedBy));
+                p.AccountId, fundOf[p.AccountId], p.TransactionId, p.Amount, p.EntryType, p.Date, p.CategoryId, p.KitchenId, nowUtc, postedBy).ValueOrThrow());
         }
 
         return Result.Success();

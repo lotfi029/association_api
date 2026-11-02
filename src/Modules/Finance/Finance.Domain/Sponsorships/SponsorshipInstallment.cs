@@ -1,4 +1,5 @@
 using Finance.Domain.Enums;
+using Finance.Domain.Errors;
 using SharedKernel;
 
 namespace Finance.Domain.Sponsorships;
@@ -27,12 +28,12 @@ internal sealed class SponsorshipInstallment : Entity, IAuditable
 
     public decimal Remaining => ExpectedAmount - PaidAmount;
 
-    public static SponsorshipInstallment Create(
+    public static Result<SponsorshipInstallment> Create(
         Guid sponsorshipId, int seqNo, DateOnly periodStart, DateOnly periodEnd, DateOnly dueDate, decimal expectedAmount)
     {
         if (expectedAmount <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(expectedAmount), "An installment expects a positive amount.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new SponsorshipInstallment
@@ -48,36 +49,42 @@ internal sealed class SponsorshipInstallment : Entity, IAuditable
     }
 
     /// <summary>Amend: a new expected amount on an unpaid installment only.</summary>
-    public void SetExpected(decimal expectedAmount)
+    public Result SetExpected(decimal expectedAmount)
     {
         if (expectedAmount <= 0 || expectedAmount < PaidAmount)
         {
-            throw new ArgumentOutOfRangeException(nameof(expectedAmount), "The expected amount is positive and not below what is paid.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         ExpectedAmount = expectedAmount;
+
+        return Result.Success();
     }
 
     /// <summary>Recomputed from the allocations by the caller (FIFO allocation, reversal, credit application).</summary>
-    public void SetPaid(decimal paidAmount)
+    public Result SetPaid(decimal paidAmount)
     {
         if (paidAmount < 0 || paidAmount > ExpectedAmount)
         {
-            throw new ArgumentOutOfRangeException(nameof(paidAmount), "The paid amount is between 0 and the expected amount.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         PaidAmount = paidAmount;
+
+        return Result.Success();
     }
 
     /// <summary>Amend: the period's end follows the sponsorship's (possibly moved) end date.</summary>
-    public void SetPeriodEnd(DateOnly periodEnd)
+    public Result SetPeriodEnd(DateOnly periodEnd)
     {
         if (periodEnd < PeriodStart)
         {
-            throw new ArgumentOutOfRangeException(nameof(periodEnd), "A period ends on or after its start.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         PeriodEnd = periodEnd;
+
+        return Result.Success();
     }
 
     public void Suspend() => State = InstallmentState.Suspended;

@@ -1,4 +1,5 @@
 using Finance.Domain.Enums;
+using Finance.Domain.Errors;
 using SharedKernel;
 
 namespace Finance.Domain.Payroll;
@@ -33,20 +34,29 @@ internal sealed class PayrollPosting : Entity, IAuditable
     public DateTime? ReversedAtUtc { get; private set; }
     public string? ReverseReason { get; private set; }
 
-    public static PayrollPosting Create(string number, int year, int month, Guid createdBy)
+    public static Result<PayrollPosting> Create(string number, int year, int month, Guid createdBy)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        if (DomainErrors.Blank(number))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
         if (month is < 1 or > 12 || year is < 2000 or > 2100)
         {
-            throw new ArgumentOutOfRangeException(nameof(month), "A payroll month is a real month.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new PayrollPosting { Number = number, Year = year, Month = month, Status = PayrollStatus.Draft, CreatedBy = createdBy };
     }
 
-    public void SetTotals(IEnumerable<PayrollPostingLine> lines)
+    public Result SetTotals(IEnumerable<PayrollPostingLine> lines)
     {
-        Expect(PayrollStatus.Draft);
+        Result expectResult4 = Expect(PayrollStatus.Draft);
+        if (expectResult4.IsFailure)
+        {
+            return expectResult4.Error;
+        }
+
         List<PayrollPostingLine> all = [.. lines];
         Gross = all.Sum(l => l.Gross);
         Insurance = all.Sum(l => l.Insurance);
@@ -54,43 +64,72 @@ internal sealed class PayrollPosting : Entity, IAuditable
         Other = all.Sum(l => l.Other);
         EmployerShare = all.Sum(l => l.EmployerShare);
         Net = all.Sum(l => l.Net);
+
+        return Result.Success();
     }
 
     /// <summary>SR-8.4: "no salaries this month" - posted with no lines and no documents.</summary>
-    public void MarkNoPayroll(Guid employeeId, DateTime nowUtc)
+    public Result MarkNoPayroll(Guid employeeId, DateTime nowUtc)
     {
-        Expect(PayrollStatus.Draft);
+        Result expectResult3 = Expect(PayrollStatus.Draft);
+        if (expectResult3.IsFailure)
+        {
+            return expectResult3.Error;
+        }
+
         NoPayroll = true;
         Gross = Insurance = Tax = Other = EmployerShare = Net = 0;
         Status = PayrollStatus.Posted;
         PostedBy = employeeId;
         PostedAtUtc = nowUtc;
+
+        return Result.Success();
     }
 
-    public void Post(Guid employeeId, DateTime nowUtc)
+    public Result Post(Guid employeeId, DateTime nowUtc)
     {
-        Expect(PayrollStatus.Draft);
+        Result expectResult2 = Expect(PayrollStatus.Draft);
+        if (expectResult2.IsFailure)
+        {
+            return expectResult2.Error;
+        }
+
         Status = PayrollStatus.Posted;
         PostedBy = employeeId;
         PostedAtUtc = nowUtc;
+
+        return Result.Success();
     }
 
-    public void Reverse(Guid employeeId, DateTime nowUtc, string reason)
+    public Result Reverse(Guid employeeId, DateTime nowUtc, string reason)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
-        Expect(PayrollStatus.Posted);
+        if (DomainErrors.Blank(reason))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
+        Result expectResult = Expect(PayrollStatus.Posted);
+        if (expectResult.IsFailure)
+        {
+            return expectResult.Error;
+        }
+
         Status = PayrollStatus.Reversed;
         ReversedBy = employeeId;
         ReversedAtUtc = nowUtc;
         ReverseReason = reason;
+
+        return Result.Success();
     }
 
-    private void Expect(PayrollStatus status)
+    private Result Expect(PayrollStatus status)
     {
         if (Status != status)
         {
-            throw new InvalidOperationException($"Expected payroll status {status}, found {Status}.");
+            return PayrollErrors.NotDraft;
         }
+
+        return Result.Success();
     }
 }
 
@@ -115,9 +154,13 @@ internal sealed class PayrollPostingLine : Entity, IAuditable
     public Guid FundId { get; private set; }
     public Guid? TransactionId { get; private set; }
 
-    public static PayrollPostingLine Create(Guid postingId, Guid departmentId, string departmentName, int headcount, Guid fundId)
+    public static Result<PayrollPostingLine> Create(Guid postingId, Guid departmentId, string departmentName, int headcount, Guid fundId)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(departmentName);
+        if (DomainErrors.Blank(departmentName))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         return new PayrollPostingLine
         {
             PostingId = postingId,
@@ -128,11 +171,11 @@ internal sealed class PayrollPostingLine : Entity, IAuditable
         };
     }
 
-    public void SetAmounts(decimal gross, decimal insurance, decimal tax, decimal other, decimal employerShare, Guid fundId)
+    public Result SetAmounts(decimal gross, decimal insurance, decimal tax, decimal other, decimal employerShare, Guid fundId)
     {
         if (gross < 0 || insurance < 0 || tax < 0 || other < 0 || employerShare < 0 || gross - insurance - tax - other < 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(gross), "Amounts are not negative and net pay is not negative.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         Gross = gross;
@@ -142,6 +185,8 @@ internal sealed class PayrollPostingLine : Entity, IAuditable
         EmployerShare = employerShare;
         Net = gross - insurance - tax - other;
         FundId = fundId;
+
+        return Result.Success();
     }
 
     public void LinkTransaction(Guid transactionId) => TransactionId = transactionId;

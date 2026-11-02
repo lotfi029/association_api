@@ -85,10 +85,21 @@ internal sealed class RecordSponsorshipPaymentHandler(FinanceDbContext db, IFund
 
         var recorder = Guid.Parse(currentUser.UserId!);
         string number = await DocumentNumbering.NextAsync(db, "inc", "INC", ct);
-        var payment = FinancialTransaction.NewIncome(
+        Result<FinancialTransaction> paymentResult = FinancialTransaction.NewIncome(
             number, command.Date, command.Amount, a.Id, s.FundId, a.FundKind, s.CategoryId, method, s.SponsorSupplierId, null,
             command.Reference, command.Notes, null, null, s.Id, recorder);
-        payment.Submit(recorder, timeProvider.GetUtcNow().UtcDateTime);
+        if (paymentResult.IsFailure)
+        {
+            return paymentResult.Error;
+        }
+
+        FinancialTransaction payment = paymentResult.Value!;
+        Result submitResult = payment.Submit(recorder, timeProvider.GetUtcNow().UtcDateTime);
+        if (submitResult.IsFailure)
+        {
+            return submitResult.Error;
+        }
+
         db.FinancialTransactions.Add(payment);
         await db.SaveChangesAsync(ct);
         return Result.Success(payment.Id);

@@ -81,7 +81,12 @@ internal sealed class UpdateAccountHandler(
                 return Result.Failure(FinanceErrors.FundInactive);
             }
 
-            account.ChangeFund(command.FundId);
+            Result changeFundResult = account.ChangeFund(command.FundId);
+            if (changeFundResult.IsFailure)
+            {
+                return changeFundResult.Error;
+            }
+
         }
 
         decimal delta = command.OpeningBalance - account.OpeningBalance;
@@ -118,8 +123,18 @@ internal sealed class UpdateAccountHandler(
             return Result.Failure(FinanceErrors.CustodianNotFound);
         }
 
-        account.Update(command.NameAr.Trim(), command.BankName, command.BankBranch, command.AccountNumber, command.Iban, custodian, command.Notes);
-        account.SetOpening(command.OpeningBalance, command.OpeningDate);
+        Result updateResult = account.Update(command.NameAr.Trim(), command.BankName, command.BankBranch, command.AccountNumber, command.Iban, custodian, command.Notes);
+        if (updateResult.IsFailure)
+        {
+            return updateResult.Error;
+        }
+
+        Result setOpeningResult = account.SetOpening(command.OpeningBalance, command.OpeningDate);
+        if (setOpeningResult.IsFailure)
+        {
+            return setOpeningResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
 
         if (delta != 0)
@@ -161,6 +176,7 @@ internal sealed class SetAccountActiveHandler(FinanceDbContext db, IFundContext 
             }
 
             account.Activate();
+
         }
         else
         {
@@ -175,6 +191,7 @@ internal sealed class SetAccountActiveHandler(FinanceDbContext db, IFundContext 
             }
 
             account.Deactivate();
+
         }
 
         await db.SaveChangesAsync(ct);

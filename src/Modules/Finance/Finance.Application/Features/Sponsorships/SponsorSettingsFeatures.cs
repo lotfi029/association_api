@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using Finance.Contracts;
 using Finance.Contracts.Sponsorships;
 using Finance.Domain.Enums;
@@ -70,11 +71,21 @@ internal sealed class SetSponsorSettingsHandler(
         SponsorSettings? row = await db.SponsorSettings.FirstOrDefaultAsync(s => s.SupplierId == command.SupplierId, ct);
         if (row is null)
         {
-            db.SponsorSettings.Add(SponsorSettings.Create(command.SupplierId, command.GraceDays, by, now));
+            Result<SponsorSettings> sponsorSettings1 = SponsorSettings.Create(command.SupplierId, command.GraceDays, by, now).AddTo(db.SponsorSettings);
+            if (sponsorSettings1.IsFailure)
+            {
+                return sponsorSettings1.Error;
+            }
+
         }
         else
         {
-            row.Set(command.GraceDays, by, now);
+            Result setResult = row.Set(command.GraceDays, by, now);
+            if (setResult.IsFailure)
+            {
+                return setResult.Error;
+            }
+
         }
 
         await db.SaveChangesAsync(ct);

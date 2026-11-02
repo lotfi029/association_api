@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using Finance.Contracts;
 using Finance.Contracts.Transactions;
 using Finance.Domain.Enums;
@@ -53,10 +54,15 @@ internal sealed class CreateTransferHandler(FinanceDbContext db, IFundContext fu
         }
 
         string number = await DocumentNumbering.NextAsync(db, "trf", "TRF", ct);
-        var transfer = FinancialTransaction.NewTransfer(
+        Result<FinancialTransaction> transferResult = FinancialTransaction.NewTransfer(
             number, command.Date, command.Amount, t.From.Id, t.From.FundId, t.From.FundKind, t.To.Id, t.To.FundId, method,
-            command.Reference, command.Notes, Guid.Parse(currentUser.UserId!));
-        db.FinancialTransactions.Add(transfer);
+            command.Reference, command.Notes, Guid.Parse(currentUser.UserId!)).AddTo(db.FinancialTransactions);
+        if (transferResult.IsFailure)
+        {
+            return transferResult.Error;
+        }
+
+        FinancialTransaction transfer = transferResult.Value!;
         await db.SaveChangesAsync(ct);
         return Result.Success(transfer.Id);
     }

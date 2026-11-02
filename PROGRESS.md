@@ -17583,3 +17583,25 @@ comment), Suppliers 4. One commit per module, smallest first.
 - No answer changed that the validators or the handlers' own checks did not already refuse.
 - Gates: build `-warnaserror` 0, `format-check.sh` exit 0 (Kitchen added to the throw gate), `check-resx` 0 missing.
   Proofs kw, fix1, fix2, fix4, fix5, fix6, se1, se2, se3, kx, kxf6: 118/118.
+
+### DR-5 — Finance
+- 133 throws became `Result` across 20 files, then a fixed-point pass carried `Result` up through every domain method that
+  calls one (`Expect`, `EnsureDraft`, `Move`, `Set`, `Base`, `SetCore`, `Settle`...): every factory (`Create`, `Register*`,
+  `New*`, `Allocate`, `Relay`, `Opening`, `Grant`, `Record`, `Seed*`, `MirrorOf`), every status transition, `LoanMath.Terms`,
+  `SponsorshipScheduleBuilder.StartOf`/`Build`/`BuildRolling` (both builders refuse an undefined interval unit first, so their
+  own `StartOf` calls can't fail) and `LoanRepack.Apply`.
+- State checks reuse existing codes: `Sponsorship.InvalidTransition`, `Reconciliation.InvalidTransition`,
+  `Finance.InvalidTransition`/`NotEditable`/`AlreadyReversed`/`CannotReverseReversal`, `Loan.InvalidTransition`/
+  `ProductLocked`, `Entry.InvalidTransition`/`HasSettlements`/`OverSettled`, `Asset.Disposed`/`NotDisposed`,
+  `Finance.SystemFund`/`SystemCategory`, `Payroll.NotDraft`. `LoanMath.AddMonthsClamped` is `date.AddMonths(months)` - exactly
+  `StartOf`'s month arm (the EDATE clamp), so the loan figures can't change.
+- Handlers return the error. The money helpers that return no `Result` keep throwing (`ThrowIfFailed`/`ValueOrThrow`):
+  `LoanLedger`, `SponsorshipLedger`, `SponsorshipScheduleExtender`, `MoneyLedgerEngine`, the seeders, `LoanRepackSeeder` and
+  the inbox handlers - the same behaviour as before (they run after the handler's own checks, inside its transaction).
+- **A runtime-only trap, found by fin13 and fixed:** `DbContext.Add<T>(entity)` is generic, so `db.Add(AssetDepreciation.Create(...))`
+  compiled with `T = Result<AssetDepreciation>` and failed at run time (500 «entity type 'Result<AssetDepreciation>' was not
+  found»). Every `db.Add`/`AddRange`/`Attach` in all six modules was then checked: that was the only one. A typed
+  `DbSet<T>.Add` can't take a `Result`, so the trap is the untyped `DbContext` overloads only.
+- Gates: build `-warnaserror` 0, `format-check.sh` exit 0 (Finance added - the throw gate now covers all six domains),
+  `check-resx` 0 missing. Proofs fin1-fin15, ld1, rv5, csv1: 198/199 after the fix (fin13 12/12); the one failure is fin11 8,
+  the known date-dependent proof (RUN-STATE).

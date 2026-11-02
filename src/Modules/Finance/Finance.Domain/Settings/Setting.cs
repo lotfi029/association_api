@@ -1,3 +1,4 @@
+using Finance.Domain.Errors;
 using SharedKernel;
 
 namespace Finance.Domain.Settings;
@@ -19,19 +20,37 @@ internal sealed class Setting : IAuditable
     public DateTimeOffset? ModifiedAt { get; private set; }
     public Guid? ModifiedBy { get; private set; }
 
-    public static Setting Seed(string key, string value, string category, string? description = null)
+    public static Result<Setting> Seed(string key, string value, string category, string? description = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        ArgumentException.ThrowIfNullOrWhiteSpace(value);
-        ArgumentException.ThrowIfNullOrWhiteSpace(category);
+        if (DomainErrors.Blank(key))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
+        if (DomainErrors.Blank(value))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
+        if (DomainErrors.Blank(category))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
         return new Setting { Key = key, Value = value, Category = category, Description = description };
     }
 
-    public void SetValue(string value, Guid modifiedBy, DateTimeOffset now)
+    public Result SetValue(string value, Guid modifiedBy, DateTimeOffset now)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(value);
+        if (DomainErrors.Blank(value))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
         Value = value;
         ModifiedBy = modifiedBy;
         ModifiedAt = now;
+
+        return Result.Success();
     }
 }

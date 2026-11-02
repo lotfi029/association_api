@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using Finance.Contracts;
 using Finance.Contracts.Transactions;
 using Finance.Domain.Enums;
@@ -70,9 +71,14 @@ internal sealed class ReverseTransactionHandler(FinanceDbContext db, IFundContex
 
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
         string number = await DocumentNumbering.NextAsync(db, "rev", "REV", ct);
-        var reversal = FinancialTransaction.NewReversal(
-            number, original, OrganizationCalendar.Today(timeProvider), command.Reason.Trim(), Guid.Parse(currentUser.UserId!), now);
-        db.FinancialTransactions.Add(reversal);
+        Result<FinancialTransaction> reversalResult = FinancialTransaction.NewReversal(
+            number, original, OrganizationCalendar.Today(timeProvider), command.Reason.Trim(), Guid.Parse(currentUser.UserId!), now).AddTo(db.FinancialTransactions);
+        if (reversalResult.IsFailure)
+        {
+            return reversalResult.Error;
+        }
+
+        FinancialTransaction reversal = reversalResult.Value!;
         await db.SaveChangesAsync(ct);
         return Result.Success(reversal.Id);
     }

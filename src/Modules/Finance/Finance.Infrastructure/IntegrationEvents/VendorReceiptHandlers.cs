@@ -1,5 +1,6 @@
 using System.Globalization;
 using BuildingBlocks.Events;
+using BuildingBlocks.Persistence;
 using Finance.Contracts.Events;
 using Finance.Domain.Categories;
 using Finance.Domain.Enums;
@@ -87,7 +88,7 @@ internal sealed class VendorReceiptConfirmedHandler(FinanceDbContext db, IKitche
         db.FinancialTransactions.Add(FinancialTransaction.NewSystemExpenseDraft(
             number, @event.ReceiptDate, amount, fund.Id, fund.Kind, category?.IsActive == true ? category.Id : null, @event.SupplierId,
             kind == FundKind.Kitchen ? @event.KitchenId : null, kind == FundKind.Kitchen ? seasonId : null, @event.ReceiptId, @event.PurchaseOrderId,
-            @event.ReceiptNumber, $"إيصال استلام {@event.ReceiptNumber}", reasons.Count == 0 ? null : string.Join("؛ ", reasons)));
+            @event.ReceiptNumber, $"إيصال استلام {@event.ReceiptNumber}", reasons.Count == 0 ? null : string.Join("؛ ", reasons)).ValueOrThrow());
         await db.SaveChangesAsync(ct);
     }
 #pragma warning restore AMS0002
@@ -120,11 +121,11 @@ internal sealed class VendorReceiptCancelledHandler(FinanceDbContext db, TimePro
         switch (draft.Status)
         {
             case TransactionStatus.Draft or TransactionStatus.PendingApproval:
-                draft.Cancel(null, timeProvider.GetUtcNow().UtcDateTime, CancelReason);
+                draft.Cancel(null, timeProvider.GetUtcNow().UtcDateTime, CancelReason).ThrowIfFailed();
                 break;
             // FIN-FIX-1 (C4): appended to an earlier reason («بنود بلا سعر…»), never overwriting it; already there → no-op.
             case TransactionStatus.Approved when !draft.NeedsReview || draft.NeedsReviewReason?.Contains(ApprovedReason, StringComparison.Ordinal) != true:
-                draft.FlagNeedsReview(ApprovedReason);
+                draft.FlagNeedsReview(ApprovedReason).ThrowIfFailed();
                 break;
             default:
                 return;

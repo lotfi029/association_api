@@ -84,8 +84,13 @@ internal static class BorrowerRules
             return Result.Failure<Borrower>(linked.Error);
         }
 
-        var borrower = Borrower.Create(fullName.Trim(), nationalId, phone?.Trim(), centerId, villageId, beneficiaryId, notes?.Trim());
-        db.Borrowers.Add(borrower);
+        Result<Borrower> borrowerResult = Borrower.Create(fullName.Trim(), nationalId, phone?.Trim(), centerId, villageId, beneficiaryId, notes?.Trim()).AddTo(db.Borrowers);
+        if (borrowerResult.IsFailure)
+        {
+            return borrowerResult.Error;
+        }
+
+        Borrower borrower = borrowerResult.Value!;
         return Result.Success(borrower);
     }
 
@@ -160,8 +165,13 @@ internal sealed class UpdateBorrowerHandler(FinanceDbContext db, IFamilyDirector
             }
         }
 
-        borrower.Update(command.FullName.Trim(), command.NationalId, command.Phone?.Trim(), command.CenterId, command.VillageId,
+        Result updateResult = borrower.Update(command.FullName.Trim(), command.NationalId, command.Phone?.Trim(), command.CenterId, command.VillageId,
             command.FamilyId, command.Notes?.Trim());
+        if (updateResult.IsFailure)
+        {
+            return updateResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

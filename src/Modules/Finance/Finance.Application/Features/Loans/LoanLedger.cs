@@ -1,3 +1,4 @@
+using BuildingBlocks.Persistence;
 using Finance.Contracts;
 using Finance.Domain.Entries;
 using Finance.Domain.Enums;
@@ -148,7 +149,7 @@ internal static class LoanLedger
     public static void ApplyPayout(FinanceDbContext db, LoanState state)
     {
         AddSchedule(db, state);
-        state.Loan.PayoutApproved();
+        state.Loan.PayoutApproved().ThrowIfFailed();
     }
 
     private static void AddSchedule(FinanceDbContext db, LoanState state)
@@ -157,7 +158,7 @@ internal static class LoanLedger
         foreach ((int seqNo, DateOnly dueDate, decimal amount) in LoanScheduleBuilder.Build(
                      loan.ExecutionDate, loan.InstallmentCount, loan.InstallmentAmount, loan.LastInstallmentAmount))
         {
-            var installment = LoanInstallment.Create(loan.Id, seqNo, dueDate, amount);
+            LoanInstallment installment = LoanInstallment.Create(loan.Id, seqNo, dueDate, amount).ValueOrThrow();
             db.Add(installment);
             state.Installments.Add(installment);
         }
@@ -180,8 +181,8 @@ internal static class LoanLedger
             }
 
             decimal applied = Math.Min(installment.Amount, left);
-            installment.SetPaid(applied);
-            var allocation = LoanAllocation.Opening(state.Loan.Id, installment.Id, applied, nowUtc);
+            installment.SetPaid(applied).ThrowIfFailed();
+            LoanAllocation allocation = LoanAllocation.Opening(state.Loan.Id, installment.Id, applied, nowUtc).ValueOrThrow();
             db.Add(allocation);
             state.Live.Add(allocation);
             left -= applied;
@@ -219,13 +220,13 @@ internal static class LoanLedger
         foreach ((Guid installmentId, decimal amount) in plan.Parts)
         {
             LoanInstallment installment = state.Installments.First(i => i.Id == installmentId);
-            installment.SetPaid(installment.PaidAmount + amount);
-            var allocation = LoanAllocation.Allocate(transactionId, state.Loan.Id, installmentId, amount, nowUtc);
+            installment.SetPaid(installment.PaidAmount + amount).ThrowIfFailed();
+            LoanAllocation allocation = LoanAllocation.Allocate(transactionId, state.Loan.Id, installmentId, amount, nowUtc).ValueOrThrow();
             db.Add(allocation);
             state.Live.Add(allocation);
         }
 
-        state.Loan.AddCollected(plan.Parts.Sum(p => p.Amount));
+        state.Loan.AddCollected(plan.Parts.Sum(p => p.Amount)).ThrowIfFailed();
     }
 
     /// <summary>A collection's reversal was approved: its allocations stop counting, the installments and the collected
@@ -243,15 +244,15 @@ internal static class LoanLedger
         foreach (LoanAllocation allocation in state.Live.Where(a => a.TransactionId == collectionId).ToList())
         {
             LoanInstallment installment = state.Installments.First(i => i.Id == allocation.InstallmentId);
-            installment.SetPaid(installment.PaidAmount - allocation.Amount);
-            allocation.Reverse(reversalId, nowUtc);
+            installment.SetPaid(installment.PaidAmount - allocation.Amount).ThrowIfFailed();
+            allocation.Reverse(reversalId, nowUtc).ThrowIfFailed();
             state.Live.Remove(allocation);
             total += allocation.Amount;
         }
 
         if (total > 0)
         {
-            state.Loan.RemoveCollected(total);
+            state.Loan.RemoveCollected(total).ThrowIfFailed();
         }
     }
 
@@ -265,7 +266,7 @@ internal static class LoanLedger
                 .Where(t => documents.Contains(t.Id))
                 .Select(t => new { t.Id, t.ApprovedAtUtc, t.Number }).ToListAsync(ct))
             .ToDictionary(t => t.Id, t => (t.ApprovedAtUtc, t.Number));
-        IReadOnlyList<LoanAllocation>? relaid = LoanRepack.Apply(state.Installments, state.Live, order, reversalId, nowUtc);
+        IReadOnlyList<LoanAllocation>? relaid = LoanRepack.Apply(state.Installments, state.Live, order, reversalId, nowUtc).ValueOrThrow();
         if (relaid is null)
         {
             return;
@@ -288,7 +289,7 @@ internal static class LoanLedger
     {
         db.RemoveRange(state.Installments);
         state.Installments.Clear();
-        state.Loan.PayoutReversed("عكس الصرف");
+        state.Loan.PayoutReversed("عكس الصرف").ThrowIfFailed();
     }
 
     /// <summary>The payout document was rejected or cancelled: the loan goes back to Draft and can be paid out again.</summary>
@@ -302,7 +303,7 @@ internal static class LoanLedger
         LoanState? state = await LockAsync(db, fundContext, loanId, ct);
         if (state is not null && state.Loan.Status == LoanStatus.PayoutPending && state.Loan.PayoutTransactionId == doc.Id)
         {
-            state.Loan.PayoutReturned();
+            state.Loan.PayoutReturned().ThrowIfFailed();
         }
     }
 

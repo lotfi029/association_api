@@ -1,5 +1,6 @@
 using Beneficiaries.Contracts;
 using BuildingBlocks.Events;
+using BuildingBlocks.Persistence;
 using Finance.Contracts.Events;
 using Finance.Domain.Sponsorships;
 using Microsoft.EntityFrameworkCore;
@@ -62,7 +63,7 @@ internal static class FamilySponsorshipRetarget
                 : null;
             if (skipped is null)
             {
-                s.Retarget(target);
+                s.Retarget(target).ThrowIfFailed();
             }
 
             db.SponsorshipEvents.Add(SponsorshipEvent.Record(

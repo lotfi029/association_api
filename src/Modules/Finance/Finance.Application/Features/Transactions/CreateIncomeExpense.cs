@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using Finance.Contracts;
 using Finance.Contracts.Transactions;
 using Finance.Domain.Enums;
@@ -89,11 +90,16 @@ internal sealed class CreateIncomeHandler(
         }
 
         string number = await DocumentNumbering.NextAsync(db, "inc", "INC", ct);
-        var income = FinancialTransaction.NewIncome(
+        Result<FinancialTransaction> incomeResult = FinancialTransaction.NewIncome(
             number, command.Date, command.Amount, command.AccountId, checkd.Value!.FundId, checkd.Value!.FundKind, categoryId, method,
             sourceSupplier, sourceText, command.Reference, command.Notes, command.KitchenId, command.SeasonId,
-            sponsorshipId: null, Guid.Parse(currentUser.UserId!), settlesEntryId: target?.EntryId);
-        db.FinancialTransactions.Add(income);
+            sponsorshipId: null, Guid.Parse(currentUser.UserId!), settlesEntryId: target?.EntryId).AddTo(db.FinancialTransactions);
+        if (incomeResult.IsFailure)
+        {
+            return incomeResult.Error;
+        }
+
+        FinancialTransaction income = incomeResult.Value!;
         await db.SaveChangesAsync(ct);
         return Result.Success(income.Id);
     }
@@ -180,12 +186,17 @@ internal sealed class CreateExpenseHandler(
         }
 
         string number = await DocumentNumbering.NextAsync(db, "exp", "EXP", ct);
-        var expense = FinancialTransaction.NewExpense(
+        Result<FinancialTransaction> expenseResult = FinancialTransaction.NewExpense(
             number, command.Date, command.Amount, command.AccountId, checkd.Value!.FundId, checkd.Value!.FundKind, categoryId, method,
             payeeSupplier, payeeBeneficiary, payeeText, command.Reference, command.Notes,
             command.KitchenId, command.SeasonId, sponsorshipId: null, command.ProductionOrderId, Guid.Parse(currentUser.UserId!),
-            settlesEntryId: target?.EntryId);
-        db.FinancialTransactions.Add(expense);
+            settlesEntryId: target?.EntryId).AddTo(db.FinancialTransactions);
+        if (expenseResult.IsFailure)
+        {
+            return expenseResult.Error;
+        }
+
+        FinancialTransaction expense = expenseResult.Value!;
         await db.SaveChangesAsync(ct);
         return Result.Success(expense.Id);
     }

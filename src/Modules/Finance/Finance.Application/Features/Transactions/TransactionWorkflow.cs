@@ -96,7 +96,12 @@ internal sealed class SubmitTransactionHandler(
             }
         }
 
-        doc.Submit(Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime);
+        Result submitResult = doc.Submit(Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime);
+        if (submitResult.IsFailure)
+        {
+            return submitResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -145,7 +150,12 @@ internal sealed class RejectTransactionHandler(FinanceDbContext db, IFundContext
             return Result.Failure(TransactionErrors.InvalidTransition);
         }
 
-        doc.Reject(Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime, command.Reason.Trim());
+        Result rejectResult = doc.Reject(Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime, command.Reason.Trim());
+        if (rejectResult.IsFailure)
+        {
+            return rejectResult.Error;
+        }
+
         await LoanLedger.ReturnPayoutAsync(db, fundContext, doc, ct);
         await db.SaveChangesAsync(ct);
         return Result.Success();
@@ -196,7 +206,12 @@ internal sealed class CancelTransactionHandler(FinanceDbContext db, IFundContext
             return Result.Failure(TransactionErrors.ReasonRequired);
         }
 
-        doc.Cancel(caller, timeProvider.GetUtcNow().UtcDateTime, reason);
+        Result cancelResult = doc.Cancel(caller, timeProvider.GetUtcNow().UtcDateTime, reason);
+        if (cancelResult.IsFailure)
+        {
+            return cancelResult.Error;
+        }
+
         await LoanLedger.ReturnPayoutAsync(db, fundContext, doc, ct);
         await db.SaveChangesAsync(ct);
         return Result.Success();

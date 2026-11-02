@@ -1,4 +1,5 @@
 using Finance.Domain.Enums;
+using Finance.Domain.Errors;
 using SharedKernel;
 
 namespace Finance.Domain.Funds;
@@ -31,43 +32,67 @@ internal sealed class Fund : Entity, IAuditable
     public string? Notes { get; private set; }
 
     /// <summary>A user-created fund - always <see cref="FundKind.Other"/>, never a system fund.</summary>
-    public static Fund Create(string code, string nameAr, string? notes)
+    public static Result<Fund> Create(string code, string nameAr, string? notes)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(code);
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(code))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         return new Fund(code, nameAr, FundKind.Other, isSystem: false, notes);
     }
 
     /// <summary>Seeding only (<c>FinanceSeeder</c>): the General, Kitchen and (rev. 2) Loan system funds.</summary>
-    public static Fund SeedSystem(FundKind kind, string code, string nameAr)
+    public static Result<Fund> SeedSystem(FundKind kind, string code, string nameAr)
     {
         if (kind == FundKind.Other)
         {
-            throw new ArgumentOutOfRangeException(nameof(kind), "Only the General, Kitchen and Loan funds are system funds.");
+            return FinanceErrors.SystemFund;
         }
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(code);
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(code))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         return new Fund(code, nameAr, kind, isSystem: true, notes: null);
     }
 
     /// <summary>The code is immutable; names and notes can change on any fund, system ones included.</summary>
-    public void Update(string nameAr, string? notes)
+    public Result Update(string nameAr, string? notes)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         NameAr = nameAr;
         Notes = notes;
+
+        return Result.Success();
     }
 
     /// <summary>The caller refuses a system fund first (409 <c>Finance.SystemFund</c>); this only guards the contract.</summary>
-    public void Deactivate()
+    public Result Deactivate()
     {
         if (IsSystem)
         {
-            throw new InvalidOperationException("A system fund cannot be deactivated.");
+            return FinanceErrors.SystemFund;
         }
 
         SetActive(false);
+
+        return Result.Success();
     }
 
     public void Activate() => SetActive(true);

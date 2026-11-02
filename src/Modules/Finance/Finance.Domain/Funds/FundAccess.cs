@@ -1,3 +1,4 @@
+using Finance.Domain.Errors;
 using SharedKernel;
 
 namespace Finance.Domain.Funds;
@@ -27,16 +28,16 @@ internal sealed class FundAccess : IAuditable
     public Guid GrantedBy { get; private set; }
     public DateTime GrantedAtUtc { get; private set; }
 
-    public static FundAccess Grant(Guid fundId, Guid employeeId, Guid grantedBy, DateTime grantedAtUtc)
+    public static Result<FundAccess> Grant(Guid fundId, Guid employeeId, Guid grantedBy, DateTime grantedAtUtc)
     {
         if (fundId == Guid.Empty)
         {
-            throw new ArgumentException("Fund id is required.", nameof(fundId));
+            return DomainErrors.IdRequired;
         }
 
         if (employeeId == Guid.Empty)
         {
-            throw new ArgumentException("Employee id is required.", nameof(employeeId));
+            return DomainErrors.IdRequired;
         }
 
         return new FundAccess(fundId, employeeId, grantedBy, grantedAtUtc);

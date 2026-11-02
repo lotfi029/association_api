@@ -83,8 +83,13 @@ internal sealed class CreateAssetCategoryHandler(FinanceDbContext db) : ICommand
             return Result.Failure<Guid>(AssetErrors.CategoryNameTaken);
         }
 
-        var category = AssetCategory.Create(name, command.DefaultLifeYears);
-        db.AssetCategories.Add(category);
+        Result<AssetCategory> categoryResult = AssetCategory.Create(name, command.DefaultLifeYears).AddTo(db.AssetCategories);
+        if (categoryResult.IsFailure)
+        {
+            return categoryResult.Error;
+        }
+
+        AssetCategory category = categoryResult.Value!;
         await db.SaveChangesAsync(ct);
         return Result.Success(category.Id);
     }
@@ -107,7 +112,12 @@ internal sealed class UpdateAssetCategoryHandler(FinanceDbContext db) : ICommand
             return Result.Failure(AssetErrors.CategoryNameTaken);
         }
 
-        category.Update(name, command.DefaultLifeYears);
+        Result updateResult = category.Update(name, command.DefaultLifeYears);
+        if (updateResult.IsFailure)
+        {
+            return updateResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -298,11 +308,16 @@ internal sealed class CreateAssetHandler(
         }
 
         string number = await DocumentNumbering.NextAsync(db, "fa", "FA", ct);
-        var asset = FixedAsset.Create(
+        Result<FixedAsset> assetResult = FixedAsset.Create(
             number, command.NameAr.Trim(), category.Value!.Id, fundId, source, acquiredOn, cost, command.OpeningDepreciation ?? 0,
             command.LifeYears ?? category.Value!.DefaultLifeYears, source == AssetSource.Purchase ? command.PurchaseTransactionId : null,
-            command.DonorSupplierId, command.Location?.Trim(), command.CustodianEmployeeId, command.Notes?.Trim());
-        db.FixedAssets.Add(asset);
+            command.DonorSupplierId, command.Location?.Trim(), command.CustodianEmployeeId, command.Notes?.Trim()).AddTo(db.FixedAssets);
+        if (assetResult.IsFailure)
+        {
+            return assetResult.Error;
+        }
+
+        FixedAsset asset = assetResult.Value!;
         await db.SaveChangesAsync(ct);
         return Result.Success(asset.Id);
     }
@@ -364,7 +379,12 @@ internal sealed class UpdateAssetHandler(
                 return rules;
             }
 
-            asset.UpdateCore(command.CategoryId, fundId, acquiredOn, cost, opening, command.LifeYears);
+            Result updateCoreResult = asset.UpdateCore(command.CategoryId, fundId, acquiredOn, cost, opening, command.LifeYears);
+            if (updateCoreResult.IsFailure)
+            {
+                return updateCoreResult.Error;
+            }
+
         }
 
         Result people = await AssetRules.PeopleAsync(employees, suppliers, command.CustodianEmployeeId, null, ct);
@@ -373,7 +393,12 @@ internal sealed class UpdateAssetHandler(
             return people;
         }
 
-        asset.UpdateDetails(command.NameAr.Trim(), command.Location?.Trim(), command.CustodianEmployeeId, command.Notes?.Trim());
+        Result updateDetailsResult = asset.UpdateDetails(command.NameAr.Trim(), command.Location?.Trim(), command.CustodianEmployeeId, command.Notes?.Trim());
+        if (updateDetailsResult.IsFailure)
+        {
+            return updateDetailsResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -467,7 +492,12 @@ internal sealed class DisposeAssetHandler(FinanceDbContext db, IFundContext fund
         }
 
         EnumInput.TryParseDefined(command.Type, out DisposalType type);
-        asset.MarkDisposed(command.Date, type, command.SaleTransactionId, command.Reason.Trim());
+        Result markDisposedResult = asset.MarkDisposed(command.Date, type, command.SaleTransactionId, command.Reason.Trim());
+        if (markDisposedResult.IsFailure)
+        {
+            return markDisposedResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         decimal book = asset.Cost - asset.OpeningDepreciation - rows.Sum(r => r.Amount);
         return Result.Success(new AssetDisposalResult(book, saleAmount, saleAmount is decimal s ? s - book : null));
@@ -499,7 +529,12 @@ internal sealed class RestoreAssetHandler(FinanceDbContext db, IFundContext fund
             return Result.Failure(AssetErrors.LaterRunExists);
         }
 
-        asset.Restore();
+        Result restoreResult = asset.Restore();
+        if (restoreResult.IsFailure)
+        {
+            return restoreResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -566,7 +601,13 @@ internal sealed class RunDepreciationHandler(FinanceDbContext db, IFundContext f
 
             foreach (DepreciationMonth month in months)
             {
-                db.Add(AssetDepreciation.Create(asset.Id, month.Year, month.Month, month.Amount, month.AccumulatedAfter, runId, now));
+                Result<AssetDepreciation> row = AssetDepreciation.Create(asset.Id, month.Year, month.Month, month.Amount, month.AccumulatedAfter, runId, now);
+                if (row.IsFailure)
+                {
+                    return row.Error;
+                }
+
+                db.Add(row.Value!);
             }
 
             count += months.Count;

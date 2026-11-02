@@ -1,6 +1,7 @@
 using Beneficiaries.Contracts;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using Finance.Application.Features.Lookups;
 using Finance.Contracts;
 using Finance.Contracts.Sponsorships;
@@ -30,9 +31,12 @@ internal static class SponsorshipInput
     /// otherwise generate every period since).</summary>
     public static bool TooLarge(DateOnly start, DateOnly? end, IntervalUnit unit, int count, decimal amount, DateOnly today) =>
         (end is DateOnly e
-            ? SponsorshipScheduleBuilder.Build(start, e, unit, count, amount).Count
-            : SponsorshipScheduleBuilder.BuildRolling(start, SponsorshipScheduleBuilder.RollingHorizon(today), unit, count, amount, 0, 1).Count)
+            ? CountOf(SponsorshipScheduleBuilder.Build(start, e, unit, count, amount))
+            : CountOf(SponsorshipScheduleBuilder.BuildRolling(start, SponsorshipScheduleBuilder.RollingHorizon(today), unit, count, amount, 0, 1)))
         > Sponsorship.MaxInstallments;
+
+    /// <summary>An invalid interval (refused by its own rule) counts as no rows here, not as too many.</summary>
+    private static int CountOf(Result<IReadOnlyList<SchedulePeriod>> periods) => periods.IsSuccess ? periods.Value!.Count : 0;
 
     public static (IntervalUnit Unit, int Count) Interval(string preset, string? unit, int? count)
     {
@@ -188,11 +192,16 @@ internal sealed class CreateSponsorshipHandler(
         }
 
         string number = await DocumentNumbering.NextAsync(db, "spn", "SPN", ct);
-        var sponsorship = Sponsorship.Create(
+        Result<Sponsorship> sponsorshipResult = Sponsorship.Create(
             number, command.SponsorSupplierId, command.FamilyId, fc.Value.FundId, fc.Value.CategoryId, command.Amount, unit, count,
             EnumInput.TryParseDefined(command.Preset, out SponsorshipPreset p) ? p : SponsorshipPreset.Custom,
-            command.StartDate, command.EndDate, command.Purpose, command.Notes, Guid.Parse(currentUser.UserId!), command.BeneficiaryId);
-        db.Sponsorships.Add(sponsorship);
+            command.StartDate, command.EndDate, command.Purpose, command.Notes, Guid.Parse(currentUser.UserId!), command.BeneficiaryId).AddTo(db.Sponsorships);
+        if (sponsorshipResult.IsFailure)
+        {
+            return sponsorshipResult.Error;
+        }
+
+        Sponsorship sponsorship = sponsorshipResult.Value!;
         await db.SaveChangesAsync(ct);
         return Result.Success(sponsorship.Id);
     }
@@ -246,9 +255,14 @@ internal sealed class UpdateSponsorshipHandler(
             return Result.Failure(SponsorshipErrors.TooManyInstallments);
         }
 
-        s.UpdateDraft(command.SponsorSupplierId, command.FamilyId, fc.Value.FundId, fc.Value.CategoryId, command.Amount, unit, count,
+        Result updateDraftResult = s.UpdateDraft(command.SponsorSupplierId, command.FamilyId, fc.Value.FundId, fc.Value.CategoryId, command.Amount, unit, count,
             EnumInput.TryParseDefined(command.Preset, out SponsorshipPreset p) ? p : SponsorshipPreset.Custom,
             command.StartDate, command.EndDate, command.Purpose, command.Notes, command.BeneficiaryId);
+        if (updateDraftResult.IsFailure)
+        {
+            return updateDraftResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -283,7 +297,13 @@ internal sealed class ActivateSponsorshipHandler(
 
         if (s.EndDate is DateOnly end)
         {
-            IReadOnlyList<SchedulePeriod> periods = SponsorshipScheduleBuilder.Build(s.StartDate, end, s.IntervalUnit, s.IntervalCount, s.Amount);
+            Result<IReadOnlyList<SchedulePeriod>> built = SponsorshipScheduleBuilder.Build(s.StartDate, end, s.IntervalUnit, s.IntervalCount, s.Amount);
+            if (built.IsFailure)
+            {
+                return built.Error;
+            }
+
+            IReadOnlyList<SchedulePeriod> periods = built.Value!;
             if (periods.Count > Sponsorship.MaxInstallments)
             {
                 return Result.Failure(SponsorshipErrors.TooManyInstallments);
@@ -291,7 +311,12 @@ internal sealed class ActivateSponsorshipHandler(
 
             foreach (SchedulePeriod p in periods)
             {
-                db.SponsorshipInstallments.Add(SponsorshipInstallment.Create(s.Id, p.SeqNo, p.PeriodStart, p.PeriodEnd, p.DueDate, p.ExpectedAmount));
+                Result<SponsorshipInstallment> sponsorshipInstallment1 = SponsorshipInstallment.Create(s.Id, p.SeqNo, p.PeriodStart, p.PeriodEnd, p.DueDate, p.ExpectedAmount).AddTo(db.SponsorshipInstallments);
+                if (sponsorshipInstallment1.IsFailure)
+                {
+                    return sponsorshipInstallment1.Error;
+                }
+
             }
         }
         else
@@ -305,7 +330,12 @@ internal sealed class ActivateSponsorshipHandler(
             SponsorshipScheduleExtender.Extend(db, s, [], today);
         }
 
-        s.Activate(Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime);
+        Result activateResult = s.Activate(Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime);
+        if (activateResult.IsFailure)
+        {
+            return activateResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -353,7 +383,12 @@ internal sealed class AmendSponsorshipHandler(FinanceDbContext db, IFundContext 
 
         if (command.MakeOpenEnded == true && s.EndDate is not null)
         {
-            s.MakeOpenEnded();
+            Result makeOpenEndedResult = s.MakeOpenEnded();
+            if (makeOpenEndedResult.IsFailure)
+            {
+                return makeOpenEndedResult.Error;
+            }
+
             foreach (SponsorshipInstallment i in state.Installments)
             {
                 // A period an earlier shortening cancelled is open again, and the last one is no longer clamped to the old
@@ -361,18 +396,34 @@ internal sealed class AmendSponsorshipHandler(FinanceDbContext db, IFundContext 
                 if (i.State == InstallmentState.Cancelled)
                 {
                     i.Reopen();
+
                 }
 
-                i.SetPeriodEnd(SponsorshipScheduleBuilder.StartOf(s.StartDate, s.IntervalUnit, s.IntervalCount, i.SeqNo).AddDays(-1));
+                Result setPeriodEndResult = i.SetPeriodEnd(SponsorshipScheduleBuilder.StartOf(s.StartDate, s.IntervalUnit, s.IntervalCount, i.SeqNo).Value.AddDays(-1));
+                if (setPeriodEndResult.IsFailure)
+                {
+                    return setPeriodEndResult.Error;
+                }
+
             }
         }
 
         foreach (SponsorshipInstallment i in state.Installments.Where(i => i.State == InstallmentState.Open && i.PaidAmount == 0 && i.PeriodStart >= command.EffectiveDate))
         {
-            i.SetExpected(command.Amount);
+            Result setExpectedResult = i.SetExpected(command.Amount);
+            if (setExpectedResult.IsFailure)
+            {
+                return setExpectedResult.Error;
+            }
+
         }
 
-        s.Amend(command.Amount);
+        Result amendResult = s.Amend(command.Amount);
+        if (amendResult.IsFailure)
+        {
+            return amendResult.Error;
+        }
+
         SponsorshipScheduleExtender.Extend(db, s, state.Installments, OrganizationCalendar.Today(timeProvider));
         await db.SaveChangesAsync(ct);
         return Result.Success();
@@ -397,7 +448,12 @@ internal sealed class SuspendSponsorshipHandler(FinanceDbContext db, IFundContex
             return Result.Failure(SponsorshipErrors.InvalidTransition);
         }
 
-        state.Sponsorship.Suspend(command.FromDate, timeProvider.GetUtcNow().UtcDateTime);
+        Result suspendResult = state.Sponsorship.Suspend(command.FromDate, timeProvider.GetUtcNow().UtcDateTime);
+        if (suspendResult.IsFailure)
+        {
+            return suspendResult.Error;
+        }
+
         SponsorshipLedger.ParkUnpaid(state);
         await db.SaveChangesAsync(ct);
         return Result.Success();
@@ -425,9 +481,15 @@ internal sealed class ResumeSponsorshipHandler(FinanceDbContext db, IFundContext
         foreach (SponsorshipInstallment i in state.Installments.Where(i => i.State == InstallmentState.Suspended))
         {
             i.Reopen();
+
         }
 
-        state.Sponsorship.Resume();
+        Result resumeResult = state.Sponsorship.Resume();
+        if (resumeResult.IsFailure)
+        {
+            return resumeResult.Error;
+        }
+
         SponsorshipScheduleExtender.Extend(db, state.Sponsorship, state.Installments, OrganizationCalendar.Today(timeProvider));
         await db.SaveChangesAsync(ct);
         return Result.Success();
@@ -463,7 +525,12 @@ internal sealed class CancelSponsorshipHandler(FinanceDbContext db, IFundContext
             return Result.Failure(SponsorshipErrors.HasPendingPayments);
         }
 
-        state.Sponsorship.Cancel(command.Reason.Trim(), timeProvider.GetUtcNow().UtcDateTime);
+        Result cancelResult = state.Sponsorship.Cancel(command.Reason.Trim(), timeProvider.GetUtcNow().UtcDateTime);
+        if (cancelResult.IsFailure)
+        {
+            return cancelResult.Error;
+        }
+
         SponsorshipLedger.ParkUnpaid(state);
         await db.SaveChangesAsync(ct);
         return Result.Success();
@@ -510,7 +577,12 @@ internal sealed class CompleteSponsorshipHandler(FinanceDbContext db, IFundConte
             i.Waive();
         }
 
-        state.Sponsorship.Complete(command.Reason.Trim(), timeProvider.GetUtcNow().UtcDateTime);
+        Result completeResult = state.Sponsorship.Complete(command.Reason.Trim(), timeProvider.GetUtcNow().UtcDateTime);
+        if (completeResult.IsFailure)
+        {
+            return completeResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

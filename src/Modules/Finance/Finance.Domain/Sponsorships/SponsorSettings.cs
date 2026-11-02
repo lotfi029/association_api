@@ -1,3 +1,4 @@
+using Finance.Domain.Errors;
 using SharedKernel;
 
 namespace Finance.Domain.Sponsorships;
@@ -20,27 +21,34 @@ internal sealed class SponsorSettings : IAuditable
     public Guid ModifiedBy { get; private set; }
     public DateTime ModifiedAtUtc { get; private set; }
 
-    public static SponsorSettings Create(Guid supplierId, int graceDays, Guid modifiedBy, DateTime nowUtc)
+    public static Result<SponsorSettings> Create(Guid supplierId, int graceDays, Guid modifiedBy, DateTime nowUtc)
     {
         if (supplierId == Guid.Empty)
         {
-            throw new ArgumentException("Supplier id is required.", nameof(supplierId));
+            return DomainErrors.IdRequired;
         }
 
         SponsorSettings s = new() { SupplierId = supplierId };
-        s.Set(graceDays, modifiedBy, nowUtc);
+        Result setResult = s.Set(graceDays, modifiedBy, nowUtc);
+        if (setResult.IsFailure)
+        {
+            return setResult.Error;
+        }
+
         return s;
     }
 
-    public void Set(int graceDays, Guid modifiedBy, DateTime nowUtc)
+    public Result Set(int graceDays, Guid modifiedBy, DateTime nowUtc)
     {
         if (graceDays is < 0 or > 365)
         {
-            throw new ArgumentOutOfRangeException(nameof(graceDays), "Grace days are between 0 and 365.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         GraceDays = graceDays;
         ModifiedBy = modifiedBy;
         ModifiedAtUtc = nowUtc;
+
+        return Result.Success();
     }
 }

@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using Finance.Contracts;
 using Finance.Contracts.Funds;
 using Finance.Domain.Errors;
@@ -76,7 +77,12 @@ internal sealed class SetFundAccessHandler(FinanceDbContext db, IFundContext fun
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
         foreach (Guid employeeId in wanted.Where(id => current.All(a => a.EmployeeId != id)))
         {
-            db.FundAccess.Add(FundAccess.Grant(command.FundId, employeeId, grantedBy, now));
+            Result<FundAccess> grant = FundAccess.Grant(command.FundId, employeeId, grantedBy, now).AddTo(db.FundAccess);
+            if (grant.IsFailure)
+            {
+                return grant.Error;
+            }
+
         }
 
         await db.SaveChangesAsync(ct);

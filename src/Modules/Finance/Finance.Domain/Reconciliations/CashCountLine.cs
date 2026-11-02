@@ -1,3 +1,5 @@
+using Finance.Domain.Errors;
+using SharedKernel;
 namespace Finance.Domain.Reconciliations;
 
 /// <summary>Plan §1, table 12. One denomination of a cash count: <see cref="Denomination"/> × <see cref="Count"/>. The
@@ -16,16 +18,16 @@ internal sealed class CashCountLine
 
     public decimal Total => Denomination * Count;
 
-    public static CashCountLine Create(Guid reconciliationId, decimal denomination, int count)
+    public static Result<CashCountLine> Create(Guid reconciliationId, decimal denomination, int count)
     {
         if (denomination <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(denomination), "A denomination is positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         if (count < 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(count), "A count is zero or more.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new CashCountLine { Id = Guid.CreateVersion7(), ReconciliationId = reconciliationId, Denomination = denomination, Count = count };

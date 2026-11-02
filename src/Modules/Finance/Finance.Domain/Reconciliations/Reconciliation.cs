@@ -1,4 +1,5 @@
 using Finance.Domain.Enums;
+using Finance.Domain.Errors;
 using SharedKernel;
 
 namespace Finance.Domain.Reconciliations;
@@ -45,10 +46,14 @@ internal sealed class Reconciliation : Entity, IAuditable
     public DateTime? CancelledAtUtc { get; private set; }
     public string? CancelReason { get; private set; }
 
-    public static Reconciliation Create(
+    public static Result<Reconciliation> Create(
         string number, Guid accountId, Guid fundId, ReconciliationKind kind, DateOnly asOfDate, string? notes, Guid preparedBy)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        if (DomainErrors.Blank(number))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
         return new Reconciliation
         {
             Number = number,
@@ -62,29 +67,55 @@ internal sealed class Reconciliation : Entity, IAuditable
         };
     }
 
-    public void SetCountedBalance(decimal counted)
+    public Result SetCountedBalance(decimal counted)
     {
-        Expect(ReconciliationStatus.Draft);
+        Result expectResult6 = Expect(ReconciliationStatus.Draft);
+        if (expectResult6.IsFailure)
+        {
+            return expectResult6.Error;
+        }
+
         CountedBalance = counted;
+
+        return Result.Success();
     }
 
-    public void SetStatementBalance(decimal statement)
+    public Result SetStatementBalance(decimal statement)
     {
-        Expect(ReconciliationStatus.Draft);
+        Result expectResult5 = Expect(ReconciliationStatus.Draft);
+        if (expectResult5.IsFailure)
+        {
+            return expectResult5.Error;
+        }
+
         StatementBalance = statement;
+
+        return Result.Success();
     }
 
-    public void SetReason(string? reason)
+    public Result SetReason(string? reason)
     {
-        Expect(ReconciliationStatus.Draft);
+        Result expectResult4 = Expect(ReconciliationStatus.Draft);
+        if (expectResult4.IsFailure)
+        {
+            return expectResult4.Error;
+        }
+
         Reason = reason;
+
+        return Result.Success();
     }
 
     /// <summary>Draft → PendingApproval with the snapshot. <paramref name="difference"/> is computed by the caller per
     /// kind (cash: counted − system; bank: statement − (system − outstanding in + outstanding out)).</summary>
-    public void Submit(decimal systemBalance, decimal outstandingIn, decimal outstandingOut, decimal difference, Guid employeeId, DateTime nowUtc)
+    public Result Submit(decimal systemBalance, decimal outstandingIn, decimal outstandingOut, decimal difference, Guid employeeId, DateTime nowUtc)
     {
-        Expect(ReconciliationStatus.Draft);
+        Result expectResult3 = Expect(ReconciliationStatus.Draft);
+        if (expectResult3.IsFailure)
+        {
+            return expectResult3.Error;
+        }
+
         SystemBalance = systemBalance;
         OutstandingIn = outstandingIn;
         OutstandingOut = outstandingOut;
@@ -92,42 +123,62 @@ internal sealed class Reconciliation : Entity, IAuditable
         Status = ReconciliationStatus.PendingApproval;
         SubmittedBy = employeeId;
         SubmittedAtUtc = nowUtc;
+
+        return Result.Success();
     }
 
     /// <summary>O7: the snapshot moved since submit - back to Draft to be re-submitted.</summary>
-    public void ReturnToDraft()
+    public Result ReturnToDraft()
     {
-        Expect(ReconciliationStatus.PendingApproval);
+        Result expectResult2 = Expect(ReconciliationStatus.PendingApproval);
+        if (expectResult2.IsFailure)
+        {
+            return expectResult2.Error;
+        }
+
         Status = ReconciliationStatus.Draft;
+
+        return Result.Success();
     }
 
-    public void Approve(Guid? adjustmentTransactionId, Guid employeeId, DateTime nowUtc)
+    public Result Approve(Guid? adjustmentTransactionId, Guid employeeId, DateTime nowUtc)
     {
-        Expect(ReconciliationStatus.PendingApproval);
+        Result expectResult = Expect(ReconciliationStatus.PendingApproval);
+        if (expectResult.IsFailure)
+        {
+            return expectResult.Error;
+        }
+
         Status = ReconciliationStatus.Approved;
         AdjustmentTransactionId = adjustmentTransactionId;
         ApprovedBy = employeeId;
         ApprovedAtUtc = nowUtc;
+
+        return Result.Success();
     }
 
-    public void Cancel(string? reason, Guid employeeId, DateTime nowUtc)
+    public Result Cancel(string? reason, Guid employeeId, DateTime nowUtc)
     {
         if (Status is not (ReconciliationStatus.Draft or ReconciliationStatus.PendingApproval))
         {
-            throw new InvalidOperationException("Only an open reconciliation can be cancelled.");
+            return ReconciliationErrors.InvalidTransition;
         }
 
         Status = ReconciliationStatus.Cancelled;
         CancelReason = reason;
         CancelledBy = employeeId;
         CancelledAtUtc = nowUtc;
+
+        return Result.Success();
     }
 
-    private void Expect(ReconciliationStatus status)
+    private Result Expect(ReconciliationStatus status)
     {
         if (Status != status)
         {
-            throw new InvalidOperationException($"Expected status {status}, found {Status}.");
+            return ReconciliationErrors.InvalidTransition;
         }
+
+        return Result.Success();
     }
 }
