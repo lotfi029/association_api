@@ -153,7 +153,7 @@ internal sealed class GetFamiliesHandler(BeneficiariesDbContext db, ICurrentUser
 {
     public async Task<Result<IReadOnlyList<FamilySummary>>> HandleAsync(GetFamiliesQuery query, CancellationToken ct = default)
     {
-        bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
+        bool health = currentUser.HasHealth();
         if (query.HasDisabledMember is not null && !health)
         {
             return Result.Failure<IReadOnlyList<FamilySummary>>(FamilyErrors.HealthFilterForbidden);
@@ -289,7 +289,7 @@ internal sealed class GetFamilyHandler(BeneficiariesDbContext db, ICurrentUser c
     public async Task<Result<FamilySummary>> HandleAsync(GetFamilyQuery query, CancellationToken ct = default)
     {
         List<FamilyReadModel.Row> rows = await FamilyReadModel.Rows(db, db.Families.Where(b => b.Id == query.Id)).ToListAsync(ct);
-        bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
+        bool health = currentUser.HasHealth();
         return rows.Count == 0
             ? Result.Failure<FamilySummary>(FamilyErrors.NotFound)
             : Result.Success((await FamilyReadModel.ToSummariesAsync(db, rows, health, null, ct))[0]);

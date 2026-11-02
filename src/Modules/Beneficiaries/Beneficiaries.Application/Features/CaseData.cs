@@ -38,7 +38,7 @@ internal static class FamilyTotalsService
         IQueryable<IncomeLine> incomes = db.FamilyIncomes.Where(l => l.FamilyId == familyId && (l.BeneficiaryId == null || !gone.Contains(l.BeneficiaryId.Value)));
         IQueryable<ExpenseLine> expenseLines = db.FamilyExpenses.Where(l => l.FamilyId == familyId && (l.BeneficiaryId == null || !gone.Contains(l.BeneficiaryId.Value)));
         IQueryable<Need> counted = db.Needs.Where(n => n.FamilyId == familyId && (n.BeneficiaryId == null || !gone.Contains(n.BeneficiaryId.Value)));
-        IQueryable<Need> open = counted.Where(n => n.Status == NeedLineStatus.Open || n.Status == NeedLineStatus.Waiting || n.Status == NeedLineStatus.InProgress);
+        IQueryable<Need> open = counted.Where(n => NeedStatuses.Open.Contains(n.Status));
         var t = await db.Families.Where(f => f.Id == familyId).Select(f => new
         {
             Members = db.Beneficiaries.Count(b => b.FamilyId == familyId && b.Status == BeneficiaryStatus.Active),
@@ -81,7 +81,7 @@ internal static class CaseDataLifecycle
             // ERD rule 15: the person's OPEN needs (with their lines and documents) and their attachments move; a closed need
             // stays as history on the family it was recorded on.
             List<Need> moving = await db.Needs.Where(n => n.FamilyId == fromFamilyId && n.BeneficiaryId != null && people.Contains(n.BeneficiaryId.Value)
-                && (n.Status == NeedLineStatus.Open || n.Status == NeedLineStatus.Waiting || n.Status == NeedLineStatus.InProgress)).ToListAsync(ct);
+                && NeedStatuses.Open.Contains(n.Status)).ToListAsync(ct);
             Guid[] movingIds = [.. moving.Select(n => n.Id)];
             foreach (Need need in moving)
             {
@@ -403,7 +403,7 @@ internal sealed class GetFamilyMoneyHandler(BeneficiariesDbContext db, ICurrentU
             return Result.Failure<FamilyMoneyDto>(FamilyErrors.NotFound);
         }
 
-        bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
+        bool health = currentUser.HasHealth();
         List<MoneyLineDto> lines = await FamilyMoney.ReadAsync(db, query.FamilyId, query.Kind, health, ct);
         return new FamilyMoneyDto(lines, lines.Sum(l => l.Amount));
     }
@@ -485,7 +485,7 @@ internal sealed class ReplaceFamilyMoneyHandler(BeneficiariesDbContext db, ICurr
             return Result.Failure<FamilyTotals>(FamilyErrors.NotFound);
         }
 
-        bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
+        bool health = currentUser.HasHealth();
         IQueryable<Guid> sensitive = SensitiveNeeds.LineIds(db);
         List<FamilyMoneyLine> stored = incomes
             ? [.. await db.FamilyIncomes.Where(l => l.FamilyId == command.FamilyId).ToListAsync(ct)]

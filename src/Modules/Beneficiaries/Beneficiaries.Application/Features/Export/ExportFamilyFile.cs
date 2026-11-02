@@ -36,7 +36,7 @@ internal sealed class ExportFamilyFileHandler(
             return Result.Failure<ExportedFile>(ExportErrors.InvalidSections);
         }
 
-        bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
+        bool health = currentUser.HasHealth();
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
         DateOnly today = OrganizationCalendar.Today(timeProvider);
         FamilyDossier? dossier = null;

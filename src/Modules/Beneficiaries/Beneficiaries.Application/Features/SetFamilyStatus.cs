@@ -82,7 +82,7 @@ internal sealed class ChangeFamilyStatusHandler(BeneficiariesDbContext db, TimeP
             return Result.Failure(FamilyErrors.NotFound);
         }
 
-        if (status != FamilyStatus.Active && (string.IsNullOrWhiteSpace(command.Reason) || command.Reason.Trim().Length < 3))
+        if (status != FamilyStatus.Active && ReasonRules.TooShort(command.Reason))
         {
             return Result.Failure(FamilyErrors.StatusReasonRequired);
         }

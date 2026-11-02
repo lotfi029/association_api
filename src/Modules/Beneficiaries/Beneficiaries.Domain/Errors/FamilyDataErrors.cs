@@ -2,6 +2,9 @@ using SharedKernel;
 
 namespace Beneficiaries.Domain.Errors;
 
+/// <summary>The FAMILY's codes. FC-FIX-2 (Part C): they keep their pre-rename strings (<c>Beneficiary.*</c> = the family,
+/// from before release 1), as <see cref="BeneficiaryErrors"/> keeps <c>FamilyMember.*</c> for a person - an error code is a
+/// resx key and a client contract, so the A1 rename changed the type names, never the codes.</summary>
 internal static partial class FamilyErrors
 {
     public static readonly Error NotFound = Error.NotFound("Beneficiary.NotFound", "Beneficiary was not found.");
@@ -39,12 +42,5 @@ internal static partial class FamilyErrors
             Args = [usageAr],
             Extensions = new Dictionary<string, object?> { ["usages"] = usages },
         };
-
-    // Family.Inactive - genuinely unused throughout this codebase, confirmed by grep before
-    // the move (Distribution.FamilyInactive, a distribution-owned code, is what Inventory's
-    // own ConfirmDistribution actually raises). Moved unchanged - not this move's job to delete
-    // dead code that predates it.
-    public static readonly Error Inactive =
-        Error.Conflict("Beneficiary.Inactive", "This beneficiary is inactive; new distributions are not permitted.");
 }
 

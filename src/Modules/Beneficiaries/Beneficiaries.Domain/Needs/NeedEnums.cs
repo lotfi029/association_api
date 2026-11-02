@@ -41,3 +41,13 @@ internal static class NeedLabels
         _ => "أيٌّ منهما",
     };
 }
+
+/// <summary>FC-FIX-2 (Part C): the one definition of an OPEN need or line - Open, Waiting or InProgress (ERD rule 10).
+/// <see cref="Open"/> is for EF queries (<c>NeedStatuses.Open.Contains(n.Status)</c>, translated to <c>= ANY</c>);
+/// <see cref="IsOpen"/> for memory.</summary>
+internal static class NeedStatuses
+{
+    public static readonly NeedLineStatus[] Open = [NeedLineStatus.Open, NeedLineStatus.Waiting, NeedLineStatus.InProgress];
+
+    public static bool IsOpen(NeedLineStatus status) => status is NeedLineStatus.Open or NeedLineStatus.Waiting or NeedLineStatus.InProgress;
+}

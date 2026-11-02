@@ -11,9 +11,7 @@ namespace Beneficiaries.Application.Features;
 internal static class NeedFilters
 {
     /// <summary>The seeded «زواج» root (fixed id, F9).</summary>
-    public static readonly Guid MarriageRootId = Guid.Parse("0f1c0205-0000-7000-8000-000002000000");
-
-    private static readonly NeedLineStatus[] OpenStatuses = [NeedLineStatus.Open, NeedLineStatus.Waiting, NeedLineStatus.InProgress];
+    public static readonly Guid MarriageRootId = NeedRoots.Marriage;
 
     public static async Task<bool> IsSensitiveAsync(BeneficiariesDbContext db, GetFamiliesQuery query, CancellationToken ct)
     {
@@ -54,7 +52,7 @@ internal static class NeedFilters
 
         if (query.HasOpenMarriageNeed is bool marriage)
         {
-            families = families.Where(f => db.Needs.Any(n => n.FamilyId == f.Id && n.CategoryId == MarriageRootId && OpenStatuses.Contains(n.Status)) == marriage);
+            families = families.Where(f => db.Needs.Any(n => n.FamilyId == f.Id && n.CategoryId == MarriageRootId && NeedStatuses.Open.Contains(n.Status)) == marriage);
         }
 
         return families;

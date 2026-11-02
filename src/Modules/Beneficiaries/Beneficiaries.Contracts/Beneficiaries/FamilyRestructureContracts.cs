@@ -64,6 +64,13 @@ public sealed record GetFamilyEventsQuery(Guid FamilyId) : IQuery<IReadOnlyList<
 /// <c>pendingPayee</c>, <c>draftDistribution</c>, <c>draftReturn</c>, <c>draftMealLine</c>.</summary>
 public sealed record FamilyRestructureBlocker(string Code, string ModuleAr, string KindAr, int Count);
 
+/// <summary>FC-FIX-2 (Part C): the blocker codes the Beneficiaries module itself acts on (a probe in another module sets
+/// them; a restructure reads them) - one constant, never a bare string on either side.</summary>
+public static class FamilyRestructureBlockerCodes
+{
+    public const string OpenLoan = "openLoan";
+}
+
 /// <summary>
 /// FAM-A4 (FAM-A0 R4/§6): a module whose rows would be stranded by a merge registers one of these (scoped, many) - after
 /// a merge the source family is inactive, so <c>FamilyLinkGuard</c> refuses new links to it and its drafts could

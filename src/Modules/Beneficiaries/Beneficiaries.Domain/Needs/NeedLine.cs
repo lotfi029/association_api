@@ -35,7 +35,7 @@ internal sealed class NeedLine : Entity, IAuditable
     public string? StatusNote { get; private set; }
     public string? Notes { get; private set; }
 
-    public bool IsOpen => Status is NeedLineStatus.Open or NeedLineStatus.Waiting or NeedLineStatus.InProgress;
+    public bool IsOpen => NeedStatuses.IsOpen(Status);
 
     public static NeedLine Create(Guid needId, Guid categoryId, DateOnly today) =>
         new() { NeedId = needId, CategoryId = categoryId, StatusDate = today };

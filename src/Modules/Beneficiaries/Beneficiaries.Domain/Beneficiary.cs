@@ -18,6 +18,7 @@ namespace Beneficiaries.Domain;
 /// </summary>
 internal sealed class Beneficiary : Entity, IAuditable
 {
+    public const string NumberSequence = "ben_fam_number_seq";
     public const string NumberPrefix = "BEN_FAM";
     public const int NumberWidth = 6;
 

@@ -121,9 +121,6 @@
   <data name="Beneficiary.CaseTypeNotFound" xml:space="preserve">
     <value>لم يتم العثور على نوع الحالة.</value>
   </data>
-  <data name="Beneficiary.Inactive" xml:space="preserve">
-    <value>هذا المستفيد غير نشط؛ لا يُسمح بصرف جديد له.</value>
-  </data>
   <data name="SocialStatus.NotFound" xml:space="preserve">
     <value>لم يتم العثور على الحالة الاجتماعية.</value>
   </data>

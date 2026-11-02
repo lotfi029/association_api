@@ -12,7 +12,7 @@ internal sealed class FinanceFamilyRestructureBlockerProbe(FinanceDbContext db) 
 #pragma warning disable AMS0002 // FAM-A4: a family merge's blocker count - org-wide by design, counts only (no row leaves).
     public async Task<IReadOnlyList<FamilyRestructureBlocker>> CountAsync(Guid familyId, CancellationToken ct = default) =>
     [
-        new("openLoan", "المالية", "قروض مفتوحة", await db.Loans.CountAsync(
+        new(FamilyRestructureBlockerCodes.OpenLoan, "المالية", "قروض مفتوحة", await db.Loans.CountAsync(
             l => l.Status <= LoanStatus.Active && db.Borrowers.Any(b => b.Id == l.BorrowerId && b.FamilyId == familyId), ct)),
         new("pendingPayee", "المالية", "مصروفات للمستفيد لم تُعتمد", await db.FinancialTransactions.CountAsync(
             t => t.PayeeFamilyId == familyId && (t.Status == TransactionStatus.Draft || t.Status == TransactionStatus.PendingApproval), ct)),

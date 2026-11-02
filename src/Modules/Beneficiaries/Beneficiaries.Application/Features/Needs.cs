@@ -76,7 +76,7 @@ internal sealed class GetNeedTreeHandler(BeneficiariesDbContext db, ICurrentUser
 {
     public async Task<Result<IReadOnlyList<NeedCategoryNode>>> HandleAsync(GetNeedTreeQuery query, CancellationToken ct = default)
     {
-        bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
+        bool health = currentUser.HasHealth();
         NeedTreeIndex tree = await NeedTreeIndex.LoadAsync(db, ct);
         List<NeedCategory> visible = [.. tree.All.Where(c => (query.IncludeInactive || c.IsActive) && (health || !tree.Root(c).IsSensitive))];
         ILookup<Guid?, NeedCategory> children = visible.ToLookup(c => c.ParentId);
@@ -165,7 +165,7 @@ internal sealed class CreateNeedCategoryHandler(BeneficiariesDbContext db, ICurr
 {
     public async Task<Result<Guid>> HandleAsync(CreateNeedCategoryCommand command, CancellationToken ct = default)
     {
-        bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
+        bool health = currentUser.HasHealth();
         NeedTreeIndex tree = await NeedTreeIndex.LoadAsync(db, ct);
         NeedCategoryRequest r = command.Category;
         NeedCategory? parent = null;
@@ -212,7 +212,7 @@ internal sealed class UpdateNeedCategoryHandler(BeneficiariesDbContext db, ICurr
 
     public async Task<Result> HandleAsync(UpdateNeedCategoryCommand command, CancellationToken ct = default)
     {
-        bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
+        bool health = currentUser.HasHealth();
         NeedTreeIndex tree = await NeedTreeIndex.LoadAsync(db, ct);
         NeedCategory? category = await db.NeedCategories.FirstOrDefaultAsync(c => c.Id == command.Id, ct);
         if (category is null || !health && tree.Root(tree.ById[category.Id]).IsSensitive)
@@ -264,7 +264,7 @@ internal sealed class SetNeedCategoryActiveHandler(BeneficiariesDbContext db, IC
 {
     public async Task<Result> HandleAsync(SetNeedCategoryActiveCommand command, CancellationToken ct = default)
     {
-        bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
+        bool health = currentUser.HasHealth();
         NeedTreeIndex tree = await NeedTreeIndex.LoadAsync(db, ct);
         NeedCategory? category = await db.NeedCategories.FirstOrDefaultAsync(c => c.Id == command.Id, ct);
         if (category is null || !health && tree.Root(tree.ById[category.Id]).IsSensitive)
@@ -350,7 +350,7 @@ internal sealed class GetFamilyNeedsHandler(BeneficiariesDbContext db, ICurrentU
             needs = needs.Where(n => n.Status == status);
         }
 
-        bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
+        bool health = currentUser.HasHealth();
         return await NeedRead.ReadAsync(db, needs, health, ct);
     }
 }
@@ -359,7 +359,7 @@ internal sealed class GetNeedHandler(BeneficiariesDbContext db, ICurrentUser cur
 {
     public async Task<Result<NeedDto>> HandleAsync(GetNeedQuery query, CancellationToken ct = default)
     {
-        bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
+        bool health = currentUser.HasHealth();
         List<NeedDto> list = await NeedRead.ReadAsync(db, db.Needs.Where(n => n.Id == query.NeedId), health, ct);
         return list.Count == 0 ? Result.Failure<NeedDto>(CaseDataErrors.NeedNotFound) : list[0];
     }
@@ -482,7 +482,7 @@ internal sealed class AddNeedLineHandler(BeneficiariesDbContext db, ICurrentUser
     public async Task<Result<AddNeedLineResult>> HandleAsync(AddNeedLineCommand command, CancellationToken ct = default)
     {
         NeedLineInput input = command.Line;
-        bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
+        bool health = currentUser.HasHealth();
         await AdvisoryLock.AcquireXactAsync(db, [FamilyLinkLock.KeyFor(command.FamilyId)], ct);
         var family = await db.Families.Where(f => f.Id == command.FamilyId).Select(f => new { f.MergedIntoId }).FirstOrDefaultAsync(ct);
         if (family is null)
@@ -541,7 +541,7 @@ internal sealed class AddNeedLineHandler(BeneficiariesDbContext db, ICurrentUser
 
         Need? need = await db.Needs.FirstOrDefaultAsync(
             n => n.FamilyId == command.FamilyId && n.BeneficiaryId == input.BeneficiaryId && n.CategoryId == root.Id
-                && (n.Status == NeedLineStatus.Open || n.Status == NeedLineStatus.Waiting || n.Status == NeedLineStatus.InProgress), ct);
+                && NeedStatuses.Open.Contains(n.Status), ct);
         bool created = need is null;
         if (need is null)
         {
@@ -632,7 +632,7 @@ internal sealed class UpdateNeedLineHandler(BeneficiariesDbContext db, ICurrentU
 {
     public async Task<Result> HandleAsync(UpdateNeedLineCommand command, CancellationToken ct = default)
     {
-        bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
+        bool health = currentUser.HasHealth();
         Result<(NeedLine Line, Need Need)> loaded = await NeedWrites.LoadLineAsync(db, command.LineId, health, ct);
         if (loaded.IsFailure)
         {
@@ -709,12 +709,12 @@ internal sealed class ChangeNeedLineStatusHandler(BeneficiariesDbContext db, ICu
         }
 
         string? note = r.Note?.Trim();
-        if (status is NeedLineStatus.Waiting or NeedLineStatus.Cancelled && (note is null || note.Length < 3))
+        if (status is NeedLineStatus.Waiting or NeedLineStatus.Cancelled && ReasonRules.TooShort(note))
         {
             return Result.Failure(CaseDataErrors.NeedNoteRequired);
         }
 
-        bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
+        bool health = currentUser.HasHealth();
         Result<(NeedLine Line, Need Need)> loaded = await NeedWrites.LoadLineAsync(db, command.LineId, health, ct);
         if (loaded.IsFailure)
         {
@@ -744,11 +744,11 @@ internal sealed class ChangeNeedLineStatusHandler(BeneficiariesDbContext db, ICu
         // under the same root (one open need per family, person and root - UX_Needs_OneOpenPerRoot), the line moves into
         // it; otherwise its own need reopens through the derived status. Under the family key, like every need write.
         Need? previous = null;
-        if (line.Status is NeedLineStatus.Fulfilled or NeedLineStatus.Cancelled && status is NeedLineStatus.Open or NeedLineStatus.Waiting or NeedLineStatus.InProgress)
+        if (line.Status is NeedLineStatus.Fulfilled or NeedLineStatus.Cancelled && NeedStatuses.IsOpen(status))
         {
             Need? open = await db.Needs.FirstOrDefaultAsync(
                 n => n.Id != need.Id && n.FamilyId == need.FamilyId && n.BeneficiaryId == need.BeneficiaryId && n.CategoryId == need.CategoryId
-                    && (n.Status == NeedLineStatus.Open || n.Status == NeedLineStatus.Waiting || n.Status == NeedLineStatus.InProgress), ct);
+                    && NeedStatuses.Open.Contains(n.Status), ct);
             if (open is not null)
             {
                 previous = need;
@@ -842,7 +842,7 @@ internal sealed class DeleteNeedLineHandler(BeneficiariesDbContext db, ICurrentU
 {
     public async Task<Result> HandleAsync(DeleteNeedLineCommand command, CancellationToken ct = default)
     {
-        bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
+        bool health = currentUser.HasHealth();
         Result<(NeedLine Line, Need Need)> loaded = await NeedWrites.LoadLineAsync(db, command.LineId, health, ct);
         if (loaded.IsFailure)
         {
@@ -893,7 +893,7 @@ internal sealed class UpdateNeedHandler(BeneficiariesDbContext db, ICurrentUser 
             return Result.Failure(CaseDataErrors.NeedNotesTooLong);
         }
 
-        Result<Need> need = await NeedWrites.LoadNeedAsync(db, command.NeedId, currentUser.HasPermission(BeneficiariesPermissions.Members.Health), ct);
+        Result<Need> need = await NeedWrites.LoadNeedAsync(db, command.NeedId, currentUser.HasHealth(), ct);
         if (need.IsFailure)
         {
             return need;
@@ -926,7 +926,7 @@ internal sealed class UploadNeedDocumentHandler(
             return Result.Failure<Guid>(FamilyErrors.AttachmentContentMismatch);
         }
 
-        bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
+        bool health = currentUser.HasHealth();
         Result<Need> loaded = await NeedWrites.LoadNeedAsync(db, command.NeedId, health, ct);
         if (loaded.IsFailure)
         {
@@ -990,7 +990,7 @@ internal sealed class DeleteNeedDocumentHandler(BeneficiariesDbContext db, ICurr
 {
     public async Task<Result<string>> HandleAsync(DeleteNeedDocumentCommand command, CancellationToken ct = default)
     {
-        Result<Need> loaded = await NeedWrites.LoadNeedAsync(db, command.NeedId, currentUser.HasPermission(BeneficiariesPermissions.Members.Health), ct);
+        Result<Need> loaded = await NeedWrites.LoadNeedAsync(db, command.NeedId, currentUser.HasHealth(), ct);
         if (loaded.IsFailure)
         {
             return Result.Failure<string>(loaded.Error);
@@ -1019,7 +1019,7 @@ internal sealed class GetWaitingListHandler(BeneficiariesDbContext db, ICurrentU
 {
     public async Task<Result<IReadOnlyList<WaitingItem>>> HandleAsync(GetWaitingListQuery query, CancellationToken ct = default)
     {
-        bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
+        bool health = currentUser.HasHealth();
         DateOnly today = OrganizationCalendar.Today(timeProvider);
         (List<WaitingItem> items, int total) = await WaitingList.ReadAsync(db, query, health, today, ct);
         return new PagedList<WaitingItem>(items, total);
@@ -1151,7 +1151,7 @@ internal sealed class GetWaitingCountsHandler(BeneficiariesDbContext db, ICurren
 {
     public async Task<Result<WaitingCounts>> HandleAsync(GetWaitingCountsQuery query, CancellationToken ct = default)
     {
-        bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
+        bool health = currentUser.HasHealth();
         int families = await db.Families.CountAsync(f => f.Status == FamilyStatus.Waiting, ct);
         int people = await db.Beneficiaries.CountAsync(b => b.IsWaiting, ct);
         IQueryable<Guid> sensitive = SensitiveNeeds.NeedIds(db);

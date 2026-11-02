@@ -17488,3 +17488,26 @@ request script on each (`/home/user/backups/bench/*.mjs`, outside the repo), med
   each one aggregate now; left as two calls.
 - **Gates:** build `-warnaserror` 0; `format-check.sh` exit 0; regression on this build fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2,
   fam, bs = **138/138**; web fcw2 55/0.
+
+## FC-FIX-2e — code quality (cloud, claude/zen-tesla-fhzde4)
+
+One helper or constant per repeated rule, dead code out, then (its own commit) `Needs.cs` split.
+
+| Was | Now |
+|---|---|
+| the open-need test written out 7 times (`Open or Waiting or InProgress`, plus a private array in `NeedFilters`) | `Domain/Needs/NeedEnums.cs` `NeedStatuses.Open` (EF, `= ANY`) / `NeedStatuses.IsOpen` (memory); `Need.IsOpen` and `NeedLine.IsOpen` use it |
+| `currentUser.HasPermission(BeneficiariesPermissions.Members.Health)` 27 times | `HealthAccess.HasHealth()` |
+| the medical and marriage root ids as literals in two files | `NeedRoots.Medical` / `NeedRoots.Marriage` |
+| the family number `"ben_number_seq", "BEN", 4` in two handlers; the person sequence name as a literal | `Family.NumberSequence/NumberPrefix/NumberWidth`, `Beneficiary.NumberSequence` |
+| `"openLoan"` as a bare string in Finance's probe and in two Beneficiaries checks | `Beneficiaries.Contracts.FamilyRestructureBlockerCodes.OpenLoan` |
+| the 3-character reason minimum as a bare `3` in three handlers | `ReasonRules.TooShort` (= `FamilyEvent.ReasonTextMin`) |
+| `Beneficiary.SocialStatusNotFound` declared twice (`FamilyErrors` and `BeneficiaryErrors`) | `BeneficiaryErrors` reuses the `FamilyErrors` instance (one code, one text) |
+| `FamilyErrors.Inactive` (`Beneficiary.Inactive`) - unused since before the split, said so in its own comment | removed, with its two resx entries |
+
+The pre-rename error-code strings are kept and now say why (`FamilyErrors` = `Beneficiary.*`, `BeneficiaryErrors` =
+`FamilyMember.*`: a code is a resx key and a client contract). Dead-code scan: every method name in the three Beneficiaries
+projects referenced at least twice (only migration `Up`/`Down` are single); every declared error used once `Inactive` went.
+
+- **Byte-identical reads**: `fc2-capture` - 95/95 identical between `2ccb64d` (Part B) and this build, same data.
+- **Gates:** build `-warnaserror` 0; `format-check.sh` exit 0; `check-resx` 0 missing in every module (Beneficiaries 115
+  codes after `Beneficiary.Inactive` went); regression fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, fam, bs = **138/138**.

@@ -372,7 +372,7 @@ internal sealed class MoveBeneficiariesHandler(
                 return Result.Failure<MoveResult>(FamilyErrors.RelationsIncomplete);
             }
 
-            if ((await RestructureRules.BlockersAsync(probes, source.Id, ct)).Any(b => b.Code == "openLoan"))
+            if ((await RestructureRules.BlockersAsync(probes, source.Id, ct)).Any(b => b.Code == FamilyRestructureBlockerCodes.OpenLoan))
             {
                 return Result.Failure<MoveResult>(FamilyErrors.MemberHasOpenLoan);
             }
@@ -397,7 +397,7 @@ internal sealed class MoveBeneficiariesHandler(
                 return Result.Failure<MoveResult>(check.Error);
             }
 
-            string number = await DocumentNumbering.NextAsync(db, "ben_number_seq", "BEN", 4, ct);
+            string number = await DocumentNumbering.NextAsync(db, Family.NumberSequence, Family.NumberPrefix, Family.NumberWidth, ct);
             Result<Family> created = Family.Create(
                 number, nf.NameAr, nf.Phone, nf.PriorityId, nf.DeclaredHouseholdSize, nf.Address, nf.Notes, today,
                 nf.IncomeStatusId, nf.MonthlyIncome, nf.IncomeSources).AddTo(db.Families);
@@ -573,7 +573,7 @@ internal sealed class MergeFamilyHandler(
         if (blockers.Count > 0)
         {
             object[] rows = [.. blockers.Select(b => (object)new { code = b.Code, moduleAr = b.ModuleAr, kindAr = b.KindAr, count = b.Count })];
-            return blockers.Any(b => b.Code == "openLoan")
+            return blockers.Any(b => b.Code == FamilyRestructureBlockerCodes.OpenLoan)
                 ? Result.Failure(FamilyErrors.MergeOpenLoan with { Extensions = new Dictionary<string, object?> { ["blockers"] = rows } })
                 : Result.Failure(FamilyErrors.MergePendingDocuments(string.Join("، ", blockers.Select(b => $"{b.KindAr}: {b.Count}")), rows));
         }

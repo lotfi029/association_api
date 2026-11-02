@@ -205,7 +205,7 @@ internal static class BeneficiaryWriter
     public static async Task<Result<Beneficiary>> AddAsync(
         BeneficiariesDbContext db, Guid familyId, BeneficiaryInput input, ResolvedIdentity identity, bool isHead, bool health, DateOnly today, CancellationToken ct)
     {
-        string number = await DocumentNumbering.NextAsync(db, "ben_fam_number_seq", Beneficiary.NumberPrefix, Beneficiary.NumberWidth, ct);
+        string number = await DocumentNumbering.NextAsync(db, Beneficiary.NumberSequence, Beneficiary.NumberPrefix, Beneficiary.NumberWidth, ct);
         BeneficiaryInputs.TryRelation(input.Relation, out FamilyRelation relation);
         Result<Beneficiary> memberResult = Beneficiary.Create(
             familyId, number, input.FullNameAr, input.Nickname, relation, input.RelationOther, isHead, identity, input.SocialStatusId,
@@ -328,7 +328,7 @@ internal sealed class GetBeneficiariesHandler(BeneficiariesDbContext db, ICurren
             return Result.Failure<IReadOnlyList<BeneficiaryDto>>(FamilyErrors.NotFound);
         }
 
-        bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
+        bool health = currentUser.HasHealth();
         return Result.Success(await BeneficiaryRead.ForFamilyAsync(db, query.FamilyId, health, OrganizationCalendar.Today(timeProvider), ct));
     }
 }
@@ -367,7 +367,7 @@ internal sealed class AddBeneficiaryHandler(BeneficiariesDbContext db, ICurrentU
             return Result.Failure<Guid>(BeneficiaryErrors.RelationHeadNotAllowed);
         }
 
-        bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
+        bool health = currentUser.HasHealth();
         Result<ResolvedIdentity> identity = BeneficiaryWriter.ResolveIdentity(command.Member, OrganizationCalendar.Today(timeProvider));
         if (identity.IsFailure)
         {
@@ -427,7 +427,7 @@ internal sealed class UpdateBeneficiaryHandler(BeneficiariesDbContext db, ICurre
             return Result.Failure(BeneficiaryErrors.RelationHeadNotAllowed);
         }
 
-        bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
+        bool health = currentUser.HasHealth();
         DateOnly today = OrganizationCalendar.Today(timeProvider);
         Result<ResolvedIdentity> identity = BeneficiaryWriter.ResolveIdentity(command.Member, today);
         if (identity.IsFailure)
@@ -474,7 +474,7 @@ internal sealed class GetBeneficiaryHandler(BeneficiariesDbContext db, ICurrentU
     public async Task<Result<BeneficiaryDto>> HandleAsync(GetBeneficiaryQuery query, CancellationToken ct = default)
     {
         BeneficiaryDto? dto = await BeneficiaryRead.OneAsync(
-            db, query.FamilyId, query.BeneficiaryId, currentUser.HasPermission(BeneficiariesPermissions.Members.Health),
+            db, query.FamilyId, query.BeneficiaryId, currentUser.HasHealth(),
             OrganizationCalendar.Today(timeProvider), ct);
         return dto is null ? Result.Failure<BeneficiaryDto>(BeneficiaryErrors.NotFound) : Result.Success(dto);
     }
@@ -510,7 +510,7 @@ internal sealed class SetBeneficiaryWaitingHandler(BeneficiariesDbContext db, Ti
                 return Result.Failure(BeneficiaryErrors.NotActiveForWaiting);
             }
 
-            if (string.IsNullOrWhiteSpace(command.Reason) || command.Reason.Trim().Length < 3)
+            if (ReasonRules.TooShort(command.Reason))
             {
                 return Result.Failure(BeneficiaryErrors.WaitingReasonRequired);
             }

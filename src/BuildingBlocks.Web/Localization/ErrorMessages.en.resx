@@ -109,9 +109,6 @@
   <data name="Beneficiary.CaseTypeNotFound" xml:space="preserve">
     <value>Case type was not found.</value>
   </data>
-  <data name="Beneficiary.Inactive" xml:space="preserve">
-    <value>This beneficiary is inactive; new distributions are not permitted.</value>
-  </data>
   <data name="SocialStatus.NotFound" xml:space="preserve">
     <value>Social status was not found.</value>
   </data>

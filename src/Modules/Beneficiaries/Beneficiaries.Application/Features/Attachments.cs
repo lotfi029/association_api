@@ -227,7 +227,7 @@ internal sealed class RemoveAttachmentHandler(BeneficiariesDbContext db, ICurren
 internal static class SensitiveAttachments
 {
     public static IQueryable<Attachment> Visible(BeneficiariesDbContext db, IQueryable<Attachment> attachments, ICurrentUser currentUser) =>
-        Visible(db, attachments, currentUser.HasPermission(BeneficiariesPermissions.Members.Health));
+        Visible(db, attachments, currentUser.HasHealth());
 
     public static IQueryable<Attachment> Visible(BeneficiariesDbContext db, IQueryable<Attachment> attachments, bool health)
     {

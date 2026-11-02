@@ -92,7 +92,7 @@ internal sealed class CreateFamilyHandler(BeneficiariesDbContext db, ICurrentUse
             await AdvisoryLock.AcquireXactAsync(db, ids.Select(NationalIdLock.KeyFor), ct);
         }
 
-        bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
+        bool health = currentUser.HasHealth();
         for (int i = 0; i < people.Length && check.IsSuccess; i++)
         {
             check = await BeneficiaryWriter.CheckIdNumberAsync(db, identities[i], null, ct);
@@ -107,7 +107,7 @@ internal sealed class CreateFamilyHandler(BeneficiariesDbContext db, ICurrentUse
             return Result.Failure<Guid>(check.Error);
         }
 
-        string number = await DocumentNumbering.NextAsync(db, "ben_number_seq", "BEN", 4, ct);
+        string number = await DocumentNumbering.NextAsync(db, Family.NumberSequence, Family.NumberPrefix, Family.NumberWidth, ct);
         Result<Family> familyResult = Family.Create(
             number, command.NameAr, command.Phone, command.PriorityId, command.DeclaredHouseholdSize,
             command.Address, command.Notes, today, command.IncomeStatusId, command.MonthlyIncome, command.IncomeSources);

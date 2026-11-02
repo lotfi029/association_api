@@ -90,7 +90,8 @@ internal static class BeneficiaryErrors
     public static readonly Error WaitingReasonRequired = Error.BadRequest(
         "Beneficiary.WaitingReasonRequired", "A reason is required to put the person on the waiting list.");
 
-    public static readonly Error SocialStatusNotFound = Error.BadRequest("Beneficiary.SocialStatusNotFound", "Social status was not found.");
+    /// <summary>FC-FIX-2 (Part C): the same error as <see cref="FamilyErrors.SocialStatusNotFound"/> (one code, one text).</summary>
+    public static readonly Error SocialStatusNotFound = FamilyErrors.SocialStatusNotFound;
 
     /// <summary>A lookup newly given to a member must be active (one it already has may stay) - the BS-A2 rule.</summary>
     public static readonly Error LookupInactive = Error.Conflict("FamilyMember.LookupInactive", "This education, work or health status is inactive.");

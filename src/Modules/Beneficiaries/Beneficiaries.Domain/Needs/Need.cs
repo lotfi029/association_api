@@ -69,7 +69,7 @@ internal sealed class Need : Entity, IAuditable
             : NeedLineStatus.Fulfilled;
     }
 
-    public bool IsOpen => Status is NeedLineStatus.Open or NeedLineStatus.Waiting or NeedLineStatus.InProgress;
+    public bool IsOpen => NeedStatuses.IsOpen(Status);
 
     /// <summary>A3 (lifecycle): a person moved to another family takes their needs with them.</summary>
     public void MoveToFamily(Guid familyId)

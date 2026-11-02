@@ -177,7 +177,7 @@ internal sealed class GetFamilyHistoryHandler(BeneficiariesDbContext db, IEmploy
             return Result.Failure<IReadOnlyList<FamilyHistoryItem>>(BeneficiaryErrors.NotFound);
         }
 
-        bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
+        bool health = currentUser.HasHealth();
         return Result.Success(await FamilyHistory.ReadAsync(db, employees, query.FamilyId, query.BeneficiaryId, health, ct));
     }
 }

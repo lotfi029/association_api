@@ -19,8 +19,8 @@ internal sealed record CaseStudyFormData(
 
 internal static class CaseStudyFormReader
 {
-    private static readonly Guid MedicalRoot = Guid.Parse("0f1c0205-0000-7000-8000-000001000000");
-    private static readonly Guid MarriageRoot = Guid.Parse("0f1c0205-0000-7000-8000-000002000000");
+    private static readonly Guid MedicalRoot = NeedRoots.Medical;
+    private static readonly Guid MarriageRoot = NeedRoots.Marriage;
     private static readonly string[] HouseholdRoots = ["أجهزة", "نجارة", "أثاث", "صيانة"];
 
     /// <param name="dossier">Null = the blank form (structure and lookup lists only).</param>

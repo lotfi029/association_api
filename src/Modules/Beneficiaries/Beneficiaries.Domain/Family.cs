@@ -21,6 +21,11 @@ internal sealed class Family : Entity, IAuditable
     public const int IncomeSourcesMax = 300;
     public const int StatusReasonMax = 300;
 
+    /// <summary>FC-FIX-2 (Part C): the family number - <c>BEN_0001</c> from <c>ben.ben_number_seq</c> (one place).</summary>
+    public const string NumberSequence = "ben_number_seq";
+    public const string NumberPrefix = "BEN";
+    public const int NumberWidth = 4;
+
     private Family()
     {
     }
