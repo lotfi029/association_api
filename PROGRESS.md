@@ -17613,3 +17613,8 @@ comment), Suppliers 4. One commit per module, smallest first.
   Hr and Suppliers identical (status, `X-Total-Count`, body).
 - Full `run.mjs` on the final build: **537/538**. The one failure is fin11 8, the known date-dependent proof (RUN-STATE). The
   API log has no `GlobalExceptionHandler` failure (no 500) for the whole run.
+- **fin11 8 no longer depends on the date.** The proof's dated loan falls due k days back (k = 2..5, chosen so the day is
+  ≤ 28); a loan is late once `due + grace ≤ today`, so the fixed «grace 5 → Regular» failed whenever k reached 5 - the 2nd
+  after every 31-day month (14 days in 2026–2027, today included). The «Regular» check now uses grace `max(5, k + 1)`; the
+  grace-0 «Late» literals and the §3.2 mirror comparison are unchanged. A node check over every date of 2026–2027: k ≤ 5,
+  the new grace always above k. Live on 2026-11-02 (k = 5, grace 6): fin11 12/12. The full suite has no known failure left.
