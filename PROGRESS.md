@@ -17549,7 +17549,7 @@ comment), Suppliers 4. One commit per module, smallest first.
 - System callers keep throwing on a refusal: every seeder, `RefreshTokenIssuer`, `EffectivePermissionService`
   (`ValueOrThrow`). Handlers return the error.
 - No answer changed: the validators already refuse every blank, and the role state checks were already mapped to 409.
-- Gates: build `-warnaserror` 0, `format-check.sh` exit 0 (Hr added to the throw gate), `check-resx` 0 missing. Proofs rv1
+- Gates: build `-warnaserror` 0, `format-check.sh` exit 0 (Hr added to the throw gate), `check-resx` 0 missing. Proofs rv1,
   rv6, rv2: 28/28 (7 + 15 + 6).
 
 ### DR-3 — Inventory
