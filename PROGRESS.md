@@ -17460,3 +17460,31 @@ argument guards). Overrides CLAUDE.md H1 for this module only (CLAUDE.md `### FC
   `DOMAIN_THROWS_BREAK=1` → exit 1 naming the planted file; against the HEAD domain → FAIL (it lists the old throws); now → ok.
 - **Gates**: build `-warnaserror` 0 errors; `format-check.sh` exit 0 (nameen + domain-throws ok); `check-resx` 0 missing.
 - **Regression** on the Part A build: fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, fam, bs = **138/138**.
+
+## FC-FIX-2d — performance (cloud, claude/zen-tesla-fhzde4)
+
+Measured on the dev database (1,314 families), API built from `b39f9ea` (before) vs this commit (after), the same read-only
+request script on each (`/home/user/backups/bench/*.mjs`, outside the repo), median of 25 (reads) / 10 (write).
+
+| Read / write | Change | Before | After |
+|---|---|---|---|
+| `GET /api/families` (whole list, 1,314) | the active head is ONE left join (`UX_Beneficiaries_OneHead`), not five correlated subqueries; members count = the stored `Families.MembersCount` (0 of 1,314 differ from a live count); researcher opinion a left join | 171 ms | 47 ms |
+| `GET /api/families?pageSize=200&sort=membersCount` | same; the sort reads the stored count | 35 ms | 30 ms |
+| `GET /api/waiting-list?kind=line` | search, order and page in SQL (count + page query), names joined; was the whole list read and cut in memory | 16 ms | 10 ms |
+| `GET …/lookups/case/villages?parentId=` | parent / active filters in SQL; the create/update name checks read one parent's rows | 7 ms | 6 ms |
+| `PUT /api/families/{id}/incomes` (totals recompute) | `FamilyTotalsService.RecomputeAsync`: every figure in ONE aggregate query (was six) | 18 cmd | 13 cmd |
+| export | every read before the `EXP` number is taken (a failing read never consumes a number) | — | — |
+
+- **Byte-identical reads** (`scripts/kproof/fc2-capture.mjs`, new, read-only; outputs kept in `../backups/`): 95 responses
+  (every list sort and the main filters, 8 richest families' detail / people / history / events / needs / money / housing /
+  research, the waiting lists, the lookups) - 94 identical; the one difference, `waiting-list?kind=line`, is the two new
+  appended keys (`priority`, `linePriority`) plus 7 rows that tie on need, date and priority now ordered by line id (they
+  were in arbitrary order before; the same 38 rows). An empty open-needs sum is normalised to `0` (EF's `COALESCE(SUM, 0.0)`
+  would otherwise have changed `0` to `0.0` in the totals JSON) - checked identical after the fix.
+- **`WaitingItem` gains** `priority` (the family's `PriorityRef`, omitted when none) and `linePriority` (lines only) -
+  appended, `WhenWritingNull`; the web shows a «الأولوية» column.
+- **Checked, not changed** (RUN-STATE D-22, D-23): `pg_trgm` (the planner keeps the 3 ms seq scan), a new audit-log index /
+  UNION ALL history (the existing index already serves every branch, 0.9 ms). `FollowPeopleAsync`'s two recomputes are
+  each one aggregate now; left as two calls.
+- **Gates:** build `-warnaserror` 0; `format-check.sh` exit 0; regression on this build fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2,
+  fam, bs = **138/138**; web fcw2 55/0.

@@ -109,6 +109,13 @@ follows `docs/FAMILY-RELEASE-RUNBOOK.md`.
 - **D-21 (FC-FIX-2):** list and family-page layout follow the web's hub IA rule, not the prototype pixel for pixel: no
   avatar / address / per-person columns or five KPI cards in the list; «تغيير حالة الأسرة» and «تصدير» stay on the
   «البيانات العامة» tab; tab names and order unchanged. Recorded, not built.
+- **D-22 (FC-FIX-2d):** no `pg_trgm` index for the family search yet. Tested in a rolled-back transaction with GIN trigram
+  indexes on `Families.NameAr` / `Beneficiaries.FullNameAr`: the planner keeps the sequential scan (3 ms on 1,314 families) -
+  the search's OR + EXISTS shape doesn't use them. The extension is available (dev PG16, prod `postgres:17`); add it with a
+  search rewritten to a UNION of per-column matches when the volume needs it.
+- **D-23 (FC-FIX-2d):** no new `shared.audit_logs` index and no UNION ALL history query. `EXPLAIN ANALYZE` of the history
+  query shows a BitmapOr of four index scans on the existing `ix_audit_logs_entity (entity_name, entity_id)` - the `LIKE`
+  case-type prefix included (rewritten to a range) - 0.9 ms. `take` stays the fixed 500.
 
 ## PRE-EXISTING (red on master too)
 

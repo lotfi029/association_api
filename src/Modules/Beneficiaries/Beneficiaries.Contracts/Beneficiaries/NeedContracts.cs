@@ -96,14 +96,18 @@ public sealed record UploadNeedDocumentCommand(
 /// endpoint deletes after commit.</summary>
 public sealed record DeleteNeedDocumentCommand(Guid NeedId, Guid DocumentId) : ICommand<string>;
 
-/// <summary>One row of the waiting list (plan §4): a waiting family, person or need line.</summary>
+/// <summary>One row of the waiting list (plan §4): a waiting family, person or need line. FC-FIX-2: <see cref="Priority"/> is
+/// the family's priority (omitted when it has none); <see cref="LinePriority"/> (<c>Urgent</c>/<c>Normal</c>) is the need
+/// line's own, lines only - the order of a line list.</summary>
 public sealed record WaitingItem(
     string Kind, Guid FamilyId, string FamilyNumber, string FamilyNameAr, Guid? BeneficiaryId, string? BeneficiaryNameAr,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? NeedId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? NeedLineId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NeedNumber,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CategoryAr,
-    DateOnly? Since, string? Reason, int DaysWaiting);
+    DateOnly? Since, string? Reason, int DaysWaiting,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PriorityRef? Priority = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LinePriority = null);
 
 /// <summary><c>GET /api/waiting-list?kind=family|beneficiary|line</c>, longest waiting first.</summary>
 public sealed record GetWaitingListQuery(string Kind, string? SearchText, int? Page, int? PageSize) : IQuery<IReadOnlyList<WaitingItem>>;

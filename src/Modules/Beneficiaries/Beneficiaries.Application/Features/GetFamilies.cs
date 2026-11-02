@@ -15,10 +15,12 @@ using SharedKernel;
 
 namespace Beneficiaries.Application.Features;
 
-/// <summary>BS-A2: the one read shape of a family (list and detail). FAM-A2 (plan §6): the head, the active members' count
-/// and the orphan/disability flags are correlated subqueries IN the page query (on <c>IX_Beneficiaries_FamilyId</c>), never
-/// one query per row; the case types and (for a search) the matched members follow in ONE query each - a fixed number of
-/// commands whatever the page size.</summary>
+/// <summary>BS-A2: the one read shape of a family (list and detail). FAM-A2 (plan §6): the orphan/disability/waiting/identity
+/// flags are correlated subqueries IN the page query (on <c>IX_Beneficiaries_FamilyId</c>), never one query per row; the case
+/// types and (for a search) the matched members follow in ONE query each - a fixed number of commands whatever the page
+/// size. FC-FIX-2 (Part B): the active head is ONE left join (<c>UX_Beneficiaries_OneHead</c> allows at most one), not five
+/// subqueries; the members count is the stored <see cref="Family.MembersCount"/> (written by <c>FamilyTotalsService</c> on
+/// every membership or status change - the same number); the researcher's opinion is a left join.</summary>
 internal static class FamilyReadModel
 {
     internal sealed record Row(
@@ -62,13 +64,15 @@ internal static class FamilyReadModel
             from i in ij.DefaultIfEmpty()
             join t in db.Families on b.MergedIntoId equals t.Id into tj
             from t in tj.DefaultIfEmpty()
-            select new { b, p, i, t };
+            join h in db.Beneficiaries.Where(m => m.IsHead && m.Status == BeneficiaryStatus.Active) on b.Id equals h.FamilyId into hj
+            from h in hj.DefaultIfEmpty()
+            join r in db.FamilyResearch on b.Id equals r.Id into rj
+            from r in rj.DefaultIfEmpty()
+            select new { b, p, i, t, h, r };
         joined = sort switch
         {
             SortByPriorityRank => joined.OrderBy(x => x.p == null).ThenBy(x => x.p.Rank).ThenBy(x => x.b.FamilyNumber),
-            SortByMembersCount => joined
-                .OrderByDescending(x => db.Beneficiaries.Count(m => m.FamilyId == x.b.Id && m.Status == BeneficiaryStatus.Active))
-                .ThenBy(x => x.b.FamilyNumber),
+            SortByMembersCount => joined.OrderByDescending(x => x.b.MembersCount).ThenBy(x => x.b.FamilyNumber),
             SortByNetIncome => joined.OrderBy(x => x.b.NetIncome).ThenBy(x => x.b.FamilyNumber),
             SortByOpenNeedsCost => joined.OrderByDescending(x => x.b.OpenNeedsOneTimeCost + x.b.OpenNeedsMonthlyCost * 12).ThenBy(x => x.b.FamilyNumber),
             _ => joined.OrderBy(x => x.b.FamilyNumber),
@@ -77,12 +81,12 @@ internal static class FamilyReadModel
             x.b.Id, x.b.FamilyNumber, x.b.NameAr, x.b.Phone, x.b.DeclaredHouseholdSize,
             x.b.Address, x.b.Notes, x.b.IsActive, x.b.Status, x.b.StatusSince, x.b.StatusReason, x.b.RegisteredOn,
             x.b.PriorityId, x.p != null ? x.p.NameAr : null, x.p != null ? (int?)x.p.Rank : null, x.p != null ? x.p.ColorToken : null,
-            db.Beneficiaries.Where(m => m.FamilyId == x.b.Id && m.IsHead && m.Status == BeneficiaryStatus.Active).Select(m => (Guid?)m.Id).FirstOrDefault(),
-            db.Beneficiaries.Where(m => m.FamilyId == x.b.Id && m.IsHead && m.Status == BeneficiaryStatus.Active).Select(m => m.BeneficiaryNumber).FirstOrDefault(),
-            db.Beneficiaries.Where(m => m.FamilyId == x.b.Id && m.IsHead && m.Status == BeneficiaryStatus.Active).Select(m => m.FullNameAr).FirstOrDefault(),
-            db.Beneficiaries.Where(m => m.FamilyId == x.b.Id && m.IsHead && m.Status == BeneficiaryStatus.Active).Select(m => m.NationalId).FirstOrDefault(),
-            db.Beneficiaries.Where(m => m.FamilyId == x.b.Id && m.IsHead && m.Status == BeneficiaryStatus.Active).Select(m => m.SocialStatusId).FirstOrDefault(),
-            db.Beneficiaries.Count(m => m.FamilyId == x.b.Id && m.Status == BeneficiaryStatus.Active),
+            x.h != null ? (Guid?)x.h.Id : null,
+            x.h != null ? x.h.BeneficiaryNumber : null,
+            x.h != null ? x.h.FullNameAr : null,
+            x.h != null ? x.h.NationalId : null,
+            x.h != null ? x.h.SocialStatusId : null,
+            x.b.MembersCount,
             x.b.IncomeStatusId, x.i != null ? x.i.NameAr : null, x.b.MonthlyIncome, x.b.IncomeSources,
             x.b.MergedIntoId, x.t != null ? x.t.FamilyNumber : null,
             db.Beneficiaries.Any(m => m.FamilyId == x.b.Id && m.Status == BeneficiaryStatus.Active && m.IsOrphan),
@@ -92,7 +96,7 @@ internal static class FamilyReadModel
             x.b.GovernorateId, x.b.CenterId, x.b.VillageId, x.b.BenefitsFromFoodBank, x.b.HasRationCard,
             x.b.MembersCount, x.b.TotalIncome, x.b.TotalExpenses, x.b.NetIncome, x.b.IncomePerCapita,
             x.b.TotalNeedsCount, x.b.OpenNeedsCount, x.b.WaitingLinesCount, x.b.OpenNeedsOneTimeCost, x.b.OpenNeedsMonthlyCost,
-            db.FamilyResearch.Where(r => r.Id == x.b.Id).Select(r => r.ResearcherOpinion).FirstOrDefault()));
+            x.r != null ? x.r.ResearcherOpinion : null));
     }
 #pragma warning restore IDE0031
 

@@ -31,27 +31,36 @@ internal static class FamilyTotalsService
             return null;
         }
 
-        int members = await db.Beneficiaries.CountAsync(b => b.FamilyId == familyId && b.Status == BeneficiaryStatus.Active, ct);
-
         // ERD rule 6 (Z fix): Deceased and Left people are excluded - their own income / expense lines and needs stay as
         // history (the web greys them «لا تُحتسب») but never count. Family-level rows (no person) always count.
+        // FC-FIX-2 (Part B): every figure in ONE query (scalar subqueries), not six round trips.
         IQueryable<Guid> gone = db.Beneficiaries.Where(b => b.FamilyId == familyId && b.Status != BeneficiaryStatus.Active).Select(b => b.Id);
         IQueryable<IncomeLine> incomes = db.FamilyIncomes.Where(l => l.FamilyId == familyId && (l.BeneficiaryId == null || !gone.Contains(l.BeneficiaryId.Value)));
         IQueryable<ExpenseLine> expenseLines = db.FamilyExpenses.Where(l => l.FamilyId == familyId && (l.BeneficiaryId == null || !gone.Contains(l.BeneficiaryId.Value)));
         IQueryable<Need> counted = db.Needs.Where(n => n.FamilyId == familyId && (n.BeneficiaryId == null || !gone.Contains(n.BeneficiaryId.Value)));
-
-        decimal income = await incomes.SumAsync(l => (decimal?)l.Amount, ct) ?? 0m;
-        bool hasIncome = await incomes.AnyAsync(ct);
-        decimal expenses = await expenseLines.SumAsync(l => (decimal?)l.Amount, ct) ?? 0m;
-        var needs = await counted.Select(n => new { n.Status, n.OneTimeCost, n.MonthlyCost }).ToListAsync(ct);
-        int waitingLines = await db.NeedLines.CountAsync(l => l.Status == NeedLineStatus.Waiting && counted.Any(n => n.Id == l.NeedId), ct);
-        var open = needs.Where(n => n.Status is NeedLineStatus.Open or NeedLineStatus.Waiting or NeedLineStatus.InProgress).ToList();
+        IQueryable<Need> open = counted.Where(n => n.Status == NeedLineStatus.Open || n.Status == NeedLineStatus.Waiting || n.Status == NeedLineStatus.InProgress);
+        var t = await db.Families.Where(f => f.Id == familyId).Select(f => new
+        {
+            Members = db.Beneficiaries.Count(b => b.FamilyId == familyId && b.Status == BeneficiaryStatus.Active),
+            Income = incomes.Sum(l => (decimal?)l.Amount),
+            HasIncome = incomes.Any(),
+            Expenses = expenseLines.Sum(l => (decimal?)l.Amount),
+            Needs = counted.Count(n => n.Status != NeedLineStatus.Cancelled),
+            Open = open.Count(),
+            OneTime = open.Sum(n => (decimal?)n.OneTimeCost),
+            Monthly = open.Sum(n => (decimal?)n.MonthlyCost),
+            WaitingLines = db.NeedLines.Count(l => l.Status == NeedLineStatus.Waiting && counted.Any(n => n.Id == l.NeedId)),
+        }).FirstAsync(ct);
         family.ApplyTotals(
-            members, income, expenses, hasIncome || incomeLinesRemoved, needs.Count(n => n.Status != NeedLineStatus.Cancelled), open.Count, waitingLines,
-            open.Sum(n => n.OneTimeCost), open.Sum(n => n.MonthlyCost));
+            t.Members, t.Income ?? 0m, t.Expenses ?? 0m, t.HasIncome || incomeLinesRemoved, t.Needs, t.Open, t.WaitingLines,
+            NonZero(t.OneTime), NonZero(t.Monthly));
         await db.SaveChangesAsync(ct);
         return ToDto(family);
     }
+
+    /// <summary>EF translates a SQL SUM as <c>COALESCE(SUM(x), 0.0)</c>; an empty open-needs sum is stored and returned as
+    /// <c>0</c>, as it was when the open needs were summed in memory (the JSON keeps its shape).</summary>
+    private static decimal NonZero(decimal? sum) => sum is decimal d && d != 0m ? d : 0m;
 
     public static FamilyTotals ToDto(Family f) => new(
         f.MembersCount, f.TotalIncome, f.TotalExpenses, f.NetIncome, f.IncomePerCapita, f.TotalNeedsCount, f.OpenNeedsCount,
@@ -177,14 +186,23 @@ internal static class FamilyAddress
 
 internal static class CaseLookupSets
 {
-    public static IQueryable<CaseLookupItem>? Query(BeneficiariesDbContext db, string kind) => kind switch
+    /// <summary>FC-FIX-2 (Part B): the parent and the active filters are applied to the table BEFORE the projection (a Where on
+    /// the projected record does not translate - the H17/N9 trap), so a village list reads one centre's villages, never all of
+    /// them. <paramref name="parentId"/> applies to centres and villages only.</summary>
+    public static IQueryable<CaseLookupItem>? Query(BeneficiariesDbContext db, string kind, Guid? parentId = null, bool includeInactive = true) => kind switch
     {
-        CaseLookupKinds.Governorates => db.Governorates.Select(x => new CaseLookupItem(x.Id, x.NameAr, x.SortOrder, x.IsActive, null, x.Code)),
-        CaseLookupKinds.Centers => db.Centers.Select(x => new CaseLookupItem(x.Id, x.NameAr, x.SortOrder, x.IsActive, x.GovernorateId, null)),
-        CaseLookupKinds.Villages => db.Villages.Select(x => new CaseLookupItem(x.Id, x.NameAr, x.SortOrder, x.IsActive, x.CenterId, null)),
-        CaseLookupKinds.IncomeTypes => db.IncomeTypes.Select(x => new CaseLookupItem(x.Id, x.NameAr, x.SortOrder, x.IsActive, null, null)),
-        CaseLookupKinds.ExpenseTypes => db.ExpenseTypes.Select(x => new CaseLookupItem(x.Id, x.NameAr, x.SortOrder, x.IsActive, null, null)),
-        CaseLookupKinds.DocumentTypes => db.DocumentTypes.Select(x => new CaseLookupItem(x.Id, x.NameAr, x.SortOrder, x.IsActive, null, null)),
+        CaseLookupKinds.Governorates => db.Governorates.Where(x => includeInactive || x.IsActive)
+            .Select(x => new CaseLookupItem(x.Id, x.NameAr, x.SortOrder, x.IsActive, null, x.Code)),
+        CaseLookupKinds.Centers => db.Centers.Where(x => (includeInactive || x.IsActive) && (parentId == null || x.GovernorateId == parentId))
+            .Select(x => new CaseLookupItem(x.Id, x.NameAr, x.SortOrder, x.IsActive, x.GovernorateId, null)),
+        CaseLookupKinds.Villages => db.Villages.Where(x => (includeInactive || x.IsActive) && (parentId == null || x.CenterId == parentId))
+            .Select(x => new CaseLookupItem(x.Id, x.NameAr, x.SortOrder, x.IsActive, x.CenterId, null)),
+        CaseLookupKinds.IncomeTypes => db.IncomeTypes.Where(x => includeInactive || x.IsActive)
+            .Select(x => new CaseLookupItem(x.Id, x.NameAr, x.SortOrder, x.IsActive, null, null)),
+        CaseLookupKinds.ExpenseTypes => db.ExpenseTypes.Where(x => includeInactive || x.IsActive)
+            .Select(x => new CaseLookupItem(x.Id, x.NameAr, x.SortOrder, x.IsActive, null, null)),
+        CaseLookupKinds.DocumentTypes => db.DocumentTypes.Where(x => includeInactive || x.IsActive)
+            .Select(x => new CaseLookupItem(x.Id, x.NameAr, x.SortOrder, x.IsActive, null, null)),
         _ => null,
     };
 
@@ -204,20 +222,15 @@ internal sealed class GetCaseLookupsHandler(BeneficiariesDbContext db) : IQueryH
 {
     public async Task<Result<IReadOnlyList<CaseLookupItem>>> HandleAsync(GetCaseLookupsQuery query, CancellationToken ct = default)
     {
-        IQueryable<CaseLookupItem>? rows = CaseLookupSets.Query(db, query.Kind);
+        IQueryable<CaseLookupItem>? rows = CaseLookupSets.Query(db, query.Kind, query.ParentId, query.IncludeInactive);
         if (rows is null)
         {
             return Result.Failure<IReadOnlyList<CaseLookupItem>>(CaseDataErrors.LookupKindUnknown);
         }
 
-        // A lookup list is small: materialized, then filtered and ordered in memory (a Where on the projected record does
-        // not translate - the H17/N9 trap).
-        List<CaseLookupItem> all = await rows.ToListAsync(ct);
-        return all
-            .Where(r => query.IncludeInactive || r.IsActive)
-            .Where(r => query.ParentId is not Guid parentId || r.ParentId == parentId)
-            .OrderBy(r => r.SortOrder).ThenBy(r => r.NameAr, StringComparer.Ordinal).ThenBy(r => r.Id)
-            .ToList();
+        // Filtered in SQL; ordered in memory (ordinal name order, the same on every database collation).
+        List<CaseLookupItem> list = await rows.ToListAsync(ct);
+        return list.OrderBy(r => r.SortOrder).ThenBy(r => r.NameAr, StringComparer.Ordinal).ThenBy(r => r.Id).ToList();
     }
 }
 
@@ -247,8 +260,7 @@ internal sealed class CreateCaseLookupHandler(BeneficiariesDbContext db) : IComm
 {
     public async Task<Result<Guid>> HandleAsync(CreateCaseLookupCommand command, CancellationToken ct = default)
     {
-        IQueryable<CaseLookupItem>? rows = CaseLookupSets.Query(db, command.Kind);
-        if (rows is null)
+        if (CaseLookupSets.Query(db, command.Kind) is null)
         {
             return Result.Failure<Guid>(CaseDataErrors.LookupKindUnknown);
         }
@@ -299,7 +311,7 @@ internal sealed class CreateCaseLookupHandler(BeneficiariesDbContext db) : IComm
         }
 
         Guid? parent = command.Kind is CaseLookupKinds.Centers or CaseLookupKinds.Villages ? command.ParentId : null;
-        if ((await rows.ToListAsync(ct)).Any(r => r.NameAr == name && r.ParentId == parent))
+        if ((await CaseLookupSets.Query(db, command.Kind, parent)!.ToListAsync(ct)).Any(r => r.NameAr == name && r.ParentId == parent))
         {
             return Result.Failure<Guid>(CaseDataErrors.LookupNameTaken);
         }
@@ -322,8 +334,7 @@ internal sealed class UpdateCaseLookupHandler(BeneficiariesDbContext db) : IComm
 {
     public async Task<Result> HandleAsync(UpdateCaseLookupCommand command, CancellationToken ct = default)
     {
-        IQueryable<CaseLookupItem>? rows = CaseLookupSets.Query(db, command.Kind);
-        if (rows is null)
+        if (CaseLookupSets.Query(db, command.Kind) is null)
         {
             return Result.Failure(CaseDataErrors.LookupKindUnknown);
         }
@@ -336,7 +347,7 @@ internal sealed class UpdateCaseLookupHandler(BeneficiariesDbContext db) : IComm
 
         string name = command.NameAr.Trim();
         Guid? parent = row switch { Center c => c.GovernorateId, Village v => v.CenterId, _ => null };
-        if ((await rows.ToListAsync(ct)).Any(r => r.NameAr == name && r.ParentId == parent && r.Id != command.Id))
+        if ((await CaseLookupSets.Query(db, command.Kind, parent)!.ToListAsync(ct)).Any(r => r.NameAr == name && r.ParentId == parent && r.Id != command.Id))
         {
             return Result.Failure(CaseDataErrors.LookupNameTaken);
         }

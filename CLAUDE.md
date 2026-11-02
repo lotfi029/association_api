@@ -4632,3 +4632,9 @@ decisions D-19 … D-21 in `docs/RUN-STATE.md`.
   validators still run first, so the API's answers are unchanged. **`scripts/check-domain-throws.sh Beneficiaries`** (run
   by `format-check.sh`, so CI) fails on a `throw` or a `Throw*(` guard in the domain; `DOMAIN_THROWS_BREAK=1` is its positive
   control. The other modules keep H1 until a session converts them and adds them to the script's list.
+- **Performance rules (FC-FIX-2d):** the families list reads the active head with ONE left join and the stored
+  `Families.MembersCount` (kept equal to the live count by `FamilyTotalsService`); the waiting list searches, orders and
+  pages in SQL; case lookups filter by parent in SQL; `RecomputeAsync` is one aggregate query (an empty SUM is normalised to
+  `0`, so the totals JSON keeps its shape). `scripts/kproof/fc2-capture.mjs --compare` is the byte-for-byte check of the
+  families reads between two builds (its output holds real data - write it outside the repo). `pg_trgm` and a new audit
+  index were measured and not added (RUN-STATE D-22, D-23).

@@ -1021,65 +1021,120 @@ internal sealed class GetWaitingListHandler(BeneficiariesDbContext db, ICurrentU
     {
         bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
         DateOnly today = OrganizationCalendar.Today(timeProvider);
-        List<WaitingItem> items = await WaitingList.ReadAsync(db, query.Kind, health, today, ct);
-        if (!string.IsNullOrWhiteSpace(query.SearchText))
-        {
-            string t = query.SearchText.Trim();
-            items = [.. items.Where(i => i.FamilyNameAr.Contains(t, StringComparison.Ordinal) || i.FamilyNumber.Contains(t, StringComparison.OrdinalIgnoreCase)
-                || (i.BeneficiaryNameAr?.Contains(t, StringComparison.Ordinal) ?? false) || (i.NeedNumber?.Contains(t, StringComparison.OrdinalIgnoreCase) ?? false))];
-        }
-
-        int total = items.Count;
-        if (query.Page is int page)
-        {
-            int size = query.PageSize ?? 50;
-            items = [.. items.Skip(page * size).Take(size)];
-        }
-
+        (List<WaitingItem> items, int total) = await WaitingList.ReadAsync(db, query, health, today, ct);
         return new PagedList<WaitingItem>(items, total);
     }
 }
 
+/// <summary>FC A3 (plan §4) - FC-FIX-2 (Part B): the search, the order and the page are SQL (one count + one page query per
+/// kind), never the whole list read and cut in memory. Order: the family's priority rank (none last), then the oldest, then
+/// the number; a line list orders by the line's own priority first. The search (escaped, <c>ILIKE</c>) matches the family's
+/// name or number, the person's name, or the need number.</summary>
 internal static class WaitingList
 {
-    public static async Task<List<WaitingItem>> ReadAsync(BeneficiariesDbContext db, string kind, bool health, DateOnly today, CancellationToken ct)
+    // IDE0031 suggests p?.Rank - not allowed in an expression tree (EF translates these selects).
+#pragma warning disable IDE0031
+    public static async Task<(List<WaitingItem> Items, int Total)> ReadAsync(
+        BeneficiariesDbContext db, GetWaitingListQuery query, bool health, DateOnly today, CancellationToken ct)
     {
         int Days(DateOnly? since) => since is DateOnly s ? Math.Max(0, today.DayNumber - s.DayNumber) : 0;
-        switch (kind)
+        string? like = LikePattern.Contains(query.SearchText);
+        int? skip = query.Page is int page ? page * (query.PageSize ?? 50) : null;
+        int take = query.PageSize ?? 50;
+        switch (query.Kind)
         {
             case "family":
-                var families = await (from f in db.Families
-                                      join p in db.BeneficiaryPriorities on f.PriorityId equals p.Id into pj
-                                      from p in pj.DefaultIfEmpty()
-                                      where f.Status == FamilyStatus.Waiting
-                                      select new { f.Id, f.FamilyNumber, f.NameAr, f.StatusSince, f.StatusReason, Rank = p == null ? (int?)null : p.Rank }).ToListAsync(ct);
-                return [.. families.OrderBy(f => f.Rank ?? int.MaxValue).ThenBy(f => f.StatusSince).ThenBy(f => f.FamilyNumber)
-                    .Select(f => new WaitingItem("family", f.Id, f.FamilyNumber, f.NameAr, null, null, null, null, null, null, f.StatusSince, f.StatusReason, Days(f.StatusSince)))];
+                {
+                    var rows = from f in db.Families
+                               join p in db.BeneficiaryPriorities on f.PriorityId equals p.Id into pj
+                               from p in pj.DefaultIfEmpty()
+                               where f.Status == FamilyStatus.Waiting
+                               select new { f, p };
+                    if (like is not null)
+                    {
+                        rows = rows.Where(x => EF.Functions.ILike(x.f.NameAr, like, LikePattern.EscapeChar) || EF.Functions.ILike(x.f.FamilyNumber, like, LikePattern.EscapeChar));
+                    }
+
+                    int total = await rows.CountAsync(ct);
+                    var ordered = rows.OrderBy(x => x.p == null).ThenBy(x => x.p.Rank).ThenBy(x => x.f.StatusSince != null).ThenBy(x => x.f.StatusSince)
+                        .ThenBy(x => x.f.FamilyNumber);
+                    var list = await (skip is int s ? ordered.Skip(s).Take(take) : ordered)
+                        .Select(x => new { x.f.Id, x.f.FamilyNumber, x.f.NameAr, x.f.StatusSince, x.f.StatusReason, P = x.p == null ? null : new PriorityRef(x.p.Id, x.p.NameAr, x.p.Rank, x.p.ColorToken) })
+                        .ToListAsync(ct);
+                    return ([.. list.Select(f => new WaitingItem("family", f.Id, f.FamilyNumber, f.NameAr, null, null, null, null, null, null,
+                    f.StatusSince, f.StatusReason, Days(f.StatusSince), f.P))], total);
+                }
+
             case "beneficiary":
-                var people = await (from b in db.Beneficiaries
-                                    join f in db.Families on b.FamilyId equals f.Id
-                                    join p in db.BeneficiaryPriorities on f.PriorityId equals p.Id into pj
-                                    from p in pj.DefaultIfEmpty()
-                                    where b.IsWaiting
-                                    select new { f.Id, f.FamilyNumber, f.NameAr, PersonId = b.Id, b.FullNameAr, b.WaitingSince, b.WaitingReason, Rank = p == null ? (int?)null : p.Rank }).ToListAsync(ct);
-                return [.. people.OrderBy(p => p.Rank ?? int.MaxValue).ThenBy(p => p.WaitingSince).ThenBy(p => p.FamilyNumber)
-                    .Select(p => new WaitingItem("beneficiary", p.Id, p.FamilyNumber, p.NameAr, p.PersonId, p.FullNameAr, null, null, null, null, p.WaitingSince, p.WaitingReason, Days(p.WaitingSince)))];
+                {
+                    var rows = from b in db.Beneficiaries
+                               join f in db.Families on b.FamilyId equals f.Id
+                               join p in db.BeneficiaryPriorities on f.PriorityId equals p.Id into pj
+                               from p in pj.DefaultIfEmpty()
+                               where b.IsWaiting
+                               select new { b, f, p };
+                    if (like is not null)
+                    {
+                        rows = rows.Where(x => EF.Functions.ILike(x.f.NameAr, like, LikePattern.EscapeChar) || EF.Functions.ILike(x.f.FamilyNumber, like, LikePattern.EscapeChar)
+                            || EF.Functions.ILike(x.b.FullNameAr, like, LikePattern.EscapeChar));
+                    }
+
+                    int total = await rows.CountAsync(ct);
+                    var ordered = rows.OrderBy(x => x.p == null).ThenBy(x => x.p.Rank).ThenBy(x => x.b.WaitingSince != null).ThenBy(x => x.b.WaitingSince)
+                        .ThenBy(x => x.f.FamilyNumber).ThenBy(x => x.b.BeneficiaryNumber);
+                    var list = await (skip is int s ? ordered.Skip(s).Take(take) : ordered)
+                        .Select(x => new { x.f.Id, x.f.FamilyNumber, x.f.NameAr, PersonId = x.b.Id, x.b.FullNameAr, x.b.WaitingSince, x.b.WaitingReason, P = x.p == null ? null : new PriorityRef(x.p.Id, x.p.NameAr, x.p.Rank, x.p.ColorToken) })
+                        .ToListAsync(ct);
+                    return ([.. list.Select(p => new WaitingItem("beneficiary", p.Id, p.FamilyNumber, p.NameAr, p.PersonId, p.FullNameAr, null, null, null, null,
+                    p.WaitingSince, p.WaitingReason, Days(p.WaitingSince), p.P))], total);
+                }
+
             default:
-                IQueryable<Guid> sensitive = SensitiveNeeds.NeedIds(db);
-                var lines = await (from l in db.NeedLines
-                                   join n in db.Needs on l.NeedId equals n.Id
-                                   join f in db.Families on n.FamilyId equals f.Id
-                                   where l.Status == NeedLineStatus.Waiting && (health || !sensitive.Contains(n.Id))
-                                   select new { f.Id, f.FamilyNumber, f.NameAr, n.BeneficiaryId, NeedId = n.Id, n.NeedNumber, LineId = l.Id, l.CategoryId, l.StatusDate, l.StatusNote, l.Priority }).ToListAsync(ct);
-                Guid[] personIds = [.. lines.Select(l => l.BeneficiaryId).OfType<Guid>().Distinct()];
-                Dictionary<Guid, string> names = await db.Beneficiaries.Where(b => personIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, b => b.FullNameAr, ct);
-                NeedTreeIndex tree = await NeedTreeIndex.LoadAsync(db, ct);
-                return [.. lines.OrderBy(l => l.Priority).ThenBy(l => l.StatusDate).ThenBy(l => l.NeedNumber)
-                    .Select(l => new WaitingItem("line", l.Id, l.FamilyNumber, l.NameAr, l.BeneficiaryId,
-                        l.BeneficiaryId is Guid b && names.TryGetValue(b, out string? n) ? n : null, l.NeedId, l.LineId, l.NeedNumber,
-                        tree.Path(l.CategoryId), l.StatusDate, l.StatusNote, Days(l.StatusDate)))];
+                {
+                    IQueryable<Guid> sensitive = SensitiveNeeds.NeedIds(db);
+                    var rows = from l in db.NeedLines
+                               join n in db.Needs on l.NeedId equals n.Id
+                               join f in db.Families on n.FamilyId equals f.Id
+                               join p in db.BeneficiaryPriorities on f.PriorityId equals p.Id into pj
+                               from p in pj.DefaultIfEmpty()
+                               join b in db.Beneficiaries on n.BeneficiaryId equals b.Id into bj
+                               from b in bj.DefaultIfEmpty()
+                               where l.Status == NeedLineStatus.Waiting && (health || !sensitive.Contains(n.Id))
+                               select new { l, n, f, p, b };
+                    if (like is not null)
+                    {
+                        rows = rows.Where(x => EF.Functions.ILike(x.f.NameAr, like, LikePattern.EscapeChar) || EF.Functions.ILike(x.f.FamilyNumber, like, LikePattern.EscapeChar)
+                            || x.b != null && EF.Functions.ILike(x.b.FullNameAr, like, LikePattern.EscapeChar)
+                            || EF.Functions.ILike(x.n.NeedNumber, like, LikePattern.EscapeChar));
+                    }
+
+                    int total = await rows.CountAsync(ct);
+                    var ordered = rows.OrderBy(x => x.l.Priority).ThenBy(x => x.l.StatusDate).ThenBy(x => x.n.NeedNumber).ThenBy(x => x.l.Id);
+                    var list = await (skip is int s ? ordered.Skip(s).Take(take) : ordered)
+                        .Select(x => new
+                        {
+                            x.f.Id,
+                            x.f.FamilyNumber,
+                            x.f.NameAr,
+                            x.n.BeneficiaryId,
+                            PersonName = x.b != null ? x.b.FullNameAr : null,
+                            NeedId = x.n.Id,
+                            x.n.NeedNumber,
+                            LineId = x.l.Id,
+                            x.l.CategoryId,
+                            x.l.StatusDate,
+                            x.l.StatusNote,
+                            x.l.Priority,
+                            P = x.p == null ? null : new PriorityRef(x.p.Id, x.p.NameAr, x.p.Rank, x.p.ColorToken),
+                        })
+                        .ToListAsync(ct);
+                    NeedTreeIndex tree = await NeedTreeIndex.LoadAsync(db, ct);
+                    return ([.. list.Select(l => new WaitingItem("line", l.Id, l.FamilyNumber, l.NameAr, l.BeneficiaryId, l.PersonName, l.NeedId, l.LineId,
+                    l.NeedNumber, tree.Path(l.CategoryId), l.StatusDate, l.StatusNote, Days(l.StatusDate), l.P, l.Priority.ToString()))], total);
+                }
         }
     }
+#pragma warning restore IDE0031
 }
 
 internal sealed class GetWaitingListValidator : AbstractValidator<GetWaitingListQuery>

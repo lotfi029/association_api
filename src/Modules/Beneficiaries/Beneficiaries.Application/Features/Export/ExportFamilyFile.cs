@@ -51,12 +51,15 @@ internal sealed class ExportFamilyFileHandler(
 
         Guid? actor = Guid.TryParse(currentUser.UserId, out Guid a) ? a : null;
         string issuedBy = actor is Guid id ? (await employees.GetAsync([id], ct)).FirstOrDefault()?.FullNameAr ?? ArabicFormat.Dash : ArabicFormat.Dash;
+        // FC-FIX-2 (Part B): every read happens before the number is taken - the stamp is printed in the file, so the
+        // number must exist before the render, but a failing read never uses up an EXP number.
+        CaseStudyFormData? form = template == "form" ? await CaseStudyFormReader.ReadAsync(db, dossier, health, ct) : null;
         string number = await NextNumberAsync(today, ct);
         var stamp = new ExportStamp(number, issuedBy, now);
         var branding = OrganizationBranding.From(configuration);
-        DocumentModel model = template == "dossier"
+        DocumentModel model = form is null
             ? FamilyDossierModel.Build(dossier!, branding, stamp, sections)
-            : CaseStudyFormModel.Build(await CaseStudyFormReader.ReadAsync(db, dossier, health, ct), stamp);
+            : CaseStudyFormModel.Build(form, stamp);
         byte[] content = format == "pdf" ? PdfDocumentRenderer.Render(model, branding) : DocxDocumentRenderer.Render(model, branding);
 
         // FC-FIX-1: the audit row records the sections actually printed (section 5 only with Health).
