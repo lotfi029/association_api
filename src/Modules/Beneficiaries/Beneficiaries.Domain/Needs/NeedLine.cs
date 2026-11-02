@@ -1,3 +1,4 @@
+using Beneficiaries.Domain.Errors;
 using SharedKernel;
 
 namespace Beneficiaries.Domain.Needs;
@@ -39,18 +40,18 @@ internal sealed class NeedLine : Entity, IAuditable
     public static NeedLine Create(Guid needId, Guid categoryId, DateOnly today) =>
         new() { NeedId = needId, CategoryId = categoryId, StatusDate = today };
 
-    public void Update(
+    public Result Update(
         Guid categoryId, string? description, decimal quantity, string? unit, decimal unitCost, NeedFrequency frequency,
         DateOnly? startDate, DateOnly? neededBy, string? providerOrPlace, NeedPriority priority, string? notes)
     {
         if (quantity <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(quantity));
+            return DomainErrors.LineQuantityInvalid;
         }
 
         if (unitCost < 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(unitCost));
+            return DomainErrors.LineUnitCostNegative;
         }
 
         CategoryId = categoryId;
@@ -66,6 +67,7 @@ internal sealed class NeedLine : Entity, IAuditable
         Priority = priority;
         Notes = Clean(notes);
         Touch();
+        return Result.Success();
     }
 
     /// <summary>ERD rule 10: a Fulfilled or Cancelled line keeps everything but its notes.</summary>

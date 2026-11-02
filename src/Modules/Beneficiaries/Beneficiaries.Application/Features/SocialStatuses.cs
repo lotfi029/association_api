@@ -21,7 +21,13 @@ internal sealed class CreateSocialStatusHandler(BeneficiariesDbContext db) : ICo
 {
     public async Task<Result<Guid>> HandleAsync(CreateSocialStatusCommand command, CancellationToken ct = default)
     {
-        var status = SocialStatus.Create(command.NameAr);
+        Result<SocialStatus> statusResult = SocialStatus.Create(command.NameAr);
+        if (statusResult.IsFailure)
+        {
+            return statusResult.Error;
+        }
+
+        SocialStatus status = statusResult.Value!;
         db.SocialStatuses.Add(status);
         await db.SaveChangesAsync(ct);
         return Result.Success(status.Id);
@@ -47,7 +53,12 @@ internal sealed class UpdateSocialStatusHandler(BeneficiariesDbContext db) : ICo
             return Result.Failure(LookupErrors.SocialStatusNotFound);
         }
 
-        status.Update(command.NameAr);
+        Result updated = status.Update(command.NameAr);
+        if (updated.IsFailure)
+        {
+            return updated.Error;
+        }
+
 
         if (command.IsActive)
         {

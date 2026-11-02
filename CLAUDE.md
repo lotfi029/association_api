@@ -4610,3 +4610,25 @@ Run on `claude/zen-tesla-fhzde4` after Z, from the review in the plan file (H1�
   allowed only because release 2 had not been deployed anywhere; after a deploy a change is a new migration.
 - **Recorded, not changed:** need-document metadata (title, file name, size) is visible with View on the needs tab and with
   Export in the export's attachments section — the existing attachments rule.
+
+### FC-FIX-2 corrections (the final requirements review, domain Result, performance, quality)
+
+Run on `claude/zen-tesla-fhzde4` after FC-FIX-1. Proofs: runner `fcfix2`; PROGRESS `## FC-FIX-2a` … `## FC-FIX-2e`;
+decisions D-19 … D-21 in `docs/RUN-STATE.md`.
+- **A family delete removes its case data first** (needs, lines, need documents with their attachments, income and expense
+  lines, housing, research - tracked, so audited, and listed in `deleteSnapshot`): the FKs are RESTRICT (D-20), so the
+  order is the rule. A person with their own needs, money lines or attachments can't be deleted (409 `FamilyMember.InUse`).
+- **Reopening a closed need line moves it into the person's open need of the same root** when one exists (D-19); the old
+  need keeps its other lines, or goes (with its documents) when it had only this one.
+- **A need line is added Open or Waiting** (the prototype flow, reversing FC-FIX-1 M2), the waiting prompt's marks in the
+  same request; the H2 fixed reason is applied in one place, `NeedWaiting.MarkAsync`.
+- **`MonthlyIncome` follows the income lines** (D4): a typed value is stored only while the family has none.
+- **`Beneficiaries.RegisteredOn`** (migration `FCFix2PersonRegisteredOn`, RELEASE 2): set on create, unchanged by a move.
+- **Overrides H1 for this module: `Beneficiaries.Domain` never throws.** Every factory returns `Result<T>`, every mutator
+  that can fail returns `Result` - argument guards included (`Errors/DomainErrors.cs`: `Domain.NameRequired`,
+  `Domain.IdRequired`, `Domain.NumberRequired`, five range codes, the attachment / event / priority field codes); the five
+  state checks reuse the existing codes (`NotActiveForWaiting`, `HeadMustBeReplaced`, `NewHeadInvalid`, `CategoryTooDeep`,
+  `SameFamily`). A caller checks the result and returns its `Error`; `DomainResults.AddTo` stages an accepted row. The
+  validators still run first, so the API's answers are unchanged. **`scripts/check-domain-throws.sh Beneficiaries`** (run
+  by `format-check.sh`, so CI) fails on a `throw` or a `Throw*(` guard in the domain; `DOMAIN_THROWS_BREAK=1` is its positive
+  control. The other modules keep H1 until a session converts them and adds them to the script's list.

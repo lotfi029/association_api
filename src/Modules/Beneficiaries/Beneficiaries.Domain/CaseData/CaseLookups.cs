@@ -1,3 +1,4 @@
+using Beneficiaries.Domain.Errors;
 using SharedKernel;
 
 namespace Beneficiaries.Domain.CaseData;
@@ -21,14 +22,19 @@ internal abstract class CaseLookup : Entity, IAuditable
     public string NameAr { get; private set; } = null!;
     public int SortOrder { get; private set; }
 
-    protected void SetName(string nameAr, int sortOrder)
+    protected Result SetName(string nameAr, int sortOrder)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         NameAr = nameAr.Trim();
         SortOrder = sortOrder;
+        return Result.Success();
     }
 
-    public void Update(string nameAr, int sortOrder) => SetName(nameAr, sortOrder);
+    public Result Update(string nameAr, int sortOrder) => SetName(nameAr, sortOrder);
 
     public void SetActiveState(bool isActive) => SetActive(isActive);
 }
@@ -42,11 +48,11 @@ internal sealed class Governorate : CaseLookup
 
     public string? Code { get; private set; }
 
-    public static Governorate Create(string nameAr, int sortOrder, string? code)
+    public static Result<Governorate> Create(string nameAr, int sortOrder, string? code)
     {
         var g = new Governorate { Code = string.IsNullOrWhiteSpace(code) ? null : code.Trim() };
-        g.SetName(nameAr, sortOrder);
-        return g;
+        Result named = g.SetName(nameAr, sortOrder);
+        return named.IsFailure ? named.Error : g;
     }
 
     public void SetCode(string? code) => Code = string.IsNullOrWhiteSpace(code) ? null : code.Trim();
@@ -61,11 +67,11 @@ internal sealed class Center : CaseLookup
 
     public Guid GovernorateId { get; private set; }
 
-    public static Center Create(Guid governorateId, string nameAr, int sortOrder)
+    public static Result<Center> Create(Guid governorateId, string nameAr, int sortOrder)
     {
         var c = new Center { GovernorateId = governorateId };
-        c.SetName(nameAr, sortOrder);
-        return c;
+        Result named = c.SetName(nameAr, sortOrder);
+        return named.IsFailure ? named.Error : c;
     }
 }
 
@@ -78,11 +84,11 @@ internal sealed class Village : CaseLookup
 
     public Guid CenterId { get; private set; }
 
-    public static Village Create(Guid centerId, string nameAr, int sortOrder)
+    public static Result<Village> Create(Guid centerId, string nameAr, int sortOrder)
     {
         var v = new Village { CenterId = centerId };
-        v.SetName(nameAr, sortOrder);
-        return v;
+        Result named = v.SetName(nameAr, sortOrder);
+        return named.IsFailure ? named.Error : v;
     }
 }
 
@@ -93,11 +99,11 @@ internal sealed class IncomeType : CaseLookup
     {
     }
 
-    public static IncomeType Create(string nameAr, int sortOrder)
+    public static Result<IncomeType> Create(string nameAr, int sortOrder)
     {
         var t = new IncomeType();
-        t.SetName(nameAr, sortOrder);
-        return t;
+        Result named = t.SetName(nameAr, sortOrder);
+        return named.IsFailure ? named.Error : t;
     }
 }
 
@@ -108,11 +114,11 @@ internal sealed class ExpenseType : CaseLookup
     {
     }
 
-    public static ExpenseType Create(string nameAr, int sortOrder)
+    public static Result<ExpenseType> Create(string nameAr, int sortOrder)
     {
         var t = new ExpenseType();
-        t.SetName(nameAr, sortOrder);
-        return t;
+        Result named = t.SetName(nameAr, sortOrder);
+        return named.IsFailure ? named.Error : t;
     }
 }
 
@@ -123,10 +129,10 @@ internal sealed class DocumentType : CaseLookup
     {
     }
 
-    public static DocumentType Create(string nameAr, int sortOrder)
+    public static Result<DocumentType> Create(string nameAr, int sortOrder)
     {
         var t = new DocumentType();
-        t.SetName(nameAr, sortOrder);
-        return t;
+        Result named = t.SetName(nameAr, sortOrder);
+        return named.IsFailure ? named.Error : t;
     }
 }

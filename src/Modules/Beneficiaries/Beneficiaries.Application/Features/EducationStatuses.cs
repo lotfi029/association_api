@@ -20,7 +20,13 @@ internal sealed class CreateEducationStatusHandler(BeneficiariesDbContext db) : 
 {
     public async Task<Result<Guid>> HandleAsync(CreateEducationStatusCommand command, CancellationToken ct = default)
     {
-        var status = EducationStatus.Create(command.NameAr);
+        Result<EducationStatus> statusResult = EducationStatus.Create(command.NameAr);
+        if (statusResult.IsFailure)
+        {
+            return statusResult.Error;
+        }
+
+        EducationStatus status = statusResult.Value!;
         db.EducationStatuses.Add(status);
         await db.SaveChangesAsync(ct);
         return Result.Success(status.Id);
@@ -46,7 +52,12 @@ internal sealed class UpdateEducationStatusHandler(BeneficiariesDbContext db) : 
             return Result.Failure(LookupErrors.EducationStatusNotFound);
         }
 
-        status.Update(command.NameAr);
+        Result updated = status.Update(command.NameAr);
+        if (updated.IsFailure)
+        {
+            return updated.Error;
+        }
+
 
         if (command.IsActive)
         {

@@ -188,12 +188,16 @@ internal sealed class CreateNeedCategoryHandler(BeneficiariesDbContext db, ICurr
             return Result.Failure<Guid>(rules.Error);
         }
 
-        NeedCategory category = parent is null
+        Result<NeedCategory> category = (parent is null
             ? NeedCategory.CreateRoot(r.NameAr, rules.Value.Target!.Value, r.IsSensitive, (short?)r.MinAge, rules.Value.Statuses, r.IsSelectable, r.DefaultUnit, r.DefaultUnitCost, r.SortOrder ?? 0)
-            : NeedCategory.CreateChild(parent, r.NameAr, r.IsSelectable, r.DefaultUnit, r.DefaultUnitCost, r.SortOrder ?? 0);
-        db.NeedCategories.Add(category);
+            : NeedCategory.CreateChild(parent, r.NameAr, r.IsSelectable, r.DefaultUnit, r.DefaultUnitCost, r.SortOrder ?? 0)).AddTo(db.NeedCategories);
+        if (category.IsFailure)
+        {
+            return category.Error;
+        }
+
         await db.SaveChangesAsync(ct);
-        return category.Id;
+        return category.Value!.Id;
     }
 }
 
@@ -234,11 +238,21 @@ internal sealed class UpdateNeedCategoryHandler(BeneficiariesDbContext db, ICurr
 
         if (parent is null)
         {
-            category.UpdateRoot(r.NameAr, rules.Value.Target!.Value, r.IsSensitive, (short?)r.MinAge, rules.Value.Statuses, r.IsSelectable, r.DefaultUnit, r.DefaultUnitCost, r.SortOrder ?? category.SortOrder);
+            Result updated4 = category.UpdateRoot(r.NameAr, rules.Value.Target!.Value, r.IsSensitive, (short?)r.MinAge, rules.Value.Statuses, r.IsSelectable, r.DefaultUnit, r.DefaultUnitCost, r.SortOrder ?? category.SortOrder);
+            if (updated4.IsFailure)
+            {
+                return updated4.Error;
+            }
+
         }
         else
         {
-            category.UpdateNode(r.NameAr, r.IsSelectable, r.DefaultUnit, r.DefaultUnitCost, r.SortOrder ?? category.SortOrder);
+            Result updated3 = category.UpdateNode(r.NameAr, r.IsSelectable, r.DefaultUnit, r.DefaultUnitCost, r.SortOrder ?? category.SortOrder);
+            if (updated3.IsFailure)
+            {
+                return updated3.Error;
+            }
+
         }
 
         await db.SaveChangesAsync(ct);
@@ -537,8 +551,13 @@ internal sealed class AddNeedLineHandler(BeneficiariesDbContext db, ICurrentUser
         }
 
         var line = NeedLine.Create(need.Id, input.CategoryId, today);
-        line.Update(input.CategoryId, input.Description, values.Value.Qty, input.Unit ?? tree.ById[input.CategoryId].DefaultUnit, values.Value.Cost,
+        Result updated2 = line.Update(input.CategoryId, input.Description, values.Value.Qty, input.Unit ?? tree.ById[input.CategoryId].DefaultUnit, values.Value.Cost,
             values.Value.Freq, input.StartDate, input.NeededBy, input.ProviderOrPlace, values.Value.Prio, input.Notes);
+        if (updated2.IsFailure)
+        {
+            return updated2.Error;
+        }
+
         if (status == NeedLineStatus.Waiting)
         {
             // FC-FIX-2 (R-M1): the prototype's add as Waiting - the reason «غير متاح حاليًا», and the waiting prompt's two marks.
@@ -654,8 +673,13 @@ internal sealed class UpdateNeedLineHandler(BeneficiariesDbContext db, ICurrentU
             return values;
         }
 
-        line.Update(e.CategoryId, e.Description, values.Value.Qty, e.Unit, values.Value.Cost, values.Value.Freq, e.StartDate, e.NeededBy,
+        Result updated = line.Update(e.CategoryId, e.Description, values.Value.Qty, e.Unit, values.Value.Cost, values.Value.Freq, e.StartDate, e.NeededBy,
             e.ProviderOrPlace, values.Value.Prio, e.Notes);
+        if (updated.IsFailure)
+        {
+            return updated.Error;
+        }
+
         await NeedWrites.RecomputeAsync(db, need, ct);
         return Result.Success();
     }
@@ -791,7 +815,12 @@ internal static class NeedWaiting
                 return Result.Failure(CaseDataErrors.NeedBeneficiaryNotWaitable);
             }
 
-            person.SetWaiting(true, today, copied);
+            Result waiting = person.SetWaiting(true, today, copied);
+            if (waiting.IsFailure)
+            {
+                return waiting.Error;
+            }
+
         }
 
         if (markFamily)
@@ -925,10 +954,17 @@ internal sealed class UploadNeedDocumentHandler(
             ? $"{need.NeedNumber} — {await db.DocumentTypes.Where(t => t.Id == command.DocumentTypeId).Select(t => t.NameAr).FirstAsync(ct)}"
             : command.Title.Trim();
         PendingFileWrite pending = await fileStorage.WriteTempAsync("Beneficiaries", "Beneficiary", need.FamilyId, extension, command.Content, ct);
-        var attachment = Attachment.Create(
+        Result<Attachment> created = Attachment.Create(
             need.FamilyId, title.Length > Attachment.MaxTitleLength ? title[..Attachment.MaxTitleLength] : title, Path.GetFileName(command.OriginalFileName),
             FileSignatures.ContentTypeFor(extension), command.Content.LongLength, pending.RelativePath, pending.Sha256, AttachmentRules.IsImage(extension),
             Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime);
+        if (created.IsFailure)
+        {
+            await fileStorage.DeleteAsync(pending, ct);
+            return created.Error;
+        }
+
+        Attachment attachment = created.Value!;
         attachment.AboutBeneficiary(need.BeneficiaryId); // ERD rule 14: stored with the need's family AND person
         db.Attachments.Add(attachment);
         var document = NeedDocument.Create(need.Id, command.NeedLineId, attachment.Id, command.DocumentTypeId, command.DocumentDate, command.Note);

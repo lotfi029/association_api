@@ -183,13 +183,23 @@ internal sealed class ChangeFamilyHeadHandler(
                 OldHeadOutcome.Left => BeneficiaryStatus.Left,
                 _ => BeneficiaryStatus.Active,
             };
-            oldHead.StepDown(relation, other, status, command.StatusDate ?? today, status == BeneficiaryStatus.Active ? null : command.ReasonText);
+            Result steppedDown = oldHead.StepDown(relation, other, status, command.StatusDate ?? today, status == BeneficiaryStatus.Active ? null : command.ReasonText);
+            if (steppedDown.IsFailure)
+            {
+                return steppedDown.Error;
+            }
+
             await db.SaveChangesAsync(ct);
             await NeedLifecycle.CancelOpenLinesAsync(db, oldHead.Id, status, command.StatusDate ?? today, ct); // ERD rule 15
         }
 
         // 2nd save: the new head, everyone's relation to them, the family name, the event.
-        newHead.MakeHead();
+        Result madeHead2 = newHead.MakeHead();
+        if (madeHead2.IsFailure)
+        {
+            return madeHead2.Error;
+        }
+
         foreach (Beneficiary m in active.Where(m => m.Id != newHead.Id && m.Id != oldHead?.Id))
         {
             (FamilyRelation relation, string? other) = relations[m.Id];
@@ -198,11 +208,16 @@ internal sealed class ChangeFamilyHeadHandler(
 
         if (command.UpdateFamilyName)
         {
-            family.Rename(newHead.FullNameAr);
+            Result renamed = family.Rename(newHead.FullNameAr);
+            if (renamed.IsFailure)
+            {
+                return renamed.Error;
+            }
+
         }
 
         EnumInput.TryParseDefined(command.ReasonKind, out FamilyReasonKind reasonKind);
-        db.FamilyEvents.Add(FamilyEvent.Record(
+        Result<FamilyEvent> familyEvent1 = FamilyEvent.Record(
             family.Id, FamilyEventKind.HeadChanged, reasonKind, command.ReasonText,
             RestructureRules.Json(new
             {
@@ -214,7 +229,12 @@ internal sealed class ChangeFamilyHeadHandler(
                 familyNameBefore,
                 familyNameAfter = family.NameAr,
             }),
-            RestructureRules.Actor(currentUser), timeProvider.GetUtcNow().UtcDateTime));
+            RestructureRules.Actor(currentUser), timeProvider.GetUtcNow().UtcDateTime).AddTo(db.FamilyEvents);
+        if (familyEvent1.IsFailure)
+        {
+            return familyEvent1.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         await FamilyTotalsService.RecomputeAsync(db, family.Id, ct); // an old head who died or left leaves the count
         return Result.Success();
@@ -378,11 +398,21 @@ internal sealed class MoveBeneficiariesHandler(
             }
 
             string number = await DocumentNumbering.NextAsync(db, "ben_number_seq", "BEN", 4, ct);
-            target = Family.Create(
+            Result<Family> created = Family.Create(
                 number, nf.NameAr, nf.Phone, nf.PriorityId, nf.DeclaredHouseholdSize, nf.Address, nf.Notes, today,
-                nf.IncomeStatusId, nf.MonthlyIncome, nf.IncomeSources);
-            db.Families.Add(target);
-            await FamilyClassification.SetCaseTypesAsync(db, target.Id, nf.CaseTypeIds, ct);
+                nf.IncomeStatusId, nf.MonthlyIncome, nf.IncomeSources).AddTo(db.Families);
+            if (created.IsFailure)
+            {
+                return created.Error;
+            }
+
+            target = created.Value!;
+            Result caseTypes = await FamilyClassification.SetCaseTypesAsync(db, target.Id, nf.CaseTypeIds, ct);
+            if (caseTypes.IsFailure)
+            {
+                return caseTypes.Error;
+            }
+
             await db.SaveChangesAsync(ct);
         }
 
@@ -395,16 +425,34 @@ internal sealed class MoveBeneficiariesHandler(
         foreach (Beneficiary m in moved)
         {
             (FamilyRelation relation, string? other) = m.Id == splitHeadId ? (FamilyRelation.Other, "رب الأسرة الجديدة") : relations[m.Id];
-            m.MoveTo(target!.Id, relation, other);
+            Result movedTo2 = m.MoveTo(target!.Id, relation, other);
+            if (movedTo2.IsFailure)
+            {
+                return movedTo2.Error;
+            }
+
         }
 
         await db.SaveChangesAsync(ct);
 
         // 2nd save: the new heads, the relations to them, the events and the outbox row.
-        moved.FirstOrDefault(m => m.Id == splitHeadId)?.MakeHead();
+        if (moved.FirstOrDefault(m => m.Id == splitHeadId) is Beneficiary splitHead)
+        {
+            Result splitHeadMade = splitHead.MakeHead();
+            if (splitHeadMade.IsFailure)
+            {
+                return splitHeadMade.Error;
+            }
+        }
+
         if (sourceNewHead is not null)
         {
-            sourceNewHead.MakeHead();
+            Result madeHead = sourceNewHead.MakeHead();
+            if (madeHead.IsFailure)
+            {
+                return madeHead.Error;
+            }
+
             foreach (Beneficiary m in active.Where(m => !moved.Contains(m) && m.Id != sourceNewHead.Id))
             {
                 (FamilyRelation relation, string? other) = sourceRelations![m.Id];
@@ -424,15 +472,25 @@ internal sealed class MoveBeneficiariesHandler(
             sourceHeadChanged = headMoves,
             sourceNewHead = sourceNewHead is null ? null : RestructureRules.Ref(sourceNewHead),
         };
-        var sourceEvent = FamilyEvent.Record(
+        Result<FamilyEvent> sourceEventResult = FamilyEvent.Record(
             source.Id, split ? FamilyEventKind.Split : FamilyEventKind.MembersMovedOut, reasonKind, command.ReasonText,
-            RestructureRules.Json(payload(target!)), actor, now);
-        db.FamilyEvents.Add(sourceEvent);
-        db.FamilyEvents.Add(FamilyEvent.Record(
-            target!.Id, FamilyEventKind.MembersMovedIn, reasonKind, command.ReasonText, RestructureRules.Json(payload(source)), actor, now));
+            RestructureRules.Json(payload(target!)), actor, now).AddTo(db.FamilyEvents);
+        if (sourceEventResult.IsFailure)
+        {
+            return sourceEventResult.Error;
+        }
+
+        FamilyEvent sourceEvent = sourceEventResult.Value!;
+        Result<FamilyEvent> familyEvent2 = FamilyEvent.Record(
+            target!.Id, FamilyEventKind.MembersMovedIn, reasonKind, command.ReasonText, RestructureRules.Json(payload(source)), actor, now).AddTo(db.FamilyEvents);
+        if (familyEvent2.IsFailure)
+        {
+            return familyEvent2.Error;
+        }
+
         if (headMoves)
         {
-            db.FamilyEvents.Add(FamilyEvent.Record(
+            Result<FamilyEvent> familyEvent3 = FamilyEvent.Record(
                 source.Id, FamilyEventKind.HeadChanged, reasonKind, command.ReasonText,
                 RestructureRules.Json(new
                 {
@@ -441,7 +499,12 @@ internal sealed class MoveBeneficiariesHandler(
                     oldHeadStatus = "MovedOut",
                     relationsAfter = active.Where(m => !moved.Contains(m)).Select(m => new { m.Id, m.BeneficiaryNumber, relation = m.Relation.ToString() }).ToList(),
                 }),
-                actor, now));
+                actor, now).AddTo(db.FamilyEvents);
+            if (familyEvent3.IsFailure)
+            {
+                return familyEvent3.Error;
+            }
+
         }
 
         db.Outbox().Enqueue(new FamilyMembersMoved(
@@ -528,23 +591,43 @@ internal sealed class MergeFamilyHandler(
         foreach (Beneficiary m in moved)
         {
             (FamilyRelation relation, string? other) = relations[m.Id];
-            m.MoveTo(target.Id, relation, other);
+            Result movedTo = m.MoveTo(target.Id, relation, other);
+            if (movedTo.IsFailure)
+            {
+                return movedTo.Error;
+            }
+
         }
 
-        source.MarkMergedInto(target.Id, OrganizationCalendar.Today(timeProvider));
+        Result merged = source.MarkMergedInto(target.Id, OrganizationCalendar.Today(timeProvider));
+        if (merged.IsFailure)
+        {
+            return merged.Error;
+        }
+
         EnumInput.TryParseDefined(command.ReasonKind, out FamilyReasonKind reasonKind);
         Guid? actor = RestructureRules.Actor(currentUser);
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
         var members = moved.Select(m => new { m.Id, m.BeneficiaryNumber, m.FullNameAr, relationAfter = m.Relation.ToString() }).ToList();
-        var sourceEvent = FamilyEvent.Record(
+        Result<FamilyEvent> sourceEventResult = FamilyEvent.Record(
             source.Id, FamilyEventKind.MergedInto, reasonKind, command.ReasonText,
             RestructureRules.Json(new { otherFamily = new { id = target.Id, number = target.FamilyNumber, fullNameAr = target.NameAr }, members, relationsBefore = before }),
-            actor, now);
-        db.FamilyEvents.Add(sourceEvent);
-        db.FamilyEvents.Add(FamilyEvent.Record(
+            actor, now).AddTo(db.FamilyEvents);
+        if (sourceEventResult.IsFailure)
+        {
+            return sourceEventResult.Error;
+        }
+
+        FamilyEvent sourceEvent = sourceEventResult.Value!;
+        Result<FamilyEvent> familyEvent4 = FamilyEvent.Record(
             target.Id, FamilyEventKind.MergedFrom, reasonKind, command.ReasonText,
             RestructureRules.Json(new { otherFamily = new { id = source.Id, number = source.FamilyNumber, fullNameAr = source.NameAr }, members, relationsBefore = before }),
-            actor, now));
+            actor, now).AddTo(db.FamilyEvents);
+        if (familyEvent4.IsFailure)
+        {
+            return familyEvent4.Error;
+        }
+
         db.Outbox().Enqueue(new FamilyMerged(Guid.CreateVersion7(), timeProvider.GetUtcNow(), sourceEvent.Id, source.Id, target.Id));
         await db.SaveChangesAsync(ct);
         await CaseDataLifecycle.FollowPeopleAsync(db, [.. moved.Select(m => m.Id)], source.Id, target.Id, ct); // FC A3

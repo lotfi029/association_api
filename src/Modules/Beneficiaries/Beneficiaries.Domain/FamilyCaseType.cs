@@ -1,3 +1,4 @@
+using Beneficiaries.Domain.Errors;
 using SharedKernel;
 
 namespace Beneficiaries.Domain;
@@ -21,11 +22,11 @@ internal sealed class FamilyCaseType : IAuditable
     public Guid FamilyId { get; private set; }
     public Guid CaseTypeId { get; private set; }
 
-    public static FamilyCaseType Create(Guid beneficiaryId, Guid caseTypeId)
+    public static Result<FamilyCaseType> Create(Guid beneficiaryId, Guid caseTypeId)
     {
         if (beneficiaryId == Guid.Empty || caseTypeId == Guid.Empty)
         {
-            throw new ArgumentException("Both ids are required.");
+            return DomainErrors.IdRequired;
         }
 
         return new FamilyCaseType(beneficiaryId, caseTypeId);

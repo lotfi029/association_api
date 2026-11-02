@@ -1,3 +1,4 @@
+using Beneficiaries.Domain.Errors;
 using SharedKernel;
 
 namespace Beneficiaries.Domain;
@@ -68,18 +69,25 @@ internal sealed class Beneficiary : Entity, IAuditable
 
     /// <summary><paramref name="identity"/> is already validated (<see cref="IdentityRules.Resolve"/>). A head is created
     /// with <see cref="FamilyRelation.Head"/> whatever was sent.</summary>
-    public static Beneficiary Create(
+    public static Result<Beneficiary> Create(
         Guid familyId, string beneficiaryNumber, string fullNameAr, string? nickname, FamilyRelation relation,
         string? relationOther, bool isHead, ResolvedIdentity identity, Guid? socialStatusId, string? phone, bool isOrphan,
         string? notes, DateOnly registeredOn)
     {
         if (familyId == Guid.Empty)
         {
-            throw new ArgumentException("A family is required.", nameof(familyId));
+            return DomainErrors.IdRequired;
         }
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(beneficiaryNumber);
-        ArgumentException.ThrowIfNullOrWhiteSpace(fullNameAr);
+        if (DomainErrors.Blank(beneficiaryNumber))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
+        if (DomainErrors.Blank(fullNameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
 
         var person = new Beneficiary
         {
@@ -102,12 +110,15 @@ internal sealed class Beneficiary : Entity, IAuditable
 
     /// <summary>The personal fields. The relation is changed here only for a non-head; the head's relation changes only
     /// through the head change.</summary>
-    public void UpdateDetails(
+    public Result UpdateDetails(
         string fullNameAr, string? nickname, FamilyRelation relation, string? relationOther, ResolvedIdentity identity,
         Guid? socialStatusId, string? phone, bool isOrphan, Guid? educationStatusId, string? educationDetail,
         Guid? workStatusId, string? occupation, string? notes)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(fullNameAr);
+        if (DomainErrors.Blank(fullNameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
         FullNameAr = fullNameAr;
         Nickname = nickname;
         ApplyIdentity(identity);
@@ -123,20 +134,23 @@ internal sealed class Beneficiary : Entity, IAuditable
         {
             SetRelationCore(relation, relationOther);
         }
+
+        return Result.Success();
     }
 
     /// <summary>FC A1 (ERD rule 12, R7): the person's own waiting flag - set or cleared only on a user's request (W3);
     /// only an Active person can wait (<c>CK_Beneficiaries_Waiting</c>).</summary>
-    public void SetWaiting(bool isWaiting, DateOnly since, string? reason)
+    public Result SetWaiting(bool isWaiting, DateOnly since, string? reason)
     {
         if (isWaiting && Status != BeneficiaryStatus.Active)
         {
-            throw new InvalidOperationException("Only an active person can be on the waiting list.");
+            return BeneficiaryErrors.NotActiveForWaiting;
         }
 
         IsWaiting = isWaiting;
         WaitingSince = isWaiting ? since : null;
         WaitingReason = isWaiting ? reason : null;
+        return Result.Success();
     }
 
     private void ApplyIdentity(ResolvedIdentity identity)
@@ -168,11 +182,11 @@ internal sealed class Beneficiary : Entity, IAuditable
 
     /// <summary>Plan §4.2: a head cannot leave or die through this - the head is replaced first (the caller returns
     /// <c>Beneficiary.HeadMustBeReplaced</c>). Back to Active clears the date and reason.</summary>
-    public void ChangeStatus(BeneficiaryStatus status, DateOnly? date, string? reason)
+    public Result ChangeStatus(BeneficiaryStatus status, DateOnly? date, string? reason)
     {
         if (IsHead && status != BeneficiaryStatus.Active)
         {
-            throw new InvalidOperationException("The head must be replaced before leaving or dying.");
+            return BeneficiaryErrors.HeadMustBeReplaced;
         }
 
         Status = status;
@@ -185,26 +199,29 @@ internal sealed class Beneficiary : Entity, IAuditable
             WaitingSince = null;
             WaitingReason = null;
         }
+
+        return Result.Success();
     }
 
     /// <summary>A4 (plan §4.3): this member becomes the head - Active only.</summary>
-    public void MakeHead()
+    public Result MakeHead()
     {
         if (Status != BeneficiaryStatus.Active)
         {
-            throw new InvalidOperationException("Only an active member can become the head.");
+            return FamilyErrors.NewHeadInvalid;
         }
 
         IsHead = true;
         SetRelationCore(FamilyRelation.Head, null);
+        return Result.Success();
     }
 
     /// <summary>A4: the old head steps down - an ordinary member with a new relation to the new head, or Deceased / Left.</summary>
-    public void StepDown(FamilyRelation relation, string? relationOther, BeneficiaryStatus status, DateOnly? date, string? reason)
+    public Result StepDown(FamilyRelation relation, string? relationOther, BeneficiaryStatus status, DateOnly? date, string? reason)
     {
         IsHead = false;
         SetRelationCore(relation == FamilyRelation.Head ? FamilyRelation.Other : relation, relationOther);
-        ChangeStatus(status, date, reason);
+        return ChangeStatus(status, date, reason);
     }
 
     /// <summary>A4: the relation to a (new) head - never Head itself (use <see cref="MakeHead"/>).</summary>
@@ -220,16 +237,17 @@ internal sealed class Beneficiary : Entity, IAuditable
 
     /// <summary>A4 (plan §4.4/§4.5): the member joins another family, keeping its number. It arrives as an ordinary member
     /// unless the caller makes it the target's head afterwards.</summary>
-    public void MoveTo(Guid familyId, FamilyRelation relation, string? relationOther)
+    public Result MoveTo(Guid familyId, FamilyRelation relation, string? relationOther)
     {
         if (familyId == Guid.Empty)
         {
-            throw new ArgumentException("A family is required.", nameof(familyId));
+            return DomainErrors.IdRequired;
         }
 
         FamilyId = familyId;
         IsHead = false;
         SetRelationCore(relation == FamilyRelation.Head ? FamilyRelation.Other : relation, relationOther);
+        return Result.Success();
     }
 
     public string RelationAr => FamilyLabels.RelationAr(Relation, RelationOther);

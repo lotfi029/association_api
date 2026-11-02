@@ -1,3 +1,4 @@
+using Beneficiaries.Domain.Errors;
 using SharedKernel;
 
 namespace Beneficiaries.Domain.CaseData;
@@ -31,11 +32,11 @@ internal abstract class FamilyMoneyLine : Entity, IAuditable
         }
     }
 
-    protected void Set(Guid familyId, Guid? beneficiaryId, Guid? needLineId, decimal amount, string? note)
+    protected Result Set(Guid familyId, Guid? beneficiaryId, Guid? needLineId, decimal amount, string? note)
     {
         if (amount < 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(amount), "An amount cannot be negative.");
+            return DomainErrors.AmountNegative;
         }
 
         FamilyId = familyId;
@@ -43,6 +44,7 @@ internal abstract class FamilyMoneyLine : Entity, IAuditable
         NeedLineId = needLineId;
         Amount = amount;
         Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        return Result.Success();
     }
 }
 
@@ -54,11 +56,11 @@ internal sealed class FamilyIncome : FamilyMoneyLine
 
     public Guid IncomeTypeId { get; private set; }
 
-    public static FamilyIncome Create(Guid familyId, Guid? beneficiaryId, Guid incomeTypeId, Guid? needLineId, decimal amount, string? note)
+    public static Result<FamilyIncome> Create(Guid familyId, Guid? beneficiaryId, Guid incomeTypeId, Guid? needLineId, decimal amount, string? note)
     {
         var line = new FamilyIncome { IncomeTypeId = incomeTypeId };
-        line.Set(familyId, beneficiaryId, needLineId, amount, note);
-        return line;
+        Result set = line.Set(familyId, beneficiaryId, needLineId, amount, note);
+        return set.IsFailure ? set.Error : line;
     }
 }
 
@@ -70,10 +72,10 @@ internal sealed class FamilyExpense : FamilyMoneyLine
 
     public Guid ExpenseTypeId { get; private set; }
 
-    public static FamilyExpense Create(Guid familyId, Guid? beneficiaryId, Guid expenseTypeId, Guid? needLineId, decimal amount, string? note)
+    public static Result<FamilyExpense> Create(Guid familyId, Guid? beneficiaryId, Guid expenseTypeId, Guid? needLineId, decimal amount, string? note)
     {
         var line = new FamilyExpense { ExpenseTypeId = expenseTypeId };
-        line.Set(familyId, beneficiaryId, needLineId, amount, note);
-        return line;
+        Result set = line.Set(familyId, beneficiaryId, needLineId, amount, note);
+        return set.IsFailure ? set.Error : line;
     }
 }

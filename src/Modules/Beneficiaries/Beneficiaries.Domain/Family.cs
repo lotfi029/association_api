@@ -1,3 +1,4 @@
+using Beneficiaries.Domain.Errors;
 using SharedKernel;
 
 namespace Beneficiaries.Domain;
@@ -109,25 +110,33 @@ internal sealed class Family : Entity, IAuditable
         OpenNeedsMonthlyCost = monthlyCost;
     }
 
-    public static Family Create(
+    public static Result<Family> Create(
         string familyNumber, string nameAr, string? phone, Guid? priorityId, int? declaredHouseholdSize,
         string? address, string? notes, DateOnly registeredOn, Guid? incomeStatusId, decimal? monthlyIncome, string? incomeSources)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(familyNumber);
+        if (DomainErrors.Blank(familyNumber))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
         var family = new Family { FamilyNumber = familyNumber, RegisteredOn = registeredOn, StatusSince = registeredOn };
-        family.Update(nameAr, phone, priorityId, declaredHouseholdSize, address, notes, incomeStatusId, monthlyIncome, incomeSources);
-        return family;
+        Result updated = family.Update(nameAr, phone, priorityId, declaredHouseholdSize, address, notes, incomeStatusId, monthlyIncome, incomeSources);
+        return updated.IsFailure ? updated.Error : family;
     }
 
     /// <summary>The family-level fields only - people have their own endpoints.</summary>
-    public void Update(
+    public Result Update(
         string nameAr, string? phone, Guid? priorityId, int? declaredHouseholdSize, string? address,
         string? notes, Guid? incomeStatusId, decimal? monthlyIncome, string? incomeSources)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         if (monthlyIncome is < 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(monthlyIncome), "The monthly income cannot be negative.");
+            return DomainErrors.IncomeNegative;
         }
 
         NameAr = nameAr;
@@ -139,13 +148,19 @@ internal sealed class Family : Entity, IAuditable
         IncomeStatusId = incomeStatusId;
         MonthlyIncome = monthlyIncome;
         IncomeSources = incomeSources;
+        return Result.Success();
     }
 
     /// <summary>A4 (plan §4.3): «تحديث اسم الأسرة إلى اسم رب الأسرة الجديد».</summary>
-    public void Rename(string nameAr)
+    public Result Rename(string nameAr)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         NameAr = nameAr;
+        return Result.Success();
     }
 
     /// <summary>FC A1 (ERD rule 12): the family's state, with the date it took effect and a reason (required for every
@@ -160,14 +175,20 @@ internal sealed class Family : Entity, IAuditable
     }
 
     /// <summary>A4 (plan §4.5): the source of a merge - inactive, pointing at the target, never deleted.</summary>
-    public void MarkMergedInto(Guid intoFamilyId, DateOnly today)
+    public Result MarkMergedInto(Guid intoFamilyId, DateOnly today)
     {
-        if (intoFamilyId == Guid.Empty || intoFamilyId == Id)
+        if (intoFamilyId == Guid.Empty)
         {
-            throw new ArgumentException("A different family is required.", nameof(intoFamilyId));
+            return DomainErrors.IdRequired;
+        }
+
+        if (intoFamilyId == Id)
+        {
+            return FamilyErrors.SameFamily;
         }
 
         MergedIntoId = intoFamilyId;
         ChangeStatus(FamilyStatus.Inactive, today, "دمج في أسرة أخرى");
+        return Result.Success();
     }
 }

@@ -1882,4 +1882,43 @@
   <data name="NeedCategory.RulesLocked" xml:space="preserve">
     <value>لهذا التصنيف الرئيسي احتياجات مسجلة — لا تتغير قواعده (لمن، حساس، الحد الأدنى للسن، الحالات الاجتماعية).</value>
   </data>
+  <data name="Domain.NameRequired" xml:space="preserve">
+    <value>الاسم مطلوب.</value>
+  </data>
+  <data name="Domain.IdRequired" xml:space="preserve">
+    <value>معرّف مطلوب غير موجود.</value>
+  </data>
+  <data name="Domain.NumberRequired" xml:space="preserve">
+    <value>الرقم مطلوب.</value>
+  </data>
+  <data name="Family.IncomeNegative" xml:space="preserve">
+    <value>لا يمكن أن يكون الدخل الشهري سالبًا.</value>
+  </data>
+  <data name="FamilyMoney.AmountNegative" xml:space="preserve">
+    <value>لا يمكن أن يكون المبلغ سالبًا.</value>
+  </data>
+  <data name="NeedCategory.UnitCostNegative" xml:space="preserve">
+    <value>لا يمكن أن يكون سعر الوحدة الافتراضي سالبًا.</value>
+  </data>
+  <data name="NeedLine.QuantityInvalid" xml:space="preserve">
+    <value>يجب أن تكون الكمية أكبر من صفر.</value>
+  </data>
+  <data name="NeedLine.UnitCostNegative" xml:space="preserve">
+    <value>لا يمكن أن يكون سعر الوحدة سالبًا.</value>
+  </data>
+  <data name="Attachment.TitleRequired" xml:space="preserve">
+    <value>عنوان المرفق مطلوب.</value>
+  </data>
+  <data name="Attachment.FileRequired" xml:space="preserve">
+    <value>بيانات الملف (الاسم والنوع والمسار والبصمة) مطلوبة.</value>
+  </data>
+  <data name="FamilyEvent.ReasonRequired" xml:space="preserve">
+    <value>السبب مطلوب.</value>
+  </data>
+  <data name="FamilyEvent.PayloadRequired" xml:space="preserve">
+    <value>تفاصيل الحدث مطلوبة.</value>
+  </data>
+  <data name="Priority.ColorRequired" xml:space="preserve">
+    <value>اللون مطلوب.</value>
+  </data>
 </root>

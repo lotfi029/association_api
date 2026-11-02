@@ -66,13 +66,19 @@ internal static class FamilyClassification
     }
 
     /// <summary>Makes the beneficiary's link rows exactly <paramref name="caseTypeIds"/>.</summary>
-    public static async Task SetCaseTypesAsync(BeneficiariesDbContext db, Guid beneficiaryId, IReadOnlyList<Guid> caseTypeIds, CancellationToken ct)
+    public static async Task<Result> SetCaseTypesAsync(BeneficiariesDbContext db, Guid beneficiaryId, IReadOnlyList<Guid> caseTypeIds, CancellationToken ct)
     {
         List<FamilyCaseType> current = await db.FamilyCaseTypes.Where(l => l.FamilyId == beneficiaryId).ToListAsync(ct);
         db.FamilyCaseTypes.RemoveRange(current.Where(l => !caseTypeIds.Contains(l.CaseTypeId)));
         foreach (Guid caseTypeId in caseTypeIds.Where(c => current.All(l => l.CaseTypeId != c)))
         {
-            db.FamilyCaseTypes.Add(FamilyCaseType.Create(beneficiaryId, caseTypeId));
+            Result<FamilyCaseType> familyCaseType1 = FamilyCaseType.Create(beneficiaryId, caseTypeId).AddTo(db.FamilyCaseTypes);
+            if (familyCaseType1.IsFailure)
+            {
+                return familyCaseType1.Error;
+            }
         }
+
+        return Result.Success();
     }
 }

@@ -20,7 +20,13 @@ internal sealed class CreateWorkStatusHandler(BeneficiariesDbContext db) : IComm
 {
     public async Task<Result<Guid>> HandleAsync(CreateWorkStatusCommand command, CancellationToken ct = default)
     {
-        var status = WorkStatus.Create(command.NameAr);
+        Result<WorkStatus> statusResult = WorkStatus.Create(command.NameAr);
+        if (statusResult.IsFailure)
+        {
+            return statusResult.Error;
+        }
+
+        WorkStatus status = statusResult.Value!;
         db.WorkStatuses.Add(status);
         await db.SaveChangesAsync(ct);
         return Result.Success(status.Id);
@@ -46,7 +52,12 @@ internal sealed class UpdateWorkStatusHandler(BeneficiariesDbContext db) : IComm
             return Result.Failure(LookupErrors.WorkStatusNotFound);
         }
 
-        status.Update(command.NameAr);
+        Result updated = status.Update(command.NameAr);
+        if (updated.IsFailure)
+        {
+            return updated.Error;
+        }
+
 
         if (command.IsActive)
         {

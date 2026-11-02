@@ -1,3 +1,4 @@
+using Beneficiaries.Domain.Errors;
 using SharedKernel;
 
 namespace Beneficiaries.Domain;
@@ -59,20 +60,25 @@ internal sealed class Attachment : Entity, IAuditable
     public Guid UploadedByEmployeeId { get; private set; }
     public DateTime UploadedAtUtc { get; private set; }
 
-    public static Attachment Create(
+    public static Result<Attachment> Create(
         Guid beneficiaryId, string title, string originalName, string contentType, long sizeBytes, string storagePath,
         string sha256, bool isImage, Guid uploadedByEmployeeId, DateTime uploadedAtUtc)
     {
         if (beneficiaryId == Guid.Empty)
         {
-            throw new ArgumentException("Beneficiary id is required.", nameof(beneficiaryId));
+            return DomainErrors.IdRequired;
         }
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(title);
-        ArgumentException.ThrowIfNullOrWhiteSpace(originalName);
-        ArgumentException.ThrowIfNullOrWhiteSpace(contentType);
-        ArgumentException.ThrowIfNullOrWhiteSpace(storagePath);
-        ArgumentException.ThrowIfNullOrWhiteSpace(sha256);
+        if (DomainErrors.Blank(title))
+        {
+            return DomainErrors.AttachmentTitleRequired;
+        }
+
+        if (DomainErrors.Blank(originalName) || DomainErrors.Blank(contentType) || DomainErrors.Blank(storagePath)
+            || DomainErrors.Blank(sha256))
+        {
+            return DomainErrors.AttachmentFileRequired;
+        }
 
         return new Attachment(
             beneficiaryId, title.Trim(), originalName, contentType, sizeBytes, storagePath, sha256, isImage, uploadedByEmployeeId, uploadedAtUtc);

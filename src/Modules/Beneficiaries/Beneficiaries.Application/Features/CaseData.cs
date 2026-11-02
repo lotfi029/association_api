@@ -255,7 +255,7 @@ internal sealed class CreateCaseLookupHandler(BeneficiariesDbContext db) : IComm
 
         string name = command.NameAr.Trim();
         int sort = command.SortOrder ?? 0;
-        CaseLookup row;
+        Result<CaseLookup> row;
         switch (command.Kind)
         {
             case CaseLookupKinds.Centers:
@@ -269,7 +269,7 @@ internal sealed class CreateCaseLookupHandler(BeneficiariesDbContext db) : IComm
                     return Result.Failure<Guid>(CaseDataErrors.LookupParentNotFound);
                 }
 
-                row = Center.Create(gov, name, sort);
+                row = Lift(Center.Create(gov, name, sort));
                 break;
             case CaseLookupKinds.Villages:
                 if (command.ParentId is not Guid center)
@@ -282,19 +282,19 @@ internal sealed class CreateCaseLookupHandler(BeneficiariesDbContext db) : IComm
                     return Result.Failure<Guid>(CaseDataErrors.LookupParentNotFound);
                 }
 
-                row = Village.Create(center, name, sort);
+                row = Lift(Village.Create(center, name, sort));
                 break;
             case CaseLookupKinds.Governorates:
-                row = Governorate.Create(name, sort, command.Code);
+                row = Lift(Governorate.Create(name, sort, command.Code));
                 break;
             case CaseLookupKinds.IncomeTypes:
-                row = IncomeType.Create(name, sort);
+                row = Lift(IncomeType.Create(name, sort));
                 break;
             case CaseLookupKinds.ExpenseTypes:
-                row = ExpenseType.Create(name, sort);
+                row = Lift(ExpenseType.Create(name, sort));
                 break;
             default:
-                row = DocumentType.Create(name, sort);
+                row = Lift(DocumentType.Create(name, sort));
                 break;
         }
 
@@ -304,10 +304,18 @@ internal sealed class CreateCaseLookupHandler(BeneficiariesDbContext db) : IComm
             return Result.Failure<Guid>(CaseDataErrors.LookupNameTaken);
         }
 
-        db.Add(row);
+        if (row.IsFailure)
+        {
+            return row.Error;
+        }
+
+        db.Add(row.Value!);
         await db.SaveChangesAsync(ct);
-        return row.Id;
+        return row.Value!.Id;
     }
+
+    private static Result<CaseLookup> Lift<T>(Result<T> created)
+        where T : CaseLookup => created.IsFailure ? created.Error : created.Value!;
 }
 
 internal sealed class UpdateCaseLookupHandler(BeneficiariesDbContext db) : ICommandHandler<UpdateCaseLookupCommand>
@@ -333,7 +341,12 @@ internal sealed class UpdateCaseLookupHandler(BeneficiariesDbContext db) : IComm
             return Result.Failure(CaseDataErrors.LookupNameTaken);
         }
 
-        row.Update(name, command.SortOrder ?? row.SortOrder);
+        Result updated = row.Update(name, command.SortOrder ?? row.SortOrder);
+        if (updated.IsFailure)
+        {
+            return updated.Error;
+        }
+
         if (row is Governorate g)
         {
             g.SetCode(command.Code);
@@ -523,9 +536,15 @@ internal sealed class ReplaceFamilyMoneyHandler(BeneficiariesDbContext db, ICurr
                 return Result.Failure<FamilyTotals>(CaseDataErrors.MoneyLineDuplicate);
             }
 
-            fresh.Add(incomes
-                ? IncomeLine.Create(command.FamilyId, person, line.TypeId, line.NeedLineId, line.Amount, line.Note)
-                : ExpenseLine.Create(command.FamilyId, person, line.TypeId, line.NeedLineId, line.Amount, line.Note));
+            Result<FamilyMoneyLine> created = incomes
+                ? Lift(IncomeLine.Create(command.FamilyId, person, line.TypeId, line.NeedLineId, line.Amount, line.Note))
+                : Lift(ExpenseLine.Create(command.FamilyId, person, line.TypeId, line.NeedLineId, line.Amount, line.Note));
+            if (created.IsFailure)
+            {
+                return created.Error;
+            }
+
+            fresh.Add(created.Value!);
         }
 
         db.RemoveRange(stored.Where(s => !keptIds.Contains(s.Id)));
@@ -536,6 +555,9 @@ internal sealed class ReplaceFamilyMoneyHandler(BeneficiariesDbContext db, ICurr
         FamilyTotals? totals = await FamilyTotalsService.RecomputeAsync(db, command.FamilyId, ct, incomeLinesRemoved);
         return totals!;
     }
+
+    private static Result<FamilyMoneyLine> Lift<T>(Result<T> created)
+        where T : FamilyMoneyLine => created.IsFailure ? created.Error : created.Value!;
 }
 
 // ─── housing and research ────────────────────────────────────────────────────────────────────────────────────────────────

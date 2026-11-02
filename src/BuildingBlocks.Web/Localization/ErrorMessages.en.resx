@@ -1870,4 +1870,43 @@
   <data name="NeedCategory.RulesLocked" xml:space="preserve">
     <value>This root already has needs - its rules (for whom, sensitive, minimum age, social statuses) can't change.</value>
   </data>
+  <data name="Domain.NameRequired" xml:space="preserve">
+    <value>A name is required.</value>
+  </data>
+  <data name="Domain.IdRequired" xml:space="preserve">
+    <value>A required id is missing.</value>
+  </data>
+  <data name="Domain.NumberRequired" xml:space="preserve">
+    <value>A number is required.</value>
+  </data>
+  <data name="Family.IncomeNegative" xml:space="preserve">
+    <value>The monthly income cannot be negative.</value>
+  </data>
+  <data name="FamilyMoney.AmountNegative" xml:space="preserve">
+    <value>An amount cannot be negative.</value>
+  </data>
+  <data name="NeedCategory.UnitCostNegative" xml:space="preserve">
+    <value>The default unit cost cannot be negative.</value>
+  </data>
+  <data name="NeedLine.QuantityInvalid" xml:space="preserve">
+    <value>The quantity must be greater than zero.</value>
+  </data>
+  <data name="NeedLine.UnitCostNegative" xml:space="preserve">
+    <value>The unit cost cannot be negative.</value>
+  </data>
+  <data name="Attachment.TitleRequired" xml:space="preserve">
+    <value>A title is required.</value>
+  </data>
+  <data name="Attachment.FileRequired" xml:space="preserve">
+    <value>The file name, type, path and hash are required.</value>
+  </data>
+  <data name="FamilyEvent.ReasonRequired" xml:space="preserve">
+    <value>A reason is required.</value>
+  </data>
+  <data name="FamilyEvent.PayloadRequired" xml:space="preserve">
+    <value>The event details are required.</value>
+  </data>
+  <data name="Priority.ColorRequired" xml:space="preserve">
+    <value>A colour is required.</value>
+  </data>
 </root>

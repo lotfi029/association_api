@@ -108,19 +108,34 @@ internal sealed class CreateFamilyHandler(BeneficiariesDbContext db, ICurrentUse
         }
 
         string number = await DocumentNumbering.NextAsync(db, "ben_number_seq", "BEN", 4, ct);
-        var family = Family.Create(
+        Result<Family> familyResult = Family.Create(
             number, command.NameAr, command.Phone, command.PriorityId, command.DeclaredHouseholdSize,
             command.Address, command.Notes, today, command.IncomeStatusId, command.MonthlyIncome, command.IncomeSources);
+        if (familyResult.IsFailure)
+        {
+            return familyResult.Error;
+        }
+
+        Family family = familyResult.Value!;
         family.SetAddress(command.GovernorateId, command.CenterId, command.VillageId);
         family.SetCaseFlags(command.BenefitsFromFoodBank, command.HasRationCard);
         db.Families.Add(family);
 
         for (int i = 0; i < people.Length; i++)
         {
-            await BeneficiaryWriter.AddAsync(db, family.Id, people[i], identities[i], isHead: i == 0, health, today, ct);
+            Result<Beneficiary> added = await BeneficiaryWriter.AddAsync(db, family.Id, people[i], identities[i], isHead: i == 0, health, today, ct);
+            if (added.IsFailure)
+            {
+                return added.Error;
+            }
         }
 
-        await FamilyClassification.SetCaseTypesAsync(db, family.Id, command.CaseTypeIds, ct);
+        Result caseTypes = await FamilyClassification.SetCaseTypesAsync(db, family.Id, command.CaseTypeIds, ct);
+        if (caseTypes.IsFailure)
+        {
+            return caseTypes.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         await FamilyTotalsService.RecomputeAsync(db, family.Id, ct);
         return Result.Success(family.Id);

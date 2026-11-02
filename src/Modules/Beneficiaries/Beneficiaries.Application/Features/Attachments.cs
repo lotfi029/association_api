@@ -140,12 +140,17 @@ internal sealed class UploadAttachmentHandler(
 
         PendingFileWrite pending = await fileStorage.WriteTempAsync("Beneficiaries", "Beneficiary", command.FamilyId, extension, command.Content, ct);
 
-        var attachment = Attachment.Create(
+        Result<Attachment> attachmentResult = Attachment.Create(
             command.FamilyId, command.Title, Path.GetFileName(command.OriginalFileName), FileSignatures.ContentTypeFor(extension),
             command.Content.LongLength, pending.RelativePath, pending.Sha256, AttachmentRules.IsImage(extension),
-            Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime);
-        db.Attachments.Add(attachment);
+            Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime).AddTo(db.Attachments);
+        if (attachmentResult.IsFailure)
+        {
+            await fileStorage.DeleteAsync(pending, ct);
+            return attachmentResult.Error;
+        }
 
+        Attachment attachment = attachmentResult.Value!;
         try
         {
             await db.SaveChangesAsync(ct);

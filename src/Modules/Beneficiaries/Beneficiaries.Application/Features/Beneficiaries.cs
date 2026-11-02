@@ -202,14 +202,20 @@ internal static class BeneficiaryWriter
 
     /// <summary>A new member of <paramref name="familyId"/>, numbered from <c>ben_fam_number_seq</c>. The caller has checked
     /// the input (national id, lookups). A head is always «رب الأسرة».</summary>
-    public static async Task<Beneficiary> AddAsync(
+    public static async Task<Result<Beneficiary>> AddAsync(
         BeneficiariesDbContext db, Guid familyId, BeneficiaryInput input, ResolvedIdentity identity, bool isHead, bool health, DateOnly today, CancellationToken ct)
     {
         string number = await DocumentNumbering.NextAsync(db, "ben_fam_number_seq", Beneficiary.NumberPrefix, Beneficiary.NumberWidth, ct);
         BeneficiaryInputs.TryRelation(input.Relation, out FamilyRelation relation);
-        var member = Beneficiary.Create(
+        Result<Beneficiary> memberResult = Beneficiary.Create(
             familyId, number, input.FullNameAr, input.Nickname, relation, input.RelationOther, isHead, identity, input.SocialStatusId,
             input.Phone, input.IsOrphan, input.Notes, today);
+        if (memberResult.IsFailure)
+        {
+            return memberResult.Error;
+        }
+
+        Beneficiary member = memberResult.Value!;
         member.SetEducationAndWork(input.EducationStatusId, input.EducationDetail, input.WorkStatusId, input.Occupation);
         if (health)
         {
@@ -379,10 +385,15 @@ internal sealed class AddBeneficiaryHandler(BeneficiariesDbContext db, ICurrentU
             return Result.Failure<Guid>(check.Error);
         }
 
-        Beneficiary member = await BeneficiaryWriter.AddAsync(db, command.FamilyId, command.Member, identity.Value, false, health, OrganizationCalendar.Today(timeProvider), ct);
+        Result<Beneficiary> member = await BeneficiaryWriter.AddAsync(db, command.FamilyId, command.Member, identity.Value, false, health, OrganizationCalendar.Today(timeProvider), ct);
+        if (member.IsFailure)
+        {
+            return member.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         await FamilyTotalsService.RecomputeAsync(db, command.FamilyId, ct); // FC A2 (F8): the active-members count
-        return Result.Success(member.Id);
+        return Result.Success(member.Value!.Id);
     }
 }
 
@@ -439,9 +450,14 @@ internal sealed class UpdateBeneficiaryHandler(BeneficiariesDbContext db, ICurre
         }
 
         BeneficiaryInput m = command.Member;
-        member.UpdateDetails(
+        Result updated = member.UpdateDetails(
             m.FullNameAr, m.Nickname, relation, m.RelationOther, identity.Value, m.SocialStatusId, m.Phone, m.IsOrphan,
             m.EducationStatusId, m.EducationDetail, m.WorkStatusId, m.Occupation, m.Notes);
+        if (updated.IsFailure)
+        {
+            return updated.Error;
+        }
+
         if (health)
         {
             member.SetHealth(m.HealthStatusId, m.HasDisability ?? false, m.HealthNotes);
@@ -500,7 +516,12 @@ internal sealed class SetBeneficiaryWaitingHandler(BeneficiariesDbContext db, Ti
             }
         }
 
-        member.SetWaiting(command.IsWaiting, OrganizationCalendar.Today(timeProvider), command.Reason?.Trim());
+        Result waiting = member.SetWaiting(command.IsWaiting, OrganizationCalendar.Today(timeProvider), command.Reason?.Trim());
+        if (waiting.IsFailure)
+        {
+            return waiting.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -561,12 +582,17 @@ internal sealed class ChangeBeneficiaryStatusHandler(
 
         DateOnly today = OrganizationCalendar.Today(timeProvider);
         BeneficiaryStatus from = member.Status;
-        member.ChangeStatus(status, command.Date ?? today, command.Reason);
+        Result changed = member.ChangeStatus(status, command.Date ?? today, command.Reason);
+        if (changed.IsFailure)
+        {
+            return changed.Error;
+        }
+
         await NeedLifecycle.CancelOpenLinesAsync(db, member.Id, status, command.Date ?? today, ct); // ERD rule 15
         FamilyReasonKind reasonKind = EnumInput.TryParseDefined(command.ReasonKind, out FamilyReasonKind k)
             ? k
             : status == BeneficiaryStatus.Deceased ? FamilyReasonKind.Death : FamilyReasonKind.Other;
-        db.FamilyEvents.Add(FamilyEvent.Record(
+        Result<FamilyEvent> familyEvent1 = FamilyEvent.Record(
             command.FamilyId, FamilyEventKind.MemberStatusChanged, reasonKind, command.Reason,
             System.Text.Json.JsonSerializer.Serialize(new
             {
@@ -577,7 +603,12 @@ internal sealed class ChangeBeneficiaryStatusHandler(
                 to = status.ToString(),
                 date = command.Date ?? today,
             }),
-            Guid.TryParse(currentUser.UserId, out Guid actor) ? actor : null, timeProvider.GetUtcNow().UtcDateTime));
+            Guid.TryParse(currentUser.UserId, out Guid actor) ? actor : null, timeProvider.GetUtcNow().UtcDateTime).AddTo(db.FamilyEvents);
+        if (familyEvent1.IsFailure)
+        {
+            return familyEvent1.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         await FamilyTotalsService.RecomputeAsync(db, member.FamilyId, ct); // FC A2 (F8): the active-members count
         return Result.Success();

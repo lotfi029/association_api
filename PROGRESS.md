@@ -17435,3 +17435,28 @@ a restructure takes both families' keys up front (FC-FIX-1 H1), so no cycle exis
 
 Regression after the change: fc1 9/9, fc2 8/8, fc3 9/9, ex1 7/7, ex2 6/6, fam 36/36, bs 46/46, fcfix1 8/8 (6 amended:
 Waiting allowed), fcfix2 9/9. Build `-warnaserror` 0/0; no pending model changes.
+
+## FC-FIX-2c — Beneficiaries.Domain returns Result, never throws (cloud, claude/zen-tesla-fhzde4)
+
+Owner request: "in the domains don't throw an exceptions just Result object" (scope: Beneficiaries first, every throw incl.
+argument guards). Overrides CLAUDE.md H1 for this module only (CLAUDE.md `### FC-FIX-2 corrections`).
+
+- **46 throws removed from `Beneficiaries.Domain`** (counted at HEAD with the gate's own pattern): 31 argument guards
+  (`ArgumentException.ThrowIfNullOrWhiteSpace`, empty-Guid `ArgumentException`), 5 ranges (`ArgumentOutOfRangeException`),
+  5 state checks (`InvalidOperationException`), and their pass-throughs. Factories return `Result<T>` (`Family`, `Beneficiary`,
+  `FamilyEvent`, `Attachment`, `FamilyCaseType`, `NeedCategory`, the 6 case lookups, the 6 status/type lookups, `BeneficiaryPriority`,
+  `FamilyIncome`/`FamilyExpense`); failing mutators return `Result` (`Family.Update/Rename/MarkMergedInto`, `Beneficiary.UpdateDetails/
+  SetWaiting/ChangeStatus/MakeHead/StepDown/MoveTo`, `NeedCategory.UpdateRoot/UpdateNode`, `NeedLine.Update`, lookup `Update`s).
+- **New codes** (`Errors/DomainErrors.cs`, both resx): `Domain.NameRequired`, `Domain.IdRequired`, `Domain.NumberRequired`,
+  `Family.IncomeNegative`, `FamilyMoney.AmountNegative`, `NeedCategory.UnitCostNegative`, `NeedLine.QuantityInvalid`,
+  `NeedLine.UnitCostNegative`, `Attachment.TitleRequired`, `Attachment.FileRequired`, `FamilyEvent.ReasonRequired`,
+  `FamilyEvent.PayloadRequired`, `Priority.ColorRequired` (13). The state checks reuse `Beneficiary.NotActiveForWaiting`,
+  `FamilyMember.HeadMustBeReplaced`, `Family.NewHeadInvalid`, `NeedCategory.TooDeep`, `Family.SameFamily`.
+  `check-resx Beneficiaries`: 116 codes, 0 missing.
+- **Callers**: 53 failure checks across 15 Application files; `DomainResults.AddTo` stages an accepted row;
+  `BeneficiaryWriter.AddAsync` and `FamilyClassification.SetCaseTypesAsync` now return results; an attachment whose domain
+  create fails deletes its temp file. Validators still run first, so no API answer changes.
+- **Gate**: `scripts/check-domain-throws.sh Beneficiaries` (from `format-check.sh`, so CI). Positive controls:
+  `DOMAIN_THROWS_BREAK=1` → exit 1 naming the planted file; against the HEAD domain → FAIL (it lists the old throws); now → ok.
+- **Gates**: build `-warnaserror` 0 errors; `format-check.sh` exit 0 (nameen + domain-throws ok); `check-resx` 0 missing.
+- **Regression** on the Part A build: fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, fam, bs = **138/138**.

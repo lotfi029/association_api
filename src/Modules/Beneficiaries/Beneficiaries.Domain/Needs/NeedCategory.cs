@@ -1,3 +1,4 @@
+using Beneficiaries.Domain.Errors;
 using SharedKernel;
 
 namespace Beneficiaries.Domain.Needs;
@@ -30,45 +31,55 @@ internal sealed class NeedCategory : Entity, IAuditable
     public decimal? DefaultUnitCost { get; private set; }
     public int SortOrder { get; private set; }
 
-    public static NeedCategory CreateRoot(
+    public static Result<NeedCategory> CreateRoot(
         string nameAr, NeedTarget target, bool isSensitive, short? minAge, string? socialStatusFilter, bool isSelectable,
         string? defaultUnit, decimal? defaultUnitCost, int sortOrder)
     {
         var c = new NeedCategory { Level = 1 };
-        c.UpdateRoot(nameAr, target, isSensitive, minAge, socialStatusFilter, isSelectable, defaultUnit, defaultUnitCost, sortOrder);
-        return c;
+        Result set = c.UpdateRoot(nameAr, target, isSensitive, minAge, socialStatusFilter, isSelectable, defaultUnit, defaultUnitCost, sortOrder);
+        return set.IsFailure ? set.Error : c;
     }
 
-    public static NeedCategory CreateChild(
+    public static Result<NeedCategory> CreateChild(
         NeedCategory parent, string nameAr, bool isSelectable, string? defaultUnit, decimal? defaultUnitCost, int sortOrder)
     {
         if (parent.Level >= MaxLevel)
         {
-            throw new InvalidOperationException("The needs tree is at most three levels deep.");
+            return CaseDataErrors.CategoryTooDeep;
         }
 
         var c = new NeedCategory { ParentId = parent.Id, Level = (short)(parent.Level + 1) };
-        c.UpdateNode(nameAr, isSelectable, defaultUnit, defaultUnitCost, sortOrder);
-        return c;
+        Result set = c.UpdateNode(nameAr, isSelectable, defaultUnit, defaultUnitCost, sortOrder);
+        return set.IsFailure ? set.Error : c;
     }
 
-    public void UpdateRoot(
+    public Result UpdateRoot(
         string nameAr, NeedTarget target, bool isSensitive, short? minAge, string? socialStatusFilter, bool isSelectable,
         string? defaultUnit, decimal? defaultUnitCost, int sortOrder)
     {
-        UpdateNode(nameAr, isSelectable, defaultUnit, defaultUnitCost, sortOrder);
+        Result node = UpdateNode(nameAr, isSelectable, defaultUnit, defaultUnitCost, sortOrder);
+        if (node.IsFailure)
+        {
+            return node;
+        }
+
         Target = target;
         IsSensitive = isSensitive;
         MinAge = minAge;
         SocialStatusFilter = string.IsNullOrWhiteSpace(socialStatusFilter) ? null : socialStatusFilter;
+        return Result.Success();
     }
 
-    public void UpdateNode(string nameAr, bool isSelectable, string? defaultUnit, decimal? defaultUnitCost, int sortOrder)
+    public Result UpdateNode(string nameAr, bool isSelectable, string? defaultUnit, decimal? defaultUnitCost, int sortOrder)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         if (defaultUnitCost is < 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(defaultUnitCost));
+            return DomainErrors.CategoryCostNegative;
         }
 
         NameAr = nameAr.Trim();
@@ -77,6 +88,7 @@ internal sealed class NeedCategory : Entity, IAuditable
         DefaultUnitCost = defaultUnitCost;
         SortOrder = sortOrder;
         Touch();
+        return Result.Success();
     }
 
     public void SetActiveState(bool isActive) => SetActive(isActive);

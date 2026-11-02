@@ -74,11 +74,21 @@ internal sealed class UpdateFamilyHandler(BeneficiariesDbContext db) : ICommandH
         }
 
         // FAM-A2 (plan §4.1): the family-level fields only; the members (identity included) have their own endpoints.
-        beneficiary.Update(
+        Result updated = beneficiary.Update(
             command.NameAr, command.Phone, command.PriorityId, command.DeclaredHouseholdSize, command.Address,
             command.Notes, command.IncomeStatusId, command.MonthlyIncome, command.IncomeSources);
+        if (updated.IsFailure)
+        {
+            return updated.Error;
+        }
+
         head?.SetSocialStatus(command.LegacyHeadSocialStatusId);
-        await FamilyClassification.SetCaseTypesAsync(db, beneficiary.Id, command.CaseTypeIds, ct);
+        Result caseTypes = await FamilyClassification.SetCaseTypesAsync(db, beneficiary.Id, command.CaseTypeIds, ct);
+        if (caseTypes.IsFailure)
+        {
+            return caseTypes.Error;
+        }
+
 
         await db.SaveChangesAsync(ct);
         // FC-FIX-2 (R-H3, D4): MonthlyIncome = TotalIncome once the family has income lines - a typed value never wins.
