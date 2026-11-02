@@ -4,7 +4,7 @@ namespace Finance.Contracts.Loans;
 
 /// <summary>A borrower typed inline while registering a loan (SR-5.6: the person is saved once and reused).</summary>
 public sealed record NewBorrowerInput(
-    string FullName, string NationalId, string? Phone, Guid CenterId, Guid VillageId, Guid? BeneficiaryId, string? Notes);
+    string FullName, string NationalId, string? Phone, Guid CenterId, Guid VillageId, Guid? FamilyId, string? Notes);
 
 /// <summary>D-R2-4: one optional guarantor per loan.</summary>
 public sealed record GuarantorInput(string Name, string? NationalId, string? Phone);

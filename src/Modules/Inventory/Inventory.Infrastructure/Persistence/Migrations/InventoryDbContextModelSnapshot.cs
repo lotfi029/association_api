@@ -361,9 +361,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("BeneficiaryId")
-                        .HasColumnType("uuid");
-
                     b.Property<string>("CancelReason")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
@@ -378,6 +375,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("FamilyId")
+                        .HasColumnType("uuid");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
@@ -415,10 +415,10 @@ namespace Inventory.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("BeneficiaryId");
-
                     b.HasIndex("DistributionNumber")
                         .IsUnique();
+
+                    b.HasIndex("FamilyId");
 
                     b.HasIndex("SourceSupplierId");
 
@@ -1230,9 +1230,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid?>("BeneficiaryId")
-                        .HasColumnType("uuid");
-
                     b.Property<string>("CancelReason")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
@@ -1248,6 +1245,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
 
                     b.Property<byte>("Direction")
                         .HasColumnType("smallint");
+
+                    b.Property<Guid?>("FamilyId")
+                        .HasColumnType("uuid");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
@@ -1295,7 +1295,7 @@ namespace Inventory.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("BeneficiaryId");
+                    b.HasIndex("FamilyId");
 
                     b.HasIndex("ReturnNumber")
                         .IsUnique();
@@ -1308,7 +1308,7 @@ namespace Inventory.Infrastructure.Persistence.Migrations
 
                     b.ToTable("StockReturns", "inv", t =>
                         {
-                            t.HasCheckConstraint("CK_Returns_DirectionParty", "(\"Direction\" = 1 AND \"BeneficiaryId\" IS NOT NULL AND \"SupplierId\" IS NULL) OR (\"Direction\" = 2 AND \"SupplierId\" IS NOT NULL AND \"BeneficiaryId\" IS NULL)");
+                            t.HasCheckConstraint("CK_Returns_DirectionParty", "(\"Direction\" = 1 AND \"FamilyId\" IS NOT NULL AND \"SupplierId\" IS NULL) OR (\"Direction\" = 2 AND \"SupplierId\" IS NOT NULL AND \"FamilyId\" IS NULL)");
                         });
                 });
 

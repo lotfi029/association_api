@@ -1,4 +1,5 @@
 using Kitchen.Domain.Enums;
+using Kitchen.Domain.Errors;
 using Kitchen.Domain.Seasons;
 using SharedKernel;
 
@@ -50,23 +51,32 @@ internal sealed class MaterialRequest : Entity, IAuditable, ISeasonStamped
     /// requests per (extra, source PO) - the approval-time request has no PO, a received purchase's has its PO.</summary>
     public Guid? SourceExtraId { get; private set; }
 
-    public static MaterialRequest CreateForExtra(
+    public static Result<MaterialRequest> CreateForExtra(
         string number, Guid kitchenId, DateOnly neededBy, Guid? planId, Guid extraId, Guid? sourcePurchaseOrderId)
     {
-        MaterialRequest request = Create(number, kitchenId, neededBy, planId, MaterialRequestPurpose.Extra, sourcePurchaseOrderId);
+        Result<MaterialRequest> created = Create(number, kitchenId, neededBy, planId, MaterialRequestPurpose.Extra, sourcePurchaseOrderId);
+        if (created.IsFailure)
+        {
+            return created;
+        }
+
+        MaterialRequest request = created.Value!;
         request.SourceExtraId = extraId;
         return request;
     }
 
-    public static MaterialRequest Create(
+    public static Result<MaterialRequest> Create(
         string number, Guid kitchenId, DateOnly neededBy, Guid? sourcePlanId,
         MaterialRequestPurpose purpose = MaterialRequestPurpose.Manual, Guid? sourcePurchaseOrderId = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        if (DomainErrors.Blank(number))
+        {
+            return DomainErrors.NumberRequired;
+        }
 
         if (kitchenId == Guid.Empty)
         {
-            throw new ArgumentException("Kitchen id is required.", nameof(kitchenId));
+            return DomainErrors.IdRequired;
         }
 
         return new MaterialRequest(number, kitchenId, neededBy, sourcePlanId, purpose, sourcePurchaseOrderId);
@@ -81,11 +91,17 @@ internal sealed class MaterialRequest : Entity, IAuditable, ISeasonStamped
     /// caller.</summary>
     public void SetStatus(MaterialRequestStatus status) => Status = status;
 
-    public void Reject(string reason)
+    public Result Reject(string reason)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        if (DomainErrors.Blank(reason))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
         Status = MaterialRequestStatus.Rejected;
         RejectReason = reason;
+
+        return Result.Success();
     }
 
     public void Cancel() => Status = MaterialRequestStatus.Cancelled;

@@ -3,7 +3,7 @@ namespace Hr.Contracts;
 /// <summary>
 /// B1. A read-only, cross-module directory of employees - the same "one thing / many things" batch
 /// shape every other module's own directory interface already uses
-/// (<c>Inventory.Contracts.IProductDirectory</c>, <c>Beneficiaries.Contracts.IBeneficiaryDirectory</c>),
+/// (<c>Inventory.Contracts.IProductDirectory</c>, <c>Beneficiaries.Contracts.IFamilyDirectory</c>),
 /// added to Hr here because no module outside Hr could resolve an employee's name at all:
 /// <c>WarehouseKeeperItem</c>/<c>KitchenStaffItem</c> carried only a bare <c>EmployeeId</c>, and a
 /// document's own actor fields (<c>ReceivedByEmployeeId</c>, <c>IssuedByEmployeeId</c>, ...) are ids

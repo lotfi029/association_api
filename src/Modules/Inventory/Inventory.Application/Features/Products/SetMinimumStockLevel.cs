@@ -1,4 +1,5 @@
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Inventory.Contracts.Products;
 using Inventory.Domain.Errors;
@@ -41,12 +42,20 @@ internal sealed class SetMinimumStockLevelHandler(InventoryDbContext db) : IComm
 
         if (level is null)
         {
-            level = ProductStockLevel.Create(command.ProductId, command.WarehouseId, command.MinimumQuantity);
-            db.ProductStockLevels.Add(level);
+            Result<ProductStockLevel> levelResult = ProductStockLevel.Create(command.ProductId, command.WarehouseId, command.MinimumQuantity).AddTo(db.ProductStockLevels);
+            if (levelResult.IsFailure)
+            {
+                return levelResult.Error;
+            }
         }
         else
         {
-            level.SetMinimumQuantity(command.MinimumQuantity);
+            Result setMinimumQuantityResult = level.SetMinimumQuantity(command.MinimumQuantity);
+            if (setMinimumQuantityResult.IsFailure)
+            {
+                return setMinimumQuantityResult.Error;
+            }
+
         }
 
         await db.SaveChangesAsync(ct);

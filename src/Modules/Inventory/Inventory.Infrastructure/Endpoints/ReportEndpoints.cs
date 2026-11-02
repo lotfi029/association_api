@@ -107,14 +107,14 @@ internal sealed class ReportEndpoints : IEndpoint
 
         reports.MapGet("/beneficiary-assistance", async (
             IQueryHandler<GetBeneficiaryAssistanceReportQuery, BeneficiaryAssistanceListPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            Guid beneficiaryId, Guid? warehouseId = null, Guid? supplierId = null, DateOnly? fromDate = null, DateOnly? toDate = null, int page = 0, int pageSize = 50, bool export = false) =>
+            Guid familyId, Guid? warehouseId = null, Guid? supplierId = null, DateOnly? fromDate = null, DateOnly? toDate = null, int page = 0, int pageSize = 50, bool export = false) =>
         {
             if (export && !currentUser.HasPermission(InventoryPermissions.Reports.Export))
             {
                 return Result.Failure<BeneficiaryAssistanceListPage>(ReportErrors.ExportNotPermitted).ToProblem();
             }
 
-            Result<BeneficiaryAssistanceListPage> result = await handler.HandleAsync(new GetBeneficiaryAssistanceReportQuery(beneficiaryId, warehouseId, supplierId, fromDate, toDate, page, pageSize, export), ct);
+            Result<BeneficiaryAssistanceListPage> result = await handler.HandleAsync(new GetBeneficiaryAssistanceReportQuery(familyId, warehouseId, supplierId, fromDate, toDate, page, pageSize, export), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Reports.View);
 

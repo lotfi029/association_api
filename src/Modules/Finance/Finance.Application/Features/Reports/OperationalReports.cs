@@ -121,7 +121,7 @@ internal sealed class GetSponsorshipReportValidator : AbstractValidator<GetSpons
 /// comes from <c>SponsorshipTotalsCalculator</c> through <see cref="SponsorshipReadModel"/> (one read per table for the
 /// whole set); a group sums its members and recomputes the collection rate with the calculator's formula.</summary>
 internal sealed class GetSponsorshipReportHandler(
-    FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ISupplierDirectory suppliers, IBeneficiaryDirectory beneficiaries)
+    FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ISupplierDirectory suppliers, IFamilyDirectory beneficiaries)
     : IQueryHandler<GetSponsorshipReportQuery, SponsorshipReport>
 {
     public async Task<Result<SponsorshipReport>> HandleAsync(GetSponsorshipReportQuery query, CancellationToken ct = default)
@@ -130,7 +130,7 @@ internal sealed class GetSponsorshipReportHandler(
         List<Sponsorship> rows = await db.Sponsorships.AsNoTracking().ApplyFundScope(fundContext)
             .Where(s => status == null || s.Status == status)
             .Where(s => query.SponsorId == null || s.SponsorSupplierId == query.SponsorId)
-            .Where(s => query.BeneficiaryId == null || s.BeneficiaryId == query.BeneficiaryId)
+            .Where(s => query.FamilyId == null || s.FamilyId == query.FamilyId)
             .OrderBy(s => s.Number)
             .ToListAsync(ct);
         IReadOnlyList<SponsorshipSummary> summaries = await SponsorshipReadModel.SummariesAsync(
@@ -140,8 +140,8 @@ internal sealed class GetSponsorshipReportHandler(
         IEnumerable<IGrouping<(Guid Id, string Name), SponsorshipSummary>> groups = groupBy switch
         {
             "sponsor" => summaries.GroupBy(s => (s.SponsorSupplierId, s.SponsorNameAr)),
-            "beneficiary" => summaries.GroupBy(s => (s.BeneficiaryId, s.BeneficiaryNameAr)),
-            _ => summaries.GroupBy(s => (s.Id, $"{s.Number} - {s.SponsorNameAr} / {s.BeneficiaryNameAr}")),
+            "beneficiary" => summaries.GroupBy(s => (s.FamilyId, s.FamilyNameAr)),
+            _ => summaries.GroupBy(s => (s.Id, $"{s.Number} - {s.SponsorNameAr} / {s.FamilyNameAr}")),
         };
         List<SponsorshipReportRow> result = [.. groups
             .Select(g => groupBy == "sponsorship" && g.Count() == 1
@@ -202,7 +202,7 @@ internal static class OverdueInstallments
 /// <summary>Finance.Reports.View - overdue aging (plan §5): every overdue installment, days past due + grace, bucketed
 /// 1-30 / 31-60 / 61-90 / 90+, oldest first, with bucket totals.</summary>
 internal sealed class GetOverdueAgingHandler(
-    FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ISupplierDirectory suppliers, IBeneficiaryDirectory beneficiaries)
+    FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ISupplierDirectory suppliers, IFamilyDirectory beneficiaries)
     : IQueryHandler<GetOverdueAgingQuery, OverdueAgingReport>
 {
     public async Task<Result<OverdueAgingReport>> HandleAsync(GetOverdueAgingQuery query, CancellationToken ct = default)
@@ -220,7 +220,7 @@ internal sealed class GetOverdueAgingHandler(
         List<(Sponsorship Sponsorship, SponsorshipInstallment Installment, int Grace, int Days)> overdue =
             await OverdueInstallments.LoadAsync(db, fundContext, today, query.SponsorId, query.FundId, ct);
         Guid[] sponsorIds = [.. overdue.Select(x => x.Sponsorship.SponsorSupplierId).Distinct()];
-        Guid[] beneficiaryIds = [.. overdue.Select(x => x.Sponsorship.BeneficiaryId).Distinct()];
+        Guid[] beneficiaryIds = [.. overdue.Select(x => x.Sponsorship.FamilyId).Distinct()];
         // BS-A9 (R-S4): the sponsor's name and phone in one batch call.
         var sponsors = (await suppliers.GetContactsAsync(sponsorIds, ct)).ToDictionary(x => x.Id);
         Dictionary<Guid, string> beneficiaryNames = beneficiaryIds.Length == 0 ? [] : (await beneficiaries.GetAsync(beneficiaryIds, ct)).ToDictionary(x => x.Id, x => x.FullNameAr);
@@ -228,7 +228,7 @@ internal sealed class GetOverdueAgingHandler(
         List<OverdueInstallmentRow> rows = [.. overdue
             .Select(x => new OverdueInstallmentRow(
                 x.Sponsorship.Id, x.Sponsorship.Number, sponsors.GetValueOrDefault(x.Sponsorship.SponsorSupplierId)?.NameAr ?? string.Empty,
-                beneficiaryNames.GetValueOrDefault(x.Sponsorship.BeneficiaryId, string.Empty), x.Installment.SeqNo, x.Installment.DueDate, x.Grace,
+                beneficiaryNames.GetValueOrDefault(x.Sponsorship.FamilyId, string.Empty), x.Installment.SeqNo, x.Installment.DueDate, x.Grace,
                 x.Days, OverdueInstallments.Bucket(x.Days), x.Installment.ExpectedAmount - x.Installment.PaidAmount,
                 x.Sponsorship.SponsorSupplierId, sponsors.GetValueOrDefault(x.Sponsorship.SponsorSupplierId)?.Phone))
             .OrderByDescending(r => r.DaysOverdue).ThenBy(r => r.SponsorshipNumber).ThenBy(r => r.SeqNo)];

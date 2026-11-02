@@ -23,7 +23,7 @@ export default async function rv3(f) {
   };
   const warehouse = async (label) => (await api('POST', '/api/inventory/warehouses', admin, { code: `RV3-${label}-${f.tag}`.slice(0, 30), nameAr: `KPROOF-RV3 مخزن ${label} ${f.tag}`, warehouseType: 'Main', address: null, notes: 'KPROOF RV3' })).id;
   const distribute = async (productId, quantity, { confirm = true, token = admin } = {}) => {
-    const d = (await api('POST', '/api/inventory/distributions', admin, { beneficiaryId: beneficiary, warehouseId: main, distributionDate: today(), notes: 'KPROOF RV3', source: 'Any', supplierId: null })).id;
+    const d = (await api('POST', '/api/inventory/distributions', admin, { familyId: beneficiary, warehouseId: main, distributionDate: today(), notes: 'KPROOF RV3', source: 'Any', supplierId: null })).id;
     await api('POST', `/api/inventory/distributions/${d}/items`, admin, { productId, quantity, overrideBatchId: null });
     // The dev DB may require a proof of receipt (Inventory.RequireDistributionProof) - attach one, as ds.mjs does.
     if (sql1(`select "Value" from inv."Settings" where "Key"='Inventory.RequireDistributionProof'`).toLowerCase() === 'true') await f.distributionProof(d);
@@ -31,7 +31,7 @@ export default async function rv3(f) {
     return d;
   };
   const beneficiaryReturn = async (sourceDistributionId) => (await api('POST', '/api/inventory/returns', admin, {
-    direction: 'FromBeneficiary', beneficiaryId: beneficiary, supplierId: null, warehouseId: main, returnDate: today(),
+    direction: 'FromBeneficiary', familyId: beneficiary, supplierId: null, warehouseId: main, returnDate: today(),
     reason: 'KPROOF RV3', sourceDistributionId, notes: null })).id;
 
   await s.proof(1, 'INV-F1/F8 distribute 10, return 10, then cancelling the distribution gets 409; a distribution with no returns cancels', async () => {
@@ -88,7 +88,7 @@ export default async function rv3(f) {
     const t = (await api('POST', '/api/inventory/transfers', admin, { sourceWarehouseId: main, destinationWarehouseId: w2, notes: 'KPROOF RV3' })).id;
     await expectError('POST', `/api/inventory/transfers/${t}/items`, admin, { productId: p.id, quantity: 2.5 }, 400, 'Transfer.QuantityMustBeInteger');
     await api('POST', `/api/inventory/transfers/${t}/items`, admin, { productId: p.id, quantity: 2 });
-    const ret = (await api('POST', '/api/inventory/returns', admin, { direction: 'ToSupplier', beneficiaryId: null, supplierId: vendor, warehouseId: main, returnDate: today(), reason: 'KPROOF RV3', sourceDistributionId: null, notes: null })).id;
+    const ret = (await api('POST', '/api/inventory/returns', admin, { direction: 'ToSupplier', familyId: null, supplierId: vendor, warehouseId: main, returnDate: today(), reason: 'KPROOF RV3', sourceDistributionId: null, notes: null })).id;
     await expectError('POST', `/api/inventory/returns/${ret}/items`, admin, { productId: p.id, quantity: 2.5, batchId: null }, 400, 'Return.QuantityMustBeInteger');
     await api('POST', `/api/inventory/returns/${ret}/items`, admin, { productId: p.id, quantity: 2, batchId: null });
     const adj = (await api('POST', '/api/inventory/adjustments', admin, { warehouseId: main, adjustmentDate: today(), reason: 'PhysicalCountDifference', reasonText: null })).id;
@@ -164,17 +164,17 @@ export default async function rv3(f) {
     await api('PUT', `/api/inventory/purchase-orders/${po}/cancel`, token, { reason: 'RV3 legit' }, [204]);
   });
 
-  await s.proof(11, 'INV-F14 same-warehouse transfer 400; two blank national ids both register; a % search is literal', async () => {
+  await s.proof(11, 'INV-F14 same-warehouse transfer 400; two blank national ids are refused (FC A1); a % search is literal', async () => {
     await expectError('POST', '/api/inventory/transfers', admin, { sourceWarehouseId: main, destinationWarehouseId: main, notes: null }, 400, 'Transfer.SameWarehouse');
-    const social = sql1(`select "SocialStatusId" from ben."Beneficiaries" where "Id"='${beneficiary}'`);
-    const caseType = sql1(`select "CaseTypeId" from ben."BeneficiaryCaseTypes" where "BeneficiaryId"='${beneficiary}' order by "CaseTypeId" limit 1`); // BS-A2: the join table
-    const b1 = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-RV3 بلا رقم ${f.tag}-1`, head: familyHead(`KPROOF-RV3 بلا رقم ${f.tag}-1`, { nationalId: '  ' }), socialStatusId: social, caseTypeIds: [caseType] })).id;
-    const b2 = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-RV3 بلا رقم ${f.tag}-2`, head: familyHead(`KPROOF-RV3 بلا رقم ${f.tag}-2`, { nationalId: ' ' }), socialStatusId: social, caseTypeIds: [caseType] })).id;
-    // FAM-A1: the national id is the head member's now (ben."Beneficiaries"."NationalId" was dropped by FamiliesV1).
-    eq(sql1(`select count(*) from ben."FamilyMembers" where "FamilyId" in ('${b1}','${b2}') and "IsHead" and "NationalId" is null`), 2, 'blank ids stored as null');
+    const caseType = sql1(`select "CaseTypeId" from ben."FamilyCaseTypes" where "FamilyId"='${beneficiary}' order by "CaseTypeId" limit 1`); // BS-A2: the join table
+    // FC A1 (ERD rule 3): the national id is REQUIRED now - a blank one (twice) is refused, nothing is registered.
+    for (const blank of ['  ', ' ']) {
+      await expectError('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-RV3 بلا رقم ${f.tag}`, head: familyHead(`KPROOF-RV3 بلا رقم ${f.tag}`, { nationalId: blank }), caseTypeIds: [caseType] }, 400, 'Beneficiary.IdNumberRequired');
+    }
+    eq(sql1(`select count(*) from ben."Families" where "NameAr"='KPROOF-RV3 بلا رقم ${f.tag}'`), '0', 'no family registered without an id');
     const all = (await api('GET', '/api/beneficiaries', admin)).length;
     const pct = (await api('GET', '/api/beneficiaries?searchText=%25', admin)).length;
-    const literal = Number(sql1(`select count(*) from ben."Beneficiaries" where "IsActive" and ("FullNameAr" like '%\\%%' or "BeneficiaryNumber" like '%\\%%')`));
+    const literal = Number(sql1(`select count(*) from ben."Families" where "IsActive" and ("NameAr" like '%\\%%' or "FamilyNumber" like '%\\%%')`));
     log(`  search "%": ${pct} rows (all ${all}, literal matches ${literal})`);
     eq(pct, literal, 'a % search matches only a literal %');
     ok(all > pct, 'the wildcard no longer returns everything');

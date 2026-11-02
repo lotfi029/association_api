@@ -1,6 +1,7 @@
 using System.Globalization;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using Finance.Contracts;
 using Finance.Contracts.Reconciliations;
 using Finance.Domain.Accounts;
@@ -101,8 +102,13 @@ internal sealed class CreateReconciliationHandler(FinanceDbContext db, IFundCont
         }
 
         string number = await DocumentNumbering.NextAsync(db, "rec", "REC", ct);
-        var reconciliation = Reconciliation.Create(number, account.Id, account.FundId, kind, command.AsOfDate, command.Notes, Guid.Parse(currentUser.UserId!));
-        db.Reconciliations.Add(reconciliation);
+        Result<Reconciliation> reconciliationResult = Reconciliation.Create(number, account.Id, account.FundId, kind, command.AsOfDate, command.Notes, Guid.Parse(currentUser.UserId!)).AddTo(db.Reconciliations);
+        if (reconciliationResult.IsFailure)
+        {
+            return reconciliationResult.Error;
+        }
+
+        Reconciliation reconciliation = reconciliationResult.Value!;
         await db.SaveChangesAsync(ct);
         return Result.Success(reconciliation.Id);
     }
@@ -148,10 +154,20 @@ internal sealed class SetCashCountHandler(FinanceDbContext db, IFundContext fund
         await db.CashCountLines.Where(l => l.ReconciliationId == r!.Id).ExecuteDeleteAsync(ct);
         foreach (CashCountLineInput line in command.Lines)
         {
-            db.CashCountLines.Add(CashCountLine.Create(r!.Id, line.Denomination, line.Count));
+            Result<CashCountLine> cashCountLine1 = CashCountLine.Create(r!.Id, line.Denomination, line.Count).AddTo(db.CashCountLines);
+            if (cashCountLine1.IsFailure)
+            {
+                return cashCountLine1.Error;
+            }
+
         }
 
-        r!.SetCountedBalance(command.Lines.Sum(l => l.Denomination * l.Count));
+        Result setCountedBalanceResult = r!.SetCountedBalance(command.Lines.Sum(l => l.Denomination * l.Count));
+        if (setCountedBalanceResult.IsFailure)
+        {
+            return setCountedBalanceResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -177,7 +193,12 @@ internal sealed class SetStatementBalanceHandler(FinanceDbContext db, IFundConte
             return state;
         }
 
-        r!.SetStatementBalance(command.StatementBalance);
+        Result setStatementBalanceResult = r!.SetStatementBalance(command.StatementBalance);
+        if (setStatementBalanceResult.IsFailure)
+        {
+            return setStatementBalanceResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

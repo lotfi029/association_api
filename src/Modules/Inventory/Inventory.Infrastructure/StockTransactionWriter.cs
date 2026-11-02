@@ -1,3 +1,4 @@
+using BuildingBlocks.Persistence;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Stock;
 
@@ -28,9 +29,9 @@ internal static class StockTransactionWriter
         InventoryDbContext db, Guid productId, Guid warehouseId, Guid batchId, decimal signedQuantity,
         StockTransactionType transactionType, DateTime transactionDate, string sourceDocumentType, Guid sourceDocumentId, Guid employeeId)
     {
-        var transaction = StockTransaction.Record(
+        StockTransaction transaction = StockTransaction.Record(
             productId, warehouseId, batchId, signedQuantity, transactionType, transactionDate,
-            sourceDocumentType, sourceDocumentId, employeeId);
+            sourceDocumentType, sourceDocumentId, employeeId).ValueOrThrow();
 
         db.StockTransactions.Add(transaction);
         return transaction;
@@ -43,9 +44,9 @@ internal static class StockTransactionWriter
 #pragma warning disable AMS0002 // engine primitive - the caller already scope-checked this warehouse; see class doc comment
     public static StockTransaction Reverse(InventoryDbContext db, StockTransaction original, DateTime reversalDate, Guid employeeId)
     {
-        var reversal = StockTransaction.Record(
+        StockTransaction reversal = StockTransaction.Record(
             original.ProductId, original.WarehouseId, original.BatchId, -original.Quantity, StockTransactionType.Reversal,
-            reversalDate, original.SourceDocumentType, original.SourceDocumentId, employeeId, original.Id);
+            reversalDate, original.SourceDocumentType, original.SourceDocumentId, employeeId, original.Id).ValueOrThrow();
 
         db.StockTransactions.Add(reversal);
         return reversal;

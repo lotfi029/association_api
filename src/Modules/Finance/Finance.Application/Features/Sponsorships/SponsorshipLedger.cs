@@ -1,4 +1,5 @@
 using BuildingBlocks;
+using BuildingBlocks.Persistence;
 using Finance.Contracts;
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
@@ -91,16 +92,16 @@ internal static class SponsorshipLedger
     {
         foreach ((Guid installmentId, decimal amount) in plan.Parts)
         {
-            Add(db, state, SponsorshipAllocation.Allocate(paymentId, state.Sponsorship.Id, installmentId, amount, nowUtc));
+            Add(db, state, SponsorshipAllocation.Allocate(paymentId, state.Sponsorship.Id, installmentId, amount, nowUtc).ValueOrThrow());
             SponsorshipInstallment installment = state.Installments.Single(i => i.Id == installmentId);
-            installment.SetPaid(installment.PaidAmount + amount);
+            installment.SetPaid(installment.PaidAmount + amount).ThrowIfFailed();
         }
 
         // "Complete: automatic when every non-cancelled installment is paid and EndDate has passed". BS-A5: closed-ended
         // only - an open-ended sponsorship is completed by hand; and old credit no longer blocks it (no credit is applied).
         if (state.Sponsorship.Status == SponsorshipStatus.Active && state.Sponsorship.EndDate is DateOnly end && end < today && state.OpenRemaining == 0)
         {
-            state.Sponsorship.Complete(null, nowUtc);
+            state.Sponsorship.Complete(null, nowUtc).ThrowIfFailed();
         }
     }
 
@@ -110,18 +111,18 @@ internal static class SponsorshipLedger
     {
         foreach (SponsorshipAllocation a in state.Live.Where(a => a.TransactionId == paymentId).ToList())
         {
-            a.Reverse(reversalId, nowUtc);
+            a.Reverse(reversalId, nowUtc).ThrowIfFailed();
             state.Live.Remove(a);
             if (a.InstallmentId is Guid installmentId)
             {
                 SponsorshipInstallment installment = state.Installments.Single(i => i.Id == installmentId);
-                installment.SetPaid(installment.PaidAmount - a.Amount);
+                installment.SetPaid(installment.PaidAmount - a.Amount).ThrowIfFailed();
             }
         }
 
         if (state.Sponsorship.Status == SponsorshipStatus.Completed && state.Sponsorship.CompleteReason is null && state.OpenRemaining > 0)
         {
-            state.Sponsorship.Reopen();
+            state.Sponsorship.Reopen().ThrowIfFailed();
         }
 
         // FIN-FIX-1 (C1b): what the reversal un-paid on a Suspended or Cancelled sponsorship is parked, not left Open.

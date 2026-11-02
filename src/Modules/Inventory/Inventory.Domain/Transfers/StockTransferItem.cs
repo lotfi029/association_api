@@ -1,3 +1,4 @@
+using Inventory.Domain.Errors;
 using SharedKernel;
 
 namespace Inventory.Domain.Transfers;
@@ -26,38 +27,40 @@ internal sealed class StockTransferItem : Entity, IAuditable
     public decimal DispatchedQuantity { get; private set; }
     public decimal? ReceivedQuantity { get; private set; }
 
-    public static StockTransferItem Create(Guid transferId, Guid productId, Guid batchId, decimal dispatchedQuantity)
+    public static Result<StockTransferItem> Create(Guid transferId, Guid productId, Guid batchId, decimal dispatchedQuantity)
     {
         if (transferId == Guid.Empty)
         {
-            throw new ArgumentException("Transfer id is required.", nameof(transferId));
+            return DomainErrors.IdRequired;
         }
 
         if (productId == Guid.Empty)
         {
-            throw new ArgumentException("Product id is required.", nameof(productId));
+            return DomainErrors.IdRequired;
         }
 
         if (batchId == Guid.Empty)
         {
-            throw new ArgumentException("Batch id is required.", nameof(batchId));
+            return DomainErrors.IdRequired;
         }
 
         if (dispatchedQuantity <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(dispatchedQuantity), "Dispatched quantity must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new StockTransferItem(transferId, productId, batchId, dispatchedQuantity);
     }
 
-    public void RecordReceivedQuantity(decimal receivedQuantity)
+    public Result RecordReceivedQuantity(decimal receivedQuantity)
     {
         if (receivedQuantity < 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(receivedQuantity), "Received quantity cannot be negative.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         ReceivedQuantity = receivedQuantity;
+
+        return Result.Success();
     }
 }

@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Distributions;
@@ -46,8 +47,13 @@ internal sealed class CreateMealDistributionHandler(KitchenDbContext db, IKitche
         EnumInput.TryParseDefined(command.Mode, out MealDistributionMode mode);
         string number = await DocumentNumbering.NextAsync(db, "kmd_number_seq", "KMD", 6, ct);
 
-        var distribution = MealDistribution.Create(number, command.KitchenId, command.Date, mode, command.RecipientNote);
-        db.MealDistributions.Add(distribution);
+        Result<MealDistribution> distributionResult = MealDistribution.Create(number, command.KitchenId, command.Date, mode, command.RecipientNote).AddTo(db.MealDistributions);
+        if (distributionResult.IsFailure)
+        {
+            return distributionResult.Error;
+        }
+
+        MealDistribution distribution = distributionResult.Value!;
         await db.SaveChangesAsync(ct);
         return Result.Success(distribution.Id);
     }

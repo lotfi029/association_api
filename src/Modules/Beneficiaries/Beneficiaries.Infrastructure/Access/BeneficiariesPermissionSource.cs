@@ -13,7 +13,7 @@ namespace Beneficiaries.Infrastructure.Access;
 /// </summary>
 internal sealed class BeneficiariesPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 9;
+    public int ExpectedCount => 10; // FC A4: + Export
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -24,9 +24,9 @@ internal sealed class BeneficiariesPermissionSource : IPermissionSource
 
     private static IReadOnlyList<PermissionDefinition> DeclareBeneficiaries() =>
     [
-        Def(BeneficiariesPermissions.Beneficiaries.View, "Beneficiaries", "View", "عرض الأسر"),
+        Def(BeneficiariesPermissions.Beneficiaries.View, "Beneficiaries", "View", "عرض الأسر والمستفيدين"),
         Def(BeneficiariesPermissions.Beneficiaries.Create, "Beneficiaries", "Create", "إضافة أسرة", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
-        Def(BeneficiariesPermissions.Beneficiaries.Update, "Beneficiaries", "Update", "تعديل بيانات الأسرة", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
+        Def(BeneficiariesPermissions.Beneficiaries.Update, "Beneficiaries", "Update", "تعديل بيانات الأسرة والمستفيدين", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
         Def(BeneficiariesPermissions.Beneficiaries.ChangeStatus, "Beneficiaries", "ChangeStatus", "تغيير حالة الأسرة", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
         Def(BeneficiariesPermissions.Beneficiaries.Delete, "Beneficiaries", "Delete", "حذف أسرة غير نشطة", isDangerous: true, impliedBy: BeneficiariesPermissions.Beneficiaries.View),
     ];
@@ -38,6 +38,7 @@ internal sealed class BeneficiariesPermissionSource : IPermissionSource
         Def(BeneficiariesPermissions.Attachments.Manage, "BeneficiaryAttachments", "Manage", "إدارة مرفقات الأسرة", impliedBy: BeneficiariesPermissions.Attachments.View),
     ];
 
+    // FC A1: labels say «الأسر / المستفيدون» (a family = الأسرة, a person = المستفيد); codes and count unchanged.
     // FAM-A2: granted by InventoryRoleSeeder's Seed.FamiliesV1 to every role holding Beneficiaries.Update.
     // FAM-A6 (D3): only LabelAr text changed in this file («مستفيد» → «الأسرة/الأسر», a beneficiary IS a family since FAM);
     // the permission strings, entity keys and count are unchanged. The catalog sends no entity heading - the web's
@@ -45,7 +46,8 @@ internal sealed class BeneficiariesPermissionSource : IPermissionSource
     private static IReadOnlyList<PermissionDefinition> DeclareFamilies() =>
     [
         Def(BeneficiariesPermissions.Beneficiaries.Restructure, "Beneficiaries", "Restructure", "إعادة هيكلة الأسر (تغيير رب الأسرة، النقل، الدمج)", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
-        Def(BeneficiariesPermissions.Members.Health, "FamilyMembers", "Health", "عرض وتعديل البيانات الصحية لأفراد الأسرة", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
+        Def(BeneficiariesPermissions.Beneficiaries.Export, "Beneficiaries", "Export", "تصدير ملف الأسرة", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
+        Def(BeneficiariesPermissions.Members.Health, "FamilyMembers", "Health", "عرض وتعديل البيانات الصحية للمستفيدين", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
     ];
 
     private static PermissionDefinition Def(

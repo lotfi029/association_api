@@ -42,7 +42,7 @@ internal sealed class GetReturnsHandler(InventoryDbContext db, IWarehouseContext
         PagedList<ReturnSummary> summaries = await returns
             .OrderByDescending(r => r.ReturnNumber).ThenBy(r => r.Id)
             .Select(r => new ReturnSummary(
-                r.Id, r.ReturnNumber, r.Direction.ToString(), r.BeneficiaryId, r.SupplierId, r.WarehouseId,
+                r.Id, r.ReturnNumber, r.Direction.ToString(), r.FamilyId, r.SupplierId, r.WarehouseId,
                 r.ReturnDate, r.Status.ToString(), r.Reason, r.Notes))
             .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging (review decision 5)
 
@@ -72,7 +72,7 @@ internal sealed class GetReturnHandler(InventoryDbContext db, IWarehouseContext 
             .ToListAsync(ct);
 
         return Result.Success(new ReturnDetail(
-            stockReturn.Id, stockReturn.ReturnNumber, stockReturn.Direction.ToString(), stockReturn.BeneficiaryId, stockReturn.SupplierId,
+            stockReturn.Id, stockReturn.ReturnNumber, stockReturn.Direction.ToString(), stockReturn.FamilyId, stockReturn.SupplierId,
             stockReturn.WarehouseId, stockReturn.ReturnDate, stockReturn.Status.ToString(), stockReturn.Reason, stockReturn.PerformedByEmployeeId,
             stockReturn.SourceDistributionId, stockReturn.ConfirmedByEmployeeId, stockReturn.CancelledByEmployeeId, stockReturn.CancelReason,
             stockReturn.Notes, items));

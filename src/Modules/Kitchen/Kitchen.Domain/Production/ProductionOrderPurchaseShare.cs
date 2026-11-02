@@ -1,3 +1,4 @@
+using Kitchen.Domain.Errors;
 using SharedKernel;
 
 namespace Kitchen.Domain.Production;
@@ -29,9 +30,9 @@ internal sealed class ProductionOrderPurchaseShare : Entity
     public Guid ProductId { get; private set; }
     public decimal MissingQty { get; private set; }
 
-    public static ProductionOrderPurchaseShare Create(Guid productionOrderId, Guid purchaseOrderId, Guid productId, decimal missingQty) =>
+    public static Result<ProductionOrderPurchaseShare> Create(Guid productionOrderId, Guid purchaseOrderId, Guid productId, decimal missingQty) =>
         missingQty < 0
-            ? throw new ArgumentOutOfRangeException(nameof(missingQty), "A share cannot be negative.")
+            ? DomainErrors.ValueOutOfRange
             : new ProductionOrderPurchaseShare(productionOrderId, purchaseOrderId, productId, missingQty);
 
     /// <summary>Splits <paramref name="missing"/> across <paramref name="requirements"/> (order id → that order's own

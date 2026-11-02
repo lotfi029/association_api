@@ -24,7 +24,7 @@ internal sealed class UpdateTransactionValidator : AbstractValidator<UpdateTrans
         TransactionInput.Texts(this, c => c.PaymentMethod, c => c.Reference, c => c.Notes);
         RuleFor(c => c.SourceText).MaximumLength(200);
         RuleFor(c => c.PayeeText).MaximumLength(200);
-        RuleFor(c => c).Must(c => c.PayeeSupplierId is null || c.PayeeBeneficiaryId is null)
+        RuleFor(c => c).Must(c => c.PayeeSupplierId is null || c.PayeeFamilyId is null)
             .WithMessage("اختر المستفيد من الصرف: مورد أو مستفيد، وليس الاثنين.");
     }
 }
@@ -38,7 +38,7 @@ internal sealed class UpdateTransactionValidator : AbstractValidator<UpdateTrans
 /// </summary>
 internal sealed class UpdateTransactionHandler(
     FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider,
-    ISupplierDirectory suppliers, IBeneficiaryDirectory beneficiaries, IKitchenDirectory kitchens, IKitchenSeasonReader seasons)
+    ISupplierDirectory suppliers, IFamilyDirectory beneficiaries, IKitchenDirectory kitchens, IKitchenSeasonReader seasons)
     : ICommandHandler<UpdateTransactionCommand>
 {
     public async Task<Result> HandleAsync(UpdateTransactionCommand command, CancellationToken ct = default)
@@ -71,7 +71,7 @@ internal sealed class UpdateTransactionHandler(
                         command.Date, command.AccountId, command.CategoryId, method,
                         doc.Type == TransactionType.Income ? command.SourceSupplierId : null,
                         doc.Type == TransactionType.Expense ? command.PayeeSupplierId : null,
-                        doc.Type == TransactionType.Expense ? command.PayeeBeneficiaryId : null,
+                        doc.Type == TransactionType.Expense ? command.PayeeFamilyId : null,
                         command.KitchenId, command.SeasonId, allowReservedCategory: TransactionRules.UsesSystemPath(doc), ct);
                     if (checkd.IsFailure)
                     {
@@ -85,10 +85,15 @@ internal sealed class UpdateTransactionHandler(
                         return Result.Failure(TransactionErrors.CategoryMismatch);
                     }
 
-                    doc.UpdateIncomeOrExpenseDraft(
+                    Result updateIncomeOrExpenseDraftResult = doc.UpdateIncomeOrExpenseDraft(
                         command.Date, command.Amount, command.AccountId, checkd.Value!.FundId, checkd.Value!.FundKind, command.CategoryId, method,
-                        command.SourceSupplierId, command.SourceText, command.PayeeSupplierId, command.PayeeBeneficiaryId, command.PayeeText,
+                        command.SourceSupplierId, command.SourceText, command.PayeeSupplierId, command.PayeeFamilyId, command.PayeeText,
                         command.Reference, command.Notes, command.KitchenId, command.SeasonId);
+                    if (updateIncomeOrExpenseDraftResult.IsFailure)
+                    {
+                        return updateIncomeOrExpenseDraftResult.Error;
+                    }
+
                     break;
                 }
 
@@ -102,8 +107,13 @@ internal sealed class UpdateTransactionHandler(
                     }
 
                     TransferAccounts t = checkd.Value!;
-                    doc.UpdateTransferDraft(
+                    Result updateTransferDraftResult = doc.UpdateTransferDraft(
                         command.Date, command.Amount, t.From.Id, t.From.FundId, t.From.FundKind, t.To.Id, t.To.FundId, method, command.Reference, command.Notes);
+                    if (updateTransferDraftResult.IsFailure)
+                    {
+                        return updateTransferDraftResult.Error;
+                    }
+
                     break;
                 }
 

@@ -1,3 +1,4 @@
+using BuildingBlocks.Persistence;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Meals;
 
@@ -18,7 +19,7 @@ internal static class MealLedgerWriter
         KitchenDbContext db, Guid mealBatchId, decimal signedQuantity, MealTransactionType transactionType,
         DateTime transactionDate, string sourceDocumentType, Guid sourceDocumentId, Guid? employeeId)
     {
-        var transaction = MealTransaction.Record(mealBatchId, signedQuantity, transactionType, transactionDate, sourceDocumentType, sourceDocumentId, employeeId);
+        MealTransaction transaction = MealTransaction.Record(mealBatchId, signedQuantity, transactionType, transactionDate, sourceDocumentType, sourceDocumentId, employeeId).ValueOrThrow();
         db.MealTransactions.Add(transaction);
         return transaction;
     }

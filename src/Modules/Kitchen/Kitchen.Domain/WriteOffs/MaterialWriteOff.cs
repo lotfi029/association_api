@@ -1,4 +1,5 @@
 using Kitchen.Domain.Enums;
+using Kitchen.Domain.Errors;
 using Kitchen.Domain.Seasons;
 using SharedKernel;
 
@@ -33,27 +34,32 @@ internal sealed class MaterialWriteOff : Entity, IAuditable, ISeasonStamped
     public DocumentStatus Status { get; private set; }
     public Guid? ConfirmedByEmployeeId { get; private set; }
 
-    public static MaterialWriteOff Create(string number, Guid kitchenId, MaterialWriteOffReason reason)
+    public static Result<MaterialWriteOff> Create(string number, Guid kitchenId, MaterialWriteOffReason reason)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        if (DomainErrors.Blank(number))
+        {
+            return DomainErrors.NumberRequired;
+        }
 
         if (kitchenId == Guid.Empty)
         {
-            throw new ArgumentException("Kitchen id is required.", nameof(kitchenId));
+            return DomainErrors.IdRequired;
         }
 
         return new MaterialWriteOff(number, kitchenId, reason);
     }
 
-    public void Confirm(Guid confirmedByEmployeeId)
+    public Result Confirm(Guid confirmedByEmployeeId)
     {
         if (confirmedByEmployeeId == Guid.Empty)
         {
-            throw new ArgumentException("Confirmed-by employee id is required.", nameof(confirmedByEmployeeId));
+            return DomainErrors.IdRequired;
         }
 
         Status = DocumentStatus.Confirmed;
         ConfirmedByEmployeeId = confirmedByEmployeeId;
+
+        return Result.Success();
     }
 
     /// <summary>KFIX-1/F12. The handler enforces the Draft-only guard externally, matching

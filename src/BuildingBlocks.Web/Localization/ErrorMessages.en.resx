@@ -109,9 +109,6 @@
   <data name="Beneficiary.CaseTypeNotFound" xml:space="preserve">
     <value>Case type was not found.</value>
   </data>
-  <data name="Beneficiary.Inactive" xml:space="preserve">
-    <value>This beneficiary is inactive; new distributions are not permitted.</value>
-  </data>
   <data name="SocialStatus.NotFound" xml:space="preserve">
     <value>Social status was not found.</value>
   </data>
@@ -1710,5 +1707,212 @@
   </data>
   <data name="FamilyMember.HasLiveSponsorship" xml:space="preserve">
     <value>The member is named by live sponsorships ({0}); suspend, complete or cancel the sponsorship, or remove the member from it if it is a draft.</value>
+  </data>
+  <data name="Beneficiary.IdNumberRequired" xml:space="preserve">
+    <value>The ID number is required.</value>
+  </data>
+  <data name="Beneficiary.NationalIdInvalid" xml:space="preserve">
+    <value>The national ID is invalid: {0}.</value>
+  </data>
+  <data name="Beneficiary.IdentityFieldsRequired" xml:space="preserve">
+    <value>For a passport or refugee card, the date of birth and the gender are required.</value>
+  </data>
+  <data name="Beneficiary.IdentityIncomplete" xml:space="preserve">
+    <value>Complete the identity data (ID type, a valid number, date of birth and gender) to save.</value>
+  </data>
+  <data name="Beneficiary.NotActiveForWaiting" xml:space="preserve">
+    <value>Only an active person can be put on the waiting list.</value>
+  </data>
+  <data name="Beneficiary.WaitingReasonRequired" xml:space="preserve">
+    <value>A reason is required to put the person on the waiting list.</value>
+  </data>
+  <data name="Family.StatusReasonRequired" xml:space="preserve">
+    <value>A reason is required for this family status.</value>
+  </data>
+  <data name="Family.StatusInvalid" xml:space="preserve">
+    <value>Unknown family status (Active, Waiting, Suspended, Inactive).</value>
+  </data>
+  <data name="CaseLookup.KindUnknown" xml:space="preserve">
+    <value>Unknown lookup list.</value>
+  </data>
+  <data name="CaseLookup.NotFound" xml:space="preserve">
+    <value>The list item was not found.</value>
+  </data>
+  <data name="CaseLookup.NameTaken" xml:space="preserve">
+    <value>An item with this name already exists in this list.</value>
+  </data>
+  <data name="CaseLookup.ParentRequired" xml:space="preserve">
+    <value>Choose the parent item (governorate or centre).</value>
+  </data>
+  <data name="CaseLookup.ParentNotFound" xml:space="preserve">
+    <value>The parent item was not found.</value>
+  </data>
+  <data name="Family.GovernorateRequired" xml:space="preserve">
+    <value>Choose the governorate.</value>
+  </data>
+  <data name="Family.AddressNotFound" xml:space="preserve">
+    <value>The governorate, centre or village was not found.</value>
+  </data>
+  <data name="Family.AddressChainInvalid" xml:space="preserve">
+    <value>The centre must belong to the governorate and the village to the centre.</value>
+  </data>
+  <data name="Family.AddressInactive" xml:space="preserve">
+    <value>This governorate, centre or village is inactive.</value>
+  </data>
+  <data name="FamilyMoney.KindUnknown" xml:space="preserve">
+    <value>Use incomes or expenses.</value>
+  </data>
+  <data name="FamilyMoney.TypeNotFound" xml:space="preserve">
+    <value>The income or expense type was not found.</value>
+  </data>
+  <data name="FamilyMoney.TypeInactive" xml:space="preserve">
+    <value>This income or expense type is inactive.</value>
+  </data>
+  <data name="FamilyMoney.BeneficiaryNotInFamily" xml:space="preserve">
+    <value>The person is not in this family.</value>
+  </data>
+  <data name="FamilyMoney.NeedLineNotInFamily" xml:space="preserve">
+    <value>The need line is not in this family.</value>
+  </data>
+  <data name="FamilyMoney.LineDuplicate" xml:space="preserve">
+    <value>The same type is entered twice for the same person and need line.</value>
+  </data>
+  <data name="FamilyCaseData.ValueInvalid" xml:space="preserve">
+    <value>A value is not one of the allowed choices.</value>
+  </data>
+  <data name="NeedCategory.NotFound" xml:space="preserve">
+    <value>The need category was not found.</value>
+  </data>
+  <data name="NeedCategory.TooDeep" xml:space="preserve">
+    <value>The needs tree is at most three levels deep.</value>
+  </data>
+  <data name="NeedCategory.NameTaken" xml:space="preserve">
+    <value>A category with this name already exists under the same parent.</value>
+  </data>
+  <data name="NeedCategory.RootRulesOnly" xml:space="preserve">
+    <value>Target, sensitivity, minimum age and social status are set on a root only.</value>
+  </data>
+  <data name="NeedCategory.TargetRequired" xml:space="preserve">
+    <value>Choose whom the root's needs are for.</value>
+  </data>
+  <data name="Need.NotFound" xml:space="preserve">
+    <value>The need was not found.</value>
+  </data>
+  <data name="NeedLine.NotFound" xml:space="preserve">
+    <value>The need line was not found.</value>
+  </data>
+  <data name="Need.RootRequired" xml:space="preserve">
+    <value>Choose a root category of the needs tree.</value>
+  </data>
+  <data name="Need.CategoryNotSelectable" xml:space="preserve">
+    <value>Choose a selectable item under the chosen root.</value>
+  </data>
+  <data name="Need.CategoryInactive" xml:space="preserve">
+    <value>This need category is inactive.</value>
+  </data>
+  <data name="Need.TargetFamilyOnly" xml:space="preserve">
+    <value>This need is for the whole family - do not choose a person.</value>
+  </data>
+  <data name="Need.TargetBeneficiaryOnly" xml:space="preserve">
+    <value>This need is for one person - choose the person.</value>
+  </data>
+  <data name="Need.BeneficiaryNotInFamily" xml:space="preserve">
+    <value>The person is not an active member of this family.</value>
+  </data>
+  <data name="Need.MinAge" xml:space="preserve">
+    <value>The person is younger than this need's minimum age.</value>
+  </data>
+  <data name="Need.SocialStatus" xml:space="preserve">
+    <value>The person's social status does not fit this need.</value>
+  </data>
+  <data name="NeedLine.StatusInvalid" xml:space="preserve">
+    <value>The status is not one of the allowed choices.</value>
+  </data>
+  <data name="NeedLine.InUse" xml:space="preserve">
+    <value>This line has income, expense lines or documents tied to it - cancel it instead.</value>
+  </data>
+  <data name="NeedLine.Closed" xml:space="preserve">
+    <value>A fulfilled or cancelled line cannot be edited - change its status first.</value>
+  </data>
+  <data name="NeedDocument.TypeNotFound" xml:space="preserve">
+    <value>The document type was not found.</value>
+  </data>
+  <data name="NeedDocument.NotFound" xml:space="preserve">
+    <value>The document was not found.</value>
+  </data>
+  <data name="Need.HealthRequired" xml:space="preserve">
+    <value>Medical (sensitive) needs need the members' health permission.</value>
+  </data>
+  <data name="NeedLine.NoteRequired" xml:space="preserve">
+    <value>Write the reason (3 characters at least) for a waiting or cancelled line.</value>
+  </data>
+  <data name="NeedLine.BeneficiaryNotWaitable" xml:space="preserve">
+    <value>This need has no active person to put on the waiting list.</value>
+  </data>
+  <data name="Export.InvalidFormat" xml:space="preserve">
+    <value>Choose pdf or docx, and dossier or form.</value>
+  </data>
+  <data name="Export.InvalidSections" xml:space="preserve">
+    <value>Sections are numbers from 1 to 10, separated by commas.</value>
+  </data>
+  <data name="NeedLine.MustStartOpen" xml:space="preserve">
+    <value>A new line is open or waiting - cancel or fulfil it through its status afterwards.</value>
+  </data>
+  <data name="NeedLine.BeneficiaryNotActive" xml:space="preserve">
+    <value>This line's person is no longer an active member - it cannot be reopened.</value>
+  </data>
+  <data name="Need.NotesTooLong" xml:space="preserve">
+    <value>The notes are too long.</value>
+  </data>
+  <data name="NeedCategory.RulesLocked" xml:space="preserve">
+    <value>This root already has needs - its rules (for whom, sensitive, minimum age, social statuses) can't change.</value>
+  </data>
+  <data name="Domain.NameRequired" xml:space="preserve">
+    <value>A name is required.</value>
+  </data>
+  <data name="Domain.IdRequired" xml:space="preserve">
+    <value>A required id is missing.</value>
+  </data>
+  <data name="Domain.NumberRequired" xml:space="preserve">
+    <value>A number is required.</value>
+  </data>
+  <data name="Family.IncomeNegative" xml:space="preserve">
+    <value>The monthly income cannot be negative.</value>
+  </data>
+  <data name="FamilyMoney.AmountNegative" xml:space="preserve">
+    <value>An amount cannot be negative.</value>
+  </data>
+  <data name="NeedCategory.UnitCostNegative" xml:space="preserve">
+    <value>The default unit cost cannot be negative.</value>
+  </data>
+  <data name="NeedLine.QuantityInvalid" xml:space="preserve">
+    <value>The quantity must be greater than zero.</value>
+  </data>
+  <data name="NeedLine.UnitCostNegative" xml:space="preserve">
+    <value>The unit cost cannot be negative.</value>
+  </data>
+  <data name="Attachment.TitleRequired" xml:space="preserve">
+    <value>A title is required.</value>
+  </data>
+  <data name="Attachment.FileRequired" xml:space="preserve">
+    <value>The file name, type, path and hash are required.</value>
+  </data>
+  <data name="FamilyEvent.ReasonRequired" xml:space="preserve">
+    <value>A reason is required.</value>
+  </data>
+  <data name="FamilyEvent.PayloadRequired" xml:space="preserve">
+    <value>The event details are required.</value>
+  </data>
+  <data name="Priority.ColorRequired" xml:space="preserve">
+    <value>A colour is required.</value>
+  </data>
+  <data name="Domain.ValueRequired" xml:space="preserve">
+    <value>A required value is missing.</value>
+  </data>
+  <data name="Domain.ValueOutOfRange" xml:space="preserve">
+    <value>A value is outside its allowed range.</value>
+  </data>
+  <data name="Domain.ValueInvalid" xml:space="preserve">
+    <value>A value is not valid here.</value>
   </data>
 </root>

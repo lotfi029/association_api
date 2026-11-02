@@ -35,7 +35,7 @@ export default async function fin6(f) {
   const cancelReceipt = (receiptId) => api('PUT', `/api/inventory/receipts/${receiptId}/cancel`, admin, { reason: `KPROOF F6 ${f.tag}` }, [204]);
   const status = (id) => Number(sql1(`select "Status" from fin."FinancialTransactions" where "Id" = '${id}'`));
   const update = (token, id, body, expected = [204]) => api('PUT', `/api/finance/transactions/${id}`, token, {
-    date: today(), paymentMethod: null, sourceSupplierId: null, sourceText: null, payeeSupplierId: f.ids.vendor, payeeBeneficiaryId: null,
+    date: today(), paymentMethod: null, sourceSupplierId: null, sourceText: null, payeeSupplierId: f.ids.vendor, payeeFamilyId: null,
     payeeText: null, reference: `KPROOF-F6 ${f.tag}`, notes: null, kitchenId: null, seasonId: null, fromAccountId: null, toAccountId: null, ...body }, expected);
 
   let kitchenReceipt;
@@ -149,12 +149,12 @@ export default async function fin6(f) {
   await s.proof(7, 'Kitchen dimension on user documents: kitchen on a General expense → 400; a season of another kitchen → 409', async () => {
     await expectError('POST', '/api/finance/expenses', acc, {
       date: today(), amount: 5, accountId: cash, categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null,
-      payeeBeneficiaryId: null, payeeText: 'KPROOF', reference: null, notes: null, kitchenId: f.ids.kitchen, seasonId: null }, 400, 'Finance.KitchenOnlyOnKitchenFund');
+      payeeFamilyId: null, payeeText: 'KPROOF', reference: null, notes: null, kitchenId: f.ids.kitchen, seasonId: null }, 400, 'Finance.KitchenOnlyOnKitchenFund');
     const k2 = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ آخر ${f.tag}`, location: null })).id;
     const s2 = (await api('POST', '/api/kitchen/seasons', admin, { kitchenId: k2, nameAr: `KPROOF-موسم آخر ${f.tag}`, startDate: today(), endDate: dayOffset(30) })).id;
     await expectError('POST', '/api/finance/expenses', acc, {
       date: today(), amount: 5, accountId: kitchenCash, categoryId: categoryId('KITCHEN-PURCH'), paymentMethod: null, payeeSupplierId: null,
-      payeeBeneficiaryId: null, payeeText: 'KPROOF', reference: null, notes: null, kitchenId: f.ids.kitchen, seasonId: s2 }, 409, 'Finance.SeasonNotOfKitchen');
+      payeeFamilyId: null, payeeText: 'KPROOF', reference: null, notes: null, kitchenId: f.ids.kitchen, seasonId: s2 }, 409, 'Finance.SeasonNotOfKitchen');
   });
 
   await s.proof(8, 'Lookups: /api/suppliers/lookup 200 for the accountant (403 before F6), /api/suppliers still 403; finance beneficiary/kitchen/season pickers 200; cook 403', async () => {

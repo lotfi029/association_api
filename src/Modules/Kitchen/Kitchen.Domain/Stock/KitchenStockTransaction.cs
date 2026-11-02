@@ -1,4 +1,5 @@
 using Kitchen.Domain.Enums;
+using Kitchen.Domain.Errors;
 using SharedKernel;
 
 namespace Kitchen.Domain.Stock;
@@ -49,46 +50,49 @@ internal sealed class KitchenStockTransaction : Entity
     public Guid? ReversalOfTransactionId { get; private set; }
     public Guid EmployeeId { get; private set; }
 
-    public static KitchenStockTransaction Record(
+    public static Result<KitchenStockTransaction> Record(
         Guid kitchenId, Guid productId, Guid sourceBatchId, Guid warehouseId, decimal quantity,
         KitchenStockTransactionType transactionType, DateTime transactionDate, string sourceDocumentType,
         Guid sourceDocumentId, Guid employeeId, Guid? reversalOfTransactionId = null)
     {
         if (kitchenId == Guid.Empty)
         {
-            throw new ArgumentException("Kitchen id is required.", nameof(kitchenId));
+            return DomainErrors.IdRequired;
         }
 
         if (productId == Guid.Empty)
         {
-            throw new ArgumentException("Product id is required.", nameof(productId));
+            return DomainErrors.IdRequired;
         }
 
         if (sourceBatchId == Guid.Empty)
         {
-            throw new ArgumentException("Source batch id is required.", nameof(sourceBatchId));
+            return DomainErrors.IdRequired;
         }
 
         if (warehouseId == Guid.Empty)
         {
-            throw new ArgumentException("Warehouse id is required.", nameof(warehouseId));
+            return DomainErrors.IdRequired;
         }
 
         if (quantity == 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(quantity), "A stock transaction cannot move zero quantity.");
+            return DomainErrors.ValueOutOfRange;
         }
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(sourceDocumentType);
+        if (DomainErrors.Blank(sourceDocumentType))
+        {
+            return DomainErrors.ValueRequired;
+        }
 
         if (sourceDocumentId == Guid.Empty)
         {
-            throw new ArgumentException("Source document id is required.", nameof(sourceDocumentId));
+            return DomainErrors.IdRequired;
         }
 
         if (employeeId == Guid.Empty)
         {
-            throw new ArgumentException("Employee id is required.", nameof(employeeId));
+            return DomainErrors.IdRequired;
         }
 
         return new KitchenStockTransaction(

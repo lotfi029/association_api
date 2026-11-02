@@ -93,7 +93,7 @@ internal sealed class GetApprovalsHandler(FinanceDbContext db, IFundContext fund
 /// Finance; supplier, beneficiary, kitchen, season, creator and approver through the other modules' Contracts (one call
 /// each). Out of scope → 404.</summary>
 internal sealed class GetTransactionHandler(
-    FinanceDbContext db, IFundContext fundContext, ISupplierDirectory suppliers, IBeneficiaryDirectory beneficiaries,
+    FinanceDbContext db, IFundContext fundContext, ISupplierDirectory suppliers, IFamilyDirectory beneficiaries,
     IKitchenDirectory kitchens, IKitchenSeasonReader seasons, IEmployeeDirectory employees) : IQueryHandler<GetTransactionQuery, TransactionDetail>
 {
     public async Task<Result<TransactionDetail>> HandleAsync(GetTransactionQuery query, CancellationToken ct = default)
@@ -113,7 +113,7 @@ internal sealed class GetTransactionHandler(
         Dictionary<Guid, string> numbers = await db.FinancialTransactions.AsNoTracking().Where(x => linked.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Number, ct);
 
         var supplierNames = (await suppliers.GetAsync([.. new[] { t.SourceSupplierId, t.PayeeSupplierId }.OfType<Guid>()], ct)).ToDictionary(x => x.Id, x => x.NameAr);
-        string? beneficiary = t.PayeeBeneficiaryId is Guid b ? (await beneficiaries.GetAsync([b], ct)).FirstOrDefault()?.FullNameAr : null;
+        string? beneficiary = t.PayeeFamilyId is Guid b ? (await beneficiaries.GetAsync([b], ct)).FirstOrDefault()?.FullNameAr : null;
         string? kitchen = t.KitchenId is Guid k ? (await kitchens.GetAsync([k], ct)).FirstOrDefault()?.NameAr : null;
         string? season = t.SeasonId is Guid se ? (await seasons.GetAsync([se], ct)).FirstOrDefault()?.NameAr : null;
         var people = (await employees.GetAsync([.. new[] { t.CreatedBy, t.ApprovedBy }.OfType<Guid>()], ct)).ToDictionary(e => e.Id, e => e.FullNameAr);
@@ -129,7 +129,7 @@ internal sealed class GetTransactionHandler(
             t.AccountId, Name(accounts, t.AccountId), t.FromAccountId, Name(accounts, t.FromAccountId), t.ToAccountId, Name(accounts, t.ToAccountId),
             t.CategoryId, category, t.AdjustmentSign, t.PaymentMethod?.ToString(),
             t.SourceSupplierId, Name(supplierNames, t.SourceSupplierId), t.SourceText,
-            t.PayeeSupplierId, Name(supplierNames, t.PayeeSupplierId), t.PayeeBeneficiaryId, beneficiary, t.PayeeText,
+            t.PayeeSupplierId, Name(supplierNames, t.PayeeSupplierId), t.PayeeFamilyId, beneficiary, t.PayeeText,
             t.Reference, t.Notes, t.KitchenId, kitchen, t.SeasonId, season,
             t.SponsorshipId, t.SourceReceiptId, t.SourcePurchaseOrderId, t.ProductionOrderId, t.ReconciliationId,
             t.ReversesTransactionId, Name(numbers, t.ReversesTransactionId), t.ReversedByTransactionId, Name(numbers, t.ReversedByTransactionId), t.ReversalReason,

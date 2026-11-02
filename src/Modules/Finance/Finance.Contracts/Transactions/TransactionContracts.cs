@@ -27,7 +27,7 @@ public sealed record TransactionDetail(
     Guid? AccountId, string? AccountNameAr, Guid? FromAccountId, string? FromAccountNameAr, Guid? ToAccountId, string? ToAccountNameAr,
     Guid? CategoryId, string? CategoryNameAr, short? AdjustmentSign, string? PaymentMethod,
     Guid? SourceSupplierId, string? SourceSupplierNameAr, string? SourceText,
-    Guid? PayeeSupplierId, string? PayeeSupplierNameAr, Guid? PayeeBeneficiaryId, string? PayeeBeneficiaryNameAr, string? PayeeText,
+    Guid? PayeeSupplierId, string? PayeeSupplierNameAr, Guid? PayeeFamilyId, string? PayeeFamilyNameAr, string? PayeeText,
     string? Reference, string? Notes, Guid? KitchenId, string? KitchenNameAr, Guid? SeasonId, string? SeasonNameAr,
     Guid? SponsorshipId, Guid? SourceReceiptId, Guid? SourcePurchaseOrderId, Guid? ProductionOrderId, Guid? ReconciliationId,
     Guid? ReversesTransactionId, string? ReversesNumber, Guid? ReversedByTransactionId, string? ReversedByNumber, string? ReversalReason,
@@ -56,7 +56,7 @@ public sealed record CreateIncomeCommand(
 /// <summary>Rev. 2: with <c>SettlesEntryId</c> the expense pays an approved WeOwe entry - its category is forced to «سداد
 /// مستحقات» and its payee to the entry's party (<see cref="CategoryId"/> is then ignored).</summary>
 public sealed record CreateExpenseCommand(
-    DateOnly Date, decimal Amount, Guid AccountId, Guid CategoryId, string? PaymentMethod, Guid? PayeeSupplierId, Guid? PayeeBeneficiaryId,
+    DateOnly Date, decimal Amount, Guid AccountId, Guid CategoryId, string? PaymentMethod, Guid? PayeeSupplierId, Guid? PayeeFamilyId,
     string? PayeeText, string? Reference, string? Notes, Guid? KitchenId, Guid? SeasonId, Guid? ProductionOrderId, Guid? SettlesEntryId = null) : ICommand<Guid>;
 
 public sealed record CreateTransferCommand(
@@ -66,7 +66,7 @@ public sealed record CreateTransferCommand(
 /// <see cref="FromAccountId"/>/<see cref="ToAccountId"/>. Fields that do not apply to the document's type are ignored.</summary>
 public sealed record UpdateTransactionCommand(
     Guid Id, DateOnly Date, decimal Amount, Guid? AccountId, Guid? CategoryId, string? PaymentMethod,
-    Guid? SourceSupplierId, string? SourceText, Guid? PayeeSupplierId, Guid? PayeeBeneficiaryId, string? PayeeText,
+    Guid? SourceSupplierId, string? SourceText, Guid? PayeeSupplierId, Guid? PayeeFamilyId, string? PayeeText,
     string? Reference, string? Notes, Guid? KitchenId, Guid? SeasonId, Guid? FromAccountId, Guid? ToAccountId) : ICommand;
 
 public sealed record SubmitTransactionCommand(Guid Id) : ICommand;

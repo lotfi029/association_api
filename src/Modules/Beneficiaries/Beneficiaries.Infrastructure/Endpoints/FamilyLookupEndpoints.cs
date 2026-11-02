@@ -12,14 +12,14 @@ namespace Beneficiaries.Infrastructure.Endpoints;
 
 /// <summary>FAM-A2 (plan §2.3): the four member/family lookups - education, work, health and income statuses. The admin
 /// CRUD is gated <c>Settings.View</c>/<c>Settings.Update</c> like social statuses; deactivate via <c>isActive</c>, never
-/// delete. The role-safe pickers live under <c>/api/beneficiaries/lookups/*</c>, gated <c>Inventory.Beneficiaries.View</c>
+/// delete. The role-safe pickers live under <c>/api/beneficiaries/lookups/*</c>, gated <c>Inventory.Families.View</c>
 /// (the B1.2-2 shape). The health-status NAMES are not personal data; a member's health status is
-/// (<c>Inventory.Beneficiaries.Members.Health</c>).</summary>
+/// (<c>Inventory.Families.Members.Health</c>).</summary>
 internal sealed class FamilyLookupEndpoints : IEndpoint
 {
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
-        RouteGroupBuilder lookups = app.MapGroup("/api/beneficiaries/lookups").WithTags("Beneficiaries");
+        RouteGroupBuilder[] pickers = [app.MapGroup("/api/families/lookups").WithTags("Families"), app.MapGroup("/api/beneficiaries/lookups").WithTags("Families")];
 
         RouteGroupBuilder educationStatuses = app.MapGroup("/api/education-statuses").WithTags("Beneficiaries");
 
@@ -44,14 +44,17 @@ internal sealed class FamilyLookupEndpoints : IEndpoint
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(BorrowedSettingsPermissions.Update);
 
-        lookups.MapGet("/education-statuses", async (
-            IQueryHandler<GetEducationStatusesQuery, IReadOnlyList<EducationStatusSummary>> handler, CancellationToken ct, bool includeInactive = false) =>
+        foreach (RouteGroupBuilder lookups in pickers)
         {
-            Result<IReadOnlyList<EducationStatusSummary>> result = await handler.HandleAsync(new GetEducationStatusesQuery(includeInactive), ct);
-            return result.Match(
-                summaries => Results.Ok(summaries.Select(s => new EducationStatusLookupItem(s.Id, s.NameAr, s.IsActive)).ToList()),
-                r => r.ToProblem());
-        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
+            lookups.MapGet("/education-statuses", async (
+                IQueryHandler<GetEducationStatusesQuery, IReadOnlyList<EducationStatusSummary>> handler, CancellationToken ct, bool includeInactive = false) =>
+            {
+                Result<IReadOnlyList<EducationStatusSummary>> result = await handler.HandleAsync(new GetEducationStatusesQuery(includeInactive), ct);
+                return result.Match(
+                    summaries => Results.Ok(summaries.Select(s => new EducationStatusLookupItem(s.Id, s.NameAr, s.IsActive)).ToList()),
+                    r => r.ToProblem());
+            }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
+        }
 
         RouteGroupBuilder workStatuses = app.MapGroup("/api/work-statuses").WithTags("Beneficiaries");
 
@@ -76,14 +79,17 @@ internal sealed class FamilyLookupEndpoints : IEndpoint
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(BorrowedSettingsPermissions.Update);
 
-        lookups.MapGet("/work-statuses", async (
-            IQueryHandler<GetWorkStatusesQuery, IReadOnlyList<WorkStatusSummary>> handler, CancellationToken ct, bool includeInactive = false) =>
+        foreach (RouteGroupBuilder lookups in pickers)
         {
-            Result<IReadOnlyList<WorkStatusSummary>> result = await handler.HandleAsync(new GetWorkStatusesQuery(includeInactive), ct);
-            return result.Match(
-                summaries => Results.Ok(summaries.Select(s => new WorkStatusLookupItem(s.Id, s.NameAr, s.IsActive)).ToList()),
-                r => r.ToProblem());
-        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
+            lookups.MapGet("/work-statuses", async (
+                IQueryHandler<GetWorkStatusesQuery, IReadOnlyList<WorkStatusSummary>> handler, CancellationToken ct, bool includeInactive = false) =>
+            {
+                Result<IReadOnlyList<WorkStatusSummary>> result = await handler.HandleAsync(new GetWorkStatusesQuery(includeInactive), ct);
+                return result.Match(
+                    summaries => Results.Ok(summaries.Select(s => new WorkStatusLookupItem(s.Id, s.NameAr, s.IsActive)).ToList()),
+                    r => r.ToProblem());
+            }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
+        }
 
         RouteGroupBuilder healthStatuses = app.MapGroup("/api/health-statuses").WithTags("Beneficiaries");
 
@@ -108,14 +114,17 @@ internal sealed class FamilyLookupEndpoints : IEndpoint
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(BorrowedSettingsPermissions.Update);
 
-        lookups.MapGet("/health-statuses", async (
-            IQueryHandler<GetHealthStatusesQuery, IReadOnlyList<HealthStatusSummary>> handler, CancellationToken ct, bool includeInactive = false) =>
+        foreach (RouteGroupBuilder lookups in pickers)
         {
-            Result<IReadOnlyList<HealthStatusSummary>> result = await handler.HandleAsync(new GetHealthStatusesQuery(includeInactive), ct);
-            return result.Match(
-                summaries => Results.Ok(summaries.Select(s => new HealthStatusLookupItem(s.Id, s.NameAr, s.IsActive)).ToList()),
-                r => r.ToProblem());
-        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
+            lookups.MapGet("/health-statuses", async (
+                IQueryHandler<GetHealthStatusesQuery, IReadOnlyList<HealthStatusSummary>> handler, CancellationToken ct, bool includeInactive = false) =>
+            {
+                Result<IReadOnlyList<HealthStatusSummary>> result = await handler.HandleAsync(new GetHealthStatusesQuery(includeInactive), ct);
+                return result.Match(
+                    summaries => Results.Ok(summaries.Select(s => new HealthStatusLookupItem(s.Id, s.NameAr, s.IsActive)).ToList()),
+                    r => r.ToProblem());
+            }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
+        }
 
         RouteGroupBuilder incomeStatuses = app.MapGroup("/api/income-statuses").WithTags("Beneficiaries");
 
@@ -140,14 +149,17 @@ internal sealed class FamilyLookupEndpoints : IEndpoint
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(BorrowedSettingsPermissions.Update);
 
-        lookups.MapGet("/income-statuses", async (
-            IQueryHandler<GetIncomeStatusesQuery, IReadOnlyList<IncomeStatusSummary>> handler, CancellationToken ct, bool includeInactive = false) =>
+        foreach (RouteGroupBuilder lookups in pickers)
         {
-            Result<IReadOnlyList<IncomeStatusSummary>> result = await handler.HandleAsync(new GetIncomeStatusesQuery(includeInactive), ct);
-            return result.Match(
-                summaries => Results.Ok(summaries.Select(s => new IncomeStatusLookupItem(s.Id, s.NameAr, s.IsActive)).ToList()),
-                r => r.ToProblem());
-        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
+            lookups.MapGet("/income-statuses", async (
+                IQueryHandler<GetIncomeStatusesQuery, IReadOnlyList<IncomeStatusSummary>> handler, CancellationToken ct, bool includeInactive = false) =>
+            {
+                Result<IReadOnlyList<IncomeStatusSummary>> result = await handler.HandleAsync(new GetIncomeStatusesQuery(includeInactive), ct);
+                return result.Match(
+                    summaries => Results.Ok(summaries.Select(s => new IncomeStatusLookupItem(s.Id, s.NameAr, s.IsActive)).ToList()),
+                    r => r.ToProblem());
+            }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
+        }
     }
 
     private sealed record LookupUpdateRequest(string NameAr, bool IsActive);

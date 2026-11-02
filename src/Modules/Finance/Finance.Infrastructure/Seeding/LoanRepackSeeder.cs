@@ -1,3 +1,4 @@
+using BuildingBlocks.Persistence;
 using Finance.Domain.Enums;
 using Finance.Domain.Loans;
 using Microsoft.EntityFrameworkCore;
@@ -54,7 +55,7 @@ internal static class LoanRepackSeeder
             var order = (await db.FinancialTransactions.AsNoTracking()
                     .Where(t => documents.Contains(t.Id)).Select(t => new { t.Id, t.ApprovedAtUtc, t.Number }).ToListAsync(ct))
                 .ToDictionary(t => t.Id, t => (t.ApprovedAtUtc, t.Number));
-            IReadOnlyList<LoanAllocation>? relaid = LoanRepack.Apply(installments, live, order, causeId, now);
+            IReadOnlyList<LoanAllocation>? relaid = LoanRepack.Apply(installments, live, order, causeId, now).ValueOrThrow();
             string causeNumber = await db.FinancialTransactions.AsNoTracking().Where(t => t.Id == causeId).Select(t => t.Number).FirstAsync(ct);
             if (relaid is null)
             {

@@ -1,3 +1,4 @@
+using Inventory.Domain.Errors;
 using SharedKernel;
 
 namespace Inventory.Domain.Lookups;
@@ -21,17 +22,27 @@ internal sealed class ProductCategory : Entity, IAuditable
     public string NameAr { get; private set; } = null!;
     public Guid? ParentCategoryId { get; private set; }
 
-    public static ProductCategory Create(string nameAr, Guid? parentCategoryId)
+    public static Result<ProductCategory> Create(string nameAr, Guid? parentCategoryId)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         return new ProductCategory(nameAr, parentCategoryId);
     }
 
-    public void Update(string nameAr, Guid? parentCategoryId)
+    public Result Update(string nameAr, Guid? parentCategoryId)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         NameAr = nameAr;
         ParentCategoryId = parentCategoryId;
+
+        return Result.Success();
     }
 
     public void Deactivate() => SetActive(false);

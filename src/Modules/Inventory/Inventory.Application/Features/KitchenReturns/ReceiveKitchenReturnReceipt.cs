@@ -102,6 +102,7 @@ internal sealed class ReceiveKitchenReturnReceiptHandler(InventoryDbContext db, 
         }
 
         receipt.Receive(command.DiscrepancyReason);
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

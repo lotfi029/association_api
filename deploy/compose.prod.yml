@@ -60,6 +60,11 @@ services:
       AMS_SEED_ADMIN_PASSWORD: ${AMS_SEED_ADMIN_PASSWORD:?AMS_SEED_ADMIN_PASSWORD is not set}
       FileStorage__RootPath: /data/uploads
       ForwardedHeaders__KnownNetworks__0: 172.30.0.0/24
+      # FC A5 (plan §6): the organisation printed on the family export; empty = not printed (the name has a default).
+      Organization__Name: ${ORGANIZATION_NAME:-}
+      Organization__Address: ${ORGANIZATION_ADDRESS:-}
+      Organization__Phone: ${ORGANIZATION_PHONE:-}
+      Organization__RegistrationNo: ${ORGANIZATION_REGISTRATION_NO:-}
     volumes:
       - uploads:/data/uploads
     depends_on:

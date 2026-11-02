@@ -33,9 +33,9 @@ internal sealed class GetDistributionsHandler(InventoryDbContext db, IWarehouseC
             .ApplyWarehouseFilter(query.WarehouseId)
             .ApplySupplierFilter(db, query.SupplierId);
 
-        if (query.BeneficiaryId is { } beneficiaryId)
+        if (query.FamilyId is { } beneficiaryId)
         {
-            distributions = distributions.Where(d => d.BeneficiaryId == beneficiaryId);
+            distributions = distributions.Where(d => d.FamilyId == beneficiaryId);
         }
 
         if (query.Status is not null && EnumInput.TryParseDefined(query.Status, out DistributionStatus status))
@@ -46,7 +46,7 @@ internal sealed class GetDistributionsHandler(InventoryDbContext db, IWarehouseC
         PagedList<DistributionSummary> summaries = await distributions
             .OrderByDescending(d => d.DistributionNumber).ThenBy(d => d.Id)
             .Select(d => new DistributionSummary(
-                d.Id, d.DistributionNumber, d.BeneficiaryId, d.WarehouseId, d.DistributionDate,
+                d.Id, d.DistributionNumber, d.FamilyId, d.WarehouseId, d.DistributionDate,
                 d.Status.ToString(), d.IssuedByEmployeeId, d.ProofFileId != null, d.Notes, d.Source.ToString(), d.SourceSupplierId))
             .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging (review decision 5)
 
@@ -81,7 +81,7 @@ internal sealed class GetDistributionHandler(InventoryDbContext db, IWarehouseCo
         bool requiresProof = await InventorySettingsReader.GetBoolAsync(db, SettingKeys.RequireDistributionProof, false, ct);
 
         return Result.Success(new DistributionDetail(
-            distribution.Id, distribution.DistributionNumber, distribution.BeneficiaryId, distribution.WarehouseId, distribution.DistributionDate,
+            distribution.Id, distribution.DistributionNumber, distribution.FamilyId, distribution.WarehouseId, distribution.DistributionDate,
             distribution.Status.ToString(), distribution.IssuedByEmployeeId, distribution.ProofFileId,
             distribution.CancelReason, distribution.Notes, items, requiresProof, distribution.Source.ToString(), distribution.SourceSupplierId));
     }
@@ -99,10 +99,10 @@ internal sealed class GetBeneficiaryDistributionHistoryHandler(InventoryDbContex
     public async Task<Result<IReadOnlyList<DistributionSummary>>> HandleAsync(GetBeneficiaryDistributionHistoryQuery query, CancellationToken ct = default)
     {
         PagedList<DistributionSummary> summaries = await db.Distributions
-            .Where(d => d.BeneficiaryId == query.BeneficiaryId && d.Status != DistributionStatus.Draft)
+            .Where(d => d.FamilyId == query.FamilyId && d.Status != DistributionStatus.Draft)
             .OrderByDescending(d => d.DistributionNumber).ThenBy(d => d.Id)
             .Select(d => new DistributionSummary(
-                d.Id, d.DistributionNumber, d.BeneficiaryId, d.WarehouseId, d.DistributionDate,
+                d.Id, d.DistributionNumber, d.FamilyId, d.WarehouseId, d.DistributionDate,
                 d.Status.ToString(), d.IssuedByEmployeeId, d.ProofFileId != null, d.Notes, d.Source.ToString(), d.SourceSupplierId))
             .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging (review decision 5)
 

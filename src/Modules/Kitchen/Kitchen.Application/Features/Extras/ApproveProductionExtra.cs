@@ -76,7 +76,12 @@ internal sealed class ApproveProductionExtraHandler(
 
         ExtraEstimate estimate = await new ExtraCalculator(db, kitchenContext, currentUser, stores, values, settings, purchaseOrders, timeProvider)
             .EstimateAsync(order, plan, extra.ProductId, extra.Quantity, extra.Id, ct);
-        extra.SetSplit(estimate.FromKitchen, estimate.FromStore, estimate.ToPurchase, estimate.UnitValue, estimate.Value, extra.ApprovalRequired);
+        Result setSplitResult = extra.SetSplit(estimate.FromKitchen, estimate.FromStore, estimate.ToPurchase, estimate.UnitValue, estimate.Value, extra.ApprovalRequired);
+        if (setSplitResult.IsFailure)
+        {
+            return setSplitResult.Error;
+        }
+
 
         Result approved = extra.Approve(Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime, command.Note);
         if (approved.IsFailure)

@@ -2,94 +2,83 @@ using Beneficiaries.Contracts;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
-using BuildingBlocks.Web.Files;
 using BuildingBlocks.Web.Results;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.Extensions.Logging;
 using SharedKernel;
 
 namespace Beneficiaries.Infrastructure.Endpoints;
 
-/// <summary>split-sup-ben Phase 4/D-SPL-3, plan §6: new top-level routes replacing the old
-/// <c>/api/inventory/beneficiaries</c>/<c>/api/inventory/needs</c> - methods, request/response
-/// bodies and permission gates are byte-identical to Inventory's own original.</summary>
+/// <summary>FAM-A2 (plan §4.2): a family's members under <c>/api/beneficiaries/{familyId}/members</c>. Reads are gated
+/// <c>Inventory.Families.View</c>, writes <c>Inventory.Families.Update</c> (the delete <c>Inventory.Families.Delete</c>, FAM-A5/F3); the health fields additionally need
+/// <c>Inventory.Families.Members.Health</c> (checked in the handlers - absent on read, ignored on write).</summary>
 internal sealed class BeneficiaryEndpoints : IEndpoint
 {
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
-        RouteGroupBuilder beneficiaries = app.MapGroup("/api/beneficiaries").WithTags("Beneficiaries");
+        // FC A1 (F3): the people of a family - canonical under /api/families/{familyId}/beneficiaries, and the FAM route
+        // /api/beneficiaries/{familyId}/members kept as an alias for one release (same handlers, same gates).
+        Map(app.MapGroup("/api/families/{familyId:guid}/beneficiaries").WithTags("Beneficiaries"), "beneficiaries");
+        Map(app.MapGroup("/api/beneficiaries/{familyId:guid}/members").WithTags("Beneficiaries (alias)"), "members");
+    }
 
-        beneficiaries.MapGet("/", async (
-            IQueryHandler<GetBeneficiariesQuery, IReadOnlyList<BeneficiarySummary>> handler, HttpContext http, CancellationToken ct,
-            bool includeInactive = false, string? searchText = null, int? page = null, int? pageSize = null,
-            Guid? caseTypeId = null, Guid? priorityId = null, string? sort = null,
-            Guid? incomeStatusId = null, bool? hasOrphans = null, bool? hasDisabledMember = null, Guid? educationStatusId = null,
-            Guid? mergedIntoId = null) =>
+    private static void Map(RouteGroupBuilder members, string segment)
+    {
+        members.MapGet("/", async (
+            Guid familyId, IQueryHandler<GetBeneficiariesQuery, IReadOnlyList<BeneficiaryDto>> handler, CancellationToken ct) =>
         {
-            Result<IReadOnlyList<BeneficiarySummary>> result = await handler.HandleAsync(
-                new GetBeneficiariesQuery(
-                    includeInactive, searchText, page, pageSize, caseTypeId, priorityId, sort,
-                    incomeStatusId, hasOrphans, hasDisabledMember, educationStatusId, mergedIntoId), ct);
-            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
-        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
-
-        beneficiaries.MapGet("/{id:guid}", async (
-            Guid id, IQueryHandler<GetBeneficiaryQuery, BeneficiarySummary> handler, CancellationToken ct) =>
-        {
-            Result<BeneficiarySummary> result = await handler.HandleAsync(new GetBeneficiaryQuery(id), ct);
+            Result<IReadOnlyList<BeneficiaryDto>> result = await handler.HandleAsync(new GetBeneficiariesQuery(familyId), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
 
-        beneficiaries.MapPost("/", async (
-            CreateBeneficiaryCommand command, ICommandHandler<CreateBeneficiaryCommand, Guid> handler, CancellationToken ct) =>
+        members.MapGet("/{memberId:guid}", async (
+            Guid familyId, Guid memberId, IQueryHandler<GetBeneficiaryQuery, BeneficiaryDto> handler, CancellationToken ct) =>
         {
-            Result<Guid> result = await handler.HandleAsync(command, ct);
-            return result.Match(id => Results.Created($"/api/beneficiaries/{id}", new { id }), r => r.ToProblem());
-        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Create);
+            Result<BeneficiaryDto> result = await handler.HandleAsync(new GetBeneficiaryQuery(familyId, memberId), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
 
-        beneficiaries.MapPut("/{id:guid}", async (
-            Guid id, UpdateBeneficiaryRequest request, ICommandHandler<UpdateBeneficiaryCommand> handler, CancellationToken ct) =>
+        members.MapPost("/", async (
+            Guid familyId, BeneficiaryInput member, ICommandHandler<AddBeneficiaryCommand, Guid> handler, CancellationToken ct) =>
         {
-            Result result = await handler.HandleAsync(new UpdateBeneficiaryCommand(
-                id, request.FullNameAr, request.Phone, request.SocialStatusId, request.DeclaredHouseholdSize, request.Address, request.Notes,
-                request.CaseTypeIds ?? [], request.PriorityId, request.IncomeStatusId, request.MonthlyIncome, request.IncomeSources), ct);
+            Result<Guid> result = await handler.HandleAsync(new AddBeneficiaryCommand(familyId, member), ct);
+            return result.Match(id => Results.Created($"/api/families/{familyId}/beneficiaries/{id}", new { id }), r => r.ToProblem());
+        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
+
+        members.MapPut("/{memberId:guid}", async (
+            Guid familyId, Guid memberId, BeneficiaryInput member, ICommandHandler<UpdateBeneficiaryCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new UpdateBeneficiaryCommand(familyId, memberId, member), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
 
-        beneficiaries.MapPut("/{id:guid}/active", async (
-            Guid id, SetActiveRequest request, ICommandHandler<SetBeneficiaryActiveCommand> handler, CancellationToken ct) =>
+        members.MapPost("/{memberId:guid}/status", async (
+            Guid familyId, Guid memberId, MemberStatusRequest request, ICommandHandler<ChangeBeneficiaryStatusCommand> handler, CancellationToken ct) =>
         {
-            Result result = await handler.HandleAsync(new SetBeneficiaryActiveCommand(id, request.IsActive), ct);
+            Result result = await handler.HandleAsync(
+                new ChangeBeneficiaryStatusCommand(familyId, memberId, request.Status, request.Date, request.Reason ?? string.Empty, request.ReasonKind), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.ChangeStatus);
+        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
 
-        // BS-A4: the command deletes the rows (inactive + unlinked only); the attachment files go after it committed.
-        beneficiaries.MapDelete("/{id:guid}", async (
-            Guid id, IFileStorage fileStorage, ILoggerFactory loggers,
-            ICommandHandler<DeleteBeneficiaryCommand, IReadOnlyList<string>> handler, CancellationToken ct) =>
+        // FC A1 (ERD rule 12): the person's own waiting flag (set only on a user's request).
+        members.MapPost("/{memberId:guid}/waiting", async (
+            Guid familyId, Guid memberId, WaitingRequest request, ICommandHandler<SetBeneficiaryWaitingCommand> handler, CancellationToken ct) =>
         {
-            Result<IReadOnlyList<string>> result = await handler.HandleAsync(new DeleteBeneficiaryCommand(id), ct);
-            if (result.IsFailure)
-            {
-                return result.ToProblem();
-            }
+            Result result = await handler.HandleAsync(new SetBeneficiaryWaitingCommand(familyId, memberId, request.IsWaiting, request.Reason), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
 
-            ILogger logger = loggers.CreateLogger<BeneficiaryEndpoints>();
-            foreach (string path in result.Value!)
-            {
-                await BeneficiaryAttachmentEndpoints.DeleteFileAsync(fileStorage, logger, path);
-            }
-
-            return Results.NoContent();
+        // FAM-A3 (plan §4.2): a data-entry mistake only - a non-head that nothing names. FAM-A5 (F3): a hard delete (the
+        // BR-007 exception), so it takes the family delete's gate, Inventory.Beneficiaries.Delete (Admin only).
+        members.MapDelete("/{memberId:guid}", async (
+            Guid familyId, Guid memberId, ICommandHandler<DeleteBeneficiaryCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new DeleteBeneficiaryCommand(familyId, memberId), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Delete);
+        _ = segment;
     }
 
-    /// <summary>FAM-A2 (plan §4.1): the family-level fields only - the national id and date of birth are the members'.</summary>
-    private sealed record UpdateBeneficiaryRequest(
-        string FullNameAr, string? Phone, Guid SocialStatusId, int? DeclaredHouseholdSize, string? Address, string? Notes,
-        IReadOnlyList<Guid>? CaseTypeIds, Guid? PriorityId, Guid? IncomeStatusId, decimal? MonthlyIncome, string? IncomeSources);
-
-    private sealed record SetActiveRequest(bool IsActive);
+    private sealed record MemberStatusRequest(string Status, DateOnly? Date, string? Reason, string? ReasonKind);
 }

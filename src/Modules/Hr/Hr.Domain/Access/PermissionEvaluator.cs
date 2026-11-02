@@ -1,4 +1,5 @@
 using BuildingBlocks.Access;
+using SharedKernel;
 
 namespace Hr.Domain.Access;
 
@@ -16,7 +17,7 @@ internal static class PermissionEvaluator
     /// re-applied. <paramref name="liveOverrides"/> must already be filtered to "ExpiresAt is
     /// null or still in the future" by the caller - this method does not filter by time itself.
     /// </summary>
-    public static PermissionSet Evaluate(
+    public static Result<PermissionSet> Evaluate(
         Guid userId,
         IReadOnlyCollection<string> roleGrants,
         IReadOnlyCollection<(string Permission, bool IsGranted, DateTimeOffset? ExpiresAt)> liveOverrides,
@@ -49,7 +50,7 @@ internal static class PermissionEvaluator
             .DefaultIfEmpty(DateTimeOffset.MaxValue)
             .Min();
 
-        return new PermissionSet(userId, granted, stamp, validUntil);
+        return PermissionSet.Create(userId, granted, stamp, validUntil);
     }
 
     /// <summary>RV1 (HR-M2): true when denying <paramref name="denies"/> removes <paramref

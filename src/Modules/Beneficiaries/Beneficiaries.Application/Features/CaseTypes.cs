@@ -21,7 +21,13 @@ internal sealed class CreateCaseTypeHandler(BeneficiariesDbContext db) : IComman
 {
     public async Task<Result<Guid>> HandleAsync(CreateCaseTypeCommand command, CancellationToken ct = default)
     {
-        var caseType = CaseType.Create(command.NameAr);
+        Result<CaseType> caseTypeResult = CaseType.Create(command.NameAr);
+        if (caseTypeResult.IsFailure)
+        {
+            return caseTypeResult.Error;
+        }
+
+        CaseType caseType = caseTypeResult.Value!;
         db.CaseTypes.Add(caseType);
         await db.SaveChangesAsync(ct);
         return Result.Success(caseType.Id);
@@ -47,7 +53,12 @@ internal sealed class UpdateCaseTypeHandler(BeneficiariesDbContext db) : IComman
             return Result.Failure(LookupErrors.CaseTypeNotFound);
         }
 
-        caseType.Update(command.NameAr);
+        Result updated = caseType.Update(command.NameAr);
+        if (updated.IsFailure)
+        {
+            return updated.Error;
+        }
+
 
         if (command.IsActive)
         {

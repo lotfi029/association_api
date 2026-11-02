@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Outbox;
+using BuildingBlocks.Persistence;
 using Inventory.Contracts;
 using Kitchen.Application.Features.Planning;
 using Kitchen.Contracts.Events;
@@ -50,8 +51,13 @@ internal sealed class ExtraApplication(
             store = resolved.Value;
         }
 
-        var line = ProductionOrderLine.CreateExtra(order.Id, extra.ProductId, extra.Quantity, extra.Id, extra.ChargeToOverhead);
-        db.ProductionOrderLines.Add(line);
+        Result<ProductionOrderLine> lineResult = ProductionOrderLine.CreateExtra(order.Id, extra.ProductId, extra.Quantity, extra.Id, extra.ChargeToOverhead).AddTo(db.ProductionOrderLines);
+        if (lineResult.IsFailure)
+        {
+            return lineResult.Error;
+        }
+
+        ProductionOrderLine line = lineResult.Value!;
         extra.AttachLine(line.Id);
         order.MarkLinesChanged();
 
@@ -59,11 +65,27 @@ internal sealed class ExtraApplication(
         {
             string number = await DocumentNumbering.NextAsync(db, "kmr_number_seq", "KMR", 6, ct);
             DateOnly neededBy = order.ProductionDate ?? plan?.PlanDate ?? OrganizationCalendar.Today(timeProvider);
-            var request = MaterialRequest.CreateForExtra(number, order.KitchenId, neededBy, extra.PlanId, extra.Id, sourcePurchaseOrderId: null);
+            Result<MaterialRequest> requestResult = MaterialRequest.CreateForExtra(number, order.KitchenId, neededBy, extra.PlanId, extra.Id, sourcePurchaseOrderId: null);
+            if (requestResult.IsFailure)
+            {
+                return requestResult.Error;
+            }
+
+            MaterialRequest request = requestResult.Value!;
             request.Submit();
             db.MaterialRequests.Add(request);
-            db.MaterialRequestLines.Add(MaterialRequestLine.CreateForExtra(request.Id, extra.ProductId, extra.FromStoreQty, extra.Id));
-            db.ProductionOrderRequests.Add(ProductionOrderRequest.Create(order.Id, request.Id));
+            Result<MaterialRequestLine> materialRequestLine1 = MaterialRequestLine.CreateForExtra(request.Id, extra.ProductId, extra.FromStoreQty, extra.Id).AddTo(db.MaterialRequestLines);
+            if (materialRequestLine1.IsFailure)
+            {
+                return materialRequestLine1.Error;
+            }
+
+            Result<ProductionOrderRequest> productionOrderRequest2 = ProductionOrderRequest.Create(order.Id, request.Id).AddTo(db.ProductionOrderRequests);
+            if (productionOrderRequest2.IsFailure)
+            {
+                return productionOrderRequest2.Error;
+            }
+
             extra.AttachRequest(request.Id);
         }
 

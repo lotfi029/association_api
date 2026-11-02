@@ -1,4 +1,5 @@
 using Kitchen.Domain.Enums;
+using Kitchen.Domain.Errors;
 using SharedKernel;
 
 namespace Kitchen.Domain.Production;
@@ -47,31 +48,31 @@ internal sealed class ProductionConsumption : Entity
         EstimateSource = source;
     }
 
-    public static ProductionConsumption Create(Guid orderId, Guid productId, Guid sourceBatchId, Guid warehouseId, decimal quantity, decimal? unitValue)
+    public static Result<ProductionConsumption> Create(Guid orderId, Guid productId, Guid sourceBatchId, Guid warehouseId, decimal quantity, decimal? unitValue)
     {
         if (orderId == Guid.Empty)
         {
-            throw new ArgumentException("Order id is required.", nameof(orderId));
+            return DomainErrors.IdRequired;
         }
 
         if (productId == Guid.Empty)
         {
-            throw new ArgumentException("Product id is required.", nameof(productId));
+            return DomainErrors.IdRequired;
         }
 
         if (sourceBatchId == Guid.Empty)
         {
-            throw new ArgumentException("Source batch id is required.", nameof(sourceBatchId));
+            return DomainErrors.IdRequired;
         }
 
         if (warehouseId == Guid.Empty)
         {
-            throw new ArgumentException("Warehouse id is required.", nameof(warehouseId));
+            return DomainErrors.IdRequired;
         }
 
         if (quantity <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new ProductionConsumption(orderId, productId, sourceBatchId, warehouseId, quantity, unitValue);

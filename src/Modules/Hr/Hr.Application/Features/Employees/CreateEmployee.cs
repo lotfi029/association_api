@@ -79,10 +79,16 @@ internal sealed class CreateEmployeeHandler(HrDbContext db, TimeProvider timePro
         {
             string employeeNumber = await GenerateEmployeeNumberAsync(ct);
 
-            var employee = Employee.Create(
+            Result<Employee> employeeResult = Employee.Create(
                 employeeNumber, command.FirstNameAr, command.LastNameAr,
                 command.NationalId, command.JobTitleId, command.DepartmentId, command.ContractTypeId, command.HireDate,
                 command.Notes, command.Email, command.PhoneNumber, dateOfBirth, command.Address, userNameRetrySuffix);
+            if (employeeResult.IsFailure)
+            {
+                return employeeResult.Error;
+            }
+
+            Employee employee = employeeResult.Value!;
 
             db.Users.Add(employee);
 

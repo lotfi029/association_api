@@ -132,8 +132,13 @@ internal sealed class ReduceProductionExtraHandler(
 
         await ExtraDocuments.RemoveOrShrinkLineAsync(db, extra, command.Quantity, "خُفّضت المادة الإضافية", ct);
         string touched = storeTouched.Count + purchaseTouched.Count == 0 ? "" : $" (الطلبات: {string.Join("، ", storeTouched.Concat(purchaseTouched))})";
-        extra.Reduce(command.Quantity, extra.FromKitchenQty, store, purchase,
+        Result reduceResult = extra.Reduce(command.Quantity, extra.FromKitchenQty, store, purchase,
             string.Create(System.Globalization.CultureInfo.InvariantCulture, $"خُفّضت من {old:0.###} إلى {command.Quantity:0.###}{touched}: {command.Note!.Trim()}"), timeProvider.GetUtcNow().UtcDateTime);
+        if (reduceResult.IsFailure)
+        {
+            return reduceResult.Error;
+        }
+
         order.MarkLinesChanged();
 
         await db.SaveChangesAsync(ct);

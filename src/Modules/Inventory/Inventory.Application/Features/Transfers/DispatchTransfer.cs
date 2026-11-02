@@ -68,7 +68,12 @@ internal sealed class DispatchTransferHandler(InventoryDbContext db, IWarehouseC
                 now, nameof(StockTransfer), transfer.Id, employeeId);
         }
 
-        transfer.Dispatch(today, employeeId);
+        Result dispatchResult = transfer.Dispatch(today, employeeId);
+        if (dispatchResult.IsFailure)
+        {
+            return dispatchResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

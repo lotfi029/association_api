@@ -3,9 +3,9 @@ using BuildingBlocks.Messaging;
 
 namespace Beneficiaries.Contracts;
 
-/// <summary>FAM-A4 (plan §3.3): a member's relation to the (new) head - the <c>FamilyMemberInput.Relation</c> enum names,
+/// <summary>FAM-A4 (plan §3.3): a member's relation to the (new) head - the <c>BeneficiaryInput.Relation</c> enum names,
 /// never <c>Head</c>; <c>Other</c> needs <see cref="RelationOther"/>.</summary>
-public sealed record RelationInput(Guid MemberId, string Relation, string? RelationOther);
+public sealed record RelationInput(Guid BeneficiaryId, string Relation, string? RelationOther);
 
 /// <summary>
 /// FAM-A4 (plan §4.3) «تغيير رب الأسرة» - one call. <see cref="NewHeadMemberId"/> is an active member (not the head).
@@ -21,21 +21,21 @@ public sealed record ChangeFamilyHeadCommand(
 /// <summary>FAM-A4 (plan §4.4): the general fields of the family a split creates; <see cref="HeadMemberId"/> is one of the
 /// moved members.</summary>
 public sealed record NewFamilyInput(
-    string FullNameAr, string? Phone, Guid SocialStatusId, int? DeclaredHouseholdSize, string? Address, string? Notes,
+    string NameAr, string? Phone, int? DeclaredHouseholdSize, string? Address, string? Notes,
     IReadOnlyList<Guid> CaseTypeIds, Guid? PriorityId, Guid? IncomeStatusId, decimal? MonthlyIncome, string? IncomeSources, Guid HeadMemberId);
 
 /// <summary>Exactly one of <see cref="ExistingFamilyId"/> (a move) or <see cref="NewFamily"/> (a split).</summary>
 public sealed record MoveTargetInput(Guid? ExistingFamilyId, NewFamilyInput? NewFamily);
 
 /// <summary>
-/// FAM-A4 (plan §4.4) «نقل أفراد» / «فصل أفراد في أسرة جديدة». <see cref="MemberIds"/> are active members of the source;
+/// FAM-A4 (plan §4.4) «نقل أفراد» / «فصل أفراد في أسرة جديدة». <see cref="BeneficiaryIds"/> are active members of the source;
 /// they keep their <c>BEN_FAM_</c> numbers. <see cref="Relations"/>: every moved member except a split's new head, relative
 /// to the target's head. Moving the source's head needs <see cref="SourceNewHeadId"/> (an active member who stays) and
 /// <see cref="SourceRelations"/> for every other remaining active member (409 <c>Family.HeadMoveNeedsReplacement</c>
 /// otherwise). Sponsorships naming a moved member follow it (the <c>FamilyMembersMoved</c> outbox event).
 /// </summary>
-public sealed record MoveFamilyMembersCommand(
-    Guid FamilyId, IReadOnlyList<Guid> MemberIds, MoveTargetInput Target, IReadOnlyList<RelationInput> Relations,
+public sealed record MoveBeneficiariesCommand(
+    Guid FamilyId, IReadOnlyList<Guid> BeneficiaryIds, MoveTargetInput Target, IReadOnlyList<RelationInput> Relations,
     Guid? SourceNewHeadId, IReadOnlyList<RelationInput>? SourceRelations, string ReasonKind, string ReasonText) : ICommand<MoveResult>;
 
 public sealed record MoveResult(Guid TargetFamilyId, string TargetFamilyNumber);
@@ -64,10 +64,17 @@ public sealed record GetFamilyEventsQuery(Guid FamilyId) : IQuery<IReadOnlyList<
 /// <c>pendingPayee</c>, <c>draftDistribution</c>, <c>draftReturn</c>, <c>draftMealLine</c>.</summary>
 public sealed record FamilyRestructureBlocker(string Code, string ModuleAr, string KindAr, int Count);
 
+/// <summary>FC-FIX-2 (Part C): the blocker codes the Beneficiaries module itself acts on (a probe in another module sets
+/// them; a restructure reads them) - one constant, never a bare string on either side.</summary>
+public static class FamilyRestructureBlockerCodes
+{
+    public const string OpenLoan = "openLoan";
+}
+
 /// <summary>
 /// FAM-A4 (FAM-A0 R4/§6): a module whose rows would be stranded by a merge registers one of these (scoped, many) - after
-/// a merge the source family is inactive, so <c>BeneficiaryLinkGuard</c> refuses new links to it and its drafts could
-/// never be confirmed. Finance: open loans (status 1-4, through <c>Borrower.BeneficiaryId</c>) and pending payee documents
+/// a merge the source family is inactive, so <c>FamilyLinkGuard</c> refuses new links to it and its drafts could
+/// never be confirmed. Finance: open loans (status 1-4, through <c>Borrower.FamilyId</c>) and pending payee documents
 /// (Draft, PendingApproval); Inventory: Draft distributions and returns; Kitchen: meal-distribution lines of a Draft
 /// header. Read only, org-wide, counts only - never a cross-module write. Only counts above zero are returned.
 /// </summary>

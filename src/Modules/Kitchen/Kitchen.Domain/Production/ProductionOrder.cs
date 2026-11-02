@@ -83,23 +83,26 @@ internal sealed class ProductionOrder : Entity, IAuditable, ISeasonStamped
     /// <summary>KW-A (K7): a manual Draft order, or a plan order whose materials are in.</summary>
     public bool CanProduce => Status is ProductionOrderStatus.Draft or ProductionOrderStatus.Ready;
 
-    public static ProductionOrder Create(string number, Guid kitchenId, Guid mealId, Guid? planLineId, int servings)
+    public static Result<ProductionOrder> Create(string number, Guid kitchenId, Guid mealId, Guid? planLineId, int servings)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        if (DomainErrors.Blank(number))
+        {
+            return DomainErrors.NumberRequired;
+        }
 
         if (kitchenId == Guid.Empty)
         {
-            throw new ArgumentException("Kitchen id is required.", nameof(kitchenId));
+            return DomainErrors.IdRequired;
         }
 
         if (mealId == Guid.Empty)
         {
-            throw new ArgumentException("Meal id is required.", nameof(mealId));
+            return DomainErrors.IdRequired;
         }
 
         if (servings <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(servings), "Servings must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         var order = new ProductionOrder(number, kitchenId, mealId, planLineId, servings);
@@ -107,14 +110,16 @@ internal sealed class ProductionOrder : Entity, IAuditable, ISeasonStamped
         return order;
     }
 
-    public void UpdateServings(int servings)
+    public Result UpdateServings(int servings)
     {
         if (servings <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(servings), "Servings must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         Servings = servings;
+
+        return Result.Success();
     }
 
     /// <summary>D-KIT-19, widened by KW-A (K2): any open state - the handler checks
@@ -260,12 +265,20 @@ internal sealed class ProductionOrder : Entity, IAuditable, ISeasonStamped
 
     /// <summary>FIX-5: sets (<paramref name="amount"/> ≥ 0, with a note) or clears (null) the batch money override. The
     /// caller refuses a Cancelled order and a closed season; the audit interceptor records every change.</summary>
-    public void SetBatchMoneyOverride(decimal? amount, string? note, Guid employeeId, DateTime nowUtc)
+    public Result SetBatchMoneyOverride(decimal? amount, string? note, Guid employeeId, DateTime nowUtc)
     {
         if (amount is { } value)
         {
-            ArgumentOutOfRangeException.ThrowIfNegative(value);
-            ArgumentException.ThrowIfNullOrWhiteSpace(note);
+            if (value < 0)
+            {
+                return DomainErrors.ValueOutOfRange;
+            }
+
+            if (DomainErrors.Blank(note))
+            {
+                return DomainErrors.ValueRequired;
+            }
+
             BatchMoneyOverride = value;
             BatchMoneyOverrideNote = note.Trim();
         }
@@ -277,6 +290,8 @@ internal sealed class ProductionOrder : Entity, IAuditable, ISeasonStamped
 
         BatchMoneyOverriddenBy = employeeId;
         BatchMoneyOverriddenAtUtc = nowUtc;
+
+        return Result.Success();
     }
 
     /// <summary>SE-A2 (F6): every status change goes through here and raises

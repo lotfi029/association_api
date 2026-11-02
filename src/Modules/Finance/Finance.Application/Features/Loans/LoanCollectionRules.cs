@@ -106,7 +106,7 @@ internal sealed class RecordLoanCollectionValidator : AbstractValidator<RecordLo
 /// </summary>
 internal sealed class RecordLoanCollectionHandler(
     FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider,
-    ISupplierDirectory suppliers, IBeneficiaryDirectory beneficiaries, IKitchenDirectory kitchens, IKitchenSeasonReader seasons)
+    ISupplierDirectory suppliers, IFamilyDirectory beneficiaries, IKitchenDirectory kitchens, IKitchenSeasonReader seasons)
     : ICommandHandler<RecordLoanCollectionCommand, LoanCollectionResult>
 {
     public async Task<Result<LoanCollectionResult>> HandleAsync(RecordLoanCollectionCommand command, CancellationToken ct = default)

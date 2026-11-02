@@ -72,15 +72,17 @@ export default async function fin11(f) {
     log(`| # | N | O | S | T | Q | V | W | X | Y | Z | AA | status |\n${lines.join('\n')}`);
   });
 
-  await s.proof(8, 'Grace 5 → 0 changes the statuses exactly as the formula says (the 10 loans = the mirror at g=0); a loan dated from the run date, its first installment due 2-4 days ago, reads V 0 / W 0 / Regular at grace 5 and V 1 / W 1 / Late at grace 0 (literals); restored', async () => {
+  await s.proof(8, 'Grace 5 (or k+1 when the due day is 5 days back) → 0 changes the statuses exactly as the formula says (the 10 loans = the mirror at g=0); a loan dated from the run date, its first installment due 2-4 days ago, reads V 0 / W 0 / Regular at that grace and V 1 / W 1 / Late at grace 0 (literals); restored', async () => {
     const was = (await api('GET', '/api/finance/loans/settings', fm));
     // KXF-3 (F7): the flip is proved on a loan seeded from the RUN date, so the expected figures are literals that hold on
     // any day (the §3.2 loans flip on different loans on different days - that part stays a mirror comparison). Executed
-    // one month before (today − k): its first installment fell due k days ago, k in 2..4 so the day is ≤ 28 (no EDATE
-    // clamp) and k < 5 (inside the grace).
+    // one month before (today − k): its first installment fell due k days ago, k ≥ 2 stepped up until the day is ≤ 28
+    // (no EDATE clamp) - so k is 2..5. A loan is late once due + grace ≤ today, so the «Regular» grace must be above k:
+    // grace 5, or k + 1 on the days k reaches 5 (the 2nd after a 31-day month - this proof used to fail there).
     let k = 2;
     while (Number(dayOffset(-k).slice(8, 10)) > 28) k += 1;
     const due = dayOffset(-k);
+    const regularGrace = Math.max(5, k + 1);
     const [dy, dm] = [Number(due.slice(0, 4)), Number(due.slice(5, 7))];
     const executed = `${dm === 1 ? dy - 1 : dy}-${String(dm === 1 ? 12 : dm - 1).padStart(2, '0')}-${due.slice(8, 10)}`;
     const center = (await api('POST', '/api/finance/loans/centers', fm, { nameAr: `KPROOF-مركز F7 ${f.tag}` })).id;
@@ -94,10 +96,10 @@ export default async function fin11(f) {
     const payout = await api('POST', `/api/finance/loans/${dated}/payout`, acc, { accountId: ownAccount, date: executed, method: null, reference: null }, [201]);
     await approve(fm, payout.transactionId);
     const datedFigures = async () => (await api('GET', `/api/finance/loans?search=${encodeURIComponent(`مستفيد F7 ${f.tag}`)}`, fm)).find((x) => x.id === dated).figures;
-    await api('PUT', '/api/finance/loans/settings', fm, { daysToExecution: was.daysToExecution, lateGraceDays: 5 }, [204]);
+    await api('PUT', '/api/finance/loans/settings', fm, { daysToExecution: was.daysToExecution, lateGraceDays: regularGrace }, [204]);
     const g5 = await datedFigures();
-    log(`fin11 8 F7: executed ${executed}, first due ${due} (${k} days ago); grace 5 → V ${g5.dueToDate}, W ${g5.late}, ${g5.displayStatus}`);
-    eq([g5.dueToDate, g5.late, g5.displayStatus].join(' | '), '0 | 0 | Regular', 'the dated loan at grace 5');
+    log(`fin11 8 F7: executed ${executed}, first due ${due} (${k} days ago); grace ${regularGrace} → V ${g5.dueToDate}, W ${g5.late}, ${g5.displayStatus}`);
+    eq([g5.dueToDate, g5.late, g5.displayStatus].join(' | '), '0 | 0 | Regular', `the dated loan at grace ${regularGrace}`);
     await api('PUT', '/api/finance/loans/settings', fm, { daysToExecution: was.daysToExecution, lateGraceDays: 0 }, [204]);
     try {
       const g0 = await datedFigures();

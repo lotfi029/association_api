@@ -1,4 +1,5 @@
 using Inventory.Domain.Enums;
+using Inventory.Domain.Errors;
 using SharedKernel;
 
 namespace Inventory.Domain.Receiving;
@@ -54,30 +55,33 @@ internal sealed class StockReceipt : Entity, IAuditable
 
     public void StampSeason(Guid? seasonId) => SeasonId = seasonId;
 
-    public static StockReceipt Create(
+    public static Result<StockReceipt> Create(
         string receiptNumber, Guid supplierId, Guid warehouseId, Guid contributionKindId, DateOnly receiptDate,
         string? referenceNumber, Guid receivedByEmployeeId, string? notes)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(receiptNumber);
+        if (DomainErrors.Blank(receiptNumber))
+        {
+            return DomainErrors.NumberRequired;
+        }
 
         if (supplierId == Guid.Empty)
         {
-            throw new ArgumentException("Supplier id is required.", nameof(supplierId));
+            return DomainErrors.IdRequired;
         }
 
         if (warehouseId == Guid.Empty)
         {
-            throw new ArgumentException("Warehouse id is required.", nameof(warehouseId));
+            return DomainErrors.IdRequired;
         }
 
         if (contributionKindId == Guid.Empty)
         {
-            throw new ArgumentException("Contribution kind id is required.", nameof(contributionKindId));
+            return DomainErrors.IdRequired;
         }
 
         if (receivedByEmployeeId == Guid.Empty)
         {
-            throw new ArgumentException("Received-by employee id is required.", nameof(receivedByEmployeeId));
+            return DomainErrors.IdRequired;
         }
 
         return new StockReceipt(receiptNumber, supplierId, warehouseId, contributionKindId, receiptDate, referenceNumber, receivedByEmployeeId, notes);
@@ -88,21 +92,21 @@ internal sealed class StockReceipt : Entity, IAuditable
     /// established shape (<c>Beneficiary.Update</c>, <c>Supplier.Update</c>) of leaving state-guard
     /// checks to the handler, which already has the richer context (permission, scope) to produce
     /// the right error.</summary>
-    public void UpdateHeader(Guid supplierId, Guid warehouseId, Guid contributionKindId, DateOnly receiptDate, string? referenceNumber, string? notes)
+    public Result UpdateHeader(Guid supplierId, Guid warehouseId, Guid contributionKindId, DateOnly receiptDate, string? referenceNumber, string? notes)
     {
         if (supplierId == Guid.Empty)
         {
-            throw new ArgumentException("Supplier id is required.", nameof(supplierId));
+            return DomainErrors.IdRequired;
         }
 
         if (warehouseId == Guid.Empty)
         {
-            throw new ArgumentException("Warehouse id is required.", nameof(warehouseId));
+            return DomainErrors.IdRequired;
         }
 
         if (contributionKindId == Guid.Empty)
         {
-            throw new ArgumentException("Contribution kind id is required.", nameof(contributionKindId));
+            return DomainErrors.IdRequired;
         }
 
         SupplierId = supplierId;
@@ -111,34 +115,43 @@ internal sealed class StockReceipt : Entity, IAuditable
         ReceiptDate = receiptDate;
         ReferenceNumber = referenceNumber;
         Notes = notes;
+
+        return Result.Success();
     }
 
     /// <summary>FR-RCV-005. The handler owns the one-transaction batch/stock/ledger work; this
     /// method only records the header's own side of confirmation.</summary>
-    public void Confirm(Guid confirmedByEmployeeId)
+    public Result Confirm(Guid confirmedByEmployeeId)
     {
         if (confirmedByEmployeeId == Guid.Empty)
         {
-            throw new ArgumentException("Confirming employee id is required.", nameof(confirmedByEmployeeId));
+            return DomainErrors.IdRequired;
         }
 
         Status = ReceiptStatus.Confirmed;
         ConfirmedByEmployeeId = confirmedByEmployeeId;
+
+        return Result.Success();
     }
 
     /// <summary>FR-RCV-006: mandatory reason, terminal.</summary>
-    public void Cancel(Guid cancelledByEmployeeId, string reason)
+    public Result Cancel(Guid cancelledByEmployeeId, string reason)
     {
         if (cancelledByEmployeeId == Guid.Empty)
         {
-            throw new ArgumentException("Cancelling employee id is required.", nameof(cancelledByEmployeeId));
+            return DomainErrors.IdRequired;
         }
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        if (DomainErrors.Blank(reason))
+        {
+            return DomainErrors.ValueRequired;
+        }
 
         Status = ReceiptStatus.Cancelled;
         CancelledByEmployeeId = cancelledByEmployeeId;
         CancelReason = reason;
+
+        return Result.Success();
     }
     /// <summary>INV-FIX-1/H9. Called by every add/update/remove of a Draft line - bumps this
     /// header's own xmin (via SharedKernel.Entity.Touch) with no other state change, so a

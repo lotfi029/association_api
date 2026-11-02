@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Inventory.Contracts.Warehouses;
 using Inventory.Domain.Errors;
@@ -52,8 +53,13 @@ internal sealed class AssignWarehouseKeeperHandler(InventoryDbContext db, TimePr
         }
 
         DateOnly today = OrganizationCalendar.Today(timeProvider);
-        var keeper = WarehouseKeeper.Create(command.WarehouseId, command.EmployeeId, today);
-        db.WarehouseKeepers.Add(keeper);
+        Result<WarehouseKeeper> keeperResult = WarehouseKeeper.Create(command.WarehouseId, command.EmployeeId, today).AddTo(db.WarehouseKeepers);
+        if (keeperResult.IsFailure)
+        {
+            return keeperResult.Error;
+        }
+
+        WarehouseKeeper keeper = keeperResult.Value!;
 
         await db.SaveChangesAsync(ct);
         return Result.Success();

@@ -1,4 +1,5 @@
 using Finance.Domain.Enums;
+using Finance.Domain.Errors;
 using SharedKernel;
 
 namespace Finance.Domain.Assets;
@@ -13,23 +14,34 @@ internal sealed class AssetCategory : Entity, IAuditable
     public string NameAr { get; private set; } = null!;
     public int DefaultLifeYears { get; private set; }
 
-    public static AssetCategory Create(string nameAr, int defaultLifeYears)
+    public static Result<AssetCategory> Create(string nameAr, int defaultLifeYears)
     {
         var category = new AssetCategory();
-        category.Update(nameAr, defaultLifeYears);
+        Result updateResult = category.Update(nameAr, defaultLifeYears);
+        if (updateResult.IsFailure)
+        {
+            return updateResult.Error;
+        }
+
         return category;
     }
 
-    public void Update(string nameAr, int defaultLifeYears)
+    public Result Update(string nameAr, int defaultLifeYears)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         if (defaultLifeYears is < 0 or > 50)
         {
-            throw new ArgumentOutOfRangeException(nameof(defaultLifeYears), "A useful life is 0 to 50 years.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         NameAr = nameAr;
         DefaultLifeYears = defaultLifeYears;
+
+        return Result.Success();
     }
 
     public void SetActiveState(bool active) => SetActive(active);
@@ -74,14 +86,23 @@ internal sealed class FixedAsset : Entity, IAuditable
     /// <summary>What the depreciation rows may add up to.</summary>
     public decimal Depreciable => Cost - OpeningDepreciation;
 
-    public static FixedAsset Create(
+    public static Result<FixedAsset> Create(
         string number, string nameAr, Guid categoryId, Guid fundId, AssetSource source, DateOnly acquiredOn, decimal cost,
         decimal openingDepreciation, int lifeYears, Guid? purchaseTransactionId, Guid? donorSupplierId, string? location,
         Guid? custodianEmployeeId, string? notes)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        if (DomainErrors.Blank(number))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
         var asset = new FixedAsset { Number = number, Source = source, Status = AssetStatus.Active };
-        asset.SetCore(nameAr, categoryId, fundId, acquiredOn, cost, source == AssetSource.Opening ? openingDepreciation : 0, lifeYears);
+        Result setCoreResult2 = asset.SetCore(nameAr, categoryId, fundId, acquiredOn, cost, source == AssetSource.Opening ? openingDepreciation : 0, lifeYears);
+        if (setCoreResult2.IsFailure)
+        {
+            return setCoreResult2.Error;
+        }
+
         asset.PurchaseTransactionId = purchaseTransactionId;
         asset.DonorSupplierId = donorSupplierId;
         asset.Location = location;
@@ -91,30 +112,40 @@ internal sealed class FixedAsset : Entity, IAuditable
     }
 
     /// <summary>Name, location, custodian and notes - any time while Active.</summary>
-    public void UpdateDetails(string nameAr, string? location, Guid? custodianEmployeeId, string? notes)
+    public Result UpdateDetails(string nameAr, string? location, Guid? custodianEmployeeId, string? notes)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         NameAr = nameAr;
         Location = location;
         CustodianEmployeeId = custodianEmployeeId;
         Notes = notes;
+
+        return Result.Success();
     }
 
     /// <summary>Cost, date, life, category and fund - only while no depreciation row exists (the caller checks, 409).</summary>
-    public void UpdateCore(Guid categoryId, Guid fundId, DateOnly acquiredOn, decimal cost, decimal openingDepreciation, int lifeYears) =>
+    public Result UpdateCore(Guid categoryId, Guid fundId, DateOnly acquiredOn, decimal cost, decimal openingDepreciation, int lifeYears) =>
         SetCore(NameAr, categoryId, fundId, acquiredOn, cost, Source == AssetSource.Opening ? openingDepreciation : 0, lifeYears);
 
-    private void SetCore(string nameAr, Guid categoryId, Guid fundId, DateOnly acquiredOn, decimal cost, decimal openingDepreciation, int lifeYears)
+    private Result SetCore(string nameAr, Guid categoryId, Guid fundId, DateOnly acquiredOn, decimal cost, decimal openingDepreciation, int lifeYears)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         if (cost <= 0 || openingDepreciation < 0 || openingDepreciation > cost)
         {
-            throw new ArgumentOutOfRangeException(nameof(cost), "Cost is positive and opening depreciation is between 0 and cost.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         if (lifeYears is < 0 or > 50)
         {
-            throw new ArgumentOutOfRangeException(nameof(lifeYears), "A useful life is 0 to 50 years.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         NameAr = nameAr;
@@ -124,14 +155,20 @@ internal sealed class FixedAsset : Entity, IAuditable
         Cost = cost;
         OpeningDepreciation = openingDepreciation;
         LifeYears = lifeYears;
+
+        return Result.Success();
     }
 
-    public void MarkDisposed(DateOnly date, DisposalType type, Guid? saleTransactionId, string reason)
+    public Result MarkDisposed(DateOnly date, DisposalType type, Guid? saleTransactionId, string reason)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        if (DomainErrors.Blank(reason))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
         if (Status != AssetStatus.Active)
         {
-            throw new InvalidOperationException("Only an Active asset can be disposed of.");
+            return AssetErrors.Disposed;
         }
 
         Status = AssetStatus.Disposed;
@@ -139,13 +176,15 @@ internal sealed class FixedAsset : Entity, IAuditable
         DisposalType = type;
         SaleTransactionId = saleTransactionId;
         DisposalReason = reason;
+
+        return Result.Success();
     }
 
-    public void Restore()
+    public Result Restore()
     {
         if (Status != AssetStatus.Disposed)
         {
-            throw new InvalidOperationException("Only a disposed asset can be restored.");
+            return AssetErrors.NotDisposed;
         }
 
         Status = AssetStatus.Active;
@@ -153,6 +192,8 @@ internal sealed class FixedAsset : Entity, IAuditable
         DisposalType = null;
         SaleTransactionId = null;
         DisposalReason = null;
+
+        return Result.Success();
     }
 
     /// <summary>R5: removed by mistake before any depreciation - soft delete (BR-007).</summary>
@@ -175,11 +216,11 @@ internal sealed class AssetDepreciation
     public Guid RunId { get; private set; }
     public DateTime CreatedAtUtc { get; private set; }
 
-    public static AssetDepreciation Create(Guid assetId, int year, int month, decimal amount, decimal accumulatedAfter, Guid runId, DateTime nowUtc)
+    public static Result<AssetDepreciation> Create(Guid assetId, int year, int month, decimal amount, decimal accumulatedAfter, Guid runId, DateTime nowUtc)
     {
         if (amount <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(amount), "A depreciation row is positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new AssetDepreciation

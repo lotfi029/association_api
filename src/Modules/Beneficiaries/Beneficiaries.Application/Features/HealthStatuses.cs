@@ -20,7 +20,13 @@ internal sealed class CreateHealthStatusHandler(BeneficiariesDbContext db) : ICo
 {
     public async Task<Result<Guid>> HandleAsync(CreateHealthStatusCommand command, CancellationToken ct = default)
     {
-        var status = HealthStatus.Create(command.NameAr);
+        Result<HealthStatus> statusResult = HealthStatus.Create(command.NameAr);
+        if (statusResult.IsFailure)
+        {
+            return statusResult.Error;
+        }
+
+        HealthStatus status = statusResult.Value!;
         db.HealthStatuses.Add(status);
         await db.SaveChangesAsync(ct);
         return Result.Success(status.Id);
@@ -46,7 +52,12 @@ internal sealed class UpdateHealthStatusHandler(BeneficiariesDbContext db) : ICo
             return Result.Failure(LookupErrors.HealthStatusNotFound);
         }
 
-        status.Update(command.NameAr);
+        Result updated = status.Update(command.NameAr);
+        if (updated.IsFailure)
+        {
+            return updated.Error;
+        }
+
 
         if (command.IsActive)
         {

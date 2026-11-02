@@ -1,4 +1,5 @@
 using Inventory.Domain.Enums;
+using Inventory.Domain.Errors;
 using SharedKernel;
 
 namespace Inventory.Domain.Transfers;
@@ -32,23 +33,26 @@ internal sealed class StockTransfer : Entity, IAuditable
     public string? DiscrepancyReason { get; private set; }
     public string? Notes { get; private set; }
 
-    public static StockTransfer Create(string transferNumber, Guid sourceWarehouseId, Guid destinationWarehouseId, string? notes)
+    public static Result<StockTransfer> Create(string transferNumber, Guid sourceWarehouseId, Guid destinationWarehouseId, string? notes)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(transferNumber);
+        if (DomainErrors.Blank(transferNumber))
+        {
+            return DomainErrors.NumberRequired;
+        }
 
         if (sourceWarehouseId == Guid.Empty)
         {
-            throw new ArgumentException("Source warehouse id is required.", nameof(sourceWarehouseId));
+            return DomainErrors.IdRequired;
         }
 
         if (destinationWarehouseId == Guid.Empty)
         {
-            throw new ArgumentException("Destination warehouse id is required.", nameof(destinationWarehouseId));
+            return DomainErrors.IdRequired;
         }
 
         if (sourceWarehouseId == destinationWarehouseId)
         {
-            throw new ArgumentException("Source and destination warehouses must differ.", nameof(destinationWarehouseId));
+            return DomainErrors.IdRequired;
         }
 
         return new StockTransfer(transferNumber, sourceWarehouseId, destinationWarehouseId, notes);
@@ -57,32 +61,36 @@ internal sealed class StockTransfer : Entity, IAuditable
     /// <summary>FR-TRF-001/003: the goods leave the source now - the handler decrements source
     /// stock in the same call. Between this and <see cref="Receive"/> the quantity is in transit,
     /// belonging to neither warehouse's available stock (ADR-INV-004).</summary>
-    public void Dispatch(DateOnly dispatchDate, Guid dispatchedByEmployeeId)
+    public Result Dispatch(DateOnly dispatchDate, Guid dispatchedByEmployeeId)
     {
         if (dispatchedByEmployeeId == Guid.Empty)
         {
-            throw new ArgumentException("Dispatching employee id is required.", nameof(dispatchedByEmployeeId));
+            return DomainErrors.IdRequired;
         }
 
         Status = TransferStatus.Dispatched;
         DispatchDate = dispatchDate;
         DispatchedByEmployeeId = dispatchedByEmployeeId;
+
+        return Result.Success();
     }
 
     /// <summary>FR-TRF-004. <paramref name="discrepancyReason"/> is required only when the
     /// handler finds a received-vs-dispatched shortfall on at least one line - validated by the
     /// handler, which is the one comparing quantities.</summary>
-    public void Receive(DateOnly receiptDate, Guid receivedByEmployeeId, string? discrepancyReason)
+    public Result Receive(DateOnly receiptDate, Guid receivedByEmployeeId, string? discrepancyReason)
     {
         if (receivedByEmployeeId == Guid.Empty)
         {
-            throw new ArgumentException("Receiving employee id is required.", nameof(receivedByEmployeeId));
+            return DomainErrors.IdRequired;
         }
 
         Status = TransferStatus.Received;
         ReceiptDate = receiptDate;
         ReceivedByEmployeeId = receivedByEmployeeId;
         DiscrepancyReason = discrepancyReason;
+
+        return Result.Success();
     }
 
     /// <summary>FR-TRF-003: a Dispatched transfer cancels by returning the goods to the source

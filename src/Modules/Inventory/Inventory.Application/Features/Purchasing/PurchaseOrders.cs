@@ -191,9 +191,15 @@ internal sealed class CreatePurchaseOrderHandler(
         }
 
         string number = await DocumentNumbering.NextAsync(db, "po_number_seq", "PO", 6, ct);
-        var order = PurchaseOrder.Create(
+        Result<PurchaseOrder> orderResult = PurchaseOrder.Create(
             Guid.CreateVersion7(), number, command.WarehouseId, command.SupplierId, PurchaseOrderSource.Manual,
             null, null, null, null, null, command.Notes, Guid.Parse(currentUser.UserId!));
+        if (orderResult.IsFailure)
+        {
+            return orderResult.Error;
+        }
+
+        PurchaseOrder order = orderResult.Value!;
         order.StampSeason(season.Value);
         db.PurchaseOrders.Add(order);
         await db.SaveChangesAsync(ct);
@@ -269,6 +275,7 @@ internal sealed class UpdatePurchaseOrderHeaderHandler(
         }
 
         order.UpdateHeader(command.WarehouseId, command.SupplierId, command.Notes);
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -323,7 +330,13 @@ internal sealed class AddPurchaseOrderLineHandler(InventoryDbContext db, IWareho
             return Result.Failure<Guid>(PurchaseOrderErrors.DuplicateProduct);
         }
 
-        var line = PurchaseOrderLine.Create(order.Id, command.ProductId, command.Quantity, command.Notes);
+        Result<PurchaseOrderLine> lineResult = PurchaseOrderLine.Create(order.Id, command.ProductId, command.Quantity, command.Notes);
+        if (lineResult.IsFailure)
+        {
+            return lineResult.Error;
+        }
+
+        PurchaseOrderLine line = lineResult.Value!;
 
         // SE-A3 (E4): the read-only estimate, from the same helper as the kitchen's.
         line.SetEstimate((await estimator.EstimateAsync([command.ProductId], ct)).GetValueOrDefault(command.ProductId)?.UnitCost);
@@ -373,7 +386,12 @@ internal sealed class UpdatePurchaseOrderLineHandler(InventoryDbContext db, IWar
             return Result.Failure(PurchaseOrderErrors.QuantityMustBeInteger);
         }
 
-        line.Update(command.Quantity, command.Notes);
+        Result updateResult = line.Update(command.Quantity, command.Notes);
+        if (updateResult.IsFailure)
+        {
+            return updateResult.Error;
+        }
+
         order.MarkLinesChanged();
         await db.SaveChangesAsync(ct);
         return Result.Success();
@@ -505,7 +523,12 @@ internal sealed class CancelPurchaseOrderHandler(InventoryDbContext db, IWarehou
             return Result.Failure(PurchaseOrderErrors.NotEditable);
         }
 
-        order.Cancel(command.Reason);
+        Result cancelResult = order.Cancel(command.Reason);
+        if (cancelResult.IsFailure)
+        {
+            return cancelResult.Error;
+        }
+
         if (await PurchaseOrderReceiving.KitchenIdAsync(db, order, ct) is { } kitchenId)
         {
             db.Outbox().Enqueue(new PurchaseOrderCancelled(Guid.CreateVersion7(), timeProvider.GetUtcNow(), order.Id, order.WarehouseId, kitchenId));

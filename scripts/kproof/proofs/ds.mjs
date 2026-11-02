@@ -22,7 +22,7 @@ export default async function ds(f) {
   const BA = sql1(`select "Id" from inv."ProductBatches" where "BatchNumber"='${batchA}'`);
   const BB = sql1(`select "Id" from inv."ProductBatches" where "BatchNumber"='${batchB}'`);
   const create = async (source, supplierId, expected = [201], warehouseId = W) =>
-    (await api('POST', '/api/inventory/distributions', admin, { beneficiaryId: BEN, warehouseId, distributionDate: today(), notes: 'KPROOF DS', source, supplierId }, expected))?.id;
+    (await api('POST', '/api/inventory/distributions', admin, { familyId: BEN, warehouseId, distributionDate: today(), notes: 'KPROOF DS', source, supplierId }, expected))?.id;
   const addLine = (d, productId, quantity, overrideBatchId = null, expected = [200, 201]) =>
     api('POST', `/api/inventory/distributions/${d}/items`, admin, { productId, quantity, overrideBatchId }, expected);
   const lineBatches = (d) => sql(`select b."BatchNumber" from inv."DistributionItems" i join inv."ProductBatches" b on b."Id"=i."BatchId" where i."DistributionId"='${d}' order by 1`);
@@ -63,11 +63,11 @@ export default async function ds(f) {
   await s.proof(7, 'header change B → A re-allocates; a conflicting override → 409 and the header stays', async () => {
     const d = await create('Supplier', B);
     await addLine(d, TOM, 2);
-    await api('PUT', `/api/inventory/distributions/${d}`, admin, { beneficiaryId: BEN, warehouseId: W, distributionDate: today(), notes: 'KPROOF', source: 'Supplier', supplierId: A }, [204]);
+    await api('PUT', `/api/inventory/distributions/${d}`, admin, { familyId: BEN, warehouseId: W, distributionDate: today(), notes: 'KPROOF', source: 'Supplier', supplierId: A }, [204]);
     eq(lineBatches(d), batchA, 're-allocated to A');
     const d2 = await create('Supplier', A);
     await addLine(d2, TOM, 1, BA);
-    await api('PUT', `/api/inventory/distributions/${d2}`, admin, { beneficiaryId: BEN, warehouseId: W, distributionDate: today(), notes: 'KPROOF', source: 'Supplier', supplierId: B }, [409]);
+    await api('PUT', `/api/inventory/distributions/${d2}`, admin, { familyId: BEN, warehouseId: W, distributionDate: today(), notes: 'KPROOF', source: 'Supplier', supplierId: B }, [409]);
     eq(sql1(`select "SourceSupplierId"='${A}' from inv."Distributions" where "Id"='${d2}'`), 't', 'header unchanged');
   });
 
@@ -102,7 +102,7 @@ export default async function ds(f) {
     await f.receipt(other, [[ONI, 5, 5]], { supplierId: A });
     const d = await create('Any', null);
     await addLine(d, TOM, 1, BB);
-    const r = await api('PUT', `/api/inventory/distributions/${d}`, admin, { beneficiaryId: BEN, warehouseId: other, distributionDate: today(), notes: 'KPROOF', source: 'Any', supplierId: null }, [409]);
+    const r = await api('PUT', `/api/inventory/distributions/${d}`, admin, { familyId: BEN, warehouseId: other, distributionDate: today(), notes: 'KPROOF', source: 'Any', supplierId: null }, [409]);
     eq(r.title, 'Distribution.OverrideBatchNotInWarehouse', 'error code');
     eq(sql1(`select "WarehouseId"='${W}' from inv."Distributions" where "Id"='${d}'`), 't', 'header unchanged');
   });

@@ -72,10 +72,16 @@ internal sealed class UploadContractHandler(
             .Where(f => f.EmployeeId == command.EmployeeId && f.Purpose == FilePurpose.Contract)
             .MaxAsync(f => (int?)f.Version, ct);
 
-        var file = EmployeeFile.Create(
+        Result<EmployeeFile> fileResult = EmployeeFile.Create(
             command.EmployeeId, FilePurpose.Contract, command.OriginalFileName, pending.RelativePath,
             FileValidation.ContentTypeFor(extension), command.Content.LongLength, pending.Sha256,
             (maxVersion ?? 0) + 1, Guid.Parse(currentUser.UserId!));
+        if (fileResult.IsFailure)
+        {
+            return fileResult.Error;
+        }
+
+        EmployeeFile file = fileResult.Value!;
 
         db.EmployeeFiles.Add(file);
 

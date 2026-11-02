@@ -1,3 +1,6 @@
+using Beneficiaries.Domain.Errors;
+using SharedKernel;
+
 namespace Beneficiaries.Domain;
 
 /// <summary>
@@ -24,17 +27,25 @@ internal sealed class FamilyEvent
     public Guid? ActorId { get; private set; }
     public DateTime AtUtc { get; private set; }
 
-    public static FamilyEvent Record(
+    public static Result<FamilyEvent> Record(
         Guid familyId, FamilyEventKind kind, FamilyReasonKind reasonKind, string reasonText, string payloadJson, Guid? actorId,
         DateTime atUtc)
     {
         if (familyId == Guid.Empty)
         {
-            throw new ArgumentException("A family is required.", nameof(familyId));
+            return DomainErrors.IdRequired;
         }
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(reasonText);
-        ArgumentException.ThrowIfNullOrWhiteSpace(payloadJson);
+        if (DomainErrors.Blank(reasonText))
+        {
+            return DomainErrors.EventReasonRequired;
+        }
+
+        if (DomainErrors.Blank(payloadJson))
+        {
+            return DomainErrors.EventPayloadRequired;
+        }
+
         return new FamilyEvent
         {
             Id = Guid.CreateVersion7(),

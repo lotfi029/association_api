@@ -1,3 +1,4 @@
+using Inventory.Domain.Errors;
 using SharedKernel;
 
 namespace Inventory.Domain.Returns;
@@ -21,26 +22,26 @@ internal sealed class StockReturnItem : Entity, IAuditable
     public Guid BatchId { get; private set; }
     public decimal Quantity { get; private set; }
 
-    public static StockReturnItem Create(Guid returnId, Guid productId, Guid batchId, decimal quantity)
+    public static Result<StockReturnItem> Create(Guid returnId, Guid productId, Guid batchId, decimal quantity)
     {
         if (returnId == Guid.Empty)
         {
-            throw new ArgumentException("Return id is required.", nameof(returnId));
+            return DomainErrors.IdRequired;
         }
 
         if (productId == Guid.Empty)
         {
-            throw new ArgumentException("Product id is required.", nameof(productId));
+            return DomainErrors.IdRequired;
         }
 
         if (batchId == Guid.Empty)
         {
-            throw new ArgumentException("Batch id is required.", nameof(batchId));
+            return DomainErrors.IdRequired;
         }
 
         if (quantity <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new StockReturnItem(returnId, productId, batchId, quantity);

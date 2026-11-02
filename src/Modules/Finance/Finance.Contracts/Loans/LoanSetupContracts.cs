@@ -66,17 +66,17 @@ public sealed record UpdateLoanSettingsCommand(int DaysToExecution, int LateGrac
 
 public sealed record BorrowerItem(
     Guid Id, string FullName, string NationalId, string? Phone, Guid CenterId, string CenterNameAr, Guid VillageId,
-    string VillageNameAr, Guid? BeneficiaryId, string? Notes, bool IsActive, int LoanCount, int OpenLoanCount);
+    string VillageNameAr, Guid? FamilyId, string? Notes, bool IsActive, int LoanCount, int OpenLoanCount);
 
 /// <summary>Search covers the name, the national ID and the phone. Paged (0-based) when <see cref="Page"/> is given.</summary>
 public sealed record GetBorrowersQuery(string? Search, Guid? CenterId, Guid? VillageId, bool IncludeInactive, int? Page, int? PageSize)
     : IQuery<IReadOnlyList<BorrowerItem>>;
 
 public sealed record CreateBorrowerCommand(
-    string FullName, string NationalId, string? Phone, Guid CenterId, Guid VillageId, Guid? BeneficiaryId, string? Notes) : ICommand<Guid>;
+    string FullName, string NationalId, string? Phone, Guid CenterId, Guid VillageId, Guid? FamilyId, string? Notes) : ICommand<Guid>;
 
 public sealed record UpdateBorrowerCommand(
-    Guid Id, string FullName, string NationalId, string? Phone, Guid CenterId, Guid VillageId, Guid? BeneficiaryId, string? Notes) : ICommand;
+    Guid Id, string FullName, string NationalId, string? Phone, Guid CenterId, Guid VillageId, Guid? FamilyId, string? Notes) : ICommand;
 
 public sealed record SetBorrowerActiveCommand(Guid Id, bool IsActive) : ICommand;
 

@@ -1,4 +1,5 @@
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Hr.Contracts.Lookups;
 using Hr.Domain;
@@ -17,8 +18,13 @@ internal sealed class CreateJobTitleHandler(HrDbContext db) : ICommandHandler<Cr
 {
     public async Task<Result<int>> HandleAsync(CreateJobTitleCommand command, CancellationToken ct = default)
     {
-        var jobTitle = JobTitle.Create(command.NameAr);
-        db.JobTitles.Add(jobTitle);
+        Result<JobTitle> jobTitleResult = JobTitle.Create(command.NameAr).AddTo(db.JobTitles);
+        if (jobTitleResult.IsFailure)
+        {
+            return jobTitleResult.Error;
+        }
+
+        JobTitle jobTitle = jobTitleResult.Value!;
         await db.SaveChangesAsync(ct);
         return Result.Success(jobTitle.Id);
     }

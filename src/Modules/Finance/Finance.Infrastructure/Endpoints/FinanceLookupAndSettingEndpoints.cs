@@ -39,17 +39,17 @@ internal sealed class FinanceLookupAndSettingEndpoints : IEndpoint
         // F6: the dimension pickers, same gate. Ids-mode (?ids=...) resolves inactive rows too; search-mode is active-only
         // (seasons: every status).
         lookups.MapGet("/beneficiaries", async (
-            IQueryHandler<GetFinanceBeneficiaryLookupQuery, IReadOnlyList<FinanceBeneficiaryLookupItem>> handler, CancellationToken ct,
+            IQueryHandler<GetFinanceFamilyLookupQuery, IReadOnlyList<FinanceFamilyLookupItem>> handler, CancellationToken ct,
             string? search = null, Guid[]? ids = null, int take = 20) =>
-            (await handler.HandleAsync(new GetFinanceBeneficiaryLookupQuery(search, ids, take), ct)).Match(Results.Ok, r => r.ToProblem()))
+            (await handler.HandleAsync(new GetFinanceFamilyLookupQuery(search, ids, take), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequireAnyPermission(FinancePermissions.Transactions.View, FinancePermissions.Sponsorships.View);
 
         // FAM-A6 (A6-1): one family's active members for the sponsorship form's «الفرد المكفول» select. Gated on the form's
         // own gate, Finance.Sponsorships.Manage, ONLY - member names (orphans' above all) are more personal than the family
         // picker, so it is not opened to Transactions.View or Sponsorships.View. /api/beneficiaries/* is not widened.
         lookups.MapGet("/beneficiaries/{familyId:guid}/members", async (
-            Guid familyId, IQueryHandler<GetFinanceFamilyMembersLookupQuery, IReadOnlyList<FinanceFamilyMemberLookupItem>> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new GetFinanceFamilyMembersLookupQuery(familyId), ct)).Match(Results.Ok, r => r.ToProblem()))
+            Guid familyId, IQueryHandler<GetFinanceBeneficiariesLookupQuery, IReadOnlyList<FinanceBeneficiaryLookupItem>> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetFinanceBeneficiariesLookupQuery(familyId), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Sponsorships.Manage);
 
         lookups.MapGet("/kitchens", async (

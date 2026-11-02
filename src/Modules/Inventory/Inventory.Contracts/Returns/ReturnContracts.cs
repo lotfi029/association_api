@@ -5,11 +5,11 @@ namespace Inventory.Contracts.Returns;
 public sealed record ReturnItemDetail(Guid Id, Guid ProductId, Guid BatchId, decimal Quantity);
 
 public sealed record ReturnSummary(
-    Guid Id, string ReturnNumber, string Direction, Guid? BeneficiaryId, Guid? SupplierId, Guid WarehouseId,
+    Guid Id, string ReturnNumber, string Direction, Guid? FamilyId, Guid? SupplierId, Guid WarehouseId,
     DateOnly ReturnDate, string Status, string Reason, string? Notes);
 
 public sealed record ReturnDetail(
-    Guid Id, string ReturnNumber, string Direction, Guid? BeneficiaryId, Guid? SupplierId, Guid WarehouseId,
+    Guid Id, string ReturnNumber, string Direction, Guid? FamilyId, Guid? SupplierId, Guid WarehouseId,
     DateOnly ReturnDate, string Status, string Reason, Guid PerformedByEmployeeId, Guid? SourceDistributionId,
     Guid? ConfirmedByEmployeeId, Guid? CancelledByEmployeeId, string? CancelReason, string? Notes,
     IReadOnlyList<ReturnItemDetail> Items);
@@ -19,7 +19,7 @@ public sealed record GetReturnsQuery(Guid? WarehouseId, Guid? SupplierId, string
 public sealed record GetReturnQuery(Guid Id) : IQuery<ReturnDetail>;
 
 public sealed record CreateReturnCommand(
-    string Direction, Guid? BeneficiaryId, Guid? SupplierId, Guid WarehouseId, DateOnly ReturnDate,
+    string Direction, Guid? FamilyId, Guid? SupplierId, Guid WarehouseId, DateOnly ReturnDate,
     string Reason, Guid? SourceDistributionId, string? Notes) : ICommand<Guid>;
 
 /// <summary><paramref name="BatchId"/> is optional - a FromBeneficiary return defaults to the

@@ -1,4 +1,5 @@
 using Inventory.Domain.Enums;
+using Inventory.Domain.Errors;
 using SharedKernel;
 
 namespace Inventory.Domain.KitchenIssues;
@@ -32,24 +33,31 @@ internal sealed class KitchenReturnReceipt : Entity, IAuditable
     public KitchenReturnReceiptStatus Status { get; private set; }
     public string? DiscrepancyReason { get; private set; }
 
-    public static KitchenReturnReceipt Create(string number, Guid warehouseId, Guid kitchenId, Guid sourceReturnId, string sourceReturnNumber)
+    public static Result<KitchenReturnReceipt> Create(string number, Guid warehouseId, Guid kitchenId, Guid sourceReturnId, string sourceReturnNumber)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(number);
-        ArgumentException.ThrowIfNullOrWhiteSpace(sourceReturnNumber);
+        if (DomainErrors.Blank(number))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
+        if (DomainErrors.Blank(sourceReturnNumber))
+        {
+            return DomainErrors.NumberRequired;
+        }
 
         if (warehouseId == Guid.Empty)
         {
-            throw new ArgumentException("Warehouse id is required.", nameof(warehouseId));
+            return DomainErrors.IdRequired;
         }
 
         if (kitchenId == Guid.Empty)
         {
-            throw new ArgumentException("Kitchen id is required.", nameof(kitchenId));
+            return DomainErrors.IdRequired;
         }
 
         if (sourceReturnId == Guid.Empty)
         {
-            throw new ArgumentException("Source return id is required.", nameof(sourceReturnId));
+            return DomainErrors.IdRequired;
         }
 
         return new KitchenReturnReceipt(number, warehouseId, kitchenId, sourceReturnId, sourceReturnNumber);

@@ -25,12 +25,12 @@ public sealed record GetProductionCostReportQuery(
     Guid? KitchenId, Guid? MealId, DateOnly? FromDate, DateOnly? ToDate, int Page, int PageSize, bool Export) : IQuery<ProductionCostReportPage>;
 
 public sealed record MealDistributionReportRow(
-    Guid DistributionId, string Number, Guid KitchenId, DateOnly Date, string Mode, Guid MealId, int Qty, Guid? BeneficiaryId);
+    Guid DistributionId, string Number, Guid KitchenId, DateOnly Date, string Mode, Guid MealId, int Qty, Guid? FamilyId);
 
 public sealed record MealDistributionReportPage(IReadOnlyList<MealDistributionReportRow> Items, int TotalCount);
 
 public sealed record GetMealDistributionReportQuery(
-    Guid? KitchenId, string? Mode, Guid? BeneficiaryId, DateOnly? FromDate, DateOnly? ToDate, int Page, int PageSize, bool Export)
+    Guid? KitchenId, string? Mode, Guid? FamilyId, DateOnly? FromDate, DateOnly? ToDate, int Page, int PageSize, bool Export)
     : IQuery<MealDistributionReportPage>;
 
 public sealed record MaterialWasteReportRow(Guid WriteOffId, string Number, Guid KitchenId, Guid ProductId, Guid SourceBatchId, decimal Quantity, string Reason);

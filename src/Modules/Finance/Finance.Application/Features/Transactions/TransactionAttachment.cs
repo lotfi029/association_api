@@ -51,7 +51,12 @@ internal sealed class UploadTransactionAttachmentHandler(
         }
 
         PendingFileWrite pending = await fileStorage.WriteTempAsync("Finance", "Transaction", doc.Id, extension, command.Content, ct);
-        doc.SetAttachment(pending.RelativePath, Path.GetFileName(command.FileName!), FileSignatures.ContentTypeFor(extension));
+        Result setAttachmentResult = doc.SetAttachment(pending.RelativePath, Path.GetFileName(command.FileName!), FileSignatures.ContentTypeFor(extension));
+        if (setAttachmentResult.IsFailure)
+        {
+            return setAttachmentResult.Error;
+        }
+
 
         bool saved = false;
         try
@@ -99,7 +104,12 @@ internal sealed class RemoveTransactionAttachmentHandler(FinanceDbContext db, IF
             return Result.Failure(TransactionErrors.AttachmentNotFound);
         }
 
-        doc.ClearAttachment();
+        Result clearAttachmentResult = doc.ClearAttachment();
+        if (clearAttachmentResult.IsFailure)
+        {
+            return clearAttachmentResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

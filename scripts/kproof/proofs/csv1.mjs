@@ -207,7 +207,7 @@ export default async function csv1(f) {
     const box = await createAccount(fm, { nameAr: `KPROOF-CSV1 خزينة الكفالات ${f.tag}`, fundId: FUND.general(), opening: 0 });
     let n = 0;
     const create = async (amount, start, end) => (await api('POST', '/api/finance/sponsorships', acc, {
-      sponsorSupplierId: sponsor, beneficiaryId: f.ids.beneficiary, fundId: null, categoryId: null, amount, preset: 'Monthly', intervalUnit: null,
+      sponsorSupplierId: sponsor, familyId: f.ids.beneficiary, fundId: null, categoryId: null, amount, preset: 'Monthly', intervalUnit: null,
       intervalCount: null, startDate: start, endDate: end, purpose: `KPROOF CSV1 ${f.tag}-${++n}`, notes: null }, [201])).id;
     const activate = (id) => api('POST', `/api/finance/sponsorships/${id}/activate`, acc, undefined, [204]);
     const s1 = await create(100, dayOffset(-70), dayOffset(60));

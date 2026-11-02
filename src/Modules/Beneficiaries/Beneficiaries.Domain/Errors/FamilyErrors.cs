@@ -4,7 +4,7 @@ namespace Beneficiaries.Domain.Errors;
 
 /// <summary>FAM-A2: the family-member codes. Every code has an entry in both resx files; the parameterized one is a
 /// <c>{n}</c> template plus <see cref="Error.Args"/> (the RV6 rule).</summary>
-internal static class FamilyMemberErrors
+internal static class BeneficiaryErrors
 {
     public static readonly Error NotFound = Error.NotFound("FamilyMember.NotFound", "Family member was not found.");
 
@@ -20,7 +20,9 @@ internal static class FamilyMemberErrors
             Args = [memberNumber, memberName, relationAr, familyNumber, familyName, headName],
             Extensions = new Dictionary<string, object?>
             {
-                ["existingMember"] = new { memberNumber, memberName, relationAr, familyNumber, familyName, headName },
+                // FC A1: `beneficiaryNumber` is the person's number under its new name; `memberNumber` stays beside it for
+                // the FAM-era web (one release, like the route aliases).
+                ["existingMember"] = new { beneficiaryNumber = memberNumber, memberNumber, memberName, relationAr, familyNumber, familyName, headName },
             },
         };
 
@@ -40,7 +42,7 @@ internal static class FamilyMemberErrors
         "FamilyMember.HeadCannotBeDeleted", "The head of the family cannot be deleted; change the head first or record a status.");
 
     /// <summary>FAM-A3: a member something else names (a sponsorship) is not deleted - record a status instead. Args[0] is the
-    /// Arabic usage list; the <c>usages</c> extension carries every probe's rows (the <c>Beneficiary.InUse</c> shape).</summary>
+    /// Arabic usage list; the <c>usages</c> extension carries every probe's rows (the <c>Family.InUse</c> shape).</summary>
     public static Error InUse(string usageAr, IReadOnlyList<object> usages) =>
         Error.Conflict("FamilyMember.InUse", "The member is linked to other records ({0}); record a status instead.") with
         {
@@ -64,13 +66,47 @@ internal static class FamilyMemberErrors
     public static readonly Error NationalIdRepeated = Error.BadRequest(
         "FamilyMember.NationalIdRepeated", "The same national ID is given to more than one member in this request.");
 
+    /// <summary>FC A1 (ERD rule 3): the identity number is required for every new or edited person.</summary>
+    public static readonly Error IdNumberRequired = Error.BadRequest(
+        "Beneficiary.IdNumberRequired", "The ID number is required.");
+
+    /// <summary>FC A1 (ERD rule 3): an Egyptian national id that fails; Args[0] names the failing part (Arabic).</summary>
+    public static Error NationalIdInvalid(string partAr) =>
+        Error.BadRequest("Beneficiary.NationalIdInvalid", "The national ID is invalid: {0}.") with { Args = [partAr] };
+
+    /// <summary>FC A1: a passport or refugee card needs the date of birth (not in the future) and the gender typed.</summary>
+    public static readonly Error IdentityFieldsRequired = Error.BadRequest(
+        "Beneficiary.IdentityFieldsRequired", "For a passport or refugee card, the date of birth and the gender are required.");
+
+    /// <summary>FC A1: a person registered before the identity rule; readable, but any edit must complete it.</summary>
+    public static readonly Error IdentityIncomplete = Error.BadRequest(
+        "Beneficiary.IdentityIncomplete", "Complete the identity data (ID type, a valid number, date of birth and gender) to save.");
+
+    /// <summary>FC A1 (rule 12): only an Active person can be put on the waiting list.</summary>
+    public static readonly Error NotActiveForWaiting = Error.Conflict(
+        "Beneficiary.NotActiveForWaiting", "Only an active person can be put on the waiting list.");
+
+    /// <summary>FC A1: a waiting reason is required when putting a person on the waiting list.</summary>
+    public static readonly Error WaitingReasonRequired = Error.BadRequest(
+        "Beneficiary.WaitingReasonRequired", "A reason is required to put the person on the waiting list.");
+
+    /// <summary>FC-FIX-2 (Part C): the same error as <see cref="FamilyErrors.SocialStatusNotFound"/> (one code, one text).</summary>
+    public static readonly Error SocialStatusNotFound = FamilyErrors.SocialStatusNotFound;
+
     /// <summary>A lookup newly given to a member must be active (one it already has may stay) - the BS-A2 rule.</summary>
     public static readonly Error LookupInactive = Error.Conflict("FamilyMember.LookupInactive", "This education, work or health status is inactive.");
 }
 
 /// <summary>FAM-A2: the family-level codes.</summary>
-internal static class FamilyErrors
+internal static partial class FamilyErrors
 {
+    /// <summary>FC A1 (rule 12): every family state but Active needs a reason.</summary>
+    public static readonly Error StatusReasonRequired = Error.BadRequest(
+        "Family.StatusReasonRequired", "A reason is required for this family status.");
+
+    public static readonly Error StatusInvalid = Error.BadRequest(
+        "Family.StatusInvalid", "Unknown family status (Active, Waiting, Suspended, Inactive).");
+
     public static readonly Error NoActiveHead = Error.Conflict("Family.NoActiveHead", "The family has no active head; it cannot be activated.");
     public static readonly Error IncomeStatusNotFound = Error.BadRequest("Beneficiary.IncomeStatusNotFound", "Income status was not found.");
     public static readonly Error IncomeStatusInactive = Error.Conflict("IncomeStatus.Inactive", "This income status is inactive.");

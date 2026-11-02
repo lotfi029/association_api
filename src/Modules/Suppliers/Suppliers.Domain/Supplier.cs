@@ -1,5 +1,6 @@
 using SharedKernel;
 using Suppliers.Domain.Enums;
+using Suppliers.Domain.Errors;
 
 namespace Suppliers.Domain;
 
@@ -34,19 +35,27 @@ internal sealed class Supplier : Entity, IAuditable
     public string? TaxNumber { get; private set; }
     public string? Notes { get; private set; }
 
-    public static Supplier Create(
+    public static Result<Supplier> Create(
         string nameAr, SupplierType supplierType, string? phone, string? email,
         string? address, string? contactPerson, string? taxNumber, string? notes)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         return new Supplier(nameAr, supplierType, phone, email, address, contactPerson, taxNumber, notes);
     }
 
-    public void Update(
+    public Result Update(
         string nameAr, SupplierType supplierType, string? phone, string? email,
         string? address, string? contactPerson, string? taxNumber, string? notes)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         NameAr = nameAr;
         SupplierType = supplierType;
         Phone = phone;
@@ -55,6 +64,7 @@ internal sealed class Supplier : Entity, IAuditable
         ContactPerson = contactPerson;
         TaxNumber = taxNumber;
         Notes = notes;
+        return Result.Success();
     }
 
     public void Deactivate() => SetActive(false);

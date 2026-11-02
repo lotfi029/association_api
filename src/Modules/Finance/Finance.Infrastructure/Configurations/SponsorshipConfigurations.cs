@@ -38,10 +38,10 @@ internal sealed class SponsorshipConfiguration : IEntityTypeConfiguration<Sponso
         builder.HasOne<Fund>().WithMany().HasForeignKey(s => s.FundId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<TransactionCategory>().WithMany().HasForeignKey(s => s.CategoryId).OnDelete(DeleteBehavior.Restrict);
 
-        // SponsorSupplierId / BeneficiaryId are bare Guids into sup / ben - no foreign key across schemas.
+        // SponsorSupplierId / FamilyId are bare Guids into sup / ben - no foreign key across schemas.
         builder.HasIndex(s => s.SponsorSupplierId);
-        builder.HasIndex(s => s.BeneficiaryId);
-        builder.HasIndex(s => s.MemberId); // FAM-A3: a bare Guid into ben.FamilyMembers, no FK (the cross-module convention)
+        builder.HasIndex(s => s.FamilyId);
+        builder.HasIndex(s => s.BeneficiaryId); // FAM-A3: a bare Guid into ben.Beneficiaries, no FK (the cross-module convention)
         builder.HasIndex(s => s.Status);
 
         builder.Property<uint>("xmin").IsRowVersion();
@@ -124,6 +124,6 @@ internal sealed class SponsorshipEventConfiguration : IEntityTypeConfiguration<S
         builder.HasOne<Sponsorship>().WithMany().HasForeignKey(e => e.SponsorshipId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(e => new { e.SponsorshipId, e.SourceEventId }).IsUnique();
 
-        // From/To/MemberId are bare Guids into ben - no foreign key across schemas.
+        // From/To/BeneficiaryId are bare Guids into ben - no foreign key across schemas.
     }
 }

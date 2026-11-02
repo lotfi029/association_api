@@ -1,5 +1,6 @@
 using Beneficiaries.Contracts;
 using BuildingBlocks.Events;
+using BuildingBlocks.Persistence;
 using Finance.Contracts.Events;
 using Finance.Domain.Sponsorships;
 using Microsoft.EntityFrameworkCore;
@@ -12,12 +13,12 @@ namespace Finance.Infrastructure.IntegrationEvents;
 /// (the sponsorship row - nothing else Finance holds is taken, so the global order document → sponsorship → installments →
 /// accounts is kept), then
 /// <list type="bullet">
-/// <item><b>Applied</b> - Draft / Active / Suspended AND still on the event's source family: <c>BeneficiaryId</c> → the
+/// <item><b>Applied</b> - Draft / Active / Suspended AND still on the event's source family: <c>FamilyId</c> → the
 /// target, and a history row;</item>
 /// <item><b>Skipped</b> (a history row, nothing changed) - Completed / Cancelled (paid history stays where it was paid), or
 /// already on another family (R3: a late event never pulls a sponsorship back).</item>
 /// </list>
-/// An applied move lands on the target's SURVIVING family (<see cref="IBeneficiaryDirectory.ResolveSurvivingFamilyAsync"/>):
+/// An applied move lands on the target's SURVIVING family (<see cref="IFamilyDirectory.ResolveSurvivingFamilyAsync"/>):
 /// processed after the target was itself merged, it still ends on the merge's target, never on the inactive family.
 /// <b>Never throws for a business reason</b> (the outbox retries a thrown handler forever, K0). <b>Idempotent twice over</b>:
 /// the inbox dedupes the event id, and an existing <c>(SponsorshipId, SourceEventId)</c> history row makes a replay a no-op
@@ -29,13 +30,13 @@ internal static class FamilySponsorshipRetarget
 {
 #pragma warning disable AMS0002 // system-authored reaction to a Beneficiaries event - see class doc comment
     public static async Task ApplyAsync(
-        FinanceDbContext db, IBeneficiaryDirectory directory, Guid sourceEventId, SponsorshipEventKind kind, Guid fromFamilyId, Guid toFamilyId,
+        FinanceDbContext db, IFamilyDirectory directory, Guid sourceEventId, SponsorshipEventKind kind, Guid fromFamilyId, Guid toFamilyId,
         IReadOnlyList<Guid>? memberIds, DateTime atUtc, CancellationToken ct)
     {
         Guid[] members = [.. memberIds ?? []];
         Guid[] candidateIds = kind == SponsorshipEventKind.MemberMoved
-            ? await db.Sponsorships.Where(s => s.MemberId != null && members.Contains(s.MemberId.Value)).Select(s => s.Id).ToArrayAsync(ct)
-            : await db.Sponsorships.Where(s => s.BeneficiaryId == fromFamilyId).Select(s => s.Id).ToArrayAsync(ct);
+            ? await db.Sponsorships.Where(s => s.BeneficiaryId != null && members.Contains(s.BeneficiaryId.Value)).Select(s => s.Id).ToArrayAsync(ct)
+            : await db.Sponsorships.Where(s => s.FamilyId == fromFamilyId).Select(s => s.Id).ToArrayAsync(ct);
         if (candidateIds.Length == 0)
         {
             return;
@@ -56,17 +57,17 @@ internal static class FamilySponsorshipRetarget
         List<Sponsorship> rows = await db.Sponsorships.Where(s => todo.Contains(s.Id)).OrderBy(s => s.Id).ToListAsync(ct);
         foreach (Sponsorship s in rows)
         {
-            Guid before = s.BeneficiaryId;
+            Guid before = s.FamilyId;
             string? skipped = !Sponsorship.CanRetarget(s.Status) ? "كفالة منتهية أو ملغاة — تبقى على أسرتها"
                 : before != fromFamilyId ? "الكفالة على أسرة أخرى بالفعل — لم تُنقل"
                 : null;
             if (skipped is null)
             {
-                s.Retarget(target);
+                s.Retarget(target).ThrowIfFailed();
             }
 
             db.SponsorshipEvents.Add(SponsorshipEvent.Record(
-                s.Id, sourceEventId, kind, before, skipped is null ? target : before, s.MemberId,
+                s.Id, sourceEventId, kind, before, skipped is null ? target : before, s.BeneficiaryId,
                 skipped is null ? SponsorshipEventOutcome.Applied : SponsorshipEventOutcome.Skipped, skipped, atUtc));
         }
 
@@ -75,7 +76,7 @@ internal static class FamilySponsorshipRetarget
 #pragma warning restore AMS0002
 }
 
-internal sealed class FamilyMembersMovedHandler(FinanceDbContext db, IBeneficiaryDirectory directory) : IIntegrationEventHandler<FamilyMembersMoved>
+internal sealed class FamilyMembersMovedHandler(FinanceDbContext db, IFamilyDirectory directory) : IIntegrationEventHandler<FamilyMembersMoved>
 {
     public Task HandleAsync(FamilyMembersMoved @event, CancellationToken ct) =>
         FamilySponsorshipRetarget.ApplyAsync(
@@ -83,7 +84,7 @@ internal sealed class FamilyMembersMovedHandler(FinanceDbContext db, IBeneficiar
             @event.OccurredAtUtc.UtcDateTime, ct);
 }
 
-internal sealed class FamilyMergedHandler(FinanceDbContext db, IBeneficiaryDirectory directory) : IIntegrationEventHandler<FamilyMerged>
+internal sealed class FamilyMergedHandler(FinanceDbContext db, IFamilyDirectory directory) : IIntegrationEventHandler<FamilyMerged>
 {
     public Task HandleAsync(FamilyMerged @event, CancellationToken ct) =>
         FamilySponsorshipRetarget.ApplyAsync(

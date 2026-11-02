@@ -1,3 +1,4 @@
+using Inventory.Domain.Errors;
 using SharedKernel;
 
 namespace Inventory.Domain.Products;
@@ -32,23 +33,37 @@ internal sealed class Product : Entity, IAuditable
     public int? ShelfLifeDays { get; private set; }
     public string? Description { get; private set; }
 
-    public static Product Create(
+    public static Result<Product> Create(
         string sku, string nameAr, Guid categoryId, Guid unitOfMeasureId,
         bool isBatchTracked, int? shelfLifeDays, string? description)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(sku);
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(sku))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         return new Product(sku, nameAr, categoryId, unitOfMeasureId, isBatchTracked, shelfLifeDays, description);
     }
 
-    public void Update(string nameAr, Guid categoryId, Guid unitOfMeasureId, int? shelfLifeDays, string? description)
+    public Result Update(string nameAr, Guid categoryId, Guid unitOfMeasureId, int? shelfLifeDays, string? description)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         NameAr = nameAr;
         CategoryId = categoryId;
         UnitOfMeasureId = unitOfMeasureId;
         ShelfLifeDays = shelfLifeDays;
         Description = description;
+
+        return Result.Success();
     }
 
     public void Deactivate() => SetActive(false);

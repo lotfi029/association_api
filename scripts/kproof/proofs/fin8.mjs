@@ -42,7 +42,7 @@ export default async function fin8(f) {
   const inc = await approved(() => income(acc, { accountId: cash, amount: 300, date: dayOffset(-10) }));
   const exp = await approved(async () => (await api('POST', '/api/finance/expenses', acc, {
     date: dayOffset(-8), amount: 100, accountId: cash, categoryId: sql1(`select "Id" from fin."TransactionCategories" where "Code" = 'GENERAL-EXP'`),
-    paymentMethod: null, payeeSupplierId: null, payeeBeneficiaryId: null, payeeText: '=HYPERLINK("http://x","y")', reference: '-5', notes: null,
+    paymentMethod: null, payeeSupplierId: null, payeeFamilyId: null, payeeText: '=HYPERLINK("http://x","y")', reference: '-5', notes: null,
     kitchenId: null, seasonId: null, productionOrderId: null }, [201])).id);
   await transfer(cash, bank, 200, dayOffset(-6));
   await transfer(cash, genCash, 50, dayOffset(-5));
@@ -133,7 +133,7 @@ export default async function fin8(f) {
 
   await s.proof(6, 'Sponsorships report: the three groupings add up to the same total; received = psql Σ PaidAmount; overdue aging buckets = psql', async () => {
     const sp = (await api('POST', '/api/finance/sponsorships', acc, {
-      sponsorSupplierId: f.ids.donor, beneficiaryId: f.ids.beneficiary, fundId: null, categoryId: null, amount: 100, preset: 'Monthly', intervalUnit: null,
+      sponsorSupplierId: f.ids.donor, familyId: f.ids.beneficiary, fundId: null, categoryId: null, amount: 100, preset: 'Monthly', intervalUnit: null,
       intervalCount: null, startDate: dayOffset(-100), endDate: dayOffset(20), purpose: `KPROOF F8 ${f.tag}`, notes: null })).id;
     await api('POST', `/api/finance/sponsorships/${sp}/activate`, acc, undefined, [204]);
     const totals = [];

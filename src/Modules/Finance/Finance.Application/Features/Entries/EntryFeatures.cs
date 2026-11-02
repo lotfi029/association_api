@@ -74,10 +74,16 @@ internal sealed class CreateEntryHandler(FinanceDbContext db, IFundContext fundC
 
         ResolvedEntry r = resolved.Value!;
         string number = await DocumentNumbering.NextAsync(db, "stl", "STL", ct);
-        var entry = SimpleEntry.Create(
+        Result<SimpleEntry> entryResult = SimpleEntry.Create(
             number, r.Template, input.Date, input.Amount, r.From, r.To, r.FromCategoryId, r.ToCategoryId, r.PartySupplierId, r.PartyText?.Trim(),
             r.FundId, r.RelatedTransactionId, r.SourceEntryId, loanId: null, input.Description.Trim(), input.Reason?.Trim(), input.Reference?.Trim(),
             Guid.Parse(currentUser.UserId!));
+        if (entryResult.IsFailure)
+        {
+            return entryResult.Error;
+        }
+
+        SimpleEntry entry = entryResult.Value!;
         db.Add(entry);
         await db.SaveChangesAsync(ct);
         return Result.Success(entry.Id);
@@ -120,8 +126,13 @@ internal sealed class UpdateEntryHandler(FinanceDbContext db, IFundContext fundC
         }
 
         ResolvedEntry r = resolved.Value!;
-        entry.UpdateDraft(input.Date, input.Amount, r.From, r.To, r.FromCategoryId, r.ToCategoryId, r.PartySupplierId, r.PartyText?.Trim(), r.FundId,
+        Result updateDraftResult = entry.UpdateDraft(input.Date, input.Amount, r.From, r.To, r.FromCategoryId, r.ToCategoryId, r.PartySupplierId, r.PartyText?.Trim(), r.FundId,
             r.RelatedTransactionId, r.SourceEntryId, input.Description.Trim(), input.Reason?.Trim(), input.Reference?.Trim());
+        if (updateDraftResult.IsFailure)
+        {
+            return updateDraftResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -157,7 +168,12 @@ internal sealed class SubmitEntryHandler(FinanceDbContext db, IFundContext fundC
             return Result.Failure(EntryErrors.AttachmentRequired);
         }
 
-        entry.Submit(Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime);
+        Result submitResult2 = entry.Submit(Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime);
+        if (submitResult2.IsFailure)
+        {
+            return submitResult2.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -260,15 +276,30 @@ internal sealed class ApproveEntryHandler(FinanceDbContext db, IFundContext fund
                     return Result.Failure(LoanErrors.InvalidTransition);
                 }
 
-                loan.Loan.UndoWriteOff();
+                Result undoWriteOffResult = loan.Loan.UndoWriteOff();
+                if (undoWriteOffResult.IsFailure)
+                {
+                    return undoWriteOffResult.Error;
+                }
+
             }
             else if (original.Template == EntryTemplate.Forgive && original.SourceEntryId is Guid sourceId)
             {
                 SimpleEntry source = await db.SimpleEntries.FirstAsync(e => e.Id == sourceId, ct);
-                source.Unsettle(original.Amount);
+                Result unsettleResult = source.Unsettle(original.Amount);
+                if (unsettleResult.IsFailure)
+                {
+                    return unsettleResult.Error;
+                }
+
             }
 
-            original.MarkReversed(entry.Id);
+            Result markReversedResult = original.MarkReversed(entry.Id);
+            if (markReversedResult.IsFailure)
+            {
+                return markReversedResult.Error;
+            }
+
         }
         else if (loanWriteOff)
         {
@@ -288,7 +319,12 @@ internal sealed class ApproveEntryHandler(FinanceDbContext db, IFundContext fund
                 return Result.Failure(LoanErrors.WriteOffStale);
             }
 
-            loan.Loan.WriteOff(entry.Amount);
+            Result writeOffResult = loan.Loan.WriteOff(entry.Amount);
+            if (writeOffResult.IsFailure)
+            {
+                return writeOffResult.Error;
+            }
+
         }
         else if (entry.Template == EntryTemplate.Forgive && entry.SourceEntryId is Guid sourceId)
         {
@@ -298,10 +334,20 @@ internal sealed class ApproveEntryHandler(FinanceDbContext db, IFundContext fund
                 return Result.Failure(EntryErrors.OverSettled);
             }
 
-            source.Forgive(entry.Amount);
+            Result forgiveResult = source.Forgive(entry.Amount);
+            if (forgiveResult.IsFailure)
+            {
+                return forgiveResult.Error;
+            }
+
         }
 
-        entry.Approve(approver, now);
+        Result approveResult = entry.Approve(approver, now);
+        if (approveResult.IsFailure)
+        {
+            return approveResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -329,7 +375,12 @@ internal sealed class RejectEntryHandler(FinanceDbContext db, IFundContext fundC
             return Result.Failure(EntryErrors.InvalidTransition);
         }
 
-        entry.Reject(Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime, command.Reason.Trim());
+        Result rejectResult = entry.Reject(Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime, command.Reason.Trim());
+        if (rejectResult.IsFailure)
+        {
+            return rejectResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -360,7 +411,12 @@ internal sealed class CancelEntryHandler(FinanceDbContext db, IFundContext fundC
             return Result.Failure(TransactionErrors.NotCreator);
         }
 
-        entry.Cancel(caller, timeProvider.GetUtcNow().UtcDateTime);
+        Result cancelResult = entry.Cancel(caller, timeProvider.GetUtcNow().UtcDateTime);
+        if (cancelResult.IsFailure)
+        {
+            return cancelResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -408,7 +464,13 @@ internal sealed class ReverseEntryHandler(FinanceDbContext db, IFundContext fund
 
         string number = await DocumentNumbering.NextAsync(db, "stl", "STL", ct);
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
-        var mirror = SimpleEntry.MirrorOf(number, entry, OrganizationCalendar.Today(timeProvider), command.Reason.Trim(), Guid.Parse(currentUser.UserId!), now);
+        Result<SimpleEntry> mirrorResult = SimpleEntry.MirrorOf(number, entry, OrganizationCalendar.Today(timeProvider), command.Reason.Trim(), Guid.Parse(currentUser.UserId!), now);
+        if (mirrorResult.IsFailure)
+        {
+            return mirrorResult.Error;
+        }
+
+        SimpleEntry mirror = mirrorResult.Value!;
         db.Add(mirror);
         await db.SaveChangesAsync(ct);
         return Result.Success(mirror.Id);
@@ -559,7 +621,12 @@ internal sealed class UploadEntryAttachmentHandler(FinanceDbContext db, IFundCon
         }
 
         PendingFileWrite pending = await fileStorage.WriteTempAsync("Finance", "Entry", entry.Id, extension, command.Content, ct);
-        entry.SetAttachment(pending.RelativePath, Path.GetFileName(command.FileName!), FileSignatures.ContentTypeFor(extension));
+        Result setAttachmentResult2 = entry.SetAttachment(pending.RelativePath, Path.GetFileName(command.FileName!), FileSignatures.ContentTypeFor(extension));
+        if (setAttachmentResult2.IsFailure)
+        {
+            return setAttachmentResult2.Error;
+        }
+
         bool saved = false;
         try
         {
@@ -598,7 +665,12 @@ internal sealed class RemoveEntryAttachmentHandler(FinanceDbContext db, IFundCon
             return Result.Failure(EntryErrors.NotEditable);
         }
 
-        entry.ClearAttachment();
+        Result clearAttachmentResult = entry.ClearAttachment();
+        if (clearAttachmentResult.IsFailure)
+        {
+            return clearAttachmentResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -666,10 +738,16 @@ internal sealed class RequestLoanWriteOffHandler(
         string borrower = await db.Borrowers.Where(b => b.Id == loan.BorrowerId).Select(b => b.FullName + " - " + b.NationalId).FirstAsync(ct);
         string number = await DocumentNumbering.NextAsync(db, "stl", "STL", ct);
         var creator = Guid.Parse(currentUser.UserId!);
-        var entry = SimpleEntry.Create(
+        Result<SimpleEntry> entryResult = SimpleEntry.Create(
             number, EntryTemplate.Forgive, today, loan.Remaining, EntryPlace.Loans, EntryPlace.ExpenseType, null,
             await EntryRules.WriteOffCategoryAsync(db, ct), null, borrower, loan.FundId, null, null, loan.Id, $"إعفاء من المتبقي على {loan.Number}",
             command.Reason.Trim(), loan.Number, creator);
+        if (entryResult.IsFailure)
+        {
+            return entryResult.Error;
+        }
+
+        SimpleEntry entry = entryResult.Value!;
         if (command.Attachment is { Length: > 0 } content)
         {
             string extension = Path.GetExtension(command.AttachmentFileName ?? string.Empty).ToLowerInvariant();
@@ -680,11 +758,21 @@ internal sealed class RequestLoanWriteOffHandler(
             }
 
             PendingFileWrite pending = await fileStorage.WriteTempAsync("Finance", "Entry", entry.Id, extension, content, ct);
-            entry.SetAttachment(pending.RelativePath, Path.GetFileName(command.AttachmentFileName!), FileSignatures.ContentTypeFor(extension));
+            Result setAttachmentResult = entry.SetAttachment(pending.RelativePath, Path.GetFileName(command.AttachmentFileName!), FileSignatures.ContentTypeFor(extension));
+            if (setAttachmentResult.IsFailure)
+            {
+                return setAttachmentResult.Error;
+            }
+
             fileStorage.Commit(pending);
         }
 
-        entry.Submit(creator, timeProvider.GetUtcNow().UtcDateTime);
+        Result submitResult = entry.Submit(creator, timeProvider.GetUtcNow().UtcDateTime);
+        if (submitResult.IsFailure)
+        {
+            return submitResult.Error;
+        }
+
         db.Add(entry);
         await db.SaveChangesAsync(ct);
         return Result.Success(entry.Id);

@@ -50,7 +50,7 @@ internal sealed class CreateReturnValidator : AbstractValidator<CreateReturnComm
 /// </summary>
 internal sealed class CreateReturnHandler(
     InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, ISupplierDirectory supplierDirectory,
-    IBeneficiaryDirectory beneficiaryDirectory)
+    IFamilyDirectory beneficiaryDirectory)
     : ICommandHandler<CreateReturnCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateReturnCommand command, CancellationToken ct = default)
@@ -79,22 +79,22 @@ internal sealed class CreateReturnHandler(
 
             // BS-A4: the link guard - the beneficiary exists, is active (409 Return.BeneficiaryInactive), and no concurrent
             // delete can slip between this check and the insert.
-            if (command.BeneficiaryId is not { } beneficiaryId)
+            if (command.FamilyId is not { } beneficiaryId)
             {
                 return Result.Failure<Guid>(ReturnErrors.BeneficiaryNotFound);
             }
 
-            switch (await BeneficiaryLinkGuard.CheckAsync(db, beneficiaryDirectory, beneficiaryId, ct))
+            switch (await FamilyLinkGuard.CheckAsync(db, beneficiaryDirectory, beneficiaryId, ct))
             {
-                case BeneficiaryLinkState.NotFound:
+                case FamilyLinkState.NotFound:
                     return Result.Failure<Guid>(ReturnErrors.BeneficiaryNotFound);
-                case BeneficiaryLinkState.Inactive:
+                case FamilyLinkState.Inactive:
                     return Result.Failure<Guid>(ReturnErrors.BeneficiaryInactive);
             }
         }
         else
         {
-            if (command.BeneficiaryId is not null || command.SourceDistributionId is not null)
+            if (command.FamilyId is not null || command.SourceDistributionId is not null)
             {
                 return Result.Failure<Guid>(ReturnErrors.PartyMismatch);
             }
@@ -109,7 +109,7 @@ internal sealed class CreateReturnHandler(
 
         if (direction == ReturnDirection.FromBeneficiary && command.SourceDistributionId is { } sourceDistributionId)
         {
-            Result sourceValidated = await ValidateSourceDistributionAsync(sourceDistributionId, command.BeneficiaryId!.Value, command.WarehouseId, ct);
+            Result sourceValidated = await ValidateSourceDistributionAsync(sourceDistributionId, command.FamilyId!.Value, command.WarehouseId, ct);
             if (sourceValidated.IsFailure)
             {
                 return Result.Failure<Guid>(sourceValidated.Error);
@@ -119,9 +119,15 @@ internal sealed class CreateReturnHandler(
         string number = await DocumentNumbering.NextAsync(db, "ret_number_seq", "RET", 6, ct);
         var performedByEmployeeId = Guid.Parse(currentUser.UserId!);
 
-        var stockReturn = StockReturn.Create(
-            number, direction, command.BeneficiaryId, command.SupplierId, command.WarehouseId, command.ReturnDate,
+        Result<StockReturn> stockReturnResult = StockReturn.Create(
+            number, direction, command.FamilyId, command.SupplierId, command.WarehouseId, command.ReturnDate,
             command.Reason, performedByEmployeeId, command.SourceDistributionId, command.Notes);
+        if (stockReturnResult.IsFailure)
+        {
+            return stockReturnResult.Error;
+        }
+
+        StockReturn stockReturn = stockReturnResult.Value!;
 
         db.StockReturns.Add(stockReturn);
         await db.SaveChangesAsync(ct);
@@ -131,7 +137,7 @@ internal sealed class CreateReturnHandler(
     /// <summary>H5: existence, Confirmed status, this caller's own warehouse scope, and identity
     /// with the return's own beneficiary and warehouse - all four, since any one alone leaves a
     /// real gap (an id from a warehouse or beneficiary this return doesn't belong to).</summary>
-    private async Task<Result> ValidateSourceDistributionAsync(Guid sourceDistributionId, Guid returnBeneficiaryId, Guid returnWarehouseId, CancellationToken ct)
+    private async Task<Result> ValidateSourceDistributionAsync(Guid sourceDistributionId, Guid returnFamilyId, Guid returnWarehouseId, CancellationToken ct)
     {
         Domain.Distribution.Distribution? distribution = await db.Distributions.FirstOrDefaultAsync(d => d.Id == sourceDistributionId, ct);
         if (distribution is null)
@@ -146,7 +152,7 @@ internal sealed class CreateReturnHandler(
         }
 
         bool matches = distribution.Status == Domain.Enums.DistributionStatus.Confirmed
-            && distribution.BeneficiaryId == returnBeneficiaryId
+            && distribution.FamilyId == returnFamilyId
             && distribution.WarehouseId == returnWarehouseId;
 
         return matches ? Result.Success() : Result.Failure(ReturnErrors.SourceDistributionInvalid);

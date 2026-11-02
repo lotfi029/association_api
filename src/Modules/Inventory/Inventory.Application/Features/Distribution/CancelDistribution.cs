@@ -52,7 +52,12 @@ internal sealed class CancelDistributionHandler(InventoryDbContext db, IWarehous
         // used to lock its warehouse's kitchen link (WarehouseKitchenLink.IsLockedAsync) forever.
         if (distribution.Status == DistributionStatus.Draft)
         {
-            distribution.Cancel(command.Reason);
+            Result cancelResult2 = distribution.Cancel(command.Reason);
+            if (cancelResult2.IsFailure)
+            {
+                return cancelResult2.Error;
+            }
+
             await db.SaveChangesAsync(ct);
             return Result.Success();
         }
@@ -89,7 +94,12 @@ internal sealed class CancelDistributionHandler(InventoryDbContext db, IWarehous
             StockTransactionWriter.Reverse(db, transaction, now, employeeId);
         }
 
-        distribution.Cancel(command.Reason);
+        Result cancelResult = distribution.Cancel(command.Reason);
+        if (cancelResult.IsFailure)
+        {
+            return cancelResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

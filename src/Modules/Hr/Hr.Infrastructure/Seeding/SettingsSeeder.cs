@@ -1,3 +1,4 @@
+using BuildingBlocks.Persistence;
 using Hr.Domain;
 using Microsoft.EntityFrameworkCore;
 
@@ -46,7 +47,7 @@ internal static class SettingsSeeder
         {
             if (!await db.Settings.AnyAsync(s => s.Key == key, ct))
             {
-                db.Settings.Add(Setting.Seed(key, value, "Security"));
+                db.Settings.Add(Setting.Seed(key, value, "Security").ValueOrThrow());
             }
         }
 
@@ -54,7 +55,7 @@ internal static class SettingsSeeder
         {
             if (!await db.Settings.AnyAsync(s => s.Key == key, ct))
             {
-                db.Settings.Add(Setting.Seed(key, value, "Files"));
+                db.Settings.Add(Setting.Seed(key, value, "Files").ValueOrThrow());
             }
         }
 
@@ -62,7 +63,7 @@ internal static class SettingsSeeder
         {
             if (!await db.Settings.AnyAsync(s => s.Key == key, ct))
             {
-                db.Settings.Add(Setting.Seed(key, value, "Leave"));
+                db.Settings.Add(Setting.Seed(key, value, "Leave").ValueOrThrow());
             }
         }
 

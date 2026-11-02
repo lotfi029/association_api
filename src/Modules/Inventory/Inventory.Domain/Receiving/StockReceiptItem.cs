@@ -1,3 +1,4 @@
+using Inventory.Domain.Errors;
 using SharedKernel;
 
 namespace Inventory.Domain.Receiving;
@@ -30,21 +31,21 @@ internal sealed class StockReceiptItem : Entity, IAuditable
     public decimal? UnitValue { get; private set; }
     public string? Notes { get; private set; }
 
-    public static StockReceiptItem Create(Guid receiptId, Guid productId, decimal quantity, string? batchNumber, DateOnly? expiryDate, decimal? unitValue, string? notes)
+    public static Result<StockReceiptItem> Create(Guid receiptId, Guid productId, decimal quantity, string? batchNumber, DateOnly? expiryDate, decimal? unitValue, string? notes)
     {
         if (receiptId == Guid.Empty)
         {
-            throw new ArgumentException("Receipt id is required.", nameof(receiptId));
+            return DomainErrors.IdRequired;
         }
 
         if (productId == Guid.Empty)
         {
-            throw new ArgumentException("Product id is required.", nameof(productId));
+            return DomainErrors.IdRequired;
         }
 
         if (quantity <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new StockReceiptItem(receiptId, productId, quantity, batchNumber, expiryDate, unitValue, notes);
@@ -52,11 +53,11 @@ internal sealed class StockReceiptItem : Entity, IAuditable
 
     /// <summary>FR-RCV-004: a Draft line is freely editable - the handler checks the parent
     /// receipt's own <c>Status</c> before calling this.</summary>
-    public void Update(decimal quantity, string? batchNumber, DateOnly? expiryDate, decimal? unitValue, string? notes)
+    public Result Update(decimal quantity, string? batchNumber, DateOnly? expiryDate, decimal? unitValue, string? notes)
     {
         if (quantity <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         Quantity = quantity;
@@ -64,5 +65,7 @@ internal sealed class StockReceiptItem : Entity, IAuditable
         ExpiryDate = expiryDate;
         UnitValue = unitValue;
         Notes = notes;
+
+        return Result.Success();
     }
 }

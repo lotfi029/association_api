@@ -113,6 +113,7 @@ internal sealed class ConfirmMaterialReturnHandler(KitchenDbContext db, IKitchen
 
         materialReturn.Confirm();
 
+
         db.Outbox().Enqueue(new MaterialsReturnedFromKitchen(
             Guid.CreateVersion7(), timeProvider.GetUtcNow(), materialReturn.Id, materialReturn.Number, materialReturn.KitchenId, eventLines));
 

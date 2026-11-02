@@ -1,3 +1,4 @@
+using Inventory.Domain.Errors;
 using SharedKernel;
 
 namespace Inventory.Domain.Distribution;
@@ -31,26 +32,26 @@ internal sealed class DistributionItem : Entity, IAuditable
     /// exactly what the override permission exists to make.</summary>
     public bool IsBatchOverridden { get; private set; }
 
-    public static DistributionItem Create(Guid distributionId, Guid productId, Guid batchId, decimal quantity, bool isBatchOverridden = false)
+    public static Result<DistributionItem> Create(Guid distributionId, Guid productId, Guid batchId, decimal quantity, bool isBatchOverridden = false)
     {
         if (distributionId == Guid.Empty)
         {
-            throw new ArgumentException("Distribution id is required.", nameof(distributionId));
+            return DomainErrors.IdRequired;
         }
 
         if (productId == Guid.Empty)
         {
-            throw new ArgumentException("Product id is required.", nameof(productId));
+            return DomainErrors.IdRequired;
         }
 
         if (batchId == Guid.Empty)
         {
-            throw new ArgumentException("Batch id is required.", nameof(batchId));
+            return DomainErrors.IdRequired;
         }
 
         if (quantity <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new DistributionItem(distributionId, productId, batchId, quantity, isBatchOverridden);

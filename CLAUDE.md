@@ -245,7 +245,8 @@ build this repository):
   a validator should have already caught), so CLAUDE.md's own rule applies: `Result`, never
   thrown. A blank-string/empty-Guid check stays a thrown `ArgumentException` throughout - that is
   a contract violation by the caller (the command's own FluentValidation should never let a blank
-  name reach the domain), not a business-state fact.
+  name reach the domain), not a business-state fact. **Superseded by DR (see `## DR` below): no
+  domain throws any more, guards included - kept here as history.**
 - **`Entity.IsActive`/`SetActive` is used, not shadowed.** `Department`'s own `IsActive` and a
   first draft of `RefreshToken.IsActive` both hid the base member under a `new` the formatter
   added silently - `Department` now calls the inherited `SetActive(bool)`; `RefreshToken` renamed
@@ -4527,3 +4528,145 @@ the session branch only (M1). Full proofs in PROGRESS `## FAM-A0` … `## FAM-A4
   `FinanceFamilyRestructureBlockerProbe.CountAsync`, `FamilySponsorshipRetarget.ApplyAsync` (system inbox reaction);
   Inventory `InventoryFamilyRestructureBlockerProbe.CountAsync`; Kitchen `KitchenFamilyRestructureBlockerProbe.CountAsync`
   (org-wide counts, the BS-A4 probe shape).
+
+## FC (families: rename, case study, needs, export — FC A0 … A5, Z)
+
+Run on `claude/zen-tesla-fhzde4` (cloud) from `docs/FAMILY-MODULE-PLAN.md`, `docs/FAMILY-FINAL-ERD.md` v4 and
+`CASE-STUDY-DB-SCHEMA.md` v5, executed by `docs/FAMILY-MODULE-ONE-SESSION-PLAN.md` with the owner's review F1–F12. Full
+proofs in PROGRESS `## A0` … `## A5`, `## Z`; state, decisions and deviations in `docs/RUN-STATE.md`; the release in
+`docs/FAMILY-RELEASE-RUNBOOK.md` (two releases: RELEASE 1 = the rename, RELEASE 2 = the rest). Runners `fc1`, `fc2`,
+`fc3`, `ex1`, `ex2`.
+
+- **The rename (A1, `FamilyRenameV1` ×4):** the family table is `ben."Families"` (`Family`, `FamilyNumber`, `NameAr`) and
+  the person table `ben."Beneficiaries"` (`Beneficiary`, `BeneficiaryNumber`). Cross-module columns renamed in place:
+  `FamilyId` = the family, `BeneficiaryId` = the person, `PayeeFamilyId` on Finance documents. **The CLAUDE.md text above
+  that says "beneficiary" for the family (BS, FAM) is history** — read it with this mapping. Not renamed: the events
+  `FamilyMembersMoved`/`FamilyMerged` (K0 — new fields beside the old ones), the advisory tags (0x424C = family key
+  `FamilyLinkLock`, 0x464D = person key), `ben."FamilyEvents"`, the sequences, stored `StoragePath`s, permission codes.
+- **Routes (F3):** `/api/families/*` is canonical; people are `/api/families/{familyId}/beneficiaries[/{id}[/status|/waiting]]`.
+  `/api/beneficiaries/*` and `/members` are family-only aliases for ONE release — remove them in the release after RELEASE 2.
+- **Audit names (F2):** `AuditEntityNames` maps stored names on read (`Beneficiary` written before the release = the
+  family when its id is the family's, `FamilyMember` = a person). Never rewrite stored audit rows.
+- **One family-totals writer (F8):** `FamilyTotalsService.RecomputeAsync` — under the family key (0x424C, exclusive),
+  flush first, then a fresh SUM in the caller's transaction. Every handler that changes money lines, needs, need lines,
+  a person's status or membership calls it. **ERD rule 6 (Z fix):** Deceased and Left people's own lines and needs are
+  kept but never counted (`fc2 2.8`).
+- **Lock order:** the family key (0x424C) before any person key (0x464D) — status, delete, move, merge, head change.
+  **FC-FIX-1 (H1): a restructure takes every involved family's key BEFORE the family rows `FOR UPDATE`**
+  (`RestructureRules.LockFamiliesAsync`): every need/money/member writer takes the key and then updates the family row
+  (the stored totals), so the reverse order deadlocked (40P01). Order: family keys (ascending) → family rows → person keys.
+- **Health on every path (F4, rule 13):** a need under a sensitive root (and its lines, documents, linked money lines)
+  needs `Inventory.Beneficiaries.Members.Health` — lists drop it, by-id is 404, the attachment list and download hide its
+  documents, the history shows only «بيانات صحية مخفية» (`AuditEntityNames.HealthRedacted`), search / CSV / notifications
+  never carry its text, the export leaves out section 5. Aggregate counts and costs stay in the family totals (D-9).
+- **Needs v2 (A3):** `NeedCategories` is a tree ≤ 3 levels; the rules (target, sensitive, min age, social statuses) live on
+  the root only. A line joins the open need of (family, person, root) or opens a `NED_` one, under the family key. The
+  need status is derived from its lines. These are NOT the BS-era Needs (removed in BS-A1); `bsw0`/`bsw1` record that.
+- **`BuildingBlocks.Documents` (A4/A5):** ONE format-neutral `DocumentModel`, two renderers (`PdfDocumentRenderer` —
+  QuestPDF Community licence, `DocxDocumentRenderer` — OpenXml, Arial). Fonts (Tajawal + Inter TTF, OFL) and the Rowad logo
+  are embedded resources (logo SHA-256 in PROGRESS `## A4`). QuestPDF refuses a missing glyph — use only characters the
+  embedded subsets have (D-12: «[×]»/«[  ]», «•»). OpenXml elements must follow schema order (`tblPr`, `pPr`, `rPr` …);
+  validate with `tools/DocxValidate`. Money text carries LRM marks (`ArabicFormat`), instants an LTR isolate.
+- **Export (A4):** `GET /api/families/{id}/export?format=pdf|docx&template=dossier|form&sections=1,…,10`
+  (`Inventory.Beneficiaries.Export`, the only new permission — catalog 204) and `/api/families/export/blank-form`
+  (`View`); rate limit `family-export` (20/min/IP); `no-store`; RFC 5987 file name; `X-Export-Number` `EXP-yyyy-nnnnnn`;
+  each export is a `ben."FamilyExports"` row (`IAuditable`, D-10). The organisation block comes from `Organization__*`.
+- **Settings for the case study:** `Settings.View`/`Update` (borrowed) gate the six case lookups and the needs tree.
+- **AMS0002 (FC):** no new pragma in any module.
+
+### FC-FIX-1 corrections (the families-run review)
+
+Run on `claude/zen-tesla-fhzde4` after Z, from the review in the plan file (H1–H4, M1–M6, lows). Proofs: runner `fcfix1`
+(8 proofs, each first run against the unfixed API — all 8 failed, PROGRESS `## FC-FIX-1`).
+- **A medical line's reason never leaves the line (H2, owner decision):** marking a sensitive line Waiting with
+  `markBeneficiaryWaiting` / `markFamilyWaiting` writes the fixed text «انتظار بند احتياج» as the person's / family's
+  reason (`ChangeNeedLineStatusHandler.SensitiveWaitingReason`); an ordinary line still copies its note. Those reasons are
+  read with View alone (waiting list, person read, family list, export, history). `tools/proofs/fcfix1-h2-existing.sql`
+  counts rows copied before the fix.
+- **The history redacts a sensitive need's document attachment row too (H3)**, not only the need, its lines, documents and
+  linked money lines.
+- **The PDF never draws a glyph the embedded fonts lack (H4):** `BuildingBlocks.Documents.PdfText.Clean` drops characters
+  outside Latin / Latin-1 / Latin Extended-A/B / Arabic (+ supplement, presentation forms) / General Punctuation from the
+  whole model before drawing (emoji, CJK, …); `ThrowOnMissingTextGlyphs = false` is only the backstop. The DOCX keeps the
+  original text. A new PDF text source goes through the model, never straight to QuestPDF.
+- **A need line is added Open or Waiting (M2, amended by FC-FIX-2 R-M1 — the prototype):** Waiting gets the reason
+  «غير متاح حاليًا» and the prompt's `markBeneficiaryWaiting` / `markFamilyWaiting` in the same request (one helper,
+  `NeedWaiting.MarkAsync`, also used by the status change, so H2 holds); Cancelled / Fulfilled on add → 400
+  `NeedLine.MustStartOpen`.
+- **Accepted, not fixed (M3, owner decision — D-9 kept):** the stored totals and the `hasOpenNeeds` / `hasWaitingLines`
+  filters count sensitive needs, so a non-Health reader can infer that a hidden medical need exists. Counts and costs
+  include them; their text never reaches that reader.
+- **A moved person's money line drops a link to a need line that stays behind (M4)** — a closed need is history on the
+  old family (`FamilyMoneyLine.MoveToFamily(familyId, needLineMoves)`).
+- **Declared household size 1..50 is validated (M1)** on create, edit and the restructure's new family; `FamilyCaseDataV1`
+  pre-checks existing rows and stops with a named message — `tools/proofs/pre-release-2-checks.sql` before release 2.
+- **`ben."FamilyExports"` is insert-only for `ams_app`** (`REVOKE UPDATE, DELETE`, on `check-ledgers`' list); its
+  `Sections` records what was printed (no 5 without Health).
+- **Smaller rules:** a line cancelled because its person died or left is not reopened (409 `NeedLine.BeneficiaryNotActive`);
+  a sensitive need / category filter without Health answers an empty list (never 403 — the answer must not say which
+  category is medical; `hasDisabledMember` keeps its FAM 403); need notes over 1000 → 400 `Need.NotesTooLong`; a line or
+  need read moved between the unlocked read and the key re-takes the new family's key; the form's year is the
+  organisation's local year.
+- **Named exception: `FamilyCaseDataV1` and `ExportNumberSeqV1` were edited in place** (M1's pre-check, the REVOKE) —
+  allowed only because release 2 had not been deployed anywhere; after a deploy a change is a new migration.
+- **Recorded, not changed:** need-document metadata (title, file name, size) is visible with View on the needs tab and with
+  Export in the export's attachments section — the existing attachments rule.
+
+### FC-FIX-2 corrections (the final requirements review, domain Result, performance, quality)
+
+Run on `claude/zen-tesla-fhzde4` after FC-FIX-1. Proofs: runner `fcfix2`; PROGRESS `## FC-FIX-2a` … `## FC-FIX-2e`;
+decisions D-19 … D-21 in `docs/RUN-STATE.md`.
+- **A family delete removes its case data first** (needs, lines, need documents with their attachments, income and expense
+  lines, housing, research - tracked, so audited, and listed in `deleteSnapshot`): the FKs are RESTRICT (D-20), so the
+  order is the rule. A person with their own needs, money lines or attachments can't be deleted (409 `FamilyMember.InUse`).
+- **Reopening a closed need line moves it into the person's open need of the same root** when one exists (D-19); the old
+  need keeps its other lines, or goes (with its documents) when it had only this one.
+- **A need line is added Open or Waiting** (the prototype flow, reversing FC-FIX-1 M2), the waiting prompt's marks in the
+  same request; the H2 fixed reason is applied in one place, `NeedWaiting.MarkAsync`.
+- **`MonthlyIncome` follows the income lines** (D4): a typed value is stored only while the family has none.
+- **`Beneficiaries.RegisteredOn`** (migration `FCFix2PersonRegisteredOn`, RELEASE 2): set on create, unchanged by a move.
+- **Overrides H1 for this module: `Beneficiaries.Domain` never throws.** Every factory returns `Result<T>`, every mutator
+  that can fail returns `Result` - argument guards included (`Errors/DomainErrors.cs`: `Domain.NameRequired`,
+  `Domain.IdRequired`, `Domain.NumberRequired`, five range codes, the attachment / event / priority field codes); the five
+  state checks reuse the existing codes (`NotActiveForWaiting`, `HeadMustBeReplaced`, `NewHeadInvalid`, `CategoryTooDeep`,
+  `SameFamily`). A caller checks the result and returns its `Error`; `DomainResults.AddTo` stages an accepted row. The
+  validators still run first, so the API's answers are unchanged. **`scripts/check-domain-throws.sh Beneficiaries`** (run
+  by `format-check.sh`, so CI) fails on a `throw` or a `Throw*(` guard in the domain; `DOMAIN_THROWS_BREAK=1` is its positive
+  control. ~~The other modules keep H1 until a session converts them and adds them to the script's list.~~ **DR converted
+  all five others; the gate now covers all six domains (see `## DR`).**
+- **Performance rules (FC-FIX-2d):** the families list reads the active head with ONE left join and the stored
+  `Families.MembersCount` (kept equal to the live count by `FamilyTotalsService`); the waiting list searches, orders and
+  pages in SQL; case lookups filter by parent in SQL; `RecomputeAsync` is one aggregate query (an empty SUM is normalised to
+  `0`, so the totals JSON keeps its shape). `scripts/kproof/fc2-capture.mjs --compare` is the byte-for-byte check of the
+  families reads between two builds (its output holds real data - write it outside the repo). `pg_trgm` and a new audit
+  index were measured and not added (RUN-STATE D-22, D-23).
+- **Quality rules (FC-FIX-2e):** the open test is `NeedStatuses.Open` / `IsOpen`; the health test is `currentUser.HasHealth()`;
+  the seeded roots are `NeedRoots`; numbers come from `Family.Number*` / `Beneficiary.NumberSequence`; a reason minimum is
+  `ReasonRules.TooShort`; a blocker code another module sets is a `FamilyRestructureBlockerCodes` constant. The error codes
+  keep their pre-rename strings (`Beneficiary.*` = family, `FamilyMember.*` = person) - never rename a code.
+
+## DR (every domain returns Result)
+
+Run on `claude/domain-result` (stacked on `claude/zen-tesla-fhzde4`), one commit per module: DR-1 Suppliers (+ the shared
+helper), DR-2 Hr, DR-3 Inventory, DR-4 Kitchen, DR-5 Finance. Full proofs in PROGRESS `## DR`. Overrides H1 everywhere.
+
+- **No `*.Domain` throws.** Every factory returns `Result<T>`, every mutator that can fail returns `Result`, argument guards
+  and state invariants included; unreachable enum arms return a domain error. **`scripts/check-domain-throws.sh`** (no
+  argument = all six domains; run by `format-check.sh`, so CI) fails on a `throw` or a `Throw*(` guard; `DOMAIN_THROWS_BREAK=1`
+  is its positive control.
+- **Codes:** each module's `Errors/DomainErrors.cs` shares the code strings `Domain.NameRequired`, `Domain.IdRequired`,
+  `Domain.NumberRequired`, `Domain.ValueRequired`, `Domain.ValueOutOfRange`, `Domain.ValueInvalid` (one resx entry each);
+  a state check reuses the module's existing code (`*.InvalidTransition`, `*.NotDraft`, `Role.SystemRoleCannot*`, ...).
+  `DomainErrors.Blank` is `[NotNullWhen(false)]`.
+- **Callers:** a CQRS handler checks the result and returns its `Error`. A caller with no request to answer - seeders, inbox
+  handlers, jobs, auth infrastructure, and Infrastructure/Application helpers whose signature has no `Result` (the ledger
+  engines, `LoanLedger`, `SponsorshipLedger`, `StockTransactionWriter`, ...) - uses `ValueOrThrow()` / `ThrowIfFailed()`
+  (`BuildingBlocks.Persistence.DomainResults`), which keeps the old behaviour exactly: an exception, an outbox retry or a
+  failed boot. `AddTo(DbSet<T>)` stages an accepted row; `Collect()` turns many results into the first failure or every value.
+- **Never pass a factory result to the untyped `DbContext.Add` / `AddRange` / `Attach`** - they are generic, so
+  `db.Add(X.Create(...))` compiles with `T = Result<X>` and fails only at run time (found in DR-5). Use the typed
+  `DbSet<T>.Add` / `AddTo`, or unwrap first.
+- **A discarded `Result` compiles silently.** After changing a domain method to `Result`, find its statement-level callers
+  (and `=>` bodies of `void` methods) - nothing else will.
+- The answers did not change: families reads (95), error payloads (8) and 29 other module reads were byte-identical against
+  the pre-DR build (`e1dba56`); every module's proof runners pass (see PROGRESS).

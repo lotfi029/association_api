@@ -100,7 +100,7 @@ export default async function rv2(f) {
   });
 
   await s.proof(4, 'X-L1 a proof whose bytes don\'t match its extension gets 400; a real PNG uploads', async () => {
-    const draft = (await api('POST', '/api/inventory/distributions', admin, { beneficiaryId: f.ids.beneficiary, warehouseId: f.ids.main, distributionDate: dayOffset(0), notes: 'KPROOF RV2', source: 'Any', supplierId: null })).id;
+    const draft = (await api('POST', '/api/inventory/distributions', admin, { familyId: f.ids.beneficiary, warehouseId: f.ids.main, distributionDate: dayOffset(0), notes: 'KPROOF RV2', source: 'Any', supplierId: null })).id;
     const fake = await uploadProof(admin, draft, 'invoice.pdf', new TextEncoder().encode('MZ this is not a pdf'));
     eq(fake.status, 400, 'fake pdf status');
     eq(fake.data?.title, 'Distribution.ProofContentMismatch', 'fake pdf code');

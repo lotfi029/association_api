@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.KitchenIssues;
@@ -88,9 +89,14 @@ internal sealed class CreateKitchenIssueHandler(
         string number = await DocumentNumbering.NextAsync(db, "kis_number_seq", "KIS", 6, ct);
         var issuedByEmployeeId = Guid.Parse(currentUser.UserId!);
 
-        var issue = Domain.KitchenIssues.KitchenIssue.Create(number, command.WarehouseId, command.KitchenId, command.RequestId, issuedByEmployeeId);
+        Result<Domain.KitchenIssues.KitchenIssue> issueResult = Domain.KitchenIssues.KitchenIssue.Create(number, command.WarehouseId, command.KitchenId, command.RequestId, issuedByEmployeeId).AddTo(db.KitchenIssues);
+        if (issueResult.IsFailure)
+        {
+            return issueResult.Error;
+        }
 
-        db.KitchenIssues.Add(issue);
+        Domain.KitchenIssues.KitchenIssue issue = issueResult.Value!;
+
         await db.SaveChangesAsync(ct);
         return Result.Success(issue.Id);
     }

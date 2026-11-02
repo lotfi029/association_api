@@ -1,4 +1,5 @@
 using Kitchen.Domain.Enums;
+using Kitchen.Domain.Errors;
 using SharedKernel;
 
 namespace Kitchen.Domain.Seasons;
@@ -30,11 +31,11 @@ internal sealed class SeasonSponsor : Entity, IAuditable
     public decimal? PledgedAmount { get; private set; }
     public string? Notes { get; private set; }
 
-    public static SeasonSponsor Create(Guid seasonId, Guid supplierId, SeasonSponsorRole role, string? contributionAr, decimal? pledgedAmount, string? notes)
+    public static Result<SeasonSponsor> Create(Guid seasonId, Guid supplierId, SeasonSponsorRole role, string? contributionAr, decimal? pledgedAmount, string? notes)
     {
         if (seasonId == Guid.Empty || supplierId == Guid.Empty)
         {
-            throw new ArgumentException("Season and supplier are required.");
+            return DomainErrors.IdRequired;
         }
 
         return new SeasonSponsor(seasonId, supplierId, role, contributionAr, pledgedAmount, notes);

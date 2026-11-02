@@ -32,7 +32,13 @@ internal sealed class CreateMealHandler(KitchenDbContext db, ISupplierDirectory 
         }
 
         string code = await DocumentNumbering.NextAsync(db, "meal_code_seq", "MEAL", 4, ct);
-        var meal = Meal.Create(code, command.NameAr, command.YieldServings, command.ShelfLifeHours);
+        Result<Meal> mealResult = Meal.Create(code, command.NameAr, command.YieldServings, command.ShelfLifeHours);
+        if (mealResult.IsFailure)
+        {
+            return mealResult.Error;
+        }
+
+        Meal meal = mealResult.Value!;
         meal.SetSponsor(command.SponsorSupplierId);
 
         db.Meals.Add(meal);

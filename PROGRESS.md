@@ -16559,3 +16559,1069 @@ must come before this PR's merge**, or its deploy fails the same way.
 **Still open (not changed here):** production runs the FAM API (`cf5c1fc`) with the old web (`df3793e`). FAM moved the
 beneficiary national id and date of birth to the head member, and the plan was a coupled release with web #21 /
 FAM-W4.
+
+## A0 — families run: reconnaissance (cloud, claude/zen-tesla-fhzde4)
+
+The one-session families run (`docs/FAMILY-MODULE-ONE-SESSION-PLAN.md`, `docs/FAMILY-RUN-CLOUD-PLAN.md`, the owner's
+review F1–F12). Its state is in `docs/RUN-STATE.md`. A0 is reconnaissance only: docs, scripts and SQL, no product code
+and no migration.
+
+**Environment (this container).**
+- `scripts/cloud-setup.sh` installed .NET SDK 10.0.403 and dotnet-ef 10.0.11.
+- Postgres 16.15 runs as the apt fallback on :5544: Docker Hub answered `429 Too Many Requests` for `postgres:17`.
+- The first run stopped at `Run "dotnet tool restore"`: the repo's tool manifest needs it on a fresh container. After the
+  restore, all 7 migration sets applied and the API was healthy on :5280.
+- `cloud-seed-users.sh` refused the environment's `AMS_TEST_PASSWORD` (`400 Auth.PasswordRequiresDigit`: the value has no
+  digit). The run derives a compliant value in memory (the env value plus one digit) in `/home/user/runenv.sh`, outside
+  both repos. No value is written anywhere.
+- `cloud-kproof-data.sh` then passed (`scope ok` for the storekeeper, the kitchen manager and the cook).
+
+**Baseline suites on master `964f60a`** (`run.mjs fam bs fin5`): **93/94 PASS**.
+- The one failure is `bs A6.1`: `/api/kitchen/reports/production//csv?section=timeline` returned 404 because this fresh
+  database has no production order to name (`production//`).
+- This is data-dependent and **pre-existing**, not caused by this run. It is recorded under RUN-STATE "pre-existing".
+
+**R1 (P1) — FAM IS in production.**
+- PR #34 (`cf5c1fc`) was merged and deployed. The PROGRESS DEPLOY-FIX-1 section says the deploy applied migrations
+  "60 -> 63" and that "production runs the FAM API (`cf5c1fc`) with the old web (`df3793e`)".
+- `release.yml` deploys on every push to master; the repo has no tags.
+- Decision P1: the runbook splits the release. RELEASE 1 is the rename (A1 + W1); RELEASE 2 is everything else.
+
+**Rename impact:** `docs/RENAME-IMPACT.md`.
+- The Beneficiaries module has 70 files (5,585 lines). Cross-module, 68 files: Finance 34, Inventory 21, Kitchen 12, Hr 1
+  (a doc comment). Each file is listed with its tokens.
+- Deliberately NOT renamed:
+  - the integration events `FamilyMembersMoved` / `FamilyMerged` (`Finance.Contracts/Events/FamilyEvents.cs`) and
+    `StockAlertEvents.BeneficiaryId`;
+  - the lock tags: 0x424C stays the family key, 0x464D the person key;
+  - `ben."FamilyEvents"` (named in `99-grants.sql:40`);
+  - the permission codes, the sequence names, the stored `StoragePath` values and the error codes.
+
+**Conventions (file:line).**
+- **Enums:** stored as `byte` via `HasConversion<byte>()` (`FamilyMemberConfiguration.cs:40-49`), smallint in Postgres.
+- **Numbers:** read by raw ADO.NET `nextval('ben.{name}')` (`DocumentNumbering.cs:26`):
+  - `ben_number_seq` is `BEN_` and 4 digits (`CreateBeneficiary.cs:94`);
+  - `ben_fam_number_seq` is `BEN_FAM_` and 6 digits (`FamilyMember.cs:23-24`).
+- **Audit:** `AuditSaveChangesInterceptor` records `EntityName = ClrType.Name`, never a literal (`AuditLog.cs:38`). A
+  module reads its own trail with `db.Set<AuditLog>()` (the precedent is `GetTransactions.cs:159`).
+- **Current user:** `ICurrentUser` has `UserId`, `IsAuthenticated` and `HasPermission` (`BuildingBlocks/ICurrentUser.cs:7`).
+  Names come from `IEmployeeDirectory`.
+- **Attachments:** `POST /api/beneficiaries/{id}/attachments` (`BeneficiaryAttachmentEndpoints.cs:42-100`).
+  - Limits: 10 MB, 50 per family under `AttachmentLock` 0x4241, 9 extensions.
+  - `FileSignatures.Matches` checks the content (`Attachments.cs:123,144`).
+  - The file goes to a temporary path first, and the endpoint moves it into place after commit (`AttachmentUploadState`).
+    The path is `Beneficiaries/Beneficiary/<familyId>/<guid><ext>`.
+- **Rate limiter:** named policies in `BuildingBlocks.Web/RateLimitPolicies.cs`, registered at `Api/DI.cs:172`.
+- **Dockerfile:** `sdk:10.0` builds and `aspnet:10.0` runs (Debian, glibc) (`src/Api/Dockerfile:7,28`).
+- **Web e2e:** starts the API on :5280 (`cloud-setup.sh`) and `ng serve` on :4200. The test users are
+  `kproof.<role>@local`.
+
+**Dev data** (counts only; tagged KPROOF fixtures from the fam/bs suites plus `scripts/fc/seed-edge-pre-a1.mjs`).
+- **Lookups:** `SocialStatuses` and `CaseTypes` hold no real values, only `KPROOF-*` rows. So A1 seeds all 5 marital
+  values and all 7 case types (P3: insert the missing ones only). The education lookup holds FAM's 11 seeded values.
+- **National id quality:** of 91 persons, 82 have no national id; 2 are not 14 digits; 2 are 14 digits that fail the
+  century or date rule; 1 has a typed date of birth that differs from the one derived from the id.
+- **Families:** 14 have IsActive=false and 3 have no active head.
+- **Addresses:** the only free-text address is `KPROOF` (no place). So `docs/ADDRESS-SEED-PROPOSAL.csv` holds one
+  placeless row, and the real proposal comes from running `tools/proofs/address-seed-proposal.sql` on production (owner
+  question).
+
+**Edge seed (F5a)** (`scripts/fc/seed-edge-pre-a1.mjs`): a count of at least 1 for every case.
+
+| Case | Count |
+|---|---|
+| family without an active head | 3 |
+| family with IsActive=false | 14 |
+| no national id | 82 |
+| national id not 14 digits | 2 |
+| 14 digits, bad century or date | 2 |
+| typed date of birth ≠ derived | 1 |
+| case-type links | 67 |
+| attachments | 60 |
+| fin.Sponsorships | 51 |
+| fin.Sponsorships with MemberId | 9 |
+| fin.SponsorshipEvents | 6 |
+| fin.Borrowers with a beneficiary | 2 |
+| fin.FinancialTransactions payee | 2 |
+| inv.Distributions | 6 |
+| inv.StockReturns with a beneficiary | 2 |
+| kit.MealDistributionLines with a beneficiary | 2 |
+
+Two active heads in one family is **impossible by constraint** (`UX_FamilyMembers_ActiveHead`,
+`CK_FamilyMembers_HeadActive`).
+
+**Snapshot (F5b)** (`tools/proofs/A1-snapshot.sql`): read-only, no hard-coded numbers. It detects which names exist with
+psql `\if`. The pre-A1 output:
+
+```
+family|66|1c2c8f12860684258b0f0cb49394597b
+person|91|8c445e489ebe5055e90753ba6365f0c7
+casetype|67|1cd0fb6c5ebf93ce44f5294a39c7ee28
+attachment|60|dfc592bd8f1801aa7a6b647e44a06aa1
+fin.Sponsorships family/person|51|9dab6dd0f655fab8116510a1441e352e
+fin.SponsorshipEvents|6|e049691b209e508f769254d0ee1a9563
+fin.Borrowers|3|9ccac0227e8870a4a108515b4e7761a2
+fin.FinancialTransactions payee|29|6e2303eb19a5bda05122363f028e969d
+inv.Distributions|6|d9e0d7f5e29253ccbef6243212bf8bd1
+inv.StockReturns|2|8e45ecc14faacc392c72b6f905d2493e
+kit.MealDistributionLines|2|c10aad163258125e8b8e74a79e57e3f1
+```
+
+**Pre-release-1 checks (F5c)** (`tools/proofs/pre-release-1-checks.sql`, to run on production before release 1). On dev:
+
+| Check | Result |
+|---|---|
+| families by number of active heads | 1 head: 63; 0 heads: 3 |
+| no IsHead but an active «رب الأسرة» | 0 |
+| duplicate (IdType 1, NationalId) groups | 0 |
+| IsActive | true 52, false 14 |
+| persons already holding a SocialStatusId | 0 |
+
+**Packages and tools.**
+- QuestPDF and DocumentFormat.OpenXml are not referenced (P5: added in A4/A5 through central package management,
+  `Directory.Packages.props`).
+- Present: docker (the daemon runs, but Hub pulls are rate-limited), LibreOffice 24.2.7.2, pdftotext 24.02.0 (poppler
+  pdfimages and pdftoppm), psql and pg_dump 16.15, node 22, Python 3.
+
+**Permissions.**
+- The catalog has 203 entries (`lib.mjs:314`, `cloud-verify.sh`, `deploy/migrate/expect.env`).
+- `Inventory.Beneficiaries.Update` and `.Members.Health` are held by Admin and InventoryManager (role claims, dev).
+- `BeneficiariesPermissionSource.ExpectedCount` is 9 (`Access/BeneficiariesPermissionSource.cs:16`).
+
+**Risks and the decision taken for each.**
+
+| Risk | Decision |
+|---|---|
+| The audit name becomes ambiguous (`Beneficiary` meant the family before the release and the person after it) | F2: `AuditEntityNames` resolves names on read by entity id; stored rows are never rewritten |
+| The old web keeps calling `/api/beneficiaries/*` | F3: family-only aliases for one release |
+| The family `IsActive` is the base `Entity` convention, so many readers filter on it | `Status` becomes the stored state, and `IsActive` becomes a STORED GENERATED column (`"Status" <> 4`), read-only. This is the smallest change (P8), and it is recorded in RUN-STATE DEVIATIONS. |
+| The `CaseTypes` / `SocialStatuses` seeds are empty | P3: insert the missing values only |
+| Docker Hub rate-limited | P7 / F12: the runtime proof uses `dotnet publish linux-x64`; `docker build` becomes a runbook check if the pull stays blocked |
+
+**Dump:** `/home/user/backups/A0-20261101-1603.dump`, 619,348 bytes (outside both repos).
+
+## A1 — families run: rename, registration, identity, statuses (cloud, claude/zen-tesla-fhzde4)
+
+`FamilyRenameV1` turns FAM's "the family is called Beneficiary" into the ERD v4 names, everywhere:
+- `ben."Beneficiaries"` (the family) → `ben."Families"`;
+- `ben."FamilyMembers"` (the person) → `ben."Beneficiaries"`;
+- C# `Beneficiary` (the family) → `Family`, and `FamilyMember` (the person) → `Beneficiary`.
+
+On top of the rename, A1 adds: registration of a family and its head in one request, the identity rules, the family
+status, and the person's waiting flag.
+
+**The rename, mechanically.**
+- A C#-aware token script (strings and char literals are never touched) swapped the names in 115 files across 4 modules.
+  The person went through a placeholder (`FamilyMember` → ⓟ → `Beneficiary`) so the family could take `Family` first.
+- Files were renamed to match their classes.
+- String literals were fixed by hand: `ToTable` names, check-constraint SQL (`"BeneficiaryId"` → `"FamilyId"` in
+  `CK_Returns_DirectionParty` and `CK_MealDistributionLines_BeneficiaryId`), and the raw SQL `FROM ben."Families"`
+  (`Restructure.cs:59`).
+- The lowercase query-string names in the endpoint lambdas were renamed too (`beneficiaryId` → `familyId`,
+  `memberId` → `beneficiaryId`): Finance sponsorships list and reports, Inventory distributions and assistance report, the
+  Kitchen meal report.
+- **Not renamed** (`docs/RENAME-IMPACT.md`):
+  - `FamilyMembersMoved` / `FamilyMerged` and their JSON (`memberIds`) - K0: the outbox stores the type and the payload;
+  - `StockAlertEvents.BeneficiaryId`;
+  - the lock tags: 0x424C = `FamilyLinkLock`, 0x464D = `BeneficiaryLinkLock`;
+  - `ben."FamilyEvents"`, the permission codes, the sequence names, the stored `StoragePath` values and the error codes.
+
+**Migrations: one `FamilyRenameV1` per DbContext, all HAND-WRITTEN** (the scaffolder dropped and re-created the swapped
+tables and columns).
+- **Beneficiaries:**
+  - renames: tables, columns (`FamilyNumber`, `NameAr`, `DeclaredHouseholdSize`, `BeneficiaryNumber`), and every PK, FK,
+    check and index name;
+  - new person columns: `IdType` (=1 for every existing row), `Nickname`, `SocialStatusId`, `IsWaiting` / `WaitingSince` /
+    `WaitingReason`, with `CK_Beneficiaries_IdType`, `CK_Beneficiaries_Waiting` and `IX_Beneficiaries_Waiting`;
+  - **F7:** a `DO` block aborts on duplicate national ids, then `UX_Beneficiaries_IdNumber` (IdType, NationalId) WHERE
+    `NationalId IS NOT NULL` replaces the FAM index;
+  - **F6:** every family's social status goes to `ben."FamilySocialStatusBackup"` first, then to the active `IsHead`
+    person, else to the earliest active «رب الأسرة» (a non-null person value is never overwritten); then the family
+    column is dropped;
+  - `IsActive` false → `Status` 4 (Inactive), true → 1; `IsActive` is then re-added as a STORED GENERATED column
+    (`"Status" <> 4`, RUN-STATE D-3);
+  - `Status` / `StatusSince` / `StatusReason`, with `CK_Families_Status` and `IX_Families_Status`;
+  - `FamilyCaseTypes`, and `Attachments` with a nullable `BeneficiaryId` FK;
+  - **P3 / F9:** the 5 marital social statuses and 7 case types are inserted by name with fixed GUIDs
+    (`0f1c0001-…`, `0f1c0002-…`), and only where missing.
+- **Finance, Inventory, Kitchen:** `RenameColumn` + `RENAME INDEX` only. Order matters: `BeneficiaryId` → `FamilyId`
+  first, then `MemberId` → `BeneficiaryId`.
+- **`Down`** reverses only its own changes:
+  - the family social status comes back exactly from the backup;
+  - `IsActive` comes back from `Status`;
+  - the seeded lookups stay (BR-007).
+
+**Data protection (procedure a-d).**
+- a) Dump `/home/user/backups/A1-20261101-1622.dump`, 619,348 bytes.
+- b) `tools/proofs/A1-snapshot.sql` (read-only; detects the names with psql `\if`) before the migration was identical to
+  A0's. `tools/proofs/A1-capture.sql` copied the kept columns to `fc_snap` (dev only, the `bs_snap` precedent). The family
+  social status was exported to `/home/user/backups/A1-family-social-status.csv` (66 rows).
+- c) Applied on dev. The post snapshot is **byte-identical to the pre snapshot (all 11 count|md5 lines)**.
+  `A1-compare.sql` gave:
+
+| Check | Result |
+|---|---|
+| EXCEPT both ways (family, person, casetype, attachment, the 7 cross-module tables) | 0 on each |
+| attachments that name a person | 0 |
+| `IsActive`=false ≠ `Status`=4 | 0 |
+| generated `IsActive` ≠ the old `IsActive` | 0 |
+| backup ≠ the old family column (EXCEPT both ways) | 0 |
+| social status copied | **63** |
+| social status, no head | **3** (A0's deliberate no-head edge families; the value stays in the backup) |
+| social status, conflict | 0 |
+| copied value ≠ the head's | 0 |
+| persons holding a non-copied status | 0 |
+| `IdType` ≠ 1 | 0 |
+
+- d) `ams_scratch` was restored from the dump, then the capture ran.
+  - Up: compare all 0 (63 / 3 as on dev).
+  - Down (Finance → Kitchen → Beneficiaries → Inventory): snapshot = pre; the restored family `SocialStatusId` and
+    `IsActive` have **0 mismatches** against the pre values; no new-name table left.
+  - Up again: snapshot = pre, compare all 0.
+  - `ams_scratch` was dropped.
+- Model vs database: `has-pending-model-changes` reports "No changes" for all 4 contexts. Every constraint and index name
+  in `dotnet ef dbcontext script` equals the database's; the only extra is `FamilySocialStatusBackup_pkey` (the
+  intentional unmapped backup table).
+
+**Behaviour.**
+- **Registration:** `POST /api/families {family, head, beneficiaries?}` is one transaction. Every person's identity is
+  resolved before anything is written, so a head error leaves no family behind (fc1 1.2).
+- **Identity (ERD rule 3, `IdentityRules`):**
+  - IdType 1 (national id): normalised; 14 digits, century 2 or 3, a real date that isn't in the future, a known
+    governorate. Otherwise 400 `Beneficiary.NationalIdInvalid`, naming the part («يجب أن يتكون من 14 رقمًا» / «الرقم
+    الأول (القرن)…» / «تاريخ الميلاد داخل الرقم غير صحيح» / «…في المستقبل» / «كود المحافظة…»).
+  - The date of birth and gender are DERIVED (sent values are ignored); `ageYears` is computed on read.
+  - IdType 2/3 (passport, refugee card): the number, the date of birth and the gender are typed, else 400
+    `Beneficiary.IdentityFieldsRequired`.
+  - The uniqueness key is (IdType, number), and a clash returns the FAM 409 text.
+  - An old incomplete row stays readable (`identityComplete:false`). Any edit that doesn't complete it gets 400
+    `Beneficiary.IdentityIncomplete`.
+  - **Behaviour change:** FAM's "a malformed id is a warning" is now a refusal (ERD rule 3: "invalid = error").
+- **Status (rule 12):**
+  - `POST /api/families/{id}/status {status, reason}` sets Active, Waiting, Suspended or Inactive. A reason is required
+    except for Active. Going back to anything but Inactive keeps FAM's rules (no merged family, an active head needed).
+  - `POST /api/families/{f}/beneficiaries/{id}/waiting {isWaiting, reason}` sets the person's flag (Active persons only).
+    Deceased or Left clears it.
+  - The pickers in other modules (`FinanceFamilyLookupItem`, the Kitchen `BeneficiaryLookupItem`) gained `isSuspended`.
+    Inactive is refused through the generated `IsActive`, exactly as before.
+- **History (F2):** `GET /api/families/{id}/history` and `GET /api/families/{f}/beneficiaries/{id}/history` read
+  `shared.audit_logs` through `AuditEntityNames`.
+  - A stored "Beneficiary" row is the FAMILY when its entity id is a family id (pre-release), and the person otherwise.
+    `FamilyMember`, `BeneficiaryCaseType` and `BeneficiaryAttachment` map to their new names. Rows are never rewritten.
+  - The health fields are removed without `Members.Health`.
+- **Aliases (F3):**
+  - `/api/beneficiaries/*` is family-only for one release. Its family GET/PUT/POST keep the FAM JSON: `fullNameAr`,
+    `beneficiaryNumber`, `socialStatusId` (= the head's; a PUT applies it to the head), and `head.memberId`.
+  - `/members`, the restructure routes, attachments, events and the lookup pickers are served under both prefixes.
+  - `/api/finance/beneficiaries/{id}/sponsorships` and `/api/inventory/distributions/by-beneficiary/{id}` stay beside
+    `…/families/{id}/…` and `…/by-family/{id}`.
+- **Labels:** permission labels «عرض الأسر والمستفيدين», «تعديل بيانات الأسرة والمستفيدين», «…للمستفيدين» (Health); codes
+  unchanged. The Finance CSV headers that meant the family say «الأسرة» (paid-out, overdue aging); column order is
+  unchanged.
+- **resx:** 8 new codes, in both files. `check-resx`: Beneficiaries 58, Finance 162, Inventory 148, Kitchen 111, Hr 90,
+  Suppliers 5 — **0 missing**.
+
+**Proofs.**
+- **`fc1` (new): 9/9 PASS:**
+
+| Proof | What |
+|---|---|
+| 1.1 | renamed tables, histories, the backup's shape, generated `IsActive`, the cross-module columns |
+| 1.2 | registration and rollback |
+| 1.3 | the 4 national-id failures, naming each part; duplicate 409; date of birth and gender derived |
+| 1.4 | passport |
+| 1.5 | an old incomplete row: read, then 400, then completed |
+| 1.6 | waiting, cleared by Deceased |
+| 1.7 | Suspended flags both pickers, Inactive gives `IsActive` false |
+| 1.8 | the alias GET/PUT in the FAM shape; `/members` = `/beneficiaries` |
+| 1.9 | pre-migration audit rows show as Family / Beneficiary; no health field leaks |
+
+- **Re-runs against A1**, with the suites updated to the new names (`scripts/kproof/proofs/*.mjs`): SQL table and column
+  names; JSON `beneficiaryId` → `familyId`, `memberId` → `beneficiaryId`; `familyHead()` now sends a fresh valid national
+  id (the id is required); the event injection keeps `memberIds`; label expectations; the malformed-id case is now a 400.
+  - **bs 45/46.** The one failure is A6.1, pre-existing (no production order on this database).
+  - **fin5 12/12.**
+  - **fam 36/36** (final run, together with rv3).
+  - **Wider set (`run.mjs rv3 ds csv1 fin3 fin6 fin8 fin9 fin10 fin12 fin14 ks1 ks2 rv2`): 128/130.**
+    - rv3 11 needed the new rule: two blank ids are now 400 `Beneficiary.IdNumberRequired`. After that fix, **rv3 9/9**.
+    - ds C1 counts the vendor's stock in the run's shared main warehouse, which rv3 had received into first. It is
+      ordering data, not A1: **`ds` alone 11/11**.
+    - Every other runner was all green: csv1 8, fin3 12, fin6 9, fin8 9, fin9 9, fin10 16, fin12 14, fin14 13, ks1 8,
+      ks2 6, rv2 6.
+- **Gates:**
+  - `dotnet build -warnaserror` green;
+  - `scripts/format-check.sh` exit 0;
+  - `check-ledgers` OK (7 insert-only + 1 UPDATE-only);
+  - `has-pending-model-changes` clean (4 contexts).
+- **Pins (F10, release 1):** catalog 203 / fin tables 31 / fin sequences 12 are UNCHANGED by A1. `expect.env` and
+  `cloud-verify.sh` carry a note.
+- **Sample family (F11):** `scripts/fc/seed-sample-family.mjs` (people part) created «KPROOF-FC أسرة العينة» BEN_0213 with
+  5 people through `POST /api/families`; a rerun is a no-op.
+
+### Web hand-off (A1 → W1): every changed route and shape
+
+**Canonical routes (use these).**
+
+| Route | Shape |
+|---|---|
+| `GET /api/families?…&status=&missingIdentity=` (`X-Total-Count`) | `FamilySummary` |
+| `GET /api/families/{id}` | `FamilySummary` |
+| `POST /api/families` | `{family: FamilyInput, head: BeneficiaryInput, beneficiaries?: BeneficiaryInput[]}` → `{id}` |
+| `PUT /api/families/{id}` | `FamilyInput` |
+| `POST /api/families/{id}/status` | `{status, reason}` |
+| `PUT /api/families/{id}/active` | kept; maps to Active / Inactive |
+| `DELETE /api/families/{id}` | — |
+| `GET` / `POST /api/families/{id}/beneficiaries` | `BeneficiaryDto` list / `BeneficiaryInput` |
+| `GET` / `PUT /api/families/{f}/beneficiaries/{id}` | `BeneficiaryDto` / `BeneficiaryInput` |
+| `POST …/{id}/status` | `{status, date, reason, reasonKind}` |
+| `POST …/{id}/waiting` | `{isWaiting, reason}` |
+| `DELETE …/{id}` | — |
+| `GET /api/families/{id}/history` | `FamilyHistoryItem[]` |
+| `GET …/beneficiaries/{id}/history` | `FamilyHistoryItem[]` |
+| `/api/families/{id}/head` (POST), `/members/move` (POST), `/merge` (POST), `/restructure-blockers` (GET), `/events` (GET) | the restructure routes |
+| `/api/families/{id}/attachments…` | attachments |
+| `/api/families/lookups/{social-statuses,case-types,priorities,education-statuses,work-statuses,health-statuses,income-statuses}` | pickers |
+
+**DTO shapes.**
+- **`FamilySummary`:**
+  - `id, familyNumber, nameAr, phone, declaredHouseholdSize, address, notes, isActive, status, statusAr, statusSince,
+    statusReason, registeredOn, caseTypes[], priority, head {beneficiaryId, beneficiaryNumber, fullNameAr, nationalId,
+    socialStatusId, socialStatusAr}, membersCount, incomeStatus, monthlyIncome, incomeSources, mergedInto, hasOrphans,
+    waitingBeneficiariesCount, incompleteIdentityCount, hasDisabledMember?, matchedBeneficiary?`;
+  - ✗ `fullNameAr`, `beneficiaryNumber`, `socialStatusId`, `matchedMember`.
+- **`FamilyInput`:** `nameAr, phone, declaredHouseholdSize, address, notes, caseTypeIds, priorityId, incomeStatusId,
+  monthlyIncome, incomeSources`. There is no social status: it is personal.
+- **`BeneficiaryInput`:** FAM's fields + `idType` ("NationalId" | "Passport" | "RefugeeCard", default NationalId),
+  `nickname`, `socialStatusId`. For a national id, `dateOfBirth` and `gender` are ignored (derived).
+- **`BeneficiaryDto`:**
+  - `id, familyId, beneficiaryNumber, fullNameAr, nickname, relation, relationAr, relationOther, isHead, idType, idTypeAr,
+    nationalId, identityComplete, gender, dateOfBirth, ageYears, socialStatus{id,nameAr}, phone, isOrphan,
+    educationStatus, educationDetail, workStatus, occupation, healthStatus?, hasDisability?, healthNotes?, status,
+    statusAr, statusDate, statusReason, isWaiting, waitingSince, waitingReason, notes`;
+  - ✗ `memberNumber`, `nationalIdValid`, `age`.
+- **Restructure bodies:**
+  - `relations[].beneficiaryId` (was `memberId`);
+  - move: `beneficiaryIds` (was `memberIds`);
+  - split: `newFamily {nameAr, …, headMemberId}` — ✗ `fullNameAr`, `socialStatusId`;
+  - `newHeadMemberId`, `headMemberId`, `sourceNewHeadId` are unchanged.
+- **Global search:** a hit's kind is `family` (was `beneficiary`).
+
+**Other modules (JSON keys and query parameters).**
+- **Finance sponsorships:**
+  - body and DTO: `familyId` (was `beneficiaryId`), `beneficiaryId` (was `memberId`), `familyNameAr`, `familyNumber`;
+  - `member {id, number, fullNameAr, relationAr, isOrphan}` is unchanged;
+  - list `?familyId=&beneficiaryId=`;
+  - `GET /api/finance/families/{id}/sponsorships` (+ the old `/beneficiaries/{id}/…`);
+  - history items: `fromFamilyId`, `toFamilyId`, `beneficiaryId`.
+- **Finance elsewhere:**
+  - transactions: `payeeFamilyId` (was `payeeBeneficiaryId`) and `payeeFamilyNameAr` (renamed with the token);
+  - borrowers: `familyId`;
+  - reports `?familyId=` (sponsorships, paid-out);
+  - `/api/finance/lookups/beneficiaries` items + `isSuspended`.
+- **Inventory:**
+  - distributions and returns: `familyId` in bodies and DTOs; list `?familyId=`;
+  - `GET /api/inventory/distributions/by-family/{id}` (+ `/by-beneficiary/{id}`);
+  - `beneficiary-assistance?familyId=`.
+- **Kitchen:**
+  - meal lines `familyId`;
+  - `/api/kitchen/reports/meal-distributions?familyId=`;
+  - `/api/kitchen/lookups/beneficiaries` items + `isSuspended`.
+
+## A2 — FamilyCaseDataV1: lookups, address, money, housing, research, stored totals (cloud, claude/zen-tesla-fhzde4)
+
+Families run, phase A2 (schema v5 §1-§5; review F8, F9, F11). Additive only: every existing column is kept.
+
+### Migration `FamilyCaseDataV1` (Beneficiaries)
+- **14 new tables:** `Governorates` (with the 2-digit national-id `Code`), `Centers`, `Villages`, `IncomeTypes`,
+  `ExpenseTypes`, `DocumentTypes`, `FamilyIncomes`, `FamilyExpenses`, `FamilyHousing`, `FamilyResearch` (PK = the family
+  id, column `FamilyId`), and the needs tables `NeedCategories`, `Needs`, `NeedLines`, `NeedDocuments` (their logic is A3),
+  plus `ben.need_number_seq`.
+- **15 family columns:** `GovernorateId`/`CenterId`/`VillageId` (`CK_Families_AddressChain`), `BenefitsFromFoodBank`,
+  `HasRationCard`, and the stored totals (`MembersCount`, `TotalIncome`, `TotalExpenses`, `NetIncome`, `IncomePerCapita`,
+  `TotalNeedsCount`, `OpenNeedsCount`, `WaitingLinesCount`, `OpenNeedsOneTimeCost`, `OpenNeedsMonthlyCost`).
+- **Constraints:** every CHECK from schema v5 (enum ranges; `CK_NeedLines_Total = round(Quantity × UnitCost, 2)`;
+  `CK_NeedCategories_RootRules`/`_Parent`). Plus:
+  - `UX_Needs_OneOpenPerRoot` (partial, `NULLS NOT DISTINCT`, PG 16);
+  - `UX_FamilyIncomes_Line` / `UX_FamilyExpenses_Line` (`NULLS NOT DISTINCT`).
+- **Seeds (F9):** fixed ids `0f1c02xx-…`, inserted by SQL with `ON CONFLICT DO NOTHING`:
+  - 27 governorates, each with its national-id code (01…35);
+  - 7 income types, 6 expense types and 8 document types (schema §2);
+  - 100 need-category nodes, with 6 roots:
+    - طبي: sensitive, for a beneficiary;
+    - زواج: from age 16, singles only (the social status is looked up by name);
+    - أجهزة / نجارة / أثاث / صيانة: for the family.
+
+    Under them: the 11 medical specialties × 6 items, and the selectable items with placeholder default costs.
+- **Backfill:** `MembersCount` = active people per family; `IncomePerCapita` = 0 where there are people. `MonthlyIncome` is
+  NOT touched: no income lines exist yet, and D4 applies from the first line.
+
+### Data-protection procedure (prompt a–d) — observed
+- **a) Dump:** `pg_dump -Fc` → `/home/user/backups/A2-20261101-180630.dump` (outside both repos).
+- **b) Snapshot:** `tools/proofs/A2-snapshot.sql` (read-only, no hard-coded numbers).
+  - It records the count + md5 of every kept column of `Families`, with `MonthlyIncome` on its own line as well.
+  - Likewise for `Beneficiaries`, `FamilyCaseTypes`, `Attachments`, `FamilyEvents` and `SocialStatuses`, plus the
+    cross-module counts.
+  - Before:
+```
+family|389|21241495b5ae1a0dc9c87054d609b56e
+family.MonthlyIncome|7|5185e8b046748246fb8403297dd2417a
+person|601|d712d27bc25022b18b4f9704653a5ee9
+casetype|399|ee7facd12865db6a67c7a7c569177158
+attachment|240|c7477dac9d31c89a416ee43d17bfc480
+events|142|457f0ec3df105c4d77ba193979fb24d7
+socialstatus|17|5dfb52aa6bcd4169688862291aa478f1
+fin.Sponsorships|248
+inv.Distributions|58
+kit.MealDistributionLines|11
+```
+  - After `dotnet ef database update`: **identical** (`diff` empty).
+- **c) EXCEPT:** `tools/proofs/A2-capture.sql` → `fc_snap_a2`, then `A2-compare.sql`, EXCEPT both ways:
+  - families −0 +0;
+  - people −0 +0;
+  - case types ±0;
+  - attachments ±0.
+- **d) Up/Down/Up on scratch:** `ams_scratch` was restored from the A2 dump; then Up (idempotent script), Down, Up again —
+  the final version, which includes `need_number_seq`.
+  - The snapshot after Up, after Down and after the second Up all equal the pre-Up snapshot.
+  - Down removes the tables, the columns and the sequence.
+  - **The seed md5s are identical after the first and the second Up** (governorates `3eaeb4d8…`, need tree
+    `99288966…`) — F9.
+- `has-pending-model-changes`: none.
+
+### API
+- **Lookups** (Settings.View / Settings.Update — the plan's lookup permission):
+  - routes: `/api/governorates`, `/api/centers?governorateId=`, `/api/villages?centerId=`, `/api/income-types`,
+    `/api/expense-types`, `/api/document-types`;
+  - list, create and update (rename, reorder, deactivate); nothing is ever deleted;
+  - names are unique per list, and per parent for centres and villages → 409 `CaseLookup.NameTaken`;
+  - pickers: `GET /api/families/lookups/case/{kind}?parentId=` (Beneficiaries.View, active rows only).
+- **Address:**
+  - `FamilyInput` and the create command gain `governorateId`, `centerId`, `villageId`, `benefitsFromFoodBank`,
+    `hasRationCard`;
+  - the governorate → centre → village chain is checked → 400 `Family.AddressChainInvalid`;
+  - choosing an inactive place → 409;
+  - **D6:** the governorate is required on the canonical `POST /api/families` → 400 `Family.GovernorateRequired`;
+  - the FAM alias create needs no governorate, and the alias PUT keeps the stored address and flags (RUN-STATE D-8).
+- **Family read:** `standardAddress` (ids, names and the detail line), the two flags, `totals` (the stored totals), and
+  `researcherOpinion` / `researcherOpinionAr`.
+- **Money:** `GET/PUT /api/families/{id}/incomes|expenses`.
+  - PUT replaces the list: the old rows are deleted (a recorded BR-007 exception), and it returns the new totals.
+  - A person must be in the family. A need line must belong to the family, and it sets the person.
+  - The same (person, type, need line) twice → 400. Using an inactive type that the family doesn't already have → 409.
+  - **Health (F4):** a line tied to a sensitive need line is `isRestricted` without `Members.Health` (its note and need
+    line are hidden), and a PUT keeps that line as stored.
+- **Housing / research:** `GET/PUT /api/families/{id}/housing|research` (enum names, with the Arabic label beside each).
+- **Totals (F8):** `FamilyTotalsService.RecomputeAsync` takes the family key `0x424C` exclusively, flushes, then recomputes
+  from the source rows.
+  - It runs after: family create; person add, status change and delete; a money PUT; move / split / merge (both families);
+    and, from A3, every need-line change.
+  - Lock order (no inversion): every writer takes the family key before any person key. Person status and delete, and
+    move and merge, now lock the family keys before the people's.
+- **Lifecycle:** people who move take their own needs and money lines with them; family-level rows stay where they are
+  (RUN-STATE D-9).
+- **Filters:** `governorateId`, `centerId`, `villageId`, `noStandardAddress`, `netIncomeMin/Max`,
+  `incomePerCapitaMin/Max`, `researcherOpinion`. Sorts: `netIncome`, `openNeedsCost`. The A3 needs filters are wired
+  through `NeedFilters`: a sensitive root or category → 403 without Health.
+- **resx:** 36 new codes (A2 + A3) in both files; `check-resx` reports 0 missing in all six modules.
+
+### Proofs
+- **fc2 7/7** (`scripts/kproof/proofs/fc2.mjs`):
+  - **2.1:** the 14 tables and 15 columns; the seeds by fixed id (27 governorates with unique codes, 7/6/8 types, 100
+    nodes, the six roots' target and sensitivity, زواج `16:1`); the MembersCount backfill.
+  - **2.2:** lookups — the chain, duplicate names, deactivation, the picker, 403.
+  - **2.3:** address names; chain 400; D6 400; the alias create and the alias PUT keep the address.
+  - **2.4: the sample family — income 3000, expenses 3500, net −500, per person −100 (5 people).** D4: MonthlyIncome =
+    TotalIncome. The 400 / 400 / 409 refusals.
+  - **2.5:** housing and research labels (شقة, أملاك دولة, جيد, تحتاج استكمال), and the 400s.
+  - **2.6: F8 — 10 parallel income PUTs + 5 parallel person adds → all 200/201, and the stored totals equal a fresh
+    SUM/COUNT.**
+  - **2.7:** filters and sort.
+- `scripts/fc/seed-sample-family.mjs` (F11) now also sets the address, money, housing and research (`money` part,
+  idempotent).
+- **Regression:** fc1 9/9, fam 36/36, bs 45/46 (A6.1 pre-existing), fin5 12/12, rv3 9/9, csv1 8/8 → **119/120**.
+- **Gates:** build `-warnaserror` (0 warnings), format-check, check-resx, check-ledgers.
+
+## A3 — needs: tree, needs, lines, status and waiting, documents, health on every path, lifecycle (cloud, claude/zen-tesla-fhzde4)
+
+Families run, phase A3 (ERD v4 §4 rules 7–16, H1–H6, review F4). No migration: `FamilyCaseDataV1` (A2) already created
+the needs tables and `need_number_seq`.
+
+### API
+- **Tree (rule 7, H1):**
+  - `GET /api/need-categories/tree` (Settings.View, includes inactive nodes); `POST /api/need-categories`, `PUT /{id}`,
+    `POST /{id}/active` (Settings.Update).
+  - Picker: `GET /api/families/lookups/need-tree` (Beneficiaries.View, active nodes only).
+  - Rules: at most 3 levels (400 `NeedCategory.TooDeep`). Target, sensitivity, minimum age and social statuses are set on
+    a root only (400 `RootRulesOnly`); a root needs a target (400). Names are unique among siblings (409). The parent
+    never changes. Nodes are deactivated, never deleted.
+  - A sensitive root and its branch are absent without Members.Health, in Settings too.
+- **Needs (rule 8, H2/H4):** `POST /api/families/{id}/need-lines` → `{needId, needNumber, created, lineId}`.
+  - The root must be level 1 and active; the category a selectable, active node under it (400).
+  - Target: Family → no person (400); Beneficiary → a person (400); Either → optional. The person must be an active member.
+  - The root's minimum age and social statuses are checked (N5: زواج from 16, singles only → 409 `Need.MinAge` /
+    `Need.SocialStatus`).
+  - The line joins the open need of (family, person, root) or opens one (`NED_000001`). This runs under the family key,
+    with `UX_Needs_OneOpenPerRoot` as the backstop.
+  - Unit and unit cost default from the node.
+- **Reads:** `GET /api/families/{id}/needs?rootId&beneficiaryId&status`, `GET /api/needs/{id}`. Needs and their lines come
+  open first and cancelled last (D6), with the category path («أجهزة › ثلاجة») and the documents.
+- **Status (rules 10–12):** `POST /api/need-lines/{id}/status {status, note, markBeneficiaryWaiting, markFamilyWaiting}`.
+  - The need's status is derived: Open/InProgress → Open; otherwise Waiting; all Cancelled → Cancelled; otherwise
+    Fulfilled.
+  - Waiting and Cancelled need a reason (400 `NeedLine.NoteRequired`).
+  - W3: the person and/or the family are marked waiting **only when asked**.
+  - Costs: one-time = open one-time lines; monthly = open monthly lines + yearly ÷ 12.
+  - A Fulfilled or Cancelled line is locked except its notes (409 `NeedLine.Closed`).
+- **Edit / delete (rule 16):**
+  - `PUT /api/need-lines/{id}`, `PUT /api/needs/{id}` (priority, notes).
+  - `DELETE /api/need-lines/{id}` deletes only an OPEN line that nothing links to (409 `NeedLine.InUse` otherwise). The
+    need goes with its last line. This is a recorded BR-007 exception (a data-entry fix).
+- **Documents (rule 14, H5):**
+  - `POST /api/needs/{id}/documents` (multipart: file, documentTypeId, needLineId?, documentDate?, note?, title?) and
+    `DELETE …/documents/{docId}` (Attachments.Manage).
+  - These go through the attachment pipeline: the same type and content check, the same 50-file cap, the file moved into
+    place after commit. The attachment carries the need's person.
+  - Delete removes the link and the attachment row (the BS-A3 exception); the file is deleted after commit.
+- **Waiting list (rule 12):** `GET /api/waiting-list?kind=family|beneficiary|line` (priority, then longest waiting) and
+  `/counts` for the badge.
+- **Family list filters:** `needRootId`, `needCategoryId`, `hasOpenNeeds`, `hasWaitingLines`, `hasOpenMarriageNeed`. A
+  sensitive root or category → 403 without Health.
+- **Lifecycle (rule 15):**
+  - A moved person's OPEN needs (with their lines and documents), their attachments and their money lines follow them;
+    closed needs stay where they were recorded. Both families are recomputed.
+  - Death or leaving (a person status change, or the old head in a head change) cancels the person's open lines («وفاة» /
+    «ترك الأسرة») and clears waiting.
+  - Fixed while proving it: the head change now recomputes the family totals. In A2, an old head who died stayed counted
+    in `MembersCount` — 4 dev families written by the A2 run were stale. That derived column was repaired by one guarded
+    SQL `UPDATE` with the same formula (BEN_0435, 0448, 0508, 0521).
+- **F4 health on every path** (`SensitiveNeeds`, `SensitiveAttachments`). Without Members.Health:
+  - **Lists:** sensitive needs are absent from the list.
+  - **Writes and reads by id:** 404 on GET, PUT, status, delete and the document routes. The route's own Update claim may
+    answer 403 first.
+  - **Filters:** a sensitive one → 403.
+  - **Waiting list:** absent there too, as well as from the tree and the Settings tree.
+  - **Attachments:** a sensitive need's document is absent from the attachments list, and its download and remove give
+    404.
+  - **Money:** a line tied to a sensitive line is `isRestricted` (its note and need line hidden); its amount still counts
+    (rule 13).
+  - **History:** the family history includes the case-study rows (housing, research, money, needs, lines, documents); a
+    sensitive one shows no columns or values, only «بيانات صحية مخفية».
+  - **Search and CSV:** no family search or CSV reads need text, and no notification is sent.
+- **resx:** 3 more codes (`Need.HealthRequired`, `NeedLine.NoteRequired`, `NeedLine.BeneficiaryNotWaitable`); Beneficiaries
+  97 codes, 0 missing.
+- `scripts/fc/seed-sample-family.mjs` gains `needs` (F11): a fridge for the family, a monthly heart follow-up for the
+  mother (طبي), and the daughter's bride's equipment (زواج).
+
+### Proofs
+- **fc3 9/9:**
+  - **3.1** the tree: six roots; طبي is 11 × 6 and sensitive; three levels; root rules; sibling names; deactivate; the
+    picker hides طبي without Health.
+  - **3.2** lines: target rule both ways; N5 on the sample family — the 12-year-old gets 409 MinAge, the married son 409
+    SocialStatus, the daughter is allowed; node outside the root 400; the second line joins the need; node defaults
+    («قطعة», 9000, «أجهزة › ثلاجة»); 2 × 8000 = 16000.
+  - **3.3** status: Open + Waiting → Open; all Waiting → Waiting; the family is marked only when asked; Fulfilled +
+    Cancelled → Fulfilled; a closed line is locked except its notes; delete refused for a non-Open line; the need is
+    removed with its last line.
+  - **3.4** costs: monthly 300 + yearly 1200/12 = 400; the family's stored 4500 / 400 / 2 / 2 equals a fresh SUM.
+  - **3.5** F4: every path listed above, checked as a Storekeeper (with Attachments.View, without Health); admin sees all
+    of it.
+  - **3.6** documents: type, line, the mother on the attachment, unknown type 400, delete removes link and row.
+  - **3.7** lifecycle: the person marked waiting when asked; death → line `5|وفاة`, waiting cleared, need Cancelled; a
+    split moves the son's open need, the closed need stays, the target is recomputed.
+  - **3.8** waiting-list counts = list lengths; the four list filters.
+  - **3.9** 6 parallel first lines for one (family, root) → all 201, exactly one need with 6 lines.
+- **Regression:** fc1 9/9, fc2 7/7 (after the repair), fam 36/36, bs 45/46 (A6.1 pre-existing), fin5 12/12, rv3 9/9,
+  ds 11/11 run alone (its C1 depends on order in combined runs — recorded as pre-existing in RUN-STATE).
+- **Gates:** build `-warnaserror`, format-check, check-resx (Beneficiaries 0 missing), `has-pending-model-changes` none.
+
+## A4 — BuildingBlocks.Documents, the PDF dossier, the export endpoint, `ExportNumberSeqV1` (cloud, claude/zen-tesla-fhzde4)
+
+Families run, phase A4 (plan §6; prompt A4). The only new permission of the whole run is `Inventory.Beneficiaries.Export`.
+
+### `src/BuildingBlocks.Documents` (new project in the solution)
+- **Brand assets** (embedded resources), copied byte-for-byte from `association_web/public/brand`:
+
+  | File | SHA-256 (original = copy) |
+  |---|---|
+  | `rowad-mark.png` | `dd90338ba5de74caa0328849003829d6e6aad650261ee5c70cb8782dde7dc936` |
+  | `rowad-logo.png` | `af400406ad70193aa755eac955420bb9250d0d43821c75ef9b24c715e25a0cc1` |
+
+  QuestPDF re-encodes the image inside the PDF; `pdfimages` lists it as a 204×204 JPEG on every page.
+- **Fonts (P6):** the Google Fonts repository returned 403 from this environment. Instead, `@fontsource/tajawal@5.3.0` and
+  `@fontsource/inter@5.3.0` (npm) woff2 files were converted to TTF with fonttools 4.68.0, and the Arabic + Latin subsets
+  were merged per weight:
+  - Tajawal 400/500/700/800;
+  - Inter 400/600/700;
+  - `OFL-Tajawal.txt` and `OFL-Inter.txt` sit beside them.
+
+  They are registered once (`DocumentFonts.EnsureRegistered`, system fonts off), and `pdffonts` shows Tajawal embedded.
+- **QuestPDF 2026.9.1** (Community licence, D2) and **DocumentFormat.OpenXml 3.5.1** (for A5), both through
+  `Directory.Packages.props` (P5).
+- **`OrganizationBranding`:** `Organization:Name` defaults to «رواد للأعمال الخيرية»; `Address`, `Phone` and
+  `RegistrationNo` are printed only when set.
+- **`ArabicFormat`:**
+  - money «3,000 ج.م» / «-500 ج.م», with left-to-right marks around the signed number. This gives the sample's look
+    («500- ج.م» on paper, the same as the Chromium sample) and extracts as «-500». An LRI isolate was tried first and
+    rejected.
+  - dates dd/MM/yyyy; instants dd/MM/yyyy HH:mm in Cairo time, as an LTR isolate;
+  - age «41 سنة».
+- **`PdfLayout`:** A4; margins 14 / 12 / 18 mm; right to left. The header holds the mark (18 mm), the name in #0B3F52, the
+  contact line, «ملف الأسرة» and the family number in #0E7C86, and a 2 pt navy rule. The footer reads «سري — للاستخدام
+  الداخلي · BEN · EXP · صفحة X من Y».
+- **`PdfBlocks`:** section title (kept with its content: EnsureSpace), key/value grid, data table (the header repeats, a
+  row is never split, an empty table shows «لا توجد بيانات»), stat cards, badge, note.
+
+### The dossier
+- **Reading (`FamilyDossierReader`):** one read per section, through the SAME reads the API screens use: the family
+  read, the people read, `FamilyMoney`, `NeedRead`, housing / research, the `IFamilyUsageProbe`s, the health-filtered
+  attachments, and `FamilyHistory` (newest 50). The file can't disagree with the screens, and health is applied
+  once, by the same rules.
+- **Rendering (`FamilyDossierPdf`)** follows the sample section by section:
+  - the issue line (date, issuer, EXP number), then the title, the status and «يتضمن بيانات صحية» badges, and six stat
+    cards;
+  - sections 1–10 (any subset via `sections=`). Deceased and Left people are marked (D5); cancelled lines come last (D6);
+    section 5 exists only with Health.
+- **Endpoint:** `GET /api/families/{id}/export?format=pdf&template=dossier&sections=` (Inventory.Beneficiaries.Export).
+  - Response: `Content-Disposition` with `filename*=UTF-8''ملف-أسرة-BEN_….pdf` (RFC 5987) plus an ASCII fallback;
+    `Cache-Control: no-store`; `X-Export-Number`. Both headers are added to CORS `ExposedHeaders`.
+  - Rate limit: 20 per minute per IP (`family-export`).
+  - docx and the form → 400 `Export.NotAvailable` until A5. An invalid format → 400 `Export.InvalidFormat`; invalid
+    sections → 400 `Export.InvalidSections`.
+- **Numbering and audit:**
+  - The number is `EXP-YYYY-NNNNNN`, from `ben.export_number_seq` (migration `ExportNumberSeqV1`).
+  - The audit is a `ben.FamilyExports` row (number, family, template, format, sections, includeHealth, by, at). It is
+    `IAuditable`, so its insert writes the `shared.audit_logs` row. Deviation D-10: the audit trail records entity
+    changes only — `AuditLog.Record` is internal by design (B18) — so the same migration adds this table.
+  - Nothing else is stored.
+- **Permission:** catalog **203 → 204** (`Inventory.Beneficiaries.Export`, «تصدير ملف الأسرة», implied by View).
+  - Seeded once by `Seed.FamilyExportV1` to every role holding Beneficiaries.Update (log: «Seed.FamilyExportV1: 1 role
+    grant(s)» → InventoryManager); Admin gets it through the registry.
+  - Role claims are now Admin 204, InventoryManager 77; the others are unchanged.
+  - **F10 pins moved to the final values:** `deploy/migrate/expect.env` (204), `scripts/cloud-verify.sh` (204,
+    Admin 204, InventoryManager 77), `scripts/cloud-fresh-check.sh`, `lib.mjs` (`EXPECTED_CATALOG` / role claims),
+    `BeneficiariesPermissionSource.ExpectedCount` 10. The web's `permissions.ts` follows in W4.
+
+### Migration `ExportNumberSeqV1` — data protection (a–d), observed
+- a) The dump was written to `/home/user/backups/A4-20261101-192115.dump`.
+- b) `A2-snapshot.sql` before and after `database update`: **identical**. Both `ben.export_number_seq` and
+  `ben."FamilyExports"` exist.
+- d) On `ams_scratch` (from the A4 dump): Up, then Down, then Up. Every snapshot equals the pre-Up one, and Down removes
+  both the sequence and the table. `has-pending-model-changes`: none.
+
+### Proofs — `ex1` 7/7 (`scripts/kproof/proofs/ex1.mjs`)
+- **1:** 200; the RFC 5987 name decodes to `ملف-أسرة-BEN_0213.pdf`; `no-store`; `EXP-2026-NNNNNN`. The FamilyExports row
+  reads `…|dossier|pdf|true|1,2,3,4,5,6,7,8,9,10`, and its audit row names the number.
+- **2:** pdftotext contains:
+  - the family, every person, «رواد للأعمال الخيرية», «ملف الأسرة», the number and the researcher;
+  - the head's national id;
+  - 3,000 / 3,500 / -500 / -100;
+  - every `NED_`, and section 5 with «متابعة قلب».
+
+  It also contains the export number. pdftotext reverses the lam-alef ligature (as in the reference sample) and moves
+  whitespace at Latin/Arabic boundaries; the comparison takes both into account.
+- **3:** 4 pages, the logo on pages 1, 2, 3, 4; «صفحة X من Y» and the family number on every page.
+- **4:** a Storekeeper without Export → 403. With an Export grant (still no Health):
+  - no «الاحتياجات الطبية», no «متابعة قلب», no health badge;
+  - the medical `NED_` appears nowhere;
+  - the audit row has `IncludeHealth = f`.
+- **5:** a family with only its head prints «لا توجد بيانات».
+- **6:** 20 people + 50 need lines exported in **149 ms / 217 ms** (two runs; warm; under 2 s).
+- **7:** `sections=4,9` prints only those sections; `sections=0` and `4,11` → `Export.InvalidSections`; `format=xlsx` →
+  `Export.InvalidFormat`.
+- **Page 1 renders:** `docs/proof-shots/A4-dossier-sample-family-1.png`, `A4-dossier-no-health-1.png` and the reference
+  `A4-reference-sample-1.png`. Compared with the reference, the layout, header, cards and tables match.
+  - The family number is `BEN_0213`, because the dev sequence is 4-digit; the sample shows `BEN_000101`.
+  - The issuer has no role suffix (the API has no role on the employee read).
+  - The sample's aid summary uses fixed tiles; ours is the probes' table («الوحدة / النوع / العدد / منها ملغاة»).
+- **Regression:** fc1 9/9, fc2 7/7, fc3 9/9, fam 36/36 (A2.1 reads the pinned role counts now).
+- **Gates:** build `-warnaserror`, format-check, check-resx (Beneficiaries 100 codes, 0 missing).
+
+## A5 — DOCX, the case-study form (filled and blank), sections, the production image (cloud, claude/zen-tesla-fhzde4)
+
+Families run, phase A5 (plan §6; prompt A5; review F12).
+
+### One document model, two renderers
+`BuildingBlocks.Documents` gains a format-neutral `DocumentModel`:
+- sections, title + badges, key/values, tables, cards, text, boxes, side-by-side columns;
+- `PdfDocumentRenderer` (QuestPDF, the A4 blocks) and `DocxDocumentRenderer` (OpenXML).
+
+The dossier (`FamilyDossierModel`, the A4 renderer turned into a model builder) and the case-study form
+(`CaseStudyFormModel`) each build the model ONCE. So the PDF and the DOCX carry the same strings in the same order by
+construction — the prompt's "DOCX has the same strings as the PDF" is a property of the code, and ex2 1 checks it.
+- **DOCX (D3):**
+  - one right-to-left section (`w:bidi`), A4, margins 14 / 12 / 18 mm;
+  - the header: the Rowad mark (an embedded PNG part, 18 mm), the name, the contact line, the title and the reference;
+  - the footer: «سري — … · BEN · EXP · صفحة PAGE من NUMPAGES» (fields);
+  - tables with `w:bidiVisual`, `w:tblHeader` on the header row, `w:cantSplit` on every row, fixed widths;
+  - Arial throughout.
+- **`BidiRuns`:** an Arabic run is `w:rtl`, a Latin/digit run is not; neutral characters join the run before them; line
+  breaks become `w:br`. Every property list is written in the schema's order (tblPr, tblBorders, tblCellMar, pPr, rPr) —
+  the first validator run caught 36 order errors, all fixed at the source.
+- **QuestPDF refuses text with a glyph missing from the embedded fonts** (2026.9 behaviour). The form's «■» and «☑/☐»
+  are not in the OFL subsets, so the form uses «•» and «[×]» / «[  ]» (RUN-STATE D-12).
+
+### The case-study form (`template=form`)
+`case-study-form.docx` was not provided (RUN-STATE D-2), so the form follows the prototype's «طباعة الاستمارة» tab. Its
+7 sections in the paper order and wording, with the logo header:
+1. initial data (case name, nickname, phone, governorate, centre, village / address);
+2. members (active), name / relation / social status / education / occupation / national id;
+3. the income and expense budget by EVERY active type (members summed), the totals, then food bank / ration card / members
+   / net income;
+4. the medical table from the طبي lines (name, disease, since, specialty, «تقرير طبي؟»), only with Health — otherwise
+   «(الجدول الطبي يتطلب صلاحية البيانات الصحية)»; the marriage table from the زواج need (age, social status, date, aid);
+5. housing: every enum as a «[×]/[  ]» row;
+6. needs: a box per item of أجهزة / نجارة / أثاث / صيانة, ticked from the family's OPEN lines; «تصنيف الخدمة» from the case
+   types;
+7. the researcher's opinion and the aid type, both sides' notes, and the signature and date lines.
+
+**Blank mode** (no family): the lists are printed whole with nothing ticked; the member and medical rows are empty; the
+data fields are dotted lines.
+
+### Endpoints (web hand-off)
+| Route | Gate | Answers |
+|---|---|---|
+| `GET /api/families/{id}/export?format=pdf\|docx&template=dossier\|form&sections=1,2,…` | `Inventory.Beneficiaries.Export` | the file; `sections` applies to the dossier (1–10, default all); 400 `Export.InvalidFormat`, `Export.InvalidSections`; 404 family |
+| `GET /api/families/export/blank-form?format=pdf\|docx` | `Inventory.Beneficiaries.View` | the blank form |
+
+- **Headers:** `Content-Disposition: attachment; filename=…; filename*=UTF-8''<Arabic name>`, `Cache-Control: no-store`,
+  `X-Export-Number: EXP-YYYY-NNNNNN`. Content-Disposition and X-Export-Number are exposed through CORS.
+- **File names:** `ملف-أسرة-BEN_….pdf|docx`, `استمارة-بحث-حالة-BEN_….pdf|docx`, `استمارة-بحث-حالة-فارغة.pdf|docx`.
+- **Rate limit:** 20 per minute per IP (429 above it).
+- **Health:** decided server-side from `Members.Health` — the web passes nothing.
+
+### The production image (F12) — observed
+- `docker build -f src/Api/Dockerfile .` → `ams-api:fc-a5` (532 MB, exit 0). The build took the proxy CA as a BuildKit
+  secret, the way CLAUDE.md says.
+- `docker run --network host` against the dev database (`ASPNETCORE_ENVIRONMENT=Production`,
+  `Organization__Address=KPROOF عنوان المؤسسة`) → `/health/ready` 200. All six exports returned 200 FROM THE CONTAINER:
+  dossier PDF / DOCX, form PDF / DOCX, blank PDF / DOCX.
+  - The PDFs embed Tajawal (pdffonts); the DOCX files pass the OpenXML validator with 0 errors each.
+  - The configured address is printed in the header.
+  - No error-level log line.
+  - No native-asset addition was needed for QuestPDF on the Debian `aspnet:10.0` base.
+- `Organization__Name/Address/Phone/RegistrationNo` were added to `deploy/compose.prod.yml` (from optional
+  `ORGANIZATION_*` keys) and to `deploy/.env.example` (empty = not printed; the name has its default).
+
+### Proofs — `ex2` 6/6 (`scripts/kproof/proofs/ex2.mjs`), plus ex1 7/7 re-run
+- **1 — DOCX dossier:**
+  - `tools/DocxValidate` (an OpenXML SDK validator, outside the solution) reports **0 errors**;
+  - the family, every person, every `NED_`, «3,000 ج.م», «-500 ج.م», «الاحتياجات الطبية» and «سجل الأسرة» are in the DOCX
+    AND in the PDF;
+  - the header text (organisation, title, number) is there, and the header rels reference an image (the PNG part);
+  - the XML has `w:bidi` on the section, `w:bidiVisual`, `w:tblHeader` + `w:cantSplit`, Arial, and `w:rtl` runs.
+- **2:** LibreOffice renders the DOCX dossier (5 pages).
+- **3 — the filled form:**
+  - the seven sections are in order (DOCX) and present (PDF), with every active member;
+  - the boxes come from the data: «[×] منزل», «[×] إيجار», «[×] ثلاجة» (open line), «[×] كفالات أسر», «[×] تستحق»;
+  - the budget is by type, with the totals;
+  - the DOCX validates with 0 errors.
+- **4 — the blank form, as a Storekeeper (View only), PDF and DOCX:**
+  - the file name «استمارة-بحث-حالة-فارغة.docx»;
+  - «رقم الأسرة: ............», no family name, nothing ticked;
+  - the DOCX validates with 0 errors;
+  - audited with a null family.
+- **5 — the health matrix:** admin's form has «متابعة قلب» in both formats. The Storekeeper, given Export but no Health,
+  gets only the notice, in both.
+- **6:** `format=docx&sections=2,6` → only those sections; the sections are audited as `2,6`.
+- **Renders** in `docs/proof-shots/`: `A5-dossier-docx-libreoffice-p1/p2`, `A5-form-filled-pdf-p1`,
+  `A5-form-filled-docx-libreoffice-p1`, `A5-form-blank-pdf-p1`. The DOCX render matches the PDF's layout and order: header,
+  cards, key/value grid, people table.
+- **Gates:** build `-warnaserror`, format-check, check-resx (Beneficiaries 99 codes, 0 missing — `Export.NotAvailable`
+  removed now that every format exists), check-ledgers.
+
+## Z — families run: final verification and release pack (cloud, claude/zen-tesla-fhzde4)
+
+API `66d05db` + this commit, web `aab088e` + its Z commit. The API restarted from the latest build before every web e2e.
+
+### 1. Full regression (from a clean build)
+- **API gates:** `dotnet build -warnaserror` pass; `format-check.sh` exit 0; resx 0 missing in all six modules
+  (Beneficiaries 99, Inventory 148, Hr 90, Finance 162, Kitchen 111, Suppliers 5 codes); `check-ledgers.sh` OK (7
+  insert-only + 1 UPDATE-only); `has-pending-model-changes` clean for Hr, Inventory, Suppliers, Beneficiaries, Kitchen,
+  Finance.
+- **API suites, every runner** (`node scripts/kproof/proofs/run.mjs`, 2,344 s): **521 proofs, 519 passed, 2 failed** —
+  - `bs A1.3`: counted the Beneficiaries permissions without A4's `Export` → proof updated in this commit; **bs 46/46** on the
+    re-run;
+  - `fin11 8`: date-dependent, recorded in RUN-STATE PRE-EXISTING (the run crossed midnight Cairo; on the 2nd of a month after
+    a 31-day month its k reaches the grace) — the loans proofs, not touched by this work.
+  So **520/521** with the one date-dependent loans proof; kw, ds, ks1/2, se1–3, fix1–6, fin1–15 (but 11·8), wa, csv1, rv1–6,
+  da1, ld1, kx, kxf6, bs, fam, fc1 9/9, fc2 8/8, fc3 9/9, ex1 7/7, ex2 6/6 all green.
+- **Web:** `ng lint` pass; `ng test` 531/531; production build pass; hex / date / nameen 0; e2e listed in web PROGRESS
+  `## W4` (fcw0–2, exw1, famw1–3, bsw1–5b green; w12 0 × 403 and 0 GUIDs with its 3 pre-existing stored-text failures;
+  bsw0's pre-existing DF-W1 calendar step).
+
+### 2. Acceptance dry run — plan §9 on dev, through the web (`association_web/e2e/cloud/fcz.mjs`, **24 steps, 0 failures**)
+The sample family «KPROOF-FC أسرة العينة» (`BEN_0213`, seeded through the API by `scripts/fc/seed-sample-family.mjs`).
+Screenshots: `docs/proof-shots/Z-*.png` (synthetic KPROOF data only).
+
+| §9 | Result |
+|---|---|
+| 1 | listed with its head; the five people on «أفراد الأسرة»; the kept-data snapshots identical across every migration (§3.2 of the report) |
+| 2 | one-step registration, live identity, an invalid id refused: `fcw0` 40/0 |
+| 3 | address «القاهرة — KPROOF عنوان العينة»; housing «منزل · إيجار …»; research «تستحق»; net **−500.00**, per person **−100.00**, red |
+| 4 | the medical need's second line joins it (`created=false`, NED_000002) + a «تقرير طبي» document (200); «زواج» does not offer the married son or the 12-year-old («مستبعَد 4: … — الحالة الاجتماعية «متزوج/ة» غير مستحقة …»); the fridge line → «انتظار» with «نقل الأسرة» → the family `Waiting` and on «قائمة الانتظار»; a second appliance line joins NED_000001 |
+| 5 | Storekeeper (no Health): no medical card or text, no medical document in «المرفقات», «بيانات صحية مخفية» in the history, no request for the medical need, zero 403; with a temporary Export grant (reset after) the exported PDF has no medical section, line or place — and the control: the InventoryManager's (Health) PDF has both |
+| 6 | `ملف-أسرة-BEN_0213.pdf` 77,814 B, 4 pages, an image (the logo) on 4/4 pages; `ملف-أسرة-BEN_0213.docx` 70,277 B; both export numbers (`EXP-2026-000120`, `-000121`) in `ben."FamilyExports"` with their `shared.audit_logs` Create rows. The A4/A5 visual comparison with `docs/export-samples` stands (PROGRESS `## A4`, `## A5`) |
+| 7 | Accountant and Storekeeper: zero 403 on their family screens; w12 walks every page of every role (0 × 403) |
+
+### 3. Requirements R1–R15
+In `docs/FAMILY-RUN-REPORT.md` §3.4 — every row delivered, with its commit and proof.
+
+### 4. Release pack
+- `docs/FAMILY-RELEASE-RUNBOOK.md` — two releases (RELEASE 1 = the rename, API `809361e` + web `f246246`, through
+  `family-release-1` branches; RELEASE 2 = the PR heads), the read-only pre-checks, the off-server dump, the kept-data
+  snapshots before/after, the social-status outcomes, the `Organization__*` settings, custom-role grants, the export check,
+  the CI image check, rollback.
+- `docs/FAMILY-RUN-REPORT.md` — phases, what was built, verification, decisions, open questions.
+- `CLAUDE.md` `## FC` — the rules a later session must keep (the naming map, aliases, F2/F4/F8, rule 6, lock order,
+  Needs v2, `BuildingBlocks.Documents`, export).
+- Dev cleanup: the proof copies `fc_snap` / `fc_snap_a2` (15 tables, A1/A2 capture schemas) dropped; never on production.
+
+## FC-FIX-1 — the families-run review: H1–H4, M1–M6, lows (cloud, claude/zen-tesla-fhzde4)
+
+A read-only review of the whole run (three review passes plus spot checks; the plan file lists every finding with
+file:line) found two health leaks, a deadlock, an export 500 and a migration that could stop release 2. Owner decisions:
+**M3 keep D-9** (record only), **H2 a fixed reason for sensitive lines only**. Full rules in `CLAUDE.md` `### FC-FIX-1`.
+
+**Method.** `scripts/kproof/proofs/fcfix1.mjs` (8 proofs) was written first and run against the UNFIXED API (`bc9946b`,
+built in a worktree outside the repo, `/home/user/backups/api-before`), then against the fix:
+
+| # | Finding | Unfixed API | Fixed |
+|---|---|---|---|
+| 1 | H1 merge ∥ need-line adds (3 rounds, 30 requests) | **40 × `40P01`** in the API log (clients saw 409) | 0 × `40P01`; no 5xx |
+| 2 | H2 medical note copied to person/family reason | reason = «KPROOF-FCFIX سر غسيل كلوي» on both | «انتظار بند احتياج» on both; the note stays on the line; an ordinary line still copies |
+| 3 | H3 attachment row of a medical document in the history | failed (its setup is in proof 2 — a cascade, not an independent observation) | file name and title absent without Health; admin sees them |
+| 4 | H4 emoji / CJK family export | PDF **500** | PDF dossier, PDF form, DOCX all 200 |
+| 5 | M1 household size 60 | create → **500** (the CHECK with no validator) | 400 on create and edit; the migration pre-check raises «FamilyCaseDataV1: 1 families have a declared household size outside 1..50 …» (rolled-back transaction on dev) |
+| 6 | M2 add a line as Waiting | 201 | 400 `NeedLine.MustStartOpen` (Waiting / Cancelled / Fulfilled) |
+| 7 | M4 move with a money line tied to a closed need | the link kept (pointing into the old family) | link cleared; the target's money saves back |
+| 8 | lows | reopen after death 204 | 409 `NeedLine.BeneficiaryNotActive`; sensitive filter → `200 []`; `Sections` = `1` for `?sections=1,5` without Health; notes 1200 → 400 `Need.NotesTooLong` |
+
+**Regression (fixed API, restarted from the build):** fcfix1 8/8 · fc1 9/9 · fc2 8/8 · fc3 9/9 (3.5 now expects the empty
+list) · ex1 7/7 · ex2 6/6 · fam 36/36 · bs 46/46 (A8.3 first failed only because that run did not load `~/.ams-env`, so
+`FileStorage__RootPath` was unset in the proof process; re-run with it: 46/46). Gates: build `-warnaserror` 0/0, format
+(CRLF copy) 0, resx 0 missing (Beneficiaries 102, Finance 162, Kitchen 111 …), `check-ledgers` 8 insert-only + 1
+UPDATE-only, no pending model changes.
+
+**Existing data (H2).** `tools/proofs/fcfix1-h2-existing.sql` (read-only counts) on dev: persons 1, families 1 — both the
+unfixed run's own KPROOF test family. Production has no release 2 yet, so nothing there.
+
+**Release.** `tools/proofs/pre-release-2-checks.sql` (new) must print 0 before release 2 (runbook §2.2).
+`FamilyCaseDataV1` / `ExportNumberSeqV1` were edited in place (release 2 never deployed — a named exception in CLAUDE.md);
+on dev they had already run, so the REVOKE and the pre-check apply to fresh / production databases only.
+
+**Not fixed, recorded:** need-document metadata visible with View (the existing attachments rule); M3 (owner decision).
+
+## FC-FIX-2a — the final requirements review, API (cloud, claude/zen-tesla-fhzde4)
+
+A last read-only review against the plan, ERD v4, schema v5, the prototype and RUN-STATE (both repos). Owner decisions:
+reopen a closed line and move it into the open need (D-19); add `Beneficiaries.RegisteredOn`; restore the prototype's add
+as «انتظار» (this reverses FC-FIX-1 M2). New runner `fcfix2` (9 proofs) ran FIRST against the previous API (`07d1938`,
+built in a worktree outside the repo): **9/9 failed**; on the fix **9/9 pass**.
+
+| # | Finding | Before | After |
+|---|---|---|---|
+| R-H1 | family delete with case data (rule 16) | 409 (RESTRICT FKs; people deleted before their needs) | 204; needs, lines, documents, money, housing, research removed (tracked, audited); `deleteSnapshot.caseStudy` |
+| R-M4 | person delete with own need / money line | raw 23503 → 409 | 409 `FamilyMember.InUse` «احتياجات: 1، بنود دخل ومصروفات: 1» |
+| R-H2 | reopen a fulfilled line when a newer open need exists | 409 (unique index) | 204; the line moves into the open need; the emptied need goes, its document follows; totals = fresh SUM |
+| R-M1 | add a line as Waiting (prototype, plan §4) | 400 | 201, reason «غير متاح حاليًا», marks applied (shared `NeedWaiting.MarkAsync`, H2 kept) |
+| R-H3 | `MonthlyIncome = TotalIncome` (D4) | a typed 99 stored over 1500 | the recompute wins; removing the last income line → 0 |
+| R-M2 | person `RegisteredOn` (schema v5) | missing | migration `FCFix2PersonRegisteredOn` (backfilled from the family; 1,784 rows, 0 placeholders); in the person read |
+| R-M5 | need with a document, last line deleted | need kept, empty | need, link and attachment row removed (files stay, BR-007) |
+| R-M6 | medical root without Health on add | 403 `Need.HealthRequired` | 400 `Need.RootRequired` (like an unknown root) |
+| lows | notes 1000 (schema), edit keeps omitted values (rule 9), used root's rules locked | 400 / overwritten / changeable | 201 / kept / 409 `NeedCategory.RulesLocked` |
+
+Not changed, analysed: the re-lock in `LoadLineAsync` after a concurrent move takes the new family's key after the old one;
+a restructure takes both families' keys up front (FC-FIX-1 H1), so no cycle exists with it. Recorded D-19 … D-21.
+
+Regression after the change: fc1 9/9, fc2 8/8, fc3 9/9, ex1 7/7, ex2 6/6, fam 36/36, bs 46/46, fcfix1 8/8 (6 amended:
+Waiting allowed), fcfix2 9/9. Build `-warnaserror` 0/0; no pending model changes.
+
+## FC-FIX-2c — Beneficiaries.Domain returns Result, never throws (cloud, claude/zen-tesla-fhzde4)
+
+Owner request: "in the domains don't throw an exceptions just Result object" (scope: Beneficiaries first, every throw incl.
+argument guards). Overrides CLAUDE.md H1 for this module only (CLAUDE.md `### FC-FIX-2 corrections`).
+
+- **46 throws removed from `Beneficiaries.Domain`** (counted at HEAD with the gate's own pattern): 31 argument guards
+  (`ArgumentException.ThrowIfNullOrWhiteSpace`, empty-Guid `ArgumentException`), 5 ranges (`ArgumentOutOfRangeException`),
+  5 state checks (`InvalidOperationException`), and their pass-throughs. Factories return `Result<T>` (`Family`, `Beneficiary`,
+  `FamilyEvent`, `Attachment`, `FamilyCaseType`, `NeedCategory`, the 6 case lookups, the 6 status/type lookups, `BeneficiaryPriority`,
+  `FamilyIncome`/`FamilyExpense`); failing mutators return `Result` (`Family.Update/Rename/MarkMergedInto`, `Beneficiary.UpdateDetails/
+  SetWaiting/ChangeStatus/MakeHead/StepDown/MoveTo`, `NeedCategory.UpdateRoot/UpdateNode`, `NeedLine.Update`, lookup `Update`s).
+- **New codes** (`Errors/DomainErrors.cs`, both resx): `Domain.NameRequired`, `Domain.IdRequired`, `Domain.NumberRequired`,
+  `Family.IncomeNegative`, `FamilyMoney.AmountNegative`, `NeedCategory.UnitCostNegative`, `NeedLine.QuantityInvalid`,
+  `NeedLine.UnitCostNegative`, `Attachment.TitleRequired`, `Attachment.FileRequired`, `FamilyEvent.ReasonRequired`,
+  `FamilyEvent.PayloadRequired`, `Priority.ColorRequired` (13). The state checks reuse `Beneficiary.NotActiveForWaiting`,
+  `FamilyMember.HeadMustBeReplaced`, `Family.NewHeadInvalid`, `NeedCategory.TooDeep`, `Family.SameFamily`.
+  `check-resx Beneficiaries`: 116 codes, 0 missing.
+- **Callers**: 53 failure checks across 15 Application files; `DomainResults.AddTo` stages an accepted row;
+  `BeneficiaryWriter.AddAsync` and `FamilyClassification.SetCaseTypesAsync` now return results; an attachment whose domain
+  create fails deletes its temp file. Validators still run first, so no API answer changes.
+- **Gate**: `scripts/check-domain-throws.sh Beneficiaries` (from `format-check.sh`, so CI). Positive controls:
+  `DOMAIN_THROWS_BREAK=1` → exit 1 naming the planted file; against the HEAD domain → FAIL (it lists the old throws); now → ok.
+- **Gates**: build `-warnaserror` 0 errors; `format-check.sh` exit 0 (nameen + domain-throws ok); `check-resx` 0 missing.
+- **Regression** on the Part A build: fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, fam, bs = **138/138**.
+
+## FC-FIX-2d — performance (cloud, claude/zen-tesla-fhzde4)
+
+Measured on the dev database (1,314 families), API built from `b39f9ea` (before) vs this commit (after), the same read-only
+request script on each (`/home/user/backups/bench/*.mjs`, outside the repo), median of 25 (reads) / 10 (write).
+
+| Read / write | Change | Before | After |
+|---|---|---|---|
+| `GET /api/families` (whole list, 1,314) | the active head is ONE left join (`UX_Beneficiaries_OneHead`), not five correlated subqueries; members count = the stored `Families.MembersCount` (0 of 1,314 differ from a live count); researcher opinion a left join | 171 ms | 47 ms |
+| `GET /api/families?pageSize=200&sort=membersCount` | same; the sort reads the stored count | 35 ms | 30 ms |
+| `GET /api/waiting-list?kind=line` | search, order and page in SQL (count + page query), names joined; was the whole list read and cut in memory | 16 ms | 10 ms |
+| `GET …/lookups/case/villages?parentId=` | parent / active filters in SQL; the create/update name checks read one parent's rows | 7 ms | 6 ms |
+| `PUT /api/families/{id}/incomes` (totals recompute) | `FamilyTotalsService.RecomputeAsync`: every figure in ONE aggregate query (was six) | 18 cmd | 13 cmd |
+| export | every read before the `EXP` number is taken (a failing read never consumes a number) | — | — |
+
+- **Byte-identical reads** (`scripts/kproof/fc2-capture.mjs`, new, read-only; outputs kept in `../backups/`): 95 responses
+  (every list sort and the main filters, 8 richest families' detail / people / history / events / needs / money / housing /
+  research, the waiting lists, the lookups) - 94 identical; the one difference, `waiting-list?kind=line`, is the two new
+  appended keys (`priority`, `linePriority`) plus 7 rows that tie on need, date and priority now ordered by line id (they
+  were in arbitrary order before; the same 38 rows). An empty open-needs sum is normalised to `0` (EF's `COALESCE(SUM, 0.0)`
+  would otherwise have changed `0` to `0.0` in the totals JSON) - checked identical after the fix.
+- **`WaitingItem` gains** `priority` (the family's `PriorityRef`, omitted when none) and `linePriority` (lines only) -
+  appended, `WhenWritingNull`; the web shows a «الأولوية» column.
+- **Checked, not changed** (RUN-STATE D-22, D-23): `pg_trgm` (the planner keeps the 3 ms seq scan), a new audit-log index /
+  UNION ALL history (the existing index already serves every branch, 0.9 ms). `FollowPeopleAsync`'s two recomputes are
+  each one aggregate now; left as two calls.
+- **Gates:** build `-warnaserror` 0; `format-check.sh` exit 0; regression on this build fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2,
+  fam, bs = **138/138**; web fcw2 55/0.
+
+## FC-FIX-2e — code quality (cloud, claude/zen-tesla-fhzde4)
+
+One helper or constant per repeated rule, dead code out, then (its own commit) `Needs.cs` split.
+
+| Was | Now |
+|---|---|
+| the open-need test written out 7 times (`Open or Waiting or InProgress`, plus a private array in `NeedFilters`) | `Domain/Needs/NeedEnums.cs` `NeedStatuses.Open` (EF, `= ANY`) / `NeedStatuses.IsOpen` (memory); `Need.IsOpen` and `NeedLine.IsOpen` use it |
+| `currentUser.HasPermission(BeneficiariesPermissions.Members.Health)` 27 times | `HealthAccess.HasHealth()` |
+| the medical and marriage root ids as literals in two files | `NeedRoots.Medical` / `NeedRoots.Marriage` |
+| the family number `"ben_number_seq", "BEN", 4` in two handlers; the person sequence name as a literal | `Family.NumberSequence/NumberPrefix/NumberWidth`, `Beneficiary.NumberSequence` |
+| `"openLoan"` as a bare string in Finance's probe and in two Beneficiaries checks | `Beneficiaries.Contracts.FamilyRestructureBlockerCodes.OpenLoan` |
+| the 3-character reason minimum as a bare `3` in three handlers | `ReasonRules.TooShort` (= `FamilyEvent.ReasonTextMin`) |
+| `Beneficiary.SocialStatusNotFound` declared twice (`FamilyErrors` and `BeneficiaryErrors`) | `BeneficiaryErrors` reuses the `FamilyErrors` instance (one code, one text) |
+| `FamilyErrors.Inactive` (`Beneficiary.Inactive`) - unused since before the split, said so in its own comment | removed, with its two resx entries |
+
+The pre-rename error-code strings are kept and now say why (`FamilyErrors` = `Beneficiary.*`, `BeneficiaryErrors` =
+`FamilyMember.*`: a code is a resx key and a client contract). Dead-code scan: every method name in the three Beneficiaries
+projects referenced at least twice (only migration `Up`/`Down` are single); every declared error used once `Inactive` went.
+
+- **Byte-identical reads**: `fc2-capture` - 95/95 identical between `2ccb64d` (Part B) and this build, same data.
+- **Gates:** build `-warnaserror` 0; `format-check.sh` exit 0; `check-resx` 0 missing in every module (Beneficiaries 115
+  codes after `Beneficiary.Inactive` went); regression fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, fam, bs = **138/138**.
+- **`Needs.cs` split** (1,197 lines, its own commit, a pure move): `NeedCategories.cs` (tree index, category rules and
+  handlers), `NeedReads.cs` (need reads), `NeedLines.cs` (line writes, waiting marks, need edit, lifecycle),
+  `NeedDocuments.cs` (upload / delete), `WaitingList.cs` (waiting list and counts). Same namespace; checked as a move - the
+  sorted lines of the five files equal the old file's plus only the repeated `using`/`namespace` header; build 0 errors,
+  format exit 0, `fc2-capture` 95/95 identical between `d245c0e` and the split build.
+
+### fin11 8 date fix
+- **fin11 8 no longer depends on the date** (the same change as `d35731a` on PR #37). The proof's dated loan falls due k days
+  back (k = 2..5, chosen so the day is ≤ 28); a loan is late once `due + grace ≤ today`, so the fixed «grace 5 → Regular»
+  failed whenever k reached 5 - the 2nd after every 31-day month (14 days in 2026–2027). The «Regular» check now uses grace
+  `max(5, k + 1)`; the grace-0 «Late» literals and the §3.2 mirror comparison are unchanged. Live on this branch's build on
+  2026-11-02 (k = 5, grace 6): fin11 12/12.
+
+## DR — every module's domain returns Result (branch claude/domain-result, stacked on claude/zen-tesla-fhzde4)
+
+Owner request after FC-FIX-2c: convert the other five domains the same way (every throw, guards and invariants included;
+new branch and draft PR). Counted at `e1dba56`: Finance 133, Kitchen 126, Inventory 123, Hr 39 (one more hit is a doc
+comment), Suppliers 4. One commit per module, smallest first.
+
+### DR-1 — shared helper + Suppliers
+- `DomainResults` moved from `Beneficiaries.Application` to `BuildingBlocks/Persistence/DomainResults.cs` (one copy for every
+  module): `AddTo(DbSet<T>)`, plus `ValueOrThrow()` / `ThrowIfFailed()` for system callers with no request to answer
+  (seeders, inbox handlers, jobs, auth infrastructure) - a domain refusal there stays an exception, exactly as when the
+  domain threw.
+- Every module's `Errors/DomainErrors.cs` uses the same code strings: `Domain.NameRequired`, `Domain.IdRequired`,
+  `Domain.NumberRequired` (resx since FC-FIX-2c) and three new generic codes, both resx: `Domain.ValueRequired`,
+  `Domain.ValueOutOfRange`, `Domain.ValueInvalid`.
+- Suppliers: `Supplier.Create`/`Update` and `SupplierProduct.Create` return `Result` (4 throws). `check-domain-throws.sh`'s
+  default list is now `Beneficiaries Suppliers`, and `format-check.sh` calls it with no argument (the list grows per commit).
+- Control: the gate's pattern finds the 4 throws in `HEAD`'s Suppliers domain; 0 after.
+- Gates: build `-warnaserror` 0, `format-check.sh` exit 0, proofs ds 11/11, fin6 9/9 (the shared fixture creates
+  suppliers through `Supplier.Create`).
+
+### DR-2 — Hr
+- 38 throws (the 39th hit is a doc comment) became `Result`: `Setting.Seed`/`SetValue`, `RefreshToken.Issue`,
+  `PasswordHistoryEntry.Record`, `AppRole.CreateCustom`/`Rename`/`EnsureDeletable`, `Employee.Create`/`Update`/
+  `UpdateIdentity`, `JobTitle`/`ContractType`/`Department` `Create`/`Update`, `EmployeeFile.Create`, and
+  `PermissionSet.Create` (the constructor is private now; `PermissionEvaluator.Evaluate` returns `Result<PermissionSet>`).
+- State checks reuse the existing codes: renaming / deleting a system role → `Role.SystemRoleCannotBeRenamed` /
+  `Role.SystemRoleCannotBeDeleted` (G2). `DeleteRole`/`UpdateRole` lose their `try/catch (InvalidOperationException)` - the
+  same answer now comes from the `Result`. Guards use `Hr.Domain/Errors/DomainErrors.cs` (the shared generic codes).
+- `Employee.Update`/`UpdateIdentity` check every blank before changing anything (the throwing version could fail half-way).
+- System callers keep throwing on a refusal: every seeder, `RefreshTokenIssuer`, `EffectivePermissionService`
+  (`ValueOrThrow`). Handlers return the error.
+- No answer changed: the validators already refuse every blank, and the role state checks were already mapped to 409.
+- Gates: build `-warnaserror` 0, `format-check.sh` exit 0 (Hr added to the throw gate), `check-resx` 0 missing. Proofs rv1,
+  rv6, rv2: 28/28 (7 + 15 + 6).
+
+### DR-3 — Inventory
+- 123 throws became `Result` across 27 files: every `Create`/`Record`/`Seed` factory and the mutators that could fail
+  (`StockAdjustment.CancelDraft`/`Confirm`, `Distribution.UpdateHeader`/`EnsureSourceInvariant`/`Cancel`,
+  `KitchenIssue.Cancel`, `ProductCategory`/`UnitOfMeasure`/`Product`/`Warehouse`/`PurchaseOrder`/`StockReceiptItem` `Update`,
+  `ProductStockLevel.SetMinimumQuantity`, `PurchaseOrder.Cancel`, `StockReceipt.UpdateHeader`/`Confirm`/`Cancel`,
+  `StockReturn.Confirm`/`Cancel`, `StockTransfer.Dispatch`/`Receive`, `StockTransferItem.RecordReceivedQuantity`,
+  `Setting.SetValue`).
+- State checks reuse existing codes (`Adjustment.NotDraft`); guards use `Inventory.Domain/Errors/DomainErrors.cs`.
+- `DomainResults.Collect()` (BuildingBlocks) turns a FEFO allocation's per-line results into one: the first failure or
+  every line - used by add-item and the confirm-time re-allocation of distributions, kitchen issues, returns, transfers.
+- System callers throw through `ValueOrThrow`: `BatchResolver`, `StockTransactionWriter`, the two inbox handlers
+  (`KitchenPurchaseRequested`, `MaterialsReturnedFromKitchen`) and both seeders - their failure path is unchanged
+  (exception → outbox retry / boot failure).
+- No answer changed that the validators did not already refuse.
+- Gates: build `-warnaserror` 0, `format-check.sh` exit 0 (Inventory added to the throw gate), `check-resx` 0 missing.
+  Proofs: rv3, ds, ks1, ks2 in one run 33/34 - ds C1 counted 71.5 available instead of 28: rv3 ran first and left stock on
+  the shared fixture; ds alone right after: 11/11 (order-dependent fixture, not this change).
+
+### DR-4 — Kitchen
+- 126 throws became `Result` across 31 files: every factory (`Create`, `CreateExtra`, `CreateForExtra`, `Record`),
+  `MealBatchAllocator.Allocate`, and the mutators that could fail (stock, delivery, request, write-off, return, production
+  order/line, extra, plan, season, sponsor, meal batch and distribution).
+- The one state throw («Only a Wasted transaction may be system-authored») and the guards use
+  `Kitchen.Domain/Errors/DomainErrors.cs`. `DomainErrors.Blank` carries `[NotNullWhen(false)]`, so a checked note needs no `!`.
+- Handlers return the error; a FEFO allocation's per-line results go through `DomainResults.Collect()`.
+  `ShortageRequestFactory.CreateAsync` and `PlanReleaseService.AddPurchaseSharesAsync` now return `Result` and their callers
+  check it. System callers keep throwing (`ValueOrThrow` / `ThrowIfFailed`): `KitchenLedgerWriter`, `MealLedgerWriter`,
+  `TopUpService`, `ExtraDocuments`, `ExtraPurchaseInbox`, `MaterialsIssuedToKitchenHandler`, `MealExpiryWriteOffJob`.
+- No answer changed that the validators or the handlers' own checks did not already refuse.
+- Gates: build `-warnaserror` 0, `format-check.sh` exit 0 (Kitchen added to the throw gate), `check-resx` 0 missing.
+  Proofs kw, fix1, fix2, fix4, fix5, fix6, se1, se2, se3, kx, kxf6: 118/118.
+
+### DR-5 — Finance
+- 133 throws became `Result` across 20 files, then a fixed-point pass carried `Result` up through every domain method that
+  calls one (`Expect`, `EnsureDraft`, `Move`, `Set`, `Base`, `SetCore`, `Settle`...): every factory (`Create`, `Register*`,
+  `New*`, `Allocate`, `Relay`, `Opening`, `Grant`, `Record`, `Seed*`, `MirrorOf`), every status transition, `LoanMath.Terms`,
+  `SponsorshipScheduleBuilder.StartOf`/`Build`/`BuildRolling` (both builders refuse an undefined interval unit first, so their
+  own `StartOf` calls can't fail) and `LoanRepack.Apply`.
+- State checks reuse existing codes: `Sponsorship.InvalidTransition`, `Reconciliation.InvalidTransition`,
+  `Finance.InvalidTransition`/`NotEditable`/`AlreadyReversed`/`CannotReverseReversal`, `Loan.InvalidTransition`/
+  `ProductLocked`, `Entry.InvalidTransition`/`HasSettlements`/`OverSettled`, `Asset.Disposed`/`NotDisposed`,
+  `Finance.SystemFund`/`SystemCategory`, `Payroll.NotDraft`. `LoanMath.AddMonthsClamped` is `date.AddMonths(months)` - exactly
+  `StartOf`'s month arm (the EDATE clamp), so the loan figures can't change.
+- Handlers return the error. The money helpers that return no `Result` keep throwing (`ThrowIfFailed`/`ValueOrThrow`):
+  `LoanLedger`, `SponsorshipLedger`, `SponsorshipScheduleExtender`, `MoneyLedgerEngine`, the seeders, `LoanRepackSeeder` and
+  the inbox handlers - the same behaviour as before (they run after the handler's own checks, inside its transaction).
+- **A runtime-only trap, found by fin13 and fixed:** `DbContext.Add<T>(entity)` is generic, so `db.Add(AssetDepreciation.Create(...))`
+  compiled with `T = Result<AssetDepreciation>` and failed at run time (500 «entity type 'Result<AssetDepreciation>' was not
+  found»). Every `db.Add`/`AddRange`/`Attach` in all six modules was then checked: that was the only one. A typed
+  `DbSet<T>.Add` can't take a `Result`, so the trap is the untyped `DbContext` overloads only.
+- Gates: build `-warnaserror` 0, `format-check.sh` exit 0 (Finance added - the throw gate now covers all six domains),
+  `check-resx` 0 missing. Proofs fin1-fin15, ld1, rv5, csv1: 198/199 after the fix (fin13 12/12); the one failure is fin11 8,
+  the known date-dependent proof (RUN-STATE).
+
+### DR-6 — docs and the full suite
+- CLAUDE.md `## DR`; H1's "guards stay thrown" and FC-FIX-2's "the other modules keep H1" marked superseded (kept as history).
+- Before/after against the pre-DR build (`e1dba56`, a worktree on :5281) with no write in between: `fc2-capture` 95/95
+  identical, `kxf6-problem-capture` 8/8 byte-identical, and 29 further list/report reads across Finance, Inventory, Kitchen,
+  Hr and Suppliers identical (status, `X-Total-Count`, body).
+- Full `run.mjs` on the final build: **537/538**. The one failure is fin11 8, the known date-dependent proof (RUN-STATE). The
+  API log has no `GlobalExceptionHandler` failure (no 500) for the whole run.
+- **fin11 8 no longer depends on the date.** The proof's dated loan falls due k days back (k = 2..5, chosen so the day is
+  ≤ 28); a loan is late once `due + grace ≤ today`, so the fixed «grace 5 → Regular» failed whenever k reached 5 - the 2nd
+  after every 31-day month (14 days in 2026–2027, today included). The «Regular» check now uses grace `max(5, k + 1)`; the
+  grace-0 «Late» literals and the §3.2 mirror comparison are unchanged. A node check over every date of 2026–2027: k ≤ 5,
+  the new grace always above k. Live on 2026-11-02 (k = 5, grace 6): fin11 12/12. The full suite has no known failure left.

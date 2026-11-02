@@ -1,3 +1,4 @@
+using Beneficiaries.Domain.Errors;
 using SharedKernel;
 
 namespace Beneficiaries.Domain;
@@ -14,16 +15,25 @@ internal sealed class WorkStatus : Entity, IAuditable
 
     public string NameAr { get; private set; } = null!;
 
-    public static WorkStatus Create(string nameAr)
+    public static Result<WorkStatus> Create(string nameAr)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         return new WorkStatus(nameAr);
     }
 
-    public void Update(string nameAr)
+    public Result Update(string nameAr)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         NameAr = nameAr;
+        return Result.Success();
     }
 
     public void Deactivate() => SetActive(false);

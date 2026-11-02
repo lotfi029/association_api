@@ -118,7 +118,7 @@ export default async function fin3(f) {
     await submit(acc, i);
     await approve(fm, i);
     const body = { date: sql1(`select "Date" from fin."FinancialTransactions" where "Id" = '${i}'`), amount: 6, accountId: a, categoryId: categoryId('DONATIONS'),
-      paymentMethod: null, sourceSupplierId: null, sourceText: null, payeeSupplierId: null, payeeBeneficiaryId: null, payeeText: null,
+      paymentMethod: null, sourceSupplierId: null, sourceText: null, payeeSupplierId: null, payeeFamilyId: null, payeeText: null,
       reference: null, notes: null, kitchenId: null, seasonId: null, fromAccountId: null, toAccountId: null };
     await expectError('PUT', `/api/finance/transactions/${i}`, acc, body, 409, 'Finance.NotEditable');
     await expectError('POST', '/api/finance/incomes', acc, incomeBody(a, 'DONATIONS', { date: dayOffset(1) }), 400, 'Finance.FutureDate');
@@ -144,7 +144,7 @@ export default async function fin3(f) {
     const k = await account(0, KIT);
     const mine = await income(kacc, { accountId: k, amount: 7 });
     const edit = { date: sql1(`select "Date" from fin."FinancialTransactions" where "Id" = '${mine}'`), amount: 8, accountId: k, categoryId: categoryId('DONATIONS'),
-      paymentMethod: null, sourceSupplierId: null, sourceText: null, payeeSupplierId: null, payeeBeneficiaryId: null, payeeText: null,
+      paymentMethod: null, sourceSupplierId: null, sourceText: null, payeeSupplierId: null, payeeFamilyId: null, payeeText: null,
       reference: null, notes: null, kitchenId: null, seasonId: null, fromAccountId: null, toAccountId: null };
     await expectError('PUT', `/api/finance/transactions/${mine}`, acc, edit, 403, 'Finance.NotCreator');
     await expectError('POST', `/api/finance/transactions/${mine}/cancel`, acc, { reason: 'x' }, 403, 'Finance.NotCreator');
@@ -246,7 +246,7 @@ export default async function fin3(f) {
 
   function expenseBody(accountId, category, extra = {}) {
     return { date: today(), amount: 1, accountId, categoryId: categoryId(category), paymentMethod: null, payeeSupplierId: null,
-      payeeBeneficiaryId: null, payeeText: null, reference: null, notes: null, kitchenId: null, seasonId: null, productionOrderId: null, ...extra };
+      payeeFamilyId: null, payeeText: null, reference: null, notes: null, kitchenId: null, seasonId: null, productionOrderId: null, ...extra };
   }
 
   async function upload(token, id, bytes, fileName) {

@@ -104,16 +104,33 @@ internal sealed class CreatePayrollHandler(FinanceDbContext db, IFundContext fun
         Guid kitchen = systemFunds.First(f => f.Kind == FundKind.Kitchen).Id;
 
         string number = await DocumentNumbering.NextAsync(db, "prl", "PRL", ct);
-        var posting = PayrollPosting.Create(number, command.Year, command.Month, Guid.Parse(currentUser.UserId!));
+        Result<PayrollPosting> postingResult = PayrollPosting.Create(number, command.Year, command.Month, Guid.Parse(currentUser.UserId!));
+        if (postingResult.IsFailure)
+        {
+            return postingResult.Error;
+        }
+
+        PayrollPosting posting = postingResult.Value!;
         var lines = new List<PayrollPostingLine>();
         foreach (DepartmentHeadcountRef d in departments)
         {
             PayrollPostingLine? last = previous.GetValueOrDefault(d.Id);
             Guid fund = last?.FundId ?? (d.NameAr.Contains("مطبخ", StringComparison.Ordinal) ? kitchen : general);
-            var line = PayrollPostingLine.Create(posting.Id, d.Id, d.NameAr, d.Headcount, fund);
+            Result<PayrollPostingLine> lineResult = PayrollPostingLine.Create(posting.Id, d.Id, d.NameAr, d.Headcount, fund);
+            if (lineResult.IsFailure)
+            {
+                return lineResult.Error;
+            }
+
+            PayrollPostingLine line = lineResult.Value!;
             if (last is not null)
             {
-                line.SetAmounts(last.Gross, last.Insurance, last.Tax, last.Other, last.EmployerShare, fund);
+                Result setAmountsResult2 = line.SetAmounts(last.Gross, last.Insurance, last.Tax, last.Other, last.EmployerShare, fund);
+                if (setAmountsResult2.IsFailure)
+                {
+                    return setAmountsResult2.Error;
+                }
+
             }
 
             lines.Add(line);
@@ -125,7 +142,12 @@ internal sealed class CreatePayrollHandler(FinanceDbContext db, IFundContext fun
             return Result.Failure<Guid>(scope.Error);
         }
 
-        posting.SetTotals(lines);
+        Result setTotalsResult2 = posting.SetTotals(lines);
+        if (setTotalsResult2.IsFailure)
+        {
+            return setTotalsResult2.Error;
+        }
+
         db.PayrollPostings.Add(posting);
         db.AddRange(lines);
         await db.SaveChangesAsync(ct);
@@ -192,10 +214,20 @@ internal sealed class UpdatePayrollLinesHandler(FinanceDbContext db, IFundContex
                 return Result.Failure(PayrollErrors.LineNotFound);
             }
 
-            line.SetAmounts(input.Gross, input.Insurance, input.Tax, input.Other, input.EmployerShare, input.FundId);
+            Result setAmountsResult = line.SetAmounts(input.Gross, input.Insurance, input.Tax, input.Other, input.EmployerShare, input.FundId);
+            if (setAmountsResult.IsFailure)
+            {
+                return setAmountsResult.Error;
+            }
+
         }
 
-        posting.SetTotals(lines);
+        Result setTotalsResult = posting.SetTotals(lines);
+        if (setTotalsResult.IsFailure)
+        {
+            return setTotalsResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -230,7 +262,12 @@ internal sealed class MarkNoPayrollHandler(FinanceDbContext db, IFundContext fun
         }
 
         db.RemoveRange(lines);
-        posting.MarkNoPayroll(Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime);
+        Result markNoPayrollResult = posting.MarkNoPayroll(Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime);
+        if (markNoPayrollResult.IsFailure)
+        {
+            return markNoPayrollResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -263,7 +300,7 @@ internal sealed class PostPayrollValidator : AbstractValidator<PostPayrollComman
 /// </summary>
 internal sealed class PostPayrollHandler(
     FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider,
-    ISupplierDirectory suppliers, IBeneficiaryDirectory beneficiaries, IKitchenDirectory kitchens, IKitchenSeasonReader seasons)
+    ISupplierDirectory suppliers, IFamilyDirectory beneficiaries, IKitchenDirectory kitchens, IKitchenSeasonReader seasons)
     : ICommandHandler<PostPayrollCommand, PayrollPostResult>
 {
     public const string SocialInsurance = "التأمينات الاجتماعية";
@@ -360,10 +397,21 @@ internal sealed class PostPayrollHandler(
             }
 
             string number = await DocumentNumbering.NextAsync(db, "exp", "EXP", ct);
-            var expense = FinancialTransaction.NewExpense(
+            Result<FinancialTransaction> expenseResult = FinancialTransaction.NewExpense(
                 number, today, fund.Net, accountId, fund.FundId, checkd.Value!.FundKind, payrollCategory, null, null, null, $"رواتب {label}",
                 posting.Number, $"صافي رواتب {label}", null, null, null, null, poster, payrollPostingId: posting.Id);
-            expense.Submit(poster, now);
+            if (expenseResult.IsFailure)
+            {
+                return expenseResult.Error;
+            }
+
+            FinancialTransaction expense = expenseResult.Value!;
+            Result submitResult2 = expense.Submit(poster, now);
+            if (submitResult2.IsFailure)
+            {
+                return submitResult2.Error;
+            }
+
             db.FinancialTransactions.Add(expense);
             foreach (PayrollPostingLine line in lines.Where(l => l.FundId == fund.FundId))
             {
@@ -386,17 +434,38 @@ internal sealed class PostPayrollHandler(
             foreach ((decimal amount, string party, Guid category, string what) in kinds.Where(k => k.Amount > 0))
             {
                 string number = await DocumentNumbering.NextAsync(db, "stl", "STL", ct);
-                var entry = SimpleEntry.Create(
+                Result<SimpleEntry> entryResult = SimpleEntry.Create(
                     number, EntryTemplate.Payroll, today, amount, EntryPlace.WeOwe, EntryPlace.ExpenseType, null, category, null, party, fund.FundId,
                     null, null, null, what, null, posting.Number, poster, isSystemGenerated: true, payrollPostingId: posting.Id);
-                entry.Submit(poster, now);
-                entry.Approve(poster, now);
+                if (entryResult.IsFailure)
+                {
+                    return entryResult.Error;
+                }
+
+                SimpleEntry entry = entryResult.Value!;
+                Result submitResult = entry.Submit(poster, now);
+                if (submitResult.IsFailure)
+                {
+                    return submitResult.Error;
+                }
+
+                Result approveResult = entry.Approve(poster, now);
+                if (approveResult.IsFailure)
+                {
+                    return approveResult.Error;
+                }
+
                 db.SimpleEntries.Add(entry);
                 owed.Add(new PayrollPostEntry(entry.Id, number, fund.FundId, fundName, party, amount));
             }
         }
 
-        posting.Post(poster, now);
+        Result postResult = posting.Post(poster, now);
+        if (postResult.IsFailure)
+        {
+            return postResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success(new PayrollPostResult(payments, owed));
     }
@@ -464,15 +533,30 @@ internal sealed class ReversePayrollHandler(FinanceDbContext db, IFundContext fu
         string reason = command.Reason.Trim();
         foreach (FinancialTransaction doc in docs.Where(d => d.Status is TransactionStatus.Draft or TransactionStatus.PendingApproval))
         {
-            doc.Cancel(who, now, $"عكس ترحيل الرواتب: {reason}");
+            Result cancelResult = doc.Cancel(who, now, $"عكس ترحيل الرواتب: {reason}");
+            if (cancelResult.IsFailure)
+            {
+                return cancelResult.Error;
+            }
+
         }
 
         foreach (SimpleEntry entry in entries.Where(e => e.Status == EntryStatus.Approved))
         {
-            entry.MarkReversed(null);
+            Result markReversedResult = entry.MarkReversed(null);
+            if (markReversedResult.IsFailure)
+            {
+                return markReversedResult.Error;
+            }
+
         }
 
-        posting.Reverse(who, now, reason);
+        Result reverseResult = posting.Reverse(who, now, reason);
+        if (reverseResult.IsFailure)
+        {
+            return reverseResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

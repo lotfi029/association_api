@@ -20,7 +20,13 @@ internal sealed class CreateIncomeStatusHandler(BeneficiariesDbContext db) : ICo
 {
     public async Task<Result<Guid>> HandleAsync(CreateIncomeStatusCommand command, CancellationToken ct = default)
     {
-        var status = IncomeStatus.Create(command.NameAr);
+        Result<IncomeStatus> statusResult = IncomeStatus.Create(command.NameAr);
+        if (statusResult.IsFailure)
+        {
+            return statusResult.Error;
+        }
+
+        IncomeStatus status = statusResult.Value!;
         db.IncomeStatuses.Add(status);
         await db.SaveChangesAsync(ct);
         return Result.Success(status.Id);
@@ -46,7 +52,12 @@ internal sealed class UpdateIncomeStatusHandler(BeneficiariesDbContext db) : ICo
             return Result.Failure(LookupErrors.IncomeStatusNotFound);
         }
 
-        status.Update(command.NameAr);
+        Result updated = status.Update(command.NameAr);
+        if (updated.IsFailure)
+        {
+            return updated.Error;
+        }
+
 
         if (command.IsActive)
         {

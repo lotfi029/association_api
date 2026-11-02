@@ -1,9 +1,10 @@
+using Beneficiaries.Domain.Errors;
 using SharedKernel;
 
 namespace Beneficiaries.Domain;
 
 /// <summary>FAM-A1 (plan §2.3): a family member's health status («سليم», «مرض مزمن», «إعاقة», …). Health data is sensitive:
-/// a member's value is read and written only with <c>Inventory.Beneficiaries.Members.Health</c>. The lookup itself is
+/// a member's value is read and written only with <c>Inventory.Families.Members.Health</c>. The lookup itself is
 /// managed like <see cref="SocialStatus"/>; deactivated, never deleted.</summary>
 internal sealed class HealthStatus : Entity, IAuditable
 {
@@ -15,16 +16,25 @@ internal sealed class HealthStatus : Entity, IAuditable
 
     public string NameAr { get; private set; } = null!;
 
-    public static HealthStatus Create(string nameAr)
+    public static Result<HealthStatus> Create(string nameAr)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         return new HealthStatus(nameAr);
     }
 
-    public void Update(string nameAr)
+    public Result Update(string nameAr)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         NameAr = nameAr;
+        return Result.Success();
     }
 
     public void Deactivate() => SetActive(false);

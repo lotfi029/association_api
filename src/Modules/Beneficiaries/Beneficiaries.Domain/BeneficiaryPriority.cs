@@ -1,3 +1,4 @@
+using Beneficiaries.Domain.Errors;
 using SharedKernel;
 
 namespace Beneficiaries.Domain;
@@ -26,21 +27,30 @@ internal sealed class BeneficiaryPriority : Entity, IAuditable
     public int Rank { get; private set; }
     public string ColorToken { get; private set; } = null!;
 
-    public static BeneficiaryPriority Create(string nameAr, int rank, string colorToken)
+    public static Result<BeneficiaryPriority> Create(string nameAr, int rank, string colorToken)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
-        ArgumentException.ThrowIfNullOrWhiteSpace(colorToken);
-        return new BeneficiaryPriority(nameAr, rank, colorToken);
+        Result check = Check(nameAr, colorToken);
+        return check.IsFailure ? check.Error : new BeneficiaryPriority(nameAr, rank, colorToken);
     }
 
-    public void Update(string nameAr, int rank, string colorToken)
+    public Result Update(string nameAr, int rank, string colorToken)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
-        ArgumentException.ThrowIfNullOrWhiteSpace(colorToken);
+        Result check = Check(nameAr, colorToken);
+        if (check.IsFailure)
+        {
+            return check;
+        }
+
         NameAr = nameAr;
         Rank = rank;
         ColorToken = colorToken;
+        return Result.Success();
     }
+
+    private static Result Check(string nameAr, string colorToken) =>
+        DomainErrors.Blank(nameAr) ? DomainErrors.NameRequired
+        : DomainErrors.Blank(colorToken) ? DomainErrors.PriorityColorRequired
+        : Result.Success();
 
     public void Deactivate() => SetActive(false);
 

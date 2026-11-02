@@ -1,4 +1,5 @@
 using Finance.Domain.Enums;
+using Finance.Domain.Errors;
 using SharedKernel;
 
 namespace Finance.Domain.Transactions;
@@ -57,7 +58,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     public Guid? SourceSupplierId { get; private set; }
     public string? SourceText { get; private set; }
     public Guid? PayeeSupplierId { get; private set; }
-    public Guid? PayeeBeneficiaryId { get; private set; }
+    public Guid? PayeeFamilyId { get; private set; }
     public string? PayeeText { get; private set; }
     public string? Reference { get; private set; }
     public string? Notes { get; private set; }
@@ -111,12 +112,18 @@ internal sealed class FinancialTransaction : Entity, IAuditable
 
     // ---------------- factories ----------------
 
-    public static FinancialTransaction NewIncome(
+    public static Result<FinancialTransaction> NewIncome(
         string number, DateOnly date, decimal amount, Guid accountId, Guid fundId, FundKind fundKind, Guid categoryId,
         PaymentMethod? paymentMethod, Guid? sourceSupplierId, string? sourceText, string? reference, string? notes,
         Guid? kitchenId, Guid? seasonId, Guid? sponsorshipId, Guid createdBy, Guid? loanId = null, Guid? settlesEntryId = null)
     {
-        FinancialTransaction t = Base(number, TransactionType.Income, date, amount, fundId, fundKind, createdBy);
+        Result<FinancialTransaction> created = Base(number, TransactionType.Income, date, amount, fundId, fundKind, createdBy);
+        if (created.IsFailure)
+        {
+            return created;
+        }
+
+        FinancialTransaction t = created.Value!;
         t.AccountId = accountId;
         t.CategoryId = categoryId;
         t.PaymentMethod = paymentMethod;
@@ -132,18 +139,24 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         return t.Created(TransactionStatus.Draft, createdBy);
     }
 
-    public static FinancialTransaction NewExpense(
+    public static Result<FinancialTransaction> NewExpense(
         string number, DateOnly date, decimal amount, Guid accountId, Guid fundId, FundKind fundKind, Guid categoryId,
-        PaymentMethod? paymentMethod, Guid? payeeSupplierId, Guid? payeeBeneficiaryId, string? payeeText, string? reference,
+        PaymentMethod? paymentMethod, Guid? payeeSupplierId, Guid? payeeFamilyId, string? payeeText, string? reference,
         string? notes, Guid? kitchenId, Guid? seasonId, Guid? sponsorshipId, Guid? productionOrderId, Guid createdBy,
         Guid? loanId = null, Guid? settlesEntryId = null, Guid? payrollPostingId = null)
     {
-        FinancialTransaction t = Base(number, TransactionType.Expense, date, amount, fundId, fundKind, createdBy);
+        Result<FinancialTransaction> created = Base(number, TransactionType.Expense, date, amount, fundId, fundKind, createdBy);
+        if (created.IsFailure)
+        {
+            return created;
+        }
+
+        FinancialTransaction t = created.Value!;
         t.AccountId = accountId;
         t.CategoryId = categoryId;
         t.PaymentMethod = paymentMethod;
         t.PayeeSupplierId = payeeSupplierId;
-        t.PayeeBeneficiaryId = payeeBeneficiaryId;
+        t.PayeeFamilyId = payeeFamilyId;
         t.PayeeText = payeeText;
         t.Reference = reference;
         t.Notes = notes;
@@ -160,12 +173,18 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     /// <summary>D-FIN-20 / O5: the Draft expense the vendor-receipt event creates. No account yet (the accountant picks
     /// it before submitting); the category may be missing, in which case <see cref="NeedsReview"/> says why (R9).
     /// <paramref name="amount"/> may be 0 («بلا سعر») - submit refuses it until an amount is set.</summary>
-    public static FinancialTransaction NewSystemExpenseDraft(
+    public static Result<FinancialTransaction> NewSystemExpenseDraft(
         string number, DateOnly date, decimal amount, Guid fundId, FundKind fundKind, Guid? categoryId, Guid payeeSupplierId,
         Guid? kitchenId, Guid? seasonId, Guid sourceReceiptId, Guid? sourcePurchaseOrderId, string reference, string? notes,
         string? needsReviewReason)
     {
-        FinancialTransaction t = Base(number, TransactionType.Expense, date, amount, fundId, fundKind, createdBy: null);
+        Result<FinancialTransaction> created = Base(number, TransactionType.Expense, date, amount, fundId, fundKind, createdBy: null);
+        if (created.IsFailure)
+        {
+            return created;
+        }
+
+        FinancialTransaction t = created.Value!;
         t.IsSystemGenerated = true;
         t.CategoryId = categoryId;
         t.PayeeSupplierId = payeeSupplierId;
@@ -184,16 +203,22 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         return t.Created(TransactionStatus.Draft, employeeId: null);
     }
 
-    public static FinancialTransaction NewTransfer(
+    public static Result<FinancialTransaction> NewTransfer(
         string number, DateOnly date, decimal amount, Guid fromAccountId, Guid fundId, FundKind fundKind, Guid toAccountId,
         Guid toFundId, PaymentMethod? paymentMethod, string? reference, string? notes, Guid createdBy)
     {
         if (fromAccountId == toAccountId)
         {
-            throw new ArgumentException("A transfer needs two different accounts.", nameof(toAccountId));
+            return DomainErrors.ValueInvalid;
         }
 
-        FinancialTransaction t = Base(number, TransactionType.Transfer, date, amount, fundId, fundKind, createdBy);
+        Result<FinancialTransaction> created = Base(number, TransactionType.Transfer, date, amount, fundId, fundKind, createdBy);
+        if (created.IsFailure)
+        {
+            return created;
+        }
+
+        FinancialTransaction t = created.Value!;
         t.FromAccountId = fromAccountId;
         t.ToAccountId = toAccountId;
         t.ToFundId = toFundId;
@@ -206,16 +231,22 @@ internal sealed class FinancialTransaction : Entity, IAuditable
 
     /// <summary>F7: the reconciliation adjustment - system-generated, created PendingApproval and approved through
     /// <c>TransactionApproval</c> in the same database transaction as the reconciliation approval (N3).</summary>
-    public static FinancialTransaction NewAdjustment(
+    public static Result<FinancialTransaction> NewAdjustment(
         string number, DateOnly date, decimal amount, short sign, Guid accountId, Guid fundId, FundKind fundKind, Guid categoryId,
         Guid reconciliationId, string? notes, Guid createdBy, DateTime nowUtc)
     {
         if (sign is not (1 or -1))
         {
-            throw new ArgumentOutOfRangeException(nameof(sign), "An adjustment sign is +1 or -1.");
+            return DomainErrors.ValueOutOfRange;
         }
 
-        FinancialTransaction t = Base(number, TransactionType.Adjustment, date, amount, fundId, fundKind, createdBy);
+        Result<FinancialTransaction> created = Base(number, TransactionType.Adjustment, date, amount, fundId, fundKind, createdBy);
+        if (created.IsFailure)
+        {
+            return created;
+        }
+
+        FinancialTransaction t = created.Value!;
         t.IsSystemGenerated = true;
         t.AdjustmentSign = sign;
         t.AccountId = accountId;
@@ -230,16 +261,26 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     /// <summary>D-FIN-13: the reversal of an Approved document - created PendingApproval, dated
     /// <paramref name="date"/> (today, R11), mirroring the original's accounts, amount, category and dimensions. Its
     /// approval posts the exact opposite ledger rows.</summary>
-    public static FinancialTransaction NewReversal(
+    public static Result<FinancialTransaction> NewReversal(
         string number, FinancialTransaction original, DateOnly date, string reason, Guid createdBy, DateTime nowUtc)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
-        if (original.Type == TransactionType.Reversal)
+        if (DomainErrors.Blank(reason))
         {
-            throw new InvalidOperationException("A reversal cannot be reversed.");
+            return DomainErrors.ValueRequired;
         }
 
-        FinancialTransaction t = Base(number, TransactionType.Reversal, date, original.Amount, original.FundId, original.FundKind, createdBy);
+        if (original.Type == TransactionType.Reversal)
+        {
+            return TransactionErrors.CannotReverseReversal;
+        }
+
+        Result<FinancialTransaction> created = Base(number, TransactionType.Reversal, date, original.Amount, original.FundId, original.FundKind, createdBy);
+        if (created.IsFailure)
+        {
+            return created;
+        }
+
+        FinancialTransaction t = created.Value!;
         t.AccountId = original.AccountId;
         t.FromAccountId = original.FromAccountId;
         t.ToAccountId = original.ToAccountId;
@@ -261,18 +302,22 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         return t.Created(TransactionStatus.PendingApproval, createdBy);
     }
 
-    private static FinancialTransaction Base(
+    private static Result<FinancialTransaction> Base(
         string number, TransactionType type, DateOnly date, decimal amount, Guid fundId, FundKind fundKind, Guid? createdBy)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        if (DomainErrors.Blank(number))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
         if (amount < 0 || amount > MaxAmount)
         {
-            throw new ArgumentOutOfRangeException(nameof(amount), "An amount is between 0 and 100,000,000.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         if (fundId == Guid.Empty)
         {
-            throw new ArgumentException("Fund id is required.", nameof(fundId));
+            return DomainErrors.IdRequired;
         }
 
         return new FinancialTransaction
@@ -296,15 +341,20 @@ internal sealed class FinancialTransaction : Entity, IAuditable
 
     // ---------------- Draft edits ----------------
 
-    public void UpdateIncomeOrExpenseDraft(
+    public Result UpdateIncomeOrExpenseDraft(
         DateOnly date, decimal amount, Guid? accountId, Guid fundId, FundKind fundKind, Guid? categoryId, PaymentMethod? paymentMethod,
-        Guid? sourceSupplierId, string? sourceText, Guid? payeeSupplierId, Guid? payeeBeneficiaryId, string? payeeText,
+        Guid? sourceSupplierId, string? sourceText, Guid? payeeSupplierId, Guid? payeeFamilyId, string? payeeText,
         string? reference, string? notes, Guid? kitchenId, Guid? seasonId)
     {
-        EnsureDraft();
+        Result ensureDraftResult4 = EnsureDraft();
+        if (ensureDraftResult4.IsFailure)
+        {
+            return ensureDraftResult4.Error;
+        }
+
         if (Type is not (TransactionType.Income or TransactionType.Expense))
         {
-            throw new InvalidOperationException("Only an income or an expense is edited this way.");
+            return TransactionErrors.NotEditable;
         }
 
         Date = date;
@@ -317,27 +367,34 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         SourceSupplierId = Type == TransactionType.Income ? sourceSupplierId : null;
         SourceText = Type == TransactionType.Income ? sourceText : null;
         PayeeSupplierId = Type == TransactionType.Expense ? payeeSupplierId : null;
-        PayeeBeneficiaryId = Type == TransactionType.Expense ? payeeBeneficiaryId : null;
+        PayeeFamilyId = Type == TransactionType.Expense ? payeeFamilyId : null;
         PayeeText = Type == TransactionType.Expense ? payeeText : null;
         Reference = reference;
         Notes = notes;
         KitchenId = kitchenId;
         SeasonId = seasonId;
+
+        return Result.Success();
     }
 
-    public void UpdateTransferDraft(
+    public Result UpdateTransferDraft(
         DateOnly date, decimal amount, Guid fromAccountId, Guid fundId, FundKind fundKind, Guid toAccountId, Guid toFundId,
         PaymentMethod? paymentMethod, string? reference, string? notes)
     {
-        EnsureDraft();
+        Result ensureDraftResult3 = EnsureDraft();
+        if (ensureDraftResult3.IsFailure)
+        {
+            return ensureDraftResult3.Error;
+        }
+
         if (Type != TransactionType.Transfer)
         {
-            throw new InvalidOperationException("Only a transfer is edited this way.");
+            return TransactionErrors.NotEditable;
         }
 
         if (fromAccountId == toAccountId)
         {
-            throw new ArgumentException("A transfer needs two different accounts.", nameof(toAccountId));
+            return DomainErrors.ValueInvalid;
         }
 
         Date = date;
@@ -351,65 +408,112 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         PaymentMethod = paymentMethod;
         Reference = reference;
         Notes = notes;
+
+        return Result.Success();
     }
 
-    public void SetAttachment(string path, string fileName, string contentType)
+    public Result SetAttachment(string path, string fileName, string contentType)
     {
-        EnsureDraft();
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        Result ensureDraftResult2 = EnsureDraft();
+        if (ensureDraftResult2.IsFailure)
+        {
+            return ensureDraftResult2.Error;
+        }
+
+        if (DomainErrors.Blank(path))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
         AttachmentPath = path;
         AttachmentFileName = fileName;
         AttachmentContentType = contentType;
+
+        return Result.Success();
     }
 
-    public void ClearAttachment()
+    public Result ClearAttachment()
     {
-        EnsureDraft();
+        Result ensureDraftResult = EnsureDraft();
+        if (ensureDraftResult.IsFailure)
+        {
+            return ensureDraftResult.Error;
+        }
+
         AttachmentPath = null;
         AttachmentFileName = null;
         AttachmentContentType = null;
+
+        return Result.Success();
     }
 
-    private void EnsureDraft()
+    private Result EnsureDraft()
     {
         if (Status != TransactionStatus.Draft)
         {
-            throw new InvalidOperationException("Only a Draft can be edited.");
+            return TransactionErrors.NotEditable;
         }
+
+        return Result.Success();
     }
 
     // ---------------- workflow ----------------
 
-    public void Submit(Guid employeeId, DateTime nowUtc)
+    public Result Submit(Guid employeeId, DateTime nowUtc)
     {
-        Move(TransactionStatus.Draft, TransactionStatus.PendingApproval, employeeId, null);
+        Result moveResult3 = Move(TransactionStatus.Draft, TransactionStatus.PendingApproval, employeeId, null);
+        if (moveResult3.IsFailure)
+        {
+            return moveResult3.Error;
+        }
+
         SubmittedBy = employeeId;
         SubmittedAtUtc = nowUtc;
+
+        return Result.Success();
     }
 
-    public void Approve(Guid employeeId, DateTime nowUtc)
+    public Result Approve(Guid employeeId, DateTime nowUtc)
     {
-        Move(TransactionStatus.PendingApproval, TransactionStatus.Approved, employeeId, null);
+        Result moveResult2 = Move(TransactionStatus.PendingApproval, TransactionStatus.Approved, employeeId, null);
+        if (moveResult2.IsFailure)
+        {
+            return moveResult2.Error;
+        }
+
         ApprovedBy = employeeId;
         ApprovedAtUtc = nowUtc;
+
+        return Result.Success();
     }
 
-    public void Reject(Guid employeeId, DateTime nowUtc, string reason)
+    public Result Reject(Guid employeeId, DateTime nowUtc, string reason)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
-        Move(TransactionStatus.PendingApproval, TransactionStatus.Rejected, employeeId, reason);
+        if (DomainErrors.Blank(reason))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
+        Result moveResult = Move(TransactionStatus.PendingApproval, TransactionStatus.Rejected, employeeId, reason);
+        if (moveResult.IsFailure)
+        {
+            return moveResult.Error;
+        }
+
         RejectedBy = employeeId;
         RejectedAtUtc = nowUtc;
         RejectReason = reason;
+
+        return Result.Success();
     }
 
     /// <summary>Draft or PendingApproval → Cancelled. A null <paramref name="employeeId"/> is the system (a vendor
     /// receipt was cancelled, F6).</summary>
-    public void Cancel(Guid? employeeId, DateTime nowUtc, string? reason)
+    public Result Cancel(Guid? employeeId, DateTime nowUtc, string? reason)
     {
         if (Status is not (TransactionStatus.Draft or TransactionStatus.PendingApproval))
         {
-            throw new InvalidOperationException("Only a Draft or a PendingApproval document can be cancelled.");
+            return TransactionErrors.InvalidTransition;
         }
 
         TransactionStatus from = Status;
@@ -418,6 +522,8 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         CancelledAtUtc = nowUtc;
         CancelReason = reason;
         AddDomainEvent(new TransactionStatusChanged(Id, from, TransactionStatus.Cancelled, employeeId, reason));
+
+        return Result.Success();
     }
 
     /// <summary>
@@ -425,25 +531,29 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     /// moment the money moves) - so a reconciliation approved while it waited can never leave it stuck in a period locked
     /// meanwhile. Called by the approval only, after the account lock and before the period-lock check.
     /// </summary>
-    public void RedateReversal(DateOnly date)
+    public Result RedateReversal(DateOnly date)
     {
         if (Type != TransactionType.Reversal || Status != TransactionStatus.PendingApproval)
         {
-            throw new InvalidOperationException("Only a PendingApproval reversal is re-dated.");
+            return TransactionErrors.InvalidTransition;
         }
 
         Date = date;
+
+        return Result.Success();
     }
 
     /// <summary>Set on the original when its reversal is approved (D-FIN-13: a document is reversed at most once).</summary>
-    public void MarkReversedBy(Guid reversalId)
+    public Result MarkReversedBy(Guid reversalId)
     {
         if (Status != TransactionStatus.Approved || ReversedByTransactionId is not null)
         {
-            throw new InvalidOperationException("Only an Approved, not-yet-reversed document can be marked reversed.");
+            return TransactionErrors.AlreadyReversed;
         }
 
         ReversedByTransactionId = reversalId;
+
+        return Result.Success();
     }
 
     /// <summary>The <c>NeedsReviewReason</c> column's length.</summary>
@@ -455,24 +565,30 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     /// is a no-op. Capped at the column's length by trimming the older part - the new reason is always kept whole (the
     /// caller is an inbox handler, which must never throw for a business reason).
     /// </summary>
-    public void FlagNeedsReview(string reason)
+    public Result FlagNeedsReview(string reason)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        if (DomainErrors.Blank(reason))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
         NeedsReview = true;
         if (NeedsReviewReason is { Length: > 0 } existing)
         {
             if (existing.Contains(reason, StringComparison.Ordinal))
             {
-                return;
+                return Result.Success();
             }
 
             const string separator = "؛ ";
             int room = MaxNeedsReviewReasonLength - separator.Length - reason.Length;
             NeedsReviewReason = room > 0 ? existing[..Math.Min(existing.Length, room)] + separator + reason : reason[..Math.Min(reason.Length, MaxNeedsReviewReasonLength)];
-            return;
+            return Result.Success();
         }
 
         NeedsReviewReason = reason[..Math.Min(reason.Length, MaxNeedsReviewReasonLength)];
+
+        return Result.Success();
     }
 
     public void ClearNeedsReview()
@@ -481,14 +597,16 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         NeedsReviewReason = null;
     }
 
-    private void Move(TransactionStatus from, TransactionStatus to, Guid? employeeId, string? reason)
+    private Result Move(TransactionStatus from, TransactionStatus to, Guid? employeeId, string? reason)
     {
         if (Status != from)
         {
-            throw new InvalidOperationException($"Expected status {from}, found {Status}.");
+            return TransactionErrors.InvalidTransition;
         }
 
         Status = to;
         AddDomainEvent(new TransactionStatusChanged(Id, from, to, employeeId, reason));
+
+        return Result.Success();
     }
 }

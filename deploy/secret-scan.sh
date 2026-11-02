@@ -30,10 +30,12 @@ case "$scan_rc" in 0|1|123) ;; *) echo "[secret-scan] ERROR: the scan failed (ex
 fail=0
 if [ -n "$hits" ]; then echo "[secret-scan] credential-looking strings:"; printf '%s\n' "$hits" | cut -c1-160; fail=1; fi
 
-# .env.example: every value is a <placeholder>, empty, or a known non-secret default.
+# .env.example: every value is a <placeholder>, empty, or a known non-secret default. FC A5: the four optional
+# ORGANIZATION_* keys (printed on the family export, not secrets) ship empty.
 bad="$(grep -vE '^\s*(#|$)' deploy/.env.example \
   | grep -vE "^(IMAGE_TAG|WEB_IMAGE_TAG|DOMAIN|ACME_EMAIL|POSTGRES_PASSWORD|DB_APP_PASSWORD|JWT_KEY|AMS_SEED_ADMIN_PASSWORD|BACKUP_UID|BACKUP_GID)='?<[^>]*>'?$" \
-  | grep -vE '^(POSTGRES_USER=postgres|POSTGRES_DB=ams_modular|BACKUP_DIR=/opt/ams/backups|BACKUP_HOUR=[0-9]+|BACKUP_RETENTION_DAYS=[0-9]+)$' || true)"
+  | grep -vE '^(POSTGRES_USER=postgres|POSTGRES_DB=ams_modular|BACKUP_DIR=/opt/ams/backups|BACKUP_HOUR=[0-9]+|BACKUP_RETENTION_DAYS=[0-9]+)$' \
+  | grep -vE '^ORGANIZATION_(NAME|ADDRESS|PHONE|REGISTRATION_NO)=$' || true)"
 if [ -n "$bad" ]; then echo "[secret-scan] deploy/.env.example holds a non-placeholder value:"; printf '%s\n' "$bad" | cut -d= -f1; fail=1; fi
 
 [ "$fail" -eq 0 ] && echo "[secret-scan] 0 findings${1:+ ($1)}"

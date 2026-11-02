@@ -27,7 +27,7 @@ export async function product(f, token, { name, amount, rate, months }) {
 export async function borrower(f, token, { center, village, name = 'مستفيد', phone = null }) {
   const nid = nationalId(f);
   const id = (await api('POST', '/api/finance/borrowers', token, {
-    fullName: `KPROOF-${name} ${f.tag}`, nationalId: nid, phone, centerId: center, villageId: village, beneficiaryId: null, notes: null,
+    fullName: `KPROOF-${name} ${f.tag}`, nationalId: nid, phone, centerId: center, villageId: village, familyId: null, notes: null,
   })).id;
   return { id, nid };
 }

@@ -77,7 +77,12 @@ internal sealed class UpdateProductionOrderLineQuantityHandler(
             }
         }
 
-        line.UpdateActualQuantity(command.ActualQty);
+        Result updateActualQuantityResult = line.UpdateActualQuantity(command.ActualQty);
+        if (updateActualQuantityResult.IsFailure)
+        {
+            return updateActualQuantityResult.Error;
+        }
+
         order.MarkLinesChanged();
         await db.SaveChangesAsync(ct);
 

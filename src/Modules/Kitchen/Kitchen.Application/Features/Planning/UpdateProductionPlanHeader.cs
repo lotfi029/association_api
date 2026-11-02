@@ -41,6 +41,7 @@ internal sealed class UpdateProductionPlanHeaderHandler(KitchenDbContext db, IKi
         }
 
         plan.UpdateHeader(command.PlanDate);
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

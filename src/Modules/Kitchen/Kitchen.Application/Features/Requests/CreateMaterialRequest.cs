@@ -35,7 +35,13 @@ internal sealed class CreateMaterialRequestHandler(KitchenDbContext db, IKitchen
         }
 
         string number = await DocumentNumbering.NextAsync(db, "kmr_number_seq", "KMR", 6, ct);
-        var request = MaterialRequest.Create(number, command.KitchenId, command.NeededBy, sourcePlanId: null);
+        Result<MaterialRequest> requestResult = MaterialRequest.Create(number, command.KitchenId, command.NeededBy, sourcePlanId: null);
+        if (requestResult.IsFailure)
+        {
+            return requestResult.Error;
+        }
+
+        MaterialRequest request = requestResult.Value!;
 
         db.MaterialRequests.Add(request);
         await db.SaveChangesAsync(ct);

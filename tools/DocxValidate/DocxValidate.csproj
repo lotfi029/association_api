@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- FC A5 (ex2): validates exported DOCX files with the OpenXML SDK validator. A proof tool, outside the solution:
+       dotnet run (project tools/DocxValidate) with the files as arguments; exit 1 on any error. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="DocumentFormat.OpenXml" />
+  </ItemGroup>
+</Project>

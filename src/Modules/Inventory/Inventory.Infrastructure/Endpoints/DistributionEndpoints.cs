@@ -21,9 +21,9 @@ internal sealed class DistributionEndpoints : IEndpoint
 
         distributions.MapGet("/", async (
             IQueryHandler<GetDistributionsQuery, IReadOnlyList<DistributionSummary>> handler, HttpContext http, CancellationToken ct,
-            Guid? warehouseId = null, Guid? supplierId = null, Guid? beneficiaryId = null, string? status = null, int? page = null, int? pageSize = null) =>
+            Guid? warehouseId = null, Guid? supplierId = null, Guid? familyId = null, string? status = null, int? page = null, int? pageSize = null) =>
         {
-            Result<IReadOnlyList<DistributionSummary>> result = await handler.HandleAsync(new GetDistributionsQuery(warehouseId, supplierId, beneficiaryId, status, page, pageSize), ct);
+            Result<IReadOnlyList<DistributionSummary>> result = await handler.HandleAsync(new GetDistributionsQuery(warehouseId, supplierId, familyId, status, page, pageSize), ct);
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Distributions.View);
 
@@ -51,12 +51,16 @@ internal sealed class DistributionEndpoints : IEndpoint
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Distributions.View);
 
-        distributions.MapGet("/by-beneficiary/{beneficiaryId:guid}", async (
-            Guid beneficiaryId, IQueryHandler<GetBeneficiaryDistributionHistoryQuery, IReadOnlyList<DistributionSummary>> handler, HttpContext http, CancellationToken ct, int? page = null, int? pageSize = null) =>
+        // FC A1 (F3): a family's distribution history - /by-family is canonical, /by-beneficiary kept as an alias.
+        foreach (string path in new[] { "/by-family/{familyId:guid}", "/by-beneficiary/{familyId:guid}" })
         {
-            Result<IReadOnlyList<DistributionSummary>> result = await handler.HandleAsync(new GetBeneficiaryDistributionHistoryQuery(beneficiaryId, page, pageSize), ct);
-            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.Distributions.View);
+            distributions.MapGet(path, async (
+                Guid familyId, IQueryHandler<GetBeneficiaryDistributionHistoryQuery, IReadOnlyList<DistributionSummary>> handler, HttpContext http, CancellationToken ct, int? page = null, int? pageSize = null) =>
+            {
+                Result<IReadOnlyList<DistributionSummary>> result = await handler.HandleAsync(new GetBeneficiaryDistributionHistoryQuery(familyId, page, pageSize), ct);
+                return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
+            }).RequirePermission(InventoryPermissions.Distributions.View);
+        }
 
         distributions.MapPost("/", async (
             CreateDistributionCommand command, ICommandHandler<CreateDistributionCommand, Guid> handler, CancellationToken ct) =>
@@ -69,7 +73,7 @@ internal sealed class DistributionEndpoints : IEndpoint
             Guid id, UpdateDistributionHeaderRequest request, ICommandHandler<UpdateDistributionHeaderCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(new UpdateDistributionHeaderCommand(
-                id, request.BeneficiaryId, request.WarehouseId, request.DistributionDate, request.Notes, request.Source, request.SupplierId), ct);
+                id, request.FamilyId, request.WarehouseId, request.DistributionDate, request.Notes, request.Source, request.SupplierId), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Distributions.Update);
 
@@ -125,7 +129,7 @@ internal sealed class DistributionEndpoints : IEndpoint
     }
 
     private sealed record UpdateDistributionHeaderRequest(
-        Guid BeneficiaryId, Guid WarehouseId, DateOnly DistributionDate, string? Notes, string? Source = "Any", Guid? SupplierId = null);
+        Guid FamilyId, Guid WarehouseId, DateOnly DistributionDate, string? Notes, string? Source = "Any", Guid? SupplierId = null);
 
     private sealed record AddDistributionItemRequest(Guid ProductId, decimal Quantity, Guid? OverrideBatchId);
 

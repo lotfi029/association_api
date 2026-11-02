@@ -1,3 +1,4 @@
+using Finance.Domain.Errors;
 using SharedKernel;
 
 namespace Finance.Domain.Loans;
@@ -11,16 +12,26 @@ internal sealed class LoanCenter : Entity, IAuditable
 
     public string NameAr { get; private set; } = null!;
 
-    public static LoanCenter Create(string nameAr)
+    public static Result<LoanCenter> Create(string nameAr)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         return new LoanCenter { NameAr = nameAr };
     }
 
-    public void Rename(string nameAr)
+    public Result Rename(string nameAr)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         NameAr = nameAr;
+
+        return Result.Success();
     }
 
     public void SetActiveState(bool active) => SetActive(active);
@@ -36,17 +47,27 @@ internal sealed class LoanVillage : Entity, IAuditable
     public Guid CenterId { get; private set; }
     public string NameAr { get; private set; } = null!;
 
-    public static LoanVillage Create(Guid centerId, string nameAr)
+    public static Result<LoanVillage> Create(Guid centerId, string nameAr)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         return new LoanVillage { CenterId = centerId, NameAr = nameAr };
     }
 
-    public void Update(Guid centerId, string nameAr)
+    public Result Update(Guid centerId, string nameAr)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         CenterId = centerId;
         NameAr = nameAr;
+
+        return Result.Success();
     }
 
     public void SetActiveState(bool active) => SetActive(active);
@@ -61,16 +82,26 @@ internal sealed class LoanProject : Entity, IAuditable
 
     public string NameAr { get; private set; } = null!;
 
-    public static LoanProject Create(string nameAr)
+    public static Result<LoanProject> Create(string nameAr)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         return new LoanProject { NameAr = nameAr };
     }
 
-    public void Rename(string nameAr)
+    public Result Rename(string nameAr)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         NameAr = nameAr;
+
+        return Result.Success();
     }
 
     public void SetActiveState(bool active) => SetActive(active);
@@ -98,21 +129,21 @@ internal sealed class LoanProduct : Entity, IAuditable
     public decimal LastInstallment { get; private set; }
     public bool IsLocked { get; private set; }
 
-    public static LoanProduct Create(string nameAr, decimal amount, decimal discountRate, int months, string? notes)
+    public static Result<LoanProduct> Create(string nameAr, decimal amount, decimal discountRate, int months, string? notes)
     {
         var product = new LoanProduct();
-        product.Set(nameAr, amount, discountRate, months, notes);
-        return product;
+        Result set = product.Set(nameAr, amount, discountRate, months, notes);
+        return set.IsFailure ? set.Error : product;
     }
 
-    public void Update(string nameAr, decimal amount, decimal discountRate, int months, string? notes)
+    public Result Update(string nameAr, decimal amount, decimal discountRate, int months, string? notes)
     {
         if (IsLocked)
         {
-            throw new InvalidOperationException("A product used by a loan cannot change.");
+            return LoanErrors.ProductLocked;
         }
 
-        Set(nameAr, amount, discountRate, months, notes);
+        return Set(nameAr, amount, discountRate, months, notes);
     }
 
     /// <summary>A locked product can still be activated or deactivated (SR-5.5), nothing else.</summary>
@@ -120,10 +151,20 @@ internal sealed class LoanProduct : Entity, IAuditable
 
     public void Lock() => IsLocked = true;
 
-    private void Set(string nameAr, decimal amount, decimal discountRate, int months, string? notes)
+    private Result Set(string nameAr, decimal amount, decimal discountRate, int months, string? notes)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
-        LoanTermsResult terms = LoanMath.Terms(amount, discountRate, months);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
+        Result<LoanTermsResult> termsResult = LoanMath.Terms(amount, discountRate, months);
+        if (termsResult.IsFailure)
+        {
+            return termsResult.Error;
+        }
+
+        LoanTermsResult terms = termsResult.Value!;
         NameAr = nameAr;
         Amount = amount;
         DiscountRate = discountRate;
@@ -132,13 +173,15 @@ internal sealed class LoanProduct : Entity, IAuditable
         NetDue = terms.NetDue;
         Installment = terms.Installment;
         LastInstallment = terms.LastInstallment;
+
+        return Result.Success();
     }
 }
 
 /// <summary>
 /// Rev. 2 table 5 - «المستفيدون» of the loan sheet. The national ID is 14 digits and unique per person (one borrower,
 /// many loans over time). The village must belong to the center (checked by the caller: 400
-/// <c>Loan.VillageNotInCenter</c>). <see cref="BeneficiaryId"/> is an optional bare Guid into <c>ben</c> (Q-L9).
+/// <c>Loan.VillageNotInCenter</c>). <see cref="FamilyId"/> is an optional bare Guid into <c>ben</c> (Q-L9).
 /// </summary>
 internal sealed class Borrower : Entity, IAuditable
 {
@@ -151,23 +194,27 @@ internal sealed class Borrower : Entity, IAuditable
     public string? Phone { get; private set; }
     public Guid CenterId { get; private set; }
     public Guid VillageId { get; private set; }
-    public Guid? BeneficiaryId { get; private set; }
+    public Guid? FamilyId { get; private set; }
     public string? Notes { get; private set; }
 
-    public static Borrower Create(
+    public static Result<Borrower> Create(
         string fullName, string nationalId, string? phone, Guid centerId, Guid villageId, Guid? beneficiaryId, string? notes)
     {
         var borrower = new Borrower();
-        borrower.Update(fullName, nationalId, phone, centerId, villageId, beneficiaryId, notes);
-        return borrower;
+        Result updated = borrower.Update(fullName, nationalId, phone, centerId, villageId, beneficiaryId, notes);
+        return updated.IsFailure ? updated.Error : borrower;
     }
 
-    public void Update(string fullName, string nationalId, string? phone, Guid centerId, Guid villageId, Guid? beneficiaryId, string? notes)
+    public Result Update(string fullName, string nationalId, string? phone, Guid centerId, Guid villageId, Guid? beneficiaryId, string? notes)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(fullName);
+        if (DomainErrors.Blank(fullName))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         if (!LoanMath.IsNationalId(nationalId))
         {
-            throw new ArgumentException("A national ID is exactly 14 digits.", nameof(nationalId));
+            return DomainErrors.ValueInvalid;
         }
 
         FullName = fullName;
@@ -175,8 +222,10 @@ internal sealed class Borrower : Entity, IAuditable
         Phone = phone;
         CenterId = centerId;
         VillageId = villageId;
-        BeneficiaryId = beneficiaryId;
+        FamilyId = beneficiaryId;
         Notes = notes;
+
+        return Result.Success();
     }
 
     public void SetActiveState(bool active) => SetActive(active);

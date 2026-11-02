@@ -1,3 +1,4 @@
+using Kitchen.Domain.Errors;
 using SharedKernel;
 
 namespace Kitchen.Domain.Kitchens;
@@ -24,17 +25,27 @@ internal sealed class KitchenSite : Entity, IAuditable
     public string NameAr { get; private set; } = null!;
     public string? Location { get; private set; }
 
-    public static KitchenSite Create(string nameAr, string? location)
+    public static Result<KitchenSite> Create(string nameAr, string? location)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         return new KitchenSite(nameAr, location);
     }
 
-    public void Update(string nameAr, string? location)
+    public Result Update(string nameAr, string? location)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         NameAr = nameAr;
         Location = location;
+
+        return Result.Success();
     }
 
     public void Deactivate() => SetActive(false);

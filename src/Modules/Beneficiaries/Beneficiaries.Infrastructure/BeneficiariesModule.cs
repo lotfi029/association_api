@@ -14,7 +14,7 @@ namespace Beneficiaries.Infrastructure;
 
 /// <summary>
 /// The module's composition root, mirroring <c>InventoryModule</c>'s exact shape. split-sup-ben
-/// Phase 4 added the real <c>Beneficiary</c>/<c>BeneficiaryNeed</c>/lookup features, the
+/// Phase 4 added the real <c>Family</c>/<c>FamilyNeed</c>/lookup features, the
 /// advisory-lock-taking handlers, and the two cross-module read contracts.
 /// </summary>
 internal sealed class BeneficiariesModule : IModule
@@ -29,9 +29,9 @@ internal sealed class BeneficiariesModule : IModule
 
         // Scoped, matching BeneficiariesDbContext's own lifetime - both are AsNoTracking
         // read-only views for another module's own write-time checks (plan §2).
-        services.AddScoped<IBeneficiaryDirectory, BeneficiaryDirectory>();
+        services.AddScoped<IFamilyDirectory, FamilyDirectory>();
         services.AddScoped<Attachments.AttachmentUploadState>(); // BS-A8 (L-A)
-        services.AddScoped<IGlobalSearchSource, Discovery.BeneficiarySearchSource>(); // DA-2 (association_web design v2)
+        services.AddScoped<IGlobalSearchSource, Discovery.FamilySearchSource>(); // DA-2 (association_web design v2)
 
         services.AddModuleCqrs<BeneficiariesDbContext>(Assembly.Load("Beneficiaries.Application"));
 

@@ -1,4 +1,5 @@
 using BuildingBlocks.Allocation;
+using BuildingBlocks.Persistence;
 using Inventory.Contracts;
 using Inventory.Domain.Distribution;
 using Inventory.Domain.Enums;
@@ -102,8 +103,13 @@ internal static class DistributionReallocator
                     : DistributionErrors.InsufficientStockFromSource);
             }
 
-            List<DistributionItem> reallocated =
-                [.. allocation.Lines.Select(l => DistributionItem.Create(distribution.Id, productId, l.BatchId, l.Quantity))];
+            Result<List<DistributionItem>> reallocatedResult = allocation.Lines.Select(l => DistributionItem.Create(distribution.Id, productId, l.BatchId, l.Quantity)).Collect();
+            if (reallocatedResult.IsFailure)
+            {
+                return reallocatedResult.Error;
+            }
+
+            List<DistributionItem> reallocated = reallocatedResult.Value!;
 
             db.DistributionItems.RemoveRange(productGroup);
             db.DistributionItems.AddRange(reallocated);

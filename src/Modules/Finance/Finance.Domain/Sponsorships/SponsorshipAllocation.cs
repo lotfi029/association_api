@@ -1,3 +1,4 @@
+using Finance.Domain.Errors;
 using SharedKernel;
 
 namespace Finance.Domain.Sponsorships;
@@ -32,11 +33,11 @@ internal sealed class SponsorshipAllocation : Entity, IAuditable
 
     public bool IsCredit => InstallmentId is null;
 
-    public static SponsorshipAllocation Allocate(Guid transactionId, Guid sponsorshipId, Guid? installmentId, decimal amount, DateTime nowUtc)
+    public static Result<SponsorshipAllocation> Allocate(Guid transactionId, Guid sponsorshipId, Guid? installmentId, decimal amount, DateTime nowUtc)
     {
         if (amount <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(amount), "An allocation is positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new SponsorshipAllocation
@@ -50,15 +51,17 @@ internal sealed class SponsorshipAllocation : Entity, IAuditable
     }
 
     /// <summary><paramref name="reversalId"/> null: a credit row re-applied to installments (see the class comment).</summary>
-    public void Reverse(Guid? reversalId, DateTime nowUtc)
+    public Result Reverse(Guid? reversalId, DateTime nowUtc)
     {
         if (IsReversed)
         {
-            throw new InvalidOperationException("The allocation is already reversed.");
+            return SponsorshipErrors.InvalidTransition;
         }
 
         IsReversed = true;
         ReversedByTransactionId = reversalId;
         ReversedAtUtc = nowUtc;
+
+        return Result.Success();
     }
 }

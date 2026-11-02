@@ -67,7 +67,7 @@ internal sealed class GetMealDistributionHandler(KitchenDbContext db, IKitchenCo
 
         List<MealDistributionLineDetail> lines = await db.MealDistributionLines
             .Where(l => l.DistributionId == distribution.Id)
-            .Select(l => new MealDistributionLineDetail(l.Id, l.MealId, l.Qty, l.BeneficiaryId, null))
+            .Select(l => new MealDistributionLineDetail(l.Id, l.MealId, l.Qty, l.FamilyId, null))
             .ToListAsync(ct);
 
         // KS-A2 (P2): the sponsor(s) of the batches each line drew from (after confirm), else the meal's.

@@ -46,9 +46,14 @@ internal sealed class UpdateSupplierHandler(SuppliersDbContext db) : ICommandHan
             return Result.Failure(Error.Unexpected($"'{command.SupplierType}' is not a valid SupplierType despite validation."));
         }
 
-        supplier.Update(
+        Result updateResult = supplier.Update(
             command.NameAr, supplierType, command.Phone, command.Email,
             command.Address, command.ContactPerson, command.TaxNumber, command.Notes);
+        if (updateResult.IsFailure)
+        {
+            return updateResult.Error;
+        }
+
 
         await db.SaveChangesAsync(ct);
         return Result.Success();

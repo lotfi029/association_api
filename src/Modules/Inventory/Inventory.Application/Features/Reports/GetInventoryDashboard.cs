@@ -57,7 +57,7 @@ internal sealed class GetInventoryDashboardHandler(
 
         int beneficiariesServedThisMonth = await db.Distributions.ApplyWarehouseScope(warehouseContext).AsNoTracking()
             .Where(d => d.Status == DistributionStatus.Confirmed && d.DistributionDate >= monthStart)
-            .Select(d => d.BeneficiaryId)
+            .Select(d => d.FamilyId)
             .Distinct()
             .CountAsync(ct);
 

@@ -1,3 +1,4 @@
+using Inventory.Domain.Errors;
 using SharedKernel;
 
 namespace Inventory.Domain.KitchenIssues;
@@ -25,26 +26,26 @@ internal sealed class KitchenIssueItem : Entity, IAuditable
     public decimal Quantity { get; private set; }
     public bool IsBatchOverridden { get; private set; }
 
-    public static KitchenIssueItem Create(Guid issueId, Guid productId, Guid batchId, decimal quantity, bool isBatchOverridden = false)
+    public static Result<KitchenIssueItem> Create(Guid issueId, Guid productId, Guid batchId, decimal quantity, bool isBatchOverridden = false)
     {
         if (issueId == Guid.Empty)
         {
-            throw new ArgumentException("Issue id is required.", nameof(issueId));
+            return DomainErrors.IdRequired;
         }
 
         if (productId == Guid.Empty)
         {
-            throw new ArgumentException("Product id is required.", nameof(productId));
+            return DomainErrors.IdRequired;
         }
 
         if (batchId == Guid.Empty)
         {
-            throw new ArgumentException("Batch id is required.", nameof(batchId));
+            return DomainErrors.IdRequired;
         }
 
         if (quantity <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new KitchenIssueItem(issueId, productId, batchId, quantity, isBatchOverridden);

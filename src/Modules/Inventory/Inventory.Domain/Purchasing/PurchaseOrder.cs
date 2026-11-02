@@ -1,4 +1,5 @@
 using Inventory.Domain.Enums;
+using Inventory.Domain.Errors;
 using SharedKernel;
 
 namespace Inventory.Domain.Purchasing;
@@ -62,14 +63,18 @@ internal sealed class PurchaseOrder : Entity, IAuditable
 
     public bool IsOpen => Status is PurchaseOrderStatus.Draft or PurchaseOrderStatus.Sent or PurchaseOrderStatus.PartiallyReceived;
 
-    public static PurchaseOrder Create(
+    public static Result<PurchaseOrder> Create(
         Guid id, string number, Guid warehouseId, Guid? supplierId, PurchaseOrderSource source, Guid? sourceKitchenId,
         Guid? sourceProductionOrderId, Guid? sourcePlanId, Guid? sourceMealId, int? servings, string? notes, Guid? createdByEmployeeId)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        if (DomainErrors.Blank(number))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
         if (warehouseId == Guid.Empty)
         {
-            throw new ArgumentException("Warehouse id is required.", nameof(warehouseId));
+            return DomainErrors.IdRequired;
         }
 
         return new PurchaseOrder(
@@ -91,11 +96,17 @@ internal sealed class PurchaseOrder : Entity, IAuditable
         SentAtUtc = nowUtc;
     }
 
-    public void Cancel(string reason)
+    public Result Cancel(string reason)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        if (DomainErrors.Blank(reason))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
         Status = PurchaseOrderStatus.Cancelled;
         CancelReason = reason;
+
+        return Result.Success();
     }
 
     /// <summary>FIX-1 (A1): close a PartiallyReceived PO with what arrived («إغلاق بالكمية المستلمة»). The lines keep
@@ -158,25 +169,27 @@ internal sealed class PurchaseOrderLine : Entity
 
     public void SetEstimate(decimal? estimatedUnitCost) => EstimatedUnitCost = estimatedUnitCost;
 
-    public static PurchaseOrderLine Create(Guid purchaseOrderId, Guid productId, decimal quantity, string? notes)
+    public static Result<PurchaseOrderLine> Create(Guid purchaseOrderId, Guid productId, decimal quantity, string? notes)
     {
         if (quantity <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new PurchaseOrderLine(purchaseOrderId, productId, quantity, notes);
     }
 
-    public void Update(decimal quantity, string? notes)
+    public Result Update(decimal quantity, string? notes)
     {
         if (quantity <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         Quantity = quantity;
         Notes = notes;
+
+        return Result.Success();
     }
 
     /// <summary>+ on a confirmed receipt, - on its cancellation (never below zero).</summary>

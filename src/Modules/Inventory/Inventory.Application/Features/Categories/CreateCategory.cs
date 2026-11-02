@@ -1,4 +1,5 @@
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Inventory.Contracts.Categories;
 using Inventory.Domain.Errors;
@@ -34,8 +35,13 @@ internal sealed class CreateCategoryHandler(InventoryDbContext db) : ICommandHan
             }
         }
 
-        var category = ProductCategory.Create(command.NameAr, command.ParentCategoryId);
-        db.ProductCategories.Add(category);
+        Result<ProductCategory> categoryResult = ProductCategory.Create(command.NameAr, command.ParentCategoryId).AddTo(db.ProductCategories);
+        if (categoryResult.IsFailure)
+        {
+            return categoryResult.Error;
+        }
+
+        ProductCategory category = categoryResult.Value!;
         await db.SaveChangesAsync(ct);
         return Result.Success(category.Id);
     }

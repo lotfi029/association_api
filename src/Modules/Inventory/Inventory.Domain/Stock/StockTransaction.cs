@@ -1,4 +1,5 @@
 using Inventory.Domain.Enums;
+using Inventory.Domain.Errors;
 using SharedKernel;
 
 namespace Inventory.Domain.Stock;
@@ -56,41 +57,44 @@ internal sealed class StockTransaction : Entity
     /// <summary>Bare <c>Guid</c>, no navigation to Hr - FR-INT-INV-001.</summary>
     public Guid EmployeeId { get; private set; }
 
-    public static StockTransaction Record(
+    public static Result<StockTransaction> Record(
         Guid productId, Guid warehouseId, Guid batchId, decimal quantity, StockTransactionType transactionType,
         DateTime transactionDate, string sourceDocumentType, Guid sourceDocumentId, Guid employeeId,
         Guid? reversalOfTransactionId = null)
     {
         if (productId == Guid.Empty)
         {
-            throw new ArgumentException("Product id is required.", nameof(productId));
+            return DomainErrors.IdRequired;
         }
 
         if (warehouseId == Guid.Empty)
         {
-            throw new ArgumentException("Warehouse id is required.", nameof(warehouseId));
+            return DomainErrors.IdRequired;
         }
 
         if (batchId == Guid.Empty)
         {
-            throw new ArgumentException("Batch id is required.", nameof(batchId));
+            return DomainErrors.IdRequired;
         }
 
         if (quantity == 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(quantity), "A stock transaction cannot move zero quantity.");
+            return DomainErrors.ValueOutOfRange;
         }
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(sourceDocumentType);
+        if (DomainErrors.Blank(sourceDocumentType))
+        {
+            return DomainErrors.ValueRequired;
+        }
 
         if (sourceDocumentId == Guid.Empty)
         {
-            throw new ArgumentException("Source document id is required.", nameof(sourceDocumentId));
+            return DomainErrors.IdRequired;
         }
 
         if (employeeId == Guid.Empty)
         {
-            throw new ArgumentException("Employee id is required.", nameof(employeeId));
+            return DomainErrors.IdRequired;
         }
 
         return new StockTransaction(

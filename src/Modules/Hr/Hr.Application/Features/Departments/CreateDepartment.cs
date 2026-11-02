@@ -1,4 +1,5 @@
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Hr.Contracts.Departments;
 using Hr.Domain;
@@ -28,8 +29,13 @@ internal sealed class CreateDepartmentHandler(HrDbContext db) : ICommandHandler<
             return Result.Failure<Guid>(DepartmentErrors.CodeTaken(command.Code));
         }
 
-        var department = Department.Create(command.Code, command.NameAr);
-        db.Departments.Add(department);
+        Result<Department> departmentResult = Department.Create(command.Code, command.NameAr).AddTo(db.Departments);
+        if (departmentResult.IsFailure)
+        {
+            return departmentResult.Error;
+        }
+
+        Department department = departmentResult.Value!;
         await db.SaveChangesAsync(ct);
         return Result.Success(department.Id);
     }

@@ -1,4 +1,5 @@
 using Kitchen.Domain.Enums;
+using Kitchen.Domain.Errors;
 using Kitchen.Domain.Seasons;
 using SharedKernel;
 
@@ -45,25 +46,32 @@ internal sealed class KitchenDelivery : Entity, IAuditable, ISeasonStamped
     public string? DiscrepancyReason { get; private set; }
     public string? HandlerNote { get; private set; }
 
-    public static KitchenDelivery Create(
+    public static Result<KitchenDelivery> Create(
         string number, Guid kitchenId, Guid sourceIssueId, string sourceIssueNumber, Guid warehouseId, Guid? requestId, string? handlerNote)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(number);
-        ArgumentException.ThrowIfNullOrWhiteSpace(sourceIssueNumber);
+        if (DomainErrors.Blank(number))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
+        if (DomainErrors.Blank(sourceIssueNumber))
+        {
+            return DomainErrors.NumberRequired;
+        }
 
         if (kitchenId == Guid.Empty)
         {
-            throw new ArgumentException("Kitchen id is required.", nameof(kitchenId));
+            return DomainErrors.IdRequired;
         }
 
         if (sourceIssueId == Guid.Empty)
         {
-            throw new ArgumentException("Source issue id is required.", nameof(sourceIssueId));
+            return DomainErrors.IdRequired;
         }
 
         if (warehouseId == Guid.Empty)
         {
-            throw new ArgumentException("Warehouse id is required.", nameof(warehouseId));
+            return DomainErrors.IdRequired;
         }
 
         return new KitchenDelivery(number, kitchenId, sourceIssueId, sourceIssueNumber, warehouseId, requestId, handlerNote);

@@ -45,7 +45,12 @@ internal sealed class CancelKitchenIssueHandler(InventoryDbContext db, IWarehous
             return Result.Failure(KitchenIssueErrors.NotDraft);
         }
 
-        issue.Cancel(command.Reason);
+        Result cancelResult = issue.Cancel(command.Reason);
+        if (cancelResult.IsFailure)
+        {
+            return cancelResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

@@ -7,35 +7,35 @@ public sealed record DistributionItemDetail(Guid Id, Guid ProductId, Guid BatchI
 /// <summary>DS-A (A4): <see cref="Source"/> (<c>Any</c>/<c>Supplier</c>/<c>Association</c>) and
 /// <see cref="SourceSupplierId"/> appended.</summary>
 public sealed record DistributionSummary(
-    Guid Id, string DistributionNumber, Guid BeneficiaryId, Guid WarehouseId, DateOnly DistributionDate,
+    Guid Id, string DistributionNumber, Guid FamilyId, Guid WarehouseId, DateOnly DistributionDate,
     string Status, Guid IssuedByEmployeeId, bool HasProof, string? Notes, string Source = "Any", Guid? SourceSupplierId = null);
 
 /// <summary><see cref="RequiresProof"/> added last (B1.2-3, additive) - the live
 /// <c>Inventory.RequireDistributionProof</c> setting value at read time, so the client can warn
 /// before confirming a Draft with no proof attached.</summary>
 public sealed record DistributionDetail(
-    Guid Id, string DistributionNumber, Guid BeneficiaryId, Guid WarehouseId, DateOnly DistributionDate,
+    Guid Id, string DistributionNumber, Guid FamilyId, Guid WarehouseId, DateOnly DistributionDate,
     string Status, Guid IssuedByEmployeeId, Guid? ProofFileId, string? CancelReason,
     string? Notes, IReadOnlyList<DistributionItemDetail> Items, bool RequiresProof, string Source = "Any", Guid? SourceSupplierId = null);
 
-public sealed record GetDistributionsQuery(Guid? WarehouseId, Guid? SupplierId, Guid? BeneficiaryId, string? Status, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<DistributionSummary>>;
+public sealed record GetDistributionsQuery(Guid? WarehouseId, Guid? SupplierId, Guid? FamilyId, string? Status, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<DistributionSummary>>;
 
 public sealed record GetDistributionQuery(Guid Id) : IQuery<DistributionDetail>;
 
 /// <summary>FR-DST-011: a beneficiary's complete, permanent history - readable even when they are
 /// Inactive (BR-INV-016). Unscoped by warehouse deliberately - a beneficiary's history spans every
 /// warehouse that ever served them, not just the caller's own kept ones.</summary>
-public sealed record GetBeneficiaryDistributionHistoryQuery(Guid BeneficiaryId, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<DistributionSummary>>;
+public sealed record GetBeneficiaryDistributionHistoryQuery(Guid FamilyId, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<DistributionSummary>>;
 
 /// <summary>DS-A (A4): <paramref name="Source"/> defaults to <c>Any</c> (today's FEFO across every
 /// source); <c>Supplier</c> requires <paramref name="SupplierId"/>, <c>Any</c>/<c>Association</c> forbid it.</summary>
 public sealed record CreateDistributionCommand(
-    Guid BeneficiaryId, Guid WarehouseId, DateOnly DistributionDate, string? Notes, string? Source = "Any", Guid? SupplierId = null) : ICommand<Guid>;
+    Guid FamilyId, Guid WarehouseId, DateOnly DistributionDate, string? Notes, string? Source = "Any", Guid? SupplierId = null) : ICommand<Guid>;
 
 /// <summary>DS-A (A11): a warehouse or source change on a Draft that already has lines re-allocates
 /// its non-overridden lines immediately, in the same transaction.</summary>
 public sealed record UpdateDistributionHeaderCommand(
-    Guid Id, Guid BeneficiaryId, Guid WarehouseId, DateOnly DistributionDate, string? Notes, string? Source = "Any", Guid? SupplierId = null) : ICommand;
+    Guid Id, Guid FamilyId, Guid WarehouseId, DateOnly DistributionDate, string? Notes, string? Source = "Any", Guid? SupplierId = null) : ICommand;
 
 /// <summary>DS-A (A5): one stock source with stock in the warehouse. <see cref="SupplierType"/> is the
 /// Suppliers module's type name; null for the association's own (unattributed) stock.</summary>

@@ -111,10 +111,21 @@ internal sealed class CreateProductionExtraHandler(
 
         string number = await DocumentNumbering.NextAsync(db, "kxr_number_seq", "KXR", 6, ct);
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
-        var extra = ProductionExtra.Create(
+        Result<ProductionExtra> extraResult = ProductionExtra.Create(
             number, order.KitchenId, plan?.Id, order.Id, order.MealId, command.ProductId, estimate.Kind, command.Quantity,
             input.Value.Reason, input.Value.Text, input.Value.Charge, Guid.Parse(currentUser.UserId!), now);
-        extra.SetSplit(estimate.FromKitchen, estimate.FromStore, estimate.ToPurchase, estimate.UnitValue, estimate.Value, estimate.ApprovalRequired);
+        if (extraResult.IsFailure)
+        {
+            return extraResult.Error;
+        }
+
+        ProductionExtra extra = extraResult.Value!;
+        Result setSplitResult = extra.SetSplit(estimate.FromKitchen, estimate.FromStore, estimate.ToPurchase, estimate.UnitValue, estimate.Value, estimate.ApprovalRequired);
+        if (setSplitResult.IsFailure)
+        {
+            return setSplitResult.Error;
+        }
+
         db.ProductionExtras.Add(extra);
 
         if (!estimate.ApprovalRequired)

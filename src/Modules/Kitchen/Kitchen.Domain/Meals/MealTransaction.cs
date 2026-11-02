@@ -1,4 +1,5 @@
 using Kitchen.Domain.Enums;
+using Kitchen.Domain.Errors;
 using SharedKernel;
 
 namespace Kitchen.Domain.Meals;
@@ -45,31 +46,33 @@ internal sealed class MealTransaction : Entity
     /// (the expiry write-off job, K8) - see this type's own doc comment.</summary>
     public Guid? EmployeeId { get; private set; }
 
-    public static MealTransaction Record(
+    public static Result<MealTransaction> Record(
         Guid mealBatchId, decimal quantity, MealTransactionType transactionType, DateTime transactionDate,
         string sourceDocumentType, Guid sourceDocumentId, Guid? employeeId)
     {
         if (mealBatchId == Guid.Empty)
         {
-            throw new ArgumentException("Meal batch id is required.", nameof(mealBatchId));
+            return DomainErrors.IdRequired;
         }
 
         if (quantity == 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(quantity), "A meal transaction cannot move zero quantity.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         if (employeeId is null && transactionType != MealTransactionType.Wasted)
         {
-            throw new ArgumentException(
-                "Only a Wasted transaction may be system-authored (null employee id).", nameof(employeeId));
+            return DomainErrors.ValueRequired;
         }
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(sourceDocumentType);
+        if (DomainErrors.Blank(sourceDocumentType))
+        {
+            return DomainErrors.ValueRequired;
+        }
 
         if (sourceDocumentId == Guid.Empty)
         {
-            throw new ArgumentException("Source document id is required.", nameof(sourceDocumentId));
+            return DomainErrors.IdRequired;
         }
 
         return new MealTransaction(mealBatchId, quantity, transactionType, transactionDate, sourceDocumentType, sourceDocumentId, employeeId);

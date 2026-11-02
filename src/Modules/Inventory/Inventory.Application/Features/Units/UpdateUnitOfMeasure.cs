@@ -39,7 +39,12 @@ internal sealed class UpdateUnitOfMeasureHandler(InventoryDbContext db) : IComma
             return Result.Failure(UnitOfMeasureErrors.FractionsLocked);
         }
 
-        unit.Update(command.NameAr, command.Symbol, command.AllowsFractions);
+        Result updateResult = unit.Update(command.NameAr, command.Symbol, command.AllowsFractions);
+        if (updateResult.IsFailure)
+        {
+            return updateResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

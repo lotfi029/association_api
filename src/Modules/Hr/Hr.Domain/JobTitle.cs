@@ -1,3 +1,5 @@
+using Hr.Domain.Errors;
+using SharedKernel;
 namespace Hr.Domain;
 
 /// <summary>Lookup, no <c>Entity</c> base - an <c>int identity</c> key and no audit columns,
@@ -20,16 +22,26 @@ internal sealed class JobTitle
     public string NameAr { get; private set; } = null!;
     public bool IsActive { get; private set; }
 
-    public static JobTitle Create(string nameAr)
+    public static Result<JobTitle> Create(string nameAr)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         return new JobTitle(nameAr);
     }
 
-    public void Update(string nameAr)
+    public Result Update(string nameAr)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         NameAr = nameAr;
+
+        return Result.Success();
     }
 
     /// <summary>BR-007: soft delete only, never a hard delete.</summary>

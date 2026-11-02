@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using Finance.Contracts;
 using Finance.Contracts.Transactions;
 using Finance.Domain.Enums;
@@ -55,7 +56,7 @@ internal sealed class CreateIncomeValidator : AbstractValidator<CreateIncomeComm
 /// payment is recorded on the sponsorship (F5), never as a plain income.</summary>
 internal sealed class CreateIncomeHandler(
     FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider,
-    Suppliers.Contracts.ISupplierDirectory suppliers, Beneficiaries.Contracts.IBeneficiaryDirectory beneficiaries,
+    Suppliers.Contracts.ISupplierDirectory suppliers, Beneficiaries.Contracts.IFamilyDirectory beneficiaries,
     Kitchen.Contracts.IKitchenDirectory kitchens, Kitchen.Contracts.IKitchenSeasonReader seasons)
     : ICommandHandler<CreateIncomeCommand, Guid>
 {
@@ -89,11 +90,16 @@ internal sealed class CreateIncomeHandler(
         }
 
         string number = await DocumentNumbering.NextAsync(db, "inc", "INC", ct);
-        var income = FinancialTransaction.NewIncome(
+        Result<FinancialTransaction> incomeResult = FinancialTransaction.NewIncome(
             number, command.Date, command.Amount, command.AccountId, checkd.Value!.FundId, checkd.Value!.FundKind, categoryId, method,
             sourceSupplier, sourceText, command.Reference, command.Notes, command.KitchenId, command.SeasonId,
-            sponsorshipId: null, Guid.Parse(currentUser.UserId!), settlesEntryId: target?.EntryId);
-        db.FinancialTransactions.Add(income);
+            sponsorshipId: null, Guid.Parse(currentUser.UserId!), settlesEntryId: target?.EntryId).AddTo(db.FinancialTransactions);
+        if (incomeResult.IsFailure)
+        {
+            return incomeResult.Error;
+        }
+
+        FinancialTransaction income = incomeResult.Value!;
         await db.SaveChangesAsync(ct);
         return Result.Success(income.Id);
     }
@@ -125,7 +131,7 @@ internal sealed class CreateExpenseValidator : AbstractValidator<CreateExpenseCo
         RuleFor(c => c.AccountId).NotEmpty();
         RuleFor(c => c.CategoryId).NotEmpty().When(c => c.SettlesEntryId is null);
         RuleFor(c => c.PayeeText).MaximumLength(200);
-        RuleFor(c => c).Must(c => c.PayeeSupplierId is null || c.PayeeBeneficiaryId is null)
+        RuleFor(c => c).Must(c => c.PayeeSupplierId is null || c.PayeeFamilyId is null)
             .WithMessage("اختر المستفيد من الصرف: مورد أو مستفيد، وليس الاثنين.");
     }
 }
@@ -134,7 +140,7 @@ internal sealed class CreateExpenseValidator : AbstractValidator<CreateExpenseCo
 /// The balance is not checked here - submit reserves it, approval enforces it.</summary>
 internal sealed class CreateExpenseHandler(
     FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider,
-    Suppliers.Contracts.ISupplierDirectory suppliers, Beneficiaries.Contracts.IBeneficiaryDirectory beneficiaries,
+    Suppliers.Contracts.ISupplierDirectory suppliers, Beneficiaries.Contracts.IFamilyDirectory beneficiaries,
     Kitchen.Contracts.IKitchenDirectory kitchens, Kitchen.Contracts.IKitchenSeasonReader seasons)
     : ICommandHandler<CreateExpenseCommand, Guid>
 {
@@ -161,7 +167,7 @@ internal sealed class CreateExpenseHandler(
 
         Guid categoryId = target?.CategoryId ?? command.CategoryId;
         Guid? payeeSupplier = target is null ? command.PayeeSupplierId : target.PartySupplierId;
-        Guid? payeeBeneficiary = target is null ? command.PayeeBeneficiaryId : null;
+        Guid? payeeBeneficiary = target is null ? command.PayeeFamilyId : null;
         string? payeeText = target is null ? command.PayeeText : target.PartyText;
         Result<ResolvedAccount> checkd = await TransactionRules.CheckIncomeOrExpenseAsync(
             db, fundContext, timeProvider, new TransactionRefs(suppliers, beneficiaries, kitchens, seasons), TransactionType.Expense,
@@ -180,12 +186,17 @@ internal sealed class CreateExpenseHandler(
         }
 
         string number = await DocumentNumbering.NextAsync(db, "exp", "EXP", ct);
-        var expense = FinancialTransaction.NewExpense(
+        Result<FinancialTransaction> expenseResult = FinancialTransaction.NewExpense(
             number, command.Date, command.Amount, command.AccountId, checkd.Value!.FundId, checkd.Value!.FundKind, categoryId, method,
             payeeSupplier, payeeBeneficiary, payeeText, command.Reference, command.Notes,
             command.KitchenId, command.SeasonId, sponsorshipId: null, command.ProductionOrderId, Guid.Parse(currentUser.UserId!),
-            settlesEntryId: target?.EntryId);
-        db.FinancialTransactions.Add(expense);
+            settlesEntryId: target?.EntryId).AddTo(db.FinancialTransactions);
+        if (expenseResult.IsFailure)
+        {
+            return expenseResult.Error;
+        }
+
+        FinancialTransaction expense = expenseResult.Value!;
         await db.SaveChangesAsync(ct);
         return Result.Success(expense.Id);
     }

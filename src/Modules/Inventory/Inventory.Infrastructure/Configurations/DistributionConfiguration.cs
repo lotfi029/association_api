@@ -25,13 +25,13 @@ internal sealed class DistributionConfiguration : IEntityTypeConfiguration<Distr
         builder.HasIndex(d => d.SourceSupplierId);
 
         // split-sup-ben Phase 4/D-SPL-6: NO HasOne<Beneficiary>() here anymore - Beneficiary now
-        // lives in its own `ben` schema; BeneficiaryId is a bare Guid, existence checked via
-        // IBeneficiaryDirectory. The SPLITBEN migration drops the FK this configuration used to
-        // declare (`FK_Distributions_Beneficiaries_BeneficiaryId`). This index was already
+        // lives in its own `ben` schema; FamilyId is a bare Guid, existence checked via
+        // IFamilyDirectory. The SPLITBEN migration drops the FK this configuration used to
+        // declare (`FK_Distributions_Beneficiaries_FamilyId`). This index was already
         // explicit (not FK-convention-only), so it survives the FK's removal unchanged.
         builder.HasOne<Warehouse>().WithMany().HasForeignKey(d => d.WarehouseId).OnDelete(DeleteBehavior.Restrict);
 
-        builder.HasIndex(d => d.BeneficiaryId);
+        builder.HasIndex(d => d.FamilyId);
 
         // IssuedByEmployeeId is a bare Guid, no FK to Hr - FR-INT-INV-001. ProofFileId is a bare,
         // unconstrained Guid? in N1 - see the entity's own doc comment.

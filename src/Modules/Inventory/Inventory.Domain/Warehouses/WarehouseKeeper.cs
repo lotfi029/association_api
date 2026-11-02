@@ -1,3 +1,4 @@
+using Inventory.Domain.Errors;
 using SharedKernel;
 
 namespace Inventory.Domain.Warehouses;
@@ -25,16 +26,16 @@ internal sealed class WarehouseKeeper : IAuditable
     public Guid EmployeeId { get; private set; }
     public DateOnly AssignedOn { get; private set; }
 
-    public static WarehouseKeeper Create(Guid warehouseId, Guid employeeId, DateOnly assignedOn)
+    public static Result<WarehouseKeeper> Create(Guid warehouseId, Guid employeeId, DateOnly assignedOn)
     {
         if (warehouseId == Guid.Empty)
         {
-            throw new ArgumentException("Warehouse id is required.", nameof(warehouseId));
+            return DomainErrors.IdRequired;
         }
 
         if (employeeId == Guid.Empty)
         {
-            throw new ArgumentException("Employee id is required.", nameof(employeeId));
+            return DomainErrors.IdRequired;
         }
 
         return new WarehouseKeeper(warehouseId, employeeId, assignedOn);

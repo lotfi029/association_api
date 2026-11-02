@@ -39,13 +39,13 @@ public sealed record SupplierHistoryRow(Guid ReceiptId, string ReceiptNumber, Gu
 public sealed record SupplierHistoryListPage(IReadOnlyList<SupplierHistoryRow> Items, int TotalCount);
 public sealed record GetSupplierHistoryReportQuery(Guid? WarehouseId, Guid? SupplierId, string? SupplierType, DateOnly? FromDate, DateOnly? ToDate, int Page, int PageSize, bool Export = false, string? Kind = null) : IQuery<SupplierHistoryListPage>;
 
-public sealed record DistributionReportRow(Guid DistributionId, string DistributionNumber, Guid WarehouseId, Guid BeneficiaryId, DateOnly DistributionDate, Guid ProductId, decimal Quantity);
+public sealed record DistributionReportRow(Guid DistributionId, string DistributionNumber, Guid WarehouseId, Guid FamilyId, DateOnly DistributionDate, Guid ProductId, decimal Quantity);
 public sealed record DistributionReportListPage(IReadOnlyList<DistributionReportRow> Items, int TotalCount);
-public sealed record GetDistributionReportQuery(DateOnly? FromDate, DateOnly? ToDate, Guid? WarehouseId, Guid? SupplierId, Guid? ProductId, Guid? BeneficiaryId, int Page, int PageSize, bool Export = false) : IQuery<DistributionReportListPage>;
+public sealed record GetDistributionReportQuery(DateOnly? FromDate, DateOnly? ToDate, Guid? WarehouseId, Guid? SupplierId, Guid? ProductId, Guid? FamilyId, int Page, int PageSize, bool Export = false) : IQuery<DistributionReportListPage>;
 
 public sealed record BeneficiaryAssistanceRow(Guid DistributionId, string DistributionNumber, DateOnly DistributionDate, Guid WarehouseId, Guid ProductId, decimal Quantity);
 public sealed record BeneficiaryAssistanceListPage(IReadOnlyList<BeneficiaryAssistanceRow> Items, int TotalCount);
-public sealed record GetBeneficiaryAssistanceReportQuery(Guid BeneficiaryId, Guid? WarehouseId, Guid? SupplierId, DateOnly? FromDate, DateOnly? ToDate, int Page, int PageSize, bool Export = false) : IQuery<BeneficiaryAssistanceListPage>;
+public sealed record GetBeneficiaryAssistanceReportQuery(Guid FamilyId, Guid? WarehouseId, Guid? SupplierId, DateOnly? FromDate, DateOnly? ToDate, int Page, int PageSize, bool Export = false) : IQuery<BeneficiaryAssistanceListPage>;
 
 public sealed record AidValueRow(Guid CategoryId, decimal ValuedQuantity, decimal TotalValue, decimal UnvaluedQuantity);
 public sealed record AidValueListPage(IReadOnlyList<AidValueRow> Items, int TotalCount);

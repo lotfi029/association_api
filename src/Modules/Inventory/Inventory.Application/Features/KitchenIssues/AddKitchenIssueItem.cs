@@ -1,6 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Allocation;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.KitchenIssues;
@@ -85,8 +86,13 @@ internal sealed class AddKitchenIssueItemHandler(InventoryDbContext db, IWarehou
                 return Result.Failure<IReadOnlyList<Guid>>(KitchenIssueErrors.BatchNotFound);
             }
 
-            var line = KitchenIssueItem.Create(issue.Id, command.ProductId, overrideBatchId, command.Quantity, isBatchOverridden: true);
-            db.KitchenIssueItems.Add(line);
+            Result<KitchenIssueItem> lineResult = KitchenIssueItem.Create(issue.Id, command.ProductId, overrideBatchId, command.Quantity, isBatchOverridden: true).AddTo(db.KitchenIssueItems);
+            if (lineResult.IsFailure)
+            {
+                return lineResult.Error;
+            }
+
+            KitchenIssueItem line = lineResult.Value!;
             created = [line];
         }
         else
@@ -102,7 +108,13 @@ internal sealed class AddKitchenIssueItemHandler(InventoryDbContext db, IWarehou
                 return Result.Failure<IReadOnlyList<Guid>>(KitchenIssueErrors.InsufficientStock);
             }
 
-            created = [.. allocation.Lines.Select(line => KitchenIssueItem.Create(issue.Id, command.ProductId, line.BatchId, line.Quantity))];
+            Result<List<KitchenIssueItem>> createdResult = allocation.Lines.Select(line => KitchenIssueItem.Create(issue.Id, command.ProductId, line.BatchId, line.Quantity)).Collect();
+            if (createdResult.IsFailure)
+            {
+                return createdResult.Error;
+            }
+
+            created = createdResult.Value!;
             db.KitchenIssueItems.AddRange(created);
         }
 

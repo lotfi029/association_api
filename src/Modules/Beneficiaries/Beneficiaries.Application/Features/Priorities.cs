@@ -40,7 +40,13 @@ internal sealed class CreatePriorityHandler(BeneficiariesDbContext db) : IComman
             return Result.Failure<Guid>(LookupErrors.PriorityRankTaken);
         }
 
-        var priority = BeneficiaryPriority.Create(command.NameAr.Trim(), command.Rank, command.ColorToken.Trim());
+        Result<BeneficiaryPriority> priorityResult = BeneficiaryPriority.Create(command.NameAr.Trim(), command.Rank, command.ColorToken.Trim());
+        if (priorityResult.IsFailure)
+        {
+            return priorityResult.Error;
+        }
+
+        BeneficiaryPriority priority = priorityResult.Value!;
         db.BeneficiaryPriorities.Add(priority);
         await db.SaveChangesAsync(ct);
         return Result.Success(priority.Id);
@@ -73,7 +79,12 @@ internal sealed class UpdatePriorityHandler(BeneficiariesDbContext db) : IComman
             return Result.Failure(LookupErrors.PriorityRankTaken);
         }
 
-        priority.Update(command.NameAr.Trim(), command.Rank, command.ColorToken.Trim());
+        Result updated = priority.Update(command.NameAr.Trim(), command.Rank, command.ColorToken.Trim());
+        if (updated.IsFailure)
+        {
+            return updated.Error;
+        }
+
         if (command.IsActive)
         {
             priority.Activate();

@@ -1,4 +1,6 @@
 using Beneficiaries.Domain;
+using Beneficiaries.Domain.CaseData;
+using Beneficiaries.Domain.Needs;
 using BuildingBlocks.Auditing;
 using BuildingBlocks.Outbox;
 using Microsoft.EntityFrameworkCore;
@@ -7,7 +9,7 @@ namespace Beneficiaries.Infrastructure;
 
 /// <summary>
 /// Owns schema <c>ben</c>. Plain <see cref="DbContext"/>, matching <c>InventoryDbContext</c>'s own
-/// N0-era shape. split-sup-ben Phase 4: <c>Beneficiary</c>/<c>BeneficiaryNeed</c>/<c>SocialStatus</c>/
+/// N0-era shape. split-sup-ben Phase 4: <c>Family</c>/<c>FamilyNeed</c>/<c>SocialStatus</c>/
 /// <c>CaseType</c> moved in from Inventory, data intact (<c>ALTER TABLE ... SET SCHEMA</c>, never
 /// copied), along with the <c>ben_number_seq</c> sequence (Phase 0's own C7 finding: not
 /// column-owned, so no <c>HasSequence</c> declaration is needed here even after the move - it is
@@ -15,20 +17,37 @@ namespace Beneficiaries.Infrastructure;
 /// </summary>
 internal sealed class BeneficiariesDbContext(DbContextOptions<BeneficiariesDbContext> options) : DbContext(options)
 {
-    public DbSet<Beneficiary> Beneficiaries => Set<Beneficiary>();
+    public DbSet<Family> Families => Set<Family>();
     public DbSet<SocialStatus> SocialStatuses => Set<SocialStatus>();
     public DbSet<CaseType> CaseTypes => Set<CaseType>();
     public DbSet<BeneficiaryPriority> BeneficiaryPriorities => Set<BeneficiaryPriority>();
-    public DbSet<BeneficiaryCaseType> BeneficiaryCaseTypes => Set<BeneficiaryCaseType>();
-    public DbSet<BeneficiaryAttachment> BeneficiaryAttachments => Set<BeneficiaryAttachment>();
+    public DbSet<FamilyCaseType> FamilyCaseTypes => Set<FamilyCaseType>();
+    public DbSet<Attachment> Attachments => Set<Attachment>();
 
     // FAM-A1: the members, the family history and the four member/family lookups.
-    public DbSet<FamilyMember> FamilyMembers => Set<FamilyMember>();
+    public DbSet<Beneficiary> Beneficiaries => Set<Beneficiary>();
     public DbSet<FamilyEvent> FamilyEvents => Set<FamilyEvent>();
     public DbSet<EducationStatus> EducationStatuses => Set<EducationStatus>();
     public DbSet<WorkStatus> WorkStatuses => Set<WorkStatus>();
     public DbSet<HealthStatus> HealthStatuses => Set<HealthStatus>();
     public DbSet<IncomeStatus> IncomeStatuses => Set<IncomeStatus>();
+
+    // FC A2: the case-study data and the needs tables (A3's logic).
+    public DbSet<Governorate> Governorates => Set<Governorate>();
+    public DbSet<Center> Centers => Set<Center>();
+    public DbSet<Village> Villages => Set<Village>();
+    public DbSet<IncomeType> IncomeTypes => Set<IncomeType>();
+    public DbSet<ExpenseType> ExpenseTypes => Set<ExpenseType>();
+    public DbSet<DocumentType> DocumentTypes => Set<DocumentType>();
+    public DbSet<FamilyIncome> FamilyIncomes => Set<FamilyIncome>();
+    public DbSet<FamilyExpense> FamilyExpenses => Set<FamilyExpense>();
+    public DbSet<FamilyHousing> FamilyHousing => Set<FamilyHousing>();
+    public DbSet<FamilyResearch> FamilyResearch => Set<FamilyResearch>();
+    public DbSet<NeedCategory> NeedCategories => Set<NeedCategory>();
+    public DbSet<Need> Needs => Set<Need>();
+    public DbSet<NeedLine> NeedLines => Set<NeedLine>();
+    public DbSet<NeedDocument> NeedDocuments => Set<NeedDocument>();
+    public DbSet<FamilyExport> FamilyExports => Set<FamilyExport>(); // FC A4
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

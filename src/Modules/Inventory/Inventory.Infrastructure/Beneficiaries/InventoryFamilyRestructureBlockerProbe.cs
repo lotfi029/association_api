@@ -12,9 +12,9 @@ internal sealed class InventoryFamilyRestructureBlockerProbe(InventoryDbContext 
     public async Task<IReadOnlyList<FamilyRestructureBlocker>> CountAsync(Guid familyId, CancellationToken ct = default) =>
     [
         new("draftDistribution", "المخزون", "توزيعات مسودة",
-            await db.Distributions.CountAsync(d => d.BeneficiaryId == familyId && d.Status == DistributionStatus.Draft, ct)),
+            await db.Distributions.CountAsync(d => d.FamilyId == familyId && d.Status == DistributionStatus.Draft, ct)),
         new("draftReturn", "المخزون", "مرتجعات مسودة",
-            await db.StockReturns.CountAsync(r => r.BeneficiaryId == familyId && r.Status == ReturnStatus.Draft, ct)),
+            await db.StockReturns.CountAsync(r => r.FamilyId == familyId && r.Status == ReturnStatus.Draft, ct)),
     ];
 #pragma warning restore AMS0002
 }

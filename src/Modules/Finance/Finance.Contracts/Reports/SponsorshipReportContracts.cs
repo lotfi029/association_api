@@ -36,12 +36,12 @@ public sealed record SponsorshipPaidOutReport(
     IReadOnlyList<SponsorshipPaidOutRow> Rows);
 
 public sealed record SponsorshipPaidOutRow(
-    Guid TransactionId, DateOnly Date, string Number, bool IsReversal, Guid BeneficiaryId, string BeneficiaryNameAr, decimal Amount,
+    Guid TransactionId, DateOnly Date, string Number, bool IsReversal, Guid FamilyId, string FamilyNameAr, decimal Amount,
     string? CategoryNameAr, string? AccountNameAr);
 
 public sealed record PaidOutMonthTotal(DateOnly MonthStart, decimal Amount);
 
-public sealed record PaidOutBeneficiaryTotal(Guid BeneficiaryId, string BeneficiaryNameAr, decimal Amount);
+public sealed record PaidOutBeneficiaryTotal(Guid FamilyId, string FamilyNameAr, decimal Amount);
 
-public sealed record GetSponsorshipPaidOutReportQuery(DateOnly? From, DateOnly? To, Guid? FundId, Guid? BeneficiaryId, int? Page = null, int? PageSize = null)
+public sealed record GetSponsorshipPaidOutReportQuery(DateOnly? From, DateOnly? To, Guid? FundId, Guid? FamilyId, int? Page = null, int? PageSize = null)
     : IQuery<SponsorshipPaidOutReport>;

@@ -1,4 +1,5 @@
 using BuildingBlocks;
+using BuildingBlocks.Persistence;
 using Finance.Application.Features.Entries;
 using Finance.Application.Features.Loans;
 using Finance.Application.Features.Sponsorships;
@@ -212,7 +213,12 @@ internal static class TransactionApproval
         // then never lock it; one as of today still does (the lock is AsOfDate >= Date).
         if (doc.Type == TransactionType.Reversal)
         {
-            doc.RedateReversal(OrganizationCalendar.ToLocalDate(new DateTimeOffset(nowUtc, TimeSpan.Zero)));
+            Result redateReversalResult = doc.RedateReversal(OrganizationCalendar.ToLocalDate(new DateTimeOffset(nowUtc, TimeSpan.Zero)));
+            if (redateReversalResult.IsFailure)
+            {
+                return redateReversalResult.Error;
+            }
+
             postings = TransactionPostings.For(doc, original);
         }
 
@@ -231,8 +237,21 @@ internal static class TransactionApproval
             return Result.Failure<FinancialTransaction>(posted.Error);
         }
 
-        doc.Approve(approverId, nowUtc);
-        original?.MarkReversedBy(doc.Id);
+        Result approveResult = doc.Approve(approverId, nowUtc);
+        if (approveResult.IsFailure)
+        {
+            return approveResult.Error;
+        }
+
+        if (original is not null)
+        {
+            Result markReversedByResult = original.MarkReversedBy(doc.Id);
+            if (markReversedByResult.IsFailure)
+            {
+                return markReversedByResult.Error;
+            }
+        }
+
 
         if (sponsorship is not null)
         {
@@ -250,11 +269,21 @@ internal static class TransactionApproval
         {
             if (doc.Type == TransactionType.Reversal)
             {
-                settled.Unsettle(doc.Amount);
+                Result unsettleResult = settled.Unsettle(doc.Amount);
+                if (unsettleResult.IsFailure)
+                {
+                    return unsettleResult.Error;
+                }
+
             }
             else
             {
-                settled.Settle(doc.Amount);
+                Result settleResult = settled.Settle(doc.Amount);
+                if (settleResult.IsFailure)
+                {
+                    return settleResult.Error;
+                }
+
             }
         }
 

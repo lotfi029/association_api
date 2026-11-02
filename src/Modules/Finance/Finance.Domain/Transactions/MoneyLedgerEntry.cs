@@ -1,4 +1,6 @@
 using Finance.Domain.Enums;
+using Finance.Domain.Errors;
+using SharedKernel;
 
 namespace Finance.Domain.Transactions;
 
@@ -51,23 +53,23 @@ internal sealed class MoneyLedgerEntry
     public DateTime PostedAtUtc { get; private set; }
     public Guid PostedBy { get; private set; }
 
-    public static MoneyLedgerEntry Record(
+    public static Result<MoneyLedgerEntry> Record(
         Guid accountId, Guid fundId, Guid? transactionId, decimal amount, LedgerEntryType entryType, DateOnly date,
         Guid? categoryId, Guid? kitchenId, DateTime postedAtUtc, Guid postedBy)
     {
         if (accountId == Guid.Empty)
         {
-            throw new ArgumentException("Account id is required.", nameof(accountId));
+            return DomainErrors.IdRequired;
         }
 
         if (amount == 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(amount), "A ledger row cannot move zero.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         if (transactionId is null && entryType != LedgerEntryType.Opening)
         {
-            throw new ArgumentException("Only an Opening row has no document.", nameof(transactionId));
+            return DomainErrors.IdRequired;
         }
 
         return new MoneyLedgerEntry(accountId, fundId, transactionId, amount, entryType, date, categoryId, kitchenId, postedAtUtc, postedBy);
