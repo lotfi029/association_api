@@ -17511,3 +17511,8 @@ projects referenced at least twice (only migration `Up`/`Down` are single); ever
 - **Byte-identical reads**: `fc2-capture` - 95/95 identical between `2ccb64d` (Part B) and this build, same data.
 - **Gates:** build `-warnaserror` 0; `format-check.sh` exit 0; `check-resx` 0 missing in every module (Beneficiaries 115
   codes after `Beneficiary.Inactive` went); regression fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, fam, bs = **138/138**.
+- **`Needs.cs` split** (1,197 lines, its own commit, a pure move): `NeedCategories.cs` (tree index, category rules and
+  handlers), `NeedReads.cs` (need reads), `NeedLines.cs` (line writes, waiting marks, need edit, lifecycle),
+  `NeedDocuments.cs` (upload / delete), `WaitingList.cs` (waiting list and counts). Same namespace; checked as a move - the
+  sorted lines of the five files equal the old file's plus only the repeated `using`/`namespace` header; build 0 errors,
+  format exit 0, `fc2-capture` 95/95 identical between `d245c0e` and the split build.
