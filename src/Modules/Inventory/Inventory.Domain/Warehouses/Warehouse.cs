@@ -1,4 +1,5 @@
 using Inventory.Domain.Enums;
+using Inventory.Domain.Errors;
 using SharedKernel;
 
 namespace Inventory.Domain.Warehouses;
@@ -35,23 +36,41 @@ internal sealed class Warehouse : Entity, IAuditable
 
     public void LinkToKitchen(Guid? kitchenId) => KitchenId = kitchenId;
 
-    public static Warehouse Create(
+    public static Result<Warehouse> Create(
         string code, string nameAr, WarehouseType warehouseType, string? address, string? notes)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(code);
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(code))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         return new Warehouse(code, nameAr, warehouseType, address, notes);
     }
 
-    public void Update(string code, string nameAr, WarehouseType warehouseType, string? address, string? notes)
+    public Result Update(string code, string nameAr, WarehouseType warehouseType, string? address, string? notes)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(code);
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(code))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         Code = code;
         NameAr = nameAr;
         WarehouseType = warehouseType;
         Address = address;
         Notes = notes;
+
+        return Result.Success();
     }
 
     public void Deactivate() => SetActive(false);

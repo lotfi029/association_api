@@ -1,4 +1,5 @@
 using Finance.Domain.Enums;
+using Finance.Domain.Errors;
 using SharedKernel;
 
 namespace Finance.Domain.Categories;
@@ -35,16 +36,22 @@ internal sealed class TransactionCategory : Entity, IAuditable
     /// <summary>Rev. 2 (D-R2-9): what the category is used for. Kinds 1/2/5 are system-only.</summary>
     public CategoryKind Kind { get; private set; }
 
-    public static TransactionCategory Create(
+    public static Result<TransactionCategory> Create(
         string code, string nameAr, CategoryDirection direction, CategoryAppliesTo appliesTo, Guid? parentId) =>
         New(code, nameAr, direction, appliesTo, parentId, isSystem: false);
 
     /// <summary>Seeding only (<c>FinanceSeeder</c>).</summary>
-    public static TransactionCategory Seed(
+    public static Result<TransactionCategory> Seed(
         string code, string nameAr, CategoryDirection direction, CategoryAppliesTo appliesTo, bool isSystem,
         CategoryKind kind = CategoryKind.Normal)
     {
-        TransactionCategory category = New(code, nameAr, direction, appliesTo, parentId: null, isSystem);
+        Result<TransactionCategory> created = New(code, nameAr, direction, appliesTo, parentId: null, isSystem);
+        if (created.IsFailure)
+        {
+            return created;
+        }
+
+        TransactionCategory category = created.Value!;
         category.Kind = kind;
         return category;
     }
@@ -52,46 +59,68 @@ internal sealed class TransactionCategory : Entity, IAuditable
     /// <summary>Rev. 2 seeding only: an existing user category with the exact name of a new system category (e.g.
     /// «الرواتب والأجور» created by hand) is adopted rather than duplicated - it takes the system code, kind and
     /// AppliesTo, becomes a system category and loses any parent (a system category has none).</summary>
-    public void AdoptAsSystem(string code, CategoryAppliesTo appliesTo, CategoryKind kind)
+    public Result AdoptAsSystem(string code, CategoryAppliesTo appliesTo, CategoryKind kind)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(code);
+        if (DomainErrors.Blank(code))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
         Code = code;
         AppliesTo = appliesTo;
         Kind = kind;
         ParentId = null;
         IsSystem = true;
         SetActive(true);
+
+        return Result.Success();
     }
 
     /// <summary>Rev. 2 seeding only: sets the kind of an existing system category (idempotent).</summary>
     public void SetKind(CategoryKind kind) => Kind = kind;
 
-    private static TransactionCategory New(
+    private static Result<TransactionCategory> New(
         string code, string nameAr, CategoryDirection direction, CategoryAppliesTo appliesTo, Guid? parentId, bool isSystem)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(code);
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(code))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         return new TransactionCategory(code, nameAr, direction, appliesTo, parentId, isSystem);
     }
 
     /// <summary>Names can change on any category. A system category keeps its <see cref="AppliesTo"/> and has no
     /// parent - the caller refuses a change to either (409).</summary>
-    public void Update(string nameAr, CategoryAppliesTo appliesTo, Guid? parentId)
+    public Result Update(string nameAr, CategoryAppliesTo appliesTo, Guid? parentId)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         NameAr = nameAr;
         AppliesTo = appliesTo;
         ParentId = parentId;
+
+        return Result.Success();
     }
 
-    public void Deactivate()
+    public Result Deactivate()
     {
         if (IsSystem)
         {
-            throw new InvalidOperationException("A system category cannot be deactivated.");
+            return FinanceErrors.SystemCategory;
         }
 
         SetActive(false);
+
+        return Result.Success();
     }
 
     public void Activate() => SetActive(true);

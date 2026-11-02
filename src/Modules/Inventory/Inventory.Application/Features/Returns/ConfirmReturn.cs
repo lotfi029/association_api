@@ -131,7 +131,12 @@ internal sealed class ConfirmReturnHandler(InventoryDbContext db, IWarehouseCont
                 now, nameof(StockReturn), stockReturn.Id, employeeId);
         }
 
-        stockReturn.Confirm(employeeId);
+        Result confirmResult = stockReturn.Confirm(employeeId);
+        if (confirmResult.IsFailure)
+        {
+            return confirmResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

@@ -101,7 +101,12 @@ internal sealed class UpdateDistributionHeaderHandler(
             || source != distribution.Source
             || supplierId != distribution.SourceSupplierId;
 
-        distribution.UpdateHeader(command.FamilyId, command.WarehouseId, command.DistributionDate, command.Notes, source, supplierId);
+        Result updateHeaderResult = distribution.UpdateHeader(command.FamilyId, command.WarehouseId, command.DistributionDate, command.Notes, source, supplierId);
+        if (updateHeaderResult.IsFailure)
+        {
+            return updateHeaderResult.Error;
+        }
+
 
         if (reallocate)
         {

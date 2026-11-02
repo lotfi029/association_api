@@ -1,3 +1,5 @@
+using Hr.Domain.Errors;
+using SharedKernel;
 namespace Hr.Domain.Identity;
 
 /// <summary>Persistence shape for the password-reuse policy (FR-ACT-005). The change-password
@@ -17,14 +19,18 @@ internal sealed class PasswordHistoryEntry
 
     /// <summary>Records a password hash the user has just started using, so a future change can
     /// reject reuse against it.</summary>
-    public static PasswordHistoryEntry Record(Guid userId, string passwordHash, DateTimeOffset now)
+    public static Result<PasswordHistoryEntry> Record(Guid userId, string passwordHash, DateTimeOffset now)
     {
         if (userId == Guid.Empty)
         {
-            throw new ArgumentException("User id cannot be empty.", nameof(userId));
+            return DomainErrors.IdRequired;
         }
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(passwordHash);
+        if (DomainErrors.Blank(passwordHash))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
         return new PasswordHistoryEntry
         {
             UserId = userId,

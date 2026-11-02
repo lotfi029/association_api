@@ -1,3 +1,4 @@
+using BuildingBlocks.Persistence;
 using Inventory.Domain.Batches;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -33,8 +34,8 @@ internal static class BatchResolver
             return existing;
         }
 
-        var batch = ProductBatch.Create(
-            productId, ProductBatch.UntrackedBatchNumber, expiryDate: null, productionDate: null, supplierId, sourceReceiptId: null, unitValue);
+        ProductBatch batch = ProductBatch.Create(
+            productId, ProductBatch.UntrackedBatchNumber, expiryDate: null, productionDate: null, supplierId, sourceReceiptId: null, unitValue).ValueOrThrow();
 
         db.ProductBatches.Add(batch);
 

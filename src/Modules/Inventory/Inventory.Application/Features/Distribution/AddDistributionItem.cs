@@ -1,6 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Allocation;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Distribution;
@@ -98,8 +99,13 @@ internal sealed class AddDistributionItemHandler(
                 return Result.Failure<IReadOnlyList<Guid>>(DistributionErrors.OverrideBatchNotFromSource);
             }
 
-            var line = DistributionItem.Create(distribution.Id, command.ProductId, overrideBatchId, command.Quantity, isBatchOverridden: true);
-            db.DistributionItems.Add(line);
+            Result<DistributionItem> lineResult = DistributionItem.Create(distribution.Id, command.ProductId, overrideBatchId, command.Quantity, isBatchOverridden: true).AddTo(db.DistributionItems);
+            if (lineResult.IsFailure)
+            {
+                return lineResult.Error;
+            }
+
+            DistributionItem line = lineResult.Value!;
             created = [line];
         }
         else
@@ -119,7 +125,13 @@ internal sealed class AddDistributionItemHandler(
                     : DistributionErrors.InsufficientStockFromSource);
             }
 
-            created = [.. allocation.Lines.Select(line => DistributionItem.Create(distribution.Id, command.ProductId, line.BatchId, line.Quantity))];
+            Result<List<DistributionItem>> createdResult = allocation.Lines.Select(line => DistributionItem.Create(distribution.Id, command.ProductId, line.BatchId, line.Quantity)).Collect();
+            if (createdResult.IsFailure)
+            {
+                return createdResult.Error;
+            }
+
+            created = createdResult.Value!;
             db.DistributionItems.AddRange(created);
         }
 

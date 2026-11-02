@@ -1,3 +1,4 @@
+using Inventory.Domain.Errors;
 using SharedKernel;
 
 namespace Inventory.Domain.Lookups;
@@ -21,17 +22,21 @@ internal sealed class UnitOfMeasure : Entity, IAuditable
     public string? Symbol { get; private set; }
     public bool AllowsFractions { get; private set; } = true;
 
-    public static UnitOfMeasure Create(string nameAr, string? symbol, bool allowsFractions) =>
-        !string.IsNullOrWhiteSpace(nameAr)
-            ? new UnitOfMeasure(nameAr, symbol, allowsFractions)
-            : throw new ArgumentException("Unit of measure name (Arabic) is required.", nameof(nameAr));
+    public static Result<UnitOfMeasure> Create(string nameAr, string? symbol, bool allowsFractions) =>
+        DomainErrors.Blank(nameAr) ? DomainErrors.NameRequired : new UnitOfMeasure(nameAr, symbol, allowsFractions);
 
-    public void Update(string nameAr, string? symbol, bool allowsFractions)
+    public Result Update(string nameAr, string? symbol, bool allowsFractions)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         NameAr = nameAr;
         Symbol = symbol;
         AllowsFractions = allowsFractions;
+
+        return Result.Success();
     }
 
     public void Deactivate() => SetActive(false);

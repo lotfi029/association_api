@@ -17523,3 +17523,105 @@ projects referenced at least twice (only migration `Up`/`Down` are single); ever
   failed whenever k reached 5 - the 2nd after every 31-day month (14 days in 2026–2027). The «Regular» check now uses grace
   `max(5, k + 1)`; the grace-0 «Late» literals and the §3.2 mirror comparison are unchanged. Live on this branch's build on
   2026-11-02 (k = 5, grace 6): fin11 12/12.
+
+## DR — every module's domain returns Result (branch claude/domain-result, stacked on claude/zen-tesla-fhzde4)
+
+Owner request after FC-FIX-2c: convert the other five domains the same way (every throw, guards and invariants included;
+new branch and draft PR). Counted at `e1dba56`: Finance 133, Kitchen 126, Inventory 123, Hr 39 (one more hit is a doc
+comment), Suppliers 4. One commit per module, smallest first.
+
+### DR-1 — shared helper + Suppliers
+- `DomainResults` moved from `Beneficiaries.Application` to `BuildingBlocks/Persistence/DomainResults.cs` (one copy for every
+  module): `AddTo(DbSet<T>)`, plus `ValueOrThrow()` / `ThrowIfFailed()` for system callers with no request to answer
+  (seeders, inbox handlers, jobs, auth infrastructure) - a domain refusal there stays an exception, exactly as when the
+  domain threw.
+- Every module's `Errors/DomainErrors.cs` uses the same code strings: `Domain.NameRequired`, `Domain.IdRequired`,
+  `Domain.NumberRequired` (resx since FC-FIX-2c) and three new generic codes, both resx: `Domain.ValueRequired`,
+  `Domain.ValueOutOfRange`, `Domain.ValueInvalid`.
+- Suppliers: `Supplier.Create`/`Update` and `SupplierProduct.Create` return `Result` (4 throws). `check-domain-throws.sh`'s
+  default list is now `Beneficiaries Suppliers`, and `format-check.sh` calls it with no argument (the list grows per commit).
+- Control: the gate's pattern finds the 4 throws in `HEAD`'s Suppliers domain; 0 after.
+- Gates: build `-warnaserror` 0, `format-check.sh` exit 0, proofs ds 11/11, fin6 9/9 (the shared fixture creates
+  suppliers through `Supplier.Create`).
+
+### DR-2 — Hr
+- 38 throws (the 39th hit is a doc comment) became `Result`: `Setting.Seed`/`SetValue`, `RefreshToken.Issue`,
+  `PasswordHistoryEntry.Record`, `AppRole.CreateCustom`/`Rename`/`EnsureDeletable`, `Employee.Create`/`Update`/
+  `UpdateIdentity`, `JobTitle`/`ContractType`/`Department` `Create`/`Update`, `EmployeeFile.Create`, and
+  `PermissionSet.Create` (the constructor is private now; `PermissionEvaluator.Evaluate` returns `Result<PermissionSet>`).
+- State checks reuse the existing codes: renaming / deleting a system role → `Role.SystemRoleCannotBeRenamed` /
+  `Role.SystemRoleCannotBeDeleted` (G2). `DeleteRole`/`UpdateRole` lose their `try/catch (InvalidOperationException)` - the
+  same answer now comes from the `Result`. Guards use `Hr.Domain/Errors/DomainErrors.cs` (the shared generic codes).
+- `Employee.Update`/`UpdateIdentity` check every blank before changing anything (the throwing version could fail half-way).
+- System callers keep throwing on a refusal: every seeder, `RefreshTokenIssuer`, `EffectivePermissionService`
+  (`ValueOrThrow`). Handlers return the error.
+- No answer changed: the validators already refuse every blank, and the role state checks were already mapped to 409.
+- Gates: build `-warnaserror` 0, `format-check.sh` exit 0 (Hr added to the throw gate), `check-resx` 0 missing. Proofs rv1,
+  rv6, rv2: 28/28 (7 + 15 + 6).
+
+### DR-3 — Inventory
+- 123 throws became `Result` across 27 files: every `Create`/`Record`/`Seed` factory and the mutators that could fail
+  (`StockAdjustment.CancelDraft`/`Confirm`, `Distribution.UpdateHeader`/`EnsureSourceInvariant`/`Cancel`,
+  `KitchenIssue.Cancel`, `ProductCategory`/`UnitOfMeasure`/`Product`/`Warehouse`/`PurchaseOrder`/`StockReceiptItem` `Update`,
+  `ProductStockLevel.SetMinimumQuantity`, `PurchaseOrder.Cancel`, `StockReceipt.UpdateHeader`/`Confirm`/`Cancel`,
+  `StockReturn.Confirm`/`Cancel`, `StockTransfer.Dispatch`/`Receive`, `StockTransferItem.RecordReceivedQuantity`,
+  `Setting.SetValue`).
+- State checks reuse existing codes (`Adjustment.NotDraft`); guards use `Inventory.Domain/Errors/DomainErrors.cs`.
+- `DomainResults.Collect()` (BuildingBlocks) turns a FEFO allocation's per-line results into one: the first failure or
+  every line - used by add-item and the confirm-time re-allocation of distributions, kitchen issues, returns, transfers.
+- System callers throw through `ValueOrThrow`: `BatchResolver`, `StockTransactionWriter`, the two inbox handlers
+  (`KitchenPurchaseRequested`, `MaterialsReturnedFromKitchen`) and both seeders - their failure path is unchanged
+  (exception → outbox retry / boot failure).
+- No answer changed that the validators did not already refuse.
+- Gates: build `-warnaserror` 0, `format-check.sh` exit 0 (Inventory added to the throw gate), `check-resx` 0 missing.
+  Proofs: rv3, ds, ks1, ks2 in one run 33/34 - ds C1 counted 71.5 available instead of 28: rv3 ran first and left stock on
+  the shared fixture; ds alone right after: 11/11 (order-dependent fixture, not this change).
+
+### DR-4 — Kitchen
+- 126 throws became `Result` across 31 files: every factory (`Create`, `CreateExtra`, `CreateForExtra`, `Record`),
+  `MealBatchAllocator.Allocate`, and the mutators that could fail (stock, delivery, request, write-off, return, production
+  order/line, extra, plan, season, sponsor, meal batch and distribution).
+- The one state throw («Only a Wasted transaction may be system-authored») and the guards use
+  `Kitchen.Domain/Errors/DomainErrors.cs`. `DomainErrors.Blank` carries `[NotNullWhen(false)]`, so a checked note needs no `!`.
+- Handlers return the error; a FEFO allocation's per-line results go through `DomainResults.Collect()`.
+  `ShortageRequestFactory.CreateAsync` and `PlanReleaseService.AddPurchaseSharesAsync` now return `Result` and their callers
+  check it. System callers keep throwing (`ValueOrThrow` / `ThrowIfFailed`): `KitchenLedgerWriter`, `MealLedgerWriter`,
+  `TopUpService`, `ExtraDocuments`, `ExtraPurchaseInbox`, `MaterialsIssuedToKitchenHandler`, `MealExpiryWriteOffJob`.
+- No answer changed that the validators or the handlers' own checks did not already refuse.
+- Gates: build `-warnaserror` 0, `format-check.sh` exit 0 (Kitchen added to the throw gate), `check-resx` 0 missing.
+  Proofs kw, fix1, fix2, fix4, fix5, fix6, se1, se2, se3, kx, kxf6: 118/118.
+
+### DR-5 — Finance
+- 133 throws became `Result` across 20 files, then a fixed-point pass carried `Result` up through every domain method that
+  calls one (`Expect`, `EnsureDraft`, `Move`, `Set`, `Base`, `SetCore`, `Settle`...): every factory (`Create`, `Register*`,
+  `New*`, `Allocate`, `Relay`, `Opening`, `Grant`, `Record`, `Seed*`, `MirrorOf`), every status transition, `LoanMath.Terms`,
+  `SponsorshipScheduleBuilder.StartOf`/`Build`/`BuildRolling` (both builders refuse an undefined interval unit first, so their
+  own `StartOf` calls can't fail) and `LoanRepack.Apply`.
+- State checks reuse existing codes: `Sponsorship.InvalidTransition`, `Reconciliation.InvalidTransition`,
+  `Finance.InvalidTransition`/`NotEditable`/`AlreadyReversed`/`CannotReverseReversal`, `Loan.InvalidTransition`/
+  `ProductLocked`, `Entry.InvalidTransition`/`HasSettlements`/`OverSettled`, `Asset.Disposed`/`NotDisposed`,
+  `Finance.SystemFund`/`SystemCategory`, `Payroll.NotDraft`. `LoanMath.AddMonthsClamped` is `date.AddMonths(months)` - exactly
+  `StartOf`'s month arm (the EDATE clamp), so the loan figures can't change.
+- Handlers return the error. The money helpers that return no `Result` keep throwing (`ThrowIfFailed`/`ValueOrThrow`):
+  `LoanLedger`, `SponsorshipLedger`, `SponsorshipScheduleExtender`, `MoneyLedgerEngine`, the seeders, `LoanRepackSeeder` and
+  the inbox handlers - the same behaviour as before (they run after the handler's own checks, inside its transaction).
+- **A runtime-only trap, found by fin13 and fixed:** `DbContext.Add<T>(entity)` is generic, so `db.Add(AssetDepreciation.Create(...))`
+  compiled with `T = Result<AssetDepreciation>` and failed at run time (500 «entity type 'Result<AssetDepreciation>' was not
+  found»). Every `db.Add`/`AddRange`/`Attach` in all six modules was then checked: that was the only one. A typed
+  `DbSet<T>.Add` can't take a `Result`, so the trap is the untyped `DbContext` overloads only.
+- Gates: build `-warnaserror` 0, `format-check.sh` exit 0 (Finance added - the throw gate now covers all six domains),
+  `check-resx` 0 missing. Proofs fin1-fin15, ld1, rv5, csv1: 198/199 after the fix (fin13 12/12); the one failure is fin11 8,
+  the known date-dependent proof (RUN-STATE).
+
+### DR-6 — docs and the full suite
+- CLAUDE.md `## DR`; H1's "guards stay thrown" and FC-FIX-2's "the other modules keep H1" marked superseded (kept as history).
+- Before/after against the pre-DR build (`e1dba56`, a worktree on :5281) with no write in between: `fc2-capture` 95/95
+  identical, `kxf6-problem-capture` 8/8 byte-identical, and 29 further list/report reads across Finance, Inventory, Kitchen,
+  Hr and Suppliers identical (status, `X-Total-Count`, body).
+- Full `run.mjs` on the final build: **537/538**. The one failure is fin11 8, the known date-dependent proof (RUN-STATE). The
+  API log has no `GlobalExceptionHandler` failure (no 500) for the whole run.
+- **fin11 8 no longer depends on the date.** The proof's dated loan falls due k days back (k = 2..5, chosen so the day is
+  ≤ 28); a loan is late once `due + grace ≤ today`, so the fixed «grace 5 → Regular» failed whenever k reached 5 - the 2nd
+  after every 31-day month (14 days in 2026–2027, today included). The «Regular» check now uses grace `max(5, k + 1)`; the
+  grace-0 «Late» literals and the §3.2 mirror comparison are unchanged. A node check over every date of 2026–2027: k ≤ 5,
+  the new grace always above k. Live on 2026-11-02 (k = 5, grace 6): fin11 12/12. The full suite has no known failure left.

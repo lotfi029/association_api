@@ -1,3 +1,4 @@
+using Hr.Domain.Errors;
 using SharedKernel;
 
 namespace Hr.Domain.Identity;
@@ -52,15 +53,23 @@ internal sealed class RefreshToken : Entity
     /// it with a different meaning under the same name.</summary>
     public bool IsRevoked => RevokedAt is not null;
 
-    public static RefreshToken Issue(Guid employeeId, string tokenHash, DateTimeOffset expiresAt, string securityStampSnapshot)
+    public static Result<RefreshToken> Issue(Guid employeeId, string tokenHash, DateTimeOffset expiresAt, string securityStampSnapshot)
     {
         if (employeeId == Guid.Empty)
         {
-            throw new ArgumentException("Employee id cannot be empty.", nameof(employeeId));
+            return DomainErrors.IdRequired;
         }
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(tokenHash);
-        ArgumentNullException.ThrowIfNull(securityStampSnapshot);
+        if (DomainErrors.Blank(tokenHash))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
+        if (securityStampSnapshot is null)
+        {
+            return DomainErrors.ValueRequired;
+        }
+
         return new RefreshToken(employeeId, tokenHash, expiresAt, securityStampSnapshot);
     }
 

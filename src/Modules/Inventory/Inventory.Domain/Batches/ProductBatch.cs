@@ -1,3 +1,4 @@
+using Inventory.Domain.Errors;
 using SharedKernel;
 
 namespace Inventory.Domain.Batches;
@@ -42,14 +43,18 @@ internal sealed class ProductBatch : Entity, IAuditable
     /// (ADR-INV-003).</summary>
     public const string UntrackedBatchNumber = "(none)";
 
-    public static ProductBatch Create(Guid productId, string batchNumber, DateOnly? expiryDate, DateOnly? productionDate, Guid? supplierId, Guid? sourceReceiptId, decimal? unitValue)
+    public static Result<ProductBatch> Create(Guid productId, string batchNumber, DateOnly? expiryDate, DateOnly? productionDate, Guid? supplierId, Guid? sourceReceiptId, decimal? unitValue)
     {
         if (productId == Guid.Empty)
         {
-            throw new ArgumentException("Product id is required.", nameof(productId));
+            return DomainErrors.IdRequired;
         }
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(batchNumber);
+        if (DomainErrors.Blank(batchNumber))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
         return new ProductBatch(productId, batchNumber, expiryDate, productionDate, supplierId, sourceReceiptId, unitValue);
     }
 

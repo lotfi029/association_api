@@ -1,3 +1,4 @@
+using SharedKernel;
 namespace Finance.Domain.Loans;
 
 /// <summary>
@@ -11,13 +12,13 @@ namespace Finance.Domain.Loans;
 /// </summary>
 internal static class LoanRepack
 {
-    public static IReadOnlyList<LoanAllocation>? Apply(
+    public static Result<IReadOnlyList<LoanAllocation>?> Apply(
         IReadOnlyList<LoanInstallment> installments, IReadOnlyList<LoanAllocation> live,
         IReadOnlyDictionary<Guid, (DateTime? ApprovedAtUtc, string Number)> documents, Guid causeId, DateTime nowUtc)
     {
         if (live.Count == 0)
         {
-            return null;
+            return Result.Success<IReadOnlyList<LoanAllocation>?>(null);
         }
 
         var sources = live.GroupBy(a => a.TransactionId)
@@ -55,19 +56,39 @@ internal static class LoanRepack
         List<string> target = [.. layout.Select(x => Key(x.TransactionId, x.InstallmentId, x.Amount)).Order(StringComparer.Ordinal)];
         if (current.SequenceEqual(target, StringComparer.Ordinal))
         {
-            return null;
+            return Result.Success<IReadOnlyList<LoanAllocation>?>(null);
         }
 
         foreach (LoanAllocation allocation in live)
         {
-            allocation.Reverse(causeId, nowUtc);
+            Result reverseResult = allocation.Reverse(causeId, nowUtc);
+            if (reverseResult.IsFailure)
+            {
+                return reverseResult.Error;
+            }
         }
 
         foreach (LoanInstallment installment in installments)
         {
-            installment.SetPaid(paid[installment.Id]);
+            Result setPaidResult = installment.SetPaid(paid[installment.Id]);
+            if (setPaidResult.IsFailure)
+            {
+                return setPaidResult.Error;
+            }
         }
 
-        return [.. layout.Select(x => LoanAllocation.Relay(x.TransactionId, x.LoanId, x.InstallmentId, x.Amount, nowUtc))];
+        List<LoanAllocation> relaid = [];
+        foreach ((Guid? transactionId, Guid loanId, Guid installmentId, decimal amount) in layout)
+        {
+            Result<LoanAllocation> row = LoanAllocation.Relay(transactionId, loanId, installmentId, amount, nowUtc);
+            if (row.IsFailure)
+            {
+                return row.Error;
+            }
+
+            relaid.Add(row.Value!);
+        }
+
+        return Result.Success<IReadOnlyList<LoanAllocation>?>(relaid);
     }
 }

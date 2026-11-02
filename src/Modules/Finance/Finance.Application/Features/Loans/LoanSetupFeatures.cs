@@ -1,6 +1,7 @@
 using System.Globalization;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using Finance.Contracts;
 using Finance.Contracts.Loans;
 using Finance.Domain.Enums;
@@ -98,8 +99,13 @@ internal sealed class CreateLoanCenterHandler(FinanceDbContext db) : ICommandHan
             return Result.Failure<Guid>(LoanErrors.NameTaken);
         }
 
-        var center = LoanCenter.Create(name);
-        db.LoanCenters.Add(center);
+        Result<LoanCenter> centerResult = LoanCenter.Create(name).AddTo(db.LoanCenters);
+        if (centerResult.IsFailure)
+        {
+            return centerResult.Error;
+        }
+
+        LoanCenter center = centerResult.Value!;
         await db.SaveChangesAsync(ct);
         return Result.Success(center.Id);
     }
@@ -180,8 +186,13 @@ internal sealed class CreateLoanVillageHandler(FinanceDbContext db) : ICommandHa
             return Result.Failure<Guid>(LoanErrors.NameTaken);
         }
 
-        var village = LoanVillage.Create(command.CenterId, name);
-        db.LoanVillages.Add(village);
+        Result<LoanVillage> villageResult = LoanVillage.Create(command.CenterId, name).AddTo(db.LoanVillages);
+        if (villageResult.IsFailure)
+        {
+            return villageResult.Error;
+        }
+
+        LoanVillage village = villageResult.Value!;
         await db.SaveChangesAsync(ct);
         return Result.Success(village.Id);
     }
@@ -212,7 +223,12 @@ internal sealed class UpdateLoanVillageHandler(FinanceDbContext db) : ICommandHa
             return Result.Failure(LoanErrors.NameTaken);
         }
 
-        village.Update(command.CenterId, name);
+        Result updateResult2 = village.Update(command.CenterId, name);
+        if (updateResult2.IsFailure)
+        {
+            return updateResult2.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -256,8 +272,13 @@ internal sealed class CreateLoanProjectHandler(FinanceDbContext db) : ICommandHa
             return Result.Failure<Guid>(LoanErrors.NameTaken);
         }
 
-        var project = LoanProject.Create(name);
-        db.LoanProjects.Add(project);
+        Result<LoanProject> projectResult = LoanProject.Create(name).AddTo(db.LoanProjects);
+        if (projectResult.IsFailure)
+        {
+            return projectResult.Error;
+        }
+
+        LoanProject project = projectResult.Value!;
         await db.SaveChangesAsync(ct);
         return Result.Success(project.Id);
     }
@@ -384,8 +405,13 @@ internal sealed class CreateLoanProductHandler(FinanceDbContext db) : ICommandHa
             return Result.Failure<Guid>(LoanErrors.NameTaken);
         }
 
-        var product = LoanProduct.Create(name, command.Amount, command.DiscountRate, command.Months, command.Notes?.Trim());
-        db.LoanProducts.Add(product);
+        Result<LoanProduct> productResult = LoanProduct.Create(name, command.Amount, command.DiscountRate, command.Months, command.Notes?.Trim()).AddTo(db.LoanProducts);
+        if (productResult.IsFailure)
+        {
+            return productResult.Error;
+        }
+
+        LoanProduct product = productResult.Value!;
         await db.SaveChangesAsync(ct);
         return Result.Success(product.Id);
     }
@@ -414,7 +440,12 @@ internal sealed class UpdateLoanProductHandler(FinanceDbContext db) : ICommandHa
             return Result.Failure(LoanErrors.NameTaken);
         }
 
-        product.Update(name, command.Amount, command.DiscountRate, command.Months, command.Notes?.Trim());
+        Result updateResult = product.Update(name, command.Amount, command.DiscountRate, command.Months, command.Notes?.Trim());
+        if (updateResult.IsFailure)
+        {
+            return updateResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -476,12 +507,22 @@ internal sealed class UpdateLoanSettingsHandler(FinanceDbContext db, ICurrentUse
         string grace = command.LateGraceDays.ToString(CultureInfo.InvariantCulture);
         if (settings[FinanceSettingKeys.LoansDaysToExecution].Value != days)
         {
-            settings[FinanceSettingKeys.LoansDaysToExecution].SetValue(days, user, now);
+            Result setValueResult2 = settings[FinanceSettingKeys.LoansDaysToExecution].SetValue(days, user, now);
+            if (setValueResult2.IsFailure)
+            {
+                return setValueResult2.Error;
+            }
+
         }
 
         if (settings[FinanceSettingKeys.LoansLateGraceDays].Value != grace)
         {
-            settings[FinanceSettingKeys.LoansLateGraceDays].SetValue(grace, user, now);
+            Result setValueResult = settings[FinanceSettingKeys.LoansLateGraceDays].SetValue(grace, user, now);
+            if (setValueResult.IsFailure)
+            {
+                return setValueResult.Error;
+            }
+
         }
 
         await db.SaveChangesAsync(ct);

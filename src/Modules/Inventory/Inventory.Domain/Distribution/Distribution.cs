@@ -1,4 +1,5 @@
 using Inventory.Domain.Enums;
+using Inventory.Domain.Errors;
 using SharedKernel;
 
 namespace Inventory.Domain.Distribution;
@@ -46,26 +47,34 @@ internal sealed class Distribution : Entity, IAuditable
 
     public Guid? SourceSupplierId { get; private set; }
 
-    public static Distribution Create(
+    public static Result<Distribution> Create(
         string distributionNumber, Guid beneficiaryId, Guid warehouseId, DateOnly distributionDate, Guid issuedByEmployeeId, string? notes,
         DistributionSource source, Guid? sourceSupplierId)
     {
-        EnsureSourceInvariant(source, sourceSupplierId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(distributionNumber);
+        Result ensureSourceInvariantResult2 = EnsureSourceInvariant(source, sourceSupplierId);
+        if (ensureSourceInvariantResult2.IsFailure)
+        {
+            return ensureSourceInvariantResult2.Error;
+        }
+
+        if (DomainErrors.Blank(distributionNumber))
+        {
+            return DomainErrors.NumberRequired;
+        }
 
         if (beneficiaryId == Guid.Empty)
         {
-            throw new ArgumentException("Beneficiary id is required.", nameof(beneficiaryId));
+            return DomainErrors.IdRequired;
         }
 
         if (warehouseId == Guid.Empty)
         {
-            throw new ArgumentException("Warehouse id is required.", nameof(warehouseId));
+            return DomainErrors.IdRequired;
         }
 
         if (issuedByEmployeeId == Guid.Empty)
         {
-            throw new ArgumentException("Issued-by employee id is required.", nameof(issuedByEmployeeId));
+            return DomainErrors.IdRequired;
         }
 
         return new Distribution(distributionNumber, beneficiaryId, warehouseId, distributionDate, issuedByEmployeeId, notes, source, sourceSupplierId);
@@ -73,20 +82,25 @@ internal sealed class Distribution : Entity, IAuditable
 
     /// <summary>FR-DST-004: a Draft header is freely editable - the handler checks
     /// <see cref="Status"/> before calling this. DS-A: the source travels with the header.</summary>
-    public void UpdateHeader(
+    public Result UpdateHeader(
         Guid beneficiaryId, Guid warehouseId, DateOnly distributionDate, string? notes,
         DistributionSource source, Guid? sourceSupplierId)
     {
-        EnsureSourceInvariant(source, sourceSupplierId);
+        Result ensureSourceInvariantResult = EnsureSourceInvariant(source, sourceSupplierId);
+        if (ensureSourceInvariantResult.IsFailure)
+        {
+            return ensureSourceInvariantResult.Error;
+        }
+
 
         if (beneficiaryId == Guid.Empty)
         {
-            throw new ArgumentException("Beneficiary id is required.", nameof(beneficiaryId));
+            return DomainErrors.IdRequired;
         }
 
         if (warehouseId == Guid.Empty)
         {
-            throw new ArgumentException("Warehouse id is required.", nameof(warehouseId));
+            return DomainErrors.IdRequired;
         }
 
         FamilyId = beneficiaryId;
@@ -95,18 +109,22 @@ internal sealed class Distribution : Entity, IAuditable
         Notes = notes;
         Source = source;
         SourceSupplierId = sourceSupplierId;
+
+        return Result.Success();
     }
 
     /// <summary>DS-A (A2): a contract violation, like the existing id guards - the validators reject
     /// a mismatched pair with a 400 before it can reach the domain.</summary>
-    private static void EnsureSourceInvariant(DistributionSource source, Guid? sourceSupplierId)
+    private static Result EnsureSourceInvariant(DistributionSource source, Guid? sourceSupplierId)
     {
         bool isSupplier = source == DistributionSource.Supplier;
         bool hasSupplier = sourceSupplierId is not null;
         if (isSupplier != hasSupplier)
         {
-            throw new ArgumentException("A supplier id is required exactly when the source is Supplier.", nameof(sourceSupplierId));
+            return DomainErrors.IdRequired;
         }
+
+        return Result.Success();
     }
 
     /// <summary>FR-DST-009. BS-A1: no entitlement override any more (the Needs feature is gone).</summary>
@@ -116,12 +134,17 @@ internal sealed class Distribution : Entity, IAuditable
     /// own schema (unlike <c>StockReceipt</c>) left this to the audit trail, matching H4's
     /// ChangeTracker-diff precedent; not added here to stay faithful to that schema rather than
     /// silently "fixing" an asymmetry that was never a gap.</summary>
-    public void Cancel(string reason)
+    public Result Cancel(string reason)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        if (DomainErrors.Blank(reason))
+        {
+            return DomainErrors.ValueRequired;
+        }
 
         Status = DistributionStatus.Cancelled;
         CancelReason = reason;
+
+        return Result.Success();
     }
 
     /// <summary>FR-DST-005. The metadata row's own lifetime is independent (BR-007) - this only

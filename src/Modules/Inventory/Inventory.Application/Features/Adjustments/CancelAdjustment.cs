@@ -49,7 +49,12 @@ internal sealed class CancelAdjustmentHandler(InventoryDbContext db, IWarehouseC
             return Result.Failure(AdjustmentErrors.NotDraft);
         }
 
-        adjustment.CancelDraft();
+        Result cancelDraftResult = adjustment.CancelDraft();
+        if (cancelDraftResult.IsFailure)
+        {
+            return cancelDraftResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

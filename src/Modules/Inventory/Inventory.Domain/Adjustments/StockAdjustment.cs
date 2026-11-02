@@ -1,4 +1,5 @@
 using Inventory.Domain.Enums;
+using Inventory.Domain.Errors;
 using SharedKernel;
 
 namespace Inventory.Domain.Adjustments;
@@ -34,23 +35,26 @@ internal sealed class StockAdjustment : Entity, IAuditable
     public Guid CreatedByEmployeeId { get; private set; }
     public Guid? ConfirmedByEmployeeId { get; private set; }
 
-    public static StockAdjustment Create(string adjustmentNumber, Guid warehouseId, DateOnly adjustmentDate, AdjustmentReason reason, string? reasonText, Guid createdByEmployeeId)
+    public static Result<StockAdjustment> Create(string adjustmentNumber, Guid warehouseId, DateOnly adjustmentDate, AdjustmentReason reason, string? reasonText, Guid createdByEmployeeId)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(adjustmentNumber);
+        if (DomainErrors.Blank(adjustmentNumber))
+        {
+            return DomainErrors.NumberRequired;
+        }
 
         if (warehouseId == Guid.Empty)
         {
-            throw new ArgumentException("Warehouse id is required.", nameof(warehouseId));
+            return DomainErrors.IdRequired;
         }
 
         if (reason == AdjustmentReason.Other && string.IsNullOrWhiteSpace(reasonText))
         {
-            throw new ArgumentException("Reason text is required when the reason is Other.", nameof(reasonText));
+            return DomainErrors.ValueRequired;
         }
 
         if (createdByEmployeeId == Guid.Empty)
         {
-            throw new ArgumentException("Created-by employee id is required.", nameof(createdByEmployeeId));
+            return DomainErrors.IdRequired;
         }
 
         return new StockAdjustment(adjustmentNumber, warehouseId, adjustmentDate, reason, reasonText, createdByEmployeeId);
@@ -62,25 +66,29 @@ internal sealed class StockAdjustment : Entity, IAuditable
     /// <summary>RV3 (INV-F6): discards a Draft (BR-007 - a status, never a delete). No stock moved for a
     /// Draft, so there is nothing to reverse. No reason column exists for adjustments, and RV3 adds no
     /// migration: who and when are in the audit log (<c>StockAdjustment</c> is <c>IAuditable</c>).</summary>
-    public void CancelDraft()
+    public Result CancelDraft()
     {
         if (Status != AdjustmentStatus.Draft)
         {
-            throw new InvalidOperationException("Only a Draft adjustment can be cancelled.");
+            return AdjustmentErrors.NotDraft;
         }
 
         Status = AdjustmentStatus.Cancelled;
+
+        return Result.Success();
     }
 
-    public void Confirm(Guid confirmedByEmployeeId)
+    public Result Confirm(Guid confirmedByEmployeeId)
     {
         if (confirmedByEmployeeId == Guid.Empty)
         {
-            throw new ArgumentException("Confirming employee id is required.", nameof(confirmedByEmployeeId));
+            return DomainErrors.IdRequired;
         }
 
         Status = AdjustmentStatus.Confirmed;
         ConfirmedByEmployeeId = confirmedByEmployeeId;
+
+        return Result.Success();
     }
     /// <summary>INV-FIX-1/H9. Called by every add/update/remove of a Draft line - bumps this
     /// header's own xmin (via SharedKernel.Entity.Touch) with no other state change, so a

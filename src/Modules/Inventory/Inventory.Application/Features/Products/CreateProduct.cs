@@ -45,9 +45,15 @@ internal sealed class CreateProductHandler(InventoryDbContext db) : ICommandHand
             return Result.Failure<Guid>(ProductErrors.SkuTaken);
         }
 
-        var product = Product.Create(
+        Result<Product> productResult = Product.Create(
             sku, command.NameAr, command.CategoryId, command.UnitOfMeasureId,
             command.IsBatchTracked, command.ShelfLifeDays, command.Description);
+        if (productResult.IsFailure)
+        {
+            return productResult.Error;
+        }
+
+        Product product = productResult.Value!;
 
         db.Products.Add(product);
         await db.SaveChangesAsync(ct);

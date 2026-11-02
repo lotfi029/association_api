@@ -1,4 +1,5 @@
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using Finance.Contracts.Funds;
 using Finance.Domain.Errors;
 using Finance.Domain.Funds;
@@ -31,8 +32,13 @@ internal sealed class CreateFundHandler(FinanceDbContext db) : ICommandHandler<C
             return Result.Failure<Guid>(FinanceErrors.FundCodeTaken);
         }
 
-        var fund = Fund.Create(code, command.NameAr.Trim(), command.Notes);
-        db.Funds.Add(fund);
+        Result<Fund> fundResult = Fund.Create(code, command.NameAr.Trim(), command.Notes).AddTo(db.Funds);
+        if (fundResult.IsFailure)
+        {
+            return fundResult.Error;
+        }
+
+        Fund fund = fundResult.Value!;
         await db.SaveChangesAsync(ct);
         return Result.Success(fund.Id);
     }

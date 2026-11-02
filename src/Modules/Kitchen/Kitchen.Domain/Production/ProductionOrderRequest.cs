@@ -1,3 +1,4 @@
+using Kitchen.Domain.Errors;
 using SharedKernel;
 
 namespace Kitchen.Domain.Production;
@@ -24,11 +25,11 @@ internal sealed class ProductionOrderRequest : Entity, IAuditable
     public Guid ProductionOrderId { get; private set; }
     public Guid MaterialRequestId { get; private set; }
 
-    public static ProductionOrderRequest Create(Guid productionOrderId, Guid materialRequestId)
+    public static Result<ProductionOrderRequest> Create(Guid productionOrderId, Guid materialRequestId)
     {
         if (productionOrderId == Guid.Empty || materialRequestId == Guid.Empty)
         {
-            throw new ArgumentException("Order and request are required.");
+            return DomainErrors.IdRequired;
         }
 
         return new ProductionOrderRequest(productionOrderId, materialRequestId);

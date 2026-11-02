@@ -108,7 +108,12 @@ internal sealed class ConfirmMaterialWriteOffHandler(KitchenDbContext db, IKitch
                 KitchenStockTransactionType.WrittenOff, now, nameof(MaterialWriteOff), writeOff.Id, employeeId);
         }
 
-        writeOff.Confirm(employeeId);
+        Result confirmResult = writeOff.Confirm(employeeId);
+        if (confirmResult.IsFailure)
+        {
+            return confirmResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

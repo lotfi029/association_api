@@ -50,7 +50,13 @@ internal sealed class CreateWarehouseHandler(InventoryDbContext db, IKitchenDire
             return Result.Failure<Guid>(WarehouseErrors.KitchenNotFound);
         }
 
-        var warehouse = Warehouse.Create(command.Code, command.NameAr, warehouseType, command.Address, command.Notes);
+        Result<Warehouse> warehouseResult = Warehouse.Create(command.Code, command.NameAr, warehouseType, command.Address, command.Notes);
+        if (warehouseResult.IsFailure)
+        {
+            return warehouseResult.Error;
+        }
+
+        Warehouse warehouse = warehouseResult.Value!;
         warehouse.LinkToKitchen(command.KitchenId);
 
         db.Warehouses.Add(warehouse);

@@ -41,8 +41,16 @@ internal sealed class Season : Entity, IAuditable
 
     public static Result<Season> Create(string code, string nameAr, Guid kitchenId, DateOnly startDate, DateOnly endDate)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(code);
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(code))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         return endDate < startDate
             ? Result.Failure<Season>(SeasonErrors.InvalidDates)
             : Result.Success(new Season(code, nameAr, kitchenId, startDate, endDate));
@@ -51,7 +59,11 @@ internal sealed class Season : Entity, IAuditable
     /// <summary>Planned only - the name and dates of an Active or Closed season are history.</summary>
     public Result Update(string nameAr, DateOnly startDate, DateOnly endDate)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         if (Status != SeasonStatus.Planned)
         {
             return Result.Failure(SeasonErrors.NotPlanned);

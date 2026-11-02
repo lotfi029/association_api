@@ -1,5 +1,6 @@
 using Beneficiaries.Contracts;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Distributions;
@@ -91,8 +92,13 @@ internal sealed class AddMealDistributionLineHandler(KitchenDbContext db, IKitch
             return Result.Failure<Guid>(MealDistributionErrors.MealNotFound);
         }
 
-        var line = MealDistributionLine.Create(distribution.Id, distribution.Mode, command.MealId, command.Qty, command.FamilyId);
-        db.MealDistributionLines.Add(line);
+        Result<MealDistributionLine> lineResult = MealDistributionLine.Create(distribution.Id, distribution.Mode, command.MealId, command.Qty, command.FamilyId).AddTo(db.MealDistributionLines);
+        if (lineResult.IsFailure)
+        {
+            return lineResult.Error;
+        }
+
+        MealDistributionLine line = lineResult.Value!;
 
         distribution.MarkLinesChanged();
         await db.SaveChangesAsync(ct);

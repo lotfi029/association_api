@@ -1,3 +1,4 @@
+using Kitchen.Domain.Errors;
 using SharedKernel;
 
 namespace Kitchen.Domain.Planning;
@@ -19,21 +20,21 @@ internal sealed class ProductionPlanLine : Entity
     public Guid MealId { get; private set; }
     public int PlannedServings { get; private set; }
 
-    public static ProductionPlanLine Create(Guid planId, Guid mealId, int plannedServings)
+    public static Result<ProductionPlanLine> Create(Guid planId, Guid mealId, int plannedServings)
     {
         if (planId == Guid.Empty)
         {
-            throw new ArgumentException("Plan id is required.", nameof(planId));
+            return DomainErrors.IdRequired;
         }
 
         if (mealId == Guid.Empty)
         {
-            throw new ArgumentException("Meal id is required.", nameof(mealId));
+            return DomainErrors.IdRequired;
         }
 
         if (plannedServings <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(plannedServings), "Planned servings must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new ProductionPlanLine(planId, mealId, plannedServings);

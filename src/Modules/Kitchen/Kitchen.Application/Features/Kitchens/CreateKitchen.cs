@@ -22,7 +22,13 @@ internal sealed class CreateKitchenHandler(KitchenDbContext db) : ICommandHandle
 {
     public async Task<Result<Guid>> HandleAsync(CreateKitchenCommand command, CancellationToken ct = default)
     {
-        var kitchen = KitchenSite.Create(command.NameAr, command.Location);
+        Result<KitchenSite> kitchenResult = KitchenSite.Create(command.NameAr, command.Location);
+        if (kitchenResult.IsFailure)
+        {
+            return kitchenResult.Error;
+        }
+
+        KitchenSite kitchen = kitchenResult.Value!;
 
         db.Kitchens.Add(kitchen);
         await db.SaveChangesAsync(ct);

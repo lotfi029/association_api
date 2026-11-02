@@ -190,7 +190,13 @@ internal sealed class ProduceProductionOrderHandler(
                 var row = stockRows.First(s => s.ProductId == line.ProductId && s.SourceBatchId == allocatedLine.BatchId
                     && left[(s.ProductId, s.SourceBatchId, s.WarehouseId)] >= allocatedLine.Quantity);
                 left[(row.ProductId, row.SourceBatchId, row.WarehouseId)] -= allocatedLine.Quantity;
-                var consumption = ProductionConsumption.Create(order.Id, line.ProductId, allocatedLine.BatchId, row.WarehouseId, allocatedLine.Quantity, row.UnitValue);
+                Result<ProductionConsumption> consumptionResult = ProductionConsumption.Create(order.Id, line.ProductId, allocatedLine.BatchId, row.WarehouseId, allocatedLine.Quantity, row.UnitValue);
+                if (consumptionResult.IsFailure)
+                {
+                    return consumptionResult.Error;
+                }
+
+                ProductionConsumption consumption = consumptionResult.Value!;
                 if (line.ChargeToOverhead)
                 {
                     consumption.MarkOverhead(); // KX (X-D19): consumed, kept out of the meal cost
@@ -294,7 +300,13 @@ internal sealed class ProduceProductionOrderHandler(
         decimal? unitCost = valuedQty > 0 ? totalCost / producedQty : null;
         bool isPartiallyValued = unvaluedQty > 0;
 
-        var mealBatch = MealBatch.Create(order.KitchenId, order.MealId, order.Id, now, useByUtc, producedQty, unitCost, isPartiallyValued);
+        Result<MealBatch> mealBatchResult = MealBatch.Create(order.KitchenId, order.MealId, order.Id, now, useByUtc, producedQty, unitCost, isPartiallyValued);
+        if (mealBatchResult.IsFailure)
+        {
+            return mealBatchResult.Error;
+        }
+
+        MealBatch mealBatch = mealBatchResult.Value!;
         mealBatch.CopySponsor(order.SponsorSupplierId); // KS-A2 (P2)
         db.MealBatches.Add(mealBatch);
 

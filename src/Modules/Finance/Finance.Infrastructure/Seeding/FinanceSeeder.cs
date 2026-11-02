@@ -1,3 +1,4 @@
+using BuildingBlocks.Persistence;
 using Finance.Domain.Assets;
 using Finance.Domain.Categories;
 using Finance.Domain.Enums;
@@ -20,18 +21,18 @@ internal static class FinanceSeeder
     {
         if (!await db.Funds.AnyAsync(f => f.Kind == FundKind.General, ct))
         {
-            db.Funds.Add(Fund.SeedSystem(FundKind.General, "GEN", "صندوق الخير العام"));
+            db.Funds.Add(Fund.SeedSystem(FundKind.General, "GEN", "صندوق الخير العام").ValueOrThrow());
         }
 
         if (!await db.Funds.AnyAsync(f => f.Kind == FundKind.Kitchen, ct))
         {
-            db.Funds.Add(Fund.SeedSystem(FundKind.Kitchen, "KIT", "صندوق المطبخ"));
+            db.Funds.Add(Fund.SeedSystem(FundKind.Kitchen, "KIT", "صندوق المطبخ").ValueOrThrow());
         }
 
         // Rev. 2 (D-R2-8): the one interest-free loan fund.
         if (!await db.Funds.AnyAsync(f => f.Kind == FundKind.Loan, ct))
         {
-            db.Funds.Add(Fund.SeedSystem(FundKind.Loan, "LOAN", "صندوق القرض الحسن"));
+            db.Funds.Add(Fund.SeedSystem(FundKind.Loan, "LOAN", "صندوق القرض الحسن").ValueOrThrow());
         }
 
         (string Code, string NameAr, CategoryDirection Direction, CategoryAppliesTo AppliesTo, bool IsSystem, CategoryKind Kind)[] categories =
@@ -70,11 +71,11 @@ internal static class FinanceSeeder
                 .FirstOrDefaultAsync(c => c.Direction == direction && c.NameAr == nameAr && !c.IsSystem, ct);
             if (sameName is not null)
             {
-                sameName.AdoptAsSystem(code, appliesTo, kind);
+                sameName.AdoptAsSystem(code, appliesTo, kind).ThrowIfFailed();
                 continue;
             }
 
-            db.TransactionCategories.Add(TransactionCategory.Seed(code, nameAr, direction, appliesTo, isSystem, kind));
+            db.TransactionCategories.Add(TransactionCategory.Seed(code, nameAr, direction, appliesTo, isSystem, kind).ValueOrThrow());
         }
 
         // Rev. 2 (SR-7.1, Q-A1): asset categories with their default useful life (0 = never depreciated).
@@ -87,7 +88,7 @@ internal static class FinanceSeeder
         {
             if (!await db.AssetCategories.AnyAsync(c => c.NameAr == nameAr, ct))
             {
-                db.AssetCategories.Add(AssetCategory.Create(nameAr, life));
+                db.AssetCategories.Add(AssetCategory.Create(nameAr, life).ValueOrThrow());
             }
         }
 
@@ -117,7 +118,7 @@ internal static class FinanceSeeder
         {
             if (!await db.Settings.AnyAsync(s => s.Key == key, ct))
             {
-                db.Settings.Add(Setting.Seed(key, value, SettingsCategory, description));
+                db.Settings.Add(Setting.Seed(key, value, SettingsCategory, description).ValueOrThrow());
             }
         }
 

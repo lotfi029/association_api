@@ -1,4 +1,5 @@
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Kitchen.Contracts;
 using Kitchen.Contracts.WriteOffs;
@@ -60,8 +61,13 @@ internal sealed class AddMaterialWriteOffLineHandler(KitchenDbContext db, IKitch
             return Result.Failure<Guid>(MaterialWriteOffErrors.StockRowNotFound);
         }
 
-        var line = MaterialWriteOffLine.Create(writeOff.Id, command.ProductId, command.SourceBatchId, command.WarehouseId, command.Quantity);
-        db.MaterialWriteOffLines.Add(line);
+        Result<MaterialWriteOffLine> lineResult = MaterialWriteOffLine.Create(writeOff.Id, command.ProductId, command.SourceBatchId, command.WarehouseId, command.Quantity).AddTo(db.MaterialWriteOffLines);
+        if (lineResult.IsFailure)
+        {
+            return lineResult.Error;
+        }
+
+        MaterialWriteOffLine line = lineResult.Value!;
 
         writeOff.MarkLinesChanged();
         await db.SaveChangesAsync(ct);

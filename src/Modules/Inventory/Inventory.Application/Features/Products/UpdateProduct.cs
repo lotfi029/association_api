@@ -56,7 +56,12 @@ internal sealed class UpdateProductHandler(InventoryDbContext db) : ICommandHand
             return Result.Failure(ProductErrors.UnitLocked);
         }
 
-        product.Update(command.NameAr, command.CategoryId, command.UnitOfMeasureId, command.ShelfLifeDays, command.Description);
+        Result updateResult = product.Update(command.NameAr, command.CategoryId, command.UnitOfMeasureId, command.ShelfLifeDays, command.Description);
+        if (updateResult.IsFailure)
+        {
+            return updateResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

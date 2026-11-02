@@ -1,3 +1,4 @@
+using Kitchen.Domain.Errors;
 using SharedKernel;
 
 namespace Kitchen.Domain.Meals;
@@ -23,34 +24,36 @@ internal sealed class RecipeIngredient : Entity, IAuditable
     public Guid ProductId { get; private set; }
     public decimal QuantityPerYield { get; private set; }
 
-    public static RecipeIngredient Create(Guid mealId, Guid productId, decimal quantityPerYield)
+    public static Result<RecipeIngredient> Create(Guid mealId, Guid productId, decimal quantityPerYield)
     {
         if (mealId == Guid.Empty)
         {
-            throw new ArgumentException("Meal id is required.", nameof(mealId));
+            return DomainErrors.IdRequired;
         }
 
         if (productId == Guid.Empty)
         {
-            throw new ArgumentException("Product id is required.", nameof(productId));
+            return DomainErrors.IdRequired;
         }
 
         if (quantityPerYield <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(quantityPerYield), "Quantity per yield must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new RecipeIngredient(mealId, productId, quantityPerYield);
     }
 
-    public void UpdateQuantity(decimal quantityPerYield)
+    public Result UpdateQuantity(decimal quantityPerYield)
     {
         if (quantityPerYield <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(quantityPerYield), "Quantity per yield must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         QuantityPerYield = quantityPerYield;
+
+        return Result.Success();
     }
 
     public void Remove() => SetActive(false);

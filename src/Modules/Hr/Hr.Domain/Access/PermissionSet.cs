@@ -1,3 +1,6 @@
+using Hr.Domain.Errors;
+using SharedKernel;
+
 namespace Hr.Domain.Access;
 
 /// <summary>
@@ -6,18 +9,28 @@ namespace Hr.Domain.Access;
 /// </summary>
 internal sealed class PermissionSet
 {
-    public PermissionSet(Guid userId, IReadOnlySet<string> permissions, string stamp, DateTimeOffset validUntil)
+    private PermissionSet(Guid userId, IReadOnlySet<string> permissions, string stamp, DateTimeOffset validUntil)
     {
-        if (userId == Guid.Empty)
-        {
-            throw new ArgumentException("User id cannot be empty.", nameof(userId));
-        }
-
-        ArgumentException.ThrowIfNullOrWhiteSpace(stamp);
         UserId = userId;
         Permissions = permissions;
         Stamp = stamp;
         ValidUntil = validUntil;
+    }
+
+    /// <summary>DR: the domain never throws - an empty user id or a blank stamp comes back as an error.</summary>
+    public static Result<PermissionSet> Create(Guid userId, IReadOnlySet<string> permissions, string stamp, DateTimeOffset validUntil)
+    {
+        if (userId == Guid.Empty)
+        {
+            return DomainErrors.IdRequired;
+        }
+
+        if (DomainErrors.Blank(stamp))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
+        return new PermissionSet(userId, permissions, stamp, validUntil);
     }
 
     public Guid UserId { get; }

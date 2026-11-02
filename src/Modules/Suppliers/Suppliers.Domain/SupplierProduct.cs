@@ -1,4 +1,5 @@
 using SharedKernel;
+using Suppliers.Domain.Errors;
 
 namespace Suppliers.Domain;
 
@@ -39,16 +40,16 @@ internal sealed class SupplierProduct : Entity, IAuditable
     public bool IsPreferred { get; private set; }
     public string? Notes { get; private set; }
 
-    public static SupplierProduct Create(Guid supplierId, Guid productId, string? supplierSku, decimal? lastKnownUnitValue, bool isPreferred, string? notes)
+    public static Result<SupplierProduct> Create(Guid supplierId, Guid productId, string? supplierSku, decimal? lastKnownUnitValue, bool isPreferred, string? notes)
     {
         if (supplierId == Guid.Empty)
         {
-            throw new ArgumentException("Supplier id is required.", nameof(supplierId));
+            return DomainErrors.IdRequired;
         }
 
         if (productId == Guid.Empty)
         {
-            throw new ArgumentException("Product id is required.", nameof(productId));
+            return DomainErrors.IdRequired;
         }
 
         return new SupplierProduct(supplierId, productId, supplierSku, lastKnownUnitValue, isPreferred, notes);

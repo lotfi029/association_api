@@ -1,3 +1,5 @@
+using Inventory.Domain.Errors;
+using SharedKernel;
 namespace Inventory.Domain.Stock;
 
 /// <summary>
@@ -28,26 +30,26 @@ internal sealed class Stock
     public Guid BatchId { get; private set; }
     public decimal Quantity { get; private set; }
 
-    public static Stock Create(Guid productId, Guid warehouseId, Guid batchId, decimal quantity)
+    public static Result<Stock> Create(Guid productId, Guid warehouseId, Guid batchId, decimal quantity)
     {
         if (productId == Guid.Empty)
         {
-            throw new ArgumentException("Product id is required.", nameof(productId));
+            return DomainErrors.IdRequired;
         }
 
         if (warehouseId == Guid.Empty)
         {
-            throw new ArgumentException("Warehouse id is required.", nameof(warehouseId));
+            return DomainErrors.IdRequired;
         }
 
         if (batchId == Guid.Empty)
         {
-            throw new ArgumentException("Batch id is required.", nameof(batchId));
+            return DomainErrors.IdRequired;
         }
 
         if (quantity < 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(quantity), "Quantity cannot be negative.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new Stock(productId, warehouseId, batchId, quantity);

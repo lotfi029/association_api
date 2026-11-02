@@ -1,4 +1,5 @@
 using Finance.Domain.Enums;
+using Finance.Domain.Errors;
 using SharedKernel;
 
 namespace Finance.Domain.Accounts;
@@ -62,20 +63,28 @@ internal sealed class FinancialAccount : Entity, IAuditable
 
     public string? Notes { get; private set; }
 
-    public static FinancialAccount Create(
+    public static Result<FinancialAccount> Create(
         string number, string nameAr, AccountType type, Guid fundId, string? bankName, string? bankBranch,
         string? accountNumber, string? iban, Guid? custodianEmployeeId, decimal openingBalance, DateOnly openingDate, string? notes)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(number);
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(number))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         if (fundId == Guid.Empty)
         {
-            throw new ArgumentException("Fund id is required.", nameof(fundId));
+            return DomainErrors.IdRequired;
         }
 
         if (openingBalance < 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(openingBalance), "An opening balance cannot be negative.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new FinancialAccount(
@@ -83,10 +92,14 @@ internal sealed class FinancialAccount : Entity, IAuditable
             type == AccountType.Cash ? custodianEmployeeId : null, openingBalance, openingDate, notes);
     }
 
-    public void Update(
+    public Result Update(
         string nameAr, string? bankName, string? bankBranch, string? accountNumber, string? iban, Guid? custodianEmployeeId, string? notes)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         NameAr = nameAr;
         BankName = bankName;
         BankBranch = bankBranch;
@@ -94,29 +107,35 @@ internal sealed class FinancialAccount : Entity, IAuditable
         Iban = iban;
         CustodianEmployeeId = Type == AccountType.Cash ? custodianEmployeeId : null;
         Notes = notes;
+
+        return Result.Success();
     }
 
     /// <summary>D-FIN-9: allowed only while nothing references the account (the caller checks, 409).</summary>
-    public void ChangeFund(Guid fundId)
+    public Result ChangeFund(Guid fundId)
     {
         if (fundId == Guid.Empty)
         {
-            throw new ArgumentException("Fund id is required.", nameof(fundId));
+            return DomainErrors.IdRequired;
         }
 
         FundId = fundId;
+
+        return Result.Success();
     }
 
     /// <summary>Records a changed declared opening balance; the caller posts the delta Opening row through the engine.</summary>
-    public void SetOpening(decimal openingBalance, DateOnly openingDate)
+    public Result SetOpening(decimal openingBalance, DateOnly openingDate)
     {
         if (openingBalance < 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(openingBalance), "An opening balance cannot be negative.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         OpeningBalance = openingBalance;
         OpeningDate = openingDate;
+
+        return Result.Success();
     }
 
     public void Deactivate() => SetActive(false);

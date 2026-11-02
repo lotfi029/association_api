@@ -1,3 +1,4 @@
+using BuildingBlocks.Persistence;
 using Inventory.Domain;
 using Inventory.Domain.Settings;
 using Microsoft.EntityFrameworkCore;
@@ -25,7 +26,7 @@ internal static class InventorySettingsSeeder
         {
             if (!await db.Settings.AnyAsync(s => s.Key == key, ct))
             {
-                db.Settings.Add(Setting.Seed(key, value, "Inventory", description));
+                db.Settings.Add(Setting.Seed(key, value, "Inventory", description).ValueOrThrow());
             }
         }
 
@@ -34,7 +35,7 @@ internal static class InventorySettingsSeeder
         {
             db.Settings.Add(Setting.Seed(
                 SettingKeys.KitchenStoreManagedFrom, "Kitchen", "Kitchen",
-                "Which module operates the kitchen stores: Kitchen, Inventory or Both (KS-A1/D2)."));
+                "Which module operates the kitchen stores: Kitchen, Inventory or Both (KS-A1/D2).").ValueOrThrow());
         }
 
         // KX (X-D14): the extra-material approval limits, in the same "Kitchen" category.
@@ -48,7 +49,7 @@ internal static class InventorySettingsSeeder
         {
             if (!await db.Settings.AnyAsync(s => s.Key == key, ct))
             {
-                db.Settings.Add(Setting.Seed(key, value, "Kitchen", description));
+                db.Settings.Add(Setting.Seed(key, value, "Kitchen", description).ValueOrThrow());
             }
         }
 

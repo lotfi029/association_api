@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Hr.Contracts.Leaves;
 using Hr.Domain;
@@ -55,11 +56,21 @@ internal sealed class UpdateLeavePolicyHandler(HrDbContext db, ICurrentUser curr
         {
             if (existing.TryGetValue(key, out Setting? row))
             {
-                row.SetValue(value, actorId, now);
+                Result setValueResult = row.SetValue(value, actorId, now);
+                if (setValueResult.IsFailure)
+                {
+                    return setValueResult.Error;
+                }
+
             }
             else
             {
-                db.Settings.Add(Setting.Seed(key, value, "Leave"));
+                Result<Setting> setting1 = Setting.Seed(key, value, "Leave").AddTo(db.Settings);
+                if (setting1.IsFailure)
+                {
+                    return setting1.Error;
+                }
+
             }
         }
 

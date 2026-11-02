@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Kitchen.Application.Features.Meals;
 using Kitchen.Contracts;
@@ -89,8 +90,13 @@ internal sealed class AddSeasonSponsorHandler(KitchenDbContext db, IKitchenConte
             return Result.Failure<Guid>(SeasonErrors.SponsorExists);
         }
 
-        var sponsor = SeasonSponsor.Create(season.Id, command.SupplierId, role, command.ContributionAr?.Trim(), command.PledgedAmount, command.Notes?.Trim());
-        db.SeasonSponsors.Add(sponsor);
+        Result<SeasonSponsor> sponsorResult = SeasonSponsor.Create(season.Id, command.SupplierId, role, command.ContributionAr?.Trim(), command.PledgedAmount, command.Notes?.Trim()).AddTo(db.SeasonSponsors);
+        if (sponsorResult.IsFailure)
+        {
+            return sponsorResult.Error;
+        }
+
+        SeasonSponsor sponsor = sponsorResult.Value!;
         try
         {
             await db.SaveChangesAsync(ct);
@@ -130,6 +136,7 @@ internal sealed class UpdateSeasonSponsorHandler(KitchenDbContext db, IKitchenCo
         }
 
         found.Value.Sponsor.Update(command.ContributionAr?.Trim(), command.PledgedAmount, command.Notes?.Trim());
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

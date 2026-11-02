@@ -1,6 +1,7 @@
 using Beneficiaries.Domain;
 using Beneficiaries.Domain.Errors;
 using Beneficiaries.Infrastructure;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;

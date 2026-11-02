@@ -85,10 +85,15 @@ internal sealed class UpdateTransactionHandler(
                         return Result.Failure(TransactionErrors.CategoryMismatch);
                     }
 
-                    doc.UpdateIncomeOrExpenseDraft(
+                    Result updateIncomeOrExpenseDraftResult = doc.UpdateIncomeOrExpenseDraft(
                         command.Date, command.Amount, command.AccountId, checkd.Value!.FundId, checkd.Value!.FundKind, command.CategoryId, method,
                         command.SourceSupplierId, command.SourceText, command.PayeeSupplierId, command.PayeeFamilyId, command.PayeeText,
                         command.Reference, command.Notes, command.KitchenId, command.SeasonId);
+                    if (updateIncomeOrExpenseDraftResult.IsFailure)
+                    {
+                        return updateIncomeOrExpenseDraftResult.Error;
+                    }
+
                     break;
                 }
 
@@ -102,8 +107,13 @@ internal sealed class UpdateTransactionHandler(
                     }
 
                     TransferAccounts t = checkd.Value!;
-                    doc.UpdateTransferDraft(
+                    Result updateTransferDraftResult = doc.UpdateTransferDraft(
                         command.Date, command.Amount, t.From.Id, t.From.FundId, t.From.FundKind, t.To.Id, t.To.FundId, method, command.Reference, command.Notes);
+                    if (updateTransferDraftResult.IsFailure)
+                    {
+                        return updateTransferDraftResult.Error;
+                    }
+
                     break;
                 }
 

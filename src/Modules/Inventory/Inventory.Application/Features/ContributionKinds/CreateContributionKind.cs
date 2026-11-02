@@ -1,4 +1,5 @@
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Inventory.Contracts.ContributionKinds;
 using Inventory.Domain.Lookups;
@@ -18,8 +19,13 @@ internal sealed class CreateContributionKindHandler(InventoryDbContext db) : ICo
 {
     public async Task<Result<Guid>> HandleAsync(CreateContributionKindCommand command, CancellationToken ct = default)
     {
-        var kind = ContributionKind.Create(command.NameAr, command.RoutesToInventory);
-        db.ContributionKinds.Add(kind);
+        Result<ContributionKind> kindResult = ContributionKind.Create(command.NameAr, command.RoutesToInventory).AddTo(db.ContributionKinds);
+        if (kindResult.IsFailure)
+        {
+            return kindResult.Error;
+        }
+
+        ContributionKind kind = kindResult.Value!;
         await db.SaveChangesAsync(ct);
         return Result.Success(kind.Id);
     }

@@ -1,3 +1,5 @@
+using Kitchen.Domain.Errors;
+using SharedKernel;
 namespace Kitchen.Domain.Distributions;
 
 /// <summary>Plan §1. FEFO-by-use-by allocation result (K8's <c>MealBatchAllocator</c>) - one row
@@ -20,21 +22,21 @@ internal sealed class MealDistributionAllocation
     public Guid MealBatchId { get; private set; }
     public int Qty { get; private set; }
 
-    public static MealDistributionAllocation Create(Guid lineId, Guid mealBatchId, int qty)
+    public static Result<MealDistributionAllocation> Create(Guid lineId, Guid mealBatchId, int qty)
     {
         if (lineId == Guid.Empty)
         {
-            throw new ArgumentException("Line id is required.", nameof(lineId));
+            return DomainErrors.IdRequired;
         }
 
         if (mealBatchId == Guid.Empty)
         {
-            throw new ArgumentException("Meal batch id is required.", nameof(mealBatchId));
+            return DomainErrors.IdRequired;
         }
 
         if (qty <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(qty), "Quantity must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new MealDistributionAllocation(lineId, mealBatchId, qty);

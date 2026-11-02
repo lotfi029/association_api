@@ -1,6 +1,7 @@
 using System.Globalization;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Inventory.Application.Features.Products;
 using Inventory.Contracts;
@@ -141,7 +142,12 @@ internal sealed class ReceiveTransferHandler(InventoryDbContext db, IWarehouseCo
 
         foreach ((StockTransferItem item, decimal receivedQuantity) in resolved)
         {
-            item.RecordReceivedQuantity(receivedQuantity);
+            Result recordReceivedQuantityResult = item.RecordReceivedQuantity(receivedQuantity);
+            if (recordReceivedQuantityResult.IsFailure)
+            {
+                return recordReceivedQuantityResult.Error;
+            }
+
 
             if (receivedQuantity > 0)
             {
@@ -166,18 +172,39 @@ internal sealed class ReceiveTransferHandler(InventoryDbContext db, IWarehouseCo
         {
             string adjustmentNumber = await DocumentNumbering.NextAsync(db, "adj_number_seq", "ADJ", 6, ct);
             string reasonText = BuildTransitLossReasonText(transfer.TransferNumber, command.DiscrepancyReason!, shortfalls);
-            transitLoss = StockAdjustment.Create(adjustmentNumber, transfer.SourceWarehouseId, today, AdjustmentReason.TransitLoss, reasonText, employeeId);
-            db.StockAdjustments.Add(transitLoss);
+            Result<StockAdjustment> transitLossResult = StockAdjustment.Create(adjustmentNumber, transfer.SourceWarehouseId, today, AdjustmentReason.TransitLoss, reasonText, employeeId).AddTo(db.StockAdjustments);
+            if (transitLossResult.IsFailure)
+            {
+                return transitLossResult.Error;
+            }
+
+            transitLoss = transitLossResult.Value!;
 
             foreach ((StockTransferItem item, decimal shortfall) in shortfalls)
             {
-                var lossItem = StockAdjustmentItem.Create(transitLoss.Id, item.ProductId, item.BatchId, shortfall, 0m);
-                db.StockAdjustmentItems.Add(lossItem);
+                Result<StockAdjustmentItem> lossItemResult = StockAdjustmentItem.Create(transitLoss.Id, item.ProductId, item.BatchId, shortfall, 0m).AddTo(db.StockAdjustmentItems);
+                if (lossItemResult.IsFailure)
+                {
+                    return lossItemResult.Error;
+                }
             }
         }
 
-        transitLoss?.Confirm(employeeId);
-        transfer.Receive(today, employeeId, command.DiscrepancyReason);
+        if (transitLoss is not null)
+        {
+            Result confirmResult = transitLoss.Confirm(employeeId);
+            if (confirmResult.IsFailure)
+            {
+                return confirmResult.Error;
+            }
+        }
+
+        Result receiveResult = transfer.Receive(today, employeeId, command.DiscrepancyReason);
+        if (receiveResult.IsFailure)
+        {
+            return receiveResult.Error;
+        }
+
 
         await db.SaveChangesAsync(ct);
         return Result.Success();

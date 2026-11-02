@@ -1,4 +1,5 @@
 using Finance.Domain.Enums;
+using Finance.Domain.Errors;
 using SharedKernel;
 
 namespace Finance.Domain.Entries;
@@ -64,13 +65,17 @@ internal sealed class SimpleEntry : Entity, IAuditable
     /// <summary>The side of the open amount this entry carries, if any.</summary>
     public bool CarriesOpenAmount => FromPlace == EntryPlace.WeOwe || ToPlace == EntryPlace.OwedToUs;
 
-    public static SimpleEntry Create(
+    public static Result<SimpleEntry> Create(
         string number, EntryTemplate template, DateOnly date, decimal amount, EntryPlace fromPlace, EntryPlace toPlace,
         Guid? fromCategoryId, Guid? toCategoryId, Guid? partySupplierId, string? partyText, Guid fundId,
         Guid? relatedTransactionId, Guid? sourceEntryId, Guid? loanId, string description, string? reason, string? reference,
         Guid? createdBy, bool isSystemGenerated = false, Guid? payrollPostingId = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        if (DomainErrors.Blank(number))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
         var entry = new SimpleEntry
         {
             Number = number,
@@ -80,19 +85,34 @@ internal sealed class SimpleEntry : Entity, IAuditable
             IsSystemGenerated = isSystemGenerated,
             PayrollPostingId = payrollPostingId,
         };
-        entry.Set(date, amount, fromPlace, toPlace, fromCategoryId, toCategoryId, partySupplierId, partyText, fundId,
+        Result setResult2 = entry.Set(date, amount, fromPlace, toPlace, fromCategoryId, toCategoryId, partySupplierId, partyText, fundId,
             relatedTransactionId, sourceEntryId, loanId, description, reason, reference);
+        if (setResult2.IsFailure)
+        {
+            return setResult2.Error;
+        }
+
         return entry;
     }
 
     /// <summary>The mirror of an approved entry - From/To swapped, Pending, created by the reverser.</summary>
-    public static SimpleEntry MirrorOf(string number, SimpleEntry original, DateOnly date, string reason, Guid createdBy, DateTime nowUtc)
+    public static Result<SimpleEntry> MirrorOf(string number, SimpleEntry original, DateOnly date, string reason, Guid createdBy, DateTime nowUtc)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
-        SimpleEntry mirror = Create(
+        if (DomainErrors.Blank(reason))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
+        Result<SimpleEntry> created = Create(
             number, original.Template, date, original.Amount, original.ToPlace, original.FromPlace, original.ToCategoryId,
             original.FromCategoryId, original.PartySupplierId, original.PartyText, original.FundId, original.RelatedTransactionId,
             original.SourceEntryId, original.LoanId, original.Description, reason, original.Number, createdBy);
+        if (created.IsFailure)
+        {
+            return created;
+        }
+
+        SimpleEntry mirror = created.Value!;
         mirror.ReversalOfId = original.Id;
         mirror.Status = EntryStatus.Pending;
         mirror.SubmittedBy = createdBy;
@@ -100,25 +120,40 @@ internal sealed class SimpleEntry : Entity, IAuditable
         return mirror;
     }
 
-    public void UpdateDraft(
+    public Result UpdateDraft(
         DateOnly date, decimal amount, EntryPlace fromPlace, EntryPlace toPlace, Guid? fromCategoryId, Guid? toCategoryId,
         Guid? partySupplierId, string? partyText, Guid fundId, Guid? relatedTransactionId, Guid? sourceEntryId, string description,
         string? reason, string? reference)
     {
-        EnsureDraft();
-        Set(date, amount, fromPlace, toPlace, fromCategoryId, toCategoryId, partySupplierId, partyText, fundId,
+        Result ensureDraftResult3 = EnsureDraft();
+        if (ensureDraftResult3.IsFailure)
+        {
+            return ensureDraftResult3.Error;
+        }
+
+        Result setResult = Set(date, amount, fromPlace, toPlace, fromCategoryId, toCategoryId, partySupplierId, partyText, fundId,
             relatedTransactionId, sourceEntryId, LoanId, description, reason, reference);
+        if (setResult.IsFailure)
+        {
+            return setResult.Error;
+        }
+
+        return Result.Success();
     }
 
-    private void Set(
+    private Result Set(
         DateOnly date, decimal amount, EntryPlace fromPlace, EntryPlace toPlace, Guid? fromCategoryId, Guid? toCategoryId,
         Guid? partySupplierId, string? partyText, Guid fundId, Guid? relatedTransactionId, Guid? sourceEntryId, Guid? loanId,
         string description, string? reason, string? reference)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(description);
+        if (DomainErrors.Blank(description))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         if (amount <= 0 || amount > MaxAmount)
         {
-            throw new ArgumentOutOfRangeException(nameof(amount), "An amount is between 0 and 100,000,000.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         Date = date;
@@ -136,110 +171,170 @@ internal sealed class SimpleEntry : Entity, IAuditable
         Description = description;
         Reason = reason;
         Reference = reference;
+
+        return Result.Success();
     }
 
-    public void SetAttachment(string path, string fileName, string contentType)
+    public Result SetAttachment(string path, string fileName, string contentType)
     {
-        EnsureDraft();
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        Result ensureDraftResult2 = EnsureDraft();
+        if (ensureDraftResult2.IsFailure)
+        {
+            return ensureDraftResult2.Error;
+        }
+
+        if (DomainErrors.Blank(path))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
         AttachmentPath = path;
         AttachmentFileName = fileName;
         AttachmentContentType = contentType;
+
+        return Result.Success();
     }
 
-    public void ClearAttachment()
+    public Result ClearAttachment()
     {
-        EnsureDraft();
+        Result ensureDraftResult = EnsureDraft();
+        if (ensureDraftResult.IsFailure)
+        {
+            return ensureDraftResult.Error;
+        }
+
         AttachmentPath = null;
         AttachmentFileName = null;
         AttachmentContentType = null;
+
+        return Result.Success();
     }
 
-    public void Submit(Guid employeeId, DateTime nowUtc)
+    public Result Submit(Guid employeeId, DateTime nowUtc)
     {
-        Expect(EntryStatus.Draft);
+        Result expectResult4 = Expect(EntryStatus.Draft);
+        if (expectResult4.IsFailure)
+        {
+            return expectResult4.Error;
+        }
+
         Status = EntryStatus.Pending;
         SubmittedBy = employeeId;
         SubmittedAtUtc = nowUtc;
+
+        return Result.Success();
     }
 
     /// <summary>Pending → Approved. The open amount starts at the full amount on a WeOwe / OwedToUs entry.</summary>
-    public void Approve(Guid? employeeId, DateTime nowUtc)
+    public Result Approve(Guid? employeeId, DateTime nowUtc)
     {
-        Expect(EntryStatus.Pending);
+        Result expectResult3 = Expect(EntryStatus.Pending);
+        if (expectResult3.IsFailure)
+        {
+            return expectResult3.Error;
+        }
+
         Status = EntryStatus.Approved;
         ApprovedBy = employeeId;
         ApprovedAtUtc = nowUtc;
         OpenAmount = CarriesOpenAmount && ReversalOfId is null ? Amount : null;
+
+        return Result.Success();
     }
 
-    public void Reject(Guid employeeId, DateTime nowUtc, string reason)
+    public Result Reject(Guid employeeId, DateTime nowUtc, string reason)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
-        Expect(EntryStatus.Pending);
+        if (DomainErrors.Blank(reason))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
+        Result expectResult2 = Expect(EntryStatus.Pending);
+        if (expectResult2.IsFailure)
+        {
+            return expectResult2.Error;
+        }
+
         Status = EntryStatus.Rejected;
         RejectedBy = employeeId;
         RejectedAtUtc = nowUtc;
         RejectReason = reason;
+
+        return Result.Success();
     }
 
-    public void Cancel(Guid? employeeId, DateTime nowUtc)
+    public Result Cancel(Guid? employeeId, DateTime nowUtc)
     {
         if (Status is not (EntryStatus.Draft or EntryStatus.Pending))
         {
-            throw new InvalidOperationException("Only a Draft or Pending entry can be cancelled.");
+            return EntryErrors.InvalidTransition;
         }
 
         Status = EntryStatus.Cancelled;
         CancelledBy = employeeId;
         CancelledAtUtc = nowUtc;
+
+        return Result.Success();
     }
 
     /// <summary>The original of an approved mirror (or a payroll system entry, D-20): Approved → Reversed.</summary>
-    public void MarkReversed(Guid? mirrorId)
+    public Result MarkReversed(Guid? mirrorId)
     {
-        Expect(EntryStatus.Approved);
+        Result expectResult = Expect(EntryStatus.Approved);
+        if (expectResult.IsFailure)
+        {
+            return expectResult.Error;
+        }
+
         if (OpenAmount is decimal open && open != Amount)
         {
-            throw new InvalidOperationException("An entry with settlements cannot be reversed.");
+            return EntryErrors.HasSettlements;
         }
 
         Status = EntryStatus.Reversed;
         ReversedByEntryId = mirrorId;
         OpenAmount = OpenAmount is null ? null : 0;
+
+        return Result.Success();
     }
 
     /// <summary>An approved settling document lowers the open amount; its reversal raises it again.</summary>
-    public void Settle(decimal amount)
+    public Result Settle(decimal amount)
     {
         if (Status != EntryStatus.Approved || OpenAmount is not decimal open || amount <= 0 || amount > open)
         {
-            throw new InvalidOperationException("A settlement is positive and not above the open amount of an approved entry.");
+            return EntryErrors.OverSettled;
         }
 
         OpenAmount = open - amount;
+
+        return Result.Success();
     }
 
-    public void Unsettle(decimal amount)
+    public Result Unsettle(decimal amount)
     {
         if (OpenAmount is not decimal open || amount <= 0 || open + amount > Amount)
         {
-            throw new InvalidOperationException("A settlement reversal cannot raise the open amount above the amount.");
+            return EntryErrors.OverSettled;
         }
 
         OpenAmount = open + amount;
+
+        return Result.Success();
     }
 
     /// <summary>E5 on a non-loan entry: the forgiven part of an OwedToUs source entry leaves its open amount.</summary>
-    public void Forgive(decimal amount) => Settle(amount);
+    public Result Forgive(decimal amount) => Settle(amount);
 
-    private void EnsureDraft() => Expect(EntryStatus.Draft);
+    private Result EnsureDraft() => Expect(EntryStatus.Draft);
 
-    private void Expect(EntryStatus status)
+    private Result Expect(EntryStatus status)
     {
         if (Status != status)
         {
-            throw new InvalidOperationException($"Expected entry status {status}, found {Status}.");
+            return EntryErrors.InvalidTransition;
         }
+
+        return Result.Success();
     }
 }

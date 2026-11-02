@@ -34,7 +34,13 @@ internal sealed class CreateMaterialReturnHandler(KitchenDbContext db, IKitchenC
         }
 
         string number = await DocumentNumbering.NextAsync(db, "krt_number_seq", "KRT", 6, ct);
-        var materialReturn = KitchenMaterialReturn.Create(number, command.KitchenId);
+        Result<KitchenMaterialReturn> materialReturnResult = KitchenMaterialReturn.Create(number, command.KitchenId);
+        if (materialReturnResult.IsFailure)
+        {
+            return materialReturnResult.Error;
+        }
+
+        KitchenMaterialReturn materialReturn = materialReturnResult.Value!;
 
         db.KitchenMaterialReturns.Add(materialReturn);
         await db.SaveChangesAsync(ct);

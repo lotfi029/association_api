@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using Finance.Contracts;
 using Finance.Contracts.Accounts;
 using Finance.Domain.Accounts;
@@ -64,10 +65,15 @@ internal sealed class CreateAccountHandler(
         }
 
         string number = await DocumentNumbering.NextAsync(db, "fac", "FAC", ct);
-        var account = FinancialAccount.Create(
+        Result<FinancialAccount> accountResult = FinancialAccount.Create(
             number, command.NameAr.Trim(), type, command.FundId, command.BankName, command.BankBranch, command.AccountNumber,
-            command.Iban, custodian, command.OpeningBalance, command.OpeningDate, command.Notes);
-        db.FinancialAccounts.Add(account);
+            command.Iban, custodian, command.OpeningBalance, command.OpeningDate, command.Notes).AddTo(db.FinancialAccounts);
+        if (accountResult.IsFailure)
+        {
+            return accountResult.Error;
+        }
+
+        FinancialAccount account = accountResult.Value!;
         await db.SaveChangesAsync(ct);
 
         if (command.OpeningBalance > 0)

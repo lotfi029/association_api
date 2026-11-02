@@ -1,3 +1,4 @@
+using Kitchen.Domain.Errors;
 using SharedKernel;
 
 namespace Kitchen.Domain.Meals;
@@ -29,41 +30,53 @@ internal sealed class Meal : Entity, IAuditable
 
     public void SetSponsor(Guid? sponsorSupplierId) => SponsorSupplierId = sponsorSupplierId;
 
-    public static Meal Create(string code, string nameAr, int yieldServings, int shelfLifeHours)
+    public static Result<Meal> Create(string code, string nameAr, int yieldServings, int shelfLifeHours)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(code);
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(code))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
 
         if (yieldServings <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(yieldServings), "Yield servings must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         if (shelfLifeHours <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(shelfLifeHours), "Shelf life hours must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new Meal(code, nameAr, yieldServings, shelfLifeHours);
     }
 
-    public void Update(string nameAr, int yieldServings, int shelfLifeHours)
+    public Result Update(string nameAr, int yieldServings, int shelfLifeHours)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(nameAr);
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
 
         if (yieldServings <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(yieldServings), "Yield servings must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         if (shelfLifeHours <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(shelfLifeHours), "Shelf life hours must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         NameAr = nameAr;
         YieldServings = yieldServings;
         ShelfLifeHours = shelfLifeHours;
+
+        return Result.Success();
     }
 
     public void Deactivate() => SetActive(false);

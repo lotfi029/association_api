@@ -1,3 +1,4 @@
+using Kitchen.Domain.Errors;
 using Kitchen.Domain.Seasons;
 using SharedKernel;
 
@@ -51,28 +52,28 @@ internal sealed class MealBatch : Entity, ISeasonStamped
 
     public void CopySponsor(Guid? sponsorSupplierId) => SponsorSupplierId = sponsorSupplierId;
 
-    public static MealBatch Create(
+    public static Result<MealBatch> Create(
         Guid kitchenId, Guid mealId, Guid productionOrderId, DateTime producedAtUtc, DateTime useByUtc,
         decimal producedQty, decimal? unitCost, bool isPartiallyValued)
     {
         if (kitchenId == Guid.Empty)
         {
-            throw new ArgumentException("Kitchen id is required.", nameof(kitchenId));
+            return DomainErrors.IdRequired;
         }
 
         if (mealId == Guid.Empty)
         {
-            throw new ArgumentException("Meal id is required.", nameof(mealId));
+            return DomainErrors.IdRequired;
         }
 
         if (productionOrderId == Guid.Empty)
         {
-            throw new ArgumentException("Production order id is required.", nameof(productionOrderId));
+            return DomainErrors.IdRequired;
         }
 
         if (producedQty <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(producedQty), "Produced quantity must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new MealBatch(kitchenId, mealId, productionOrderId, producedAtUtc, useByUtc, producedQty, unitCost, isPartiallyValued);

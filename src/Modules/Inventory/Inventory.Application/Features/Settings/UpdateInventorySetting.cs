@@ -88,7 +88,12 @@ internal sealed class UpdateInventorySettingHandler(InventoryDbContext db, ICurr
             return validated.Result;
         }
 
-        setting.SetValue(validated.Normalized!, Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow());
+        Result setValueResult = setting.SetValue(validated.Normalized!, Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow());
+        if (setValueResult.IsFailure)
+        {
+            return setValueResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

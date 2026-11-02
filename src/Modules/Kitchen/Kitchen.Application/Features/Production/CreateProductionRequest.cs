@@ -1,4 +1,5 @@
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Inventory.Contracts;
 using Kitchen.Application.Features.Meals;
@@ -77,10 +78,21 @@ internal sealed class CreateProductionRequestHandler(
         // FIX-6 (n2, W2): the readiness lock is this handler's first write, so it and Produce always take it in the same order.
         await KitchenReadinessLock.AcquireAsync(db, command.KitchenId, ct);
         string number = await DocumentNumbering.NextAsync(db, "kpl_number_seq", "KPL", 6, ct);
-        var plan = ProductionPlan.Create(number, command.KitchenId, command.ProductionDate);
+        Result<ProductionPlan> planResult = ProductionPlan.Create(number, command.KitchenId, command.ProductionDate);
+        if (planResult.IsFailure)
+        {
+            return planResult.Error;
+        }
+
+        ProductionPlan plan = planResult.Value!;
         plan.MarkQuickRequest();
         db.ProductionPlans.Add(plan);
-        db.ProductionPlanLines.Add(ProductionPlanLine.Create(plan.Id, meal.Id, command.Servings));
+        Result<ProductionPlanLine> productionPlanLine1 = ProductionPlanLine.Create(plan.Id, meal.Id, command.Servings).AddTo(db.ProductionPlanLines);
+        if (productionPlanLine1.IsFailure)
+        {
+            return productionPlanLine1.Error;
+        }
+
         await db.SaveChangesAsync(ct);
 
         var service = new PlanReleaseService(db, kitchenContext, stores, products, warehouses, purchaseOrders, timeProvider);

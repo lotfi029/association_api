@@ -1,3 +1,4 @@
+using Kitchen.Domain.Errors;
 using SharedKernel;
 
 namespace Kitchen.Domain.Production;
@@ -34,30 +35,36 @@ internal sealed class ProductionOrderLine : Entity
     /// <summary>KX (X-D19): consumed, but kept out of the meal cost (the extra is charged to kitchen overhead).</summary>
     public bool ChargeToOverhead { get; private set; }
 
-    public static ProductionOrderLine Create(Guid orderId, Guid productId, decimal plannedQty)
+    public static Result<ProductionOrderLine> Create(Guid orderId, Guid productId, decimal plannedQty)
     {
         if (orderId == Guid.Empty)
         {
-            throw new ArgumentException("Order id is required.", nameof(orderId));
+            return DomainErrors.IdRequired;
         }
 
         if (productId == Guid.Empty)
         {
-            throw new ArgumentException("Product id is required.", nameof(productId));
+            return DomainErrors.IdRequired;
         }
 
         if (plannedQty <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(plannedQty), "Planned quantity must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new ProductionOrderLine(orderId, productId, plannedQty, plannedQty);
     }
 
     /// <summary>KX (§3.4): the order line of an approved extra - planned = actual = the extra's quantity.</summary>
-    public static ProductionOrderLine CreateExtra(Guid orderId, Guid productId, decimal quantity, Guid extraId, bool chargeToOverhead)
+    public static Result<ProductionOrderLine> CreateExtra(Guid orderId, Guid productId, decimal quantity, Guid extraId, bool chargeToOverhead)
     {
-        ProductionOrderLine line = Create(orderId, productId, quantity);
+        Result<ProductionOrderLine> created = Create(orderId, productId, quantity);
+        if (created.IsFailure)
+        {
+            return created;
+        }
+
+        ProductionOrderLine line = created.Value!;
         line.IsExtra = true;
         line.ExtraId = extraId;
         line.ChargeToOverhead = chargeToOverhead;
@@ -66,26 +73,34 @@ internal sealed class ProductionOrderLine : Entity
 
     /// <summary>KX (R3/R2): an extra line shrinks - planned to <paramref name="plannedQty"/>, actual never above it.
     /// The caller deletes the line instead when nothing would be left (C9: a 0 line would fail Produce).</summary>
-    public void ReduceExtra(decimal plannedQty)
+    public Result ReduceExtra(decimal plannedQty)
     {
         if (!IsExtra)
         {
-            throw new InvalidOperationException("Only an extra line is reduced this way.");
+            return DomainErrors.ValueInvalid;
         }
 
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(plannedQty);
+        if (plannedQty <= 0)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
         PlannedQty = plannedQty;
         ActualQty = Math.Min(ActualQty, plannedQty);
+
+        return Result.Success();
     }
 
     /// <summary>Draft-only - the caller checks the order's own status before calling.</summary>
-    public void UpdateActualQuantity(decimal actualQty)
+    public Result UpdateActualQuantity(decimal actualQty)
     {
         if (actualQty <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(actualQty), "Actual quantity must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         ActualQty = actualQty;
+
+        return Result.Success();
     }
 }

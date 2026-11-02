@@ -1,4 +1,5 @@
 using BuildingBlocks;
+using BuildingBlocks.Persistence;
 using Finance.Domain.Accounts;
 using Finance.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -45,9 +46,9 @@ internal static class LoanFundAccountSeeder
         }
 
         string number = await DocumentNumbering.NextAsync(db, "fac", "FAC", ct);
-        var account = FinancialAccount.Create(
+        FinancialAccount account = FinancialAccount.Create(
             number, AccountNameAr, AccountType.Cash, loanFundId, null, null, null, null, null, 0m,
-            OrganizationCalendar.Today(timeProvider), SeededNoteAr);
+            OrganizationCalendar.Today(timeProvider), SeededNoteAr).ValueOrThrow();
         db.FinancialAccounts.Add(account);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);

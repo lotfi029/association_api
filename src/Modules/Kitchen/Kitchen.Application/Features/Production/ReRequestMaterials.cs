@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Inventory.Contracts;
 using Kitchen.Application.Features.Planning;
@@ -179,8 +180,14 @@ internal sealed class ReRequestMaterialsHandler(
         MaterialRequest? request = null;
         if (shortfall.Count > 0)
         {
-            ShortageRequest created = await ShortageRequestFactory.CreateAsync(
+            Result<ShortageRequest> createdResult = await ShortageRequestFactory.CreateAsync(
                 db, plan, shortfall, submit: true, MaterialRequestPurpose.ReRequest, sourcePurchaseOrderId: null, ct);
+            if (createdResult.IsFailure)
+            {
+                return createdResult.Error;
+            }
+
+            ShortageRequest created = createdResult.Value!;
             db.MaterialRequests.Add(created.Request);
             db.MaterialRequestLines.AddRange(created.Lines);
             request = created.Request;
@@ -213,7 +220,13 @@ internal sealed class ReRequestMaterialsHandler(
 
         if (request is not null)
         {
-            db.ProductionOrderRequests.AddRange(targets.Select(o => ProductionOrderRequest.Create(o.Id, request.Id)));
+            Result<List<ProductionOrderRequest>> links = targets.Select(o => ProductionOrderRequest.Create(o.Id, request.Id)).Collect();
+            if (links.IsFailure)
+            {
+                return links.Error;
+            }
+
+            db.ProductionOrderRequests.AddRange(links.Value!);
         }
 
         try

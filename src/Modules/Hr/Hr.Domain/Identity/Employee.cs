@@ -40,7 +40,7 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
     /// signing in with either the username or the email address converges on the same identity.
     /// See <see cref="ResolveUserName"/>.
     /// </summary>
-    public static Employee Create(
+    public static Result<Employee> Create(
         string employeeNumber,
         string firstNameAr,
         string lastNameAr,
@@ -56,13 +56,29 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
         string? address = null,
         int userNameRetrySuffix = 0)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(employeeNumber);
-        ArgumentException.ThrowIfNullOrWhiteSpace(firstNameAr);
-        ArgumentException.ThrowIfNullOrWhiteSpace(lastNameAr);
-        ArgumentException.ThrowIfNullOrWhiteSpace(nationalId);
+        if (DomainErrors.Blank(employeeNumber))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
+        if (DomainErrors.Blank(firstNameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
+        if (DomainErrors.Blank(lastNameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
+        if (DomainErrors.Blank(nationalId))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
         if (departmentId == Guid.Empty)
         {
-            throw new ArgumentException("Department id cannot be empty.", nameof(departmentId));
+            return DomainErrors.IdRequired;
         }
 
         string resolvedUserName = ResolveUserName(email, employeeNumber, userNameRetrySuffix);
@@ -114,7 +130,7 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
     /// that decision is threaded through unchanged on every attempt.
     /// </para>
     /// </summary>
-    public void Update(
+    public Result Update(
         string firstNameAr,
         string lastNameAr,
         int jobTitleId,
@@ -129,11 +145,19 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
         bool regenerateUserName,
         int userNameRetrySuffix = 0)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(firstNameAr);
-        ArgumentException.ThrowIfNullOrWhiteSpace(lastNameAr);
+        if (DomainErrors.Blank(firstNameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
+        if (DomainErrors.Blank(lastNameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         if (departmentId == Guid.Empty)
         {
-            throw new ArgumentException("Department id cannot be empty.", nameof(departmentId));
+            return DomainErrors.IdRequired;
         }
 
         FirstNameAr = firstNameAr;
@@ -161,6 +185,8 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
 
         DateOfBirth = dateOfBirth;
         Address = address;
+
+        return Result.Success();
     }
 
     /// <summary>FR-EMP-005: Employee Number and National ID changes require
@@ -178,12 +204,17 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
     /// wrong here: both sides of the comparison could already be attempt 1's mutated values by
     /// attempt 2.</para>
     /// </summary>
-    public void UpdateIdentity(string employeeNumber, string nationalId, DateOnly today, bool regenerateUserName, int userNameRetrySuffix = 0)
+    public Result UpdateIdentity(string employeeNumber, string nationalId, DateOnly today, bool regenerateUserName, int userNameRetrySuffix = 0)
     {
         bool wasDerived = DateOfBirth is null
             || EgyptianNationalId.TryParse(NationalId, today, out NationalIdInfo old) && DateOfBirth == old.DateOfBirth;
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(employeeNumber);
+        // DR: both checks before any change - a refusal leaves the entity as it was.
+        if (DomainErrors.Blank(employeeNumber) || DomainErrors.Blank(nationalId))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
         EmployeeNumber = employeeNumber;
 
         if (regenerateUserName)
@@ -193,13 +224,14 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
             NormalizedUserName = resolvedUserName.ToUpperInvariant();
         }
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(nationalId);
         NationalId = nationalId;
 
         if (wasDerived && EgyptianNationalId.TryParse(nationalId, today, out NationalIdInfo parsed))
         {
             DateOfBirth = parsed.DateOfBirth;
         }
+
+        return Result.Success();
     }
 
     /// <summary>The local part of <paramref name="email"/> (before '@'), or

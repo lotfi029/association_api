@@ -245,7 +245,8 @@ build this repository):
   a validator should have already caught), so CLAUDE.md's own rule applies: `Result`, never
   thrown. A blank-string/empty-Guid check stays a thrown `ArgumentException` throughout - that is
   a contract violation by the caller (the command's own FluentValidation should never let a blank
-  name reach the domain), not a business-state fact.
+  name reach the domain), not a business-state fact. **Superseded by DR (see `## DR` below): no
+  domain throws any more, guards included - kept here as history.**
 - **`Entity.IsActive`/`SetActive` is used, not shadowed.** `Department`'s own `IsActive` and a
   first draft of `RefreshToken.IsActive` both hid the base member under a `new` the formatter
   added silently - `Department` now calls the inherited `SetActive(bool)`; `RefreshToken` renamed
@@ -4631,7 +4632,8 @@ decisions D-19 … D-21 in `docs/RUN-STATE.md`.
   `SameFamily`). A caller checks the result and returns its `Error`; `DomainResults.AddTo` stages an accepted row. The
   validators still run first, so the API's answers are unchanged. **`scripts/check-domain-throws.sh Beneficiaries`** (run
   by `format-check.sh`, so CI) fails on a `throw` or a `Throw*(` guard in the domain; `DOMAIN_THROWS_BREAK=1` is its positive
-  control. The other modules keep H1 until a session converts them and adds them to the script's list.
+  control. ~~The other modules keep H1 until a session converts them and adds them to the script's list.~~ **DR converted
+  all five others; the gate now covers all six domains (see `## DR`).**
 - **Performance rules (FC-FIX-2d):** the families list reads the active head with ONE left join and the stored
   `Families.MembersCount` (kept equal to the live count by `FamilyTotalsService`); the waiting list searches, orders and
   pages in SQL; case lookups filter by parent in SQL; `RecomputeAsync` is one aggregate query (an empty SUM is normalised to
@@ -4642,3 +4644,29 @@ decisions D-19 … D-21 in `docs/RUN-STATE.md`.
   the seeded roots are `NeedRoots`; numbers come from `Family.Number*` / `Beneficiary.NumberSequence`; a reason minimum is
   `ReasonRules.TooShort`; a blocker code another module sets is a `FamilyRestructureBlockerCodes` constant. The error codes
   keep their pre-rename strings (`Beneficiary.*` = family, `FamilyMember.*` = person) - never rename a code.
+
+## DR (every domain returns Result)
+
+Run on `claude/domain-result` (stacked on `claude/zen-tesla-fhzde4`), one commit per module: DR-1 Suppliers (+ the shared
+helper), DR-2 Hr, DR-3 Inventory, DR-4 Kitchen, DR-5 Finance. Full proofs in PROGRESS `## DR`. Overrides H1 everywhere.
+
+- **No `*.Domain` throws.** Every factory returns `Result<T>`, every mutator that can fail returns `Result`, argument guards
+  and state invariants included; unreachable enum arms return a domain error. **`scripts/check-domain-throws.sh`** (no
+  argument = all six domains; run by `format-check.sh`, so CI) fails on a `throw` or a `Throw*(` guard; `DOMAIN_THROWS_BREAK=1`
+  is its positive control.
+- **Codes:** each module's `Errors/DomainErrors.cs` shares the code strings `Domain.NameRequired`, `Domain.IdRequired`,
+  `Domain.NumberRequired`, `Domain.ValueRequired`, `Domain.ValueOutOfRange`, `Domain.ValueInvalid` (one resx entry each);
+  a state check reuses the module's existing code (`*.InvalidTransition`, `*.NotDraft`, `Role.SystemRoleCannot*`, ...).
+  `DomainErrors.Blank` is `[NotNullWhen(false)]`.
+- **Callers:** a CQRS handler checks the result and returns its `Error`. A caller with no request to answer - seeders, inbox
+  handlers, jobs, auth infrastructure, and Infrastructure/Application helpers whose signature has no `Result` (the ledger
+  engines, `LoanLedger`, `SponsorshipLedger`, `StockTransactionWriter`, ...) - uses `ValueOrThrow()` / `ThrowIfFailed()`
+  (`BuildingBlocks.Persistence.DomainResults`), which keeps the old behaviour exactly: an exception, an outbox retry or a
+  failed boot. `AddTo(DbSet<T>)` stages an accepted row; `Collect()` turns many results into the first failure or every value.
+- **Never pass a factory result to the untyped `DbContext.Add` / `AddRange` / `Attach`** - they are generic, so
+  `db.Add(X.Create(...))` compiles with `T = Result<X>` and fails only at run time (found in DR-5). Use the typed
+  `DbSet<T>.Add` / `AddTo`, or unwrap first.
+- **A discarded `Result` compiles silently.** After changing a domain method to `Result`, find its statement-level callers
+  (and `=>` bodies of `void` methods) - nothing else will.
+- The answers did not change: families reads (95), error payloads (8) and 29 other module reads were byte-identical against
+  the pre-DR build (`e1dba56`); every module's proof runners pass (see PROGRESS).

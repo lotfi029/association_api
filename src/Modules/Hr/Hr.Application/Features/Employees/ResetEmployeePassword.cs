@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Hr.Contracts;
 using Hr.Contracts.Employees;
@@ -86,7 +87,12 @@ internal sealed class ResetEmployeePasswordHandler(
 
         DateTimeOffset now = timeProvider.GetUtcNow();
         employee.MarkPasswordReset(now);
-        db.PasswordHistory.Add(PasswordHistoryEntry.Record(employee.Id, employee.PasswordHash!, now));
+        Result<PasswordHistoryEntry> passwordHistoryEntry1 = PasswordHistoryEntry.Record(employee.Id, employee.PasswordHash!, now).AddTo(db.PasswordHistory);
+        if (passwordHistoryEntry1.IsFailure)
+        {
+            return passwordHistoryEntry1.Error;
+        }
+
 
         List<RefreshToken> activeTokens = await db.RefreshTokens
             .Where(t => t.EmployeeId == employee.Id && t.RevokedAt == null)

@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Kitchen.Contracts.Kitchens;
 using Kitchen.Domain.Errors;
@@ -52,8 +53,13 @@ internal sealed class AssignKitchenStaffHandler(KitchenDbContext db, TimeProvide
         }
 
         DateOnly today = OrganizationCalendar.Today(timeProvider);
-        var staff = KitchenStaff.Create(command.KitchenId, command.EmployeeId, today);
-        db.KitchenStaff.Add(staff);
+        Result<KitchenStaff> staffResult = KitchenStaff.Create(command.KitchenId, command.EmployeeId, today).AddTo(db.KitchenStaff);
+        if (staffResult.IsFailure)
+        {
+            return staffResult.Error;
+        }
+
+        KitchenStaff staff = staffResult.Value!;
 
         await db.SaveChangesAsync(ct);
         return Result.Success();

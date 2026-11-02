@@ -55,8 +55,14 @@ internal sealed class LinkSupplierProductHandler(SuppliersDbContext db, IProduct
             return Result.Failure<Guid>(SupplierProductErrors.AlreadyLinked);
         }
 
-        var link = SupplierProduct.Create(
+        Result<SupplierProduct> linkResult = SupplierProduct.Create(
             command.SupplierId, command.ProductId, command.SupplierSku, command.LastKnownUnitValue, isPreferred: false, command.Notes);
+        if (linkResult.IsFailure)
+        {
+            return linkResult.Error;
+        }
+
+        SupplierProduct link = linkResult.Value!;
 
         db.SupplierProducts.Add(link);
         await db.SaveChangesAsync(ct);

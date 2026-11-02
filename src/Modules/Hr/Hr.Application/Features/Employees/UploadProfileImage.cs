@@ -92,10 +92,16 @@ internal sealed class UploadProfileImageHandler(
             .Where(f => f.EmployeeId == command.EmployeeId && f.Purpose == FilePurpose.ProfileImage)
             .MaxAsync(f => (int?)f.Version, ct);
 
-        var file = EmployeeFile.Create(
+        Result<EmployeeFile> fileResult = EmployeeFile.Create(
             command.EmployeeId, FilePurpose.ProfileImage, command.OriginalFileName, pending.RelativePath,
             FileValidation.ContentTypeFor(extension), command.Content.LongLength, pending.Sha256,
             (maxVersion ?? 0) + 1, Guid.Parse(currentUser.UserId!));
+        if (fileResult.IsFailure)
+        {
+            return fileResult.Error;
+        }
+
+        EmployeeFile file = fileResult.Value!;
 
         db.EmployeeFiles.Add(file);
         employee.SetProfileImage(file.Id);

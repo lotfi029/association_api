@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Access;
+using BuildingBlocks.Persistence;
 using Hr.Domain.Access;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -75,6 +76,7 @@ internal sealed class EffectivePermissionService(HrDbContext db, IPermissionRegi
         List<(string Permission, bool IsGranted, DateTimeOffset? ExpiresAt)> liveOverrides =
             [.. overrideRows.Select(o => (o.Permission, o.IsGranted, o.ExpiresAt))];
 
-        return PermissionEvaluator.Evaluate(employeeId, roleGrants, liveOverrides, registry, stamp);
+        // DR: authentication infrastructure with no request error path - a refusal stays an exception, as before.
+        return PermissionEvaluator.Evaluate(employeeId, roleGrants, liveOverrides, registry, stamp).ValueOrThrow();
     }
 }

@@ -1,3 +1,4 @@
+using BuildingBlocks.Persistence;
 using Inventory.Domain.Lookups;
 using Microsoft.EntityFrameworkCore;
 
@@ -16,8 +17,8 @@ internal static class InventoryLookupSeeder
         if (!await db.ContributionKinds.AnyAsync(ct))
         {
             db.ContributionKinds.AddRange(
-                ContributionKind.Create("سلع", routesToInventory: true),
-                ContributionKind.Create("نقدي", routesToInventory: false));
+                ContributionKind.Create("سلع", routesToInventory: true).ValueOrThrow(),
+                ContributionKind.Create("نقدي", routesToInventory: false).ValueOrThrow());
 
             await db.SaveChangesAsync(ct);
         }

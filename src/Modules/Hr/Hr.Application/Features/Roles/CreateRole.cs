@@ -30,7 +30,13 @@ internal sealed class CreateRoleHandler(RoleManager<AppRole> roleManager) : ICom
             return Result.Failure<Guid>(RoleErrors.DuplicateName);
         }
 
-        var role = AppRole.CreateCustom(command.Name, command.Description, command.NameAr);
+        Result<AppRole> roleResult = AppRole.CreateCustom(command.Name, command.Description, command.NameAr);
+        if (roleResult.IsFailure)
+        {
+            return roleResult.Error;
+        }
+
+        AppRole role = roleResult.Value!;
         IdentityResult createResult = await roleManager.CreateAsync(role);
         if (!createResult.Succeeded)
         {

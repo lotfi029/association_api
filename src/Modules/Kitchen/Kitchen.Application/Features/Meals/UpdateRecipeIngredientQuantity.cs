@@ -47,7 +47,12 @@ internal sealed class UpdateRecipeIngredientQuantityHandler(
             return Result.Failure(MealErrors.QuantityMustBeInteger);
         }
 
-        ingredient.UpdateQuantity(command.QuantityPerYield);
+        Result updateQuantityResult = ingredient.UpdateQuantity(command.QuantityPerYield);
+        if (updateQuantityResult.IsFailure)
+        {
+            return updateQuantityResult.Error;
+        }
+
 
         await db.SaveChangesAsync(ct);
 

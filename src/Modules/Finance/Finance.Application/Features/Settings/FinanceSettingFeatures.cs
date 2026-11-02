@@ -69,7 +69,12 @@ internal sealed class UpdateFinanceSettingHandler(FinanceDbContext db, ICurrentU
             return Result.Failure(FinanceErrors.SettingInvalid);
         }
 
-        setting.SetValue(normalized, Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow());
+        Result setValueResult = setting.SetValue(normalized, Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow());
+        if (setValueResult.IsFailure)
+        {
+            return setValueResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

@@ -1,3 +1,4 @@
+using BuildingBlocks.Persistence;
 using Kitchen.Domain.Errors;
 using Kitchen.Domain.Meals;
 using Kitchen.Domain.Planning;
@@ -43,13 +44,25 @@ internal static class PlanOrderFactory
             }
 
             string number = await DocumentNumbering.NextAsync(db, "kpo_number_seq", "KPO", 6, ct);
-            var order = ProductionOrder.Create(number, plan.KitchenId, line.MealId, line.Id, line.PlannedServings);
+            Result<ProductionOrder> orderResult = ProductionOrder.Create(number, plan.KitchenId, line.MealId, line.Id, line.PlannedServings);
+            if (orderResult.IsFailure)
+            {
+                return orderResult.Error;
+            }
+
+            ProductionOrder order = orderResult.Value!;
             order.SetSponsor(meal.SponsorSupplierId); // KS-A2 (P2): copied from the meal
             orders.Add(order);
 
             foreach ((Guid productId, decimal plannedQty) in RecipeRequirement.For(meal, ingredients, line.PlannedServings))
             {
-                orderLines.Add(ProductionOrderLine.Create(order.Id, productId, plannedQty));
+                Result<ProductionOrderLine> orderLine = ProductionOrderLine.Create(order.Id, productId, plannedQty);
+                if (orderLine.IsFailure)
+                {
+                    return orderLine.Error;
+                }
+
+                orderLines.Add(orderLine.Value!);
             }
         }
 

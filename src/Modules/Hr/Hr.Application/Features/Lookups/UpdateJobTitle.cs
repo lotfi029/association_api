@@ -31,7 +31,12 @@ internal sealed class UpdateJobTitleHandler(HrDbContext db) : ICommandHandler<Up
             return Result.Failure(LookupErrors.JobTitleNotFound);
         }
 
-        jobTitle.Update(command.NameAr);
+        Result updateResult = jobTitle.Update(command.NameAr);
+        if (updateResult.IsFailure)
+        {
+            return updateResult.Error;
+        }
+
         if (command.IsActive)
         {
             jobTitle.Activate();

@@ -1,3 +1,4 @@
+using Inventory.Domain.Errors;
 using SharedKernel;
 
 namespace Inventory.Domain.Products;
@@ -24,34 +25,36 @@ internal sealed class ProductStockLevel : IAuditable
     public decimal MinimumQuantity { get; private set; }
     public DateTime? LowStockNotifiedAt { get; private set; }
 
-    public static ProductStockLevel Create(Guid productId, Guid warehouseId, decimal minimumQuantity)
+    public static Result<ProductStockLevel> Create(Guid productId, Guid warehouseId, decimal minimumQuantity)
     {
         if (productId == Guid.Empty)
         {
-            throw new ArgumentException("Product id is required.", nameof(productId));
+            return DomainErrors.IdRequired;
         }
 
         if (warehouseId == Guid.Empty)
         {
-            throw new ArgumentException("Warehouse id is required.", nameof(warehouseId));
+            return DomainErrors.IdRequired;
         }
 
         if (minimumQuantity < 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(minimumQuantity), "Minimum quantity cannot be negative.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new ProductStockLevel(productId, warehouseId, minimumQuantity);
     }
 
-    public void SetMinimumQuantity(decimal minimumQuantity)
+    public Result SetMinimumQuantity(decimal minimumQuantity)
     {
         if (minimumQuantity < 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(minimumQuantity), "Minimum quantity cannot be negative.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         MinimumQuantity = minimumQuantity;
+
+        return Result.Success();
     }
 
     public void MarkLowStockNotified(DateTime atUtc) => LowStockNotifiedAt = atUtc;

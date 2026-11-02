@@ -1,6 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Allocation;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Inventory.Application.Features.Products;
 using Inventory.Contracts;
@@ -74,7 +75,13 @@ internal sealed class AddTransferItemHandler(InventoryDbContext db, IWarehouseCo
             return Result.Failure<IReadOnlyList<Guid>>(TransferErrors.InsufficientStock);
         }
 
-        List<StockTransferItem> created = [.. allocation.Lines.Select(line => StockTransferItem.Create(transfer.Id, command.ProductId, line.BatchId, line.Quantity))];
+        Result<List<StockTransferItem>> createdResult = allocation.Lines.Select(line => StockTransferItem.Create(transfer.Id, command.ProductId, line.BatchId, line.Quantity)).Collect();
+        if (createdResult.IsFailure)
+        {
+            return createdResult.Error;
+        }
+
+        List<StockTransferItem> created = createdResult.Value!;
         db.StockTransferItems.AddRange(created);
         // INV-FIX-1/H9: bump the header's own xmin so a Dispatch/Cancel racing this line edit sees a concurrency conflict.
         transfer.MarkLinesChanged();

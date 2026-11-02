@@ -1,4 +1,5 @@
 using Finance.Domain.Enums;
+using Finance.Domain.Errors;
 using SharedKernel;
 
 namespace Finance.Domain.Loans;
@@ -69,12 +70,16 @@ internal sealed class Loan : Entity, IAuditable
 
     /// <summary>Registration (§3.1). A loan for a borrower who already holds an Active or PayoutPending loan is
     /// <paramref name="isConcurrent"/> and waits in AwaitingApproval (D-R2-6); otherwise it starts as a Draft.</summary>
-    public static Loan Register(
+    public static Result<Loan> Register(
         string number, Guid borrowerId, LoanProduct product, Guid projectId, Guid fundId, DateOnly registrationDate,
         DateOnly? executionDateOverride, DateOnly executionDate, string? guarantorName, string? guarantorNationalId,
         string? guarantorPhone, string? notes, bool isConcurrent, Guid createdBy)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        if (DomainErrors.Blank(number))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
         var loan = new Loan
         {
             Number = number,
@@ -92,19 +97,24 @@ internal sealed class Loan : Entity, IAuditable
             Status = isConcurrent ? LoanStatus.AwaitingApproval : LoanStatus.Draft,
             CreatedBy = createdBy,
         };
-        loan.Update(projectId, registrationDate, executionDateOverride, executionDate, guarantorName, guarantorNationalId, guarantorPhone, notes);
+        Result updateResult = loan.Update(projectId, registrationDate, executionDateOverride, executionDate, guarantorName, guarantorNationalId, guarantorPhone, notes);
+        if (updateResult.IsFailure)
+        {
+            return updateResult.Error;
+        }
+
         return loan;
     }
 
     /// <summary>Draft or AwaitingApproval only (the caller checks, 409 <c>Loan.InvalidTransition</c>). The product never
     /// changes: cancel and re-register.</summary>
-    public void Update(
+    public Result Update(
         Guid projectId, DateOnly registrationDate, DateOnly? executionDateOverride, DateOnly executionDate,
         string? guarantorName, string? guarantorNationalId, string? guarantorPhone, string? notes)
     {
         if (guarantorNationalId is not null && !LoanMath.IsNationalId(guarantorNationalId))
         {
-            throw new ArgumentException("A national ID is exactly 14 digits.", nameof(guarantorNationalId));
+            return DomainErrors.IdRequired;
         }
 
         ProjectId = projectId;
@@ -115,6 +125,8 @@ internal sealed class Loan : Entity, IAuditable
         GuarantorNationalId = guarantorNationalId;
         GuarantorPhone = guarantorPhone;
         Notes = notes;
+
+        return Result.Success();
     }
 
     public bool IsEditable => Status is LoanStatus.Draft or LoanStatus.AwaitingApproval;
@@ -122,116 +134,171 @@ internal sealed class Loan : Entity, IAuditable
     /// <summary>R2-FIX-1 (I-1): an existing loan entered at go-live - Active at once (AwaitingApproval when concurrent,
     /// D-R2-6), with <paramref name="collectedToDate"/> already collected (0 ≤ collected &lt; NetDue: an ended loan is not
     /// entered). The caller lays the schedule and the opening allocations (<c>LoanLedger.LayOpening</c>).</summary>
-    public static Loan RegisterOpening(
+    public static Result<Loan> RegisterOpening(
         string number, Guid borrowerId, LoanProduct product, Guid projectId, Guid fundId, DateOnly registrationDate,
         DateOnly? executionDateOverride, DateOnly executionDate, string? guarantorName, string? guarantorNationalId,
         string? guarantorPhone, string? notes, bool isConcurrent, decimal collectedToDate, DateOnly asOfDate, Guid createdBy)
     {
-        Loan loan = Register(
+        Result<Loan> registered = Register(
             number, borrowerId, product, projectId, fundId, registrationDate, executionDateOverride, executionDate, guarantorName,
             guarantorNationalId, guarantorPhone, notes, isConcurrent, createdBy);
+        if (registered.IsFailure)
+        {
+            return registered;
+        }
+
+        Loan loan = registered.Value!;
         loan.IsOpeningBalance = true;
         loan.Status = isConcurrent ? LoanStatus.AwaitingApproval : LoanStatus.Active;
-        loan.SetOpening(collectedToDate, asOfDate);
+        Result setOpeningResult = loan.SetOpening(collectedToDate, asOfDate);
+        if (setOpeningResult.IsFailure)
+        {
+            return setOpeningResult.Error;
+        }
+
         return loan;
     }
 
     /// <summary>The opening figures of an opening loan (entry, or an edit before any document collection).</summary>
-    public void SetOpening(decimal collectedToDate, DateOnly asOfDate)
+    public Result SetOpening(decimal collectedToDate, DateOnly asOfDate)
     {
         if (!IsOpeningBalance || Status is not (LoanStatus.Active or LoanStatus.AwaitingApproval))
         {
-            throw new InvalidOperationException("Only an Active or AwaitingApproval opening loan has opening figures.");
+            return LoanErrors.InvalidTransition;
         }
 
         if (collectedToDate < 0 || collectedToDate >= NetDue)
         {
-            throw new ArgumentOutOfRangeException(nameof(collectedToDate), "The collected-so-far is between 0 and the net due (excluded).");
+            return DomainErrors.ValueOutOfRange;
         }
 
         CollectedAmount = collectedToDate;
         OpeningAsOfDate = asOfDate;
+
+        return Result.Success();
     }
 
     /// <summary>D-R2-6: a concurrent loan approved by a manager - AwaitingApproval → Draft (an opening loan, which has no
     /// payout step, → Active).</summary>
-    public void ApproveConcurrent(Guid approverId, DateTime nowUtc)
+    public Result ApproveConcurrent(Guid approverId, DateTime nowUtc)
     {
-        Expect(LoanStatus.AwaitingApproval);
+        Result expectResult4 = Expect(LoanStatus.AwaitingApproval);
+        if (expectResult4.IsFailure)
+        {
+            return expectResult4.Error;
+        }
+
         ConcurrentApprovedBy = approverId;
         ConcurrentApprovedAtUtc = nowUtc;
         Status = IsOpeningBalance ? LoanStatus.Active : LoanStatus.Draft;
+
+        return Result.Success();
     }
 
     /// <summary>R2-FIX-1 (I-1, B1): an opening loan with no document collection is cancelled (or, AwaitingApproval,
     /// rejected) - its schedule and opening allocations are removed by the caller, nothing is collected any more.</summary>
-    public void CancelOpening(string reason)
+    public Result CancelOpening(string reason)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        if (DomainErrors.Blank(reason))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
         if (!IsOpeningBalance || Status is not (LoanStatus.Active or LoanStatus.AwaitingApproval))
         {
-            throw new InvalidOperationException("Only an Active or AwaitingApproval opening loan can be cancelled this way.");
+            return LoanErrors.InvalidTransition;
         }
 
         CollectedAmount = 0;
         Status = LoanStatus.Cancelled;
         CancelReason = reason;
+
+        return Result.Success();
     }
 
     /// <summary>The payout Expense was created: Draft → PayoutPending.</summary>
-    public void RequestPayout(Guid transactionId)
+    public Result RequestPayout(Guid transactionId)
     {
-        Expect(LoanStatus.Draft);
+        Result expectResult3 = Expect(LoanStatus.Draft);
+        if (expectResult3.IsFailure)
+        {
+            return expectResult3.Error;
+        }
+
         PayoutTransactionId = transactionId;
         Status = LoanStatus.PayoutPending;
+
+        return Result.Success();
     }
 
     /// <summary>The payout was approved: PayoutPending → Active (the schedule is generated alongside).</summary>
-    public void PayoutApproved()
+    public Result PayoutApproved()
     {
-        Expect(LoanStatus.PayoutPending);
+        Result expectResult2 = Expect(LoanStatus.PayoutPending);
+        if (expectResult2.IsFailure)
+        {
+            return expectResult2.Error;
+        }
+
         Status = LoanStatus.Active;
+
+        return Result.Success();
     }
 
     /// <summary>The payout document was rejected or cancelled: back to Draft, so it can be paid out again.</summary>
-    public void PayoutReturned()
+    public Result PayoutReturned()
     {
-        Expect(LoanStatus.PayoutPending);
+        Result expectResult = Expect(LoanStatus.PayoutPending);
+        if (expectResult.IsFailure)
+        {
+            return expectResult.Error;
+        }
+
         PayoutTransactionId = null;
         Status = LoanStatus.Draft;
+
+        return Result.Success();
     }
 
     /// <summary>The payout was reversed (approved) with no live collection: the loan is Cancelled.</summary>
-    public void PayoutReversed(string reason)
+    public Result PayoutReversed(string reason)
     {
         if (Status is not (LoanStatus.Active or LoanStatus.Paid) || CollectedAmount != 0)
         {
-            throw new InvalidOperationException("Only a paid-out loan with no collection can have its payout reversed.");
+            return LoanErrors.InvalidTransition;
         }
 
         Status = LoanStatus.Cancelled;
         CancelReason = reason;
+
+        return Result.Success();
     }
 
     /// <summary>D-R2-5: cancel before payout (Draft, AwaitingApproval, PayoutPending).</summary>
-    public void Cancel(string reason)
+    public Result Cancel(string reason)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        if (DomainErrors.Blank(reason))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
         if (Status is not (LoanStatus.Draft or LoanStatus.AwaitingApproval or LoanStatus.PayoutPending))
         {
-            throw new InvalidOperationException("Only a loan not yet paid out can be cancelled.");
+            return LoanErrors.InvalidTransition;
         }
 
         Status = LoanStatus.Cancelled;
         CancelReason = reason;
+
+        return Result.Success();
     }
 
     /// <summary>A collection was approved: T = 0 → Paid.</summary>
-    public void AddCollected(decimal amount)
+    public Result AddCollected(decimal amount)
     {
         if (Status != LoanStatus.Active || amount <= 0 || amount > Remaining)
         {
-            throw new InvalidOperationException("A collection is positive, not above the remaining balance, on an Active loan.");
+            return LoanErrors.InvalidTransition;
         }
 
         CollectedAmount += amount;
@@ -239,14 +306,16 @@ internal sealed class Loan : Entity, IAuditable
         {
             Status = LoanStatus.Paid;
         }
+
+        return Result.Success();
     }
 
     /// <summary>A collection was reversed: Paid → Active.</summary>
-    public void RemoveCollected(decimal amount)
+    public Result RemoveCollected(decimal amount)
     {
         if (Status is not (LoanStatus.Active or LoanStatus.Paid) || amount <= 0 || amount > CollectedAmount)
         {
-            throw new InvalidOperationException("Only a collection of an Active or Paid loan can be reversed.");
+            return LoanErrors.InvalidTransition;
         }
 
         CollectedAmount -= amount;
@@ -254,38 +323,46 @@ internal sealed class Loan : Entity, IAuditable
         {
             Status = LoanStatus.Active;
         }
+
+        return Result.Success();
     }
 
     /// <summary>An approved E5 write-off entry: the remaining balance is forgiven (D-R2-3).</summary>
-    public void WriteOff(decimal amount)
+    public Result WriteOff(decimal amount)
     {
         if (Status != LoanStatus.Active || amount <= 0 || amount != Remaining)
         {
-            throw new InvalidOperationException("A write-off forgives exactly the remaining balance of an Active loan.");
+            return LoanErrors.InvalidTransition;
         }
 
         WrittenOffAmount = amount;
         Status = LoanStatus.WrittenOff;
+
+        return Result.Success();
     }
 
     /// <summary>The write-off entry was reversed: Active again (or Paid when nothing remains).</summary>
-    public void UndoWriteOff()
+    public Result UndoWriteOff()
     {
         if (Status != LoanStatus.WrittenOff)
         {
-            throw new InvalidOperationException("Only a written-off loan can have its write-off reversed.");
+            return LoanErrors.InvalidTransition;
         }
 
         WrittenOffAmount = 0;
         Status = Remaining == 0 ? LoanStatus.Paid : LoanStatus.Active;
+
+        return Result.Success();
     }
 
-    private void Expect(LoanStatus status)
+    private Result Expect(LoanStatus status)
     {
         if (Status != status)
         {
-            throw new InvalidOperationException($"Expected loan status {status}, found {Status}.");
+            return LoanErrors.InvalidTransition;
         }
+
+        return Result.Success();
     }
 }
 
@@ -306,24 +383,26 @@ internal sealed class LoanInstallment : Entity, IAuditable
 
     public decimal Open => Amount - PaidAmount;
 
-    public static LoanInstallment Create(Guid loanId, int seqNo, DateOnly dueDate, decimal amount)
+    public static Result<LoanInstallment> Create(Guid loanId, int seqNo, DateOnly dueDate, decimal amount)
     {
         if (amount <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(amount), "An installment is positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new LoanInstallment { LoanId = loanId, SeqNo = seqNo, DueDate = dueDate, Amount = amount };
     }
 
-    public void SetPaid(decimal paidAmount)
+    public Result SetPaid(decimal paidAmount)
     {
         if (paidAmount < 0 || paidAmount > Amount)
         {
-            throw new ArgumentOutOfRangeException(nameof(paidAmount), "The paid amount is between 0 and the installment.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         PaidAmount = paidAmount;
+
+        return Result.Success();
     }
 }
 
@@ -349,22 +428,22 @@ internal sealed class LoanAllocation : Entity, IAuditable
     public Guid? ReversedByTransactionId { get; private set; }
     public DateTime? ReversedAtUtc { get; private set; }
 
-    public static LoanAllocation Allocate(Guid transactionId, Guid loanId, Guid installmentId, decimal amount, DateTime nowUtc) =>
+    public static Result<LoanAllocation> Allocate(Guid transactionId, Guid loanId, Guid installmentId, decimal amount, DateTime nowUtc) =>
         Create(transactionId, loanId, installmentId, amount, nowUtc);
 
     /// <summary>R2-FIX-1 (I-1): part of an opening loan's collected-so-far - no document.</summary>
-    public static LoanAllocation Opening(Guid loanId, Guid installmentId, decimal amount, DateTime nowUtc) =>
+    public static Result<LoanAllocation> Opening(Guid loanId, Guid installmentId, decimal amount, DateTime nowUtc) =>
         Create(null, loanId, installmentId, amount, nowUtc);
 
     /// <summary>R2-FIX-1 (I-2): the same source (document or opening) laid again on <paramref name="installmentId"/>.</summary>
-    public static LoanAllocation Relay(Guid? transactionId, Guid loanId, Guid installmentId, decimal amount, DateTime nowUtc) =>
+    public static Result<LoanAllocation> Relay(Guid? transactionId, Guid loanId, Guid installmentId, decimal amount, DateTime nowUtc) =>
         Create(transactionId, loanId, installmentId, amount, nowUtc);
 
-    private static LoanAllocation Create(Guid? transactionId, Guid loanId, Guid installmentId, decimal amount, DateTime nowUtc)
+    private static Result<LoanAllocation> Create(Guid? transactionId, Guid loanId, Guid installmentId, decimal amount, DateTime nowUtc)
     {
         if (amount <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(amount), "An allocation is positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new LoanAllocation
@@ -378,15 +457,17 @@ internal sealed class LoanAllocation : Entity, IAuditable
         };
     }
 
-    public void Reverse(Guid reversalId, DateTime nowUtc)
+    public Result Reverse(Guid reversalId, DateTime nowUtc)
     {
         if (IsReversed)
         {
-            throw new InvalidOperationException("The allocation is already reversed.");
+            return LoanErrors.InvalidTransition;
         }
 
         IsReversed = true;
         ReversedByTransactionId = reversalId;
         ReversedAtUtc = nowUtc;
+
+        return Result.Success();
     }
 }

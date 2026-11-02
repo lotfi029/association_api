@@ -1,3 +1,4 @@
+using BuildingBlocks.Persistence;
 using Finance.Domain.Sponsorships;
 
 namespace Finance.Infrastructure.Sponsorships;
@@ -27,11 +28,11 @@ internal static class SponsorshipScheduleExtender
         int generated = installments.Count;
         IReadOnlyList<SchedulePeriod> periods = SponsorshipScheduleBuilder.BuildRolling(
             sponsorship.StartDate, SponsorshipScheduleBuilder.RollingHorizon(today), sponsorship.IntervalUnit, sponsorship.IntervalCount,
-            sponsorship.Amount, firstIndex: generated, firstSeqNo: generated + 1);
+            sponsorship.Amount, firstIndex: generated, firstSeqNo: generated + 1).ValueOrThrow();
 
         foreach (SchedulePeriod p in periods)
         {
-            var installment = SponsorshipInstallment.Create(sponsorship.Id, p.SeqNo, p.PeriodStart, p.PeriodEnd, p.DueDate, p.ExpectedAmount);
+            SponsorshipInstallment installment = SponsorshipInstallment.Create(sponsorship.Id, p.SeqNo, p.PeriodStart, p.PeriodEnd, p.DueDate, p.ExpectedAmount).ValueOrThrow();
             db.SponsorshipInstallments.Add(installment);
             installments.Add(installment);
         }
@@ -65,10 +66,10 @@ internal static class SponsorshipScheduleExtender
         while (leftover > 0 && ahead < MaxAheadToAbsorb && installments.Count < Sponsorship.MaxInstallments)
         {
             int index = installments.Count;
-            DateOnly start = SponsorshipScheduleBuilder.StartOf(sponsorship.StartDate, sponsorship.IntervalUnit, sponsorship.IntervalCount, index);
+            DateOnly start = SponsorshipScheduleBuilder.StartOf(sponsorship.StartDate, sponsorship.IntervalUnit, sponsorship.IntervalCount, index).ValueOrThrow();
             SchedulePeriod p = SponsorshipScheduleBuilder.BuildRolling(
-                sponsorship.StartDate, start, sponsorship.IntervalUnit, sponsorship.IntervalCount, sponsorship.Amount, firstIndex: index, firstSeqNo: index + 1)[0];
-            var installment = SponsorshipInstallment.Create(sponsorship.Id, p.SeqNo, p.PeriodStart, p.PeriodEnd, p.DueDate, p.ExpectedAmount);
+                sponsorship.StartDate, start, sponsorship.IntervalUnit, sponsorship.IntervalCount, sponsorship.Amount, firstIndex: index, firstSeqNo: index + 1).ValueOrThrow()[0];
+            SponsorshipInstallment installment = SponsorshipInstallment.Create(sponsorship.Id, p.SeqNo, p.PeriodStart, p.PeriodEnd, p.DueDate, p.ExpectedAmount).ValueOrThrow();
             db.SponsorshipInstallments.Add(installment);
             installments.Add(installment);
             leftover -= p.ExpectedAmount;

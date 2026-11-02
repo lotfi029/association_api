@@ -1,4 +1,5 @@
 using System.Globalization;
+using BuildingBlocks.Persistence;
 using Inventory.Contracts;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Production;
@@ -100,7 +101,7 @@ internal static class ExtraDocuments
                 decimal requested = line.IssuedQty + kept;
                 if (requested < line.RequestedQty && requested > 0)
                 {
-                    line.LowerRequested(requested);
+                    line.LowerRequested(requested).ThrowIfFailed();
                     changed = true;
                 }
                 else if (requested < line.RequestedQty)
@@ -154,7 +155,7 @@ internal static class ExtraDocuments
 
         if (plannedQty > 0)
         {
-            line.ReduceExtra(plannedQty);
+            line.ReduceExtra(plannedQty).ThrowIfFailed();
             return;
         }
 
@@ -217,10 +218,10 @@ internal static class ExtraDocuments
         }
 
         string number = await DocumentNumbering.NextAsync(db, "kmr_number_seq", "KMR", 6, ct);
-        var request = MaterialRequest.CreateForExtra(number, rejected.KitchenId, rejected.NeededBy, extra.PlanId, extra.Id, rejected.SourcePurchaseOrderId);
+        MaterialRequest request = MaterialRequest.CreateForExtra(number, rejected.KitchenId, rejected.NeededBy, extra.PlanId, extra.Id, rejected.SourcePurchaseOrderId).ValueOrThrow();
         request.Submit();
         db.MaterialRequests.Add(request);
-        db.MaterialRequestLines.Add(MaterialRequestLine.CreateForExtra(request.Id, extra.ProductId, quantity, extra.Id));
+        db.MaterialRequestLines.Add(MaterialRequestLine.CreateForExtra(request.Id, extra.ProductId, quantity, extra.Id).ValueOrThrow());
 
         List<ProductionOrderRequest> links = await db.ProductionOrderRequests
             .Where(l => l.MaterialRequestId == rejected.Id && l.ProductionOrderId == order.Id && l.IsActive).ToListAsync(ct);
@@ -229,7 +230,7 @@ internal static class ExtraDocuments
             link.Supersede();
         }
 
-        db.ProductionOrderRequests.Add(ProductionOrderRequest.Create(order.Id, request.Id));
+        db.ProductionOrderRequests.Add(ProductionOrderRequest.Create(order.Id, request.Id).ValueOrThrow());
         if (order.Status is ProductionOrderStatus.MaterialsRejected or ProductionOrderStatus.AwaitingMaterials)
         {
             order.ReawaitMaterials();

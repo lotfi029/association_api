@@ -1918,4 +1918,13 @@
   <data name="Priority.ColorRequired" xml:space="preserve">
     <value>اللون مطلوب.</value>
   </data>
+  <data name="Domain.ValueRequired" xml:space="preserve">
+    <value>قيمة مطلوبة غير موجودة.</value>
+  </data>
+  <data name="Domain.ValueOutOfRange" xml:space="preserve">
+    <value>قيمة خارج المدى المسموح.</value>
+  </data>
+  <data name="Domain.ValueInvalid" xml:space="preserve">
+    <value>قيمة غير صالحة هنا.</value>
+  </data>
 </root>

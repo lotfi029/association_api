@@ -1,3 +1,4 @@
+using Kitchen.Domain.Errors;
 using SharedKernel;
 
 namespace Kitchen.Domain.Requests;
@@ -27,45 +28,53 @@ internal sealed class MaterialRequestLine : Entity, IAuditable
     /// <c>MaterialRequest.SourceExtraId</c>).</summary>
     public Guid? ExtraId { get; private set; }
 
-    public static MaterialRequestLine CreateForExtra(Guid requestId, Guid productId, decimal requestedQty, Guid extraId)
+    public static Result<MaterialRequestLine> CreateForExtra(Guid requestId, Guid productId, decimal requestedQty, Guid extraId)
     {
-        MaterialRequestLine line = Create(requestId, productId, requestedQty);
+        Result<MaterialRequestLine> created = Create(requestId, productId, requestedQty);
+        if (created.IsFailure)
+        {
+            return created;
+        }
+
+        MaterialRequestLine line = created.Value!;
         line.ExtraId = extraId;
         return line;
     }
 
     /// <summary>KX (R2) + KXF-1: a reduced extra asks for less - never below what was already issued, never more than it
     /// asked for (lowering only).</summary>
-    public void LowerRequested(decimal requestedQty)
+    public Result LowerRequested(decimal requestedQty)
     {
         if (requestedQty < IssuedQty || requestedQty <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(requestedQty), "A request line can't go below its issued quantity or to zero.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         if (requestedQty > RequestedQty)
         {
-            throw new ArgumentOutOfRangeException(nameof(requestedQty), "A request line can only be lowered.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         RequestedQty = requestedQty;
+
+        return Result.Success();
     }
 
-    public static MaterialRequestLine Create(Guid requestId, Guid productId, decimal requestedQty)
+    public static Result<MaterialRequestLine> Create(Guid requestId, Guid productId, decimal requestedQty)
     {
         if (requestId == Guid.Empty)
         {
-            throw new ArgumentException("Request id is required.", nameof(requestId));
+            return DomainErrors.IdRequired;
         }
 
         if (productId == Guid.Empty)
         {
-            throw new ArgumentException("Product id is required.", nameof(productId));
+            return DomainErrors.IdRequired;
         }
 
         if (requestedQty <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(requestedQty), "Requested quantity must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new MaterialRequestLine(requestId, productId, requestedQty);

@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using Finance.Application.Features.Transactions;
 using Finance.Contracts;
 using Finance.Contracts.Reconciliations;
@@ -62,9 +63,19 @@ internal sealed class SubmitReconciliationHandler(FinanceDbContext db, IFundCont
             return Result.Failure(ReconciliationErrors.ReasonRequired);
         }
 
-        r.SetReason(reason);
-        r.Submit(figures.SystemBalance, figures.OutstandingIn, figures.OutstandingOut, figures.Difference!.Value,
+        Result setReasonResult = r.SetReason(reason);
+        if (setReasonResult.IsFailure)
+        {
+            return setReasonResult.Error;
+        }
+
+        Result submitResult = r.Submit(figures.SystemBalance, figures.OutstandingIn, figures.OutstandingOut, figures.Difference!.Value,
             Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime);
+        if (submitResult.IsFailure)
+        {
+            return submitResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -88,7 +99,12 @@ internal sealed class ReturnReconciliationToDraftHandler(FinanceDbContext db, IF
             return Result.Failure(ReconciliationErrors.InvalidTransition);
         }
 
-        r.ReturnToDraft();
+        Result returnToDraftResult = r.ReturnToDraft();
+        if (returnToDraftResult.IsFailure)
+        {
+            return returnToDraftResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -162,9 +178,15 @@ internal sealed class ApproveReconciliationHandler(FinanceDbContext db, IFundCon
             Guid categoryId = await db.TransactionCategories.Where(c => c.Code == code).Select(c => c.Id).FirstAsync(ct);
             FundKind fundKind = await db.Funds.Where(f => f.Id == r.FundId).Select(f => f.Kind).FirstAsync(ct);
             string number = await DocumentNumbering.NextAsync(db, "adj", "ADJ", ct);
-            adjustment = FinancialTransaction.NewAdjustment(
+            Result<FinancialTransaction> created = FinancialTransaction.NewAdjustment(
                 number, r.AsOfDate, Math.Abs(difference), difference > 0 ? (short)1 : (short)-1, r.AccountId, r.FundId, fundKind, categoryId,
                 r.Id, $"{r.Number}: {r.Reason}", r.SubmittedBy ?? r.PreparedBy, nowUtc);
+            if (created.IsFailure)
+            {
+                return Result.Failure<ReconciliationApproved>(created.Error);
+            }
+
+            adjustment = created.Value!;
             db.FinancialTransactions.Add(adjustment);
 
             Result<FinancialTransaction> approved = await TransactionApproval.ApproveAsync(
@@ -190,7 +212,12 @@ internal sealed class ApproveReconciliationHandler(FinanceDbContext db, IFundCon
             }
         }
 
-        r.Approve(adjustment?.Id, approver, nowUtc);
+        Result approveResult = r.Approve(adjustment?.Id, approver, nowUtc);
+        if (approveResult.IsFailure)
+        {
+            return approveResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success(new ReconciliationApproved(r.Id, difference, adjustment?.Id, adjustment?.Number));
     }
@@ -221,7 +248,12 @@ internal sealed class CancelReconciliationHandler(FinanceDbContext db, IFundCont
         }
 
         await db.ReconciliationItems.Where(i => i.ReconciliationId == r.Id).ExecuteDeleteAsync(ct);
-        r.Cancel(string.IsNullOrWhiteSpace(command.Reason) ? null : command.Reason.Trim(), Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime);
+        Result cancelResult = r.Cancel(string.IsNullOrWhiteSpace(command.Reason) ? null : command.Reason.Trim(), Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime);
+        if (cancelResult.IsFailure)
+        {
+            return cancelResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

@@ -1,6 +1,7 @@
 using Beneficiaries.Contracts;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Distribution;
@@ -70,11 +71,16 @@ internal sealed class CreateDistributionHandler(
         var issuedByEmployeeId = Guid.Parse(currentUser.UserId!);
         DistributionSource source = DistributionSourceRules.Parse(command.Source);
 
-        var distribution = Domain.Distribution.Distribution.Create(
+        Result<Domain.Distribution.Distribution> distributionResult = Domain.Distribution.Distribution.Create(
             number, command.FamilyId, command.WarehouseId, command.DistributionDate, issuedByEmployeeId, command.Notes,
-            source, source == DistributionSource.Supplier ? command.SupplierId : null);
+            source, source == DistributionSource.Supplier ? command.SupplierId : null).AddTo(db.Distributions);
+        if (distributionResult.IsFailure)
+        {
+            return distributionResult.Error;
+        }
 
-        db.Distributions.Add(distribution);
+        Domain.Distribution.Distribution distribution = distributionResult.Value!;
+
         await db.SaveChangesAsync(ct);
         return Result.Success(distribution.Id);
     }

@@ -47,7 +47,12 @@ internal sealed class UpdateCategoryHandler(InventoryDbContext db) : ICommandHan
             }
         }
 
-        category.Update(command.NameAr, command.ParentCategoryId);
+        Result updateResult = category.Update(command.NameAr, command.ParentCategoryId);
+        if (updateResult.IsFailure)
+        {
+            return updateResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

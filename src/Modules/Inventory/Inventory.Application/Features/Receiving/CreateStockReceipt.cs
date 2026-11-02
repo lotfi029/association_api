@@ -91,9 +91,15 @@ internal sealed class CreateStockReceiptHandler(
         string number = await DocumentNumbering.NextAsync(db, "rcv_number_seq", "RCV", 6, ct);
         var receivedByEmployeeId = Guid.Parse(currentUser.UserId!);
 
-        var receipt = StockReceipt.Create(
+        Result<StockReceipt> receiptResult = StockReceipt.Create(
             number, command.SupplierId, command.WarehouseId, command.ContributionKindId, command.ReceiptDate,
             command.ReferenceNumber, receivedByEmployeeId, command.Notes);
+        if (receiptResult.IsFailure)
+        {
+            return receiptResult.Error;
+        }
+
+        StockReceipt receipt = receiptResult.Value!;
 
         receipt.LinkPurchaseOrder(command.PurchaseOrderId);
         receipt.StampSeason(season.Value);

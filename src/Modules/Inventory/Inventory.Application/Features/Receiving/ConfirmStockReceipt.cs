@@ -120,7 +120,12 @@ internal sealed class ConfirmStockReceiptHandler(
                 now, nameof(StockReceipt), receipt.Id, employeeId);
         }
 
-        receipt.Confirm(employeeId);
+        Result confirmResult = receipt.Confirm(employeeId);
+        if (confirmResult.IsFailure)
+        {
+            return confirmResult.Error;
+        }
+
 
         // INV-FIX-3/B6/D3: one event per confirmed receipt, in the same transaction that confirms
         // it - post-commit delivery is the outbox's own job (DomainEventDispatchDecorator), not
@@ -190,8 +195,14 @@ internal sealed class ConfirmStockReceiptHandler(
         }
 
         DateOnly? expiryDate = item.ExpiryDate ?? (product.ShelfLifeDays is { } days ? receipt.ReceiptDate.AddDays(days) : null);
-        var batch = ProductBatch.Create(
+        Result<ProductBatch> batchResult = ProductBatch.Create(
             item.ProductId, item.BatchNumber!, expiryDate, productionDate: null, receipt.SupplierId, receipt.Id, item.UnitValue);
+        if (batchResult.IsFailure)
+        {
+            return batchResult.Error;
+        }
+
+        ProductBatch batch = batchResult.Value!;
 
         db.ProductBatches.Add(batch);
         await db.SaveChangesAsync(ct);

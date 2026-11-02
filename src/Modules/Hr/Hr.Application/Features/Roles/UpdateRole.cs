@@ -42,13 +42,10 @@ internal sealed class UpdateRoleHandler(RoleManager<AppRole> roleManager) : ICom
                 return Result.Failure(RoleErrors.DuplicateName);
             }
 
-            try
+            Result renamed = role.Rename(command.Name, command.Name.ToUpperInvariant()); // G2 - RoleErrors.SystemRoleCannotBeRenamed
+            if (renamed.IsFailure)
             {
-                role.Rename(command.Name, command.Name.ToUpperInvariant());
-            }
-            catch (InvalidOperationException)
-            {
-                return Result.Failure(RoleErrors.SystemRoleCannotBeRenamed);
+                return renamed.Error;
             }
         }
 

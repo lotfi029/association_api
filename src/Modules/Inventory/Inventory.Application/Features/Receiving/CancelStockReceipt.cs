@@ -50,7 +50,12 @@ internal sealed class CancelStockReceiptHandler(
         // FIX-4 (M1): a Draft moved no stock and counted nothing on its PO - cancelling it is a status change only.
         if (receipt.Status == ReceiptStatus.Draft)
         {
-            receipt.Cancel(Guid.Parse(currentUser.UserId!), command.Reason);
+            Result cancelResult2 = receipt.Cancel(Guid.Parse(currentUser.UserId!), command.Reason);
+            if (cancelResult2.IsFailure)
+            {
+                return cancelResult2.Error;
+            }
+
             await db.SaveChangesAsync(ct);
             return Result.Success();
         }
@@ -108,7 +113,12 @@ internal sealed class CancelStockReceiptHandler(
             await Features.Purchasing.PurchaseOrderReceiving.PublishReceivedAsync(db, purchaseOrder, timeProvider.GetUtcNow(), ct);
         }
 
-        receipt.Cancel(employeeId, command.Reason);
+        Result cancelResult = receipt.Cancel(employeeId, command.Reason);
+        if (cancelResult.IsFailure)
+        {
+            return cancelResult.Error;
+        }
+
 
         // Finance F6 (O5, N5): the one path that changes a Confirmed receipt - a vendor receipt raises VendorReceiptCancelled.
         await VendorReceiptEvents.CancelledAsync(db, suppliers, receipt, command.Reason, timeProvider.GetUtcNow(), ct);

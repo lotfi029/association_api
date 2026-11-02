@@ -1,6 +1,7 @@
 using Beneficiaries.Contracts;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using Finance.Application.Features.Transactions;
 using Finance.Contracts;
 using Finance.Contracts.Loans;
@@ -132,10 +133,16 @@ internal sealed class RegisterLoanHandler(FinanceDbContext db, IFundContext fund
 
         LoanRegistration r = prepared.Value!;
         string number = await DocumentNumbering.NextAsync(db, "ln", "LN", ct);
-        var loan = Loan.Register(
+        Result<Loan> loanResult = Loan.Register(
             number, r.BorrowerId, r.Product, command.ProjectId, r.FundId, command.RegistrationDate, command.ExecutionDateOverride, r.ExecutionDate,
             command.Guarantor?.Name.Trim(), command.Guarantor?.NationalId, command.Guarantor?.Phone?.Trim(), command.Notes?.Trim(), r.Concurrent,
             Guid.Parse(currentUser.UserId!));
+        if (loanResult.IsFailure)
+        {
+            return loanResult.Error;
+        }
+
+        Loan loan = loanResult.Value!;
         r.Product.Lock();
         db.Add(loan);
         await db.SaveChangesAsync(ct);
@@ -294,10 +301,16 @@ internal sealed class RegisterOpeningLoanHandler(FinanceDbContext db, IFundConte
         }
 
         string number = await DocumentNumbering.NextAsync(db, "ln", "LN", ct);
-        var loan = Loan.RegisterOpening(
+        Result<Loan> loanResult = Loan.RegisterOpening(
             number, r.BorrowerId, r.Product, command.ProjectId, r.FundId, command.RegistrationDate, command.ExecutionDateOverride, r.ExecutionDate,
             command.Guarantor?.Name.Trim(), command.Guarantor?.NationalId, command.Guarantor?.Phone?.Trim(), command.Notes?.Trim(), r.Concurrent,
             command.CollectedToDate, command.AsOfDate, Guid.Parse(currentUser.UserId!));
+        if (loanResult.IsFailure)
+        {
+            return loanResult.Error;
+        }
+
+        Loan loan = loanResult.Value!;
         r.Product.Lock();
         db.Add(loan);
         LoanLedger.LayOpening(db, new LoanState(loan, [], []), timeProvider.GetUtcNow().UtcDateTime);
@@ -358,9 +371,19 @@ internal sealed class UpdateOpeningLoanHandler(FinanceDbContext db, IFundContext
         // Remove first (one save), then lay again - the (LoanId, SeqNo) unique index never sees both schedules.
         await LoanLedger.ClearOpeningAsync(db, fundContext, state, ct);
         await db.SaveChangesAsync(ct);
-        loan.Update(command.ProjectId, command.RegistrationDate, command.ExecutionDateOverride, execution,
+        Result updateResult2 = loan.Update(command.ProjectId, command.RegistrationDate, command.ExecutionDateOverride, execution,
             command.Guarantor?.Name.Trim(), command.Guarantor?.NationalId, command.Guarantor?.Phone?.Trim(), command.Notes?.Trim());
-        loan.SetOpening(command.CollectedToDate, command.AsOfDate);
+        if (updateResult2.IsFailure)
+        {
+            return updateResult2.Error;
+        }
+
+        Result setOpeningResult = loan.SetOpening(command.CollectedToDate, command.AsOfDate);
+        if (setOpeningResult.IsFailure)
+        {
+            return setOpeningResult.Error;
+        }
+
         LoanLedger.LayOpening(db, state, timeProvider.GetUtcNow().UtcDateTime);
         await db.SaveChangesAsync(ct);
         return Result.Success();
@@ -400,8 +423,13 @@ internal sealed class UpdateLoanHandler(FinanceDbContext db, IFundContext fundCo
         }
 
         DateOnly execution = await LoanRules.ExecutionDateAsync(db, command.RegistrationDate, command.ExecutionDateOverride, ct);
-        loan.Update(command.ProjectId, command.RegistrationDate, command.ExecutionDateOverride, execution,
+        Result updateResult = loan.Update(command.ProjectId, command.RegistrationDate, command.ExecutionDateOverride, execution,
             command.Guarantor?.Name.Trim(), command.Guarantor?.NationalId, command.Guarantor?.Phone?.Trim(), command.Notes?.Trim());
+        if (updateResult.IsFailure)
+        {
+            return updateResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -431,7 +459,12 @@ internal sealed class ApproveConcurrentLoanHandler(FinanceDbContext db, IFundCon
             return Result.Failure(LoanErrors.SelfApproval);
         }
 
-        state.Loan.ApproveConcurrent(approver, timeProvider.GetUtcNow().UtcDateTime);
+        Result approveConcurrentResult = state.Loan.ApproveConcurrent(approver, timeProvider.GetUtcNow().UtcDateTime);
+        if (approveConcurrentResult.IsFailure)
+        {
+            return approveConcurrentResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -477,7 +510,12 @@ internal sealed class CancelLoanHandler(FinanceDbContext db, IFundContext fundCo
             }
 
             await LoanLedger.ClearOpeningAsync(db, fundContext, state, ct);
-            loan.CancelOpening(reason);
+            Result cancelOpeningResult = loan.CancelOpening(reason);
+            if (cancelOpeningResult.IsFailure)
+            {
+                return cancelOpeningResult.Error;
+            }
+
             await db.SaveChangesAsync(ct);
             return Result.Success();
         }
@@ -496,10 +534,20 @@ internal sealed class CancelLoanHandler(FinanceDbContext db, IFundContext fundCo
                 return Result.Failure(LoanErrors.InvalidTransition);
             }
 
-            doc.Cancel(caller, timeProvider.GetUtcNow().UtcDateTime, reason);
+            Result cancelResult2 = doc.Cancel(caller, timeProvider.GetUtcNow().UtcDateTime, reason);
+            if (cancelResult2.IsFailure)
+            {
+                return cancelResult2.Error;
+            }
+
         }
 
-        loan.Cancel(reason);
+        Result cancelResult = loan.Cancel(reason);
+        if (cancelResult.IsFailure)
+        {
+            return cancelResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -538,7 +586,12 @@ internal sealed class RequestLoanPayoutHandler(
             return created;
         }
 
-        loan.RequestPayout(created.Value!.TransactionId);
+        Result requestPayoutResult = loan.RequestPayout(created.Value!.TransactionId);
+        if (requestPayoutResult.IsFailure)
+        {
+            return requestPayoutResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return created;
     }
@@ -601,24 +654,46 @@ internal static class LoanDocuments
         if (type == TransactionType.Expense)
         {
             string number = await DocumentNumbering.NextAsync(db, "exp", "EXP", ct);
-            doc = FinancialTransaction.NewExpense(
+            Result<FinancialTransaction> created = FinancialTransaction.NewExpense(
                 number, day, amount, accountId, loan.FundId, checkd.Value!.FundKind, categoryId, method, null, null, partyText,
                 reference ?? loan.Number, notes, null, null, null, null, recorder, loanId: loan.Id);
+            if (created.IsFailure)
+            {
+                return created.Error;
+            }
+
+            doc = created.Value!;
         }
         else
         {
             string number = await DocumentNumbering.NextAsync(db, "inc", "INC", ct);
-            doc = FinancialTransaction.NewIncome(
+            Result<FinancialTransaction> created = FinancialTransaction.NewIncome(
                 number, day, amount, accountId, loan.FundId, checkd.Value!.FundKind, categoryId, method, null, partyText,
                 reference ?? loan.Number, notes, null, null, null, recorder, loanId: loan.Id);
+            if (created.IsFailure)
+            {
+                return created.Error;
+            }
+
+            doc = created.Value!;
         }
 
         if (needsReview)
         {
-            doc.FlagNeedsReview(LoanCollectionRules.ReviewReason);
+            Result flagNeedsReviewResult = doc.FlagNeedsReview(LoanCollectionRules.ReviewReason);
+            if (flagNeedsReviewResult.IsFailure)
+            {
+                return flagNeedsReviewResult.Error;
+            }
+
         }
 
-        doc.Submit(recorder, now);
+        Result submitResult = doc.Submit(recorder, now);
+        if (submitResult.IsFailure)
+        {
+            return submitResult.Error;
+        }
+
         db.FinancialTransactions.Add(doc);
         return Result.Success(new LoanDocumentResult(doc.Id, doc.Number));
     }

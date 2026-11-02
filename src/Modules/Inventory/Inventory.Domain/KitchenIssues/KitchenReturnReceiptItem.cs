@@ -1,3 +1,4 @@
+using Inventory.Domain.Errors;
 using SharedKernel;
 
 namespace Inventory.Domain.KitchenIssues;
@@ -25,26 +26,26 @@ internal sealed class KitchenReturnReceiptItem : Entity
     public decimal ReturnedQty { get; private set; }
     public decimal? ReceivedQty { get; private set; }
 
-    public static KitchenReturnReceiptItem Create(Guid receiptId, Guid productId, Guid sourceBatchId, decimal returnedQty)
+    public static Result<KitchenReturnReceiptItem> Create(Guid receiptId, Guid productId, Guid sourceBatchId, decimal returnedQty)
     {
         if (receiptId == Guid.Empty)
         {
-            throw new ArgumentException("Receipt id is required.", nameof(receiptId));
+            return DomainErrors.IdRequired;
         }
 
         if (productId == Guid.Empty)
         {
-            throw new ArgumentException("Product id is required.", nameof(productId));
+            return DomainErrors.IdRequired;
         }
 
         if (sourceBatchId == Guid.Empty)
         {
-            throw new ArgumentException("Source batch id is required.", nameof(sourceBatchId));
+            return DomainErrors.IdRequired;
         }
 
         if (returnedQty <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(returnedQty), "Returned quantity must be positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new KitchenReturnReceiptItem(receiptId, productId, sourceBatchId, returnedQty);

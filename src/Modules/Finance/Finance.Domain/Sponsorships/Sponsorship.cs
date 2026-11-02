@@ -1,4 +1,5 @@
 using Finance.Domain.Enums;
+using Finance.Domain.Errors;
 using SharedKernel;
 
 namespace Finance.Domain.Sponsorships;
@@ -61,45 +62,66 @@ internal sealed class Sponsorship : Entity, IAuditable
     public DateTime? CompletedAtUtc { get; private set; }
     public string? CompleteReason { get; private set; }
 
-    public static Sponsorship Create(
+    public static Result<Sponsorship> Create(
         string number, Guid sponsorSupplierId, Guid beneficiaryId, Guid fundId, Guid categoryId, decimal amount,
         IntervalUnit intervalUnit, int intervalCount, SponsorshipPreset preset, DateOnly startDate, DateOnly? endDate,
         string? purpose, string? notes, Guid createdBy, Guid? memberId = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(number);
+        if (DomainErrors.Blank(number))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
         Sponsorship s = new() { Number = number, CreatedBy = createdBy, Status = SponsorshipStatus.Draft };
-        s.Set(sponsorSupplierId, beneficiaryId, fundId, categoryId, amount, intervalUnit, intervalCount, preset, startDate, endDate, purpose, notes);
+        Result setResult2 = s.Set(sponsorSupplierId, beneficiaryId, fundId, categoryId, amount, intervalUnit, intervalCount, preset, startDate, endDate, purpose, notes);
+        if (setResult2.IsFailure)
+        {
+            return setResult2.Error;
+        }
+
         s.BeneficiaryId = memberId;
         return s;
     }
 
-    public void UpdateDraft(
+    public Result UpdateDraft(
         Guid sponsorSupplierId, Guid beneficiaryId, Guid fundId, Guid categoryId, decimal amount, IntervalUnit intervalUnit,
         int intervalCount, SponsorshipPreset preset, DateOnly startDate, DateOnly? endDate, string? purpose, string? notes,
         Guid? memberId = null)
     {
-        Expect(SponsorshipStatus.Draft);
-        Set(sponsorSupplierId, beneficiaryId, fundId, categoryId, amount, intervalUnit, intervalCount, preset, startDate, endDate, purpose, notes);
+        Result expectResult7 = Expect(SponsorshipStatus.Draft);
+        if (expectResult7.IsFailure)
+        {
+            return expectResult7.Error;
+        }
+
+        Result setResult = Set(sponsorSupplierId, beneficiaryId, fundId, categoryId, amount, intervalUnit, intervalCount, preset, startDate, endDate, purpose, notes);
+        if (setResult.IsFailure)
+        {
+            return setResult.Error;
+        }
+
         BeneficiaryId = memberId;
+
+        return Result.Success();
     }
 
-    private void Set(
+    private Result Set(
         Guid sponsorSupplierId, Guid beneficiaryId, Guid fundId, Guid categoryId, decimal amount, IntervalUnit intervalUnit,
         int intervalCount, SponsorshipPreset preset, DateOnly startDate, DateOnly? endDate, string? purpose, string? notes)
     {
         if (amount <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(amount), "A sponsorship amount is positive.");
+            return SponsorshipErrors.InvalidTransition;
         }
 
         if (intervalCount is < 1 or > 366)
         {
-            throw new ArgumentOutOfRangeException(nameof(intervalCount), "The interval count is between 1 and 366.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         if (endDate is DateOnly end && end < startDate)
         {
-            throw new ArgumentException("The end date is on or after the start date.", nameof(endDate));
+            return DomainErrors.ValueInvalid;
         }
 
         SponsorSupplierId = sponsorSupplierId;
@@ -114,85 +136,137 @@ internal sealed class Sponsorship : Entity, IAuditable
         EndDate = endDate;
         Purpose = purpose;
         Notes = notes;
+
+        return Result.Success();
     }
 
-    public void Activate(Guid employeeId, DateTime nowUtc)
+    public Result Activate(Guid employeeId, DateTime nowUtc)
     {
-        Expect(SponsorshipStatus.Draft);
+        Result expectResult6 = Expect(SponsorshipStatus.Draft);
+        if (expectResult6.IsFailure)
+        {
+            return expectResult6.Error;
+        }
+
         Status = SponsorshipStatus.Active;
         ActivatedBy = employeeId;
         ActivatedAtUtc = nowUtc;
+
+        return Result.Success();
     }
 
     /// <summary>BS-A5: Amend changes only the amount (from an effective date - the caller re-prices the unpaid, unstarted
     /// installments); the end date is never set through Amend.</summary>
-    public void Amend(decimal amount)
+    public Result Amend(decimal amount)
     {
-        Expect(SponsorshipStatus.Active);
+        Result expectResult5 = Expect(SponsorshipStatus.Active);
+        if (expectResult5.IsFailure)
+        {
+            return expectResult5.Error;
+        }
+
         if (amount <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(amount), "A sponsorship amount is positive.");
+            return SponsorshipErrors.InvalidTransition;
         }
 
         Amount = amount;
+
+        return Result.Success();
     }
 
     /// <summary>BS-A5 (R4): a closed-ended sponsorship loses its end date and becomes open-ended - never the reverse (a stop
     /// is Complete or Cancel). The caller re-opens the periods the end date had cut and extends the schedule.</summary>
-    public void MakeOpenEnded()
+    public Result MakeOpenEnded()
     {
-        Expect(SponsorshipStatus.Active);
+        Result expectResult4 = Expect(SponsorshipStatus.Active);
+        if (expectResult4.IsFailure)
+        {
+            return expectResult4.Error;
+        }
+
         EndDate = null;
+
+        return Result.Success();
     }
 
-    public void Suspend(DateOnly from, DateTime nowUtc)
+    public Result Suspend(DateOnly from, DateTime nowUtc)
     {
-        Expect(SponsorshipStatus.Active);
+        Result expectResult3 = Expect(SponsorshipStatus.Active);
+        if (expectResult3.IsFailure)
+        {
+            return expectResult3.Error;
+        }
+
         Status = SponsorshipStatus.Suspended;
         SuspendedFrom = from;
         SuspendedAtUtc = nowUtc;
+
+        return Result.Success();
     }
 
-    public void Resume()
+    public Result Resume()
     {
-        Expect(SponsorshipStatus.Suspended);
+        Result expectResult2 = Expect(SponsorshipStatus.Suspended);
+        if (expectResult2.IsFailure)
+        {
+            return expectResult2.Error;
+        }
+
         Status = SponsorshipStatus.Active;
         SuspendedFrom = null;
         SuspendedAtUtc = null;
+
+        return Result.Success();
     }
 
-    public void Cancel(string reason, DateTime nowUtc)
+    public Result Cancel(string reason, DateTime nowUtc)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        if (DomainErrors.Blank(reason))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
         if (Status is SponsorshipStatus.Completed or SponsorshipStatus.Cancelled)
         {
-            throw new InvalidOperationException("A completed or cancelled sponsorship cannot be cancelled.");
+            return SponsorshipErrors.InvalidTransition;
         }
 
         Status = SponsorshipStatus.Cancelled;
         CancelReason = reason;
         CancelledAtUtc = nowUtc;
+
+        return Result.Success();
     }
 
-    public void Complete(string? reason, DateTime nowUtc)
+    public Result Complete(string? reason, DateTime nowUtc)
     {
         if (Status is not (SponsorshipStatus.Active or SponsorshipStatus.Suspended))
         {
-            throw new InvalidOperationException("Only an active or suspended sponsorship can be completed.");
+            return SponsorshipErrors.InvalidTransition;
         }
 
         Status = SponsorshipStatus.Completed;
         CompleteReason = reason;
         CompletedAtUtc = nowUtc;
+
+        return Result.Success();
     }
 
     /// <summary>An automatically completed sponsorship (no <see cref="CompleteReason"/>) whose payment was reversed is Active
     /// again - its installments are no longer all paid.</summary>
-    public void Reopen()
+    public Result Reopen()
     {
-        Expect(SponsorshipStatus.Completed);
+        Result expectResult = Expect(SponsorshipStatus.Completed);
+        if (expectResult.IsFailure)
+        {
+            return expectResult.Error;
+        }
+
         Status = SponsorshipStatus.Active;
         CompletedAtUtc = null;
+
+        return Result.Success();
     }
 
     /// <summary>FAM-A4 (plan §4.4/§4.5): the sponsored family changed - a member moved to another family, or the family was
@@ -201,26 +275,30 @@ internal sealed class Sponsorship : Entity, IAuditable
     public static bool CanRetarget(SponsorshipStatus status) =>
         status is SponsorshipStatus.Draft or SponsorshipStatus.Active or SponsorshipStatus.Suspended;
 
-    public void Retarget(Guid beneficiaryId)
+    public Result Retarget(Guid beneficiaryId)
     {
         if (!CanRetarget(Status))
         {
-            throw new InvalidOperationException($"A {Status} sponsorship is not retargeted.");
+            return SponsorshipErrors.InvalidTransition;
         }
 
         if (beneficiaryId == Guid.Empty)
         {
-            throw new ArgumentException("A beneficiary is required.", nameof(beneficiaryId));
+            return DomainErrors.IdRequired;
         }
 
         FamilyId = beneficiaryId;
+
+        return Result.Success();
     }
 
-    private void Expect(SponsorshipStatus status)
+    private Result Expect(SponsorshipStatus status)
     {
         if (Status != status)
         {
-            throw new InvalidOperationException($"Expected status {status}, found {Status}.");
+            return SponsorshipErrors.InvalidTransition;
         }
+
+        return Result.Success();
     }
 }

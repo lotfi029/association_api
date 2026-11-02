@@ -31,7 +31,12 @@ internal sealed class UpdateFundHandler(FinanceDbContext db, IFundContext fundCo
             return Result.Failure(FinanceErrors.FundNotFound);
         }
 
-        fund.Update(command.NameAr.Trim(), command.Notes);
+        Result updateResult = fund.Update(command.NameAr.Trim(), command.Notes);
+        if (updateResult.IsFailure)
+        {
+            return updateResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -53,6 +58,7 @@ internal sealed class SetFundActiveHandler(FinanceDbContext db, IFundContext fun
         if (command.IsActive)
         {
             fund.Activate();
+
         }
         else
         {
@@ -66,7 +72,12 @@ internal sealed class SetFundActiveHandler(FinanceDbContext db, IFundContext fun
                 return Result.Failure(FinanceErrors.FundNotEmpty);
             }
 
-            fund.Deactivate();
+            Result deactivateResult = fund.Deactivate();
+            if (deactivateResult.IsFailure)
+            {
+                return deactivateResult.Error;
+            }
+
         }
 
         await db.SaveChangesAsync(ct);

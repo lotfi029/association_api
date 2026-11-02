@@ -1,5 +1,7 @@
 using Finance.Domain.Enums;
+using Finance.Domain.Errors;
 using Finance.Domain.Sponsorships;
+using SharedKernel;
 
 namespace Finance.Domain.Loans;
 
@@ -46,21 +48,21 @@ internal static class LoanMath
 
     /// <summary>SR-5.3 / I-3: net due = ROUND(value × (1 − rate), 2); installment = ROUND(net ÷ months, 2); the last
     /// installment = net − installment × (months − 1).</summary>
-    public static LoanTermsResult Terms(decimal amount, decimal discountRate, int months)
+    public static Result<LoanTermsResult> Terms(decimal amount, decimal discountRate, int months)
     {
         if (amount <= 0 || amount > MaxAmount)
         {
-            throw new ArgumentOutOfRangeException(nameof(amount), "A funding value is between 0 and 100,000,000.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         if (discountRate is < 0 or > 1)
         {
-            throw new ArgumentOutOfRangeException(nameof(discountRate), "A discount rate is between 0 and 1.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         if (months is < 1 or > MaxMonths)
         {
-            throw new ArgumentOutOfRangeException(nameof(months), "Months are between 1 and 120.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         decimal netDue = Round2(amount * (1 - discountRate));
@@ -68,7 +70,7 @@ internal static class LoanMath
         decimal last = netDue - installment * (months - 1);
         if (netDue <= 0 || last <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(discountRate), "The net due and every installment are positive.");
+            return DomainErrors.ValueOutOfRange;
         }
 
         return new LoanTermsResult(netDue, amount - netDue, installment, last);
@@ -87,7 +89,7 @@ internal static class LoanMath
     }
 
     public static DateOnly AddMonthsClamped(DateOnly date, int months) =>
-        SponsorshipScheduleBuilder.StartOf(date, IntervalUnit.Month, 1, months);
+        date.AddMonths(months); // StartOf's month arm, exactly (EDATE clamp)
 
     public static LoanFigures Compute(LoanTermsInput t, IReadOnlyList<LoanScheduleRow> installments, decimal paidThisMonth, DateOnly today, int graceDays)
     {

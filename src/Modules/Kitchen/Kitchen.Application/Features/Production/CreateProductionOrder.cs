@@ -1,4 +1,5 @@
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Production;
@@ -67,7 +68,13 @@ internal sealed class CreateProductionOrderHandler(KitchenDbContext db, IKitchen
             return Result.Failure<Guid>(MealErrors.SponsorNotFound);
         }
 
-        var order = ProductionOrder.Create(number, command.KitchenId, command.MealId, planLineId: null, command.Servings);
+        Result<ProductionOrder> orderResult = ProductionOrder.Create(number, command.KitchenId, command.MealId, planLineId: null, command.Servings);
+        if (orderResult.IsFailure)
+        {
+            return orderResult.Error;
+        }
+
+        ProductionOrder order = orderResult.Value!;
         order.SetSponsor(command.SponsorSupplierId ?? meal.SponsorSupplierId);
         db.ProductionOrders.Add(order);
 
@@ -75,7 +82,12 @@ internal sealed class CreateProductionOrderHandler(KitchenDbContext db, IKitchen
         foreach (RecipeIngredient ingredient in ingredients)
         {
             decimal plannedQty = scale * ingredient.QuantityPerYield;
-            db.ProductionOrderLines.Add(ProductionOrderLine.Create(order.Id, ingredient.ProductId, plannedQty));
+            Result<ProductionOrderLine> productionOrderLine1 = ProductionOrderLine.Create(order.Id, ingredient.ProductId, plannedQty).AddTo(db.ProductionOrderLines);
+            if (productionOrderLine1.IsFailure)
+            {
+                return productionOrderLine1.Error;
+            }
+
         }
 
         await db.SaveChangesAsync(ct);

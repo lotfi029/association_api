@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using Finance.Contracts.Categories;
 using Finance.Domain.Categories;
 using Finance.Domain.Enums;
@@ -98,8 +99,13 @@ internal sealed class CreateCategoryHandler(FinanceDbContext db) : ICommandHandl
             return Result.Failure<Guid>(FinanceErrors.CategoryParentInvalid);
         }
 
-        var category = TransactionCategory.Create(code, nameAr, direction, appliesTo, command.ParentId);
-        db.TransactionCategories.Add(category);
+        Result<TransactionCategory> categoryResult = TransactionCategory.Create(code, nameAr, direction, appliesTo, command.ParentId).AddTo(db.TransactionCategories);
+        if (categoryResult.IsFailure)
+        {
+            return categoryResult.Error;
+        }
+
+        TransactionCategory category = categoryResult.Value!;
         await db.SaveChangesAsync(ct);
         return Result.Success(category.Id);
     }
@@ -144,7 +150,12 @@ internal sealed class UpdateCategoryHandler(FinanceDbContext db) : ICommandHandl
             return Result.Failure(FinanceErrors.CategoryParentInvalid);
         }
 
-        category.Update(nameAr, appliesTo, command.ParentId);
+        Result updateResult = category.Update(nameAr, appliesTo, command.ParentId);
+        if (updateResult.IsFailure)
+        {
+            return updateResult.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -165,6 +176,7 @@ internal sealed class SetCategoryActiveHandler(FinanceDbContext db) : ICommandHa
         if (command.IsActive)
         {
             category.Activate();
+
         }
         else
         {
@@ -173,7 +185,12 @@ internal sealed class SetCategoryActiveHandler(FinanceDbContext db) : ICommandHa
                 return Result.Failure(FinanceErrors.SystemCategory);
             }
 
-            category.Deactivate();
+            Result deactivateResult = category.Deactivate();
+            if (deactivateResult.IsFailure)
+            {
+                return deactivateResult.Error;
+            }
+
         }
 
         await db.SaveChangesAsync(ct);

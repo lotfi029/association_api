@@ -1,3 +1,4 @@
+using Hr.Domain.Errors;
 using Microsoft.AspNetCore.Identity;
 using SharedKernel;
 
@@ -14,9 +15,13 @@ internal sealed class AppRole : IdentityRole<Guid>, IAuditable
     public bool IsSystemRole { get; private set; }
 
     /// <summary>FR-ROL-002: a custom, non-system role.</summary>
-    public static AppRole CreateCustom(string name, string? description, string? nameAr)
+    public static Result<AppRole> CreateCustom(string name, string? description, string? nameAr)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (DomainErrors.Blank(name))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         return new AppRole
         {
             Name = name,
@@ -47,25 +52,37 @@ internal sealed class AppRole : IdentityRole<Guid>, IAuditable
 
     /// <summary>G2 (FR-ROL-009): a system role (Admin, HR, Manager, Employee) cannot be renamed;
     /// its permission set can otherwise be edited freely.</summary>
-    public void Rename(string name, string normalizedName)
+    public Result Rename(string name, string normalizedName)
     {
         if (IsSystemRole)
         {
-            throw new InvalidOperationException($"System role '{Name}' cannot be renamed (G2).");
+            return RoleErrors.SystemRoleCannotBeRenamed;
         }
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        ArgumentException.ThrowIfNullOrWhiteSpace(normalizedName);
+        if (DomainErrors.Blank(name))
+        {
+            return DomainErrors.NameRequired;
+        }
+
+        if (DomainErrors.Blank(normalizedName))
+        {
+            return DomainErrors.NameRequired;
+        }
+
         Name = name;
         NormalizedName = normalizedName;
+
+        return Result.Success();
     }
 
     /// <summary>G2: a system role cannot be deleted.</summary>
-    public void EnsureDeletable()
+    public Result EnsureDeletable()
     {
         if (IsSystemRole)
         {
-            throw new InvalidOperationException($"System role '{Name}' cannot be deleted (G2).");
+            return RoleErrors.SystemRoleCannotBeDeleted;
         }
+
+        return Result.Success();
     }
 }

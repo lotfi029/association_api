@@ -1,3 +1,4 @@
+using BuildingBlocks.Persistence;
 using Inventory.Contracts;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Production;
@@ -90,11 +91,11 @@ internal static class TopUpService
         {
             DateOnly neededBy = await db.ProductionPlans.Where(p => p.Id == planId).Select(p => p.PlanDate).FirstAsync(ct);
             string number = await DocumentNumbering.NextAsync(db, "kmr_number_seq", "KMR", 6, ct);
-            request = MaterialRequest.Create(number, kitchenId, neededBy, planId, MaterialRequestPurpose.TopUp, purchaseOrderId);
+            request = MaterialRequest.Create(number, kitchenId, neededBy, planId, MaterialRequestPurpose.TopUp, purchaseOrderId).ValueOrThrow();
             request.Submit();
             db.MaterialRequests.Add(request);
-            db.MaterialRequestLines.AddRange(lines.Select(l => MaterialRequestLine.Create(request.Id, l.ProductId, l.Qty)));
-            db.ProductionOrderRequests.AddRange(orders.Select(o => ProductionOrderRequest.Create(o.Id, request.Id)));
+            db.MaterialRequestLines.AddRange(lines.Select(l => MaterialRequestLine.Create(request.Id, l.ProductId, l.Qty).ValueOrThrow()));
+            db.ProductionOrderRequests.AddRange(orders.Select(o => ProductionOrderRequest.Create(o.Id, request.Id).ValueOrThrow()));
         }
 
         string note = request is null ? "purchase received - nothing to request" : $"top-up {request.Number}";
