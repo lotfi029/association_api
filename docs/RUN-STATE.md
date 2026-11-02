@@ -131,6 +131,8 @@ follows `docs/FAMILY-RELEASE-RUNBOOK.md`.
 - **fin11 8 (Z), date-dependent:** the proof picks k ≥ 2 days back with a day ≤ 28 and assumes k < 5 (the grace). On the
   2nd of a month after a 31-day month (Cairo date — the run crossed midnight Cairo at 22:00 UTC) the loop reaches k = 5,
   so the «grace 5 → Regular» literal reads Late. A test-design edge in the loans proofs, not touched by the families work.
+  **Fixed (DR):** the «Regular» check now uses grace `max(5, k + 1)`, always above k; checked over every date of
+  2026–2027 (the old rule failed on 14 of them) and passed live on 2026-11-02 (k = 5, grace 6).
 - **bsw0 (web):** the calendar dialog on `/finance/transactions` — pre-existing since DF-W1 (recorded at FAM-W4).
 
 ## BLOCKERS
