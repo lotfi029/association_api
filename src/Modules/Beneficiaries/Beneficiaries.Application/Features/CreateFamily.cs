@@ -20,7 +20,7 @@ internal sealed class CreateFamilyValidator : AbstractValidator<CreateFamilyComm
         FamilyClassification.CaseTypeRules(this, c => c.CaseTypeIds);
         RuleFor(c => c.Address).MaximumLength(300);
         RuleFor(c => c.DeclaredHouseholdSize).InclusiveBetween(1, 50).When(c => c.DeclaredHouseholdSize is not null).WithMessage("عدد الأفراد المُعلن من 1 إلى 50."); // FC-FIX-1 (M1)
-        RuleFor(c => c.Notes).MaximumLength(500);
+        RuleFor(c => c.Notes).MaximumLength(1000);
         FamilyIncomeRules.Rules(this, c => c.MonthlyIncome, c => c.IncomeSources);
         BeneficiaryInputs.Rules(this, c => c.Head, genderRequired: true);
         RuleFor(c => c.Members).Must(m => m is null || m.Count <= BeneficiaryInputs.MaxMembersPerRequest)
@@ -117,7 +117,7 @@ internal sealed class CreateFamilyHandler(BeneficiariesDbContext db, ICurrentUse
 
         for (int i = 0; i < people.Length; i++)
         {
-            await BeneficiaryWriter.AddAsync(db, family.Id, people[i], identities[i], isHead: i == 0, health, ct);
+            await BeneficiaryWriter.AddAsync(db, family.Id, people[i], identities[i], isHead: i == 0, health, today, ct);
         }
 
         await FamilyClassification.SetCaseTypesAsync(db, family.Id, command.CaseTypeIds, ct);

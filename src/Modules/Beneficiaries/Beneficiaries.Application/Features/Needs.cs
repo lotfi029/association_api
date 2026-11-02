@@ -200,6 +200,12 @@ internal sealed class CreateNeedCategoryHandler(BeneficiariesDbContext db, ICurr
 /// <summary>Settings.Update. The parent never changes (no move across roots once used, schema §8).</summary>
 internal sealed class UpdateNeedCategoryHandler(BeneficiariesDbContext db, ICurrentUser currentUser) : ICommandHandler<UpdateNeedCategoryCommand>
 {
+    private static bool SameStatuses(string? a, string? b)
+    {
+        static HashSet<Guid> Parse(string? json) => string.IsNullOrWhiteSpace(json) ? [] : [.. JsonSerializer.Deserialize<Guid[]>(json) ?? []];
+        return Parse(a).SetEquals(Parse(b));
+    }
+
     public async Task<Result> HandleAsync(UpdateNeedCategoryCommand command, CancellationToken ct = default)
     {
         bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
@@ -216,6 +222,14 @@ internal sealed class UpdateNeedCategoryHandler(BeneficiariesDbContext db, ICurr
         if (rules.IsFailure)
         {
             return rules;
+        }
+
+        if (parent is null && await db.Needs.AnyAsync(n => n.CategoryId == category.Id, ct)
+            && (rules.Value.Target != category.Target || r.IsSensitive != category.IsSensitive || (short?)r.MinAge != category.MinAge
+                || !SameStatuses(rules.Value.Statuses, category.SocialStatusFilter)))
+        {
+            // FC-FIX-2 (ERD rule 7): a used root keeps its rules - existing needs must not disagree with them.
+            return Result.Failure(CaseDataErrors.CategoryRulesLocked);
         }
 
         if (parent is null)
@@ -475,7 +489,8 @@ internal sealed class AddNeedLineHandler(BeneficiariesDbContext db, ICurrentUser
 
         if (root.IsSensitive && !health)
         {
-            return Result.Failure<AddNeedLineResult>(CaseDataErrors.NeedHealthRequired);
+            // FC-FIX-2 (R-M6, ERD rule 13): a sensitive root answers like an unknown one - the answer never says it is medical.
+            return Result.Failure<AddNeedLineResult>(CaseDataErrors.NeedRootRequired);
         }
 
         if (!root.IsActive)
@@ -503,9 +518,10 @@ internal sealed class AddNeedLineHandler(BeneficiariesDbContext db, ICurrentUser
             return Result.Failure<AddNeedLineResult>(CaseDataErrors.EnumInvalid);
         }
 
-        if (status != NeedLineStatus.Open)
+        if (status is not (NeedLineStatus.Open or NeedLineStatus.Waiting))
         {
-            // FC-FIX-1 (M2): Waiting/Cancelled need a reason and the waiting prompt - the status change does both.
+            // FC-FIX-2 (R-M1, the prototype): a new line is Open or «انتظار (غير متاح حاليًا)»; Cancelled and Fulfilled
+            // are reached through the status change, with their reason.
             return Result.Failure<AddNeedLineResult>(CaseDataErrors.NeedLineMustStartOpen);
         }
 
@@ -523,6 +539,19 @@ internal sealed class AddNeedLineHandler(BeneficiariesDbContext db, ICurrentUser
         var line = NeedLine.Create(need.Id, input.CategoryId, today);
         line.Update(input.CategoryId, input.Description, values.Value.Qty, input.Unit ?? tree.ById[input.CategoryId].DefaultUnit, values.Value.Cost,
             values.Value.Freq, input.StartDate, input.NeededBy, input.ProviderOrPlace, values.Value.Prio, input.Notes);
+        if (status == NeedLineStatus.Waiting)
+        {
+            // FC-FIX-2 (R-M1): the prototype's add as Waiting - the reason «غير متاح حاليًا», and the waiting prompt's two marks.
+            line.ChangeStatus(NeedLineStatus.Waiting, today, NeedWaiting.AddedWaitingReason);
+            await db.SaveChangesAsync(ct); // a new need must exist before the family/person marks read it (sensitive check)
+            Result marked = await NeedWaiting.MarkAsync(
+                db, need, NeedWaiting.AddedWaitingReason, input.MarkBeneficiaryWaiting, input.MarkFamilyWaiting, today, ct);
+            if (marked.IsFailure)
+            {
+                return Result.Failure<AddNeedLineResult>(marked.Error);
+            }
+        }
+
         db.NeedLines.Add(line);
         await NeedWrites.RecomputeAsync(db, need, ct);
         return new AddNeedLineResult(need.Id, need.NeedNumber, created, line.Id);
@@ -619,7 +648,7 @@ internal sealed class UpdateNeedLineHandler(BeneficiariesDbContext db, ICurrentU
         }
 
         Result<(decimal Qty, decimal Cost, NeedFrequency Freq, NeedPriority Prio)> values =
-            NeedWrites.Values(tree.ById[e.CategoryId], e.Quantity, e.UnitCost, e.Frequency, e.Priority);
+            NeedWrites.Values(tree.ById[e.CategoryId], e.Quantity ?? line.Quantity, e.UnitCost ?? line.UnitCost, e.Frequency, e.Priority); // FC-FIX-2: an omitted value keeps the line's own (rule 9)
         if (values.IsFailure)
         {
             return values;
@@ -678,10 +707,81 @@ internal sealed class ChangeNeedLineStatusHandler(BeneficiariesDbContext db, ICu
             return Result.Failure(CaseDataErrors.NeedBeneficiaryNotActive);
         }
 
-        // FC-FIX-1 (H2, owner decision): a medical line's reason never leaves the line - the person / family waiting
-        // reason, read with View alone, gets a fixed text instead.
-        string? copied = await SensitiveNeeds.NeedIds(db).ContainsAsync(need.Id, ct) ? SensitiveWaitingReason : note;
-        if (status == NeedLineStatus.Waiting && r.MarkBeneficiaryWaiting)
+        if (status == NeedLineStatus.Waiting)
+        {
+            Result marked = await NeedWaiting.MarkAsync(db, need, note!, r.MarkBeneficiaryWaiting, r.MarkFamilyWaiting, today, ct);
+            if (marked.IsFailure)
+            {
+                return marked;
+            }
+        }
+
+        // FC-FIX-2 (R-H2, owner decision D-19): a closed line may be reopened. When the person already has another open need
+        // under the same root (one open need per family, person and root - UX_Needs_OneOpenPerRoot), the line moves into
+        // it; otherwise its own need reopens through the derived status. Under the family key, like every need write.
+        Need? previous = null;
+        if (line.Status is NeedLineStatus.Fulfilled or NeedLineStatus.Cancelled && status is NeedLineStatus.Open or NeedLineStatus.Waiting or NeedLineStatus.InProgress)
+        {
+            Need? open = await db.Needs.FirstOrDefaultAsync(
+                n => n.Id != need.Id && n.FamilyId == need.FamilyId && n.BeneficiaryId == need.BeneficiaryId && n.CategoryId == need.CategoryId
+                    && (n.Status == NeedLineStatus.Open || n.Status == NeedLineStatus.Waiting || n.Status == NeedLineStatus.InProgress), ct);
+            if (open is not null)
+            {
+                previous = need;
+                line.MoveToNeed(open.Id);
+                need = open;
+            }
+        }
+
+        line.ChangeStatus(status, today, note);
+        if (previous is not null)
+        {
+            await db.SaveChangesAsync(ct);
+            if (!await db.NeedLines.AnyAsync(l => l.NeedId == previous.Id, ct))
+            {
+                // Its last line moved: the empty need goes (rule 16, like a line delete) and its documents follow the line.
+                foreach (NeedDocument document in await db.NeedDocuments.Where(d => d.NeedId == previous.Id).ToListAsync(ct))
+                {
+                    document.MoveToNeed(need.Id);
+                }
+
+                db.Needs.Remove(previous);
+                await db.SaveChangesAsync(ct);
+            }
+            else
+            {
+                await NeedWrites.RecomputeAsync(db, previous, ct);
+            }
+        }
+
+        await NeedWrites.RecomputeAsync(db, need, ct);
+        return Result.Success();
+    }
+
+    /// <summary>FC-FIX-1 (H2): the person/family waiting reason when the line is medical.</summary>
+    public const string SensitiveWaitingReason = NeedWaiting.SensitiveReason;
+}
+
+/// <summary>FC-FIX-2: what marking a line Waiting does to its person and family - shared by the status change and an add
+/// as Waiting (the prototype's «انتظار (غير متاح حاليًا)»). FC-FIX-1 (H2, owner decision): a medical line's reason never
+/// leaves the line - the person / family waiting reason, read with View alone, gets a fixed text instead.</summary>
+internal static class NeedWaiting
+{
+    public const string SensitiveReason = "انتظار بند احتياج";
+
+    /// <summary>The reason an add as Waiting records (the prototype's own text).</summary>
+    public const string AddedWaitingReason = "غير متاح حاليًا";
+
+    public static async Task<Result> MarkAsync(
+        BeneficiariesDbContext db, Need need, string note, bool markPerson, bool markFamily, DateOnly today, CancellationToken ct)
+    {
+        if (!markPerson && !markFamily)
+        {
+            return Result.Success();
+        }
+
+        string copied = await SensitiveNeeds.NeedIds(db).ContainsAsync(need.Id, ct) ? SensitiveReason : note;
+        if (markPerson)
         {
             Beneficiary? person = need.BeneficiaryId is Guid pid
                 ? await db.Beneficiaries.FirstOrDefaultAsync(b => b.Id == pid && b.Status == BeneficiaryStatus.Active, ct)
@@ -694,7 +794,7 @@ internal sealed class ChangeNeedLineStatusHandler(BeneficiariesDbContext db, ICu
             person.SetWaiting(true, today, copied);
         }
 
-        if (status == NeedLineStatus.Waiting && r.MarkFamilyWaiting)
+        if (markFamily)
         {
             Family family = await db.Families.FirstAsync(f => f.Id == need.FamilyId, ct);
             if (family.Status == FamilyStatus.Active)
@@ -703,17 +803,12 @@ internal sealed class ChangeNeedLineStatusHandler(BeneficiariesDbContext db, ICu
             }
         }
 
-        line.ChangeStatus(status, today, note);
-        await NeedWrites.RecomputeAsync(db, need, ct);
         return Result.Success();
     }
-
-    /// <summary>FC-FIX-1 (H2): the person/family waiting reason when the line is medical.</summary>
-    public const string SensitiveWaitingReason = "انتظار بند احتياج";
 }
 
 /// <summary>Inventory.Beneficiaries.Update. A data-entry fix (recorded BR-007 exception, ERD rule 16): only an OPEN line nothing refers to;
-/// a need left with no line and no document is removed with it.</summary>
+/// a need left with no line is removed with it, its documents included (FC-FIX-2).</summary>
 internal sealed class DeleteNeedLineHandler(BeneficiariesDbContext db, ICurrentUser currentUser) : ICommandHandler<DeleteNeedLineCommand>
 {
     public async Task<Result> HandleAsync(DeleteNeedLineCommand command, CancellationToken ct = default)
@@ -736,8 +831,14 @@ internal sealed class DeleteNeedLineHandler(BeneficiariesDbContext db, ICurrentU
 
         db.NeedLines.Remove(line);
         await db.SaveChangesAsync(ct);
-        if (!await db.NeedLines.AnyAsync(l => l.NeedId == need.Id, ct) && !await db.NeedDocuments.AnyAsync(d => d.NeedId == need.Id, ct))
+        if (!await db.NeedLines.AnyAsync(l => l.NeedId == need.Id, ct))
         {
+            // FC-FIX-2 (R-M5, ERD rule 16): the need goes with its last line, need-level documents included - their links and
+            // attachment rows are tracked deletes (audited); the files stay on disk (BR-007, like every removed attachment row).
+            List<NeedDocument> documents = await db.NeedDocuments.Where(d => d.NeedId == need.Id).ToListAsync(ct);
+            Guid[] attachmentIds = [.. documents.Select(d => d.AttachmentId)];
+            db.NeedDocuments.RemoveRange(documents);
+            db.Attachments.RemoveRange(await db.Attachments.Where(a => attachmentIds.Contains(a.Id)).ToListAsync(ct));
             db.Needs.Remove(need);
             await db.SaveChangesAsync(ct);
             await FamilyTotalsService.RecomputeAsync(db, need.FamilyId, ct);

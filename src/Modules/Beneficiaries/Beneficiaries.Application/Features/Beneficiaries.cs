@@ -203,13 +203,13 @@ internal static class BeneficiaryWriter
     /// <summary>A new member of <paramref name="familyId"/>, numbered from <c>ben_fam_number_seq</c>. The caller has checked
     /// the input (national id, lookups). A head is always «رب الأسرة».</summary>
     public static async Task<Beneficiary> AddAsync(
-        BeneficiariesDbContext db, Guid familyId, BeneficiaryInput input, ResolvedIdentity identity, bool isHead, bool health, CancellationToken ct)
+        BeneficiariesDbContext db, Guid familyId, BeneficiaryInput input, ResolvedIdentity identity, bool isHead, bool health, DateOnly today, CancellationToken ct)
     {
         string number = await DocumentNumbering.NextAsync(db, "ben_fam_number_seq", Beneficiary.NumberPrefix, Beneficiary.NumberWidth, ct);
         BeneficiaryInputs.TryRelation(input.Relation, out FamilyRelation relation);
         var member = Beneficiary.Create(
             familyId, number, input.FullNameAr, input.Nickname, relation, input.RelationOther, isHead, identity, input.SocialStatusId,
-            input.Phone, input.IsOrphan, input.Notes);
+            input.Phone, input.IsOrphan, input.Notes, today);
         member.SetEducationAndWork(input.EducationStatusId, input.EducationDetail, input.WorkStatusId, input.Occupation);
         if (health)
         {
@@ -279,7 +279,7 @@ internal static class BeneficiaryRead
             m.IsOrphan, lookup(m.EducationStatusId), m.EducationDetail, lookup(m.WorkStatusId), m.Occupation,
             health ? lookup(m.HealthStatusId) : null, health ? m.HasDisability : null, health ? m.HealthNotes : null,
             m.Status.ToString(), FamilyLabels.StatusAr(m.Status), m.StatusDate, m.StatusReason,
-            m.IsWaiting, m.WaitingSince, m.WaitingReason, m.Notes);
+            m.IsWaiting, m.WaitingSince, m.WaitingReason, m.Notes, m.RegisteredOn);
 
     /// <summary>One person (any status).</summary>
     public static async Task<BeneficiaryDto?> OneAsync(BeneficiariesDbContext db, Guid familyId, Guid id, bool health, DateOnly today, CancellationToken ct)
@@ -379,7 +379,7 @@ internal sealed class AddBeneficiaryHandler(BeneficiariesDbContext db, ICurrentU
             return Result.Failure<Guid>(check.Error);
         }
 
-        Beneficiary member = await BeneficiaryWriter.AddAsync(db, command.FamilyId, command.Member, identity.Value, false, health, ct);
+        Beneficiary member = await BeneficiaryWriter.AddAsync(db, command.FamilyId, command.Member, identity.Value, false, health, OrganizationCalendar.Today(timeProvider), ct);
         await db.SaveChangesAsync(ct);
         await FamilyTotalsService.RecomputeAsync(db, command.FamilyId, ct); // FC A2 (F8): the active-members count
         return Result.Success(member.Id);
@@ -623,6 +623,26 @@ internal sealed class DeleteBeneficiaryHandler(BeneficiariesDbContext db, IEnume
         foreach (IBeneficiaryUsageProbe probe in probes)
         {
             usages.AddRange(await probe.CountAsync(command.BeneficiaryId, ct));
+        }
+
+        // FC-FIX-2 (R-M4, ERD rule 16): the person's own case-study rows link them too - never a raw foreign-key error.
+        int needs = await db.Needs.CountAsync(n => n.BeneficiaryId == command.BeneficiaryId, ct);
+        int moneyLines = await db.FamilyIncomes.CountAsync(m => m.BeneficiaryId == command.BeneficiaryId, ct)
+            + await db.FamilyExpenses.CountAsync(m => m.BeneficiaryId == command.BeneficiaryId, ct);
+        int attachments = await db.Attachments.CountAsync(a => a.BeneficiaryId == command.BeneficiaryId, ct);
+        if (needs > 0)
+        {
+            usages.Add(new FamilyUsage("المستفيدون", "احتياجات", needs));
+        }
+
+        if (moneyLines > 0)
+        {
+            usages.Add(new FamilyUsage("المستفيدون", "بنود دخل ومصروفات", moneyLines));
+        }
+
+        if (attachments > 0)
+        {
+            usages.Add(new FamilyUsage("المستفيدون", "مرفقات", attachments));
         }
 
         List<FamilyUsage> used = [.. usages.Where(u => u.Count > 0)];

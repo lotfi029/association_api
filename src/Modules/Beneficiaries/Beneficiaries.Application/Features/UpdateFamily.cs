@@ -20,7 +20,7 @@ internal sealed class UpdateFamilyValidator : AbstractValidator<UpdateFamilyComm
         FamilyClassification.CaseTypeRules(this, c => c.CaseTypeIds);
         RuleFor(c => c.Address).MaximumLength(300);
         RuleFor(c => c.DeclaredHouseholdSize).InclusiveBetween(1, 50).When(c => c.DeclaredHouseholdSize is not null).WithMessage("عدد الأفراد المُعلن من 1 إلى 50."); // FC-FIX-1 (M1)
-        RuleFor(c => c.Notes).MaximumLength(500);
+        RuleFor(c => c.Notes).MaximumLength(1000);
         FamilyIncomeRules.Rules(this, c => c.MonthlyIncome, c => c.IncomeSources);
     }
 }
@@ -81,6 +81,8 @@ internal sealed class UpdateFamilyHandler(BeneficiariesDbContext db) : ICommandH
         await FamilyClassification.SetCaseTypesAsync(db, beneficiary.Id, command.CaseTypeIds, ct);
 
         await db.SaveChangesAsync(ct);
+        // FC-FIX-2 (R-H3, D4): MonthlyIncome = TotalIncome once the family has income lines - a typed value never wins.
+        await FamilyTotalsService.RecomputeAsync(db, beneficiary.Id, ct);
         return Result.Success();
     }
 }

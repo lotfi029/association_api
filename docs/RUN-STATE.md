@@ -100,6 +100,15 @@ follows `docs/FAMILY-RELEASE-RUNBOOK.md`.
   tree contract has no such field.
 - **D-18 (W3):** a line's status is changed from a «الحالة» button that opens the need drawer (with the waiting prompt),
   not an inline select in the table — the prompt needs a reason and the two marks.
+- **D-19 (FC-FIX-2, owner decision):** a Fulfilled or Cancelled need line MAY be reopened (ERD rule 10 says "locked except
+  the notes"). When the person already has another open need under the same root, the reopened line moves into it and the
+  emptied need goes (its documents follow), so `UX_Needs_OneOpenPerRoot` never fires.
+- **D-20 (FC-FIX-2):** the person foreign keys of needs, money lines and attachments stay `ON DELETE RESTRICT` (schema v5
+  writes NO ACTION). Safe because every delete path now removes the dependents first (the family delete, rule 16) or
+  refuses with a usage list (the person delete).
+- **D-21 (FC-FIX-2):** list and family-page layout follow the web's hub IA rule, not the prototype pixel for pixel: no
+  avatar / address / per-person columns or five KPI cards in the list; «تغيير حالة الأسرة» and «تصدير» stay on the
+  «البيانات العامة» tab; tab names and order unchanged. Recorded, not built.
 
 ## PRE-EXISTING (red on master too)
 

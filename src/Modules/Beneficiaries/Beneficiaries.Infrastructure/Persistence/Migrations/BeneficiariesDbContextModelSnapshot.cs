@@ -179,6 +179,9 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
 
+                    b.Property<DateOnly>("RegisteredOn")
+                        .HasColumnType("date");
+
                     b.Property<byte>("Relation")
                         .HasColumnType("smallint");
 
@@ -931,8 +934,8 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(12,2)");
 
                     b.Property<string>("Notes")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
 
                     b.Property<int>("OpenNeedsCount")
                         .HasColumnType("integer");

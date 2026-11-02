@@ -269,7 +269,7 @@ internal sealed class GetFamiliesHandler(BeneficiariesDbContext db, ICurrentUser
             beneficiaries = beneficiaries.Where(b => db.FamilyResearch.Any(r => r.Id == b.Id && r.ResearcherOpinion == opinion));
         }
 
-        // FC A3 (plan §4): the needs filters. A sensitive root/category is a health filter (403 without the permission).
+        // FC A3 (plan §4): the needs filters. A sensitive root/category is a health filter (an empty list without the permission, FC-FIX-1).
         beneficiaries = NeedFilters.Apply(db, beneficiaries, query, health);
 
         IQueryable<FamilyReadModel.Row> rows = FamilyReadModel.Rows(db, beneficiaries, query.Sort);

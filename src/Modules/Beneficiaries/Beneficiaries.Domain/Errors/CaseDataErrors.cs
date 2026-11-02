@@ -52,11 +52,14 @@ internal static class CaseDataErrors
     public static readonly Error NeedBeneficiaryNotWaitable = Error.Conflict("NeedLine.BeneficiaryNotWaitable", "This need has no active person to put on the waiting list.");
     public static readonly Error NeedDocumentNotFound = Error.NotFound("NeedDocument.NotFound", "The document was not found.");
 
-    /// <summary>FC-FIX-1 (M2): a line starts Open; its status changes afterwards, with its reason.</summary>
-    public static readonly Error NeedLineMustStartOpen = Error.BadRequest("NeedLine.MustStartOpen", "A new line starts open - change its status afterwards.");
+    /// <summary>FC-FIX-2 (R-M1): a new line is Open or Waiting; Cancelled / Fulfilled come through the status change.</summary>
+    public static readonly Error NeedLineMustStartOpen = Error.BadRequest("NeedLine.MustStartOpen", "A new line is open or waiting - cancel or fulfil it through its status afterwards.");
 
     /// <summary>FC-FIX-1: a line whose person died or left is not reopened.</summary>
     public static readonly Error NeedBeneficiaryNotActive = Error.Conflict("NeedLine.BeneficiaryNotActive", "This line's person is no longer an active member - it cannot be reopened.");
+
+    /// <summary>FC-FIX-2 (ERD rule 7): a root that already has needs keeps its target, sensitivity, minimum age and social statuses.</summary>
+    public static readonly Error CategoryRulesLocked = Error.Conflict("NeedCategory.RulesLocked", "This root already has needs - its rules (for whom, sensitive, minimum age, social statuses) can't change.");
 
     public static readonly Error NeedNotesTooLong = Error.BadRequest("Need.NotesTooLong", "The notes are too long.");
 }

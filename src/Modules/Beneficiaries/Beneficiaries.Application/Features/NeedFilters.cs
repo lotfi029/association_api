@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Beneficiaries.Application.Features;
 
 /// <summary>FC A3 (plan §4): the families list's needs filters. A root or category under a SENSITIVE root is a health
-/// filter - the handler refuses it (403) without <c>Members.Health</c> (F4), checked by <see cref="IsSensitiveAsync"/>.</summary>
+/// filter - without <c>Members.Health</c> the list answers empty, like an unknown id (FC-FIX-1, F4), checked by <see cref="IsSensitiveAsync"/>.</summary>
 internal static class NeedFilters
 {
     /// <summary>The seeded «زواج» root (fixed id, F9).</summary>

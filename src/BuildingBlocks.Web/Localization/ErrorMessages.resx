@@ -1871,12 +1871,15 @@
     <value>الأقسام أرقام من 1 إلى 10 مفصولة بفواصل.</value>
   </data>
   <data name="NeedLine.MustStartOpen" xml:space="preserve">
-    <value>يبدأ البند الجديد مفتوحًا — غيّر حالته بعد الإضافة.</value>
+    <value>يُضاف البند مفتوحًا أو في الانتظار — الإلغاء أو التنفيذ من «الحالة» بعد الإضافة.</value>
   </data>
   <data name="NeedLine.BeneficiaryNotActive" xml:space="preserve">
     <value>صاحب هذا البند لم يعد فردًا نشطًا في الأسرة — لا يمكن إعادة فتحه.</value>
   </data>
   <data name="Need.NotesTooLong" xml:space="preserve">
     <value>الملاحظات أطول من المسموح.</value>
+  </data>
+  <data name="NeedCategory.RulesLocked" xml:space="preserve">
+    <value>لهذا التصنيف الرئيسي احتياجات مسجلة — لا تتغير قواعده (لمن، حساس، الحد الأدنى للسن، الحالات الاجتماعية).</value>
   </data>
 </root>

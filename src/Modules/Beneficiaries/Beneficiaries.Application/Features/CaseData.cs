@@ -21,7 +21,7 @@ namespace Beneficiaries.Application.Features;
 /// always equal a fresh SUM. Pending changes are flushed first (the query reads the database; the H16 ordering lesson).</summary>
 internal static class FamilyTotalsService
 {
-    public static async Task<FamilyTotals?> RecomputeAsync(BeneficiariesDbContext db, Guid familyId, CancellationToken ct)
+    public static async Task<FamilyTotals?> RecomputeAsync(BeneficiariesDbContext db, Guid familyId, CancellationToken ct, bool incomeLinesRemoved = false)
     {
         await AdvisoryLock.AcquireXactAsync(db, [FamilyLinkLock.KeyFor(familyId)], ct);
         await db.SaveChangesAsync(ct);
@@ -47,7 +47,7 @@ internal static class FamilyTotalsService
         int waitingLines = await db.NeedLines.CountAsync(l => l.Status == NeedLineStatus.Waiting && counted.Any(n => n.Id == l.NeedId), ct);
         var open = needs.Where(n => n.Status is NeedLineStatus.Open or NeedLineStatus.Waiting or NeedLineStatus.InProgress).ToList();
         family.ApplyTotals(
-            members, income, expenses, hasIncome, needs.Count(n => n.Status != NeedLineStatus.Cancelled), open.Count, waitingLines,
+            members, income, expenses, hasIncome || incomeLinesRemoved, needs.Count(n => n.Status != NeedLineStatus.Cancelled), open.Count, waitingLines,
             open.Sum(n => n.OneTimeCost), open.Sum(n => n.MonthlyCost));
         await db.SaveChangesAsync(ct);
         return ToDto(family);
@@ -531,7 +531,9 @@ internal sealed class ReplaceFamilyMoneyHandler(BeneficiariesDbContext db, ICurr
         db.RemoveRange(stored.Where(s => !keptIds.Contains(s.Id)));
         await db.SaveChangesAsync(ct);
         db.AddRange(fresh);
-        FamilyTotals? totals = await FamilyTotalsService.RecomputeAsync(db, command.FamilyId, ct);
+        // FC-FIX-2 (R-H3, D4): removing the last income line sets the monthly income to the (now zero) lines' total.
+        bool incomeLinesRemoved = incomes && stored.Count > 0 && fresh.Count == 0 && keptIds.Count == 0;
+        FamilyTotals? totals = await FamilyTotalsService.RecomputeAsync(db, command.FamilyId, ct, incomeLinesRemoved);
         return totals!;
     }
 }

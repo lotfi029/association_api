@@ -1859,12 +1859,15 @@
     <value>Sections are numbers from 1 to 10, separated by commas.</value>
   </data>
   <data name="NeedLine.MustStartOpen" xml:space="preserve">
-    <value>A new line starts open - change its status afterwards.</value>
+    <value>A new line is open or waiting - cancel or fulfil it through its status afterwards.</value>
   </data>
   <data name="NeedLine.BeneficiaryNotActive" xml:space="preserve">
     <value>This line's person is no longer an active member - it cannot be reopened.</value>
   </data>
   <data name="Need.NotesTooLong" xml:space="preserve">
     <value>The notes are too long.</value>
+  </data>
+  <data name="NeedCategory.RulesLocked" xml:space="preserve">
+    <value>This root already has needs - its rules (for whom, sensitive, minimum age, social statuses) can't change.</value>
   </data>
 </root>

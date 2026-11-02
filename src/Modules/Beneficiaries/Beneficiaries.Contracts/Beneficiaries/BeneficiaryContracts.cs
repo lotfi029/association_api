@@ -29,7 +29,7 @@ public sealed record BeneficiaryDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? HasDisability,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? HealthNotes,
     string Status, string StatusAr, DateOnly? StatusDate, string? StatusReason,
-    bool IsWaiting, DateOnly? WaitingSince, string? WaitingReason, string? Notes);
+    bool IsWaiting, DateOnly? WaitingSince, string? WaitingReason, string? Notes, DateOnly RegisteredOn);
 
 /// <summary>The family's members: active first (head first, then orphans, then by number), then the others.</summary>
 public sealed record GetBeneficiariesQuery(Guid FamilyId) : IQuery<IReadOnlyList<BeneficiaryDto>>;

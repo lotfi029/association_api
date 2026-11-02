@@ -59,6 +59,10 @@ internal sealed class Beneficiary : Entity, IAuditable
     public string? StatusReason { get; private set; }
     public string? Notes { get; private set; }
 
+    /// <summary>FC-FIX-2 (R-M2, schema v5 §1): the day the person was registered (backfilled from the family's own date).
+    /// Unchanged by a move.</summary>
+    public DateOnly RegisteredOn { get; private set; }
+
     /// <summary>True when the stored identity satisfies ERD rule 3 (rows created before A1 may not).</summary>
     public bool IsIdentityComplete(DateOnly today) => IdentityRules.IsComplete(IdType, NationalId, DateOfBirth, Gender, today);
 
@@ -67,7 +71,7 @@ internal sealed class Beneficiary : Entity, IAuditable
     public static Beneficiary Create(
         Guid familyId, string beneficiaryNumber, string fullNameAr, string? nickname, FamilyRelation relation,
         string? relationOther, bool isHead, ResolvedIdentity identity, Guid? socialStatusId, string? phone, bool isOrphan,
-        string? notes)
+        string? notes, DateOnly registeredOn)
     {
         if (familyId == Guid.Empty)
         {
@@ -89,6 +93,7 @@ internal sealed class Beneficiary : Entity, IAuditable
             IsOrphan = isOrphan,
             Notes = notes,
             Status = BeneficiaryStatus.Active,
+            RegisteredOn = registeredOn,
         };
         person.ApplyIdentity(identity);
         person.SetRelationCore(isHead ? FamilyRelation.Head : relation, isHead ? null : relationOther);

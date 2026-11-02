@@ -237,7 +237,7 @@ internal sealed class MoveBeneficiariesValidator : AbstractValidator<MoveBenefic
             RuleFor(c => c.Target.NewFamily!.Phone).MaximumLength(30);
             RuleFor(c => c.Target.NewFamily!.Address).MaximumLength(300);
             RuleFor(c => c.Target.NewFamily!.DeclaredHouseholdSize).InclusiveBetween(1, 50).When(c => c.Target.NewFamily!.DeclaredHouseholdSize is not null).WithMessage("عدد الأفراد المُعلن من 1 إلى 50."); // FC-FIX-1 (M1)
-            RuleFor(c => c.Target.NewFamily!.Notes).MaximumLength(500);
+            RuleFor(c => c.Target.NewFamily!.Notes).MaximumLength(1000);
             RuleFor(c => c.Target.NewFamily!.IncomeSources).MaximumLength(Family.IncomeSourcesMax);
             RuleFor(c => c.Target.NewFamily!.MonthlyIncome).GreaterThanOrEqualTo(0).PrecisionScale(12, 2, true);
             RuleFor(c => c.Target.NewFamily!.CaseTypeIds).NotNull().Must(ids => ids is { Count: >= 1 and <= FamilyClassification.MaxCaseTypes } && ids.Distinct().Count() == ids.Count)

@@ -1,6 +1,8 @@
 using Beneficiaries.Contracts;
 using Beneficiaries.Domain;
+using Beneficiaries.Domain.CaseData;
 using Beneficiaries.Domain.Errors;
+using Beneficiaries.Domain.Needs;
 using Beneficiaries.Infrastructure;
 using BuildingBlocks.Auditing;
 using BuildingBlocks.Messaging;
@@ -89,6 +91,18 @@ internal sealed class DeleteFamilyHandler(BeneficiariesDbContext db, IEnumerable
         List<Beneficiary> members = await db.Beneficiaries.Where(m => m.FamilyId == command.Id).OrderBy(m => m.BeneficiaryNumber).ToListAsync(ct);
         int eventCount = await db.FamilyEvents.CountAsync(e => e.FamilyId == command.Id, ct);
 
+        // FC-FIX-2 (R-H1, ERD rule 16): the case study goes with the family - needs, their lines and documents, the income
+        // and expense lines, housing and research. Tracked deletes (each writes its own audit row) loaded BEFORE the
+        // people: the person foreign keys are RESTRICT, and EF orders the tracked deletes dependents-first.
+        List<Need> needs = await db.Needs.Where(n => n.FamilyId == command.Id).OrderBy(n => n.NeedNumber).ToListAsync(ct);
+        Guid[] needIds = [.. needs.Select(n => n.Id)];
+        List<NeedLine> needLines = needIds.Length == 0 ? [] : await db.NeedLines.Where(l => needIds.Contains(l.NeedId)).ToListAsync(ct);
+        List<NeedDocument> needDocuments = needIds.Length == 0 ? [] : await db.NeedDocuments.Where(d => needIds.Contains(d.NeedId)).ToListAsync(ct);
+        List<FamilyIncome> incomes = await db.FamilyIncomes.Where(m => m.FamilyId == command.Id).ToListAsync(ct);
+        List<FamilyExpense> expenses = await db.FamilyExpenses.Where(m => m.FamilyId == command.Id).ToListAsync(ct);
+        FamilyHousing? housing = await db.FamilyHousing.FirstOrDefaultAsync(h => h.Id == command.Id, ct);
+        FamilyResearch? research = await db.FamilyResearch.FirstOrDefaultAsync(r => r.Id == command.Id, ct);
+
         AuditSnapshots.AttachToDelete(beneficiary, new
         {
             beneficiaryNumber = beneficiary.FamilyNumber,
@@ -110,8 +124,34 @@ internal sealed class DeleteFamilyHandler(BeneficiariesDbContext db, IEnumerable
                 notes = m.Notes,
             }).ToList(),
             eventCount,
+            // FC-FIX-2 (R-H1): the case study that goes with it (counts and need numbers; each row has its own Delete audit row).
+            caseStudy = new
+            {
+                needs = needs.Select(n => n.NeedNumber).ToList(),
+                needLines = needLines.Count,
+                needDocuments = needDocuments.Count,
+                incomeLines = incomes.Count,
+                expenseLines = expenses.Count,
+                housing = housing is not null,
+                research = research is not null,
+            },
             usages = usages.Select(u => new { moduleAr = u.ModuleAr, kindAr = u.KindAr, count = u.Count, cancelled = u.Cancelled }).ToList(),
         });
+
+        db.NeedDocuments.RemoveRange(needDocuments);
+        db.FamilyIncomes.RemoveRange(incomes);
+        db.FamilyExpenses.RemoveRange(expenses);
+        db.NeedLines.RemoveRange(needLines);
+        db.Needs.RemoveRange(needs);
+        if (housing is not null)
+        {
+            db.FamilyHousing.Remove(housing);
+        }
+
+        if (research is not null)
+        {
+            db.FamilyResearch.Remove(research);
+        }
 
         db.Attachments.RemoveRange(attachments);
         db.FamilyCaseTypes.RemoveRange(links);

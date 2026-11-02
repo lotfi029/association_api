@@ -4588,8 +4588,10 @@ Run on `claude/zen-tesla-fhzde4` after Z, from the review in the plan file (H1�
   outside Latin / Latin-1 / Latin Extended-A/B / Arabic (+ supplement, presentation forms) / General Punctuation from the
   whole model before drawing (emoji, CJK, …); `ThrowOnMissingTextGlyphs = false` is only the backstop. The DOCX keeps the
   original text. A new PDF text source goes through the model, never straight to QuestPDF.
-- **A need line is added Open only (M2):** other statuses → 400 `NeedLine.MustStartOpen`; the status change (with its
-  reason and the waiting prompt) is the only way to Waiting / Cancelled / Fulfilled.
+- **A need line is added Open or Waiting (M2, amended by FC-FIX-2 R-M1 — the prototype):** Waiting gets the reason
+  «غير متاح حاليًا» and the prompt's `markBeneficiaryWaiting` / `markFamilyWaiting` in the same request (one helper,
+  `NeedWaiting.MarkAsync`, also used by the status change, so H2 holds); Cancelled / Fulfilled on add → 400
+  `NeedLine.MustStartOpen`.
 - **Accepted, not fixed (M3, owner decision — D-9 kept):** the stored totals and the `hasOpenNeeds` / `hasWaitingLines`
   filters count sensitive needs, so a non-Health reader can infer that a hidden medical need exists. Counts and costs
   include them; their text never reaches that reader.

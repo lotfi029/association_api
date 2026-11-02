@@ -9,7 +9,7 @@
 // 4  H4  a family whose name and notes carry an emoji and a CJK character exports a PDF (200, %PDF) and a DOCX (200, PK).
 // 5  M1  a declared household size of 60 is refused (400) on create and on edit; the FamilyCaseDataV1 pre-check raises its
 //        named message on a size of 60 (run on dev inside a rolled-back transaction).
-// 6  M2  a line is added only Open: Waiting / Cancelled / Fulfilled on add → 400 NeedLine.MustStartOpen.
+// 6  M2  (amended by FC-FIX-2 R-M1, the prototype) Cancelled / Fulfilled on add → 400 NeedLine.MustStartOpen; Waiting is allowed.
 // 7  M4  a person whose income line is tied to a FULFILLED need line moves out: the line follows without the link, and the
 //        target family's money saves back unchanged (no 400 FamilyMoney.NeedLineNotInFamily).
 // 8  lows: a line cancelled by its person's death is not reopened (409 NeedLine.BeneficiaryNotActive); a sensitive need
@@ -132,9 +132,9 @@ export default async function fcfix1(f) {
     eq(sql1(`select count(*) from pg_constraint where conname='CK_Families_HouseholdSize'`), '1', 'rolled back: the constraint is still there');
   });
 
-  await s.proof('6', 'M2: a line is added Open only', async () => {
+  await s.proof('6', 'M2 (amended by FC-FIX-2 R-M1): a line is added Open or Waiting, never Cancelled / Fulfilled', async () => {
     const fam = await register(`KPROOF-FCFIX إضافة ${f.tag}`);
-    for (const status of ['Waiting', 'Cancelled', 'Fulfilled']) {
+    for (const status of ['Cancelled', 'Fulfilled']) {
       await expectError('POST', `/api/families/${fam}/need-lines`, admin, { rootId: ROOT.appliances, categoryId: node(3, 1), status }, 400, 'NeedLine.MustStartOpen');
     }
     await api('POST', `/api/families/${fam}/need-lines`, admin, { rootId: ROOT.appliances, categoryId: node(3, 1), status: 'Open' }, [201]);

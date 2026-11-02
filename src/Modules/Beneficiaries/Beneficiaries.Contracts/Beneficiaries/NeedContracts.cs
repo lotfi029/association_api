@@ -59,7 +59,7 @@ public sealed record GetNeedQuery(Guid NeedId) : IQuery<NeedDto>;
 public sealed record NeedLineInput(
     Guid RootId, Guid? BeneficiaryId, Guid CategoryId, string? Description, decimal? Quantity, string? Unit, decimal? UnitCost,
     string? Frequency, DateOnly? StartDate, DateOnly? NeededBy, string? ProviderOrPlace, string? Priority, string? Status,
-    string? Notes);
+    string? Notes, bool MarkBeneficiaryWaiting = false, bool MarkFamilyWaiting = false);
 
 public sealed record AddNeedLineCommand(Guid FamilyId, NeedLineInput Line) : ICommand<AddNeedLineResult>;
 

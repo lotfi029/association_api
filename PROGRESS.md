@@ -17410,3 +17410,28 @@ unfixed run's own KPROOF test family. Production has no release 2 yet, so nothin
 on dev they had already run, so the REVOKE and the pre-check apply to fresh / production databases only.
 
 **Not fixed, recorded:** need-document metadata visible with View (the existing attachments rule); M3 (owner decision).
+
+## FC-FIX-2a — the final requirements review, API (cloud, claude/zen-tesla-fhzde4)
+
+A last read-only review against the plan, ERD v4, schema v5, the prototype and RUN-STATE (both repos). Owner decisions:
+reopen a closed line and move it into the open need (D-19); add `Beneficiaries.RegisteredOn`; restore the prototype's add
+as «انتظار» (this reverses FC-FIX-1 M2). New runner `fcfix2` (9 proofs) ran FIRST against the previous API (`07d1938`,
+built in a worktree outside the repo): **9/9 failed**; on the fix **9/9 pass**.
+
+| # | Finding | Before | After |
+|---|---|---|---|
+| R-H1 | family delete with case data (rule 16) | 409 (RESTRICT FKs; people deleted before their needs) | 204; needs, lines, documents, money, housing, research removed (tracked, audited); `deleteSnapshot.caseStudy` |
+| R-M4 | person delete with own need / money line | raw 23503 → 409 | 409 `FamilyMember.InUse` «احتياجات: 1، بنود دخل ومصروفات: 1» |
+| R-H2 | reopen a fulfilled line when a newer open need exists | 409 (unique index) | 204; the line moves into the open need; the emptied need goes, its document follows; totals = fresh SUM |
+| R-M1 | add a line as Waiting (prototype, plan §4) | 400 | 201, reason «غير متاح حاليًا», marks applied (shared `NeedWaiting.MarkAsync`, H2 kept) |
+| R-H3 | `MonthlyIncome = TotalIncome` (D4) | a typed 99 stored over 1500 | the recompute wins; removing the last income line → 0 |
+| R-M2 | person `RegisteredOn` (schema v5) | missing | migration `FCFix2PersonRegisteredOn` (backfilled from the family; 1,784 rows, 0 placeholders); in the person read |
+| R-M5 | need with a document, last line deleted | need kept, empty | need, link and attachment row removed (files stay, BR-007) |
+| R-M6 | medical root without Health on add | 403 `Need.HealthRequired` | 400 `Need.RootRequired` (like an unknown root) |
+| lows | notes 1000 (schema), edit keeps omitted values (rule 9), used root's rules locked | 400 / overwritten / changeable | 201 / kept / 409 `NeedCategory.RulesLocked` |
+
+Not changed, analysed: the re-lock in `LoadLineAsync` after a concurrent move takes the new family's key after the old one;
+a restructure takes both families' keys up front (FC-FIX-1 H1), so no cycle exists with it. Recorded D-19 … D-21.
+
+Regression after the change: fc1 9/9, fc2 8/8, fc3 9/9, ex1 7/7, ex2 6/6, fam 36/36, bs 46/46, fcfix1 8/8 (6 amended:
+Waiting allowed), fcfix2 9/9. Build `-warnaserror` 0/0; no pending model changes.

@@ -30,7 +30,7 @@ internal sealed class FamilyConfiguration : IEntityTypeConfiguration<Family>
         builder.Property(f => f.NameAr).HasMaxLength(150).IsRequired().UseCollation("ar_eg_icu");
         builder.Property(f => f.Phone).HasMaxLength(30);
         builder.Property(f => f.Address).HasMaxLength(300);
-        builder.Property(f => f.Notes).HasMaxLength(500);
+        builder.Property(f => f.Notes).HasMaxLength(1000); // FC-FIX-2: schema v5 length
 
         builder.HasOne<BeneficiaryPriority>().WithMany().HasForeignKey(f => f.PriorityId).OnDelete(DeleteBehavior.Restrict);
 

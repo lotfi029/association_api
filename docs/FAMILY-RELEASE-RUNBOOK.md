@@ -7,7 +7,7 @@ touches every module and goes first, on its own; the case study, needs and expor
 | Release | API commit | Web commit | Migrations (in this order) | Catalog |
 |---|---|---|---|---|
 | **RELEASE 1** — rename, one-request registration, identity, statuses | `809361e` (A1 `6c4bf2c` + the `beneficiaryNumber` extension key) | `f246246` (W1) | `FamilyRenameV1` ×4 (Beneficiaries, Finance, Inventory, Kitchen) | 203 |
-| **RELEASE 2** — case study, needs, waiting list, export | the head of API PR #36 (A2–A5 + Z) | the head of web PR #22 (W2–W4 + Z) | `FamilyCaseDataV1`, `ExportNumberSeqV1` (Beneficiaries) | 204 |
+| **RELEASE 2** — case study, needs, waiting list, export | the head of API PR #36 (A2–A5 + Z) | the head of web PR #22 (W2–W4 + Z) | `FamilyCaseDataV1`, `ExportNumberSeqV1`, `FCFix2PersonRegisteredOn` (Beneficiaries) | 204 |
 
 Production deploys from `master`: a merge in either repo deploys itself (`docs/DEPLOY-HOSTINGER.md` §5, §9). So:
 
@@ -204,7 +204,7 @@ green — the image must contain the fonts and run QuestPDF / OpenXml (PROGRESS 
 `docker build` and six exports made inside the container). If CI's image build is red, do not merge.
 
 **Rollback (RELEASE 2):** images only if no migration ran; otherwise `./rollback.sh <release-1-api-sha>
-pre-<release-2-api-sha>-<stamp>.dump <release-1-web-sha>`. The Down order would be `ExportNumberSeqV1` then
+pre-<release-2-api-sha>-<stamp>.dump <release-1-web-sha>`. The Down order would be `FCFix2PersonRegisteredOn`, `ExportNumberSeqV1`, then
 `FamilyCaseDataV1` (it drops the new tables and every case-study row entered since — restoring the dump is the safer path).
 
 ---
