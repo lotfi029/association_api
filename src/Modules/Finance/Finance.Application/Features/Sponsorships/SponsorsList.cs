@@ -120,7 +120,7 @@ internal static class SponsorsList
             money ? r?.RequiredThisMonth ?? 0m : null, money ? r?.PaidThisMonth ?? 0m : null, money ? r?.RemainingThisMonth ?? 0m : null,
             money ? r?.LateEarlierMonths ?? 0m : null, money ? r?.TotalDue ?? 0m : null, money ? r?.Advance ?? 0m : null,
             money ? r?.LastPaymentDate : null, money ? late?.Contains(d.Id) ?? false : null,
-            kitchenIds?.Contains(d.Id));
+            kitchenIds?.Contains(d.Id), d.Address, d.TaxNumber, d.Notes); // SPM (F1): the sponsor dialog edits from this one row
 
     /// <summary>THE filter of the list and its facets; <paramref name="except"/> leaves out one group's own filter.</summary>
     public static bool Matches(SponsorListItem s, GetSponsorsQuery q, string? except = null)

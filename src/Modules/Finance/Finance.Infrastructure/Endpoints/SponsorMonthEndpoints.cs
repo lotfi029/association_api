@@ -27,16 +27,16 @@ internal sealed class SponsorMonthEndpoints : IEndpoint
 
         finance.MapGet("/sponsorships/month", async (
             HttpContext http, IQueryHandler<GetSponsorMonthDashboardQuery, SponsorMonthDashboard> handler, CancellationToken ct,
-            DateOnly? month = null, Guid? fundId = null, DateOnly? today = null) =>
-            (await handler.HandleAsync(new GetSponsorMonthDashboardQuery(month, fundId, DevToday(http, today)), ct)).Match(Results.Ok, r => r.ToProblem()))
+            DateOnly? month = null, Guid? fundId = null, DateOnly? today = null, DateTimeOffset? now = null) =>
+            (await handler.HandleAsync(new GetSponsorMonthDashboardQuery(month, fundId, DevToday(http, today, now)), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Sponsorships.View);
 
         finance.MapGet("/sponsorships/month/sponsors", async (
             HttpContext http, IQueryHandler<GetSponsorMonthRowsQuery, (IReadOnlyList<SponsorMonthRow> Items, int Total)> handler, CancellationToken ct,
             DateOnly? month = null, Guid? fundId = null, string? search = null, string? status = null, string? sort = null, int page = 1,
-            int pageSize = 20, DateOnly? today = null) =>
+            int pageSize = 20, DateOnly? today = null, DateTimeOffset? now = null) =>
             Paged(http, await handler.HandleAsync(
-                new GetSponsorMonthRowsQuery(month, fundId, search, status, sort, page, pageSize, DevToday(http, today)), ct)))
+                new GetSponsorMonthRowsQuery(month, fundId, search, status, sort, page, pageSize, DevToday(http, today, now)), ct)))
             .RequirePermission(FinancePermissions.Sponsorships.View);
 
         // F1: one sponsor's row of /sponsors (same shape, money null without Finance.Sponsorships.View).
@@ -46,14 +46,14 @@ internal sealed class SponsorMonthEndpoints : IEndpoint
 
         finance.MapGet("/sponsors/{supplierId:guid}/month", async (
             HttpContext http, Guid supplierId, IQueryHandler<GetSponsorMonthQuery, SponsorMonthDetail> handler, CancellationToken ct,
-            DateOnly? month = null, DateOnly? today = null) =>
-            (await handler.HandleAsync(new GetSponsorMonthQuery(supplierId, month, DevToday(http, today)), ct)).Match(Results.Ok, r => r.ToProblem()))
+            DateOnly? month = null, DateOnly? today = null, DateTimeOffset? now = null) =>
+            (await handler.HandleAsync(new GetSponsorMonthQuery(supplierId, month, DevToday(http, today, now)), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Sponsorships.View);
 
         finance.MapGet("/sponsors/{supplierId:guid}/months", async (
             HttpContext http, Guid supplierId, IQueryHandler<GetSponsorPastMonthsQuery, IReadOnlyList<SponsorPastMonth>> handler, CancellationToken ct,
-            int take = 12, DateOnly? today = null) =>
-            (await handler.HandleAsync(new GetSponsorPastMonthsQuery(supplierId, take, DevToday(http, today)), ct)).Match(Results.Ok, r => r.ToProblem()))
+            int take = 12, DateOnly? today = null, DateTimeOffset? now = null) =>
+            (await handler.HandleAsync(new GetSponsorPastMonthsQuery(supplierId, take, DevToday(http, today, now)), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Sponsorships.View);
 
         finance.MapGet("/sponsors/{supplierId:guid}/ledger", async (
@@ -110,8 +110,17 @@ internal sealed class SponsorMonthEndpoints : IEndpoint
         return Results.Ok(result.Value.Items);
     }
 
-    private static DateOnly? DevToday(HttpContext http, DateOnly? today) =>
-        today is not null && http.RequestServices.GetRequiredService<IHostEnvironment>().IsDevelopment() ? today : null;
+    /// <summary>D-11/S4: Development only - <c>?today=</c> (a date) or <c>?now=</c> (an instant, turned into the organisation's
+    /// local date exactly like the real clock, so the runner proves that the 20th 23:30 Cairo is still the 20th).</summary>
+    private static DateOnly? DevToday(HttpContext http, DateOnly? today, DateTimeOffset? now)
+    {
+        if (!http.RequestServices.GetRequiredService<IHostEnvironment>().IsDevelopment())
+        {
+            return null;
+        }
+
+        return today ?? (now is DateTimeOffset n ? BuildingBlocks.OrganizationCalendar.ToLocalDate(n) : null);
+    }
 
     private sealed record SponsorPaymentRequest(
         decimal Amount, DateOnly Date, Guid AccountId, string? PaymentMethod, string? Reference, string? Notes, DateOnly? Month, decimal? MonthAmount);

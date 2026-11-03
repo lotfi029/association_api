@@ -108,6 +108,8 @@ export default async function fam(f) {
     eq(fam.length, 2, 'the two family permissions');
     const missing = sql1(`select count(*) from hr."AspNetRoleClaims" h
       where h."ClaimType"='permissions' and h."ClaimValue"='Inventory.Beneficiaries.Update'
+        -- SPM (S3): the runtime dev-only role «SPM-DEV-SocialWorker» lacks Members.Health on purpose (scripts/spm/dev-role.mjs)
+        and h."RoleId" not in (select "Id" from hr."AspNetRoles" where "Name" = 'SPM-DEV-SocialWorker')
         and (select count(*) from hr."AspNetRoleClaims" g where g."RoleId"=h."RoleId" and g."ClaimType"='permissions'
              and g."ClaimValue" in ('Inventory.Beneficiaries.Members.Health','Inventory.Beneficiaries.Restructure')) <> 2`);
     eq(missing, '0', 'roles with Update missing a family permission');
