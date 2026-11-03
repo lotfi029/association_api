@@ -25,7 +25,10 @@ public sealed record SponsorshipPaymentItem(
     Guid TransactionId, string Number, DateOnly Date, decimal Amount, string Status, Guid? ReversedByTransactionId,
     decimal AllocatedToInstallments, decimal Credit);
 
-/// <remarks>RD2 (P6/M5): <see cref="ThisMonthStatus"/> is appended last - None/Due/Partial/Paid/Late for the current
+/// <remarks>SPM (plan §4.3): <see cref="Model"/> 1 legacy / 2 monthly, and for a Monthly row its <see cref="MonthlyAmount"/>,
+/// months, need line (+ category name) and <see cref="ThisMonthStatus"/> = the SPONSOR's status in his own shown month
+/// (None/Paid/Partial/Late/Unpaid), with <see cref="ThisMonthAr"/> that month's name. Appended (additive).
+/// RD2 (P6/M5): <see cref="ThisMonthStatus"/> is appended last - None/Due/Partial/Paid/Late for the current
 /// calendar month (<c>SponsorshipTotalsCalculator.ThisMonthStatus</c>), computed from the installments the read already
 /// loads in one query for the whole page.
 /// FAM-A6 (A6-5): <see cref="FamilyNumber"/> - the family's <c>BEN_</c> number, from the same directory batch
@@ -35,7 +38,8 @@ public sealed record SponsorshipSummary(
     Guid Id, string Number, Guid SponsorSupplierId, string SponsorNameAr, Guid FamilyId, string FamilyNameAr, Guid FundId,
     decimal Amount, string Preset, string IntervalUnit, int IntervalCount, DateOnly StartDate, DateOnly? EndDate, string Status,
     SponsorshipTotals Totals, bool IsOpenEnded, SponsorshipMemberRef? Member, string FamilyNumber,
-    string? ThisMonthStatus = null);
+    string? ThisMonthStatus = null, int Model = 1, decimal? MonthlyAmount = null, DateOnly? StartMonth = null, DateOnly? EndMonth = null,
+    Guid? NeedLineId = null, string? NeedCategoryNameAr = null, string? ThisMonthAr = null);
 
 /// <remarks>FAM-A6 (A6-5): <see cref="FamilyNumber"/> (the family's <c>BEN_</c> number) is appended after
 /// <see cref="History"/>.</remarks>

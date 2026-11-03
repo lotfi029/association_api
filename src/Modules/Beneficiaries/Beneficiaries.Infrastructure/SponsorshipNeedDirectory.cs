@@ -38,9 +38,22 @@ internal sealed class SponsorshipNeedDirectory(BeneficiariesDbContext db) : ISpo
         where r.IsSponsorable && (includeSensitive || !r.IsSensitive)
         select new Raw
         {
-            Id = l.Id, NeedId = n.Id, FamilyId = f.Id, FamilyNumber = f.FamilyNumber, FamilyNameAr = f.NameAr, VillageId = f.VillageId,
-            BeneficiaryId = n.BeneficiaryId, CategoryId = l.CategoryId, RootId = r.Id, RootNameAr = r.NameAr, TotalCost = l.TotalCost,
-            Frequency = l.Frequency, Status = l.Status, Priority = l.Priority, StatusDate = l.StatusDate, RequestedOn = n.RequestedOn,
+            Id = l.Id,
+            NeedId = n.Id,
+            FamilyId = f.Id,
+            FamilyNumber = f.FamilyNumber,
+            FamilyNameAr = f.NameAr,
+            VillageId = f.VillageId,
+            BeneficiaryId = n.BeneficiaryId,
+            CategoryId = l.CategoryId,
+            RootId = r.Id,
+            RootNameAr = r.NameAr,
+            TotalCost = l.TotalCost,
+            Frequency = l.Frequency,
+            Status = l.Status,
+            Priority = l.Priority,
+            StatusDate = l.StatusDate,
+            RequestedOn = n.RequestedOn,
             IsSensitive = r.IsSensitive,
         };
 

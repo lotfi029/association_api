@@ -104,3 +104,14 @@ public sealed record CreateMonthlySponsorshipCommand(
     DateOnly? EndMonth, Guid? NeedLineId, bool MarkNeedSponsored, string? Notes) : ICommand<CreatedSponsorship>;
 
 public sealed record CreatedSponsorship(Guid Id, string Number);
+
+/// <summary>SPM (plan §3.2 step 2): a household's «بنود كفالة» for the wizard, with this month's coverage - Finance-gated
+/// (Finance.Sponsorships.View), so an accountant without Beneficiaries.View can pick a line. Health rule as everywhere (M6).</summary>
+public sealed record FamilySponsorshipLine(
+    Guid LineId, Guid? BeneficiaryId, string? BeneficiaryNameAr, Guid CategoryId, string CategoryNameAr, decimal NeedAmount, decimal Covered,
+    decimal Uncovered, string Status, string Priority, DateOnly Since);
+
+public sealed record GetFamilySponsorshipLinesQuery(Guid FamilyId) : IQuery<IReadOnlyList<FamilySponsorshipLine>>;
+
+/// <summary>SPM (UI spec §5 wizard step 1): Waiting sponsorship lines per household («n بانتظار كافل»).</summary>
+public sealed record GetSponsorshipWaitingCountsQuery(IReadOnlyList<Guid> FamilyIds) : IQuery<IReadOnlyDictionary<Guid, int>>;

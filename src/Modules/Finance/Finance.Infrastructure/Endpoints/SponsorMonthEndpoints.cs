@@ -84,6 +84,19 @@ internal sealed class SponsorMonthEndpoints : IEndpoint
             CancellationToken ct, int page = 1, int pageSize = 20) =>
             Paged(http, await handler.HandleAsync(new GetWaitingSponsorshipNeedsQuery(page, pageSize), ct)))
             .RequirePermission(FinancePermissions.Sponsorships.View);
+
+        finance.MapGet("/sponsorship-needs/family/{familyId:guid}", async (
+            Guid familyId, IQueryHandler<GetFamilySponsorshipLinesQuery, IReadOnlyList<FamilySponsorshipLine>> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetFamilySponsorshipLinesQuery(familyId), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Sponsorships.View);
+
+        finance.MapGet("/sponsorship-needs/waiting-counts", async (
+            IQueryHandler<GetSponsorshipWaitingCountsQuery, IReadOnlyDictionary<Guid, int>> handler, CancellationToken ct, string? familyIds = null) =>
+        {
+            List<Guid> ids = [.. (familyIds ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Select(x => Guid.TryParse(x, out Guid g) ? g : Guid.Empty).Where(g => g != Guid.Empty)];
+            return (await handler.HandleAsync(new GetSponsorshipWaitingCountsQuery(ids), ct)).Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(FinancePermissions.Sponsorships.View);
     }
 
     private static IResult Paged<T>(HttpContext http, Result<(IReadOnlyList<T> Items, int Total)> result)

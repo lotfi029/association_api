@@ -243,3 +243,30 @@ internal sealed class GetWaitingSponsorshipNeedsHandler(
         }).ToList(), total);
     }
 }
+
+/// <summary>SPM (plan §3.2): a household's «بنود كفالة» with this month's coverage, Finance-gated (M6 Health rule).</summary>
+internal sealed class GetFamilySponsorshipLinesHandler(
+    ICurrentUser currentUser, ISponsorshipNeedDirectory needs, IFamilySponsorshipReader families, TimeProvider clock)
+    : IQueryHandler<GetFamilySponsorshipLinesQuery, IReadOnlyList<FamilySponsorshipLine>>
+{
+    public async Task<Result<IReadOnlyList<FamilySponsorshipLine>>> HandleAsync(GetFamilySponsorshipLinesQuery query, CancellationToken ct = default)
+    {
+        IReadOnlyList<SponsorshipNeedLine> lines = await needs.GetForFamilyAsync(query.FamilyId, SponsorMonthAccess.Health(currentUser), ct);
+        IReadOnlyDictionary<Guid, IReadOnlyList<LinkedSponsorship>> coverage = await families.CoverageAsync(
+            [.. lines.Select(l => l.Id)], SponsorMonthRules.MonthOf(OrganizationCalendar.Today(clock)), ct);
+        return Result.Success<IReadOnlyList<FamilySponsorshipLine>>([.. lines.Select(l =>
+        {
+            decimal covered = (coverage.GetValueOrDefault(l.Id) ?? []).Where(s => s.ActiveInMonth).Sum(s => s.MonthlyAmount);
+            return new FamilySponsorshipLine(
+                l.Id, l.BeneficiaryId, l.BeneficiaryNameAr, l.CategoryId, l.CategoryNameAr, l.MonthlyAmount, covered,
+                Math.Max(l.MonthlyAmount - covered, 0m), l.Status, l.Priority, l.StatusDate);
+        })]);
+    }
+}
+
+internal sealed class GetSponsorshipWaitingCountsHandler(ICurrentUser currentUser, ISponsorshipNeedDirectory needs)
+    : IQueryHandler<GetSponsorshipWaitingCountsQuery, IReadOnlyDictionary<Guid, int>>
+{
+    public async Task<Result<IReadOnlyDictionary<Guid, int>>> HandleAsync(GetSponsorshipWaitingCountsQuery query, CancellationToken ct = default) =>
+        Result.Success(await needs.WaitingCountsAsync([.. query.FamilyIds.Take(200)], SponsorMonthAccess.Health(currentUser), ct));
+}
