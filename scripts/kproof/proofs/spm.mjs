@@ -18,6 +18,8 @@
 //  14  M6/S8: Health - a dev-only role without Members.Health (scripts/spm/dev-role.mjs) never sees a sensitive line
 //  15  S7: a fixed SQL command count for /month/sponsors whatever the page size (run on a quiet API - AMS_SPM_QUIET=1)
 //  16  M4: the legacy payment route refuses a Monthly sponsorship (409 Sponsorship.ModelMonthly)
+//  17  «الفرد» on a Monthly sponsorship (FAM-A3 rules kept): a person of another household 409 MemberNotInFamily; a person of
+//      the household is stored and read back (the famw3 member proof's monthly successor)
 import { api, eq, fail, log, ok, request, sql1, suite } from './lib.mjs';
 import { createAccount, expectError, apiLogCount } from './finlib.mjs';
 import { ensureDevRole } from '../../spm/dev-role.mjs';
@@ -301,6 +303,19 @@ export default async function spm(f) {
 
   await s.proof('16', 'M4: the legacy payment route refuses a Monthly sponsorship', async () => {
     await expectError('POST', `/api/finance/sponsorships/${sA.id}/payments`, admin, { amount: 10, date: today, accountId: account, paymentMethod: 'Cash' }, 409, 'Sponsorship.ModelMonthly');
+  });
+
+  await s.proof('17', '«الفرد»: a person of another household is refused, a person of the household is kept', async () => {
+    const pick = (fam) => sql1(`select "Id" from ben."Beneficiaries" where "FamilyId" = '${fam}' and "Status" = 1 order by "BeneficiaryNumber" limit 1`);
+    const mine = pick(families[1]);
+    const other = pick(families[0]);
+    if (!mine || !other) { log('  skipped: households without an active person'); return; }
+    const H = await sponsor('H');
+    await expectError('POST', '/api/finance/sponsorships', admin, { model: 2, sponsorSupplierId: H, familyId: families[1], beneficiaryId: other, fundId, categoryId: null,
+      monthlyAmount: 100, startMonth: cur, endMonth: null, needLineId: null, markNeedSponsored: false, notes: null }, 409, 'Sponsorship.MemberNotInFamily');
+    const ok1 = await sponsorship(H, families[1], 100, { beneficiaryId: mine });
+    const d = await api('GET', `/api/finance/sponsorships/${ok1.id}`, admin);
+    eq(d.member?.id, mine, 'the person is stored'); eq(d.model, 2, 'Monthly'); eq(num(d.monthlyAmount), 100, 'monthly amount');
   });
 
   return s.results;
