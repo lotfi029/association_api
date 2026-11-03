@@ -32,6 +32,9 @@ internal sealed class FinanceDbContext(DbContextOptions<FinanceDbContext> option
     public DbSet<SponsorshipAllocation> SponsorshipAllocations => Set<SponsorshipAllocation>();
     public DbSet<SponsorshipEvent> SponsorshipEvents => Set<SponsorshipEvent>(); // FAM-A4
     public DbSet<SponsorSettings> SponsorSettings => Set<SponsorSettings>();
+    public DbSet<SponsorshipPause> SponsorshipPauses => Set<SponsorshipPause>(); // SPM
+    public DbSet<SponsorshipAmount> SponsorshipAmounts => Set<SponsorshipAmount>(); // SPM
+    public DbSet<SponsorMonthCredit> SponsorMonthCredits => Set<SponsorMonthCredit>(); // SPM
     public DbSet<Reconciliation> Reconciliations => Set<Reconciliation>();
     public DbSet<CashCountLine> CashCountLines => Set<CashCountLine>();
     public DbSet<ReconciliationItem> ReconciliationItems => Set<ReconciliationItem>();

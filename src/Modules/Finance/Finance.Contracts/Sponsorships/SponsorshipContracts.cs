@@ -81,12 +81,16 @@ public sealed record AmendSponsorshipCommand(Guid Id, decimal Amount, DateOnly E
 
 public sealed record SuspendSponsorshipCommand(Guid Id, DateOnly FromDate) : ICommand;
 
-public sealed record ResumeSponsorshipCommand(Guid Id) : ICommand;
+/// <remarks>SPM: <see cref="Month"/> (Monthly sponsorships only) is the first month counted again; default this month.</remarks>
+public sealed record ResumeSponsorshipCommand(Guid Id, DateOnly? Month = null) : ICommand;
 
-public sealed record CancelSponsorshipCommand(Guid Id, string Reason) : ICommand;
+/// <remarks>SPM: <see cref="LastMonth"/> (Monthly only) is the last month counted; default this month.</remarks>
+public sealed record CancelSponsorshipCommand(Guid Id, string Reason, DateOnly? LastMonth = null) : ICommand;
 
 /// <summary><see cref="WaiveRemaining"/> must be true when installments are unpaid.</summary>
-public sealed record CompleteSponsorshipCommand(Guid Id, string Reason, bool WaiveRemaining) : ICommand;
+/// <remarks>SPM: «إنهاء» of a Monthly sponsorship - <see cref="LastMonth"/> is the last month counted (default this month);
+/// <see cref="WaiveRemaining"/> is ignored for it.</remarks>
+public sealed record CompleteSponsorshipCommand(Guid Id, string Reason, bool WaiveRemaining, DateOnly? LastMonth = null) : ICommand;
 
 /// <summary>Records a payment: an Income (PendingApproval) of the sponsorship's fund and category, allocated when approved.</summary>
 public sealed record RecordSponsorshipPaymentCommand(

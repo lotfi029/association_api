@@ -62,6 +62,212 @@ internal sealed class Sponsorship : Entity, IAuditable
     public DateTime? CompletedAtUtc { get; private set; }
     public string? CompleteReason { get; private set; }
 
+    /// <summary>SPM: 1 legacy (installments), 2 monthly (plan §5).</summary>
+    public SponsorshipModel Model { get; private set; } = SponsorshipModel.Legacy;
+
+    /// <summary>SPM: the current monthly amount (Model 2; the history is <c>SponsorshipAmounts</c>).</summary>
+    public decimal? MonthlyAmount { get; private set; }
+
+    /// <summary>SPM: the first month counted (first day of the month; Model 2).</summary>
+    public DateOnly? StartMonth { get; private set; }
+
+    /// <summary>SPM: the last month counted, null = open (Model 2).</summary>
+    public DateOnly? EndMonth { get; private set; }
+
+    /// <summary>SPM: the optional «بند كفالة» (a <c>ben.NeedLines</c> id - a bare Guid, no FK).</summary>
+    public Guid? NeedLineId { get; private set; }
+
+    public bool IsMonthly => Model == SponsorshipModel.Monthly;
+
+    /// <summary>
+    /// SPM (D-6, D-7): a Monthly sponsorship, Active at once - no schedule. The legacy NOT NULL columns are filled so the
+    /// installment readers never crash: Amount = the monthly amount, Month × 1, StartDate = the start month, EndDate = the
+    /// last day of the end month.
+    /// </summary>
+    public static Result<Sponsorship> CreateMonthly(
+        string number, Guid sponsorSupplierId, Guid familyId, Guid? memberId, Guid fundId, Guid categoryId, decimal monthlyAmount,
+        DateOnly startMonth, DateOnly? endMonth, Guid? needLineId, string? notes, Guid createdBy, DateTime nowUtc)
+    {
+        if (DomainErrors.Blank(number))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
+        if (sponsorSupplierId == Guid.Empty || familyId == Guid.Empty || fundId == Guid.Empty || categoryId == Guid.Empty)
+        {
+            return DomainErrors.IdRequired;
+        }
+
+        if (monthlyAmount <= 0)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        DateOnly start = SponsorMonthRules.MonthOf(startMonth);
+        DateOnly? end = endMonth is DateOnly e ? SponsorMonthRules.MonthOf(e) : null;
+        if (end is DateOnly last && last < start)
+        {
+            return SponsorshipErrors.MonthBeforeStart;
+        }
+
+        return new Sponsorship
+        {
+            Number = number,
+            SponsorSupplierId = sponsorSupplierId,
+            FamilyId = familyId,
+            BeneficiaryId = memberId,
+            FundId = fundId,
+            CategoryId = categoryId,
+            Amount = monthlyAmount,
+            IntervalUnit = IntervalUnit.Month,
+            IntervalCount = 1,
+            Preset = SponsorshipPreset.Monthly,
+            StartDate = start,
+            EndDate = end is DateOnly l ? SponsorMonthRules.LastDay(l) : null,
+            Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim(),
+            CreatedBy = createdBy,
+            Status = SponsorshipStatus.Active,
+            ActivatedBy = createdBy,
+            ActivatedAtUtc = nowUtc,
+            Model = SponsorshipModel.Monthly,
+            MonthlyAmount = monthlyAmount,
+            StartMonth = start,
+            EndMonth = end,
+            NeedLineId = needLineId,
+        };
+    }
+
+    /// <summary>SPM (D-5): a new monthly amount from a month on (the caller adds the amount row). Active or Suspended.</summary>
+    public Result AmendMonthly(decimal amount, DateOnly fromMonth)
+    {
+        if (!IsMonthly || Status is not (SponsorshipStatus.Active or SponsorshipStatus.Suspended))
+        {
+            return SponsorshipErrors.InvalidTransition;
+        }
+
+        if (amount <= 0)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        if (SponsorMonthRules.MonthOf(fromMonth) < StartMonth)
+        {
+            return SponsorshipErrors.MonthBeforeStart;
+        }
+
+        DateOnly last = SponsorMonthRules.MonthOf(fromMonth);
+        if (EndMonth is DateOnly end && last > end)
+        {
+            return SponsorshipErrors.MonthBeforeStart;
+        }
+
+        MonthlyAmount = amount;
+        Amount = amount;
+        return Result.Success();
+    }
+
+    /// <summary>SPM (D-7): paused from a month (the caller opens the pause row).</summary>
+    public Result PauseMonthly(DateOnly fromMonth, DateTime nowUtc)
+    {
+        if (!IsMonthly || Status != SponsorshipStatus.Active)
+        {
+            return SponsorshipErrors.InvalidTransition;
+        }
+
+        if (SponsorMonthRules.MonthOf(fromMonth) < StartMonth)
+        {
+            return SponsorshipErrors.MonthBeforeStart;
+        }
+
+        Status = SponsorshipStatus.Suspended;
+        SuspendedFrom = SponsorMonthRules.MonthOf(fromMonth);
+        SuspendedAtUtc = nowUtc;
+        return Result.Success();
+    }
+
+    /// <summary>SPM (D-7): resumed (the caller closes the pause row before the resume month).</summary>
+    public Result ResumeMonthly()
+    {
+        if (!IsMonthly || Status != SponsorshipStatus.Suspended)
+        {
+            return SponsorshipErrors.InvalidTransition;
+        }
+
+        Status = SponsorshipStatus.Active;
+        SuspendedFrom = null;
+        SuspendedAtUtc = null;
+        return Result.Success();
+    }
+
+    /// <summary>SPM (D-7): «إنهاء» - the last counted month; status Completed.</summary>
+    public Result EndMonthly(DateOnly lastMonth, string? reason, DateTime nowUtc)
+    {
+        if (!IsMonthly || Status is not (SponsorshipStatus.Active or SponsorshipStatus.Suspended))
+        {
+            return SponsorshipErrors.InvalidTransition;
+        }
+
+        Result set = SetLastMonth(lastMonth);
+        if (set.IsFailure)
+        {
+            return set;
+        }
+
+        Status = SponsorshipStatus.Completed;
+        CompleteReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        CompletedAtUtc = nowUtc;
+        return Result.Success();
+    }
+
+    /// <summary>SPM (D-7): «إلغاء» - a reason and the last counted month (a month before the start = nothing counted).</summary>
+    public Result CancelMonthly(string reason, DateOnly lastMonth, DateTime nowUtc)
+    {
+        if (DomainErrors.Blank(reason))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
+        if (!IsMonthly || Status is SponsorshipStatus.Completed or SponsorshipStatus.Cancelled)
+        {
+            return SponsorshipErrors.InvalidTransition;
+        }
+
+        DateOnly last = SponsorMonthRules.MonthOf(lastMonth);
+        if (last < StartMonth)
+        {
+            // cancelled before it ever counted: the end month is the month before the start.
+            last = StartMonth!.Value.AddMonths(-1);
+        }
+
+        if (EndMonth is null || last < EndMonth)
+        {
+            EndMonth = last;
+            EndDate = last < StartDate ? StartDate : SponsorMonthRules.LastDay(last);
+        }
+
+        Status = SponsorshipStatus.Cancelled;
+        CancelReason = reason.Trim();
+        CancelledAtUtc = nowUtc;
+        return Result.Success();
+    }
+
+    private Result SetLastMonth(DateOnly lastMonth)
+    {
+        DateOnly last = SponsorMonthRules.MonthOf(lastMonth);
+        if (last < StartMonth)
+        {
+            return SponsorshipErrors.MonthBeforeStart;
+        }
+
+        if (EndMonth is null || last < EndMonth)
+        {
+            EndMonth = last;
+            EndDate = SponsorMonthRules.LastDay(last);
+        }
+
+        return Result.Success();
+    }
+
     public static Result<Sponsorship> Create(
         string number, Guid sponsorSupplierId, Guid beneficiaryId, Guid fundId, Guid categoryId, decimal amount,
         IntervalUnit intervalUnit, int intervalCount, SponsorshipPreset preset, DateOnly startDate, DateOnly? endDate,

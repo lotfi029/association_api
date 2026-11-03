@@ -10,6 +10,9 @@ internal static class FinanceSettingKeys
     /// <summary>D-FIN-17 / O4: the global grace days before an installment is overdue (a sponsor can override it).</summary>
     public const string SponsorshipGraceDays = "Finance.SponsorshipGraceDays";
 
+    /// <summary>SPM (plan §2): «يوم الانتقال للشهر التالي» - after this day a paid-up month shows the next month (1-28).</summary>
+    public const string SponsorshipMonthSwitchDay = "Finance.Sponsorships.MonthSwitchDay";
+
     /// <summary>The cash-count denominations, comma-separated, invariant culture.</summary>
     public const string CashDenominations = "Finance.CashDenominations";
 

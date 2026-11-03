@@ -38,4 +38,40 @@ internal static class SponsorshipErrors
 
     public static readonly Error EffectiveDateInvalid = Error.BadRequest(
         "Sponsorship.EffectiveDateInvalid", "The effective date must be within the sponsorship's dates.");
+
+    // SPM (plan §6): the monthly model.
+    public static readonly Error AmountExceedsRemaining = Error.BadRequest(
+        "Sponsorship.AmountExceedsRemaining", "The amount counted for the month is more than the month's remaining.");
+
+    public static readonly Error AmountExceedsPayment = Error.BadRequest(
+        "Sponsorship.AmountExceedsPayment", "The amount counted for the month is more than the payment.");
+
+    public static readonly Error AmountExceedsBalance = Error.BadRequest(
+        "Sponsorship.AmountExceedsBalance", "The amount is more than the sponsor's balance.");
+
+    public static readonly Error NeedNotInFamily = Error.Conflict(
+        "Sponsorship.NeedNotInFamily", "The need line does not belong to this household.");
+
+    public static readonly Error NeedNotSponsorable = Error.Conflict(
+        "Sponsorship.NeedNotSponsorable", "The need line is not under a sponsorable category.");
+
+    public static readonly Error NeedClosed = Error.Conflict(
+        "Sponsorship.NeedClosed", "The need line is closed (fulfilled or cancelled).");
+
+    public static readonly Error MonthBeforeStart = Error.BadRequest(
+        "Sponsorship.MonthBeforeStart", "The month is outside the sponsorship's months.");
+
+    public static readonly Error CreditNotFound = Error.NotFound("Sponsorship.CreditNotFound", "The month credit was not found.");
+
+    public static readonly Error CreditCancelled = Error.Conflict("Sponsorship.CreditCancelled", "The month credit is already cancelled.");
+
+    /// <summary>M4: an installment-model action asked of a Monthly sponsorship.</summary>
+    public static readonly Error ModelMonthly = Error.Conflict(
+        "Sponsorship.ModelMonthly", "This sponsorship uses the monthly model; use the monthly actions.");
+
+    /// <summary>A month action asked of a legacy (installment) sponsorship.</summary>
+    public static readonly Error ModelLegacy = Error.Conflict(
+        "Sponsorship.ModelLegacy", "This sponsorship uses the old installment model.");
+
+    public static readonly Error SponsorNotFound = Error.NotFound("Sponsorship.SponsorNotFound", "The sponsor was not found.");
 }

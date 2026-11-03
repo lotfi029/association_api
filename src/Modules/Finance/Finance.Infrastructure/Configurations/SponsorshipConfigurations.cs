@@ -44,7 +44,75 @@ internal sealed class SponsorshipConfiguration : IEntityTypeConfiguration<Sponso
         builder.HasIndex(s => s.BeneficiaryId); // FAM-A3: a bare Guid into ben.Beneficiaries, no FK (the cross-module convention)
         builder.HasIndex(s => s.Status);
 
+        // SPM (plan §5): the monthly model's columns. NeedLineId is a bare Guid into ben.NeedLines (no cross-schema FK).
+        builder.Property(s => s.Model).HasConversion<byte>().HasDefaultValue(SponsorshipModel.Legacy).HasSentinel((SponsorshipModel)0);
+        builder.Property(s => s.MonthlyAmount).HasPrecision(18, 2);
+        builder.HasIndex(s => s.NeedLineId).HasFilter("\"NeedLineId\" IS NOT NULL").HasDatabaseName("IX_Sponsorships_NeedLineId");
+        builder.HasIndex(s => s.Model);
+        builder.ToTable(t =>
+        {
+            t.HasCheckConstraint("CK_Sponsorships_Model", "\"Model\" IN (1, 2)");
+            t.HasCheckConstraint(
+                "CK_Sponsorships_Monthly",
+                "\"Model\" = 1 OR (\"MonthlyAmount\" > 0 AND \"StartMonth\" IS NOT NULL AND EXTRACT(DAY FROM \"StartMonth\") = 1 "
+                + "AND (\"EndMonth\" IS NULL OR EXTRACT(DAY FROM \"EndMonth\") = 1))");
+        });
+
         builder.Property<uint>("xmin").IsRowVersion();
+    }
+}
+
+/// <summary>SPM: the pauses of a Monthly sponsorship.</summary>
+internal sealed class SponsorshipPauseConfiguration : IEntityTypeConfiguration<SponsorshipPause>
+{
+    public void Configure(EntityTypeBuilder<SponsorshipPause> builder)
+    {
+        builder.ToTable("SponsorshipPauses", t =>
+            t.HasCheckConstraint("CK_SponsorshipPauses_Months",
+                "EXTRACT(DAY FROM \"FromMonth\") = 1 AND (\"ToMonth\" IS NULL OR \"ToMonth\" >= \"FromMonth\")"));
+        builder.HasKey(p => p.Id);
+        builder.HasOne<Sponsorship>().WithMany().HasForeignKey(p => p.SponsorshipId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(p => p.SponsorshipId);
+    }
+}
+
+/// <summary>SPM (DV-1): the amount history of a Monthly sponsorship.</summary>
+internal sealed class SponsorshipAmountConfiguration : IEntityTypeConfiguration<SponsorshipAmount>
+{
+    public void Configure(EntityTypeBuilder<SponsorshipAmount> builder)
+    {
+        builder.ToTable("SponsorshipAmounts", t =>
+        {
+            t.HasCheckConstraint("CK_SponsorshipAmounts_Amount", "\"Amount\" > 0");
+            t.HasCheckConstraint("CK_SponsorshipAmounts_Month", "EXTRACT(DAY FROM \"FromMonth\") = 1");
+        });
+        builder.HasKey(a => a.Id);
+        builder.Property(a => a.Amount).HasPrecision(18, 2);
+        builder.HasOne<Sponsorship>().WithMany().HasForeignKey(a => a.SponsorshipId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(a => new { a.SponsorshipId, a.FromMonth });
+    }
+}
+
+/// <summary>SPM (plan §5): the sponsor-month credits. SupplierId is a bare Guid into sup (no cross-schema FK).
+/// Insert-only except the cancel flag (the migration's trigger).</summary>
+internal sealed class SponsorMonthCreditConfiguration : IEntityTypeConfiguration<SponsorMonthCredit>
+{
+    public void Configure(EntityTypeBuilder<SponsorMonthCredit> builder)
+    {
+        builder.ToTable("SponsorMonthCredits", t =>
+        {
+            t.HasCheckConstraint("CK_SponsorMonthCredits_Amount", "\"Amount\" > 0");
+            t.HasCheckConstraint("CK_SponsorMonthCredits_Month", "EXTRACT(DAY FROM \"Month\") = 1");
+            t.HasCheckConstraint("CK_SponsorMonthCredits_Source",
+                "\"Source\" IN (1, 2, 3) AND (\"Source\" <> 1 OR \"TransactionId\" IS NOT NULL)");
+        });
+        builder.HasKey(c => c.Id);
+        builder.Property(c => c.Amount).HasPrecision(18, 2);
+        builder.Property(c => c.Source).HasConversion<byte>();
+        builder.HasOne<FinancialTransaction>().WithMany().HasForeignKey(c => c.TransactionId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<Fund>().WithMany().HasForeignKey(c => c.FundId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(c => new { c.SupplierId, c.Month });
+        builder.HasIndex(c => c.TransactionId);
     }
 }
 

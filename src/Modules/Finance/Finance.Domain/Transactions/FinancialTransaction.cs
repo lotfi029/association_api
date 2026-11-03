@@ -67,6 +67,10 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     public Guid? SeasonId { get; private set; }
     public Guid? SponsorshipId { get; private set; }
 
+    /// <summary>SPM (D-2): a sponsor payment of the monthly model - an Income from the sponsor (SourceSupplierId) with no
+    /// SponsorshipId; its money goes to the sponsor's months and balance (fin.SponsorMonthCredits).</summary>
+    public bool IsSponsorPayment { get; private set; }
+
     /// <summary>Rev. 2: a loan payout (Expense) or collection (Income), and the reversal of one.</summary>
     public Guid? LoanId { get; private set; }
 
@@ -470,6 +474,18 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         SubmittedBy = employeeId;
         SubmittedAtUtc = nowUtc;
 
+        return Result.Success();
+    }
+
+    /// <summary>SPM (D-2): marks a new Income as a sponsor payment (its source must be the sponsor).</summary>
+    public Result MarkSponsorPayment()
+    {
+        if (Type != TransactionType.Income || SourceSupplierId is null || SponsorshipId is not null)
+        {
+            return DomainErrors.ValueInvalid;
+        }
+
+        IsSponsorPayment = true;
         return Result.Success();
     }
 

@@ -30,12 +30,15 @@ internal sealed class BeneficiariesModule : IModule
         // Scoped, matching BeneficiariesDbContext's own lifetime - both are AsNoTracking
         // read-only views for another module's own write-time checks (plan §2).
         services.AddScoped<IFamilyDirectory, FamilyDirectory>();
+        services.AddScoped<ISponsorshipNeedDirectory, SponsorshipNeedDirectory>(); // SPM
         services.AddScoped<Attachments.AttachmentUploadState>(); // BS-A8 (L-A)
         services.AddScoped<IGlobalSearchSource, Discovery.FamilySearchSource>(); // DA-2 (association_web design v2)
 
         services.AddModuleCqrs<BeneficiariesDbContext>(Assembly.Load("Beneficiaries.Application"));
 
         services.AddModuleIntegrationEvents<BeneficiariesDbContext>(typeof(BeneficiariesModule).Assembly);
+        // SPM (D-25): the SponsorshipNeedSponsored handler needs the need-write helpers, which live in Application.
+        services.AddModuleIntegrationEvents<BeneficiariesDbContext>(Assembly.Load("Beneficiaries.Application"));
 
         return services;
     }

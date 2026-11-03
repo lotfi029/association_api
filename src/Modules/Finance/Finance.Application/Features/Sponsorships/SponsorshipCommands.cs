@@ -3,6 +3,7 @@ using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Persistence;
 using Finance.Application.Features.Lookups;
+using Finance.Application.Features.SponsorMonth;
 using Finance.Contracts;
 using Finance.Contracts.Sponsorships;
 using Finance.Domain.Categories;
@@ -237,6 +238,11 @@ internal sealed class UpdateSponsorshipHandler(
             return Result.Failure(SponsorshipErrors.InvalidTransition);
         }
 
+        if (s.IsMonthly)
+        {
+            return Result.Failure(SponsorshipErrors.ModelMonthly);
+        }
+
         Result parties = await SponsorshipChecks.PartiesAsync(db, suppliers, beneficiaries, command.SponsorSupplierId, command.FamilyId, command.BeneficiaryId, ct);
         if (parties.IsFailure)
         {
@@ -287,6 +293,19 @@ internal sealed class ActivateSponsorshipHandler(
         if (s.Status != SponsorshipStatus.Draft)
         {
             return Result.Failure(SponsorshipErrors.InvalidTransition);
+        }
+
+        if (s.IsMonthly)
+        {
+            // SPM (M4): a converted Monthly draft is activated with no schedule.
+            Result activated = s.Activate(Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime);
+            if (activated.IsFailure)
+            {
+                return activated;
+            }
+
+            await db.SaveChangesAsync(ct);
+            return Result.Success();
         }
 
         Result parties = await SponsorshipChecks.PartiesAsync(db, suppliers, beneficiaries, s.SponsorSupplierId, s.FamilyId, s.BeneficiaryId, ct);
@@ -360,7 +379,7 @@ internal sealed class AmendSponsorshipValidator : AbstractValidator<AmendSponsor
 /// schedule is extended in the same transaction (R2), so the new amount reaches the rows it generates. Locks: the
 /// sponsorship row, then its installments (S2).
 /// </summary>
-internal sealed class AmendSponsorshipHandler(FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider) : ICommandHandler<AmendSponsorshipCommand>
+internal sealed class AmendSponsorshipHandler(FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ICurrentUser currentUser) : ICommandHandler<AmendSponsorshipCommand>
 {
     public async Task<Result> HandleAsync(AmendSponsorshipCommand command, CancellationToken ct = default)
     {
@@ -368,6 +387,12 @@ internal sealed class AmendSponsorshipHandler(FinanceDbContext db, IFundContext 
         if (state is null)
         {
             return Result.Failure(SponsorshipErrors.NotFound);
+        }
+
+        if (state.Sponsorship.IsMonthly)
+        {
+            // SPM (M4): a Monthly sponsorship never runs the installment logic.
+            return await MonthlyLifecycle.AmendAsync(db, state.Sponsorship, command.Amount, command.EffectiveDate, MonthlyUser.Id(currentUser), timeProvider, ct);
         }
 
         Sponsorship s = state.Sponsorship;
@@ -433,7 +458,7 @@ internal sealed class AmendSponsorshipHandler(FinanceDbContext db, IFundContext 
 /// <summary>Finance.Sponsorships.Manage. Active → Suspended from a date: every open installment due on or after it that is
 /// not fully paid - partly paid included (FIN-FIX-1 C1) - is Suspended, keeping what it received (not expected, not
 /// overdue - O6). The rule is <see cref="SponsorshipLedger.ParkUnpaid"/>.</summary>
-internal sealed class SuspendSponsorshipHandler(FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider) : ICommandHandler<SuspendSponsorshipCommand>
+internal sealed class SuspendSponsorshipHandler(FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ICurrentUser currentUser) : ICommandHandler<SuspendSponsorshipCommand>
 {
     public async Task<Result> HandleAsync(SuspendSponsorshipCommand command, CancellationToken ct = default)
     {
@@ -441,6 +466,12 @@ internal sealed class SuspendSponsorshipHandler(FinanceDbContext db, IFundContex
         if (state is null)
         {
             return Result.Failure(SponsorshipErrors.NotFound);
+        }
+
+        if (state.Sponsorship.IsMonthly)
+        {
+            // SPM (M4): a Monthly sponsorship never runs the installment logic.
+            return await MonthlyLifecycle.PauseAsync(db, state.Sponsorship, command.FromDate, MonthlyUser.Id(currentUser), timeProvider, ct);
         }
 
         if (state.Sponsorship.Status != SponsorshipStatus.Active)
@@ -471,6 +502,12 @@ internal sealed class ResumeSponsorshipHandler(FinanceDbContext db, IFundContext
         if (state is null)
         {
             return Result.Failure(SponsorshipErrors.NotFound);
+        }
+
+        if (state.Sponsorship.IsMonthly)
+        {
+            // SPM (M4): a Monthly sponsorship never runs the installment logic.
+            return await MonthlyLifecycle.ResumeAsync(db, state.Sponsorship, command.Month ?? MonthlyLifecycle.Today(timeProvider), ct);
         }
 
         if (state.Sponsorship.Status != SponsorshipStatus.Suspended)
@@ -515,6 +552,12 @@ internal sealed class CancelSponsorshipHandler(FinanceDbContext db, IFundContext
             return Result.Failure(SponsorshipErrors.NotFound);
         }
 
+        if (state.Sponsorship.IsMonthly)
+        {
+            // SPM (M4): a Monthly sponsorship never runs the installment logic.
+            return await MonthlyLifecycle.CancelAsync(db, state.Sponsorship, command.Reason, command.LastMonth ?? MonthlyLifecycle.Today(timeProvider), timeProvider, ct);
+        }
+
         if (state.Sponsorship.Status is SponsorshipStatus.Completed or SponsorshipStatus.Cancelled)
         {
             return Result.Failure(SponsorshipErrors.InvalidTransition);
@@ -556,6 +599,12 @@ internal sealed class CompleteSponsorshipHandler(FinanceDbContext db, IFundConte
             return Result.Failure(SponsorshipErrors.NotFound);
         }
 
+        if (state.Sponsorship.IsMonthly)
+        {
+            // SPM (M4): a Monthly sponsorship never runs the installment logic.
+            return await MonthlyLifecycle.EndAsync(db, state.Sponsorship, command.Reason, command.LastMonth ?? MonthlyLifecycle.Today(timeProvider), timeProvider, ct);
+        }
+
         if (state.Sponsorship.Status is not (SponsorshipStatus.Active or SponsorshipStatus.Suspended))
         {
             return Result.Failure(SponsorshipErrors.InvalidTransition);
@@ -586,4 +635,10 @@ internal sealed class CompleteSponsorshipHandler(FinanceDbContext db, IFundConte
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
+}
+
+/// <summary>SPM: the acting employee's id for a month-based write.</summary>
+internal static class MonthlyUser
+{
+    public static Guid Id(ICurrentUser currentUser) => Guid.Parse(currentUser.UserId!);
 }

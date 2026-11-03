@@ -31,6 +31,21 @@ internal sealed class NeedCategory : Entity, IAuditable
     public decimal? DefaultUnitCost { get; private set; }
     public int SortOrder { get; private set; }
 
+    /// <summary>SPM (plan §5, D-8): a root whose lines are «بنود كفالة» (a monthly amount a sponsor can take). Root only
+    /// (<c>CK_NeedCategories_Sponsorable</c>); the children inherit it. Not a locked rule - it can be turned on or off.</summary>
+    public bool IsSponsorable { get; private set; }
+
+    public Result SetSponsorable(bool value)
+    {
+        if (value && Level != 1)
+        {
+            return CaseDataErrors.CategoryRootRulesOnly;
+        }
+
+        IsSponsorable = value;
+        return Result.Success();
+    }
+
     public static Result<NeedCategory> CreateRoot(
         string nameAr, NeedTarget target, bool isSensitive, short? minAge, string? socialStatusFilter, bool isSelectable,
         string? defaultUnit, decimal? defaultUnitCost, int sortOrder)
