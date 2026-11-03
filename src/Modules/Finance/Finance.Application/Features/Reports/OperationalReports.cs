@@ -159,7 +159,11 @@ internal sealed class GetSponsorshipReportHandler(
         return new SponsorshipReportRow(
             id, name, members.Count, members.Sum(m => m.Totals.Expected), due, received, members.Sum(m => m.Totals.Remaining),
             members.Sum(m => m.Totals.Overdue), members.Sum(m => m.Totals.OverdueCount), members.Sum(m => m.Totals.Credit),
-            SponsorshipTotalsCalculator.Rate(members.Sum(m => m.Totals.PaidToDate), due));
+            SponsorshipTotalsCalculator.Rate(members.Sum(m => m.Totals.PaidToDate), due))
+        {
+            MonthlyAmount = members.Where(m => m.Model == 2).Sum(m => m.MonthlyAmount ?? 0m),
+            MonthlySponsorships = members.Count(m => m.Model == 2),
+        };
     }
 }
 

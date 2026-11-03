@@ -300,11 +300,12 @@ internal static class FinanceReportCsv
         // BS-A8 (review L6): grouped by sponsorship, each row also carries its start and end dates and whether it is open-ended.
         bool dated = r.GroupBy == "sponsorship";
         object?[] header = ["الاسم", "عدد الكفالات", "المتوقع", "المستحق حتى اليوم", "المحصّل", "المتبقي", "المتأخر", "أقساط متأخرة", "رصيد دائن", "نسبة التحصيل %"];
-        Row(dated ? [.. header, "تاريخ البدء", "تاريخ الانتهاء", "مفتوحة"] : header);
+        // SPM (S5): the monthly model's two columns are APPENDED - the existing column order is unchanged.
+        Row([.. dated ? [.. header, "تاريخ البدء", "تاريخ الانتهاء", "مفتوحة"] : header, "المبلغ الشهري (نظام الشهر)", "كفالات نظام الشهر"]);
         foreach (SponsorshipReportRow x in r.Rows.Append(r.Total))
         {
             object?[] cells = [x.NameAr, x.Sponsorships, x.Expected, x.DueToDate, x.Received, x.Remaining, x.Overdue, x.OverdueCount, x.Credit, x.CollectionRate];
-            Row(dated ? [.. cells, x.StartDate, x.EndDate, x.IsOpenEnded] : cells);
+            Row([.. dated ? [.. cells, x.StartDate, x.EndDate, x.IsOpenEnded] : cells, x.MonthlyAmount, x.MonthlySponsorships]);
         }
 
         return sb.ToString();
