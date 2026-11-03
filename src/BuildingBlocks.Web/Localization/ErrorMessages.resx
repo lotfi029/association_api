@@ -1622,13 +1622,13 @@
     <value>الشهر خارج شهور الكفالات (من بداية أقدم كفالة حتى 12 شهرًا بعد الشهر الحالي).</value>
   </data>
   <data name="FamilyMember.NotFound" xml:space="preserve">
-    <value>فرد الأسرة غير موجود.</value>
+    <value>الفرد غير موجود.</value>
   </data>
   <data name="FamilyMember.NationalIdTaken" xml:space="preserve">
-    <value>هذا الرقم القومي مسجَّل بالفعل لـ «{1}» ({2}) في أسرة {3} — رب الأسرة: {5}. لنقله إلى هذه الأسرة استخدم «نقل أفراد».</value>
+    <value>هذا الرقم القومي مسجَّل بالفعل لـ «{1}» ({2}) لدى المستفيد {3} — العائل: {5}. لنقله إلى هذا المستفيد استخدم «نقل أفراد».</value>
   </data>
   <data name="FamilyMember.HeadMustBeReplaced" xml:space="preserve">
-    <value>لا يمكن تسجيل وفاة رب الأسرة أو تركه لها قبل تعيين رب أسرة آخر.</value>
+    <value>لا يمكن تسجيل وفاة العائل أو تركه الأسرة قبل تعيين عائل آخر.</value>
   </data>
   <data name="FamilyMember.EducationStatusNotFound" xml:space="preserve">
     <value>الحالة التعليمية غير موجودة.</value>
@@ -1643,13 +1643,13 @@
     <value>الحالة التعليمية أو العملية أو الصحية المختارة غير نشطة.</value>
   </data>
   <data name="FamilyMember.RelationHeadNotAllowed" xml:space="preserve">
-    <value>لا يمكن جعل الفرد رب الأسرة من هنا؛ استخدم «تغيير رب الأسرة».</value>
+    <value>لا يمكن جعل الفرد العائل من هنا؛ استخدم «تغيير العائل».</value>
   </data>
   <data name="FamilyMember.NationalIdRepeated" xml:space="preserve">
     <value>الرقم القومي نفسه مكرر لأكثر من فرد في هذا الطلب.</value>
   </data>
   <data name="Family.NoActiveHead" xml:space="preserve">
-    <value>لا يوجد رب أسرة نشط؛ لا يمكن تفعيل الأسرة.</value>
+    <value>لا يوجد عائل نشط؛ لا يمكن تفعيل المستفيد.</value>
   </data>
   <data name="Family.HealthFilterForbidden" xml:space="preserve">
     <value>التصفية حسب الإعاقة تتطلب صلاحية البيانات الصحية لأفراد الأسرة.</value>
@@ -1673,49 +1673,49 @@
     <value>حالة الدخل غير موجودة.</value>
   </data>
   <data name="Sponsorship.MemberNotInFamily" xml:space="preserve">
-    <value>الفرد المختار ليس من أفراد الأسرة المكفولة.</value>
+    <value>الفرد المختار ليس من أفراد أسرة المستفيد المكفول.</value>
   </data>
   <data name="Sponsorship.MemberInactive" xml:space="preserve">
     <value>الفرد المختار غير نشط في الأسرة (متوفى أو ترك الأسرة).</value>
   </data>
   <data name="FamilyMember.HeadCannotBeDeleted" xml:space="preserve">
-    <value>لا يمكن حذف رب الأسرة؛ غيّر رب الأسرة أولًا أو سجّل حالة له.</value>
+    <value>لا يمكن حذف العائل؛ غيّر العائل أولًا أو سجّل حالة له.</value>
   </data>
   <data name="FamilyMember.InUse" xml:space="preserve">
     <value>الفرد مرتبط بسجلات أخرى ({0})؛ سجّل حالة له بدل الحذف.</value>
   </data>
   <data name="Family.SameFamily" xml:space="preserve">
-    <value>الأسرة الهدف هي نفس الأسرة.</value>
+    <value>المستفيد الهدف هو نفس المستفيد.</value>
   </data>
   <data name="Family.TargetInactive" xml:space="preserve">
-    <value>الأسرة الهدف غير نشطة.</value>
+    <value>المستفيد الهدف غير نشط.</value>
   </data>
   <data name="Family.AlreadyMerged" xml:space="preserve">
-    <value>هذه الأسرة دُمجت في أسرة أخرى.</value>
+    <value>هذا المستفيد دُمج في مستفيد آخر.</value>
   </data>
   <data name="Family.MergedCannotActivate" xml:space="preserve">
-    <value>لا يمكن تنشيط أسرة دُمجت في أسرة أخرى.</value>
+    <value>لا يمكن تنشيط مستفيد دُمج في مستفيد آخر.</value>
   </data>
   <data name="Family.MembersInvalid" xml:space="preserve">
-    <value>يجب أن يكون كل فرد فردًا نشطًا في هذه الأسرة، ومذكورًا مرة واحدة.</value>
+    <value>يجب أن يكون كل فرد فردًا نشطًا لدى هذا المستفيد، ومذكورًا مرة واحدة.</value>
   </data>
   <data name="Family.NewHeadInvalid" xml:space="preserve">
-    <value>رب الأسرة الجديد يجب أن يكون فردًا نشطًا في الأسرة وليس رب الأسرة الحالي.</value>
+    <value>العائل الجديد يجب أن يكون فردًا نشطًا في الأسرة وليس العائل الحالي.</value>
   </data>
   <data name="Family.RelationsIncomplete" xml:space="preserve">
-    <value>حدّد صلة قرابة واحدة لكل فرد متأثر، بالنسبة إلى رب الأسرة الجديد.</value>
+    <value>حدّد صلة قرابة واحدة لكل فرد متأثر، بالنسبة إلى العائل الجديد.</value>
   </data>
   <data name="Family.HeadMoveNeedsReplacement" xml:space="preserve">
-    <value>رب الأسرة ضمن الأفراد المنقولين؛ اختر رب أسرة جديدًا للأسرة الأصلية من الأفراد الباقين.</value>
+    <value>العائل ضمن الأفراد المنقولين؛ اختر عائلًا جديدًا للمستفيد الأصلي من الأفراد الباقين.</value>
   </data>
   <data name="Family.MemberHasOpenLoan" xml:space="preserve">
-    <value>لا يمكن نقل رب الأسرة: على الأسرة قرض مفتوح، والمقترض هو الأسرة.</value>
+    <value>لا يمكن نقل العائل: على المستفيد قرض مفتوح، والمقترض هو المستفيد.</value>
   </data>
   <data name="Family.MergeOpenLoan" xml:space="preserve">
-    <value>على الأسرة قرض مفتوح؛ لا يمكن دمجها.</value>
+    <value>على المستفيد قرض مفتوح؛ لا يمكن دمجه.</value>
   </data>
   <data name="Family.MergePendingDocuments" xml:space="preserve">
-    <value>على الأسرة مستندات لم تكتمل ({0})؛ أكملها أو ألغها أولًا.</value>
+    <value>على المستفيد مستندات لم تكتمل ({0})؛ أكملها أو ألغها أولًا.</value>
   </data>
   <data name="FamilyMember.HasLiveSponsorship" xml:space="preserve">
     <value>هذا الفرد مذكور في كفالات قائمة ({0})؛ علّق أو أنهِ أو ألغِ الكفالة، أو احذف الفرد منها إن كانت مسودة.</value>
@@ -1733,16 +1733,16 @@
     <value>أكمل بيانات الهوية (نوع الهوية ورقم صحيح وتاريخ الميلاد والنوع) لحفظ التعديل.</value>
   </data>
   <data name="Beneficiary.NotActiveForWaiting" xml:space="preserve">
-    <value>لا يُضاف إلى قائمة الانتظار إلا مستفيد نشط.</value>
+    <value>لا يُضاف إلى قائمة الانتظار إلا مستفيد أو فرد نشط.</value>
   </data>
   <data name="Beneficiary.WaitingReasonRequired" xml:space="preserve">
     <value>اكتب سبب الإضافة إلى قائمة الانتظار.</value>
   </data>
   <data name="Family.StatusReasonRequired" xml:space="preserve">
-    <value>اكتب سبب تغيير حالة الأسرة.</value>
+    <value>اكتب سبب تغيير حالة المستفيد.</value>
   </data>
   <data name="Family.StatusInvalid" xml:space="preserve">
-    <value>حالة الأسرة غير معروفة (نشطة، قائمة انتظار، موقوفة، غير نشطة).</value>
+    <value>حالة المستفيد غير معروفة (نشط، قائمة انتظار، موقوف، غير نشط).</value>
   </data>
   <data name="CaseLookup.KindUnknown" xml:space="preserve">
     <value>قائمة غير معروفة.</value>
@@ -1781,10 +1781,10 @@
     <value>نوع الدخل أو المصروف غير مفعّل.</value>
   </data>
   <data name="FamilyMoney.BeneficiaryNotInFamily" xml:space="preserve">
-    <value>هذا الشخص ليس من أفراد الأسرة.</value>
+    <value>هذا الفرد ليس من أفراد الأسرة.</value>
   </data>
   <data name="FamilyMoney.NeedLineNotInFamily" xml:space="preserve">
-    <value>بند الاحتياج ليس من احتياجات هذه الأسرة.</value>
+    <value>بند الاحتياج ليس من احتياجات هذا المستفيد.</value>
   </data>
   <data name="FamilyMoney.LineDuplicate" xml:space="preserve">
     <value>النوع نفسه مُدخل مرتين لنفس الشخص ونفس بند الاحتياج.</value>
@@ -1823,13 +1823,13 @@
     <value>تصنيف الاحتياج هذا غير مفعّل.</value>
   </data>
   <data name="Need.TargetFamilyOnly" xml:space="preserve">
-    <value>هذا الاحتياج للأسرة كلها — لا تختر شخصًا.</value>
+    <value>هذا الاحتياج للمستفيد كله — لا تختر فردًا.</value>
   </data>
   <data name="Need.TargetBeneficiaryOnly" xml:space="preserve">
     <value>هذا الاحتياج لشخص واحد — اختر الشخص.</value>
   </data>
   <data name="Need.BeneficiaryNotInFamily" xml:space="preserve">
-    <value>هذا الشخص ليس من أفراد الأسرة النشطين.</value>
+    <value>هذا الفرد ليس من أفراد الأسرة النشطين.</value>
   </data>
   <data name="Need.MinAge" xml:space="preserve">
     <value>سن الشخص أقل من الحد الأدنى لهذا الاحتياج.</value>
@@ -1853,16 +1853,16 @@
     <value>المستند غير موجود.</value>
   </data>
   <data name="Need.HealthRequired" xml:space="preserve">
-    <value>الاحتياجات الطبية (الحساسة) تحتاج صلاحية البيانات الصحية للمستفيدين.</value>
+    <value>الاحتياجات الطبية (الحساسة) تحتاج صلاحية البيانات الصحية للأفراد.</value>
   </data>
   <data name="NeedLine.NoteRequired" xml:space="preserve">
     <value>اكتب السبب (3 أحرف على الأقل) لبند في الانتظار أو ملغى.</value>
   </data>
   <data name="NeedLine.BeneficiaryNotWaitable" xml:space="preserve">
-    <value>لا يوجد مستفيد نشط في هذا الاحتياج لنقله إلى قائمة الانتظار.</value>
+    <value>لا يوجد فرد نشط في هذا الاحتياج لنقله إلى قائمة الانتظار.</value>
   </data>
   <data name="Export.InvalidFormat" xml:space="preserve">
-    <value>اختر صيغة pdf أو docx، وقالب ملف الأسرة أو الاستمارة.</value>
+    <value>اختر صيغة pdf أو docx، وقالب ملف المستفيد أو الاستمارة.</value>
   </data>
   <data name="Export.InvalidSections" xml:space="preserve">
     <value>الأقسام أرقام من 1 إلى 10 مفصولة بفواصل.</value>
@@ -1926,5 +1926,11 @@
   </data>
   <data name="Domain.ValueInvalid" xml:space="preserve">
     <value>قيمة غير صالحة هنا.</value>
+  </data>
+  <data name="Families.FilterInvalid" xml:space="preserve">
+    <value>قيمة أحد مرشّحات قائمة المستفيدين غير صالحة.</value>
+  </data>
+  <data name="Sponsors.FilterInvalid" xml:space="preserve">
+    <value>قيمة أحد مرشّحات قائمة الكفلاء غير صالحة.</value>
   </data>
 </root>

@@ -29,7 +29,7 @@ internal sealed class ReportEndpoints : IEndpoint
 
         reports.MapGet("/current-stock", async (
             IQueryHandler<GetCurrentStockReportQuery, CurrentStockListPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            Guid? warehouseId = null, Guid? supplierId = null, Guid? categoryId = null, Guid? productId = null, bool includeZero = false, int page = 0, int pageSize = 50, bool export = false, string? kind = null) =>
+            Guid? warehouseId = null, Guid? supplierId = null, Guid? categoryId = null, Guid? productId = null, bool includeZero = false, int page = 0, int pageSize = 20, bool export = false, string? kind = null) =>
         {
             if (export && !currentUser.HasPermission(InventoryPermissions.Reports.Export))
             {
@@ -42,7 +42,7 @@ internal sealed class ReportEndpoints : IEndpoint
 
         reports.MapGet("/stock-movement", async (
             IQueryHandler<GetStockMovementReportQuery, StockMovementListPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            DateOnly? fromDate = null, DateOnly? toDate = null, Guid? warehouseId = null, Guid? supplierId = null, Guid? productId = null, string? transactionType = null, int page = 0, int pageSize = 50, bool export = false, string? kind = null) =>
+            DateOnly? fromDate = null, DateOnly? toDate = null, Guid? warehouseId = null, Guid? supplierId = null, Guid? productId = null, string? transactionType = null, int page = 0, int pageSize = 20, bool export = false, string? kind = null) =>
         {
             if (export && !currentUser.HasPermission(InventoryPermissions.Reports.Export))
             {
@@ -55,7 +55,7 @@ internal sealed class ReportEndpoints : IEndpoint
 
         reports.MapGet("/low-stock", async (
             IQueryHandler<GetLowStockReportQuery, LowStockListPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            Guid? warehouseId = null, Guid? categoryId = null, int page = 0, int pageSize = 50, bool export = false, string? kind = null) =>
+            Guid? warehouseId = null, Guid? categoryId = null, int page = 0, int pageSize = 20, bool export = false, string? kind = null) =>
         {
             if (export && !currentUser.HasPermission(InventoryPermissions.Reports.Export))
             {
@@ -68,7 +68,7 @@ internal sealed class ReportEndpoints : IEndpoint
 
         reports.MapGet("/expiring-stock", async (
             IQueryHandler<GetExpiringStockReportQuery, ExpiringStockListPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            Guid? warehouseId = null, Guid? supplierId = null, int? daysAhead = null, int page = 0, int pageSize = 50, bool export = false, string? kind = null) =>
+            Guid? warehouseId = null, Guid? supplierId = null, int? daysAhead = null, int page = 0, int pageSize = 20, bool export = false, string? kind = null) =>
         {
             if (export && !currentUser.HasPermission(InventoryPermissions.Reports.Export))
             {
@@ -81,7 +81,7 @@ internal sealed class ReportEndpoints : IEndpoint
 
         reports.MapGet("/supplier-history", async (
             IQueryHandler<GetSupplierHistoryReportQuery, SupplierHistoryListPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            Guid? warehouseId = null, Guid? supplierId = null, string? supplierType = null, DateOnly? fromDate = null, DateOnly? toDate = null, int page = 0, int pageSize = 50, bool export = false, string? kind = null) =>
+            Guid? warehouseId = null, Guid? supplierId = null, string? supplierType = null, DateOnly? fromDate = null, DateOnly? toDate = null, int page = 0, int pageSize = 20, bool export = false, string? kind = null) =>
         {
             if (export && !currentUser.HasPermission(InventoryPermissions.Reports.Export))
             {
@@ -94,7 +94,7 @@ internal sealed class ReportEndpoints : IEndpoint
 
         reports.MapGet("/distributions", async (
             IQueryHandler<GetDistributionReportQuery, DistributionReportListPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            DateOnly? fromDate = null, DateOnly? toDate = null, Guid? warehouseId = null, Guid? supplierId = null, Guid? productId = null, Guid? beneficiaryId = null, int page = 0, int pageSize = 50, bool export = false) =>
+            DateOnly? fromDate = null, DateOnly? toDate = null, Guid? warehouseId = null, Guid? supplierId = null, Guid? productId = null, Guid? beneficiaryId = null, int page = 0, int pageSize = 20, bool export = false) =>
         {
             if (export && !currentUser.HasPermission(InventoryPermissions.Reports.Export))
             {
@@ -107,7 +107,7 @@ internal sealed class ReportEndpoints : IEndpoint
 
         reports.MapGet("/beneficiary-assistance", async (
             IQueryHandler<GetBeneficiaryAssistanceReportQuery, BeneficiaryAssistanceListPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            Guid familyId, Guid? warehouseId = null, Guid? supplierId = null, DateOnly? fromDate = null, DateOnly? toDate = null, int page = 0, int pageSize = 50, bool export = false) =>
+            Guid familyId, Guid? warehouseId = null, Guid? supplierId = null, DateOnly? fromDate = null, DateOnly? toDate = null, int page = 0, int pageSize = 20, bool export = false) =>
         {
             if (export && !currentUser.HasPermission(InventoryPermissions.Reports.Export))
             {
@@ -120,7 +120,7 @@ internal sealed class ReportEndpoints : IEndpoint
 
         reports.MapGet("/aid-value", async (
             IQueryHandler<GetAidValueReportQuery, AidValueListPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            DateOnly? fromDate = null, DateOnly? toDate = null, Guid? categoryId = null, Guid? warehouseId = null, Guid? supplierId = null, int page = 0, int pageSize = 50, bool export = false) =>
+            DateOnly? fromDate = null, DateOnly? toDate = null, Guid? categoryId = null, Guid? warehouseId = null, Guid? supplierId = null, int page = 0, int pageSize = 20, bool export = false) =>
         {
             if (export && !currentUser.HasPermission(InventoryPermissions.Reports.Export))
             {
@@ -133,7 +133,7 @@ internal sealed class ReportEndpoints : IEndpoint
 
         reports.MapGet("/adjustments", async (
             IQueryHandler<GetAdjustmentReportQuery, AdjustmentReportListPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            DateOnly? fromDate = null, DateOnly? toDate = null, Guid? warehouseId = null, Guid? supplierId = null, string? reason = null, int page = 0, int pageSize = 50, bool export = false, string? kind = null) =>
+            DateOnly? fromDate = null, DateOnly? toDate = null, Guid? warehouseId = null, Guid? supplierId = null, string? reason = null, int page = 0, int pageSize = 20, bool export = false, string? kind = null) =>
         {
             if (export && !currentUser.HasPermission(InventoryPermissions.Reports.Export))
             {
@@ -147,7 +147,7 @@ internal sealed class ReportEndpoints : IEndpoint
         reports.MapGet("/transfers", async (
             IQueryHandler<GetTransferReportQuery, TransferReportListPage> handler, ICurrentUser currentUser, CancellationToken ct,
             DateOnly? fromDate = null, DateOnly? toDate = null, Guid? warehouseId = null, Guid? supplierId = null,
-            Guid? sourceWarehouseId = null, Guid? destinationWarehouseId = null, string? status = null, int page = 0, int pageSize = 50, bool export = false, string? kind = null) =>
+            Guid? sourceWarehouseId = null, Guid? destinationWarehouseId = null, string? status = null, int page = 0, int pageSize = 20, bool export = false, string? kind = null) =>
         {
             if (export && !currentUser.HasPermission(InventoryPermissions.Reports.Export))
             {
@@ -173,7 +173,7 @@ internal sealed class ReportEndpoints : IEndpoint
 
         reports.MapGet("/supplier-catalogue", async (
             IQueryHandler<GetSupplierCatalogueReportQuery, SupplierCatalogueListPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            Guid? supplierId = null, string? supplierType = null, Guid? categoryId = null, Guid? productId = null, int page = 0, int pageSize = 50, bool export = false) =>
+            Guid? supplierId = null, string? supplierType = null, Guid? categoryId = null, Guid? productId = null, int page = 0, int pageSize = 20, bool export = false) =>
         {
             if (export && !currentUser.HasPermission(InventoryPermissions.Reports.Export))
             {

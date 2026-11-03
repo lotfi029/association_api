@@ -22,7 +22,7 @@ internal sealed class RelationInputValidator : AbstractValidator<RelationInput>
     {
         RuleFor(x => x.BeneficiaryId).NotEmpty();
         RuleFor(x => x.Relation).Must(s => BeneficiaryInputs.TryRelation(s, out FamilyRelation rel) && rel != FamilyRelation.Head)
-            .WithMessage("صلة القرابة غير صالحة (لا تكون «رب الأسرة» هنا).");
+            .WithMessage("صلة القرابة غير صالحة (لا تكون «العائل» هنا).");
         RuleFor(x => x.RelationOther).NotEmpty().WithMessage("اكتب صلة القرابة عند اختيار «أخرى».")
             .When(x => BeneficiaryInputs.TryRelation(x.Relation, out FamilyRelation rel) && rel == FamilyRelation.Other);
         RuleFor(x => x.RelationOther).MaximumLength(60);
@@ -114,7 +114,7 @@ internal sealed class ChangeFamilyHeadValidator : AbstractValidator<ChangeFamily
         RuleFor(c => c.FamilyId).NotEmpty();
         RuleFor(c => c.NewHeadMemberId).NotEmpty();
         RuleFor(c => c.OldHeadStatus).Must(s => EnumInput.TryParseDefined(s, out OldHeadOutcome _))
-            .WithMessage("مصير رب الأسرة السابق: StaysMember أو Deceased أو Left.");
+            .WithMessage("مصير العائل السابق: StaysMember أو Deceased أو Left.");
         RestructureRules.Reason(this, c => c.ReasonKind, c => c.ReasonText);
         RuleForEach(c => c.Relations).SetValidator(new RelationInputValidator());
     }
@@ -250,7 +250,7 @@ internal sealed class MoveBeneficiariesValidator : AbstractValidator<MoveBenefic
             .Must(ids => ids is null || ids.Distinct().Count() == ids.Count).WithMessage("الأفراد مكررون.");
         RuleFor(c => c.Target).NotNull()
             .Must(t => t is null || ExactlyOneTarget(t))
-            .WithMessage("اختر أسرة قائمة أو أسرة جديدة، لا الاثنين.");
+            .WithMessage("اختر مستفيدًا قائمًا أو مستفيدًا جديدًا، لا الاثنين.");
         When(c => c.Target?.NewFamily is not null, () =>
         {
             RuleFor(c => c.Target.NewFamily!.NameAr).NotEmpty().MaximumLength(150);

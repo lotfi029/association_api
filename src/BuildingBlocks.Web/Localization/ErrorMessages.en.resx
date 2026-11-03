@@ -1915,4 +1915,10 @@
   <data name="Domain.ValueInvalid" xml:space="preserve">
     <value>A value is not valid here.</value>
   </data>
+  <data name="Families.FilterInvalid" xml:space="preserve">
+    <value>A beneficiaries list filter value is not valid.</value>
+  </data>
+  <data name="Sponsors.FilterInvalid" xml:space="preserve">
+    <value>A sponsors list filter value is not valid.</value>
+  </data>
 </root>

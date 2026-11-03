@@ -4670,3 +4670,44 @@ helper), DR-2 Hr, DR-3 Inventory, DR-4 Kitchen, DR-5 Finance. Full proofs in PRO
   (and `=>` bodies of `void` methods) - nothing else will.
 - The answers did not change: families reads (95), error payloads (8) and 29 other module reads were byte-identical against
   the pre-DR build (`e1dba56`); every module's proof runners pass (see PROGRESS).
+
+## RD2 (beneficiaries + sponsors redesign v2 - the API side, RD2-R1)
+
+Run on `claude/ecstatic-darwin-eei3h0` from the web repo's `docs/BEN-SPONSOR-REDESIGN-V2-PLAN.md` (rev. 3) with the owner's
+revisions M1-M8 / S1-S6 (web `docs/REDESIGN-V2-RUN-STATE.md`). Full proofs in PROGRESS `## RD2-R1`; runner `rd2`.
+
+- **Facets are sibling routes, never a list shape change (P2):** `GET /api/families/facets` and
+  `GET /api/finance/sponsors/facets` take EXACTLY their list's query string and answer `{ total, facets: { group: { value:
+  count } } }`. The lists stay a bare JSON array + `X-Total-Count` (RV6).
+- **One binder, one filter (M3):** the families list and its facets read the URL through `FamilyQueryBinder.TryBind` and
+  build their WHERE through `FamilyFilters.Apply` (`except` leaves out one group's own filter); the sponsors list and its
+  facets through `SponsorQuery.TryBind` + `SponsorsList.Matches`. A new families filter goes into BOTH (the binder and
+  `Apply`), never into a handler. Groups are comma lists (`status=Active,Waiting`, `priorityId=a,b`, `sponsored=yes`,
+  `needs=open,waiting`, `income=negativeNet,noIncome`); the old single values still work; a malformed value is 400
+  `Families.FilterInvalid` / `Sponsors.FilterInvalid`.
+- **Health (M4):** without `Members.Health` the needs (`needs`, `hasOpenNeeds`, `hasWaitingLines`) and income
+  (`income`) filters and facets leave out sensitive-root needs and lines and the money lines tied to them - computed
+  from the rows as uncorrelated semi-joins (`FamilyFilters.NeedsPredicate`, `ApplyIncome`); with Health the stored
+  totals answer. Keep them set-based: the S6b budget is p95 ≤ 300 ms with 3 filters over 2,000+ families (measured
+  76 ms without Health, 32 ms with).
+- **`IFamilySponsorshipReader`** (Beneficiaries.Contracts, implemented by Finance): org-wide ACTIVE-sponsorship COUNTS
+  per family only (S2) - the list's `activeSponsorships` and the `sponsored` facet/filter. Never amounts, numbers or funds.
+- **`GET /api/finance/sponsors`** (M2): every non-Vendor supplier through `ISupplierDirectory.ListDonorsAsync`, gated
+  `RequireAnyPermission(Suppliers.View, Finance.Sponsorships.View)`. Money fields are null without
+  `Finance.Sponsorships.View` (decided on the server; the `money` facet group is absent), fund-scoped otherwise, zeros for
+  a sponsor with no in-scope sponsorship. `SponsorDueResult.LateSponsors` is THE late rule's sponsor set.
+- `GET /api/finance/sponsors/{id}/dues` (one sponsor's open installments to the end of next month) and
+  `GET /api/kitchen/sponsors/{id}/summary` (meals / last 20 orders / seasons, each part behind its own Kitchen view,
+  orders and seasons through `ApplyKitchenScope`) are the sponsor profile's reads.
+- **`SponsorshipSummary.ThisMonthStatus`** (None/Due/Partial/Paid/Late): one rule,
+  `SponsorshipTotalsCalculator.ThisMonthStatus`, over the installments the read already loads (no extra query).
+- **Default page size is 20** (`OptionalPaging.DefaultPageSize` and every endpoint default that was 50). No caller sent
+  `page` without a size (M6 inventory, PROGRESS `## RD2-R1`); "no page" still returns the whole list.
+- **Terms (A5):** the API's user-facing text says «المستفيد» (the household), «الفرد» (a person), «العائل» (the head):
+  `ErrorMessages.resx` (ar), the relation and status labels (`FamilyLabels`), the export (`ملف المستفيد`, file
+  `ملف-مستفيد-BEN_…`), the Finance CSV headers, the permission labels. Codes and data are unchanged; `.en.resx` unchanged.
+- **AMS0002 (RD2):** no handler-class pragma. Finance non-handler list + `FinanceFamilySponsorshipReader` (both methods,
+  org-wide counts only); Kitchen non-handler list + `KitchenSponsorReader.SponsoredSupplierIdsAsync` (org-wide supplier
+  ids only).
+- **Known environment gaps on a fresh cloud database (not caused by RD2):** `bs A6.1` needs an existing AwaitingMaterials
+  production order (run `kw` first); `fc1 1.5`/`1.9` need rows created before the FamilyRenameV1 migration.

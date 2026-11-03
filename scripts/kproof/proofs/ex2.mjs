@@ -68,17 +68,17 @@ export default async function ex2(f) {
     const r = await get(admin, `/api/families/${sample}/export?format=docx`, 'dossier.docx');
     eq(r.status, 200, 'status');
     eq(r.headers.get('content-type'), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'content type');
-    ok(decodeURIComponent((r.headers.get('content-disposition') ?? '').split(`filename*=UTF-8''`)[1] ?? '') === `ملف-أسرة-${fam.familyNumber}.docx`, 'file name');
+    ok(decodeURIComponent((r.headers.get('content-disposition') ?? '').split(`filename*=UTF-8''`)[1] ?? '') === `ملف-مستفيد-${fam.familyNumber}.docx`, 'file name');
     const v = validate([`${OUT}/dossier.docx`]);
     ok(v.includes('dossier.docx: 0 error(s)'), `validator: ${v.slice(0, 400)}`);
     await get(admin, `/api/families/${sample}/export?format=pdf`, 'dossier-for-docx.pdf');
     const pdf = compact(pdfText(`${OUT}/dossier-for-docx.pdf`));
     const { xml, text } = docxText(`${OUT}/dossier.docx`);
     const header = docxText(`${OUT}/dossier.docx`, zipNames(`${OUT}/dossier.docx`).find((n) => /word\/header\d*\.xml/.test(n))).text;
-    const want = [fam.nameAr, ...people.map((p) => p.fullNameAr), ...needs.map((n) => n.needNumber), '3,000 ج.م', '-500 ج.م', 'الاحتياجات الطبية', 'سجل الأسرة'];
+    const want = [fam.nameAr, ...people.map((p) => p.fullNameAr), ...needs.map((n) => n.needNumber), '3,000 ج.م', '-500 ج.م', 'الاحتياجات الطبية', 'سجل المستفيد'];
     eq(want.filter((w) => !text.includes(w)).join(' | '), '', 'the DOCX holds the strings');
     eq(want.filter((w) => !pdf.includes(compact(pdfForm(w)))).join(' | '), '', '… and so does the PDF (one model)');
-    ok(header.includes('رواد للأعمال الخيرية') && header.includes('ملف الأسرة') && header.includes(fam.familyNumber), 'header text');
+    ok(header.includes('رواد للأعمال الخيرية') && header.includes('ملف المستفيد') && header.includes(fam.familyNumber), 'header text');
     const rels = docxText(`${OUT}/dossier.docx`, 'word/_rels/header1.xml.rels').xml;
     ok(/Type="[^"]*\/image"/.test(rels) && zipNames(`${OUT}/dossier.docx`).some((n) => n.endsWith('.png')), 'the header references the mark image (a PNG part)');
     ok(/<w:sectPr>[\s\S]*<w:bidi\s*\/>[\s\S]*<\/w:sectPr>/.test(xml), 'w:bidi on the section');
@@ -98,7 +98,7 @@ export default async function ex2(f) {
     eq((await get(admin, `/api/families/${sample}/export?template=form&format=docx`, 'form.docx')).status, 200, 'docx');
     const pdf = compact(pdfText(`${OUT}/form.pdf`));
     const { text } = docxText(`${OUT}/form.docx`);
-    const sections = ['البيانات الأولية للحالة والأسرة', 'بيانات أفراد الأسرة', 'بيانات الدخل والمصروفات الشهرية', 'الاحتياج الطبي وحالات الزواج بالأسرة', 'وصف السكن والبيئة المحيطة', 'احتياجات الحالة والتصنيف الموصى به', 'توصية المراجع ورأي الباحث الاجتماعي'];
+    const sections = ['البيانات الأولية للحالة والمستفيد', 'بيانات أفراد الأسرة', 'بيانات الدخل والمصروفات الشهرية', 'الاحتياج الطبي وحالات الزواج بالأسرة', 'وصف السكن والبيئة المحيطة', 'احتياجات الحالة والتصنيف الموصى به', 'توصية المراجع ورأي الباحث الاجتماعي'];
     const order = sections.map((x) => text.indexOf(x));
     ok(order.every((i, k) => i >= 0 && (k === 0 || i > order[k - 1])), `DOCX: the seven sections in order ${order.join(',')}`);
     eq(sections.filter((x) => !pdf.includes(compact(pdfForm(x)))).join(' | '), '', 'PDF: the seven sections');
@@ -120,7 +120,7 @@ export default async function ex2(f) {
     eq(r.status, 200, 'blank docx');
     ok(decodeURIComponent((r.headers.get('content-disposition') ?? '').split(`filename*=UTF-8''`)[1] ?? '') === 'استمارة-بحث-حالة-فارغة.docx', 'blank file name');
     const { text } = docxText(`${OUT}/blank.docx`);
-    ok(text.includes('رقم الأسرة: ............') && !text.includes(fam.nameAr) && !text.includes('[×]'), 'no family data, nothing ticked');
+    ok(text.includes('رقم المستفيد: ............') && !text.includes(fam.nameAr) && !text.includes('[×]'), 'no family data, nothing ticked');
     ok(compact(pdfText(`${OUT}/blank.pdf`)).includes(compact(pdfForm('استمارة بحث حالة'))), 'the blank PDF');
     const v = validate([`${OUT}/blank.docx`]);
     ok(v.includes('blank.docx: 0 error(s)'), `validator: ${v.slice(0, 300)}`);
@@ -146,7 +146,7 @@ export default async function ex2(f) {
     const r = await get(admin, `/api/families/${sample}/export?format=docx&sections=2,6`, 'dossier-2-6.docx');
     eq(r.status, 200, 'status');
     const { text } = docxText(`${OUT}/dossier-2-6.docx`);
-    ok(text.includes('المستفيدون (أفراد الأسرة)') && text.includes('وصف السكن') && !text.includes('سجل الأسرة') && !text.includes('الدخل والمصروفات الشهرية'), 'only sections 2 and 6');
+    ok(text.includes('أفراد الأسرة') && text.includes('وصف السكن') && !text.includes('سجل المستفيد') && !text.includes('الدخل والمصروفات الشهرية'), 'only sections 2 and 6');
     eq(sql1(`select "Sections" from ben."FamilyExports" where "ExportNumber"='${r.headers.get('x-export-number')}'`), '2,6', 'sections audited');
     eq(sql1(`select count(*) from ben."FamilyExports" where "Template"='form' and "FamilyId"='${sample}'`) > '0', true, 'form exports audited');
   });

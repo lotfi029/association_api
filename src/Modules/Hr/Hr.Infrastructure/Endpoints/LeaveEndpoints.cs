@@ -42,7 +42,7 @@ internal sealed class LeaveEndpoints : IEndpoint
         leaves.MapGet("/requests", async (
             IQueryHandler<GetLeaveRequestsQuery, LeaveRequestListPage> handler, CancellationToken ct,
             Guid? employeeId = null, string? kind = null, string? status = null,
-            DateOnly? from = null, DateOnly? to = null, int page = 0, int pageSize = 50) =>
+            DateOnly? from = null, DateOnly? to = null, int page = 0, int pageSize = 20) =>
         {
             Result<LeaveRequestListPage> result = await handler.HandleAsync(
                 new GetLeaveRequestsQuery(employeeId, kind, status, from, to, page, pageSize), ct);

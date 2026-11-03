@@ -147,7 +147,7 @@ export default async function fam(f) {
     eq(members.length, 4, 'four members');
     ok(/^BEN_\d+$/.test(family.beneficiaryNumber) && members.every((m) => /^BEN_FAM_\d{6}$/.test(m.beneficiaryNumber)), 'numbers');
     const head = members.find((m) => m.isHead);
-    eq(head.relationAr, 'رب الأسرة', 'the head relation is forced');
+    eq(head.relationAr, 'العائل', 'the head relation is forced (RD2 label «العائل»)');
     eq(head.fullNameAr, fatherName, 'head');
     eq(family.head.memberNumber, head.beneficiaryNumber, 'summary head (the alias GET keeps the FAM head shape)');
     eq(family.membersCount, 4, 'membersCount');
@@ -173,7 +173,7 @@ export default async function fam(f) {
       log(`  ${label}: POST members -> ${r.status} ${r.data?.title} «${r.data?.detail}» args ${JSON.stringify(r.data?.args)} existingMember ${JSON.stringify(r.data?.existingMember)}`);
       eq(r.status, 409, `${label} status`);
       eq(r.data.title, 'FamilyMember.NationalIdTaken', `${label} code`);
-      ok(r.data.detail.includes(`«${sonName}» (ابن) في أسرة ${numberA} — رب الأسرة: ${fatherName}`), `${label} Arabic text names the son, his family and its head`);
+      ok(r.data.detail.includes(`«${sonName}» (ابن) لدى المستفيد ${numberA} — العائل: ${fatherName}`), `${label} Arabic text names the son, his family and its head`);
       eq(r.data.args?.[2], 'ابن', `${label} args relation`);
       eq(r.data.existingMember?.familyNumber, numberA, `${label} extension`);
     };
@@ -280,7 +280,7 @@ export default async function fam(f) {
     const snap = sql1(`select old_values->'deleteSnapshot'->'members' from shared.audit_logs where entity_name in ('Family','Beneficiary') and entity_id='${gone}' and action=3`);
     log(`fam A2.8: members left ${left}; snapshot members ${snap}`);
     eq(left, '0', 'members deleted with the family');
-    ok(snap.includes(`KPROOF-FAM فرد للحذف ${f.tag}`) && snap.includes('رب الأسرة'), 'the snapshot lists both members');
+    ok(snap.includes(`KPROOF-FAM فرد للحذف ${f.tag}`) && snap.includes('العائل'), 'the snapshot lists both members');
   });
 
   // ---------------- A3: Sponsorships.MemberId + IFamilyMemberUsageProbe ----------------
@@ -758,15 +758,16 @@ export default async function fam(f) {
     log(`fam A6.8: catalog ${catalog.length}\n  ${fam.join('\n  ')}`);
     eq(catalog.length, EXPECTED_CATALOG, 'catalog count');
     const label = (perm) => catalog.find((p) => p.permission === perm)?.labelAr;
-    eq(label('Inventory.Beneficiaries.View'), 'عرض الأسر والمستفيدين', 'View (FC A1 label)');
-    eq(label('Inventory.Beneficiaries.Create'), 'إضافة أسرة', 'Create');
-    eq(label('Inventory.Beneficiaries.Update'), 'تعديل بيانات الأسرة والمستفيدين', 'Update (FC A1 label)');
-    eq(label('Inventory.Beneficiaries.ChangeStatus'), 'تغيير حالة الأسرة', 'ChangeStatus');
-    eq(label('Inventory.Beneficiaries.Delete'), 'حذف أسرة غير نشطة', 'Delete');
-    eq(label('Inventory.Beneficiaries.Attachments.View'), 'عرض مرفقات الأسرة', 'Attachments.View');
-    eq(label('Inventory.Beneficiaries.Attachments.Manage'), 'إدارة مرفقات الأسرة', 'Attachments.Manage');
-    ok(label('Inventory.Beneficiaries.Members.Health').includes('للمستفيدين'), 'Members.Health: the person wording (FC A1)');
-    ok(catalog.filter((p) => p.permission.startsWith('Inventory.Beneficiaries.') && p.labelAr.includes('مستفيدين')).length === 3, 'FC A1: «المستفيدين» (the person) on View, Update and Members.Health - the FAM-A6 «no مستفيد» rule is superseded');
+    eq(label('Inventory.Beneficiaries.View'), 'عرض المستفيدين وأفرادهم', 'View (RD2 label)');
+    eq(label('Inventory.Beneficiaries.Create'), 'إضافة مستفيد', 'Create');
+    eq(label('Inventory.Beneficiaries.Update'), 'تعديل بيانات المستفيد وأفراده', 'Update (FC A1 label)');
+    eq(label('Inventory.Beneficiaries.ChangeStatus'), 'تغيير حالة المستفيد', 'ChangeStatus');
+    eq(label('Inventory.Beneficiaries.Delete'), 'حذف مستفيد غير نشط', 'Delete');
+    eq(label('Inventory.Beneficiaries.Attachments.View'), 'عرض مرفقات المستفيد', 'Attachments.View');
+    eq(label('Inventory.Beneficiaries.Attachments.Manage'), 'إدارة مرفقات المستفيد', 'Attachments.Manage');
+    ok(label('Inventory.Beneficiaries.Members.Health').includes('للأفراد'), 'Members.Health: the person wording (RD2 «الفرد»)');
+    // RD2 (A5): «المستفيد» is the household now, «الفرد» the person - no family label calls a person «المستفيدين».
+    ok(!catalog.some((p) => p.permission.startsWith('Inventory.Beneficiaries.') && /رب الأسرة|الأسر\b|أسرة/.test(p.labelAr)), 'RD2: no «الأسرة / رب الأسرة» left in the family labels');
     eq(label('Finance.Loans.Manage'), 'تسجيل القروض والمستفيدين وطلب الصرف', 'the loans label (borrowers) is kept');
   });
 

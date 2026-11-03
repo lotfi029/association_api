@@ -35,7 +35,7 @@ public static class OptionalPaging
     public const int MaxPageSize = 500;
 
     /// <summary>The page size when <c>page</c> is given without <c>pageSize</c>.</summary>
-    public const int DefaultPageSize = 50;
+    public const int DefaultPageSize = 20;
 
     /// <summary>Reads the whole (already ordered) query when <paramref name="page"/> is null, else one slice and the
     /// total. The ordering must end on a unique key, or a row can move between pages.</summary>

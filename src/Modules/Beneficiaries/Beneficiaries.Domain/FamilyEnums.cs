@@ -77,7 +77,7 @@ internal static class FamilyLabels
 {
     public static string RelationAr(FamilyRelation relation, string? other) => relation switch
     {
-        FamilyRelation.Head => "رب الأسرة",
+        FamilyRelation.Head => "العائل",
         FamilyRelation.Husband => "زوج",
         FamilyRelation.Wife => "زوجة",
         FamilyRelation.Son => "ابن",
@@ -100,10 +100,10 @@ internal static class FamilyLabels
 
     public static string FamilyStatusAr(FamilyStatus status) => status switch
     {
-        FamilyStatus.Active => "نشطة",
+        FamilyStatus.Active => "نشط",
         FamilyStatus.Waiting => "قائمة انتظار",
-        FamilyStatus.Suspended => "موقوفة",
-        _ => "غير نشطة",
+        FamilyStatus.Suspended => "موقوف",
+        _ => "غير نشط",
     };
 
     public static string IdTypeAr(IdType type) => type switch
@@ -126,12 +126,12 @@ internal static class FamilyLabels
 
     public static string KindAr(FamilyEventKind kind) => kind switch
     {
-        FamilyEventKind.HeadChanged => "تغيير رب الأسرة",
-        FamilyEventKind.MembersMovedOut => "نقل أفراد إلى أسرة أخرى",
-        FamilyEventKind.MembersMovedIn => "انضمام أفراد من أسرة أخرى",
-        FamilyEventKind.Split => "فصل أفراد في أسرة جديدة",
-        FamilyEventKind.MergedInto => "دمج في أسرة أخرى",
-        FamilyEventKind.MergedFrom => "دمج أسرة فيها",
+        FamilyEventKind.HeadChanged => "تغيير العائل",
+        FamilyEventKind.MembersMovedOut => "نقل أفراد إلى مستفيد آخر",
+        FamilyEventKind.MembersMovedIn => "انضمام أفراد من مستفيد آخر",
+        FamilyEventKind.Split => "فصل أفراد في مستفيد جديد",
+        FamilyEventKind.MergedInto => "دمج في مستفيد آخر",
+        FamilyEventKind.MergedFrom => "دمج مستفيد فيه",
         _ => "تغيير حالة فرد",
     };
 }

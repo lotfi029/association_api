@@ -8,7 +8,7 @@ namespace Kitchen.Contracts.Reports;
 /// <c>format=csv</c> with it returns the CSV.</summary>
 public sealed record GetExtrasReportQuery(
     Guid? KitchenId, Guid? MealId, Guid? SponsorId, string? Reason, string? Charge, DateOnly? FromDate, DateOnly? ToDate,
-    int Page = 0, int PageSize = 50, bool Export = false) : IQuery<ExtrasReportPage>;
+    int Page = 0, int PageSize = 20, bool Export = false) : IQuery<ExtrasReportPage>;
 
 /// <summary><see cref="Extras"/>, <see cref="Quantity"/> and <see cref="Value"/> count the APPROVED extras (the ones that
 /// moved or will move stock and cost). <see cref="ReceivedAfterClose"/> (C7, «مستلم بعد الإغلاق»), <see cref="ClosedShort"/>

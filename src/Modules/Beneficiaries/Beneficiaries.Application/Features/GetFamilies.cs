@@ -105,7 +105,8 @@ internal static class FamilyReadModel
     /// <param name="search">The list search, when given: the member each family matched on (if not on its own name or
     /// number).</param>
     public static async Task<IReadOnlyList<FamilySummary>> ToSummariesAsync(
-        BeneficiariesDbContext db, IReadOnlyList<Row> rows, bool health, FamilySearch.Pattern? search, CancellationToken ct)
+        BeneficiariesDbContext db, IReadOnlyList<Row> rows, bool health, FamilySearch.Pattern? search, CancellationToken ct,
+        IReadOnlyDictionary<Guid, int>? activeSponsorships = null)
     {
         Guid[] ids = [.. rows.Select(r => r.Id)];
         var links = await db.FamilyCaseTypes
@@ -144,11 +145,12 @@ internal static class FamilyReadModel
             r.BenefitsFromFoodBank, r.HasRationCard,
             new FamilyTotals(r.StoredMembers, r.TotalIncome, r.TotalExpenses, r.NetIncome, r.IncomePerCapita, r.TotalNeeds, r.OpenNeeds,
                 r.WaitingLines, r.OneTimeCost, r.MonthlyCost),
-            r.Opinion?.ToString(), r.Opinion is ResearcherOpinion op ? CaseDataLabels.Ar(op) : null))];
+            r.Opinion?.ToString(), r.Opinion is ResearcherOpinion op ? CaseDataLabels.Ar(op) : null,
+            activeSponsorships?.GetValueOrDefault(r.Id) ?? 0))];
     }
 }
 
-internal sealed class GetFamiliesHandler(BeneficiariesDbContext db, ICurrentUser currentUser)
+internal sealed class GetFamiliesHandler(BeneficiariesDbContext db, ICurrentUser currentUser, IFamilySponsorshipReader sponsorships)
     : IQueryHandler<GetFamiliesQuery, IReadOnlyList<FamilySummary>>
 {
     public async Task<Result<IReadOnlyList<FamilySummary>>> HandleAsync(GetFamiliesQuery query, CancellationToken ct = default)
@@ -166,125 +168,21 @@ internal sealed class GetFamiliesHandler(BeneficiariesDbContext db, ICurrentUser
             return Result.Success<IReadOnlyList<FamilySummary>>(new PagedList<FamilySummary>([], 0));
         }
 
-        IQueryable<Family> beneficiaries = db.Families;
-        if (!query.IncludeInactive)
-        {
-            beneficiaries = beneficiaries.Where(b => b.IsActive);
-        }
-
-        // RV3 (INV-F14): escaped like every other search. FAM-A2: the family search (FamilySearch).
+        // RD2 (M3): the one filter builder, shared with the facet counts.
+        IReadOnlyList<Guid>? sponsoredIds = FamilyFilters.UsesSponsored(query) ? await sponsorships.ActiveFamilyIdsAsync(ct) : null;
+        IQueryable<Family> beneficiaries = FamilyFilters.Apply(db, query, health, sponsoredIds);
         FamilySearch.Pattern? search = FamilySearch.For(query.SearchText);
-        if (search is not null)
-        {
-            beneficiaries = FamilySearch.Apply(db, beneficiaries, search);
-        }
-
-        // BS-A2: any match among the family's case types; the priority filter.
-        if (query.CaseTypeId is Guid caseTypeId)
-        {
-            beneficiaries = beneficiaries.Where(b => db.FamilyCaseTypes.Any(l => l.FamilyId == b.Id && l.CaseTypeId == caseTypeId));
-        }
-
-        if (query.PriorityId is Guid priorityId)
-        {
-            beneficiaries = beneficiaries.Where(b => b.PriorityId == priorityId);
-        }
-
-        // FAM-A2 (plan §6): the family's income; any ACTIVE member an orphan, disabled, or with the education status.
-        if (query.IncomeStatusId is Guid incomeStatusId)
-        {
-            beneficiaries = beneficiaries.Where(b => b.IncomeStatusId == incomeStatusId);
-        }
-
-        if (query.HasOrphans is bool orphans)
-        {
-            beneficiaries = beneficiaries.Where(b => db.Beneficiaries.Any(m => m.FamilyId == b.Id && m.Status == BeneficiaryStatus.Active && m.IsOrphan) == orphans);
-        }
-
-        if (query.HasDisabledMember is bool disabled)
-        {
-            beneficiaries = beneficiaries.Where(b => db.Beneficiaries.Any(m => m.FamilyId == b.Id && m.Status == BeneficiaryStatus.Active && m.HasDisability) == disabled);
-        }
-
-        if (query.EducationStatusId is Guid educationStatusId)
-        {
-            beneficiaries = beneficiaries.Where(b => db.Beneficiaries.Any(m => m.FamilyId == b.Id && m.Status == BeneficiaryStatus.Active && m.EducationStatusId == educationStatusId));
-        }
-
-        if (query.MergedIntoId is Guid mergedIntoId)
-        {
-            beneficiaries = beneficiaries.Where(b => b.MergedIntoId == mergedIntoId);
-        }
-
-        // FC A1: the family status filter (an explicit Inactive also needs includeInactive) and «بيانات هوية ناقصة».
-        if (EnumInput.TryParseDefined(query.Status, out FamilyStatus status))
-        {
-            beneficiaries = beneficiaries.Where(b => b.Status == status);
-        }
-
-        if (query.MissingIdentity is bool missing)
-        {
-            beneficiaries = beneficiaries.Where(b => db.Beneficiaries.Where(m => m.FamilyId == b.Id).Any(FamilyReadModel.IdentityIncomplete) == missing);
-        }
-
-        // FC A2 (plan §4): the address, money and research filters.
-        if (query.GovernorateId is Guid governorateId)
-        {
-            beneficiaries = beneficiaries.Where(b => b.GovernorateId == governorateId);
-        }
-
-        if (query.CenterId is Guid centerId)
-        {
-            beneficiaries = beneficiaries.Where(b => b.CenterId == centerId);
-        }
-
-        if (query.VillageId is Guid villageId)
-        {
-            beneficiaries = beneficiaries.Where(b => b.VillageId == villageId);
-        }
-
-        if (query.NoStandardAddress is bool noAddress)
-        {
-            beneficiaries = beneficiaries.Where(b => b.GovernorateId == null == noAddress);
-        }
-
-        if (query.NetIncomeMin is decimal netMin)
-        {
-            beneficiaries = beneficiaries.Where(b => b.NetIncome >= netMin);
-        }
-
-        if (query.NetIncomeMax is decimal netMax)
-        {
-            beneficiaries = beneficiaries.Where(b => b.NetIncome <= netMax);
-        }
-
-        if (query.IncomePerCapitaMin is decimal pcMin)
-        {
-            beneficiaries = beneficiaries.Where(b => b.IncomePerCapita >= pcMin);
-        }
-
-        if (query.IncomePerCapitaMax is decimal pcMax)
-        {
-            beneficiaries = beneficiaries.Where(b => b.IncomePerCapita <= pcMax);
-        }
-
-        if (EnumInput.TryParseDefined(query.ResearcherOpinion, out ResearcherOpinion opinion))
-        {
-            beneficiaries = beneficiaries.Where(b => db.FamilyResearch.Any(r => r.Id == b.Id && r.ResearcherOpinion == opinion));
-        }
-
-        // FC A3 (plan §4): the needs filters. A sensitive root/category is a health filter (an empty list without the permission, FC-FIX-1).
-        beneficiaries = NeedFilters.Apply(db, beneficiaries, query, health);
 
         IQueryable<FamilyReadModel.Row> rows = FamilyReadModel.Rows(db, beneficiaries, query.Sort);
 
         PagedList<FamilyReadModel.Row> page = await rows.ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging
-        IReadOnlyList<FamilySummary> summaries = await FamilyReadModel.ToSummariesAsync(db, page, health, search, ct);
+        IReadOnlyDictionary<Guid, int> active = await sponsorships.CountActiveAsync([.. page.Select(r => r.Id)], ct);
+        IReadOnlyList<FamilySummary> summaries = await FamilyReadModel.ToSummariesAsync(db, page, health, search, ct, active);
         return Result.Success<IReadOnlyList<FamilySummary>>(new PagedList<FamilySummary>(summaries, page.TotalCount));
     }
 }
 
-internal sealed class GetFamilyHandler(BeneficiariesDbContext db, ICurrentUser currentUser) : IQueryHandler<GetFamilyQuery, FamilySummary>
+internal sealed class GetFamilyHandler(BeneficiariesDbContext db, ICurrentUser currentUser, IFamilySponsorshipReader sponsorships) : IQueryHandler<GetFamilyQuery, FamilySummary>
 {
     public async Task<Result<FamilySummary>> HandleAsync(GetFamilyQuery query, CancellationToken ct = default)
     {
@@ -292,7 +190,7 @@ internal sealed class GetFamilyHandler(BeneficiariesDbContext db, ICurrentUser c
         bool health = currentUser.HasHealth();
         return rows.Count == 0
             ? Result.Failure<FamilySummary>(FamilyErrors.NotFound)
-            : Result.Success((await FamilyReadModel.ToSummariesAsync(db, rows, health, null, ct))[0]);
+            : Result.Success((await FamilyReadModel.ToSummariesAsync(db, rows, health, null, ct, await sponsorships.CountActiveAsync([query.Id], ct)))[0]);
     }
 }
 
@@ -302,12 +200,72 @@ internal sealed class GetFamiliesPagingValidator : AbstractValidator<GetFamilies
     public GetFamiliesPagingValidator()
     {
         this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
-        RuleFor(q => q.Status).Must(s => s is null || EnumInput.TryParseDefined(s, out FamilyStatus _))
+        RuleFor(q => q).Must(q => !FamilyFilters.HasUnknownStatus(q)).OverridePropertyName("Status")
             .WithMessage("الحالة: Active أو Waiting أو Suspended أو Inactive.");
+        RuleFor(q => q.Sponsored).Must(v => v is null || v.All(x => x is FamilyFilters.Yes or FamilyFilters.No))
+            .WithMessage("الكفالة: yes أو no.");
+        RuleFor(q => q.Needs).Must(v => v is null || v.All(x => x is FamilyFilters.Open or FamilyFilters.Waiting))
+            .WithMessage("الاحتياجات: open أو waiting.");
+        RuleFor(q => q.Income).Must(v => v is null || v.All(x => x is FamilyFilters.NegativeNet or FamilyFilters.NoIncome))
+            .WithMessage("الدخل: negativeNet أو noIncome.");
         RuleFor(q => q.Sort).Must(s => s is null or FamilyReadModel.SortByPriorityRank or FamilyReadModel.SortByMembersCount
                 or FamilyReadModel.SortByNetIncome or FamilyReadModel.SortByOpenNeedsCost)
             .WithMessage("الترتيب المتاح: priorityRank أو membersCount أو netIncome أو openNeedsCost.");
         RuleFor(q => q.ResearcherOpinion).Must(s => s is null || EnumInput.TryParseDefined(s, out ResearcherOpinion _))
             .WithMessage("رأي الباحث: Deserving أو NotDeserving أو NeedsCompletion.");
     }
+}
+
+/// <summary>
+/// RD2 (redesign v2, A2, P2/M3): the facet counts beside the families list. The same <see cref="FamilyFilters.Apply"/> as
+/// the list, once per group with that group's own filter left out, then ONE grouped query per group - a fixed number of
+/// commands whatever the data size. Same gate and same health rules as the list (a sensitive need/category filter without
+/// Health answers zero everywhere, like the list's empty page). <c>center</c> appears only when exactly one governorate is
+/// chosen and <c>village</c> only when exactly one centre is (dependent groups, v2 §4.2).
+/// </summary>
+internal sealed class GetFamilyFacetsHandler(BeneficiariesDbContext db, ICurrentUser currentUser, IFamilySponsorshipReader sponsorships)
+    : IQueryHandler<GetFamilyFacetsQuery, FamilyFacets>
+{
+    public async Task<Result<FamilyFacets>> HandleAsync(GetFamilyFacetsQuery request, CancellationToken ct = default)
+    {
+        GetFamiliesQuery query = request.Filter;
+        bool health = currentUser.HasHealth();
+        if (query.HasDisabledMember is not null && !health)
+        {
+            return Result.Failure<FamilyFacets>(FamilyErrors.HealthFilterForbidden);
+        }
+
+        List<string> groups = [FamilyFilters.Status, FamilyFilters.Priority, FamilyFilters.Governorate, FamilyFilters.CaseType,
+            FamilyFilters.Sponsored, FamilyFilters.Needs, FamilyFilters.Income];
+        if (FamilyFilters.Values(query.GovernorateIds, query.GovernorateId).Count == 1)
+        {
+            groups.Insert(3, FamilyFilters.Center);
+            if (FamilyFilters.Values(query.CenterIds, query.CenterId).Count == 1)
+            {
+                groups.Insert(4, FamilyFilters.Village);
+            }
+        }
+
+        if (!health && await NeedFilters.IsSensitiveAsync(db, query, ct))
+        {
+            return Result.Success(new FamilyFacets(0, groups.ToDictionary(g => g, _ => (IReadOnlyDictionary<string, int>)new Dictionary<string, int>())));
+        }
+
+        IReadOnlyList<Guid> sponsoredIds = await sponsorships.ActiveFamilyIdsAsync(ct);
+        int total = await FamilyFilters.Apply(db, query, health, sponsoredIds).CountAsync(ct);
+        Dictionary<string, IReadOnlyDictionary<string, int>> facets = [];
+        foreach (string group in groups)
+        {
+            IQueryable<Family> filtered = FamilyFilters.Apply(db, query, health, sponsoredIds, except: group);
+            facets[group] = await FamilyFilters.CountAsync(db, group, filtered, health, sponsoredIds, ct);
+        }
+
+        return Result.Success(new FamilyFacets(total, facets));
+    }
+}
+
+/// <summary>RD2: the facets take the list's filters - the same rules (status, sponsored, needs, income values).</summary>
+internal sealed class GetFamilyFacetsValidator : AbstractValidator<GetFamilyFacetsQuery>
+{
+    public GetFamilyFacetsValidator() => RuleFor(q => q.Filter).SetValidator(new GetFamiliesPagingValidator());
 }

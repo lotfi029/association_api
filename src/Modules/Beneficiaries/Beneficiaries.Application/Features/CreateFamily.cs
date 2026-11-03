@@ -15,7 +15,7 @@ internal sealed class CreateFamilyValidator : AbstractValidator<CreateFamilyComm
 {
     public CreateFamilyValidator()
     {
-        RuleFor(c => c.NameAr).NotEmpty().WithMessage("اسم الأسرة مطلوب.").MaximumLength(150);
+        RuleFor(c => c.NameAr).NotEmpty().WithMessage("اسم المستفيد مطلوب.").MaximumLength(150);
         RuleFor(c => c.Phone).MaximumLength(30);
         FamilyClassification.CaseTypeRules(this, c => c.CaseTypeIds);
         RuleFor(c => c.Address).MaximumLength(300);

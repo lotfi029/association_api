@@ -190,7 +190,8 @@ internal static class SponsorshipReadModel
                 s.Preset.ToString(), s.IntervalUnit.ToString(), s.IntervalCount, s.StartDate, s.EndDate, s.Status.ToString(),
                 new SponsorshipTotals(f.Expected, f.DueToDate, f.Received, f.Pending, f.Remaining, f.Overdue, f.OverdueCount, f.Credit, f.CollectionRate, f.Advance, f.PaidToDate),
                 s.EndDate is null, s.BeneficiaryId is Guid m ? members.GetValueOrDefault(m) : null,
-                beneficiaryRefs.GetValueOrDefault(s.FamilyId)?.Number ?? string.Empty);
+                beneficiaryRefs.GetValueOrDefault(s.FamilyId)?.Number ?? string.Empty,
+                SponsorshipTotalsCalculator.ThisMonthStatus([.. installments[s.Id]], grace, today));
         })];
     }
 }

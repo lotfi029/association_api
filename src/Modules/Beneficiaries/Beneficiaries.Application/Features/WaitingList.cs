@@ -44,8 +44,8 @@ internal static class WaitingList
     {
         int Days(DateOnly? since) => since is DateOnly s ? Math.Max(0, today.DayNumber - s.DayNumber) : 0;
         string? like = LikePattern.Contains(query.SearchText);
-        int? skip = query.Page is int page ? page * (query.PageSize ?? 50) : null;
-        int take = query.PageSize ?? 50;
+        int? skip = query.Page is int page ? page * (query.PageSize ?? 20) : null;
+        int take = query.PageSize ?? 20;
         switch (query.Kind)
         {
             case "family":

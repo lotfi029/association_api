@@ -138,3 +138,18 @@ public interface IBeneficiaryUsageProbe
 
 /// <summary>FAM-A5 (F1): one kind of live document naming a member, with its document numbers (ordered).</summary>
 public sealed record LiveBeneficiaryUsage(string ModuleAr, string KindAr, IReadOnlyList<string> Numbers);
+
+/// <summary>
+/// RD2 (redesign v2, P4/S2): the families list's «كفالات» column and its «مكفول / غير مكفول» facet and filter - how many
+/// ACTIVE sponsorships each family has. Declared here by the consumer, implemented by Finance (the probe shape above).
+/// <b>Org-wide counts only</b>: no amount, no sponsorship number, no fund - the family page's «الكفالات» tab stays the
+/// fund-scoped Finance read. A family with no active sponsorship is absent from <see cref="CountActiveAsync"/>.
+/// </summary>
+public interface IFamilySponsorshipReader
+{
+    /// <summary>The active-sponsorship count per family, for the given families only (one grouped query).</summary>
+    Task<IReadOnlyDictionary<Guid, int>> CountActiveAsync(IReadOnlyCollection<Guid> familyIds, CancellationToken ct = default);
+
+    /// <summary>Every family with at least one active sponsorship (the facet and the filter, one query).</summary>
+    Task<IReadOnlyList<Guid>> ActiveFamilyIdsAsync(CancellationToken ct = default);
+}

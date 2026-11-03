@@ -22,6 +22,13 @@ internal sealed class SupplierDirectory(SuppliersDbContext db) : ISupplierDirect
                 .Select(s => new SupplierContactRef(s.Id, s.NameAr, s.Phone, s.Email, s.IsActive))
                 .ToListAsync(ct);
 
+    public async Task<IReadOnlyList<SupplierDonorRef>> ListDonorsAsync(CancellationToken ct = default) =>
+        await db.Suppliers.AsNoTracking()
+            .Where(s => s.SupplierType != SupplierType.Vendor)
+            .OrderBy(s => s.NameAr).ThenBy(s => s.Id)
+            .Select(s => new SupplierDonorRef(s.Id, s.NameAr, s.SupplierType.ToString(), s.Phone, s.Email, s.ContactPerson, s.IsActive, s.CreatedAtUtc))
+            .ToListAsync(ct);
+
     public async Task<IReadOnlyList<Guid>> GetIdsByTypeAsync(string supplierType, CancellationToken ct = default)
     {
         if (!EnumInput.TryParseDefined(supplierType, out SupplierType type))

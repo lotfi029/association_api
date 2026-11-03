@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using SharedKernel;
+using Suppliers.Contracts;
 
 namespace Finance.Infrastructure.Endpoints;
 
@@ -21,7 +22,7 @@ internal sealed class SponsorshipEndpoints : IEndpoint
 
         finance.MapGet("/sponsorships", async (
             IQueryHandler<GetSponsorshipsQuery, SponsorshipPage> handler, CancellationToken ct,
-            string? status = null, Guid? sponsorId = null, Guid? familyId = null, bool overdueOnly = false, int page = 1, int size = 50,
+            string? status = null, Guid? sponsorId = null, Guid? familyId = null, bool overdueOnly = false, int page = 1, int size = 20,
             Guid? beneficiaryId = null) =>
             (await handler.HandleAsync(new GetSponsorshipsQuery(status, sponsorId, familyId, overdueOnly, page, size, beneficiaryId), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Sponsorships.View);
@@ -31,6 +32,29 @@ internal sealed class SponsorshipEndpoints : IEndpoint
             IQueryHandler<GetSponsorshipDashboardQuery, SponsorshipDashboard> handler, CancellationToken ct,
             DateOnly? from = null, DateOnly? to = null, Guid? fundId = null) =>
             (await handler.HandleAsync(new GetSponsorshipDashboardQuery(from, to, fundId), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Sponsorships.View);
+
+        // RD2 (redesign v2, M2): «الكفلاء والمتبرعون» - every non-Vendor supplier, money fields only with Sponsorships.View
+        // (server-side). The list and its facets bind the query string through ONE reader (SponsorQuery) and filter through
+        // ONE function (SponsorsList.Matches).
+        finance.MapGet("/sponsors", async (IQueryHandler<GetSponsorsQuery, IReadOnlyList<SponsorListItem>> handler, HttpContext http, CancellationToken ct) =>
+        {
+            Result<GetSponsorsQuery> query = SponsorQuery.TryBind(http.Request.Query);
+            return query.IsFailure
+                ? query.ToProblem()
+                : (await handler.HandleAsync(query.Value!, ct)).Match(list => ListResults.Ok(list, http), r => r.ToProblem());
+        }).RequireAnyPermission(SuppliersPermissions.Suppliers.View, FinancePermissions.Sponsorships.View);
+
+        finance.MapGet("/sponsors/facets", async (IQueryHandler<GetSponsorFacetsQuery, SponsorFacets> handler, HttpContext http, CancellationToken ct) =>
+        {
+            Result<GetSponsorsQuery> query = SponsorQuery.TryBind(http.Request.Query);
+            return query.IsFailure
+                ? query.ToProblem()
+                : (await handler.HandleAsync(new GetSponsorFacetsQuery(query.Value!), ct)).Match(Results.Ok, r => r.ToProblem());
+        }).RequireAnyPermission(SuppliersPermissions.Suppliers.View, FinancePermissions.Sponsorships.View);
+
+        finance.MapGet("/sponsors/{supplierId:guid}/dues", async (Guid supplierId, IQueryHandler<GetSponsorDuesQuery, SponsorDues> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetSponsorDuesQuery(supplierId), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Sponsorships.View);
 
         finance.MapGet("/sponsorships/{id:guid}", async (Guid id, IQueryHandler<GetSponsorshipQuery, SponsorshipDetail> handler, CancellationToken ct) =>
@@ -117,4 +141,47 @@ internal sealed class SponsorshipEndpoints : IEndpoint
     private sealed record PaymentRequest(decimal Amount, DateOnly Date, Guid AccountId, string? PaymentMethod, string? Reference, string? Notes);
 
     private sealed record SponsorSettingsRequest(int GraceDays);
+}
+
+/// <summary>RD2 (M3): the one reader of the sponsors list's query string - comma lists for every group.</summary>
+internal static class SponsorQuery
+{
+    public static readonly Error FilterInvalid = Error.BadRequest("Sponsors.FilterInvalid", "A sponsors filter value is malformed.");
+
+    public static Result<GetSponsorsQuery> TryBind(IQueryCollection q)
+    {
+        bool bad = false;
+        string? Str(string key) => q.TryGetValue(key, out Microsoft.Extensions.Primitives.StringValues v) && !string.IsNullOrWhiteSpace(v.ToString()) ? v.ToString().Trim() : null;
+        IReadOnlyList<string>? List(string key)
+        {
+            if (!q.TryGetValue(key, out Microsoft.Extensions.Primitives.StringValues v))
+            {
+                return null;
+            }
+
+            List<string> values = [.. v.SelectMany(x => (x ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)).Distinct()];
+            return values.Count > 0 ? values : null;
+        }
+        int? Int(string key)
+        {
+            string? s = Str(key);
+            if (s is null)
+            {
+                return null;
+            }
+
+            bad |= !int.TryParse(s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int i);
+            return bad ? null : i;
+        }
+
+        Guid? fund = null;
+        if (Str("fundId") is string f)
+        {
+            bad |= !Guid.TryParse(f, out Guid g);
+            fund = bad ? null : g;
+        }
+
+        var query = new GetSponsorsQuery(Str("search"), List("supplierType"), List("active"), List("money"), List("kitchen"), fund, Int("page"), Int("pageSize"));
+        return bad ? Result.Failure<GetSponsorsQuery>(FilterInvalid) : Result.Success(query);
+    }
 }

@@ -17625,3 +17625,95 @@ comment), Suppliers 4. One commit per module, smallest first.
   after every 31-day month (14 days in 2026–2027, today included). The «Regular» check now uses grace `max(5, k + 1)`; the
   grace-0 «Late» literals and the §3.2 mirror comparison are unchanged. A node check over every date of 2026–2027: k ≤ 5,
   the new grace always above k. Live on 2026-11-02 (k = 5, grace 6): fin11 12/12. The full suite has no known failure left.
+
+## RD2-R1 — beneficiaries + sponsors redesign v2: API reads (cloud, claude/ecstatic-darwin-eei3h0)
+
+Plan: web `docs/BEN-SPONSOR-REDESIGN-V2-PLAN.md` rev. 3 §4.3, §5, §2.3, with the owner's revisions M2-M6, S2, S6. Decisions
+and deviations: web `docs/REDESIGN-V2-RUN-STATE.md`. Additive reads only; no migration, no permission or grant change.
+
+**Before anything:** master `615ed54` did not build - a committed stash pop left conflict markers in
+`Beneficiaries.Domain/Beneficiary.cs` and `HealthStatus.cs` (CS8300). Commit `f762945` restored both files to the merged
+side, byte-identical to `acee9a9` (DV-1).
+
+### What changed
+
+| Area | Change |
+|---|---|
+| Families facets (P2, M3) | `GET /api/families/facets` - groups status, priority, governorate (+ center / village when exactly one parent is chosen), caseType, sponsored, needs, income; each group counts every other filter + the search, one grouped query per group |
+| Families multi-value (P7) | comma lists on status, priorityId, governorateId, centerId, villageId, caseTypeId; new groups sponsored / needs / income. One binder (`FamilyQueryBinder`), one filter (`FamilyFilters.Apply`) for the list and the facets |
+| Health (M4) | without `Members.Health` the needs/income filters and facets leave out sensitive-root needs, lines and their money lines; `hasOpenNeeds` / `hasWaitingLines` follow the same rule |
+| Sponsorship counts (P4/S2) | `IFamilySponsorshipReader` (Beneficiaries.Contracts, Finance implements): org-wide active counts → `FamilySummary.ActiveSponsorships` |
+| Sponsors list (M2) | `GET /api/finance/sponsors` (+ `/facets`): every non-Vendor supplier, money null without Sponsorships.View, fund-scoped, groups supplierType / active / money / kitchen; `ISupplierDirectory.ListDonorsAsync`, `IKitchenSponsorReader` |
+| Sponsor profile reads (P5/P6) | `GET /api/finance/sponsors/{id}/dues`; `GET /api/kitchen/sponsors/{id}/summary` |
+| This month (P6/M5) | `SponsorshipSummary.ThisMonthStatus` from `SponsorshipTotalsCalculator.ThisMonthStatus` |
+| Page size (P8) | `OptionalPaging.DefaultPageSize` 50 → 20, `WaitingList` 50 → 20, and every endpoint default `= 50` in Inventory / Kitchen / Finance / Hr → 20 |
+| Terms (P16) | 28 Arabic resx entries, `FamilyLabels` (relation «العائل», statuses «نشط/موقوف/غير نشط», event kinds), the export (`ملف المستفيد`, file `ملف-مستفيد-…`, section titles), Finance CSV headers «المستفيد», permission labels, validators |
+
+### M6 — callers that send a page without a size (inventory before the change)
+
+| Where | Result |
+|---|---|
+| web `src/app/data/**`, `features/**` | every paged call sends its size beside the page (families `page()` 10 / 20 / 50, stock / batches / kitchen requests / transactions services, leaves, finance transactions / reconciliations / sponsorships / approvals, report registries, extras, loans / borrowers) |
+| web `e2e/cloud/**` | every raw API URL with `page=` also has `pageSize=` (r2w1, r2w2, r2w5, r2wfu4, d2; rv / uiap / cr3 wire checks) |
+| api `scripts/**` | no runner or seed sends a page without a size |
+
+Zero callers depend on the old default; the pickers keep their explicit 50 (`take: 50` lookups).
+
+### Proofs (`node scripts/kproof/proofs/run.mjs rd2`, live API, 2,002 families + the KPROOF-RD2 seed)
+
+```
+PASS rd2 1  - families: every facet count = the list total for that one value (3 combinations)   [60 values checked]
+PASS rd2 2  - families: status and priority counts = psql
+PASS rd2 3  - old single-value calls unchanged; legacy alias 200; malformed list 400
+PASS rd2 4  - M4: a medical-only waiting family counts in needs.waiting with Health only
+PASS rd2 5  - sponsors: every donor listed; money only with Sponsorships.View (server-side)
+PASS rd2 6  - sponsors: each facet count = the list total for that value
+PASS rd2 7  - default page size 20; pageSize=50 honoured
+PASS rd2 8  - M5: ThisMonthStatus on every row; fixed SQL command count whatever the page size   [size 5: 22 commands; size 50: 22]
+PASS rd2 9  - kitchen sponsor summary 200 for the Admin
+PASS rd2 10 - S6b: /api/families/facets with 3 filters, p95 <= 300 ms over >= 2,000 families      [p95 32 ms with Health, 76 ms without]
+PASS rd2 11 - labels: «العائل», «نشط», «إضافة مستفيد»
+```
+
+The first S6b run measured 810 ms at p95 without Health (correlated subqueries per family); the health-filtered needs
+and income predicates were rewritten as uncorrelated semi-joins, bringing it to 76 ms.
+
+**Seed data (S6b):** `scripts/fc/seed-many-families.mjs 2000 8` (new) created 2,000 KPROOF-RD2 families through the API.
+They are spread over 6 governorates × 2 centres × 2 villages, the priorities, 1-3 case types and statuses (200 Waiting,
+80 Suspended), with money lines, open / waiting / medical need lines, and 60 active KPROOF-RD2 sponsorships (rd2 8). The
+script commits no data.
+
+### Gates
+
+- `dotnet build Ams.Modular.slnx -warnaserror`: succeeded.
+- `bash scripts/format-check.sh`: exit 0 (nameen, domain-throws ok).
+- `node scripts/kproof/check-resx.mjs Finance Kitchen Beneficiaries Suppliers Inventory Hr`: 0 missing.
+
+**Suites (`run.mjs bs fin5 fam fc1 fc2 fc3 fcfix1 fcfix2 ex1 ex2 rd2`):**
+
+| Runner | Result |
+|---|---|
+| bs | 45/46 |
+| fin5 | 12/12 |
+| fam | 36/36 |
+| fc1 | 7/9 |
+| fc2 | 8/8 |
+| fc3 | 9/9 |
+| fcfix1 | 8/8 |
+| fcfix2 | 9/9 |
+| ex1 | 7/7 |
+| ex2 | 6/6 |
+| rd2 | 11/11 |
+
+**Label assertions updated to the new strings (S6a):**
+- ex1: the file name and the title;
+- ex2: the file name, header, form sections, «رقم المستفيد», «أفراد الأسرة», «سجل المستفيد»;
+- fam: the head relation «العائل», the NID-conflict text, the delete snapshot, the catalog labels.
+
+Column order is unchanged and still asserted.
+
+**The three remaining failures are data dependencies of a fresh cloud database, not RD2:**
+- `bs A6.1` reads `/api/kitchen/reports/production/<order>/csv` for an existing AwaitingMaterials order, and there is
+  none (the `kw` runner creates one).
+- `fc1 1.5` and `fc1 1.9` need rows written before the `FamilyRenameV1` migration (`scripts/fc/seed-edge-pre-a1.mjs`
+  must run on a pre-A1 schema).

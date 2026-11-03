@@ -20,7 +20,7 @@ internal sealed class KitchenRequestEndpoints : IEndpoint
     {
         app.MapGet("/api/inventory/kitchen-requests", async (
             IQueryHandler<GetOpenKitchenRequestsQuery, OpenKitchenRequestPage> handler, CancellationToken ct,
-            Guid? kitchenId = null, int page = 0, int pageSize = 50) =>
+            Guid? kitchenId = null, int page = 0, int pageSize = 20) =>
         {
             Result<OpenKitchenRequestPage> result = await handler.HandleAsync(new GetOpenKitchenRequestsQuery(kitchenId, page, pageSize), ct);
             return result.Match(Results.Ok, r => r.ToProblem());

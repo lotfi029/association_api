@@ -42,4 +42,4 @@ public sealed record GetInventoryDocumentsQuery(
     DateOnly? To,
     string? Search,
     int Page = 1,
-    int Size = 50) : IQuery<InventoryDocumentPage>;
+    int Size = 20) : IQuery<InventoryDocumentPage>;

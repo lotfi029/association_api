@@ -91,6 +91,33 @@ internal static class SponsorshipTotalsCalculator
     public static bool IsOverdue(SponsorshipInstallment i, int graceDays, DateOnly today) =>
         i.State == InstallmentState.Open && i.PeriodStart <= today && i.DueDate.AddDays(graceDays) <= today && i.PaidAmount < i.ExpectedAmount;
 
+    /// <summary>RD2 (redesign v2, P6/M5): THIS calendar month's status of a sponsorship, from its installments due in the
+    /// month (Open ones; the stored state otherwise): <c>None</c> (nothing due this month), <c>Late</c> (any of them late by
+    /// <see cref="IsOverdue"/>), <c>Paid</c> (all paid), <c>Partial</c> (some money paid) or <c>Due</c>. One rule for every
+    /// list that carries <c>ThisMonthStatus</c>; the caller already holds the installments (no extra query).</summary>
+    public static string ThisMonthStatus(IReadOnlyCollection<SponsorshipInstallment> installments, int graceDays, DateOnly today)
+    {
+        DateOnly start = new(today.Year, today.Month, 1);
+        DateOnly end = start.AddMonths(1).AddDays(-1);
+        List<SponsorshipInstallment> due = [.. installments.Where(i => i.State == InstallmentState.Open && i.DueDate >= start && i.DueDate <= end)];
+        if (due.Count == 0)
+        {
+            return "None";
+        }
+
+        if (due.Any(i => IsOverdue(i, graceDays, today)))
+        {
+            return "Late";
+        }
+
+        if (due.All(i => i.PaidAmount >= i.ExpectedAmount))
+        {
+            return "Paid";
+        }
+
+        return due.Any(i => i.PaidAmount > 0) ? "Partial" : "Due";
+    }
+
     /// <summary>Paid / PartiallyPaid / Unpaid (derived, F0 #6) - or the stored state when it is not Open.</summary>
     public static string PaymentStatus(SponsorshipInstallment i) => i.State switch
     {

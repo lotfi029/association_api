@@ -21,8 +21,16 @@ public interface ISupplierDirectory
     /// reports show a sponsor's contact; no GUID is shown without a name). A separate method, so <see cref="SupplierRef"/>'s
     /// other users are unchanged. Inactive suppliers are returned too (a sponsor's history keeps its name).</summary>
     Task<IReadOnlyList<SupplierContactRef>> GetContactsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
+
+    /// <summary>RD2 (redesign v2, M2): every sponsor - every supplier whose type is not <c>Vendor</c>, active and inactive,
+    /// with its contact fields and registration date, in one call (the «الكفلاء والمتبرعون» list; a few hundred rows).</summary>
+    Task<IReadOnlyList<SupplierDonorRef>> ListDonorsAsync(CancellationToken ct = default);
 }
 
 public sealed record SupplierRef(Guid Id, string NameAr, string SupplierType, bool IsActive);
 
 public sealed record SupplierContactRef(Guid Id, string NameAr, string? Phone, string? Email, bool IsActive);
+
+/// <summary>RD2: a sponsor (a non-Vendor supplier) for the sponsors list.</summary>
+public sealed record SupplierDonorRef(
+    Guid Id, string NameAr, string SupplierType, string? Phone, string? Email, string? ContactPerson, bool IsActive, DateTime CreatedAtUtc);

@@ -105,8 +105,8 @@ internal static class CaseStudyFormModel
         string V(string? value) => blank ? "" : Text(value);
         var blocks = new List<DocBlock>
         {
-            new DocText(blank ? "رقم الأسرة: ............" : $"رقم الأسرة: {f!.FamilyNumber} · رقم الإصدار: {stamp.ExportNumber}", DocTextStyle.Center),
-            new DocSection(null, "البيانات الأولية للحالة والأسرة"),
+            new DocText(blank ? "رقم المستفيد: ............" : $"رقم المستفيد: {f!.FamilyNumber} · رقم الإصدار: {stamp.ExportNumber}", DocTextStyle.Center),
+            new DocSection(null, "البيانات الأولية للحالة والمستفيد"),
             new DocKeyValues(
             [
                 ("اسم الحالة", V(head?.FullNameAr)), ("اسم الشهرة", V(head?.Nickname)), ("رقم الهاتف", V(f?.Phone)),
@@ -199,7 +199,7 @@ internal static class CaseStudyFormModel
             ],
         ]));
 
-        string reference = blank ? "استمارة فارغة" : $"رقم الأسرة {f!.FamilyNumber}";
+        string reference = blank ? "استمارة فارغة" : $"رقم المستفيد {f!.FamilyNumber}";
         string codes = blank ? stamp.ExportNumber : $"{f!.FamilyNumber} · {stamp.ExportNumber}";
         return new DocumentModel(new PdfPageInfo(Title, reference, stamp.ExportNumber, codes, FamilyDossierModel.Confidential), blocks);
     }

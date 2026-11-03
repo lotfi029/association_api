@@ -1,0 +1,312 @@
+using Beneficiaries.Contracts;
+using Beneficiaries.Domain;
+using Beneficiaries.Domain.CaseData;
+using Beneficiaries.Domain.Needs;
+using Beneficiaries.Infrastructure;
+using BuildingBlocks;
+using Microsoft.EntityFrameworkCore;
+
+namespace Beneficiaries.Application.Features;
+
+/// <summary>
+/// RD2 (redesign v2, M3): the ONE place that turns a <see cref="GetFamiliesQuery"/> into the families WHERE - the list
+/// (<see cref="GetFamiliesHandler"/>) and its facet counts (<see cref="GetFamilyFacetsHandler"/>) both call
+/// <see cref="Apply"/>, so the same query string can never filter two different ways. <paramref name="except"/> leaves
+/// out one facet group's own filter (a facet counts every OTHER filter, never its own).
+/// <para>Multi-value (P7): every group takes a list; a value from the old single-valued parameter joins it, so an old
+/// single-value call filters exactly as before. Within a group the values are OR-ed; across groups they are AND-ed.</para>
+/// <para>Health (M4): without <c>Members.Health</c> the needs and income groups ignore sensitive-root needs and lines and
+/// the money lines tied to a sensitive need line (the stored totals count them - D-9 - so these two groups are
+/// computed from the rows instead).</para>
+/// </summary>
+internal static class FamilyFilters
+{
+    public const string Status = "status";
+    public const string Priority = "priority";
+    public const string Governorate = "governorate";
+    public const string Center = "center";
+    public const string Village = "village";
+    public const string CaseType = "caseType";
+    public const string Sponsored = "sponsored";
+    public const string Needs = "needs";
+    public const string Income = "income";
+
+    public const string Yes = "yes";
+    public const string No = "no";
+    public const string Open = "open";
+    public const string Waiting = "waiting";
+    public const string NegativeNet = "negativeNet";
+    public const string NoIncome = "noIncome";
+
+    /// <summary>The query's values for one group: the list plus the old single parameter, de-duplicated.</summary>
+    public static IReadOnlyList<T> Values<T>(IReadOnlyList<T>? list, T? single)
+        where T : struct => [.. (list ?? []).Concat(single is T s ? [s] : []).Distinct()];
+
+    public static IReadOnlyList<FamilyStatus> Statuses(GetFamiliesQuery q) =>
+        [.. (q.Statuses ?? []).Concat(q.Status is null ? [] : [q.Status])
+            .Select(s => EnumInput.TryParseDefined(s, out FamilyStatus st) ? (FamilyStatus?)st : null).OfType<FamilyStatus>().Distinct()];
+
+    /// <summary>True when the query names a family status no <see cref="FamilyStatus"/> member has (the validator's 400).</summary>
+    public static bool HasUnknownStatus(GetFamiliesQuery q) =>
+        (q.Statuses ?? []).Concat(q.Status is null ? [] : [q.Status]).Any(s => !EnumInput.TryParseDefined(s, out FamilyStatus _));
+
+    /// <summary>Whether the query needs the sponsored-family set (the filter is on, or the facet group is asked for).</summary>
+    public static bool UsesSponsored(GetFamiliesQuery q) => (q.Sponsored ?? []).Count is 1;
+
+    /// <param name="sponsoredIds">Every family with an active sponsorship - read once by the caller, only when
+    /// <see cref="UsesSponsored"/> (or the facet group) needs it.</param>
+    public static IQueryable<Family> Apply(
+        BeneficiariesDbContext db, GetFamiliesQuery q, bool health, IReadOnlyCollection<Guid>? sponsoredIds, string? except = null)
+    {
+        IQueryable<Family> families = db.Families;
+        IReadOnlyList<FamilyStatus> statuses = Statuses(q);
+
+        // The status group: an explicit Inactive (or the status facet itself) widens past includeInactive.
+        if (except != Status)
+        {
+            if (!q.IncludeInactive && !statuses.Contains(FamilyStatus.Inactive))
+            {
+                families = families.Where(b => b.IsActive);
+            }
+
+            if (statuses.Count > 0)
+            {
+                families = families.Where(b => statuses.Contains(b.Status));
+            }
+        }
+
+        FamilySearch.Pattern? search = FamilySearch.For(q.SearchText);
+        if (search is not null)
+        {
+            families = FamilySearch.Apply(db, families, search);
+        }
+
+        IReadOnlyList<Guid> caseTypes = Values(q.CaseTypeIds, q.CaseTypeId);
+        if (except != CaseType && caseTypes.Count > 0)
+        {
+            families = families.Where(b => db.FamilyCaseTypes.Any(l => l.FamilyId == b.Id && caseTypes.Contains(l.CaseTypeId)));
+        }
+
+        IReadOnlyList<Guid> priorities = Values(q.PriorityIds, q.PriorityId);
+        if (except != Priority && priorities.Count > 0)
+        {
+            families = families.Where(b => b.PriorityId != null && priorities.Contains(b.PriorityId.Value));
+        }
+
+        if (q.IncomeStatusId is Guid incomeStatusId)
+        {
+            families = families.Where(b => b.IncomeStatusId == incomeStatusId);
+        }
+
+        if (q.HasOrphans is bool orphans)
+        {
+            families = families.Where(b => db.Beneficiaries.Any(m => m.FamilyId == b.Id && m.Status == BeneficiaryStatus.Active && m.IsOrphan) == orphans);
+        }
+
+        if (q.HasDisabledMember is bool disabled)
+        {
+            families = families.Where(b => db.Beneficiaries.Any(m => m.FamilyId == b.Id && m.Status == BeneficiaryStatus.Active && m.HasDisability) == disabled);
+        }
+
+        if (q.EducationStatusId is Guid educationStatusId)
+        {
+            families = families.Where(b => db.Beneficiaries.Any(m => m.FamilyId == b.Id && m.Status == BeneficiaryStatus.Active && m.EducationStatusId == educationStatusId));
+        }
+
+        if (q.MergedIntoId is Guid mergedIntoId)
+        {
+            families = families.Where(b => b.MergedIntoId == mergedIntoId);
+        }
+
+        if (q.MissingIdentity is bool missing)
+        {
+            families = families.Where(b => db.Beneficiaries.Where(m => m.FamilyId == b.Id).Any(FamilyReadModel.IdentityIncomplete) == missing);
+        }
+
+        IReadOnlyList<Guid> governorates = Values(q.GovernorateIds, q.GovernorateId);
+        if (except != Governorate && governorates.Count > 0)
+        {
+            families = families.Where(b => b.GovernorateId != null && governorates.Contains(b.GovernorateId.Value));
+        }
+
+        IReadOnlyList<Guid> centers = Values(q.CenterIds, q.CenterId);
+        if (except != Center && centers.Count > 0)
+        {
+            families = families.Where(b => b.CenterId != null && centers.Contains(b.CenterId.Value));
+        }
+
+        IReadOnlyList<Guid> villages = Values(q.VillageIds, q.VillageId);
+        if (except != Village && villages.Count > 0)
+        {
+            families = families.Where(b => b.VillageId != null && villages.Contains(b.VillageId.Value));
+        }
+
+        if (q.NoStandardAddress is bool noAddress)
+        {
+            families = families.Where(b => b.GovernorateId == null == noAddress);
+        }
+
+        if (q.NetIncomeMin is decimal netMin)
+        {
+            families = families.Where(b => b.NetIncome >= netMin);
+        }
+
+        if (q.NetIncomeMax is decimal netMax)
+        {
+            families = families.Where(b => b.NetIncome <= netMax);
+        }
+
+        if (q.IncomePerCapitaMin is decimal pcMin)
+        {
+            families = families.Where(b => b.IncomePerCapita >= pcMin);
+        }
+
+        if (q.IncomePerCapitaMax is decimal pcMax)
+        {
+            families = families.Where(b => b.IncomePerCapita <= pcMax);
+        }
+
+        if (EnumInput.TryParseDefined(q.ResearcherOpinion, out ResearcherOpinion opinion))
+        {
+            families = families.Where(b => db.FamilyResearch.Any(r => r.Id == b.Id && r.ResearcherOpinion == opinion));
+        }
+
+        // FC A3: the needs filters (a sensitive root/category without Health answers empty - the handler's job).
+        families = NeedFilters.Apply(db, families, q, health);
+
+        // RD2 groups: sponsored (yes/no), needs (open/waiting), income (negativeNet/noIncome).
+        IReadOnlyList<string> sponsored = q.Sponsored ?? [];
+        if (except != Sponsored && sponsored.Count == 1 && sponsoredIds is not null)
+        {
+            Guid[] ids = [.. sponsoredIds];
+            families = sponsored[0] == Yes ? families.Where(b => ids.Contains(b.Id)) : families.Where(b => !ids.Contains(b.Id));
+        }
+
+        IReadOnlyList<string> needs = q.Needs ?? [];
+        if (except != Needs && needs.Count > 0)
+        {
+            families = families.Where(NeedsPredicate(db, health, needs.Contains(Open), needs.Contains(Waiting)));
+        }
+
+        IReadOnlyList<string> income = q.Income ?? [];
+        if (except != Income && income.Count > 0)
+        {
+            families = ApplyIncome(db, families, income.Contains(NegativeNet), income.Contains(NoIncome), health);
+        }
+
+        return families;
+    }
+
+    // ─── needs / income (M4) ──────────────────────────────────────────────────────────────────────────────────────────
+    // With Health the stored totals answer (FamilyTotalsService keeps them - ERD rule 6 included). Without it the rows
+    // answer, minus sensitive-root needs and lines and the money lines tied to them, under the same rule 6.
+
+    // Set-based (S6b): each health-filtered test is "the family id is IN one uncorrelated subquery" (a hash semi-join), never
+    // a subquery per family row.
+    private static IQueryable<Need> CountedNeeds(BeneficiariesDbContext db, bool health)
+    {
+        IQueryable<Guid> gone = db.Beneficiaries.Where(p => p.Status != BeneficiaryStatus.Active).Select(p => p.Id);
+        IQueryable<Need> needs = db.Needs.Where(n => n.BeneficiaryId == null || !gone.Contains(n.BeneficiaryId.Value));
+        if (health)
+        {
+            return needs;
+        }
+
+        IQueryable<Guid> sensitiveRoots = db.NeedCategories.Where(c => c.IsSensitive).Select(c => c.Id);
+        return needs.Where(n => !sensitiveRoots.Contains(n.CategoryId));
+    }
+
+    internal static System.Linq.Expressions.Expression<Func<Family, bool>> Not(System.Linq.Expressions.Expression<Func<Family, bool>> e) =>
+        System.Linq.Expressions.Expression.Lambda<Func<Family, bool>>(System.Linq.Expressions.Expression.Not(e.Body), e.Parameters);
+
+    /// <summary>"has an open need" OR-ed with "has a waiting line" (either flag may be off) - one translatable predicate.</summary>
+    internal static System.Linq.Expressions.Expression<Func<Family, bool>> NeedsPredicate(BeneficiariesDbContext db, bool health, bool open, bool waiting)
+    {
+        if (health)
+        {
+            return b => open && b.OpenNeedsCount > 0 || waiting && b.WaitingLinesCount > 0;
+        }
+
+        IQueryable<Need> counted = CountedNeeds(db, false);
+        IQueryable<Guid> openFamilies = counted.Where(n => NeedStatuses.Open.Contains(n.Status)).Select(n => n.FamilyId);
+        IQueryable<Guid> waitingFamilies =
+            from l in db.NeedLines
+            where l.Status == NeedLineStatus.Waiting
+            join n in counted on l.NeedId equals n.Id
+            select n.FamilyId;
+        return b => open && openFamilies.Contains(b.Id) || waiting && waitingFamilies.Contains(b.Id);
+    }
+
+    private static IQueryable<Family> ApplyIncome(BeneficiariesDbContext db, IQueryable<Family> families, bool negative, bool none, bool health)
+    {
+        if (health)
+        {
+            return families.Where(b => negative && b.NetIncome < 0 || none && b.TotalIncome == 0);
+        }
+
+        IQueryable<Guid> restricted = SensitiveNeeds.LineIds(db);
+        IQueryable<Guid> gone = db.Beneficiaries.Where(p => p.Status != BeneficiaryStatus.Active).Select(p => p.Id);
+        IQueryable<FamilyIncome> incomes = db.FamilyIncomes.Where(l => (l.BeneficiaryId == null || !gone.Contains(l.BeneficiaryId.Value))
+            && (l.NeedLineId == null || !restricted.Contains(l.NeedLineId.Value)));
+        IQueryable<FamilyExpense> expenses = db.FamilyExpenses.Where(l => (l.BeneficiaryId == null || !gone.Contains(l.BeneficiaryId.Value))
+            && (l.NeedLineId == null || !restricted.Contains(l.NeedLineId.Value)));
+        IQueryable<Guid> negativeFamilies = incomes.Select(l => new { l.FamilyId, l.Amount })
+            .Concat(expenses.Select(l => new { l.FamilyId, Amount = -l.Amount }))
+            .GroupBy(x => x.FamilyId)
+            .Where(g => g.Sum(x => x.Amount) < 0m)
+            .Select(g => g.Key);
+        IQueryable<Guid> withIncome = incomes.Where(l => l.Amount > 0).Select(l => l.FamilyId);
+        return families.Where(b => negative && negativeFamilies.Contains(b.Id) || none && !withIncome.Contains(b.Id));
+    }
+
+    /// <summary>One facet group's counts over a filtered set - a single grouped query per group (no per-row work).</summary>
+    public static async Task<IReadOnlyDictionary<string, int>> CountAsync(
+        BeneficiariesDbContext db, string group, IQueryable<Family> filtered, bool health, IReadOnlyCollection<Guid>? sponsoredIds,
+        CancellationToken ct)
+    {
+        switch (group)
+        {
+            case Status:
+                return (await filtered.GroupBy(b => b.Status).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct))
+                    .ToDictionary(x => x.Key.ToString(), x => x.Count);
+            case Priority:
+                return (await filtered.Where(b => b.PriorityId != null).GroupBy(b => b.PriorityId!.Value).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct))
+                    .ToDictionary(x => x.Key.ToString(), x => x.Count);
+            case Governorate:
+                return (await filtered.Where(b => b.GovernorateId != null).GroupBy(b => b.GovernorateId!.Value).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct))
+                    .ToDictionary(x => x.Key.ToString(), x => x.Count);
+            case Center:
+                return (await filtered.Where(b => b.CenterId != null).GroupBy(b => b.CenterId!.Value).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct))
+                    .ToDictionary(x => x.Key.ToString(), x => x.Count);
+            case Village:
+                return (await filtered.Where(b => b.VillageId != null).GroupBy(b => b.VillageId!.Value).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct))
+                    .ToDictionary(x => x.Key.ToString(), x => x.Count);
+            case CaseType:
+                return (await db.FamilyCaseTypes.Where(l => filtered.Any(b => b.Id == l.FamilyId))
+                        .GroupBy(l => l.CaseTypeId).Select(g => new { g.Key, Count = g.Select(l => l.FamilyId).Distinct().Count() }).ToListAsync(ct))
+                    .ToDictionary(x => x.Key.ToString(), x => x.Count);
+            case Sponsored:
+                {
+                    Guid[] ids = [.. sponsoredIds ?? []];
+                    var r = await filtered.GroupBy(_ => 1).Select(g => new { Yes = g.Count(b => ids.Contains(b.Id)), All = g.Count() }).FirstOrDefaultAsync(ct);
+                    return new Dictionary<string, int> { [Yes] = r?.Yes ?? 0, [No] = (r?.All ?? 0) - (r?.Yes ?? 0) };
+                }
+
+            case Needs:
+                {
+                    int open = await filtered.CountAsync(NeedsPredicate(db, health, true, false), ct);
+                    int waiting = await filtered.CountAsync(NeedsPredicate(db, health, false, true), ct);
+                    return new Dictionary<string, int> { [Open] = open, [Waiting] = waiting };
+                }
+
+            case Income:
+                return new Dictionary<string, int>
+                {
+                    [NegativeNet] = await ApplyIncome(db, filtered, true, false, health).CountAsync(ct),
+                    [NoIncome] = await ApplyIncome(db, filtered, false, true, health).CountAsync(ct),
+                };
+            default:
+                return new Dictionary<string, int>();
+        }
+    }
+}

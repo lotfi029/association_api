@@ -23,7 +23,7 @@ internal sealed class StockEndpoints : IEndpoint
     {
         app.MapGet("/api/inventory/stock", async (
             IQueryHandler<GetStockQuery, StockListPage> handler, CancellationToken ct,
-            Guid? warehouseId = null, Guid? supplierId = null, int page = 0, int pageSize = 50, string? kind = null) =>
+            Guid? warehouseId = null, Guid? supplierId = null, int page = 0, int pageSize = 20, string? kind = null) =>
         {
             Result<StockListPage> result = await handler.HandleAsync(new GetStockQuery(warehouseId, supplierId, page, pageSize, kind), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
@@ -36,7 +36,7 @@ internal sealed class StockEndpoints : IEndpoint
         app.MapGet("/api/inventory/transactions", async (
             IQueryHandler<GetStockMovementReportQuery, StockMovementListPage> handler, CancellationToken ct,
             DateOnly? fromDate = null, DateOnly? toDate = null, Guid? warehouseId = null, Guid? supplierId = null,
-            Guid? productId = null, string? transactionType = null, int page = 0, int pageSize = 50, string? kind = null) =>
+            Guid? productId = null, string? transactionType = null, int page = 0, int pageSize = 20, string? kind = null) =>
         {
             Result<StockMovementListPage> result = await handler.HandleAsync(
                 new GetStockMovementReportQuery(fromDate, toDate, warehouseId, supplierId, productId, transactionType, page, pageSize, Kind: kind), ct);
@@ -45,7 +45,7 @@ internal sealed class StockEndpoints : IEndpoint
 
         app.MapGet("/api/inventory/batches", async (
             IQueryHandler<GetBatchesQuery, BatchListPage> handler, CancellationToken ct,
-            Guid? warehouseId = null, Guid? supplierId = null, int page = 0, int pageSize = 50, string? kind = null) =>
+            Guid? warehouseId = null, Guid? supplierId = null, int page = 0, int pageSize = 20, string? kind = null) =>
         {
             Result<BatchListPage> result = await handler.HandleAsync(new GetBatchesQuery(warehouseId, supplierId, page, pageSize, kind), ct);
             return result.Match(Results.Ok, r => r.ToProblem());

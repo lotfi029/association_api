@@ -21,7 +21,7 @@ internal sealed class ReconciliationEndpoints : IEndpoint
 
         group.MapGet("/", async (
             IQueryHandler<GetReconciliationsQuery, ReconciliationPage> handler, CancellationToken ct,
-            Guid? accountId = null, string? status = null, int page = 1, int size = 50) =>
+            Guid? accountId = null, string? status = null, int page = 1, int size = 20) =>
             (await handler.HandleAsync(new GetReconciliationsQuery(accountId, status, page, size), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Reconciliation.View);
 
