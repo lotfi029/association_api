@@ -69,7 +69,7 @@ internal sealed class LoanEndpoints : IEndpoint
 
         loans.MapGet("/collections", async (HttpContext http, IQueryHandler<GetLoanCollectionsQuery, LoanCollectionPage> handler, CancellationToken ct,
                 DateOnly? from = null, DateOnly? to = null, string? status = null, bool? needsReview = null, Guid? centerId = null, Guid? villageId = null,
-                string? search = null, int page = 1, int pageSize = 50) =>
+                string? search = null, int page = 1, int pageSize = 20) =>
             (await handler.HandleAsync(new GetLoanCollectionsQuery(from, to, status, needsReview, centerId, villageId, search, page, pageSize), ct))
                 .Match(p =>
                 {

@@ -23,7 +23,8 @@ public sealed record FamilySummary(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? HasDisabledMember,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MatchedBeneficiaryRef? MatchedBeneficiary,
     FamilyAddressRef StandardAddress, bool? BenefitsFromFoodBank, bool? HasRationCard, FamilyTotals Totals,
-    string? ResearcherOpinion, string? ResearcherOpinionAr);
+    string? ResearcherOpinion, string? ResearcherOpinionAr,
+    int ActiveSponsorships = 0);
 
 public sealed record CaseTypeRef(Guid Id, string NameAr);
 
@@ -57,7 +58,23 @@ public sealed record GetFamiliesQuery(
     Guid? GovernorateId = null, Guid? CenterId = null, Guid? VillageId = null, bool? NoStandardAddress = null,
     decimal? NetIncomeMin = null, decimal? NetIncomeMax = null, decimal? IncomePerCapitaMin = null, decimal? IncomePerCapitaMax = null,
     string? ResearcherOpinion = null, Guid? NeedRootId = null, Guid? NeedCategoryId = null, bool? HasOpenNeeds = null,
-    bool? HasWaitingLines = null, bool? HasOpenMarriageNeed = null) : IQuery<IReadOnlyList<FamilySummary>>;
+    bool? HasWaitingLines = null, bool? HasOpenMarriageNeed = null,
+    IReadOnlyList<string>? Statuses = null, IReadOnlyList<Guid>? PriorityIds = null, IReadOnlyList<Guid>? GovernorateIds = null,
+    IReadOnlyList<Guid>? CenterIds = null, IReadOnlyList<Guid>? VillageIds = null, IReadOnlyList<Guid>? CaseTypeIds = null,
+    IReadOnlyList<string>? Sponsored = null, IReadOnlyList<string>? Needs = null, IReadOnlyList<string>? Income = null)
+    : IQuery<IReadOnlyList<FamilySummary>>;
+
+/// <summary>RD2 (redesign v2, A2, P2/M3): the facet counts of the families list - <c>GET /api/families/facets</c> takes
+/// EXACTLY the list's query string (one binder, one filter builder). Each group's counts apply every OTHER active filter
+/// and the search, never the group's own (so ticking a value never zeroes its siblings). Groups (keys → values):
+/// <c>status</c> (Active/Waiting/Suspended/Inactive), <c>priority</c>, <c>governorate</c>, <c>center</c> (only when exactly one
+/// governorate is chosen), <c>village</c> (only when exactly one centre is chosen), <c>caseType</c> (ids), <c>sponsored</c>
+/// (yes/no), <c>needs</c> (open/waiting), <c>income</c> (negativeNet/noIncome). Without <c>Members.Health</c> the needs and
+/// income groups leave out sensitive-root needs, lines and the money lines tied to them (M4). <see cref="Total"/> is the
+/// list's own total for the same query.</summary>
+public sealed record GetFamilyFacetsQuery(GetFamiliesQuery Filter) : IQuery<FamilyFacets>;
+
+public sealed record FamilyFacets(int Total, IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> Facets);
 
 public sealed record GetFamilyQuery(Guid Id) : IQuery<FamilySummary>;
 

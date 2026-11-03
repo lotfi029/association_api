@@ -60,9 +60,10 @@ import ex1 from './ex1.mjs';
 import fcfix1 from './fcfix1.mjs';
 import fcfix2 from './fcfix2.mjs';
 import ex2 from './ex2.mjs';
+import rd2 from './rd2.mjs';
 import { refreshTokens } from './rvlib.mjs';
 
-const RUNNERS = { kw, ds, ks1, ks2, se1, se2, se3, fix1, fix2, fix4, fix5, fix6, fin1, fin2, fin3, fin4, fin5, fin6, fin7, fin8, fin9, fin10, fin11, fin12, fin13, fin14, fin15, wa, csv1, rv1, rv2, rv3, rv4, rv5, rv6, da1, ld1, kx, kxf6, bs, fam, fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2 };
+const RUNNERS = { kw, ds, ks1, ks2, se1, se2, se3, fix1, fix2, fix4, fix5, fix6, fin1, fin2, fin3, fin4, fin5, fin6, fin7, fin8, fin9, fin10, fin11, fin12, fin13, fin14, fin15, wa, csv1, rv1, rv2, rv3, rv4, rv5, rv6, da1, ld1, kx, kxf6, bs, fam, fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, rd2 };
 const chosen = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const names = chosen.length ? chosen : Object.keys(RUNNERS);
 for (const n of names) if (!RUNNERS[n]) throw new Error(`unknown runner ${n} (known: ${Object.keys(RUNNERS).join(', ')})`);

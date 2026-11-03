@@ -27,7 +27,7 @@ internal sealed class ReportEndpoints : IEndpoint
 
         reports.MapGet("/stock", async (
             IQueryHandler<GetKitchenStockReportQuery, KitchenStockReportPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            Guid? kitchenId = null, Guid? productId = null, int page = 0, int pageSize = 50, bool export = false) =>
+            Guid? kitchenId = null, Guid? productId = null, int page = 0, int pageSize = 20, bool export = false) =>
         {
             if (export && !currentUser.HasPermission(KitchenPermissions.Reports.Export))
             {
@@ -40,7 +40,7 @@ internal sealed class ReportEndpoints : IEndpoint
 
         reports.MapGet("/consumption", async (
             IQueryHandler<GetConsumptionReportQuery, ConsumptionReportPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            Guid? kitchenId = null, Guid? productId = null, DateOnly? fromDate = null, DateOnly? toDate = null, int page = 0, int pageSize = 50, bool export = false) =>
+            Guid? kitchenId = null, Guid? productId = null, DateOnly? fromDate = null, DateOnly? toDate = null, int page = 0, int pageSize = 20, bool export = false) =>
         {
             if (export && !currentUser.HasPermission(KitchenPermissions.Reports.Export))
             {
@@ -53,7 +53,7 @@ internal sealed class ReportEndpoints : IEndpoint
 
         reports.MapGet("/production-cost", async (
             IQueryHandler<GetProductionCostReportQuery, ProductionCostReportPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            Guid? kitchenId = null, Guid? mealId = null, DateOnly? fromDate = null, DateOnly? toDate = null, int page = 0, int pageSize = 50, bool export = false) =>
+            Guid? kitchenId = null, Guid? mealId = null, DateOnly? fromDate = null, DateOnly? toDate = null, int page = 0, int pageSize = 20, bool export = false) =>
         {
             if (export && !currentUser.HasPermission(KitchenPermissions.Reports.Export))
             {
@@ -67,7 +67,7 @@ internal sealed class ReportEndpoints : IEndpoint
         reports.MapGet("/meal-distributions", async (
             IQueryHandler<GetMealDistributionReportQuery, MealDistributionReportPage> handler, ICurrentUser currentUser, CancellationToken ct,
             Guid? kitchenId = null, string? mode = null, Guid? familyId = null, DateOnly? fromDate = null, DateOnly? toDate = null,
-            int page = 0, int pageSize = 50, bool export = false) =>
+            int page = 0, int pageSize = 20, bool export = false) =>
         {
             if (export && !currentUser.HasPermission(KitchenPermissions.Reports.Export))
             {
@@ -81,7 +81,7 @@ internal sealed class ReportEndpoints : IEndpoint
 
         reports.MapGet("/material-waste", async (
             IQueryHandler<GetMaterialWasteReportQuery, MaterialWasteReportPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            Guid? kitchenId = null, DateOnly? fromDate = null, DateOnly? toDate = null, int page = 0, int pageSize = 50, bool export = false) =>
+            Guid? kitchenId = null, DateOnly? fromDate = null, DateOnly? toDate = null, int page = 0, int pageSize = 20, bool export = false) =>
         {
             if (export && !currentUser.HasPermission(KitchenPermissions.Reports.Export))
             {
@@ -94,7 +94,7 @@ internal sealed class ReportEndpoints : IEndpoint
 
         reports.MapGet("/meal-waste", async (
             IQueryHandler<GetMealWasteReportQuery, MealWasteReportPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            Guid? kitchenId = null, DateOnly? fromDate = null, DateOnly? toDate = null, int page = 0, int pageSize = 50, bool export = false) =>
+            Guid? kitchenId = null, DateOnly? fromDate = null, DateOnly? toDate = null, int page = 0, int pageSize = 20, bool export = false) =>
         {
             if (export && !currentUser.HasPermission(KitchenPermissions.Reports.Export))
             {
@@ -107,7 +107,7 @@ internal sealed class ReportEndpoints : IEndpoint
 
         reports.MapGet("/request-fulfilment", async (
             IQueryHandler<GetRequestFulfilmentReportQuery, RequestFulfilmentReportPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            Guid? kitchenId = null, DateOnly? fromDate = null, DateOnly? toDate = null, int page = 0, int pageSize = 50, bool export = false) =>
+            Guid? kitchenId = null, DateOnly? fromDate = null, DateOnly? toDate = null, int page = 0, int pageSize = 20, bool export = false) =>
         {
             if (export && !currentUser.HasPermission(KitchenPermissions.Reports.Export))
             {
@@ -120,7 +120,7 @@ internal sealed class ReportEndpoints : IEndpoint
 
         reports.MapGet("/planned-vs-produced", async (
             IQueryHandler<GetPlannedVsProducedReportQuery, PlannedVsProducedReportPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            Guid? kitchenId = null, int page = 0, int pageSize = 50, bool export = false) =>
+            Guid? kitchenId = null, int page = 0, int pageSize = 20, bool export = false) =>
         {
             if (export && !currentUser.HasPermission(KitchenPermissions.Reports.Export))
             {
@@ -133,7 +133,7 @@ internal sealed class ReportEndpoints : IEndpoint
 
         reports.MapGet("/material-returns", async (
             IQueryHandler<GetMaterialReturnReportQuery, MaterialReturnReportPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            Guid? kitchenId = null, DateOnly? fromDate = null, DateOnly? toDate = null, int page = 0, int pageSize = 50, bool export = false) =>
+            Guid? kitchenId = null, DateOnly? fromDate = null, DateOnly? toDate = null, int page = 0, int pageSize = 20, bool export = false) =>
         {
             if (export && !currentUser.HasPermission(KitchenPermissions.Reports.Export))
             {
@@ -148,7 +148,7 @@ internal sealed class ReportEndpoints : IEndpoint
         reports.MapGet("/extras", async (
             IQueryHandler<GetExtrasReportQuery, ExtrasReportPage> handler, ICurrentUser currentUser, CancellationToken ct,
             Guid? kitchenId = null, Guid? mealId = null, Guid? sponsorId = null, string? reason = null, string? charge = null,
-            DateOnly? fromDate = null, DateOnly? toDate = null, int page = 0, int pageSize = 50, bool export = false, string? format = null) =>
+            DateOnly? fromDate = null, DateOnly? toDate = null, int page = 0, int pageSize = 20, bool export = false, string? format = null) =>
         {
             bool csv = string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase);
             if (!csv && format is not null && !string.Equals(format, "json", StringComparison.OrdinalIgnoreCase))

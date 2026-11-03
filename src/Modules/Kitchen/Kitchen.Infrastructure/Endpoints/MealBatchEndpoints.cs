@@ -22,7 +22,7 @@ internal sealed class MealBatchEndpoints : IEndpoint
 
         batches.MapGet("/", async (
             IQueryHandler<GetMealBatchesQuery, MealBatchPage> handler, CancellationToken ct,
-            Guid? kitchenId = null, Guid? mealId = null, bool onlyAvailable = true, int page = 0, int pageSize = 50) =>
+            Guid? kitchenId = null, Guid? mealId = null, bool onlyAvailable = true, int page = 0, int pageSize = 20) =>
         {
             Result<MealBatchPage> result = await handler.HandleAsync(new GetMealBatchesQuery(kitchenId, mealId, onlyAvailable, page, pageSize), ct);
             return result.Match(Results.Ok, r => r.ToProblem());

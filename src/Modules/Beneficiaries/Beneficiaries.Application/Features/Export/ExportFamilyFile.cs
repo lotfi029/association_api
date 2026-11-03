@@ -67,7 +67,7 @@ internal sealed class ExportFamilyFileHandler(
         db.FamilyExports.Add(FamilyExport.Record(
             number, command.FamilyId, template, format, template == "dossier" ? ExportSections.Format(printed) : "form", health, actor, now));
         await db.SaveChangesAsync(ct);
-        string name = template == "dossier" ? "ملف-أسرة" : dossier is null ? "استمارة-بحث-حالة-فارغة" : "استمارة-بحث-حالة";
+        string name = template == "dossier" ? "ملف-مستفيد" : dossier is null ? "استمارة-بحث-حالة-فارغة" : "استمارة-بحث-حالة";
         string file = dossier is null ? $"{name}.{format}" : $"{name}-{dossier.Family.FamilyNumber}.{format}";
         return new ExportedFile(
             content, format == "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document", file, number);

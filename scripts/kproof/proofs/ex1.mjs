@@ -54,7 +54,7 @@ export default async function ex1(f) {
     const r = await download(admin, `/api/families/${sample}/export?format=pdf&template=dossier`);
     eq(r.status, 200, 'status');
     const cd = r.headers.get('content-disposition') ?? '';
-    ok(cd.includes(`filename*=UTF-8''`) && decodeURIComponent(cd.split(`filename*=UTF-8''`)[1]) === `ملف-أسرة-${fam.familyNumber}.pdf`, `RFC 5987 name: ${cd}`);
+    ok(cd.includes(`filename*=UTF-8''`) && decodeURIComponent(cd.split(`filename*=UTF-8''`)[1]) === `ملف-مستفيد-${fam.familyNumber}.pdf`, `RFC 5987 name: ${cd}`);
     eq(r.headers.get('cache-control'), 'no-store', 'Cache-Control');
     const number = r.headers.get('x-export-number');
     ok(/^EXP-\d{4}-\d{6}$/.test(number), `number ${number}`);
@@ -69,7 +69,7 @@ export default async function ex1(f) {
 
   await s.proof('2', 'pdftotext: family, every person, organisation, head NID, 3,000 / -500, every NED_, researcher', async () => {
     const text = pdfText(file);
-    const want = [fam.nameAr, ...people.map((p) => p.fullNameAr), 'رواد للأعمال الخيرية', 'ملف الأسرة', fam.familyNumber, research.researcherName, 'صافي الدخل', 'نصيب الفرد'];
+    const want = [fam.nameAr, ...people.map((p) => p.fullNameAr), 'رواد للأعمال الخيرية', 'ملف المستفيد', fam.familyNumber, research.researcherName, 'صافي الدخل', 'نصيب الفرد'];
     const missing = want.filter((w) => !compact(text).includes(compact(pdfForm(w))));
     eq(missing.join(' | '), '', 'Arabic words present');
     ok(text.includes(people.find((p) => p.isHead).nationalId), 'head national id');
@@ -137,7 +137,7 @@ export default async function ex1(f) {
     const r = await download(admin, `/api/families/${sample}/export?sections=4,9`);
     writeFileSync(`${OUT}/dossier-4-9.pdf`, r.body);
     const t = pdfText(`${OUT}/dossier-4-9.pdf`);
-    ok(t.includes(pdfForm('المرفقات')) && t.includes(pdfForm('الاحتياجات')) && !t.includes(pdfForm('وصف السكن')) && !t.includes(pdfForm('سجل الأسرة')), 'only sections 4 and 9');
+    ok(t.includes(pdfForm('المرفقات')) && t.includes(pdfForm('الاحتياجات')) && !t.includes(pdfForm('وصف السكن')) && !t.includes(pdfForm('سجل المستفيد')), 'only sections 4 and 9');
     eq((await download(admin, `/api/families/${sample}/export?sections=0`)).title, 'Export.InvalidSections', 'sections=0');
     eq((await download(admin, `/api/families/${sample}/export?sections=4,11`)).title, 'Export.InvalidSections', 'sections=11');
     eq((await download(admin, `/api/families/${sample}/export?format=xlsx`)).title, 'Export.InvalidFormat', 'format=xlsx');

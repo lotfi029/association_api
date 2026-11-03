@@ -38,7 +38,7 @@ internal sealed class FinanceReportEndpoints : IEndpoint
 
         reports.MapGet("/account-statement", async (
             ICurrentUser user, IQueryHandler<GetAccountStatementQuery, AccountStatement> handler, CancellationToken ct,
-            Guid accountId, DateOnly from, DateOnly to, int page = 1, int size = 50, string? format = null) =>
+            Guid accountId, DateOnly from, DateOnly to, int page = 1, int size = 20, string? format = null) =>
             await Respond(user, format, export => handler.HandleAsync(new GetAccountStatementQuery(accountId, from, to, page, size, export), ct),
                 FinanceReportCsv.AccountStatement, r => $"account-statement-{r.Number}-{r.From:yyyyMMdd}-{r.To:yyyyMMdd}.csv"))
             .RequirePermission(FinancePermissions.Reports.View);
@@ -123,7 +123,7 @@ internal sealed class FinanceReportEndpoints : IEndpoint
         reports.MapGet("/register", async (
             ICurrentUser user, IQueryHandler<GetRegisterQuery, RegisterPage> handler, CancellationToken ct,
             DateOnly? from = null, DateOnly? to = null, string? type = null, string? status = null, Guid? fundId = null, Guid? accountId = null,
-            Guid? categoryId = null, Guid? kitchenId = null, Guid? seasonId = null, int page = 1, int size = 50, string? format = null) =>
+            Guid? categoryId = null, Guid? kitchenId = null, Guid? seasonId = null, int page = 1, int size = 20, string? format = null) =>
             await Respond(user, format, export => handler.HandleAsync(new GetRegisterQuery(
                     from, to, type, status, fundId, accountId, categoryId, kitchenId, seasonId, page, size, export), ct),
                 FinanceReportCsv.Register, _ => "register.csv"))
@@ -350,7 +350,7 @@ internal static class FinanceReportCsv
         var sb = new StringBuilder();
         void Row(params object?[] cells) => sb.AppendLine(CsvFormat.Row(cells));
         Row("من", r.Range.From, "إلى", r.Range.To);
-        Row("التاريخ", "الرقم", "عكس", "الأسرة", "المبلغ", "التصنيف", "الحساب");
+        Row("التاريخ", "الرقم", "عكس", "المستفيد", "المبلغ", "التصنيف", "الحساب");
         foreach (SponsorshipPaidOutRow x in r.Rows)
         {
             Row(x.Date, x.Number, x.IsReversal, x.FamilyNameAr, x.Amount, x.CategoryNameAr, x.AccountNameAr);
@@ -376,7 +376,7 @@ internal static class FinanceReportCsv
     {
         var sb = new StringBuilder();
         void Row(params object?[] cells) => sb.AppendLine(CsvFormat.Row(cells));
-        Row("الكفالة", "الكافل", "الأسرة", "القسط", "تاريخ الاستحقاق", "أيام السماح", "أيام التأخير", "الفئة", "المتبقي", "هاتف الكافل");
+        Row("الكفالة", "الكافل", "المستفيد", "القسط", "تاريخ الاستحقاق", "أيام السماح", "أيام التأخير", "الفئة", "المتبقي", "هاتف الكافل");
         foreach (OverdueInstallmentRow x in r.Rows)
         {
             Row(x.SponsorshipNumber, x.SponsorNameAr, x.FamilyNameAr, x.SeqNo, x.DueDate, x.GraceDays, x.DaysOverdue, x.Bucket, x.Outstanding, x.SponsorPhone);

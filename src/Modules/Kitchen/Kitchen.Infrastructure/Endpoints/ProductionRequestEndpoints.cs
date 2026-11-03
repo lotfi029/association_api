@@ -39,7 +39,7 @@ internal sealed class ProductionRequestEndpoints : IEndpoint
 
         kitchen.MapGet("/reports/meals-by-sponsor", async (
             IQueryHandler<GetMealsBySponsorReportQuery, MealsBySponsorReportPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            Guid? kitchenId = null, DateOnly? from = null, DateOnly? to = null, int page = 0, int pageSize = 50, bool export = false) =>
+            Guid? kitchenId = null, DateOnly? from = null, DateOnly? to = null, int page = 0, int pageSize = 20, bool export = false) =>
         {
             if (export && !currentUser.HasPermission(KitchenPermissions.Reports.Export))
             {

@@ -25,24 +25,29 @@ internal sealed class FamilyEndpoints : IEndpoint
         RouteGroupBuilder families = app.MapGroup("/api/families").WithTags("Families");
         RouteGroupBuilder legacy = app.MapGroup("/api/beneficiaries").WithTags("Families (alias)");
 
-        families.MapGet("/", async (
-            IQueryHandler<GetFamiliesQuery, IReadOnlyList<FamilySummary>> handler, HttpContext http, CancellationToken ct,
-            bool includeInactive = false, string? searchText = null, int? page = null, int? pageSize = null,
-            Guid? caseTypeId = null, Guid? priorityId = null, string? sort = null,
-            Guid? incomeStatusId = null, bool? hasOrphans = null, bool? hasDisabledMember = null, Guid? educationStatusId = null,
-            Guid? mergedIntoId = null, string? status = null, bool? missingIdentity = null,
-            Guid? governorateId = null, Guid? centerId = null, Guid? villageId = null, bool? noStandardAddress = null,
-            decimal? netIncomeMin = null, decimal? netIncomeMax = null, decimal? incomePerCapitaMin = null, decimal? incomePerCapitaMax = null,
-            string? researcherOpinion = null, Guid? needRootId = null, Guid? needCategoryId = null, bool? hasOpenNeeds = null,
-            bool? hasWaitingLines = null, bool? hasOpenMarriageNeed = null) =>
+        // RD2 (M3/P7): the list and its facet counts read the query string through ONE binder (comma lists accepted).
+        families.MapGet("/", async (IQueryHandler<GetFamiliesQuery, IReadOnlyList<FamilySummary>> handler, HttpContext http, CancellationToken ct) =>
         {
-            Result<IReadOnlyList<FamilySummary>> result = await handler.HandleAsync(
-                new GetFamiliesQuery(
-                    includeInactive, searchText, page, pageSize, caseTypeId, priorityId, sort,
-                    incomeStatusId, hasOrphans, hasDisabledMember, educationStatusId, mergedIntoId, status, missingIdentity,
-                    governorateId, centerId, villageId, noStandardAddress, netIncomeMin, netIncomeMax, incomePerCapitaMin,
-                    incomePerCapitaMax, researcherOpinion, needRootId, needCategoryId, hasOpenNeeds, hasWaitingLines, hasOpenMarriageNeed), ct);
+            Result<GetFamiliesQuery> query = FamilyQueryBinder.TryBind(http.Request.Query);
+            if (query.IsFailure)
+            {
+                return query.ToProblem();
+            }
+
+            Result<IReadOnlyList<FamilySummary>> result = await handler.HandleAsync(query.Value!, ct);
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
+        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
+
+        families.MapGet("/facets", async (IQueryHandler<GetFamilyFacetsQuery, FamilyFacets> handler, HttpContext http, CancellationToken ct) =>
+        {
+            Result<GetFamiliesQuery> query = FamilyQueryBinder.TryBind(http.Request.Query);
+            if (query.IsFailure)
+            {
+                return query.ToProblem();
+            }
+
+            Result<FamilyFacets> result = await handler.HandleAsync(new GetFamilyFacetsQuery(query.Value!), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
 
         legacy.MapGet("/", async (

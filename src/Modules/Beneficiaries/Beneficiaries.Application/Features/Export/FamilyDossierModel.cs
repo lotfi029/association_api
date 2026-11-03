@@ -14,7 +14,7 @@ internal sealed record ExportStamp(string ExportNumber, string IssuedByAr, DateT
 /// <c>Members.Health</c>; Deceased/Left people are listed and marked (D5); cancelled lines come last (D6).</summary>
 internal static class FamilyDossierModel
 {
-    public const string Title = "ملف الأسرة";
+    public const string Title = "ملف المستفيد";
     public const string Confidential = "سري — للاستخدام الداخلي";
 
     public static DocumentModel Build(FamilyDossier d, OrganizationBranding branding, ExportStamp stamp, IReadOnlySet<int> sections)
@@ -94,17 +94,17 @@ internal static class FamilyDossierModel
         blocks.Add(new DocText(
             $"سري — يحتوي على بيانات شخصية{(d.IncludeHealth ? " وصحية" : "")}. للاستخدام الداخلي في {branding.Name} فقط، ولا يُسلَّم لغير المختصين.", DocTextStyle.Center));
         return new DocumentModel(
-            new PdfPageInfo(Title, $"رقم الأسرة {f.FamilyNumber}", stamp.ExportNumber, $"{f.FamilyNumber} · {stamp.ExportNumber}", Confidential), blocks);
+            new PdfPageInfo(Title, $"رقم المستفيد {f.FamilyNumber}", stamp.ExportNumber, $"{f.FamilyNumber} · {stamp.ExportNumber}", Confidential), blocks);
     }
 
     private static void FamilyData(List<DocBlock> blocks, FamilyDossier d)
     {
         FamilySummary f = d.Family;
-        blocks.Add(new DocSection(1, "بيانات الأسرة"));
+        blocks.Add(new DocSection(1, "بيانات المستفيد"));
         blocks.Add(new DocKeyValues(
         [
-            ("رقم الأسرة", f.FamilyNumber), ("اسم الأسرة", f.NameAr),
-            ("حالة الأسرة", $"{f.StatusAr} — منذ {Date(f.StatusSince)}"), ("هاتف التواصل", Text(f.Phone)),
+            ("رقم المستفيد", f.FamilyNumber), ("اسم المستفيد", f.NameAr),
+            ("حالة المستفيد", $"{f.StatusAr} — منذ {Date(f.StatusSince)}"), ("هاتف التواصل", Text(f.Phone)),
             ("المحافظة", Text(f.StandardAddress.GovernorateAr)), ("المركز / القسم", Text(f.StandardAddress.CenterAr)),
             ("القرية / الشياخة", Text(f.StandardAddress.VillageAr)), ("العنوان التفصيلي", Text(f.StandardAddress.Detail)),
             ("الأولوية", Text(f.Priority?.NameAr)), ("حالة الدخل", Text(f.IncomeStatus?.NameAr)),
@@ -133,7 +133,7 @@ internal static class FamilyDossierModel
             List<string> cells =
             [
                 (++i).ToString(CultureInfo.InvariantCulture),
-                string.Join("\n", new[] { p.FullNameAr, p.IsHead ? "رب الأسرة" : null, p.BeneficiaryNumber, p.Nickname is null ? null : $"«{p.Nickname}»" }.Where(x => x is not null)),
+                string.Join("\n", new[] { p.FullNameAr, p.IsHead ? "العائل" : null, p.BeneficiaryNumber, p.Nickname is null ? null : $"«{p.Nickname}»" }.Where(x => x is not null)),
                 Relation(p),
                 $"{p.IdTypeAr}\n{Text(p.NationalId)}{(p.IdentityComplete ? "" : "\n(هوية ناقصة)")}",
                 $"{Date(p.DateOfBirth)}\n{Age(p.AgeYears)}",
@@ -152,7 +152,7 @@ internal static class FamilyDossierModel
                 : $"{p.StatusAr} — {Date(p.StatusDate)}");
             return (IReadOnlyList<string>)cells;
         })];
-        blocks.Add(new DocSection(2, "المستفيدون (أفراد الأسرة)"));
+        blocks.Add(new DocSection(2, "أفراد الأسرة"));
         blocks.Add(new DocTable(columns, rows));
     }
 
@@ -273,7 +273,7 @@ internal static class FamilyDossierModel
 
     private static void History(List<DocBlock> blocks, FamilyDossier d)
     {
-        blocks.Add(new DocSection(10, "سجل الأسرة"));
+        blocks.Add(new DocSection(10, "سجل المستفيد"));
         blocks.Add(new DocTable(
             [new("التاريخ", 1), new("الحدث", 1.5f), new("التفاصيل", 3), new("بواسطة", 1.3f)],
             [.. d.History.Select(h => (IReadOnlyList<string>)[Instant(h.AtUtc), HistoryWords.Event(h), HistoryWords.Details(h), Text(h.UserNameAr)])]));
@@ -304,8 +304,8 @@ internal static class HistoryWords
         string action = h.Action switch { "Create" => "إضافة", "Delete" => "حذف", _ => "تعديل" };
         string entity = h.Entity switch
         {
-            "Family" => "بيانات الأسرة",
-            "Beneficiary" => "مستفيد",
+            "Family" => "بيانات المستفيد",
+            "Beneficiary" => "فرد",
             "FamilyCaseType" => "تصنيف الخدمة",
             "Attachment" => "مرفق",
             "FamilyHousing" => "بيانات السكن",

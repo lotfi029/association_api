@@ -40,14 +40,20 @@ internal static class NeedFilters
                 && (n.CategoryId == category || db.NeedLines.Any(l => l.NeedId == n.Id && l.CategoryId == category))));
         }
 
+        // RD2 (M4): without Members.Health «بها احتياجات مفتوحة» / «بها بنود انتظار» leave out sensitive-root needs and
+        // lines (the facet counts use the same predicate); with it, the stored totals answer as before.
         if (query.HasOpenNeeds is bool open)
         {
-            families = families.Where(f => f.OpenNeedsCount > 0 == open);
+            families = open
+                ? families.Where(FamilyFilters.NeedsPredicate(db, health, true, false))
+                : families.Where(FamilyFilters.Not(FamilyFilters.NeedsPredicate(db, health, true, false)));
         }
 
         if (query.HasWaitingLines is bool waiting)
         {
-            families = families.Where(f => f.WaitingLinesCount > 0 == waiting);
+            families = waiting
+                ? families.Where(FamilyFilters.NeedsPredicate(db, health, false, true))
+                : families.Where(FamilyFilters.Not(FamilyFilters.NeedsPredicate(db, health, false, true)));
         }
 
         if (query.HasOpenMarriageNeed is bool marriage)

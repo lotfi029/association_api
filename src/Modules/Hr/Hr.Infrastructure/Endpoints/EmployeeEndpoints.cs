@@ -28,7 +28,7 @@ internal sealed class EmployeeEndpoints : IEndpoint
         employees.MapGet("/", async (
             IQueryHandler<GetEmployeesQuery, EmployeeListPage> handler, CancellationToken ct,
             string? searchText = null, Guid? departmentId = null, int? jobTitleId = null, string? status = null,
-            bool? hasSystemAccess = null, Guid? roleId = null, int page = 0, int pageSize = 50) =>
+            bool? hasSystemAccess = null, Guid? roleId = null, int page = 0, int pageSize = 20) =>
         {
             Result<EmployeeListPage> result = await handler.HandleAsync(
                 new GetEmployeesQuery(searchText, departmentId, jobTitleId, status, hasSystemAccess, roleId, page, pageSize), ct);

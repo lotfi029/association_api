@@ -21,7 +21,7 @@ internal sealed class InventoryDocumentsEndpoints : IEndpoint
         app.MapGet("/api/inventory/documents", async (
             IQueryHandler<GetInventoryDocumentsQuery, InventoryDocumentPage> handler, CancellationToken ct,
             string? type = null, string? status = null, Guid? warehouseId = null, string? kind = null,
-            DateOnly? from = null, DateOnly? to = null, string? search = null, int page = 1, int size = 50) =>
+            DateOnly? from = null, DateOnly? to = null, string? search = null, int page = 1, int size = 20) =>
         {
             Result<InventoryDocumentPage> result = await handler.HandleAsync(
                 new GetInventoryDocumentsQuery(type, status, warehouseId, kind, from, to, search, page, size), ct);

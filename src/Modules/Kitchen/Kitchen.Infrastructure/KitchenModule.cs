@@ -40,6 +40,7 @@ internal sealed class KitchenModule : IModule
         services.AddScoped<IRecentActivitySource, Discovery.KitchenActivitySource>();
         services.AddScoped<IKitchenProductionReader, KitchenProductionReader>();
         services.AddScoped<IKitchenSeasonReader, Seasons.KitchenSeasonReader>();
+        services.AddScoped<IKitchenSponsorReader, Seasons.KitchenSponsorReader>(); // RD2 (P5)
 
         // FIX-5 (V6): the accounting seam - TryAdd, so a module that registers its own IIngredientValueSource first wins.
         services.TryAddScoped<Kitchen.Contracts.Costing.IIngredientValueSource, Costing.ReceiptIngredientValueSource>();

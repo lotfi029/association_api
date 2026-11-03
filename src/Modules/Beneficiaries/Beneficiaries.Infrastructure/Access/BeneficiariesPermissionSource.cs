@@ -24,30 +24,31 @@ internal sealed class BeneficiariesPermissionSource : IPermissionSource
 
     private static IReadOnlyList<PermissionDefinition> DeclareBeneficiaries() =>
     [
-        Def(BeneficiariesPermissions.Beneficiaries.View, "Beneficiaries", "View", "عرض الأسر والمستفيدين"),
-        Def(BeneficiariesPermissions.Beneficiaries.Create, "Beneficiaries", "Create", "إضافة أسرة", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
-        Def(BeneficiariesPermissions.Beneficiaries.Update, "Beneficiaries", "Update", "تعديل بيانات الأسرة والمستفيدين", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
-        Def(BeneficiariesPermissions.Beneficiaries.ChangeStatus, "Beneficiaries", "ChangeStatus", "تغيير حالة الأسرة", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
-        Def(BeneficiariesPermissions.Beneficiaries.Delete, "Beneficiaries", "Delete", "حذف أسرة غير نشطة", isDangerous: true, impliedBy: BeneficiariesPermissions.Beneficiaries.View),
+        Def(BeneficiariesPermissions.Beneficiaries.View, "Beneficiaries", "View", "عرض المستفيدين وأفرادهم"),
+        Def(BeneficiariesPermissions.Beneficiaries.Create, "Beneficiaries", "Create", "إضافة مستفيد", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
+        Def(BeneficiariesPermissions.Beneficiaries.Update, "Beneficiaries", "Update", "تعديل بيانات المستفيد وأفراده", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
+        Def(BeneficiariesPermissions.Beneficiaries.ChangeStatus, "Beneficiaries", "ChangeStatus", "تغيير حالة المستفيد", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
+        Def(BeneficiariesPermissions.Beneficiaries.Delete, "Beneficiaries", "Delete", "حذف مستفيد غير نشط", isDangerous: true, impliedBy: BeneficiariesPermissions.Beneficiaries.View),
     ];
 
     // BS-A3: granted by InventoryRoleSeeder's Seed.BeneficiaryAttachmentsV1 to every role holding Beneficiaries.View / .Update.
     private static IReadOnlyList<PermissionDefinition> DeclareAttachments() =>
     [
-        Def(BeneficiariesPermissions.Attachments.View, "BeneficiaryAttachments", "View", "عرض مرفقات الأسرة", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
-        Def(BeneficiariesPermissions.Attachments.Manage, "BeneficiaryAttachments", "Manage", "إدارة مرفقات الأسرة", impliedBy: BeneficiariesPermissions.Attachments.View),
+        Def(BeneficiariesPermissions.Attachments.View, "BeneficiaryAttachments", "View", "عرض مرفقات المستفيد", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
+        Def(BeneficiariesPermissions.Attachments.Manage, "BeneficiaryAttachments", "Manage", "إدارة مرفقات المستفيد", impliedBy: BeneficiariesPermissions.Attachments.View),
     ];
 
-    // FC A1: labels say «الأسر / المستفيدون» (a family = الأسرة, a person = المستفيد); codes and count unchanged.
+    // RD2 (redesign v2, A5): labels say «المستفيد» for the household, «الفرد» for a person, «العائل» for the head;
+    // codes and count unchanged. (FC A1 had «الأسر / المستفيدون».)
     // FAM-A2: granted by InventoryRoleSeeder's Seed.FamiliesV1 to every role holding Beneficiaries.Update.
     // FAM-A6 (D3): only LabelAr text changed in this file («مستفيد» → «الأسرة/الأسر», a beneficiary IS a family since FAM);
     // the permission strings, entity keys and count are unchanged. The catalog sends no entity heading - the web's
     // enum-labels.ts owns those.
     private static IReadOnlyList<PermissionDefinition> DeclareFamilies() =>
     [
-        Def(BeneficiariesPermissions.Beneficiaries.Restructure, "Beneficiaries", "Restructure", "إعادة هيكلة الأسر (تغيير رب الأسرة، النقل، الدمج)", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
-        Def(BeneficiariesPermissions.Beneficiaries.Export, "Beneficiaries", "Export", "تصدير ملف الأسرة", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
-        Def(BeneficiariesPermissions.Members.Health, "FamilyMembers", "Health", "عرض وتعديل البيانات الصحية للمستفيدين", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
+        Def(BeneficiariesPermissions.Beneficiaries.Restructure, "Beneficiaries", "Restructure", "إعادة هيكلة المستفيدين (تغيير العائل، النقل، الدمج)", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
+        Def(BeneficiariesPermissions.Beneficiaries.Export, "Beneficiaries", "Export", "تصدير ملف المستفيد", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
+        Def(BeneficiariesPermissions.Members.Health, "FamilyMembers", "Health", "عرض وتعديل البيانات الصحية للأفراد", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
     ];
 
     private static PermissionDefinition Def(

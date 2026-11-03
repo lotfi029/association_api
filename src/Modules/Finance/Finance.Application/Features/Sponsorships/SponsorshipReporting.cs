@@ -111,7 +111,12 @@ internal sealed class SponsorshipMoney(Dictionary<DateOnly, decimal> collected, 
 /// <summary>BS-A9: what <see cref="SponsorDueBuilder"/> produces - every sponsor's row (unfiltered, sorted by
 /// <c>TotalDue</c>) and the month's totals over the same rows.</summary>
 internal sealed record SponsorDueResult(
-    IReadOnlyList<SponsorDueRow> Rows, decimal Required, decimal Collected, int Sponsorships, int Sponsors, decimal LateEarlier);
+    IReadOnlyList<SponsorDueRow> Rows, decimal Required, decimal Collected, int Sponsorships, int Sponsors, decimal LateEarlier)
+{
+    /// <summary>RD2 (redesign v2): the sponsors with ANY late installment (this month's included) - the sponsors list's
+    /// «متأخرات» facet value, from the same late rule (<see cref="OverdueInstallments"/>).</summary>
+    public IReadOnlySet<Guid> LateSponsors { get; init; } = new HashSet<Guid>();
+}
 
 /// <summary>
 /// BS-A9 (D3, D6): the ONE place that builds the sponsors' "what is owed this month" rows - the dashboard takes the first 20
@@ -146,8 +151,10 @@ internal static class SponsorDueBuilder
                 })
             .ToListAsync(ct);
 
+        List<(Sponsorship Sponsorship, SponsorshipInstallment Installment, int Grace, int Days)> allLate =
+            await OverdueInstallments.LoadAsync(db, fundContext, today, null, fundId, ct);
         List<(Sponsorship Sponsorship, SponsorshipInstallment Installment, int Grace, int Days)> late =
-            [.. (await OverdueInstallments.LoadAsync(db, fundContext, today, null, fundId, ct)).Where(x => x.Installment.DueDate < monthStart)];
+            [.. allLate.Where(x => x.Installment.DueDate < monthStart)];
 
         HashSet<Guid> sponsorIds = [.. grouped.Select(x => x.SponsorSupplierId), .. late.Select(x => x.Sponsorship.SponsorSupplierId)];
         Guid?[] lookup = [.. sponsorIds.Select(id => (Guid?)id)];
@@ -181,6 +188,9 @@ internal static class SponsorDueBuilder
 
         return new SponsorDueResult(
             rows, grouped.Sum(x => x.Required), grouped.Sum(x => x.Paid), grouped.Count(x => x.DueRows > 0),
-            grouped.Where(x => x.DueRows > 0).Select(x => x.SponsorSupplierId).Distinct().Count(), late.Sum(x => x.Installment.ExpectedAmount - x.Installment.PaidAmount));
+            grouped.Where(x => x.DueRows > 0).Select(x => x.SponsorSupplierId).Distinct().Count(), late.Sum(x => x.Installment.ExpectedAmount - x.Installment.PaidAmount))
+        {
+            LateSponsors = allLate.Select(x => x.Sponsorship.SponsorSupplierId).ToHashSet(),
+        };
     }
 }
