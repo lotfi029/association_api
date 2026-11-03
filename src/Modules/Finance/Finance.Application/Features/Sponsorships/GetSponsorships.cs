@@ -166,10 +166,10 @@ internal static class SponsorshipReadModel
 
         // SPM: the Monthly rows' «هذا الشهر» is their sponsor's status in his own shown month (one set-based load).
         Guid[] monthlySponsors = [.. rows.Where(s => s.IsMonthly).Select(s => s.SponsorSupplierId).Distinct()];
-        SponsorMonth.SponsorMonthData? monthData = monthlySponsors.Length == 0 ? null
-            : await SponsorMonth.SponsorMonthData.LoadAsync(db, fundContext, null, monthlySponsors.Length == 1 ? monthlySponsors[0] : null, ct);
+        // S7: read even when the page has no Monthly row (an empty set), so the command count never depends on the rows.
+        SponsorMonth.SponsorMonthData? monthData = await SponsorMonth.SponsorMonthData.LoadAsync(db, fundContext, null, null, ct, monthlySponsors);
         Guid[] lineIds = [.. rows.Where(s => s.NeedLineId != null).Select(s => s.NeedLineId!.Value).Distinct()];
-        Dictionary<Guid, string> lineNames = needs is null || lineIds.Length == 0 ? []
+        Dictionary<Guid, string> lineNames = needs is null ? []
             : (await needs.GetAsync(lineIds, health, ct)).ToDictionary(l => l.Id, l => l.CategoryNameAr);
 
         Guid[] ids = [.. rows.Select(s => s.Id)];

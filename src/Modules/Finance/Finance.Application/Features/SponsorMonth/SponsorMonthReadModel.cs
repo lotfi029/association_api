@@ -101,7 +101,8 @@ internal sealed class SponsorMonthData
         int grace = Grace(sponsor);
         string status = SponsorMonthRules.Status(required, paid, m, today, grace);
         return new SponsorMonthRow(
-            sponsor, who.NameAr, who.SupplierType, who.Phone, who.IsActive, m, SponsorMonthRules.MonthAr(m), kind, shown.ReasonAr,
+            sponsor, who.NameAr, who.SupplierType, who.Phone, who.IsActive, m, SponsorMonthRules.MonthAr(m), kind,
+            kind == "Manual" ? $"عرض يدوي لشهر {SponsorMonthRules.MonthAr(m)}" : shown.ReasonAr,
             kind == nameof(ShownMonthKind.Next) ? SponsorMonthRules.MonthAr(SponsorMonthRules.MonthOf(today)) : null,
             required, Households(sponsor, m), paid, pending, SponsorMonthRules.Remaining(required, paid),
             SponsorMonthRules.Available(required, paid, pending), Balance(sponsor), PendingPayments(sponsor), LastPayment(sponsor),
@@ -110,10 +111,13 @@ internal sealed class SponsorMonthData
     }
 
     public static async Task<SponsorMonthData> LoadAsync(
-        FinanceDbContext db, IFundContext fundContext, Guid? fundId, Guid? supplierId, CancellationToken ct)
+        FinanceDbContext db, IFundContext fundContext, Guid? fundId, Guid? supplierId, CancellationToken ct,
+        IReadOnlyCollection<Guid>? supplierIds = null)
     {
+        Guid[]? some = supplierIds is null ? null : [.. supplierIds];
         IQueryable<Sponsorship> sponsorships = db.Sponsorships.ApplyFundScope(fundContext)
-            .Where(s => (fundId == null || s.FundId == fundId) && (supplierId == null || s.SponsorSupplierId == supplierId));
+            .Where(s => (fundId == null || s.FundId == fundId) && (supplierId == null || s.SponsorSupplierId == supplierId)
+                && (some == null || some.Contains(s.SponsorSupplierId)));
         List<MonthlyRow> monthly = await MonthlyTermsLoader.LoadAsync(db, sponsorships, ct);
 
         Guid[] funds = [.. fundContext.AccessibleFundIds];
@@ -121,6 +125,7 @@ internal sealed class SponsorMonthData
         var credits = await (
             from c in db.SponsorMonthCredits.AsNoTracking()
             where (all || funds.Contains(c.FundId)) && (fundId == null || c.FundId == fundId) && (supplierId == null || c.SupplierId == supplierId)
+                && (some == null || some.Contains(c.SupplierId))
             join t in db.FinancialTransactions.AsNoTracking() on c.TransactionId equals t.Id into tj
             from t in tj.DefaultIfEmpty()
             select new
@@ -142,7 +147,8 @@ internal sealed class SponsorMonthData
 
         var payments = await db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext)
             .Where(t => t.IsSponsorPayment && t.Type == TransactionType.Income && t.SourceSupplierId != null
-                && (fundId == null || t.FundId == fundId) && (supplierId == null || t.SourceSupplierId == supplierId))
+                && (fundId == null || t.FundId == fundId) && (supplierId == null || t.SourceSupplierId == supplierId)
+                && (some == null || some.Contains(t.SourceSupplierId!.Value)))
             .Select(t => new
             {
                 t.Id,
@@ -162,7 +168,8 @@ internal sealed class SponsorMonthData
             .ToDictionaryAsync(x => x.Key, x => x.Count, ct);
 
         Dictionary<Guid, int> grace = await db.SponsorSettings.AsNoTracking()
-            .Where(x => supplierId == null || x.SupplierId == supplierId).ToDictionaryAsync(x => x.SupplierId, x => x.GraceDays, ct);
+            .Where(x => (supplierId == null || x.SupplierId == supplierId) && (some == null || some.Contains(x.SupplierId)))
+            .ToDictionaryAsync(x => x.SupplierId, x => x.GraceDays, ct);
         int defaultGrace = await FinanceSettingsReader.GetIntAsync(db, FinanceSettingKeys.SponsorshipGraceDays, 0, ct);
         int switchDay = Math.Clamp(
             await FinanceSettingsReader.GetIntAsync(db, FinanceSettingKeys.SponsorshipMonthSwitchDay, SponsorMonthRules.DefaultSwitchDay, ct), 1, 28);

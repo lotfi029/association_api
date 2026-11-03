@@ -64,11 +64,7 @@ internal sealed class SponsorshipNeedDirectory(BeneficiariesDbContext db) : ISpo
 
     public async Task<IReadOnlyList<SponsorshipNeedLine>> GetAsync(IReadOnlyCollection<Guid> lineIds, bool includeSensitive, CancellationToken ct = default)
     {
-        if (lineIds.Count == 0)
-        {
-            return [];
-        }
-
+        // S7: queried even for no id, so a list's command count never depends on its rows.
         Guid[] ids = [.. lineIds];
         return await MapAsync(await Lines(includeSensitive).Where(x => ids.Contains(x.Id)).ToListAsync(ct), ct);
     }
@@ -152,21 +148,17 @@ internal sealed class SponsorshipNeedDirectory(BeneficiariesDbContext db) : ISpo
         return root.IsSponsorable && root.IsActive;
     }
 
+    /// <summary>S7: always three name reads (people, categories, villages), whatever the rows - a fixed command count.</summary>
     private async Task<IReadOnlyList<SponsorshipNeedLine>> MapAsync(List<Raw> rows, CancellationToken ct)
     {
-        if (rows.Count == 0)
-        {
-            return [];
-        }
-
         Guid[] personIds = [.. rows.Where(r => r.BeneficiaryId is not null).Select(r => r.BeneficiaryId!.Value).Distinct()];
         Guid[] categoryIds = [.. rows.Select(r => r.CategoryId).Distinct()];
         Guid[] villageIds = [.. rows.Where(r => r.VillageId is not null).Select(r => r.VillageId!.Value).Distinct()];
-        Dictionary<Guid, string> people = personIds.Length == 0 ? [] : await db.Beneficiaries.AsNoTracking()
+        Dictionary<Guid, string> people = await db.Beneficiaries.AsNoTracking()
             .Where(b => personIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, b => b.FullNameAr, ct);
         Dictionary<Guid, string> categories = await db.NeedCategories.AsNoTracking()
             .Where(c => categoryIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.NameAr, ct);
-        Dictionary<Guid, string> villages = villageIds.Length == 0 ? [] : await db.Villages.AsNoTracking()
+        Dictionary<Guid, string> villages = await db.Villages.AsNoTracking()
             .Where(v => villageIds.Contains(v.Id)).ToDictionaryAsync(v => v.Id, v => v.NameAr, ct);
         return [.. rows.Select(r => new SponsorshipNeedLine(
             r.Id, r.NeedId, r.FamilyId, r.FamilyNumber, r.FamilyNameAr, r.VillageId is Guid v ? villages.GetValueOrDefault(v) : null,

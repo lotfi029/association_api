@@ -33,11 +33,8 @@ internal static class MonthlyTermsLoader
                 s.EndMonth,
             })
             .ToListAsync(ct);
-        if (rows.Count == 0)
-        {
-            return [];
-        }
 
+        // S7: the amounts and pauses are read even for no row, so a request's command count never depends on the data.
         Guid[] ids = [.. rows.Select(r => r.Id)];
         ILookup<Guid, (DateOnly, decimal)> amounts = (await db.SponsorshipAmounts.AsNoTracking().Where(a => ids.Contains(a.SponsorshipId))
             .Select(a => new { a.SponsorshipId, a.FromMonth, a.Amount }).ToListAsync(ct))

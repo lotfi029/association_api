@@ -835,8 +835,10 @@ export default async function bs(f) {
     const row = lines.find((l) => l.includes(number)) ?? '';
     log(`bs A8.4: ${status}; header «${lines[0]}»; row «${row}»`);
     eq(status, 200, 'CSV');
-    ok(lines[0].endsWith('تاريخ البدء,تاريخ الانتهاء,مفتوحة'), 'the three columns');
-    ok(row.endsWith(`${today().split('-').reverse().join('/')},,نعم`), 'start dd/MM/yyyy, no end, open-ended نعم');
+    // SPM (S5): two monthly-model columns are APPENDED after these three; the three keep their positions (11-13).
+    const head = lines[0].split(',');
+    ok(head.slice(10, 13).join(',') === 'تاريخ البدء,تاريخ الانتهاء,مفتوحة', 'the three columns');
+    ok(row.split(',').slice(10, 13).join(',') === `${today().split('-').reverse().join('/')},,نعم`, 'start dd/MM/yyyy, no end, open-ended نعم');
     ok(!ISO.test(text), 'no ISO date');
   });
 
