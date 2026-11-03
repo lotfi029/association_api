@@ -27,8 +27,8 @@ internal sealed class SponsorshipEndpoints : IEndpoint
         finance.MapGet("/sponsorships", async (
             IQueryHandler<GetSponsorshipsQuery, SponsorshipPage> handler, CancellationToken ct,
             string? status = null, Guid? sponsorId = null, Guid? familyId = null, bool overdueOnly = false, int page = 1, int size = 20,
-            Guid? beneficiaryId = null) =>
-            (await handler.HandleAsync(new GetSponsorshipsQuery(status, sponsorId, familyId, overdueOnly, page, size, beneficiaryId), ct)).Match(Results.Ok, r => r.ToProblem()))
+            Guid? beneficiaryId = null, int? model = null) =>
+            (await handler.HandleAsync(new GetSponsorshipsQuery(status, sponsorId, familyId, overdueOnly, page, size, beneficiaryId, model), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Sponsorships.View);
 
         // BS-A5 (change #5): totals all-time by default (A7), ?from&to on the document date, ?fundId (404 out of scope - R10).

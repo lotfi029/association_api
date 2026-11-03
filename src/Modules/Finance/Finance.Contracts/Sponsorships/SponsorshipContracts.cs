@@ -49,7 +49,9 @@ public sealed record SponsorshipDetail(
     DateOnly StartDate, DateOnly? EndDate, string Status, string? Purpose, string? Notes, DateOnly? SuspendedFrom, string? CancelReason,
     string? CompleteReason, int GraceDays, SponsorshipTotals Totals,
     IReadOnlyList<InstallmentItem> Installments, IReadOnlyList<SponsorshipPaymentItem> Payments, bool IsOpenEnded, SponsorshipMemberRef? Member,
-    IReadOnlyList<SponsorshipHistoryItem>? History = null, string? FamilyNumber = null);
+    IReadOnlyList<SponsorshipHistoryItem>? History = null, string? FamilyNumber = null,
+    int Model = 1, decimal? MonthlyAmount = null, DateOnly? StartMonth = null, DateOnly? EndMonth = null, Guid? NeedLineId = null,
+    string? NeedCategoryNameAr = null, string? ThisMonthStatus = null, string? ThisMonthAr = null);
 
 /// <summary>CSV-1 (A-2). The list's figures over the whole filter, not the page: <see cref="Count"/> sponsorships, the
 /// <see cref="Active"/> ones, the sums of each row's <see cref="SponsorshipTotals"/> (one calculator,
@@ -61,7 +63,7 @@ public sealed record SponsorshipListTotals(int Count, int Active, decimal Receiv
 public sealed record SponsorshipPage(IReadOnlyList<SponsorshipSummary> Items, int TotalCount, int Page, int PageSize, SponsorshipListTotals Totals);
 
 public sealed record GetSponsorshipsQuery(
-    string? Status, Guid? SponsorId, Guid? FamilyId, bool OverdueOnly, int Page, int PageSize, Guid? BeneficiaryId = null)
+    string? Status, Guid? SponsorId, Guid? FamilyId, bool OverdueOnly, int Page, int PageSize, Guid? BeneficiaryId = null, int? Model = null)
     : IQuery<SponsorshipPage>;
 
 public sealed record GetSponsorshipQuery(Guid Id) : IQuery<SponsorshipDetail>;

@@ -44,6 +44,7 @@ internal sealed class GetSponsorshipsHandler(
             .Where(s => query.SponsorId == null || s.SponsorSupplierId == query.SponsorId)
             .Where(s => query.FamilyId == null || s.FamilyId == query.FamilyId)
             .Where(s => query.BeneficiaryId == null || s.BeneficiaryId == query.BeneficiaryId) // FAM-A3
+            .Where(s => query.Model == null || (int)s.Model == query.Model) // SPM (S2): ?model=1 lists the legacy rows
             .OrderByDescending(s => s.CreatedAtUtc).ThenBy(s => s.Id)
             .ToListAsync(ct);
 
@@ -96,7 +97,8 @@ internal sealed class GetSponsorSponsorshipsHandler(
 /// <summary>Finance.Sponsorships.View. One sponsorship: the schedule (each installment with its derived payment status and
 /// overdue flag by the sponsor's grace days), the payments with how each was allocated, and the totals.</summary>
 internal sealed class GetSponsorshipHandler(
-    FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ISupplierDirectory suppliers, IFamilyDirectory beneficiaries)
+    FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ISupplierDirectory suppliers, IFamilyDirectory beneficiaries,
+    ISponsorshipNeedDirectory needs, ICurrentUser currentUser)
     : IQueryHandler<GetSponsorshipQuery, SponsorshipDetail>
 {
     public async Task<Result<SponsorshipDetail>> HandleAsync(GetSponsorshipQuery query, CancellationToken ct = default)
@@ -108,7 +110,8 @@ internal sealed class GetSponsorshipHandler(
         }
 
         DateOnly today = OrganizationCalendar.Today(timeProvider);
-        SponsorshipSummary summary = (await SponsorshipReadModel.SummariesAsync(db, fundContext, [s], today, suppliers, beneficiaries, ct))[0];
+        SponsorshipSummary summary = (await SponsorshipReadModel.SummariesAsync(db, fundContext, [s], today, suppliers, beneficiaries, ct,
+            needs, SponsorMonth.SponsorMonthAccess.Health(currentUser)))[0];
         int grace = await SponsorshipLedger.GraceDaysForAsync(db, s.SponsorSupplierId, ct);
 
         List<SponsorshipInstallment> installments = await db.SponsorshipInstallments.AsNoTracking()
@@ -143,7 +146,8 @@ internal sealed class GetSponsorshipHandler(
                 e.Kind.ToString(), e.Kind == SponsorshipEventKind.MemberMoved ? "نقل فرد" : "دمج أسرة", e.Outcome.ToString(),
                 e.FromFamilyId, familyNames.GetValueOrDefault(e.FromFamilyId, "—"),
                 e.ToFamilyId, familyNames.GetValueOrDefault(e.ToFamilyId, "—"), e.BeneficiaryId, e.Note, e.AtUtc))],
-            summary.FamilyNumber));
+            summary.FamilyNumber, summary.Model, summary.MonthlyAmount, summary.StartMonth, summary.EndMonth, summary.NeedLineId,
+            summary.NeedCategoryNameAr, summary.ThisMonthStatus, summary.ThisMonthAr));
     }
 }
 
