@@ -36,8 +36,8 @@ internal static class NeedLabels
 
     public static string Ar(NeedTarget t) => t switch
     {
-        NeedTarget.Family => "الأسرة",
-        NeedTarget.Beneficiary => "مستفيد",
+        NeedTarget.Family => "المستفيد", // F4 (RD2 terms): the household is «المستفيد», a person «فرد»
+        NeedTarget.Beneficiary => "فرد",
         _ => "أيٌّ منهما",
     };
 }

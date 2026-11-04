@@ -25,7 +25,10 @@ public sealed record SponsorshipPaymentItem(
     Guid TransactionId, string Number, DateOnly Date, decimal Amount, string Status, Guid? ReversedByTransactionId,
     decimal AllocatedToInstallments, decimal Credit);
 
-/// <remarks>RD2 (P6/M5): <see cref="ThisMonthStatus"/> is appended last - None/Due/Partial/Paid/Late for the current
+/// <remarks>SPM (plan §4.3): <see cref="Model"/> 1 legacy / 2 monthly, and for a Monthly row its <see cref="MonthlyAmount"/>,
+/// months, need line (+ category name) and <see cref="ThisMonthStatus"/> = the SPONSOR's status in his own shown month
+/// (None/Paid/Partial/Late/Unpaid), with <see cref="ThisMonthAr"/> that month's name. Appended (additive).
+/// RD2 (P6/M5): <see cref="ThisMonthStatus"/> is appended last - None/Due/Partial/Paid/Late for the current
 /// calendar month (<c>SponsorshipTotalsCalculator.ThisMonthStatus</c>), computed from the installments the read already
 /// loads in one query for the whole page.
 /// FAM-A6 (A6-5): <see cref="FamilyNumber"/> - the family's <c>BEN_</c> number, from the same directory batch
@@ -35,7 +38,8 @@ public sealed record SponsorshipSummary(
     Guid Id, string Number, Guid SponsorSupplierId, string SponsorNameAr, Guid FamilyId, string FamilyNameAr, Guid FundId,
     decimal Amount, string Preset, string IntervalUnit, int IntervalCount, DateOnly StartDate, DateOnly? EndDate, string Status,
     SponsorshipTotals Totals, bool IsOpenEnded, SponsorshipMemberRef? Member, string FamilyNumber,
-    string? ThisMonthStatus = null);
+    string? ThisMonthStatus = null, int Model = 1, decimal? MonthlyAmount = null, DateOnly? StartMonth = null, DateOnly? EndMonth = null,
+    Guid? NeedLineId = null, string? NeedCategoryNameAr = null, string? ThisMonthAr = null);
 
 /// <remarks>FAM-A6 (A6-5): <see cref="FamilyNumber"/> (the family's <c>BEN_</c> number) is appended after
 /// <see cref="History"/>.</remarks>
@@ -45,7 +49,9 @@ public sealed record SponsorshipDetail(
     DateOnly StartDate, DateOnly? EndDate, string Status, string? Purpose, string? Notes, DateOnly? SuspendedFrom, string? CancelReason,
     string? CompleteReason, int GraceDays, SponsorshipTotals Totals,
     IReadOnlyList<InstallmentItem> Installments, IReadOnlyList<SponsorshipPaymentItem> Payments, bool IsOpenEnded, SponsorshipMemberRef? Member,
-    IReadOnlyList<SponsorshipHistoryItem>? History = null, string? FamilyNumber = null);
+    IReadOnlyList<SponsorshipHistoryItem>? History = null, string? FamilyNumber = null,
+    int Model = 1, decimal? MonthlyAmount = null, DateOnly? StartMonth = null, DateOnly? EndMonth = null, Guid? NeedLineId = null,
+    string? NeedCategoryNameAr = null, string? ThisMonthStatus = null, string? ThisMonthAr = null);
 
 /// <summary>CSV-1 (A-2). The list's figures over the whole filter, not the page: <see cref="Count"/> sponsorships, the
 /// <see cref="Active"/> ones, the sums of each row's <see cref="SponsorshipTotals"/> (one calculator,
@@ -57,7 +63,7 @@ public sealed record SponsorshipListTotals(int Count, int Active, decimal Receiv
 public sealed record SponsorshipPage(IReadOnlyList<SponsorshipSummary> Items, int TotalCount, int Page, int PageSize, SponsorshipListTotals Totals);
 
 public sealed record GetSponsorshipsQuery(
-    string? Status, Guid? SponsorId, Guid? FamilyId, bool OverdueOnly, int Page, int PageSize, Guid? BeneficiaryId = null)
+    string? Status, Guid? SponsorId, Guid? FamilyId, bool OverdueOnly, int Page, int PageSize, Guid? BeneficiaryId = null, int? Model = null)
     : IQuery<SponsorshipPage>;
 
 public sealed record GetSponsorshipQuery(Guid Id) : IQuery<SponsorshipDetail>;
@@ -81,12 +87,16 @@ public sealed record AmendSponsorshipCommand(Guid Id, decimal Amount, DateOnly E
 
 public sealed record SuspendSponsorshipCommand(Guid Id, DateOnly FromDate) : ICommand;
 
-public sealed record ResumeSponsorshipCommand(Guid Id) : ICommand;
+/// <remarks>SPM: <see cref="Month"/> (Monthly sponsorships only) is the first month counted again; default this month.</remarks>
+public sealed record ResumeSponsorshipCommand(Guid Id, DateOnly? Month = null) : ICommand;
 
-public sealed record CancelSponsorshipCommand(Guid Id, string Reason) : ICommand;
+/// <remarks>SPM: <see cref="LastMonth"/> (Monthly only) is the last month counted; default this month.</remarks>
+public sealed record CancelSponsorshipCommand(Guid Id, string Reason, DateOnly? LastMonth = null) : ICommand;
 
 /// <summary><see cref="WaiveRemaining"/> must be true when installments are unpaid.</summary>
-public sealed record CompleteSponsorshipCommand(Guid Id, string Reason, bool WaiveRemaining) : ICommand;
+/// <remarks>SPM: «إنهاء» of a Monthly sponsorship - <see cref="LastMonth"/> is the last month counted (default this month);
+/// <see cref="WaiveRemaining"/> is ignored for it.</remarks>
+public sealed record CompleteSponsorshipCommand(Guid Id, string Reason, bool WaiveRemaining, DateOnly? LastMonth = null) : ICommand;
 
 /// <summary>Records a payment: an Income (PendingApproval) of the sponsorship's fund and category, allocated when approved.</summary>
 public sealed record RecordSponsorshipPaymentCommand(

@@ -1759,6 +1759,64 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.ToTable("Settings", "fin");
                 });
 
+            modelBuilder.Entity("Finance.Domain.Sponsorships.SponsorMonthCredit", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime?>("CancelledAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CancelledBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("FundId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsCancelled")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateOnly>("Month")
+                        .HasColumnType("date");
+
+                    b.Property<byte>("Source")
+                        .HasColumnType("smallint");
+
+                    b.Property<Guid>("SupplierId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("TransactionId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FundId");
+
+                    b.HasIndex("TransactionId");
+
+                    b.HasIndex("SupplierId", "Month");
+
+                    b.ToTable("SponsorMonthCredits", "fin", t =>
+                        {
+                            t.HasCheckConstraint("CK_SponsorMonthCredits_Amount", "\"Amount\" > 0");
+
+                            t.HasCheckConstraint("CK_SponsorMonthCredits_Month", "EXTRACT(DAY FROM \"Month\") = 1");
+
+                            t.HasCheckConstraint("CK_SponsorMonthCredits_Source", "\"Source\" IN (1, 2, 3) AND (\"Source\" <> 1 OR \"TransactionId\" IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("Finance.Domain.Sponsorships.SponsorSettings", b =>
                 {
                     b.Property<Guid>("SupplierId")
@@ -1831,6 +1889,9 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.Property<DateOnly?>("EndDate")
                         .HasColumnType("date");
 
+                    b.Property<DateOnly?>("EndMonth")
+                        .HasColumnType("date");
+
                     b.Property<Guid>("FamilyId")
                         .HasColumnType("uuid");
 
@@ -1850,6 +1911,18 @@ namespace Finance.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("boolean")
                         .HasComputedColumnSql("\"EndDate\" IS NULL", true);
+
+                    b.Property<byte>("Model")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((byte)1);
+
+                    b.Property<decimal?>("MonthlyAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid?>("NeedLineId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("Notes")
                         .HasMaxLength(1000)
@@ -1871,6 +1944,9 @@ namespace Finance.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<DateOnly>("StartDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("StartMonth")
                         .HasColumnType("date");
 
                     b.Property<byte>("Status")
@@ -1901,6 +1977,12 @@ namespace Finance.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("FundId");
 
+                    b.HasIndex("Model");
+
+                    b.HasIndex("NeedLineId")
+                        .HasDatabaseName("IX_Sponsorships_NeedLineId")
+                        .HasFilter("\"NeedLineId\" IS NOT NULL");
+
                     b.HasIndex("Number")
                         .IsUnique();
 
@@ -1915,6 +1997,10 @@ namespace Finance.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_Sponsorships_Dates", "\"EndDate\" IS NULL OR \"EndDate\" >= \"StartDate\"");
 
                             t.HasCheckConstraint("CK_Sponsorships_IntervalCount", "\"IntervalCount\" BETWEEN 1 AND 366");
+
+                            t.HasCheckConstraint("CK_Sponsorships_Model", "\"Model\" IN (1, 2)");
+
+                            t.HasCheckConstraint("CK_Sponsorships_Monthly", "\"Model\" = 1 OR (\"MonthlyAmount\" > 0 AND \"StartMonth\" IS NOT NULL AND EXTRACT(DAY FROM \"StartMonth\") = 1 AND (\"EndMonth\" IS NULL OR EXTRACT(DAY FROM \"EndMonth\") = 1))");
                         });
                 });
 
@@ -1976,6 +2062,40 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.ToTable("SponsorshipAllocations", "fin", t =>
                         {
                             t.HasCheckConstraint("CK_SponsorshipAllocations_Amount", "\"Amount\" > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Finance.Domain.Sponsorships.SponsorshipAmount", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("FromMonth")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("SponsorshipId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SponsorshipId", "FromMonth");
+
+                    b.ToTable("SponsorshipAmounts", "fin", t =>
+                        {
+                            t.HasCheckConstraint("CK_SponsorshipAmounts_Amount", "\"Amount\" > 0");
+
+                            t.HasCheckConstraint("CK_SponsorshipAmounts_Month", "EXTRACT(DAY FROM \"FromMonth\") = 1");
                         });
                 });
 
@@ -2086,6 +2206,37 @@ namespace Finance.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Finance.Domain.Sponsorships.SponsorshipPause", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("FromMonth")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("SponsorshipId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly?>("ToMonth")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SponsorshipId");
+
+                    b.ToTable("SponsorshipPauses", "fin", t =>
+                        {
+                            t.HasCheckConstraint("CK_SponsorshipPauses_Months", "EXTRACT(DAY FROM \"FromMonth\") = 1 AND (\"ToMonth\" IS NULL OR \"ToMonth\" >= \"FromMonth\")");
+                        });
+                });
+
             modelBuilder.Entity("Finance.Domain.Transactions.FinancialTransaction", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2154,6 +2305,9 @@ namespace Finance.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean");
 
                     b.Property<bool>("IsInterFund")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsSponsorPayment")
                         .HasColumnType("boolean");
 
                     b.Property<bool>("IsSystemGenerated")
@@ -2310,6 +2464,9 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.HasIndex("FundId", "Date");
 
                     b.HasIndex("Status", "Type");
+
+                    b.HasIndex(new[] { "SourceSupplierId" }, "IX_FinancialTransactions_SponsorPayments")
+                        .HasFilter("\"IsSponsorPayment\"");
 
                     b.HasIndex(new[] { "ReversesTransactionId" }, "UX_FinancialTransactions_ReversesTransactionId")
                         .IsUnique()
@@ -2689,6 +2846,20 @@ namespace Finance.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Finance.Domain.Sponsorships.SponsorMonthCredit", b =>
+                {
+                    b.HasOne("Finance.Domain.Funds.Fund", null)
+                        .WithMany()
+                        .HasForeignKey("FundId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Finance.Domain.Transactions.FinancialTransaction", null)
+                        .WithMany()
+                        .HasForeignKey("TransactionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("Finance.Domain.Sponsorships.Sponsorship", b =>
                 {
                     b.HasOne("Finance.Domain.Categories.TransactionCategory", null)
@@ -2729,6 +2900,15 @@ namespace Finance.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Finance.Domain.Sponsorships.SponsorshipAmount", b =>
+                {
+                    b.HasOne("Finance.Domain.Sponsorships.Sponsorship", null)
+                        .WithMany()
+                        .HasForeignKey("SponsorshipId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Finance.Domain.Sponsorships.SponsorshipEvent", b =>
                 {
                     b.HasOne("Finance.Domain.Sponsorships.Sponsorship", null)
@@ -2739,6 +2919,15 @@ namespace Finance.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("Finance.Domain.Sponsorships.SponsorshipInstallment", b =>
+                {
+                    b.HasOne("Finance.Domain.Sponsorships.Sponsorship", null)
+                        .WithMany()
+                        .HasForeignKey("SponsorshipId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Finance.Domain.Sponsorships.SponsorshipPause", b =>
                 {
                     b.HasOne("Finance.Domain.Sponsorships.Sponsorship", null)
                         .WithMany()

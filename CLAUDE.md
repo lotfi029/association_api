@@ -4711,3 +4711,45 @@ revisions M1-M8 / S1-S6 (web `docs/REDESIGN-V2-RUN-STATE.md`). Full proofs in PR
   ids only).
 - **Known environment gaps on a fresh cloud database (not caused by RD2):** `bs A6.1` needs an existing AwaitingMaterials
   production order (run `kw` first); `fc1 1.5`/`1.9` need rows created before the FamilyRenameV1 migration.
+
+## SPM (sponsorships by month - the monthly model)
+
+Run on `claude/sponsorship-monthly` from web `docs/SPONSORSHIP-MONTHLY-PLAN.md` (rev. 2) with the owner's revisions M1-M6 /
+S1-S8 (web `docs/SPONSORSHIP-MONTHLY-RUN-STATE.md`). Runner `spm` (16 proofs), `scripts/spm/` (dry-run, convert-proof, dev-role).
+**The CLAUDE.md text above about installments, FIFO allocation, advance credit, the late rule D1, ThisMonthStatus and the
+BS-A9 dashboard is now the LEGACY (Model 1) model** - kept, read-only for converted rows.
+
+- **Two models, one table:** `fin.Sponsorships.Model` 1 = installments (legacy), 2 = monthly. A Model-2 row fills the legacy
+  NOT NULL columns (Amount = monthly, Month × 1, StartDate/EndDate from the months) so old readers never crash. Every
+  legacy installment path skips or refuses Model 2 (M4): the approval hook (`sponsorship = null` for a Monthly row), the
+  schedule job (Model = 1 only), the legacy payment route (409 `Sponsorship.ModelMonthly`), the draft edit; amend /
+  suspend / resume / cancel / complete branch to `MonthlyLifecycle` (month-based; `?month=` / `?lastMonth=`; `/end` = complete).
+- **One rules class: `Finance.Domain/Sponsorships/SponsorMonthRules`** (pure): shown month (plan §2, switch day =
+  `Finance.Sponsorships.MonthSwitchDay`, 1-28, default 20), `IsActiveIn` (months + pauses), `AmountIn` (the amount history
+  `fin.SponsorshipAmounts`, DV-1), remaining, `Available` = required − counted − pending (M3), `PaidCapped` (M5), the status
+  pill. Never re-spell a month rule elsewhere.
+- **One loader: `SponsorMonthData.LoadAsync`** (Finance.Application/Features/SponsorMonth) - a fixed number of queries
+  (S7, proved by `spm 15`); every month read computes in memory from it. Never a per-sponsor query.
+- **Money:** a sponsor payment is an Income with `IsSponsorPayment`, source = the sponsor, no SponsorshipId (D-2), submitted
+  PendingApproval; `UsesSystemPath` includes it (the «كفالات» category) and the generic editor refuses it (409
+  `Finance.SponsorPaymentLocked`, S5). A month credit (`fin.SponsorMonthCredits`, insert-only except the cancel flag - trigger
+  + `REVOKE DELETE`, the "DELETE only" list of `check-ledgers.sh`) counts only while its payment is Approved with no approved
+  reversal (D-3, computed on read - no approval hook); Pending while the payment waits; Void once rejected/cancelled/
+  reversed. Balance = Σ counted payments − Σ counted credits; never spent automatically.
+- **Need lines:** a root flagged `IsSponsorable` (root only, `CK_NeedCategories_Sponsorable`) makes its lines «بنود كفالة»
+  (`ISponsorshipNeedDirectory`, Health rule on every list/count/check - M6/S8). «مكفول» = `NeedLineStatus.InProgress` (M1);
+  `CheckAsync` accepts Open/Waiting/InProgress. The ONLY automatic status change is `markNeedSponsored` → the
+  `SponsorshipNeedSponsored` event (Beneficiaries.Contracts.Events - never rename/move/shrink, K0) → its handler
+  (Beneficiaries.Application, scanned by a second `AddModuleIntegrationEvents` call, D-25) moves Open/Waiting → InProgress
+  with the note «كُفل البند عبر SPN_…» (DV-2: the trail is the line note + audit row, FamilyEvents are restructure-only).
+- **Conversion `SPMMonthlyConvert` checks itself (M2)** and caps each sponsor-month at its required (M5); run
+  `DB=<prod copy> scripts/spm/dry-run.sh` before deploying (validated on seed data only). Both SPM migrations' `Down()`
+  refuse while Monthly rows exist - restore the pre-SPM dump.
+- **Dev-only clock:** the month reads accept `?today=` (a date) / `?now=` (an instant → org-local date) in Development only (D-11).
+- **AMS0002:** no handler-class pragma. Finance non-handler list: `FinanceFamilySponsorshipReader` (whole class pragma kept
+  from RD2, now also `CoverageAsync` / `ActiveForFamiliesAsync` - org-wide coverage and family ids, amounts redacted by the
+  Beneficiaries caller without Finance view).
+- **Readers (S0 inventory):** reports R-S1..R-S4, overdue-aging, the finance dashboard overdue tile and the `fOver` badge are
+  legacy-only (Model 1); `/api/finance/sponsors` adds the monthly figures for the current month; `SponsorshipSummary` appends
+  `Model`, `MonthlyAmount`, `StartMonth`, `EndMonth`, `NeedLineId`, `NeedCategoryNameAr`, `ThisMonthAr` (Model 2 «هذا الشهر» =
+  the sponsor's status in his own shown month).

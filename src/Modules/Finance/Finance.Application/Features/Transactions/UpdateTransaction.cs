@@ -55,6 +55,13 @@ internal sealed class UpdateTransactionHandler(
             return Result.Failure(TransactionErrors.NotEditable);
         }
 
+        if (doc.IsSponsorPayment)
+        {
+            // SPM (S5): a sponsor payment's amount and source are recorded with its month split - reject or reverse it and
+            // record it again from «لوحة الكفالات».
+            return Result.Failure(TransactionErrors.SponsorPaymentLocked);
+        }
+
         var caller = Guid.Parse(currentUser.UserId!);
         if (doc.CreatedBy != caller && !doc.IsSystemGenerated)
         {

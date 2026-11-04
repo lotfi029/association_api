@@ -49,6 +49,12 @@ internal sealed class RecordSponsorshipPaymentHandler(FinanceDbContext db, IFund
             return Result.Failure<Guid>(SponsorshipErrors.InvalidTransition);
         }
 
+        if (s.IsMonthly)
+        {
+            // SPM (M4): a Monthly sponsorship is paid through the sponsor (POST /api/finance/sponsors/{id}/payments).
+            return Result.Failure<Guid>(SponsorshipErrors.ModelMonthly);
+        }
+
         if (command.Date > OrganizationCalendar.Today(timeProvider))
         {
             return Result.Failure<Guid>(FinanceErrors.FutureDate);

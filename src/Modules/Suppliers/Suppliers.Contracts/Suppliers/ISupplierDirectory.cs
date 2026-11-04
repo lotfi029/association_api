@@ -33,4 +33,5 @@ public sealed record SupplierContactRef(Guid Id, string NameAr, string? Phone, s
 
 /// <summary>RD2: a sponsor (a non-Vendor supplier) for the sponsors list.</summary>
 public sealed record SupplierDonorRef(
-    Guid Id, string NameAr, string SupplierType, string? Phone, string? Email, string? ContactPerson, bool IsActive, DateTime CreatedAtUtc);
+    Guid Id, string NameAr, string SupplierType, string? Phone, string? Email, string? ContactPerson, bool IsActive, DateTime CreatedAtUtc,
+    string? Address = null, string? TaxNumber = null, string? Notes = null);

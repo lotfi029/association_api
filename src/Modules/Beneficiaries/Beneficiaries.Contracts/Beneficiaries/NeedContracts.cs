@@ -12,7 +12,7 @@ namespace Beneficiaries.Contracts;
 public sealed record NeedCategoryNode(
     Guid Id, Guid? ParentId, string NameAr, int Level, string? Target, string? TargetAr, bool IsSensitive, int? MinAge,
     IReadOnlyList<Guid> SocialStatusIds, bool IsSelectable, string? DefaultUnit, decimal? DefaultUnitCost, int SortOrder,
-    bool IsActive, IReadOnlyList<NeedCategoryNode> Children);
+    bool IsActive, IReadOnlyList<NeedCategoryNode> Children, bool IsSponsorable = false);
 
 /// <summary>The tree, roots first by sort order. <see cref="IncludeInactive"/> is for Settings; the picker reads active
 /// nodes only, and drops sensitive roots without Health.</summary>
@@ -22,7 +22,7 @@ public sealed record GetNeedTreeQuery(bool IncludeInactive) : IQuery<IReadOnlyLi
 /// fields must be empty).</summary>
 public sealed record NeedCategoryRequest(
     Guid? ParentId, string NameAr, string? Target, bool IsSensitive, int? MinAge, IReadOnlyList<Guid>? SocialStatusIds,
-    bool IsSelectable, string? DefaultUnit, decimal? DefaultUnitCost, int? SortOrder);
+    bool IsSelectable, string? DefaultUnit, decimal? DefaultUnitCost, int? SortOrder, bool IsSponsorable = false);
 
 public sealed record CreateNeedCategoryCommand(NeedCategoryRequest Category) : ICommand<Guid>;
 

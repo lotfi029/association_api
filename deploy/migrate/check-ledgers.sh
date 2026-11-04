@@ -29,4 +29,13 @@ if [ "$update_migrations" != "$update_grants" ]; then
   diff <(printf '%s\n' "$update_migrations") <(printf '%s\n' "$update_grants") >&2 || true
   exit 1
 fi
+delete_migrations="$(grep -rhoE 'REVOKE DELETE ON [a-z_]+\.\\?"[A-Za-z_]+\\?" FROM PUBLIC' "${dirs[@]}" \
+  | sed -E 's/\\//g; s/REVOKE DELETE ON (.*) FROM PUBLIC/\1/' | sort -u)"
+delete_grants="$(grep -oE '^REVOKE DELETE ON [a-z_]+\."[A-Za-z_]+" FROM ams_app;' "$HERE/99-grants.sql" \
+  | sed -E 's/REVOKE DELETE ON (.*) FROM ams_app;/\1/' | sort -u)"
+if [ "$delete_migrations" != "$delete_grants" ]; then
+  echo "[check-ledgers] MISMATCH in the DELETE-only list between the migrations and deploy/migrate/99-grants.sql:" >&2
+  diff <(printf '%s\n' "$delete_migrations") <(printf '%s\n' "$delete_grants") >&2 || true
+  exit 1
+fi
 echo "[check-ledgers] OK: $(printf '%s\n' "$from_grants" | wc -l | tr -d ' ') insert-only ledgers + $(printf '%s\n' "$update_grants" | grep -c . || true) UPDATE-only, migrations = 99-grants.sql"

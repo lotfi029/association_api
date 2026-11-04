@@ -1933,4 +1933,46 @@
   <data name="Sponsors.FilterInvalid" xml:space="preserve">
     <value>قيمة أحد مرشّحات قائمة الكفلاء غير صالحة.</value>
   </data>
+  <data name="Sponsorship.AmountExceedsRemaining" xml:space="preserve">
+    <value>لا يزيد على المتبقي لهذا الشهر.</value>
+  </data>
+  <data name="Sponsorship.AmountExceedsPayment" xml:space="preserve">
+    <value>لا يزيد على المبلغ المدفوع.</value>
+  </data>
+  <data name="Sponsorship.AmountExceedsBalance" xml:space="preserve">
+    <value>لا يزيد على رصيد الكافل.</value>
+  </data>
+  <data name="Sponsorship.NeedNotInFamily" xml:space="preserve">
+    <value>بند الاحتياج ليس من احتياجات هذا المستفيد.</value>
+  </data>
+  <data name="Sponsorship.NeedNotSponsorable" xml:space="preserve">
+    <value>بند الاحتياج ليس من فئة «قابل للكفالة».</value>
+  </data>
+  <data name="Sponsorship.NeedClosed" xml:space="preserve">
+    <value>بند الاحتياج مغلق (تم أو ملغى)؛ اختر بندًا آخر أو «بدون بند».</value>
+  </data>
+  <data name="Sponsorship.MonthBeforeStart" xml:space="preserve">
+    <value>الشهر خارج أشهر الكفالة.</value>
+  </data>
+  <data name="Sponsorship.CreditNotFound" xml:space="preserve">
+    <value>الحساب الشهري غير موجود.</value>
+  </data>
+  <data name="Sponsorship.CreditCancelled" xml:space="preserve">
+    <value>أُلغي هذا الحساب من قبل.</value>
+  </data>
+  <data name="Sponsorship.ModelMonthly" xml:space="preserve">
+    <value>هذه الكفالة بنظام الشهر؛ استخدم إجراءات الشهر (تسجيل دفعة من لوحة الكفالات).</value>
+  </data>
+  <data name="Sponsorship.ModelLegacy" xml:space="preserve">
+    <value>هذه الكفالة بالنظام القديم (أقساط).</value>
+  </data>
+  <data name="Sponsorship.SponsorNotFound" xml:space="preserve">
+    <value>الكافل غير موجود.</value>
+  </data>
+  <data name="Finance.SponsorPaymentLocked" xml:space="preserve">
+    <value>تُعدَّل دفعات الكفلاء من لوحة الكفالات؛ ارفض الدفعة أو اعكسها ثم سجّلها من جديد.</value>
+  </data>
+  <data name="Need.NotSponsorable" xml:space="preserve">
+    <value>اختر فئة من فئات شجرة الاحتياجات المعلَّمة «قابل للكفالة».</value>
+  </data>
 </root>

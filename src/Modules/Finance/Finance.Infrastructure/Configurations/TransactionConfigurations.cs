@@ -99,6 +99,8 @@ internal sealed class FinancialTransactionConfiguration : IEntityTypeConfigurati
             .IsUnique().HasFilter("\"ReversesTransactionId\" IS NOT NULL AND \"Status\" NOT IN (4, 5)");
 
         builder.HasIndex(t => new { t.Status, t.Type });
+        // SPM (D-2): the monthly model's sponsor payments, per sponsor.
+        builder.HasIndex(t => t.SourceSupplierId, "IX_FinancialTransactions_SponsorPayments").HasFilter("\"IsSponsorPayment\"");
         builder.HasIndex(t => new { t.FundId, t.Date });
         builder.HasIndex(t => t.SourcePurchaseOrderId);
         builder.HasIndex(t => t.KitchenId);

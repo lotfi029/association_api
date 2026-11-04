@@ -109,7 +109,13 @@ internal static class TransactionApproval
                 return Result.Failure<FinancialTransaction>(TransactionErrors.NotFound);
             }
 
-            if (doc.Type == TransactionType.Income)
+            if (sponsorship.Sponsorship.IsMonthly)
+            {
+                // SPM (M4, D-15): a Monthly sponsorship's income (a legacy one still pending at cutover) is never allocated:
+                // approved, it counts in the sponsor's balance; its reversal touches no installment.
+                sponsorship = null;
+            }
+            else if (doc.Type == TransactionType.Income)
             {
                 // BS-A9 (D1): FIFO over every open row - started months first, then the coming ones (an advance). D1b/P2:
                 // an Active open-ended sponsorship grows its schedule ahead to absorb a leftover (60 ahead, 600 rows),

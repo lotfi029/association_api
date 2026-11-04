@@ -32,7 +32,8 @@ internal sealed class GetSponsorshipsValidator : AbstractValidator<GetSponsorshi
 /// page also carries <see cref="SponsorshipListTotals"/> over that whole filtered set (before paging), summed from the same
 /// per-row figures - no extra query.</summary>
 internal sealed class GetSponsorshipsHandler(
-    FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ISupplierDirectory suppliers, IFamilyDirectory beneficiaries)
+    FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ISupplierDirectory suppliers, IFamilyDirectory beneficiaries,
+    ISponsorshipNeedDirectory needs, ICurrentUser currentUser)
     : IQueryHandler<GetSponsorshipsQuery, SponsorshipPage>
 {
     public async Task<Result<SponsorshipPage>> HandleAsync(GetSponsorshipsQuery query, CancellationToken ct = default)
@@ -43,11 +44,13 @@ internal sealed class GetSponsorshipsHandler(
             .Where(s => query.SponsorId == null || s.SponsorSupplierId == query.SponsorId)
             .Where(s => query.FamilyId == null || s.FamilyId == query.FamilyId)
             .Where(s => query.BeneficiaryId == null || s.BeneficiaryId == query.BeneficiaryId) // FAM-A3
+            .Where(s => query.Model == null || (int)s.Model == query.Model) // SPM (S2): ?model=1 lists the legacy rows
             .OrderByDescending(s => s.CreatedAtUtc).ThenBy(s => s.Id)
             .ToListAsync(ct);
 
         IReadOnlyList<SponsorshipSummary> summaries = await SponsorshipReadModel.SummariesAsync(
-            db, fundContext, rows, OrganizationCalendar.Today(timeProvider), suppliers, beneficiaries, ct);
+            db, fundContext, rows, OrganizationCalendar.Today(timeProvider), suppliers, beneficiaries, ct, needs,
+            SponsorMonth.SponsorMonthAccess.Health(currentUser));
         List<SponsorshipSummary> filtered = [.. summaries.Where(x => !query.OverdueOnly || x.Totals.OverdueCount > 0)];
         var totals = new SponsorshipListTotals(
             filtered.Count,
@@ -63,34 +66,39 @@ internal sealed class GetSponsorshipsHandler(
 
 /// <summary>Finance.Sponsorships.View (FR-36). A beneficiary's sponsorships, in scope.</summary>
 internal sealed class GetBeneficiarySponsorshipsHandler(
-    FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ISupplierDirectory suppliers, IFamilyDirectory beneficiaries)
+    FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ISupplierDirectory suppliers, IFamilyDirectory beneficiaries,
+    ISponsorshipNeedDirectory needs, ICurrentUser currentUser)
     : IQueryHandler<GetBeneficiarySponsorshipsQuery, IReadOnlyList<SponsorshipSummary>>
 {
     public async Task<Result<IReadOnlyList<SponsorshipSummary>>> HandleAsync(GetBeneficiarySponsorshipsQuery query, CancellationToken ct = default)
     {
         List<Sponsorship> rows = await db.Sponsorships.AsNoTracking().ApplyFundScope(fundContext)
             .Where(s => s.FamilyId == query.FamilyId).OrderBy(s => s.StartDate).ThenBy(s => s.Id).ToListAsync(ct);
-        return Result.Success(await SponsorshipReadModel.SummariesAsync(db, fundContext, rows, OrganizationCalendar.Today(timeProvider), suppliers, beneficiaries, ct));
+        return Result.Success(await SponsorshipReadModel.SummariesAsync(db, fundContext, rows, OrganizationCalendar.Today(timeProvider), suppliers, beneficiaries, ct,
+            needs, SponsorMonth.SponsorMonthAccess.Health(currentUser)));
     }
 }
 
 /// <summary>Finance.Sponsorships.View. A sponsor's sponsorships, in scope.</summary>
 internal sealed class GetSponsorSponsorshipsHandler(
-    FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ISupplierDirectory suppliers, IFamilyDirectory beneficiaries)
+    FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ISupplierDirectory suppliers, IFamilyDirectory beneficiaries,
+    ISponsorshipNeedDirectory needs, ICurrentUser currentUser)
     : IQueryHandler<GetSponsorSponsorshipsQuery, IReadOnlyList<SponsorshipSummary>>
 {
     public async Task<Result<IReadOnlyList<SponsorshipSummary>>> HandleAsync(GetSponsorSponsorshipsQuery query, CancellationToken ct = default)
     {
         List<Sponsorship> rows = await db.Sponsorships.AsNoTracking().ApplyFundScope(fundContext)
             .Where(s => s.SponsorSupplierId == query.SupplierId).OrderBy(s => s.StartDate).ThenBy(s => s.Id).ToListAsync(ct);
-        return Result.Success(await SponsorshipReadModel.SummariesAsync(db, fundContext, rows, OrganizationCalendar.Today(timeProvider), suppliers, beneficiaries, ct));
+        return Result.Success(await SponsorshipReadModel.SummariesAsync(db, fundContext, rows, OrganizationCalendar.Today(timeProvider), suppliers, beneficiaries, ct,
+            needs, SponsorMonth.SponsorMonthAccess.Health(currentUser)));
     }
 }
 
 /// <summary>Finance.Sponsorships.View. One sponsorship: the schedule (each installment with its derived payment status and
 /// overdue flag by the sponsor's grace days), the payments with how each was allocated, and the totals.</summary>
 internal sealed class GetSponsorshipHandler(
-    FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ISupplierDirectory suppliers, IFamilyDirectory beneficiaries)
+    FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ISupplierDirectory suppliers, IFamilyDirectory beneficiaries,
+    ISponsorshipNeedDirectory needs, ICurrentUser currentUser)
     : IQueryHandler<GetSponsorshipQuery, SponsorshipDetail>
 {
     public async Task<Result<SponsorshipDetail>> HandleAsync(GetSponsorshipQuery query, CancellationToken ct = default)
@@ -102,7 +110,8 @@ internal sealed class GetSponsorshipHandler(
         }
 
         DateOnly today = OrganizationCalendar.Today(timeProvider);
-        SponsorshipSummary summary = (await SponsorshipReadModel.SummariesAsync(db, fundContext, [s], today, suppliers, beneficiaries, ct))[0];
+        SponsorshipSummary summary = (await SponsorshipReadModel.SummariesAsync(db, fundContext, [s], today, suppliers, beneficiaries, ct,
+            needs, SponsorMonth.SponsorMonthAccess.Health(currentUser)))[0];
         int grace = await SponsorshipLedger.GraceDaysForAsync(db, s.SponsorSupplierId, ct);
 
         List<SponsorshipInstallment> installments = await db.SponsorshipInstallments.AsNoTracking()
@@ -137,7 +146,8 @@ internal sealed class GetSponsorshipHandler(
                 e.Kind.ToString(), e.Kind == SponsorshipEventKind.MemberMoved ? "نقل فرد" : "دمج أسرة", e.Outcome.ToString(),
                 e.FromFamilyId, familyNames.GetValueOrDefault(e.FromFamilyId, "—"),
                 e.ToFamilyId, familyNames.GetValueOrDefault(e.ToFamilyId, "—"), e.BeneficiaryId, e.Note, e.AtUtc))],
-            summary.FamilyNumber));
+            summary.FamilyNumber, summary.Model, summary.MonthlyAmount, summary.StartMonth, summary.EndMonth, summary.NeedLineId,
+            summary.NeedCategoryNameAr, summary.ThisMonthStatus, summary.ThisMonthAr));
     }
 }
 
@@ -146,12 +156,21 @@ internal static class SponsorshipReadModel
 {
     public static async Task<IReadOnlyList<SponsorshipSummary>> SummariesAsync(
         FinanceDbContext db, IFundContext fundContext, IReadOnlyList<Sponsorship> rows, DateOnly today,
-        ISupplierDirectory suppliers, IFamilyDirectory beneficiaries, CancellationToken ct)
+        ISupplierDirectory suppliers, IFamilyDirectory beneficiaries, CancellationToken ct,
+        ISponsorshipNeedDirectory? needs = null, bool health = false)
     {
         if (rows.Count == 0)
         {
             return [];
         }
+
+        // SPM: the Monthly rows' «هذا الشهر» is their sponsor's status in his own shown month (one set-based load).
+        Guid[] monthlySponsors = [.. rows.Where(s => s.IsMonthly).Select(s => s.SponsorSupplierId).Distinct()];
+        // S7: read even when the page has no Monthly row (an empty set), so the command count never depends on the rows.
+        SponsorMonth.SponsorMonthData? monthData = await SponsorMonth.SponsorMonthData.LoadAsync(db, fundContext, null, null, ct, monthlySponsors);
+        Guid[] lineIds = [.. rows.Where(s => s.NeedLineId != null).Select(s => s.NeedLineId!.Value).Distinct()];
+        Dictionary<Guid, string> lineNames = needs is null ? []
+            : (await needs.GetAsync(lineIds, health, ct)).ToDictionary(l => l.Id, l => l.CategoryNameAr);
 
         Guid[] ids = [.. rows.Select(s => s.Id)];
         ILookup<Guid, SponsorshipInstallment> installments = (await db.SponsorshipInstallments.AsNoTracking()
@@ -191,7 +210,18 @@ internal static class SponsorshipReadModel
                 new SponsorshipTotals(f.Expected, f.DueToDate, f.Received, f.Pending, f.Remaining, f.Overdue, f.OverdueCount, f.Credit, f.CollectionRate, f.Advance, f.PaidToDate),
                 s.EndDate is null, s.BeneficiaryId is Guid m ? members.GetValueOrDefault(m) : null,
                 beneficiaryRefs.GetValueOrDefault(s.FamilyId)?.Number ?? string.Empty,
-                SponsorshipTotalsCalculator.ThisMonthStatus([.. installments[s.Id]], grace, today));
+                s.IsMonthly && monthData is not null ? MonthStatus(monthData, s.SponsorSupplierId, today).Status
+                    : SponsorshipTotalsCalculator.ThisMonthStatus([.. installments[s.Id]], grace, today),
+                (int)s.Model, s.MonthlyAmount, s.StartMonth, s.EndMonth, s.NeedLineId,
+                s.NeedLineId is Guid lid ? lineNames.GetValueOrDefault(lid) : null,
+                s.IsMonthly && monthData is not null ? MonthStatus(monthData, s.SponsorSupplierId, today).MonthAr : null);
         })];
+    }
+
+    private static (string Status, string MonthAr) MonthStatus(SponsorMonth.SponsorMonthData data, Guid sponsor, DateOnly today)
+    {
+        DateOnly m = data.ShownFor(sponsor, today).Month;
+        decimal required = data.Required(sponsor, m);
+        return (SponsorMonthRules.Status(required, data.Paid(sponsor, m), m, today, data.Grace(sponsor)), SponsorMonthRules.MonthAr(m));
     }
 }

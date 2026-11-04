@@ -86,8 +86,12 @@ public sealed record SponsorshipReportRow(
     int OverdueCount, decimal Credit, decimal CollectionRate,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? StartDate = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? EndDate = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? IsOpenEnded = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? IsOpenEnded = null,
+    decimal MonthlyAmount = 0, int MonthlySponsorships = 0);
 
+/// <remarks>SPM (S5): <see cref="SponsorshipReportRow.MonthlyAmount"/> / <see cref="SponsorshipReportRow.MonthlySponsorships"/>
+/// are appended (additive): the Σ monthly amount and the count of the group's Monthly-model sponsorships (their legacy
+/// installment columns stay as they were for converted rows, 0 for new ones).</remarks>
 public sealed record SponsorshipReport(string GroupBy, SponsorshipReportRow Total, IReadOnlyList<SponsorshipReportRow> Rows);
 
 public sealed record GetSponsorshipReportQuery(string? GroupBy, string? Status, Guid? SponsorId, Guid? FamilyId, int? Page = null, int? PageSize = null) : IQuery<SponsorshipReport>;

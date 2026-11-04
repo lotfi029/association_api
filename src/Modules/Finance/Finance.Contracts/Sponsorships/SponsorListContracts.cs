@@ -11,7 +11,8 @@ namespace Finance.Contracts.Sponsorships;
 public sealed record SponsorListItem(
     Guid Id, string NameAr, string SupplierType, string? Phone, string? Email, string? ContactPerson, bool IsActive, DateTime CreatedAtUtc,
     int? ActiveSponsorships, decimal? MonthlyCommitment, decimal? RequiredThisMonth, decimal? PaidThisMonth, decimal? RemainingThisMonth,
-    decimal? LateEarlierMonths, decimal? TotalDue, decimal? Advance, DateOnly? LastPaymentDate, bool? IsLate, bool? SponsorsKitchen);
+    decimal? LateEarlierMonths, decimal? TotalDue, decimal? Advance, DateOnly? LastPaymentDate, bool? IsLate, bool? SponsorsKitchen,
+    string? Address = null, string? TaxNumber = null, string? Notes = null);
 
 /// <summary>RD2: the sponsors list. Comma-list groups (values OR-ed inside a group, AND-ed across): <see cref="Types"/>
 /// (the supplier types except Vendor), <see cref="Active"/> (active/inactive), <see cref="Money"/> (late/dueThisMonth/advance -

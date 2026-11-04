@@ -1327,6 +1327,9 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsSensitive")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsSponsorable")
+                        .HasColumnType("boolean");
+
                     b.Property<short>("Level")
                         .HasColumnType("smallint");
 
@@ -1380,6 +1383,8 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_NeedCategories_Parent", "(\"Level\" = 1) = (\"ParentId\" IS NULL)");
 
                             t.HasCheckConstraint("CK_NeedCategories_RootRules", "(\"Level\" = 1 AND \"Target\" IS NOT NULL) OR (\"Level\" > 1 AND \"Target\" IS NULL AND NOT \"IsSensitive\" AND \"MinAge\" IS NULL AND \"SocialStatusFilter\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_NeedCategories_Sponsorable", "\"Level\" = 1 OR NOT \"IsSponsorable\"");
 
                             t.HasCheckConstraint("CK_NeedCategories_Target", "\"Target\" IS NULL OR \"Target\" BETWEEN 1 AND 3");
                         });

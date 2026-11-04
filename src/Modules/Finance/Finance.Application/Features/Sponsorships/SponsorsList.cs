@@ -45,9 +45,14 @@ internal static class SponsorsList
 
     public static async Task<List<SponsorListItem>> LoadAsync(
         FinanceDbContext db, IFundContext fundContext, ISupplierDirectory suppliers, IKitchenSponsorReader kitchen, ICurrentUser user,
-        TimeProvider timeProvider, Guid? fundId, CancellationToken ct)
+        TimeProvider timeProvider, Guid? fundId, CancellationToken ct, Guid? onlyId = null)
     {
         IReadOnlyList<SupplierDonorRef> donors = await suppliers.ListDonorsAsync(ct);
+        if (onlyId is Guid only)
+        {
+            donors = [.. donors.Where(d => d.Id == only)]; // F1: one sponsor, the same shape and redaction
+        }
+
         HashSet<Guid>? kitchenIds = CanSeeKitchen(user) ? [.. await kitchen.SponsoredSupplierIdsAsync(ct)] : null;
         if (!CanSeeMoney(user))
         {
@@ -64,8 +69,38 @@ internal static class SponsorsList
         Dictionary<Guid, (int Count, decimal Monthly)> commitments = active
             .GroupBy(s => s.SponsorSupplierId)
             .ToDictionary(g => g.Key, g => (g.Count(), Math.Round(g.Sum(s => Monthly(s.Amount, s.IntervalUnit, s.IntervalCount)), 2)));
-        return [.. donors.Select(d => Row(d, rows.GetValueOrDefault(d.Id), commitments.TryGetValue(d.Id, out (int, decimal) c) ? c : (0, 0m),
+        List<SponsorListItem> list = [.. donors.Select(d => Row(d, rows.GetValueOrDefault(d.Id), commitments.TryGetValue(d.Id, out (int, decimal) c) ? c : (0, 0m),
             due.LateSponsors, true, kitchenIds))];
+
+        // SPM (S0 inventory): the monthly model's figures for this month are added to the legacy ones (a sponsor can hold
+        // both kinds while legacy rows remain) - required/paid/remaining from the month rules, advance = his balance.
+        SponsorMonth.SponsorMonthData monthly = await SponsorMonth.SponsorMonthData.LoadAsync(db, fundContext, fundId, onlyId, ct);
+        DateOnly cur = SponsorMonthRules.MonthOf(today);
+        return [.. list.Select(r =>
+        {
+            if (!monthly.SponsorIds.Contains(r.Id))
+            {
+                return r;
+            }
+
+            decimal req = monthly.Required(r.Id, cur);
+            decimal paid = monthly.Paid(r.Id, cur);
+            decimal rem = SponsorMonthRules.Remaining(req, paid);
+            DateOnly? last = monthly.LastPayment(r.Id);
+            bool late = SponsorMonthRules.Status(req, paid, cur, today, monthly.Grace(r.Id)) == "Late";
+            return r with
+            {
+                ActiveSponsorships = (r.ActiveSponsorships ?? 0) + monthly.BySponsor[r.Id].Count(x => x.Status == SponsorshipStatus.Active),
+                MonthlyCommitment = (r.MonthlyCommitment ?? 0) + req,
+                RequiredThisMonth = (r.RequiredThisMonth ?? 0) + req,
+                PaidThisMonth = (r.PaidThisMonth ?? 0) + paid,
+                RemainingThisMonth = (r.RemainingThisMonth ?? 0) + rem,
+                TotalDue = (r.TotalDue ?? 0) + rem,
+                Advance = (r.Advance ?? 0) + Math.Max(monthly.Balance(r.Id), 0m),
+                LastPaymentDate = r.LastPaymentDate is DateOnly a && (last is null || a > last) ? a : last,
+                IsLate = (r.IsLate ?? false) || late,
+            };
+        })];
     }
 
     /// <summary>The monthly equivalent of a sponsorship's amount (a month = 365.25 ÷ 12 days, 52 ÷ 12 weeks).</summary>
@@ -85,7 +120,7 @@ internal static class SponsorsList
             money ? r?.RequiredThisMonth ?? 0m : null, money ? r?.PaidThisMonth ?? 0m : null, money ? r?.RemainingThisMonth ?? 0m : null,
             money ? r?.LateEarlierMonths ?? 0m : null, money ? r?.TotalDue ?? 0m : null, money ? r?.Advance ?? 0m : null,
             money ? r?.LastPaymentDate : null, money ? late?.Contains(d.Id) ?? false : null,
-            kitchenIds?.Contains(d.Id));
+            kitchenIds?.Contains(d.Id), d.Address, d.TaxNumber, d.Notes); // SPM (F1): the sponsor dialog edits from this one row
 
     /// <summary>THE filter of the list and its facets; <paramref name="except"/> leaves out one group's own filter.</summary>
     public static bool Matches(SponsorListItem s, GetSponsorsQuery q, string? except = null)

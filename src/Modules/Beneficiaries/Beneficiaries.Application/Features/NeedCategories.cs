@@ -83,7 +83,7 @@ internal sealed class GetNeedTreeHandler(BeneficiariesDbContext db, ICurrentUser
         NeedCategoryNode Map(NeedCategory c) => new(
             c.Id, c.ParentId, c.NameAr, c.Level, c.Target?.ToString(), c.Target is NeedTarget t ? NeedLabels.Ar(t) : null, c.IsSensitive, c.MinAge,
             NeedTreeIndex.StatusIds(c), c.IsSelectable, c.DefaultUnit, c.DefaultUnitCost, c.SortOrder, c.IsActive,
-            [.. children[c.Id].OrderBy(x => x.SortOrder).ThenBy(x => x.NameAr, StringComparer.Ordinal).Select(Map)]);
+            [.. children[c.Id].OrderBy(x => x.SortOrder).ThenBy(x => x.NameAr, StringComparer.Ordinal).Select(Map)], c.IsSponsorable);
         return Result.Success<IReadOnlyList<NeedCategoryNode>>(
             [.. children[null].OrderBy(x => x.SortOrder).ThenBy(x => x.NameAr, StringComparer.Ordinal).Select(Map)]);
     }
@@ -146,7 +146,7 @@ internal static class NeedCategoryRules
             return Result.Success<(NeedTarget?, string?)>((target, statuses.Length == 0 ? null : JsonSerializer.Serialize(statuses)));
         }
 
-        if (!string.IsNullOrWhiteSpace(r.Target) || r.IsSensitive || r.MinAge is not null || r.SocialStatusIds is { Count: > 0 })
+        if (!string.IsNullOrWhiteSpace(r.Target) || r.IsSensitive || r.IsSponsorable || r.MinAge is not null || r.SocialStatusIds is { Count: > 0 })
         {
             return Result.Failure<(NeedTarget?, string?)>(CaseDataErrors.CategoryRootRulesOnly);
         }
@@ -196,6 +196,12 @@ internal sealed class CreateNeedCategoryHandler(BeneficiariesDbContext db, ICurr
             return category.Error;
         }
 
+        Result sponsorable = category.Value!.SetSponsorable(r.IsSponsorable);
+        if (sponsorable.IsFailure)
+        {
+            return sponsorable.Error;
+        }
+
         await db.SaveChangesAsync(ct);
         return category.Value!.Id;
     }
@@ -242,6 +248,12 @@ internal sealed class UpdateNeedCategoryHandler(BeneficiariesDbContext db, ICurr
             if (updated4.IsFailure)
             {
                 return updated4.Error;
+            }
+
+            Result sponsorable = category.SetSponsorable(r.IsSponsorable);
+            if (sponsorable.IsFailure)
+            {
+                return sponsorable.Error;
             }
 
         }

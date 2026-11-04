@@ -81,7 +81,7 @@ internal sealed partial class SponsorshipScheduleJob(
             // An Active open-ended sponsorship whose last generated period starts before the horizon may need a row (the
             // extender decides exactly - this only narrows the scan).
             candidates = await probeDb.Sponsorships.AsNoTracking()
-                .Where(s => s.Status == SponsorshipStatus.Active && s.EndDate == null)
+                .Where(s => s.Status == SponsorshipStatus.Active && s.EndDate == null && s.Model == SponsorshipModel.Legacy) // SPM (M4)
                 .Where(s => !probeDb.SponsorshipInstallments.Any(i => i.SponsorshipId == s.Id && i.PeriodStart > horizon))
                 .OrderBy(s => s.Id)
                 .Select(s => s.Id)

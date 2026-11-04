@@ -1,3 +1,4 @@
+using System.Text.Json;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
@@ -6,7 +7,10 @@ using Finance.Contracts;
 using Finance.Contracts.Sponsorships;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Json;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using SharedKernel;
 using Suppliers.Contracts;
 
@@ -23,8 +27,8 @@ internal sealed class SponsorshipEndpoints : IEndpoint
         finance.MapGet("/sponsorships", async (
             IQueryHandler<GetSponsorshipsQuery, SponsorshipPage> handler, CancellationToken ct,
             string? status = null, Guid? sponsorId = null, Guid? familyId = null, bool overdueOnly = false, int page = 1, int size = 20,
-            Guid? beneficiaryId = null) =>
-            (await handler.HandleAsync(new GetSponsorshipsQuery(status, sponsorId, familyId, overdueOnly, page, size, beneficiaryId), ct)).Match(Results.Ok, r => r.ToProblem()))
+            Guid? beneficiaryId = null, int? model = null) =>
+            (await handler.HandleAsync(new GetSponsorshipsQuery(status, sponsorId, familyId, overdueOnly, page, size, beneficiaryId, model), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Sponsorships.View);
 
         // BS-A5 (change #5): totals all-time by default (A7), ?from&to on the document date, ?fundId (404 out of scope - R10).
@@ -61,9 +65,26 @@ internal sealed class SponsorshipEndpoints : IEndpoint
             (await handler.HandleAsync(new GetSponsorshipQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Sponsorships.View);
 
-        finance.MapPost("/sponsorships", async (CreateSponsorshipCommand command, ICommandHandler<CreateSponsorshipCommand, Guid> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(command, ct)).Match(id => Results.Created($"/api/finance/sponsorships/{id}", new { id }), r => r.ToProblem()))
-            .RequirePermission(FinancePermissions.Sponsorships.Manage);
+        // SPM (plan §6): `"model": 2` in the body creates a Monthly sponsorship (CreateMonthlySponsorshipCommand); anything else is
+        // the installment-model create, unchanged.
+        finance.MapPost("/sponsorships", async (
+            JsonElement body, HttpContext http, ICommandHandler<CreateSponsorshipCommand, Guid> legacy,
+            ICommandHandler<CreateMonthlySponsorshipCommand, CreatedSponsorship> monthly, CancellationToken ct) =>
+        {
+            JsonSerializerOptions json = http.RequestServices.GetRequiredService<IOptions<JsonOptions>>().Value.SerializerOptions;
+            bool isMonthly = body.ValueKind == JsonValueKind.Object
+                && body.EnumerateObject().Any(p => p.NameEquals("model") && p.Value.ValueKind == JsonValueKind.Number && p.Value.GetInt32() == 2);
+            if (isMonthly)
+            {
+                CreateMonthlySponsorshipCommand? m = body.Deserialize<CreateMonthlySponsorshipCommand>(json);
+                return m is null ? Results.BadRequest()
+                    : (await monthly.HandleAsync(m, ct)).Match(c => Results.Created($"/api/finance/sponsorships/{c.Id}", c), r => r.ToProblem());
+            }
+
+            CreateSponsorshipCommand? command = body.Deserialize<CreateSponsorshipCommand>(json);
+            return command is null ? Results.BadRequest()
+                : (await legacy.HandleAsync(command, ct)).Match(id => Results.Created($"/api/finance/sponsorships/{id}", new { id }), r => r.ToProblem());
+        }).RequirePermission(FinancePermissions.Sponsorships.Manage);
 
         finance.MapPut("/sponsorships/{id:guid}", async (Guid id, SponsorshipRequest r, ICommandHandler<UpdateSponsorshipCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new UpdateSponsorshipCommand(
@@ -83,17 +104,21 @@ internal sealed class SponsorshipEndpoints : IEndpoint
             (await handler.HandleAsync(new SuspendSponsorshipCommand(id, r.FromDate), ct)).Match(Results.NoContent, x => x.ToProblem()))
             .RequirePermission(FinancePermissions.Sponsorships.Manage);
 
-        finance.MapPost("/sponsorships/{id:guid}/resume", async (Guid id, ICommandHandler<ResumeSponsorshipCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new ResumeSponsorshipCommand(id), ct)).Match(Results.NoContent, r => r.ToProblem()))
+        finance.MapPost("/sponsorships/{id:guid}/resume", async (Guid id, ICommandHandler<ResumeSponsorshipCommand> handler, CancellationToken ct, DateOnly? month = null) =>
+            (await handler.HandleAsync(new ResumeSponsorshipCommand(id, month), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Sponsorships.Manage);
 
-        finance.MapPost("/sponsorships/{id:guid}/cancel", async (Guid id, ReasonRequest r, ICommandHandler<CancelSponsorshipCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new CancelSponsorshipCommand(id, r.Reason ?? string.Empty), ct)).Match(Results.NoContent, x => x.ToProblem()))
+        finance.MapPost("/sponsorships/{id:guid}/cancel", async (Guid id, ReasonRequest r, ICommandHandler<CancelSponsorshipCommand> handler, CancellationToken ct, DateOnly? lastMonth = null) =>
+            (await handler.HandleAsync(new CancelSponsorshipCommand(id, r.Reason ?? string.Empty, lastMonth), ct)).Match(Results.NoContent, x => x.ToProblem()))
             .RequirePermission(FinancePermissions.Sponsorships.Manage);
 
-        finance.MapPost("/sponsorships/{id:guid}/complete", async (Guid id, CompleteRequest r, ICommandHandler<CompleteSponsorshipCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new CompleteSponsorshipCommand(id, r.Reason ?? string.Empty, r.WaiveRemaining), ct)).Match(Results.NoContent, x => x.ToProblem()))
-            .RequirePermission(FinancePermissions.Sponsorships.Manage);
+        foreach (string verb in (string[])["complete", "end"])
+        {
+            // SPM: «إنهاء» of a Monthly sponsorship is /end (or /complete) with ?lastMonth=.
+            finance.MapPost($"/sponsorships/{{id:guid}}/{verb}", async (Guid id, CompleteRequest r, ICommandHandler<CompleteSponsorshipCommand> handler, CancellationToken ct, DateOnly? lastMonth = null) =>
+                (await handler.HandleAsync(new CompleteSponsorshipCommand(id, r.Reason ?? string.Empty, r.WaiveRemaining, lastMonth), ct)).Match(Results.NoContent, x => x.ToProblem()))
+                .RequirePermission(FinancePermissions.Sponsorships.Manage);
+        }
 
         finance.MapPost("/sponsorships/{id:guid}/payments", async (Guid id, PaymentRequest r, ICommandHandler<RecordSponsorshipPaymentCommand, Guid> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new RecordSponsorshipPaymentCommand(id, r.Amount, r.Date, r.AccountId, r.PaymentMethod, r.Reference, r.Notes), ct))
@@ -136,7 +161,7 @@ internal sealed class SponsorshipEndpoints : IEndpoint
 
     private sealed record ReasonRequest(string? Reason);
 
-    private sealed record CompleteRequest(string? Reason, bool WaiveRemaining);
+    private sealed record CompleteRequest(string? Reason, bool WaiveRemaining = false);
 
     private sealed record PaymentRequest(decimal Amount, DateOnly Date, Guid AccountId, string? PaymentMethod, string? Reference, string? Notes);
 
