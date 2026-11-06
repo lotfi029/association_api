@@ -4779,8 +4779,8 @@ with the owner's review R1-R12 (`docs/LENDING-RETIREMENT-EXEC-PLAN-REVIEW.md`, a
 - **Suspended household = warning only (R3, LR-DEV-3)**, the distributions rule (`FamilyLinkGuard` refuses only Inactive).
 - **BR-007 exception, recorded:** removing a Draft lending line hard-deletes it (the Draft receipt line precedent).
 - **AMS0002:** watched set + `LendableUnit`, `Lending`, `LendingReturn`, `RetirementRequest` (positive control run). No
-  handler-class pragma added. Inventory non-handler list + `LendableUnitWriter` (both methods), `LendableStockGap` (both
-  methods: org-wide master-data check of one product, Products.Update), `LendingWrites.CheckUnitAsync`,
+  handler-class pragma added. Inventory non-handler list + `LendableUnitWriter` (both methods), `LendableStockGap` (three
+  methods, one pragma each: org-wide master-data check of one product, Products.Update), `LendingWrites.CheckUnitAsync`,
   `LendingLines.ReadAsync`, `ReturnLines.ReadAsync` - each runs only after its caller scope-checked the lending, return or
   warehouse.
 - **Analyzer gotcha (recorded):** a watched-set edit that misses its anchor fails silently - after editing `ScopeAnalyzer.cs`
@@ -4810,7 +4810,18 @@ with the owner's review R1-R12 (`docs/LENDING-RETIREMENT-EXEC-PLAN-REVIEW.md`, a
     passed the request's scope, or is the found handler after the warehouse write gate), `LendingDirectory` (now 11
     per-method pragmas instead of one class-wide block), `WarehouseScopeExtensions.ApplyWarehouseScope(LendableUnit)`.
   - Proof runner `tools/proofs/lending/fix1.mjs` (F1-F12; 0/12 on the unfixed API, 12/12 on the fix).
+- **LR-FIX-2 (the second review; run state «LR-FIX-2»):**
+  - **Every path that puts stock back checks the flag:** distribution cancel, ToSupplier return cancel and kitchen return
+    receive call `AnyLendableAsync` (FOR SHARE) → 400 `Product.IsLendable`; a Pending kitchen return receipt is an open
+    document for the toggle. **A new reversal or receive path must do the same.**
+  - Receipt cancel: stock rows `FOR UPDATE`, one check per (product, warehouse, batch) over the summed lines.
+  - «عُثر عليه»: unit through `ApplyWarehouseScope(db, ctx)` (404), product lendable (409 `LendableUnit.ProductNotLendable`).
+  - **The pledge follows the purpose:** a lending on a sensitive need line has its signed pledge hidden without
+    Members.Health (household list and file, lending detail, inventory file). A new read of lending attachments must too.
+    A purpose equal to `LendingPurpose.Hidden` is refused by the validators.
+  - AMS0002: `LendableStockGap`'s three methods carry one pragma each (was one block).
+  - Proof runner `tools/proofs/lending/fix2.mjs` (G1-G7).
 - **Reports and proofs (Z):** RP4 `/api/inventory/lendings/reports/utilisation` and RP6 `/reports/by-donor` join RP1/2/3/5/7
   (all `Inventory.Lending.View`, warehouse-scoped, Voided left out). Proof runners: `tools/proofs/lending/run.mjs` (l2 l3 l4l5
-  l6b1 l7); the Beneficiaries-only dev user `kproof.benviewer` (no role, one override) comes from
+  l6b1 l7 fix1 fix2); the Beneficiaries-only dev user `kproof.benviewer` (no role, one override) comes from
   `tools/proofs/lending/benviewer.mjs`. Run report: `docs/LENDING-RETIREMENT-RUN-REPORT.md`.

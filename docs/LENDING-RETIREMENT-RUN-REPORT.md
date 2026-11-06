@@ -65,6 +65,20 @@ the run state, «LR-FIX-1»). The ones that mattered most:
 `fix1` (12 API proofs) failed 0/12 against the unfixed API and passes 12/12; the final gates ran on a fresh database
 (`ams_modular_lrfix`, LR-DEV-F1).
 
+## LR-FIX-2 — the second review
+
+A second pair of reviews found 12 more items; all are fixed (table in the run state, «LR-FIX-2»):
+- **D7 through reversals**: cancelling a distribution or a return to a supplier, or receiving a kitchen return, could put
+  stock back for a product that had become lendable - now refused (400 `Product.IsLendable`).
+- **«عُثر عليه»** reads the unit within the caller's warehouses and refuses a product that is no longer lendable.
+- **Health**: the signed pledge of a medical lending is hidden from readers without Members.Health, like its purpose; a
+  purpose can't be typed as the redaction text.
+- **Web**: «الكل» filters can be chosen again; the opening-loan dialog offers the donor and «تغيير» really starts over; the
+  found button follows the API's rule; retirement lines are named by product and donor.
+
+`fix2` (7 API proofs) failed on the LR-FIX-1 build for every fix it targets and passes on the fix; the whole LR set is 54/54
+on a fresh database (`ams_modular_lrfix3`).
+
 ## Proofs (Z re-run)
 
 | Gate | Result |

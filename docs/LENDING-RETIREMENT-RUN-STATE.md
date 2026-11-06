@@ -279,6 +279,49 @@ to the first one - the household «السجل» filtered itself to the head, and
 **DEVIATION LR-DEV-F1:** the fail-first run left the unfixed API's D7 break (F3 cancel) in `ams_modular`; the final gates
 ran on a fresh database `ams_modular_lrfix` (migrations, seed users, KPROOF data, `benviewer.mjs`, then every proof).
 
+## LR-FIX-2 — the second review
+
+A second pair of reviews (code-only and business-aware) ran on LR-FIX-1. Every finding was checked against the code first;
+the plan is `/root/.claude/plans/bubbly-squishing-riddle.md` (rewritten for LR-FIX-2). Commits: API `1ee3ac8` (2a), web
+`cb90185` (2b), proofs and docs (2c).
+
+| # | Finding | Fix | Proof |
+|---|---|---|---|
+| 1 | D7: cancelling a confirmed distribution or ToSupplier return, or receiving a kitchen return, puts stock back for a product that turned lendable since - stock with no units | the three paths call `LendableStockGap.AnyLendableAsync` (product rows FOR SHARE) → 400 `Product.IsLendable`; a Pending kitchen return receipt is an open document for the toggle | fix2 G1 G2 |
+| 2 | Receipt cancel compared line by line with no lock | product rows FOR SHARE, each stock row FOR UPDATE, one check per (product, warehouse, batch) over the summed lines | fix2 G3 (regression) |
+| 3 | «عُثر عليه» read the unit unscoped; a product turned non-lendable could get a unit back into stock | the unit through `ApplyWarehouseScope(db, ctx)` (404); product FOR SHARE and lendable, else 409 `LendableUnit.ProductNotLendable` | fix2 G4 G5 |
+| 4 | The signed pledge of a lending on a medical need line carries its purpose, readable without Health | left out of the household list and lending detail, 404 on the household and inventory file routes, without Members.Health | fix2 G6 |
+| 5 | A purpose typed as the redaction text would read as hidden to everyone | validators refuse it (create, update, opening loan) | fix2 G7 |
+| 6 | `LendableStockGap` had one block pragma over three methods | per-method pragmas | AMS0002 positive control |
+| 7 | `Retirement.LostLineFinal` (ar) did not say it can't be rejected or cancelled | «… لا يُرفض ولا يُلغى، يُعتمد فقط …» | resx |
+| 8–12 | Web: «الكل» filters could not be picked again (disabled empty option); opening loan without donor, stale person after «تغيير», racing member list, warnings dropped; «عُثر عليه» shown after a unit was found once; retirement lines labelled before products were known and numbered across products; a misplaced doc comment | `[optional]`; donor picker, «تغيير» clears person, list and search, a sequence guard, warnings toasted, `role="alert"`; the API's last-event rule; resolve first, label by product + donor; comment moved | lrfix 5.1–5.4 |
+
+**Fail first (quoted):** `fix2` against the LR-FIX-1 API (48265e5 in a worktree on :5281, `ams_modular_lrfix2`) → G1 `PUT
+/distributions/…/cancel -> 204` (expected 400 Product.IsLendable), G2 `PUT /returns/…/cancel -> 204`, G4 `POST
+/lendable-units/…/found -> 204` (expected 404), G5 `-> 204` (expected 409 LendableUnit.ProductNotLendable), G6 «viewer: not
+in the household list» failed, G7 `POST /lendings -> 201` (expected 400). Against the fix every fix assertion passed; the
+whole LR set on a fresh database (`ams_modular_lrfix3`) → `LR: 54/54 passed`.
+
+**DECISION LR-FIX-D5:** the pledge of a lending on a sensitive need line follows the purpose rule: hidden without
+Members.Health everywhere it is listed or served (household list and file, lending detail, inventory file).
+
+**DECISION LR-FIX-D6 (G3 is a regression proof, not fail-first):** while D7 holds, a receipt's lines can only be cancelled
+when stock = counted units, and the per-line and summed checks agree; the toggle refuses to leave a gap
+(`Product.LendableUnitsMismatch`), so the review's scenario can't be produced through the API. The summed, locked check
+closes the race with a concurrent registration; G3 proves the same-batch cancel still works and D7 holds.
+
+**DEVIATION LR-DEV-F2:** a proof that a Pending kitchen return receipt blocks the toggle needs the whole kitchen chain
+(kitchen, staff, issue, delivery, material return); not built. The rule is one query in `OpenDocumentsAsync`, beside the
+others F1 already proves.
+
+**Web (LR-FIX-2b, quoted):** `lrfix` 24/24 (5.1 «كل الحالات» picked again, 5.2 no «عُثر عليه» after found, 5.3 donor
+offered, 5.4 «تغيير» clears person and search - found by 5.4 itself: the old search text stayed and nothing searched
+again), `lrw` 23/23, `lrw3` 12/12, `lrw4` 18/18, `lrz` 32/32. `ng lint` clean, `ng test` 566 passed, `ng build` clean (the
+budget warnings are the existing ones), date / hex / NameEn / secret gates 0.
+
+**API gates (LR-FIX-2):** `dotnet build -warnaserror` clean; `format-check` exit 0; `check-resx` 0 missing; `check-ledgers`
+OK; AMS0002 positive control (the `HasLiveUnitsAsync` pragma removed → AMS0002 at `LendingReads.cs(155)`, restored → clean).
+
 ## BLOCKERS
 
 - ~~BLK-1 (R9 cut line): RP4, RP6, inventory lending CSVs~~ **closed in Z**: RP4 / RP6 are API endpoints (L7b) with web
