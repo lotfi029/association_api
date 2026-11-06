@@ -213,3 +213,19 @@ public sealed record GetProductLendingHistoryQuery(Guid ProductId, DateOnly? Fro
     : IQuery<IReadOnlyList<ProductLendingHistoryRow>>;
 
 public sealed record GetSupplierLendableUnitsQuery(Guid SupplierId) : IQuery<SupplierLendingUnits>;
+
+/// <summary>RP4 «استخدام الأجهزة» (plan §9): per lendable product in the caller's scope - units, how many on loan now (and the
+/// share), times lent, the loans handed over in the range and their average length (closed lines only; null with none).</summary>
+public sealed record LendingUtilisationRow(
+    Guid ProductId, string ProductNameAr, int Units, int Available, int OnLoan, int UnderMaintenance, int Retired, decimal OnLoanPercent,
+    int TimesLent, int LoansInRange, decimal? AverageLoanDays);
+
+public sealed record GetLendingUtilisationQuery(Guid? ProductId, Guid? WarehouseId, DateOnly? From, DateOnly? To)
+    : IQuery<IReadOnlyList<LendingUtilisationRow>>;
+
+/// <summary>RP6 «الأجهزة حسب المتبرع» (plan §9): per donor - units, available, on loan, retired, times lent, households served
+/// (a count only). Units with no donor are one row with a null supplier («غير منسوب»).</summary>
+public sealed record LendingByDonorRow(
+    Guid? SupplierId, string? SupplierNameAr, int Units, int Available, int OnLoan, int Retired, int TimesLent, int HouseholdsServed);
+
+public sealed record GetLendingByDonorQuery(Guid? SupplierId, Guid? WarehouseId) : IQuery<IReadOnlyList<LendingByDonorRow>>;

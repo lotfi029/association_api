@@ -10,6 +10,7 @@ using Inventory.Infrastructure.Access;
 using Inventory.Infrastructure.Lendings;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
+using Suppliers.Contracts;
 using LendingEntity = Inventory.Domain.Lending.Lending;
 
 namespace Inventory.Application.Features.Lendings;
@@ -129,4 +130,91 @@ internal sealed class GetSupplierLendableUnitsHandler(ILendingDirectory lendings
 {
     public async Task<Result<SupplierLendingUnits>> HandleAsync(GetSupplierLendableUnitsQuery q, CancellationToken ct = default) =>
         Result.Success(await lendings.BySupplierAsync(q.SupplierId, ct));
+}
+
+/// <summary>RP4 «استخدام الأجهزة»: the units counted per product and status in the caller's warehouse scope (Voided left out);
+/// the loans in the range are the lines handed over between <c>From</c> and <c>To</c> (lent-on date); their average length is
+/// over the closed ones (returned on − lent on), computed in memory after one grouped read.</summary>
+internal sealed class GetLendingUtilisationHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
+    : IQueryHandler<GetLendingUtilisationQuery, IReadOnlyList<LendingUtilisationRow>>
+{
+    public async Task<Result<IReadOnlyList<LendingUtilisationRow>>> HandleAsync(GetLendingUtilisationQuery q, CancellationToken ct = default)
+    {
+        IQueryable<LendableUnit> units = db.LendableUnits.ApplyWarehouseScope(db.LendingItems, db.Lendings, warehouseContext)
+            .Where(u => u.Status != LendableUnitStatus.Voided);
+        if (q.ProductId is { } p)
+        {
+            units = units.Where(u => u.ProductId == p);
+        }
+
+        if (q.WarehouseId is { } w)
+        {
+            units = units.Where(u => u.WarehouseId == w || u.WarehouseId == null && db.LendingItems.Any(i => i.UnitId == u.Id && i.ClosedAtUtc == null
+                && db.Lendings.Any(l => l.Id == i.LendingId && l.WarehouseId == w)));
+        }
+
+        var counts = await units.GroupBy(u => new { u.ProductId, u.Status })
+            .Select(g => new { g.Key.ProductId, g.Key.Status, N = g.Count(), Lent = g.Sum(u => u.TimesLent) }).ToListAsync(ct);
+        var loans = await (from i in db.LendingItems
+                           join l in db.Lendings on i.LendingId equals l.Id
+                           join u in units on i.UnitId equals u.Id
+                           where i.HandedOverAtUtc != null && (q.From == null || l.LentOn >= q.From) && (q.To == null || l.LentOn <= q.To)
+                           select new { u.ProductId, l.LentOn, i.ReturnedOn, i.ClosedAtUtc }).ToListAsync(ct);
+        Guid[] productIds = [.. counts.Select(c => c.ProductId).Distinct()];
+        Dictionary<Guid, string> names = await db.Products.Where(pr => productIds.Contains(pr.Id)).Select(pr => new { pr.Id, pr.NameAr }).ToDictionaryAsync(x => x.Id, x => x.NameAr, ct);
+        List<LendingUtilisationRow> rows = [.. productIds.Select(id =>
+        {
+            int N(LendableUnitStatus s) => counts.Where(c => c.ProductId == id && c.Status == s).Sum(c => c.N);
+            int total = counts.Where(c => c.ProductId == id).Sum(c => c.N);
+            int onLoan = N(LendableUnitStatus.OnLoan);
+            var mine = loans.Where(l => l.ProductId == id).ToList();
+            var closed = mine.Where(l => l.ClosedAtUtc != null && l.ReturnedOn != null).Select(l => l.ReturnedOn!.Value.DayNumber - l.LentOn.DayNumber).ToList();
+            return new LendingUtilisationRow(
+                id, names.GetValueOrDefault(id) ?? "", total, N(LendableUnitStatus.Available), onLoan, N(LendableUnitStatus.UnderMaintenance),
+                N(LendableUnitStatus.Retired), total == 0 ? 0 : Math.Round(100m * onLoan / total, 1), counts.Where(c => c.ProductId == id).Sum(c => c.Lent),
+                mine.Count, closed.Count == 0 ? null : Math.Round((decimal)closed.Average(), 1));
+        }).OrderBy(r => r.ProductNameAr).ThenBy(r => r.ProductId)];
+        return Result.Success<IReadOnlyList<LendingUtilisationRow>>(rows);
+    }
+}
+
+/// <summary>RP6 «الأجهزة حسب المتبرع»: the units grouped by donor in the caller's warehouse scope; households served = the
+/// distinct households any of the donor's units was handed over to. Donor names through <c>ISupplierDirectory</c>.</summary>
+internal sealed class GetLendingByDonorHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory suppliers)
+    : IQueryHandler<GetLendingByDonorQuery, IReadOnlyList<LendingByDonorRow>>
+{
+    public async Task<Result<IReadOnlyList<LendingByDonorRow>>> HandleAsync(GetLendingByDonorQuery q, CancellationToken ct = default)
+    {
+        IQueryable<LendableUnit> units = db.LendableUnits.ApplyWarehouseScope(db.LendingItems, db.Lendings, warehouseContext)
+            .Where(u => u.Status != LendableUnitStatus.Voided);
+        if (q.SupplierId is { } sid)
+        {
+            units = units.Where(u => u.SupplierId == sid);
+        }
+
+        if (q.WarehouseId is { } w)
+        {
+            units = units.Where(u => u.WarehouseId == w || u.WarehouseId == null && db.LendingItems.Any(i => i.UnitId == u.Id && i.ClosedAtUtc == null
+                && db.Lendings.Any(l => l.Id == i.LendingId && l.WarehouseId == w)));
+        }
+
+        var counts = await units.GroupBy(u => new { u.SupplierId, u.Status })
+            .Select(g => new { g.Key.SupplierId, g.Key.Status, N = g.Count(), Lent = g.Sum(u => u.TimesLent) }).ToListAsync(ct);
+        var served = await (from i in db.LendingItems
+                            join l in db.Lendings on i.LendingId equals l.Id
+                            join u in units on i.UnitId equals u.Id
+                            where i.HandedOverAtUtc != null
+                            select new { u.SupplierId, l.FamilyId }).Distinct().ToListAsync(ct);
+        Guid?[] donorIds = [.. counts.Select(c => c.SupplierId).Distinct()];
+        var names = (await suppliers.GetAsync([.. donorIds.OfType<Guid>()], ct)).ToDictionary(s => s.Id, s => s.NameAr);
+        List<LendingByDonorRow> rows = [.. donorIds.Select(id =>
+        {
+            int N(LendableUnitStatus s) => counts.Where(c => c.SupplierId == id && c.Status == s).Sum(c => c.N);
+            return new LendingByDonorRow(
+                id, id is { } g ? names.GetValueOrDefault(g) : null, counts.Where(c => c.SupplierId == id).Sum(c => c.N), N(LendableUnitStatus.Available),
+                N(LendableUnitStatus.OnLoan), N(LendableUnitStatus.Retired), counts.Where(c => c.SupplierId == id).Sum(c => c.Lent),
+                served.Count(x => x.SupplierId == id));
+        }).OrderBy(r => r.SupplierNameAr == null).ThenBy(r => r.SupplierNameAr).ThenBy(r => r.SupplierId)];
+        return Result.Success<IReadOnlyList<LendingByDonorRow>>(rows);
+    }
 }

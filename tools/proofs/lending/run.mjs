@@ -7,8 +7,9 @@ import l2 from './l2.mjs';
 import l3 from './l3.mjs';
 import l4l5 from './l4l5.mjs';
 import l6b1 from './l6b1.mjs';
+import l7 from './l7.mjs';
 
-const RUNNERS = { l2, l3, l4l5, l6b1 };
+const RUNNERS = { l2, l3, l4l5, l6b1, l7 };
 const names = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(RUNNERS);
 const w = await world();
 const results = [];

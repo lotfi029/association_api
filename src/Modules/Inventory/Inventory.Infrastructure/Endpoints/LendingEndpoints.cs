@@ -63,6 +63,21 @@ internal sealed class LendingEndpoints : IEndpoint
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Lending.View);
 
+        lendings.MapGet("/reports/utilisation", async (
+            IQueryHandler<GetLendingUtilisationQuery, IReadOnlyList<LendingUtilisationRow>> handler, CancellationToken ct,
+            Guid? productId = null, Guid? warehouseId = null, DateOnly? from = null, DateOnly? to = null) =>
+        {
+            Result<IReadOnlyList<LendingUtilisationRow>> result = await handler.HandleAsync(new GetLendingUtilisationQuery(productId, warehouseId, from, to), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Lending.View);
+
+        lendings.MapGet("/reports/by-donor", async (
+            IQueryHandler<GetLendingByDonorQuery, IReadOnlyList<LendingByDonorRow>> handler, CancellationToken ct, Guid? supplierId = null, Guid? warehouseId = null) =>
+        {
+            Result<IReadOnlyList<LendingByDonorRow>> result = await handler.HandleAsync(new GetLendingByDonorQuery(supplierId, warehouseId), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Lending.View);
+
         lendings.MapGet("/suppliers/{supplierId:guid}/units", async (
             Guid supplierId, IQueryHandler<GetSupplierLendableUnitsQuery, SupplierLendingUnits> handler, CancellationToken ct) =>
         {
