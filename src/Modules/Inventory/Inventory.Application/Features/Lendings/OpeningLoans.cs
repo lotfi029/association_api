@@ -141,6 +141,8 @@ internal sealed class CreateOpeningLendingHandler(
                 return added.Error;
             }
 
+            await db.SaveChangesAsync(ct); // the writer's compare-and-set reads the row back FOR UPDATE
+
             Result<UnitSnapshot> onLoan = await LendableUnitWriter.ChangeAsync(
                 db, added.Value!.Id, LendableUnitStatus.Available,
                 new UnitChange(LendableUnitStatus.OnLoan, SetWarehouse: true, WarehouseId: null, TimesLentDelta: 1),

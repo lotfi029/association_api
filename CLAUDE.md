@@ -4785,6 +4785,31 @@ with the owner's review R1-R12 (`docs/LENDING-RETIREMENT-EXEC-PLAN-REVIEW.md`, a
   warehouse.
 - **Analyzer gotcha (recorded):** a watched-set edit that misses its anchor fails silently - after editing `ScopeAnalyzer.cs`
   always run the positive control (L1 shipped without the four names because the anchor was misspelt; fixed in L2-L5).
+- **LR-FIX-1 (the two implementation reviews; `docs/LENDING-RETIREMENT-RUN-STATE.md` «LR-FIX-1»):**
+  - **The lendable flag and open documents:** `SetProductLendable` locks the product row `FOR UPDATE` and refuses turning on
+    while any Draft receipt / distribution / return / adjustment / kitchen issue or a Draft / Dispatched transfer holds the
+    product (409 `Product.LendableOpenDocuments`, Args = the numbers). Every confirm path (distribution, transfer dispatch,
+    adjustment, return, kitchen issue, receipt) takes the product rows `FOR SHARE` through `LendableStockGap.AnyLendableAsync`
+    and re-checks; receipt confirm re-runs `LendableReceiptLines.Check`; receipt cancel keeps stock ≥ counted units. **A new
+    document type that moves stock must join `OpenDocumentsAsync` and call `AnyLendableAsync` at confirm.**
+  - **A lost line is final** (`LostUnits.ForRequestsAsync`: the return's line outcome was Lost): reject and cancel → 409
+    `Retirement.LostLineFinal`; a return's request is never cancelled (`Retirement.FromReturn`). A lost, retired device comes
+    back only through `POST /lendable-units/{id}/found` (Retirement.Approve; `UnitChange.Found` is the one Retired → Available /
+    UnderMaintenance transition; stock +1 `LendingReturn`; event `Found` = 18; `LentUnitFound` → `FamilyEvents` kind 14).
+  - **«قرض قائم»** `POST /lendings/opening` (Lending.Manage + Retirement.Approve): units created through the writer and handed
+    over at once (`OpeningLoan` = 17 then `HandedOver`), `Lendings.IsOpening`, **no stock row, no ledger row**. The writer's
+    compare-and-set reads the row back `FOR UPDATE`, so a new unit is saved before `ChangeAsync`.
+  - **Dates:** `RegisterLendableUnits.AcquiredOn` (≤ today); a handover before today only for a historical lending.
+  - **Purpose:** every read of `Lending.Purpose` goes through `LendingPurpose.Show` (hidden for a sensitive need line without
+    Members.Health). A new read of the purpose must too.
+  - **One warning helper:** `Beneficiaries.Application` `LendingWarnings.ForMemberAsync` (person status and head change;
+    head change answers 200 `{warnings}`).
+  - **Scope:** `ApplyWarehouseScope(LendableUnit, db, ctx)` - current warehouse, else the OPEN lending's, else the latest
+    retirement request's (the method is a gate - per-method pragma).
+  - **AMS0002 (LR-FIX-1):** no handler-class pragma. Inventory non-handler list + `LostUnits` (both methods: the caller
+    passed the request's scope, or is the found handler after the warehouse write gate), `LendingDirectory` (now 11
+    per-method pragmas instead of one class-wide block), `WarehouseScopeExtensions.ApplyWarehouseScope(LendableUnit)`.
+  - Proof runner `tools/proofs/lending/fix1.mjs` (F1-F12; 0/12 on the unfixed API, 12/12 on the fix).
 - **Reports and proofs (Z):** RP4 `/api/inventory/lendings/reports/utilisation` and RP6 `/reports/by-donor` join RP1/2/3/5/7
   (all `Inventory.Lending.View`, warehouse-scoped, Voided left out). Proof runners: `tools/proofs/lending/run.mjs` (l2 l3 l4l5
   l6b1 l7); the Beneficiaries-only dev user `kproof.benviewer` (no role, one override) comes from

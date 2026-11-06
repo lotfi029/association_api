@@ -219,8 +219,10 @@ internal static class LostUnits
             .ToListAsync(ct);
         return [.. rows.Select(r => (r.RequestId, r.UnitId))];
     }
+#pragma warning restore AMS0002
 
     /// <summary>The household and lending a Retired unit was lost from: its latest approved lost line, else null.</summary>
+#pragma warning disable AMS0002 // one unit's own retirement and lending rows - the caller passed the warehouse write gate (found)
     public static async Task<(Guid RequestId, string RequestNumber, Guid WarehouseId, Guid FamilyId, Guid LendingId, string LendingNumber)?> LastLostAsync(
         InventoryDbContext db, Guid unitId, CancellationToken ct)
     {

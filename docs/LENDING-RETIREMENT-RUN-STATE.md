@@ -4,8 +4,8 @@ Plan: `docs/LENDING-RETIREMENT-PLAN.md` · ERD: `docs/LENDING-RETIREMENT-ERD.md`
 
 ## STATUS
 
-**All phases done (L0 → Z).** API: L0-L7, B1, L7b. Web: W1, W2, W4, W3 (+W3b), Z. Run report:
-`docs/LENDING-RETIREMENT-RUN-REPORT.md`. Both draft PRs updated; nothing merged.
+**All phases done (L0 → Z), then LR-FIX-1 (the two implementation reviews).** API: L0-L7, B1, L7b, LR-FIX-1a..1d. Web: W1,
+W2, W4, W3 (+W3b), Z, LR-FIX-1c..1d. Run report: `docs/LENDING-RETIREMENT-RUN-REPORT.md`. Both draft PRs updated; nothing merged.
 
 ## BRANCHES
 
@@ -217,13 +217,62 @@ Plan: `docs/LENDING-RETIREMENT-PLAN.md` · ERD: `docs/LENDING-RETIREMENT-ERD.md`
 - LR-DEV-Z1: see the regression note above (shared kproof fixture between `rv3` and `ds`).
 - LR-DEV-Z2: `kproof.benviewer` is an employee login with **no role** and one override, `Inventory.Beneficiaries.View`
   (`tools/proofs/lending/benviewer.mjs`, idempotent). It is not in `scripts/kproof/users.json` (that file is roles only).
-- LR-DEV-Z3: acceptance item 3 moves one KPROOF lending's `LentOn` / `ExpectedReturnDate` back by SQL (simulated time):
-  a unit received today can never be lent in the past (R2: lentOn ≥ AcquiredOn), so no API path makes a past loan.
+- ~~LR-DEV-Z3: acceptance item 3 moves one KPROOF lending's `LentOn` / `ExpectedReturnDate` back by SQL (simulated time)~~
+  **Retired by LR-FIX-1:** registered units take `acquiredOn`, and «قرض قائم» creates a past loan through the API; the
+  acceptance walk now makes its overdue lending that way - no SQL date move.
 - LR-DEV-Z4: the 2,000-family p95 seed is `scripts/fc/seed-many-families.mjs` (KPROOF-RD2, through the API).
 - LR-DEV-W1: the wizard saves a Draft then hands over in the same «حفظ»; if the handover is refused the draft stays and opens
   on its page (plan §11 allows «حفظ مسودة» for printing the pledge first - both paths offered).
 - LR-DEV-W2: lending reports in the Inventory reports hub carry their own read permission (`ReportDef.permission` =
   `Inventory.Lending.View`); their CSV is the hub's client export (`Inventory.Reports.Export`), paging the API's 200 cap.
+
+## LR-FIX-1 — the two implementation reviews
+
+Two read-only reviews ran after Z: one blind (code only), one with the plan, ERD, R1–R12 and this file. Their findings were
+spot-checked against the code and merged into one plan (`/root/.claude/plans/bubbly-squishing-riddle.md`, approved). Owner
+decisions for it: **opening loans** — a manager-only «قرض قائم» path creates units directly on loan, dated in the past, no
+stock movement; **lost devices** — a lost line can only be approved; a device found later comes back through «عُثر عليه».
+
+| # | Finding | Fix | Proof |
+|---|---|---|---|
+| 1 | D7 hole: drafts with a product, then the flag turned on; receipt confirm `(int)` truncation; receipt cancel under counted units | toggle locks the product row and refuses with open documents (409 `Product.LendableOpenDocuments`); every confirm re-checks the flag (FOR SHARE); receipt confirm re-runs `LendableReceiptLines.Check`; receipt cancel keeps stock ≥ counted units | fix1 F1 F2 F3 |
+| 2 | Cancelling / rejecting a lost line added a phantom +1 stock | a lost line is final (409 `Retirement.LostLineFinal`); a return's request is never cancelled (409 `Retirement.FromReturn`); `POST /lendable-units/{id}/found` (Retirement.Approve): Available / UnderMaintenance, stock +1, event `Found`, household row kind 14 | fix1 F4 |
+| 3 | Two quantity lines of one batch each passed the stock check | lines summed per (product, batch) | fix1 F5 |
+| 4 | Registered units had `AcquiredOn = today` → no historical lending possible; a past date was accepted for a non-historical one | `acquiredOn` on register; past `lentOn` only for a historical lending | fix1 F6 |
+| 5 | No way to record devices already with households | «قرض قائم» `POST /lendings/opening` (Lending.Manage + Retirement.Approve), `Lendings.IsOpening` | fix1 F7 |
+| 6 | Head change with a deceased / departed head: no warning | one helper `LendingWarnings.ForMemberAsync` (status change + head change); head change → 200 `{warnings}` | fix1 F8 |
+| 7 | A medical need category could reach the purpose (wizard prefill) and every reader | the wizard never prefills; `LendingPurpose` hides it without Members.Health (list, detail, pledge PDF, household items / CSV / statement) | fix1 F9 |
+| 8 | A Beneficiaries-only reader could list pledges but not open them | `GET /api/families/{id}/lendings/attachments/{attachmentId}` (Beneficiaries.View) | fix1 F10 |
+| 9 | Dashboard called the receiver's phone only | `FamilyRef.Phone`; rows carry `familyPhone` and `contactPhone` (household first) | fix1 F11 |
+| 10 | Retired / lost units out of their keeper's scope | `ApplyWarehouseScope(LendableUnit)`: open lending's warehouse, else the latest retirement request's | full run |
+| 11 | `LendingDirectory` class-wide AMS0002 pragma | per-method pragmas (11) | build |
+| 12 | Overdue counts outside `LendingDue`; bare permission strings; RP5 dated by request; `Family.HasOpenLendings` without names; negative page = 500 | `LendingDue.WhereOverdue`; Suppliers / Finance constants; RP5 by `DecidedAtUtc`; Args = the people; page ≥ 0 → 400 | fix1 F12 |
+| 13–18 | Web: household search sent `search` (ignored); register batch list unfiltered; retirement form had no quantity lines; no opening-loan screen; household «السجل» closed only, no filters; period dialog offered invalid types | `searchText` + debounce + stale guards; stock `productId` filter + «تاريخ الاستلام»; quantity lines + disposal + photos / minutes, cancel only for the requester; «قرض قائم» M1; «السجل» all items + filters + member / condition columns, card «طباعة الإقرار», member badge link, «مفتوحة N» chip, merge note, red overdue cell; valid change types only | lrw / lrfix / lrz |
+
+**Fail first (quoted):** `fix1` against the unfixed API (587bda1 in a worktree on :5281, same database) → `LR: 0/12 passed`
+(F1 `-> 200` expected 409, F3 receipt cancel `-> 204`, F5 `-> 201`, F6 AcquiredOn `2026-11-06` expected `2026-10-17`, F7
+`-> 405`, F8 `-> 204`, F9 purpose shown, F10 `404`, F12 `-> 500`). Against the fix → `LR: 12/12 passed`; the whole LR set
+`LR: 47/47 passed`.
+
+**DECISION LR-FIX-D1:** F2 proves the confirm re-check by setting `IsLendable` with SQL on a KPROOF product (and back): the
+toggle now refuses while the Draft exists, so the race the product lock closes can't be produced through the API.
+
+**DECISION LR-FIX-D2:** «عُثر عليه» is only for a Retired unit whose latest status change is the approved lost retirement
+(a lost line is approved first). A unit found while its request is still Pending is approved, then found.
+
+**DECISION LR-FIX-D3:** an opening loan uses the product's implicit batch for the donor (`BatchResolver`), whatever the
+product's batch tracking - no stock row ever exists for it until a return.
+
+**Web (LR-FIX-1c/1d, quoted):** `lrfix` 18/18 (new), `lrw` 23/23 (+ 2.0 search by text), `lrw3` 12/12, `lrw4` 18/18, `lrz`
+32/32 (item 3 through an opening loan, item 7 through the form's quantity line, A2.0 «the purpose is NOT prefilled», A8 four
+donated units). `ng lint` clean, `ng test` 566 passed, `ng build` clean, date / hex / NameEn / secret gates 0.
+
+**DECISION LR-FIX-D4 (found by lrz):** a select whose empty choice means something («المستفيد كله», «بلا بند», «كل الأفراد»,
+«بلا تحديد») is `[optional]="true"`. Without it the empty option is disabled, and once the options load the browser falls back
+to the first one - the household «السجل» filtered itself to the head, and the wizard could have targeted a person silently.
+
+**DEVIATION LR-DEV-F1:** the fail-first run left the unfixed API's D7 break (F3 cancel) in `ams_modular`; the final gates
+ran on a fresh database `ams_modular_lrfix` (migrations, seed users, KPROOF data, `benviewer.mjs`, then every proof).
 
 ## BLOCKERS
 

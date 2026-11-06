@@ -275,6 +275,8 @@ Every state change of a unit writes **one `lendable_unit_events` row in the same
 | `RetirementRejected` | reject | decision note, status restored |
 | `Retired` | approve | RTR_, disposal method, value |
 | `Moved` | (later, O1 transfers) | from → to warehouse |
+| `OpeningLoan` (17) | «قرض قائم» (LR-FIX-1) | LND_, household; the unit is created on loan - no stock row, no ledger row |
+| `Found` (18) | «عُثر عليه» (LR-FIX-1) | RTR_ of the lost retirement, warehouse it returns to, condition; stock +1 |
 
 **History views (all from this table + joins, paged, CSV):**
 
@@ -301,6 +303,9 @@ Endpoints: `GET /api/inventory/lendable-units/{id}/history`, `GET /api/inventory
 | `LendableUnitEvents.WarehouseIdBefore` beside `WarehouseId` (after); `StatusBefore/After`, `ConditionBefore/After`. | Replay checks status, condition and warehouse (R5). |
 | `Lendings.MergedFromFamilyId`. | Open lendings follow the surviving household of a merge (R6). |
 | `Lendings.IsHistorical`. | A manager records a loan from before the system: past dates, optional pledge (R2). |
+| `Lendings.IsOpening` (LR-FIX-1, migration `LRFix1Opening`). | «قرض قائم»: a device already with a household when the system started - created on loan, never warehouse stock. |
+| `LendableUnits.AcquiredOn` set on register (LR-FIX-1). | A historical lending may be dated back to when the association got the device. |
+| `ben."FamilyEvents"` kind 14 `LentUnitFound` (LR-FIX-1, migration `LRFix1FoundKind`; CHECK 1..14). | The household timeline row «عُثر على …». |
 | `CK_LendableUnits_Warehouse`: OnLoan ⇒ `WarehouseId` NULL; Available / UnderMaintenance ⇒ NOT NULL; others free. | R8. |
 | `RetirementRequestItems.PreviousWarehouseId`. | A rejected request restores the unit's warehouse as well as its status. |
 | `LendableUnitEvents` and `LendingPeriodChanges`: row trigger + TRUNCATE trigger (`inv.lending_history_immutable()`) + `REVOKE UPDATE, DELETE` (also in `deploy/migrate/99-grants.sql`). | ERD §3 (the `StockTransactions` shape). |

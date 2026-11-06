@@ -8,11 +8,12 @@ R1–R12 (`docs/LENDING-RETIREMENT-EXEC-PLAN-REVIEW.md`, a transcription). Decis
 
 | Repo | Branch | Draft PR | Commits |
 |---|---|---|---|
-| association_api | `claude/lending-retirement-inventory-crd699` | lotfi029/association_api#40 | LR-L1, LR-L2..L5, LR-L6..L7, LR-L7b, LR-Z |
-| association_web | `claude/lending-retirement-inventory-crd699` | lotfi029/association_web#25 | LR-W1..W2, LR-W4, LR-W3, LR-W3b, LR-Z |
+| association_api | `claude/lending-retirement-inventory-crd699` | lotfi029/association_api#40 | LR-L1, LR-L2..L5, LR-L6..L7, LR-L7b, LR-Z, LR-FIX-1a..1d |
+| association_web | `claude/lending-retirement-inventory-crd699` | lotfi029/association_web#25 | LR-W1..W2, LR-W4, LR-W3, LR-W3b, LR-Z, LR-FIX-1c..1d |
 
 **Coupled release:** the two PRs merge and deploy together. Migrations: `InvLendingRetirement` (Inventory: 10 tables, 4
-sequences, 2 insert-only ledgers), `BenLendingTimeline` (Beneficiaries: the `FamilyEvents` kind CHECK 1..13). Additive only.
+sequences, 2 insert-only ledgers), `BenLendingTimeline` (Beneficiaries: the `FamilyEvents` kind CHECK 1..13), and from LR-FIX-1
+`LRFix1Opening` (`inv.Lendings.IsOpening`) and `LRFix1FoundKind` (kind CHECK 1..14). Additive only.
 Take a `pg_dump` before deploying. Counts after deploy: catalog **208**, Admin 208, InventoryManager 81, Storekeeper 42,
 `inv` tables 38 (`deploy/migrate/expect.env`, `scripts/cloud-verify.sh`).
 
@@ -45,16 +46,35 @@ Take a `pg_dump` before deploying. Counts after deploy: catalog **208**, Admin 2
 - Donor profile «أجهزة معارة»; reports RP2, RP4, RP5, RP6, RP7 in the reports hub with CSV; product «قابل للإعارة»; receipt
   serials. Arabic only, dates dd/mm/yyyy, codes LTR, phone / tablet / desktop.
 
+## LR-FIX-1 — the two implementation reviews
+
+A blind review (code only) and a business review (plan, ERD, R1–R12, run state) found 18 items; every one is fixed (table in
+the run state, «LR-FIX-1»). The ones that mattered most:
+- **D7 could break** around the «قابل للإعارة» flag (drafts holding the product, fractional receipt lines, cancelling a receipt
+  whose stock had been registered as units) — the toggle now refuses with open documents, every confirm re-checks, and a
+  receipt cancel never leaves stock under the counted units.
+- **A lost device could add phantom stock** when its request was cancelled or rejected — a lost line is final; a device found
+  later comes back through «عُثر عليه» (stock +1, a household timeline row).
+- **Historical lending was impossible** for registered units and there was no way to enter devices already with households —
+  units take an acquired date; «قرض قائم» creates them directly on loan with no stock movement (the acceptance walk now uses it
+  instead of the SQL date move).
+- **Health leak**: a medical need category reached the free-text purpose — never prefilled, and hidden without Members.Health.
+- **The wizard's household search ignored the text** (`search` instead of `searchText`), and a select fallback could pick the
+  first person silently — both fixed and proved.
+
+`fix1` (12 API proofs) failed 0/12 against the unfixed API and passes 12/12; the final gates ran on a fresh database
+(`ams_modular_lrfix`, LR-DEV-F1).
+
 ## Proofs (Z re-run)
 
 | Gate | Result |
 |---|---|
-| API LR runner `tools/proofs/lending/run.mjs` | **35/35** |
-| D7 invariant / history replay over the whole DB | **0 / 0 rows** (131 units, 292 events) |
+| API LR runner `tools/proofs/lending/run.mjs` | **35/35** → LR-FIX-1: **47/47** (+ `fix1` 12/12; 0/12 on the unfixed API) |
+| D7 invariant / history replay over the whole DB | **0 / 0 rows** (131 units, 292 events) → LR-FIX-1 fresh DB: 0 / 0 (30 units, 73 events) |
 | `dotnet build -warnaserror`, `format-check`, `check-resx` (6 modules), `check-ledgers` | clean / exit 0 / 0 missing / OK |
 | Web `ng lint`, `ng test`, `ng build`, date / hex / NameEn / secret gates | clean / 566 passed / clean / 0 |
-| Web live proofs `lrw` · `lrw4` · `lrw3` | **21/21 · 17/17 · 12/12** |
-| Acceptance walk `e2e/cloud/lrz.mjs` (4 roles) | **32/32** |
+| Web live proofs `lrw` · `lrw4` · `lrw3` | **21/21 · 17/17 · 12/12** → LR-FIX-1: 23/23 · 18/18 · 12/12, `lrfix` 18/18 |
+| Acceptance walk `e2e/cloud/lrz.mjs` (4 roles) | **32/32** (LR-FIX-1 re-run 32/32, no SQL date move) |
 | p95, 2,107 families | 10–30 ms on every lending read (budget 300 ms) |
 | Regression `rv3 ds fam fc2` | pass, except `ds C1` after `rv3` in one process (shared fixture; `ds` alone 12/12) — LR-DEV-Z1 |
 
@@ -64,7 +84,7 @@ Take a `pg_dump` before deploying. Counts after deploy: catalog **208**, Admin 2
 |---|---|---|---|
 | 1 | 3 wheelchairs from the donor → 3 `AST_` units with the donor, stock 3 | ✓ | lrz A1 |
 | 2 | From the need line → wizard → pledge printed → signed upload → handover; unit «لدى المستفيد», stock 2, line «تم», ledger «إعارة» | ✓ | lrz A2.0–A2.2 (Storekeeper) |
-| 3 | Past expected date → dashboard and profile «متأخرة» with the phone | ✓ (simulated time, LR-DEV-Z3) | lrz A3.1–A3.2 |
+| 3 | Past expected date → dashboard and profile «متأخرة» with the phone | ✓ (an opening loan «قرض قائم», LR-FIX-1) | lrz A3.1–A3.2 |
 | 4 | Extend with a reason → old/new dates; Open bed never overdue, returned → من/إلى + days | ✓ | lrz A4.1–A4.2 |
 | 5 | 2 crutches: 1 good → PartiallyReturned (+1), 1 damaged → Returned, RTR pending, not lendable | ✓ | lrz A5 |
 | 6 | Storekeeper can't approve; InventoryManager approves → «مُكهَّن», in the retirement report | ✓ | lrz A6.1–A6.3 |
