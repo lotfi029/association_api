@@ -17717,3 +17717,59 @@ Column order is unchanged and still asserted.
   none (the `kw` runner creates one).
 - `fc1 1.5` and `fc1 1.9` need rows written before the `FamilyRenameV1` migration (`scripts/fc/seed-edge-pre-a1.mjs`
   must run on a pre-A1 schema).
+
+## INV2-S0 — survey, fixture and baseline (2026-11-06)
+
+Plan `docs/INVENTORY-SIMPLIFY-PLAN.md` §3 S0 + `docs/INV2-RUN-PLAN.md` (owner amendments A1–A7, S1–S7). No product
+code changed: only `docs/`, `scripts/inv2/`, PROGRESS.md and CLAUDE.md.
+
+**Environment.** Fresh cloud container. `scripts/cloud-setup.sh` failed once at step c ("Run dotnet tool restore":
+`dotnet-ef` is a local tool) → `dotnet tool restore`, re-run → exit 0: .NET SDK 10.0.4xx, Postgres 17.11 in docker
+(`ams-modular-postgres`, :5544), build `-warnaserror` green, the 7 contexts migrated, API healthy on :5280 at 22:05:09.
+`cloud-seed-users.sh` failed with `400 Auth.PasswordRequiresDigit` (the environment's test password has no digit) →
+D-RUN-4: every shell derives a policy-valid password in-process (`$HOME/.inv2-env`, no secret value stored) → seed
+users exit 0 (12 kproof users), `cloud-kproof-data.sh` exit 0 (scopes ok for Storekeeper, KitchenManager, Cook).
+
+**Touchpoints** (`docs/INV2-TOUCHPOINTS.md`, 550 lines): an Explore sweep of the API (all modules, scripts, deploy) and
+of the web. Findings that matter:
+- the 15 old DbSets (`InventoryDbContext.cs:56-77`) and 7 old `SourceDocumentType` values (`StockReceipt`,
+  `Distribution`, `StockReturn`, `StockTransfer`, `StockAdjustment`, `KitchenIssue`, `KitchenReturnReceipt`);
+- **A6: no module outside Inventory references an old item id** — only header ids cross (Finance
+  `SourceReceiptId`/`VendorReceipt*.ReceiptId`, Kitchen `KitchenDelivery.SourceIssueId/Number`, Kitchen receipt refs),
+  so new item ids are safe;
+- **D8/P3: ContributionKinds is read only by Inventory** (receipt validation + `StockReceived.ContributionKindId`);
+- **P7 settings read-map**: `Inventory.DefaultWarehouseId` and `Inventory.TransactionRetentionYears` have no runtime
+  reader today; `RequireDistributionProof` and `AdjustmentApprovalThreshold` are read only by old-document handlers
+  and move to Issue/Family and StockCount; every other key keeps its readers;
+- **A4c**: production migrations run as the `POSTGRES_USER` superuser through `deploy/migrate/run.sh`
+  (`psql -v ON_ERROR_STOP=1 --single-transaction`, one transaction per context), the role that owns
+  `inv."StockTransactions"`; the API runs as `ams_app`.
+- Missing sources: `INVENTORY-SIMPLIFY-RECOMMENDATION.md` and `INVENTORY-WORKFLOW-REVIEW.md` were not provided (DV-1).
+
+**Fixture (A1/A2)** through the OLD API, `scripts/inv2/fixture.mjs`, before any code change — every A2 item built
+(`docs/INV2-FIXTURE.md`): receipts Draft/Confirmed/Cancelled (incl. a cancelled Draft), a vendor receipt on a PO
+closed short (PO status 6), a lendable receipt (3 units, one handed over), two lines on one batch, an untracked line
+without value; distributions Draft / with proof / FEFO split (55 over a 50-unit batch → 2 rows) / batch override /
+source = Supplier / Cancelled; returns FromBeneficiary linked, ToSupplier, Cancelled; transfers Draft, Dispatched,
+Received full, Received short (5 → 3, TransitLoss adjustment auto-created), Cancelled after dispatch; adjustments Draft,
+tracked, untracked +3 and −4, Other with text; kitchen issue Confirmed on a request + Draft; kitchen return receipts
+Pending + Received short; a family with a Confirmed distribution merged into another (204). The first run stopped on a
+wrong column name in the script (`StockTransferItems.Quantity` → `DispatchedQuantity`); its rows stay (BR-007).
+
+**Baseline** (`scripts/inv2/baseline.sh`, `baseline/metrics.sql`, `baseline/documents.sql`; `verify.sh` + `verify.sql`):
+```
+stock.rows|24   stock.md5|f62126d9b86fd7715a5e1cf8b103f6f6   stock.total|212.000
+ledger.rows|69  ledger.sum.md5|f79b1683fa386b3fdfa203d302bd4459  ledger.quantity.md5|1a95f60c6f9987242932edf190bb8911
+ledger.type: StockReceipt 24, Distribution 16, StockReturn 8, StockTransfer 11, StockAdjustment 4, KitchenIssue 2,
+             KitchenReturnReceipt 2, Lending 2
+products.batchTracked|8/14   batches.rows|18   lendableUnits.rows|6
+doc.StockReceipts 1=2 2=13 3=4 · Distributions 1=2 2=10 3=2 · StockReturns 1.2=2 2.2=2 2.3=2 ·
+StockTransfers 1=2 2=3 3=3 4=1 · StockAdjustments 1=1 2=5 · KitchenIssues 1=1 2=1 · KitchenReturnReceipts 1=1 2=1 ·
+DistributionProofFiles 2 · items: Receipt 28, Distribution 16, Return 6, Transfer 9, Adjustment 6, KitchenIssue 3,
+KitchenReturnReceipt 3
+```
+`bash scripts/inv2/verify.sh ams_modular /home/user/backups/inv2-baseline-S0.txt` → `verify: invariants identical
+(9 metrics)`; `verify.sql` → triggers enabled. Dump `inv2-S0-20261106-2213.dump`, 631,709 bytes, 156 table-data
+entries (container `pg_dump` 17 — the host's is 16 and refuses a 17 server).
+
+**Old-handler gate list** for S2/S3: `docs/INV2-GATES.md` (Explore extraction, file:line per check/effect).

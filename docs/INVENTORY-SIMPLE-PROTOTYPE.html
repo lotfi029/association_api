@@ -1,0 +1,715 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>المخزون المبسّط — نموذج أولي</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --canvas:#F5F3EE;--surface:#FFFFFF;--surface-2:#F8F6F1;--hover:#F0EDE6;
+  --border:#E7E3DA;--border-card:#ECE8DF;--border-strong:#D6D1C6;
+  --text:#1C2422;--text-2:#45514E;--muted:#5E6966;--placeholder:#6E7773;
+  --primary:#0E7C86;--primary-hover:#0B626B;--navy:#0B3F52;--tint:#E6F4F3;--tint-border:#C9E4E1;
+  --th-bg:#F1F7F6;--th-border:#DCEBE9;--row-hover:#F3F9F8;
+  --gold:#F2C14E;--gold-fg:#3B2B00;--side-text:#EAF2F3;--side-sub:#A7C3CA;
+  --ok-bg:#F0FDF4;--ok:#15803D;--ok-bd:#BBF7D0;--warn-bg:#FFFBEB;--warn:#B45309;--warn-bd:#FDE68A;
+  --danger-bg:#FEF2F2;--danger:#B91C1C;--danger-bd:#FECACA;--info-bg:#ECFEFF;--info:#0E7490;--info-bd:#A5F3FC;
+  --neutral-bg:#F7F5F0;--neutral:#45514E;--neutral-bd:#E7E3DA;
+  --accent-bg:#F5F3FF;--accent:#6D28D9;--accent-bd:#DDD6FE;
+  --r-btn:10px;--r-card:16px;
+  --sh-card:0 1px 2px rgba(28,36,34,.04),0 4px 16px rgba(28,36,34,.05);
+  --sh-float:0 20px 25px -5px rgba(17,24,39,.12),0 8px 10px -6px rgba(17,24,39,.08);
+  --font:'Tajawal','Inter',system-ui,sans-serif;--num:'Inter',system-ui,sans-serif;
+  --sbw:248px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:var(--canvas);color:var(--text);font-family:var(--font);font-size:14px;line-height:1.55}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.num{font-family:var(--num);direction:ltr;unicode-bidi:isolate;display:inline-block}
+td.num,th.num{display:table-cell;direction:rtl}
+input.num{display:block;direction:ltr;text-align:right}
+html,body{overflow-x:hidden}
+.app{display:grid;grid-template-columns:var(--sbw) minmax(0,1fr);min-height:100vh}
+/* sidebar */
+.side{background:var(--navy);color:var(--side-text);position:sticky;top:0;height:100vh;display:flex;flex-direction:column;z-index:30}
+.brand{height:68px;display:flex;align-items:center;gap:12px;padding:0 16px;border-bottom:1px solid rgba(255,255,255,.1);background:rgba(0,0,0,.12)}
+.logo{width:40px;height:40px;border-radius:12px;background:var(--gold);color:var(--gold-fg);display:grid;place-items:center;font-weight:800}
+.brand b{display:block;font-size:15px}.brand span{font-size:12px;color:var(--side-sub)}
+.nav{flex:1;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:2px}
+.nav .group{font-size:11px;font-weight:700;color:var(--side-sub);padding:12px 10px 4px}
+.nav button{display:flex;align-items:center;gap:10px;height:38px;padding:0 10px;border:0;border-radius:10px;background:transparent;color:var(--side-text);cursor:pointer;text-align:start;font-size:14px;width:100%}
+.nav button:hover{background:rgba(255,255,255,.1)}
+.nav button.active{background:#fff;color:var(--navy);font-weight:700}
+.nav button .tag{margin-inline-start:auto;background:var(--gold);color:var(--gold-fg);font-size:10.5px;font-weight:700;border-radius:999px;padding:0 7px}
+.nav button.stub{opacity:.6}
+.user{border-top:1px solid rgba(255,255,255,.12);padding:12px 16px;display:flex;gap:10px;align-items:center}
+.user .av{width:34px;height:34px;border-radius:99px;background:var(--gold);color:var(--gold-fg);display:grid;place-items:center;font-weight:700;font-size:12px}
+.user b{display:block;font-size:13px}.user span{font-size:12px;color:var(--side-sub)}
+/* top */
+.content{min-width:0;display:flex;flex-direction:column}
+.topbar{height:60px;background:#fff;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;padding:0 28px;position:sticky;top:0;z-index:20}
+.burger{display:none}
+.chip{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:999px;background:var(--tint);color:var(--primary-hover);font-size:13px;font-weight:700;white-space:nowrap}
+.spacer{flex:1}
+.main{padding:28px 28px 80px;display:grid;gap:20px;max-width:1500px;width:100%}
+.page-head{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap}
+.page-head .tt{flex:1;min-width:220px}
+.page-head h1{margin:0;font-size:26px;font-weight:800;color:var(--navy);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.page-head p{margin:4px 0 0;color:var(--muted)}
+.crumb{border:0;background:none;color:var(--muted);cursor:pointer;padding:0;font-size:13px}
+.crumb:hover{color:var(--text)}
+/* cards */
+.card{background:#fff;border:1px solid var(--border-card);border-radius:var(--r-card);box-shadow:var(--sh-card);padding:22px;min-width:0}
+.card.flush{padding:0;overflow:hidden}
+.card h2{margin:0 0 14px;font-size:17px;color:var(--navy)}
+.card h3{margin:0 0 10px;font-size:14px;color:var(--text-2)}
+.grid{display:grid;gap:16px}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:repeat(3,minmax(0,1fr))}.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.metric{background:#fff;border:1px solid var(--border-card);border-radius:14px;padding:16px 18px;box-shadow:var(--sh-card)}
+.metric span{color:var(--muted);font-size:13px}.metric b{display:block;font-size:24px;font-family:var(--num);color:var(--navy)}
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:38px;padding:0 16px;border-radius:var(--r-btn);border:1px solid var(--border-strong);background:#fff;cursor:pointer;font-weight:700;font-size:14px;white-space:nowrap}
+.btn:hover{background:var(--hover)}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;box-shadow:0 2px 6px rgba(14,124,134,.28)}
+.btn.primary:hover{background:var(--primary-hover)}
+.btn.danger{color:var(--danger);border-color:var(--danger-bd)}
+.btn.danger:hover{background:var(--danger-bg)}
+.btn.ghost{border-color:transparent;background:transparent}
+.btn.sm{height:32px;padding:0 12px;font-size:13px}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.dd{position:relative;display:inline-block}
+.dd-menu{position:absolute;top:44px;inset-inline-end:0;background:#fff;border:1px solid var(--border);border-radius:14px;box-shadow:var(--sh-float);padding:8px;min-width:260px;z-index:50;display:none}
+.dd.open .dd-menu{display:block}
+.dd-menu button{display:flex;gap:10px;align-items:flex-start;width:100%;border:0;background:none;padding:9px 10px;border-radius:10px;cursor:pointer;text-align:start}
+.dd-menu button:hover{background:var(--row-hover)}
+.dd-menu button b{display:block;font-size:14px}.dd-menu button small{color:var(--muted);font-size:12px}
+.dd-menu hr{border:0;border-top:1px solid var(--border);margin:6px 4px}
+/* pills */
+.pill{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid;white-space:nowrap}
+.p-ok{background:var(--ok-bg);color:var(--ok);border-color:var(--ok-bd)}
+.p-warn{background:var(--warn-bg);color:var(--warn);border-color:var(--warn-bd)}
+.p-danger{background:var(--danger-bg);color:var(--danger);border-color:var(--danger-bd)}
+.p-info{background:var(--info-bg);color:var(--info);border-color:var(--info-bd)}
+.p-neutral{background:var(--neutral-bg);color:var(--neutral);border-color:var(--neutral-bd)}
+.p-accent{background:var(--accent-bg);color:var(--accent);border-color:var(--accent-bd)}
+.t-in{color:var(--ok)}.t-out{color:var(--danger)}.t-tr{color:var(--info)}
+/* toolbar + table */
+.toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:14px 20px;border-bottom:1px solid var(--border)}
+.seg{display:inline-flex;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:3px;gap:2px}
+.seg button{border:0;background:none;height:30px;padding:0 12px;border-radius:8px;cursor:pointer;font-size:13px;font-weight:500;color:var(--text-2)}
+.seg button.on{background:#fff;color:var(--primary-hover);font-weight:700;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+input.in,select.in,textarea.in{height:38px;border:1px solid var(--border-strong);border-radius:10px;background:#fff;padding:0 12px;min-width:0;width:100%}
+textarea.in{height:auto;padding:8px 12px}
+input.in:focus,select.in:focus,textarea.in:focus{border-color:var(--primary);outline:none;box-shadow:0 0 0 3px var(--tint)}
+.search{max-width:280px}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field label{font-size:13px;font-weight:700;color:var(--text-2)}
+.field .hint{font-size:12px;color:var(--muted)}
+.req::after{content:" *";color:var(--danger)}
+table{width:100%;border-collapse:collapse}
+th{background:var(--th-bg);border-bottom:1px solid var(--th-border);font-size:12.5px;color:var(--text-2);font-weight:700;text-align:start;padding:10px 14px;white-space:nowrap}
+td{border-bottom:1px solid var(--border);padding:10px 14px;vertical-align:middle}
+tbody tr:hover{background:var(--row-hover)}
+tr.click{cursor:pointer}
+td.n,th.n{text-align:end}
+.tbl-wrap{overflow:auto}
+.lines td{padding:6px 8px}.lines th{padding:8px}
+.lines input.in,.lines select.in{height:34px}
+.empty{padding:36px;text-align:center;color:var(--muted)}
+.foot{display:flex;align-items:center;gap:10px;padding:12px 20px;color:var(--muted);font-size:13px}
+.pager{margin-inline-start:auto;display:flex;gap:4px}
+.pager button{min-width:32px;height:32px;border:1px solid var(--border);background:#fff;border-radius:8px;cursor:pointer;font-family:var(--num)}
+.pager button.on{background:var(--primary);color:#fff;border-color:var(--primary)}
+/* type cards */
+.typecards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.typecard{border:1.5px solid var(--border);border-radius:14px;padding:14px;background:#fff;cursor:pointer;text-align:start;display:flex;gap:12px;align-items:flex-start}
+.typecard:hover{border-color:var(--tint-border);background:var(--row-hover)}
+.typecard.on{border-color:var(--primary);background:var(--tint)}
+.typecard .ic{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;font-size:18px;font-weight:800;flex:none}
+.typecard b{display:block}.typecard small{color:var(--muted)}
+.ic-in{background:var(--ok-bg);color:var(--ok)}.ic-out{background:var(--danger-bg);color:var(--danger)}.ic-tr{background:var(--info-bg);color:var(--info)}
+.radios{display:flex;flex-wrap:wrap;gap:8px}
+.radios button{height:34px;padding:0 14px;border-radius:999px;border:1px solid var(--border-strong);background:#fff;cursor:pointer;font-size:13px;font-weight:500}
+.radios button.on{background:var(--navy);border-color:var(--navy);color:#fff;font-weight:700}
+.note{display:flex;gap:10px;padding:12px 14px;border-radius:12px;border:1px solid var(--info-bd);background:var(--info-bg);color:#155E75;font-size:13px}
+.note.warn{border-color:var(--warn-bd);background:var(--warn-bg);color:#92400E}
+.note.ok{border-color:var(--ok-bd);background:var(--ok-bg);color:#166534}
+.note.danger{border-color:var(--danger-bd);background:var(--danger-bg);color:#991B1B}
+.stickybar{flex-wrap:wrap;position:sticky;bottom:0;background:rgba(255,255,255,.96);backdrop-filter:blur(6px);border-top:1px solid var(--border);padding:12px 20px;display:flex;gap:10px;align-items:center;z-index:5;border-radius:0 0 var(--r-card) var(--r-card)}
+.kv{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.kv div span{display:block;font-size:12px;color:var(--muted)}.kv div b{font-size:14px}
+.alloc{font-size:12px;color:var(--muted)}
+.alloc .num{font-size:12px}
+/* steps */
+.steps{display:flex;gap:8px;flex-wrap:wrap}
+.step{display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;background:var(--surface-2);border:1px solid var(--border);font-size:13px;color:var(--muted);font-weight:700}
+.step i{font-style:normal;width:22px;height:22px;border-radius:99px;background:#fff;border:1px solid var(--border-strong);display:grid;place-items:center;font-family:var(--num);font-size:12px}
+.step.on{background:var(--tint);border-color:var(--tint-border);color:var(--primary-hover)}
+.step.on i{background:var(--primary);border-color:var(--primary);color:#fff}
+.step.done{color:var(--ok)}.step.done i{background:var(--ok);border-color:var(--ok);color:#fff}
+.pkg{border:1.5px solid var(--border);border-radius:14px;padding:14px;cursor:pointer;background:#fff;text-align:start}
+.pkg.on{border-color:var(--primary);background:var(--tint)}
+.pkg b{display:block;margin-bottom:6px}.pkg ul{margin:0;padding-inline-start:18px;color:var(--text-2);font-size:13px}
+.bar{height:8px;background:var(--surface-2);border-radius:99px;overflow:hidden;border:1px solid var(--border)}
+.bar i{display:block;height:100%;background:var(--primary)}
+.bar.bad i{background:var(--danger)}
+/* modal + toast */
+.modal-bg{position:fixed;inset:0;background:rgba(11,63,82,.38);display:none;align-items:center;justify-content:center;z-index:80;padding:16px}
+.modal-bg.show{display:flex}
+.modal{background:#fff;border-radius:18px;box-shadow:var(--sh-float);width:min(520px,100%);padding:22px;display:grid;gap:14px}
+.modal h3{margin:0;color:var(--navy);font-size:18px}
+.modal .acts{display:flex;gap:8px;justify-content:flex-end}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--navy);color:#fff;padding:10px 18px;border-radius:12px;box-shadow:var(--sh-float);z-index:90;display:none;font-weight:500}
+.toast.show{display:block}
+.toast.err{background:var(--danger)}
+.dec td:first-child{font-family:var(--num);font-weight:700;color:var(--primary)}
+.check{width:18px;height:18px;accent-color:var(--primary)}
+.muted{color:var(--muted)}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+@media (max-width:1100px){.g4{grid-template-columns:repeat(2,minmax(0,1fr))}.kv{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:900px){
+  .app{grid-template-columns:1fr}
+  .side{position:fixed;inset-block:0;inset-inline-start:0;width:260px;transform:translateX(100%);transition:transform .2s}
+  .side.open{transform:none;box-shadow:var(--sh-float)}
+  .burger{display:inline-flex}
+  .main{padding:16px 16px 80px}
+  .topbar{padding:0 16px}
+  .g2,.g3,.typecards{grid-template-columns:1fr}
+  .page-head h1{font-size:22px}
+}
+@media (max-width:560px){.g4,.kv{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side" id="side">
+    <div class="brand"><div class="logo">ر</div><div><b>رواد للأعمال الخيرية</b><span>المخزون</span></div></div>
+    <nav class="nav" id="nav"></nav>
+    <div class="user"><div class="av">م ع</div><div><b>محمد علي</b><span>أمين المخزن الرئيسي</span></div></div>
+  </aside>
+  <div class="content">
+    <header class="topbar">
+      <button class="btn ghost sm burger" onclick="document.getElementById('side').classList.toggle('open')">☰</button>
+      <span class="chip">المخزن: <select id="scopeWh" style="border:0;background:transparent;font-weight:700;color:inherit" onchange="S.scope=this.value;render()"></select></span>
+      <div class="spacer"></div>
+      <span class="pill p-accent">نموذج أولي — بيانات تجريبية</span>
+    </header>
+    <main class="main" id="main"></main>
+  </div>
+</div>
+<div class="modal-bg" id="modalBg"><div class="modal" id="modal"></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ===================== DATA ===================== */
+const today = '2026-11-07';
+const WH = [
+  {id:'w1',name:'المخزن الرئيسي',requireReceive:false},
+  {id:'w2',name:'مخزن فرع المنيا',requireReceive:true},
+  {id:'w3',name:'مخزن المطبخ المركزي',requireReceive:false,kitchen:true},
+];
+const P = [
+  {id:'p1',name:'أرز مصري',unit:'كيس 5 كجم',tracked:true,min:40},
+  {id:'p2',name:'زيت طعام',unit:'زجاجة 1 لتر',tracked:true,min:60},
+  {id:'p3',name:'سكر',unit:'كيس 1 كجم',tracked:false,min:80},
+  {id:'p4',name:'مكرونة',unit:'كيس 400 جم',tracked:false,min:80},
+  {id:'p5',name:'عدس',unit:'كيس 1 كجم',tracked:true,min:30},
+  {id:'p6',name:'تمر',unit:'علبة 1 كجم',tracked:true,min:30},
+  {id:'p7',name:'بطانية',unit:'قطعة',tracked:false,min:10},
+  {id:'p8',name:'شاي',unit:'علبة 250 جم',tracked:false,min:20},
+];
+const SUP = [
+  {id:'s1',name:'متبرع — أحمد سامي',kind:'donor'},
+  {id:'s2',name:'مؤسسة الخير للتنمية',kind:'donor'},
+  {id:'s3',name:'شركة النور للتوريدات',kind:'vendor'},
+  {id:'s4',name:'متبرع مجهول',kind:'donor'},
+];
+const KIT = [{id:'k1',name:'المطبخ المركزي'},{id:'k2',name:'مطبخ فرع المنيا'}];
+const VILL = ['المنيا','أبو قرقاص','ملوي','سمالوط','بني مزار'];
+const FN = ['محمد','أحمد','محمود','علي','حسن','إبراهيم','مصطفى','خالد','سيد','عبدالله','يوسف','عمر','طارق','سامي','رجب'];
+const LN = ['عبدالرحمن','حسين','السيد','عبدالعزيز','فتحي','شعبان','رمضان','عثمان','منصور','جابر'];
+const FAM = Array.from({length:42},(_,i)=>({
+  id:'f'+(i+1), no:'BEN_'+String(1021+i).padStart(5,'0'),
+  name:FN[i%FN.length]+' '+LN[(i*3)%LN.length], village:VILL[i%VILL.length],
+  members:2+((i*7)%7), status: i%11===5?'waiting':'active',
+  lastDist: i%4===0 ? '2026-10-1'+(i%9) : (i%4===1?'2026-09-2'+(i%9):null)
+}));
+let batchSeq=1, entrySeq=1, ledger=[], stock={}, batches=[], entries=[], counts=[], bulks=[];
+const PKG = [
+  {id:'g1',name:'سلة رمضان',desc:'السلة الشهرية الأساسية',items:[{pid:'p1',qty:1},{pid:'p2',qty:2},{pid:'p3',qty:2},{pid:'p4',qty:3},{pid:'p5',qty:1},{pid:'p6',qty:1}]},
+  {id:'g2',name:'سلة شهرية مصغّرة',desc:'للأسر الصغيرة',items:[{pid:'p1',qty:1},{pid:'p2',qty:1},{pid:'p3',qty:1},{pid:'p4',qty:2}]},
+  {id:'g3',name:'حقيبة الشتاء',desc:'بطانيات وشاي',items:[{pid:'p7',qty:2},{pid:'p8',qty:1}]},
+];
+/* ===================== ENGINE ===================== */
+const key=(p,w,b)=>p+'|'+w+'|'+b;
+const prod=id=>P.find(x=>x.id===id); const wh=id=>WH.find(x=>x.id===id);
+const fam=id=>FAM.find(x=>x.id===id); const sup=id=>SUP.find(x=>x.id===id); const kit=id=>KIT.find(x=>x.id===id);
+const bat=id=>batches.find(x=>x.id===id);
+function getBatch(pid,no,exp,sid,val){
+  const p=prod(pid);
+  if(!p.tracked){ // implicit batch per (product,supplier,value)
+    let b=batches.find(x=>x.pid===pid&&x.implicit&&x.sid===(sid||null)&&x.value===(val||null));
+    if(!b){b={id:'b'+batchSeq++,pid,no:'(none)',exp:null,sid:sid||null,value:val||null,implicit:true,created:batchSeq};batches.push(b)}
+    return b;
+  }
+  if(!no) no='B-'+pid.slice(1)+'-'+String(batchSeq).padStart(4,'0'); // auto-named
+  let b=batches.find(x=>x.pid===pid&&x.no===no);
+  if(!b){b={id:'b'+batchSeq++,pid,no,exp:exp||null,sid:sid||null,value:val||null,created:batchSeq};batches.push(b)}
+  return b;
+}
+const qty=(p,w,b)=>stock[key(p,w,b)]||0;
+function avail(pid,w){return Object.entries(stock).filter(([k,v])=>{const[a,c]=k.split('|');return a===pid&&c===w&&v>0}).reduce((s,[,v])=>s+v,0)}
+function move(pid,w,bid,q,type,doc,date){stock[key(pid,w,bid)]=qty(pid,w,bid)+q;ledger.push({id:ledger.length+1,pid,w,bid,q,type,doc,date:date||today,bal:avail(pid,w)})}
+function fefo(pid,w,need,asOf){
+  const cands=batches.filter(b=>b.pid===pid&&qty(pid,w,b.id)>0&&!(b.exp&&b.exp<asOf))
+    .sort((a,b)=>(a.exp||'9999')<(b.exp||'9999')?-1:(a.exp||'9999')>(b.exp||'9999')?1:a.created-b.created);
+  const out=[];let left=need;
+  for(const b of cands){if(left<=0)break;const t=Math.min(left,qty(pid,w,b.id));out.push({bid:b.id,q:t});left-=t}
+  return {out,short:left>0?left:0};
+}
+/* seed */
+function seed(){
+  const recv=(w,sid,date,lines)=>{const e=newEntry('in');Object.assign(e,{w,party:sid,target:SUP.find(s=>s.id===sid).kind,date,lines});submit(e,true)};
+  recv('w1','s2','2026-09-03',[{pid:'p1',qty:120,bno:'R-2309',exp:'2027-03-01',value:180},{pid:'p2',qty:200,bno:'O-118',exp:'2026-12-20',value:95},{pid:'p3',qty:220,value:38},{pid:'p4',qty:260,value:22},{pid:'p5',qty:60,bno:'L-77',exp:'2027-01-10',value:60},{pid:'p6',qty:50,bno:'T-31',exp:'2026-11-30',value:120}]);
+  recv('w1','s3','2026-10-12',[{pid:'p1',qty:80,bno:'R-2410',exp:'2027-06-01',value:185},{pid:'p2',qty:90,bno:'O-140',exp:'2027-04-01',value:98},{pid:'p7',qty:60,value:350},{pid:'p8',qty:70,value:45},{pid:'p6',qty:40,bno:'T-44',exp:'2027-02-15',value:125}]);
+  recv('w2','s1','2026-10-20',[{pid:'p1',qty:30,bno:'R-2410',exp:'2027-06-01',value:185},{pid:'p3',qty:40},{pid:'p4',qty:50}]);
+  recv('w1','s4','2026-11-02',[{pid:'p3',qty:60},{pid:'p4',qty:40}]);
+  const d=newEntry('out');Object.assign(d,{w:'w1',target:'family',party:'f3',date:'2026-10-18',lines:[{pid:'p1',qty:1},{pid:'p2',qty:2},{pid:'p3',qty:2}]});submit(d,true);
+  const k=newEntry('out');Object.assign(k,{w:'w1',target:'kitchen',party:'k1',date:'2026-11-01',lines:[{pid:'p1',qty:15},{pid:'p2',qty:20},{pid:'p5',qty:10}]});submit(k,true);
+  const t=newEntry('tr');Object.assign(t,{w:'w1',w2:'w2',date:'2026-11-04',lines:[{pid:'p2',qty:30},{pid:'p7',qty:10}]});submit(t,true);
+  const dr=newEntry('out');Object.assign(dr,{w:'w1',target:'loss',reason:'تلف بسبب الرطوبة',date:'2026-11-05',lines:[{pid:'p4',qty:6}]});entries.push(dr);
+}
+function newEntry(type){return{id:'e'+entrySeq,no:({in:'IN',out:'OUT',tr:'TRF'})[type]+'-'+String(1000+entrySeq++).slice(1),type,target:({in:'donor',out:'family',tr:null})[type],party:null,w:S.scope&&S.scope!=='all'?S.scope:'w1',w2:null,date:today,reason:'',notes:'',status:'draft',lines:[],alloc:[],returnOf:null,bulk:null}}
+function submit(e,silent){
+  const errs=validate(e);if(errs.length){if(!silent)toast(errs[0],true);return false}
+  if(!entries.includes(e))entries.push(e);
+  e.alloc=[];
+  if(e.type==='in'){
+    for(const l of e.lines){const b=getBatch(l.pid,l.bno,l.exp,e.party&&sup(e.party)?e.party:null,l.value?+l.value:null);move(l.pid,e.w,b.id,+l.qty,'وارد',e.no,e.date);e.alloc.push({pid:l.pid,bid:b.id,q:+l.qty})}
+    e.status='submitted';
+  }else{
+    // plan all first (no partial moves)
+    const plan=[];const used={};
+    for(const l of e.lines){
+      let parts;
+      if(l.bid){const k=key(l.pid,e.w,l.bid);if(qty(l.pid,e.w,l.bid)-(used[k]||0)<+l.qty){if(!silent)toast('الكمية غير كافية في الدفعة المختارة — '+prod(l.pid).name,true);return false}parts=[{bid:l.bid,q:+l.qty}]}
+      else{const r=fefo(l.pid,e.w,+l.qty,e.date);if(r.short){if(!silent)toast('رصيد غير كافٍ: '+prod(l.pid).name+' (ينقص '+r.short+')',true);return false}parts=r.out}
+      parts.forEach(p=>{const k=key(l.pid,e.w,p.bid);used[k]=(used[k]||0)+p.q;plan.push({pid:l.pid,...p})});
+    }
+    const lbl=e.type==='tr'?'تحويل صادر':'منصرف';
+    plan.forEach(p=>move(p.pid,e.w,p.bid,-p.q,lbl,e.no,e.date));
+    e.alloc=plan;
+    if(e.type==='tr'){
+      if(wh(e.w2).requireReceive){e.status='transit'}
+      else{plan.forEach(p=>move(p.pid,e.w2,p.bid,p.q,'تحويل وارد',e.no,e.date));e.status='submitted'}
+    }else e.status='submitted';
+  }
+  return true;
+}
+function receiveTransfer(e){e.alloc.forEach(p=>move(p.pid,e.w2,p.bid,p.q,'تحويل وارد',e.no,today));e.status='submitted';e.receivedOn=today}
+function cancelEntry(e,reason){
+  // reversal: check that "in" quantities are still on shelf
+  if(e.type==='in'||(e.type==='tr'&&e.status==='submitted')){
+    const w=e.type==='in'?e.w:e.w2;
+    for(const a of e.alloc){if(qty(a.pid,w,a.bid)<a.q){toast('لا يمكن الإلغاء: تم صرف جزء من هذه الكمية بالفعل',true);return false}}
+  }
+  if(e.type==='in')e.alloc.forEach(a=>move(a.pid,e.w,a.bid,-a.q,'عكس وارد',e.no));
+  else if(e.type==='out')e.alloc.forEach(a=>move(a.pid,e.w,a.bid,a.q,'عكس منصرف',e.no));
+  else{ if(e.status==='submitted')e.alloc.forEach(a=>move(a.pid,e.w2,a.bid,-a.q,'عكس تحويل',e.no)); e.alloc.forEach(a=>move(a.pid,e.w,a.bid,a.q,'عكس تحويل',e.no)) }
+  e.status='cancelled';e.cancelReason=reason;return true;
+}
+function validate(e){
+  const er=[];
+  if(!e.lines.length)er.push('أضف صنفًا واحدًا على الأقل');
+  if(e.lines.some(l=>!l.pid||!(+l.qty>0)))er.push('أكمل الصنف والكمية في كل السطور');
+  if(e.type==='out'&&['family','kitchen','supplier'].includes(e.target)&&!e.party)er.push('اختر الجهة المستلمة');
+  if(e.type==='out'&&['loss','internal'].includes(e.target)&&!e.reason)er.push('السبب مطلوب');
+  if(e.type==='in'&&['family-return','kitchen-return','vendor'].includes(e.target)&&!e.party)er.push('اختر الجهة');
+  if(e.type==='tr'&&(!e.w2||e.w2===e.w))er.push('اختر مخزنًا مختلفًا كوجهة');
+  if(e.date>today)er.push('لا يمكن أن يكون التاريخ في المستقبل');
+  return er;
+}
+/* ===================== UI STATE ===================== */
+const S={page:'entries',scope:'all',filterType:'all',filterStatus:'all',q:'',edit:null,view:null,bulk:null,count:null,decOpen:true};
+const TYPES={in:{l:'وارد',ic:'＋',c:'in',d:'استلام تبرع أو شراء أو مرتجع'},out:{l:'منصرف',ic:'−',c:'out',d:'صرف لأسرة أو مطبخ أو مورد أو تالف'},tr:{l:'تحويل',ic:'⇄',c:'tr',d:'نقل بين مخزنين'}};
+const TGT_OUT={family:'أسرة مستفيدة',kitchen:'مطبخ',supplier:'مرتجع لمورد',internal:'استخدام داخلي',loss:'تالف / فاقد / منتهي'};
+const TGT_IN={donor:'تبرع',vendor:'شراء من مورد','family-return':'مرتجع من أسرة','kitchen-return':'مرتجع من مطبخ',opening:'رصيد افتتاحي'};
+const ST={draft:['مسودة','p-neutral'],submitted:['معتمد','p-ok'],transit:['في الطريق','p-warn'],cancelled:['ملغى','p-danger']};
+const fmt=n=>Number(n||0).toLocaleString('en-US');
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function partyName(e){
+  if(e.type==='tr')return wh(e.w)?.name+' ← '+(wh(e.w2)?.name||'—');
+  if(!e.party)return e.target==='opening'?'رصيد افتتاحي':(e.reason||'—');
+  if(['family','family-return'].includes(e.target))return fam(e.party)?.name;
+  if(['kitchen','kitchen-return'].includes(e.target))return kit(e.party)?.name;
+  return sup(e.party)?.name;
+}
+function tgtLabel(e){return e.type==='in'?TGT_IN[e.target]:e.type==='out'?TGT_OUT[e.target]:'تحويل'}
+/* ===================== NAV ===================== */
+const NAV=[
+  {g:'العمليات'},
+  {id:'entries',l:'حركات المخزون'},
+  {id:'bulk',l:'التوزيع الجماعي',tag:'جديد'},
+  {id:'count',l:'الجرد والرصيد الافتتاحي'},
+  {id:'po',l:'أوامر الشراء',stub:1},
+  {id:'lending',l:'الإعارة',stub:1},
+  {g:'الأرصدة'},
+  {id:'balance',l:'رصيد المخزون'},
+  {id:'ledger',l:'سجل الحركات'},
+  {g:'الإعداد'},
+  {id:'packages',l:'الحزم / السلال'},
+  {id:'decisions',l:'قرارات التصميم'},
+];
+function renderNav(){
+  document.getElementById('nav').innerHTML=NAV.map(n=>n.g?`<div class="group">${n.g}</div>`:
+    `<button class="${S.page===n.id?'active':''} ${n.stub?'stub':''}" onclick="go('${n.id}')">${n.l}${n.tag?`<span class="tag">${n.tag}</span>`:''}</button>`).join('');
+  document.getElementById('scopeWh').innerHTML=`<option value="all">كل المخازن</option>`+WH.map(w=>`<option value="${w.id}" ${S.scope===w.id?'selected':''}>${w.name}</option>`).join('');
+}
+function go(p){S.page=p;S.edit=null;S.view=null;if(p==='bulk'&&!S.bulk)S.bulk=null;document.getElementById('side').classList.remove('open');render();window.scrollTo(0,0)}
+function render(){renderNav();const m=document.getElementById('main');
+  if(S.edit)m.innerHTML=formPage();else if(S.view)m.innerHTML=viewPage();
+  else m.innerHTML=({entries:listPage,bulk:bulkPage,count:countPage,balance:balancePage,ledger:ledgerPage,packages:packagesPage,decisions:decisionsPage,po:stubPage,lending:stubPage})[S.page]();
+}
+/* ===================== ENTRIES LIST ===================== */
+function newMenu(){return `<div class="dd" id="ddNew"><button class="btn primary" onclick="event.stopPropagation();this.parentNode.classList.toggle('open')">+ حركة جديدة ▾</button>
+  <div class="dd-menu">
+   <button onclick="startNew('in')"><span class="pill p-ok">وارد</span><span><b>استلام</b><small>تبرع، شراء، مرتجع، رصيد افتتاحي</small></span></button>
+   <button onclick="startNew('out')"><span class="pill p-danger">منصرف</span><span><b>صرف</b><small>أسرة، مطبخ، مورد، تالف</small></span></button>
+   <button onclick="startNew('tr')"><span class="pill p-info">تحويل</span><span><b>تحويل بين مخزنين</b><small>خطوة واحدة افتراضيًا</small></span></button>
+   <hr>
+   <button onclick="startNew('out','family')"><span>⚡</span><span><b>صرف لأسرة</b><small>اختصار يفتح المنصرف جاهزًا</small></span></button>
+   <button onclick="startNew('out','kitchen')"><span>⚡</span><span><b>صرف للمطبخ</b><small>اختصار يفتح المنصرف جاهزًا</small></span></button>
+   <button onclick="go('bulk')"><span>⚡</span><span><b>توزيع جماعي</b><small>سلة واحدة لعدة أسر</small></span></button>
+  </div></div>`}
+function listPage(){
+  let rows=entries.slice().reverse().filter(e=>(S.filterType==='all'||e.type===S.filterType)&&(S.filterStatus==='all'||e.status===S.filterStatus)&&(S.scope==='all'||e.w===S.scope||e.w2===S.scope));
+  if(S.q)rows=rows.filter(e=>(e.no+' '+partyName(e)).includes(S.q));
+  const c=t=>entries.filter(e=>t==='all'||e.type===t).length;
+  return `<div class="page-head"><div class="tt"><h1>حركات المخزون</h1><p>كل ما يدخل ويخرج من المخازن في مكان واحد — وارد، منصرف، تحويل.</p></div>${newMenu()}</div>
+  <div class="grid g4">
+    <div class="metric"><span>حركات هذا الشهر</span><b>${entries.filter(e=>e.date>='2026-11-01').length}</b></div>
+    <div class="metric"><span>مسودات مفتوحة</span><b>${entries.filter(e=>e.status==='draft').length}</b></div>
+    <div class="metric"><span>تحويلات في الطريق</span><b>${entries.filter(e=>e.status==='transit').length}</b></div>
+    <div class="metric"><span>أسر استلمت هذا الشهر</span><b>${new Set(entries.filter(e=>e.type==='out'&&e.target==='family'&&e.status==='submitted'&&e.date>='2026-11-01').map(e=>e.party)).size}</b></div>
+  </div>
+  <div class="card flush">
+    <div class="toolbar">
+      <div class="seg">${[['all','الكل'],['in','وارد'],['out','منصرف'],['tr','تحويل']].map(([k,l])=>`<button class="${S.filterType===k?'on':''}" onclick="S.filterType='${k}';render()">${l} <span class="num muted">${c(k)}</span></button>`).join('')}</div>
+      <select class="in" style="width:150px" onchange="S.filterStatus=this.value;render()">${[['all','كل الحالات'],['draft','مسودة'],['submitted','معتمد'],['transit','في الطريق'],['cancelled','ملغى']].map(([k,l])=>`<option value="${k}" ${S.filterStatus===k?'selected':''}>${l}</option>`).join('')}</select>
+      <input class="in search" placeholder="بحث برقم الحركة أو الجهة…" value="${esc(S.q)}" onchange="S.q=this.value;render()">
+    </div>
+    <div class="tbl-wrap"><table><thead><tr><th>الرقم</th><th>النوع</th><th>الجهة</th><th>المخزن</th><th>التاريخ</th><th class="n">السطور</th><th class="n">إجمالي الكمية</th><th>الحالة</th></tr></thead><tbody>
+    ${rows.map(e=>`<tr class="click" onclick="openEntry('${e.id}')"><td><b class="num">${e.no}</b>${e.bulk?` <span class="pill p-accent">جماعي</span>`:''}</td>
+      <td><b class="t-${e.type}">${TYPES[e.type].l}</b> <span class="muted">· ${tgtLabel(e)}</span></td><td>${esc(partyName(e))}</td><td>${wh(e.w).name}</td>
+      <td class="num">${e.date}</td><td class="n num">${e.lines.length}</td><td class="n num">${fmt(e.lines.reduce((s,l)=>s+(+l.qty||0),0))}</td><td><span class="pill ${ST[e.status][1]}">${ST[e.status][0]}</span></td></tr>`).join('')||`<tr><td colspan="8" class="empty">لا توجد حركات</td></tr>`}
+    </tbody></table></div>
+    <div class="foot">${rows.length} حركة<div class="pager"><button class="on">1</button></div></div>
+  </div>`;
+}
+function startNew(type,target){const e=newEntry(type);if(target)e.target=target;e.lines=[{pid:'',qty:''}];S.edit=e;S.view=null;S.page='entries';render();window.scrollTo(0,0)}
+function openEntry(id){const e=entries.find(x=>x.id===id);if(e.status==='draft'){S.edit=e}else S.view=e;render();window.scrollTo(0,0)}
+/* ===================== FORM ===================== */
+function partySelect(e){
+  const opt=(arr,lbl)=>`<select class="in" onchange="E().party=this.value||null;render()"><option value="">— اختر ${lbl} —</option>${arr.map(x=>`<option value="${x.id}" ${e.party===x.id?'selected':''}>${esc(x.name)}${x.no?' · '+x.no:''}</option>`).join('')}</select>`;
+  if(e.type==='in'){
+    if(e.target==='donor')return field('المتبرع',opt(SUP.filter(s=>s.kind==='donor'),'المتبرع'),'اختياري — اتركه فارغًا لتبرع مجهول');
+    if(e.target==='vendor')return field('المورد',opt(SUP.filter(s=>s.kind==='vendor'),'المورد'),'يُنشئ مصروفًا مبدئيًا في المالية',true);
+    if(e.target==='family-return')return field('الأسرة',opt(FAM,'الأسرة'),'',true)+field('مرتجع من حركة',`<select class="in" onchange="E().returnOf=this.value||null"><option value="">— بدون ربط (اختياري) —</option>${entries.filter(x=>x.type==='out'&&x.target==='family'&&x.party===e.party&&x.status==='submitted').map(x=>`<option value="${x.id}" ${e.returnOf===x.id?'selected':''}>${x.no} · ${x.date}</option>`).join('')}</select>`,'الربط اختياري (D3)');
+    if(e.target==='kitchen-return')return field('المطبخ',opt(KIT,'المطبخ'),'',true);
+    return '';
+  }
+  if(e.type==='out'){
+    if(e.target==='family'){const f=e.party&&fam(e.party);return field('الأسرة',opt(FAM,'الأسرة'),f?`${f.village} · ${f.members} أفراد · آخر صرف: ${f.lastDist||'لا يوجد'}`:'',true)}
+    if(e.target==='kitchen')return field('المطبخ',opt(KIT,'المطبخ'),'يُرسل حدث MaterialsIssuedToKitchen عند الاعتماد',true);
+    if(e.target==='supplier')return field('المورد',opt(SUP,'المورد'),'',true);
+    return field('السبب',`<input class="in" value="${esc(e.reason)}" placeholder="مثال: تلف بسبب الرطوبة" onchange="E().reason=this.value">`,'',true);
+  }
+  return '';
+}
+function field(l,html,hint,req){return `<div class="field"><label class="${req?'req':''}">${l}</label>${html}${hint?`<span class="hint">${hint}</span>`:''}</div>`}
+const E=()=>S.edit;
+function formPage(){
+  const e=S.edit,t=TYPES[e.type];
+  const tg=e.type==='in'?TGT_IN:e.type==='out'?TGT_OUT:null;
+  const isNew=!entries.includes(e);
+  return `<div class="page-head"><div class="tt"><button class="crumb" onclick="S.edit=null;render()">→ حركات المخزون</button>
+    <h1><span class="t-${t.c}">${t.l}</span> <span class="num muted" style="font-size:18px">${e.no}</span> <span class="pill p-neutral">${isNew?'جديدة':'مسودة'}</span></h1>
+    <p>عبّئ الرأس والسطور في نفس الشاشة، ثم «حفظ واعتماد» — نقرة واحدة.</p></div></div>
+  <div class="card">
+    <h2>نوع الحركة</h2>
+    <div class="typecards">${Object.entries(TYPES).map(([k,v])=>`<button class="typecard ${e.type===k?'on':''}" onclick="switchType('${k}')"><span class="ic ic-${v.c}">${v.ic}</span><span><b>${v.l}</b><small>${v.d}</small></span></button>`).join('')}</div>
+    ${tg?`<h3 style="margin-top:18px">${e.type==='in'?'مصدر الوارد':'المنصرف إلى'}</h3><div class="radios">${Object.entries(tg).map(([k,l])=>`<button class="${e.target===k?'on':''}" onclick="E().target='${k}';E().party=null;render()">${l}</button>`).join('')}</div>`:''}
+  </div>
+  <div class="card">
+    <h2>البيانات الأساسية</h2>
+    <div class="grid g3">
+      ${field(e.type==='tr'?'من مخزن':e.type==='in'?'إلى مخزن':'من مخزن',`<select class="in" onchange="E().w=this.value;render()">${WH.map(w=>`<option value="${w.id}" ${e.w===w.id?'selected':''}>${w.name}</option>`).join('')}</select>`,'',true)}
+      ${e.type==='tr'?field('إلى مخزن',`<select class="in" onchange="E().w2=this.value;render()"><option value="">— اختر —</option>${WH.filter(w=>w.id!==e.w).map(w=>`<option value="${w.id}" ${e.w2===w.id?'selected':''}>${w.name}${w.requireReceive?' (يتطلب استلام)':''}</option>`).join('')}</select>`,e.w2&&wh(e.w2).requireReceive?'⚠ هذا المخزن يتطلب تأكيد استلام — ستبقى الحركة «في الطريق»':'خطوة واحدة: يُخصم ويُضاف فورًا (D2)',true):''}
+      ${field('التاريخ',`<input class="in num" type="date" max="${today}" value="${e.date}" onchange="E().date=this.value">`,'',true)}
+      ${partySelect(e)}
+      ${field('ملاحظات',`<input class="in" value="${esc(e.notes)}" onchange="E().notes=this.value">`)}
+    </div>
+  </div>
+  <div class="card flush">
+    <div class="toolbar"><h2 style="margin:0;flex:1">الأصناف</h2>
+      <select class="in" style="width:220px" onchange="if(this.value){addPkg(this.value);this.value=''}"><option value="">+ إضافة حزمة كاملة…</option>${PKG.map(g=>`<option value="${g.id}">${g.name}</option>`).join('')}</select>
+      <button class="btn sm" onclick="E().lines.push({pid:'',qty:''});render()">+ سطر</button></div>
+    <div class="tbl-wrap"><table class="lines"><thead><tr><th style="width:30px">#</th><th style="min-width:200px">الصنف</th><th>الوحدة</th><th style="width:110px">الكمية</th>
+      ${e.type==='in'?'<th>رقم الدفعة</th><th>تاريخ الانتهاء</th><th style="width:110px">قيمة الوحدة</th>':'<th>المتاح</th><th style="min-width:220px">الدفعة</th>'}<th></th></tr></thead><tbody>
+    ${e.lines.map((l,i)=>lineRow(e,l,i)).join('')}
+    </tbody></table></div>
+    ${e.type!=='in'?`<div style="padding:10px 20px" class="muted" >الدفعة «تلقائي» = يُصرف الأقرب انتهاءً أولًا (FEFO) ويُقسَّم على أكثر من دفعة إذا لزم. ستظهر الدفعات الفعلية بعد الاعتماد.</div>`:`<div style="padding:10px 20px" class="muted">رقم الدفعة اختياري — يُولَّد تلقائيًا للأصناف المتتبَّعة إن تُرك فارغًا. الأصناف غير المتتبَّعة لا تحتاج دفعة.</div>`}
+    <div class="stickybar"><b>الإجمالي:</b> <span class="num">${fmt(e.lines.reduce((s,l)=>s+(+l.qty||0),0))}</span> <span class="muted">قطعة في ${e.lines.filter(l=>l.pid).length} صنف</span>
+      ${e.type==='in'?`<span class="muted">· القيمة</span> <b class="num">${fmt(e.lines.reduce((s,l)=>s+(+l.qty||0)*(+l.value||0),0))}</b> <span class="muted">ج.م</span>`:''}
+      <div class="spacer"></div>
+      ${!isNew?`<button class="btn danger" onclick="discardDraft()">حذف المسودة</button>`:''}
+      <button class="btn" onclick="saveDraft()">حفظ كمسودة</button>
+      <button class="btn primary" onclick="doSubmit()">✓ حفظ واعتماد</button></div>
+  </div>`;
+}
+function lineRow(e,l,i){
+  const p=l.pid&&prod(l.pid);
+  const prodSel=`<select class="in" onchange="E().lines[${i}].pid=this.value;E().lines[${i}].bid='';render()"><option value="">— اختر صنفًا —</option>${P.map(x=>`<option value="${x.id}" ${l.pid===x.id?'selected':''}>${x.name}</option>`).join('')}</select>`;
+  const qtyIn=`<input class="in num" type="number" min="1" value="${l.qty}" onchange="E().lines[${i}].qty=this.value;render()">`;
+  let rest;
+  if(e.type==='in'){
+    rest=p&&p.tracked?`<td><input class="in num" placeholder="تلقائي" value="${esc(l.bno||'')}" onchange="E().lines[${i}].bno=this.value"></td><td><input class="in num" type="date" value="${l.exp||''}" onchange="E().lines[${i}].exp=this.value"></td>`:`<td class="muted">—</td><td class="muted">—</td>`;
+    rest+=`<td><input class="in num" type="number" min="0" value="${l.value||''}" placeholder="0" onchange="E().lines[${i}].value=this.value;render()"></td>`;
+  }else{
+    const av=p?avail(l.pid,e.w):0;const bad=p&&+l.qty>av;
+    const bs=p?batches.filter(b=>b.pid===l.pid&&qty(l.pid,e.w,b.id)>0):[];
+    rest=`<td class="num" style="color:${bad?'var(--danger)':'inherit'};font-weight:700">${p?fmt(av):'—'}</td>
+    <td>${p?`<select class="in" onchange="E().lines[${i}].bid=this.value"><option value="">تلقائي (الأقرب انتهاءً)</option>${bs.map(b=>`<option value="${b.id}" ${l.bid===b.id?'selected':''}>${b.no} · ${b.exp||'بدون انتهاء'} · ${fmt(qty(l.pid,e.w,b.id))}</option>`).join('')}</select>`:'<span class="muted">—</span>'}</td>`;
+  }
+  return `<tr><td class="num muted">${i+1}</td><td>${prodSel}</td><td class="muted">${p?p.unit:''}</td><td>${qtyIn}</td>${rest}<td><button class="btn ghost sm" title="حذف" onclick="E().lines.splice(${i},1);render()">✕</button></td></tr>`;
+}
+function addPkg(id){const g=PKG.find(x=>x.id===id);const e=E();e.lines=e.lines.filter(l=>l.pid);g.items.forEach(it=>{const ex=e.lines.find(l=>l.pid===it.pid);if(ex)ex.qty=(+ex.qty||0)+it.qty;else e.lines.push({pid:it.pid,qty:it.qty})});render();toast('أُضيفت '+g.name)}
+function switchType(t){const e=E();e.type=t;e.target=({in:'donor',out:'family',tr:null})[t];e.party=null;e.no=({in:'IN',out:'OUT',tr:'TRF'})[t]+e.no.slice(e.no.indexOf('-'));render()}
+function saveDraft(){const e=E();e.lines=e.lines.filter(l=>l.pid||l.qty);if(!entries.includes(e))entries.push(e);S.edit=null;render();toast('حُفظت كمسودة '+e.no)}
+function discardDraft(){entries=entries.filter(x=>x!==E());S.edit=null;render();toast('حُذفت المسودة')}
+function doSubmit(){const e=E();e.lines=e.lines.filter(l=>l.pid||l.qty);if(submit(e)){S.edit=null;S.view=e;render();toast(e.status==='transit'?'اعتُمد التحويل — في انتظار الاستلام':'اعتُمدت الحركة '+e.no)}else render()}
+/* ===================== VIEW ===================== */
+function viewPage(){
+  const e=S.view,t=TYPES[e.type];
+  const allocBy=pid=>e.alloc.filter(a=>a.pid===pid);
+  return `<div class="page-head"><div class="tt"><button class="crumb" onclick="S.view=null;render()">→ حركات المخزون</button>
+    <h1><span class="t-${t.c}">${t.l}</span> <span class="num muted" style="font-size:18px">${e.no}</span> <span class="pill ${ST[e.status][1]}">${ST[e.status][0]}</span>${e.bulk?' <span class="pill p-accent">من توزيع جماعي</span>':''}</h1>
+    <p>${tgtLabel(e)} · ${esc(partyName(e))}</p></div>
+    <div class="row">
+      ${e.status==='transit'?`<button class="btn primary" onclick="receiveTransfer(S.view);render();toast('تم الاستلام في '+wh(S.view.w2).name)">✓ تأكيد الاستلام</button>`:''}
+      <button class="btn" onclick="window.print()">طباعة إذن</button>
+      ${e.status==='cancelled'?`<button class="btn primary" onclick="amend()">نسخ وتعديل</button>`:''}
+      ${['submitted','transit'].includes(e.status)?`<button class="btn danger" onclick="askCancel()">إلغاء الحركة</button>`:''}
+    </div></div>
+  ${e.status==='cancelled'?`<div class="note danger">أُلغيت هذه الحركة وكُتبت حركات عكسية في السجل. السبب: ${esc(e.cancelReason)}. استخدم «نسخ وتعديل» لإنشاء مسودة جديدة صحيحة.</div>`:''}
+  ${e.status==='transit'?`<div class="note warn">خُصمت الكمية من ${wh(e.w).name} وهي الآن في الطريق. تُضاف إلى ${wh(e.w2).name} عند تأكيد الاستلام.</div>`:''}
+  <div class="card"><div class="kv">
+    <div><span>المخزن</span><b>${wh(e.w).name}${e.w2?' ← '+wh(e.w2).name:''}</b></div>
+    <div><span>التاريخ</span><b class="num">${e.date}</b></div>
+    <div><span>الجهة</span><b>${esc(partyName(e))}</b></div>
+    <div><span>بواسطة</span><b>محمد علي</b></div>
+    ${e.returnOf?`<div><span>مرتجع من</span><b class="num">${entries.find(x=>x.id===e.returnOf)?.no}</b></div>`:''}
+    ${e.notes?`<div><span>ملاحظات</span><b>${esc(e.notes)}</b></div>`:''}
+  </div></div>
+  <div class="card flush"><div class="toolbar"><h2 style="margin:0">الأصناف والدفعات الفعلية</h2></div>
+    <div class="tbl-wrap"><table><thead><tr><th>الصنف</th><th class="n">الكمية</th><th>الدفعة (الفعلية)</th><th>الانتهاء</th>${e.type==='in'?'<th class="n">قيمة الوحدة</th>':''}</tr></thead><tbody>
+    ${e.lines.map(l=>{const al=allocBy(l.pid);return al.map((a,j)=>{const b=bat(a.bid);return `<tr><td>${j?'':'<b>'+prod(l.pid).name+'</b>'}</td><td class="n num">${fmt(a.q)}</td><td class="num">${b.no}</td><td class="num">${b.exp||'—'}</td>${e.type==='in'?`<td class="n num">${b.value?fmt(b.value):'—'}</td>`:''}</tr>`}).join('')}).join('')}
+    </tbody></table></div></div>
+  <div class="card flush"><div class="toolbar"><h2 style="margin:0">أثرها في سجل الحركات</h2><span class="muted">لا يُعدَّل السجل أبدًا — الإلغاء يكتب سطورًا عكسية</span></div>
+    <div class="tbl-wrap"><table><thead><tr><th>#</th><th>الصنف</th><th>المخزن</th><th>الدفعة</th><th>النوع</th><th class="n">الكمية</th></tr></thead><tbody>
+    ${ledger.filter(x=>x.doc===e.no).map(x=>`<tr><td class="num muted">${x.id}</td><td>${prod(x.pid).name}</td><td>${wh(x.w).name}</td><td class="num">${bat(x.bid).no}</td><td>${x.type}</td><td class="n num" style="color:${x.q>0?'var(--ok)':'var(--danger)'};font-weight:700">${x.q>0?'+':''}${fmt(x.q)}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">لا شيء بعد</td></tr>'}
+    </tbody></table></div></div>`;
+}
+function askCancel(){modal(`<h3>إلغاء الحركة ${S.view.no}</h3><p class="muted" style="margin:0">ستُكتب حركات عكسية تُعيد المخزون كما كان. لا يمكن التراجع.</p>${field('السبب',`<textarea class="in" id="cr" rows="3"></textarea>`,'',true)}<div class="acts"><button class="btn" onclick="closeModal()">رجوع</button><button class="btn danger" onclick="const r=document.getElementById('cr').value.trim();if(!r){toast('السبب مطلوب',true);return}if(cancelEntry(S.view,r)){closeModal();render();toast('أُلغيت الحركة')}">تأكيد الإلغاء</button></div>`)}
+function amend(){const o=S.view;const e=newEntry(o.type);Object.assign(e,{target:o.target,party:o.party,w:o.w,w2:o.w2,reason:o.reason,notes:o.notes,lines:o.lines.map(l=>({...l,bid:''}))});e.no=o.no+'-1';S.view=null;S.edit=e;render()}
+/* ===================== BULK DISTRIBUTION ===================== */
+function bulkInit(){S.bulk={step:1,pkg:'g1',custom:null,w:S.scope!=='all'?S.scope:'w1',date:today,name:'توزيع سلة رمضان — نوفمبر',sel:new Set(),qty:{},fv:'all',fs:'active',skipRecent:true,q:'',done:null}}
+function B(){return S.bulk}
+function bulkItems(){const b=B();return b.custom||PKG.find(g=>g.id===b.pkg).items}
+function bulkPage(){
+  if(!S.bulk)return bulkHistory();
+  const b=B();
+  const steps=['الحزمة والمخزن','اختيار الأسر','المراجعة والاعتماد'];
+  return `<div class="page-head"><div class="tt"><button class="crumb" onclick="S.bulk=null;render()">→ التوزيعات الجماعية</button><h1>توزيع جماعي جديد</h1><p>حزمة واحدة لعدد من الأسر — يُنشئ حركة «منصرف» معتمدة لكل أسرة دفعة واحدة.</p></div></div>
+  <div class="steps">${steps.map((s,i)=>`<div class="step ${b.step===i+1?'on':b.step>i+1||b.done?'done':''}"><i>${b.step>i+1||b.done?'✓':i+1}</i>${s}</div>`).join('')}</div>
+  ${b.done?bulkDone():b.step===1?bulkStep1():b.step===2?bulkStep2():bulkStep3()}`;
+}
+function bulkHistory(){
+  return `<div class="page-head"><div class="tt"><h1>التوزيع الجماعي</h1><p>توزيع سلة أو حزمة على عشرات الأسر في عملية واحدة بدل إنشاء حركة لكل أسرة يدويًا.</p></div><button class="btn primary" onclick="bulkInit();render()">+ توزيع جماعي جديد</button></div>
+  <div class="note">كل توزيع جماعي يُنشئ <b>حركة منصرف مستقلة لكل أسرة</b> (مرتبطة بالتوزيع) — فتظهر في ملف الأسرة وفي التقارير كأي صرف عادي، ويمكن إلغاء صرف أسرة واحدة دون المساس بالباقي.</div>
+  <div class="card flush"><div class="toolbar"><h2 style="margin:0">التوزيعات السابقة</h2></div><div class="tbl-wrap"><table><thead><tr><th>الرقم</th><th>الاسم</th><th>الحزمة</th><th>المخزن</th><th>التاريخ</th><th class="n">الأسر</th><th class="n">الحركات المعتمدة</th><th>الحالة</th></tr></thead><tbody>
+  ${bulks.slice().reverse().map(x=>{const es=entries.filter(e=>e.bulk===x.id);const ok=es.filter(e=>e.status==='submitted').length;return `<tr class="click" onclick="S.bulkView='${x.id}';showBulk('${x.id}')"><td class="num"><b>${x.no}</b></td><td>${esc(x.name)}</td><td>${x.pkgName}</td><td>${wh(x.w).name}</td><td class="num">${x.date}</td><td class="n num">${es.length}</td><td class="n num">${ok}</td><td><span class="pill ${ok===es.length?'p-ok':'p-warn'}">${ok===es.length?'مكتمل':'به إلغاءات'}</span></td></tr>`}).join('')||'<tr><td colspan="8" class="empty">لا توجد توزيعات جماعية بعد — ابدأ أول توزيع.</td></tr>'}
+  </tbody></table></div></div>`;
+}
+function bulkStep1(){
+  const b=B();
+  return `<div class="card"><h2>1 · اختر الحزمة</h2><div class="grid g3">
+    ${PKG.map(g=>`<button class="pkg ${b.pkg===g.id&&!b.custom?'on':''}" onclick="B().pkg='${g.id}';B().custom=null;B().name='توزيع ${g.name} — نوفمبر';render()"><b>${g.name}</b><span class="muted" style="font-size:12px">${g.desc}</span><ul>${g.items.map(it=>`<li>${prod(it.pid).name} × <span class="num">${it.qty}</span></li>`).join('')}</ul></button>`).join('')}
+  </div>
+  <div class="row" style="margin-top:12px"><button class="btn sm" onclick="B().custom=JSON.parse(JSON.stringify(bulkItems()));render()">✎ تعديل محتوى الحزمة لهذا التوزيع فقط</button></div>
+  ${b.custom?`<table class="lines" style="margin-top:10px"><thead><tr><th>الصنف</th><th style="width:120px">الكمية لكل أسرة</th><th></th></tr></thead><tbody>${b.custom.map((it,i)=>`<tr><td><select class="in" onchange="B().custom[${i}].pid=this.value">${P.map(p=>`<option value="${p.id}" ${it.pid===p.id?'selected':''}>${p.name}</option>`).join('')}</select></td><td><input class="in num" type="number" min="1" value="${it.qty}" onchange="B().custom[${i}].qty=+this.value"></td><td><button class="btn ghost sm" onclick="B().custom.splice(${i},1);render()">✕</button></td></tr>`).join('')}</tbody></table><button class="btn sm" style="margin-top:8px" onclick="B().custom.push({pid:'p1',qty:1});render()">+ صنف</button>`:''}
+  </div>
+  <div class="card"><h2>2 · بيانات التوزيع</h2><div class="grid g3">
+    ${field('اسم التوزيع',`<input class="in" value="${esc(b.name)}" onchange="B().name=this.value">`,'',true)}
+    ${field('من مخزن',`<select class="in" onchange="B().w=this.value;render()">${WH.filter(w=>!w.kitchen).map(w=>`<option value="${w.id}" ${b.w===w.id?'selected':''}>${w.name}</option>`).join('')}</select>`,'',true)}
+    ${field('تاريخ التوزيع',`<input class="in num" type="date" max="${today}" value="${b.date}" onchange="B().date=this.value">`,'',true)}
+  </div>
+  <h3 style="margin-top:16px">الرصيد يكفي لكم أسرة؟</h3>
+  ${capacityTable(1)}
+  </div>
+  <div class="row" style="justify-content:flex-end"><button class="btn" onclick="S.bulk=null;render()">إلغاء</button><button class="btn primary" onclick="B().step=2;render()">التالي: اختيار الأسر ←</button></div>`;
+}
+function capacityTable(mult){
+  const b=B();const items=bulkItems();
+  const cap=Math.min(...items.map(it=>Math.floor(avail(it.pid,b.w)/it.qty)));
+  return `<div class="note ${cap>0?'ok':'danger'}">رصيد ${wh(b.w).name} يكفي حتى <b class="num">${cap}</b> أسرة بهذه الحزمة.</div>`;
+}
+function famFiltered(){const b=B();return FAM.filter(f=>(b.fv==='all'||f.village===b.fv)&&(b.fs==='all'||f.status===b.fs)&&(!b.q||(f.name+f.no).includes(b.q)))}
+function recentGot(f){return f.lastDist&&f.lastDist>='2026-10-08'}
+function bulkStep2(){
+  const b=B();const list=famFiltered();
+  const allSel=list.length&&list.every(f=>b.sel.has(f.id));
+  return `<div class="card flush">
+    <div class="toolbar">
+      <select class="in" style="width:150px" onchange="B().fv=this.value;render()"><option value="all">كل القرى</option>${VILL.map(v=>`<option ${b.fv===v?'selected':''}>${v}</option>`).join('')}</select>
+      <select class="in" style="width:150px" onchange="B().fs=this.value;render()">${[['active','نشطة فقط'],['waiting','قيد الانتظار'],['all','كل الحالات']].map(([k,l])=>`<option value="${k}" ${b.fs===k?'selected':''}>${l}</option>`).join('')}</select>
+      <input class="in search" placeholder="بحث بالاسم أو رقم الأسرة" value="${esc(b.q)}" onchange="B().q=this.value;render()">
+      <label class="row" style="gap:6px;font-size:13px"><input type="checkbox" class="check" ${b.skipRecent?'checked':''} onchange="B().skipRecent=this.checked;render()">تنبيه على من استلم خلال 30 يومًا</label>
+      <div class="spacer"></div><span class="chip">محدد: <span class="num">${b.sel.size}</span></span>
+    </div>
+    <div class="tbl-wrap"><table><thead><tr><th style="width:40px"><input type="checkbox" class="check" ${allSel?'checked':''} onchange="toggleAll(this.checked)"></th><th>الأسرة</th><th>رقم</th><th>القرية</th><th class="n">الأفراد</th><th>آخر صرف</th><th style="width:120px">عدد الحزم</th></tr></thead><tbody>
+    ${list.map(f=>`<tr><td><input type="checkbox" class="check" ${b.sel.has(f.id)?'checked':''} onchange="toggleFam('${f.id}',this.checked)"></td><td><b>${f.name}</b> ${f.status==='waiting'?'<span class="pill p-warn">انتظار</span>':''}</td><td class="num">${f.no}</td><td>${f.village}</td><td class="n num">${f.members}</td>
+      <td>${f.lastDist?`<span class="num">${f.lastDist}</span> ${b.skipRecent&&recentGot(f)?'<span class="pill p-warn">استلم مؤخرًا</span>':''}`:'<span class="muted">—</span>'}</td>
+      <td><input class="in num" type="number" min="1" max="5" value="${b.qty[f.id]||1}" ${b.sel.has(f.id)?'':'disabled'} onchange="B().qty['${f.id}']=Math.max(1,+this.value);render()"></td></tr>`).join('')}
+    </tbody></table></div>
+    <div class="foot">${list.length} أسرة في القائمة <div class="pager"><button class="btn sm" onclick="selectBig()">حزمتان للأسر أكبر من 6 أفراد</button></div></div>
+  </div>
+  <div class="row" style="justify-content:space-between"><button class="btn" onclick="B().step=1;render()">→ السابق</button><button class="btn primary" ${b.sel.size?'':'disabled'} onclick="B().step=3;render()">التالي: المراجعة ←</button></div>`;
+}
+function toggleFam(id,on){const b=B();on?b.sel.add(id):b.sel.delete(id);render()}
+function toggleAll(on){const b=B();famFiltered().forEach(f=>on?b.sel.add(f.id):b.sel.delete(f.id));render()}
+function selectBig(){const b=B();b.sel.forEach(id=>{if(fam(id).members>6)b.qty[id]=2});render();toast('عُدِّلت الكميات للأسر الكبيرة')}
+function bulkNeeds(){const b=B();const n=[...b.sel].reduce((s,id)=>s+(b.qty[id]||1),0);return bulkItems().map(it=>({pid:it.pid,need:it.qty*n,have:avail(it.pid,b.w)}))}
+function bulkStep3(){
+  const b=B();const needs=bulkNeeds();const ok=needs.every(x=>x.need<=x.have);const pk=[...b.sel].reduce((s,id)=>s+(b.qty[id]||1),0);
+  const recent=[...b.sel].filter(id=>recentGot(fam(id))).length;
+  return `<div class="grid g4"><div class="metric"><span>الأسر</span><b>${b.sel.size}</b></div><div class="metric"><span>عدد الحزم</span><b>${pk}</b></div><div class="metric"><span>حركات ستُنشأ</span><b>${b.sel.size}</b></div><div class="metric"><span>المخزن</span><b style="font-size:16px;font-family:var(--font)">${wh(b.w).name}</b></div></div>
+  ${recent?`<div class="note warn">${recent} أسرة من المحددة استلمت صرفًا خلال آخر 30 يومًا — راجع القائمة إن لزم.</div>`:''}
+  <div class="card flush"><div class="toolbar"><h2 style="margin:0">مراجعة الرصيد</h2></div><div class="tbl-wrap"><table><thead><tr><th>الصنف</th><th class="n">المطلوب</th><th class="n">المتاح</th><th style="width:220px">التغطية</th><th>الحالة</th></tr></thead><tbody>
+  ${needs.map(x=>{const pct=Math.min(100,Math.round(x.have/x.need*100));return `<tr><td><b>${prod(x.pid).name}</b> <span class="muted">${prod(x.pid).unit}</span></td><td class="n num">${fmt(x.need)}</td><td class="n num">${fmt(x.have)}</td><td><div class="bar ${x.need>x.have?'bad':''}"><i style="width:${pct}%"></i></div></td><td>${x.need<=x.have?'<span class="pill p-ok">كافٍ</span>':`<span class="pill p-danger">ينقص ${fmt(x.need-x.have)}</span>`}</td></tr>`}).join('')}
+  </tbody></table></div></div>
+  ${ok?`<div class="note">عند الاعتماد: تُنشأ <b>${b.sel.size}</b> حركة منصرف معتمدة (واحدة لكل أسرة) بالدفعات الأقرب انتهاءً، كلها مرتبطة بهذا التوزيع. العملية كلها أو لا شيء.</div>`:`<div class="note danger">الرصيد لا يكفي. قلّل عدد الأسر أو الحزم، أو اختر مخزنًا آخر، أو سجّل واردًا أولًا.</div>`}
+  <div class="row" style="justify-content:space-between"><button class="btn" onclick="B().step=2;render()">→ السابق</button><button class="btn primary" ${ok?'':'disabled'} onclick="bulkSubmit()">✓ اعتماد التوزيع (${b.sel.size} أسرة)</button></div>`;
+}
+function bulkSubmit(){
+  const b=B();const id='bk'+(bulks.length+1);const rec={id,no:'BULK-'+String(bulks.length+1).padStart(3,'0'),name:b.name,w:b.w,date:b.date,pkgName:b.custom?'حزمة معدّلة':PKG.find(g=>g.id===b.pkg).name};
+  // all-or-nothing: check first
+  if(!bulkNeeds().every(x=>x.need<=x.have)){toast('الرصيد لا يكفي',true);return}
+  const made=[];
+  for(const fid of b.sel){const m=b.qty[fid]||1;const e=newEntry('out');Object.assign(e,{w:b.w,target:'family',party:fid,date:b.date,bulk:id,lines:bulkItems().map(it=>({pid:it.pid,qty:it.qty*m})),pkgs:m});if(!submit(e)){toast('فشل — لم يُعتمد شيء',true);return}fam(fid).lastDist=b.date;made.push(e)}
+  bulks.push(rec);b.done=rec;b.step=3;render();toast('اعتُمد التوزيع '+rec.no);
+}
+function bulkDone(){const b=B();const rec=b.done;const es=entries.filter(e=>e.bulk===rec.id);
+  return `<div class="note ok">✓ اعتُمد التوزيع <b class="num">${rec.no}</b> — أُنشئت <b class="num">${es.length}</b> حركة منصرف.</div>${bulkEntriesTable(rec.id)}
+  <div class="row"><button class="btn" onclick="window.print()">طباعة كشف التسليم (توقيعات)</button><button class="btn primary" onclick="S.bulk=null;render()">عرض كل التوزيعات</button></div>`}
+function bulkEntriesTable(id){const es=entries.filter(e=>e.bulk===id);return `<div class="card flush"><div class="toolbar"><h2 style="margin:0">كشف التسليم</h2></div><div class="tbl-wrap"><table><thead><tr><th>#</th><th>الأسرة</th><th>رقم الحركة</th><th>الحزم</th><th>الحالة</th><th>توقيع المستلم</th></tr></thead><tbody>
+  ${es.map((e,i)=>`<tr class="click" onclick="S.bulk=null;S.view=entries.find(x=>x.id==='${e.id}');S.page='entries';render()"><td class="num muted">${i+1}</td><td><b>${fam(e.party).name}</b> <span class="num muted">${fam(e.party).no}</span></td><td class="num">${e.no}</td><td class="num">${e.pkgs||1}</td><td><span class="pill ${ST[e.status][1]}">${ST[e.status][0]}</span></td><td style="border-bottom:1px dashed var(--border-strong)"></td></tr>`).join('')}
+  </tbody></table></div></div>`}
+function showBulk(id){const rec=bulks.find(x=>x.id===id);document.getElementById('main').innerHTML=`<div class="page-head"><div class="tt"><button class="crumb" onclick="render()">→ التوزيعات الجماعية</button><h1>${esc(rec.name)} <span class="num muted" style="font-size:18px">${rec.no}</span></h1><p>${rec.pkgName} · ${wh(rec.w).name} · <span class="num">${rec.date}</span></p></div><button class="btn" onclick="window.print()">طباعة كشف التسليم</button></div>${bulkEntriesTable(id)}`}
+/* ===================== STOCK COUNT ===================== */
+function countPage(){
+  if(!S.count)return `<div class="page-head"><div class="tt"><h1>الجرد والرصيد الافتتاحي</h1><p>اختر المخزن ← تُحمَّل الكميات الحالية ← اكتب المعدود ← يُرحَّل الفرق فقط.</p></div>
+    <button class="btn" onclick="S.count={w:'w1',opening:true,rows:null};render()">+ رصيد افتتاحي</button><button class="btn primary" onclick="S.count={w:S.scope!=='all'?S.scope:'w1',opening:false,rows:null};render()">+ جرد جديد</button></div>
+    <div class="card flush"><div class="toolbar"><h2 style="margin:0">عمليات الجرد</h2></div><div class="tbl-wrap"><table><thead><tr><th>الرقم</th><th>النوع</th><th>المخزن</th><th>التاريخ</th><th class="n">أصناف بها فرق</th><th class="n">صافي الفرق</th><th>الحالة</th></tr></thead><tbody>
+    ${counts.slice().reverse().map(c=>`<tr><td class="num"><b>${c.no}</b></td><td>${c.opening?'رصيد افتتاحي':'جرد'}</td><td>${wh(c.w).name}</td><td class="num">${c.date}</td><td class="n num">${c.diffs}</td><td class="n num">${c.net>0?'+':''}${fmt(c.net)}</td><td><span class="pill p-ok">معتمد</span></td></tr>`).join('')||'<tr><td colspan="7" class="empty">لا توجد عمليات جرد بعد</td></tr>'}
+    </tbody></table></div></div>`;
+  const c=S.count;
+  if(!c.rows){c.rows=[];P.forEach(p=>{if(p.tracked){batches.filter(b=>b.pid===p.id&&qty(p.id,c.w,b.id)>0).forEach(b=>c.rows.push({pid:p.id,bid:b.id,sys:qty(p.id,c.w,b.id),cnt:''}))}else{const s=avail(p.id,c.w);if(s>0||c.opening)c.rows.push({pid:p.id,bid:null,sys:s,cnt:''})}});if(c.opening)P.filter(p=>p.tracked).forEach(p=>{if(!c.rows.some(r=>r.pid===p.id))c.rows.push({pid:p.id,bid:null,sys:0,cnt:'',newBatch:true})})}
+  const d=c.rows.filter(r=>r.cnt!==''&&+r.cnt!==r.sys);
+  return `<div class="page-head"><div class="tt"><button class="crumb" onclick="S.count=null;render()">→ الجرد</button><h1>${c.opening?'رصيد افتتاحي':'جرد مخزن'}</h1><p>${c.opening?'أدخل الكميات الموجودة فعليًا مع قيمتها والمتبرع (اختياري).':'اترك الخانة فارغة إذا كانت الكمية مطابقة.'}</p></div></div>
+  <div class="card"><div class="grid g3">
+    ${field('المخزن',`<select class="in" onchange="S.count={...S.count,w:this.value,rows:null};render()">${WH.map(w=>`<option value="${w.id}" ${c.w===w.id?'selected':''}>${w.name}</option>`).join('')}</select>`,'',true)}
+    ${field('التاريخ',`<input class="in num" type="date" value="${today}">`,'',true)}
+    ${field('السبب',`<select class="in"><option>${c.opening?'رصيد افتتاحي':'جرد دوري'}</option><option>تالف</option><option>فاقد</option><option>منتهي الصلاحية</option><option>خطأ إدخال</option></select>`)}
+  </div></div>
+  <div class="card flush"><div class="tbl-wrap"><table class="lines"><thead><tr><th>الصنف</th><th>الدفعة</th><th class="n">الرصيد بالنظام</th><th style="width:130px">المعدود</th><th class="n">الفرق</th>${c.opening?'<th style="width:110px">قيمة الوحدة</th>':''}</tr></thead><tbody>
+  ${c.rows.map((r,i)=>{const df=r.cnt===''?0:+r.cnt-r.sys;return `<tr><td><b>${prod(r.pid).name}</b> <span class="muted">${prod(r.pid).unit}</span></td><td class="num">${r.bid?bat(r.bid).no+' · '+(bat(r.bid).exp||''):r.newBatch?'جديدة (تلقائي)':'—'}</td><td class="n num">${fmt(r.sys)}</td>
+    <td><input class="in num" type="number" min="0" placeholder="${r.sys}" value="${r.cnt}" onchange="S.count.rows[${i}].cnt=this.value;render()"></td>
+    <td class="n num" style="font-weight:700;color:${df>0?'var(--ok)':df<0?'var(--danger)':'var(--muted)'}">${df>0?'+':''}${df||'—'}</td>${c.opening?`<td><input class="in num" type="number" min="0" value="${r.val||''}" onchange="S.count.rows[${i}].val=this.value"></td>`:''}</tr>`}).join('')}
+  </tbody></table></div>
+  <div class="stickybar"><b>${d.length}</b> <span class="muted">صنف به فرق · صافي</span> <b class="num">${fmt(d.reduce((s,r)=>s+(+r.cnt-r.sys),0))}</b><div class="spacer"></div><button class="btn" onclick="S.count=null;render()">إلغاء</button><button class="btn primary" ${d.length?'':'disabled'} onclick="postCount()">✓ اعتماد الجرد</button></div></div>`;
+}
+function postCount(){
+  const c=S.count;const no='CNT-'+String(counts.length+1).padStart(3,'0');let net=0,n=0;
+  c.rows.forEach(r=>{if(r.cnt===''||+r.cnt===r.sys)return;let df=+r.cnt-r.sys;n++;net+=df;
+    let bid=r.bid;if(!bid){if(df>0){bid=getBatch(r.pid,null,null,null,r.val?+r.val:null).id;move(r.pid,c.w,bid,df,c.opening?'رصيد افتتاحي':'جرد',no)}else{const f=fefo(r.pid,c.w,-df,'0000');f.out.forEach(p=>move(r.pid,c.w,p.bid,-p.q,'جرد',no))}}
+    else move(r.pid,c.w,bid,df,'جرد',no)});
+  counts.push({no,w:c.w,date:today,opening:c.opening,diffs:n,net});S.count=null;render();toast('اعتُمد '+no+' — رُحِّلت الفروق فقط');
+}
+/* ===================== BALANCE / LEDGER / PACKAGES ===================== */
+function balancePage(){
+  const ws=S.scope==='all'?WH:[wh(S.scope)];
+  return `<div class="page-head"><div class="tt"><h1>رصيد المخزون</h1><p>ما لدينا الآن — حسب الصنف والمخزن.</p></div></div>
+  <div class="card flush"><div class="tbl-wrap"><table><thead><tr><th>الصنف</th><th>الوحدة</th>${ws.map(w=>`<th class="n">${w.name}</th>`).join('')}<th class="n">الإجمالي</th><th>أقرب انتهاء</th><th>الحالة</th></tr></thead><tbody>
+  ${P.map(p=>{const vs=ws.map(w=>avail(p.id,w.id));const tot=vs.reduce((a,b)=>a+b,0);const exps=batches.filter(b=>b.pid===p.id&&b.exp&&ws.some(w=>qty(p.id,w.id,b.id)>0)).map(b=>b.exp).sort();const soon=exps[0]&&exps[0]<='2026-12-07';
+    return `<tr><td><b>${p.name}</b> ${p.tracked?'<span class="pill p-info">بدفعات</span>':''}</td><td class="muted">${p.unit}</td>${vs.map(v=>`<td class="n num">${fmt(v)}</td>`).join('')}<td class="n num"><b>${fmt(tot)}</b></td><td class="num">${exps[0]||'—'} ${soon?'<span class="pill p-warn">قريب</span>':''}</td><td>${tot<p.min?'<span class="pill p-danger">تحت الحد</span>':'<span class="pill p-ok">جيد</span>'}</td></tr>`}).join('')}
+  </tbody></table></div></div>`;
+}
+function ledgerPage(){
+  const rows=ledger.slice().reverse().filter(x=>S.scope==='all'||x.w===S.scope);
+  return `<div class="page-head"><div class="tt"><h1>سجل الحركات</h1><p>كل حركة دخول وخروج، لا يُعدَّل ولا يُحذف. الإلغاء يظهر كسطر عكسي.</p></div></div>
+  <div class="card flush"><div class="tbl-wrap"><table><thead><tr><th>#</th><th>التاريخ</th><th>المستند</th><th>النوع</th><th>الصنف</th><th>المخزن</th><th>الدفعة</th><th class="n">الكمية</th><th class="n">الرصيد بعد</th></tr></thead><tbody>
+  ${rows.map(x=>`<tr><td class="num muted">${x.id}</td><td class="num">${x.date}</td><td class="num"><b>${x.doc}</b></td><td>${x.type}</td><td>${prod(x.pid).name}</td><td>${wh(x.w).name}</td><td class="num">${bat(x.bid).no}</td><td class="n num" style="font-weight:700;color:${x.q>0?'var(--ok)':'var(--danger)'}">${x.q>0?'+':''}${fmt(x.q)}</td><td class="n num">${fmt(x.bal)}</td></tr>`).join('')}
+  </tbody></table></div></div>`;
+}
+function packagesPage(){
+  return `<div class="page-head"><div class="tt"><h1>الحزم / السلال</h1><p>قوالب جاهزة تُستخدم في التوزيع الجماعي، أو تُضاف لأي حركة بنقرة.</p></div><button class="btn primary" onclick="toast('نموذج أولي — نموذج إضافة حزمة')">+ حزمة جديدة</button></div>
+  <div class="grid g3">${PKG.map(g=>`<div class="card"><h2>${g.name}</h2><p class="muted" style="margin:-8px 0 10px">${g.desc}</p><table><tbody>${g.items.map(it=>`<tr><td>${prod(it.pid).name}</td><td class="n num">${it.qty}</td><td class="muted">${prod(it.pid).unit}</td></tr>`).join('')}</tbody></table>
+  <div class="row" style="margin-top:12px"><button class="btn sm" onclick="bulkInit();B().pkg='${g.id}';B().name='توزيع ${g.name}';S.page='bulk';render()">توزيع جماعي</button><button class="btn sm ghost">تعديل</button></div></div>`).join('')}</div>`;
+}
+function stubPage(){return `<div class="page-head"><div class="tt"><h1>${S.page==='po'?'أوامر الشراء':'الإعارة'}</h1><p>تبقى كما هي في التصميم الحالي (D4) — خارج نطاق هذا النموذج.</p></div></div><div class="card empty">${S.page==='po'?'عند استلام أمر شراء: «إنشاء وارد من أمر الشراء» يفتح نموذج الوارد معبّأً بالسطور.':'الإعارة تتتبّع كل قطعة على حدة ولها دورة مختلفة (تسليم ← إرجاع ← إحالة للتكهين).'}</div>`}
+function decisionsPage(){
+  const D=[
+    ['D1','مسودة اختيارية مع «حفظ واعتماد»؟','نعم — «حفظ واعتماد» هو الزر الافتراضي، و«حفظ كمسودة» ثانوي'],
+    ['D2','التحويل خطوة أم خطوتان؟','خطوة واحدة؛ خطوتان (في الطريق ← استلام) فقط للمخازن المعلَّمة «يتطلب استلام» — جرّب التحويل إلى «مخزن فرع المنيا»'],
+    ['D3','مرتجع الأسرة يرتبط بالصرف الأصلي؟','اختياري (مُستحسن)'],
+    ['D4','أوامر الشراء والإعارة؟','تبقيان شاشتين منفصلتين كما هما'],
+    ['D5','المستندات القديمة؟','تُرحَّل إلى «حركات المخزون» بنفس أرقامها؛ سطور السجل موجودة أصلًا'],
+    ['D6','التوزيع الجماعي؟','<b>مُضاف الآن</b>: حزم/سلال + معالج 3 خطوات يُنشئ حركة منصرف لكل أسرة (كل شيء أو لا شيء)'],
+    ['D7','موافقة قبل الاعتماد؟','لا حاليًا — صلاحية «اعتماد» هي الضابط'],
+  ];
+  return `<div class="page-head"><div class="tt"><h1>قرارات التصميم</h1><p>التوصيات المطبّقة في هذا النموذج (على طريقة ERPNext).</p></div></div>
+  <div class="card flush"><div class="tbl-wrap"><table class="dec"><thead><tr><th>#</th><th>السؤال</th><th>القرار في النموذج</th></tr></thead><tbody>${D.map(d=>`<tr><td>${d[0]}</td><td>${d[1]}</td><td>${d[2]}</td></tr>`).join('')}</tbody></table></div></div>
+  <div class="grid g2">
+    <div class="card"><h2>قبل ← بعد</h2><table><tbody>
+      <tr><td>أنواع المستندات</td><td class="n"><span class="num">9</span> ← <b class="num">1</b> + جرد</td></tr>
+      <tr><td>جداول المستندات</td><td class="n"><span class="num">17</span> ← <b class="num">7</b></td></tr>
+      <tr><td>خطوات إنشاء حركة</td><td class="n">رأس ← سطر سطر ← اعتماد ← <b>نموذج واحد + نقرة</b></td></tr>
+      <tr><td>الصلاحيات</td><td class="n"><span class="num">~70</span> ← <b class="num">~15</b></td></tr>
+      <tr><td>رقم الدفعة</td><td class="n">إجباري ← <b>اختياري / تلقائي</b></td></tr>
+      <tr><td>المورد في الوارد</td><td class="n">إجباري ← <b>اختياري (تبرع مجهول)</b></td></tr>
+      <tr><td>صرف لـ 100 أسرة</td><td class="n">100 مستند يدويًا ← <b>توزيع جماعي واحد</b></td></tr>
+    </tbody></table></div>
+    <div class="card"><h2>ما لم يتغيّر (قواعد الأمان)</h2><ul style="margin:0;padding-inline-start:18px;line-height:2">
+      <li>السجل لا يُعدَّل — الإلغاء يكتب حركات عكسية</li><li>لا رصيد بالسالب</li><li>الأقرب انتهاءً يُصرف أولًا (FEFO)</li><li>كل أمين يعمل في مخازنه فقط</li><li>أحداث المطبخ والمالية كما هي</li></ul></div>
+  </div>
+  <div class="card"><h2>جرّب في النموذج</h2><ol style="margin:0;padding-inline-start:18px;line-height:2">
+    <li>حركات المخزون ← «+ حركة جديدة» ← منصرف ← أسرة ← «إضافة حزمة كاملة» ← حفظ واعتماد. لاحظ الدفعات الفعلية.</li>
+    <li>افتح أي حركة معتمدة ← إلغاء (بسبب) ← لاحظ السطور العكسية ← «نسخ وتعديل».</li>
+    <li>التوزيع الجماعي ← سلة رمضان ← اختر 15 أسرة ← راجع الرصيد ← اعتماد.</li>
+    <li>تحويل إلى «مخزن فرع المنيا» (يتطلب استلام) ← «تأكيد الاستلام».</li>
+    <li>الجرد ← جرد جديد ← غيّر كمية أو اثنتين ← اعتماد (يُرحَّل الفرق فقط).</li></ol></div>`;
+}
+/* ===================== MISC ===================== */
+function modal(h){document.getElementById('modal').innerHTML=h;document.getElementById('modalBg').classList.add('show')}
+function closeModal(){document.getElementById('modalBg').classList.remove('show')}
+let tt;function toast(m,err){const t=document.getElementById('toast');t.textContent=m;t.className='toast show'+(err?' err':'');clearTimeout(tt);tt=setTimeout(()=>t.className='toast',2600)}
+document.addEventListener('click',e=>{document.querySelectorAll('.dd.open').forEach(d=>{if(!d.contains(e.target))d.classList.remove('open')})});
+document.getElementById('modalBg').addEventListener('click',e=>{if(e.target.id==='modalBg')closeModal()});
+seed();render();
+</script>
+</body>
+</html>

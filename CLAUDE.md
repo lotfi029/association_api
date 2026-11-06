@@ -4829,3 +4829,31 @@ with the owner's review R1-R12 (`docs/LENDING-RETIREMENT-EXEC-PLAN-REVIEW.md`, a
   (all `Inventory.Lending.View`, warehouse-scoped, Voided left out). Proof runners: `tools/proofs/lending/run.mjs` (l2 l3 l4l5
   l6b1 l7 fix1 fix2 fix3); the Beneficiaries-only dev user `kproof.benviewer` (no role, one override) comes from
   `tools/proofs/lending/benviewer.mjs`. Run report: `docs/LENDING-RETIREMENT-RUN-REPORT.md`.
+
+## INV2 (inventory simplification: StockEntry + StockCount)
+
+Run on `claude/festive-mayer-tn3amq` (both repos) from `docs/INVENTORY-SIMPLIFY-PLAN.md` (D1–D10, §2 target model)
+and `docs/INV2-RUN-PLAN.md` (owner amendments A1–A7, S1–S7). Run state `docs/INV2-RUN-STATE.md`, memory
+`docs/INV2-CONTEXT.md`, touchpoints `docs/INV2-TOUCHPOINTS.md`, fixture `docs/INV2-FIXTURE.md`. Proofs in PROGRESS
+`## INV2-*`; runner `inv2`. **Release API and web together; never merge one alone.**
+
+- **One movement document, `StockEntry`** (Receipt / Issue / Transfer + a Purpose, plan §2.2), and **one `StockCount`**
+  (counts and opening balances). The nine old documents (receipts, distributions + proof files, returns, transfers,
+  adjustments, kitchen issues, kitchen return receipts) are history after S6: their tables live in `inv_legacy`
+  until the owner signs off (D9); the drop is a later release step, never part of this run.
+- D1 `POST stock-entries` with `submit: true` is Save & Submit in one request. D2 a transfer is one step unless the
+  target warehouse has `RequireReceiving` (then InTransit → Receive). D3 a family return may link its issue; linked =
+  capped per (product, batch). D4 POs and Lending keep their own screens. D5 migrated documents keep their Id and
+  number. D6 bulk distribution is postponed (no Packages/BulkDistributions). D7 no approval step except the count's
+  `AdjustmentApprovalThreshold` second confirmer (0 = off). D8 Donation/Purchase receipts stamp the seeded Goods
+  ContributionKind. D9 old tables → `inv_legacy`, dropped only after sign-off. D10 `StockTransactions.TransactionType`
+  keeps its values; the Purpose picks one (plan §2.4).
+- **Never** change a quantity/product/warehouse/batch in `inv."Stock"` or `inv."StockTransactions"` to migrate; the S5
+  migration's only ledger UPDATE is `SourceDocumentType`, inside one disabled-trigger window that is re-enabled in the
+  same transaction.
+- Permissions: S2 adds `Inventory.StockEntries.*` / `Inventory.StockCounts.*` and `Seed.InventorySimplifyGrantsV1`
+  (add-only); S6's `Seed.InventorySimplifyV1` removes the old ones (the FIX-5 rule for a removed permission).
+- Integration events keep their names and payloads (`StockReceived`, `MaterialsIssuedToKitchen`,
+  `VendorReceiptConfirmed/Cancelled`, `PurchaseOrderReceived/Cancelled`, lending events); a property that names an
+  old document id is filled with the entry id (P1).
+- Corrections made while building are appended below as `### INV2-<phase> corrections`.
