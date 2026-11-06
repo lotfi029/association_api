@@ -267,6 +267,11 @@ product's batch tracking - no stock row ever exists for it until a return.
 32/32 (item 3 through an opening loan, item 7 through the form's quantity line, A2.0 «the purpose is NOT prefilled», A8 four
 donated units). `ng lint` clean, `ng test` 566 passed, `ng build` clean, date / hex / NameEn / secret gates 0.
 
+**API gates (LR-FIX-1, fresh database):** `dotnet build -warnaserror` clean; `format-check` exit 0; `check-resx` 6 modules 0
+missing; `check-ledgers` OK; AMS0002 positive control (`LostUnits` pragma removed → 3 × AMS0002, restored → clean). Regression
+`run.mjs rv3 ds fam fc2`: rv3 9/9, fam 36/36, fc2 8/8, ds 10/11 - the known LR-DEV-Z1 (`ds C1` after `rv3` in one process);
+`ds` alone 11/11.
+
 **DECISION LR-FIX-D4 (found by lrz):** a select whose empty choice means something («المستفيد كله», «بلا بند», «كل الأفراد»,
 «بلا تحديد») is `[optional]="true"`. Without it the empty option is disabled, and once the options load the browser falls back
 to the first one - the household «السجل» filtered itself to the head, and the wizard could have targeted a person silently.
