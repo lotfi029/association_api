@@ -41,6 +41,16 @@ internal sealed class ProductEndpoints : IEndpoint
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Products.Update);
 
+        // LR (D5, D-L10): the «قابل للإعارة» toggle + default loan days; registerExisting turns the remaining stock into units.
+        products.MapPut("/{id:guid}/lendable", async (
+            Guid id, SetLendableRequest request, ICommandHandler<Inventory.Contracts.Lending.SetProductLendableCommand, Inventory.Contracts.Lending.ProductLendableResult> handler,
+            CancellationToken ct) =>
+        {
+            Result<Inventory.Contracts.Lending.ProductLendableResult> result = await handler.HandleAsync(
+                new Inventory.Contracts.Lending.SetProductLendableCommand(id, request.IsLendable, request.DefaultLoanDays, request.RegisterExisting), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Products.Update);
+
         products.MapPut("/{id:guid}/active", async (
             Guid id, SetActiveRequest request, ICommandHandler<SetProductActiveCommand> handler, CancellationToken ct) =>
         {
@@ -68,4 +78,6 @@ internal sealed class ProductEndpoints : IEndpoint
     private sealed record SetActiveRequest(bool IsActive);
 
     private sealed record SetMinimumStockLevelRequest(decimal MinimumQuantity);
+
+    private sealed record SetLendableRequest(bool IsLendable, int? DefaultLoanDays, bool RegisterExisting = false);
 }

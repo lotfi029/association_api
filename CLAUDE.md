@@ -4753,3 +4753,35 @@ BS-A9 dashboard is now the LEGACY (Model 1) model** - kept, read-only for conver
   legacy-only (Model 1); `/api/finance/sponsors` adds the monthly figures for the current month; `SponsorshipSummary` appends
   `Model`, `MonthlyAmount`, `StartMonth`, `EndMonth`, `NeedLineId`, `NeedCategoryNameAr`, `ThisMonthAr` (Model 2 «هذا الشهر» =
   the sponsor's status in his own shown month).
+
+## LR (lending & retirement «الإعارة والتكهين», L0 … Z)
+
+Run on `claude/lending-retirement-inventory-crd699` from `docs/LENDING-RETIREMENT-PLAN.md` + `docs/LENDING-RETIREMENT-ERD.md`
+with the owner's review R1-R12 (`docs/LENDING-RETIREMENT-EXEC-PLAN-REVIEW.md`, a transcription). State, decisions and proofs:
+`docs/LENDING-RETIREMENT-RUN-STATE.md`; proof runner `tools/proofs/lending/run.mjs` (reuses `scripts/kproof/proofs/lib.mjs`).
+
+- **One unit write path: `Inventory.Infrastructure/Lendings/LendableUnitWriter`.** `CreateAsync` (insert + Received /
+  Registered event) and `ChangeAsync` (`FOR UPDATE` read → compare-and-set `ExecuteUpdate … WHERE Status = @old` → one
+  `LendableUnitEvents` row with status / condition / warehouse before and after, R5). 0 rows → 409
+  `LendableUnit.StatusChanged`. Never write `inv."LendableUnits"` anywhere else. The lock query must select `*, xmin`
+  (`SELECT *` omits the system column EF maps).
+- **Insert-only:** `LendableUnitEvents`, `LendingPeriodChanges` (row + TRUNCATE triggers, `inv.lending_history_immutable()`,
+  REVOKE; both on `99-grants.sql`'s insert-only list).
+- **D7 invariant:** a lendable product's stock row = its units in that warehouse/batch with status Available,
+  UnderMaintenance or PendingRetirement (`UnitReads.CountedInStock`). Handover −1 (`LendingOut`), return +1
+  (`LendingReturn`), retirement of an in-warehouse unit −1 (`Retirement`); a Lost unit leaves every warehouse with no stock
+  change. Receipt cancel → units **Voided** (R4), never Retired. `tools/proofs/lending/lrlib.mjs` `invariantD7()` /
+  `replayMismatches()` are the SQL checks (0 rows).
+- **Due predicates, one place: `LendingDue`** (Infrastructure/Lendings). Every caller passes `OrganizationCalendar.Today`
+  (R7); overdue is Fixed only; an Open loan is listed for follow-up after `Lending.OpenFollowUpDays`.
+- **Lendable products are only lent (D12 + D-L13):** distribution, transfer, return, adjustment and kitchen-issue lines →
+  400 `Product.IsLendable`. A lendable line on a receipt is a whole number; serials one per unit.
+- **Suspended household = warning only (R3, LR-DEV-3)**, the distributions rule (`FamilyLinkGuard` refuses only Inactive).
+- **BR-007 exception, recorded:** removing a Draft lending line hard-deletes it (the Draft receipt line precedent).
+- **AMS0002:** watched set + `LendableUnit`, `Lending`, `LendingReturn`, `RetirementRequest` (positive control run). No
+  handler-class pragma added. Inventory non-handler list + `LendableUnitWriter` (both methods), `LendableStockGap` (both
+  methods: org-wide master-data check of one product, Products.Update), `LendingWrites.CheckUnitAsync`,
+  `LendingLines.ReadAsync`, `ReturnLines.ReadAsync` - each runs only after its caller scope-checked the lending, return or
+  warehouse.
+- **Analyzer gotcha (recorded):** a watched-set edit that misses its anchor fails silently - after editing `ScopeAnalyzer.cs`
+  always run the positive control (L1 shipped without the four names because the anchor was misspelt; fixed in L2-L5).

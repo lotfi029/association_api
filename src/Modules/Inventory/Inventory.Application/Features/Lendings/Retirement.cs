@@ -1,0 +1,453 @@
+using BuildingBlocks;
+using BuildingBlocks.Messaging;
+using BuildingBlocks.Outbox;
+using BuildingBlocks.Pagination;
+using BuildingBlocks.Persistence;
+using FluentValidation;
+using Inventory.Contracts;
+using Inventory.Contracts.Events;
+using Inventory.Contracts.Lending;
+using Inventory.Domain.Enums;
+using Inventory.Domain.Errors;
+using Inventory.Domain.Lending;
+using Inventory.Infrastructure;
+using Inventory.Infrastructure.Access;
+using Inventory.Infrastructure.Lendings;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Inventory.Application.Features.Lendings;
+
+internal sealed class CreateRetirementRequestValidator : AbstractValidator<CreateRetirementRequestCommand>
+{
+    public CreateRetirementRequestValidator()
+    {
+        RuleFor(c => c.WarehouseId).NotEmpty();
+        RuleFor(c => c.Reason).Must(r => EnumInput.TryParseDefined<RetirementReason>(r, out _)).WithMessage("سبب التكهين غير صالح.");
+        RuleFor(c => c.DisposalMethod).Must(d => EnumInput.TryParseDefined<DisposalMethod>(d, out _)).When(c => c.DisposalMethod is not null).WithMessage("طريقة التصرف غير صالحة.");
+        RuleFor(c => c.Details).MaximumLength(RetirementRequest.TextMax);
+        RuleFor(c => c).Must(c => (c.UnitIds?.Count ?? 0) + (c.Lines?.Count ?? 0) is > 0 and <= 100).WithMessage("حدد سطرًا واحدًا على الأقل (حتى 100).");
+        RuleForEach(c => c.Lines).ChildRules(l => l.RuleFor(x => x.Quantity).GreaterThan(0));
+    }
+}
+
+/// <summary>
+/// Inventory.Retirement.Request (plan §5 "Retirement", D13): unit lines (not OnLoan / Retired / already pending → unit
+/// PendingRetirement, previous status remembered) and/or quantity lines of ordinary products (≤ the batch's stock in the
+/// warehouse - NOT reserved, re-checked at approval). One document, approval needed (D3).
+/// </summary>
+internal sealed class CreateRetirementRequestHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider)
+    : ICommandHandler<CreateRetirementRequestCommand, Guid>
+{
+    public async Task<Result<Guid>> HandleAsync(CreateRetirementRequestCommand command, CancellationToken ct = default)
+    {
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, command.WarehouseId, ct);
+        if (scope.IsFailure)
+        {
+            return scope.Error;
+        }
+
+        EnumInput.TryParseDefined(command.Reason, out RetirementReason reason);
+        DisposalMethod? disposal = command.DisposalMethod is not null && EnumInput.TryParseDefined(command.DisposalMethod, out DisposalMethod d) ? d : null;
+        var employeeId = Guid.Parse(currentUser.UserId!);
+        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
+        Result<RetirementRequest> created = RetirementRequest.Create(
+            await DocumentNumbering.NextAsync(db, "rtr_seq", "RTR", 6, ct), command.WarehouseId, reason, command.Details, disposal, employeeId, now, null);
+        if (created.IsFailure)
+        {
+            return created.Error;
+        }
+
+        RetirementRequest request = created.Value!;
+        db.RetirementRequests.Add(request);
+        foreach (Guid unitId in (command.UnitIds ?? []).Distinct())
+        {
+            var unit = await db.LendableUnits.Where(u => u.Id == unitId).Select(u => new { u.Status, u.WarehouseId, u.UnitValue }).FirstOrDefaultAsync(ct);
+            if (unit is null || unit.Status == LendableUnitStatus.Voided)
+            {
+                return LendableUnitErrors.NotFound;
+            }
+
+            if (unit.Status is not (LendableUnitStatus.Available or LendableUnitStatus.UnderMaintenance))
+            {
+                return RetirementErrors.UnitNotEligible;
+            }
+
+            if (unit.WarehouseId != command.WarehouseId)
+            {
+                return RetirementErrors.WarehouseMismatch;
+            }
+
+            Result<UnitSnapshot> changed = await LendableUnitWriter.ChangeAsync(
+                db, unitId, unit.Status, new UnitChange(LendableUnitStatus.PendingRetirement),
+                new UnitEventContext(UnitEventType.RetirementRequested, now, employeeId, LendingLabels.Ar(reason), DocumentType: "RetirementRequest",
+                    DocumentId: request.Id, DocumentNumber: request.Number),
+                ct);
+            if (changed.IsFailure)
+            {
+                return changed.Error;
+            }
+
+            db.RetirementRequestItems.Add(RetirementRequestItem.ForUnit(request.Id, unitId, unit.Status, unit.WarehouseId, unit.UnitValue).ValueOrThrow());
+        }
+
+        foreach (RetirementQuantityLine line in command.Lines ?? [])
+        {
+            var product = await db.Products.Where(p => p.Id == line.ProductId).Select(p => new { p.IsLendable }).FirstOrDefaultAsync(ct);
+            if (product is null)
+            {
+                return ProductErrors.NotFound;
+            }
+
+            if (product.IsLendable)
+            {
+                return RetirementErrors.LendableQuantityLine;
+            }
+
+            var batch = await db.ProductBatches.Where(b => b.Id == line.BatchId && b.ProductId == line.ProductId).Select(b => new { b.UnitValue }).FirstOrDefaultAsync(ct);
+            if (batch is null)
+            {
+                return BatchErrors.NotFound;
+            }
+
+            if (!await Features.Products.QuantityRules.IsAllowedAsync(db, line.ProductId, line.Quantity, ct))
+            {
+                return ReturnErrors.QuantityMustBeInteger;
+            }
+
+            decimal available = await db.Stock.ApplyWarehouseScope(warehouseContext)
+                .Where(s => s.ProductId == line.ProductId && s.WarehouseId == command.WarehouseId && s.BatchId == line.BatchId)
+                .SumAsync(s => (decimal?)s.Quantity, ct) ?? 0;
+            if (line.Quantity > available)
+            {
+                return RetirementErrors.InsufficientStock;
+            }
+
+            db.RetirementRequestItems.Add(RetirementRequestItem.ForQuantity(request.Id, line.ProductId, line.BatchId, line.Quantity, batch.UnitValue).ValueOrThrow());
+        }
+
+        await db.SaveChangesAsync(ct);
+        return request.Id;
+    }
+}
+
+internal sealed class DecideRetirementValidator : AbstractValidator<DecideRetirementCommand>
+{
+    public DecideRetirementValidator()
+    {
+        RuleFor(c => c.Id).NotEmpty();
+        RuleFor(c => c.Note).NotEmpty().When(c => !c.Approve).WithMessage("سبب الرفض مطلوب.");
+        RuleFor(c => c.Note).MaximumLength(RetirementRequest.TextMax);
+        RuleFor(c => c.DisposalMethod).Must(d => EnumInput.TryParseDefined<DisposalMethod>(d, out _)).When(c => c.DisposalMethod is not null).WithMessage("طريقة التصرف غير صالحة.");
+    }
+}
+
+/// <summary>
+/// Inventory.Retirement.Approve (plan §5, D3): the approver is never the requester (409 <c>Retirement.SelfApproval</c>, also a
+/// CHECK). <b>Approve:</b> quantity lines re-checked and decremented (409 <c>Retirement.InsufficientStock</c> if stock left
+/// meanwhile), in-warehouse units −1 each, all with a <c>Retirement</c> ledger row; units Retired (out of every warehouse);
+/// a unit lost / damaged on a household's loan raises <c>LentUnitRetired</c>. <b>Reject:</b> note required; units back to
+/// their previous status and warehouse (a lost unit found again comes back to stock, +1).
+/// </summary>
+internal sealed class DecideRetirementHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider)
+    : ICommandHandler<DecideRetirementCommand>
+{
+    public async Task<Result> HandleAsync(DecideRetirementCommand command, CancellationToken ct = default)
+    {
+        RetirementRequest? request = await db.RetirementRequests.ApplyWarehouseScope(warehouseContext).FirstOrDefaultAsync(r => r.Id == command.Id, ct);
+        if (request is null)
+        {
+            return Result.Failure(RetirementErrors.NotFound);
+        }
+
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, request.WarehouseId, ct);
+        if (scope.IsFailure)
+        {
+            return scope;
+        }
+
+        var employeeId = Guid.Parse(currentUser.UserId!);
+        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
+        DisposalMethod? disposal = command.DisposalMethod is not null && EnumInput.TryParseDefined(command.DisposalMethod, out DisposalMethod d) ? d : null;
+        Result decided = command.Approve ? request.Approve(employeeId, command.Note, disposal, now) : request.Reject(employeeId, command.Note ?? "", now);
+        if (decided.IsFailure)
+        {
+            return decided;
+        }
+
+        List<RetirementRequestItem> lines = await db.RetirementRequestItems.Where(i => i.RequestId == request.Id).ToListAsync(ct);
+        var source = request.SourceReturnId is { } returnId
+            ? await db.LendingReturns.Where(r => r.Id == returnId).Join(db.Lendings, r => r.LendingId, l => l.Id, (r, l) => new { l.Id, l.Number, l.FamilyId }).FirstOrDefaultAsync(ct)
+            : null;
+        foreach (RetirementRequestItem line in lines)
+        {
+            if (line.UnitId is { } unitId)
+            {
+                Result unitResult = command.Approve
+                    ? await RetireUnitAsync(unitId, request, source?.Id, source?.Number, source?.FamilyId, employeeId, now, ct)
+                    : await RestoreUnitAsync(unitId, line, request, command.Note!, employeeId, now, ct);
+                if (unitResult.IsFailure)
+                {
+                    return unitResult;
+                }
+            }
+            else if (command.Approve)
+            {
+                if (!await StockEngine.TryDecrementAsync(db, line.ProductId!.Value, request.WarehouseId, line.BatchId!.Value, line.Quantity!.Value, ct))
+                {
+                    return Result.Failure(RetirementErrors.InsufficientStock);
+                }
+
+                StockTransactionWriter.Record(
+                    db, line.ProductId.Value, request.WarehouseId, line.BatchId.Value, -line.Quantity.Value, StockTransactionType.Retirement, now,
+                    "RetirementRequest", request.Id, employeeId);
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+
+    private async Task<Result> RetireUnitAsync(
+        Guid unitId, RetirementRequest request, Guid? lendingId, string? lendingNumber, Guid? familyId, Guid employeeId, DateTime now, CancellationToken ct)
+    {
+        Result<UnitSnapshot> changed = await LendableUnitWriter.ChangeAsync(
+            db, unitId, LendableUnitStatus.PendingRetirement, new UnitChange(LendableUnitStatus.Retired, SetWarehouse: true, WarehouseId: null),
+            new UnitEventContext(UnitEventType.Retired, now, employeeId,
+                request.DisposalMethod is { } dm ? $"{LendingLabels.Ar(request.Reason)} · {LendingLabels.Ar(dm)}" : LendingLabels.Ar(request.Reason),
+                familyId, null, "RetirementRequest", request.Id, request.Number),
+            ct);
+        if (changed.IsFailure)
+        {
+            return Result.Failure(changed.Error);
+        }
+
+        UnitSnapshot unit = changed.Value!;
+        if (unit.WarehouseIdBefore is { } wh)
+        {
+            if (!await StockEngine.TryDecrementAsync(db, unit.ProductId, wh, unit.BatchId, 1, ct))
+            {
+                return Result.Failure(RetirementErrors.InsufficientStock);
+            }
+
+            StockTransactionWriter.Record(db, unit.ProductId, wh, unit.BatchId, -1, StockTransactionType.Retirement, now, "RetirementRequest", request.Id, employeeId);
+        }
+
+        if (familyId is { } family)
+        {
+            string productName = await db.Products.Where(p => p.Id == unit.ProductId).Select(p => p.NameAr).FirstAsync(ct);
+            db.Outbox().Enqueue(new LentUnitRetired(
+                Guid.CreateVersion7(), timeProvider.GetUtcNow(), unit.Id, unit.UnitNumber, productName, family, request.Reason.ToString(), request.Number,
+                lendingId, lendingNumber));
+        }
+
+        return Result.Success();
+    }
+
+    private async Task<Result> RestoreUnitAsync(
+        Guid unitId, RetirementRequestItem line, RetirementRequest request, string note, Guid employeeId, DateTime now, CancellationToken ct)
+    {
+        Guid? restoreWarehouse = line.PreviousWarehouseId ?? request.WarehouseId;
+        LendableUnitStatus restore = line.PreviousUnitStatus ?? LendableUnitStatus.UnderMaintenance;
+        Result<UnitSnapshot> changed = await LendableUnitWriter.ChangeAsync(
+            db, unitId, LendableUnitStatus.PendingRetirement, new UnitChange(restore, SetWarehouse: true, WarehouseId: restoreWarehouse),
+            new UnitEventContext(UnitEventType.RetirementRejected, now, employeeId, note, DocumentType: "RetirementRequest", DocumentId: request.Id,
+                DocumentNumber: request.Number),
+            ct);
+        if (changed.IsFailure)
+        {
+            return Result.Failure(changed.Error);
+        }
+
+        // A lost unit has no warehouse; a rejection means it was found - it comes back to stock.
+        UnitSnapshot unit = changed.Value!;
+        if (unit.WarehouseIdBefore is null && restoreWarehouse is { } wh)
+        {
+            await StockEngine.IncrementAsync(db, unit.ProductId, wh, unit.BatchId, 1, ct);
+            StockTransactionWriter.Record(db, unit.ProductId, wh, unit.BatchId, 1, StockTransactionType.LendingReturn, now, "RetirementRequest", request.Id, employeeId);
+        }
+
+        return Result.Success();
+    }
+}
+
+/// <summary>Inventory.Retirement.Request - the requester cancels a Pending request; its units go back like a rejection.</summary>
+internal sealed class CancelRetirementHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider) : ICommandHandler<CancelRetirementCommand>
+{
+    public async Task<Result> HandleAsync(CancelRetirementCommand command, CancellationToken ct = default)
+    {
+        RetirementRequest? request = await db.RetirementRequests.ApplyWarehouseScope(warehouseContext).FirstOrDefaultAsync(r => r.Id == command.Id, ct);
+        if (request is null)
+        {
+            return Result.Failure(RetirementErrors.NotFound);
+        }
+
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, request.WarehouseId, ct);
+        if (scope.IsFailure)
+        {
+            return scope;
+        }
+
+        var employeeId = Guid.Parse(currentUser.UserId!);
+        Result cancelled = request.Cancel(employeeId);
+        if (cancelled.IsFailure)
+        {
+            return cancelled;
+        }
+
+        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
+        foreach (RetirementRequestItem line in await db.RetirementRequestItems.Where(i => i.RequestId == request.Id && i.UnitId != null).ToListAsync(ct))
+        {
+            Guid? restoreWarehouse = line.PreviousWarehouseId ?? request.WarehouseId;
+            Result<UnitSnapshot> changed = await LendableUnitWriter.ChangeAsync(
+                db, line.UnitId!.Value, LendableUnitStatus.PendingRetirement,
+                new UnitChange(line.PreviousUnitStatus ?? LendableUnitStatus.UnderMaintenance, SetWarehouse: true, WarehouseId: restoreWarehouse),
+                new UnitEventContext(UnitEventType.RetirementRejected, now, employeeId, "أُلغي طلب التكهين", DocumentType: "RetirementRequest",
+                    DocumentId: request.Id, DocumentNumber: request.Number),
+                ct);
+            if (changed.IsFailure)
+            {
+                return Result.Failure(changed.Error);
+            }
+
+            UnitSnapshot unit = changed.Value!;
+            if (unit.WarehouseIdBefore is null && restoreWarehouse is { } wh)
+            {
+                await StockEngine.IncrementAsync(db, unit.ProductId, wh, unit.BatchId, 1, ct);
+                StockTransactionWriter.Record(db, unit.ProductId, wh, unit.BatchId, 1, StockTransactionType.LendingReturn, now, "RetirementRequest", request.Id, employeeId);
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}
+
+internal sealed class GetRetirementRequestsValidator : AbstractValidator<GetRetirementRequestsQuery>
+{
+    public GetRetirementRequestsValidator()
+    {
+        RuleFor(q => q.Status).Must(s => EnumInput.TryParseDefined<RetirementStatus>(s, out _)).When(q => q.Status is not null).WithMessage("حالة الطلب غير صالحة.");
+        RuleFor(q => q.Reason).Must(s => EnumInput.TryParseDefined<RetirementReason>(s, out _)).When(q => q.Reason is not null).WithMessage("السبب غير صالح.");
+        LendingPaging.Rules(this, q => q.Page, q => q.PageSize);
+    }
+}
+
+/// <summary>Inventory.Lending.View or Retirement.Request - «طلبات التكهين» (and RP5 with status=Approved).</summary>
+internal sealed class GetRetirementRequestsHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser)
+    : IQueryHandler<GetRetirementRequestsQuery, IReadOnlyList<RetirementSummary>>
+{
+    public async Task<Result<IReadOnlyList<RetirementSummary>>> HandleAsync(GetRetirementRequestsQuery q, CancellationToken ct = default)
+    {
+        IQueryable<RetirementRequest> requests = db.RetirementRequests.ApplyWarehouseScope(warehouseContext);
+        if (q.Status is not null && EnumInput.TryParseDefined(q.Status, out RetirementStatus status))
+        {
+            requests = requests.Where(r => r.Status == status);
+        }
+
+        if (q.Reason is not null && EnumInput.TryParseDefined(q.Reason, out RetirementReason reason))
+        {
+            requests = requests.Where(r => r.Reason == reason);
+        }
+
+        if (q.WarehouseId is { } w)
+        {
+            requests = requests.Where(r => r.WarehouseId == w);
+        }
+
+        if (q.From is { } from)
+        {
+            DateTime start = OrganizationCalendar.LocalDayStartUtc(from);
+            requests = requests.Where(r => r.RequestedAtUtc >= start);
+        }
+
+        if (q.To is { } to)
+        {
+            DateTime end = OrganizationCalendar.LocalDayStartUtc(to.AddDays(1));
+            requests = requests.Where(r => r.RequestedAtUtc < end);
+        }
+
+        requests = requests.OrderByDescending(r => r.Number).ThenBy(r => r.Id);
+        int total = await requests.CountAsync(ct);
+        if (q.Page is { } page)
+        {
+            int size = q.PageSize ?? OptionalPaging.DefaultPageSize;
+            requests = requests.Skip(page * size).Take(size);
+        }
+
+        List<RetirementSummary> rows = await RetirementReads.SummariesAsync(db, requests, currentUser, ct);
+        return Result.Success<IReadOnlyList<RetirementSummary>>(new PagedList<RetirementSummary>(rows, total));
+    }
+}
+
+internal sealed class GetRetirementRequestHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser)
+    : IQueryHandler<GetRetirementRequestQuery, RetirementDetail>
+{
+    public async Task<Result<RetirementDetail>> HandleAsync(GetRetirementRequestQuery q, CancellationToken ct = default)
+    {
+        IQueryable<RetirementRequest> one = db.RetirementRequests.ApplyWarehouseScope(warehouseContext).Where(r => r.Id == q.Id);
+        var extra = await one.Select(r => new { r.Details, r.DecisionNote }).FirstOrDefaultAsync(ct);
+        if (extra is null)
+        {
+            return Result.Failure<RetirementDetail>(RetirementErrors.NotFound);
+        }
+
+        RetirementSummary summary = (await RetirementReads.SummariesAsync(db, one, currentUser, ct))[0];
+        var lines = await db.RetirementRequestItems.Where(i => i.RequestId == q.Id)
+            .Select(i => new
+            {
+                i.Id,
+                i.UnitId,
+                i.ProductId,
+                i.BatchId,
+                i.Quantity,
+                i.PreviousUnitStatus,
+                i.UnitValueSnapshot,
+                Unit = db.LendableUnits.Where(u => u.Id == i.UnitId).Select(u => new { u.UnitNumber, u.ProductId, u.BatchId }).FirstOrDefault(),
+            }).ToListAsync(ct);
+        List<Guid> productIds = [.. lines.Select(l => l.ProductId ?? l.Unit!.ProductId).Distinct()];
+        Dictionary<Guid, string> names = await db.Products.Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.NameAr, ct);
+        List<RetirementLineDetail> details = [.. lines.Select(l =>
+        {
+            Guid productId = l.ProductId ?? l.Unit!.ProductId;
+            return new RetirementLineDetail(
+                l.Id, l.UnitId, l.Unit?.UnitNumber, productId, names.GetValueOrDefault(productId, "—"), l.BatchId ?? l.Unit!.BatchId,
+                l.Quantity ?? 1, l.PreviousUnitStatus?.ToString(), l.UnitValueSnapshot);
+        })];
+        return Result.Success(new RetirementDetail(summary, extra.Details, extra.DecisionNote, details));
+    }
+}
+
+internal static class RetirementReads
+{
+    public static async Task<List<RetirementSummary>> SummariesAsync(
+        InventoryDbContext db, IQueryable<RetirementRequest> requests, ICurrentUser user, CancellationToken ct)
+    {
+        Guid me = Guid.TryParse(user.UserId, out Guid id) ? id : Guid.Empty;
+        bool approver = user.HasPermission(InventoryPermissions.Retirement.Approve);
+        var rows = await requests.Select(r => new
+        {
+            r.Id,
+            r.Number,
+            r.WarehouseId,
+            r.Reason,
+            r.DisposalMethod,
+            r.Status,
+            r.RequestedByEmployeeId,
+            r.RequestedAtUtc,
+            r.DecidedByEmployeeId,
+            r.DecidedAtUtc,
+            r.SourceReturnId,
+            Lines = db.RetirementRequestItems.Count(i => i.RequestId == r.Id),
+            Value = db.RetirementRequestItems.Where(i => i.RequestId == r.Id).Sum(i => (decimal?)(i.UnitValueSnapshot * (i.Quantity ?? 1))),
+        }).ToListAsync(ct);
+        return [.. rows.Select(r => new RetirementSummary(
+            r.Id, r.Number, r.WarehouseId, r.Reason.ToString(), LendingLabels.Ar(r.Reason), r.DisposalMethod?.ToString(),
+            r.DisposalMethod is { } dm ? LendingLabels.Ar(dm) : null, r.Status.ToString(), LendingLabels.Ar(r.Status), r.RequestedByEmployeeId,
+            r.RequestedAtUtc, r.DecidedByEmployeeId, r.DecidedAtUtc, r.Lines, r.Value, r.SourceReturnId,
+            approver && r.Status == RetirementStatus.Pending && r.RequestedByEmployeeId != me))];
+    }
+}

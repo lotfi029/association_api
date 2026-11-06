@@ -92,6 +92,31 @@ internal sealed class CancelStockReceiptHandler(
         var employeeId = Guid.Parse(currentUser.UserId!);
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
 
+        // LR (owner review R4): the units this receipt created never existed - they become Voided (terminal, excluded from
+        // every list, report and count), never Retired. Only while every one is untouched: Available, in the receipt's
+        // warehouse, never lent.
+        List<Domain.Lending.LendableUnit> units = await db.LendableUnits.AsNoTracking()
+            .Where(u => u.SourceReceiptId == receipt.Id && u.Status != Domain.Lending.LendableUnitStatus.Voided).ToListAsync(ct);
+        if (units.Any(u => u.Status != Domain.Lending.LendableUnitStatus.Available || u.TimesLent > 0 || u.WarehouseId != receipt.WarehouseId))
+        {
+            return Result.Failure(LendableUnitErrors.ReceiptUnitsInUse);
+        }
+
+        foreach (Domain.Lending.LendableUnit unit in units)
+        {
+            Result<Infrastructure.Lendings.UnitSnapshot> voided = await Infrastructure.Lendings.LendableUnitWriter.ChangeAsync(
+                db, unit.Id, Domain.Lending.LendableUnitStatus.Available,
+                new Infrastructure.Lendings.UnitChange(Domain.Lending.LendableUnitStatus.Voided, SetWarehouse: true, WarehouseId: null),
+                new Infrastructure.Lendings.UnitEventContext(
+                    Domain.Lending.UnitEventType.Voided, now, employeeId, "إلغاء إيصال الاستلام", DocumentType: "Receipt",
+                    DocumentId: receipt.Id, DocumentNumber: receipt.ReceiptNumber),
+                ct);
+            if (voided.IsFailure)
+            {
+                return Result.Failure(voided.Error);
+            }
+        }
+
         foreach (StockTransaction transaction in original)
         {
             bool decremented = await StockEngine.TryDecrementAsync(db, transaction.ProductId, transaction.WarehouseId, transaction.BatchId, transaction.Quantity, ct);

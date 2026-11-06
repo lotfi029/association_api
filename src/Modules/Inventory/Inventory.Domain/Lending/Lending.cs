@@ -142,9 +142,10 @@ internal sealed class Lending : Entity, IAuditable
 
     public void MarkLinesChanged() => Touch();
 
+    /// <summary>The signed pledge - in the Draft before handover, or later (a historical lending, a re-scan).</summary>
     public Result AttachPledge(Guid attachmentId)
     {
-        if (Status != LendingStatus.Draft)
+        if (Status == LendingStatus.Cancelled)
         {
             return LendingErrors.NotDraft;
         }

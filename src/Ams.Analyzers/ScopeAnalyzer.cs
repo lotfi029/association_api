@@ -121,7 +121,10 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
         "PayrollPosting", "PayrollPostingLine",
         // KX (FR-017, exec review R5): extra materials are kitchen-scoped (by KitchenId), with the approver's org-wide
         // read through KitchenApprovalScope. Checked for a simple-name collision before adding (grep over src/): none.
-        "ProductionExtra");
+        "ProductionExtra",
+        // LR (D-L8): the lending documents and units are warehouse-scoped (a unit on loan by its open lending's warehouse).
+        // Checked for a simple-name collision before adding (grep over src/): none.
+        "LendableUnit", "Lending", "LendingReturn", "RetirementRequest");
 
     // EnsureInScopeAsync added at H8: a write-path handler that needs a second, separately-
     // tracked fetch calls ScopeGuard.EnsureInScopeAsync (which itself calls ApplyScope, just in a

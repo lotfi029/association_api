@@ -52,7 +52,7 @@ internal sealed class ReceivingEndpoints : IEndpoint
             Guid id, AddReceiptItemRequest request, ICommandHandler<AddStockReceiptItemCommand, Guid> handler, CancellationToken ct) =>
         {
             Result<Guid> result = await handler.HandleAsync(new AddStockReceiptItemCommand(
-                id, request.ProductId, request.Quantity, request.BatchNumber, request.ExpiryDate, request.UnitValue, request.Notes), ct);
+                id, request.ProductId, request.Quantity, request.BatchNumber, request.ExpiryDate, request.UnitValue, request.Notes, request.SerialNumbers), ct);
             return result.Match(itemId => Results.Created($"/api/inventory/receipts/{id}/items/{itemId}", new { id = itemId }), r => r.ToProblem());
         }).RequireAnyPermission(InventoryPermissions.Receipts.Update, KitchenPermissions.Store.Operate);
 
@@ -60,7 +60,7 @@ internal sealed class ReceivingEndpoints : IEndpoint
             Guid itemId, UpdateReceiptItemRequest request, ICommandHandler<UpdateStockReceiptItemCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(new UpdateStockReceiptItemCommand(
-                itemId, request.Quantity, request.BatchNumber, request.ExpiryDate, request.UnitValue, request.Notes), ct);
+                itemId, request.Quantity, request.BatchNumber, request.ExpiryDate, request.UnitValue, request.Notes, request.SerialNumbers), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequireAnyPermission(InventoryPermissions.Receipts.Update, KitchenPermissions.Store.Operate);
 
@@ -90,9 +90,10 @@ internal sealed class ReceivingEndpoints : IEndpoint
         Guid SupplierId, Guid WarehouseId, Guid ContributionKindId, DateOnly ReceiptDate, string? ReferenceNumber, string? Notes);
 
     private sealed record AddReceiptItemRequest(
-        Guid ProductId, decimal Quantity, string? BatchNumber, DateOnly? ExpiryDate, decimal? UnitValue, string? Notes);
+        Guid ProductId, decimal Quantity, string? BatchNumber, DateOnly? ExpiryDate, decimal? UnitValue, string? Notes,
+        IReadOnlyList<string>? SerialNumbers = null);
 
-    private sealed record UpdateReceiptItemRequest(decimal Quantity, string? BatchNumber, DateOnly? ExpiryDate, decimal? UnitValue, string? Notes);
+    private sealed record UpdateReceiptItemRequest(decimal Quantity, string? BatchNumber, DateOnly? ExpiryDate, decimal? UnitValue, string? Notes, IReadOnlyList<string>? SerialNumbers = null);
 
     private sealed record CancelReceiptRequest(string Reason);
 }

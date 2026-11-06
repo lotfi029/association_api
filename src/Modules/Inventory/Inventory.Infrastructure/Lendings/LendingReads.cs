@@ -1,0 +1,155 @@
+using BuildingBlocks;
+using Inventory.Contracts;
+using Inventory.Contracts.Lending;
+using Inventory.Domain;
+using Inventory.Domain.Lending;
+using Inventory.Infrastructure.Access;
+using Inventory.Infrastructure.Settings;
+using Microsoft.EntityFrameworkCore;
+
+namespace Inventory.Infrastructure.Lendings;
+
+/// <summary>The three due windows of D8, read once per request from the settings.</summary>
+internal sealed record LendingDueSettings(int DueSoonDays, int OpenFollowUpDays);
+
+/// <summary>
+/// LR (D8, owner review R7): the ONE place the due predicates live. Every caller passes the organisation's today
+/// (<c>OrganizationCalendar.Today</c>) - nothing here reads the clock, and no SQL uses <c>CURRENT_DATE</c>/<c>now()</c>.
+/// Overdue is Fixed only; an Open loan is never overdue, it is listed for follow-up after <c>OpenFollowUpDays</c>.
+/// </summary>
+internal static class LendingDue
+{
+    public static async Task<LendingDueSettings> SettingsAsync(InventoryDbContext db, CancellationToken ct) =>
+        new(await InventorySettingsReader.GetIntAsync(db, SettingKeys.LendingDueSoonDays, 7, ct),
+            await InventorySettingsReader.GetIntAsync(db, SettingKeys.LendingOpenFollowUpDays, 180, ct));
+
+    public static bool IsOut(LendingStatus status) => status is LendingStatus.Active or LendingStatus.PartiallyReturned;
+
+    public static bool IsOverdue(LendingStatus status, LendingPeriodType type, DateOnly? expected, DateOnly today) =>
+        IsOut(status) && type == LendingPeriodType.Fixed && expected is { } date && date < today;
+
+    public static bool IsDueSoon(LendingStatus status, LendingPeriodType type, DateOnly? expected, DateOnly today, LendingDueSettings settings) =>
+        IsOut(status) && type == LendingPeriodType.Fixed && expected is { } date && date >= today && date <= today.AddDays(settings.DueSoonDays);
+
+    public static bool IsOpenFollowUp(LendingStatus status, LendingPeriodType type, DateOnly lentOn, DateOnly today, LendingDueSettings settings) =>
+        IsOut(status) && type == LendingPeriodType.Open && lentOn <= today.AddDays(-settings.OpenFollowUpDays);
+
+    /// <summary>The same three predicates as query filters (translated to SQL with <paramref name="today"/> as a parameter).</summary>
+    public static IQueryable<Domain.Lending.Lending> WhereOverdue(IQueryable<Domain.Lending.Lending> q, DateOnly today) =>
+        q.Where(l => (l.Status == LendingStatus.Active || l.Status == LendingStatus.PartiallyReturned)
+            && l.PeriodType == LendingPeriodType.Fixed && l.ExpectedReturnDate < today);
+
+    public static IQueryable<Domain.Lending.Lending> WhereDueSoon(IQueryable<Domain.Lending.Lending> q, DateOnly today, LendingDueSettings s)
+    {
+        DateOnly until = today.AddDays(s.DueSoonDays);
+        return q.Where(l => (l.Status == LendingStatus.Active || l.Status == LendingStatus.PartiallyReturned)
+            && l.PeriodType == LendingPeriodType.Fixed && l.ExpectedReturnDate >= today && l.ExpectedReturnDate <= until);
+    }
+
+    public static IQueryable<Domain.Lending.Lending> WhereOpenFollowUp(IQueryable<Domain.Lending.Lending> q, DateOnly today, LendingDueSettings s)
+    {
+        DateOnly before = today.AddDays(-s.OpenFollowUpDays);
+        return q.Where(l => (l.Status == LendingStatus.Active || l.Status == LendingStatus.PartiallyReturned)
+            && l.PeriodType == LendingPeriodType.Open && l.LentOn <= before);
+    }
+
+    /// <summary>Days with the household: actual end (or today) − lent on; null while Draft / Cancelled.</summary>
+    public static int? DaysOut(LendingStatus status, DateOnly lentOn, DateOnly? actualEnd, DateOnly today) =>
+        status is LendingStatus.Draft or LendingStatus.Cancelled ? null : (actualEnd ?? today).DayNumber - lentOn.DayNumber;
+}
+
+/// <summary>Builds the unit rows of the lists, the unit page and the lending lines - one projection, set-based.</summary>
+internal static class UnitReads
+{
+    private sealed record Row(
+        Guid Id, string UnitNumber, Guid ProductId, string ProductNameAr, Guid BatchId, Guid? SupplierId, Guid? WarehouseId,
+        string? SerialNumber, LendableUnitStatus Status, UnitCondition Condition, DateOnly AcquiredOn, int TimesLent, decimal? UnitValue);
+
+    /// <summary>The rows of <paramref name="units"/> (already scoped, filtered and ordered) plus each one's holder - the open
+    /// lending it is out on, read through the caller's warehouse scope.</summary>
+    public static async Task<List<LendableUnitSummary>> ToSummariesAsync(
+        InventoryDbContext db, IQueryable<LendableUnit> units, IWarehouseContext warehouseContext, CancellationToken ct)
+    {
+        List<Row> rows = await units
+            .Join(db.Products, u => u.ProductId, p => p.Id, (u, p) => new Row(
+                u.Id, u.UnitNumber, u.ProductId, p.NameAr, u.BatchId, u.SupplierId, u.WarehouseId, u.SerialNumber, u.Status, u.Condition,
+                u.AcquiredOn, u.TimesLent, u.UnitValue))
+            .ToListAsync(ct);
+        Dictionary<Guid, UnitHolder> holders = await HoldersAsync(db, [.. rows.Where(r => r.Status == LendableUnitStatus.OnLoan || r.WarehouseId is null).Select(r => r.Id)], warehouseContext, ct);
+        return [.. rows.Select(r => new LendableUnitSummary(
+            r.Id, r.UnitNumber, r.ProductId, r.ProductNameAr, r.BatchId, r.SupplierId, r.WarehouseId, r.SerialNumber, r.Status.ToString(),
+            LendingLabels.Ar(r.Status), r.Condition.ToString(), LendingLabels.Ar(r.Condition), r.AcquiredOn, r.TimesLent, r.UnitValue,
+            holders.GetValueOrDefault(r.Id)))];
+    }
+
+    public static async Task<Dictionary<Guid, UnitHolder>> HoldersAsync(
+        InventoryDbContext db, IReadOnlyCollection<Guid> unitIds, IWarehouseContext warehouseContext, CancellationToken ct)
+    {
+        if (unitIds.Count == 0)
+        {
+            return [];
+        }
+
+        var open = await db.LendingItems
+            .Where(i => unitIds.Contains(i.UnitId) && i.HandedOverAtUtc != null && i.ClosedAtUtc == null)
+            .Join(db.Lendings.ApplyWarehouseScope(warehouseContext), i => i.LendingId, l => l.Id, (i, l) => new
+            {
+                i.UnitId,
+                l.Id,
+                l.Number,
+                l.FamilyId,
+                l.BeneficiaryId,
+                l.LentOn,
+                l.PeriodType,
+                l.ExpectedReturnDate,
+            })
+            .ToListAsync(ct);
+        return open.GroupBy(o => o.UnitId).ToDictionary(
+            g => g.Key,
+            g =>
+            {
+                var o = g.First();
+                return new UnitHolder(o.Id, o.Number, o.FamilyId, o.BeneficiaryId, o.LentOn, o.PeriodType.ToString(), o.ExpectedReturnDate);
+            });
+    }
+
+    /// <summary>D7: the units a stock row must equal - in a warehouse and Available, UnderMaintenance or PendingRetirement.</summary>
+    public static IQueryable<LendableUnit> CountedInStock(IQueryable<LendableUnit> units) =>
+        units.Where(u => u.WarehouseId != null
+            && (u.Status == LendableUnitStatus.Available || u.Status == LendableUnitStatus.UnderMaintenance || u.Status == LendableUnitStatus.PendingRetirement));
+}
+
+/// <summary>
+/// D7 / D-L10: the gap between a product's stock rows and its registered units, per (warehouse, batch). Org-wide by design:
+/// turning the product flag on is master-data administration (Products.Update), and the rule needs every warehouse.
+/// <para><b>AMS0002-exempt (non-handler list):</b> org-wide read of one product's units and stock - counts only.</para>
+/// </summary>
+internal static class LendableStockGap
+{
+    public sealed record Gap(Guid WarehouseId, Guid BatchId, Guid? SupplierId, decimal? UnitValue, decimal Stock, int Units);
+
+#pragma warning disable AMS0002 // org-wide master-data check for one product (Products.Update); counts only - see class doc
+    public static async Task<List<Gap>> ForProductAsync(InventoryDbContext db, Guid productId, CancellationToken ct)
+    {
+        var stock = await db.Stock.Where(s => s.ProductId == productId)
+            .Join(db.ProductBatches, s => s.BatchId, b => b.Id, (s, b) => new { s.WarehouseId, s.BatchId, b.SupplierId, b.UnitValue, s.Quantity })
+            .ToListAsync(ct);
+        var units = await UnitReads.CountedInStock(db.LendableUnits.Where(u => u.ProductId == productId))
+            .GroupBy(u => new { WarehouseId = u.WarehouseId!.Value, u.BatchId })
+            .Select(g => new { g.Key.WarehouseId, g.Key.BatchId, Count = g.Count() })
+            .ToListAsync(ct);
+
+        IEnumerable<(Guid WarehouseId, Guid BatchId)> keys = stock.Select(s => (s.WarehouseId, s.BatchId)).Union(units.Select(u => (u.WarehouseId, u.BatchId))).Distinct();
+        return [.. keys.Select(k =>
+        {
+            var s = stock.FirstOrDefault(x => x.WarehouseId == k.WarehouseId && x.BatchId == k.BatchId);
+            int count = units.FirstOrDefault(x => x.WarehouseId == k.WarehouseId && x.BatchId == k.BatchId)?.Count ?? 0;
+            return new Gap(k.WarehouseId, k.BatchId, s?.SupplierId, s?.UnitValue, s?.Quantity ?? 0, count);
+        })];
+    }
+
+    /// <summary>Units of the product that are not Retired / Voided - the flag can't be turned off while any exist.</summary>
+    public static Task<bool> HasLiveUnitsAsync(InventoryDbContext db, Guid productId, CancellationToken ct) =>
+        db.LendableUnits.AnyAsync(u => u.ProductId == productId && u.Status != LendableUnitStatus.Retired && u.Status != LendableUnitStatus.Voided, ct);
+#pragma warning restore AMS0002
+}

@@ -64,6 +64,12 @@ internal sealed class AddDistributionItemHandler(
             return Result.Failure<IReadOnlyList<Guid>>(DistributionErrors.ProductNotFound);
         }
 
+        // LR (D12): a lendable product is only lent - never in this document.
+        if (product.IsLendable)
+        {
+            return Result.Failure<IReadOnlyList<Guid>>(ProductErrors.IsLendable);
+        }
+
         bool allowsFractions = await db.UnitsOfMeasure
             .Where(u => u.Id == product.UnitOfMeasureId)
             .Select(u => u.AllowsFractions)

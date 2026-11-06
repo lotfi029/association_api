@@ -4,7 +4,7 @@ Plan: `docs/LENDING-RETIREMENT-PLAN.md` · ERD: `docs/LENDING-RETIREMENT-ERD.md`
 
 ## STATUS
 
-L0, L1 done. Current phase: L2.
+L0-L5 done. Current phase: L6.
 
 ## BRANCHES
 
@@ -105,10 +105,52 @@ L0, L1 done. Current phase: L2.
   - `check-ledgers.sh` → `OK: 10 insert-only ledgers`; `check-resx.mjs Inventory` → `204 codes, 0 missing`;
     `format-check.sh` → exit 0; `dotnet build -warnaserror` → 0 errors.
 
+- **L2-L5** (`LR-L2..L5`, one commit - the four phases share the endpoint file and the writer; DEVIATION LR-DEV-C).
+  `node tools/proofs/lending/run.mjs l2 l3 l4l5` → **`LR: 23/23 passed`**. Quoted (status + code):
+  - 2.1 receipt of 3 wheelchairs from «مؤسسة الخير» → `psql units before 0 → after 3; stock 3`, each `AST_xxxxxx`, donor
+    = the receipt's supplier, Available/New, 3 Received events.
+  - 2.2 `POST /distributions/{id}/items` → `400 Product.IsLendable «هذا الصنف قابل للإعارة؛ يُعار فقط ولا يُستخدم في هذا
+    المستند.»` (and the same for a transfer line).
+  - 2.3 register 5 when 3 unregistered → `409 LendableUnit.ExceedsUnregisteredStock`; flag on without registering →
+    `409 Product.LendableUnitsMismatch` with `gap[{stock:3, units:0}]`; `registerExisting` → 3 units, D7 holds.
+  - 2.5 flag off with units → `409 Product.HasLendableUnits`.
+  - 2.6 maintenance note empty → 400; in twice → `409 LendableUnit.InvalidTransition`; history
+    `Registered,MaintenanceIn,MaintenanceOut,ConditionChanged`, `Good→Fair`.
+  - 2.7 on a real event row: `UPDATE → ERROR: LendableUnitEvents is insert-only (LR, ERD §3)`, `DELETE → (same)`.
+  - 2.8 receipt cancel → its 2 beds Voided (status 6), not listed, stock 0 (R4).
+  - 3.1 Open with a date / Fixed without → `400 Lending.InvalidPeriod`.
+  - 3.2 handover without pledge → `400 Lending.PledgeRequired`; with it → 204, unit OnLoan + holder, stock −1, one
+    `LendingOut −1` row, `LendingHandedOver` on the outbox.
+  - 3.3 two concurrent handovers of one unit → `204 / 409 LendableUnit.StatusChanged`, exactly one open line.
+  - 3.4 an Open loan is never in `due=overdue`; SetEndDate on a Fixed loan → `409 Lending.InvalidPeriodChange`; Extend →
+    one history row (old → new); SetEndDate on the Open loan → due-soon.
+  - 3.5 suspended household → 201 + `warnings «المستفيد موقوف - راجع الحالة قبل التسليم.»` (R3); inactive →
+    `409 Lending.FamilyInactive`; a member of another household → `400 Lending.MemberNotInFamily`.
+  - 3.6 historical by the Storekeeper → `403 Lending.HistoricalNotPermitted`; manager: future lentOn →
+    `400 Lending.InvalidLentOn`, today → 204 without a pledge.
+  - 4.1 lend 2, return 1 → PartiallyReturned, actual_end_date null, stock +1; the same line again →
+    `409 LendingReturn.LineNotOpen`; twice in one return → `409 LendingReturn.DuplicateLine`; tomorrow →
+    `400 LendingReturn.InvalidDate`; the 2nd returned to w2 → Returned, actual_end_date = today, receipt PDF `200/%PDF`.
+  - 4.2 the 2nd as Lost → Returned + `RTR_xxxxxx` Pending/Lost + unit PendingRetirement with no warehouse, stock unchanged.
+  - 5.1 the Storekeeper (no Approve) → 403; the manager approving their own request → `409 Retirement.SelfApproval`; the
+    manager approves the lost RTR → unit Retired + `LentUnitRetired` on the outbox.
+  - 5.2 reject without a note → 400; with a note → the unit back to Available, stock untouched.
+  - 5.3 quantity line 8 of 10 blankets, 5 distributed meanwhile → approve `409 Retirement.InsufficientStock`; a request of 5
+    approves → stock 0, one `Retirement` ledger row.
+  - 5.4 approve a unit → stock −1, Retired; adding it to a lending → `409 Lending.UnitNotAvailable`.
+  - 2.9 / 3.7 / 5.5 D7 invariant → 0 rows; history replay → 0 rows.
+  - AMS0002 positive control: removing `ApplyWarehouseScope` from `GetLendingsHandler` →
+    `error AMS0002: Method 'HandleAsync' reads DbSet<Lending>` (+ `DbSet<LendableUnit>`); restored → 0 errors.
+
 ## DEVIATIONS
 
 - B-1 (branch name), D-L7 (10th table).
 - LR-DEV-3 (R3): suspended household is warning-only, not a refusal (matches distributions).
+- LR-DEV-C: L2-L5 committed together (`LR-L2..L5`).
+- LR-DEV-L1: the L1 commit missed the AMS0002 watched-set edit (its anchor was misspelt and the edit no-op'd silently); it
+  landed in LR-L2..L5, proved by the positive control. Rule recorded in CLAUDE.md.
+- LR-DEV-D12: returns are blocked for lendable products in BOTH directions (a lendable product can never have been
+  distributed, so FromBeneficiary can't occur); kitchen issues blocked too (D-L13).
 - LR-DEV-R: the owner's review file was not in the container; `docs/LENDING-RETIREMENT-EXEC-PLAN-REVIEW.md` is a
   transcription of the twelve changes from the session message.
 
