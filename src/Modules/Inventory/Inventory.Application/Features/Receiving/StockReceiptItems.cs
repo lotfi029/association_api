@@ -99,6 +99,14 @@ internal sealed class AddStockReceiptItemHandler(InventoryDbContext db, IWarehou
             }
         }
 
+        // LR (plan §4.1): a lendable line becomes that many units at confirm - a whole quantity, and one serial per unit
+        // when serials are given.
+        Result lendable = LendableReceiptLines.Check(product, command.Quantity, command.SerialNumbers);
+        if (lendable.IsFailure)
+        {
+            return lendable.Error;
+        }
+
         Result<StockReceiptItem> itemResult = StockReceiptItem.Create(
             receipt.Id, command.ProductId, command.Quantity, command.BatchNumber, command.ExpiryDate, command.UnitValue, command.Notes);
         if (itemResult.IsFailure)
@@ -107,6 +115,7 @@ internal sealed class AddStockReceiptItemHandler(InventoryDbContext db, IWarehou
         }
 
         StockReceiptItem item = itemResult.Value!;
+        item.SetSerialNumbers(product.IsLendable ? command.SerialNumbers : null);
 
         db.StockReceiptItems.Add(item);
         // INV-FIX-1/H9: bump the header's own xmin so a Confirm/Cancel racing this line edit sees a concurrency conflict.
@@ -189,11 +198,22 @@ internal sealed class UpdateStockReceiptItemHandler(InventoryDbContext db, IWare
             }
         }
 
+        if (product is not null)
+        {
+            Result lendable = LendableReceiptLines.Check(product, command.Quantity, command.SerialNumbers);
+            if (lendable.IsFailure)
+            {
+                return lendable.Error;
+            }
+        }
+
         Result updateResult = item.Update(command.Quantity, command.BatchNumber, command.ExpiryDate, command.UnitValue, command.Notes);
         if (updateResult.IsFailure)
         {
             return updateResult.Error;
         }
+
+        item.SetSerialNumbers(product?.IsLendable == true ? command.SerialNumbers : null);
 
         // INV-FIX-1/H9: bump the header's own xmin so a Confirm/Cancel racing this line edit sees a concurrency conflict.
         receipt.MarkLinesChanged();
@@ -243,5 +263,35 @@ internal sealed class RemoveStockReceiptItemHandler(InventoryDbContext db, IWare
         receipt.MarkLinesChanged();
         await db.SaveChangesAsync(ct);
         return Result.Success();
+    }
+}
+
+/// <summary>LR (plan §4.1, §11 "Receipt line for a lendable product"): a lendable line is a whole number of units (each
+/// becomes an <c>AST_</c> unit at confirm); serials, when given, are one per unit, distinct and ≤ 100 characters.</summary>
+internal static class LendableReceiptLines
+{
+    public const int MaxUnitsPerLine = 500;
+
+    public static Result Check(Product product, decimal quantity, IReadOnlyList<string>? serials)
+    {
+        if (!product.IsLendable)
+        {
+            return Result.Success();
+        }
+
+        if (quantity != Math.Truncate(quantity) || quantity > MaxUnitsPerLine)
+        {
+            return Result.Failure(ReceivingErrors.QuantityMustBeInteger);
+        }
+
+        if (serials is null || serials.Count == 0)
+        {
+            return Result.Success();
+        }
+
+        bool valid = serials.Count == (int)quantity
+            && serials.All(s => !string.IsNullOrWhiteSpace(s) && s.Trim().Length <= 100)
+            && serials.Select(s => s.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() == serials.Count;
+        return valid ? Result.Success() : Result.Failure(ReceivingErrors.SerialCountMismatch);
     }
 }

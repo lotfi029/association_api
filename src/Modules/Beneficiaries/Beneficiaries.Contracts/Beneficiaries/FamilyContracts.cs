@@ -24,7 +24,7 @@ public sealed record FamilySummary(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MatchedBeneficiaryRef? MatchedBeneficiary,
     FamilyAddressRef StandardAddress, bool? BenefitsFromFoodBank, bool? HasRationCard, FamilyTotals Totals,
     string? ResearcherOpinion, string? ResearcherOpinionAr,
-    int ActiveSponsorships = 0);
+    int ActiveSponsorships = 0, int OpenLendingUnits = 0, int OverdueLendingUnits = 0);
 
 public sealed record CaseTypeRef(Guid Id, string NameAr);
 
@@ -61,7 +61,8 @@ public sealed record GetFamiliesQuery(
     bool? HasWaitingLines = null, bool? HasOpenMarriageNeed = null,
     IReadOnlyList<string>? Statuses = null, IReadOnlyList<Guid>? PriorityIds = null, IReadOnlyList<Guid>? GovernorateIds = null,
     IReadOnlyList<Guid>? CenterIds = null, IReadOnlyList<Guid>? VillageIds = null, IReadOnlyList<Guid>? CaseTypeIds = null,
-    IReadOnlyList<string>? Sponsored = null, IReadOnlyList<string>? Needs = null, IReadOnlyList<string>? Income = null)
+    IReadOnlyList<string>? Sponsored = null, IReadOnlyList<string>? Needs = null, IReadOnlyList<string>? Income = null,
+    IReadOnlyList<string>? Lending = null)
     : IQuery<IReadOnlyList<FamilySummary>>;
 
 /// <summary>RD2 (redesign v2, A2, P2/M3): the facet counts of the families list - <c>GET /api/families/facets</c> takes

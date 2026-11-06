@@ -11,6 +11,7 @@ using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
+using Inventory.Infrastructure.Lendings;
 using Inventory.Infrastructure.Settings;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -62,6 +63,12 @@ internal sealed class ConfirmAdjustmentHandler(InventoryDbContext db, IWarehouse
         if (items.Count == 0)
         {
             return Result.Failure(AdjustmentErrors.NoItems);
+        }
+
+        // LR-FIX-1 (D12): a line added before the product became lendable is refused here too.
+        if (await LendableStockGap.AnyLendableAsync(db, [.. items.Select(i => i.ProductId)], ct))
+        {
+            return Result.Failure(ProductErrors.IsLendable);
         }
 
         // INV-FIX-1/B5: a defensive re-check, not the primary guard (AddAdjustmentItemHandler's

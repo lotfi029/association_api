@@ -3,7 +3,8 @@ using BuildingBlocks.Messaging;
 namespace Inventory.Contracts.Receiving;
 
 public sealed record StockReceiptItemDetail(
-    Guid Id, Guid ProductId, decimal Quantity, string? BatchNumber, DateOnly? ExpiryDate, decimal? UnitValue, string? Notes);
+    Guid Id, Guid ProductId, decimal Quantity, string? BatchNumber, DateOnly? ExpiryDate, decimal? UnitValue, string? Notes,
+    IReadOnlyList<string>? SerialNumbers = null);
 
 public sealed record StockReceiptSummary(
     Guid Id, string ReceiptNumber, Guid SupplierId, Guid WarehouseId, Guid ContributionKindId, DateOnly ReceiptDate,
@@ -27,10 +28,12 @@ public sealed record UpdateStockReceiptHeaderCommand(
     Guid Id, Guid SupplierId, Guid WarehouseId, Guid ContributionKindId, DateOnly ReceiptDate, string? ReferenceNumber, string? Notes) : ICommand;
 
 public sealed record AddStockReceiptItemCommand(
-    Guid ReceiptId, Guid ProductId, decimal Quantity, string? BatchNumber, DateOnly? ExpiryDate, decimal? UnitValue, string? Notes) : ICommand<Guid>;
+    Guid ReceiptId, Guid ProductId, decimal Quantity, string? BatchNumber, DateOnly? ExpiryDate, decimal? UnitValue, string? Notes,
+    IReadOnlyList<string>? SerialNumbers = null) : ICommand<Guid>;
 
 public sealed record UpdateStockReceiptItemCommand(
-    Guid Id, decimal Quantity, string? BatchNumber, DateOnly? ExpiryDate, decimal? UnitValue, string? Notes) : ICommand;
+    Guid Id, decimal Quantity, string? BatchNumber, DateOnly? ExpiryDate, decimal? UnitValue, string? Notes,
+    IReadOnlyList<string>? SerialNumbers = null) : ICommand;
 
 public sealed record RemoveStockReceiptItemCommand(Guid Id) : ICommand;
 

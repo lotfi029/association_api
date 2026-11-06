@@ -12,6 +12,7 @@ using Inventory.Domain.Errors;
 using Inventory.Domain.Warehouses;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
+using Inventory.Infrastructure.Lendings;
 using Inventory.Infrastructure.Settings;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -62,6 +63,12 @@ internal sealed class ConfirmDistributionHandler(
         if (items.Count == 0)
         {
             return Result.Failure(DistributionErrors.NoItems);
+        }
+
+        // LR-FIX-1 (D12): a line added before the product became lendable is refused here too.
+        if (await LendableStockGap.AnyLendableAsync(db, [.. items.Select(i => i.ProductId)], ct))
+        {
+            return Result.Failure(ProductErrors.IsLendable);
         }
 
         // #1 Beneficiary Active. split-sup-ben Phase 4: Beneficiary now lives in its own

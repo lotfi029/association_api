@@ -60,6 +60,12 @@ internal sealed class AddKitchenIssueItemHandler(InventoryDbContext db, IWarehou
             return Result.Failure<IReadOnlyList<Guid>>(KitchenIssueErrors.ProductNotFound);
         }
 
+        // LR (D12, D-L13: kitchen stores are not main warehouses): a lendable product is only lent - never in this document.
+        if (product.IsLendable)
+        {
+            return Result.Failure<IReadOnlyList<Guid>>(ProductErrors.IsLendable);
+        }
+
         bool allowsFractions = await db.UnitsOfMeasure
             .Where(u => u.Id == product.UnitOfMeasureId)
             .Select(u => u.AllowsFractions)

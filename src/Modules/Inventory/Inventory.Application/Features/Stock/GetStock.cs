@@ -27,7 +27,8 @@ internal sealed class GetStockHandler(InventoryDbContext db, IWarehouseContext w
     {
         IQueryable<Domain.Stock.Stock> stock = db.Stock.ApplyWarehouseScope(warehouseContext)
             .ApplyWarehouseFilter(query.WarehouseId, db.Warehouses, query.Kind)
-            .ApplySupplierFilter(db, query.SupplierId);
+            .ApplySupplierFilter(db, query.SupplierId)
+            .Where(s => query.ProductId == null || s.ProductId == query.ProductId);
 
         // INV-FIX-2/C5(c): SupplierId/UnitValue come from the row's own batch - the join costs
         // nothing extra here since ApplySupplierFilter, above, already joins ProductBatches.

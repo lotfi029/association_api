@@ -75,6 +75,18 @@ internal sealed class UpdateInventorySettingHandler(InventoryDbContext db, ICurr
             SettingKeys.KitchenExtraApprovalPercent => decimal.TryParse(command.Value, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal percent) && percent is >= 0 and <= 100
                 ? (Result.Success(), percent.ToString(CultureInfo.InvariantCulture))
                 : (Result.Failure(SettingErrors.InvalidValue), null),
+            // LR (D4, D8): the lending settings.
+            SettingKeys.LendingDefaultPeriodDays or SettingKeys.LendingOpenFollowUpDays =>
+                int.TryParse(command.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int lendingDays) && lendingDays is >= 1 and <= 3650
+                    ? (Result.Success(), lendingDays.ToString(CultureInfo.InvariantCulture))
+                    : (Result.Failure(SettingErrors.InvalidValue), null),
+            SettingKeys.LendingDueSoonDays =>
+                int.TryParse(command.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int dueSoon) && dueSoon is >= 0 and <= 365
+                    ? (Result.Success(), dueSoon.ToString(CultureInfo.InvariantCulture))
+                    : (Result.Failure(SettingErrors.InvalidValue), null),
+            SettingKeys.LendingPledgeRequired => bool.TryParse(command.Value, out bool pledge)
+                ? (Result.Success(), pledge.ToString(CultureInfo.InvariantCulture))
+                : (Result.Failure(SettingErrors.InvalidValue), null),
             SettingKeys.DefaultWarehouseId => command.Value == "(none)"
                 ? (Result.Success(), "(none)")
                 : Guid.TryParse(command.Value, out Guid warehouseId)

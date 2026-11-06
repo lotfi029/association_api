@@ -16,7 +16,7 @@ public sealed record RelationInput(Guid BeneficiaryId, string Relation, string? 
 /// </summary>
 public sealed record ChangeFamilyHeadCommand(
     Guid FamilyId, Guid NewHeadMemberId, string OldHeadStatus, string ReasonKind, string ReasonText,
-    IReadOnlyList<RelationInput> Relations, bool UpdateFamilyName, DateOnly? StatusDate) : ICommand;
+    IReadOnlyList<RelationInput> Relations, bool UpdateFamilyName, DateOnly? StatusDate) : ICommand<IReadOnlyList<string>>;
 
 /// <summary>FAM-A4 (plan §4.4): the general fields of the family a split creates; <see cref="HeadMemberId"/> is one of the
 /// moved members.</summary>
@@ -56,7 +56,7 @@ public sealed record GetFamilyRestructureBlockersQuery(Guid FamilyId) : IQuery<I
 /// <summary>FAM-A4 (plan §2.4) «سجل الأسرة»: a family's events, newest first. <see cref="Payload"/> is the stored jsonb.</summary>
 public sealed record FamilyEventDto(
     Guid Id, string Kind, string KindAr, string ReasonKind, string ReasonAr, string ReasonText, JsonElement Payload,
-    Guid? ActorId, string? ActorNameAr, DateTime AtUtc);
+    Guid? ActorId, string? ActorNameAr, DateTime AtUtc, string Category = "structure", string CategoryAr = "الهيكل");
 
 public sealed record GetFamilyEventsQuery(Guid FamilyId) : IQuery<IReadOnlyList<FamilyEventDto>>;
 
@@ -69,6 +69,12 @@ public sealed record FamilyRestructureBlocker(string Code, string ModuleAr, stri
 public static class FamilyRestructureBlockerCodes
 {
     public const string OpenLoan = "openLoan";
+
+    /// <summary>LR (owner review R1): a moved person still holds lent units (Inventory) - the move is refused.</summary>
+    public const string OpenLending = "openLending";
+
+    /// <summary>LR (R6): a Draft lending would be stranded on the merged family - the merge is refused.</summary>
+    public const string DraftLending = "draftLending";
 }
 
 /// <summary>
@@ -81,4 +87,10 @@ public static class FamilyRestructureBlockerCodes
 public interface IFamilyRestructureBlockerProbe
 {
     Task<IReadOnlyList<FamilyRestructureBlocker>> CountAsync(Guid familyId, CancellationToken ct = default);
+
+    /// <summary>LR (owner review R1): what blocks moving THESE people out of the family (Inventory: open lending lines naming
+    /// them, code <c>openLending</c>). Default: nothing - a module whose rows don't name people needs no override.</summary>
+    Task<IReadOnlyList<FamilyRestructureBlocker>> CountForMembersAsync(
+        Guid familyId, IReadOnlyCollection<Guid> memberIds, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<FamilyRestructureBlocker>>([]);
 }

@@ -67,6 +67,12 @@ internal sealed class AddAdjustmentItemHandler(InventoryDbContext db, IWarehouse
             return Result.Failure<Guid>(AdjustmentErrors.ProductNotFound);
         }
 
+        // LR (D12): a lendable product is only lent - never in this document.
+        if (product.IsLendable)
+        {
+            return Result.Failure<Guid>(ProductErrors.IsLendable);
+        }
+
         // RV3 (INV-F5): FR-UOM-002 on the counted quantity.
         if (!await QuantityRules.IsAllowedAsync(db, command.ProductId, command.CountedQuantity, ct))
         {

@@ -18,6 +18,7 @@
     <ProjectReference Include="..\..\Beneficiaries\Beneficiaries.Contracts\Beneficiaries.Contracts.csproj" />
     <!-- SE-A3: the E4 unit-cost estimate reads the supplier catalogue (ISupplierCatalogue) - Contracts-only. -->
     <ProjectReference Include="..\..\Suppliers\Suppliers.Contracts\Suppliers.Contracts.csproj" />
+    <ProjectReference Include="..\..\Finance\Finance.Contracts\Finance.Contracts.csproj" />
     <!-- N0.4: copied from Hr.Infrastructure.csproj's own identical note - H8 finding: this was
          missing from every real Hr project for several sessions, and AMS0001/AMS0002 protected
          nothing until it was added. Endpoints (AMS0001's target) live in this project. -->

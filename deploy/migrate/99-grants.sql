@@ -32,6 +32,8 @@ REVOKE UPDATE, DELETE ON fin."MoneyLedger" FROM ams_app;
 REVOKE UPDATE, DELETE ON fin."TransactionStatusHistory" FROM ams_app;
 REVOKE UPDATE, DELETE ON fin."SponsorshipEvents" FROM ams_app;
 REVOKE UPDATE, DELETE ON inv."StockTransactions" FROM ams_app;
+REVOKE UPDATE, DELETE ON inv."LendableUnitEvents" FROM ams_app;
+REVOKE UPDATE, DELETE ON inv."LendingPeriodChanges" FROM ams_app;
 REVOKE UPDATE, DELETE ON kit."KitchenStockTransactions" FROM ams_app;
 REVOKE UPDATE, DELETE ON kit."MealTransactions" FROM ams_app;
 

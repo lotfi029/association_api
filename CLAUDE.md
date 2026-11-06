@@ -4753,3 +4753,79 @@ BS-A9 dashboard is now the LEGACY (Model 1) model** - kept, read-only for conver
   legacy-only (Model 1); `/api/finance/sponsors` adds the monthly figures for the current month; `SponsorshipSummary` appends
   `Model`, `MonthlyAmount`, `StartMonth`, `EndMonth`, `NeedLineId`, `NeedCategoryNameAr`, `ThisMonthAr` (Model 2 «هذا الشهر» =
   the sponsor's status in his own shown month).
+
+## LR (lending & retirement «الإعارة والتكهين», L0 … Z)
+
+Run on `claude/lending-retirement-inventory-crd699` from `docs/LENDING-RETIREMENT-PLAN.md` + `docs/LENDING-RETIREMENT-ERD.md`
+with the owner's review R1-R12 (`docs/LENDING-RETIREMENT-EXEC-PLAN-REVIEW.md`, a transcription). State, decisions and proofs:
+`docs/LENDING-RETIREMENT-RUN-STATE.md`; proof runner `tools/proofs/lending/run.mjs` (reuses `scripts/kproof/proofs/lib.mjs`).
+
+- **One unit write path: `Inventory.Infrastructure/Lendings/LendableUnitWriter`.** `CreateAsync` (insert + Received /
+  Registered event) and `ChangeAsync` (`FOR UPDATE` read → compare-and-set `ExecuteUpdate … WHERE Status = @old` → one
+  `LendableUnitEvents` row with status / condition / warehouse before and after, R5). 0 rows → 409
+  `LendableUnit.StatusChanged`. Never write `inv."LendableUnits"` anywhere else. The lock query must select `*, xmin`
+  (`SELECT *` omits the system column EF maps).
+- **Insert-only:** `LendableUnitEvents`, `LendingPeriodChanges` (row + TRUNCATE triggers, `inv.lending_history_immutable()`,
+  REVOKE; both on `99-grants.sql`'s insert-only list).
+- **D7 invariant:** a lendable product's stock row = its units in that warehouse/batch with status Available,
+  UnderMaintenance or PendingRetirement (`UnitReads.CountedInStock`). Handover −1 (`LendingOut`), return +1
+  (`LendingReturn`), retirement of an in-warehouse unit −1 (`Retirement`); a Lost unit leaves every warehouse with no stock
+  change. Receipt cancel → units **Voided** (R4), never Retired. `tools/proofs/lending/lrlib.mjs` `invariantD7()` /
+  `replayMismatches()` are the SQL checks (0 rows).
+- **Due predicates, one place: `LendingDue`** (Infrastructure/Lendings). Every caller passes `OrganizationCalendar.Today`
+  (R7); overdue is Fixed only; an Open loan is listed for follow-up after `Lending.OpenFollowUpDays`.
+- **Lendable products are only lent (D12 + D-L13):** distribution, transfer, return, adjustment and kitchen-issue lines →
+  400 `Product.IsLendable`. A lendable line on a receipt is a whole number; serials one per unit.
+- **Suspended household = warning only (R3, LR-DEV-3)**, the distributions rule (`FamilyLinkGuard` refuses only Inactive).
+- **BR-007 exception, recorded:** removing a Draft lending line hard-deletes it (the Draft receipt line precedent).
+- **AMS0002:** watched set + `LendableUnit`, `Lending`, `LendingReturn`, `RetirementRequest` (positive control run). No
+  handler-class pragma added. Inventory non-handler list + `LendableUnitWriter` (both methods), `LendableStockGap` (three
+  methods, one pragma each: org-wide master-data check of one product, Products.Update), `LendingWrites.CheckUnitAsync`,
+  `LendingLines.ReadAsync`, `ReturnLines.ReadAsync` - each runs only after its caller scope-checked the lending, return or
+  warehouse.
+- **Analyzer gotcha (recorded):** a watched-set edit that misses its anchor fails silently - after editing `ScopeAnalyzer.cs`
+  always run the positive control (L1 shipped without the four names because the anchor was misspelt; fixed in L2-L5).
+- **LR-FIX-1 (the two implementation reviews; `docs/LENDING-RETIREMENT-RUN-STATE.md` «LR-FIX-1»):**
+  - **The lendable flag and open documents:** `SetProductLendable` locks the product row `FOR UPDATE` and refuses turning on
+    while any Draft receipt / distribution / return / adjustment / kitchen issue or a Draft / Dispatched transfer holds the
+    product (409 `Product.LendableOpenDocuments`, Args = the numbers). Every confirm path (distribution, transfer dispatch,
+    adjustment, return, kitchen issue, receipt) takes the product rows `FOR SHARE` through `LendableStockGap.AnyLendableAsync`
+    and re-checks; receipt confirm re-runs `LendableReceiptLines.Check`; receipt cancel keeps stock ≥ counted units. **A new
+    document type that moves stock must join `OpenDocumentsAsync` and call `AnyLendableAsync` at confirm.**
+  - **A lost line is final** (`LostUnits.ForRequestsAsync`: the return's line outcome was Lost): reject and cancel → 409
+    `Retirement.LostLineFinal`; a return's request is never cancelled (`Retirement.FromReturn`). A lost, retired device comes
+    back only through `POST /lendable-units/{id}/found` (Retirement.Approve; `UnitChange.Found` is the one Retired → Available /
+    UnderMaintenance transition; stock +1 `LendingReturn`; event `Found` = 18; `LentUnitFound` → `FamilyEvents` kind 14).
+  - **«قرض قائم»** `POST /lendings/opening` (Lending.Manage + Retirement.Approve): units created through the writer and handed
+    over at once (`OpeningLoan` = 17 then `HandedOver`), `Lendings.IsOpening`, **no stock row, no ledger row**. The writer's
+    compare-and-set reads the row back `FOR UPDATE`, so a new unit is saved before `ChangeAsync`.
+  - **Dates:** `RegisterLendableUnits.AcquiredOn` (≤ today); a handover before today only for a historical lending.
+  - **Purpose:** every read of `Lending.Purpose` goes through `LendingPurpose.Show` (hidden for a sensitive need line without
+    Members.Health). A new read of the purpose must too.
+  - **One warning helper:** `Beneficiaries.Application` `LendingWarnings.ForMemberAsync` (person status and head change;
+    head change answers 200 `{warnings}`).
+  - **Scope:** `ApplyWarehouseScope(LendableUnit, db, ctx)` - current warehouse, else the OPEN lending's, else the latest
+    retirement request's (the method is a gate - per-method pragma).
+  - **AMS0002 (LR-FIX-1):** no handler-class pragma. Inventory non-handler list + `LostUnits` (both methods: the caller
+    passed the request's scope, or is the found handler after the warehouse write gate), `LendingDirectory` (now 11
+    per-method pragmas instead of one class-wide block), `WarehouseScopeExtensions.ApplyWarehouseScope(LendableUnit)`.
+  - Proof runner `tools/proofs/lending/fix1.mjs` (F1-F12; 0/12 on the unfixed API, 12/12 on the fix).
+- **LR-FIX-2 (the second review; run state «LR-FIX-2»):**
+  - **Every path that puts stock back checks the flag:** distribution cancel, ToSupplier return cancel and kitchen return
+    receive call `AnyLendableAsync` (FOR SHARE) → 400 `Product.IsLendable`; a Pending kitchen return receipt is an open
+    document for the toggle. **A new reversal or receive path must do the same.**
+  - Receipt cancel: stock rows `FOR UPDATE`, one check per (product, warehouse, batch) over the summed lines.
+  - «عُثر عليه»: unit through `ApplyWarehouseScope(db, ctx)` (404), product lendable (409 `LendableUnit.ProductNotLendable`).
+  - **The pledge follows the purpose:** a lending on a sensitive need line has its signed pledge hidden without
+    Members.Health (household list and file, lending detail, inventory file). A new read of lending attachments must too.
+    A purpose equal to `LendingPurpose.Hidden` is refused by the validators.
+  - AMS0002: `LendableStockGap`'s three methods carry one pragma each (was one block).
+  - Proof runner `tools/proofs/lending/fix2.mjs` (G1-G7).
+- **LR-FIX-3 (the final review; run state «LR-FIX-3»):** a Pending retirement request with a quantity line is an open
+  document for the toggle and approval re-checks `AnyLendableAsync`; return cancel checks every moved product (both
+  directions); `LendingPurpose.HiddenLinesAsync` **fails closed** - a need line the directory no longer returns is hidden.
+  Proof runner `tools/proofs/lending/fix3.mjs` (H1-H4). Follow-ups F-1..F-8 in the run state.
+- **Reports and proofs (Z):** RP4 `/api/inventory/lendings/reports/utilisation` and RP6 `/reports/by-donor` join RP1/2/3/5/7
+  (all `Inventory.Lending.View`, warehouse-scoped, Voided left out). Proof runners: `tools/proofs/lending/run.mjs` (l2 l3 l4l5
+  l6b1 l7 fix1 fix2 fix3); the Beneficiaries-only dev user `kproof.benviewer` (no role, one override) comes from
+  `tools/proofs/lending/benviewer.mjs`. Run report: `docs/LENDING-RETIREMENT-RUN-REPORT.md`.

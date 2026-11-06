@@ -106,7 +106,8 @@ internal static class FamilyReadModel
     /// number).</param>
     public static async Task<IReadOnlyList<FamilySummary>> ToSummariesAsync(
         BeneficiariesDbContext db, IReadOnlyList<Row> rows, bool health, FamilySearch.Pattern? search, CancellationToken ct,
-        IReadOnlyDictionary<Guid, int>? activeSponsorships = null)
+        IReadOnlyDictionary<Guid, int>? activeSponsorships = null,
+        IReadOnlyDictionary<Guid, Inventory.Contracts.Lending.FamilyLendingCounts>? lendingCounts = null)
     {
         Guid[] ids = [.. rows.Select(r => r.Id)];
         var links = await db.FamilyCaseTypes
@@ -146,11 +147,13 @@ internal static class FamilyReadModel
             new FamilyTotals(r.StoredMembers, r.TotalIncome, r.TotalExpenses, r.NetIncome, r.IncomePerCapita, r.TotalNeeds, r.OpenNeeds,
                 r.WaitingLines, r.OneTimeCost, r.MonthlyCost),
             r.Opinion?.ToString(), r.Opinion is ResearcherOpinion op ? CaseDataLabels.Ar(op) : null,
-            activeSponsorships?.GetValueOrDefault(r.Id) ?? 0))];
+            activeSponsorships?.GetValueOrDefault(r.Id) ?? 0,
+            lendingCounts?.GetValueOrDefault(r.Id)?.OpenUnits ?? 0, lendingCounts?.GetValueOrDefault(r.Id)?.OverdueUnits ?? 0))];
     }
 }
 
-internal sealed class GetFamiliesHandler(BeneficiariesDbContext db, ICurrentUser currentUser, IFamilySponsorshipReader sponsorships)
+internal sealed class GetFamiliesHandler(
+    BeneficiariesDbContext db, ICurrentUser currentUser, IFamilySponsorshipReader sponsorships, Inventory.Contracts.Lending.ILendingDirectory lendings)
     : IQueryHandler<GetFamiliesQuery, IReadOnlyList<FamilySummary>>
 {
     public async Task<Result<IReadOnlyList<FamilySummary>>> HandleAsync(GetFamiliesQuery query, CancellationToken ct = default)
@@ -170,19 +173,23 @@ internal sealed class GetFamiliesHandler(BeneficiariesDbContext db, ICurrentUser
 
         // RD2 (M3): the one filter builder, shared with the facet counts.
         IReadOnlyList<Guid>? sponsoredIds = FamilyFilters.UsesSponsored(query) ? await sponsorships.ActiveFamilyIdsAsync(ct) : null;
-        IQueryable<Family> beneficiaries = FamilyFilters.Apply(db, query, health, sponsoredIds);
+        FamilyLendingSets? lendingSets = FamilyFilters.UsesLending(query) ? await FamilyLendingSets.ReadAsync(lendings, ct) : null;
+        IQueryable<Family> beneficiaries = FamilyFilters.Apply(db, query, health, sponsoredIds, lending: lendingSets);
         FamilySearch.Pattern? search = FamilySearch.For(query.SearchText);
 
         IQueryable<FamilyReadModel.Row> rows = FamilyReadModel.Rows(db, beneficiaries, query.Sort);
 
         PagedList<FamilyReadModel.Row> page = await rows.ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging
         IReadOnlyDictionary<Guid, int> active = await sponsorships.CountActiveAsync([.. page.Select(r => r.Id)], ct);
-        IReadOnlyList<FamilySummary> summaries = await FamilyReadModel.ToSummariesAsync(db, page, health, search, ct, active);
+        IReadOnlyDictionary<Guid, Inventory.Contracts.Lending.FamilyLendingCounts> lent = await lendings.OpenCountsAsync([.. page.Select(r => r.Id)], ct);
+        IReadOnlyList<FamilySummary> summaries = await FamilyReadModel.ToSummariesAsync(db, page, health, search, ct, active, lent);
         return Result.Success<IReadOnlyList<FamilySummary>>(new PagedList<FamilySummary>(summaries, page.TotalCount));
     }
 }
 
-internal sealed class GetFamilyHandler(BeneficiariesDbContext db, ICurrentUser currentUser, IFamilySponsorshipReader sponsorships) : IQueryHandler<GetFamilyQuery, FamilySummary>
+internal sealed class GetFamilyHandler(
+    BeneficiariesDbContext db, ICurrentUser currentUser, IFamilySponsorshipReader sponsorships, Inventory.Contracts.Lending.ILendingDirectory lendings)
+    : IQueryHandler<GetFamilyQuery, FamilySummary>
 {
     public async Task<Result<FamilySummary>> HandleAsync(GetFamilyQuery query, CancellationToken ct = default)
     {
@@ -190,7 +197,8 @@ internal sealed class GetFamilyHandler(BeneficiariesDbContext db, ICurrentUser c
         bool health = currentUser.HasHealth();
         return rows.Count == 0
             ? Result.Failure<FamilySummary>(FamilyErrors.NotFound)
-            : Result.Success((await FamilyReadModel.ToSummariesAsync(db, rows, health, null, ct, await sponsorships.CountActiveAsync([query.Id], ct)))[0]);
+            : Result.Success((await FamilyReadModel.ToSummariesAsync(
+                db, rows, health, null, ct, await sponsorships.CountActiveAsync([query.Id], ct), await lendings.OpenCountsAsync([query.Id], ct)))[0]);
     }
 }
 
@@ -208,6 +216,8 @@ internal sealed class GetFamiliesPagingValidator : AbstractValidator<GetFamilies
             .WithMessage("الاحتياجات: open أو waiting.");
         RuleFor(q => q.Income).Must(v => v is null || v.All(x => x is FamilyFilters.NegativeNet or FamilyFilters.NoIncome))
             .WithMessage("الدخل: negativeNet أو noIncome.");
+        RuleFor(q => q.Lending).Must(v => v is null || v.All(x => x is FamilyFilters.Has or FamilyFilters.Overdue or FamilyFilters.OpenEnded or FamilyFilters.None))
+            .WithMessage("العهد المعارة: has أو overdue أو open-ended أو none.");
         RuleFor(q => q.Sort).Must(s => s is null or FamilyReadModel.SortByPriorityRank or FamilyReadModel.SortByMembersCount
                 or FamilyReadModel.SortByNetIncome or FamilyReadModel.SortByOpenNeedsCost)
             .WithMessage("الترتيب المتاح: priorityRank أو membersCount أو netIncome أو openNeedsCost.");
@@ -223,7 +233,8 @@ internal sealed class GetFamiliesPagingValidator : AbstractValidator<GetFamilies
 /// Health answers zero everywhere, like the list's empty page). <c>center</c> appears only when exactly one governorate is
 /// chosen and <c>village</c> only when exactly one centre is (dependent groups, v2 §4.2).
 /// </summary>
-internal sealed class GetFamilyFacetsHandler(BeneficiariesDbContext db, ICurrentUser currentUser, IFamilySponsorshipReader sponsorships)
+internal sealed class GetFamilyFacetsHandler(
+    BeneficiariesDbContext db, ICurrentUser currentUser, IFamilySponsorshipReader sponsorships, Inventory.Contracts.Lending.ILendingDirectory lendings)
     : IQueryHandler<GetFamilyFacetsQuery, FamilyFacets>
 {
     public async Task<Result<FamilyFacets>> HandleAsync(GetFamilyFacetsQuery request, CancellationToken ct = default)
@@ -236,7 +247,7 @@ internal sealed class GetFamilyFacetsHandler(BeneficiariesDbContext db, ICurrent
         }
 
         List<string> groups = [FamilyFilters.Status, FamilyFilters.Priority, FamilyFilters.Governorate, FamilyFilters.CaseType,
-            FamilyFilters.Sponsored, FamilyFilters.Needs, FamilyFilters.Income];
+            FamilyFilters.Sponsored, FamilyFilters.Needs, FamilyFilters.Income, FamilyFilters.Lending];
         if (FamilyFilters.Values(query.GovernorateIds, query.GovernorateId).Count == 1)
         {
             groups.Insert(3, FamilyFilters.Center);
@@ -252,12 +263,13 @@ internal sealed class GetFamilyFacetsHandler(BeneficiariesDbContext db, ICurrent
         }
 
         IReadOnlyList<Guid> sponsoredIds = await sponsorships.ActiveFamilyIdsAsync(ct);
-        int total = await FamilyFilters.Apply(db, query, health, sponsoredIds).CountAsync(ct);
+        FamilyLendingSets lendingSets = await FamilyLendingSets.ReadAsync(lendings, ct);
+        int total = await FamilyFilters.Apply(db, query, health, sponsoredIds, lending: lendingSets).CountAsync(ct);
         Dictionary<string, IReadOnlyDictionary<string, int>> facets = [];
         foreach (string group in groups)
         {
-            IQueryable<Family> filtered = FamilyFilters.Apply(db, query, health, sponsoredIds, except: group);
-            facets[group] = await FamilyFilters.CountAsync(db, group, filtered, health, sponsoredIds, ct);
+            IQueryable<Family> filtered = FamilyFilters.Apply(db, query, health, sponsoredIds, except: group, lending: lendingSets);
+            facets[group] = await FamilyFilters.CountAsync(db, group, filtered, health, sponsoredIds, ct, lendingSets);
         }
 
         return Result.Success(new FamilyFacets(total, facets));

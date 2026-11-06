@@ -28,7 +28,7 @@ internal sealed class GetProductsHandler(InventoryDbContext db) : IQueryHandler<
             .OrderBy(p => p.Sku).ThenBy(p => p.Id)
             .Select(p => new ProductSummary(
                 p.Id, p.Sku, p.NameAr, p.CategoryId, p.UnitOfMeasureId,
-                p.IsBatchTracked, p.ShelfLifeDays, p.Description, p.IsActive))
+                p.IsBatchTracked, p.ShelfLifeDays, p.Description, p.IsActive, p.IsLendable, p.DefaultLoanDays))
             .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging (review decision 5)
 
         return Result.Success<IReadOnlyList<ProductSummary>>(summaries);

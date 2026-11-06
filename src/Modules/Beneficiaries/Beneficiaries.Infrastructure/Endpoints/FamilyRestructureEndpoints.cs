@@ -22,12 +22,15 @@ internal sealed class FamilyRestructureEndpoints : IEndpoint
         {
             RouteGroupBuilder family = app.MapGroup(prefix + "/{familyId:guid}").WithTags("Families");
 
-            family.MapPost("/head", async (Guid familyId, HeadRequest r, ICommandHandler<ChangeFamilyHeadCommand> handler, CancellationToken ct) =>
+            family.MapPost("/head", async (
+                Guid familyId, HeadRequest r, ICommandHandler<ChangeFamilyHeadCommand, IReadOnlyList<string>> handler, CancellationToken ct) =>
             {
-                Result result = await handler.HandleAsync(new ChangeFamilyHeadCommand(
+                Result<IReadOnlyList<string>> result = await handler.HandleAsync(new ChangeFamilyHeadCommand(
                     familyId, r.NewHeadMemberId, r.OldHeadStatus ?? string.Empty, r.ReasonKind ?? string.Empty, r.ReasonText ?? string.Empty,
                     r.Relations ?? [], r.UpdateFamilyName ?? true, r.StatusDate), ct);
-                return result.Match(Results.NoContent, x => x.ToProblem());
+
+                // LR-FIX-1: 204 as before; 200 { warnings } when an old head who died or left still holds lent units.
+                return result.Match(w => w.Count == 0 ? Results.NoContent() : Results.Ok(new { warnings = w }), x => x.ToProblem());
             }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Restructure);
 
             family.MapPost("/members/move", async (Guid familyId, MoveRequest r, ICommandHandler<MoveBeneficiariesCommand, MoveResult> handler, CancellationToken ct) =>

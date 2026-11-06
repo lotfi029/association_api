@@ -52,9 +52,16 @@ internal sealed class AddTransferItemHandler(InventoryDbContext db, IWarehouseCo
             return Result.Failure<IReadOnlyList<Guid>>(TransferErrors.NotDraft);
         }
 
-        if (!await db.Products.AnyAsync(p => p.Id == command.ProductId, ct))
+        bool? isLendable = await db.Products.Where(p => p.Id == command.ProductId).Select(p => (bool?)p.IsLendable).FirstOrDefaultAsync(ct);
+        if (isLendable is null)
         {
             return Result.Failure<IReadOnlyList<Guid>>(TransferErrors.ProductNotFound);
+        }
+
+        // LR (D12): a lendable product is only lent - never transferred (O1) or returned to a supplier.
+        if (isLendable == true)
+        {
+            return Result.Failure<IReadOnlyList<Guid>>(ProductErrors.IsLendable);
         }
 
         // RV3 (INV-F5): FR-UOM-002 on transfer lines.

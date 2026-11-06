@@ -4,6 +4,7 @@ using Inventory.Domain.Adjustments;
 using Inventory.Domain.Batches;
 using Inventory.Domain.Distribution;
 using Inventory.Domain.KitchenIssues;
+using Inventory.Domain.Lending;
 using Inventory.Domain.Lookups;
 using Inventory.Domain.Products;
 using Inventory.Domain.Receiving;
@@ -80,6 +81,18 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
     public DbSet<Inventory.Domain.Purchasing.PurchaseOrder> PurchaseOrders => Set<Inventory.Domain.Purchasing.PurchaseOrder>();
 
     public DbSet<Inventory.Domain.Purchasing.PurchaseOrderLine> PurchaseOrderLines => Set<Inventory.Domain.Purchasing.PurchaseOrderLine>();
+
+    // LR (plan §4.2): lending & retirement. Units change only through LendableUnitWriter (one CAS + one event row).
+    public DbSet<LendableUnit> LendableUnits => Set<LendableUnit>();
+    public DbSet<LendableUnitEvent> LendableUnitEvents => Set<LendableUnitEvent>();
+    public DbSet<Inventory.Domain.Lending.Lending> Lendings => Set<Inventory.Domain.Lending.Lending>();
+    public DbSet<LendingItem> LendingItems => Set<LendingItem>();
+    public DbSet<LendingPeriodChange> LendingPeriodChanges => Set<LendingPeriodChange>();
+    public DbSet<LendingReturn> LendingReturns => Set<LendingReturn>();
+    public DbSet<LendingReturnItem> LendingReturnItems => Set<LendingReturnItem>();
+    public DbSet<RetirementRequest> RetirementRequests => Set<RetirementRequest>();
+    public DbSet<RetirementRequestItem> RetirementRequestItems => Set<RetirementRequestItem>();
+    public DbSet<LendingAttachment> LendingAttachments => Set<LendingAttachment>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

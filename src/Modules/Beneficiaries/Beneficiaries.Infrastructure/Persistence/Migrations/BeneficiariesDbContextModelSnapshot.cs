@@ -1079,7 +1079,7 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
 
                     b.ToTable("FamilyEvents", "ben", t =>
                         {
-                            t.HasCheckConstraint("CK_FamilyEvents_Kind", "\"Kind\" BETWEEN 1 AND 7");
+                            t.HasCheckConstraint("CK_FamilyEvents_Kind", "\"Kind\" BETWEEN 1 AND 14");
 
                             t.HasCheckConstraint("CK_FamilyEvents_ReasonKind", "\"ReasonKind\" BETWEEN 1 AND 7");
 

@@ -9,6 +9,7 @@ using Inventory.Domain.Errors;
 using Inventory.Domain.Returns;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
+using Inventory.Infrastructure.Lendings;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -48,6 +49,12 @@ internal sealed class ConfirmReturnHandler(InventoryDbContext db, IWarehouseCont
         if (items.Count == 0)
         {
             return Result.Failure(ReturnErrors.NoItems);
+        }
+
+        // LR-FIX-1 (D12): a line added before the product became lendable is refused here too.
+        if (await LendableStockGap.AnyLendableAsync(db, [.. items.Select(i => i.ProductId)], ct))
+        {
+            return Result.Failure(ProductErrors.IsLendable);
         }
 
         if (stockReturn.Direction == ReturnDirection.FromBeneficiary)

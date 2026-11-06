@@ -4,7 +4,7 @@ namespace Inventory.Contracts.Products;
 
 public sealed record ProductSummary(
     Guid Id, string Sku, string NameAr, Guid CategoryId, Guid UnitOfMeasureId,
-    bool IsBatchTracked, int? ShelfLifeDays, string? Description, bool IsActive);
+    bool IsBatchTracked, int? ShelfLifeDays, string? Description, bool IsActive, bool IsLendable = false, int? DefaultLoanDays = null);
 
 public sealed record MinimumStockLevelItem(Guid ProductId, Guid WarehouseId, decimal MinimumQuantity);
 

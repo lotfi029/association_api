@@ -129,7 +129,7 @@ internal static class FamilyQueryBinder
             HasOpenNeeds: Bool("hasOpenNeeds"), HasWaitingLines: Bool("hasWaitingLines"), HasOpenMarriageNeed: Bool("hasOpenMarriageNeed"),
             Statuses: Strings("status"), PriorityIds: Guids("priorityId"), GovernorateIds: Guids("governorateId"),
             CenterIds: Guids("centerId"), VillageIds: Guids("villageId"), CaseTypeIds: Guids("caseTypeId"),
-            Sponsored: Strings("sponsored"), Needs: Strings("needs"), Income: Strings("income"));
+            Sponsored: Strings("sponsored"), Needs: Strings("needs"), Income: Strings("income"), Lending: Strings("lending"));
         return bad is null
             ? Result.Success(query)
             : Result.Failure<GetFamiliesQuery>(FilterInvalid);

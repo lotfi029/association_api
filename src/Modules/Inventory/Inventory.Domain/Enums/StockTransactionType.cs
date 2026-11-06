@@ -17,4 +17,10 @@ internal enum StockTransactionType : byte
     Reversal = 6,
     KitchenIssue = 7,
     KitchenReturn = 8,
+
+    /// <summary>LR (D6): a unit handed over on a lending (−1), back from a lending (+1), retired from stock (−1).
+    /// Appended, never renumbered.</summary>
+    LendingOut = 9,
+    LendingReturn = 10,
+    Retirement = 11,
 }

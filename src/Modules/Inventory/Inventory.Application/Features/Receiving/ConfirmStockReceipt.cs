@@ -89,12 +89,22 @@ internal sealed class ConfirmStockReceiptHandler(
         var employeeId = Guid.Parse(currentUser.UserId!);
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
 
+        // LR-FIX-1 (D7): the product rows FOR SHARE (the «قابل للإعارة» toggle takes FOR UPDATE), then every lendable line is
+        // re-checked here - a line added before the flag was turned on may be fractional or carry the wrong serial count.
+        await Infrastructure.Lendings.LendableStockGap.AnyLendableAsync(db, [.. items.Select(i => i.ProductId)], ct);
+
         foreach (StockReceiptItem item in items)
         {
             Product? product = await db.Products.FirstOrDefaultAsync(p => p.Id == item.ProductId, ct);
             if (product is null)
             {
                 return Result.Failure(ReceivingErrors.ProductNotFound);
+            }
+
+            Result lendableLine = LendableReceiptLines.Check(product, item.Quantity, item.SerialNumbers);
+            if (lendableLine.IsFailure)
+            {
+                return lendableLine;
             }
 
             ProductBatch batch;
@@ -118,6 +128,17 @@ internal sealed class ConfirmStockReceiptHandler(
             StockTransactionWriter.Record(
                 db, item.ProductId, receipt.WarehouseId, batch.Id, item.Quantity, StockTransactionType.Receipt,
                 now, nameof(StockReceipt), receipt.Id, employeeId);
+
+            // LR (plan §4.1, §8): a lendable line becomes that many units, attributed to the batch's donor, with a Received
+            // event each. Lendable stock lives in main warehouses only (D11).
+            if (product.IsLendable)
+            {
+                Result created = await CreateUnitsAsync(item, batch, receipt, employeeId, now, ct);
+                if (created.IsFailure)
+                {
+                    return created;
+                }
+            }
         }
 
         Result confirmResult = receipt.Confirm(employeeId);
@@ -143,6 +164,42 @@ internal sealed class ConfirmStockReceiptHandler(
         await VendorReceiptEvents.ConfirmedAsync(db, suppliers, receipt, items, timeProvider.GetUtcNow(), ct);
 
         await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+
+    private async Task<Result> CreateUnitsAsync(
+        StockReceiptItem item, ProductBatch batch, StockReceipt receipt, Guid employeeId, DateTime now, CancellationToken ct)
+    {
+        if (await db.Warehouses.AnyAsync(w => w.Id == receipt.WarehouseId && w.KitchenId != null, ct))
+        {
+            return Result.Failure(LendingErrors.NotMainWarehouse);
+        }
+
+        int count = (int)item.Quantity;
+        for (int i = 0; i < count; i++)
+        {
+            string? serial = item.SerialNumbers is { Count: > 0 } serials && i < serials.Count ? serials[i] : null;
+
+            string number = await Infrastructure.Lendings.LendableUnitWriter.NextUnitNumberAsync(db, ct);
+            Result<Domain.Lending.LendableUnit> unit = Domain.Lending.LendableUnit.Create(
+                number, item.ProductId, batch.Id, batch.SupplierId, receipt.WarehouseId, serial, Domain.Lending.UnitCondition.New,
+                receipt.ReceiptDate, item.UnitValue ?? batch.UnitValue, receipt.Id, null);
+            if (unit.IsFailure)
+            {
+                return Result.Failure(unit.Error);
+            }
+
+            Result<Domain.Lending.LendableUnit> added = await Infrastructure.Lendings.LendableUnitWriter.CreateAsync(
+                db, unit.Value!, new Infrastructure.Lendings.UnitEventContext(
+                    Domain.Lending.UnitEventType.Received, now, employeeId, DocumentType: "Receipt", DocumentId: receipt.Id,
+                    DocumentNumber: receipt.ReceiptNumber),
+                ct);
+            if (added.IsFailure)
+            {
+                return Result.Failure(added.Error);
+            }
+        }
+
         return Result.Success();
     }
 

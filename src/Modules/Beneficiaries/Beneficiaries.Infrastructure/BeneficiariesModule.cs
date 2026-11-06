@@ -31,6 +31,7 @@ internal sealed class BeneficiariesModule : IModule
         // read-only views for another module's own write-time checks (plan §2).
         services.AddScoped<IFamilyDirectory, FamilyDirectory>();
         services.AddScoped<ISponsorshipNeedDirectory, SponsorshipNeedDirectory>(); // SPM
+        services.AddScoped<INeedLineDirectory, NeedLineDirectory>(); // LR (plan §7.1 fallback)
         services.AddScoped<Attachments.AttachmentUploadState>(); // BS-A8 (L-A)
         services.AddScoped<IGlobalSearchSource, Discovery.FamilySearchSource>(); // DA-2 (association_web design v2)
 

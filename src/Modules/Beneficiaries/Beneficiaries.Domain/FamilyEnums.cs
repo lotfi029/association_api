@@ -56,6 +56,18 @@ internal enum FamilyEventKind : byte
     MergedInto = 5,
     MergedFrom = 6,
     MemberStatusChanged = 7,
+
+    // LR (plan §7.1, D-L5): the «الإعارة» category - written by the lending integration handlers (one row each). The
+    // sentence is the ReasonText; never the purpose text or a need category (D15).
+    LendingHandedOver = 8,
+    LendingPeriodChanged = 9,
+    LendingItemsReturned = 10,
+    LentUnitRetired = 11,
+    MemberDiedWithLending = 12,
+    LendingMovedByMerge = 13,
+
+    /// <summary>LR-FIX-1: a device lost on this family's loan (and retired) was found.</summary>
+    LentUnitFound = 14,
 }
 
 /// <summary>FAM-A1 (plan §2.4): why the family's structure changed - وفاة · طلاق / انفصال · زواج · سفر · عجز · تصحيح بيانات ·
@@ -132,6 +144,16 @@ internal static class FamilyLabels
         FamilyEventKind.Split => "فصل أفراد في مستفيد جديد",
         FamilyEventKind.MergedInto => "دمج في مستفيد آخر",
         FamilyEventKind.MergedFrom => "دمج مستفيد فيه",
+        FamilyEventKind.LendingHandedOver => "تسليم عهدة معارة",
+        FamilyEventKind.LendingPeriodChanged => "تعديل مدة إعارة",
+        FamilyEventKind.LendingItemsReturned => "إرجاع عهدة معارة",
+        FamilyEventKind.LentUnitRetired => "تكهين جهاز معار",
+        FamilyEventKind.MemberDiedWithLending => "وفاة أو مغادرة فرد لديه عهدة",
+        FamilyEventKind.LendingMovedByMerge => "انتقال إعارة بالدمج",
+        FamilyEventKind.LentUnitFound => "العثور على جهاز مفقود",
         _ => "تغيير حالة فرد",
     };
+
+    /// <summary>LR: the history tab's category - «الإعارة» for the lending kinds, else the structural one.</summary>
+    public static bool IsLending(FamilyEventKind kind) => kind >= FamilyEventKind.LendingHandedOver;
 }

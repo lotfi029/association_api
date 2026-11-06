@@ -92,6 +92,56 @@ internal sealed class CancelStockReceiptHandler(
         var employeeId = Guid.Parse(currentUser.UserId!);
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
 
+        // LR (owner review R4): the units this receipt created never existed - they become Voided (terminal, excluded from
+        // every list, report and count), never Retired. Only while every one is untouched: Available, in the receipt's
+        // warehouse, never lent.
+        List<Domain.Lending.LendableUnit> units = await db.LendableUnits.AsNoTracking()
+            .Where(u => u.SourceReceiptId == receipt.Id && u.Status != Domain.Lending.LendableUnitStatus.Voided).ToListAsync(ct);
+        if (units.Any(u => u.Status != Domain.Lending.LendableUnitStatus.Available || u.TimesLent > 0 || u.WarehouseId != receipt.WarehouseId))
+        {
+            return Result.Failure(LendableUnitErrors.ReceiptUnitsInUse);
+        }
+
+        // LR-FIX-1 (D7): a lendable product's stock may never fall below its counted units. Units registered from this
+        // receipt's stock after it was confirmed (or by turning the flag on) are not voided here, so they must still fit.
+        // LR-FIX-2: the product rows FOR SHARE (no toggle meanwhile), each stock row FOR UPDATE (no registration meanwhile),
+        // and one check per (product, warehouse, batch) over the summed lines - two lines on one batch move it twice.
+        Guid[] productIds = [.. original.Select(t => t.ProductId).Distinct()];
+        await Infrastructure.Lendings.LendableStockGap.AnyLendableAsync(db, productIds, ct);
+        HashSet<Guid> lendable = [.. await db.Products.Where(p => productIds.Contains(p.Id) && p.IsLendable).Select(p => p.Id).ToListAsync(ct)];
+        foreach (IGrouping<(Guid ProductId, Guid WarehouseId, Guid BatchId), StockTransaction> group in original.Where(t => lendable.Contains(t.ProductId)).GroupBy(t => (t.ProductId, t.WarehouseId, t.BatchId)))
+        {
+            (Guid productId, Guid warehouseId, Guid batchId) = group.Key;
+            List<decimal> locked = await db.Database.SqlQuery<decimal>($"""
+                SELECT "Quantity" AS "Value" FROM inv."Stock"
+                WHERE "ProductId" = {productId} AND "WarehouseId" = {warehouseId} AND "BatchId" = {batchId}
+                FOR UPDATE
+                """).ToListAsync(ct);
+            decimal stock = locked.Count == 0 ? 0 : locked[0];
+            int counted = await Infrastructure.Lendings.UnitReads.CountedInStock(db.LendableUnits).CountAsync(
+                u => u.ProductId == productId && u.WarehouseId == warehouseId && u.BatchId == batchId, ct);
+            int voidedHere = units.Count(u => u.ProductId == productId && u.WarehouseId == warehouseId && u.BatchId == batchId);
+            if (stock - group.Sum(t => t.Quantity) < counted - voidedHere)
+            {
+                return Result.Failure(LendableUnitErrors.ReceiptUnitsInUse);
+            }
+        }
+
+        foreach (Domain.Lending.LendableUnit unit in units)
+        {
+            Result<Infrastructure.Lendings.UnitSnapshot> voided = await Infrastructure.Lendings.LendableUnitWriter.ChangeAsync(
+                db, unit.Id, Domain.Lending.LendableUnitStatus.Available,
+                new Infrastructure.Lendings.UnitChange(Domain.Lending.LendableUnitStatus.Voided, SetWarehouse: true, WarehouseId: null),
+                new Infrastructure.Lendings.UnitEventContext(
+                    Domain.Lending.UnitEventType.Voided, now, employeeId, "إلغاء إيصال الاستلام", DocumentType: "Receipt",
+                    DocumentId: receipt.Id, DocumentNumber: receipt.ReceiptNumber),
+                ct);
+            if (voided.IsFailure)
+            {
+                return Result.Failure(voided.Error);
+            }
+        }
+
         foreach (StockTransaction transaction in original)
         {
             bool decremented = await StockEngine.TryDecrementAsync(db, transaction.ProductId, transaction.WarehouseId, transaction.BatchId, transaction.Quantity, ct);

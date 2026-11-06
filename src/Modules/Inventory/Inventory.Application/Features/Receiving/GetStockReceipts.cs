@@ -83,6 +83,7 @@ internal sealed class GetStockReceiptHandler(InventoryDbContext db, IWarehouseCo
                 i.ExpiryDate,
                 i.UnitValue,
                 i.Notes,
+                i.SerialNumbers,
                 p.ShelfLifeDays,
             })
             .ToListAsync(ct);
@@ -90,7 +91,7 @@ internal sealed class GetStockReceiptHandler(InventoryDbContext db, IWarehouseCo
         List<StockReceiptItemDetail> items = [.. rawItems.Select(x => new StockReceiptItemDetail(
             x.Id, x.ProductId, x.Quantity, x.BatchNumber,
             x.ExpiryDate ?? (x.BatchNumber is not null && x.ShelfLifeDays is { } days ? receipt.ReceiptDate.AddDays(days) : (DateOnly?)null),
-            x.UnitValue, x.Notes))];
+            x.UnitValue, x.Notes, x.SerialNumbers))];
 
         return Result.Success(new StockReceiptDetail(
             receipt.Id, receipt.ReceiptNumber, receipt.SupplierId, receipt.WarehouseId, receipt.ContributionKindId, receipt.ReceiptDate,

@@ -15,4 +15,19 @@ internal static class ProductErrors
     /// <summary>RV3 (INV-F2): stock has already moved for this product, so its unit is fixed.</summary>
     public static readonly Error UnitLocked = Error.Conflict(
         "Product.UnitLocked", "Stock has already moved for this product; its unit of measure can no longer change.");
+
+    /// <summary>LR (D12): a lendable product is only lent, never distributed, transferred, returned to a supplier or counted.</summary>
+    public static readonly Error IsLendable = Error.BadRequest("Product.IsLendable", "This product is lendable; it can only be lent, not used in this document.");
+
+    /// <summary>LR (D-L10): turning the flag on needs registered units equal to the stock (or registerExisting).</summary>
+    public static readonly Error LendableUnitsMismatch = Error.Conflict(
+        "Product.LendableUnitsMismatch", "The stock of this product does not match its registered units; register the remaining stock first.");
+
+    /// <summary>LR: turning the flag off needs no unit that is not retired or voided.</summary>
+    public static readonly Error HasLendableUnits = Error.Conflict("Product.HasLendableUnits", "This product still has lendable units.");
+
+    /// <summary>LR-FIX-1 (D7): open documents that hold this product block turning the flag on.</summary>
+    public static Error LendableOpenDocuments(IEnumerable<string> numbers) => Error.Conflict(
+        "Product.LendableOpenDocuments", "Open documents still hold this product; confirm or cancel them first.") with
+    { Args = [string.Join("، ", numbers)] };
 }

@@ -1963,4 +1963,169 @@
   <data name="Need.NotSponsorable" xml:space="preserve">
     <value>Choose a category under a need root marked sponsorable.</value>
   </data>
+  <data name="LendableUnit.NotFound" xml:space="preserve">
+    <value>Lendable unit was not found.</value>
+  </data>
+  <data name="LendableUnit.StatusChanged" xml:space="preserve">
+    <value>This unit's status changed meanwhile; reload and try again.</value>
+  </data>
+  <data name="LendableUnit.InvalidTransition" xml:space="preserve">
+    <value>This change is not allowed in the unit's current status.</value>
+  </data>
+  <data name="LendableUnit.ExceedsUnregisteredStock" xml:space="preserve">
+    <value>The quantity is more than the stock not yet registered as units in this warehouse and batch.</value>
+  </data>
+  <data name="LendableUnit.SerialTaken" xml:space="preserve">
+    <value>This serial number is already used by another unit of this product.</value>
+  </data>
+  <data name="LendableUnit.NoteRequired" xml:space="preserve">
+    <value>A note is required.</value>
+  </data>
+  <data name="LendableUnit.ReceiptUnitsInUse" xml:space="preserve">
+    <value>Units created by this receipt were already lent, moved or retired; the receipt can no longer be cancelled.</value>
+  </data>
+  <data name="LendableUnit.NotInWarehouse" xml:space="preserve">
+    <value>This unit is not in a warehouse.</value>
+  </data>
+  <data name="LendableUnit.ProductNotLendable" xml:space="preserve">
+    <value>This product is not lendable.</value>
+  </data>
+  <data name="Lending.NotFound" xml:space="preserve">
+    <value>Lending was not found.</value>
+  </data>
+  <data name="Lending.ItemNotFound" xml:space="preserve">
+    <value>Lending line was not found.</value>
+  </data>
+  <data name="Lending.NotDraft" xml:space="preserve">
+    <value>This lending is not a draft.</value>
+  </data>
+  <data name="Lending.NotActive" xml:space="preserve">
+    <value>This lending is not with the beneficiary.</value>
+  </data>
+  <data name="Lending.Empty" xml:space="preserve">
+    <value>A lending needs at least one unit before handover.</value>
+  </data>
+  <data name="Lending.PledgeRequired" xml:space="preserve">
+    <value>Upload the signed pledge before handover.</value>
+  </data>
+  <data name="Lending.InvalidPeriod" xml:space="preserve">
+    <value>A fixed lending needs a return date on or after the lending date; an open lending must have none.</value>
+  </data>
+  <data name="Lending.InvalidPeriodChange" xml:space="preserve">
+    <value>This period change is not allowed for this lending.</value>
+  </data>
+  <data name="Lending.UnitNotAvailable" xml:space="preserve">
+    <value>A unit is not available in this lending's warehouse.</value>
+  </data>
+  <data name="Lending.UnitDamaged" xml:space="preserve">
+    <value>A damaged unit cannot be lent.</value>
+  </data>
+  <data name="Lending.UnitAlreadyOnLending" xml:space="preserve">
+    <value>This unit is already on this lending.</value>
+  </data>
+  <data name="Lending.FamilyNotFound" xml:space="preserve">
+    <value>Beneficiary was not found.</value>
+  </data>
+  <data name="Lending.FamilyInactive" xml:space="preserve">
+    <value>This beneficiary is inactive.</value>
+  </data>
+  <data name="Lending.MemberNotInFamily" xml:space="preserve">
+    <value>This person is not in the beneficiary's household.</value>
+  </data>
+  <data name="Lending.MemberInactive" xml:space="preserve">
+    <value>This person is not active.</value>
+  </data>
+  <data name="Lending.NeedLineNotFound" xml:space="preserve">
+    <value>Need line was not found in this household.</value>
+  </data>
+  <data name="Lending.NeedLineClosed" xml:space="preserve">
+    <value>This need line is closed.</value>
+  </data>
+  <data name="Lending.NotMainWarehouse" xml:space="preserve">
+    <value>Lending is only from main warehouses.</value>
+  </data>
+  <data name="Lending.HistoricalNotPermitted" xml:space="preserve">
+    <value>Only a manager may record a historical lending.</value>
+  </data>
+  <data name="Lending.InvalidLentOn" xml:space="preserve">
+    <value>The lending date must be today or earlier, and not before the units were acquired.</value>
+  </data>
+  <data name="Family.HasOpenLendings" xml:space="preserve">
+    <value>{0} still hold lent items; return them before moving.</value>
+  </data>
+  <data name="LendingReturn.NotFound" xml:space="preserve">
+    <value>Lending return was not found.</value>
+  </data>
+  <data name="LendingReturn.Empty" xml:space="preserve">
+    <value>A return needs at least one line.</value>
+  </data>
+  <data name="LendingReturn.InvalidDate" xml:space="preserve">
+    <value>The return date must be on or after the lending date and not after today.</value>
+  </data>
+  <data name="LendingReturn.LineNotOpen" xml:space="preserve">
+    <value>This line is not open on this lending.</value>
+  </data>
+  <data name="LendingReturn.DuplicateLine" xml:space="preserve">
+    <value>The same line appears twice in this return.</value>
+  </data>
+  <data name="Retirement.NotFound" xml:space="preserve">
+    <value>Retirement request was not found.</value>
+  </data>
+  <data name="Retirement.Empty" xml:space="preserve">
+    <value>A retirement request needs at least one line.</value>
+  </data>
+  <data name="Retirement.UnitNotEligible" xml:space="preserve">
+    <value>This unit cannot be retired now (on loan, retired, or already pending).</value>
+  </data>
+  <data name="Retirement.InsufficientStock" xml:space="preserve">
+    <value>The quantity is more than the available stock of this batch in the warehouse.</value>
+  </data>
+  <data name="Retirement.SelfApproval" xml:space="preserve">
+    <value>The requester cannot decide their own retirement request.</value>
+  </data>
+  <data name="Retirement.NotPending" xml:space="preserve">
+    <value>This retirement request is not pending.</value>
+  </data>
+  <data name="Retirement.DetailsRequired" xml:space="preserve">
+    <value>Details are required for this reason.</value>
+  </data>
+  <data name="Retirement.DecisionNoteRequired" xml:space="preserve">
+    <value>A note is required to reject.</value>
+  </data>
+  <data name="Retirement.OnlyRequesterCancels" xml:space="preserve">
+    <value>Only the requester can cancel this request.</value>
+  </data>
+  <data name="Retirement.WarehouseMismatch" xml:space="preserve">
+    <value>Every line must be in the request's warehouse.</value>
+  </data>
+  <data name="Retirement.LendableQuantityLine" xml:space="preserve">
+    <value>A lendable product is retired by unit, not by quantity.</value>
+  </data>
+  <data name="Product.IsLendable" xml:space="preserve">
+    <value>This product is lendable; it can only be lent, not used in this document.</value>
+  </data>
+  <data name="Product.LendableUnitsMismatch" xml:space="preserve">
+    <value>The stock of this product does not match its registered units; register the remaining stock first.</value>
+  </data>
+  <data name="Product.HasLendableUnits" xml:space="preserve">
+    <value>This product still has lendable units.</value>
+  </data>
+  <data name="Receipt.SerialCountMismatch" xml:space="preserve">
+    <value>The number of serial numbers must equal the quantity.</value>
+  </data>
+  <data name="Product.LendableOpenDocuments" xml:space="preserve">
+    <value>Open documents still hold this product: {0}. Confirm or cancel them first.</value>
+  </data>
+  <data name="Retirement.LostLineFinal" xml:space="preserve">
+    <value>This request holds a lost device; it can only be approved. A device found later is recorded as found.</value>
+  </data>
+  <data name="Retirement.FromReturn" xml:space="preserve">
+    <value>This request was raised by a return; approve or reject it.</value>
+  </data>
+  <data name="LendableUnit.NotLost" xml:space="preserve">
+    <value>This unit was not recorded as lost.</value>
+  </data>
+  <data name="LendableUnit.InvalidAcquiredOn" xml:space="preserve">
+    <value>The acquired date must be today or earlier.</value>
+  </data>
 </root>

@@ -3,6 +3,7 @@ using Inventory.Domain.Adjustments;
 using Inventory.Domain.Distribution;
 using Inventory.Domain.Enums;
 using Inventory.Domain.KitchenIssues;
+using Inventory.Domain.Lending;
 using Inventory.Domain.Receiving;
 using Inventory.Domain.Returns;
 using Inventory.Domain.Stock;
@@ -86,6 +87,44 @@ internal static class WarehouseScopeExtensions
         warehouseContext.HasAllWarehouses
             ? query
             : query.Where(p => warehouseContext.ScopedWarehouseIds.Contains(p.WarehouseId));
+
+    /// <summary>LR (plan §6): a lending is narrowed by its issuing warehouse.</summary>
+    public static IQueryable<Lending> ApplyWarehouseScope(this IQueryable<Lending> query, IWarehouseContext warehouseContext) =>
+        warehouseContext.HasAllWarehouses
+            ? query
+            : query.Where(l => warehouseContext.ScopedWarehouseIds.Contains(l.WarehouseId));
+
+    /// <summary>LR: a lending return is narrowed by the warehouse that received it OR the lending's issuing warehouse, so
+    /// the issuing keeper still sees a unit returned to another warehouse.</summary>
+    public static IQueryable<LendingReturn> ApplyWarehouseScope(this IQueryable<LendingReturn> query, IQueryable<Lending> lendings, IWarehouseContext warehouseContext) =>
+        warehouseContext.HasAllWarehouses
+            ? query
+            : query.Where(r => warehouseContext.ScopedWarehouseIds.Contains(r.WarehouseId)
+                || lendings.Any(l => l.Id == r.LendingId && warehouseContext.ScopedWarehouseIds.Contains(l.WarehouseId)));
+
+    public static IQueryable<RetirementRequest> ApplyWarehouseScope(this IQueryable<RetirementRequest> query, IWarehouseContext warehouseContext) =>
+        warehouseContext.HasAllWarehouses
+            ? query
+            : query.Where(r => warehouseContext.ScopedWarehouseIds.Contains(r.WarehouseId));
+
+    /// <summary>LR (plan §6): a unit by its current warehouse; a unit on loan by the warehouse of its OPEN lending; a unit with
+    /// no warehouse and no open lending (lost pending retirement, retired) by the warehouse of its latest retirement request
+    /// (LR-FIX-1 - a history-only lending no longer widens it). Reads the unit's own lending / retirement rows only.</summary>
+#pragma warning disable AMS0002 // this method IS the scope gate - it narrows by the unit's own lending / retirement rows (INV-FIX-7/R12 shape)
+    public static IQueryable<LendableUnit> ApplyWarehouseScope(this IQueryable<LendableUnit> query, InventoryDbContext db, IWarehouseContext warehouseContext) =>
+        warehouseContext.HasAllWarehouses
+            ? query
+            : query.Where(u => u.WarehouseId != null
+                ? warehouseContext.ScopedWarehouseIds.Contains(u.WarehouseId.Value)
+                : u.Status == LendableUnitStatus.OnLoan
+                    ? db.LendingItems.Where(i => i.UnitId == u.Id && i.HandedOverAtUtc != null && i.ClosedAtUtc == null)
+                        .Join(db.Lendings, i => i.LendingId, l => l.Id, (i, l) => l.WarehouseId)
+                        .Any(w => warehouseContext.ScopedWarehouseIds.Contains(w))
+                    : db.RetirementRequestItems.Where(ri => ri.UnitId == u.Id)
+                        .Join(db.RetirementRequests, ri => ri.RequestId, r => r.Id, (ri, r) => new { r.WarehouseId, r.RequestedAtUtc, r.Id })
+                        .OrderByDescending(r => r.RequestedAtUtc).ThenByDescending(r => r.Id).Take(1)
+                        .Any(r => warehouseContext.ScopedWarehouseIds.Contains(r.WarehouseId)));
+#pragma warning restore AMS0002
 
     public static IQueryable<Stock> ApplyWarehouseFilter(this IQueryable<Stock> query, Guid? warehouseId) =>
         warehouseId is null ? query : query.Where(s => s.WarehouseId == warehouseId);
