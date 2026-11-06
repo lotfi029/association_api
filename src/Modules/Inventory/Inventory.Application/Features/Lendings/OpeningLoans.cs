@@ -31,7 +31,8 @@ internal sealed class CreateOpeningLendingValidator : AbstractValidator<CreateOp
             .WithMessage("عدد الأرقام التسلسلية يجب أن يساوي عدد الأجهزة.");
         RuleFor(c => c.Condition).Must(s => EnumInput.TryParseDefined<UnitCondition>(s, out _)).WithMessage("الحالة الفنية غير صالحة.");
         RuleFor(c => c.UnitValue).GreaterThanOrEqualTo(0).When(c => c.UnitValue is not null);
-        RuleFor(c => c.Purpose).NotEmpty().WithMessage("سبب الإعارة مطلوب.").MaximumLength(LendingEntity.PurposeMax);
+        RuleFor(c => c.Purpose).NotEmpty().WithMessage("سبب الإعارة مطلوب.").MaximumLength(LendingEntity.PurposeMax)
+            .Must(p => p?.Trim() != LendingPurpose.Hidden).WithMessage("اكتب سبب الإعارة؛ هذا النص يظهر لمن لا يملك صلاحية البيانات الصحية ولا يُحفظ سببًا.");
         RuleFor(c => c.PeriodType).Must(p => EnumInput.TryParseDefined<LendingPeriodType>(p, out _)).WithMessage("نوع المدة غير صالح.");
         RuleFor(c => c.ReceiverName).NotEmpty().WithMessage("اسم المستلم مطلوب.").MaximumLength(150);
         RuleFor(c => c.ReceiverNationalId).MaximumLength(20);

@@ -179,12 +179,18 @@ internal sealed class LendingDirectory(
 #pragma warning restore AMS0002
 
 #pragma warning disable AMS0002 // org-wide household / donor reads behind the Beneficiaries / Suppliers routes - see class doc
-    public async Task<IReadOnlyList<FamilyPledge>> GetFamilyAttachmentsAsync(IReadOnlyCollection<Guid> familyIds, CancellationToken ct = default) =>
-        await (from a in db.LendingAttachments
-               join l in db.Lendings on a.OwnerId equals l.Id
-               where a.OwnerType == LendingAttachmentOwner.Lending && a.Kind == LendingAttachmentKind.Pledge && a.IsActive && familyIds.Contains(l.FamilyId)
-               orderby a.CreatedAtUtc descending
-               select new FamilyPledge(a.Id, l.Id, l.Number, a.OriginalName, a.CreatedAtUtc)).ToListAsync(ct);
+    public async Task<IReadOnlyList<FamilyPledge>> GetFamilyAttachmentsAsync(IReadOnlyCollection<Guid> familyIds, CancellationToken ct = default)
+    {
+        var rows = await (from a in db.LendingAttachments
+                          join l in db.Lendings on a.OwnerId equals l.Id
+                          where a.OwnerType == LendingAttachmentOwner.Lending && a.Kind == LendingAttachmentKind.Pledge && a.IsActive && familyIds.Contains(l.FamilyId)
+                          orderby a.CreatedAtUtc descending
+                          select new { a.Id, LendingId = l.Id, l.Number, a.OriginalName, a.CreatedAtUtc, l.NeedLineId }).ToListAsync(ct);
+        // LR-FIX-2 (D15): a pledge of a lending on a sensitive need line carries its purpose - left out without Health.
+        HashSet<Guid> hidden = await LendingPurpose.HiddenLinesAsync(needLines, currentUser, rows.Select(r => r.NeedLineId), ct);
+        return [.. rows.Where(r => r.NeedLineId is not { } line || !hidden.Contains(line))
+            .Select(r => new FamilyPledge(r.Id, r.LendingId, r.Number, r.OriginalName, r.CreatedAtUtc))];
+    }
 #pragma warning restore AMS0002
 
 #pragma warning disable AMS0002 // org-wide household / donor reads behind the Beneficiaries / Suppliers routes - see class doc
@@ -194,7 +200,12 @@ internal sealed class LendingDirectory(
                        join l in db.Lendings on x.OwnerId equals l.Id
                        where x.Id == attachmentId && x.OwnerType == LendingAttachmentOwner.Lending && x.Kind == LendingAttachmentKind.Pledge && x.IsActive
                            && familyIds.Contains(l.FamilyId)
-                       select new { x.RelativePath, x.ContentType, x.OriginalName }).FirstOrDefaultAsync(ct);
+                       select new { x.RelativePath, x.ContentType, x.OriginalName, l.NeedLineId }).FirstOrDefaultAsync(ct);
+        if (a is not null && (await LendingPurpose.HiddenLinesAsync(needLines, currentUser, [a.NeedLineId], ct)).Count > 0)
+        {
+            return null; // LR-FIX-2 (D15)
+        }
+
         return a is null ? null : new FamilyPledgeFile(fileStorage.ResolveFullPath(a.RelativePath), a.ContentType, a.OriginalName);
     }
 #pragma warning restore AMS0002

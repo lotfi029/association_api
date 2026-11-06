@@ -179,6 +179,12 @@ internal sealed class GetLendingHandler(
         List<LendingAttachmentItem> attachments = await db.LendingAttachments
             .Where(a => a.OwnerType == LendingAttachmentOwner.Lending && a.OwnerId == lending.Id && a.IsActive).OrderBy(a => a.CreatedAtUtc)
             .Select(a => new LendingAttachmentItem(a.Id, a.Kind.ToString(), a.OriginalName, a.ContentType, a.SizeBytes, a.CreatedAtUtc)).ToListAsync(ct);
+        // LR-FIX-2 (D15): the signed pledge of a lending on a sensitive need line carries its purpose - not for a reader without Health.
+        if (hidden.Count > 0)
+        {
+            attachments = [.. attachments.Where(a => a.Kind != nameof(LendingAttachmentKind.Pledge))];
+        }
+
         return Result.Success(new LendingDetail(
             summary, lending.ReceiverNationalId, lending.PledgeAttachmentId, lending.CreatedByEmployeeId, lending.HandedOverByEmployeeId,
             lending.CancelReason, lending.Notes, lending.MergedFromFamilyId, items, changes, returns, attachments));
@@ -368,7 +374,8 @@ internal sealed class UploadLendingAttachmentHandler(
 }
 
 /// <summary>Download a lending / return / retirement attachment - visible when its document is in the caller's scope.</summary>
-internal sealed class GetLendingAttachmentFileHandler(InventoryDbContext db, IWarehouseContext warehouseContext, IFileStorage fileStorage)
+internal sealed class GetLendingAttachmentFileHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, IFileStorage fileStorage, ICurrentUser currentUser, INeedLineDirectory needLines)
     : IQueryHandler<GetLendingAttachmentFileQuery, LendingFileRef>
 {
     public async Task<Result<LendingFileRef>> HandleAsync(GetLendingAttachmentFileQuery q, CancellationToken ct = default)
@@ -385,6 +392,13 @@ internal sealed class GetLendingAttachmentFileHandler(InventoryDbContext db, IWa
             LendingAttachmentOwner.LendingReturn => await db.LendingReturns.ApplyWarehouseScope(db.Lendings, warehouseContext).AnyAsync(r => r.Id == a.OwnerId, ct),
             _ => await db.RetirementRequests.ApplyWarehouseScope(warehouseContext).AnyAsync(r => r.Id == a.OwnerId, ct),
         };
+        // LR-FIX-2 (D15): a pledge of a lending on a sensitive need line is 404 without Health, like its purpose.
+        if (visible && a.OwnerType == LendingAttachmentOwner.Lending && a.Kind == LendingAttachmentKind.Pledge)
+        {
+            Guid? line = await db.Lendings.Where(l => l.Id == a.OwnerId).Select(l => l.NeedLineId).FirstOrDefaultAsync(ct);
+            visible = (await LendingPurpose.HiddenLinesAsync(needLines, currentUser, [line], ct)).Count == 0;
+        }
+
         return visible
             ? Result.Success(new LendingFileRef(fileStorage.ResolveFullPath(a.RelativePath), a.ContentType, a.OriginalName))
             : Result.Failure<LendingFileRef>(LendingErrors.NotFound);

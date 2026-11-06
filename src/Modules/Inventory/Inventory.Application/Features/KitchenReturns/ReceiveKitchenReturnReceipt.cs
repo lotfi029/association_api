@@ -8,6 +8,7 @@ using Inventory.Domain.Errors;
 using Inventory.Domain.KitchenIssues;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
+using Inventory.Infrastructure.Lendings;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -81,6 +82,12 @@ internal sealed class ReceiveKitchenReturnReceiptHandler(InventoryDbContext db, 
         if (hasShortfall && string.IsNullOrWhiteSpace(command.DiscrepancyReason))
         {
             return Result.Failure(KitchenReturnReceiptErrors.ShortfallReasonRequired);
+        }
+
+        // LR-FIX-2 (D7): the toggle refuses while this receipt is Pending; a product made lendable earlier is refused here.
+        if (await LendableStockGap.AnyLendableAsync(db, [.. items.Select(i => i.ProductId)], ct))
+        {
+            return Result.Failure(ProductErrors.IsLendable);
         }
 
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;

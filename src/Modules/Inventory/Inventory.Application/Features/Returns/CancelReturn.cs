@@ -9,6 +9,7 @@ using Inventory.Domain.Returns;
 using Inventory.Domain.Stock;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
+using Inventory.Infrastructure.Lendings;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -66,6 +67,12 @@ internal sealed class CancelReturnHandler(InventoryDbContext db, IWarehouseConte
         List<StockTransaction> original = await db.StockTransactions
             .Where(t => t.SourceDocumentType == nameof(StockReturn) && t.SourceDocumentId == stockReturn.Id && t.TransactionType == StockTransactionType.Return)
             .ToListAsync(ct);
+
+        // LR-FIX-2 (D7): stock coming back for a product that has since become lendable would have no units behind it.
+        if (await LendableStockGap.AnyLendableAsync(db, [.. original.Where(t => t.Quantity < 0).Select(t => t.ProductId)], ct))
+        {
+            return Result.Failure(ProductErrors.IsLendable);
+        }
 
         foreach (StockTransaction transaction in original)
         {

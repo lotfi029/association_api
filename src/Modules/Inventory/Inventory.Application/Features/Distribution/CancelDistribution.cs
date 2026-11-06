@@ -8,6 +8,7 @@ using Inventory.Domain.Errors;
 using Inventory.Domain.Stock;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
+using Inventory.Infrastructure.Lendings;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -84,6 +85,13 @@ internal sealed class CancelDistributionHandler(InventoryDbContext db, IWarehous
         List<StockTransaction> original = await db.StockTransactions
             .Where(t => t.SourceDocumentType == nameof(Domain.Distribution.Distribution) && t.SourceDocumentId == distribution.Id && t.TransactionType == StockTransactionType.Distribution)
             .ToListAsync(ct);
+
+
+        // LR-FIX-2 (D7): stock coming back for a product that has since become lendable would have no units behind it.
+        if (await LendableStockGap.AnyLendableAsync(db, [.. original.Where(t => t.Quantity != 0).Select(t => t.ProductId)], ct))
+        {
+            return Result.Failure(ProductErrors.IsLendable);
+        }
 
         var employeeId = Guid.Parse(currentUser.UserId!);
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;

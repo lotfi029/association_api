@@ -148,16 +148,20 @@ internal static class LendableStockGap
             return new Gap(k.WarehouseId, k.BatchId, s?.SupplierId, s?.UnitValue, s?.Quantity ?? 0, count);
         })];
     }
+#pragma warning restore AMS0002
 
     /// <summary>Units of the product that are not Retired / Voided - the flag can't be turned off while any exist.</summary>
+#pragma warning disable AMS0002 // org-wide master-data check for one product (Products.Update); counts only - see class doc
     public static Task<bool> HasLiveUnitsAsync(InventoryDbContext db, Guid productId, CancellationToken ct) =>
         db.LendableUnits.AnyAsync(u => u.ProductId == productId && u.Status != LendableUnitStatus.Retired && u.Status != LendableUnitStatus.Voided, ct);
+#pragma warning restore AMS0002
 
     /// <summary>
     /// LR-FIX-1 (D7): the numbers of the open documents that still carry a line for the product - Draft receipts,
     /// distributions, supplier returns, adjustments, kitchen issues, and Draft or Dispatched transfers. While any exists the
     /// lendable flag can't be turned on: confirming one afterwards would move stock without moving a unit.
     /// </summary>
+#pragma warning disable AMS0002 // org-wide master-data check for one product (Products.Update); counts only - see class doc
     public static async Task<List<string>> OpenDocumentsAsync(InventoryDbContext db, Guid productId, CancellationToken ct)
     {
         List<string> numbers = [];
@@ -171,6 +175,9 @@ internal static class LendableStockGap
             && db.StockAdjustmentItems.Any(i => i.AdjustmentId == a.Id && i.ProductId == productId)).Select(a => a.AdjustmentNumber).ToListAsync(ct));
         numbers.AddRange(await db.KitchenIssues.Where(k => k.Status == KitchenIssueStatus.Draft
             && db.KitchenIssueItems.Any(i => i.IssueId == k.Id && i.ProductId == productId)).Select(k => k.Number).ToListAsync(ct));
+        // LR-FIX-2: a Pending kitchen return puts the product back into a warehouse on receipt.
+        numbers.AddRange(await db.KitchenReturnReceipts.Where(k => k.Status == KitchenReturnReceiptStatus.Pending
+            && db.KitchenReturnReceiptItems.Any(i => i.ReceiptId == k.Id && i.ProductId == productId)).Select(k => k.Number).ToListAsync(ct));
         numbers.AddRange(await db.StockTransfers.Where(t => (t.Status == TransferStatus.Draft || t.Status == TransferStatus.Dispatched)
             && db.StockTransferItems.Any(i => i.TransferId == t.Id && i.ProductId == productId)).Select(t => t.TransferNumber).ToListAsync(ct));
         return numbers;

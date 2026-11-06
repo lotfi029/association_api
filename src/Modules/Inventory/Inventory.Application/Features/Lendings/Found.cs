@@ -32,7 +32,8 @@ internal sealed class MarkLendableUnitFoundValidator : AbstractValidator<MarkLen
 /// found. It comes back to <c>WarehouseId</c> (a main warehouse in the caller's write scope): Available, or UnderMaintenance
 /// when its condition is Damaged; stock +1 (<c>LendingReturn</c> ledger row, the same as a return - D7); a <c>Found</c>
 /// event; <c>LentUnitFound</c> for the household's timeline. A unit retired for any other reason is 409
-/// <c>LendableUnit.NotLost</c> - retirement stays final.
+/// <c>LendableUnit.NotLost</c> - retirement stays final. LR-FIX-2: the unit is read through its warehouse scope (404
+/// outside) and its product must still be lendable (409 <c>LendableUnit.ProductNotLendable</c>).
 /// </summary>
 internal sealed class MarkLendableUnitFoundHandler(
     InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider)
@@ -51,11 +52,21 @@ internal sealed class MarkLendableUnitFoundHandler(
             return Result.Failure(LendingErrors.NotMainWarehouse);
         }
 
-        var unit = await db.LendableUnits.Where(u => u.Id == command.Id && u.Status != LendableUnitStatus.Voided)
+        // LR-FIX-2: the unit itself must be in the caller's scope (a retired unit by its retirement request's warehouse) -
+        // 404 outside, never «not lost».
+        var unit = await db.LendableUnits.ApplyWarehouseScope(db, warehouseContext)
+            .Where(u => u.Id == command.Id && u.Status != LendableUnitStatus.Voided)
             .Select(u => new { u.Status, u.ProductId }).FirstOrDefaultAsync(ct);
         if (unit is null)
         {
             return Result.Failure(LendableUnitErrors.NotFound);
+        }
+
+        // LR-FIX-2 (D7): the product row FOR SHARE, and it must still be lendable - a found unit adds stock that only a
+        // lendable product's units can stand behind.
+        if (!await LendableStockGap.AnyLendableAsync(db, [unit.ProductId], ct))
+        {
+            return Result.Failure(LendableUnitErrors.ProductNotLendable);
         }
 
         (Guid RequestId, string RequestNumber, Guid WarehouseId, Guid FamilyId, Guid LendingId, string LendingNumber)? lost =

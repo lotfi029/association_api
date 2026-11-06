@@ -104,17 +104,24 @@ internal sealed class CancelStockReceiptHandler(
 
         // LR-FIX-1 (D7): a lendable product's stock may never fall below its counted units. Units registered from this
         // receipt's stock after it was confirmed (or by turning the flag on) are not voided here, so they must still fit.
+        // LR-FIX-2: the product rows FOR SHARE (no toggle meanwhile), each stock row FOR UPDATE (no registration meanwhile),
+        // and one check per (product, warehouse, batch) over the summed lines - two lines on one batch move it twice.
         Guid[] productIds = [.. original.Select(t => t.ProductId).Distinct()];
+        await Infrastructure.Lendings.LendableStockGap.AnyLendableAsync(db, productIds, ct);
         HashSet<Guid> lendable = [.. await db.Products.Where(p => productIds.Contains(p.Id) && p.IsLendable).Select(p => p.Id).ToListAsync(ct)];
-        foreach (StockTransaction transaction in original.Where(t => lendable.Contains(t.ProductId)))
+        foreach (IGrouping<(Guid ProductId, Guid WarehouseId, Guid BatchId), StockTransaction> group in original.Where(t => lendable.Contains(t.ProductId)).GroupBy(t => (t.ProductId, t.WarehouseId, t.BatchId)))
         {
-            decimal stock = await db.Stock
-                .Where(s => s.ProductId == transaction.ProductId && s.WarehouseId == transaction.WarehouseId && s.BatchId == transaction.BatchId)
-                .Select(s => s.Quantity).FirstOrDefaultAsync(ct);
+            (Guid productId, Guid warehouseId, Guid batchId) = group.Key;
+            List<decimal> locked = await db.Database.SqlQuery<decimal>($"""
+                SELECT "Quantity" AS "Value" FROM inv."Stock"
+                WHERE "ProductId" = {productId} AND "WarehouseId" = {warehouseId} AND "BatchId" = {batchId}
+                FOR UPDATE
+                """).ToListAsync(ct);
+            decimal stock = locked.Count == 0 ? 0 : locked[0];
             int counted = await Infrastructure.Lendings.UnitReads.CountedInStock(db.LendableUnits).CountAsync(
-                u => u.ProductId == transaction.ProductId && u.WarehouseId == transaction.WarehouseId && u.BatchId == transaction.BatchId, ct);
-            int voidedHere = units.Count(u => u.ProductId == transaction.ProductId && u.BatchId == transaction.BatchId);
-            if (stock - transaction.Quantity < counted - voidedHere)
+                u => u.ProductId == productId && u.WarehouseId == warehouseId && u.BatchId == batchId, ct);
+            int voidedHere = units.Count(u => u.ProductId == productId && u.WarehouseId == warehouseId && u.BatchId == batchId);
+            if (stock - group.Sum(t => t.Quantity) < counted - voidedHere)
             {
                 return Result.Failure(LendableUnitErrors.ReceiptUnitsInUse);
             }

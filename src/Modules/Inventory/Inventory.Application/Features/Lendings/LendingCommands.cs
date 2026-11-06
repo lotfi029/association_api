@@ -118,7 +118,8 @@ internal sealed class CreateLendingValidator : AbstractValidator<CreateLendingCo
     {
         RuleFor(c => c.FamilyId).NotEmpty();
         RuleFor(c => c.WarehouseId).NotEmpty();
-        RuleFor(c => c.Purpose).NotEmpty().WithMessage("سبب الإعارة مطلوب.").MaximumLength(LendingEntity.PurposeMax);
+        RuleFor(c => c.Purpose).NotEmpty().WithMessage("سبب الإعارة مطلوب.").MaximumLength(LendingEntity.PurposeMax)
+            .Must(p => p?.Trim() != LendingPurpose.Hidden).WithMessage("اكتب سبب الإعارة؛ هذا النص يظهر لمن لا يملك صلاحية البيانات الصحية ولا يُحفظ سببًا.");
         RuleFor(c => c.PeriodType).Must(p => EnumInput.TryParseDefined<LendingPeriodType>(p, out _)).WithMessage("نوع المدة غير صالح.");
         RuleFor(c => c.ReceiverName).NotEmpty().WithMessage("اسم المستلم مطلوب.").MaximumLength(150);
         RuleFor(c => c.ReceiverNationalId).MaximumLength(20);
@@ -198,7 +199,8 @@ internal sealed class UpdateLendingValidator : AbstractValidator<UpdateLendingCo
     public UpdateLendingValidator()
     {
         RuleFor(c => c.Id).NotEmpty();
-        RuleFor(c => c.Purpose).NotEmpty().WithMessage("سبب الإعارة مطلوب.").MaximumLength(LendingEntity.PurposeMax);
+        RuleFor(c => c.Purpose).NotEmpty().WithMessage("سبب الإعارة مطلوب.").MaximumLength(LendingEntity.PurposeMax)
+            .Must(p => p?.Trim() != LendingPurpose.Hidden).WithMessage("اكتب سبب الإعارة؛ هذا النص يظهر لمن لا يملك صلاحية البيانات الصحية ولا يُحفظ سببًا.");
         RuleFor(c => c.PeriodType).Must(p => EnumInput.TryParseDefined<LendingPeriodType>(p, out _)).WithMessage("نوع المدة غير صالح.");
         RuleFor(c => c.ReceiverName).NotEmpty().WithMessage("اسم المستلم مطلوب.").MaximumLength(150);
         RuleFor(c => c.Notes).MaximumLength(1000);
