@@ -469,6 +469,7 @@ internal static class RetirementReads
             r.Id, r.Number, r.WarehouseId, r.Reason.ToString(), LendingLabels.Ar(r.Reason), r.DisposalMethod?.ToString(),
             r.DisposalMethod is { } dm ? LendingLabels.Ar(dm) : null, r.Status.ToString(), LendingLabels.Ar(r.Status), r.RequestedByEmployeeId,
             r.RequestedAtUtc, r.DecidedByEmployeeId, r.DecidedAtUtc, r.Lines, r.Value, r.SourceReturnId,
-            approver && r.Status == RetirementStatus.Pending && r.RequestedByEmployeeId != me, lost.Any(x => x.RequestId == r.Id)))];
+            approver && r.Status == RetirementStatus.Pending && r.RequestedByEmployeeId != me, lost.Any(x => x.RequestId == r.Id),
+            r.RequestedByEmployeeId == me))];
     }
 }

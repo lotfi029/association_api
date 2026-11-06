@@ -194,7 +194,7 @@ public sealed record RetirementLineDetail(
 public sealed record RetirementSummary(
     Guid Id, string Number, Guid WarehouseId, string Reason, string ReasonAr, string? DisposalMethod, string? DisposalMethodAr,
     string Status, string StatusAr, Guid RequestedByEmployeeId, DateTime RequestedAtUtc, Guid? DecidedByEmployeeId, DateTime? DecidedAtUtc,
-    int Lines, decimal? TotalValue, Guid? SourceReturnId, bool CanDecide, bool HasLostLines = false);
+    int Lines, decimal? TotalValue, Guid? SourceReturnId, bool CanDecide, bool HasLostLines = false, bool IsMine = false);
 
 public sealed record RetirementDetail(RetirementSummary Request, string? Details, string? DecisionNote, IReadOnlyList<RetirementLineDetail> Lines);
 
