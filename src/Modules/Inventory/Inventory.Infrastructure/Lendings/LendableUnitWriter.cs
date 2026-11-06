@@ -9,7 +9,7 @@ namespace Inventory.Infrastructure.Lendings;
 /// <see cref="WarehouseId"/> is written (null is a real value: the unit left every warehouse).</summary>
 internal sealed record UnitChange(
     LendableUnitStatus Status, UnitCondition? Condition = null, bool SetWarehouse = false, Guid? WarehouseId = null,
-    int TimesLentDelta = 0);
+    int TimesLentDelta = 0, bool Found = false);
 
 /// <summary>The event row's context: who, why and which document.</summary>
 internal sealed record UnitEventContext(
@@ -76,7 +76,8 @@ internal static class LendableUnitWriter
             return LendableUnitErrors.StatusChanged;
         }
 
-        if (!LendableUnitTransitions.IsAllowed(current.Status, change.Status))
+        if (!LendableUnitTransitions.IsAllowed(current.Status, change.Status)
+            && !(change.Found && LendableUnitTransitions.IsAllowedFound(current.Status, change.Status)))
         {
             return LendableUnitErrors.InvalidTransition;
         }

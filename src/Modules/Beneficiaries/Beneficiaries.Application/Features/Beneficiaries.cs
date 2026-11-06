@@ -612,30 +612,45 @@ internal sealed class ChangeBeneficiaryStatusHandler(
 
         // LR (owner review R1): a death or a departure is NEVER blocked by lent units - the response warns, and the family's
         // history gets a «الإعارة» row so staff collect the units from the family.
-        List<string> warnings = [];
-        if (status is BeneficiaryStatus.Deceased or BeneficiaryStatus.Left)
-        {
-            int openUnits = 0;
-            foreach (IFamilyRestructureBlockerProbe probe in blockers)
-            {
-                openUnits += (await probe.CountForMembersAsync(member.FamilyId, [member.Id], ct))
-                    .Where(b => b.Code == FamilyRestructureBlockerCodes.OpenLending).Sum(b => b.Count);
-            }
-
-            if (openUnits > 0)
-            {
-                string text = $"لدى {member.FullNameAr} عهدة معارة نشطة: {openUnits} جهاز - تُستلم من الأسرة.";
-                warnings.Add(text);
-                FamilyEvent.Record(
-                    command.FamilyId, FamilyEventKind.MemberDiedWithLending, FamilyReasonKind.Other, text,
-                    System.Text.Json.JsonSerializer.Serialize(new { memberId = member.Id, memberNumber = member.BeneficiaryNumber, openUnits, to = status.ToString() }),
-                    Guid.TryParse(currentUser.UserId, out Guid by) ? by : null, timeProvider.GetUtcNow().UtcDateTime).AddTo(db.FamilyEvents);
-            }
-        }
+        IReadOnlyList<string> warnings = status is BeneficiaryStatus.Deceased or BeneficiaryStatus.Left
+            ? await LendingWarnings.ForMemberAsync(db, blockers, member, status, currentUser, timeProvider, ct)
+            : [];
 
         await db.SaveChangesAsync(ct);
         await FamilyTotalsService.RecomputeAsync(db, member.FamilyId, ct); // FC A2 (F8): the active-members count
-        return warnings;
+        return Result.Success(warnings);
+    }
+}
+
+/// <summary>
+/// LR (owner review R1) + LR-FIX-1: the one place a person who dies or leaves while holding lent units is reported - the
+/// person-status change and the head change both call it. Never blocks: returns the warning and writes a
+/// <c>MemberDiedWithLending</c> row on the family's history.
+/// </summary>
+internal static class LendingWarnings
+{
+    public static async Task<IReadOnlyList<string>> ForMemberAsync(
+        BeneficiariesDbContext db, IEnumerable<IFamilyRestructureBlockerProbe> blockers, Beneficiary member, BeneficiaryStatus status,
+        ICurrentUser currentUser, TimeProvider timeProvider, CancellationToken ct)
+    {
+        int openUnits = 0;
+        foreach (IFamilyRestructureBlockerProbe probe in blockers)
+        {
+            openUnits += (await probe.CountForMembersAsync(member.FamilyId, [member.Id], ct))
+                .Where(b => b.Code == FamilyRestructureBlockerCodes.OpenLending).Sum(b => b.Count);
+        }
+
+        if (openUnits == 0)
+        {
+            return [];
+        }
+
+        string text = $"لدى {member.FullNameAr} عهدة معارة نشطة: {openUnits} جهاز - تُستلم من الأسرة.";
+        FamilyEvent.Record(
+            member.FamilyId, FamilyEventKind.MemberDiedWithLending, FamilyReasonKind.Other, text,
+            System.Text.Json.JsonSerializer.Serialize(new { memberId = member.Id, memberNumber = member.BeneficiaryNumber, openUnits, to = status.ToString() }),
+            Guid.TryParse(currentUser.UserId, out Guid by) ? by : null, timeProvider.GetUtcNow().UtcDateTime).AddTo(db.FamilyEvents);
+        return [text];
     }
 }
 

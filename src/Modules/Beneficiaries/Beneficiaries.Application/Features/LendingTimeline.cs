@@ -121,6 +121,18 @@ internal sealed class LentUnitRetiredHandler(BeneficiariesDbContext db) : IInteg
     }
 }
 
+/// <summary>LR-FIX-1: «عُثر على عكاز AST_000009 (RTR_000003)» - a device lost on this family's loan came back.</summary>
+internal sealed class LentUnitFoundHandler(BeneficiariesDbContext db) : IIntegrationEventHandler<LentUnitFound>
+{
+    public async Task HandleAsync(LentUnitFound e, CancellationToken ct)
+    {
+        LendingTimelineText.Write(db, e.FamilyId, FamilyEventKind.LentUnitFound, $"عُثر على {e.ProductNameAr} {e.UnitNumber} ({e.RetirementNumber})",
+            new { unitId = e.UnitId, unitNumber = e.UnitNumber, retirementNumber = e.RetirementNumber, lendingNumber = e.LendingNumber },
+            null, e.OccurredAtUtc);
+        await db.SaveChangesAsync(ct);
+    }
+}
+
 /// <summary>Owner review R6: an open lending followed the surviving household - a row on both families.</summary>
 internal sealed class LendingMovedByMergeHandler(BeneficiariesDbContext db) : IIntegrationEventHandler<LendingMovedByMerge>
 {

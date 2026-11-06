@@ -25,4 +25,9 @@ internal static class ProductErrors
 
     /// <summary>LR: turning the flag off needs no unit that is not retired or voided.</summary>
     public static readonly Error HasLendableUnits = Error.Conflict("Product.HasLendableUnits", "This product still has lendable units.");
+
+    /// <summary>LR-FIX-1 (D7): open documents that hold this product block turning the flag on.</summary>
+    public static Error LendableOpenDocuments(IEnumerable<string> numbers) => Error.Conflict(
+        "Product.LendableOpenDocuments", "Open documents still hold this product; confirm or cancel them first.") with
+    { Args = [string.Join("، ", numbers)] };
 }

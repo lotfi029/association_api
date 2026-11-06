@@ -23,9 +23,9 @@ internal sealed class StockEndpoints : IEndpoint
     {
         app.MapGet("/api/inventory/stock", async (
             IQueryHandler<GetStockQuery, StockListPage> handler, CancellationToken ct,
-            Guid? warehouseId = null, Guid? supplierId = null, int page = 0, int pageSize = 20, string? kind = null) =>
+            Guid? warehouseId = null, Guid? supplierId = null, int page = 0, int pageSize = 20, string? kind = null, Guid? productId = null) =>
         {
-            Result<StockListPage> result = await handler.HandleAsync(new GetStockQuery(warehouseId, supplierId, page, pageSize, kind), ct);
+            Result<StockListPage> result = await handler.HandleAsync(new GetStockQuery(warehouseId, supplierId, page, pageSize, kind, productId), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).WithTags("Inventory.Stock").RequireAnyPermission(InventoryPermissions.Stock.View, KitchenPermissions.Store.View);
 

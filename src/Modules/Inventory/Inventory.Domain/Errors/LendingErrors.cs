@@ -21,6 +21,11 @@ internal static class LendableUnitErrors
 
     public static readonly Error NotInWarehouse = Error.Conflict("LendableUnit.NotInWarehouse", "This unit is not in a warehouse.");
     public static readonly Error ProductNotLendable = Error.Conflict("LendableUnit.ProductNotLendable", "This product is not lendable.");
+
+    /// <summary>LR-FIX-1: «found» is only for a device retired (or pending retirement) because it was lost.</summary>
+    public static readonly Error NotLost = Error.Conflict("LendableUnit.NotLost", "This unit was not recorded as lost.");
+    public static readonly Error InvalidAcquiredOn = Error.BadRequest(
+        "LendableUnit.InvalidAcquiredOn", "The acquired date must be today or earlier.");
 }
 
 internal static class LendingErrors
@@ -51,8 +56,6 @@ internal static class LendingErrors
     public static readonly Error InvalidLentOn = Error.BadRequest(
         "Lending.InvalidLentOn", "The lending date must be today or earlier, and not before the units were acquired.");
 
-    public static readonly Error HasOpenLendingsOnMember = Error.Conflict(
-        "Family.HasOpenLendings", "This person uses lent items; return them before moving the person.");
 }
 
 internal static class LendingReturnErrors
@@ -84,4 +87,12 @@ internal static class RetirementErrors
     public static readonly Error WarehouseMismatch = Error.Conflict("Retirement.WarehouseMismatch", "Every line must be in the request's warehouse.");
     public static readonly Error LendableQuantityLine = Error.BadRequest(
         "Retirement.LendableQuantityLine", "A lendable product is retired by unit, not by quantity.");
+
+    /// <summary>LR-FIX-1: a lost device's line is final - it can only be approved; a found device comes back by «found».</summary>
+    public static readonly Error LostLineFinal = Error.Conflict(
+        "Retirement.LostLineFinal", "This request holds a lost device; it can only be approved. A device found later is recorded as found.");
+
+    /// <summary>LR-FIX-1: a request raised by a return is decided by approve or reject, never cancelled.</summary>
+    public static readonly Error FromReturn = Error.Conflict(
+        "Retirement.FromReturn", "This request was raised by a return; approve or reject it.");
 }

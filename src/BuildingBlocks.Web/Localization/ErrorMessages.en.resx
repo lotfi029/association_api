@@ -2051,7 +2051,7 @@
     <value>The lending date must be today or earlier, and not before the units were acquired.</value>
   </data>
   <data name="Family.HasOpenLendings" xml:space="preserve">
-    <value>This person uses lent items; return them before moving the person.</value>
+    <value>{0} still hold lent items; return them before moving.</value>
   </data>
   <data name="LendingReturn.NotFound" xml:space="preserve">
     <value>Lending return was not found.</value>
@@ -2112,5 +2112,20 @@
   </data>
   <data name="Receipt.SerialCountMismatch" xml:space="preserve">
     <value>The number of serial numbers must equal the quantity.</value>
+  </data>
+  <data name="Product.LendableOpenDocuments" xml:space="preserve">
+    <value>Open documents still hold this product: {0}. Confirm or cancel them first.</value>
+  </data>
+  <data name="Retirement.LostLineFinal" xml:space="preserve">
+    <value>This request holds a lost device; it can only be approved. A device found later is recorded as found.</value>
+  </data>
+  <data name="Retirement.FromReturn" xml:space="preserve">
+    <value>This request was raised by a return; approve or reject it.</value>
+  </data>
+  <data name="LendableUnit.NotLost" xml:space="preserve">
+    <value>This unit was not recorded as lost.</value>
+  </data>
+  <data name="LendableUnit.InvalidAcquiredOn" xml:space="preserve">
+    <value>The acquired date must be today or earlier.</value>
   </data>
 </root>

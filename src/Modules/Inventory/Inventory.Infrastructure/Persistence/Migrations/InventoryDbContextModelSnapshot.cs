@@ -944,6 +944,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsHistorical")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsOpening")
+                        .HasColumnType("boolean");
+
                     b.Property<DateOnly>("LentOn")
                         .HasColumnType("date");
 

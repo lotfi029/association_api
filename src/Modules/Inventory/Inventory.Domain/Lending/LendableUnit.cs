@@ -177,6 +177,10 @@ internal static class LendableUnitTransitions
 
     public static bool IsAllowed(LendableUnitStatus from, LendableUnitStatus to) => Allowed.Contains((from, to));
 
+    /// <summary>LR-FIX-1: Retired → Available / UnderMaintenance only through «عُثر عليه» (a lost device found again).</summary>
+    public static bool IsAllowedFound(LendableUnitStatus from, LendableUnitStatus to) =>
+        from == LendableUnitStatus.Retired && to is LendableUnitStatus.Available or LendableUnitStatus.UnderMaintenance;
+
     /// <summary>R8: the warehouse rule the CHECK enforces, checked before the write so a bug is a coded error, never a 500.</summary>
     public static bool WarehouseFits(LendableUnitStatus status, Guid? warehouseId) => status switch
     {

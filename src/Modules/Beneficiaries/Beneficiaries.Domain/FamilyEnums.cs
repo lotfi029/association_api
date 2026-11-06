@@ -65,6 +65,9 @@ internal enum FamilyEventKind : byte
     LentUnitRetired = 11,
     MemberDiedWithLending = 12,
     LendingMovedByMerge = 13,
+
+    /// <summary>LR-FIX-1: a device lost on this family's loan (and retired) was found.</summary>
+    LentUnitFound = 14,
 }
 
 /// <summary>FAM-A1 (plan §2.4): why the family's structure changed - وفاة · طلاق / انفصال · زواج · سفر · عجز · تصحيح بيانات ·
@@ -147,6 +150,7 @@ internal static class FamilyLabels
         FamilyEventKind.LentUnitRetired => "تكهين جهاز معار",
         FamilyEventKind.MemberDiedWithLending => "وفاة أو مغادرة فرد لديه عهدة",
         FamilyEventKind.LendingMovedByMerge => "انتقال إعارة بالدمج",
+        FamilyEventKind.LentUnitFound => "العثور على جهاز مفقود",
         _ => "تغيير حالة فرد",
     };
 

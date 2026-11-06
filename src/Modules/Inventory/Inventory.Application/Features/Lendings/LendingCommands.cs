@@ -369,7 +369,7 @@ internal sealed class CancelLendingHandler(
 /// <summary>
 /// Inventory.Lending.Manage - «مراجعة وتسليم» (plan §5): ONE transaction. Checks: ≥ 1 line, the receiver, the pledge (the
 /// <c>Lending.PledgeRequired</c> setting; optional for a historical lending), R2 dates (lentOn ≤ today, ≥ every unit's
-/// acquisition date; a past expected date only for a historical lending), the target again. Then per unit: compare-and-set
+/// acquisition date, before today only for a historical lending - LR-FIX-1; a past expected date only for a historical lending), the target again. Then per unit: compare-and-set
 /// Available → OnLoan (0 rows → 409 <c>LendableUnit.StatusChanged</c>), stock −1 with a <c>LendingOut</c> ledger row,
 /// <c>times_lent + 1</c>, a HandedOver event; finally the outbox <c>LendingHandedOver</c>.
 /// </summary>
@@ -412,7 +412,8 @@ internal sealed class HandOverLendingHandler(
         DateOnly lentOn = command.LentOn ?? (lending.IsHistorical ? lending.LentOn : today);
         List<Guid> unitIds = [.. items.Select(i => i.UnitId)];
         DateOnly latestAcquired = await db.LendableUnits.Where(u => unitIds.Contains(u.Id)).MaxAsync(u => u.AcquiredOn, ct);
-        if (lentOn > today || lentOn < latestAcquired)
+        // LR-FIX-1: a past lending date only for a historical lending (Lending.Manage + Retirement.Approve at create).
+        if (lentOn > today || lentOn < latestAcquired || lentOn < today && !lending.IsHistorical)
         {
             return Result.Failure(LendingErrors.InvalidLentOn);
         }

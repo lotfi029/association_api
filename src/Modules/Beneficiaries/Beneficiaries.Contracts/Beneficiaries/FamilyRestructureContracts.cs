@@ -16,7 +16,7 @@ public sealed record RelationInput(Guid BeneficiaryId, string Relation, string? 
 /// </summary>
 public sealed record ChangeFamilyHeadCommand(
     Guid FamilyId, Guid NewHeadMemberId, string OldHeadStatus, string ReasonKind, string ReasonText,
-    IReadOnlyList<RelationInput> Relations, bool UpdateFamilyName, DateOnly? StatusDate) : ICommand;
+    IReadOnlyList<RelationInput> Relations, bool UpdateFamilyName, DateOnly? StatusDate) : ICommand<IReadOnlyList<string>>;
 
 /// <summary>FAM-A4 (plan §4.4): the general fields of the family a split creates; <see cref="HeadMemberId"/> is one of the
 /// moved members.</summary>

@@ -126,8 +126,10 @@ internal static partial class FamilyErrors
     public static readonly Error HeadMoveNeedsReplacement = Error.Conflict(
         "Family.HeadMoveNeedsReplacement", "The head is among the moved members; choose the source family's new head from the members who stay.");
     /// <summary>LR (owner review R1): a person holding lent units can't move to another family (a death never blocks).</summary>
-    public static readonly Error HasOpenLendings = Error.Conflict(
-        "Family.HasOpenLendings", "This person uses lent items; return them before moving the person.");
+    /// <summary>LR (R1); LR-FIX-1: Args = the people still holding lent units.</summary>
+    public static Error HasOpenLendings(IEnumerable<string> names) => Error.Conflict(
+        "Family.HasOpenLendings", "This person uses lent items; return them before moving the person.") with
+    { Args = [string.Join("، ", names)] };
 
     public static readonly Error MemberHasOpenLoan = Error.Conflict(
         "Family.MemberHasOpenLoan", "The head cannot move: the family has an open loan, and the borrower is the family.");

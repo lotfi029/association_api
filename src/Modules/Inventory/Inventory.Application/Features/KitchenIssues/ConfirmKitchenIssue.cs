@@ -13,6 +13,7 @@ using Inventory.Domain.KitchenIssues;
 using Inventory.Domain.Warehouses;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
+using Inventory.Infrastructure.Lendings;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Events;
 using Microsoft.EntityFrameworkCore;
@@ -60,6 +61,12 @@ internal sealed class ConfirmKitchenIssueHandler(
         if (items.Count == 0)
         {
             return Result.Failure(KitchenIssueErrors.NoItems);
+        }
+
+        // LR-FIX-1 (D12): a line added before the product became lendable is refused here too.
+        if (await LendableStockGap.AnyLendableAsync(db, [.. items.Select(i => i.ProductId)], ct))
+        {
+            return Result.Failure(ProductErrors.IsLendable);
         }
 
         // #1 Kitchen active.

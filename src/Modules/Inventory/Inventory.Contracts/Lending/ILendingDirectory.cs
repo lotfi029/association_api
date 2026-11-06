@@ -22,6 +22,9 @@ public sealed record FamilyLendingEvent(
 
 public sealed record FamilyPledge(Guid AttachmentId, Guid LendingId, string LendingNumber, string OriginalName, DateTime UploadedAtUtc);
 
+/// <summary>LR-FIX-1: a signed pledge's file on disk, for the household route.</summary>
+public sealed record FamilyPledgeFile(string FullPath, string ContentType, string FileName);
+
 public sealed record FamilyLendingCounts(Guid FamilyId, int OpenUnits, int OverdueUnits, int OpenEndedUnits);
 
 public sealed record NeedLineLendingLink(Guid NeedLineId, Guid LendingId, string Number, DateOnly LentOn, string Status, string StatusAr, DateOnly? ActualEndDate);
@@ -53,6 +56,10 @@ public interface ILendingDirectory
         IReadOnlyCollection<Guid> familyIds, int? page, int? pageSize, CancellationToken ct = default);
 
     Task<IReadOnlyList<FamilyPledge>> GetFamilyAttachmentsAsync(IReadOnlyCollection<Guid> familyIds, CancellationToken ct = default);
+
+    /// <summary>LR-FIX-1: one signed pledge of a lending of these households (merged-in ones included), or null - so a
+    /// Beneficiaries-only reader can open «طباعة الإقرار» without Inventory.Lending.View.</summary>
+    Task<FamilyPledgeFile?> GetPledgeFileAsync(IReadOnlyCollection<Guid> familyIds, Guid attachmentId, CancellationToken ct = default);
 
     /// <summary>Open / overdue / open-ended unit counts per family. <paramref name="familyIds"/> null = every family holding any
     /// open unit (the list facet); only families with an open unit are present.</summary>

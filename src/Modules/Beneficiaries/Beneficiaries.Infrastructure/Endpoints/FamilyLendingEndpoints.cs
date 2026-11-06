@@ -52,6 +52,11 @@ internal sealed class FamilyLendingEndpoints : IEndpoint
         g.MapGet("/events", async (
             Guid id, BeneficiariesDbContext db, ILendingDirectory lendings, HttpContext http, CancellationToken ct, int? page = null, int? pageSize = null) =>
         {
+            if (pageSize is < 1 or > 200 || page is < 0) // LR-FIX-1: a negative page was a 500
+            {
+                return Results.Problem(statusCode: 400, title: "Validation.General", detail: "رقم الصفحة غير صالح؛ حجم الصفحة من 1 إلى 200.");
+            }
+
             if (await HouseholdAsync(db, id, ct) is not { } ids)
             {
                 return NotFound();
@@ -65,6 +70,17 @@ internal sealed class FamilyLendingEndpoints : IEndpoint
         g.MapGet("/attachments", async (Guid id, BeneficiariesDbContext db, ILendingDirectory lendings, CancellationToken ct) =>
             await HouseholdAsync(db, id, ct) is { } ids ? Results.Ok(await lendings.GetFamilyAttachmentsAsync(ids, ct)) : NotFound())
             .RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
+
+        // LR-FIX-1: «طباعة الإقرار» for a Beneficiaries-only reader - a signed pledge of this household's lending.
+        g.MapGet("/attachments/{attachmentId:guid}", async (Guid id, Guid attachmentId, BeneficiariesDbContext db, ILendingDirectory lendings, CancellationToken ct) =>
+        {
+            if (await HouseholdAsync(db, id, ct) is not { } ids || await lendings.GetPledgeFileAsync(ids, attachmentId, ct) is not { } file)
+            {
+                return NotFound();
+            }
+
+            return Results.File(file.FullPath, file.ContentType, file.FileName);
+        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
 
         // The need-line links («إعارة LND_… · منذ … · لدى المستفيد») for the needs tab - one read for the household's lines.
         g.MapGet("/need-links", async (Guid id, BeneficiariesDbContext db, ILendingDirectory lendings, CancellationToken ct) =>

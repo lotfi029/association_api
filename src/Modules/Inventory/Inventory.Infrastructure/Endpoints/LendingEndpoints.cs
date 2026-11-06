@@ -83,7 +83,7 @@ internal sealed class LendingEndpoints : IEndpoint
         {
             Result<SupplierLendingUnits> result = await handler.HandleAsync(new GetSupplierLendableUnitsQuery(supplierId), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequireAnyPermission(InventoryPermissions.Lending.View, "Inventory.Suppliers.View", "Finance.Sponsorships.View");
+        }).RequireAnyPermission(InventoryPermissions.Lending.View, Suppliers.Contracts.SuppliersPermissions.Suppliers.View, Finance.Contracts.FinancePermissions.Sponsorships.View);
 
         lendings.MapGet("/period-default", async (
             IQueryHandler<GetLendingPeriodDefaultQuery, LendingPeriodDefault> handler, CancellationToken ct, string? productIds = null) =>
@@ -117,6 +117,14 @@ internal sealed class LendingEndpoints : IEndpoint
             Result<LendingCreated> result = await handler.HandleAsync(command, ct);
             return result.Match(created => Results.Created($"/api/inventory/lendings/{created.Id}", created), r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Lending.Manage);
+
+        // LR-FIX-1 «قرض قائم»: devices already with a household when the system started (manager only).
+        lendings.MapPost("/opening", async (
+            CreateOpeningLendingCommand command, ICommandHandler<CreateOpeningLendingCommand, LendingCreated> handler, CancellationToken ct) =>
+        {
+            Result<LendingCreated> result = await handler.HandleAsync(command, ct);
+            return result.Match(created => Results.Created($"/api/inventory/lendings/{created.Id}", created), r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Lending.Manage).RequirePermission(InventoryPermissions.Retirement.Approve);
 
         lendings.MapPut("/{id:guid}", async (Guid id, UpdateLendingRequest request, ICommandHandler<UpdateLendingCommand, IReadOnlyList<string>> handler, CancellationToken ct) =>
         {
@@ -319,6 +327,14 @@ internal sealed class LendingEndpoints : IEndpoint
             Result result = await handler.HandleAsync(new SetUnitMaintenanceCommand(id, request.UnderMaintenance, request.Note), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Lending.Manage);
+
+        // LR-FIX-1 «عُثر عليه»: a device retired as lost comes back to a warehouse (stock +1).
+        units.MapPost("/{id:guid}/found", async (
+            Guid id, MarkLendableUnitFoundRequest request, ICommandHandler<MarkLendableUnitFoundCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new MarkLendableUnitFoundCommand(id, request.WarehouseId, request.Condition, request.Note), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Retirement.Approve);
 
         units.MapPut("/{id:guid}/condition", async (
             Guid id, ConditionRequest request, ICommandHandler<ChangeUnitConditionCommand> handler, CancellationToken ct) =>

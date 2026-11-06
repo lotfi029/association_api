@@ -2,6 +2,7 @@ using Beneficiaries.Contracts;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Pagination;
+using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Lending;
 using Inventory.Domain.Lending;
@@ -25,7 +26,7 @@ internal sealed class GetLendingDashboardHandler(
     {
         DateOnly today = OrganizationCalendar.Today(timeProvider);
         LendingDueSettings due = await LendingDue.SettingsAsync(db, ct);
-        IQueryable<LendableUnit> units = db.LendableUnits.ApplyWarehouseScope(db.LendingItems, db.Lendings, warehouseContext).Where(u => u.Status != LendableUnitStatus.Voided);
+        IQueryable<LendableUnit> units = db.LendableUnits.ApplyWarehouseScope(db, warehouseContext).Where(u => u.Status != LendableUnitStatus.Voided);
         IQueryable<LendingEntity> lendings = db.Lendings.ApplyWarehouseScope(warehouseContext);
         if (q.WarehouseId is { } w)
         {
@@ -74,8 +75,14 @@ internal sealed class GetLendingDashboardHandler(
         var fams = (await families.GetAsync([.. rows.Select(r => r.FamilyId).Distinct()], ct)).ToDictionary(f => f.Id);
         return [.. rows.Select(r => new LendingDashboardRow(
             r.Id, r.Number, r.FamilyId, fams.GetValueOrDefault(r.FamilyId)?.Number, fams.GetValueOrDefault(r.FamilyId)?.FullNameAr, r.ReceiverName, r.ReceiverPhone,
-            r.LentOn, r.ExpectedReturnDate, r.Open, today.DayNumber - r.LentOn.DayNumber))];
+            r.LentOn, r.ExpectedReturnDate, r.Open, today.DayNumber - r.LentOn.DayNumber,
+            fams.GetValueOrDefault(r.FamilyId)?.Phone, fams.GetValueOrDefault(r.FamilyId)?.Phone ?? r.ReceiverPhone))]; // LR-FIX-1: household phone first
     }
+}
+
+internal sealed class GetProductLendingHistoryValidator : AbstractValidator<GetProductLendingHistoryQuery>
+{
+    public GetProductLendingHistoryValidator() => LendingPaging.Rules(this, q => q.Page, q => q.PageSize); // LR-FIX-1: page ≥ 0
 }
 
 /// <summary>RP7 «سجل إعارات الصنف»: every handed-over line of the product's units, in the caller's lending scope, newest first.</summary>
@@ -140,7 +147,7 @@ internal sealed class GetLendingUtilisationHandler(InventoryDbContext db, IWareh
 {
     public async Task<Result<IReadOnlyList<LendingUtilisationRow>>> HandleAsync(GetLendingUtilisationQuery q, CancellationToken ct = default)
     {
-        IQueryable<LendableUnit> units = db.LendableUnits.ApplyWarehouseScope(db.LendingItems, db.Lendings, warehouseContext)
+        IQueryable<LendableUnit> units = db.LendableUnits.ApplyWarehouseScope(db, warehouseContext)
             .Where(u => u.Status != LendableUnitStatus.Voided);
         if (q.ProductId is { } p)
         {
@@ -185,7 +192,7 @@ internal sealed class GetLendingByDonorHandler(InventoryDbContext db, IWarehouse
 {
     public async Task<Result<IReadOnlyList<LendingByDonorRow>>> HandleAsync(GetLendingByDonorQuery q, CancellationToken ct = default)
     {
-        IQueryable<LendableUnit> units = db.LendableUnits.ApplyWarehouseScope(db.LendingItems, db.Lendings, warehouseContext)
+        IQueryable<LendableUnit> units = db.LendableUnits.ApplyWarehouseScope(db, warehouseContext)
             .Where(u => u.Status != LendableUnitStatus.Voided);
         if (q.SupplierId is { } sid)
         {

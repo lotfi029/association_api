@@ -102,6 +102,24 @@ internal sealed class CancelStockReceiptHandler(
             return Result.Failure(LendableUnitErrors.ReceiptUnitsInUse);
         }
 
+        // LR-FIX-1 (D7): a lendable product's stock may never fall below its counted units. Units registered from this
+        // receipt's stock after it was confirmed (or by turning the flag on) are not voided here, so they must still fit.
+        Guid[] productIds = [.. original.Select(t => t.ProductId).Distinct()];
+        HashSet<Guid> lendable = [.. await db.Products.Where(p => productIds.Contains(p.Id) && p.IsLendable).Select(p => p.Id).ToListAsync(ct)];
+        foreach (StockTransaction transaction in original.Where(t => lendable.Contains(t.ProductId)))
+        {
+            decimal stock = await db.Stock
+                .Where(s => s.ProductId == transaction.ProductId && s.WarehouseId == transaction.WarehouseId && s.BatchId == transaction.BatchId)
+                .Select(s => s.Quantity).FirstOrDefaultAsync(ct);
+            int counted = await Infrastructure.Lendings.UnitReads.CountedInStock(db.LendableUnits).CountAsync(
+                u => u.ProductId == transaction.ProductId && u.WarehouseId == transaction.WarehouseId && u.BatchId == transaction.BatchId, ct);
+            int voidedHere = units.Count(u => u.ProductId == transaction.ProductId && u.BatchId == transaction.BatchId);
+            if (stock - transaction.Quantity < counted - voidedHere)
+            {
+                return Result.Failure(LendableUnitErrors.ReceiptUnitsInUse);
+            }
+        }
+
         foreach (Domain.Lending.LendableUnit unit in units)
         {
             Result<Infrastructure.Lendings.UnitSnapshot> voided = await Infrastructure.Lendings.LendableUnitWriter.ChangeAsync(

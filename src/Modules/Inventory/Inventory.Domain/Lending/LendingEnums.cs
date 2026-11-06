@@ -42,6 +42,12 @@ internal enum UnitEventType : byte
     Moved = 14,
     Voided = 15,
     ReturnedForRetirement = 16,
+
+    /// <summary>LR-FIX-1: a device already with a household when the system started, entered as an opening loan («قرض قائم»).</summary>
+    OpeningLoan = 17,
+
+    /// <summary>LR-FIX-1: a device retired as lost was found and came back to a warehouse («عُثر عليه»).</summary>
+    Found = 18,
 }
 
 internal enum LendingStatus : byte
@@ -169,6 +175,8 @@ internal static class LendingLabels
         UnitEventType.Moved => "نقل",
         UnitEventType.Voided => "إلغاء الاستلام",
         UnitEventType.ReturnedForRetirement => "إرجاع للتكهين",
+        UnitEventType.OpeningLoan => "قرض قائم",
+        UnitEventType.Found => "عُثر عليه",
         _ => "—",
     };
 

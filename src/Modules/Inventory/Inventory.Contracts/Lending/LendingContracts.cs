@@ -37,9 +37,11 @@ public sealed record GetLendableUnitQuery(Guid Id) : IQuery<LendableUnitDetail>;
 public sealed record GetLendableUnitHistoryQuery(Guid Id, int? Page, int? PageSize) : IQuery<IReadOnlyList<UnitEventItem>>;
 
 /// <summary>«تسجيل وحدات من الرصيد الحالي»: <see cref="Count"/> ≤ on-hand − units already registered for this
-/// warehouse/batch. <see cref="SerialNumbers"/> optional, one per unit.</summary>
+/// warehouse/batch. <see cref="SerialNumbers"/> optional, one per unit. <see cref="AcquiredOn"/> (LR-FIX-1) is when the
+/// association got the devices (≤ today, default today) - a historical lending may then be dated back to it.</summary>
 public sealed record RegisterLendableUnitsCommand(
-    Guid ProductId, Guid WarehouseId, Guid BatchId, int Count, string Condition, IReadOnlyList<string>? SerialNumbers, string? Notes)
+    Guid ProductId, Guid WarehouseId, Guid BatchId, int Count, string Condition, IReadOnlyList<string>? SerialNumbers, string? Notes,
+    DateOnly? AcquiredOn = null)
     : ICommand<IReadOnlyList<Guid>>;
 
 public sealed record SetUnitMaintenanceCommand(Guid Id, bool UnderMaintenance, string Note) : ICommand;
@@ -74,7 +76,7 @@ public sealed record LendingSummary(
     Guid Id, string Number, Guid FamilyId, Guid? BeneficiaryId, Guid? NeedLineId, Guid WarehouseId, string Purpose,
     string PeriodType, string PeriodTypeAr, DateOnly LentOn, DateOnly? ExpectedReturnDate, DateOnly? ActualEndDate, string Status,
     string StatusAr, int UnitCount, int OpenUnitCount, bool IsOverdue, bool IsDueSoon, bool IsOpenFollowUp, int? DaysOut,
-    bool IsHistorical, string ReceiverName, string? ReceiverPhone, DateTime? HandedOverAtUtc);
+    bool IsHistorical, string ReceiverName, string? ReceiverPhone, DateTime? HandedOverAtUtc, bool IsOpening = false);
 
 public sealed record LendingDetail(
     LendingSummary Lending, string? ReceiverNationalId, Guid? PledgeAttachmentId, Guid CreatedByEmployeeId,
@@ -104,6 +106,16 @@ public sealed record CreateLendingCommand(
     Guid FamilyId, Guid? BeneficiaryId, Guid? NeedLineId, Guid WarehouseId, string Purpose, string PeriodType, DateOnly? LentOn,
     DateOnly? ExpectedReturnDate, string ReceiverName, string? ReceiverNationalId, string? ReceiverPhone, bool IsHistorical,
     string? Notes, IReadOnlyList<Guid>? UnitIds) : ICommand<LendingCreated>;
+
+/// <summary>LR-FIX-1 «قرض قائم» (owner decision): devices already with a household when the system started. Creates
+/// <see cref="Count"/> units of <see cref="ProductId"/> directly on loan (no stock row, no ledger row), the lending handed
+/// over at <see cref="LentOn"/> (≤ today). Lending.Manage + Retirement.Approve. <see cref="WarehouseId"/> is where the units
+/// come back to on return; <see cref="SupplierId"/> the donor (optional).</summary>
+public sealed record CreateOpeningLendingCommand(
+    Guid FamilyId, Guid? BeneficiaryId, Guid? NeedLineId, Guid WarehouseId, Guid ProductId, Guid? SupplierId, int Count,
+    IReadOnlyList<string>? SerialNumbers, string Condition, decimal? UnitValue, string Purpose, string PeriodType, DateOnly LentOn,
+    DateOnly? ExpectedReturnDate, string ReceiverName, string? ReceiverNationalId, string? ReceiverPhone, string? Notes)
+    : ICommand<LendingCreated>;
 
 public sealed record UpdateLendingCommand(
     Guid Id, Guid? BeneficiaryId, Guid? NeedLineId, string Purpose, string PeriodType, DateOnly? LentOn, DateOnly? ExpectedReturnDate,
@@ -177,12 +189,12 @@ public sealed record CancelRetirementCommand(Guid Id) : ICommand;
 
 public sealed record RetirementLineDetail(
     Guid Id, Guid? UnitId, string? UnitNumber, Guid ProductId, string ProductNameAr, Guid BatchId, decimal Quantity,
-    string? PreviousUnitStatus, decimal? UnitValueSnapshot);
+    string? PreviousUnitStatus, decimal? UnitValueSnapshot, bool IsLost = false);
 
 public sealed record RetirementSummary(
     Guid Id, string Number, Guid WarehouseId, string Reason, string ReasonAr, string? DisposalMethod, string? DisposalMethodAr,
     string Status, string StatusAr, Guid RequestedByEmployeeId, DateTime RequestedAtUtc, Guid? DecidedByEmployeeId, DateTime? DecidedAtUtc,
-    int Lines, decimal? TotalValue, Guid? SourceReturnId, bool CanDecide);
+    int Lines, decimal? TotalValue, Guid? SourceReturnId, bool CanDecide, bool HasLostLines = false);
 
 public sealed record RetirementDetail(RetirementSummary Request, string? Details, string? DecisionNote, IReadOnlyList<RetirementLineDetail> Lines);
 
@@ -190,6 +202,12 @@ public sealed record GetRetirementRequestsQuery(
     string? Status, string? Reason, Guid? WarehouseId, DateOnly? From, DateOnly? To, int? Page, int? PageSize) : IQuery<IReadOnlyList<RetirementSummary>>;
 
 public sealed record GetRetirementRequestQuery(Guid Id) : IQuery<RetirementDetail>;
+
+/// <summary>LR-FIX-1 «عُثر عليه»: a device retired as lost comes back to <see cref="WarehouseId"/> as Available (or
+/// UnderMaintenance when <see cref="Condition"/> is Damaged), stock +1.</summary>
+public sealed record MarkLendableUnitFoundCommand(Guid Id, Guid WarehouseId, string Condition, string Note) : ICommand;
+
+public sealed record MarkLendableUnitFoundRequest(Guid WarehouseId, string Condition, string Note);
 
 // ---------------------------------------------------------------- reports (L7)
 
@@ -200,7 +218,7 @@ public sealed record LendingDashboard(
 
 public sealed record LendingDashboardRow(
     Guid LendingId, string Number, Guid FamilyId, string? FamilyNumber, string? FamilyNameAr, string ReceiverName, string? ReceiverPhone,
-    DateOnly LentOn, DateOnly? ExpectedReturnDate, int OpenUnits, int DaysOut);
+    DateOnly LentOn, DateOnly? ExpectedReturnDate, int OpenUnits, int DaysOut, string? FamilyPhone = null, string? ContactPhone = null);
 
 public sealed record GetLendingDashboardQuery(Guid? WarehouseId, Guid? ProductId) : IQuery<LendingDashboard>;
 

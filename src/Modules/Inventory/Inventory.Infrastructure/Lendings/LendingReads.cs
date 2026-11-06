@@ -2,6 +2,7 @@ using BuildingBlocks;
 using Inventory.Contracts;
 using Inventory.Contracts.Lending;
 using Inventory.Domain;
+using Inventory.Domain.Enums;
 using Inventory.Domain.Lending;
 using Inventory.Infrastructure.Access;
 using Inventory.Infrastructure.Settings;
@@ -151,5 +152,87 @@ internal static class LendableStockGap
     /// <summary>Units of the product that are not Retired / Voided - the flag can't be turned off while any exist.</summary>
     public static Task<bool> HasLiveUnitsAsync(InventoryDbContext db, Guid productId, CancellationToken ct) =>
         db.LendableUnits.AnyAsync(u => u.ProductId == productId && u.Status != LendableUnitStatus.Retired && u.Status != LendableUnitStatus.Voided, ct);
+
+    /// <summary>
+    /// LR-FIX-1 (D7): the numbers of the open documents that still carry a line for the product - Draft receipts,
+    /// distributions, supplier returns, adjustments, kitchen issues, and Draft or Dispatched transfers. While any exists the
+    /// lendable flag can't be turned on: confirming one afterwards would move stock without moving a unit.
+    /// </summary>
+    public static async Task<List<string>> OpenDocumentsAsync(InventoryDbContext db, Guid productId, CancellationToken ct)
+    {
+        List<string> numbers = [];
+        numbers.AddRange(await db.StockReceipts.Where(r => r.Status == ReceiptStatus.Draft
+            && db.StockReceiptItems.Any(i => i.ReceiptId == r.Id && i.ProductId == productId)).Select(r => r.ReceiptNumber).ToListAsync(ct));
+        numbers.AddRange(await db.Distributions.Where(d => d.Status == DistributionStatus.Draft
+            && db.DistributionItems.Any(i => i.DistributionId == d.Id && i.ProductId == productId)).Select(d => d.DistributionNumber).ToListAsync(ct));
+        numbers.AddRange(await db.StockReturns.Where(r => r.Status == ReturnStatus.Draft
+            && db.StockReturnItems.Any(i => i.ReturnId == r.Id && i.ProductId == productId)).Select(r => r.ReturnNumber).ToListAsync(ct));
+        numbers.AddRange(await db.StockAdjustments.Where(a => a.Status == AdjustmentStatus.Draft
+            && db.StockAdjustmentItems.Any(i => i.AdjustmentId == a.Id && i.ProductId == productId)).Select(a => a.AdjustmentNumber).ToListAsync(ct));
+        numbers.AddRange(await db.KitchenIssues.Where(k => k.Status == KitchenIssueStatus.Draft
+            && db.KitchenIssueItems.Any(i => i.IssueId == k.Id && i.ProductId == productId)).Select(k => k.Number).ToListAsync(ct));
+        numbers.AddRange(await db.StockTransfers.Where(t => (t.Status == TransferStatus.Draft || t.Status == TransferStatus.Dispatched)
+            && db.StockTransferItems.Any(i => i.TransferId == t.Id && i.ProductId == productId)).Select(t => t.TransferNumber).ToListAsync(ct));
+        return numbers;
+    }
+#pragma warning restore AMS0002
+
+    /// <summary>
+    /// LR-FIX-1 (D7, D12): true when any of the products is lendable - the confirm-time re-check of the add-time guard, for a
+    /// line added before the flag was turned on. Master data only (no watched set).
+    /// </summary>
+    public static async Task<bool> AnyLendableAsync(InventoryDbContext db, IReadOnlyCollection<Guid> productIds, CancellationToken ct)
+    {
+        // FOR SHARE on every product row (ordered): the toggle takes FOR UPDATE and then counts open documents, so a confirm
+        // and a toggle can't both see "not lendable" / "no open document".
+        Guid[] ids = [.. productIds.Distinct().Order()];
+        List<bool> flags = await db.Database.SqlQuery<bool>(
+            $"SELECT \"IsLendable\" AS \"Value\" FROM inv.\"Products\" WHERE \"Id\" = ANY({ids}) ORDER BY \"Id\" FOR SHARE").ToListAsync(ct);
+        return flags.Contains(true);
+    }
+
+    /// <summary>LR-FIX-1: the product row lock the toggle, the registration and a receipt confirm take, so they never interleave.</summary>
+    public static Task<List<Guid>> LockProductAsync(InventoryDbContext db, Guid productId, bool exclusive, CancellationToken ct) =>
+        exclusive
+            ? db.Database.SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM inv.\"Products\" WHERE \"Id\" = {productId} FOR UPDATE").ToListAsync(ct)
+            : db.Database.SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM inv.\"Products\" WHERE \"Id\" = {productId} FOR SHARE").ToListAsync(ct);
+}
+
+/// <summary>
+/// LR-FIX-1 (owner decision): a <i>lost line</i> is a unit line of a retirement request raised by a return whose line for that
+/// unit was <see cref="ReturnLineOutcome.Lost"/>. A lost line is final - the request can only be approved; the device, if
+/// found later, comes back through «عُثر عليه».
+/// </summary>
+internal static class LostUnits
+{
+    /// <summary>(request id, unit id) of every lost line of the given requests. Callers already scope-checked the requests.</summary>
+#pragma warning disable AMS0002 // the caller already passed the request's warehouse scope (or org-wide approval) - the ids come from it
+    public static async Task<HashSet<(Guid RequestId, Guid UnitId)>> ForRequestsAsync(
+        InventoryDbContext db, IReadOnlyCollection<Guid> requestIds, CancellationToken ct)
+    {
+        var rows = await db.RetirementRequestItems
+            .Where(i => requestIds.Contains(i.RequestId) && i.UnitId != null)
+            .Join(db.RetirementRequests.Where(r => r.SourceReturnId != null), i => i.RequestId, r => r.Id, (i, r) => new { i.RequestId, i.UnitId, r.SourceReturnId })
+            .Where(x => db.LendingReturnItems.Any(ri => ri.ReturnId == x.SourceReturnId && ri.Outcome == ReturnLineOutcome.Lost
+                && db.LendingItems.Any(li => li.Id == ri.LendingItemId && li.UnitId == x.UnitId)))
+            .Select(x => new { x.RequestId, UnitId = x.UnitId!.Value })
+            .ToListAsync(ct);
+        return [.. rows.Select(r => (r.RequestId, r.UnitId))];
+    }
+
+    /// <summary>The household and lending a Retired unit was lost from: its latest approved lost line, else null.</summary>
+    public static async Task<(Guid RequestId, string RequestNumber, Guid WarehouseId, Guid FamilyId, Guid LendingId, string LendingNumber)?> LastLostAsync(
+        InventoryDbContext db, Guid unitId, CancellationToken ct)
+    {
+        var row = await db.RetirementRequestItems.Where(i => i.UnitId == unitId)
+            .Join(db.RetirementRequests.Where(r => r.Status == RetirementStatus.Approved && r.SourceReturnId != null),
+                i => i.RequestId, r => r.Id, (i, r) => new { r.Id, r.Number, r.WarehouseId, r.SourceReturnId, r.DecidedAtUtc })
+            .Join(db.LendingReturns, x => x.SourceReturnId, ret => ret.Id, (x, ret) => new { x.Id, x.Number, x.WarehouseId, x.SourceReturnId, x.DecidedAtUtc, ret.LendingId })
+            .Join(db.Lendings, x => x.LendingId, l => l.Id, (x, l) => new { x.Id, x.Number, x.WarehouseId, x.SourceReturnId, x.DecidedAtUtc, l.FamilyId, LendingId = l.Id, LendingNumber = l.Number })
+            .Where(x => db.LendingReturnItems.Any(ri => ri.ReturnId == x.SourceReturnId && ri.Outcome == ReturnLineOutcome.Lost
+                && db.LendingItems.Any(li => li.Id == ri.LendingItemId && li.UnitId == unitId)))
+            .OrderByDescending(x => x.DecidedAtUtc).FirstOrDefaultAsync(ct);
+        return row is null ? null : (row.Id, row.Number, row.WarehouseId, row.FamilyId, row.LendingId, row.LendingNumber);
+    }
 #pragma warning restore AMS0002
 }

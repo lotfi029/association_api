@@ -36,6 +36,12 @@ public sealed record LentUnitRetired(
     Guid EventId, DateTimeOffset OccurredAtUtc, Guid UnitId, string UnitNumber, string ProductNameAr, Guid FamilyId, string Reason,
     string RetirementNumber, Guid? LendingId, string? LendingNumber) : IIntegrationEvent;
 
+/// <summary>LR-FIX-1: a unit lost on a loan of <see cref="FamilyId"/> (and retired) was found and came back to a warehouse.
+/// Never rename, move or shrink (K0).</summary>
+public sealed record LentUnitFound(
+    Guid EventId, DateTimeOffset OccurredAtUtc, Guid UnitId, string UnitNumber, string ProductNameAr, Guid FamilyId, string RetirementNumber,
+    Guid? LendingId, string? LendingNumber) : IIntegrationEvent;
+
 /// <summary>Owner review R6: an open lending followed the surviving household of a merge.</summary>
 public sealed record LendingMovedByMerge(
     Guid EventId, DateTimeOffset OccurredAtUtc, Guid LendingId, string Number, Guid FromFamilyId, Guid ToFamilyId) : IIntegrationEvent;

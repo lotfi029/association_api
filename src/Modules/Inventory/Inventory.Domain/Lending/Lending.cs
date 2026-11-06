@@ -38,6 +38,9 @@ internal sealed class Lending : Entity, IAuditable
     public string? CancelReason { get; private set; }
     public bool IsHistorical { get; private set; }
 
+    /// <summary>LR-FIX-1 «قرض قائم»: an opening loan - the units were created on loan, no stock ever left a warehouse.</summary>
+    public bool IsOpening { get; private set; }
+
     /// <summary>Owner review R6: the household this open loan belonged to before a merge moved it to the survivor.</summary>
     public Guid? MergedFromFamilyId { get; private set; }
 
@@ -174,6 +177,18 @@ internal sealed class Lending : Entity, IAuditable
         HandedOverByEmployeeId = employeeId;
         HandedOverAtUtc = atUtc;
         Touch();
+        return Result.Success();
+    }
+
+    /// <summary>LR-FIX-1: marks a historical Draft as an opening loan (before <see cref="HandOver"/>).</summary>
+    public Result MarkOpening()
+    {
+        if (Status != LendingStatus.Draft || !IsHistorical)
+        {
+            return LendingErrors.NotDraft;
+        }
+
+        IsOpening = true;
         return Result.Success();
     }
 

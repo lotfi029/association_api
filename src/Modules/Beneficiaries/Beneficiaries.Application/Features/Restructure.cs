@@ -124,21 +124,22 @@ internal sealed class ChangeFamilyHeadValidator : AbstractValidator<ChangeFamily
 /// FAM-A5 (F1): an old head recorded Deceased or Left is checked like a member status change (409
 /// <c>Beneficiary.HasLiveSponsorship</c>).</summary>
 internal sealed class ChangeFamilyHeadHandler(
-    BeneficiariesDbContext db, IEnumerable<IBeneficiaryUsageProbe> probes, ICurrentUser currentUser, TimeProvider timeProvider)
-    : ICommandHandler<ChangeFamilyHeadCommand>
+    BeneficiariesDbContext db, IEnumerable<IBeneficiaryUsageProbe> probes, IEnumerable<IFamilyRestructureBlockerProbe> blockers,
+    ICurrentUser currentUser, TimeProvider timeProvider)
+    : ICommandHandler<ChangeFamilyHeadCommand, IReadOnlyList<string>>
 {
-    public async Task<Result> HandleAsync(ChangeFamilyHeadCommand command, CancellationToken ct = default)
+    public async Task<Result<IReadOnlyList<string>>> HandleAsync(ChangeFamilyHeadCommand command, CancellationToken ct = default)
     {
         await RestructureRules.LockFamiliesAsync(db, [command.FamilyId], ct);
         Family? family = await db.Families.FirstOrDefaultAsync(b => b.Id == command.FamilyId, ct);
         if (family is null)
         {
-            return Result.Failure(FamilyErrors.NotFound);
+            return Result.Failure<IReadOnlyList<string>>(FamilyErrors.NotFound);
         }
 
         if (family.MergedIntoId is not null)
         {
-            return Result.Failure(FamilyErrors.AlreadyMerged);
+            return Result.Failure<IReadOnlyList<string>>(FamilyErrors.AlreadyMerged);
         }
 
         await AdvisoryLock.AcquireXactAsync(db, [FamilyLinkLock.KeyFor(family.Id)], ct); // FC A2 (F8): family key before person keys
@@ -146,7 +147,7 @@ internal sealed class ChangeFamilyHeadHandler(
         Beneficiary? newHead = active.FirstOrDefault(m => m.Id == command.NewHeadMemberId);
         if (newHead is null || newHead.IsHead)
         {
-            return Result.Failure(FamilyErrors.NewHeadInvalid);
+            return Result.Failure<IReadOnlyList<string>>(FamilyErrors.NewHeadInvalid);
         }
 
         Beneficiary? oldHead = active.FirstOrDefault(m => m.IsHead);
@@ -154,7 +155,7 @@ internal sealed class ChangeFamilyHeadHandler(
             RestructureRules.Match(command.Relations, [.. active.Where(m => m.Id != newHead.Id).Select(m => m.Id)]);
         if (relations is null)
         {
-            return Result.Failure(FamilyErrors.RelationsIncomplete);
+            return Result.Failure<IReadOnlyList<string>>(FamilyErrors.RelationsIncomplete);
         }
 
         DateOnly today = OrganizationCalendar.Today(timeProvider);
@@ -166,12 +167,14 @@ internal sealed class ChangeFamilyHeadHandler(
             Result live = await BeneficiaryWriter.CheckNoLiveUsageAsync(db, probes, oldHead.Id, ct);
             if (live.IsFailure)
             {
-                return live;
+                return Result.Failure<IReadOnlyList<string>>(live.Error);
             }
         }
 
         var before = active.Select(m => new { m.Id, m.BeneficiaryNumber, relation = m.Relation.ToString() }).ToList();
         string familyNameBefore = family.NameAr;
+
+        IReadOnlyList<string> warnings = [];
 
         // 1st save: the old head steps down (and may leave or die) - the database never holds two active heads.
         if (oldHead is not null)
@@ -186,11 +189,15 @@ internal sealed class ChangeFamilyHeadHandler(
             Result steppedDown = oldHead.StepDown(relation, other, status, command.StatusDate ?? today, status == BeneficiaryStatus.Active ? null : command.ReasonText);
             if (steppedDown.IsFailure)
             {
-                return steppedDown.Error;
+                return Result.Failure<IReadOnlyList<string>>(steppedDown.Error);
             }
 
             await db.SaveChangesAsync(ct);
             await NeedLifecycle.CancelOpenLinesAsync(db, oldHead.Id, status, command.StatusDate ?? today, ct); // ERD rule 15
+            if (status is BeneficiaryStatus.Deceased or BeneficiaryStatus.Left)
+            {
+                warnings = await LendingWarnings.ForMemberAsync(db, blockers, oldHead, status, currentUser, timeProvider, ct); // LR-FIX-1
+            }
         }
 
         // 2nd save: the new head, everyone's relation to them, the family name, the event.
@@ -211,7 +218,7 @@ internal sealed class ChangeFamilyHeadHandler(
             Result renamed = family.Rename(newHead.FullNameAr);
             if (renamed.IsFailure)
             {
-                return renamed.Error;
+                return Result.Failure<IReadOnlyList<string>>(renamed.Error);
             }
 
         }
@@ -232,12 +239,12 @@ internal sealed class ChangeFamilyHeadHandler(
             RestructureRules.Actor(currentUser), timeProvider.GetUtcNow().UtcDateTime).AddTo(db.FamilyEvents);
         if (familyEvent1.IsFailure)
         {
-            return familyEvent1.Error;
+            return Result.Failure<IReadOnlyList<string>>(familyEvent1.Error);
         }
 
         await db.SaveChangesAsync(ct);
         await FamilyTotalsService.RecomputeAsync(db, family.Id, ct); // an old head who died or left leaves the count
-        return Result.Success();
+        return Result.Success(warnings);
     }
 }
 
@@ -383,13 +390,22 @@ internal sealed class MoveBeneficiariesHandler(
         }
 
         // LR (owner review R1): a person holding lent units can't move - the units are the household's; return them first.
-        foreach (IFamilyRestructureBlockerProbe probe in probes)
+        List<string> holders = [];
+        foreach (Beneficiary m in moved)
         {
-            if ((await probe.CountForMembersAsync(source.Id, [.. moved.Select(m => m.Id)], ct))
-                .Any(b => b.Code == FamilyRestructureBlockerCodes.OpenLending && b.Count > 0))
+            foreach (IFamilyRestructureBlockerProbe probe in probes)
             {
-                return Result.Failure<MoveResult>(FamilyErrors.HasOpenLendings);
+                if ((await probe.CountForMembersAsync(source.Id, [m.Id], ct)).Any(b => b.Code == FamilyRestructureBlockerCodes.OpenLending && b.Count > 0))
+                {
+                    holders.Add(m.FullNameAr);
+                    break;
+                }
             }
+        }
+
+        if (holders.Count > 0)
+        {
+            return Result.Failure<MoveResult>(FamilyErrors.HasOpenLendings(holders));
         }
 
         // A split's new family: the family-create checks, then its row.

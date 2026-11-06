@@ -57,6 +57,7 @@ internal static class LendingRows
             l.ActualEndDate,
             l.Status,
             l.IsHistorical,
+            l.IsOpening,
             l.ReceiverName,
             l.ReceiverPhone,
             l.HandedOverAtUtc,
@@ -69,13 +70,14 @@ internal static class LendingRows
             LendingDue.IsOverdue(l.Status, l.PeriodType, l.ExpectedReturnDate, today),
             LendingDue.IsDueSoon(l.Status, l.PeriodType, l.ExpectedReturnDate, today, due),
             LendingDue.IsOpenFollowUp(l.Status, l.PeriodType, l.LentOn, today, due),
-            LendingDue.DaysOut(l.Status, l.LentOn, l.ActualEndDate, today), l.IsHistorical, l.ReceiverName, l.ReceiverPhone, l.HandedOverAtUtc))];
+            LendingDue.DaysOut(l.Status, l.LentOn, l.ActualEndDate, today), l.IsHistorical, l.ReceiverName, l.ReceiverPhone, l.HandedOverAtUtc, l.IsOpening))];
     }
 }
 
 /// <summary>Inventory.Lending.View - GET /api/inventory/lendings (RP2 shape): status, period type, due, the §2.7 pair, household,
 /// product, lent-on range, search (number / receiver). Newest first.</summary>
-internal sealed class GetLendingsHandler(InventoryDbContext db, IWarehouseContext warehouseContext, TimeProvider timeProvider)
+internal sealed class GetLendingsHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, TimeProvider timeProvider, ICurrentUser currentUser, INeedLineDirectory needLines)
     : IQueryHandler<GetLendingsQuery, IReadOnlyList<LendingSummary>>
 {
     public async Task<Result<IReadOnlyList<LendingSummary>>> HandleAsync(GetLendingsQuery q, CancellationToken ct = default)
@@ -144,11 +146,14 @@ internal sealed class GetLendingsHandler(InventoryDbContext db, IWarehouseContex
         }
 
         List<LendingSummary> rows = await LendingRows.ToSummariesAsync(db, lendings, today, due, ct);
+        HashSet<Guid> hidden = await LendingPurpose.HiddenLinesAsync(needLines, currentUser, rows.Select(r => r.NeedLineId), ct);
+        rows = [.. rows.Select(r => r with { Purpose = LendingPurpose.Show(r.Purpose, r.NeedLineId, hidden) })];
         return Result.Success<IReadOnlyList<LendingSummary>>(new PagedList<LendingSummary>(rows, total));
     }
 }
 
-internal sealed class GetLendingHandler(InventoryDbContext db, IWarehouseContext warehouseContext, TimeProvider timeProvider)
+internal sealed class GetLendingHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, TimeProvider timeProvider, ICurrentUser currentUser, INeedLineDirectory needLines)
     : IQueryHandler<GetLendingQuery, LendingDetail>
 {
     public async Task<Result<LendingDetail>> HandleAsync(GetLendingQuery q, CancellationToken ct = default)
@@ -162,6 +167,8 @@ internal sealed class GetLendingHandler(InventoryDbContext db, IWarehouseContext
 
         DateOnly today = OrganizationCalendar.Today(timeProvider);
         LendingSummary summary = (await LendingRows.ToSummariesAsync(db, one, today, await LendingDue.SettingsAsync(db, ct), ct))[0];
+        HashSet<Guid> hidden = await LendingPurpose.HiddenLinesAsync(needLines, currentUser, [summary.NeedLineId], ct);
+        summary = summary with { Purpose = LendingPurpose.Show(summary.Purpose, summary.NeedLineId, hidden) };
         List<LendingItemDetail> items = await LendingLines.ReadAsync(db, [lending.Id], ct);
         List<PeriodChangeItem> changes = [.. (await db.LendingPeriodChanges.Where(c => c.LendingId == lending.Id).OrderBy(c => c.AtUtc).ToListAsync(ct))
             .Select(c => new PeriodChangeItem(c.Id, c.ChangeType.ToString(), LendingLabels.Ar(c.ChangeType), c.OldPeriodType.ToString(), c.OldDate,
@@ -388,7 +395,8 @@ internal sealed class GetLendingAttachmentFileHandler(InventoryDbContext db, IWa
 /// association header, LND number, household number + name, receiver, units table, purpose, period, the pledge text,
 /// signatures. Printed from the Draft (or later).</summary>
 internal sealed class GetLendingPledgePdfHandler(
-    InventoryDbContext db, IWarehouseContext warehouseContext, IFamilyDirectory families, IConfiguration configuration, TimeProvider timeProvider)
+    InventoryDbContext db, IWarehouseContext warehouseContext, IFamilyDirectory families, IConfiguration configuration, TimeProvider timeProvider,
+    ICurrentUser currentUser, INeedLineDirectory needLines)
     : IQueryHandler<GetLendingPledgePdfQuery, LendingFile>
 {
     public const string PledgeText =
@@ -405,6 +413,7 @@ internal sealed class GetLendingPledgePdfHandler(
 
         FamilyRef? family = (await families.GetAsync([l.FamilyId], ct)).FirstOrDefault();
         List<LendingItemDetail> items = await LendingLines.ReadAsync(db, [l.Id], ct);
+        string purpose = LendingPurpose.Show(l.Purpose, l.NeedLineId, await LendingPurpose.HiddenLinesAsync(needLines, currentUser, [l.NeedLineId], ct));
         string period = l.PeriodType == LendingPeriodType.Open
             ? "مفتوحة حتى الإرجاع أو طلب الجمعية"
             : $"حتى تاريخ {LendingWrites.Date(l.ExpectedReturnDate)}";
@@ -417,7 +426,7 @@ internal sealed class GetLendingPledgePdfHandler(
                     ("رقم الإعارة", l.Number), ("التاريخ", LendingWrites.Date(l.LentOn)),
                     ("المستفيد", family is null ? "—" : $"{family.Number} - {family.FullNameAr}"), ("المستلم", l.ReceiverName),
                     ("الرقم القومي للمستلم", l.ReceiverNationalId ?? "—"), ("هاتف المستلم", l.ReceiverPhone ?? "—"),
-                    ("الغرض", l.Purpose), ("المدة", period),
+                    ("الغرض", purpose), ("المدة", period),
                 ]),
                 new DocSection(1, "الأجهزة"),
                 new DocTable(

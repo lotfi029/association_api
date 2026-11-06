@@ -1,3 +1,4 @@
+using Beneficiaries.Contracts;
 using BuildingBlocks;
 using Inventory.Contracts;
 using Inventory.Contracts.Lending;
@@ -13,7 +14,9 @@ namespace Inventory.Infrastructure.Lendings;
 /// <para><b>AMS0002 (non-handler list):</b> every method is an org-wide read of one household's (or one donor's) lending, gated by
 /// the Beneficiaries / Suppliers route that calls it (the <c>IFamilySponsorshipReader</c> precedent).</para>
 /// </summary>
-internal sealed class LendingDirectory(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider)
+internal sealed class LendingDirectory(
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider, INeedLineDirectory needLines,
+    BuildingBlocks.Web.Files.IFileStorage fileStorage)
     : ILendingDirectory
 {
     /// <summary>An object-initializer row (not a positional record): EF can filter and order on its members after the projection.</summary>
@@ -79,7 +82,9 @@ internal sealed class LendingDirectory(InventoryDbContext db, IWarehouseContext 
             ReturnNumber = db.LendingReturns.Where(r => r.Id == i.ReturnId).Select(r => r.Number).FirstOrDefault(),
             FamilyId = l.FamilyId,
         };
+#pragma warning restore AMS0002
 
+#pragma warning disable AMS0002 // org-wide household / donor reads behind the Beneficiaries / Suppliers routes - see class doc
     public async Task<FamilyLendingSummary> GetFamilySummaryAsync(IReadOnlyCollection<Guid> familyIds, CancellationToken ct = default)
     {
         DateOnly today = OrganizationCalendar.Today(timeProvider);
@@ -100,7 +105,9 @@ internal sealed class LendingDirectory(InventoryDbContext db, IWarehouseContext 
             rows.Count == 0 ? null : rows.Max(r => r.LentOn),
             rows.Where(r => r.ReturnedOn is not null).Select(r => r.ReturnedOn).DefaultIfEmpty().Max());
     }
+#pragma warning restore AMS0002
 
+#pragma warning disable AMS0002 // org-wide household / donor reads behind the Beneficiaries / Suppliers routes - see class doc
     public async Task<(IReadOnlyList<FamilyLendingItem> Items, int Total)> GetFamilyItemsAsync(
         IReadOnlyCollection<Guid> familyIds, Guid? memberId, string state, DateOnly? from, DateOnly? to, int? page, int? pageSize, CancellationToken ct = default)
     {
@@ -138,9 +145,10 @@ internal sealed class LendingDirectory(InventoryDbContext db, IWarehouseContext 
         LendingDueSettings due = await LendingDue.SettingsAsync(db, ct);
         bool manager = currentUser.HasPermission(InventoryPermissions.Lending.Manage);
         List<Row> rows = await q.ToListAsync(ct);
+        HashSet<Guid> hidden = await LendingPurpose.HiddenLinesAsync(needLines, currentUser, rows.Select(r => r.NeedLineId), ct);
         return ([.. rows.Select(r => new FamilyLendingItem(
             r.LendingId, r.Number, r.LendingStatus.ToString(), r.ItemId, r.UnitId, r.UnitNumber, r.ProductId, r.ProductNameAr, r.SerialNumber,
-            r.BeneficiaryId, r.NeedLineId, r.Purpose, r.WarehouseId, r.LentOn, r.PeriodType.ToString(), LendingLabels.Ar(r.PeriodType), r.Expected,
+            r.BeneficiaryId, r.NeedLineId, LendingPurpose.Show(r.Purpose, r.NeedLineId, hidden), r.WarehouseId, r.LentOn, r.PeriodType.ToString(), LendingLabels.Ar(r.PeriodType), r.Expected,
             r.ReturnedOn, (r.ReturnedOn ?? today).DayNumber - r.LentOn.DayNumber, r.ConditionOut.ToString(), LendingLabels.Ar(r.ConditionOut),
             r.ConditionIn?.ToString(), r.ConditionIn is { } ci ? LendingLabels.Ar(ci) : null, r.ClosedAtUtc is null ? "open" : "closed",
             r.Outcome?.ToString(), OutcomeAr(r), r.ReturnId, r.ReturnNumber,
@@ -149,7 +157,9 @@ internal sealed class LendingDirectory(InventoryDbContext db, IWarehouseContext 
             r.ClosedAtUtc is null && LendingDue.IsOpenFollowUp(r.LendingStatus, r.PeriodType, r.LentOn, today, due),
             Late(r), manager && (warehouseContext.CanOperateAllWarehouses || warehouseContext.KeptWarehouseIds.Contains(r.WarehouseId)), r.FamilyId))], total);
     }
+#pragma warning restore AMS0002
 
+#pragma warning disable AMS0002 // org-wide household / donor reads behind the Beneficiaries / Suppliers routes - see class doc
     public async Task<(IReadOnlyList<FamilyLendingEvent> Items, int Total)> GetFamilyEventsAsync(
         IReadOnlyCollection<Guid> familyIds, int? page, int? pageSize, CancellationToken ct = default)
     {
@@ -166,14 +176,30 @@ internal sealed class LendingDirectory(InventoryDbContext db, IWarehouseContext 
             e.Id, e.OccurredAtUtc, e.EventType.ToString(), LendingLabels.Ar(e.EventType), e.UnitNumber, e.NameAr, e.DocumentType, e.DocumentId,
             e.DocumentNumber, e.BeneficiaryId, e.Note))], total);
     }
+#pragma warning restore AMS0002
 
+#pragma warning disable AMS0002 // org-wide household / donor reads behind the Beneficiaries / Suppliers routes - see class doc
     public async Task<IReadOnlyList<FamilyPledge>> GetFamilyAttachmentsAsync(IReadOnlyCollection<Guid> familyIds, CancellationToken ct = default) =>
         await (from a in db.LendingAttachments
                join l in db.Lendings on a.OwnerId equals l.Id
                where a.OwnerType == LendingAttachmentOwner.Lending && a.Kind == LendingAttachmentKind.Pledge && a.IsActive && familyIds.Contains(l.FamilyId)
                orderby a.CreatedAtUtc descending
                select new FamilyPledge(a.Id, l.Id, l.Number, a.OriginalName, a.CreatedAtUtc)).ToListAsync(ct);
+#pragma warning restore AMS0002
 
+#pragma warning disable AMS0002 // org-wide household / donor reads behind the Beneficiaries / Suppliers routes - see class doc
+    public async Task<FamilyPledgeFile?> GetPledgeFileAsync(IReadOnlyCollection<Guid> familyIds, Guid attachmentId, CancellationToken ct = default)
+    {
+        var a = await (from x in db.LendingAttachments
+                       join l in db.Lendings on x.OwnerId equals l.Id
+                       where x.Id == attachmentId && x.OwnerType == LendingAttachmentOwner.Lending && x.Kind == LendingAttachmentKind.Pledge && x.IsActive
+                           && familyIds.Contains(l.FamilyId)
+                       select new { x.RelativePath, x.ContentType, x.OriginalName }).FirstOrDefaultAsync(ct);
+        return a is null ? null : new FamilyPledgeFile(fileStorage.ResolveFullPath(a.RelativePath), a.ContentType, a.OriginalName);
+    }
+#pragma warning restore AMS0002
+
+#pragma warning disable AMS0002 // org-wide household / donor reads behind the Beneficiaries / Suppliers routes - see class doc
     public async Task<IReadOnlyDictionary<Guid, FamilyLendingCounts>> OpenCountsAsync(IReadOnlyCollection<Guid>? familyIds, CancellationToken ct = default)
     {
         DateOnly today = OrganizationCalendar.Today(timeProvider);
@@ -190,30 +216,50 @@ internal sealed class LendingDirectory(InventoryDbContext db, IWarehouseContext 
         {
             g.Key,
             Open = g.Count(),
-            Overdue = g.Count(x => x.PeriodType == LendingPeriodType.Fixed && x.ExpectedReturnDate < today),
             OpenEnded = g.Count(x => x.PeriodType == LendingPeriodType.Open),
         }).ToListAsync(ct);
-        return grouped.ToDictionary(g => g.Key, g => new FamilyLendingCounts(g.Key, g.Open, g.Overdue, g.OpenEnded));
-    }
 
+        // LR-FIX-1 (R7): overdue through the one predicate, LendingDue.WhereOverdue.
+        IQueryable<Domain.Lending.Lending> overdueLendings = LendingDue.WhereOverdue(db.Lendings, today);
+        if (familyIds is not null)
+        {
+            overdueLendings = overdueLendings.Where(l => familyIds.Contains(l.FamilyId));
+        }
+
+        Dictionary<Guid, int> overdue = await (from i in db.LendingItems
+                                               join l in overdueLendings on i.LendingId equals l.Id
+                                               where i.HandedOverAtUtc != null && i.ClosedAtUtc == null
+                                               group i by l.FamilyId into g
+                                               select new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
+        return grouped.ToDictionary(g => g.Key, g => new FamilyLendingCounts(g.Key, g.Open, overdue.GetValueOrDefault(g.Key), g.OpenEnded));
+    }
+#pragma warning restore AMS0002
+
+#pragma warning disable AMS0002 // org-wide household / donor reads behind the Beneficiaries / Suppliers routes - see class doc
     public async Task<IReadOnlyDictionary<Guid, int>> GetMemberOpenCountsAsync(IReadOnlyCollection<Guid> memberIds, CancellationToken ct = default) =>
         (await (from i in db.LendingItems
                 join l in db.Lendings on i.LendingId equals l.Id
                 where i.HandedOverAtUtc != null && i.ClosedAtUtc == null && l.BeneficiaryId != null && memberIds.Contains(l.BeneficiaryId.Value)
                 group i by l.BeneficiaryId!.Value into g
                 select new { g.Key, N = g.Count() }).ToListAsync(ct)).ToDictionary(x => x.Key, x => x.N);
+#pragma warning restore AMS0002
 
+#pragma warning disable AMS0002 // org-wide household / donor reads behind the Beneficiaries / Suppliers routes - see class doc
     public async Task<IReadOnlyList<NeedLineLendingLink>> GetNeedLineLinksAsync(IReadOnlyCollection<Guid> needLineIds, CancellationToken ct = default) =>
         [.. (await db.Lendings.Where(l => l.NeedLineId != null && needLineIds.Contains(l.NeedLineId.Value) && l.Status != LendingStatus.Cancelled && l.Status != LendingStatus.Draft)
             .OrderBy(l => l.LentOn).Select(l => new { NeedLineId = l.NeedLineId!.Value, l.Id, l.Number, l.LentOn, l.Status, l.ActualEndDate }).ToListAsync(ct))
             .Select(x => new NeedLineLendingLink(x.NeedLineId, x.Id, x.Number, x.LentOn, x.Status.ToString(), LendingLabels.Ar(x.Status), x.ActualEndDate))];
+#pragma warning restore AMS0002
 
+#pragma warning disable AMS0002 // org-wide household / donor reads behind the Beneficiaries / Suppliers routes - see class doc
     public async Task<IReadOnlyList<UnitHolderRef>> GetCurrentHolderAsync(IReadOnlyCollection<Guid> unitIds, CancellationToken ct = default) =>
         await (from i in db.LendingItems
                join l in db.Lendings on i.LendingId equals l.Id
                where unitIds.Contains(i.UnitId) && i.HandedOverAtUtc != null && i.ClosedAtUtc == null
                select new UnitHolderRef(i.UnitId, l.Id, l.Number, l.FamilyId, l.BeneficiaryId)).ToListAsync(ct);
+#pragma warning restore AMS0002
 
+#pragma warning disable AMS0002 // org-wide household / donor reads behind the Beneficiaries / Suppliers routes - see class doc
     public async Task<SupplierLendingUnits> BySupplierAsync(Guid supplierId, CancellationToken ct = default)
     {
         var units = await db.LendableUnits.Where(u => u.SupplierId == supplierId && u.Status != LendableUnitStatus.Voided)

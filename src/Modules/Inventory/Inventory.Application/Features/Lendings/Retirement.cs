@@ -92,7 +92,11 @@ internal sealed class CreateRetirementRequestHandler(
             db.RetirementRequestItems.Add(RetirementRequestItem.ForUnit(request.Id, unitId, unit.Status, unit.WarehouseId, unit.UnitValue).ValueOrThrow());
         }
 
-        foreach (RetirementQuantityLine line in command.Lines ?? [])
+        // LR-FIX-1: two lines of one product + batch are one line of their sum - each would pass the stock check alone.
+        IEnumerable<RetirementQuantityLine> quantityLines = (command.Lines ?? [])
+            .GroupBy(l => (l.ProductId, l.BatchId))
+            .Select(g => new RetirementQuantityLine(g.Key.ProductId, g.Key.BatchId, g.Sum(l => l.Quantity)));
+        foreach (RetirementQuantityLine line in quantityLines)
         {
             var product = await db.Products.Where(p => p.Id == line.ProductId).Select(p => new { p.IsLendable }).FirstOrDefaultAsync(ct);
             if (product is null)
@@ -148,7 +152,8 @@ internal sealed class DecideRetirementValidator : AbstractValidator<DecideRetire
 /// CHECK). <b>Approve:</b> quantity lines re-checked and decremented (409 <c>Retirement.InsufficientStock</c> if stock left
 /// meanwhile), in-warehouse units −1 each, all with a <c>Retirement</c> ledger row; units Retired (out of every warehouse);
 /// a unit lost / damaged on a household's loan raises <c>LentUnitRetired</c>. <b>Reject:</b> note required; units back to
-/// their previous status and warehouse (a lost unit found again comes back to stock, +1).
+/// their previous status and warehouse. LR-FIX-1 (owner decision): a request holding a lost line can't be rejected
+/// (409 <c>Retirement.LostLineFinal</c>) - a device found later comes back through «عُثر عليه».
 /// </summary>
 internal sealed class DecideRetirementHandler(
     InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider)
@@ -166,6 +171,11 @@ internal sealed class DecideRetirementHandler(
         if (scope.IsFailure)
         {
             return scope;
+        }
+
+        if (!command.Approve && (await LostUnits.ForRequestsAsync(db, [request.Id], ct)).Count > 0)
+        {
+            return Result.Failure(RetirementErrors.LostLineFinal);
         }
 
         var employeeId = Guid.Parse(currentUser.UserId!);
@@ -273,7 +283,9 @@ internal sealed class DecideRetirementHandler(
     }
 }
 
-/// <summary>Inventory.Retirement.Request - the requester cancels a Pending request; its units go back like a rejection.</summary>
+/// <summary>Inventory.Retirement.Request - the requester cancels a Pending request; its units go back like a rejection.
+/// LR-FIX-1: a request raised by a return is never cancelled (409 <c>Retirement.FromReturn</c>) - its lines came from the
+/// return's decision; a lost line can only be approved.</summary>
 internal sealed class CancelRetirementHandler(
     InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider) : ICommandHandler<CancelRetirementCommand>
 {
@@ -289,6 +301,11 @@ internal sealed class CancelRetirementHandler(
         if (scope.IsFailure)
         {
             return scope;
+        }
+
+        if (request.SourceReturnId is not null)
+        {
+            return Result.Failure((await LostUnits.ForRequestsAsync(db, [request.Id], ct)).Count > 0 ? RetirementErrors.LostLineFinal : RetirementErrors.FromReturn);
         }
 
         var employeeId = Guid.Parse(currentUser.UserId!);
@@ -358,16 +375,18 @@ internal sealed class GetRetirementRequestsHandler(InventoryDbContext db, IWareh
             requests = requests.Where(r => r.WarehouseId == w);
         }
 
+        // LR-FIX-1: RP5 (status=Approved) is dated by the decision, every other list by the request.
+        bool byDecision = q.Status is not null && EnumInput.TryParseDefined(q.Status, out RetirementStatus dated) && dated == RetirementStatus.Approved;
         if (q.From is { } from)
         {
             DateTime start = OrganizationCalendar.LocalDayStartUtc(from);
-            requests = requests.Where(r => r.RequestedAtUtc >= start);
+            requests = byDecision ? requests.Where(r => r.DecidedAtUtc >= start) : requests.Where(r => r.RequestedAtUtc >= start);
         }
 
         if (q.To is { } to)
         {
             DateTime end = OrganizationCalendar.LocalDayStartUtc(to.AddDays(1));
-            requests = requests.Where(r => r.RequestedAtUtc < end);
+            requests = byDecision ? requests.Where(r => r.DecidedAtUtc < end) : requests.Where(r => r.RequestedAtUtc < end);
         }
 
         requests = requests.OrderByDescending(r => r.Number).ThenBy(r => r.Id);
@@ -396,6 +415,7 @@ internal sealed class GetRetirementRequestHandler(InventoryDbContext db, IWareho
         }
 
         RetirementSummary summary = (await RetirementReads.SummariesAsync(db, one, currentUser, ct))[0];
+        HashSet<(Guid RequestId, Guid UnitId)> lost = await LostUnits.ForRequestsAsync(db, [q.Id], ct);
         var lines = await db.RetirementRequestItems.Where(i => i.RequestId == q.Id)
             .Select(i => new
             {
@@ -415,7 +435,7 @@ internal sealed class GetRetirementRequestHandler(InventoryDbContext db, IWareho
             Guid productId = l.ProductId ?? l.Unit!.ProductId;
             return new RetirementLineDetail(
                 l.Id, l.UnitId, l.Unit?.UnitNumber, productId, names.GetValueOrDefault(productId, "—"), l.BatchId ?? l.Unit!.BatchId,
-                l.Quantity ?? 1, l.PreviousUnitStatus?.ToString(), l.UnitValueSnapshot);
+                l.Quantity ?? 1, l.PreviousUnitStatus?.ToString(), l.UnitValueSnapshot, l.UnitId is { } u && lost.Contains((q.Id, u)));
         })];
         return Result.Success(new RetirementDetail(summary, extra.Details, extra.DecisionNote, details));
     }
@@ -444,10 +464,11 @@ internal static class RetirementReads
             Lines = db.RetirementRequestItems.Count(i => i.RequestId == r.Id),
             Value = db.RetirementRequestItems.Where(i => i.RequestId == r.Id).Sum(i => (decimal?)(i.UnitValueSnapshot * (i.Quantity ?? 1))),
         }).ToListAsync(ct);
+        HashSet<(Guid RequestId, Guid UnitId)> lost = await LostUnits.ForRequestsAsync(db, [.. rows.Where(r => r.SourceReturnId != null).Select(r => r.Id)], ct);
         return [.. rows.Select(r => new RetirementSummary(
             r.Id, r.Number, r.WarehouseId, r.Reason.ToString(), LendingLabels.Ar(r.Reason), r.DisposalMethod?.ToString(),
             r.DisposalMethod is { } dm ? LendingLabels.Ar(dm) : null, r.Status.ToString(), LendingLabels.Ar(r.Status), r.RequestedByEmployeeId,
             r.RequestedAtUtc, r.DecidedByEmployeeId, r.DecidedAtUtc, r.Lines, r.Value, r.SourceReturnId,
-            approver && r.Status == RetirementStatus.Pending && r.RequestedByEmployeeId != me))];
+            approver && r.Status == RetirementStatus.Pending && r.RequestedByEmployeeId != me, lost.Any(x => x.RequestId == r.Id)))];
     }
 }

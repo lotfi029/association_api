@@ -12,7 +12,8 @@ public sealed record StockLevelItem(Guid ProductId, Guid WarehouseId, Guid Batch
 /// (the plan's own N2 exit criterion: "a keeper of warehouse A lists stock and sees only A").
 /// <b>INV-FIX-4/H1:</b> paging was added here rather than left for N9 - an unpaged, warehouse-wide
 /// stock listing has no natural upper bound the way a date-ranged report does.</summary>
-public sealed record GetStockQuery(Guid? WarehouseId, Guid? SupplierId, int Page, int PageSize, string? Kind = null) : IQuery<StockListPage>;
+/// <summary>LR-FIX-1: <see cref="ProductId"/> narrows to one product (the register-units batch list).</summary>
+public sealed record GetStockQuery(Guid? WarehouseId, Guid? SupplierId, int Page, int PageSize, string? Kind = null, Guid? ProductId = null) : IQuery<StockListPage>;
 
 public sealed record StockListPage(IReadOnlyList<StockLevelItem> Items, int TotalCount);
 

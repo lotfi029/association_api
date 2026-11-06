@@ -2063,7 +2063,7 @@
     <value>تاريخ الإعارة يجب أن يكون اليوم أو قبله، وليس قبل تاريخ استلام الأجهزة.</value>
   </data>
   <data name="Family.HasOpenLendings" xml:space="preserve">
-    <value>لهذا الفرد عهدة معارة نشطة؛ استلمها قبل نقله.</value>
+    <value>لدى {0} عهدة معارة نشطة؛ استلمها قبل النقل.</value>
   </data>
   <data name="LendingReturn.NotFound" xml:space="preserve">
     <value>مرتجع الإعارة غير موجود.</value>
@@ -2124,5 +2124,20 @@
   </data>
   <data name="Receipt.SerialCountMismatch" xml:space="preserve">
     <value>عدد الأرقام التسلسلية يجب أن يساوي الكمية.</value>
+  </data>
+  <data name="Product.LendableOpenDocuments" xml:space="preserve">
+    <value>مستندات مفتوحة ما زالت تحتوي هذا الصنف: {0}. أكّدها أو ألغها أولًا.</value>
+  </data>
+  <data name="Retirement.LostLineFinal" xml:space="preserve">
+    <value>يحتوي هذا الطلب جهازًا مفقودًا؛ لا يُعتمد إلا بالموافقة. إن عُثر على الجهاز لاحقًا يُسجَّل «عُثر عليه».</value>
+  </data>
+  <data name="Retirement.FromReturn" xml:space="preserve">
+    <value>هذا الطلب ناتج عن إرجاع؛ يُعتمد أو يُرفض ولا يُلغى.</value>
+  </data>
+  <data name="LendableUnit.NotLost" xml:space="preserve">
+    <value>هذا الجهاز لم يُسجَّل مفقودًا.</value>
+  </data>
+  <data name="LendableUnit.InvalidAcquiredOn" xml:space="preserve">
+    <value>تاريخ الاستلام يجب أن يكون اليوم أو قبله.</value>
   </data>
 </root>

@@ -77,7 +77,7 @@ internal sealed class FamilyEventConfiguration : IEntityTypeConfiguration<Family
     {
         builder.ToTable("FamilyEvents", t =>
         {
-            t.HasCheckConstraint("CK_FamilyEvents_Kind", "\"Kind\" BETWEEN 1 AND 13"); // LR: + the «الإعارة» kinds 8..13
+            t.HasCheckConstraint("CK_FamilyEvents_Kind", "\"Kind\" BETWEEN 1 AND 14"); // LR: + the «الإعارة» kinds 8..13; LR-FIX-1: 14
             t.HasCheckConstraint("CK_FamilyEvents_ReasonKind", "\"ReasonKind\" BETWEEN 1 AND 7");
             t.HasCheckConstraint("CK_FamilyEvents_ReasonText", "char_length(\"ReasonText\") BETWEEN 3 AND 500");
         });

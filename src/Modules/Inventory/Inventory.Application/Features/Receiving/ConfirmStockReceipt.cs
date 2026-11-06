@@ -89,12 +89,22 @@ internal sealed class ConfirmStockReceiptHandler(
         var employeeId = Guid.Parse(currentUser.UserId!);
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
 
+        // LR-FIX-1 (D7): the product rows FOR SHARE (the «قابل للإعارة» toggle takes FOR UPDATE), then every lendable line is
+        // re-checked here - a line added before the flag was turned on may be fractional or carry the wrong serial count.
+        await Infrastructure.Lendings.LendableStockGap.AnyLendableAsync(db, [.. items.Select(i => i.ProductId)], ct);
+
         foreach (StockReceiptItem item in items)
         {
             Product? product = await db.Products.FirstOrDefaultAsync(p => p.Id == item.ProductId, ct);
             if (product is null)
             {
                 return Result.Failure(ReceivingErrors.ProductNotFound);
+            }
+
+            Result lendableLine = LendableReceiptLines.Check(product, item.Quantity, item.SerialNumbers);
+            if (lendableLine.IsFailure)
+            {
+                return lendableLine;
             }
 
             ProductBatch batch;
