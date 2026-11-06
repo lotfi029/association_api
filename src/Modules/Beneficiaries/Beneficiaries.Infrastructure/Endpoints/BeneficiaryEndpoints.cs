@@ -54,11 +54,14 @@ internal sealed class BeneficiaryEndpoints : IEndpoint
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
 
         members.MapPost("/{memberId:guid}/status", async (
-            Guid familyId, Guid memberId, MemberStatusRequest request, ICommandHandler<ChangeBeneficiaryStatusCommand> handler, CancellationToken ct) =>
+            Guid familyId, Guid memberId, MemberStatusRequest request, ICommandHandler<ChangeBeneficiaryStatusCommand, IReadOnlyList<string>> handler,
+            CancellationToken ct) =>
         {
-            Result result = await handler.HandleAsync(
+            Result<IReadOnlyList<string>> result = await handler.HandleAsync(
                 new ChangeBeneficiaryStatusCommand(familyId, memberId, request.Status, request.Date, request.Reason ?? string.Empty, request.ReasonKind), ct);
-            return result.Match(Results.NoContent, r => r.ToProblem());
+
+            // LR (R1): 204 as before; 200 { warnings } when the person still holds lent units (a death is never blocked).
+            return result.Match(w => w.Count == 0 ? Results.NoContent() : Results.Ok(new { warnings = w }), r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
 
         // FC A1 (ERD rule 12): the person's own waiting flag (set only on a user's request).

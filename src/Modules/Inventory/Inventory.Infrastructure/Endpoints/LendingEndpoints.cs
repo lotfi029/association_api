@@ -48,6 +48,28 @@ internal sealed class LendingEndpoints : IEndpoint
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Lending.View);
 
+        lendings.MapGet("/dashboard", async (
+            IQueryHandler<GetLendingDashboardQuery, LendingDashboard> handler, CancellationToken ct, Guid? warehouseId = null, Guid? productId = null) =>
+        {
+            Result<LendingDashboard> result = await handler.HandleAsync(new GetLendingDashboardQuery(warehouseId, productId), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Lending.View);
+
+        lendings.MapGet("/products/{productId:guid}/history", async (
+            Guid productId, IQueryHandler<GetProductLendingHistoryQuery, IReadOnlyList<ProductLendingHistoryRow>> handler, HttpContext http, CancellationToken ct,
+            DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null) =>
+        {
+            Result<IReadOnlyList<ProductLendingHistoryRow>> result = await handler.HandleAsync(new GetProductLendingHistoryQuery(productId, from, to, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Lending.View);
+
+        lendings.MapGet("/suppliers/{supplierId:guid}/units", async (
+            Guid supplierId, IQueryHandler<GetSupplierLendableUnitsQuery, SupplierLendingUnits> handler, CancellationToken ct) =>
+        {
+            Result<SupplierLendingUnits> result = await handler.HandleAsync(new GetSupplierLendableUnitsQuery(supplierId), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequireAnyPermission(InventoryPermissions.Lending.View, "Inventory.Suppliers.View", "Finance.Sponsorships.View");
+
         lendings.MapGet("/period-default", async (
             IQueryHandler<GetLendingPeriodDefaultQuery, LendingPeriodDefault> handler, CancellationToken ct, string? productIds = null) =>
         {

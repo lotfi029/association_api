@@ -190,3 +190,26 @@ public sealed record GetRetirementRequestsQuery(
     string? Status, string? Reason, Guid? WarehouseId, DateOnly? From, DateOnly? To, int? Page, int? PageSize) : IQuery<IReadOnlyList<RetirementSummary>>;
 
 public sealed record GetRetirementRequestQuery(Guid Id) : IQuery<RetirementDetail>;
+
+// ---------------------------------------------------------------- reports (L7)
+
+/// <summary>RP1 «لوحة الإعارة» KPIs and its three follow-up lists (receiver phone - D10: staff call them).</summary>
+public sealed record LendingDashboard(
+    int Available, int OnLoan, int OpenEnded, int Overdue, int DueSoon, int UnderMaintenance, int PendingRetirementRequests,
+    IReadOnlyList<LendingDashboardRow> OverdueList, IReadOnlyList<LendingDashboardRow> DueSoonList, IReadOnlyList<LendingDashboardRow> OpenFollowUpList);
+
+public sealed record LendingDashboardRow(
+    Guid LendingId, string Number, Guid FamilyId, string? FamilyNumber, string? FamilyNameAr, string ReceiverName, string? ReceiverPhone,
+    DateOnly LentOn, DateOnly? ExpectedReturnDate, int OpenUnits, int DaysOut);
+
+public sealed record GetLendingDashboardQuery(Guid? WarehouseId, Guid? ProductId) : IQuery<LendingDashboard>;
+
+/// <summary>RP7 «سجل إعارات الصنف»: every loan of every unit of a product.</summary>
+public sealed record ProductLendingHistoryRow(
+    Guid LendingId, string LendingNumber, Guid UnitId, string UnitNumber, Guid FamilyId, DateOnly LentOn, DateOnly? ReturnedOn, int Days,
+    string ConditionOut, string ConditionOutAr, string? ConditionIn, string? ConditionInAr, string? Outcome, string? OutcomeAr);
+
+public sealed record GetProductLendingHistoryQuery(Guid ProductId, DateOnly? From, DateOnly? To, int? Page, int? PageSize)
+    : IQuery<IReadOnlyList<ProductLendingHistoryRow>>;
+
+public sealed record GetSupplierLendableUnitsQuery(Guid SupplierId) : IQuery<SupplierLendingUnits>;

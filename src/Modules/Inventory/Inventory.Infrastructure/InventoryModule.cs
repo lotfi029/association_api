@@ -30,7 +30,9 @@ internal sealed class InventoryModule : IModule
         // N2: the warehouse-scope seam, scoped (per-request) matching IEmployeeContext's own
         // lifetime.
         services.AddScoped<IWarehouseContext, WarehouseContext>();
-        services.AddScoped<global::Beneficiaries.Contracts.IFamilyUsageProbe, Beneficiaries.InventoryFamilyUsageProbe>(); // BS-A4
+        services.AddScoped<global::Beneficiaries.Contracts.IFamilyUsageProbe, Beneficiaries.InventoryFamilyUsageProbe>();
+        services.AddScoped<global::Beneficiaries.Contracts.IBeneficiaryUsageProbe, Beneficiaries.InventoryPersonUsageProbe>(); // LR (R1)
+        services.AddScoped<Contracts.Lending.ILendingDirectory, Lendings.LendingDirectory>(); // LR (plan §7.1) // BS-A4
         services.AddScoped<global::Beneficiaries.Contracts.IFamilyRestructureBlockerProbe, Beneficiaries.InventoryFamilyRestructureBlockerProbe>(); // FAM-A4
 
         // split-sup-ben Phase 3, plan §2: a read-only view of Products for another module's own

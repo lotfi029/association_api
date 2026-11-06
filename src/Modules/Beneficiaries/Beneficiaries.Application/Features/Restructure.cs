@@ -382,6 +382,16 @@ internal sealed class MoveBeneficiariesHandler(
             return Result.Failure<MoveResult>(FamilyErrors.NewHeadInvalid);
         }
 
+        // LR (owner review R1): a person holding lent units can't move - the units are the household's; return them first.
+        foreach (IFamilyRestructureBlockerProbe probe in probes)
+        {
+            if ((await probe.CountForMembersAsync(source.Id, [.. moved.Select(m => m.Id)], ct))
+                .Any(b => b.Code == FamilyRestructureBlockerCodes.OpenLending && b.Count > 0))
+            {
+                return Result.Failure<MoveResult>(FamilyErrors.HasOpenLendings);
+            }
+        }
+
         // A split's new family: the family-create checks, then its row.
         DateOnly today = OrganizationCalendar.Today(timeProvider);
         if (command.Target.NewFamily is NewFamilyInput nf)
@@ -662,6 +672,7 @@ internal sealed class GetFamilyEventsHandler(BeneficiariesDbContext db, IEmploye
         return Result.Success<IReadOnlyList<FamilyEventDto>>([.. events.Select(e => new FamilyEventDto(
             e.Id, e.Kind.ToString(), FamilyLabels.KindAr(e.Kind), e.ReasonKind.ToString(), FamilyLabels.ReasonAr(e.ReasonKind), e.ReasonText,
             JsonDocument.Parse(e.Payload).RootElement.Clone(), e.ActorId,
-            e.ActorId is Guid a ? names.GetValueOrDefault(a) : null, e.AtUtc))]);
+            e.ActorId is Guid a ? names.GetValueOrDefault(a) : null, e.AtUtc,
+            FamilyLabels.IsLending(e.Kind) ? "lending" : "structure", FamilyLabels.IsLending(e.Kind) ? "الإعارة" : "الهيكل"))]);
     }
 }

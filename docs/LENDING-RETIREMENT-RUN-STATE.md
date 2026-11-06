@@ -4,7 +4,7 @@ Plan: `docs/LENDING-RETIREMENT-PLAN.md` · ERD: `docs/LENDING-RETIREMENT-ERD.md`
 
 ## STATUS
 
-L0-L5 done. Current phase: L6.
+L0-L7 + B1 (API) done. Current phase: W1 (web).
 
 ## BRANCHES
 
@@ -142,6 +142,25 @@ L0-L5 done. Current phase: L6.
   - AMS0002 positive control: removing `ApplyWarehouseScope` from `GetLendingsHandler` →
     `error AMS0002: Method 'HandleAsync' reads DbSet<Lending>` (+ `DbSet<LendableUnit>`); restored → 0 errors.
 
+- **L6 + B1 + L7** (`LR-L6..L7`). `node tools/proofs/lending/run.mjs` (full chain) → **`LR: 33/33 passed`**. Quoted:
+  - 6.1 a lending against a household-level OneTime need line → the line Fulfilled (4) (D-L3), one family event:
+    `«استلم KPROOF-LR كرسي متحرك … AST_000064 (LND_000049) — حتى 06/12/2026»`.
+  - 6.2 `processed_utc` reset on the `LendingHandedOver` outbox row → re-delivered → family events for it still 1 (inbox).
+  - 6.3 move the member using a wheelchair → `409 Family.HasOpenLendings «لهذا الفرد عهدة معارة نشطة؛ استلمها قبل نقله.»` (R1).
+  - 6.4 merge with a Draft lending → `409 Family.MergePendingDocuments «… (إعارات مسودة: 1) …»`; Draft cancelled → merge 204,
+    the open lending's `FamilyId` = survivor, `MergedFromFamilyId` = the merged household, one `LendingMovedByMerge` row on each (R6).
+  - 6.5 member Deceased while using a unit → `200 { warnings: [«لدى … عهدة معارة نشطة: 1 جهاز - تُستلم من الأسرة.»] }` + one
+    `MemberDiedWithLending` row - never blocked (R1).
+  - 6.6 suspend a household with open units → 204; the warning is the `/lendings/summary` read the dialog makes.
+  - B1.1 `/lendings/summary` open/ever-lent = SQL; `?memberId=` and the person route return only that person's rows.
+  - B1.2 a user holding only `Inventory.Beneficiaries.View`: rows readable, `canManage=false`, no unit value field;
+    `/api/inventory/lendable-units` → 403; `export.csv` → 403 (R11: Export); the statement PDF → `200/%PDF`.
+  - B1.3 `/api/families/facets` `lending.has` / `lending.open-ended` = SQL; `?lending=has` lists famA with `openLendingUnits>0`;
+    `?lending=bogus` → 400.
+  - L7.1 dashboard `onLoan`/`available` = SQL; donor «أجهزة معارة» units = SQL; product lending history rows = SQL.
+  - Bug found and fixed while proving: `CK_FamilyEvents_Kind` allowed 1..7 → migration `BenLendingTimeline` (1..13); the household
+    directory's positional-record projection could not be filtered/ordered by EF (CLAUDE.md H17/N9 trap) → object-initializer row.
+
 ## DEVIATIONS
 
 - B-1 (branch name), D-L7 (10th table).
@@ -151,6 +170,15 @@ L0-L5 done. Current phase: L6.
   landed in LR-L2..L5, proved by the positive control. Rule recorded in CLAUDE.md.
 - LR-DEV-D12: returns are blocked for lendable products in BOTH directions (a lendable product can never have been
   distributed, so FromBeneficiary can't occur); kitchen issues blocked too (D-L13).
+- LR-DEV-B1a: the person route is `/api/families/{familyId}/beneficiaries/{memberId}/lendings` (FC F3: people live under
+  their family; `/api/beneficiaries/*` is a family-only alias for one release).
+- LR-DEV-B1b: need-line links are a separate read (`/api/families/{id}/lendings/need-links`) rather than a new field on
+  `NeedLineDto`; the «عهدة» badge reads `/lendings/member-counts`. The family status command is unchanged; its dialog reads
+  `/lendings/summary` for the warning. The member status command now answers `200 { warnings }` when the person holds units
+  (204 otherwise) - R1.
+- LR-DEV-L7: L7 delivers RP1 (dashboard + lists), RP2 (`/lendings` with filters), RP3 (unit history), RP5 (`/retirement-requests`
+  with value, reason, disposal), RP7 (product lending history), RP8 (household history via B1) and the donor section. RP4
+  (utilisation) and RP6 as a separate report, and CSV exports of the inventory lists, are the R9 cut line - BLOCKER «not reached».
 - LR-DEV-R: the owner's review file was not in the container; `docs/LENDING-RETIREMENT-EXEC-PLAN-REVIEW.md` is a
   transcription of the twelve changes from the session message.
 
@@ -160,7 +188,8 @@ L0-L5 done. Current phase: L6.
 
 ## BLOCKERS
 
-(none yet)
+- **BLK-1 (not reached, R9 cut line):** RP4 «استخدام الأجهزة» (utilisation), RP6 as its own report (the data is
+  `/api/inventory/lendings/suppliers/{id}/units`), CSV exports of the Inventory lending lists (the household CSV exists, R11).
 
 ## OPEN QUESTIONS
 

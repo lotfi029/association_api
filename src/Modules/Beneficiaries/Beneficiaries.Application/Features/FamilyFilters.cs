@@ -31,6 +31,13 @@ internal static class FamilyFilters
     public const string Needs = "needs";
     public const string Income = "income";
 
+    /// <summary>LR (plan §7.2): «عهد معارة» - has / overdue / open-ended / none (OR inside the group).</summary>
+    public const string Lending = "lending";
+    public const string Has = "has";
+    public const string Overdue = "overdue";
+    public const string OpenEnded = "open-ended";
+    public const string None = "none";
+
     public const string Yes = "yes";
     public const string No = "no";
     public const string Open = "open";
@@ -55,8 +62,11 @@ internal static class FamilyFilters
 
     /// <param name="sponsoredIds">Every family with an active sponsorship - read once by the caller, only when
     /// <see cref="UsesSponsored"/> (or the facet group) needs it.</param>
+    public static bool UsesLending(GetFamiliesQuery q) => (q.Lending ?? []).Count > 0;
+
     public static IQueryable<Family> Apply(
-        BeneficiariesDbContext db, GetFamiliesQuery q, bool health, IReadOnlyCollection<Guid>? sponsoredIds, string? except = null)
+        BeneficiariesDbContext db, GetFamiliesQuery q, bool health, IReadOnlyCollection<Guid>? sponsoredIds, string? except = null,
+        FamilyLendingSets? lending = null)
     {
         IQueryable<Family> families = db.Families;
         IReadOnlyList<FamilyStatus> statuses = Statuses(q);
@@ -182,6 +192,16 @@ internal static class FamilyFilters
             families = sponsored[0] == Yes ? families.Where(b => ids.Contains(b.Id)) : families.Where(b => !ids.Contains(b.Id));
         }
 
+        IReadOnlyList<string> lendingValues = q.Lending ?? [];
+        if (except != Lending && lendingValues.Count > 0 && lending is not null)
+        {
+            Guid[] has = lending.Has, overdue = lending.Overdue, openEnded = lending.OpenEnded;
+            bool wantHas = lendingValues.Contains(Has), wantOverdue = lendingValues.Contains(Overdue);
+            bool wantOpen = lendingValues.Contains(OpenEnded), wantNone = lendingValues.Contains(None);
+            families = families.Where(b => wantHas && has.Contains(b.Id) || wantOverdue && overdue.Contains(b.Id)
+                || wantOpen && openEnded.Contains(b.Id) || wantNone && !has.Contains(b.Id));
+        }
+
         IReadOnlyList<string> needs = q.Needs ?? [];
         if (except != Needs && needs.Count > 0)
         {
@@ -262,10 +282,29 @@ internal static class FamilyFilters
     /// <summary>One facet group's counts over a filtered set - a single grouped query per group (no per-row work).</summary>
     public static async Task<IReadOnlyDictionary<string, int>> CountAsync(
         BeneficiariesDbContext db, string group, IQueryable<Family> filtered, bool health, IReadOnlyCollection<Guid>? sponsoredIds,
-        CancellationToken ct)
+        CancellationToken ct, FamilyLendingSets? lending = null)
     {
         switch (group)
         {
+            case Lending:
+                {
+                    Guid[] has = lending?.Has ?? [], overdue = lending?.Overdue ?? [], openEnded = lending?.OpenEnded ?? [];
+                    var r = await filtered.GroupBy(_ => 1).Select(g => new
+                    {
+                        Has = g.Count(b => has.Contains(b.Id)),
+                        Overdue = g.Count(b => overdue.Contains(b.Id)),
+                        OpenEnded = g.Count(b => openEnded.Contains(b.Id)),
+                        All = g.Count(),
+                    }).FirstOrDefaultAsync(ct);
+                    return new Dictionary<string, int>
+                    {
+                        [Has] = r?.Has ?? 0,
+                        [Overdue] = r?.Overdue ?? 0,
+                        [OpenEnded] = r?.OpenEnded ?? 0,
+                        [None] = (r?.All ?? 0) - (r?.Has ?? 0),
+                    };
+                }
+
             case Status:
                 return (await filtered.GroupBy(b => b.Status).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct))
                     .ToDictionary(x => x.Key.ToString(), x => x.Count);
@@ -308,5 +347,18 @@ internal static class FamilyFilters
             default:
                 return new Dictionary<string, int>();
         }
+    }
+}
+
+/// <summary>LR (plan §7.2): the families holding open lent units (all, overdue Fixed, Open) - read once per request from
+/// Inventory's <c>ILendingDirectory.OpenCountsAsync</c>, set-based (the sponsored-ids precedent).</summary>
+internal sealed record FamilyLendingSets(Guid[] Has, Guid[] Overdue, Guid[] OpenEnded)
+{
+    public static async Task<FamilyLendingSets> ReadAsync(Inventory.Contracts.Lending.ILendingDirectory lendings, CancellationToken ct)
+    {
+        IReadOnlyDictionary<Guid, Inventory.Contracts.Lending.FamilyLendingCounts> counts = await lendings.OpenCountsAsync(null, ct);
+        return new FamilyLendingSets(
+            [.. counts.Keys], [.. counts.Values.Where(c => c.OverdueUnits > 0).Select(c => c.FamilyId)],
+            [.. counts.Values.Where(c => c.OpenEndedUnits > 0).Select(c => c.FamilyId)]);
     }
 }

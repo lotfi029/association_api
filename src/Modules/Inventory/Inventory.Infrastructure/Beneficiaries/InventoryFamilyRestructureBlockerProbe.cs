@@ -15,6 +15,20 @@ internal sealed class InventoryFamilyRestructureBlockerProbe(InventoryDbContext 
             await db.Distributions.CountAsync(d => d.FamilyId == familyId && d.Status == DistributionStatus.Draft, ct)),
         new("draftReturn", "المخزون", "مرتجعات مسودة",
             await db.StockReturns.CountAsync(r => r.FamilyId == familyId && r.Status == ReturnStatus.Draft, ct)),
+
+        // LR (owner review R6): a Draft lending would be stranded on the merged family; open ones follow the survivor.
+        new(FamilyRestructureBlockerCodes.DraftLending, "المخزون", "إعارات مسودة",
+            await db.Lendings.CountAsync(l => l.FamilyId == familyId && l.Status == Domain.Lending.LendingStatus.Draft, ct)),
+    ];
+
+    /// <summary>LR (owner review R1): the lent units these people still hold (open lines on lendings naming them) - a move is
+    /// refused while any; a death only warns.</summary>
+    public async Task<IReadOnlyList<FamilyRestructureBlocker>> CountForMembersAsync(
+        Guid familyId, IReadOnlyCollection<Guid> memberIds, CancellationToken ct = default) =>
+    [
+        new(FamilyRestructureBlockerCodes.OpenLending, "المخزون", "عهد معارة",
+            await db.LendingItems.CountAsync(i => i.HandedOverAtUtc != null && i.ClosedAtUtc == null
+                && db.Lendings.Any(l => l.Id == i.LendingId && l.FamilyId == familyId && l.BeneficiaryId != null && memberIds.Contains(l.BeneficiaryId.Value)), ct)),
     ];
 #pragma warning restore AMS0002
 }

@@ -125,6 +125,10 @@ internal static partial class FamilyErrors
         "Family.RelationsIncomplete", "Give exactly one relation for every affected member, relative to the new head.");
     public static readonly Error HeadMoveNeedsReplacement = Error.Conflict(
         "Family.HeadMoveNeedsReplacement", "The head is among the moved members; choose the source family's new head from the members who stay.");
+    /// <summary>LR (owner review R1): a person holding lent units can't move to another family (a death never blocks).</summary>
+    public static readonly Error HasOpenLendings = Error.Conflict(
+        "Family.HasOpenLendings", "This person uses lent items; return them before moving the person.");
+
     public static readonly Error MemberHasOpenLoan = Error.Conflict(
         "Family.MemberHasOpenLoan", "The head cannot move: the family has an open loan, and the borrower is the family.");
     public static readonly Error MergeOpenLoan = Error.Conflict(

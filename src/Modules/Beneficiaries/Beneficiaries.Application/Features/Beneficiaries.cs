@@ -546,27 +546,28 @@ internal sealed class ChangeBeneficiaryStatusValidator : AbstractValidator<Chang
 /// member is 409 <c>Beneficiary.HasLiveSponsorship</c> (F1); back to Active on a merged family is 409
 /// <c>Family.AlreadyMerged</c> (F2 - its remaining members are history; their details stay editable).</summary>
 internal sealed class ChangeBeneficiaryStatusHandler(
-    BeneficiariesDbContext db, IEnumerable<IBeneficiaryUsageProbe> probes, ICurrentUser currentUser, TimeProvider timeProvider)
-    : ICommandHandler<ChangeBeneficiaryStatusCommand>
+    BeneficiariesDbContext db, IEnumerable<IBeneficiaryUsageProbe> probes, IEnumerable<IFamilyRestructureBlockerProbe> blockers,
+    ICurrentUser currentUser, TimeProvider timeProvider)
+    : ICommandHandler<ChangeBeneficiaryStatusCommand, IReadOnlyList<string>>
 {
-    public async Task<Result> HandleAsync(ChangeBeneficiaryStatusCommand command, CancellationToken ct = default)
+    public async Task<Result<IReadOnlyList<string>>> HandleAsync(ChangeBeneficiaryStatusCommand command, CancellationToken ct = default)
     {
         Beneficiary? member = await db.Beneficiaries.FirstOrDefaultAsync(m => m.Id == command.BeneficiaryId && m.FamilyId == command.FamilyId, ct);
         if (member is null)
         {
-            return Result.Failure(BeneficiaryErrors.NotFound);
+            return Result.Failure<IReadOnlyList<string>>(BeneficiaryErrors.NotFound);
         }
 
         EnumInput.TryParseDefined(command.Status, out BeneficiaryStatus status);
         if (member.IsHead && status != BeneficiaryStatus.Active)
         {
-            return Result.Failure(BeneficiaryErrors.HeadMustBeReplaced);
+            return Result.Failure<IReadOnlyList<string>>(BeneficiaryErrors.HeadMustBeReplaced);
         }
 
         if (status == BeneficiaryStatus.Active
             && await db.Families.AnyAsync(b => b.Id == member.FamilyId && b.MergedIntoId != null, ct))
         {
-            return Result.Failure(FamilyErrors.AlreadyMerged);
+            return Result.Failure<IReadOnlyList<string>>(FamilyErrors.AlreadyMerged);
         }
 
         // FC A2 (F8): the family key before the person key (the recompute below takes it; family → person everywhere).
@@ -576,7 +577,7 @@ internal sealed class ChangeBeneficiaryStatusHandler(
             Result live = await BeneficiaryWriter.CheckNoLiveUsageAsync(db, probes, member.Id, ct);
             if (live.IsFailure)
             {
-                return live;
+                return live.Error;
             }
         }
 
@@ -609,9 +610,32 @@ internal sealed class ChangeBeneficiaryStatusHandler(
             return familyEvent1.Error;
         }
 
+        // LR (owner review R1): a death or a departure is NEVER blocked by lent units - the response warns, and the family's
+        // history gets a «الإعارة» row so staff collect the units from the family.
+        List<string> warnings = [];
+        if (status is BeneficiaryStatus.Deceased or BeneficiaryStatus.Left)
+        {
+            int openUnits = 0;
+            foreach (IFamilyRestructureBlockerProbe probe in blockers)
+            {
+                openUnits += (await probe.CountForMembersAsync(member.FamilyId, [member.Id], ct))
+                    .Where(b => b.Code == FamilyRestructureBlockerCodes.OpenLending).Sum(b => b.Count);
+            }
+
+            if (openUnits > 0)
+            {
+                string text = $"لدى {member.FullNameAr} عهدة معارة نشطة: {openUnits} جهاز - تُستلم من الأسرة.";
+                warnings.Add(text);
+                FamilyEvent.Record(
+                    command.FamilyId, FamilyEventKind.MemberDiedWithLending, FamilyReasonKind.Other, text,
+                    System.Text.Json.JsonSerializer.Serialize(new { memberId = member.Id, memberNumber = member.BeneficiaryNumber, openUnits, to = status.ToString() }),
+                    Guid.TryParse(currentUser.UserId, out Guid by) ? by : null, timeProvider.GetUtcNow().UtcDateTime).AddTo(db.FamilyEvents);
+            }
+        }
+
         await db.SaveChangesAsync(ct);
         await FamilyTotalsService.RecomputeAsync(db, member.FamilyId, ct); // FC A2 (F8): the active-members count
-        return Result.Success();
+        return warnings;
     }
 }
 

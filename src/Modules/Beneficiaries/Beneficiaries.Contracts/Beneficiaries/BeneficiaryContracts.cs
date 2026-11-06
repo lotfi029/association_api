@@ -45,7 +45,7 @@ public sealed record UpdateBeneficiaryCommand(Guid FamilyId, Guid BeneficiaryId,
 /// <c>Beneficiary.HeadMustBeReplaced</c>). FAM-A5: Deceased/Left while a live sponsorship names the member is 409
 /// <c>Beneficiary.HasLiveSponsorship</c>; Active on a merged family is 409 <c>Family.AlreadyMerged</c>.</summary>
 public sealed record ChangeBeneficiaryStatusCommand(
-    Guid FamilyId, Guid BeneficiaryId, string Status, DateOnly? Date, string Reason, string? ReasonKind) : ICommand;
+    Guid FamilyId, Guid BeneficiaryId, string Status, DateOnly? Date, string Reason, string? ReasonKind) : ICommand<IReadOnlyList<string>>;
 
 /// <summary>FAM-A3 (plan §4.2): deletes a member entered by mistake - only a non-head that nothing links to (every
 /// <see cref="IBeneficiaryUsageProbe"/> counts zero; otherwise record a status). A Delete audit row with a snapshot. Gated <c>Inventory.Families.Delete</c> (FAM-A5/F3).</summary>
