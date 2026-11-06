@@ -314,13 +314,49 @@ closes the race with a concurrent registration; G3 proves the same-batch cancel 
 (kitchen, staff, issue, delivery, material return); not built. The rule is one query in `OpenDocumentsAsync`, beside the
 others F1 already proves.
 
-**Web (LR-FIX-2b, quoted):** `lrfix` 24/24 (5.1 «كل الحالات» picked again, 5.2 no «عُثر عليه» after found, 5.3 donor
+**Web (LR-FIX-2b, quoted):** `lrfix` 22/22 (5.1 «كل الحالات» picked again, 5.2 no «عُثر عليه» after found, 5.3 donor
 offered, 5.4 «تغيير» clears person and search - found by 5.4 itself: the old search text stayed and nothing searched
 again), `lrw` 23/23, `lrw3` 12/12, `lrw4` 18/18, `lrz` 32/32. `ng lint` clean, `ng test` 566 passed, `ng build` clean (the
 budget warnings are the existing ones), date / hex / NameEn / secret gates 0.
 
 **API gates (LR-FIX-2):** `dotnet build -warnaserror` clean; `format-check` exit 0; `check-resx` 0 missing; `check-ledgers`
 OK; AMS0002 positive control (the `HasLiveUnitsAsync` pragma removed → AMS0002 at `LendingReads.cs(155)`, restored → clean).
+
+## LR-FIX-3 — the final pre-release review
+
+A last pair of reviews (code-only and release-readiness) ran on LR-FIX-2 before the merge. Verdicts: «ship with
+follow-ups» (business) and one High (code). Every finding was checked in code; the confirmed High / Medium items that
+can break the stock invariant or leak Health text were fixed before merging (rule: those never ship).
+
+| # | Finding | Fix | Proof |
+|---|---|---|---|
+| 1 (High) | A Pending retirement request with a quantity line: turn the product lendable, then approve → stock below its units | `OpenDocumentsAsync` lists Pending requests with a quantity line for the product; approval re-checks `AnyLendableAsync` → 400 `Product.IsLendable` | fix3 H1 H2 |
+| 2 (Medium) | Cancelling a confirmed return FROM a household decrements stock; LR-FIX-2 checked only ToSupplier (`Quantity < 0`) | every moved product is checked (`Quantity != 0`), like distribution cancel | fix3 H3 |
+| 3 (Medium) | `LendingPurpose.HiddenLinesAsync` failed open: a deleted medical need line exposed the purpose and pledge | fail closed - a line the directory no longer returns is hidden | fix3 H4 |
+| 4 (Low, web) | The wizard let a non-historical lending be dated in the past; its handover then failed (stranded draft) | the date field shows only for a historical lending; otherwise today | lrw / lrz |
+| 5 (Low) | `scripts/cloud-fresh-check.sh` still expected catalog 204 | 208 | — |
+
+**Fail first (quoted):** `fix3` against the LR-FIX-2 build (fc9dadf in a worktree on :5281, `ams_modular_lrfix4`) → `LR: 0/4
+passed` (H1 toggle `-> 200`, H2 approve `-> 204`, H3 cancel `-> 204`, H4 purpose shown after the delete). Against the fix,
+every fix assertion passed; the whole LR set on a fresh database (`ams_modular_lrfix5`) → `LR: 58/58 passed`. Web: `lrw`
+23/23, `lrw3` 12/12, `lrw4` 18/18, `lrz` 32/32, `lrfix` 22/22; `ng lint` clean, `ng test` 566, `ng build` clean, gates 0.
+API: build `-warnaserror` clean, `format-check` 0, `check-resx` six modules 0 missing, `check-ledgers` OK.
+
+**Follow-ups, recorded, not blocking the release** (none breaks D7 or leaks Health text):
+- **F-1 (Medium):** goods already in a kitchen's own stock when a product turns lendable can't be received back (the
+  kitchen return receipt refuses `Product.IsLendable`); needs a Kitchen.Contracts read in the toggle, or registering units
+  on receive.
+- **F-2 (Medium):** units registered while the product's flag is off can be stranded by a later distribution (more units
+  than stock; no void path). Refuse registration unless lendable, or add a void path.
+- **F-3 (Low):** `need-links` returns sensitive need-line ids (no text) to a reader without Health - the accepted D-9 / M3
+  inference; filter them out.
+- **F-4 (Low):** a final return dated before an earlier partial return sets `ActualEndDate` too early.
+- **F-5 (Low, web):** the retirement request picker loads at most 200 units per status (page through).
+- **F-6 (Low):** maintenance / condition changes read the unit unscoped, so an out-of-scope on-loan unit answers 409 before
+  404.
+- **F-7 (Low):** `UpdateLending` without Health replaces a hidden purpose (API only; the web has no edit screen).
+- **F-8 (Low):** `BenLendingTimeline.Down` / `LRFix1FoundKind.Down` fail once lending events exist (insert-only); roll back
+  by the pre-deploy dump, as `deploy.sh` takes one.
 
 ## BLOCKERS
 

@@ -22,7 +22,14 @@ internal static class LendingPurpose
         }
 
         Guid[] ids = [.. lineIds.OfType<Guid>().Distinct()];
-        return ids.Length == 0 ? [] : [.. (await needLines.GetAsync(ids, includeSensitive: true, ct)).Where(l => l.IsSensitive).Select(l => l.Id)];
+        if (ids.Length == 0)
+        {
+            return [];
+        }
+
+        // LR-FIX-3: fail closed - a line the directory no longer returns (deleted) is hidden too.
+        HashSet<Guid> open = [.. (await needLines.GetAsync(ids, includeSensitive: true, ct)).Where(l => !l.IsSensitive).Select(l => l.Id)];
+        return [.. ids.Where(id => !open.Contains(id))];
     }
 
     public static string Show(string purpose, Guid? lineId, HashSet<Guid> hidden) => lineId is { } id && hidden.Contains(id) ? Hidden : purpose;

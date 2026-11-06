@@ -178,6 +178,9 @@ internal static class LendableStockGap
         // LR-FIX-2: a Pending kitchen return puts the product back into a warehouse on receipt.
         numbers.AddRange(await db.KitchenReturnReceipts.Where(k => k.Status == KitchenReturnReceiptStatus.Pending
             && db.KitchenReturnReceiptItems.Any(i => i.ReceiptId == k.Id && i.ProductId == productId)).Select(k => k.Number).ToListAsync(ct));
+        // LR-FIX-3: a Pending retirement request with a quantity line takes stock out on approval.
+        numbers.AddRange(await db.RetirementRequests.Where(r => r.Status == RetirementStatus.Pending
+            && db.RetirementRequestItems.Any(i => i.RequestId == r.Id && i.UnitId == null && i.ProductId == productId)).Select(r => r.Number).ToListAsync(ct));
         numbers.AddRange(await db.StockTransfers.Where(t => (t.Status == TransferStatus.Draft || t.Status == TransferStatus.Dispatched)
             && db.StockTransferItems.Any(i => i.TransferId == t.Id && i.ProductId == productId)).Select(t => t.TransferNumber).ToListAsync(ct));
         return numbers;

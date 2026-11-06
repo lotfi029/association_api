@@ -65,6 +65,15 @@ the run state, «LR-FIX-1»). The ones that mattered most:
 `fix1` (12 API proofs) failed 0/12 against the unfixed API and passes 12/12; the final gates ran on a fresh database
 (`ams_modular_lrfix`, LR-DEV-F1).
 
+## LR-FIX-3 — the final review before release
+
+A last code-only review and a release-readiness review found one High and two Medium gaps around the stock/units rule and
+Health redaction, all fixed with proofs that failed on the previous build: a pending retirement request now blocks the
+«قابل للإعارة» switch (and is re-checked at approval), cancelling a household return checks the flag, and a deleted medical
+need line no longer reveals the lending's purpose. The wizard no longer lets a normal lending be dated in the past. Eight
+smaller follow-ups are listed in the run state («LR-FIX-3»); none breaks the stock rule or shows Health text. Whole LR set
+58/58 on a fresh database; web proofs all pass.
+
 ## LR-FIX-2 — the second review
 
 A second pair of reviews found 12 more items; all are fixed (table in the run state, «LR-FIX-2»):

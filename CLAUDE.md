@@ -4821,7 +4821,11 @@ with the owner's review R1-R12 (`docs/LENDING-RETIREMENT-EXEC-PLAN-REVIEW.md`, a
     A purpose equal to `LendingPurpose.Hidden` is refused by the validators.
   - AMS0002: `LendableStockGap`'s three methods carry one pragma each (was one block).
   - Proof runner `tools/proofs/lending/fix2.mjs` (G1-G7).
+- **LR-FIX-3 (the final review; run state «LR-FIX-3»):** a Pending retirement request with a quantity line is an open
+  document for the toggle and approval re-checks `AnyLendableAsync`; return cancel checks every moved product (both
+  directions); `LendingPurpose.HiddenLinesAsync` **fails closed** - a need line the directory no longer returns is hidden.
+  Proof runner `tools/proofs/lending/fix3.mjs` (H1-H4). Follow-ups F-1..F-8 in the run state.
 - **Reports and proofs (Z):** RP4 `/api/inventory/lendings/reports/utilisation` and RP6 `/reports/by-donor` join RP1/2/3/5/7
   (all `Inventory.Lending.View`, warehouse-scoped, Voided left out). Proof runners: `tools/proofs/lending/run.mjs` (l2 l3 l4l5
-  l6b1 l7 fix1 fix2); the Beneficiaries-only dev user `kproof.benviewer` (no role, one override) comes from
+  l6b1 l7 fix1 fix2 fix3); the Beneficiaries-only dev user `kproof.benviewer` (no role, one override) comes from
   `tools/proofs/lending/benviewer.mjs`. Run report: `docs/LENDING-RETIREMENT-RUN-REPORT.md`.

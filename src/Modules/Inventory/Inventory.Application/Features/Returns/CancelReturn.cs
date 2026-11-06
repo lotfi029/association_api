@@ -69,7 +69,7 @@ internal sealed class CancelReturnHandler(InventoryDbContext db, IWarehouseConte
             .ToListAsync(ct);
 
         // LR-FIX-2 (D7): stock coming back for a product that has since become lendable would have no units behind it.
-        if (await LendableStockGap.AnyLendableAsync(db, [.. original.Where(t => t.Quantity < 0).Select(t => t.ProductId)], ct))
+        if (await LendableStockGap.AnyLendableAsync(db, [.. original.Where(t => t.Quantity != 0).Select(t => t.ProductId)], ct))
         {
             return Result.Failure(ProductErrors.IsLendable);
         }

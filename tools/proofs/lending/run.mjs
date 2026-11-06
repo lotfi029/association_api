@@ -1,5 +1,5 @@
 // LR proof runner (plan §15.7). Builds one tagged world through the API, then runs the phase runners asked for:
-//   AMS_KPROOF_DB=ams_modular AMS_KPROOF_CONFIRM=ams_modular node tools/proofs/lending/run.mjs [l2 l3 l4l5 l6b1 l7 fix1 fix2]
+//   AMS_KPROOF_DB=ams_modular AMS_KPROOF_CONFIRM=ams_modular node tools/proofs/lending/run.mjs [l2 l3 l4l5 l6b1 l7 fix1 fix2 fix3]
 // Prints PASS/FAIL per proof and exits 1 on any failure. The data it creates is tagged KPROOF-LR-<tag> and never committed.
 import { log } from '../../../scripts/kproof/proofs/lib.mjs';
 import { world } from './lrlib.mjs';
@@ -10,8 +10,9 @@ import l6b1 from './l6b1.mjs';
 import l7 from './l7.mjs';
 import fix1 from './fix1.mjs';
 import fix2 from './fix2.mjs';
+import fix3 from './fix3.mjs';
 
-const RUNNERS = { l2, l3, l4l5, l6b1, l7, fix1, fix2 };
+const RUNNERS = { l2, l3, l4l5, l6b1, l7, fix1, fix2, fix3 };
 const names = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(RUNNERS);
 const w = await world();
 const results = [];

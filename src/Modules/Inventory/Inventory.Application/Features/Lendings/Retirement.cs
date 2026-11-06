@@ -191,6 +191,13 @@ internal sealed class DecideRetirementHandler(
         var source = request.SourceReturnId is { } returnId
             ? await db.LendingReturns.Where(r => r.Id == returnId).Join(db.Lendings, r => r.LendingId, l => l.Id, (r, l) => new { l.Id, l.Number, l.FamilyId }).FirstOrDefaultAsync(ct)
             : null;
+        // LR-FIX-3 (D7): a quantity line of a product turned lendable since the request would take stock with no unit behind it.
+        if (command.Approve
+            && await LendableStockGap.AnyLendableAsync(db, [.. lines.Where(l => l.UnitId is null && l.ProductId is not null).Select(l => l.ProductId!.Value)], ct))
+        {
+            return Result.Failure(ProductErrors.IsLendable);
+        }
+
         foreach (RetirementRequestItem line in lines)
         {
             if (line.UnitId is { } unitId)
