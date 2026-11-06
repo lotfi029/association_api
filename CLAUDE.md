@@ -4785,3 +4785,7 @@ with the owner's review R1-R12 (`docs/LENDING-RETIREMENT-EXEC-PLAN-REVIEW.md`, a
   warehouse.
 - **Analyzer gotcha (recorded):** a watched-set edit that misses its anchor fails silently - after editing `ScopeAnalyzer.cs`
   always run the positive control (L1 shipped without the four names because the anchor was misspelt; fixed in L2-L5).
+- **Reports and proofs (Z):** RP4 `/api/inventory/lendings/reports/utilisation` and RP6 `/reports/by-donor` join RP1/2/3/5/7
+  (all `Inventory.Lending.View`, warehouse-scoped, Voided left out). Proof runners: `tools/proofs/lending/run.mjs` (l2 l3 l4l5
+  l6b1 l7); the Beneficiaries-only dev user `kproof.benviewer` (no role, one override) comes from
+  `tools/proofs/lending/benviewer.mjs`. Run report: `docs/LENDING-RETIREMENT-RUN-REPORT.md`.

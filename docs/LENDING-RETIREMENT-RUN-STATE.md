@@ -4,7 +4,8 @@ Plan: `docs/LENDING-RETIREMENT-PLAN.md` · ERD: `docs/LENDING-RETIREMENT-ERD.md`
 
 ## STATUS
 
-L0-L7 + B1 (API) done. Current phase: W1 (web).
+**All phases done (L0 → Z).** API: L0-L7, B1, L7b. Web: W1, W2, W4, W3 (+W3b), Z. Run report:
+`docs/LENDING-RETIREMENT-RUN-REPORT.md`. Both draft PRs updated; nothing merged.
 
 ## BRANCHES
 
@@ -186,10 +187,48 @@ L0-L7 + B1 (API) done. Current phase: W1 (web).
   is refused. In this throwaway cloud database the proofs derive a compliant password from it in memory
   (`$AMS_TEST_PASSWORD` + a fixed suffix) - never written, printed or committed. Fix the environment value (add a digit).
 
+## W1 / W2 / W4 / W3 / L7b / Z — proofs (quoted)
+
+- **W1/W2** `e2e/cloud/lrw.mjs` 21/21: units list by number; wizard → «حفظ وتسليم» (psql: unit 2 OnLoan, lending 2 Active,
+  stock −1); return (lending 4, unit 1, stock back); retirement requested by Admin («طلبته أنت — يعتمده شخص آخر», no approve
+  button) and approved by InventoryManager (unit 5, stock −1); product «جعله قابلًا للإعارة» (IsLendable t); 0 horizontal
+  scroll at 390/768/1100/1440 on the four tabs; no 403 / 5xx / GUID / Latin.
+- **W4** `e2e/cloud/lrw4.mjs` 17/17: chip «لديه 1 جهاز معار»; «لديه الآن» card; «طباعة كشف العهد» PDF; «عهدة 1» on the son;
+  death dialog warning, `200 {"warnings":["لدى … عهدة معارة نشطة: 1 جهاز - تُستلم من الأسرة."]}` shown; need line shows its
+  `LND_`; «إعارة» on the line opens the wizard preset; history filter «الإعارة» = only lending kinds; facet «لديه عهدة» keeps
+  A, drops C; status dialog warns before «موقوف»; empty state for C; 0 horizontal scroll (a grid `minmax(0,1fr)` fix at 390).
+- **W3/W3b** `e2e/cloud/lrw3.mjs` 12/12: donor tab units 3 · on loan 1 · retired 1 = psql; «سجل الإعارات» + CSV; RP7 rows =
+  psql; «التكهين»; RP4 / RP6 render named; stock movement reads «إعارة» / «تكهين».
+- **L7b** `tools/proofs/lending/l7.mjs` 2/2: RP4 bed `{"units":4,"available":2,"onLoan":1,"retired":1,"onLoanPercent":25,
+  "timesLent":2,"loansInRange":2,"averageLoanDays":0}` = psql; RP6 per donor = psql, the donor filter narrows.
+- **Z** API runner `tools/proofs/lending/run.mjs` **35/35** (l2 9, l3 7, l4l5 7, l6b1 10, l7 2); D7 invariant 0 rows and
+  history replay 0 rows over the whole database (131 units, 292 events); `check-resx` 0 missing in all six modules
+  (Inventory 204 codes, Beneficiaries 118); `check-ledgers` OK (10 insert-only + 1 UPDATE-only); `format-check` exit 0;
+  `dotnet build -warnaserror` clean. Web: `ng lint` clean, `ng test` 566/566, `ng build` clean, date / hex / NameEn / secret
+  gates 0. Acceptance walk `e2e/cloud/lrz.mjs` **32/32** (Storekeeper, InventoryManager, Admin, `kproof.benviewer`).
+  p95 on 2,107 families (40 calls each after warm-up): facets + 3 filters 20 ms, facets 30 ms, list overdue + 2 filters
+  15 ms, household summary 10 ms, household items 13 ms, lending dashboard 21 ms (budget 300 ms).
+- Regression: `scripts/kproof/proofs/run.mjs rv3 ds fam fc2` - all pass except `ds C1` when it runs after `rv3` in the
+  same process (B available 71.5 vs 28: rv3's stock from supplier B in the shared fixture warehouse); `ds` alone 12/12
+  (LR-DEV-Z1, pre-existing ordering coupling, not LR).
+
+## Z deviations
+
+- LR-DEV-Z1: see the regression note above (shared kproof fixture between `rv3` and `ds`).
+- LR-DEV-Z2: `kproof.benviewer` is an employee login with **no role** and one override, `Inventory.Beneficiaries.View`
+  (`tools/proofs/lending/benviewer.mjs`, idempotent). It is not in `scripts/kproof/users.json` (that file is roles only).
+- LR-DEV-Z3: acceptance item 3 moves one KPROOF lending's `LentOn` / `ExpectedReturnDate` back by SQL (simulated time):
+  a unit received today can never be lent in the past (R2: lentOn ≥ AcquiredOn), so no API path makes a past loan.
+- LR-DEV-Z4: the 2,000-family p95 seed is `scripts/fc/seed-many-families.mjs` (KPROOF-RD2, through the API).
+- LR-DEV-W1: the wizard saves a Draft then hands over in the same «حفظ»; if the handover is refused the draft stays and opens
+  on its page (plan §11 allows «حفظ مسودة» for printing the pledge first - both paths offered).
+- LR-DEV-W2: lending reports in the Inventory reports hub carry their own read permission (`ReportDef.permission` =
+  `Inventory.Lending.View`); their CSV is the hub's client export (`Inventory.Reports.Export`), paging the API's 200 cap.
+
 ## BLOCKERS
 
-- **BLK-1 (not reached, R9 cut line):** RP4 «استخدام الأجهزة» (utilisation), RP6 as its own report (the data is
-  `/api/inventory/lendings/suppliers/{id}/units`), CSV exports of the Inventory lending lists (the household CSV exists, R11).
+- ~~BLK-1 (R9 cut line): RP4, RP6, inventory lending CSVs~~ **closed in Z**: RP4 / RP6 are API endpoints (L7b) with web
+  reports; the lending lists export CSV through the reports hub (LR-DEV-W2). No blocker remains.
 
 ## OPEN QUESTIONS
 
