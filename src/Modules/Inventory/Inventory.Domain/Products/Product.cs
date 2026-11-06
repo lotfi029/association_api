@@ -33,6 +33,12 @@ internal sealed class Product : Entity, IAuditable
     public int? ShelfLifeDays { get; private set; }
     public string? Description { get; private set; }
 
+    /// <summary>LR (D5): lent per unit, never distributed. Changed only through <see cref="SetLendable"/>.</summary>
+    public bool IsLendable { get; private set; }
+
+    /// <summary>LR (D8): overrides <c>Lending.DefaultPeriodDays</c> for this product; null = the setting.</summary>
+    public int? DefaultLoanDays { get; private set; }
+
     public static Result<Product> Create(
         string sku, string nameAr, Guid categoryId, Guid unitOfMeasureId,
         bool isBatchTracked, int? shelfLifeDays, string? description)
@@ -63,6 +69,19 @@ internal sealed class Product : Entity, IAuditable
         ShelfLifeDays = shelfLifeDays;
         Description = description;
 
+        return Result.Success();
+    }
+
+    /// <summary>LR: the flag and the default loan days. The caller checks the stock/unit rules (D-L10) first.</summary>
+    public Result SetLendable(bool isLendable, int? defaultLoanDays)
+    {
+        if (defaultLoanDays is < 1 or > 3650)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        IsLendable = isLendable;
+        DefaultLoanDays = defaultLoanDays;
         return Result.Success();
     }
 

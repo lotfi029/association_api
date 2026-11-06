@@ -59,6 +59,7 @@ internal static partial class InventoryRoleSeeder
     private const string BeneficiaryDeleteMarkerV1 = "Seed.BeneficiaryDeleteV1";
     private const string FamiliesMarkerV1 = "Seed.FamiliesV1";
     private const string FamilyExportMarkerV1 = "Seed.FamilyExportV1";
+    private const string LendingMarkerV1 = "Seed.LendingV1";
 
     /// <summary>BS-A1: the permissions that went with the Needs feature.</summary>
     private static readonly string[] RemovedNeedsPermissions =
@@ -202,6 +203,47 @@ internal static partial class InventoryRoleSeeder
         await GrantToUpdateHoldersOnceAsync(
             db, roleManager, registry, timeProvider, logger, FamilyExportMarkerV1, ["Inventory.Beneficiaries.Export"],
             "FC A4: granted Beneficiaries.Export to the roles holding Beneficiaries.Update", ct);
+        await GrantLendingOnceAsync(db, roleManager, registry, timeProvider, logger, ct);
+    }
+
+    /// <summary>
+    /// LR (plan §6): <c>Seed.LendingV1</c>, once, one transaction. Storekeeper gets Lending.View/Manage and
+    /// Retirement.Request; InventoryManager gets all four (on a fresh database its dynamic V1 "every Inventory permission"
+    /// filter already holds them - the grant is then a no-op, so dev and fresh converge). Admin holds every catalog
+    /// permission through <c>RoleClaimSeeder</c>. A renamed or deleted role is skipped (the R1 guard).
+    /// </summary>
+    private static async Task GrantLendingOnceAsync(
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, ILogger logger, CancellationToken ct)
+    {
+        if (await db.Settings.AnyAsync(s => s.Key == LendingMarkerV1, ct))
+        {
+            return;
+        }
+
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await roleManager.FindByNameAsync(InventoryRoleNames.Storekeeper) is not null)
+        {
+            await RoleClaimSeeder.SeedRoleAsync(
+                db, roleManager, ["Inventory.Lending.View", "Inventory.Lending.Manage", "Inventory.Retirement.Request"],
+                InventoryRoleNames.Storekeeper, registry, ct);
+        }
+
+        if (await roleManager.FindByNameAsync(InventoryRoleNames.InventoryManager) is not null)
+        {
+            await RoleClaimSeeder.SeedRoleAsync(
+                db, roleManager,
+                ["Inventory.Lending.View", "Inventory.Lending.Manage", "Inventory.Retirement.Request", "Inventory.Retirement.Approve"],
+                InventoryRoleNames.InventoryManager, registry, ct);
+        }
+
+        db.Settings.Add(Setting.Seed(
+            LendingMarkerV1,
+            timeProvider.GetUtcNow().ToString("O"),
+            MarkerCategory,
+            "LR: present means Storekeeper (Lending.View/Manage, Retirement.Request) and InventoryManager (all four) were granted once.").ValueOrThrow());
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        logger.LogInformation("LR: lending permissions granted to Storekeeper and InventoryManager once");
     }
 
     private static async Task SeedRolesOnceAsync(HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, CancellationToken ct)

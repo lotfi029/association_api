@@ -21,4 +21,17 @@ internal static class SettingKeys
 
     /// <summary>KX: ... or above this percentage of the order's planned material cost. Category <c>Kitchen</c>; 0..100.</summary>
     public const string KitchenExtraApprovalPercent = "Kitchen.ExtraApprovalPercent";
+
+    /// <summary>LR (D8): a Fixed lending's default period in days (a product's <c>DefaultLoanDays</c> overrides it). Category
+    /// <c>Lending</c>.</summary>
+    public const string LendingDefaultPeriodDays = "Lending.DefaultPeriodDays";
+
+    /// <summary>LR (D8): the «قرب الموعد» window in days.</summary>
+    public const string LendingDueSoonDays = "Lending.DueSoonDays";
+
+    /// <summary>LR (D8): an Open lending older than this many days is listed «مفتوحة منذ مدة طويلة».</summary>
+    public const string LendingOpenFollowUpDays = "Lending.OpenFollowUpDays";
+
+    /// <summary>LR (D4): the signed pledge must be uploaded before handover.</summary>
+    public const string LendingPledgeRequired = "Lending.PledgeRequired";
 }

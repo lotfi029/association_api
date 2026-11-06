@@ -45,4 +45,7 @@ internal static class ReceivingErrors
         "Receipt.PurchaseOrderMismatch", "The purchase order is not open for receiving, or its warehouse or supplier differs.");
     public static readonly Error ContributionKindNotFound = Error.BadRequest("Receipt.ContributionKindNotFound", "Contribution kind was not found.");
     public static readonly Error ProductNotFound = Error.BadRequest("Receipt.ProductNotFound", "Product was not found.");
+
+    /// <summary>LR (plan §4.1): serials, when given, are one per unit.</summary>
+    public static readonly Error SerialCountMismatch = Error.BadRequest("Receipt.SerialCountMismatch", "The number of serial numbers must equal the quantity.");
 }

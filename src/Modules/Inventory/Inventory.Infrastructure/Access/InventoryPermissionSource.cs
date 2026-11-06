@@ -29,7 +29,7 @@ internal sealed class InventoryPermissionSource : IPermissionSource
 {
     /// <summary>Kitchen K1: 49 (split-sup-ben's own count) + 4 (<see cref="InventoryPermissions.KitchenIssues"/>)
     /// + 2 (<see cref="InventoryPermissions.KitchenReturns"/>) = 55.</summary>
-    public int ExpectedCount => 56;
+    public int ExpectedCount => 60;
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -50,6 +50,16 @@ internal sealed class InventoryPermissionSource : IPermissionSource
         .. DeclareReports(),
         .. DeclareDashboard(),
         .. DeclarePurchaseOrders(),
+        .. DeclareLending(),
+    ];
+
+    /// <summary>LR (plan §6): the four lending / retirement permissions (56 → 60).</summary>
+    private static IReadOnlyList<PermissionDefinition> DeclareLending() =>
+    [
+        Def(InventoryPermissions.Lending.View, "Lending", "View", "عرض الإعارات والأجهزة"),
+        Def(InventoryPermissions.Lending.Manage, "Lending", "Manage", "إدارة الإعارات والأجهزة", impliedBy: InventoryPermissions.Lending.View),
+        Def(InventoryPermissions.Retirement.Request, "Retirement", "Request", "طلب تكهين", impliedBy: InventoryPermissions.Lending.View),
+        Def(InventoryPermissions.Retirement.Approve, "Retirement", "Approve", "اعتماد التكهين", isDangerous: true, impliedBy: InventoryPermissions.Retirement.Request),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareProducts() =>

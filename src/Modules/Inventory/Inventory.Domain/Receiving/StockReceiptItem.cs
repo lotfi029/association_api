@@ -31,6 +31,13 @@ internal sealed class StockReceiptItem : Entity, IAuditable
     public decimal? UnitValue { get; private set; }
     public string? Notes { get; private set; }
 
+    /// <summary>LR (plan §4.1): optional manufacturer serials of a lendable product's units, one per unit - when given, the
+    /// count equals <see cref="Quantity"/> (checked by the handler). Postgres <c>text[]</c>.</summary>
+    public List<string>? SerialNumbers { get; private set; }
+
+    public void SetSerialNumbers(IReadOnlyList<string>? serials) =>
+        SerialNumbers = serials is null || serials.Count == 0 ? null : [.. serials.Select(s => s.Trim())];
+
     public static Result<StockReceiptItem> Create(Guid receiptId, Guid productId, decimal quantity, string? batchNumber, DateOnly? expiryDate, decimal? unitValue, string? notes)
     {
         if (receiptId == Guid.Empty)

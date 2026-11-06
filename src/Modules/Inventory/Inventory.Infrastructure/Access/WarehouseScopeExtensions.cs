@@ -3,6 +3,7 @@ using Inventory.Domain.Adjustments;
 using Inventory.Domain.Distribution;
 using Inventory.Domain.Enums;
 using Inventory.Domain.KitchenIssues;
+using Inventory.Domain.Lending;
 using Inventory.Domain.Receiving;
 using Inventory.Domain.Returns;
 using Inventory.Domain.Stock;
@@ -86,6 +87,37 @@ internal static class WarehouseScopeExtensions
         warehouseContext.HasAllWarehouses
             ? query
             : query.Where(p => warehouseContext.ScopedWarehouseIds.Contains(p.WarehouseId));
+
+    /// <summary>LR (plan §6): a lending is narrowed by its issuing warehouse.</summary>
+    public static IQueryable<Lending> ApplyWarehouseScope(this IQueryable<Lending> query, IWarehouseContext warehouseContext) =>
+        warehouseContext.HasAllWarehouses
+            ? query
+            : query.Where(l => warehouseContext.ScopedWarehouseIds.Contains(l.WarehouseId));
+
+    /// <summary>LR: a lending return is narrowed by the warehouse that received it OR the lending's issuing warehouse, so
+    /// the issuing keeper still sees a unit returned to another warehouse.</summary>
+    public static IQueryable<LendingReturn> ApplyWarehouseScope(this IQueryable<LendingReturn> query, IQueryable<Lending> lendings, IWarehouseContext warehouseContext) =>
+        warehouseContext.HasAllWarehouses
+            ? query
+            : query.Where(r => warehouseContext.ScopedWarehouseIds.Contains(r.WarehouseId)
+                || lendings.Any(l => l.Id == r.LendingId && warehouseContext.ScopedWarehouseIds.Contains(l.WarehouseId)));
+
+    public static IQueryable<RetirementRequest> ApplyWarehouseScope(this IQueryable<RetirementRequest> query, IWarehouseContext warehouseContext) =>
+        warehouseContext.HasAllWarehouses
+            ? query
+            : query.Where(r => warehouseContext.ScopedWarehouseIds.Contains(r.WarehouseId));
+
+    /// <summary>LR (plan §6): a unit by its current warehouse; a unit with none (on loan, or lost pending retirement) by the
+    /// warehouse of the lending it was last handed over on.</summary>
+    public static IQueryable<LendableUnit> ApplyWarehouseScope(
+        this IQueryable<LendableUnit> query, IQueryable<LendingItem> items, IQueryable<Lending> lendings, IWarehouseContext warehouseContext) =>
+        warehouseContext.HasAllWarehouses
+            ? query
+            : query.Where(u => u.WarehouseId != null
+                ? warehouseContext.ScopedWarehouseIds.Contains(u.WarehouseId.Value)
+                : items.Where(i => i.UnitId == u.Id && i.HandedOverAtUtc != null)
+                    .Join(lendings, i => i.LendingId, l => l.Id, (i, l) => l.WarehouseId)
+                    .Any(w => warehouseContext.ScopedWarehouseIds.Contains(w)));
 
     public static IQueryable<Stock> ApplyWarehouseFilter(this IQueryable<Stock> query, Guid? warehouseId) =>
         warehouseId is null ? query : query.Where(s => s.WarehouseId == warehouseId);

@@ -22,6 +22,9 @@ internal sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.HasOne<ProductCategory>().WithMany().HasForeignKey(p => p.CategoryId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<UnitOfMeasure>().WithMany().HasForeignKey(p => p.UnitOfMeasureId).OnDelete(DeleteBehavior.Restrict);
 
+        // LR (D5): lendable products are unit-tracked and only lent.
+        builder.ToTable(t => t.HasCheckConstraint("CK_Products_DefaultLoanDays", "\"DefaultLoanDays\" IS NULL OR \"DefaultLoanDays\" BETWEEN 1 AND 3650"));
+
         builder.Property<uint>("xmin").IsRowVersion();
     }
 }

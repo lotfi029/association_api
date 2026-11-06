@@ -15,14 +15,14 @@ source "$(dirname "${BASH_SOURCE[0]}")/cloud-common.sh"
 cd "$REPO_ROOT"
 require_secret_vars
 
-EXPECTED_CATALOG=204  # FC A4 (release 2): +1 Inventory.Beneficiaries.Export (FC A1 release 1: 203). BS-A1: −6 (Needs); BS-A3: +2 Attachments.View/.Manage; BS-A4: +1 Inventory.Beneficiaries.Delete; FAM-A2: +2 Members.Health, Restructure
+EXPECTED_CATALOG=208  # LR L1: +4 Lending.View/Manage, Retirement.Request/Approve. FC A4 (release 2): +1 Inventory.Beneficiaries.Export (FC A1 release 1: 203). BS-A1: −6 (Needs); BS-A3: +2 Attachments.View/.Manage; BS-A4: +1 Inventory.Beneficiaries.Delete; FAM-A2: +2 Members.Health, Restructure
 declare -A EXPECTED_CLAIMS=(
-  [Admin]=204 [Storekeeper]=39 [InventoryManager]=77 [KitchenManager]=48
+  [Admin]=208 [Storekeeper]=42 [InventoryManager]=81 [KitchenManager]=48
   [Cook]=26 [HR]=27 [Manager]=7 [Employee]=3
   [FinanceManager]=41 [Accountant]=25 [LoansOfficer]=3
 )
 EXPECTED_KIT_TABLES=33
-EXPECTED_INV_TABLES=28
+EXPECTED_INV_TABLES=38  # LR L1: +10 lending tables
 EXPECTED_FIN_TABLES=34
 
 for pass in 1 2; do

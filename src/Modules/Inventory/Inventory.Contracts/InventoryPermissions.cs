@@ -132,6 +132,21 @@ public static class InventoryPermissions
     /// reusing <see cref="Transfers"/>.</summary>
     /// <summary>KS-A (P7/P8): purchase orders (quantities only, no prices - D4). Kitchen users reach
     /// kitchen-store purchase orders through <c>Kitchen.Store.View/Operate</c> instead.</summary>
+    /// <summary>LR (plan §6): lending of lendable units - units register / maintenance, lending create / handover / period
+    /// change / cancel, and returns. Shipped strings, never renamed.</summary>
+    public static class Lending
+    {
+        public const string View = "Inventory.Lending.View";
+        public const string Manage = "Inventory.Lending.Manage";
+    }
+
+    /// <summary>LR (plan §6, D3): retirement «التكهين» needs an approval by someone other than the requester.</summary>
+    public static class Retirement
+    {
+        public const string Request = "Inventory.Retirement.Request";
+        public const string Approve = "Inventory.Retirement.Approve";
+    }
+
     public static class PurchaseOrders
     {
         public const string View = "Inventory.PurchaseOrders.View";

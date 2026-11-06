@@ -1975,4 +1975,154 @@
   <data name="Need.NotSponsorable" xml:space="preserve">
     <value>اختر فئة من فئات شجرة الاحتياجات المعلَّمة «قابل للكفالة».</value>
   </data>
+  <data name="LendableUnit.NotFound" xml:space="preserve">
+    <value>الجهاز غير موجود.</value>
+  </data>
+  <data name="LendableUnit.StatusChanged" xml:space="preserve">
+    <value>تغيّرت حالة هذا الجهاز للتو؛ أعد التحميل ثم حاول مرة أخرى.</value>
+  </data>
+  <data name="LendableUnit.InvalidTransition" xml:space="preserve">
+    <value>هذا التغيير غير مسموح في حالة الجهاز الحالية.</value>
+  </data>
+  <data name="LendableUnit.ExceedsUnregisteredStock" xml:space="preserve">
+    <value>الكمية أكبر من الرصيد غير المسجل كأجهزة في هذا المخزن وهذه الدفعة.</value>
+  </data>
+  <data name="LendableUnit.SerialTaken" xml:space="preserve">
+    <value>هذا الرقم التسلسلي مستخدم لجهاز آخر من نفس الصنف.</value>
+  </data>
+  <data name="LendableUnit.NoteRequired" xml:space="preserve">
+    <value>الملاحظة مطلوبة.</value>
+  </data>
+  <data name="LendableUnit.ReceiptUnitsInUse" xml:space="preserve">
+    <value>أجهزة هذا الإيصال أُعيرت أو نُقلت أو كُهِّنت؛ لا يمكن إلغاء الإيصال.</value>
+  </data>
+  <data name="LendableUnit.NotInWarehouse" xml:space="preserve">
+    <value>هذا الجهاز ليس في مخزن.</value>
+  </data>
+  <data name="LendableUnit.ProductNotLendable" xml:space="preserve">
+    <value>هذا الصنف غير قابل للإعارة.</value>
+  </data>
+  <data name="Lending.NotFound" xml:space="preserve">
+    <value>الإعارة غير موجودة.</value>
+  </data>
+  <data name="Lending.ItemNotFound" xml:space="preserve">
+    <value>سطر الإعارة غير موجود.</value>
+  </data>
+  <data name="Lending.NotDraft" xml:space="preserve">
+    <value>هذه الإعارة ليست مسودة.</value>
+  </data>
+  <data name="Lending.NotActive" xml:space="preserve">
+    <value>هذه الإعارة ليست لدى المستفيد.</value>
+  </data>
+  <data name="Lending.Empty" xml:space="preserve">
+    <value>أضف جهازًا واحدًا على الأقل قبل التسليم.</value>
+  </data>
+  <data name="Lending.PledgeRequired" xml:space="preserve">
+    <value>ارفع إقرار استلام العهدة الموقّع قبل التسليم.</value>
+  </data>
+  <data name="Lending.InvalidPeriod" xml:space="preserve">
+    <value>الإعارة لمدة محددة تحتاج تاريخ إرجاع في يوم الإعارة أو بعده، والإعارة المفتوحة بلا تاريخ.</value>
+  </data>
+  <data name="Lending.InvalidPeriodChange" xml:space="preserve">
+    <value>هذا التعديل على المدة غير مسموح لهذه الإعارة.</value>
+  </data>
+  <data name="Lending.UnitNotAvailable" xml:space="preserve">
+    <value>أحد الأجهزة غير متاح في مخزن هذه الإعارة.</value>
+  </data>
+  <data name="Lending.UnitDamaged" xml:space="preserve">
+    <value>لا يمكن إعارة جهاز تالف.</value>
+  </data>
+  <data name="Lending.UnitAlreadyOnLending" xml:space="preserve">
+    <value>هذا الجهاز مضاف لهذه الإعارة بالفعل.</value>
+  </data>
+  <data name="Lending.FamilyNotFound" xml:space="preserve">
+    <value>المستفيد غير موجود.</value>
+  </data>
+  <data name="Lending.FamilyInactive" xml:space="preserve">
+    <value>هذا المستفيد غير نشط.</value>
+  </data>
+  <data name="Lending.MemberNotInFamily" xml:space="preserve">
+    <value>هذا الفرد ليس من أفراد المستفيد.</value>
+  </data>
+  <data name="Lending.MemberInactive" xml:space="preserve">
+    <value>هذا الفرد غير نشط.</value>
+  </data>
+  <data name="Lending.NeedLineNotFound" xml:space="preserve">
+    <value>بند الاحتياج غير موجود لدى هذا المستفيد.</value>
+  </data>
+  <data name="Lending.NeedLineClosed" xml:space="preserve">
+    <value>بند الاحتياج مغلق.</value>
+  </data>
+  <data name="Lending.NotMainWarehouse" xml:space="preserve">
+    <value>الإعارة من المخازن الرئيسية فقط.</value>
+  </data>
+  <data name="Lending.HistoricalNotPermitted" xml:space="preserve">
+    <value>تسجيل إعارة سابقة للمدير فقط.</value>
+  </data>
+  <data name="Lending.InvalidLentOn" xml:space="preserve">
+    <value>تاريخ الإعارة يجب أن يكون اليوم أو قبله، وليس قبل تاريخ استلام الأجهزة.</value>
+  </data>
+  <data name="Family.HasOpenLendings" xml:space="preserve">
+    <value>لهذا الفرد عهدة معارة نشطة؛ استلمها قبل نقله.</value>
+  </data>
+  <data name="LendingReturn.NotFound" xml:space="preserve">
+    <value>مرتجع الإعارة غير موجود.</value>
+  </data>
+  <data name="LendingReturn.Empty" xml:space="preserve">
+    <value>المرتجع يحتاج سطرًا واحدًا على الأقل.</value>
+  </data>
+  <data name="LendingReturn.InvalidDate" xml:space="preserve">
+    <value>تاريخ الإرجاع يجب أن يكون في يوم الإعارة أو بعده، وليس بعد اليوم.</value>
+  </data>
+  <data name="LendingReturn.LineNotOpen" xml:space="preserve">
+    <value>هذا السطر ليس مفتوحًا في هذه الإعارة.</value>
+  </data>
+  <data name="LendingReturn.DuplicateLine" xml:space="preserve">
+    <value>السطر نفسه مكرر في هذا المرتجع.</value>
+  </data>
+  <data name="Retirement.NotFound" xml:space="preserve">
+    <value>طلب التكهين غير موجود.</value>
+  </data>
+  <data name="Retirement.Empty" xml:space="preserve">
+    <value>طلب التكهين يحتاج سطرًا واحدًا على الأقل.</value>
+  </data>
+  <data name="Retirement.UnitNotEligible" xml:space="preserve">
+    <value>لا يمكن تكهين هذا الجهاز الآن (معار أو مُكهَّن أو بانتظار التكهين).</value>
+  </data>
+  <data name="Retirement.InsufficientStock" xml:space="preserve">
+    <value>الكمية أكبر من الرصيد المتاح لهذه الدفعة في المخزن.</value>
+  </data>
+  <data name="Retirement.SelfApproval" xml:space="preserve">
+    <value>لا يمكن لمقدّم الطلب اعتماد طلبه أو رفضه.</value>
+  </data>
+  <data name="Retirement.NotPending" xml:space="preserve">
+    <value>طلب التكهين ليس بانتظار الاعتماد.</value>
+  </data>
+  <data name="Retirement.DetailsRequired" xml:space="preserve">
+    <value>التفاصيل مطلوبة لهذا السبب.</value>
+  </data>
+  <data name="Retirement.DecisionNoteRequired" xml:space="preserve">
+    <value>اكتب سبب الرفض.</value>
+  </data>
+  <data name="Retirement.OnlyRequesterCancels" xml:space="preserve">
+    <value>مقدّم الطلب فقط يمكنه إلغاؤه.</value>
+  </data>
+  <data name="Retirement.WarehouseMismatch" xml:space="preserve">
+    <value>كل السطور يجب أن تكون في مخزن الطلب.</value>
+  </data>
+  <data name="Retirement.LendableQuantityLine" xml:space="preserve">
+    <value>الصنف القابل للإعارة يُكهَّن بالجهاز وليس بالكمية.</value>
+  </data>
+  <data name="Product.IsLendable" xml:space="preserve">
+    <value>هذا الصنف قابل للإعارة؛ يُعار فقط ولا يُستخدم في هذا المستند.</value>
+  </data>
+  <data name="Product.LendableUnitsMismatch" xml:space="preserve">
+    <value>رصيد هذا الصنف لا يساوي أجهزته المسجلة؛ سجّل الرصيد المتبقي أولًا.</value>
+  </data>
+  <data name="Product.HasLendableUnits" xml:space="preserve">
+    <value>لهذا الصنف أجهزة قابلة للإعارة لم تُكهَّن.</value>
+  </data>
+  <data name="Receipt.SerialCountMismatch" xml:space="preserve">
+    <value>عدد الأرقام التسلسلية يجب أن يساوي الكمية.</value>
+  </data>
 </root>
