@@ -9,7 +9,7 @@ Long-term memory: `docs/INV2-CONTEXT.md`. Proofs: PROGRESS.md `## INV2-*`.
 |---|---|---|---|---|
 | S0 | done | (this commit: INV2-S0) | 2026-11-06 21:58 | 2026-11-06 22:30 |
 | S1 | done | (this commit: INV2-S1) | 2026-11-07 02:38 | 2026-11-07 03:00 |
-| S2a | pending | | | |
+| S2a | done | (this commit: INV2-S2a) | 2026-11-07 03:05 | 2026-11-07 03:35 |
 | S2b | pending | | | |
 | S3 | pending | | | |
 | S4 | pending | | | |
@@ -20,7 +20,7 @@ Long-term memory: `docs/INV2-CONTEXT.md`. Proofs: PROGRESS.md `## INV2-*`.
 | Z | pending | | | |
 
 ## Current
-Phase S2a (stock entry commands: create/update/delete + submit of receipts and issues). Uncommitted S2 work already on disk: `Inventory.Contracts/StockEntries/StockEntryContracts.cs`, the 9 new permission constants + declarations (catalog 208 → 217), `Seed.InventorySimplifyGrantsV1` in `Hr.Infrastructure/Seeding/InventoryRoleSeeder.cs` (it already ran once on dev when the API restarted during S1 - proved in S2).
+Phase S2b (transfers, family returns, kitchen-return receive, cancel, amend, attachments).
 
 ## DECISIONS
 - D-RUN-1: work and push on `claude/festive-mayer-tn3amq` in both repos (the harness-designated branch, cut from
@@ -68,10 +68,36 @@ Phase S2a (stock entry commands: create/update/delete + submit of receipts and i
 - S1-5: `CountReason` values 1–7 equal `AdjustmentReason`'s (PhysicalCountDifference → Periodic, DataEntryError →
   DataEntry), Opening = 8; `IsOpening = (Reason = 8)` is a CHECK (review F6).
 
+- S2a-1 (P4): a Donation receipt needs a supplier (the donor), like the old receipt (supplier required); Purchase needs a
+  Vendor, Donation a non-Vendor; a PO may be linked to either (S1-3).
+- S2a-2: a tracked receipt line with no batch number gets `B-<yyMMdd>-<entry digits>-<line no>` at submit (plan §2.5 says
+  `<seq>`; the entry number and line make it unique and traceable without a new sequence). An expiry path (typed date or
+  the product's shelf life) is still required (INV-FIX-7/R6).
+- S2a-3: lendable unit events carry DocumentType "StockEntry" (was "Receipt"); a unit's `SourceEntryId` is set and
+  `SourceReceiptId` stays null for new units.
+- S2a-4 (review D-3, conservative): a Loss or InternalUse issue writes stock off, which needed `Inventory.Adjustments.*`
+  before; it now needs `StockCounts.Create` (create) / `StockCounts.Submit` (submit, cancel) on top of the stock-entry
+  permission (`StockEntryAccess.WriteOffPermission`). The storekeeper (never held Adjustments.*) can't write stock off.
+- S2a-5 (P8): a Loss allocates over every batch (expired included, `asOf = MinValue`); Loss and InternalUse explicit batches
+  need no `Batches.OverrideAllocation` (no old equivalent); a SupplierReturn explicit batch may be expired (old ReturnItems).
+- S2a-6: `Batches.OverrideAllocation` is checked when a line is saved (create/update), not again at submit (old
+  AddDistributionItem / AddKitchenIssueItem); the source/batch rules ARE re-checked at submit.
+- S2a-7: the list's `q` searches the number, family names and donor names (`ISupplierDirectory.ListDonorsAsync`); vendor
+  names are not searched (the directory has no vendor search) - the web filters by supplier id instead.
+- S2a-8: a Draft's type can't change on an edit (`StockEntry.TypeChangeNotAllowed`) - the type picks the number series.
+- S2a-9: a Draft is discarded with DELETE (soft delete, BR-007); cancel applies to Submitted/InTransit entries only.
+- S2a-10 (review P-10, recorded): the optional `BeneficiaryId` (a person of the family) is stored unchecked in S2a; the web
+  picks it from the family's members.
+
 ## DEVIATIONS
 - DV-1: `INVENTORY-SIMPLIFY-RECOMMENDATION.md` and `INVENTORY-WORKFLOW-REVIEW.md` were not provided (only the plan,
   the ERD-after and the prototype were uploaded). The plan wins over both anyway; current behaviour is read from the
   code (`git show master:<path>`).
+
+- DV-2 (S2a): Kitchen issue submit re-checks the S5 own-store rule (old confirm did not, GATES gap 4) - stricter, so a
+  kitchen with an active store can't be issued from a main warehouse even through an old draft.
+- DV-3 (S2a): the stock rows of an issue are decremented in (product, batch) order, not line order (review D-7), so two
+  concurrent issues never wait on each other in reverse order.
 
 ## REVIEW S1
 Two reviewers (plan conformity; data and migration safety), round 1. All findings verified against the code.
@@ -93,6 +119,27 @@ Two reviewers (plan conformity; data and migration safety), round 1. All finding
 | D-F3 | MAJOR | CONFIRMED | `Attachments.OriginalName` 260 + domain length check |
 | D-F7 | MINOR | CONFIRMED | `UX_StockEntries_TransitLoss_Live`; S2 also locks the transfer row at receive |
 No second round: every CONFIRMED BLOCKER/MAJOR fix is a schema rule proved directly (S1.4 + the scratch Up/Down).
+
+## REVIEW S2a
+Two reviewers (plan & parity; data & security), round 1.
+| Id | Sev | Verdict | Fix / reason |
+|---|---|---|---|
+| P-1 | MAJOR | CONFIRMED | tracked receipt line needs an expiry path whatever its number; message updated; proof S2a.12 |
+| P-2 / D-1 | MAJOR | CONFIRMED | submit takes the products FOR SHARE and reloads tracked products before any line rule; proof by code (race) |
+| P-3 | MAJOR | CONFIRMED | SupplierReturn explicit batch may be expired; proof S2a.12 |
+| P-4 | MAJOR | CONFIRMED | a hand-made Loss can't link an entry (`LinkNotAllowed`); proof S2a.12 |
+| P-5 | MAJOR | CONFIRMED | update refuses a KitchenReturn purpose (`ReceiveOnly`) |
+| P-6 / D-2 | MINOR/MAJOR | CONFIRMED | Draft/InTransit entries join `OpenDocumentsAsync`; proof S2a.12 |
+| P-7 | MINOR | CONFIRMED | override permission checked when saved, not at submit (S2a-6) |
+| P-8 | MINOR | CONFIRMED | season re-resolved only when the target warehouse or purpose changes |
+| P-9 / D-6 | MINOR | CONFIRMED | type change refused (`TypeChangeNotAllowed`, S2a-8); proof S2a.12 |
+| P-10 | MINOR | DEFERRED | person check recorded (S2a-10); the web picker narrows to the family's members |
+| D-3 | MAJOR | CONFIRMED | write-off gate (S2a-4); proof S2a.12 |
+| D-4 | MAJOR | CONFIRMED | kitchen-link lock, PO cancel and close-short see StockEntries; proof S2a.13 (PO cancel) |
+| D-5 | MINOR | CONFIRMED | scope (404) before the inventory permission (403) on non-kitchen purposes; proof S2a.13 |
+| D-7 | MINOR | CONFIRMED | (product, batch) decrement order (DV-3) |
+| D-8 | MINOR | DEFERRED | seeder override copy: dev had 0 overrides to copy (marker); latest-expiry/expired-row/deny cases recorded for S6's runbook check |
+No second round: every MAJOR is a direct code change with its proof.
 
 ## BLOCKERS
 (none)

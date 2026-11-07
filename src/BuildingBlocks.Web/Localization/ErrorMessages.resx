@@ -2252,7 +2252,7 @@
     <value>الدفعة غير موجودة لهذا الصنف.</value>
   </data>
   <data name="StockEntry.BatchNumberRequired" xml:space="preserve">
-    <value>هذا الصنف يحتاج رقم دفعة أو تاريخ صلاحية.</value>
+    <value>هذا الصنف يتتبع الدفعات ويحتاج تاريخ صلاحية (أو مدة صلاحية على الصنف).</value>
   </data>
   <data name="StockEntry.ContributionKindMissing" xml:space="preserve">
     <value>نوع المساهمة «سلع» غير موجود أو غير مفعّل.</value>
@@ -2355,5 +2355,8 @@
   </data>
   <data name="StockEntry.WarehouseNotKitchenStore" xml:space="preserve">
     <value>المطبخ الذي له مخزن يُصرف له من مخزنه؛ وإلا فمن مخزن رئيسي.</value>
+  </data>
+  <data name="StockEntry.TypeChangeNotAllowed" xml:space="preserve">
+    <value>لا يمكن تغيير نوع الحركة عند التعديل؛ أنشئ حركة جديدة.</value>
   </data>
 </root>

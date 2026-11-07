@@ -17814,3 +17814,50 @@ Inventory.Domain has no throw); `check-resx.mjs` 0 missing in every module.
 16 distinct findings, all CONFIRMED and fixed (one adjusted: a PO may link a Donation too - P4, S1-3). Table in
 `docs/INV2-RUN-STATE.md` `## REVIEW S1`. No second round needed: each MAJOR fix is a schema rule proved by S1.4 and the
 scratch Up/Down.
+
+## INV2-S2a — stock entries: create, update, delete, submit of receipts and issues (2026-11-07)
+
+**Built.**
+- `Inventory.Contracts/StockEntries`: inputs, commands, queries, DTOs.
+- 9 permissions `Inventory.StockEntries.{View,Create,Submit,Receive,Cancel,Attach}` and `Inventory.StockCounts.{View,Create,Submit}`. Catalog 208 → 217.
+- `Seed.InventorySimplifyGrantsV1`: add-only; copies grants from role claims, user claims and live grant overrides, per plan §4.
+- `Features/StockEntries/*`:
+  - `StockEntryAccess`: G4/G5 per purpose; Loss/InternalUse also need StockCounts.*.
+  - `StockEntryInput`: header and line validators.
+  - `StockEntryRules`: header and line gates, ported from INV2-GATES.
+  - `StockEntryAllocation`: FEFO with a per-purpose cut-off; overrides.
+  - `StockEntrySubmitter`: Donation/Purchase receipt; Family, Kitchen, SupplierReturn, InternalUse and Loss issue.
+  - Commands: create (with D1 `submit`), update, delete, submit.
+  - Queries: list (counts by type, q), detail (items, ledger, attachments, allowed actions), allocation preview.
+- Routes `/api/inventory/stock-entries`.
+- Watched set + `StockEntry`, `StockCount`.
+- The open-document checks see stock entries: lendable toggle, kitchen link, PO cancel and close-short.
+
+**Proofs** (runner `inv2`, `INV2_PHASES=S2a`, live dev DB), 13/13:
+```
+PASS inv2 S2a.1 - donation Save & Submit: IN- number, stock up, StockEntry ledger rows, StockReceived, auto batch number on a tracked line
+PASS inv2 S2a.2 - purchase: vendor + PO -> VendorReceiptConfirmed and PO progress; supplier type and PO match are enforced
+PASS inv2 S2a.3 - lendable receipt creates one unit per piece, linked to the entry
+PASS inv2 S2a.4 - family issue: FEFO splits one line across two batches, skips the expired one; lines share LineNo
+PASS inv2 S2a.5 - an explicit batch without the override permission is 403; insufficient stock is 409 with no entry and no movement
+PASS inv2 S2a.6 - a family issue from a kitchen store is refused
+PASS inv2 S2a.7 - kitchen issue: a request closed after the draft is 409 at submit; Save & Submit on an open request publishes MaterialsIssuedToKitchen
+PASS inv2 S2a.8 - supplier return, internal use and loss Save & Submit move stock out
+PASS inv2 S2a.9 - warehouse scope: an out-of-scope warehouse is 404 on create and on read
+PASS inv2 S2a.10 - Seed.InventorySimplifyGrantsV1 ran once; the storekeeper holds the new StockEntries permissions
+PASS inv2 S2a.12 - review fixes: write-off gate, no hand-made transit loss, no type change, tracked expiry path, expired batch back to its supplier
+PASS inv2 S2a.13 - review fixes: a Draft entry on a PO blocks its cancel; an out-of-scope entry is 404 before any permission 403
+PASS inv2 S2a.11 - draft lifecycle: create, update, delete -> 404; submit twice -> 409; kitchen return cannot be created by hand
+```
+- Seed marker «role claims 15, user claims 0, user permission overrides 0».
+- Live role counts: Admin 217, InventoryManager 90, Storekeeper 48.
+
+**Old model still green** (inv2 S1 + kw ds ks1 ks2 se1 se2 se3 fix1 fix2 fix4 fix5 fix6 rv3 rv4 kx kxf6 fin6 bs): every proof passes except these five, none caused by INV2:
+- ds 10: my S2a.9 reused the shared fixture's warehouse code `KPR-O-<tag>`. Fixed with code `KPR-I2O-`; ds then passes.
+- ds C1: the known order dependency (PROGRESS line 17134); ds alone 11/11.
+- fix5 6: expects 28 `inv` tables, but master has had 38 since LR.
+- bs A4.3: expects 6 probe counts, but LR added the lending probe, so there are 7.
+- bs A6.1: a Finance CSV date check (`/api/finance/assets?format=csv`); INV2 touches no Finance code.
+
+**Gates:** build -warnaserror 0 errors; `format-check.sh` exit 0; resx Inventory 281 codes, 0 missing.
+**Review:** two reviewers. 15 findings: 12 confirmed and fixed, 2 deferred (MINOR), 0 rejected. See RUN-STATE `## REVIEW S2a`.

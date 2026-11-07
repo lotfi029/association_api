@@ -13,6 +13,7 @@ internal static class StockEntryErrors
 
     /// <summary>Plan §2.2: the purpose does not belong to the entry type.</summary>
     public static readonly Error PurposeMismatch = Error.BadRequest("StockEntry.PurposeMismatch", "This purpose does not belong to the entry type.");
+    public static readonly Error TypeChangeNotAllowed = Error.Conflict("StockEntry.TypeChangeNotAllowed", "The entry type cannot change on an edit; create a new entry instead.");
     public static readonly Error SourceWarehouseRequired = Error.BadRequest("StockEntry.SourceWarehouseRequired", "A source warehouse is required for this entry.");
     public static readonly Error TargetWarehouseRequired = Error.BadRequest("StockEntry.TargetWarehouseRequired", "A target warehouse is required for this entry.");
     public static readonly Error SourceWarehouseNotAllowed = Error.BadRequest("StockEntry.SourceWarehouseNotAllowed", "A receipt has no source warehouse.");
@@ -44,7 +45,7 @@ internal static class StockEntryErrors
     public static readonly Error SupplierIsVendor = Error.BadRequest("StockEntry.SupplierIsVendor", "A donation receipt needs a donor, not a vendor; use the purpose «شراء».");
     public static readonly Error ContributionKindMissing = Error.Conflict("StockEntry.ContributionKindMissing", "The goods contribution kind is missing or inactive.");
     public static readonly Error PurchaseOrderMismatch = Error.Conflict("StockEntry.PurchaseOrderMismatch", "The purchase order does not match this receipt's warehouse and supplier, or is not open.");
-    public static readonly Error BatchNumberRequired = Error.BadRequest("StockEntry.BatchNumberRequired", "A batch number or an expiry date is required for this product.");
+    public static readonly Error BatchNumberRequired = Error.BadRequest("StockEntry.BatchNumberRequired", "This batch-tracked product needs an expiry date (or a shelf life on the product).");
     public static readonly Error ReservedBatchNumber = Error.BadRequest("StockEntry.ReservedBatchNumber", "This batch number is reserved.");
     public static readonly Error SerialCountMismatch = Error.BadRequest("StockEntry.SerialCountMismatch", "The serial numbers must be one per unit, distinct and not blank.");
     public static readonly Error FamilyNotFound = Error.BadRequest("StockEntry.FamilyNotFound", "Family was not found.");

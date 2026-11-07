@@ -55,6 +55,7 @@ internal static partial class InventoryRoleSeeder
     private const string SeedMarkerV5 = "Seed.InventoryRolesV5";
     private const string SeedMarkerV6 = "Seed.InventoryRolesV6";
     private const string NeedsCleanupMarkerV1 = "Seed.NeedsCleanupV1";
+    private const string InventorySimplifyGrantsMarkerV1 = "Seed.InventorySimplifyGrantsV1";
     private const string BeneficiaryAttachmentsMarkerV1 = "Seed.BeneficiaryAttachmentsV1";
     private const string BeneficiaryDeleteMarkerV1 = "Seed.BeneficiaryDeleteV1";
     private const string FamiliesMarkerV1 = "Seed.FamiliesV1";
@@ -204,7 +205,136 @@ internal static partial class InventoryRoleSeeder
             db, roleManager, registry, timeProvider, logger, FamilyExportMarkerV1, ["Inventory.Beneficiaries.Export"],
             "FC A4: granted Beneficiaries.Export to the roles holding Beneficiaries.Update", ct);
         await GrantLendingOnceAsync(db, roleManager, registry, timeProvider, logger, ct);
+        await GrantInventorySimplifyOnceAsync(db, roleManager, registry, timeProvider, logger, ct);
     }
+
+    /// <summary>INV2 plan §4: old document permission → the new one it maps to. Bare strings (Hr has no reference to
+    /// Inventory.Contracts). Adjustments.View also maps to StockCounts.View (two rows).</summary>
+    private static readonly (string Old, string New)[] InventorySimplifyMap =
+    [
+        ("Inventory.Receipts.View", "Inventory.StockEntries.View"),
+        ("Inventory.Distributions.View", "Inventory.StockEntries.View"),
+        ("Inventory.Returns.View", "Inventory.StockEntries.View"),
+        ("Inventory.Transfers.View", "Inventory.StockEntries.View"),
+        ("Inventory.Adjustments.View", "Inventory.StockEntries.View"),
+        ("Inventory.KitchenIssues.View", "Inventory.StockEntries.View"),
+        ("Inventory.KitchenReturns.View", "Inventory.StockEntries.View"),
+        ("Inventory.Adjustments.View", "Inventory.StockCounts.View"),
+        ("Inventory.Receipts.Create", "Inventory.StockEntries.Create"),
+        ("Inventory.Receipts.Update", "Inventory.StockEntries.Create"),
+        ("Inventory.Distributions.Create", "Inventory.StockEntries.Create"),
+        ("Inventory.Distributions.Update", "Inventory.StockEntries.Create"),
+        ("Inventory.Returns.Create", "Inventory.StockEntries.Create"),
+        ("Inventory.Transfers.Create", "Inventory.StockEntries.Create"),
+        ("Inventory.KitchenIssues.Create", "Inventory.StockEntries.Create"),
+        ("Inventory.Receipts.Confirm", "Inventory.StockEntries.Submit"),
+        ("Inventory.Distributions.Confirm", "Inventory.StockEntries.Submit"),
+        ("Inventory.Returns.Confirm", "Inventory.StockEntries.Submit"),
+        ("Inventory.Transfers.Dispatch", "Inventory.StockEntries.Submit"),
+        ("Inventory.KitchenIssues.Confirm", "Inventory.StockEntries.Submit"),
+        ("Inventory.Transfers.Receive", "Inventory.StockEntries.Receive"),
+        ("Inventory.KitchenReturns.Receive", "Inventory.StockEntries.Receive"),
+        ("Inventory.Receipts.Cancel", "Inventory.StockEntries.Cancel"),
+        ("Inventory.Distributions.Cancel", "Inventory.StockEntries.Cancel"),
+        ("Inventory.Returns.Cancel", "Inventory.StockEntries.Cancel"),
+        ("Inventory.Transfers.Cancel", "Inventory.StockEntries.Cancel"),
+        ("Inventory.KitchenIssues.Cancel", "Inventory.StockEntries.Cancel"),
+        ("Inventory.Distributions.AttachProof", "Inventory.StockEntries.Attach"),
+        ("Inventory.Adjustments.Create", "Inventory.StockCounts.Create"),
+        ("Inventory.Adjustments.Confirm", "Inventory.StockCounts.Submit"),
+    ];
+
+    /// <summary>
+    /// INV2 (owner amendment A5): <c>Seed.InventorySimplifyGrantsV1</c>, once, one transaction, ADD-ONLY. Every role,
+    /// user claim and live grant override holding an old document permission gets the mapped new one (plan §4); nothing
+    /// is removed (S6's <c>Seed.InventorySimplifyV1</c> removes the old names). A deny override is NOT copied: one old
+    /// deny (e.g. Receipts.View) mapped onto StockEntries.View would hide every kind of entry - the widening plan §4 and P6
+    /// accept is the grant side only. Counts per table go to the log and the marker's description.
+    /// </summary>
+    private static async Task GrantInventorySimplifyOnceAsync(
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, ILogger logger, CancellationToken ct)
+    {
+        if (await db.Settings.AnyAsync(s => s.Key == InventorySimplifyGrantsMarkerV1, ct))
+        {
+            return;
+        }
+
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+        string[] oldNames = [.. InventorySimplifyMap.Select(m => m.Old).Distinct()];
+        DateTimeOffset now = timeProvider.GetUtcNow();
+
+        // Roles.
+        int roleGrants = 0;
+        var roleHolds = await db.RoleClaims
+            .Where(c => c.ClaimType == PermissionClaim.Type && oldNames.Contains(c.ClaimValue!))
+            .Join(db.Roles, c => c.RoleId, r => r.Id, (c, r) => new { RoleName = r.Name!, r.Id, c.ClaimValue })
+            .ToListAsync(ct);
+        foreach (var role in roleHolds.GroupBy(r => (r.RoleName, r.Id)).OrderBy(g => g.Key.RoleName))
+        {
+            string[] wanted = [.. InventorySimplifyMap.Where(m => role.Any(h => h.ClaimValue == m.Old)).Select(m => m.New).Distinct()];
+            List<string> has = await db.RoleClaims
+                .Where(c => c.RoleId == role.Key.Id && c.ClaimType == PermissionClaim.Type && wanted.Contains(c.ClaimValue!))
+                .Select(c => c.ClaimValue!).ToListAsync(ct);
+            string[] missing = [.. wanted.Except(has)];
+            if (missing.Length > 0)
+            {
+                await RoleClaimSeeder.SeedRoleAsync(db, roleManager, missing, role.Key.RoleName, registry, ct);
+                roleGrants += missing.Length;
+            }
+        }
+
+        // User claims.
+        int userClaimGrants = 0;
+        var userHolds = await db.UserClaims
+            .Where(c => c.ClaimType == PermissionClaim.Type && oldNames.Contains(c.ClaimValue!))
+            .Select(c => new { c.UserId, c.ClaimValue }).ToListAsync(ct);
+        foreach (var user in userHolds.GroupBy(u => u.UserId))
+        {
+            string[] wanted = [.. InventorySimplifyMap.Where(m => user.Any(h => h.ClaimValue == m.Old)).Select(m => m.New).Distinct()];
+            List<string> has = await db.UserClaims
+                .Where(c => c.UserId == user.Key && c.ClaimType == PermissionClaim.Type && wanted.Contains(c.ClaimValue!))
+                .Select(c => c.ClaimValue!).ToListAsync(ct);
+            foreach (string grant in wanted.Except(has))
+            {
+                db.UserClaims.Add(new IdentityUserClaim<Guid> { UserId = user.Key, ClaimType = PermissionClaim.Type, ClaimValue = grant });
+                userClaimGrants++;
+            }
+        }
+
+        // Live grant overrides (never a lapsed one, never a deny).
+        int overrideGrants = 0;
+        var overrides = await db.UserPermissionOverrides
+            .Where(o => o.IsGranted && oldNames.Contains(o.Permission) && (o.ExpiresAt == null || o.ExpiresAt > now))
+            .Select(o => new { o.UserId, o.Permission, o.GrantedById, o.ExpiresAt })
+            .ToListAsync(ct);
+        foreach (var user in overrides.GroupBy(o => o.UserId))
+        {
+            foreach (string grant in InventorySimplifyMap.Where(m => user.Any(o => o.Permission == m.Old)).Select(m => m.New).Distinct())
+            {
+                if (await db.UserPermissionOverrides.AnyAsync(o => o.UserId == user.Key && o.Permission == grant, ct))
+                {
+                    continue;
+                }
+
+                var source = user.First(o => InventorySimplifyMap.Any(m => m.Old == o.Permission && m.New == grant));
+                db.UserPermissionOverrides.Add(UserPermissionOverride.Grant(
+                    user.Key, grant, source.GrantedById, $"INV2: mapped from {source.Permission}", now, source.ExpiresAt).ValueOrThrow());
+                overrideGrants++;
+            }
+        }
+
+        db.Settings.Add(Setting.Seed(
+            InventorySimplifyGrantsMarkerV1, now.ToString("O"), MarkerCategory,
+            $"INV2-S2 (A5): granted the stock entry/count permissions mapped from the old document ones - role claims {roleGrants}, " +
+            $"user claims {userClaimGrants}, user permission overrides {overrideGrants}. Nothing removed.").ValueOrThrow());
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        LogInventorySimplifyGrants(logger, roleGrants, userClaimGrants, overrideGrants);
+    }
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Seed.InventorySimplifyGrantsV1: granted the stock entry/count permissions - role claims {RoleClaims}, user claims {UserClaims}, overrides {Overrides}.")]
+    private static partial void LogInventorySimplifyGrants(ILogger logger, int roleClaims, int userClaims, int overrides);
 
     /// <summary>
     /// LR (plan §6): <c>Seed.LendingV1</c>, once, one transaction. Storekeeper gets Lending.View/Manage and

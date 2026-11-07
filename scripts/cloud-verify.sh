@@ -15,9 +15,9 @@ source "$(dirname "${BASH_SOURCE[0]}")/cloud-common.sh"
 cd "$REPO_ROOT"
 require_secret_vars
 
-EXPECTED_CATALOG=208  # LR L1: +4 Lending.View/Manage, Retirement.Request/Approve. FC A4 (release 2): +1 Inventory.Beneficiaries.Export (FC A1 release 1: 203). BS-A1: −6 (Needs); BS-A3: +2 Attachments.View/.Manage; BS-A4: +1 Inventory.Beneficiaries.Delete; FAM-A2: +2 Members.Health, Restructure
+EXPECTED_CATALOG=217  # INV2-S2: +9 Inventory.StockEntries.* / StockCounts.* (S6 removes the old document permissions). LR L1: +4 Lending.View/Manage, Retirement.Request/Approve. FC A4 (release 2): +1 Inventory.Beneficiaries.Export (FC A1 release 1: 203). BS-A1: −6 (Needs); BS-A3: +2 Attachments.View/.Manage; BS-A4: +1 Inventory.Beneficiaries.Delete; FAM-A2: +2 Members.Health, Restructure
 declare -A EXPECTED_CLAIMS=(
-  [Admin]=208 [Storekeeper]=42 [InventoryManager]=81 [KitchenManager]=48
+  [Admin]=217 [Storekeeper]=48 [InventoryManager]=90 [KitchenManager]=48
   [Cook]=26 [HR]=27 [Manager]=7 [Employee]=3
   [FinanceManager]=41 [Accountant]=25 [LoansOfficer]=3
 )

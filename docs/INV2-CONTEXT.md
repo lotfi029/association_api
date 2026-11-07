@@ -77,8 +77,16 @@ KitchenIssues/{CreateKitchenIssue,AddKitchenIssueItem,RemoveKitchenIssueItem,Con
 KitchenReturns/ReceiveKitchenReturnReceipt.cs · Documents/GetInventoryDocuments.cs.
 Infrastructure: `IntegrationEvents/MaterialsReturnedFromKitchenHandler.cs`, `ReturnableBatchResolver.cs`, `BatchResolver.cs`.
 
-## 5. Ported gates (old file:line → new file:line)
-(filled in S2/S3; the S0 extraction is in PROGRESS `## INV2-S0`)
+## 5. Ported gates (old → new; checklist docs/INV2-GATES.md)
+- Receipt create/items/confirm → `StockEntryRules.CheckHeaderAsync` (Donation/Purchase: supplier, vendor rule, PO match)
+  + `CheckLinesAsync` (QuantityRules, LendableReceiptLines, tracked expiry path, reserved number) + `StockEntrySubmitter.
+  ReceiveIntoStockAsync` (kind routes, FOR SHARE products, batch create/match, units, StockReceived, PO ±, VendorReceipt).
+- Distribution → Family header (not a kitchen store, FamilyLinkGuard, DS source supplier) + `IssueAsync` (products and
+  warehouse active, date, proof setting, FEFO at posting date, expiry). Kitchen issue → `KitchenIssueHeaderAsync` (+ S5 store
+  rule, request open) + MaterialsIssuedToKitchen. Return ToSupplier → SupplierReturn (batch is the supplier's; FEFO today).
+- Override permission: checked when saved (create/update), not at submit.
+- Run helper: `/root/inv2-run.sh <PHASES> <runners...>`; restart: `bash scripts/kproof/restart-api.sh http://localhost:5280
+  ams_modular /root/ams-api.log /root/ams-api.pid`.
 
 ## 6. Decisions as applied (D1–D10, P1–P11, A1–A7) — where
 (filled per phase)
@@ -95,3 +103,7 @@ Infrastructure: `IntegrationEvents/MaterialsReturnedFromKitchenHandler.cs`, `Ret
   new files (IDE0161 file-scoped namespace fails `-warnaserror`), then re-run the whole data-protection procedure.
 - `dotnet ef migrations script` output starts with a UTF-8 BOM - strip it before `psql -f` (`sed -i '1s/^\xEF\xBB\xBF//'`).
 - The API restarts with every `cloud-setup.sh`, so a new seed step runs on dev the moment it is on disk.
+- Proof fixtures are shared across runners in one run: never reuse another runner's code pattern (`KPR-O-<tag>` collided
+  with ds 10); use `KPR-I2…`. ds C1 is order-dependent (run ds alone).
+- Pre-existing failures on master: fix5 6 (inv table count 28), bs A4.3 (6 probes, LR made 7), bs A6.1 (Finance CSV).
+- `shared.outbox_messages.content` is jsonb: `content::text like …`. Seed markers live in `hr.settings` (`"Key"`).

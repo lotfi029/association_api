@@ -2240,7 +2240,7 @@
     <value>Batch was not found for this product.</value>
   </data>
   <data name="StockEntry.BatchNumberRequired" xml:space="preserve">
-    <value>A batch number or an expiry date is required for this product.</value>
+    <value>This batch-tracked product needs an expiry date (or a shelf life on the product).</value>
   </data>
   <data name="StockEntry.ContributionKindMissing" xml:space="preserve">
     <value>The goods contribution kind is missing or inactive.</value>
@@ -2343,5 +2343,8 @@
   </data>
   <data name="StockEntry.WarehouseNotKitchenStore" xml:space="preserve">
     <value>A kitchen with its own store is issued from that store; otherwise from a main warehouse.</value>
+  </data>
+  <data name="StockEntry.TypeChangeNotAllowed" xml:space="preserve">
+    <value>The entry type cannot change on an edit; create a new entry instead.</value>
   </data>
 </root>

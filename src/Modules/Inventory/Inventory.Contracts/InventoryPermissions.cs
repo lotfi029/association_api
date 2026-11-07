@@ -64,6 +64,26 @@ public static class InventoryPermissions
         public const string OperateAll = "Inventory.Warehouses.OperateAll";
     }
 
+    /// <summary>INV2 (plan §2.7, §4): the one movement document. Granted from the old document permissions by
+    /// <c>Seed.InventorySimplifyGrantsV1</c>; the old ones are removed in S6.</summary>
+    public static class StockEntries
+    {
+        public const string View = "Inventory.StockEntries.View";
+        public const string Create = "Inventory.StockEntries.Create";
+        public const string Submit = "Inventory.StockEntries.Submit";
+        public const string Receive = "Inventory.StockEntries.Receive";
+        public const string Cancel = "Inventory.StockEntries.Cancel";
+        public const string Attach = "Inventory.StockEntries.Attach";
+    }
+
+    /// <summary>INV2 (plan §2.6): counts and opening balances (replace adjustments).</summary>
+    public static class StockCounts
+    {
+        public const string View = "Inventory.StockCounts.View";
+        public const string Create = "Inventory.StockCounts.Create";
+        public const string Submit = "Inventory.StockCounts.Submit";
+    }
+
     public static class Receipts
     {
         public const string View = "Inventory.Receipts.View";

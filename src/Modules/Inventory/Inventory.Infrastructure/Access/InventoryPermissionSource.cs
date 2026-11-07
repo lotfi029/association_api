@@ -29,7 +29,7 @@ internal sealed class InventoryPermissionSource : IPermissionSource
 {
     /// <summary>Kitchen K1: 49 (split-sup-ben's own count) + 4 (<see cref="InventoryPermissions.KitchenIssues"/>)
     /// + 2 (<see cref="InventoryPermissions.KitchenReturns"/>) = 55.</summary>
-    public int ExpectedCount => 60;
+    public int ExpectedCount => 69;
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -37,6 +37,7 @@ internal sealed class InventoryPermissionSource : IPermissionSource
         .. DeclareCategories(),
         .. DeclareUnits(),
         .. DeclareWarehouses(),
+        .. DeclareStockEntries(),
         .. DeclareReceipts(),
         .. DeclareDistributions(),
         .. DeclareReturns(),
@@ -93,6 +94,21 @@ internal sealed class InventoryPermissionSource : IPermissionSource
         Def(InventoryPermissions.Warehouses.ChangeStatus, "Warehouses", "ChangeStatus", "تغيير حالة المخزن", impliedBy: InventoryPermissions.Warehouses.View),
         Def(InventoryPermissions.Warehouses.AssignKeeper, "Warehouses", "AssignKeeper", "تعيين أمين المخزن", isDangerous: true, impliedBy: InventoryPermissions.Warehouses.View),
         Def(InventoryPermissions.Warehouses.OperateAll, "Warehouses", "OperateAll", "العمل في جميع المخازن", isDangerous: true, impliedBy: InventoryPermissions.Stock.ViewAllWarehouses),
+    ];
+
+    // INV2 §4: the unified movement document and the count. Submit, Receive and Cancel move stock, so Cancel is dangerous
+    // like every old document's cancel.
+    private static IReadOnlyList<PermissionDefinition> DeclareStockEntries() =>
+    [
+        Def(InventoryPermissions.StockEntries.View, "StockEntries", "View", "عرض حركات المخزون"),
+        Def(InventoryPermissions.StockEntries.Create, "StockEntries", "Create", "إنشاء وتعديل مسودة حركة مخزون", impliedBy: InventoryPermissions.StockEntries.View),
+        Def(InventoryPermissions.StockEntries.Submit, "StockEntries", "Submit", "ترحيل حركة المخزون", impliedBy: InventoryPermissions.StockEntries.View),
+        Def(InventoryPermissions.StockEntries.Receive, "StockEntries", "Receive", "استلام تحويل أو مرتجع مطبخ", impliedBy: InventoryPermissions.StockEntries.View),
+        Def(InventoryPermissions.StockEntries.Cancel, "StockEntries", "Cancel", "إلغاء حركة مخزون مرحّلة", isDangerous: true, impliedBy: InventoryPermissions.StockEntries.View),
+        Def(InventoryPermissions.StockEntries.Attach, "StockEntries", "Attach", "إرفاق ملفات بحركة المخزون", impliedBy: InventoryPermissions.StockEntries.View),
+        Def(InventoryPermissions.StockCounts.View, "StockCounts", "View", "عرض الجرد"),
+        Def(InventoryPermissions.StockCounts.Create, "StockCounts", "Create", "إنشاء وتعديل الجرد", impliedBy: InventoryPermissions.StockCounts.View),
+        Def(InventoryPermissions.StockCounts.Submit, "StockCounts", "Submit", "ترحيل الجرد", isDangerous: true, impliedBy: InventoryPermissions.StockCounts.View),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareReceipts() =>

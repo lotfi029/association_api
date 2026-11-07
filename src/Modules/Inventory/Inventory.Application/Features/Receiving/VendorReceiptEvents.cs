@@ -20,37 +20,51 @@ namespace Inventory.Application.Features.Receiving;
 internal static class VendorReceiptEvents
 {
 #pragma warning disable AMS0002 // the caller passed the receipt's warehouse guard; the only watched read is that receipt's own PO - see class doc comment
+    public static Task ConfirmedAsync(
+        InventoryDbContext db, ISupplierDirectory suppliers, StockReceipt receipt, IReadOnlyList<StockReceiptItem> items, DateTimeOffset now, CancellationToken ct) =>
+        ConfirmedAsync(
+            db, suppliers, receipt.Id, receipt.ReceiptNumber, receipt.ReceiptDate, receipt.SupplierId, receipt.WarehouseId, receipt.PurchaseOrderId,
+            receipt.SeasonId, [.. items.Select(i => (i.Quantity, i.UnitValue))], now, ct);
+
+    /// <summary>INV2: the value-based core - a Purchase stock entry raises the same event with the entry's id and number
+    /// in <c>ReceiptId</c>/<c>ReceiptNumber</c> (P1: the payload is unchanged).</summary>
     public static async Task ConfirmedAsync(
-        InventoryDbContext db, ISupplierDirectory suppliers, StockReceipt receipt, IReadOnlyList<StockReceiptItem> items, DateTimeOffset now, CancellationToken ct)
+        InventoryDbContext db, ISupplierDirectory suppliers, Guid receiptId, string receiptNumber, DateOnly receiptDate, Guid supplierId,
+        Guid warehouseId, Guid? purchaseOrderId, Guid? receiptSeasonId, IReadOnlyList<(decimal Quantity, decimal? UnitValue)> items,
+        DateTimeOffset now, CancellationToken ct)
     {
-        if (!await IsVendorAsync(suppliers, receipt.SupplierId, ct))
+        if (!await IsVendorAsync(suppliers, supplierId, ct))
         {
             return;
         }
 
-        Guid? kitchenId = await db.Warehouses.Where(w => w.Id == receipt.WarehouseId).Select(w => w.KitchenId).FirstOrDefaultAsync(ct);
-        Guid? seasonId = receipt.SeasonId;
-        if (receipt.PurchaseOrderId is Guid poId)
+        Guid? kitchenId = await db.Warehouses.Where(w => w.Id == warehouseId).Select(w => w.KitchenId).FirstOrDefaultAsync(ct);
+        Guid? seasonId = receiptSeasonId;
+        if (purchaseOrderId is Guid poId)
         {
             var po = await db.PurchaseOrders.AsNoTracking().Where(p => p.Id == poId).Select(p => new { p.SourceKitchenId, p.SeasonId }).FirstOrDefaultAsync(ct);
             kitchenId ??= po?.SourceKitchenId;
             seasonId ??= po?.SeasonId;
         }
 
-        List<StockReceiptItem> valued = [.. items.Where(i => i.UnitValue is not null)];
+        List<(decimal Quantity, decimal? UnitValue)> valued = [.. items.Where(i => i.UnitValue is not null)];
         decimal total = Math.Round(valued.Sum(i => i.Quantity * i.UnitValue!.Value), 2, MidpointRounding.AwayFromZero);
 
         db.Outbox().Enqueue(new VendorReceiptConfirmed(
-            Guid.CreateVersion7(), now, receipt.Id, receipt.ReceiptNumber, receipt.ReceiptDate, receipt.SupplierId, receipt.WarehouseId,
-            kitchenId, receipt.PurchaseOrderId, kitchenId is null ? null : seasonId, total, valued.Count, items.Count - valued.Count));
+            Guid.CreateVersion7(), now, receiptId, receiptNumber, receiptDate, supplierId, warehouseId,
+            kitchenId, purchaseOrderId, kitchenId is null ? null : seasonId, total, valued.Count, items.Count - valued.Count));
     }
 #pragma warning restore AMS0002
 
-    public static async Task CancelledAsync(InventoryDbContext db, ISupplierDirectory suppliers, StockReceipt receipt, string? reason, DateTimeOffset now, CancellationToken ct)
+    public static Task CancelledAsync(InventoryDbContext db, ISupplierDirectory suppliers, StockReceipt receipt, string? reason, DateTimeOffset now, CancellationToken ct) =>
+        CancelledAsync(db, suppliers, receipt.Id, receipt.ReceiptNumber, receipt.SupplierId, reason, now, ct);
+
+    public static async Task CancelledAsync(
+        InventoryDbContext db, ISupplierDirectory suppliers, Guid receiptId, string receiptNumber, Guid supplierId, string? reason, DateTimeOffset now, CancellationToken ct)
     {
-        if (await IsVendorAsync(suppliers, receipt.SupplierId, ct))
+        if (await IsVendorAsync(suppliers, supplierId, ct))
         {
-            db.Outbox().Enqueue(new VendorReceiptCancelled(Guid.CreateVersion7(), now, receipt.Id, receipt.ReceiptNumber, reason));
+            db.Outbox().Enqueue(new VendorReceiptCancelled(Guid.CreateVersion7(), now, receiptId, receiptNumber, reason));
         }
     }
 

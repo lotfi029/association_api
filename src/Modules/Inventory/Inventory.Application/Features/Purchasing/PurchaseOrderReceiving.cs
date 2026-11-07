@@ -19,27 +19,32 @@ namespace Inventory.Application.Features.Purchasing;
 internal static class PurchaseOrderReceiving
 {
 #pragma warning disable AMS0002 // callers passed the receipt warehouse guard; the PO shares that warehouse - see class doc comment
+    public static Task<PurchaseOrder?> ApplyAsync(
+        InventoryDbContext db, StockReceipt receipt, IEnumerable<StockReceiptItem> items, int sign, CancellationToken ct) =>
+        ApplyAsync(db, receipt.PurchaseOrderId, items.Select(i => (i.ProductId, i.Quantity)), sign, ct);
+
+    /// <summary>INV2: the value-based core (a stock entry receipt and the old receipt both call it).</summary>
     public static async Task<PurchaseOrder?> ApplyAsync(
-        InventoryDbContext db, StockReceipt receipt, IEnumerable<StockReceiptItem> items, int sign, CancellationToken ct)
+        InventoryDbContext db, Guid? purchaseOrderId, IEnumerable<(Guid ProductId, decimal Quantity)> lines, int sign, CancellationToken ct)
     {
-        if (receipt.PurchaseOrderId is not { } purchaseOrderId)
+        if (purchaseOrderId is null)
         {
             return null;
         }
 
-        PurchaseOrder? order = await db.PurchaseOrders.FirstOrDefaultAsync(p => p.Id == purchaseOrderId, ct);
+        PurchaseOrder? order = await db.PurchaseOrders.FirstOrDefaultAsync(p => p.Id == purchaseOrderId.Value, ct);
         if (order is null)
         {
             return null;
         }
 
-        List<PurchaseOrderLine> lines = await db.PurchaseOrderLines.Where(l => l.PurchaseOrderId == order.Id).ToListAsync(ct);
-        foreach (IGrouping<Guid, StockReceiptItem> product in items.GroupBy(i => i.ProductId))
+        List<PurchaseOrderLine> orderLines = await db.PurchaseOrderLines.Where(l => l.PurchaseOrderId == order.Id).ToListAsync(ct);
+        foreach (IGrouping<Guid, (Guid ProductId, decimal Quantity)> product in lines.GroupBy(i => i.ProductId))
         {
-            lines.FirstOrDefault(l => l.ProductId == product.Key)?.AddReceived(sign * product.Sum(i => i.Quantity));
+            orderLines.FirstOrDefault(l => l.ProductId == product.Key)?.AddReceived(sign * product.Sum(i => i.Quantity));
         }
 
-        order.RecomputeReceiptStatus(lines);
+        order.RecomputeReceiptStatus(orderLines);
         order.MarkLinesChanged();
         return order;
     }

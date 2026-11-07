@@ -105,7 +105,7 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
     // warning) - none found.
     private static readonly ImmutableHashSet<string> ScopedSetTypeNames = ImmutableHashSet.Create(
         "Employee", "LeaveRequest", "EmployeeLeaveEntitlement",
-        "Stock", "StockTransaction", "StockReceipt", "Distribution", "StockTransfer", "StockAdjustment", "StockReturn",
+        "Stock", "StockTransaction", "StockReceipt", "Distribution", "StockTransfer", "StockAdjustment", "StockReturn", "StockEntry", "StockCount",
         "KitchenIssue", "KitchenReturnReceipt",
         "KitchenStock", "KitchenStockTransaction", "MaterialRequest", "KitchenDelivery", "MaterialWriteOff",
         "ProductionPlan", "ProductionOrder", "MealBatch", "MealTransaction", "MealDistribution", "MealWaste",

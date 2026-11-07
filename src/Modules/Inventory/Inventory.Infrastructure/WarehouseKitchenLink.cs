@@ -36,6 +36,9 @@ internal static class WarehouseKitchenLink
         || await db.Distributions.AnyAsync(d => d.WarehouseId == warehouseId && d.Status == DistributionStatus.Draft, ct)
         || await db.KitchenIssues.AnyAsync(i => i.WarehouseId == warehouseId && i.Status == KitchenIssueStatus.Draft, ct)
         || await db.KitchenReturnReceipts.AnyAsync(r => r.WarehouseId == warehouseId && r.Status == KitchenReturnReceiptStatus.Pending, ct)
+        // INV2-S2a (review D-4): a Draft stock entry (or an InTransit transfer) on either side of this warehouse.
+        || await db.StockEntries.AnyAsync(e => e.IsActive && (e.SourceWarehouseId == warehouseId || e.TargetWarehouseId == warehouseId)
+            && (e.Status == StockEntryStatus.Draft || e.Status == StockEntryStatus.InTransit), ct)
         // FIX-3 (C3): an open purchase order delivers into this warehouse - the kitchen link must not move under it.
         || await db.PurchaseOrders.AnyAsync(p => p.WarehouseId == warehouseId
             && (p.Status == PurchaseOrderStatus.Draft || p.Status == PurchaseOrderStatus.Sent || p.Status == PurchaseOrderStatus.PartiallyReceived), ct);

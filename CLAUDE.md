@@ -4872,3 +4872,19 @@ and `docs/INV2-RUN-PLAN.md` (owner amendments A1–A7, S1–S7). Run state `docs
   warehouse, live and not cancelled - the old `KitchenReturnReceipts (SourceReturnId, WarehouseId)` index) and
   `UX_StockEntries_TransitLoss_Live` (one live automatic Loss per transfer).
 - **A kitchen return entry is received, never submitted or deleted** (`StockEntry.ReceiveOnly`).
+
+### INV2-S2a corrections
+
+- **A stock entry submit takes the product rows FOR SHARE and reloads every tracked `Product` before any line rule**
+  (review P-2/D-1). A product checked earlier in the same request (create with `submit: true`) is otherwise a stale
+  identity-map instance, and a lendable toggle in between would add stock with no units (D7).
+- **Loss and InternalUse also need `StockCounts.Create`/`Submit`** (`StockEntryAccess.WriteOffPermission`, S2a-4), because
+  they replace a stock decrement that needed `Adjustments.*`. The storekeeper can't write stock off.
+- **Non-kitchen purposes check scope (404) before the inventory permission (403)** (review D-5), so a 403 never says that
+  an out-of-scope entry exists.
+- **Every open-document check that listed the old documents also lists live Draft/InTransit stock entries:**
+  `OpenDocumentsAsync` (the lendable toggle), `WarehouseKitchenLink.IsLockedAsync`, PO cancel (`HasReceipts`) and PO
+  close-short (`HasDraftReceipts`). A new check of that kind adds `StockEntries` too until S5 removes the old tables.
+- **FluentValidation needs real member expressions.** `RuleForEach` over a `Func<T, …>` delegate compiles but throws
+  "Could not infer property name" on every request (a 500). `StockEntryInput.Rules` takes `Expression<Func<…>>` and nested
+  header/line validators.

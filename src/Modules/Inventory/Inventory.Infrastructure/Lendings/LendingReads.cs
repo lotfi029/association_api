@@ -183,6 +183,9 @@ internal static class LendableStockGap
             && db.RetirementRequestItems.Any(i => i.RequestId == r.Id && i.UnitId == null && i.ProductId == productId)).Select(r => r.Number).ToListAsync(ct));
         numbers.AddRange(await db.StockTransfers.Where(t => (t.Status == TransferStatus.Draft || t.Status == TransferStatus.Dispatched)
             && db.StockTransferItems.Any(i => i.TransferId == t.Id && i.ProductId == productId)).Select(t => t.TransferNumber).ToListAsync(ct));
+        // INV2-S2a (LR-FIX-1 rule): a Draft stock entry, or an InTransit transfer, still moves stock on submit/receive.
+        numbers.AddRange(await db.StockEntries.Where(e => e.IsActive && (e.Status == StockEntryStatus.Draft || e.Status == StockEntryStatus.InTransit)
+            && db.StockEntryItems.Any(i => i.EntryId == e.Id && i.ProductId == productId)).Select(e => e.Number).ToListAsync(ct));
         return numbers;
     }
 #pragma warning restore AMS0002

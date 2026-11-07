@@ -53,6 +53,23 @@ internal static class WarehouseScopeExtensions
                 warehouseContext.ScopedWarehouseIds.Contains(t.SourceWarehouseId)
                 || warehouseContext.ScopedWarehouseIds.Contains(t.DestinationWarehouseId));
 
+    /// <summary>INV2 §2.7: an entry is visible when its source OR its target warehouse is in scope (a transfer from either
+    /// side, a receipt by its target, an issue by its source).</summary>
+    public static IQueryable<Inventory.Domain.StockEntries.StockEntry> ApplyWarehouseScope(
+        this IQueryable<Inventory.Domain.StockEntries.StockEntry> query, IWarehouseContext warehouseContext) =>
+        warehouseContext.HasAllWarehouses
+            ? query
+            : query.Where(e =>
+                e.SourceWarehouseId != null && warehouseContext.ScopedWarehouseIds.Contains(e.SourceWarehouseId.Value)
+                || e.TargetWarehouseId != null && warehouseContext.ScopedWarehouseIds.Contains(e.TargetWarehouseId.Value));
+
+    /// <summary>INV2 §2.7: a count is visible when its warehouse is in scope.</summary>
+    public static IQueryable<Inventory.Domain.StockCounts.StockCount> ApplyWarehouseScope(
+        this IQueryable<Inventory.Domain.StockCounts.StockCount> query, IWarehouseContext warehouseContext) =>
+        warehouseContext.HasAllWarehouses
+            ? query
+            : query.Where(c => warehouseContext.ScopedWarehouseIds.Contains(c.WarehouseId));
+
     public static IQueryable<StockAdjustment> ApplyWarehouseScope(this IQueryable<StockAdjustment> query, IWarehouseContext warehouseContext) =>
         warehouseContext.HasAllWarehouses
             ? query
