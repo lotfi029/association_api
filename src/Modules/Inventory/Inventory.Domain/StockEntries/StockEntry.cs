@@ -210,7 +210,9 @@ internal sealed class StockEntry : Entity, IAuditable
             StockEntryPurpose.Purchase or StockEntryPurpose.SupplierReturn when h.SupplierId is null => StockEntryErrors.SupplierRequired,
             StockEntryPurpose.FamilyReturn or StockEntryPurpose.Family when h.FamilyId is null => StockEntryErrors.FamilyRequired,
             StockEntryPurpose.KitchenReturn or StockEntryPurpose.Kitchen when h.KitchenId is null => StockEntryErrors.KitchenRequired,
-            StockEntryPurpose.InternalUse or StockEntryPurpose.Loss when DomainErrors.Blank(h.Reason) => StockEntryErrors.ReasonRequired,
+            // INV2-S5 review R-2 (P4): a return needed a reason (old CreateReturnValidator), as a write-off does.
+            StockEntryPurpose.InternalUse or StockEntryPurpose.Loss or StockEntryPurpose.FamilyReturn or StockEntryPurpose.SupplierReturn
+                when DomainErrors.Blank(h.Reason) => StockEntryErrors.ReasonRequired,
             _ when h.Reason is { Length: > ReasonMaxLength } => DomainErrors.ValueOutOfRange,
             _ => Result.Success(),
         };

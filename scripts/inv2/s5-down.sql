@@ -11,36 +11,45 @@ BEGIN
     IF to_regclass('inv_legacy."StockReceipts"') IS NULL THEN
         RAISE EXCEPTION 'INV2-S5 Down: inv_legacy is not there - nothing to roll back';
     END IF;
-    -- a migrated document whose status no longer equals its old status was changed after the migration
-    SELECT count(*) INTO n FROM inv."StockEntries" e
-    LEFT JOIN inv_legacy."StockReceipts" r ON r."Id" = e."Id"
-    LEFT JOIN inv_legacy."Distributions" d ON d."Id" = e."Id"
-    LEFT JOIN inv_legacy."StockReturns" s ON s."Id" = e."Id"
-    LEFT JOIN inv_legacy."StockTransfers" x ON x."Id" = e."Id"
-    LEFT JOIN inv_legacy."KitchenIssues" k ON k."Id" = e."Id"
-    LEFT JOIN inv_legacy."KitchenReturnReceipts" q ON q."Id" = e."Id"
-    WHERE coalesce(r."Id", d."Id", s."Id", x."Id", k."Id", q."Id") IS NOT NULL
-      AND (e."IsActive" <> coalesce(r."IsActive", d."IsActive", s."IsActive", x."IsActive", k."IsActive", q."IsActive")
-        OR e."Status" <> CASE
-            WHEN r."Id" IS NOT NULL THEN CASE r."Status" WHEN 1 THEN 1 WHEN 2 THEN 2 ELSE 4 END
-            WHEN d."Id" IS NOT NULL THEN CASE d."Status" WHEN 1 THEN 1 WHEN 2 THEN 2 ELSE 4 END
-            WHEN s."Id" IS NOT NULL THEN CASE s."Status" WHEN 1 THEN 1 WHEN 2 THEN 2 ELSE 4 END
-            WHEN x."Id" IS NOT NULL THEN CASE x."Status" WHEN 1 THEN 1 WHEN 2 THEN 3 WHEN 3 THEN 2 ELSE 4 END
-            WHEN k."Id" IS NOT NULL THEN CASE k."Status" WHEN 1 THEN 1 WHEN 2 THEN 2 ELSE 4 END
-            ELSE CASE q."Status" WHEN 1 THEN 1 ELSE 2 END END);
+    -- "posted" = the old document has an original ledger row (whatever its SourceDocumentType says now)
+    CREATE TEMP TABLE inv2_posted ON COMMIT DROP AS
+        SELECT DISTINCT "SourceDocumentId" AS id FROM inv."StockTransactions" WHERE "ReversalOfTransactionId" IS NULL;
+    CREATE TEMP TABLE inv2_old ON COMMIT DROP AS
+        SELECT o."Id", o."UpdatedAtUtc",
+               CASE o."Status" WHEN 1 THEN 1 WHEN 2 THEN 2 ELSE CASE WHEN p.id IS NULL THEN 1 ELSE 4 END END AS status,
+               o."IsActive" AND NOT (o."Status" = 3 AND p.id IS NULL) AS active
+        FROM (SELECT "Id", "Status", "IsActive", "UpdatedAtUtc" FROM inv_legacy."StockReceipts"
+              UNION ALL SELECT "Id", "Status", "IsActive", "UpdatedAtUtc" FROM inv_legacy."Distributions"
+              UNION ALL SELECT "Id", "Status", "IsActive", "UpdatedAtUtc" FROM inv_legacy."StockReturns"
+              UNION ALL SELECT "Id", "Status", "IsActive", "UpdatedAtUtc" FROM inv_legacy."KitchenIssues") o
+        LEFT JOIN inv2_posted p ON p.id = o."Id"
+        UNION ALL
+        SELECT x."Id", x."UpdatedAtUtc", CASE x."Status" WHEN 1 THEN 1 WHEN 2 THEN 3 WHEN 3 THEN 2 ELSE CASE WHEN x."DispatchDate" IS NULL THEN 1 ELSE 4 END END,
+               x."IsActive" AND NOT (x."Status" = 4 AND x."DispatchDate" IS NULL)
+        FROM inv_legacy."StockTransfers" x
+        UNION ALL
+        SELECT k."Id", k."UpdatedAtUtc", CASE k."Status" WHEN 1 THEN 1 ELSE 2 END, k."IsActive" FROM inv_legacy."KitchenReturnReceipts" k;
+    -- a migrated entry changed after the migration: status, active flag, or any edit (Up copied UpdatedAtUtc; a line edit
+    -- touches the header too - MarkLinesChanged)
+    SELECT count(*) INTO n FROM inv2_old o JOIN inv."StockEntries" e ON e."Id" = o."Id"
+    WHERE e."Status" <> o.status OR e."IsActive" <> o.active OR e."UpdatedAtUtc" IS DISTINCT FROM o."UpdatedAtUtc";
     IF n <> 0 THEN RAISE EXCEPTION 'INV2-S5 Down: % migrated entries changed after the migration - restore the pre-S5 dump instead', n; END IF;
-    SELECT count(*) INTO n FROM inv."StockCounts" c JOIN inv_legacy."StockAdjustments" a ON a."Id" = c."Id"
-    WHERE c."IsActive" <> a."IsActive" OR c."Status" <> CASE a."Status" WHEN 1 THEN 1 WHEN 2 THEN 2 ELSE 3 END;
+    SELECT count(*) INTO n FROM inv_legacy."StockAdjustments" a JOIN inv."StockCounts" c ON c."Id" = a."Id"
+        LEFT JOIN inv2_posted p ON p.id = a."Id"
+    WHERE c."IsActive" <> (a."IsActive" AND NOT (a."Status" = 3 AND p.id IS NULL))
+       OR c."Status" <> CASE a."Status" WHEN 1 THEN 1 WHEN 2 THEN 2 ELSE CASE WHEN p.id IS NULL THEN 1 ELSE 3 END END
+       OR c."UpdatedAtUtc" IS DISTINCT FROM a."UpdatedAtUtc";
     IF n <> 0 THEN RAISE EXCEPTION 'INV2-S5 Down: % migrated counts changed after the migration - restore the pre-S5 dump instead', n; END IF;
+    -- an attachment added to a migrated entry, or a migrated proof whose state changed
+    SELECT count(*) INTO n FROM inv."Attachments" a
+    WHERE a."OwnerId" IN (SELECT "Id" FROM inv2_old) AND NOT EXISTS (SELECT 1 FROM inv_legacy."DistributionProofFiles" f WHERE f."Id" = a."Id");
+    SELECT n + count(*) INTO n FROM inv."Attachments" a JOIN inv_legacy."DistributionProofFiles" f ON f."Id" = a."Id"
+    WHERE a."UpdatedAtUtc" IS DISTINCT FROM f."UpdatedAtUtc";
+    IF n <> 0 THEN RAISE EXCEPTION 'INV2-S5 Down: % attachments of migrated entries changed - restore the pre-S5 dump instead', n; END IF;
     -- a new entry that points at a migrated one (a family return on a migrated issue, an amendment) would be orphaned
     SELECT count(*) INTO n FROM inv."StockEntries" e
-    WHERE (e."SourceEntryId" IS NOT NULL OR e."AmendedFromId" IS NOT NULL)
-      AND NOT EXISTS (SELECT 1 FROM inv_legacy."StockReceipts" WHERE "Id" = e."Id") AND NOT EXISTS (SELECT 1 FROM inv_legacy."Distributions" WHERE "Id" = e."Id")
-      AND NOT EXISTS (SELECT 1 FROM inv_legacy."StockReturns" WHERE "Id" = e."Id") AND NOT EXISTS (SELECT 1 FROM inv_legacy."StockTransfers" WHERE "Id" = e."Id")
-      AND NOT EXISTS (SELECT 1 FROM inv_legacy."KitchenIssues" WHERE "Id" = e."Id") AND NOT EXISTS (SELECT 1 FROM inv_legacy."KitchenReturnReceipts" WHERE "Id" = e."Id")
-      AND (e."SourceEntryId" IN (SELECT "Id" FROM inv_legacy."Distributions") OR e."AmendedFromId" IN (
-            SELECT "Id" FROM inv_legacy."StockReceipts" UNION ALL SELECT "Id" FROM inv_legacy."Distributions" UNION ALL SELECT "Id" FROM inv_legacy."StockReturns"
-            UNION ALL SELECT "Id" FROM inv_legacy."StockTransfers" UNION ALL SELECT "Id" FROM inv_legacy."KitchenIssues"));
+    WHERE e."Id" NOT IN (SELECT "Id" FROM inv2_old)
+      AND (e."SourceEntryId" IN (SELECT "Id" FROM inv2_old) OR e."AmendedFromId" IN (SELECT "Id" FROM inv2_old));
     IF n <> 0 THEN RAISE EXCEPTION 'INV2-S5 Down: % new entries point at migrated ones - restore the pre-S5 dump instead', n; END IF;
 END $$;
 

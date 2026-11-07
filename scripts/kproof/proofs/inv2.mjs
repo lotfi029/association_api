@@ -638,6 +638,27 @@ export default async function inv2(f) {
       const r = await f.receipt(f.ids.main, [[p, 1, 1]], { supplierId: f.ids.donor });
       ok(/^IN-\d{6}$/.test(sql1(`select "Number" from inv."StockEntries" where "Id"='${r}'`)), 'IN- number');
     });
+
+    await s.proof('S5.5', 'review R-1/R-2: a family\'s issue history is org-wide (no Drafts, Cancelled kept); a return with no reason → 400', async () => {
+      const p = await f.product('INV2-S5-H');
+      await f.receipt(f.ids.main, [[p, 10, 2]], { supplierId: f.ids.donor });
+      const a = (await f.familyIssue(f.ids.beneficiary, [[p, 2]])).id;
+      const b = (await f.familyIssue(f.ids.beneficiary, [[p, 1]])).id;
+      await f.cancelEntry(b);
+      const draft = (await f.familyIssue(f.ids.beneficiary, [[p, 1]], { submit: false })).id;
+      const hist = await api('GET', `/api/inventory/stock-entries/by-family/${f.ids.beneficiary}`, A5);
+      ok(hist.some((h) => h.id === a && h.status === 'Submitted') && hist.some((h) => h.id === b && h.status === 'Cancelled'), 'submitted and cancelled listed');
+      ok(!hist.some((h) => h.id === draft), 'the Draft is not listed');
+      eq(hist.length, Number(sql1(`select count(*) from inv."StockEntries" where "FamilyId"='${f.ids.beneficiary}' and "Purpose"=10 and "Status"<>1 and "IsActive"`)), 'every warehouse (org-wide)');
+      const paged = await request('GET', `/api/inventory/stock-entries/by-family/${f.ids.beneficiary}?page=0&pageSize=1`, { token: A5 });
+      eq(paged.data.length, 1, 'optional paging');
+      for (const h of [{ entryType: 'Receipt', purpose: 'FamilyReturn', targetWarehouseId: f.ids.main, familyId: f.ids.beneficiary, sourceEntryId: a, reason: null },
+        { entryType: 'Issue', purpose: 'SupplierReturn', sourceWarehouseId: f.ids.main, supplierId: f.ids.vendor, reason: '  ' }]) {
+        const r = await f.entry(h, [[p, 1]], { submit: false, raw: true });
+        eq(r.status, 400, `${h.purpose} without a reason`); eq(r.data.title, 'StockEntry.ReasonRequired', 'code');
+      }
+      await api('DELETE', `/api/inventory/stock-entries/${draft}`, A5, undefined, [204]);
+    });
   }
 
   return s.results;

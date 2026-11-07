@@ -11,10 +11,9 @@ namespace Inventory.Infrastructure.Access;
 /// Design doc §6: mirrors Hr's <c>ScopeExtensions.ApplyScope</c>, with one deliberate difference -
 /// <b>no self fallback</b>. A caller acting on their own employee id is always in scope for Hr's
 /// scope check (SEC-2/R1); a warehouse has no such "always mine" concept - an employee keeping no
-/// warehouse and holding no all-scope permission sees nothing, full stop. Seven overloads, one
-/// per entity carrying a <c>WarehouseId</c> (or two, for <see cref="StockTransfer"/>) - matching
-/// N2's own plan list exactly, not a generic method, since each entity reaches its warehouse
-/// column(s) differently.
+/// warehouse and holding no all-scope permission sees nothing, full stop. One overload per entity
+/// carrying a warehouse (or two: a stock entry's source and target) - not a generic method, since each
+/// entity reaches its warehouse column(s) differently. INV2-S5: the old document overloads are gone.
 /// </summary>
 internal static class WarehouseScopeExtensions
 {
@@ -141,10 +140,9 @@ internal static class WarehouseScopeExtensions
                 _ => null,
             };
 
-    // supplierId (the donor/vendor): filters through the row's own SupplierId where it carries
-    // one directly (StockReceipt, StockReturn), or through the batch's originating supplier
-    // (ProductBatch.SupplierId) where the row only carries a BatchId - Stock and StockTransaction
-    // directly, everything else via its own item table. A batch-join filter needs the DbContext
+    // supplierId (the donor/vendor): filters through the batch's originating supplier
+    // (ProductBatch.SupplierId) - Stock and StockTransaction carry the BatchId directly (INV2-S5: the
+    // old document overloads that read their own SupplierId or item table are gone). A batch-join filter needs the DbContext
     // itself (no second IQueryable is otherwise reachable from an extension method), so those
     // overloads take one explicitly, matching this module's own established inline-join shape
     // (e.g. StockReports.cs's own `db.Products.Any(...)` category filters).

@@ -770,7 +770,7 @@
     <value>لا يمكن إغلاق أمر الشراء بالكمية المستلمة إلا إذا كان مستلماً جزئياً.</value>
   </data>
   <data name="PurchaseOrder.HasDraftReceipts" xml:space="preserve">
-    <value>يوجد إذن استلام مسودة مرتبط بأمر الشراء هذا؛ أكّده أو ألغِه أولاً.</value>
+    <value>يوجد إذن استلام مسودة مرتبط بأمر الشراء هذا؛ رحّله أو احذفه أولاً.</value>
   </data>
   <data name="PurchaseOrder.ClosedShortLocked" xml:space="preserve">
     <value>أُغلق أمر الشراء بالكمية المستلمة؛ لا يمكن إلغاء إيصالاته بعد الآن.</value>

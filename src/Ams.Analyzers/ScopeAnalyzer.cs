@@ -98,9 +98,9 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
     // in any project this analyzer is wired into would collide, same class of risk as the
     // existing three names.
     // Kitchen K2: kitchen-scoped types (department/warehouse-shaped, mirroring N2's own
-    // precedent) plus KitchenIssue/KitchenReturnReceipt added to the WAREHOUSE-scoped set below,
-    // since both live in Inventory and are gated by ApplyWarehouseScope/EnsureWarehouseInScopeAsync,
-    // not the kitchen gates. Checked against every existing name here for a collision before
+    // precedent) plus KitchenIssue/KitchenReturnReceipt added to the WAREHOUSE-scoped set below
+    // (both removed again at INV2-S5 - they are StockEntry rows now), gated by
+    // ApplyWarehouseScope/EnsureWarehouseInScopeAsync, not the kitchen gates. Checked against every existing name here for a collision before
     // adding (K0/K2's own precedent, SEC-2's own "ScopedSetTypeNames matched by simple name"
     // warning) - none found.
     private static readonly ImmutableHashSet<string> ScopedSetTypeNames = ImmutableHashSet.Create(

@@ -30,7 +30,7 @@ namespace Inventory.Application.Features.StockEntries;
 /// </summary>
 internal static class StockEntrySubmitter
 {
-    public const string SourceDocumentType = "StockEntry";
+    public const string SourceDocumentType = StockEntryLedger.SourceDocumentType; // review S5 R-9: one constant
 
     public static async Task<Result> SubmitAsync(StockEntryServices s, StockEntry entry, List<StockEntryItem> items, CancellationToken ct)
     {

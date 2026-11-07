@@ -758,7 +758,7 @@
     <value>Only a partially received purchase order can be closed short.</value>
   </data>
   <data name="PurchaseOrder.HasDraftReceipts" xml:space="preserve">
-    <value>A draft receipt is linked to this purchase order; confirm or cancel it first.</value>
+    <value>A draft receipt is linked to this purchase order; submit or delete it first.</value>
   </data>
   <data name="PurchaseOrder.ClosedShortLocked" xml:space="preserve">
     <value>The purchase order was closed short; its receipts can no longer be cancelled.</value>

@@ -10,7 +10,7 @@ public sealed record StockBelowMinimum(Guid EventId, DateTimeOffset OccurredAtUt
 
 public sealed record StockExpiringSoon(Guid EventId, DateTimeOffset OccurredAtUtc, Guid BatchId, Guid ProductId, DateOnly ExpiryDate) : IIntegrationEvent;
 
-/// <summary>INV-FIX-3/B6/D3. Enqueued by <c>ConfirmStockReceiptHandler</c> once per confirmed
+/// <summary>INV-FIX-3/B6/D3. Enqueued by the stock entry submit (INV2: Donation/Purchase receipts; was <c>ConfirmStockReceiptHandler</c>) once per confirmed
 /// receipt (not once per line - N6's own recorded gap, closed here). Owner decision D3: of the 42
 /// events the original plan named, only this one and <see cref="DistributionEntitlementOverridden"/>
 /// are implemented; the other 40 are recorded as deferred in <c>PROGRESS.md</c>'s decision ledger,

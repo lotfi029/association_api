@@ -62,6 +62,15 @@ internal sealed class StockEntryEndpoints : IEndpoint
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.StockEntries.View);
 
+        // INV2-S5 review R-1: a family's org-wide issue history (the old /distributions/by-family read, ported).
+        entries.MapGet("/by-family/{familyId:guid}", async (
+            Guid familyId, IQueryHandler<GetFamilyIssueHistoryQuery, IReadOnlyList<FamilyIssueHistoryItem>> handler, HttpContext http,
+            CancellationToken ct, int? page = null, int? pageSize = null) =>
+        {
+            Result<IReadOnlyList<FamilyIssueHistoryItem>> result = await handler.HandleAsync(new GetFamilyIssueHistoryQuery(familyId, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.StockEntries.View);
+
         entries.MapGet("/{id:guid}", async (Guid id, IQueryHandler<GetStockEntryQuery, StockEntryDetail> handler, CancellationToken ct) =>
         {
             Result<StockEntryDetail> result = await handler.HandleAsync(new GetStockEntryQuery(id), ct);

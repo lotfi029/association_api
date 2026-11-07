@@ -17,3 +17,11 @@ public sealed record AvailableStockRow(Guid ProductId, Guid BatchId, string Batc
 
 public sealed record GetAvailableStockQuery(Guid WarehouseId, string? Source, Guid? SupplierId, Guid? ProductId)
     : IQuery<IReadOnlyList<AvailableStockRow>>;
+
+/// <summary>INV2-S5 review R-1: one Family issue in a family's history (the old FR-DST-011 distribution history, ported).</summary>
+public sealed record FamilyIssueHistoryItem(
+    Guid Id, string Number, Guid FamilyId, Guid? SourceWarehouseId, DateOnly PostingDate, string Status, Guid? CreatedByEmployeeId,
+    bool HasProof, string? Notes, string? StockSource, Guid? StockSourceSupplierId);
+
+/// <summary>Optional page/pageSize - absent means the whole list (RV6).</summary>
+public sealed record GetFamilyIssueHistoryQuery(Guid FamilyId, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<FamilyIssueHistoryItem>>;

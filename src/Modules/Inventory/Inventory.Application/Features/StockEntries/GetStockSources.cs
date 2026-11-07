@@ -38,7 +38,7 @@ internal sealed class GetStockSourcesHandler(
         // KS-A1 (S4): a kitchen store is never a distribution source.
         if (await db.Warehouses.AnyAsync(w => w.Id == query.WarehouseId && w.KitchenId != null, ct))
         {
-            return Result.Failure<IReadOnlyList<StockSourceItem>>(Domain.Errors.DistributionErrors.WarehouseIsKitchenStore);
+            return Result.Failure<IReadOnlyList<StockSourceItem>>(Domain.Errors.StockEntryErrors.WarehouseIsKitchenStore);
         }
 
         // FIX-3 (C1): only batches not expired as of today - the add-line FEFO refuses expired ones.
@@ -111,7 +111,7 @@ internal sealed class GetAvailableStockHandler(InventoryDbContext db, IWarehouse
         // KS-A1 (S4): a kitchen store is never a distribution source.
         if (await db.Warehouses.AnyAsync(w => w.Id == query.WarehouseId && w.KitchenId != null, ct))
         {
-            return Result.Failure<IReadOnlyList<AvailableStockRow>>(Domain.Errors.DistributionErrors.WarehouseIsKitchenStore);
+            return Result.Failure<IReadOnlyList<AvailableStockRow>>(Domain.Errors.StockEntryErrors.WarehouseIsKitchenStore);
         }
 
         DistributionSource source = DistributionSourceRules.Parse(query.Source);
