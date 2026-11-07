@@ -160,7 +160,7 @@ export default async function rv3(f) {
     await api('PUT', `/api/inventory/purchase-orders/${po}/send`, admin, undefined, [204]);
     const receipt = await f.receipt(w, [[p.id, 4, 5]], { purchaseOrderId: po, confirm: false });
     await expectError('PUT', `/api/inventory/purchase-orders/${po}/cancel`, token, { reason: 'RV3 exploit' }, 409, 'PurchaseOrder.HasReceipts');
-    await api('PUT', `/api/inventory/receipts/${receipt}/cancel`, admin, { reason: 'RV3 discard draft' }, [204]);
+    await api('DELETE', `/api/inventory/stock-entries/${receipt}`, admin, undefined, [204]); // INV2: discard the Draft
     await api('PUT', `/api/inventory/purchase-orders/${po}/cancel`, token, { reason: 'RV3 legit' }, [204]);
   });
 

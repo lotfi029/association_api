@@ -6,7 +6,7 @@
 //   S1.3  the OLD model still works before S5: one document of every old kind is created and confirmed through its old
 //         route (receipt, distribution, return, transfer dispatch+receive, adjustment, kitchen issue)
 // Runs on any proof database; every write is KPROOF data in the run's own fixture.
-import { api, dayOffset, eq, fail, ok, request, sql, sql1, suite, today, waitFor } from './lib.mjs';
+import { api, dayOffset, eq, fail, familyHead, ok, request, sleep, sql, sql1, suite, today, waitFor } from './lib.mjs';
 
 export const PHASES = (process.env.INV2_PHASES || 'S1').split(',');
 
@@ -521,6 +521,94 @@ export default async function inv2(f) {
       eq(sql1(`select st."Quantity" from inv."Stock" st join inv."ProductBatches" b on b."Id"=st."BatchId" where st."ProductId"='${u}' and st."WarehouseId"='${f.ids.main}' and b."SupplierId" is null and b."UnitValue" is null`), '5.000', 'increase into the unattributed batch');
       await entry({ entryType: 'Issue', purpose: 'InternalUse', sourceWarehouseId: f.ids.main, reason: 'KPROOF' }, [line(u, 7)]);
       await expectCode('moved on', 'POST', `${SC}/${up.id}/cancel`, A, { reason: 'KPROOF' }, 409, 'StockCount.AlreadyMovedOn');
+    });
+
+    await s.proof('S3.6', 'review fixes: an opening row with an unknown supplier is refused; lendable products are not in the snapshot', async () => {
+      const wh = (await api('POST', '/api/inventory/warehouses', A, { code: `KPR-I2D-${f.tag}`, nameAr: `KPROOF-مخزن جرد 2 ${f.tag}`, warehouseType: 'Main', address: null, notes: 'KPROOF' })).id;
+      const un = await f.product('INV2-S3-SU');
+      const c = await createCount({ warehouseId: wh, isOpening: true, reason: 'Opening' });
+      await expectCode('unknown supplier', 'PUT', `${SC}/${c.id}`, A, { countDate: today(), reason: 'Opening', reasonText: null, notes: null, lines: [{ itemId: rowFor(c.id, un)[0], countedQuantity: 1, supplierId: sql1('select gen_random_uuid()') }], removeItemIds: null }, 400, 'StockCount.SupplierNotFound');
+      const lend = sql1(`select count(*) from inv."StockCountItems" i join inv."Products" p on p."Id"=i."ProductId" where i."CountId"='${c.id}' and p."IsLendable"`);
+      eq(lend, '0', 'no lendable product row');
+      await api('DELETE', `${SC}/${c.id}`, A, undefined, [204]);
+    });
+  }
+
+  // ---------------- S4: consumers read stock entries and counts ----------------
+  if (has('S4')) {
+    await s.proof('S4.1', 'a kitchen material return becomes a Draft KitchenReturn entry (idempotent), blocks the season close, and is received through the entry', async () => {
+      const p = await f.product('INV2-S4-KR');
+      await f.storeReceipt([[p, 10, 2]], { supplierId: f.ids.donor });
+      await f.toKitchen([[p, 4]]);
+      const lot = sql1(`select "SourceBatchId" from kit."KitchenStock" where "ProductId"='${p}' and "KitchenId"='${f.ids.kitchen}'`);
+      const ret = (await api('POST', '/api/material-returns', f.tokens.km, { kitchenId: f.ids.kitchen })).id;
+      await api('POST', `/api/material-returns/${ret}/lines`, f.tokens.km, { productId: p, sourceBatchId: lot, warehouseId: f.ids.store, quantity: 2 });
+      await api('PUT', `/api/material-returns/${ret}/confirm`, f.tokens.km, undefined, [204]);
+      const entry = await waitFor(() => sql1(`select "Id"||' | '||"Number"||' | '||"Status"||' | '||"Purpose" from inv."StockEntries" where "ExternalRefId"='${ret}'`), 'kitchen return entry');
+      const [id, number, status, purpose] = entry.split(' | ');
+      ok(number.startsWith('IN-') && status === '1' && purpose === '4', `Draft KitchenReturn IN- entry (got ${entry})`);
+      sql(`update shared.outbox_messages set processed_utc = null, attempts = 0 where type like 'Kitchen.Contracts.Events.MaterialsReturnedFromKitchen,%' and content::text like '%${ret}%'`);
+      await sleep(8000);
+      eq(sql1(`select count(*) from inv."StockEntries" where "ExternalRefId"='${ret}'`), '1', 'a replay creates nothing new');
+      const check = await api('GET', `/api/kitchen/seasons/${f.ids.season}/close-check`, f.tokens.km);
+      ok(check.blockers.some((b) => b.documentId === id && b.number === number), 'pending return listed by the season close check');
+      const before = stockOf(p, f.ids.store);
+      await api('POST', `/api/inventory/stock-entries/${id}/receive`, f.tokens.km, { items: null, reason: null }, [204]);
+      eq(stockOf(p, f.ids.store), before + 2, 'store got the return back into its batch');
+    });
+
+    await s.proof('S4.2', 'kitchen season and PO readers see stock entries: receipt count, value and the PO actual unit value', async () => {
+      const p = await f.product('INV2-S4-PO');
+      const sum = async () => (await api('GET', `/api/kitchen/reports/season/${f.ids.season}?live=true`, A)).summary;
+      const before = await sum();
+      const po = (await api('POST', '/api/inventory/purchase-orders', A, { warehouseId: f.ids.store, supplierId: f.ids.vendor, notes: 'KPROOF INV2' })).id;
+      await api('POST', `/api/inventory/purchase-orders/${po}/lines`, A, { productId: p, quantity: 4, notes: null });
+      await api('PUT', `/api/inventory/purchase-orders/${po}/send`, A, undefined, [204]);
+      const r = await entry({ entryType: 'Receipt', purpose: 'Purchase', targetWarehouseId: f.ids.store, supplierId: f.ids.vendor, purchaseOrderId: po }, [line(p, 4, { unitValue: 7.5 })]);
+      eq(sql1(`select "Status" from inv."PurchaseOrders" where "Id"='${po}'`), '4', 'PO Received');
+      eq(sql1(`select "SeasonId" from inv."StockEntries" where "Id"='${r.id}'`), f.ids.season, 'kitchen-store receipt stamped with the season');
+      const after = await sum();
+      eq(after.receiptCount, before.receiptCount + 1, 'season receipt count +1 (SeasonInventoryReader)');
+      eq(after.purchasedReceipts, before.purchasedReceipts + 1, 'purchased receipts +1');
+      eq(Number(after.receivedValue ?? 0) - Number(before.receivedValue ?? 0), 30, 'received value +30');
+      ok(Number(after.purchaseActual ?? 0) - Number(before.purchaseActual ?? 0) === 30, 'PO actual unit value from the entry (PurchaseOrderLines)');
+    });
+
+    await s.proof('S4.3', 'family probes and merge blockers count entries; dashboard and reports read entries and counts with and without filters', async () => {
+      const p = await f.product('INV2-S4-F');
+      await entry({ entryType: 'Receipt', purpose: 'Donation', targetWarehouseId: f.ids.main, supplierId: f.ids.donor }, [line(p, 6)]);
+      const fam = (await api('POST', '/api/beneficiaries', A, { fullNameAr: `KPROOF-أسرة جرد ${f.tag}`, socialStatusId: sql1(`select "Id" from ben."SocialStatuses" where "IsActive" order by "CreatedAtUtc" desc limit 1`), caseTypeIds: [sql1(`select "CaseTypeId" from ben."FamilyCaseTypes" where "FamilyId"='${f.ids.beneficiary}' limit 1`)], head: familyHead(`KPROOF-رب أسرة ${f.tag}`) })).id;
+      await entry({ entryType: 'Issue', purpose: 'Family', sourceWarehouseId: f.ids.main, familyId: fam, stockSource: 'Any' }, [line(p, 1)]);
+      await api('PUT', `/api/beneficiaries/${fam}/active`, A, { isActive: false }, [204]);
+      const usage = await request('DELETE', `/api/families/${fam}`, { token: A });
+      ok(usage.status === 409 && JSON.stringify(usage.data).includes('توزيعات: 1'), `delete refused by the distribution count (got ${usage.status} ${JSON.stringify(usage.data)?.slice(0, 200)})`);
+      const issued = await entry({ entryType: 'Issue', purpose: 'Family', sourceWarehouseId: f.ids.main, familyId: f.ids.beneficiary, stockSource: 'Any' }, [line(p, 2)]);
+      const dash = await api('GET', '/api/inventory/dashboard', A);
+      ok(dash.distributionsThisMonth >= 1 && dash.beneficiariesServedThisMonth >= 1, 'dashboard counts the issue');
+      const reports = [
+        `/api/inventory/reports/distributions?page=0&pageSize=20&familyId=${f.ids.beneficiary}`,
+        `/api/inventory/reports/beneficiary-assistance?page=0&pageSize=20&familyId=${f.ids.beneficiary}`,
+        '/api/inventory/reports/aid-value?page=0&pageSize=20',
+        '/api/inventory/reports/adjustments?page=0&pageSize=20',
+        `/api/inventory/reports/adjustments?page=0&pageSize=20&warehouseId=${f.ids.main}&reason=Periodic`,
+        '/api/inventory/reports/transfers?page=0&pageSize=20',
+        `/api/inventory/reports/transfers?page=0&pageSize=20&status=Received&warehouseId=${f.ids.main}`,
+        '/api/inventory/reports/supplier-history?page=0&pageSize=20',
+        `/api/inventory/reports/supplier-history?page=0&pageSize=20&supplierId=${f.ids.donor}`,
+        '/api/inventory/reports/stock-movement?page=0&pageSize=20',
+      ];
+      for (const path of reports) await api('GET', path, A, undefined, [200]);
+      const dist = await api('GET', reports[0], A);
+      ok(dist.items.some((i) => i.distributionId === issued.id && i.distributionNumber === issued.number), 'distribution report row is the entry (P1 names)');
+      const hist = await api('GET', reports[8], A);
+      ok(hist.items.length > 0 && hist.items.every((i) => i.supplierId === f.ids.donor), 'supplier history from entries');
+    });
+
+    await s.proof('S4.4', 'global search finds an entry number and links to its page', async () => {
+      const p = await f.product('INV2-S4-S');
+      const r = await entry({ entryType: 'Receipt', purpose: 'Donation', targetWarehouseId: f.ids.main, supplierId: f.ids.donor }, [line(p, 1)]);
+      const res = await api('GET', `/api/search?q=${encodeURIComponent(r.number)}`, A);
+      ok(JSON.stringify(res).includes(r.id), `search hit for ${r.number}`);
     });
   }
 

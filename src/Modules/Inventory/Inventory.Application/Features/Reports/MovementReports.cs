@@ -4,9 +4,7 @@ using BuildingBlocks.Validation;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Reports;
-using Inventory.Domain.Adjustments;
 using Inventory.Domain.Enums;
-using Inventory.Domain.Transfers;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
@@ -34,9 +32,15 @@ internal sealed class GetAdjustmentReportValidator : AbstractValidator<GetAdjust
     {
         this.ApplyExportAwarePagingRules(q => q.Page, q => q.PageSize, q => q.Export);
         this.ApplyDateRangeRules(q => q.FromDate, q => q.ToDate);
-        RuleFor(q => q.Reason).Must(s => EnumInput.TryParseDefined<AdjustmentReason>(s, out _)).When(q => q.Reason is not null)
+        RuleFor(q => q.Reason).Must(s => CountReasonOf(s) is not null).When(q => q.Reason is not null)
             .WithMessage("'Reason' must be a valid adjustment reason.");
     }
+
+    /// <summary>Review S4 K-6: the count's reasons, plus the old adjustment names (PhysicalCountDifference, DataEntryError);
+    /// the values are equal (INV2 S1-5).</summary>
+    public static CountReason? CountReasonOf(string? reason) =>
+        EnumInput.TryParseDefined(reason, out AdjustmentReason old) ? (CountReason)(byte)old
+        : EnumInput.TryParseDefined(reason, out CountReason parsed) ? parsed : null;
 }
 
 internal sealed class GetTransferReportValidator : AbstractValidator<GetTransferReportQuery>
@@ -45,7 +49,9 @@ internal sealed class GetTransferReportValidator : AbstractValidator<GetTransfer
     {
         this.ApplyExportAwarePagingRules(q => q.Page, q => q.PageSize, q => q.Export);
         this.ApplyDateRangeRules(q => q.FromDate, q => q.ToDate);
-        RuleFor(q => q.Status).Must(s => EnumInput.TryParseDefined<TransferStatus>(s, out _)).When(q => q.Status is not null)
+        // INV2-S4: the old words (Dispatched, Received) and the entry's own (InTransit, Submitted) are both accepted.
+        RuleFor(q => q.Status).Must(s => EnumInput.TryParseDefined<TransferStatus>(s, out _) || EnumInput.TryParseDefined<StockEntryStatus>(s, out _))
+            .When(q => q.Status is not null)
             .WithMessage("'Status' must be a valid transfer status.");
     }
 }
@@ -97,79 +103,93 @@ internal sealed class GetStockMovementReportHandler(InventoryDbContext db, IWare
     }
 }
 
-/// <summary>FR-RPT-010.</summary>
+/// <summary>FR-RPT-010. INV2-S4 (P2, P5): the old adjustments are stock counts now - one row per Submitted (or other
+/// status) count with its total difference and counted line count. A supplier narrows to counts whose ledger touched one
+/// of that supplier's batches.</summary>
 internal sealed class GetAdjustmentReportHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
     : IQueryHandler<GetAdjustmentReportQuery, AdjustmentReportListPage>
 {
     public async Task<Result<AdjustmentReportListPage>> HandleAsync(GetAdjustmentReportQuery query, CancellationToken ct = default)
     {
-        IQueryable<StockAdjustment> adjustments = db.StockAdjustments.ApplyWarehouseScope(warehouseContext).AsNoTracking()
-            .ApplyWarehouseFilter(query.WarehouseId, db.Warehouses, query.Kind)
-            .ApplySupplierFilter(db, query.SupplierId);
+        IQueryable<Domain.StockCounts.StockCount> counts = db.StockCounts.ApplyWarehouseScope(warehouseContext).AsNoTracking()
+            .Where(c => c.IsActive)
+            .ApplyWarehouseFilter(query.WarehouseId, db.Warehouses, query.Kind);
+
+        if (query.SupplierId is { } supplierId)
+        {
+            counts = counts.Where(c => db.StockTransactions.Any(t => t.SourceDocumentType == StockEntryLedger.CountSourceDocumentType
+                && t.SourceDocumentId == c.Id && db.ProductBatches.Any(b => b.Id == t.BatchId && b.SupplierId == supplierId)));
+        }
 
         if (query.FromDate is { } fromDate)
         {
-            adjustments = adjustments.Where(a => a.AdjustmentDate >= fromDate);
+            counts = counts.Where(a => a.CountDate >= fromDate);
         }
 
         if (query.ToDate is { } toDate)
         {
-            adjustments = adjustments.Where(a => a.AdjustmentDate <= toDate);
+            counts = counts.Where(a => a.CountDate <= toDate);
         }
 
-        if (query.Reason is not null && EnumInput.TryParseDefined(query.Reason, out AdjustmentReason reason))
+        if (query.Reason is not null && GetAdjustmentReportValidator.CountReasonOf(query.Reason) is { } reason)
         {
-            adjustments = adjustments.Where(a => a.Reason == reason);
+            counts = counts.Where(a => a.Reason == reason);
         }
 
-        int totalCount = await adjustments.CountAsync(ct);
-        var headers = await adjustments
-            .OrderByDescending(a => a.AdjustmentNumber).ThenBy(a => a.Id)
+        int totalCount = await counts.CountAsync(ct);
+        var headers = await counts
+            .OrderByDescending(a => a.Number).ThenBy(a => a.Id)
             .Skip(query.Page * query.PageSize).Take(query.PageSize)
-            .Select(a => new { a.Id, a.AdjustmentNumber, a.WarehouseId, a.AdjustmentDate, Reason = a.Reason.ToString(), Status = a.Status.ToString() })
+            .Select(a => new { a.Id, a.Number, a.WarehouseId, a.CountDate, a.Reason, a.Status })
             .ToListAsync(ct);
 
-        // INV-FIX-7/R11: TotalDifference/LineCount per adjustment, queried only for THIS page's
-        // own ids rather than joined into the header query itself - the header query is already
-        // paged and scoped/filtered; a second, narrow aggregate query is simpler than folding a
-        // GroupBy into the same paged query.
+        // INV-FIX-7/R11: totals for this page only (counted rows).
         Guid[] pageIds = [.. headers.Select(h => h.Id)];
-        var totals = (await db.StockAdjustmentItems.AsNoTracking()
-            .Where(i => pageIds.Contains(i.AdjustmentId))
-            .GroupBy(i => i.AdjustmentId)
-            .Select(g => new { AdjustmentId = g.Key, TotalDifference = g.Sum(i => i.CountedQuantity - i.SystemQuantity), LineCount = g.Count() })
+        var totals = (await db.StockCountItems.AsNoTracking()
+            .Where(i => pageIds.Contains(i.CountId) && i.CountedQuantity != null)
+            .GroupBy(i => i.CountId)
+            .Select(g => new { CountId = g.Key, TotalDifference = g.Sum(i => i.CountedQuantity!.Value - i.SystemQuantity), LineCount = g.Count() })
             .ToListAsync(ct))
-            .ToDictionary(x => x.AdjustmentId, x => (x.TotalDifference, x.LineCount));
+            .ToDictionary(x => x.CountId, x => (x.TotalDifference, x.LineCount));
 
         List<AdjustmentReportRow> items = [.. headers.Select(h =>
         {
             (decimal TotalDifference, int LineCount) total = totals.GetValueOrDefault(h.Id);
-            return new AdjustmentReportRow(h.Id, h.AdjustmentNumber, h.WarehouseId, h.AdjustmentDate, h.Reason, h.Status, total.TotalDifference, total.LineCount);
+            // Review S4 K-6 (P1): the old status word - a submitted count reads "Confirmed".
+            string status = h.Status switch { StockCountStatus.Draft => "Draft", StockCountStatus.Submitted => "Confirmed", _ => "Cancelled" };
+            return new AdjustmentReportRow(h.Id, h.Number, h.WarehouseId, h.CountDate, h.Reason.ToString(), status, total.TotalDifference, total.LineCount);
         })];
 
         return Result.Success(new AdjustmentReportListPage(items, totalCount));
     }
 }
 
-/// <summary>FR-RPT-011. In scope if either side (source or destination) is kept, matching
-/// <c>ApplyWarehouseScope(StockTransfer)</c>'s own two-sided rule.</summary>
+/// <summary>FR-RPT-011. INV2-S4: transfers are Transfer stock entries. In scope if either side is kept. The status reads the old
+/// words (P1/P2: Dispatched = InTransit, Received = Submitted); the filter accepts both vocabularies.</summary>
 internal sealed class GetTransferReportHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
     : IQueryHandler<GetTransferReportQuery, TransferReportListPage>
 {
     public async Task<Result<TransferReportListPage>> HandleAsync(GetTransferReportQuery query, CancellationToken ct = default)
     {
-        IQueryable<StockTransfer> transfers = db.StockTransfers.ApplyWarehouseScope(warehouseContext).AsNoTracking()
-            .ApplyWarehouseFilter(query.WarehouseId, db.Warehouses, query.Kind)
-            .ApplySupplierFilter(db, query.SupplierId);
+        IQueryable<Domain.StockEntries.StockEntry> transfers = db.StockEntries.ApplyWarehouseScope(warehouseContext).AsNoTracking()
+            .Where(t => t.IsActive && t.EntryType == StockEntryType.Transfer)
+            .ApplyWarehouseFilter(query.WarehouseId, db.Warehouses, query.Kind);
 
+        if (query.SupplierId is { } supplierId)
+        {
+            transfers = transfers.Where(t => db.StockEntryItems.Any(i => i.EntryId == t.Id
+                && db.ProductBatches.Any(b => b.Id == i.BatchId && b.SupplierId == supplierId)));
+        }
+
+        // Review S4 K-2: a date filter matched the dispatch date, which a Draft never has.
         if (query.FromDate is { } fromDate)
         {
-            transfers = transfers.Where(t => t.DispatchDate >= fromDate);
+            transfers = transfers.Where(t => t.SubmittedAtUtc != null && t.PostingDate >= fromDate);
         }
 
         if (query.ToDate is { } toDate)
         {
-            transfers = transfers.Where(t => t.DispatchDate <= toDate);
+            transfers = transfers.Where(t => t.SubmittedAtUtc != null && t.PostingDate <= toDate);
         }
 
         if (query.SourceWarehouseId is { } sourceWarehouseId)
@@ -179,21 +199,42 @@ internal sealed class GetTransferReportHandler(InventoryDbContext db, IWarehouse
 
         if (query.DestinationWarehouseId is { } destinationWarehouseId)
         {
-            transfers = transfers.Where(t => t.DestinationWarehouseId == destinationWarehouseId);
+            transfers = transfers.Where(t => t.TargetWarehouseId == destinationWarehouseId);
         }
 
-        if (query.Status is not null && EnumInput.TryParseDefined(query.Status, out TransferStatus status))
+        if (query.Status is not null && TransferStatusOf(query.Status) is { } status)
         {
             transfers = transfers.Where(t => t.Status == status);
         }
 
         int totalCount = await transfers.CountAsync(ct);
-        List<TransferReportRow> items = await transfers
-            .OrderByDescending(t => t.TransferNumber).ThenBy(t => t.Id)
+        var rows = await transfers
+            .OrderByDescending(t => t.Number).ThenBy(t => t.Id)
             .Skip(query.Page * query.PageSize).Take(query.PageSize)
-            .Select(t => new TransferReportRow(t.Id, t.TransferNumber, t.SourceWarehouseId, t.DestinationWarehouseId, t.Status.ToString(), t.DispatchDate, t.ReceiptDate))
+            .Select(t => new { t.Id, t.Number, t.SourceWarehouseId, t.TargetWarehouseId, t.Status, t.PostingDate, t.ReceivedOn, t.SubmittedAtUtc })
             .ToListAsync(ct);
+        List<TransferReportRow> items = [.. rows.Select(t => new TransferReportRow(
+            t.Id, t.Number, t.SourceWarehouseId!.Value, t.TargetWarehouseId!.Value, StockEntryLedger.LegacyTransferStatus(t.Status),
+            t.SubmittedAtUtc == null ? null : t.PostingDate,
+            t.Status == StockEntryStatus.Submitted ? t.ReceivedOn ?? t.PostingDate : null))];
 
         return Result.Success(new TransferReportListPage(items, totalCount));
+    }
+
+    /// <summary>Review S4 K-1: the old transfer words (names or numbers, any case) map first; then the entry's own names.</summary>
+    private static StockEntryStatus? TransferStatusOf(string status)
+    {
+        if (EnumInput.TryParseDefined(status, out TransferStatus old))
+        {
+            return old switch
+            {
+                TransferStatus.Draft => StockEntryStatus.Draft,
+                TransferStatus.Dispatched => StockEntryStatus.InTransit,
+                TransferStatus.Received => StockEntryStatus.Submitted,
+                _ => StockEntryStatus.Cancelled,
+            };
+        }
+
+        return Enum.TryParse(status, ignoreCase: true, out StockEntryStatus parsed) && Enum.IsDefined(parsed) && !int.TryParse(status, out _) ? parsed : null;
     }
 }

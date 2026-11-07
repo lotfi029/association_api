@@ -50,6 +50,9 @@ internal sealed class StockEntry : Entity, IAuditable
     public Guid? SourceEntryId { get; private set; }
 
     /// <summary>A link to a document outside Inventory, e.g. <c>KitchenReturn</c> + Kitchen's return id and number.</summary>
+    /// <summary>INV2: the external reference type of a kitchen return (Kitchen's material return).</summary>
+    public const string KitchenMaterialReturnRef = "KitchenMaterialReturn";
+
     public string? ExternalRefType { get; private set; }
     public Guid? ExternalRefId { get; private set; }
     public string? ExternalRefNumber { get; private set; }

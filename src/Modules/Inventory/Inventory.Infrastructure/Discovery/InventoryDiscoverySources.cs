@@ -2,41 +2,42 @@ using BuildingBlocks;
 using BuildingBlocks.Discovery;
 using BuildingBlocks.Persistence;
 using Inventory.Contracts;
+using Inventory.Domain.Enums;
 using Inventory.Domain.Stock;
 using Inventory.Infrastructure.Access;
+using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Inventory.Infrastructure.Discovery;
 
-/// <summary>The Arabic name and the client path of each inventory document kind (the client's own words; the path is
-/// the new IA's list tab, whose <c>?open=</c> opens the document).</summary>
+/// <summary>INV2-S4: the Arabic name and the client path of a stock entry (by purpose) or a stock count - the client's own
+/// words; the path is the document's own page.</summary>
 internal static class InventoryDocumentText
 {
-    public static string KindAr(string kind) => kind switch
+    public static string PurposeAr(StockEntryPurpose purpose) => purpose switch
     {
-        InventoryDocumentKinds.Receipt => "إذن استلام",
-        InventoryDocumentKinds.Distribution => "إذن صرف لمستفيد",
-        InventoryDocumentKinds.Transfer => "تحويل مخزني",
-        InventoryDocumentKinds.Adjustment => "تسوية مخزنية",
-        InventoryDocumentKinds.Return => "مرتجع",
-        InventoryDocumentKinds.KitchenIssue => "إذن صرف للمطبخ",
-        _ => "مستند مخزون",
+        StockEntryPurpose.Donation => "استلام تبرع",
+        StockEntryPurpose.Purchase => "استلام مشتريات",
+        StockEntryPurpose.FamilyReturn => "مرتجع من مستفيد",
+        StockEntryPurpose.KitchenReturn => "مرتجع من المطبخ",
+        StockEntryPurpose.Family => "صرف لمستفيد",
+        StockEntryPurpose.Kitchen => "صرف للمطبخ",
+        StockEntryPurpose.SupplierReturn => "مرتجع لمورد",
+        StockEntryPurpose.InternalUse => "استهلاك داخلي",
+        StockEntryPurpose.Loss => "فاقد وتالف",
+        StockEntryPurpose.Transfer => "تحويل مخزني",
+        _ => "حركة مخزون",
     };
 
-    public static string Link(string kind, Guid id) => kind switch
-    {
-        InventoryDocumentKinds.Receipt => $"/inventory/documents?tab=receipts&open={id}",
-        InventoryDocumentKinds.Distribution => $"/inventory/documents?tab=distributions&open={id}",
-        InventoryDocumentKinds.Transfer => $"/inventory/documents?tab=transfers&open={id}",
-        InventoryDocumentKinds.Adjustment => $"/inventory/documents?tab=adjustments&open={id}",
-        InventoryDocumentKinds.Return => $"/inventory/documents?tab=returns&open={id}",
-        InventoryDocumentKinds.KitchenIssue => $"/inventory/kitchen-requests?tab=issues&open={id}",
-        _ => "/inventory/documents",
-    };
+    public const string CountAr = "جرد مخزني";
+
+    public static string EntryLink(Guid id) => $"/inventory/stock-entries/{id}";
+
+    public static string CountLink(Guid id) => $"/inventory/stock-counts/{id}";
 }
 
 /// <summary>DA-2: Inventory's groups — products (<c>Inventory.Products.View</c>; SKU and the Arabic name) and
-/// document numbers of each kind the caller may read (<see cref="InventoryDocumentKinds.CanRead"/>), narrowed by the
+/// document numbers of each kind the caller may read (stock entries and counts), narrowed by the
 /// warehouse scope exactly as each kind's own list.</summary>
 internal sealed class InventorySearchSource(InventoryDbContext db, ICurrentUser currentUser, IWarehouseContext warehouseContext) : IGlobalSearchSource
 {
@@ -61,9 +62,20 @@ internal sealed class InventorySearchSource(InventoryDbContext db, ICurrentUser 
         }
 
         var docs = new List<(DateTime At, SearchHit Hit)>();
-        foreach (string kind in InventoryDocumentKinds.All.Where(k => InventoryDocumentKinds.CanRead(k, currentUser)))
+        if (currentUser.HasPermission(InventoryPermissions.StockEntries.View) || currentUser.HasPermission(KitchenPermissions.Store.View))
         {
-            docs.AddRange(await DocumentsAsync(kind, pattern, take, ct));
+            var entries = await db.StockEntries.ApplyWarehouseScope(warehouseContext)
+                .Where(d => d.IsActive && EF.Functions.ILike(d.Number, pattern, LikePattern.EscapeChar))
+                .OrderByDescending(d => d.CreatedAtUtc).Take(take).Select(d => new { d.Id, d.Number, d.Purpose, d.CreatedAtUtc }).ToListAsync(ct);
+            docs.AddRange(entries.Select(r => (r.CreatedAtUtc, new SearchHit(r.Id, r.Number, InventoryDocumentText.PurposeAr(r.Purpose), "stock-entry"))));
+        }
+
+        if (currentUser.HasPermission(InventoryPermissions.StockCounts.View) || currentUser.HasPermission(KitchenPermissions.Store.View))
+        {
+            var counts = await db.StockCounts.ApplyWarehouseScope(warehouseContext)
+                .Where(d => d.IsActive && EF.Functions.ILike(d.Number, pattern, LikePattern.EscapeChar))
+                .OrderByDescending(d => d.CreatedAtUtc).Take(take).Select(d => new { d.Id, d.Number, d.CreatedAtUtc }).ToListAsync(ct);
+            docs.AddRange(counts.Select(r => (r.CreatedAtUtc, new SearchHit(r.Id, r.Number, InventoryDocumentText.CountAr, "stock-count"))));
         }
 
         if (docs.Count > 0)
@@ -73,34 +85,6 @@ internal sealed class InventorySearchSource(InventoryDbContext db, ICurrentUser 
 
         return groups;
     }
-
-    private async Task<IReadOnlyList<(DateTime At, SearchHit Hit)>> DocumentsAsync(string kind, string pattern, int take, CancellationToken ct)
-    {
-        string kindAr = InventoryDocumentText.KindAr(kind);
-        var rows = kind switch
-        {
-            InventoryDocumentKinds.Receipt => await db.StockReceipts.ApplyWarehouseScope(warehouseContext)
-                .Where(d => EF.Functions.ILike(d.ReceiptNumber, pattern, LikePattern.EscapeChar))
-                .OrderByDescending(d => d.CreatedAtUtc).Take(take).Select(d => new { d.Id, Number = d.ReceiptNumber, d.CreatedAtUtc }).ToListAsync(ct),
-            InventoryDocumentKinds.Distribution => await db.Distributions.ApplyWarehouseScope(warehouseContext)
-                .Where(d => EF.Functions.ILike(d.DistributionNumber, pattern, LikePattern.EscapeChar))
-                .OrderByDescending(d => d.CreatedAtUtc).Take(take).Select(d => new { d.Id, Number = d.DistributionNumber, d.CreatedAtUtc }).ToListAsync(ct),
-            InventoryDocumentKinds.Transfer => await db.StockTransfers.ApplyWarehouseScope(warehouseContext)
-                .Where(d => EF.Functions.ILike(d.TransferNumber, pattern, LikePattern.EscapeChar))
-                .OrderByDescending(d => d.CreatedAtUtc).Take(take).Select(d => new { d.Id, Number = d.TransferNumber, d.CreatedAtUtc }).ToListAsync(ct),
-            InventoryDocumentKinds.Adjustment => await db.StockAdjustments.ApplyWarehouseScope(warehouseContext)
-                .Where(d => EF.Functions.ILike(d.AdjustmentNumber, pattern, LikePattern.EscapeChar))
-                .OrderByDescending(d => d.CreatedAtUtc).Take(take).Select(d => new { d.Id, Number = d.AdjustmentNumber, d.CreatedAtUtc }).ToListAsync(ct),
-            InventoryDocumentKinds.Return => await db.StockReturns.ApplyWarehouseScope(warehouseContext)
-                .Where(d => EF.Functions.ILike(d.ReturnNumber, pattern, LikePattern.EscapeChar))
-                .OrderByDescending(d => d.CreatedAtUtc).Take(take).Select(d => new { d.Id, Number = d.ReturnNumber, d.CreatedAtUtc }).ToListAsync(ct),
-            InventoryDocumentKinds.KitchenIssue => await db.KitchenIssues.ApplyWarehouseScope(warehouseContext)
-                .Where(d => EF.Functions.ILike(d.Number, pattern, LikePattern.EscapeChar))
-                .OrderByDescending(d => d.CreatedAtUtc).Take(take).Select(d => new { d.Id, d.Number, d.CreatedAtUtc }).ToListAsync(ct),
-            _ => [],
-        };
-        return rows.Select(r => (r.CreatedAtUtc, new SearchHit(r.Id, r.Number, kindAr, kind))).ToList();
-    }
 }
 
 /// <summary>DA-3: Inventory's activity — the stock ledger (<c>StockTransactions</c>, insert-only), one event per source
@@ -108,16 +92,6 @@ internal sealed class InventorySearchSource(InventoryDbContext db, ICurrentUser 
 /// A reversal movement reads as the document's cancellation.</summary>
 internal sealed class InventoryActivitySource(InventoryDbContext db, ICurrentUser currentUser, IWarehouseContext warehouseContext) : IRecentActivitySource
 {
-    private static readonly Dictionary<string, string> KindOfSource = new()
-    {
-        ["StockReceipt"] = InventoryDocumentKinds.Receipt,
-        ["Distribution"] = InventoryDocumentKinds.Distribution,
-        ["StockTransfer"] = InventoryDocumentKinds.Transfer,
-        ["StockAdjustment"] = InventoryDocumentKinds.Adjustment,
-        ["StockReturn"] = InventoryDocumentKinds.Return,
-        ["KitchenIssue"] = InventoryDocumentKinds.KitchenIssue,
-    };
-
     public async Task<IReadOnlyList<ActivityEntry>> RecentAsync(int take, CancellationToken ct = default)
     {
         if (!currentUser.HasPermission(InventoryPermissions.Transactions.View))
@@ -135,40 +109,26 @@ internal sealed class InventoryActivitySource(InventoryDbContext db, ICurrentUse
             .Take(take)
             .ToList();
 
-        Dictionary<Guid, string> numbers = await NumbersAsync(events, ct);
+        Guid[] entryIds = [.. events.Where(e => e.SourceDocumentType == StockEntryLedger.SourceDocumentType).Select(e => e.SourceDocumentId).Distinct()];
+        Guid[] countIds = [.. events.Where(e => e.SourceDocumentType == StockEntryLedger.CountSourceDocumentType).Select(e => e.SourceDocumentId).Distinct()];
+        var entries = (await db.StockEntries.ApplyWarehouseScope(warehouseContext).Where(d => entryIds.Contains(d.Id))
+            .Select(d => new { d.Id, d.Number, d.Purpose }).ToListAsync(ct)).ToDictionary(d => d.Id);
+        var counts = (await db.StockCounts.ApplyWarehouseScope(warehouseContext).Where(d => countIds.Contains(d.Id))
+            .Select(d => new { d.Id, d.Number }).ToListAsync(ct)).ToDictionary(d => d.Id);
+
         return events.Select(t =>
         {
-            string kind = KindOfSource.GetValueOrDefault(t.SourceDocumentType, t.SourceDocumentType);
+            bool count = t.SourceDocumentType == StockEntryLedger.CountSourceDocumentType;
             string what = t.ReversalOfTransactionId != null ? "إلغاء" : "حركة مخزون من";
-            string number = numbers.GetValueOrDefault(t.SourceDocumentId, string.Empty);
-            return new ActivityEntry(t.CreatedAtUtc, t.EmployeeId, $"{what} {InventoryDocumentText.KindAr(kind)} {number}".TrimEnd(), InventoryDocumentText.Link(kind, t.SourceDocumentId));
+            // Review S4 K-4: lending, retirement and other ledger sources stay listed, with the generic label.
+            bool entry = t.SourceDocumentType == StockEntryLedger.SourceDocumentType;
+            string kindAr = count ? InventoryDocumentText.CountAr
+                : entry && entries.TryGetValue(t.SourceDocumentId, out var e) ? InventoryDocumentText.PurposeAr(e.Purpose) : "مستند مخزون";
+            string number = count ? counts.GetValueOrDefault(t.SourceDocumentId)?.Number ?? string.Empty
+                : entries.GetValueOrDefault(t.SourceDocumentId)?.Number ?? string.Empty;
+            string link = count ? InventoryDocumentText.CountLink(t.SourceDocumentId)
+                : entry ? InventoryDocumentText.EntryLink(t.SourceDocumentId) : "/inventory";
+            return new ActivityEntry(t.CreatedAtUtc, t.EmployeeId, $"{what} {kindAr} {number}".TrimEnd(), link);
         }).ToList();
-    }
-
-    private async Task<Dictionary<Guid, string>> NumbersAsync(List<StockTransaction> events, CancellationToken ct)
-    {
-        Guid[] Ids(string type) => events.Where(e => e.SourceDocumentType == type).Select(e => e.SourceDocumentId).Distinct().ToArray();
-        var numbers = new Dictionary<Guid, string>();
-        void Add(IEnumerable<(Guid Id, string Number)> rows)
-        {
-            foreach ((Guid id, string number) in rows)
-            {
-                numbers[id] = number;
-            }
-        }
-
-        Guid[] receipts = Ids("StockReceipt");
-        Add((await db.StockReceipts.ApplyWarehouseScope(warehouseContext).Where(d => receipts.Contains(d.Id)).Select(d => new { d.Id, d.ReceiptNumber }).ToListAsync(ct)).Select(d => (d.Id, d.ReceiptNumber)));
-        Guid[] distributions = Ids("Distribution");
-        Add((await db.Distributions.ApplyWarehouseScope(warehouseContext).Where(d => distributions.Contains(d.Id)).Select(d => new { d.Id, d.DistributionNumber }).ToListAsync(ct)).Select(d => (d.Id, d.DistributionNumber)));
-        Guid[] transfers = Ids("StockTransfer");
-        Add((await db.StockTransfers.ApplyWarehouseScope(warehouseContext).Where(d => transfers.Contains(d.Id)).Select(d => new { d.Id, d.TransferNumber }).ToListAsync(ct)).Select(d => (d.Id, d.TransferNumber)));
-        Guid[] adjustments = Ids("StockAdjustment");
-        Add((await db.StockAdjustments.ApplyWarehouseScope(warehouseContext).Where(d => adjustments.Contains(d.Id)).Select(d => new { d.Id, d.AdjustmentNumber }).ToListAsync(ct)).Select(d => (d.Id, d.AdjustmentNumber)));
-        Guid[] returns = Ids("StockReturn");
-        Add((await db.StockReturns.ApplyWarehouseScope(warehouseContext).Where(d => returns.Contains(d.Id)).Select(d => new { d.Id, d.ReturnNumber }).ToListAsync(ct)).Select(d => (d.Id, d.ReturnNumber)));
-        Guid[] issues = Ids("KitchenIssue");
-        Add((await db.KitchenIssues.ApplyWarehouseScope(warehouseContext).Where(d => issues.Contains(d.Id)).Select(d => new { d.Id, d.Number }).ToListAsync(ct)).Select(d => (d.Id, d.Number)));
-        return numbers;
     }
 }

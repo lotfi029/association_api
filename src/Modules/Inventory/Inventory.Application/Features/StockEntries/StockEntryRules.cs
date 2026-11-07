@@ -77,6 +77,13 @@ internal static class StockEntryRules
                     return Result.Success();
                 }
 
+            case StockEntryPurpose.Family when h.BeneficiaryId is { } personId
+                && !(await s.Families.GetBeneficiariesByIdAsync([personId], ct)).Any(b => b.FamilyId == h.FamilyId):
+            case StockEntryPurpose.FamilyReturn when h.BeneficiaryId is { } returnPersonId
+                && !(await s.Families.GetBeneficiariesByIdAsync([returnPersonId], ct)).Any(b => b.FamilyId == h.FamilyId):
+                // Review S4 K-3: the optional person is one of the family's own (S2a-10 recorded it unchecked).
+                return Result.Failure(StockEntryErrors.BeneficiaryNotInFamily);
+
             case StockEntryPurpose.Family:
                 {
                     // KS-A1 (S4): never from a kitchen store.

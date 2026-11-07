@@ -10,9 +10,7 @@ export default async function ks1(f) {
   const setMode = (value) => api('PUT', '/api/inventory/settings/Inventory.KitchenStoreManagedFrom', admin, { value }, [204]);
   const ONI = await f.product('بصل KS');
   const draftIn = async (token) => {
-    const id = (await api('POST', '/api/inventory/receipts', token, { supplierId: donor, warehouseId: store, contributionKindId: f.ids.goods, receiptDate: today(), referenceNumber: null, notes: 'KPROOF KS' })).id;
-    await api('POST', `/api/inventory/receipts/${id}/items`, token, { productId: ONI, quantity: 20, batchNumber: null, expiryDate: null, unitValue: 4, notes: null });
-    return id;
+    return f.receipt(store, [[ONI, 20, 4]], { supplierId: donor, token, confirm: false }); // INV2-S4: a Draft stock entry
   };
 
   await s.proof(1, 'the store is linked to its kitchen: main lists leave it out, kind=Kitchen shows it; distribution on it → 400', async () => {
@@ -27,15 +25,15 @@ export default async function ks1(f) {
   await s.proof('2-3', 'managed-from: Kitchen → KitchenManager 204 / Storekeeper 403; Inventory → the reverse; Both → both', async () => {
     try {
       await setMode('Kitchen');
-      await api('PUT', `/api/inventory/receipts/${await draftIn(km)}/confirm`, km, undefined, [204]);
+      await api('POST', `/api/inventory/stock-entries/${await draftIn(km)}/submit`, km, undefined, [200]);
       const r = await draftIn(km);
-      await api('PUT', `/api/inventory/receipts/${r}/confirm`, sk, undefined, [403]);
+      await api('POST', `/api/inventory/stock-entries/${r}/submit`, sk, undefined, [403]);
       await setMode('Inventory');
-      await api('PUT', `/api/inventory/receipts/${r}/confirm`, km, undefined, [403]);
-      await api('PUT', `/api/inventory/receipts/${r}/confirm`, sk, undefined, [204]);
+      await api('POST', `/api/inventory/stock-entries/${r}/submit`, km, undefined, [403]);
+      await api('POST', `/api/inventory/stock-entries/${r}/submit`, sk, undefined, [200]);
       await setMode('Both');
-      await api('PUT', `/api/inventory/receipts/${await draftIn(km)}/confirm`, km, undefined, [204]);
-      await api('PUT', `/api/inventory/receipts/${await draftIn(sk)}/confirm`, sk, undefined, [204]);
+      await api('POST', `/api/inventory/stock-entries/${await draftIn(km)}/submit`, km, undefined, [200]);
+      await api('POST', `/api/inventory/stock-entries/${await draftIn(sk)}/submit`, sk, undefined, [200]);
     } finally {
       await setMode(originalMode === 'Inventory' ? 'Both' : originalMode);
     }

@@ -17926,3 +17926,32 @@ PASS inv2 S3.4 - threshold second confirmer: above the threshold the creator is 
 PASS inv2 S3.5 - untracked decrease is taken oldest batch first; increase goes to the unattributed batch; cancel refused once the added stock moved on
 ```
 The proof sets the threshold to 1 and puts it back to 0 in a `finally` block; the live setting is 0 again.
+
+## INV2-S4 — consumers read stock entries and counts (2026-11-07)
+
+**Re-wired** (every reader that used an old document table now reads `StockEntries` / `StockCounts`):
+- `MaterialsReturnedFromKitchenHandler`: one system Draft Receipt/KitchenReturn entry per warehouse
+  (`ExternalRefType = KitchenMaterialReturn`), idempotent on (ref, id, target warehouse); received through
+  `stock-entries/{id}/receive`.
+- New `Inventory.Infrastructure/StockEntryLedger.cs`: the ledger source names and the P1 legacy status words.
+- Kitchen-facing readers: `KitchenStoreStockReader` (pending returns, PO received date, receipts),
+  `Costing/KitchenCostingReaders` (last receipt price, season inventory, PO lines), `GetKitchenStoreOverview`.
+- Beneficiaries probes: family usage and merge blockers count entries; the person probe counts entries by `BeneficiaryId`.
+- Discovery: search finds entry and count numbers (links `/inventory/stock-entries/{id}`, `/inventory/stock-counts/{id}`).
+- The dashboard and the reports (`BeneficiaryReports`, `MovementReports` — transfers from Transfer entries, adjustments
+  from StockCounts — `PartyReports`), the lending unit source, and the scope filters for both new types.
+- Review fixes: S3 C-1..C-5 and S4 K-1..K-6 (see RUN-STATE). New codes `StockCount.SupplierNotFound`,
+  `StockEntry.BeneficiaryNotInFamily` (both resx files).
+- Proof helpers re-pointed to the new routes so the runners exercise the re-wired readers: `lib.mjs` (`receipt`,
+  `issue`, `distributionProof`, new `entry`, `familyIssue`, `familyReturn`, `kitchenIssue`, `cancelEntry`), and the
+  runners se3, kw, kx, fix1, fix4, fam, bs, se1, fin6, fin9, rv3, ks1, da1.
+
+**Proofs** (`INV2_PHASES=S3,S4`, with fix4, fam, se1), 56/56:
+```
+PASS inv2 S3.6 - review fixes: an opening row with an unknown supplier is refused; lendable products are not in the snapshot
+PASS inv2 S4.1 - a kitchen material return becomes a Draft KitchenReturn entry (idempotent), blocks the season close, and is received through the entry
+PASS inv2 S4.2 - kitchen season and PO readers see stock entries: receipt count, value and the PO actual unit value
+PASS inv2 S4.3 - family probes and merge blockers count entries; dashboard and reports read entries and counts with and without filters
+PASS inv2 S4.4 - global search finds an entry number and links to its page
+| **total** | **56** | **56** | **0** |
+```

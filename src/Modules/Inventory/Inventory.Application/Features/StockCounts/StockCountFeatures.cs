@@ -20,6 +20,7 @@ using Inventory.Infrastructure.Settings;
 using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
+using Suppliers.Contracts;
 
 namespace Inventory.Application.Features.StockCounts;
 
@@ -98,6 +99,8 @@ internal sealed class CreateStockCountHandler(InventoryDbContext db, IWarehouseC
         var rows = await db.Stock.ApplyWarehouseScope(warehouseContext)
             .Where(s => s.WarehouseId == command.WarehouseId && s.Quantity != 0)
             .Join(db.ProductBatches, s => s.BatchId, b => b.Id, (s, b) => new { s.ProductId, s.BatchId, s.Quantity, Implicit = b.BatchNumber == ProductBatch.UntrackedBatchNumber })
+            // Review S3 C-3: a lendable product is counted by its units, never here.
+            .Where(r => db.Products.Any(p => p.Id == r.ProductId && !p.IsLendable))
             .ToListAsync(ct);
         List<StockCountItem> items = [];
         foreach (var group in rows.GroupBy(r => (r.ProductId, BatchId: r.Implicit ? (Guid?)null : r.BatchId)))
@@ -157,7 +160,8 @@ internal sealed class UpdateStockCountValidator : AbstractValidator<UpdateStockC
 
 /// <summary><c>PUT stock-counts/{id}</c>: Draft only; the header, the counted quantities, added rows (their system quantity is
 /// read now, like the old AddAdjustmentItem) and removed rows (a Draft row - the N6 BR-007 exception).</summary>
-internal sealed class UpdateStockCountHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider)
+internal sealed class UpdateStockCountHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider, ISupplierDirectory suppliers)
     : ICommandHandler<UpdateStockCountCommand>
 {
     public async Task<Result> HandleAsync(UpdateStockCountCommand command, CancellationToken ct = default)
@@ -188,6 +192,24 @@ internal sealed class UpdateStockCountHandler(InventoryDbContext db, IWarehouseC
         }
 
         List<StockCountItem> items = await db.StockCountItems.Where(i => i.CountId == count.Id).ToListAsync(ct);
+
+        // Review S3 C-1: an opening row's supplier exists and is active (it is stamped on the new batch).
+        Guid[] supplierIds = [.. command.Lines.Where(l => l.SupplierId is not null).Select(l => l.SupplierId!.Value).Distinct()];
+        if (supplierIds.Length > 0)
+        {
+            HashSet<Guid> active = [.. (await suppliers.GetAsync(supplierIds, ct)).Where(x => x.IsActive).Select(x => x.Id)];
+            if (supplierIds.Any(id => !active.Contains(id)))
+            {
+                return Result.Failure(StockCountErrors.SupplierNotFound);
+            }
+        }
+
+        // Review S3 C-4: the products and batches the request names, in one query each.
+        Guid[] productIds = [.. command.Lines.Where(l => l.ProductId is not null).Select(l => l.ProductId!.Value).Union(items.Select(i => i.ProductId)).Distinct()];
+        Dictionary<Guid, Product> products = await db.Products.AsNoTracking().Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
+        Guid[] batchIds = [.. command.Lines.Where(l => l.BatchId is not null).Select(l => l.BatchId!.Value).Distinct()];
+        HashSet<(Guid BatchId, Guid ProductId)> batches = [.. (await db.ProductBatches.AsNoTracking().Where(b => batchIds.Contains(b.Id))
+            .Select(b => new { b.Id, b.ProductId }).ToListAsync(ct)).Select(b => (b.Id, b.ProductId))];
         foreach (Guid removed in command.RemoveItemIds ?? [])
         {
             StockCountItem? row = items.FirstOrDefault(i => i.Id == removed);
@@ -215,7 +237,7 @@ internal sealed class UpdateStockCountHandler(InventoryDbContext db, IWarehouseC
             }
             else
             {
-                Product? product = await db.Products.FirstOrDefaultAsync(p => p.Id == line.ProductId, ct);
+                Product? product = products.GetValueOrDefault(line.ProductId!.Value);
                 if (product is null)
                 {
                     return Result.Failure(StockCountErrors.ProductNotFound);
@@ -233,7 +255,7 @@ internal sealed class UpdateStockCountHandler(InventoryDbContext db, IWarehouseC
                     return Result.Failure(StockCountErrors.BatchRequired);
                 }
 
-                if (line.BatchId is { } batchId && !await db.ProductBatches.AnyAsync(b => b.Id == batchId && b.ProductId == product.Id, ct))
+                if (line.BatchId is { } batchId && !batches.Contains((batchId, product.Id)))
                 {
                     return Result.Failure(StockCountErrors.BatchNotFound);
                 }
@@ -255,8 +277,8 @@ internal sealed class UpdateStockCountHandler(InventoryDbContext db, IWarehouseC
                 items.Add(row);
             }
 
-            // D12: a lendable product is counted by its units, never here.
-            if (await db.Products.AnyAsync(p => p.Id == row.ProductId && p.IsLendable, ct))
+            // D12: a lendable product is counted by its units, never here (review S3 C-3: only a counted row is refused).
+            if (line.CountedQuantity is not null && products.GetValueOrDefault(row.ProductId)?.IsLendable == true)
             {
                 return Result.Failure(ProductErrors.IsLendable);
             }
@@ -712,7 +734,9 @@ internal sealed class GetStockCountHandler(InventoryDbContext db, IWarehouseCont
         decimal total = items.Where(x => x.i.CountedQuantity is not null).Sum(x => Math.Abs(x.i.Difference));
         bool needsSecond = threshold > 0 && total > threshold;
 
-        bool kitchenSide = currentUser.HasPermission(KitchenPermissions.Store.Operate);
+        // Review S3 C-2: the kitchen side only acts on a kitchen store (the G5 guard decides the managed-from mode at the call).
+        bool kitchenSide = currentUser.HasPermission(KitchenPermissions.Store.Operate)
+            && await db.Warehouses.AnyAsync(w => w.Id == count.WarehouseId && w.KitchenId != null, ct);
         bool Can(string p) => currentUser.HasPermission(p) || kitchenSide;
         List<string> actions = [];
         Guid me = Guid.TryParse(currentUser.UserId, out Guid id) ? id : Guid.Empty;

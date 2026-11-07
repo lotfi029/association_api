@@ -167,6 +167,24 @@ internal static class WarehouseScopeExtensions
     public static IQueryable<StockReturn> ApplyWarehouseFilter(this IQueryable<StockReturn> query, Guid? warehouseId) =>
         warehouseId is null ? query : query.Where(r => r.WarehouseId == warehouseId);
 
+    /// <summary>INV2-S4: either side of the entry (source or target), like its scope.</summary>
+    public static IQueryable<Inventory.Domain.StockEntries.StockEntry> ApplyWarehouseFilter(this IQueryable<Inventory.Domain.StockEntries.StockEntry> query, Guid? warehouseId) =>
+        warehouseId is null ? query : query.Where(e => e.SourceWarehouseId == warehouseId || e.TargetWarehouseId == warehouseId);
+
+    public static IQueryable<Inventory.Domain.StockCounts.StockCount> ApplyWarehouseFilter(this IQueryable<Inventory.Domain.StockCounts.StockCount> query, Guid? warehouseId) =>
+        warehouseId is null ? query : query.Where(c => c.WarehouseId == warehouseId);
+
+    public static IQueryable<Inventory.Domain.StockEntries.StockEntry> ApplyWarehouseFilter(
+        this IQueryable<Inventory.Domain.StockEntries.StockEntry> query, Guid? warehouseId, IQueryable<Warehouse> warehouses, string? kind) =>
+        KindIds(warehouseId, kind, warehouses) is { } ids
+            ? query.ApplyWarehouseFilter(warehouseId).Where(e => e.SourceWarehouseId != null && ids.Contains(e.SourceWarehouseId.Value)
+                || e.TargetWarehouseId != null && ids.Contains(e.TargetWarehouseId.Value))
+            : query.ApplyWarehouseFilter(warehouseId);
+
+    public static IQueryable<Inventory.Domain.StockCounts.StockCount> ApplyWarehouseFilter(
+        this IQueryable<Inventory.Domain.StockCounts.StockCount> query, Guid? warehouseId, IQueryable<Warehouse> warehouses, string? kind) =>
+        KindIds(warehouseId, kind, warehouses) is { } ids ? query.ApplyWarehouseFilter(warehouseId).Where(c => ids.Contains(c.WarehouseId)) : query.ApplyWarehouseFilter(warehouseId);
+
     // KS-A1 (S3): the main inventory excludes kitchen stores by default. The same warehouse filter,
     // plus a `kind` (Main | Kitchen | All, default Main) that applies only when no explicit warehouse
     // id was given - passing a kitchen store's own id returns it (the caller's scope still decides

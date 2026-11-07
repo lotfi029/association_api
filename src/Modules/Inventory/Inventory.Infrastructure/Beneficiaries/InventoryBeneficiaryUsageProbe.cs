@@ -11,10 +11,11 @@ internal sealed class InventoryFamilyUsageProbe(InventoryDbContext db) : IFamily
 #pragma warning disable AMS0002 // BS-A4: a beneficiary delete's usage count - org-wide by design, counts only (no row leaves).
     public async Task<IReadOnlyList<FamilyUsage>> CountAsync(Guid beneficiaryId, CancellationToken ct = default) =>
     [
-        new("المخزون", "توزيعات", await db.Distributions.CountAsync(d => d.FamilyId == beneficiaryId, ct),
-            await db.Distributions.CountAsync(d => d.FamilyId == beneficiaryId && d.Status == DistributionStatus.Cancelled, ct)),
-        new("المخزون", "مرتجعات", await db.StockReturns.CountAsync(r => r.FamilyId == beneficiaryId, ct),
-            await db.StockReturns.CountAsync(r => r.FamilyId == beneficiaryId && r.Status == ReturnStatus.Cancelled, ct)),
+        // INV2-S4: a distribution is an Issue/Family stock entry, a return a Receipt/FamilyReturn one (a deleted draft is gone).
+        new("المخزون", "توزيعات", await db.StockEntries.CountAsync(e => e.FamilyId == beneficiaryId && e.IsActive && e.Purpose == StockEntryPurpose.Family, ct),
+            await db.StockEntries.CountAsync(e => e.FamilyId == beneficiaryId && e.IsActive && e.Purpose == StockEntryPurpose.Family && e.Status == StockEntryStatus.Cancelled, ct)),
+        new("المخزون", "مرتجعات", await db.StockEntries.CountAsync(e => e.FamilyId == beneficiaryId && e.IsActive && e.Purpose == StockEntryPurpose.FamilyReturn, ct),
+            await db.StockEntries.CountAsync(e => e.FamilyId == beneficiaryId && e.IsActive && e.Purpose == StockEntryPurpose.FamilyReturn && e.Status == StockEntryStatus.Cancelled, ct)),
         new("المخزون", "إعارات", await db.Lendings.CountAsync(l => l.FamilyId == beneficiaryId || l.MergedFromFamilyId == beneficiaryId, ct),
             await db.Lendings.CountAsync(l => (l.FamilyId == beneficiaryId || l.MergedFromFamilyId == beneficiaryId) && l.Status == Domain.Lending.LendingStatus.Cancelled, ct)),
     ];
@@ -31,6 +32,9 @@ internal sealed class InventoryPersonUsageProbe(InventoryDbContext db) : IBenefi
     [
         new("المخزون", "إعارات", await db.Lendings.CountAsync(l => l.BeneficiaryId == memberId, ct),
             await db.Lendings.CountAsync(l => l.BeneficiaryId == memberId && l.Status == Domain.Lending.LendingStatus.Cancelled, ct)),
+        // INV2 review S4 K-3: a stock entry may name the person it was for.
+        new("المخزون", "حركات مخزون", await db.StockEntries.CountAsync(e => e.BeneficiaryId == memberId && e.IsActive, ct),
+            await db.StockEntries.CountAsync(e => e.BeneficiaryId == memberId && e.IsActive && e.Status == StockEntryStatus.Cancelled, ct)),
     ];
 #pragma warning restore AMS0002
 

@@ -12,7 +12,7 @@ Long-term memory: `docs/INV2-CONTEXT.md`. Proofs: PROGRESS.md `## INV2-*`.
 | S2a | done | (this commit: INV2-S2a) | 2026-11-07 03:05 | 2026-11-07 03:35 |
 | S2b | done | (this commit: INV2-S2b) | 2026-11-07 03:36 | 2026-11-07 03:50 |
 | S3 | done | (this commit: INV2-S3) | 2026-11-07 03:52 | 2026-11-07 04:00 |
-| S4 | pending | | | |
+| S4 | done | (this commit: INV2-S4) | 2026-11-07 04:00 | 2026-11-07 06:10 |
 | S5 | pending | | | |
 | S6 | pending | | | |
 | S7 (web) | pending | | | |
@@ -20,7 +20,7 @@ Long-term memory: `docs/INV2-CONTEXT.md`. Proofs: PROGRESS.md `## INV2-*`.
 | Z | pending | | | |
 
 ## Current
-Phase S4 (re-wire consumers). S3 review running.
+Phase S5 (data migration + old code removal).
 
 ## DECISIONS
 - D-RUN-1: work and push on `claude/festive-mayer-tn3amq` in both repos (the harness-designated branch, cut from
@@ -106,6 +106,18 @@ Phase S4 (re-wire consumers). S3 review running.
   by the product is refused (`StockCount.BatchNumberTaken` - count that batch instead).
 - S3-4: count routes admit `Kitchen.Store.Operate` like the old adjustment routes; the handler's G5 gate narrows it.
 
+- S4-1: every consumer reads the NEW tables only (StockEntries / StockCounts). Old documents are invisible to them until
+  S5 migrates them; the proof helpers (`lib.mjs` receipt/issue/distributionProof, se3, kw, kx, fix4, fam, bs, se1) were
+  re-pointed to the new routes in S4 so the runners exercise the re-wired readers.
+- S4-2: a kitchen material return (K6b) creates one system Draft Receipt/KitchenReturn entry per warehouse, linked by
+  `ExternalRefType = KitchenMaterialReturn`; idempotent on (ref, id, target warehouse), live and not cancelled.
+- S4-3 (P1): report/reader contracts keep their old status words through `StockEntryLedger`
+  (Submitted → "Confirmed", InTransit → "Dispatched", a received transfer → "Received"; counts: Submitted → "Confirmed").
+- S4-4: the adjustment report reads StockCounts; old reason names (PhysicalCountDifference, DataEntryError) are accepted
+  as aliases of Periodic / DataEntry.
+- S4-5: a person (`BeneficiaryId`) on a family entry must belong to its family (`StockEntry.BeneficiaryNotInFamily`); the
+  person probe counts stock entries by BeneficiaryId (closes S2a-10 / P-10).
+
 ## DEVIATIONS
 - DV-1: `INVENTORY-SIMPLIFY-RECOMMENDATION.md` and `INVENTORY-WORKFLOW-REVIEW.md` were not provided (only the plan,
   the ERD-after and the prototype were uploaded). The plan wins over both anyway; current behaviour is read from the
@@ -171,6 +183,29 @@ Two reviewers (plan & parity; data & security), round 1. No BLOCKER; fixes in co
 | D-5 | MINOR | CONFIRMED | `TransitLossAsync` recorded in CLAUDE.md `### INV2-S2b corrections` |
 | note (one-step into kitchen store) | - | CONFIRMED | decision S2b-5 |
 No second round: every change is small and proved by the re-run (S1+S2a+S2b 27/27).
+
+## REVIEW S3
+One reviewer (count parity, data and security), round 1.
+| Id | Sev | Verdict | Fix / reason |
+|---|---|---|---|
+| C-1 | MAJOR | CONFIRMED | opening row's supplier checked through `ISupplierDirectory` → `StockCount.SupplierNotFound`; proof S3.6 |
+| C-2 | MINOR | CONFIRMED | `AllowedActions` uses the kitchen side only when the count's warehouse is a kitchen store |
+| C-3 | MINOR | CONFIRMED | lendable products left out of the create snapshot; the lendable check runs only for a counted row |
+| C-4 | MINOR | CONFIRMED | update preloads products and batches once (no per-line queries) |
+| C-5 | MINOR | CONFIRMED | Draft StockCounts join `OpenDocumentsAsync` and the kitchen-link lock |
+No second round: every finding is a direct code change; S3 6/6 re-run.
+
+## REVIEW S4
+One reviewer (consumer parity), round 1.
+| Id | Sev | Verdict | Fix / reason |
+|---|---|---|---|
+| K-1 | MAJOR | CONFIRMED | `TransferStatusOf` maps the old TransferStatus (names or numbers, any case) first; proof S4.3 (reports with filters) |
+| K-2 | MINOR | CONFIRMED | a transfer date filter needs `SubmittedAtUtc` (Drafts never matched before) |
+| K-3 | MAJOR | CONFIRMED | person-in-family rule (S4-5) + person usage probe counts stock entries |
+| K-4 | MINOR | CONFIRMED | recent activity keeps other ledger sources as «مستند مخزون» |
+| K-5 | MINOR | CONFIRMED | store "last receipt" = Submitted Donation/Purchase only |
+| K-6 | MINOR | CONFIRMED | adjustment report: old reason aliases accepted, status reads "Confirmed" (S4-3/S4-4) |
+No second round: report fixes re-proved by the S4 runner and the broad regression.
 
 ## BLOCKERS
 (none)

@@ -52,11 +52,12 @@ internal sealed class GetInventoryDashboardHandler(
             .Distinct()
             .CountAsync(ct);
 
-        int distributionsThisMonth = await db.Distributions.ApplyWarehouseScope(warehouseContext).AsNoTracking()
-            .CountAsync(d => d.Status == DistributionStatus.Confirmed && d.DistributionDate >= monthStart, ct);
+        // INV2-S4: a distribution is a Submitted Issue/Family stock entry.
+        IQueryable<Domain.StockEntries.StockEntry> distributions = db.StockEntries.ApplyWarehouseScope(warehouseContext).AsNoTracking()
+            .Where(d => d.IsActive && d.Purpose == StockEntryPurpose.Family && d.Status == StockEntryStatus.Submitted && d.PostingDate >= monthStart);
+        int distributionsThisMonth = await distributions.CountAsync(ct);
 
-        int beneficiariesServedThisMonth = await db.Distributions.ApplyWarehouseScope(warehouseContext).AsNoTracking()
-            .Where(d => d.Status == DistributionStatus.Confirmed && d.DistributionDate >= monthStart)
+        int beneficiariesServedThisMonth = await distributions
             .Select(d => d.FamilyId)
             .Distinct()
             .CountAsync(ct);

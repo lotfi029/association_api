@@ -2389,4 +2389,10 @@
   <data name="StockCount.StockChangedSinceCount" xml:space="preserve">
     <value>Stock for product {0} has changed since this line's count was taken - re-count and resubmit.</value>
   </data>
+  <data name="StockCount.SupplierNotFound" xml:space="preserve">
+    <value>The supplier was not found or is inactive.</value>
+  </data>
+  <data name="StockEntry.BeneficiaryNotInFamily" xml:space="preserve">
+    <value>The person is not a member of this family.</value>
+  </data>
 </root>

@@ -30,8 +30,9 @@ export default async function se1(f) {
     request = (await api('POST', '/api/material-requests', km, { kitchenId: K, neededBy: today() })).id;
     const meal = await f.meal('موسم', [[await f.product('موسم'), 1]]);
     order = (await api('POST', '/api/production-orders', km, { kitchenId: K, mealId: meal, servings: 10 })).id;
-    receipt = (await api('POST', '/api/inventory/receipts', km, { supplierId: f.ids.vendor, warehouseId: W, contributionKindId: f.ids.goods, receiptDate: today(), referenceNumber: null, notes: 'KPROOF' })).id;
-    for (const [t, id] of [['kit."ProductionPlans"', plan], ['kit."MaterialRequests"', request], ['kit."ProductionOrders"', order], ['inv."StockReceipts"', receipt]]) {
+    // INV2-S4: a store receipt is a Draft stock entry (Receipt / Purchase).
+    receipt = await f.receipt(W, [[await f.product('موسم إيصال'), 1, 2]], { supplierId: f.ids.vendor, token: km, confirm: false });
+    for (const [t, id] of [['kit."ProductionPlans"', plan], ['kit."MaterialRequests"', request], ['kit."ProductionOrders"', order], ['inv."StockEntries"', receipt]]) {
       eq(sql1(`select "SeasonId"='${S1}' from ${t} where "Id"='${id}'`), 't', `${t} stamped`);
     }
   });

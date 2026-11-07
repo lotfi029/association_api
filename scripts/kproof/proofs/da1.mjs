@@ -109,13 +109,14 @@ export default async function da1(f) {
     const k = await api('GET', '/api/search?q=KPROOF', sk);
     const kKeys = k.groups.map((g) => g.key);
     ok(!kKeys.includes('employees'), `Storekeeper groups ${kKeys.join(',')}`);
-    const skReceipts = new Set((await api('GET', '/api/inventory/receipts?kind=All', sk)).map((x) => x.id));
-    const rcvNumber = sql1(`select "ReceiptNumber" from inv."StockReceipts" where "WarehouseId" = '${f.ids.main}' order by "CreatedAtUtc" desc limit 1`);
+    // INV2-S4: documents are stock entries now; the Storekeeper's own entry list is its scope.
+    const skReceipts = new Set((await api('GET', '/api/inventory/stock-entries?type=Receipt&pageSize=200', sk)).items.map((x) => x.id));
+    const rcvNumber = sql1(`select "Number" from inv."StockEntries" where "TargetWarehouseId" = '${f.ids.main}' and "EntryType" = 1 and "IsActive" order by "CreatedAtUtc" desc limit 1`);
     const byNumber = await api('GET', `/api/search?q=${encodeURIComponent(rcvNumber)}`, sk);
     const docs = byNumber.groups.find((g) => g.key === 'documents');
-    ok(docs && docs.items.some((i) => i.labelAr === rcvNumber && i.kind === 'receipt'), `Storekeeper finds ${rcvNumber}`);
+    ok(docs && docs.items.some((i) => i.labelAr === rcvNumber && i.kind === 'stock-entry'), `Storekeeper finds ${rcvNumber}`);
     // a receipt the Storekeeper's own receipts list does not show (outside its scope)
-    const outside = sql(`select "Id", "ReceiptNumber" from inv."StockReceipts" order by "CreatedAtUtc" desc limit 400`)
+    const outside = sql(`select "Id", "Number" from inv."StockEntries" where "EntryType" = 1 and "IsActive" order by "CreatedAtUtc" desc limit 400`)
       .split('\n').map((l) => l.split(' | ')).find(([id]) => id && !skReceipts.has(id))?.[1];
     if (outside) {
       const o = await api('GET', `/api/search?q=${encodeURIComponent(outside)}`, sk);

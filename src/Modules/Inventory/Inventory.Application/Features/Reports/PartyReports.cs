@@ -52,34 +52,40 @@ internal sealed class GetSupplierHistoryReportHandler(InventoryDbContext db, IWa
 {
     public async Task<Result<SupplierHistoryListPage>> HandleAsync(GetSupplierHistoryReportQuery query, CancellationToken ct = default)
     {
-        IQueryable<StockReceipt> receipts = db.StockReceipts.ApplyWarehouseScope(warehouseContext).AsNoTracking()
-            .ApplyWarehouseFilter(query.WarehouseId, db.Warehouses, query.Kind)
-            .ApplySupplierFilter(query.SupplierId)
-            .Where(r => r.Status == ReceiptStatus.Confirmed);
+        // INV2-S4: a receipt is a Submitted Donation/Purchase stock entry.
+        IQueryable<Domain.StockEntries.StockEntry> receipts = db.StockEntries.ApplyWarehouseScope(warehouseContext).AsNoTracking()
+            .Where(r => r.IsActive && r.Status == StockEntryStatus.Submitted
+                && (r.Purpose == StockEntryPurpose.Donation || r.Purpose == StockEntryPurpose.Purchase))
+            .ApplyWarehouseFilter(query.WarehouseId, db.Warehouses, query.Kind);
+
+        if (query.SupplierId is { } supplierId)
+        {
+            receipts = receipts.Where(r => r.SupplierId == supplierId);
+        }
 
         if (query.SupplierType is not null)
         {
             IReadOnlyList<Guid> matchingSupplierIds = await supplierDirectory.GetIdsByTypeAsync(query.SupplierType, ct);
-            receipts = receipts.Where(r => matchingSupplierIds.Contains(r.SupplierId));
+            receipts = receipts.Where(r => r.SupplierId != null && matchingSupplierIds.Contains(r.SupplierId.Value));
         }
 
         if (query.FromDate is { } fromDate)
         {
-            receipts = receipts.Where(r => r.ReceiptDate >= fromDate);
+            receipts = receipts.Where(r => r.PostingDate >= fromDate);
         }
 
         if (query.ToDate is { } toDate)
         {
-            receipts = receipts.Where(r => r.ReceiptDate <= toDate);
+            receipts = receipts.Where(r => r.PostingDate <= toDate);
         }
 
-        var joined = receipts.Join(db.StockReceiptItems.AsNoTracking(), r => r.Id, i => i.ReceiptId, (r, i) => new { r, i });
+        var joined = receipts.Join(db.StockEntryItems.AsNoTracking(), r => r.Id, i => i.EntryId, (r, i) => new { r, i });
 
         int totalCount = await joined.CountAsync(ct);
         List<SupplierHistoryRow> items = await joined
-            .OrderByDescending(x => x.r.ReceiptNumber).ThenBy(x => x.i.Id)
+            .OrderByDescending(x => x.r.Number).ThenBy(x => x.i.Id)
             .Skip(query.Page * query.PageSize).Take(query.PageSize)
-            .Select(x => new SupplierHistoryRow(x.r.Id, x.r.ReceiptNumber, x.r.SupplierId, x.r.WarehouseId, x.r.ReceiptDate, x.i.ProductId, x.i.Quantity, x.i.UnitValue))
+            .Select(x => new SupplierHistoryRow(x.r.Id, x.r.Number, x.r.SupplierId!.Value, x.r.TargetWarehouseId!.Value, x.r.PostingDate, x.i.ProductId, x.i.Quantity, x.i.UnitValue))
             .ToListAsync(ct);
 
         return Result.Success(new SupplierHistoryListPage(items, totalCount));

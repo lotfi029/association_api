@@ -89,7 +89,13 @@ Infrastructure: `IntegrationEvents/MaterialsReturnedFromKitchenHandler.cs`, `Ret
   ams_modular /root/ams-api.log /root/ams-api.pid`.
 
 ## 6. Decisions as applied (D1–D10, P1–P11, A1–A7) — where
-(filled per phase)
+- P1 status words: `Inventory.Infrastructure/StockEntryLedger.cs` (`LegacyReceiptStatus`, `LegacyTransferStatus`).
+- S4 consumers (read entries/counts only): `KitchenStoreStockReader.cs`, `Costing/KitchenCostingReaders.cs`,
+  `Beneficiaries/*Probe.cs`, `Discovery/InventoryDiscoverySources.cs`, `Features/Reports/{Movement,Beneficiary,Party}Reports.cs`,
+  `GetInventoryDashboard.cs`, `KitchenStores/GetKitchenStoreOverview.cs`, `Lendings/Units.cs`,
+  `IntegrationEvents/MaterialsReturnedFromKitchenHandler.cs` (Draft KitchenReturn entry).
+- S5 Up SQL drafted: `scripts/inv2/s5-up.sql` (rehearsed on scratch `ams_modular_s5`; source dump
+  `/home/user/backups/inv2-S5-scratchsrc-0412.dump`, pre-baseline `/home/user/backups/inv2-s5scratch-pre.txt`).
 
 ## 7. Traps
 - `dotnet-ef` is a LOCAL tool: `dotnet tool restore` before `cloud-setup.sh` step c, or it dies "Run dotnet tool restore".
@@ -106,4 +112,5 @@ Infrastructure: `IntegrationEvents/MaterialsReturnedFromKitchenHandler.cs`, `Ret
 - Proof fixtures are shared across runners in one run: never reuse another runner's code pattern (`KPR-O-<tag>` collided
   with ds 10); use `KPR-I2…`. ds C1 is order-dependent (run ds alone).
 - Pre-existing failures on master: fix5 6 (inv table count 28), bs A4.3 (6 probes, LR made 7), bs A6.1 (Finance CSV).
+- Container restarts kill dockerd: `cloud-setup.sh` restarts it; the docker volume survives (verify.sh before any migration).
 - `shared.outbox_messages.content` is jsonb: `content::text like …`. Seed markers live in `hr.settings` (`"Key"`).

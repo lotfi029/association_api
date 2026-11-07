@@ -4900,3 +4900,29 @@ and `docs/INV2-RUN-PLAN.md` (owner amendments A1–A7, S1–S7). Run state `docs
   `StockEntryMovements.TransitLossAsync` (Inventory's non-handler list). Its caller has already passed the G5 receive gate
   on the transfer's target.
 
+
+### INV2-S3 corrections
+
+- **A count row with no counted quantity is left out at submit** (not counted ≠ counted zero); TransitLoss is never a
+  hand-picked count reason (the automatic transit Loss is a stock entry, P9).
+- **An opening row's supplier is checked through `ISupplierDirectory`** (`StockCount.SupplierNotFound`) before it is
+  stamped onto a new batch; lendable products are never in a count's snapshot (D7: they move only through lending).
+- **Draft StockCounts are open documents** for the lendable toggle (`OpenDocumentsAsync`) and the kitchen-link lock.
+- A count's `AllowedActions` uses the kitchen side only when the count's warehouse is a kitchen store (zero 403).
+
+### INV2-S4 corrections
+
+- **Consumers read the new tables only.** Kitchen-store readers, costing (last receipt, season inventory, PO lines),
+  the Beneficiaries probes, discovery, the dashboard and the 13 reports read `StockEntries`/`StockCounts`; old
+  documents reach them only after S5 migrates them. Ledger rows written by entries carry
+  `StockEntryLedger.SourceDocumentType` ("StockEntry"), counts "StockCount".
+- **Old status words survive in contracts (P1)** through `StockEntryLedger`: Submitted → "Confirmed", InTransit →
+  "Dispatched", a received transfer → "Received". A report filter accepts the old words (names or numbers, any case)
+  before the entry's own; the adjustment report accepts `PhysicalCountDifference`/`DataEntryError` as aliases.
+- **A transfer report date filter matches submitted transfers only** (a Draft has no dispatch date).
+- **A kitchen material return** (K6b) is one system Draft Receipt/KitchenReturn entry per warehouse
+  (`ExternalRefType = StockEntry.KitchenMaterialReturnRef`), idempotent on (ref, id, target warehouse); it is received
+  through `stock-entries/{id}/receive`.
+- **A person on a family entry must belong to the family** (`StockEntry.BeneficiaryNotInFamily`); the person usage
+  probe counts entries by `BeneficiaryId` («حركات مخزون»).
+- Recent activity keeps ledger rows from other sources (lending, retirement) as «مستند مخزون».

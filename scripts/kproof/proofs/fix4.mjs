@@ -28,17 +28,18 @@ export default async function fix4(f) {
     await f.receipt(W, [[P, 4, 5]], { purchaseOrderId: po });
     const draft = await f.receipt(W, [[P, 6, 5]], { purchaseOrderId: po, confirm: false });
     eq((await api('POST', `/api/inventory/purchase-orders/${po}/close-short`, admin, { reason: 'KPROOF' }, [409])).title, 'PurchaseOrder.HasDraftReceipts', 'close-short refused');
-    await api('PUT', `/api/inventory/receipts/${draft}/cancel`, admin, { reason: '' }, [400]); // reason required
-    await api('PUT', `/api/inventory/receipts/${draft}/cancel`, admin, { reason: 'KPROOF M1 مسودة عالقة' }, [204]);
-    eq(sql1(`select "Status" from inv."StockReceipts" where "Id"='${draft}'`), '3', 'Draft → Cancelled');
+    await api('DELETE', `/api/inventory/stock-entries/${draft}`, admin, undefined, [204]); // INV2-S4: a Draft entry is deleted (S2a-9)
+    eq(sql1(`select "IsActive" from inv."StockEntries" where "Id"='${draft}'`), 'f', 'Draft deleted (soft)');
     eq(Number(sql1(`select coalesce(sum("Quantity"),0) from inv."Stock" where "WarehouseId"='${W}' and "ProductId"='${P}'`)), 4, 'no stock movement');
     eq(Number(sql1(`select "ReceivedQuantity" from inv."PurchaseOrderLines" where "PurchaseOrderId"='${po}'`)), 4, 'no PO-count movement');
     await api('POST', `/api/inventory/purchase-orders/${po}/close-short`, admin, { reason: 'KPROOF' }, [204]);
     eq(sql1(`select "Status" from inv."PurchaseOrders" where "Id"='${po}'`), '6', 'ClosedShort');
     // Only the 4 received units still hold the link; count them out, then the link can change.
-    const adj = (await api('POST', '/api/inventory/adjustments', admin, { warehouseId: W, adjustmentDate: today(), reason: 'PhysicalCountDifference', reasonText: 'KPROOF M1' })).id;
-    await api('POST', `/api/inventory/adjustments/${adj}/items`, admin, { productId: P, batchId: null, countedQuantity: 0 });
-    await api('PUT', `/api/inventory/adjustments/${adj}/confirm`, admin, undefined, [204]);
+    // INV2-S4: the old adjustment is a stock count.
+    const adj = (await api('POST', '/api/inventory/stock-counts', admin, { warehouseId: W, countDate: today(), isOpening: false, reason: 'Periodic', reasonText: 'KPROOF M1', notes: null })).id;
+    const row = sql1(`select "Id" from inv."StockCountItems" where "CountId"='${adj}' and "ProductId"='${P}'`);
+    await api('PUT', `/api/inventory/stock-counts/${adj}`, admin, { countDate: today(), reason: 'Periodic', reasonText: 'KPROOF M1', notes: null, lines: [{ itemId: row, countedQuantity: 0 }], removeItemIds: null }, [204]);
+    await api('POST', `/api/inventory/stock-counts/${adj}/submit`, admin, undefined, [200]);
     await api('PUT', `/api/inventory/warehouses/${W}`, admin, storeBody(null), [204]);
     eq(sql1(`select coalesce("KitchenId"::text,'null') from inv."Warehouses" where "Id"='${W}'`), 'null', 'link released');
   });

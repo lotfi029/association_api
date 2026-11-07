@@ -2401,4 +2401,10 @@
   <data name="StockCount.StockChangedSinceCount" xml:space="preserve">
     <value>تغيّر رصيد الصنف {0} منذ أُخذ جرد هذا السطر - أعد الجرد ثم أرسل.</value>
   </data>
+  <data name="StockCount.SupplierNotFound" xml:space="preserve">
+    <value>المورد غير موجود أو غير نشط.</value>
+  </data>
+  <data name="StockEntry.BeneficiaryNotInFamily" xml:space="preserve">
+    <value>الفرد ليس من أفراد هذه الأسرة.</value>
+  </data>
 </root>

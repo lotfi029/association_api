@@ -63,10 +63,13 @@ internal sealed class GetKitchenStoreOverviewHandler(
             .Select(l => new { l.WarehouseId, l.ProductId, l.MinimumQuantity })
             .ToListAsync(ct);
 
-        Dictionary<Guid, DateOnly> lastReceipt = await db.StockReceipts.ApplyWarehouseScope(warehouseContext)
-            .Where(r => storeIds.Contains(r.WarehouseId) && r.Status == ReceiptStatus.Confirmed)
-            .GroupBy(r => r.WarehouseId)
-            .Select(g => new { WarehouseId = g.Key, Last = g.Max(r => r.ReceiptDate) })
+        // INV2-S4: a receipt is a Submitted Donation/Purchase stock entry into the store (review S4 K-5: not a return).
+        Dictionary<Guid, DateOnly> lastReceipt = await db.StockEntries.ApplyWarehouseScope(warehouseContext)
+            .Where(r => r.IsActive && (r.Purpose == StockEntryPurpose.Donation || r.Purpose == StockEntryPurpose.Purchase)
+                && r.TargetWarehouseId != null && storeIds.Contains(r.TargetWarehouseId.Value)
+                && r.Status == StockEntryStatus.Submitted)
+            .GroupBy(r => r.TargetWarehouseId!.Value)
+            .Select(g => new { WarehouseId = g.Key, Last = g.Max(r => r.PostingDate) })
             .ToDictionaryAsync(x => x.WarehouseId, x => x.Last, ct);
 
 

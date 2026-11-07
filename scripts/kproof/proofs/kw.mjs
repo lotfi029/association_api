@@ -72,9 +72,7 @@ export default async function kw(f) {
     await f.toKitchen([[W, 6]]);
     const MW = await f.meal('KW8', [[W, 1]]);
     const rel = await f.release(await f.plan([[MW, 100]])); // needs 10, 6 in the kitchen → request 4
-    const issueId = (await api('POST', '/api/inventory/kitchen-issues', km, { warehouseId: f.ids.store, kitchenId: f.ids.kitchen, requestId: rel.materialRequestId })).id;
-    await api('POST', `/api/inventory/kitchen-issues/${issueId}/items`, km, { productId: W, quantity: 2, overrideBatchId: null }); // 2 of 4: PartiallyIssued
-    await api('PUT', `/api/inventory/kitchen-issues/${issueId}/confirm`, km, undefined, [204]);
+    const issueId = await f.kitchenIssue(rel.materialRequestId, [[W, 2]], { token: km }); // 2 of 4: PartiallyIssued (INV2-S4: a stock entry)
     await f.receive(await waitFor(() => sql1(`select "Id" from kit."KitchenDeliveries" where "SourceIssueId"='${issueId}'`), 'delivery'));
     await api('PUT', `/api/material-requests/${rel.materialRequestId}/close`, km, undefined, [204]);
     eq(f.status(rel.orderIds[0]), ORDER.AwaitingMaterials, 'not covered (8 of 10)');

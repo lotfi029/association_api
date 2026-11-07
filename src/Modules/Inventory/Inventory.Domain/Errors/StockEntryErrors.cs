@@ -52,6 +52,7 @@ internal static class StockEntryErrors
     public static readonly Error ReservedBatchNumber = Error.BadRequest("StockEntry.ReservedBatchNumber", "This batch number is reserved.");
     public static readonly Error SerialCountMismatch = Error.BadRequest("StockEntry.SerialCountMismatch", "The serial numbers must be one per unit, distinct and not blank.");
     public static readonly Error FamilyNotFound = Error.BadRequest("StockEntry.FamilyNotFound", "Family was not found.");
+    public static readonly Error BeneficiaryNotInFamily = Error.BadRequest("StockEntry.BeneficiaryNotInFamily", "The person is not a member of this family.");
     public static readonly Error FamilyInactive = Error.Conflict("StockEntry.FamilyInactive", "This family is inactive.");
     public static readonly Error WarehouseIsKitchenStore = Error.BadRequest("StockEntry.WarehouseIsKitchenStore", "Goods cannot be issued to a family from a kitchen store.");
     public static readonly Error KitchenNotFound = Error.BadRequest("StockEntry.KitchenNotFound", "Kitchen was not found.");
@@ -93,6 +94,7 @@ internal static class StockCountErrors
     public static readonly Error OpeningReasonOnly = Error.BadRequest("StockCount.OpeningReasonOnly", "The reason «Opening» belongs to an opening count only.");
     public static readonly Error ReasonTextRequired = Error.BadRequest("StockCount.ReasonTextRequired", "A description is required for the reason «Other».");
     public static readonly Error ProductNotFound = Error.BadRequest("StockCount.ProductNotFound", "Product was not found.");
+    public static readonly Error SupplierNotFound = Error.BadRequest("StockCount.SupplierNotFound", "The supplier was not found or is inactive.");
     public static readonly Error BatchNotFound = Error.BadRequest("StockCount.BatchNotFound", "Batch was not found for this product.");
     public static readonly Error BatchRequired = Error.BadRequest("StockCount.BatchRequired", "A batch-tracked product is counted per batch; choose its batch.");
     public static readonly Error BatchNotAllowedForUntrackedProduct = Error.BadRequest(

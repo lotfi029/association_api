@@ -12,9 +12,9 @@ internal sealed class InventoryFamilyRestructureBlockerProbe(InventoryDbContext 
     public async Task<IReadOnlyList<FamilyRestructureBlocker>> CountAsync(Guid familyId, CancellationToken ct = default) =>
     [
         new("draftDistribution", "المخزون", "توزيعات مسودة",
-            await db.Distributions.CountAsync(d => d.FamilyId == familyId && d.Status == DistributionStatus.Draft, ct)),
+            await db.StockEntries.CountAsync(e => e.FamilyId == familyId && e.IsActive && e.Purpose == StockEntryPurpose.Family && e.Status == StockEntryStatus.Draft, ct)),
         new("draftReturn", "المخزون", "مرتجعات مسودة",
-            await db.StockReturns.CountAsync(r => r.FamilyId == familyId && r.Status == ReturnStatus.Draft, ct)),
+            await db.StockEntries.CountAsync(e => e.FamilyId == familyId && e.IsActive && e.Purpose == StockEntryPurpose.FamilyReturn && e.Status == StockEntryStatus.Draft, ct)),
 
         // LR (owner review R6): a Draft lending would be stranded on the merged family; open ones follow the survivor.
         new(FamilyRestructureBlockerCodes.DraftLending, "المخزون", "إعارات مسودة",
