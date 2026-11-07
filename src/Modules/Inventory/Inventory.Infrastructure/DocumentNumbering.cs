@@ -23,7 +23,12 @@ namespace Inventory.Infrastructure;
 /// </summary>
 internal static class DocumentNumbering
 {
-    public static async Task<string> NextAsync(InventoryDbContext db, string sequenceName, string prefix, int width, CancellationToken ct)
+    public static Task<string> NextAsync(InventoryDbContext db, string sequenceName, string prefix, int width, CancellationToken ct) =>
+        NextAsync(db, sequenceName, prefix, width, "_", ct);
+
+    /// <summary>INV2 §2.1: the new documents number with a dash (<c>IN-000001</c>, <c>OUT-</c>, <c>TRF-</c>, <c>CNT-</c>), so a
+    /// new number can never equal an old one (<c>TRF_000001</c>) - owner amendment S5.</summary>
+    public static async Task<string> NextAsync(InventoryDbContext db, string sequenceName, string prefix, int width, string separator, CancellationToken ct)
     {
         DbConnection connection = db.Database.GetDbConnection();
         if (connection.State != ConnectionState.Open)
@@ -39,6 +44,15 @@ internal static class DocumentNumbering
         }
 
         long next = (long)(await command.ExecuteScalarAsync(ct))!;
-        return $"{prefix}_{next.ToString().PadLeft(width, '0')}";
+        return $"{prefix}{separator}{next.ToString().PadLeft(width, '0')}";
+    }
+
+    /// <summary>INV2: the four new sequences (created by <c>INV2_S1_StockEntries</c>) and their prefixes.</summary>
+    public static class StockEntrySequences
+    {
+        public const string In = "stock_entry_in_seq";
+        public const string Out = "stock_entry_out_seq";
+        public const string Transfer = "stock_entry_trf_seq";
+        public const string Count = "stock_count_seq";
     }
 }

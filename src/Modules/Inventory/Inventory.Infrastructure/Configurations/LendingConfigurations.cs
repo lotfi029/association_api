@@ -42,6 +42,9 @@ internal sealed class LendableUnitConfiguration : IEntityTypeConfiguration<Lenda
         builder.HasOne<Warehouse>().WithMany().HasForeignKey(u => u.WarehouseId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<StockReceipt>().WithMany().HasForeignKey(u => u.SourceReceiptId).OnDelete(DeleteBehavior.Restrict);
 
+        // INV2 §2.1: the receipt entry that brought the unit in (S5 backfills it from SourceReceiptId).
+        builder.HasOne<Inventory.Domain.StockEntries.StockEntry>().WithMany().HasForeignKey(u => u.SourceEntryId).OnDelete(DeleteBehavior.Restrict);
+
         builder.HasIndex(u => new { u.ProductId, u.Status });
         builder.HasIndex(u => new { u.WarehouseId, u.Status });
         builder.HasIndex(u => u.SupplierId);

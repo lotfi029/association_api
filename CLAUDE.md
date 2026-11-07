@@ -4857,3 +4857,18 @@ and `docs/INV2-RUN-PLAN.md` (owner amendments A1–A7, S1–S7). Run state `docs
   `VendorReceiptConfirmed/Cancelled`, `PurchaseOrderReceived/Cancelled`, lending events); a property that names an
   old document id is filled with the entry id (P1).
 - Corrections made while building are appended below as `### INV2-<phase> corrections`.
+
+### INV2-S1 corrections
+
+- **New document numbers use a dash** (`IN-000001`, `OUT-`, `TRF-`, `CNT-`; `DocumentNumbering.NextAsync(..., separator, ...)`),
+  old ones an underscore, so a new number never equals an old one. An amendment is `<old>-<n>`, where n counts EVERY earlier
+  amendment of the original, active or not (the unique `Number` index counts soft-deleted drafts too).
+- **`StockEntries.CreatedByEmployeeId` is nullable** - a system-created kitchen return (`StockEntry.CreateBySystem`) and a
+  migrated old document with no recorded creator store null; never invent an employee id.
+- **The §2.2 matrix lives in two places and they must agree:** `StockEntry.ValidateHeader` and the `CK_StockEntries_*`
+  CHECKs (TypePurpose, Warehouses, Party, StockSource, Links, KitchenReturnRef). A CHECK violation is a raw 23514 (500), so
+  every rule must also be a domain `Result`. A PO may link Purchase or Donation (P4).
+- **Idempotency backstops kept from the old tables:** `UX_StockEntries_ExternalRef_Live` (external type + id + target
+  warehouse, live and not cancelled - the old `KitchenReturnReceipts (SourceReturnId, WarehouseId)` index) and
+  `UX_StockEntries_TransitLoss_Live` (one live automatic Loss per transfer).
+- **A kitchen return entry is received, never submitted or deleted** (`StockEntry.ReceiveOnly`).

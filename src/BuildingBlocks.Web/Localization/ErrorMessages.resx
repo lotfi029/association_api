@@ -2140,4 +2140,220 @@
   <data name="LendableUnit.InvalidAcquiredOn" xml:space="preserve">
     <value>تاريخ الاستلام يجب أن يكون اليوم أو قبله.</value>
   </data>
+  <data name="StockEntry.NotFound" xml:space="preserve">
+    <value>حركة المخزون غير موجودة.</value>
+  </data>
+  <data name="StockEntry.ItemNotFound" xml:space="preserve">
+    <value>سطر حركة المخزون غير موجود.</value>
+  </data>
+  <data name="StockEntry.NotDraft" xml:space="preserve">
+    <value>الحركة ليست مسودة؛ لا يمكن تعديلها.</value>
+  </data>
+  <data name="StockEntry.NoItems" xml:space="preserve">
+    <value>أضف سطرًا واحدًا على الأقل قبل الترحيل.</value>
+  </data>
+  <data name="StockEntry.PurposeMismatch" xml:space="preserve">
+    <value>هذا الغرض لا يناسب نوع الحركة.</value>
+  </data>
+  <data name="StockEntry.SourceWarehouseRequired" xml:space="preserve">
+    <value>اختر المخزن المصدر.</value>
+  </data>
+  <data name="StockEntry.TargetWarehouseRequired" xml:space="preserve">
+    <value>اختر المخزن المستلم.</value>
+  </data>
+  <data name="StockEntry.SourceWarehouseNotAllowed" xml:space="preserve">
+    <value>الاستلام ليس له مخزن مصدر.</value>
+  </data>
+  <data name="StockEntry.TargetWarehouseNotAllowed" xml:space="preserve">
+    <value>الصرف ليس له مخزن مستلم.</value>
+  </data>
+  <data name="StockEntry.SameWarehouse" xml:space="preserve">
+    <value>المخزن المصدر والمستلم يجب أن يختلفا.</value>
+  </data>
+  <data name="StockEntry.SupplierRequired" xml:space="preserve">
+    <value>اختر المورد لهذا الغرض.</value>
+  </data>
+  <data name="StockEntry.FamilyRequired" xml:space="preserve">
+    <value>اختر المستفيد لهذا الغرض.</value>
+  </data>
+  <data name="StockEntry.KitchenRequired" xml:space="preserve">
+    <value>اختر المطبخ لهذا الغرض.</value>
+  </data>
+  <data name="StockEntry.ReasonRequired" xml:space="preserve">
+    <value>اكتب السبب لهذا الغرض.</value>
+  </data>
+  <data name="StockEntry.DateInFuture" xml:space="preserve">
+    <value>تاريخ الحركة لا يمكن أن يكون في المستقبل.</value>
+  </data>
+  <data name="StockEntry.NotSubmitted" xml:space="preserve">
+    <value>الحركة غير مرحّلة.</value>
+  </data>
+  <data name="StockEntry.NotReceivable" xml:space="preserve">
+    <value>الحركة ليست في انتظار الاستلام.</value>
+  </data>
+  <data name="StockEntry.NotCancellable" xml:space="preserve">
+    <value>لا يمكن إلغاء الحركة في حالتها الحالية.</value>
+  </data>
+  <data name="StockEntry.AmendOnlyCancelled" xml:space="preserve">
+    <value>لا يُعدَّل إلا حركة ملغاة.</value>
+  </data>
+  <data name="StockEntry.CancelReasonRequired" xml:space="preserve">
+    <value>اكتب سبب الإلغاء.</value>
+  </data>
+  <data name="StockEntry.ShortfallReasonRequired" xml:space="preserve">
+    <value>اكتب سبب النقص في الكمية المستلمة.</value>
+  </data>
+  <data name="StockEntry.ReceivedQuantityInvalid" xml:space="preserve">
+    <value>الكمية المستلمة يجب أن تكون بين صفر والكمية المرسلة.</value>
+  </data>
+  <data name="StockCount.NotFound" xml:space="preserve">
+    <value>الجرد غير موجود.</value>
+  </data>
+  <data name="StockCount.ItemNotFound" xml:space="preserve">
+    <value>سطر الجرد غير موجود.</value>
+  </data>
+  <data name="StockCount.NotDraft" xml:space="preserve">
+    <value>الجرد ليس مسودة؛ لا يمكن تعديله.</value>
+  </data>
+  <data name="StockCount.NotSubmitted" xml:space="preserve">
+    <value>الجرد غير مرحّل.</value>
+  </data>
+  <data name="StockCount.NoItems" xml:space="preserve">
+    <value>أضف سطرًا واحدًا على الأقل قبل ترحيل الجرد.</value>
+  </data>
+  <data name="StockCount.ReasonTextRequired" xml:space="preserve">
+    <value>اكتب وصفًا للسبب «أخرى».</value>
+  </data>
+  <data name="StockEntry.StockSourceNotAllowed" xml:space="preserve">
+    <value>مصدر المخزون يخص الصرف لمستفيد فقط.</value>
+  </data>
+  <data name="StockEntry.StockSourceSupplierMismatch" xml:space="preserve">
+    <value>اختر المورد فقط عندما يكون المصدر موردًا.</value>
+  </data>
+  <data name="StockEntry.LinkNotAllowed" xml:space="preserve">
+    <value>هذا الربط لا يناسب غرض الحركة.</value>
+  </data>
+  <data name="StockEntry.ReceiveOnly" xml:space="preserve">
+    <value>مرتجع المطبخ يُستلم فقط؛ لا يُرحَّل ولا يُحذف.</value>
+  </data>
+  <data name="StockEntry.AlreadyAmended" xml:space="preserve">
+    <value>لهذه الحركة تعديل قائم بالفعل.</value>
+  </data>
+  <data name="StockCount.OpeningReasonOnly" xml:space="preserve">
+    <value>سبب «رصيد افتتاحي» يخص جرد الافتتاح فقط.</value>
+  </data>
+  <data name="StockEntry.AlreadyMovedOn" xml:space="preserve">
+    <value>بعض هذه الأصناف خرجت بالفعل؛ لا يمكن إلغاء الحركة.</value>
+  </data>
+  <data name="StockEntry.BatchExpired" xml:space="preserve">
+    <value>دفعة مختارة منتهية الصلاحية.</value>
+  </data>
+  <data name="StockEntry.BatchNotFound" xml:space="preserve">
+    <value>الدفعة غير موجودة لهذا الصنف.</value>
+  </data>
+  <data name="StockEntry.BatchNumberRequired" xml:space="preserve">
+    <value>هذا الصنف يحتاج رقم دفعة أو تاريخ صلاحية.</value>
+  </data>
+  <data name="StockEntry.ContributionKindMissing" xml:space="preserve">
+    <value>نوع المساهمة «سلع» غير موجود أو غير مفعّل.</value>
+  </data>
+  <data name="StockEntry.ExceedsIssuedQuantity" xml:space="preserve">
+    <value>الكمية المرتجعة أكبر مما صُرف.</value>
+  </data>
+  <data name="StockEntry.FamilyInactive" xml:space="preserve">
+    <value>المستفيد غير نشط.</value>
+  </data>
+  <data name="StockEntry.FamilyNotFound" xml:space="preserve">
+    <value>المستفيد غير موجود.</value>
+  </data>
+  <data name="StockEntry.HasReturns" xml:space="preserve">
+    <value>توجد مرتجعات على هذا الصرف؛ لا يمكن إلغاؤه.</value>
+  </data>
+  <data name="StockEntry.InsufficientStock" xml:space="preserve">
+    <value>الرصيد المتاح في هذا المخزن لا يكفي.</value>
+  </data>
+  <data name="StockEntry.InsufficientStockFromSource" xml:space="preserve">
+    <value>الرصيد من المصدر المختار لا يكفي.</value>
+  </data>
+  <data name="StockEntry.InventoryPermissionRequired" xml:space="preserve">
+    <value>هذا النوع من الحركات يحتاج صلاحية المخزون نفسها.</value>
+  </data>
+  <data name="StockEntry.KitchenInactive" xml:space="preserve">
+    <value>المطبخ غير نشط.</value>
+  </data>
+  <data name="StockEntry.KitchenNotFound" xml:space="preserve">
+    <value>المطبخ غير موجود.</value>
+  </data>
+  <data name="StockEntry.LinesRequired" xml:space="preserve">
+    <value>أضف سطرًا واحدًا على الأقل.</value>
+  </data>
+  <data name="StockEntry.OverrideAllocationNotPermitted" xml:space="preserve">
+    <value>ليست لديك صلاحية اختيار الدفعة يدويًا.</value>
+  </data>
+  <data name="StockEntry.OverrideBatchInsufficient" xml:space="preserve">
+    <value>الدفعة المختارة لا تحتوي كمية كافية.</value>
+  </data>
+  <data name="StockEntry.OverrideBatchNotFromSource" xml:space="preserve">
+    <value>الدفعة المختارة ليست من المصدر المحدد.</value>
+  </data>
+  <data name="StockEntry.OverrideBatchNotInWarehouse" xml:space="preserve">
+    <value>الدفعة المختارة غير موجودة في هذا المخزن أو منتهية الصلاحية.</value>
+  </data>
+  <data name="StockEntry.ProductInactive" xml:space="preserve">
+    <value>صنف أو أكثر في الحركة غير نشط.</value>
+  </data>
+  <data name="StockEntry.ProductNotFound" xml:space="preserve">
+    <value>الصنف غير موجود.</value>
+  </data>
+  <data name="StockEntry.ProofRequired" xml:space="preserve">
+    <value>أرفق إثبات الاستلام قبل الترحيل.</value>
+  </data>
+  <data name="StockEntry.PurchaseOrderClosedShort" xml:space="preserve">
+    <value>أمر الشراء أُغلق بنقص؛ لا يمكن إلغاء استلاماته.</value>
+  </data>
+  <data name="StockEntry.PurchaseOrderMismatch" xml:space="preserve">
+    <value>أمر الشراء لا يطابق مخزن الاستلام ومورده، أو ليس مفتوحًا.</value>
+  </data>
+  <data name="StockEntry.QuantityMustBeInteger" xml:space="preserve">
+    <value>وحدة هذا الصنف لا تقبل الكسور.</value>
+  </data>
+  <data name="StockEntry.RequestKitchenMismatch" xml:space="preserve">
+    <value>الطلب يخص مطبخًا آخر.</value>
+  </data>
+  <data name="StockEntry.RequestNotFound" xml:space="preserve">
+    <value>طلب المطبخ غير موجود.</value>
+  </data>
+  <data name="StockEntry.RequestNotOpen" xml:space="preserve">
+    <value>طلب المطبخ غير مفتوح.</value>
+  </data>
+  <data name="StockEntry.ReservedBatchNumber" xml:space="preserve">
+    <value>رقم الدفعة هذا محجوز.</value>
+  </data>
+  <data name="StockEntry.SerialCountMismatch" xml:space="preserve">
+    <value>الأرقام التسلسلية يجب أن تكون رقمًا لكل وحدة، مختلفة وغير فارغة.</value>
+  </data>
+  <data name="StockEntry.SourceEntryInvalid" xml:space="preserve">
+    <value>الصرف المرتبط يجب أن يكون صرفًا مرحّلًا لنفس المستفيد ومن نفس المخزن.</value>
+  </data>
+  <data name="StockEntry.SubmitNotPermitted" xml:space="preserve">
+    <value>ليست لديك صلاحية ترحيل حركات المخزون.</value>
+  </data>
+  <data name="StockEntry.SupplierIsVendor" xml:space="preserve">
+    <value>استلام التبرع يحتاج متبرعًا لا موردًا؛ استخدم الغرض «شراء».</value>
+  </data>
+  <data name="StockEntry.SupplierNotFound" xml:space="preserve">
+    <value>المورد غير موجود.</value>
+  </data>
+  <data name="StockEntry.SupplierNotVendor" xml:space="preserve">
+    <value>استلام الشراء يحتاج موردًا من نوع «مورد».</value>
+  </data>
+  <data name="StockEntry.WarehouseInactive" xml:space="preserve">
+    <value>المخزن غير نشط.</value>
+  </data>
+  <data name="StockEntry.WarehouseIsKitchenStore" xml:space="preserve">
+    <value>لا يُصرف لمستفيد من مخزن مطبخ.</value>
+  </data>
+  <data name="StockEntry.WarehouseNotKitchenStore" xml:space="preserve">
+    <value>المطبخ الذي له مخزن يُصرف له من مخزنه؛ وإلا فمن مخزن رئيسي.</value>
+  </data>
 </root>

@@ -76,6 +76,13 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
     public DbSet<KitchenReturnReceipt> KitchenReturnReceipts => Set<KitchenReturnReceipt>();
     public DbSet<KitchenReturnReceiptItem> KitchenReturnReceiptItems => Set<KitchenReturnReceiptItem>();
 
+    // INV2 (plan §2.1): the unified movement document, the count, and generic attachments.
+    public DbSet<Inventory.Domain.StockEntries.StockEntry> StockEntries => Set<Inventory.Domain.StockEntries.StockEntry>();
+    public DbSet<Inventory.Domain.StockEntries.StockEntryItem> StockEntryItems => Set<Inventory.Domain.StockEntries.StockEntryItem>();
+    public DbSet<Inventory.Domain.StockCounts.StockCount> StockCounts => Set<Inventory.Domain.StockCounts.StockCount>();
+    public DbSet<Inventory.Domain.StockCounts.StockCountItem> StockCountItems => Set<Inventory.Domain.StockCounts.StockCountItem>();
+    public DbSet<Inventory.Domain.Attachments.Attachment> Attachments => Set<Inventory.Domain.Attachments.Attachment>();
+
     public DbSet<Inventory.Domain.Settings.Setting> Settings => Set<Inventory.Domain.Settings.Setting>();
 
     public DbSet<Inventory.Domain.Purchasing.PurchaseOrder> PurchaseOrders => Set<Inventory.Domain.Purchasing.PurchaseOrder>();

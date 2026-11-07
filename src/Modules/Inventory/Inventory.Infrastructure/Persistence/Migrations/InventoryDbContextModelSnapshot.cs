@@ -291,6 +291,72 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.ToTable("StockAdjustmentItems", "inv");
                 });
 
+            modelBuilder.Entity("Inventory.Domain.Attachments.Attachment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<byte>("Kind")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("OriginalName")
+                        .IsRequired()
+                        .HasMaxLength(260)
+                        .HasColumnType("character varying(260)");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte>("OwnerType")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("RelativePath")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("Sha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UploadedByEmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerType", "OwnerId");
+
+                    b.ToTable("Attachments", "inv", t =>
+                        {
+                            t.HasCheckConstraint("CK_Attachments_Kind", "\"Kind\" BETWEEN 1 AND 3");
+
+                            t.HasCheckConstraint("CK_Attachments_OwnerType", "\"OwnerType\" BETWEEN 1 AND 2");
+                        });
+                });
+
             modelBuilder.Entity("Inventory.Domain.Batches.ProductBatch", b =>
                 {
                     b.Property<Guid>("Id")
@@ -319,6 +385,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<DateOnly?>("ProductionDate")
                         .HasColumnType("date");
 
+                    b.Property<Guid?>("SourceEntryId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("SourceReceiptId")
                         .HasColumnType("uuid");
 
@@ -339,6 +408,8 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasColumnName("xmin");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("SourceEntryId");
 
                     b.HasIndex("SourceReceiptId");
 
@@ -776,6 +847,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<Guid?>("SourceEntryId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("SourceReceiptId")
                         .HasColumnType("uuid");
 
@@ -812,6 +886,8 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("BatchId");
+
+                    b.HasIndex("SourceEntryId");
 
                     b.HasIndex("SourceReceiptId");
 
@@ -1548,7 +1624,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean");
 
                     b.Property<bool>("IsBatchTracked")
-                        .HasColumnType("boolean");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<bool>("IsLendable")
                         .HasColumnType("boolean");
@@ -2174,6 +2252,426 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.ToTable("StockTransactions", "inv");
                 });
 
+            modelBuilder.Entity("Inventory.Domain.StockCounts.StockCount", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("CancelledAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CancelledByEmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("CountDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedByEmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsOpening")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<byte>("Reason")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("ReasonText")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<byte>("Status")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime?>("SubmittedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("SubmittedByEmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Number")
+                        .IsUnique();
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("WarehouseId");
+
+                    b.ToTable("StockCounts", "inv", t =>
+                        {
+                            t.HasCheckConstraint("CK_StockCounts_Opening", "\"IsOpening\" = (\"Reason\" = 8)");
+
+                            t.HasCheckConstraint("CK_StockCounts_Reason", "\"Reason\" BETWEEN 1 AND 8");
+
+                            t.HasCheckConstraint("CK_StockCounts_Status", "\"Status\" BETWEEN 1 AND 3");
+                        });
+                });
+
+            modelBuilder.Entity("Inventory.Domain.StockCounts.StockCountItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("BatchId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BatchNumber")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<Guid>("CountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal?>("CountedQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly?>("ExpiryDate")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("SupplierId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("SystemQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)");
+
+                    b.Property<decimal?>("UnitValue")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BatchId");
+
+                    b.HasIndex("CountId");
+
+                    b.HasIndex("ProductId");
+
+                    b.ToTable("StockCountItems", "inv", t =>
+                        {
+                            t.HasCheckConstraint("CK_StockCountItems_Quantities", "\"SystemQuantity\" >= 0 AND (\"CountedQuantity\" IS NULL OR \"CountedQuantity\" >= 0)");
+                        });
+                });
+
+            modelBuilder.Entity("Inventory.Domain.StockEntries.StockEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AmendedFromId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("BeneficiaryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("CancelledAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CancelledByEmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ContributionKindId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedByEmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte>("EntryType")
+                        .HasColumnType("smallint");
+
+                    b.Property<Guid?>("ExternalRefId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ExternalRefNumber")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("ExternalRefType")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid?>("FamilyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid?>("KitchenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("KitchenRequestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateOnly>("PostingDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid?>("PurchaseOrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte>("Purpose")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid?>("ReceivedByEmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly?>("ReceivedOn")
+                        .HasColumnType("date");
+
+                    b.Property<string>("ReferenceNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<Guid?>("SeasonId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("SourceEntryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("SourceWarehouseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte>("Status")
+                        .HasColumnType("smallint");
+
+                    b.Property<byte?>("StockSource")
+                        .HasColumnType("smallint");
+
+                    b.Property<Guid?>("StockSourceSupplierId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("SubmittedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("SubmittedByEmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("SupplierId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("TargetWarehouseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AmendedFromId")
+                        .IsUnique()
+                        .HasFilter("\"AmendedFromId\" IS NOT NULL AND \"IsActive\"");
+
+                    b.HasIndex("ContributionKindId");
+
+                    b.HasIndex("FamilyId")
+                        .HasFilter("\"FamilyId\" IS NOT NULL");
+
+                    b.HasIndex("KitchenId")
+                        .HasFilter("\"KitchenId\" IS NOT NULL");
+
+                    b.HasIndex("Number")
+                        .IsUnique();
+
+                    b.HasIndex("PurchaseOrderId");
+
+                    b.HasIndex("SeasonId");
+
+                    b.HasIndex("SourceWarehouseId");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("SupplierId")
+                        .HasFilter("\"SupplierId\" IS NOT NULL");
+
+                    b.HasIndex("TargetWarehouseId");
+
+                    b.HasIndex("EntryType", "PostingDate");
+
+                    b.HasIndex(new[] { "SourceEntryId" }, "IX_StockEntries_SourceEntryId")
+                        .HasFilter("\"SourceEntryId\" IS NOT NULL");
+
+                    b.HasIndex(new[] { "ExternalRefType", "ExternalRefId", "TargetWarehouseId" }, "UX_StockEntries_ExternalRef_Live")
+                        .IsUnique()
+                        .HasFilter("\"ExternalRefId\" IS NOT NULL AND \"IsActive\" AND \"Status\" <> 4");
+
+                    b.HasIndex(new[] { "SourceEntryId" }, "UX_StockEntries_TransitLoss_Live")
+                        .IsUnique()
+                        .HasFilter("\"Purpose\" = 14 AND \"SourceEntryId\" IS NOT NULL AND \"Status\" <> 4");
+
+                    b.ToTable("StockEntries", "inv", t =>
+                        {
+                            t.HasCheckConstraint("CK_StockEntries_KitchenReturnRef", "\"Purpose\" <> 4 OR (\"ExternalRefType\" IS NOT NULL AND \"ExternalRefId\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_StockEntries_Links", "(\"PurchaseOrderId\" IS NULL OR \"Purpose\" IN (1, 2)) AND (\"KitchenRequestId\" IS NULL OR \"Purpose\" = 11) AND (\"SourceEntryId\" IS NULL OR \"Purpose\" IN (3, 14))");
+
+                            t.HasCheckConstraint("CK_StockEntries_Party", "(\"Purpose\" NOT IN (2, 12) OR \"SupplierId\" IS NOT NULL) AND (\"Purpose\" NOT IN (3, 10) OR \"FamilyId\" IS NOT NULL) AND (\"Purpose\" NOT IN (4, 11) OR \"KitchenId\" IS NOT NULL) AND (\"Purpose\" NOT IN (13, 14) OR (\"Reason\" IS NOT NULL AND btrim(\"Reason\") <> ''))");
+
+                            t.HasCheckConstraint("CK_StockEntries_Status", "\"Status\" BETWEEN 1 AND 4");
+
+                            t.HasCheckConstraint("CK_StockEntries_StockSource", "(\"StockSource\" IS NULL AND \"StockSourceSupplierId\" IS NULL) OR (\"Purpose\" = 10 AND \"StockSource\" BETWEEN 0 AND 2 AND ((\"StockSource\" = 1) = (\"StockSourceSupplierId\" IS NOT NULL)))");
+
+                            t.HasCheckConstraint("CK_StockEntries_TypePurpose", "(\"EntryType\" = 1 AND \"Purpose\" IN (1, 2, 3, 4)) OR (\"EntryType\" = 2 AND \"Purpose\" IN (10, 11, 12, 13, 14)) OR (\"EntryType\" = 3 AND \"Purpose\" = 20)");
+
+                            t.HasCheckConstraint("CK_StockEntries_Warehouses", "(\"EntryType\" = 1 AND \"SourceWarehouseId\" IS NULL AND \"TargetWarehouseId\" IS NOT NULL) OR (\"EntryType\" = 2 AND \"SourceWarehouseId\" IS NOT NULL AND \"TargetWarehouseId\" IS NULL) OR (\"EntryType\" = 3 AND \"SourceWarehouseId\" IS NOT NULL AND \"TargetWarehouseId\" IS NOT NULL AND \"SourceWarehouseId\" <> \"TargetWarehouseId\")");
+                        });
+                });
+
+            modelBuilder.Entity("Inventory.Domain.StockEntries.StockEntryItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("BatchId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BatchNumber")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("EntryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly?>("ExpiryDate")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsBatchOverridden")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("LineNo")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)");
+
+                    b.Property<decimal?>("ReceivedQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)");
+
+                    b.PrimitiveCollection<List<string>>("SerialNumbers")
+                        .HasColumnType("text[]");
+
+                    b.Property<decimal?>("UnitValue")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BatchId");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("EntryId", "LineNo");
+
+                    b.ToTable("StockEntryItems", "inv", t =>
+                        {
+                            t.HasCheckConstraint("CK_StockEntryItems_LineNo", "\"LineNo\" >= 1");
+
+                            t.HasCheckConstraint("CK_StockEntryItems_Override", "NOT \"IsBatchOverridden\" OR \"BatchId\" IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_StockEntryItems_Quantity", "\"Quantity\" > 0");
+
+                            t.HasCheckConstraint("CK_StockEntryItems_Received", "\"ReceivedQuantity\" IS NULL OR (\"ReceivedQuantity\" >= 0 AND \"ReceivedQuantity\" <= \"Quantity\")");
+                        });
+                });
+
             modelBuilder.Entity("Inventory.Domain.Transfers.StockTransfer", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2324,6 +2822,11 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<bool>("RequireReceiving")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -2406,6 +2909,11 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasForeignKey("ProductId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Inventory.Domain.StockEntries.StockEntry", null)
+                        .WithMany()
+                        .HasForeignKey("SourceEntryId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Inventory.Domain.Receiving.StockReceipt", null)
                         .WithMany()
@@ -2525,6 +3033,11 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasForeignKey("ProductId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Inventory.Domain.StockEntries.StockEntry", null)
+                        .WithMany()
+                        .HasForeignKey("SourceEntryId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Inventory.Domain.Receiving.StockReceipt", null)
                         .WithMany()
@@ -2827,6 +3340,88 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.HasOne("Inventory.Domain.Warehouses.Warehouse", null)
                         .WithMany()
                         .HasForeignKey("WarehouseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Inventory.Domain.StockCounts.StockCount", b =>
+                {
+                    b.HasOne("Inventory.Domain.Warehouses.Warehouse", null)
+                        .WithMany()
+                        .HasForeignKey("WarehouseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Inventory.Domain.StockCounts.StockCountItem", b =>
+                {
+                    b.HasOne("Inventory.Domain.Batches.ProductBatch", null)
+                        .WithMany()
+                        .HasForeignKey("BatchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Inventory.Domain.StockCounts.StockCount", null)
+                        .WithMany()
+                        .HasForeignKey("CountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Inventory.Domain.Products.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Inventory.Domain.StockEntries.StockEntry", b =>
+                {
+                    b.HasOne("Inventory.Domain.StockEntries.StockEntry", null)
+                        .WithMany()
+                        .HasForeignKey("AmendedFromId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Inventory.Domain.Lookups.ContributionKind", null)
+                        .WithMany()
+                        .HasForeignKey("ContributionKindId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Inventory.Domain.Purchasing.PurchaseOrder", null)
+                        .WithMany()
+                        .HasForeignKey("PurchaseOrderId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Inventory.Domain.StockEntries.StockEntry", null)
+                        .WithMany()
+                        .HasForeignKey("SourceEntryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Inventory.Domain.Warehouses.Warehouse", null)
+                        .WithMany()
+                        .HasForeignKey("SourceWarehouseId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Inventory.Domain.Warehouses.Warehouse", null)
+                        .WithMany()
+                        .HasForeignKey("TargetWarehouseId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Inventory.Domain.StockEntries.StockEntryItem", b =>
+                {
+                    b.HasOne("Inventory.Domain.Batches.ProductBatch", null)
+                        .WithMany()
+                        .HasForeignKey("BatchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Inventory.Domain.StockEntries.StockEntry", null)
+                        .WithMany()
+                        .HasForeignKey("EntryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Inventory.Domain.Products.Product", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

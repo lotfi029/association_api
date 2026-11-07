@@ -89,3 +89,9 @@ Infrastructure: `IntegrationEvents/MaterialsReturnedFromKitchenHandler.cs`, `Ret
   `KitchenReturnReceiptItems.ReturnedQty/ReceivedQty`; `ben."Families"` has no SocialStatusId.
 - Host pg tools are v16, server v17: use the container's pg_dump/pg_restore.
 - `$HOME` is `/root`; repos and backups are under `/home/user`.
+- `StockEntries.Number` is varchar(30): a proof that inserts raw rows must use a short number (a uuid suffix is too long).
+- After a schema change to an UNCOMMITTED migration already applied on dev: run its Down script (`dotnet ef migrations script
+  <it> <previous>`), `migrations remove`, re-scaffold, re-add the hand SQL (sequences), `dotnet format style --include` the
+  new files (IDE0161 file-scoped namespace fails `-warnaserror`), then re-run the whole data-protection procedure.
+- `dotnet ef migrations script` output starts with a UTF-8 BOM - strip it before `psql -f` (`sed -i '1s/^\xEF\xBB\xBF//'`).
+- The API restarts with every `cloud-setup.sh`, so a new seed step runs on dev the moment it is on disk.

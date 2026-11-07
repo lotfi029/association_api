@@ -2128,4 +2128,220 @@
   <data name="LendableUnit.InvalidAcquiredOn" xml:space="preserve">
     <value>The acquired date must be today or earlier.</value>
   </data>
+  <data name="StockEntry.NotFound" xml:space="preserve">
+    <value>Stock entry was not found.</value>
+  </data>
+  <data name="StockEntry.ItemNotFound" xml:space="preserve">
+    <value>Stock entry line was not found.</value>
+  </data>
+  <data name="StockEntry.NotDraft" xml:space="preserve">
+    <value>This stock entry is not a draft; it can no longer be edited.</value>
+  </data>
+  <data name="StockEntry.NoItems" xml:space="preserve">
+    <value>A stock entry needs at least one line before it can be submitted.</value>
+  </data>
+  <data name="StockEntry.PurposeMismatch" xml:space="preserve">
+    <value>This purpose does not belong to the entry type.</value>
+  </data>
+  <data name="StockEntry.SourceWarehouseRequired" xml:space="preserve">
+    <value>A source warehouse is required for this entry.</value>
+  </data>
+  <data name="StockEntry.TargetWarehouseRequired" xml:space="preserve">
+    <value>A target warehouse is required for this entry.</value>
+  </data>
+  <data name="StockEntry.SourceWarehouseNotAllowed" xml:space="preserve">
+    <value>A receipt has no source warehouse.</value>
+  </data>
+  <data name="StockEntry.TargetWarehouseNotAllowed" xml:space="preserve">
+    <value>An issue has no target warehouse.</value>
+  </data>
+  <data name="StockEntry.SameWarehouse" xml:space="preserve">
+    <value>The source and target warehouses must differ.</value>
+  </data>
+  <data name="StockEntry.SupplierRequired" xml:space="preserve">
+    <value>A supplier is required for this purpose.</value>
+  </data>
+  <data name="StockEntry.FamilyRequired" xml:space="preserve">
+    <value>A family is required for this purpose.</value>
+  </data>
+  <data name="StockEntry.KitchenRequired" xml:space="preserve">
+    <value>A kitchen is required for this purpose.</value>
+  </data>
+  <data name="StockEntry.ReasonRequired" xml:space="preserve">
+    <value>A reason is required for this purpose.</value>
+  </data>
+  <data name="StockEntry.DateInFuture" xml:space="preserve">
+    <value>The posting date cannot be in the future.</value>
+  </data>
+  <data name="StockEntry.NotSubmitted" xml:space="preserve">
+    <value>This stock entry is not submitted.</value>
+  </data>
+  <data name="StockEntry.NotReceivable" xml:space="preserve">
+    <value>This stock entry is not waiting to be received.</value>
+  </data>
+  <data name="StockEntry.NotCancellable" xml:space="preserve">
+    <value>This stock entry cannot be cancelled in its current status.</value>
+  </data>
+  <data name="StockEntry.AmendOnlyCancelled" xml:space="preserve">
+    <value>Only a cancelled stock entry can be amended.</value>
+  </data>
+  <data name="StockEntry.CancelReasonRequired" xml:space="preserve">
+    <value>A reason is required to cancel.</value>
+  </data>
+  <data name="StockEntry.ShortfallReasonRequired" xml:space="preserve">
+    <value>A reason is required when less is received than was sent.</value>
+  </data>
+  <data name="StockEntry.ReceivedQuantityInvalid" xml:space="preserve">
+    <value>A received quantity must be between zero and the quantity sent.</value>
+  </data>
+  <data name="StockCount.NotFound" xml:space="preserve">
+    <value>Stock count was not found.</value>
+  </data>
+  <data name="StockCount.ItemNotFound" xml:space="preserve">
+    <value>Stock count line was not found.</value>
+  </data>
+  <data name="StockCount.NotDraft" xml:space="preserve">
+    <value>This stock count is not a draft; it can no longer be edited.</value>
+  </data>
+  <data name="StockCount.NotSubmitted" xml:space="preserve">
+    <value>This stock count is not submitted.</value>
+  </data>
+  <data name="StockCount.NoItems" xml:space="preserve">
+    <value>A stock count needs at least one line before it can be submitted.</value>
+  </data>
+  <data name="StockCount.ReasonTextRequired" xml:space="preserve">
+    <value>A description is required for the reason «Other».</value>
+  </data>
+  <data name="StockEntry.StockSourceNotAllowed" xml:space="preserve">
+    <value>A stock source applies to an issue to a family only.</value>
+  </data>
+  <data name="StockEntry.StockSourceSupplierMismatch" xml:space="preserve">
+    <value>Choose the supplier exactly when the source is a supplier.</value>
+  </data>
+  <data name="StockEntry.LinkNotAllowed" xml:space="preserve">
+    <value>This link does not belong to the entry's purpose.</value>
+  </data>
+  <data name="StockEntry.ReceiveOnly" xml:space="preserve">
+    <value>A kitchen return is received, not submitted or deleted.</value>
+  </data>
+  <data name="StockEntry.AlreadyAmended" xml:space="preserve">
+    <value>This entry already has a live amendment.</value>
+  </data>
+  <data name="StockCount.OpeningReasonOnly" xml:space="preserve">
+    <value>The reason «Opening» belongs to an opening count only.</value>
+  </data>
+  <data name="StockEntry.AlreadyMovedOn" xml:space="preserve">
+    <value>Some of these goods have already moved on; the entry can no longer be cancelled.</value>
+  </data>
+  <data name="StockEntry.BatchExpired" xml:space="preserve">
+    <value>A chosen batch is expired.</value>
+  </data>
+  <data name="StockEntry.BatchNotFound" xml:space="preserve">
+    <value>Batch was not found for this product.</value>
+  </data>
+  <data name="StockEntry.BatchNumberRequired" xml:space="preserve">
+    <value>A batch number or an expiry date is required for this product.</value>
+  </data>
+  <data name="StockEntry.ContributionKindMissing" xml:space="preserve">
+    <value>The goods contribution kind is missing or inactive.</value>
+  </data>
+  <data name="StockEntry.ExceedsIssuedQuantity" xml:space="preserve">
+    <value>More is returned than was issued.</value>
+  </data>
+  <data name="StockEntry.FamilyInactive" xml:space="preserve">
+    <value>This family is inactive.</value>
+  </data>
+  <data name="StockEntry.FamilyNotFound" xml:space="preserve">
+    <value>Family was not found.</value>
+  </data>
+  <data name="StockEntry.HasReturns" xml:space="preserve">
+    <value>Goods were returned against this issue; it can no longer be cancelled.</value>
+  </data>
+  <data name="StockEntry.InsufficientStock" xml:space="preserve">
+    <value>Insufficient stock is available in this warehouse.</value>
+  </data>
+  <data name="StockEntry.InsufficientStockFromSource" xml:space="preserve">
+    <value>Not enough stock from the chosen source.</value>
+  </data>
+  <data name="StockEntry.InventoryPermissionRequired" xml:space="preserve">
+    <value>This kind of stock entry needs the inventory permission itself.</value>
+  </data>
+  <data name="StockEntry.KitchenInactive" xml:space="preserve">
+    <value>This kitchen is inactive.</value>
+  </data>
+  <data name="StockEntry.KitchenNotFound" xml:space="preserve">
+    <value>Kitchen was not found.</value>
+  </data>
+  <data name="StockEntry.LinesRequired" xml:space="preserve">
+    <value>Add at least one line.</value>
+  </data>
+  <data name="StockEntry.OverrideAllocationNotPermitted" xml:space="preserve">
+    <value>You do not hold the permission to choose a batch.</value>
+  </data>
+  <data name="StockEntry.OverrideBatchInsufficient" xml:space="preserve">
+    <value>A chosen batch does not hold enough stock.</value>
+  </data>
+  <data name="StockEntry.OverrideBatchNotFromSource" xml:space="preserve">
+    <value>A chosen batch is not from the selected source.</value>
+  </data>
+  <data name="StockEntry.OverrideBatchNotInWarehouse" xml:space="preserve">
+    <value>A chosen batch is not held in this warehouse or is expired.</value>
+  </data>
+  <data name="StockEntry.ProductInactive" xml:space="preserve">
+    <value>One or more products on this entry are inactive.</value>
+  </data>
+  <data name="StockEntry.ProductNotFound" xml:space="preserve">
+    <value>Product was not found.</value>
+  </data>
+  <data name="StockEntry.ProofRequired" xml:space="preserve">
+    <value>Attach a proof of receipt before submitting.</value>
+  </data>
+  <data name="StockEntry.PurchaseOrderClosedShort" xml:space="preserve">
+    <value>The purchase order was closed short; its receipts can no longer be cancelled.</value>
+  </data>
+  <data name="StockEntry.PurchaseOrderMismatch" xml:space="preserve">
+    <value>The purchase order does not match this receipt's warehouse and supplier, or is not open.</value>
+  </data>
+  <data name="StockEntry.QuantityMustBeInteger" xml:space="preserve">
+    <value>This product's unit does not allow fractions.</value>
+  </data>
+  <data name="StockEntry.RequestKitchenMismatch" xml:space="preserve">
+    <value>The request belongs to another kitchen.</value>
+  </data>
+  <data name="StockEntry.RequestNotFound" xml:space="preserve">
+    <value>Kitchen request was not found.</value>
+  </data>
+  <data name="StockEntry.RequestNotOpen" xml:space="preserve">
+    <value>The kitchen request is not open.</value>
+  </data>
+  <data name="StockEntry.ReservedBatchNumber" xml:space="preserve">
+    <value>This batch number is reserved.</value>
+  </data>
+  <data name="StockEntry.SerialCountMismatch" xml:space="preserve">
+    <value>The serial numbers must be one per unit, distinct and not blank.</value>
+  </data>
+  <data name="StockEntry.SourceEntryInvalid" xml:space="preserve">
+    <value>The linked issue must be a submitted issue to the same family from the same warehouse.</value>
+  </data>
+  <data name="StockEntry.SubmitNotPermitted" xml:space="preserve">
+    <value>You do not hold the permission to submit stock entries.</value>
+  </data>
+  <data name="StockEntry.SupplierIsVendor" xml:space="preserve">
+    <value>A donation receipt needs a donor, not a vendor; use the purpose «شراء».</value>
+  </data>
+  <data name="StockEntry.SupplierNotFound" xml:space="preserve">
+    <value>Supplier was not found.</value>
+  </data>
+  <data name="StockEntry.SupplierNotVendor" xml:space="preserve">
+    <value>A purchase receipt needs a vendor supplier.</value>
+  </data>
+  <data name="StockEntry.WarehouseInactive" xml:space="preserve">
+    <value>This warehouse is inactive.</value>
+  </data>
+  <data name="StockEntry.WarehouseIsKitchenStore" xml:space="preserve">
+    <value>Goods cannot be issued to a family from a kitchen store.</value>
+  </data>
+  <data name="StockEntry.WarehouseNotKitchenStore" xml:space="preserve">
+    <value>A kitchen with its own store is issued from that store; otherwise from a main warehouse.</value>
+  </data>
 </root>

@@ -17773,3 +17773,44 @@ KitchenReturnReceipt 3
 entries (container `pg_dump` 17 — the host's is 16 and refuses a 17 server).
 
 **Old-handler gate list** for S2/S3: `docs/INV2-GATES.md` (Explore extraction, file:line per check/effect).
+
+## INV2-S1 — schema and domain, additive (2026-11-07)
+
+**Built.** `Inventory.Domain`: `StockEntries/StockEntry` (+ `StockEntryHeader`, §2.2 matrix in `ValidateHeader`, lifecycle
+Submit / MarkInTransit / Receive / Cancel / Delete / CreateAmendment, `CreateBySystem`), `StockEntryItem` (`Narrow`,
+`SplitInto`, `CopyTo`, `Receive`), `StockCounts/StockCount` + `StockCountItem`, `Attachments/Attachment`, the enums
+(`Enums/StockEntryEnums.cs`), `Errors/StockEntryErrors.cs` (StockEntry.* and StockCount.*; resx ar + en for every code).
+`Warehouse.RequireReceiving` (+ `SetRequireReceiving`), `ProductBatch.SourceEntryId`, `LendableUnit.SourceEntryId`,
+`Products.IsBatchTracked` column default false. `Configurations/StockEntryConfigurations.cs`; `DocumentNumbering.NextAsync`
+with a separator + `StockEntrySequences`. Migration `INV2_S1_StockEntries` (5 tables, 7 CHECKs on StockEntries, 2 on counts,
+item CHECKs, 4 sequences, FKs `SourceEntryId → StockEntries`).
+
+**Data protection (S1).** Dump `inv2-S1-pre2-20261107-0254.dump` (641,674 bytes). Applied on dev through `cloud-setup.sh`
+(exit 0, API healthy). `verify.sh ams_modular inv2-baseline-S1-pre2.txt` → `verify: invariants identical (9 metrics)`,
+`verify.sql: triggers enabled, ledger sources resolve`. Scratch: pre-S1 dump restored into `ams_scratch`, `s1-up.sql` →
+invariants identical; `s1-down.sql` → `diff` with the pre-S1 baseline empty (`Up->Down = pre-S1 baseline (44 metrics)`), 0 of
+the 5 new tables left; `ams_scratch` dropped. `Products` batch-tracked 8/14 before and after the migration (owner S4; the
+later 8/15 is a proof product created by S1.3, not a changed row).
+
+The migration was scaffolded twice: the review fixes changed the schema, so dev was taken back with the first version's Down
+(0 INV2 rows in `__EFMigrationsHistory`), the migration removed and re-scaffolded, and the whole procedure re-run on the new
+one. The first pre-S1 baseline differs from the second only by the old documents S1.3 created through the old API between
+the two runs (receipts 13 → 15 confirmed, ledger 69 → 77 rows) - added data, nothing changed or lost.
+
+**Proofs** (`node scripts/kproof/proofs/run.mjs inv2`):
+```
+PASS inv2 S1.1 - new tables, CHECK constraints and sequences exist; the ledger trigger is enabled
+PASS inv2 S1.2 - CHECK constraints reject an Issue without a source, a Transfer to itself and a Loss without a reason
+PASS inv2 S1.4 - review fixes: stock source pairing, purpose links, kitchen return reference and opening reason are enforced
+PASS inv2 S1.3 - the old model still works: one document of every old kind through its old route
+```
+psql (S1.2, rolled back): `issue-no-source` → `violates check constraint "CK_StockEntries_Warehouses"`; `transfer-same` →
+`CK_StockEntries_Warehouses`; `loss-no-reason` → `CK_StockEntries_Party`.
+
+**Gates.** `dotnet build Ams.Modular.slnx -warnaserror` 0 errors; `scripts/format-check.sh` exit 0 (nameEn, domain-throws:
+Inventory.Domain has no throw); `check-resx.mjs` 0 missing in every module.
+
+**Review (R1-R5).** Two parallel reviewers: plan conformity (11 findings, 2 MAJOR) and data/migration safety (7, 3 MAJOR);
+16 distinct findings, all CONFIRMED and fixed (one adjusted: a PO may link a Donation too - P4, S1-3). Table in
+`docs/INV2-RUN-STATE.md` `## REVIEW S1`. No second round needed: each MAJOR fix is a schema rule proved by S1.4 and the
+scratch Up/Down.

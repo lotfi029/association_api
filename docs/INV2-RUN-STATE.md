@@ -8,7 +8,7 @@ Long-term memory: `docs/INV2-CONTEXT.md`. Proofs: PROGRESS.md `## INV2-*`.
 | Phase | Status | Commit | Start (UTC) | End (UTC) |
 |---|---|---|---|---|
 | S0 | done | (this commit: INV2-S0) | 2026-11-06 21:58 | 2026-11-06 22:30 |
-| S1 | pending | | | |
+| S1 | done | (this commit: INV2-S1) | 2026-11-07 02:38 | 2026-11-07 03:00 |
 | S2a | pending | | | |
 | S2b | pending | | | |
 | S3 | pending | | | |
@@ -20,7 +20,7 @@ Long-term memory: `docs/INV2-CONTEXT.md`. Proofs: PROGRESS.md `## INV2-*`.
 | Z | pending | | | |
 
 ## Current
-Phase S1 (schema and domain, additive). Domain files started (uncommitted): `Inventory.Domain/StockEntries/*`, `Enums/StockEntryEnums.cs`, `Errors/StockEntryErrors.cs`.
+Phase S2a (stock entry commands: create/update/delete + submit of receipts and issues). Uncommitted S2 work already on disk: `Inventory.Contracts/StockEntries/StockEntryContracts.cs`, the 9 new permission constants + declarations (catalog 208 → 217), `Seed.InventorySimplifyGrantsV1` in `Hr.Infrastructure/Seeding/InventoryRoleSeeder.cs` (it already ran once on dev when the API restarted during S1 - proved in S2).
 
 ## DECISIONS
 - D-RUN-1: work and push on `claude/festive-mayer-tn3amq` in both repos (the harness-designated branch, cut from
@@ -55,10 +55,44 @@ Phase S1 (schema and domain, additive). Domain files started (uncommitted): `Inv
 - S6 (owner): after S5, receive the fixture's Dispatched transfer and Pending kitchen return through the NEW API.
 - S7 (owner): INV2-CONTEXT.md stays under 400 lines.
 
+- D-RUN-5 (S1): the container restarted between sessions on 2026-11-07; the docker volume survived - `verify.sh` against the S0
+  baseline was identical (9 invariants) before any S1 change.
+- S1-1: new document numbers use a dash (`IN-000001`, `OUT-`, `TRF-`, `CNT-`) via a new `DocumentNumbering.NextAsync`
+  overload with a separator; old numbers keep the underscore, so no new number can equal an old one (owner S5).
+- S1-2 (P8): `StockEntryItems.SerialNumbers` is `text[]` like the existing `StockReceiptItems.SerialNumbers` (the plan says
+  jsonb); parity with the column the S5 migration copies from.
+- S1-3 (P4): a purchase order may link a Donation receipt as well as a Purchase - an old donor receipt could be raised
+  against a PO and S5 migrates it as a Donation; plan §2.2 shows "PO ✗" for Donation (review F2, adjusted).
+- S1-4 (review D-F1): `StockEntries.CreatedByEmployeeId` is nullable - system-created kitchen returns and migrated old rows
+  with no creator (KitchenReturnReceipts, Draft transfers) store null, never an invented id; `StockEntry.CreateBySystem`.
+- S1-5: `CountReason` values 1–7 equal `AdjustmentReason`'s (PhysicalCountDifference → Periodic, DataEntryError →
+  DataEntry), Opening = 8; `IsOpening = (Reason = 8)` is a CHECK (review F6).
+
 ## DEVIATIONS
 - DV-1: `INVENTORY-SIMPLIFY-RECOMMENDATION.md` and `INVENTORY-WORKFLOW-REVIEW.md` were not provided (only the plan,
   the ERD-after and the prototype were uploaded). The plan wins over both anyway; current behaviour is read from the
   code (`git show master:<path>`).
+
+## REVIEW S1
+Two reviewers (plan conformity; data and migration safety), round 1. All findings verified against the code.
+| Id | Sev | Verdict | Fix / reason |
+|---|---|---|---|
+| C-F1 / D-F4 | MAJOR | CONFIRMED | stock source invariant in `ValidateHeader` + `CK_StockEntries_StockSource`; proof S1.4 |
+| C-F2 | MAJOR | CONFIRMED (adjusted) | `CK_StockEntries_Links` + domain; PO allowed on Purchase and Donation (S1-3); proof S1.4 |
+| C-F3 / D-F6 | MINOR | CONFIRMED | `CK_StockEntries_KitchenReturnRef`; proof S1.4 |
+| C-F4 | MINOR | CONFIRMED | Submit/Delete refuse a KitchenReturn (`StockEntry.ReceiveOnly`) |
+| C-F5 | MINOR | CONFIRMED | reason lengths and empty ids checked in Receive/Cancel/MarkInTransit |
+| C-F6 | MINOR | CONFIRMED | Opening ↔ IsOpening in domain + `CK_StockCounts_Opening`; proof S1.4 |
+| C-F7 | MINOR | CONFIRMED | `StockCount.NumberMaxLength` checked |
+| C-F8 | MINOR | CONFIRMED | `xmin` on `Attachments` |
+| C-F9 | MINOR | CONFIRMED | filtered `IX_StockEntries_SourceEntryId` |
+| C-F10 | MINOR | CONFIRMED | `CK_StockEntryItems_Override` |
+| C-F11 / D-F5 | MINOR | CONFIRMED | unique live `AmendedFromId` index; S2 rule: the amendment suffix counts every earlier amendment, active or not |
+| D-F1 | MAJOR | CONFIRMED | nullable `CreatedByEmployeeId` + `CreateBySystem` (S1-4) |
+| D-F2 | MAJOR | CONFIRMED | `UX_StockEntries_ExternalRef_Live` (type, id, target warehouse; live, not cancelled) |
+| D-F3 | MAJOR | CONFIRMED | `Attachments.OriginalName` 260 + domain length check |
+| D-F7 | MINOR | CONFIRMED | `UX_StockEntries_TransitLoss_Live`; S2 also locks the transfer row at receive |
+No second round: every CONFIRMED BLOCKER/MAJOR fix is a schema rule proved directly (S1.4 + the scratch Up/Down).
 
 ## BLOCKERS
 (none)

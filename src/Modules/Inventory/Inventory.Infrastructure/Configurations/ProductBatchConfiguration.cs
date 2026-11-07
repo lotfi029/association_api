@@ -20,6 +20,9 @@ internal sealed class ProductBatchConfiguration : IEntityTypeConfiguration<Produ
         builder.HasOne<Product>().WithMany().HasForeignKey(b => b.ProductId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<StockReceipt>().WithMany().HasForeignKey(b => b.SourceReceiptId).OnDelete(DeleteBehavior.Restrict);
 
+        // INV2 §2.1: the receipt entry that created the batch (S5 backfills it from SourceReceiptId - same ids, D5).
+        builder.HasOne<Inventory.Domain.StockEntries.StockEntry>().WithMany().HasForeignKey(b => b.SourceEntryId).OnDelete(DeleteBehavior.Restrict);
+
         // split-sup-ben Phase 3/D-SPL-6: NO HasOne<Supplier>() here anymore - Supplier now lives
         // in its own `sup` schema, and D-SPL-6 forbids a foreign key between schemas. SupplierId
         // stays a bare, nullable Guid (ADR-INV-003's own implicit-batch shape, unchanged) - the

@@ -24,6 +24,9 @@ internal sealed class WarehouseConfiguration : IEntityTypeConfiguration<Warehous
         // cross-schema FK, D-SPL-6), existence checked through IKitchenDirectory.
         builder.HasIndex(w => w.KitchenId);
 
+        // INV2 D2: two-step transfers into this warehouse; existing rows default to one step.
+        builder.Property(w => w.RequireReceiving).HasDefaultValue(false);
+
         builder.Property<uint>("xmin").IsRowVersion();
     }
 }
