@@ -208,7 +208,9 @@ internal sealed class GetStockEntryHandler(InventoryDbContext db, IWarehouseCont
     {
         List<string> actions = [];
         bool kitchenSide = StockEntryAccess.KitchenSideAllowed(e.Purpose) && currentUser.HasPermission(Kitchen.Contracts.KitchenPermissions.Store.Operate);
-        bool Can(string p) => currentUser.HasPermission(p) || kitchenSide;
+        bool Can(string p) => kitchenSide
+            || currentUser.HasPermission(p) && currentUser.HasPermission(StockEntryAccess.WriteOffPermission(e.Purpose, p));
+        bool system = e.Purpose == StockEntryPurpose.KitchenReturn || e.Purpose == StockEntryPurpose.Loss && e.SourceEntryId is not null;
         switch (e.Status)
         {
             case StockEntryStatus.Draft when e.Purpose == StockEntryPurpose.KitchenReturn:
@@ -243,19 +245,27 @@ internal sealed class GetStockEntryHandler(InventoryDbContext db, IWarehouseCont
 
                 break;
             case StockEntryStatus.Submitted:
-                if (Can(InventoryPermissions.StockEntries.Cancel))
+                // S2b (P4): a kitchen issue, a received transfer, a kitchen return and an automatic loss are final.
+                if (!system && e.Purpose is not (StockEntryPurpose.Kitchen or StockEntryPurpose.Transfer)
+                    && Can(InventoryPermissions.StockEntries.Cancel))
                 {
                     actions.Add("Cancel");
                 }
 
                 break;
             case StockEntryStatus.Cancelled:
-                if (Can(InventoryPermissions.StockEntries.Create))
+                if (!system && Can(InventoryPermissions.StockEntries.Create))
                 {
                     actions.Add("Amend");
                 }
 
                 break;
+        }
+
+        // Attachments: a proof while Draft, a signature or other file until cancelled (StockEntryAttachments.Allowed).
+        if (e.Status != StockEntryStatus.Cancelled && Can(InventoryPermissions.StockEntries.Attach))
+        {
+            actions.Add("Attach");
         }
 
         if (e.Status != StockEntryStatus.Cancelled && Can(InventoryPermissions.StockEntries.Attach))

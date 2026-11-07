@@ -13,6 +13,9 @@ internal static class StockEntryErrors
 
     /// <summary>Plan §2.2: the purpose does not belong to the entry type.</summary>
     public static readonly Error PurposeMismatch = Error.BadRequest("StockEntry.PurposeMismatch", "This purpose does not belong to the entry type.");
+    public static readonly Error AttachmentNotFound = Error.NotFound("StockEntry.AttachmentNotFound", "The attachment was not found.");
+    public static readonly Error AttachmentContentMismatch = Error.BadRequest("StockEntry.AttachmentContentMismatch", "The file content does not match its extension.");
+    public static readonly Error AttachmentNotAllowed = Error.Conflict("StockEntry.AttachmentNotAllowed", "A proof can be attached or removed only while the entry is a draft; nothing is attached to a cancelled entry.");
     public static readonly Error TypeChangeNotAllowed = Error.Conflict("StockEntry.TypeChangeNotAllowed", "The entry type cannot change on an edit; create a new entry instead.");
     public static readonly Error SourceWarehouseRequired = Error.BadRequest("StockEntry.SourceWarehouseRequired", "A source warehouse is required for this entry.");
     public static readonly Error TargetWarehouseRequired = Error.BadRequest("StockEntry.TargetWarehouseRequired", "A target warehouse is required for this entry.");

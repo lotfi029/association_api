@@ -2359,4 +2359,13 @@
   <data name="StockEntry.TypeChangeNotAllowed" xml:space="preserve">
     <value>لا يمكن تغيير نوع الحركة عند التعديل؛ أنشئ حركة جديدة.</value>
   </data>
+  <data name="StockEntry.AttachmentNotFound" xml:space="preserve">
+    <value>المرفق غير موجود.</value>
+  </data>
+  <data name="StockEntry.AttachmentContentMismatch" xml:space="preserve">
+    <value>محتوى الملف لا يطابق امتداده.</value>
+  </data>
+  <data name="StockEntry.AttachmentNotAllowed" xml:space="preserve">
+    <value>يُرفق إثبات الاستلام أو يُحذف ما دامت الحركة مسودة فقط، ولا يُرفق شيء بحركة ملغاة.</value>
+  </data>
 </root>

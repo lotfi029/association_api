@@ -2347,4 +2347,13 @@
   <data name="StockEntry.TypeChangeNotAllowed" xml:space="preserve">
     <value>The entry type cannot change on an edit; create a new entry instead.</value>
   </data>
+  <data name="StockEntry.AttachmentNotFound" xml:space="preserve">
+    <value>The attachment was not found.</value>
+  </data>
+  <data name="StockEntry.AttachmentContentMismatch" xml:space="preserve">
+    <value>The file content does not match its extension.</value>
+  </data>
+  <data name="StockEntry.AttachmentNotAllowed" xml:space="preserve">
+    <value>A proof can be attached or removed only while the entry is a draft; nothing is attached to a cancelled entry.</value>
+  </data>
 </root>

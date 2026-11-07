@@ -1,13 +1,16 @@
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
+using BuildingBlocks.Web.Files;
 using BuildingBlocks.Web.Results;
 using Inventory.Contracts;
 using Inventory.Contracts.StockEntries;
 using Kitchen.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Options;
 using SharedKernel;
 
 namespace Inventory.Infrastructure.Endpoints;
@@ -74,7 +77,70 @@ internal sealed class StockEntryEndpoints : IEndpoint
             Result<StockEntryCreated> result = await handler.HandleAsync(new SubmitStockEntryCommand(id), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequireAnyPermission(InventoryPermissions.StockEntries.Submit, KitchenPermissions.Store.Operate);
+
+        entries.MapPost("/{id:guid}/receive", async (
+            Guid id, ReceiveStockEntryRequest? request, ICommandHandler<ReceiveStockEntryCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new ReceiveStockEntryCommand(id, request?.Items, request?.Reason), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequireAnyPermission(InventoryPermissions.StockEntries.Receive, KitchenPermissions.Store.Operate);
+
+        entries.MapPost("/{id:guid}/cancel", async (
+            Guid id, CancelStockEntryRequest request, ICommandHandler<CancelStockEntryCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new CancelStockEntryCommand(id, request.Reason), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequireAnyPermission(InventoryPermissions.StockEntries.Cancel, KitchenPermissions.Store.Operate);
+
+        entries.MapPost("/{id:guid}/amend", async (
+            Guid id, ICommandHandler<AmendStockEntryCommand, StockEntryCreated> handler, CancellationToken ct) =>
+        {
+            Result<StockEntryCreated> result = await handler.HandleAsync(new AmendStockEntryCommand(id), ct);
+            return result.Match(created => Results.Created($"/api/inventory/stock-entries/{created.Id}", created), r => r.ToProblem());
+        }).RequireAnyPermission(InventoryPermissions.StockEntries.Create, KitchenPermissions.Store.Operate);
+
+        entries.MapPost("/{id:guid}/attachments", async (
+            Guid id, IFormFile file, [FromForm] string? kind, IOptions<FileStorageOptions> fileOptions,
+            ICommandHandler<UploadStockEntryAttachmentCommand, Guid> handler, CancellationToken ct) =>
+        {
+            byte[]? content = await BoundedStreamReader.ReadAsync(file.OpenReadStream(), fileOptions.Value.MaxUploadBytes, ct);
+            if (content is null)
+            {
+                return Results.Problem(statusCode: 413, title: "File too large");
+            }
+
+            Result<Guid> result = await handler.HandleAsync(new UploadStockEntryAttachmentCommand(id, kind ?? "Proof", content, file.FileName), ct);
+            return result.Match(attachmentId => Results.Ok(new { id = attachmentId }), r => r.ToProblem());
+        }).RequireAnyPermission(InventoryPermissions.StockEntries.Attach, KitchenPermissions.Store.Operate).DisableAntiforgery();
+
+        entries.MapDelete("/{id:guid}/attachments/{attachmentId:guid}", async (
+            Guid id, Guid attachmentId, ICommandHandler<RemoveStockEntryAttachmentCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new RemoveStockEntryAttachmentCommand(id, attachmentId), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequireAnyPermission(InventoryPermissions.StockEntries.Attach, KitchenPermissions.Store.Operate);
+
+        entries.MapGet("/{id:guid}/attachments/{attachmentId:guid}/download", async (
+            Guid id, Guid attachmentId, IQueryHandler<GetStockEntryAttachmentFileQuery, StockEntryAttachmentFile> handler, CancellationToken ct) =>
+        {
+            Result<StockEntryAttachmentFile> result = await handler.HandleAsync(new GetStockEntryAttachmentFileQuery(id, attachmentId), ct);
+            return result.Match(f => Results.File(f.FullPath, f.ContentType, f.FileName), r => r.ToProblem());
+        }).RequireAnyPermission(InventoryPermissions.StockEntries.View, KitchenPermissions.Store.View);
+
+        // D2: the warehouse's "incoming transfers wait for a receive" flag (warehouse administration, org-wide).
+        app.MapPut("/api/inventory/warehouses/{id:guid}/require-receiving", async (
+            Guid id, RequireReceivingRequest request, ICommandHandler<SetWarehouseRequireReceivingCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new SetWarehouseRequireReceivingCommand(id, request.RequireReceiving), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).WithTags("Inventory.Warehouses").RequirePermission(InventoryPermissions.Warehouses.Update);
     }
+
+    private sealed record ReceiveStockEntryRequest(IReadOnlyList<ReceiveStockEntryItem>? Items, string? Reason);
+
+    private sealed record CancelStockEntryRequest(string Reason);
+
+    private sealed record RequireReceivingRequest(bool RequireReceiving);
 
     private sealed record CreateStockEntryRequest(StockEntryHeaderInput Header, IReadOnlyList<StockEntryLineInput>? Lines, bool Submit = false);
 

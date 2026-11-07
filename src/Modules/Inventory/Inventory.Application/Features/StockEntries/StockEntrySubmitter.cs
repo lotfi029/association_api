@@ -68,6 +68,9 @@ internal static class StockEntrySubmitter
             StockEntryPurpose.Donation or StockEntryPurpose.Purchase => await ReceiveIntoStockAsync(s, entry, items, now, ct),
             StockEntryPurpose.Family or StockEntryPurpose.Kitchen or StockEntryPurpose.SupplierReturn
                 or StockEntryPurpose.InternalUse or StockEntryPurpose.Loss => await IssueAsync(s, entry, items, now, ct),
+            StockEntryPurpose.FamilyReturn => await StockEntryMovements.FamilyReturnAsync(s, entry, items, now, ct),
+            // A transfer moves its own status (Submitted, or InTransit when the target needs receiving - D2).
+            StockEntryPurpose.Transfer => await StockEntryMovements.TransferAsync(s, entry, items, now, ct),
             _ => Result.Failure(StockEntryErrors.PurposeMismatch),
         };
         if (moved.IsFailure)
@@ -75,7 +78,7 @@ internal static class StockEntrySubmitter
             return moved;
         }
 
-        return entry.Submit(s.EmployeeId, now);
+        return entry.IsTransfer ? Result.Success() : entry.Submit(s.EmployeeId, now);
     }
 
     // ---------------------------------------------------------------- Receipt / Donation, Purchase (ConfirmStockReceipt)

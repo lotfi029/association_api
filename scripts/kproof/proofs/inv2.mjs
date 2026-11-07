@@ -272,6 +272,159 @@ export default async function inv2(f) {
     });
   }
 
+  // ---------------- S2b: transfers, family returns, kitchen-return receive, cancel, amend, attachments ----------------
+  const ledgerRows = (id) => Number(sql1(`select count(*) from inv."StockTransactions" where "SourceDocumentType"='StockEntry' and "SourceDocumentId"='${id}'`));
+  const statusOf = (id) => sql1(`select "Status" from inv."StockEntries" where "Id"='${id}'`);
+  if (has('S2b')) {
+    const tp = await f.product('INV2-S2b-T');
+    await entry({ entryType: 'Receipt', purpose: 'Donation', targetWarehouseId: f.ids.main, supplierId: f.ids.donor }, [line(tp, 50)]);
+    const twoStep = (await api('POST', '/api/inventory/warehouses', A, { code: `KPR-I2R-${f.tag}`, nameAr: `KPROOF-مخزن يستلم ${f.tag}`, warehouseType: 'Main', address: null, notes: 'KPROOF' })).id;
+    await api('PUT', `/api/inventory/warehouses/${twoStep}/require-receiving`, A, { requireReceiving: true }, [204]);
+
+    await s.proof('S2b.1', 'one-step transfer: TRF- number, the same batch leaves the source and arrives at the target, Submitted', async () => {
+      const r = await entry({ entryType: 'Transfer', purpose: 'Transfer', sourceWarehouseId: f.ids.main, targetWarehouseId: f.ids.store }, [line(tp, 5)]);
+      ok(/^TRF-\d{6}$/.test(r.number), `TRF- number (got ${r.number})`);
+      eq(r.status, 'Submitted', 'one step');
+      eq(stockOf(tp, f.ids.main), 45, 'source down 5');
+      eq(stockOf(tp, f.ids.store), 5, 'target up 5');
+      eq(sql1(`select count(distinct "BatchId") from inv."StockTransactions" where "SourceDocumentId"='${r.id}'`), '1', 'one batch on both sides');
+      await expectCode('cancel a received transfer', 'POST', `${SE}/${r.id}/cancel`, A, { reason: 'KPROOF' }, 409, 'StockEntry.NotCancellable');
+    });
+
+    await s.proof('S2b.2', 'two-step transfer: InTransit (no target row), short receive needs a reason, then an automatic Submitted Loss that moves nothing', async () => {
+      const r = await entry({ entryType: 'Transfer', purpose: 'Transfer', sourceWarehouseId: f.ids.main, targetWarehouseId: twoStep }, [line(tp, 10)]);
+      eq(r.status, 'InTransit', 'in transit');
+      eq(stockOf(tp, f.ids.main), 35, 'source down 10');
+      eq(stockOf(tp, twoStep), 0, 'nothing at the target yet');
+      const item = sql1(`select "Id" from inv."StockEntryItems" where "EntryId"='${r.id}'`);
+      await expectCode('short without reason', 'POST', `${SE}/${r.id}/receive`, A, { items: [{ itemId: item, receivedQuantity: 8 }], reason: null }, 400, 'StockEntry.ShortfallReasonRequired');
+      await api('POST', `${SE}/${r.id}/receive`, A, { items: [{ itemId: item, receivedQuantity: 8 }], reason: 'KPROOF كسر' }, [204]);
+      eq(statusOf(r.id), '2', 'transfer Submitted');
+      eq(stockOf(tp, twoStep), 8, 'target got 8');
+      const loss = sql1(`select "Id"||' | '||"Number"||' | '||"Status"||' | '||"Purpose" from inv."StockEntries" where "SourceEntryId"='${r.id}'`).split(' | ');
+      ok(loss[1]?.startsWith('OUT-') && loss[2] === '2' && loss[3] === '14', `automatic Submitted Loss (got ${loss.join(',')})`);
+      eq(sql1(`select "Quantity" from inv."StockEntryItems" where "EntryId"='${loss[0]}'`), '2.000', 'loss line = the shortfall');
+      eq(ledgerRows(loss[0]), 0, 'the loss moved no stock');
+      eq(stockOf(tp, f.ids.main), 35, 'source unchanged by the loss');
+      await expectCode('receive twice', 'POST', `${SE}/${r.id}/receive`, A, { items: null, reason: null }, 409, 'StockEntry.NotReceivable');
+      await expectCode('cancel the automatic loss', 'POST', `${SE}/${loss[0]}/cancel`, A, { reason: 'KPROOF' }, 409, 'StockEntry.NotCancellable');
+    });
+
+    await s.proof('S2b.3', 'an InTransit transfer cancelled puts the stock back at the source', async () => {
+      const r = await entry({ entryType: 'Transfer', purpose: 'Transfer', sourceWarehouseId: f.ids.main, targetWarehouseId: twoStep }, [line(tp, 4)]);
+      eq(stockOf(tp, f.ids.main), 31, 'source down 4');
+      await api('POST', `${SE}/${r.id}/cancel`, A, { reason: 'KPROOF' }, [204]);
+      eq(stockOf(tp, f.ids.main), 35, 'source restored');
+      eq(statusOf(r.id), '4', 'Cancelled');
+      eq(sql1(`select count(*) from inv."StockTransactions" where "SourceDocumentId"='${r.id}' and "TransactionType"=6`), '1', 'one Reversal row');
+    });
+
+    await s.proof('S2b.4', 'family return linked to its issue: capped per (product, batch); an issue with a return can not be cancelled; return cancel then issue cancel', async () => {
+      const fp = await f.product('INV2-S2b-F', { tracked: true });
+      await entry({ entryType: 'Receipt', purpose: 'Donation', targetWarehouseId: f.ids.main, supplierId: f.ids.donor },
+        [line(fp, 4, { batchNumber: `KPF1-${f.tag}`, expiryDate: dayOffset(30) }), line(fp, 6, { batchNumber: `KPF2-${f.tag}`, expiryDate: dayOffset(60) })]);
+      const issue = await entry({ entryType: 'Issue', purpose: 'Family', sourceWarehouseId: f.ids.main, familyId: f.ids.beneficiary, stockSource: 'Any' }, [line(fp, 7)]);
+      eq(stockOf(fp, f.ids.main), 3, 'issued 7 of 10');
+      const back = (q) => ({ header: hdr({ entryType: 'Receipt', purpose: 'FamilyReturn', targetWarehouseId: f.ids.main, familyId: f.ids.beneficiary, sourceEntryId: issue.id, reason: 'KPROOF' }), lines: [line(fp, q)], submit: true });
+      await expectCode('more than issued', 'POST', SE, A, back(8), 409, 'StockEntry.ExceedsIssuedQuantity');
+      const ret = await api('POST', SE, A, back(5), [201]);
+      eq(stockOf(fp, f.ids.main), 8, 'returned 5');
+      eq(sql1(`select string_agg(b."BatchNumber"||':'||i."Quantity", ',' order by b."BatchNumber") from inv."StockEntryItems" i join inv."ProductBatches" b on b."Id"=i."BatchId" where i."EntryId"='${ret.id}'`),
+        `KPF1-${f.tag}:2.000,KPF2-${f.tag}:3.000`, 'split over the issue\'s batches, latest line first');
+      await expectCode('remaining cap', 'POST', SE, A, back(3), 409, 'StockEntry.ExceedsIssuedQuantity');
+      await expectCode('issue with a return', 'POST', `${SE}/${issue.id}/cancel`, A, { reason: 'KPROOF' }, 409, 'StockEntry.HasReturns');
+      await api('POST', `${SE}/${ret.id}/cancel`, A, { reason: 'KPROOF' }, [204]);
+      await api('POST', `${SE}/${issue.id}/cancel`, A, { reason: 'KPROOF' }, [204]);
+      eq(stockOf(fp, f.ids.main), 10, 'everything back');
+    });
+
+    await s.proof('S2b.5', 'unlinked family return: an untracked product goes to the unattributed batch; a tracked one needs a batch', async () => {
+      const up = await f.product('INV2-S2b-U');
+      const tk = await f.product('INV2-S2b-UT', { tracked: true });
+      const r = await entry({ entryType: 'Receipt', purpose: 'FamilyReturn', targetWarehouseId: f.ids.main, familyId: f.ids.beneficiary, reason: 'KPROOF' }, [line(up, 2)]);
+      eq(sql1(`select b."BatchNumber"||'|'||coalesce(b."SupplierId"::text,'null') from inv."StockEntryItems" i join inv."ProductBatches" b on b."Id"=i."BatchId" where i."EntryId"='${r.id}'`), '(none)|null', 'unattributed implicit batch');
+      eq(stockOf(up, f.ids.main), 2, 'stock up 2');
+      await expectCode('tracked without batch', 'POST', SE, A, { header: hdr({ entryType: 'Receipt', purpose: 'FamilyReturn', targetWarehouseId: f.ids.main, familyId: f.ids.beneficiary, reason: 'KPROOF' }), lines: [line(tk, 1)], submit: true }, 400, 'StockEntry.BatchNotFound');
+    });
+
+    await s.proof('S2b.6', 'receipt cancel: refused once the goods moved on; a vendor purchase cancel reverses stock, the PO and raises VendorReceiptCancelled', async () => {
+      const p = await f.product('INV2-S2b-RC');
+      const moved = await entry({ entryType: 'Receipt', purpose: 'Donation', targetWarehouseId: f.ids.main, supplierId: f.ids.donor }, [line(p, 5)]);
+      await entry({ entryType: 'Issue', purpose: 'InternalUse', sourceWarehouseId: f.ids.main, reason: 'KPROOF' }, [line(p, 2)]);
+      await expectCode('moved on', 'POST', `${SE}/${moved.id}/cancel`, A, { reason: 'KPROOF' }, 409, 'StockEntry.AlreadyMovedOn');
+      const po = (await api('POST', '/api/inventory/purchase-orders', A, { warehouseId: f.ids.main, supplierId: f.ids.vendor, notes: 'KPROOF INV2' })).id;
+      await api('POST', `/api/inventory/purchase-orders/${po}/lines`, A, { productId: p, quantity: 10, notes: null });
+      await api('PUT', `/api/inventory/purchase-orders/${po}/send`, A, undefined, [204]);
+      const r = await entry({ entryType: 'Receipt', purpose: 'Purchase', targetWarehouseId: f.ids.main, supplierId: f.ids.vendor, purchaseOrderId: po }, [line(p, 4, { unitValue: 3 })]);
+      await api('POST', `${SE}/${r.id}/cancel`, A, { reason: 'KPROOF' }, [204]);
+      eq(sql1(`select "ReceivedQuantity" from inv."PurchaseOrderLines" where "PurchaseOrderId"='${po}'`), '0.000', 'PO line back to 0');
+      eq(sql1(`select "Status" from inv."PurchaseOrders" where "Id"='${po}'`), '2', 'PO Sent again');
+      ok(Number(sql1(`select count(*) from shared.outbox_messages where type like 'Finance.Contracts.Events.VendorReceiptCancelled,%' and content::text like '%${r.id}%'`)) === 1, 'VendorReceiptCancelled on the outbox');
+      eq(stockOf(p, f.ids.main), 3, 'only the moved-on donation is left');
+    });
+
+    await s.proof('S2b.7', 'amend: a cancelled entry becomes a new Draft <number>-1 with its lines; a second live amendment is refused; after deleting it the next is -2', async () => {
+      const p = await f.product('INV2-S2b-A');
+      const r = await entry({ entryType: 'Receipt', purpose: 'Donation', targetWarehouseId: f.ids.main, supplierId: f.ids.donor }, [line(p, 3), line(p, 1)]);
+      await expectCode('amend a live entry', 'POST', `${SE}/${r.id}/amend`, A, undefined, 409, 'StockEntry.AmendOnlyCancelled');
+      await api('POST', `${SE}/${r.id}/cancel`, A, { reason: 'KPROOF' }, [204]);
+      const a1 = await api('POST', `${SE}/${r.id}/amend`, A, undefined, [201]);
+      eq(a1.number, `${r.number}-1`, 'first amendment number');
+      eq(a1.status, 'Draft', 'draft');
+      eq(sql1(`select count(*) from inv."StockEntryItems" where "EntryId"='${a1.id}'`), '2', 'lines copied');
+      await expectCode('second live amendment', 'POST', `${SE}/${r.id}/amend`, A, undefined, 409, 'StockEntry.AlreadyAmended');
+      await api('DELETE', `${SE}/${a1.id}`, A, undefined, [204]);
+      const a2 = await api('POST', `${SE}/${r.id}/amend`, A, undefined, [201]);
+      eq(a2.number, `${r.number}-2`, 'numbering counts the deleted amendment too');
+    });
+
+    await s.proof('S2b.8', 'attachments: a proof on a Draft is listed and downloads; a renamed file is refused; no proof change after submit; removal keeps the file', async () => {
+      const p = await f.product('INV2-S2b-P');
+      await entry({ entryType: 'Receipt', purpose: 'Donation', targetWarehouseId: f.ids.main, supplierId: f.ids.donor }, [line(p, 3)]);
+      const d = await entry({ entryType: 'Issue', purpose: 'Family', sourceWarehouseId: f.ids.main, familyId: f.ids.beneficiary, stockSource: 'Any' }, [line(p, 1)], { submit: false });
+      const upload = async (name, bytes, kind = 'Proof') => {
+        const form = new FormData();
+        form.append('file', new Blob([bytes]), name);
+        form.append('kind', kind);
+        const res = await fetch(`${process.env.AMS_API_URL ?? 'http://localhost:5280'}${SE}/${d.id}/attachments`, { method: 'POST', headers: { Authorization: `Bearer ${A}` }, body: form });
+        return { status: res.status, data: await res.json().catch(() => null) };
+      };
+      const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+      const up = await upload('kproof-proof.png', png);
+      eq(up.status, 200, 'uploaded');
+      const bad = await upload('kproof.pdf', Uint8Array.from([0x4d, 0x5a, 0x90, 0x00]));
+      ok(bad.status === 400 && bad.data?.title === 'StockEntry.AttachmentContentMismatch', `renamed file refused (got ${bad.status} ${bad.data?.title})`);
+      const detail = await api('GET', `${SE}/${d.id}`, A);
+      eq(detail.attachments.length, 1, 'listed');
+      const dl = await fetch(`${process.env.AMS_API_URL ?? 'http://localhost:5280'}${SE}/${d.id}/attachments/${up.data.id}/download`, { headers: { Authorization: `Bearer ${A}` } });
+      eq(dl.status, 200, 'download');
+      await api('POST', `${SE}/${d.id}/submit`, A, undefined, [200]);
+      const late = await upload('kproof-late.png', png);
+      eq(late.status, 409, 'no proof change after submit');
+      const path = sql1(`select "RelativePath" from inv."Attachments" where "Id"='${up.data.id}'`);
+      ok(path.startsWith('Inventory/StockEntry/'), `stored under Inventory/StockEntry (got ${path})`);
+    });
+
+    await s.proof('S2b.9', 'a system kitchen return (Draft) is received into its batch; a shortfall needs a reason; a kitchen issue can not be cancelled', async () => {
+      const p = await f.product('INV2-S2b-KR');
+      await f.storeReceipt([[p, 10, 2]], { supplierId: f.ids.donor });
+      const batch = sql1(`select "BatchId" from inv."Stock" where "ProductId"='${p}' and "WarehouseId"='${f.ids.store}'`);
+      const id = sql1(`select gen_random_uuid()`);
+      sql(`insert into inv."StockEntries"("Id","Number","EntryType","Purpose","Status","PostingDate","TargetWarehouseId","KitchenId","ExternalRefType","ExternalRefId","ExternalRefNumber","IsActive","CreatedAtUtc")
+           values ('${id}','KPR-KR-${f.tag}',1,4,1,current_date,'${f.ids.store}','${f.ids.kitchen}','MaterialReturn',gen_random_uuid(),'KRET-${f.tag}',true,now())`);
+      sql(`insert into inv."StockEntryItems"("Id","EntryId","LineNo","ProductId","Quantity","BatchId","IsBatchOverridden","IsActive","CreatedAtUtc") values (gen_random_uuid(),'${id}',1,'${p}',3,'${batch}',false,true,now())`);
+      const item = sql1(`select "Id" from inv."StockEntryItems" where "EntryId"='${id}'`);
+      await expectCode('short without reason', 'POST', `${SE}/${id}/receive`, f.tokens.km, { items: [{ itemId: item, receivedQuantity: 2 }], reason: null }, 400, 'StockEntry.ShortfallReasonRequired');
+      await api('POST', `${SE}/${id}/receive`, f.tokens.km, { items: [{ itemId: item, receivedQuantity: 2 }], reason: 'KPROOF تالف' }, [204]);
+      eq(stockOf(p, f.ids.store), 12, 'store up 2 into the same batch');
+      eq(statusOf(id), '2', 'Submitted');
+      eq(sql1(`select "TransactionType" from inv."StockTransactions" where "SourceDocumentId"='${id}'`), '8', 'KitchenReturn ledger type');
+      const req = await f.manualRequest([[p, 1]]);
+      const ki = await entry({ entryType: 'Issue', purpose: 'Kitchen', sourceWarehouseId: f.ids.store, kitchenId: f.ids.kitchen, kitchenRequestId: req }, [line(p, 1)], { token: f.tokens.km });
+      await expectCode('kitchen issue cancel', 'POST', `${SE}/${ki.id}/cancel`, f.tokens.km, { reason: 'KPROOF' }, 409, 'StockEntry.NotCancellable');
+    });
+  }
+
   return s.results;
 }
 

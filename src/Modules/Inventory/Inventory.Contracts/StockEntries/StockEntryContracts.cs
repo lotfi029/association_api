@@ -90,3 +90,11 @@ public sealed record GetAllocationPreviewQuery(
 public sealed record AllocationPreviewRow(Guid BatchId, string BatchNumber, DateOnly? ExpiryDate, Guid? SupplierId, decimal Available, decimal Take);
 
 public sealed record AllocationPreview(decimal Available, decimal Shortfall, IReadOnlyList<AllocationPreviewRow> Rows);
+
+/// <summary>An attachment's file to stream (download route).</summary>
+public sealed record GetStockEntryAttachmentFileQuery(Guid EntryId, Guid AttachmentId) : IQuery<StockEntryAttachmentFile>;
+
+public sealed record StockEntryAttachmentFile(string FullPath, string ContentType, string FileName);
+
+/// <summary>D2: a warehouse whose incoming transfers wait for a receive (<c>Inventory.Warehouses.Update</c>).</summary>
+public sealed record SetWarehouseRequireReceivingCommand(Guid WarehouseId, bool RequireReceiving) : ICommand;

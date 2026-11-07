@@ -17861,3 +17861,32 @@ PASS inv2 S2a.11 - draft lifecycle: create, update, delete -> 404; submit twice 
 
 **Gates:** build -warnaserror 0 errors; `format-check.sh` exit 0; resx Inventory 281 codes, 0 missing.
 **Review:** two reviewers. 15 findings: 12 confirmed and fixed, 2 deferred (MINOR), 0 rejected. See RUN-STATE `## REVIEW S2a`.
+
+## INV2-S2b — transfers, family returns, receive, cancel, amend, attachments (2026-11-07)
+
+**Built:**
+- `StockEntryMovements`:
+  - transfer submit: one step, or InTransit when the target has `RequireReceiving` (D2);
+  - family-return submit: linked and capped per (product, batch) under the issue's row lock, or unlinked into the unattributed batch (D3);
+  - receive: an InTransit transfer, or a system Draft kitchen return. A short transfer gets an automatic Submitted Loss that moves no stock (P9).
+- `StockEntryCanceller`: reverses the entry's own ledger rows. A receipt also gets:
+  - the closed-short PO lock;
+  - voiding of untouched lendable units;
+  - the PO amounts put back, with PurchaseOrderReceived;
+  - VendorReceiptCancelled.
+- Handlers: receive, cancel, amend (`<original>-<n>`), attachment upload/remove/download, and `PUT warehouses/{id}/require-receiving`.
+- The detail's `AllowedActions` match what the handlers accept.
+
+**Proofs** (`INV2_PHASES=S2b`), 9/9:
+```
+PASS inv2 S2b.1 - one-step transfer: TRF- number, the same batch leaves the source and arrives at the target, Submitted
+PASS inv2 S2b.2 - two-step transfer: InTransit (no target row), short receive needs a reason, then an automatic Submitted Loss that moves nothing
+PASS inv2 S2b.3 - an InTransit transfer cancelled puts the stock back at the source
+PASS inv2 S2b.4 - family return linked to its issue: capped per (product, batch); an issue with a return can not be cancelled; return cancel then issue cancel
+PASS inv2 S2b.5 - unlinked family return: an untracked product goes to the unattributed batch; a tracked one needs a batch
+PASS inv2 S2b.6 - receipt cancel: refused once the goods moved on; a vendor purchase cancel reverses stock, the PO and raises VendorReceiptCancelled
+PASS inv2 S2b.7 - amend: a cancelled entry becomes a new Draft <number>-1 with its lines; a second live amendment is refused; after deleting it the next is -2
+PASS inv2 S2b.8 - attachments: a proof on a Draft is listed and downloads; a renamed file is refused; no proof change after submit; removal keeps the file
+PASS inv2 S2b.9 - a system kitchen return (Draft) is received into its batch; a shortfall needs a reason; a kitchen issue can not be cancelled
+```
+**Review:** two reviewers are still running. Their findings land in a follow-up commit (`INV2-S2b review fixes`).

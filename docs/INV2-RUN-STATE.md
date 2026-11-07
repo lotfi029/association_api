@@ -10,7 +10,7 @@ Long-term memory: `docs/INV2-CONTEXT.md`. Proofs: PROGRESS.md `## INV2-*`.
 | S0 | done | (this commit: INV2-S0) | 2026-11-06 21:58 | 2026-11-06 22:30 |
 | S1 | done | (this commit: INV2-S1) | 2026-11-07 02:38 | 2026-11-07 03:00 |
 | S2a | done | (this commit: INV2-S2a) | 2026-11-07 03:05 | 2026-11-07 03:35 |
-| S2b | pending | | | |
+| S2b | done (review fixes pending) | (this commit: INV2-S2b) | 2026-11-07 03:36 | 2026-11-07 03:50 |
 | S3 | pending | | | |
 | S4 | pending | | | |
 | S5 | pending | | | |
@@ -88,6 +88,13 @@ Phase S2b (transfers, family returns, kitchen-return receive, cancel, amend, att
 - S2a-9: a Draft is discarded with DELETE (soft delete, BR-007); cancel applies to Submitted/InTransit entries only.
 - S2a-10 (review P-10, recorded): the optional `BeneficiaryId` (a person of the family) is stored unchecked in S2a; the web
   picks it from the family's members.
+
+- S2b-1 (P4): a Submitted kitchen issue, a received transfer, a kitchen return and an automatic transit Loss can't be
+  cancelled (the old documents had no such cancel); a Draft is deleted, never cancelled.
+- S2b-2: a family return's batches are taken from the linked issue, last issued first (latest line, then latest expiry).
+- S2b-3: a proof attachment changes only while Draft; a signature/other file until the entry is cancelled.
+- S2b-4: every reversal of a non-receipt refuses a lendable product (LR-FIX-2), transfers included (old CancelTransfer had
+  no check; lendable products never travel, so it is unreachable in practice).
 
 ## DEVIATIONS
 - DV-1: `INVENTORY-SIMPLIFY-RECOMMENDATION.md` and `INVENTORY-WORKFLOW-REVIEW.md` were not provided (only the plan,

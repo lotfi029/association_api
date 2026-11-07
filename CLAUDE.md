@@ -4888,3 +4888,15 @@ and `docs/INV2-RUN-PLAN.md` (owner amendments A1–A7, S1–S7). Run state `docs
 - **FluentValidation needs real member expressions.** `RuleForEach` over a `Func<T, …>` delegate compiles but throws
   "Could not infer property name" on every request (a 500). `StockEntryInput.Rules` takes `Expression<Func<…>>` and nested
   header/line validators.
+
+### INV2-S2b corrections
+
+- **Every state change of a stock entry locks its row first** (`StockEntryMovements.LockAsync`, `FOR UPDATE`), then reads
+  it. A family return also locks its linked issue before reading the cap, which is the issue cancel's lock, so the two
+  serialise.
+- **A cancel reverses the entry's own non-reversal ledger rows**: a positive row is decremented (refused with
+  `AlreadyMovedOn` once the goods moved on), a negative row is incremented.
+- **The transit Loss is system-authored and moves nothing.** It is the one AMS0002 pragma S2b adds, on
+  `StockEntryMovements.TransitLossAsync` (Inventory's non-handler list). Its caller has already passed the G5 receive gate
+  on the transfer's target.
+
