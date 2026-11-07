@@ -627,7 +627,11 @@ export default async function inv2(f) {
       const c = await api('GET', `/api/inventory/stock-counts/${aid}`, A5);
       eq(c.number, anum, 'count number'); eq(c.status, 'Submitted', 'count status');
       const [tid] = pick('StockTransfers', 'TransferNumber', '"Status"=2');
-      if (tid) eq((await api('GET', `/api/inventory/stock-entries/${tid}`, A5)).status, 'InTransit', 'a Dispatched transfer is InTransit');
+      if (tid) {
+        // InTransit after S5; a re-run after S6.3 (which receives it) finds it Submitted with a receive date.
+        const t = await api('GET', `/api/inventory/stock-entries/${tid}`, A5);
+        ok(t.status === 'InTransit' || (t.status === 'Submitted' && t.receivedOn), `a Dispatched transfer is InTransit (or received by S6.3): ${t.status}`);
+      }
     });
 
     await s.proof('S5.4', 'search finds a migrated receipt by its old number; a new entry still gets IN-', async () => {
