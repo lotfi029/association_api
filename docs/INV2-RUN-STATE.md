@@ -14,13 +14,13 @@ Long-term memory: `docs/INV2-CONTEXT.md`. Proofs: PROGRESS.md `## INV2-*`.
 | S3 | done | (this commit: INV2-S3) | 2026-11-07 03:52 | 2026-11-07 04:00 |
 | S4 | done | (this commit: INV2-S4) | 2026-11-07 04:00 | 2026-11-07 06:10 |
 | S5 | done | 9f8d51e + cb3c572 (review fixes) + (this commit: docs) | 2026-11-07 06:10 | 2026-11-07 07:05 |
-| S6 | done | (this commit: INV2-S6) | 2026-11-07 07:05 | (review pending) |
+| S6 | done | 0d92ff7 + 2e91da8 (review fixes) + (this commit: docs) | 2026-11-07 07:05 | 2026-11-07 07:40 |
 | S7 (web) | pending | | | |
 | S8 (web) | pending | | | |
 | Z | pending | | | |
 
 ## Current
-Phase S6 (permission removal and cleanup).
+Phase S7 (web stock entries) - built by an agent, then reviewed and proved here.
 
 ## DECISIONS
 - D-RUN-1: work and push on `claude/festive-mayer-tn3amq` in both repos (the harness-designated branch, cut from
@@ -304,6 +304,7 @@ No second round: the MAJOR fix is proved directly (scratch boot, marker text quo
 (none)
 
 ## SKIPPED PROOFS
+- rd2 8 (SQL command count, Finance list) failed once inside the S6 broad run and passed alone: the count reads the shared API log while the web agent was calling the API - noise, not a regression.
 - S5: the pre-fix M-1 failure on a fresh database was traced by the reviewer (SQL order), not re-run; the fixed version is proved.
 - P10 production rehearsal: no `../backups/prod-latest.dump` in this container → release-runbook step.
 

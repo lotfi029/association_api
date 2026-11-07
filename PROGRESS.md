@@ -18042,3 +18042,7 @@ first: role claims 1, user claims 0, grants 0; denies carried 1 (01a1b2e5-…:In
 override: Inventory.StockCounts.Submit|f|INV2: mapped from the deny on Inventory.Adjustments.Confirm
 HR role: Inventory.StockEntries.Create
 ```
+
+**Broad regression after S6** (inv2 S1-S6 + the 33 module runners, in two parts - the first hit the helper's 25-minute
+timeout, now 60): 307 + 95 passes. Failures: only the known pre-existing bs A4.3, bs A6.1, fc1 1.5, fc1 1.9, rd2 1 (LR
+`lending` facet), rd2 10 (needs 2,000 families). rd2 8 failed once under concurrent API traffic and passed alone.
