@@ -15,12 +15,12 @@ Long-term memory: `docs/INV2-CONTEXT.md`. Proofs: PROGRESS.md `## INV2-*`.
 | S4 | done | (this commit: INV2-S4) | 2026-11-07 04:00 | 2026-11-07 06:10 |
 | S5 | done | 9f8d51e + cb3c572 (review fixes) + (this commit: docs) | 2026-11-07 06:10 | 2026-11-07 07:05 |
 | S6 | done | 0d92ff7 + 2e91da8 (review fixes) + (this commit: docs) | 2026-11-07 07:05 | 2026-11-07 07:40 |
-| S7 (web) | pending | | | |
+| S7 (web) | done | web e394b2c (+ review fixes) | 2026-11-07 07:40 | 2026-11-07 |
 | S8 (web) | pending | | | |
 | Z | pending | | | |
 
 ## Current
-Phase S7 (web stock entries) - built by an agent, then reviewed and proved here.
+Phase S8 (web stock counts, cross-links, old screens removed). Web draft PR lotfi029/association_web#26.
 
 ## DECISIONS
 - D-RUN-1: work and push on `claude/festive-mayer-tn3amq` in both repos (the harness-designated branch, cut from
