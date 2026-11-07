@@ -423,6 +423,19 @@ export default async function inv2(f) {
       const ki = await entry({ entryType: 'Issue', purpose: 'Kitchen', sourceWarehouseId: f.ids.store, kitchenId: f.ids.kitchen, kitchenRequestId: req }, [line(p, 1)], { token: f.tokens.km });
       await expectCode('kitchen issue cancel', 'POST', `${SE}/${ki.id}/cancel`, f.tokens.km, { reason: 'KPROOF' }, 409, 'StockEntry.NotCancellable');
     });
+
+    await s.proof('S2b.10', 'review fixes: amend keeps a family return\'s chosen batch; the detail lists each action once', async () => {
+      const tk = await f.product('INV2-S2b-AM', { tracked: true });
+      await entry({ entryType: 'Receipt', purpose: 'Donation', targetWarehouseId: f.ids.main, supplierId: f.ids.donor }, [line(tk, 2, { batchNumber: `KPAM-${f.tag}`, expiryDate: dayOffset(90) })]);
+      const batch = sql1(`select "Id" from inv."ProductBatches" where "BatchNumber"='KPAM-${f.tag}'`);
+      const r = await entry({ entryType: 'Receipt', purpose: 'FamilyReturn', targetWarehouseId: f.ids.main, familyId: f.ids.beneficiary, reason: 'KPROOF' }, [line(tk, 1, { batchId: batch })]);
+      await api('POST', `${SE}/${r.id}/cancel`, A, { reason: 'KPROOF' }, [204]);
+      const a = await api('POST', `${SE}/${r.id}/amend`, A, undefined, [201]);
+      eq(sql1(`select "BatchId" from inv."StockEntryItems" where "EntryId"='${a.id}'`), batch, 'batch kept');
+      await api('POST', `${SE}/${a.id}/submit`, A, undefined, [200]);
+      const d = await api('GET', `${SE}/${a.id}`, A);
+      eq(new Set(d.allowedActions).size, d.allowedActions.length, `no duplicate action (${d.allowedActions.join(',')})`);
+    });
   }
 
   return s.results;

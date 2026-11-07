@@ -5,6 +5,7 @@ using Inventory.Domain.Errors;
 using Inventory.Domain.StockEntries;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
+using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
 namespace Inventory.Application.Features.StockEntries;
@@ -60,7 +61,18 @@ internal static class StockEntryAccess
             return gate;
         }
 
-        return await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, targetId, ct);
+        Result targetVisible = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, targetId, ct);
+        if (targetVisible.IsFailure)
+        {
+            return targetVisible;
+        }
+
+        // Decision S2b-5 (review note): a one-step transfer writes straight into its target; into a kitchen store that is the
+        // store's own receive, so the kitchen store's G5 gate (managed-from mode included) applies to the target too.
+        bool kitchenStoreOneStep = await db.Warehouses.AnyAsync(w => w.Id == targetId && w.KitchenId != null && !w.RequireReceiving, ct);
+        return kitchenStoreOneStep
+            ? await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, targetId, permission, ct)
+            : Result.Success();
     }
 
     /// <summary>Review S2a D-3 (decision S2a-4): a Loss or InternalUse issue writes stock off, which needed

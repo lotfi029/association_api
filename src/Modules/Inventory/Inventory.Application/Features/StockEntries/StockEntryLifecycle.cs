@@ -26,7 +26,7 @@ internal sealed class ReceiveStockEntryValidator : AbstractValidator<ReceiveStoc
     public ReceiveStockEntryValidator()
     {
         RuleFor(c => c.Id).NotEmpty();
-        RuleFor(c => c.Reason).MaximumLength(450);
+        RuleFor(c => c.Reason).MaximumLength(StockEntry.ReasonMaxLength); // review S2b P-4: old kitchen-return limit 500
         // INV-FIX-4/H4: no null item, an id each, no duplicate id, a non-negative quantity.
         RuleForEach(c => c.Items).NotNull().ChildRules(i =>
         {
@@ -55,9 +55,11 @@ internal sealed class ReceiveStockEntryHandler(
             return Result.Failure(StockEntryErrors.NotFound);
         }
 
+        // Review S2b D-1: an Issue has no target - scope (404) first, so an out-of-scope id never answers 409.
         if (entry.TargetWarehouseId is null)
         {
-            return Result.Failure(StockEntryErrors.NotReceivable);
+            Result visible = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, entry.SourceWarehouseId!.Value, ct);
+            return visible.IsFailure ? visible : Result.Failure(StockEntryErrors.NotReceivable);
         }
 
         // The receiving warehouse (old ReceiveTransfer / ReceiveKitchenReturnReceipt G5 form).
@@ -184,8 +186,11 @@ internal sealed class AmendStockEntryHandler(InventoryDbContext db, IWarehouseCo
         foreach (IGrouping<int, StockEntryItem> line in originals.GroupBy(i => i.LineNo).OrderBy(g => g.Key))
         {
             StockEntryItem first = line.First();
+            // Review S2b P-1/D-3: a family-return line's batch is the user's choice (not an override) unless submit split it.
+            bool keepBatch = first.IsBatchOverridden
+                || entry.Purpose == StockEntryPurpose.FamilyReturn && entry.SourceEntryId is null && line.Count() == 1;
             Result<StockEntryItem> copy = StockEntryItem.Create(
-                draft.Id, line.Key, first.ProductId, line.Sum(i => i.Quantity), first.IsBatchOverridden ? first.BatchId : null, first.IsBatchOverridden,
+                draft.Id, line.Key, first.ProductId, line.Sum(i => i.Quantity), keepBatch ? first.BatchId : null, first.IsBatchOverridden,
                 first.BatchNumber, first.ExpiryDate, first.UnitValue, first.SerialNumbers, first.Notes);
             if (copy.IsFailure)
             {

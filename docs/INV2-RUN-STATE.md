@@ -10,7 +10,7 @@ Long-term memory: `docs/INV2-CONTEXT.md`. Proofs: PROGRESS.md `## INV2-*`.
 | S0 | done | (this commit: INV2-S0) | 2026-11-06 21:58 | 2026-11-06 22:30 |
 | S1 | done | (this commit: INV2-S1) | 2026-11-07 02:38 | 2026-11-07 03:00 |
 | S2a | done | (this commit: INV2-S2a) | 2026-11-07 03:05 | 2026-11-07 03:35 |
-| S2b | done (review fixes pending) | (this commit: INV2-S2b) | 2026-11-07 03:36 | 2026-11-07 03:50 |
+| S2b | done | (this commit: INV2-S2b) | 2026-11-07 03:36 | 2026-11-07 03:50 |
 | S3 | pending | | | |
 | S4 | pending | | | |
 | S5 | pending | | | |
@@ -96,6 +96,10 @@ Phase S2b (transfers, family returns, kitchen-return receive, cancel, amend, att
 - S2b-4: every reversal of a non-receipt refuses a lendable product (LR-FIX-2), transfers included (old CancelTransfer had
   no check; lendable products never travel, so it is unreachable in practice).
 
+- S2b-5 (review note, conservative): a one-step transfer into a kitchen store also needs the store's own G5 write gate
+  (managed-from mode included), since it is the store's receive; into a main warehouse the target only has to be visible
+  (plan §2.7).
+
 ## DEVIATIONS
 - DV-1: `INVENTORY-SIMPLIFY-RECOMMENDATION.md` and `INVENTORY-WORKFLOW-REVIEW.md` were not provided (only the plan,
   the ERD-after and the prototype were uploaded). The plan wins over both anyway; current behaviour is read from the
@@ -147,6 +151,20 @@ Two reviewers (plan & parity; data & security), round 1.
 | D-7 | MINOR | CONFIRMED | (product, batch) decrement order (DV-3) |
 | D-8 | MINOR | DEFERRED | seeder override copy: dev had 0 overrides to copy (marker); latest-expiry/expired-row/deny cases recorded for S6's runbook check |
 No second round: every MAJOR is a direct code change with its proof.
+
+## REVIEW S2b
+Two reviewers (plan & parity; data & security), round 1. No BLOCKER; fixes in commit `INV2-S2b review fixes`.
+| Id | Sev | Verdict | Fix / reason |
+|---|---|---|---|
+| P-1 / D-3 | MAJOR | CONFIRMED | amend keeps an unlinked family-return line's chosen batch; proof S2b.10 |
+| P-2 / D-4 | MINOR | CONFIRMED | duplicate "Attach" removed; proof S2b.10 |
+| P-3 | MINOR | CONFIRMED | "Receive" also shown to a kitchen-store operator when the target is a kitchen store |
+| P-4 | MINOR | CONFIRMED | receive reason limit 500 (old kitchen-return limit) |
+| D-1 | MINOR | CONFIRMED | receive on an Issue: scope (404) before NotReceivable |
+| D-2 | MINOR | CONFIRMED | one-step target rows in (product, batch) order |
+| D-5 | MINOR | CONFIRMED | `TransitLossAsync` recorded in CLAUDE.md `### INV2-S2b corrections` |
+| note (one-step into kitchen store) | - | CONFIRMED | decision S2b-5 |
+No second round: every change is small and proved by the re-run (S1+S2a+S2b 27/27).
 
 ## BLOCKERS
 (none)

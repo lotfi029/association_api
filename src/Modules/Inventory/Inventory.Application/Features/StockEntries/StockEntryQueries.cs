@@ -174,6 +174,9 @@ internal sealed class GetStockEntryHandler(InventoryDbContext db, IWarehouseCont
             return Result.Failure<StockEntryDetail>(StockEntryErrors.NotFound);
         }
 
+        bool targetIsKitchenStore = e.TargetWarehouseId is { } targetId
+            && await db.Warehouses.AnyAsync(w => w.Id == targetId && w.KitchenId != null, ct);
+
         var items = await db.StockEntryItems.AsNoTracking().Where(i => i.EntryId == e.Id)
             .GroupJoin(db.ProductBatches, i => i.BatchId, b => b.Id, (i, b) => new { i, b })
             .SelectMany(x => x.b.DefaultIfEmpty(), (x, b) => new { x.i, BatchNumber = b != null ? b.BatchNumber : null, Expiry = b != null ? b.ExpiryDate : null })
@@ -200,11 +203,11 @@ internal sealed class GetStockEntryHandler(InventoryDbContext db, IWarehouseCont
             e.ContributionKindId, e.SourceEntryId, e.ExternalRefType, e.ExternalRefId, e.ExternalRefNumber, e.AmendedFromId,
             e.StockSource?.ToString(), e.StockSourceSupplierId, e.Reason, e.ReferenceNumber, e.Notes, e.SeasonId,
             e.CreatedByEmployeeId ?? Guid.Empty, e.SubmittedByEmployeeId, e.SubmittedAtUtc, e.ReceivedOn, e.ReceivedByEmployeeId,
-            e.CancelledByEmployeeId, e.CancelledAtUtc, e.CancelReason, itemDetails, ledger, attachments, AllowedActions(e)));
+            e.CancelledByEmployeeId, e.CancelledAtUtc, e.CancelReason, itemDetails, ledger, attachments, AllowedActions(e, targetIsKitchenStore)));
     }
 
     /// <summary>What the caller may do now, by state and permission (the warehouse gate decides at the call itself).</summary>
-    private List<string> AllowedActions(StockEntry e)
+    private List<string> AllowedActions(StockEntry e, bool targetIsKitchenStore)
     {
         List<string> actions = [];
         bool kitchenSide = StockEntryAccess.KitchenSideAllowed(e.Purpose) && currentUser.HasPermission(Kitchen.Contracts.KitchenPermissions.Store.Operate);
@@ -233,7 +236,9 @@ internal sealed class GetStockEntryHandler(InventoryDbContext db, IWarehouseCont
 
                 break;
             case StockEntryStatus.InTransit:
-                if (Can(InventoryPermissions.StockEntries.Receive))
+                // Review S2b P-3: the receive gate is G5 on the target - a kitchen store's operator receives too.
+                if (Can(InventoryPermissions.StockEntries.Receive)
+                    || targetIsKitchenStore && currentUser.HasPermission(Kitchen.Contracts.KitchenPermissions.Store.Operate))
                 {
                     actions.Add("Receive");
                 }
@@ -263,11 +268,6 @@ internal sealed class GetStockEntryHandler(InventoryDbContext db, IWarehouseCont
         }
 
         // Attachments: a proof while Draft, a signature or other file until cancelled (StockEntryAttachments.Allowed).
-        if (e.Status != StockEntryStatus.Cancelled && Can(InventoryPermissions.StockEntries.Attach))
-        {
-            actions.Add("Attach");
-        }
-
         if (e.Status != StockEntryStatus.Cancelled && Can(InventoryPermissions.StockEntries.Attach))
         {
             actions.Add("Attach");

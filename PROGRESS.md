@@ -17890,3 +17890,11 @@ PASS inv2 S2b.8 - attachments: a proof on a Draft is listed and downloads; a ren
 PASS inv2 S2b.9 - a system kitchen return (Draft) is received into its batch; a shortfall needs a reason; a kitchen issue can not be cancelled
 ```
 **Review:** two reviewers are still running. Their findings land in a follow-up commit (`INV2-S2b review fixes`).
+
+### INV2-S2b review fixes
+Seven findings from the two reviewers (one MAJOR, six MINOR), all confirmed and fixed. The table is in RUN-STATE
+`## REVIEW S2b`. Decision S2b-5 adds the kitchen-store G5 gate on a one-step transfer's target.
+
+Re-run after the fixes:
+- `inv2` S1 + S2a + S2b: 27/27;
+- the new `S2b.10` (amend keeps a family return's chosen batch; no duplicate allowed action) passes.

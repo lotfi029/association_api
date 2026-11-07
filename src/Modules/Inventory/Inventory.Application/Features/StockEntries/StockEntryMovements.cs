@@ -71,13 +71,17 @@ internal static class StockEntryMovements
             return entry.MarkInTransit(s.EmployeeId, now);
         }
 
-        // One step: the same batch arrives at the target at once (FR-TRF-003).
-        foreach (StockEntryItem item in items)
+        // One step: the same batch arrives at the target at once (FR-TRF-003); rows in (product, batch) order (review S2b D-2).
+        foreach (StockEntryItem item in items.OrderBy(i => i.ProductId).ThenBy(i => i.BatchId))
         {
             await StockEngine.IncrementAsync(db, item.ProductId, target, item.BatchId!.Value, item.Quantity, ct);
             StockTransactionWriter.Record(db, item.ProductId, target, item.BatchId!.Value, item.Quantity, StockTransactionType.Transfer, now,
                 StockEntrySubmitter.SourceDocumentType, entry.Id, s.EmployeeId);
-            item.Receive(item.Quantity);
+            Result received = item.Receive(item.Quantity);
+            if (received.IsFailure)
+            {
+                return received;
+            }
         }
 
         return entry.Submit(s.EmployeeId, now);
