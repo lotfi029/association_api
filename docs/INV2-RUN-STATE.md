@@ -314,7 +314,26 @@ One reviewer (read-only, web diff 7a676e6..e394b2c against the API contracts). F
 | 6 | View keeps the previous entry's request / PO / error | CONFIRMED | reset on id change |
 | 7 | Families-served metric capped at 200 | CONFIRMED | shows «n+» when the page did not hold every issue |
 
-## BLOCKERS
+## REVIEW S8
+Two reviewers (read-only, web diff 57af507..0073e74): counts + cross-links; removal + navigation. Fixes in the web commit `INV2-S8: review fixes`.
+| # | Finding | Verdict | Action |
+|---|---|---|---|
+| A1 | Count 409s `DuplicateLine` / `StockChangedSinceCount` put a product GUID in the banner (API args = ids) | CONFIRMED | the count page maps both codes to the product name (args read, never rendered) |
+| A2 | «إضافة صنف» on an opening count adds a (product, no batch) row the API refuses (DuplicateLine) | CONFIRMED | the picker blocks a product that already has a no-batch row or is already added |
+| A3 | Batch number / expiry offered on untracked opening rows (API ignores them) | CONFIRMED | only tracked products get them |
+| A4 | Family history: supplier source «—» without Suppliers.View; failed read shows the empty text | CONFIRMED | resolveSuppliers; an error state |
+| A5 | List «إجمالي الفرق» (signed) vs page «إجمالي الفروق» (absolute) under one name | CONFIRMED | «صافي الفرق» = signed in both; an absolute total is named apart |
+| A6 | Home draft row adds counts but links to entries only | CONFIRMED | entries and counts shown separately, each with its own link |
+| A7 | Count page: no stale-response guard; filter/page carried between ids | CONFIRMED | guard + reset |
+| A8 | Count list search timer not cleared on destroy | CONFIRMED | cleared |
+| B1 | Old kitchen issue / kitchen return `?open=` links lose their record | CONFIRMED | legacy rules → the stock entry (same id after S5) |
+| B2 | Reports warehouse picker now lists kitchen stores (kind=All reference load) | CONFIRMED | main warehouses only, as before |
+| B3 | Family history rows link to entries a keeper can't open (by-family is org-wide, the view is scoped) | CONFIRMED | a link only for a warehouse in the reader's scope |
+| B4 | `dEnt` counts Draft KitchenReturn entries twice (also `pendKrr`) | CONFIRMED | Draft total minus Draft KitchenReturn |
+| B5 | 27 e2e/cloud scripts use removed screens / routes / permissions | CONFIRMED | ported (`// INV2-S8:`), results in PROGRESS |
+| — | Stale comments naming removed permissions | CONFIRMED | updated |
+
+
 (none)
 
 ## SKIPPED PROOFS
