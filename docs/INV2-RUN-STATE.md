@@ -16,11 +16,11 @@ Long-term memory: `docs/INV2-CONTEXT.md`. Proofs: PROGRESS.md `## INV2-*`.
 | S5 | done | 9f8d51e + cb3c572 (review fixes) + (this commit: docs) | 2026-11-07 06:10 | 2026-11-07 07:05 |
 | S6 | done | 0d92ff7 + 2e91da8 (review fixes) + (this commit: docs) | 2026-11-07 07:05 | 2026-11-07 07:40 |
 | S7 (web) | done | web e394b2c (+ review fixes) | 2026-11-07 07:40 | 2026-11-07 |
-| S8 (web) | pending | | | |
-| Z | pending | | | |
+| S8 (web) | done | web 0073e74 + 96d1d90 (review) + 2c46ba7 (e2e, 390px) + cd2d6d5 (docs); API b92b20b (RequireReceiving read) | 2026-11-07 07:55 | 2026-11-07 09:40 |
+| Z | in progress | | 2026-11-07 09:40 | |
 
 ## Current
-Phase S8 (web stock counts, cross-links, old screens removed). Web draft PR lotfi029/association_web#26.
+Phase Z (final regression, acceptance, whole-branch review, release pack). Web draft PR lotfi029/association_web#26, API #41.
 
 ## DECISIONS
 - D-RUN-1: work and push on `claude/festive-mayer-tn3amq` in both repos (the harness-designated branch, cut from

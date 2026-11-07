@@ -18063,3 +18063,23 @@ walkthrough: IN-000816 (Donation) and OUT-000530 (Family issue) submitted throug
 **Review:** 9 findings (see RUN-STATE `## REVIEW S7`); 8 CONFIRMED and fixed, 1 DEFERRED.
 
 **No API CSV twin needed:** no Inventory output writes a CSV, so the new web labels have no API counterpart.
+
+## INV2-S8 — web: stock counts, cross-links, the old screens removed (2026-11-07)
+
+**Web** (lotfi029/association_web#26): `0073e74`, `96d1d90` (review fixes), `2c46ba7` (27 e2e scripts ported, 390px fix),
+`cd2d6d5` (docs). Details are in the web PROGRESS `## INV2-S8`.
+
+**API:** `b92b20b` — `WarehouseSummary.RequireReceiving` appended. The web drawer reads and toggles it, and the read was
+proved live after a restart: «191 has key: true true: 7».
+
+**Proofs (quoted from the runs):**
+```
+ng lint: All files pass linting. | build complete | Tests 580 passed (580) | hex 0 | date 0 | NameEn 0
+web permission mirror 188 = GET /api/permissions/catalog 188 (no name on one side only)
+CNT-000083: counted 17 vs 18 -> submitted, stock 18 -> 17
+IN-000856 / IN-000857 (Draft KitchenReturn from the real kitchen flow) -> receive 204, «مُرحّل»
+StockCount.DuplicateLine 409 -> «الصنف «…» (دفعة جديدة) له سطر آخر في هذا الجرد…», no GUID
+kitchen-requests at 390px: scrollWidth 500 -> 390
+```
+
+**Review:** 14 findings, all CONFIRMED and fixed (RUN-STATE `## REVIEW S8`).
