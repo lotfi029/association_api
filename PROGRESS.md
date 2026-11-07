@@ -18046,3 +18046,20 @@ HR role: Inventory.StockEntries.Create
 **Broad regression after S6** (inv2 S1-S6 + the 33 module runners, in two parts - the first hit the helper's 25-minute
 timeout, now 60): 307 + 95 passes. Failures: only the known pre-existing bs A4.3, bs A6.1, fc1 1.5, fc1 1.9, rd2 1 (LR
 `lending` facet), rd2 10 (needs 2,000 families). rd2 8 failed once under concurrent API traffic and passed alone.
+
+## INV2-S7 — web: stock entries list, form and view (2026-11-07)
+
+**Web:** lotfi029/association_web#26, commits `e394b2c` and `440e3e1` (review fixes). Details are in the web PROGRESS `## INV2-S7`.
+
+**What was built:** the list, the full-page form and the view against the S2–S6 contracts. Every call is gated like its button. The new permissions are in the web mirror; the old ones are removed in S8.
+
+**Proofs:**
+```
+ng lint: All files pass linting. | build: Application bundle generation complete.
+Test Files 82 passed (82) · Tests 570 passed (570) | hex gate: 0 | date gate: 0 | NameEn gate: 0
+walkthrough: IN-000816 (Donation) and OUT-000530 (Family issue) submitted through the form; web CI (release) green on e394b2c
+```
+
+**Review:** 9 findings (see RUN-STATE `## REVIEW S7`); 8 CONFIRMED and fixed, 1 DEFERRED.
+
+**No API CSV twin needed:** no Inventory output writes a CSV, so the new web labels have no API counterpart.

@@ -300,6 +300,20 @@ One reviewer (permissions, seed order, codes), round 1.
 | P-7 | MINOR | ACCEPTED | recorded (S6-9) |
 No second round: the MAJOR fix is proved directly (scratch boot, marker text quoted in PROGRESS).
 
+## REVIEW S7
+One reviewer (read-only, web diff 7a676e6..e394b2c against the API contracts). Fixes in the web commit `INV2-S7: review fixes`.
+| # | Finding | Verdict | Action |
+|---|---|---|---|
+| 1 | Proof attachment offered / removable after Draft → 409 (API `StockEntryAttachments.Allowed`) | CONFIRMED | kinds after Draft = Signature/Other (default Signature); «إزالة» hidden on a Proof after Draft |
+| 2 | SupplierReturn batch list ignores the supplier → BatchNotFound | CONFIRMED | `available-stock` with `source=Supplier&supplierId=<header>`; no list until a supplier is chosen |
+| 3 | Donation picker = Donor types only; SupplierReturn = Vendor only (API: Donation = any non-Vendor, return = any) | CONFIRMED | Donation searches all types minus Vendor; SupplierReturn has no type filter |
+| 4 | Edit drops a Donation's PO link (P4 allows it) | CONFIRMED | `purchaseOrderId` kept for Purchase or Donation |
+| 5a | PO prefill not gated, no status check | CONFIRMED | gated like the PO resource (link only without it); not Sent/PartiallyReceived → message, no lines |
+| 5b | Kitchen request prefill in any status | CONFIRMED | only Submitted / PartiallyIssued |
+| 5c | Return prefill ignores earlier returns → avoidable 409 | DEFERRED | the issue detail has no returned-quantity field; the API's 409 names the cap (P8: no new read in S7) |
+| 6 | View keeps the previous entry's request / PO / error | CONFIRMED | reset on id change |
+| 7 | Families-served metric capped at 200 | CONFIRMED | shows «n+» when the page did not hold every issue |
+
 ## BLOCKERS
 (none)
 
