@@ -17990,3 +17990,22 @@ PASS inv2 S5.3 - a migrated receipt, distribution, transfer and count read throu
 PASS inv2 S5.4 - search finds a migrated receipt by its old number; a new entry still gets IN-
 ```
 P10 production rehearsal: SKIPPED (no production dump) - runbook step.
+
+### INV2-S5 review fixes (cb3c572) and the dev redo
+
+Two reviewers: 1 BLOCKER, 6 MAJOR, 10 MINOR (RUN-STATE `## REVIEW S5`). Re-proved:
+```
+scratch (pre-S5 dump): corrected Up -> verify: invariants identical (9); all post-checks incl. line pairing pass;
+                       Down -> ROW HASHES = PRE-S5
+fresh DB (empty, deploy/migrate/run.sh): done: 7 scripts, migrations applied 0 -> 79; inv_legacy 15 | inv 28 | 79;
+                       ams_app on inv_legacy.StockReceipts: INSERT f, SELECT t
+dev: dump inv2-S5-redo-pre-*.dump (sha256 prefix 06b8b4159dd610d8); old Down applied clean (0 legacy, 43 inv tables);
+     baseline after Down; corrected Up (cloud-setup) -> verify: invariants identical (9 metrics), S5 mapping complete
+     KRR_000001|2026-11-07 ; KRR_000002|2026-11-07|2026-11-07 ; TRF_000001|2026-11-07 ; TRF_000005|2026-11-07
+     discarded drafts as inactive Drafts: 22 ; Cancelled without submit stamp: 0 ; lines with "(none)": 0
+PASS inv2 S5.5 - review R-1/R-2: a family's issue history is org-wide (no Drafts, Cancelled kept); a return with no reason → 400
+```
+**Broad regression after S5** (inv2 S1-S5 + kw ds ks1 ks2 se1-3 fix1 fix2 fix4 fix5 fix6 fin6 fin9 rv2 rv3 rv4 rv6 da1 kx
+kxf6 bs fam fc1 fc2 fc3 fcfix1 fcfix2 rd2 spm): **391/398**. The 7: fc1 1.1 (an S5 consequence - it read
+`inv."Distributions"`; re-pointed to `inv_legacy`, passes) and six pre-existing (bs A4.3, bs A6.1, fc1 1.5, fc1 1.9,
+rd2 1 - the LR-era `lending` facet, rd2 10 - needs 2,000 families). fix5 6 (inv tables 28) passes again.

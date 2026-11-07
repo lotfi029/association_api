@@ -4943,3 +4943,12 @@ and `docs/INV2-RUN-PLAN.md` (owner amendments A1–A7, S1–S7). Run state `docs
 - **A stock entry's creator can be null** (system entries, migrated kitchen returns and Draft transfers): the contracts
   carry `Guid?`; the web shows «—».
 - **AMS0002's watched set lost the nine old type names**; `StockEntry`/`StockCount` stay.
+- **Review fixes (S5):** a Cancelled old document with no ledger row was a discarded Draft - it is an inactive Draft now,
+  never Cancelled; local dates are `(instant AT TIME ZONE 'Africa/Cairo')::date` (never `AT TIME ZONE 'UTC' AT TIME ZONE
+  ...` on a timestamptz); `inv_legacy` is read-only for `ams_app` (`99-grants.sql`); a family's org-wide issue history is
+  `GET /stock-entries/by-family/{familyId}`; returns need a reason (old rule, P4).
+- **AMS0002 after S5 (Inventory):** handler-class pragmas **5** (AssignWarehouseKeeper, RemoveWarehouseKeeper,
+  GetBeneficiaryAssistanceReport, GetBatchTraceabilityReport, GetFamilyIssueHistory - the last replaces
+  GetBeneficiaryDistributionHistory). The non-handler list loses `ReturnableBatchResolver` and
+  `WarehouseScopeExtensions.ApplySupplierFilter(StockAdjustment)` (both deleted); it gains
+  `StockEntryMovements.TransitLossAsync` (S2b) and keeps `VendorReceiptEvents.ConfirmedAsync`, `PurchaseOrderReceiving`.

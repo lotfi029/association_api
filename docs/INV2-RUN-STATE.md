@@ -13,14 +13,14 @@ Long-term memory: `docs/INV2-CONTEXT.md`. Proofs: PROGRESS.md `## INV2-*`.
 | S2b | done | (this commit: INV2-S2b) | 2026-11-07 03:36 | 2026-11-07 03:50 |
 | S3 | done | (this commit: INV2-S3) | 2026-11-07 03:52 | 2026-11-07 04:00 |
 | S4 | done | (this commit: INV2-S4) | 2026-11-07 04:00 | 2026-11-07 06:10 |
-| S5 | done | (this commit: INV2-S5) | 2026-11-07 06:10 | (review pending) |
+| S5 | done | 9f8d51e + cb3c572 (review fixes) + (this commit: docs) | 2026-11-07 06:10 | 2026-11-07 07:05 |
 | S6 | pending | | | |
 | S7 (web) | pending | | | |
 | S8 (web) | pending | | | |
 | Z | pending | | | |
 
 ## Current
-Phase S5 committed; S5 review + broad regression running, then S6.
+Phase S6 (permission removal and cleanup).
 
 ## DECISIONS
 - D-RUN-1: work and push on `claude/festive-mayer-tn3amq` in both repos (the harness-designated branch, cut from
@@ -134,6 +134,21 @@ Phase S5 committed; S5 review + broad regression running, then S6.
   production compose); a forced post-check failure through `deploy/migrate` leaves zero changes; Up → EF Down gives
   identical row-level hashes and an identical 49-line baseline.
 
+- S5-7 (review M-4): an old document Cancelled with no original ledger row was a discarded Draft; it migrates as a Draft
+  with IsActive = false and no submit stamp (S2a-9's shape), never as Cancelled (= submitted and reversed). 22 on dev.
+- S5-8 (review M-5): the Down refuses on any change to a migrated document (status, active flag, UpdatedAtUtc - line edits
+  touch the header - or attachments), and on new entries pointing at migrated ones.
+- S5-9 (review M-9): `99-grants.sql` revokes INSERT/UPDATE/DELETE on `inv_legacy` from `ams_app` (read-only history).
+- S5-10 (review R-1, P4): `GET /api/inventory/stock-entries/by-family/{familyId}` ports the org-wide FR-DST-011 history
+  (StockEntries.View, no Drafts, Cancelled kept, optional paging; AMS0002 handler pragma, Inventory handler count 5).
+- S5-11 (review R-2, P4): a family or supplier return needs a reason again (`StockEntry.ReasonRequired`).
+- S5-12: the dev database was migrated twice: the first Up (9f8d51e) was rolled back with its own Down (applied clean -
+  nothing migrated had changed), then the corrected Up ran. Both migrations verified against a baseline taken right
+  before them; the corrected one was never run anywhere else (edited in place, the FC precedent).
+- S5-13: a fresh database (empty, all 7 scripts through `deploy/migrate/run.sh`) migrates: 79 migrations, inv_legacy 15,
+  inv 28, ams_app SELECT-only on inv_legacy. Scratch databases `ams_modular_s5`, `ams_modular_a4`, `ams_inv2_fresh`
+  and the cluster role `ams_app` (random password) exist on the dev cluster only.
+
 ## DEVIATIONS
 - DV-1: `INVENTORY-SIMPLIFY-RECOMMENDATION.md` and `INVENTORY-WORKFLOW-REVIEW.md` were not provided (only the plan,
   the ERD-after and the prototype were uploaded). The plan wins over both anyway; current behaviour is read from the
@@ -223,10 +238,35 @@ One reviewer (consumer parity), round 1.
 | K-6 | MINOR | CONFIRMED | adjustment report: old reason aliases accepted, status reads "Confirmed" (S4-3/S4-4) |
 No second round: report fixes re-proved by the S4 runner and the broad regression.
 
+## REVIEW S5
+Two reviewers (migration safety; code removal parity, comparing to `git show master:`), round 1.
+| Id | Sev | Verdict | Fix / reason |
+|---|---|---|---|
+| M-1 | BLOCKER | CONFIRMED | supplier type read dynamically (sup or inv); fresh DB via run.sh migrates (S5-13) |
+| M-2 | MAJOR | CONFIRMED | `(x AT TIME ZONE 'Africa/Cairo')::date`; KRR/TRF dates corrected (dev redo); KRR date post-check |
+| M-3 | MAJOR | CONFIRMED | pairing on (receipt, product, quantity); post-checks: every ledger row paired, every old line used, serial count |
+| M-4 | MAJOR | CONFIRMED | discarded drafts → inactive Drafts (S5-7) |
+| M-5 | MAJOR | CONFIRMED | Down refusal widened (S5-8) |
+| M-6 | MINOR | CONFIRMED | `NULLIF(BatchNumber,'(none)')` |
+| M-7 | MINOR | CONFIRMED | only the current proof stays active |
+| M-8 | MINOR | CONFIRMED | (a) CreatedAtUtc fallback; (b) symmetric per-document and per-line checks; (c) recorded: the old transit-loss record is a StockCount (reason 6), not a Loss entry |
+| M-9 | MINOR | CONFIRMED | inv_legacy read-only for ams_app (S5-9) |
+| R-1 | MAJOR | CONFIRMED | by-family history (S5-10); proof S5.5 |
+| R-2 | MAJOR | CONFIRMED | return reason (S5-11); proof S5.5 |
+| R-3 | MINOR | DEFERRED | old-permission gates on kitchen-requests / lookups move in S6 (the removal phase) |
+| R-4 | MINOR | DEFERRED | R1 "StockReceipt" kind label kept (P1); the web links it to the stock entry page (S8) |
+| R-5 | MINOR | CONFIRMED | HasDraftReceipts reworded "submit or delete" (ar/en) |
+| R-6 | MINOR | CONFIRMED | stale comments corrected |
+| R-7 | MINOR | CONFIRMED | CLAUDE.md INV2-S5: Inventory handler pragmas 5; non-handler list trimmed |
+| R-8 | MINOR | PARTLY | sources reads use StockEntry.WarehouseIsKitchenStore now; the remaining old codes move in S6 |
+| R-9 | MINOR | CONFIRMED | one SourceDocumentType constant |
+No second round: every BLOCKER/MAJOR fix re-proved (scratch Up/Down row hashes, fresh DB run.sh, dev redo, inv2 S5.1-S5.5).
+
 ## BLOCKERS
 (none)
 
 ## SKIPPED PROOFS
+- S5: the pre-fix M-1 failure on a fresh database was traced by the reviewer (SQL order), not re-run; the fixed version is proved.
 - P10 production rehearsal: no `../backups/prod-latest.dump` in this container → release-runbook step.
 
 ## OPEN QUESTIONS FOR THE OWNER

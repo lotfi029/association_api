@@ -49,7 +49,8 @@ export default async function fc1(f) {
     eq(sql1(`select count(*) from ben."Families" where "IsActive" <> ("Status" <> 4)`), '0', 'IsActive = (Status <> 4) on every row (generated)');
     eq(sql1(`select is_generated from information_schema.columns where table_schema='ben' and table_name='Families' and column_name='IsActive'`), 'ALWAYS', 'IsActive is generated');
     eq(sql1(`select count(*) from information_schema.columns where table_schema='ben' and table_name='Families' and column_name='SocialStatusId'`), '0', 'the family column is dropped');
-    for (const [t, c] of [['fin','Sponsorships','FamilyId'], ['fin','Sponsorships','BeneficiaryId'], ['fin','Borrowers','FamilyId'], ['fin','FinancialTransactions','PayeeFamilyId'], ['inv','Distributions','FamilyId'], ['inv','StockReturns','FamilyId'], ['kit','MealDistributionLines','FamilyId']].map(([a, b, c]) => [`${a}.${b}`, c])) {
+    // INV2-S5: distributions and returns are in inv_legacy now; their rows live on as StockEntries (FamilyId).
+    for (const [t, c] of [['fin','Sponsorships','FamilyId'], ['fin','Sponsorships','BeneficiaryId'], ['fin','Borrowers','FamilyId'], ['fin','FinancialTransactions','PayeeFamilyId'], ['inv_legacy','Distributions','FamilyId'], ['inv_legacy','StockReturns','FamilyId'], ['inv','StockEntries','FamilyId'], ['kit','MealDistributionLines','FamilyId']].map(([a, b, c]) => [`${a}.${b}`, c])) {
       const [schema, table] = t.split('.');
       eq(sql1(`select count(*) from information_schema.columns where table_schema='${schema}' and table_name='${table}' and column_name='${c}'`), '1', `${t}.${c}`);
     }
