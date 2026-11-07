@@ -15,6 +15,9 @@ namespace SharedKernel;
 /// <item><c>UserPermissionOverride</c> - <c>KitchenRoleSeeder</c>'s one-time <c>Seed.CostingCleanupV1</c>
 /// delete of two removed permission names; the per-table counts are recorded in that marker's
 /// description.</item>
+/// <item><c>UserPermissionOverride</c> (and role/user claims, not auditable) - <c>InventoryRoleSeeder</c>'s one-time
+/// <c>Seed.NeedsCleanupV1</c> (BS-A1) and <c>Seed.InventorySimplifyV1</c> (INV2-S6) deletes of removed permission names;
+/// the counts (and, for INV2, every deny carried to a new name) are recorded in each marker's description.</item>
 /// </list>
 /// </summary>
 public interface IAuditable { }

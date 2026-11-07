@@ -165,6 +165,15 @@ Phase S6 (permission removal and cleanup).
   Cook 26 unchanged); `inv` 28 tables. Updated in lib.mjs, cloud-verify.sh, cloud-fresh-check.sh, expect.env.
 - S6-6: AMS0002 handler-class pragmas per module unchanged by S6 (Inventory 5).
 
+- S6-7 (review P-1): the removal step first carries every live DENY on an old permission to each new permission it maps
+  to (narrower reading for the many-to-one names: a deny on any source denies the new name), unless the user already has
+  an override on the new name; the carried ones are listed in the marker description.
+- S6-8 (review P-2): the removal step re-runs the idempotent copy (`CopyToNewNamesAsync`, shared with the grants step)
+  before deleting, so an old permission granted after the grants boot is never lost.
+- S6-9 (review P-3/P-7, accepted - P6 widening): one `StockEntries.Cancel` covers every purpose, so the Storekeeper can
+  now cancel a kitchen issue (D-KIT-13 withheld it); `StockEntries.View` opens the kitchen-requests list and the
+  contribution-kind lookup to every former Adjustments/Returns/Transfers viewer (seeded roles unchanged).
+
 ## DEVIATIONS
 - DV-1: `INVENTORY-SIMPLIFY-RECOMMENDATION.md` and `INVENTORY-WORKFLOW-REVIEW.md` were not provided (only the plan,
   the ERD-after and the prototype were uploaded). The plan wins over both anyway; current behaviour is read from the
@@ -277,6 +286,19 @@ Two reviewers (migration safety; code removal parity, comparing to `git show mas
 | R-8 | MINOR | PARTLY | sources reads use StockEntry.WarehouseIsKitchenStore now; the remaining old codes move in S6 |
 | R-9 | MINOR | CONFIRMED | one SourceDocumentType constant |
 No second round: every BLOCKER/MAJOR fix re-proved (scratch Up/Down row hashes, fresh DB run.sh, dev redo, inv2 S5.1-S5.5).
+
+## REVIEW S6
+One reviewer (permissions, seed order, codes), round 1.
+| Id | Sev | Verdict | Fix / reason |
+|---|---|---|---|
+| P-1 | MAJOR | CONFIRMED | denies carried before the delete (S6-7); proved on a scratch copy: deny Adjustments.Confirm → deny StockCounts.Submit |
+| P-2 | MINOR | CONFIRMED | copy re-run inside the removal (S6-8); proved: HR + Receipts.Create (added after the grants boot) → StockEntries.Create |
+| P-3 | MINOR | ACCEPTED | P6 widening recorded (S6-9); doc comment corrected |
+| P-4 | MINOR | CONFIRMED | `IAuditable` set-based list names Seed.NeedsCleanupV1 and Seed.InventorySimplifyV1 |
+| P-5 | MINOR | CONFIRMED | dead `MapLendable` removed |
+| P-6 | MINOR | CONFIRMED | stale comments / crefs / the V3 marker text updated |
+| P-7 | MINOR | ACCEPTED | recorded (S6-9) |
+No second round: the MAJOR fix is proved directly (scratch boot, marker text quoted in PROGRESS).
 
 ## BLOCKERS
 (none)

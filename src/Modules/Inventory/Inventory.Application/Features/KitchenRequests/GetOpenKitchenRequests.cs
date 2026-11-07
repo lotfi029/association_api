@@ -12,7 +12,7 @@ internal sealed class GetOpenKitchenRequestsValidator : AbstractValidator<GetOpe
     public GetOpenKitchenRequestsValidator() => this.ApplyPagingRules(q => q.Page, q => q.PageSize);
 }
 
-/// <summary>Inventory.KitchenIssues.View. Org-wide by design - the set a Storekeeper/
+/// <summary>Inventory.StockEntries.View (INV2-S6; was KitchenIssues.View). Org-wide by design - the set a Storekeeper/
 /// InventoryManager picks a request from to issue against, across every kitchen (K0 disagreement
 /// 7).</summary>
 internal sealed class GetOpenKitchenRequestsHandler(IKitchenRequestReader requestReader)

@@ -18032,3 +18032,13 @@ PASS inv2 S6.3 - owner S6: the fixture's migrated Dispatched transfer and Pendin
 Grep proof: the old permission strings remain only in the seeder's old→new map (needed) and a historical marker text; no
 old type, route or SourceDocumentType in `src` outside migrations (the R1 "StockReceipt" label and
 `StockTransactionType.KitchenIssue` are kept on purpose, P1/D10).
+
+### INV2-S6 review fixes
+Scratch copy of the pre-S6 dev dump (GrantsV1 present, SimplifyV1 absent) + a live deny on `Inventory.Adjustments.Confirm`
+and `Inventory.Receipts.Create` added to the HR role, booted with the S6 build on :5282:
+```
+INV2-S6: removed the old document permissions (29) - role claims 84, user claims 0, user permission overrides 1; copied
+first: role claims 1, user claims 0, grants 0; denies carried 1 (01a1b2e5-…:Inventory.StockCounts.Submit).
+override: Inventory.StockCounts.Submit|f|INV2: mapped from the deny on Inventory.Adjustments.Confirm
+HR role: Inventory.StockEntries.Create
+```

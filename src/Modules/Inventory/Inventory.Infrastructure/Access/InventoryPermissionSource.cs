@@ -27,8 +27,8 @@ namespace Inventory.Infrastructure.Access;
 /// </summary>
 internal sealed class InventoryPermissionSource : IPermissionSource
 {
-    /// <summary>Kitchen K1: 49 (split-sup-ben's own count) + 4 (<see cref="InventoryPermissions.KitchenIssues"/>)
-    /// + 2 (<see cref="InventoryPermissions.KitchenReturns"/>) = 55.</summary>
+    /// <summary>INV2-S6: the old document permissions (Receipts, Distributions, Returns, Transfers, Adjustments, KitchenIssues,
+    /// KitchenReturns - 29) are gone; StockEntries/StockCounts (S2) replace them.</summary>
     public int ExpectedCount => 40; // INV2-S6: 69 - the 29 old document permissions
 
     public IReadOnlyList<PermissionDefinition> Declare() =>

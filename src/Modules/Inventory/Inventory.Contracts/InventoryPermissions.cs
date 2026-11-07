@@ -84,11 +84,6 @@ public static class InventoryPermissions
         public const string Submit = "Inventory.StockCounts.Submit";
     }
 
-
-
-
-
-
     public static class Stock
     {
         public const string View = "Inventory.Stock.View";
@@ -134,9 +129,6 @@ public static class InventoryPermissions
         public const string View = "Inventory.PurchaseOrders.View";
         public const string Manage = "Inventory.PurchaseOrders.Manage";
     }
-
-
-    /// <summary>K6b (D-KIT-17/18) - receiving raw materials a kitchen returned.</summary>
 
     public static class Reports
     {

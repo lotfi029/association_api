@@ -178,7 +178,7 @@ internal static class StockEntryRules
                 Result lendable = LendableReceiptLines.Check(product, item.Quantity, item.SerialNumbers);
                 if (lendable.IsFailure)
                 {
-                    return Result.Failure(MapLendable(lendable.Error));
+                    return Result.Failure(lendable.Error);
                 }
 
                 if (product.IsBatchTracked)
@@ -316,10 +316,4 @@ internal static class StockEntryRules
     }
 
     /// <summary>The old receipt's lendable codes, renamed to the entry's own (S6 retires Receipt.*).</summary>
-    private static Error MapLendable(Error error) => error.Code switch
-    {
-        "Receipt.QuantityMustBeInteger" => StockEntryErrors.QuantityMustBeInteger,
-        "Receipt.SerialCountMismatch" => StockEntryErrors.SerialCountMismatch,
-        _ => error,
-    };
 }

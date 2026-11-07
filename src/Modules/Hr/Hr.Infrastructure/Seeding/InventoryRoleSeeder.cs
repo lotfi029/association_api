@@ -124,8 +124,8 @@ internal static partial class InventoryRoleSeeder
                 timeProvider.GetUtcNow().ToString("O"),
                 MarkerCategory,
                 "Kitchen K1/D-KIT-13: present means Storekeeper/InventoryManager were granted the " +
-                "new Kitchen-adjacent permissions once (Inventory.KitchenIssues.*/" +
-                "Inventory.KitchenReturns.*/Kitchen.Kitchens.View for Storekeeper; the same plus " +
+                "new Kitchen-adjacent permissions once (Inventory.StockEntries.* since INV2-S6, formerly KitchenIssues/" +
+                "KitchenReturns.*; Kitchen.Kitchens.View for Storekeeper; the same plus " +
                 "Kitchen.MaterialRequests.View/Reject for InventoryManager), so a database seeded " +
                 "before the Kitchen module existed does not silently miss them.").ValueOrThrow());
             await db.SaveChangesAsync(ct);
@@ -207,7 +207,7 @@ internal static partial class InventoryRoleSeeder
             "FC A4: granted Beneficiaries.Export to the roles holding Beneficiaries.Update", ct);
         await GrantLendingOnceAsync(db, roleManager, registry, timeProvider, logger, ct);
         await GrantInventorySimplifyOnceAsync(db, roleManager, registry, timeProvider, logger, ct);
-        await RemoveInventorySimplifiedPermissionsAsync(db, timeProvider, logger, ct);
+        await RemoveInventorySimplifiedPermissionsAsync(db, roleManager, registry, timeProvider, logger, ct);
     }
 
     /// <summary>INV2-S6 (A5): the old document permission names - every <see cref="InventorySimplifyMap"/> "Old" name. The
@@ -220,7 +220,8 @@ internal static partial class InventoryRoleSeeder
     /// the new names (it runs first, in the same boot on a database that has neither marker). The BS-A1
     /// <see cref="CleanupNeedsPermissionsAsync"/> shape: counts logged per table and kept in the marker's description.
     /// </summary>
-    private static async Task RemoveInventorySimplifiedPermissionsAsync(HrDbContext db, TimeProvider timeProvider, ILogger logger, CancellationToken ct)
+    private static async Task RemoveInventorySimplifiedPermissionsAsync(
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, ILogger logger, CancellationToken ct)
     {
         if (await db.Settings.AnyAsync(s => s.Key == InventorySimplifyMarkerV1, ct)
             || !await db.Settings.AnyAsync(s => s.Key == InventorySimplifyGrantsMarkerV1, ct))
@@ -229,6 +230,37 @@ internal static partial class InventoryRoleSeeder
         }
 
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+        DateTimeOffset now = timeProvider.GetUtcNow();
+        string[] removed = RemovedDocumentPermissions;
+
+        // Review P-2: copy anything added to an old name since the grants boot (idempotent).
+        (int copiedRoles, int copiedUserClaims, int copiedGrants) = await CopyToNewNamesAsync(db, roleManager, registry, now, ct);
+
+        // Review P-1: a live DENY on an old permission must not be lost (a role's mapped claim would grant it back). Each new
+        // permission is denied to the user when they deny any old permission that maps to it and hold no override on the new
+        // name yet - the narrower reading (reject rather than allow); the denied names are listed in the marker.
+        var denies = await db.UserPermissionOverrides
+            .Where(o => !o.IsGranted && removed.Contains(o.Permission) && (o.ExpiresAt == null || o.ExpiresAt > now))
+            .Select(o => new { o.UserId, o.Permission, o.GrantedById, o.ExpiresAt })
+            .ToListAsync(ct);
+        List<string> carried = [];
+        foreach (var user in denies.GroupBy(o => o.UserId))
+        {
+            foreach (string deny in InventorySimplifyMap.Where(m => user.Any(o => o.Permission == m.Old)).Select(m => m.New).Distinct())
+            {
+                if (await db.UserPermissionOverrides.AnyAsync(o => o.UserId == user.Key && o.Permission == deny, ct))
+                {
+                    continue;
+                }
+
+                var source = user.First(o => InventorySimplifyMap.Any(m => m.Old == o.Permission && m.New == deny));
+                db.UserPermissionOverrides.Add(UserPermissionOverride.Deny(
+                    user.Key, deny, source.GrantedById, $"INV2: mapped from the deny on {source.Permission}", now, source.ExpiresAt).ValueOrThrow());
+                carried.Add($"{user.Key}:{deny}");
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
         int roleClaims = await db.RoleClaims
             .Where(c => c.ClaimType == PermissionClaim.Type && RemovedDocumentPermissions.Contains(c.ClaimValue!))
             .ExecuteDeleteAsync(ct);
@@ -240,7 +272,9 @@ internal static partial class InventoryRoleSeeder
         db.Settings.Add(Setting.Seed(
             InventorySimplifyMarkerV1, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
             $"INV2-S6: removed the old document permissions ({RemovedDocumentPermissions.Length}) - role claims {roleClaims}, " +
-            $"user claims {userClaims}, user permission overrides {overrides}.").ValueOrThrow());
+            $"user claims {userClaims}, user permission overrides {overrides}; copied first: role claims {copiedRoles}, user claims " +
+            $"{copiedUserClaims}, grants {copiedGrants}; denies carried {carried.Count}" +
+            (carried.Count == 0 ? "." : $" ({string.Join(", ", carried)}).")).ValueOrThrow());
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         LogInventorySimplifyRemoval(logger, roleClaims, userClaims, overrides);
@@ -301,8 +335,25 @@ internal static partial class InventoryRoleSeeder
         }
 
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
-        string[] oldNames = [.. InventorySimplifyMap.Select(m => m.Old).Distinct()];
         DateTimeOffset now = timeProvider.GetUtcNow();
+        (int roleGrants, int userClaimGrants, int overrideGrants) = await CopyToNewNamesAsync(db, roleManager, registry, now, ct);
+
+        db.Settings.Add(Setting.Seed(
+            InventorySimplifyGrantsMarkerV1, now.ToString("O"), MarkerCategory,
+            $"INV2-S2 (A5): granted the stock entry/count permissions mapped from the old document ones - role claims {roleGrants}, " +
+            $"user claims {userClaimGrants}, user permission overrides {overrideGrants}. Nothing removed.").ValueOrThrow());
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        LogInventorySimplifyGrants(logger, roleGrants, userClaimGrants, overrideGrants);
+    }
+
+    /// <summary>INV2 (A5): adds the mapped new permission to every role claim, user claim and live grant override that holds an
+    /// old document permission and lacks it. Idempotent (adds only what is missing); shared by the grants step (S2) and the
+    /// removal step (S6 review P-2: an old permission added after the grants boot is copied before it is deleted).</summary>
+    private static async Task<(int Roles, int UserClaims, int Overrides)> CopyToNewNamesAsync(
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, DateTimeOffset now, CancellationToken ct)
+    {
+        string[] oldNames = [.. InventorySimplifyMap.Select(m => m.Old).Distinct()];
 
         // Roles.
         int roleGrants = 0;
@@ -364,13 +415,8 @@ internal static partial class InventoryRoleSeeder
             }
         }
 
-        db.Settings.Add(Setting.Seed(
-            InventorySimplifyGrantsMarkerV1, now.ToString("O"), MarkerCategory,
-            $"INV2-S2 (A5): granted the stock entry/count permissions mapped from the old document ones - role claims {roleGrants}, " +
-            $"user claims {userClaimGrants}, user permission overrides {overrideGrants}. Nothing removed.").ValueOrThrow());
         await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
-        LogInventorySimplifyGrants(logger, roleGrants, userClaimGrants, overrideGrants);
+        return (roleGrants, userClaimGrants, overrideGrants);
     }
 
     [LoggerMessage(Level = LogLevel.Information,
@@ -496,9 +542,10 @@ internal static partial class InventoryRoleSeeder
         }
     }
 
-    /// <summary>D-KIT-13: Storekeeper gets the read/create/confirm slice of issuing (never
-    /// Cancel - the same asymmetry Storekeeper's own base list already has for several document
-    /// types), the receive slice of returns, and the ability to pick a kitchen when issuing.
+    /// <summary>D-KIT-13: Storekeeper gets the read/create/confirm slice of issuing, the receive slice of returns, and the
+    /// ability to pick a kitchen when issuing. INV2-S6 (review P-3, accepted P6 widening): the old "never Cancel a kitchen
+    /// issue" no longer holds - one <c>StockEntries.Cancel</c> covers every purpose, and the Storekeeper's V1 list already
+    /// maps its receipt/distribution/transfer/return Cancel to it.
     /// 6 bare strings - the same deliberate exception <see cref="StorekeeperPermissions"/> already
     /// documents.</summary>
     private static IEnumerable<string> StorekeeperKitchenPermissions() =>
