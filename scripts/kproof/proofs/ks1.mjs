@@ -18,8 +18,10 @@ export default async function ks1(f) {
     const kitchenList = await api('GET', '/api/inventory/warehouses?kind=Kitchen', admin);
     ok(!mainList.some((w) => w.id === store), 'not in the default (Main) list');
     ok(kitchenList.some((w) => w.id === store && w.isKitchenStore), 'in kind=Kitchen');
-    await api('POST', '/api/inventory/distributions', admin, { familyId: beneficiary, warehouseId: store, distributionDate: today(), notes: 'KPROOF', source: 'Any', supplierId: null }, [400]);
-    await api('GET', `/api/inventory/distributions/sources?warehouseId=${store}`, admin, undefined, [400]);
+    // INV2-S5: a Family issue from a kitchen store → 400; so is its sources read.
+    const r = await f.familyIssue(beneficiary, [[ONI, 1]], { warehouseId: store, submit: false, raw: true });
+    eq(r.status, 400, 'family issue from the store'); eq(r.data.title, 'StockEntry.WarehouseIsKitchenStore', 'code');
+    await api('GET', `/api/inventory/stock-entries/sources?warehouseId=${store}`, admin, undefined, [400]);
   });
 
   await s.proof('2-3', 'managed-from: Kitchen → KitchenManager 204 / Storekeeper 403; Inventory → the reverse; Both → both', async () => {
@@ -41,9 +43,11 @@ export default async function ks1(f) {
 
   await s.proof(4, 'the kitchen request is issued from its store; from main → 400; a kitchen without a store issues from main', async () => {
     await f.toKitchen([[ONI, 5]]);
-    await api('POST', '/api/inventory/kitchen-issues', admin, { warehouseId: main, kitchenId: kitchen, requestId: null }, [400]);
+    // INV2-S5: a Kitchen issue entry (no request needed, as the old kitchen issue).
+    const fromMain = await f.entry({ entryType: 'Issue', purpose: 'Kitchen', sourceWarehouseId: main, kitchenId: kitchen }, [[ONI, 1]], { submit: false, raw: true });
+    eq(fromMain.status, 400, 'from main while the kitchen has a store'); eq(fromMain.data.title, 'StockEntry.WarehouseNotKitchenStore', 'code');
     const bare = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ بلا مخزن ${f.tag}`, location: null })).id;
-    await api('POST', '/api/inventory/kitchen-issues', admin, { warehouseId: main, kitchenId: bare, requestId: null }, [201]);
+    await f.entry({ entryType: 'Issue', purpose: 'Kitchen', sourceWarehouseId: main, kitchenId: bare }, [[ONI, 1]], { submit: false });
   });
 
   await s.proof(5, 'overview: the KitchenManager and the Storekeeper see the same numbers', async () => {

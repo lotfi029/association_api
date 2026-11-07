@@ -1,7 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Outbox;
 using Inventory.Application.Features.Purchasing;
-using Inventory.Application.Features.Receiving;
 using Inventory.Contracts.Events;
 using Inventory.Domain;
 using Inventory.Domain.Attachments;

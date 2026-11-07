@@ -120,7 +120,7 @@ internal sealed class GetStockEntriesHandler(
             r.Entry.Id, r.Entry.Number, r.Entry.EntryType.ToString(), r.Entry.Purpose.ToString(), r.Entry.Status.ToString(), r.Entry.PostingDate,
             r.Entry.SourceWarehouseId, r.Entry.TargetWarehouseId, r.Entry.SupplierId, r.Entry.FamilyId, r.Entry.KitchenId,
             PartyId(r.Entry) is { } pid && names.TryGetValue(pid, out string? name) ? name : null,
-            r.Lines, r.Quantity, r.Entry.CreatedByEmployeeId ?? Guid.Empty, r.Entry.CreatedAtUtc))];
+            r.Lines, r.Quantity, r.Entry.CreatedByEmployeeId, r.Entry.CreatedAtUtc))];
         return Result.Success(new StockEntryPage(items, total, countsByType));
     }
 
@@ -202,7 +202,7 @@ internal sealed class GetStockEntryHandler(InventoryDbContext db, IWarehouseCont
             e.SourceWarehouseId, e.TargetWarehouseId, e.SupplierId, e.FamilyId, e.BeneficiaryId, e.KitchenId, e.KitchenRequestId, e.PurchaseOrderId,
             e.ContributionKindId, e.SourceEntryId, e.ExternalRefType, e.ExternalRefId, e.ExternalRefNumber, e.AmendedFromId,
             e.StockSource?.ToString(), e.StockSourceSupplierId, e.Reason, e.ReferenceNumber, e.Notes, e.SeasonId,
-            e.CreatedByEmployeeId ?? Guid.Empty, e.SubmittedByEmployeeId, e.SubmittedAtUtc, e.ReceivedOn, e.ReceivedByEmployeeId,
+            e.CreatedByEmployeeId, e.SubmittedByEmployeeId, e.SubmittedAtUtc, e.ReceivedOn, e.ReceivedByEmployeeId,
             e.CancelledByEmployeeId, e.CancelledAtUtc, e.CancelReason, itemDetails, ledger, attachments, AllowedActions(e, targetIsKitchenStore)));
     }
 

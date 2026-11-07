@@ -2,7 +2,6 @@ using BuildingBlocks.Outbox;
 using Inventory.Contracts.Events;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Purchasing;
-using Inventory.Domain.Receiving;
 using Inventory.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
@@ -19,11 +18,7 @@ namespace Inventory.Application.Features.Purchasing;
 internal static class PurchaseOrderReceiving
 {
 #pragma warning disable AMS0002 // callers passed the receipt warehouse guard; the PO shares that warehouse - see class doc comment
-    public static Task<PurchaseOrder?> ApplyAsync(
-        InventoryDbContext db, StockReceipt receipt, IEnumerable<StockReceiptItem> items, int sign, CancellationToken ct) =>
-        ApplyAsync(db, receipt.PurchaseOrderId, items.Select(i => (i.ProductId, i.Quantity)), sign, ct);
-
-    /// <summary>INV2: the value-based core (a stock entry receipt and the old receipt both call it).</summary>
+    /// <summary>INV2: a stock entry receipt's lines.</summary>
     public static async Task<PurchaseOrder?> ApplyAsync(
         InventoryDbContext db, Guid? purchaseOrderId, IEnumerable<(Guid ProductId, decimal Quantity)> lines, int sign, CancellationToken ct)
     {

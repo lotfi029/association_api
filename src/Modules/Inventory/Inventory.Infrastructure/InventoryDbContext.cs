@@ -1,16 +1,10 @@
 using BuildingBlocks.Auditing;
 using BuildingBlocks.Outbox;
-using Inventory.Domain.Adjustments;
 using Inventory.Domain.Batches;
-using Inventory.Domain.Distribution;
-using Inventory.Domain.KitchenIssues;
 using Inventory.Domain.Lending;
 using Inventory.Domain.Lookups;
 using Inventory.Domain.Products;
-using Inventory.Domain.Receiving;
-using Inventory.Domain.Returns;
 using Inventory.Domain.Stock;
-using Inventory.Domain.Transfers;
 using Inventory.Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
 
@@ -53,28 +47,7 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
     public DbSet<Inventory.Domain.Stock.Stock> Stock => Set<Inventory.Domain.Stock.Stock>();
     public DbSet<StockTransaction> StockTransactions => Set<StockTransaction>();
 
-    public DbSet<StockReceipt> StockReceipts => Set<StockReceipt>();
-    public DbSet<StockReceiptItem> StockReceiptItems => Set<StockReceiptItem>();
-
-    public DbSet<Inventory.Domain.Distribution.Distribution> Distributions => Set<Inventory.Domain.Distribution.Distribution>();
-    public DbSet<DistributionItem> DistributionItems => Set<DistributionItem>();
-    public DbSet<DistributionProofFile> DistributionProofFiles => Set<DistributionProofFile>();
-
-    public DbSet<StockTransfer> StockTransfers => Set<StockTransfer>();
-    public DbSet<StockTransferItem> StockTransferItems => Set<StockTransferItem>();
-
-    public DbSet<StockAdjustment> StockAdjustments => Set<StockAdjustment>();
-    public DbSet<StockAdjustmentItem> StockAdjustmentItems => Set<StockAdjustmentItem>();
-
-    public DbSet<StockReturn> StockReturns => Set<StockReturn>();
-    public DbSet<StockReturnItem> StockReturnItems => Set<StockReturnItem>();
-
-    // Kitchen K1 (D-KIT-10, D-KIT-17/18): KitchenId/RequestId/SourceReturnId are bare Guids into
-    // Kitchen's own kit schema - no navigation, mirroring FR-INT-INV-001's own cross-module rule.
-    public DbSet<KitchenIssue> KitchenIssues => Set<KitchenIssue>();
-    public DbSet<KitchenIssueItem> KitchenIssueItems => Set<KitchenIssueItem>();
-    public DbSet<KitchenReturnReceipt> KitchenReturnReceipts => Set<KitchenReturnReceipt>();
-    public DbSet<KitchenReturnReceiptItem> KitchenReturnReceiptItems => Set<KitchenReturnReceiptItem>();
+    // INV2-S5: the nine old document tables live in inv_legacy (D9) and are no longer mapped.
 
     // INV2 (plan §2.1): the unified movement document, the count, and generic attachments.
     public DbSet<Inventory.Domain.StockEntries.StockEntry> StockEntries => Set<Inventory.Domain.StockEntries.StockEntry>();

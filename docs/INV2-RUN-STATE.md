@@ -13,14 +13,14 @@ Long-term memory: `docs/INV2-CONTEXT.md`. Proofs: PROGRESS.md `## INV2-*`.
 | S2b | done | (this commit: INV2-S2b) | 2026-11-07 03:36 | 2026-11-07 03:50 |
 | S3 | done | (this commit: INV2-S3) | 2026-11-07 03:52 | 2026-11-07 04:00 |
 | S4 | done | (this commit: INV2-S4) | 2026-11-07 04:00 | 2026-11-07 06:10 |
-| S5 | pending | | | |
+| S5 | done | (this commit: INV2-S5) | 2026-11-07 06:10 | (review pending) |
 | S6 | pending | | | |
 | S7 (web) | pending | | | |
 | S8 (web) | pending | | | |
 | Z | pending | | | |
 
 ## Current
-Phase S5 (data migration + old code removal).
+Phase S5 committed; S5 review + broad regression running, then S6.
 
 ## DECISIONS
 - D-RUN-1: work and push on `claude/festive-mayer-tn3amq` in both repos (the harness-designated branch, cut from
@@ -117,6 +117,22 @@ Phase S5 (data migration + old code removal).
   as aliases of Periodic / DataEntry.
 - S4-5: a person (`BeneficiaryId`) on a family entry must belong to its family (`StockEntry.BeneficiaryNotInFamily`); the
   person probe counts stock entries by BeneficiaryId (closes S2a-10 / P-10).
+
+- S5-1: `GET /api/inventory/stock-entries/sources` and `/available-stock` (StockEntries.View) port the old distribution
+  sources / available-stock reads unchanged - nothing else gives the Family issue's stock-source picker its options.
+- S5-2: `ProductBatches.SourceReceiptId` / `LendableUnits.SourceReceiptId` keep their values (old receipt ids, rows in
+  inv_legacy); the FKs go, the indexes stay in the model (no index churn in the migration).
+- S5-3: `StockEntrySummary/Detail.CreatedByEmployeeId` is `Guid?` (was `Guid` with `Guid.Empty`): system and migrated
+  entries have no creator (S1-4); an empty GUID would reach the web as a fake id.
+- S5-4: old status enums removed; `TransferStatus` and `AdjustmentReason` stay as the reports' legacy filter words (P1).
+- S5-5: the migration body is `scripts/inv2/s5-up.sql` / `s5-down.sql` embedded verbatim (generated scripts checked to
+  contain them byte for byte). In the production idempotent script it runs inside `DO $EF$` - proved on scratch.
+- S5-6: proof runners ported to the new routes (ds, rv2, rv3, rv6, da1, ks1, kxf6; lib `count`); DA-1 (the
+  `/documents` union) and inv2 S1.3 (old routes still work) retired, replaced by inv2 S5.1. rv3 2: a lineless Draft can
+  no longer exist (create needs a line), so the proof now shows a Draft return with lines blocking the cancel (old rule).
+- A4 (recorded): the migration role is the `postgres` superuser that owns `inv."StockTransactions"` (dev and the
+  production compose); a forced post-check failure through `deploy/migrate` leaves zero changes; Up → EF Down gives
+  identical row-level hashes and an identical 49-line baseline.
 
 ## DEVIATIONS
 - DV-1: `INVENTORY-SIMPLIFY-RECOMMENDATION.md` and `INVENTORY-WORKFLOW-REVIEW.md` were not provided (only the plan,

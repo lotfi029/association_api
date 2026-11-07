@@ -269,6 +269,19 @@ function helpers(f) {
     async kitchenIssue(requestId, lines, { warehouseId = ids.store, token = t.km } = {}) {
       return (await h.entry({ entryType: 'Issue', purpose: 'Kitchen', sourceWarehouseId: warehouseId, kitchenId: ids.kitchen, kitchenRequestId: requestId }, lines, { token })).id;
     },
+    /** INV2-S5: a periodic stock count of one warehouse that sets the given rows and is submitted (unless submit is false).
+     *  rows = [[productId, countedQuantity, batchId = null]]; a row not in the snapshot is added. Returns the count id. */
+    async count(warehouseId, rows, { reason = 'Periodic', reasonText = 'KPROOF جرد', token = t.admin, submit = true, expected = [200] } = {}) {
+      const c = await api('POST', '/api/inventory/stock-counts', token, { warehouseId, countDate: today(), isOpening: false, reason, reasonText, notes: `KPROOF-${f.tag}` }, [201]);
+      const items = (await api('GET', `/api/inventory/stock-counts/${c.id}`, token)).items;
+      const lines = rows.map(([productId, countedQuantity, batchId = null]) => {
+        const it = items.find((i) => i.productId === productId && (i.batchId ?? null) === batchId);
+        return it ? { itemId: it.id, countedQuantity } : { productId, batchId, countedQuantity };
+      });
+      await api('PUT', `/api/inventory/stock-counts/${c.id}`, token, { countDate: today(), reason, reasonText, notes: null, lines, removeItemIds: null }, [204]);
+      if (submit) await api('POST', `/api/inventory/stock-counts/${c.id}/submit`, token, undefined, expected);
+      return c.id;
+    },
     cancelEntry: (id, token = t.admin, expected = [204]) => api('POST', `/api/inventory/stock-entries/${id}/cancel`, token, { reason: 'KPROOF' }, expected),
     storeReceipt: (lines, opts = {}) => h.receipt(ids.store, lines, { token: t.km, ...opts }),
     /** Issues a request's unissued remainder from the store; returns the delivery id (pending).

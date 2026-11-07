@@ -157,32 +157,17 @@ internal static class LendableStockGap
 #pragma warning restore AMS0002
 
     /// <summary>
-    /// LR-FIX-1 (D7): the numbers of the open documents that still carry a line for the product - Draft receipts,
-    /// distributions, supplier returns, adjustments, kitchen issues, and Draft or Dispatched transfers. While any exists the
+    /// LR-FIX-1 (D7): the numbers of the open documents that still carry a line for the product - Draft or InTransit
+    /// stock entries, Draft counts and Pending retirement requests (INV2-S5: the old document tables are history). While any exists the
     /// lendable flag can't be turned on: confirming one afterwards would move stock without moving a unit.
     /// </summary>
 #pragma warning disable AMS0002 // org-wide master-data check for one product (Products.Update); counts only - see class doc
     public static async Task<List<string>> OpenDocumentsAsync(InventoryDbContext db, Guid productId, CancellationToken ct)
     {
         List<string> numbers = [];
-        numbers.AddRange(await db.StockReceipts.Where(r => r.Status == ReceiptStatus.Draft
-            && db.StockReceiptItems.Any(i => i.ReceiptId == r.Id && i.ProductId == productId)).Select(r => r.ReceiptNumber).ToListAsync(ct));
-        numbers.AddRange(await db.Distributions.Where(d => d.Status == DistributionStatus.Draft
-            && db.DistributionItems.Any(i => i.DistributionId == d.Id && i.ProductId == productId)).Select(d => d.DistributionNumber).ToListAsync(ct));
-        numbers.AddRange(await db.StockReturns.Where(r => r.Status == ReturnStatus.Draft
-            && db.StockReturnItems.Any(i => i.ReturnId == r.Id && i.ProductId == productId)).Select(r => r.ReturnNumber).ToListAsync(ct));
-        numbers.AddRange(await db.StockAdjustments.Where(a => a.Status == AdjustmentStatus.Draft
-            && db.StockAdjustmentItems.Any(i => i.AdjustmentId == a.Id && i.ProductId == productId)).Select(a => a.AdjustmentNumber).ToListAsync(ct));
-        numbers.AddRange(await db.KitchenIssues.Where(k => k.Status == KitchenIssueStatus.Draft
-            && db.KitchenIssueItems.Any(i => i.IssueId == k.Id && i.ProductId == productId)).Select(k => k.Number).ToListAsync(ct));
-        // LR-FIX-2: a Pending kitchen return puts the product back into a warehouse on receipt.
-        numbers.AddRange(await db.KitchenReturnReceipts.Where(k => k.Status == KitchenReturnReceiptStatus.Pending
-            && db.KitchenReturnReceiptItems.Any(i => i.ReceiptId == k.Id && i.ProductId == productId)).Select(k => k.Number).ToListAsync(ct));
         // LR-FIX-3: a Pending retirement request with a quantity line takes stock out on approval.
         numbers.AddRange(await db.RetirementRequests.Where(r => r.Status == RetirementStatus.Pending
             && db.RetirementRequestItems.Any(i => i.RequestId == r.Id && i.UnitId == null && i.ProductId == productId)).Select(r => r.Number).ToListAsync(ct));
-        numbers.AddRange(await db.StockTransfers.Where(t => (t.Status == TransferStatus.Draft || t.Status == TransferStatus.Dispatched)
-            && db.StockTransferItems.Any(i => i.TransferId == t.Id && i.ProductId == productId)).Select(t => t.TransferNumber).ToListAsync(ct));
         // INV2-S2a (LR-FIX-1 rule): a Draft stock entry, or an InTransit transfer, still moves stock on submit/receive.
         numbers.AddRange(await db.StockEntries.Where(e => e.IsActive && (e.Status == StockEntryStatus.Draft || e.Status == StockEntryStatus.InTransit)
             && db.StockEntryItems.Any(i => i.EntryId == e.Id && i.ProductId == productId)).Select(e => e.Number).ToListAsync(ct));

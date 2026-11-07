@@ -56,32 +56,8 @@ export default async function inv2(f) {
       }
     });
 
-    await s.proof('S1.3', 'the old model still works: one document of every old kind through its old route', async () => {
-      const p = await f.product('INV2-S1');
-      const r = await f.receipt(f.ids.main, [[p, 20, 2]], { supplierId: f.ids.donor });
-      eq(sql1(`select "Status" from inv."StockReceipts" where "Id"='${r}'`), '2', 'receipt confirmed');
-      const d = (await api('POST', '/api/inventory/distributions', A, { familyId: f.ids.beneficiary, warehouseId: f.ids.main, distributionDate: today(), notes: 'KPROOF INV2-S1', source: 'Any', supplierId: null })).id;
-      await api('POST', `/api/inventory/distributions/${d}/items`, A, { productId: p, quantity: 3, overrideBatchId: null });
-      await api('PUT', `/api/inventory/distributions/${d}/confirm`, A, undefined, [204]);
-      const ret = (await api('POST', '/api/inventory/returns', A, { direction: 'FromBeneficiary', familyId: f.ids.beneficiary, supplierId: null, warehouseId: f.ids.main, returnDate: today(), reason: 'KPROOF INV2-S1', sourceDistributionId: d, notes: null })).id;
-      await api('POST', `/api/inventory/returns/${ret}/items`, A, { productId: p, quantity: 1, batchId: null });
-      await api('PUT', `/api/inventory/returns/${ret}/confirm`, A, undefined, [204]);
-      const t = (await api('POST', '/api/inventory/transfers', A, { sourceWarehouseId: f.ids.main, destinationWarehouseId: f.ids.store, notes: 'KPROOF INV2-S1' })).id;
-      await api('POST', `/api/inventory/transfers/${t}/items`, A, { productId: p, quantity: 2 });
-      await api('PUT', `/api/inventory/transfers/${t}/dispatch`, A, undefined, [204]);
-      await api('PUT', `/api/inventory/transfers/${t}/receive`, A, { items: [], discrepancyReason: null }, [204]);
-      const sys = Number(sql1(`select coalesce(sum("Quantity"),0) from inv."Stock" where "ProductId"='${p}' and "WarehouseId"='${f.ids.main}'`));
-      const adj = (await api('POST', '/api/inventory/adjustments', A, { warehouseId: f.ids.main, adjustmentDate: today(), reason: 'Damaged', reasonText: null })).id;
-      await api('POST', `/api/inventory/adjustments/${adj}/items`, A, { productId: p, batchId: null, countedQuantity: sys - 1 });
-      await api('PUT', `/api/inventory/adjustments/${adj}/confirm`, A, undefined, [204]);
-      const statuses = sql(`select 'dst='||(select "Status" from inv."Distributions" where "Id"='${d}')||' ret='||(select "Status" from inv."StockReturns" where "Id"='${ret}')||' trf='||(select "Status" from inv."StockTransfers" where "Id"='${t}')||' adj='||(select "Status" from inv."StockAdjustments" where "Id"='${adj}')`);
-      eq(statuses, 'dst=2 ret=2 trf=3 adj=2', 'old documents confirmed');
-      // kitchen issue on a request, through the store (helpers use the old kitchen-issue routes)
-      await f.storeReceipt([[p, 5, 2]], { supplierId: f.ids.donor });
-      const req = await f.manualRequest([[p, 1]]);
-      const delivery = await f.issue(req);
-      ok(delivery, 'kitchen issue confirmed (delivery created)');
-    });
+    // S1.3 (the old model still works through its old routes) was proved at S1-S4 (PROGRESS INV2-S1); S5 deleted the old
+    // routes - their removal is proved by S5.1.
   }
 
   // ---------------- S2a: receipts and issues through /api/inventory/stock-entries ----------------
@@ -609,6 +585,58 @@ export default async function inv2(f) {
       const r = await entry({ entryType: 'Receipt', purpose: 'Donation', targetWarehouseId: f.ids.main, supplierId: f.ids.donor }, [line(p, 1)]);
       const res = await api('GET', `/api/search?q=${encodeURIComponent(r.number)}`, A);
       ok(JSON.stringify(res).includes(r.id), `search hit for ${r.number}`);
+    });
+  }
+
+  // ---------------- S5: the old documents migrated; the old routes are gone ----------------
+  if (has('S5')) {
+    const A5 = f.tokens.admin;
+    await s.proof('S5.1', 'the old routes are gone (404) and the old tables live in inv_legacy (15), inv keeps 28 tables', async () => {
+      const zero = '00000000-0000-0000-0000-000000000000';
+      for (const path of ['/api/inventory/receipts', `/api/inventory/receipts/${zero}`, '/api/inventory/distributions', '/api/inventory/returns',
+        '/api/inventory/transfers', '/api/inventory/adjustments', '/api/inventory/kitchen-issues', '/api/inventory/kitchen-return-receipts',
+        '/api/inventory/documents', '/api/inventory/distributions/sources']) {
+        eq((await request('GET', path, { token: A5 })).status, 404, path);
+      }
+      eq(sql1(`select count(*) from pg_tables where schemaname='inv_legacy'`), '15', 'inv_legacy tables');
+      eq(sql1(`select count(*) from pg_tables where schemaname='inv'`), '28', 'inv tables');
+      eq(sql1(`select count(*) from pg_trigger where tgrelid='inv."StockTransactions"'::regclass and not tgisinternal and tgenabled='O'`), '2', 'both ledger triggers enabled');
+    });
+
+    await s.proof('S5.2', 'every old document has its stock entry / count with the same id and number; old numbers never use a new prefix', async () => {
+      const pairs = [['StockReceipts', 'ReceiptNumber'], ['Distributions', 'DistributionNumber'], ['StockReturns', 'ReturnNumber'],
+        ['StockTransfers', 'TransferNumber'], ['KitchenIssues', 'Number'], ['KitchenReturnReceipts', 'Number']];
+      for (const [t, col] of pairs) {
+        eq(sql1(`select count(*) from inv_legacy."${t}" o left join inv."StockEntries" e on e."Id"=o."Id" and e."Number"=o."${col}" where e."Id" is null`), '0', `${t}: same id and number`);
+      }
+      eq(sql1(`select count(*) from inv_legacy."StockAdjustments" o left join inv."StockCounts" c on c."Id"=o."Id" and c."Number"=o."AdjustmentNumber" where c."Id" is null`), '0', 'adjustments → counts');
+      eq(sql1(`select count(*) from inv."StockEntries" e join inv_legacy."StockReceipts" r on r."Id"=e."Id" where e."Number" ~ '^(IN|OUT|TRF|CNT)-'`), '0', 'no collision');
+      eq(sql1(`select count(*) from (select "Number" from inv."StockEntries" group by 1 having count(*) > 1) d`), '0', 'numbers unique');
+      eq(sql1(`select count(*) from inv."StockTransactions" where "SourceDocumentType" in ('StockReceipt','Distribution','StockReturn','StockTransfer','StockAdjustment','KitchenIssue','KitchenReturnReceipt')`), '0', 'no old ledger type');
+    });
+
+    await s.proof('S5.3', 'a migrated receipt, distribution, transfer and count read through the new API with their old numbers and their ledger', async () => {
+      const pick = (t, col, where = 'true') => sql(`select "Id"||' | '||"${col}" from inv_legacy."${t}" where ${where} order by "CreatedAtUtc" desc limit 1`).split(' | ');
+      for (const [t, col, where] of [['StockReceipts', 'ReceiptNumber', '"Status"=2'], ['Distributions', 'DistributionNumber', '"Status"=2'], ['StockTransfers', 'TransferNumber', '"Status"=3']]) {
+        const [id, number] = pick(t, col, where);
+        const d = await api('GET', `/api/inventory/stock-entries/${id}`, A5);
+        eq(d.number, number, `${t} number`); eq(d.status, 'Submitted', `${t} status`);
+        ok(d.ledger.length > 0 && d.items.length > 0, `${t}: items and ledger`);
+      }
+      const [aid, anum] = pick('StockAdjustments', 'AdjustmentNumber', '"Status"=2');
+      const c = await api('GET', `/api/inventory/stock-counts/${aid}`, A5);
+      eq(c.number, anum, 'count number'); eq(c.status, 'Submitted', 'count status');
+      const [tid] = pick('StockTransfers', 'TransferNumber', '"Status"=2');
+      if (tid) eq((await api('GET', `/api/inventory/stock-entries/${tid}`, A5)).status, 'InTransit', 'a Dispatched transfer is InTransit');
+    });
+
+    await s.proof('S5.4', 'search finds a migrated receipt by its old number; a new entry still gets IN-', async () => {
+      const [, number] = sql(`select "Id"||' | '||"ReceiptNumber" from inv_legacy."StockReceipts" order by "CreatedAtUtc" desc limit 1`).split(' | ');
+      const hits = await api('GET', `/api/search?q=${encodeURIComponent(number)}`, A5);
+      ok((hits.groups.find((g) => g.key === 'documents')?.items ?? []).some((i) => i.labelAr === number && i.kind === 'stock-entry'), `${number} found`);
+      const p = await f.product('INV2-S5');
+      const r = await f.receipt(f.ids.main, [[p, 1, 1]], { supplierId: f.ids.donor });
+      ok(/^IN-\d{6}$/.test(sql1(`select "Number" from inv."StockEntries" where "Id"='${r}'`)), 'IN- number');
     });
   }
 

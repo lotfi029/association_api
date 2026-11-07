@@ -9,34 +9,7 @@
 import { api, eq, log, ok, request, sql, sql1, suite } from './lib.mjs';
 import { financeFixture } from './finlib.mjs';
 
-const DOC = '/api/inventory/documents';
-const KINDS = ['receipt', 'distribution', 'transfer', 'adjustment', 'return', 'kitchen-issue'];
-const TABLES = {
-  receipt: 'inv."StockReceipts"',
-  distribution: 'inv."Distributions"',
-  transfer: 'inv."StockTransfers"',
-  adjustment: 'inv."StockAdjustments"',
-  return: 'inv."StockReturns"',
-  'kitchen-issue': 'inv."KitchenIssues"',
-};
 const ARABIC = /[؀-ۿ]/;
-/** A kind's own list endpoint (the scope the union must equal). */
-const LIST = { receipt: 'receipts', distribution: 'distributions', transfer: 'transfers', adjustment: 'adjustments', return: 'returns', 'kitchen-issue': 'kitchen-issues' };
-
-/** psql: how many documents of `kinds` a caller sees — `warehouses` null = all; `mainOnly` = the Main kind filter. */
-function psqlCount(kinds, { warehouses = null, mainOnly = false } = {}) {
-  let total = 0;
-  for (const kind of kinds) {
-    const t = TABLES[kind];
-    const inList = (col) => (warehouses ? `${col} in (${warehouses.map((w) => `'${w}'`).join(',') || `'00000000-0000-0000-0000-000000000000'`})` : 'true');
-    const main = (col) => (mainOnly ? `${col} in (select "Id" from inv."Warehouses" where "KitchenId" is null)` : 'true');
-    const where = kind === 'transfer'
-      ? `(${inList('"SourceWarehouseId"')} or ${inList('"DestinationWarehouseId"')}) and (${main('"SourceWarehouseId"')} or ${main('"DestinationWarehouseId"')})`
-      : `${inList('"WarehouseId"')} and ${main('"WarehouseId"')}`;
-    total += Number(sql1(`select count(*) from ${t} where ${where}`));
-  }
-  return total;
-}
 
 export default async function da1(f) {
   const s = suite('da1');
@@ -47,56 +20,13 @@ export default async function da1(f) {
   const fin = await financeFixture(f, { scoped: true });
   const fm = fin.tokens.financemanager;
 
-  await s.proof(1, 'DA-1 Admin: the union = psql over all six kinds (kind=All), paged in SQL (two pages, no overlap), newest first', async () => {
-    const all = await api('GET', `${DOC}?kind=All&size=200`, admin);
-    eq(all.types.join(','), KINDS.join(','), 'Admin reads every kind');
-    eq(all.totalCount, psqlCount(KINDS), 'totalCount = psql');
-    const p1 = await api('GET', `${DOC}?kind=All&size=3&page=1`, admin);
-    const p2 = await api('GET', `${DOC}?kind=All&size=3&page=2`, admin);
-    ok(p1.items.length === 3 && p2.items.length > 0, 'two pages of 3');
-    ok(!p1.items.some((a) => p2.items.some((b) => a.id === b.id)), 'no row on both pages');
-    ok(p1.items.every((r, i) => i === 0 || p1.items[i - 1].createdAtUtc >= r.createdAtUtc), 'newest first');
-    ok(all.items.every((r) => r.warehouseNameAr && r.number && ARABIC.test(r.warehouseNameAr)), 'warehouse names resolved (Arabic)');
-    log(`  kind=All total ${all.totalCount}; page 1 ${p1.items.map((r) => r.number).join(', ')}; page 2 ${p2.items.map((r) => r.number).join(', ')}`);
-  });
-
-  await s.proof(2, 'DA-1 kind=Main by default: no kitchen-store rows, count = psql Main-only', async () => {
-    const main = await api('GET', `${DOC}?size=200`, admin);
-    eq(main.totalCount, psqlCount(KINDS, { mainOnly: true }), 'default Main count = psql');
-    const storeIds = sql1(`select string_agg("Id"::text, ',') from inv."Warehouses" where "KitchenId" is not null`).split(',');
-    ok(main.items.every((r) => r.type === 'transfer' || !storeIds.includes(r.warehouseId)), 'no kitchen-store document');
-  });
-
-  await s.proof(3, 'DA-1 per-kind permission: KitchenManager (Kitchen.Store.View, no Distributions/Returns.View) never gets a distribution or a return; HR (no inventory View) → 403', async () => {
-    const r = await api('GET', `${DOC}?kind=All&size=200`, km);
-    ok(!r.types.includes('distribution') && !r.types.includes('return'), `KitchenManager types ${r.types.join(',')}`);
-    ok(r.items.every((x) => x.type !== 'distribution' && x.type !== 'return'), 'no distribution / return row');
-    const onlyDist = await api('GET', `${DOC}?kind=All&type=distribution`, km);
-    eq(onlyDist.totalCount, 0, 'type=distribution for KitchenManager → empty');
-    const denied = await request('GET', `${DOC}?kind=All`, { token: hr });
-    eq(denied.status, 403, 'HR status');
-    log(`  KitchenManager types ${r.types.join(',')} (${r.totalCount} rows); HR 403`);
-  });
-
-  await s.proof(4, 'DA-1 warehouse scope: the Storekeeper\'s union = exactly the rows of each kind\'s own list (same scope), every row one of them', async () => {
-    const mine = await api('GET', '/api/inventory/warehouses/mine', sk);
-    ok(!mine.hasAll, 'the Storekeeper has no all-warehouses permission');
-    const r = await api('GET', `${DOC}?kind=All&size=200`, sk);
-    const own = new Set();
-    for (const kind of r.types) {
-      const rows = await api('GET', `/api/inventory/${LIST[kind]}?kind=All`, sk);
-      for (const row of rows) own.add(`${kind}:${row.id}`);
-    }
-    eq(r.totalCount, own.size, 'totalCount = Σ each kind\'s own list (kind=All)');
-    ok(r.items.every((x) => own.has(`${x.type}:${x.id}`)), 'every row is in its kind\'s own list');
-    log(`  Storekeeper: ${r.totalCount} documents = its lists (${r.types.join(',')}); kept warehouses ${mine.warehouses.length}`);
-  });
-
-  await s.proof(5, 'DA-1 validation: size 201, an unknown type and an unknown kind → 400', async () => {
-    for (const q of ['size=201', 'type=bogus', 'kind=bogus']) {
-      const r = await request('GET', `${DOC}?${q}`, { token: admin });
-      eq(r.status, 400, q);
-    }
+  // INV2-S5: DA-1 (/api/inventory/documents, the union of the six old kinds) is gone - stock entries are one list now.
+  // Proofs 2-5 (kind filter, per-kind permission, warehouse scope, validation) are covered by inv2 S2a/S2b on that list.
+  await s.proof(1, 'DA-1 retired (INV2-S5): /api/inventory/documents → 404; the stock-entries list total = psql (active entries)', async () => {
+    eq((await request('GET', '/api/inventory/documents?kind=All', { token: admin })).status, 404, 'old union route');
+    const page = await api('GET', '/api/inventory/stock-entries?pageSize=5', admin);
+    eq(page.totalCount, Number(sql1('select count(*) from inv."StockEntries" where "IsActive"')), 'Admin total = psql');
+    ok(page.items.every((r) => r.number), 'numbers');
   });
 
   await s.proof(6, 'DA-2 search: 2 characters minimum; HR finds employees and nothing it may not read; the Storekeeper no employees but documents in scope; ≤ 5 per group; ids + Arabic labels only', async () => {

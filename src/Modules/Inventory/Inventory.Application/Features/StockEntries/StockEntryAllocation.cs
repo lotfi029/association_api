@@ -1,5 +1,4 @@
 using BuildingBlocks.Allocation;
-using Inventory.Application.Features.Distribution;
 using Inventory.Contracts;
 using Inventory.Domain.Batches;
 using Inventory.Domain.Enums;

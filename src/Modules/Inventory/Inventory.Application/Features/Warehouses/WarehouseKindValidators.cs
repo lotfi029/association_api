@@ -1,10 +1,6 @@
 using FluentValidation;
-using Inventory.Contracts.Adjustments;
-using Inventory.Contracts.Receiving;
 using Inventory.Contracts.Reports;
-using Inventory.Contracts.Returns;
 using Inventory.Contracts.Stock;
-using Inventory.Contracts.Transfers;
 using Inventory.Infrastructure.Access;
 
 namespace Inventory.Application.Features.Warehouses;
@@ -21,26 +17,6 @@ internal sealed class GetStockKindValidator : AbstractValidator<GetStockQuery>
 internal sealed class GetBatchesKindValidator : AbstractValidator<GetBatchesQuery>
 {
     public GetBatchesKindValidator() => RuleFor(q => q.Kind).Must(WarehouseKinds.IsValid).WithMessage(WarehouseKinds.InvalidMessage);
-}
-
-internal sealed class GetStockReceiptsKindValidator : AbstractValidator<GetStockReceiptsQuery>
-{
-    public GetStockReceiptsKindValidator() => RuleFor(q => q.Kind).Must(WarehouseKinds.IsValid).WithMessage(WarehouseKinds.InvalidMessage);
-}
-
-internal sealed class GetTransfersKindValidator : AbstractValidator<GetTransfersQuery>
-{
-    public GetTransfersKindValidator() => RuleFor(q => q.Kind).Must(WarehouseKinds.IsValid).WithMessage(WarehouseKinds.InvalidMessage);
-}
-
-internal sealed class GetAdjustmentsKindValidator : AbstractValidator<GetAdjustmentsQuery>
-{
-    public GetAdjustmentsKindValidator() => RuleFor(q => q.Kind).Must(WarehouseKinds.IsValid).WithMessage(WarehouseKinds.InvalidMessage);
-}
-
-internal sealed class GetReturnsKindValidator : AbstractValidator<GetReturnsQuery>
-{
-    public GetReturnsKindValidator() => RuleFor(q => q.Kind).Must(WarehouseKinds.IsValid).WithMessage(WarehouseKinds.InvalidMessage);
 }
 
 internal sealed class GetCurrentStockReportKindValidator : AbstractValidator<GetCurrentStockReportQuery>

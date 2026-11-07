@@ -94,8 +94,10 @@ Infrastructure: `IntegrationEvents/MaterialsReturnedFromKitchenHandler.cs`, `Ret
   `Beneficiaries/*Probe.cs`, `Discovery/InventoryDiscoverySources.cs`, `Features/Reports/{Movement,Beneficiary,Party}Reports.cs`,
   `GetInventoryDashboard.cs`, `KitchenStores/GetKitchenStoreOverview.cs`, `Lendings/Units.cs`,
   `IntegrationEvents/MaterialsReturnedFromKitchenHandler.cs` (Draft KitchenReturn entry).
-- S5 Up SQL drafted: `scripts/inv2/s5-up.sql` (rehearsed on scratch `ams_modular_s5`; source dump
-  `/home/user/backups/inv2-S5-scratchsrc-0412.dump`, pre-baseline `/home/user/backups/inv2-s5scratch-pre.txt`).
+- S5 migration = `scripts/inv2/s5-up.sql`/`s5-down.sql` embedded in `INV2_S5_MigrateDocuments`; applied on dev. Pre-S5 dev
+  dump `/home/user/backups/inv2-S5-pre-20261107-0622.dump`, baseline `inv2-baseline-S5-pre.txt`, row hashes
+  `inv2-rowhash-S5-pre.txt`. Old tables in `inv_legacy`. Scratch DBs: `ams_modular_s5`, `ams_modular_a4` (dev only).
+- Web map for S7/S8: `/root/inv2-web-map.md` (copy into the web repo docs in S7). S6 notes: `/root/inv2-s6-notes.md`.
 
 ## 7. Traps
 - `dotnet-ef` is a LOCAL tool: `dotnet tool restore` before `cloud-setup.sh` step c, or it dies "Run dotnet tool restore".

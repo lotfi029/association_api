@@ -17955,3 +17955,38 @@ PASS inv2 S4.3 - family probes and merge blockers count entries; dashboard and r
 PASS inv2 S4.4 - global search finds an entry number and links to its page
 | **total** | **56** | **56** | **0** |
 ```
+
+## INV2-S5 — migrate the old documents; delete the old code (2026-11-07)
+
+**Built:**
+- Migration `INV2_S5_MigrateDocuments` = `scripts/inv2/s5-up.sql` (Up) / `s5-down.sql` (Down), embedded verbatim. Same ids
+  and numbers; items per A6; the only ledger write is `SourceDocumentType` in one disabled-trigger window; SourceEntryId
+  backfill; in-migration post-checks; the 15 old tables move to `inv_legacy`. `scripts/inv2/rowhash.sql`; `verify.sql`
+  gained the S5 mapping check. Runbook `deploy/INV2-MIGRATION.md`.
+- Old code deleted: Features (Receiving, Distribution, Returns, Transfers, Adjustments, KitchenIssues, KitchenReturns,
+  Documents), their Contracts, Domain entities and status enums, configurations, DbSets, endpoints, the old scope
+  overloads, `ReturnableBatchResolver`, `InventoryDocumentKinds`, the old names in `ScopeAnalyzer`. Moved to
+  `Features/StockEntries`: `VendorReceiptEvents`, `DistributionSourceFilter`, `DistributionSourceRules`,
+  `LendableReceiptLines`. New reads `/stock-entries/sources`, `/stock-entries/available-stock`.
+
+**Data protection (dev):** dump `inv2-S5-pre-20261107-0622.dump` (sha256 prefix 5d9943c619294fdc, in ../backups);
+baseline 49 lines; row hashes recorded.
+```
+A4 scratch (deploy/migrate/build-scripts.sh + psql --single-transaction, as run.sh):
+  forced FK failure            -> psql exit 3; row hashes, history (78), schemas, trigger identical
+  forced post-check failure    -> "INV2-S5: 1 ledger rows do not resolve to an entry or a count"; zero changes
+  clean Up                     -> history 79, inv_legacy 15, inv 28, trigger O; verify: invariants identical (9)
+  EF Down (--single-transaction) -> ROW HASHES = PRE-S5; full 49-line baseline identical; history 78
+dev (cloud-setup, the same idempotent script):
+  verify: invariants identical (9 metrics); S5 mapping complete; inv_legacy 15 | inv 28 | both triggers O
+  old numbers with a new prefix: 0; duplicate numbers: 0
+```
+
+**Proofs** (`INV2_PHASES=S5`, inv2 + the ported runners), 60/60 after two proof fixes (ds 5 helper return; rv3 2 reshaped):
+```
+PASS inv2 S5.1 - the old routes are gone (404) and the old tables live in inv_legacy (15), inv keeps 28 tables
+PASS inv2 S5.2 - every old document has its stock entry / count with the same id and number; old numbers never use a new prefix
+PASS inv2 S5.3 - a migrated receipt, distribution, transfer and count read through the new API with their old numbers and their ledger
+PASS inv2 S5.4 - search finds a migrated receipt by its old number; a new entry still gets IN-
+```
+P10 production rehearsal: SKIPPED (no production dump) - runbook step.

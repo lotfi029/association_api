@@ -28,14 +28,6 @@ internal static class WarehouseKitchenLink
 #pragma warning disable AMS0002 // org-wide admin check on one named warehouse - see class doc comment
     public static async Task<bool> IsLockedAsync(InventoryDbContext db, Guid warehouseId, CancellationToken ct) =>
         await db.Stock.AnyAsync(s => s.WarehouseId == warehouseId && s.Quantity > 0, ct)
-        || await db.StockReceipts.AnyAsync(r => r.WarehouseId == warehouseId && r.Status == ReceiptStatus.Draft, ct)
-        || await db.StockTransfers.AnyAsync(t => (t.SourceWarehouseId == warehouseId || t.DestinationWarehouseId == warehouseId)
-            && (t.Status == TransferStatus.Draft || t.Status == TransferStatus.Dispatched), ct)
-        || await db.StockAdjustments.AnyAsync(a => a.WarehouseId == warehouseId && a.Status == AdjustmentStatus.Draft, ct)
-        || await db.StockReturns.AnyAsync(r => r.WarehouseId == warehouseId && r.Status == ReturnStatus.Draft, ct)
-        || await db.Distributions.AnyAsync(d => d.WarehouseId == warehouseId && d.Status == DistributionStatus.Draft, ct)
-        || await db.KitchenIssues.AnyAsync(i => i.WarehouseId == warehouseId && i.Status == KitchenIssueStatus.Draft, ct)
-        || await db.KitchenReturnReceipts.AnyAsync(r => r.WarehouseId == warehouseId && r.Status == KitchenReturnReceiptStatus.Pending, ct)
         // INV2-S2a (review D-4): a Draft stock entry (or an InTransit transfer) on either side of this warehouse.
         || await db.StockEntries.AnyAsync(e => e.IsActive && (e.SourceWarehouseId == warehouseId || e.TargetWarehouseId == warehouseId)
             && (e.Status == StockEntryStatus.Draft || e.Status == StockEntryStatus.InTransit), ct)

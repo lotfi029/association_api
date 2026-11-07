@@ -1,7 +1,6 @@
 using BuildingBlocks;
 using Inventory.Domain.Batches;
 using Inventory.Domain.Products;
-using Inventory.Domain.Receiving;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -18,7 +17,8 @@ internal sealed class ProductBatchConfiguration : IEntityTypeConfiguration<Produ
         builder.Property(b => b.UnitValue).HasPrecision(18, 2);
 
         builder.HasOne<Product>().WithMany().HasForeignKey(b => b.ProductId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<StockReceipt>().WithMany().HasForeignKey(b => b.SourceReceiptId).OnDelete(DeleteBehavior.Restrict);
+        // INV2-S5: SourceReceiptId keeps the old receipt id (its row lives in inv_legacy); no foreign key any more.
+        builder.HasIndex(b => b.SourceReceiptId);
 
         // INV2 §2.1: the receipt entry that created the batch (S5 backfills it from SourceReceiptId - same ids, D5).
         builder.HasOne<Inventory.Domain.StockEntries.StockEntry>().WithMany().HasForeignKey(b => b.SourceEntryId).OnDelete(DeleteBehavior.Restrict);

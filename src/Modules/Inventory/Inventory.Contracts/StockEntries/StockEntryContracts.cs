@@ -49,7 +49,7 @@ public sealed record RemoveStockEntryAttachmentCommand(Guid EntryId, Guid Attach
 public sealed record StockEntrySummary(
     Guid Id, string Number, string EntryType, string Purpose, string Status, DateOnly PostingDate,
     Guid? SourceWarehouseId, Guid? TargetWarehouseId, Guid? SupplierId, Guid? FamilyId, Guid? KitchenId,
-    string? PartyNameAr, int LineCount, decimal TotalQuantity, Guid CreatedByEmployeeId, DateTime CreatedAtUtc);
+    string? PartyNameAr, int LineCount, decimal TotalQuantity, Guid? CreatedByEmployeeId, DateTime CreatedAtUtc);
 
 public sealed record StockEntryPage(IReadOnlyList<StockEntrySummary> Items, int TotalCount, IReadOnlyDictionary<string, int> CountsByType);
 
@@ -77,7 +77,7 @@ public sealed record StockEntryDetail(
     Guid? KitchenId, Guid? KitchenRequestId, Guid? PurchaseOrderId, Guid? ContributionKindId, Guid? SourceEntryId,
     string? ExternalRefType, Guid? ExternalRefId, string? ExternalRefNumber, Guid? AmendedFromId,
     string? StockSource, Guid? StockSourceSupplierId, string? Reason, string? ReferenceNumber, string? Notes, Guid? SeasonId,
-    Guid CreatedByEmployeeId, Guid? SubmittedByEmployeeId, DateTime? SubmittedAtUtc, DateOnly? ReceivedOn, Guid? ReceivedByEmployeeId,
+    Guid? CreatedByEmployeeId, Guid? SubmittedByEmployeeId, DateTime? SubmittedAtUtc, DateOnly? ReceivedOn, Guid? ReceivedByEmployeeId,
     Guid? CancelledByEmployeeId, DateTime? CancelledAtUtc, string? CancelReason,
     IReadOnlyList<StockEntryItemDetail> Items, IReadOnlyList<StockEntryLedgerRow> Ledger, IReadOnlyList<StockEntryAttachment> Attachments,
     IReadOnlyList<string> AllowedActions);

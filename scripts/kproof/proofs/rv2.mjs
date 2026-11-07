@@ -18,11 +18,13 @@ const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 
 async function uploadProof(token, distributionId, name, bytes) {
   const form = new FormData();
   form.append('file', new Blob([bytes]), name);
-  const res = await fetch(`${API_URL}/api/inventory/distributions/${distributionId}/proof`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
+  form.append('kind', 'Proof');
+  // INV2-S5: a distribution proof is a stock entry attachment.
+  const res = await fetch(`${API_URL}/api/inventory/stock-entries/${distributionId}/attachments`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
   const text = await res.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
-  log(`  POST /api/inventory/distributions/${distributionId}/proof (${name}) -> ${res.status} ${data?.title ?? ''}`);
+  log(`  POST /api/inventory/stock-entries/${distributionId}/attachments (${name}) -> ${res.status} ${data?.title ?? ''}`);
   return { status: res.status, data };
 }
 
@@ -100,14 +102,15 @@ export default async function rv2(f) {
   });
 
   await s.proof(4, 'X-L1 a proof whose bytes don\'t match its extension gets 400; a real PNG uploads', async () => {
-    const draft = (await api('POST', '/api/inventory/distributions', admin, { familyId: f.ids.beneficiary, warehouseId: f.ids.main, distributionDate: dayOffset(0), notes: 'KPROOF RV2', source: 'Any', supplierId: null })).id;
+    const P = await f.product('RV2 proof');
+    const draft = (await f.familyIssue(f.ids.beneficiary, [[P, 1]], { submit: false })).id;
     const fake = await uploadProof(admin, draft, 'invoice.pdf', new TextEncoder().encode('MZ this is not a pdf'));
     eq(fake.status, 400, 'fake pdf status');
-    eq(fake.data?.title, 'Distribution.ProofContentMismatch', 'fake pdf code');
-    eq(sql1(`select count(*) from inv."DistributionProofFiles" where "DistributionId"='${draft}'`), 0, 'no metadata row for the fake');
+    eq(fake.data?.title, 'StockEntry.AttachmentContentMismatch', 'fake pdf code');
+    eq(sql1(`select count(*) from inv."Attachments" where "OwnerId"='${draft}'`), 0, 'no metadata row for the fake');
     const real = await uploadProof(admin, draft, 'photo.png', PNG);
     eq(real.status, 200, 'real png status');
-    eq(sql1(`select "ContentType" from inv."DistributionProofFiles" where "DistributionId"='${draft}' and "IsActive"`), 'image/png', 'content type set by the server');
+    eq(sql1(`select "ContentType" from inv."Attachments" where "OwnerId"='${draft}' and "IsActive"`), 'image/png', 'content type set by the server');
   });
 
   await s.proof(5, 'X-L8 /health is liveness, /health/ready checks the database', async () => {

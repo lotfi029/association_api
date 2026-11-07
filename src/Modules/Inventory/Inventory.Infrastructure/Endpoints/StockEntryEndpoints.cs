@@ -46,6 +46,22 @@ internal sealed class StockEntryEndpoints : IEndpoint
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequireAnyPermission(InventoryPermissions.StockEntries.View, KitchenPermissions.Store.View);
 
+        // INV2-S5: the Family issue's stock-source picker (the old distribution sources / available-stock reads, unchanged).
+        entries.MapGet("/sources", async (
+            Guid warehouseId, IQueryHandler<GetStockSourcesQuery, IReadOnlyList<StockSourceItem>> handler, CancellationToken ct) =>
+        {
+            Result<IReadOnlyList<StockSourceItem>> result = await handler.HandleAsync(new GetStockSourcesQuery(warehouseId), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.StockEntries.View);
+
+        entries.MapGet("/available-stock", async (
+            Guid warehouseId, IQueryHandler<GetAvailableStockQuery, IReadOnlyList<AvailableStockRow>> handler, CancellationToken ct,
+            string? source = null, Guid? supplierId = null, Guid? productId = null) =>
+        {
+            Result<IReadOnlyList<AvailableStockRow>> result = await handler.HandleAsync(new GetAvailableStockQuery(warehouseId, source, supplierId, productId), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.StockEntries.View);
+
         entries.MapGet("/{id:guid}", async (Guid id, IQueryHandler<GetStockEntryQuery, StockEntryDetail> handler, CancellationToken ct) =>
         {
             Result<StockEntryDetail> result = await handler.HandleAsync(new GetStockEntryQuery(id), ct);

@@ -4926,3 +4926,20 @@ and `docs/INV2-RUN-PLAN.md` (owner amendments A1–A7, S1–S7). Run state `docs
 - **A person on a family entry must belong to the family** (`StockEntry.BeneficiaryNotInFamily`); the person usage
   probe counts entries by `BeneficiaryId` («حركات مخزون»).
 - Recent activity keeps ledger rows from other sources (lending, retirement) as «مستند مخزون».
+
+### INV2-S5 corrections
+
+- **The old documents are history in `inv_legacy`** (15 tables, D9): receipts, distributions + proof files, returns,
+  transfers, adjustments, kitchen issues, kitchen return receipts. Nothing maps them any more; never read them from new
+  code. Their ids and numbers live on as `StockEntries` / `StockCounts` (same id), their proofs as `Attachments`.
+  `ProductBatches`/`LendableUnits.SourceReceiptId` keep the old receipt id with no FK; `SourceEntryId` is the live pointer.
+- **The migration body is two files, embedded verbatim:** `scripts/inv2/s5-up.sql` and `s5-down.sql` ↔
+  `INV2_S5_MigrateDocuments`. Never edit one without the other. In production it runs inside the idempotent script's
+  `DO $EF$` block (proved). `scripts/inv2/rowhash.sql` is the exact-reverse check (row hashes incl. SourceDocumentType).
+- **The Down refuses once a migrated document changed** through the new API; after that, roll back by restoring the
+  pre-INV2 dump (`deploy/INV2-MIGRATION.md`).
+- **The Family issue's source picker reads `/stock-entries/sources` and `/available-stock`** (StockEntries.View), the old
+  distribution reads ported unchanged.
+- **A stock entry's creator can be null** (system entries, migrated kitchen returns and Draft transfers): the contracts
+  carry `Guid?`; the web shows «—».
+- **AMS0002's watched set lost the nine old type names**; `StockEntry`/`StockCount` stay.
