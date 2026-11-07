@@ -116,3 +116,12 @@ Infrastructure: `IntegrationEvents/MaterialsReturnedFromKitchenHandler.cs`, `Ret
 - Pre-existing failures on master: fix5 6 (inv table count 28), bs A4.3 (6 probes, LR made 7), bs A6.1 (Finance CSV).
 - Container restarts kill dockerd: `cloud-setup.sh` restarts it; the docker volume survives (verify.sh before any migration).
 - `shared.outbox_messages.content` is jsonb: `content::text like …`. Seed markers live in `hr.settings` (`"Key"`).
+
+## 8. State at the end of the run (Z)
+- Every phase is done: S0–S8 + Z, in both repos on `claude/festive-mayer-tn3amq`. PRs: API #41 and web #26, both
+  drafts. Release them together (`docs/INV2-RELEASE-RUNBOOK.md`).
+- Regression: inv2 23/23. The broad runners show only pre-existing failures:
+  - bs A4.3, bs A6.1, fc1 1.5, fc1 1.9, rd2 1, rd2 10;
+  - fin1 2/3/6, fin2 9 — stale SPM-era counts;
+  - fin8 1 — a command budget on a large dev database.
+- Follow-ups F-1…F-6 are in `docs/INV2-RUN-REPORT.md`; the `inv_legacy` drop waits for the owner's sign-off.

@@ -4964,3 +4964,31 @@ and `docs/INV2-RUN-PLAN.md` (owner amendments A1–A7, S1–S7). Run state `docs
   (`Distribution.ProofContentMismatch`, `Receipt.SupplierNotFound`, `Return.QuantityMustBeInteger`) and
   `KitchenRequestErrors.NotFound` (`KitchenRequest.NotFound`).
 - Counts live in `lib.mjs`, `cloud-verify.sh`, `cloud-fresh-check.sh` and `deploy/migrate/expect.env` - change all four.
+
+### INV2-S8 / Z corrections
+
+- **`WarehouseSummary.RequireReceiving`** is on the warehouse list (S8). The web warehouse drawer shows and toggles it (D2).
+- **Create-time checks vs submit-time checks.** Submit re-checks every gate fresh, **except** the create-time checks the
+  old confirms never re-ran (`CheckHeaderAsync(…, atSubmit: true)`, P4):
+  - a family return's family being active;
+  - a Supplier stock source's supplier being active — at submit it must only exist.
+
+  Donation / Purchase still re-read the supplier type at submit, because the purpose decides
+  `VendorReceiptConfirmed` and the Finance draft.
+- **A family return never targets a kitchen store** (400 `StockEntry.FamilyReturnToKitchenStore`). A Family issue never
+  leaves one either: kitchen roles read kitchen-store entries.
+- **Amend** keeps a batch override only when the amending caller holds `Batches.OverrideAllocation`; otherwise the line
+  goes back to FEFO.
+- **Entry detail:** the kitchen side (`Store.Operate`) offers actions only when the moved warehouse is a kitchen store.
+  The managed-from mode is still decided at the call.
+- **The list search (`q`)** matches the number, families, donors, vendors and kitchens.
+- **`Seed.InventorySimplifyV1`: a carried deny wins** over a grant (or a lapsed row) on the new name. That includes the
+  grant the copy step just made from a sibling old name (P-1, the narrower reading).
+- **S5 receipt-line pairing:** within (receipt, product, quantity), rows are ordered by batch number, then unit value,
+  then time, on both sides. `s5-up.sql` changed after dev had migrated: dev keeps its history row (the idempotent
+  script skips it); production and fresh databases get the new body. Proved on scratch copies: identical on the fixture,
+  right on a synthetic tie, and Up → Down row hashes identical.
+- **Rollback = the pre-INV2 dump.** The S5 Down restores inventory data only. It does not bring back the old permissions
+  (the first boot removed them) or `ams_app`'s write grants on the moved-back tables.
+- **Scratch copies of the dev database:** use `pg_dump | pg_restore`, never `createdb -T ams_modular` while the API is
+  connected — that crashed a backend once in Z (Postgres recovered on its own).
