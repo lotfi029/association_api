@@ -18083,3 +18083,56 @@ kitchen-requests at 390px: scrollWidth 500 -> 390
 ```
 
 **Review:** 14 findings, all CONFIRMED and fixed (RUN-STATE `## REVIEW S8`).
+
+## INV2-Z — final verification, review, release pack (2026-11-07)
+
+**Whole-branch review:** 4 fresh read-only lenses (migration + ledger; parity with `git show master:`; permissions + scope;
+web contracts). 12 findings: 10 CONFIRMED and fixed, 1 REJECTED, 1 DEFERRED (RUN-STATE `## REVIEW Z`). Fixes in API
+`0cd46dc` and web `05fc6f2`.
+
+**Proofs (quoted):**
+```
+S5 pairing, scratch copies of the pre-S5 dump:
+  fixture, old SQL vs new SQL: 5f5f834efa1c272599c731b1df8e9f04|345 = 5f5f834efa1c272599c731b1df8e9f04|345
+  synthetic tie, old: 1|ZTIE-B|5.00|{SER-A}|line A   (swapped)
+                 new: 1|ZTIE-B|9.00|{SER-B}|line B   (right)
+  Up (new) -> Down -> rowhash: ROWHASH IDENTICAL (8/8)
+Seeder (scratch copy of dev, marker removed, grant Receipts.View + deny Distributions.View):
+  marker: «… copied first: role claims 0, user claims 0, grants 1; denies carried 1 (…:Inventory.StockEntries.View)»
+  override: Inventory.StockEntries.View|f|INV2: mapped from the deny on Inventory.Distributions.View
+inv2 (S1-S6, Z): | **total** | **23** | **23** | **0** |
+  PASS inv2 Z.1 - a family return into a kitchen store is refused (400 StockEntry.FamilyReturnToKitchenStore); into a main warehouse it saves
+  PASS inv2 Z.2 - the list search finds a Purchase entry by its vendor's name
+gates: build 0 errors; format-check exit 0; check-resx 0 missing (Inventory 193 codes)
+```
+
+**Regression** (every runner, in two halves):
+- First half: 310 / 316. Second half: 284 / 290.
+- Known pre-existing failures:
+  - bs A4.3, bs A6.1, fc1 1.5, fc1 1.9, rd2 1, rd2 10;
+  - fin1 2/3/6 and fin2 9 — counts not updated since SPM (fin tables 34, settings 10, and the dev-only
+    `SPM-DEV-SocialWorker` role holding Finance claims).
+- `inv2 S5.3` failed only on a re-run, after S6.3 had received its transfer; it now accepts both states.
+- `fin8 1`: concurrent traffic. Run alone, `fin8` passes «| **total** | **9** | **9** | **0** |».
+
+**Acceptance through the web** (`e2e/cloud/inv2-z.mjs`, ng serve + Playwright, per role): «inv2-z: 53 steps, 0 failures»,
+«4xx/5xx: none».
+- Admin:
+  - a donation IN-001285 submitted;
+  - a family issue OUT-000708 with the FEFO preview;
+  - a transfer TRF-000037 to a «تحتاج تأكيد الاستلام» warehouse → InTransit → received 3 of 5, giving a Loss
+    OUT-000709;
+  - IN-001285 cancelled, then amended to IN-001285-1;
+  - count CNT-000120 through the page: the difference reads «-1», then submit, stock 12 → 11;
+  - the opening count form;
+  - the migrated RCV_000001 found by its number, and its old URL lands on it.
+- InventoryManager: entries, counts and the adjustment / transfer reports, with zero 403.
+- Storekeeper: no «الجرد» (no permission), no unkept warehouse offered, zero 403.
+- KitchenManager / Cook: «الجرد» shown (kitchen-store counts admit `Kitchen.Store.View`), zero 403.
+- The walkthrough found one real gap, fixed in web `6f7edee`: the entries list ignored `?q=`.
+
+**Environment:** the container restarted during Z, and `scripts/cloud-setup.sh` brought it back (volume intact). Earlier,
+one Postgres backend crashed during a `createdb -T` copy and recovered on its own.
+
+**Release pack:** `docs/INV2-RELEASE-RUNBOOK.md`, `docs/INV2-RUN-REPORT.md`, `deploy/INV2-MIGRATION.md` (rollback
+corrected). Both PRs stay draft. **Release API and web together; never merge one alone.**

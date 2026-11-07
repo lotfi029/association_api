@@ -1,5 +1,7 @@
 # INV2 run report — inventory simplification (stock entries + stock counts)
 
+**Status: RUN COMPLETE.** Both PRs are drafts.
+
 One autonomous run, 2026-11-06 → 2026-11-07, both repos on `claude/festive-mayer-tn3amq`. **Release API and web together;
 never merge one alone.**
 
@@ -46,7 +48,7 @@ Unchanged: the stock engine, the ledger, FEFO, warehouse scope and every integra
 | S6 old permissions and codes removed | `0d92ff7`, `2e91da8`, `5506634` | — |
 | S7 stock entries screens | `7907cf7`, `df379b3` (docs) | `e394b2c`, `440e3e1`, `57af507` |
 | S8 counts, cross-links, cleanup | `b92b20b`, `0848f2f`, `d4cb560` | `0073e74`, `96d1d90`, `28219c5`, `2c46ba7`, `cd2d6d5` |
-| Z regression, acceptance, review, release pack | `a6de214`, `0cd46dc`, this commit | `05fc6f2` |
+| Z regression, acceptance, review, release pack | `a6de214`, `0cd46dc`, `f4608e7`, `53021f4`, `2141f0c`, final docs | `05fc6f2`, `626b551`, `6f7edee`, final docs |
 
 ## Decision check
 
@@ -105,9 +107,11 @@ The Z fixes:
 
 ## Verification (Z)
 
-- **API regression:** every proof runner, in two halves. First half: **310 / 316**; the 6 failures are the known
-  pre-existing ones (bs A4.3, bs A6.1, fc1 1.5, fc1 1.9, rd2 1, rd2 10). The second half and the acceptance walk are in
-  PROGRESS `## INV2-Z`.
+- **API regression:** every proof runner, in two halves. 310 / 316 and 284 / 290. Every failure is pre-existing, a stale
+  count (bs A4.3, bs A6.1, fc1 1.5, fc1 1.9, rd2 1, rd2 10; fin1 2/3/6 and fin2 9 from SPM), or concurrent traffic (fin8 1:
+  9 / 9 alone). `inv2` 23 / 23.
+- **Acceptance through the web** (`e2e/cloud/inv2-z.mjs`, Admin / InventoryManager / Storekeeper / KitchenManager / Cook):
+  53 steps, 0 failures, no 4xx/5xx.
 - **Web:** lint, build, 580 tests and the hex / date / NameEn gates pass. 27 older e2e scripts ported; results in the web
   PROGRESS `## INV2-S8`.
 - **Migration:**

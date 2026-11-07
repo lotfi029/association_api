@@ -17,10 +17,10 @@ Long-term memory: `docs/INV2-CONTEXT.md`. Proofs: PROGRESS.md `## INV2-*`.
 | S6 | done | 0d92ff7 + 2e91da8 (review fixes) + (this commit: docs) | 2026-11-07 07:05 | 2026-11-07 07:40 |
 | S7 (web) | done | web e394b2c (+ review fixes) | 2026-11-07 07:40 | 2026-11-07 |
 | S8 (web) | done | web 0073e74 + 96d1d90 (review) + 2c46ba7 (e2e, 390px) + cd2d6d5 (docs); API b92b20b (RequireReceiving read) | 2026-11-07 07:55 | 2026-11-07 09:40 |
-| Z | in progress | | 2026-11-07 09:40 | |
+| Z | done | API 0cd46dc, 53021f4, 2141f0c + this commit; web 05fc6f2, 626b551, 6f7edee | 2026-11-07 09:40 | 2026-11-07 12:45 |
 
 ## Current
-Phase Z (final regression, acceptance, whole-branch review, release pack). Web draft PR lotfi029/association_web#26, API #41.
+**RUN COMPLETE** (2026-11-07). Both PRs stay draft (API #41, web #26); release them together per `docs/INV2-RELEASE-RUNBOOK.md`. Follow-ups F-1…F-6 in `docs/INV2-RUN-REPORT.md`.
 
 ## DECISIONS
 - D-RUN-1: work and push on `claude/festive-mayer-tn3amq` in both repos (the harness-designated branch, cut from
@@ -337,6 +337,7 @@ Two reviewers (read-only, web diff 57af507..0073e74): counts + cross-links; remo
 (none)
 
 ## SKIPPED PROOFS
+- Z: amend without `Batches.OverrideAllocation` (P3) was reasoned, not proved live: no seeded role holds `StockEntries.Amend` without the override permission.
 - rd2 8 (SQL command count, Finance list) failed once inside the S6 broad run and passed alone: the count reads the shared API log while the web agent was calling the API - noise, not a regression.
 - S5: the pre-fix M-1 failure on a fresh database was traced by the reviewer (SQL order), not re-run; the fixed version is proved.
 - P10 production rehearsal: no `../backups/prod-latest.dump` in this container → release-runbook step.
