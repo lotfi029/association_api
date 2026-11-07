@@ -92,4 +92,25 @@ internal static class StockCountErrors
     public static readonly Error NoItems = Error.Conflict("StockCount.NoItems", "A stock count needs at least one line before it can be submitted.");
     public static readonly Error OpeningReasonOnly = Error.BadRequest("StockCount.OpeningReasonOnly", "The reason «Opening» belongs to an opening count only.");
     public static readonly Error ReasonTextRequired = Error.BadRequest("StockCount.ReasonTextRequired", "A description is required for the reason «Other».");
+    public static readonly Error ProductNotFound = Error.BadRequest("StockCount.ProductNotFound", "Product was not found.");
+    public static readonly Error BatchNotFound = Error.BadRequest("StockCount.BatchNotFound", "Batch was not found for this product.");
+    public static readonly Error BatchRequired = Error.BadRequest("StockCount.BatchRequired", "A batch-tracked product is counted per batch; choose its batch.");
+    public static readonly Error BatchNotAllowedForUntrackedProduct = Error.BadRequest(
+        "StockCount.BatchNotAllowedForUntrackedProduct", "This product is not batch-tracked; do not name a batch for its count line.");
+    public static readonly Error QuantityMustBeInteger = Error.BadRequest("StockCount.QuantityMustBeInteger", "This product's unit does not allow fractional quantities.");
+    public static readonly Error ExpiryRequired = Error.BadRequest("StockCount.ExpiryRequired", "A new batch of this product needs an expiry date (or a shelf life on the product).");
+    public static readonly Error BatchNumberTaken = Error.Conflict("StockCount.BatchNumberTaken", "This product already has a batch with that number; count that batch instead.");
+    public static readonly Error AlreadyMovedOn = Error.Conflict("StockCount.AlreadyMovedOn", "Some of what this count added has already moved on; it can no longer be cancelled.");
+    public static readonly Error CannotSubmitOwnCount = Error.Forbidden(
+        "StockCount.CannotSubmitOwnCount", "This count exceeds the approval threshold and requires a different user to submit it.");
+
+    public static Error DuplicateLine(Guid productId, Guid? batchId) => Error.Conflict(
+        "StockCount.DuplicateLine", "This count already has a line for product {0} (batch {1}).")
+        with
+    { Args = [productId.ToString(), batchId?.ToString() ?? "-"] };
+
+    public static Error StockChangedSinceCount(Guid productId) => Error.Conflict(
+        "StockCount.StockChangedSinceCount", "Stock for product {0} has changed since this line's count was taken - re-count and resubmit.")
+        with
+    { Args = [productId.ToString()] };
 }

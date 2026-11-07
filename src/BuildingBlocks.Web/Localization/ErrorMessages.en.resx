@@ -2356,4 +2356,37 @@
   <data name="StockEntry.AttachmentNotAllowed" xml:space="preserve">
     <value>A proof can be attached or removed only while the entry is a draft; nothing is attached to a cancelled entry.</value>
   </data>
+  <data name="StockCount.ProductNotFound" xml:space="preserve">
+    <value>Product was not found.</value>
+  </data>
+  <data name="StockCount.BatchNotFound" xml:space="preserve">
+    <value>Batch was not found for this product.</value>
+  </data>
+  <data name="StockCount.BatchRequired" xml:space="preserve">
+    <value>A batch-tracked product is counted per batch; choose its batch.</value>
+  </data>
+  <data name="StockCount.BatchNotAllowedForUntrackedProduct" xml:space="preserve">
+    <value>This product is not batch-tracked; do not name a batch for its count line.</value>
+  </data>
+  <data name="StockCount.QuantityMustBeInteger" xml:space="preserve">
+    <value>This product's unit does not allow fractional quantities.</value>
+  </data>
+  <data name="StockCount.ExpiryRequired" xml:space="preserve">
+    <value>A new batch of this product needs an expiry date (or a shelf life on the product).</value>
+  </data>
+  <data name="StockCount.BatchNumberTaken" xml:space="preserve">
+    <value>This product already has a batch with that number; count that batch instead.</value>
+  </data>
+  <data name="StockCount.AlreadyMovedOn" xml:space="preserve">
+    <value>Some of what this count added has already moved on; it can no longer be cancelled.</value>
+  </data>
+  <data name="StockCount.CannotSubmitOwnCount" xml:space="preserve">
+    <value>This count exceeds the approval threshold and requires a different user to submit it.</value>
+  </data>
+  <data name="StockCount.DuplicateLine" xml:space="preserve">
+    <value>This count already has a line for product {0} (batch {1}).</value>
+  </data>
+  <data name="StockCount.StockChangedSinceCount" xml:space="preserve">
+    <value>Stock for product {0} has changed since this line's count was taken - re-count and resubmit.</value>
+  </data>
 </root>

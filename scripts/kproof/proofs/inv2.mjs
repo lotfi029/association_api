@@ -438,6 +438,92 @@ export default async function inv2(f) {
     });
   }
 
+  // ---------------- S3: stock count ----------------
+  if (has('S3')) {
+    const SC = '/api/inventory/stock-counts';
+    const createCount = (body, token = A, expected = [201]) => api('POST', SC, token, { countDate: today(), reason: 'Periodic', reasonText: null, notes: 'KPROOF INV2', isOpening: false, ...body }, expected);
+    const rowsOf = (id) => sql(`select "Id"||' | '||"ProductId"||' | '||coalesce("BatchId"::text,'')||' | '||"SystemQuantity" from inv."StockCountItems" where "CountId"='${id}'`).split('\n').filter(Boolean).map((l) => l.split(' | '));
+    const rowFor = (id, p, b = '') => rowsOf(id).find((r) => r[1] === p && r[2] === b);
+    const putLines = (id, lines, extra = {}, token = A, expected = [204]) => api('PUT', `${SC}/${id}`, token, { countDate: today(), reason: extra.reason ?? 'Periodic', reasonText: null, notes: null, lines, removeItemIds: null }, expected);
+
+    await s.proof('S3.1', 'opening count: CNT- number; rows for active products; a tracked opening row makes a batch with value and supplier, an untracked one goes to that supplier\'s implicit batch', async () => {
+      const wh = (await api('POST', '/api/inventory/warehouses', A, { code: `KPR-I2C-${f.tag}`, nameAr: `KPROOF-مخزن جرد ${f.tag}`, warehouseType: 'Main', address: null, notes: 'KPROOF' })).id;
+      const tk = await f.product('INV2-S3-OT', { tracked: true });
+      const un = await f.product('INV2-S3-OU');
+      const c = await createCount({ warehouseId: wh, isOpening: true, reason: 'Opening' });
+      ok(/^CNT-\d{6}$/.test(c.number), `CNT- number (got ${c.number})`);
+      ok(rowFor(c.id, tk) && rowFor(c.id, un), 'the active products are listed with zero rows');
+      await putLines(c.id, [
+        { itemId: rowFor(c.id, tk)[0], countedQuantity: 6, unitValue: 4, supplierId: f.ids.donor, batchNumber: `KPOP-${f.tag}`, expiryDate: dayOffset(120) },
+        { itemId: rowFor(c.id, un)[0], countedQuantity: 9, unitValue: 2.5, supplierId: f.ids.vendor },
+      ], { reason: 'Opening' });
+      const r = await api('POST', `${SC}/${c.id}/submit`, A, undefined, [200]);
+      eq(r.status, 'Submitted', 'submitted');
+      eq(sql1(`select b."UnitValue"||'|'||b."SupplierId" from inv."ProductBatches" b where b."BatchNumber"='KPOP-${f.tag}'`), `4.00|${f.ids.donor}`, 'tracked opening batch carries value and supplier');
+      eq(sql1(`select b."UnitValue"||'|'||b."SupplierId"||'|'||st."Quantity" from inv."Stock" st join inv."ProductBatches" b on b."Id"=st."BatchId" where st."ProductId"='${un}' and st."WarehouseId"='${wh}'`), `2.50|${f.ids.vendor}|9.000`, 'untracked opening into the supplier/value implicit batch');
+      eq(sql1(`select count(*) from inv."StockTransactions" where "SourceDocumentType"='StockCount' and "SourceDocumentId"='${c.id}' and "TransactionType"=4`), '2', 'two Adjustment ledger rows');
+    });
+
+    const pc = await f.product('INV2-S3-P');
+    if (has('S3')) await entry({ entryType: 'Receipt', purpose: 'Donation', targetWarehouseId: f.ids.main, supplierId: f.ids.donor }, [line(pc, 10)]);
+
+    await s.proof('S3.2', 'periodic count: only counted rows move; the difference is posted; threshold 0 lets the creator submit', async () => {
+      const c = await createCount({ warehouseId: f.ids.main });
+      const row = rowFor(c.id, pc);
+      eq(row[3], '10.000', 'snapshot 10');
+      await putLines(c.id, [{ itemId: row[0], countedQuantity: 7 }]);
+      await api('POST', `${SC}/${c.id}/submit`, A, undefined, [200]);
+      eq(stockOf(pc, f.ids.main), 7, 'stock 7');
+      eq(sql1(`select string_agg("Quantity"::text, ',') from inv."StockTransactions" where "SourceDocumentId"='${c.id}'`), '-3.000', 'only the difference, only the counted row');
+      const d = await api('GET', `${SC}/${c.id}`, A);
+      ok(d.allowedActions.includes('Cancel') && d.ledger.length === 1, 'detail: ledger and cancel');
+      await api('POST', `${SC}/${c.id}/cancel`, A, { reason: 'KPROOF' }, [204]);
+      eq(stockOf(pc, f.ids.main), 10, 'cancel restores 10');
+    });
+
+    await s.proof('S3.3', 'a stale snapshot is refused (StockChangedSinceCount) and nothing moves', async () => {
+      const c = await createCount({ warehouseId: f.ids.main });
+      await putLines(c.id, [{ itemId: rowFor(c.id, pc)[0], countedQuantity: 8 }]);
+      await entry({ entryType: 'Issue', purpose: 'InternalUse', sourceWarehouseId: f.ids.main, reason: 'KPROOF' }, [line(pc, 1)]);
+      await expectCode('stale', 'POST', `${SC}/${c.id}/submit`, A, undefined, 409, 'StockCount.StockChangedSinceCount');
+      eq(stockOf(pc, f.ids.main), 9, 'only the issue moved');
+      eq(sql1(`select "Status" from inv."StockCounts" where "Id"='${c.id}'`), '1', 'still Draft');
+      await api('DELETE', `${SC}/${c.id}`, A, undefined, [204]);
+    });
+
+    await s.proof('S3.4', 'threshold second confirmer: above the threshold the creator is refused, another user submits; the storekeeper can not count', async () => {
+      await api('PUT', '/api/inventory/settings/Inventory.AdjustmentApprovalThreshold', A, { value: '1' }, [204]);
+      try {
+        const c = await createCount({ warehouseId: f.ids.main });
+        await putLines(c.id, [{ itemId: rowFor(c.id, pc)[0], countedQuantity: 6 }]);
+        await expectCode('own count', 'POST', `${SC}/${c.id}/submit`, A, undefined, 403, 'StockCount.CannotSubmitOwnCount');
+        await api('POST', `${SC}/${c.id}/submit`, f.tokens.im, undefined, [200]);
+        eq(stockOf(pc, f.ids.main), 6, 'submitted by a second user');
+      } finally {
+        await api('PUT', '/api/inventory/settings/Inventory.AdjustmentApprovalThreshold', A, { value: '0' }, [204]);
+      }
+      const r = await request('POST', SC, { token: f.tokens.sk, body: { warehouseId: f.ids.main, countDate: today(), isOpening: false, reason: 'Periodic', reasonText: null, notes: null } });
+      eq(r.status, 403, `storekeeper (no StockCounts.*) refused (got ${r.data?.title})`);
+    });
+
+    await s.proof('S3.5', 'untracked decrease is taken oldest batch first; increase goes to the unattributed batch; cancel refused once the added stock moved on', async () => {
+      const u = await f.product('INV2-S3-UO');
+      await entry({ entryType: 'Receipt', purpose: 'Donation', targetWarehouseId: f.ids.main, supplierId: f.ids.donor }, [line(u, 5, { unitValue: 1 })]);
+      await entry({ entryType: 'Receipt', purpose: 'Donation', targetWarehouseId: f.ids.main, supplierId: f.ids.donor }, [line(u, 5, { unitValue: 2 })]);
+      const c = await createCount({ warehouseId: f.ids.main });
+      eq(rowFor(c.id, u)[3], '10.000', 'one summed row');
+      await putLines(c.id, [{ itemId: rowFor(c.id, u)[0], countedQuantity: 3 }]);
+      await api('POST', `${SC}/${c.id}/submit`, A, undefined, [200]);
+      eq(sql(`select b."UnitValue"||':'||st."Quantity" from inv."Stock" st join inv."ProductBatches" b on b."Id"=st."BatchId" where st."ProductId"='${u}' and st."WarehouseId"='${f.ids.main}' order by b."CreatedAtUtc"`), '1.00:0.000\n2.00:3.000', 'oldest emptied first');
+      const up = await createCount({ warehouseId: f.ids.main });
+      await putLines(up.id, [{ itemId: rowFor(up.id, u)[0], countedQuantity: 8 }]);
+      await api('POST', `${SC}/${up.id}/submit`, A, undefined, [200]);
+      eq(sql1(`select st."Quantity" from inv."Stock" st join inv."ProductBatches" b on b."Id"=st."BatchId" where st."ProductId"='${u}' and st."WarehouseId"='${f.ids.main}' and b."SupplierId" is null and b."UnitValue" is null`), '5.000', 'increase into the unattributed batch');
+      await entry({ entryType: 'Issue', purpose: 'InternalUse', sourceWarehouseId: f.ids.main, reason: 'KPROOF' }, [line(u, 7)]);
+      await expectCode('moved on', 'POST', `${SC}/${up.id}/cancel`, A, { reason: 'KPROOF' }, 409, 'StockCount.AlreadyMovedOn');
+    });
+  }
+
   return s.results;
 }
 

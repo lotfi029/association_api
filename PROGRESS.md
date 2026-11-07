@@ -17898,3 +17898,31 @@ Seven findings from the two reviewers (one MAJOR, six MINOR), all confirmed and 
 Re-run after the fixes:
 - `inv2` S1 + S2a + S2b: 27/27;
 - the new `S2b.10` (amend keeps a family return's chosen batch; no duplicate allowed action) passes.
+
+## INV2-S3 — stock count (2026-11-07)
+
+**Built:**
+- `Inventory.Contracts/StockCounts`.
+- `Features/StockCounts/StockCountFeatures.cs`:
+  - create: the snapshot. Non-zero rows, tracked per batch, untracked summed; an opening count also lists every active non-lendable product.
+  - update: the header; counted quantities; rows added or removed; the opening fields.
+  - delete.
+  - submit: ConfirmAdjustment's compare-and-set ported, with:
+    - untracked rows locked FOR UPDATE and decreased oldest first;
+    - an increase into the unattributed batch, or for an opening count the supplier/value batch;
+    - a new opening batch for a tracked row;
+    - threshold 0 = off.
+  - cancel: reverses the count's ledger rows; `AlreadyMovedOn` once its stock has moved.
+  - list and detail.
+- Routes `/api/inventory/stock-counts` (`StockCounts.*` or `Kitchen.Store.Operate`, G5 on the count's warehouse).
+- 11 new error codes, each in both resx files.
+
+**Proofs** (`INV2_PHASES=S3`), 5/5:
+```
+PASS inv2 S3.1 - opening count: CNT- number; rows for active products; a tracked opening row makes a batch with value and supplier, an untracked one goes to that supplier's implicit batch
+PASS inv2 S3.2 - periodic count: only counted rows move; the difference is posted; threshold 0 lets the creator submit
+PASS inv2 S3.3 - a stale snapshot is refused (StockChangedSinceCount) and nothing moves
+PASS inv2 S3.4 - threshold second confirmer: above the threshold the creator is refused, another user submits; the storekeeper can not count
+PASS inv2 S3.5 - untracked decrease is taken oldest batch first; increase goes to the unattributed batch; cancel refused once the added stock moved on
+```
+The proof sets the threshold to 1 and puts it back to 0 in a `finally` block; the live setting is 0 again.

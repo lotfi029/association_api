@@ -2368,4 +2368,37 @@
   <data name="StockEntry.AttachmentNotAllowed" xml:space="preserve">
     <value>يُرفق إثبات الاستلام أو يُحذف ما دامت الحركة مسودة فقط، ولا يُرفق شيء بحركة ملغاة.</value>
   </data>
+  <data name="StockCount.ProductNotFound" xml:space="preserve">
+    <value>الصنف غير موجود.</value>
+  </data>
+  <data name="StockCount.BatchNotFound" xml:space="preserve">
+    <value>الدفعة غير موجودة لهذا الصنف.</value>
+  </data>
+  <data name="StockCount.BatchRequired" xml:space="preserve">
+    <value>هذا الصنف يتتبع الدفعات ويُجرد لكل دفعة؛ اختر الدفعة.</value>
+  </data>
+  <data name="StockCount.BatchNotAllowedForUntrackedProduct" xml:space="preserve">
+    <value>هذا الصنف لا يتتبع الدفعات؛ لا تحدد دفعة لسطر الجرد.</value>
+  </data>
+  <data name="StockCount.QuantityMustBeInteger" xml:space="preserve">
+    <value>وحدة هذا الصنف لا تقبل الكسور.</value>
+  </data>
+  <data name="StockCount.ExpiryRequired" xml:space="preserve">
+    <value>الدفعة الجديدة لهذا الصنف تحتاج تاريخ صلاحية (أو مدة صلاحية على الصنف).</value>
+  </data>
+  <data name="StockCount.BatchNumberTaken" xml:space="preserve">
+    <value>لهذا الصنف دفعة بهذا الرقم؛ اجرد تلك الدفعة بدلًا من ذلك.</value>
+  </data>
+  <data name="StockCount.AlreadyMovedOn" xml:space="preserve">
+    <value>بعض ما أضافه هذا الجرد خرج بالفعل؛ لم يعد إلغاؤه ممكنًا.</value>
+  </data>
+  <data name="StockCount.CannotSubmitOwnCount" xml:space="preserve">
+    <value>هذا الجرد يتجاوز حد الاعتماد ويحتاج مستخدمًا آخر لإرساله.</value>
+  </data>
+  <data name="StockCount.DuplicateLine" xml:space="preserve">
+    <value>في هذا الجرد سطر للصنف {0} (الدفعة {1}) بالفعل.</value>
+  </data>
+  <data name="StockCount.StockChangedSinceCount" xml:space="preserve">
+    <value>تغيّر رصيد الصنف {0} منذ أُخذ جرد هذا السطر - أعد الجرد ثم أرسل.</value>
+  </data>
 </root>

@@ -11,7 +11,7 @@ Long-term memory: `docs/INV2-CONTEXT.md`. Proofs: PROGRESS.md `## INV2-*`.
 | S1 | done | (this commit: INV2-S1) | 2026-11-07 02:38 | 2026-11-07 03:00 |
 | S2a | done | (this commit: INV2-S2a) | 2026-11-07 03:05 | 2026-11-07 03:35 |
 | S2b | done | (this commit: INV2-S2b) | 2026-11-07 03:36 | 2026-11-07 03:50 |
-| S3 | pending | | | |
+| S3 | done | (this commit: INV2-S3) | 2026-11-07 03:52 | 2026-11-07 04:00 |
 | S4 | pending | | | |
 | S5 | pending | | | |
 | S6 | pending | | | |
@@ -20,7 +20,7 @@ Long-term memory: `docs/INV2-CONTEXT.md`. Proofs: PROGRESS.md `## INV2-*`.
 | Z | pending | | | |
 
 ## Current
-Phase S2b (transfers, family returns, kitchen-return receive, cancel, amend, attachments).
+Phase S4 (re-wire consumers). S3 review running.
 
 ## DECISIONS
 - D-RUN-1: work and push on `claude/festive-mayer-tn3amq` in both repos (the harness-designated branch, cut from
@@ -99,6 +99,12 @@ Phase S2b (transfers, family returns, kitchen-return receive, cancel, amend, att
 - S2b-5 (review note, conservative): a one-step transfer into a kitchen store also needs the store's own G5 write gate
   (managed-from mode included), since it is the store's receive; into a main warehouse the target only has to be visible
   (plan §2.7).
+
+- S3-1: a count row with no counted quantity is left out at submit (not counted ≠ counted zero).
+- S3-2: TransitLoss can't be chosen by hand for a count (INV-FIX-4/M4); the transit loss is the automatic Loss entry (P9).
+- S3-3: a tracked opening row with no batch number gets `B-<yyMMdd>-<count digits>-<row id prefix>`; a number already used
+  by the product is refused (`StockCount.BatchNumberTaken` - count that batch instead).
+- S3-4: count routes admit `Kitchen.Store.Operate` like the old adjustment routes; the handler's G5 gate narrows it.
 
 ## DEVIATIONS
 - DV-1: `INVENTORY-SIMPLIFY-RECOMMENDATION.md` and `INVENTORY-WORKFLOW-REVIEW.md` were not provided (only the plan,
