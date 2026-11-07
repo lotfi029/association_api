@@ -44,14 +44,17 @@ internal sealed class UnitCostEstimator(InventoryDbContext db, ISupplierCatalogu
         rows = [.. rows.Where(r => r.LastKnownUnitValue is > 0)];
 
         // Receipts: the latest valued confirmed line per (product, supplier) - SQL DISTINCT ON, never every receipt.
-        int confirmed = (int)ReceiptStatus.Confirmed;
+        // INV2-S4: a receipt is a Submitted Donation/Purchase stock entry (IN-).
+        int submitted = (int)StockEntryStatus.Submitted;
+        int[] receiptPurposes = [(int)StockEntryPurpose.Donation, (int)StockEntryPurpose.Purchase];
         List<LatestReceiptRow> receiptRows = await db.Database.SqlQuery<LatestReceiptRow>($"""
             SELECT DISTINCT ON (i."ProductId", r."SupplierId")
-                   i."ProductId", r."SupplierId", i."UnitValue", r."ReceiptDate", r."CreatedAtUtc"
-            FROM inv."StockReceiptItems" i
-            JOIN inv."StockReceipts" r ON r."Id" = i."ReceiptId"
-            WHERE r."Status" = {confirmed} AND i."UnitValue" > 0 AND i."ProductId" = ANY({ids})
-            ORDER BY i."ProductId", r."SupplierId", r."ReceiptDate" DESC, r."CreatedAtUtc" DESC
+                   i."ProductId", r."SupplierId", i."UnitValue", r."PostingDate" AS "ReceiptDate", r."CreatedAtUtc"
+            FROM inv."StockEntryItems" i
+            JOIN inv."StockEntries" r ON r."Id" = i."EntryId"
+            WHERE r."Status" = {submitted} AND r."IsActive" AND r."Purpose" = ANY({receiptPurposes}) AND r."SupplierId" IS NOT NULL
+              AND i."UnitValue" > 0 AND i."ProductId" = ANY({ids})
+            ORDER BY i."ProductId", r."SupplierId", r."PostingDate" DESC, r."CreatedAtUtc" DESC
             """).ToListAsync(ct);
 
         Guid[] supplierIds = [.. rows.Select(r => r.SupplierId).Union(receiptRows.Select(r => r.SupplierId)).Distinct()];
@@ -101,18 +104,19 @@ internal sealed class SeasonInventoryReader(InventoryDbContext db) : ISeasonInve
 #pragma warning disable AMS0002 // season inputs for a kitchen-scoped caller - see class doc comment
     public async Task<IReadOnlyList<SeasonReceiptRef>> GetReceiptsAsync(Guid seasonId, CancellationToken ct = default)
     {
-        var receipts = await db.StockReceipts.AsNoTracking()
-            .Where(r => r.SeasonId == seasonId && r.Status == ReceiptStatus.Confirmed)
-            .OrderBy(r => r.ReceiptDate).ThenBy(r => r.ReceiptNumber)
-            .Select(r => new { r.Id, r.ReceiptNumber, r.SupplierId, r.ReceiptDate, r.PurchaseOrderId })
+        var receipts = await db.StockEntries.AsNoTracking()
+            .Where(r => r.SeasonId == seasonId && r.Status == StockEntryStatus.Submitted && r.IsActive
+                && (r.Purpose == StockEntryPurpose.Donation || r.Purpose == StockEntryPurpose.Purchase))
+            .OrderBy(r => r.PostingDate).ThenBy(r => r.Number)
+            .Select(r => new { r.Id, r.Number, SupplierId = r.SupplierId!.Value, r.PostingDate, r.PurchaseOrderId })
             .ToListAsync(ct);
         Guid[] ids = [.. receipts.Select(r => r.Id)];
-        ILookup<Guid, SeasonReceiptLine> lines = (await db.StockReceiptItems.AsNoTracking()
-                .Where(i => ids.Contains(i.ReceiptId))
-                .Select(i => new { i.ReceiptId, i.ProductId, i.Quantity, i.UnitValue })
+        ILookup<Guid, SeasonReceiptLine> lines = (await db.StockEntryItems.AsNoTracking()
+                .Where(i => ids.Contains(i.EntryId))
+                .Select(i => new { i.EntryId, i.ProductId, i.Quantity, i.UnitValue })
                 .ToListAsync(ct))
-            .ToLookup(i => i.ReceiptId, i => new SeasonReceiptLine(i.ProductId, i.Quantity, i.UnitValue));
-        return [.. receipts.Select(r => new SeasonReceiptRef(r.Id, r.ReceiptNumber, r.SupplierId, r.ReceiptDate, r.PurchaseOrderId, [.. lines[r.Id]]))];
+            .ToLookup(i => i.EntryId, i => new SeasonReceiptLine(i.ProductId, i.Quantity, i.UnitValue));
+        return [.. receipts.Select(r => new SeasonReceiptRef(r.Id, r.Number, r.SupplierId, r.PostingDate, r.PurchaseOrderId, [.. lines[r.Id]]))];
     }
 #pragma warning restore AMS0002
 
@@ -153,10 +157,11 @@ internal static class PurchaseOrderLines
             .Where(l => purchaseOrderIds.Contains(l.PurchaseOrderId))
             .Select(l => new { l.PurchaseOrderId, l.ProductId, l.Quantity, l.ReceivedQuantity, l.EstimatedUnitCost })
             .ToListAsync(ct);
-        var received = await db.StockReceiptItems.AsNoTracking()
+        var received = await db.StockEntryItems.AsNoTracking()
             .Where(i => i.UnitValue != null)
-            .Join(db.StockReceipts.Where(r => r.PurchaseOrderId != null && purchaseOrderIds.Contains(r.PurchaseOrderId.Value) && r.Status == ReceiptStatus.Confirmed),
-                i => i.ReceiptId, r => r.Id, (i, r) => new { PurchaseOrderId = r.PurchaseOrderId!.Value, i.ProductId, i.Quantity, UnitValue = i.UnitValue!.Value })
+            .Join(db.StockEntries.Where(r => r.PurchaseOrderId != null && purchaseOrderIds.Contains(r.PurchaseOrderId.Value)
+                    && r.Status == StockEntryStatus.Submitted && r.IsActive),
+                i => i.EntryId, r => r.Id, (i, r) => new { PurchaseOrderId = r.PurchaseOrderId!.Value, i.ProductId, i.Quantity, UnitValue = i.UnitValue!.Value })
             .ToListAsync(ct);
         var byKey = received.GroupBy(r => (r.PurchaseOrderId, r.ProductId)).ToDictionary(g => g.Key, g => g.ToList());
 

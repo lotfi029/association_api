@@ -21,6 +21,16 @@ BEGIN
 END
 $grants$;
 
+-- INV2-S5 (review M-9): inv_legacy holds the nine old inventory documents, frozen history (D9) - the app may read it, never
+-- write it. Guarded: the schema exists only after INV2_S5_MigrateDocuments.
+DO $legacy$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'inv_legacy') THEN
+        EXECUTE 'REVOKE INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA inv_legacy FROM ams_app';
+    END IF;
+END
+$legacy$;
+
 -- D1: the insert-only ledgers stay insert-only for the app role too. These are exactly the tables the migrations
 -- REVOKE UPDATE, DELETE ... FROM PUBLIC (deploy/migrate/check-ledgers.sh fails CI if the two lists disagree). The
 -- BEFORE UPDATE OR DELETE / BEFORE TRUNCATE triggers stay the guard for the owner; this makes the app role refused at

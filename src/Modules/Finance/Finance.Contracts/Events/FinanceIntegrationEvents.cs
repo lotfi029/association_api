@@ -3,7 +3,7 @@ using BuildingBlocks.Events;
 namespace Finance.Contracts.Events;
 
 /// <summary>
-/// F6 (D-FIN-3/D-FIN-20, widened by O5). Raised by Inventory's <c>ConfirmStockReceiptHandler</c>, in the same save as the
+/// F6 (D-FIN-3/D-FIN-20, widened by O5). Raised by Inventory's stock entry submit (INV2; was <c>ConfirmStockReceiptHandler</c>), in the same save as the
 /// stock write, when a Goods receipt from a <b>Vendor</b> is confirmed - into a kitchen store or against a kitchen-raised
 /// purchase order (<see cref="KitchenId"/> set: a Kitchen-fund draft under «مشتريات المطبخ») or into a main warehouse
 /// (<see cref="KitchenId"/> null: a General-fund draft under «مشتريات المخزن»). A donor's receipt raises nothing (in-kind value
@@ -22,7 +22,7 @@ public sealed record VendorReceiptConfirmed(
     Guid ReceiptId, string ReceiptNumber, DateOnly ReceiptDate, Guid SupplierId, Guid WarehouseId, Guid? KitchenId,
     Guid? PurchaseOrderId, Guid? SeasonId, decimal ValuedTotal, int ValuedLineCount, int UnvaluedLineCount) : IIntegrationEvent;
 
-/// <summary>F6. Raised by the Confirmed branch of Inventory's <c>CancelStockReceiptHandler</c> (the only path that changes a
+/// <summary>F6. Raised by Inventory's stock entry cancel of a submitted receipt (INV2; was <c>CancelStockReceiptHandler</c> - the only path that changes a
 /// confirmed receipt's status, F0 N5), vendor receipts only. Finance cancels the draft (Draft/Pending, with the history
 /// reason «أُلغي إيصال الاستلام») or flags an approved one <c>NeedsReview</c>. Same shipping rule as above.</summary>
 public sealed record VendorReceiptCancelled(

@@ -26,7 +26,7 @@ public interface IProductDirectory
 /// <summary>Kitchen (K0) added <see cref="UnitOfMeasureId"/>, <see cref="UnitNameAr"/> and
 /// <see cref="AllowsFractions"/> - a recipe ingredient's <c>QuantityPerYield</c> and every request/
 /// write-off quantity must respect the product's own unit rule, the same check
-/// <c>AddDistributionItemHandler</c> already makes inline against a direct
+/// the stock entry line rules (<c>QuantityRules</c>) make against a direct
 /// <c>Inventory.Domain.Lookups.UnitOfMeasure</c> read (a read Kitchen cannot make itself, since
 /// only <c>Inventory.Contracts</c> types are public).</summary>
 public sealed record ProductRef(

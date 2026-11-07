@@ -513,7 +513,7 @@ internal sealed class CancelPurchaseOrderHandler(InventoryDbContext db, IWarehou
         // caller's VIEW scope, a caller who can operate the PO's warehouse but not view it (OperateAll without
         // ViewAllWarehouses) saw no receipts and could cancel a PO with a pending one. (The method already
         // calls EnsureWarehouseWritableAsync above, so AMS0002 needs no pragma here.)
-        if (await db.StockReceipts.AnyAsync(r => r.PurchaseOrderId == order.Id && r.Status != ReceiptStatus.Cancelled, ct))
+        if (await db.StockEntries.AnyAsync(e => e.IsActive && e.PurchaseOrderId == order.Id && e.Status != StockEntryStatus.Cancelled, ct))
         {
             return Result.Failure(PurchaseOrderErrors.HasReceipts);
         }
@@ -569,7 +569,7 @@ internal sealed class ClosePurchaseOrderShortHandler(InventoryDbContext db, IWar
         }
 
         // FIX-4 (M1): a Draft receipt against this PO could never be confirmed after the close - cancel it first.
-        if (await db.StockReceipts.AnyAsync(r => r.PurchaseOrderId == order.Id && r.Status == ReceiptStatus.Draft, ct))
+        if (await db.StockEntries.AnyAsync(e => e.IsActive && e.PurchaseOrderId == order.Id && e.Status == StockEntryStatus.Draft, ct))
         {
             return Result.Failure(PurchaseOrderErrors.HasDraftReceipts);
         }

@@ -17717,3 +17717,422 @@ Column order is unchanged and still asserted.
   none (the `kw` runner creates one).
 - `fc1 1.5` and `fc1 1.9` need rows written before the `FamilyRenameV1` migration (`scripts/fc/seed-edge-pre-a1.mjs`
   must run on a pre-A1 schema).
+
+## INV2-S0 — survey, fixture and baseline (2026-11-06)
+
+Plan `docs/INVENTORY-SIMPLIFY-PLAN.md` §3 S0 + `docs/INV2-RUN-PLAN.md` (owner amendments A1–A7, S1–S7). No product
+code changed: only `docs/`, `scripts/inv2/`, PROGRESS.md and CLAUDE.md.
+
+**Environment.** Fresh cloud container. `scripts/cloud-setup.sh` failed once at step c ("Run dotnet tool restore":
+`dotnet-ef` is a local tool) → `dotnet tool restore`, re-run → exit 0: .NET SDK 10.0.4xx, Postgres 17.11 in docker
+(`ams-modular-postgres`, :5544), build `-warnaserror` green, the 7 contexts migrated, API healthy on :5280 at 22:05:09.
+`cloud-seed-users.sh` failed with `400 Auth.PasswordRequiresDigit` (the environment's test password has no digit) →
+D-RUN-4: every shell derives a policy-valid password in-process (`$HOME/.inv2-env`, no secret value stored) → seed
+users exit 0 (12 kproof users), `cloud-kproof-data.sh` exit 0 (scopes ok for Storekeeper, KitchenManager, Cook).
+
+**Touchpoints** (`docs/INV2-TOUCHPOINTS.md`, 550 lines): an Explore sweep of the API (all modules, scripts, deploy) and
+of the web. Findings that matter:
+- the 15 old DbSets (`InventoryDbContext.cs:56-77`) and 7 old `SourceDocumentType` values (`StockReceipt`,
+  `Distribution`, `StockReturn`, `StockTransfer`, `StockAdjustment`, `KitchenIssue`, `KitchenReturnReceipt`);
+- **A6: no module outside Inventory references an old item id** — only header ids cross (Finance
+  `SourceReceiptId`/`VendorReceipt*.ReceiptId`, Kitchen `KitchenDelivery.SourceIssueId/Number`, Kitchen receipt refs),
+  so new item ids are safe;
+- **D8/P3: ContributionKinds is read only by Inventory** (receipt validation + `StockReceived.ContributionKindId`);
+- **P7 settings read-map**: `Inventory.DefaultWarehouseId` and `Inventory.TransactionRetentionYears` have no runtime
+  reader today; `RequireDistributionProof` and `AdjustmentApprovalThreshold` are read only by old-document handlers
+  and move to Issue/Family and StockCount; every other key keeps its readers;
+- **A4c**: production migrations run as the `POSTGRES_USER` superuser through `deploy/migrate/run.sh`
+  (`psql -v ON_ERROR_STOP=1 --single-transaction`, one transaction per context), the role that owns
+  `inv."StockTransactions"`; the API runs as `ams_app`.
+- Missing sources: `INVENTORY-SIMPLIFY-RECOMMENDATION.md` and `INVENTORY-WORKFLOW-REVIEW.md` were not provided (DV-1).
+
+**Fixture (A1/A2)** through the OLD API, `scripts/inv2/fixture.mjs`, before any code change — every A2 item built
+(`docs/INV2-FIXTURE.md`): receipts Draft/Confirmed/Cancelled (incl. a cancelled Draft), a vendor receipt on a PO
+closed short (PO status 6), a lendable receipt (3 units, one handed over), two lines on one batch, an untracked line
+without value; distributions Draft / with proof / FEFO split (55 over a 50-unit batch → 2 rows) / batch override /
+source = Supplier / Cancelled; returns FromBeneficiary linked, ToSupplier, Cancelled; transfers Draft, Dispatched,
+Received full, Received short (5 → 3, TransitLoss adjustment auto-created), Cancelled after dispatch; adjustments Draft,
+tracked, untracked +3 and −4, Other with text; kitchen issue Confirmed on a request + Draft; kitchen return receipts
+Pending + Received short; a family with a Confirmed distribution merged into another (204). The first run stopped on a
+wrong column name in the script (`StockTransferItems.Quantity` → `DispatchedQuantity`); its rows stay (BR-007).
+
+**Baseline** (`scripts/inv2/baseline.sh`, `baseline/metrics.sql`, `baseline/documents.sql`; `verify.sh` + `verify.sql`):
+```
+stock.rows|24   stock.md5|f62126d9b86fd7715a5e1cf8b103f6f6   stock.total|212.000
+ledger.rows|69  ledger.sum.md5|f79b1683fa386b3fdfa203d302bd4459  ledger.quantity.md5|1a95f60c6f9987242932edf190bb8911
+ledger.type: StockReceipt 24, Distribution 16, StockReturn 8, StockTransfer 11, StockAdjustment 4, KitchenIssue 2,
+             KitchenReturnReceipt 2, Lending 2
+products.batchTracked|8/14   batches.rows|18   lendableUnits.rows|6
+doc.StockReceipts 1=2 2=13 3=4 · Distributions 1=2 2=10 3=2 · StockReturns 1.2=2 2.2=2 2.3=2 ·
+StockTransfers 1=2 2=3 3=3 4=1 · StockAdjustments 1=1 2=5 · KitchenIssues 1=1 2=1 · KitchenReturnReceipts 1=1 2=1 ·
+DistributionProofFiles 2 · items: Receipt 28, Distribution 16, Return 6, Transfer 9, Adjustment 6, KitchenIssue 3,
+KitchenReturnReceipt 3
+```
+`bash scripts/inv2/verify.sh ams_modular /home/user/backups/inv2-baseline-S0.txt` → `verify: invariants identical
+(9 metrics)`; `verify.sql` → triggers enabled. Dump `inv2-S0-20261106-2213.dump`, 631,709 bytes, 156 table-data
+entries (container `pg_dump` 17 — the host's is 16 and refuses a 17 server).
+
+**Old-handler gate list** for S2/S3: `docs/INV2-GATES.md` (Explore extraction, file:line per check/effect).
+
+## INV2-S1 — schema and domain, additive (2026-11-07)
+
+**Built.** `Inventory.Domain`: `StockEntries/StockEntry` (+ `StockEntryHeader`, §2.2 matrix in `ValidateHeader`, lifecycle
+Submit / MarkInTransit / Receive / Cancel / Delete / CreateAmendment, `CreateBySystem`), `StockEntryItem` (`Narrow`,
+`SplitInto`, `CopyTo`, `Receive`), `StockCounts/StockCount` + `StockCountItem`, `Attachments/Attachment`, the enums
+(`Enums/StockEntryEnums.cs`), `Errors/StockEntryErrors.cs` (StockEntry.* and StockCount.*; resx ar + en for every code).
+`Warehouse.RequireReceiving` (+ `SetRequireReceiving`), `ProductBatch.SourceEntryId`, `LendableUnit.SourceEntryId`,
+`Products.IsBatchTracked` column default false. `Configurations/StockEntryConfigurations.cs`; `DocumentNumbering.NextAsync`
+with a separator + `StockEntrySequences`. Migration `INV2_S1_StockEntries` (5 tables, 7 CHECKs on StockEntries, 2 on counts,
+item CHECKs, 4 sequences, FKs `SourceEntryId → StockEntries`).
+
+**Data protection (S1).** Dump `inv2-S1-pre2-20261107-0254.dump` (641,674 bytes). Applied on dev through `cloud-setup.sh`
+(exit 0, API healthy). `verify.sh ams_modular inv2-baseline-S1-pre2.txt` → `verify: invariants identical (9 metrics)`,
+`verify.sql: triggers enabled, ledger sources resolve`. Scratch: pre-S1 dump restored into `ams_scratch`, `s1-up.sql` →
+invariants identical; `s1-down.sql` → `diff` with the pre-S1 baseline empty (`Up->Down = pre-S1 baseline (44 metrics)`), 0 of
+the 5 new tables left; `ams_scratch` dropped. `Products` batch-tracked 8/14 before and after the migration (owner S4; the
+later 8/15 is a proof product created by S1.3, not a changed row).
+
+The migration was scaffolded twice: the review fixes changed the schema, so dev was taken back with the first version's Down
+(0 INV2 rows in `__EFMigrationsHistory`), the migration removed and re-scaffolded, and the whole procedure re-run on the new
+one. The first pre-S1 baseline differs from the second only by the old documents S1.3 created through the old API between
+the two runs (receipts 13 → 15 confirmed, ledger 69 → 77 rows) - added data, nothing changed or lost.
+
+**Proofs** (`node scripts/kproof/proofs/run.mjs inv2`):
+```
+PASS inv2 S1.1 - new tables, CHECK constraints and sequences exist; the ledger trigger is enabled
+PASS inv2 S1.2 - CHECK constraints reject an Issue without a source, a Transfer to itself and a Loss without a reason
+PASS inv2 S1.4 - review fixes: stock source pairing, purpose links, kitchen return reference and opening reason are enforced
+PASS inv2 S1.3 - the old model still works: one document of every old kind through its old route
+```
+psql (S1.2, rolled back): `issue-no-source` → `violates check constraint "CK_StockEntries_Warehouses"`; `transfer-same` →
+`CK_StockEntries_Warehouses`; `loss-no-reason` → `CK_StockEntries_Party`.
+
+**Gates.** `dotnet build Ams.Modular.slnx -warnaserror` 0 errors; `scripts/format-check.sh` exit 0 (nameEn, domain-throws:
+Inventory.Domain has no throw); `check-resx.mjs` 0 missing in every module.
+
+**Review (R1-R5).** Two parallel reviewers: plan conformity (11 findings, 2 MAJOR) and data/migration safety (7, 3 MAJOR);
+16 distinct findings, all CONFIRMED and fixed (one adjusted: a PO may link a Donation too - P4, S1-3). Table in
+`docs/INV2-RUN-STATE.md` `## REVIEW S1`. No second round needed: each MAJOR fix is a schema rule proved by S1.4 and the
+scratch Up/Down.
+
+## INV2-S2a — stock entries: create, update, delete, submit of receipts and issues (2026-11-07)
+
+**Built.**
+- `Inventory.Contracts/StockEntries`: inputs, commands, queries, DTOs.
+- 9 permissions `Inventory.StockEntries.{View,Create,Submit,Receive,Cancel,Attach}` and `Inventory.StockCounts.{View,Create,Submit}`. Catalog 208 → 217.
+- `Seed.InventorySimplifyGrantsV1`: add-only; copies grants from role claims, user claims and live grant overrides, per plan §4.
+- `Features/StockEntries/*`:
+  - `StockEntryAccess`: G4/G5 per purpose; Loss/InternalUse also need StockCounts.*.
+  - `StockEntryInput`: header and line validators.
+  - `StockEntryRules`: header and line gates, ported from INV2-GATES.
+  - `StockEntryAllocation`: FEFO with a per-purpose cut-off; overrides.
+  - `StockEntrySubmitter`: Donation/Purchase receipt; Family, Kitchen, SupplierReturn, InternalUse and Loss issue.
+  - Commands: create (with D1 `submit`), update, delete, submit.
+  - Queries: list (counts by type, q), detail (items, ledger, attachments, allowed actions), allocation preview.
+- Routes `/api/inventory/stock-entries`.
+- Watched set + `StockEntry`, `StockCount`.
+- The open-document checks see stock entries: lendable toggle, kitchen link, PO cancel and close-short.
+
+**Proofs** (runner `inv2`, `INV2_PHASES=S2a`, live dev DB), 13/13:
+```
+PASS inv2 S2a.1 - donation Save & Submit: IN- number, stock up, StockEntry ledger rows, StockReceived, auto batch number on a tracked line
+PASS inv2 S2a.2 - purchase: vendor + PO -> VendorReceiptConfirmed and PO progress; supplier type and PO match are enforced
+PASS inv2 S2a.3 - lendable receipt creates one unit per piece, linked to the entry
+PASS inv2 S2a.4 - family issue: FEFO splits one line across two batches, skips the expired one; lines share LineNo
+PASS inv2 S2a.5 - an explicit batch without the override permission is 403; insufficient stock is 409 with no entry and no movement
+PASS inv2 S2a.6 - a family issue from a kitchen store is refused
+PASS inv2 S2a.7 - kitchen issue: a request closed after the draft is 409 at submit; Save & Submit on an open request publishes MaterialsIssuedToKitchen
+PASS inv2 S2a.8 - supplier return, internal use and loss Save & Submit move stock out
+PASS inv2 S2a.9 - warehouse scope: an out-of-scope warehouse is 404 on create and on read
+PASS inv2 S2a.10 - Seed.InventorySimplifyGrantsV1 ran once; the storekeeper holds the new StockEntries permissions
+PASS inv2 S2a.12 - review fixes: write-off gate, no hand-made transit loss, no type change, tracked expiry path, expired batch back to its supplier
+PASS inv2 S2a.13 - review fixes: a Draft entry on a PO blocks its cancel; an out-of-scope entry is 404 before any permission 403
+PASS inv2 S2a.11 - draft lifecycle: create, update, delete -> 404; submit twice -> 409; kitchen return cannot be created by hand
+```
+- Seed marker «role claims 15, user claims 0, user permission overrides 0».
+- Live role counts: Admin 217, InventoryManager 90, Storekeeper 48.
+
+**Old model still green** (inv2 S1 + kw ds ks1 ks2 se1 se2 se3 fix1 fix2 fix4 fix5 fix6 rv3 rv4 kx kxf6 fin6 bs): every proof passes except these five, none caused by INV2:
+- ds 10: my S2a.9 reused the shared fixture's warehouse code `KPR-O-<tag>`. Fixed with code `KPR-I2O-`; ds then passes.
+- ds C1: the known order dependency (PROGRESS line 17134); ds alone 11/11.
+- fix5 6: expects 28 `inv` tables, but master has had 38 since LR.
+- bs A4.3: expects 6 probe counts, but LR added the lending probe, so there are 7.
+- bs A6.1: a Finance CSV date check (`/api/finance/assets?format=csv`); INV2 touches no Finance code.
+
+**Gates:** build -warnaserror 0 errors; `format-check.sh` exit 0; resx Inventory 281 codes, 0 missing.
+**Review:** two reviewers. 15 findings: 12 confirmed and fixed, 2 deferred (MINOR), 0 rejected. See RUN-STATE `## REVIEW S2a`.
+
+## INV2-S2b — transfers, family returns, receive, cancel, amend, attachments (2026-11-07)
+
+**Built:**
+- `StockEntryMovements`:
+  - transfer submit: one step, or InTransit when the target has `RequireReceiving` (D2);
+  - family-return submit: linked and capped per (product, batch) under the issue's row lock, or unlinked into the unattributed batch (D3);
+  - receive: an InTransit transfer, or a system Draft kitchen return. A short transfer gets an automatic Submitted Loss that moves no stock (P9).
+- `StockEntryCanceller`: reverses the entry's own ledger rows. A receipt also gets:
+  - the closed-short PO lock;
+  - voiding of untouched lendable units;
+  - the PO amounts put back, with PurchaseOrderReceived;
+  - VendorReceiptCancelled.
+- Handlers: receive, cancel, amend (`<original>-<n>`), attachment upload/remove/download, and `PUT warehouses/{id}/require-receiving`.
+- The detail's `AllowedActions` match what the handlers accept.
+
+**Proofs** (`INV2_PHASES=S2b`), 9/9:
+```
+PASS inv2 S2b.1 - one-step transfer: TRF- number, the same batch leaves the source and arrives at the target, Submitted
+PASS inv2 S2b.2 - two-step transfer: InTransit (no target row), short receive needs a reason, then an automatic Submitted Loss that moves nothing
+PASS inv2 S2b.3 - an InTransit transfer cancelled puts the stock back at the source
+PASS inv2 S2b.4 - family return linked to its issue: capped per (product, batch); an issue with a return can not be cancelled; return cancel then issue cancel
+PASS inv2 S2b.5 - unlinked family return: an untracked product goes to the unattributed batch; a tracked one needs a batch
+PASS inv2 S2b.6 - receipt cancel: refused once the goods moved on; a vendor purchase cancel reverses stock, the PO and raises VendorReceiptCancelled
+PASS inv2 S2b.7 - amend: a cancelled entry becomes a new Draft <number>-1 with its lines; a second live amendment is refused; after deleting it the next is -2
+PASS inv2 S2b.8 - attachments: a proof on a Draft is listed and downloads; a renamed file is refused; no proof change after submit; removal keeps the file
+PASS inv2 S2b.9 - a system kitchen return (Draft) is received into its batch; a shortfall needs a reason; a kitchen issue can not be cancelled
+```
+**Review:** two reviewers are still running. Their findings land in a follow-up commit (`INV2-S2b review fixes`).
+
+### INV2-S2b review fixes
+Seven findings from the two reviewers (one MAJOR, six MINOR), all confirmed and fixed. The table is in RUN-STATE
+`## REVIEW S2b`. Decision S2b-5 adds the kitchen-store G5 gate on a one-step transfer's target.
+
+Re-run after the fixes:
+- `inv2` S1 + S2a + S2b: 27/27;
+- the new `S2b.10` (amend keeps a family return's chosen batch; no duplicate allowed action) passes.
+
+## INV2-S3 — stock count (2026-11-07)
+
+**Built:**
+- `Inventory.Contracts/StockCounts`.
+- `Features/StockCounts/StockCountFeatures.cs`:
+  - create: the snapshot. Non-zero rows, tracked per batch, untracked summed; an opening count also lists every active non-lendable product.
+  - update: the header; counted quantities; rows added or removed; the opening fields.
+  - delete.
+  - submit: ConfirmAdjustment's compare-and-set ported, with:
+    - untracked rows locked FOR UPDATE and decreased oldest first;
+    - an increase into the unattributed batch, or for an opening count the supplier/value batch;
+    - a new opening batch for a tracked row;
+    - threshold 0 = off.
+  - cancel: reverses the count's ledger rows; `AlreadyMovedOn` once its stock has moved.
+  - list and detail.
+- Routes `/api/inventory/stock-counts` (`StockCounts.*` or `Kitchen.Store.Operate`, G5 on the count's warehouse).
+- 11 new error codes, each in both resx files.
+
+**Proofs** (`INV2_PHASES=S3`), 5/5:
+```
+PASS inv2 S3.1 - opening count: CNT- number; rows for active products; a tracked opening row makes a batch with value and supplier, an untracked one goes to that supplier's implicit batch
+PASS inv2 S3.2 - periodic count: only counted rows move; the difference is posted; threshold 0 lets the creator submit
+PASS inv2 S3.3 - a stale snapshot is refused (StockChangedSinceCount) and nothing moves
+PASS inv2 S3.4 - threshold second confirmer: above the threshold the creator is refused, another user submits; the storekeeper can not count
+PASS inv2 S3.5 - untracked decrease is taken oldest batch first; increase goes to the unattributed batch; cancel refused once the added stock moved on
+```
+The proof sets the threshold to 1 and puts it back to 0 in a `finally` block; the live setting is 0 again.
+
+## INV2-S4 — consumers read stock entries and counts (2026-11-07)
+
+**Re-wired** (every reader that used an old document table now reads `StockEntries` / `StockCounts`):
+- `MaterialsReturnedFromKitchenHandler`: one system Draft Receipt/KitchenReturn entry per warehouse
+  (`ExternalRefType = KitchenMaterialReturn`), idempotent on (ref, id, target warehouse); received through
+  `stock-entries/{id}/receive`.
+- New `Inventory.Infrastructure/StockEntryLedger.cs`: the ledger source names and the P1 legacy status words.
+- Kitchen-facing readers: `KitchenStoreStockReader` (pending returns, PO received date, receipts),
+  `Costing/KitchenCostingReaders` (last receipt price, season inventory, PO lines), `GetKitchenStoreOverview`.
+- Beneficiaries probes: family usage and merge blockers count entries; the person probe counts entries by `BeneficiaryId`.
+- Discovery: search finds entry and count numbers (links `/inventory/stock-entries/{id}`, `/inventory/stock-counts/{id}`).
+- The dashboard and the reports (`BeneficiaryReports`, `MovementReports` — transfers from Transfer entries, adjustments
+  from StockCounts — `PartyReports`), the lending unit source, and the scope filters for both new types.
+- Review fixes: S3 C-1..C-5 and S4 K-1..K-6 (see RUN-STATE). New codes `StockCount.SupplierNotFound`,
+  `StockEntry.BeneficiaryNotInFamily` (both resx files).
+- Proof helpers re-pointed to the new routes so the runners exercise the re-wired readers: `lib.mjs` (`receipt`,
+  `issue`, `distributionProof`, new `entry`, `familyIssue`, `familyReturn`, `kitchenIssue`, `cancelEntry`), and the
+  runners se3, kw, kx, fix1, fix4, fam, bs, se1, fin6, fin9, rv3, ks1, da1.
+
+**Proofs** (`INV2_PHASES=S3,S4`, with fix4, fam, se1), 56/56:
+```
+PASS inv2 S3.6 - review fixes: an opening row with an unknown supplier is refused; lendable products are not in the snapshot
+PASS inv2 S4.1 - a kitchen material return becomes a Draft KitchenReturn entry (idempotent), blocks the season close, and is received through the entry
+PASS inv2 S4.2 - kitchen season and PO readers see stock entries: receipt count, value and the PO actual unit value
+PASS inv2 S4.3 - family probes and merge blockers count entries; dashboard and reports read entries and counts with and without filters
+PASS inv2 S4.4 - global search finds an entry number and links to its page
+| **total** | **56** | **56** | **0** |
+```
+
+## INV2-S5 — migrate the old documents; delete the old code (2026-11-07)
+
+**Built:**
+- Migration `INV2_S5_MigrateDocuments` = `scripts/inv2/s5-up.sql` (Up) / `s5-down.sql` (Down), embedded verbatim. Same ids
+  and numbers; items per A6; the only ledger write is `SourceDocumentType` in one disabled-trigger window; SourceEntryId
+  backfill; in-migration post-checks; the 15 old tables move to `inv_legacy`. `scripts/inv2/rowhash.sql`; `verify.sql`
+  gained the S5 mapping check. Runbook `deploy/INV2-MIGRATION.md`.
+- Old code deleted: Features (Receiving, Distribution, Returns, Transfers, Adjustments, KitchenIssues, KitchenReturns,
+  Documents), their Contracts, Domain entities and status enums, configurations, DbSets, endpoints, the old scope
+  overloads, `ReturnableBatchResolver`, `InventoryDocumentKinds`, the old names in `ScopeAnalyzer`. Moved to
+  `Features/StockEntries`: `VendorReceiptEvents`, `DistributionSourceFilter`, `DistributionSourceRules`,
+  `LendableReceiptLines`. New reads `/stock-entries/sources`, `/stock-entries/available-stock`.
+
+**Data protection (dev):** dump `inv2-S5-pre-20261107-0622.dump` (sha256 prefix 5d9943c619294fdc, in ../backups);
+baseline 49 lines; row hashes recorded.
+```
+A4 scratch (deploy/migrate/build-scripts.sh + psql --single-transaction, as run.sh):
+  forced FK failure            -> psql exit 3; row hashes, history (78), schemas, trigger identical
+  forced post-check failure    -> "INV2-S5: 1 ledger rows do not resolve to an entry or a count"; zero changes
+  clean Up                     -> history 79, inv_legacy 15, inv 28, trigger O; verify: invariants identical (9)
+  EF Down (--single-transaction) -> ROW HASHES = PRE-S5; full 49-line baseline identical; history 78
+dev (cloud-setup, the same idempotent script):
+  verify: invariants identical (9 metrics); S5 mapping complete; inv_legacy 15 | inv 28 | both triggers O
+  old numbers with a new prefix: 0; duplicate numbers: 0
+```
+
+**Proofs** (`INV2_PHASES=S5`, inv2 + the ported runners), 60/60 after two proof fixes (ds 5 helper return; rv3 2 reshaped):
+```
+PASS inv2 S5.1 - the old routes are gone (404) and the old tables live in inv_legacy (15), inv keeps 28 tables
+PASS inv2 S5.2 - every old document has its stock entry / count with the same id and number; old numbers never use a new prefix
+PASS inv2 S5.3 - a migrated receipt, distribution, transfer and count read through the new API with their old numbers and their ledger
+PASS inv2 S5.4 - search finds a migrated receipt by its old number; a new entry still gets IN-
+```
+P10 production rehearsal: SKIPPED (no production dump) - runbook step.
+
+### INV2-S5 review fixes (cb3c572) and the dev redo
+
+Two reviewers: 1 BLOCKER, 6 MAJOR, 10 MINOR (RUN-STATE `## REVIEW S5`). Re-proved:
+```
+scratch (pre-S5 dump): corrected Up -> verify: invariants identical (9); all post-checks incl. line pairing pass;
+                       Down -> ROW HASHES = PRE-S5
+fresh DB (empty, deploy/migrate/run.sh): done: 7 scripts, migrations applied 0 -> 79; inv_legacy 15 | inv 28 | 79;
+                       ams_app on inv_legacy.StockReceipts: INSERT f, SELECT t
+dev: dump inv2-S5-redo-pre-*.dump (sha256 prefix 06b8b4159dd610d8); old Down applied clean (0 legacy, 43 inv tables);
+     baseline after Down; corrected Up (cloud-setup) -> verify: invariants identical (9 metrics), S5 mapping complete
+     KRR_000001|2026-11-07 ; KRR_000002|2026-11-07|2026-11-07 ; TRF_000001|2026-11-07 ; TRF_000005|2026-11-07
+     discarded drafts as inactive Drafts: 22 ; Cancelled without submit stamp: 0 ; lines with "(none)": 0
+PASS inv2 S5.5 - review R-1/R-2: a family's issue history is org-wide (no Drafts, Cancelled kept); a return with no reason → 400
+```
+**Broad regression after S5** (inv2 S1-S5 + kw ds ks1 ks2 se1-3 fix1 fix2 fix4 fix5 fix6 fin6 fin9 rv2 rv3 rv4 rv6 da1 kx
+kxf6 bs fam fc1 fc2 fc3 fcfix1 fcfix2 rd2 spm): **391/398**. The 7: fc1 1.1 (an S5 consequence - it read
+`inv."Distributions"`; re-pointed to `inv_legacy`, passes) and six pre-existing (bs A4.3, bs A6.1, fc1 1.5, fc1 1.9,
+rd2 1 - the LR-era `lending` facet, rd2 10 - needs 2,000 families). fix5 6 (inv tables 28) passes again.
+
+## INV2-S6 — the old document permissions and codes are gone (2026-11-07)
+
+**Built:** `Seed.InventorySimplifyV1` (role claims, user claims, overrides; after GrantsV1); frozen V1/V3 lists name the
+new permissions; 29 constants and declarations removed (Inventory 69 → 40, catalog 217 → 188); the kitchen-requests and
+contribution-kinds routes re-gated on `StockEntries.View`; seven old error classes deleted (five live codes moved, same
+strings); 105 resx entries removed; count sites updated.
+
+**Proofs:**
+```
+dev boot: Seed.InventorySimplifyV1: removed old document permissions - role claims 83, user claims 0, overrides 0.
+old names left: role claims 0 | user claims 0 | overrides 0
+roles: Accountant 25 Admin 188 Cook 26 Employee 3 FinanceManager 41 HR 27 InventoryManager 61 KitchenManager 48
+       LoansOfficer 3 Manager 7 Storekeeper 23
+fresh DB (run.sh + first boot on :5281): identical counts; dev = fresh (Admin, InventoryManager, Storekeeper, KitchenManager, Cook) - set diff empty
+check-resx: Inventory 192 codes, 0 missing (and Hr/Suppliers/Beneficiaries/Kitchen/Finance 0 missing)
+PASS inv2 S6.1 - catalog 188 with no old document permission; no role, user claim or override keeps one; the marker records the removal
+PASS inv2 S6.2 - the storekeeper (new permissions only) lists, creates and submits a receipt; the kitchen requests list answers on StockEntries.View
+PASS inv2 S6.3 - owner S6: the fixture's migrated Dispatched transfer and Pending kitchen return are received through the new API
+```
+Grep proof: the old permission strings remain only in the seeder's old→new map (needed) and a historical marker text; no
+old type, route or SourceDocumentType in `src` outside migrations (the R1 "StockReceipt" label and
+`StockTransactionType.KitchenIssue` are kept on purpose, P1/D10).
+
+### INV2-S6 review fixes
+Scratch copy of the pre-S6 dev dump (GrantsV1 present, SimplifyV1 absent) + a live deny on `Inventory.Adjustments.Confirm`
+and `Inventory.Receipts.Create` added to the HR role, booted with the S6 build on :5282:
+```
+INV2-S6: removed the old document permissions (29) - role claims 84, user claims 0, user permission overrides 1; copied
+first: role claims 1, user claims 0, grants 0; denies carried 1 (01a1b2e5-…:Inventory.StockCounts.Submit).
+override: Inventory.StockCounts.Submit|f|INV2: mapped from the deny on Inventory.Adjustments.Confirm
+HR role: Inventory.StockEntries.Create
+```
+
+**Broad regression after S6** (inv2 S1-S6 + the 33 module runners, in two parts - the first hit the helper's 25-minute
+timeout, now 60): 307 + 95 passes. Failures: only the known pre-existing bs A4.3, bs A6.1, fc1 1.5, fc1 1.9, rd2 1 (LR
+`lending` facet), rd2 10 (needs 2,000 families). rd2 8 failed once under concurrent API traffic and passed alone.
+
+## INV2-S7 — web: stock entries list, form and view (2026-11-07)
+
+**Web:** lotfi029/association_web#26, commits `e394b2c` and `440e3e1` (review fixes). Details are in the web PROGRESS `## INV2-S7`.
+
+**What was built:** the list, the full-page form and the view against the S2–S6 contracts. Every call is gated like its button. The new permissions are in the web mirror; the old ones are removed in S8.
+
+**Proofs:**
+```
+ng lint: All files pass linting. | build: Application bundle generation complete.
+Test Files 82 passed (82) · Tests 570 passed (570) | hex gate: 0 | date gate: 0 | NameEn gate: 0
+walkthrough: IN-000816 (Donation) and OUT-000530 (Family issue) submitted through the form; web CI (release) green on e394b2c
+```
+
+**Review:** 9 findings (see RUN-STATE `## REVIEW S7`); 8 CONFIRMED and fixed, 1 DEFERRED.
+
+**No API CSV twin needed:** no Inventory output writes a CSV, so the new web labels have no API counterpart.
+
+## INV2-S8 — web: stock counts, cross-links, the old screens removed (2026-11-07)
+
+**Web** (lotfi029/association_web#26): `0073e74`, `96d1d90` (review fixes), `2c46ba7` (27 e2e scripts ported, 390px fix),
+`cd2d6d5` (docs). Details are in the web PROGRESS `## INV2-S8`.
+
+**API:** `b92b20b` — `WarehouseSummary.RequireReceiving` appended. The web drawer reads and toggles it, and the read was
+proved live after a restart: «191 has key: true true: 7».
+
+**Proofs (quoted from the runs):**
+```
+ng lint: All files pass linting. | build complete | Tests 580 passed (580) | hex 0 | date 0 | NameEn 0
+web permission mirror 188 = GET /api/permissions/catalog 188 (no name on one side only)
+CNT-000083: counted 17 vs 18 -> submitted, stock 18 -> 17
+IN-000856 / IN-000857 (Draft KitchenReturn from the real kitchen flow) -> receive 204, «مُرحّل»
+StockCount.DuplicateLine 409 -> «الصنف «…» (دفعة جديدة) له سطر آخر في هذا الجرد…», no GUID
+kitchen-requests at 390px: scrollWidth 500 -> 390
+```
+
+**Review:** 14 findings, all CONFIRMED and fixed (RUN-STATE `## REVIEW S8`).
+
+## INV2-Z — final verification, review, release pack (2026-11-07)
+
+**Whole-branch review:** 4 fresh read-only lenses (migration + ledger; parity with `git show master:`; permissions + scope;
+web contracts). 12 findings: 10 CONFIRMED and fixed, 1 REJECTED, 1 DEFERRED (RUN-STATE `## REVIEW Z`). Fixes in API
+`0cd46dc` and web `05fc6f2`.
+
+**Proofs (quoted):**
+```
+S5 pairing, scratch copies of the pre-S5 dump:
+  fixture, old SQL vs new SQL: 5f5f834efa1c272599c731b1df8e9f04|345 = 5f5f834efa1c272599c731b1df8e9f04|345
+  synthetic tie, old: 1|ZTIE-B|5.00|{SER-A}|line A   (swapped)
+                 new: 1|ZTIE-B|9.00|{SER-B}|line B   (right)
+  Up (new) -> Down -> rowhash: ROWHASH IDENTICAL (8/8)
+Seeder (scratch copy of dev, marker removed, grant Receipts.View + deny Distributions.View):
+  marker: «… copied first: role claims 0, user claims 0, grants 1; denies carried 1 (…:Inventory.StockEntries.View)»
+  override: Inventory.StockEntries.View|f|INV2: mapped from the deny on Inventory.Distributions.View
+inv2 (S1-S6, Z): | **total** | **23** | **23** | **0** |
+  PASS inv2 Z.1 - a family return into a kitchen store is refused (400 StockEntry.FamilyReturnToKitchenStore); into a main warehouse it saves
+  PASS inv2 Z.2 - the list search finds a Purchase entry by its vendor's name
+gates: build 0 errors; format-check exit 0; check-resx 0 missing (Inventory 193 codes)
+```
+
+**Regression** (every runner, in two halves):
+- First half: 310 / 316. Second half: 284 / 290.
+- Known pre-existing failures:
+  - bs A4.3, bs A6.1, fc1 1.5, fc1 1.9, rd2 1, rd2 10;
+  - fin1 2/3/6 and fin2 9 — counts not updated since SPM (fin tables 34, settings 10, and the dev-only
+    `SPM-DEV-SocialWorker` role holding Finance claims).
+- `inv2 S5.3` failed only on a re-run, after S6.3 had received its transfer; it now accepts both states.
+- `fin8 1`: concurrent traffic. Run alone, `fin8` passes «| **total** | **9** | **9** | **0** |».
+
+**Acceptance through the web** (`e2e/cloud/inv2-z.mjs`, ng serve + Playwright, per role): «inv2-z: 53 steps, 0 failures»,
+«4xx/5xx: none».
+- Admin:
+  - a donation IN-001285 submitted;
+  - a family issue OUT-000708 with the FEFO preview;
+  - a transfer TRF-000037 to a «تحتاج تأكيد الاستلام» warehouse → InTransit → received 3 of 5, giving a Loss
+    OUT-000709;
+  - IN-001285 cancelled, then amended to IN-001285-1;
+  - count CNT-000120 through the page: the difference reads «-1», then submit, stock 12 → 11;
+  - the opening count form;
+  - the migrated RCV_000001 found by its number, and its old URL lands on it.
+- InventoryManager: entries, counts and the adjustment / transfer reports, with zero 403.
+- Storekeeper: no «الجرد» (no permission), no unkept warehouse offered, zero 403.
+- KitchenManager / Cook: «الجرد» shown (kitchen-store counts admit `Kitchen.Store.View`), zero 403.
+- The walkthrough found one real gap, fixed in web `6f7edee`: the entries list ignored `?q=`.
+
+**Environment:** the container restarted during Z, and `scripts/cloud-setup.sh` brought it back (volume intact). Earlier,
+one Postgres backend crashed during a `createdb -T` copy and recovered on its own.
+
+**Release pack:** `docs/INV2-RELEASE-RUNBOOK.md`, `docs/INV2-RUN-REPORT.md`, `deploy/INV2-MIGRATION.md` (rollback
+corrected). Both PRs stay draft. **Release API and web together; never merge one alone.**

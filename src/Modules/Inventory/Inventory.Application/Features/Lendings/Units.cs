@@ -140,7 +140,8 @@ internal sealed class GetLendableUnitHandler(InventoryDbContext db, IWarehouseCo
     {
         IQueryable<LendableUnit> unit = db.LendableUnits.ApplyWarehouseScope(db, warehouseContext)
             .Where(u => u.Id == q.Id && u.Status != LendableUnitStatus.Voided);
-        var extra = await unit.Select(u => new { u.SourceReceiptId, u.Notes }).FirstOrDefaultAsync(ct);
+        // INV2-S4 (P1): SourceReceiptId keeps its name and carries the receipt entry's id (SourceEntryId, S5 backfills old rows).
+        var extra = await unit.Select(u => new { SourceReceiptId = u.SourceEntryId ?? u.SourceReceiptId, u.Notes }).FirstOrDefaultAsync(ct);
         if (extra is null)
         {
             return Result.Failure<LendableUnitDetail>(LendableUnitErrors.NotFound);

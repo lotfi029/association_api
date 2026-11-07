@@ -3,10 +3,11 @@ using BuildingBlocks.Messaging;
 namespace Inventory.Contracts.Warehouses;
 
 /// <summary>KS-A1 (S2): <see cref="KitchenId"/>/<see cref="KitchenNameAr"/>/<see cref="IsKitchenStore"/>
-/// appended - a kitchen store (مخزن المطبخ) is a warehouse linked to a kitchen.</summary>
+/// appended - a kitchen store (مخزن المطبخ) is a warehouse linked to a kitchen. INV2-S8: <see cref="RequireReceiving"/>
+/// appended (D2: a transfer into it waits in transit until received).</summary>
 public sealed record WarehouseSummary(
     Guid Id, string Code, string NameAr, string WarehouseType, string? Address, string? Notes, bool IsActive,
-    Guid? KitchenId = null, string? KitchenNameAr = null, bool IsKitchenStore = false);
+    Guid? KitchenId = null, string? KitchenNameAr = null, bool IsKitchenStore = false, bool RequireReceiving = false);
 
 /// <summary>B1: <see cref="EmployeeNumber"/>/<see cref="FullNameAr"/> appended at the end (never
 /// inserted), resolved through <c>Hr.Contracts.IEmployeeDirectory</c> in one batch call per

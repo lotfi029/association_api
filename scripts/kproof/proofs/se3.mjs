@@ -61,15 +61,11 @@ export default async function se3(f) {
 
   await s.proof(7, 'close the season: in-kind receipt → production → waste the leftovers → close; the snapshot is written', async () => {
     const D = await f.product('تبرع عيني SE3');
-    const rc = (await api('POST', '/api/inventory/receipts', km, { supplierId: f.ids.donor, warehouseId: W, contributionKindId: f.ids.goods, receiptDate: today(), referenceNumber: null, notes: 'KPROOF' })).id;
-    await api('POST', `/api/inventory/receipts/${rc}/items`, km, { productId: D, quantity: 10, batchNumber: null, expiryDate: null, unitValue: null, notes: null });
-    await api('PUT', `/api/inventory/receipts/${rc}/confirm`, km, undefined, [204]);
+    await f.receipt(W, [[D, 10]], { supplierId: f.ids.donor, token: km }); // INV2-S4: a stock entry
     const mr = (await api('POST', '/api/material-requests', km, { kitchenId: K, neededBy: today() })).id;
     await api('POST', `/api/material-requests/${mr}/lines`, km, { productId: D, requestedQty: 10 });
     await api('PUT', `/api/material-requests/${mr}/submit`, km, undefined, [204]);
-    const iss = (await api('POST', '/api/inventory/kitchen-issues', km, { warehouseId: W, kitchenId: K, requestId: mr })).id;
-    await api('POST', `/api/inventory/kitchen-issues/${iss}/items`, km, { productId: D, quantity: 10, overrideBatchId: null });
-    await api('PUT', `/api/inventory/kitchen-issues/${iss}/confirm`, km, undefined, [204]);
+    const iss = (await f.entry({ entryType: 'Issue', purpose: 'Kitchen', sourceWarehouseId: W, kitchenId: K, kitchenRequestId: mr }, [[D, 10]], { token: km })).id;
     const del = await waitFor(() => sql1(`select "Id" from kit."KitchenDeliveries" where "SourceIssueId"='${iss}'`), 'delivery');
     await api('PUT', `/api/kitchen-deliveries/${del}/receive`, km, { lines: null, discrepancyReason: null }, [204]);
     const M = await f.meal('موسم التقارير', [[D, 1]], { sponsor: f.ids.donor });

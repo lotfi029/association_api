@@ -40,6 +40,6 @@ internal sealed class LookupEndpoints : IEndpoint
             return result.Match(
                 summaries => Results.Ok(summaries.Select(s => new ContributionKindLookupItem(s.Id, s.NameAr, s.IsActive)).ToList()),
                 r => r.ToProblem());
-        }).RequireAnyPermission(InventoryPermissions.Receipts.View, KitchenPermissions.Store.Operate);
+        }).RequireAnyPermission(InventoryPermissions.StockEntries.View, KitchenPermissions.Store.Operate);
     }
 }

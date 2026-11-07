@@ -78,13 +78,14 @@ export default async function kxf6(f) {
 
     const p = await f.product('ملح KXF6');
     await f.receipt(f.ids.main, [[p, 5, 10]]);
-    const adj = (await api('POST', '/api/inventory/adjustments', admin, { warehouseId: f.ids.main, adjustmentDate: today(), reason: 'Other', reasonText: 'KPROOF KXF6 args' })).id;
-    await api('POST', `/api/inventory/adjustments/${adj}/items`, admin, { productId: p, batchId: null, countedQuantity: 4 });
-    const dup = await attempt('POST', `/api/inventory/adjustments/${adj}/items`, admin, { productId: p, batchId: null, countedQuantity: 3 });
+    // INV2-S5: the duplicate-line args now come from a stock count (StockCount.DuplicateLine, same {productId, "-"} args).
+    const adj = await f.count(f.ids.main, [[p, 4]], { reason: 'Other', reasonText: 'KPROOF KXF6 args', submit: false });
+    const dup = await attempt('PUT', `/api/inventory/stock-counts/${adj}`, admin, { countDate: today(), reason: 'Other', reasonText: 'KPROOF KXF6 args', notes: null,
+      lines: [{ productId: p, batchId: null, countedQuantity: 3 }], removeItemIds: null });
     log(`kxf6 2: duplicate line → ${dup.status} ${dup.code} args ${JSON.stringify(dup.data?.args)}`);
-    eq(dup.status, 409, 'status'); eq(dup.code, 'Adjustment.DuplicateLine', 'code');
+    eq(dup.status, 409, 'status'); eq(dup.code, 'StockCount.DuplicateLine', 'code');
     eq(JSON.stringify(dup.data.args), JSON.stringify([p, '-']), 'args = [productId, "-"] (raw)');
-    await api('PUT', `/api/inventory/adjustments/${adj}/cancel`, admin, undefined, [204]);
+    await api('DELETE', `/api/inventory/stock-counts/${adj}`, admin, undefined, [204]);
 
     const none = await attempt('GET', '/api/kitchen/extras/00000000-0000-0000-0000-000000000000', km);
     eq(none.status, 404, 'no-args 404'); ok(!('args' in none.data), 'no "args" key without Error.Args');

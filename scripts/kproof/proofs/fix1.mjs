@@ -29,7 +29,7 @@ export default async function fix1(f) {
     await f.waitStatus(rel.orderIds[0], ORDER.Ready);
     await f.produce(rel.orderIds[0]);
     ok(!(await api('GET', `/api/kitchen/seasons/${season}/close-check`, km)).blockers.some((b) => b.documentId === rel.purchaseOrderId), 'no PO blocker');
-    await api('PUT', `/api/inventory/receipts/${rc}/cancel`, km, { reason: 'KPROOF' }, [409]);
+    await f.cancelEntry(rc, km, [409]); // INV2-S4: the stock entry cancel
   });
 
   await s.proof(2, 'A2: request-materials while the PO is Sent → PO fully received → Ready with no other event', async () => {
@@ -130,14 +130,22 @@ export default async function fix1(f) {
     await api('PUT', `/api/inventory/purchase-orders/${rel.purchaseOrderId}`, admin, { warehouseId: main, supplierId: vendor, notes: null }, [409]);
     await f.readyPo(rel.purchaseOrderId);
     const r1 = await f.storeReceipt([[C, 3, 5]], { purchaseOrderId: rel.purchaseOrderId, confirm: false });
-    await api('PUT', `/api/inventory/receipts/${r1}`, admin, { supplierId: vendor, warehouseId: main, contributionKindId: f.ids.goods, receiptDate: today(), referenceNumber: null, notes: null }, [409]);
-    await api('PUT', `/api/inventory/receipts/${r1}/confirm`, km, undefined, [204]);
+    // INV2-S4: the entry's header moved to the main warehouse while it is linked to the store's PO -> 409.
+    const d1 = await api('GET', `/api/inventory/stock-entries/${r1}`, admin);
+    await api('PUT', `/api/inventory/stock-entries/${r1}`, admin, {
+      header: { entryType: 'Receipt', purpose: 'Purchase', postingDate: today(), sourceWarehouseId: null, targetWarehouseId: main, supplierId: vendor,
+        familyId: null, beneficiaryId: null, kitchenId: null, kitchenRequestId: null, purchaseOrderId: rel.purchaseOrderId, sourceEntryId: null,
+        stockSource: null, stockSourceSupplierId: null, reason: null, referenceNumber: null, notes: null },
+      lines: d1.items.map((i) => ({ productId: i.productId, quantity: i.quantity, unitValue: i.unitValue, batchNumber: i.batchNumber, expiryDate: i.expiryDate })) }, [409]);
+    await api('POST', `/api/inventory/stock-entries/${r1}/submit`, km, undefined, [200]);
     const r2 = await f.storeReceipt([[C, 2, 5]], { purchaseOrderId: rel.purchaseOrderId, confirm: false });
     // FIX-4 (M1): close-short now refuses while the Draft r2 is linked (it could never be confirmed afterwards) - cancel it.
     await api('POST', `/api/inventory/purchase-orders/${rel.purchaseOrderId}/close-short`, km, { reason: 'KPROOF' }, [409]);
-    await api('PUT', `/api/inventory/receipts/${r2}/cancel`, km, { reason: 'KPROOF' }, [204]);
+    await api('DELETE', `/api/inventory/stock-entries/${r2}`, km, undefined, [204]); // INV2: a Draft is deleted, never cancelled
     await api('POST', `/api/inventory/purchase-orders/${rel.purchaseOrderId}/close-short`, km, { reason: 'KPROOF' }, [204]);
-    await api('PUT', `/api/inventory/receipts/${r2}/confirm`, km, undefined, [409]);
+    // a new receipt against the closed PO is refused
+    const late = await f.storeReceipt([[C, 2, 5]], { purchaseOrderId: rel.purchaseOrderId, confirm: false }).then((x) => x, (e) => e);
+    ok(late instanceof Error && /409/.test(late.message), `receipt against the closed PO refused: ${late?.message ?? late}`);
   });
 
   await s.proof(9, 'A8: a closed-season kitchen refuses edit plan / generate / cancel / produce (409 Kitchen.Inactive); a new season → 200', async () => {

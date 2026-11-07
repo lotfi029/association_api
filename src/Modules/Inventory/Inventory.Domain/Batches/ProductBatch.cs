@@ -32,6 +32,12 @@ internal sealed class ProductBatch : Entity, IAuditable
     public DateOnly? ProductionDate { get; private set; }
     public Guid? SupplierId { get; private set; }
     public Guid? SourceReceiptId { get; private set; }
+
+    /// <summary>INV2 §2.1: the StockEntry (Receipt) that created this batch. Written by entry submit; the S5 migration
+    /// backfills it from <see cref="SourceReceiptId"/> (kept until the post-sign-off cleanup).</summary>
+    public Guid? SourceEntryId { get; private set; }
+
+    public void LinkSourceEntry(Guid entryId) => SourceEntryId = entryId;
     public decimal? UnitValue { get; private set; }
 
     /// <summary>N9. Lets <c>ExpiryAlertJob</c> raise <c>StockExpiringSoon</c> once per batch

@@ -487,8 +487,11 @@ export default async function fam(f) {
     const bSon = mergeB.by('Son');
     mergeFamilySponsorship = await activeSponsorship(mergeB.id, null, 'أسرة مدمجة');
     mergeMemberSponsorship = await activeSponsorship(mergeB.id, bSon.id, 'ابن مدمج');
-    const dist = (await api('POST', '/api/inventory/distributions', admin, { familyId: mergeB.id, warehouseId: f.ids.main, distributionDate: today(), notes: 'KPROOF-FAM', source: 'Any', supplierId: null })).id;
-    await api('PUT', `/api/inventory/distributions/${dist}/cancel`, admin, { reason: 'KPROOF-FAM history' }, [204]);
+    // INV2-S4: a distribution is an Issue/Family stock entry; history = a submitted then cancelled one.
+    const PH = await f.product('FAM-HIST');
+    await f.receipt(f.ids.main, [[PH, 1]], { supplierId: f.ids.donor });
+    const dist = (await f.familyIssue(mergeB.id, [[PH, 1]])).id;
+    await f.cancelEntry(dist);
     await expectError('POST', `/api/beneficiaries/${mergeB.id}/merge`, admin, { intoFamilyId: mergeB.id, relations: [], ...reason() }, 400, 'Family.SameFamily');
     await expectError('POST', `/api/beneficiaries/${mergeB.id}/merge`, admin, { intoFamilyId: mergeA.id, relations: [{ beneficiaryId: bSon.id, relation: 'Grandson' }], ...reason() }, 400, 'Family.RelationsIncomplete');
     await api('POST', `/api/beneficiaries/${mergeB.id}/merge`, admin, {
@@ -505,7 +508,7 @@ export default async function fam(f) {
     log(`fam A4.5: outbox ${await processed(mergeEvent, 'FamilyMerged')}`);
     eq(sponsorshipFamily(mergeFamilySponsorship), mergeA.id, 'the family sponsorship moved to A');
     eq(sponsorshipFamily(mergeMemberSponsorship), mergeA.id, 'the member sponsorship moved to A');
-    eq(sql1(`select "FamilyId" from inv."Distributions" where "Id"='${dist}'`), mergeB.id, 'the distribution history stays on B');
+    eq(sql1(`select "FamilyId" from inv."StockEntries" where "Id"='${dist}'`), mergeB.id, 'the distribution history stays on B');
     const summary = await api('GET', `/api/beneficiaries/${mergeB.id}`, admin);
     eq(summary.mergedInto?.id, mergeA.id, 'summary mergedInto');
     const list = await api('GET', `/api/beneficiaries?includeInactive=true&mergedIntoId=${mergeA.id}`, admin);
@@ -520,8 +523,10 @@ export default async function fam(f) {
   await s.proof('A4.6', 'Merge blockers: draft distribution / return / meal line -> 409 MergePendingDocuments naming each; an open loan -> 409 MergeOpenLoan, and the head can\'t move (MemberHasOpenLoan)', async () => {
     const c = await makeFamily('عوائق', [['ابن', 'Son', 'Male']]);
     const dest = await makeFamily('عوائق هدف');
-    const dist = (await api('POST', '/api/inventory/distributions', admin, { familyId: c.id, warehouseId: f.ids.main, distributionDate: today(), notes: 'KPROOF-FAM', source: 'Any', supplierId: null })).id;
-    const ret = (await api('POST', '/api/inventory/returns', admin, { direction: 'FromBeneficiary', familyId: c.id, supplierId: null, warehouseId: f.ids.main, returnDate: today(), reason: 'KPROOF-FAM', sourceDistributionId: null, notes: null })).id;
+    // INV2-S4: draft stock entries (Issue/Family and Receipt/FamilyReturn).
+    const PB = await f.product('FAM-BLOCK');
+    const dist = (await f.familyIssue(c.id, [[PB, 1]], { submit: false })).id;
+    const ret = (await f.familyReturn(c.id, [[PB, 1]], { submit: false })).id;
     const P = await f.product('FAM-A4');
     const meal = await f.meal('FAM-A4', [[P, 1]]);
     const md = (await api('POST', '/api/meal-distributions', f.tokens.km, { kitchenId: f.ids.kitchen, date: today(), mode: 'Beneficiaries', recipientNote: 'KPROOF-FAM' })).id;
@@ -532,8 +537,8 @@ export default async function fam(f) {
     const pending = await expectError('POST', `/api/beneficiaries/${c.id}/merge`, admin, body, 409, 'Family.MergePendingDocuments');
     log(`fam A4.6: merge -> ${pending.detail}`);
     for (const code of ['draftDistribution', 'draftReturn', 'draftMealLine']) ok(pending.blockers?.some((b) => b.code === code && b.count === 1), `blocker ${code}`);
-    await api('PUT', `/api/inventory/distributions/${dist}/cancel`, admin, { reason: 'KPROOF-FAM' }, [204]);
-    await api('PUT', `/api/inventory/returns/${ret}/cancel`, admin, { reason: 'KPROOF-FAM' }, [204]);
+    await api('DELETE', `/api/inventory/stock-entries/${dist}`, admin, undefined, [204]);
+    await api('DELETE', `/api/inventory/stock-entries/${ret}`, admin, undefined, [204]);
     await api('PUT', `/api/meal-distributions/${md}/cancel`, f.tokens.km, undefined, [204]);
     eq((await api('GET', `/api/beneficiaries/${c.id}/restructure-blockers`, admin)).filter((b) => b.count > 0).length, 0, 'no blocker once cancelled');
 

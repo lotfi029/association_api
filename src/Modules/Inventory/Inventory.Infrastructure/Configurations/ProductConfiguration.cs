@@ -19,6 +19,10 @@ internal sealed class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.Property(p => p.NameAr).HasMaxLength(150).IsRequired().UseCollation("ar_eg_icu");
         builder.Property(p => p.Description).HasMaxLength(500);
 
+        // INV2 §2.1: a new product is untracked unless the caller says otherwise (column default only; existing rows
+        // keep their value - owner amendment S4).
+        builder.Property(p => p.IsBatchTracked).HasDefaultValue(false);
+
         builder.HasOne<ProductCategory>().WithMany().HasForeignKey(p => p.CategoryId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<UnitOfMeasure>().WithMany().HasForeignKey(p => p.UnitOfMeasureId).OnDelete(DeleteBehavior.Restrict);
 

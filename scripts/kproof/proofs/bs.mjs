@@ -91,14 +91,13 @@ export default async function bs(f) {
   await s.proof('A1.2', 'A distribution with two lines of the same product confirms with no entitlement check (stock −7, both lines kept, no needId/entitlementOverrideReason in the read)', async () => {
     const p = await f.product('BS-A1');
     await f.receipt(f.ids.main, [[p, 20, 5]]);
-    const d = (await api('POST', '/api/inventory/distributions', admin, { familyId: f.ids.beneficiary, warehouseId: f.ids.main, distributionDate: today(), notes: 'KPROOF BS-A1', source: 'Any', supplierId: null })).id;
-    await api('POST', `/api/inventory/distributions/${d}/items`, admin, { productId: p, quantity: 3, overrideBatchId: null });
-    await api('POST', `/api/inventory/distributions/${d}/items`, admin, { productId: p, quantity: 4, overrideBatchId: null });
+    // INV2-S4: a distribution is an Issue/Family stock entry (two lines of one product).
+    const d = (await f.familyIssue(f.ids.beneficiary, [[p, 3], [p, 4]], { submit: false })).id;
     if (sql1(`select "Value" from inv."Settings" where "Key"='Inventory.RequireDistributionProof'`).toLowerCase() === 'true') await f.distributionProof(d);
-    await api('PUT', `/api/inventory/distributions/${d}/confirm`, admin, undefined, [204]);
-    const detail = await api('GET', `/api/inventory/distributions/${d}`, admin);
+    await api('POST', `/api/inventory/stock-entries/${d}/submit`, admin, undefined, [200]);
+    const detail = await api('GET', `/api/inventory/stock-entries/${d}`, admin);
     log(`bs A1.2: status ${detail.status}, lines ${detail.items.map((i) => i.quantity).join('+')}, keys ${Object.keys(detail).join(',')}`);
-    eq(detail.status, 'Confirmed', 'confirmed');
+    eq(detail.status, 'Submitted', 'submitted');
     eq(detail.items.reduce((n, i) => n + i.quantity, 0), 7, 'lines total');
     eq(sql1(`select sum("Quantity") from inv."Stock" where "ProductId"='${p}' and "WarehouseId"='${f.ids.main}'`), '13.000', 'stock 20 − 7');
     ok(!('entitlementOverrideReason' in detail), 'no entitlementOverrideReason in the detail');
@@ -417,6 +416,7 @@ export default async function bs(f) {
   const nationalId = () => `2${String(parseInt(f.tag, 36) % 1e9).padStart(9, '0')}${String(7000 + (++nid)).padStart(4, '0')}`;
   const A4P = await f.product('BS-A4');
   const meal = await f.meal('BS-A4', [[A4P, 1]]);
+  const bsProduct = A4P; // INV2-S4: the product the draft entries name
   const links = {
     sponsorship: async (ben) => api('POST', '/api/finance/sponsorships', admin, {
       sponsorSupplierId: f.ids.donor, familyId: ben, fundId: null, categoryId: null, amount: 100, preset: 'Monthly', intervalUnit: null,
@@ -426,10 +426,9 @@ export default async function bs(f) {
       payeeText: null, reference: null, notes: 'KPROOF-BS', kitchenId: null, seasonId: null, productionOrderId: null } }),
     borrower: async (ben) => request('POST', '/api/finance/borrowers', { token: admin, body: {
       fullName: `KPROOF-BS مقترض ${f.tag}-${nid}`, nationalId: nationalId(), phone: null, centerId: loanPlaces.center, villageId: loanPlaces.village, familyId: ben, notes: null } }),
-    distribution: async (ben) => request('POST', '/api/inventory/distributions', { token: admin, body: {
-      familyId: ben, warehouseId: f.ids.main, distributionDate: today(), notes: 'KPROOF-BS', source: 'Any', supplierId: null } }),
-    return: async (ben) => request('POST', '/api/inventory/returns', { token: admin, body: {
-      direction: 'FromBeneficiary', familyId: ben, supplierId: null, warehouseId: f.ids.main, returnDate: today(), reason: 'KPROOF-BS', sourceDistributionId: null, notes: null } }),
+    // INV2-S4: Draft stock entries (Issue/Family, Receipt/FamilyReturn) on a product that is always there.
+    distribution: async (ben) => f.familyIssue(ben, [[bsProduct, 1]], { submit: false, raw: true }),
+    return: async (ben) => f.familyReturn(ben, [[bsProduct, 1]], { submit: false, raw: true }),
     mealLine: async (ben) => {
       const d = (await api('POST', '/api/meal-distributions', f.tokens.km, { kitchenId: f.ids.kitchen, date: today(), mode: 'Beneficiaries', recipientNote: 'KPROOF-BS' })).id;
       return request('POST', `/api/meal-distributions/${d}/lines`, { token: f.tokens.km, body: { mealId: meal, qty: 1, familyId: ben } });
@@ -505,11 +504,14 @@ export default async function bs(f) {
     const live = await beneficiary([t]);
     await deactivate(ben);
     const expect409 = (r, code, what) => { log(`bs A4.4: ${what} -> ${r.status} ${r.data?.title}`); eq(r.status, 409, what); eq(r.data?.title, code, `${what} code`); };
-    expect409(await links.distribution(ben), 'Distribution.BeneficiaryInactive', 'distribution');
+    // INV2-S4: the stock-entry code (StockEntry.FamilyInactive) replaces Distribution./Return.BeneficiaryInactive.
+    expect409(await links.distribution(ben), 'StockEntry.FamilyInactive', 'distribution');
     const d = (await links.distribution(live)).data.id;
-    expect409(await request('PUT', `/api/inventory/distributions/${d}`, { token: admin, body: { familyId: ben, warehouseId: f.ids.main, distributionDate: today(), notes: null, source: 'Any', supplierId: null } }),
-      'Distribution.BeneficiaryInactive', 'distribution header change');
-    expect409(await links.return(ben), 'Return.BeneficiaryInactive', 'return');
+    const header = { entryType: 'Issue', purpose: 'Family', postingDate: today(), sourceWarehouseId: f.ids.main, targetWarehouseId: null, supplierId: null, familyId: ben,
+      beneficiaryId: null, kitchenId: null, kitchenRequestId: null, purchaseOrderId: null, sourceEntryId: null, stockSource: 'Any', stockSourceSupplierId: null, reason: null, referenceNumber: null, notes: null };
+    expect409(await request('PUT', `/api/inventory/stock-entries/${d}`, { token: admin, body: { header, lines: [{ productId: bsProduct, quantity: 1 }] } }),
+      'StockEntry.FamilyInactive', 'distribution header change');
+    expect409(await links.return(ben), 'StockEntry.FamilyInactive', 'return');
     expect409(await links.mealLine(ben), 'MealDistribution.BeneficiaryInactive', 'meal line');
     expect409(await links.expensePayee(ben), 'Finance.BeneficiaryInactive', 'expense payee');
     expect409(await links.borrower(ben), 'Finance.BeneficiaryInactive', 'borrower');

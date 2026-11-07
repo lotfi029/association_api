@@ -155,7 +155,7 @@ export default async function fin9(f) {
       seasonId: null, fromAccountId: null, toAccountId: null }, [204]);
     await submit(acc, id);
     await approve(fm, id);
-    await api('PUT', `/api/inventory/receipts/${r}/cancel`, admin, { reason: `KPROOF F9 ${f.tag}` }, [204]);
+    await api('POST', `/api/inventory/stock-entries/${r}/cancel`, admin, { reason: `KPROOF F9 ${f.tag}` }, [204]);
     const cancelRow = await processed(r, 'Cancelled');
     const flagged = await waitFor(() => { const x = reasonOf(id); return x.includes('أُلغي إيصال الاستلام') ? x : null; }, 'approved draft flagged');
     log(`  after the receipt cancel: ${flagged}`);

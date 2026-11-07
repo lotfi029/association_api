@@ -90,7 +90,7 @@ internal sealed class CreateOpeningLendingHandler(
 
         if (command.SupplierId is { } supplierId && (await suppliers.GetAsync([supplierId], ct)).Count == 0)
         {
-            return ReceivingErrors.SupplierNotFound;
+            return LendingLegacyCodes.SupplierNotFound;
         }
 
         Result<IReadOnlyList<string>> target = await LendingTargetGuard.CheckAsync(

@@ -22,47 +22,47 @@ export default async function rv3(f) {
     return { id, nameAr, unitId };
   };
   const warehouse = async (label) => (await api('POST', '/api/inventory/warehouses', admin, { code: `RV3-${label}-${f.tag}`.slice(0, 30), nameAr: `KPROOF-RV3 مخزن ${label} ${f.tag}`, warehouseType: 'Main', address: null, notes: 'KPROOF RV3' })).id;
+  // INV2-S5: a distribution is an Issue / Family entry, a beneficiary return a Receipt / FamilyReturn entry linked to it.
+  const SE = '/api/inventory/stock-entries';
   const distribute = async (productId, quantity, { confirm = true, token = admin } = {}) => {
-    const d = (await api('POST', '/api/inventory/distributions', admin, { familyId: beneficiary, warehouseId: main, distributionDate: today(), notes: 'KPROOF RV3', source: 'Any', supplierId: null })).id;
-    await api('POST', `/api/inventory/distributions/${d}/items`, admin, { productId, quantity, overrideBatchId: null });
+    const d = (await f.familyIssue(beneficiary, [[productId, quantity]], { submit: false })).id;
     // The dev DB may require a proof of receipt (Inventory.RequireDistributionProof) - attach one, as ds.mjs does.
     if (sql1(`select "Value" from inv."Settings" where "Key"='Inventory.RequireDistributionProof'`).toLowerCase() === 'true') await f.distributionProof(d);
-    if (confirm) await api('PUT', `/api/inventory/distributions/${d}/confirm`, token, undefined, [204]);
+    if (confirm) await api('POST', `${SE}/${d}/submit`, token, undefined, [200]);
     return d;
   };
-  const beneficiaryReturn = async (sourceDistributionId) => (await api('POST', '/api/inventory/returns', admin, {
-    direction: 'FromBeneficiary', familyId: beneficiary, supplierId: null, warehouseId: main, returnDate: today(),
-    reason: 'KPROOF RV3', sourceDistributionId, notes: null })).id;
+  const beneficiaryReturn = async (sourceEntryId, lines, { submit = false } = {}) =>
+    (await f.entry({ entryType: 'Receipt', purpose: 'FamilyReturn', targetWarehouseId: main, familyId: beneficiary, sourceEntryId, reason: 'KPROOF RV3' }, lines, { submit })).id;
 
   await s.proof(1, 'INV-F1/F8 distribute 10, return 10, then cancelling the distribution gets 409; a distribution with no returns cancels', async () => {
     const p = await product('F1');
     await f.receipt(main, [[p.id, 10, 5]]);
     const d = await distribute(p.id, 10);
-    const r = await beneficiaryReturn(d);
-    await api('POST', `/api/inventory/returns/${r}/items`, admin, { productId: p.id, quantity: 10, batchId: null });
-    await api('PUT', `/api/inventory/returns/${r}/confirm`, admin, undefined, [204]);
+    await beneficiaryReturn(d, [[p.id, 10]], { submit: true });
     eq(stockOf(p.id, main), 10, 'stock after the return');
-    await expectError('PUT', `/api/inventory/distributions/${d}/cancel`, admin, { reason: 'RV3 exploit' }, 409, 'Distribution.HasReturns');
+    await expectError('POST', `${SE}/${d}/cancel`, admin, { reason: 'RV3 exploit' }, 409, 'StockEntry.HasReturns');
     eq(stockOf(p.id, main), 10, 'stock unchanged (no phantom +10)');
     const p2 = await product('F1b');
     await f.receipt(main, [[p2.id, 5, 5]]);
     const d2 = await distribute(p2.id, 5);
-    await api('PUT', `/api/inventory/distributions/${d2}/cancel`, admin, { reason: 'RV3 legit' }, [204]);
+    await api('POST', `${SE}/${d2}/cancel`, admin, { reason: 'RV3 legit' }, [204]);
     eq(stockOf(p2.id, main), 5, 'stock restored by the legit cancel');
   });
 
-  await s.proof(2, 'INV-F1/F6 a return against a cancelled distribution gets 409; the Draft return is then discarded', async () => {
+  await s.proof(2, 'INV-F1/F6 a Draft return with lines blocks the cancel; discarded, the cancel passes; a return against the cancelled issue gets 409', async () => {
     const p = await product('F1c');
     await f.receipt(main, [[p.id, 6, 5]]);
     const d = await distribute(p.id, 6);
-    const r = await beneficiaryReturn(d); // Draft, no lines: does not block the cancel
-    await api('PUT', `/api/inventory/distributions/${d}/cancel`, admin, { reason: 'RV3' }, [204]);
+    // INV2: a Draft always has a line (create requires one) - the old "empty Draft" case no longer exists.
+    const r = await beneficiaryReturn(d, [[p.id, 6]]);
+    await expectError('POST', `${SE}/${d}/cancel`, admin, { reason: 'RV3' }, 409, 'StockEntry.HasReturns');
+    await api('DELETE', `${SE}/${r}`, admin, undefined, [204]);
+    eq(sql1(`select "IsActive" from inv."StockEntries" where "Id"='${r}'`), 'f', 'Draft return discarded (soft delete)');
+    await api('POST', `${SE}/${d}/cancel`, admin, { reason: 'RV3' }, [204]);
     eq(stockOf(p.id, main), 6, 'stock restored by the cancel');
-    await api('POST', `/api/inventory/returns/${r}/items`, admin, { productId: p.id, quantity: 6, batchId: null });
-    await expectError('PUT', `/api/inventory/returns/${r}/confirm`, admin, undefined, 409, 'Return.SourceNotConfirmed');
+    const again = await f.entry({ entryType: 'Receipt', purpose: 'FamilyReturn', targetWarehouseId: main, familyId: beneficiary, sourceEntryId: d, reason: 'KPROOF RV3' }, [[p.id, 6]], { submit: false, raw: true });
+    eq(again.status, 409, 'return against a cancelled issue'); eq(again.data.title, 'StockEntry.SourceEntryInvalid', 'code');
     eq(stockOf(p.id, main), 6, 'stock unchanged (no phantom +6)');
-    await api('PUT', `/api/inventory/returns/${r}/cancel`, admin, { reason: 'RV3 discard draft' }, [204]);
-    eq(sql1(`select "Status" from inv."StockReturns" where "Id"='${r}'`), 3, 'Draft return Cancelled');
   });
 
   await s.proof(3, 'INV-F2 a unit change after stock gets 409 (product and unit fractions); a product with no stock can change unit', async () => {
@@ -85,23 +85,25 @@ export default async function rv3(f) {
     const p = await product('F5', pieceUnit);
     await f.receipt(main, [[p.id, 10, 5]]);
     const w2 = await warehouse('F5');
-    const t = (await api('POST', '/api/inventory/transfers', admin, { sourceWarehouseId: main, destinationWarehouseId: w2, notes: 'KPROOF RV3' })).id;
-    await expectError('POST', `/api/inventory/transfers/${t}/items`, admin, { productId: p.id, quantity: 2.5 }, 400, 'Transfer.QuantityMustBeInteger');
-    await api('POST', `/api/inventory/transfers/${t}/items`, admin, { productId: p.id, quantity: 2 });
-    const ret = (await api('POST', '/api/inventory/returns', admin, { direction: 'ToSupplier', familyId: null, supplierId: vendor, warehouseId: main, returnDate: today(), reason: 'KPROOF RV3', sourceDistributionId: null, notes: null })).id;
-    await expectError('POST', `/api/inventory/returns/${ret}/items`, admin, { productId: p.id, quantity: 2.5, batchId: null }, 400, 'Return.QuantityMustBeInteger');
-    await api('POST', `/api/inventory/returns/${ret}/items`, admin, { productId: p.id, quantity: 2, batchId: null });
-    const adj = (await api('POST', '/api/inventory/adjustments', admin, { warehouseId: main, adjustmentDate: today(), reason: 'PhysicalCountDifference', reasonText: null })).id;
-    await expectError('POST', `/api/inventory/adjustments/${adj}/items`, admin, { productId: p.id, batchId: null, countedQuantity: 9.5 }, 400, 'Adjustment.QuantityMustBeInteger');
-    await api('POST', `/api/inventory/adjustments/${adj}/items`, admin, { productId: p.id, batchId: null, countedQuantity: 9 });
+    // INV2-S5: a transfer entry, a supplier-return entry and a count.
+    const transfer = { entryType: 'Transfer', purpose: 'Transfer', sourceWarehouseId: main, targetWarehouseId: w2 };
+    const supplierReturn = { entryType: 'Issue', purpose: 'SupplierReturn', sourceWarehouseId: main, supplierId: vendor, reason: 'KPROOF RV3' };
+    const bad = async (h) => { const r = await f.entry(h, [[p.id, 2.5]], { submit: false, raw: true }); eq(r.status, 400, 'status'); eq(r.data.title, 'StockEntry.QuantityMustBeInteger', 'code'); };
+    await bad(transfer);
+    const t = (await f.entry(transfer, [[p.id, 2]], { submit: false })).id;
+    await bad(supplierReturn);
+    const ret = (await f.entry(supplierReturn, [[p.id, 2]], { submit: false })).id;
+    const adj = await f.count(main, [[p.id, 9]], { submit: false });
+    const items = (await api('GET', `/api/inventory/stock-counts/${adj}`, admin)).items;
+    await expectError('PUT', `/api/inventory/stock-counts/${adj}`, admin, { countDate: today(), reason: 'Periodic', reasonText: null, notes: null, lines: [{ itemId: items.find((i) => i.productId === p.id).id, countedQuantity: 9.5 }], removeItemIds: null }, 400, 'StockCount.QuantityMustBeInteger');
     const po = (await api('POST', '/api/inventory/purchase-orders', admin, { warehouseId: main, supplierId: vendor, notes: 'KPROOF RV3' })).id;
     await expectError('POST', `/api/inventory/purchase-orders/${po}/lines`, admin, { productId: p.id, quantity: 2.5, notes: null }, 400, 'PurchaseOrder.QuantityMustBeInteger');
     await api('POST', `/api/inventory/purchase-orders/${po}/lines`, admin, { productId: p.id, quantity: 3, notes: null });
     eq(stockOf(p.id, main), 10, 'no fractional stock anywhere');
     // Discard every draft (status changes only).
-    await api('PUT', `/api/inventory/transfers/${t}/cancel`, admin, { reason: 'RV3 discard draft' }, [204]);
-    await api('PUT', `/api/inventory/returns/${ret}/cancel`, admin, { reason: 'RV3 discard draft' }, [204]);
-    await api('PUT', `/api/inventory/adjustments/${adj}/cancel`, admin, undefined, [204]);
+    await api('DELETE', `${SE}/${t}`, admin, undefined, [204]);
+    await api('DELETE', `${SE}/${ret}`, admin, undefined, [204]);
+    await api('DELETE', `/api/inventory/stock-counts/${adj}`, admin, undefined, [204]);
     await api('PUT', `/api/inventory/purchase-orders/${po}/cancel`, admin, { reason: 'RV3 discard draft' }, [204]);
   });
 
@@ -109,15 +111,16 @@ export default async function rv3(f) {
     const w3 = await warehouse('F3');
     await api('POST', `/api/inventory/warehouses/${w3}/keepers`, admin, { employeeId: f.users.km.id }, [200, 201, 204]);
     try {
-      const km = await userToken(admin, f.users.km); // KitchenManager: Kitchen.Store.Operate, no Inventory.Adjustments.*
-      await expectError('POST', '/api/inventory/adjustments', km, { warehouseId: w3, adjustmentDate: today(), reason: 'PhysicalCountDifference', reasonText: null }, 403, 'Warehouse.InventoryPermissionRequired');
-      eq(sql1(`select count(*) from inv."StockAdjustments" where "WarehouseId"='${w3}'`), 0, 'no adjustment on the main warehouse');
+      const km = await userToken(admin, f.users.km); // KitchenManager: Kitchen.Store.Operate, no Inventory.StockCounts.*
+      const countBody = (warehouseId) => ({ warehouseId, countDate: today(), isOpening: false, reason: 'Periodic', reasonText: null, notes: 'KPROOF RV3' });
+      await expectError('POST', '/api/inventory/stock-counts', km, countBody(w3), 403, 'Warehouse.InventoryPermissionRequired');
+      eq(sql1(`select count(*) from inv."StockCounts" where "WarehouseId"='${w3}'`), 0, 'no count on the main warehouse');
       // A warehouse the caller doesn't keep stays 404 (scope first).
       const w4 = await warehouse('F3b');
-      await expectError('POST', '/api/inventory/adjustments', km, { warehouseId: w4, adjustmentDate: today(), reason: 'PhysicalCountDifference', reasonText: null }, 404, 'Warehouse.NotFound');
+      await expectError('POST', '/api/inventory/stock-counts', km, countBody(w4), 404, 'Warehouse.NotFound');
       // Legitimate: the kitchen side of the kitchen's own store (the fixture sets managed-from Both).
-      const ok201 = (await api('POST', '/api/inventory/adjustments', km, { warehouseId: store, adjustmentDate: today(), reason: 'PhysicalCountDifference', reasonText: null })).id;
-      await api('PUT', `/api/inventory/adjustments/${ok201}/cancel`, km, undefined, [204]);
+      const ok201 = (await api('POST', '/api/inventory/stock-counts', km, countBody(store))).id;
+      await api('DELETE', `/api/inventory/stock-counts/${ok201}`, km, undefined, [204]);
     } finally {
       await api('DELETE', `/api/inventory/warehouses/${w3}/keepers/${f.users.km.id}`, admin, undefined, [204]);
     }
@@ -128,11 +131,11 @@ export default async function rv3(f) {
     const w = await warehouse('F6');
     const code = `RV3-F6-${f.tag}`.slice(0, 30);
     const update = (kitchenId) => ({ code, nameAr: `KPROOF-RV3 مخزن F6 ${f.tag}`, warehouseType: 'Main', address: null, notes: 'KPROOF RV3', kitchenId });
-    const adj = (await api('POST', '/api/inventory/adjustments', admin, { warehouseId: w, adjustmentDate: today(), reason: 'PhysicalCountDifference', reasonText: null })).id;
+    const adj = (await api('POST', '/api/inventory/stock-counts', admin, { warehouseId: w, countDate: today(), isOpening: false, reason: 'Periodic', reasonText: null, notes: 'KPROOF RV3' })).id;
     await expectError('PUT', `/api/inventory/warehouses/${w}`, admin, update(k2), 409, 'Warehouse.KitchenLinkLocked');
-    await api('PUT', `/api/inventory/adjustments/${adj}/cancel`, admin, undefined, [204]);
-    eq(sql1(`select "Status" from inv."StockAdjustments" where "Id"='${adj}'`), 3, 'adjustment Cancelled (not deleted)');
-    await expectError('PUT', `/api/inventory/adjustments/${adj}/cancel`, admin, undefined, 409, 'Adjustment.NotDraft');
+    await api('DELETE', `/api/inventory/stock-counts/${adj}`, admin, undefined, [204]);
+    eq(sql1(`select "IsActive" from inv."StockCounts" where "Id"='${adj}'`), 'f', 'count discarded (soft delete, not deleted)');
+    await expectError('DELETE', `/api/inventory/stock-counts/${adj}`, admin, undefined, 404, 'StockCount.NotFound');
     await api('PUT', `/api/inventory/warehouses/${w}`, admin, update(k2), [204]);
     eq(sql1(`select "KitchenId" from inv."Warehouses" where "Id"='${w}'`), k2, 'linked after the discard');
   });
@@ -160,12 +163,13 @@ export default async function rv3(f) {
     await api('PUT', `/api/inventory/purchase-orders/${po}/send`, admin, undefined, [204]);
     const receipt = await f.receipt(w, [[p.id, 4, 5]], { purchaseOrderId: po, confirm: false });
     await expectError('PUT', `/api/inventory/purchase-orders/${po}/cancel`, token, { reason: 'RV3 exploit' }, 409, 'PurchaseOrder.HasReceipts');
-    await api('PUT', `/api/inventory/receipts/${receipt}/cancel`, admin, { reason: 'RV3 discard draft' }, [204]);
+    await api('DELETE', `/api/inventory/stock-entries/${receipt}`, admin, undefined, [204]); // INV2: discard the Draft
     await api('PUT', `/api/inventory/purchase-orders/${po}/cancel`, token, { reason: 'RV3 legit' }, [204]);
   });
 
   await s.proof(11, 'INV-F14 same-warehouse transfer 400; two blank national ids are refused (FC A1); a % search is literal', async () => {
-    await expectError('POST', '/api/inventory/transfers', admin, { sourceWarehouseId: main, destinationWarehouseId: main, notes: null }, 400, 'Transfer.SameWarehouse');
+    const same = await f.entry({ entryType: 'Transfer', purpose: 'Transfer', sourceWarehouseId: main, targetWarehouseId: main }, [], { submit: false, raw: true });
+    eq(same.status, 400, 'same-warehouse transfer'); eq(same.data.title, 'StockEntry.SameWarehouse', 'code');
     const caseType = sql1(`select "CaseTypeId" from ben."FamilyCaseTypes" where "FamilyId"='${beneficiary}' order by "CaseTypeId" limit 1`); // BS-A2: the join table
     // FC A1 (ERD rule 3): the national id is REQUIRED now - a blank one (twice) is refused, nothing is registered.
     for (const blank of ['  ', ' ']) {

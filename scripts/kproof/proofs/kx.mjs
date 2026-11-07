@@ -726,9 +726,7 @@ export default async function kx(f) {
     const e = await create(km, order, p, 5);
     await approveIfPending(e.id);
     const req = extraRow(e.id)[4];
-    const issueId = (await api('POST', '/api/inventory/kitchen-issues', km, { warehouseId: f.ids.store, kitchenId: f.ids.kitchen, requestId: req })).id;
-    await api('POST', `/api/inventory/kitchen-issues/${issueId}/items`, km, { productId: p, quantity: 3, overrideBatchId: null });
-    await api('PUT', `/api/inventory/kitchen-issues/${issueId}/confirm`, km, undefined, [204]);
+    const issueId = await f.kitchenIssue(req, [[p, 3]], { token: km }); // INV2-S4: a stock entry
     await waitFor(() => sql1(`select "IssuedQty" from kit."MaterialRequestLines" where "RequestId"='${req}'`) === '3.000', 'issued 3');
     await api('PUT', `/api/material-requests/${req}/close`, km, undefined, [204]);
     eq(sides(e.id)[0].status, REQ.Closed, 'request Closed');
@@ -749,7 +747,7 @@ export default async function kx(f) {
     const po = extraPo(e.id);
     await f.readyPo(po);
     const partial = await f.receipt(f.ids.store, [[p, 1, 30]], { purchaseOrderId: po, token: km });
-    await api('PUT', `/api/inventory/receipts/${partial}/cancel`, km, { reason: 'KPROOF KXF إلغاء الاستلام الجزئي' }, [204]);
+    await api('POST', `/api/inventory/stock-entries/${partial}/cancel`, km, { reason: 'KPROOF KXF إلغاء الاستلام الجزئي' }, [204]);
     await cancelPo(e.id, po);
     eq(extraRequests(e.id, po), 0, 'no purchase-side request (never fully received)');
     const a = await attempt('PUT', `/api/kitchen/extras/${e.id}/reduce`, km, { quantity: 3, note: 'أُلغي الشراء' });
@@ -771,7 +769,7 @@ export default async function kx(f) {
     const rcpt = await f.receipt(f.ids.store, [[p, 6, 30]], { purchaseOrderId: po, token: km });
     await poProcessed(po);
     await waitFor(() => extraRequests(e.id, po) === 1, 'purchase-side request');
-    await api('PUT', `/api/inventory/receipts/${rcpt}/cancel`, km, { reason: 'KPROOF KXF إلغاء الاستلام' }, [204]);
+    await api('POST', `/api/inventory/stock-entries/${rcpt}/cancel`, km, { reason: 'KPROOF KXF إلغاء الاستلام' }, [204]);
     await cancelPo(e.id, po);
     eq(extraPo(e.id), '', 'pointer cleared');
     await api('PUT', `/api/kitchen/extras/${e.id}/reduce`, km, { quantity: 4, note: 'أقل' }, [204]);

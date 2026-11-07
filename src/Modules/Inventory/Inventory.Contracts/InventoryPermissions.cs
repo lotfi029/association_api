@@ -64,47 +64,24 @@ public static class InventoryPermissions
         public const string OperateAll = "Inventory.Warehouses.OperateAll";
     }
 
-    public static class Receipts
+    /// <summary>INV2 (plan §2.7, §4): the one movement document. Granted from the old document permissions by
+    /// <c>Seed.InventorySimplifyGrantsV1</c>; the old ones are removed in S6.</summary>
+    public static class StockEntries
     {
-        public const string View = "Inventory.Receipts.View";
-        public const string Create = "Inventory.Receipts.Create";
-        public const string Update = "Inventory.Receipts.Update";
-        public const string Confirm = "Inventory.Receipts.Confirm";
-        public const string Cancel = "Inventory.Receipts.Cancel";
+        public const string View = "Inventory.StockEntries.View";
+        public const string Create = "Inventory.StockEntries.Create";
+        public const string Submit = "Inventory.StockEntries.Submit";
+        public const string Receive = "Inventory.StockEntries.Receive";
+        public const string Cancel = "Inventory.StockEntries.Cancel";
+        public const string Attach = "Inventory.StockEntries.Attach";
     }
 
-    public static class Distributions
+    /// <summary>INV2 (plan §2.6): counts and opening balances (replace adjustments).</summary>
+    public static class StockCounts
     {
-        public const string View = "Inventory.Distributions.View";
-        public const string Create = "Inventory.Distributions.Create";
-        public const string Update = "Inventory.Distributions.Update";
-        public const string Confirm = "Inventory.Distributions.Confirm";
-        public const string Cancel = "Inventory.Distributions.Cancel";
-        public const string AttachProof = "Inventory.Distributions.AttachProof";
-    }
-
-    public static class Returns
-    {
-        public const string View = "Inventory.Returns.View";
-        public const string Create = "Inventory.Returns.Create";
-        public const string Confirm = "Inventory.Returns.Confirm";
-        public const string Cancel = "Inventory.Returns.Cancel";
-    }
-
-    public static class Transfers
-    {
-        public const string View = "Inventory.Transfers.View";
-        public const string Create = "Inventory.Transfers.Create";
-        public const string Dispatch = "Inventory.Transfers.Dispatch";
-        public const string Receive = "Inventory.Transfers.Receive";
-        public const string Cancel = "Inventory.Transfers.Cancel";
-    }
-
-    public static class Adjustments
-    {
-        public const string View = "Inventory.Adjustments.View";
-        public const string Create = "Inventory.Adjustments.Create";
-        public const string Confirm = "Inventory.Adjustments.Confirm";
+        public const string View = "Inventory.StockCounts.View";
+        public const string Create = "Inventory.StockCounts.Create";
+        public const string Submit = "Inventory.StockCounts.Submit";
     }
 
     public static class Stock
@@ -151,21 +128,6 @@ public static class InventoryPermissions
     {
         public const string View = "Inventory.PurchaseOrders.View";
         public const string Manage = "Inventory.PurchaseOrders.Manage";
-    }
-
-    public static class KitchenIssues
-    {
-        public const string View = "Inventory.KitchenIssues.View";
-        public const string Create = "Inventory.KitchenIssues.Create";
-        public const string Confirm = "Inventory.KitchenIssues.Confirm";
-        public const string Cancel = "Inventory.KitchenIssues.Cancel";
-    }
-
-    /// <summary>K6b (D-KIT-17/18) - receiving raw materials a kitchen returned.</summary>
-    public static class KitchenReturns
-    {
-        public const string View = "Inventory.KitchenReturns.View";
-        public const string Receive = "Inventory.KitchenReturns.Receive";
     }
 
     public static class Reports

@@ -34,6 +34,12 @@ internal sealed class LendableUnit : Entity
     /// <summary>Null for a unit registered from existing stock.</summary>
     public Guid? SourceReceiptId { get; private set; }
 
+    /// <summary>INV2 §2.1: the StockEntry (Receipt) that brought this unit in (backfilled from <see cref="SourceReceiptId"/>
+    /// by the S5 migration).</summary>
+    public Guid? SourceEntryId { get; private set; }
+
+    public void LinkSourceEntry(Guid entryId) => SourceEntryId = entryId;
+
     public int TimesLent { get; private set; }
     public string? Notes { get; private set; }
 

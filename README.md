@@ -31,9 +31,10 @@ src/
       Hr.Domain/
       Hr.Infrastructure/
       Hr.Application/
-    Inventory/                schema `inv` - warehouses, receiving, distribution, transfers,
-                               returns, adjustments, kitchen issues/returns, reports (N0-N9,
-                               INV-FIX-0..5, INV-FIX-7a/7b)
+    Inventory/                schema `inv` - warehouses, stock entries (receipt/issue/transfer +
+                               purpose) and stock counts since INV2, lending, POs, reports
+                               (N0-N9, INV-FIX-0..5, INV-FIX-7a/7b, INV2; the old documents
+                               are history in schema `inv_legacy`)
       Inventory.Contracts/
       Inventory.Domain/
       Inventory.Infrastructure/

@@ -4829,3 +4829,166 @@ with the owner's review R1-R12 (`docs/LENDING-RETIREMENT-EXEC-PLAN-REVIEW.md`, a
   (all `Inventory.Lending.View`, warehouse-scoped, Voided left out). Proof runners: `tools/proofs/lending/run.mjs` (l2 l3 l4l5
   l6b1 l7 fix1 fix2 fix3); the Beneficiaries-only dev user `kproof.benviewer` (no role, one override) comes from
   `tools/proofs/lending/benviewer.mjs`. Run report: `docs/LENDING-RETIREMENT-RUN-REPORT.md`.
+
+## INV2 (inventory simplification: StockEntry + StockCount)
+
+Run on `claude/festive-mayer-tn3amq` (both repos) from `docs/INVENTORY-SIMPLIFY-PLAN.md` (D1–D10, §2 target model)
+and `docs/INV2-RUN-PLAN.md` (owner amendments A1–A7, S1–S7). Run state `docs/INV2-RUN-STATE.md`, memory
+`docs/INV2-CONTEXT.md`, touchpoints `docs/INV2-TOUCHPOINTS.md`, fixture `docs/INV2-FIXTURE.md`. Proofs in PROGRESS
+`## INV2-*`; runner `inv2`. **Release API and web together; never merge one alone.**
+
+- **One movement document, `StockEntry`** (Receipt / Issue / Transfer + a Purpose, plan §2.2), and **one `StockCount`**
+  (counts and opening balances). The nine old documents (receipts, distributions + proof files, returns, transfers,
+  adjustments, kitchen issues, kitchen return receipts) are history after S6: their tables live in `inv_legacy`
+  until the owner signs off (D9); the drop is a later release step, never part of this run.
+- D1 `POST stock-entries` with `submit: true` is Save & Submit in one request. D2 a transfer is one step unless the
+  target warehouse has `RequireReceiving` (then InTransit → Receive). D3 a family return may link its issue; linked =
+  capped per (product, batch). D4 POs and Lending keep their own screens. D5 migrated documents keep their Id and
+  number. D6 bulk distribution is postponed (no Packages/BulkDistributions). D7 no approval step except the count's
+  `AdjustmentApprovalThreshold` second confirmer (0 = off). D8 Donation/Purchase receipts stamp the seeded Goods
+  ContributionKind. D9 old tables → `inv_legacy`, dropped only after sign-off. D10 `StockTransactions.TransactionType`
+  keeps its values; the Purpose picks one (plan §2.4).
+- **Never** change a quantity/product/warehouse/batch in `inv."Stock"` or `inv."StockTransactions"` to migrate; the S5
+  migration's only ledger UPDATE is `SourceDocumentType`, inside one disabled-trigger window that is re-enabled in the
+  same transaction.
+- Permissions: S2 adds `Inventory.StockEntries.*` / `Inventory.StockCounts.*` and `Seed.InventorySimplifyGrantsV1`
+  (add-only); S6's `Seed.InventorySimplifyV1` removes the old ones (the FIX-5 rule for a removed permission).
+- Integration events keep their names and payloads (`StockReceived`, `MaterialsIssuedToKitchen`,
+  `VendorReceiptConfirmed/Cancelled`, `PurchaseOrderReceived/Cancelled`, lending events); a property that names an
+  old document id is filled with the entry id (P1).
+- Corrections made while building are appended below as `### INV2-<phase> corrections`.
+
+### INV2-S1 corrections
+
+- **New document numbers use a dash** (`IN-000001`, `OUT-`, `TRF-`, `CNT-`; `DocumentNumbering.NextAsync(..., separator, ...)`),
+  old ones an underscore, so a new number never equals an old one. An amendment is `<old>-<n>`, where n counts EVERY earlier
+  amendment of the original, active or not (the unique `Number` index counts soft-deleted drafts too).
+- **`StockEntries.CreatedByEmployeeId` is nullable** - a system-created kitchen return (`StockEntry.CreateBySystem`) and a
+  migrated old document with no recorded creator store null; never invent an employee id.
+- **The §2.2 matrix lives in two places and they must agree:** `StockEntry.ValidateHeader` and the `CK_StockEntries_*`
+  CHECKs (TypePurpose, Warehouses, Party, StockSource, Links, KitchenReturnRef). A CHECK violation is a raw 23514 (500), so
+  every rule must also be a domain `Result`. A PO may link Purchase or Donation (P4).
+- **Idempotency backstops kept from the old tables:** `UX_StockEntries_ExternalRef_Live` (external type + id + target
+  warehouse, live and not cancelled - the old `KitchenReturnReceipts (SourceReturnId, WarehouseId)` index) and
+  `UX_StockEntries_TransitLoss_Live` (one live automatic Loss per transfer).
+- **A kitchen return entry is received, never submitted or deleted** (`StockEntry.ReceiveOnly`).
+
+### INV2-S2a corrections
+
+- **A stock entry submit takes the product rows FOR SHARE and reloads every tracked `Product` before any line rule**
+  (review P-2/D-1). A product checked earlier in the same request (create with `submit: true`) is otherwise a stale
+  identity-map instance, and a lendable toggle in between would add stock with no units (D7).
+- **Loss and InternalUse also need `StockCounts.Create`/`Submit`** (`StockEntryAccess.WriteOffPermission`, S2a-4), because
+  they replace a stock decrement that needed `Adjustments.*`. The storekeeper can't write stock off.
+- **Non-kitchen purposes check scope (404) before the inventory permission (403)** (review D-5), so a 403 never says that
+  an out-of-scope entry exists.
+- **Every open-document check that listed the old documents also lists live Draft/InTransit stock entries:**
+  `OpenDocumentsAsync` (the lendable toggle), `WarehouseKitchenLink.IsLockedAsync`, PO cancel (`HasReceipts`) and PO
+  close-short (`HasDraftReceipts`). A new check of that kind adds `StockEntries` too until S5 removes the old tables.
+- **FluentValidation needs real member expressions.** `RuleForEach` over a `Func<T, …>` delegate compiles but throws
+  "Could not infer property name" on every request (a 500). `StockEntryInput.Rules` takes `Expression<Func<…>>` and nested
+  header/line validators.
+
+### INV2-S2b corrections
+
+- **Every state change of a stock entry locks its row first** (`StockEntryMovements.LockAsync`, `FOR UPDATE`), then reads
+  it. A family return also locks its linked issue before reading the cap, which is the issue cancel's lock, so the two
+  serialise.
+- **A cancel reverses the entry's own non-reversal ledger rows**: a positive row is decremented (refused with
+  `AlreadyMovedOn` once the goods moved on), a negative row is incremented.
+- **The transit Loss is system-authored and moves nothing.** It is the one AMS0002 pragma S2b adds, on
+  `StockEntryMovements.TransitLossAsync` (Inventory's non-handler list). Its caller has already passed the G5 receive gate
+  on the transfer's target.
+
+
+### INV2-S3 corrections
+
+- **A count row with no counted quantity is left out at submit** (not counted ≠ counted zero); TransitLoss is never a
+  hand-picked count reason (the automatic transit Loss is a stock entry, P9).
+- **An opening row's supplier is checked through `ISupplierDirectory`** (`StockCount.SupplierNotFound`) before it is
+  stamped onto a new batch; lendable products are never in a count's snapshot (D7: they move only through lending).
+- **Draft StockCounts are open documents** for the lendable toggle (`OpenDocumentsAsync`) and the kitchen-link lock.
+- A count's `AllowedActions` uses the kitchen side only when the count's warehouse is a kitchen store (zero 403).
+
+### INV2-S4 corrections
+
+- **Consumers read the new tables only.** Kitchen-store readers, costing (last receipt, season inventory, PO lines),
+  the Beneficiaries probes, discovery, the dashboard and the 13 reports read `StockEntries`/`StockCounts`; old
+  documents reach them only after S5 migrates them. Ledger rows written by entries carry
+  `StockEntryLedger.SourceDocumentType` ("StockEntry"), counts "StockCount".
+- **Old status words survive in contracts (P1)** through `StockEntryLedger`: Submitted → "Confirmed", InTransit →
+  "Dispatched", a received transfer → "Received". A report filter accepts the old words (names or numbers, any case)
+  before the entry's own; the adjustment report accepts `PhysicalCountDifference`/`DataEntryError` as aliases.
+- **A transfer report date filter matches submitted transfers only** (a Draft has no dispatch date).
+- **A kitchen material return** (K6b) is one system Draft Receipt/KitchenReturn entry per warehouse
+  (`ExternalRefType = StockEntry.KitchenMaterialReturnRef`), idempotent on (ref, id, target warehouse); it is received
+  through `stock-entries/{id}/receive`.
+- **A person on a family entry must belong to the family** (`StockEntry.BeneficiaryNotInFamily`); the person usage
+  probe counts entries by `BeneficiaryId` («حركات مخزون»).
+- Recent activity keeps ledger rows from other sources (lending, retirement) as «مستند مخزون».
+
+### INV2-S5 corrections
+
+- **The old documents are history in `inv_legacy`** (15 tables, D9): receipts, distributions + proof files, returns,
+  transfers, adjustments, kitchen issues, kitchen return receipts. Nothing maps them any more; never read them from new
+  code. Their ids and numbers live on as `StockEntries` / `StockCounts` (same id), their proofs as `Attachments`.
+  `ProductBatches`/`LendableUnits.SourceReceiptId` keep the old receipt id with no FK; `SourceEntryId` is the live pointer.
+- **The migration body is two files, embedded verbatim:** `scripts/inv2/s5-up.sql` and `s5-down.sql` ↔
+  `INV2_S5_MigrateDocuments`. Never edit one without the other. In production it runs inside the idempotent script's
+  `DO $EF$` block (proved). `scripts/inv2/rowhash.sql` is the exact-reverse check (row hashes incl. SourceDocumentType).
+- **The Down refuses once a migrated document changed** through the new API; after that, roll back by restoring the
+  pre-INV2 dump (`deploy/INV2-MIGRATION.md`).
+- **The Family issue's source picker reads `/stock-entries/sources` and `/available-stock`** (StockEntries.View), the old
+  distribution reads ported unchanged.
+- **A stock entry's creator can be null** (system entries, migrated kitchen returns and Draft transfers): the contracts
+  carry `Guid?`; the web shows «—».
+- **AMS0002's watched set lost the nine old type names**; `StockEntry`/`StockCount` stay.
+- **Review fixes (S5):** a Cancelled old document with no ledger row was a discarded Draft - it is an inactive Draft now,
+  never Cancelled; local dates are `(instant AT TIME ZONE 'Africa/Cairo')::date` (never `AT TIME ZONE 'UTC' AT TIME ZONE
+  ...` on a timestamptz); `inv_legacy` is read-only for `ams_app` (`99-grants.sql`); a family's org-wide issue history is
+  `GET /stock-entries/by-family/{familyId}`; returns need a reason (old rule, P4).
+- **AMS0002 after S5 (Inventory):** handler-class pragmas **5** (AssignWarehouseKeeper, RemoveWarehouseKeeper,
+  GetBeneficiaryAssistanceReport, GetBatchTraceabilityReport, GetFamilyIssueHistory - the last replaces
+  GetBeneficiaryDistributionHistory). The non-handler list loses `ReturnableBatchResolver` and
+  `WarehouseScopeExtensions.ApplySupplierFilter(StockAdjustment)` (both deleted); it gains
+  `StockEntryMovements.TransitLossAsync` (S2b) and keeps `VendorReceiptEvents.ConfirmedAsync`, `PurchaseOrderReceiving`.
+
+### INV2-S6 corrections
+
+- **The 29 old document permissions are gone** (catalog **188**, Inventory 40). `Seed.InventorySimplifyV1` removed them from
+  every table that stores a permission name, after `Seed.InventorySimplifyGrantsV1` copied each holder to the new names.
+  The seeder's `InventorySimplifyMap` keeps the old strings (it is the only place they may appear).
+- **Frozen role lists can change only for fresh databases:** V1/V3 now name `StockEntries.*`; a new permission or a
+  removed one on an existing database always goes through a one-time marker step. Prove dev = fresh role sets.
+- **A code a client already sees keeps its string** even when its class goes: `LendingLegacyCodes`
+  (`Distribution.ProofContentMismatch`, `Receipt.SupplierNotFound`, `Return.QuantityMustBeInteger`) and
+  `KitchenRequestErrors.NotFound` (`KitchenRequest.NotFound`).
+- Counts live in `lib.mjs`, `cloud-verify.sh`, `cloud-fresh-check.sh` and `deploy/migrate/expect.env` - change all four.
+
+### INV2-S8 / Z corrections
+
+- **`WarehouseSummary.RequireReceiving`** is on the warehouse list (S8). The web warehouse drawer shows and toggles it (D2).
+- **Create-time checks vs submit-time checks.** Submit re-checks every gate fresh, **except** the create-time checks the
+  old confirms never re-ran (`CheckHeaderAsync(…, atSubmit: true)`, P4):
+  - a family return's family being active;
+  - a Supplier stock source's supplier being active — at submit it must only exist.
+
+  Donation / Purchase still re-read the supplier type at submit, because the purpose decides
+  `VendorReceiptConfirmed` and the Finance draft.
+- **A family return never targets a kitchen store** (400 `StockEntry.FamilyReturnToKitchenStore`). A Family issue never
+  leaves one either: kitchen roles read kitchen-store entries.
+- **Amend** keeps a batch override only when the amending caller holds `Batches.OverrideAllocation`; otherwise the line
+  goes back to FEFO.
+- **Entry detail:** the kitchen side (`Store.Operate`) offers actions only when the moved warehouse is a kitchen store.
+  The managed-from mode is still decided at the call.
+- **The list search (`q`)** matches the number, families, donors, vendors and kitchens.
+- **`Seed.InventorySimplifyV1`: a carried deny wins** over a grant (or a lapsed row) on the new name. That includes the
+  grant the copy step just made from a sibling old name (P-1, the narrower reading).
+- **S5 receipt-line pairing:** within (receipt, product, quantity), rows are ordered by batch number, then unit value,
+  then time, on both sides. `s5-up.sql` changed after dev had migrated: dev keeps its history row (the idempotent
+  script skips it); production and fresh databases get the new body. Proved on scratch copies: identical on the fixture,
+  right on a synthetic tie, and Up → Down row hashes identical.
+- **Rollback = the pre-INV2 dump.** The S5 Down restores inventory data only. It does not bring back the old permissions
+  (the first boot removed them) or `ams_app`'s write grants on the moved-back tables.
+- **Scratch copies of the dev database:** use `pg_dump | pg_restore`, never `createdb -T ams_modular` while the API is
+  connected — that crashed a backend once in Z (Postgres recovered on its own).

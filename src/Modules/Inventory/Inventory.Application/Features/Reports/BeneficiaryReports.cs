@@ -5,7 +5,6 @@ using BuildingBlocks.Validation;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Reports;
-using Inventory.Domain.Distribution;
 using Inventory.Domain.Enums;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
@@ -55,18 +54,19 @@ internal sealed class GetDistributionReportHandler(InventoryDbContext db, IWareh
         // endpoints, where "does any line match" is the right question) - this report returns
         // one row per LINE, so the supplier filter has to narrow which lines come back, not just
         // which documents are eligible. Applied below, per line, via each line's own batch.
-        IQueryable<Domain.Distribution.Distribution> distributions = db.Distributions.ApplyWarehouseScope(warehouseContext).AsNoTracking()
+        // INV2-S4: a distribution is a Submitted Issue/Family stock entry; its lines are StockEntryItems.
+        IQueryable<Domain.StockEntries.StockEntry> distributions = db.StockEntries.ApplyWarehouseScope(warehouseContext).AsNoTracking()
             .ApplyWarehouseFilter(query.WarehouseId)
-            .Where(d => d.Status == DistributionStatus.Confirmed);
+            .Where(d => d.IsActive && d.Purpose == StockEntryPurpose.Family && d.Status == StockEntryStatus.Submitted);
 
         if (query.FromDate is { } fromDate)
         {
-            distributions = distributions.Where(d => d.DistributionDate >= fromDate);
+            distributions = distributions.Where(d => d.PostingDate >= fromDate);
         }
 
         if (query.ToDate is { } toDate)
         {
-            distributions = distributions.Where(d => d.DistributionDate <= toDate);
+            distributions = distributions.Where(d => d.PostingDate <= toDate);
         }
 
         if (query.FamilyId is { } beneficiaryId)
@@ -78,16 +78,16 @@ internal sealed class GetDistributionReportHandler(InventoryDbContext db, IWareh
         // OrderBy applied to a queryable already projected into a record (H17's own lesson,
         // CLAUDE.md).
         var joined = distributions
-            .Join(db.DistributionItems.AsNoTracking(), d => d.Id, i => i.DistributionId, (d, i) => new { d, i })
+            .Join(db.StockEntryItems.AsNoTracking(), d => d.Id, i => i.EntryId, (d, i) => new { d, i })
             .Where(x => query.ProductId == null || x.i.ProductId == query.ProductId)
-            .Join(db.ProductBatches.AsNoTracking(), x => x.i.BatchId, b => b.Id, (x, b) => new { x.d, x.i, b })
+            .Join(db.ProductBatches.AsNoTracking(), x => x.i.BatchId!.Value, b => b.Id, (x, b) => new { x.d, x.i, b })
             .Where(x => query.SupplierId == null || x.b.SupplierId == query.SupplierId);
 
         int totalCount = await joined.CountAsync(ct);
         List<DistributionReportRow> items = await joined
-            .OrderByDescending(x => x.d.DistributionNumber).ThenBy(x => x.i.Id)
+            .OrderByDescending(x => x.d.Number).ThenBy(x => x.i.Id)
             .Skip(query.Page * query.PageSize).Take(query.PageSize)
-            .Select(x => new DistributionReportRow(x.d.Id, x.d.DistributionNumber, x.d.WarehouseId, x.d.FamilyId, x.d.DistributionDate, x.i.ProductId, x.i.Quantity))
+            .Select(x => new DistributionReportRow(x.d.Id, x.d.Number, x.d.SourceWarehouseId!.Value, x.d.FamilyId!.Value, x.d.PostingDate, x.i.ProductId, x.i.Quantity))
             .ToListAsync(ct);
 
         return Result.Success(new DistributionReportListPage(items, totalCount));
@@ -105,32 +105,32 @@ internal sealed class GetBeneficiaryAssistanceReportHandler(InventoryDbContext d
     {
         // INV-FIX-2/M1: SupplierId filters per LINE below, not the whole document - same
         // reasoning as GetDistributionReportHandler's own correction above.
-        IQueryable<Domain.Distribution.Distribution> distributions = db.Distributions.AsNoTracking()
-            .Where(d => d.FamilyId == query.FamilyId && d.Status == DistributionStatus.Confirmed)
+        IQueryable<Domain.StockEntries.StockEntry> distributions = db.StockEntries.AsNoTracking()
+            .Where(d => d.FamilyId == query.FamilyId && d.IsActive && d.Purpose == StockEntryPurpose.Family && d.Status == StockEntryStatus.Submitted)
             .ApplyWarehouseFilter(query.WarehouseId);
 
         if (query.FromDate is { } fromDate)
         {
-            distributions = distributions.Where(d => d.DistributionDate >= fromDate);
+            distributions = distributions.Where(d => d.PostingDate >= fromDate);
         }
 
         if (query.ToDate is { } toDate)
         {
-            distributions = distributions.Where(d => d.DistributionDate <= toDate);
+            distributions = distributions.Where(d => d.PostingDate <= toDate);
         }
 
         // Order on the raw joined tuple before the final Select - same reason as
         // GetDistributionReportHandler above.
         var joined = distributions
-            .Join(db.DistributionItems.AsNoTracking(), d => d.Id, i => i.DistributionId, (d, i) => new { d, i })
-            .Join(db.ProductBatches.AsNoTracking(), x => x.i.BatchId, b => b.Id, (x, b) => new { x.d, x.i, b })
+            .Join(db.StockEntryItems.AsNoTracking(), d => d.Id, i => i.EntryId, (d, i) => new { d, i })
+            .Join(db.ProductBatches.AsNoTracking(), x => x.i.BatchId!.Value, b => b.Id, (x, b) => new { x.d, x.i, b })
             .Where(x => query.SupplierId == null || x.b.SupplierId == query.SupplierId);
 
         int totalCount = await joined.CountAsync(ct);
         List<BeneficiaryAssistanceRow> items = await joined
-            .OrderByDescending(x => x.d.DistributionDate).ThenBy(x => x.i.Id)
+            .OrderByDescending(x => x.d.PostingDate).ThenBy(x => x.i.Id)
             .Skip(query.Page * query.PageSize).Take(query.PageSize)
-            .Select(x => new BeneficiaryAssistanceRow(x.d.Id, x.d.DistributionNumber, x.d.DistributionDate, x.d.WarehouseId, x.i.ProductId, x.i.Quantity))
+            .Select(x => new BeneficiaryAssistanceRow(x.d.Id, x.d.Number, x.d.PostingDate, x.d.SourceWarehouseId!.Value, x.i.ProductId, x.i.Quantity))
             .ToListAsync(ct);
 
         return Result.Success(new BeneficiaryAssistanceListPage(items, totalCount));
@@ -145,26 +145,27 @@ internal sealed class GetAidValueReportHandler(InventoryDbContext db, IWarehouse
 {
     public async Task<Result<AidValueListPage>> HandleAsync(GetAidValueReportQuery query, CancellationToken ct = default)
     {
-        IQueryable<Domain.Distribution.Distribution> distributions = db.Distributions.ApplyWarehouseScope(warehouseContext).AsNoTracking()
+        // INV2-S4: a distribution is a Submitted Issue/Family stock entry; its lines are StockEntryItems.
+        IQueryable<Domain.StockEntries.StockEntry> distributions = db.StockEntries.ApplyWarehouseScope(warehouseContext).AsNoTracking()
             .ApplyWarehouseFilter(query.WarehouseId)
-            .Where(d => d.Status == DistributionStatus.Confirmed);
+            .Where(d => d.IsActive && d.Purpose == StockEntryPurpose.Family && d.Status == StockEntryStatus.Submitted);
 
         if (query.FromDate is { } fromDate)
         {
-            distributions = distributions.Where(d => d.DistributionDate >= fromDate);
+            distributions = distributions.Where(d => d.PostingDate >= fromDate);
         }
 
         if (query.ToDate is { } toDate)
         {
-            distributions = distributions.Where(d => d.DistributionDate <= toDate);
+            distributions = distributions.Where(d => d.PostingDate <= toDate);
         }
 
         // Order the grouped queryable by g.Key before the final Select - same reason as
         // GetDistributionReportHandler above. The batch is already joined here, so supplierId
         // filters directly against x.b.SupplierId, same as GetCurrentStockReportHandler.
         var grouped = distributions
-            .Join(db.DistributionItems.AsNoTracking(), d => d.Id, i => i.DistributionId, (d, i) => i)
-            .Join(db.ProductBatches.AsNoTracking(), i => i.BatchId, b => b.Id, (i, b) => new { i, b })
+            .Join(db.StockEntryItems.AsNoTracking(), d => d.Id, i => i.EntryId, (d, i) => i)
+            .Join(db.ProductBatches.AsNoTracking(), i => i.BatchId!.Value, b => b.Id, (i, b) => new { i, b })
             .Join(db.Products.AsNoTracking(), x => x.i.ProductId, p => p.Id, (x, p) => new { x.i, x.b, p.CategoryId })
             .Where(x => query.CategoryId == null || x.CategoryId == query.CategoryId)
             .Where(x => query.SupplierId == null || x.b.SupplierId == query.SupplierId)

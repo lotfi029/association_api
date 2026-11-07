@@ -96,3 +96,25 @@ internal static class RetirementErrors
     public static readonly Error FromReturn = Error.Conflict(
         "Retirement.FromReturn", "This request was raised by a return; approve or reject it.");
 }
+
+/// <summary>INV2-S6: codes the lending screens kept from the deleted document error classes. The code strings are unchanged
+/// (a code a client already sees is never renamed); only their home moved.</summary>
+internal static class LendingLegacyCodes
+{
+    /// <summary>A pledge file whose bytes don't match its extension (was <c>DistributionErrors.ProofContentMismatch</c>).</summary>
+    public static readonly Error ProofContentMismatch = Error.BadRequest(
+        "Distribution.ProofContentMismatch", "The proof file's content does not match its extension.");
+
+    /// <summary>An opening loan's donor was not found (was <c>ReceivingErrors.SupplierNotFound</c>).</summary>
+    public static readonly Error SupplierNotFound = Error.BadRequest("Receipt.SupplierNotFound", "Supplier was not found.");
+
+    /// <summary>A retirement quantity line on a whole-unit product (was <c>ReturnErrors.QuantityMustBeInteger</c>).</summary>
+    public static readonly Error QuantityMustBeInteger = Error.BadRequest(
+        "Return.QuantityMustBeInteger", "This product's unit does not allow fractional quantities.");
+}
+
+/// <summary>INV2-S6: the open kitchen request reads (was <c>KitchenIssueErrors.KitchenRequestNotFound</c>, same code).</summary>
+internal static class KitchenRequestErrors
+{
+    public static readonly Error NotFound = Error.NotFound("KitchenRequest.NotFound", "Kitchen material request was not found.");
+}

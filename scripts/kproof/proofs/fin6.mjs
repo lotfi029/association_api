@@ -32,7 +32,7 @@ export default async function fin6(f) {
     || ' ' || coalesce(t."NeedsReviewReason", '-') || ' | ref ' || t."Reference" || ' | system ' || t."IsSystemGenerated"
     from fin."FinancialTransactions" t left join fin."TransactionCategories" c on c."Id" = t."CategoryId" where t."SourceReceiptId" = '${receiptId}'`);
   const draftCount = (receiptId) => Number(sql1(`select count(*) from fin."FinancialTransactions" where "SourceReceiptId" = '${receiptId}'`));
-  const cancelReceipt = (receiptId) => api('PUT', `/api/inventory/receipts/${receiptId}/cancel`, admin, { reason: `KPROOF F6 ${f.tag}` }, [204]);
+  const cancelReceipt = (receiptId) => api('POST', `/api/inventory/stock-entries/${receiptId}/cancel`, admin, { reason: `KPROOF F6 ${f.tag}` }, [204]);
   const status = (id) => Number(sql1(`select "Status" from fin."FinancialTransactions" where "Id" = '${id}'`));
   const update = (token, id, body, expected = [204]) => api('PUT', `/api/finance/transactions/${id}`, token, {
     date: today(), paymentMethod: null, sourceSupplierId: null, sourceText: null, payeeSupplierId: f.ids.vendor, payeeFamilyId: null,

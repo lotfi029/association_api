@@ -74,9 +74,8 @@ export default async function rv6(f) {
 
   await s.proof(1, 'INV-F7 / KIT-M3: every newly paged bare-array list honours page/pageSize + X-Total-Count, whole list without page', async () => {
     const lists = [
-      '/api/inventory/distributions', `/api/inventory/distributions/by-beneficiary/${f.ids.beneficiary}`, '/api/inventory/receipts',
-      '/api/inventory/transfers', '/api/inventory/adjustments', '/api/inventory/returns', '/api/inventory/kitchen-issues',
-      '/api/inventory/kitchen-return-receipts', '/api/inventory/purchase-orders', '/api/inventory/products', '/api/beneficiaries',
+      // INV2-S5: the old document lists are gone (stock entries and counts page as { items, totalCount }).
+      '/api/inventory/purchase-orders', '/api/inventory/products', '/api/beneficiaries',
       '/api/suppliers', '/api/production-orders', '/api/material-requests', '/api/meal-distributions', '/api/material-returns',
       '/api/material-write-offs', '/api/meal-waste', '/api/kitchen-deliveries', '/api/production-plans',
     ];
@@ -133,19 +132,20 @@ export default async function rv6(f) {
     ok(/Inventory: \d+ codes, 0 exempt/.test(out) && /Kitchen: \d+ codes, 0 exempt/.test(out), 'no parameterized Inventory/Kitchen code is left without an entry');
     const product = await f.product('RV6 مكرر');
     await f.receipt(f.ids.main, [[product, 4, 10]]);
-    const adj = (await api('POST', '/api/inventory/adjustments', admin, { warehouseId: f.ids.main, adjustmentDate: today(), reason: 'PhysicalCountDifference', reasonText: null })).id;
-    await api('POST', `/api/inventory/adjustments/${adj}/items`, admin, { productId: product, batchId: null, countedQuantity: 3 });
-    const res = await ams.request('POST', `/api/inventory/adjustments/${adj}/items`, { token: admin, body: { productId: product, batchId: null, countedQuantity: 3 } });
+    // INV2-S5: the duplicate-line template now comes from a stock count (StockCount.DuplicateLine).
+    const adj = await f.count(f.ids.main, [[product, 3]], { submit: false });
+    const dupBody = { countDate: today(), reason: 'Periodic', reasonText: 'KPROOF جرد', notes: null, lines: [{ productId: product, batchId: null, countedQuantity: 3 }], removeItemIds: null };
+    const res = await ams.request('PUT', `/api/inventory/stock-counts/${adj}`, { token: admin, body: dupBody });
     eq(res.status, 409, 'duplicate line');
-    eq(res.data.title, 'Adjustment.DuplicateLine', 'code');
+    eq(res.data.title, 'StockCount.DuplicateLine', 'code');
     ok(res.data.detail.includes(product) && /[؀-ۿ]/.test(res.data.detail), `the Arabic template carries the product id: ${res.data.detail}`);
-    const en = await fetch(`${ams.API_URL}/api/inventory/adjustments/${adj}/items`, {
-      method: 'POST', headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/json; charset=utf-8', 'Accept-Language': 'en' },
-      body: JSON.stringify({ productId: product, batchId: null, countedQuantity: 3 }),
+    const en = await fetch(`${ams.API_URL}/api/inventory/stock-counts/${adj}`, {
+      method: 'PUT', headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/json; charset=utf-8', 'Accept-Language': 'en' },
+      body: JSON.stringify(dupBody),
     });
     const enDetail = (await en.json()).detail;
-    ok(enDetail.startsWith('This adjustment already has a line for product') && enDetail.includes(product), `English template: ${enDetail}`);
-    await api('PUT', `/api/inventory/adjustments/${adj}/cancel`, admin, undefined, [204]);
+    ok(enDetail.startsWith('This count already has a line for product') && enDetail.includes(product), `English template: ${enDetail}`);
+    await api('DELETE', `/api/inventory/stock-counts/${adj}`, admin, undefined, [204]);
     const mb = await ams.request('GET', `/api/meal-batches/${crypto.randomUUID()}`, { token: admin });
     eq(mb.status, 404, 'KIT-L5 unknown meal batch');
     eq(mb.data.title, 'MealBatch.NotFound', 'KIT-L5 code');

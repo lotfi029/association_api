@@ -2,7 +2,6 @@ using BuildingBlocks;
 using Inventory.Domain.Batches;
 using Inventory.Domain.Lending;
 using Inventory.Domain.Products;
-using Inventory.Domain.Receiving;
 using Inventory.Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -40,7 +39,11 @@ internal sealed class LendableUnitConfiguration : IEntityTypeConfiguration<Lenda
         builder.HasOne<Product>().WithMany().HasForeignKey(u => u.ProductId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<ProductBatch>().WithMany().HasForeignKey(u => u.BatchId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Warehouse>().WithMany().HasForeignKey(u => u.WarehouseId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<StockReceipt>().WithMany().HasForeignKey(u => u.SourceReceiptId).OnDelete(DeleteBehavior.Restrict);
+        // INV2-S5: SourceReceiptId keeps the old receipt id (its row lives in inv_legacy); no foreign key any more.
+        builder.HasIndex(u => u.SourceReceiptId);
+
+        // INV2 §2.1: the receipt entry that brought the unit in (S5 backfills it from SourceReceiptId).
+        builder.HasOne<Inventory.Domain.StockEntries.StockEntry>().WithMany().HasForeignKey(u => u.SourceEntryId).OnDelete(DeleteBehavior.Restrict);
 
         builder.HasIndex(u => new { u.ProductId, u.Status });
         builder.HasIndex(u => new { u.WarehouseId, u.Status });

@@ -36,6 +36,12 @@ internal sealed class Warehouse : Entity, IAuditable
 
     public void LinkToKitchen(Guid? kitchenId) => KitchenId = kitchenId;
 
+    /// <summary>INV2 D2: a transfer INTO this warehouse waits InTransit until someone here receives it (two-step); off =
+    /// a transfer moves stock in one step.</summary>
+    public bool RequireReceiving { get; private set; }
+
+    public void SetRequireReceiving(bool value) => RequireReceiving = value;
+
     public static Result<Warehouse> Create(
         string code, string nameAr, WarehouseType warehouseType, string? address, string? notes)
     {

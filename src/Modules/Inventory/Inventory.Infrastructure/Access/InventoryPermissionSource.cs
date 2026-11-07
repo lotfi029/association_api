@@ -27,9 +27,9 @@ namespace Inventory.Infrastructure.Access;
 /// </summary>
 internal sealed class InventoryPermissionSource : IPermissionSource
 {
-    /// <summary>Kitchen K1: 49 (split-sup-ben's own count) + 4 (<see cref="InventoryPermissions.KitchenIssues"/>)
-    /// + 2 (<see cref="InventoryPermissions.KitchenReturns"/>) = 55.</summary>
-    public int ExpectedCount => 60;
+    /// <summary>INV2-S6: the old document permissions (Receipts, Distributions, Returns, Transfers, Adjustments, KitchenIssues,
+    /// KitchenReturns - 29) are gone; StockEntries/StockCounts (S2) replace them.</summary>
+    public int ExpectedCount => 40; // INV2-S6: 69 - the 29 old document permissions
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -37,16 +37,10 @@ internal sealed class InventoryPermissionSource : IPermissionSource
         .. DeclareCategories(),
         .. DeclareUnits(),
         .. DeclareWarehouses(),
-        .. DeclareReceipts(),
-        .. DeclareDistributions(),
-        .. DeclareReturns(),
-        .. DeclareTransfers(),
-        .. DeclareAdjustments(),
+        .. DeclareStockEntries(),
         .. DeclareStock(),
         .. DeclareBatches(),
         .. DeclareTransactions(),
-        .. DeclareKitchenIssues(),
-        .. DeclareKitchenReturns(),
         .. DeclareReports(),
         .. DeclareDashboard(),
         .. DeclarePurchaseOrders(),
@@ -95,48 +89,25 @@ internal sealed class InventoryPermissionSource : IPermissionSource
         Def(InventoryPermissions.Warehouses.OperateAll, "Warehouses", "OperateAll", "العمل في جميع المخازن", isDangerous: true, impliedBy: InventoryPermissions.Stock.ViewAllWarehouses),
     ];
 
-    private static IReadOnlyList<PermissionDefinition> DeclareReceipts() =>
+    // INV2 §4: the unified movement document and the count. Submit, Receive and Cancel move stock, so Cancel is dangerous
+    // like every old document's cancel.
+    private static IReadOnlyList<PermissionDefinition> DeclareStockEntries() =>
     [
-        Def(InventoryPermissions.Receipts.View, "Receipts", "View", "عرض عمليات الاستلام"),
-        Def(InventoryPermissions.Receipts.Create, "Receipts", "Create", "إنشاء إذن استلام", impliedBy: InventoryPermissions.Receipts.View),
-        Def(InventoryPermissions.Receipts.Update, "Receipts", "Update", "تعديل إذن الاستلام", impliedBy: InventoryPermissions.Receipts.View),
-        Def(InventoryPermissions.Receipts.Confirm, "Receipts", "Confirm", "اعتماد إذن الاستلام", impliedBy: InventoryPermissions.Receipts.View),
-        Def(InventoryPermissions.Receipts.Cancel, "Receipts", "Cancel", "إلغاء إذن الاستلام المعتمد", isDangerous: true, impliedBy: InventoryPermissions.Receipts.View),
+        Def(InventoryPermissions.StockEntries.View, "StockEntries", "View", "عرض حركات المخزون"),
+        Def(InventoryPermissions.StockEntries.Create, "StockEntries", "Create", "إنشاء وتعديل مسودة حركة مخزون", impliedBy: InventoryPermissions.StockEntries.View),
+        Def(InventoryPermissions.StockEntries.Submit, "StockEntries", "Submit", "ترحيل حركة المخزون", impliedBy: InventoryPermissions.StockEntries.View),
+        Def(InventoryPermissions.StockEntries.Receive, "StockEntries", "Receive", "استلام تحويل أو مرتجع مطبخ", impliedBy: InventoryPermissions.StockEntries.View),
+        Def(InventoryPermissions.StockEntries.Cancel, "StockEntries", "Cancel", "إلغاء حركة مخزون مرحّلة", isDangerous: true, impliedBy: InventoryPermissions.StockEntries.View),
+        Def(InventoryPermissions.StockEntries.Attach, "StockEntries", "Attach", "إرفاق ملفات بحركة المخزون", impliedBy: InventoryPermissions.StockEntries.View),
+        Def(InventoryPermissions.StockCounts.View, "StockCounts", "View", "عرض الجرد"),
+        Def(InventoryPermissions.StockCounts.Create, "StockCounts", "Create", "إنشاء وتعديل الجرد", impliedBy: InventoryPermissions.StockCounts.View),
+        Def(InventoryPermissions.StockCounts.Submit, "StockCounts", "Submit", "ترحيل الجرد", isDangerous: true, impliedBy: InventoryPermissions.StockCounts.View),
     ];
 
-    private static IReadOnlyList<PermissionDefinition> DeclareDistributions() =>
-    [
-        Def(InventoryPermissions.Distributions.View, "Distributions", "View", "عرض عمليات الصرف"),
-        Def(InventoryPermissions.Distributions.Create, "Distributions", "Create", "إنشاء إذن صرف", impliedBy: InventoryPermissions.Distributions.View),
-        Def(InventoryPermissions.Distributions.Update, "Distributions", "Update", "تعديل إذن الصرف", impliedBy: InventoryPermissions.Distributions.View),
-        Def(InventoryPermissions.Distributions.Confirm, "Distributions", "Confirm", "اعتماد إذن الصرف", impliedBy: InventoryPermissions.Distributions.View),
-        Def(InventoryPermissions.Distributions.Cancel, "Distributions", "Cancel", "إلغاء إذن الصرف المعتمد", isDangerous: true, impliedBy: InventoryPermissions.Distributions.View),
-        Def(InventoryPermissions.Distributions.AttachProof, "Distributions", "AttachProof", "إرفاق إثبات الاستلام", impliedBy: InventoryPermissions.Distributions.View),
-    ];
 
-    private static IReadOnlyList<PermissionDefinition> DeclareReturns() =>
-    [
-        Def(InventoryPermissions.Returns.View, "Returns", "View", "عرض المرتجعات"),
-        Def(InventoryPermissions.Returns.Create, "Returns", "Create", "إنشاء إذن مرتجع", impliedBy: InventoryPermissions.Returns.View),
-        Def(InventoryPermissions.Returns.Confirm, "Returns", "Confirm", "اعتماد إذن المرتجع", impliedBy: InventoryPermissions.Returns.View),
-        Def(InventoryPermissions.Returns.Cancel, "Returns", "Cancel", "إلغاء إذن المرتجع المعتمد", isDangerous: true, impliedBy: InventoryPermissions.Returns.View),
-    ];
 
-    private static IReadOnlyList<PermissionDefinition> DeclareTransfers() =>
-    [
-        Def(InventoryPermissions.Transfers.View, "Transfers", "View", "عرض التحويلات"),
-        Def(InventoryPermissions.Transfers.Create, "Transfers", "Create", "إنشاء طلب تحويل", impliedBy: InventoryPermissions.Transfers.View),
-        Def(InventoryPermissions.Transfers.Dispatch, "Transfers", "Dispatch", "شحن التحويل", impliedBy: InventoryPermissions.Transfers.View),
-        Def(InventoryPermissions.Transfers.Receive, "Transfers", "Receive", "استلام التحويل", impliedBy: InventoryPermissions.Transfers.View),
-        Def(InventoryPermissions.Transfers.Cancel, "Transfers", "Cancel", "إلغاء التحويل", isDangerous: true, impliedBy: InventoryPermissions.Transfers.View),
-    ];
 
-    private static IReadOnlyList<PermissionDefinition> DeclareAdjustments() =>
-    [
-        Def(InventoryPermissions.Adjustments.View, "Adjustments", "View", "عرض التسويات"),
-        Def(InventoryPermissions.Adjustments.Create, "Adjustments", "Create", "إنشاء تسوية مخزون", impliedBy: InventoryPermissions.Adjustments.View),
-        Def(InventoryPermissions.Adjustments.Confirm, "Adjustments", "Confirm", "اعتماد تسوية المخزون", isDangerous: true, impliedBy: InventoryPermissions.Adjustments.View),
-    ];
+
 
     private static IReadOnlyList<PermissionDefinition> DeclareStock() =>
     [
@@ -155,13 +126,6 @@ internal sealed class InventoryPermissionSource : IPermissionSource
         Def(InventoryPermissions.Transactions.View, "Transactions", "View", "عرض حركات المخزون"),
     ];
 
-    private static IReadOnlyList<PermissionDefinition> DeclareKitchenIssues() =>
-    [
-        Def(InventoryPermissions.KitchenIssues.View, "KitchenIssues", "View", "عرض توريدات المطابخ"),
-        Def(InventoryPermissions.KitchenIssues.Create, "KitchenIssues", "Create", "إنشاء توريد لمطبخ", impliedBy: InventoryPermissions.KitchenIssues.View),
-        Def(InventoryPermissions.KitchenIssues.Confirm, "KitchenIssues", "Confirm", "اعتماد توريد المطبخ", impliedBy: InventoryPermissions.KitchenIssues.View),
-        Def(InventoryPermissions.KitchenIssues.Cancel, "KitchenIssues", "Cancel", "إلغاء توريد المطبخ", isDangerous: true, impliedBy: InventoryPermissions.KitchenIssues.View),
-    ];
 
     private static IReadOnlyList<PermissionDefinition> DeclarePurchaseOrders() =>
     [
@@ -169,11 +133,6 @@ internal sealed class InventoryPermissionSource : IPermissionSource
         Def(InventoryPermissions.PurchaseOrders.Manage, "PurchaseOrders", "Manage", "إدارة أوامر الشراء", impliedBy: InventoryPermissions.PurchaseOrders.View),
     ];
 
-    private static IReadOnlyList<PermissionDefinition> DeclareKitchenReturns() =>
-    [
-        Def(InventoryPermissions.KitchenReturns.View, "KitchenReturns", "View", "عرض مرتجعات المطابخ"),
-        Def(InventoryPermissions.KitchenReturns.Receive, "KitchenReturns", "Receive", "استلام مرتجع المطبخ", impliedBy: InventoryPermissions.KitchenReturns.View),
-    ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareReports() =>
     [

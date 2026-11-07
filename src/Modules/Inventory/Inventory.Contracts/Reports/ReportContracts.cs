@@ -55,14 +55,14 @@ public sealed record GetAidValueReportQuery(DateOnly? FromDate, DateOnly? ToDate
 /// <c>Counted - System</c>) and <paramref name="LineCount"/> close the gap INV-FIX-3 disclosed and
 /// left open - the report previously carried no quantity at all, so H3's own transit-loss fix (a
 /// negative <c>TotalDifference</c>) was invisible here, verifiable only by querying
-/// <c>StockAdjustmentItems</c> directly.</summary>
+/// the count lines directly (INV2: the report reads <c>StockCounts</c>).</summary>
 public sealed record AdjustmentReportRow(
     Guid AdjustmentId, string AdjustmentNumber, Guid WarehouseId, DateOnly AdjustmentDate, string Reason, string Status,
     decimal TotalDifference, int LineCount);
 public sealed record AdjustmentReportListPage(IReadOnlyList<AdjustmentReportRow> Items, int TotalCount);
 public sealed record GetAdjustmentReportQuery(DateOnly? FromDate, DateOnly? ToDate, Guid? WarehouseId, Guid? SupplierId, string? Reason, int Page, int PageSize, bool Export = false, string? Kind = null) : IQuery<AdjustmentReportListPage>;
 
-// WarehouseId (matching EITHER side, same as ApplyWarehouseScope(StockTransfer)'s own rule) is
+// WarehouseId (matching EITHER side, same as a transfer entry's scope rule) is
 // additional to the existing, more precise SourceWarehouseId/DestinationWarehouseId pair, not a
 // replacement for it - both stay, since a caller distinguishing source from destination is a real
 // use case §2.7 doesn't ask to remove.

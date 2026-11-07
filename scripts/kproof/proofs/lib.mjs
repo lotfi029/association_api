@@ -235,24 +235,65 @@ function helpers(f) {
         isBatchTracked: tracked, shelfLifeDays: null, description: null,
       })).id;
     },
-    /** lines: [productId, quantity, unitValue?, batchNumber?, expiryDate?]; returns the receipt id. */
+    /** lines: [productId, quantity, unitValue?, batchNumber?, expiryDate?]; returns the receipt id.
+     *  INV2-S4: a receipt is a stock entry (Receipt / Purchase for a vendor, Donation otherwise), Save & Submit (D1). */
     async receipt(warehouseId, lines, { supplierId = ids.vendor, purchaseOrderId = null, token = t.admin, confirm = true } = {}) {
-      const id = (await api('POST', '/api/inventory/receipts', token, {
-        supplierId, warehouseId, contributionKindId: ids.goods, receiptDate: today(), referenceNumber: `KPROOF-${f.tag}`, notes: null, purchaseOrderId,
-      })).id;
-      for (const [productId, quantity, unitValue = null, batchNumber = null, expiryDate = null] of lines) {
-        await api('POST', `/api/inventory/receipts/${id}/items`, token, { productId, quantity, batchNumber, expiryDate, unitValue, notes: null });
-      }
-      if (confirm) await api('PUT', `/api/inventory/receipts/${id}/confirm`, token, undefined, [204]);
-      return id;
+      const vendor = sql1(`select "SupplierType" from sup."Suppliers" where "Id"='${supplierId}'`) === '1';
+      const header = {
+        entryType: 'Receipt', purpose: vendor ? 'Purchase' : 'Donation', postingDate: today(), sourceWarehouseId: null, targetWarehouseId: warehouseId,
+        supplierId, familyId: null, beneficiaryId: null, kitchenId: null, kitchenRequestId: null, purchaseOrderId, sourceEntryId: null,
+        stockSource: null, stockSourceSupplierId: null, reason: null, referenceNumber: `KPROOF-${f.tag}`, notes: null,
+      };
+      const body = { header, submit: confirm, lines: lines.map(([productId, quantity, unitValue = null, batchNumber = null, expiryDate = null]) => ({ productId, quantity, unitValue, batchNumber, expiryDate })) };
+      return (await api('POST', '/api/inventory/stock-entries', token, body, [201])).id;
     },
+    /** INV2-S4: a stock entry (header fields over a blank header), Save & Submit unless submit is false; returns the
+     *  response body ({ id, number, status }) - or the raw response when raw is true (refusal proofs). */
+    async entry(header, lines, { submit = true, token = t.admin, expected = [201], raw = false } = {}) {
+      const body = {
+        header: {
+          entryType: null, purpose: null, postingDate: today(), sourceWarehouseId: null, targetWarehouseId: null, supplierId: null, familyId: null,
+          beneficiaryId: null, kitchenId: null, kitchenRequestId: null, purchaseOrderId: null, sourceEntryId: null, stockSource: null,
+          stockSourceSupplierId: null, reason: null, referenceNumber: null, notes: `KPROOF-${f.tag}`, ...header,
+        },
+        lines: lines.map(([productId, quantity, extra = {}]) => ({ productId, quantity, ...extra })),
+        submit,
+      };
+      return raw ? ams.request('POST', '/api/inventory/stock-entries', { token, body }) : api('POST', '/api/inventory/stock-entries', token, body, expected);
+    },
+    /** INV2-S4: a family issue (old distribution), Save & Submit by default. */
+    familyIssue: (familyId, lines, opts = {}) => h.entry({ entryType: 'Issue', purpose: 'Family', sourceWarehouseId: opts.warehouseId ?? ids.main, familyId, stockSource: 'Any' }, lines, opts),
+    /** INV2-S4: an unlinked family return (old FromBeneficiary return). */
+    familyReturn: (familyId, lines, opts = {}) => h.entry({ entryType: 'Receipt', purpose: 'FamilyReturn', targetWarehouseId: opts.warehouseId ?? ids.main, familyId, reason: 'KPROOF' }, lines, opts),
+    /** INV2-S4: a kitchen issue on a request (old kitchen issue + confirm); returns the entry id. */
+    async kitchenIssue(requestId, lines, { warehouseId = ids.store, token = t.km } = {}) {
+      return (await h.entry({ entryType: 'Issue', purpose: 'Kitchen', sourceWarehouseId: warehouseId, kitchenId: ids.kitchen, kitchenRequestId: requestId }, lines, { token })).id;
+    },
+    /** INV2-S5: a periodic stock count of one warehouse that sets the given rows and is submitted (unless submit is false).
+     *  rows = [[productId, countedQuantity, batchId = null]]; a row not in the snapshot is added. Returns the count id. */
+    async count(warehouseId, rows, { reason = 'Periodic', reasonText = 'KPROOF جرد', token = t.admin, submit = true, expected = [200] } = {}) {
+      const c = await api('POST', '/api/inventory/stock-counts', token, { warehouseId, countDate: today(), isOpening: false, reason, reasonText, notes: `KPROOF-${f.tag}` }, [201]);
+      const items = (await api('GET', `/api/inventory/stock-counts/${c.id}`, token)).items;
+      const lines = rows.map(([productId, countedQuantity, batchId = null]) => {
+        const it = items.find((i) => i.productId === productId && (i.batchId ?? null) === batchId);
+        return it ? { itemId: it.id, countedQuantity } : { productId, batchId, countedQuantity };
+      });
+      await api('PUT', `/api/inventory/stock-counts/${c.id}`, token, { countDate: today(), reason, reasonText, notes: null, lines, removeItemIds: null }, [204]);
+      if (submit) await api('POST', `/api/inventory/stock-counts/${c.id}/submit`, token, undefined, expected);
+      return c.id;
+    },
+    cancelEntry: (id, token = t.admin, expected = [204]) => api('POST', `/api/inventory/stock-entries/${id}/cancel`, token, { reason: 'KPROOF' }, expected),
     storeReceipt: (lines, opts = {}) => h.receipt(ids.store, lines, { token: t.km, ...opts }),
-    /** Issues a request's unissued remainder from the store; returns the delivery id (pending). */
+    /** Issues a request's unissued remainder from the store; returns the delivery id (pending).
+     *  INV2-S4: a kitchen issue is a stock entry (Issue / Kitchen) on the request, Save & Submit. */
     async issue(requestId) {
       const lines = sql(`select "ProductId","RequestedQty"-"IssuedQty" from kit."MaterialRequestLines" where "RequestId"='${requestId}'`).split('\n').map((l) => l.split(' | '));
-      const issueId = (await api('POST', '/api/inventory/kitchen-issues', t.km, { warehouseId: ids.store, kitchenId: ids.kitchen, requestId })).id;
-      for (const [productId, qty] of lines) await api('POST', `/api/inventory/kitchen-issues/${issueId}/items`, t.km, { productId, quantity: Number(qty), overrideBatchId: null });
-      await api('PUT', `/api/inventory/kitchen-issues/${issueId}/confirm`, t.km, undefined, [204]);
+      const header = {
+        entryType: 'Issue', purpose: 'Kitchen', postingDate: today(), sourceWarehouseId: ids.store, targetWarehouseId: null, supplierId: null,
+        familyId: null, beneficiaryId: null, kitchenId: ids.kitchen, kitchenRequestId: requestId, purchaseOrderId: null, sourceEntryId: null,
+        stockSource: null, stockSourceSupplierId: null, reason: null, referenceNumber: null, notes: null,
+      };
+      const issueId = (await api('POST', '/api/inventory/stock-entries', t.km, { header, submit: true, lines: lines.map(([productId, qty]) => ({ productId, quantity: Number(qty) })) }, [201])).id;
       return waitFor(() => sql1(`select "Id" from kit."KitchenDeliveries" where "SourceIssueId"='${issueId}'`), 'delivery');
     },
     receive: (delivery, body = { lines: null, discrepancyReason: null }) => api('PUT', `/api/kitchen-deliveries/${delivery}/receive`, t.km, body, [204]),
@@ -289,7 +330,8 @@ function helpers(f) {
       const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
       const form = new FormData();
       form.append('file', new Blob([png], { type: 'image/png' }), 'kproof-proof.png');
-      const res = await fetch(`${ams.API_URL}/api/inventory/distributions/${distributionId}/proof`, {
+      form.append('kind', 'Proof');
+      const res = await fetch(`${ams.API_URL}/api/inventory/stock-entries/${distributionId}/attachments`, {
         method: 'POST', headers: { Authorization: `Bearer ${t.admin}` }, body: form,
       });
       if (res.status !== 200) fail(`proof upload -> ${res.status}`);
@@ -328,9 +370,9 @@ export function freshNationalId(gender = 'Male') {
 export const familyHead = (fullNameAr, extra = {}) =>
   ({ fullNameAr, relation: 'Head', gender: 'Male', ...extra, nationalId: 'nationalId' in extra ? extra.nationalId : freshNationalId(extra.gender ?? 'Male') });
 
-export const EXPECTED_CATALOG = 208; // LR L1: +4 lending/retirement (FC A4: 204)
+export const EXPECTED_CATALOG = 188; // INV2-S6: -29 old document permissions (INV2-S2: 217 with +9 StockEntries.* / StockCounts.*; LR L1: 208)
 export const EXPECTED_ROLE_CLAIMS = {
-  Admin: 208, KitchenManager: 48, InventoryManager: 81, Cook: 26, Storekeeper: 42, HR: 27, Manager: 7, Employee: 3,
+  Admin: 188, KitchenManager: 48, InventoryManager: 61, Cook: 26, Storekeeper: 23, HR: 27, Manager: 7, Employee: 3,
   FinanceManager: 41, Accountant: 25, LoansOfficer: 3,
 };
 

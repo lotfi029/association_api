@@ -327,7 +327,7 @@ internal sealed class UploadLendingAttachmentHandler(
         string extension = Path.GetExtension(command.OriginalFileName).ToLowerInvariant();
         if (!FileSignatures.Matches(extension, command.Content))
         {
-            return DistributionErrors.ProofContentMismatch;
+            return LendingLegacyCodes.ProofContentMismatch;
         }
 
         PendingFileWrite pending = await fileStorage.WriteTempAsync("Inventory", $"Lending{owner}", command.OwnerId, extension, command.Content, ct);
