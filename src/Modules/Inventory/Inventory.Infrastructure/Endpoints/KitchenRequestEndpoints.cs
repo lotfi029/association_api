@@ -24,7 +24,7 @@ internal sealed class KitchenRequestEndpoints : IEndpoint
         {
             Result<OpenKitchenRequestPage> result = await handler.HandleAsync(new GetOpenKitchenRequestsQuery(kitchenId, page, pageSize), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequireAnyPermission(InventoryPermissions.KitchenIssues.View, KitchenPermissions.Store.View);
+        }).RequireAnyPermission(InventoryPermissions.StockEntries.View, KitchenPermissions.Store.View);
 
         // KXF-6 (P7): one request by id, any status except Draft - the list's gate and scope.
         app.MapGet("/api/inventory/kitchen-requests/{id:guid}", async (
@@ -32,6 +32,6 @@ internal sealed class KitchenRequestEndpoints : IEndpoint
         {
             Result<OpenKitchenRequestItem> result = await handler.HandleAsync(new GetKitchenRequestQuery(id), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequireAnyPermission(InventoryPermissions.KitchenIssues.View, KitchenPermissions.Store.View);
+        }).RequireAnyPermission(InventoryPermissions.StockEntries.View, KitchenPermissions.Store.View);
     }
 }

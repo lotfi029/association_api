@@ -127,203 +127,8 @@
   <data name="CaseType.NotFound" xml:space="preserve">
     <value>لم يتم العثور على نوع الحالة.</value>
   </data>
-  <data name="Receipt.NotFound" xml:space="preserve">
-    <value>لم يتم العثور على إذن الاستلام.</value>
-  </data>
-  <data name="Receipt.ItemNotFound" xml:space="preserve">
-    <value>لم يتم العثور على بند إذن الاستلام.</value>
-  </data>
-  <data name="Receipt.NotDraft" xml:space="preserve">
-    <value>إذن الاستلام هذا ليس مسودة؛ لا يمكن تعديله بعد الآن.</value>
-  </data>
-  <data name="Receipt.NotConfirmed" xml:space="preserve">
-    <value>إذن الاستلام هذا غير مؤكد.</value>
-  </data>
-  <data name="Receipt.NoItems" xml:space="preserve">
-    <value>يجب أن يحتوي إذن الاستلام على بند واحد على الأقل قبل تأكيده.</value>
-  </data>
-  <data name="Receipt.KindDoesNotRouteToInventory" xml:space="preserve">
-    <value>نوع المساهمة المختار لا يُضاف إلى مخزون المخازن.</value>
-  </data>
-  <data name="Receipt.BatchNumberRequired" xml:space="preserve">
-    <value>رقم الدفعة وتاريخ الصلاحية مطلوبان للمنتج الذي يُتابع بالدفعات.</value>
-  </data>
-  <data name="Receipt.ReservedBatchNumber" xml:space="preserve">
-    <value>رقم الدفعة هذا محجوز للمنتجات التي لا تُتابع بالدفعات ولا يمكن استخدامه هنا.</value>
-  </data>
-  <data name="Receipt.AlreadyMovedOn" xml:space="preserve">
-    <value>جزء من مخزون هذا الإذن قد تم صرفه بالفعل؛ لا يمكن الإلغاء. استخدم تسوية المخزون بدلاً من ذلك.</value>
-  </data>
   <data name="Receipt.SupplierNotFound" xml:space="preserve">
     <value>لم يتم العثور على المورد.</value>
-  </data>
-  <data name="Receipt.ContributionKindNotFound" xml:space="preserve">
-    <value>لم يتم العثور على نوع المساهمة.</value>
-  </data>
-  <data name="Receipt.ProductNotFound" xml:space="preserve">
-    <value>لم يتم العثور على المنتج.</value>
-  </data>
-  <data name="Distribution.NotFound" xml:space="preserve">
-    <value>لم يتم العثور على إذن الصرف.</value>
-  </data>
-  <data name="Distribution.ItemNotFound" xml:space="preserve">
-    <value>لم يتم العثور على بند إذن الصرف.</value>
-  </data>
-  <data name="Distribution.NotDraft" xml:space="preserve">
-    <value>إذن الصرف هذا ليس مسودة؛ لا يمكن تعديله بعد الآن.</value>
-  </data>
-  <data name="Distribution.NotConfirmed" xml:space="preserve">
-    <value>إذن الصرف هذا غير مؤكد.</value>
-  </data>
-  <data name="Distribution.NoItems" xml:space="preserve">
-    <value>يجب أن يحتوي إذن الصرف على بند واحد على الأقل قبل تأكيده.</value>
-  </data>
-  <data name="Distribution.BeneficiaryNotFound" xml:space="preserve">
-    <value>لم يتم العثور على المستفيد.</value>
-  </data>
-  <data name="Distribution.BeneficiaryInactive" xml:space="preserve">
-    <value>هذا المستفيد غير نشط؛ لا يُسمح بصرف جديد له.</value>
-  </data>
-  <data name="Distribution.ProductNotFound" xml:space="preserve">
-    <value>لم يتم العثور على المنتج.</value>
-  </data>
-  <data name="Distribution.ProductInactive" xml:space="preserve">
-    <value>منتج واحد أو أكثر في إذن الصرف هذا غير نشط.</value>
-  </data>
-  <data name="Distribution.WarehouseInactive" xml:space="preserve">
-    <value>هذا المخزن غير نشط.</value>
-  </data>
-  <data name="Distribution.InsufficientStock" xml:space="preserve">
-    <value>المخزون المتاح في هذا المخزن غير كافٍ.</value>
-  </data>
-  <data name="Distribution.BatchExpired" xml:space="preserve">
-    <value>إحدى الدفعات المخصصة منتهية الصلاحية بتاريخ الصرف.</value>
-  </data>
-  <data name="Distribution.QuantityMustBeInteger" xml:space="preserve">
-    <value>وحدة قياس هذا المنتج لا تسمح بكميات كسرية.</value>
-  </data>
-  <data name="Distribution.DateInFuture" xml:space="preserve">
-    <value>لا يمكن أن يكون تاريخ الصرف في المستقبل.</value>
-  </data>
-  <data name="Distribution.ProofRequired" xml:space="preserve">
-    <value>إثبات الاستلام مطلوب قبل تأكيد إذن الصرف هذا.</value>
-  </data>
-  <data name="Distribution.OverrideAllocationNotPermitted" xml:space="preserve">
-    <value>لا تملك صلاحية تجاوز تخصيص الدفعات.</value>
-  </data>
-  <data name="Distribution.BatchNotFound" xml:space="preserve">
-    <value>لم يتم العثور على دفعة لهذا المنتج.</value>
-  </data>
-  <data name="Distribution.AlreadyMovedOn" xml:space="preserve">
-    <value>جزء من مخزون إذن الصرف هذا قد تم التصرف فيه بالفعل؛ لا يمكن الإلغاء.</value>
-  </data>
-  <data name="Distribution.NoProof" xml:space="preserve">
-    <value>لا يوجد إثبات استلام مرفق بإذن الصرف هذا.</value>
-  </data>
-  <data name="Distribution.InsufficientStockFromSource" xml:space="preserve">
-    <value>الكمية المتاحة من هذا المصدر في هذا المخزن غير كافية.</value>
-  </data>
-  <data name="Distribution.OverrideBatchNotFromSource" xml:space="preserve">
-    <value>الدفعة المختارة ليست من المصدر المحدد للصرف.</value>
-  </data>
-  <data name="Transfer.NotFound" xml:space="preserve">
-    <value>لم يتم العثور على إذن التحويل.</value>
-  </data>
-  <data name="Transfer.ItemNotFound" xml:space="preserve">
-    <value>لم يتم العثور على بند إذن التحويل.</value>
-  </data>
-  <data name="Transfer.NotDraft" xml:space="preserve">
-    <value>إذن التحويل هذا ليس مسودة؛ لا يمكن تعديله بعد الآن.</value>
-  </data>
-  <data name="Transfer.NotDispatched" xml:space="preserve">
-    <value>إذن التحويل هذا لم يتم شحنه بعد.</value>
-  </data>
-  <data name="Transfer.NoItems" xml:space="preserve">
-    <value>يجب أن يحتوي إذن التحويل على بند واحد على الأقل قبل شحنه.</value>
-  </data>
-  <data name="Transfer.AlreadyReceivedOrCancelled" xml:space="preserve">
-    <value>إذن التحويل هذا تم استلامه أو إلغاؤه بالفعل.</value>
-  </data>
-  <data name="Transfer.ProductNotFound" xml:space="preserve">
-    <value>لم يتم العثور على المنتج.</value>
-  </data>
-  <data name="Transfer.InsufficientStock" xml:space="preserve">
-    <value>المخزون المتاح في مخزن المصدر غير كافٍ.</value>
-  </data>
-  <data name="Transfer.DiscrepancyReasonRequired" xml:space="preserve">
-    <value>السبب مطلوب عندما تختلف الكمية المستلمة عن الكمية المشحونة.</value>
-  </data>
-  <data name="Transfer.ReceivedQuantityExceedsDispatched" xml:space="preserve">
-    <value>لا يمكن أن تتجاوز الكمية المستلمة الكمية المشحونة.</value>
-  </data>
-  <data name="Transfer.UnknownItem" xml:space="preserve">
-    <value>بند واحد أو أكثر لا ينتمي إلى إذن التحويل هذا.</value>
-  </data>
-  <data name="Return.NotFound" xml:space="preserve">
-    <value>لم يتم العثور على إذن الإرجاع.</value>
-  </data>
-  <data name="Return.ItemNotFound" xml:space="preserve">
-    <value>لم يتم العثور على بند إذن الإرجاع.</value>
-  </data>
-  <data name="Return.NotDraft" xml:space="preserve">
-    <value>إذن الإرجاع هذا ليس مسودة؛ لا يمكن تعديله بعد الآن.</value>
-  </data>
-  <data name="Return.NotConfirmed" xml:space="preserve">
-    <value>إذن الإرجاع هذا غير مؤكد.</value>
-  </data>
-  <data name="Return.NoItems" xml:space="preserve">
-    <value>يجب أن يحتوي إذن الإرجاع على بند واحد على الأقل قبل تأكيده.</value>
-  </data>
-  <data name="Return.BeneficiaryNotFound" xml:space="preserve">
-    <value>لم يتم العثور على المستفيد.</value>
-  </data>
-  <data name="Return.SupplierNotFound" xml:space="preserve">
-    <value>لم يتم العثور على المورد.</value>
-  </data>
-  <data name="Return.ProductNotFound" xml:space="preserve">
-    <value>لم يتم العثور على المنتج.</value>
-  </data>
-  <data name="Return.BatchNotFound" xml:space="preserve">
-    <value>لم يتم العثور على دفعة لهذا المنتج.</value>
-  </data>
-  <data name="Return.ExceedsDistributedQuantity" xml:space="preserve">
-    <value>هذا الإرجاع يتجاوز ما تم صرفه للمستفيد من هذا المنتج.</value>
-  </data>
-  <data name="Return.InsufficientStock" xml:space="preserve">
-    <value>المخزون المتاح غير كافٍ للإرجاع إلى المورد.</value>
-  </data>
-  <data name="Return.PartyMismatch" xml:space="preserve">
-    <value>بيانات الطرف لا تتوافق مع اتجاه إذن الإرجاع.</value>
-  </data>
-  <data name="Return.SourceDistributionInvalid" xml:space="preserve">
-    <value>إذن الصرف المصدر غير صالح لهذا الإرجاع.</value>
-  </data>
-  <data name="Adjustment.NotFound" xml:space="preserve">
-    <value>لم يتم العثور على تسوية المخزون.</value>
-  </data>
-  <data name="Adjustment.ItemNotFound" xml:space="preserve">
-    <value>لم يتم العثور على بند تسوية المخزون.</value>
-  </data>
-  <data name="Adjustment.NotDraft" xml:space="preserve">
-    <value>تسوية المخزون هذه ليست مسودة؛ لا يمكن تعديلها بعد الآن.</value>
-  </data>
-  <data name="Adjustment.NoItems" xml:space="preserve">
-    <value>يجب أن تحتوي تسوية المخزون على بند واحد على الأقل قبل تأكيدها.</value>
-  </data>
-  <data name="Adjustment.ReasonTextRequired" xml:space="preserve">
-    <value>نص السبب مطلوب عندما يكون السبب "أخرى".</value>
-  </data>
-  <data name="Adjustment.ProductNotFound" xml:space="preserve">
-    <value>لم يتم العثور على المنتج.</value>
-  </data>
-  <data name="Adjustment.BatchNotFound" xml:space="preserve">
-    <value>لم يتم العثور على دفعة لهذا المنتج.</value>
-  </data>
-  <data name="Adjustment.CannotConfirmOwnAdjustment" xml:space="preserve">
-    <value>تسوية المخزون هذه تتجاوز حد الاعتماد وتتطلب تأكيدًا من مستخدم آخر.</value>
-  </data>
-  <data name="Adjustment.BatchNotAllowedForUntrackedProduct" xml:space="preserve">
-    <value>لا يمكن تحديد دفعة لمنتج لا يخضع لتتبع الدفعات.</value>
   </data>
   <data name="Setting.NotFound" xml:space="preserve">
     <value>لم يتم العثور على الإعداد.</value>
@@ -388,12 +193,6 @@
   <data name="Warehouse.KeeperNotAssigned" xml:space="preserve">
     <value>هذا الموظف لا يتولى أمانة هذا المخزن.</value>
   </data>
-  <data name="Receipt.ContributionKindInactive" xml:space="preserve">
-    <value>نوع المساهمة المختار غير نشط.</value>
-  </data>
-  <data name="Receipt.QuantityMustBeInteger" xml:space="preserve">
-    <value>وحدة هذا المنتج لا تسمح بكميات كسرية.</value>
-  </data>
   <data name="Report.ExportNotPermitted" xml:space="preserve">
     <value>لا تملك صلاحية تصدير هذا التقرير.</value>
   </data>
@@ -448,57 +247,6 @@
   <data name="Request.QuantityMustBeInteger" xml:space="preserve">
     <value>وحدة هذا الصنف لا تسمح بكميات كسرية.</value>
   </data>
-  <data name="KitchenIssue.NotFound" xml:space="preserve">
-    <value>لم يتم العثور على إذن صرف المطبخ.</value>
-  </data>
-  <data name="KitchenIssue.ItemNotFound" xml:space="preserve">
-    <value>لم يتم العثور على بند إذن صرف المطبخ.</value>
-  </data>
-  <data name="KitchenIssue.NotDraft" xml:space="preserve">
-    <value>إذن الصرف هذا ليس مسودة؛ لا يمكن تعديله بعد الآن.</value>
-  </data>
-  <data name="KitchenIssue.NoItems" xml:space="preserve">
-    <value>يجب أن يحتوي إذن الصرف على بند واحد على الأقل قبل تأكيده.</value>
-  </data>
-  <data name="KitchenIssue.KitchenNotFound" xml:space="preserve">
-    <value>لم يتم العثور على المطبخ.</value>
-  </data>
-  <data name="KitchenIssue.KitchenInactive" xml:space="preserve">
-    <value>هذا المطبخ غير نشط.</value>
-  </data>
-  <data name="KitchenIssue.WarehouseInactive" xml:space="preserve">
-    <value>هذا المخزن غير نشط.</value>
-  </data>
-  <data name="KitchenIssue.RequestNotFound" xml:space="preserve">
-    <value>لم يتم العثور على طلب المواد.</value>
-  </data>
-  <data name="KitchenIssue.RequestKitchenMismatch" xml:space="preserve">
-    <value>هذا الطلب لا يخص مطبخ إذن الصرف.</value>
-  </data>
-  <data name="KitchenIssue.RequestNotOpen" xml:space="preserve">
-    <value>هذا الطلب لم يعد مفتوحًا للصرف (ليس مُقدَّمًا أو مصروفًا جزئيًا).</value>
-  </data>
-  <data name="KitchenIssue.ProductNotFound" xml:space="preserve">
-    <value>لم يتم العثور على الصنف.</value>
-  </data>
-  <data name="KitchenIssue.ProductInactive" xml:space="preserve">
-    <value>صنف واحد أو أكثر في هذا الإذن غير نشط.</value>
-  </data>
-  <data name="KitchenIssue.QuantityMustBeInteger" xml:space="preserve">
-    <value>وحدة هذا الصنف لا تسمح بكميات كسرية.</value>
-  </data>
-  <data name="KitchenIssue.InsufficientStock" xml:space="preserve">
-    <value>لا يوجد رصيد كافٍ في هذا المخزن.</value>
-  </data>
-  <data name="KitchenIssue.BatchExpired" xml:space="preserve">
-    <value>الدفعة المخصصة منتهية الصلاحية.</value>
-  </data>
-  <data name="KitchenIssue.BatchNotFound" xml:space="preserve">
-    <value>لم يتم العثور على الدفعة لهذا الصنف.</value>
-  </data>
-  <data name="KitchenIssue.OverrideAllocationNotPermitted" xml:space="preserve">
-    <value>لا تملك صلاحية تجاوز آلية تخصيص الدفعات.</value>
-  </data>
   <data name="Delivery.NotFound" xml:space="preserve">
     <value>لم يتم العثور على شحنة المطبخ.</value>
   </data>
@@ -549,21 +297,6 @@
   </data>
   <data name="MaterialReturn.ExceedsAvailable" xml:space="preserve">
     <value>كمية الإرجاع تتجاوز الرصيد الحالي لهذا البند.</value>
-  </data>
-  <data name="KitchenReturnReceipt.NotFound" xml:space="preserve">
-    <value>لم يتم العثور على إذن استلام إرجاع المطبخ.</value>
-  </data>
-  <data name="KitchenReturnReceipt.AlreadyReceived" xml:space="preserve">
-    <value>تم استلام هذا الإذن بالفعل.</value>
-  </data>
-  <data name="KitchenReturnReceipt.LineNotFound" xml:space="preserve">
-    <value>لم يتم العثور على بند إذن استلام إرجاع المطبخ.</value>
-  </data>
-  <data name="KitchenReturnReceipt.ReceivedExceedsReturned" xml:space="preserve">
-    <value>لا يمكن أن تتجاوز الكمية المستلمة الكمية المرتجعة.</value>
-  </data>
-  <data name="KitchenReturnReceipt.ShortfallReasonRequired" xml:space="preserve">
-    <value>يجب إدخال سبب عند نقص الكمية المستلمة عن الكمية المرتجعة.</value>
   </data>
   <data name="Production.NotFound" xml:space="preserve">
     <value>لم يتم العثور على أمر الإنتاج.</value>
@@ -673,12 +406,6 @@
   <data name="Module.Inventory" xml:space="preserve">
     <value>وحدة المخازن</value>
   </data>
-  <data name="Distribution.WarehouseIsKitchenStore" xml:space="preserve">
-    <value>لا يمكن استخدام مخزن مطبخ في صرف المستفيدين.</value>
-  </data>
-  <data name="KitchenIssue.WarehouseNotKitchenStore" xml:space="preserve">
-    <value>لهذا المطبخ مخزن خاص به؛ يجب الصرف من مخزن المطبخ.</value>
-  </data>
   <data name="PurchaseOrder.NotFound" xml:space="preserve">
     <value>أمر الشراء غير موجود.</value>
   </data>
@@ -705,9 +432,6 @@
   </data>
   <data name="PurchaseOrder.SupplierNotFound" xml:space="preserve">
     <value>المورّد غير موجود أو غير نشط.</value>
-  </data>
-  <data name="Receipt.PurchaseOrderMismatch" xml:space="preserve">
-    <value>أمر الشراء غير مفتوح للاستلام، أو يختلف مخزنه أو مورّده عن الاستلام.</value>
   </data>
   <data name="Meal.SponsorNotFound" xml:space="preserve">
     <value>الراعي غير موجود أو غير نشط.</value>
@@ -777,12 +501,6 @@
   </data>
   <data name="PurchaseOrder.KitchenRaisedWarehouseLocked" xml:space="preserve">
     <value>أمر الشراء الذي أنشأه المطبخ لا يمكن نقله إلى مخزن آخر.</value>
-  </data>
-  <data name="Distribution.OverrideBatchNotInWarehouse" xml:space="preserve">
-    <value>التشغيلة المختارة ليست في مخزن الصرف (أو منتهية)؛ اختر التشغيلة من جديد.</value>
-  </data>
-  <data name="Distribution.OverrideBatchInsufficient" xml:space="preserve">
-    <value>لم يعد في التشغيلة المختارة ما يكفي لسطورها؛ خفّض الكمية أو اختر تشغيلة أخرى.</value>
   </data>
   <data name="Costing.NoServings" xml:space="preserve">
     <value>لا توجد وجبات في هذه الدفعة، فلا يمكن حساب تكلفة الوجبة الواحدة.</value>
@@ -1042,22 +760,7 @@
   <data name="Distribution.ProofContentMismatch" xml:space="preserve">
     <value>محتوى ملف إثبات الاستلام لا يطابق امتداده.</value>
   </data>
-  <data name="Distribution.HasReturns" xml:space="preserve">
-    <value>أُعيدت بضائع مقابل هذا الصرف؛ لم يعد من الممكن إلغاؤه.</value>
-  </data>
-  <data name="Return.SourceNotConfirmed" xml:space="preserve">
-    <value>الصرف المصدر غير معتمد (أُلغي)؛ لا يمكن الإرجاع مقابله.</value>
-  </data>
   <data name="Return.QuantityMustBeInteger" xml:space="preserve">
-    <value>وحدة هذا الصنف لا تقبل الكسور.</value>
-  </data>
-  <data name="Transfer.QuantityMustBeInteger" xml:space="preserve">
-    <value>وحدة هذا الصنف لا تقبل الكسور.</value>
-  </data>
-  <data name="Transfer.SameWarehouse" xml:space="preserve">
-    <value>يجب أن يختلف المخزن المصدر عن المخزن الوجهة.</value>
-  </data>
-  <data name="Adjustment.QuantityMustBeInteger" xml:space="preserve">
     <value>وحدة هذا الصنف لا تقبل الكسور.</value>
   </data>
   <data name="PurchaseOrder.QuantityMustBeInteger" xml:space="preserve">
@@ -1263,18 +966,6 @@
   </data>
   <data name="Database.ReferenceNotFound" xml:space="preserve">
     <value>أحد العناصر المرتبطة غير موجود أو تم تغييره، يرجى التحديث والمحاولة مرة أخرى.</value>
-  </data>
-  <data name="Adjustment.DuplicateLine" xml:space="preserve">
-    <value>هذه التسوية بها سطر بالفعل للصنف {0} (الدفعة {1}).</value>
-  </data>
-  <data name="Adjustment.StockChangedSinceCount" xml:space="preserve">
-    <value>تغيّر رصيد الصنف {0} منذ أُخذ جرد هذا السطر - أعد الجرد ثم أعد الإرسال.</value>
-  </data>
-  <data name="Distribution.InsufficientStockForReallocation" xml:space="preserve">
-    <value>عند إعادة التخصيص وقت الاعتماد نقص الصنف {0} بمقدار {1} عما تطلبه سطور هذا الصرف.</value>
-  </data>
-  <data name="KitchenIssue.InsufficientStockForReallocation" xml:space="preserve">
-    <value>عند إعادة التخصيص وقت الاعتماد نقص الصنف {0} بمقدار {1} عما تطلبه سطور إذن الصرف هذا.</value>
   </data>
   <data name="MealDistribution.InsufficientStock" xml:space="preserve">
     <value>لا توجد دفعات وجبات متاحة كافية للوجبات: {0}.</value>
@@ -1605,9 +1296,6 @@
   </data>
   <data name="Beneficiary.InUse" xml:space="preserve">
     <value>لا يمكن حذف المستفيد لأنه مرتبط بسجلات أخرى ({0}).</value>
-  </data>
-  <data name="Return.BeneficiaryInactive" xml:space="preserve">
-    <value>هذا المستفيد غير نشط.</value>
   </data>
   <data name="Finance.BeneficiaryInactive" xml:space="preserve">
     <value>المستفيد غير نشط.</value>
@@ -2121,9 +1809,6 @@
   </data>
   <data name="Product.HasLendableUnits" xml:space="preserve">
     <value>لهذا الصنف أجهزة قابلة للإعارة لم تُكهَّن.</value>
-  </data>
-  <data name="Receipt.SerialCountMismatch" xml:space="preserve">
-    <value>عدد الأرقام التسلسلية يجب أن يساوي الكمية.</value>
   </data>
   <data name="Product.LendableOpenDocuments" xml:space="preserve">
     <value>مستندات مفتوحة ما زالت تحتوي هذا الصنف: {0}. أكّدها أو ألغها أولًا.</value>

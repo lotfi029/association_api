@@ -61,6 +61,7 @@ internal static partial class InventoryRoleSeeder
     private const string FamiliesMarkerV1 = "Seed.FamiliesV1";
     private const string FamilyExportMarkerV1 = "Seed.FamilyExportV1";
     private const string LendingMarkerV1 = "Seed.LendingV1";
+    private const string InventorySimplifyMarkerV1 = "Seed.InventorySimplifyV1";
 
     /// <summary>BS-A1: the permissions that went with the Needs feature.</summary>
     private static readonly string[] RemovedNeedsPermissions =
@@ -206,7 +207,47 @@ internal static partial class InventoryRoleSeeder
             "FC A4: granted Beneficiaries.Export to the roles holding Beneficiaries.Update", ct);
         await GrantLendingOnceAsync(db, roleManager, registry, timeProvider, logger, ct);
         await GrantInventorySimplifyOnceAsync(db, roleManager, registry, timeProvider, logger, ct);
+        await RemoveInventorySimplifiedPermissionsAsync(db, timeProvider, logger, ct);
     }
+
+    /// <summary>INV2-S6 (A5): the old document permission names - every <see cref="InventorySimplifyMap"/> "Old" name. The
+    /// registry no longer declares them.</summary>
+    private static string[] RemovedDocumentPermissions => [.. InventorySimplifyMap.Select(m => m.Old).Distinct()];
+
+    /// <summary>
+    /// INV2-S6 (A5): <c>Seed.InventorySimplifyV1</c> - removes the old document permissions, once, from role claims (every
+    /// role), user claims and user permission overrides, after <c>Seed.InventorySimplifyGrantsV1</c> copied each holder to
+    /// the new names (it runs first, in the same boot on a database that has neither marker). The BS-A1
+    /// <see cref="CleanupNeedsPermissionsAsync"/> shape: counts logged per table and kept in the marker's description.
+    /// </summary>
+    private static async Task RemoveInventorySimplifiedPermissionsAsync(HrDbContext db, TimeProvider timeProvider, ILogger logger, CancellationToken ct)
+    {
+        if (await db.Settings.AnyAsync(s => s.Key == InventorySimplifyMarkerV1, ct)
+            || !await db.Settings.AnyAsync(s => s.Key == InventorySimplifyGrantsMarkerV1, ct))
+        {
+            return;
+        }
+
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+        int roleClaims = await db.RoleClaims
+            .Where(c => c.ClaimType == PermissionClaim.Type && RemovedDocumentPermissions.Contains(c.ClaimValue!))
+            .ExecuteDeleteAsync(ct);
+        int userClaims = await db.UserClaims
+            .Where(c => c.ClaimType == PermissionClaim.Type && RemovedDocumentPermissions.Contains(c.ClaimValue!))
+            .ExecuteDeleteAsync(ct);
+        int overrides = await db.UserPermissionOverrides.Where(o => RemovedDocumentPermissions.Contains(o.Permission)).ExecuteDeleteAsync(ct);
+
+        db.Settings.Add(Setting.Seed(
+            InventorySimplifyMarkerV1, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
+            $"INV2-S6: removed the old document permissions ({RemovedDocumentPermissions.Length}) - role claims {roleClaims}, " +
+            $"user claims {userClaims}, user permission overrides {overrides}.").ValueOrThrow());
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        LogInventorySimplifyRemoval(logger, roleClaims, userClaims, overrides);
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Seed.InventorySimplifyV1: removed old document permissions - role claims {RoleClaims}, user claims {UserClaims}, overrides {Overrides}.")]
+    private static partial void LogInventorySimplifyRemoval(ILogger logger, int roleClaims, int userClaims, int overrides);
 
     /// <summary>INV2 plan §4: old document permission → the new one it maps to. Bare strings (Hr has no reference to
     /// Inventory.Contracts). Adjustments.View also maps to StockCounts.View (two rows).</summary>
@@ -462,11 +503,11 @@ internal static partial class InventoryRoleSeeder
     /// documents.</summary>
     private static IEnumerable<string> StorekeeperKitchenPermissions() =>
     [
-        "Inventory.KitchenIssues.View",
-        "Inventory.KitchenIssues.Create",
-        "Inventory.KitchenIssues.Confirm",
-        "Inventory.KitchenReturns.View",
-        "Inventory.KitchenReturns.Receive",
+        // INV2-S6: KitchenIssues.View/Create/Confirm and KitchenReturns.View/Receive, mapped (InventorySimplifyMap).
+        "Inventory.StockEntries.View",
+        "Inventory.StockEntries.Create",
+        "Inventory.StockEntries.Submit",
+        "Inventory.StockEntries.Receive",
         "Kitchen.Kitchens.View",
     ];
 
@@ -476,12 +517,12 @@ internal static partial class InventoryRoleSeeder
     /// request stays an Inventory-staff action (K0 disagreement 7), never kitchen-scoped.</summary>
     private static IEnumerable<string> InventoryManagerKitchenPermissions() =>
     [
-        "Inventory.KitchenIssues.View",
-        "Inventory.KitchenIssues.Create",
-        "Inventory.KitchenIssues.Confirm",
-        "Inventory.KitchenIssues.Cancel",
-        "Inventory.KitchenReturns.View",
-        "Inventory.KitchenReturns.Receive",
+        // INV2-S6: KitchenIssues.* and KitchenReturns.*, mapped (InventorySimplifyMap).
+        "Inventory.StockEntries.View",
+        "Inventory.StockEntries.Create",
+        "Inventory.StockEntries.Submit",
+        "Inventory.StockEntries.Cancel",
+        "Inventory.StockEntries.Receive",
         "Kitchen.MaterialRequests.View",
         "Kitchen.MaterialRequests.Reject",
         "Kitchen.Kitchens.View",
@@ -738,26 +779,14 @@ internal static partial class InventoryRoleSeeder
         "Inventory.Warehouses.View",
         "Inventory.Suppliers.View",
         "Inventory.SupplierProducts.View",
-        "Inventory.Receipts.View",
-        "Inventory.Receipts.Create",
-        "Inventory.Receipts.Update",
-        "Inventory.Receipts.Confirm",
-        "Inventory.Receipts.Cancel",
-        "Inventory.Distributions.View",
-        "Inventory.Distributions.Create",
-        "Inventory.Distributions.Update",
-        "Inventory.Distributions.Confirm",
-        "Inventory.Distributions.Cancel",
-        "Inventory.Distributions.AttachProof",
-        "Inventory.Transfers.View",
-        "Inventory.Transfers.Create",
-        "Inventory.Transfers.Dispatch",
-        "Inventory.Transfers.Receive",
-        "Inventory.Transfers.Cancel",
-        "Inventory.Returns.View",
-        "Inventory.Returns.Create",
-        "Inventory.Returns.Confirm",
-        "Inventory.Returns.Cancel",
+        // INV2-S6: the old document permissions (Receipts/Distributions/Transfers/Returns.*) are gone - a fresh database gets
+        // the stock-entry permissions they map to (InventorySimplifyMap). An existing one ran this list before (marker).
+        "Inventory.StockEntries.View",
+        "Inventory.StockEntries.Create",
+        "Inventory.StockEntries.Submit",
+        "Inventory.StockEntries.Receive",
+        "Inventory.StockEntries.Cancel",
+        "Inventory.StockEntries.Attach",
         "Inventory.Stock.View",
         "Inventory.Batches.View",
         "Inventory.Transactions.View",

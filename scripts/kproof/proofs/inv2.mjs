@@ -661,6 +661,49 @@ export default async function inv2(f) {
     });
   }
 
+  // ---------------- S6: the old document permissions are gone; the fixture's open documents finish through the new API ----------------
+  if (has('S6')) {
+    const A6 = f.tokens.admin;
+    const OLD = ['Receipts', 'Distributions', 'Returns', 'Transfers', 'Adjustments', 'KitchenIssues', 'KitchenReturns'];
+    await s.proof('S6.1', 'catalog 188 with no old document permission; no role, user claim or override keeps one; the marker records the removal', async () => {
+      const catalog = await api('GET', '/api/permissions/catalog', A6);
+      eq(catalog.length, 188, 'catalog');
+      ok(!catalog.some((p) => OLD.some((g) => p.permission.startsWith(`Inventory.${g}.`))), 'no old permission in the catalog');
+      const like = OLD.map((g) => `"ClaimValue" like 'Inventory.${g}.%'`).join(' or ');
+      eq(sql1(`select count(*) from hr."AspNetRoleClaims" where ${like}`), '0', 'role claims');
+      eq(sql1(`select count(*) from hr."AspNetUserClaims" where ${like}`), '0', 'user claims');
+      eq(sql1(`select count(*) from hr.user_permission_overrides where ${OLD.map((g) => `"Permission" like 'Inventory.${g}.%'`).join(' or ')}`), '0', 'overrides');
+      ok(sql1(`select "Description" from hr.settings where "Key"='Seed.InventorySimplifyV1'`).startsWith('INV2-S6: removed'), 'marker');
+      const roles = Object.fromEntries(sql(`select r."Name"||'|'||count(*) from hr."AspNetRoleClaims" c join hr."AspNetRoles" r on r."Id"=c."RoleId" where c."ClaimType"='permissions' group by r."Name"`).split('\n').map((l) => l.split('|')));
+      for (const [role, n] of [['Admin', 188], ['InventoryManager', 61], ['Storekeeper', 23], ['KitchenManager', 48], ['Cook', 26]]) eq(Number(roles[role]), n, role);
+    });
+
+    await s.proof('S6.2', 'the storekeeper (new permissions only) lists, creates and submits a receipt; the kitchen requests list answers on StockEntries.View', async () => {
+      const p = await f.product('INV2-S6');
+      const r = await f.receipt(f.ids.main, [[p, 2, 1]], { supplierId: f.ids.donor, token: f.tokens.sk });
+      eq(sql1(`select "Status" from inv."StockEntries" where "Id"='${r}'`), '2', 'storekeeper receipt submitted');
+      await api('GET', '/api/inventory/kitchen-requests', f.tokens.sk, undefined, [200]);
+    });
+
+    await s.proof('S6.3', 'owner S6: the fixture\'s migrated Dispatched transfer and Pending kitchen return are received through the new API', async () => {
+      const t = sql(`select e."Id"||'|'||e."TargetWarehouseId" from inv."StockEntries" e join inv_legacy."StockTransfers" o on o."Id"=e."Id" where o."Status"=2 and e."Status"=3 order by e."Number" limit 1`);
+      if (t) {
+        const [id, target] = t.split('|');
+        const before = Number(sql1(`select coalesce(sum("Quantity"),0) from inv."Stock" where "WarehouseId"='${target}'`));
+        const shipped = Number(sql1(`select sum("Quantity") from inv."StockEntryItems" where "EntryId"='${id}'`));
+        await api('POST', `/api/inventory/stock-entries/${id}/receive`, A6, { items: null, reason: null }, [204]);
+        eq(sql1(`select "Status" from inv."StockEntries" where "Id"='${id}'`), '2', 'migrated transfer received');
+        eq(Number(sql1(`select coalesce(sum("Quantity"),0) from inv."Stock" where "WarehouseId"='${target}'`)), before + shipped, 'target stock + shipped');
+      } else ok(sql1(`select count(*) from inv_legacy."StockTransfers" where "Status"=2`) !== '0', 'fixture transfers already received (a re-run)');
+      const k = sql1(`select e."Id" from inv."StockEntries" e join inv_legacy."KitchenReturnReceipts" o on o."Id"=e."Id" where o."Status"=1 and e."Status"=1 limit 1`);
+      if (k) {
+        await api('POST', `/api/inventory/stock-entries/${k}/receive`, A6, { items: null, reason: null }, [204]);
+        eq(sql1(`select "Status" from inv."StockEntries" where "Id"='${k}'`), '2', 'migrated kitchen return received');
+        ok(Number(sql1(`select count(*) from inv."StockTransactions" where "SourceDocumentId"='${k}'`)) > 0, 'ledger rows');
+      } else ok(true, 'kitchen return already received (a re-run)');
+    });
+  }
+
   return s.results;
 }
 

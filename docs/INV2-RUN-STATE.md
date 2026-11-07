@@ -14,7 +14,7 @@ Long-term memory: `docs/INV2-CONTEXT.md`. Proofs: PROGRESS.md `## INV2-*`.
 | S3 | done | (this commit: INV2-S3) | 2026-11-07 03:52 | 2026-11-07 04:00 |
 | S4 | done | (this commit: INV2-S4) | 2026-11-07 04:00 | 2026-11-07 06:10 |
 | S5 | done | 9f8d51e + cb3c572 (review fixes) + (this commit: docs) | 2026-11-07 06:10 | 2026-11-07 07:05 |
-| S6 | pending | | | |
+| S6 | done | (this commit: INV2-S6) | 2026-11-07 07:05 | (review pending) |
 | S7 (web) | pending | | | |
 | S8 (web) | pending | | | |
 | Z | pending | | | |
@@ -148,6 +148,22 @@ Phase S6 (permission removal and cleanup).
 - S5-13: a fresh database (empty, all 7 scripts through `deploy/migrate/run.sh`) migrates: 79 migrations, inv_legacy 15,
   inv 28, ams_app SELECT-only on inv_legacy. Scratch databases `ams_modular_s5`, `ams_modular_a4`, `ams_inv2_fresh`
   and the cluster role `ams_app` (random password) exist on the dev cluster only.
+
+- S6-1 (A5): `Seed.InventorySimplifyV1` deletes the 29 old document permission names from role claims, user claims and
+  overrides once, and only after `Seed.InventorySimplifyGrantsV1` exists (it copied every holder to the new names). Dev:
+  83 role claims, 0 user claims, 0 overrides.
+- S6-2: the frozen V1 Storekeeper list and the V3 kitchen lists name the mapped new permissions instead of the old ones
+  (they only run on a fresh database; an existing one has the markers). Proved: dev and a fresh database (all 7 scripts +
+  first boot) have identical permission sets for Admin, InventoryManager, Storekeeper, KitchenManager, Cook.
+- S6-3: the five old error codes still returned (lending pledge content, opening-loan donor, retirement quantity, kitchen
+  request not found) keep their code strings - moved to `LendingLegacyCodes` / `KitchenRequestErrors`. A lendable receipt
+  line on a stock entry now answers `StockEntry.QuantityMustBeInteger` / `StockEntry.SerialCountMismatch` (it said
+  `Receipt.*` since S2a). 105 resx entries removed (both files); check-resx 0 missing in all six modules.
+- S6-4 (P7): no settings key removed - `RequireDistributionProof` and `AdjustmentApprovalThreshold` are read by the new
+  model; the two keys unread before INV2 stay unread (S0 note).
+- S6-5: counts: catalog 188, Inventory ExpectedCount 40; Admin 188, InventoryManager 61, Storekeeper 23 (KitchenManager 48,
+  Cook 26 unchanged); `inv` 28 tables. Updated in lib.mjs, cloud-verify.sh, cloud-fresh-check.sh, expect.env.
+- S6-6: AMS0002 handler-class pragmas per module unchanged by S6 (Inventory 5).
 
 ## DEVIATIONS
 - DV-1: `INVENTORY-SIMPLIFY-RECOMMENDATION.md` and `INVENTORY-WORKFLOW-REVIEW.md` were not provided (only the plan,

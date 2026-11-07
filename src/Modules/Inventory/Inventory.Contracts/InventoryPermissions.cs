@@ -84,48 +84,10 @@ public static class InventoryPermissions
         public const string Submit = "Inventory.StockCounts.Submit";
     }
 
-    public static class Receipts
-    {
-        public const string View = "Inventory.Receipts.View";
-        public const string Create = "Inventory.Receipts.Create";
-        public const string Update = "Inventory.Receipts.Update";
-        public const string Confirm = "Inventory.Receipts.Confirm";
-        public const string Cancel = "Inventory.Receipts.Cancel";
-    }
 
-    public static class Distributions
-    {
-        public const string View = "Inventory.Distributions.View";
-        public const string Create = "Inventory.Distributions.Create";
-        public const string Update = "Inventory.Distributions.Update";
-        public const string Confirm = "Inventory.Distributions.Confirm";
-        public const string Cancel = "Inventory.Distributions.Cancel";
-        public const string AttachProof = "Inventory.Distributions.AttachProof";
-    }
 
-    public static class Returns
-    {
-        public const string View = "Inventory.Returns.View";
-        public const string Create = "Inventory.Returns.Create";
-        public const string Confirm = "Inventory.Returns.Confirm";
-        public const string Cancel = "Inventory.Returns.Cancel";
-    }
 
-    public static class Transfers
-    {
-        public const string View = "Inventory.Transfers.View";
-        public const string Create = "Inventory.Transfers.Create";
-        public const string Dispatch = "Inventory.Transfers.Dispatch";
-        public const string Receive = "Inventory.Transfers.Receive";
-        public const string Cancel = "Inventory.Transfers.Cancel";
-    }
 
-    public static class Adjustments
-    {
-        public const string View = "Inventory.Adjustments.View";
-        public const string Create = "Inventory.Adjustments.Create";
-        public const string Confirm = "Inventory.Adjustments.Confirm";
-    }
 
     public static class Stock
     {
@@ -173,20 +135,8 @@ public static class InventoryPermissions
         public const string Manage = "Inventory.PurchaseOrders.Manage";
     }
 
-    public static class KitchenIssues
-    {
-        public const string View = "Inventory.KitchenIssues.View";
-        public const string Create = "Inventory.KitchenIssues.Create";
-        public const string Confirm = "Inventory.KitchenIssues.Confirm";
-        public const string Cancel = "Inventory.KitchenIssues.Cancel";
-    }
 
     /// <summary>K6b (D-KIT-17/18) - receiving raw materials a kitchen returned.</summary>
-    public static class KitchenReturns
-    {
-        public const string View = "Inventory.KitchenReturns.View";
-        public const string Receive = "Inventory.KitchenReturns.Receive";
-    }
 
     public static class Reports
     {

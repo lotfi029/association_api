@@ -18009,3 +18009,26 @@ PASS inv2 S5.5 - review R-1/R-2: a family's issue history is org-wide (no Drafts
 kxf6 bs fam fc1 fc2 fc3 fcfix1 fcfix2 rd2 spm): **391/398**. The 7: fc1 1.1 (an S5 consequence - it read
 `inv."Distributions"`; re-pointed to `inv_legacy`, passes) and six pre-existing (bs A4.3, bs A6.1, fc1 1.5, fc1 1.9,
 rd2 1 - the LR-era `lending` facet, rd2 10 - needs 2,000 families). fix5 6 (inv tables 28) passes again.
+
+## INV2-S6 — the old document permissions and codes are gone (2026-11-07)
+
+**Built:** `Seed.InventorySimplifyV1` (role claims, user claims, overrides; after GrantsV1); frozen V1/V3 lists name the
+new permissions; 29 constants and declarations removed (Inventory 69 → 40, catalog 217 → 188); the kitchen-requests and
+contribution-kinds routes re-gated on `StockEntries.View`; seven old error classes deleted (five live codes moved, same
+strings); 105 resx entries removed; count sites updated.
+
+**Proofs:**
+```
+dev boot: Seed.InventorySimplifyV1: removed old document permissions - role claims 83, user claims 0, overrides 0.
+old names left: role claims 0 | user claims 0 | overrides 0
+roles: Accountant 25 Admin 188 Cook 26 Employee 3 FinanceManager 41 HR 27 InventoryManager 61 KitchenManager 48
+       LoansOfficer 3 Manager 7 Storekeeper 23
+fresh DB (run.sh + first boot on :5281): identical counts; dev = fresh (Admin, InventoryManager, Storekeeper, KitchenManager, Cook) - set diff empty
+check-resx: Inventory 192 codes, 0 missing (and Hr/Suppliers/Beneficiaries/Kitchen/Finance 0 missing)
+PASS inv2 S6.1 - catalog 188 with no old document permission; no role, user claim or override keeps one; the marker records the removal
+PASS inv2 S6.2 - the storekeeper (new permissions only) lists, creates and submits a receipt; the kitchen requests list answers on StockEntries.View
+PASS inv2 S6.3 - owner S6: the fixture's migrated Dispatched transfer and Pending kitchen return are received through the new API
+```
+Grep proof: the old permission strings remain only in the seeder's old→new map (needed) and a historical marker text; no
+old type, route or SourceDocumentType in `src` outside migrations (the R1 "StockReceipt" label and
+`StockTransactionType.KitchenIssue` are kept on purpose, P1/D10).

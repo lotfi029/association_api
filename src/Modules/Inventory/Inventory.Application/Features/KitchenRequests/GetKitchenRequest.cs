@@ -22,7 +22,7 @@ internal sealed class GetKitchenRequestHandler(IKitchenRequestReader requestRead
     {
         MaterialRequestSnapshot? request = (await requestReader.GetAsync([query.Id], ct)).FirstOrDefault();
         return request is null || request.Status == "Draft"
-            ? Result.Failure<OpenKitchenRequestItem>(KitchenIssueErrors.KitchenRequestNotFound)
+            ? Result.Failure<OpenKitchenRequestItem>(KitchenRequestErrors.NotFound)
             : Result.Success(KitchenRequestItems.From(request));
     }
 }

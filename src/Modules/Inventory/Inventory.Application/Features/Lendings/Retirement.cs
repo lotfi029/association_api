@@ -117,7 +117,7 @@ internal sealed class CreateRetirementRequestHandler(
 
             if (!await Features.Products.QuantityRules.IsAllowedAsync(db, line.ProductId, line.Quantity, ct))
             {
-                return ReturnErrors.QuantityMustBeInteger;
+                return LendingLegacyCodes.QuantityMustBeInteger;
             }
 
             decimal available = await db.Stock.ApplyWarehouseScope(warehouseContext)

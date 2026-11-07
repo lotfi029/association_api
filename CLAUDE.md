@@ -4952,3 +4952,15 @@ and `docs/INV2-RUN-PLAN.md` (owner amendments A1–A7, S1–S7). Run state `docs
   GetBeneficiaryDistributionHistory). The non-handler list loses `ReturnableBatchResolver` and
   `WarehouseScopeExtensions.ApplySupplierFilter(StockAdjustment)` (both deleted); it gains
   `StockEntryMovements.TransitLossAsync` (S2b) and keeps `VendorReceiptEvents.ConfirmedAsync`, `PurchaseOrderReceiving`.
+
+### INV2-S6 corrections
+
+- **The 29 old document permissions are gone** (catalog **188**, Inventory 40). `Seed.InventorySimplifyV1` removed them from
+  every table that stores a permission name, after `Seed.InventorySimplifyGrantsV1` copied each holder to the new names.
+  The seeder's `InventorySimplifyMap` keeps the old strings (it is the only place they may appear).
+- **Frozen role lists can change only for fresh databases:** V1/V3 now name `StockEntries.*`; a new permission or a
+  removed one on an existing database always goes through a one-time marker step. Prove dev = fresh role sets.
+- **A code a client already sees keeps its string** even when its class goes: `LendingLegacyCodes`
+  (`Distribution.ProofContentMismatch`, `Receipt.SupplierNotFound`, `Return.QuantityMustBeInteger`) and
+  `KitchenRequestErrors.NotFound` (`KitchenRequest.NotFound`).
+- Counts live in `lib.mjs`, `cloud-verify.sh`, `cloud-fresh-check.sh` and `deploy/migrate/expect.env` - change all four.

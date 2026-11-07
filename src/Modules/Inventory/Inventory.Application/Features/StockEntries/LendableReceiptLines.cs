@@ -19,7 +19,7 @@ internal static class LendableReceiptLines
 
         if (quantity != Math.Truncate(quantity) || quantity > MaxUnitsPerLine)
         {
-            return Result.Failure(ReceivingErrors.QuantityMustBeInteger);
+            return Result.Failure(StockEntryErrors.QuantityMustBeInteger);
         }
 
         if (serials is null || serials.Count == 0)
@@ -30,6 +30,6 @@ internal static class LendableReceiptLines
         bool valid = serials.Count == (int)quantity
             && serials.All(s => !string.IsNullOrWhiteSpace(s) && s.Trim().Length <= 100)
             && serials.Select(s => s.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() == serials.Count;
-        return valid ? Result.Success() : Result.Failure(ReceivingErrors.SerialCountMismatch);
+        return valid ? Result.Success() : Result.Failure(StockEntryErrors.SerialCountMismatch);
     }
 }
