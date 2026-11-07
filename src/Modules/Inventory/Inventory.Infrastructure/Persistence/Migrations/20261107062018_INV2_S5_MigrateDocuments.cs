@@ -66,18 +66,22 @@ public partial class INV2_S5_MigrateDocuments : Migration
 
         -- A6: a posted receipt's lines are its ORIGINAL ledger rows (one per line, with the batch each line really went into); the
         -- user's inputs (unit value, serials, notes) come from the old line. M-3: a ledger row and an old line are paired within the
-        -- same (receipt, product, QUANTITY) - one ledger row per line, same quantity - and only the order breaks ties inside that.
+        -- same (receipt, product, QUANTITY) - one ledger row per line, same quantity - and inside that the batch (number, then unit
+        -- value: an implicit batch is keyed on it) lines them up first (Z review); only the order breaks what is left.
         CREATE TEMP TABLE inv2_receipt_lines ON COMMIT DROP AS
         SELECT x.txn_id, x."ReceiptId", x."ProductId", x."Quantity", x."BatchId", x."TransactionDate", i."Id" AS item_id
         FROM (
             SELECT t."Id" AS txn_id, t."SourceDocumentId" AS "ReceiptId", t."ProductId", t."Quantity", t."BatchId", t."TransactionDate",
-                   row_number() OVER (PARTITION BY t."SourceDocumentId", t."ProductId", t."Quantity" ORDER BY t."TransactionDate", t."Id") AS rn
+                   row_number() OVER (PARTITION BY t."SourceDocumentId", t."ProductId", t."Quantity"
+                                      ORDER BY pb."BatchNumber", pb."UnitValue" NULLS FIRST, t."TransactionDate", t."Id") AS rn
             FROM inv."StockTransactions" t
+            JOIN inv."ProductBatches" pb ON pb."Id" = t."BatchId"
             WHERE t."SourceDocumentType" = 'StockReceipt' AND t."TransactionType" = 1 AND t."ReversalOfTransactionId" IS NULL
         ) x
         LEFT JOIN (
             SELECT ri."Id", ri."ReceiptId", ri."ProductId", ri."Quantity",
-                   row_number() OVER (PARTITION BY ri."ReceiptId", ri."ProductId", ri."Quantity" ORDER BY ri."CreatedAtUtc", ri."Id") AS rn
+                   row_number() OVER (PARTITION BY ri."ReceiptId", ri."ProductId", ri."Quantity"
+                                      ORDER BY COALESCE(NULLIF(btrim(ri."BatchNumber"), ''), '(none)'), ri."UnitValue" NULLS FIRST, ri."CreatedAtUtc", ri."Id") AS rn
             FROM inv."StockReceiptItems" ri
         ) i ON i."ReceiptId" = x."ReceiptId" AND i."ProductId" = x."ProductId" AND i."Quantity" = x."Quantity" AND i.rn = x.rn;
 

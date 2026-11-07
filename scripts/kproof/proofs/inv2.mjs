@@ -704,6 +704,25 @@ export default async function inv2(f) {
     });
   }
 
+  // ---------------- Z: whole-branch review fixes ----------------
+  if (PHASES.includes('Z')) {
+    await s.proof('Z.1', 'a family return into a kitchen store is refused (400 StockEntry.FamilyReturnToKitchenStore); into a main warehouse it saves', async () => {
+      const p = await f.product('INV2-Z1');
+      await expectCode('return into a kitchen store', 'POST', SE, A,
+        { header: hdr({ entryType: 'Receipt', purpose: 'FamilyReturn', targetWarehouseId: f.ids.store, familyId: f.ids.beneficiary, reason: 'KPROOF' }), lines: [line(p, 1)], submit: false },
+        400, 'StockEntry.FamilyReturnToKitchenStore');
+      await entry({ entryType: 'Receipt', purpose: 'FamilyReturn', targetWarehouseId: f.ids.main, familyId: f.ids.beneficiary, reason: 'KPROOF' }, [line(p, 1)], { submit: false });
+    });
+
+    await s.proof('Z.2', 'the list search finds a Purchase entry by its vendor\'s name (vendors were left out of the party search)', async () => {
+      const p = await f.product('INV2-Z2');
+      const r = await entry({ entryType: 'Receipt', purpose: 'Purchase', targetWarehouseId: f.ids.main, supplierId: f.ids.vendor }, [line(p, 1, { unitValue: 3 })], { submit: false });
+      const name = sql1(`select "NameAr" from sup."Suppliers" where "Id"='${f.ids.vendor}'`);
+      const page = await api('GET', `${SE}?q=${encodeURIComponent(name)}&purpose=Purchase&status=Draft&pageSize=200`, A);
+      ok(page.items.some((e) => e.id === r.id), `entry ${r.number} found by «${name}»`);
+    });
+  }
+
   return s.results;
 }
 

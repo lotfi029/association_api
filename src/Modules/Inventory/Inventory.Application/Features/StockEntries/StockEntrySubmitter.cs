@@ -39,7 +39,7 @@ internal static class StockEntrySubmitter
             return Result.Failure(StockEntryErrors.NoItems);
         }
 
-        Result header = await StockEntryRules.CheckHeaderAsync(s, entry.Header(), ct);
+        Result header = await StockEntryRules.CheckHeaderAsync(s, entry.Header(), ct, atSubmit: true);
         if (header.IsFailure)
         {
             return header;

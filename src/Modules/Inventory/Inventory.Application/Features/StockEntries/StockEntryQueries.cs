@@ -89,10 +89,19 @@ internal sealed class GetStockEntriesHandler(
             // The number, or a party whose name matches (resolved through the directories - no cross-schema join).
             List<Guid> familyIds = [.. (await families.SearchAsync(q.Q, 50, activeOnly: false, ct)).Select(f => f.Id)];
             string needle = q.Q!.Trim();
+            // Z review: every supplier type (donors and vendors) and kitchens - the list's party column shows all of them.
             List<Guid> supplierIds = [.. (await suppliers.ListDonorsAsync(ct)).Where(x => x.NameAr.Contains(needle, StringComparison.OrdinalIgnoreCase)).Select(x => x.Id)];
+            IReadOnlyList<Guid> vendorIds = await suppliers.GetIdsByTypeAsync("Vendor", ct);
+            if (vendorIds.Count > 0)
+            {
+                supplierIds.AddRange((await suppliers.GetAsync(vendorIds, ct)).Where(x => x.NameAr.Contains(needle, StringComparison.OrdinalIgnoreCase)).Select(x => x.Id));
+            }
+
+            List<Guid> kitchenIds = [.. (await kitchens.SearchAsync(q.Q, 50, activeOnly: false, ct)).Select(k => k.Id)];
             query = query.Where(e => EF.Functions.ILike(e.Number, pattern, LikePattern.EscapeChar)
                 || e.FamilyId != null && familyIds.Contains(e.FamilyId.Value)
-                || e.SupplierId != null && supplierIds.Contains(e.SupplierId.Value));
+                || e.SupplierId != null && supplierIds.Contains(e.SupplierId.Value)
+                || e.KitchenId != null && kitchenIds.Contains(e.KitchenId.Value));
         }
 
         var countsByType = (await query.GroupBy(e => e.EntryType).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct))
@@ -176,6 +185,9 @@ internal sealed class GetStockEntryHandler(InventoryDbContext db, IWarehouseCont
 
         bool targetIsKitchenStore = e.TargetWarehouseId is { } targetId
             && await db.Warehouses.AnyAsync(w => w.Id == targetId && w.KitchenId != null, ct);
+        // Z review: the kitchen side acts only on a kitchen store (the count detail's S3 C-2 rule).
+        Guid moved = StockEntryAccess.MovedWarehouse(e.EntryType, e.SourceWarehouseId, e.TargetWarehouseId);
+        bool movedIsKitchenStore = await db.Warehouses.AnyAsync(w => w.Id == moved && w.KitchenId != null, ct);
 
         var items = await db.StockEntryItems.AsNoTracking().Where(i => i.EntryId == e.Id)
             .GroupJoin(db.ProductBatches, i => i.BatchId, b => b.Id, (i, b) => new { i, b })
@@ -203,14 +215,15 @@ internal sealed class GetStockEntryHandler(InventoryDbContext db, IWarehouseCont
             e.ContributionKindId, e.SourceEntryId, e.ExternalRefType, e.ExternalRefId, e.ExternalRefNumber, e.AmendedFromId,
             e.StockSource?.ToString(), e.StockSourceSupplierId, e.Reason, e.ReferenceNumber, e.Notes, e.SeasonId,
             e.CreatedByEmployeeId, e.SubmittedByEmployeeId, e.SubmittedAtUtc, e.ReceivedOn, e.ReceivedByEmployeeId,
-            e.CancelledByEmployeeId, e.CancelledAtUtc, e.CancelReason, itemDetails, ledger, attachments, AllowedActions(e, targetIsKitchenStore)));
+            e.CancelledByEmployeeId, e.CancelledAtUtc, e.CancelReason, itemDetails, ledger, attachments, AllowedActions(e, targetIsKitchenStore, movedIsKitchenStore)));
     }
 
     /// <summary>What the caller may do now, by state and permission (the warehouse gate decides at the call itself).</summary>
-    private List<string> AllowedActions(StockEntry e, bool targetIsKitchenStore)
+    private List<string> AllowedActions(StockEntry e, bool targetIsKitchenStore, bool movedIsKitchenStore)
     {
         List<string> actions = [];
-        bool kitchenSide = StockEntryAccess.KitchenSideAllowed(e.Purpose) && currentUser.HasPermission(Kitchen.Contracts.KitchenPermissions.Store.Operate);
+        bool kitchenSide = movedIsKitchenStore && StockEntryAccess.KitchenSideAllowed(e.Purpose)
+            && currentUser.HasPermission(Kitchen.Contracts.KitchenPermissions.Store.Operate);
         bool Can(string p) => kitchenSide
             || currentUser.HasPermission(p) && currentUser.HasPermission(StockEntryAccess.WriteOffPermission(e.Purpose, p));
         bool system = e.Purpose == StockEntryPurpose.KitchenReturn || e.Purpose == StockEntryPurpose.Loss && e.SourceEntryId is not null;

@@ -187,10 +187,12 @@ internal sealed class AmendStockEntryHandler(InventoryDbContext db, IWarehouseCo
         {
             StockEntryItem first = line.First();
             // Review S2b P-1/D-3: a family-return line's batch is the user's choice (not an override) unless submit split it.
-            bool keepBatch = first.IsBatchOverridden
+            // Z review: a manual batch choice survives only for a caller who may make one (else FEFO runs at submit).
+            bool overrideKept = first.IsBatchOverridden && currentUser.HasPermission(InventoryPermissions.Batches.OverrideAllocation);
+            bool keepBatch = overrideKept
                 || entry.Purpose == StockEntryPurpose.FamilyReturn && entry.SourceEntryId is null && line.Count() == 1;
             Result<StockEntryItem> copy = StockEntryItem.Create(
-                draft.Id, line.Key, first.ProductId, line.Sum(i => i.Quantity), keepBatch ? first.BatchId : null, first.IsBatchOverridden,
+                draft.Id, line.Key, first.ProductId, line.Sum(i => i.Quantity), keepBatch ? first.BatchId : null, overrideKept,
                 first.BatchNumber, first.ExpiryDate, first.UnitValue, first.SerialNumbers, first.Notes);
             if (copy.IsFailure)
             {

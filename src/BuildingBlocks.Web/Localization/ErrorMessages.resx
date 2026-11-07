@@ -2092,4 +2092,7 @@
   <data name="StockEntry.BeneficiaryNotInFamily" xml:space="preserve">
     <value>الفرد ليس من أفراد هذه الأسرة.</value>
   </data>
+  <data name="StockEntry.FamilyReturnToKitchenStore" xml:space="preserve">
+    <value>مرتجع المستفيد يُستلم في مخزن رئيسي، لا في مخزن مطبخ.</value>
+  </data>
 </root>

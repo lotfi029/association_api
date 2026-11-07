@@ -54,6 +54,7 @@ internal static class StockEntryErrors
     public static readonly Error FamilyNotFound = Error.BadRequest("StockEntry.FamilyNotFound", "Family was not found.");
     public static readonly Error BeneficiaryNotInFamily = Error.BadRequest("StockEntry.BeneficiaryNotInFamily", "The person is not a member of this family.");
     public static readonly Error FamilyInactive = Error.Conflict("StockEntry.FamilyInactive", "This family is inactive.");
+    public static readonly Error FamilyReturnToKitchenStore = Error.BadRequest("StockEntry.FamilyReturnToKitchenStore", "A family return is received into a main warehouse, never a kitchen store.");
     public static readonly Error WarehouseIsKitchenStore = Error.BadRequest("StockEntry.WarehouseIsKitchenStore", "Goods cannot be issued to a family from a kitchen store.");
     public static readonly Error KitchenNotFound = Error.BadRequest("StockEntry.KitchenNotFound", "Kitchen was not found.");
     public static readonly Error KitchenInactive = Error.Conflict("StockEntry.KitchenInactive", "This kitchen is inactive.");

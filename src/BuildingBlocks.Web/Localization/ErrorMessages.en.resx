@@ -2080,4 +2080,7 @@
   <data name="StockEntry.BeneficiaryNotInFamily" xml:space="preserve">
     <value>The person is not a member of this family.</value>
   </data>
+  <data name="StockEntry.FamilyReturnToKitchenStore" xml:space="preserve">
+    <value>A family return is received into a main warehouse, never a kitchen store.</value>
+  </data>
 </root>

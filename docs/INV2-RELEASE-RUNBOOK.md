@@ -86,11 +86,11 @@ In the browser (as an inventory manager and as a storekeeper):
 
 ## 5. Rollback
 
-- **Right after the deploy, before anyone acts on a migrated document:** the migration's Down is exact (proved Up → Down
-  → row-level hashes identical, `scripts/inv2/rowhash.sql`). `./rollback.sh <previous-api-sha> <dump> <previous-web-sha>`
-  restores images and the dump (`docs/DEPLOY-HOSTINGER.md` §6). The Down refuses, changing nothing, once a migrated
-  document was changed through the new API or a new entry points at a migrated one.
-- **Otherwise:** restore the pre-INV2 dump (data entered after the release is lost — re-enter it).
+- **The rollback is the pre-INV2 dump:** `./rollback.sh <previous-api-sha> <dump> <previous-web-sha>` restores the images and
+  the dump (`docs/DEPLOY-HOSTINGER.md` §6). Data entered after the release is lost — re-enter it.
+- The S5 migration's Down is exact for the inventory **data** only; it does not bring back the 29 old permissions (removed
+  by `Seed.InventorySimplifyV1` on the first boot) or `ams_app`'s write grants on the 15 tables. Use it only with those two
+  restored by hand (`deploy/INV2-MIGRATION.md` «Rolling back»).
 
 Full migration detail: `deploy/INV2-MIGRATION.md`.
 

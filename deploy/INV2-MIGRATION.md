@@ -44,11 +44,17 @@ script with `psql -v ON_ERROR_STOP=1 --single-transaction`, as the superuser tha
 
 ## Rolling back
 
-- **Right after the deploy, before anyone acts on a migrated document:** the migration's Down
-  (`dotnet ef migrations script INV2_S5_MigrateDocuments <previous> --context InventoryDbContext`, applied with the same
-  psql flags) is exact: proved Up → Down → row-level hashes identical (`scripts/inv2/rowhash.sql`). It refuses (and
-  changes nothing) once a migrated document was changed through the new API, or a new entry points at a migrated one.
-- **Otherwise:** restore the pre-INV2 dump.
+- **The full rollback is the pre-INV2 dump** (images back to the previous release, the dump restored —
+  `docs/DEPLOY-HOSTINGER.md` §6). Use it whenever the new API has booted, which is always the case after a deploy.
+- **The migration's Down restores the data only.** `dotnet ef migrations script INV2_S5_MigrateDocuments <previous>
+  --context InventoryDbContext`, applied with the same psql flags, is exact for the inventory rows (proved Up → Down →
+  row-level hashes identical, `scripts/inv2/rowhash.sql`) and refuses, changing nothing, once a migrated document was
+  changed through the new API or a new entry points at a migrated one. It does **not** bring back:
+  - the 29 old document permissions: the API's first boot ran `Seed.InventorySimplifyV1`, which removed them from role
+    claims, user claims and overrides, and the old seeders' one-time markers never grant them again;
+  - `ams_app`'s write grants on the 15 tables (revoked while they sat in `inv_legacy`): re-run `deploy/migrate/99-grants.sql`
+    from the previous release.
+  So after a Down the old roles and per-user grants must be restored by hand — prefer the dump.
 
 ## Later (not part of this release)
 

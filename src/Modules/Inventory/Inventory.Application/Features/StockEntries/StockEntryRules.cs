@@ -33,8 +33,10 @@ internal sealed record StockEntryServices(
 /// </summary>
 internal static class StockEntryRules
 {
-    /// <summary>The header's party, warehouse and link rules.</summary>
-    public static async Task<Result> CheckHeaderAsync(StockEntryServices s, StockEntryHeader h, CancellationToken ct)
+    /// <summary>The header's party, warehouse and link rules. <paramref name="atSubmit"/>: Z review (P4) - a few create-time
+    /// checks the old confirms never re-ran are skipped at submit (a family return's family active; a Supplier stock
+    /// source's supplier active - it must still exist).</summary>
+    public static async Task<Result> CheckHeaderAsync(StockEntryServices s, StockEntryHeader h, CancellationToken ct, bool atSubmit = false)
     {
         InventoryDbContext db = s.Db;
         switch (h.Purpose)
@@ -96,9 +98,12 @@ internal static class StockEntryRules
                         return family;
                     }
 
-                    // DS-A (A7): a Supplier source names an active supplier.
+                    // DS-A (A7): a Supplier source names an active supplier (old CreateDistribution validator); the old confirm
+                    // never re-read it, so submit only needs it to exist (Z review, P4).
                     if (h.StockSource == DistributionSource.Supplier
-                        && !await DistributionSourceRules.IsActiveSupplierAsync(s.Suppliers, h.StockSourceSupplierId!.Value, ct))
+                        && !(atSubmit
+                            ? (await s.Suppliers.GetAsync([h.StockSourceSupplierId!.Value], ct)).Count > 0
+                            : await DistributionSourceRules.IsActiveSupplierAsync(s.Suppliers, h.StockSourceSupplierId!.Value, ct)))
                     {
                         return Result.Failure(StockEntryErrors.SupplierNotFound);
                     }
@@ -117,10 +122,21 @@ internal static class StockEntryRules
 
             case StockEntryPurpose.FamilyReturn:
                 {
-                    Result family = await FamilyActiveAsync(s, h.FamilyId!.Value, ct);
-                    if (family.IsFailure)
+                    // Z review: a family's goods come back to a main warehouse, never a kitchen store (as a Family issue never
+                    // leaves one) - kitchen roles read kitchen-store entries.
+                    if (await db.Warehouses.AnyAsync(w => w.Id == h.TargetWarehouseId && w.KitchenId != null, ct))
                     {
-                        return family;
+                        return Result.Failure(StockEntryErrors.FamilyReturnToKitchenStore);
+                    }
+
+                    // Old CreateReturn checked the family; the old ConfirmReturn did not (Z review, P4).
+                    if (!atSubmit)
+                    {
+                        Result family = await FamilyActiveAsync(s, h.FamilyId!.Value, ct);
+                        if (family.IsFailure)
+                        {
+                            return family;
+                        }
                     }
 
                     // D3 / old ValidateSourceDistributionAsync: a linked issue is a Submitted Issue/Family to the same family

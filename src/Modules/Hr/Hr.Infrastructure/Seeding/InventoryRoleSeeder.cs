@@ -248,14 +248,26 @@ internal static partial class InventoryRoleSeeder
         {
             foreach (string deny in InventorySimplifyMap.Where(m => user.Any(o => o.Permission == m.Old)).Select(m => m.New).Distinct())
             {
-                if (await db.UserPermissionOverrides.AnyAsync(o => o.UserId == user.Key && o.Permission == deny, ct))
+                var source = user.First(o => InventorySimplifyMap.Any(m => m.Old == o.Permission && m.New == deny));
+                string reason = $"INV2: mapped from the deny on {source.Permission}";
+                UserPermissionOverride? existing = await db.UserPermissionOverrides
+                    .FirstOrDefaultAsync(o => o.UserId == user.Key && o.Permission == deny, ct);
+                if (existing is null)
                 {
-                    continue;
+                    db.UserPermissionOverrides.Add(UserPermissionOverride.Deny(
+                        user.Key, deny, source.GrantedById, reason, now, source.ExpiresAt).ValueOrThrow());
+                }
+                else if (!existing.IsGranted && existing.IsLive(now))
+                {
+                    continue; // already denied
+                }
+                else
+                {
+                    // Z review: a grant on the new name (copied above from a sibling old name's grant, or a lapsed row)
+                    // must not swallow the deny - the deny wins (P-1, the narrower reading).
+                    existing.ChangeGrant(false, reason, source.GrantedById, source.ExpiresAt, now).ThrowIfFailed();
                 }
 
-                var source = user.First(o => InventorySimplifyMap.Any(m => m.Old == o.Permission && m.New == deny));
-                db.UserPermissionOverrides.Add(UserPermissionOverride.Deny(
-                    user.Key, deny, source.GrantedById, $"INV2: mapped from the deny on {source.Permission}", now, source.ExpiresAt).ValueOrThrow());
                 carried.Add($"{user.Key}:{deny}");
             }
         }
