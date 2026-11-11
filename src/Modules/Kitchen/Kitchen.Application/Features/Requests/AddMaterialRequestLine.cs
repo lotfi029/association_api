@@ -59,6 +59,11 @@ internal sealed class AddMaterialRequestLineHandler(KitchenDbContext db, IKitche
             return Result.Failure<Guid>(RequestErrors.ProductNotFound);
         }
 
+        if (products[0] is { HasUnit: false })
+        {
+            return Result.Failure<Guid>(MealErrors.ProductDefaultUnitMissing);
+        }
+
         if (!products[0].AllowsFractions && command.RequestedQty != Math.Truncate(command.RequestedQty))
         {
             return Result.Failure<Guid>(RequestErrors.QuantityMustBeInteger);

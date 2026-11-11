@@ -175,6 +175,14 @@ internal static class StockEntryRules
         Dictionary<Guid, Product> products = await db.Products.Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
         bool receiptIn = entry.Purpose is StockEntryPurpose.Donation or StockEntryPurpose.Purchase;
 
+        Guid?[] namedBatchIds = [.. items.Where(i => i.BatchId is not null).Select(i => i.BatchId).Distinct()];
+        Dictionary<Guid, Guid> batchUnits = await db.ProductBatches.Where(b => namedBatchIds.Contains(b.Id))
+            .ToDictionaryAsync(b => b.Id, b => b.UnitOfMeasureId, ct);
+        Guid?[] namedUnitIds = [.. items.Where(i => i.UnitOfMeasureId is not null).Select(i => i.UnitOfMeasureId).Distinct()];
+        HashSet<Guid> activeUnits = [.. await db.UnitsOfMeasure.Where(u => namedUnitIds.Contains(u.Id) && u.IsActive).Select(u => u.Id).ToListAsync(ct)];
+        // UOM: these paths feed the Kitchen or a purchase order, which work in the product's default unit only.
+        bool defaultUnitOnly = entry.PurchaseOrderId is not null || entry.Purpose is StockEntryPurpose.Kitchen or StockEntryPurpose.KitchenReturn;
+
         foreach (StockEntryItem item in items)
         {
             if (!products.TryGetValue(item.ProductId, out Product? product))
@@ -182,8 +190,37 @@ internal static class StockEntryRules
                 return Result.Failure(StockEntryErrors.ProductNotFound);
             }
 
-            // FR-UOM-002 (RV3 INV-F5; INV-FIX-5/M8 for receipts): a unit without fractions takes whole numbers.
-            if (!await QuantityRules.IsAllowedAsync(db, item.ProductId, item.Quantity, ct))
+            // UOM: the line's unit - the caller's, else a named batch's, else the product's default.
+            Guid? named = item.BatchId is { } namedBatch && !receiptIn && batchUnits.TryGetValue(namedBatch, out Guid batchUnit) ? batchUnit : null;
+            if (item.UnitOfMeasureId is { } given)
+            {
+                if (!activeUnits.Contains(given) && given != product.UnitOfMeasureId && given != named)
+                {
+                    return Result.Failure(StockEntryErrors.UnitNotFound);
+                }
+            }
+            else if ((named ?? product.UnitOfMeasureId) is { } resolved)
+            {
+                item.SetUnit(resolved);
+            }
+            else
+            {
+                return Result.Failure(StockEntryErrors.UnitRequired);
+            }
+
+            Guid unitId = item.UnitOfMeasureId!.Value;
+            if (named is { } batchOwnUnit && batchOwnUnit != unitId)
+            {
+                return Result.Failure(StockEntryErrors.BatchUnitMismatch);
+            }
+
+            if (defaultUnitOnly && product.UnitOfMeasureId is { } defaultUnit && unitId != defaultUnit)
+            {
+                return Result.Failure(StockEntryErrors.UnitMustBeDefault);
+            }
+
+            // FR-UOM-002 (RV3 INV-F5; INV-FIX-5/M8 for receipts): a unit without fractions takes whole numbers - the LINE's unit.
+            if (!await QuantityRules.IsAllowedForUnitAsync(db, unitId, item.Quantity, ct))
             {
                 return Result.Failure(StockEntryErrors.QuantityMustBeInteger);
             }

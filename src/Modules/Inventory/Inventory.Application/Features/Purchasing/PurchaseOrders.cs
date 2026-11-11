@@ -314,9 +314,16 @@ internal sealed class AddPurchaseOrderLineHandler(InventoryDbContext db, IWareho
             return Result.Failure<Guid>(PurchaseOrderErrors.NotEditable);
         }
 
+        Guid? defaultUnit = await db.Products.Where(p => p.Id == command.ProductId).Select(p => p.UnitOfMeasureId).FirstOrDefaultAsync(ct);
         if (!await db.Products.AnyAsync(p => p.Id == command.ProductId, ct))
         {
             return Result.Failure<Guid>(PurchaseOrderErrors.ProductNotFound);
+        }
+
+        // UOM: a purchase order is in the product's default unit.
+        if (defaultUnit is null)
+        {
+            return Result.Failure<Guid>(ProductErrors.DefaultUnitMissing);
         }
 
         // RV3 (INV-F5): FR-UOM-002 on purchase-order lines.

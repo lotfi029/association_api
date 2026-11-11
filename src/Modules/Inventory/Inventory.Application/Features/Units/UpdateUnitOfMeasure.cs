@@ -33,8 +33,7 @@ internal sealed class UpdateUnitOfMeasureHandler(InventoryDbContext db) : IComma
         // fractional quantity on hand (FR-UOM-002 then refuses to move it). A product has a batch once any
         // stock moved for it, so "a product on this unit has a batch" is the test.
         if (unit.AllowsFractions && !command.AllowsFractions
-            && await db.Products.Where(p => p.UnitOfMeasureId == unit.Id)
-                .AnyAsync(p => db.ProductBatches.Any(b => b.ProductId == p.Id), ct))
+            && await db.ProductBatches.AnyAsync(b => b.UnitOfMeasureId == unit.Id, ct))
         {
             return Result.Failure(UnitOfMeasureErrors.FractionsLocked);
         }

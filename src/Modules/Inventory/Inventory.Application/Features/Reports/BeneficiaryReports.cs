@@ -88,7 +88,7 @@ internal sealed class GetDistributionReportHandler(InventoryDbContext db, IWareh
         List<DistributionReportRow> items = await joined
             .OrderByDescending(x => x.d.Number).ThenBy(x => x.i.Id)
             .Skip(query.Page * query.PageSize).Take(query.PageSize)
-            .Select(x => new DistributionReportRow(x.d.Id, x.d.Number, x.d.SourceWarehouseId!.Value, x.d.FamilyId!.Value, x.d.PostingDate, x.i.ProductId, x.i.Quantity))
+            .Select(x => new DistributionReportRow(x.d.Id, x.d.Number, x.d.SourceWarehouseId!.Value, x.d.FamilyId!.Value, x.d.PostingDate, x.i.ProductId, x.i.Quantity, x.i.UnitOfMeasureId))
             .ToListAsync(ct);
 
         return Result.Success(new DistributionReportListPage(items, totalCount));
@@ -131,7 +131,7 @@ internal sealed class GetBeneficiaryAssistanceReportHandler(InventoryDbContext d
         List<BeneficiaryAssistanceRow> items = await joined
             .OrderByDescending(x => x.d.PostingDate).ThenBy(x => x.i.Id)
             .Skip(query.Page * query.PageSize).Take(query.PageSize)
-            .Select(x => new BeneficiaryAssistanceRow(x.d.Id, x.d.Number, x.d.PostingDate, x.d.SourceWarehouseId!.Value, x.i.ProductId, x.i.Quantity))
+            .Select(x => new BeneficiaryAssistanceRow(x.d.Id, x.d.Number, x.d.PostingDate, x.d.SourceWarehouseId!.Value, x.i.ProductId, x.i.Quantity, x.i.UnitOfMeasureId))
             .ToListAsync(ct);
 
         return Result.Success(new BeneficiaryAssistanceListPage(items, totalCount));

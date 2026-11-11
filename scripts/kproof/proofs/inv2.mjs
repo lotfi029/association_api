@@ -125,7 +125,7 @@ export default async function inv2(f) {
     if (has('S2a')) {
       await entry({ entryType: 'Receipt', purpose: 'Donation', targetWarehouseId: f.ids.main, supplierId: f.ids.donor },
         [line(fefo, 4, { batchNumber: `KPA-${f.tag}`, expiryDate: dayOffset(30) }), line(fefo, 10, { batchNumber: `KPB-${f.tag}`, expiryDate: dayOffset(90) })]);
-      sql(`insert into inv."ProductBatches"("Id","ProductId","BatchNumber","ExpiryDate","SupplierId","IsActive","CreatedAtUtc") values (gen_random_uuid(),'${fefo}','KPX-${f.tag}',current_date-1,'${f.ids.donor}',true,now()) returning "Id"`);
+      sql(`insert into inv."ProductBatches"("Id","ProductId","BatchNumber","ExpiryDate","SupplierId","IsActive","CreatedAtUtc","UnitOfMeasureId") values (gen_random_uuid(),'${fefo}','KPX-${f.tag}',current_date-1,'${f.ids.donor}',true,now(),'${f.ids.unit}') returning "Id"`);
       const expired = sql1(`select "Id" from inv."ProductBatches" where "BatchNumber"='KPX-${f.tag}'`);
       sql(`insert into inv."Stock"("ProductId","WarehouseId","BatchId","Quantity") values ('${fefo}','${f.ids.main}','${expired}',50)`);
     }
@@ -388,7 +388,7 @@ export default async function inv2(f) {
       const id = sql1(`select gen_random_uuid()`);
       sql(`insert into inv."StockEntries"("Id","Number","EntryType","Purpose","Status","PostingDate","TargetWarehouseId","KitchenId","ExternalRefType","ExternalRefId","ExternalRefNumber","IsActive","CreatedAtUtc")
            values ('${id}','KPR-KR-${f.tag}',1,4,1,current_date,'${f.ids.store}','${f.ids.kitchen}','MaterialReturn',gen_random_uuid(),'KRET-${f.tag}',true,now())`);
-      sql(`insert into inv."StockEntryItems"("Id","EntryId","LineNo","ProductId","Quantity","BatchId","IsBatchOverridden","IsActive","CreatedAtUtc") values (gen_random_uuid(),'${id}',1,'${p}',3,'${batch}',false,true,now())`);
+      sql(`insert into inv."StockEntryItems"("Id","EntryId","LineNo","ProductId","Quantity","BatchId","IsBatchOverridden","IsActive","CreatedAtUtc","UnitOfMeasureId") select gen_random_uuid(),'${id}',1,'${p}',3,'${batch}',false,true,now(),b."UnitOfMeasureId" from inv."ProductBatches" b where b."Id"='${batch}'`);
       const item = sql1(`select "Id" from inv."StockEntryItems" where "EntryId"='${id}'`);
       await expectCode('short without reason', 'POST', `${SE}/${id}/receive`, f.tokens.km, { items: [{ itemId: item, receivedQuantity: 2 }], reason: null }, 400, 'StockEntry.ShortfallReasonRequired');
       await api('POST', `${SE}/${id}/receive`, f.tokens.km, { items: [{ itemId: item, receivedQuantity: 2 }], reason: 'KPROOF تالف' }, [204]);

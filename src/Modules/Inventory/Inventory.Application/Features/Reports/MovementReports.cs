@@ -96,7 +96,8 @@ internal sealed class GetStockMovementReportHandler(InventoryDbContext db, IWare
         List<StockMovementRow> items = await transactions
             .OrderByDescending(t => t.TransactionDate).ThenBy(t => t.Id)
             .Skip(query.Page * query.PageSize).Take(query.PageSize)
-            .Select(t => new StockMovementRow(t.Id, t.ProductId, t.WarehouseId, t.BatchId, t.Quantity, t.TransactionType.ToString(), t.TransactionDate, t.SourceDocumentType, t.SourceDocumentId, t.EmployeeId))
+            .Select(t => new StockMovementRow(t.Id, t.ProductId, t.WarehouseId, t.BatchId, t.Quantity, t.TransactionType.ToString(), t.TransactionDate, t.SourceDocumentType, t.SourceDocumentId, t.EmployeeId,
+                db.ProductBatches.Where(b => b.Id == t.BatchId).Select(b => (Guid?)b.UnitOfMeasureId).FirstOrDefault()))
             .ToListAsync(ct);
 
         return Result.Success(new StockMovementListPage(items, totalCount));

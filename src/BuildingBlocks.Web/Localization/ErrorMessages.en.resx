@@ -2092,4 +2092,25 @@
   <data name="StockEntry.FamilyReturnToKitchenStore" xml:space="preserve">
     <value>A family return is received into a main warehouse, never a kitchen store.</value>
   </data>
+  <data name="StockEntry.UnitRequired" xml:space="preserve">
+    <value>Choose the unit of this line - the product has no default unit.</value>
+  </data>
+  <data name="StockEntry.UnitNotFound" xml:space="preserve">
+    <value>The unit of measure was not found or is inactive.</value>
+  </data>
+  <data name="StockEntry.UnitMustBeDefault" xml:space="preserve">
+    <value>A purchase-order receipt or a kitchen issue is in the product's default unit only.</value>
+  </data>
+  <data name="StockEntry.BatchUnitMismatch" xml:space="preserve">
+    <value>The chosen batch is in another unit than this line.</value>
+  </data>
+  <data name="StockCount.UnitRequired" xml:space="preserve">
+    <value>Choose the unit of this row - the product has no default unit.</value>
+  </data>
+  <data name="StockCount.UnitNotFound" xml:space="preserve">
+    <value>The unit of measure was not found or is inactive.</value>
+  </data>
+  <data name="Product.DefaultUnitMissing" xml:space="preserve">
+    <value>Set the product's default unit first.</value>
+  </data>
 </root>

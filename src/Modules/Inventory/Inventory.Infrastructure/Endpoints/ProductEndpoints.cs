@@ -73,7 +73,7 @@ internal sealed class ProductEndpoints : IEndpoint
         }).RequirePermission(InventoryPermissions.Products.SetStockLevel);
     }
 
-    private sealed record UpdateProductRequest(string NameAr, Guid CategoryId, Guid UnitOfMeasureId, int? ShelfLifeDays, string? Description);
+    private sealed record UpdateProductRequest(string NameAr, Guid CategoryId, Guid? UnitOfMeasureId, int? ShelfLifeDays, string? Description);
 
     private sealed record SetActiveRequest(bool IsActive);
 

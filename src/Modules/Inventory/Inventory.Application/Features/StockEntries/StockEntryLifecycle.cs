@@ -193,7 +193,7 @@ internal sealed class AmendStockEntryHandler(InventoryDbContext db, IWarehouseCo
                 || entry.Purpose == StockEntryPurpose.FamilyReturn && entry.SourceEntryId is null && line.Count() == 1;
             Result<StockEntryItem> copy = StockEntryItem.Create(
                 draft.Id, line.Key, first.ProductId, line.Sum(i => i.Quantity), keepBatch ? first.BatchId : null, overrideKept,
-                first.BatchNumber, first.ExpiryDate, first.UnitValue, first.SerialNumbers, first.Notes);
+                first.BatchNumber, first.ExpiryDate, first.UnitValue, first.SerialNumbers, first.Notes, first.UnitOfMeasureId);
             if (copy.IsFailure)
             {
                 return Result.Failure<StockEntryCreated>(copy.Error);

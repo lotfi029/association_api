@@ -9,10 +9,11 @@ namespace Inventory.Contracts.StockEntries;
 /// <summary>One line as the user enters it. <see cref="BatchId"/> on an Issue/Transfer line = an explicit batch
 /// (needs <c>Inventory.Batches.OverrideAllocation</c>); null = automatic (FEFO at submit). On a FamilyReturn line it is
 /// the issue's batch the goods go back into. <see cref="BatchNumber"/>/<see cref="ExpiryDate"/>/<see cref="UnitValue"/>
-/// are receipt inputs.</summary>
+/// are receipt inputs. UOM: <see cref="UnitOfMeasureId"/> is the line's unit - null = the product's default unit (a
+/// named batch's own unit on an Issue/Transfer/return line). A balance is per (product, unit).</summary>
 public sealed record StockEntryLineInput(
     Guid ProductId, decimal Quantity, Guid? BatchId = null, string? BatchNumber = null, DateOnly? ExpiryDate = null,
-    decimal? UnitValue = null, IReadOnlyList<string>? SerialNumbers = null, string? Notes = null);
+    decimal? UnitValue = null, IReadOnlyList<string>? SerialNumbers = null, string? Notes = null, Guid? UnitOfMeasureId = null);
 
 /// <summary>The header, shared by create and update.</summary>
 public sealed record StockEntryHeaderInput(
@@ -63,7 +64,8 @@ public sealed record GetStockEntryQuery(Guid Id) : IQuery<StockEntryDetail>;
 /// <summary>A user line (<see cref="LineNo"/>) and, after submit, the actual batch rows it became.</summary>
 public sealed record StockEntryItemDetail(
     Guid Id, int LineNo, Guid ProductId, decimal Quantity, Guid? BatchId, string? BatchNumber, DateOnly? ExpiryDate,
-    decimal? UnitValue, bool IsBatchOverridden, decimal? ReceivedQuantity, IReadOnlyList<string>? SerialNumbers, string? Notes);
+    decimal? UnitValue, bool IsBatchOverridden, decimal? ReceivedQuantity, IReadOnlyList<string>? SerialNumbers, string? Notes,
+    Guid? UnitOfMeasureId = null, string? UnitNameAr = null, bool? AllowsFractions = null);
 
 public sealed record StockEntryLedgerRow(
     Guid Id, Guid ProductId, Guid WarehouseId, Guid BatchId, decimal Quantity, string TransactionType, DateTime TransactionDate,
@@ -85,9 +87,10 @@ public sealed record StockEntryDetail(
 /// <summary>The form's "available / batch" column: the FEFO rows a quantity would draw now.</summary>
 public sealed record GetAllocationPreviewQuery(
     Guid WarehouseId, Guid ProductId, decimal Quantity, string? Purpose = null, string? StockSource = null, Guid? StockSourceSupplierId = null,
-    Guid? SupplierId = null) : IQuery<AllocationPreview>;
+    Guid? SupplierId = null, Guid? UnitOfMeasureId = null) : IQuery<AllocationPreview>;
 
-public sealed record AllocationPreviewRow(Guid BatchId, string BatchNumber, DateOnly? ExpiryDate, Guid? SupplierId, decimal Available, decimal Take);
+public sealed record AllocationPreviewRow(
+    Guid BatchId, string BatchNumber, DateOnly? ExpiryDate, Guid? SupplierId, decimal Available, decimal Take, Guid? UnitOfMeasureId = null);
 
 public sealed record AllocationPreview(decimal Available, decimal Shortfall, IReadOnlyList<AllocationPreviewRow> Rows);
 

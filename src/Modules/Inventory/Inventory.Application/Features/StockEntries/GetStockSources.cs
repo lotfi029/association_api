@@ -129,8 +129,11 @@ internal sealed class GetAvailableStockHandler(InventoryDbContext db, IWarehouse
         var rows = await stock
             .Join(DistributionSourceFilter.Apply(db.ProductBatches, source, supplierId).Where(b => b.ExpiryDate == null || b.ExpiryDate >= today),
                 s => s.BatchId, b => b.Id,
-                (s, b) => new { s.ProductId, BatchId = b.Id, b.BatchNumber, b.ExpiryDate, b.CreatedAtUtc, s.Quantity })
+                (s, b) => new { s.ProductId, BatchId = b.Id, b.BatchNumber, b.ExpiryDate, b.CreatedAtUtc, b.UnitOfMeasureId, s.Quantity })
             .ToListAsync(ct);
+        // UOM: each row carries its batch's unit (the client sums per (product, unit)).
+        Dictionary<Guid, (string NameAr, bool AllowsFractions)> units = await db.UnitsOfMeasure.AsNoTracking()
+            .ToDictionaryAsync(u => u.Id, u => (u.NameAr, u.AllowsFractions), ct);
 
         List<AvailableStockRow> items =
         [
@@ -140,7 +143,8 @@ internal sealed class GetAvailableStockHandler(InventoryDbContext db, IWarehouse
                 .ThenBy(r => r.ExpiryDate)
                 .ThenBy(r => r.CreatedAtUtc)
                 .ThenBy(r => r.BatchId)
-                .Select(r => new AvailableStockRow(r.ProductId, r.BatchId, r.BatchNumber, r.ExpiryDate, r.Quantity)),
+                .Select(r => new AvailableStockRow(r.ProductId, r.BatchId, r.BatchNumber, r.ExpiryDate, r.Quantity, r.UnitOfMeasureId,
+                    units.TryGetValue(r.UnitOfMeasureId, out (string NameAr, bool AllowsFractions) u) ? u.NameAr : null, units.TryGetValue(r.UnitOfMeasureId, out (string NameAr, bool AllowsFractions) f) ? f.AllowsFractions : null)),
         ];
 
         return Result.Success<IReadOnlyList<AvailableStockRow>>(items);

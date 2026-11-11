@@ -6,7 +6,7 @@ namespace Inventory.Contracts.Stock;
 /// from the row's own batch - null for an untracked product's implicit batch that was never
 /// attributed to a supplier or given a value (the "(none)"-of-"(none)" case, e.g. stock adjusted
 /// in directly rather than received).</summary>
-public sealed record StockLevelItem(Guid ProductId, Guid WarehouseId, Guid BatchId, decimal Quantity, Guid? SupplierId, decimal? UnitValue);
+public sealed record StockLevelItem(Guid ProductId, Guid WarehouseId, Guid BatchId, decimal Quantity, Guid? SupplierId, decimal? UnitValue, Guid? UnitOfMeasureId = null);
 
 /// <summary>N2's own minimal slice, just enough to prove <c>ApplyWarehouseScope</c> end to end
 /// (the plan's own N2 exit criterion: "a keeper of warehouse A lists stock and sees only A").
@@ -22,7 +22,7 @@ public sealed record StockListPage(IReadOnlyList<StockLevelItem> Items, int Tota
 /// a batch that once moved through a warehouse but has since been fully depleted there still
 /// belongs to that warehouse's own traceability surface; a Stock-row-based scope would silently
 /// drop it the moment its quantity hits zero.</summary>
-public sealed record BatchListRow(Guid BatchId, Guid ProductId, string BatchNumber, DateOnly? ExpiryDate, Guid? SupplierId, decimal? UnitValue);
+public sealed record BatchListRow(Guid BatchId, Guid ProductId, string BatchNumber, DateOnly? ExpiryDate, Guid? SupplierId, decimal? UnitValue, Guid? UnitOfMeasureId = null);
 public sealed record BatchListPage(IReadOnlyList<BatchListRow> Items, int TotalCount);
 public sealed record GetBatchesQuery(Guid? WarehouseId, Guid? SupplierId, int Page, int PageSize, string? Kind = null) : IQuery<BatchListPage>;
 

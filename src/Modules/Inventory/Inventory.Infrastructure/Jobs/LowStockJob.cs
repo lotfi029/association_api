@@ -86,7 +86,8 @@ internal sealed class LowStockJob(
         int raised = 0;
         foreach (ProductStockLevel level in levels)
         {
-            decimal currentQuantity = await db.Stock
+            // UOM: the minimum is in the product's default unit.
+            decimal currentQuantity = await db.Stock.InDefaultUnit(db)
                 .Where(s => s.ProductId == level.ProductId && s.WarehouseId == level.WarehouseId)
                 .SumAsync(s => (decimal?)s.Quantity, ct) ?? 0;
 

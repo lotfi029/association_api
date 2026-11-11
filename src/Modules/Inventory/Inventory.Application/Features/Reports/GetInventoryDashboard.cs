@@ -40,8 +40,10 @@ internal sealed class GetInventoryDashboardHandler(
             levels = levels.Where(l => kindIds.Contains(l.WarehouseId));
         }
 
+        // UOM: the minimum is in the default unit. Built outside the lambda - EF can't translate a method call inside it.
+        IQueryable<Domain.Stock.Stock> defaultUnitStock = stock.InDefaultUnit(db);
         int productsBelowMinimum = await levels
-            .Where(l => (stock.Where(s => s.ProductId == l.ProductId && s.WarehouseId == l.WarehouseId).Sum(s => (decimal?)s.Quantity) ?? 0) < l.MinimumQuantity)
+            .Where(l => (defaultUnitStock.Where(s => s.ProductId == l.ProductId && s.WarehouseId == l.WarehouseId).Sum(s => (decimal?)s.Quantity) ?? 0) < l.MinimumQuantity)
             .CountAsync(ct);
 
         int warningDays = await InventorySettingsReader.GetIntAsync(db, Domain.SettingKeys.ExpiryWarningDays, 30, ct);

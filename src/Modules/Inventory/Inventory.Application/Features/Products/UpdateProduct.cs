@@ -16,7 +16,7 @@ internal sealed class UpdateProductValidator : AbstractValidator<UpdateProductCo
         RuleFor(c => c.Id).NotEmpty();
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
         RuleFor(c => c.CategoryId).NotEmpty();
-        RuleFor(c => c.UnitOfMeasureId).NotEmpty();
+        RuleFor(c => c.UnitOfMeasureId).NotEqual(Guid.Empty).When(c => c.UnitOfMeasureId is not null);
         RuleFor(c => c.Description).MaximumLength(500);
     }
 }
@@ -41,7 +41,7 @@ internal sealed class UpdateProductHandler(InventoryDbContext db) : ICommandHand
             return Result.Failure(ProductErrors.CategoryNotFound);
         }
 
-        if (!await db.UnitsOfMeasure.AnyAsync(u => u.Id == command.UnitOfMeasureId, ct))
+        if (command.UnitOfMeasureId is { } unitId && !await db.UnitsOfMeasure.AnyAsync(u => u.Id == unitId, ct))
         {
             return Result.Failure(ProductErrors.UnitOfMeasureNotFound);
         }
@@ -50,7 +50,9 @@ internal sealed class UpdateProductHandler(InventoryDbContext db) : ICommandHand
         // batch), its unit is fixed - changing it would silently re-denominate every ledger row, need and
         // report (500 kg would read as 500 cartons). ProductBatches, not StockTransactions: same fact, and
         // not a warehouse-scoped set (this is an org-wide master-data check).
-        if (command.UnitOfMeasureId != product.UnitOfMeasureId
+        // UOM: a balance's unit is its batch's, so a set default unit is what the Kitchen and purchase orders were written in -
+        // it stays fixed once stock has moved; an item with no default may take one at any time.
+        if (product.UnitOfMeasureId is not null && command.UnitOfMeasureId != product.UnitOfMeasureId
             && await db.ProductBatches.AnyAsync(b => b.ProductId == product.Id, ct))
         {
             return Result.Failure(ProductErrors.UnitLocked);

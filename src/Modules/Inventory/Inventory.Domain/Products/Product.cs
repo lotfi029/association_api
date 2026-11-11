@@ -13,7 +13,7 @@ internal sealed class Product : Entity, IAuditable
     }
 
     private Product(
-        string sku, string nameAr, Guid categoryId, Guid unitOfMeasureId,
+        string sku, string nameAr, Guid categoryId, Guid? unitOfMeasureId,
         bool isBatchTracked, int? shelfLifeDays, string? description)
     {
         Sku = sku;
@@ -28,7 +28,10 @@ internal sealed class Product : Entity, IAuditable
     public string Sku { get; private set; } = null!;
     public string NameAr { get; private set; } = null!;
     public Guid CategoryId { get; private set; }
-    public Guid UnitOfMeasureId { get; private set; }
+    /// <summary>UOM: the item's DEFAULT unit - what a movement line uses when it names none, and the one unit the Kitchen
+    /// and purchase orders work in. Optional: an item created without one takes it from its first receipt line
+    /// (<see cref="SetDefaultUnitIfMissing"/>). The unit of a balance is its batch's, never this.</summary>
+    public Guid? UnitOfMeasureId { get; private set; }
     public bool IsBatchTracked { get; private set; } = true;
     public int? ShelfLifeDays { get; private set; }
     public string? Description { get; private set; }
@@ -40,7 +43,7 @@ internal sealed class Product : Entity, IAuditable
     public int? DefaultLoanDays { get; private set; }
 
     public static Result<Product> Create(
-        string sku, string nameAr, Guid categoryId, Guid unitOfMeasureId,
+        string sku, string nameAr, Guid categoryId, Guid? unitOfMeasureId,
         bool isBatchTracked, int? shelfLifeDays, string? description)
     {
         if (DomainErrors.Blank(sku))
@@ -56,7 +59,7 @@ internal sealed class Product : Entity, IAuditable
         return new Product(sku, nameAr, categoryId, unitOfMeasureId, isBatchTracked, shelfLifeDays, description);
     }
 
-    public Result Update(string nameAr, Guid categoryId, Guid unitOfMeasureId, int? shelfLifeDays, string? description)
+    public Result Update(string nameAr, Guid categoryId, Guid? unitOfMeasureId, int? shelfLifeDays, string? description)
     {
         if (DomainErrors.Blank(nameAr))
         {
@@ -71,6 +74,9 @@ internal sealed class Product : Entity, IAuditable
 
         return Result.Success();
     }
+
+    /// <summary>UOM: the first receipt of an item with no default unit gives it one.</summary>
+    public void SetDefaultUnitIfMissing(Guid unitOfMeasureId) => UnitOfMeasureId ??= unitOfMeasureId;
 
     /// <summary>LR: the flag and the default loan days. The caller checks the stock/unit rules (D-L10) first.</summary>
     public Result SetLendable(bool isLendable, int? defaultLoanDays)

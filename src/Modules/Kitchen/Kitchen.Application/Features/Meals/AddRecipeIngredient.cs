@@ -47,6 +47,11 @@ internal sealed class AddRecipeIngredientHandler(
             return Result.Failure<Guid>(MealErrors.ProductNotFound);
         }
 
+        if (products[0] is { HasUnit: false })
+        {
+            return Result.Failure<Guid>(MealErrors.ProductDefaultUnitMissing);
+        }
+
         ProductRef product = products[0];
         if (!product.IsActive)
         {

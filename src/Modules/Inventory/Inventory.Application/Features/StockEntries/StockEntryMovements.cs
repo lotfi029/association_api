@@ -112,7 +112,7 @@ internal static class StockEntryMovements
             var issued = await db.StockEntryItems.AsNoTracking().Where(i => i.EntryId == sourceId)
                 .GroupBy(i => new { i.ProductId, BatchId = i.BatchId!.Value })
                 .Select(g => new { g.Key.ProductId, g.Key.BatchId, Quantity = g.Sum(i => i.Quantity), LastLine = g.Max(i => i.LineNo) })
-                .Join(db.ProductBatches, i => i.BatchId, b => b.Id, (i, b) => new { i.ProductId, i.BatchId, i.Quantity, i.LastLine, b.ExpiryDate })
+                .Join(db.ProductBatches, i => i.BatchId, b => b.Id, (i, b) => new { i.ProductId, i.BatchId, i.Quantity, i.LastLine, b.ExpiryDate, b.UnitOfMeasureId })
                 .ToListAsync(ct);
             var returned = await db.StockEntryItems.AsNoTracking()
                 .Where(i => db.StockEntries.Any(e => e.Id == i.EntryId && e.Id != entry.Id && e.IsActive && e.SourceEntryId == sourceId
@@ -141,7 +141,8 @@ internal static class StockEntryMovements
                 decimal needed = line.Quantity;
                 bool first = true;
                 // The last issued first: the latest line, then (FEFO split within a line) the latest expiry.
-                foreach (var batch in issued.Where(i => i.ProductId == line.ProductId).OrderByDescending(i => i.LastLine)
+                // UOM: only the issue's batches of the line's unit.
+                foreach (var batch in issued.Where(i => i.ProductId == line.ProductId && i.UnitOfMeasureId == line.UnitOfMeasureId).OrderByDescending(i => i.LastLine)
                              .ThenByDescending(i => i.ExpiryDate ?? DateOnly.MaxValue).ThenBy(i => i.BatchId))
                 {
                     decimal left = remaining[(batch.ProductId, batch.BatchId)];
@@ -195,7 +196,7 @@ internal static class StockEntryMovements
                     return Result.Failure(StockEntryErrors.BatchNotFound);
                 }
 
-                ProductBatch implicitBatch = await BatchResolver.GetOrCreateImplicitBatchAsync(db, line.ProductId, null, null, ct);
+                ProductBatch implicitBatch = await BatchResolver.GetOrCreateImplicitBatchAsync(db, line.ProductId, null, null, line.UnitOfMeasureId!.Value, ct);
                 line.AssignBatch(implicitBatch.Id);
             }
         }
@@ -247,7 +248,7 @@ internal static class StockEntryMovements
             }
 
             // RV3 (INV-F5) on the transfer's received quantity.
-            if (transfer && qty > 0 && !await QuantityRules.IsAllowedAsync(db, item.ProductId, qty, ct))
+            if (transfer && qty > 0 && !await QuantityRules.IsAllowedForUnitAsync(db, item.UnitOfMeasureId!.Value, qty, ct))
             {
                 return Result.Failure(StockEntryErrors.QuantityMustBeInteger);
             }
@@ -329,7 +330,7 @@ internal static class StockEntryMovements
         foreach ((StockEntryItem item, decimal shortQty) in shortfalls)
         {
             Result<StockEntryItem> line = StockEntryItem.Create(
-                loss.Id, ++lineNo, item.ProductId, shortQty, item.BatchId, false, null, null, item.UnitValue, null, null);
+                loss.Id, ++lineNo, item.ProductId, shortQty, item.BatchId, false, null, null, item.UnitValue, null, null, item.UnitOfMeasureId);
             if (line.IsFailure)
             {
                 return Result.Failure(line.Error);

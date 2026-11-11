@@ -70,6 +70,11 @@ internal sealed class PreviewProductionExtraHandler(
             return Result.Failure<ProductionExtraPreview>(ExtraErrors.ProductInactive);
         }
 
+        if (product is { HasUnit: false })
+        {
+            return Result.Failure<ProductionExtraPreview>(MealErrors.ProductDefaultUnitMissing);
+        }
+
         var calculator = new ExtraCalculator(db, kitchenContext, currentUser, stores, values, settings, purchaseOrders, timeProvider);
         ExtraEstimate estimate = await calculator.EstimateAsync(order, plan, query.ProductId, query.Quantity, null, ct);
         string mealName = (await calculator.MealAsync(order.MealId, ct))?.NameAr ?? string.Empty;

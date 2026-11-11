@@ -79,7 +79,7 @@ internal sealed class GetCurrentStockReportHandler(InventoryDbContext db, IWareh
             .Where(x => query.SupplierId == null || x.b.SupplierId == query.SupplierId)
             .OrderBy(x => x.s.ProductId).ThenBy(x => x.s.WarehouseId).ThenBy(x => x.s.BatchId)
             .Skip(query.Page * query.PageSize).Take(query.PageSize)
-            .Select(x => new CurrentStockRow(x.s.ProductId, x.s.WarehouseId, x.s.BatchId, x.b.BatchNumber, x.b.ExpiryDate, x.s.Quantity, x.b.SupplierId, x.b.UnitValue))
+            .Select(x => new CurrentStockRow(x.s.ProductId, x.s.WarehouseId, x.s.BatchId, x.b.BatchNumber, x.b.ExpiryDate, x.s.Quantity, x.b.SupplierId, x.b.UnitValue, x.b.UnitOfMeasureId))
             .ToListAsync(ct);
 
         return Result.Success(new CurrentStockListPage(items, totalCount));
@@ -125,7 +125,8 @@ internal sealed class GetLowStockReportHandler(InventoryDbContext db, IWarehouse
         // is that EF Core cannot reliably translate a Where/OrderBy applied to a queryable already
         // projected into a user-defined record; found only by calling the endpoint, not a clean
         // build, the exact same way H17's own bug was.
-        IQueryable<Domain.Stock.Stock> scopedStock = db.Stock.ApplyWarehouseScope(warehouseContext);
+        // UOM: the minimum is in the product's default unit.
+        IQueryable<Domain.Stock.Stock> scopedStock = db.Stock.ApplyWarehouseScope(warehouseContext).InDefaultUnit(db);
         List<LowStockRow> all = await levels
             .Select(l => new LowStockRow(
                 l.ProductId, l.WarehouseId,
@@ -165,7 +166,7 @@ internal sealed class GetExpiringStockReportHandler(InventoryDbContext db, IWare
         List<ExpiringStockRow> items = await joined
             .OrderBy(x => x.b.ExpiryDate).ThenBy(x => x.b.Id).ThenBy(x => x.s.WarehouseId)
             .Skip(query.Page * query.PageSize).Take(query.PageSize)
-            .Select(x => new ExpiringStockRow(x.b.Id, x.s.ProductId, x.s.WarehouseId, x.b.BatchNumber, x.b.ExpiryDate!.Value, x.s.Quantity))
+            .Select(x => new ExpiringStockRow(x.b.Id, x.s.ProductId, x.s.WarehouseId, x.b.BatchNumber, x.b.ExpiryDate!.Value, x.s.Quantity, x.b.UnitOfMeasureId))
             .ToListAsync(ct);
 
         return Result.Success(new ExpiringStockListPage(items, totalCount));
@@ -199,7 +200,7 @@ internal sealed class GetBatchTraceabilityReportHandler(InventoryDbContext db) :
             .Select(t => new BatchTraceRow(t.TransactionDate, t.TransactionType.ToString(), t.WarehouseId, t.Quantity, t.SourceDocumentType, t.SourceDocumentId, t.EmployeeId))
             .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6 (INV-F7): optional paging - absent means the whole trace
 
-        return Result.Success(new BatchTraceReport(batch.Id, batch.ProductId, batch.BatchNumber, batch.ExpiryDate, transactions));
+        return Result.Success(new BatchTraceReport(batch.Id, batch.ProductId, batch.BatchNumber, batch.ExpiryDate, transactions, batch.UnitOfMeasureId));
     }
 }
 #pragma warning restore AMS0002

@@ -113,6 +113,9 @@ internal sealed class StockEntryItemConfiguration : IEntityTypeConfiguration<Sto
         builder.HasOne<StockEntry>().WithMany().HasForeignKey(i => i.EntryId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Product>().WithMany().HasForeignKey(i => i.ProductId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<ProductBatch>().WithMany().HasForeignKey(i => i.BatchId).OnDelete(DeleteBehavior.Restrict);
+        // UOM: the line's unit (nullable in the model only until the line rules resolve it; NOT NULL in the database).
+        builder.Property(i => i.UnitOfMeasureId).IsRequired();
+        builder.HasOne<UnitOfMeasure>().WithMany().HasForeignKey(i => i.UnitOfMeasureId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(i => new { i.EntryId, i.LineNo });
 
         builder.Property<uint>("xmin").IsRowVersion();
@@ -161,6 +164,8 @@ internal sealed class StockCountItemConfiguration : IEntityTypeConfiguration<Sto
 
         builder.HasOne<StockCount>().WithMany().HasForeignKey(i => i.CountId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Product>().WithMany().HasForeignKey(i => i.ProductId).OnDelete(DeleteBehavior.Restrict);
+        // UOM: the row's unit.
+        builder.HasOne<UnitOfMeasure>().WithMany().HasForeignKey(i => i.UnitOfMeasureId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<ProductBatch>().WithMany().HasForeignKey(i => i.BatchId).OnDelete(DeleteBehavior.Restrict);
 
         builder.Property<uint>("xmin").IsRowVersion();

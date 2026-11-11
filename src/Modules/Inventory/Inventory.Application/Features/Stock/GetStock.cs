@@ -38,7 +38,7 @@ internal sealed class GetStockHandler(InventoryDbContext db, IWarehouseContext w
         List<StockLevelItem> items = await joined
             .OrderBy(x => x.s.ProductId).ThenBy(x => x.s.WarehouseId).ThenBy(x => x.s.BatchId)
             .Skip(query.Page * query.PageSize).Take(query.PageSize)
-            .Select(x => new StockLevelItem(x.s.ProductId, x.s.WarehouseId, x.s.BatchId, x.s.Quantity, x.b.SupplierId, x.b.UnitValue))
+            .Select(x => new StockLevelItem(x.s.ProductId, x.s.WarehouseId, x.s.BatchId, x.s.Quantity, x.b.SupplierId, x.b.UnitValue, x.b.UnitOfMeasureId))
             .ToListAsync(ct);
 
         return Result.Success(new StockListPage(items, totalCount));

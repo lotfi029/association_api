@@ -44,8 +44,10 @@ internal sealed class MaterialsReturnedFromKitchenHandler(InventoryDbContext db,
             int lineNo = 0;
             foreach (MaterialsReturnedFromKitchenLine line in warehouseGroup)
             {
+                // UOM: the line is in the unit of the batch it goes back into.
+                Guid unitId = await db.ProductBatches.Where(b => b.Id == line.BatchId).Select(b => b.UnitOfMeasureId).FirstAsync(ct);
                 db.StockEntryItems.Add(StockEntryItem.Create(
-                    entry.Id, ++lineNo, line.ProductId, line.Quantity, line.BatchId, false, null, null, null, null, null).ValueOrThrow());
+                    entry.Id, ++lineNo, line.ProductId, line.Quantity, line.BatchId, false, null, null, null, null, null, unitId).ValueOrThrow());
             }
         }
     }

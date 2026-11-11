@@ -158,17 +158,23 @@ internal sealed class StockCountItem : Entity, IAuditable
     {
     }
 
-    private StockCountItem(Guid countId, Guid productId, Guid? batchId, decimal systemQuantity)
+    private StockCountItem(Guid countId, Guid productId, Guid? batchId, decimal systemQuantity, Guid unitOfMeasureId)
     {
         CountId = countId;
         ProductId = productId;
         BatchId = batchId;
+        UnitOfMeasureId = unitOfMeasureId;
         SystemQuantity = systemQuantity;
     }
 
     public Guid CountId { get; private set; }
     public Guid ProductId { get; private set; }
     public Guid? BatchId { get; private set; }
+
+    /// <summary>UOM: the unit of this row (its batch's; for an untracked product, the unit whose implicit batches the row
+    /// sums). A row is (product, batch, unit).</summary>
+    public Guid UnitOfMeasureId { get; private set; }
+
     public decimal SystemQuantity { get; private set; }
     public decimal? CountedQuantity { get; private set; }
     public decimal? UnitValue { get; private set; }
@@ -179,9 +185,9 @@ internal sealed class StockCountItem : Entity, IAuditable
     /// <summary>The difference this row posts at submit (zero while not counted).</summary>
     public decimal Difference => CountedQuantity is { } counted ? counted - SystemQuantity : 0m;
 
-    public static Result<StockCountItem> Create(Guid countId, Guid productId, Guid? batchId, decimal systemQuantity, decimal? countedQuantity)
+    public static Result<StockCountItem> Create(Guid countId, Guid productId, Guid? batchId, decimal systemQuantity, decimal? countedQuantity, Guid unitOfMeasureId)
     {
-        if (countId == Guid.Empty || productId == Guid.Empty)
+        if (countId == Guid.Empty || productId == Guid.Empty || unitOfMeasureId == Guid.Empty)
         {
             return DomainErrors.IdRequired;
         }
@@ -191,7 +197,7 @@ internal sealed class StockCountItem : Entity, IAuditable
             return DomainErrors.ValueOutOfRange;
         }
 
-        return new StockCountItem(countId, productId, batchId, systemQuantity) { CountedQuantity = countedQuantity };
+        return new StockCountItem(countId, productId, batchId, systemQuantity, unitOfMeasureId) { CountedQuantity = countedQuantity };
     }
 
     public Result SetCounted(decimal? countedQuantity)

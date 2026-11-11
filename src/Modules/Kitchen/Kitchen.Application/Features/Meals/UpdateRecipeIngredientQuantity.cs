@@ -42,6 +42,11 @@ internal sealed class UpdateRecipeIngredientQuantityHandler(
             return Result.Failure(MealErrors.ProductNotFound);
         }
 
+        if (products[0] is { HasUnit: false })
+        {
+            return Result.Failure(MealErrors.ProductDefaultUnitMissing);
+        }
+
         if (!products[0].AllowsFractions && command.QuantityPerYield != Math.Truncate(command.QuantityPerYield))
         {
             return Result.Failure(MealErrors.QuantityMustBeInteger);

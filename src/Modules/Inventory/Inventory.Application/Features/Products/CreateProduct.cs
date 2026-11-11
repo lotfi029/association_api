@@ -16,7 +16,7 @@ internal sealed class CreateProductValidator : AbstractValidator<CreateProductCo
         RuleFor(c => c.Sku).MaximumLength(50);
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
         RuleFor(c => c.CategoryId).NotEmpty();
-        RuleFor(c => c.UnitOfMeasureId).NotEmpty();
+        RuleFor(c => c.UnitOfMeasureId).NotEqual(Guid.Empty).When(c => c.UnitOfMeasureId is not null);
         RuleFor(c => c.Description).MaximumLength(500);
     }
 }
@@ -31,7 +31,8 @@ internal sealed class CreateProductHandler(InventoryDbContext db) : ICommandHand
             return Result.Failure<Guid>(ProductErrors.CategoryNotFound);
         }
 
-        if (!await db.UnitsOfMeasure.AnyAsync(u => u.Id == command.UnitOfMeasureId, ct))
+        // UOM: the default unit is optional - an item with none takes it from its first receipt line.
+        if (command.UnitOfMeasureId is { } unitId && !await db.UnitsOfMeasure.AnyAsync(u => u.Id == unitId, ct))
         {
             return Result.Failure<Guid>(ProductErrors.UnitOfMeasureNotFound);
         }

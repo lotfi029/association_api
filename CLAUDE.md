@@ -5011,4 +5011,52 @@ Proofs in PROGRESS `## CAT`; runner `cat`. Release with the web CAT change.
 - **A category filter takes the sub-categories with it by default:** `includeSubcategories` (default true) on the products
   list and the current-stock, low-stock, aid-value and supplier-catalogue reports, resolved once through
   `CategoryTree.FilterIdsAsync`. A new query with a `CategoryId` filter follows the same shape.
-- **The unit of measure belongs to the product only** (`Product.UnitOfMeasureId`); a category has no unit.
+- ~~The unit of measure belongs to the product only~~ - history since UOM: a category has no unit; the product keeps an
+  optional DEFAULT unit and each movement line chooses its own (see `## UOM`).
+
+## UOM (the unit on each movement line)
+
+Owner decisions (2026-11-11):
+- the unit is chosen on each line of «حركات المخزون», not on the item form;
+- a separate balance per item AND unit, with no conversion;
+- existing data keeps the item's unit as its default;
+- the Kitchen is unchanged: one unit per item, the default.
+
+Proofs in PROGRESS `## UOM`; runner `uom`. Release with the web UOM change.
+
+- **The unit lives on the batch** (`ProductBatches.UnitOfMeasureId`, NOT NULL). `Stock` and the ledger are keyed
+  (product, warehouse, batch), so every balance is per (product, unit) with no change to `Stock`, `StockTransactions`,
+  `StockEngine` or `BatchAllocator`. The implicit batch key is (product, supplier, value, **unit**).
+- **`Products.UnitOfMeasureId` is the optional default unit** (nullable). Create may omit it; the first receipt line sets
+  it (`SetDefaultUnitIfMissing`); it is fixed once the item has a batch (`Product.UnitLocked`, unchanged).
+- **One place resolves a line's unit: `StockEntryRules.CheckLinesAsync`.** In order:
+  1. the caller's unit (it must exist and be active);
+  2. else the named batch's unit;
+  3. else the item's default unit;
+  4. else 400 `StockEntry.UnitRequired`.
+
+  A named batch in another unit → 409 `StockEntry.BatchUnitMismatch`. Whole numbers follow the LINE's unit
+  (`QuantityRules.IsAllowedForUnitAsync`).
+- **Default-unit-only paths** (one unit per item):
+  - a line on a PO-linked entry, and a Kitchen / KitchenReturn line → 400 `StockEntry.UnitMustBeDefault` in another unit;
+  - a PO line on an item with no default → 409 `Product.DefaultUnitMissing`;
+  - an opening loan;
+  - the Kitchen's five writes: recipe add/update, request line, extras preview/create → the same code.
+
+  Sums that compare with a minimum, or feed the Kitchen, use `StockUnits.InDefaultUnit`: `KitchenStoreStockReader`,
+  `LowStockJob`, the low-stock report, the dashboard, and the kitchen-store overview's low-stock count. **A new such sum
+  uses it too.**
+- **FEFO is per (product, unit):**
+  - `StockEntryAllocation.AllocateAsync` groups by (product, unit), and the preview takes a `unitOfMeasureId` filter;
+  - a family return draws only the linked issue's batches of the line's unit;
+  - a received tracked batch number in another unit → `Batch.AttributesConflict`.
+- **Counts:**
+  - rows are (product, batch, unit); an untracked product has one row per unit;
+  - `SystemQuantityAsync` and the untracked submit lock and sum only that unit's implicit batches;
+  - `StockCount.DuplicateLine` / `StockChangedSinceCount` add the unit id as their last `Args`;
+  - an opening count lists only items that have a default unit.
+- **Reads carry the unit id:** entry item, count item, available stock, preview, stock list, batches, current stock,
+  movement, expiring, supplier history, distribution / assistance rows, batch trace. The web resolves the name.
+  `GET /api/inventory/units-of-measure` also admits `StockEntries.View` and `StockCounts.View` (no new route).
+- **Migration `UOM1UnitPerLine`** backfills from the product's unit and checks itself. Its `Down` refuses once an item has
+  batches in another unit than its default (restore the pre-UOM dump instead). Catalog unchanged (188).

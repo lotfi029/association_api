@@ -33,7 +33,8 @@ internal sealed class KitchenStoreStockReader(InventoryDbContext db, IKitchenReq
     {
         Guid[] storeIds = await db.Warehouses.Where(w => w.KitchenId == kitchenId && w.IsActive).Select(w => w.Id).ToArrayAsync(ct);
 
-        var rows = await db.Stock.AsNoTracking()
+        // UOM: the kitchen works in the product's default unit.
+        var rows = await db.Stock.AsNoTracking().InDefaultUnit(db)
             .Where(s => productIds.Contains(s.ProductId) && s.Quantity > 0)
             .Join(db.ProductBatches, s => s.BatchId, b => b.Id, (s, b) => new { s.ProductId, s.WarehouseId, s.Quantity, b.ExpiryDate })
             .Where(x => x.ExpiryDate == null || x.ExpiryDate >= asOf)
